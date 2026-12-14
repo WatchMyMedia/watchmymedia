@@ -62,6 +62,51 @@ export type TvPlatform = {
   createPlayer(): Player | undefined
   /** What this TV plays, for the server's playback requests. */
   profiles: DeviceProfiles
+  /**
+   * Whether the TV's own captions are switched on, as the TV says: read
+   * when the app starts and kept current as they change. Undefined where
+   * the TV can't say (the preview, a TV that refuses or lacks the call).
+   * The app only reads it, never writes it.
+   */
+  captionsOn(): boolean | undefined
+  /**
+   * Answers the TV's voice commands (Samsung's Bixby) through `commands`,
+   * from now on. A no-op on a TV without them and in the preview.
+   */
+  listenForVoice(commands: VoiceCommands): void
+}
+
+/** What the app is showing, as a TV's voice assistant asks before each command. */
+export type VoiceState = 'home' | 'list' | 'player' | 'search' | 'settings' | 'unknown'
+
+/** A card on screen that can be chosen by voice: its title, its place (column and row among the cards shown, from 0) and whether it has focus. */
+export type VoiceCard = { title: string; x: number; y: number; focused: boolean }
+
+/**
+ * The app's answers to voice commands. Each returns whether the app took
+ * it: false leaves the TV to do its own (Samsung's sends the remote's key).
+ * Seconds are the assistant's own unit.
+ */
+export type VoiceCommands = {
+  state(): VoiceState
+  play(): boolean
+  pause(): boolean
+  fastForward(): boolean
+  rewind(): boolean
+  /** Forward by `seconds`, or back when negative. */
+  skip(seconds: number): boolean
+  /** To `seconds` from the start. */
+  seekTo(seconds: number): boolean
+  restart(): boolean
+  next(): boolean
+  previous(): boolean
+  subtitles(on: boolean): boolean
+  /** The cards on screen, for the assistant to match a spoken title against. */
+  cards(): VoiceCard[]
+  /** A card by place in the row or grid that has focus: 1 the first, -1 the last, 0 the focused one. */
+  select(position: number): boolean
+  /** A card on screen by its title. */
+  selectTitle(title: string): boolean
 }
 
 export type TvWords = {

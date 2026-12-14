@@ -19,6 +19,7 @@ import { audioWords, automaticStepNote, episodeWords, onlineWords, GONE_MESSAGE,
 import { Scrub, SEND_AFTER_MS, seekStepLabel } from './seek'
 import { STUCK_MESSAGE, StuckWatch } from './stuck'
 import { burnsIn, CueTracks, fetchCueText, trackKey, type SubtitleSize } from './subtitles'
+import { captionSubtitle } from './subtitlePick'
 import { Thumbnails, type Thumbnail } from './thumbnails'
 import { MediaTokenClock } from './tokens'
 
@@ -46,6 +47,12 @@ export type PlaybackSettings = {
   hdr10?: boolean
   /** The person's highest quality as a step (`qualityCap`, API level 38): Quality offers nothing above it. */
   qualityCap?: string
+  /**
+   * The TV's own captions are on and the person hasn't chosen otherwise:
+   * each play starts with a subtitle in these languages, as Start
+   * subtitles' "On" would pick it. Absent leaves the server's pick.
+   */
+  captions?: readonly string[]
 }
 
 export const DEFAULT_SETTINGS: PlaybackSettings = { quality: AUTO, skip: {}, autoplayNext: true, subtitleSize: 'normal' }
@@ -53,7 +60,7 @@ export const DEFAULT_SETTINGS: PlaybackSettings = { quality: AUTO, skip: {}, aut
 const SKIP_MODES: readonly string[] = ['none', 'ask', 'auto', 'auto-delay']
 
 /** The settings from the person's preferences (GET /api/me/preferences) and the TV's own. */
-export function playbackSettings(preferences: Preferences | undefined, device: Partial<Pick<PlaybackSettings, 'quality' | 'subtitleSize' | 'hdr10' | 'qualityCap'>> = {}): PlaybackSettings {
+export function playbackSettings(preferences: Preferences | undefined, device: Partial<Pick<PlaybackSettings, 'quality' | 'subtitleSize' | 'hdr10' | 'qualityCap' | 'captions'>> = {}): PlaybackSettings {
   const skip: Record<string, SkipMode> = {}
   for (const [kind, mode] of Object.entries(preferences?.skip ?? {})) if (SKIP_MODES.includes(mode)) skip[kind] = mode as SkipMode
   return { ...DEFAULT_SETTINGS, ...device, skip, autoplayNext: preferences?.autoplayNext ?? true, subtitles: preferences?.subtitles }
@@ -93,6 +100,8 @@ export type PlaybackContext = {
   admin?: boolean
   /** A sound setting saved from the player: the server's reply, for the app's copy of the preferences. */
   onPreferences?: (preferences: Preferences) => void
+  /** The person chose subtitles in the player: on (a track) or off. */
+  onSubtitleChoice?: (on: boolean) => void
 }
 
 export type FilePhase = 'idle' | 'loading' | 'buffering' | 'playing' | 'paused' | 'ended' | 'error'
@@ -217,6 +226,8 @@ class Viewing {
   bufferedMs?: number
   audioIndex?: number
   subtitleId?: string
+  /** The subtitle the TV's captions turned on (settings' `captions`): undefined until the first decision, null for none. */
+  captionPick?: string | null
   audioOptions: readonly AudioOption[] = []
   subtitleOptions: readonly SubtitleOption[] = []
   online?: FilePlaybackState['subtitles']['online']
@@ -458,6 +469,7 @@ export class FilePlayback {
     const track = id === undefined ? undefined : d.subtitles.find((s) => s.id === id)
     if (id !== undefined && !track) return
     v.subtitles.choose(id ?? '')
+    this.ctx.onSubtitleChoice?.(id !== undefined)
     if (id === v.subtitleId) { this.refresh(0); return }
     v.subtitleId = id
     this.trackTiming(v)
@@ -515,6 +527,7 @@ export class FilePlayback {
     const result = online?.results.find((r) => r.id === resultId)
     if (!v || !d || !online || !result || online.downloading || v.request.kind === 'recording') return
     if (result.trackId && d.subtitles.some((s) => s.id === result.trackId)) { this.selectSubtitle(result.trackId); return }
+    this.ctx.onSubtitleChoice?.(true)
     v.subtitles.choose(v.subtitleId ?? '')
     const revision = v.subtitles.intent.capture()
     v.online = { ...online, downloading: resultId, error: undefined }
@@ -693,7 +706,9 @@ export class FilePlayback {
 
   private async decide(v: Viewing, startMs: number | undefined, playId: string | undefined, o: LoadOptions = {}): Promise<Decision> {
     const selection = v.subtitles.intent.request()
-    const subtitleId = o.subtitleId ?? (selection.subtitleId || undefined)
+    // Until the person picks, a subtitle the TV's captions turned on is asked for again, so a reload keeps it.
+    const caption = v.subtitles.intent.automatic ? v.captionPick ?? undefined : undefined
+    const subtitleId = o.subtitleId ?? (selection.subtitleId || caption)
     const chosen = subtitleId === undefined ? undefined : v.decision?.subtitles.find((s) => s.id === subtitleId)
     const body: DecisionRequest = {
       profile: this.profile(v),
@@ -709,6 +724,12 @@ export class FilePlayback {
     }
     v.meter.asked(this.clock.now())
     let d = await this.requestDecision(v, body)
+    // The TV's captions are on: the play's first decision turns a subtitle on where the server left none, or only a forced one.
+    if (v.captionPick === undefined && !subtitleId && v.subtitles.intent.automatic) {
+      const languages = this.ctx.settings().captions
+      v.captionPick = languages ? captionSubtitle(d.subtitles, d.subtitleId, languages, burnsIn) ?? null : null
+      if (v.captionPick) d = { ...d, subtitleId: v.captionPick }
+    }
     // A default the server chose that must be burned in needs the stream that burns it.
     const selected = subtitleId ?? d.subtitleId
     const track = d.subtitles.find((s) => s.id === selected)

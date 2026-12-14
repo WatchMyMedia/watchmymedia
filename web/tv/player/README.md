@@ -31,9 +31,10 @@ const files = new FilePlayback({
   profiles,                // what the TV plays: the platform's DeviceProfiles
   mediaUrl: (path, token) => …, // the server's media URL for path with ?access_token=token; refuses other paths
   client: deviceInfo,      // components['schemas']['Client']
-  settings: () => playbackSettings(preferences, { quality, subtitleSize, hdr10, qualityCap }),
+  settings: () => playbackSettings(preferences, { quality, subtitleSize, hdr10, qualityCap, captions }),
   stillWatching,           // one StillWatchingSession for the app
   saveQuality: (id) => …,  // a pick in the player becomes the TV's default
+  onSubtitleChoice: (on) => …, // the person chose subtitles in the player: a track, or off
 })
 const live = new LivePlayback({ api, player, mediaUrl, clientName: 'Living room TV', profile: profiles.live, quality: () => saved, saveQuality })
 ```
@@ -43,7 +44,11 @@ files (`/api/files/{id}/subtitles/…`, with `?shift=`), seek thumbnail sheets
 (the decision's `trickplay.url`) and Live TV playlists. The engine holds the
 media token (the decision's, renewed before it runs out) and passes it in.
 `clock`, `fetchText` (cue files) and `loadImage` (thumbnail sheets) are there
-for tests, and `FakePlayer` stands in for AVPlay in the screens' tests. One controller belongs to one server and sign-in: make new ones
+for tests, and `FakePlayer` stands in for AVPlay in the screens' tests.
+The settings' `captions`, the languages to pick in, is there while the
+TV's own captions start subtitles: a play's first decision then turns a
+track on where the server left none or only a forced one, and asks for it
+on every reload until the person picks. One controller belongs to one server and sign-in: make new ones
 when either changes, after `release()`.
 
 ## Files, recordings and trailers

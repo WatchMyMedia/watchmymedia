@@ -13,6 +13,11 @@ describe('the Samsung TV', () => {
     expect(configXml).toContain(`version="${TV_APP_VERSION}"`)
   })
 
+  it('declares the privileges Bixby’s commands and the Caption setting’s read need', () => {
+    expect(configXml).toContain('<tizen:privilege name="http://developer.samsung.com/privilege/voicecontrol"/>')
+    expect(configXml).toContain('<tizen:privilege name="http://developer.samsung.com/privilege/tvinfo"/>')
+  })
+
   it('keeps the store identity in config.xml', () => {
     expect(configXml).toContain('<tizen:application id="cPFf0iV3Li.WatchMyMedia" package="cPFf0iV3Li"')
     expect(configXml).toContain('id="https://watchmy.media/tizen"')

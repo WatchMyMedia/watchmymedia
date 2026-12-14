@@ -188,6 +188,12 @@ export class FocusEngine {
     return active?.closest<HTMLElement>('[data-scope]') ?? this.scope('content')
   }
 
+  /** The cards (row and grid cells) showing where keys go now, in the page's order: what a voice command chooses from. */
+  cardsShown(): HTMLElement[] {
+    const scope = this.activeScope()
+    return scope ? all(scope).filter((el) => cellIndex(el) >= 0 && onScreen(el)) : []
+  }
+
   /** Focuses an element without the browser's own scrolling; rows and lists scroll themselves. */
   focus(el: HTMLElement) {
     this.restoring?.()

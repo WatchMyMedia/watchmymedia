@@ -151,6 +151,34 @@ export function bringForward(w: WebOSWindow = tv()) {
   try { system(w)?.activate?.() } catch { /* Already in front. */ }
 }
 
+/**
+ * The TV's own Closed Captions setting (in its Accessibility settings),
+ * from LG's settings service: category `caption`, key `captionEnable`, "on" or
+ * "off", subscribed so a change comes as another reply. Only read. A TV
+ * that refuses the call, or ends the subscription, leaves it unknown.
+ */
+export class Captions {
+  private value?: boolean
+  private started = false
+
+  /** The window is read when it starts, so making one in a module touches nothing. */
+  constructor(private w?: WebOSWindow) {}
+
+  start() {
+    if (this.started) return
+    this.started = true
+    lunaSubscribe('luna://com.webos.settingsservice/getSystemSettings', { category: 'caption', keys: ['captionEnable'], subscribe: true }, (reply) => {
+      const settings = reply.settings
+      const v = settings && typeof settings === 'object' ? (settings as Reply).captionEnable : undefined
+      if (v === 'on') this.value = true
+      else if (v === 'off') this.value = false
+    }, () => { this.value = undefined }, this.w ?? tv())
+  }
+
+  /** On or off as the TV says; undefined before start, in the preview, or where the TV can't say. */
+  get on(): boolean | undefined { return this.value }
+}
+
 const SCREEN_SAVER = 'luna://com.webos.service.tvpower/power/'
 const CLIENT = 'media.watchmy.client'
 
