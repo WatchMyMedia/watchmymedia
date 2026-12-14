@@ -1176,6 +1176,34 @@ checks the real AVPlayer starts on its Spanish track:
 swift test --filter AudioLanguageAVPlayerIntegrationTests` in `apple/Kit`. It
 signs in as the fixture's viewer and saves their audio languages.
 
+### Subtitles the device writes
+
+On iOS and tvOS 27 the system's player can write English subtitles from the
+speech as a stream or file plays. The player's Subtitles list (iPhone, iPad
+and Apple TV) shows them as one row after Off, "English (Generated)", where
+`AVMediaPlayer` finds the option among those the item can select now
+(media characteristic `public.machine-generated`) and the audio playing is
+English or has no language (`GeneratedSubtitles.follow`). The system writes
+English only, and nonsense from speech in another language. Choosing them
+selects the option on the item and reads its cues through an
+`AVPlayerItemLegibleOutput` that keeps the system from drawing them, so the
+app draws them as its own cues (`GeneratedSubtitles.lines` drops the
+"Transcribed: " a play's first cues start with). Nothing is asked of the
+server: the next decision asks for no subtitle, except a stream without a
+subtitle it burned in. They stay on across a new stream (another quality, a
+new token) until the new stream turns out not to offer them, or the audio
+changes to another language; a new play starts with them off. They have no
+timing to move, and a cast gives the TV the person's usual subtitles.
+
+The system offers them for a direct-play file, a VOD playlist, a download
+and a multivariant playlist, and not for a bare media playlist (an event
+session's or Live TV's) or audio declared in another language. Simulators
+offer none, so `GeneratedSubtitleTests` (`WMMPlaybackTests`) drives the
+choosing with the fake player; on a device running 27, check that the row
+shows, that cues come, and how far behind the speech. `-fakes
+-fakesGeneratedSubtitles` adds the row to the fake player, with its usual
+sample cues. Live TV's players have no subtitles list.
+
 ## A player that stops moving
 
 AVPlayer can sit waiting with no error, which the error recovery never hears
