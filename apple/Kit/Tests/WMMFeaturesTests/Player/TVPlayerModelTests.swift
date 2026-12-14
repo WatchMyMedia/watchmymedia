@@ -11,11 +11,12 @@ private struct TVHarness {
     let model: TVPlayerModel
     let exits = Counter()
 
-    init(status: PlayerStatus = .playing) {
+    init(status: PlayerStatus = .playing,
+         request: PlayRequest = PlayRequest(fileID: 9101, title: "Harbor Lights", subtitle: "S03 E07 · The Long Dark")) {
         let exits = exits
         model = TVPlayerModel(
             controller: spy,
-            request: PlayRequest(fileID: 9101, title: "Harbor Lights", subtitle: "S03 E07 · The Long Dark"),
+            request: request,
             onExit: { exits.count += 1 }
         )
         spy.state.status = status
@@ -288,6 +289,15 @@ private struct TVHarness {
         #expect(!elsewhere.asksAboutScenes)
     }
 
+    @Test func aTrailerFileIsAskedAboutAsAnyFilmsFileIs() {
+        let h = TVHarness(request: PlayRequest(fileID: 9101, startMs: 0, title: "Paper Moons", subtitle: "Trailer", isTrailer: true))
+        #expect(TVPlayerModel.asksAboutTrailers, "unlike the iPhone's player")
+        #expect(h.model.asksAboutScenes)
+        #expect(h.model.upShowsQuestions)
+        h.model.showQuestions()
+        #expect(h.model.showsQuestions)
+    }
+
     @Test func theQuestionsTakeTheRemoteAndThePictureGoesOnUntilOneIsAsked() {
         let h = TVHarness()
         h.spy.state.skip = SkipPrompt(segment: intro, label: "Skip Intro")
@@ -302,6 +312,23 @@ private struct TVHarness {
         #expect(h.model.videoTakesInput)
         #expect(!h.spy.calls.contains("play"))
         #expect(h.exits.count == 0, "Menu on the questions doesn't leave the player")
+    }
+
+    @Test func theBarTheSameUpBroughtIsGoneOnceTheQuestionsFold() {
+        let h = TVHarness()
+        #expect(h.model.upShowsQuestions)
+        // AVKit hears the Up too: its bar reports coming up before the questions do, or after.
+        h.model.transportBarChanged(visible: true)
+        h.model.showQuestions()
+        #expect(h.model.systemControlsHidden, "the system's controls are kept away")
+        #expect(!h.model.transportBarVisible)
+        h.model.transportBarChanged(visible: true)
+        #expect(!h.model.transportBarVisible, "a bar that can't show isn't up")
+        h.model.hideQuestions()
+        #expect(!h.model.systemControlsHidden)
+        #expect(h.model.upShowsQuestions, "the next Up opens them again")
+        h.model.transportBarChanged(visible: true)
+        #expect(!h.model.upShowsQuestions, "a bar brought up while watching is the system's")
     }
 
     @Test func askingPausesAndResumePlaysOn() {

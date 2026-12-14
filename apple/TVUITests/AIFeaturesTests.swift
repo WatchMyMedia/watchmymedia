@@ -204,6 +204,144 @@ final class AIFeaturesTests: XCTestCase {
         XCTAssertTrue(app.buttons["scene-resume"].exists)
     }
 
+    // MARK: The questions' presses and focus
+
+    /// Plays the episode and settles on watching with nothing at the top:
+    /// the transport bar may be up as the play starts, and Up is the
+    /// system's until it goes, so Up is pressed until the questions show,
+    /// then Down folds them.
+    @MainActor
+    private func watching() -> XCUIApplication {
+        let app = launch(["-fakesAI", "own", "-open", "watchmymedia://play/9101"])
+        let questions = any(app, "scene-questions")
+        XCTAssertTrue(eventually(timeout: 30) {
+            if questions.exists { return true }
+            remote.press(.up)
+            return questions.waitUntilExists(timeout: 2)
+        }, "Up while watching shows the questions")
+        XCTAssertTrue(app.buttons["scene-question-who"].waitForFocus(timeout: 5))
+        remote.press(.down)
+        XCTAssertTrue(questions.waitUntilGone(timeout: 5), "Down folds them")
+        XCTAssertTrue(app.staticTexts["Playing"].waitUntilExists(timeout: 10), "and the picture plays on")
+        return app
+    }
+
+    /// From watching, Up opens the row on Who, a Right for each question
+    /// after it, then Select asks: the answer opens on `words`.
+    @MainActor
+    private func ask(_ question: String, reads words: String, presses: Int) {
+        let app = watching()
+        let rights = presses - 2
+        remote.press(.up)
+        XCTAssertTrue(app.buttons["scene-question-who"].waitForFocus(timeout: 5), "Up opens the row with focus on Who")
+        for _ in 0..<rights { app.press(.right, thenWaitForFocusToMove: 3) }
+        XCTAssertTrue(app.buttons["scene-question-\(question)"].waitForFocus(timeout: 5), "\(rights) Right: \(app.focusedButton.label)")
+        remote.press(.select)
+        let asked = any(app, "scene-answer-question")
+        XCTAssertTrue(asked.waitUntilExists(timeout: 10), "Select asks")
+        XCTAssertEqual(asked.label, words)
+        XCTAssertTrue(any(app, "scene-paused-at").exists, "the picture paused")
+    }
+
+    @MainActor
+    func testWhoIsTwoPressesFromWatching() {
+        ask("who", reads: "Who is in this scene?", presses: 2)
+    }
+
+    @MainActor
+    func testWhatJustHappenedIsThreePressesFromWatching() {
+        ask("happened", reads: "What just happened?", presses: 3)
+    }
+
+    @MainActor
+    func testWhatHaveIMissedIsFourPressesFromWatching() {
+        ask("missed", reads: "What have I missed?", presses: 4)
+    }
+
+    /// The row is headed by the sparkle and its name alone. On a question
+    /// Up does nothing, Left and Right stop at the ends, and the row
+    /// doesn't fold by itself; Down folds it, leaving the remote with the
+    /// player, and the next Up opens it again.
+    @MainActor
+    func testTheRowIsHeadedByItsNameAndStopsAtItsEnds() {
+        let app = watching()
+        let questions = any(app, "scene-questions")
+        let who = app.buttons["scene-question-who"]
+        remote.press(.up)
+        XCTAssertTrue(who.waitForFocus(timeout: 5))
+        let head = any(app, "scene-questions-head")
+        XCTAssertTrue(head.exists, "the sparkle's head line")
+        XCTAssertEqual(head.label, "Ask about this moment")
+        XCTAssertFalse(questions.staticTexts["Harbor Lights"].exists, "no title over the questions")
+        XCTAssertFalse(questions.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Swipe'")).firstMatch.exists, "and no hint")
+        let stays = { (element: XCUIElement) in !eventually(timeout: 1.5) { element.lookedAt?.hasFocus != true } }
+        remote.press(.up)
+        XCTAssertTrue(stays(who), "Up on a question does nothing: \(app.focusedButton.label)")
+        remote.press(.left)
+        XCTAssertTrue(stays(who), "Left stops at the first: \(app.focusedButton.label)")
+        for _ in 0..<3 { app.press(.right, thenWaitForFocusToMove: 3) }
+        let own = app.buttons["scene-question-own"]
+        XCTAssertTrue(own.waitForFocus(timeout: 5), "Ask something else… is last: \(app.focusedButton.label)")
+        XCTAssertEqual(own.label, "Ask something else…")
+        remote.press(.right)
+        XCTAssertTrue(stays(own), "Right stops at the end: \(app.focusedButton.label)")
+        XCTAssertTrue(questions.exists, "the row doesn't fold by itself")
+        remote.press(.down)
+        XCTAssertTrue(questions.waitUntilGone(timeout: 5), "Down folds it")
+        XCTAssertTrue(app.staticTexts["Playing"].exists, "the picture plays on")
+        remote.press(.up)
+        XCTAssertTrue(who.waitForFocus(timeout: 5), "Up opens it again, on Who")
+    }
+
+    /// Ask something else… is five presses from watching: Up, three Rights
+    /// and Select open tvOS's keyboard screen. Menu there closes it with
+    /// nothing asked and focus back on it; Done asks what was typed.
+    @MainActor
+    func testAskSomethingElseOpensTheKeyboardScreenAndDoneAsks() {
+        let app = watching()
+        remote.press(.up)
+        XCTAssertTrue(app.buttons["scene-question-who"].waitForFocus(timeout: 5))
+        for _ in 0..<3 { app.press(.right, thenWaitForFocusToMove: 3) }
+        let own = app.buttons["scene-question-own"]
+        XCTAssertTrue(own.waitForFocus(timeout: 5), app.focusedButton.label)
+        remote.press(.select)
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitUntilExists(timeout: 10), "the fifth press opens tvOS's keyboard screen")
+        remote.press(.menu)
+        XCTAssertTrue(keyboard.waitUntilGone(timeout: 5), "Menu closes it")
+        XCTAssertTrue(own.waitForFocus(timeout: 5), "back on Ask something else…: \(app.focusedButton.label)")
+        XCTAssertTrue(any(app, "scene-questions").exists, "the row stays")
+        XCTAssertFalse(any(app, "scene-answer").exists, "nothing asked")
+        remote.press(.select)
+        XCTAssertTrue(keyboard.waitUntilExists(timeout: 10))
+        // One character at a time: typed at once, a busy simulator drops some.
+        for character in "who sings" { app.typeText(String(character)) }
+        app.typeText("\n")
+        let asked = any(app, "scene-answer-question")
+        XCTAssertTrue(asked.waitUntilExists(timeout: 10), "Done asks")
+        XCTAssertEqual(asked.label, "who sings")
+    }
+
+    /// Resume on an answer plays on with nothing at the top: the questions
+    /// stay folded, and the next Up opens them on the question asked last.
+    @MainActor
+    func testResumeLeavesTheQuestionsFoldedAndUpOpensOnTheOneAskedLast() {
+        let app = watching()
+        remote.press(.up)
+        XCTAssertTrue(app.buttons["scene-question-who"].waitForFocus(timeout: 5))
+        app.press(.right, thenWaitForFocusToMove: 3)
+        let happened = app.buttons["scene-question-happened"]
+        XCTAssertTrue(happened.waitForFocus(timeout: 5))
+        remote.press(.select)
+        XCTAssertTrue(app.buttons["scene-resume"].waitForFocus(timeout: 10), "the answer opens on Resume")
+        remote.press(.select)
+        XCTAssertTrue(any(app, "scene-answer").waitUntilGone(timeout: 5), "Resume closes the answer")
+        XCTAssertFalse(any(app, "scene-questions").exists, "nothing at the top")
+        XCTAssertTrue(app.staticTexts["Playing"].waitUntilExists(timeout: 10), "the picture plays on")
+        remote.press(.up)
+        XCTAssertTrue(happened.waitForFocus(timeout: 5), "Up opens on the question asked last: \(app.focusedButton.label)")
+    }
+
     @MainActor
     func testWithoutQuestionsUpIsTheSystems() {
         let app = launch(["-fakesAI", "off", "-open", "watchmymedia://play/9101"])

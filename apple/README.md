@@ -1163,11 +1163,20 @@ says whose key is used and which of them are on.
   since a row's screen has no room left under its panel. Apple TV, like
   the other TVs, draws the picks alone.
 - **Apple TV's player** takes Up, the clickpad's top or a swipe up on the
-  touch surface, while nothing of the system's is up, to show the questions
-  at the top. AVKit uses Down, Left, Right and Select, and has no use for Up
+  touch surface, while nothing of the system's is up, to pull the questions
+  out along the top: a gold sparkle and "Ask about this moment", then the
+  three questions and Ask something else…, which opens tvOS's keyboard
+  screen. Nothing shows at the top before Up, focus opens on Who (or the
+  question asked last), so Who is two presses from watching and Ask
+  something else… five, and Down or Menu folds them away again. AVKit uses
+  Down, Left, Right and Select, and has no use for Up
   while its transport bar and info panel are away; the recognisers on the
   player's view pass the press to AVKit whenever its bar is up or focus is
-  in one of its info tabs (`SystemPlayer.swift`, `SystemPlayerBehavior.up`).
+  in one of its info tabs (`SystemPlayer.swift`, `SystemPlayerBehavior.up`),
+  and AVKit's controls are off while the questions or an answer show
+  (`SystemPlayerBehavior.controlsHidden`). A movie's trailer file is
+  asked about on Apple TV but not on iPhone and iPad, as on the web: each
+  player's model says which (`asksAboutTrailers`, `PlayRequest.isTrailer`).
   `XCUIRemote` has no swipe, so only the click is tested. Asking pauses the
   picture; Menu while the answer is awaited stops waiting and plays on, as
   the hint beside Resume says; Menu on the answer closes it and the picture

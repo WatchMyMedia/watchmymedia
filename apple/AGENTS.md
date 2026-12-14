@@ -571,7 +571,24 @@ server, and on iPad in both a regular and a compact width.
     drawn over the picture after that disables the player under it, and
     focus then went nowhere with `defaultFocus` alone (tvOS 27.2
     simulator): ask for it until it lands, as the questions and the
-    answer do (`TV/Screens/Player/TVSceneQuestions.swift`).
+    answer do (`TV/Screens/Player/TVSceneQuestions.swift`). AVKit hears
+    the same Up click and brought its transport bar up under the
+    questions, so the player's controls are off while they or the answer
+    show (`TVPlayerModel.systemControlsHidden`, AVKit's
+    `showsPlaybackControls`). Turning them off takes the bar away without
+    a call to the delegate, so the model counts no bar while they are off;
+    counting AVKit's report, the next Up after the questions folded went to
+    the bar. AVKit's own `customOverlayViewController`,
+    which Apple offers for this, was tried for the questions and dropped:
+    only a swipe up opens it, while a click on Up brought up the transport
+    bar instead (tvOS 27.2 simulator), and `XCUIRemote` has no swipe to
+    test it with.
+  - tvOS's keyboard screen opens from a button by making a hidden
+    `UITextField` that can't take focus first responder (`TVKeyboardScreen`
+    in `TVSceneQuestions.swift`); Done reaches `textFieldShouldReturn` and
+    Menu ends editing with nothing asked. The simulator tool's `return`
+    while it is up is the keyboard's Done, not Select on the focused key,
+    and its `text` types into it.
   - A note pill's timer is cancelled while a page settles in after Back, so
     clear the note only when the sleep finished (`MessagePill`).
   - On iPad the toolbar beside the tab bar holds little: a third trailing
