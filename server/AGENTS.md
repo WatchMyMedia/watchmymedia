@@ -52,6 +52,7 @@ Under `internal/`:
 | `activity` | Plays now, history and statistics, with hand-written SQL tuned by `make bench` |
 | `auth`, `challenge`, `turnstile`, `recaptcha`, `netguard` | Accounts, device sessions and pairing; sign-in protection, the bot check before a password is tried: `challenge` holds the `Provider` interface, the shared errors, the siteverify client both providers embed (`Verifier`: what is sent, how a reply decides a token, no redirects), and `Gate`, the one place that knows which check is on (at most one: saving one's keys clears the other's in one write), with Google's monthly count (`Meter`); `turnstile` (Cloudflare) and `recaptcha` (Google's v2 checkbox, whose "Over free quota" reply is refused though it says the token passed) configure it with their endpoint, words and codes; the real client address behind trusted proxies (`netguard.ClientIP`), and where admin and setup work; and whether an address the server connects out to is on the internet (`netguard.Public`, `DialPublic`), which artwork links and Web Push use |
 | `passkey`, `internal/passkey/passkeytest` | Passkeys: the only package that imports go-webauthn (the site a ceremony belongs to, read from the browser's Origin; the options; the checks on a reply), and a software authenticator for tests. The ceremonies, the "has passkeys" answer per site and the passkey routes are in `auth` (`passkeys.go`) and `api` (`passkeys.go`) |
+| `restorekey`, `internal/restorekey/restorekeytest` | Restore keys, the Android app's key that signs it in again on a new phone: the checks on a key's reply with the standard library alone (`Assertion.Verify`: the challenge, the label, the app's origin, the signature), since go-webauthn refuses a label that is not a domain name and the server's ID is the label; and a key for tests that answers as Android's does. The ceremonies, the keys' records and lifetime are in `auth` (`restorekeys.go`), the routes in `api` (`restore_keys.go`) |
 | `segments`, `subtitles`, `opensubtitles` | Intro and credits detection; subtitles from files and OpenSubtitles |
 | `sidecars` | The subtitle files beside each video, folder by folder, as the scanner and the folder watcher last saw them; a play start reads them here (`playback.SidecarsFor`) instead of listing the folder |
 | `trickplay` | Seek thumbnails: the background job that makes the JPEG sheets under `<data_dir>/trickplay`, their versions and the sweep, and the I-frame track VOD master playlists offer Apple TV, made from the sheets on first request |
@@ -199,6 +200,20 @@ the server logs through, for a play's lines).
   switch whichever was used (`TestTonightSwitch`).
 - The model gets no tools, and nothing a play waits on calls the Gateway:
   a call can take two minutes (`core.Options.Timeout`).
+
+**Restore keys.** A restore key signs a person in with no password and no
+sign-in protection, so it lives no longer than the device sign-ins that held
+it: `restore_key_sessions` links a key to the one that enrolled it and to
+each it signed in, and deleting any of those links deletes the key (a
+trigger in `00065_restore_keys.sql`), so signing out, revoking, a password
+reset, expiry and a deleted account all end it; a sign-in only looks up a
+key with a live sign-in behind it (`GetLiveRestoreKey`). It is no passkey:
+keep it out of passkey lists, counts and ceremonies, and out of backups
+(`internal/backup`). The label it signs for is the server's ID
+(`settings.ServerID`), recorded at enrolment with the app's origin; a
+sign-in must match both. Its two routes that need no sign-in are in
+`exemptPath` and skip the bot check; they count failures per address
+(`Service.failed`) and per key (`keyLimit`).
 
 **Cross-origin requests.** `sameOrigin` (`internal/api/api.go`) refuses
 writes a browser makes for another site, which the session cookie would
