@@ -17,7 +17,7 @@ $evidence = Join-Path $root 'build/windows-service-smoke'
 $install = Join-Path $env:ProgramFiles 'WatchMyMedia Service Smoke'
 $installer = Join-Path $root "$(if ($CIHost) { 'build/windows-ci-installer' } else { 'build/windows-installer' })/WatchMyMedia-development-x64-setup-unsigned.exe"
 $perUser = Join-Path $env:LOCALAPPDATA 'WatchMyMedia'
-$drive = 'W:'
+$drive = 'W:\'
 $data = Join-Path $env:ProgramData 'WatchMyMedia'
 $work = 'C:\WMMServiceSmoke' # no spaces: it goes through cmd.exe and sc.exe
 $name = 'WatchMyMedia'
@@ -134,6 +134,10 @@ try {
   $probeFinished = Test-Path "$probe\service\done.txt"
   while ((Get-Date) -lt $deadline -and (Get-Service $name).Status -ne 'Stopped') { Start-Sleep -Milliseconds 500 }
   & sc.exe query $name | Out-File (Join-Path $evidence 'probe-service-query.txt')
+  # The switch gives the library's local folder to the service itself; take
+  # the probe's grant away while the account's name still resolves.
+  & icacls $granted /remove:g $account | Out-Null
+  if ((& icacls $granted) -match [regex]::Escape($account)) { throw 'The probe grant was not removed' }
   & sc.exe delete $name | Out-Null
   $deadline = (Get-Date).AddSeconds(30)
   while ((Get-Date) -lt $deadline -and (Get-Service $name -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 250 }
@@ -161,13 +165,19 @@ try {
   # local folder closed to other accounts, a drive letter mapped to the
   # share the service's account may read, and a share only the NAS user
   # (and this account) may read.
-  if (Test-Path (Join-Path $perUser 'watchmymedia.db')) { throw "$perUser already holds a server" }
+  # The installer's smoke, just before, leaves its fictional data here, as
+  # an uninstall does: set it aside on this disposable runner.
+  if (Test-Path $perUser) {
+    Move-Item $perUser "$perUser.installer-smoke"
+    Note "Set aside the installer smoke's per-user data as $perUser.installer-smoke"
+  }
   New-Item -ItemType Directory -Force $perUser | Out-Null
   & net.exe use $drive.TrimEnd('\') "\\localhost\$shareName" /persistent:no | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "net use $drive exited $LASTEXITCODE" }
   $port1 = Free-Port
   Set-Content (Join-Path $perUser 'tray-port') "$port1"
-  $serverEnv = @{ WATCHMYMEDIA_HOST = '127.0.0.1'; WATCHMYMEDIA_DISCOVERY = 'false'; WATCHMYMEDIA_UPDATES_ENABLED = 'false'; WATCHMYMEDIA_TRANSCODE_HWACCEL = 'software' }
+  $serverEnv = @{ WATCHMYMEDIA_HOST = '127.0.0.1'; WATCHMYMEDIA_DISCOVERY = 'false'; WATCHMYMEDIA_UPDATES_ENABLED = 'false'; WATCHMYMEDIA_TRANSCODE_HWACCEL = 'software'
+    WATCHMYMEDIA_FFMPEG_PATH = (Join-Path $install 'ffmpeg.exe'); WATCHMYMEDIA_FFPROBE_PATH = (Join-Path $install 'ffprobe.exe') }
   $psi = [System.Diagnostics.ProcessStartInfo]::new($server)
   $psi.UseShellExecute = $false
   $psi.RedirectStandardInput = $true
@@ -224,15 +234,19 @@ try {
   # The service has its own session now; sign in again.
   Invoke-RestMethod "$base/api/auth/login" -Method Post -ContentType 'application/json' -Body (@{ name = 'admin'; password = $adminPassword } | ConvertTo-Json) -SessionVariable web | Out-Null
   function Folder($lib) { return (Api Get "/api/libraries/$($lib.id)").folders[0] }
+  # Scanned at or after $since, by the service, with nothing to say.
+  function Read-Since($f, [datetime]$since) {
+    return $f.fileCount -ge 1 -and !$f.lastScanError -and !$f.share.problem -and $f.lastScannedAt -and ([datetime]$f.lastScannedAt).ToUniversalTime() -ge $since.ToUniversalTime()
+  }
   function Wait-Folder($lib, [scriptblock]$ok, [int]$seconds, [string]$what) {
     $deadline = (Get-Date).AddSeconds($seconds)
     while ((Get-Date) -lt $deadline) { $f = Folder $lib; if (& $ok $f) { return $f }; Start-Sleep -Seconds 1 }
     $f = Folder $lib
     throw "$what within $seconds s: $($f | ConvertTo-Json -Compress)"
   }
-  $f = Wait-Folder $libMovies { param($f) $f.fileCount -ge 1 } 90 'The service did not scan the local folder it was given'
+  $f = Wait-Folder $libMovies { param($f) Read-Since $f $t } 90 'The service did not scan the local folder it was given'
   Note "Local folder given to the service: $($f.fileCount) file(s)"
-  $f = Wait-Folder $libTV { param($f) $f.path -like '\\localhost\*' -and $f.fileCount -ge 1 } 90 'The mapped drive did not become its share, read by the service'
+  $f = Wait-Folder $libTV { param($f) $f.path -like '\\localhost\*' -and (Read-Since $f $t) } 90 'The mapped drive did not become its share, read by the service'
   Note "Mapped $drive became $($f.path), read by the service: $($f.fileCount) file(s)"
   $f = Wait-Folder $libNAS { param($f) $f.lastScanError } 90 'The NAS-only share did not report that it needs a sign-in'
   Note "Share only the NAS user may read: '$($f.lastScanError)' (share: $($f.share | ConvertTo-Json -Compress))"
@@ -242,20 +256,21 @@ try {
   $wrong = Api Put '/api/settings/share-sign-ins' @{ path = "\\127.0.0.1\$credShare"; user = "$env:COMPUTERNAME\$nasUser"; password = 'not-the-password' }
   if ($wrong.ok -or $wrong.problem -ne 'refused') { throw "A wrong password: $($wrong | ConvertTo-Json -Compress)" }
   Note "Wrong password: '$($wrong.message)'"
+  $t2 = Get-Date
   $right = Api Put '/api/settings/share-sign-ins' @{ path = "\\127.0.0.1\$credShare"; user = "$env:COMPUTERNAME\$nasUser"; password = $nasPassword }
   if (!$right.ok) { throw "The right password: $($right | ConvertTo-Json -Compress)" }
-  $f = Wait-Folder $libNAS { param($f) $f.fileCount -ge 1 } 90 'The service did not read the NAS share after signing in'
+  $f = Wait-Folder $libNAS { param($f) Read-Since $f $t2 } 90 'The service did not read the NAS share after signing in'
   Note "Signed in to 127.0.0.1 as $nasUser; the share read: $($f.fileCount) file(s)"
   $signIns = Api Get '/api/settings/share-sign-ins' $null
   if (!$signIns.service -or $signIns.account -ne $account -or $signIns.signIns.Count -ne 1) { throw "Sign-ins: $($signIns | ConvertTo-Json -Compress -Depth 5)" }
   if ((Log) -match [regex]::Escape($nasPassword) -or (Log) -match 'not-the-password') { throw 'A password reached the log' }
   Note 'The list names the service account and one sign-in; no password in the log'
 
-  # 5. A folder the service can't read: the check and the status name the
-  # account, then the tray's grant opens it.
-  $libDenied = Api Post '/api/libraries' @{ type = 'movie'; name = 'Closed'; path = $denied }
+  # 5. Adding a folder the service can't read: the check names the account
+  # and the notification area offers it; the tray's grant opens it; then it
+  # is added and read.
   $check = Api Post '/api/settings/check-path' @{ path = $denied }
-  if ($check.readable -or $check.account -ne $account) { throw "Check of a closed folder: $($check | ConvertTo-Json -Compress)" }
+  if (!$check.exists -or $check.readable -or $check.account -ne $account) { throw "Check of a closed folder: $($check | ConvertTo-Json -Compress)" }
   $deadline = (Get-Date).AddSeconds(90); $listed = $false
   while ((Get-Date) -lt $deadline -and !$listed) {
     $local = Invoke-RestMethod "$base/api/playback/local" -TimeoutSec 5
@@ -266,8 +281,15 @@ try {
   if ((Log) -notmatch 'folder: not readable by the service account') { throw 'The log does not name the unreadable folder' }
   Note "Closed folder: the check names $account, and the tray's status lists $denied"
   Tray @('-service', 'grant', '-path', $denied) | Out-Null
-  $f = Wait-Folder $libDenied { param($f) $f.fileCount -ge 1 } 120 'The folder was not read after the grant'
-  Note "Given access from the tray's grant: $($f.fileCount) file(s)"
+  $check = Api Post '/api/settings/check-path' @{ path = $denied }
+  if (!$check.readable -or $check.videoFiles -lt 1) { throw "Check after the grant: $($check | ConvertTo-Json -Compress)" }
+  $t3 = Get-Date
+  $libDenied = Api Post '/api/libraries' @{ type = 'movie'; name = 'Closed'; path = $denied }
+  $f = Wait-Folder $libDenied { param($f) Read-Since $f $t3 } 120 'The folder was not read after the grant'
+  $deadline = (Get-Date).AddSeconds(60)
+  do { $local = Invoke-RestMethod "$base/api/playback/local" -TimeoutSec 5; $gone = !@($local.unreadableFolders | Where-Object { $_.path -eq $denied }).Count; if (!$gone) { Start-Sleep -Seconds 2 } } while (!$gone -and (Get-Date) -lt $deadline)
+  if (!$gone) { throw 'The tray still offers access to a folder the service reads' }
+  Note "Given access from the tray's grant, added and read: $($f.fileCount) file(s)"
 
   # 6. A crash: Windows starts the server again, a minute later.
   $old = Service-PID
@@ -358,6 +380,7 @@ try {
   Remove-LocalUser -Name $nasUser -ErrorAction SilentlyContinue
   Remove-Item "$work\probe\probe.cmd" -Force -ErrorAction SilentlyContinue
   Copy-Item (Join-Path $data 'Logs') $evidence -Recurse -Force -ErrorAction SilentlyContinue
+  if (Test-Path (Join-Path $perUser 'Logs')) { Copy-Item (Join-Path $perUser 'Logs') (Join-Path $evidence 'desktop-logs') -Recurse -Force -ErrorAction SilentlyContinue }
   $findings | Set-Content (Join-Path $evidence 'findings.txt')
   if ($env:GITHUB_STEP_SUMMARY) {
     @('### The server as a Windows service', '', '```') + $findings + @('```') | Add-Content $env:GITHUB_STEP_SUMMARY
