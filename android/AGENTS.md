@@ -451,6 +451,15 @@ didn't start.
   console (`adb -s emulator-56NN emu fold`, `unfold`, `rotate`) and half
   open a hinge with `adb emu sensor set hinge-angle0 90`; the posture can
   take seconds to reach the app (`adb shell dumpsys window` names it).
+  The flip profile (`android-35` and `android-37.0` alike) tells apps its
+  fold is flat at every hinge angle: say half open through the setting the
+  window extensions read, `adb shell settings put global display_features
+  "hinge-[0,1318,1080,1319]-half-opened"` (`-flat` to lay it flat again).
+  It also ignores orientation requests, which a flip's sub-600 dp screen
+  honours (`wm set-ignore-orientation-request false`), and half opening
+  turns that back on and can leave an app in its old landscape letterbox,
+  whatever it asks for, until it restarts. Half open it before opening
+  the player.
 - Answer system dialogs (a permission) with the D-pad on a TV emulator: a
   tap puts it in touch mode, and the screen under the dialog then shows no
   focus until the next D-pad key.

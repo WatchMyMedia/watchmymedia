@@ -812,7 +812,8 @@ private fun LiveTabletopBelow(
                 Text(channel.number, color = WmmColors.Text, fontFamily = Inter, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(channel.name, color = WmmColors.Text, fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    ChannelState(state)
+                    // A flip phone's half has no room for it beside the name; the picture says Live or Go live.
+                    if (wide) ChannelState(state)
                 }
                 if (wide) TonalButton("Quality · ${state.liveQualityLabel()}", actions.onQuality, compact = true)
                 if (state.status == PlayerStatus.Playing || state.status == PlayerStatus.Paused) {
@@ -843,8 +844,11 @@ private fun LiveTabletopBelow(
                 if (wide) {
                     Spacer(Modifier.weight(1f))
                     if (listings) Text("On now · ${format.time(now)}", color = WmmColors.TextMuted, fontSize = 12.sp, maxLines = 1)
+                } else if (listings) {
+                    // On now and Guide take the row on a flip phone; Quality keeps an icon that says its setting.
+                    LiveIcon(WmmIcons.Quality, "Quality · ${state.liveQualityLabel()}", actions.onQuality)
                 } else {
-                    if (!listings) Spacer(Modifier.weight(1f))
+                    Spacer(Modifier.weight(1f))
                     TonalButton("Quality · ${state.liveQualityLabel()}", actions.onQuality, compact = true)
                 }
             }

@@ -92,6 +92,9 @@ class LiveTabletopTest {
         assertTrue(named("Use the whole screen"))
         assertTrue(named("Pause live TV"))
         compose.onNodeWithText("Guide").assertExists()
+        // On now and Guide take the row; Quality is an icon that says its setting.
+        compose.onNodeWithContentDescription("Quality · ", substring = true).assertExists()
+        compose.onNodeWithText("Quality", substring = true).assertDoesNotExist()
         compose.onNodeWithContentDescription("Watch ${second.number} ${second.name}", substring = true).performClick()
         compose.runOnIdle {
             assertEquals(second, controller.state.value.target?.channel)

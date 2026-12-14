@@ -1,6 +1,7 @@
 package media.watchmy.client.mobile.player
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -15,12 +17,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -94,7 +96,7 @@ internal fun TabletopControls(
             if (answer != null) {
                 answer(Modifier.weight(1f).fillMaxWidth())
             } else {
-                if (tabs.size > 1) TabletopTabs(tabs, tab, onTab, Modifier.fillMaxWidth())
+                if (tabs.size > 1) TabletopTabs(tabs, tab, wide, onTab, Modifier.fillMaxWidth())
                 content(tab, wide, Modifier.weight(1f).fillMaxWidth())
             }
         }
@@ -129,22 +131,26 @@ private fun NextEpisodePill(onClick: () -> Unit, modifier: Modifier = Modifier) 
     }
 }
 
-/** Episodes, Audio & subtitles and Quality, one chosen: what shows under the controls. */
+/**
+ * Episodes, Audio & subtitles and Quality, one chosen: what shows under the
+ * controls. Each tab takes room for its name, so Audio & subtitles fits a
+ * flip phone's 360 dp, where thirds cut it short.
+ */
 @Composable
-private fun TabletopTabs(tabs: List<TabletopTab>, tab: TabletopTab, onTab: (TabletopTab) -> Unit, modifier: Modifier = Modifier) {
-    SingleChoiceSegmentedButtonRow(modifier.height(44.dp)) {
+private fun TabletopTabs(tabs: List<TabletopTab>, tab: TabletopTab, wide: Boolean, onTab: (TabletopTab) -> Unit, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(22.dp)
+    Row(modifier.height(44.dp).clip(shape).border(1.dp, WmmColors.Line3, shape).selectableGroup()) {
         tabs.forEachIndexed { index, option ->
-            SegmentedButton(
-                selected = option == tab,
-                onClick = { onTab(option) },
-                shape = SegmentedButtonDefaults.itemShape(index, tabs.size),
-                icon = {},
-                colors = SegmentedButtonDefaults.colors(
-                    activeContainerColor = WmmColors.Accent.copy(alpha = .18f), activeContentColor = WmmColors.Accent, activeBorderColor = WmmColors.Line3,
-                    inactiveContainerColor = Color.Transparent, inactiveContentColor = WmmColors.TextSoft, inactiveBorderColor = WmmColors.Line3,
-                ),
+            if (index > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(WmmColors.Line3))
+            val selected = option == tab
+            Box(
+                Modifier.weight(option.title.length + 6f).fillMaxHeight()
+                    .background(if (selected) WmmColors.Accent.copy(alpha = .18f) else Color.Transparent)
+                    .selectable(selected, role = Role.Tab, onClick = { onTab(option) })
+                    .padding(horizontal = 6.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Text(option.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(option.title, color = if (selected) WmmColors.Accent else WmmColors.TextSoft, fontSize = if (wide) 14.sp else 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
             }
         }
     }
