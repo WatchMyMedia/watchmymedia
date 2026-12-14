@@ -191,17 +191,21 @@ public actor SpotlightIndexer {
 
         // Each note's titles go to the top in their own order, so the newest note's end up first.
         var changed: [String: [URL]] = [:], unpictured: [String: [URL]] = [:]
+        var byIdentifier = Dictionary(ledger.entries.map { ($0.identifier, $0) }, uniquingKeysWith: { first, _ in first })
         for note in notes where note.account == accounts.active && accounts.keeps(note.account) {
             var front: [SpotlightLedger.Entry] = []
+            var moved = Set<String>()
             for sighting in note.sightings {
                 let identifier = sighting.title.identifier(on: note.account.serverID)
-                if front.contains(where: { $0.identifier == identifier }) { continue }
+                guard moved.insert(identifier).inserted else { continue }
                 var title = sighting.title
-                let old = ledger.entry(identifier)
+                let old = byIdentifier[identifier]
                 // A source that doesn't know the year (Continue watching) doesn't take it away.
                 if let old, old.account == note.account { title.year = title.year ?? old.title.year }
                 let same = old.map { $0.title == title && $0.account == note.account } ?? false
-                front.append(SpotlightLedger.Entry(account: note.account, title: title, pictured: same && old?.pictured == true))
+                let entry = SpotlightLedger.Entry(account: note.account, title: title, pictured: same && old?.pictured == true)
+                front.append(entry)
+                byIdentifier[identifier] = entry
                 if !same || changed[identifier] != nil {
                     changed[identifier] = sighting.pictures.isEmpty ? changed[identifier] ?? [] : sighting.pictures
                     unpictured[identifier] = nil
@@ -209,7 +213,6 @@ public actor SpotlightIndexer {
                     unpictured[identifier] = sighting.pictures
                 }
             }
-            let moved = Set(front.map(\.identifier))
             ledger.entries = front + ledger.entries.filter { !moved.contains($0.identifier) }
             ledger.accounts.insert(note.account)
         }
