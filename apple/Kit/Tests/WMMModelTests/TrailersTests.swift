@@ -57,5 +57,7 @@ import Testing
         #expect(request.backdropPath == "/b.jpg")
         #expect(request.posterPath == "/p.jpg")
         #expect(request.showID == nil)
+        #expect(request.isTrailer, "each player decides whether it asks about a trailer's moments")
+        #expect(!PlayRequest(fileID: 77, title: "Paper Moons").isTrailer)
     }
 }

@@ -31,6 +31,13 @@ final class RealAuthRepository: AuthRepository {
 
     func signIn(name: String, password: String) async throws -> User {
         guard let server = store.current?.server else { throw APIError(status: nil, message: "Choose a server first.") }
+        return try await signIn(name: name, password: password, on: server, choosing: false)
+    }
+
+    /// A password sign-in on `server`. `choosing` (an account approved on an
+    /// Apple TV profile) makes the account this profile's and `server` the
+    /// one in use, though it may not be either yet.
+    func signIn(name: String, password: String, on server: Server, choosing: Bool) async throws -> User {
         let revision = store.revision
         let body = Components.Schemas.CredentialsInputBody(client: store.client.api, name: name.trimmingCharacters(in: .whitespacesAndNewlines), password: password)
         let reply: Components.Schemas.SignIn
@@ -42,15 +49,20 @@ final class RealAuthRepository: AuthRepository {
         }
         guard let token = reply.token else { throw APIError(status: nil, message: "The server did not send a sign-in token. Update the server.") }
         let user = User(id: Int(reply.id), name: reply.name, isAdmin: reply.isAdmin, maxQuality: reply.maxQuality)
-        guard keep(server: server, user: user, sessionID: reply.sessionId, token: token, revision: revision) else { throw CancellationError() }
+        guard keep(server: server, user: user, sessionID: reply.sessionId, token: token, revision: revision, choosing: choosing) else { throw CancellationError() }
         return user
     }
 
     func pair() -> AsyncStream<PairingState> {
+        pair(on: nil, choosing: false)
+    }
+
+    /// A pairing on `server` (the one in use when nil); `choosing` as for ``signIn(name:password:on:choosing:)``.
+    func pair(on server: Server?, choosing: Bool) -> AsyncStream<PairingState> {
         AsyncStream { continuation in
             let task = Task { @MainActor [weak self] in
                 guard let self else { return continuation.finish() }
-                await self.runPairing { continuation.yield($0) }
+                await self.runPairing(on: server, choosing: choosing) { continuation.yield($0) }
                 continuation.finish()
             }
             continuation.onTermination = { _ in task.cancel() }
@@ -58,9 +70,9 @@ final class RealAuthRepository: AuthRepository {
     }
 
     /// Starts a pairing and polls it until it is approved, expires or fails; stops when cancelled.
-    private func runPairing(_ emit: (PairingState) -> Void) async {
+    private func runPairing(on chosen: Server?, choosing: Bool, _ emit: (PairingState) -> Void) async {
         emit(.starting)
-        guard let server = store.current?.server else { return emit(.failed("Choose a server first.")) }
+        guard let server = chosen ?? store.current?.server else { return emit(.failed("Choose a server first.")) }
         let revision = store.revision
         let api = store.api(baseURL: server.baseURL)
         let start: Components.Schemas.PairingStart
@@ -122,7 +134,7 @@ final class RealAuthRepository: AuthRepository {
                 return emit(.failed("The server approved the code but sent no sign-in. Update the server."))
             }
             let user = account.model
-            guard keep(server: server, user: user, sessionID: reply.sessionId, token: token, revision: revision) else { return }
+            guard keep(server: server, user: user, sessionID: reply.sessionId, token: token, revision: revision, choosing: choosing) else { return }
             return emit(.approved(user))
         }
     }
@@ -202,21 +214,39 @@ final class RealAuthRepository: AuthRepository {
         guard let server = store.current?.server, let credential = store.currentCredential else { return }
         guard let me = try? await store.call({ try await $0.getMe().ok.body.json }) else { return }
         guard store.credentials[server.id]?.token == credential.token else { return }
+        // A sign-in belongs to one account. On an Apple TV with profiles it is
+        // kept by its account, so a reply naming another would move it over
+        // that account's, which other profiles may use.
+        guard Int(me.id) == credential.user.id else { return }
         var updated = credential
         updated.user = me.model
         if updated != credential { store.setCredential(updated, serverID: server.id) }
     }
 
     /// Keeps a new sign-in; the session it replaces is ended on the server.
-    private func keep(server: Server, user: User, sessionID: String?, token: String, revision: Int) -> Bool {
-        guard store.revision == revision, let saved = store.state.servers.first(where: { $0.server.id == server.id }),
-              ServerAPI.sameEndpoint(saved.server.baseURL, server.baseURL) else {
+    /// On an Apple TV with profiles that is only the same account's: another
+    /// account signed in on this server before stays on the box for the
+    /// profiles that use it. `choosing` makes it this profile's account and
+    /// `server` the one in use (approving an account on a profile).
+    private func keep(server: Server, user: User, sessionID: String?, token: String, revision: Int, choosing: Bool = false) -> Bool {
+        let saved = store.state.servers.first(where: { $0.server.id == server.id })
+        guard store.revision == revision, choosing ? saved.map({ ServerAPI.sameEndpoint($0.server.baseURL, server.baseURL) }) != false
+                : saved.map({ ServerAPI.sameEndpoint($0.server.baseURL, server.baseURL) }) == true else {
             let store = store
             Task { await store.signOutQuietly(serverID: server.id, baseURL: server.baseURL, token: token) }
             return false
         }
-        let replaced = store.credentials[server.id]
-        store.setCredential(StoredCredential(user: user, sessionID: sessionID, token: token, baseURL: server.baseURL), serverID: server.id)
+        let replaced: StoredCredential? = if let profiles = store.profiles {
+            profiles.boxCredential(serverID: server.id, userID: user.id)
+        } else {
+            store.credentials[server.id]
+        }
+        let credential = StoredCredential(user: user, sessionID: sessionID, token: token, baseURL: server.baseURL)
+        if choosing {
+            store.choose(credential, on: saved?.server ?? server, now: now())
+        } else {
+            store.setCredential(credential, serverID: server.id)
+        }
         if let replaced, replaced.token != token {
             let store = store
             Task { await store.signOutQuietly(serverID: server.id, baseURL: server.baseURL, token: replaced.token) }

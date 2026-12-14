@@ -40,6 +40,10 @@ import WMMPlayback
 /// and Remove from Continue watching (`-fakesServers` does too).
 /// `-fakesRelated` puts it at API level 30: movie
 /// and show pages end in their collection and More like this.
+/// `-fakesProfiles` gives the Apple TV profiles (`FakeProfilesRepository`):
+/// with `-fakesNoServer`, a profile's first open; `-fakesProfileSwitched`
+/// greets the account as after a switch; `-fakesProfilesCabinDown` leaves
+/// Cabin server not answering.
 /// `-fakesServers` signs Sam in to three servers: Living room server (in
 /// use), Cabin server, with a small library of its own, and Den server,
 /// which doesn't answer. `-fakesSlowServer` makes Cabin server take a few
@@ -124,6 +128,13 @@ enum ServicesFactory {
         if arguments.contains("-fakesLateContinue"), let library = services.library as? FakeLibraryRepository {
             library.holdsCabinsContinue = true
             LateContinue.listen { library.releaseCabinsContinue() }
+        }
+        // An Apple TV's profiles: Sam, Robin and Juniper on Living room server and Sam on Cabin server,
+        // signed in by the box's other profiles. With -fakesNoServer, this profile's first open.
+        if arguments.contains("-fakesProfiles"), let servers = services.servers as? FakeServerRepository {
+            let profiles = FakeProfilesRepository(servers: servers, switched: arguments.contains("-fakesProfileSwitched"))
+            profiles.cabinDown = arguments.contains("-fakesProfilesCabinDown")
+            services.profiles = profiles
         }
         if arguments.contains("-fakesOneWatchlist") { (services.watchlists as? FakeWatchlistsRepository)?.keepOnlyFirst() }
         if let i = arguments.firstIndex(of: "-fakesAudioLanguages"), arguments.indices.contains(i + 1), !arguments[i + 1].hasPrefix("-") {

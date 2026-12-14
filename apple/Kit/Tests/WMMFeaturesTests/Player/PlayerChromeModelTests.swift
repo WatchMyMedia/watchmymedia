@@ -295,6 +295,14 @@ import WMMModel
         #expect(h.model.controlsVisible)
     }
 
+    @Test func aTrailerFileHasNoQuestions() {
+        let trailer = PlayRequest(fileID: 9101, startMs: 0, title: "Paper Moons", subtitle: "Trailer", isTrailer: true)
+        let h = PlayerHarness(request: trailer)
+        #expect(!PlayerChromeModel.asksAboutTrailers)
+        #expect(!h.model.asksAboutScenes, "as on the web")
+        #expect(PlayerHarness().model.asksAboutScenes, "the same file played as itself has them")
+    }
+
     @Test func puttingTheAnswerAwayPlaysOnOnlyIfAskingPaused() {
         let paused = PlayerHarness(status: .paused)
         paused.model.pauseForQuestion()

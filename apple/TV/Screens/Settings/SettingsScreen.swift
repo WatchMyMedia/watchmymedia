@@ -57,7 +57,7 @@ enum SettingsFocus: Hashable {
 
 /// What takes the screen from Settings.
 private enum SettingsTask: String, Identifiable {
-    case rename, changePassword, serverSettings, languages, homeRows, privacy, subtitleSize
+    case rename, changePassword, serverSettings, languages, homeRows, privacy, subtitleSize, profileAccount
 
     var id: String { rawValue }
 }
@@ -140,6 +140,12 @@ private struct SettingsView: View {
             TVServerPage(serverID: shown.id, onClose: { flow.serverPage = nil }, onRemoved: serverRemoved)
         }
         .onAppear(perform: applyLaunchArguments)
+        // Home's Choose another account, when the account's server doesn't answer.
+        .onAppear {
+            guard flow.opensProfileAccount else { return }
+            flow.opensProfileAccount = false
+            if services.profiles != nil { task = .profileAccount }
+        }
         // Servers' Manage servers, chosen with Settings already on screen: no appearance follows.
         .onChange(of: flow.settingsReturn) { _, place in
             if place != nil { applyReturn() }
@@ -433,9 +439,17 @@ private struct SettingsView: View {
     // MARK: Account & devices
 
     @ViewBuilder private var accountPage: some View {
+        // On an Apple TV with profiles: which account this profile opens as.
+        if let account = profileAccount {
+            SettingsGroup(ProfileWords.thisProfile) {
+                navRow(.account, "profile", title: ProfileWords.accountRow, detail: ProfileWords.accountRowLine,
+                       value: ProfileWords.accountValue(account), chevron: false) { task = .profileAccount }
+            }
+        }
         SettingsGroup(SettingsWords.thisDevice(family)) {
             navRow(.account, "name", title: SettingsWords.name, note: RowNote(model.deviceNameSave), value: model.deviceName, chevron: false) { task = .rename }
-            GroupFoot(model.facts.summaryLine)
+            GroupFoot([model.facts.summaryLine, services.profiles.flatMap { ProfileWords.profilesLine($0.profileCount) }]
+                .compactMap { $0 }.joined(separator: " · "))
         }
         SettingsGroup(SettingsWords.signedInDevices) {
             if model.canSeeEveryone {
@@ -464,8 +478,15 @@ private struct SettingsView: View {
                    value: SettingsWords.changePasswordTVValue, chevron: false) { task = .changePassword }
         }
         SettingsGroup(nil) {
-            navRow(.account, "signout", title: SettingsWords.signOutOfThis(family), chevron: false, red: true) { askSignOut() }
+            navRow(.account, "signout", title: SettingsWords.signOutOfThis(family),
+                   detail: profileAccount.map { ProfileWords.signOutLine($0.user.name) }, chevron: false, red: true) { askSignOut() }
         }
+    }
+
+    /// This profile's account, on an Apple TV with profiles.
+    private var profileAccount: DeviceAccount? {
+        guard services.profiles != nil, let user = services.auth.user, let server = services.servers.current?.server else { return nil }
+        return DeviceAccount(server: server, user: user, isThisProfiles: true)
     }
 
     /// How signing another device out ended, under the list: signed out,
@@ -875,6 +896,8 @@ private struct SettingsView: View {
             return SettingsHelp(title: SettingsWords.changePassword, paragraphs: PanelWords.passwordAbout(device: family), hint: PanelWords.hintShowsCode)
         case "signout":
             return SettingsHelp(title: SettingsWords.signOutOfThis(family), paragraphs: model.signOutThisDeviceWords().lines, hint: SettingsWords.tvHintAsks)
+        case "profile":
+            return SettingsHelp(title: ProfileWords.accountRow, paragraphs: ProfileWords.rowHelp(services.auth.user?.name ?? ""), hint: ProfileWords.rowHint)
         case "mine":
             return SettingsHelp(title: SettingsWords.yourRequests, paragraphs: [PanelWords.requestsAbout], hint: opens)
         case SettingsFocus.addServerKey:
@@ -899,6 +922,10 @@ private struct SettingsView: View {
 
     @ViewBuilder private func taskView(_ shown: SettingsTask) -> some View {
         switch shown {
+        case .profileAccount:
+            if let profiles = services.profiles {
+                TVProfileAccountScreen(profiles: profiles) { task = nil }
+            }
         case .rename:
             TVRenameScreen(model: model) { name in
                 task = nil
@@ -980,6 +1007,7 @@ private struct SettingsView: View {
         if arguments.contains("-changePassword") { task = .changePassword }
         if arguments.contains("-serverSettingsCode") { task = .serverSettings }
         if arguments.contains("-signOutQuestion") { askSignOut() }
+        if arguments.contains("-profileAccount") && services.profiles != nil { task = .profileAccount }
         if arguments.contains("-addServer") { flow.startAdding(services) }
         if let i = arguments.firstIndex(of: "-serverPage"), arguments.indices.contains(i + 1) { flow.serverPage = arguments[i + 1] }
         #endif

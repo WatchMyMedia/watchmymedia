@@ -177,6 +177,22 @@ public final class FakeServerRepository: ServerRepository {
         current.flatMap { isLANHost($0.server.baseURL.host() ?? "") ? $0.server.baseURL : nil }
     }
 
+    /// `user` on `server` becomes the account in use, as choosing an account
+    /// on an Apple TV profile does (``FakeProfilesRepository``).
+    func choose(_ user: User, on server: Server) {
+        credentials[server.id] = Credential(user: user, baseURL: server.baseURL)
+        var entry = saved.first { $0.server.id == server.id } ?? SavedServer(server: server, userName: nil, signedIn: true, lastUsedAt: .now)
+        entry.signedIn = true
+        entry.userName = user.name
+        entry.lastUsedAt = .now
+        saved = [entry] + saved.filter { $0.server.id != server.id }
+        current = entry
+        accountRevision += 1
+    }
+
+    /// The account signed in on `serverID`, for the fakes' profiles.
+    func account(on serverID: String) -> User? { saved.first { $0.server.id == serverID }.flatMap { user(on: $0.server) } }
+
     /// Marks the current server signed in or out, as the real repository does when the auth changes.
     func setSignedIn(_ user: User?) {
         guard var entry = current else { return }
