@@ -5,7 +5,9 @@
 // made again, and so are the Plex connection's grants
 // (plexsync.CredentialsDir): a restored server connects Plex again. The AI
 // keys (keystore.Dir), the server's and each person's own, are left out
-// too: after a restore each is added again by whoever it belongs to. Nor do
+// too: after a restore each is added again by whoever it belongs to. So are
+// a Windows service's sign-ins for network shares (shares.Dir), sealed for
+// the service's account: after a restore an admin enters them again. Nor do
 // archives keep signed-in sessions or the media token key: after a restore
 // everyone signs in again.
 package backup
