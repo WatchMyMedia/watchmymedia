@@ -18,6 +18,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,6 +41,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -112,6 +115,9 @@ import media.watchmy.client.mobile.player.KeepScreenOn
 import media.watchmy.client.mobile.player.KeyboardAction
 import media.watchmy.client.mobile.player.PipAction
 import media.watchmy.client.mobile.player.PlayerShell
+import media.watchmy.client.mobile.player.TabletopWide
+import media.watchmy.client.mobile.player.foldIn
+import media.watchmy.client.mobile.player.rememberWindowFold
 import media.watchmy.client.mobile.player.liveKeyboardAction
 import media.watchmy.client.mobile.player.pipAspectRatio
 import media.watchmy.client.mobile.player.playerControlsInsets
@@ -379,10 +385,28 @@ private fun LocalLivePlayer(
         }
     }
 
+    // A foldable half open on a table: the picture on the half standing up, the channels on the half lying flat (Tabletop.kt).
+    val windowFold = rememberWindowFold()
+    var frame by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    val fold = foldIn(windowFold.across, frame)
+    // Use the whole screen, from the tabletop: the full picture until the screen is laid flat or closed.
+    var wholeScreen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(windowFold.halfOpen) {
+        if (!windowFold.halfOpen) wholeScreen = false
+        // A turn asked for before the fold half opened gives way: a fold half open is never turned to landscape.
+        if (windowFold.halfOpen && lockedTo != null) {
+            activity?.requestedOrientation = originalOrientation
+            lockedTo = null
+        }
+    }
+    val tabletop = fold != null && !wholeScreen && !inPip
+
     // The window in picture in picture is as wide as the video: the full picture, with no controls.
     val landscape = config.screenWidthDp > config.screenHeightDp || inPip
-    val full = tablet || landscape
-    val guideOpen = full && !tablet && !inPip && layer == LiveLayer.Guide
+    // Use the whole screen can't turn a screen half open, so it shows the full picture in the window as it stands.
+    val full = !tabletop && (tablet || landscape || (wholeScreen && windowFold.halfOpen))
+    // A tablet's Guide leaves for the Live TV guide; it has this one only when laid flat with the guide open below the fold.
+    val guideOpen = full && !inPip && layer == LiveLayer.Guide
     LaunchedEffect(landscape) { if (!landscape) askedUpright = false }
     // Turning the phone keeps what was open: On now or the guide on its side opens under the picture upright.
     LaunchedEffect(full) {
@@ -395,7 +419,21 @@ private fun LocalLivePlayer(
             if (layer != LiveLayer.Quality) layer = LiveLayer.None
         }
     }
+    // Laid flat or closed from the tabletop: On now or the guide stays open, over the full picture or under the upright one.
+    var wasTabletop by remember { mutableStateOf(false) }
+    LaunchedEffect(tabletop) {
+        if (tabletop == wasTabletop) return@LaunchedEffect
+        wasTabletop = tabletop
+        if (!tabletop && full && windowFold.across == null && !inPip && layer == LiveLayer.None) {
+            layer = if (below == LiveBelow.Guide && listings) LiveLayer.Guide else LiveLayer.OnNow
+        }
+    }
     fun fullScreen() {
+        // A fold half open is never turned: the full picture shows in the window as it stands.
+        if (windowFold.halfOpen) {
+            wholeScreen = true
+            return
+        }
         activity ?: return
         activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         lockedTo = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -404,9 +442,10 @@ private fun LocalLivePlayer(
         when {
             changing -> stay()
             layer != LiveLayer.None -> layer = LiveLayer.None
+            wholeScreen && fold != null -> wholeScreen = false
             tablet -> onExit()
-            // On its side: upright, still playing. Where the window can't turn (a split screen), Back leaves.
-            landscape && !askedUpright && activity != null && !activity.isInMultiWindowMode -> {
+            // On its side: upright, still playing. Where the window can't turn (a split screen, a fold half open), Back leaves.
+            landscape && !askedUpright && activity != null && !activity.isInMultiWindowMode && !windowFold.halfOpen -> {
                 lockUpright(activity)
                 lockedTo = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                 askedUpright = true
@@ -420,7 +459,7 @@ private fun LocalLivePlayer(
         else act { this.retry() }
     }
 
-    if (full && activity != null) HideSystemBars(activity.window)
+    if ((full || tabletop) && activity != null) HideSystemBars(activity.window)
     KeepScreenOn(state.status in listOf(PlayerStatus.Playing, PlayerStatus.Loading, PlayerStatus.Buffering))
     LaunchedEffect(picked.id, state.status) { showControls() }
     // The file player's auto-hide: 3 s after the last touch while it plays, on the full picture with nothing open over it.
@@ -451,15 +490,17 @@ private fun LocalLivePlayer(
             watching.noteInput()
             controls = controls.touched(playerNow())
         },
-        modifier = modifier,
+        modifier = modifier.onGloballyPositioned { frame = it.boundsInWindow() },
     ) {
         val start = insets.calculateStartPadding(direction)
+        val split = fold?.takeIf { tabletop }
         val goal = when {
+            split != null -> PictureBox(0.dp, 0.dp, maxWidth, split.top)
             guideOpen -> PictureBox(start + 16.dp, insets.calculateTopPadding() + 8.dp, SmallPictureWidth, SmallPictureHeight)
             full -> PictureBox(0.dp, 0.dp, maxWidth, maxHeight)
             else -> PictureBox(0.dp, statusTop, maxWidth, maxWidth * 9f / 16f)
         }
-        val box = movingPictureBox(goal, layout = Triple(full, maxWidth, maxHeight), reduced = reduced)
+        val box = movingPictureBox(goal, layout = listOf(full, split, maxWidth, maxHeight), reduced = reduced)
         // The picture: one place in the composition for every layout, so its surface is never made again.
         Box(
             Modifier.zIndex(if (guideOpen) 1f else 0f).offset(box.left, box.top).size(box.width, box.height)
@@ -473,6 +514,7 @@ private fun LocalLivePlayer(
             )
             when {
                 inPip -> LivePipOverlay(state, shown, now)
+                split != null -> TabletopPicture(shown, leaving, state, onStay = ::stay, onGoLive = { act { goLive() } })
                 guideOpen -> SmallPicture(shown, state, now, onFullPicture = { layer = LiveLayer.None })
                 full -> if (controls.visible || state.status != PlayerStatus.Playing || changing || layer != LiveLayer.None) {
                     FullControls(
@@ -503,6 +545,19 @@ private fun LocalLivePlayer(
         }
         when {
             inPip -> Unit
+            split != null -> LiveTabletopBelow(
+                shown, leaving, state, entries, below, listings, watchingId, now, format, backName,
+                failed = failed != null && failed != failedSeen, stopped = stopped,
+                actions = TabletopLiveActions(
+                    onClose = ::back, onPlayPause = { act { togglePlayPause() } }, onQuality = { watching.noteInput(); layer = LiveLayer.Quality },
+                    onPip = if (pip?.supported == true) ({ pip.enter() }) else null,
+                    onWholeScreen = { watching.noteInput(); wholeScreen = true },
+                    onBelow = { watching.noteInput(); below = it },
+                    onLast = ::pickLast, onPick = ::pick, onStay = ::stay, onRetry = { failedSeen = null; act { this.retry() } },
+                    onTryAgain = ::tryAgain, onExit = ::exit,
+                ),
+                modifier = Modifier.fillMaxSize().padding(top = split.bottom),
+            )
             guideOpen -> Column(Modifier.fillMaxSize().padding(start = start, top = insets.calculateTopPadding(), end = insets.calculateEndPadding(direction))) {
                 PlayerGuide(
                     watchingId ?: leaving?.id, onWatch = { channel -> pick(channel); layer = LiveLayer.None }, Modifier.weight(1f), spanMinutes = 120,
@@ -558,7 +613,8 @@ private fun LocalLivePlayer(
     if (!full && layer == LiveLayer.Quality) {
         LiveQualitySheet(state, onClose = { layer = LiveLayer.None }, onSelect = { quality -> layer = LiveLayer.None; act { selectQuality(quality) } })
     }
-    if (!inPip && failed != null && failed != failedSeen && leaving != null) {
+    // On a tabletop a failed change says so on the half lying flat, under the picture it kept.
+    if (!inPip && !tabletop && failed != null && failed != failedSeen && leaving != null) {
         ChangeFailedSheet(
             state, shown, leaving,
             onBack = ::stay,
@@ -674,6 +730,152 @@ internal fun LiveVideo(player: Player?, videoSize: androidx.compose.ui.geometry.
             // Fake sessions have no video. Channel identity stays truthful and contains no invented programme.
             Icon(WmmIcons.LiveTv, contentDescription = null, tint = WmmColors.TextFaint.copy(alpha = .25f), modifier = Modifier.size(80.dp))
         }
+    }
+}
+
+/** What Live TV's tabletop does. */
+@Immutable
+private class TabletopLiveActions(
+    val onClose: () -> Unit,
+    val onPlayPause: () -> Unit,
+    val onQuality: () -> Unit,
+    val onPip: (() -> Unit)?,
+    val onWholeScreen: () -> Unit,
+    val onBelow: (LiveBelow) -> Unit,
+    val onLast: (LiveChannel) -> Unit,
+    val onPick: (LiveChannel) -> Unit,
+    /** Back to the channel a failed change was leaving. */
+    val onStay: () -> Unit,
+    /** The failed change again. */
+    val onRetry: () -> Unit,
+    /** The play stopped (a recording took the tuner, an error): start again. */
+    val onTryAgain: () -> Unit,
+    val onExit: () -> Unit,
+)
+
+/**
+ * The picture on the half of a foldable that stands up: nothing over it but
+ * Live (or Go live), and during a change Tuning over the dimmed picture with
+ * Still showing and Stay.
+ */
+@Composable
+private fun BoxScope.TabletopPicture(channel: LiveChannel, leaving: LiveChannel?, state: LivePlayerState, onStay: () -> Unit, onGoLive: () -> Unit) {
+    val changing = state.changing
+    if (changing) Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .45f)))
+    if (changing || state.status == PlayerStatus.Loading || state.status == PlayerStatus.Buffering) {
+        PictureCentre(channel, state, onPlayPause = {}, modifier = Modifier.align(Alignment.Center))
+    }
+    Row(
+        Modifier.align(Alignment.BottomStart).fillMaxWidth().windowInsetsPadding(playerControlsInsets.only(WindowInsetsSides.Horizontal)).padding(start = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (changing && leaving != null) StillShowing(leaving, onStay, Modifier.weight(1f)) else LiveState(state, onGoLive)
+    }
+}
+
+/**
+ * Live TV on the half of a foldable that lies flat, under the picture
+ * standing up: Close, the channel with Live or Tuning, Quality, Pause,
+ * picture in picture and Use the whole screen; what is on; then On now or
+ * the guide, two columns of On now where the half is wide. A change that
+ * failed says so here, with the way back and Try again, instead of in a
+ * sheet over the picture. A flip phone's narrower half has Quality beside
+ * On now and Guide, and no picture in picture.
+ */
+@Composable
+private fun LiveTabletopBelow(
+    channel: LiveChannel,
+    leaving: LiveChannel?,
+    state: LivePlayerState,
+    entries: OnNowEntries,
+    below: LiveBelow,
+    listings: Boolean,
+    watchingId: String?,
+    now: Long,
+    format: LiveClockFormat,
+    backName: String,
+    failed: Boolean,
+    stopped: Boolean,
+    actions: TabletopLiveActions,
+    modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier.background(WmmColors.Ground).windowInsetsPadding(playerControlsInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))) {
+        val wide = maxWidth >= TabletopWide
+        val inset = if (wide) 24.dp else 16.dp
+        Column(Modifier.fillMaxSize().padding(top = if (wide) 8.dp else 6.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = inset - 12.dp, end = inset - 12.dp).semantics(mergeDescendants = false) { liveRegion = LiveRegionMode.Polite },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                LiveIcon(WmmIcons.Expand, backName, actions.onClose)
+                if (channel.logo != null) ChannelLogo(channel, Modifier.width(44.dp))
+                Text(channel.number, color = WmmColors.Text, fontFamily = Inter, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(channel.name, color = WmmColors.Text, fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    ChannelState(state)
+                }
+                if (wide) TonalButton("Quality · ${state.liveQualityLabel()}", actions.onQuality, compact = true)
+                if (state.status == PlayerStatus.Playing || state.status == PlayerStatus.Paused) {
+                    val paused = state.status == PlayerStatus.Paused
+                    LiveIcon(if (paused) WmmIcons.Play else WmmIcons.Pause, if (paused) "Resume live TV" else "Pause live TV", actions.onPlayPause)
+                }
+                if (wide) actions.onPip?.let { LiveIcon(WmmIcons.PictureInPicture, "Picture in picture", it) }
+                LiveIcon(WmmIcons.FullScreen, "Use the whole screen", actions.onWholeScreen)
+            }
+            val section = Modifier.fillMaxWidth().padding(horizontal = inset)
+            when {
+                failed && leaving != null -> TabletopChangeFailed(state, channel, leaving, actions, section)
+                stopped -> {
+                    LiveStopped(state, onRetry = actions.onTryAgain, onExit = actions.onExit, modifier = Modifier.weight(1f).fillMaxWidth())
+                    return@Column
+                }
+                else -> Column(section, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    // With the guide below, its rows say what is on and its last line the programme chosen: the banner gives them its room.
+                    if (!listings) Text("No listings for this channel", color = WmmColors.TextMuted, fontSize = 13.sp)
+                    else if (below != LiveBelow.Guide) LiveProgrammeBanner(channel, now, format)
+                    LivePauseNote(state)
+                    (state.message ?: state.liveSwitchMessage())?.let { Text(it, color = WmmColors.Accent, fontSize = 13.sp) }
+                }
+            }
+            Row(section, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (listings) BelowSwitch(below, actions.onBelow, if (wide) Modifier.widthIn(max = 320.dp) else Modifier.weight(1f))
+                else Text("Channels", color = WmmColors.Text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                if (wide) {
+                    Spacer(Modifier.weight(1f))
+                    if (listings) Text("On now · ${format.time(now)}", color = WmmColors.TextMuted, fontSize = 12.sp, maxLines = 1)
+                } else {
+                    if (!listings) Spacer(Modifier.weight(1f))
+                    TonalButton("Quality · ${state.liveQualityLabel()}", actions.onQuality, compact = true)
+                }
+            }
+            if (listings && below == LiveBelow.Guide) {
+                PlayerGuide(watchingId ?: leaving?.id, onWatch = actions.onPick, Modifier.weight(1f), spanMinutes = if (wide) 120 else 60, compact = true)
+            } else if (wide) {
+                LazyVerticalGrid(GridCells.Fixed(2), Modifier.weight(1f).padding(horizontal = inset - 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    onNowEntries(entries, now, format, onLast = actions.onLast, onPick = actions.onPick, pictureWidth = 76.dp)
+                }
+            } else {
+                LazyColumn(Modifier.weight(1f).padding(horizontal = inset - 12.dp)) {
+                    onNowEntries(entries, now, format, onLast = actions.onLast, onPick = actions.onPick, pictureWidth = 76.dp)
+                }
+            }
+        }
+    }
+}
+
+/** A change that failed, on the tabletop's flat half: why, the way back to the channel it was leaving, and Try again. */
+@Composable
+private fun TabletopChangeFailed(state: LivePlayerState, channel: LiveChannel, from: LiveChannel, actions: TabletopLiveActions, modifier: Modifier = Modifier) {
+    Row(
+        modifier.background(WmmColors.Surface2, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 12.dp).semantics(mergeDescendants = false) { liveRegion = LiveRegionMode.Assertive },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("Can’t play ${channel.number} ${channel.name}", color = WmmColors.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
+            Text(state.error ?: liveTVError(state.reason), color = WmmColors.TextSoft, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        FilledButton("Back to ${from.number} ${from.name}", actions.onStay)
+        TonalButton("Try ${channel.number} again", actions.onRetry)
     }
 }
 

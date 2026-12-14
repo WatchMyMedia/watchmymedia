@@ -374,6 +374,16 @@ Lint warnings that were already on `main` are not yours to fix in passing.
   row with an `enter` card (`CardRow`) takes the remembered card as its way
   in when it is composed again
   (`tv/src/main/kotlin/media/watchmy/client/tv/detail/RelatedRows.kt`).
+- **Foldables.** The phone players lay out by the window's posture and size
+  (`Tabletop.kt`, README "A foldable half open on a table"), never by the
+  orientation they requested, and request none while any fold is half open:
+  a landscape lock on a flip phone puts its fold down the middle of the
+  window, where no tabletop layout can follow. Keep the picture in one place
+  in the composition across layouts, as both players do, so a fold doesn't
+  make its surface again. In tests, stand in a posture with `LocalPosture`;
+  a new one is composed only at the next idle, so call `waitForIdle()`
+  before advancing the clock past `FOLD_SETTLE_MS`, or the hold that keeps a
+  fold that went away hasn't started yet.
 - **Pointer remotes on the TV.** Hover is drawn by `FocusableBox` alone,
   through `PointerUse` (README, "Pointer remotes"); a focus look drawn any
   other way stays on while the pointer is in use. Something composed but
@@ -436,6 +446,11 @@ didn't start.
   accelerated, so read where the cursor went from the last `HOVER_MOVE` in
   `dumpsys input` and correct from there. `adb shell input mouse scroll x
   y --axis VSCROLL,-1` sends a wheel notch alone.
+- Foldables: `-d pixel_9_pro_fold` (a book) and `-d "6.7in Foldable"` (a
+  flip) on the `android-35` image. Fold, unfold and turn from the emulator
+  console (`adb -s emulator-56NN emu fold`, `unfold`, `rotate`) and half
+  open a hinge with `adb emu sensor set hinge-angle0 90`; the posture can
+  take seconds to reach the app (`adb shell dumpsys window` names it).
 - Answer system dialogs (a permission) with the D-pad on a TV emulator: a
   tap puts it in touch mode, and the screen under the dialog then shows no
   focus until the next D-pad key.
