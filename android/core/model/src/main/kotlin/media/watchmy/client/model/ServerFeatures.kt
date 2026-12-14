@@ -169,6 +169,13 @@ value class ServerFeatures(val level: Int) {
      */
     val passkeys: Boolean get() = level >= PASSKEYS_API_LEVEL
 
+    /**
+     * 46: restore keys, beside passkeys as the other way in without the
+     * password: a phone enrols its key, and a new phone signs in with it,
+     * while the server's admin switch allows them.
+     */
+    val restoreKeys: Boolean get() = level >= RESTORE_KEYS_API_LEVEL
+
     /** 38: the person's highest quality, which the quality pickers offer nothing above. */
     val qualityCap: Boolean get() = level >= VIEWING_LIMITS_API_LEVEL
 

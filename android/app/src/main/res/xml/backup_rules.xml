@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 11 and older; see data_extraction_rules.xml. -->
+<!-- Android 11 and older; see data_extraction_rules.xml, which says what is kept and why
+     (files/restore-key/servers.json, the restore key's servers, is kept on purpose). -->
 <full-backup-content>
     <exclude domain="file" path="datastore/" />
     <exclude domain="database" path="exoplayer_internal.db" />
