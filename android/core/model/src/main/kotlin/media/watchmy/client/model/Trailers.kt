@@ -59,7 +59,7 @@ fun MovieDetail.youTubeTrailers(first: Trailer.YouTube): List<Trailer.YouTube> {
  * keeps no progress for it, so it never resumes.
  */
 fun MovieDetail.trailerRequest(trailer: Trailer.File): PlayRequest =
-    PlayRequest(trailer.fileId, startMs = 0, title = title, subtitle = trailer.name, backdropPath = backdropPath)
+    PlayRequest(trailer.fileId, startMs = 0, title = title, subtitle = trailer.name, backdropPath = backdropPath, trailer = true)
 
 /** Trailers' wording, the same in the Apple apps. */
 object TrailerText {

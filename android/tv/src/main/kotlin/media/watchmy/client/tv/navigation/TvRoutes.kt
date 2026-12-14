@@ -41,5 +41,5 @@ object TvRoutes {
     @Serializable data object Watchlists
     /** Your requests, from Settings; [inbox] opens on the admins' Inbox. */
     @Serializable data class Requests(val inbox: Boolean = false)
-    @Serializable data class Player(val fileId: Long, val startMs: Long? = null, val title: String, val subtitle: String? = null, val backdropPath: String? = null, val recordingId: String? = null, val serverId: String? = null)
+    @Serializable data class Player(val fileId: Long, val startMs: Long? = null, val title: String, val subtitle: String? = null, val backdropPath: String? = null, val recordingId: String? = null, val serverId: String? = null, val trailer: Boolean = false)
 }

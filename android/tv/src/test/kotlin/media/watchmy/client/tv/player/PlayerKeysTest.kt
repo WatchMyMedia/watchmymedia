@@ -40,11 +40,17 @@ class PlayerKeysTest {
         // Up from Skip reaches the questions where they are offered, and is swallowed where they aren't.
         assertEquals(KeyAction.ToQuestions, routeKey(PlayerKey.Up, Overlay.None, controlsVisible = true, FocusArea.Skip, questions = true))
         assertEquals(KeyAction.Swallow, routeKey(PlayerKey.Up, Overlay.None, controlsVisible = true, FocusArea.Skip, questions = false))
-        // In the row: ◀ ▶ move along it, OK asks, ▲ ▼ are the row's own, and Back goes to the scrubber.
-        for (key in listOf(PlayerKey.Left, PlayerKey.Right, PlayerKey.Centre, PlayerKey.Up, PlayerKey.Down)) {
+        // From the scrubber Up opens their icon, unless Skip shows: it goes there first. Without them it is the scrubber's.
+        assertEquals(KeyAction.ToQuestions, routeKey(PlayerKey.Up, Overlay.None, controlsVisible = true, FocusArea.Scrubber, questions = true))
+        assertEquals(KeyAction.PassThrough, routeKey(PlayerKey.Up, Overlay.None, controlsVisible = true, FocusArea.Scrubber, questions = true, skip = true))
+        assertEquals(KeyAction.PassThrough, routeKey(PlayerKey.Up, Overlay.None, controlsVisible = true, FocusArea.Scrubber, questions = false))
+        // In the row: ◀ ▶ move along it and OK asks; ▲ does nothing; ▼ and Back fold it, back where focus came from.
+        for (key in listOf(PlayerKey.Left, PlayerKey.Right, PlayerKey.Centre)) {
             assertEquals("$key", KeyAction.PassThrough, routeKey(key, Overlay.None, controlsVisible = true, FocusArea.Questions, questions = true))
         }
-        assertEquals(BackAction.ToScrubber, backAction(Overlay.None, controlsVisible = true, FocusArea.Questions))
+        assertEquals(KeyAction.Swallow, routeKey(PlayerKey.Up, Overlay.None, controlsVisible = true, FocusArea.Questions, questions = true))
+        assertEquals(KeyAction.FoldQuestions, routeKey(PlayerKey.Down, Overlay.None, controlsVisible = true, FocusArea.Questions, questions = true))
+        assertEquals(BackAction.FoldQuestions, backAction(Overlay.None, controlsVisible = true, FocusArea.Questions))
         // The remote's media keys still work from the row.
         assertEquals(KeyAction.TogglePlayPause, routeKey(PlayerKey.PlayPause, Overlay.None, controlsVisible = true, FocusArea.Questions, questions = true))
     }

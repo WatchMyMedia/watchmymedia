@@ -196,11 +196,15 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
     val exit by rememberUpdatedState(onExit)
 
     var exited by remember { mutableStateOf(false) }
-    // Questions about this moment: the server in use's, for a file played here from it, never a cast, a download played offline or a recording.
+    // Questions about this moment: the server in use's, for a file played here from it, never a cast, a download played offline, a recording or a trailer.
     val sceneModel: SceneViewModel = viewModel { SceneViewModel(services.ai) }
     val scene by sceneModel.state.collectAsStateWithLifecycle()
-    val sceneOffered = scene.available && local && !state.isOffline && request.recordingId == null && request.serverId == null
+    val sceneOffered = scene.available && local && !state.isOffline && request.recordingId == null && request.serverId == null && !request.trailer
     var typingQuestion by remember { mutableStateOf(false) }
+    // Folded into their icon, or out beside it (SceneIcon); where they sit, so a press on another control can fold them.
+    var sceneIcon by remember(playingFileId, selection) { mutableStateOf(SceneIcon()) }
+    val questionsOnPicture = remember { QuestionsArea() }
+    val questionsOnTabletop = remember { QuestionsArea() }
     var resumeAfterTyping by remember(playingFileId, selection) { mutableStateOf(false) }
     var controls by remember(playingFileId, selection) { mutableStateOf(ControlsState(lastInputMs = now())) }
     var picker by remember(playingFileId, selection) { mutableStateOf<PickerTab?>(null) }
@@ -259,6 +263,7 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
     fun typeQuestion(on: Boolean) {
         input()
         typingQuestion = on
+        sceneIcon = sceneIcon.typing(on, now())
         if (on) {
             resumeAfterTyping = state.status == PlayerStatus.Playing || state.status == PlayerStatus.Buffering
             if (resumeAfterTyping) controller.pause()
@@ -273,6 +278,7 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
         input()
         typingQuestion = false
         resumeAfterTyping = false
+        sceneIcon = sceneIcon.folded()
         if (state.status == PlayerStatus.Playing || state.status == PlayerStatus.Buffering) controller.pause()
         val subtitle = state.subtitles.firstOrNull { it.id == state.selectedSubtitle }?.language
         sceneModel.ask(SceneAsk(playingFileId, scene.asked?.positionMs ?: progress.value.positionMs, question, text, subtitleLanguage = subtitle))
@@ -282,6 +288,8 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
     /** The answer put away; [resume] plays on from where it paused. */
     fun closeScene(resume: Boolean) {
         sceneModel.close()
+        // The person has just asked: the controls come back with the questions folded.
+        sceneIcon = sceneIcon.answered()
         if (resume) controller.play()
         controls = controls.shown(now())
     }
@@ -402,8 +410,14 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
 
     // A remote keeps its controls up.
     // Below the fold the controls cover nothing, so they stay.
-    val autoHide = local && !tabletop && ControlsState.autoHides(state.status, scrubbing, picker != null || showEpisodes || typingQuestion || scene.open)
+    val autoHide = local && !tabletop && ControlsState.autoHides(state.status, scrubbing, picker != null || showEpisodes || typingQuestion || scene.open || sceneIcon.state == SceneIconState.Menu)
     AutoHideControls(controls, autoHide, reset = playingFileId to selection) { controls = controls.hidden() }
+    // Out beside their icon, the questions fold by themselves a while after they came out or were last touched.
+    LaunchedEffect(sceneIcon) {
+        val at = sceneIcon.foldAtMs() ?: return@LaunchedEffect
+        delay((at - now()).coerceAtLeast(0))
+        sceneIcon = sceneIcon.folded()
+    }
     LaunchedEffect(ripple, playingFileId, selection) {
         if (ripple != null) {
             delay(DoubleTapSeek.WINDOW_MS + 300)
@@ -483,6 +497,19 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
             onAsk = ::askScene,
             onRetry = sceneModel::retry,
         )
+        val sceneCalls = SceneIconCalls(
+            onAsk = ::askScene,
+            onTyping = ::typeQuestion,
+            onFold = {
+                input()
+                sceneIcon = sceneIcon.folded()
+            },
+            onMenu = { open ->
+                input()
+                sceneIcon = sceneIcon.menu(open)
+            },
+            onTouched = { sceneIcon = sceneIcon.touched(now()) },
+        )
         Column(Modifier.fillMaxSize()) {
             Box(
                 Modifier
@@ -494,11 +521,17 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
                             else -> Modifier.weight(1f)
                         },
                     )
-                    .background(Color.Black),
+                    .background(Color.Black)
+                    .pressesAround(questionsOnPicture) { sceneIcon = sceneIcon.pressedElsewhere() },
             ) {
                 val sceneOpen = scene.open && !inPip
                 // On a tabletop the picture carries no controls: they are on the half lying flat.
                 val controlsShown = controls.visible && split == null && picker == null && !showEpisodes && state.error == null && !sceneOpen
+                // The questions come out whenever the controls appear, and fold as they go. The tabletop's controls stay.
+                val questionsShown = if (split != null) !scene.open else controlsShown
+                LaunchedEffect(questionsShown, playingFileId, selection) {
+                    sceneIcon = if (questionsShown) sceneIcon.controlsShown(now()) else sceneIcon.controlsHidden()
+                }
                 Box(Modifier.fillMaxSize().padding(end = if (tablet && !portrait && !inPip && (picker != null || showEpisodes || sceneOpen)) 452.dp else 0.dp)) {
                     VideoLayer(
                         player = player,
@@ -560,7 +593,7 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
                             rotationLocked = rotationLocked,
                             rotationLockWorks = rotationLockWorks,
                             filled = filling,
-                            questions = if (sceneOffered) ({ placed -> SceneRow(onAsk = ::askScene, onTyping = ::typeQuestion, modifier = placed) }) else null,
+                            questions = if (sceneOffered) ({ placed -> SceneIcon(sceneIcon.state, sceneCalls, placed.questionsIn(questionsOnPicture)) }) else null,
                             actions = actions,
                         )
                     }
@@ -660,8 +693,8 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
                                 )
                             }
                         },
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        questions = if (sceneOffered && !scene.open) ({ placed -> SceneRow(onAsk = ::askScene, onTyping = ::typeQuestion, modifier = placed) }) else null,
+                        modifier = Modifier.weight(1f).fillMaxWidth().pressesAround(questionsOnTabletop) { sceneIcon = sceneIcon.pressedElsewhere() },
+                        questions = if (sceneOffered && !scene.open) ({ placed -> SceneIcon(sceneIcon.state, sceneCalls, placed.questionsIn(questionsOnTabletop)) }) else null,
                         answer = if (scene.open) ({ placed -> SceneSheet(scene, sceneActions, placed) }) else null,
                     )
                 }

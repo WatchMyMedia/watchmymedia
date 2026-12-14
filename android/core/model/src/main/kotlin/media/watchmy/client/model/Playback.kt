@@ -32,6 +32,8 @@ data class PlayRequest(
     val serverId: String? = null,
     /** The subtitle size a phone casting here asked for, which this play draws at in place of the TV's; null follows the setting. */
     val subtitleSize: SubtitleSize? = null,
+    /** A movie's trailer file from the library, not the film: the player offers no questions about it. */
+    val trailer: Boolean = false,
 )
 
 /**

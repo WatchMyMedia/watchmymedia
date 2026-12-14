@@ -858,6 +858,17 @@ How it works (`core:downloads`):
   (`POST_PROMOTED_NOTIFICATIONS`); one swiped away isn't asked for again
   until it finishes. Below Android 16 the notification is Media3's as
   before.
+- **On the lock screen**: a Live Update goes on a channel of its own,
+  `download-running` ("Download in progress"), of default importance and
+  made with no sound or vibration, since Android shows a low channel's
+  notifications on the lock screen as an icon at most. Nothing else is
+  posted there: queued, waiting for Wi-Fi, done and failed stay on the
+  `downloads` channel, of low importance. The notification is private,
+  and its public version, for a lock screen that hides what notifications
+  say, has "Downloading" and the percentage without the title. An app
+  can't raise a channel's importance once made, so this is a new channel:
+  settings someone gave Downloads (silenced, turned off) don't carry over,
+  and Download in progress starts at its defaults.
 - **After the app's process ends** (`DownloadRestarts`): the manager starts
   paused, so the app resumes it as soon as it is made, and starts the service
   on its first time in the foreground when a download is unfinished. Below
