@@ -121,6 +121,24 @@ import WMMAPI
         #expect(d.selectedAudio == 1)
     }
 
+    @Test func aDecisionsChaptersComeInOrderNamedOnlyWhereTheFileNamesThem() async throws {
+        serve(["POST /api/files/4/playback": (200, decisionWithChapters)])
+        let d = try await gateway.decide(DecisionRequest(fileID: 4, profile: profile, client: client))
+        #expect(d.chapters == [Chapter(startMs: 0, name: "Opening"), Chapter(startMs: 95_000, name: "The harbour"), Chapter(startMs: 120_000), Chapter(startMs: 150_000)])
+    }
+
+    @Test func aDecisionWithoutChaptersHasNone() async throws {
+        serve(["POST /api/files/4/playback": (200, decisionHLS)])
+        #expect(try await gateway.decide(DecisionRequest(fileID: 4, profile: profile, client: client)).chapters.isEmpty)
+    }
+
+    @Test func aDownloadsDecisionKeepsItsChapters() throws {
+        // A download's decision is mapped as a server below every level would be (no seek thumbnails).
+        let stored = try JSONDecoder().decode(Components.Schemas.Decision.self, from: Data(decisionWithChapters.utf8))
+        let d = try PlaybackMapping.decision(stored, base: server.baseURL, apiLevel: 0)
+        #expect(d.chapters.map(\.startMs) == [0, 95_000, 120_000, 150_000])
+    }
+
     @Test func aDirectDecisionListsSubtitlesWithAbsoluteURLs() async throws {
         serve(["POST /api/files/8/playback": (200, decisionDirect)])
         let d = try await gateway.decide(DecisionRequest(fileID: 8, profile: profile, client: client))
@@ -566,6 +584,12 @@ private let decisionHLS = """
   {"id":2,"kind":"credits","startMs":170000,"endMs":200000,"final":true,"source":"chapter","confidence":1}],
  "creditsMs":170000,"watchedAtMs":170000,"upNextMs":0}
 """
+
+/// The HLS decision with chapters out of order, one name padded, one blank and one absent.
+private let decisionWithChapters = decisionHLS.replacingOccurrences(
+    of: #""creditsMs":170000"#,
+    with: #""chapters":[{"startMs":95000,"name":"  The harbour "},{"startMs":0,"name":"Opening"},{"startMs":150000},{"startMs":120000,"name":" "}],"creditsMs":170000"#
+)
 
 private let decisionDirect = """
 {"mode":"direct","reasons":[],"protocol":"file","url":"/api/files/8/stream?play=e0b6acbb09202287","mimeType":"video/mp4",

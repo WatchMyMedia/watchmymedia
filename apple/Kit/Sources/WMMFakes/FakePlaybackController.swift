@@ -89,6 +89,7 @@ public final class FakePlaybackController: PlaybackController {
             s.nextEpisode = nil
         }
         s.segments = [intro, credits]
+        s.chapters = request.recordingID == nil ? FakeChapters.chapters(durationMs: s.durationMs) : []
         s.trickplay = FakeSeekSheets.trickplay(durationMs: durationMs)
         if s.isOffline {
             s.trickplay = nil

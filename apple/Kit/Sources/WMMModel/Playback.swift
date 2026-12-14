@@ -88,6 +88,31 @@ public struct Segment: Hashable, Sendable {
     }
 }
 
+/// Where a chapter of the file starts, and its name when the file gives it
+/// a real one: a chapter named only by its number or its time comes without
+/// one. Times are the file's, as a ``Segment``'s are. Servers send them from
+/// API level 45, on a play's decision and a download's; a file with fewer
+/// than two chapters has none. The iPhone and iPad draw them on the
+/// scrubber; Apple TV's system player can take the same list as its chapters.
+public struct Chapter: Hashable, Sendable {
+    public var startMs: Int
+    public var name: String?
+
+    public init(startMs: Int, name: String? = nil) {
+        self.startMs = startMs
+        self.name = name
+    }
+}
+
+extension [Chapter] {
+    /// The chapter playing at `ms`: the last to start at or before it; nil
+    /// before the first starts. The list is in order of start, as the
+    /// mapping leaves it.
+    public func chapter(atMs ms: Int) -> Chapter? {
+        last { $0.startMs <= ms }
+    }
+}
+
 /// The episode after this one, for the Next Episode card.
 public struct UpNext: Hashable, Sendable {
     public var fileID: Int
@@ -375,6 +400,9 @@ public struct PlayerState: Hashable, Sendable {
     public var bufferedMs: Int = 0
     /// Drawn as faint bands on the scrubber (intro, credits…).
     public var segments: [Segment] = []
+    /// The file's chapters, in order: a notch on the scrubber where each
+    /// after the first starts, and its name while seeking.
+    public var chapters: [Chapter] = []
     public var skip: SkipPrompt?
     /// The episode after this one, from the start (the card shows only near the end).
     public var nextEpisode: UpNext?
