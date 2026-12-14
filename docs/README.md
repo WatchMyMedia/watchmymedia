@@ -14,7 +14,7 @@ pages have every setting and detail behind it.
 - [Apps, casting and downloads](apps.md): getting the apps, how they find and sign in to a
   server, several servers, Chromecast and AirPlay, and offline downloads
 - [Playback and transcoding](playback.md): direct play and transcoding, audio, GPUs, 4K, HDR and
-  Dolby Vision, Automatic quality, Skip Intro, seek thumbnails, trailers and subtitles
+  Dolby Vision, Automatic quality, Skip Intro, seek thumbnails, chapters, trailers and subtitles
 - [Accessibility](accessibility.md): Boost dialogue, Reduce loud sounds, subtitle size and
   subtitle timing, where each is on every app, and how they work with the device's own caption
   settings

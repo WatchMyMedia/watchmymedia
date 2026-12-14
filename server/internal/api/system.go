@@ -269,8 +269,10 @@ type HealthOutput struct {
 // recap.changed and tonight.changed. A feature the person can't use is
 // refused with problem type ai-unavailable; a call that failed is in the
 // reply as a failure; and an operation the server declares without doing it
-// yet answers 501 with problem type not-built.
-const APILevel = 44
+// yet answers 501 with problem type not-built. 45: Decision.chapters, where
+// a file's chapters start and their names where the file gives real ones,
+// on a play's decision and a download's, for marks on the scrubber.
+const APILevel = 45
 
 // ServerInfo identifies the server to apps before anyone signs in.
 type ServerInfo struct {

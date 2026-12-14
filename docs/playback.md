@@ -1,7 +1,7 @@
 # Playback and transcoding
 
 How the server decides to play a file as it is or convert it, and the settings for
-transcoding, GPUs, HDR, quality, skipping intros, seek thumbnails, trailers and subtitles.
+transcoding, GPUs, HDR, quality, skipping intros, seek thumbnails, chapters, trailers and subtitles.
 For choosing languages in the apps, see
 [the guide](https://watchmy.media/guide/languages).
 
@@ -282,6 +282,13 @@ next releases. The Apple TV app uses the system player, which draws them from an
 playlist: the server encodes a file's thumbnails into a small H.264 track the first time an HLS
 play of it asks (a tenth of a second for a 2-hour film; about as much again on disk, beside the
 sheets), on servers whose ffmpeg has libx264.
+
+The server also tells the players where a file's chapters start, so they can mark them on the
+seek bar, and names a chapter where the file gives it a real name: "Chapter 3" or a bare
+timestamp is left unnamed. A file with fewer than two chapters has none, nor do Live TV and
+recordings still being made, nor files the server read before it kept chapters, until they are
+read again. Players get the list from this release's servers on; which ones show it comes with
+their own releases.
 
 ## Trailers
 
