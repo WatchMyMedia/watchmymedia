@@ -6,7 +6,7 @@ import { actOn, addable, addTo, languageActions } from './languages'
 import { from41 } from '../../session/features'
 import { begin, fail, settle } from './saves'
 import { groupOfFocus, openingGroup, paneRowId, stepInColumn, visibleGroups } from './settingsGroups'
-import { accountLine, deviceLine, followsLine, inboxLine, languagesLine, playbackLine, qualityDescription, requestsLine, rowsLine, SKIP_ROWS, skipExplanation, startSubtitlesLine } from './settingsWords'
+import { accountLine, deviceLine, followsLine, inboxLine, languagesLine, playbackLine, qualityDescription, requestsLine, rowsLine, SKIP_ROWS, skipExplanation, startSubtitlesLine, subtitleSizeWords } from './settingsWords'
 
 type Entry = components['schemas']['RowLayoutEntry']
 const entry = (id: string, o: Partial<Entry> = {}): Entry => ({ id, title: id, style: 'poster', kind: 'builtin', hidden: false, shown: true, ...o })
@@ -73,6 +73,17 @@ describe('Settings’ words', () => {
   it('names a device by its model and when it was seen', () => {
     expect(deviceLine({ model: 'iPad', kind: 'device', lastSeenAt: new Date(Date.now() - 2 * 3_600_000).toISOString(), current: false })).toBe('iPad · 2 h ago')
     expect(deviceLine({ product: 'WatchMyMedia for Samsung TV', kind: 'device', lastSeenAt: new Date().toISOString(), current: true })).toBe('WatchMyMedia for Samsung TV · now')
+  })
+})
+
+describe('Subtitle size’s words', () => {
+  it('say Normal follows the TV’s caption size where it does (LG), and stay as they were where it doesn’t (Samsung)', () => {
+    expect(subtitleSizeWords(true)).toEqual({
+      detail: 'The same on all your devices. Normal follows this TV’s caption size.',
+      normal: 'This TV’s caption size',
+      note: 'The same on all your devices. Normal follows this TV’s caption size, set in the TV’s own settings.',
+    })
+    expect(subtitleSizeWords(false)).toEqual({ detail: 'The same on all your devices', note: 'The same on all your devices.' })
   })
 })
 

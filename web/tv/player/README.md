@@ -70,7 +70,7 @@ files.play({ kind: 'trailer', fileId, title })             // from 0, and leaves
 | `positionMs`, `durationMs`, `timelineMs`, `bufferedMs` | File time. `timelineMs` is a growing recording's planned length, else the duration |
 | `stream`, `mode` | The pill's words ("Direct play · 4K HDR · EAC3 5.1", "Auto · 720p") and the server's mode |
 | `audio` | `options` (label, detail, index) and `selected` |
-| `subtitles` | `options` (an image one has `burnIn`), `selected`, `automatic` (the account's settings apply), `online` (OpenSubtitles results, quota, `downloading`), `cues` showing now and `size` (`SUBTITLE_PX` gives pixels) |
+| `subtitles` | `options` (an image one has `burnIn`), `selected`, `automatic` (the account's settings apply), `online` (OpenSubtitles results, quota, `downloading`), `cues` showing now and `size` (`subtitlePx(size, platform.captionScale())` gives pixels, scaled from the TV's own caption size where it gives one) |
 | `quality` | `id`, the `options`, and `autoStep` at Automatic; none above the settings' `qualityCap` |
 | `note` | A passing line: a quality change, a slow connection, a subtitle that failed |
 | `skip` | The Skip button: `label`, and `progress` (0–1) while auto-delay fills |

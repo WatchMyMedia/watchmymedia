@@ -18,6 +18,16 @@ export const SUBTITLE_PX: Readonly<Record<SubtitleSize, number>> = {
   largest: Math.round(NORMAL_PX * SUBTITLE_SCALE.largest),
 }
 
+/**
+ * A size in pixels at 1080p where the TV's own caption size makes Normal
+ * `scale` times the app's (`platform.captionScale()`, 1 where the TV
+ * doesn't say); the other sizes scale from it.
+ */
+export function subtitlePx(size: SubtitleSize, scale = 1): number {
+  const by = Number.isFinite(scale) && scale > 0 ? scale : 1
+  return Math.round(NORMAL_PX * by * SUBTITLE_SCALE[size])
+}
+
 /** A track the server burns into the video: an image format, or one it says can't be drawn here. */
 export const burnsIn = (track: SubtitleTrack | undefined) => !!track && (track.format === 'image' || track.burnInOnly)
 
