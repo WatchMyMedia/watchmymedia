@@ -13,6 +13,8 @@ import { RECEIVER_WAIT_MS, liveCastMode, serverCastsLive } from '../lib/liveCast
 import { nowAndNext, showListings } from '../lib/liveGuide'
 import { LIVE_QUALITIES, liveEdge, liveQuality, liveViewingPrompt, pauseExpired, saveLiveQuality, savedLiveQuality } from '../lib/liveTV'
 import { LiveTVController } from '../lib/liveTVController'
+import { liveNowPlaying } from '../lib/mediaSession'
+import { useMediaSession } from '../components/useMediaSession'
 import { parseVolume } from '../lib/liveWords'
 import { LiveRemote } from './LiveRemote'
 
@@ -354,12 +356,36 @@ export function LiveTVLayout() {
   const programme = useMemo(() => (listings && watching ? nowAndNext(watching, minute * 60_000).now : undefined), [listings, watching, minute])
   const link = useMemo<LiveGuideLink>(() => ({ watching, programme, docked: mode === 'docked', pinned: mode === 'pinned', moved: measure, fullPicture }), [watching, programme, mode, measure, fullPicture])
 
+  // The system's media controls name the channel on screen (the one being
+  // left, during a change) and play and pause it through the picture's own
+  // control. While the picture ignores its keys (Still watching? asked, a
+  // change that failed) a press only counts as someone there. The picture
+  // can't be sought and a channel changes only when one is picked, so the
+  // system gets no position, seeking or previous and next. Casting shows the
+  // remote, which leaves them empty.
+  const failed = state.phase === 'error' || state.phase === 'ended'
+  const onScreenSession = leaving?.session ?? playingSession
+  const onScreen = channelOf(onScreenSession?.channel.id) ?? onScreenSession?.channel
+  const onScreenNow = listings && onScreen ? nowAndNext(onScreen, minute * 60_000).now : undefined
+  const pipOffered = typeof document !== 'undefined' && document.pictureInPictureEnabled
+  const held = prompt === 'ask' || (failed && !!leaving)
+  useMediaSession({
+    on: !remote && !!onScreen,
+    nowPlaying: onScreen ? liveNowPlaying(onScreen, onScreenNow) : undefined,
+    playing: !video.paused,
+    handlers: {
+      play: () => { controller.noteInput(); if (!held && video.paused) togglePlay() },
+      pause: () => { controller.noteInput(); if (!held && !video.paused) togglePlay() },
+      // Chrome calls this when the tab is left while the channel plays, to open picture in picture by itself.
+      ...(pipOffered ? { enterpictureinpicture: () => { if (!pip) togglePip() } } : {}),
+    },
+  })
+
   const session = state.session
   const pauseSeconds = session?.paused ? Math.max(0, session.pauseRemainingSeconds - Math.max(0, Math.floor((now - new Date(session.lastSeenAt).getTime()) / 1000))) : 300
   const blocked = !!caps.data && (!caps.data.enabled || !caps.data.allowed || !caps.data.playback)
   const missing = !!wanted && !!channels.data && (!wantedChannel || !wantedChannel.available)
   const changing = !!leaving && (state.phase === 'tuning' || state.phase === 'playing')
-  const failed = state.phase === 'error' || state.phase === 'ended'
   const last = kept.last && kept.last !== state.channel ? channelOf(kept.last) : undefined
   const pic: Picture = {
     controller, state, mode, view, now, listings, channels: list,
@@ -374,7 +400,7 @@ export function LiveTVLayout() {
     quality: selectedQuality,
     qualities: LIVE_QUALITIES.filter((value) => value !== 'auto' || caps.data?.automatic),
     notice, castOffered: castsLive, notLive: castMode === 'notLive', hold, fullscreen, pip,
-    pipOffered: typeof document !== 'undefined' && document.pictureInPictureEnabled,
+    pipOffered,
     prompt,
     queryError: caps.error || channels.error,
     unavailable: blocked || missing,

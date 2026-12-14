@@ -134,6 +134,15 @@ Backups for admins (`/admin` redirects there), and
 `/libraries/:id/files` is the diagnostics view with scan/match controls and the fix-match
 dialog. `/setup` is the first-run wizard.
 
+While a movie, an episode or a channel plays, the web app tells the browser what it is, so
+the system's media controls (Now Playing on a Mac, the media overlay on Windows, Chrome's
+media controls, a phone's lock screen) show its title and poster, or the programme and its
+channel. Media keys and headphone buttons play and pause; for a movie or an episode they
+also seek back and forward and go to the previous or next episode, as the player's own
+buttons do. Live TV takes play and pause only. In Chrome, leaving a tab where a video plays
+can open it in picture in picture, where Chrome allows that. While casting, the page is the
+TV's remote and gives the system's controls nothing.
+
 The Unmatched view of TV Shows and Movies groups files by the one decision that fixes them.
 When a show is right but TMDB numbers its seasons differently from your files (a later season
 listed as a show of its own, a show split into parts, numbers that run past a season's end),
