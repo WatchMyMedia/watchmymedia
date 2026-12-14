@@ -243,7 +243,14 @@ try {
   Note "The switch gave $account access to $granted"
   # The service has its own session now; sign in again.
   Invoke-RestMethod "$base/api/auth/login" -Method Post -ContentType 'application/json' -Body (@{ name = 'admin'; password = $adminPassword } | ConvertTo-Json) -SessionVariable web | Out-Null
-  function Folder($lib) { return (Api Get "/api/libraries/$($lib.id)").folders[0] }
+  # A folder's file count comes only with the list's folderCounts, as the
+  # web's folders page asks for it; a single library's reply leaves it out.
+  function Library($lib) {
+    $l = @((Api Get '/api/libraries?folderCounts=true' $null).items | Where-Object { $_.id -eq $lib.id })
+    if ($l.Count -ne 1) { throw "Library $($lib.id) is not in the list" }
+    return $l[0]
+  }
+  function Folder($lib) { return (Library $lib).folders[0] }
   # Scanned at or after $since, by the service, with nothing to say.
   function Read-Since($f, [datetime]$since) {
     return $f.fileCount -ge 1 -and !$f.lastScanError -and !$f.share.problem -and $f.lastScannedAt -and ([datetime]$f.lastScannedAt).ToUniversalTime() -ge $since.ToUniversalTime()
@@ -251,8 +258,7 @@ try {
   function Wait-Folder($lib, [scriptblock]$ok, [int]$seconds, [string]$what) {
     $deadline = (Get-Date).AddSeconds($seconds)
     while ((Get-Date) -lt $deadline) { $f = Folder $lib; if (& $ok $f) { return $f }; Start-Sleep -Seconds 1 }
-    $f = Folder $lib
-    throw "$what within $seconds s: $($f | ConvertTo-Json -Compress)"
+    throw "$what within $seconds s: $((Library $lib) | ConvertTo-Json -Compress -Depth 6)"
   }
   $f = Wait-Folder $libMovies { param($f) Read-Since $f $t } 90 'The service did not scan the local folder it was given'
   Note "Local folder given to the service: $($f.fileCount) file(s)"
