@@ -390,8 +390,8 @@ private struct TimingRow: View {
 }
 
 /// A row's name, its line at the right, and a chevron for a list inside;
-/// a result downloading says so.
-private struct MenuRow: View {
+/// a result downloading says so. Live TV's Subtitles tab draws its rows the same way.
+struct MenuRow: View {
     let label: OptionLabel
     var chevron = false
     var back = false
@@ -425,7 +425,7 @@ private struct MenuRow: View {
 /// one (`ticked` nil for a row that isn't a choice), Body words, a line at
 /// the right. Focused, it grows a little and turns white, and the tick
 /// turns dark.
-private struct MenuItemStyle: ButtonStyle {
+struct MenuItemStyle: ButtonStyle {
     let ticked: Bool?
 
     func makeBody(configuration: Configuration) -> some View {

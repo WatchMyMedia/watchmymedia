@@ -90,10 +90,13 @@ change shows the new channel's banner with Tuning over the old picture; from
 API level 42 the old channel keeps playing there until the new one starts, and
 if the new one fails, Back to the old channel is the first choice.
 
-The iPhone and iPad player has a Subtitles button beside Guide. Its list holds
-Off, Captions from the broadcast where the server lists the channel's captions,
-and on iOS 27 English (Generated), which the device writes from the speech,
-where the channel speaks English or doesn't say. Subtitles start on when
+The iPhone and iPad player has a Subtitles button beside Guide, and the Apple
+TV player a Subtitles tab between Channels and Quality (swipe down). The list
+holds Off, Captions from the broadcast where the server lists the channel's
+captions, and on iOS and tvOS 27 English (Generated), which the device writes
+from the speech, where the channel speaks English or doesn't say. On Apple TV
+the tab opens on the row after Off, so one click turns them on, and while
+something shows it also offers your Subtitle size. Subtitles start on when
 Starting subtitles is On (Settings › Playback) or the device's Closed Captions +
 SDH is, and stay on across changes of channel until you leave Live TV: each
 channel shows the best it has, captions first, and the banner after a change
@@ -133,8 +136,8 @@ Live TV appears separately in **Activity → Now playing**. It does not create
 watch history or resume progress. The iPhone, iPad and Apple TV apps are
 told a channel's sound language and whether it carries closed captions
 ([playback.md](playback.md)), and the iPhone and iPad player's Subtitles button
-offers them. Broadcast captions on the web, Android and Apple TV, and alternate
-audio selection, remain deferred. Casting Live TV is available on supported
+and the Apple TV player's Subtitles tab offer them. Broadcast captions on the
+web and Android, and alternate audio selection, remain deferred. Casting Live TV is available on supported
 senders.
 The HDHR4-2US on firmware `20170815` has been checked with representative
 MPEG-2/AC-3 and H.264/AC-3 broadcasts, Chrome, and macOS VideoToolbox, including

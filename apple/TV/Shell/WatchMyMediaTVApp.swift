@@ -48,8 +48,16 @@ struct WatchMyMediaTVApp: App {
         _ai = State(initialValue: AIStore(repository: services.ai))
         // On the fakes Last channel lasts the launch, so each UI test starts with none.
         let arguments = ProcessInfo.processInfo.arguments
+        // Live TV's subtitles start on with the person's Starting subtitles On or the Apple TV's
+        // Closed Captions + SDH, which `-liveSubtitlesOn` stands in for in a debug build.
+        #if DEBUG
+        let captionsAtLaunch = arguments.contains("-liveSubtitlesOn")
+        #else
+        let captionsAtLaunch = false
+        #endif
         _live = State(initialValue: LiveWatch(services: services, navigator: navigator, keepsPlayingInGuide: true, awayDelay: .seconds(2),
-                                              lastChannelOnDevice: !arguments.contains("-fakes") || arguments.contains("-fakesKeepLastChannel")))
+                                              lastChannelOnDevice: !arguments.contains("-fakes") || arguments.contains("-fakesKeepLastChannel"),
+                                              closedCaptioning: { UIAccessibility.isClosedCaptioningEnabled || captionsAtLaunch }))
         Self.markSelectedTab()
     }
 

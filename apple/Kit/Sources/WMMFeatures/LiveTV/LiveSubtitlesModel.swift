@@ -13,8 +13,7 @@ public final class LiveSubtitlesModel {
     public static let noteSeconds = 6
 
     /// The player handles subtitles. Off, nothing is asked of the
-    /// controller, and the system's player keeps its own (Apple TV, until
-    /// it has a Subtitles tab).
+    /// controller, and the system's player keeps its own.
     public let handled: Bool
     /// Subtitles are on: each channel shows the best it has, until the
     /// person picks one kind on it.
