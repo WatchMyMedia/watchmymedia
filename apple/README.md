@@ -93,7 +93,8 @@ unsigned instead and signs the app and its Top Shelf extension ad hoc with their
 entitlements (the App Group), and `make apple-tv-upload VERSION=v1.2.3` signs it
 for the App Store when exporting and uploads it to TestFlight. The iPhone app's
 `make apple-archive` and `make apple-upload` work the same way, without a
-development certificate ([Releasing the iPhone app](../docs/releasing.md#releasing-the-iphone-app)
+development certificate, signing the app and its widget extension ad hoc with
+their App Group ([Releasing the iPhone app](../docs/releasing.md#releasing-the-iphone-app)
 in the docs).
 
 Nothing can tap a simulator from a script, so two more launch arguments
@@ -1735,6 +1736,67 @@ fakes have backdrops but no posters, so Recently added draws blank cards there.
 Signing for a device needs the App Group and the extension's App ID in the
 developer account; simulator builds are signed ad hoc and need neither.
 
+## Widgets and the Resume control
+
+On iPhone and iPad, Continue watching is a widget: small (the first title on
+its picture, its line and bar) and medium (the first three, each its own tap)
+on the Home Screen, the small one in StandBy, and a circle, a rectangle and a
+line on the Lock Screen. The Resume control, for Control Center, the Lock
+Screen and the Action button, shows the first title and how long is left. A
+tap or the control plays the title from where it stopped (the next episode
+from its start); with nothing to continue they open Home, and signed out, the
+sign-in. While the server in use isn't answering, the titles stay, dimmed,
+with the server's name in the medium widget's heading, and open Home, which
+asks the server again and offers Downloads; a title with a download on the
+device keeps its look, has the download mark and plays from the device.
+
+- **The extension only reads.** `Widgets/` is the target "WatchMyMedia
+  Widgets" (`media.watchmy.client.widgets`), embedded in the iPhone app. It
+  links only `WMMWidgets` (and `WMMTopShelf`'s link and picture rules,
+  Foundation alone) and reads the snapshot the app wrote into the App Group
+  the Apple TV app and its Top Shelf use too, `group.media.watchmy.client`
+  (`App/WatchMyMedia.entitlements`, `Widgets/Widgets.entitlements`). It has
+  no sign-in and makes no request.
+- **The app writes it.** Home publishes whenever Continue watching, or what
+  is downloaded, changes (`.publishesWidgets` in
+  `App/Screens/Home/HomeScreen.swift`, then `WidgetPlan` and
+  `WidgetPublisher` in WMMFeatures): the first three, every server's as Home
+  has them, each line worded in the Kit, each picture fetched with the app's
+  sign-in and saved as a file in the group, then the system is told to draw
+  the widgets and the control again. With nothing to continue it still
+  writes, so the widgets say so rather than asking to sign in; a Continue
+  watching row hidden from Home leaves nothing to continue.
+  `.keepsWidgetsForTheAccount()` at the root (`App/Shell/Widgets.swift`)
+  clears it when the person signs out or another person or server signs in,
+  publishes theirs after a switch, and marks it when the server check
+  (`ServerRepository.reachable`) says the server stopped or started
+  answering. Before the first unlock after a restart it does nothing, since
+  everyone looks signed out then.
+- **What it may hold** (`Kit/Sources/WMMWidgets`, `WidgetSnapshot`): titles
+  and the lines the app worded for them, the server's name, whether each
+  title is downloaded here, the app's own `watchmymedia:` links published
+  for the title's server (`source=widget&server=`) and bare picture file
+  names, by `TopShelfRules`. Never a server address, an image's web address,
+  a token or the person (the owner is a hash).
+  `Kit/Tests/WMMFeaturesTests/Browse/WidgetPublisherTests.swift` checks that
+  nothing written names the address, port or token. What each widget shows
+  in each state, and where a tap goes, is `WidgetContent`, tested in
+  `Kit/Tests/WMMWidgetsTests`.
+- **The control** runs `ResumeIntent` (`Widgets/ResumeIntent.swift`), which
+  opens the app; the system runs it in the app, which compiles that file too,
+  and the app opens the link through `WidgetHandoff`, as it opens a quick
+  action's.
+- **Limits**: Continue watching comes from each server for the person
+  signed in, so their viewing limits apply; Home loads again when an admin
+  changes them, which publishes again. The widgets are only as fresh as the
+  app's last run: nothing in the extension asks the server.
+
+On a simulator, run the app (on the fakes or against a throwaway server) so
+Home writes a snapshot, then add the widgets from the Home Screen's edit mode
+and the control from Control Center's. The snapshot is `snapshot.json` in the
+`Widgets` folder of the App Group's container (`xcrun simctl get_app_container
+<udid> media.watchmy.client groups`).
+
 ## Release builds, privacy and measuring
 
 **Release builds.** `make apple-build-release` and `make apple-tv-build-release`
@@ -1744,8 +1806,8 @@ tests and running them, so a
 break that only shows in Release (an `#if DEBUG`, optimisation, a missing
 import) shows before a tag. The tests run whether or not it passed. `scripts/check-release-binary.sh` then fails if the
 app has no privacy manifest, holds any `WMMFakes` symbol or still reads
-`-fakesSignedOut`, or if an extension in its `PlugIns` (the Top Shelf) has no
-privacy manifest of its own or holds code from `WMMModel`, `WMMData`,
+`-fakesSignedOut`, or if an extension in its `PlugIns` (the Top Shelf, the
+widgets) has no privacy manifest of its own or holds code from `WMMModel`, `WMMData`,
 `WMMAPI`, `WMMPlayback`, `WMMFeatures` or `WMMFakes`.
 
 **The fakes are debug-only**: every
@@ -1758,9 +1820,10 @@ that a Release binary carried all of the fakes. The UI tests, `make apple-perf`
 and the App Store screenshot recipe all run Debug builds.
 
 **Privacy manifests**: `App/Resources/PrivacyInfo.xcprivacy`,
-`TV/Resources/PrivacyInfo.xcprivacy` and the Top Shelf's
-`TopShelf/PrivacyInfo.xcprivacy`, which declares no API: it reads files and
-no file dates, and the snapshot's age is a date inside it. No tracking and no collected data; the
+`TV/Resources/PrivacyInfo.xcprivacy`, the Top Shelf's
+`TopShelf/PrivacyInfo.xcprivacy` and the widgets' `Widgets/PrivacyInfo.xcprivacy`,
+which declare no API: they read files and no file dates, and the snapshot's
+age is a date inside it. No tracking and no collected data; the
 required-reason APIs with Apple's reasons: UserDefaults `CA92.1`
 (`DeviceStorage`), system boot time `35F9.1` (`ProcessInfo.systemUptime` in the
 players and `PlayerChromeModel`), and on iPhone and iPad disk space `85F4.1` and
@@ -1855,10 +1918,12 @@ lines, enough to fill the code and turn pages (`TVUITests/DiagnosticsTests.swift
 | `Kit/Sources/WMMFakes` | In-memory fakes of every protocol, with the mockups' library and a pretend player (`AppServices.fake()`) |
 | `Kit/Sources/WMMUI` | Brand tokens (`Palette`), `Artwork`, `Badge`, `Tag`, `ProgressStrip`, `WatchedCheck`, `BrandMark`, button styles, `Chip`, `FlowLayout`, `ScoresLineView`, `LoadableView` and the empty and error states |
 | `Kit/Sources/WMMTopShelf` | The Apple TV Top Shelf's snapshot in the App Group: its format, what it may hold (`TopShelfRules`), the store, and the sections the system draws. Foundation and TVServices only, so the extension links nothing else |
+| `Kit/Sources/WMMWidgets` | The iPhone's and iPad's widgets' snapshot in the same App Group: its format and checks, the store, what each widget and the Resume control shows in each state (`WidgetContent`), and the control's press in the app (`WidgetHandoff`). Foundation and `WMMTopShelf`'s rules only, so the extension links nothing else |
 | `Kit/Sources/WMMFeatures` | Screen models and navigation, shared with the Apple TV app: `Navigation/` (`Navigator`, `Route`, `AppTab`, `DeepLink`), `Browse/` (Home, Library, Show, Movie, Search), `Account/` (server picker, sign-in and pairing, Settings with its hub, words and saving states, Link a TV, Servers and Add a server, Change password), `Player/` (the controls' timing, double-tap seek, the scrubber, the picker's wording, and `TVPlayerModel` for the Apple TV's system player) |
 | `App/` | The iPhone and iPad app: `Shell/` (app, root flow, tabs, `ServicesFactory`), `Screens/<feature>/` (SwiftUI views; a screen lays itself out for a regular width with `PadLayout` from `Components/Layout.swift`), `Components/Browse` and `Components/Account` (views those screens share) |
 | `TV/` | The Apple TV app, target "WatchMyMedia TV" (tvOS 18+, the same bundle ID for the universal purchase): `Shell/` (app, root flow, the tab bar, `TabPage`, its own `ServicesFactory` with the TV profile), `Screens/<feature>/`, `Components/` (focus, buttons, chips, cards, rows), `Resources/` (the layered icon and Top Shelf images from `brand/`) |
 | `TopShelf/` | The Apple TV app's Top Shelf extension, target "WatchMyMedia TopShelf": `ContentProvider` reads the snapshot (see Top Shelf), its privacy manifest and entitlements |
+| `Widgets/` | The iPhone and iPad app's widget extension, target "WatchMyMedia Widgets": Continue watching and the Resume control (see Widgets and the Resume control), its privacy manifest and entitlements |
 | `UITests/` | The end-to-end test against a real server (`make apple-e2e`), the iPhone and iPad UI tests on the fakes, and the performance tests (`make apple-perf`) |
 | `TVUITests/` | The Apple TV app on the fakes, driven with the Siri Remote, and its launch measure (`make apple-perf`) |
 | `Tools/` | The OpenAPI generator, kept out of the app's dependencies |

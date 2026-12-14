@@ -232,7 +232,10 @@ revoke"). The export makes none: with the key it signs in the cloud. An unsigned
 archive carries no entitlements, though, and the export signs each app and
 extension only with the entitlements in its archived signature, so
 `make apple-tv-archive` signs the Apple TV app and its Top Shelf extension ad hoc
-with their entitlements files. Without that, Apple TV 1.8.7 to 1.10.0 shipped
-without the App Group the two share. Giving the iPhone app a capability means
-adding the same step to `make apple-archive`. The certificates earlier releases
-made are no use to anyone: their private keys went with the runners.
+with their entitlements files, and `make apple-archive` the iPhone app and its
+widget extension (and, first, the frameworks inside, since codesign won't sign
+a bundle with unsigned code in it). Without that, Apple TV 1.8.7 to 1.10.0
+shipped without the App Group the two share. A new capability on either app
+means a change to its entitlements file, which the same step then carries. The
+certificates earlier releases made are no use to anyone: their private keys
+went with the runners.
