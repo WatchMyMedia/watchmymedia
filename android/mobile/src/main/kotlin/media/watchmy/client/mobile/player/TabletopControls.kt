@@ -83,6 +83,7 @@ internal fun TabletopControls(
                 progress = progress,
                 segments = state.segments,
                 trickplay = state.trickplay,
+                chapters = state.chapters,
                 onSeek = actions.onSeekTo,
                 onScrubbing = actions.onScrubbing,
                 onScrub = actions.onScrub,

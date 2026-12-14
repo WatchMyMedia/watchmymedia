@@ -37,6 +37,8 @@ import media.watchmy.client.core.api.models.SetSubtitleTimingInputBody
 import media.watchmy.client.core.api.models.SubtitleTrack
 import media.watchmy.client.model.SavedTiming
 import media.watchmy.client.model.Trickplay
+import media.watchmy.client.model.Chapter
+import media.watchmy.client.model.chaptersOf
 import java.net.URLEncoder
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.async
@@ -266,6 +268,7 @@ internal class RealPlaybackGateway(
                 autoStep = auto?.step?.let { StreamQuality.byId(it.value) },
                 bitrate = bitrate?.coerceAtLeast(0) ?: 0,
                 trickplay = trickplay?.takeIf { features.trickplay }?.toModel(base, sheetToken),
+                chapters = if (features.chapters) chapterModels() else emptyList(),
                 subtitleId = subtitleId,
                 subtitlePreferencesSupported = features.subtitlePreferences,
                 soundSupported = features.sound,
@@ -277,6 +280,9 @@ internal class RealPlaybackGateway(
                 mediaToken = mediaToken?.takeIf { features.tokenWithDecision && it.token.isNotBlank() }?.toModel(base),
             )
         }
+
+        /** The decision's chapters as the scrubber uses them ([chaptersOf]). */
+        fun Decision.chapterModels(): List<Chapter> = chaptersOf(chapters.orEmpty().map { Chapter(it.startMs, it.name) }, durationMs)
 
         /** A decision's track, its URL absolute on [base], with its saved timing where the server keeps one. */
         fun SubtitleTrack.toDecisionSubtitle(base: String, features: ServerFeatures): DecisionSubtitle {

@@ -237,6 +237,8 @@ data class PlayerUiState(
     val error: String? = null,
     /** The file's seek thumbnails, for the scrubber; null where there are none, and the scrubber shows the time alone. */
     val trickplay: Trickplay? = null,
+    /** Where the file's chapters start, for marks on the scrubber and the name while seeking; empty where it has none. */
+    val chapters: List<Chapter> = emptyList(),
     val isOffline: Boolean = false,
     val growing: GrowingRecording? = null,
     val canCast: Boolean = true,

@@ -406,7 +406,7 @@ private fun PlayerContent(
 
     fun seekStep(forward: Boolean, nowMs: Long, repeat: Boolean) {
         val p = controller.progress.value
-        seek.press(forward, p.positionMs, p.durationMs, nowMs, repeat)
+        seek.press(forward, p.positionMs, p.durationMs, nowMs, repeat, controller.state.value.chapters)
     }
 
     fun finishMessage() = leave(controller.state.value.stopMessage == null)

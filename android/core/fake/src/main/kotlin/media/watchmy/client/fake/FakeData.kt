@@ -31,6 +31,7 @@ import media.watchmy.client.model.SeasonSummary
 import media.watchmy.client.model.ShowDetail
 import media.watchmy.client.model.StreamVideo
 import media.watchmy.client.model.SubtitleOption
+import media.watchmy.client.model.Chapter
 import media.watchmy.client.model.Trickplay
 import media.watchmy.client.model.Trailer
 import media.watchmy.client.model.WatchProgress
@@ -210,6 +211,18 @@ object FakeData {
 
     /** The fake episode's seek thumbnails: 52 minutes, a tile every 10 s, four sheets ([FakeSeekThumbnails] draws them). */
     val trickplay = Trickplay(10_000, 320, 180, 10, 10, 312, 4, "fake://trickplay/9101/{sheet}.jpg")
+
+    /** The fake episode's chapters, the one after the intro and the last at the final credits. */
+    val chapters = listOf(
+        Chapter(0, "Previously"),
+        Chapter(105_000, "The storm warning"),
+        Chapter(545_000, "Night shift"),
+        Chapter(1_060_000, "The lighthouse"),
+        Chapter(1_575_000, "The night the harbour lights went out over Kestrel Point"),
+        Chapter(2_090_000, "Below deck"),
+        Chapter(2_600_000, "Ebb tide"),
+        Chapter(2_970_000, "Credits"),
+    )
 
     /** What an OpenSubtitles search finds for the fake episode. */
     val onlineSubtitles = OnlineSubtitles(

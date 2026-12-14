@@ -1,5 +1,6 @@
 package media.watchmy.client.tv.player
 
+import media.watchmy.client.model.Chapter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -150,5 +151,75 @@ class SeekingTest {
         assertEquals("−10 s", seekStepLabel(-10_000))
         assertEquals("−2 min", seekStepLabel(-120_000))
     }
-}
 
+    private val chapters = listOf(Chapter(0, "Previously"), Chapter(105_000, "The storm warning"), Chapter(545_000), Chapter(1_060_000, "The lighthouse"))
+
+    /** Holds ▶ (or ◀) from [fromMs] for [forMs], the key repeating every 50 ms as a remote's does; the target at each repeat. */
+    private fun SeekState.hold(forward: Boolean, fromMs: Long, forMs: Long, chapters: List<Chapter>): Map<Long, Long?> {
+        press(forward, fromMs, 3_120_000, nowMs = 0, repeat = false, chapters = chapters)
+        return (1..forMs / 50).associate { i ->
+            val now = i * 50
+            press(forward, fromMs, 3_120_000, nowMs = now, repeat = true, chapters = chapters)
+            now to targetMs
+        }
+    }
+
+    @Test
+    fun aHeldKeyStopsHalfASecondAtEachChapterStartItComesTo() {
+        val s = SeekState()
+        val targets = s.hold(forward = true, fromMs = 80_000, forMs = 1_200, chapters = chapters)
+        // The press to 90 s, a repeat's 10 s step to 100 s, then the next would pass 1:45: it stops there.
+        assertEquals(100_000L, targets[200])
+        assertEquals(105_000L, targets[400])
+        assertTrue(s.held)
+        // Half a second at the start, whatever the key does.
+        (400L..850L step 50).forEach { assertEquals("at $it ms", 105_000L, targets[it]) }
+        // Then on, at once, with the step it had grown to: the stop doesn't slow it.
+        assertEquals(115_000L, targets[900])
+        assertNull(s.stopMs)
+    }
+
+    @Test
+    fun lettingGoAtAStopPlaysFromTheChaptersStart() {
+        val s = SeekState()
+        s.hold(forward = true, fromMs = 80_000, forMs = 500, chapters = chapters)
+        assertEquals(105_000L, s.stopMs)
+        assertEquals(105_000L, s.releaseAndSend())
+        assertFalse(s.held)
+        // Shown as the chapter's start until the player gets there.
+        s.settle()
+        assertNull(s.stopMs)
+        assertNull(s.targetMs)
+    }
+
+    @Test
+    fun holdingBackStopsFirstAtTheStartOfTheChapterPlaying() {
+        val s = SeekState()
+        val targets = s.hold(forward = false, fromMs = 1_090_000, forMs = 400, chapters = chapters)
+        assertEquals(1_080_000L, targets[50])
+        assertEquals(1_070_000L, targets[200])
+        assertEquals(1_060_000L, targets[400])
+        assertEquals(1_060_000L, s.stopMs)
+    }
+
+    @Test
+    fun aSinglePressNeverJumpsToAChapter() {
+        val s = SeekState()
+        s.press(forward = true, positionMs = 100_000, durationMs = 3_120_000, nowMs = 0, repeat = false, chapters = chapters)
+        assertEquals(110_000L, s.targetMs)
+        assertNull(s.stopMs)
+        assertFalse(s.held)
+    }
+
+    @Test
+    fun withoutChaptersAHeldKeyRunsOnAsBefore() {
+        val with = SeekState().hold(forward = true, fromMs = 80_000, forMs = 2_000, chapters = emptyList())
+        val before = SeekState().apply {
+            press(true, 80_000, 3_120_000, nowMs = 0, repeat = false)
+            (1..40).forEach { press(true, 80_000, 3_120_000, nowMs = it * 50L, repeat = true) }
+        }
+        assertEquals(before.targetMs, with.getValue(2_000))
+        // 90 s from the press, nine 10 s steps, and at 2 s the first of 30 s.
+        assertEquals(210_000L, with.getValue(2_000))
+    }
+}

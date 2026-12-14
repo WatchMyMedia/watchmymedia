@@ -43,6 +43,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
+import media.watchmy.client.model.chapterDescription
+import media.watchmy.client.model.endOf
+import media.watchmy.client.model.indexAt
+import media.watchmy.client.model.markStarts
+import media.watchmy.client.ui.components.ChapterName
+import media.watchmy.client.ui.components.ChapterNameStyle
 import media.watchmy.client.model.PlaybackProgress
 import media.watchmy.client.model.PlayerStatus
 import media.watchmy.client.model.PlayerUiState
@@ -215,6 +221,13 @@ private fun ScrubberRow(
     val bands = remember(state.segments, state.durationMs) { scrubberBands(state.segments, state.durationMs) }
     val trickplay = state.trickplay
     trickplay?.let { PrefetchSeekThumbnails(it) { progress().positionMs } }
+    val chapters = state.chapters
+    val marks = remember(chapters, state.durationMs) { chapters.markStarts().map { fractionOf(it, state.durationMs) } }
+    // While seeking, the chapter the target is in, and its name when it has one.
+    val seeking = seek?.targetMs != null
+    val inChapter = if (seeking) chapters.indexAt(positionMs) else -1
+    val span = chapters.getOrNull(inChapter)?.let { fractionOf(it.startMs, state.durationMs)..fractionOf(chapters.endOf(inChapter, state.durationMs), state.durationMs) }
+    val chapterName = chapters.getOrNull(inChapter)?.name
     // No times until the duration is known (the first moments of loading).
     val known = state.durationMs > 0
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -231,6 +244,9 @@ private fun ScrubberRow(
                     buffered = fractionOf(playerMs + bufferedMs, state.durationMs),
                     bands = bands,
                     focused = focused,
+                    marks = marks,
+                    chapter = span,
+                    stop = seek?.stopMs?.let { fractionOf(it, state.durationMs) },
                     modifier = Modifier
                         .focusRequester(focus.scrubber)
                         .focusProperties {
@@ -242,7 +258,7 @@ private fun ScrubberRow(
                             if (it.isFocused) actions.onFocusArea(FocusArea.Scrubber)
                         }
                         .semantics {
-                            contentDescription = "Position ${formatClock(positionMs)} of ${formatClock(state.durationMs)}"
+                            contentDescription = "Position ${formatClock(positionMs)} of ${formatClock(state.durationMs)}${chapterDescription(chapters, positionMs)}"
                             progressBarRangeInfo = ProgressBarRangeInfo(positionMs.toFloat(), 0f..state.durationMs.coerceAtLeast(1).toFloat())
                         }
                         .focusable(),
@@ -251,16 +267,27 @@ private fun ScrubberRow(
             remaining = { Spacer(Modifier) },
             modifier = Modifier.fillMaxWidth(),
             preview = if (trickplay != null && seek?.targetMs != null) {
-                { SeekThumbnail(trickplay, shownMs, SeekThumbnailStyle.Tv, chip = { SeekStepChip(stepMs = { seek.stepMs }) }) }
+                { SeekThumbnail(trickplay, shownMs, SeekThumbnailStyle.Tv, chip = { SeekStepChip(stepMs = { seek.stepMs }, atChapter = { seek.stopMs != null }) }) }
             } else {
                 null
             },
+            label = chapterName?.let { name -> { ChapterName(name, ChapterNameStyle.Tv) } },
+            labelGap = ChapterNameStyle.Tv.gap,
         )
         Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (known) formatClock(positionMs) else "", style = Tabular, color = WmmColors.Text, maxLines = 1)
             Spacer(Modifier.weight(1f))
             // The keys the scrubber takes, only while it has focus and nothing is moving.
             if (focused && seek?.targetMs == null) ScrubberKeys(paused = state.status == PlayerStatus.Paused, questions = focus.questions != null)
+            // While a key is held, what letting go does: at a chapter's start, where it plays from.
+            if (seek != null && seek.held) {
+                val at = when {
+                    seek.stopMs == null -> formatClock(positionMs)
+                    chapterName != null -> "the start of $chapterName"
+                    else -> "the chapter’s start"
+                }
+                HeldKey(forward = seek.stepMs > 0, does = if (state.status == PlayerStatus.Paused) "Let go to move to $at" else "Let go to play from $at")
+            }
             Spacer(Modifier.weight(1f))
             if (known) TimeLeft(state, positionMs)
         }
@@ -295,6 +322,12 @@ private fun ScrubberKeys(paused: Boolean, questions: Boolean) {
         ),
         Modifier.clearAndSetSemantics {},
     )
+}
+
+/** The key being held, and what letting it go does. */
+@Composable
+private fun HeldKey(forward: Boolean, does: String) {
+    HintBar(listOf(KeyHint(if (forward) RemoteKey.Right else RemoteKey.Left, does)), Modifier.clearAndSetSemantics {})
 }
 
 private val Tabular = TvType.Second.copy(fontFeatureSettings = "tnum")

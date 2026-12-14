@@ -233,6 +233,18 @@ alone. Sheets come through the image loader (`CoilSeekThumbnails`), which
 signs in only to the current server, and each tile is cut out of its sheet
 with `BitmapRegionDecoder`. On the fakes every play has them, drawn in code.
 
+A file's chapters (`PlaybackDecision.chapters`, from API level 45) are dark
+notches on the scrubber where each one after the first starts. While a finger
+drags it, or the remote seeks, the chapter the target is in stands out on the
+track and its name shows over the seek thumbnail (over the thumb without
+one); a chapter the file names only by number or time gets its notch alone,
+and the scrubber tells TalkBack the chapter with the time. A held ◀ or ▶ on a
+TV stops the target for half a second at each chapter start it comes to
+(`SeekState`), and letting go there plays from that start; a single press
+still moves 10 seconds. A download keeps its chapters: they are in the
+decision stored with it, which is read again offline. The fakes' episode has
+them at every level.
+
 While a finger holds the scrubber on a phone or tablet, the picture follows
 it for a file playing directly or a download: the controller seeks as it
 moves (`PlaybackController.scrub`) with Media3's scrubbing mode on, which
