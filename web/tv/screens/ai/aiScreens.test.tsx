@@ -12,7 +12,7 @@ import { AIPane } from '../settings/AIPane'
 import { row } from '../browse/testData'
 import { Waiting } from './AIParts'
 import { RecapPanel } from './RecapPanel'
-import { ScenePanel, SceneRow } from './Scene'
+import { ScenePanel, SceneIcon, SceneUpHint } from './Scene'
 import { TonightOfferRow, TonightOfferWords } from './TonightOffer'
 import type { RecapState } from './useRecap'
 
@@ -211,12 +211,40 @@ describe('questions while watching', () => {
     return draw(<ScenePanel fileId={12} ask={ask} episodeId={306} onAsk={() => {}} onAgain={() => {}} onResume={() => {}} onClose={() => {}} onKey={() => false}/>)
   }
 
-  it('offers the three questions at the top, the first with the spark, and says the keys only while one has focus', () => {
-    const row = draw(<SceneRow focused={false} onAsk={() => {}}/>)
-    expect(focusIds(row.html)).toEqual(['scene/who', 'scene/happened', 'scene/missed'])
-    expect(row.words).toBe('Who is in this scene? What just happened? What have I missed?')
-    expect(row.html.match(/<svg/g)).toHaveLength(1)
-    expect(draw(<SceneRow focused onAsk={() => {}}/>).words).toContain('Ask. The picture pauses while you read. Back to the controls')
+  const icon = (o: Partial<Parameters<typeof SceneIcon>[0]> = {}) =>
+    draw(<SceneIcon out={false} iconFocused={false} questionFocused={false} onAsk={() => {}} onIcon={() => {}} {...o}/>)
+
+  it('folds the questions into one icon at the top: the spark alone, named, and the hint under the controls says the same', () => {
+    const folded = icon()
+    expect(focusIds(folded.html)).toEqual(['sceneIcon'])
+    expect(folded.words).toBe('')
+    expect(folded.html).toContain('aria-label="Ask about this moment"')
+    expect(folded.html).toContain('aria-expanded="false"')
+    expect(folded.html).toContain('pl-btn--round')
+    expect(folded.html.match(/<svg/g)).toHaveLength(1)
+    const up = draw(<SceneUpHint/>)
+    expect(up.words).toBe('Ask about this moment')
+    expect(up.html).toContain('aria-label="Up"')
+  })
+
+  it('out: the icon’s name beside it, then the three questions, and the keys only while one has focus', () => {
+    const out = icon({ out: true })
+    expect(focusIds(out.html)).toEqual(['sceneIcon', 'scene/who', 'scene/happened', 'scene/missed'])
+    expect(out.words).toBe('Ask about this moment Who is in this scene? What just happened? What have I missed?')
+    expect(out.html).toContain('aria-expanded="true"')
+    // The spark is the icon's alone now.
+    expect(out.html.match(/<svg/g)).toHaveLength(1)
+    const focused = icon({ out: true, questionFocused: true })
+    expect(focused.words).toContain('OK Ask. The picture pauses while you read. Back to the controls')
+    // ▼ and the remote's Return both fold them.
+    expect([...focused.html.matchAll(/aria-label="(Down|Return)"/g)].map((m) => m[1])).toEqual(['Down', 'Return'])
+  })
+
+  it('LG’s pointer resting on the icon: it widens to hold its name, and the name isn’t drawn twice', () => {
+    const rest = icon({ out: true, iconFocused: true })
+    expect(rest.html).not.toContain('pl-btn--round')
+    expect(rest.words).toBe('Ask about this moment Who is in this scene? What just happened? What have I missed?')
+    expect(rest.words).not.toContain('Back to the controls')
   })
 
   it('while it asks: the frame to come, lines where the answer will be, what it reads, Resume focused, and what Back does', () => {

@@ -20,8 +20,12 @@ export function overlayOf(state: Pick<FilePlaybackState, 'adminStop' | 'phase' |
   return 'none'
 }
 
-/** Where focus is while nothing is over the video: nowhere (the controls hidden), Skip, the scrubber, a button, or a question about the scene. */
-export type Area = 'root' | 'skip' | 'scrubber' | 'buttons' | 'questions'
+/**
+ * Where focus is while nothing is over the video: nowhere (the controls
+ * hidden), Skip, the scrubber, a button, a question about the scene, or the
+ * questions' icon (only LG's pointer puts focus there).
+ */
+export type Area = 'root' | 'skip' | 'scrubber' | 'buttons' | 'questions' | 'icon'
 
 export const SKIP_ID = 'skip'
 export const SCRUBBER_ID = 'scrubber'
@@ -30,12 +34,23 @@ export const PLAY_PAUSE_ID = 'playPause'
 export const QUESTION_PREFIX = 'scene/'
 /** A question's focus id at the top of the player. */
 export const questionId = (question: string) => `${QUESTION_PREFIX}${question}`
+/** The icon the questions fold into. The arrows never stop on it; LG's pointer resting on it focuses it. */
+export const SCENE_ICON_ID = 'sceneIcon'
+/** LG's pointer left the icon and its questions: they fold this long after, unless it comes back. */
+export const POINTER_FOLD_MS = 1_000
+
+/** The question beside this one in the order drawn, ◀ or ▶; none past either end, so the arrows stop there. */
+export function questionBeside(ids: readonly string[], focusId: string | undefined, direction: 1 | -1): string | undefined {
+  const i = focusId === undefined ? -1 : ids.indexOf(focusId)
+  return i < 0 ? undefined : ids[i + direction]
+}
 
 export function areaOf(focusId: string | undefined): Area {
   if (!focusId) return 'root'
   if (focusId === SKIP_ID) return 'skip'
   if (focusId === SCRUBBER_ID) return 'scrubber'
   if (focusId.startsWith(QUESTION_PREFIX)) return 'questions'
+  if (focusId === SCENE_ICON_ID) return 'icon'
   return 'buttons'
 }
 
@@ -45,10 +60,15 @@ export type KeyAction =
   /** Kept, so it neither moves focus nor clicks. */
   | { kind: 'swallow' }
   | { kind: 'show' }
-  /** From the bar, ▼ goes to Play/Pause; from the questions, back to the control ▲ left. */
+  /** From the bar, ▼ goes to Play/Pause; from the questions or their icon, they fold and focus goes back to the control ▲ left. */
   | { kind: 'toControls' }
-  /** From the controls, ▲ goes up to the questions about the scene. */
-  | { kind: 'toQuestions' }
+  /**
+   * The questions about the scene come out of their icon and focus lands on
+   * one: from the controls, the one asked last; from the icon, the first.
+   */
+  | { kind: 'toQuestions'; first?: boolean }
+  /** Along the questions, stopping at either end. */
+  | { kind: 'along'; direction: 1 | -1 }
   | { kind: 'seek'; direction: 1 | -1 }
   | { kind: 'toggle' }
   | { kind: 'play' }
@@ -60,7 +80,7 @@ export type KeyAction =
 
 export type KeyContext = {
   overlay: Overlay; controls: boolean; area: Area; hasNext: boolean; hasPrevious: boolean
-  /** The questions about the scene are drawn above the controls. */
+  /** The questions about the scene are offered, folded into their icon above the controls. */
   questions?: boolean
 }
 
@@ -74,8 +94,10 @@ const seek = (forward: boolean): KeyAction => ({ kind: 'seek', direction: forwar
  * control has focus; with the controls hidden ▲ ▼ only bring them back, and
  * with them showing ▲ ▼ stop in the button row (▼ from the bar goes to
  * Play/Pause), so nothing but the row is a stop. Where the questions about
- * the scene are drawn, ▲ from the bar or the buttons goes up to them, ◀ ▶
- * move along them and ▼ comes back down. An
+ * the scene are offered, ▲ from the bar, the buttons or Skip brings them out
+ * of their icon and lands on one, ◀ ▶ move along them, stopping at the ends,
+ * and ▼ folds them. The icon itself is never a stop: from it (where LG's
+ * pointer left focus) any arrow but ▼ goes to the first question. An
  * overlay keeps the arrows and OK for its own buttons; Play/Pause still
  * works under the card and a panel, ⏪ ⏩ under the card.
  */
@@ -88,18 +110,22 @@ export function routeKey(action: Action, c: KeyContext): KeyAction {
   }
   switch (action) {
     case 'left': case 'right':
-      if (overlay !== 'none' || (c.controls && (c.area === 'buttons' || c.area === 'questions'))) return PASS
+      if (overlay !== 'none' || (c.controls && c.area === 'buttons')) return PASS
+      // Along the questions in order: the arrows never reach the icon beside the first.
+      if (c.controls && c.area === 'questions') return { kind: 'along', direction: action === 'right' ? 1 : -1 }
+      if (c.controls && c.area === 'icon') return { kind: 'toQuestions', first: true }
       return seek(action === 'right')
     case 'up': case 'down':
       if (overlay !== 'none') return PASS
       if (!c.controls) return { kind: 'show' }
+      if (c.area === 'icon') return action === 'down' ? { kind: 'toControls' } : { kind: 'toQuestions', first: true }
       if (c.area === 'questions') return action === 'down' ? { kind: 'toControls' } : SWALLOW
-      if (action === 'up' && c.questions && (c.area === 'buttons' || c.area === 'scrubber')) return { kind: 'toQuestions' }
+      if (action === 'up' && c.questions && (c.area === 'buttons' || c.area === 'scrubber' || c.area === 'skip')) return { kind: 'toQuestions' }
       if (c.area === 'buttons') return SWALLOW
       if (c.area === 'scrubber') return action === 'down' ? { kind: 'toControls' } : SWALLOW
       return PASS
     case 'ok':
-      return overlay !== 'none' || c.area === 'skip' || c.area === 'buttons' || c.area === 'questions' ? PASS : { kind: 'toggle' }
+      return overlay !== 'none' || c.area === 'skip' || c.area === 'buttons' || c.area === 'questions' || c.area === 'icon' ? PASS : { kind: 'toggle' }
     case 'hold':
       return PASS
     case 'playPause': return { kind: 'toggle' }
@@ -121,16 +147,20 @@ function moves(action: Action) {
   return action === 'up' || action === 'down' || action === 'left' || action === 'right' || action === 'ok' || action === 'hold'
 }
 
-/** What Return does: close what is open first, then hide the controls, then leave. A panel closes itself. */
-export type BackAction = 'leave' | 'keepWatching' | 'watchCredits' | 'cancelScrub' | 'hideControls' | 'closePanel'
+/**
+ * What Return does: close what is open first, then fold the questions about
+ * the scene back to the controls, then hide the controls, then leave. A
+ * panel closes itself.
+ */
+export type BackAction = 'leave' | 'keepWatching' | 'watchCredits' | 'cancelScrub' | 'fold' | 'hideControls' | 'closePanel'
 
-export function backAction(overlay: Overlay, controls: boolean, scrubbing: boolean): BackAction {
+export function backAction(overlay: Overlay, controls: boolean, scrubbing: boolean, area: Area = 'root'): BackAction {
   switch (overlay) {
     case 'message': return 'leave'
     case 'still': return 'keepWatching'
     case 'panel': return 'closePanel'
     case 'next': return scrubbing ? 'cancelScrub' : 'watchCredits'
-    case 'none': return scrubbing ? 'cancelScrub' : controls ? 'hideControls' : 'leave'
+    case 'none': return scrubbing ? 'cancelScrub' : !controls ? 'leave' : area === 'questions' || area === 'icon' ? 'fold' : 'hideControls'
   }
 }
 

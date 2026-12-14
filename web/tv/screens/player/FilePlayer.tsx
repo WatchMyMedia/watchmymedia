@@ -18,7 +18,7 @@ import type { FilePlaybackState, FileRequest, Player } from '../../player'
 import { PlayerChrome, TitleBlock, type ChromeActions, type ChromeModel, type Opener } from './Chrome'
 import { EpisodesPanel } from './Episodes'
 import { episodeContext, episodeFile, playableEpisodes, playingEpisode, previousEpisode } from './episodeList'
-import { areaOf, backAction, HIDE_CONTROLS_MS, overlayOf, PLAY_PAUSE_ID, questionId, RELEASE_AFTER_MS, routeKey, SCRUBBER_ID, SeekHold, seekKey, SKIP_ID, type Overlay } from './keys'
+import { areaOf, backAction, HIDE_CONTROLS_MS, overlayOf, PLAY_PAUSE_ID, POINTER_FOLD_MS, questionBeside, questionId, RELEASE_AFTER_MS, routeKey, SCENE_ICON_ID, SCRUBBER_ID, SeekHold, seekKey, SKIP_ID, type Overlay } from './keys'
 import { adBreaksWords, episodeLine, otherVersion, qualityDetail, recordingLine, shortCode, tracksDetail, type PlayerKind } from './labels'
 import { PickerPanel, type Picker } from './Pickers'
 import { AdminStop, NextCard, Note, PlayError, PROMPT_FOCUS, Spinner, Starting, StillWatching } from './PlayerOverlays'
@@ -30,7 +30,8 @@ import { Cues, SkipButton } from './Ticking'
 import './player.css'
 import { usePointerMove } from '../../app/pointer'
 import { sceneAskCount, type SceneAsk, type SceneQuestion } from '../../../src/api/ai'
-import { ScenePanel } from '../ai/Scene'
+import { SCENE_QUESTIONS } from '../../../src/lib/ai/scene'
+import { ScenePanel, type ScenePointer } from '../ai/Scene'
 import { useFeature } from '../ai/useAI'
 
 type Episode = components['schemas']['Episode']
@@ -57,6 +58,10 @@ type Panel = Picker | 'episodes' | 'scene'
 
 /** The focused element's id, read when a key comes (focus events can lag a hidden page). */
 const focusedId = () => (document.activeElement as HTMLElement | null)?.dataset?.focus
+/** The questions about the scene, in the order drawn. */
+const QUESTION_IDS = SCENE_QUESTIONS.map((q) => questionId(q.id))
+/** Focus is on the questions about the scene or their icon. */
+const inQuestions = (id: string | undefined) => { const area = areaOf(id); return area === 'questions' || area === 'icon' }
 
 const waiting = (phase: FilePlaybackState['phase']) => phase === 'loading' || phase === 'buffering'
 
@@ -91,6 +96,11 @@ export function FilePlayer({ play, request, player, source }: { play: PlayReques
   // The question asked about the scene, while its answer is open; the control ▲ left for the questions.
   const [scene, setScene] = useState<SceneAsk>()
   const leftFor = useRef<string>(undefined)
+  // The questions are out of their icon: ▲ brought them, or LG's pointer rests on them ('in') or has just
+  // left them ('leaving', for POINTER_FOLD_MS). While the pointer holds them out, focus may be elsewhere.
+  const [questionsOut, setQuestionsOut] = useState(false)
+  const pointerAt = useRef<'in' | 'leaving'>(undefined)
+  const foldTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const quietTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   // The person's skip, autoplay and subtitle settings; the play starts without waiting for them.
@@ -102,7 +112,7 @@ export function FilePlayer({ play, request, player, source }: { play: PlayReques
 
   useEffect(() => {
     ps.start(play, request)
-    return () => { clearTimeout(quietTimer.current); ps.release() }
+    return () => { clearTimeout(quietTimer.current); clearTimeout(foldTimer.current); ps.release() }
   }, [ps, play, request])
 
   // Hidden (Home, another app): report it closed and let the decoder go; back, paused where it was.
@@ -121,6 +131,7 @@ export function FilePlayer({ play, request, player, source }: { play: PlayReques
     setShown(m.request)
     setControls(true)
     setPanel(undefined)
+    setQuestionsOut(false)
   }
   if (m.request && started !== m.request && (m.phase === 'playing' || m.phase === 'paused' || m.phase === 'ended' || m.phase === 'error')) setStarted(m.request)
   const starting = !!m.request && started !== m.request && waiting(m.phase)
@@ -169,10 +180,50 @@ export function FilePlayer({ play, request, player, source }: { play: PlayReques
     if (!controls) wanted.current = focusedId() === SKIP_ID && skipShown ? SKIP_ID : to
     setControls(true)
   }
+  /** The pointer's hold on the questions ends: a key took over, or they went. */
+  const letPointerGo = () => {
+    clearTimeout(foldTimer.current)
+    pointerAt.current = undefined
+  }
   const hideControls = () => {
     setControls(false)
+    // The questions fold with the controls: they show again folded.
+    letPointerGo()
+    setQuestionsOut(false)
     if (skipShown) wanted.current = SKIP_ID
   }
+  /** The questions come out of their icon and focus lands on one: from the controls the one asked last, from the icon the first. */
+  const openQuestions = (first: boolean) => {
+    const from = focusedId()
+    if (!inQuestions(from)) leftFor.current = from
+    const id = questionId(first ? 'who' : scene?.question ?? 'who')
+    setQuestionsOut(true)
+    // Already out (from the icon): there now. Else once they are drawn.
+    if (!focus.focusId(id)) wanted.current = id
+  }
+  /** The questions fold into their icon; focus that was on them goes back to the control ▲ left, else Play/Pause. */
+  const foldQuestions = () => {
+    letPointerGo()
+    setQuestionsOut(false)
+    if (inQuestions(focusedId()) && (!leftFor.current || !focus.focusId(leftFor.current))) focus.focusId(PLAY_PAUSE_ID)
+  }
+  // LG's pointer resting on the icon or its questions brings them out; a second after it leaves them, they fold.
+  const scenePointer: ScenePointer | undefined = platform.pointer ? {
+    enter: () => {
+      if (pointerAt.current === 'in') return
+      clearTimeout(foldTimer.current)
+      pointerAt.current = 'in'
+      if (questionsOut) return
+      const from = focusedId()
+      if (!inQuestions(from)) leftFor.current = from
+      setQuestionsOut(true)
+    },
+    leave: () => {
+      clearTimeout(foldTimer.current)
+      pointerAt.current = 'leaving'
+      foldTimer.current = setTimeout(() => { if (pointerAt.current === 'leaving') foldQuestions() }, POINTER_FOLD_MS)
+    },
+  } : undefined
   const hideLater = useEffectEvent(hideControls)
   const autoHide = chromeVisible && m.phase === 'playing' && !m.holding
   useEffect(() => {
@@ -220,9 +271,10 @@ export function FilePlayer({ play, request, player, source }: { play: PlayReques
   const commit = () => { clearTimeout(quietTimer.current); playback.commitScrub() }
   useKeyUp((action) => { if (hold.up(action)) commit() })
 
-  /** Return closed a panel: focus goes back to the button that opened it (the answer's, to its question, still paused). */
+  /** Return closed a panel: focus goes back to the button that opened it (the answer's, to its question, out again, still paused). */
   const closePanel = () => {
     if (panel && controls) wanted.current = panel === 'scene' ? scene && questionId(scene.question) : panel
+    if (panel === 'scene' && controls) setQuestionsOut(true)
     setPanel(undefined)
   }
 
@@ -237,6 +289,9 @@ export function FilePlayer({ play, request, player, source }: { play: PlayReques
     // An answer kept for this question at this moment is shown, not asked for again; Ask again asks anew.
     setScene({ question, positionMs, n: sceneAskCount(qc, fileId, { question, positionMs }, again) })
     setPanel('scene')
+    // Asking folds them; Return from the answer brings them out again on its question.
+    letPointerGo()
+    setQuestionsOut(false)
   }
   /** Resume: the answer closes, the picture plays on and the controls go. */
   const resumeScene = () => {
@@ -255,8 +310,13 @@ export function FilePlayer({ play, request, player, source }: { play: PlayReques
 
   const onKey = (input: KeyInput): boolean => {
     playback.noteInput()
-    // A key hides LG's pointer, and with it what the pointer showed over the bar.
+    // A key hides LG's pointer, and with it what the pointer showed over the bar, and the questions it held
+    // out: kept out only while focus is on them.
     playback.hoverAt(undefined)
+    if (pointerAt.current) {
+      letPointerGo()
+      if (!inQuestions(focusedId())) setQuestionsOut(false)
+    }
     setSerial((n) => n + 1)
     const s = playback.snapshot()
     const over = overlayOf(s, panelOpen)
@@ -266,8 +326,9 @@ export function FilePlayer({ play, request, player, source }: { play: PlayReques
       return input.action !== 'ok'
     }
     if (input.action === 'back') {
-      switch (backAction(over, controls, hold.holding || !!s.scrub?.holding)) {
+      switch (backAction(over, controls, hold.holding || !!s.scrub?.holding, areaOf(focusedId()))) {
         case 'leave': leave(); break
+        case 'fold': foldQuestions(); break
         case 'keepWatching': playback.keepWatching(); break
         case 'watchCredits': playback.watchCredits(); setControls(false); break
         case 'cancelScrub': hold.cancel(); playback.cancelScrub(); break
@@ -283,13 +344,18 @@ export function FilePlayer({ play, request, player, source }: { play: PlayReques
       case 'swallow': return true
       case 'show': showControls(); return true
       case 'toControls':
-        // From the questions, back to the control ▲ left; from the bar, Play/Pause.
-        if (area !== 'questions' || !leftFor.current || !focus.focusId(leftFor.current)) focus.focusId(PLAY_PAUSE_ID)
+        // From the questions or their icon, they fold, back to the control ▲ left; from the bar, Play/Pause.
+        if (inQuestions(focusedId())) foldQuestions()
+        else focus.focusId(PLAY_PAUSE_ID)
         return true
       case 'toQuestions':
-        leftFor.current = focusedId()
-        focus.focusId(questionId(scene?.question ?? 'who'))
+        openQuestions(!!action.first)
         return true
+      case 'along': {
+        const id = questionBeside(QUESTION_IDS, focusedId(), action.direction)
+        if (id) focus.focusId(id)
+        return true
+      }
       case 'seek': {
         const key = seekKey(input.action)
         if (!key) return true
@@ -346,6 +412,8 @@ export function FilePlayer({ play, request, player, source }: { play: PlayReques
     open: (opener: Opener) => setPanel(opener),
     playNext: () => playback.playNext(),
     ask: askScene,
+    openQuestions: () => openQuestions(true),
+    scenePointer,
   }
   const model: ChromeModel = {
     kind, heading,
@@ -358,9 +426,15 @@ export function FilePlayer({ play, request, player, source }: { play: PlayReques
     next: !!m.upNext,
     foot: kind === 'recording' ? adBreaksWords(m.segments, !!m.recording?.now) : undefined,
     seeking: m.scrubbing, scrubberFocused: focusId === SCRUBBER_ID,
-    questions: sceneOn, questionFocused: areaOf(focusId) === 'questions',
+    questions: sceneOn, questionsOut,
+    questionFocused: areaOf(focusId) === 'questions', iconFocused: focusId === SCENE_ICON_ID,
   }
-  const onFocus = (e: FocusEvent) => setFocusId((e.target as HTMLElement).dataset.focus)
+  const onFocus = (e: FocusEvent) => {
+    const id = (e.target as HTMLElement).dataset.focus
+    setFocusId(id)
+    // Focus that leaves the questions (Skip coming, a seek to the bar) folds them, unless the pointer holds them out.
+    if (questionsOut && !pointerAt.current && !inQuestions(id)) setQuestionsOut(false)
+  }
   const onBlur = () => setFocusId(undefined)
   const retry = () => { if (m.stream) playback.resume(); else if (m.request) void playback.play(m.request) }
   const backTo = kind === 'trailer' ? 'Back to the movie' : 'Go back'
