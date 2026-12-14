@@ -172,12 +172,26 @@ class OfflineDownloads(
         DataSource.Factory { RoutingDataSource(network.createDataSource(), offline.createDataSource()) }
     }
 
-    /** The foreground notification while downloads run: the first one's title and the progress. */
+    private val liveUpdates = LiveUpdates()
+
+    /**
+     * The foreground notification while downloads run: the first one's title
+     * and the progress; from Android 16 in the progress style, and a Live
+     * Update while it shows a download the person has just started
+     * ([LiveUpdates]).
+     */
     internal fun foregroundNotification(downloads: List<Download>, notMetRequirements: Int): Notification {
         val running = downloads.firstOrNull { it.state == Download.STATE_DOWNLOADING }
         val title = running?.let { repo.downloads.value.firstOrNull { d -> d.id == it.request.id } }?.item?.let { downloadTitle(it) }
-        return notifications.buildProgressNotification(app, R.drawable.ic_stat_download, launchIntent(app), title, downloads.filterNot { isPart(it.request.id) }, notMetRequirements)
+        val base = notifications.buildProgressNotification(app, R.drawable.ic_stat_download, launchIntent(app), title, downloads.filterNot { isPart(it.request.id) }, notMetRequirements)
+        if (android.os.Build.VERSION.SDK_INT < 36) return base
+        // A subtitle part runs as part of its download: the same run.
+        val id = running?.request?.id?.substringBefore('/')
+        val promote = liveUpdates.promote(id, id?.let(repo::startedByPerson), NotificationManagerCompat.from(app).canPostPromotedNotifications())
+        return liveDownloadNotification(app, base, title, promote, id?.let { LiveUpdateDismissed.intent(app, it) })
     }
+
+    internal fun liveUpdateDismissed(id: String) = liveUpdates.dismissed(id)
 
     /**
      * The job that runs unfinished downloads while the app is away, on

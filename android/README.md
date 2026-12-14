@@ -774,6 +774,14 @@ How it works (`core:downloads`):
   that never evicts. Wi-Fi only and enough storage are requirements. A
   download that would leave under 1 GB free is refused. The resulting
   prepared copy's size is checked again before queuing its media bytes.
+- **Live Updates** (Android 16 and later, `LiveUpdates.kt`): the progress
+  notification is redrawn in Android's progress style. A download the person
+  started, resumed or tried again within the last minute also asks to be
+  promoted to a Live Update, with its percentage as the status bar chip,
+  when Android allows the app to post them
+  (`POST_PROMOTED_NOTIFICATIONS`); one swiped away isn't asked for again
+  until it finishes. Below Android 16 the notification is Media3's as
+  before.
 - **After the app's process ends** (`DownloadRestarts`): the manager starts
   paused, so the app resumes it as soon as it is made, and starts the service
   on its first time in the foreground when a download is unfinished. Below

@@ -302,6 +302,14 @@ Lint warnings that were already on `main` are not yours to fix in passing.
   `DownloadService` calls `startForeground` unguarded once a download runs,
   which Android refuses from the background. `DownloadRestarts` runs the
   `DownloadManager` itself from its WorkManager job instead.
+- **Live Updates.** A download's notification on Android 16 and later is
+  rebuilt from Media3's with `NotificationCompat`: the platform builder of
+  API 36 has `ProgressStyle` and `setShortCriticalText` but no
+  `setRequestPromotedOngoing`, which Compat sets through its extra. Media3
+  1.12 marks a download's progress indeterminate only once bytes have come
+  and no percentage is known, so a test of the indeterminate bar gives it
+  both (`LiveDownloadNotificationTest`), and Robolectric reads the style back
+  through `Notification.Builder.recoverBuilder`.
 - **Start-up work.** `WatchMyMediaApp.onCreate` runs for every process
   start: a reminder's alarm, the download service and WorkManager jobs
   start the process too. Work only someone using the app needs waits for
