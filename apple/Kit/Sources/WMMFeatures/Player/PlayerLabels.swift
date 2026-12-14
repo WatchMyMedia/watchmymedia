@@ -83,18 +83,20 @@ public enum SubtitleEntry: Hashable, Sendable {
     case note(String)
 }
 
-/// Off; then the file's own subtitles under "In this file"; then
-/// OpenSubtitles (downloaded for this file, what the search found, the note
-/// and the credit). Without online subtitles the list has no group names.
+/// Off; the subtitles this device writes from the speech, where offered;
+/// then the file's own subtitles under "In this file"; then OpenSubtitles
+/// (downloaded for this file, what the search found, the note and the
+/// credit). Without online subtitles the list has no group names.
 public func subtitleEntries(_ state: PlayerState) -> [SubtitleEntry] {
     let off = SubtitleEntry.track(id: nil, label: OptionLabel("Off"), selected: state.selectedSubtitle == nil)
     func track(_ o: SubtitleOption) -> SubtitleEntry {
         .track(id: o.id, label: OptionLabel(o.label, detail: o.detail), selected: o.id == state.selectedSubtitle)
     }
+    let generated = state.subtitles.filter { $0.source == .generated }
     let downloaded = state.subtitles.filter { $0.source == .online }
-    let own = state.subtitles.filter { $0.source != .online }
-    guard state.online != nil || !downloaded.isEmpty else { return [off] + own.map(track) }
-    var entries = [off]
+    let own = state.subtitles.filter { $0.source != .online && $0.source != .generated }
+    guard state.online != nil || !downloaded.isEmpty else { return [off] + generated.map(track) + own.map(track) }
+    var entries = [off] + generated.map(track)
     if !own.isEmpty { entries.append(.heading("In this file")) }
     entries += own.map(track)
     entries.append(.heading("OpenSubtitles"))

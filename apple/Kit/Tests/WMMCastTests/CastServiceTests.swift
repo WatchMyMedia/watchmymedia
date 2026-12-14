@@ -84,6 +84,15 @@ import WMMFakes
         #expect(transport.loads.last?.data.subtitleId == nil)
     }
 
+    @Test func theSubtitlesThisDeviceWritesAreNotSentToTheTV() async throws {
+        let service = await service()
+        let local = CountingPlayback()
+        local.state.selectedSubtitle = GeneratedSubtitles.id
+        #expect(await CastHandover.move(local, request: file, to: service))
+        #expect(transport.loads.last?.data.subtitleId == nil, "not a track of the server's")
+        #expect(transport.loads.last?.data.subtitleMode != "off", "the person's usual choice")
+    }
+
     @Test func pendingGrantCannotMoveCredentialsAcrossAnAccountChange() async throws {
         let service = await service()
         let grant = try await gateway.grant()
