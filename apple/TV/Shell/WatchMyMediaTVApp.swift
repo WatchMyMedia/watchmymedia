@@ -28,6 +28,8 @@ struct WatchMyMediaTVApp: App {
     @State private var live: LiveWatch
     /// What the person has of the AI features, which every entry point reads.
     @State private var ai: AIStore
+    /// "Watching as Robin" after a profile switch or a profile's choice.
+    @State private var welcome = ProfileWelcome()
 
     init() {
         // Launch to Home's first content. tvOS has no MetricKit, so start() does nothing here.
@@ -85,6 +87,7 @@ struct WatchMyMediaTVApp: App {
                 .environment(follows)
                 .environment(watchlists)
                 .environment(ai)
+                .environment(welcome)
                 .environment(\.imageLoader, services.images)
                 .preferredColorScheme(.dark)
                 .tint(Palette.gold)

@@ -171,6 +171,16 @@ server, and on iPad in both a regular and a compact width.
     downloads report every copy removed), then clears the sign-in, which
     `onSignInRemoved` reports for a server that isn't in use, since
     `onSessionChange` only fires for the one that is.
+- **Apple TV profiles** (README, Apple TV profiles). The Apple TV app keeps
+  its storage through `ProfileStorage`: the accounts signed in, the device's
+  ID and name are the box's, in the Keychain every profile shares; what a
+  person chose or set on this device is the profile's, in its UserDefaults.
+  Something new kept on the Apple TV says which it is, and a profile never
+  writes another profile's choices: an account signed out of the box makes
+  the others choose again by finding it gone. The simulator has no
+  profiles, so test a switch in `ProfileStorageTests` (another profile's
+  Keychain and defaults over one shared Keychain) and say what needs a
+  real Apple TV.
 - **iPhone and Apple TV share no files.** What both need goes in the Kit
   (README explains why `TV/` is separate from `App/`).
 - **Settings' words and saving are the Kit's** (README, Settings). A page
