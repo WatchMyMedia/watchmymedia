@@ -136,6 +136,8 @@ dependencies {
     implementation(project(":core:playback"))
     implementation(project(":core:downloads"))
     implementation(project(":core:cast"))
+    // The Continue watching widget merges every signed-in server's row, as Home does (OtherServers).
+    implementation(project(":core:presentation"))
     implementation(project(":tv"))
     implementation(project(":mobile"))
     implementation(libs.androidx.activity.compose)
@@ -143,6 +145,8 @@ dependencies {
     implementation(libs.androidx.lifecycle.process)
     // Live TV reminders: the sync after a reboot waits for a network. New episodes: the hourly check.
     implementation(libs.androidx.work.runtime)
+    // The Continue watching home screen widget.
+    implementation(libs.androidx.glance.appwidget)
     // Installs the baseline profile on devices where Play doesn't (sideloads, other stores).
     implementation(libs.androidx.profileinstaller)
     implementation(libs.androidx.core.splashscreen)

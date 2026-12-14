@@ -11,7 +11,8 @@ import java.net.URLDecoder
  * episode's page), `movies/{id}`, `link?code=` (a TV's pairing code) and
  * `live/{channelId}` (a Live TV reminder's Watch; `live` alone opens the
  * guide), the phone launcher's shortcuts' `search` and `downloads`, and
- * `home` (the new-episode notifications' "more shows").
+ * `home` (the new-episode notifications' "more shows", the Continue
+ * watching widget's heading).
  * Open links with [open],
  * which plays only what a launcher or reminder published for the account
  * signed in. A launcher's link for another registered account switches to
@@ -106,10 +107,24 @@ sealed interface DeepLink {
         /** The notification for the shows past the first five opens Home, for [account] alone. */
         fun home(account: String): String = "$SCHEME://home?source=new-episodes&account=${java.net.URLEncoder.encode(account, "UTF-8")}"
 
+        /**
+         * A Continue watching widget's title: plays [fileId] from [startMs]
+         * for [account] alone, named [title] and [subtitle] until the player
+         * loads.
+         */
+        fun widgetPlay(fileId: Long, startMs: Long, title: String, subtitle: String?, account: String): String =
+            "$SCHEME://play/$fileId?t=$startMs&title=${enc(title)}" + subtitle.orEmpty().let { if (it.isEmpty()) "" else "&subtitle=${enc(it)}" } +
+                "&source=widget&account=${enc(account)}"
+
+        /** The Continue watching widget's heading, Browse and a server it can't reach: Home, for [account] alone. */
+        fun widgetHome(account: String): String = "$SCHEME://home?source=widget&account=${enc(account)}"
+
+        private fun enc(s: String): String = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+
         private const val MAX_CHANNEL_ID = 128
 
         /** The sources whose links open only for the account they name. */
-        private val LAUNCHER_SOURCES = setOf("watch-next", "reminder", "new-episodes")
+        private val LAUNCHER_SOURCES = setOf("watch-next", "reminder", "new-episodes", "widget")
 
         /**
          * The account a launcher's link was published for (Watch Next marks
@@ -117,7 +132,8 @@ sealed interface DeepLink {
          * `source=reminder` and `account=`, a new-episode notification
          * `source=new-episodes` and `account=`), "" when it names
          * none; null for any other link. The TV opens such a link only for
-         * the account signed in now.
+         * the account signed in now. The phone's Continue watching widget
+         * marks its links `source=widget` and `account=` too.
          */
         fun launcherAccount(link: String?): String? {
             val (_, query) = read(link) ?: return null

@@ -111,6 +111,19 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        <!-- The Continue watching home screen widget (widget/ContinueWidget.kt). The launcher sends it
+             the system's widget updates; everything it shows comes from the app's own refresh. -->
+        <receiver
+            android:name=".widget.ContinueWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_continue_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/continue_widget_info" />
+        </receiver>
         <!-- WorkManager starts the first time something uses it (the reminder and download syncs,
              the download service's scheduler, a job it set coming due), through WatchMyMediaApp's
              Configuration.Provider, not at every process start: its initializer was the costliest
