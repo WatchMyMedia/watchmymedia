@@ -3,14 +3,16 @@ import { useState } from 'react'
 import type { components } from '../../../src/api/schema'
 import { SOUND_LEVELS, SOUND_NOTE, SOUND_ROWS, soundLabel, soundOf, type SoundSetting } from '../../../src/lib/sound'
 import { SIZE_KEEPS, SUBTITLE_SIZES, subtitleSizeLabel, subtitleSizeOf, type SubtitleSize } from '../../../src/lib/subtitleSize'
-import { SUBTITLE_PX } from '../../player'
+import { subtitlePx } from '../../player'
+import { useCaptionScale } from '../../app/captionScale'
+import { platform } from '../../platform/current'
 import { Icon } from '../../ui/Icon'
 import { Option, SidePanel } from '../../ui/Overlays'
 import { ChoicePanel } from './Panels'
 import type { usePreferenceSaves } from './saves'
 import { paneRowId } from './settingsGroups'
 import { PaneHeading, PaneNote, SettingRow } from './SettingRow'
-import { saveFailedLine } from './settingsWords'
+import { saveFailedLine, subtitleSizeWords } from './settingsWords'
 
 // Settings › Audio & subtitles from API level 35: Boost dialogue and Reduce
 // loud sounds, and the person's Subtitle size with its preview. Each row
@@ -50,13 +52,18 @@ export function SoundSection({ prefs, saves }: { prefs: Preferences; saves: Save
   </>
 }
 
-/** Subtitle size: the person's, the same on all their devices, with its preview. */
+/**
+ * Subtitle size: the person's, the same on all their devices, with its
+ * preview. On a TV whose Normal follows its own caption size (LG's), the
+ * row and the panel say so.
+ */
 export function SizeSection({ prefs, saves }: { prefs: Preferences; saves: Saves }) {
   const [open, setOpen] = useState(false)
   const size = subtitleSizeOf(prefs)
+  const words = subtitleSizeWords(platform.followsCaptionSize)
   return <>
     <PaneHeading>Subtitle size</PaneHeading>
-    <SettingRow id={id('size')} label="Subtitle size" detail="The same on all your devices" value={subtitleSizeLabel(size)} chevron
+    <SettingRow id={id('size')} label="Subtitle size" detail={words.detail} stacked={platform.followsCaptionSize} value={subtitleSizeLabel(size)} chevron
       save={saves.status('size')} onPress={saves.press('size', () => setOpen(true), true)}/>
     {open && <SizePanel size={size} saves={saves} onClose={() => setOpen(false)}/>}
   </>
@@ -69,6 +76,8 @@ export function SizeSection({ prefs, saves }: { prefs: Preferences; saves: Saves
  */
 function SizePanel({ size, saves, onClose }: { size: SubtitleSize; saves: Saves; onClose(): void }) {
   const [asked, setAsked] = useState<SubtitleSize>()
+  const scale = useCaptionScale()
+  const words = subtitleSizeWords(platform.followsCaptionSize)
   const status = saves.status('size')
   const failed = status?.state === 'failed' ? status : undefined
   const shown = !failed && asked && status ? asked : size
@@ -78,9 +87,10 @@ function SizePanel({ size, saves, onClose }: { size: SubtitleSize; saves: Saves;
     setAsked(v)
     saves.save('size', { subtitles: { size: v } }, subtitleSizeLabel(size), true)
   }
-  const end = (v: SubtitleSize) => v !== shown ? undefined
+  const saving = (v: SubtitleSize) => v !== shown ? undefined
     : status?.state === 'saving' ? <span className="settings-panel__status"><span className="tv-spinner" aria-hidden="true"/>Saving…</span>
       : status?.state === 'saved' ? <span className="settings-panel__status settings-panel__status--ok"><Icon name="check"/>Saved</span> : undefined
+  const end = (v: SubtitleSize) => saving(v) ?? (v === 'normal' ? words.normal : undefined)
   return <SidePanel title="Subtitle size" onClose={onClose}>
     <p className="settings-panel__context">{CONTEXT}</p>
     <div className="settings-panel__list" role="radiogroup" aria-label="Subtitle size">
@@ -88,8 +98,8 @@ function SizePanel({ size, saves, onClose }: { size: SubtitleSize; saves: Saves;
     </div>
     {failed && <p role="alert" className="settings-panel__note settings-panel__note--error">{saveFailedLine(failed.still)}</p>}
     <p className="settings-heading settings-heading--pane">Preview</p>
-    <div className="settings-preview" aria-hidden="true"><p><span style={{ fontSize: `${SUBTITLE_PX[shown] / 16}rem` }}>{TV_PREVIEW_LINE}</span></p></div>
-    <p className="settings-panel__note">The same on all your devices. {SIZE_KEEPS}</p>
+    <div className="settings-preview" aria-hidden="true"><p><span style={{ fontSize: `${subtitlePx(shown, scale) / 16}rem` }}>{TV_PREVIEW_LINE}</span></p></div>
+    <p className="settings-panel__note">{words.note} {SIZE_KEEPS}</p>
     <p className="settings-panel__foot"><Hint keys="back">Close</Hint></p>
   </SidePanel>
 }

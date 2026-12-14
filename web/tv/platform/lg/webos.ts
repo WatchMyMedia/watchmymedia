@@ -5,6 +5,8 @@
 // directly so the package carries no library of LG's. Each call is a no-op
 // in the browser preview, and none throws.
 
+import { SUBTITLE_SCALE } from '../../../src/lib/subtitleSize'
+
 type WebOSSystem = {
   /** JSON: modelName, platformVersion and the screen's size. */
   deviceInfo?: string
@@ -152,14 +154,31 @@ export function bringForward(w: WebOSWindow = tv()) {
 }
 
 /**
- * The TV's own Closed Captions setting (in its Accessibility settings),
- * from LG's settings service: category `caption`, key `captionEnable`, "on" or
- * "off", subscribed so a change comes as another reply. Only read. A TV
- * that refuses the call, or ends the subscription, leaves it unknown.
+ * How far the TV's caption size moves the app's Normal: the app's own step
+ * either side of LG's "standard", which is the app's Normal. Unknown is 1.
+ */
+export function captionScale(size: CaptionSize | undefined): number {
+  return size === 'small' ? SUBTITLE_SCALE.smaller : size === 'large' ? SUBTITLE_SCALE.larger : 1
+}
+
+/** The TV's caption size, as LG's settings service words it. */
+export type CaptionSize = 'small' | 'standard' | 'large'
+const CAPTION_SIZES: readonly string[] = ['small', 'standard', 'large']
+
+/**
+ * The TV's own Closed Captions settings (in its Accessibility settings),
+ * from LG's settings service, category `caption`: `captionEnable`, "on" or
+ * "off", and `captionSize`, "small", "standard" or "large". Each key is
+ * asked in a subscription of its own, so a change comes as another reply
+ * and a TV that lacks one key (the service answers "There is no matched
+ * result from DB") still gives the other. Only read. A key the TV refuses,
+ * or whose subscription ends, is unknown.
  */
 export class Captions {
-  private value?: boolean
+  private enabled?: boolean
+  private sizeValue?: CaptionSize
   private started = false
+  private listeners = new Set<() => void>()
 
   /** The window is read when it starts, so making one in a module touches nothing. */
   constructor(private w?: WebOSWindow) {}
@@ -167,16 +186,40 @@ export class Captions {
   start() {
     if (this.started) return
     this.started = true
-    lunaSubscribe('luna://com.webos.settingsservice/getSystemSettings', { category: 'caption', keys: ['captionEnable'], subscribe: true }, (reply) => {
-      const settings = reply.settings
-      const v = settings && typeof settings === 'object' ? (settings as Reply).captionEnable : undefined
-      if (v === 'on') this.value = true
-      else if (v === 'off') this.value = false
-    }, () => { this.value = undefined }, this.w ?? tv())
+    const w = this.w ?? tv()
+    this.follow(w, 'captionEnable', (v) => { this.enabled = v === 'on' ? true : v === 'off' ? false : this.enabled }, () => { this.enabled = undefined })
+    this.follow(w, 'captionSize', (v) => {
+      if (typeof v === 'string' && CAPTION_SIZES.includes(v)) this.sizeValue = v as CaptionSize
+    }, () => { this.sizeValue = undefined })
   }
 
+  private follow(w: WebOSWindow, key: string, read: (value: unknown) => void, lost: () => void) {
+    lunaSubscribe('luna://com.webos.settingsservice/getSystemSettings', { category: 'caption', keys: [key], subscribe: true }, (reply) => {
+      const settings = reply.settings
+      if (!settings || typeof settings !== 'object' || !(key in settings)) return
+      const before = this.sizeValue
+      read((settings as Reply)[key])
+      if (this.sizeValue !== before) this.changed()
+    }, () => {
+      const before = this.sizeValue
+      lost()
+      if (this.sizeValue !== before) this.changed()
+    }, w)
+  }
+
+  private changed() { this.listeners.forEach((l) => l()) }
+
   /** On or off as the TV says; undefined before start, in the preview, or where the TV can't say. */
-  get on(): boolean | undefined { return this.value }
+  get on(): boolean | undefined { return this.enabled }
+
+  /** The TV's caption size; undefined before start, in the preview, or where the TV can't say. */
+  get size(): CaptionSize | undefined { return this.sizeValue }
+
+  /** Calls `listener` when the size changes; returns the call that stops it. */
+  onSizeChange(listener: () => void): () => void {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
 }
 
 const SCREEN_SAVER = 'luna://com.webos.service.tvpower/power/'

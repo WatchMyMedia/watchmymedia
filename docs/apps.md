@@ -124,6 +124,12 @@ The native apps all use the same server:
   (`GET /api/server`) and sends nothing unless the id is the one it remembers. Each app's
   README has the details: [Android](../android/README.md#several-servers),
   [Apple](../apple/README.md#several-servers), [Samsung TV](../web/tv/README.md).
+- **Spotlight on iPhone and iPad.** The movies and shows the app has shown you (Continue
+  watching, Recently added, the pages you opened, your watchlists and downloads; at most 300)
+  can be found in the device's search, and a result opens the title's page. Only what your
+  account can see is listed, with no server address or sign-in. Signing out, signing in as
+  someone else or removing a server takes that account's titles out. To turn it off, use the
+  app's Search setting in the iPhone's or iPad's Settings, under Apps.
 - **One title across servers (Samsung TV).** With servers newer than 2.1.0 (API level 34), the
   Samsung TV app shows a title that several servers have once, matched by its TMDB id: in
   search, on Home (Continue watching, and the recently added, aired and released rows), and in

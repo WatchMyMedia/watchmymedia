@@ -1,3 +1,4 @@
+import CoreSpotlight
 import SwiftUI
 import UserNotifications
 import WMMDownloads
@@ -37,6 +38,7 @@ struct WatchMyMediaApp: App {
         Diagnostics.start()
         let services = ServicesFactory.make(arguments: ProcessInfo.processInfo.arguments)
         _services = State(initialValue: services)
+        Spotlight.start(images: services.images)
         let memory = NewEpisodeMemory()
         #if DEBUG
         // `-newEpisodesReset`: this device starts as if it had never checked or explained (UI tests).
@@ -91,6 +93,12 @@ struct WatchMyMediaApp: App {
                 // A play or channel link acts only when the app published it for a server
                 // this device is signed in to; one for another of them switches to it first.
                 .onOpenURL { url in open(url) }
+                // A title chosen in the system's search opens as its link does: on
+                // its server, while this device is still signed in as its account.
+                .onContinueUserActivity(CSSearchableItemActionType) { activity in
+                    guard let result = Spotlight.result(activity) else { return }
+                    Task { if let url = await Spotlight.link(for: result) { open(url) } }
+                }
                 .task { await navigator.applyLaunchArguments(ProcessInfo.processInfo.arguments, library: services.library, liveTV: services.liveTV) }
                 // A reminder's notification opens its channel; a new episode's, its show.
                 .task {
