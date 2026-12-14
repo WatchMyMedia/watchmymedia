@@ -523,6 +523,25 @@ The Last channel is kept on the TV per server and person
 (`screens/live/lastChannel.ts`), and only a channel that played counts. The player route takes a `PlayRequest`; `nav.play(...)`
 opens it.
 
+A file's chapters (API level 45, the decision's `chapters`) are read once
+per decision by `chaptersOf` in `player/chapters.ts`: a file with fewer
+than two has none, and Live TV and recordings still being written never
+have any, so those bars are as they were. The bar marks each chapter's
+start after the first (`chapterStops`). A press of a seek key always moves
+10 s and never jumps to a chapter. A held key's step stops at the first
+start it would pass (`Scrub.press` in `player/seek.ts`), waits there
+`CHAPTER_STOP_MS` (half a second) with the key still held, and then goes on
+at the pace the hold has reached, the wait counting toward it. The scrub
+state's `chapterStart` says it is at a stop: the step tag reads "Chapter
+start", and letting go, or OK, plays from there as from any target. While
+seeking, the chapter at the target is lit on the bar and its name sits over
+the thumbnail, in a column kept inside the bar (`chapterColumn` in
+`screens/player/scrubber.ts`). On LG, the pointer over the bar shows the
+same at the time under it (`FilePlayback.hoverAt`, the state's `hover`),
+and a click plays from there with no stops; any key clears it. The bar
+takes only the pointer's own click (a click with `detail` 0, as OK makes
+on a focused control, would seek to the start).
+
 ### Voice commands
 
 Samsung's Bixby reaches the app through the platform's `listenForVoice`
@@ -693,7 +712,8 @@ modes. The first registration of a route answers, so the order in
 them behind `import.meta.env.DEV`). A feature adds its routes in its own
 `fakes/<area>.ts` (`server.route('GET', '/api/movies/:id', handler)`) with
 its data, and registers it in `createFakeServer`. Every title and name in
-them is made up, and there are no pictures.
+them is made up, and there are no pictures. Saltmarsh's episodes have
+named chapters and Harbor Lights' unnamed ones, at any API level.
 `?tvapis` (with or without `?fakes`, `fakes/tvApis.ts`) puts a stand-in for
 Samsung's voice API in front of the app, set up before the platform starts:
 `window.__wmmTv.voice(name, ...args)` calls a callback the app set, as
