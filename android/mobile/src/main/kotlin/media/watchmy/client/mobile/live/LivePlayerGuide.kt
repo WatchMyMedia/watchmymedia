@@ -49,6 +49,8 @@ import media.watchmy.client.mobile.components.InlineError
 import media.watchmy.client.model.LiveChannel
 import media.watchmy.client.model.LiveClockFormat
 import media.watchmy.client.model.LiveGuideFilter
+import media.watchmy.client.model.LiveGuideRow
+import media.watchmy.client.model.LiveProgramme
 import media.watchmy.client.model.episodeLine
 import media.watchmy.client.model.liveMinutesLeft
 import media.watchmy.client.model.liveStartsIn
@@ -78,6 +80,7 @@ internal fun PlayerGuide(
     spanMinutes: Int = 60,
     aside: (@Composable ColumnScope.() -> Unit)? = null,
     onFullScreen: (() -> Unit)? = null,
+    compact: Boolean = false,
 ) {
     val services = LocalAppServices.current
     val model = viewModel { LiveGuideViewModel(services.live, services.servers, services.auth) }
@@ -102,7 +105,9 @@ internal fun PlayerGuide(
     LaunchedEffect(model, spanMinutes) { model.setSpan(spanMinutes) }
     val typed = query.trim()
     val rows = state.rows.filter { typed.isEmpty() || it.channel.number.contains(typed, ignoreCase = true) || it.channel.name.contains(typed, ignoreCase = true) }
-    Column(modifier) {
+    if (compact) {
+        CompactGuide(state, rows, now, format, watchingId, onWatch, onPick = model::select, onEarlier = model::earlier, onLater = model::later, onDetails = { details = true }, onRetry = model::refresh, modifier = modifier)
+    } else Column(modifier) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             aside?.let { Column(content = it) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -163,6 +168,69 @@ internal fun PlayerGuide(
     }
     ReminderAskDialog(ask, state.leadMinutes, device)
 }
+
+/**
+ * The guide where there is little height, below a foldable's fold: the
+ * grid's rows first, a little shorter, and under them the programme chosen
+ * in one line ("2.1 HRBR · Inspector Vane · 48 min left") with Watch 2.1,
+ * or Watching for the one playing. The day, Favourites and Go to channel
+ * are in the guide laid flat or on the Live TV page.
+ */
+@Composable
+private fun CompactGuide(
+    state: LiveGuideViewModel.State,
+    rows: List<LiveGuideRow>,
+    now: Long,
+    format: LiveClockFormat,
+    watchingId: String?,
+    onWatch: (LiveChannel) -> Unit,
+    onPick: (LiveChannel, LiveProgramme) -> Unit,
+    onEarlier: () -> Unit,
+    onLater: () -> Unit,
+    onDetails: () -> Unit,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier) {
+        state.error?.let { InlineError("Couldn’t load listings. Channels still play. $it", onRetry, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+        GuideTimeHeader(state, format, onEarlier, onLater, channelWidth = CompactChannelWidth, height = 36.dp)
+        LazyColumn(Modifier.weight(1f)) {
+            items(rows, key = { it.channel.id }) { row ->
+                GuideRow(row, state, now, format, onPick = onPick, onWatch = onWatch, channelWidth = CompactChannelWidth, height = 40.dp, watching = row.channel.id == watchingId)
+            }
+            if (rows.isEmpty()) item("none") {
+                Text(if (state.loading) "Loading listings…" else "No channels show this.", color = WmmColors.TextMuted, fontSize = 14.sp, modifier = Modifier.padding(16.dp))
+            }
+        }
+        state.selection?.let { selection ->
+            val (channel, programme) = selection
+            val airing = programme.airingAt(now)
+            val playing = channel.id == watchingId && airing
+            val line = listOfNotNull(
+                programme.title,
+                if (airing) liveMinutesLeft(now, programme.endMs) else format.span(programme.startMs, programme.endMs),
+            ).joinToString(" · ")
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    Modifier.weight(1f).clickable(role = Role.Button, onClick = onDetails)
+                        .semantics(mergeDescendants = true) { contentDescription = "Details: ${programme.title}, on ${channel.number} ${channel.name}" }
+                        .padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(channel.number, color = WmmColors.Text, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("${channel.name} · $line", color = WmmColors.TextSoft, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                when {
+                    playing -> Text("Watching", color = WmmColors.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(end = 4.dp))
+                    else -> FilledButton(watchLabel(channel, null, later = !airing), { onWatch(channel) }, icon = WmmIcons.Play, enabled = channel.available)
+                }
+            }
+        }
+    }
+}
+
+/** The channel column of the compact guide. */
+private val CompactChannelWidth = 72.dp
 
 /**
  * The selected programme above the player's grid: "2.1 HRBR · On now ·

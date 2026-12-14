@@ -483,6 +483,7 @@ func startFilePlayback(ctx context.Context, deps Deps, in *PlaybackInput) (*Play
 				spec.StartMs = resumeStart(watch)
 			}
 			spec.Keyframes = keyframeFinder(deps, row, info, d)
+			spec.EventMaster = eventMaster(in.Body, info, d, spec)
 		}
 		playback.MarkStart(ctx, "vod_options")
 		s, adaptive := startAdaptiveVOD(ctx, deps, in.Body, info, spec, d.Bitrate)
@@ -512,6 +513,8 @@ func startFilePlayback(ctx context.Context, deps Deps, in *PlaybackInput) (*Play
 		if s.IsVOD() {
 			d.URL = fmt.Sprintf("%s/playback/%s/%s", Prefix, s.ID, playback.VODMaster)
 			d.StartMs = 0
+		} else if s.EventMaster() != nil {
+			d.URL = fmt.Sprintf("%s/playback/%s/%s", Prefix, s.ID, playback.EventMasterName)
 		}
 		d.MimeType = "application/vnd.apple.mpegurl"
 	}
@@ -991,6 +994,21 @@ func serveSegment(deps Deps) http.HandlerFunc {
 		defer done()
 		if s.IsVOD() {
 			serveVOD(w, r, s, name)
+			return
+		}
+		if name == playback.EventMasterName {
+			// An Apple app's master around the event playlist.
+			b := s.EventMaster()
+			if b == nil {
+				http.NotFound(w, r)
+				return
+			}
+			if mt, ok := auth.MediaTokenFromContext(r.Context()); ok {
+				b = tokenizePlaylist(b, mt)
+			}
+			w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
+			w.Header().Set("Cache-Control", "no-store")
+			http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(b))
 			return
 		}
 		path := filepath.Join(s.Dir, name)

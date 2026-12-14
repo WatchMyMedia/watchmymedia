@@ -75,6 +75,7 @@ import media.watchmy.client.mobile.components.TonalButton
 import media.watchmy.client.mobile.player.HideSystemBars
 import media.watchmy.client.mobile.player.KeepScreenOn
 import media.watchmy.client.mobile.player.LandscapeLock
+import media.watchmy.client.mobile.player.rememberWindowFold
 import media.watchmy.client.model.Trailer
 import media.watchmy.client.model.TrailerText
 import media.watchmy.client.presentation.detail.TrailerViewModel
@@ -153,7 +154,8 @@ fun TrailerScreen(movieTitle: String, trailers: List<Trailer.YouTube>, onBack: (
 
     val activity = LocalActivity.current
     if (activity != null) {
-        LandscapeLock(activity, pinned = false)
+        // A trailer keeps the phone's landscape, but not while a fold is half open (LandscapeLock).
+        LandscapeLock(activity, pinned = false, halfOpen = rememberWindowFold().halfOpen)
         HideSystemBars(activity.window)
     }
     KeepScreenOn(state.playing != null)

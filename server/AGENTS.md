@@ -619,6 +619,36 @@ position (`Manager.NoteViewer`). A resume with no start begins 5 s before
 the saved position (`resumePoint` in `internal/api/watch.go`); the saved
 position itself stays exact.
 
+**Masters for the Apple apps.** Apple's player offers English subtitles
+it transcribes from the speech only for a multivariant playlist, never a
+bare media playlist, and transcribes audio as English unless the master's
+AUDIO rendition names another language. It also invents a "CC" option for
+a master that doesn't say `CLOSED-CAPTIONS`. So the iPhone,
+iPad and Apple TV apps get masters that say both
+(`internal/playback/master.go`): VOD masters through
+`VODOptions.DeclaredAudio` and `NoClosedCaptions`, and a `OneVariant`
+around an event session's playlist (`Spec.EventMaster`, served as
+`master.m3u8`) and a Live TV session's (`livetv.MasterName`). Every other
+client gets byte for byte the playlists it had: `TestApplePlaylists` plays
+as each and compares. A file or recording play knows the apps by the
+profile's name (`ios`, `tvos`; `appleProfile`), a Live TV start by the user
+agent the apps send on every API call (`withAppleApp`), since a live
+profile has no name and a cast runs on its sender's sign-in. Only a
+master changes, never the segments, so these fields stay out of the
+rendition contract. A live output that is converted has had its CEA-608
+captions taken out and says `NONE`; one that is copied may carry them and
+says nothing; an adaptive one's playlist is a master already and is left
+alone. On macOS 27.2 the player offers the transcribed option for these
+masters and for French audio offers none; for an event master it gave
+one cue at the start and no more while the picture went on (8 in 30 s
+from the VOD master of the same file, 2026-12-14). It isn't the
+session stopping for a player that reports no position: the session
+prepares more whenever the player fetches near the end of what is made, and
+`TestEventPlayGoesOnForAPlayerThatOnlyFetches` plays to the end that way.
+Nor is it the discontinuity that begins the playlist (ffmpeg's appending
+runs write one) alone: a VOD playlist with one added kept transcribing.
+Check it on a device, with the app reporting its position.
+
 **Where VOD runs meet.** A seekable session's ffmpeg run pauses once it is
 far enough ahead of the player and a new run goes on from there, about
 every minute and a half of a play. A seeked run's first piece doesn't

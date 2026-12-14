@@ -383,8 +383,8 @@ internal fun GuideFilters(filter: LiveGuideFilter, onFilter: (LiveGuideFilter) -
 
 /** The grid's time header: earlier, the half hours, later. */
 @Composable
-internal fun GuideTimeHeader(state: LiveGuideViewModel.State, format: LiveClockFormat, onEarlier: () -> Unit, onLater: () -> Unit, modifier: Modifier = Modifier, channelWidth: Dp = 84.dp) {
-    Row(modifier.fillMaxWidth().height(44.dp).background(WmmColors.Surface), verticalAlignment = Alignment.CenterVertically) {
+internal fun GuideTimeHeader(state: LiveGuideViewModel.State, format: LiveClockFormat, onEarlier: () -> Unit, onLater: () -> Unit, modifier: Modifier = Modifier, channelWidth: Dp = 84.dp, height: Dp = 44.dp) {
+    Row(modifier.fillMaxWidth().height(height).background(WmmColors.Surface), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(channelWidth).fillMaxHeight(), contentAlignment = Alignment.Center) {
             WithName("Earlier, from ${format.time(state.windowStartMs - 30 * 60_000L)}") {
                 IconButton(onClick = onEarlier, enabled = state.canGoEarlier) {

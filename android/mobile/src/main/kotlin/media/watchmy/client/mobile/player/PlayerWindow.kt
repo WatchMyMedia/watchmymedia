@@ -41,23 +41,30 @@ import kotlin.math.roundToInt
 /**
  * Phones play in landscape; tablets follow rotation, or stay
  * [pinned] to the side it is on now; puts back what the activity asked for
- * before on leaving.
+ * before on leaving. While a fold is half open ([halfOpen]) it follows the
+ * sensor and pins nothing: a flip phone set down half open stands upright
+ * with its fold across, and turning it to landscape would put the fold down
+ * the middle of the window, where the player can't stand the picture up.
  */
 @Composable
-internal fun LandscapeLock(activity: Activity, pinned: Boolean) {
+internal fun LandscapeLock(activity: Activity, pinned: Boolean, halfOpen: Boolean) {
     val tablet = LocalConfiguration.current.smallestScreenWidthDp >= 600
     DisposableEffect(activity) {
         val previous = activity.requestedOrientation
         onDispose { activity.requestedOrientation = previous }
     }
-    DisposableEffect(activity, pinned, tablet) {
-        activity.requestedOrientation = when {
-            pinned -> ActivityInfo.SCREEN_ORIENTATION_LOCKED
-            tablet -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
-            else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        }
+    DisposableEffect(activity, pinned, tablet, halfOpen) {
+        activity.requestedOrientation = playerOrientation(pinned, tablet, halfOpen)
         onDispose {}
     }
+}
+
+/** What [LandscapeLock] asks for. */
+internal fun playerOrientation(pinned: Boolean, tablet: Boolean, halfOpen: Boolean): Int = when {
+    halfOpen -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+    pinned -> ActivityInfo.SCREEN_ORIENTATION_LOCKED
+    tablet -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+    else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
 }
 
 /**
