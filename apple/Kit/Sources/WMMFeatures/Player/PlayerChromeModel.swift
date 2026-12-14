@@ -63,7 +63,11 @@ public final class ControlsAutoHide {
     /// The controls hide this long after the last input.
     public static let hideDelayMs = 3_000
 
-    public private(set) var visible = true
+    public private(set) var visible = true {
+        didSet { if oldValue, !visible { hidden() } }
+    }
+    /// Called when they go, by themselves or not.
+    @ObservationIgnored public var hidden: @MainActor () -> Void = {}
     /// Why they are held up ("voiceOver", "panel"); empty when nothing holds them.
     public private(set) var holds: Set<String> = []
 
@@ -188,6 +192,8 @@ public final class PlayerChromeModel {
     public var request: PlayRequest { session.request }
     /// Whether the controls show, and when they hide by themselves.
     public let controls: ControlsAutoHide
+    /// Whether the questions about the moment are out beside their sparkle.
+    public let questionsFold: SceneQuestionsFold
     public var controlsVisible: Bool { controls.visible }
     public private(set) var picker: PickerTab?
     /// The position under the scrubber's thumb while the viewer drags it.
@@ -256,7 +262,9 @@ public final class PlayerChromeModel {
         let sleep = sleep ?? { try await Task.sleep(for: $0) }
         self.sleep = sleep
         controls = ControlsAutoHide(now: now, sleep: sleep)
+        questionsFold = SceneQuestionsFold(now: now, sleep: sleep)
         controls.allows = { [weak self] in self?.autoHides ?? false }
+        controls.hidden = { [weak self] in self?.questionsFold.fold() }
     }
 
     /// The controller's state now, for decisions (not for views: reading it follows every tick).
@@ -304,6 +312,7 @@ public final class PlayerChromeModel {
     public func dispose() {
         guard !session.isDisposed else { return }
         controls.cancel()
+        questionsFold.cancel()
         for task in [tapTask, rippleTask, holdTask, backgroundTask, tileTask] { task?.cancel() }
         session.dispose()
     }
@@ -470,12 +479,14 @@ public final class PlayerChromeModel {
     /// once, and hides shown ones once it is clear no second tap follows; a
     /// double tap on a side seeks 10 s, and further taps there keep seeking
     /// (see ``DoubleTapSeek``). Controls the first tap showed stay up through
-    /// the seek.
+    /// the seek. The tap that shows the controls also pulls the questions
+    /// about the moment out (``questionsFold``); a seek folds them.
     public func tap(x: Double, width: Double) {
-        input()
+        touched()
         let t = now()
         if let delta = seeker.onTap(x: x, width: width, nowMs: t) {
             cancelPendingTap()
+            questionsFold.fold()
             seekByTaps(delta)
             return
         }
@@ -483,6 +494,7 @@ public final class PlayerChromeModel {
             let showed = pendingTapShowed
             cancelPendingTap()
             if let delta = seeker.onDoubleTap(x: x, width: width, nowMs: t) {
+                questionsFold.fold()
                 seekByTaps(delta)
             } else if !showed {
                 toggleControls()
@@ -495,6 +507,7 @@ public final class PlayerChromeModel {
             // Nothing a second tap does takes them away again: show them now.
             pendingTapShowed = true
             toggleControls()
+            questionsFold.pullOut()
             return
         }
         let sleep = sleep
@@ -511,7 +524,10 @@ public final class PlayerChromeModel {
         if controls.visible { prefetchTiles(scrubbing: false) }
     }
 
+    /// Shows the controls (a button, a key, Resume, coming back to the app)
+    /// with the questions folded: only a tap on the picture pulls them out.
     public func showControls() {
+        questionsFold.fold()
         controls.show()
         prefetchTiles(scrubbing: false)
     }
@@ -714,7 +730,15 @@ public final class PlayerChromeModel {
 
     // MARK: - Private
 
+    /// Any input but a touch on the questions: the hide starts again, and
+    /// the questions fold, since this was a touch on another control.
     private func input() {
+        touched()
+        questionsFold.fold()
+    }
+
+    /// A touch: Still watching starts again, and so does the controls' hide.
+    private func touched() {
         controller.noteUserInput()
         controls.noteInput()
     }
@@ -853,5 +877,34 @@ extension PlayerChromeModel {
     public func closeQuestion() {
         if questionPaused { controller.play() }
         questionPaused = false
+    }
+
+    /// Holds the controls up and the questions out for `reason`: the field
+    /// with the keyboard ("typing"), the pointer resting on the sparkle or
+    /// the questions ("pointer"), the row scrolling ("scrolling").
+    public func holdQuestions(_ reason: String, _ on: Bool) {
+        hold(reason, on)
+        questionsFold.hold(reason, on)
+    }
+
+    /// The sparkle's menu opened or closed: the questions fold into it, and
+    /// the controls stay up under it while it is open.
+    public func questionsMenu(open: Bool) {
+        if open {
+            touched()
+            questionsFold.fold()
+        }
+        hold("questionsMenu", open)
+    }
+
+    /// Ask something else…, in the row or the menu: the field opens beside the sparkle.
+    public func askSomethingElse() {
+        touched()
+        questionsFold.startTyping()
+    }
+
+    /// The field lost the keyboard with nothing typed: the questions come back.
+    public func stopTyping() {
+        questionsFold.stopTyping()
     }
 }
