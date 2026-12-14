@@ -244,8 +244,12 @@ Lint warnings that were already on `main` are not yours to fix in passing.
   2. Run `make android-verify-metadata` (about a minute).
   3. Read the diff. No checksum of an artifact the file already listed may
      change, and `<configuration>` stays as it was. Older versions leave, or
-     keep only their POMs. Each new component must be something a bumped
-     library's POM asks for; the POMs are in Gradle's cache, under
+     keep only their POMs, except after a Kotlin update: `build-logic` uses
+     `kotlin-dsl`, which pins the Kotlin that Gradle embeds
+     (`./gradlew --version` names it), so that version's tooling stays, jars
+     included. On pull request 283 (13 December 2026), Kotlin 2.5.0 kept the
+     2.4.21 entries Gradle 9.9.3 uses. Each new component must be something
+     a bumped library's POM asks for; the POMs are in Gradle's cache, under
      `caches/modules-2/files-2.1/<group>/<name>/<version>/`. On pull
      request 89 (19 November 2026), Play Publisher 4.1.2 and Robolectric 4.18
      moved 535 lines of the file, and every one traced back to them.
