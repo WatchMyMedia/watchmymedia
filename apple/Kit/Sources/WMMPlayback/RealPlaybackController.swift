@@ -1041,6 +1041,7 @@ public final class RealPlaybackController: PlaybackController {
         s.growing = stillGrowing(v, d)
         s.bufferedMs = buffered
         s.segments = d.segments
+        s.chapters = d.chapters
         s.skip = skip
         s.nextEpisode = next
         s.upNext = showNext ? next.map { UpNextPrompt(next: $0, countdownMs: v.countdownMs) } : nil
