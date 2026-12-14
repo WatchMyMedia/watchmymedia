@@ -47,6 +47,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param install How the server was installed: macos-app, windows-app, docker, deb, rpm or binary. The web words folder permissions and GPU setup for it. A plain string: ignore values you don't know. Absent on older servers.
  * @param passkeys Someone has a passkey for the address this request came to. Passkeys work in a browser only, so apps offer to sign in through the server's own page (/auth/pair, opening linkPath), where a passkey or the password works. Absent on older servers and while passkeys are off.
  * @param platform Server operating system, such as windows, darwin or linux. Used for server-side folder path examples; absent on older servers.
+ * @param restoreKeys A new phone whose app came back from a backup with its restore key may sign in with it (startRestoreKeySignIn, restoreKeySignIn): an admin's switch, on by default. Absent while it is off, and on servers below API level 46.
  */
 @Serializable
 
@@ -101,7 +102,11 @@ data class ServerInfo (
 
     /* Server operating system, such as windows, darwin or linux. Used for server-side folder path examples; absent on older servers. */
     @SerialName(value = "platform")
-    val platform: kotlin.String? = null
+    val platform: kotlin.String? = null,
+
+    /* A new phone whose app came back from a backup with its restore key may sign in with it (startRestoreKeySignIn, restoreKeySignIn): an admin's switch, on by default. Absent while it is off, and on servers below API level 46. */
+    @SerialName(value = "restoreKeys")
+    val restoreKeys: kotlin.Boolean? = null
 
 ) {
 

@@ -125,6 +125,8 @@ class Harness internal constructor(
     private val network: TestNetwork = TestNetwork(),
     /** How long the event stream waits before its next try. */
     private val eventBackoffMs: (attempt: Int) -> Long = { 20L },
+    /** This install's restore key, as on a phone; null for none, as on a TV. */
+    private val restoreKeys: RestoreKeyHolder? = null,
 ) : Closeable {
     val server = TestServer()
     val dir: File = Files.createTempDirectory("wmm-data").toFile()
@@ -150,7 +152,12 @@ class Harness internal constructor(
         clock = { now },
         eventBackoffMs = eventBackoffMs,
         inFront = inFront,
+        restoreKeyHolder = restoreKeys,
+        restoreList = restoreList,
     )
+
+    /** The servers that hold the restore key, where a phone keeps them for its backups. */
+    val restoreList: File get() = File(dir, "restore-key/servers.json")
 
     /** Another DataServices on the same storage, as after a restart; [inFront] false as for a start in the background. */
     fun reopen(inFront: Boolean = true): DataServices {

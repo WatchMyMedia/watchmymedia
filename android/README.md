@@ -552,6 +552,46 @@ nothing ties two servers together, and the server has no part in this.
   (`DeepLink.elsewhere`); its Live TV says which server it is for and opens
   nothing. One for an account that isn't here still opens nothing.
 
+### Signing in again on a new phone (restore keys)
+
+On phones and tablets the app keeps one restore key, made through Android's
+Credential Manager (`CredentialRestoreKeys` in `core:data`), which Android
+carries to a new phone in a backup or a phone-to-phone transfer. `RestoreKeys`
+does the rest, out of sight:
+
+- **Enrolment.** After each sign-in (`RealAuthRepository.keep`), and at start
+  for a server already signed in that isn't listed, it enrols the key with
+  every server at API level 46 whose admin switch is on (a 404 from the
+  options means off). The install keeps one key: a second server gets the
+  same key, proved by signing that server's challenge, because making another
+  would replace it and lock the first server out. A key the list doesn't
+  match (422) is made again, and enrolled again with the servers that held
+  the old one.
+- **The list.** The servers that hold it are in `files/restore-key/servers.json`,
+  which the backup rules leave in on purpose: each one's ID, name, address and
+  user name, and the key's public key. Never a token or the device's ID.
+- **A new phone.** At the first start with no server saved and a list there,
+  once the app is in front, it asks each listed address which server it is
+  with no sign-in, and only if the ID matches and the server takes keys asks
+  for a challenge, signs it with the key and signs in (`RealAuthRepository.adopt`).
+  The first one back is the server in use. A stranger at an address, a key
+  refused or a key that didn't come across drop the server from the list; a
+  server that didn't answer is tried at the next start.
+- **Sign-ins that end.** A server whose sign-in ends here leaves the list (the
+  server drops the key itself), and the last to leave clears the key, so a
+  new phone doesn't bring back one that opens nothing.
+
+TVs make no key (`DataServices.create` with `tv`), since Android carries none
+to them. Nothing of it is shown. The tests run it on `FakeRestoreKeys`
+(`RestoreKeysTest`), which answers as Play services does. Play services gives
+the new key's public key as a COSE key, where a browser gives
+SubjectPublicKeyInfo, which is what the servers take: the server refused the
+first enrolment (422) until `RestoreKeyPublicKey` turned one into the other.
+To try a new phone on an emulator with Google APIs, sign in on a debug build,
+then delete only the app's `files/datastore` folder (`run-as`) and start it
+again: `pm clear` takes the key with it, and the app then drops the list. A
+key that moves between two real phones has been tried on none.
+
 ### Rows people arrange, and rows made from lists
 
 From API level 22 Home and each

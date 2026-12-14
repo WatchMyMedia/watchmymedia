@@ -48,6 +48,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param ratingsEnabled Fetch review scores from MDBList and show them; needs a stored MDBList key to turn on (API level 43).
  * @param ratingsSources The sources to show, in order, from getRatingSources; omit to keep. At least one (API level 43).
  * @param remoteAdmin
+ * @param restoreKeys Let the Android app sign in again on a new phone with its restore key (on by default). API level 46.
  * @param scanIntervalMinutes
  * @param serverName Empty string goes back to the host name.
  * @param sortSkipArticles Leave out a leading The, A or An when sorting titles by name (on by default); off sorts them as written. Saving a change sends library.changed with no library, so clients read everything again (API level 39).
@@ -92,6 +93,10 @@ data class UpdateSettingsInputBody (
 
     @SerialName(value = "remoteAdmin")
     val remoteAdmin: kotlin.Boolean? = null,
+
+    /* Let the Android app sign in again on a new phone with its restore key (on by default). API level 46. */
+    @SerialName(value = "restoreKeys")
+    val restoreKeys: kotlin.Boolean? = null,
 
     @SerialName(value = "scanIntervalMinutes")
     val scanIntervalMinutes: kotlin.Long? = null,
