@@ -54,8 +54,8 @@ struct PlayerControlsView: View {
     var onEpisodes: (() -> Void)?
     /// Fit and fill, beside Close.
     var fitButton: VideoFitButton?
-    /// The questions about this moment, under the title, where the person has them.
-    var questions: SceneQuestionRow?
+    /// The questions about this moment behind their sparkle, under Close, where the person has them.
+    var questions: SceneQuestionsSparkle?
 
     var body: some View {
         let state = model.state
@@ -69,7 +69,11 @@ struct PlayerControlsView: View {
 
             VStack(spacing: 0) {
                 topBar(state)
-                if let questions { questions.padding(.top, metrics.streamChip ? 12 : 8) }
+                if let questions {
+                    questions
+                        .padding(.top, metrics.streamChip ? 12 : 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 Spacer(minLength: 0)
                 bottomBar(state)
             }

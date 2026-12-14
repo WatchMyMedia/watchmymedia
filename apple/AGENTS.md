@@ -326,6 +326,11 @@ server, and on iPad in both a regular and a compact width.
   arranged rows are a `VStack` (`HomeScreen.arrangedRows`). In a `List` in edit
   mode (the rows sheet's `.onMove`) a row's plain `Button` takes no taps: give
   it `.buttonStyle(.borderless)` or a style of its own.
+  On iPhone a SwiftUI `Menu` opens as the finger lands, and sliding to an
+  item and lifting picks it, as UIKit's pull-down menus do (iOS 27.2
+  simulator): the player's sparkle relies on it, and a UI test drives it
+  with `press(forDuration:thenDragTo:)` to where the menu opened by a tap
+  put the item (`UITests/AIFeaturesTests.swift`).
   A horizontal `ScrollView` with `.scrollClipDisabled()` beside other
   content draws the cards scrolled past its start over that content and past
   its panel's edge (Apple TV's Channels panel, its tiles beside the row):

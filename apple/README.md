@@ -1170,6 +1170,25 @@ says whose key is used and which of them are on.
   the iPad's paged Home they are a screen of their own after Tonight's,
   since a row's screen has no room left under its panel. Apple TV, like
   the other TVs, draws the picks alone.
+- **The iPhone and iPad player** folds the questions into one gold
+  sparkle under Close, named "Ask about this moment"
+  (`SceneQuestionsSparkle` in `App/Screens/Player/PlayerQuestions.swift`).
+  They open by themselves, so none takes more touches than the row they
+  replace: the tap on the picture that shows the controls pulls them out
+  beside the sparkle, three questions and Ask something else…, and they
+  fold 3 s after the last touch on them, at a touch on any other control,
+  when the controls hide and when a question is asked. Resume brings the
+  controls back with them folded. Folded or out, the sparkle is a SwiftUI
+  `Menu` of the same questions: pressing it, sliding to a question and
+  lifting asks in one touch (iOS 27.2 simulator, and
+  `UITests/AIFeaturesTests.swift`), and its Ask something else… opens the
+  field beside the sparkle on its own. On iPad the pointer resting on the
+  sparkle or the questions holds them out. With VoiceOver they stay out.
+  The rules are the Kit's (`SceneQuestionsFold`, owned by
+  `PlayerChromeModel`, which pulls them out in `tap(x:width:)` and folds
+  them on every other input), tested in `SceneQuestionsFoldTests`.
+  Recordings, another server's copy, downloads and trailer files have no
+  sparkle (`asksAboutScenes`).
 - **Apple TV's player** takes Up, the clickpad's top or a swipe up on the
   touch surface, while nothing of the system's is up, to pull the questions
   out along the top: a gold sparkle and "Ask about this moment", then the

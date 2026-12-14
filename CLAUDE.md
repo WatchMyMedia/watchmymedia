@@ -39,6 +39,9 @@ Don't loosen these to get a task done; ask the user. Per-person settings go in
   `launch`; other sessions keep theirs booted. Its taps need a `duration` of
   about 0.2 s to flip a SwiftUI switch, and the first tap after a launch is
   often lost; on Apple TV, `press_key` arrows and `return` drive the remote.
+  On a busy Mac its taps can land seconds after it reports them, so check
+  what is timed (the player's controls hiding, its questions folding after
+  3 s) with a UI test rather than by hand.
 - Do multi-step work in a worktree under `.claude/worktrees/`.
 - Memory notes are background and can be stale. When you learn a lasting
   rule or gotcha, put it in the right `AGENTS.md` (or README) in the same
