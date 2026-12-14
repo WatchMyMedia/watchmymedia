@@ -330,9 +330,18 @@ try {
   $blocker.Start(); $blocker6.Start()
   try {
     Tray @('-service', 'start') | Out-Null
-    $deadline = (Get-Date).AddSeconds(30); $st = $null
-    while ((Get-Date) -lt $deadline) { $st = (Tray @('-service', 'status')) | ConvertFrom-Json; if ($st.conflict) { break }; Start-Sleep -Milliseconds 500 }
-    if (!$st.conflict) { throw "The service did not report its port in use: $($st | ConvertTo-Json -Compress)" }
+    # The server waits for its port rather than listening beside the other
+    # program: its log says so, and the status shows the conflict. Asked for
+    # another port before it waits, it once kept this one and the request
+    # went unheard.
+    $deadline = (Get-Date).AddSeconds(30); $st = $null; $waiting = $false
+    while ((Get-Date) -lt $deadline) {
+      $waiting = (Log) -match 'port in use by another app; waiting for it'
+      $st = (Tray @('-service', 'status')) | ConvertFrom-Json
+      if ($waiting -and $st.conflict) { break }
+      Start-Sleep -Milliseconds 500
+    }
+    if (!$waiting -or !$st.conflict) { throw "The service did not wait for its port in use (waiting in its log: $waiting): $($st | ConvertTo-Json -Compress)" }
     Tray @('-service', 'other-port') | Out-Null
     $deadline = (Get-Date).AddSeconds(30)
     while ((Get-Date) -lt $deadline) { $st = (Tray @('-service', 'status')) | ConvertFrom-Json; if ($st.listening -and $st.port -ne $port) { break }; Start-Sleep -Milliseconds 500 }
