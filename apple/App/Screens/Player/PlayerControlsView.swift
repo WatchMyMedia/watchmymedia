@@ -173,7 +173,7 @@ struct PlayerControlsView: View {
                     .font(metrics.time)
                     .frame(minWidth: 40, alignment: .leading)
                     .accessibilityHidden(true)
-                PlayerScrubber(model: model)
+                PlayerScrubber(model: model, metrics: metrics)
                 if state.growing != nil {
                     GoToNowButton(model: model)
                 }
@@ -240,11 +240,16 @@ struct PlayerControlsView: View {
 }
 
 /// The scrubber: the track, how far it is buffered, the gold played part,
-/// the intro and credits bands, and a thumb to drag. Dragging previews the
-/// time over the thumb and seeks on release; a tap seeks at once. VoiceOver
+/// the intro and credits bands, a notch where each chapter after the first
+/// starts, and a thumb to drag. Dragging previews the time over the thumb,
+/// under the chapter's name when it has one, and seeks on release; a tap
+/// seeks at once. VoiceOver hears the time and the chapter's name, and
 /// adjusts it 10 s at a time.
 struct PlayerScrubber: View {
     let model: PlayerChromeModel
+    var metrics: PlayerMetrics = .phone
+    /// How wide the preview over the thumb is, to keep it over the track.
+    @State private var previewWidth: CGFloat = 56
 
     var body: some View {
         let clock = model.clock
@@ -267,20 +272,27 @@ struct PlayerScrubber: View {
                         .frame(width: max(width * (band.end - band.start), 4), height: 13)
                         .offset(x: width * band.start)
                 }
+                ForEach(Array(model.notches.enumerated()), id: \.offset) { _, at in
+                    Rectangle().fill(.black).frame(width: 2, height: 9).offset(x: width * at - 1)
+                }
                 Circle()
                     .fill(Palette.text)
                     .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
                     .frame(width: dragging ? 20 : 14, height: dragging ? 20 : 14)
                     .offset(x: width * played - (dragging ? 10 : 7))
                 if dragging && !model.showsScrubTile {
-                    Text(formatClock(ms: shown))
-                        .font(PlayerStyle.time)
-                        .foregroundStyle(Palette.text)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Palette.ground.opacity(0.85), in: RoundedRectangle(cornerRadius: 6))
-                        .fixedSize()
-                        .position(x: min(max(width * played, 28), width - 28), y: -14)
+                    // Without a seek thumbnail (a download, an older server)
+                    // the name and the time sit over the thumb, kept over the track.
+                    let name = model.chapterName(atMs: shown)
+                    let tall = name == nil ? metrics.pillHeight : metrics.pillHeight * 2 + metrics.tileGap
+                    let half = max(previewWidth / 2, 28)
+                    VStack(spacing: metrics.tileGap) {
+                        if let name { ChapterNamePill(name: name, metrics: metrics) }
+                        TimePill(time: formatClock(ms: shown), metrics: metrics)
+                    }
+                    .fixedSize()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { previewWidth = $0 }
+                    .position(x: min(max(width * played, half), width - half), y: -14 + metrics.pillHeight / 2 - tall / 2)
                 }
             }
             .frame(width: width, height: geo.size.height)
@@ -298,7 +310,7 @@ struct PlayerScrubber: View {
         .frame(height: 44)
         .accessibilityElement()
         .accessibilityLabel("Playback position")
-        .accessibilityValue(scrubberAccessibilityValue(positionMs: shown, durationMs: durationMs))
+        .accessibilityValue(scrubberAccessibilityValue(positionMs: shown, durationMs: durationMs, chapter: model.chapterName(atMs: shown)))
         .accessibilityHint(model.bands.map { $0.accessibilityLabel(durationMs: durationMs) }.joined(separator: ". "))
         .accessibilityAdjustableAction { direction in
             switch direction {
@@ -336,7 +348,8 @@ struct GoToNowButton: View {
     }
 }
 
-/// The seek thumbnail and its time, centred on the thumb and kept inside the controls' edges.
+/// The seek thumbnail, the chapter's name and the time, centred on the
+/// thumb and kept inside the controls' edges.
 private struct ScrubTileOverlay: View {
     let model: PlayerChromeModel
     let track: CGRect
@@ -350,9 +363,10 @@ private struct ScrubTileOverlay: View {
         let height = (width * model.scrubTileAspect).rounded()
         let thumbX = track.minX + track.width * fraction(ofMs: shown, durationMs: model.clock.durationMs)
         let x = min(max(thumbX, insets.leading + width / 2), size.width - insets.trailing - width / 2)
+        let chapter = model.chapterName(atMs: shown)
         // Its bottom (the time) clears the dragged thumb.
-        let tall = height + metrics.tileGap + 24
-        SeekTile(image: model.scrubTile, time: formatClock(ms: shown), width: width, height: height, metrics: metrics)
+        let tall = height + metrics.tileGap + (chapter == nil ? 0 : metrics.pillHeight + metrics.tileGap) + metrics.pillHeight
+        SeekTile(image: model.scrubTile, chapter: chapter, time: formatClock(ms: shown), width: width, height: height, metrics: metrics)
             .fixedSize()
             .position(x: x, y: track.midY - 16 - tall / 2)
     }
@@ -366,11 +380,12 @@ struct ScrubTrackKey: PreferenceKey {
     }
 }
 
-/// The seek thumbnail: the tile with a light edge, and
-/// the time under it. Dark until the tile is cut; decorative, since
-/// VoiceOver reads the scrubber's time.
+/// The seek thumbnail: the tile with a light edge, the chapter's name when
+/// it has one, and the time under it. Dark until the tile is cut;
+/// decorative, since VoiceOver reads the scrubber's time and chapter.
 struct SeekTile: View {
     let image: CGImage?
+    var chapter: String?
     let time: String
     let width: CGFloat
     let height: CGFloat
@@ -391,14 +406,59 @@ struct SeekTile: View {
             .clipShape(RoundedRectangle(cornerRadius: metrics.tileRadius))
             .overlay(RoundedRectangle(cornerRadius: metrics.tileRadius).inset(by: -1).strokeBorder(Palette.text.opacity(0.92), lineWidth: 2))
             .shadow(color: .black.opacity(0.65), radius: 14, y: 10)
-            Text(time)
-                .font(metrics.time)
-                .foregroundStyle(Palette.text)
-                .padding(.horizontal, 8)
-                .frame(height: 24)
-                .background(Palette.ground.opacity(0.85), in: RoundedRectangle(cornerRadius: 6))
+            if let chapter { ChapterNamePill(name: chapter, metrics: metrics) }
+            TimePill(time: time, metrics: metrics)
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// The time while seeking, on a dark pill.
+private struct TimePill: View {
+    let time: String
+    let metrics: PlayerMetrics
+
+    var body: some View {
+        Text(time)
+            .font(metrics.time)
+            .foregroundStyle(Palette.text)
+            .padding(.horizontal, metrics.pillPadding)
+            .frame(height: metrics.pillHeight)
+            .background(Palette.ground.opacity(0.85), in: RoundedRectangle(cornerRadius: metrics.pillRadius))
+    }
+}
+
+/// The chapter's name while seeking: one line on a dark pill as wide as the
+/// name, never wider than the seek thumbnail, a long name cut short at its end.
+private struct ChapterNamePill: View {
+    let name: String
+    let metrics: PlayerMetrics
+
+    var body: some View {
+        NoWiderThan(width: metrics.tileWidth) {
+            Text(name)
+                .font(metrics.chapterName)
+                .foregroundStyle(Palette.text)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .padding(.horizontal, metrics.pillPadding)
+                .frame(height: metrics.pillHeight)
+                .background(Palette.ground.opacity(0.85), in: RoundedRectangle(cornerRadius: metrics.pillRadius))
+        }
+    }
+}
+
+/// Offers its view no more than `width` and takes the size it then has, so a
+/// pill hugs a short name: `frame(maxWidth:)` would take the whole width.
+private struct NoWiderThan: Layout {
+    let width: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(ProposedViewSize(width: min(proposal.width ?? width, width), height: proposal.height)) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
 

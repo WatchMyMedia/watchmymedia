@@ -302,6 +302,11 @@ seek thumbnail. On a TV, holding ◀ or ▶ stops for half a second at the start
 comes to, and letting go there plays from that chapter's start; a single press still moves 10
 seconds. A download keeps its chapters, so they show offline too.
 
+The iPhone and iPad apps show them the same way while the seek bar's thumb is dragged: the
+notches, and the chapter's name between the seek thumbnail and the time, or over the time where
+there is no thumbnail, as for a download. VoiceOver hears the name with the time. A download
+keeps its file's chapters.
+
 ## Trailers
 
 The server keeps up to three trailers for each movie from TMDB, which lists YouTube videos, not files: they come with a movie's details

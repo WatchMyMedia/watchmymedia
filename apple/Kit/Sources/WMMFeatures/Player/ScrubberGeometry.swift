@@ -43,6 +43,18 @@ public func scrubberBands(_ segments: [Segment], durationMs: Int) -> [ScrubberBa
     }
 }
 
+/// Where a notch goes for each chapter after the very start, as fractions
+/// of the track's width: none at the start, none at or past the end, none
+/// before the duration is known, and one where two chapters start together.
+public func chapterNotches(_ chapters: [Chapter], durationMs: Int) -> [Double] {
+    guard durationMs > 0 else { return [] }
+    var seen = Set<Int>()
+    return chapters.compactMap { c in
+        guard c.startMs > 0, c.startMs < durationMs, seen.insert(c.startMs).inserted else { return nil }
+        return Double(c.startMs) / Double(durationMs)
+    }
+}
+
 /// `ms` as a fraction of `durationMs`, 0–1; 0 while the duration is unknown.
 public func fraction(ofMs ms: Int, durationMs: Int) -> Double {
     guard durationMs > 0 else { return 0 }
@@ -65,7 +77,9 @@ public func remainingLabel(positionMs: Int, durationMs: Int) -> String {
     "−" + formatClock(ms: max(durationMs - positionMs, 0))
 }
 
-/// What VoiceOver reads for the scrubber: "0:48 of 52:10".
-public func scrubberAccessibilityValue(positionMs: Int, durationMs: Int) -> String {
-    "\(formatClock(ms: positionMs)) of \(formatClock(ms: durationMs))"
+/// What VoiceOver reads for the scrubber: "0:48 of 52:10", and the name of
+/// the chapter there when it has one: "32:22 of 52:10, Low tide".
+public func scrubberAccessibilityValue(positionMs: Int, durationMs: Int, chapter: String? = nil) -> String {
+    let time = "\(formatClock(ms: positionMs)) of \(formatClock(ms: durationMs))"
+    return chapter.map { "\(time), \($0)" } ?? time
 }
