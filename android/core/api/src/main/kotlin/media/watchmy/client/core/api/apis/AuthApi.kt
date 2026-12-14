@@ -34,6 +34,7 @@ import media.watchmy.client.core.api.models.ChangePasswordInputBody
 import media.watchmy.client.core.api.models.ClaimPairingInputBody
 import media.watchmy.client.core.api.models.ConfirmPasswordInputBody
 import media.watchmy.client.core.api.models.CredentialsInputBody
+import media.watchmy.client.core.api.models.EnrolRestoreKeyInputBody
 import media.watchmy.client.core.api.models.ErrorModel
 import media.watchmy.client.core.api.models.MediaToken
 import media.watchmy.client.core.api.models.PairingApproval
@@ -45,6 +46,8 @@ import media.watchmy.client.core.api.models.PasskeyList
 import media.watchmy.client.core.api.models.PasskeyOptions
 import media.watchmy.client.core.api.models.PasskeyReply
 import media.watchmy.client.core.api.models.RenamePasskeyInputBody
+import media.watchmy.client.core.api.models.RestoreKeyOptions
+import media.watchmy.client.core.api.models.RestoreKeySignInInputBody
 import media.watchmy.client.core.api.models.SessionList
 import media.watchmy.client.core.api.models.SetupInputBody
 import media.watchmy.client.core.api.models.SignIn
@@ -657,6 +660,78 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
         return RequestConfig(
             method = RequestMethod.POST,
             path = "/api/auth/media-token",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /api/auth/restore-keys
+     * Enrol the app&#39;s restore key
+     * Keeps the restore key for the signed-in person, tied to this device sign-in: a new phone that gets the key from this phone&#39;s backup can then sign in with it (restoreKeySignIn). Signing this device out, revoking it, a password reset or deleting the account deletes the key, as does removeRestoreKey. Enrolling the same key again is harmless; enrolling a new one from this sign-in replaces the one it had. 422 restore-key-invalid when the key or its reply doesn&#39;t check out, 409 restore-key-taken when another account here has the key, 409 restore-key-ceremony-gone when the options ran out or were used. API level 46.
+     * @param enrolRestoreKeyInputBody 
+     * @return void
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun enrolRestoreKey(enrolRestoreKeyInputBody: EnrolRestoreKeyInputBody) : Unit = withContext(Dispatchers.IO) {
+        val localVarResponse = enrolRestoreKeyWithHttpInfo(enrolRestoreKeyInputBody = enrolRestoreKeyInputBody)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> Unit
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /api/auth/restore-keys
+     * Enrol the app&#39;s restore key
+     * Keeps the restore key for the signed-in person, tied to this device sign-in: a new phone that gets the key from this phone&#39;s backup can then sign in with it (restoreKeySignIn). Signing this device out, revoking it, a password reset or deleting the account deletes the key, as does removeRestoreKey. Enrolling the same key again is harmless; enrolling a new one from this sign-in replaces the one it had. 422 restore-key-invalid when the key or its reply doesn&#39;t check out, 409 restore-key-taken when another account here has the key, 409 restore-key-ceremony-gone when the options ran out or were used. API level 46.
+     * @param enrolRestoreKeyInputBody 
+     * @return ApiResponse<Unit?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun enrolRestoreKeyWithHttpInfo(enrolRestoreKeyInputBody: EnrolRestoreKeyInputBody) : ApiResponse<Unit?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = enrolRestoreKeyRequestConfig(enrolRestoreKeyInputBody = enrolRestoreKeyInputBody)
+
+        return@withContext request<EnrolRestoreKeyInputBody, Unit>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation enrolRestoreKey
+     *
+     * @param enrolRestoreKeyInputBody 
+     * @return RequestConfig
+     */
+    fun enrolRestoreKeyRequestConfig(enrolRestoreKeyInputBody: EnrolRestoreKeyInputBody) : RequestConfig<EnrolRestoreKeyInputBody> {
+        val localVariableBody = enrolRestoreKeyInputBody
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/api/auth/restore-keys",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,
@@ -1321,6 +1396,77 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
     }
 
     /**
+     * DELETE /api/auth/sessions/{id}/restore-key
+     * Remove a device&#39;s restore key
+     * Your own devices, or anyone&#39;s for admins, from the list of devices (listSessions&#39; restoreKey). The device stays signed in; no new phone can sign in with its key until the app enrols one again. 204 whether or not it held one. API level 46.
+     * @param id 
+     * @return void
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun removeRestoreKey(id: kotlin.String) : Unit = withContext(Dispatchers.IO) {
+        val localVarResponse = removeRestoreKeyWithHttpInfo(id = id)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> Unit
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * DELETE /api/auth/sessions/{id}/restore-key
+     * Remove a device&#39;s restore key
+     * Your own devices, or anyone&#39;s for admins, from the list of devices (listSessions&#39; restoreKey). The device stays signed in; no new phone can sign in with its key until the app enrols one again. 204 whether or not it held one. API level 46.
+     * @param id 
+     * @return ApiResponse<Unit?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun removeRestoreKeyWithHttpInfo(id: kotlin.String) : ApiResponse<Unit?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = removeRestoreKeyRequestConfig(id = id)
+
+        return@withContext request<Unit, Unit>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation removeRestoreKey
+     *
+     * @param id 
+     * @return RequestConfig
+     */
+    fun removeRestoreKeyRequestConfig(id: kotlin.String) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.DELETE,
+            path = "/api/auth/sessions/{id}/restore-key".replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
      * PATCH /api/auth/passkeys/{id}
      * Rename one of your passkeys
      * 
@@ -1390,6 +1536,84 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
         return RequestConfig(
             method = RequestMethod.PATCH,
             path = "/api/auth/passkeys/{id}".replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /api/auth/restore-key/login
+     * Sign in with a restore key
+     * Signs the new phone in as a device, as login does with client: the token is in the reply. The key must be one enrolled here, from the same app (its origin), for this server, and its reply must answer the options just given; the person isn&#39;t asked anything. 401 restore-key-unknown when no one here enrolled the key (sign in another way, and enrol it again), 401 restore-key-refused for a reply that doesn&#39;t check out, 409 restore-key-ceremony-gone when the options ran out or were used, 429 with Retry-After after repeated failures from an address or with a key. Sign-in protection&#39;s check is for passwords only. API level 46.
+     * @param restoreKeySignInInputBody 
+     * @param userAgent  (optional)
+     * @return SignIn
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun restoreKeySignIn(restoreKeySignInInputBody: RestoreKeySignInInputBody, userAgent: kotlin.String? = null) : SignIn = withContext(Dispatchers.IO) {
+        val localVarResponse = restoreKeySignInWithHttpInfo(restoreKeySignInInputBody = restoreKeySignInInputBody, userAgent = userAgent)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as SignIn
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /api/auth/restore-key/login
+     * Sign in with a restore key
+     * Signs the new phone in as a device, as login does with client: the token is in the reply. The key must be one enrolled here, from the same app (its origin), for this server, and its reply must answer the options just given; the person isn&#39;t asked anything. 401 restore-key-unknown when no one here enrolled the key (sign in another way, and enrol it again), 401 restore-key-refused for a reply that doesn&#39;t check out, 409 restore-key-ceremony-gone when the options ran out or were used, 429 with Retry-After after repeated failures from an address or with a key. Sign-in protection&#39;s check is for passwords only. API level 46.
+     * @param restoreKeySignInInputBody 
+     * @param userAgent  (optional)
+     * @return ApiResponse<SignIn?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun restoreKeySignInWithHttpInfo(restoreKeySignInInputBody: RestoreKeySignInInputBody, userAgent: kotlin.String?) : ApiResponse<SignIn?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = restoreKeySignInRequestConfig(restoreKeySignInInputBody = restoreKeySignInInputBody, userAgent = userAgent)
+
+        return@withContext request<RestoreKeySignInInputBody, SignIn>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation restoreKeySignIn
+     *
+     * @param restoreKeySignInInputBody 
+     * @param userAgent  (optional)
+     * @return RequestConfig
+     */
+    fun restoreKeySignInRequestConfig(restoreKeySignInInputBody: RestoreKeySignInInputBody, userAgent: kotlin.String?) : RequestConfig<RestoreKeySignInInputBody> {
+        val localVariableBody = restoreKeySignInInputBody
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+        userAgent?.apply { localVariableHeaders["User-Agent"] = this.toString() }
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/api/auth/restore-key/login",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,
@@ -1827,6 +2051,146 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
         return RequestConfig(
             method = RequestMethod.POST,
             path = "/api/auth/passkey/options",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /api/auth/restore-keys/options
+     * Options for enrolling the app&#39;s restore key
+     * For the Android app&#39;s device sign-in (403 restore-key-device-only from a browser): sign them with the restore key and send the reply to enrolRestoreKey. 404 restore-keys-off while an admin has them off. API level 46.
+     * @return RestoreKeyOptions
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun startRestoreKeyEnrolment() : RestoreKeyOptions = withContext(Dispatchers.IO) {
+        val localVarResponse = startRestoreKeyEnrolmentWithHttpInfo()
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as RestoreKeyOptions
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /api/auth/restore-keys/options
+     * Options for enrolling the app&#39;s restore key
+     * For the Android app&#39;s device sign-in (403 restore-key-device-only from a browser): sign them with the restore key and send the reply to enrolRestoreKey. 404 restore-keys-off while an admin has them off. API level 46.
+     * @return ApiResponse<RestoreKeyOptions?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun startRestoreKeyEnrolmentWithHttpInfo() : ApiResponse<RestoreKeyOptions?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = startRestoreKeyEnrolmentRequestConfig()
+
+        return@withContext request<Unit, RestoreKeyOptions>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation startRestoreKeyEnrolment
+     *
+     * @return RequestConfig
+     */
+    fun startRestoreKeyEnrolmentRequestConfig() : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/api/auth/restore-keys/options",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /api/auth/restore-key/options
+     * Options for signing in with a restore key
+     * No sign-in needed: for a new phone whose app came back from a backup with its restore key. The same for every caller: they name no key and no person. 404 restore-keys-off while an admin has them off (getServer and getAuthStatus leave restoreKeys out then). API level 46.
+     * @return RestoreKeyOptions
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun startRestoreKeySignIn() : RestoreKeyOptions = withContext(Dispatchers.IO) {
+        val localVarResponse = startRestoreKeySignInWithHttpInfo()
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as RestoreKeyOptions
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /api/auth/restore-key/options
+     * Options for signing in with a restore key
+     * No sign-in needed: for a new phone whose app came back from a backup with its restore key. The same for every caller: they name no key and no person. 404 restore-keys-off while an admin has them off (getServer and getAuthStatus leave restoreKeys out then). API level 46.
+     * @return ApiResponse<RestoreKeyOptions?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun startRestoreKeySignInWithHttpInfo() : ApiResponse<RestoreKeyOptions?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = startRestoreKeySignInRequestConfig()
+
+        return@withContext request<Unit, RestoreKeyOptions>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation startRestoreKeySignIn
+     *
+     * @return RequestConfig
+     */
+    fun startRestoreKeySignInRequestConfig() : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/api/auth/restore-key/options",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,

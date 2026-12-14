@@ -47,6 +47,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param passkeys Someone has a passkey for the address this request came to, so the sign-in page offers passkeys. Absent on older servers and while passkeys are off.
  * @param passkeysHere For a signed-in person: how many of their passkeys work at this address. Absent when none.
  * @param passkeysOn Passkeys are on on this server (config's auth.passkeys.disabled is not set), so Settings offers them. Absent on older servers and while they are off.
+ * @param restoreKeys The Android app may enrol its restore key here and sign in with it on a new phone (an admin's switch, on by default). Absent while it is off, and on servers below API level 46.
  * @param turnstileSiteKey Set while password sign-in and setup need a Cloudflare Turnstile token: render the widget with this site key and send its token as turnstileToken (or challengeToken). Absent while another check is on; see challenge.
  * @param user
  */
@@ -94,6 +95,10 @@ data class AuthStatus (
     /* Passkeys are on on this server (config's auth.passkeys.disabled is not set), so Settings offers them. Absent on older servers and while they are off. */
     @SerialName(value = "passkeysOn")
     val passkeysOn: kotlin.Boolean? = null,
+
+    /* The Android app may enrol its restore key here and sign in with it on a new phone (an admin's switch, on by default). Absent while it is off, and on servers below API level 46. */
+    @SerialName(value = "restoreKeys")
+    val restoreKeys: kotlin.Boolean? = null,
 
     /* Set while password sign-in and setup need a Cloudflare Turnstile token: render the widget with this site key and send its token as turnstileToken (or challengeToken). Absent while another check is on; see challenge. */
     @SerialName(value = "turnstileSiteKey")
