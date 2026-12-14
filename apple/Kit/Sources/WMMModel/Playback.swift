@@ -38,9 +38,13 @@ public struct PlayRequest: Hashable, Sendable, Identifiable {
     /// server's copy plays from there, with its sign-in, and its progress is
     /// kept there. The app doesn't switch.
     public var serverID: String?
+    /// A movie's trailer file from the library (``MovieDetail/trailerRequest(fileID:name:)``).
+    /// Each player says whether it asks about one's moments (`asksAboutTrailers`).
+    public var isTrailer: Bool
 
     public init(fileID: Int, startMs: Int? = nil, title: String, subtitle: String? = nil, backdropPath: String? = nil, stillPath: String? = nil, posterPath: String? = nil, audioIndex: Int? = nil, subtitleID: String? = nil, subtitleMode: SubtitleSelectionMode = .auto, qualityOverride: StreamQuality? = nil, showID: Int? = nil, seasonNumber: Int? = nil, recordingID: String? = nil,
-                overview: String? = nil, year: Int? = nil, contentRating: String? = nil, genres: [String] = [], serverID: String? = nil) {
+                overview: String? = nil, year: Int? = nil, contentRating: String? = nil, genres: [String] = [], serverID: String? = nil,
+                isTrailer: Bool = false) {
         self.recordingID = recordingID
         self.fileID = fileID
         self.startMs = startMs
@@ -60,6 +64,7 @@ public struct PlayRequest: Hashable, Sendable, Identifiable {
         self.contentRating = contentRating
         self.genres = genres
         self.serverID = serverID
+        self.isTrailer = isTrailer
     }
 
     public var id: String { "\(serverID.map { $0 + ":" } ?? "")\(recordingID ?? String(fileID))@\(startMs.map(String.init) ?? "resume")" }

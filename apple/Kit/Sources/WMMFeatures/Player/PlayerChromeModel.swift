@@ -810,11 +810,18 @@ public final class PlayerChromeModel {
 // MARK: - Questions about the moment
 
 extension PlayerChromeModel {
+    /// A movie's trailer file has no questions on iPhone and iPad, as on the
+    /// web. Apple TV's player asks about one
+    /// (``TVPlayerModel/asksAboutTrailers``); each app decides here.
+    public static let asksAboutTrailers = false
+
     /// Questions about what is on screen fit this play: a library file on
     /// the server in use, streamed. A recording, another server's copy and a
-    /// download have none.
+    /// download have none, nor a movie's trailer file unless
+    /// ``asksAboutTrailers``.
     public var asksAboutScenes: Bool {
-        request.recordingID == nil && request.serverID == nil && !state.isOffline && state.durationMs > 0
+        request.recordingID == nil && request.serverID == nil && (Self.asksAboutTrailers || !request.isTrailer)
+            && !state.isOffline && state.durationMs > 0
     }
 
     /// The question about this moment: the file, where the picture is, and

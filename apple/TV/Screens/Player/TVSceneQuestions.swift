@@ -3,63 +3,51 @@ import WMMFeatures
 import WMMModel
 import WMMUI
 
-/// The questions about the moment, along the top of the picture once Up is
-/// pressed (or swiped) while watching: the title, the three questions and
-/// Ask something else, which opens tvOS's keyboard screen, where the Siri
+/// The questions about the moment, folded into a sparkle that nothing shows
+/// until Up is pressed (or swiped) while watching. Up pulls them out along
+/// the top of the picture, headed by the gold sparkle and its name, with
+/// focus straight on a question: the sparkle takes no focus, so each
+/// question takes the presses it took before. Three questions, then Ask
+/// something else…, which opens tvOS's keyboard screen, where the Siri
 /// Remote's microphone dictates. The picture plays on until one is asked.
 ///
 /// Focus opens on the first question, or the one asked last; Left and
-/// Right move along them; Down or Menu puts them away, leaving the picture
-/// as it is.
+/// Right move along them and stop at the ends, the row scrolling inside
+/// the safe area if it is longer than the screen; Up does nothing; Down or
+/// Menu folds it all away, leaving the picture as it is and the remote
+/// with the player. The row doesn't fold by itself.
 struct TVSceneQuestionRow: View {
-    let title: String
-    let subtitle: String?
     /// Where focus opens: Who, or the question whose answer just closed.
     let first: SceneQuestion
     let ask: (SceneQuestion, String?) -> Void
     let hide: () -> Void
-    @State private var typed = ""
+    @State private var typing = false
+    @State private var cut = RowCut()
     @FocusState private var focus: SceneQuestion?
 
+    /// The black behind the row, from the top of the screen.
+    private static let scrimHeight: CGFloat = 400
+    /// Room in the scrolling row for a focused chip's lift.
+    private static let lift: CGFloat = 30
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 26) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(title).font(.tv(.headline, .bold)).foregroundStyle(Palette.text).lineLimit(1)
-                if let subtitle, !subtitle.isEmpty {
-                    Text(subtitle).font(.tv(.body)).foregroundStyle(Palette.textSecondary).lineLimit(1)
-                }
+        VStack(alignment: .leading, spacing: 28) {
+            HStack(spacing: 20) {
+                TVQuestionsSparkle()
+                Text(AIWords.sceneRowLabel).font(.tv(.callout)).foregroundStyle(Palette.text).lineLimit(1)
             }
             .accessibilityElement(children: .combine)
-            HStack(spacing: 20) {
-                ForEach(SceneQuestion.offered, id: \.self) { question in
-                    Button { ask(question, nil) } label: { Text(AIWords.question(question)) }
-                        .buttonStyle(TVChipStyle(selected: false, height: 72))
-                        .focused($focus, equals: question)
-                        .accessibilityIdentifier("scene-question-\(question.rawValue)")
-                }
-                // Dictated or typed on tvOS's own keyboard screen; Done asks.
-                TextField(AIWords.askSomethingElse, text: $typed)
-                    .font(.tv(.body, .semibold))
-                    .frame(width: 520)
-                    .focused($focus, equals: .own)
-                    .onSubmit {
-                        let text = typed
-                        typed = ""
-                        ask(.own, text)
-                    }
-                    .accessibilityLabel(AIWords.askSomethingElse)
-                    .accessibilityIdentifier("scene-question-own")
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .focusSection()
-            Text(AIWords.tvQuestionsHint).font(.tv(.caption1)).foregroundStyle(Palette.muted)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("scene-questions-head")
+            questions
         }
         .padding(.horizontal, TVLayout.gutter)
         .padding(.top, TVLayout.safeTop)
-        .padding(.bottom, 60)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            LinearGradient(colors: [.black.opacity(0.85), .black.opacity(0.55), .clear], startPoint: .top, endPoint: .bottom)
+        .background(alignment: .top) {
+            LinearGradient(stops: [.init(color: .black.opacity(0.85), location: 0), .init(color: .black.opacity(0.55), location: 0.48), .init(color: .clear, location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: Self.scrimHeight)
                 .ignoresSafeArea()
         }
         .frame(maxHeight: .infinity, alignment: .top)
@@ -71,6 +59,41 @@ struct TVSceneQuestionRow: View {
         .accessibilityLabel(AIWords.sceneRowLabel)
         .accessibilityIdentifier("scene-questions")
     }
+
+    /// The questions as chips, then Ask something else…, in a row that
+    /// scrolls inside the safe area when it runs past it; a cut end fades.
+    private var questions: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 20) {
+                ForEach(SceneQuestion.offered, id: \.self) { question in
+                    Button { ask(question, nil) } label: { Text(AIWords.question(question)) }
+                        .buttonStyle(TVChipStyle(selected: false, height: 72))
+                        .focused($focus, equals: question)
+                        .accessibilityIdentifier("scene-question-\(question.rawValue)")
+                }
+                // The microphone inside the words: a focused chip lifts an Image beside them.
+                Button { typing = true } label: { Text("\(Image(systemName: "mic.fill")) \(AIWords.askSomethingElse)") }
+                    .buttonStyle(TVChipStyle(selected: false, height: 72))
+                    .focused($focus, equals: .own)
+                    .accessibilityLabel(AIWords.askSomethingElse)
+                    .accessibilityIdentifier("scene-question-own")
+                    .background {
+                        TVKeyboardScreen(prompt: AIWords.askSomethingElse, open: $typing) { ask(.own, $0) }
+                            .frame(width: 1, height: 1)
+                            .accessibilityHidden(true)
+                    }
+            }
+            .padding(.vertical, Self.lift)
+        }
+        .scrollIndicators(.hidden)
+        .contentMargins(.horizontal, Self.lift, for: .scrollContent)
+        .onScrollGeometryChange(for: RowCut.self) { RowCut($0) } action: { _, now in cut = now }
+        // On the scroll view's own frame, which reaches past the gutter for the lift.
+        .mask { cut.mask(fade: 200) }
+        .padding(.horizontal, -Self.lift)
+        .padding(.vertical, -Self.lift)
+        .focusSection()
+    }
 }
 
 extension TVSceneQuestionRow {
@@ -80,6 +103,109 @@ extension TVSceneQuestionRow {
             if focus != nil { return }
             focus = question
             try? await Task.sleep(for: .milliseconds(150))
+        }
+    }
+}
+
+/// The questions' sparkle: gold on a round dark plate the size of the
+/// player's other buttons. It heads the row and takes no focus.
+private struct TVQuestionsSparkle: View {
+    var body: some View {
+        Image(systemName: "sparkles")
+            .font(.system(size: 32, weight: .semibold))
+            .foregroundStyle(Palette.gold)
+            .frame(width: 72, height: 72)
+            .background(Color(hex: 0x0F0F10).opacity(0.82), in: Circle())
+            .overlay(Circle().strokeBorder(.white.opacity(0.26), lineWidth: 2))
+            .accessibilityHidden(true)
+    }
+}
+
+/// Which ends of a scrolling row are cut off by its frame.
+private struct RowCut: Equatable {
+    var leading = false
+    var trailing = false
+
+    init() {}
+
+    init(_ geometry: ScrollGeometry) {
+        let shown = geometry.visibleRect
+        leading = shown.minX > 1
+        trailing = shown.maxX < geometry.contentSize.width - 1
+    }
+
+    /// Opaque where the row shows whole, fading over `fade` points at a cut end.
+    @ViewBuilder func mask(fade: CGFloat) -> some View {
+        if !leading && !trailing {
+            Color.black
+        } else {
+            GeometryReader { proxy in
+                let edge = min(fade / max(proxy.size.width, 1), 0.5)
+                LinearGradient(stops: [
+                    .init(color: leading ? .clear : .black, location: 0),
+                    .init(color: .black, location: leading ? edge : 0),
+                    .init(color: .black, location: trailing ? 1 - edge : 1),
+                    .init(color: trailing ? .clear : .black, location: 1),
+                ], startPoint: .leading, endPoint: .trailing)
+            }
+        }
+    }
+}
+
+/// tvOS's keyboard screen, opened by a button rather than by selecting a
+/// text field: a field nobody sees and focus never reaches, made first
+/// responder. Done hands over what was typed or dictated; Menu closes the
+/// screen and nothing is asked.
+private struct TVKeyboardScreen: UIViewRepresentable {
+    let prompt: String
+    @Binding var open: Bool
+    let done: (String) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> Field {
+        let field = Field()
+        field.placeholder = prompt
+        field.returnKeyType = .done
+        field.alpha = 0
+        field.delegate = context.coordinator
+        return field
+    }
+
+    func updateUIView(_ field: Field, context: Context) {
+        let open = $open
+        context.coordinator.closed = { open.wrappedValue = false }
+        context.coordinator.done = done
+        guard open.wrappedValue, !field.isFirstResponder else { return }
+        // After this update: taking the keyboard can change state SwiftUI is drawing from.
+        Task { @MainActor in
+            field.text = ""
+            if !field.becomeFirstResponder() { open.wrappedValue = false }
+        }
+    }
+
+    final class Field: UITextField {
+        override var canBecomeFocused: Bool { false }
+    }
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var closed: () -> Void = {}
+        var done: (String) -> Void = { _ in }
+        private var submitted = false
+
+        func textFieldShouldReturn(_ field: UITextField) -> Bool {
+            submitted = true
+            field.resignFirstResponder()
+            return true
+        }
+
+        func textFieldDidEndEditing(_ field: UITextField, reason: UITextField.DidEndEditingReason) {
+            let text = field.text ?? ""
+            let asked = submitted
+            submitted = false
+            field.text = ""
+            closed()
+            if asked, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { done(text) }
         }
     }
 }
@@ -163,6 +289,7 @@ struct TVSceneAnswer: View {
                 .foregroundStyle(Palette.text)
                 .lineLimit(2)
                 .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("scene-answer-question")
                 .padding(.bottom, 20)
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) { content }
