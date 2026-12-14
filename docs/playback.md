@@ -290,6 +290,12 @@ recordings still being made, nor files the server read before it kept chapters, 
 read again. Players get the list from this release's servers on; which ones show it comes with
 their own releases.
 
+The web player, which comes with the server, shows them from this release: a dark notch on the
+seek bar where each chapter after the first starts and, while the pointer hovers over or drags
+the bar, the chapter's name between the seek thumbnail and the time. A screen reader hears the
+name with the time. Unnamed chapters get their notches alone. Browsers that list chapters in
+their own media controls, as Chrome does, are given the named ones.
+
 ## Trailers
 
 The server keeps up to three trailers for each movie from TMDB, which lists YouTube videos, not files: they come with a movie's details
