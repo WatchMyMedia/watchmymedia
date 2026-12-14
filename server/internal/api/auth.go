@@ -42,6 +42,7 @@ type AuthStatus struct {
 	Passkeys     bool             `json:"passkeys,omitempty" required:"false" doc:"Someone has a passkey for the address this request came to, so the sign-in page offers passkeys. Absent on older servers and while passkeys are off."`
 	PasskeysHere int              `json:"passkeysHere,omitempty" required:"false" doc:"For a signed-in person: how many of their passkeys work at this address. Absent when none."`
 	PasskeysOn   bool             `json:"passkeysOn,omitempty" required:"false" doc:"Passkeys are on on this server (config's auth.passkeys.disabled is not set), so Settings offers them. Absent on older servers and while they are off."`
+	RestoreKeys  bool             `json:"restoreKeys,omitempty" required:"false" doc:"The Android app may enrol its restore key here and sign in with it on a new phone (an admin's switch, on by default). Absent while it is off, and on servers below API level 46."`
 	// ConfirmedUntil is AdminConfirmedUntil for anyone signed in, so the
 	// web can skip the step that asks again before adding a passkey.
 	ConfirmedUntil *time.Time `json:"confirmedUntil,omitempty" required:"false" doc:"For anyone signed in who confirmed it's them on this sign-in (confirmPassword or confirmPasskey): when that runs out."`
@@ -398,6 +399,7 @@ func registerAuth(h huma.API, deps Deps) {
 		}
 		out.Body.Passkeys = deps.Auth.SiteHasPasskeys(ctx, passkeyHost(ctx, deps))
 		out.Body.PasskeysOn = deps.Auth.PasskeysOn()
+		out.Body.RestoreKeys = deps.Auth.RestoreKeysOn()
 		return out, nil
 	})
 
@@ -864,7 +866,8 @@ func exemptPath(p string) bool {
 	}
 	switch p {
 	case Prefix + "/health", Prefix + "/auth/status", Prefix + "/auth/login", Prefix + "/setup", Prefix + "/playback/local", DocsPath, OpenAPIPath + ".json", OpenAPIPath + ".yaml",
-		pairStartPath, pairClaimPath, Prefix + "/server", passkeySignInOptionsPath, passkeySignInPath:
+		pairStartPath, pairClaimPath, Prefix + "/server", passkeySignInOptionsPath, passkeySignInPath,
+		restoreKeySignInOptionsPath, restoreKeySignInPath:
 		return true
 	}
 	// Radarr's and Sonarr's webhooks sign in with the connection's token.

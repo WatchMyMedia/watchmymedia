@@ -68,6 +68,27 @@ const (
 	// browsers as they may; turn them off in one first.
 	pushLimitType = problemBase + "push-limit"
 
+	// restoreKeysOffType: 404, an admin has turned restore keys off: don't
+	// offer them (getServer and getAuthStatus leave restoreKeys out).
+	restoreKeysOffType = problemBase + "restore-keys-off"
+	// restoreKeyDeviceOnlyType: 403, a browser's sign-in enrolling a
+	// restore key: only the app's device sign-in does.
+	restoreKeyDeviceOnlyType = problemBase + "restore-key-device-only"
+	// restoreKeyCeremonyGoneType: 409, the options ran out or were used:
+	// ask for new ones.
+	restoreKeyCeremonyGoneType = problemBase + "restore-key-ceremony-gone"
+	// restoreKeyTakenType: 409, another account here has the key.
+	restoreKeyTakenType = problemBase + "restore-key-taken"
+	// restoreKeyInvalidType: 422, the key or its reply at enrolment doesn't
+	// check out.
+	restoreKeyInvalidType = problemBase + "restore-key-invalid"
+	// restoreKeyUnknownType: 401, no one here enrolled the key: sign in
+	// another way and enrol it again.
+	restoreKeyUnknownType = problemBase + "restore-key-unknown"
+	// restoreKeyRefusedType: 401, a key known here whose reply didn't
+	// check out.
+	restoreKeyRefusedType = problemBase + "restore-key-refused"
+
 	// aiUnavailableType: 403, the AI feature asked for isn't available to
 	// this person (AI off, the feature off, no access, no key, a model
 	// that can't do it): read getAI again and leave its entry point out.
