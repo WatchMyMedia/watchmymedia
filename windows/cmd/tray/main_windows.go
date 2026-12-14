@@ -6,8 +6,10 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"watchmymedia/windows/internal/platform"
 	"watchmymedia/windows/internal/server"
 	"watchmymedia/windows/internal/service"
@@ -30,9 +32,14 @@ func main() {
 	checkIdle := flag.Bool("check-install-idle", false, "Check that no other process uses this installation")
 	checkPlatform := flag.Bool("check-platform", false, "Check desktop requirements without starting or showing a dialog")
 	platformReport := flag.String("platform-report", "", "Write a local desktop-platform JSON report and exit")
-	serviceAction := flag.String("service", "", "Development: install, start, stop, status, grant or remove the server's Windows service (elevated, except status)")
-	servicePath := flag.String("path", "", "The folder -service grant gives the service read access to")
-	migrateFrom := flag.String("migrate-from", "", "A per-user data folder -service install copies into the service's")
+	serviceAction := flag.String("service", "", "install, start, stop, status, grant, remove, prep, switch, switch-back or cleanup the server's Windows service (elevated, except status, prep and cleanup)")
+	servicePath := flag.String("path", "", "Folders -service grant gives the service read access to, separated by |")
+	serviceWrite := flag.String("write", "", "Folders -service grant gives the service read and write access to (recordings), separated by |")
+	migrateFrom := flag.String("migrate-from", "", "A per-user data folder -service install copies into the service's, or -service prep reads")
+	prep := flag.String("prep", "", "The file -service prep writes and -service switch reads")
+	fromDesktop := flag.Bool("from-desktop", false, "-service switch: move the signed-in desktop user's server (the installer)")
+	to := flag.String("to", "", "-service switch-back: the per-user data folder to move the service's data to")
+	progress := flag.String("progress", "", "-service switch and switch-back: where to report their stages")
 	flag.Parse()
 	report = func(e error) {
 		if *noBrowser {
@@ -73,7 +80,9 @@ func main() {
 		return
 	}
 	if *serviceAction != "" {
-		if e := serviceCommand(*serviceAction, *data, *port, *servicePath, *migrateFrom); e != nil {
+		o := service.Options{Paths: split(*servicePath), Write: split(*serviceWrite), MigrateFrom: *migrateFrom, Prep: *prep,
+			FromDesktop: *fromDesktop, To: *to, Progress: *progress, RemoveData: *removeData}
+		if e := serviceCommand(*serviceAction, *data, *port, o); e != nil {
 			report(e)
 			os.Exit(1)
 		}
@@ -115,6 +124,7 @@ func main() {
 		return
 	}
 
+	ownData := *data == ""
 	if *data == "" {
 		base := os.Getenv("LOCALAPPDATA")
 		if base == "" {
@@ -146,6 +156,19 @@ func main() {
 		report(e)
 		os.Exit(1)
 	}
+	// With the server running as the Windows service, the tray controls it,
+	// unless this account still has a server of its own: another account
+	// of the PC may have switched, and this one's keeps running as before.
+	if st, err := service.Query(); ownData && err == nil && st.Installed {
+		if _, err := os.Stat(filepath.Join(*data, "watchmymedia.db")); err != nil {
+			if e = winui.Run(service.NewWatcher(), version); e != nil {
+				report(e)
+				os.Exit(1)
+			}
+			relaunch(exe)
+			return
+		}
+	}
 	cfg := server.Config{Executable: filepath.Join(filepath.Dir(exe), "watchmymedia-server.exe"), DataDir: *data, Port: *port}
 	if !*noBrowser {
 		cfg.OpenSetup = winui.OpenURL
@@ -154,13 +177,33 @@ func main() {
 		report(e)
 		os.Exit(1)
 	}
+	relaunch(exe)
 }
 
-// serviceCommand runs a -service action. Installing and starting need a
-// supported PC, as the tray does; stopping, removing and status don't, so an
-// installation can always be cleaned up.
-func serviceCommand(action, data string, port int, path, from string) error {
-	if action == "install" || action == "start" {
+// relaunch starts the tray again after a switch to or from the service, in
+// the other mode.
+func relaunch(exe string) {
+	if winui.Relaunch() {
+		cmd := exec.Command(exe, os.Args[1:]...)
+		_ = cmd.Start()
+	}
+}
+
+func split(paths string) []string {
+	var out []string
+	for p := range strings.SplitSeq(paths, "|") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// serviceCommand runs a -service action. Installing, switching and
+// starting need a supported PC, as the tray does; stopping, removing and
+// status don't, so an installation can always be cleaned up.
+func serviceCommand(action, data string, port int, o service.Options) error {
+	if action == "install" || action == "start" || action == "switch" {
 		if r := platform.Inspect(); !r.Allowed {
 			return errors.New(r.Reason)
 		}
@@ -169,22 +212,20 @@ func serviceCommand(action, data string, port int, path, from string) error {
 	if e != nil {
 		return e
 	}
-	if data == "" {
+	if data == "" && action != "cleanup" {
 		if data, e = service.DefaultDataDir(); e != nil {
 			return e
 		}
 	}
-	if data, e = filepath.Abs(data); e != nil {
-		return e
+	if data != "" {
+		if data, e = filepath.Abs(data); e != nil {
+			return e
+		}
 	}
-	if port == 0 {
+	if port == 0 && action == "install" {
 		port = 27587
 	}
-	return service.Run(action, service.Options{
-		Server:      filepath.Join(filepath.Dir(exe), "watchmymedia-server.exe"),
-		DataDir:     data,
-		Port:        port,
-		Path:        path,
-		MigrateFrom: from,
-	})
+	o.Server = filepath.Join(filepath.Dir(exe), "watchmymedia-server.exe")
+	o.DataDir, o.Port = data, port
+	return service.Run(action, o)
 }

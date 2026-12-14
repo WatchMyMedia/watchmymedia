@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,9 +9,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -18,8 +21,8 @@ import (
 	"golang.org/x/sys/windows/svc/mgr"
 )
 
-// Run carries out one -service action. Every action but status needs an
-// elevated administrator.
+// Run carries out one -service action. Every action but status, prep and
+// cleanup needs an elevated administrator.
 func Run(action string, o Options) error {
 	if o.Out == nil {
 		o.Out = os.Stdout
@@ -28,26 +31,59 @@ func Run(action string, o Options) error {
 	case "install":
 		return install(o)
 	case "start":
-		return start()
+		return Start()
 	case "stop":
-		return stop()
+		return Stop()
 	case "remove":
-		return remove()
+		return remove(o)
 	case "grant":
-		return Grant(o.Path)
+		return grantAll(o.Paths, o.Write)
 	case "status":
 		return status(o.Out)
+	case "prep":
+		return prepFile(o)
+	case "switch":
+		return switchTo(o)
+	case "switch-back":
+		return switchBack(o)
+	case "cleanup":
+		return Cleanup(o.DataDir)
 	}
-	return fmt.Errorf("unknown -service action %q (install, start, stop, status, grant or remove)", action)
+	return fmt.Errorf("unknown -service action %q (install, start, stop, status, grant, remove, prep, switch, switch-back or cleanup)", action)
 }
 
 func install(o Options) error {
-	if o.Port < 1 || o.Port > 65535 {
+	if err := makeService(o.Server, o.DataDir, o.Port); err != nil {
+		return err
+	}
+	if o.MigrateFrom != "" {
+		if err := Migrate(o.MigrateFrom, o.DataDir); err != nil {
+			return err
+		}
+	}
+	sid, err := accountSID()
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(o.Out, "installed %s as %s (%s), data in %s, port %d\n", Name, Account, sid, o.DataDir, o.Port)
+	return nil
+}
+
+// serviceSDDL is who may do what to the service: SYSTEM and Administrators
+// as Windows gives them by default, and the PC's signed-in users may also
+// start and stop it (RP, WP) beside querying it and sending it the
+// "use another port" control (CR), so the tray needs no prompt for those.
+const serviceSDDL = "D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWRPWPLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)"
+
+// makeService makes the service, or brings an existing one up to date,
+// and its data folder. Upgrades call it again with the data in place.
+func makeService(server, dataDir string, port int) error {
+	if port < 1 || port > 65535 {
 		return errors.New("port must be between 1 and 65535")
 	}
 	m, err := mgr.Connect()
 	if err != nil {
-		return err
+		return &stepError{"OpenSCManager", err}
 	}
 	defer m.Disconnect()
 	cfg := mgr.Config{
@@ -63,59 +99,100 @@ func install(o Options) error {
 	if err == nil {
 		c, e := s.Config()
 		if e == nil {
-			cfg.BinaryPathName = syscallEscape(o.Server)
+			cfg.BinaryPathName = syscallEscape(server)
 			cfg.ServiceType = c.ServiceType
 			e = s.UpdateConfig(cfg)
 		}
 		if e != nil {
 			s.Close()
-			return e
+			return &stepError{"ChangeServiceConfig", e}
 		}
-	} else {
-		if s, err = m.CreateService(Name, o.Server, cfg); err != nil {
-			return err
-		}
+	} else if s, err = m.CreateService(Name, server, cfg); err != nil {
+		return &stepError{"CreateService", err}
 	}
 	defer s.Close()
-	// The manager restarts a server that crashes or stops with an error,
-	// and resets the count after a day without one.
-	if err = s.SetRecoveryActions([]mgr.RecoveryAction{
-		{Type: mgr.ServiceRestart, Delay: 5 * time.Second},
-		{Type: mgr.ServiceRestart, Delay: 30 * time.Second},
-		{Type: mgr.ServiceRestart, Delay: 60 * time.Second},
-	}, 24*60*60); err != nil {
+	sd, err := windows.SecurityDescriptorFromString(serviceSDDL)
+	if err != nil {
 		return err
 	}
-	if err = s.SetRecoveryActionsOnNonCrashFailures(true); err != nil {
+	dacl, _, err := sd.DACL()
+	if err != nil {
 		return err
+	}
+	if err = windows.SetSecurityInfo(s.Handle, windows.SE_SERVICE, windows.DACL_SECURITY_INFORMATION, nil, nil, dacl, nil); err != nil {
+		return &stepError{"SetServiceObjectSecurity", err}
+	}
+	// Windows restarts a server that crashes or stops with an error twice,
+	// a minute apart, then gives up until a day has passed without one; the
+	// tray then says it failed.
+	if err = s.SetRecoveryActions([]mgr.RecoveryAction{
+		{Type: mgr.ServiceRestart, Delay: time.Minute},
+		{Type: mgr.ServiceRestart, Delay: time.Minute},
+		{Type: mgr.NoAction},
+	}, 24*60*60); err != nil {
+		return &stepError{"ChangeServiceConfig2", err}
+	}
+	if err = s.SetRecoveryActionsOnNonCrashFailures(true); err != nil {
+		return &stepError{"ChangeServiceConfig2", err}
 	}
 	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\`+Name, registry.SET_VALUE)
 	if err != nil {
-		return err
+		return &stepError{"RegOpenKey", err}
 	}
-	err = k.SetStringsValue("Environment", Environment(o.DataDir, filepath.Dir(o.Server), o.Port))
+	err = k.SetStringsValue("Environment", Environment(dataDir, filepath.Dir(server), port))
 	k.Close()
 	if err != nil {
-		return err
+		return &stepError{"RegSetValue", err}
 	}
-	if err = os.MkdirAll(o.DataDir, 0o700); err != nil {
-		return err
+	if err = os.MkdirAll(dataDir, 0o700); err != nil {
+		return &stepError{"CreateDirectory", err}
 	}
 	// Before copying anything in, so the copies inherit it.
-	if err = protectDataDir(o.DataDir); err != nil {
-		return fmt.Errorf("set the data folder's permissions: %w", err)
+	if err = protectDataDir(dataDir); err != nil {
+		return &stepError{"SetNamedSecurityInfo", fmt.Errorf("set the data folder's permissions: %w", err)}
 	}
-	if o.MigrateFrom != "" {
-		if err = Migrate(o.MigrateFrom, o.DataDir); err != nil {
-			return err
-		}
+	return openLogs(dataDir)
+}
+
+// openLogs lets the PC's users read the service's logs, which the tray's
+// Show logs opens, and nothing else in its data folder.
+func openLogs(dataDir string) error {
+	logs := filepath.Join(dataDir, "Logs")
+	if err := os.MkdirAll(logs, 0o700); err != nil {
+		return err
 	}
-	sid, err := accountSID()
+	users, err := windows.CreateWellKnownSid(windows.WinBuiltinUsersSid)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(o.Out, "installed %s as %s (%s), data in %s, port %d\n", Name, Account, sid, o.DataDir, o.Port)
-	return nil
+	return addAccess(logs, users, windows.FILE_GENERIC_READ|windows.FILE_GENERIC_EXECUTE, windows.TRUSTEE_IS_GROUP)
+}
+
+// stepError is a failure with the Windows call it came from, for the
+// reference line the tray shows: "CreateService, error 5".
+type stepError struct {
+	Step string
+	Err  error
+}
+
+func (e *stepError) Error() string { return e.Step + ": " + e.Err.Error() }
+func (e *stepError) Unwrap() error { return e.Err }
+
+// reference is the step and Windows' error number of a failure.
+func reference(err error) string {
+	var se *stepError
+	step := ""
+	if errors.As(err, &se) {
+		step = se.Step
+	}
+	var n windows.Errno
+	if errors.As(err, &n) {
+		if step == "" {
+			return fmt.Sprintf("error %d", uint32(n))
+		}
+		return fmt.Sprintf("%s, error %d", step, uint32(n))
+	}
+	return step
 }
 
 // syscallEscape quotes the server's path as CreateService does.
@@ -158,9 +235,10 @@ func protectDataDir(dir string) error {
 		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil)
 }
 
-// Grant gives the service's account read access to a library folder and
-// everything in it, adding to the permissions it has.
-func Grant(path string) error {
+// Grant gives the service's account access to a library folder and
+// everything in it, adding to the permissions it has: read, or read and
+// write for a recordings folder.
+func Grant(path string, write bool) error {
 	if path == "" {
 		return errors.New("-service grant needs -path")
 	}
@@ -168,6 +246,35 @@ func Grant(path string) error {
 	if err != nil {
 		return err
 	}
+	mask := uint32(windows.FILE_GENERIC_READ | windows.FILE_GENERIC_EXECUTE)
+	if write {
+		mask |= windows.FILE_GENERIC_WRITE | windows.DELETE
+	}
+	return addAccess(path, sid, mask, windows.TRUSTEE_IS_WELL_KNOWN_GROUP)
+}
+
+// Revoke takes back what Grant gave.
+func Revoke(path string) error {
+	sid, err := accountSID()
+	if err != nil {
+		return err
+	}
+	return changeAccess(path, windows.EXPLICIT_ACCESS{
+		AccessMode: windows.REVOKE_ACCESS,
+		Trustee:    windows.TRUSTEE{TrusteeForm: windows.TRUSTEE_IS_SID, TrusteeType: windows.TRUSTEE_IS_WELL_KNOWN_GROUP, TrusteeValue: windows.TrusteeValueFromSID(sid)},
+	})
+}
+
+func addAccess(path string, sid *windows.SID, mask uint32, kind windows.TRUSTEE_TYPE) error {
+	return changeAccess(path, windows.EXPLICIT_ACCESS{
+		AccessPermissions: windows.ACCESS_MASK(mask),
+		AccessMode:        windows.GRANT_ACCESS,
+		Inheritance:       windows.SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+		Trustee:           windows.TRUSTEE{TrusteeForm: windows.TRUSTEE_IS_SID, TrusteeType: kind, TrusteeValue: windows.TrusteeValueFromSID(sid)},
+	})
+}
+
+func changeAccess(path string, entry windows.EXPLICIT_ACCESS) error {
 	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
 		return err
@@ -176,16 +283,31 @@ func Grant(path string) error {
 	if err != nil {
 		return err
 	}
-	acl, err := windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{{
-		AccessPermissions: windows.FILE_GENERIC_READ | windows.FILE_GENERIC_EXECUTE,
-		AccessMode:        windows.GRANT_ACCESS,
-		Inheritance:       windows.SUB_CONTAINERS_AND_OBJECTS_INHERIT,
-		Trustee:           windows.TRUSTEE{TrusteeForm: windows.TRUSTEE_IS_SID, TrusteeType: windows.TRUSTEE_IS_WELL_KNOWN_GROUP, TrusteeValue: windows.TrusteeValueFromSID(sid)},
-	}}, old)
+	acl, err := windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{entry}, old)
 	if err != nil {
 		return err
 	}
 	return windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION, nil, nil, acl, nil)
+}
+
+// grantAll gives access to each folder, read or read and write, and says
+// which it couldn't.
+func grantAll(read, write []string) error {
+	if len(read) == 0 && len(write) == 0 {
+		return errors.New("-service grant needs -path or -write")
+	}
+	var errs []error
+	for _, p := range read {
+		if err := Grant(p, false); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", p, err))
+		}
+	}
+	for _, p := range write {
+		if err := Grant(p, true); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", p, err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func open(access uint32) (*mgr.Mgr, *mgr.Service, error) {
@@ -202,7 +324,9 @@ func open(access uint32) (*mgr.Mgr, *mgr.Service, error) {
 	return m, &mgr.Service{Name: Name, Handle: h}, nil
 }
 
-func start() error {
+// Start starts the service and waits for Windows to say it runs. The PC's
+// signed-in users may (serviceSDDL).
+func Start() error {
 	m, s, err := open(windows.SERVICE_START | windows.SERVICE_QUERY_STATUS)
 	if err != nil {
 		return err
@@ -215,7 +339,8 @@ func start() error {
 	return waitFor(s, svc.Running, 60*time.Second)
 }
 
-func stop() error {
+// Stop stops the service and waits for it to end.
+func Stop() error {
 	m, s, err := open(windows.SERVICE_STOP | windows.SERVICE_QUERY_STATUS)
 	if err != nil {
 		return err
@@ -261,8 +386,44 @@ func waitFor(s *mgr.Service, want svc.State, limit time.Duration) error {
 	}
 }
 
-// remove stops and deletes the service, keeping its data folder.
-func remove() error {
+// Restart stops the service if it runs and starts it again.
+func Restart() error {
+	if err := Stop(); err != nil {
+		return err
+	}
+	return Start()
+}
+
+// UseOtherPort asks a service whose port another app holds to listen on a
+// free one, which it keeps.
+func UseOtherPort() error {
+	m, s, err := open(windows.SERVICE_USER_DEFINED_CONTROL)
+	if err != nil {
+		return err
+	}
+	defer m.Disconnect()
+	defer s.Close()
+	_, err = s.Control(useOtherPort)
+	return err
+}
+
+// useOtherPort is the server's user-defined control for it
+// (server/cmd/server/service_windows.go).
+const useOtherPort = svc.Cmd(128)
+
+// remove stops and deletes the service, keeping its data folder unless
+// asked to delete it too.
+func remove(o Options) error {
+	if err := deleteService(); err != nil {
+		return err
+	}
+	if o.RemoveData {
+		return forceRemoveAll(o.DataDir, "")
+	}
+	return nil
+}
+
+func deleteService() error {
 	m, s, err := open(windows.SERVICE_STOP | windows.SERVICE_QUERY_STATUS | windows.DELETE)
 	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		return nil
@@ -282,68 +443,114 @@ func remove() error {
 	}
 	// Deletion completes once every handle to the service is closed.
 	for range 120 {
-		if h, e := m.OpenService(Name); e != nil {
+		h, e := m.OpenService(Name)
+		if e != nil {
 			return nil
-		} else {
-			h.Close()
 		}
+		h.Close()
 		time.Sleep(250 * time.Millisecond)
 	}
 	return errors.New("the service is still listed after removing it")
 }
 
-// Status is what -service status prints, for the tray and for tests. It
-// needs no elevation: interactive users may query a service by default.
+// Status is the service as the tray and -service status see it. It needs
+// no elevation: the PC's users may query a service, read its settings in
+// the registry and its logs.
 type Status struct {
-	Installed bool            `json:"installed"`
-	State     string          `json:"state,omitempty"`
-	PID       uint32          `json:"pid,omitempty"`
-	Account   string          `json:"account,omitempty"`
-	StartType uint32          `json:"startType,omitempty"`
-	Delayed   bool            `json:"delayedAutoStart,omitempty"`
-	Port      int             `json:"port,omitempty"`
-	DataDir   string          `json:"dataDir,omitempty"`
-	ExitCode  uint32          `json:"serviceExitCode,omitempty"`
+	Installed bool   `json:"installed"`
+	State     string `json:"state,omitempty"` // stopped, starting, stopping, running
+	PID       uint32 `json:"pid,omitempty"`
+	Account   string `json:"account,omitempty"`
+	StartType uint32 `json:"startType,omitempty"`
+	Delayed   bool   `json:"delayedAutoStart,omitempty"`
+	// Port is the port the service listens on, or the one it is set to
+	// while it listens on none.
+	Port int `json:"port,omitempty"`
+	// Listening: the service's process has the port open. Conflict:
+	// it runs, but another program has its port.
+	Listening bool   `json:"listening,omitempty"`
+	Conflict  bool   `json:"conflict,omitempty"`
+	DataDir   string `json:"dataDir,omitempty"`
+	// Failed: Windows stopped it after an error and stopped restarting it,
+	// at about FailedAt (when its log was last written).
+	Failed    bool            `json:"failed,omitempty"`
+	FailedAt  time.Time       `json:"failedAt,omitzero"`
+	ExitCode  uint32          `json:"exitCode,omitempty"`
+	Specific  uint32          `json:"serviceExitCode,omitempty"`
 	Server    json.RawMessage `json:"server,omitempty"`
 	ServerErr string          `json:"serverError,omitempty"`
 }
 
 var states = map[svc.State]string{svc.Stopped: "stopped", svc.StartPending: "starting", svc.StopPending: "stopping", svc.Running: "running"}
 
-func status(out io.Writer) error {
+// Query reads the service's state without elevation.
+func Query() (Status, error) {
 	st := Status{}
 	m, s, err := open(windows.SERVICE_QUERY_STATUS | windows.SERVICE_QUERY_CONFIG)
-	if err == nil {
-		defer m.Disconnect()
-		defer s.Close()
-		st.Installed = true
-		if q, e := s.Query(); e == nil {
-			st.State, st.PID, st.ExitCode = states[q.State], q.ProcessId, q.ServiceSpecificExitCode
-		}
-		if c, e := s.Config(); e == nil {
-			st.Account, st.StartType, st.Delayed = c.ServiceStartName, c.StartType, c.DelayedAutoStart
-		}
-		if k, e := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\`+Name, registry.QUERY_VALUE); e == nil {
-			env, _, _ := k.GetStringsValue("Environment")
-			k.Close()
-			for _, v := range env {
-				key, val, _ := strings.Cut(v, "=")
-				switch key {
-				case "WATCHMYMEDIA_PORT":
-					st.Port, _ = strconv.Atoi(val)
-				case "WATCHMYMEDIA_DATA_DIR":
-					st.DataDir = val
-				}
+	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+		return st, nil
+	}
+	if err != nil {
+		return st, err
+	}
+	defer m.Disconnect()
+	defer s.Close()
+	st.Installed = true
+	q, err := s.Query()
+	if err != nil {
+		return st, err
+	}
+	st.State, st.PID, st.ExitCode, st.Specific = states[q.State], q.ProcessId, q.Win32ExitCode, q.ServiceSpecificExitCode
+	if c, e := s.Config(); e == nil {
+		st.Account, st.StartType, st.Delayed = c.ServiceStartName, c.StartType, c.DelayedAutoStart
+	}
+	if k, e := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\`+Name, registry.QUERY_VALUE); e == nil {
+		env, _, _ := k.GetStringsValue("Environment")
+		k.Close()
+		for _, v := range env {
+			key, val, _ := strings.Cut(v, "=")
+			switch key {
+			case "WATCHMYMEDIA_PORT":
+				st.Port, _ = strconv.Atoi(val)
+			case "WATCHMYMEDIA_DATA_DIR":
+				st.DataDir = val
 			}
 		}
-		if st.State == "running" && st.Port > 0 {
-			st.Server, err = serverInfo(st.Port)
-			if err != nil {
-				st.ServerErr = err.Error()
+	}
+	if st.State == "running" && st.PID != 0 {
+		ports, owners := listeners()
+		if p := ports[st.PID]; len(p) > 0 {
+			st.Listening = true
+			if !slices.Contains(p, st.Port) {
+				st.Port = p[0] // moved to another port (the server's service-port)
+			}
+		} else if owner, ok := owners[st.Port]; ok && owner != st.PID {
+			st.Conflict = true
+		}
+	}
+	// Stopped by someone: exit 0. Never started since boot: 1077. Anything
+	// else stopped it, and Windows gave up restarting it.
+	if st.State == "stopped" && st.ExitCode != 0 && st.ExitCode != uint32(windows.ERROR_SERVICE_NEVER_STARTED) {
+		st.Failed = true
+		if st.DataDir != "" {
+			if info, e := os.Stat(filepath.Join(st.DataDir, "Logs", "server.log")); e == nil {
+				st.FailedAt = info.ModTime()
 			}
 		}
-	} else if !errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+	}
+	return st, nil
+}
+
+func status(out io.Writer) error {
+	st, err := Query()
+	if err != nil {
 		return err
+	}
+	if st.Listening {
+		st.Server, err = serverInfo(st.Port)
+		if err != nil {
+			st.ServerErr = err.Error()
+		}
 	}
 	b, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
@@ -351,6 +558,49 @@ func status(out io.Writer) error {
 	}
 	_, err = fmt.Fprintln(out, string(b))
 	return err
+}
+
+var (
+	iphlpapi            = windows.NewLazySystemDLL("iphlpapi.dll")
+	getExtendedTCPTable = iphlpapi.NewProc("GetExtendedTcpTable")
+)
+
+// listeners are the TCP ports each process listens on, IPv4 and IPv6, and
+// which process has each port.
+func listeners() (byPID map[uint32][]int, byPort map[int]uint32) {
+	byPID, byPort = map[uint32][]int{}, map[int]uint32{}
+	for _, family := range []uintptr{windows.AF_INET, windows.AF_INET6} {
+		var size uint32
+		getExtendedTCPTable.Call(0, uintptr(unsafe.Pointer(&size)), 0, family, 3 /* TCP_TABLE_OWNER_PID_LISTENER */, 0)
+		if size == 0 {
+			continue
+		}
+		buf := make([]byte, size+1024)
+		size = uint32(len(buf))
+		if r, _, _ := getExtendedTCPTable.Call(uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)), 0, family, 3, 0); r != 0 {
+			continue
+		}
+		n := int(binary.LittleEndian.Uint32(buf))
+		// MIB_TCPROW_OWNER_PID is six DWORDs, the port third; the IPv6 row
+		// is 56 bytes with the port at 20 and the process at 52.
+		rowSize, portAt, pidAt := 24, 8, 20
+		if family == windows.AF_INET6 {
+			rowSize, portAt, pidAt = 56, 20, 52
+		}
+		for i := range n {
+			row := buf[4+i*rowSize:]
+			if len(row) < rowSize {
+				break
+			}
+			port := int(binary.BigEndian.Uint16(row[portAt:]))
+			pid := binary.LittleEndian.Uint32(row[pidAt:])
+			if !slices.Contains(byPID[pid], port) {
+				byPID[pid] = append(byPID[pid], port)
+			}
+			byPort[port] = pid
+		}
+	}
+	return byPID, byPort
 }
 
 func serverInfo(port int) (json.RawMessage, error) {
