@@ -22,7 +22,7 @@ export type SettingsPageKind = 'hub' | 'item' | 'flow'
  * on sending what this person watches to Plex, an admin turned on AI
  * features for the server (API level 44: the person's `ai` is there).
  */
-export type SettingsCondition = 'admin' | 'follows' | 'requests' | 'reminders' | 'sound' | 'passkeys' | 'sending' | 'ai'
+export type SettingsCondition = 'admin' | 'follows' | 'requests' | 'reminders' | 'sound' | 'passkeys' | 'sending' | 'ai' | 'push'
 
 /** Every tab in the sidebar's order. The Server group is for admins; `when` is any other condition a tab is shown under. */
 export const SETTINGS_TABS: readonly { tab: SettingsTab; label: string; group: SettingsGroup; when?: SettingsCondition }[] = [
