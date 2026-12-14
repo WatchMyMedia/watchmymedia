@@ -1608,6 +1608,51 @@ installed SDK. Keep the server computer awake for future recordings. Simulator
 and fictional broadcasts do not certify a physical tuner, remote, AirPlay,
 Picture in Picture or real-broadcast ad detection.
 
+#### A recording's Live Activity
+
+On iPhone a recording set from the phone (Record, a recording by time, Record
+this instead) is a Live Activity on the Lock Screen and in the Dynamic Island:
+"Recording now", the title and channel, the time left and a bar between the
+programme's start and end. A tap opens Recordings.
+
+- **It moves by itself.** The countdown (`Text(timerInterval:)`) and the bar
+  (`ProgressView(timerInterval:)`) need no updates, and nothing pushes to it.
+  Its stale date is the programme's end: past it, the system draws the
+  activity again as "Should have finished at 9:00 PM" with "Open WatchMyMedia
+  to see how it went.", with no app code running.
+- **When it starts.** A recording running now starts one at once. One set
+  ahead starts by itself when it begins recording (the start less its padding
+  before), with an alert, through iOS 26's scheduled start, which has to be
+  asked for while the app is in front; before iOS 26 it gets none. A
+  recording that won't run (a clash, skipped) gets none.
+- **How it ends.** On every return to the app and each sign-in
+  (`RecordingActivities.check` in `App/Shell/RecordingActivities.swift`, from
+  the root's refresh) the server in use is asked how each of the account's is
+  going, by reading its recordings lists (`RecordingActivityCheck`). A
+  finished one is ended as Recorded, Partly recorded or Didn't record with
+  the reason, which stays on the Lock Screen a while; one that won't happen
+  (cancelled, deleted, a clash, skipped) is taken away at once; one listed
+  nowhere is taken away only when every list was read to its end. Stopping a
+  recording here takes its activity away at once
+  (`LiveRecordingsStore.onChange`). An account signed out of, or replaced by
+  another on that server, loses its activities at the next check; another
+  server's stay until that server is in use again.
+- **What it holds** (`RecordingActivity` in `Kit/Sources/WMMWidgets`): the
+  recording's and server's ids, the owner's hash, the title, the channel, the
+  programme's times worded by the app, and the Recordings link published for
+  the server (`source=live-activity&server=`). No server address, token or
+  person. Its words are `RecordingActivityContent`, which the widget
+  extension draws (`Widgets/RecordingActivityWidget.swift`).
+- **Limits** (Apple's): an activity is shown for at most 8 hours, then up to
+  4 more on the Lock Screen; a longer recording's goes before it ends. The
+  first one asks "Allow Live Activities" on the Lock Screen, and the person
+  can turn them off in Settings, which leaves recordings unaffected.
+
+On a simulator, record a programme that is on now (on the fakes,
+`-fakes -fakesLiveRecordings`, or against a throwaway server with Live TV),
+then lock the simulator. The simulator tool's screenshots show the Dynamic
+Island; `simctl io` screenshots don't.
+
 ## Keyboard, pointer, quick actions and coming back
 
 What the iPhone and iPad apps take from the platform without a screen of
