@@ -424,6 +424,7 @@ class RealPlaybackController(
     override fun playNext() {
         stillWatching.noteInput()
         val v = active() ?: return
+        SpikeTiming.start("press")
         // The controls' button before the card leaves this episode where it was; from the card it is done.
         goNext(v, finished = v.watched || _state.value.upNext != null || media?.phase == PlayerPhase.Ended)
     }
@@ -853,9 +854,11 @@ class RealPlaybackController(
             withMediaToken = tokens.fresh() == null,
         )
         v.askedAt = clock.elapsedMs()
+        SpikeTiming.mark("decide-sent")
         // The token comes with the decision, from the server or asked for beside it. A downloaded
         // item plays from the device and brings none: it needs none.
         var decision = withContext(io) { gateway.decide(request) }
+        SpikeTiming.mark("decided mode=${decision.mode} protocol=${decision.protocol} token=${decision.mediaToken != null}")
         decision.mediaToken?.let(tokens::accept)
         // An automatic ASS default needs the same faithful server renderer as a manual choice.
         val selected = subtitleId ?: decision.subtitleId
@@ -881,6 +884,7 @@ class RealPlaybackController(
     private suspend fun ensureToken() {
         if (tokens.fresh() != null) return
         tokens.accept(withContext(io) { gateway.mediaToken() })
+        SpikeTiming.mark("token")
     }
 
     private fun apply(v: Viewing, decided: PlaybackDecision, requestedStartMs: Long, playWhenReady: Boolean = true,
@@ -938,6 +942,7 @@ class RealPlaybackController(
         val token = tokens.token
         // The stream's further requests carry this token, and a renewed one after it.
         token?.let { media?.updateMediaToken(it) }
+        SpikeTiming.mark("load")
         host.load(playerSource(v, d, start, playWhenReady))
         refresh(0)
     }
@@ -1209,6 +1214,7 @@ class RealPlaybackController(
             return
         }
         stillWatching.noteAutoAdvance()
+        SpikeTiming.start("countdown")
         goNext(v, finished = true)
     }
 
@@ -1765,6 +1771,7 @@ class RealPlaybackController(
         override fun onError(failure: PlayerFailure) = onPlayerError(failure)
 
         override fun onFirstFrame(load: Int) {
+            SpikeTiming.mark("first-frame load=$load")
             val v = active() ?: return
             // The new sound plays: its row settles.
             val sound = v.soundLoad?.takeIf { load >= it }?.also {

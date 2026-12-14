@@ -156,6 +156,14 @@ class ExoMediaPlayer(
                 }
             }
 
+            override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+                media.watchmy.client.core.playback.SpikeTiming.mark("decoder $decoderName init=${initializationDurationMs}ms")
+            }
+
+            override fun onPlaybackStateChanged(eventTime: AnalyticsListener.EventTime, state: Int) {
+                media.watchmy.client.core.playback.SpikeTiming.mark("player-state $state")
+            }
+
             override fun onVideoInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
                 format.frameRate.takeIf { it > 0 }?.let(::noteFrameRate)
             }

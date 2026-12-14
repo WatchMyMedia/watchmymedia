@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Spike only, debug builds: a receiver that posts a test Live Update on channels of each importance,
+     and an activity that tries Restore Credentials for a given relying party ID. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver
+            android:name=".SpikeNotify"
+            android:exported="true" />
+        <activity
+            android:name=".SpikeRestore"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+    </application>
+</manifest>

@@ -146,6 +146,7 @@ dependencies {
     // Installs the baseline profile on devices where Play doesn't (sideloads, other stores).
     implementation(libs.androidx.profileinstaller)
     implementation(libs.androidx.core.splashscreen)
+    implementation(libs.androidx.window)
     implementation(libs.coil.network.okhttp)
     implementation(libs.play.services.cast.framework)
     implementation(libs.play.services.cast.tv)
@@ -153,6 +154,9 @@ dependencies {
     // Debug builds watch for leaked activities, fragments, ViewModels and services, and
     // notify with the leak trace; release builds never include it.
     debugImplementation(libs.leakcanary.android)
+    // Spike only: Restore Credentials probe in the debug source set (built with lenient verification).
+    debugImplementation("androidx.credentials:credentials:1.6.0")
+    debugImplementation("androidx.credentials:credentials-play-services-auth:1.6.0")
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)

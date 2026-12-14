@@ -31,6 +31,7 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        watchFold(this)
         val app = application as WatchMyMediaApp
         if (savedInstanceState == null) intents.receive(intent)
         setContent {
