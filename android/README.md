@@ -242,6 +242,28 @@ seeks once, on release, as before: a seek a move would restart its
 transcode over and over. Live TV and casting are unchanged. Neither is the
 TV, below: it seeks once the remote is quiet, on purpose.
 
+A foldable half open on a table, with its fold across the screen, plays
+with the picture on the half that stands up and the controls on the half
+that lies flat: the scrubber, back and forward 10 seconds, and Episodes,
+Audio & subtitles and Quality below them (two columns on a book-style
+foldable's inner screen, one on a flip phone). Live TV does the same with the
+channel, what is on, and On now or a shorter guide: its rows, with the
+programme chosen and Watch under them, in place of what is on. The players
+read the posture from `WindowInfoTracker`, through Material's adaptive
+library, and lay out by
+it and the window's size (`Tabletop.kt`), never by the orientation they asked
+for: Android 16 and later ignore an app's orientation on a large screen.
+While any fold is half open the players and the trailer ask for no
+orientation at all, so a flip phone set down upright isn't turned sideways
+with the fold down the middle; Live TV's Full screen then shows the full
+picture without turning. Use the whole screen goes back to the flat layout
+until the screen is laid flat or closed. Folding and unfolding keep the
+play, its tracks, Skip intro and Up next; the tab open below the fold is the
+panel beside the picture when a tablet-sized screen is laid flat, and the
+other way round. A fold that goes away is held for 400 ms before the layout
+follows, so a report that drops and returns doesn't flicker it. Tests stand
+in a posture with `LocalPosture`.
+
 On a TV, ◀ and ▶ (and Rewind and Fast-forward, and the ⟲ and ⟳ buttons)
 move the scrubber's target, and the seek goes once the key is up and the
 remote has been quiet for 400 ms (`SeekState`), so a run of quick presses
