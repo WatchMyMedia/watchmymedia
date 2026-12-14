@@ -207,3 +207,13 @@ connects again keeps playing what it holds. A file deleted or replaced on the se
 the downloads of it (*Removed from the server*, *A new version is available*). Each download
 fetches with a token that opens that download alone, for six hours at a time, and stops working
 when the device is signed out.
+
+**Progress on Android.** A download shows its progress in a notification. On Android 16 and later,
+one you have just started, resumed or retried is also a Live Update: its percentage shows in the
+status bar, and the notification shows on the lock screen, under its own notification category,
+*Download in progress*, which makes no sound or vibration. A lock screen set to hide sensitive
+content shows *Downloading* and the percentage without the title. Everything else (waiting for
+Wi-Fi, done, couldn't download) stays under *Downloads*, which doesn't show on the lock screen. If
+you changed the *Downloads* category's settings in an earlier version, for example to turn it off,
+*Download in progress* doesn't take them on: it starts with its defaults, and you can change it
+in the app's notification settings.

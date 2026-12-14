@@ -309,7 +309,10 @@ Lint warnings that were already on `main` are not yours to fix in passing.
   1.12 marks a download's progress indeterminate only once bytes have come
   and no percentage is known, so a test of the indeterminate bar gives it
   both (`LiveDownloadNotificationTest`), and Robolectric reads the style back
-  through `Notification.Builder.recoverBuilder`.
+  through `Notification.Builder.recoverBuilder`. Only the promoted, running
+  download goes on the `download-running` channel (default importance, for
+  the lock screen); anything else posted there would show on the lock
+  screen too, so other download notices stay on `downloads`.
 - **Start-up work.** `WatchMyMediaApp.onCreate` runs for every process
   start: a reminder's alarm, the download service and WorkManager jobs
   start the process too. Work only someone using the app needs waits for
