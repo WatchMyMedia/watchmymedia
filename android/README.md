@@ -562,7 +562,9 @@ does the rest, out of sight:
 - **Enrolment.** After each sign-in (`RealAuthRepository.keep`), and at start
   for a server already signed in that isn't listed, it enrols the key with
   every server at API level 46 whose admin switch is on (a 404 from the
-  options means off). The install keeps one key: a second server gets the
+  options means off). A server whose key was removed while the device stayed
+  signed in (Remove restore key) stays listed, so it gets the key again only
+  at the next sign-in there. The install keeps one key: a second server gets the
   same key, proved by signing that server's challenge, because making another
   would replace it and lock the first server out. A key the list doesn't
   match (422) is made again, and enrolled again with the servers that held

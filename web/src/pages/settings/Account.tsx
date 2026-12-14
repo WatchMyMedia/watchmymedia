@@ -196,7 +196,7 @@ function AccountHub() {
         <ConfirmDialog
           title={restoreKeyTitle(keyAsking, auth.user?.id)}
           lede="Its app keeps this key in the phone’s backup, so a new phone restored from that backup can sign in here without a password."
-          stops={['Signing in with the key on a new phone, until its app sets up a new one.']}
+          stops={['Signing in here with the key on a new phone, until this one signs in here again.']}
           stays={[`${deviceName(keyAsking)}, signed in as it is now.`]}
           confirmLabel="Remove restore key"
           busy={dropKey.isPending}
