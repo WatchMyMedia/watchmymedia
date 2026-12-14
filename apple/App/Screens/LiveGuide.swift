@@ -122,6 +122,12 @@ struct LiveGuideScreen: View {
         .groundBackground()
         .liveRemindFlow()
         .messageToast(Binding(get: { extras.message }, set: { extras.message = $0 }))
+        // A page pushed here by a link (a recording's Live Activity opens
+        // Recordings) would be hidden under the programme's sheet, which is
+        // still up from before the app was left: close it.
+        .onChange(of: navigator.path(for: .liveTV)) { _, path in
+            if !path.isEmpty { details = nil }
+        }
         .sheet(item: $details, onDismiss: {
             if let channel = watchAfterSheet { watchAfterSheet = nil; navigator.playLive(.init(channel: channel)) }
         }) { selection in

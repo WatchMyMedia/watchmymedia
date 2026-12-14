@@ -227,6 +227,16 @@ server, and on iPad in both a regular and a compact width.
   Resume control's `ResumeIntent` is compiled into the app as well
   (`project.yml`), since the system runs an intent that opens the app in
   the app.
+- **A recording's Live Activity decides in the Kit** (README, A recording's
+  Live Activity): when it starts is `RecordingActivityPlan`, how it ends
+  `RecordingActivityOutcome` and `RecordingActivityCheck`, its words
+  `RecordingActivityContent`; `App/Shell/RecordingActivities.swift` only asks
+  ActivityKit. Its attributes are in `WMMWidgets`, which the extension links,
+  and hold no address, token or person. Nothing pushes to it, so anything
+  that changes while the app is away waits for the next return to the app:
+  don't add a push or a background check without asking. `Activity.end` is
+  nonisolated, and Swift 6 refuses to send an `Activity` to it from the main
+  actor, so ending happens in nonisolated helpers that find activities by id.
 - **Spotlight writes only through `SpotlightIndexer`** (README, Keyboard,
   pointer, quick actions and coming back). A new place titles come from is
   a case of `SpotlightSource`, built from what the screen already loaded
@@ -679,6 +689,13 @@ didn't start.
   Settings row says Saved for 4 s (`SaveStates.linger`), which a press with
   the simulator tool followed by its screenshot can outlast: capture with
   `xcrun simctl io` straight after the press, or read the row in a UI test.
+- An app's first Live Activity asks "Allow Live Activities from WatchMyMedia?"
+  on the Lock Screen (again after a reinstall): answer it there before
+  reading screenshots. `simctl io … screenshot` doesn't show the Dynamic
+  Island; the simulator tool's screenshot does, and a long press on the
+  island (about a second) opens the expanded view a moment later. A
+  scheduled start shows nothing until its time, then appears with the app
+  suspended.
 - A UI test can't open the app from a notification on the Lock Screen or in
   Notification Center (iOS 27.2 simulator): the first tap opens the app's
   stack and the next opens nothing. With the app open, iOS shows the

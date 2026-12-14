@@ -130,6 +130,12 @@ The native apps all use the same server:
   account can see is listed, with no server address or sign-in. Signing out, signing in as
   someone else or removing a server takes that account's titles out. To turn it off, use the
   app's Search setting in the iPhone's or iPad's Settings, under Apps.
+- **A recording's Live Activity on iPhone.** A recording you set from the iPhone shows on the
+  Lock Screen and in the Dynamic Island, with the time left counting down; one set for later
+  appears when it starts (iOS 26 and later). Past the programme's end it says it should have
+  finished, and the next time you open the app it says whether it recorded, what is missing if
+  only part of it did, and, if none did, why.
+  A tap opens Recordings. Nothing is pushed to the phone: it is all from when you set it.
 - **Widgets and a Resume control on iPhone and iPad.** Continue watching can be a widget on
   the Home Screen (small, or medium with three titles), in StandBy and on the Lock Screen,
   and the Resume control can go in Control Center, on the Lock Screen or on the Action
