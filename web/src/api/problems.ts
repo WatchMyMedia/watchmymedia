@@ -36,11 +36,15 @@ export type Problem =
   | 'confirm-password'
   /** 409: another admin saved a person's limits after these were opened. */
   | 'limits-changed'
+  /** 422: the browser's push service address can't be used (not https, or not on the internet). */
+  | 'push-endpoint'
+  /** 409: notifications are on in as many browsers as a person may have. */
+  | 'push-limit'
 
 const KNOWN: ReadonlySet<string> = new Set<Problem>([
   'passkey-unknown', 'passkey-refused', 'passkey-ceremony-gone', 'passkeys-off', 'passkey-limit', 'passkey-taken', 'passkey-not-verified',
   'passkey-address', 'passkey-browser-only', 'sign-in-check-failed', 'sign-in-check-unavailable', 'sign-in-check-over-quota', 'confirm-password',
-  'limits-changed',
+  'limits-changed', 'push-endpoint', 'push-limit',
 ])
 
 /** The problem a refusal names, or undefined for none, another error, or a type this page doesn't know. */

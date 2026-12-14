@@ -22,6 +22,7 @@ import { useSettingsAccess } from './shared'
 import { Icon } from '../../components/Icon'
 import { NewMark } from '../../components/Marks'
 import { markAITabSeen, seenAITabs, type AITab } from '../../lib/ai/seen'
+import { canWebPush } from '../../lib/webPush'
 
 type SettingsPath = `/settings/${SettingsTab}`
 const tabPath = (tab: SettingsTab): SettingsPath => `/settings/${tab}`
@@ -74,9 +75,11 @@ function SettingsWithTabs({ path, query, onQuery }: { path: string; query: strin
   const sending = !!mySending.data?.available
   // AI features are on for the server: the person's status is there (API level 44).
   const ai = !!auth.user?.ai
+  // Even when WatchMyMedia is closed, on Notifications (API level 45).
+  const push = canWebPush(server.data?.apiLevel)
   const holds = useCallback(
-    (c: SettingsCondition) => ({ admin, follows, requests: canRequest, reminders, sound, passkeys, sending, ai })[c],
-    [admin, follows, canRequest, reminders, sound, passkeys, sending, ai],
+    (c: SettingsCondition) => ({ admin, follows, requests: canRequest, reminders, sound, passkeys, sending, ai, push })[c],
+    [admin, follows, canRequest, reminders, sound, passkeys, sending, ai, push],
   )
   const aiSeen = useAITabsSeen(page?.tab)
 

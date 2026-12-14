@@ -119,6 +119,28 @@ the user asks in this conversation; see Authority in the root file.
   show's line is its one episode, the first to the last listed ("S3 E7 to
   E9"), or "From S3 E1" when more arrived than the feed lists, as on
   Android and Apple.
+- **Web Push** (API level 45) brings new episodes to a browser with no tab
+  open: Settings › You › Notifications' Even when WatchMyMedia is closed,
+  off until turned on in each browser, and the list of the person's
+  browsers with Remove. The server sends the push; `public/reminders-sw.js`
+  shows it with the payload's `tag`, the one an open tab gives the same
+  show's notice, so one replaces the other, and opens its `path`. A type
+  the worker doesn't know is left alone. The words, the row's states and
+  the steps that turn it on and off are `src/lib/webPush.ts`, with the
+  browser and the server passed in so tests stand in for both; the hook is
+  `src/components/useWebPush.ts`. A subscription made with another key
+  (the server was restored from a backup) is ended before subscribing
+  again, or the browser refuses, and one made for a refused request is
+  ended again. Safari on an iPhone or iPad has push only in a web app on
+  the Home Screen, so a tab there says how to add one. The built-in
+  browser blocks notifications, so it can't subscribe: to check the
+  states there, stand in for `Notification.permission`,
+  `Notification.requestPermission` and `PushManager.prototype` on the page,
+  then open Settings through the app's links. The server takes a stand-in
+  subscription with real P-256 keys (`crypto.subtle`) at a push service's
+  address on the internet; it refuses one in the home network (422) and
+  one it can't resolve (503). A real push needs a real browser and its
+  maker's push service.
 - **Subtitles** are drawn by the player, not the browser: the active text
   track's WebVTT (an ASS track asks for `.vtt`) is read through
   `src/lib/play/cues.ts`, which the Cast receiver (`receiver/cues.ts`) and
