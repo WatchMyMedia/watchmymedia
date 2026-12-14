@@ -111,10 +111,11 @@ func TestVODPlaybackForDevices(t *testing.T) {
 	if res := doJSON(t, nil, http.MethodGet, base+"video.m3u8", "", nil, "Authorization", "Bearer "+kid.Token); res.StatusCode != http.StatusNotFound {
 		t.Errorf("another user's VOD playlist -> %d", res.StatusCode)
 	}
-	// Without the playlist field, the same request still gets an event playlist.
+	// Without the playlist field, the same request still gets an event
+	// playlist, in the master an Apple TV is given.
 	var ev playback.Decision
 	doJSON(t, nil, http.MethodPost, srv.URL+fmt.Sprintf("/api/files/%d/playback", f.ID), strings.Replace(body, `"playlist":"vod",`, "", 1), &ev, "Authorization", "Bearer "+tv.Token)
-	if ev.Playlist != "event" || !strings.HasSuffix(ev.URL, "/index.m3u8") {
+	if ev.Playlist != "event" || !strings.HasSuffix(ev.URL, "/"+playback.EventMasterName) {
 		t.Errorf("default decision = %q %s", ev.Playlist, ev.URL)
 	}
 	// A client that asks for separate audio gets it as a rendition of its own.
@@ -122,7 +123,7 @@ func TestVODPlaybackForDevices(t *testing.T) {
 	doJSON(t, nil, http.MethodPost, srv.URL+fmt.Sprintf("/api/files/%d/playback", f.ID), strings.Replace(body, `"subtitleFormats"`, `"separateAudio":true,"subtitleFormats"`, 1), &sep, "Authorization", "Bearer "+tv.Token)
 	sbase := srv.URL + strings.TrimSuffix(sep.URL, "master.m3u8")
 	code, _, master = get(srv.URL + sep.URL + q)
-	if code != 200 || !strings.Contains(master, `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="Audio",CHANNELS="1",DEFAULT=YES,AUTOSELECT=YES,URI="audio.m3u8`+q+`"`) || !strings.Contains(master, `AUDIO="audio"`) {
+	if code != 200 || !strings.Contains(master, `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="Audio",LANGUAGE="und",CHANNELS="1",DEFAULT=YES,AUTOSELECT=YES,URI="audio.m3u8`+q+`"`) || !strings.Contains(master, `AUDIO="audio"`) {
 		t.Fatalf("master with separate audio -> %d:\n%s", code, master)
 	}
 	code, _, media = get(sbase + "audio.m3u8" + q)
