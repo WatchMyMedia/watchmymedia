@@ -43,6 +43,13 @@ This is a separate, pure-Go module. The server remains in `server/`.
     start, 2026-12-14).
   - `serviceSDDL` lets the PC's signed-in users start and stop the service and
     send it control 128, so the tray needs no prompt for those.
+  - A listen that succeeds doesn't mean the port is the server's: Windows let
+    the service bind `[::]:port` beside another program's listeners on that
+    port, and IPv4 clients reached the other program (CI, 2026-12-14). So a
+    service also reads Windows' listener table after it listens
+    (`portHeldByOther` in `server/cmd/server/service_windows.go`) and waits
+    for a port another process listens on, as for one its listen was refused;
+    control 128 is heard only while it waits.
   - The task dialogs' `TASKDIALOGCONFIG` and `TASKDIALOG_BUTTON` are byte-packed
     in Windows' headers: `dialog_windows.go` writes them by offset.
   - `service-smoke.ps1` runs the whole feature on disposable hosted Windows

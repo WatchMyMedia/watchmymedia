@@ -43,7 +43,18 @@ const servicePortFile = "service-port"
 func listen(ctx context.Context, host string, port int, dataDir string, log *slog.Logger) (net.Listener, error) {
 	addr := func(p int) string { return net.JoinHostPort(host, strconv.Itoa(p)) }
 	var lc net.ListenConfig
-	l, err := lc.Listen(ctx, "tcp", addr(port))
+	// take opens port p, unless a service finds another program listening
+	// on it as well (portHeldByOther): Windows can let the server bind
+	// [::]:p beside that program, and IPv4 clients then reach the program.
+	take := func(p int) (net.Listener, error) {
+		l, err := lc.Listen(ctx, "tcp", addr(p))
+		if err == nil && serviceAccount != "" && portHeldByOther(p) {
+			_ = l.Close()
+			return nil, fmt.Errorf("listen tcp %s: %w", addr(p), errPortHeld)
+		}
+		return l, err
+	}
+	l, err := take(port)
 	if err == nil || serviceAccount == "" || !inUse(err) {
 		return l, err
 	}
@@ -67,7 +78,7 @@ func listen(ctx context.Context, host string, port int, dataDir string, log *slo
 			log.Info("listening on another port", "port", p, "was", port)
 			return free, nil
 		case <-tick.C:
-			if l, err = lc.Listen(ctx, "tcp", addr(port)); err == nil {
+			if l, err = take(port); err == nil {
 				log.Info("port free again", "port", port)
 				return l, nil
 			}
@@ -75,12 +86,16 @@ func listen(ctx context.Context, host string, port int, dataDir string, log *slo
 	}
 }
 
+// errPortHeld is a port another program listens on as well, though the
+// server's own listen on it succeeded.
+var errPortHeld = errors.New("another program listens on this port as well")
+
 // inUse reports a port another program is listening on.
 func inUse(err error) bool {
 	var n syscall.Errno
 	// EADDRINUSE, and WSAEADDRINUSE (10048) and WSAEACCES (10013, a port
 	// another program holds exclusively) on Windows.
-	return errors.Is(err, syscall.EADDRINUSE) || (errors.As(err, &n) && (n == 10048 || n == 10013))
+	return errors.Is(err, errPortHeld) || errors.Is(err, syscall.EADDRINUSE) || (errors.As(err, &n) && (n == 10048 || n == 10013))
 }
 
 // folder is a library folder as the folders command lists it.
