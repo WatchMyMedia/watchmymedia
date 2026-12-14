@@ -11,29 +11,53 @@ import { Hint } from '../../ui/Keys'
 import { SidePanel } from '../../ui/Overlays'
 import { problemWords } from '../../ui/problemWords'
 import { useNow } from '../live/clock'
-import { questionId } from '../player/keys'
+import { questionId, SCENE_ICON_ID } from '../player/keys'
 import { AIProblem, MadeBy, WaitingLine, WaitLines } from './AIParts'
 import { nextQuestion, pausedAt, personWords, SCENE_FAILED_TITLE, SCENE_GONE, SCENE_HINTS, SCENE_WAIT_BACK } from './aiWords'
 import { useAIRefused, useAIStatus } from './useAI'
 import './ai.css'
 
+/** LG's pointer over the icon and its questions: resting there brings them out, leaving starts their fold. */
+export type ScenePointer = { enter(): void; leave(): void }
+
 /**
- * The three questions over the picture, under the title, drawn with the
- * controls (API level 44): ▲ from the controls comes up to them, ◀ ▶ move
- * along, OK asks and ▼ goes back down. The pointer clicks one. While one
- * has focus, the line under them says so.
+ * The questions about the scene, drawn with the controls (API level 44),
+ * folded into one icon under the title: the gold spark on a round button,
+ * named "Ask about this moment". The icon is not a stop for the arrows: ▲
+ * from the controls brings the three questions out beside it, with its
+ * name, and lands on one; ◀ ▶ move along them, OK asks, and ▼ or Return
+ * folds them. LG's pointer resting on the icon brings them out too, the
+ * icon then widening to hold its name; a click on a question asks. While a
+ * question has focus, the line under them says what the keys do (not while
+ * the pointer shows).
  */
-export function SceneRow({ focused, onAsk }: { focused: boolean; onAsk(question: SceneQuestion): void }) {
+export function SceneIcon({ out, iconFocused, questionFocused, onAsk, onIcon, pointer }: {
+  /** The questions are out beside the icon. */
+  out: boolean
+  /** LG's pointer rests on the icon, so it has focus. */
+  iconFocused: boolean
+  questionFocused: boolean
+  onAsk(question: SceneQuestion): void
+  /** OK or a click on the icon: to the first question. */
+  onIcon(): void
+  pointer?: ScenePointer
+}) {
+  const hover = pointer && { onPointerEnter: pointer.enter, onPointerMove: pointer.enter, onPointerLeave: pointer.leave }
   return <>
-    <div className="ai-qrow" role="group" aria-label={SCENE_ROW_LABEL}>
-      {SCENE_QUESTIONS.map((q, i) =>
-        <button key={q.id} type="button" data-focus={questionId(q.id)} className="pl-btn ai-q" onClick={() => onAsk(q.id)}>{i === 0 && <Icon name="ai"/>}{q.words}</button>)}
+    <div className="ai-qrow" role="group" aria-label={SCENE_ROW_LABEL} {...hover}>
+      <button type="button" data-focus={SCENE_ICON_ID} className={`pl-btn ai-icon${iconFocused ? '' : ' pl-btn--round'}`}
+        aria-label={SCENE_ROW_LABEL} aria-expanded={out} onClick={onIcon}>
+        <Icon name="ai"/>{iconFocused && SCENE_ROW_LABEL}
+      </button>
+      {out && !iconFocused && <span className="ai-qname" aria-hidden="true">{SCENE_ROW_LABEL}</span>}
+      {out && SCENE_QUESTIONS.map((q) =>
+        <button key={q.id} type="button" data-focus={questionId(q.id)} className="pl-btn ai-q" onClick={() => onAsk(q.id)}>{q.words}</button>)}
     </div>
-    {focused && <p className="ai-qhint" aria-hidden="true"><Hint keys="ok">{SCENE_HINTS.ask}</Hint><Hint keys="down">{SCENE_HINTS.down}</Hint></p>}
+    {out && questionFocused && <p className="ai-qhint" aria-hidden="true"><Hint keys="ok">{SCENE_HINTS.ask}</Hint><Hint keys={['down', 'back']}>{SCENE_HINTS.down}</Hint></p>}
   </>
 }
 
-/** Under the controls, where the questions are: ▲ goes up to them. */
+/** Under the controls, while the questions are folded: ▲ brings them out. */
 export function SceneUpHint() {
   return <p className="ai-uphint" aria-hidden="true"><Hint keys="up">{SCENE_HINTS.up}</Hint></p>
 }
