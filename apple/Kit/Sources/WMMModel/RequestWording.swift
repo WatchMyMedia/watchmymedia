@@ -200,11 +200,16 @@ extension RequestableSeason {
     public var episodesLine: String { plural(episodeCount, "episode") }
 }
 
+/// "TV show · 2019", "Movie · 2024", or the kind alone without a year: the
+/// line search gives a title the library doesn't have, and Spotlight a
+/// title it does.
+public func kindLine(_ mediaType: MediaType, year: Int?) -> String {
+    [mediaType == .movie ? "Movie" : "TV show", year.map(String.init)].compactMap { $0 }.joined(separator: " · ")
+}
+
 extension Requestable {
     /// "TV show · 2019", "Movie · 2024", in search's Not in your library.
-    public var searchLine: String {
-        [mediaType == .movie ? "Movie" : "TV show", year.map(String.init)].compactMap { $0 }.joined(separator: " · ")
-    }
+    public var searchLine: String { kindLine(mediaType, year: year) }
 
     /// The request sheet's facts: "2019 · 4 seasons", "2024".
     public var sheetMeta: String {
