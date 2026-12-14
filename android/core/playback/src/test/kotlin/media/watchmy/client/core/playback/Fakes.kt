@@ -241,7 +241,7 @@ class FakeMediaPlayer(private val clock: Clock) : MediaPlayer {
         set(value) = change { field = value }
 
     override val positionMs: Long
-        get() = if (phase == PlayerPhase.Ready && playWhenReady && !frozen) anchorPos + (clock.elapsedMs() - anchorAt) else anchorPos
+        get() = if (phase == PlayerPhase.Ready && playWhenReady && !frozen && !scrubbing) anchorPos + (clock.elapsedMs() - anchorAt) else anchorPos
 
     override val bufferedPositionMs: Long get() = positionMs + bufferAheadMs
 
@@ -278,6 +278,7 @@ class FakeMediaPlayer(private val clock: Clock) : MediaPlayer {
             throw failure
         }
         loads += source
+        scrubbing = false
         text = source.text
         timings.clear()
         source.subtitles.forEach { timings[it.id] = it.timingMs }
@@ -302,6 +303,14 @@ class FakeMediaPlayer(private val clock: Clock) : MediaPlayer {
             if (phase == PlayerPhase.Ended) phase = PlayerPhase.Ready
         }
     }
+
+    override var canScrub = true
+
+    /** In Media3's scrubbing mode: as there, playback holds and a load turns it off. */
+    var scrubbing = false
+        private set
+
+    override fun setScrubbing(on: Boolean) = change { scrubbing = on }
 
     override fun selectText(selection: TextSelection) {
         onItsThread()

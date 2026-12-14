@@ -233,6 +233,15 @@ alone. Sheets come through the image loader (`CoilSeekThumbnails`), which
 signs in only to the current server, and each tile is cut out of its sheet
 with `BitmapRegionDecoder`. On the fakes every play has them, drawn in code.
 
+While a finger holds the scrubber on a phone or tablet, the picture follows
+it for a file playing directly or a download: the controller seeks as it
+moves (`PlaybackController.scrub`) with Media3's scrubbing mode on, which
+seeks to exact frames and keeps the sound and playback off until the finger
+lets go, and the release lands where the scrubber showed. A server's stream
+seeks once, on release, as before: a seek a move would restart its
+transcode over and over. Live TV and casting are unchanged. Neither is the
+TV, below: it seeks once the remote is quiet, on purpose.
+
 On a TV, ◀ and ▶ (and Rewind and Fast-forward, and the ⟲ and ⟳ buttons)
 move the scrubber's target, and the seek goes once the key is up and the
 remote has been quiet for 400 ms (`SeekState`), so a run of quick presses

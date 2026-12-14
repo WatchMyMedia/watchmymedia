@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -62,8 +63,11 @@ import kotlin.math.abs
  * previews the position in the elapsed time, and with [trickplay] in a seek
  * thumbnail above the thumb (PlayerScrub, TabPlayerScrub), and seeks on
  * release; a tap seeks at once. [onScrubbing] reports drags so the controls
- * stay up. It reads [progress] itself, so the position's ticks recompose
- * only this row.
+ * stay up. While the drag is held, [onScrub] hears each position, so the
+ * picture can follow where the player can seek quickly; a drag that ends
+ * without a release (cancelled, or the row gone with it held) calls
+ * [onScrubCancel]. It reads [progress] itself, so the position's ticks
+ * recompose only this row.
  */
 @Composable
 internal fun ScrubberRow(
@@ -73,6 +77,8 @@ internal fun ScrubberRow(
     onScrubbing: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     trickplay: Trickplay? = null,
+    onScrub: (Long) -> Unit = {},
+    onScrubCancel: () -> Unit = {},
 ) {
     val (positionMs, durationMs, bufferedMs) = progress()
     var dragMs by remember { mutableStateOf<Long?>(null) }
@@ -85,6 +91,10 @@ internal fun ScrubberRow(
         }
     }
     trickplay?.let { PrefetchSeekThumbnails(it) { progress().positionMs } }
+    // Gone with the scrubber held (the screen left mid-drag): as a cancelled drag.
+    val holding by rememberUpdatedState(dragMs != null)
+    val cancel by rememberUpdatedState(onScrubCancel)
+    DisposableEffect(Unit) { onDispose { if (holding) cancel() } }
     val shownMs = dragMs ?: heldMs?.takeIf { abs(it - positionMs) >= 1_500 } ?: positionMs
     val seek: (Long) -> Unit = {
         heldMs = it
@@ -106,8 +116,10 @@ internal fun ScrubberRow(
                 onDrag = {
                     if ((dragMs == null) != (it == null)) onScrubbing(it != null)
                     dragMs = it
+                    if (it != null) onScrub(it)
                 },
                 onSeek = seek,
+                onCancel = onScrubCancel,
                 modifier = Modifier.height(32.dp),
             )
         },
@@ -130,11 +142,13 @@ private fun Scrubber(
     dragging: Boolean,
     onDrag: (Long?) -> Unit,
     onSeek: (Long) -> Unit,
+    onCancel: () -> Unit,
     modifier: Modifier,
 ) {
     val bands = remember(segments, durationMs) { scrubberBands(segments, durationMs) }
     val currentDrag by rememberUpdatedState(onDrag)
     val currentSeek by rememberUpdatedState(onSeek)
+    val currentCancel by rememberUpdatedState(onCancel)
     val currentSegments by rememberUpdatedState(segments)
     var lastDragMs by remember { mutableLongStateOf(0L) }
     // A tick as the drag takes hold, and a lighter one at each edge of an intro or credits band.
@@ -171,7 +185,10 @@ private fun Scrubber(
                         currentDrag(null)
                         currentSeek(lastDragMs)
                     },
-                    onDragCancel = { currentDrag(null) },
+                    onDragCancel = {
+                        currentDrag(null)
+                        currentCancel()
+                    },
                 )
             },
     ) {

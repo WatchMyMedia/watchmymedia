@@ -265,6 +265,8 @@ class ExoMediaPlayer(
         firstFramePending = true
         // Unknown until the new source's tracks say; the TV keeps its display mode meanwhile.
         videoFrameRate = null
+        // A scrub doesn't outlive the stream it was on: the new one plays.
+        setScrubbing(false)
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
             .clearOverrides()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, source.text == TextSelection.Off)
@@ -284,6 +286,12 @@ class ExoMediaPlayer(
 
     override fun seekTo(positionMs: Long) {
         exo.seekTo(positionMs + windowShiftMs())
+    }
+
+    override val canScrub: Boolean get() = true
+
+    override fun setScrubbing(on: Boolean) {
+        if (exo.isScrubbingModeEnabled != on) exo.setScrubbingModeEnabled(on)
     }
 
     override fun selectText(selection: TextSelection) {

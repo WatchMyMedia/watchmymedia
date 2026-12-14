@@ -326,10 +326,23 @@ interface PlaybackController {
 
     fun togglePlayPause()
 
-    /** Seeks to a file position. */
+    /** Seeks to a file position. A seek while the scrubber is held ([scrub]) ends the scrub there. */
     fun seekTo(positionMs: Long)
 
     fun seekBy(deltaMs: Long)
+
+    /**
+     * The scrubber is held at [positionMs], a file position; called again as
+     * it moves. Where the stream can take quick seeks (a file the player reads
+     * itself, or a download) the picture follows it; elsewhere nothing moves
+     * until the release's [seekTo]. Until then the play's own reactions to
+     * the position (watched, Next Episode, Skip, the heartbeats) wait.
+     * Players that can't follow (a cast's remote) ignore it.
+     */
+    fun scrub(positionMs: Long) = Unit
+
+    /** A held scrubber's drag was cancelled: the picture goes back to where the scrub began. */
+    fun cancelScrub() = Unit
 
     /** Skips the segment the Skip button offers. */
     fun skip()

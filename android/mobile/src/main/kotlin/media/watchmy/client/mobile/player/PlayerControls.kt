@@ -72,6 +72,10 @@ internal class ControlsActions(
     val onEpisodes: (() -> Unit)? = null,
     /** Fit or fill (PlayerFitFill), offered when the picture isn't the screen's shape. */
     val onToggleFill: (() -> Unit)? = null,
+    /** The scrubber is held there: the picture follows where it can (PlaybackController.scrub). */
+    val onScrub: (Long) -> Unit = {},
+    /** A held scrubber's drag was cancelled. */
+    val onScrubCancel: () -> Unit = {},
 )
 
 /**
@@ -116,6 +120,8 @@ internal fun PlayerControls(
                     scrubbing = it
                     actions.onScrubbing(it)
                 },
+                onScrub = actions.onScrub,
+                onScrubCancel = actions.onScrubCancel,
                 modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = if (portrait) 12.dp else if (LocalConfiguration.current.smallestScreenWidthDp >= 600) 64.dp else 56.dp),
             )
             questions?.invoke(Modifier.align(Alignment.TopStart).padding(start = 16.dp, end = 16.dp, top = 64.dp))
