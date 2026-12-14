@@ -3,7 +3,7 @@ import { resolutionLabel } from '../../../src/lib/format'
 import { timeOfDay, timeRange } from '../../../src/lib/liveGuide'
 import { ownTitle } from '../../../src/lib/episodeTitle'
 import { AUTO, stepName } from '../../../src/lib/quality'
-import type { AudioOption, FilePlaybackState, SubtitleOption, UpNext } from '../../player'
+import type { AudioOption, ChapterPlace, FilePlaybackState, SubtitleOption, UpNext } from '../../player'
 import { endsAtWords, leftWords } from '../../ui/timeWords'
 
 // The player screen's words, as the Samsung TV boards
@@ -280,4 +280,19 @@ export function otherVersion(files: readonly VersionFile[] | undefined, failedId
 export function episodesOkHint(onTab: boolean, onPlaying: boolean): string {
   if (onTab) return 'Left and Right change season at once; Down goes to its episodes'
   return onPlaying ? 'Goes back to the video where it is' : 'Plays it; your audio and subtitle choices carry over'
+}
+
+/** The seek thumbnail's tag where a held seek stopped at a chapter's start. */
+export const CHAPTER_START = 'Chapter start'
+
+/** OK's hint at a chapter's start: "Play from the start of Below deck", or the chapter's start where it has no name. */
+export const chapterPlayHint = (name: string | undefined) => name ? `Play from the start of ${name}` : 'Play from the chapter’s start'
+
+/** The last hint at a chapter's start while the key is still held. */
+export const KEEP_HOLDING = 'Keep holding to go on'
+
+/** The bar's value as a screen reader says it: "18:02 of 47:02", then the chapter there: ", chapter 6 of 9, Below deck". */
+export function positionText(positionMs: number, totalMs: number, place?: ChapterPlace): string {
+  const chapter = place ? `, chapter ${place.index + 1} of ${place.count}${place.name ? `, ${place.name}` : ''}` : ''
+  return `${clock(positionMs)} of ${clock(totalMs)}${chapter}`
 }

@@ -35,6 +35,8 @@ describe('settingsSearchGroups', () => {
     // Network sign-ins are only on a server that runs as a Windows service.
     expect(ids(without('service'))).not.toContain('network-sign-ins')
     expect(ids(everything)).toContain('network-sign-ins')
+    expect(ids(without('push'))).not.toContain('new-episodes-closed')
+    expect(ids(everything)).toContain('new-episodes-closed')
   })
 
   it('names each setting once on its tab', () => {

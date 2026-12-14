@@ -99,6 +99,20 @@ function segmentsOf(file: FakeFile): Segment[] {
   return [{ id: file.id * 10 + 1, kind: 'intro', startMs: 60_000, endMs: 152_000, final: true, confidence: 1, source: 'fingerprint' }, credits]
 }
 
+/**
+ * Chapters, as a server at API level 45 sends them (the fakes send them at
+ * any level): Saltmarsh's episodes have named ones, Harbor Lights' have
+ * only numbers (which the server leaves unnamed), and every other file none.
+ */
+const CHAPTER_NAMES = ['Previously', 'Opening titles', 'The bell at low water', 'Fog signal', 'The night the pilot boat came back without its crew or its lamp', 'Below deck', 'Ebb tide', 'Credits']
+const CHAPTER_AT = [0, .03, .1, .22, .38, .55, .72, .95]
+
+function chaptersOf(file: FakeFile): Decision['chapters'] {
+  const show = file.episode?.showId
+  if (show !== 205 && show !== 201) return undefined
+  return CHAPTER_AT.map((at, i) => ({ startMs: Math.round(file.durationMs * at), ...(show === 205 && { name: CHAPTER_NAMES[i] }) }))
+}
+
 // ------------------------------------------------------------------ tracks
 
 const AUDIO: Decision['audioTracks'] = [
@@ -249,7 +263,7 @@ function fileDecision(file: FakeFile, body: DecisionRequest | undefined): Decisi
   const count = Math.ceil(file.durationMs / 10_000)
   return decide(`file:${file.id}`, () => file.durationMs, body, {
     url: `/api/files/${file.id}/stream`, resumeMs: file.resumeMs, segments, subtitles: subtitlesOf(file.id),
-    creditsMs: credits, upNextMs: next ? credits : 0, nextEpisode: next,
+    creditsMs: credits, upNextMs: next ? credits : 0, nextEpisode: next, chapters: chaptersOf(file),
     trickplay: { url: `/api/files/${file.id}/trickplay/320/{sheet}.jpg`, width: 320, height: 180, columns: 10, rows: 10, intervalMs: 10_000, count, sheets: Math.ceil(count / 100) },
   })
 }

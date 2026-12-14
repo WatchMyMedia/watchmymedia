@@ -221,6 +221,7 @@ func withMediaToken(ctx context.Context, deps Deps) func(*PlaybackOutput, error)
 // the credits start, where the item counts as watched, and the next
 // episode with when to offer it.
 func addMarkers(ctx context.Context, deps Deps, row db.MediaFile, info *probe.MediaInfo, d *playback.Decision) {
+	addChapters(info, d)
 	d.Segments = fileSegments(ctx, deps, row, info)
 	var storyEnd int64
 	d.CreditsMs, storyEnd = playback.CreditsAndStoryEnd(d.Segments, info.DurationMs)
@@ -238,6 +239,19 @@ func addMarkers(ctx context.Context, deps Deps, row db.MediaFile, info *probe.Me
 		}
 		d.UpNextMs = playback.UpNextAt(d.CreditsMs, storyEnd, info.DurationMs)
 	}
+}
+
+// addChapters puts where the file's chapters start on a decision (API
+// level 45), from the stored probe only: a probe stored before chapters
+// were kept has none, and no play reads the file again for them. A
+// recording still being written has none either; its chapters, if it
+// ever had any, aren't known until it ends.
+func addChapters(info *probe.MediaInfo, d *playback.Decision) {
+	d.Chapters = nil
+	if d.Growing != nil || !info.Extended {
+		return
+	}
+	d.Chapters = playback.ChapterMarks(info.Chapters, info.DurationMs)
 }
 
 // upNextFile is the file Up next plays for the next episode: its newest,

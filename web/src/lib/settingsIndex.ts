@@ -59,7 +59,8 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
   { tab: 'subtitles', id: 'fallback-languages', name: 'Fallback languages', heading: 'Server subtitle service', when: 'admin' },
   { tab: 'subtitles', id: 'who-can-download-subtitles', name: 'Who can download', heading: 'Server subtitle service', when: 'admin' },
 
-  { tab: 'notifications', id: 'new-episodes', name: 'New episodes', heading: 'On this browser', words: ['alerts', 'push'] },
+  { tab: 'notifications', id: 'new-episodes', name: 'New episodes', heading: 'On this browser', words: ['alerts'] },
+  { tab: 'notifications', id: 'new-episodes-closed', name: 'Even when WatchMyMedia is closed', heading: 'On this browser', words: ['push', 'web push', 'background', 'browsers'], when: 'push' },
   { tab: 'notifications', id: 'shows-you-follow', name: 'Shows you follow' },
 
   { tab: 'ai', id: 'ai-key', name: 'Your AI key', words: ['API key', 'Anthropic', 'OpenAI', 'Google', 'Claude', 'ChatGPT', 'Gemini', 'model'], when: 'ai' },

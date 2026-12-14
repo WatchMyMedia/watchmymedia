@@ -23,7 +23,7 @@ export type SettingsPageKind = 'hub' | 'item' | 'flow'
  * features for the server (API level 44: the person's `ai` is there), the
  * server runs as a Windows service (its network sign-ins say so).
  */
-export type SettingsCondition = 'admin' | 'follows' | 'requests' | 'reminders' | 'sound' | 'passkeys' | 'sending' | 'ai' | 'service'
+export type SettingsCondition = 'admin' | 'follows' | 'requests' | 'reminders' | 'sound' | 'passkeys' | 'sending' | 'ai' | 'push' | 'service'
 
 /** Every tab in the sidebar's order. The Server group is for admins; `when` is any other condition a tab is shown under. */
 export const SETTINGS_TABS: readonly { tab: SettingsTab; label: string; group: SettingsGroup; when?: SettingsCondition }[] = [

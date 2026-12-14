@@ -23,6 +23,7 @@ import { useSettingsAccess } from './shared'
 import { Icon } from '../../components/Icon'
 import { NewMark } from '../../components/Marks'
 import { markAITabSeen, seenAITabs, type AITab } from '../../lib/ai/seen'
+import { canWebPush } from '../../lib/webPush'
 
 type SettingsPath = `/settings/${SettingsTab}`
 const tabPath = (tab: SettingsTab): SettingsPath => `/settings/${tab}`
@@ -78,9 +79,11 @@ function SettingsWithTabs({ path, query, onQuery }: { path: string; query: strin
   // The server runs as a Windows service: Libraries lists its network sign-ins.
   const signIns = useQuery({ ...shareSignInsQuery, enabled: admin })
   const service = !!signIns.data?.service
+  // Even when WatchMyMedia is closed, on Notifications (API level 45).
+  const push = canWebPush(server.data?.apiLevel)
   const holds = useCallback(
-    (c: SettingsCondition) => ({ admin, follows, requests: canRequest, reminders, sound, passkeys, sending, ai, service })[c],
-    [admin, follows, canRequest, reminders, sound, passkeys, sending, ai, service],
+    (c: SettingsCondition) => ({ admin, follows, requests: canRequest, reminders, sound, passkeys, sending, ai, push, service })[c],
+    [admin, follows, canRequest, reminders, sound, passkeys, sending, ai, push, service],
   )
   const aiSeen = useAITabsSeen(page?.tab)
 

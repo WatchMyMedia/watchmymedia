@@ -255,6 +255,8 @@ export function FilePlayer({ play, request, player, source }: { play: PlayReques
 
   const onKey = (input: KeyInput): boolean => {
     playback.noteInput()
+    // A key hides LG's pointer, and with it what the pointer showed over the bar.
+    playback.hoverAt(undefined)
     setSerial((n) => n + 1)
     const s = playback.snapshot()
     const over = overlayOf(s, panelOpen)

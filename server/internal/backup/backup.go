@@ -129,11 +129,18 @@ func Write(ctx context.Context, conn *sql.DB, dataDir, configFile string, w io.W
 //     session lives). Without them a restored server makes a new key when it
 //     starts, and everyone signs in again with their password; the password
 //     hashes stay so they can.
+//   - Browsers' Web Push subscriptions and the server's Web Push key. A
+//     subscription's address and keys are what let anyone with the key
+//     send to that browser, and each ends with its sign-in, which the copy
+//     no longer has (the copy is changed without foreign keys on, so they
+//     are deleted here, not by the sessions'). A restored server makes a
+//     new key, and people turn notifications on again in each browser.
 var scrubbed = []string{
 	`UPDATE plex_connections SET credential_ref = NULL, sync_enabled = 0, problem = 'restored_from_backup'`,
 	`DELETE FROM ai_keys`,
+	`DELETE FROM push_subscriptions`,
 	`DELETE FROM sessions`,
-	`DELETE FROM settings WHERE key = '` + settings.KeyMediaTokenKey + `'`,
+	`DELETE FROM settings WHERE key IN ('` + settings.KeyMediaTokenKey + `', '` + settings.KeyWebPushKey + `')`,
 }
 
 func scrub(ctx context.Context, snapshot string) error {
@@ -161,7 +168,8 @@ func scrub(ctx context.Context, snapshot string) error {
 //
 // An archive holds password hashes, the *arr API keys and webhook tokens,
 // the OpenSubtitles password and the other keys saved in Settings (though
-// not sessions or the media token key, which scrub removes), so the folder
+// not sessions, the media token key or the Web Push key and subscriptions,
+// which scrub removes), so the folder
 // is the server's alone (0700, tightened if it was made wider) and so is
 // each archive (0600).
 func Save(ctx context.Context, conn *sql.DB, dataDir, configFile string, keep int) (string, error) {

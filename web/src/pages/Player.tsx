@@ -30,6 +30,7 @@ import { growingDurationMs, growingSeekMs, showGoToNow, startRetryMs, stillRecor
 import { backAfterNext } from '../lib/showPage'
 import { RemotePlayer } from './RemotePlayer'
 import { clock as clockText } from '../lib/clock'
+import { sessionChapters } from '../lib/play/chapters'
 import { DEFAULT_VOLUME, chosenSubtitle, episodeName, lastWithFile, parseVolume, playerTitle, previousInSeason, previousSeason, segmentMarks, stepVolume, timeLeftLine, volumeLabel, type VolumeSetting } from '../lib/play/words'
 import { CastButton } from '../components/Cast'
 import { InfoPanel, PlayerMoreMenu, PlayerSheet, SoundSection, TimingSection, TracksPanel } from '../components/PlayerPanels'
@@ -1050,7 +1051,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
   const movie = useQuery({ ...movieQuery(file?.movieId ?? 0), enabled: file?.movieId != null, staleTime: Number.POSITIVE_INFINITY })
   useMediaSession({
     on: !!decision && !ended && !error && stopMessage === null,
-    nowPlaying: filmNowPlaying({ heading: heading.heading, kicker: heading.kicker, posters: [movie.data?.posterPath, ...neighbours.posters] }),
+    nowPlaying: filmNowPlaying({ heading: heading.heading, kicker: heading.kicker, posters: [movie.data?.posterPath, ...neighbours.posters], chapters: sessionChapters(recordingId ? undefined : decision?.chapters) }),
     playing: !paused,
     position: { duration: plannedDuration, position: time },
     handlers: {
@@ -1211,7 +1212,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
       <div className={`absolute bottom-0 left-0 bg-gradient-to-t from-black/88 to-transparent px-4 pb-3 pt-16 transition-opacity md:px-12 md:pb-5 md:pt-[70px] ${scrub ? 'z-[15]' : 'z-[12]'} ${inset} ${fade} ${sheet ? 'max-md:hidden' : ''}`}>
         {/* Only while recording: when it ends the label goes and the play carries on. */}
         {recordingNow && <div className="mb-2 flex items-center justify-between gap-3"><span role="status"><RecordingMark /></span>{goToNow && <button type="button" onClick={(e) => { e.stopPropagation(); seekTo(growingSeekMs(duration * 1000, duration * 1000) / 1000) }} className="btn btn-clear btn-sm ml-auto"><Icon name="next" size={15} />Go live</button>}</div>}
-        <Scrubber time={time} duration={plannedDuration} available={growing ? duration : undefined} bufferedEnd={bufferedEnd} trickplay={trickplay} controlsShown={controlsShown} marks={marks} onSeek={seekTo} onPreview={setScrub} />
+        <Scrubber time={time} duration={plannedDuration} available={growing ? duration : undefined} bufferedEnd={bufferedEnd} trickplay={trickplay} controlsShown={controlsShown} marks={marks} chapters={recordingId ? undefined : decision?.chapters} onSeek={seekTo} onPreview={setScrub} />
         <div className="mt-1 flex justify-between gap-4 text-[13px] tabular-nums md:text-[13.5px]">
           <span>{clockText(shownTime * 1000)}</span>
           <span>{growing || trailer ? clockText(duration * 1000) : timeLeftLine(shownTime, duration, now)}</span>

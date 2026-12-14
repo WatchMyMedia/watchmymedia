@@ -18,6 +18,18 @@ func SessionTokenFrom(ctx context.Context) (string, bool) {
 	return t, ok
 }
 
+// SessionKeyFrom is the stored key of the session the request
+// authenticated with (sessions.token_hash, never the token itself), for
+// rows that end with the session, as a browser's Web Push subscription
+// does.
+func SessionKeyFrom(ctx context.Context) (string, bool) {
+	t, ok := SessionTokenFrom(ctx)
+	if !ok {
+		return "", false
+	}
+	return hashToken(t), true
+}
+
 // MediaTokenFromContext returns the media token the request authenticated
 // with, if it used one, so playlists can pass it on to their segments.
 func MediaTokenFromContext(ctx context.Context) (string, bool) {
