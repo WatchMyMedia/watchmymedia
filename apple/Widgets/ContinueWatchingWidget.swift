@@ -185,12 +185,18 @@ private struct MediumWidget: View {
                 LogoTile(size: 18)
                 Text(WidgetWords.continueWatching)
                     .foregroundStyle(WidgetPalette.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize()
+                Spacer(minLength: 8)
                 if content.state == .offline {
-                    Text(content.notAnswering)
-                        .fontWeight(.medium)
-                        .foregroundStyle(WidgetPalette.warning)
-                        .lineLimit(1)
+                    // The first wording that fits whole: a long server name
+                    // falls back to "Server isn’t answering".
+                    ViewThatFits(in: .horizontal) {
+                        ForEach(content.notAnsweringHeadings, id: \.self) { Text($0) }
+                    }
+                    .fontWeight(.medium)
+                    .foregroundStyle(WidgetPalette.warning)
+                    .lineLimit(1)
+                    .layoutPriority(1)
                 }
             }
             .font(.system(size: 12, weight: .semibold))
