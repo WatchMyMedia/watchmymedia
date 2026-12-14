@@ -301,6 +301,10 @@ notches, and the chapter's name between the seek thumbnail and the time, or over
 there is no thumbnail, as for a download. VoiceOver hears the name with the time. A download
 keeps its file's chapters.
 
+The Apple TV app hands them to the system player, which lists them in a Chapters tab, the first
+of the player's tabs. Each chapter's card shows its name, or the time it starts where the file
+doesn't name it, and choosing one goes there. A file without chapters has no Chapters tab.
+
 ## Trailers
 
 The server keeps up to three trailers for each movie from TMDB, which lists YouTube videos, not files: they come with a movie's details

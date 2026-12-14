@@ -53,9 +53,9 @@ final class PlayerCore {
 
     /// A new item for `url`, to put on the player: with the MIME type and the
     /// app's user agent on its requests, a video output to see its first
-    /// frame by, and `metadata` for the system's player (tvOS).
+    /// frame by, and `metadata` and `chapters` for the system's player (tvOS).
     /// `AVURLAssetHTTPUserAgentKey` is public from iOS and tvOS 16.
-    func makeItem(url: URL, mimeType: String? = nil, metadata: [AVMetadataItem]) -> AVPlayerItem {
+    func makeItem(url: URL, mimeType: String? = nil, metadata: [AVMetadataItem], chapters: [ChapterMarker] = []) -> AVPlayerItem {
         var options: [String: Any] = [:]
         if let mimeType { options[AVURLAssetOverrideMIMETypeKey] = mimeType }
         if let userAgent { options[AVURLAssetHTTPUserAgentKey] = userAgent }
@@ -69,6 +69,9 @@ final class PlayerCore {
         meter = AccessLogMeter()
         self.item = item
         describe(metadata)
+        #if os(tvOS)
+        item.navigationMarkerGroups = PlayerMetadata.chapterGroups(chapters)
+        #endif
         return item
     }
 
@@ -254,6 +257,25 @@ enum PlayerMetadata {
         add(.quickTimeMetadataCreationDate, details.year.map(String.init))
         return items
     }
+
+    #if os(tvOS)
+    /// The chapters as AVKit's one untitled group of navigation markers,
+    /// which tvOS's player lists in its Chapters tab; none for no chapters,
+    /// so there is no tab.
+    nonisolated static func chapterGroups(_ chapters: [ChapterMarker]) -> [AVNavigationMarkersGroup] {
+        guard !chapters.isEmpty else { return [] }
+        let markers = chapters.map { chapter in
+            let title = AVMutableMetadataItem()
+            title.identifier = .commonIdentifierTitle
+            title.value = chapter.title as NSString
+            title.extendedLanguageTag = "und"
+            let range = CMTimeRange(start: CMTime(value: CMTimeValue(chapter.startMs), timescale: 1000),
+                                    duration: CMTime(value: CMTimeValue(chapter.durationMs), timescale: 1000))
+            return AVTimedMetadataGroup(items: [title], timeRange: range)
+        }
+        return [AVNavigationMarkersGroup(title: nil, timedNavigationMarkers: markers)]
+    }
+    #endif
 
     /// The picture's type for AVKit, from its first bytes: JPEG or PNG; nil for another.
     nonisolated static func imageType(_ data: Data) -> String? {

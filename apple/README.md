@@ -140,6 +140,14 @@ time where there is no tile; VoiceOver hears the name after the time. The
 model (`Chapter`) is in `WMMModel` for Apple TV as well. The fake player has
 none unless `-fakesChapters` is given (`unnamed` for marks alone, `long` for a
 name cut short), so its screenshots stay as they were.
+Apple TV hands the same chapters to AVKit as the item's untitled first group of
+navigation markers (`chapterMarkers` in `WMMPlayback`, put on the item by
+`PlayerCore`): its Chapters tab comes first in the info panel, an unnamed
+chapter is listed by where it starts in the file ("12:40"), and a file without
+chapters has no tab. In an event session, which starts part way into the
+file, the markers are on the session's clock. The fake player has no
+`AVPlayerItem`, so the tab shows only against a server (Simulators in
+`AGENTS.md`).
 `-playerPanel episodes|audio|subtitles|quality` opens that panel beside the
 picture, or its tab under the fold, on the iPhone Duo's inner screen.
 `-fakesNextUp` puts the fakes' server at API level 40: Continue watching

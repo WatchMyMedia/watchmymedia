@@ -776,6 +776,15 @@ didn't start.
   main thread's time; 15 to 60 ms for a move on Home), log
   `UIFocusSystem.didUpdateNotification`, and run `sample <pid> 2 1` on the
   app across the press: the simulator's app is a process on this Mac.
+- The fake player has no `AVPlayerItem`, so AVKit's Chapters tab (README,
+  the chapters paragraph) shows only against a server. Make a file with
+  chapters with ffmpeg (an `;FFMETADATA1` file of `[CHAPTER]`s as an input,
+  with `-map_chapters` naming that input's index) in a throwaway server's
+  library, sign in to it by address on your own simulator, and launch with
+  `-open watchmymedia://play/<file id>`; Down opens the tabs. AVKit draws
+  each chapter's picture itself (markers take a title and a description,
+  nothing more), and on tvOS 27.2 it sometimes repeated one chapter's
+  picture for the next.
 - XCUITest's Siri Remote has no touch-surface swipe, and Right while paused
   skips 10 s, so AVKit's own scrubbing (and the thumbnails it draws from an
   I-frame playlist) can't be driven from a test; check it by hand.
