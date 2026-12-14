@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Action } from '../../app/keys'
-import { areaOf, backAction, overlayOf, RELEASE_AFTER_MS, routeKey, SeekHold, seekKey, type KeyContext, type Overlay } from './keys'
+import { areaOf, backAction, overlayOf, questionBeside, RELEASE_AFTER_MS, routeKey, SCENE_ICON_ID, SeekHold, seekKey, type KeyContext, type Overlay } from './keys'
 
 const base = { adminStop: undefined, phase: 'playing' as const, askStillWatching: false, next: undefined }
 const card = { episode: { fileId: 2, episodeId: 20, showId: 3, showTitle: 'Harbor Lights', seasonNumber: 3, episodeNumber: 8, title: 'Ebb' }, heading: 'S03 E08 · Ebb' }
@@ -83,18 +83,22 @@ describe('the remote', () => {
     expect(areaOf('audio')).toBe('buttons')
     expect(areaOf('back')).toBe('buttons')
     expect(areaOf('scene/who')).toBe('questions')
+    expect(areaOf(SCENE_ICON_ID)).toBe('icon')
   })
 
-  it('goes up from the controls to the questions about the scene where they are drawn, along them, and back down', () => {
+  it('brings the questions about the scene out of their icon from the controls, along them, and folds them back', () => {
     const q = { questions: true }
-    expect(kind('up', at('none', { area: 'buttons', ...q }))).toBe('toQuestions')
-    expect(kind('up', at('none', { area: 'scrubber', ...q }))).toBe('toQuestions')
-    // Without them, ▲ stays where it is, as before.
+    // ▲ from the bar, the buttons or Skip brings them out and lands on one; the icon is never a stop.
+    expect(routeKey('up', at('none', { area: 'buttons', ...q }))).toEqual({ kind: 'toQuestions' })
+    expect(routeKey('up', at('none', { area: 'scrubber', ...q }))).toEqual({ kind: 'toQuestions' })
+    expect(routeKey('up', at('none', { area: 'skip', ...q }))).toEqual({ kind: 'toQuestions' })
+    // Without them, ▲ stays where it is, as before; from Skip it moves by position.
     expect(kind('up', at('none', { area: 'buttons' }))).toBe('swallow')
     expect(kind('up', at('none', { area: 'scrubber' }))).toBe('swallow')
-    // In the row: ◀ ▶ move along it, OK asks, ▼ goes back down, ▲ stops.
-    expect(kind('left', at('none', { area: 'questions', ...q }))).toBe('pass')
-    expect(kind('right', at('none', { area: 'questions', ...q }))).toBe('pass')
+    expect(kind('up', at('none', { area: 'skip' }))).toBe('pass')
+    // Out: ◀ ▶ move along them in order, OK asks, ▼ folds them, ▲ stops.
+    expect(routeKey('left', at('none', { area: 'questions', ...q }))).toEqual({ kind: 'along', direction: -1 })
+    expect(routeKey('right', at('none', { area: 'questions', ...q }))).toEqual({ kind: 'along', direction: 1 })
     expect(kind('ok', at('none', { area: 'questions', ...q }))).toBe('pass')
     expect(kind('down', at('none', { area: 'questions', ...q }))).toBe('toControls')
     expect(kind('up', at('none', { area: 'questions', ...q }))).toBe('swallow')
@@ -105,9 +109,75 @@ describe('the remote', () => {
     expect(kind('up', at('panel', { area: 'questions', ...q }))).toBe('pass')
   })
 
-  it('hides the controls on Return from the questions, as from any button', () => {
+  it('from the icon, where LG’s pointer left focus: any arrow but ▼ goes to the first question, ▼ folds, OK presses it', () => {
+    const q = { questions: true, area: 'icon' as const }
+    for (const action of ['up', 'left', 'right'] as const) expect(routeKey(action, at('none', q))).toEqual({ kind: 'toQuestions', first: true })
+    expect(kind('down', at('none', q))).toBe('toControls')
+    expect(kind('ok', at('none', q))).toBe('pass')
+    expect(backAction('none', true, false, 'icon')).toBe('fold')
+  })
+
+  it('moves along the questions in order and stops at either end, never reaching the icon', () => {
+    const ids = ['scene/who', 'scene/happened', 'scene/missed']
+    expect(questionBeside(ids, 'scene/who', 1)).toBe('scene/happened')
+    expect(questionBeside(ids, 'scene/missed', -1)).toBe('scene/happened')
+    expect(questionBeside(ids, 'scene/who', -1)).toBeUndefined()
+    expect(questionBeside(ids, 'scene/missed', 1)).toBeUndefined()
+    expect(questionBeside(ids, SCENE_ICON_ID, 1)).toBeUndefined()
+    expect(questionBeside(ids, undefined, 1)).toBeUndefined()
+  })
+
+  it('folds the questions on Return from one, back to the controls; Return from a button still hides the controls', () => {
+    expect(backAction('none', true, false, 'questions')).toBe('fold')
+    expect(backAction('none', true, false, 'buttons')).toBe('hideControls')
     expect(backAction('none', true, false)).toBe('hideControls')
-    expect(backAction('panel', true, false)).toBe('closePanel')
+    expect(backAction('panel', true, false, 'questions')).toBe('closePanel')
+    expect(backAction('none', true, true, 'questions')).toBe('cancelScrub')
+  })
+})
+
+describe('presses to ask each question', () => {
+  // The remote as the player answers it, from Play/Pause: what each key does to where focus is,
+  // until OK on a question asks it. The questions start folded into their icon.
+  const IDS = ['scene/who', 'scene/happened', 'scene/missed']
+  function presses(keys: readonly Action[], start: { controls: boolean; focus: string; asked?: string }) {
+    let { controls, focus } = start
+    let out = false
+    for (const [n, key] of keys.entries()) {
+      const area = controls ? areaOf(focus) : 'root'
+      const action = routeKey(key, { overlay: 'none', controls, area, hasNext: false, hasPrevious: false, questions: true })
+      switch (action.kind) {
+        case 'show': controls = true; break
+        case 'toQuestions': out = true; focus = action.first ? IDS[0] : start.asked ?? IDS[0]; break
+        case 'along': focus = questionBeside(IDS, focus, action.direction) ?? focus; break
+        case 'toControls': out = false; focus = 'playPause'; break
+        case 'pass': if (key === 'ok' && out && IDS.includes(focus)) return { asked: focus, presses: n + 1 }; break
+      }
+    }
+    return { asked: undefined, presses: keys.length }
+  }
+  const showing = { controls: true, focus: 'playPause' }
+  const hidden = { controls: false, focus: 'playPause' }
+
+  it('costs what the row of three did, with the controls showing: 2, 3 and 4', () => {
+    expect(presses(['up', 'ok'], showing)).toEqual({ asked: 'scene/who', presses: 2 })
+    expect(presses(['up', 'right', 'ok'], showing)).toEqual({ asked: 'scene/happened', presses: 3 })
+    expect(presses(['up', 'right', 'right', 'ok'], showing)).toEqual({ asked: 'scene/missed', presses: 4 })
+  })
+
+  it('and one more each with the controls hidden, the first ▲ bringing them back: 3, 4 and 5', () => {
+    expect(presses(['up', 'up', 'ok'], hidden)).toEqual({ asked: 'scene/who', presses: 3 })
+    expect(presses(['up', 'up', 'right', 'ok'], hidden)).toEqual({ asked: 'scene/happened', presses: 4 })
+    expect(presses(['up', 'up', 'right', 'right', 'ok'], hidden)).toEqual({ asked: 'scene/missed', presses: 5 })
+  })
+
+  it('lands on the question asked last, so asking it again is ▲ and OK', () => {
+    expect(presses(['up', 'ok'], { ...showing, asked: 'scene/missed' })).toEqual({ asked: 'scene/missed', presses: 2 })
+  })
+
+  it('never stops on the icon: ◀ on the first question stays, ▶ on the last stays', () => {
+    expect(presses(['up', 'left', 'ok'], showing)).toEqual({ asked: 'scene/who', presses: 3 })
+    expect(presses(['up', 'right', 'right', 'right', 'ok'], showing)).toEqual({ asked: 'scene/missed', presses: 5 })
   })
 })
 

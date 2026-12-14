@@ -119,6 +119,28 @@ the user asks in this conversation; see Authority in the root file.
   show's line is its one episode, the first to the last listed ("S3 E7 to
   E9"), or "From S3 E1" when more arrived than the feed lists, as on
   Android and Apple.
+- **Web Push** (API level 45) brings new episodes to a browser with no tab
+  open: Settings › You › Notifications' Even when WatchMyMedia is closed,
+  off until turned on in each browser, and the list of the person's
+  browsers with Remove. The server sends the push; `public/reminders-sw.js`
+  shows it with the payload's `tag`, the one an open tab gives the same
+  show's notice, so one replaces the other, and opens its `path`. A type
+  the worker doesn't know is left alone. The words, the row's states and
+  the steps that turn it on and off are `src/lib/webPush.ts`, with the
+  browser and the server passed in so tests stand in for both; the hook is
+  `src/components/useWebPush.ts`. A subscription made with another key
+  (the server was restored from a backup) is ended before subscribing
+  again, or the browser refuses, and one made for a refused request is
+  ended again. Safari on an iPhone or iPad has push only in a web app on
+  the Home Screen, so a tab there says how to add one. The built-in
+  browser blocks notifications, so it can't subscribe: to check the
+  states there, stand in for `Notification.permission`,
+  `Notification.requestPermission` and `PushManager.prototype` on the page,
+  then open Settings through the app's links. The server takes a stand-in
+  subscription with real P-256 keys (`crypto.subtle`) at a push service's
+  address on the internet; it refuses one in the home network (422) and
+  one it can't resolve (503). A real push needs a real browser and its
+  maker's push service.
 - **Subtitles** are drawn by the player, not the browser: the active text
   track's WebVTT (an ASS track asks for `.vtt`) is read through
   `src/lib/play/cues.ts`, which the Cast receiver (`receiver/cues.ts`) and
@@ -131,6 +153,16 @@ the user asks in this conversation; see Authority in the root file.
   second after the last press, Reset, Save for everyone) are
   `src/lib/play/subtitleTiming.ts`; the sound settings' words and patch are
   `src/lib/sound.ts`. All of them need API level 35.
+- **Chapters** (API level 45) are the decision's `chapters`: the seek
+  bar's notches, the chapter's name in the seek preview and in the
+  slider's words, and the named ones in the media session's
+  `chapterInfo`, all from `src/lib/play/chapters.ts`. The player leaves
+  them off recordings, as it does the segments. The server reads them from the probe it stored when it last read
+  the file, so to check them on a throwaway server, write chapters into a
+  scratch file (`ffmpeg -i in.mp4 -i meta.txt -map 0 -map_chapters 1 -c
+  copy`, with an `;FFMETADATA1` file of `[CHAPTER]` blocks) and scan its
+  library again. The file's seek thumbnails are made again afterwards, in
+  the background.
 - **YouTube trailers** (`src/pages/Trailer.tsx`) are the
   app's one outside frame: a plain `<iframe>` of `www.youtube-nocookie.com`,
   never YouTube's IFrame API script, and nothing drawn over it. Keep its
@@ -393,7 +425,19 @@ the user asks in this conversation; see Authority in the root file.
   event, a reconnect or a second visit never asks again. A question in the
   player is kept per moment (`SCENE_MOMENT_MS`, three seconds) for half an
   hour after its sheet closes (`SCENE_KEPT_MS`); `sceneAskCount` asks anew
-  only on Ask again or after a try that failed. `ai.changed` also
+  only on Ask again or after a try that failed. The player's questions
+  fold into one icon, the first of its round buttons at the top right
+  (`SceneIcon`): the pointer resting on it, or focus arriving with Tab,
+  opens it, and focus handed back to it (after an answer) never does.
+  Its panel holds the questions and the field, which are stops of its
+  own (`tabIndex={-1}`, Down and Up), so Tab from the icon goes on to
+  Cast; a finger pressed on it can slide to a question and lift to ask.
+  Those rules and the press counts are `src/lib/ai/askPanel.ts`. The
+  built-in browser's clicks are mouse events even at phone size: check
+  the slide on a phone, or by sending `pointerType: 'touch'` pointer
+  events to the icon, which holds a finger's pointer. To count keys from
+  a fresh page there, click the picture first: `blur()` leaves Tab
+  starting from the control that had focus. `ai.changed` also
   reads the auth status again; `match.run.changed`, `recap.changed` and
   `tonight.changed` are in the event table, and a watch change
   (`watch.changed`, or a mark made here) reads the recaps again, since a
@@ -433,6 +477,22 @@ the user asks in this conversation; see Authority in the root file.
   and keeps CAF's text tracks off, so a sender's `subtitleTiming` moves
   them at once and LOAD's `subtitleSize` sizes them; a `sound` command
   decides again at the position, as a quality change does.
+- Cast's own controls (Google Home, a Nest Hub, the Cast SDK's, voice) reach
+  the receiver as CAF messages, not ours. `EDIT_TRACKS_INFO` and
+  `EDIT_AUDIO_TRACKS` are read into the same choices as a sender's
+  `subtitle` and `audio` commands (`receiver/tracks.ts`) and never reach
+  CAF's handling, and media status reports the drawn subtitle as the active
+  track. Cast's queue holds the next episode as a list to show, with no
+  token or `customData`: the LOAD and PRELOAD interceptors refuse Cast's own
+  load of it, and Next (`QUEUE_UPDATE` with a jump, which Google's documents
+  say `QUEUE_NEXT` arrives as) goes to `advance`, so the countdown, Autoplay
+  next episode and Still watching decide.
+- `main.ts` runs at module load. `receiver/main.test.ts` loads it fresh for
+  each test against `receiver/fakeCast.ts`, a stand-in for CAF written from
+  Google's documents, with a stand-in server behind `fetch`: send messages
+  through its interceptors, fire its events, end the media and read the
+  queue. Extend the fake for a new interceptor rather than restructuring
+  `main.ts`; what the fake does is not proof of what a device does.
 - CAF keeps one Shaka player across loads, so Shaka settings carry over:
   the playback-info handler sets `abr` and `restrictions` on every load (a
   family's caps left behind made the next single output fail with Shaka

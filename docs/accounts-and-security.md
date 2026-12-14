@@ -346,8 +346,13 @@ between.
   asks for it, and keeps the private half in its database with its other keys. Backups
   leave the key and the browsers' subscriptions out, so after a restore people turn
   notifications on again in each browser.
+- **Where it is turned on**: in the web app, Settings › You › Notifications › *Even when
+  WatchMyMedia is closed*, in each browser. The same page lists the browsers it is on in,
+  with when each was turned on and last sent a notification, and *Remove* turns it off in
+  any of them.
 - Browsers offer notifications only to a page opened over HTTPS (or on `localhost`), and
-  Safari on iPhone and iPad only to a web app added to the Home Screen.
+  Safari on iPhone and iPad only to a web app added to the Home Screen; on an iPhone or
+  iPad in a browser tab, the page says how to add it.
 
 ## Apps and playback
 

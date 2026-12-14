@@ -310,6 +310,28 @@ Lint warnings that were already on `main` are not yours to fix in passing.
   and no percentage is known, so a test of the indeterminate bar gives it
   both (`LiveDownloadNotificationTest`), and Robolectric reads the style back
   through `Notification.Builder.recoverBuilder`.
+- **The home screen widget.** The Continue watching widget's state
+  (`app/src/main/kotlin/media/watchmy/client/widget/`) holds what it draws
+  and nothing else: no token, no server's address, and nothing outside the
+  continue-widget folder of the app's no-backup storage.
+  Anything added to it keeps to that, and to the account it was made for:
+  a sign-out clears it before it draws Sign in. Its titles come from
+  Home's merge, so a change to how Home joins servers' Continue watching
+  changes the widget too. Glance draws through RemoteViews: pictures go in
+  as small software bitmaps (a hardware one can't be sent), and a tap is
+  an activity intent with a `watchmymedia://` link, never a callback that
+  needs the process alive. Three things a Pixel emulator showed:
+  - A Glance session stays open for a while after it draws, and
+    `updateAll` then only composes it again: state read in `provideGlance`
+    before `provideContent` stayed stale, and a sign-in right after a draw
+    left the widget asking to sign in. The composition reloads when the
+    store's `version` moves.
+  - Under `SizeMode.Responsive`, `LocalSize` is the matching size from the
+    set, not the widget's: the picture came out 86 dp wide in a 172 dp
+    cell. The widget uses `SizeMode.Exact`.
+  - The size the launcher reports was about 9 dp taller than the widget
+    it drew, and a picture sized from it pushed the text under it off the
+    foot. Size by weight (`defaultWeight()`), not from `LocalSize`'s height.
 - **Start-up work.** `WatchMyMediaApp.onCreate` runs for every process
   start: a reminder's alarm, the download service and WorkManager jobs
   start the process too. Work only someone using the app needs waits for
@@ -374,6 +396,16 @@ Lint warnings that were already on `main` are not yours to fix in passing.
   row with an `enter` card (`CardRow`) takes the remembered card as its way
   in when it is composed again
   (`tv/src/main/kotlin/media/watchmy/client/tv/detail/RelatedRows.kt`).
+- **Foldables.** The phone players lay out by the window's posture and size
+  (`Tabletop.kt`, README "A foldable half open on a table"), never by the
+  orientation they requested, and request none while any fold is half open:
+  a landscape lock on a flip phone puts its fold down the middle of the
+  window, where no tabletop layout can follow. Keep the picture in one place
+  in the composition across layouts, as both players do, so a fold doesn't
+  make its surface again. In tests, stand in a posture with `LocalPosture`;
+  a new one is composed only at the next idle, so call `waitForIdle()`
+  before advancing the clock past `FOLD_SETTLE_MS`, or the hold that keeps a
+  fold that went away hasn't started yet.
 - **Pointer remotes on the TV.** Hover is drawn by `FocusableBox` alone,
   through `PointerUse` (README, "Pointer remotes"); a focus look drawn any
   other way stays on while the pointer is in use. Something composed but
@@ -436,6 +468,20 @@ didn't start.
   accelerated, so read where the cursor went from the last `HOVER_MOVE` in
   `dumpsys input` and correct from there. `adb shell input mouse scroll x
   y --axis VSCROLL,-1` sends a wheel notch alone.
+- Foldables: `-d pixel_9_pro_fold` (a book) and `-d "6.7in Foldable"` (a
+  flip) on the `android-35` image. Fold, unfold and turn from the emulator
+  console (`adb -s emulator-56NN emu fold`, `unfold`, `rotate`) and half
+  open a hinge with `adb emu sensor set hinge-angle0 90`; the posture can
+  take seconds to reach the app (`adb shell dumpsys window` names it).
+  The flip profile (`android-35` and `android-37.0` alike) tells apps its
+  fold is flat at every hinge angle: say half open through the setting the
+  window extensions read, `adb shell settings put global display_features
+  "hinge-[0,1318,1080,1319]-half-opened"` (`-flat` to lay it flat again).
+  It also ignores orientation requests, which a flip's sub-600 dp screen
+  honours (`wm set-ignore-orientation-request false`), and half opening
+  turns that back on and can leave an app in its old landscape letterbox,
+  whatever it asks for, until it restarts. Half open it before opening
+  the player.
 - Answer system dialogs (a permission) with the D-pad on a TV emulator: a
   tap puts it in touch mode, and the screen under the dialog then shows no
   focus until the next D-pad key.

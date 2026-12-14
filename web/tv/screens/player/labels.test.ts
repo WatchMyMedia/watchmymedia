@@ -4,6 +4,7 @@ import {
   adBreaksWords, audioDetail, otherVersion, audioLine, creditsLine, episodeCode, episodeLine, episodesOkHint, nextButton, nextFill, nextKicker, nextLine, nextTitle, qualityDetail, qualityRows,
   qualitySentence, recordingLabel, recordingLine, startingWords, streamDetails, subtitleDetail, subtitleLine, subtitlePanel, timeWords, tracksDetail, type SubtitleChoices,
 } from './labels'
+import { CHAPTER_START, chapterPlayHint, KEEP_HOLDING, positionText } from './labels'
 
 const QUALITY_OPTIONS = [
   { id: 'auto', label: 'Automatic' }, { id: 'original', label: 'Original quality' }, { id: '2160', label: '4K · 20 Mbps' }, { id: '1080', label: '1080p · 8 Mbps' },
@@ -188,5 +189,19 @@ describe('when it can’t play', () => {
     expect(otherVersion([{ id: 1 }, { id: 5 }], 1)).toEqual({ fileId: 5, label: 'other' })
     expect(otherVersion([{ id: 1 }], 1)).toBeUndefined()
     expect(otherVersion(undefined, 1)).toBeUndefined()
+  })
+})
+
+describe('chapters’ words', () => {
+  it('say where OK plays from at a chapter’s start, named or not', () => {
+    expect(chapterPlayHint('Below deck')).toBe('Play from the start of Below deck')
+    expect(chapterPlayHint(undefined)).toBe('Play from the chapter’s start')
+    expect([CHAPTER_START, KEEP_HOLDING]).toEqual(['Chapter start', 'Keep holding to go on'])
+  })
+
+  it('give the bar’s value with the chapter there, as a screen reader says it', () => {
+    expect(positionText(1_082_000, 2_822_000)).toBe('18:02 of 47:02')
+    expect(positionText(1_082_000, 2_822_000, { index: 4, count: 9, startMs: 960_000, endMs: 1_420_000, name: 'The lighthouse' })).toBe('18:02 of 47:02, chapter 5 of 9, The lighthouse')
+    expect(positionText(1_082_000, 2_822_000, { index: 4, count: 9, startMs: 960_000, endMs: 1_420_000 })).toBe('18:02 of 47:02, chapter 5 of 9')
   })
 })

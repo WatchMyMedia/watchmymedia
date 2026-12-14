@@ -45,12 +45,24 @@
 .pl-scrub__gap { background: rgba(255, 182, 18, .45); }
 .pl-scrub__track > .pl-scrub__thumb { top: -.75rem; width: 2.25rem; height: 2.25rem; margin-left: -1.125rem; border-radius: 50%; background: var(--accent); border: .25rem solid var(--ground); transition: transform var(--focus-time) ease-out; }
 .pl-scrub__track--on > .pl-scrub__thumb { transform: scale(1.2); box-shadow: 0 0 0 var(--focus-width) var(--accent), var(--focus-shadow); }
+/* A file's chapters: a mark at each start, and while seeking or pointing the chapter there lit, with what has played of it in gold. */
+.pl-scrub__track > .pl-scrub__mark { top: -.1875rem; bottom: -.1875rem; height: auto; width: .3125rem; margin-left: -.125rem; background: var(--ground); }
+.pl-scrub__track > .pl-scrub__chapter { top: -.3125rem; bottom: -.3125rem; height: auto; border-radius: .3125rem; background: rgba(255, 255, 255, .4); overflow: hidden; }
+.pl-scrub__chapter > b { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); }
+/* With LG's pointer showing, the bar is taller, to point at. */
+.tv-pointer .pl-scrub__track { height: 1.25rem; border-radius: .625rem; }
+.tv-pointer .pl-scrub__track > .pl-scrub__thumb { top: -.5rem; }
 
 /* Seeking: the picture with a gold edge and the time you would land on, above the target. */
 .pl-seek { position: absolute; bottom: 5.25rem; left: clamp(0rem, calc(var(--at) - 11.5rem), calc(100% - 23rem)); width: 23rem; display: flex; flex-direction: column; align-items: center; gap: .75rem; pointer-events: none; }
 .pl-seek--bare { left: clamp(0rem, calc(var(--at) - 5rem), calc(100% - 10rem)); width: 10rem; }
 .pl-seek__frame { width: 23rem; border-radius: var(--radius); border: .1875rem solid var(--accent); background-color: var(--surface-2); background-repeat: no-repeat; box-shadow: var(--focus-shadow); }
 .pl-seek__when { font-size: var(--t-head); font-weight: 600; font-variant-numeric: tabular-nums; text-shadow: 0 .125rem .75rem rgba(0, 0, 0, .8); }
+.pl-seek--chapters { width: 30rem; }
+.pl-seek__chapter { display: block; max-width: 100%; box-sizing: border-box; padding: .375rem 1rem; border-radius: .625rem; background: rgba(0, 0, 0, .8); font-size: 1.75rem; font-weight: 600; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-seek__line { display: flex; align-items: center; justify-content: center; gap: .875rem; width: 23rem; }
+.pl-seek--bare .pl-seek__line { width: auto; }
+.pl-seek__step--chapter { color: var(--accent); border-color: var(--accent); }
 .pl-hints { display: flex; align-items: center; gap: 2.25rem; margin-top: 1.875rem; font-size: var(--t-small); color: var(--muted); white-space: nowrap; }
 .pl-hints > span { display: inline-flex; align-items: center; gap: .75rem; }
 

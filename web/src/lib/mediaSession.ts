@@ -11,7 +11,9 @@ import { episodeLine, panelPicture } from './liveGuide'
 
 /** A picture the system may draw, at a server address (same origin, so the session's cookie goes with it). */
 export type Artwork = { src: string; sizes?: string }
-export type NowPlaying = { title: string; artist?: string; album?: string; artwork: Artwork[] }
+/** A chapter as the system names it, from its start in seconds. */
+export type SessionChapter = { title: string; startTime: number }
+export type NowPlaying = { title: string; artist?: string; album?: string; artwork: Artwork[]; chapters?: SessionChapter[] }
 export type SessionAction = 'play' | 'pause' | 'seekbackward' | 'seekforward' | 'seekto' | 'previoustrack' | 'nexttrack' | 'enterpictureinpicture'
 export const SESSION_ACTIONS: readonly SessionAction[] = ['play', 'pause', 'seekbackward', 'seekforward', 'seekto', 'previoustrack', 'nexttrack', 'enterpictureinpicture']
 export type ActionDetails = { seekOffset?: number; seekTime?: number; fastSeek?: boolean }
@@ -35,13 +37,14 @@ export function posterArtwork(path: string | undefined): Artwork[] {
  * A film play as the player's own bar names it: the heading ("S3 E7 · The
  * Long Dark", or a movie's title) over its kicker (the show). The first
  * poster given is its picture: the season's, else the show's, for an
- * episode. Nothing until there is a title.
+ * episode. Nothing until there is a title. The file's named chapters go
+ * with it, for a browser that lists them in its controls.
  */
-export function filmNowPlaying(o: { heading: string; kicker?: string; posters: readonly (string | undefined)[] }): NowPlaying | undefined {
+export function filmNowPlaying(o: { heading: string; kicker?: string; posters: readonly (string | undefined)[]; chapters?: SessionChapter[] }): NowPlaying | undefined {
   const title = o.heading.trim()
   if (!title) return undefined
   const artist = o.kicker?.trim()
-  return { title, ...(artist ? { artist } : {}), artwork: posterArtwork(o.posters.find((p) => !!p)) }
+  return { title, ...(artist ? { artist } : {}), artwork: posterArtwork(o.posters.find((p) => !!p)), ...(o.chapters?.length ? { chapters: o.chapters } : {}) }
 }
 
 /**
@@ -97,9 +100,12 @@ export function browserSession(): SessionLike | undefined {
   return navigator.mediaSession as unknown as SessionLike
 }
 
+// Chrome lists chapters in its media controls (`chapterInfo`); a browser
+// that doesn't know the field ignores it.
 function browserMetadata(now: NowPlaying): unknown {
   if (typeof MediaMetadata !== 'function') return null
-  return new MediaMetadata({ title: now.title, artist: now.artist ?? '', album: now.album ?? '', artwork: now.artwork })
+  const init = { title: now.title, artist: now.artist ?? '', album: now.album ?? '', artwork: now.artwork, ...(now.chapters ? { chapterInfo: now.chapters } : {}) }
+  return new MediaMetadata(init as MediaMetadataInit)
 }
 
 // The feed that wrote last to each session, so a player leaving clears only what it set.

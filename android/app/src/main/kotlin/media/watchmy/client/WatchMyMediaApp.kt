@@ -59,6 +59,13 @@ import media.watchmy.client.core.playback.watchnext.WatchNextArtSource
 import okhttp3.OkHttpClient
 import androidx.work.Configuration as WorkConfiguration
 import java.time.Instant
+import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import media.watchmy.client.widget.ContinueWidgetRefresh
+import media.watchmy.client.widget.continueWidgetRefresh
 
 class WatchMyMediaApp : Application(), SingletonImageLoader.Factory, OfflineDownloads.Host, WorkConfiguration.Provider, WatchNextArtSource {
     /** True on Android TV and Google TV (the TV UI), false on phones and tablets. */
@@ -111,6 +118,9 @@ class WatchMyMediaApp : Application(), SingletonImageLoader.Factory, OfflineDown
     /** The process's first ON_START, when what only someone using the app needs starts. */
     private val firstForeground by lazy { FirstForeground(ProcessLifecycleOwner.get().lifecycle) }
 
+    /** The Continue watching widget's refresh, on phones and tablets (the fakes too); null on TVs, which have no widgets. */
+    private var continueWidget: ContinueWidgetRefresh? = null
+
     /** Downloads to watch offline, on phones and tablets with the real data layer; null on TVs and the fakes. */
     override var offlineDownloads: OfflineDownloads? = null
         private set
@@ -122,6 +132,32 @@ class WatchMyMediaApp : Application(), SingletonImageLoader.Factory, OfflineDown
             signedIn = false, tv = isTv, seerr = BuildConfig.FAKE_SEERR, offline = BuildConfig.FAKE_OFFLINE, cast = BuildConfig.FAKE_CAST,
             ai = media.watchmy.client.model.AiState.entries.firstOrNull { it.wire == BuildConfig.FAKE_AI && BuildConfig.FAKE_AI.isNotEmpty() },
         ) else realServices()
+        if (!isTv) followContinueWidget()
+    }
+
+    /**
+     * The Continue watching widget follows who is signed in where: a
+     * sign-out clears it at once, and a sign-in, a switch or a sign-out on
+     * another server fills it again. Leaving the app fills it too, so what
+     * was just watched is there. Each refresh does nothing while no widget
+     * is placed.
+     */
+    private fun followContinueWidget() {
+        val refresh = continueWidgetRefresh(this) { services }.also { continueWidget = it }
+        val signedIn = services.servers.saved.map { saved -> saved.filter { it.signedIn }.map { it.server.id }.toSet() }
+        val session = combine(services.auth.user, services.servers.current, signedIn) { user, current, ids -> Triple(user?.id, current?.server?.id, ids) }
+            .distinctUntilChanged()
+        appScope.launch(Dispatchers.IO) {
+            session.drop(1).collectLatest { (user, _, _) -> if (user == null) refresh.signedOut() else refresh.refresh() }
+        }
+        ProcessLifecycleOwner.get().lifecycle.addObserver(LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) appScope.launch(Dispatchers.IO) { refresh.refresh() }
+        })
+    }
+
+    /** One refresh of the Continue watching widget, from its work (ContinueWidgetWorker). */
+    suspend fun refreshContinueWidget() {
+        continueWidget?.refresh()
     }
 
     /**

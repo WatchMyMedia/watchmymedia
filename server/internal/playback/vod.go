@@ -118,7 +118,16 @@ type VODOptions struct {
 	// AudioChannels and AudioLanguage (BCP 47) describe that rendition.
 	AudioChannels int
 	AudioLanguage string
-	Subtitles     []VODSubtitle
+	// DeclaredAudio, for Apple's players (master.go), names the audio's
+	// language in the master: muxed audio is declared as an AUDIO
+	// rendition with no URI, and a separate rendition without its own
+	// AudioLanguage takes this one. "" declares nothing, as before; pass
+	// UndeterminedLanguage when the language is not known.
+	DeclaredAudio string
+	// NoClosedCaptions writes CLOSED-CAPTIONS=NONE on the variant, so
+	// Apple's players invent no closed-caption track.
+	NoClosedCaptions bool
+	Subtitles        []VODSubtitle
 	// Subtitle returns a subtitle track as WebVTT in file time.
 	Subtitle func(ctx context.Context, id string) ([]byte, error)
 	// SubtitleWindow, when set, serves a segment of a track without waiting
@@ -1828,13 +1837,15 @@ func (v *vodState) Master() []byte {
 	}
 	if v.opts.SeparateAudio {
 		b.WriteString(`#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="Audio"`)
-		if v.opts.AudioLanguage != "" {
-			fmt.Fprintf(&b, ",LANGUAGE=%q", v.opts.AudioLanguage)
+		if lang := cmp.Or(v.opts.AudioLanguage, v.opts.DeclaredAudio); lang != "" {
+			fmt.Fprintf(&b, ",LANGUAGE=%q", lang)
 		}
 		if v.opts.AudioChannels > 0 {
 			fmt.Fprintf(&b, ",CHANNELS=\"%d\"", v.opts.AudioChannels)
 		}
 		fmt.Fprintf(&b, ",DEFAULT=YES,AUTOSELECT=YES,URI=%q\n", VODAudio)
+	} else if v.opts.DeclaredAudio != "" {
+		writeDeclaredAudio(&b, v.opts.DeclaredAudio)
 	}
 	bw := v.opts.Bandwidth
 	if bw <= 0 {
@@ -1856,11 +1867,14 @@ func (v *vodState) Master() []byte {
 	if v.opts.VideoRange != "" {
 		fmt.Fprintf(&b, ",VIDEO-RANGE=%s", v.opts.VideoRange)
 	}
-	if v.opts.SeparateAudio {
+	if v.opts.SeparateAudio || v.opts.DeclaredAudio != "" {
 		b.WriteString(",AUDIO=\"audio\"")
 	}
 	if len(v.opts.Subtitles) > 0 {
 		b.WriteString(",SUBTITLES=\"subs\"")
+	}
+	if v.opts.NoClosedCaptions {
+		b.WriteString(",CLOSED-CAPTIONS=NONE")
 	}
 	b.WriteString("\n" + VODMedia + "\n")
 	if f := v.opts.IFrames; f != nil {
