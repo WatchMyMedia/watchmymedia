@@ -6,7 +6,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 
 /**
  * Which download's notification asks to be a Live Update, shown in the
@@ -63,6 +65,13 @@ internal class LiveUpdates(private val now: () -> Long = System::currentTimeMill
  * [onDismiss] says when the person swipes it away. Below Android 16, and
  * while there is no progress to show (waiting for Wi-Fi, removing), it is
  * [base] as Media3 made it.
+ *
+ * A Live Update goes on [RUNNING_CHANNEL], whose default importance puts it
+ * on the lock screen in full: the downloads channel is of low importance,
+ * and Android shows a low channel's notifications there as an icon at most.
+ * Everything else stays on the downloads channel. On a lock screen that
+ * hides what notifications say, the [publicVersion] shows instead: Media3's
+ * "Downloading" and how far it is, without the title.
  */
 internal fun liveDownloadNotification(context: Context, base: Notification, title: String?, promote: Boolean, onDismiss: PendingIntent?): Notification {
     if (Build.VERSION.SDK_INT < 36) return base
@@ -71,10 +80,11 @@ internal fun liveDownloadNotification(context: Context, base: Notification, titl
     if (max <= 0) return base
     val indeterminate = extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE)
     val percent = (extras.getInt(Notification.EXTRA_PROGRESS) * 100 / max).coerceIn(0, 100)
-    return NotificationCompat.Builder(context, base.channelId)
+    val channel = if (promote) RUNNING_CHANNEL.also { runningChannel(context) } else base.channelId
+    fun progress(text: String?) = NotificationCompat.Builder(context, channel)
         .setSmallIcon(R.drawable.ic_stat_download)
         .setContentTitle(extras.getCharSequence(Notification.EXTRA_TITLE))
-        .setContentText(title)
+        .setContentText(text)
         .setContentIntent(base.contentIntent)
         .setOngoing(true)
         .setShowWhen(false)
@@ -84,8 +94,37 @@ internal fun liveDownloadNotification(context: Context, base: Notification, titl
         .setRequestPromotedOngoing(promote)
         // At most seven characters show in the chip; without a percentage it shows the icon alone.
         .setShortCriticalText(if (promote && !indeterminate) "$percent%" else null)
+    return progress(title)
+        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+        .setPublicVersion(progress(if (indeterminate) null else "$percent%").build())
         .apply { if (promote) setDeleteIntent(onDismiss) }
         .build()
+}
+
+/**
+ * The channel of the download running as a Live Update, and of nothing
+ * else: of default importance, so the lock screen shows it in full, and
+ * made with no sound and no vibration. It is a channel of its own because
+ * an app can't raise the importance of a channel it has made, and because
+ * a default channel shows all it carries on the lock screen, where waiting
+ * for Wi-Fi, done and failed don't belong. Settings someone gave the
+ * downloads channel don't carry over to it.
+ */
+internal const val RUNNING_CHANNEL = "download-running"
+
+/** Makes [RUNNING_CHANNEL] if it isn't there yet; one made already keeps what the person set. */
+private fun runningChannel(context: Context) {
+    val manager = NotificationManagerCompat.from(context)
+    if (manager.getNotificationChannelCompat(RUNNING_CHANNEL) != null) return
+    manager.createNotificationChannel(
+        NotificationChannelCompat.Builder(RUNNING_CHANNEL, NotificationManagerCompat.IMPORTANCE_DEFAULT)
+            .setName(context.getString(R.string.download_running_channel))
+            .setDescription(context.getString(R.string.download_running_channel_description))
+            .setSound(null, null)
+            .setVibrationEnabled(false)
+            .setShowBadge(false)
+            .build(),
+    )
 }
 
 /** Hears that the person swiped a download's Live Update away ([LiveUpdates.dismissed]); not exported. */

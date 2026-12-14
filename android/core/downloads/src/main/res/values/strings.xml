@@ -3,4 +3,6 @@
     <!-- The notification channel for downloads, in the system's notification settings. -->
     <string name="downloads_channel">Downloads</string>
     <string name="downloads_channel_description">Movies and episodes downloading to watch offline</string>
+    <string name="download_running_channel">Download in progress</string>
+    <string name="download_running_channel_description">The download you just started, in the status bar and on the lock screen while it runs. Makes no sound.</string>
 </resources>
