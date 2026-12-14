@@ -1202,7 +1202,43 @@ offer none, so `GeneratedSubtitleTests` (`WMMPlaybackTests`) drives the
 choosing with the fake player; on a device running 27, check that the row
 shows, that cues come, and how far behind the speech. `-fakes
 -fakesGeneratedSubtitles` adds the row to the fake player, with its usual
-sample cues. Live TV's players have no subtitles list.
+sample cues. Live TV's iPhone and iPad player has its own list (next).
+
+### Live TV subtitles
+
+The iPhone and iPad Live TV player has a Subtitles button (`captions.bubble`,
+filled in gold while something shows) with a pull-down list: Off, Captions
+("From the broadcast") for each caption service the channel's item lists, and
+English (Generated) where the system offers it and the sound is English or
+undeclared. The rules are the Kit's, for Apple TV to build on:
+`LiveSubtitles` (`WMMModel`) words the list, its lines and the banner's line
+and decides what a choice shows on a channel; `LiveSubtitlesModel`
+(`WMMFeatures`, one per `LivePlayerModel`, so per visit to Live TV) keeps
+them on or off across changes of channel. While on, each channel shows the best
+it has (`LiveSubtitleChoice.best`: captions, else generated, else nothing), and
+after a change the banner says so in one line for six seconds when the kind
+shown changed. They start on when Starting subtitles is On or the device's
+Closed Captions + SDH is on (`LiveSubtitles.startOn`).
+
+`AVLiveMediaPlayer` finds the caption services among the item's legible
+options (closed-caption media type, ids `cc1`, `cc2`…) and the generated one as
+the file player does, selects the chosen one with a legible output that
+suppresses the system's drawing, and hands its cues to `SubtitleCuesView` at
+the person's Subtitle size. The engine gives the choice to the player a change
+loads behind the old picture, and reads its tracks only once its picture is on
+screen; the old channel's last line goes as the change starts. Only a player
+whose `LiveWatch` was given `closedCaptioning` (the iPhone and iPad app) asks
+for subtitles at all: until asked, the player leaves the item's legible
+selection alone, so Apple TV's player keeps the system's captions.
+
+Captions show only when the server's playlist declares them
+(`CLOSED-CAPTIONS` with an `INSTREAM-ID`, and the audio's `LANGUAGE`), and only
+where the conversion keeps them. The fakes declare them: on `-fakesLiveGuide`,
+7.1 sends no captions and speaks English (English (Generated) shows), 14.1
+sends none and speaks Spanish (nothing is offered), and every other channel
+sends captions. `-liveSubtitlesOn` (debug builds) starts as though Closed
+Captions + SDH were on, and `-liveChangeTo 7.1,14.1` changes to each channel in
+turn, ten seconds apart, to see the banner's line after each.
 
 ## A player that stops moving
 
