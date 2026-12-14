@@ -84,8 +84,12 @@ try {
   # 30 s; it has written its files by then. The same script then runs as the
   # runner's user. Removing the service and installing it again keeps the
   # account's SID, and with it the grants below.
-  $lines = @('@echo off', 'set OUT=%~1', 'mkdir "%OUT%" 2>nul', 'echo %DATE% %TIME%> "%OUT%\started.txt"',
-    'whoami /all > "%OUT%\whoami.txt" 2>&1', 'set > "%OUT%\environment.txt"')
+  # A service has no standard output: the service's command line sends
+  # the script's to a file (cmd.exe applies the redirection), and each line
+  # puts its redirection first, since "exit=0>>" would redirect handle 0.
+  $lines = @('@echo off', 'set OUT=%~1', 'mkdir "%OUT%" 2>nul', '>"%OUT%\started.txt" echo %DATE% %TIME%',
+    'whoami /all > "%OUT%\whoami.txt" 2>&1', 'set > "%OUT%\environment.txt"',
+    ('powershell.exe -NoProfile -NonInteractive -Command "$i = [Security.Principal.WindowsIdentity]::GetCurrent(); ''user '' + $i.Name; ''session '' + [Diagnostics.Process]::GetCurrentProcess().SessionId; $i.Groups | ForEach-Object { ''group '' + $_.Translate([Security.Principal.NTAccount]).Value }" > "%OUT%\groups.txt" 2>&1'))
   $checks = [ordered]@{
     'granted'  = "dir /b /s `"$granted`""
     'denied'   = "dir /b /s `"$denied`""
@@ -103,12 +107,12 @@ try {
   }
   foreach ($k in $checks.Keys) {
     $lines += "$($checks[$k]) > `"%OUT%\$k.txt`" 2>&1"
-    $lines += "echo exit=%ERRORLEVEL%>> `"%OUT%\$k.txt`""
+    $lines += ">>`"%OUT%\$k.txt`" echo exit=%ERRORLEVEL%"
   }
-  $lines += 'echo %DATE% %TIME%> "%OUT%\done.txt"'
+  $lines += '>"%OUT%\done.txt" echo %DATE% %TIME%'
   Set-Content -Encoding ascii "$probe\probe.cmd" $lines
 
-  & sc.exe create $name binPath= "C:\Windows\System32\cmd.exe /c $probe\probe.cmd $probe\service" obj= $account start= demand | Out-Null
+  & sc.exe create $name binPath= "C:\Windows\System32\cmd.exe /c $probe\probe.cmd $probe\service > $probe\service-output.txt 2>&1" obj= $account start= demand | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "sc create exited $LASTEXITCODE" }
   # The account exists now. Grant the library folders through the tray app's
   # own code; the probe folder by hand.
@@ -137,10 +141,12 @@ try {
     $code = { param($t) if ($t -match 'exit=(\d+)') { $Matches[1] } else { 'none' } }
     Note "  $k : service exit $(& $code $s), user exit $(& $code $u)"
   }
-  $who = Get-Content -Raw "$probe\service\whoami.txt" -ErrorAction SilentlyContinue
-  foreach ($group in 'BUILTIN\\Users', 'NT AUTHORITY\\Authenticated Users', 'NT AUTHORITY\\SERVICE', 'CONSOLE LOGON', 'NT AUTHORITY\\INTERACTIVE', 'Mandatory Label\\\w+ Mandatory Level') {
-    Note "  service token has $group : $([bool]($who -match $group))"
-  }
+  Copy-Item "$probe\service-output.txt" $evidence -ErrorAction SilentlyContinue
+  $who = Get-Content "$probe\service\groups.txt" -ErrorAction SilentlyContinue
+  Note "  service identity: $(($who | Where-Object { $_ -match '^(user|session) ' }) -join ', ')"
+  Note "  service groups: $(($who | Where-Object { $_ -match '^group ' } | ForEach-Object { $_.Substring(6) }) -join ', ')"
+  $integrity = Get-Content -Raw "$probe\service\whoami.txt" -ErrorAction SilentlyContinue
+  if ($integrity -match 'Mandatory Label\\(\w+) Mandatory Level') { Note "  service integrity: $($Matches[1])" }
   $profileLine = (Get-Content "$probe\service\environment.txt" -ErrorAction SilentlyContinue | Where-Object { $_ -match '^(USERPROFILE|TEMP|LOCALAPPDATA)=' }) -join '; '
   Note "  service environment: $profileLine"
 

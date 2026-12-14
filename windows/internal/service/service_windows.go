@@ -135,15 +135,18 @@ func accountSID() (*windows.SID, error) {
 }
 
 // protectDataDir gives the data folder its own permissions, inherited by
-// nothing above it: the service's account may change it, SYSTEM and
-// Administrators have full control, and no one else can read it (it holds
-// password hashes, sessions and API keys).
+// nothing above it: the service's account, SYSTEM and Administrators have
+// full control, and no one else can read it (it holds password hashes,
+// sessions and API keys). The account needs full control, not just modify:
+// the server gives the folders it keeps keys in (Plex grants, AI keys)
+// permissions of their own, which takes WRITE_DAC, and folders copied in
+// from a per-user install belong to Administrators, not to it.
 func protectDataDir(dir string) error {
 	sid, err := accountSID()
 	if err != nil {
 		return err
 	}
-	sd, err := windows.SecurityDescriptorFromString("D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;" + sid.String() + ")")
+	sd, err := windows.SecurityDescriptorFromString("D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;" + sid.String() + ")")
 	if err != nil {
 		return err
 	}

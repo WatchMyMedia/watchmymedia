@@ -21,7 +21,10 @@ This is a separate, pure-Go module. The server remains in `server/`.
   (`NT SERVICE\WatchMyMedia`), with data in `%ProgramData%\WatchMyMedia`. The
   server's handler is `server/cmd/server/service_windows.go`. `service-smoke.ps1`
   runs it on disposable hosted Windows only. Neither the installer nor the menu
-  offers it yet: their boards come first.
+  offers it yet: their boards come first. The account needs full control of its
+  data folder, not modify: the server sets its own permissions on the folders
+  that hold keys, and folders copied in by an administrator aren't the
+  account's (`plex: Access is denied.` at every start, 2026-12-14).
 
 Commands from the repository root: `make windows-app`, `make windows-installer`,
 `make windows-test`.
