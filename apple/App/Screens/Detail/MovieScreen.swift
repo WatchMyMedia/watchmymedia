@@ -76,6 +76,7 @@ private struct MovieView: View {
             TrailerPlayerScreen(model: player) { model.trailerPlayer = nil }
         }
         .task { await model.run() }
+        .indexesInSpotlight(model.movie.map(SpotlightSource.movie))
         // Offline, the page follows what is watched on the copy.
         .background { DownloadsChangeWatcher(downloads: services.downloads) { model.refreshOffline() } }
         .messageToast($model.message)
