@@ -16,9 +16,12 @@ import WMMUI
 /// the playing; ``TVPlayerModel`` decides what shows.
 ///
 /// With questions while watching on, Up (a click or a swipe) while nothing
-/// of the system's is up shows the questions about the moment along the
-/// top; asking pauses the picture and opens the answer at the side
-/// (``TVSceneQuestionRow``, ``TVSceneAnswer``).
+/// of the system's is up pulls the questions about the moment out of their
+/// sparkle along the top; asking pauses the picture and opens the answer at
+/// the side (``TVSceneQuestionRow``, ``TVSceneAnswer``). Nothing shows at
+/// the top before Up. The app takes Up with recognisers of its own rather
+/// than AVKit's `customOverlayViewController`, which only a swipe opens: a
+/// click on Up brings up the transport bar instead (tvOS 27.2 simulator).
 struct PlayerScreen: View {
     let request: PlayRequest
     @Environment(AppServices.self) private var services
@@ -93,7 +96,8 @@ private struct PlayerContent: View {
                     contextualActions: model.contextualActions,
                     transportBarActions: model.transportBarActions,
                     behavior: .film(model, serverName: serverName, episodesTab: episodes.hasTab ? episodesTab : nil,
-                                    up: .init(takes: { [questions] in questions.offered && model.upShowsQuestions }, act: { model.showQuestions() })),
+                                    up: .init(takes: { [questions] in questions.offered && model.upShowsQuestions }, act: { model.showQuestions() }),
+                                    controlsHidden: model.systemControlsHidden),
                     overlay: VideoOverlay(
                         model: model,
                         standIn: model.controller.player == nil,
@@ -114,7 +118,7 @@ private struct PlayerContent: View {
                     TVSceneAnswer(model: questions, shown: shown, title: title, subtitle: subtitle, ask: ask, resume: resume)
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 } else {
-                    TVSceneQuestionRow(title: title, subtitle: subtitle, first: questions.lastQuestion ?? .who, ask: ask, hide: { model.hideQuestions() })
+                    TVSceneQuestionRow(first: questions.lastQuestion ?? .who, ask: ask, hide: { model.hideQuestions() })
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
