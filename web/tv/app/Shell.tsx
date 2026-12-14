@@ -6,6 +6,7 @@ import { EntryContext, NavContext, SessionContext, useApp, useAppState, useInput
 import { ROW_STOP_EVENT } from './input'
 import { scopeName } from './focus'
 import { NavStack } from './nav'
+import { setVoiceRoute } from './voice'
 import { chromeOf, isSection, ROUTES, sameRoute, SECTION_ROUTES, sectionOf, type Route, type ScreenProps, type Section } from './routes'
 import type { ActiveSession } from '../session/active'
 import { currentSource } from '../session/peerRegistry'
@@ -105,6 +106,10 @@ function Frame({ nav, entries, arrival, exit }: { nav: NavStack<Route>; entries:
     input.focus.setMemory(top.memory)
     if (!input.focus.scope('modal')) input.focus.restore([top.memory.last])
   }, [input, top])
+
+  // Voice commands ask what shows: the screen on top, and none of it once the signed-in app goes.
+  useEffect(() => { setVoiceRoute(top.route) }, [top.route])
+  useEffect(() => () => setVoiceRoute(undefined), [])
 
   useEffect(() => {
     input.focus.setHooks({

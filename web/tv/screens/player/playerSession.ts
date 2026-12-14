@@ -3,7 +3,7 @@ import { preferencesQuery } from '../../../src/api/queries'
 import type { PlayRequest } from '../../app/routes'
 import { localSettings } from '../../app/localSettings'
 import { platform } from '../../platform/current'
-import { FilePlayback, playbackSettings, qualityCap, StillWatchingSession, type FilePlaybackState, type FileRequest, type PlaybackSettings, type Player, type Preferences, type UpNext } from '../../player'
+import { FilePlayback, pickLanguages, playbackSettings, qualityCap, StillWatchingSession, tvLanguages, type FilePlaybackState, type FileRequest, type PlaybackSettings, type Player, type Preferences, type UpNext } from '../../player'
 import type { ActiveSession } from '../../session/active'
 import type { Source } from '../../session/peerRegistry'
 import type { PlaybackMedia } from '../../app/playbackErrors'
@@ -131,6 +131,11 @@ export class PlayerSession {
   }
 
   setPreferences(preferences: Preferences | undefined) { this.preferences = preferences }
+
+  /** The languages a subtitle the player turns on itself is picked in: the person's subtitle, then audio languages, then the TV's. */
+  subtitleLanguages(): string[] {
+    return pickLanguages(this.preferences?.subtitles?.languages, this.preferences?.audio?.languages, tvLanguages())
+  }
 
   /** The person's `maxQuality` on the play's server, as `auth/me` says it. */
   setMaxQuality(maxQuality: string | undefined) { this.maxQuality = maxQuality }

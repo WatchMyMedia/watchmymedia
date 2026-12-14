@@ -87,6 +87,15 @@ Built on 2026-11-19 and checked in the browser preview; the first TV session (be
   thumbnails, WebVTT cues, OpenSubtitles, recovery and token renewal); and
   the Live TV player on the shared tuner controller. It has unit tests with
   fake players and servers only.
+- Bixby, through Samsung's Voice Interaction API
+  (`platform/samsung/voice.ts`): the app tells the TV whether it shows Home,
+  a list, the player, Search or Settings; in the file player, play, pause,
+  fast forward, rewind, skip and go to a time, start over, the next and
+  previous episode, and subtitles on and off do what the remote and the
+  player's controls do; and a card on screen can be chosen by its title or
+  its place in the focused row ("the second one"). What the app doesn't
+  take, the TV does its own way. Checked in the preview against a stand-in
+  for Samsung's API, not yet on a TV.
 
 The screens:
 
@@ -223,7 +232,9 @@ Orchard and Lantern Street, Copperline and Northfield Precinct), and
 Home's titles lead with their first score. `?fakes=ai` is a server at level 44 with the AI
 features on: a question in the player, Ask in Search and a show's Recap answer after 12 s, so
 each wait shows, and past eight seconds says the model is still working. `?fakes=soundfail` refuses a sound setting's change and
-`?fakes=timingfail` a subtitle timing's. Nothing on the network is asked: every
+`?fakes=timingfail` a subtitle timing's. `?tvapis`, with or without `?fakes`, puts a
+stand-in for Samsung's voice API in front of the app: `window.__wmmTv.voice('onskipforward', 30)`
+calls a callback as Bixby would and returns the app's answer. Nothing on the network is asked: every
 other address fails as an unreachable server would. There is no media to play,
 so the player shows its screens over a simulated stream.
 

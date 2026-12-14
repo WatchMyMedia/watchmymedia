@@ -7,6 +7,7 @@ import type { Source } from '../../session/peerRegistry'
 import { AUTO } from '../../../src/lib/quality'
 import type { components } from '../../../src/api/schema'
 import { useFocus, useKeys, useNav, useSession } from '../../app/hooks'
+import { registerPlayerVoice } from '../../app/voice'
 import type { KeyInput } from '../../app/keys'
 import { useKeyUp } from '../../app/keyUp'
 import { recordPlaybackError } from '../../app/playbackErrors'
@@ -24,6 +25,7 @@ import { AdminStop, NextCard, Note, PlayError, PROMPT_FOCUS, Spinner, Starting, 
 import { playbackMedia, PlayerSession, type Heading } from './playerSession'
 import { atRecordingEdge } from './scrubber'
 import { useSelect } from './select'
+import { playerVoice } from './voice'
 import { Cues, SkipButton } from './Ticking'
 import './player.css'
 import { usePointerMove } from '../../app/pointer'
@@ -315,6 +317,17 @@ export function FilePlayer({ play, request, player, source }: { play: PlayReques
     }
   }
   useKeys(onKey, overlay !== 'panel')
+  // Voice commands (Bixby) do what the remote's keys and the player's controls do, as the player is now.
+  const voiceNow = useEffectEvent(() => {
+    const s = playback.snapshot()
+    return playerVoice({
+      playback, state: s, overlay: overlayOf(s, panelOpen), starting,
+      previous: () => { if (!previous) return false; playEpisode(previous, season.data?.show.title ?? '', context?.season ?? 0); return true },
+      showControls: () => { playback.noteInput(); setSerial((n) => n + 1); showControls() },
+      languages: ps.subtitleLanguages(),
+    })
+  })
+  useEffect(() => registerPlayerVoice(() => voiceNow()), [])
   // A remote that points: moving it is a press too, and brings up the controls.
   usePointerMove(() => {
     playback.noteInput()

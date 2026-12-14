@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { App } from './app/App'
 import { Input } from './app/input'
 import { PointerInput } from './app/pointer'
+import { appVoice } from './app/voice'
 import { platform } from './platform/current'
 import { AppSession } from './session/session'
 import type { Player } from './player'
@@ -63,6 +64,11 @@ async function makePlayer(fakes: boolean): Promise<Player | undefined> {
 }
 
 async function start() {
+  // The preview's stand-in for the TV's voice API (`?tvapis`), set up before the platform looks for it.
+  if (import.meta.env.DEV && new URLSearchParams(location.search).has('tvapis')) {
+    const { installTvApis } = await import('./fakes/tvApis')
+    installTvApis()
+  }
   await platform.start()
   const fakes = fakesMode()
   let initialAddress = ''
@@ -78,6 +84,8 @@ async function start() {
   const input = new Input(document.body)
   // A remote that points (LG's Magic Remote): pointing focuses, a click presses, the wheel steps.
   const pointer = platform.pointer ? new PointerInput(input) : undefined
+  // The TV's voice commands (Samsung's Bixby), answered by the screen on top and the player.
+  platform.listenForVoice(appVoice(input))
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) app.suspend()
     else app.resume()

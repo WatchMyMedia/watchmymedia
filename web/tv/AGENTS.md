@@ -508,6 +508,22 @@ The Last channel is kept on the TV per server and person
 (`screens/live/lastChannel.ts`), and only a channel that played counts. The player route takes a `PlayRequest`; `nav.play(...)`
 opens it.
 
+### Voice commands
+
+Samsung's Bixby reaches the app through the platform's `listenForVoice`
+(`platform/samsung/voice.ts`, Samsung's Voice Interaction API under the
+`voicecontrol` privilege); LG's and the preview's do nothing. The app's
+side is `app/voice.ts`: the state it reports comes from the screen on top
+(`voiceStateOf`), the file player registers its commands while it shows
+(`registerPlayerVoice`, answered by `screens/player/voice.ts` through the
+same actions as its keys and controls), and a card is chosen from the cards
+showing where keys go (`FocusEngine.cardsShown`), by its place in the
+focused row or by its title, then pressed as OK presses it. Every command
+the app can't take now answers false, so the TV does its own (for play,
+pause and the seek keys it sends the remote's key). Subtitles turned on by
+voice are picked as the server's Always picks them
+(`player/subtitlePick.ts`), and count as the person's own choice.
+
 ### AI features
 
 From API level 44 (`from44` in `session/features.ts`), while an admin has
@@ -618,6 +634,10 @@ them behind `import.meta.env.DEV`). A feature adds its routes in its own
 `fakes/<area>.ts` (`server.route('GET', '/api/movies/:id', handler)`) with
 its data, and registers it in `createFakeServer`. Every title and name in
 them is made up, and there are no pictures.
+`?tvapis` (with or without `?fakes`, `fakes/tvApis.ts`) puts a stand-in for
+Samsung's voice API in front of the app, set up before the platform starts:
+`window.__wmmTv.voice(name, ...args)` calls a callback the app set, as
+Bixby would, and returns the app's answer. The TV build leaves it out.
 
 ## Commands
 

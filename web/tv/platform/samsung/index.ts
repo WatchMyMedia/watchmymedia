@@ -3,6 +3,7 @@ import { AVPlayPlayer, type SamsungWindow } from './avplay'
 import { IME_CANCEL, IME_DONE, REGISTERED_KEYS, RETURN, SAMSUNG_KEY_CODES } from './keys'
 import { samsungProfiles } from './profile'
 import { exitApp, holdScreenSaver, loadWebApis, onTV, refreshScreenSaver, registerKeys, tizenVersion, tvModel, tvTakesHdr10 } from './tizen'
+import { listenForVoice } from './voice'
 
 /**
  * The Samsung TV: Tizen's web APIs, AVPlay and the Samsung remote. Its ids,
@@ -57,4 +58,5 @@ export const platform: TvPlatform = {
     return new AVPlayPlayer(avplay)
   },
   profiles: samsungProfiles,
+  listenForVoice(commands) { listenForVoice(commands) },
 }

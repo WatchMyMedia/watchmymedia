@@ -71,4 +71,6 @@ export const platform: TvPlatform = {
     return video ? new WebOSPlayer(video) : undefined
   },
   profiles: lgProfiles,
+  // No voice API of LG's is used: the TV's voice commands do what they do in any app.
+  listenForVoice() {},
 }
