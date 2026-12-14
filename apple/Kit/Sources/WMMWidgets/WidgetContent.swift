@@ -86,6 +86,13 @@ public struct WidgetContent: Hashable, Sendable {
     /// "Cabin server isn’t answering".
     public var notAnswering: String { serverName.isEmpty ? WidgetWords.serverNotAnswering : WidgetWords.notAnswering(serverName) }
 
+    /// The medium widget's heading's end, longest first: it draws the first
+    /// that fits whole beside "Continue watching", since a long server name
+    /// cut short ("Living room server isn’…") loses what the line is saying.
+    public var notAnsweringHeadings: [String] {
+        serverName.isEmpty ? [WidgetWords.serverNotAnswering] : [notAnswering, WidgetWords.serverNotAnswering]
+    }
+
     /// With nothing to show: "Nothing to continue", "Sign in to WatchMyMedia".
     public var emptyTitle: String { state == .signedOut ? WidgetWords.signIn : WidgetWords.nothing }
 

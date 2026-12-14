@@ -77,6 +77,7 @@ import Testing
         #expect(content.line(first) == "Server isn’t answering")
         #expect(content.standByLine(first) == "Cabin server isn’t answering")
         #expect(content.notAnswering == "Cabin server isn’t answering")
+        #expect(content.notAnsweringHeadings == ["Cabin server isn’t answering", "Server isn’t answering"])
         #expect(content.label(first) == "Harbor Lights: your server isn’t answering")
         #expect(content.lockLine == "Server isn’t answering")
         #expect([content.controlTitle, content.controlLine] == ["Harbor Lights", "Not answering"])
