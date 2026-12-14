@@ -132,6 +132,13 @@ is given.
 `-search harbor` searches at launch. The fake player has seek thumbnails drawn in
 code, so `-open watchmymedia://play/9101 -playerKeepControls -playerScrub 0.44`
 holds the scrubber at 44 % with its tile up.
+A file's chapters (the decision's `chapters`, from API level 45, a download's
+too) put a dark notch on the scrubber where each after the first starts, and
+the chapter's name between the tile and the time while dragging, or over the
+time where there is no tile; VoiceOver hears the name after the time. The
+model (`Chapter`) is in `WMMModel` for Apple TV as well. The fake player has
+none unless `-fakesChapters` is given (`unnamed` for marks alone, `long` for a
+name cut short), so its screenshots stay as they were.
 `-playerPanel episodes|audio|subtitles|quality` opens that panel beside the
 picture, or its tab under the fold, on the iPhone Duo's inner screen.
 `-fakesNextUp` puts the fakes' server at API level 40: Continue watching
