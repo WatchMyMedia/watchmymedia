@@ -86,4 +86,18 @@ class DeepLinkTest {
         assertNull("a link from anywhere else names none", DeepLink.serverFor("watchmymedia://movies/500", all))
         assertNull(DeepLink.serverFor(null, all))
     }
+
+    @Test fun `the widget's links play and open Home only for the account they name`() {
+        val play = DeepLink.widgetPlay(9101, 754_000, "Harbor Lights", "S03 E07 · 29 min left", "viewer-a")
+        assertEquals(
+            DeepLink.Play(9101, startMs = 754_000, title = "Harbor Lights", subtitle = "S03 E07 · 29 min left"),
+            DeepLink.open(play, "viewer-a"),
+        )
+        assertNull("another account opens nothing", DeepLink.open(play, "viewer-b"))
+        assertNull("no one signed in opens nothing", DeepLink.open(play, null))
+        assertEquals(DeepLink.Play(4, startMs = 0, title = "A & B"), DeepLink.open(DeepLink.widgetPlay(4, 0, "A & B", null, "viewer-a"), "viewer-a"))
+        assertEquals(DeepLink.Home, DeepLink.open(DeepLink.widgetHome("viewer-a"), "viewer-a"))
+        assertNull(DeepLink.open(DeepLink.widgetHome("viewer-a"), "viewer-b"))
+        assertEquals("viewer-a", DeepLink.launcherAccount(DeepLink.widgetHome("viewer-a")))
+    }
 }

@@ -16,7 +16,7 @@ import { AskResults } from './AskResults'
 import { UnmatchedAI } from './FixMatches'
 import { CheckMatchesView, MatchChangesView } from './MatchViews'
 import { RecapButton, RecapPanel } from './Recap'
-import { SceneAnswerBody, SceneRow } from './Scene'
+import { SceneAnswerBody, SceneIcon } from './Scene'
 import { TonightRowView } from './Tonight'
 import type { ShowRecapState } from './useShowRecap'
 
@@ -269,12 +269,19 @@ describe('Questions while watching', () => {
     return draw(<SceneAnswerBody fileId={12} ask={ask} onAsk={() => {}} onResume={() => {}} />, person(status('server')))
   }
 
-  it('the row: three questions and a field, the asked one marked', async () => {
-    const { html, words } = await draw(<SceneRow asked="who" onAsk={() => {}} />, person(status('server')))
-    expect(words).toContain('Who is in this scene? What just happened? What have I missed?')
+  it('the icon: one named button, folded, the questions behind it', async () => {
+    const { html, words } = await draw(<SceneIcon asked={false} onAsk={() => {}} />, person(status('server')))
     expect(html).toContain('aria-label="Ask about this moment"')
-    expect(html).toContain('placeholder="Ask something else…"')
-    expect(html).toContain('aria-pressed="true"')
+    expect(html).toContain('aria-expanded="false"')
+    expect(html).not.toContain('aria-controls')
+    expect(words).toBe('Ask about this moment')
+    expect(html).not.toContain('ring-accent')
+  })
+
+  it('the icon while an answer is open: lit, and still folded', async () => {
+    const { html } = await draw(<SceneIcon asked onAsk={() => {}} />, person(status('server')))
+    expect(html).toContain('ring-accent')
+    expect(html).toContain('aria-expanded="false"')
   })
 
   it('asking: the frame’s moment and what it looks at, paused', async () => {

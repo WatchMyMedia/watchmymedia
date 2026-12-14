@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Continue watching widget: 2 × 2 at its smallest, 4 × 2 with the next two titles beside the
+     first. It sets no updatePeriodMillis: the app updates it from WorkManager every 15 minutes,
+     Android's shortest period, and when what was watched or who is signed in changes. Android 11
+     and older ignore the target cells and the largest size, and size it from minWidth and
+     minHeight. Two rows are 220 dp or more on some launchers, so the largest height leaves room. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:description="@string/widget_continue_description"
+    android:initialLayout="@layout/glance_default_loading_layout"
+    android:minWidth="110dp"
+    android:minHeight="110dp"
+    android:minResizeWidth="110dp"
+    android:minResizeHeight="110dp"
+    android:maxResizeWidth="530dp"
+    android:maxResizeHeight="260dp"
+    android:previewImage="@mipmap/ic_launcher"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="2"
+    android:targetCellHeight="2"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen"
+    tools:ignore="UnusedAttribute" />

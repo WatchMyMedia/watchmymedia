@@ -430,7 +430,19 @@ the user asks in this conversation; see Authority in the root file.
   event, a reconnect or a second visit never asks again. A question in the
   player is kept per moment (`SCENE_MOMENT_MS`, three seconds) for half an
   hour after its sheet closes (`SCENE_KEPT_MS`); `sceneAskCount` asks anew
-  only on Ask again or after a try that failed. `ai.changed` also
+  only on Ask again or after a try that failed. The player's questions
+  fold into one icon, the first of its round buttons at the top right
+  (`SceneIcon`): the pointer resting on it, or focus arriving with Tab,
+  opens it, and focus handed back to it (after an answer) never does.
+  Its panel holds the questions and the field, which are stops of its
+  own (`tabIndex={-1}`, Down and Up), so Tab from the icon goes on to
+  Cast; a finger pressed on it can slide to a question and lift to ask.
+  Those rules and the press counts are `src/lib/ai/askPanel.ts`. The
+  built-in browser's clicks are mouse events even at phone size: check
+  the slide on a phone, or by sending `pointerType: 'touch'` pointer
+  events to the icon, which holds a finger's pointer. To count keys from
+  a fresh page there, click the picture first: `blur()` leaves Tab
+  starting from the control that had focus. `ai.changed` also
   reads the auth status again; `match.run.changed`, `recap.changed` and
   `tonight.changed` are in the event table, and a watch change
   (`watch.changed`, or a mark made here) reads the recaps again, since a
@@ -470,6 +482,22 @@ the user asks in this conversation; see Authority in the root file.
   and keeps CAF's text tracks off, so a sender's `subtitleTiming` moves
   them at once and LOAD's `subtitleSize` sizes them; a `sound` command
   decides again at the position, as a quality change does.
+- Cast's own controls (Google Home, a Nest Hub, the Cast SDK's, voice) reach
+  the receiver as CAF messages, not ours. `EDIT_TRACKS_INFO` and
+  `EDIT_AUDIO_TRACKS` are read into the same choices as a sender's
+  `subtitle` and `audio` commands (`receiver/tracks.ts`) and never reach
+  CAF's handling, and media status reports the drawn subtitle as the active
+  track. Cast's queue holds the next episode as a list to show, with no
+  token or `customData`: the LOAD and PRELOAD interceptors refuse Cast's own
+  load of it, and Next (`QUEUE_UPDATE` with a jump, which Google's documents
+  say `QUEUE_NEXT` arrives as) goes to `advance`, so the countdown, Autoplay
+  next episode and Still watching decide.
+- `main.ts` runs at module load. `receiver/main.test.ts` loads it fresh for
+  each test against `receiver/fakeCast.ts`, a stand-in for CAF written from
+  Google's documents, with a stand-in server behind `fetch`: send messages
+  through its interceptors, fire its events, end the media and read the
+  queue. Extend the fake for a new interceptor rather than restructuring
+  `main.ts`; what the fake does is not proof of what a device does.
 - CAF keeps one Shaka player across loads, so Shaka settings carry over:
   the playback-info handler sets `abr` and `restrictions` on every load (a
   family's caps left behind made the next single output fail with Shaka
