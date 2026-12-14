@@ -1479,6 +1479,22 @@ minutes of playing a file, before and after a change.
   floats over every screen, like the reminder banner, passes
   `overlay = true`, so it also comes before a page opened after it. A
   `TvDialog` gets Back from its own window.
+- **Pointer remotes** (Google TV's, or a mouse): the app declares
+  `android.software.leanback.supports_touch` (a `<property>` in `app`'s
+  manifest), which tells Google TV it handles a pointer's moves, clicks and
+  scrolling. `FocusableBox` draws the one focus treatment on what the
+  pointer hovers, and a click is OK there; while the pointer is in use
+  (`PointerUse`, followed on the app's root and in every `TvDialog`) the
+  ring is on the pointer's target only, and the next key puts it back on
+  focus. Hovering never moves focus, so a pointer passing over a row
+  doesn't scroll it or slide Home; a click moves focus to what it clicked
+  where that may take focus. Rows and grids scroll with the wheel and the
+  touchpad as any list does; Home, which moves a row at a time, takes a
+  wheel notch or a stroke as ▼ or ▲ (`pageByPointer`). What is composed but
+  not shown (Home's rows under the words, the end before it is reached)
+  takes no pointer (`PointerShield`, `unreachable`). In the player a
+  moving pointer keeps the controls up as a press does; it doesn't bring
+  them up.
 - **TV sizes**: a 1080p Google TV is 960×540 dp, so `TvTheme` sets the
   density to make the window 1920 dp wide. Inside it, a 1080p pixel is a dp
   on every TV and on the tablet emulator. Text uses `TvType`'s seven sizes

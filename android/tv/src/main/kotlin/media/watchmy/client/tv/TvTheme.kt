@@ -12,6 +12,8 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Typography
 import androidx.tv.material3.darkColorScheme
+import media.watchmy.client.tv.components.LocalPointerUse
+import media.watchmy.client.tv.components.PointerUse
 import media.watchmy.client.ui.Inter
 import media.watchmy.client.ui.WmmColors
 
@@ -74,9 +76,10 @@ fun rememberTvDensity(): Density {
     }
 }
 
+/** The TV's theme; [pointer] is the app's [PointerUse], for its focus drawing to follow a pointer remote. */
 @Composable
-fun TvTheme(content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalDensity provides rememberTvDensity()) {
+fun TvTheme(pointer: PointerUse? = null, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalDensity provides rememberTvDensity(), LocalPointerUse provides pointer) {
         MaterialTheme(colorScheme = TvColors, typography = TvTypography, content = content)
     }
 }

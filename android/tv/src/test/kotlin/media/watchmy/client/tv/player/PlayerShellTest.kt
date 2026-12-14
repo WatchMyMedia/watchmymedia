@@ -12,6 +12,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
@@ -33,9 +35,10 @@ import org.robolectric.annotation.Config
 
 /**
  * The frame both TV players draw in: the
- * controls hide after five seconds without a press, a press starts the wait
- * again, the screen stays on while asked, focus goes where the player says,
- * and Back reaches the player by either path until it leaves.
+ * controls hide after five seconds without a press, a press (or a pointer
+ * remote's pointer moving) starts the wait again, the screen stays on while
+ * asked, focus goes where the player says, and Back reaches the player by
+ * either path until it leaves.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -84,6 +87,22 @@ class PlayerShellTest {
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
         assertTrue(shell.rootFocused)
+    }
+
+    @Test fun `a pointer moving over the player keeps the controls up as a press does`() {
+        compose.mainClock.autoAdvance = false
+        player()
+        compose.mainClock.advanceTimeBy(4_000)
+        compose.onRoot().performMouseInput {
+            moveTo(Offset(100f, 100f))
+            moveBy(Offset(40f, 0f))
+        }
+        compose.runOnUiThread { Snapshot.sendApplyNotifications() }
+        compose.mainClock.advanceTimeBy(4_000)
+        assertTrue("The pointer started the wait again", controls)
+        compose.mainClock.advanceTimeBy(1_500)
+        assertFalse("Still, it hides once the pointer rests", controls)
+        compose.mainClock.autoAdvance = true
     }
 
     @Test fun `the screen stays on only while asked`() {
