@@ -240,6 +240,13 @@ At the top of the player, a person can ask who is in this scene, what just happe
 missed, or a question of their own. The player pauses while the answer comes, which takes a
 few seconds on a quick model and can take half a minute or more on a slow one.
 
+In the web app the questions fold into the gold sparkle, the first of the round buttons at the
+top right of the player, named "Ask about this moment". Resting the pointer on it, or reaching
+it with Tab, opens them, with a field under them for a question of your own; Down goes into
+them and Enter asks. On a phone, press the sparkle, slide to a question and let go to ask in
+one touch, or tap it and then tap the question. Recordings and trailer files have no
+questions, and the sparkle isn't there for them.
+
 Someone who asks who is in a scene can see what the people look like. What they have usually
 lost is the thread, so the answer is asked for story first: where the story has got to, who
 each character is to the others and why they are in this scene now. What picks each person out

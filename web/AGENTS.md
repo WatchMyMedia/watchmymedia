@@ -425,7 +425,19 @@ the user asks in this conversation; see Authority in the root file.
   event, a reconnect or a second visit never asks again. A question in the
   player is kept per moment (`SCENE_MOMENT_MS`, three seconds) for half an
   hour after its sheet closes (`SCENE_KEPT_MS`); `sceneAskCount` asks anew
-  only on Ask again or after a try that failed. `ai.changed` also
+  only on Ask again or after a try that failed. The player's questions
+  fold into one icon, the first of its round buttons at the top right
+  (`SceneIcon`): the pointer resting on it, or focus arriving with Tab,
+  opens it, and focus handed back to it (after an answer) never does.
+  Its panel holds the questions and the field, which are stops of its
+  own (`tabIndex={-1}`, Down and Up), so Tab from the icon goes on to
+  Cast; a finger pressed on it can slide to a question and lift to ask.
+  Those rules and the press counts are `src/lib/ai/askPanel.ts`. The
+  built-in browser's clicks are mouse events even at phone size: check
+  the slide on a phone, or by sending `pointerType: 'touch'` pointer
+  events to the icon, which holds a finger's pointer. To count keys from
+  a fresh page there, click the picture first: `blur()` leaves Tab
+  starting from the control that had focus. `ai.changed` also
   reads the auth status again; `match.run.changed`, `recap.changed` and
   `tonight.changed` are in the event table, and a watch change
   (`watch.changed`, or a mark made here) reads the recaps again, since a
