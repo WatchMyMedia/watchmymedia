@@ -119,16 +119,6 @@ the user asks in this conversation; see Authority in the root file.
   show's line is its one episode, the first to the last listed ("S3 E7 to
   E9"), or "From S3 E1" when more arrived than the feed lists, as on
   Android and Apple.
-- **Chapters** (API level 45) are the decision's `chapters`: the seek
-  bar's notches, the chapter's name in the seek preview and in the
-  slider's words, and the named ones in the media session's
-  `chapterInfo`, all from `src/lib/play/chapters.ts`. The player leaves
-  them off recordings, as it does the segments. The server reads them from the probe it stored when it last read
-  the file, so to check them on a throwaway server, write chapters into a
-  scratch file (`ffmpeg -i in.mp4 -i meta.txt -map 0 -map_chapters 1 -c
-  copy`, with an `;FFMETADATA1` file of `[CHAPTER]` blocks) and scan its
-  library again. The file's seek thumbnails are made again afterwards, in
-  the background.
 - **Subtitles** are drawn by the player, not the browser: the active text
   track's WebVTT (an ASS track asks for `.vtt`) is read through
   `src/lib/play/cues.ts`, which the Cast receiver (`receiver/cues.ts`) and
@@ -141,6 +131,16 @@ the user asks in this conversation; see Authority in the root file.
   second after the last press, Reset, Save for everyone) are
   `src/lib/play/subtitleTiming.ts`; the sound settings' words and patch are
   `src/lib/sound.ts`. All of them need API level 35.
+- **Chapters** (API level 45) are the decision's `chapters`: the seek
+  bar's notches, the chapter's name in the seek preview and in the
+  slider's words, and the named ones in the media session's
+  `chapterInfo`, all from `src/lib/play/chapters.ts`. The player leaves
+  them off recordings, as it does the segments. The server reads them from the probe it stored when it last read
+  the file, so to check them on a throwaway server, write chapters into a
+  scratch file (`ffmpeg -i in.mp4 -i meta.txt -map 0 -map_chapters 1 -c
+  copy`, with an `;FFMETADATA1` file of `[CHAPTER]` blocks) and scan its
+  library again. The file's seek thumbnails are made again afterwards, in
+  the background.
 - **YouTube trailers** (`src/pages/Trailer.tsx`) are the
   app's one outside frame: a plain `<iframe>` of `www.youtube-nocookie.com`,
   never YouTube's IFrame API script, and nothing drawn over it. Keep its
