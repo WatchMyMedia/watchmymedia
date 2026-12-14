@@ -24,6 +24,20 @@ struct LiveSubtitlesTests {
         #expect(rows.map(\.choice) == [.off, .captions("cc1"), .generated])
     }
 
+    @Test func appleTVsTabOpensOnTheRowAfterOffSoOneClickTurnsThemOn() {
+        // Off ticked: the next row, the channel's captions, or the generated subtitles where it has none.
+        #expect(LiveSubtitles.openingRow(LiveSubtitles.rows(both))?.choice == .captions("cc1"))
+        #expect(LiveSubtitles.openingRow(LiveSubtitles.rows(generatedOnly))?.choice == .generated)
+        // Something ticked: that row.
+        var tracks = both
+        tracks.shown = .generated
+        #expect(LiveSubtitles.openingRow(LiveSubtitles.rows(tracks))?.choice == .generated)
+        // Off alone, on a channel with nothing or before the tracks are read.
+        #expect(LiveSubtitles.openingRow(LiveSubtitles.rows(spanishNone))?.choice == .off)
+        #expect(LiveSubtitles.openingRow(LiveSubtitles.rows(LiveSubtitleTracks()))?.choice == .off)
+        #expect(LiveSubtitles.openingRow([]) == nil)
+    }
+
     @Test func eachKindIsListedOnlyWhereTheChannelHasIt() {
         #expect(LiveSubtitles.rows(generatedOnly).map(\.label) == ["Off", "English (Generated)"])
         // The device writes English only: a channel speaking Spanish offers nothing.

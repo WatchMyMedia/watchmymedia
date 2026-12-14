@@ -1304,7 +1304,7 @@ offer none, so `GeneratedSubtitleTests` (`WMMPlaybackTests`) drives the
 choosing with the fake player; on a device running 27, check that the row
 shows, that cues come, and how far behind the speech. `-fakes
 -fakesGeneratedSubtitles` adds the row to the fake player, with its usual
-sample cues. Live TV's iPhone and iPad player has its own list (next).
+sample cues. Live TV's players have their own list (next).
 
 ### Live TV subtitles
 
@@ -1312,7 +1312,9 @@ The iPhone and iPad Live TV player has a Subtitles button (`captions.bubble`,
 filled in gold while something shows) with a pull-down list: Off, Captions
 ("From the broadcast") for each caption service the channel's item lists, and
 English (Generated) where the system offers it and the sound is English or
-undeclared. The rules are the Kit's, for Apple TV to build on:
+undeclared. The Apple TV player has the same list as a Subtitles tab of its
+own between Channels and Quality, drawn by the app as they are, with the
+system's subtitle menu still hidden. The rules are the Kit's, for both:
 `LiveSubtitles` (`WMMModel`) words the list, its lines and the banner's line
 and decides what a choice shows on a channel; `LiveSubtitlesModel`
 (`WMMFeatures`, one per `LivePlayerModel`, so per visit to Live TV) keeps
@@ -1322,6 +1324,19 @@ after a change the banner says so in one line for six seconds when the kind
 shown changed. They start on when Starting subtitles is On or the device's
 Closed Captions + SDH is on (`LiveSubtitles.startOn`).
 
+On Apple TV the tab opens on the row after Off when Off is ticked, so one
+click turns them on, else on the ticked row (`LiveSubtitles.openingRow`);
+picking one leaves the panel open. Beside the list, Subtitle size's four
+chips show while something shows, on a server that keeps the size (API
+level 35): `LiveSubtitleSizeModel` saves it for the person, as Settings does,
+and the lines take it at once. Under them, the list's lines in one sentence,
+or why the size didn't save. The lines are drawn in the player's overlay at
+46 pt × the size: 80 pt from the foot while watching, above the banner's words
+while the banner shows, and 540 pt up while one of the info panel's tabs is on
+screen (`TVLivePlayerModel.panelOpen`, from each tab's controller appearing
+and going), so a size picked there can be seen. The banner stays up while its
+subtitles line is, six seconds rather than five.
+
 `AVLiveMediaPlayer` finds the caption services among the item's legible
 options (closed-caption media type, ids `cc1`, `cc2`…) and the generated one as
 the file player does, selects the chosen one with a legible output that
@@ -1329,9 +1344,8 @@ suppresses the system's drawing, and hands its cues to `SubtitleCuesView` at
 the person's Subtitle size. The engine gives the choice to the player a change
 loads behind the old picture, and reads its tracks only once its picture is on
 screen; the old channel's last line goes as the change starts. Only a player
-whose `LiveWatch` was given `closedCaptioning` (the iPhone and iPad app) asks
-for subtitles at all: until asked, the player leaves the item's legible
-selection alone, so Apple TV's player keeps the system's captions.
+whose `LiveWatch` was given `closedCaptioning` (both apps) asks for subtitles
+at all: until asked, the player leaves the item's legible selection alone.
 
 Captions show only when the server's playlist declares them
 (`CLOSED-CAPTIONS` with an `INSTREAM-ID`, and the audio's `LANGUAGE`), and only
@@ -1340,7 +1354,9 @@ where the conversion keeps them. The fakes declare them: on `-fakesLiveGuide`,
 sends none and speaks Spanish (nothing is offered), and every other channel
 sends captions. `-liveSubtitlesOn` (debug builds) starts as though Closed
 Captions + SDH were on, and `-liveChangeTo 7.1,14.1` changes to each channel in
-turn, ten seconds apart, to see the banner's line after each.
+turn, ten seconds apart, to see the banner's line after each; both work on
+Apple TV too, where `-livePanel subtitles` opens the tab's stand-in
+(`TVUITests/LiveSubtitlesTests.swift`).
 
 ## A player that stops moving
 
@@ -1650,7 +1666,7 @@ screen does; the window turns about two seconds after launch, and
 `simctl io` screenshots can lag a turn, so take a second one.
 `-fakesLiveAutomatic` uses an API-level-26 fictional server and shows Live TV
 Automatic; the fake controller can step between Original and 480p without media.
-On Apple TV, `-livePanel channels` or `-livePanel quality` previews the same
+On Apple TV, `-livePanel channels`, `-livePanel subtitles` or `-livePanel quality` previews the same
 panel content for fakes, which have no AVPlayerItem to open native info tabs.
 `watchmymedia://live-tv` opens the channel list; a channel's opaque ID after it
 opens that channel only if the current account can watch it.
