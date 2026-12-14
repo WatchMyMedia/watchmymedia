@@ -80,10 +80,14 @@ private struct RecordingLockScreen: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 LogoTile(size: 20)
+                // The heading says what happened, so the channel gives way
+                // to it: "Should have finished at 12:30 PM" beside
+                // "12.2 Orchard Arts" was cut short (iOS 27.2 simulator).
                 Label { Text(content.head) } icon: { RecordingSymbol(look: content.look) }
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(RecordingPalette.tint(content.look))
                     .lineLimit(1)
+                    .layoutPriority(1)
                 Spacer(minLength: 8)
                 Text(activity.channel)
                     .font(.system(size: 13))
