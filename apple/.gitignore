@@ -3,6 +3,7 @@
 App/Info.plist
 TV/Info.plist
 TopShelf/Info.plist
+Widgets/Info.plist
 # Build output.
 .build/
 build/
