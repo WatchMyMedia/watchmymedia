@@ -135,8 +135,10 @@ type Service struct {
 	// indexReads is when the send worker last read each library to index
 	// it, by connection and section.
 	indexReads map[string]time.Time
-	// The send worker's wake-up, and when its last request to Plex went.
+	// The send worker's wake-up, and when its last request to Plex went
+	// (paceMu guards it).
 	sendWake    chan struct{}
+	paceMu      sync.Mutex
 	sendLast    time.Time
 	sendSpacing time.Duration
 }
@@ -168,6 +170,9 @@ func New(ctx context.Context, q *db.Queries, watch *watchstate.Service, dataDir 
 	if s.server == nil {
 		s.server = serverHTTPClient()
 	}
+	// The send worker's requests wait their turn in these clients; the
+	// import's and everyone else's go at once.
+	s.cloud, s.server = s.pacedClient(s.cloud), s.pacedClient(s.server)
 	if s.now == nil {
 		s.now = time.Now
 	}

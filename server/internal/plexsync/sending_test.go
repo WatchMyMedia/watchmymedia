@@ -799,25 +799,17 @@ func TestSendingIsPaced(t *testing.T) {
 	}
 	s := sendSetup(t)
 	s.svc.sendSpacing = 40 * time.Millisecond
-	var mu sync.Mutex
-	var at []time.Time
-	client := s.svc.server
-	base := client.Transport
-	client.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
-		if r.URL.Path == "/:/scrobble" {
-			mu.Lock()
-			at = append(at, time.Now())
-			mu.Unlock()
-		}
-		return base.RoundTrip(r)
-	})
-	t.Cleanup(func() { client.Transport = base })
+	sent := timeRequests(t, s.svc)
 	for _, name := range []string{"beacon", "copper", "harbor"} {
 		s.mark(s.admin, watchstate.Movie, s.ids[name])
 	}
 	s.sendAt(3 * time.Minute)
-	mu.Lock()
-	defer mu.Unlock()
+	var at []time.Time
+	for _, r := range sent() {
+		if r.path == "/:/scrobble" {
+			at = append(at, r.at)
+		}
+	}
 	if len(at) != 3 {
 		t.Fatalf("%d marks", len(at))
 	}
@@ -831,6 +823,76 @@ func TestSendingIsPaced(t *testing.T) {
 		if gap := at[i].Sub(at[i-1]); gap < 60*time.Millisecond {
 			t.Fatalf("marks %s apart", gap)
 		}
+	}
+}
+
+// Every request the worker makes waits its turn, not only the marks: here
+// the first batch also signs in, lists the people, and reads both linked
+// libraries to index them, page by page and show by show. An import, which
+// an admin starts, still reads at full speed.
+func TestEveryRequestOfTheWorkerIsPaced(t *testing.T) {
+	s := sendSetup(t)
+	const spacing = 50 * time.Millisecond
+	s.svc.sendSpacing = spacing
+	sent := timeRequests(t, s.svc)
+	s.mark(s.admin, watchstate.Movie, s.ids["beacon"])
+	s.sendAt(3 * time.Minute)
+	got := sent()
+	var paths []string
+	for _, r := range got {
+		paths = append(paths, r.path)
+	}
+	for _, want := range []string{"/library/sections/1/all", "/library/sections/2/all", "/library/metadata/301", "/:/scrobble"} {
+		if !slices.Contains(paths, want) {
+			t.Fatalf("no %s among %v", want, paths)
+		}
+	}
+	// Less a little for a busy machine, as above; unpaced, these reads
+	// went a millisecond or two apart.
+	for i := 1; i < len(got); i++ {
+		if gap := got[i].at.Sub(got[i-1].at); gap < spacing*3/5 {
+			t.Errorf("%s went %s after %s", got[i].path, gap, got[i-1].path)
+		}
+	}
+
+	s.svc.sendSpacing = time.Hour
+	p, err := s.svc.StartPreviewFor(t.Context(), s.c.ID, s.who)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p = s.waitPreview(s.c, p.ID); p.Status != "complete" {
+		t.Fatalf("preview %+v", p)
+	}
+}
+
+// sentRequest is a request the service sent to Plex or plex.tv, and when it
+// left: after its turn, for the worker's.
+type sentRequest struct {
+	at   time.Time
+	path string
+}
+
+// timeRequests records the requests svc sends, as they leave its paced
+// clients, until the test ends. It returns what has been sent so far.
+func timeRequests(t *testing.T, svc *Service) func() []sentRequest {
+	t.Helper()
+	var mu sync.Mutex
+	var sent []sentRequest
+	for _, c := range []*http.Client{svc.cloud, svc.server} {
+		paced := c.Transport.(*pacedTransport)
+		base := paced.base
+		paced.base = roundTrip(func(r *http.Request) (*http.Response, error) {
+			mu.Lock()
+			sent = append(sent, sentRequest{at: time.Now(), path: r.URL.Path})
+			mu.Unlock()
+			return base.RoundTrip(r)
+		})
+		t.Cleanup(func() { paced.base = base })
+	}
+	return func() []sentRequest {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(sent)
 	}
 }
 
