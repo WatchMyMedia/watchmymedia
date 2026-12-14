@@ -5,7 +5,7 @@ import { healthQuery, unmatchedQuery, useMatchLibrary, useScanLibrary } from '..
 import { useDeleteLibrary, useRemoveLibraryFolder } from '../../../api/settings'
 import { folderRemovalQuery, libraryFoldersQuery, libraryRemovalQuery } from '../../../api/libraryAdmin'
 import { useEventState } from '../../../api/events'
-import { Button, Card, HubPage, ItemRow, LoadingRows, Message, NextStep, RemoveSection, Section, Spinner } from '../../../components/settings/Frame'
+import { Button, Card, HubPage, ItemRow, LoadingRows, Message, NextStep, Pill, RemoveSection, Section, Spinner } from '../../../components/settings/Frame'
 import { ConfirmDialog } from '../../../components/settings/Dialogs'
 import { useGo } from '../../../components/settings/hooks'
 import { counted, fileCount, libraryState, removalWords, removeRefusal, startRefusal, unmatchedBreakdown, type Refusal } from '../../../lib/librariesSettings'
@@ -13,6 +13,7 @@ import { folderLine, folderRemovalWords, folderRemoveRefusal, foldersOf } from '
 import { relativeTime } from '../../../lib/format'
 import { savedScanError } from '../../../lib/setupRules'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
+import { scanFailedFix, shareFolderBanner } from '../../../lib/windowsService'
 import { leaveFlash, useFlash } from './flash'
 import { LinkButton, MatchingOff, PathText, RefusalMessage } from './parts'
 import type { components } from '../../../api/schema'
@@ -138,7 +139,7 @@ function ScanRow({ lib }: { lib: Library }) {
       {!scan && failed && (
         <div className="mt-3">
           <Message tone="err" title={`Couldn’t scan ${lib.name}`} actions={<Button small onClick={start} busy={scanNow.isPending}>Scan again</Button>}>
-            {foldersOf(lib).length > 1 ? 'None of its folders' : lib.path} can’t be read right now. Check the drive is connected, then scan again.
+            {foldersOf(lib).length > 1 ? 'None of its folders' : lib.path} can’t be read right now. {scanFailedFix(foldersOf(lib), lib.type)}
           </Message>
         </div>
       )}
@@ -198,8 +199,10 @@ function watchNote(w: NonNullable<Library['watch']>, several: boolean): string {
 
 /**
  * The library's folders: what the last scan found in each, or that it
- * couldn't be reached. A folder is removed only while another is left; the
- * library's last folder goes with the library.
+ * couldn't be reached. A folder on a network share that a server running as
+ * a Windows service couldn't read says why under it, and offers the sign-in
+ * to change when a sign-in is why. A folder is removed only while another
+ * is left; the library's last folder goes with the library.
  */
 function Folders({ lib, folders }: { lib: Library; folders: Folder[] }) {
   const [removing, setRemoving] = useState<Folder | null>(null)
@@ -215,13 +218,21 @@ function Folders({ lib, folders }: { lib: Library; folders: Folder[] }) {
       <Card>
         {folders.map((folder) => {
           const line = folderLine(folder)
+          const share = shareFolderBanner(folder, lib.type)
           return (
             <ItemRow
               key={folder.id}
               title={<span className="font-mono text-sm font-normal [overflow-wrap:anywhere]">{folder.path}</span>}
+              pill={share && <Pill tone="err">Can’t read</Pill>}
               detail={<span className={line.unreachable ? 'text-red-300' : undefined}>{line.text}</span>}
               control={several && <Button variant="danger" small guarded onClick={() => { setRemoved(null); setRemoving(folder) }}>Remove…<span className="sr-only"> {folder.path}</span></Button>}
-            />
+            >
+              {share && (
+                <Message tone="err" className="mt-3" title={share.title} actions={share.action && <LinkButton small href={share.action.href}>{share.action.label}</LinkButton>}>
+                  {share.body}
+                </Message>
+              )}
+            </ItemRow>
           )
         })}
       </Card>

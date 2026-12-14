@@ -147,9 +147,38 @@ Anyway (on macOS 14, right-clicking the app and choosing Open is enough).
 Download the installer from <https://watchmy.media/download> and run it, on
 a PC with Windows 11 25H2 or later on native x64. It installs a notification-area app that
 runs the server with the bundled ffmpeg, keeps its data in `%LOCALAPPDATA%\WatchMyMedia`, and
-opens setup in your browser on first launch. The tray offers status, logs, restart, Start at
-sign-in, **Check for updates…**, which installs a newer release when you agree, and Quit.
+opens setup in your browser on first launch. The tray offers status, logs, restart, When the
+server starts, **Check for updates…**, which installs a newer release when you agree, and Quit.
 Releases sign the installer.
+
+**When the server starts** is a choice of three, in the installer and in the tray's menu:
+when you sign in (the default), only when you open WatchMyMedia, or **before anyone signs
+in**. The last runs the server as a Windows service under an account of its own,
+`NT SERVICE\WatchMyMedia`, so it is up after a restart or an update even when nobody signs
+in; Windows asks for an administrator once. A silent install chooses it with
+`/S /SERVICE`. Switching moves your library data to `%ProgramData%\WatchMyMedia` and back
+again if you switch back; if anything fails on the way, everything goes back as it was.
+Its logs are in `%ProgramData%\WatchMyMedia\Logs`, which the tray's Show logs opens.
+
+As a service, the server can read only the folders it is given:
+
+- Folders on this PC: switching gives the service access to your libraries' folders. For
+  one added later, choose **Give access to the … folder…** in the tray's menu, or run as an
+  administrator
+  `icacls "D:\Movies" /grant "NT SERVICE\WatchMyMedia:(OI)(CI)RX"` (`(OI)(CI)M` for a
+  recordings folder).
+- Drive letters like `Z:` that you mapped aren't seen by a service. Switching turns the
+  ones your libraries use into the `\\computer\share` paths they stand for; add other
+  folders on a NAS by that path.
+- A NAS doesn't know the service's account. Make a user on the NAS with read access to the
+  media shares (read and write for a recordings share), and enter it once when Add a folder
+  says the NAS didn't let the server in. It is used for every share on that NAS, kept
+  encrypted, and listed under Settings › Libraries › Network sign-ins.
+
+Hardware encoding from a service depends on the graphics driver: if the encoder you used
+before isn't reachable, the server converts with the processor and Settings › Transcoding
+says so; choose When I sign in to go back. That, real NAS models and restarts of a PC
+with nobody signed in are still to be checked on real hardware.
 
 ## Backups
 

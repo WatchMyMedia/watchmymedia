@@ -25,6 +25,7 @@ import {
 } from '../../../lib/libraryFolders'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { GripIcon, LinkButton, MatchingOff } from './parts'
+import { NetworkSignIns } from './ShareSignIn'
 import { useFlash } from './flash'
 import type { components } from '../../../api/schema'
 import { Icon, PageChevron } from '../../../components/Icon'
@@ -115,6 +116,7 @@ export function LibrariesHub() {
       ))}
       <ScanSchedule />
       <SortingSection />
+      <NetworkSignIns />
     </HubPage>
   )
 }

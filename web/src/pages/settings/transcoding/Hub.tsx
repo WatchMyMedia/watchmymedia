@@ -10,6 +10,7 @@ import { errorText, useGo, useInstantSave } from '../../../components/settings/h
 import { formatBytes, plural } from '../../../lib/format'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { softwareEncoderNote } from '../../../lib/transcoder'
+import { hardwareUnreachableWords } from '../../../lib/windowsService'
 import { deleteThumbnailsWords, encoderLabel, encoderLine, encoderTest, fallbackBanner, gpuName, testedAt, uploadTitle } from '../../../lib/transcodingSettings'
 import { currentTitle, filesLine, percentDone, pollInterval, thumbnailCopy, thumbnailState } from '../../../lib/trickplay'
 import { hardwarePoll } from './shared'
@@ -36,7 +37,17 @@ export function TranscodingHub() {
   }
   const test = encoderTest(s.hwaccel, s.capabilities)
   const testAgain = () => update.mutate({ hwaccel: s.hwaccel, hwDevice: s.hwDevice ?? -1 })
-  const banner = test === 'failed' && s.capabilities && (() => {
+  // Run as a Windows service, the server can't reach the encoder it used before: that says why, in place of the failed test's banner.
+  const unreachable = s.capabilities?.hardwareUnreachable
+  const banner = unreachable ? (() => {
+    const words = hardwareUnreachableWords(unreachable)
+    return (
+      <Message tone="warn" title={words.title}>
+        {words.body}
+        <span className="mt-1.5 block">{words.next}</span>
+      </Message>
+    )
+  })() : test === 'failed' && s.capabilities && (() => {
     const words = fallbackBanner(s.hwaccel, s.capabilities)
     return (
       <Message tone="warn" title={words.title} actions={<>

@@ -4,6 +4,7 @@
 //	watchmymedia openapi    print the OpenAPI document as JSON and exit
 //	watchmymedia probe-transcoder  report hardware probes without starting a server
 //	watchmymedia gpu-adapters  list native Windows adapter ordinals without starting a server
+//	watchmymedia folders    print the libraries' folders as JSON, for the Windows app
 //	watchmymedia version    print the build version and exit
 package main
 
@@ -58,6 +59,7 @@ import (
 	"watchmymedia/server/internal/scanner"
 	"watchmymedia/server/internal/segments"
 	"watchmymedia/server/internal/settings"
+	"watchmymedia/server/internal/shares"
 	"watchmymedia/server/internal/sidecars"
 	"watchmymedia/server/internal/stallreset"
 	onlinesubs "watchmymedia/server/internal/subtitles"
@@ -92,7 +94,10 @@ func run(args []string) error {
 	}
 	switch cmd {
 	case "serve":
-		return serve()
+		if service, err := isService(); err == nil && service {
+			return runService()
+		}
+		return serve(context.Background())
 	case "openapi":
 		// OpenAPI 3.1 by default; -3.0 writes the 3.0.3 form that code
 		// generators without full 3.1 support (openapi-generator) read.
@@ -118,11 +123,13 @@ func run(args []string) error {
 			return gpuAdaptersCommand(ctx, args[1:], os.Stdout, newAdapterScanner())
 		}
 		return probeCommand(ctx, args[1:], os.Stdout, os.Stderr, newAdapterScanner())
+	case "folders":
+		return foldersCommand(context.Background(), os.Stdout)
 	case "version":
 		fmt.Println(version)
 		return nil
 	default:
-		return fmt.Errorf("unknown command %q (expected serve, backup, openapi, probe-transcoder, gpu-adapters or version)", cmd)
+		return fmt.Errorf("unknown command %q (expected serve, backup, openapi, probe-transcoder, gpu-adapters, folders or version)", cmd)
 	}
 }
 
@@ -161,7 +168,9 @@ func backupCommand(args []string) error {
 	return f.Close()
 }
 
-func serve() error {
+// serve runs the server until parent ends (a Windows service's Stop), it is
+// interrupted or, when asked to, its standard input closes.
+func serve(parent context.Context) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
@@ -184,7 +193,7 @@ func serve() error {
 		return fmt.Errorf("create %s: %w", procs, err)
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(parent, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	// The macOS app runs the server with a pipe on stdin: if the app dies
 	// without stopping the server, the pipe closes and the server follows.
@@ -208,6 +217,18 @@ func serve() error {
 
 	if err := library.EnsureFromConfig(ctx, queries, cfg.Libraries, log); err != nil {
 		return err
+	}
+	// A Windows service can't see drive letters mapped in someone's own
+	// account: the shares they stood for replace them before any scan, and
+	// it signs in to each share with the sign-in kept for its computer.
+	if serviceAccount != "" {
+		if err := library.ApplyDriveMap(ctx, queries, cfg.DataDir, log); err != nil {
+			log.Warn("folder: drive letters left as they were", "err", err)
+		}
+	}
+	shareSignIns, err := shares.Open(shares.Options{DataDir: cfg.DataDir, Account: serviceAccount, Log: log})
+	if err != nil {
+		return fmt.Errorf("share sign-ins: %w", err)
 	}
 
 	bus := events.NewBus()
@@ -240,8 +261,21 @@ func serve() error {
 		Interval:     api.ScanInterval(ctx, store, cfg.Scan.Interval),
 		MatchesAfter: matcher.Configured,
 		Sidecars:     subtitleFiles,
+		Reach:        shareSignIns.Reach,
 	})
-	go sc.Run(ctx)
+	go func() {
+		// Shares are signed in to before the watcher and the first scans.
+		if shareSignIns.Service() {
+			if folders, err := library.EachFolder(ctx, queries); err == nil {
+				paths := make([]string, 0, len(folders))
+				for _, f := range folders {
+					paths = append(paths, f.Path)
+				}
+				shareSignIns.ReachAll(ctx, paths)
+			}
+		}
+		sc.Run(ctx)
+	}()
 	links := integrations.New(queries, sc, log)
 	if err := links.Load(ctx); err != nil {
 		return fmt.Errorf("integrations: %w", err)
@@ -296,6 +330,7 @@ func serve() error {
 	}
 
 	sessions := playback.NewManager(cfg.FFmpeg.FFmpeg, cfg.Transcode.Dir, playback.Capabilities{}, cfg.Transcode.IdleTimeout, cfg.Transcode.MaxSessions, log)
+	sessions.SetWindowsService(serviceAccount != "")
 	sessions.SetResourceLimits(playback.ResourceLimits{MaxCacheBytes: cfg.Transcode.MaxCacheBytes,
 		MaxSessionBytes: cfg.Transcode.MaxSessionBytes, MinFreeBytes: cfg.Transcode.MinFreeBytes,
 		EventAhead: cfg.Transcode.EventAhead, EventKeepBehind: cfg.Transcode.EventKeepBehind, VODAhead: cfg.Transcode.VODAhead})
@@ -521,7 +556,7 @@ func serve() error {
 	webPush := api.NewWebPush(api.WebPushOptions{Queries: queries, Settings: store, Access: limits, Log: log})
 	webPushDone := make(chan struct{})
 	go func() { defer close(webPushDone); webPush.Run(ctx) }()
-	router, _ := api.New(api.Deps{Version: version, Host: cfg.Updates.Host, Queries: queries, Log: log, Bus: bus, Scanner: sc, Matcher: matcher,
+	router, _ := api.New(api.Deps{Version: version, Host: cfg.Updates.Host, Queries: queries, Log: log, Bus: bus, Scanner: sc, Shares: shareSignIns, Matcher: matcher,
 		AdaptiveHLS: cfg.Transcode.AdaptiveHLS, Images: imageCache.Handler(), Artwork: customArt, ImagesDir: imageCache.Dir(), Playback: sessions, Subtitles: subtitles, OnlineSubtitles: online, Keyframes: keyframes, Sidecars: subtitleFiles, Prober: prober, Auth: authSvc,
 		Settings: store, TMDB: tmdbClient, Conn: conn, DataDir: cfg.DataDir, ConfigFile: cfg.File, DefaultHWAccel: cfg.Transcode.HWAccel, DefaultHWDevice: cfg.Transcode.HWDevice,
 		Net: guard, RemoteAdminConfig: cfg.Network.RemoteAdmin, TMDBKeyFromConfig: cfg.TMDB.APIKey != "",
@@ -564,8 +599,17 @@ func serve() error {
 
 	errCh := make(chan error, 1)
 	go func() {
-		log.Info("server listening", "addr", srv.Addr, "version", version, "data_dir", cfg.DataDir)
-		if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		l, err := listen(ctx, cfg.Host, cfg.Port, cfg.DataDir, log)
+		if err != nil {
+			if ctx.Err() != nil {
+				return // stopping before the port was free: the shutdown below runs
+			}
+			errCh <- err
+			close(errCh)
+			return
+		}
+		log.Info("server listening", "addr", l.Addr().String(), "version", version, "data_dir", cfg.DataDir)
+		if err := srv.Serve(l); !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
 		close(errCh)

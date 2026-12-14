@@ -189,8 +189,10 @@ func (m *Manager) detectInBackground(pref string, device *int, cacheFile string,
 		defer m.detectWG.Done()
 		defer cancel()
 		key := capsKeyForDevice(ctx, m.ffmpeg, pref, device)
+		var before Capabilities
 		if useCache {
 			if c, ok := loadCaps(file, key); ok && m.setCaps(gen, c) {
+				before = c
 				m.logCaps("transcoder (from last detection; detecting again)", c)
 			}
 		}
@@ -208,6 +210,7 @@ func (m *Manager) detectInBackground(pref string, device *int, cacheFile string,
 			m.setCaps(gen, m.currentCaps())
 			return
 		}
+		m.noteUnreachable(&c, before)
 		if m.setCaps(gen, c) {
 			m.logCaps("transcoder", c)
 			storeCaps(file, key, c)
@@ -228,6 +231,37 @@ func (m *Manager) SetPreference(ctx context.Context, pref string) Capabilities {
 func (m *Manager) SetHardwarePreference(ctx context.Context, pref string, device *int) Capabilities {
 	m.SetHardwarePreferenceInBackground(pref, device)
 	return m.CapabilitiesContext(ctx)
+}
+
+// SetWindowsService says the server runs as a Windows service, in session
+// 0 under an account of its own, where a graphics driver may not let it
+// reach the encoder it used before.
+func (m *Manager) SetWindowsService(on bool) {
+	m.capsMu.Lock()
+	m.windowsService = on
+	m.capsMu.Unlock()
+}
+
+// noteUnreachable marks a detection of a Windows service that found no
+// hardware encoder where the last detection, from before the server ran as
+// a service, had one. It is a warning, not a failure: converting falls back
+// to the processor, and playing files as they are isn't affected.
+func (m *Manager) noteUnreachable(c *Capabilities, before Capabilities) {
+	m.capsMu.Lock()
+	service := m.windowsService
+	m.capsMu.Unlock()
+	if !service || c.HWAccel != "software" {
+		return
+	}
+	switch {
+	case before.HWAccel != "" && before.HWAccel != "software":
+		c.HardwareUnreachable = before.Encoder
+	case before.HardwareUnreachable != "":
+		c.HardwareUnreachable = before.HardwareUnreachable
+	default:
+		return
+	}
+	m.log.Warn("hardware encoder not reachable from the Windows service; converting uses the processor", "encoder", c.HardwareUnreachable)
 }
 
 func (m *Manager) logCaps(msg string, c Capabilities) {

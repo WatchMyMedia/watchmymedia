@@ -1,0 +1,407 @@
+# The server as a Windows service, on disposable hosted Windows only. First
+# what its virtual account sees of the machine and its GPUs, beside the
+# runner's user. Then the feature as people get it: a per-user server with a
+# local library folder, one on a drive letter mapped to a share the
+# service's account may read, and one on a share only a NAS user may read;
+# the installer's /SERVICE moving it into the service; the folder it can't
+# read and the access the tray gives; the NAS sign-in; Windows restarting a
+# crashed server; another port; switching back and again as the tray does;
+# an upgrade; and uninstalling, which keeps the data.
+# Evidence: build/windows-service-smoke (an artifact) and the step summary.
+param([switch]$CIHost)
+$ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') { throw 'This smoke requires disposable hosted Windows CI' }
+$root = Split-Path $PSScriptRoot -Parent
+$appDir = Join-Path $root $(if ($CIHost) { 'build/windows-ci-app' } else { 'build/windows-app' })
+$evidence = Join-Path $root 'build/windows-service-smoke'
+$install = Join-Path $env:ProgramFiles 'WatchMyMedia Service Smoke'
+$installer = Join-Path $root "$(if ($CIHost) { 'build/windows-ci-installer' } else { 'build/windows-installer' })/WatchMyMedia-development-x64-setup-unsigned.exe"
+$perUser = Join-Path $env:LOCALAPPDATA 'WatchMyMedia'
+$drive = 'W:\'
+$data = Join-Path $env:ProgramData 'WatchMyMedia'
+$work = 'C:\WMMServiceSmoke' # no spaces: it goes through cmd.exe and sc.exe
+$name = 'WatchMyMedia'
+$account = "NT SERVICE\$name"
+$shareName = 'WMMServiceSmoke'
+# A share only a named local user may read, as on a NAS: the service reaches
+# it only by connecting with that user's name and password.
+$credShare = 'WMMCredentialed'
+$nasUser = 'wmmnas'
+$nasPassword = 'T' + [guid]::NewGuid().ToString('N') + '!a'
+$tray = Join-Path $install 'WatchMyMedia.exe'
+$server = Join-Path $install 'watchmymedia-server.exe'
+$findings = [System.Collections.Generic.List[string]]::new()
+function Note([string]$line) { $findings.Add($line); Write-Output $line }
+
+if (Get-Service $name -ErrorAction SilentlyContinue) { throw "A $name service already exists" }
+if (Test-Path $data) { throw "$data already exists" }
+New-Item -ItemType Directory -Force $evidence, $work | Out-Null
+
+function Free-Port {
+  $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+  $l.Start(); $p = $l.LocalEndpoint.Port; $l.Stop(); return $p
+}
+# The tray app is a GUI program: run it to completion with its output in files.
+function Tray([string[]]$arguments) {
+  $out = Join-Path $evidence 'tray.out'; $err = Join-Path $evidence 'tray.err'
+  $p = Start-Process $tray -ArgumentList (@('-no-browser') + $arguments) -Wait -PassThru -NoNewWindow -RedirectStandardOutput $out -RedirectStandardError $err
+  $text = (Get-Content -Raw $out -ErrorAction SilentlyContinue) + (Get-Content -Raw $err -ErrorAction SilentlyContinue)
+  if ($p.ExitCode -ne 0) { throw "WatchMyMedia.exe $($arguments -join ' ') exited $($p.ExitCode): $text" }
+  return $text
+}
+function Wait-Server([int]$port, [int]$seconds) {
+  $deadline = (Get-Date).AddSeconds($seconds)
+  while ((Get-Date) -lt $deadline) {
+    try { return Invoke-RestMethod "http://127.0.0.1:$port/api/server" -TimeoutSec 2 } catch { Start-Sleep -Milliseconds 250 }
+  }
+  throw "No server answered /api/server on port $port within $seconds s"
+}
+function Service-PID { return [int](Get-CimInstance Win32_Service -Filter "Name='$name'").ProcessId }
+function Log { return Get-Content -Raw (Join-Path $data 'Logs\server.log') -ErrorAction SilentlyContinue }
+# The service's SID, which Windows computes from its name: icacls shows a
+# grant by it once the service, and with it the account's name, is gone.
+$sid = [regex]::Match((& sc.exe showsid $name | Out-String), 'S-1-5-80(-\d+)+').Value
+if (!$sid) { throw "sc showsid gave no SID for $name" }
+# Whether a folder's own list grants the service's account, by name or SID.
+# icacls prints a line an entry: join them, since -match on a list filters it.
+function Has-Grant([string]$path) {
+  $acl = (& icacls $path) -join "`n"
+  return $acl -match [regex]::Escape($account) -or $acl -match [regex]::Escape($sid)
+}
+
+try {
+  Note "Runner: $(whoami), session $([System.Diagnostics.Process]::GetCurrentProcess().SessionId), $((Get-CimInstance Win32_OperatingSystem).Caption) $([Environment]::OSVersion.Version)"
+  Note "Display adapters: $((Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }) -join '; ')"
+  New-Item -ItemType Directory -Force $install | Out-Null
+  Copy-Item (Join-Path $appDir '*') $install -Recurse
+
+  # Folders only SYSTEM, Administrators and this user can read, like a
+  # profile's Videos folder: the service reads what it is granted and no more.
+  $granted = "$work\Granted"; $denied = "$work\Denied"; $shared = "$work\Shared"; $credentialed = "$work\Credentialed"; $probe = "$work\probe"
+  New-Item -ItemType Directory -Force $granted, $denied, $shared, $credentialed, $probe | Out-Null
+  & icacls $work /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' "$(whoami):(OI)(CI)F" | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw 'icacls could not protect the test folders' }
+  $ffmpeg = Join-Path $install 'ffmpeg.exe'
+  function Make-Video([string]$path) {
+    New-Item -ItemType Directory -Force (Split-Path $path) | Out-Null
+    & $ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x180:rate=24 -f lavfi -i sine=frequency=440 -t 2 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest $path
+    if ($LASTEXITCODE -ne 0) { throw "ffmpeg could not write $path" }
+    (Get-Item $path).LastWriteTime = (Get-Date).AddHours(-1)
+  }
+  Make-Video "$granted\Fictional Film (2001)\Fictional Film (2001).mkv"
+  Make-Video "$denied\Other Fictional Film (2002)\Other Fictional Film (2002).mkv"
+  Make-Video "$shared\Fictional Show\Season 01\Fictional Show - S01E01.mkv"
+  Make-Video "$credentialed\Third Fictional Film (2003)\Third Fictional Film (2003).mkv"
+  New-LocalUser -Name $nasUser -Password (ConvertTo-SecureString $nasPassword -AsPlainText -Force) -AccountNeverExpires -Description 'WatchMyMedia service smoke: share user' | Out-Null
+  & icacls $credentialed /grant "${nasUser}:(OI)(CI)RX" | Out-Null
+  New-SmbShare -Name $credShare -Path $credentialed -ReadAccess $nasUser, (whoami) | Out-Null
+
+  # 1. What the virtual account is: run a script as the service before the
+  # server. A script never reports to the manager, so the start "fails" after
+  # 30 s; it has written its files by then. The same script then runs as the
+  # runner's user. Removing the service and installing it again keeps the
+  # account's SID, and with it the grants below.
+  # A service has no standard output: the service's command line sends
+  # the script's to a file (cmd.exe applies the redirection), and each line
+  # puts its redirection first, since "exit=0>>" would redirect handle 0.
+  $lines = @('@echo off', 'set OUT=%~1', 'mkdir "%OUT%" 2>nul', '>"%OUT%\started.txt" echo %DATE% %TIME%',
+    'whoami /all > "%OUT%\whoami.txt" 2>&1', 'set > "%OUT%\environment.txt"',
+    ('powershell.exe -NoProfile -NonInteractive -Command "$i = [Security.Principal.WindowsIdentity]::GetCurrent(); ''user '' + $i.Name; ''session '' + [Diagnostics.Process]::GetCurrentProcess().SessionId; $i.Groups | ForEach-Object { ''group '' + $_.Translate([Security.Principal.NTAccount]).Value }" > "%OUT%\groups.txt" 2>&1'))
+  $checks = [ordered]@{
+    'granted'  = "dir /b /s `"$granted`""
+    'denied'   = "dir /b /s `"$denied`""
+    'share'    = "dir /b /s `"\\localhost\$shareName`""
+    'credshare-before' = "dir /b /s `"\\127.0.0.1\$credShare`""
+    'credshare-connect' = "net use `"\\127.0.0.1\$credShare`" /user:%COMPUTERNAME%\$nasUser $nasPassword"
+    'credshare-after' = "dir /b /s `"\\127.0.0.1\$credShare`""
+    'credshare-disconnect' = "net use `"\\127.0.0.1\$credShare`" /delete /y"
+    'd3d11va'  = "`"$ffmpeg`" -hide_banner -init_hw_device d3d11va=gpu -f lavfi -i nullsrc=s=64x64 -frames:v 1 -f null -"
+    'opencl'   = "`"$ffmpeg`" -hide_banner -init_hw_device opencl=gpu -f lavfi -i nullsrc=s=64x64 -frames:v 1 -f null -"
+    'nvenc'    = "`"$ffmpeg`" -hide_banner -f lavfi -i testsrc2=s=256x144 -frames:v 1 -c:v h264_nvenc -f null -"
+    'qsv'      = "`"$ffmpeg`" -hide_banner -init_hw_device qsv=hw:hw_any,child_device_type=d3d11va -f lavfi -i testsrc2=s=256x144 -frames:v 1 -vf format=nv12 -c:v h264_qsv -f null -"
+    'amf'      = "`"$ffmpeg`" -hide_banner -f lavfi -i testsrc2=s=256x144 -frames:v 1 -c:v h264_amf -f null -"
+    'adapters' = "`"$server`" gpu-adapters"
+  }
+  foreach ($k in $checks.Keys) {
+    $lines += "$($checks[$k]) > `"%OUT%\$k.txt`" 2>&1"
+    $lines += ">>`"%OUT%\$k.txt`" echo exit=%ERRORLEVEL%"
+  }
+  $lines += '>"%OUT%\done.txt" echo %DATE% %TIME%'
+  Set-Content -Encoding ascii "$probe\probe.cmd" $lines
+
+  & sc.exe create $name binPath= "C:\Windows\System32\cmd.exe /c $probe\probe.cmd $probe\service > $probe\service-output.txt 2>&1" obj= $account start= demand | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "sc create exited $LASTEXITCODE" }
+  # The account exists now. Grant the library folders through the tray app's
+  # own code; the probe folder by hand.
+  Tray @('-service', 'grant', '-path', $granted) | Out-Null
+  Tray @('-service', 'grant', '-path', $shared) | Out-Null
+  & icacls $probe /grant "${account}:(OI)(CI)M" | Out-Null
+  New-SmbShare -Name $shareName -Path $shared -ReadAccess $account, (whoami) | Out-Null
+  & icacls $granted | Out-File (Join-Path $evidence 'granted-acl.txt')
+  & sc.exe start $name | Out-Null
+  $deadline = (Get-Date).AddSeconds(90)
+  while ((Get-Date) -lt $deadline -and !(Test-Path "$probe\service\done.txt")) { Start-Sleep -Milliseconds 500 }
+  $probeFinished = Test-Path "$probe\service\done.txt"
+  while ((Get-Date) -lt $deadline -and (Get-Service $name).Status -ne 'Stopped') { Start-Sleep -Milliseconds 500 }
+  & sc.exe query $name | Out-File (Join-Path $evidence 'probe-service-query.txt')
+  # The switch gives the library's local folder to the service itself; take
+  # the probe's grant away while the account's name still resolves.
+  & icacls $granted /remove:g $account | Out-Null
+  if (Has-Grant $granted) { throw 'The probe grant was not removed' }
+  & sc.exe delete $name | Out-Null
+  $deadline = (Get-Date).AddSeconds(30)
+  while ((Get-Date) -lt $deadline -and (Get-Service $name -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 250 }
+  if (Get-Service $name -ErrorAction SilentlyContinue) { throw 'The probe service was not removed' }
+  & cmd.exe /c "$probe\probe.cmd" "$probe\user"
+  Remove-Item "$probe\probe.cmd" -Force
+  Copy-Item "$probe\service", "$probe\user" $evidence -Recurse -Force -ErrorAction SilentlyContinue
+  Note "Probe as the service finished: $probeFinished"
+  foreach ($k in $checks.Keys) {
+    $s = Get-Content -Raw "$probe\service\$k.txt" -ErrorAction SilentlyContinue
+    $u = Get-Content -Raw "$probe\user\$k.txt" -ErrorAction SilentlyContinue
+    $code = { param($t) if ($t -match 'exit=(\d+)') { $Matches[1] } else { 'none' } }
+    Note "  $k : service exit $(& $code $s), user exit $(& $code $u)"
+  }
+  Copy-Item "$probe\service-output.txt" $evidence -ErrorAction SilentlyContinue
+  $who = Get-Content "$probe\service\groups.txt" -ErrorAction SilentlyContinue
+  Note "  service identity: $(($who | Where-Object { $_ -match '^(user|session) ' }) -join ', ')"
+  Note "  service groups: $(($who | Where-Object { $_ -match '^group ' } | ForEach-Object { $_.Substring(6) }) -join ', ')"
+  $integrity = Get-Content -Raw "$probe\service\whoami.txt" -ErrorAction SilentlyContinue
+  if ($integrity -match 'Mandatory Label\\(\w+) Mandatory Level') { Note "  service integrity: $($Matches[1])" }
+  $profileLine = (Get-Content "$probe\service\environment.txt" -ErrorAction SilentlyContinue | Where-Object { $_ -match '^(USERPROFILE|TEMP|LOCALAPPDATA)=' }) -join '; '
+  Note "  service environment: $profileLine"
+
+  # 2. A per-user server, as the tray runs it, with three libraries: a
+  # local folder closed to other accounts, a drive letter mapped to the
+  # share the service's account may read, and a share only the NAS user
+  # (and this account) may read.
+  # The installer's smoke, just before, leaves its fictional data here, as
+  # an uninstall does: set it aside on this disposable runner.
+  if (Test-Path $perUser) {
+    Move-Item $perUser "$perUser.installer-smoke"
+    Note "Set aside the installer smoke's per-user data as $perUser.installer-smoke"
+  }
+  New-Item -ItemType Directory -Force $perUser | Out-Null
+  & net.exe use $drive.TrimEnd('\') "\\localhost\$shareName" /persistent:no | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "net use $drive exited $LASTEXITCODE" }
+  $port1 = Free-Port
+  Set-Content (Join-Path $perUser 'tray-port') "$port1"
+  $serverEnv = @{ WATCHMYMEDIA_HOST = '127.0.0.1'; WATCHMYMEDIA_DISCOVERY = 'false'; WATCHMYMEDIA_UPDATES_ENABLED = 'false'; WATCHMYMEDIA_TRANSCODE_HWACCEL = 'software'
+    WATCHMYMEDIA_FFMPEG_PATH = (Join-Path $install 'ffmpeg.exe'); WATCHMYMEDIA_FFPROBE_PATH = (Join-Path $install 'ffprobe.exe') }
+  $psi = [System.Diagnostics.ProcessStartInfo]::new($server)
+  $psi.UseShellExecute = $false
+  $psi.RedirectStandardInput = $true
+  foreach ($kv in ($serverEnv + @{ WATCHMYMEDIA_DATA_DIR = $perUser; WATCHMYMEDIA_PORT = "$port1"; WATCHMYMEDIA_EXIT_ON_STDIN_EOF = '1' }).GetEnumerator()) { $psi.Environment[$kv.Key] = $kv.Value }
+  $perUserProc = [System.Diagnostics.Process]::Start($psi)
+  $null = Wait-Server $port1 60
+  $adminPassword = 'S' + [guid]::NewGuid().ToString('N')
+  $base = "http://127.0.0.1:$port1"
+  Invoke-RestMethod "$base/api/setup" -Method Post -ContentType 'application/json' -Body (@{ name = 'admin'; password = $adminPassword } | ConvertTo-Json) -SessionVariable web | Out-Null
+  function Api([string]$method, [string]$path, $body) {
+    $a = @{ Uri = "$base$path"; Method = $method; WebSession = $web; TimeoutSec = 30 }
+    if ($null -ne $body) { $a.ContentType = 'application/json'; $a.Body = ($body | ConvertTo-Json -Depth 5) }
+    return Invoke-RestMethod @a
+  }
+  $libMovies = Api Post '/api/libraries' @{ type = 'movie'; name = 'Films'; path = $granted }
+  $libTV = Api Post '/api/libraries' @{ type = 'tv'; name = 'Shows'; path = $drive }
+  $libNAS = Api Post '/api/libraries' @{ type = 'movie'; name = 'NAS films'; path = "\\127.0.0.1\$credShare" }
+  $before = Wait-Server $port1 10
+  $perUserProc.StandardInput.Close()
+  if (!$perUserProc.WaitForExit(20000)) { throw 'The per-user server did not stop on stdin EOF' }
+  Note "Per-user server id $($before.id) with libraries on $granted, $drive (\\localhost\$shareName) and \\127.0.0.1\$credShare, stopped"
+
+  # 3. The installer's /SERVICE: the service, its account and the move.
+  $t = Get-Date
+  $p = Start-Process $installer -ArgumentList @('/S', '/SERVICE', ('/D=' + $install)) -Wait -PassThru
+  if ($p.ExitCode -ne 0) { throw "Installer /SERVICE exit $($p.ExitCode)" }
+  $port = $port1
+  $base = "http://127.0.0.1:$port"
+  $info = Wait-Server $port 120
+  Note "Installed with /SERVICE: the service answered after $([int]((Get-Date) - $t).TotalSeconds) s on port $port"
+  if ($info.id -ne $before.id) { throw "The service is a different server ($($info.id)) from the per-user one ($($before.id))" }
+  if (Test-Path (Join-Path $perUser 'watchmymedia.db')) { throw 'The per-user copy was left behind' }
+  if (!(Test-Path (Join-Path $data 'watchmymedia.db'))) { throw "No data in $data" }
+  if (Test-Path (Join-Path $data 'drive-map.json')) { throw 'The drive map was not applied' }
+  Note 'The service kept the per-user server id; the per-user copy is gone'
+  $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$(Service-PID)"
+  $owner = Invoke-CimMethod -InputObject $proc -MethodName GetOwner
+  Note "Server process: $($proc.Name) as $($owner.Domain)\$($owner.User), session $($proc.SessionId)"
+  if ("$($owner.Domain)\$($owner.User)" -ne $account) { throw "The server runs as $($owner.Domain)\$($owner.User)" }
+  & sc.exe qc $name | Out-File (Join-Path $evidence 'sc-qc.txt')
+  & sc.exe qfailure $name | Out-File (Join-Path $evidence 'sc-qfailure.txt')
+  & sc.exe sdshow $name | Out-File (Join-Path $evidence 'sc-sdshow.txt')
+  & icacls $data | Out-File (Join-Path $evidence 'data-acl.txt')
+  & icacls (Join-Path $data 'Logs') | Out-File (Join-Path $evidence 'logs-acl.txt')
+  $qc = Get-Content -Raw (Join-Path $evidence 'sc-qc.txt')
+  if ($qc -notmatch 'AUTO_START\s+\(DELAYED\)') { throw 'The service does not start a little after Windows' }
+  $qf = Get-Content -Raw (Join-Path $evidence 'sc-qfailure.txt')
+  if (([regex]::Matches($qf, 'RESTART -- Delay = 60000')).Count -ne 2) { throw "Recovery is not two restarts a minute apart: $qf" }
+  $sd = (Get-Content (Join-Path $evidence 'sc-sdshow.txt') | Where-Object { $_ }) -join ''
+  if ($sd -notmatch '\(A;;[A-Z]*RPWP[A-Z]*;;;IU\)') { throw "Signed-in users can't start and stop the service: $sd" }
+  Note "Delayed automatic start, two restarts a minute apart, users may start and stop it: $sd"
+  if (!(Has-Grant $granted)) { throw 'The local library folder was not given to the service' }
+  Note "The switch gave $account access to $granted"
+  # The service has its own session now; sign in again.
+  Invoke-RestMethod "$base/api/auth/login" -Method Post -ContentType 'application/json' -Body (@{ name = 'admin'; password = $adminPassword } | ConvertTo-Json) -SessionVariable web | Out-Null
+  # A folder's file count comes only with the list's folderCounts, as the
+  # web's folders page asks for it; a single library's reply leaves it out.
+  function Library($lib) {
+    $l = @((Api Get '/api/libraries?folderCounts=true' $null).items | Where-Object { $_.id -eq $lib.id })
+    if ($l.Count -ne 1) { throw "Library $($lib.id) is not in the list" }
+    return $l[0]
+  }
+  function Folder($lib) { return (Library $lib).folders[0] }
+  # Scanned at or after $since, by the service, with nothing to say.
+  function Read-Since($f, [datetime]$since) {
+    return $f.fileCount -ge 1 -and !$f.lastScanError -and !$f.share.problem -and $f.lastScannedAt -and ([datetime]$f.lastScannedAt).ToUniversalTime() -ge $since.ToUniversalTime()
+  }
+  function Wait-Folder($lib, [scriptblock]$ok, [int]$seconds, [string]$what) {
+    $deadline = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $deadline) { $f = Folder $lib; if (& $ok $f) { return $f }; Start-Sleep -Seconds 1 }
+    throw "$what within $seconds s: $((Library $lib) | ConvertTo-Json -Compress -Depth 6)"
+  }
+  $f = Wait-Folder $libMovies { param($f) Read-Since $f $t } 90 'The service did not scan the local folder it was given'
+  Note "Local folder given to the service: $($f.fileCount) file(s)"
+  $f = Wait-Folder $libTV { param($f) $f.path -like '\\localhost\*' -and (Read-Since $f $t) } 90 'The mapped drive did not become its share, read by the service'
+  Note "Mapped $drive became $($f.path), read by the service: $($f.fileCount) file(s)"
+  $f = Wait-Folder $libNAS { param($f) $f.lastScanError } 90 'The NAS-only share did not report that it needs a sign-in'
+  Note "Share only the NAS user may read: '$($f.lastScanError)' (share: $($f.share | ConvertTo-Json -Compress))"
+  if ($f.share.problem -ne 'sign-in') { throw "Expected a sign-in problem, got $($f.share.problem)" }
+
+  # 4. The sign-in for the NAS: a wrong password, then the right one.
+  $wrong = Api Put '/api/settings/share-sign-ins' @{ path = "\\127.0.0.1\$credShare"; user = "$env:COMPUTERNAME\$nasUser"; password = 'not-the-password' }
+  if ($wrong.ok -or $wrong.problem -ne 'refused') { throw "A wrong password: $($wrong | ConvertTo-Json -Compress)" }
+  Note "Wrong password: '$($wrong.message)'"
+  $t2 = Get-Date
+  $right = Api Put '/api/settings/share-sign-ins' @{ path = "\\127.0.0.1\$credShare"; user = "$env:COMPUTERNAME\$nasUser"; password = $nasPassword }
+  if (!$right.ok) { throw "The right password: $($right | ConvertTo-Json -Compress)" }
+  $f = Wait-Folder $libNAS { param($f) Read-Since $f $t2 } 90 'The service did not read the NAS share after signing in'
+  Note "Signed in to 127.0.0.1 as $nasUser; the share read: $($f.fileCount) file(s)"
+  $signIns = Api Get '/api/settings/share-sign-ins' $null
+  if (!$signIns.service -or $signIns.account -ne $account -or $signIns.signIns.Count -ne 1) { throw "Sign-ins: $($signIns | ConvertTo-Json -Compress -Depth 5)" }
+  if ((Log) -match [regex]::Escape($nasPassword) -or (Log) -match 'not-the-password') { throw 'A password reached the log' }
+  Note 'The list names the service account and one sign-in; no password in the log'
+
+  # 5. Adding a folder the service can't read: the check names the account
+  # and the notification area offers it; the tray's grant opens it; then it
+  # is added and read.
+  $check = Api Post '/api/settings/check-path' @{ path = $denied }
+  if (!$check.exists -or $check.readable -or $check.account -ne $account) { throw "Check of a closed folder: $($check | ConvertTo-Json -Compress)" }
+  $deadline = (Get-Date).AddSeconds(90); $listed = $false
+  while ((Get-Date) -lt $deadline -and !$listed) {
+    $local = Invoke-RestMethod "$base/api/playback/local" -TimeoutSec 5
+    $listed = @($local.unreadableFolders | Where-Object { $_.path -eq $denied }).Count -eq 1
+    if (!$listed) { Start-Sleep -Seconds 2 }
+  }
+  if (!$listed) { throw 'The local status did not list the folder the service cannot read' }
+  if ((Log) -notmatch 'folder: not readable by the service account') { throw 'The log does not name the unreadable folder' }
+  Note "Closed folder: the check names $account, and the tray's status lists $denied"
+  Tray @('-service', 'grant', '-path', $denied) | Out-Null
+  $check = Api Post '/api/settings/check-path' @{ path = $denied }
+  if (!$check.readable -or $check.videoFiles -lt 1) { throw "Check after the grant: $($check | ConvertTo-Json -Compress)" }
+  $t3 = Get-Date
+  $libDenied = Api Post '/api/libraries' @{ type = 'movie'; name = 'Closed'; path = $denied }
+  $f = Wait-Folder $libDenied { param($f) Read-Since $f $t3 } 120 'The folder was not read after the grant'
+  $deadline = (Get-Date).AddSeconds(60)
+  do { $local = Invoke-RestMethod "$base/api/playback/local" -TimeoutSec 5; $gone = !@($local.unreadableFolders | Where-Object { $_.path -eq $denied }).Count; if (!$gone) { Start-Sleep -Seconds 2 } } while (!$gone -and (Get-Date) -lt $deadline)
+  if (!$gone) { throw 'The tray still offers access to a folder the service reads' }
+  Note "Given access from the tray's grant, added and read: $($f.fileCount) file(s)"
+
+  # 6. A crash: Windows starts the server again, a minute later.
+  $old = Service-PID
+  & taskkill.exe /F /PID $old | Out-Null
+  $t = Get-Date
+  $deadline = (Get-Date).AddSeconds(150)
+  $new = 0
+  while ((Get-Date) -lt $deadline) {
+    $new = Service-PID
+    if ($new -and $new -ne $old) { try { $null = Invoke-RestMethod "$base/api/server" -TimeoutSec 2; break } catch {} }
+    Start-Sleep -Milliseconds 500
+  }
+  if (!$new -or $new -eq $old) { throw 'Windows did not restart the server after it was killed' }
+  Note "Killed the server: Windows restarted it and it answered after $([int]((Get-Date) - $t).TotalSeconds) s"
+
+  # 7. Another app on its port: the service waits, then moves when asked.
+  Tray @('-service', 'stop') | Out-Null
+  # On both address families: the service listens on [::], which takes the
+  # IPv4 port too.
+  $blocker = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Any, $port)
+  $blocker6 = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::IPv6Any, $port)
+  $blocker.Start(); $blocker6.Start()
+  try {
+    Tray @('-service', 'start') | Out-Null
+    $deadline = (Get-Date).AddSeconds(30); $st = $null
+    while ((Get-Date) -lt $deadline) { $st = (Tray @('-service', 'status')) | ConvertFrom-Json; if ($st.conflict) { break }; Start-Sleep -Milliseconds 500 }
+    if (!$st.conflict) { throw "The service did not report its port in use: $($st | ConvertTo-Json -Compress)" }
+    Tray @('-service', 'other-port') | Out-Null
+    $deadline = (Get-Date).AddSeconds(30)
+    while ((Get-Date) -lt $deadline) { $st = (Tray @('-service', 'status')) | ConvertFrom-Json; if ($st.listening -and $st.port -ne $port) { break }; Start-Sleep -Milliseconds 500 }
+    if (!$st.listening -or $st.port -eq $port) { throw "The service did not move to another port: $($st | ConvertTo-Json -Compress)" }
+  } finally { $blocker.Stop(); $blocker6.Stop() }
+  $port = $st.port; $base = "http://127.0.0.1:$port"
+  $null = Wait-Server $port 30
+  Note "Port in use by another app: the service waited, then moved to $port when asked"
+
+  # 8. Back to the per-user server and to the service again, as the tray
+  # switches: switch-back, then prep as this account and switch.
+  $progress = Join-Path $evidence 'switch-back.json'
+  Tray @('-service', 'switch-back', '-to', ('"' + $perUser + '"'), '-progress', ('"' + $progress + '"')) | Out-Null
+  if (Get-Service $name -ErrorAction SilentlyContinue) { throw 'Switching back left the service' }
+  if (!(Test-Path (Join-Path $perUser 'watchmymedia.db'))) { throw 'Switching back did not bring the data' }
+  if (Test-Path (Join-Path $perUser 'share-sign-ins')) { throw 'Switching back copied the service-only sign-ins' }
+  if (Test-Path (Join-Path $data 'watchmymedia.db')) { throw 'Switching back left the service data' }
+  if ((Has-Grant $granted) -or (Has-Grant $denied)) { throw 'Switching back left the access given to the folders' }
+  $port1 = [int](Get-Content (Join-Path $perUser 'tray-port'))
+  $psi = [System.Diagnostics.ProcessStartInfo]::new($server)
+  $psi.UseShellExecute = $false
+  $psi.RedirectStandardInput = $true
+  foreach ($kv in ($serverEnv + @{ WATCHMYMEDIA_DATA_DIR = $perUser; WATCHMYMEDIA_PORT = "$port1"; WATCHMYMEDIA_EXIT_ON_STDIN_EOF = '1' }).GetEnumerator()) { $psi.Environment[$kv.Key] = $kv.Value }
+  $perUserProc = [System.Diagnostics.Process]::Start($psi)
+  $back = Wait-Server $port1 60
+  $perUserProc.StandardInput.Close()
+  if (!$perUserProc.WaitForExit(20000)) { throw 'The per-user server did not stop on stdin EOF' }
+  if ($back.id -ne $before.id) { throw 'Switching back changed the server' }
+  Note "Switched back: the per-user server on port $port1 is the same server; service, its data and its folder access are gone"
+  $prepFile = Join-Path $evidence 'prep.json'
+  Tray @('-service', 'prep', '-prep', ('"' + $prepFile + '"')) | Out-Null
+  Tray @('-service', 'switch', '-prep', ('"' + $prepFile + '"'), '-progress', ('"' + (Join-Path $evidence 'switch.json') + '"')) | Out-Null
+  Tray @('-service', 'cleanup', '-data-dir', ('"' + $perUser + '"')) | Out-Null
+  $info = Wait-Server $port1 60
+  if ($info.id -ne $before.id) { throw 'Switching again changed the server' }
+  Note "Switched again as the tray does: the service answers on port $port1"
+
+  # 9. An update: the service stops, the files change, it starts again.
+  $pidBefore = Service-PID
+  $p = Start-Process $installer -ArgumentList @('/S', ('/D=' + $install)) -Wait -PassThru
+  if ($p.ExitCode -ne 0) { throw "Upgrade exit $($p.ExitCode)" }
+  $info = Wait-Server $port1 120
+  if ($info.id -ne $before.id) { throw 'The upgrade changed the server' }
+  if ((Service-PID) -eq $pidBefore) { throw 'The upgrade did not restart the service' }
+  if ((& sc.exe qc $name | Out-String) -notmatch 'AUTO_START\s+\(DELAYED\)') { throw 'The upgrade changed how the service starts' }
+  Note 'Upgraded: the service stopped, was updated and answered again on its port'
+
+  # 10. Uninstall: the service goes, its data stays.
+  $p = Start-Process (Join-Path $install 'uninstall.exe') -ArgumentList @('/S', ('_?=' + $install)) -Wait -PassThru
+  if ($p.ExitCode -ne 0) { throw "Uninstall exit $($p.ExitCode)" }
+  if (Get-Service $name -ErrorAction SilentlyContinue) { throw 'Uninstall left the service' }
+  if (!(Test-Path (Join-Path $data 'watchmymedia.db'))) { throw 'Uninstall lost the service data' }
+  $left = @(Get-CimInstance Win32_Process -Filter "Name='ffmpeg.exe' or Name='ffprobe.exe' or Name='watchmymedia-server.exe'")
+  if ($left.Count) { throw "Processes left after uninstalling: $(($left | ForEach-Object Name) -join ', ')" }
+  Note 'Uninstalled: the service is gone, its data is kept'
+  Write-Output 'Service smoke passed'
+} finally {
+  if (Get-Service $name -ErrorAction SilentlyContinue) {
+    try { Tray @('-service', 'remove') | Out-Null } catch { & sc.exe stop $name | Out-Null; & sc.exe delete $name | Out-Null }
+  }
+  & net.exe use $drive.TrimEnd('\') /delete /y 2>$null | Out-Null
+  Remove-SmbShare -Name $shareName -Force -ErrorAction SilentlyContinue
+  Remove-SmbShare -Name $credShare -Force -ErrorAction SilentlyContinue
+  Remove-LocalUser -Name $nasUser -ErrorAction SilentlyContinue
+  Remove-Item "$work\probe\probe.cmd" -Force -ErrorAction SilentlyContinue
+  Copy-Item (Join-Path $data 'Logs') $evidence -Recurse -Force -ErrorAction SilentlyContinue
+  if (Test-Path (Join-Path $perUser 'Logs')) { Copy-Item (Join-Path $perUser 'Logs') (Join-Path $evidence 'desktop-logs') -Recurse -Force -ErrorAction SilentlyContinue }
+  $findings | Set-Content (Join-Path $evidence 'findings.txt')
+  if ($env:GITHUB_STEP_SUMMARY) {
+    @('### The server as a Windows service', '', '```') + $findings + @('```') | Add-Content $env:GITHUB_STEP_SUMMARY
+  }
+}

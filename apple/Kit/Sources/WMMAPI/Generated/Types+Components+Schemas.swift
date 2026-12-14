@@ -6040,6 +6040,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/LibraryFolder/path`.
             public var path: Swift.String
+            /// A \\computer\share folder on a server that runs as a Windows service: the sign-in it uses and why the share couldn't be read the last time it was tried.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LibraryFolder/share`.
+            public var share: Components.Schemas.ShareState?
             /// How much of this folder the watcher covers.
             ///
             /// - Remark: Generated from `#/components/schemas/LibraryFolder/watch`.
@@ -6053,6 +6057,7 @@ extension Components {
             ///   - lastScanErrorAt:
             ///   - lastScannedAt: When a whole scan of this folder last finished.
             ///   - path: The folder on the server.
+            ///   - share: A \\computer\share folder on a server that runs as a Windows service: the sign-in it uses and why the share couldn't be read the last time it was tried.
             ///   - watch: How much of this folder the watcher covers.
             public init(
                 fileCount: Swift.Int64? = nil,
@@ -6061,6 +6066,7 @@ extension Components {
                 lastScanErrorAt: Foundation.Date? = nil,
                 lastScannedAt: Foundation.Date? = nil,
                 path: Swift.String,
+                share: Components.Schemas.ShareState? = nil,
                 watch: Components.Schemas.WatchStatus? = nil
             ) {
                 self.fileCount = fileCount
@@ -6069,6 +6075,7 @@ extension Components {
                 self.lastScanErrorAt = lastScanErrorAt
                 self.lastScannedAt = lastScannedAt
                 self.path = path
+                self.share = share
                 self.watch = watch
             }
             public enum CodingKeys: String, CodingKey {
@@ -6078,6 +6085,7 @@ extension Components {
                 case lastScanErrorAt
                 case lastScannedAt
                 case path
+                case share
                 case watch
             }
         }
@@ -16222,6 +16230,57 @@ extension Components {
             }
             public enum CodingKeys: String, CodingKey {
                 case on
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/ShareState`.
+        public struct ShareState: Codable, Hashable, Sendable {
+            /// The computer or NAS.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ShareState/host`.
+            public var host: Swift.String
+            /// The problem in words.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ShareState/message`.
+            public var message: Swift.String?
+            /// Why the share couldn't be read: sign-in (the computer didn't let the server's own account in: give it a sign-in), refused (it refused the sign-in's name or password), offline (it didn't answer), no-share (it has no share of that name) or conflict (Windows is signed in to it as another user). A plain string: ignore values you don't know. Absent when the last attempt worked.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ShareState/problem`.
+            public var problem: Swift.String?
+            /// The share's name on it.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ShareState/share`.
+            public var share: Swift.String
+            /// The user the server signs in to host as; absent when it keeps no sign-in for it.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ShareState/user`.
+            public var user: Swift.String?
+            /// Creates a new `ShareState`.
+            ///
+            /// - Parameters:
+            ///   - host: The computer or NAS.
+            ///   - message: The problem in words.
+            ///   - problem: Why the share couldn't be read: sign-in (the computer didn't let the server's own account in: give it a sign-in), refused (it refused the sign-in's name or password), offline (it didn't answer), no-share (it has no share of that name) or conflict (Windows is signed in to it as another user). A plain string: ignore values you don't know. Absent when the last attempt worked.
+            ///   - share: The share's name on it.
+            ///   - user: The user the server signs in to host as; absent when it keeps no sign-in for it.
+            public init(
+                host: Swift.String,
+                message: Swift.String? = nil,
+                problem: Swift.String? = nil,
+                share: Swift.String,
+                user: Swift.String? = nil
+            ) {
+                self.host = host
+                self.message = message
+                self.problem = problem
+                self.share = share
+                self.user = user
+            }
+            public enum CodingKeys: String, CodingKey {
+                case host
+                case message
+                case problem
+                case share
+                case user
             }
         }
         /// - Remark: Generated from `#/components/schemas/Show`.
