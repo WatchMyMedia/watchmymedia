@@ -69,6 +69,10 @@ type Spec struct {
 	// VOD, when set, makes a VOD session: one playlist for the whole file,
 	// with ffmpeg started wherever segments are wanted (see vod.go).
 	VOD *VODOptions
+	// EventMaster, for Apple's players (master.go), is served as
+	// EventMasterName around an event session's playlist; nil serves none,
+	// as for every other player.
+	EventMaster *OneVariant
 	// Download makes the session an offline download's (OpenDownload):
 	// ffmpeg runs at low priority, at most the download limit of them run
 	// at once, and a play that finds every slot taken suspends one.
@@ -134,6 +138,8 @@ type Session struct {
 	// room for a play: it no longer counts against the limit.
 	yielding atomic.Bool
 	reserved bool
+	// eventMaster is Spec.EventMaster's playlist.
+	eventMaster []byte
 	// producers is protected by Manager.mu. A shared cache flight leases
 	// this worker independently of the viewer that supplied it.
 	producers    int
@@ -180,6 +186,13 @@ func (s *Session) Progress() (speed float64, positionMs int64) {
 
 // IsVOD reports whether the session serves a VOD playlist.
 func (s *Session) IsVOD() bool { return s.vod != nil }
+
+// EventMasterName is an event session's one-variant master, when it has
+// one (Spec.EventMaster).
+const EventMasterName = "master.m3u8"
+
+// EventMaster is the master around an event session's playlist, or nil.
+func (s *Session) EventMaster() []byte { return s.eventMaster }
 
 // InitHash is the SHA-256 of a VOD session's init segment, hex-encoded,
 // waiting for the first run to write it. An offline download compares it
@@ -822,6 +835,13 @@ func (m *Manager) softwareSpec(spec Spec) (Spec, bool) {
 		}
 		v.Height = defaultMaxTranscodeHeight
 	}
+	if spec.EventMaster != nil {
+		// Its CODECS named the hardware encoder's video: leave them for the
+		// player to read from the segments.
+		master := *spec.EventMaster
+		master.Codecs, master.Width, master.Height = "", v.Width, v.Height
+		spec.EventMaster = &master
+	}
 	return spec, true
 }
 
@@ -860,6 +880,9 @@ func (m *Manager) newSessionLocked(spec Spec, encoder string) (*Session, context
 	ctx, cancel := context.WithCancel(m.ctx)
 	s := &Session{ID: id, FileID: spec.FileID, PlayID: spec.PlayID, UserID: spec.UserID, Mode: spec.Mode, Encoder: encoder, Video: spec.Video,
 		Dir: dir, Started: time.Now(), cancel: cancel, done: make(chan struct{}), reserved: spec.ReserveSlot}
+	if spec.EventMaster != nil && spec.VOD == nil {
+		s.eventMaster = spec.EventMaster.Playlist()
+	}
 	s.Touch()
 	return s, ctx, nil
 }

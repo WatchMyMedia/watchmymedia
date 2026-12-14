@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
@@ -376,6 +377,51 @@ internal fun TabletTrackPicker(
             item(key = PickerTab.Subtitles) { StackedSection("Subtitles") { SubtitleOptions(options) } }
             if (!tracks.isOffline) item(key = PickerTab.Quality) { StackedSection("Quality") { QualityOptions(options) } }
             item { Footnote(tracks) }
+        }
+    }
+}
+
+/**
+ * Audio & subtitles, or Quality ([quality]), on the tabletop's flat half:
+ * what the pickers offer, sound and subtitle timing included, side by side
+ * where the half is [wide] and one under the other where it isn't. A pick
+ * applies at once and closes nothing, and the picture plays on above.
+ */
+@Composable
+internal fun TabletopTrackOptions(
+    tracks: PlayerTracks,
+    quality: Boolean,
+    wide: Boolean,
+    onAudio: (Int) -> Unit,
+    onSubtitle: (String?) -> Unit,
+    onDownload: (String) -> Unit,
+    onQuality: (StreamQuality) -> Unit,
+    modifier: Modifier = Modifier,
+    extras: PickerExtras = PickerExtras(),
+) {
+    val options = PickerOptions(tracks, onAudio, onSubtitle, onDownload, onQuality, extras, tablet = wide)
+    when {
+        quality -> Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            tracks.qualities.chunked(if (wide) 2 else 1).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    row.forEach { q ->
+                        Box(Modifier.weight(1f)) {
+                            OptionRow(qualityOption(q, tracks), selected = q == tracks.quality, stackDetail = q == StreamQuality.Auto) { onQuality(q) }
+                        }
+                    }
+                    if (row.size < 2 && wide) Spacer(Modifier.weight(1f))
+                }
+            }
+            Footnote(tracks)
+        }
+        wide -> Row(modifier, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Section(PickerTab.Audio.title, Modifier.weight(1f)) { AudioOptions(options) }
+            Section(PickerTab.Subtitles.title, Modifier.weight(1f)) { SubtitleOptions(options) }
+        }
+        else -> Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            StackedSection(PickerTab.Audio.title) { AudioOptions(options) }
+            StackedSection(PickerTab.Subtitles.title) { SubtitleOptions(options) }
+            Footnote(tracks)
         }
     }
 }

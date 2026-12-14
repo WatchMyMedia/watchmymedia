@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useAuth } from '../../authContext'
@@ -7,21 +7,18 @@ import {
   askingLine, at, castLine, leadSentence, lessToGoOn, limitWords, madeFromWords, otherQuestions, personHow, sceneFailed,
   SCENE_QUESTIONS, SCENE_ROW_LABEL, SCENE_TYPE_PLACEHOLDER,
 } from '../../lib/ai/scene'
+import { afterClick, focusOpens, HOVER_OPEN_MS, LEAVE_FOLD_MS, leaveFolds, nudgeRight, onLift, panelKey, type OpenedBy } from '../../lib/ai/askPanel'
 import { isAIUnavailable } from '../../lib/ai/words'
 import { settingsHref } from '../../lib/settingsRoutes'
 import { errorText } from '../settings/hooks'
 import { Icon, IconButton } from '../Icon'
+import { playerButton } from '../playerStyles'
 import { useNow } from '../useNow'
 import { AISpark, MadeByAI } from './MadeBy'
 import { Waiting } from './Waiting'
 
-const pill = (on: boolean) =>
-  `inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[13.5px] font-medium ring-1 ring-inset backdrop-blur ${
-    on ? 'bg-accent/20 text-accent ring-accent' : 'bg-ground/60 text-neutral-100 ring-white/20 hover:bg-white/14'
-  }`
-
-/** The field for a question in the person's own words, with its Ask button. */
-function TypeField({ onAsk, label, className = '' }: { onAsk: (text: string) => void; label: string; className?: string }) {
+/** The field for a question in the person's own words, with its Ask button. In the icon's panel it is a stop of the panel's own, out of the Tab order. */
+function TypeField({ onAsk, label, inPanel = false }: { onAsk: (text: string) => void; label: string; inPanel?: boolean }) {
   const [text, setText] = useState('')
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -29,31 +26,263 @@ function TypeField({ onAsk, label, className = '' }: { onAsk: (text: string) => 
     onAsk(text.trim())
     setText('')
   }
+  const stop = inPanel ? -1 : undefined
   return (
-    <form onSubmit={submit} className={`flex min-h-9 items-center rounded-full bg-ground/60 pl-3.5 pr-1 ring-1 ring-inset ring-white/20 focus-within:ring-accent ${className}`}>
+    <form onSubmit={submit} className={`flex min-h-9 items-center rounded-full bg-ground pl-3.5 pr-1 ring-1 ring-inset ring-line-3 focus-within:ring-accent ${inPanel ? 'mb-0.5 w-full max-md:min-h-11' : ''}`}>
       <label className="min-w-0 flex-1">
         <span className="sr-only">{label}</span>
-        <input type="text" value={text} onChange={(e) => setText(e.target.value)} placeholder={SCENE_TYPE_PLACEHOLDER} className="w-full bg-transparent text-[13.5px] text-neutral-100 placeholder:text-neutral-400 focus:outline-none" />
+        <input type="text" tabIndex={stop} value={text} onChange={(e) => setText(e.target.value)} placeholder={SCENE_TYPE_PLACEHOLDER} className="w-full bg-transparent text-[13.5px] text-neutral-100 placeholder:text-neutral-400 focus:outline-none" />
       </label>
-      <IconButton type="submit" label="Ask" icon="arrow-right" size={16} tip="below-end" className="grid size-7 place-items-center rounded-full text-neutral-100 hover:bg-white/14" />
+      <IconButton type="submit" tabIndex={stop} label="Ask" icon="arrow-right" size={16} tip="below-end" className={`grid size-7 place-items-center rounded-full text-neutral-100 hover:bg-white/14 ${inPanel ? 'max-md:size-9' : ''}`} />
     </form>
   )
 }
 
+const iconLook = (asked: boolean, open: boolean) =>
+  `${playerButton} touch-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+    asked ? 'bg-accent/16 ring-1 ring-inset ring-accent' : open ? 'bg-white/14' : ''
+  }`
+
 /**
- * The row of questions over the picture, under the player's title. The
- * player draws it only where a question can be asked; never greyed.
+ * The questions folded into one icon, the first of the player's round
+ * buttons at the top right. It opens by itself: the pointer resting on it,
+ * or keyboard focus arriving with Tab, shows its panel (its name, the
+ * questions and the field), Down goes in, and a click or Enter asks. A
+ * finger can press it, slide to a question and lift to ask, in one touch.
+ * The player draws it only where a question can be asked, never greyed; it
+ * is lit while an answer is open and stays folded after one. The rules are
+ * `src/lib/ai/askPanel.ts`.
  */
-export function SceneRow({ asked, onAsk }: { asked?: SceneQuestion; onAsk: (question: SceneQuestion, text?: string) => void }) {
+export function SceneIcon({ asked, onAsk, onOpenChange }: {
+  /** An answer is open. */
+  asked: boolean
+  onAsk: (question: SceneQuestion, text?: string) => void
+  /** Told when the panel opens and folds, so the controls stay up while it is open. */
+  onOpenChange?: (open: boolean) => void
+}) {
+  const [shown, setShown] = useState<{ by: OpenedBy } | null>(null)
+  const open = shown !== null
+  // The stop under a finger sliding from the icon.
+  const [under, setUnder] = useState<string>()
+  const wrap = useRef<HTMLDivElement>(null)
+  const icon = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  const openTimer = useRef(0)
+  const foldTimer = useRef(0)
+  const lastKey = useRef<{ key: string; at: number }>(undefined)
+  const finger = useRef<{ opened: boolean } | null>(null)
+  const skipClick = useRef(false)
+  const quietFocus = useRef(false)
+  const focusAfter = useRef<number | null>(null)
+  const panelId = useId()
+
+  const stopTimers = () => {
+    window.clearTimeout(openTimer.current)
+    window.clearTimeout(foldTimer.current)
+  }
+  const show = (by: OpenedBy) => {
+    stopTimers()
+    setShown({ by })
+  }
+  const fold = () => {
+    stopTimers()
+    setShown(null)
+    setUnder(undefined)
+  }
+  // Focus put back on the icon never opens it.
+  const focusIcon = () => {
+    quietFocus.current = true
+    icon.current?.focus({ preventScroll: true })
+    quietFocus.current = false
+  }
+  const stops = () => Array.from(panel.current?.querySelectorAll<HTMLElement>('[data-ask-stop]') ?? [])
+  const focusStop = (el?: HTMLElement) => (el?.querySelector<HTMLElement>('input') ?? el)?.focus({ preventScroll: true })
+  const stopAt = (x: number, y: number) => {
+    const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-ask-stop]')
+    return el && panel.current?.contains(el) ? el.dataset.askStop : undefined
+  }
+  // Asking folds the panel; the answer gives focus back to the icon when it closes.
+  const ask = (question: SceneQuestion, text?: string) => {
+    focusIcon()
+    fold()
+    onAsk(question, text)
+  }
+
+  useEffect(() => {
+    onOpenChange?.(open)
+    return () => onOpenChange?.(false)
+  }, [open, onOpenChange])
+
+  useEffect(() => {
+    const note = (e: KeyboardEvent) => {
+      lastKey.current = { key: e.key, at: performance.now() }
+    }
+    window.addEventListener('keydown', note, true)
+    return () => {
+      window.removeEventListener('keydown', note, true)
+      window.clearTimeout(openTimer.current)
+      window.clearTimeout(foldTimer.current)
+    }
+  }, [])
+
+  // A press anywhere else folds it.
+  useEffect(() => {
+    if (!open) return
+    const away = (e: PointerEvent) => {
+      if (wrap.current?.contains(e.target as Node)) return
+      window.clearTimeout(openTimer.current)
+      window.clearTimeout(foldTimer.current)
+      setShown(null)
+      setUnder(undefined)
+    }
+    window.addEventListener('pointerdown', away, true)
+    return () => window.removeEventListener('pointerdown', away, true)
+  }, [open])
+
+  // Once drawn: kept inside the window, as it changes too, and focus where Down asked for it.
+  useLayoutEffect(() => {
+    const p = panel.current
+    if (!open || !p) return
+    const place = () => {
+      p.style.translate = ''
+      const nudge = nudgeRight(p.getBoundingClientRect().left)
+      if (nudge) p.style.translate = `${nudge}px 0`
+    }
+    place()
+    const to = focusAfter.current
+    focusAfter.current = null
+    if (to !== null) focusStop(stops()[to])
+    window.addEventListener('resize', place)
+    return () => window.removeEventListener('resize', place)
+  }, [open])
+
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    skipClick.current = false
+    const t = e.target as HTMLElement
+    const all = stops()
+    const stop = t.closest<HTMLElement>('[data-ask-stop]')
+    const at = t === icon.current || !stop ? 'icon' : all.indexOf(stop)
+    // Tab leaves from the icon, so the next stop is Cast and the one before is Back.
+    if (e.key === 'Tab') {
+      if (t !== icon.current && panel.current?.contains(t)) focusIcon()
+      return
+    }
+    if (!open) {
+      if (t === icon.current && e.key === 'ArrowDown') {
+        e.preventDefault()
+        focusAfter.current = 0
+        show('focus')
+      }
+      return
+    }
+    const to = panelKey(e.key, at, all.length)
+    if (to === null) return
+    e.preventDefault()
+    if (to === 'fold') {
+      if (t !== icon.current) focusIcon()
+      fold()
+    } else if (to === 'icon') focusIcon()
+    else focusStop(all[to])
+  }
+
   return (
-    <div role="group" aria-label={SCENE_ROW_LABEL} data-player-keys="off" onClick={(e) => e.stopPropagation()} className="flex items-center gap-2 overflow-x-auto px-2 pb-1 [scrollbar-width:none] md:px-7">
-      {SCENE_QUESTIONS.map((q, i) => (
-        <button key={q.id} type="button" aria-pressed={asked === q.id} onClick={() => onAsk(q.id)} className={pill(asked === q.id)}>
-          {i === 0 && <AISpark size={15} />}
-          {q.words}
-        </button>
-      ))}
-      <TypeField label="Ask something else about this moment" onAsk={(text) => onAsk('own', text)} className="w-[230px] shrink-0 max-md:hidden" />
+    <div
+      ref={wrap}
+      className="relative"
+      data-player-keys={open ? 'off' : undefined}
+      onKeyDown={onKeyDown}
+      onBlur={(e) => {
+        if (open && !wrap.current?.contains(e.relatedTarget as Node | null)) fold()
+      }}
+      onPointerEnter={(e) => {
+        if (e.pointerType === 'mouse') window.clearTimeout(foldTimer.current)
+      }}
+      onPointerLeave={(e) => {
+        if (e.pointerType !== 'mouse' || !shown || !leaveFolds(shown.by, !!panel.current?.contains(document.activeElement))) return
+        window.clearTimeout(foldTimer.current)
+        foldTimer.current = window.setTimeout(fold, LEAVE_FOLD_MS)
+      }}
+    >
+      <IconButton
+        ref={icon}
+        label={SCENE_ROW_LABEL}
+        tip="below-end"
+        aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
+        className={iconLook(asked, open)}
+        onFocus={() => {
+          if (!quietFocus.current && !open && focusOpens(lastKey.current, performance.now())) show('focus')
+        }}
+        onClick={() => {
+          if (skipClick.current) {
+            skipClick.current = false
+            return
+          }
+          const next = afterClick(open, shown?.by)
+          if (next.open) show(next.openedBy ?? 'click')
+          else fold()
+        }}
+        onPointerEnter={(e) => {
+          if (e.pointerType !== 'mouse' || open) return
+          window.clearTimeout(openTimer.current)
+          openTimer.current = window.setTimeout(() => show('hover'), HOVER_OPEN_MS)
+        }}
+        onPointerLeave={(e) => {
+          if (e.pointerType === 'mouse') window.clearTimeout(openTimer.current)
+        }}
+        onPointerDown={(e) => {
+          skipClick.current = false
+          if (e.pointerType === 'mouse') return
+          // A finger: open now, and let it slide to a question and lift there.
+          finger.current = { opened: !open }
+          skipClick.current = true
+          if (!open) show('press')
+        }}
+        onPointerMove={(e) => {
+          if (finger.current) setUnder(stopAt(e.clientX, e.clientY))
+        }}
+        onPointerUp={(e) => {
+          const f = finger.current
+          finger.current = null
+          if (!f) return
+          setUnder(undefined)
+          const onIcon = !!icon.current?.contains(document.elementFromPoint(e.clientX, e.clientY))
+          const lift = onLift({ onIcon, openedByPress: f.opened, under: stopAt(e.clientX, e.clientY) })
+          if (lift === 'fold') fold()
+          else if (lift === 'field') focusStop(stops().at(-1))
+          else if (lift !== 'stay') {
+            const q = SCENE_QUESTIONS[lift.ask]
+            if (q) ask(q.id)
+          }
+        }}
+        onPointerCancel={() => {
+          finger.current = null
+          setUnder(undefined)
+        }}
+      >
+        <AISpark size={22} />
+      </IconButton>
+      {open && (
+        <div ref={panel} id={panelId} role="group" aria-label={SCENE_ROW_LABEL} tabIndex={-1} className="menu absolute right-0 top-[calc(100%+6px)] w-72 outline-none max-md:w-70">
+          <div aria-hidden="true" className="menu-cap min-h-7">{SCENE_ROW_LABEL}</div>
+          {SCENE_QUESTIONS.map((q, i) => (
+            <button
+              key={q.id}
+              type="button"
+              tabIndex={-1}
+              data-ask-stop={i}
+              onClick={() => ask(q.id)}
+              className={`menu-item focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent max-md:min-h-11 ${under === String(i) ? 'bg-raise' : ''}`}
+            >
+              {q.words}
+            </button>
+          ))}
+          <div aria-hidden="true" className="menu-sep" />
+          <div data-ask-stop="field">
+            <TypeField inPanel label="Ask something else about this moment" onAsk={(text) => ask('own', text)} />
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -679,17 +679,27 @@ Where focus goes:
   reason, and the focused pick's words say AI picked it. Its offer takes the
   row's place: Turn on Tonight focused, then Not now; ▲ ▼ move between rows
   as ever.
-- **The player**: with the controls showing, ▲ from the buttons or the bar
-  goes to the three questions at the top (to the one asked last, else the
-  first), ◀ ▶ move along them, and ▼ goes back to the control ▲ left. OK
+- **The player**: the three questions are folded into one icon at the top
+  left, named "Ask about this moment" as the hint under the buttons is. The
+  icon is never a stop for the arrows: with the controls showing, ▲ from
+  the buttons, the bar or Skip brings the questions out and lands on the
+  one asked last, else the first (`openQuestions` in `FilePlayer.tsx`), so
+  each costs the presses the row of three did, as `keys.test.ts` counts.
+  ◀ ▶ move along them in order and stop at either end (`questionBeside`),
+  and ▼ or Return folds them and goes back to the control ▲ left. Focus
+  that moves anywhere else folds them too, and an answer closed by Resume
+  leaves them folded. LG's pointer brings them out by resting on the icon,
+  which widens to its name, and folds them a second after it leaves the
+  group (`POINTER_FOLD_MS`); an arrow pressed on the icon goes to the first
+  question, ▼ folds them. OK
   pauses and opens the answer at the right with Resume focused and the next
   question beside it. When the answer is longer than the panel, its words
   are a stop above Resume: ▲ reaches them, ▲ ▼ move them, and ▼ at their end
   goes back to Resume. Resume, or the remote's Play, plays on and hides the
   controls; Return closes the answer and leaves the picture paused, with
-  focus on the question. While the answer is awaited, Resume keeps focus
-  and Return stops waiting and plays on, as a hint beside Resume says; the
-  answer is kept for that moment if it comes. LG's pointer clicks the questions and the panel's
+  the questions out and focus on the one asked. While the answer is
+  awaited, Resume keeps focus and Return stops waiting and plays on, as a
+  hint beside Resume says; the answer is kept for that moment if it comes. LG's pointer clicks the questions and the panel's
   buttons, and its wheel moves the answer's words.
 
 ### Fakes
