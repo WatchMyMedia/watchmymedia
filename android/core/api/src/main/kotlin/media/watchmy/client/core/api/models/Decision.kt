@@ -27,6 +27,7 @@ import media.watchmy.client.core.api.models.AdaptiveStream
 import media.watchmy.client.core.api.models.AudioPlan
 import media.watchmy.client.core.api.models.AudioTrack
 import media.watchmy.client.core.api.models.AutoChoice
+import media.watchmy.client.core.api.models.Chapter
 import media.watchmy.client.core.api.models.Growing
 import media.watchmy.client.core.api.models.MediaToken
 import media.watchmy.client.core.api.models.Segment
@@ -65,6 +66,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param auto
  * @param bitrate About how many bits per second the stream needs: the file's average when its video is copied, else the video encoder's cap plus the audio; 0 when unknown.
  * @param burnIn
+ * @param chapters API level 45: where the file's chapters start, earliest first, at most 500, for marks on the scrubber and a name beside the seek thumbnail. Absent when the file has fewer than two chapters, for Live TV and recordings still being written, for files whose stored probe predates chapters being kept, and from older servers.
  * @param growing
  * @param mediaToken
  * @param mimeType
@@ -145,6 +147,10 @@ data class Decision (
 
     @SerialName(value = "burnIn")
     val burnIn: SubtitleTrack? = null,
+
+    /* API level 45: where the file's chapters start, earliest first, at most 500, for marks on the scrubber and a name beside the seek thumbnail. Absent when the file has fewer than two chapters, for Live TV and recordings still being written, for files whose stored probe predates chapters being kept, and from older servers. */
+    @SerialName(value = "chapters")
+    val chapters: kotlin.collections.List<Chapter>? = null,
 
     @SerialName(value = "growing")
     val growing: Growing? = null,

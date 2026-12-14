@@ -194,4 +194,7 @@ value class ServerFeatures(val level: Int) {
      * watching and a person's own key.
      */
     val ai: Boolean get() = level >= AI_API_LEVEL
+
+    /** 45: a file's chapters, on a play's decision and a download's. */
+    val chapters: Boolean get() = level >= CHAPTERS_API_LEVEL
 }

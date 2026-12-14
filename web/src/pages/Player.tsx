@@ -50,7 +50,7 @@ import { ReportProblemDialog } from '../components/ReportProblemDialog'
 import { useNow } from '../components/useNow'
 import { Icon, IconButton, Tip } from '../components/Icon'
 import { RecordingMark } from '../components/Marks'
-import { SceneAnswerBody, SceneRow } from '../components/ai/Scene'
+import { SceneAnswerBody, SceneIcon } from '../components/ai/Scene'
 import { sceneAskCount, type SceneAsk, type SceneQuestion } from '../api/ai'
 import { sceneHeading } from '../lib/ai/scene'
 import { hasFeature } from '../lib/ai/words'
@@ -209,6 +209,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
   // A short note when Automatic lowers the quality.
   const [note, setNote] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [askOpen, setAskOpen] = useState(false)
   // Set when an admin stops the play: no more reports, and the message shows.
   const adminStopped = useRef(false)
   const [stopMessage, setStopMessage] = useState<string | null>(null)
@@ -1005,7 +1006,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
   }, [fileId, recordingId, time, audioIndex, subtitleId, subtitleMode, quality, title])
 
   // An open menu or panel, a pause, or the pointer on the seek bar keeps the controls up.
-  const controlsShown = showControls || menuOpen || !!scrub || !!sheet || paused
+  const controlsShown = showControls || menuOpen || askOpen || !!scrub || !!sheet || paused
   const goToNow = showGoToNow(recordingNow, time * 1000, duration * 1000)
   const heading = playerTitle(title)
   const marks = recordingId ? [] : segmentMarks(decision?.segments, duration)
@@ -1172,6 +1173,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
           <h1 className="truncate text-base font-[650] md:text-xl">{heading.heading || 'Playing'}</h1>
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-0.5 md:gap-1" onClick={(e) => e.stopPropagation()}>
+          {canAsk && <SceneIcon asked={sheet === 'ask'} onAsk={askScene} onOpenChange={setAskOpen} />}
           {!recordingId && <CastButton variant="player" />}
           {airplay.available && !recordingId && (
             <IconButton onClick={() => airplay.pick()} className={`${playerButton} ${airplay.active ? 'text-accent' : ''}`} label="AirPlay" tip="below-end">
@@ -1190,12 +1192,6 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
           />
         </div>
       </header>
-
-      {canAsk && (
-        <div className={`absolute left-0 top-[58px] z-[12] transition-opacity md:top-[84px] ${inset} ${fade}`}>
-          <SceneRow asked={sheet === 'ask' ? sceneAsk?.question : undefined} onAsk={askScene} />
-        </div>
-      )}
 
       <div
         className={`absolute top-[46%] z-[11] flex -translate-x-1/2 -translate-y-1/2 items-center gap-7 transition-opacity md:gap-10 ${sheet ? 'left-1/2 md:left-[calc((100%-400px)/2)]' : 'left-1/2'} ${fade} ${sheet ? 'max-md:hidden' : ''}`}

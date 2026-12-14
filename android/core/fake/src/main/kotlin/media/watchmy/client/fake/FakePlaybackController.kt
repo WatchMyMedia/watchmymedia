@@ -35,6 +35,7 @@ import media.watchmy.client.model.GrowingRecording
 import media.watchmy.client.model.StreamVideo
 import media.watchmy.client.model.SubtitleOption
 import media.watchmy.client.model.SubtitleSource
+import media.watchmy.client.model.Chapter
 import media.watchmy.client.model.Trickplay
 import media.watchmy.client.model.UpNext
 import media.watchmy.client.model.UpNextPrompt
@@ -53,14 +54,16 @@ import media.watchmy.client.model.movedTiming
  * minute episode with an intro from 1:00 to 1:45 and final credits from
  * 49:30, ticking in real time (or faster, with [speed]). It offers Skip
  * Intro, then the Next Episode card (the season finale) with its 10 s
- * countdown, and seek thumbnails ([trickplay]; null for a server without
- * them). No video: [player] stays null, so screens draw the backdrop
+ * countdown, seek thumbnails ([trickplay]; null for a server without
+ * them) and [chapters]. No video: [player] stays null, so screens draw the backdrop
  * instead. A request without a title plays as Harbor Lights S03 E07.
  */
 class FakePlaybackController(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     private val speed: Float = 1f,
     private val trickplay: Trickplay? = FakeData.trickplay,
+    /** The episode's chapters; empty for a file without, or a server before [media.watchmy.client.model.CHAPTERS_API_LEVEL]. */
+    private val chapters: List<Chapter> = FakeData.chapters,
     /** The person's sound settings, which Sound saves to; null keeps them in the fake, Off to start. */
     private val preferences: PreferencesRepository? = null,
     /** The server can apply the sound and save subtitle timings ([SOUND_API_LEVEL]). */
@@ -114,6 +117,8 @@ class FakePlaybackController(
             quality = StreamQuality.Auto, qualities = StreamQuality.offered(auto = true),
             autoStep = StreamQuality.Original, bitrate = 48_000_000,
             trickplay = trickplay,
+            // A recording still being made has none, as from a server.
+            chapters = chapters.takeIf { growing == null }.orEmpty(),
             sound = sound().takeIf { soundAndTiming },
         )
         timings.clear()

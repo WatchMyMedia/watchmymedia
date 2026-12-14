@@ -1561,6 +1561,7 @@ class RealPlaybackController(
                 stopMessage = null,
                 error = v.error,
                 trickplay = d.trickplay,
+                chapters = d.chapters,
                 isOffline = d.isOffline,
                 qualities = if (d.isOffline) emptyList() else StreamQuality.offered(preferences.autoQuality.value, preferences.qualityCap.value),
                 sound = soundState(v, d),

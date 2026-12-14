@@ -115,6 +115,7 @@ internal fun PlayerControls(
                 progress = progress,
                 segments = state.segments,
                 trickplay = state.trickplay,
+                chapters = state.chapters,
                 onSeek = actions.onSeekTo,
                 onScrubbing = {
                     scrubbing = it
@@ -179,7 +180,7 @@ private fun BoxScope.TopBar(title: String, subtitle: String?, chip: String?, rot
 }
 
 @Composable
-private fun StreamChip(text: String, modifier: Modifier = Modifier) {
+internal fun StreamChip(text: String, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(14.dp)
     Box(
         // At least 28 dp, and taller at a large font size: at 200% its line alone is about that.
@@ -210,26 +211,33 @@ private fun FillButton(filled: Boolean, onToggle: () -> Unit) {
     }
 }
 
+/**
+ * Back 10 seconds, play or pause, and forward 10 seconds: over the picture
+ * on round shades, or on the tabletop's flat half without them
+ * ([overPicture] false) and a little smaller.
+ */
 @Composable
-private fun Transport(status: PlayerStatus, actions: ControlsActions, modifier: Modifier) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(56.dp)) {
-        RoundButton(WmmIcons.Back10, "Back 10 seconds", { actions.onSeekBy(-DoubleTapSeek.STEP_MS) }, size = 56.dp, iconSize = 30.dp, background = Color.Black.copy(alpha = 0.35f))
+internal fun Transport(status: PlayerStatus, actions: ControlsActions, modifier: Modifier, overPicture: Boolean = true, gap: Dp = 56.dp) {
+    val shade = if (overPicture) Color.Black.copy(alpha = 0.35f) else Color.Transparent
+    val play = if (overPicture) 72.dp else 64.dp
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
+        RoundButton(WmmIcons.Back10, "Back 10 seconds", { actions.onSeekBy(-DoubleTapSeek.STEP_MS) }, size = 56.dp, iconSize = 30.dp, background = shade)
         Box(contentAlignment = Alignment.Center) {
             val playing = status == PlayerStatus.Playing || status == PlayerStatus.Buffering || status == PlayerStatus.Loading
             RoundButton(
                 if (playing) WmmIcons.Pause else WmmIcons.Play,
                 if (playing) "Pause" else "Play",
                 actions.onTogglePlay,
-                size = 72.dp,
-                iconSize = 34.dp,
+                size = play,
+                iconSize = if (overPicture) 34.dp else 30.dp,
                 background = WmmColors.Text,
                 tint = WmmColors.Ground,
             )
             if (status == PlayerStatus.Loading || status == PlayerStatus.Buffering) {
-                CircularProgressIndicator(Modifier.size(84.dp), color = WmmColors.Accent, strokeWidth = 3.dp, trackColor = Color.Transparent)
+                CircularProgressIndicator(Modifier.size(play + 12.dp), color = WmmColors.Accent, strokeWidth = 3.dp, trackColor = Color.Transparent)
             }
         }
-        RoundButton(WmmIcons.Forward10, "Forward 10 seconds", { actions.onSeekBy(DoubleTapSeek.STEP_MS) }, size = 56.dp, iconSize = 30.dp, background = Color.Black.copy(alpha = 0.35f))
+        RoundButton(WmmIcons.Forward10, "Forward 10 seconds", { actions.onSeekBy(DoubleTapSeek.STEP_MS) }, size = 56.dp, iconSize = 30.dp, background = shade)
     }
 }
 

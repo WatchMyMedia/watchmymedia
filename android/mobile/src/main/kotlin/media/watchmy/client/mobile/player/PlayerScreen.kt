@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -178,13 +179,16 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
     val progress = controller.progress.collectAsStateWithLifecycle()
     val readProgress = { progress.value }
     val tablet = TabletLayout.usesTabletPlayer(rememberTabletLayout().widthDp, LocalConfiguration.current.smallestScreenWidthDp)
+    // A foldable's folds: half open on a table, the picture stands on the upper half and the controls lie on the lower (Tabletop.kt).
+    val windowFold = rememberWindowFold()
     val episodesModel: PlayerEpisodesViewModel = viewModel { PlayerEpisodesViewModel(library) }
     val episodes by episodesModel.state.collectAsStateWithLifecycle()
     var playingFileId by remember(selection) { mutableLongStateOf(request.fileId) }
     var showEpisodes by remember { mutableStateOf(false) }
-    LaunchedEffect(tablet, playingFileId) {
+    val listsEpisodes = tablet || windowFold.across != null
+    LaunchedEffect(listsEpisodes, playingFileId) {
         // The shared episode list (core:presentation): the request first, then the file the play moved on to.
-        if (tablet && request.recordingId == null) {
+        if (listsEpisodes && request.recordingId == null) {
             if (playingFileId == request.fileId) episodesModel.load(request) else episodesModel.playing(playingFileId)
         }
     }
@@ -282,6 +286,23 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
         controls = controls.shown(now())
     }
 
+    /** Sound and subtitle timing in the pickers, as the person may change them; [preview] is the phone sheet's paused frame. */
+    fun pickerExtras(preview: (@Composable () -> Unit)?) = PickerExtras(
+        onSound = { setting, level -> act { setSound(setting, level) } },
+        onTiming = { action ->
+            act {
+                when (action) {
+                    is TimingAction.Move -> moveSubtitleTiming(action.deltaMs)
+                    TimingAction.Reset -> resetSubtitleTiming()
+                    TimingAction.SaveForEveryone -> saveSubtitleTimingForEveryone()
+                    TimingAction.Retry -> retrySubtitleTiming()
+                }
+            }
+        },
+        admin = admin,
+        preview = preview,
+    )
+
     fun closePicker() {
         if (picker == null) return
         picker = null
@@ -324,9 +345,41 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
     }
     val inPip = pip?.active == true
 
-    val rotationLockWorks = rememberRotationLockWorks(activity)
+    // Where the player is in the window, to put the fold's place in its own terms.
+    var frame by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    val fold = foldIn(windowFold.across, frame)
+    // Use the whole screen, from the tabletop: the flat layout until the screen is laid flat or closed.
+    var wholeScreen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(windowFold.halfOpen) { if (!windowFold.halfOpen) wholeScreen = false }
+    val tabletop = local && fold != null && !wholeScreen && !inPip
+    var chosenTab by rememberSaveable { mutableStateOf<TabletopTab?>(null) }
+    val tabs = tabletopTabs(episode = episodes.available, offline = state.isOffline)
+    // The tab below the fold and the panel beside the picture are one choice, carried across each fold.
+    var wasTabletop by remember { mutableStateOf(false) }
+    LaunchedEffect(tabletop) {
+        if (tabletop == wasTabletop) return@LaunchedEffect
+        wasTabletop = tabletop
+        if (tabletop) {
+            chosenTab = tabFromPanel(picker, showEpisodes, chosenTab)
+            showEpisodes = false
+            closePicker()
+        } else {
+            // Laid flat or closed, rather than Use the whole screen or picture in picture.
+            if (windowFold.across == null && !inPip) {
+                when (val panel = panelFromTab(shownTab(chosenTab, tabs), tablet, episodes.available)) {
+                    FlatPanel.Episodes -> showEpisodes = true
+                    is FlatPanel.Picker -> picker = panel.tab
+                    null -> Unit
+                }
+            }
+            controls = controls.shown(now())
+        }
+    }
+
+    // While a fold is half open nothing is pinned (LandscapeLock), so the lock isn't offered.
+    val rotationLockWorks = rememberRotationLockWorks(activity) && !windowFold.halfOpen
     if (activity != null && local) {
-        LandscapeLock(activity, pinned = rotationLocked)
+        LandscapeLock(activity, pinned = rotationLocked, halfOpen = windowFold.halfOpen)
         HideSystemBars(activity.window)
         KeyboardPaddedByContent(activity.window)
     }
@@ -348,7 +401,8 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
     LaunchedEffect(inPip, exitAfterMessage) { if (inPip && exitAfterMessage) leave(stop = false) }
 
     // A remote keeps its controls up.
-    val autoHide = local && ControlsState.autoHides(state.status, scrubbing, picker != null || showEpisodes || typingQuestion || scene.open)
+    // Below the fold the controls cover nothing, so they stay.
+    val autoHide = local && !tabletop && ControlsState.autoHides(state.status, scrubbing, picker != null || showEpisodes || typingQuestion || scene.open)
     AutoHideControls(controls, autoHide, reset = playingFileId to selection) { controls = controls.hidden() }
     LaunchedEffect(ripple, playingFileId, selection) {
         if (ripple != null) {
@@ -363,6 +417,7 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
             scene.open -> closeScene(resume = false)
             picker != null -> closePicker()
             showEpisodes -> showEpisodes = false
+            wholeScreen && fold != null -> wholeScreen = false
             state.upNext != null -> controller.watchCredits()
             else -> leave(stop = true)
         }
@@ -379,11 +434,13 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
             }
         },
         onTouch = ::input,
+        modifier = Modifier.onGloballyPositioned { frame = it.boundsInWindow() },
     ) {
-        val portrait = tablet && maxHeight > maxWidth && !inPip
+        val split = fold?.takeIf { tabletop }
+        val portrait = tablet && maxHeight > maxWidth && !inPip && split == null
         val videoHeight = maxWidth * 9 / 16
         val crop = fillCrop(presentation?.videoSizeDp?.width, presentation?.videoSizeDp?.height, maxWidth.value, maxHeight.value)
-        val fillOffered = local && !portrait && !inPip && offersFill(crop)
+        val fillOffered = local && !portrait && !inPip && split == null && offersFill(crop)
         val filling = fill && fillOffered
         val setFill = { on: Boolean ->
             if (fillOffered && on != fill) {
@@ -392,15 +449,56 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
                 fillNote = fitFillNote(on, crop ?: 0f)
             }
         }
+        val actions = ControlsActions(
+            onBack = { leave(stop = true) },
+            onTogglePlay = { act { togglePlayPause() } },
+            onSeekBy = { act { seekBy(it) } },
+            onSeekTo = { act { seekTo(it) } },
+            onScrubbing = {
+                input()
+                scrubbing = it
+            },
+            onPicker = ::openPicker,
+            onPictureInPicture = if (pip?.supported == true) {
+                {
+                    input()
+                    pip.enter()
+                }
+            } else {
+                null
+            },
+            onToggleRotationLock = {
+                input()
+                rotationLocked = !rotationLocked
+            },
+            onPlayNext = { act { playNext() } },
+            onEpisodes = if (tablet && (episodes.season is Load.Ready || episodes.season is Load.Failed)) { { input(); showEpisodes = true } } else null,
+            onToggleFill = { setFill(!fill) }.takeIf { fillOffered },
+            onScrub = controller::scrub,
+            onScrubCancel = controller::cancelScrub,
+        )
+        val sceneActions = SceneActions(
+            onResume = { closeScene(resume = true) },
+            onClose = { closeScene(resume = false) },
+            onAsk = ::askScene,
+            onRetry = sceneModel::retry,
+        )
         Column(Modifier.fillMaxSize()) {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .then(if (portrait) Modifier.height(videoHeight) else Modifier.weight(1f))
+                    .then(
+                        when {
+                            split != null -> Modifier.height(split.top)
+                            portrait -> Modifier.height(videoHeight)
+                            else -> Modifier.weight(1f)
+                        },
+                    )
                     .background(Color.Black),
             ) {
                 val sceneOpen = scene.open && !inPip
-                val controlsShown = controls.visible && picker == null && !showEpisodes && state.error == null && !sceneOpen
+                // On a tabletop the picture carries no controls: they are on the half lying flat.
+                val controlsShown = controls.visible && split == null && picker == null && !showEpisodes && state.error == null && !sceneOpen
                 Box(Modifier.fillMaxSize().padding(end = if (tablet && !portrait && !inPip && (picker != null || showEpisodes || sceneOpen)) 452.dp else 0.dp)) {
                     VideoLayer(
                         player = player,
@@ -463,38 +561,11 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
                             rotationLockWorks = rotationLockWorks,
                             filled = filling,
                             questions = if (sceneOffered) ({ placed -> SceneRow(onAsk = ::askScene, onTyping = ::typeQuestion, modifier = placed) }) else null,
-                            actions = ControlsActions(
-                                onBack = { leave(stop = true) },
-                                onTogglePlay = { act { togglePlayPause() } },
-                                onSeekBy = { act { seekBy(it) } },
-                                onSeekTo = { act { seekTo(it) } },
-                                onScrubbing = {
-                                    input()
-                                    scrubbing = it
-                                },
-                                onPicker = ::openPicker,
-                                onPictureInPicture = if (pip?.supported == true) {
-                                    {
-                                        input()
-                                        pip.enter()
-                                    }
-                                } else {
-                                    null
-                                },
-                                onToggleRotationLock = {
-                                    input()
-                                    rotationLocked = !rotationLocked
-                                },
-                                onPlayNext = { act { playNext() } },
-                                onEpisodes = if (tablet && (episodes.season is Load.Ready || episodes.season is Load.Failed)) { { input(); showEpisodes = true } } else null,
-                                onToggleFill = { setFill(!fill) }.takeIf { fillOffered },
-                                onScrub = controller::scrub,
-                                onScrubCancel = controller::cancelScrub,
-                            ),
+                            actions = actions,
                         )
                     }
                 }
-                if (!controls.visible && (state.status == PlayerStatus.Loading || state.status == PlayerStatus.Buffering)) {
+                if ((!controls.visible || split != null) && (state.status == PlayerStatus.Loading || state.status == PlayerStatus.Buffering)) {
                     CircularProgressIndicator(Modifier.align(Alignment.Center).size(56.dp), color = WmmColors.Accent, strokeWidth = 3.dp, trackColor = Color.Transparent)
                 }
 
@@ -502,7 +573,7 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
                 val note = latest(state.note)
                 androidx.compose.animation.AnimatedVisibility(
                     state.note != null && picker == null && !showEpisodes && state.error == null,
-                    Modifier.align(Alignment.TopCenter).padding(top = 76.dp, start = 16.dp, end = 16.dp),
+                    Modifier.align(Alignment.TopCenter).padding(top = if (split != null) 12.dp else 76.dp, start = 16.dp, end = 16.dp),
                     enter = fadeIn(),
                     exit = fadeOut(),
                 ) {
@@ -511,27 +582,22 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
                 val shownFillNote = latest(fillNote)
                 androidx.compose.animation.AnimatedVisibility(
                     fillNote != null && picker == null && !showEpisodes,
-                    Modifier.align(Alignment.TopCenter).padding(top = if (state.note != null) 124.dp else 76.dp, start = 16.dp, end = 16.dp),
+                    Modifier.align(Alignment.TopCenter).padding(top = (if (state.note != null) 48.dp else 0.dp) + (if (split != null) 12.dp else 76.dp), start = 16.dp, end = 16.dp),
                     enter = fadeIn(),
                     exit = fadeOut(),
                 ) {
                     shownFillNote?.let { PlayerNote(it) }
                 }
 
-                if (sceneOpen) {
-                    val sceneActions = SceneActions(
-                        onResume = { closeScene(resume = true) },
-                        onClose = { closeScene(resume = false) },
-                        onAsk = ::askScene,
-                        onRetry = sceneModel::retry,
-                    )
+                // On a tabletop the answer opens on the half lying flat, under the picture it is about.
+                if (sceneOpen && split == null) {
                     if (tablet && !portrait) SceneSide(scene, sceneActions, Modifier.align(Alignment.CenterEnd))
                     else SceneSheet(scene, sceneActions, Modifier.fillMaxSize())
                 }
                 val upNext = latest(state.upNext)
                 // A question's answer has the picture paused under it: the card and Skip wait until it closes.
-                val cardShown = state.upNext != null && !controls.visible && picker == null && !showEpisodes && !sceneOpen && state.error == null
-                androidx.compose.animation.AnimatedVisibility(cardShown, Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 20.dp), enter = fadeIn(), exit = fadeOut()) {
+                val cardShown = state.upNext != null && (!controls.visible || split != null) && picker == null && !showEpisodes && !sceneOpen && state.error == null
+                androidx.compose.animation.AnimatedVisibility(cardShown && split == null, Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 20.dp), enter = fadeIn(), exit = fadeOut()) {
                     MiniProgress(readProgress)
                 }
                 androidx.compose.animation.AnimatedVisibility(
@@ -551,7 +617,7 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
                 }
 
                 val skip = latest(state.skip)
-                val skipBottom by animateDpAsState(if (controls.visible) { if (portrait) 64.dp else 112.dp } else 24.dp, label = "skipBottom")
+                val skipBottom by animateDpAsState(if (controls.visible && split == null) { if (portrait) 64.dp else 112.dp } else 24.dp, label = "skipBottom")
                 androidx.compose.animation.AnimatedVisibility(
                     // It makes way for a seek thumbnail (PlayerScrub).
                     state.skip != null && picker == null && !showEpisodes && !sceneOpen && !cardShown && state.error == null && !(scrubbing && state.trickplay != null),
@@ -568,7 +634,38 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
                 state.error?.let { ErrorOverlay(it, onRetry = { act { start(request) } }, onBack = { leave(stop = true) }) }
             }
 
-            if (portrait) {
+            if (split != null) {
+                Spacer(Modifier.height(split.bottom - split.top))
+                key(playingFileId, selection) {
+                    TabletopControls(
+                        state = state,
+                        progress = readProgress,
+                        actions = actions,
+                        tabs = tabs,
+                        tab = shownTab(chosenTab, tabs),
+                        onTab = { input(); chosenTab = it },
+                        onWholeScreen = { input(); wholeScreen = true },
+                        content = { tab, wide, placed ->
+                            if (tab == TabletopTab.Episodes) {
+                                TabletopEpisodes(episodes, wide, onPlay = { input(); onPlay(it) }, onRetry = episodesModel::retry, playRequest = episodesModel::playRequest, modifier = placed)
+                            } else {
+                                TabletopTrackOptions(
+                                    state.tracks, quality = tab == TabletopTab.Quality, wide = wide,
+                                    onAudio = { act { selectAudio(it) } },
+                                    onSubtitle = { act { selectSubtitle(it) } },
+                                    onDownload = { act { downloadSubtitle(it) } },
+                                    onQuality = { act { selectQuality(it) } },
+                                    modifier = placed,
+                                    extras = pickerExtras(preview = null),
+                                )
+                            }
+                        },
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        questions = if (sceneOffered && !scene.open) ({ placed -> SceneRow(onAsk = ::askScene, onTyping = ::typeQuestion, modifier = placed) }) else null,
+                        answer = if (scene.open) ({ placed -> SceneSheet(scene, sceneActions, placed) }) else null,
+                    )
+                }
+            } else if (portrait) {
                 PortraitPlayerDetails(
                     state, episodes, ::openPicker,
                     onPlay = { input(); showEpisodes = false; onPlay(it) },
@@ -580,22 +677,8 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
         }
         if (!inPip) {
             picker?.let { tab ->
-                val extras = PickerExtras(
-                    onSound = { setting, level -> act { setSound(setting, level) } },
-                    onTiming = { action ->
-                        act {
-                            when (action) {
-                                is TimingAction.Move -> moveSubtitleTiming(action.deltaMs)
-                                TimingAction.Reset -> resetSubtitleTiming()
-                                TimingAction.SaveForEveryone -> saveSubtitleTimingForEveryone()
-                                TimingAction.Retry -> retrySubtitleTiming()
-                            }
-                        }
-                    },
-                    admin = admin,
-                    // The sheet pauses the phone's video: the paused frame's cue shows the timing move.
-                    preview = player?.takeIf { !tablet }?.let { p -> { TimingPreview(p, readProgress().positionMs) } },
-                )
+                // The sheet pauses the phone's video: the paused frame's cue shows the timing move.
+                val extras = pickerExtras(preview = player?.takeIf { !tablet }?.let { p -> { TimingPreview(p, readProgress().positionMs) } })
                 if (tablet) TabletTrackPicker(
                     state.tracks, tab,
                     onAudio = { act { selectAudio(it) } },

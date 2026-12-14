@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -65,20 +67,37 @@ internal fun LazyListScope.onNowEntries(
     pictureWidth: Dp = 104.dp,
 ) {
     entries.last?.let { last -> item(OnNow.LAST) { LastChannelRow(last, now, onClick = { onLast(last) }, pictureWidth = pictureWidth) } }
-    items(entries.channels, key = { it.id }) { channel ->
-        val tag = when (channel.id) {
-            entries.tuningId -> "Tuning"
-            entries.watchingId -> "Watching"
-            else -> null
-        }
-        if (entries.listings) {
-            OnNowRow(
-                channel, now, format, watching = tag != null, onClick = { onPick(channel) }, pictureWidth = pictureWidth,
-                watchingLabel = tag ?: "Watching", description = onNowSpoken(channel, tag, now, format), then = true,
-            )
-        } else {
-            LiveChannelRow(channel, selected = tag != null, onClick = { onPick(channel) }, selectedLabel = tag ?: "Watching", modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp))
-        }
+    items(entries.channels, key = { it.id }) { channel -> OnNowEntry(channel, entries, now, format, onPick, pictureWidth) }
+}
+
+/** [onNowEntries] in a grid: a foldable's flat half lists On now in two columns. */
+internal fun LazyGridScope.onNowEntries(
+    entries: OnNowEntries,
+    now: Long,
+    format: LiveClockFormat,
+    onLast: (LiveChannel) -> Unit,
+    onPick: (LiveChannel) -> Unit,
+    pictureWidth: Dp = 104.dp,
+) {
+    entries.last?.let { last -> item(OnNow.LAST) { LastChannelRow(last, now, onClick = { onLast(last) }, pictureWidth = pictureWidth) } }
+    gridItems(entries.channels, key = { it.id }) { channel -> OnNowEntry(channel, entries, now, format, onPick, pictureWidth) }
+}
+
+/** A channel in On now, marked Watching or Tuning when it is the one playing or being tuned. */
+@Composable
+private fun OnNowEntry(channel: LiveChannel, entries: OnNowEntries, now: Long, format: LiveClockFormat, onPick: (LiveChannel) -> Unit, pictureWidth: Dp) {
+    val tag = when (channel.id) {
+        entries.tuningId -> "Tuning"
+        entries.watchingId -> "Watching"
+        else -> null
+    }
+    if (entries.listings) {
+        OnNowRow(
+            channel, now, format, watching = tag != null, onClick = { onPick(channel) }, pictureWidth = pictureWidth,
+            watchingLabel = tag ?: "Watching", description = onNowSpoken(channel, tag, now, format), then = true,
+        )
+    } else {
+        LiveChannelRow(channel, selected = tag != null, onClick = { onPick(channel) }, selectedLabel = tag ?: "Watching", modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp))
     }
 }
 

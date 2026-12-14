@@ -233,6 +233,18 @@ alone. Sheets come through the image loader (`CoilSeekThumbnails`), which
 signs in only to the current server, and each tile is cut out of its sheet
 with `BitmapRegionDecoder`. On the fakes every play has them, drawn in code.
 
+A file's chapters (`PlaybackDecision.chapters`, from API level 45) are dark
+notches on the scrubber where each one after the first starts. While a finger
+drags it, or the remote seeks, the chapter the target is in stands out on the
+track and its name shows over the seek thumbnail (over the thumb without
+one); a chapter the file names only by number or time gets its notch alone,
+and the scrubber tells TalkBack the chapter with the time. A held ◀ or ▶ on a
+TV stops the target for half a second at each chapter start it comes to
+(`SeekState`), and letting go there plays from that start; a single press
+still moves 10 seconds. A download keeps its chapters: they are in the
+decision stored with it, which is read again offline. The fakes' episode has
+them at every level.
+
 While a finger holds the scrubber on a phone or tablet, the picture follows
 it for a file playing directly or a download: the controller seeks as it
 moves (`PlaybackController.scrub`) with Media3's scrubbing mode on, which
@@ -241,6 +253,28 @@ lets go, and the release lands where the scrubber showed. A server's stream
 seeks once, on release, as before: a seek a move would restart its
 transcode over and over. Live TV and casting are unchanged. Neither is the
 TV, below: it seeks once the remote is quiet, on purpose.
+
+A foldable half open on a table, with its fold across the screen, plays
+with the picture on the half that stands up and the controls on the half
+that lies flat: the scrubber, back and forward 10 seconds, and Episodes,
+Audio & subtitles and Quality below them (two columns on a book-style
+foldable's inner screen, one on a flip phone). Live TV does the same with the
+channel, what is on, and On now or a shorter guide: its rows, with the
+programme chosen and Watch under them, in place of what is on. The players
+read the posture from `WindowInfoTracker`, through Material's adaptive
+library, and lay out by
+it and the window's size (`Tabletop.kt`), never by the orientation they asked
+for: Android 16 and later ignore an app's orientation on a large screen.
+While any fold is half open the players and the trailer ask for no
+orientation at all, so a flip phone set down upright isn't turned sideways
+with the fold down the middle; Live TV's Full screen then shows the full
+picture without turning. Use the whole screen goes back to the flat layout
+until the screen is laid flat or closed. Folding and unfolding keep the
+play, its tracks, Skip intro and Up next; the tab open below the fold is the
+panel beside the picture when a tablet-sized screen is laid flat, and the
+other way round. A fold that goes away is held for 400 ms before the layout
+follows, so a report that drops and returns doesn't flicker it. Tests stand
+in a posture with `LocalPosture`.
 
 On a TV, ◀ and ▶ (and Rewind and Fast-forward, and the ⟲ and ⟳ buttons)
 move the scrubber's target, and the seek goes once the key is up and the
@@ -669,6 +703,39 @@ left the library; the fake feed has Harbor Lights' S3 E7 once after the first
 check. Run the work by hand on a device with `adb shell cmd jobscheduler run
 -f <package> <job id>` (`adb shell dumpsys jobscheduler | grep -A3 <package>`
 lists the id).
+
+### The Continue watching widget
+
+Phones and tablets have a home screen widget of Continue watching, made with
+Glance (`app/widget/`). At 2 × 2 it shows the first title, its picture large
+with how far in along its foot; from about 4 × 2 the next two sit beside it
+under a heading that opens Home. A tap on a title resumes it, through a
+`watchmymedia://play/…?source=widget&account=` link that plays only for the
+account it names (`DeepLink.widgetPlay`). Signed out it asks to sign in;
+signed in with nothing in progress it offers Browse, which opens Home; when
+the server in use didn't answer, the titles it had stay, dimmed under "Can't
+reach" the server's name, and a tap opens Home. TVs have no widgets.
+
+- **What it shows** is Home's Continue watching: the server in use's, joined
+  by every other server signed in here as Home joins them (`mergeContinue`
+  through `OtherServers`), each asked as its own account, so the person's
+  own limits apply. A title from another server plays for that server's
+  account. Its picture is the episode's still, else the backdrop, fetched
+  once through the app's image loader at about 480 × 270.
+- **What it keeps** is titles, the lines under them, links and pictures, in
+  `noBackupFilesDir/continue-widget/` (`ContinueWidgetStore`): no sign-in,
+  no server's address, and never backed up. Signing out clears it before
+  the widget asks to sign in; a refresh for another account starts from
+  nothing, so one person's titles are never shown for another.
+- **When it refreshes** (`ContinueWidgetRefresh`): every 15 minutes with a
+  network, the shortest period Android gives periodic work
+  (`ContinueWidgetWorker`); when the app goes to the background; and when
+  who is signed in where changes. The work is scheduled when the first
+  widget is placed and cancelled, with what it kept, when the last is taken
+  away; without a widget no refresh does anything.
+
+The fakes fill it too. Run the work by hand as for new episodes; its unique
+name is `continue-widget`.
 
 ### Related titles at the end of movie and show pages
 

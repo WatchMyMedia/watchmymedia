@@ -11,6 +11,7 @@ import media.watchmy.client.core.data.TestServer.Companion.problem
 import media.watchmy.client.model.ApiException
 import media.watchmy.client.model.DeviceDownloadState
 import media.watchmy.client.model.DownloadChoice
+import media.watchmy.client.model.Chapter
 import media.watchmy.client.model.DownloadQuality
 import media.watchmy.client.model.OfflineItem
 import media.watchmy.client.model.OfflineOwner
@@ -124,6 +125,15 @@ class OfflineGatewayTest {
 
         // Kept as it came, and read again offline.
         assertEquals(r, gateway.parse(owner, created.json))
+    }
+
+    @Test
+    fun `a download keeps its chapters, though not its seek thumbnails, and reads them again offline`() = runBlocking {
+        val withChapters = CREATED.replace("\"segments\":[]", "\"chapters\":[{\"startMs\":0,\"name\":\"Opening\"},{\"startMs\":900000}],\"segments\":[]")
+        server.always("POST /api/files/42/offline", json(withChapters, code = 201))
+        val created = gateway.create(owner, DownloadChoice(42, DownloadQuality.P720), profile, h.services.client)
+        assertEquals(listOf(Chapter(0, "Opening"), Chapter(900_000, null)), created.record.decision!!.chapters)
+        assertEquals(created.record.decision!!.chapters, gateway.parse(owner, created.json).decision!!.chapters)
     }
 
     @Test

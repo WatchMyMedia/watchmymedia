@@ -41,4 +41,7 @@ internal object PlayerColors {
     val ClosingFill = Color.White.copy(alpha = 0.10f)
     val ClosingLine = Color.White.copy(alpha = 0.35f)
     val ThumbHalo = WmmColors.Accent.copy(alpha = 0.3f)
+
+    /** Where a chapter starts: a dark notch across the track. */
+    val ChapterMark = Color(0xFF05080A)
 }

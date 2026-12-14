@@ -28,6 +28,8 @@ import media.watchmy.client.model.StreamProtocol
 import media.watchmy.client.model.StreamVideo
 import media.watchmy.client.model.StreamQuality
 import media.watchmy.client.model.TRICKPLAY_API_LEVEL
+import media.watchmy.client.model.CHAPTERS_API_LEVEL
+import media.watchmy.client.model.Chapter
 import media.watchmy.client.model.Trickplay
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -476,8 +478,32 @@ class PlaybackGatewayTest {
         assertNull(gateway.bind().decide(DecisionRequest(4, profile, h.services.client)).trickplay)
     }
 
+    @Test
+    fun `from the chapters' level a decision carries its chapters, in order, names only where they are real`() = runBlocking {
+        h.services.servers.select(h.testServer.copy(apiLevel = CHAPTERS_API_LEVEL))
+        server.always("POST /api/files/4/playback", json(withChapters(CHAPTERS)))
+        val d = gateway.bind().decide(DecisionRequest(4, profile, h.services.client))
+        assertEquals(listOf(Chapter(0, "Opening"), Chapter(60_000, null), Chapter(120_000, "Ending")), d.chapters)
+
+        // A file without them: none.
+        server.always("POST /api/files/4/playback", json(fixture("decision-hls.json")))
+        assertEquals(emptyList<Chapter>(), gateway.bind().decide(DecisionRequest(4, profile, h.services.client)).chapters)
+    }
+
+    @Test
+    fun `a server below the chapters' level shows none`() = runBlocking {
+        h.services.servers.select(h.testServer.copy(apiLevel = CHAPTERS_API_LEVEL - 1))
+        server.always("POST /api/files/4/playback", json(withChapters(CHAPTERS)))
+        assertEquals(emptyList<Chapter>(), gateway.bind().decide(DecisionRequest(4, profile, h.services.client)).chapters)
+    }
+
     private companion object {
         const val MANIFEST = """{"intervalMs":10000,"width":320,"height":180,"columns":10,"rows":10,"count":21,"sheets":1,"url":"/api/files/4/trickplay/9c1e07a2/{sheet}.jpg"}"""
+
+        const val CHAPTERS = """[{"startMs":120000,"name":"Ending"},{"startMs":0,"name":"Opening"},{"startMs":60000}]"""
+
+        /** The HLS decision with [chapters]. */
+        fun withChapters(chapters: String) = fixture("decision-hls.json").replaceFirst("{", "{\"chapters\":$chapters,")
 
         /** The HLS decision with [manifest] as its trickplay. */
         fun withTrickplay(manifest: String) = fixture("decision-hls.json").replaceFirst("{", """{"trickplay":$manifest,""")
