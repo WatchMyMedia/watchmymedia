@@ -49,6 +49,11 @@ type Options struct {
 	// reads, and of every folder the watcher sees one change in, so a play
 	// start needn't list the folder (sidecars.Index).
 	Sidecars *sidecars.Index
+	// Reach, when set, is called before a folder is read: a Windows service
+	// signs in to a \\computer\share folder there (internal/shares). Its
+	// error is the scan's, worded for people, and the folder's files stay
+	// as they were.
+	Reach func(ctx context.Context, root string) error
 }
 
 const (
@@ -502,6 +507,17 @@ func (s *Scanner) scanFolder(ctx context.Context, lib db.Library, folder db.Libr
 	}
 	log := s.log.With("library", lib.ID, "path", root)
 
+	if s.opts.Reach != nil {
+		if err := s.opts.Reach(ctx, root); err != nil {
+			msg := err.Error()
+			log.Warn("scan skipped", "reason", msg)
+			s.bus.Publish(events.Event{Type: "scan.failed", Data: ScanFailed{LibraryID: lib.ID, Folder: root, Error: msg}})
+			if ctx.Err() == nil {
+				s.setScanError(ctx, lib.ID, folder.ID, msg)
+			}
+			return ScanFinished{}, err
+		}
+	}
 	if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
 		msg := "library root is not accessible"
 		if err != nil {

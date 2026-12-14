@@ -33,6 +33,9 @@ describe('parseSettingsPath', () => {
       ['/settings/libraries/3/move', 'flow', 'move', { id: '3' }],
       ['/settings/libraries/3/folders/add', 'flow', 'add-folder', { id: '3' }],
       ['/settings/libraries/3/folders/add/added', 'flow', 'add-folder', { id: '3', step: 'added' }],
+      ['/settings/libraries/sign-ins/media-nas', 'item', 'sign-in', { host: 'media-nas' }],
+      // A computer named like a task is still a sign-in's page.
+      ['/settings/libraries/sign-ins/edit', 'item', 'sign-in', { host: 'edit' }],
       ['/settings/live-tv/tuners/add', 'flow', 'add-tuner', {}],
       ['/settings/live-tv/tuners/abc', 'item', 'tuner', { id: 'abc' }],
       ['/settings/live-tv/tuners/abc/edit', 'flow', 'edit-tuner', { id: 'abc' }],

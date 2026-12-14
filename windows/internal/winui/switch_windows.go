@@ -1,0 +1,470 @@
+package winui
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+
+	"watchmymedia/windows/internal/server"
+	"watchmymedia/windows/internal/service"
+)
+
+// Switching the server to a Windows service and back, from the tray's
+// "When the server starts" choices. The tray prepares what only this
+// account can see (its data, its libraries' folders, its mapped drives),
+// asks, stops its own server, and runs WatchMyMedia.exe -service switch
+// elevated, showing that step's stages. The elevated step puts everything
+// back if any stage fails, and the tray starts its own server again.
+
+var shellExecuteEx = shell32.NewProc("ShellExecuteExW")
+
+type shellExecuteInfo struct {
+	size          uint32
+	mask          uint32
+	hwnd          uintptr
+	verb          *uint16
+	file          *uint16
+	params        *uint16
+	dir           *uint16
+	show          int32
+	instApp       uintptr
+	idList        uintptr
+	class         *uint16
+	keyClass      uintptr
+	hotKey        uint32
+	iconOrMonitor uintptr
+	process       windows.Handle
+}
+
+// errDeclined: no to Windows' administrator prompt.
+var errDeclined = errors.New("declined")
+
+// elevate runs WatchMyMedia.exe with args as an administrator, after
+// Windows asks, and returns its process.
+func elevate(args ...string) (windows.Handle, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return 0, err
+	}
+	in := shellExecuteInfo{mask: 0x40 | 0x100, verb: u16("runas"), file: u16(exe), params: u16(windows.ComposeCommandLine(args)), dir: u16(filepath.Dir(exe))}
+	in.size = uint32(unsafe.Sizeof(in))
+	if r, _, err := shellExecuteEx.Call(uintptr(unsafe.Pointer(&in))); r == 0 {
+		if errors.Is(err, windows.ERROR_CANCELLED) {
+			return 0, errDeclined
+		}
+		return 0, err
+	}
+	return in.process, nil
+}
+
+// exitCode waits for a process and returns its exit code.
+func exitCode(p windows.Handle) uint32 {
+	defer windows.CloseHandle(p)
+	_, _ = windows.WaitForSingleObject(p, windows.INFINITE)
+	var code uint32
+	if windows.GetExitCodeProcess(p, &code) != nil {
+		return 1
+	}
+	return code
+}
+
+func serverExe() string {
+	exe, _ := os.Executable()
+	return filepath.Join(filepath.Dir(exe), "watchmymedia-server.exe")
+}
+
+func displayName() string {
+	if n := os.Getenv("USERNAME"); n != "" {
+		return n
+	}
+	return "you"
+}
+
+// switchToService is the choice "Before anyone signs in" while the tray
+// runs this account's own server.
+func (a *app) switchToService() {
+	if !a.switching.CompareAndSwap(false, true) {
+		return
+	}
+	retry := false
+	defer func() {
+		a.switching.Store(false)
+		if retry {
+			go a.switchToService()
+		}
+	}()
+	c, ok := a.controller.(*server.Controller)
+	if !ok {
+		return
+	}
+	if st, err := service.Query(); err == nil && st.Installed {
+		(&dialog{icon: tdInformationIcon, instruction: "The server already runs as a service on this PC",
+			content: "There is one service a PC, and it serves another account's library. Your server keeps starting when you sign in, with its own library.",
+			common:  0x20}).show()
+		return
+	}
+	prep, err := service.Prepare(c.DataDir(), serverExe())
+	if err != nil {
+		Error(err)
+		return
+	}
+	dataDir, _ := service.DefaultDataDir()
+	snap := c.Snapshot()
+	var watching []string
+	for _, p := range snap.Status.Plays {
+		if p.User != "" && !contains(watching, p.User) {
+			watching = append(watching, p.User)
+		}
+	}
+	content := "Windows will run it as a service, under an account of its own, WatchMyMedia."
+	switch len(watching) {
+	case 0:
+	case 1:
+		content += " " + watching[0] + " is watching: playback stops for about a minute."
+	default:
+		content += " " + strings.Join(watching, " and ") + " are watching: playback stops for about a minute."
+	}
+	if prep.From != "" {
+		content += "\n\nMoves: Your library data from " + prep.From + " to " + dataDir + ", " + service.GB(prep.Bytes) + ": accounts, watch history, libraries, settings, pictures and seek thumbnails."
+	}
+	if len(prep.Drives) > 0 {
+		var mapped, remotes []string
+		for _, f := range prep.Folders {
+			if r := prep.Rewrite(f.Path); r != f.Path {
+				mapped = append(mapped, f.Path)
+				remotes = append(remotes, r)
+			}
+		}
+		letters := make([]string, 0, len(prep.Drives))
+		for _, d := range prep.Drives {
+			letters = append(letters, d.Drive)
+		}
+		content += fmt.Sprintf("\n\nChanges: %s use drive %s, which a service can't see. They become the path %s stands for, %s.",
+			count(len(mapped), "library folder", "library folders"), strings.Join(letters, " and "), strings.Join(letters, " and "), strings.Join(remotes, " and "))
+	}
+	if local := prep.Local(); len(local) > 0 {
+		read, write := 0, 0
+		for _, f := range local {
+			if f.Write {
+				write++
+			} else {
+				read++
+			}
+		}
+		content += "\n\nGets access: The WatchMyMedia account is given read access to your " + count(read, "library folder", "library folders") + " on this PC"
+		if write > 0 {
+			content += ", and read and write to the recordings folder"
+		}
+		content += "."
+	}
+	const switchButton = 100
+	if (&dialog{icon: tdShieldIcon, instruction: "Run the server before anyone signs in?", content: content,
+		buttons: []dialogButton{{switchButton, "Switch to a service"}}, common: 0x8, defaultButton: switchButton, shield: switchButton}).show() != switchButton {
+		return
+	}
+	work, err := os.MkdirTemp("", "WatchMyMedia-switch-")
+	if err != nil {
+		Error(err)
+		return
+	}
+	defer os.RemoveAll(work)
+	prepFile, progressFile := filepath.Join(work, "prep.json"), filepath.Join(work, "progress.json")
+	if err := writeJSON(prepFile, prep); err != nil {
+		Error(err)
+		return
+	}
+	c.Hold()
+	for deadline := time.Now().Add(30 * time.Second); c.Snapshot().State != "stopped" && time.Now().Before(deadline); {
+		time.Sleep(100 * time.Millisecond)
+	}
+	proc, err := elevate("-service", "switch", "-prep", prepFile, "-progress", progressFile)
+	if err != nil {
+		c.Release()
+		if errors.Is(err, errDeclined) {
+			a.notify("Nothing changed", "The server still "+startsWhen()+".")
+			return
+		}
+		Error(err)
+		return
+	}
+	code := a.watchSwitch(proc, progressFile, "Switching to a service", toServiceStages(prep), prep.Bytes)
+	p := service.ReadProgress(progressFile)
+	if code == 0 && p.OK {
+		_ = service.Cleanup(c.DataDir())
+		port := p.Port
+		if port == 0 {
+			port = prep.Port
+		}
+		what := "It runs as the WatchMyMedia service, port " + strconv.Itoa(port) + ", as before.\nYour data is in " + dataDir + "; nothing was left behind or lost."
+		var changed []string
+		for _, f := range prep.Folders {
+			if r := prep.Rewrite(f.Path); r != f.Path {
+				changed = append(changed, f.Path+" is now "+r)
+			}
+		}
+		if len(changed) > 0 {
+			what += "\n" + strings.Join(changed, ".\n") + "."
+		}
+		what += "\n\nWhat happens next: It starts with Windows, a little after startup, even when nobody signs in."
+		hosts := prep.Hosts()
+		next := dialogButton{101, "Open WatchMyMedia"}
+		path := ""
+		if len(hosts) > 0 {
+			what += "\n" + strings.Join(hosts, " and ") + " needs a sign-in before its folders can be read: give the server a user the NAS knows."
+			next, path = dialogButton{101, "Sign in to " + hosts[0] + "…"}, "settings/libraries"
+		}
+		if (&dialog{icon: tdInformationIcon, instruction: "The server now starts before anyone signs in", content: what,
+			buttons: []dialogButton{next}, common: 0x20, defaultButton: 101}).show() == 101 {
+			OpenURL(server.URL(port, path))
+		}
+		setRelaunch()
+		postMessage.Call(a.window, closeMessage, 0, 0)
+		return
+	}
+	c.Release()
+	retry = a.switchFailed(p, "Couldn't switch to a service", "the server is running from your account and "+startsWhen()+", as before")
+}
+
+// switchBack is "When I sign in" or "When I open WatchMyMedia" while the
+// server runs as the service: the data comes back to this account.
+func (a *app) switchBack(login bool) {
+	if !a.switching.CompareAndSwap(false, true) {
+		return
+	}
+	retry := false
+	defer func() {
+		a.switching.Store(false)
+		if retry {
+			go a.switchBack(login)
+		}
+	}()
+	base := os.Getenv("LOCALAPPDATA")
+	if base == "" {
+		Error(errors.New("Windows did not provide Local AppData"))
+		return
+	}
+	to := filepath.Join(base, "WatchMyMedia")
+	dataDir, _ := service.DefaultDataDir()
+	if st, err := service.Query(); err == nil && st.DataDir != "" {
+		dataDir = st.DataDir
+	}
+	instruction, button, done := "Start the server when you sign in instead?", "Start when I sign in", "The server now starts when you sign in"
+	if !login {
+		instruction, button, done = "Start the server only when you open WatchMyMedia?", "Start when I open it", "The server now starts when you open WatchMyMedia"
+	}
+	content := "The WatchMyMedia service and its account are removed. The server then runs only while you, " + displayName() + ", are signed in." +
+		"\n\nMoves: Library data from " + dataDir + " to your account, " + to + "." +
+		"\nStays: Network paths, which your account reaches with its own sign-in to each NAS. Access given to folders is removed with the account."
+	const backButton = 100
+	if (&dialog{icon: tdShieldIcon, instruction: instruction, content: content,
+		buttons: []dialogButton{{backButton, button}}, common: 0x8, defaultButton: backButton, shield: backButton}).show() != backButton {
+		return
+	}
+	work, err := os.MkdirTemp("", "WatchMyMedia-switch-")
+	if err != nil {
+		Error(err)
+		return
+	}
+	defer os.RemoveAll(work)
+	progressFile := filepath.Join(work, "progress.json")
+	proc, err := elevate("-service", "switch-back", "-to", to, "-progress", progressFile)
+	if err != nil {
+		if !errors.Is(err, errDeclined) {
+			Error(err)
+		} else {
+			a.notify("Nothing changed", "The server still starts before anyone signs in.")
+		}
+		return
+	}
+	code := a.watchSwitch(proc, progressFile, "Switching back", backStages, 0)
+	p := service.ReadProgress(progressFile)
+	if code == 0 && p.OK {
+		if err := setLogin(login); err != nil {
+			Error(err)
+		}
+		(&dialog{icon: tdInformationIcon, instruction: done,
+			content: "Your data is in " + to + ". The WatchMyMedia service and its account are gone; its logs stay in " + filepath.Join(dataDir, "Logs") + ".",
+			common:  0x20}).show()
+		setRelaunch()
+		postMessage.Call(a.window, closeMessage, 0, 0)
+		return
+	}
+	retry = a.switchFailed(p, "Couldn't switch back", "the service is running as before")
+}
+
+type stage struct{ id, words string }
+
+func toServiceStages(p service.Prep) []stage {
+	folders := "Give it your library folders"
+	if n := len(p.Local()); n > 0 {
+		folders = "Give it your " + count(n, "library folder", "library folders")
+	}
+	return []stage{{service.StageStop, "Stop the server"}, {service.StageMake, "Make the WatchMyMedia service and account"},
+		{service.StageMove, "Move your library data"}, {service.StageFolders, folders}, {service.StageStart, "Start the service"}}
+}
+
+var backStages = []stage{{service.StageStart, "Stop the service"}, {service.StageMove, "Move your library data"},
+	{service.StageFolders, "Take back the folders' access"}, {service.StageMake, "Remove the service and its account"}}
+
+// watchSwitch shows the elevated step's stages until it ends, and returns
+// its exit code. Closing the dialog leaves it running; the icon then says
+// "Switching…".
+func (a *app) watchSwitch(proc windows.Handle, progressFile, title string, stages []stage, total int64) uint32 {
+	codeCh := make(chan uint32, 1)
+	go func() { codeCh <- exitCode(proc) }()
+	var code uint32
+	ended := false
+	d := &dialog{instruction: title, content: "The server is stopped until this finishes. You can close this window; it carries on.",
+		common: 0x20, progress: true}
+	last := ""
+	d.timer = func(d *dialog) {
+		select {
+		case code = <-codeCh:
+			ended = true
+			d.finish()
+			return
+		default:
+		}
+		p := service.ReadProgress(progressFile)
+		var lines []string
+		for _, s := range stages {
+			mark := "    "
+			if contains(p.Done, s.id) {
+				mark = "✓  "
+			} else if p.Stage == s.id {
+				mark = "→  "
+			}
+			words := s.words
+			if s.id == service.StageMove && p.Stage == s.id && p.Total > 0 {
+				words += fmt.Sprintf("  %.1f of %s", float64(p.Bytes)/(1<<30), service.GB(p.Total))
+			}
+			lines = append(lines, mark+words)
+		}
+		text := "The server is stopped until this finishes. You can close this window; it carries on.\n\n" + strings.Join(lines, "\n")
+		if text != last {
+			last = text
+			d.set(tdeContent, text)
+		}
+		done := float64(len(p.Done))
+		if p.Stage == service.StageMove && p.Total > 0 {
+			done += float64(p.Bytes) / float64(p.Total)
+		}
+		d.progressTo(int(1000 * done / float64(len(stages))))
+	}
+	d.show()
+	if !ended {
+		code = <-codeCh
+	}
+	return code
+}
+
+// switchFailed says what went wrong and that everything went back, and
+// whether to try again.
+func (a *app) switchFailed(p service.Progress, heading, asBefore string) bool {
+	instruction, content := heading, p.Message
+	if content == "" {
+		content = "Windows stopped the switch before it finished."
+	}
+	switch {
+	case p.Stage == service.StageStart && strings.HasPrefix(p.Message, "The service "):
+		instruction = strings.TrimSuffix(p.Message, ".")
+		content = "Your data was moved back and " + asBefore + ", so nothing is lost."
+	case p.Stage == service.StageMake && p.RolledBack:
+		content += " Nothing was moved: " + asBefore + "."
+	case p.RolledBack:
+		content += " Nothing was lost: " + asBefore + "."
+	}
+	footer := ""
+	if p.Reference != "" {
+		footer = "Reference: " + p.Reference
+	}
+	const showLogs, tryAgain = 101, 102
+	switch (&dialog{icon: tdErrorIcon, instruction: instruction, content: content, footer: footer,
+		buttons: []dialogButton{{showLogs, "Show logs"}, {tryAgain, "Try again"}}, common: 0x20, defaultButton: showLogs}).show() {
+	case showLogs:
+		dir, _ := service.DefaultDataDir()
+		openFolder(filepath.Join(dir, "Logs"))
+	case tryAgain:
+		return true
+	}
+	return false
+}
+
+// giveAccess gives the service's account access to library folders it
+// can't read, after Windows asks.
+func (a *app) giveAccess(folders []server.Folder) {
+	var read, write []string
+	for _, f := range folders {
+		if f.Write {
+			write = append(write, f.Path)
+		} else {
+			read = append(read, f.Path)
+		}
+	}
+	args := []string{"-service", "grant"}
+	if len(read) > 0 {
+		args = append(args, "-path", strings.Join(read, "|"))
+	}
+	if len(write) > 0 {
+		args = append(args, "-write", strings.Join(write, "|"))
+	}
+	proc, err := elevate(args...)
+	if errors.Is(err, errDeclined) {
+		return
+	}
+	if err != nil {
+		Error(err)
+		return
+	}
+	if exitCode(proc) != 0 {
+		Error(errors.New("Windows didn't let WatchMyMedia give the service access to every folder. Run the icacls command the server's Libraries page shows, as an administrator."))
+		return
+	}
+	a.notify("Access given", "The server checks the folder again within a minute.")
+}
+
+func openFolder(dir string) {
+	sys, _ := windows.GetWindowsDirectory()
+	if e := windows.ShellExecute(0, u16("open"), u16(filepath.Join(sys, "explorer.exe")), u16(`"`+dir+`"`), nil, 1); e != nil {
+		Error(e)
+	}
+}
+
+func startsWhen() string {
+	if loginEnabled() {
+		return "starts when you sign in"
+	}
+	return "starts when you open WatchMyMedia"
+}
+
+func count(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return strconv.Itoa(n) + " " + many
+}
+
+func contains(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
+func writeJSON(path string, v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, b, 0o600)
+}

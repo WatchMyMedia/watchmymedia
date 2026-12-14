@@ -28,6 +28,7 @@ type LibraryFolder struct {
 	LastScanError   *string             `json:"lastScanError,omitempty" required:"false" doc:"Why the last scan of this folder failed, such as a drive that is not mounted. Its files stay as they were, and the library's other folders are scanned all the same."`
 	LastScanErrorAt *time.Time          `json:"lastScanErrorAt,omitempty" required:"false"`
 	Watch           scanner.WatchStatus `json:"watch,omitzero" required:"false" doc:"How much of this folder the watcher covers."`
+	Share           *ShareState         `json:"share,omitempty" required:"false" doc:"A \\\\computer\\share folder on a server that runs as a Windows service: the sign-in it uses and why the share couldn't be read the last time it was tried."`
 }
 
 type ListLibrariesInput struct {
@@ -338,6 +339,7 @@ func libraryFolders(deps Deps, folders []db.LibraryFolder, counts map[string]int
 		if deps.Scanner != nil {
 			lf.Watch = deps.Scanner.FolderWatchStatus(f.Path)
 		}
+		lf.Share = shareState(deps, f.Path)
 		if counts != nil {
 			n := counts[filepath.Clean(f.Path)]
 			lf.FileCount = &n

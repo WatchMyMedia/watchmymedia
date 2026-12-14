@@ -579,6 +579,91 @@ func (q *Queries) MoveLibraryFolder(ctx context.Context, arg MoveLibraryFolderPa
 	return err
 }
 
+const replaceFilePathPrefix = `-- name: ReplaceFilePathPrefix :execrows
+UPDATE media_files
+SET path = CAST(?1 AS TEXT) || substr(path, length(CAST(?2 AS TEXT)) + 1)
+WHERE lower(substr(path, 1, length(CAST(?2 AS TEXT)) + 1)) = lower(CAST(?2 AS TEXT) || '\')
+`
+
+type ReplaceFilePathPrefixParams struct {
+	NewPrefix string `json:"new_prefix"`
+	OldPrefix string `json:"old_prefix"`
+}
+
+func (q *Queries) ReplaceFilePathPrefix(ctx context.Context, arg ReplaceFilePathPrefixParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, replaceFilePathPrefix, arg.NewPrefix, arg.OldPrefix)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const replaceFolderPathPrefix = `-- name: ReplaceFolderPathPrefix :execrows
+
+UPDATE library_folders
+SET path = CAST(?1 AS TEXT) || substr(path, length(CAST(?2 AS TEXT)) + 1)
+WHERE lower(path) = lower(CAST(?2 AS TEXT))
+   OR lower(substr(path, 1, length(CAST(?2 AS TEXT)) + 1)) = lower(CAST(?2 AS TEXT) || '\')
+`
+
+type ReplaceFolderPathPrefixParams struct {
+	NewPrefix string `json:"new_prefix"`
+	OldPrefix string `json:"old_prefix"`
+}
+
+// The path prefix replacements below are for a drive letter a Windows
+// service can't see, replaced by the \\computer\share path it stood for
+// (internal/library/drivemap.go). The prefix is compared without case, as
+// Windows does, and only at a folder boundary: old_prefix is the letter
+// ("Z:") or a folder, and what follows it is nothing or a backslash.
+func (q *Queries) ReplaceFolderPathPrefix(ctx context.Context, arg ReplaceFolderPathPrefixParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, replaceFolderPathPrefix, arg.NewPrefix, arg.OldPrefix)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const replaceLibraryPathPrefix = `-- name: ReplaceLibraryPathPrefix :execrows
+UPDATE libraries
+SET path = CAST(?1 AS TEXT) || substr(path, length(CAST(?2 AS TEXT)) + 1)
+WHERE lower(path) = lower(CAST(?2 AS TEXT))
+   OR lower(substr(path, 1, length(CAST(?2 AS TEXT)) + 1)) = lower(CAST(?2 AS TEXT) || '\')
+`
+
+type ReplaceLibraryPathPrefixParams struct {
+	NewPrefix string `json:"new_prefix"`
+	OldPrefix string `json:"old_prefix"`
+}
+
+func (q *Queries) ReplaceLibraryPathPrefix(ctx context.Context, arg ReplaceLibraryPathPrefixParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, replaceLibraryPathPrefix, arg.NewPrefix, arg.OldPrefix)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const replaceRecordingPathPrefix = `-- name: ReplaceRecordingPathPrefix :execrows
+UPDATE live_tv_recordings
+SET path = CAST(?1 AS TEXT) || substr(path, length(CAST(?2 AS TEXT)) + 1)
+WHERE path IS NOT NULL
+  AND lower(substr(path, 1, length(CAST(?2 AS TEXT)) + 1)) = lower(CAST(?2 AS TEXT) || '\')
+`
+
+type ReplaceRecordingPathPrefixParams struct {
+	NewPrefix string `json:"new_prefix"`
+	OldPrefix string `json:"old_prefix"`
+}
+
+func (q *Queries) ReplaceRecordingPathPrefix(ctx context.Context, arg ReplaceRecordingPathPrefixParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, replaceRecordingPathPrefix, arg.NewPrefix, arg.OldPrefix)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setLibraryFolderScanError = `-- name: SetLibraryFolderScanError :exec
 UPDATE library_folders
 SET last_scan_error = ?, last_scan_error_at = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')

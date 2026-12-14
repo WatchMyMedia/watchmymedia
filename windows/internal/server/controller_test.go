@@ -186,14 +186,14 @@ func TestLocalStatusFailures(t *testing.T) {
 		t.Run(strconv.Itoa(len(body)), func(t *testing.T) {
 			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, body) }))
 			defer s.Close()
-			if _, e := fetchStatus(context.Background(), s.Client(), s.URL); e == nil {
+			if _, e := FetchStatus(context.Background(), s.Client(), s.URL); e == nil {
 				t.Fatal("accepted invalid status")
 			}
 		})
 	}
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(403) }))
 	defer s.Close()
-	if _, e := fetchStatus(context.Background(), s.Client(), s.URL); e == nil {
+	if _, e := FetchStatus(context.Background(), s.Client(), s.URL); e == nil {
 		t.Fatal("accepted forbidden status")
 	}
 }
@@ -219,6 +219,44 @@ func TestEnvironmentAndLogRotation(t *testing.T) {
 		b, e := os.ReadFile(dir + "/" + name)
 		if e != nil || string(b) != want {
 			t.Fatalf("%s: %q %v", name, b, e)
+		}
+	}
+}
+
+// Holding the server stops it and keeps it stopped until it is released,
+// as switching to a Windows service needs.
+func TestHoldKeepsTheServerStopped(t *testing.T) {
+	c := New(Config{DataDir: t.TempDir(), Port: 1})
+	c.Hold()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { c.Run(ctx); close(done) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for c.Snapshot().State != "stopped" {
+		if time.Now().After(deadline) {
+			t.Fatalf("held server is %q", c.Snapshot().State)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	<-done
+}
+
+func TestServiceLabels(t *testing.T) {
+	at := time.Date(2026, 12, 14, 3, 10, 0, 0, time.Local)
+	for _, c := range []struct {
+		s    Snapshot
+		want string
+	}{
+		{Snapshot{Service: true, State: "running", Port: 27587}, "Service running · port 27587"},
+		{Snapshot{Service: true, State: "stopped"}, "Service stopped"},
+		{Snapshot{Service: true, State: "failed", FailedAt: at}, "Service failed at 3:10 AM"},
+		{Snapshot{Service: true, State: "conflict", Port: 27587}, "Port 27587 is in use by another app"},
+		{Snapshot{Service: true, State: "starting"}, "Server starting…"},
+		{Snapshot{State: "running", Port: 27587}, "Server running · port 27587"},
+	} {
+		if got := c.s.Label(); got != c.want {
+			t.Errorf("%+v: %q, want %q", c.s, got, c.want)
 		}
 	}
 }

@@ -46,6 +46,7 @@ import (
 	"watchmymedia/server/internal/related"
 	"watchmymedia/server/internal/scanner"
 	"watchmymedia/server/internal/settings"
+	"watchmymedia/server/internal/shares"
 	"watchmymedia/server/internal/sidecars"
 	"watchmymedia/server/internal/sorting"
 	"watchmymedia/server/internal/subtitles"
@@ -75,6 +76,9 @@ type Deps struct {
 	Log     *slog.Logger
 	Bus     *events.Bus
 	Scanner *scanner.Scanner
+	// Shares signs a server running as a Windows service in to network
+	// shares; nil, or not a service, keeps no sign-ins.
+	Shares  *shares.Manager
 	Matcher *metadata.Matcher
 	// Images serves cached TMDB artwork at /api/images/{size}/{file}.
 	Images http.Handler
@@ -323,6 +327,7 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 	registerPlans(h, deps)
 	registerActivity(h, deps)
 	registerSettings(h, r, deps)
+	registerShares(h, deps)
 	registerRemovalCounts(h, deps)
 	registerUpdates(h, deps)
 	registerIntegrations(h, r, deps)

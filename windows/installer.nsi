@@ -46,12 +46,24 @@ ShowInstDetails show
 ShowUninstDetails show
 Var StartAtLogin
 Var StartCheck
+; StartMode: 0 only when the app is opened, 1 at sign-in (the default), 2 as
+; the Windows service before anyone signs in (/SERVICE, or kept on update).
+Var StartMode
+Var ServiceInstalled
+Var RadioLogin
+Var RadioService
+Var RadioOpen
+Var ServiceNote
+Var WelcomeText
+Var FinishText
+Var UninstallText
 Var DeleteData
 Var DeleteCheck
 !define MUI_ABORTWARNING
 !define MUI_ICON "../brand/export/windows/watchmymedia.ico"
 !define MUI_UNICON "../brand/export/windows/watchmymedia.ico"
-!define MUI_WELCOMEPAGE_TEXT "WatchMyMedia runs your media server from the notification area.$\r$\n$\r$\nAn update stops playback while files are replaced. Your library and settings stay in your Windows user account."
+!define MUI_WELCOMEPAGE_TEXT "$WelcomeText"
+!define MUI_FINISHPAGE_TEXT "$FinishText"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
 Page custom StartupPage StartupLeave
@@ -89,19 +101,80 @@ Function .onInit
  SetRegView 64
  SetShellVarContext all
  StrCpy $StartAtLogin 1
+ StrCpy $StartMode 1
+ StrCpy $WelcomeText "WatchMyMedia runs your media server from the notification area.$\r$\n$\r$\nAn update stops playback while files are replaced. Your library and settings stay in your Windows user account."
+ StrCpy $FinishText "WatchMyMedia has been installed on this PC."
+ ; An installed service keeps its choice: an update stops it, replaces the
+ ; files and starts it again, with no Startup page.
+ StrCpy $ServiceInstalled 0
+ ReadRegStr $0 HKLM "SYSTEM\CurrentControlSet\Services\WatchMyMedia" "ImagePath"
+ ${If} $0 != ""
+  StrCpy $ServiceInstalled 1
+  StrCpy $StartMode 2
+  StrCpy $WelcomeText "WatchMyMedia runs your media server as a Windows service.$\r$\n$\r$\nThe server will stop while the files are updated and start again by itself as a service. Playback stops for about a minute."
+ ${Else}
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/SERVICE" $1
+  ${IfNot} ${Errors}
+   StrCpy $StartMode 2
+  ${EndIf}
+ ${EndIf}
 FunctionEnd
 Function StartupPage
+ ${If} $ServiceInstalled == 1
+  Abort
+ ${EndIf}
  nsDialogs::Create 1018
  Pop $0
- ${NSD_CreateLabel} 0 0 100% 35u "WatchMyMedia starts the server when you open the app. All library and playback settings are in your browser."
+ ${NSD_CreateLabel} 0 0 100% 12u "When should the server start?"
  Pop $0
- ${NSD_CreateCheckbox} 0 45u 100% 12u "Start WatchMyMedia when I sign in"
- Pop $StartCheck
- ${NSD_SetState} $StartCheck $StartAtLogin
+ ${NSD_CreateFirstRadioButton} 0 16u 100% 10u "When I sign in"
+ Pop $RadioLogin
+ ${NSD_CreateLabel} 12u 27u 95% 10u "The server runs while you're signed in to this PC. This is how it works today."
+ Pop $0
+ ${NSD_CreateRadioButton} 0 41u 100% 10u "Before anyone signs in"
+ Pop $RadioService
+ ${NSD_CreateLabel} 12u 52u 95% 18u "Windows runs the server as a service, so it's up after a restart or an update even when nobody signs in."
+ Pop $0
+ ${NSD_CreateRadioButton} 0 73u 100% 10u "Only when I open WatchMyMedia"
+ Pop $RadioOpen
+ ${NSD_CreateLabel} 12u 84u 95% 10u "Nothing starts by itself."
+ Pop $0
+ ${NSD_CreateLabel} 12u 98u 95% 42u "Windows makes an account for it, WatchMyMedia, that nobody signs in to. It can read only the folders it's given. Your library and settings move from your Windows account to C:\ProgramData\WatchMyMedia. Folders on another computer or a NAS need their \\computer\share path and a sign-in for that share: drive letters like Z: aren't seen by a service."
+ Pop $ServiceNote
+ ${NSD_OnClick} $RadioLogin StartupChoice
+ ${NSD_OnClick} $RadioService StartupChoice
+ ${NSD_OnClick} $RadioOpen StartupChoice
+ ${If} $StartMode == 2
+  ${NSD_Check} $RadioService
+ ${ElseIf} $StartMode == 0
+  ${NSD_Check} $RadioOpen
+ ${Else}
+  ${NSD_Check} $RadioLogin
+ ${EndIf}
+ Call StartupChoice
  nsDialogs::Show
 FunctionEnd
+Function StartupChoice
+ Pop $0 ; the radio clicked, when called from a click
+ ${NSD_GetState} $RadioService $1
+ ${If} $1 == ${BST_CHECKED}
+  ShowWindow $ServiceNote ${SW_SHOW}
+ ${Else}
+  ShowWindow $ServiceNote ${SW_HIDE}
+ ${EndIf}
+FunctionEnd
 Function StartupLeave
- ${NSD_GetState} $StartCheck $StartAtLogin
+ ${NSD_GetState} $RadioService $0
+ ${NSD_GetState} $RadioOpen $1
+ ${If} $0 == ${BST_CHECKED}
+  StrCpy $StartMode 2
+ ${ElseIf} $1 == ${BST_CHECKED}
+  StrCpy $StartMode 0
+ ${Else}
+  StrCpy $StartMode 1
+ ${EndIf}
 FunctionEnd
 Function StartApp
  ExecWait '"$INSTDIR\WatchMyMedia.exe" -desktop-action start' $1
@@ -118,6 +191,15 @@ Section "WatchMyMedia" Main
    MessageBox MB_ICONSTOP "Could not stop WatchMyMedia. Quit the app in each signed-in user's notification area, then run the installer again." /SD IDOK
    SetErrorLevel 1
    Abort
+  ${EndIf}
+  ; The service runs the server from these files: stop it to replace them.
+  ${If} $ServiceInstalled == 1
+   ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -service stop' $0
+   ${If} $0 != 0
+    MessageBox MB_ICONSTOP "Could not stop the WatchMyMedia service. Stop it in the app's menu or in Services, then run the installer again." /SD IDOK
+    SetErrorLevel 1
+    Abort
+   ${EndIf}
   ${EndIf}
   ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -check-install-idle' $0
   ${If} $0 != 0
@@ -167,7 +249,34 @@ Section "WatchMyMedia" Main
  ${If} $0 != 0
   MessageBox MB_ICONEXCLAMATION "Windows could not add the private-network firewall rule. Other devices may not reach the server until the rule is added." /SD IDOK
  ${EndIf}
- ; Save the checkbox in the desktop user's registry even if Finish does not launch the app.
+ ; The service: an update brings it up to date with its data and port and
+ ; starts it; a new choice of it moves the desktop user's server into it.
+ ${If} $ServiceInstalled == 1
+  ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -service install' $0
+  ${If} $0 == 0
+   ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -service start' $0
+  ${EndIf}
+  ${If} $0 != 0
+   MessageBox MB_ICONEXCLAMATION "The files were updated, but the WatchMyMedia service didn't start again. Choose Start server in the app's menu, or see the logs in C:\ProgramData\WatchMyMedia\Logs." /SD IDOK
+  ${EndIf}
+  StrCpy $FinishText "The server is running as a service and will start with Windows."
+ ${ElseIf} $StartMode == 2
+  ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -service switch -from-desktop' $0
+  ${If} $0 == 0
+   StrCpy $FinishText "The server is running as a service and will start with Windows. Open WatchMyMedia to see it in the notification area."
+  ${Else}
+   MessageBox MB_ICONEXCLAMATION "Couldn't switch to a service. Nothing was lost: the server runs from your account and starts when you sign in, as before. The logs in C:\ProgramData\WatchMyMedia\Logs say why." /SD IDOK
+   StrCpy $StartMode 1
+  ${EndIf}
+ ${EndIf}
+ ; Save the choice in the desktop user's registry even if Finish does not
+ ; launch the app. With the service, the icon still starts at sign-in for
+ ; the person who chose it.
+ ${If} $StartMode == 0
+  StrCpy $StartAtLogin 0
+ ${Else}
+  StrCpy $StartAtLogin 1
+ ${EndIf}
  IfSilent startupDone
  StrCpy $0 ""
  ${If} $StartAtLogin == 1
@@ -189,11 +298,18 @@ Function un.onInit
  SetRegView 64
  SetShellVarContext all
  StrCpy $DeleteData 0
+ StrCpy $ServiceInstalled 0
+ StrCpy $UninstallText "The app, shortcuts and firewall rule will be removed. Your library data, accounts and history are kept unless you choose to delete them below."
+ ReadRegStr $0 HKLM "SYSTEM\CurrentControlSet\Services\WatchMyMedia" "ImagePath"
+ ${If} $0 != ""
+  StrCpy $ServiceInstalled 1
+  StrCpy $UninstallText "The app, the WatchMyMedia service and its account (NT SERVICE\WatchMyMedia), shortcuts and firewall rule will be removed. Your library data in C:\ProgramData\WatchMyMedia is kept unless you choose to delete it below; a later install picks it up."
+ ${EndIf}
 FunctionEnd
 Function un.DataPage
  nsDialogs::Create 1018
  Pop $0
- ${NSD_CreateLabel} 0 0 100% 35u "The app, shortcuts and firewall rule will be removed. Your library data, accounts and history are kept unless you choose to delete them below."
+ ${NSD_CreateLabel} 0 0 100% 35u "$UninstallText"
  Pop $0
  ${NSD_CreateCheckbox} 0 45u 100% 25u "Delete my library data and settings (cannot be undone)"
  Pop $DeleteCheck
@@ -211,6 +327,19 @@ Section "Uninstall"
   MessageBox MB_ICONSTOP "Could not stop WatchMyMedia or clear its startup setting. Close the app and try uninstalling again. Your data has been kept." /SD IDOK
   SetErrorLevel 1
   Abort
+ ${EndIf}
+ ; The service goes; its data stays unless asked.
+ ${If} $ServiceInstalled == 1
+  ${If} $DeleteData == 1
+   ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -service remove -remove-data' $1
+  ${Else}
+   ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -service remove' $1
+  ${EndIf}
+  ${If} $1 != 0
+   MessageBox MB_ICONSTOP "Could not remove the WatchMyMedia service. Stop it in Services and try uninstalling again. Your data has been kept." /SD IDOK
+   SetErrorLevel 1
+   Abort
+  ${EndIf}
  ${EndIf}
  ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -check-install-idle' $1
  ${If} $1 != 0

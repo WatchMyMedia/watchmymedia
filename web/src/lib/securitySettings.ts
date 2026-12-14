@@ -148,6 +148,7 @@ export function turnOffRefusal(error: unknown): string {
 export const ASKS_PASSWORD_AWAY: readonly { words: string; operations: readonly string[] }[] = [
   { words: 'Adding a library or changing its folder, and removing a library', operations: ['createLibrary', 'updateLibrary', 'deleteLibrary'] },
   { words: 'Adding a folder to a library, moving one to another, or removing one', operations: ['addLibraryFolder', 'moveLibraryFolders', 'removeLibraryFolder'] },
+  { words: 'Giving the server a sign-in for a NAS or another computer, or removing one', operations: ['saveShareSignIn', 'removeShareSignIn'] },
   { words: 'Testing, adding, moving or removing a tuner', operations: ['testLiveTVSource', 'createLiveTVSource', 'updateLiveTVSource', 'deleteLiveTVSource'] },
   { words: 'Adding an admin, resetting a password, removing someone’s passkeys, deleting a person', operations: ['createUser', 'resetUserPassword', 'removeUserPasskeys', 'deleteUser'] },
   { words: 'Saving or removing someone’s limits, or allowing or hiding a title for them', operations: ['saveUserLimits', 'removeUserLimits', 'setUserLimitTitle'] },

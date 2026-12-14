@@ -224,6 +224,10 @@ type PathCheck struct {
 	VideoFiles int      `json:"videoFiles" doc:"Video files found down to three levels (Show/Season 1/episode)."`
 	Sample     []string `json:"sample" nullable:"false" doc:"A few entry names, to confirm it is the right folder."`
 	Truncated  bool     `json:"truncated,omitempty" required:"false" doc:"The count stopped after the first thousand folders; the folder holds more."`
+	// The Windows service's (internal/shares).
+	Account     string      `json:"account,omitempty" required:"false" doc:"The Windows account the server runs as when it is a Windows service (NT SERVICE\\WatchMyMedia): a folder it can't read needs read access for that account. Absent otherwise."`
+	MappedDrive bool        `json:"mappedDrive,omitempty" required:"false" doc:"The path is on a drive letter the server doesn't have, as one mapped in someone's own Windows account is to a service: type the \\\\computer\\share path it stands for."`
+	Share       *ShareState `json:"share,omitempty" required:"false" doc:"A \\\\computer\\share path on a Windows service: the sign-in the server uses for that computer, and why it couldn't be read."`
 }
 
 type PathCheckOutput struct{ Body PathCheck }
@@ -558,7 +562,7 @@ func registerSettings(h huma.API, r *chi.Mux, deps Deps) {
 		Summary:     "Check a library folder on the server (admin)",
 		Tags:        []string{"settings"},
 	}), func(ctx context.Context, in *PathInput) (*PathCheckOutput, error) {
-		return &PathCheckOutput{Body: checkPath(in.Body.Path)}, nil
+		return &PathCheckOutput{Body: checkFolder(ctx, deps, in.Body.Path)}, nil
 	})
 
 	huma.Register(h, adminOp(h, huma.Operation{

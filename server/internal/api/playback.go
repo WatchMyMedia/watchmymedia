@@ -52,6 +52,12 @@ type LocalStatus struct {
 	Sessions        []*playback.Session `json:"sessions"`
 	// Plays are every play running, direct play included.
 	Plays []LocalPlay `json:"plays"`
+	// Account is the Windows account a server running as a Windows service
+	// runs as; absent otherwise.
+	Account string `json:"account,omitempty"`
+	// UnreadableFolders are library folders on this PC that the service
+	// isn't allowed to read: the Windows app offers to give it access.
+	UnreadableFolders []LocalFolder `json:"unreadableFolders,omitempty"`
 }
 
 // setUp reports whether the server has something to play: a library or a
@@ -150,6 +156,8 @@ func registerPlayback(h huma.API, r *chi.Mux, deps Deps) {
 			out.SetupRequired, _ = deps.Auth.SetupRequired(req.Context())
 		}
 		out.SetupIncomplete = out.SetupRequired || !setUp(req.Context(), deps)
+		out.Account = deps.Shares.Account()
+		out.UnreadableFolders = unreadableFolders(req.Context(), deps)
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(out)
 	})
