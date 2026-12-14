@@ -170,12 +170,16 @@ func registerRecordingPlayback(h huma.API, deps Deps) {
 			reader, err := growing.Open(run, current.Path, growing.SeekOffset(startMs, elapsed, written.Size()), current.Done)
 			return playback.GrowingInput{Reader: reader, StartMs: effective}, err
 		}
+		spec.EventMaster = eventMaster(request, info, d, spec)
 		session, err := deps.Playback.Start(ctx, spec)
 		if err != nil {
 			return nil, recordingStartError(err)
 		}
 		d.SessionID = session.ID
 		d.URL = fmt.Sprintf("%s/playback/%s/%s", Prefix, session.ID, playback.PlaylistName)
+		if session.EventMaster() != nil {
+			d.URL = fmt.Sprintf("%s/playback/%s/%s", Prefix, session.ID, playback.EventMasterName)
+		}
 		if session.Fallback != "" {
 			d.Video = session.Video
 			d.Reasons = append(d.Reasons, session.Fallback)

@@ -158,13 +158,17 @@ func extractVF(joined string) string {
 func TestSoftwareSpec(t *testing.T) {
 	t.Parallel()
 	m := NewManager("ffmpeg", t.TempDir(), Capabilities{Encoders: []string{"libx264", "hevc_nvenc"}}, time.Minute, 1, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	spec := Spec{Video: VideoPlan{Codec: "hevc", Encoder: "hevc_nvenc", Width: 3840, Height: 1606, HDR: "hdr10", BitDepth: 10}}
+	master := &OneVariant{Media: PlaylistName, Bandwidth: 9_000_000, Codecs: "hvc1.2.4.L150.90,mp4a.40.2", Width: 3840, Height: 1606, Audio: true}
+	spec := Spec{Video: VideoPlan{Codec: "hevc", Encoder: "hevc_nvenc", Width: 3840, Height: 1606, HDR: "hdr10", BitDepth: 10}, EventMaster: master}
 	got, ok := m.softwareSpec(spec)
 	want := VideoPlan{Codec: "h264", Encoder: "libx264", Width: 2582, Height: 1080, HDR: "hdr10", BitDepth: 10, ToneMap: true}
 	if !ok || got.Video != want {
 		t.Errorf("software spec = %+v, %v", got.Video, ok)
 	}
-	if spec.Video.Encoder != "hevc_nvenc" {
+	if e := got.EventMaster; e == nil || e.Codecs != "" || e.Width != 2582 || e.Height != 1080 || !e.Audio {
+		t.Errorf("software spec's event master = %+v", e)
+	}
+	if spec.Video.Encoder != "hevc_nvenc" || master.Codecs == "" {
 		t.Error("softwareSpec changed its argument")
 	}
 	m.caps.Encoders = []string{"hevc_nvenc"}

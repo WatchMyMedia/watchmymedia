@@ -61,12 +61,20 @@
 .ai-offer__actions { gap: 1.125rem; }
 .ai-offer__error { font-size: var(--t-small); color: var(--warn); }
 
-/* The player: the questions under the title, the line under them while one has focus,
-   and the hint under the controls. */
+/* The player: the questions' icon under the title, with its name and the questions beside it
+   while they are out, the line under them while one has focus, and the hint under the controls. */
 .ai-qrow { position: absolute; left: var(--safe-x); top: 11rem; z-index: 1; display: flex; align-items: center; gap: 1.125rem; }
-.ai-q svg { color: var(--accent); }
+/* The icon: the spark on a round button darker than the others, so it sits quietly on the picture.
+   LG's pointer resting on it widens it to hold its name. */
+.pl-btn.ai-icon { background: rgba(26, 26, 29, .86); }
+.ai-icon svg { color: var(--accent); }
+.ai-icon:not(.pl-btn--round) svg { width: 1.875rem; height: 1.875rem; }
+.ai-qname { margin: 0 .875rem 0 .125rem; font-size: var(--t-label); font-weight: 600; color: var(--text); text-shadow: 0 .125rem .75rem rgba(0, 0, 0, .85); white-space: nowrap; }
+.pl-btn.ai-q { background: rgba(38, 38, 43, .9); }
 /* Below the top shade, on the picture itself: the seek time's shadow keeps it readable on a bright frame. */
 .ai-qhint { position: absolute; left: var(--safe-x); top: 17rem; z-index: 1; display: flex; align-items: center; gap: 2.25rem; font-size: var(--t-small); color: var(--text-2); text-shadow: 0 .125rem .75rem rgba(0, 0, 0, .8); white-space: nowrap; }
+/* The keys' line is for the keys: the pointer clicks. */
+.tv-pointer .ai-qhint { display: none; }
 .ai-uphint { display: flex; justify-content: flex-end; margin-top: 1.125rem; font-size: var(--t-small); color: var(--muted); white-space: nowrap; }
 .ai-paused { position: absolute; left: var(--safe-x); bottom: var(--safe-y); z-index: 1; font-size: var(--t-small); color: var(--text-2); }
 

@@ -597,10 +597,33 @@ func (m *Sessions) Activity(owner Owner, admin bool) []SessionView {
 	return out
 }
 
+// MasterName is a live session's one-variant master around live.m3u8,
+// which the iPhone, iPad and Apple TV apps are given so that their player
+// offers the subtitles it makes from the speech (playback/master.go). The
+// API decides who gets it (internal/api, liveForClient); any reader of the
+// session may read it.
+const MasterName = "master.m3u8"
+
+// liveMaster is the master for an output. A broadcast names no language the
+// server reads, so the audio is undetermined. Converted video has had its
+// CEA-608 captions taken out (hlsVideoArgs), so it says there are none;
+// copied video may carry the broadcast's, which the player then finds.
+func liveMaster(v SessionView) []byte {
+	bw := v.RenditionBitrate
+	if bw <= 0 {
+		bw = liveMasterBandwidth
+	}
+	return playback.OneVariant{Media: "live.m3u8", Bandwidth: bw, Audio: true, NoClosedCaptions: v.Mode == "video"}.Playlist()
+}
+
+// liveMasterBandwidth stands in for an output whose rate is not known: a
+// full ATSC 1.0 channel's 19.39 Mbps, rounded up.
+const liveMasterBandwidth = 20_000_000
+
 // Media opens only completed playlist/segment names, checking ownership and
 // current policy for every request, including a cached playlist's children.
 func (m *Sessions) Media(ctx context.Context, owner Owner, id, name string) (io.ReadSeekCloser, error) {
-	if name != "live.m3u8" && name != "init.mp4" && !mediaName.MatchString(name) && !liveFamilyName(name) {
+	if name != "live.m3u8" && name != MasterName && name != "init.mp4" && !mediaName.MatchString(name) && !liveFamilyName(name) {
 		return nil, ErrOwner
 	}
 	s, err := m.find(owner, id)
@@ -642,6 +665,14 @@ func (m *Sessions) Media(ctx context.Context, owner Owner, id, name string) (io.
 	if name == "live.m3u8" {
 		s.view.LastSeenAt = time.Now()
 		return playlistReader{bytes.NewReader(output.playlist)}, nil
+	}
+	if name == MasterName {
+		// An adaptive output's live.m3u8 is a master already.
+		if output.family != nil {
+			return nil, ErrOwner
+		}
+		s.view.LastSeenAt = time.Now()
+		return playlistReader{bytes.NewReader(liveMaster(output.view))}, nil
 	}
 	dir := filepath.Join(m.opts.Dir, output.view.ID)
 	f, err := playback.OpenShared(filepath.Join(dir, name))
