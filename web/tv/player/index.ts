@@ -7,7 +7,7 @@ export { DEFAULT_SETTINGS, FilePlayback, TICK_MS, playbackSettings, type AudioOp
 export { LivePlayback, channelNumberHint, editChannelNumber, exactChannel, tvLiveTransport, type LiveContext, type LivePhase, type LivePlaybackState } from './live-tv'
 export { seekStepLabel } from './seek'
 export { chapterAt, chapterStops, type Chapter, type ChapterPlace } from './chapters'
-export { SUBTITLE_PX, type SubtitleSize } from './subtitles'
+export { SUBTITLE_PX, subtitlePx, type SubtitleSize } from './subtitles'
 export { pickLanguages, pickSubtitle, tvLanguages } from './subtitlePick'
 export type { Thumbnail } from './thumbnails'
 export type { Cue } from '../../src/lib/play/vtt'

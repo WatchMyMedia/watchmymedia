@@ -214,6 +214,14 @@ server, and on iPad in both a regular and a compact width.
   publishes goes through `DeepLink.url(publishedFor:source:)`. Code the
   extension runs must not use a required-reason API (file dates,
   UserDefaults) unless `TopShelf/PrivacyInfo.xcprivacy` declares it.
+- **Spotlight writes only through `SpotlightIndexer`** (README, Keyboard,
+  pointer, quick actions and coming back). A new place titles come from is
+  a case of `SpotlightSource`, built from what the screen already loaded
+  and tested in `SpotlightIndexerTests`; never fetch for the index or walk
+  the library. Nothing written may name a server address, an image URL or
+  a token (the no-address test), and only the account in use's titles are
+  written (`SpotlightAccount(services)` is nil for another server's
+  services), so a sign-out can delete exactly theirs by domain.
 - **The iPhone Duo**. Its inner screen reports a
   regular width held either way (951 × 669, 669 × 951) and its outer screen
   a compact one (466 × 678), so `isWide` already picks the right screens;

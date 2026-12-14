@@ -27,6 +27,18 @@ export const SUBTITLE_SIZES: readonly { id: SubtitleSize; label: string }[] = [
 
 export const subtitleSizeLabel = (size: SubtitleSize) => SUBTITLE_SIZES.find((s) => s.id === size)?.label ?? 'Normal'
 
+/**
+ * Subtitle size's words, where Normal follows the TV's own caption size
+ * (`followsCaptionSize`, LG's) and where it doesn't (Samsung's, as they were):
+ * under the row, beside Normal in its panel, and the panel's note.
+ */
+export function subtitleSizeWords(follows: boolean): { detail: string; normal?: string; note: string } {
+  return follows
+    ? { detail: 'The same on all your devices. Normal follows this TV’s caption size.', normal: 'This TV’s caption size',
+      note: 'The same on all your devices. Normal follows this TV’s caption size, set in the TV’s own settings.' }
+    : { detail: 'The same on all your devices', note: 'The same on all your devices.' }
+}
+
 /** The five skip rows, one a part, in the web's order, with the TV's names for them. */
 export const SKIP_ROWS: readonly { kind: string; label: string; note?: string; part: string }[] = SKIP_KINDS.map((k) => ({
   kind: k.kind,

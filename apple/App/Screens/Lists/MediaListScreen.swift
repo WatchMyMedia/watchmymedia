@@ -60,6 +60,8 @@ private struct MediaListView: View {
             }
         }
         .task { await model.run() }
+        // A watchlist's titles the library has, for the system's search.
+        .indexesInSpotlight(model.state.value.map(SpotlightSource.list))
         .messageToast($model.message)
         .noticeAlert($model.notice)
         .sheet(item: RequestSheet.presenting($model.requestSheet, centred: wide)) { sheet in

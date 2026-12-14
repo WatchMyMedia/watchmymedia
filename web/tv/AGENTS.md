@@ -585,6 +585,24 @@ device aren't visible to the TV: a decision with no subtitle doesn't say
 why, so the TV's captions can turn one on where that show was turned off
 elsewhere, until the person turns it off here.
 
+`platform.captionScale()` is the TV's own caption size against the app's
+Normal, and `onCaptionScaleChange` says when it moves. LG's is the settings
+service's `captionSize` ("small", "standard" or "large"), subscribed apart
+from `captionEnable` so a TV that lacks one key still gives the other; its
+"standard" is the app's Normal, and "small" and "large" are the app's own
+steps either side (`captionScale` in `platform/lg/webos.ts`). Samsung's
+TvInfo gives only on and off, so its scale is always 1. Subtitles are drawn
+at `subtitlePx(size, scale)` (`player/subtitles.ts`): the person's size
+still picks the step, scaled from the TV's Normal, in the player and in
+both Settings previews (`useCaptionScale` in `app/captionScale.ts`). An
+unknown or missing size is 1, the app's own 48 px. Where Normal follows the
+TV (`platform.followsCaptionSize`, LG's), Subtitle size's row, its Normal
+choice and its note say so (`subtitleSizeWords` in
+`screens/settings/settingsWords.ts`); Samsung's words are unchanged. LG's
+webOS 26 Simulator answers `captionEnable` alone whatever keys are asked,
+so each subscription reads only its own key, and the size is untested
+until a real LG TV.
+
 ### AI features
 
 From API level 44 (`from44` in `session/features.ts`), while an admin has

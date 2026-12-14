@@ -180,14 +180,17 @@ LG TV**, so everything below that a TV decides is a claim to check there.
   keeps it away by itself and a paused screen may dim. And its Closed
   Captions setting, read from the settings service (`captionEnable`) and
   followed as it changes, never written: while it is on, a play starts with
-  subtitles on as on Samsung's.
+  subtitles on as on Samsung's. Its caption size (`captionSize`), read and
+  followed the same way, is the app's Normal subtitle size: "small" and
+  "large" move Normal one of the app's steps, and the person's Smaller,
+  Larger or Largest scale from it. Settings says so beside Normal.
 - Words: "LG TV" and "Back" wherever Samsung's say "Samsung TV" and
   "Return". Storage is its own (`watchmymedia.webos.*`).
 
 To check on the TV: which headers its requests send (Samsung's sent no
 `Origin`), HLS through hls.js at 4K and with 5.1 sound, HDR10, seeking,
 Home and back mid-play, the pointer and a held arrow's pace, Back at Home,
-the screensaver call, the Closed Captions setting, a YouTube trailer (YouTube refused another LG app's
+the screensaver call, the Closed Captions setting and caption size, a YouTube trailer (YouTube refused another LG app's
 framed trailers for three months in 2025), launch time and memory. Its `requiredACG` (the
 Luna access groups its calls need, which LG's store requires from webOS 27)
 is to be set from what a webOS 26 TV allows: LG's table gives
@@ -248,9 +251,10 @@ Home's titles lead with their first score. `?fakes=ai` is a server at level 44 w
 features on: a question in the player, Ask in Search and a show's Recap answer after 12 s, so
 each wait shows, and past eight seconds says the model is still working. `?fakes=soundfail` refuses a sound setting's change and
 `?fakes=timingfail` a subtitle timing's. `?tvapis`, with or without `?fakes`, puts a
-stand-in for Samsung's voice API and Caption setting in front of the app: `window.__wmmTv.voice('onskipforward', 30)`
-calls a callback as Bixby would and returns the app's answer, and `window.__wmmTv.captions(true)`
-turns the TV's captions on for the next play. Nothing on the network is asked: every
+stand-in for Samsung's voice API and Caption setting, and for LG's settings service, in front of the app:
+`window.__wmmTv.voice('onskipforward', 30)` calls a callback as Bixby would and returns the app's answer,
+`window.__wmmTv.captions(true)` turns the TV's captions on for the next play, and
+`window.__wmmTv.captionSize('large')` changes LG's caption size (`small`, `standard` or `large`). Nothing on the network is asked: every
 other address fails as an unreachable server would. There is no media to play,
 so the player shows its screens over a simulated stream.
 

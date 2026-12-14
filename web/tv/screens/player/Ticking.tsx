@@ -5,8 +5,9 @@ import { createPortal } from 'react-dom'
 import { cueBlocks } from '../../../src/lib/play/cues'
 import { clock } from '../../../src/lib/clock'
 import { timeOfDay } from '../../../src/lib/liveGuide'
-import { chapterAt, chapterStops, SUBTITLE_PX, type Chapter, type Cue, type FilePlayback, type FilePlaybackState } from '../../player'
+import { chapterAt, chapterStops, subtitlePx, type Chapter, type Cue, type FilePlayback, type FilePlaybackState } from '../../player'
 import { platform } from '../../platform/current'
+import { useCaptionScale } from '../../app/captionScale'
 import { useNow } from '../live/clock'
 import { SCRUBBER_ID } from './keys'
 import { CHAPTER_START, chapterPlayHint, elapsedWords, KEEP_HOLDING, positionText, timeWords } from './labels'
@@ -177,15 +178,17 @@ export function SkipButton({ playback }: Props) {
 const cuesOf = (s: FilePlaybackState) => ({ cues: s.subtitles.cues, size: s.subtitles.size })
 
 /**
- * The subtitles showing, at the person's size, inside the safe area; raised
+ * The subtitles showing, at the person's size (scaled from the TV's own
+ * caption size where it gives one), inside the safe area; raised
  * above the controls or the card when they show. With Audio and subtitles
  * open they stay in sight beside the panel, over its dim, so a timing
  * change shows as it is pressed.
  */
 export function Cues({ playback, raised, beside }: Props & { raised: boolean; beside?: boolean }) {
   const { cues, size } = useSelect(playback, cuesOf)
+  const scale = useCaptionScale()
   if (!cues.length) return null
-  const style = { fontSize: `${SUBTITLE_PX[size] / 16}rem` }
+  const style = { fontSize: `${subtitlePx(size, scale) / 16}rem` }
   const { top, bottom } = cueBlocks(cues)
   const side = beside ? ' pl-cues--beside' : ''
   const blocks = <>

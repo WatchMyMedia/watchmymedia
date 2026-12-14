@@ -4,6 +4,15 @@ import Observation
 /// Loads image bytes for an image URL, with the sign-in the server wants.
 public protocol ImageLoader: Sendable {
     func data(for url: URL) async throws -> Data
+
+    /// The picture at `url` if it is already on the device, without asking
+    /// the server; nil when it isn't. Spotlight's thumbnails come from here.
+    func cachedData(for url: URL) async -> Data?
+}
+
+extension ImageLoader {
+    /// A loader that keeps nothing has nothing on the device.
+    public func cachedData(for url: URL) async -> Data? { nil }
 }
 
 /// Everything the screens use, provided by the app (the real repositories)

@@ -88,6 +88,8 @@ private struct HomeView: View {
         .navigationBarTitleDisplayMode(screensShown ? .inline : .large)
         .toolbar { avatar }
         .task { await model.run() }
+        // Continue watching and Recently added, for the system's search.
+        .indexesInSpotlight(model.state.value.map(SpotlightSource.home))
         // "Removed from Continue watching" with Undo.
         .overlay {
             UndoBanner(shown: model.removal.map { UndoBanner.Shown(id: $0.id, text: $0.text, systemImage: "minus.circle") },
