@@ -5,9 +5,11 @@
 # WMMFakes only in Debug) and doesn't honour `-fakes…`. Each app extension in
 # its PlugIns (the Apple TV app's Top Shelf) has its own privacy manifest, no
 # fakes, and none of the Kit's data or playback code: the Top Shelf links only
-# WMMTopShelf, so it can't reach a sign-in or a server.
-# An extension with an arm64 binary lists arm64 in UIRequiredDeviceCapabilities,
-# or App Store Connect refuses the upload ("Invalid Bundle").
+# WMMTopShelf and the iPhone's widgets only WMMWidgets (with WMMTopShelf), so
+# neither can reach a sign-in or a server.
+# A tvOS extension with an arm64 binary lists arm64 in UIRequiredDeviceCapabilities,
+# or App Store Connect refuses the upload ("Invalid Bundle"). An iOS one doesn't:
+# the iPhone app itself declares none, and its uploads are taken.
 #
 #   apple/scripts/check-release-binary.sh path/to/WatchMyMedia.app
 set -euo pipefail
@@ -44,7 +46,8 @@ for appex in "$app"/PlugIns/*.appex; do
     echo "error: $appex has no PrivacyInfo.xcprivacy" >&2
     failed=1
   fi
-  if lipo -archs "$appex/$name" 2>/dev/null | grep -qw arm64 &&
+  platform=$(/usr/libexec/PlistBuddy -c 'Print :DTPlatformName' "$appex/Info.plist" 2>/dev/null || true)
+  if [[ $platform == appletvos ]] && lipo -archs "$appex/$name" 2>/dev/null | grep -qw arm64 &&
     ! /usr/libexec/PlistBuddy -c 'Print :UIRequiredDeviceCapabilities' "$appex/Info.plist" 2>/dev/null | grep -qw arm64; then
     echo "error: $appex has an arm64 binary but no arm64 in UIRequiredDeviceCapabilities; App Store Connect refuses it" >&2
     failed=1

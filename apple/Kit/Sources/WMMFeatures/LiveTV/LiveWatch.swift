@@ -66,13 +66,18 @@ public final class LiveWatch {
     /// For the app's services: a model per channel, with Last channel kept
     /// on the device for the server and person. With `lastChannelOnDevice`
     /// false (the fakes, so each UI test starts with none) it lasts the launch.
+    /// `closedCaptioning`: the device's Closed Captions + SDH, which turns
+    /// Live TV's subtitles on as the person's Starting subtitles On does
+    /// (``LiveSubtitles/startOn(_:closedCaptioning:)``); nil where the
+    /// player leaves subtitles to the system (Apple TV).
     public convenience init(services: AppServices, navigator: Navigator, keepsPlayingInGuide: Bool, awayDelay: Duration = .zero,
-                            lastChannelOnDevice: Bool = true) {
+                            lastChannelOnDevice: Bool = true, closedCaptioning: (@MainActor () -> Bool)? = nil) {
         let memory = lastChannelOnDevice ? nil : LastChannelStore.inMemory()
         self.init(navigator: navigator, keepsPlayingInGuide: keepsPlayingInGuide, awayDelay: awayDelay) { [weak services] request in
             guard let services, let factory = services.livePlayback else { return nil }
+            let subtitlesOn = closedCaptioning.map { LiveSubtitles.startOn(services.preferences.playback.subtitles, closedCaptioning: $0()) }
             return LivePlayerModel(request: request, repository: services.liveTV, controller: factory.make(),
-                                   lastChannels: memory ?? LastChannelStore(services: services))
+                                   lastChannels: memory ?? LastChannelStore(services: services), subtitlesOn: subtitlesOn)
         }
     }
 

@@ -93,7 +93,8 @@ unsigned instead and signs the app and its Top Shelf extension ad hoc with their
 entitlements (the App Group), and `make apple-tv-upload VERSION=v1.2.3` signs it
 for the App Store when exporting and uploads it to TestFlight. The iPhone app's
 `make apple-archive` and `make apple-upload` work the same way, without a
-development certificate ([Releasing the iPhone app](../docs/releasing.md#releasing-the-iphone-app)
+development certificate, signing the app and its widget extension ad hoc with
+their App Group ([Releasing the iPhone app](../docs/releasing.md#releasing-the-iphone-app)
 in the docs).
 
 Nothing can tap a simulator from a script, so two more launch arguments
@@ -132,6 +133,21 @@ is given.
 `-search harbor` searches at launch. The fake player has seek thumbnails drawn in
 code, so `-open watchmymedia://play/9101 -playerKeepControls -playerScrub 0.44`
 holds the scrubber at 44 % with its tile up.
+A file's chapters (the decision's `chapters`, from API level 45, a download's
+too) put a dark notch on the scrubber where each after the first starts, and
+the chapter's name between the tile and the time while dragging, or over the
+time where there is no tile; VoiceOver hears the name after the time. The
+model (`Chapter`) is in `WMMModel` for Apple TV as well. The fake player has
+none unless `-fakesChapters` is given (`unnamed` for marks alone, `long` for a
+name cut short), so its screenshots stay as they were.
+Apple TV hands the same chapters to AVKit as the item's untitled first group of
+navigation markers (`chapterMarkers` in `WMMPlayback`, put on the item by
+`PlayerCore`): its Chapters tab comes first in the info panel, an unnamed
+chapter is listed by where it starts in the file ("12:40"), and a file without
+chapters has no tab. In an event session, which starts part way into the
+file, the markers are on the session's clock. The fake player has no
+`AVPlayerItem`, so the tab shows only against a server (Simulators in
+`AGENTS.md`).
 `-playerPanel episodes|audio|subtitles|quality` opens that panel beside the
 picture, or its tab under the fold, on the iPhone Duo's inner screen.
 `-fakesNextUp` puts the fakes' server at API level 40: Continue watching
@@ -708,6 +724,64 @@ nothing to ask again. As the server does for the apps'
 nothing in it, for the apps to fill from other servers. Without `-fakesServers` the fakes are signed in
 to one server, signed out of a second and remember a third that is too old.
 
+## Apple TV profiles
+
+The Apple TV app runs as the profile using the Apple TV
+(`com.apple.developer.user-management`,
+`runs-as-current-user-with-user-independent-keychain`, in
+`TV/WatchMyMediaTV.entitlements`; a capability of the App ID in the
+developer account). tvOS keeps each profile's UserDefaults and Keychain
+apart, ends the app when the profile changes and starts it again as the
+next one, and keeps one more Keychain that every profile shares.
+
+- **What is whose** (`ProfileStorage` in `Kit/Sources/WMMData/Storage`).
+  The box's, in the shared Keychain: every account signed in on the Apple
+  TV with its server, the device's ID and name, and the profiles that have
+  opened the app. A profile's own, in its UserDefaults: the servers it has
+  used (the same `StoredState` as before) and which account it uses on
+  each. A profile reads its sign-in from the box by the account it chose.
+- **A new profile** finds the box's accounts and chooses one
+  (`ProfileFirstOpenScreen`, then `ProfileAccountsModel`). An account an
+  admin has limited is chosen at once. An admin's, or one the app knows of
+  no limit for, is approved first from that person's phone with the
+  sign-in code, as sign-in's pairing is (`DeviceAccount.needsApproval`).
+  The server tells an account of one limit only (`maxQuality` on
+  `/api/auth/me`), so a member limited by rating alone is asked for a code
+  too. Sign in with another account and Add a server go to the usual
+  screens; whatever is signed in becomes the profile's account. An
+  account's server, unless it is the one in use, is asked which server it
+  is at the address the box kept before anything goes there: the choice,
+  the code or the password (`RealProfilesRepository.confirmed`, as a
+  switch to another server asks).
+- **Switching back and forth.** A launch on another profile than last time
+  greets the account at the top right ("Watching as Robin", four seconds,
+  `ProfileWelcome`), as does choosing an account. Settings › Account &
+  devices › Account on this profile changes it, for this profile only.
+- **Signing out** of this Apple TV takes the account off the box: every
+  profile that used it chooses again at its next launch. Signing in again
+  as the same account replaces its sign-in for every profile that uses it;
+  signing in as another keeps the one before for the profiles using it.
+- **Kept from before profiles.** A sign-in and device ID in the Keychain of
+  whoever used the app before move to the box as they are read, as that
+  profile's. A build without the entitlement, whose shared Keychain the
+  system refuses, keeps one sign-in for the Apple TV as before
+  (`ProfileStorage.live()`).
+- **Top Shelf** is written by the app as before, for the account in use, and
+  cleared and written again when another account opens the app. Whether tvOS
+  keeps the App Group's folder apart per profile hasn't been seen: if it is
+  one folder, the shelf is the last profile's to open the app until the next
+  one does. The extension can't carry the entitlement (the capability is for
+  apps), so it can't tell profiles apart to read keys of each.
+
+The simulator can't make profiles. `Kit/Tests/WMMDataTests/ProfileStorageTests.swift`
+switches profiles by launching on another profile's Keychain and UserDefaults
+over one shared Keychain; the screens run on the fakes with `-fakesProfiles`:
+add `-fakesNoServer` for a profile's first open, `-fakesProfileSwitched` for
+the note after a switch and `-fakesProfilesCabinDown` for a server that
+doesn't answer; `-profileAccount` opens Settings' Account on this profile.
+What a real Apple TV does with an existing install's items once the
+entitlement is added, and with the App Group, is still to see on one.
+
 ## Settings
 
 Settings follows the web's: the same groups, names
@@ -1096,12 +1170,40 @@ says whose key is used and which of them are on.
   the iPad's paged Home they are a screen of their own after Tonight's,
   since a row's screen has no room left under its panel. Apple TV, like
   the other TVs, draws the picks alone.
+- **The iPhone and iPad player** folds the questions into one gold
+  sparkle under Close, named "Ask about this moment"
+  (`SceneQuestionsSparkle` in `App/Screens/Player/PlayerQuestions.swift`).
+  They open by themselves, so none takes more touches than the row they
+  replace: the tap on the picture that shows the controls pulls them out
+  beside the sparkle, three questions and Ask something else…, and they
+  fold 3 s after the last touch on them, at a touch on any other control,
+  when the controls hide and when a question is asked. Resume brings the
+  controls back with them folded. Folded or out, the sparkle is a SwiftUI
+  `Menu` of the same questions: pressing it, sliding to a question and
+  lifting asks in one touch (iOS 27.2 simulator, and
+  `UITests/AIFeaturesTests.swift`), and its Ask something else… opens the
+  field beside the sparkle on its own. On iPad the pointer resting on the
+  sparkle or the questions holds them out. With VoiceOver they stay out.
+  The rules are the Kit's (`SceneQuestionsFold`, owned by
+  `PlayerChromeModel`, which pulls them out in `tap(x:width:)` and folds
+  them on every other input), tested in `SceneQuestionsFoldTests`.
+  Recordings, another server's copy, downloads and trailer files have no
+  sparkle (`asksAboutScenes`).
 - **Apple TV's player** takes Up, the clickpad's top or a swipe up on the
-  touch surface, while nothing of the system's is up, to show the questions
-  at the top. AVKit uses Down, Left, Right and Select, and has no use for Up
+  touch surface, while nothing of the system's is up, to pull the questions
+  out along the top: a gold sparkle and "Ask about this moment", then the
+  three questions and Ask something else…, which opens tvOS's keyboard
+  screen. Nothing shows at the top before Up, focus opens on Who (or the
+  question asked last), so Who is two presses from watching and Ask
+  something else… five, and Down or Menu folds them away again. AVKit uses
+  Down, Left, Right and Select, and has no use for Up
   while its transport bar and info panel are away; the recognisers on the
   player's view pass the press to AVKit whenever its bar is up or focus is
-  in one of its info tabs (`SystemPlayer.swift`, `SystemPlayerBehavior.up`).
+  in one of its info tabs (`SystemPlayer.swift`, `SystemPlayerBehavior.up`),
+  and AVKit's controls are off while the questions or an answer show
+  (`SystemPlayerBehavior.controlsHidden`). A movie's trailer file is
+  asked about on Apple TV but not on iPhone and iPad, as on the web: each
+  player's model says which (`asksAboutTrailers`, `PlayRequest.isTrailer`).
   `XCUIRemote` has no swipe, so only the click is tested. Asking pauses the
   picture; Menu while the answer is awaited stops waiting and plays on, as
   the hint beside Resume says; Menu on the answer closes it and the picture
@@ -1175,6 +1277,70 @@ checks the real AVPlayer starts on its Spanish track:
 `WMM_LANGUAGES_SERVER=http://127.0.0.1:<port> WMM_LANGUAGES_FILE=<file id>
 swift test --filter AudioLanguageAVPlayerIntegrationTests` in `apple/Kit`. It
 signs in as the fixture's viewer and saves their audio languages.
+
+### Subtitles the device writes
+
+On iOS and tvOS 27 the system's player can write English subtitles from the
+speech as a stream or file plays. The player's Subtitles list (iPhone, iPad
+and Apple TV) shows them as one row after Off, "English (Generated)", where
+`AVMediaPlayer` finds the option among those the item can select now
+(media characteristic `public.machine-generated`) and the audio playing is
+English or has no language (`GeneratedSubtitles.follow`). The system writes
+English only, and nonsense from speech in another language. Choosing them
+selects the option on the item and reads its cues through an
+`AVPlayerItemLegibleOutput` that keeps the system from drawing them, so the
+app draws them as its own cues (`GeneratedSubtitles.lines` drops the
+"Transcribed: " a play's first cues start with). Nothing is asked of the
+server: the next decision asks for no subtitle, except a stream without a
+subtitle it burned in. They stay on across a new stream (another quality, a
+new token) until the new stream turns out not to offer them, or the audio
+changes to another language; a new play starts with them off. They have no
+timing to move, and a cast gives the TV the person's usual subtitles.
+
+The system offers them for a direct-play file, a VOD playlist, a download
+and a multivariant playlist, and not for a bare media playlist (an event
+session's or Live TV's) or audio declared in another language. Simulators
+offer none, so `GeneratedSubtitleTests` (`WMMPlaybackTests`) drives the
+choosing with the fake player; on a device running 27, check that the row
+shows, that cues come, and how far behind the speech. `-fakes
+-fakesGeneratedSubtitles` adds the row to the fake player, with its usual
+sample cues. Live TV's iPhone and iPad player has its own list (next).
+
+### Live TV subtitles
+
+The iPhone and iPad Live TV player has a Subtitles button (`captions.bubble`,
+filled in gold while something shows) with a pull-down list: Off, Captions
+("From the broadcast") for each caption service the channel's item lists, and
+English (Generated) where the system offers it and the sound is English or
+undeclared. The rules are the Kit's, for Apple TV to build on:
+`LiveSubtitles` (`WMMModel`) words the list, its lines and the banner's line
+and decides what a choice shows on a channel; `LiveSubtitlesModel`
+(`WMMFeatures`, one per `LivePlayerModel`, so per visit to Live TV) keeps
+them on or off across changes of channel. While on, each channel shows the best
+it has (`LiveSubtitleChoice.best`: captions, else generated, else nothing), and
+after a change the banner says so in one line for six seconds when the kind
+shown changed. They start on when Starting subtitles is On or the device's
+Closed Captions + SDH is on (`LiveSubtitles.startOn`).
+
+`AVLiveMediaPlayer` finds the caption services among the item's legible
+options (closed-caption media type, ids `cc1`, `cc2`…) and the generated one as
+the file player does, selects the chosen one with a legible output that
+suppresses the system's drawing, and hands its cues to `SubtitleCuesView` at
+the person's Subtitle size. The engine gives the choice to the player a change
+loads behind the old picture, and reads its tracks only once its picture is on
+screen; the old channel's last line goes as the change starts. Only a player
+whose `LiveWatch` was given `closedCaptioning` (the iPhone and iPad app) asks
+for subtitles at all: until asked, the player leaves the item's legible
+selection alone, so Apple TV's player keeps the system's captions.
+
+Captions show only when the server's playlist declares them
+(`CLOSED-CAPTIONS` with an `INSTREAM-ID`, and the audio's `LANGUAGE`), and only
+where the conversion keeps them. The fakes declare them: on `-fakesLiveGuide`,
+7.1 sends no captions and speaks English (English (Generated) shows), 14.1
+sends none and speaks Spanish (nothing is offered), and every other channel
+sends captions. `-liveSubtitlesOn` (debug builds) starts as though Closed
+Captions + SDH were on, and `-liveChangeTo 7.1,14.1` changes to each channel in
+turn, ten seconds apart, to see the banner's line after each.
 
 ## A player that stops moving
 
@@ -1607,6 +1773,54 @@ installed SDK. Keep the server computer awake for future recordings. Simulator
 and fictional broadcasts do not certify a physical tuner, remote, AirPlay,
 Picture in Picture or real-broadcast ad detection.
 
+#### A recording's Live Activity
+
+On iPhone a recording set from the phone (Record, a recording by time, Record
+this instead) is a Live Activity on the Lock Screen and in the Dynamic Island:
+"Recording now", the title and channel, the time left and a bar between the
+programme's start and end. A tap opens Recordings (and closes the guide's
+programme sheet, which is often still up from setting it, so the page isn't
+hidden under it).
+
+- **It moves by itself.** The countdown (`Text(timerInterval:)`) and the bar
+  (`ProgressView(timerInterval:)`) need no updates, and nothing pushes to it.
+  Its stale date is the programme's end: past it, the system draws the
+  activity again as "Should have finished at 9:00 PM" with "Open WatchMyMedia
+  to see how it went.", with no app code running.
+- **When it starts.** A recording running now starts one at once. One set
+  ahead starts by itself when it begins recording (the start less its padding
+  before), with an alert, through iOS 26's scheduled start, which has to be
+  asked for while the app is in front; before iOS 26 it gets none. A
+  recording that won't run (a clash, skipped) gets none.
+- **How it ends.** On every return to the app and each sign-in
+  (`RecordingActivities.check` in `App/Shell/RecordingActivities.swift`, from
+  the root's refresh) the server in use is asked how each of the account's is
+  going, by reading its recordings lists (`RecordingActivityCheck`). A
+  finished one is ended as Recorded, Partly recorded (with what is missing,
+  as Recordings words it) or Didn't record with the reason, which stays on
+  the Lock Screen a while; one that won't happen
+  (cancelled, deleted, a clash, skipped) is taken away at once; one listed
+  nowhere is taken away only when every list was read to its end. Stopping a
+  recording here takes its activity away at once
+  (`LiveRecordingsStore.onChange`). An account signed out of, or replaced by
+  another on that server, loses its activities at the next check; another
+  server's stay until that server is in use again.
+- **What it holds** (`RecordingActivity` in `Kit/Sources/WMMWidgets`): the
+  recording's and server's ids, the owner's hash, the title, the channel, the
+  programme's times worded by the app, and the Recordings link published for
+  the server (`source=live-activity&server=`). No server address, token or
+  person. Its words are `RecordingActivityContent`, which the widget
+  extension draws (`Widgets/RecordingActivityWidget.swift`).
+- **Limits** (Apple's): an activity is shown for at most 8 hours, then up to
+  4 more on the Lock Screen; a longer recording's goes before it ends. The
+  first one asks "Allow Live Activities" on the Lock Screen, and the person
+  can turn them off in Settings, which leaves recordings unaffected.
+
+On a simulator, record a programme that is on now (on the fakes,
+`-fakes -fakesLiveRecordings`, or against a throwaway server with Live TV),
+then lock the simulator. The simulator tool's screenshots show the Dynamic
+Island; `simctl io` screenshots don't.
+
 ## Keyboard, pointer, quick actions and coming back
 
 What the iPhone and iPad apps take from the platform without a screen of
@@ -1735,6 +1949,67 @@ fakes have backdrops but no posters, so Recently added draws blank cards there.
 Signing for a device needs the App Group and the extension's App ID in the
 developer account; simulator builds are signed ad hoc and need neither.
 
+## Widgets and the Resume control
+
+On iPhone and iPad, Continue watching is a widget: small (the first title on
+its picture, its line and bar) and medium (the first three, each its own tap)
+on the Home Screen, the small one in StandBy, and a circle, a rectangle and a
+line on the Lock Screen. The Resume control, for Control Center, the Lock
+Screen and the Action button, shows the first title and how long is left. A
+tap or the control plays the title from where it stopped (the next episode
+from its start); with nothing to continue they open Home, and signed out, the
+sign-in. While the server in use isn't answering, the titles stay, dimmed,
+with the server's name in the medium widget's heading, and open Home, which
+asks the server again and offers Downloads; a title with a download on the
+device keeps its look, has the download mark and plays from the device.
+
+- **The extension only reads.** `Widgets/` is the target "WatchMyMedia
+  Widgets" (`media.watchmy.client.widgets`), embedded in the iPhone app. It
+  links only `WMMWidgets` (and `WMMTopShelf`'s link and picture rules,
+  Foundation alone) and reads the snapshot the app wrote into the App Group
+  the Apple TV app and its Top Shelf use too, `group.media.watchmy.client`
+  (`App/WatchMyMedia.entitlements`, `Widgets/Widgets.entitlements`). It has
+  no sign-in and makes no request.
+- **The app writes it.** Home publishes whenever Continue watching, or what
+  is downloaded, changes (`.publishesWidgets` in
+  `App/Screens/Home/HomeScreen.swift`, then `WidgetPlan` and
+  `WidgetPublisher` in WMMFeatures): the first three, every server's as Home
+  has them, each line worded in the Kit, each picture fetched with the app's
+  sign-in and saved as a file in the group, then the system is told to draw
+  the widgets and the control again. With nothing to continue it still
+  writes, so the widgets say so rather than asking to sign in; a Continue
+  watching row hidden from Home leaves nothing to continue.
+  `.keepsWidgetsForTheAccount()` at the root (`App/Shell/Widgets.swift`)
+  clears it when the person signs out or another person or server signs in,
+  publishes theirs after a switch, and marks it when the server check
+  (`ServerRepository.reachable`) says the server stopped or started
+  answering. Before the first unlock after a restart it does nothing, since
+  everyone looks signed out then.
+- **What it may hold** (`Kit/Sources/WMMWidgets`, `WidgetSnapshot`): titles
+  and the lines the app worded for them, the server's name, whether each
+  title is downloaded here, the app's own `watchmymedia:` links published
+  for the title's server (`source=widget&server=`) and bare picture file
+  names, by `TopShelfRules`. Never a server address, an image's web address,
+  a token or the person (the owner is a hash).
+  `Kit/Tests/WMMFeaturesTests/Browse/WidgetPublisherTests.swift` checks that
+  nothing written names the address, port or token. What each widget shows
+  in each state, and where a tap goes, is `WidgetContent`, tested in
+  `Kit/Tests/WMMWidgetsTests`.
+- **The control** runs `ResumeIntent` (`Widgets/ResumeIntent.swift`), which
+  opens the app; the system runs it in the app, which compiles that file too,
+  and the app opens the link through `WidgetHandoff`, as it opens a quick
+  action's.
+- **Limits**: Continue watching comes from each server for the person
+  signed in, so their viewing limits apply; Home loads again when an admin
+  changes them, which publishes again. The widgets are only as fresh as the
+  app's last run: nothing in the extension asks the server.
+
+On a simulator, run the app (on the fakes or against a throwaway server) so
+Home writes a snapshot, then add the widgets from the Home Screen's edit mode
+and the control from Control Center's. The snapshot is `snapshot.json` in the
+`Widgets` folder of the App Group's container (`xcrun simctl get_app_container
+<udid> media.watchmy.client groups`).
+
 ## Release builds, privacy and measuring
 
 **Release builds.** `make apple-build-release` and `make apple-tv-build-release`
@@ -1744,8 +2019,8 @@ tests and running them, so a
 break that only shows in Release (an `#if DEBUG`, optimisation, a missing
 import) shows before a tag. The tests run whether or not it passed. `scripts/check-release-binary.sh` then fails if the
 app has no privacy manifest, holds any `WMMFakes` symbol or still reads
-`-fakesSignedOut`, or if an extension in its `PlugIns` (the Top Shelf) has no
-privacy manifest of its own or holds code from `WMMModel`, `WMMData`,
+`-fakesSignedOut`, or if an extension in its `PlugIns` (the Top Shelf, the
+widgets) has no privacy manifest of its own or holds code from `WMMModel`, `WMMData`,
 `WMMAPI`, `WMMPlayback`, `WMMFeatures` or `WMMFakes`.
 
 **The fakes are debug-only**: every
@@ -1758,9 +2033,10 @@ that a Release binary carried all of the fakes. The UI tests, `make apple-perf`
 and the App Store screenshot recipe all run Debug builds.
 
 **Privacy manifests**: `App/Resources/PrivacyInfo.xcprivacy`,
-`TV/Resources/PrivacyInfo.xcprivacy` and the Top Shelf's
-`TopShelf/PrivacyInfo.xcprivacy`, which declares no API: it reads files and
-no file dates, and the snapshot's age is a date inside it. No tracking and no collected data; the
+`TV/Resources/PrivacyInfo.xcprivacy`, the Top Shelf's
+`TopShelf/PrivacyInfo.xcprivacy` and the widgets' `Widgets/PrivacyInfo.xcprivacy`,
+which declare no API: they read files and no file dates, and the snapshot's
+age is a date inside it. No tracking and no collected data; the
 required-reason APIs with Apple's reasons: UserDefaults `CA92.1`
 (`DeviceStorage`), system boot time `35F9.1` (`ProcessInfo.systemUptime` in the
 players and `PlayerChromeModel`), and on iPhone and iPad disk space `85F4.1` and
@@ -1855,10 +2131,12 @@ lines, enough to fill the code and turn pages (`TVUITests/DiagnosticsTests.swift
 | `Kit/Sources/WMMFakes` | In-memory fakes of every protocol, with the mockups' library and a pretend player (`AppServices.fake()`) |
 | `Kit/Sources/WMMUI` | Brand tokens (`Palette`), `Artwork`, `Badge`, `Tag`, `ProgressStrip`, `WatchedCheck`, `BrandMark`, button styles, `Chip`, `FlowLayout`, `ScoresLineView`, `LoadableView` and the empty and error states |
 | `Kit/Sources/WMMTopShelf` | The Apple TV Top Shelf's snapshot in the App Group: its format, what it may hold (`TopShelfRules`), the store, and the sections the system draws. Foundation and TVServices only, so the extension links nothing else |
+| `Kit/Sources/WMMWidgets` | The iPhone's and iPad's widgets' snapshot in the same App Group: its format and checks, the store, what each widget and the Resume control shows in each state (`WidgetContent`), and the control's press in the app (`WidgetHandoff`). Foundation and `WMMTopShelf`'s rules only, so the extension links nothing else |
 | `Kit/Sources/WMMFeatures` | Screen models and navigation, shared with the Apple TV app: `Navigation/` (`Navigator`, `Route`, `AppTab`, `DeepLink`), `Browse/` (Home, Library, Show, Movie, Search), `Account/` (server picker, sign-in and pairing, Settings with its hub, words and saving states, Link a TV, Servers and Add a server, Change password), `Player/` (the controls' timing, double-tap seek, the scrubber, the picker's wording, and `TVPlayerModel` for the Apple TV's system player) |
 | `App/` | The iPhone and iPad app: `Shell/` (app, root flow, tabs, `ServicesFactory`), `Screens/<feature>/` (SwiftUI views; a screen lays itself out for a regular width with `PadLayout` from `Components/Layout.swift`), `Components/Browse` and `Components/Account` (views those screens share) |
 | `TV/` | The Apple TV app, target "WatchMyMedia TV" (tvOS 18+, the same bundle ID for the universal purchase): `Shell/` (app, root flow, the tab bar, `TabPage`, its own `ServicesFactory` with the TV profile), `Screens/<feature>/`, `Components/` (focus, buttons, chips, cards, rows), `Resources/` (the layered icon and Top Shelf images from `brand/`) |
 | `TopShelf/` | The Apple TV app's Top Shelf extension, target "WatchMyMedia TopShelf": `ContentProvider` reads the snapshot (see Top Shelf), its privacy manifest and entitlements |
+| `Widgets/` | The iPhone and iPad app's widget extension, target "WatchMyMedia Widgets": Continue watching and the Resume control (see Widgets and the Resume control), its privacy manifest and entitlements |
 | `UITests/` | The end-to-end test against a real server (`make apple-e2e`), the iPhone and iPad UI tests on the fakes, and the performance tests (`make apple-perf`) |
 | `TVUITests/` | The Apple TV app on the fakes, driven with the Siri Remote, and its launch measure (`make apple-perf`) |
 | `Tools/` | The OpenAPI generator, kept out of the app's dependencies |

@@ -171,6 +171,16 @@ server, and on iPad in both a regular and a compact width.
     downloads report every copy removed), then clears the sign-in, which
     `onSignInRemoved` reports for a server that isn't in use, since
     `onSessionChange` only fires for the one that is.
+- **Apple TV profiles** (README, Apple TV profiles). The Apple TV app keeps
+  its storage through `ProfileStorage`: the accounts signed in, the device's
+  ID and name are the box's, in the Keychain every profile shares; what a
+  person chose or set on this device is the profile's, in its UserDefaults.
+  Something new kept on the Apple TV says which it is, and a profile never
+  writes another profile's choices: an account signed out of the box makes
+  the others choose again by finding it gone. The simulator has no
+  profiles, so test a switch in `ProfileStorageTests` (another profile's
+  Keychain and defaults over one shared Keychain) and say what needs a
+  real Apple TV.
 - **iPhone and Apple TV share no files.** What both need goes in the Kit
   (README explains why `TV/` is separate from `App/`).
 - **Settings' words and saving are the Kit's** (README, Settings). A page
@@ -214,6 +224,29 @@ server, and on iPad in both a regular and a compact width.
   publishes goes through `DeepLink.url(publishedFor:source:)`. Code the
   extension runs must not use a required-reason API (file dates,
   UserDefaults) unless `TopShelf/PrivacyInfo.xcprivacy` declares it.
+- **The widget extension links only `WMMWidgets`** (and `WMMTopShelf`, for
+  its rules) and only reads the App Group (README, Widgets and the Resume
+  control), as the Top Shelf does: nothing the app writes there may name a
+  server address, an image URL, a token or the person. Add a field to the
+  snapshot through `WidgetSnapshot.validated()`, with a case in
+  `WidgetPublisherTests`' no-address test; `make apple-build-release` fails
+  if the extension picks up another Kit module. What a widget shows in a
+  state, and where a tap goes, is decided in `WidgetContent` and tested
+  there; the views only draw it. Only Home publishes (`.publishesWidgets`),
+  from what it already loaded; the extension never asks a server. The
+  Resume control's `ResumeIntent` is compiled into the app as well
+  (`project.yml`), since the system runs an intent that opens the app in
+  the app.
+- **A recording's Live Activity decides in the Kit** (README, A recording's
+  Live Activity): when it starts is `RecordingActivityPlan`, how it ends
+  `RecordingActivityOutcome` and `RecordingActivityCheck`, its words
+  `RecordingActivityContent`; `App/Shell/RecordingActivities.swift` only asks
+  ActivityKit. Its attributes are in `WMMWidgets`, which the extension links,
+  and hold no address, token or person. Nothing pushes to it, so anything
+  that changes while the app is away waits for the next return to the app:
+  don't add a push or a background check without asking. `Activity.end` is
+  nonisolated, and Swift 6 refuses to send an `Activity` to it from the main
+  actor, so ending happens in nonisolated helpers that find activities by id.
 - **Spotlight writes only through `SpotlightIndexer`** (README, Keyboard,
   pointer, quick actions and coming back). A new place titles come from is
   a case of `SpotlightSource`, built from what the screen already loaded
@@ -278,7 +311,11 @@ server, and on iPad in both a regular and a compact width.
   menu chips put the chevron in the text (`ChipMenuLabel`). A `Menu` also
   made room for its whole label and then laid the label out 20 pt narrower,
   so a short one lost its chevron to an ellipsis ("Sort: Title…"): the
-  label's text keeps its own size (`.fixedSize()`). The
+  label's text keeps its own size (`.fixedSize()`). On iPhone a `Menu`
+  that opens upward from a bottom row lists its items in reverse (the line
+  under the list came first, Off last), so give it `.menuOrder(.fixed)`, and
+  a `Text` line in a menu stops at three rows with an ellipsis, so a longer
+  note is one `Text` a sentence (Live TV's Subtitles, iOS 27.2 simulator). The
   library grid's focus section is the grid's own width: stretched under the
   letter index, Left from a letter level with the 100 pt gap between two
   rows found nothing. On iPad a `.presentationSizing(.fitted)`
@@ -289,6 +326,11 @@ server, and on iPad in both a regular and a compact width.
   arranged rows are a `VStack` (`HomeScreen.arrangedRows`). In a `List` in edit
   mode (the rows sheet's `.onMove`) a row's plain `Button` takes no taps: give
   it `.buttonStyle(.borderless)` or a style of its own.
+  On iPhone a SwiftUI `Menu` opens as the finger lands, and sliding to an
+  item and lifting picks it, as UIKit's pull-down menus do (iOS 27.2
+  simulator): the player's sparkle relies on it, and a UI test drives it
+  with `press(forDuration:thenDragTo:)` to where the menu opened by a tap
+  put the item (`UITests/AIFeaturesTests.swift`).
   A horizontal `ScrollView` with `.scrollClipDisabled()` beside other
   content draws the cards scrolled past its start over that content and past
   its panel's edge (Apple TV's Channels panel, its tiles beside the row):
@@ -538,7 +580,24 @@ server, and on iPad in both a regular and a compact width.
     drawn over the picture after that disables the player under it, and
     focus then went nowhere with `defaultFocus` alone (tvOS 27.2
     simulator): ask for it until it lands, as the questions and the
-    answer do (`TV/Screens/Player/TVSceneQuestions.swift`).
+    answer do (`TV/Screens/Player/TVSceneQuestions.swift`). AVKit hears
+    the same Up click and brought its transport bar up under the
+    questions, so the player's controls are off while they or the answer
+    show (`TVPlayerModel.systemControlsHidden`, AVKit's
+    `showsPlaybackControls`). Turning them off takes the bar away without
+    a call to the delegate, so the model counts no bar while they are off;
+    counting AVKit's report, the next Up after the questions folded went to
+    the bar. AVKit's own `customOverlayViewController`,
+    which Apple offers for this, was tried for the questions and dropped:
+    only a swipe up opens it, while a click on Up brought up the transport
+    bar instead (tvOS 27.2 simulator), and `XCUIRemote` has no swipe to
+    test it with.
+  - tvOS's keyboard screen opens from a button by making a hidden
+    `UITextField` that can't take focus first responder (`TVKeyboardScreen`
+    in `TVSceneQuestions.swift`); Done reaches `textFieldShouldReturn` and
+    Menu ends editing with nothing asked. The simulator tool's `return`
+    while it is up is the keyboard's Done, not Select on the focused key,
+    and its `text` types into it.
   - A note pill's timer is cancelled while a page settles in after Back, so
     clear the note only when the sleep finished (`MessagePill`).
   - On iPad the toolbar beside the tab bar holds little: a third trailing
@@ -666,6 +725,13 @@ didn't start.
   Settings row says Saved for 4 s (`SaveStates.linger`), which a press with
   the simulator tool followed by its screenshot can outlast: capture with
   `xcrun simctl io` straight after the press, or read the row in a UI test.
+- An app's first Live Activity asks "Allow Live Activities from WatchMyMedia?"
+  on the Lock Screen (again after a reinstall): answer it there before
+  reading screenshots. `simctl io … screenshot` doesn't show the Dynamic
+  Island; the simulator tool's screenshot does, and a long press on the
+  island (about a second) opens the expanded view a moment later. A
+  scheduled start shows nothing until its time, then appears with the app
+  suspended.
 - A UI test can't open the app from a notification on the Lock Screen or in
   Notification Center (iOS 27.2 simulator): the first tap opens the app's
   stack and the next opens nothing. With the app open, iOS shows the
@@ -746,6 +812,15 @@ didn't start.
   main thread's time; 15 to 60 ms for a move on Home), log
   `UIFocusSystem.didUpdateNotification`, and run `sample <pid> 2 1` on the
   app across the press: the simulator's app is a process on this Mac.
+- The fake player has no `AVPlayerItem`, so AVKit's Chapters tab (README,
+  the chapters paragraph) shows only against a server. Make a file with
+  chapters with ffmpeg (an `;FFMETADATA1` file of `[CHAPTER]`s as an input,
+  with `-map_chapters` naming that input's index) in a throwaway server's
+  library, sign in to it by address on your own simulator, and launch with
+  `-open watchmymedia://play/<file id>`; Down opens the tabs. AVKit draws
+  each chapter's picture itself (markers take a title and a description,
+  nothing more), and on tvOS 27.2 it sometimes repeated one chapter's
+  picture for the next.
 - XCUITest's Siri Remote has no touch-surface swipe, and Right while paused
   skips 10 s, so AVKit's own scrubbing (and the thumbnails it draws from an
   I-frame playlist) can't be driven from a test; check it by hand.
@@ -798,9 +873,11 @@ with Apple Distribution and an App Store profile (`ExportOptions.plist`):
   their App Group. So the archive targets sign each bundle that has an
   entitlements file ad hoc with it (`codesign -s - --entitlements`, extension
   before app). Xcode won't do that itself: ad hoc signing a device target with
-  entitlements fails with "requires a provisioning profile". A new
-  `CODE_SIGN_ENTITLEMENTS` (a capability on the iPhone app, which has none
-  today) needs its line in the archive target; `security_test.py` checks.
+  entitlements fails with "requires a provisioning profile". The iPhone
+  app's frameworks are signed ad hoc first, without entitlements, since
+  codesign refuses a bundle with unsigned code inside. A new
+  `CODE_SIGN_ENTITLEMENTS` (another extension) needs its line in the archive
+  target; `security_test.py` checks.
 - **Check an export before trusting it**: export to a folder with a copy of
   `ExportOptions.plist` whose `destination` is `export` (never upload to
   check), then read `DistributionSummary.plist` or `codesign -d

@@ -10,7 +10,10 @@ public enum CastHandover {
         let state = controller.state
         guard !state.isOffline else { return false }
         var request = request
-        request.startMs = state.positionMs; request.audioIndex = state.selectedAudio; request.subtitleID = state.selectedSubtitle
+        // The subtitles this device writes from the speech aren't the server's:
+        // the TV gets the person's usual choice instead.
+        let generated = state.selectedSubtitle == GeneratedSubtitles.id
+        request.startMs = state.positionMs; request.audioIndex = state.selectedAudio; request.subtitleID = generated ? nil : state.selectedSubtitle
         request.qualityOverride = state.quality
         request.subtitleMode = state.selectedSubtitle == nil ? .off : .auto
         let succeeded = await cast.play(request, quality: state.quality, subtitleMode: state.selectedSubtitle == nil ? "off" : nil)

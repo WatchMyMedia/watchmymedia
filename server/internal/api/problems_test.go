@@ -11,6 +11,7 @@ import (
 	"watchmymedia/server/internal/ai/provider/providertest"
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/restorekey/restorekeytest"
 	"watchmymedia/server/internal/webpush/webpushtest"
 )
 
@@ -173,7 +174,36 @@ func TestRefusalsCarryTheirProblemType(t *testing.T) {
 		check(t, "one browser past the cap", r, http.StatusConflict, pushLimitType)
 	})
 
-	for _, typ := range []string{aiUnavailableType, confirmPasswordType, passkeyUnknownType, passkeyRefusedType, passkeyCeremonyGoneType, passkeysOffType, passkeyLimitType,
+	t.Run("restore keys", func(t *testing.T) {
+		e := newTestServer(t)
+		phone := deviceLogin(t, e.URL, "admin", "password1", "old-phone", "Old phone")
+		k := restorekeytest.New(t)
+		check(t, "a browser enrolling", doJSON(t, e.client, http.MethodPost, e.URL+"/api/auth/restore-keys/options", "", nil), http.StatusForbidden, restoreKeyDeviceOnlyType)
+		browserKey := restorekeytest.New(t)
+		browserKey.Origin = "https://media.example.com"
+		check(t, "a web page's key", enrolKey(t, e.URL, phone.Token, browserKey), http.StatusUnprocessableEntity, restoreKeyInvalidType)
+		if r := enrolKey(t, e.URL, phone.Token, k); r.StatusCode != http.StatusNoContent {
+			t.Fatalf("enrol -> %d %s", r.StatusCode, r.Body)
+		}
+		createUser(t, e, "robin", "password2")
+		robin := deviceLogin(t, e.URL, "robin", "password2", "robins-phone", "Robin's phone")
+		check(t, "another account's key", enrolKey(t, e.URL, robin.Token, k), http.StatusConflict, restoreKeyTakenType)
+		_, r := restoreWith(t, e.URL, restorekeytest.New(t))
+		check(t, "an unknown key", r, http.StatusUnauthorized, restoreKeyUnknownType)
+		k.Origin = restorekeytest.Origin("another app's certificate")
+		_, r = restoreWith(t, e.URL, k)
+		check(t, "another app's reply", r, http.StatusUnauthorized, restoreKeyRefusedType)
+		k.Origin = restorekeytest.AppOrigin
+		opts, _ := rkOptions(t, e.URL, "")
+		body := restoreBody(t, opts, k)
+		doJSON(t, nil, http.MethodPost, e.URL+restoreKeySignInPath, body, nil)
+		check(t, "options answered twice", doJSON(t, nil, http.MethodPost, e.URL+restoreKeySignInPath, body, nil), http.StatusConflict, restoreKeyCeremonyGoneType)
+		doJSON(t, e.client, http.MethodPut, e.URL+"/api/settings", `{"restoreKeys":false}`, nil)
+		check(t, "turned off", doJSON(t, nil, http.MethodPost, e.URL+restoreKeySignInOptionsPath, "", nil), http.StatusNotFound, restoreKeysOffType)
+	})
+
+	for _, typ := range []string{restoreKeysOffType, restoreKeyDeviceOnlyType, restoreKeyCeremonyGoneType, restoreKeyTakenType, restoreKeyInvalidType, restoreKeyUnknownType, restoreKeyRefusedType,
+		aiUnavailableType, confirmPasswordType, passkeyUnknownType, passkeyRefusedType, passkeyCeremonyGoneType, passkeysOffType, passkeyLimitType,
 		passkeyTakenType, passkeyNotVerifiedType, passkeyAddressType, passkeyBrowserOnlyType, signInCheckFailedType, signInCheckUnavailableType, signInCheckOverQuotaType, limitsChangedType,
 		pushEndpointType, pushLimitType} {
 		if !seen[typ] {

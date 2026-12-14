@@ -38,9 +38,13 @@ public struct PlayRequest: Hashable, Sendable, Identifiable {
     /// server's copy plays from there, with its sign-in, and its progress is
     /// kept there. The app doesn't switch.
     public var serverID: String?
+    /// A movie's trailer file from the library (``MovieDetail/trailerRequest(fileID:name:)``).
+    /// Each player says whether it asks about one's moments (`asksAboutTrailers`).
+    public var isTrailer: Bool
 
     public init(fileID: Int, startMs: Int? = nil, title: String, subtitle: String? = nil, backdropPath: String? = nil, stillPath: String? = nil, posterPath: String? = nil, audioIndex: Int? = nil, subtitleID: String? = nil, subtitleMode: SubtitleSelectionMode = .auto, qualityOverride: StreamQuality? = nil, showID: Int? = nil, seasonNumber: Int? = nil, recordingID: String? = nil,
-                overview: String? = nil, year: Int? = nil, contentRating: String? = nil, genres: [String] = [], serverID: String? = nil) {
+                overview: String? = nil, year: Int? = nil, contentRating: String? = nil, genres: [String] = [], serverID: String? = nil,
+                isTrailer: Bool = false) {
         self.recordingID = recordingID
         self.fileID = fileID
         self.startMs = startMs
@@ -60,6 +64,7 @@ public struct PlayRequest: Hashable, Sendable, Identifiable {
         self.contentRating = contentRating
         self.genres = genres
         self.serverID = serverID
+        self.isTrailer = isTrailer
     }
 
     public var id: String { "\(serverID.map { $0 + ":" } ?? "")\(recordingID ?? String(fileID))@\(startMs.map(String.init) ?? "resume")" }
@@ -85,6 +90,31 @@ public struct Segment: Hashable, Sendable {
         self.startMs = startMs
         self.endMs = endMs
         self.final = final
+    }
+}
+
+/// Where a chapter of the file starts, and its name when the file gives it
+/// a real one: a chapter named only by its number or its time comes without
+/// one. Times are the file's, as a ``Segment``'s are. Servers send them from
+/// API level 45, on a play's decision and a download's; a file with fewer
+/// than two chapters has none. The iPhone and iPad draw them on the
+/// scrubber; Apple TV's system player can take the same list as its chapters.
+public struct Chapter: Hashable, Sendable {
+    public var startMs: Int
+    public var name: String?
+
+    public init(startMs: Int, name: String? = nil) {
+        self.startMs = startMs
+        self.name = name
+    }
+}
+
+extension [Chapter] {
+    /// The chapter playing at `ms`: the last to start at or before it; nil
+    /// before the first starts. The list is in order of start, as the
+    /// mapping leaves it.
+    public func chapter(atMs ms: Int) -> Chapter? {
+        last { $0.startMs <= ms }
     }
 }
 
@@ -148,8 +178,9 @@ public struct AudioOption: Hashable, Sendable, Identifiable {
     public var id: Int { index }
 }
 
-/// Where a subtitle track comes from: the file itself, a file next to it, or OpenSubtitles.
-public enum SubtitleSource: String, Hashable, Sendable { case embedded, sidecar, online }
+/// Where a subtitle track comes from: the file itself, a file next to it,
+/// OpenSubtitles, or this device writing it from the speech (``GeneratedSubtitles``).
+public enum SubtitleSource: String, Hashable, Sendable { case embedded, sidecar, online, generated }
 
 public struct SubtitleOption: Hashable, Sendable, Identifiable {
     /// "s3" (embedded), "x0" (sidecar file) or "d12" (downloaded from OpenSubtitles).
@@ -182,6 +213,7 @@ public struct SubtitleOption: Hashable, Sendable, Identifiable {
     public var detail: String? {
         if burnInOnly { return [format, "burned in, restarts playback"].compactMap { $0 }.joined(separator: " · ") }
         if source == .online { return [release, hearingImpaired ? "HI" : nil].compactMap { $0 }.joined(separator: " · ") }
+        if source == .generated { return GeneratedSubtitles.detail }
         return format
     }
 }
@@ -373,6 +405,9 @@ public struct PlayerState: Hashable, Sendable {
     public var bufferedMs: Int = 0
     /// Drawn as faint bands on the scrubber (intro, credits…).
     public var segments: [Segment] = []
+    /// The file's chapters, in order: a notch on the scrubber where each
+    /// after the first starts, and its name while seeking.
+    public var chapters: [Chapter] = []
     public var skip: SkipPrompt?
     /// The episode after this one, from the start (the card shows only near the end).
     public var nextEpisode: UpNext?

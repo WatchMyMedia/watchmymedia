@@ -1,6 +1,7 @@
 package playback
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 )
@@ -35,6 +36,24 @@ func writeDeclaredAudio(b *strings.Builder, language string) {
 	fmt.Fprintf(b, "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=%q,NAME=\"Main\",LANGUAGE=%q,DEFAULT=YES,AUTOSELECT=YES\n", declaredAudioGroup, language)
 }
 
+// CaptionsGroup is the CLOSED-CAPTIONS group a master names for CEA-608
+// captions carried in its video.
+const CaptionsGroup = "cc"
+
+// CC1Rendition is the CLOSED-CAPTIONS rendition for CEA-608 captions on
+// the video's first caption channel, CC1, in BCP 47 language ("" names
+// none). A variant that carries them says CLOSED-CAPTIONS="cc". Not the
+// default, but selectable on its own: Apple's players then show them when
+// the viewer's own settings ask for captions.
+func CC1Rendition(language string) string {
+	name := cmp.Or(LanguageName(language), "Captions")
+	lang := ""
+	if language != "" && language != UndeterminedLanguage {
+		lang = fmt.Sprintf(",LANGUAGE=%q", language)
+	}
+	return fmt.Sprintf("#EXT-X-MEDIA:TYPE=CLOSED-CAPTIONS,GROUP-ID=%q,NAME=%q%s,DEFAULT=NO,AUTOSELECT=YES,INSTREAM-ID=\"CC1\"\n", CaptionsGroup, name, lang)
+}
+
 // OneVariant is a multivariant playlist with one variant: the media
 // playlist Media, beside it.
 type OneVariant struct {
@@ -53,6 +72,11 @@ type OneVariant struct {
 	// Leave it false for video that may carry broadcast captions, which
 	// players then find in it.
 	NoClosedCaptions bool
+	// CC1 declares the CEA-608 captions the video carries on CC1, in
+	// CaptionsLanguage (BCP 47, "" for one not known). It wins over
+	// NoClosedCaptions.
+	CC1              bool
+	CaptionsLanguage string
 }
 
 // Playlist is the master's text.
@@ -61,6 +85,9 @@ func (o OneVariant) Playlist() []byte {
 	b.WriteString("#EXTM3U\n#EXT-X-VERSION:7\n")
 	if o.Audio {
 		writeDeclaredAudio(&b, o.AudioLanguage)
+	}
+	if o.CC1 {
+		b.WriteString(CC1Rendition(o.CaptionsLanguage))
 	}
 	fmt.Fprintf(&b, "#EXT-X-STREAM-INF:BANDWIDTH=%d", max(o.Bandwidth, 1))
 	if o.Codecs != "" {
@@ -72,7 +99,10 @@ func (o OneVariant) Playlist() []byte {
 	if o.Audio {
 		fmt.Fprintf(&b, ",AUDIO=%q", declaredAudioGroup)
 	}
-	if o.NoClosedCaptions {
+	switch {
+	case o.CC1:
+		fmt.Fprintf(&b, ",CLOSED-CAPTIONS=%q", CaptionsGroup)
+	case o.NoClosedCaptions:
 		b.WriteString(",CLOSED-CAPTIONS=NONE")
 	}
 	b.WriteString("\n" + o.Media + "\n")

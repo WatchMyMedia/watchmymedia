@@ -52,6 +52,10 @@ public struct LivePlayerState: Hashable, Sendable {
     /// A change of channel that didn't play, for the message that offers
     /// the channel before first.
     public var failedChange: LiveFailedChange?
+    /// The channel's captions and generated subtitles, as its player found
+    /// them, and which shows (``LiveSubtitles``). Not known until the
+    /// channel's tracks are read; a change of channel starts again.
+    public var subtitles = LiveSubtitleTracks()
     public init() {}
 
     /// On the old picture during a change: "Still showing 4.1 NFLD".
@@ -144,6 +148,19 @@ public protocol LivePlaybackController: AnyObject, Observable {
     /// Ends playback immediately and releases the original owner's tuner asynchronously.
     func stop()
     func release()
+    /// Shows the broadcast's captions, the subtitles the device writes from
+    /// the speech, or neither (``LiveSubtitles``). Kept for the channels
+    /// after until changed: ``LiveSubtitleChoice/best`` picks on each.
+    /// What shows is ``LivePlayerState/subtitles``' `shown`.
+    func showSubtitles(_ choice: LiveSubtitleChoice)
+    /// The lines on screen now, while subtitles show. Apart from
+    /// ``state``, so a new line redraws only what draws it.
+    var subtitleLines: [String] { get }
+}
+
+extension LivePlaybackController {
+    public func showSubtitles(_ choice: LiveSubtitleChoice) {}
+    public var subtitleLines: [String] { [] }
 }
 
 @MainActor

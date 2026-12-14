@@ -124,13 +124,14 @@ struct PlayerHarness {
     let model: PlayerChromeModel
     let exits: Counter
 
-    init(status: PlayerStatus = .playing, thumbnails: SeekThumbnails? = nil) {
+    init(status: PlayerStatus = .playing, thumbnails: SeekThumbnails? = nil,
+         request: PlayRequest = PlayRequest(fileID: 9101, title: "Harbor Lights", subtitle: "S03 E07 · The Long Dark")) {
         let time = time
         let exits = Counter()
         self.exits = exits
         model = PlayerChromeModel(
             controller: spy,
-            request: PlayRequest(fileID: 9101, title: "Harbor Lights", subtitle: "S03 E07 · The Long Dark"),
+            request: request,
             thumbnails: thumbnails,
             onExit: { exits.count += 1 },
             now: { time.nowMs },

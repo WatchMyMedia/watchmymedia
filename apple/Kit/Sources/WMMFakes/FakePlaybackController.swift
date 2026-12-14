@@ -89,6 +89,7 @@ public final class FakePlaybackController: PlaybackController {
             s.nextEpisode = nil
         }
         s.segments = [intro, credits]
+        s.chapters = request.recordingID == nil ? FakeChapters.chapters(durationMs: s.durationMs) : []
         s.trickplay = FakeSeekSheets.trickplay(durationMs: durationMs)
         if s.isOffline {
             s.trickplay = nil
@@ -106,6 +107,10 @@ public final class FakePlaybackController: PlaybackController {
             SubtitleOption(id: "s6", label: "Spanish", language: "es", format: "ASS"),
             SubtitleOption(id: "s7", label: "English", language: "en", burnInOnly: true, format: "PGS"),
         ]
+        // As a device on iOS or tvOS 27 offers them; simulators never do.
+        if ProcessInfo.processInfo.arguments.contains("-fakesGeneratedSubtitles") {
+            s.subtitles.insert(GeneratedSubtitles.option(language: "en-US"), at: 0)
+        }
         s.selectedSubtitle = request.subtitleID
         if s.isOffline { s.subtitles.removeAll(where: \.burnInOnly) }
         s.quality = .auto
@@ -289,7 +294,7 @@ public final class FakePlaybackController: PlaybackController {
         } else {
             state.sound = nil
         }
-        guard on, let id = state.selectedSubtitle, let track = state.subtitles.first(where: { $0.id == id }) else {
+        guard on, let id = state.selectedSubtitle, id != GeneratedSubtitles.id, let track = state.subtitles.first(where: { $0.id == id }) else {
             state.timing = nil
             return
         }

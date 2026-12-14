@@ -17,6 +17,12 @@ final class AppFlow {
     var settingsReturn: SettingsFocus?
     /// The server whose page Settings shows over itself; nil when none is up.
     var serverPage: String?
+    /// A profile's first open went to Sign in with another account: sign-in,
+    /// or the server picker, rather than the accounts on this Apple TV.
+    var signingInAnother = false
+    /// Settings opens Account on this profile when it next appears (Home's
+    /// Choose another account, when the account's server doesn't answer).
+    var opensProfileAccount = false
     /// The page a switch landed on (a search result on another server), for
     /// the tabs to put focus in: rebuilt, they start with focus in the tab
     /// bar, where Menu leaves the app instead of going back to the results.
@@ -105,6 +111,7 @@ struct RootView: View {
     @Environment(WatchlistStore.self) private var watchlists
     @Environment(ServersModel.self) private var servers
     @Environment(AIStore.self) private var ai
+    @Environment(ProfileWelcome.self) private var welcome
     @State private var accountGeneration = 0
     @State private var flow = AppFlow()
 
@@ -115,8 +122,12 @@ struct RootView: View {
             } else if servers.moving {
                 // On its way to the next server after a sign-out or a removal: neither sign-in nor the picker.
                 Palette.ground.ignoresSafeArea()
+            } else if let profiles = choosingProfile {
+                // A profile with no account of its own, on an Apple TV with accounts signed in.
+                ProfileFirstOpenScreen(profiles: profiles)
             } else if services.servers.current == nil || flow.choosingServer {
                 ServerPickerScreen()
+                    .onExitCommand(perform: flow.signingInAnother ? { backToAccounts() } : nil)
             } else if services.auth.user == nil {
                 SignInScreen()
             } else {
@@ -127,6 +138,9 @@ struct RootView: View {
         .groundBackground()
         // "Now on Cabin server" after a switch, at the top right, taking no focus.
         .serverNote(servers)
+        // "Watching as Robin" after a profile switch, and after a profile chooses an account.
+        .profileNote(welcome, duration: ServerNote.duration)
+        .task { welcome.launched(services.profiles?.arrival, user: services.auth.user, server: services.servers.current?.server) }
         .animation(.default, value: services.auth.user)
         .animation(.default, value: flow.choosingServer)
         .animation(.default, value: flow.addingServer == nil)
@@ -137,6 +151,8 @@ struct RootView: View {
             flow.serverPage = nil
             accountGeneration += 1
             flow.addingServer?.accountChanged()
+            if services.auth.user != nil { flow.signingInAnother = false }
+            welcome.accountChanged(to: services.auth.user, on: services.servers.current?.server)
             // A switch from Servers, a search result or a link: where it was headed, on the new server.
             let current = services.servers.current?.server.id
             let arrival = flow.addingServer == nil && navigator.arrival?.serverID == current ? navigator.arrival : nil
@@ -201,6 +217,21 @@ struct RootView: View {
                 { await follows.refresh() }
             )
         }
+    }
+
+    /// The profiles, when this profile has no account in use and the Apple
+    /// TV has accounts to choose from: the first open's list. Sign in with
+    /// another account and Add a server go to the usual screens.
+    private var choosingProfile: (any ProfilesRepository)? {
+        guard let profiles = services.profiles, services.auth.user == nil, !flow.signingInAnother, !flow.choosingServer,
+              !profiles.accounts().isEmpty else { return nil }
+        return profiles
+    }
+
+    /// Menu from the server picker reached by Sign in with another account: back to the accounts.
+    private func backToAccounts() {
+        flow.signingInAnother = false
+        flow.choosingServer = false
     }
 
     private struct Refresh: Equatable {

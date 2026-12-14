@@ -289,6 +289,7 @@ enum PlaybackMapping {
             selectedSubtitleID: d.subtitleId,
             burnInSubtitleID: d.burnIn?.id,
             segments: d.segments.compactMap(segment),
+            chapters: chapters(d.chapters),
             creditsMs: Int(d.creditsMs),
             watchedAtMs: Int(d.watchedAtMs),
             upNextMs: Int(d.upNextMs),
@@ -304,6 +305,16 @@ enum PlaybackMapping {
             } : nil,
             copiedVideoCodec: copiedVideoCodec(d.video)
         )
+    }
+
+    /// A decision's chapters in order of their start, each named only where
+    /// the file gives it a real name. Mapped wherever they come, a download's
+    /// decision included: a server before API level 45 sends none. At most
+    /// 500, as the server sends.
+    static func chapters(_ chapters: [Components.Schemas.Chapter]?) -> [Chapter] {
+        (chapters ?? []).prefix(500)
+            .map { Chapter(startMs: max(Int($0.startMs), 0), name: nonBlank($0.name)?.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            .sorted { $0.startMs < $1.startMs }
     }
 
     /// The profile's key for a copied video, as the server classifies it

@@ -70,6 +70,16 @@ enum LiveLaunchArguments {
                 model.lowerPanel = .guide; model.guideOpen = true
             }
         }
+        // Changes of channel, one every 10 s (`-liveChangeTo 7.1,14.1`), for the subtitles' line after each.
+        if let at = args.firstIndex(of: "-liveChangeTo"), args.indices.contains(at + 1) {
+            let numbers = args[at + 1].split(separator: ",").map(String.init)
+            Task {
+                for number in numbers {
+                    try? await Task.sleep(for: .seconds(10))
+                    if let channel = model.channels.first(where: { $0.number == number }) { model.switchChannel(channel) }
+                }
+            }
+        }
         // A change held while it tunes, and one that fails: to the channel after.
         let changing = args.contains("-liveChanging"), failing = args.contains("-liveFailedChange")
         guard changing || failing else { return }
@@ -99,6 +109,10 @@ private struct LivePlayerContent: View {
     @State private var fold = PlayerFold(hasBook: true)
     /// The guide inside the phone's player, made once listings are known.
     @State private var guide: LiveGuideModel?
+    /// How tall the banner and the bottom row are, to lift the subtitles over them.
+    @State private var controlsLift: CGFloat = 0
+    /// How tall the banner is when it shows alone, after a change of channel.
+    @State private var bannerLift: CGFloat = 0
 
     private var state: LivePlayerState { model.state }
     private var stopped: Bool { state.status == .stopped || state.status == .error }
@@ -252,7 +266,8 @@ private struct LivePlayerContent: View {
                         }
                         .padding(.horizontal, 16).padding(.vertical, 10)
                     } else {
-                        LiveNowBanner(channel: channel, now: context.date, wide: sizeClass.isWide, cellular: state.cellular, tuning: changing) { EmptyView() }
+                        LiveNowBanner(channel: channel, now: context.date, wide: sizeClass.isWide, cellular: state.cellular, tuning: changing,
+                                      subtitleNote: model.subtitles.note) { EmptyView() }
                             .padding(16)
                     }
                 }
@@ -280,8 +295,9 @@ private struct LivePlayerContent: View {
                     Text(LiveLowerPanel.guide.title).tag(LiveLowerPanel.guide)
                 }
                 .pickerStyle(.segmented)
-                .frame(maxWidth: 220)
+                .frame(maxWidth: model.subtitles.handled ? 168 : 220)
                 .accessibilityIdentifier("live-lower-panel")
+                if model.subtitles.handled { subtitlesMenu }
             } else {
                 Text("Channels").font(.headline).accessibilityAddTraits(.isHeader)
                 if model.listings {
@@ -290,6 +306,7 @@ private struct LivePlayerContent: View {
                         .accessibilityHint(guideHint)
                         .accessibilityIdentifier("live-guide")
                 }
+                if model.subtitles.handled { subtitlesMenu }
             }
             Spacer(minLength: 0)
             qualityMenu
@@ -312,6 +329,25 @@ private struct LivePlayerContent: View {
             Color.clear.contentShape(Rectangle()).onTapGesture { if small { model.guideOpen = false } else { model.tap() } }
                 .pinchToFit(frame, area: frame.size)
                 .accessibilityHidden(true)
+            if bannerAlone(portrait: portrait, folded: folded, pip: pip), let note = model.subtitles.note {
+                // After a change of channel, with the controls gone: the banner says what the subtitles did.
+                Group {
+                    if let channel = model.listedChannel {
+                        TimelineView(.periodic(from: .now, by: 30)) { context in
+                            LivePlayerBanner(channel: channel, now: context.date, subtitleNote: note)
+                        }
+                    } else {
+                        LiveSubtitleNoteLine(note: note)
+                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .background(.black.opacity(0.72), in: Capsule())
+                    }
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bannerLift = $0 }
+                .padding(.leading, insets.leading).padding(.bottom, insets.bottom)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                .allowsHitTesting(false)
+                .transition(.opacity)
+            }
             if stopped && state.failedChange == nil { if !small { stoppedPrompt } }
             else if small {
                 HStack(spacing: 6) {
@@ -365,52 +401,63 @@ private struct LivePlayerContent: View {
                             .accessibilityIdentifier("live-play-pause")
                     }
                     Spacer(minLength: 0)
-                    if !portrait, !model.channelsOpen, let channel = model.listedChannel {
-                        TimelineView(.periodic(from: .now, by: 30)) { context in
-                            LivePlayerBanner(channel: channel, now: context.date, tuning: changing)
+                    VStack(spacing: 12) {
+                        // While subtitles show, the banner makes way for them, unless it has their news.
+                        if !portrait, !model.channelsOpen, !model.subtitles.showing || model.subtitles.note != nil, let channel = model.listedChannel {
+                            TimelineView(.periodic(from: .now, by: 30)) { context in
+                                LivePlayerBanner(channel: channel, now: context.date, tuning: changing, subtitleNote: model.subtitles.note)
+                            }
+                        } else if !portrait, let note = model.subtitles.note {
+                            // No banner without listings: the line on its own.
+                            LiveSubtitleNoteLine(note: note)
+                                .padding(.horizontal, 12).padding(.vertical, 8)
+                                .background(.black.opacity(0.72), in: Capsule())
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                    }
-                    HStack(spacing: 16) {
-                        if changing {
-                            TuningMark(size: 12)
-                        } else if state.isAtLiveEdge && state.status != .paused {
-                            LiveBadge(size: 12)
-                        } else {
-                            Button { model.goLive() } label: { Label("Go live", symbol: .goLive) }.font(.subheadline.bold()).foregroundStyle(Palette.gold)
-                        }
-                        if state.status == .paused {
-                            Text(liveTunerReleasesIn(seconds: state.pauseRemainingSeconds))
-                                .font(.caption).foregroundStyle(Palette.textSecondary)
-                        }
-                        Spacer(minLength: 0)
-                        if !portrait {
-                            if let last = model.lastChannel {
-                                Button { model.switchToLastChannel() } label: {
-                                    Label(guideInTab ? "Last channel · \(last.number)" : "Last · \(last.number)", symbol: .lastChannel)
+                        HStack(spacing: 16) {
+                            if changing {
+                                TuningMark(size: 12)
+                            } else if state.isAtLiveEdge && state.status != .paused {
+                                LiveBadge(size: 12)
+                            } else {
+                                Button { model.goLive() } label: { Label("Go live", symbol: .goLive) }.font(.subheadline.bold()).foregroundStyle(Palette.gold)
+                            }
+                            if state.status == .paused {
+                                Text(liveTunerReleasesIn(seconds: state.pauseRemainingSeconds))
+                                    .font(.caption).foregroundStyle(Palette.textSecondary)
+                            }
+                            Spacer(minLength: 0)
+                            if !portrait {
+                                if let last = model.lastChannel {
+                                    Button { model.switchToLastChannel() } label: {
+                                        Label(guideInTab ? "Last channel · \(last.number)" : "Last · \(last.number)", symbol: .lastChannel)
+                                    }
+                                    .font(.subheadline.bold())
+                                    .accessibilityLabel("Last channel, \(last.number) \(last.name)")
+                                    .accessibilityIdentifier("live-last-channel")
                                 }
-                                .font(.subheadline.bold())
-                                .accessibilityLabel("Last channel, \(last.number) \(last.name)")
-                                .accessibilityIdentifier("live-last-channel")
+                                Button("Channels") { model.toggleChannels() }.font(.subheadline.bold())
+                                    .accessibilityIdentifier("live-channels")
+                                if model.listings {
+                                    Button("Guide") { openGuide() }.font(.subheadline.bold())
+                                        .accessibilityHint(guideHint)
+                                        .accessibilityIdentifier("live-guide")
+                                }
+                                if model.subtitles.handled { subtitlesMenu }
+                                qualityMenu
                             }
-                            Button("Channels") { model.toggleChannels() }.font(.subheadline.bold())
-                                .accessibilityIdentifier("live-channels")
-                            if model.listings {
-                                Button("Guide") { openGuide() }.font(.subheadline.bold())
-                                    .accessibilityHint(guideHint)
-                                    .accessibilityIdentifier("live-guide")
-                            }
-                            qualityMenu
-                        }
-                        // A phone's window turns as chosen until Live TV closes. A wide one turns
-                        // with the device (the iPhone Duo's inner screen refuses to be turned from code).
-                        if PlayerWindow(horizontal: sizeClass, vertical: verticalClass) == .phone {
-                            RoundIconButton(symbol: portrait ? .fullScreen : .leaveFullScreen, label: portrait ? "Full screen" : "Portrait view",
-                                            size: metrics.button, iconSize: metrics.buttonIcon) {
-                                model.input()
-                                OrientationLock.allow(portrait ? .landscape : .portrait, in: .phone)
+                            // A phone's window turns as chosen until Live TV closes. A wide one turns
+                            // with the device (the iPhone Duo's inner screen refuses to be turned from code).
+                            if PlayerWindow(horizontal: sizeClass, vertical: verticalClass) == .phone {
+                                RoundIconButton(symbol: portrait ? .fullScreen : .leaveFullScreen, label: portrait ? "Full screen" : "Portrait view",
+                                                size: metrics.button, iconSize: metrics.buttonIcon) {
+                                    model.input()
+                                    OrientationLock.allow(portrait ? .landscape : .portrait, in: .phone)
+                                }
                             }
                         }
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsLift = $0 }
                 }
                 .padding(.leading, portrait ? 12 : insets.leading)
                 .padding(.trailing, portrait ? 12 : insets.trailing)
@@ -418,6 +465,24 @@ private struct LivePlayerContent: View {
                 .padding(.bottom, portrait ? 12 : insets.bottom)
                 .background(LinearGradient(colors: [.black.opacity(0.65), .clear, .black.opacity(0.65)], startPoint: .top, endPoint: .bottom).allowsHitTesting(false))
                 .transition(.opacity)
+            }
+            // Above the controls' shade, which dimmed them.
+            if !small && !pip.isActive && !stopped {
+                // On its side: over the controls' foot while they show, over the banner while it shows
+                // alone, else near the foot. Upright the foot's row leaves its middle free, so they stay.
+                let lift = portrait ? 6 : model.showsControls && !folded ? controlsLift + 8 : bannerAlone(portrait: portrait, folded: folded, pip: pip) ? bannerLift + 8 : 8
+                LiveSubtitleLines(subtitles: model.subtitles, size: services.preferences.playback.subtitles.drawnSize, baseSize: portrait ? 15 : 20,
+                                  bottomPadding: (portrait ? 8 : insets.bottom) + lift,
+                                  sidePadding: portrait ? 20 : insets.leading + 40)
+            }
+            if !portrait && !small && !folded && model.showsControls && !pip.isActive, let nothing = model.subtitles.nothingHere {
+                Text(nothing).font(.caption.weight(.semibold)).lineLimit(1)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(.black.opacity(0.7), in: Capsule())
+                    .padding(.top, insets.top + metrics.button + 12)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .allowsHitTesting(false)
+                    .accessibilityIdentifier("live-subtitles-none")
             }
             if changing && !small && !folded {
                 changeMarks(top: insets.top + (model.showsControls ? metrics.button + 12 : 0), leading: insets.leading, stacked: portrait)
@@ -436,6 +501,12 @@ private struct LivePlayerContent: View {
             }
         }
         .clipped()
+    }
+
+    /// On its side, with the controls gone, the banner shows alone while the
+    /// subtitles' line after a change of channel is up.
+    private func bannerAlone(portrait: Bool, folded: Bool, pip: PictureInPicture) -> Bool {
+        !portrait && !folded && !pip.isActive && !model.showsControls && !model.channelsOpen && model.subtitles.note != nil
     }
 
     /// While a change tunes: what the dimmed picture still is, the channel
@@ -485,10 +556,45 @@ private struct LivePlayerContent: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(state.channel?.title ?? "Live TV").font(.title3.bold())
             Text("No programme listings").font(.caption).foregroundStyle(Palette.muted)
+            if let note = model.subtitles.note { LiveSubtitleNoteLine(note: note) }
             if state.cellular {
                 Text("Live TV is limited to 720p on mobile data.").font(.caption).foregroundStyle(Palette.muted)
             }
         }
+    }
+
+    /// Subtitles: Off, the broadcast's captions and English (Generated),
+    /// each only where the channel has it, with why one is missing under
+    /// them. A choice stays on for the channels after.
+    private var subtitlesMenu: some View {
+        let subtitles = model.subtitles
+        return Menu {
+            Section(LiveSubtitles.title) {
+                ForEach(subtitles.rows) { row in
+                    Toggle(isOn: Binding(get: { row.chosen }, set: { _ in model.input(); subtitles.choose(row.choice) })) {
+                        Text(row.label)
+                        if let detail = row.detail { Text(detail) }
+                    }
+                }
+            }
+            if !subtitles.footnote.isEmpty {
+                Section { ForEach(subtitles.footnote, id: \.self) { Text($0) } }
+            }
+            // Open: the controls stay, so the menu keeps its button.
+            Color.clear.frame(width: 0, height: 0)
+                .onAppear { subtitles.menuOpen = true }
+                .onDisappear { subtitles.menuOpen = false }
+        } label: {
+            Image(symbol: subtitles.showing ? .subtitlesShowing : .subtitles)
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(subtitles.showing ? Palette.gold : Palette.text)
+                .frame(width: 44, height: 44)
+        }
+        // Off first, the line under the list last, also when it opens upward from the bottom row.
+        .menuOrder(.fixed)
+        .accessibilityLabel(LiveSubtitles.title)
+        .accessibilityValue(subtitles.value)
+        .accessibilityIdentifier("live-subtitles")
     }
 
     private var qualityMenu: some View {
@@ -639,6 +745,8 @@ struct LiveNowBanner<Actions: View>: View {
     let cellular: Bool
     /// A change to this channel is tuning: Tuning where Live goes.
     var tuning = false
+    /// After a change of channel: what the subtitles did.
+    var subtitleNote: LiveSubtitleNote?
     @ViewBuilder let actions: () -> Actions
 
     var body: some View {
@@ -687,6 +795,7 @@ struct LiveNowBanner<Actions: View>: View {
             } else {
                 Text("No listings for this channel.").font(.subheadline).foregroundStyle(Palette.muted)
             }
+            if let subtitleNote { LiveSubtitleNoteLine(note: subtitleNote) }
             if cellular {
                 Text("Live TV is limited to 720p on mobile data.").font(.caption).foregroundStyle(Palette.muted)
             }
@@ -706,38 +815,44 @@ struct LivePlayerBanner: View {
     let now: Date
     /// A change to this channel is tuning: Tuning where Live goes.
     var tuning = false
+    /// After a change of channel: what the subtitles did.
+    var subtitleNote: LiveSubtitleNote?
 
     var body: some View {
         let programme = channel.programme(at: now)
-        HStack(spacing: 14) {
-            VStack(spacing: 4) {
-                LiveLogo(url: channel.logoURL) { Color.clear }.frame(width: 44, height: 22)
-                Text(channel.number).font(.title3.weight(.bold)).monospacedDigit()
-                Text(channel.name).font(.caption2).foregroundStyle(Palette.muted).lineLimit(1)
-            }
-            .frame(width: 74)
-            if let programme {
-                LivePictureView(programme: programme, channel: channel)
-                    .frame(width: 120, height: 68).clipShape(RoundedRectangle(cornerRadius: 8))
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(programme.title).font(.headline).lineLimit(1)
-                        if !programme.tags.isEmpty { LiveTags(programme.tags, size: 10) }
-                        Spacer(minLength: 0)
-                        if tuning { TuningMark() } else { LiveBadge(size: 10) }
-                    }
-                    if let line = programme.episodeLine { Text(line).font(.footnote).foregroundStyle(Palette.textSecondary).lineLimit(1) }
-                    Text(liveTimeLine(programme, now: now)).font(.footnote).foregroundStyle(Palette.muted).lineLimit(1)
-                    LiveProgressBar(progress: programme.progress(at: now))
-                    if let next = channel.programme(after: now) {
-                        Text(liveNextLine(next)).font(.caption).foregroundStyle(Palette.muted).lineLimit(1)
-                    }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 14) {
+                VStack(spacing: 4) {
+                    LiveLogo(url: channel.logoURL) { Color.clear }.frame(width: 44, height: 22)
+                    Text(channel.number).font(.title3.weight(.bold)).monospacedDigit()
+                    Text(channel.name).font(.caption2).foregroundStyle(Palette.muted).lineLimit(1)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                Text("No listings for this channel.").font(.subheadline).foregroundStyle(Palette.muted)
+                .frame(width: 74)
+                if let programme {
+                    LivePictureView(programme: programme, channel: channel)
+                        .frame(width: 120, height: 68).clipShape(RoundedRectangle(cornerRadius: 8))
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text(programme.title).font(.headline).lineLimit(1)
+                            if !programme.tags.isEmpty { LiveTags(programme.tags, size: 10) }
+                            Spacer(minLength: 0)
+                            if tuning { TuningMark() } else { LiveBadge(size: 10) }
+                        }
+                        if let line = programme.episodeLine { Text(line).font(.footnote).foregroundStyle(Palette.textSecondary).lineLimit(1) }
+                        Text(liveTimeLine(programme, now: now)).font(.footnote).foregroundStyle(Palette.muted).lineLimit(1)
+                        LiveProgressBar(progress: programme.progress(at: now))
+                        if subtitleNote == nil, let next = channel.programme(after: now) {
+                            Text(liveNextLine(next)).font(.caption).foregroundStyle(Palette.muted).lineLimit(1)
+                        }
+                    }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    Text("No listings for this channel.").font(.subheadline).foregroundStyle(Palette.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
+            // In Next's place, along the whole banner so that it fits on one line.
+            if let subtitleNote { LiveSubtitleNoteLine(note: subtitleNote) }
         }
         .padding(12)
         .frame(maxWidth: 560)
@@ -819,5 +934,48 @@ struct LiveLastChannelRow: View {
         .disabled(!channel.available)
         .accessibilityLabel("Last channel, \(liveLastChannelLine(channel, now: now))")
         .accessibilityIdentifier("live-last-channel-row")
+    }
+}
+
+/// The banner's line after a change of channel: what the subtitles did, in
+/// gold while something shows.
+struct LiveSubtitleNoteLine: View {
+    let note: LiveSubtitleNote
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(symbol: note.showing ? .subtitlesShowing : .subtitles).font(.system(size: 13, weight: .semibold))
+            // Whole on one line where it fits, then a size smaller, and only then on two.
+            ViewThatFits(in: .horizontal) {
+                Text(note.text).lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                Text(note.text).font(.caption2.weight(.semibold)).lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                Text(note.text).lineLimit(2)
+            }
+        }
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(note.showing ? Palette.gold : Palette.textSecondary)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(note.text)
+        .accessibilityIdentifier("live-subtitle-note")
+    }
+}
+
+/// The subtitle lines over the picture, at the person's Subtitle size: the
+/// only part of the player that follows them.
+private struct LiveSubtitleLines: View {
+    let subtitles: LiveSubtitlesModel
+    let size: SubtitleSize
+    let baseSize: CGFloat
+    let bottomPadding: CGFloat
+    let sidePadding: CGFloat
+
+    var body: some View {
+        let lines = subtitles.lines
+        if !lines.isEmpty {
+            SubtitleCuesView(cues: [SubtitleCue(startMs: 0, endMs: 0, text: lines.joined(separator: "\n"))],
+                             bottomPadding: bottomPadding, sidePadding: sidePadding, baseSize: baseSize, size: size)
+                .accessibilityLabel(subtitles.linesLabel)
+                .accessibilityIdentifier("live-subtitle-lines")
+        }
     }
 }

@@ -131,6 +131,15 @@ private final class LiveMediaSpy: LiveMediaPlayer {
     func goLive() { goLives += 1; position = (seekable?.upperBound ?? 60) - 2 }
     func stop() { playing = false; stops += 1 }
     func setMuted(_ muted: Bool) { self.muted = muted }
+    var subtitles = LiveSubtitleTracks()
+    var subtitleLines: [String] = []
+    /// What it was asked to show, in order.
+    var subtitleChoices: [LiveSubtitleChoice] = []
+    private var subtitlesChanged: (@MainActor () -> Void)?
+    func showSubtitles(_ choice: LiveSubtitleChoice) { subtitleChoices.append(choice) }
+    func onSubtitles(_ changed: @escaping @MainActor () -> Void) { subtitlesChanged = changed }
+    /// Its item's tracks were read, or a cue came.
+    func offer(_ tracks: LiveSubtitleTracks, lines: [String]) { subtitles = tracks; subtitleLines = lines; subtitlesChanged?() }
 }
 
 /// Jumping monotonic time exercises deadlines without thousands of real task yields.
@@ -732,6 +741,82 @@ struct LiveChannelChangeTests {
         rig.gateway.nextState = .starting
         rig.media.stops = 0
         return rig
+    }
+
+    // MARK: Subtitles (the iPhone's Live TV)
+
+    private static let captions = LiveSubtitleTracks(known: true, captions: [LiveCaptionTrack(id: "cc1")], generated: true, audioLanguage: "en", shown: .captions("cc1"))
+    private static let generated = LiveSubtitleTracks(known: true, generated: true, audioLanguage: "en", shown: .generated)
+
+    @Test func untilAskedThePlayersSubtitlesStayTheSystems() async {
+        // Apple TV's player asks for none: its captions are the system's to draw.
+        let rig = await playing(oneCall: true)
+        await rig.start(1)
+        rig.gateway.nextState = .playing
+        await rig.advance(1_000)
+        #expect(rig.made.players.count == 1)
+        rig.made.players.first?.firstFrameRendered = true
+        await rig.advance(500)
+        #expect(rig.media.subtitleChoices.isEmpty)
+        #expect(rig.made.players.first?.subtitleChoices.isEmpty == true)
+        await rig.finish()
+    }
+
+    @Test func theTracksAndLinesAreThePlayerOnScreens() async {
+        let rig = LiveRig()
+        rig.controller.showSubtitles(.best)
+        await rig.start(0)
+        #expect(rig.media.subtitleChoices.last == .best)
+        rig.media.offer(Self.captions, lines: ["[KETTLE WHISTLES]"])
+        #expect(rig.controller.state.subtitles == Self.captions)
+        #expect(rig.controller.subtitleLines == ["[KETTLE WHISTLES]"])
+        rig.controller.showSubtitles(.off)
+        #expect(rig.media.subtitleChoices.last == .off)
+        await rig.finish()
+        #expect(rig.controller.subtitleLines.isEmpty)
+    }
+
+    @Test func aChangeGivesTheNextPlayerTheChoiceAndShowsItsSubtitlesWithItsPicture() async {
+        let rig = await playing(oneCall: true)
+        rig.controller.showSubtitles(.best)
+        rig.media.offer(Self.captions, lines: ["Five minutes left."])
+        await rig.start(1)
+        // The old channel's last line goes as the change starts.
+        #expect(rig.controller.subtitleLines.isEmpty)
+        rig.gateway.nextState = .playing
+        await rig.advance(1_000)
+        let next = rig.made.players.first
+        #expect(next?.subtitleChoices == [.best])
+        // Behind the old picture, the new one's subtitles aren't shown yet.
+        next?.offer(Self.generated, lines: ["Third down."])
+        #expect(rig.controller.subtitleLines.isEmpty)
+        #expect(rig.controller.state.subtitles.shown == nil)
+        // Turned off meanwhile: the next player hears it; the old one keeps what it shows for Stay.
+        rig.controller.showSubtitles(.off)
+        #expect(next?.subtitleChoices.last == .off)
+        #expect(rig.media.subtitleChoices == [.best])
+        rig.controller.showSubtitles(.best)
+        next?.firstFrameRendered = true
+        await rig.advance(500)
+        #expect(rig.controller.state.changingFrom == nil)
+        #expect(rig.controller.state.subtitles == Self.generated)
+        #expect(rig.controller.subtitleLines == ["Third down."])
+        await rig.finish()
+    }
+
+    @Test func stayGoesBackToTheOldChannelsSubtitles() async {
+        let rig = await playing(oneCall: true)
+        rig.controller.showSubtitles(.best)
+        rig.media.offer(Self.captions, lines: ["Five minutes left."])
+        await rig.start(1)
+        rig.gateway.nextState = .playing
+        await rig.advance(1_000)
+        #expect(rig.made.players.count == 1)
+        rig.made.players.first?.offer(Self.generated, lines: ["Third down."])
+        rig.controller.stay(); await rig.settle()
+        #expect(rig.controller.state.subtitles == Self.captions)
+        #expect(rig.controller.subtitleLines == ["Five minutes left."])
+        await rig.finish()
     }
 
     @Test func belowLevel42AChangeStopsThenStartsAndHoldsTheLastFrame() async {

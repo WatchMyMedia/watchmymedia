@@ -71,10 +71,44 @@ import WMMModel
     @Test func theScrubberReadsItsPositionToVoiceOver() {
         #expect(scrubberAccessibilityValue(positionMs: 48_000, durationMs: 52 * 60_000 + 10_000) == "0:48 of 52:10")
     }
+
+    @Test func voiceOverHearsTheChaptersNameAfterTheTime() {
+        #expect(scrubberAccessibilityValue(positionMs: 1_942_000, durationMs: 3_130_000, chapter: "Fog on the water") == "32:22 of 52:10, Fog on the water")
+        #expect(scrubberAccessibilityValue(positionMs: 1_942_000, durationMs: 3_130_000, chapter: nil) == "32:22 of 52:10")
+    }
+
+    @Test func eachChapterAfterTheFirstGetsANotchWhereItStarts() {
+        let chapters = [0, 250, 760, 1290].map { Chapter(startMs: $0 * 1000) }
+        let notches = chapterNotches(chapters, durationMs: 3_130_000)
+        #expect(notches.count == 3, "none at the very start")
+        #expect(abs(notches[0] - 250_000.0 / 3_130_000) < 1e-9)
+        #expect(abs(notches[2] - 1_290_000.0 / 3_130_000) < 1e-9)
+    }
+
+    @Test func notchesStayInsideTheFileAndAreDrawnOnce() {
+        let chapters = [Chapter(startMs: 60_000), Chapter(startMs: 60_000, name: "Again"), Chapter(startMs: 100_000), Chapter(startMs: 140_000)]
+        #expect(chapterNotches(chapters, durationMs: 100_000).count == 1, "one where two start together, none at or past the end")
+        #expect(chapterNotches(chapters, durationMs: 0).isEmpty, "none before the duration is known")
+        #expect(chapterNotches([], durationMs: 100_000).isEmpty)
+    }
 }
 
 @MainActor
 @Suite struct ScrubPreviewTests {
+    @Test func theScrubberHasTheFilesChaptersAndNamesTheOneUnderTheThumb() async {
+        let h = PlayerHarness()
+        h.spy.state.durationMs = 52 * 60_000
+        h.spy.state.chapters = [Chapter(startMs: 0, name: "Cold open"), Chapter(startMs: 13 * 60_000), Chapter(startMs: 26 * 60_000, name: "Storm warning")]
+        await h.time.settle()
+        #expect(h.model.notches == [0.25, 0.5])
+        h.model.scrub(x: 50, width: 400)
+        #expect(h.model.chapterName(atMs: h.model.shownPositionMs) == "Cold open")
+        h.model.scrub(x: 150, width: 400)
+        #expect(h.model.chapterName(atMs: h.model.shownPositionMs) == nil, "a chapter the file doesn't name has its notch alone")
+        h.model.scrub(x: 300, width: 400)
+        #expect(h.model.chapterName(atMs: h.model.shownPositionMs) == "Storm warning")
+    }
+
     @Test func draggingPreviewsThePositionUnderTheThumbAndSeeksOnRelease() async {
         let h = PlayerHarness()
         h.model.scrub(x: 100, width: 400)

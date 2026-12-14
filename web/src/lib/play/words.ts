@@ -36,6 +36,7 @@ export function playerTitle(title: string | undefined): { kicker?: string; headi
 
 const VIDEO_CODECS: Record<string, string> = {
   h264: 'H.264',
+  h264high10: '10-bit H.264',
   hevc: 'HEVC',
   hevc10: '10-bit HEVC',
   av1: 'AV1',
@@ -157,7 +158,8 @@ export function videoLine(d: Pick<Decision, 'video'>, source?: { codec?: string;
   const hdr = d.video.hdr ? HDR_NAMES[d.video.hdr] ?? d.video.hdr.toUpperCase() : ''
   if (d.video.copy) return `${[out, hdr].filter(Boolean).join(', ')} · as it is`
   if (!source) return [out, d.video.toneMap ? 'tone-mapped' : ''].filter(Boolean).join(', ')
-  const codec = source.codec === 'hevc' && (source.bitDepth ?? 8) > 8 ? 'hevc10' : source.codec
+  const tenBit = (source.bitDepth ?? 8) > 8
+  const codec = tenBit && source.codec === 'hevc' ? 'hevc10' : tenBit && source.codec === 'h264' ? 'h264high10' : source.codec
   const from = [[heightName(source.height, source.width), videoCodecName(codec)].filter(Boolean).join(' '), source.hdr ? HDR_NAMES[source.hdr] ?? source.hdr.toUpperCase() : ''].filter(Boolean).join(', ')
   return `${from} → ${[out, d.video.toneMap ? 'tone-mapped' : ''].filter(Boolean).join(', ')}`
 }

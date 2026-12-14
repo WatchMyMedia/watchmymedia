@@ -350,6 +350,16 @@ func TestArchiveHoldsNoSessionsOrMediaKey(t *testing.T) {
 		hex.EncodeToString(browserSession[:]), endpoint, p256dh, pushAuth); err != nil {
 		t.Fatal(err)
 	}
+	// A restore key the device sign-in enrolled.
+	deviceSession := sha256.Sum256([]byte(tokens[1]))
+	restoreKey := "fictional-restore-public-key-7c5e"
+	if _, err := conn.ExecContext(ctx, `INSERT INTO restore_keys (id, user_id, credential_id, public_key, algorithm, origin, rp_id)
+		SELECT 1, id, X'0102030405', ?, -7, 'android:apk-key-hash:fictional', 'fictional-server' FROM users WHERE name = 'Robin'`, restoreKey); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, `INSERT INTO restore_key_sessions (key_id, session_hash) VALUES (1, ?)`, hex.EncodeToString(deviceSession[:])); err != nil {
+		t.Fatal(err)
+	}
 
 	path, err := Save(ctx, conn, dir, "", 0)
 	if err != nil {
@@ -379,7 +389,7 @@ func TestArchiveHoldsNoSessionsOrMediaKey(t *testing.T) {
 			t.Fatal(err)
 		}
 		// Not even in the file's free pages.
-		secrets := []string{key, pushKey, endpoint, p256dh, pushAuth}
+		secrets := []string{key, pushKey, endpoint, p256dh, pushAuth, restoreKey}
 		for _, tok := range tokens {
 			sum := sha256.Sum256([]byte(tok))
 			secrets = append(secrets, hex.EncodeToString(sum[:]))
@@ -400,14 +410,16 @@ func TestArchiveHoldsNoSessionsOrMediaKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = rconn.Close() }()
-	var sessions, keys, subscriptions, users int
+	var sessions, keys, subscriptions, restoreKeys, users int
 	if err := rconn.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM sessions), (SELECT count(*) FROM settings WHERE key IN (?, ?)),
-		(SELECT count(*) FROM push_subscriptions), (SELECT count(*) FROM users WHERE name = 'Robin' AND password_hash <> '')`,
-		settings.KeyMediaTokenKey, settings.KeyWebPushKey).Scan(&sessions, &keys, &subscriptions, &users); err != nil {
+		(SELECT count(*) FROM push_subscriptions), (SELECT count(*) FROM restore_keys) + (SELECT count(*) FROM restore_key_sessions),
+		(SELECT count(*) FROM users WHERE name = 'Robin' AND password_hash <> '')`,
+		settings.KeyMediaTokenKey, settings.KeyWebPushKey).Scan(&sessions, &keys, &subscriptions, &restoreKeys, &users); err != nil {
 		t.Fatal(err)
 	}
-	if sessions != 0 || keys != 0 || subscriptions != 0 || users != 1 {
-		t.Errorf("archive has %d sessions, %d keys, %d push subscriptions, %d of the account; want 0, 0, 0, 1", sessions, keys, subscriptions, users)
+	if sessions != 0 || keys != 0 || subscriptions != 0 || restoreKeys != 0 || users != 1 {
+		t.Errorf("archive has %d sessions, %d keys, %d push subscriptions, %d restore key rows, %d of the account; want 0, 0, 0, 0, 1",
+			sessions, keys, subscriptions, restoreKeys, users)
 	}
 	for _, tok := range tokens {
 		if _, err := a.Authenticate(ctx, tok); err != nil {
@@ -423,5 +435,8 @@ func TestArchiveHoldsNoSessionsOrMediaKey(t *testing.T) {
 	var live int
 	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM push_subscriptions`).Scan(&live); err != nil || live != 1 {
 		t.Errorf("the live subscriptions: %d, %v", live, err)
+	}
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM restore_key_sessions`).Scan(&live); err != nil || live != 1 {
+		t.Errorf("the live restore key: %d, %v", live, err)
 	}
 }

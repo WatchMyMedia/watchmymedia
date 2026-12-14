@@ -31,6 +31,7 @@ struct SystemPlayer<Overlay: View, Action: Equatable>: UIViewControllerRepresent
         // renditions stay out of the system's subtitle menu.
         controller.allowedSubtitleOptionLanguages = []
         controller.allowsPictureInPicturePlayback = behavior.pictureInPicture != nil
+        controller.showsPlaybackControls = !behavior.controlsHidden
         controller.customInfoViewControllers = behavior.infoTabs()
         context.coordinator.shownTabs = behavior.infoTabsKey
         context.coordinator.listen(for: behavior.presses.keys, on: controller)
@@ -44,6 +45,7 @@ struct SystemPlayer<Overlay: View, Action: Equatable>: UIViewControllerRepresent
     func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
         if controller.player !== player { controller.player = player }
         context.coordinator.behavior = behavior
+        if controller.showsPlaybackControls == behavior.controlsHidden { controller.showsPlaybackControls = !behavior.controlsHidden }
         if behavior.infoTabsKey != context.coordinator.shownTabs {
             context.coordinator.shownTabs = behavior.infoTabsKey
             controller.customInfoViewControllers = behavior.infoTabs()
@@ -220,6 +222,11 @@ struct SystemPlayerBehavior<Action> {
     var presses: [UIPress.PressType: @MainActor () -> Void] = [:]
     /// Up while watching, with the system's controls away; nil leaves Up to the system.
     var up: Up?
+    /// The system's controls are kept away (the film player's questions and
+    /// answer are up, ``TVPlayerModel/systemControlsHidden``). AVKit hears Up
+    /// as the app does, and brings up its transport bar, which stayed under
+    /// the questions (tvOS 27.2 simulator).
+    var controlsHidden = false
 
     /// What Up does while watching, and whether it takes it now (asked as each press comes).
     struct Up {
@@ -240,8 +247,9 @@ extension SystemPlayerBehavior where Action == TVPlayerAction {
     /// `episodesTab`, for an episode, makes the Episodes tab, which comes before the others.
     /// `serverName` is the server in use, which the Quality tab names.
     /// `up`, when the person has questions while watching, shows them (``TVPlayerModel/upShowsQuestions``).
+    /// `controlsHidden` keeps the transport bar and info panel away while they show.
     @MainActor static func film(_ model: TVPlayerModel, serverName: String?, episodesTab: (@MainActor () -> UIViewController)? = nil,
-                                up: Up? = nil) -> Self {
+                                up: Up? = nil, controlsHidden: Bool = false) -> Self {
         Self(
             infoTabs: { (episodesTab.map { [$0()] } ?? []) + TVPlayerTab.allCases.map { OptionsTabController(model: model, tab: $0, serverName: serverName) } },
             uiAction: { action in
@@ -260,7 +268,8 @@ extension SystemPlayerBehavior where Action == TVPlayerAction {
                 return target
             },
             infoTabsKey: episodesTab != nil,
-            up: up
+            up: up,
+            controlsHidden: controlsHidden
         )
     }
 }

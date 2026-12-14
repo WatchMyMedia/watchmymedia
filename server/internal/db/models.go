@@ -1046,6 +1046,24 @@ type Request struct {
 	UpdatedAt     string  `json:"updated_at"`
 }
 
+type RestoreKey struct {
+	ID           int64   `json:"id"`
+	UserID       int64   `json:"user_id"`
+	CredentialID []byte  `json:"credential_id"`
+	PublicKey    []byte  `json:"public_key"`
+	Algorithm    int64   `json:"algorithm"`
+	Origin       string  `json:"origin"`
+	RpID         string  `json:"rp_id"`
+	SignCount    int64   `json:"sign_count"`
+	CreatedAt    string  `json:"created_at"`
+	LastUsedAt   *string `json:"last_used_at"`
+}
+
+type RestoreKeySession struct {
+	KeyID       int64  `json:"key_id"`
+	SessionHash string `json:"session_hash"`
+}
+
 type Season struct {
 	ID           int64   `json:"id"`
 	ShowID       int64   `json:"show_id"`

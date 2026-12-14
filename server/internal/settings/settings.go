@@ -26,6 +26,9 @@ const (
 	// subscribe with its public half, so a new key needs every browser to
 	// subscribe again.
 	KeyWebPushKey = "push.vapid_key" //nolint:gosec // G101: a setting's name, not its value
+	// KeyRestoreKeys turns restore keys off ("0"): the Android app's key
+	// that signs it in again on a new phone. They are on by default.
+	KeyRestoreKeys = "auth.restore_keys"
 	// Activity: plays shorter than this many seconds are not kept; resumed
 	// plays are grouped ("1"/"0"); days of history to keep (0 = forever);
 	// whether trimming also drops the daily totals; whether everyone may
