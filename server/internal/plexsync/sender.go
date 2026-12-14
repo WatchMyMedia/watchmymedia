@@ -154,27 +154,31 @@ func finishSend(ctx context.Context, q *db.Queries, r db.PlexSendQueue, outcome 
 	return q.AddPlexSendCount(ctx, db.AddPlexSendCountParams{ConnectionID: r.ConnectionID, UserID: r.UserID, Outcome: outcome, N: int64(1)})
 }
 
-// pace keeps the worker's requests to Plex at least sendSpacing apart.
+// pace keeps the worker's requests to Plex at least sendSpacing apart,
+// counted from when the last one went rather than from when it was due. A
+// wake-up that comes late, on a busy machine or with Windows' coarser
+// timers, would otherwise let the next request follow it sooner, and one
+// later than the spacing let two go together.
 func (s *Service) pace(ctx context.Context) error {
-	s.mu.Lock()
-	now := time.Now()
-	at := s.sendNext
-	if at.Before(now) {
-		at = now
-	}
-	s.sendNext = at.Add(s.sendSpacing)
-	s.mu.Unlock()
-	wait := time.Until(at)
-	if wait <= 0 {
-		return ctx.Err()
-	}
-	t := time.NewTimer(wait)
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-t.C:
-		return nil
+	for {
+		s.mu.Lock()
+		wait := time.Until(s.sendLast.Add(s.sendSpacing))
+		if wait <= 0 {
+			err := ctx.Err()
+			if err == nil {
+				s.sendLast = time.Now()
+			}
+			s.mu.Unlock()
+			return err
+		}
+		s.mu.Unlock()
+		t := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return ctx.Err()
+		case <-t.C:
+		}
 	}
 }
 

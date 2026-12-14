@@ -135,10 +135,9 @@ type Service struct {
 	// indexReads is when the send worker last read each library to index
 	// it, by connection and section.
 	indexReads map[string]time.Time
-	// The send worker's wake-up, and the earliest its next request to Plex
-	// may go.
+	// The send worker's wake-up, and when its last request to Plex went.
 	sendWake    chan struct{}
-	sendNext    time.Time
+	sendLast    time.Time
 	sendSpacing time.Duration
 }
 

@@ -791,29 +791,73 @@ func TestALongShowQueuesOnceAndSendsWithoutHoldingTheDatabase(t *testing.T) {
 }
 
 // The worker's requests to Plex go one at a time, spaced so there are at
-// most five a second.
+// most five a second. The marks are timed as they leave the worker, which
+// is what the spacing holds, rather than when the fake answers them.
 func TestSendingIsPaced(t *testing.T) {
 	if sendSpacing != 200*time.Millisecond {
 		t.Fatalf("spacing %s: more than five requests a second", sendSpacing)
 	}
 	s := sendSetup(t)
 	s.svc.sendSpacing = 40 * time.Millisecond
+	var mu sync.Mutex
 	var at []time.Time
-	s.f.Set(func(f *plextest.Fake) { f.OnScrobble = func(string, string) { at = append(at, time.Now()) } })
+	client := s.svc.server
+	base := client.Transport
+	client.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/:/scrobble" {
+			mu.Lock()
+			at = append(at, time.Now())
+			mu.Unlock()
+		}
+		return base.RoundTrip(r)
+	})
+	t.Cleanup(func() { client.Transport = base })
 	for _, name := range []string{"beacon", "copper", "harbor"} {
 		s.mark(s.admin, watchstate.Movie, s.ids[name])
 	}
 	s.sendAt(3 * time.Minute)
+	mu.Lock()
+	defer mu.Unlock()
 	if len(at) != 3 {
 		t.Fatalf("%d marks", len(at))
 	}
-	// A read of the item goes before each mark: two spacings apart.
+	// A read of the item goes before each mark, so two marks are two
+	// spacings apart (80 ms), and would be one (40 ms) if either went
+	// unpaced. Half a spacing is left for a busy machine: a mark can leave
+	// a moment after its turn comes, and on 2026-12-14 one left 11 ms after
+	// on a loaded Mac, and two marks 14 ms closer than the spacing on
+	// GitHub's Windows runner.
 	for i := 1; i < len(at); i++ {
-		if gap := at[i].Sub(at[i-1]); gap < 75*time.Millisecond {
+		if gap := at[i].Sub(at[i-1]); gap < 60*time.Millisecond {
 			t.Fatalf("marks %s apart", gap)
 		}
 	}
 }
+
+// A request whose context has ended takes no turn: nothing went, so the
+// next request isn't held back for it.
+func TestPaceSkipsACancelledRequest(t *testing.T) {
+	s := &Service{sendSpacing: time.Hour}
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := s.pace(cancelled); err == nil {
+		t.Fatal("a cancelled request was let go")
+	}
+	done := make(chan error, 1)
+	go func() { done <- s.pace(t.Context()) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the next request waited for the cancelled one's turn")
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // Each person sees why their marks wait: a connection that needs an admin,
 // a profile with a PIN, access Plex refused, or Plex out of reach.
