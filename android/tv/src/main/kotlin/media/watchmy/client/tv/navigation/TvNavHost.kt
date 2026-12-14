@@ -91,7 +91,7 @@ import media.watchmy.client.ui.LocalLiveChannelsShown
 
 /** Opens the player for [request]. */
 fun NavHostController.play(request: PlayRequest) =
-    navigate(TvRoutes.Player(request.fileId, request.startMs, request.title, request.subtitle, request.backdropPath, request.recordingId, request.serverId))
+    navigate(TvRoutes.Player(request.fileId, request.startMs, request.title, request.subtitle, request.backdropPath, request.recordingId, request.serverId, request.trailer))
 
 /** Another server's title, opened in place without switching: Back returns to where the person was. */
 fun NavHostController.openInPlace(serverId: String, page: DeepLink) {
@@ -442,7 +442,7 @@ fun TvNavHost(
                 composable<TvRoutes.Player> {
                     val r = it.toRoute<TvRoutes.Player>()
                     PlayerScreen(
-                        request = PlayRequest(r.fileId, r.startMs, r.title, r.subtitle, r.backdropPath, recordingId = r.recordingId, serverId = r.serverId),
+                        request = PlayRequest(r.fileId, r.startMs, r.title, r.subtitle, r.backdropPath, recordingId = r.recordingId, serverId = r.serverId, trailer = r.trailer),
                         onExit = { nav.popBackStack() },
                     )
                 }

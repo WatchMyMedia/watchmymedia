@@ -247,6 +247,14 @@ them and Enter asks. On a phone, press the sparkle, slide to a question and let 
 one touch, or tap it and then tap the question. Recordings and trailer files have no
 questions, and the sparkle isn't there for them.
 
+In the Android app on a phone or tablet the sparkle sits under Back. The tap that shows the
+controls pulls the questions out beside it, with Ask something else… for a question of your
+own. They fold back after three seconds untouched, at a touch on another control, or when the
+controls hide; then a tap on the sparkle opens a menu of the same questions. On Android TV
+the sparkle sits under the title and is never focused: Up from the controls opens it with the
+first question chosen, and Down or Back folds it and goes back where you were. After an
+answer the questions stay folded. Trailer files have no questions there either.
+
 Someone who asks who is in a scene can see what the people look like. What they have usually
 lost is the thread, so the answer is asked for story first: where the story has got to, who
 each character is to the others and why they are in this scene now. What picks each person out

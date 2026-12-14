@@ -78,7 +78,7 @@ internal fun TabletopControls(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             TabletopTopRow(state, actions, wide, onWholeScreen)
-            questions?.invoke(Modifier.fillMaxWidth())
+            questions?.invoke(Modifier)
             ScrubberRow(
                 progress = progress,
                 segments = state.segments,

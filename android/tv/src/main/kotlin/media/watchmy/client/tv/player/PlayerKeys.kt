@@ -41,8 +41,11 @@ internal sealed interface KeyAction {
     /** From Skip, down to the scrubber, showing the controls. */
     data object ToScrubber : KeyAction
 
-    /** From Skip, up to the questions about the scene. */
+    /** From Skip or the scrubber, up to the questions about the scene: their icon opens, with focus on the first. */
     data object ToQuestions : KeyAction
+
+    /** From the questions, down: they fold into their icon, and focus goes back to the control it came from. */
+    data object FoldQuestions : KeyAction
 
     data class Seek(val forward: Boolean) : KeyAction
 
@@ -65,13 +68,15 @@ internal sealed interface KeyAction {
  * nothing); Centre plays or pauses unless a control has focus; with the
  * controls hidden, Up and Down only bring them back. From Skip, Down goes to
  * the scrubber and Up to the questions about the scene ([questions]), or
- * nowhere without them. In the questions, the D-pad and Centre are the
- * row's. An overlay (Up next, a panel, an answer, a
+ * nowhere without them; from the scrubber Up goes to Skip where it shows
+ * ([skip]), else to the questions. The questions are folded into an icon
+ * that is never focused: going up to them opens it. In them ◀ ▶ and Centre
+ * are the row's, Up does nothing and Down folds them. An overlay (Up next, a panel, an answer, a
  * problem) keeps the D-pad for its own buttons; media keys still work under
  * Up next and the panels. Back is not routed here: the screen takes it on key-up and asks
  * [backAction].
  */
-internal fun routeKey(key: PlayerKey, overlay: Overlay, controlsVisible: Boolean, focus: FocusArea, hasNext: Boolean = false, questions: Boolean = false): KeyAction {
+internal fun routeKey(key: PlayerKey, overlay: Overlay, controlsVisible: Boolean, focus: FocusArea, hasNext: Boolean = false, questions: Boolean = false, skip: Boolean = false): KeyAction {
     if (key == PlayerKey.Back || key == PlayerKey.Other) return KeyAction.PassThrough
     if (overlay == Overlay.Message) return if (key == PlayerKey.Stop) KeyAction.Leave else if (isDpad(key)) KeyAction.PassThrough else KeyAction.Swallow
     val prompt = overlay == Overlay.StillWatching
@@ -85,7 +90,9 @@ internal fun routeKey(key: PlayerKey, overlay: Overlay, controlsVisible: Boolean
         PlayerKey.Up, PlayerKey.Down -> when {
             overlay != Overlay.None -> KeyAction.PassThrough
             focus == FocusArea.Skip -> if (key == PlayerKey.Down) KeyAction.ToScrubber else if (questions) KeyAction.ToQuestions else KeyAction.Swallow
+            focus == FocusArea.Questions -> if (key == PlayerKey.Down) KeyAction.FoldQuestions else KeyAction.Swallow
             !controlsVisible -> KeyAction.ShowControls
+            focus == FocusArea.Scrubber && key == PlayerKey.Up && questions && !skip -> KeyAction.ToQuestions
             else -> KeyAction.PassThrough
         }
         PlayerKey.Centre -> when {
@@ -113,11 +120,12 @@ private fun isDpad(key: PlayerKey) = key == PlayerKey.Left || key == PlayerKey.R
 
 /**
  * What Back does: close what is open first, then hide the controls, then
- * leave. From Skip, and from the questions about the scene, it goes to the
- * scrubber; an answer closes, with the picture still paused. On a problem
- * screen it does what the last button does: Stop, or Back to the title.
+ * leave. From Skip it goes to the scrubber; from the questions about the
+ * scene they fold, and focus goes back to the control it came from; an
+ * answer closes, with the picture still paused. On a problem screen it does
+ * what the last button does: Stop, or Back to the title.
  */
-internal enum class BackAction { Leave, StopWatching, ClosePicker, CloseEpisodes, CloseScene, WatchCredits, HideControls, ToScrubber }
+internal enum class BackAction { Leave, StopWatching, ClosePicker, CloseEpisodes, CloseScene, WatchCredits, HideControls, ToScrubber, FoldQuestions }
 
 internal fun backAction(overlay: Overlay, controlsVisible: Boolean, focus: FocusArea = FocusArea.Root): BackAction = when (overlay) {
     Overlay.Message -> BackAction.Leave
@@ -127,7 +135,8 @@ internal fun backAction(overlay: Overlay, controlsVisible: Boolean, focus: Focus
     Overlay.Scene -> BackAction.CloseScene
     Overlay.UpNext -> BackAction.WatchCredits
     Overlay.None -> when {
-        focus == FocusArea.Skip || focus == FocusArea.Questions -> BackAction.ToScrubber
+        focus == FocusArea.Skip -> BackAction.ToScrubber
+        focus == FocusArea.Questions -> BackAction.FoldQuestions
         controlsVisible -> BackAction.HideControls
         else -> BackAction.Leave
     }

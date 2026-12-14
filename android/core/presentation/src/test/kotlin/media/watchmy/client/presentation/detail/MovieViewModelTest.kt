@@ -160,8 +160,9 @@ class MovieViewModelTest {
         advanceUntilIdle()
         assertEquals(Trailer.File("Trailer", FakeData.TRAILER_FILE, 151_000), vm.state.value.trailer)
         val play = vm.trailerPlay() as TrailerPlay.File
-        // The trailer plays under the movie's backdrop, which the fake movie carries.
-        assertEquals(PlayRequest(FakeData.TRAILER_FILE, startMs = 0, title = "The Paper Kite", subtitle = "Trailer", backdropPath = FakeData.backdrop("papervkite")), play.request)
+        // The trailer plays under the movie's backdrop, which the fake movie carries, and is
+        // marked as a trailer so the player offers no questions about it.
+        assertEquals(PlayRequest(FakeData.TRAILER_FILE, startMs = 0, title = "The Paper Kite", subtitle = "Trailer", backdropPath = FakeData.backdrop("papervkite"), trailer = true), play.request)
     }
 
     @Test

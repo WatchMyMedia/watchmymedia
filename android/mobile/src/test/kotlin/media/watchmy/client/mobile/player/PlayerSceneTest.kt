@@ -33,10 +33,13 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Questions about the scene in a phone's player, on the fakes: the row is
- * at the top whenever the controls show; asking pauses and the answer rises
- * from the bottom with Resume; Resume plays on, and is in reach while the
- * answer is awaited. Without AI the player is as it was.
+ * Questions about the scene in a phone's player, on the fakes: they come
+ * out beside their icon, under Back, whenever the controls show, and fold
+ * into it after three seconds untouched or at a press on another control;
+ * folded, a tap on the icon opens its menu. Asking pauses and the answer
+ * rises from the bottom with Resume; Resume plays on, with the questions
+ * folded, and is in reach while the answer is awaited. Without AI, and on a
+ * trailer file, the player is as it was.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w891dp-h411dp-land-xxhdpi")
@@ -54,8 +57,8 @@ class PlayerSceneTest {
         fakeLatencyMs = latency
     }
 
-    /** Harbor Lights at [atMs] (10:00 unless said), playing, with the controls up. */
-    private fun play(services: FakeAppServices, atMs: Long = 600_000) {
+    /** Harbor Lights at [atMs] (10:00 unless said), playing, with the controls up; or [trailer], its trailer file. */
+    private fun play(services: FakeAppServices, atMs: Long = 600_000, trailer: Boolean = false) {
         services.ai.modelMs = 0
         val counted = object : AppServices by services {
             override val playback = object : PlaybackControllerFactory by services.playback {
@@ -66,7 +69,7 @@ class PlayerSceneTest {
         }
         compose.setContent {
             ProvideAppServices(counted) {
-                WatchMyMediaPhoneTheme { PlayerScreen(PlayRequest(9101, startMs = 600_000, title = "Harbor Lights", subtitle = "S03 E07 · The Long Dark"), onExit = {}) }
+                WatchMyMediaPhoneTheme { PlayerScreen(PlayRequest(9101, startMs = 600_000, title = "Harbor Lights", subtitle = "S03 E07 · The Long Dark", trailer = trailer), onExit = {}) }
             }
         }
         compose.waitUntil(5_000) { player != null }
@@ -78,6 +81,76 @@ class PlayerSceneTest {
     }
 
     private fun exists(text: String, substring: Boolean = false) = compose.onAllNodes(hasText(text, substring = substring)).fetchSemanticsNodes().isNotEmpty()
+
+    private val icon get() = compose.onNode(hasContentDescription("Ask about this moment") and hasClickAction())
+
+    private fun iconShown() = compose.onAllNodes(hasContentDescription("Ask about this moment") and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
+
+    /** Paused, so the controls stay up while the questions fold. */
+    private fun pause() {
+        compose.onNode(hasContentDescription("Pause") and hasClickAction()).performClick()
+        compose.waitForIdle()
+    }
+
+    @Test fun `the questions are out beside their icon with the controls, and fold at another control or three seconds untouched`() {
+        play(FakeAppServices(ai = AiState.Own))
+        assertTrue(iconShown())
+        assertTrue(exists("Who is in this scene?"))
+        assertTrue(exists("Ask something else…"))
+        pause()
+        assertFalse("a press on another control folds them", exists("Who is in this scene?"))
+        assertTrue(iconShown())
+        // Out again, from the field's ×, with the controls up while paused.
+        icon.performClick()
+        compose.onNode(hasText("Ask something else…") and hasClickAction()).performClick()
+        compose.onNode(hasContentDescription("Close") and hasClickAction()).performClick()
+        compose.waitForIdle()
+        assertTrue(exists("Who is in this scene?"))
+        compose.mainClock.advanceTimeBy(SceneIcon.FOLD_AFTER_MS - 500)
+        compose.waitForIdle()
+        assertTrue("not before three seconds", exists("Who is in this scene?"))
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        assertFalse("after them", exists("Who is in this scene?"))
+        assertTrue("the controls stay while paused", iconShown())
+    }
+
+    @Test fun `folded, a tap on the icon opens its menu, and a question there asks`() {
+        play(FakeAppServices(ai = AiState.Own))
+        pause()
+        assertFalse(exists("What just happened?"))
+        icon.performClick()
+        compose.waitForIdle()
+        // The menu: the three, then Ask something else…
+        for (q in listOf("Who is in this scene?", "What just happened?", "What have I missed?", "Ask something else…")) assertTrue(q, exists(q))
+        compose.onNode(hasText("What just happened?") and hasClickAction()).performClick()
+        compose.waitUntil(5_000) { exists("The harbourmaster told Maren", substring = true) }
+        assertEquals(PlayerStatus.Paused, player!!.state.value.status)
+    }
+
+    @Test fun `out, a tap on the icon folds them`() {
+        play(FakeAppServices(ai = AiState.Own))
+        icon.performClick()
+        compose.waitForIdle()
+        assertFalse(exists("Who is in this scene?"))
+        assertTrue(iconShown())
+    }
+
+    @Test fun `after an answer the controls come back with the questions folded`() {
+        play(FakeAppServices(ai = AiState.Own))
+        compose.onNode(hasText("What just happened?") and hasClickAction()).performClick()
+        compose.waitUntil(5_000) { exists("The harbourmaster told Maren", substring = true) }
+        compose.onNode(hasText("Resume at", substring = true) and hasClickAction()).performClick()
+        compose.waitForIdle()
+        assertTrue(iconShown())
+        assertFalse(exists("Who is in this scene?"))
+    }
+
+    @Test fun `a trailer file has no questions`() {
+        play(FakeAppServices(ai = AiState.Own), trailer = true)
+        assertFalse(iconShown())
+        assertFalse(exists("Who is in this scene?"))
+    }
 
     @Test fun `asking pauses, the answer rises with Resume, and Resume plays on`() {
         play(FakeAppServices(ai = AiState.Own))
@@ -106,14 +179,14 @@ class PlayerSceneTest {
 
     @Test fun `typing a question pauses, × plays on, and Ask keeps it paused for the answer`() {
         play(FakeAppServices(ai = AiState.Own))
-        compose.onNode(hasContentDescription("Type a question") and hasClickAction()).performClick()
+        compose.onNode(hasText("Ask something else…") and hasClickAction()).performClick()
         compose.waitForIdle()
         assertEquals(PlayerStatus.Paused, player!!.state.value.status)
         compose.onNode(hasContentDescription("Close") and hasClickAction()).performClick()
         compose.waitForIdle()
         assertEquals(PlayerStatus.Playing, player!!.state.value.status)
 
-        compose.onNode(hasContentDescription("Type a question") and hasClickAction()).performClick()
+        compose.onNode(hasText("Ask something else…") and hasClickAction()).performClick()
         compose.onNode(hasSetTextAction()).performTextInput("What light does he mean?")
         compose.onNode(hasText("Ask") and hasClickAction()).performClick()
         compose.waitUntil(5_000) { exists("north buoy", substring = true) }
@@ -169,8 +242,9 @@ class PlayerSceneTest {
     private fun top(text: String) =
         compose.onAllNodes(hasText(text, substring = true), useUnmergedTree = true).fetchSemanticsNodes().first().boundsInRoot.top
 
-    @Test fun `without AI there is no row of questions`() {
+    @Test fun `without AI there are no questions and no icon`() {
         play(FakeAppServices())
         assertFalse(exists("Who is in this scene?"))
+        assertFalse(iconShown())
     }
 }
