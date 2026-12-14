@@ -378,15 +378,17 @@ type Manager struct {
 	cancel context.CancelFunc
 
 	// What ffmpeg can do, which may still be being detected (hwcaps.go).
-	capsMu      sync.Mutex
-	caps        Capabilities
-	capsReady   chan struct{} // closed once caps holds a detection
-	capsGen     int           // which detection may set caps
-	capsCancel  context.CancelFunc
-	detectWG    sync.WaitGroup
-	capsFile    string              // where the last detection is kept, or ""
-	adapterScan hwdevice.Scanner    // configured before serving; live, never cached on disk
-	adapters    *hwdevice.Inventory // protected by capsMu
+	capsMu sync.Mutex
+	// windowsService: see SetWindowsService.
+	windowsService bool
+	caps           Capabilities
+	capsReady      chan struct{} // closed once caps holds a detection
+	capsGen        int           // which detection may set caps
+	capsCancel     context.CancelFunc
+	detectWG       sync.WaitGroup
+	capsFile       string              // where the last detection is kept, or ""
+	adapterScan    hwdevice.Scanner    // configured before serving; live, never cached on disk
+	adapters       *hwdevice.Inventory // protected by capsMu
 
 	// vodAhead and vodResume replace the VOD throttle's window in tests.
 	vodAhead, vodResume time.Duration

@@ -14,6 +14,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strconv"
+	"strings"
 	"time"
 
 	"golang.org/x/sys/windows"
@@ -39,11 +41,48 @@ func runService() error {
 			_ = os.Setenv(config.EnvPrefix+"DATA_DIR", filepath.Join(pd, "WatchMyMedia"))
 		}
 	}
+	// A port the service moved to, when another app had its own, wins over
+	// the one its settings in the registry name.
+	if p := savedServicePort(os.Getenv(config.EnvPrefix + "DATA_DIR")); p != 0 {
+		_ = os.Setenv(config.EnvPrefix+"PORT", strconv.Itoa(p))
+	}
+	serviceAccount = accountName()
 	if err := logToFile(); err != nil {
 		return err
 	}
 	return svc.Run("", serverService{})
 }
+
+// savedServicePort is the port in dataDir's servicePortFile, or 0.
+func savedServicePort(dataDir string) int {
+	b, err := os.ReadFile(filepath.Join(dataDir, servicePortFile))
+	if err != nil {
+		return 0
+	}
+	p, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil || p < 1 || p > 65535 {
+		return 0
+	}
+	return p
+}
+
+// accountName is the account this process runs as, DOMAIN\name.
+func accountName() string {
+	u, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return `NT SERVICE\WatchMyMedia`
+	}
+	name, domain, _, err := u.User.Sid.LookupAccount("")
+	if err != nil {
+		return u.User.Sid.String()
+	}
+	return domain + `\` + name
+}
+
+// useOtherPort is the user-defined control the Windows app sends a service
+// that can't listen because another app has its port: take a free one.
+// Signed-in users may send it (the default access to a service).
+const useOtherPort = svc.Cmd(128)
 
 type serverService struct{}
 
@@ -62,6 +101,11 @@ func (serverService) Execute(_ []string, r <-chan svc.ChangeRequest, s chan<- sv
 			switch c.Cmd {
 			case svc.Interrogate:
 				s <- c.CurrentStatus
+			case useOtherPort:
+				select {
+				case otherPort <- struct{}{}:
+				default:
+				}
 			case svc.Stop, svc.Shutdown:
 				slog.Info("service stop requested", "cmd", c.Cmd)
 				cancel()
@@ -119,6 +163,6 @@ func logToFile() error {
 	if err == nil {
 		_ = debug.SetCrashOutput(crash, debug.CrashOptions{})
 	}
-	_, _ = fmt.Fprintf(w, "%s service starting, data_dir=%s\n", time.Now().Format(time.RFC3339), cfg.DataDir)
+	_, _ = fmt.Fprintf(w, "%s service starting, account=%s data_dir=%s\n", time.Now().Format(time.RFC3339), serviceAccount, cfg.DataDir)
 	return nil
 }

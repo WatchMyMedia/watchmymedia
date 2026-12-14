@@ -3366,6 +3366,10 @@
             "description": "Scaling runs on the GPU, and tone mapping too where the GPU can.",
             "type": "boolean"
           },
+          "hardwareUnreachable": {
+            "description": "The hardware encoder (such as h264_nvenc) the server used before it ran as a Windows service and can't reach as one: converting uses the processor. Absent otherwise.",
+            "type": "string"
+          },
           "hevcEncoder": {
             "examples": [
               "hevc_videotoolbox"
@@ -6626,6 +6630,10 @@
           "path": {
             "description": "The folder on the server.",
             "type": "string"
+          },
+          "share": {
+            "$ref": "#/components/schemas/ShareState",
+            "description": "A \\\\computer\\share folder on a server that runs as a Windows service: the sign-in it uses and why the share couldn't be read the last time it was tried."
           },
           "watch": {
             "$ref": "#/components/schemas/WatchStatus",
@@ -13192,7 +13200,15 @@
       "PathCheck": {
         "additionalProperties": false,
         "properties": {
+          "account": {
+            "description": "The Windows account the server runs as when it is a Windows service (NT SERVICE\\WatchMyMedia): a folder it can't read needs read access for that account. Absent otherwise.",
+            "type": "string"
+          },
           "exists": {
+            "type": "boolean"
+          },
+          "mappedDrive": {
+            "description": "The path is on a drive letter the server doesn't have, as one mapped in someone's own Windows account is to a service: type the \\\\computer\\share path it stands for.",
             "type": "boolean"
           },
           "path": {
@@ -13207,6 +13223,10 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "share": {
+            "$ref": "#/components/schemas/ShareState",
+            "description": "A \\\\computer\\share path on a Windows service: the sign-in the server uses for that computer, and why it couldn't be read."
           },
           "truncated": {
             "description": "The count stopped after the first thousand folders; the folder holds more.",
@@ -17243,6 +17263,34 @@
         ],
         "type": "object"
       },
+      "SaveShareSignInInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "description": "Kept encrypted for the server's Windows account; never sent back or logged.",
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "path": {
+            "description": "A \\\\computer\\share path on the computer to sign in to: the server tries the sign-in on it.",
+            "minLength": 3,
+            "type": "string"
+          },
+          "user": {
+            "description": "A user that computer knows.",
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "user",
+          "password"
+        ],
+        "type": "object"
+      },
       "ScanFailed": {
         "additionalProperties": false,
         "properties": {
@@ -18951,6 +18999,118 @@
         "required": [
           "name",
           "password"
+        ],
+        "type": "object"
+      },
+      "ShareSignIn": {
+        "additionalProperties": false,
+        "properties": {
+          "host": {
+            "description": "The computer or NAS, as typed in its \\\\computer\\share paths.",
+            "type": "string"
+          },
+          "libraries": {
+            "description": "The libraries with a folder on this computer.",
+            "items": {
+              "$ref": "#/components/schemas/LibraryRef"
+            },
+            "type": "array"
+          },
+          "message": {
+            "type": "string"
+          },
+          "problem": {
+            "description": "Why one of its shares couldn't be read the last time it was tried, as ShareState.problem.",
+            "type": "string"
+          },
+          "user": {
+            "description": "The user the server signs in as. The password is never sent back.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "user",
+          "libraries"
+        ],
+        "type": "object"
+      },
+      "ShareSignInResult": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "description": "What happened, in words.",
+            "type": "string"
+          },
+          "ok": {
+            "description": "The computer took the sign-in, and the server keeps it for every share on that computer.",
+            "type": "boolean"
+          },
+          "problem": {
+            "description": "Why it wasn't taken, as ShareState.problem: refused, offline, no-share, conflict or other.",
+            "type": "string"
+          },
+          "signIn": {
+            "$ref": "#/components/schemas/ShareSignIn"
+          }
+        },
+        "required": [
+          "ok",
+          "message"
+        ],
+        "type": "object"
+      },
+      "ShareSignIns": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "description": "The Windows account the service runs as (NT SERVICE\\WatchMyMedia).",
+            "type": "string"
+          },
+          "service": {
+            "description": "The server runs as a Windows service, the only time it keeps sign-ins for network shares.",
+            "type": "boolean"
+          },
+          "signIns": {
+            "items": {
+              "$ref": "#/components/schemas/ShareSignIn"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "service",
+          "signIns"
+        ],
+        "type": "object"
+      },
+      "ShareState": {
+        "additionalProperties": false,
+        "properties": {
+          "host": {
+            "description": "The computer or NAS.",
+            "type": "string"
+          },
+          "message": {
+            "description": "The problem in words.",
+            "type": "string"
+          },
+          "problem": {
+            "description": "Why the share couldn't be read: sign-in (the computer didn't let the server's own account in: give it a sign-in), refused (it refused the sign-in's name or password), offline (it didn't answer), no-share (it has no share of that name) or conflict (Windows is signed in to it as another user). A plain string: ignore values you don't know. Absent when the last attempt worked.",
+            "type": "string"
+          },
+          "share": {
+            "description": "The share's name on it.",
+            "type": "string"
+          },
+          "user": {
+            "description": "The user the server signs in to host as; absent when it keeps no sign-in for it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "share"
         ],
         "type": "object"
       },
@@ -36575,6 +36735,115 @@
         "summary": "Change who may download to watch offline (admin)",
         "tags": [
           "offline"
+        ]
+      }
+    },
+    "/api/settings/share-sign-ins": {
+      "get": {
+        "description": "The NAS or computers a server running as a Windows service signs in to, with the user each sign-in uses and the libraries reading from it. Empty, with service false, on any other server.",
+        "operationId": "listShareSignIns",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareSignIns"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Network sign-ins (admin)",
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "description": "Tries the user and password on the share the path names, and keeps them for every share on that computer when it takes them, in place of the one kept before. A refusal, a computer that doesn't answer and the rest are ok false with a problem (200). 409 when the server isn't a Windows service. Away from trusted networks requires HTTPS and password confirmation (403 confirm-password).",
+        "operationId": "saveShareSignIn",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveShareSignInInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareSignInResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Sign in to a NAS or computer (admin)",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings/share-sign-ins/{host}": {
+      "delete": {
+        "description": "The server stops signing in to the computer, and its folders there can't be read until it has a sign-in again; their titles stay. Away from trusted networks requires HTTPS and password confirmation (403 confirm-password).",
+        "operationId": "removeShareSignIn",
+        "parameters": [
+          {
+            "description": "The computer, as its sign-in names it.",
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "description": "The computer, as its sign-in names it.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Forget a network sign-in (admin)",
+        "tags": [
+          "settings"
         ]
       }
     },

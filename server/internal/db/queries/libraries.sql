@@ -166,3 +166,32 @@ SELECT f.id, f.path, f.height, f.movie_id,
     CAST(COALESCE((SELECT MIN(ef.episode_id) FROM episode_files ef WHERE ef.media_file_id = f.id), 0) AS INTEGER) AS episode_id
 FROM media_files f
 WHERE f.id IN (sqlc.slice(ids));
+
+-- The path prefix replacements below are for a drive letter a Windows
+-- service can't see, replaced by the \\computer\share path it stood for
+-- (internal/library/drivemap.go). The prefix is compared without case, as
+-- Windows does, and only at a folder boundary: old_prefix is the letter
+-- ("Z:") or a folder, and what follows it is nothing or a backslash.
+
+-- name: ReplaceFolderPathPrefix :execrows
+UPDATE library_folders
+SET path = CAST(sqlc.arg(new_prefix) AS TEXT) || substr(path, length(CAST(sqlc.arg(old_prefix) AS TEXT)) + 1)
+WHERE lower(path) = lower(CAST(sqlc.arg(old_prefix) AS TEXT))
+   OR lower(substr(path, 1, length(CAST(sqlc.arg(old_prefix) AS TEXT)) + 1)) = lower(CAST(sqlc.arg(old_prefix) AS TEXT) || '\');
+
+-- name: ReplaceLibraryPathPrefix :execrows
+UPDATE libraries
+SET path = CAST(sqlc.arg(new_prefix) AS TEXT) || substr(path, length(CAST(sqlc.arg(old_prefix) AS TEXT)) + 1)
+WHERE lower(path) = lower(CAST(sqlc.arg(old_prefix) AS TEXT))
+   OR lower(substr(path, 1, length(CAST(sqlc.arg(old_prefix) AS TEXT)) + 1)) = lower(CAST(sqlc.arg(old_prefix) AS TEXT) || '\');
+
+-- name: ReplaceFilePathPrefix :execrows
+UPDATE media_files
+SET path = CAST(sqlc.arg(new_prefix) AS TEXT) || substr(path, length(CAST(sqlc.arg(old_prefix) AS TEXT)) + 1)
+WHERE lower(substr(path, 1, length(CAST(sqlc.arg(old_prefix) AS TEXT)) + 1)) = lower(CAST(sqlc.arg(old_prefix) AS TEXT) || '\');
+
+-- name: ReplaceRecordingPathPrefix :execrows
+UPDATE live_tv_recordings
+SET path = CAST(sqlc.arg(new_prefix) AS TEXT) || substr(path, length(CAST(sqlc.arg(old_prefix) AS TEXT)) + 1)
+WHERE path IS NOT NULL
+  AND lower(substr(path, 1, length(CAST(sqlc.arg(old_prefix) AS TEXT)) + 1)) = lower(CAST(sqlc.arg(old_prefix) AS TEXT) || '\');

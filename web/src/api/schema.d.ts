@@ -4475,6 +4475,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/share-sign-ins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Network sign-ins (admin)
+         * @description The NAS or computers a server running as a Windows service signs in to, with the user each sign-in uses and the libraries reading from it. Empty, with service false, on any other server.
+         */
+        get: operations["listShareSignIns"];
+        /**
+         * Sign in to a NAS or computer (admin)
+         * @description Tries the user and password on the share the path names, and keeps them for every share on that computer when it takes them, in place of the one kept before. A refusal, a computer that doesn't answer and the rest are ok false with a problem (200). 409 when the server isn't a Windows service. Away from trusted networks requires HTTPS and password confirmation (403 confirm-password).
+         */
+        put: operations["saveShareSignIn"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/share-sign-ins/{host}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Forget a network sign-in (admin)
+         * @description The server stops signing in to the computer, and its folders there can't be read until it has a sign-in again; their titles stay. Away from trusted networks requires HTTPS and password confirmation (403 confirm-password).
+         */
+        delete: operations["removeShareSignIn"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/tmdb/test": {
         parameters: {
             query?: never;
@@ -6727,6 +6771,8 @@ export interface components {
             ffmpeg: string;
             /** @description Scaling runs on the GPU, and tone mapping too where the GPU can. */
             gpuFilters: boolean;
+            /** @description The hardware encoder (such as h264_nvenc) the server used before it ran as a Windows service and can't reach as one: converting uses the processor. Absent otherwise. */
+            hardwareUnreachable?: string;
             /** @example hevc_videotoolbox */
             hevcEncoder?: string;
             /** @enum {string} */
@@ -8030,6 +8076,8 @@ export interface components {
             lastScannedAt?: string;
             /** @description The folder on the server. */
             path: string;
+            /** @description A \\computer\share folder on a server that runs as a Windows service: the sign-in it uses and why the share couldn't be read the last time it was tried. */
+            share?: components["schemas"]["ShareState"];
             /** @description How much of this folder the watcher covers. */
             watch?: components["schemas"]["WatchStatus"];
         };
@@ -10714,11 +10762,17 @@ export interface components {
             };
         };
         PathCheck: {
+            /** @description The Windows account the server runs as when it is a Windows service (NT SERVICE\WatchMyMedia): a folder it can't read needs read access for that account. Absent otherwise. */
+            account?: string;
             exists: boolean;
+            /** @description The path is on a drive letter the server doesn't have, as one mapped in someone's own Windows account is to a service: type the \\computer\share path it stands for. */
+            mappedDrive?: boolean;
             path: string;
             readable: boolean;
             /** @description A few entry names, to confirm it is the right folder. */
             sample: string[];
+            /** @description A \\computer\share path on a Windows service: the sign-in the server uses for that computer, and why it couldn't be read. */
+            share?: components["schemas"]["ShareState"];
             /** @description The count stopped after the first thousand folders; the folder holds more. */
             truncated?: boolean;
             /**
@@ -12351,6 +12405,14 @@ export interface components {
              */
             provider: "anthropic" | "openai" | "google";
         };
+        SaveShareSignInInputBody: {
+            /** @description Kept encrypted for the server's Windows account; never sent back or logged. */
+            password: string;
+            /** @description A \\computer\share path on the computer to sign in to: the server tries the sign-in on it. */
+            path: string;
+            /** @description A user that computer knows. */
+            user: string;
+        };
         ScanFailed: {
             error: string;
             /** @description The one of the library's folders that could not be read. The library's other folders are scanned all the same. */
@@ -13062,6 +13124,45 @@ export interface components {
             password: string;
             /** @description The sign-in check's token, required while /auth/status reports a challenge (or a turnstileSiteKey); challengeToken is the same, and takes longer tokens. */
             turnstileToken?: string;
+        };
+        ShareSignIn: {
+            /** @description The computer or NAS, as typed in its \\computer\share paths. */
+            host: string;
+            /** @description The libraries with a folder on this computer. */
+            libraries: components["schemas"]["LibraryRef"][];
+            message?: string;
+            /** @description Why one of its shares couldn't be read the last time it was tried, as ShareState.problem. */
+            problem?: string;
+            /** @description The user the server signs in as. The password is never sent back. */
+            user: string;
+        };
+        ShareSignInResult: {
+            /** @description What happened, in words. */
+            message: string;
+            /** @description The computer took the sign-in, and the server keeps it for every share on that computer. */
+            ok: boolean;
+            /** @description Why it wasn't taken, as ShareState.problem: refused, offline, no-share, conflict or other. */
+            problem?: string;
+            signIn?: components["schemas"]["ShareSignIn"];
+        };
+        ShareSignIns: {
+            /** @description The Windows account the service runs as (NT SERVICE\WatchMyMedia). */
+            account?: string;
+            /** @description The server runs as a Windows service, the only time it keeps sign-ins for network shares. */
+            service: boolean;
+            signIns: components["schemas"]["ShareSignIn"][];
+        };
+        ShareState: {
+            /** @description The computer or NAS. */
+            host: string;
+            /** @description The problem in words. */
+            message?: string;
+            /** @description Why the share couldn't be read: sign-in (the computer didn't let the server's own account in: give it a sign-in), refused (it refused the sign-in's name or password), offline (it didn't answer), no-share (it has no share of that name) or conflict (Windows is signed in to it as another user). A plain string: ignore values you don't know. Absent when the last attempt worked. */
+            problem?: string;
+            /** @description The share's name on it. */
+            share: string;
+            /** @description The user the server signs in to host as; absent when it keeps no sign-in for it. */
+            user?: string;
         };
         Show: {
             backdropPath?: string;
@@ -24072,6 +24173,98 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["OfflineSettings"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listShareSignIns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareSignIns"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    saveShareSignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveShareSignInInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareSignInResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    removeShareSignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The computer, as its sign-in names it. */
+                host: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
