@@ -70,15 +70,17 @@ files.play({ kind: 'trailer', fileId, title })             // from 0, and leaves
 | `positionMs`, `durationMs`, `timelineMs`, `bufferedMs` | File time. `timelineMs` is a growing recording's planned length, else the duration |
 | `stream`, `mode` | The pill's words ("Direct play · 4K HDR · EAC3 5.1", "Auto · 720p") and the server's mode |
 | `audio` | `options` (label, detail, index) and `selected` |
-| `subtitles` | `options` (an image one has `burnIn`), `selected`, `automatic` (the account's settings apply), `online` (OpenSubtitles results, quota, `downloading`), `cues` showing now and `size` (`SUBTITLE_PX` gives pixels) |
+| `subtitles` | `options` (an image one has `burnIn`), `selected`, `automatic` (the account's settings apply), `online` (OpenSubtitles results, quota, `downloading`), `cues` showing now and `size` (`subtitlePx(size, platform.captionScale())` gives pixels, scaled from the TV's own caption size where it gives one) |
 | `quality` | `id`, the `options`, and `autoStep` at Automatic; none above the settings' `qualityCap` |
 | `note` | A passing line: a quality change, a slow connection, a subtitle that failed |
 | `skip` | The Skip button: `label`, and `progress` (0–1) while auto-delay fills |
 | `next` | The Next episode card: `episode`, `heading`, `seconds` left (none when autoplay is off: Play now) |
 | `askStillWatching` | Ask before the next episode |
-| `scrub` | While seeking with the remote: `targetMs`, `step` ("+30 s"), `holding`, `thumbnail` (a box `width` × `height` with CSS `background` fields, and `loaded`) |
+| `scrub` | While seeking with the remote: `targetMs`, `step` ("+30 s"), `holding`, `chapterStart` (a held seek stopped at a chapter's start), `thumbnail` (a box `width` × `height` with CSS `background` fields, and `loaded`) |
+| `hover` | The pointer over the bar (LG's): `targetMs` and its `thumbnail` |
 | `recording` | `now` (still recording), `goToNow`, `starting` (the server isn't ready yet) |
 | `segments`, `upNext` | The decision's segments (the scrubber's bands) and, for a file, its next episode whenever there is one |
+| `chapters` | The file's chapters (API level 45, `chapters.ts`), earliest first; empty for a file with fewer than two |
 | `adminStop` | The server stopped it: an admin's `message`, or `GONE_MESSAGE` for a title that isn't there any more |
 | `error`, `failure`, `exited` | Words for a failure, and its `kind` and HTTP `status` (for the TV's list of playback errors); `exited` when the play ended by itself and the player should close |
 
@@ -86,7 +88,8 @@ Commands: `pause`, `resume`, `togglePause`, `seekTo`, `seekBy`,
 `beginScrub(±1)` on a seek key's first press, `scrubStep(±1)` on its repeats,
 `commitScrub` when it comes up (the seek goes once the remote has been quiet
 400 ms, so a run of quick presses, or of the ±10 s buttons, is one seek),
-`cancelScrub` on Back; `skip`, `playNext`,
+`cancelScrub` on Back (a held seek stops half a second at each chapter's start; a press never does);
+`hoverAt(ms)` while the pointer is over the bar, `hoverAt(undefined)` when it leaves; `skip`, `playNext`,
 `watchCredits`, `keepWatching` (No is `stop`), `goToNow`; `selectAudio(index)`,
 `selectSubtitle(id | undefined)`, `downloadSubtitle(resultId)`,
 `setQuality(id)`; `noteInput()` for any other key; `suspend` and `restore`

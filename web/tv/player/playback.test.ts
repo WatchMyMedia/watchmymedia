@@ -409,6 +409,38 @@ describe('seeking with the remote', () => {
     expect(h.c.snapshot().positionMs).toBe(target + 250)
   })
 
+  it('stops a held seek at a chapter’s start, and letting go there plays from it; a file without chapters runs on', async () => {
+    const h = harness({ decide: () => decision({ chapters: [{ startMs: 0 }, { startMs: 45_000, name: 'Below deck' }, { startMs: 300_000 }] }) })
+    await started(h)
+    expect(h.c.snapshot().chapters).toEqual([{ startMs: 0 }, { startMs: 45_000, name: 'Below deck' }, { startMs: 300_000 }])
+    h.c.beginScrub(1)
+    for (let t = 0; t < 1_000; t += 50) { await vi.advanceTimersByTimeAsync(50); h.c.scrubStep(1) }
+    expect(h.c.snapshot().scrub).toMatchObject({ targetMs: 45_000, chapterStart: true, holding: true })
+    h.c.commitScrub()
+    await vi.advanceTimersByTimeAsync(SEND_AFTER_MS)
+    expect(seeks(h)).toEqual(['seek:45000'])
+
+    const none = harness()
+    await started(none)
+    expect(none.c.snapshot().chapters).toEqual([])
+    none.c.beginScrub(1)
+    for (let t = 0; t < 1_000; t += 50) { await vi.advanceTimersByTimeAsync(50); none.c.scrubStep(1) }
+    expect(none.c.snapshot().scrub).toMatchObject({ targetMs: 60_000, chapterStart: false })
+  })
+
+  it('shows the time and thumbnail under the pointer without seeking, and forgets it for the next file', async () => {
+    const h = harness({ decide: () => decision({ trickplay: { url: '/api/files/1/trickplay/v1/{sheet}.jpg', intervalMs: 10_000, width: 320, height: 180, columns: 10, rows: 10, count: 60, sheets: 1 } }) })
+    await started(h)
+    h.c.hoverAt(123_456.4)
+    expect(h.c.snapshot().hover).toMatchObject({ targetMs: 123_456, thumbnail: { width: 320, height: 180 } })
+    expect(seeks(h)).toEqual([])
+    h.c.hoverAt(undefined)
+    expect(h.c.snapshot().hover).toBeUndefined()
+    h.c.hoverAt(60_000)
+    await h.c.play({ kind: 'file', fileId: 2 }); await h.settle()
+    expect(h.c.snapshot().hover).toBeUndefined()
+  })
+
   it('a short press seeks 10 s, and Back drops the target', async () => {
     const h = harness()
     await started(h)

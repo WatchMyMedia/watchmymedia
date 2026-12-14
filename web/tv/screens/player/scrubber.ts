@@ -1,4 +1,4 @@
-import type { FilePlaybackState, Segment } from '../../player'
+import type { ChapterPlace, FilePlaybackState, Segment } from '../../player'
 
 // The scrubber's geometry, in percent of the track:
 // what has played and is buffered, a seek's target and
@@ -62,4 +62,44 @@ export function scrubberView(p: Progress): ScrubberView {
 /** Forward 10 s and ⏩ can't go past what is written: the play is at a growing recording's edge. */
 export function atRecordingEdge(recording: FilePlaybackState['recording']): boolean {
   return !!recording?.now && !recording.goToNow
+}
+
+/** A mark at each chapter's start (`chapterStops`) that is on the track, as a share of it. */
+export function chapterMarks(stops: readonly number[], timelineMs: number): number[] {
+  return timelineMs > 0 ? stops.filter((ms) => ms < timelineMs).map((ms) => percent(ms, timelineMs)) : []
+}
+
+/** While seeking or pointing: the chapter there, lit across the track, and how much of it has played (a share of its own width). */
+export type ChapterBand = { left: number; width: number; played: number }
+
+export function chapterBand(place: ChapterPlace | undefined, positionMs: number, timelineMs: number): ChapterBand | undefined {
+  if (!place || timelineMs <= 0) return undefined
+  const left = percent(place.startMs, timelineMs)
+  const width = percent(place.endMs, timelineMs) - left
+  if (width <= 0) return undefined
+  const length = place.endMs - place.startMs
+  return { left, width, played: length > 0 ? Math.min(100, Math.max(0, ((positionMs - place.startMs) / length) * 100)) : 0 }
+}
+
+/** The column over the track that carries a chapter's name, the thumbnail and the time, in rem. */
+export const CHAPTER_COLUMN_REM = 30
+
+/**
+ * Where that column goes: centred on the target, kept inside the track,
+ * and its contents to the side it was pushed against, so the thumbnail
+ * stays over the target as far as it can.
+ */
+export function chapterColumn(at: number, trackRem: number, widthRem = CHAPTER_COLUMN_REM): { leftRem: number; align: 'start' | 'center' | 'end' } {
+  const wanted = (trackRem * at) / 100 - widthRem / 2
+  const most = Math.max(0, trackRem - widthRem)
+  if (wanted < 0) return { leftRem: 0, align: 'start' }
+  if (wanted > most) return { leftRem: most, align: 'end' }
+  return { leftRem: wanted, align: 'center' }
+}
+
+/** The time under the pointer at `x` across a track `width` wide: within the file, and within what is written of a growing recording. */
+export function pointedMs(x: number, width: number, timelineMs: number, durationMs: number): number {
+  if (width <= 0 || timelineMs <= 0) return 0
+  const ms = (Math.min(Math.max(x, 0), width) / width) * timelineMs
+  return Math.round(durationMs > 0 ? Math.min(ms, durationMs) : ms)
 }

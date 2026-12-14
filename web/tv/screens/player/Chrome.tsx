@@ -8,7 +8,7 @@ import type { Heading } from './playerSession'
 import { platform } from '../../platform/current'
 import { Icon, Tip, type IconName } from '../../ui/Icon'
 import type { SceneQuestion } from '../../../src/api/ai'
-import { SceneRow, SceneUpHint } from '../ai/Scene'
+import { SceneIcon, SceneUpHint, type ScenePointer } from '../ai/Scene'
 
 // The controls over the video, for files, recordings and trailer files:
 // the title and its line at the top left, the clock at the top right; at
@@ -40,9 +40,15 @@ export type ChromeModel = {
   foot?: string
   seeking: boolean
   scrubberFocused: boolean
-  /** The questions about the scene at the top (API level 44), and whether one has focus. */
+  /**
+   * The questions about the scene at the top (API level 44), folded into
+   * their icon; whether they are out beside it, and whether one of them, or
+   * the icon, has focus.
+   */
   questions?: boolean
+  questionsOut?: boolean
   questionFocused?: boolean
+  iconFocused?: boolean
 }
 
 export type ChromeActions = {
@@ -54,6 +60,10 @@ export type ChromeActions = {
   playNext(): void
   /** A question about the scene: the picture pauses and the answer opens at the side. */
   ask(question: SceneQuestion): void
+  /** OK or a click on the questions' icon: they come out with focus on the first. */
+  openQuestions(): void
+  /** LG's pointer over the icon and its questions. */
+  scenePointer?: ScenePointer
 }
 
 /** The title and the line under it, top left; a recording still recording says so beside it. */
@@ -100,7 +110,8 @@ export function PlayerChrome({ playback, model, actions }: { playback: FilePlayb
     {platform.pointer && <button type="button" className="pl-back tv-pointer-only" aria-label="Back" tabIndex={-1} onClick={actions.back}><Icon name="arrow-left"/><Tip place="below">Back</Tip></button>}
     <TitleBlock heading={model.heading} recordingMs={model.recordingMs}/>
     <WallClock className="pl-clock"/>
-    {model.questions && !model.seeking && <SceneRow focused={!!model.questionFocused} onAsk={actions.ask}/>}
+    {model.questions && !model.seeking && <SceneIcon out={!!model.questionsOut} iconFocused={!!model.iconFocused} questionFocused={!!model.questionFocused}
+      onAsk={actions.ask} onIcon={actions.openQuestions} pointer={actions.scenePointer}/>}
     <section className="pl-foot" aria-label="Playback">
       <ScrubberRow playback={playback} focused={model.scrubberFocused}/>
       {model.seeking ? <SeekHints playback={playback}/> : <>
@@ -116,7 +127,7 @@ export function PlayerChrome({ playback, model, actions }: { playback: FilePlayb
           {model.next && <Control id="next" icon="next" text="Next episode" onPress={actions.playNext}/>}
         </div>
         {model.foot && <p className="pl-footline">{model.foot}</p>}
-        {model.questions && !model.questionFocused && <SceneUpHint/>}
+        {model.questions && !model.questionsOut && <SceneUpHint/>}
       </>}
     </section>
   </>

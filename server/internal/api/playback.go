@@ -213,6 +213,7 @@ func withMediaToken(ctx context.Context, deps Deps) func(*PlaybackOutput, error)
 // the credits start, where the item counts as watched, and the next
 // episode with when to offer it.
 func addMarkers(ctx context.Context, deps Deps, row db.MediaFile, info *probe.MediaInfo, d *playback.Decision) {
+	addChapters(info, d)
 	d.Segments = fileSegments(ctx, deps, row, info)
 	var storyEnd int64
 	d.CreditsMs, storyEnd = playback.CreditsAndStoryEnd(d.Segments, info.DurationMs)
@@ -230,6 +231,19 @@ func addMarkers(ctx context.Context, deps Deps, row db.MediaFile, info *probe.Me
 		}
 		d.UpNextMs = playback.UpNextAt(d.CreditsMs, storyEnd, info.DurationMs)
 	}
+}
+
+// addChapters puts where the file's chapters start on a decision (API
+// level 45), from the stored probe only: a probe stored before chapters
+// were kept has none, and no play reads the file again for them. A
+// recording still being written has none either; its chapters, if it
+// ever had any, aren't known until it ends.
+func addChapters(info *probe.MediaInfo, d *playback.Decision) {
+	d.Chapters = nil
+	if d.Growing != nil || !info.Extended {
+		return
+	}
+	d.Chapters = playback.ChapterMarks(info.Chapters, info.DurationMs)
 }
 
 // upNextFile is the file Up next plays for the next episode: its newest,
@@ -461,6 +475,7 @@ func startFilePlayback(ctx context.Context, deps Deps, in *PlaybackInput) (*Play
 				spec.StartMs = resumeStart(watch)
 			}
 			spec.Keyframes = keyframeFinder(deps, row, info, d)
+			spec.EventMaster = eventMaster(in.Body, info, d, spec)
 		}
 		playback.MarkStart(ctx, "vod_options")
 		s, adaptive := startAdaptiveVOD(ctx, deps, in.Body, info, spec, d.Bitrate)
@@ -490,6 +505,8 @@ func startFilePlayback(ctx context.Context, deps Deps, in *PlaybackInput) (*Play
 		if s.IsVOD() {
 			d.URL = fmt.Sprintf("%s/playback/%s/%s", Prefix, s.ID, playback.VODMaster)
 			d.StartMs = 0
+		} else if s.EventMaster() != nil {
+			d.URL = fmt.Sprintf("%s/playback/%s/%s", Prefix, s.ID, playback.EventMasterName)
 		}
 		d.MimeType = "application/vnd.apple.mpegurl"
 	}
@@ -969,6 +986,21 @@ func serveSegment(deps Deps) http.HandlerFunc {
 		defer done()
 		if s.IsVOD() {
 			serveVOD(w, r, s, name)
+			return
+		}
+		if name == playback.EventMasterName {
+			// An Apple app's master around the event playlist.
+			b := s.EventMaster()
+			if b == nil {
+				http.NotFound(w, r)
+				return
+			}
+			if mt, ok := auth.MediaTokenFromContext(r.Context()); ok {
+				b = tokenizePlaylist(b, mt)
+			}
+			w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
+			w.Header().Set("Cache-Control", "no-store")
+			http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(b))
 			return
 		}
 		path := filepath.Join(s.Dir, name)

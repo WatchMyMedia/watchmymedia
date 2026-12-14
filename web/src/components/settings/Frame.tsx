@@ -398,11 +398,24 @@ export function Choice({ name, type = 'radio', checked, onChange, title, childre
 }
 
 /** A switch that saves at once. */
-export function Switch({ checked, onChange, disabled, label }: { checked: boolean; onChange: (on: boolean) => void; disabled?: boolean; label: string }) {
+export function Switch({ checked, onChange, disabled, label, busy, describedBy, className = '' }: {
+  checked: boolean
+  onChange: (on: boolean) => void
+  disabled?: boolean
+  label: string
+  /** Waiting on the browser or the server: the knob turns in the middle, and the switch can't be pressed. */
+  busy?: boolean
+  describedBy?: string
+  className?: string
+}) {
   return (
-    <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-[26px] w-[46px] shrink-0 items-center rounded-full border transition-colors disabled:opacity-50 motion-reduce:transition-none ${checked ? 'border-accent bg-accent' : 'border-line-2 bg-line'}`}>
-      <span aria-hidden="true" className={`inline-block h-5 w-5 rounded-full bg-neutral-100 shadow transition-transform motion-reduce:transition-none ${checked ? 'translate-x-[22px] bg-black' : 'translate-x-[2px]'}`} />
+    <button type="button" role="switch" aria-checked={checked} aria-label={label} aria-describedby={describedBy} aria-busy={busy || undefined} disabled={disabled || busy} onClick={() => onChange(!checked)}
+      className={`relative inline-flex h-[26px] w-[46px] shrink-0 items-center rounded-full border transition-colors disabled:opacity-50 motion-reduce:transition-none ${checked ? 'border-accent bg-accent' : 'border-line-2 bg-line'} ${className}`}>
+      {busy ? (
+        <span aria-hidden="true" className="inline-block h-5 w-5 translate-x-[12px] animate-spin rounded-full border-2 border-neutral-100 border-t-transparent motion-reduce:animate-none" />
+      ) : (
+        <span aria-hidden="true" className={`inline-block h-5 w-5 rounded-full bg-neutral-100 shadow transition-transform motion-reduce:transition-none ${checked ? 'translate-x-[22px] bg-black' : 'translate-x-[2px]'}`} />
+      )}
     </button>
   )
 }

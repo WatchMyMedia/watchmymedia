@@ -1,5 +1,5 @@
 import type { AIMySwitch, AIStatus, MyAI, ScenePerson, SceneQuestion, TonightRow } from '../../../src/api/ai'
-import { at, otherQuestions, personHow } from '../../../src/lib/ai/scene'
+import { at, otherQuestions, personHow, SCENE_ROW_LABEL } from '../../../src/lib/ai/scene'
 import { keptOutWords, keyTitle, myFailingBanner, myLede, sendsLine } from '../../../src/lib/ai/settings'
 import { aiState, capital, FEATURE_WORDS, isFeature, providerName, type Feature } from '../../../src/lib/ai/words'
 import { tonightNote } from '../../../src/lib/ai/tonight'
@@ -137,9 +137,10 @@ export const TONIGHT_KICKER = 'Tonight · picked for you by AI'
 /** The offer row's heading note. */
 export const TONIGHT_OFFER_NOTE = 'not turned on'
 
-/** The player's hints: under the controls, and under the questions. */
+/** The player's hints: under the controls while the questions are folded, and under them while one has focus. */
 export const SCENE_HINTS = {
-  up: 'Questions about this scene',
+  /** The icon's own name, so the hint and the icon it opens say the same. */
+  up: SCENE_ROW_LABEL,
   ask: 'Ask. The picture pauses while you read.',
   down: 'Back to the controls',
 } as const

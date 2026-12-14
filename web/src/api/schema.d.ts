@@ -5324,6 +5324,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/web-push/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The server's Web Push public key
+         * @description What a browser subscribes with (API level 45). Each push is encrypted to the browser (RFC 8291) and is a JSON object of strings: type (new-episodes; ignore a type you don't know), title (New episode · Severance, or 7 new episodes for several shows), body (S2 E3 · Who Is Alive?, S2 E3 to E5, From S2 E1, or Severance, The Bear and 2 more shows; may be absent), path (the web app's path to open: the earliest new episode, or / for several shows) and tag (new-episodes:<show id>, or new-episodes, so a later push for the same show replaces the earlier notification). A browser gets one push a minute at most, and only for what arrived after it subscribed.
+         */
+        get: operations["getWebPushKey"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/web-push/subscriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The browsers the signed-in person has notifications on in */
+        get: operations["listWebPushSubscriptions"];
+        put?: never;
+        /**
+         * Turn new-episode notifications on in this browser
+         * @description Stores the browser's push subscription, which ends with this sign-in. The push service's address must be https and lead to an address on the internet (422 of problem type push-endpoint otherwise). A browser that subscribes again replaces its subscription. At most 10 browsers a person: past that the reply is 409 of problem type push-limit. Episodes that arrive from now on are sent.
+         */
+        post: operations["addWebPushSubscription"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/web-push/subscriptions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Turn notifications off in a browser
+         * @description Removes one of the signed-in person's subscriptions; one that isn't there is already off.
+         */
+        delete: operations["removeWebPushSubscription"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -6821,6 +6882,15 @@ export interface components {
             current?: string;
             new: string;
         };
+        Chapter: {
+            /** @description The chapter's name, when the file gives it one. Absent when the file names it only by its number or its time (Chapter 03, 00:12:30.000): show a mark without a name. */
+            name?: string;
+            /**
+             * Format: int64
+             * @description Where the chapter starts, in the file's time, as startMs and segments count it.
+             */
+            startMs: number;
+        };
         CheckChallengeInputBody: {
             token: string;
         };
@@ -7008,6 +7078,8 @@ export interface components {
              */
             bitrate?: number;
             burnIn?: components["schemas"]["SubtitleTrack"];
+            /** @description API level 45: where the file's chapters start, earliest first, at most 500, for marks on the scrubber and a name beside the seek thumbnail. Absent when the file has fewer than two chapters, for Live TV and recordings still being written, for files whose stored probe predates chapters being kept, and from older servers. */
+            chapters?: components["schemas"]["Chapter"][] | null;
             /**
              * Format: int64
              * @description Where the final end credits start; 0 when unknown.
@@ -10348,6 +10420,18 @@ export interface components {
             cursor: string;
             /** @description One a show, the show with the newest arrival first; at most 50. */
             shows: components["schemas"]["NewEpisodeGroup"][];
+        };
+        NewWebPushSubscription: {
+            /** @description The push service's https address for this browser. It must lead to an address on the internet. */
+            endpoint: string;
+            /**
+             * Format: int64
+             * @description As toJSON() gives it; not used.
+             */
+            expirationTime?: number | null;
+            keys: components["schemas"]["WebPushSubscriptionKeys"];
+            /** @description A name for the browser; left out, the server names it from its user agent. */
+            label?: string;
         };
         NextEpisode: {
             /** Format: int64 */
@@ -14356,6 +14440,37 @@ export interface components {
             type: string;
             /** @description The person's watchlists, as listWatchlists sends them for this title (with contains): what the picker shows. */
             watchlists: components["schemas"]["Watchlist"][];
+        };
+        WebPushKey: {
+            /** @description The server's VAPID public key in base64url: pass it to pushManager.subscribe as applicationServerKey. Made on first use, and kept; a server restored from a backup makes a new one, and its browsers subscribe again. */
+            publicKey: string;
+        };
+        WebPushSubscription: {
+            /** Format: date-time */
+            createdAt: string;
+            /** @description Made from the sign-in asking: this browser's own. */
+            current: boolean;
+            /** @description What removeWebPushSubscription takes. */
+            id: string;
+            /** @description The browser's name, as it gave it or as its user agent says (Chrome on macOS). */
+            label: string;
+            /**
+             * Format: date-time
+             * @description When a notification last went to it; absent until one has.
+             */
+            lastUsedAt?: string;
+            /** @description The host name of the push service that carries the browser's notifications, such as fcm.googleapis.com. */
+            pushService: string;
+        };
+        WebPushSubscriptionKeys: {
+            /** @description The browser's authentication secret, base64url. */
+            auth: string;
+            /** @description The browser's P-256 public key, base64url. */
+            p256dh: string;
+        };
+        WebPushSubscriptionList: {
+            /** @description Newest first. */
+            subscriptions: components["schemas"]["WebPushSubscription"][];
         };
     };
     responses: never;
@@ -25908,6 +26023,127 @@ export interface operations {
             path: {
                 type: "movie" | "episode";
                 id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getWebPushKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebPushKey"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listWebPushSubscriptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebPushSubscriptionList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    addWebPushSubscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewWebPushSubscription"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebPushSubscription"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    removeWebPushSubscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The subscription's id, from listWebPushSubscriptions or addWebPushSubscription. */
+                id: string;
             };
             cookie?: never;
         };

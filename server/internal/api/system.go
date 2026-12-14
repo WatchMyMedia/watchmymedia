@@ -269,8 +269,15 @@ type HealthOutput struct {
 // recap.changed and tonight.changed. A feature the person can't use is
 // refused with problem type ai-unavailable; a call that failed is in the
 // reply as a failure; and an operation the server declares without doing it
-// yet answers 501 with problem type not-built.
-const APILevel = 44
+// yet answers 501 with problem type not-built. 45: Decision.chapters, where
+// a file's chapters start and their names where the file gives real ones,
+// on a play's decision and a download's, for marks on the scrubber; and
+// Web Push, which the server sends itself, for new episodes of followed
+// shows reaching a browser with no tab open: getWebPushKey (the VAPID
+// public key to subscribe with), and addWebPushSubscription,
+// listWebPushSubscriptions and removeWebPushSubscription for the signed-in
+// person's browsers, with problem types push-endpoint and push-limit.
+const APILevel = 45
 
 // ServerInfo identifies the server to apps before anyone signs in.
 type ServerInfo struct {

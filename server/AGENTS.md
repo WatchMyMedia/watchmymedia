@@ -50,13 +50,14 @@ Under `internal/`:
 | `stallreset` | Resets the connection of a response whose bytes stop reaching the client, read from the kernel's counters (`TCP_INFO` and `SIOCOUTQ` on Linux, `TCP_CONNECTION_INFO` on macOS; nothing on Windows). `internal/api`'s `resetStalledMedia` uses it for file playback's and Live TV's playlists and segments |
 | `ffexec` | Runs every ffmpeg and ffprobe: its own process group, killed with the server, the end of stderr kept |
 | `activity` | Plays now, history and statistics, with hand-written SQL tuned by `make bench` |
-| `auth`, `challenge`, `turnstile`, `recaptcha`, `netguard` | Accounts, device sessions and pairing; sign-in protection, the bot check before a password is tried: `challenge` holds the `Provider` interface, the shared errors, the siteverify client both providers embed (`Verifier`: what is sent, how a reply decides a token, no redirects), and `Gate`, the one place that knows which check is on (at most one: saving one's keys clears the other's in one write), with Google's monthly count (`Meter`); `turnstile` (Cloudflare) and `recaptcha` (Google's v2 checkbox, whose "Over free quota" reply is refused though it says the token passed) configure it with their endpoint, words and codes; the real client address behind trusted proxies (`netguard.ClientIP`), and where admin and setup work |
+| `auth`, `challenge`, `turnstile`, `recaptcha`, `netguard` | Accounts, device sessions and pairing; sign-in protection, the bot check before a password is tried: `challenge` holds the `Provider` interface, the shared errors, the siteverify client both providers embed (`Verifier`: what is sent, how a reply decides a token, no redirects), and `Gate`, the one place that knows which check is on (at most one: saving one's keys clears the other's in one write), with Google's monthly count (`Meter`); `turnstile` (Cloudflare) and `recaptcha` (Google's v2 checkbox, whose "Over free quota" reply is refused though it says the token passed) configure it with their endpoint, words and codes; the real client address behind trusted proxies (`netguard.ClientIP`), and where admin and setup work; and whether an address the server connects out to is on the internet (`netguard.Public`, `DialPublic`), which artwork links and Web Push use |
 | `passkey`, `internal/passkey/passkeytest` | Passkeys: the only package that imports go-webauthn (the site a ceremony belongs to, read from the browser's Origin; the options; the checks on a reply), and a software authenticator for tests. The ceremonies, the "has passkeys" answer per site and the passkey routes are in `auth` (`passkeys.go`) and `api` (`passkeys.go`) |
 | `segments`, `subtitles`, `opensubtitles` | Intro and credits detection; subtitles from files and OpenSubtitles |
 | `sidecars` | The subtitle files beside each video, folder by folder, as the scanner and the folder watcher last saw them; a play start reads them here (`playback.SidecarsFor`) instead of listing the folder |
 | `trickplay` | Seek thumbnails: the background job that makes the JPEG sheets under `<data_dir>/trickplay`, their versions and the sweep, and the I-frame track VOD master playlists offer Apple TV, made from the sheets on first request |
 | `settings`, `config` | Settings kept in the database; `config.yaml` and `WATCHMYMEDIA_*` variables |
 | `sorting` | How titles sort by name: the Leave out The, A and An switch (`Articles`, `Deps.Articles`), what a title sorts as (`Title`), how two are compared (`Key`) and the A–Z bar's letter (`Letter`). The sort titles admins set on movies and shows (`sort_title`, never written by the upserts, so refreshes keep it; folded by library moves) win over the rule: `internal/api/sorting.go`'s `titleOrder`, loaded per request with `loadTitleOrder`, is what every sort by name calls, so a library's grid, its A–Z offsets, collections, lists and the limits' title lists agree; a library's items carry the result as `sortTitle` |
+| `webpush`, `internal/webpush/webpushtest` | Web Push with the standard library alone: the server's VAPID keys (`Keys`, which never print their private half), the payload encryption (RFC 8291, `Encrypt`), the VAPID token (RFC 8292) and sending (`Client.Send`, through `NewHTTPClient`, whose every connection is checked by the address guard), with what each push service answer means (`Outcome`). `webpushtest` is a browser that decrypts and a push service over TLS that checks each push. Subscriptions, the sender's loop and what a push says are in `internal/api/web_push.go` |
 | `discovery`, `events`, `backup`, `updates`, `webui` | mDNS, the in-process event bus behind `/api/events`, backups, update checks, the embedded web app |
 | `ai`, `internal/ai/aitest` | The one place a feature asks a model through. `ai.Gateway` takes the person, the feature and the request (text in; text, or a form filled to a JSON Schema, out; a picture optionally in) and decides whose key the call uses: the person's own when they have one, and then never the server's; otherwise the server's when an admin allows it. It honours the server's switch, the feature's, the person's and the monthly limit, counts the use, and fails with an `*ai.Error` whose `Reason` says why (`ai.ErrOff`, `ErrNoKey`, `ErrKeyRefused`, `ErrLimit`, `ErrProvider` and the rest). `ai.Off` is a server with AI off, which is what the API gets when no Gateway is given. `aitest.Gateway` is the stand-in features are tested with: scripted replies and errors, and a record of every call. The package imports nothing of the server's, so anything may import it |
 | `internal/ai/core`, `internal/ai/keystore`, `internal/ai/provider`, `internal/ai/provider/providertest` | The real Gateway and what stands behind it. `core.Service` decides each call (`resolve`, in the order `ai.Gateway` documents), counts it in `ai_calls`, holds the server key's limit (a calendar month in the server's time zone, each person's share of it, runs counted toward the month and not against a share) and is what Settings reads and changes: the switches, each person's access, the keys' records, use. `keystore` keeps each key as a file under `<data_dir>/ai-keys`, named by an opaque reference that `ai_keys.key_ref` holds; a key in memory is a `keystore.Secret`, which never prints. `provider` is the only code that talks to a provider: Anthropic and OpenAI through their official Go SDKs, Google over its REST API, and another address in OpenAI's format (the server's key only); `catalog.go` holds the models offered, their notes and listed prices. `providertest` is one local server that answers as all four do, with made-up keys; tests of the core and of the API's key routes (`newAIServer` in `internal/api/ai_keys_test.go`) run against it |
@@ -617,6 +618,36 @@ position (`Manager.NoteViewer`). A resume with no start begins 5 s before
 the saved position (`resumePoint` in `internal/api/watch.go`); the saved
 position itself stays exact.
 
+**Masters for the Apple apps.** Apple's player offers English subtitles
+it transcribes from the speech only for a multivariant playlist, never a
+bare media playlist, and transcribes audio as English unless the master's
+AUDIO rendition names another language. It also invents a "CC" option for
+a master that doesn't say `CLOSED-CAPTIONS`. So the iPhone,
+iPad and Apple TV apps get masters that say both
+(`internal/playback/master.go`): VOD masters through
+`VODOptions.DeclaredAudio` and `NoClosedCaptions`, and a `OneVariant`
+around an event session's playlist (`Spec.EventMaster`, served as
+`master.m3u8`) and a Live TV session's (`livetv.MasterName`). Every other
+client gets byte for byte the playlists it had: `TestApplePlaylists` plays
+as each and compares. A file or recording play knows the apps by the
+profile's name (`ios`, `tvos`; `appleProfile`), a Live TV start by the user
+agent the apps send on every API call (`withAppleApp`), since a live
+profile has no name and a cast runs on its sender's sign-in. Only a
+master changes, never the segments, so these fields stay out of the
+rendition contract. A live output that is converted has had its CEA-608
+captions taken out and says `NONE`; one that is copied may carry them and
+says nothing; an adaptive one's playlist is a master already and is left
+alone. On macOS 27.2 the player offers the transcribed option for these
+masters and for French audio offers none; for an event master it gave
+one cue at the start and no more while the picture went on (8 in 30 s
+from the VOD master of the same file, 2026-12-14). It isn't the
+session stopping for a player that reports no position: the session
+prepares more whenever the player fetches near the end of what is made, and
+`TestEventPlayGoesOnForAPlayerThatOnlyFetches` plays to the end that way.
+Nor is it the discontinuity that begins the playlist (ffmpeg's appending
+runs write one) alone: a VOD playlist with one added kept transcribing.
+Check it on a device, with the app reporting its position.
+
 **Where VOD runs meet.** A seekable session's ffmpeg run pauses once it is
 far enough ahead of the player and a new run goes on from there, about
 every minute and a half of a play. A seeked run's first piece doesn't
@@ -761,6 +792,19 @@ accents). Normalise before comparing names or sending them to TMDB, as
 `httpx.Redact`, replies are read with `httpx.ReadLimited` (which fails rather
 than cuts), lookups many callers repeat go through `memo`, and clients that
 send API keys refuse redirects to another host (`apiclient.SameHost`).
+
+**Web Push.** A browser's subscription (`push_subscriptions`) belongs to
+its person and to the sign-in that made it, and goes with it. Its address
+and keys let whoever holds the server's key send to that browser: never
+log, return or store elsewhere the address, only its host
+(`pushHost`), and keep it and the key out of backups (`internal/backup`).
+The sender (`WebPush.Run`) reads each person's new-episodes feed as that
+person, their limits applied (`access.WithViewer`), so a push names nothing
+the feed in the apps wouldn't; it sends off the request path, one push a
+browser a check, and leaves a push service that asked for less or failed
+alone, with every browser behind it, rather than trying again at once.
+huma leaves out of the OpenAPI document a schema no route uses, so what a
+push says is described in `getWebPushKey`'s description.
 
 **Config.** New options go in `internal/config` with a `WATCHMYMEDIA_*`
 variable, and in `deploy/config.example.yaml` with a comment. API keys

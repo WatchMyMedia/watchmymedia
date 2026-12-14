@@ -523,6 +523,25 @@ The Last channel is kept on the TV per server and person
 (`screens/live/lastChannel.ts`), and only a channel that played counts. The player route takes a `PlayRequest`; `nav.play(...)`
 opens it.
 
+A file's chapters (API level 45, the decision's `chapters`) are read once
+per decision by `chaptersOf` in `player/chapters.ts`: a file with fewer
+than two has none, and Live TV and recordings still being written never
+have any, so those bars are as they were. The bar marks each chapter's
+start after the first (`chapterStops`). A press of a seek key always moves
+10 s and never jumps to a chapter. A held key's step stops at the first
+start it would pass (`Scrub.press` in `player/seek.ts`), waits there
+`CHAPTER_STOP_MS` (half a second) with the key still held, and then goes on
+at the pace the hold has reached, the wait counting toward it. The scrub
+state's `chapterStart` says it is at a stop: the step tag reads "Chapter
+start", and letting go, or OK, plays from there as from any target. While
+seeking, the chapter at the target is lit on the bar and its name sits over
+the thumbnail, in a column kept inside the bar (`chapterColumn` in
+`screens/player/scrubber.ts`). On LG, the pointer over the bar shows the
+same at the time under it (`FilePlayback.hoverAt`, the state's `hover`),
+and a click plays from there with no stops; any key clears it. The bar
+takes only the pointer's own click (a click with `detail` 0, as OK makes
+on a focused control, would seek to the start).
+
 ### Voice commands
 
 Samsung's Bixby reaches the app through the platform's `listenForVoice`
@@ -565,6 +584,24 @@ a pick in the player all come first. A show's tracks chosen on another
 device aren't visible to the TV: a decision with no subtitle doesn't say
 why, so the TV's captions can turn one on where that show was turned off
 elsewhere, until the person turns it off here.
+
+`platform.captionScale()` is the TV's own caption size against the app's
+Normal, and `onCaptionScaleChange` says when it moves. LG's is the settings
+service's `captionSize` ("small", "standard" or "large"), subscribed apart
+from `captionEnable` so a TV that lacks one key still gives the other; its
+"standard" is the app's Normal, and "small" and "large" are the app's own
+steps either side (`captionScale` in `platform/lg/webos.ts`). Samsung's
+TvInfo gives only on and off, so its scale is always 1. Subtitles are drawn
+at `subtitlePx(size, scale)` (`player/subtitles.ts`): the person's size
+still picks the step, scaled from the TV's Normal, in the player and in
+both Settings previews (`useCaptionScale` in `app/captionScale.ts`). An
+unknown or missing size is 1, the app's own 48 px. Where Normal follows the
+TV (`platform.followsCaptionSize`, LG's), Subtitle size's row, its Normal
+choice and its note say so (`subtitleSizeWords` in
+`screens/settings/settingsWords.ts`); Samsung's words are unchanged. LG's
+webOS 26 Simulator answers `captionEnable` alone whatever keys are asked,
+so each subscription reads only its own key, and the size is untested
+until a real LG TV.
 
 ### AI features
 
@@ -642,17 +679,27 @@ Where focus goes:
   reason, and the focused pick's words say AI picked it. Its offer takes the
   row's place: Turn on Tonight focused, then Not now; ▲ ▼ move between rows
   as ever.
-- **The player**: with the controls showing, ▲ from the buttons or the bar
-  goes to the three questions at the top (to the one asked last, else the
-  first), ◀ ▶ move along them, and ▼ goes back to the control ▲ left. OK
+- **The player**: the three questions are folded into one icon at the top
+  left, named "Ask about this moment" as the hint under the buttons is. The
+  icon is never a stop for the arrows: with the controls showing, ▲ from
+  the buttons, the bar or Skip brings the questions out and lands on the
+  one asked last, else the first (`openQuestions` in `FilePlayer.tsx`), so
+  each costs the presses the row of three did, as `keys.test.ts` counts.
+  ◀ ▶ move along them in order and stop at either end (`questionBeside`),
+  and ▼ or Return folds them and goes back to the control ▲ left. Focus
+  that moves anywhere else folds them too, and an answer closed by Resume
+  leaves them folded. LG's pointer brings them out by resting on the icon,
+  which widens to its name, and folds them a second after it leaves the
+  group (`POINTER_FOLD_MS`); an arrow pressed on the icon goes to the first
+  question, ▼ folds them. OK
   pauses and opens the answer at the right with Resume focused and the next
   question beside it. When the answer is longer than the panel, its words
   are a stop above Resume: ▲ reaches them, ▲ ▼ move them, and ▼ at their end
   goes back to Resume. Resume, or the remote's Play, plays on and hides the
   controls; Return closes the answer and leaves the picture paused, with
-  focus on the question. While the answer is awaited, Resume keeps focus
-  and Return stops waiting and plays on, as a hint beside Resume says; the
-  answer is kept for that moment if it comes. LG's pointer clicks the questions and the panel's
+  the questions out and focus on the one asked. While the answer is
+  awaited, Resume keeps focus and Return stops waiting and plays on, as a
+  hint beside Resume says; the answer is kept for that moment if it comes. LG's pointer clicks the questions and the panel's
   buttons, and its wheel moves the answer's words.
 
 ### Fakes
@@ -675,7 +722,8 @@ modes. The first registration of a route answers, so the order in
 them behind `import.meta.env.DEV`). A feature adds its routes in its own
 `fakes/<area>.ts` (`server.route('GET', '/api/movies/:id', handler)`) with
 its data, and registers it in `createFakeServer`. Every title and name in
-them is made up, and there are no pictures.
+them is made up, and there are no pictures. Saltmarsh's episodes have
+named chapters and Harbor Lights' unnamed ones, at any API level.
 `?tvapis` (with or without `?fakes`, `fakes/tvApis.ts`) puts a stand-in for
 Samsung's voice API in front of the app, set up before the platform starts:
 `window.__wmmTv.voice(name, ...args)` calls a callback the app set, as

@@ -46,6 +46,12 @@ describe('what the overlay shows', () => {
 
   it('names a movie alone, and nothing before there is a title', () => {
     expect(filmNowPlaying({ heading: 'The Quiet Field', posters: [] })).toEqual({ title: 'The Quiet Field', artwork: [] })
+    expect(filmNowPlaying({ heading: 'The Quiet Field', posters: [], chapters: [] })).toEqual({ title: 'The Quiet Field', artwork: [] })
+    expect(filmNowPlaying({ heading: 'The Quiet Field', posters: [], chapters: [{ title: 'Fog bank', startTime: 1865 }] })).toEqual({
+      title: 'The Quiet Field',
+      artwork: [],
+      chapters: [{ title: 'Fog bank', startTime: 1865 }],
+    })
     expect(filmNowPlaying({ heading: '  ', kicker: 'Harbor Lights', posters: ['/p.jpg'] })).toBeUndefined()
   })
 

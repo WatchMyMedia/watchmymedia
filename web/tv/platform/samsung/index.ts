@@ -63,5 +63,9 @@ export const platform: TvPlatform = {
   },
   profiles: samsungProfiles,
   captionsOn: () => captions.on,
+  // TvInfo gives the Caption setting's on and off, not its size: Normal is the app's own.
+  captionScale: () => 1,
+  onCaptionScaleChange: () => () => {},
+  followsCaptionSize: false,
   listenForVoice(commands) { listenForVoice(commands) },
 }

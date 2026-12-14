@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type PointerEvent } from 'react'
 import { formatDuration } from '../lib/format'
 import { SheetLoader, fetchImage, previewLeft, tileAt, tileBackground, type Trickplay } from '../lib/trickplay'
+import { chapterName, chapterNotches, seekText, type Chapter } from '../lib/play/chapters'
 import type { SegmentMark } from '../lib/play/words'
 
 /** Where the viewer is scrubbing to, in seconds, and whether they are dragging there or only hovering. */
@@ -17,6 +18,8 @@ type Props = {
   controlsShown: boolean
   /** The intro, credits and the like, drawn on the bar with their names over it. */
   marks?: SegmentMark[]
+  /** The file's chapters (API level 45): a notch where each starts, and its name while seeking. */
+  chapters?: readonly Chapter[] | null
   onSeek: (seconds: number) => void
   onPreview: (preview: ScrubPreview | null) => void
 }
@@ -27,10 +30,12 @@ const clock = (seconds: number) => formatDuration(seconds * 1000) || '0:00'
  * The player's seek bar: a click or a drag seeks,
  * and while the pointer hovers or drags, the seek thumbnail for that time
  * sits above it with the time under it, kept within the bar.
- * Without thumbnails the time shows alone. The
- * picture is decorative; the slider says the time.
+ * Without thumbnails the time shows alone. A file's chapters put a dark
+ * notch where each after the first starts, and a named chapter's name
+ * between the thumbnail and the time. The picture is decorative; the
+ * slider says the time, and the chapter's name when it has one.
  */
-export function Scrubber({ time, duration, bufferedEnd, available, trickplay, controlsShown, marks = [], onSeek, onPreview }: Props) {
+export function Scrubber({ time, duration, bufferedEnd, available, trickplay, controlsShown, marks = [], chapters, onSeek, onPreview }: Props) {
   const barRef = useRef<HTMLDivElement>(null)
   const previewRef = useRef<HTMLDivElement>(null)
   const dragging = useRef(false)
@@ -48,6 +53,8 @@ export function Scrubber({ time, duration, bufferedEnd, available, trickplay, co
 
   const at = point ? point.fraction * duration : 0
   const tile = trickplay && point ? tileAt(trickplay, at * 1000) : null
+  const notches = useMemo(() => chapterNotches(chapters, duration), [chapters, duration])
+  const pointName = point ? chapterName(chapters, at) : undefined
 
   // The preview follows the pointer: placed after layout, once its width is known.
   useLayoutEffect(() => {
@@ -79,6 +86,7 @@ export function Scrubber({ time, duration, bufferedEnd, available, trickplay, co
   }
 
   const played = point?.dragging ? point.fraction * 100 : duration ? (time / duration) * 100 : 0
+  const said = point?.dragging ? at : time
   const buffered = duration ? (bufferedEnd / duration) * 100 : 0
 
   return (
@@ -89,8 +97,8 @@ export function Scrubber({ time, duration, bufferedEnd, available, trickplay, co
       aria-label="Seek"
       aria-valuemin={0}
       aria-valuemax={Math.round(limit)}
-      aria-valuenow={Math.round(Math.min(limit, point?.dragging ? at : time))}
-      aria-valuetext={`${clock(point?.dragging ? at : time)} of ${clock(duration)}`}
+      aria-valuenow={Math.round(Math.min(limit, said))}
+      aria-valuetext={seekText(clock(said), clock(duration), chapterName(chapters, said))}
       // A growing recording's slider also answers Up, Down, Home and End, within
       // what is written. Left and Right stay with the player's own keys, as for
       // any file, and the key goes on to the player, which keeps the controls up.
@@ -136,6 +144,9 @@ export function Scrubber({ time, duration, bufferedEnd, available, trickplay, co
           <span key={m.id} role="img" aria-label={m.spoken} className="absolute inset-y-0 bg-blue-300/90 first:rounded-l" style={{ left: `${m.left}%`, width: `${m.width}%` }} />
         ))}
         <div className="absolute inset-y-0 left-0 rounded bg-accent" style={{ width: `${played}%` }} />
+        {notches.map((n) => (
+          <span key={n.id} aria-hidden="true" className="absolute -top-0.5 -ml-[1.5px] h-2.5 w-[3px] bg-black" style={{ left: `${n.left}%` }} />
+        ))}
         {!point &&
           marks.map((m) => (
             <span
@@ -148,7 +159,8 @@ export function Scrubber({ time, duration, bufferedEnd, available, trickplay, co
             </span>
           ))}
         {point && !point.dragging && <div className="absolute -inset-y-1 -ml-px w-0.5 rounded-sm bg-white" style={{ left: `${point.fraction * 100}%` }} />}
-        <div className={`absolute top-1/2 -ml-[7px] -mt-[7px] size-[14px] rounded-full bg-accent ring-4 ring-accent/30 transition-opacity ${point || controlsShown ? 'opacity-100' : 'opacity-0'}`} style={{ left: `${played}%` }} />
+        {/* At phone width the knob grows under a finger dragging it. */}
+        <div className={`absolute top-1/2 -ml-[7px] -mt-[7px] size-[14px] rounded-full bg-accent ring-4 ring-accent/30 transition-opacity ${point?.dragging ? 'max-sm:-ml-2.5 max-sm:-mt-2.5 max-sm:size-5' : ''} ${point || controlsShown ? 'opacity-100' : 'opacity-0'}`} style={{ left: `${played}%` }} />
         {point && (
           <div ref={previewRef} className="pointer-events-none absolute bottom-5 left-0 flex flex-col items-center gap-1.5" aria-hidden="true">
             {trickplay && tile && (
@@ -158,6 +170,9 @@ export function Scrubber({ time, duration, bufferedEnd, available, trickplay, co
                   style={{ aspectRatio: `${trickplay.width} / ${trickplay.height}`, ...(loader?.loaded(tile.sheet) ? tileBackground(trickplay, tile) : {}) }}
                 />
               </div>
+            )}
+            {pointName && (
+              <span className="block max-w-44 truncate rounded-md bg-black/70 px-2 text-[13px] leading-5 font-semibold text-neutral-100 sm:max-w-64 sm:px-[9px] sm:text-[13.5px]">{pointName}</span>
             )}
             <span className="flex h-6 items-center rounded-md bg-black/70 px-2 text-[13px] font-bold tabular-nums text-neutral-100">{clock(at)}</span>
           </div>

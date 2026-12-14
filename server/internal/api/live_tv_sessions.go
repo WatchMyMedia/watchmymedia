@@ -78,6 +78,54 @@ func LiveSignIn(authSvc *auth.Service) func(context.Context, string) (livetv.Own
 		return liveOwner(u), nil
 	}
 }
+
+// appleAppKey marks a request from the iPhone, iPad or Apple TV app
+// (withAppleApp).
+type appleAppKey struct{}
+
+// withAppleApp notes on the operation's context whether the iPhone, iPad
+// or Apple TV app asks, by the user agent every release of them sends on
+// its API calls ("WatchMyMedia/1.9 (ios; iOS 27.2)", "(tvos; …)"). A Live
+// TV start carries no profile name to tell them by, and a cast's carries
+// its sender's sign-in, so the sign-in's platform can't say either; the
+// Cast receiver sends its own user agent.
+func withAppleApp(op huma.Operation) huma.Operation {
+	op.Middlewares = append(op.Middlewares, func(ctx huma.Context, next func(huma.Context)) {
+		next(huma.WithValue(ctx, appleAppKey{}, appleUserAgent(ctx.Header("User-Agent"))))
+	})
+	return op
+}
+
+func appleUserAgent(ua string) bool {
+	return strings.HasPrefix(ua, "WatchMyMedia/") && (strings.Contains(ua, " (ios;") || strings.Contains(ua, " (tvos;"))
+}
+
+// liveForClient gives the Apple apps the master around each live playlist
+// (livetv.MasterName), so that their player offers the subtitles it makes
+// from the speech; every other client gets the session as it is. An
+// adaptive output's playlist is a master already.
+func liveForClient(ctx context.Context, v livetv.SessionView) livetv.SessionView {
+	if apple, _ := ctx.Value(appleAppKey{}).(bool); !apple {
+		return v
+	}
+	if v.Adaptive == nil {
+		v.URL = liveMasterURL(v.URL)
+	}
+	if v.Directive != nil && v.Directive.Adaptive == nil {
+		d := *v.Directive
+		d.URL = liveMasterURL(d.URL)
+		v.Directive = &d
+	}
+	return v
+}
+
+func liveMasterURL(u string) string {
+	if base, ok := strings.CutSuffix(u, "/hls/live.m3u8"); ok {
+		return base + "/hls/" + livetv.MasterName
+	}
+	return u
+}
+
 func registerLiveTVSessions(h huma.API, r chi.Router, deps Deps) {
 	op := func(id, method, path, summary string) huma.Operation {
 		return huma.Operation{OperationID: id, Method: method, Path: Prefix + path, Summary: summary, Tags: []string{"live-tv"}}
@@ -92,7 +140,7 @@ func registerLiveTVSessions(h huma.API, r chi.Router, deps Deps) {
 		}
 		return liveOwner(u), nil
 	}
-	huma.Register(h, op("startLiveTV", "POST", "/live-tv/sessions", "Start a channel at the live edge"), func(ctx context.Context, in *LiveTVStartInput) (*LiveTVSessionOutput, error) {
+	huma.Register(h, withAppleApp(op("startLiveTV", "POST", "/live-tv/sessions", "Start a channel at the live edge")), func(ctx context.Context, in *LiveTVStartInput) (*LiveTVSessionOutput, error) {
 		owner, err := viewer(ctx)
 		if err != nil {
 			return nil, err
@@ -119,9 +167,9 @@ func registerLiveTVSessions(h huma.API, r chi.Router, deps Deps) {
 		v, err := deps.LiveSessions.StartReplacing(ctx, owner, in.Body.Replaces, in.Body.RequestID, startOne)
 		u, _ := currentUser(ctx)
 		takeoverCanCancel(ctx, deps.Recordings, u, &v)
-		return &LiveTVSessionOutput{Body: v}, liveError(err)
+		return &LiveTVSessionOutput{Body: liveForClient(ctx, v)}, liveError(err)
 	})
-	huma.Register(h, op("getLiveTVSession", "GET", "/live-tv/sessions/{id}", "Read the state of this sign-in's live session"), func(ctx context.Context, in *LiveTVSessionStatusInput) (*LiveTVSessionOutput, error) {
+	huma.Register(h, withAppleApp(op("getLiveTVSession", "GET", "/live-tv/sessions/{id}", "Read the state of this sign-in's live session")), func(ctx context.Context, in *LiveTVSessionStatusInput) (*LiveTVSessionOutput, error) {
 		owner, err := viewer(ctx)
 		if err != nil {
 			return nil, err
@@ -129,9 +177,9 @@ func registerLiveTVSessions(h huma.API, r chi.Router, deps Deps) {
 		v, err := deps.LiveSessions.StatusWait(ctx, owner, in.ID, time.Duration(min(in.WaitMs, livetv.MaxStatusWait.Milliseconds()))*time.Millisecond)
 		u, _ := currentUser(ctx)
 		takeoverCanCancel(ctx, deps.Recordings, u, &v)
-		return &LiveTVSessionOutput{Body: v}, liveError(err)
+		return &LiveTVSessionOutput{Body: liveForClient(ctx, v)}, liveError(err)
 	})
-	huma.Register(h, op("heartbeatLiveTV", "PUT", "/live-tv/sessions/{id}", "Keep a live session while playing or briefly paused"), func(ctx context.Context, in *LiveTVHeartbeatInput) (*LiveTVSessionOutput, error) {
+	huma.Register(h, withAppleApp(op("heartbeatLiveTV", "PUT", "/live-tv/sessions/{id}", "Keep a live session while playing or briefly paused")), func(ctx context.Context, in *LiveTVHeartbeatInput) (*LiveTVSessionOutput, error) {
 		owner, err := viewer(ctx)
 		if err != nil {
 			return nil, err
@@ -148,7 +196,7 @@ func registerLiveTVSessions(h huma.API, r chi.Router, deps Deps) {
 				SwitchFailedGeneration: in.Body.SwitchFailedGeneration, ServerPaced: paced, Remote: remoteUpload(ctx)})
 		u, _ := currentUser(ctx)
 		takeoverCanCancel(ctx, deps.Recordings, u, &v)
-		return &LiveTVSessionOutput{Body: v}, liveError(err)
+		return &LiveTVSessionOutput{Body: liveForClient(ctx, v)}, liveError(err)
 	})
 	huma.Register(h, op("stopLiveTV", "DELETE", "/live-tv/sessions/{id}", "Release this sign-in's tuner and encoder before returning"), func(ctx context.Context, in *LiveTVIDInput) (*struct{}, error) {
 		owner, err := viewer(ctx)

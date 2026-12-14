@@ -70,6 +70,17 @@ export type TvPlatform = {
    */
   captionsOn(): boolean | undefined
   /**
+   * The TV's own caption size against the app's Normal, kept current: 1
+   * where the TV doesn't say (Samsung's TvInfo gives only on and off, the
+   * preview). The app's Normal subtitles are drawn at this size and its
+   * other sizes scale from it; the person's own size still picks the step.
+   */
+  captionScale(): number
+  /** Calls `listener` when captionScale changes; returns the call that stops it. */
+  onCaptionScaleChange(listener: () => void): () => void
+  /** Whether Normal follows the TV's caption size, so Settings says so beside it (LG's). */
+  followsCaptionSize: boolean
+  /**
    * Answers the TV's voice commands (Samsung's Bixby) through `commands`,
    * from now on. A no-op on a TV without them and in the preview.
    */

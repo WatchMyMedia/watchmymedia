@@ -60,6 +60,14 @@ const (
 	// are used up.
 	signInCheckOverQuotaType = problemBase + "sign-in-check-over-quota"
 
+	// pushEndpointType: 422, the browser's push service address can't be
+	// used: not https, too long, or leading somewhere that isn't on the
+	// internet (this machine, the home network).
+	pushEndpointType = problemBase + "push-endpoint"
+	// pushLimitType: 409, the person has notifications on in as many
+	// browsers as they may; turn them off in one first.
+	pushLimitType = problemBase + "push-limit"
+
 	// aiUnavailableType: 403, the AI feature asked for isn't available to
 	// this person (AI off, the feature off, no access, no key, a model
 	// that can't do it): read getAI again and leave its entry point out.

@@ -3142,6 +3142,33 @@ extension Components {
                 case new
             }
         }
+        /// - Remark: Generated from `#/components/schemas/Chapter`.
+        public struct Chapter: Codable, Hashable, Sendable {
+            /// The chapter's name, when the file gives it one. Absent when the file names it only by its number or its time (Chapter 03, 00:12:30.000): show a mark without a name.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Chapter/name`.
+            public var name: Swift.String?
+            /// Where the chapter starts, in the file's time, as startMs and segments count it.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Chapter/startMs`.
+            public var startMs: Swift.Int64
+            /// Creates a new `Chapter`.
+            ///
+            /// - Parameters:
+            ///   - name: The chapter's name, when the file gives it one. Absent when the file names it only by its number or its time (Chapter 03, 00:12:30.000): show a mark without a name.
+            ///   - startMs: Where the chapter starts, in the file's time, as startMs and segments count it.
+            public init(
+                name: Swift.String? = nil,
+                startMs: Swift.Int64
+            ) {
+                self.name = name
+                self.startMs = startMs
+            }
+            public enum CodingKeys: String, CodingKey {
+                case name
+                case startMs
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/ClaimPairingInputBody`.
         public struct ClaimPairingInputBody: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/ClaimPairingInputBody/secret`.
@@ -3691,6 +3718,10 @@ extension Components {
             public var bitrate: Swift.Int64?
             /// - Remark: Generated from `#/components/schemas/Decision/burnIn`.
             public var burnIn: Components.Schemas.SubtitleTrack?
+            /// API level 45: where the file's chapters start, earliest first, at most 500, for marks on the scrubber and a name beside the seek thumbnail. Absent when the file has fewer than two chapters, for Live TV and recordings still being written, for files whose stored probe predates chapters being kept, and from older servers.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Decision/chapters`.
+            public var chapters: [Components.Schemas.Chapter]?
             /// Where the final end credits start; 0 when unknown.
             ///
             /// - Remark: Generated from `#/components/schemas/Decision/creditsMs`.
@@ -3893,6 +3924,7 @@ extension Components {
             ///   - auto: Set when the request asked for quality auto: the step the server picked.
             ///   - bitrate: About how many bits per second the stream needs: the file's average when its video is copied, else the video encoder's cap plus the audio; 0 when unknown.
             ///   - burnIn:
+            ///   - chapters: API level 45: where the file's chapters start, earliest first, at most 500, for marks on the scrubber and a name beside the seek thumbnail. Absent when the file has fewer than two chapters, for Live TV and recordings still being written, for files whose stored probe predates chapters being kept, and from older servers.
             ///   - creditsMs: Where the final end credits start; 0 when unknown.
             ///   - durationMs:
             ///   - growing: A recording still being written. Use event playback and extend the recorded duration from the clock, up to endsAt (API level 19).
@@ -3922,6 +3954,7 @@ extension Components {
                 auto: Components.Schemas.AutoChoice? = nil,
                 bitrate: Swift.Int64? = nil,
                 burnIn: Components.Schemas.SubtitleTrack? = nil,
+                chapters: [Components.Schemas.Chapter]? = nil,
                 creditsMs: Swift.Int64,
                 durationMs: Swift.Int64,
                 growing: Components.Schemas.Growing? = nil,
@@ -3951,6 +3984,7 @@ extension Components {
                 self.auto = auto
                 self.bitrate = bitrate
                 self.burnIn = burnIn
+                self.chapters = chapters
                 self.creditsMs = creditsMs
                 self.durationMs = durationMs
                 self.growing = growing
@@ -3981,6 +4015,7 @@ extension Components {
                 case auto
                 case bitrate
                 case burnIn
+                case chapters
                 case creditsMs
                 case durationMs
                 case growing

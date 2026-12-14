@@ -21,6 +21,12 @@ export const SETTLE_TIMEOUT_MS = 2_500
  * encoder again: three quick presses back are one seek 30 s back, not three.
  */
 export const SEND_AFTER_MS = 400
+/**
+ * A held seek that reaches a chapter's start waits there this long, still
+ * held, so letting go can play from it. The wait counts toward the hold, so
+ * the steps after it are as big as they would have been.
+ */
+export const CHAPTER_STOP_MS = 500
 
 export class SeekAccelerator {
   private heldSince?: number
@@ -42,7 +48,21 @@ export class SeekAccelerator {
   release() { this.heldSince = undefined }
 }
 
-export type ScrubView = { targetMs: number; stepMs: number; holding: boolean }
+export type ScrubView = {
+  targetMs: number; stepMs: number; holding: boolean
+  /** A held seek stopped the target at a chapter's start, and it is there still. */
+  chapterStart: boolean
+}
+
+/**
+ * The first chapter start a held step from `from` to `to` passes or lands
+ * on, in the step's direction; undefined when it passes none.
+ */
+export function crossedStop(stops: readonly number[], from: number, to: number, direction: 1 | -1): number | undefined {
+  if (direction > 0) return stops.find((s) => s > from && s <= to)
+  for (let i = stops.length - 1; i >= 0; i--) if (stops[i] < from && stops[i] >= to) return stops[i]
+  return undefined
+}
 
 /** The scrubber's target while the viewer seeks with the remote. */
 export class Scrub {
@@ -52,17 +72,35 @@ export class Scrub {
   /** Released, and not sent yet. */
   private unsent = false
   private releasedAt = 0
+  private stoppedUntil = 0
+  private atChapter = false
   private readonly accelerator = new SeekAccelerator()
 
-  /** A press (repeat false) or a held key's repeat; from the target still shown, else the position. */
-  press(direction: 1 | -1, positionMs: number, durationMs: number, now: number, repeat: boolean) {
-    const step = this.accelerator.step(now, repeat && this.holding)
+  /**
+   * A press (repeat false) or a held key's repeat; from the target still
+   * shown, else the position. A press always moves 10 s. A held step that
+   * would pass one of `stops` (the chapters' starts) stops there instead,
+   * and the repeats wait CHAPTER_STOP_MS before it goes on.
+   */
+  press(direction: 1 | -1, positionMs: number, durationMs: number, now: number, repeat: boolean, stops: readonly number[] = []) {
+    const held = repeat && this.holding
+    this.holding = true
+    this.unsent = false
+    if (held && now < this.stoppedUntil) return
+    if (!held) this.stoppedUntil = 0
+    const step = this.accelerator.step(now, held)
+    if (!step && this.target !== undefined) return
     if (step) this.step = step * direction
     const from = this.target ?? positionMs
     const max = durationMs > 0 ? durationMs : Number.MAX_SAFE_INTEGER
-    this.target = Math.min(Math.max(from + step * direction, 0), max)
-    this.holding = true
-    this.unsent = false
+    let to = Math.min(Math.max(from + step * direction, 0), max)
+    const stop = held ? crossedStop(stops, from, to, direction) : undefined
+    if (stop !== undefined) {
+      to = stop
+      this.stoppedUntil = now + CHAPTER_STOP_MS
+    }
+    this.atChapter = stop !== undefined
+    this.target = to
   }
 
   /** The key came up: true when there is a target to send once the remote has been quiet SEND_AFTER_MS. */
@@ -95,10 +133,12 @@ export class Scrub {
     this.holding = false
     this.unsent = false
     this.step = 0
+    this.stoppedUntil = 0
+    this.atChapter = false
   }
 
   view(): ScrubView | undefined {
-    return this.target === undefined ? undefined : { targetMs: this.target, stepMs: this.step, holding: this.holding }
+    return this.target === undefined ? undefined : { targetMs: this.target, stepMs: this.step, holding: this.holding, chapterStart: this.atChapter }
   }
 }
 

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -62,6 +63,12 @@ func vodOptions(ctx context.Context, deps Deps, row db.MediaFile, info *probe.Me
 		if a.Index == d.Audio.Index {
 			audioLanguage = a.Language
 		}
+	}
+	if appleProfile(req.Profile) {
+		if d.Audio.Codec != "" {
+			o.DeclaredAudio = audioTag(audioLanguage)
+		}
+		o.NoClosedCaptions = !mayCarryCaptions(info, d)
 	}
 	for _, t := range renditionSubtitles(d, audioLanguage, subtitleRenditionLimit(req.Profile)) {
 		o.Subtitles = append(o.Subtitles, playback.VODSubtitle{ID: t.ID, Name: subtitleName(t), Language: bcp47(t.Language), Forced: t.Forced, Default: t.Default})
@@ -221,6 +228,59 @@ func subtitleName(t playback.SubtitleTrack) string {
 		name += " (forced)"
 	}
 	return name
+}
+
+// appleProfile is the iPhone, iPad and Apple TV apps' profile. Their
+// players make subtitles from English speech when the master says what
+// the audio's language is (playback/master.go), so their masters say it;
+// every other client, Safari's own player included (web-native), keeps
+// the playlists it had. The profile's name says which app asks, where the
+// user agent could not: Safari's native player is AppleCoreMedia too, and
+// a cast carries its sender's sign-in.
+func appleProfile(p playback.Profile) bool {
+	return p.Name == "ios" || p.Name == "tvos"
+}
+
+// eventMaster is the master an Apple app's event play is given around its
+// playlist, so that its player offers the subtitles it makes from the
+// speech (playback/master.go); nil for every other client, which plays the
+// event playlist itself as before.
+func eventMaster(req playback.Request, info *probe.MediaInfo, d playback.Decision, spec playback.Spec) *playback.OneVariant {
+	if !appleProfile(req.Profile) {
+		return nil
+	}
+	lang := ""
+	for _, a := range info.Audio {
+		if a.Index == d.Audio.Index {
+			lang = a.Language
+		}
+	}
+	return &playback.OneVariant{
+		Media: playback.PlaylistName, Bandwidth: vodBandwidth(info, d, req.Profile), Codecs: playback.HLSCodecs(info, d),
+		Width: spec.Video.Width, Height: spec.Video.Height,
+		Audio: d.Audio.Codec != "", AudioLanguage: audioTag(lang), NoClosedCaptions: !mayCarryCaptions(info, d),
+	}
+}
+
+// mayCarryCaptions is video copied from an MPEG-TS file, as Live TV's
+// recordings are: a broadcast's CEA-608 captions may ride in it, which
+// players find when the master doesn't say there are none. Other files'
+// video rarely carries any, and converted video none that the master
+// promises.
+func mayCarryCaptions(info *probe.MediaInfo, d playback.Decision) bool {
+	return d.Video.Copy && info.Container == "mpegts"
+}
+
+// audioTag is the BCP 47 tag a master declares for the audio: bcp47's when
+// it knows the code, the code itself when it is one of ISO 639's (a
+// language bcp47 doesn't map is still not English), and undetermined when
+// the file names none.
+func audioTag(lang string) string {
+	lang = strings.ToLower(strings.TrimSpace(lang))
+	if (len(lang) != 2 && len(lang) != 3) || strings.Trim(lang, "abcdefghijklmnopqrstuvwxyz") != "" {
+		return playback.UndeterminedLanguage
+	}
+	return cmp.Or(bcp47(lang), lang)
 }
 
 // bcp47 turns ffprobe's ISO 639-2 language codes into the BCP 47 tags HLS

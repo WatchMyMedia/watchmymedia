@@ -32,6 +32,8 @@ describe('settingsSearchGroups', () => {
     expect(ids(without('sound'))).not.toContain('subtitle-size')
     expect(ids(without('reminders'))).not.toContain('reminders')
     expect(ids(without('passkeys'))).not.toContain('passkeys')
+    expect(ids(without('push'))).not.toContain('new-episodes-closed')
+    expect(ids(everything)).toContain('new-episodes-closed')
   })
 
   it('names each setting once on its tab', () => {

@@ -1,7 +1,7 @@
 # Playback and transcoding
 
 How the server decides to play a file as it is or convert it, and the settings for
-transcoding, GPUs, HDR, quality, skipping intros, seek thumbnails, trailers and subtitles.
+transcoding, GPUs, HDR, quality, skipping intros, seek thumbnails, chapters, trailers and subtitles.
 For choosing languages in the apps, see
 [the guide](https://watchmy.media/guide/languages).
 
@@ -283,6 +283,19 @@ playlist: the server encodes a file's thumbnails into a small H.264 track the fi
 play of it asks (a tenth of a second for a 2-hour film; about as much again on disk, beside the
 sheets), on servers whose ffmpeg has libx264.
 
+The server also tells the players where a file's chapters start, so they can mark them on the
+seek bar, and names a chapter where the file gives it a real name: "Chapter 3" or a bare
+timestamp is left unnamed. A file with fewer than two chapters has none, nor do Live TV and
+recordings still being made, nor files the server read before it kept chapters, until they are
+read again. Players get the list from this release's servers on; which ones show it comes with
+their own releases.
+
+The web player, which comes with the server, shows them from this release: a dark notch on the
+seek bar where each chapter after the first starts and, while the pointer hovers over or drags
+the bar, the chapter's name between the seek thumbnail and the time. A screen reader hears the
+name with the time. Unnamed chapters get their notches alone. Browsers that list chapters in
+their own media controls, as Chrome does, are given the named ones.
+
 ## Trailers
 
 The server keeps up to three trailers for each movie from TMDB, which lists YouTube videos, not files: they come with a movie's details
@@ -337,6 +350,15 @@ person's too, and each app draws its subtitles at it; subtitles drawn with their
 (ASS) and those burned into the picture keep theirs. The browser and the Cast receiver draw
 text subtitles themselves, sized against the picture; Safari's own full screen on an iPhone,
 and picture in picture, show the browser's subtitles instead, without the size or timing.
+
+On iPhone, iPad and Apple TV, Apple's player can make English subtitles from what is said. It
+does so only from a playlist that lists the stream's variants, and takes audio whose language
+that playlist doesn't name for English. So the playlists the server gives those apps, for
+files, recordings and live channels, always list their variant, name the audio's language
+(French audio then gets no English transcript) and say that the video carries no closed
+captions unless it may, so that the player lists no empty CC track. A channel's language isn't
+known, and its picture keeps the broadcast's own captions when the server copies it rather
+than converting it. Other players get the playlists they always had.
 
 Subtitle timing, in the player's Audio & subtitles, moves a track's subtitles earlier or later
 for a file whose subtitles are out of step, in steps of 0.1 s and up to a minute either way. It
