@@ -7,7 +7,8 @@ import { skipModeOf } from '../../../src/lib/youSettings'
 import { setLocalSettings, useLocalSettings } from '../../app/localSettings'
 import { useSession } from '../../app/hooks'
 import { from35 } from '../../session/features'
-import { qualitiesWithin, SUBTITLE_PX } from '../../player'
+import { qualitiesWithin, subtitlePx } from '../../player'
+import { useCaptionScale } from '../../app/captionScale'
 import { setDefaultQuality, useDefaultQuality, useQualityCap } from './defaultQuality'
 import { TV_PREVIEW_LINE } from './SoundAndSize'
 import { AccountNotLoaded, ChoicePanel } from './Panels'
@@ -36,6 +37,7 @@ export function PlaybackPane({ first }: PaneProps) {
   // Nothing above the person's highest quality, when an admin has limited it.
   const choices = qualitiesWithin(qualitiesFor(apiLevel), useQualityCap())
   const { subtitleSize } = useLocalSettings()
+  const scale = useCaptionScale()
   const prefs = useQuery(preferencesQuery)
   const capabilities = useQuery(liveTVCapabilitiesQuery)
   const saves = usePreferenceSaves()
@@ -73,7 +75,7 @@ export function PlaybackPane({ first }: PaneProps) {
     {panel?.kind === 'size' && <ChoicePanel idPrefix="choice/size" title="Subtitle size" context="Playback · on this TV" onClose={close} keepOpen
       choices={SUBTITLE_SIZES.map((s) => ({ value: s.id, label: s.label }))} value={subtitleSize} onChoose={(v) => setLocalSettings({ subtitleSize: v })}>
       <p className="settings-heading settings-heading--pane">Preview</p>
-      <div className="settings-preview" aria-hidden="true"><p><span style={{ fontSize: `${SUBTITLE_PX[subtitleSize] / 16}rem` }}>{TV_PREVIEW_LINE}</span></p></div>
+      <div className="settings-preview" aria-hidden="true"><p><span style={{ fontSize: `${subtitlePx(subtitleSize, scale) / 16}rem` }}>{TV_PREVIEW_LINE}</span></p></div>
     </ChoicePanel>}
     {panel?.kind === 'skip' && p && (() => {
       const row = SKIP_ROWS.find((r) => r.kind === panel.part)!

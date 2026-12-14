@@ -124,6 +124,7 @@ private struct ShowPageView: View {
             }
         }
         .task { await model.run() }
+        .indexesInSpotlight(model.show.map(SpotlightSource.show))
         // The recap as it stands (nothing is made), then its changes; Recap turned on reads it then.
         .task(id: ai.has(.recap)) { await recap.load() }
         .task { await recap.listen() }

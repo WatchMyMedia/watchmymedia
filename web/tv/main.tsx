@@ -64,7 +64,7 @@ async function makePlayer(fakes: boolean): Promise<Player | undefined> {
 }
 
 async function start() {
-  // The preview's stand-in for the TV's voice API (`?tvapis`), set up before the platform looks for it.
+  // The preview's stand-in for the TVs' own APIs (`?tvapis`), set up before the platform looks for them.
   if (import.meta.env.DEV && new URLSearchParams(location.search).has('tvapis')) {
     const { installTvApis } = await import('./fakes/tvApis')
     installTvApis()
