@@ -214,10 +214,13 @@ class OfflineGatewayTest {
 
     /** Another server comes into use: the test server's downloads stay, and are reported to it from the background. */
     private fun useAnotherServer() = runBlocking {
+        // The checks the sign-in made in the background are done before the switch: the switch
+        // cancels them, which ends their jobs at once, and one already on its way still reached
+        // this server after the requests were cleared.
+        h.services.awaitIdle()
         h.services.servers.select(Server("srv-other", "Other", "http://127.0.0.1:9", "1.0.0", 10))
         server.always("POST /api/offline/sync", json(SYNC))
         server.always(TOKEN_ROUTE, json("""{"token":"o1.abc","expiresAt":"2026-11-02T00:00:00Z","param":"access_token"}"""))
-        // The checks the sign-in made in the background are done before a test counts requests.
         h.services.awaitIdle()
         server.requests.clear()
     }
