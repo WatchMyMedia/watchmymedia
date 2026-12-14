@@ -101,17 +101,17 @@ func appleUserAgent(ua string) bool {
 }
 
 // liveForClient gives the Apple apps the master around each live playlist
-// (livetv.MasterName), so that their player offers the subtitles it makes
-// from the speech; every other client gets the session as it is. An
-// adaptive output's playlist is a master already.
+// (livetv.MasterName), which names the audio's language and the captions
+// the video carries, so that their player offers the broadcast's captions
+// or the subtitles it makes from the speech; every other client gets the
+// session as it is. An adaptive output's playlist is a master already,
+// which the apps get with the same added.
 func liveForClient(ctx context.Context, v livetv.SessionView) livetv.SessionView {
 	if apple, _ := ctx.Value(appleAppKey{}).(bool); !apple {
 		return v
 	}
-	if v.Adaptive == nil {
-		v.URL = liveMasterURL(v.URL)
-	}
-	if v.Directive != nil && v.Directive.Adaptive == nil {
+	v.URL = liveMasterURL(v.URL)
+	if v.Directive != nil {
 		d := *v.Directive
 		d.URL = liveMasterURL(d.URL)
 		v.Directive = &d

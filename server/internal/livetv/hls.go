@@ -107,9 +107,14 @@ func HLSArgsOnDevice(dir, encoder string, height, kbps int, device *int) []strin
 func hlsVideoArgs(dir, encoder string, height, kbps int, device *int, plan LivePlan) []string {
 	// Use display aspect (including MPEG-2 sample aspect), then square the
 	// pixels. Capping stored width and discarding SAR would squeeze 480i.
-	// Captions need their own supported output path. Leaving A53 side data
-	// attached can also fail VideoToolbox's SEI insertion on real broadcasts.
-	filter := fmt.Sprintf("sidedata=mode=delete:type=A53_CC,%s,scale=w='max(2,trunc(oh*dar/2)*2)':h='max(2,trunc(min(min(ih,%d),%d/dar)/2)*2)',setsar=1", playback.BroadcastDeinterlace, height, height*16/9)
+	deinterlace := playback.BroadcastDeinterlace
+	if plan.frameDeinterlace {
+		deinterlace = frameDeinterlace
+	}
+	filter := fmt.Sprintf("%s,scale=w='max(2,trunc(oh*dar/2)*2)':h='max(2,trunc(min(min(ih,%d),%d/dar)/2)*2)',setsar=1", deinterlace, height, height*16/9)
+	if !liveKeepsCaptions(encoder) {
+		filter = dropCaptions + "," + filter
+	}
 	if plan.hdrType != "" {
 		filter += "," + strings.Join(playback.ToneMapFilters(), ",")
 	}
@@ -139,6 +144,34 @@ func hlsVideoArgs(dir, encoder string, height, kbps int, device *int, plan LiveP
 		"-force_key_frames", "expr:gte(t,n_forced*2)")
 	a = append(a, liveAudioArgs(plan, kbps)...)
 	return appendHLSOutput(a, dir, plan.SegmentFormat)
+}
+
+// A broadcast's captions (CEA-608 and 708 in A/53 user data) ride in its
+// pictures, and reach the encoder as each frame's side data: -sn doesn't
+// leave them out. The deinterlacer and fps pass them on at the rate they
+// advertise, neither dropped nor doubled. libx264 and NVENC write them into
+// the H.264 they make (their a53cc option, on by default), where every
+// player that reads CEA-608 finds them as it does in the broadcast.
+//
+// The deinterlacer advertises twice the frame rate when it sends a frame a
+// field, also when it passes progressive frames through one for one, and
+// paces the captions by what it advertises: a progressive 29.97 source's
+// came out 4 s late and missed lines. So a progressive source with captions
+// is deinterlaced frame for frame (the same frames, at their own rate).
+const frameDeinterlace = "bwdif=mode=send_frame:parity=auto:deint=interlaced"
+
+// dropCaptions takes the captions out of the frames, for an encoder that
+// can't carry them.
+const dropCaptions = "sidedata=mode=delete:type=A53_CC"
+
+// liveKeepsCaptions says the encoder writes a broadcast's captions into its
+// H.264. AMF has no way to and leaves them out. VideoToolbox has one, but
+// FFmpeg 8.1 can't add them beside the SEI VideoToolbox writes at every
+// keyframe on macOS 27 ("Unexpected end of SEI NAL Unit parsing size") and
+// fails the encode, as it did on real antenna input. Those, and encoders
+// Live TV doesn't use, get the captions taken out first.
+func liveKeepsCaptions(encoder string) bool {
+	return encoder == "libx264" || encoder == "h264_nvenc"
 }
 
 // HLSArgsForPlan keeps the same authorized rolling playlist in every mode.

@@ -6,6 +6,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,8 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/livetv"
+	"watchmymedia/server/internal/livetv/hdhomerun"
+	"watchmymedia/server/internal/livetv/hdhomerun/hdhrtest"
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/probe"
 )
@@ -170,11 +175,6 @@ func TestEventPlayGoesOnForAPlayerThatOnlyFetches(t *testing.T) {
 
 func TestAppleMasterChoices(t *testing.T) {
 	t.Parallel()
-	for in, want := range map[string]string{"eng": "en", "fre": "fr", "en": "en", "": "und", "und": "und", "  ": "und", "lat": "lat", "QAA": "qaa", "e1": "und", "english": "und"} {
-		if got := audioTag(in); got != want {
-			t.Errorf("audioTag(%q) = %q, want %q", in, got, want)
-		}
-	}
 	for ua, want := range map[string]bool{
 		"WatchMyMedia/1.9.2 (ios; iOS 27.2)":                   true,
 		"WatchMyMedia/1.9.2 (tvos; tvOS 27.2)":                 true,
@@ -209,9 +209,121 @@ func TestAppleMasterChoices(t *testing.T) {
 	}
 }
 
+// A Live TV channel's master for the Apple apps names the language its
+// broadcast gives the sound and declares the captions its video carries,
+// converted or copied; every other client gets the media playlist it had.
+func TestLiveTVAppleCaptions(t *testing.T) {
+	t.Parallel()
+	for _, tool := range []string{"ffmpeg", "ffprobe"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip(err)
+		}
+	}
+	dir := t.TempDir()
+	spanish, english := filepath.Join(dir, "spanish.ts"), filepath.Join(dir, "english.ts")
+	if err := (hdhrtest.CaptionedBroadcast{Seconds: 10, Language: "spa", Captions: true}).Write(t.Context(), "ffmpeg", spanish); err != nil {
+		t.Fatal(err)
+	}
+	if err := (hdhrtest.CaptionedBroadcast{Seconds: 10, Language: "eng"}).Write(t.Context(), "ffmpeg", english); err != nil {
+		t.Fatal(err)
+	}
+	// 7.1 is the Spanish channel with captions, 12.2 the English one without.
+	replaySpanish, replayEnglish := hdhrtest.Replay("ffmpeg", spanish), hdhrtest.Replay("ffmpeg", english)
+	tuner := httptest.NewServer(hdhrtest.New(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/v7.1") {
+			replaySpanish(w, r)
+		} else {
+			replayEnglish(w, r)
+		}
+	}))
+	t.Cleanup(tuner.Close)
+	var manager *livetv.Sessions
+	var authSvc *auth.Service
+	srv := newTestServerWith(t, func(d *Deps) {
+		d.LiveTV = livetv.New(d.Queries, d.Settings, func(a string) (*hdhomerun.Client, error) { return hdhomerun.New(a, hdhrtest.Transport(tuner.URL)) })
+		d.Playback = playback.NewManager("ffmpeg", t.TempDir(), playback.Capabilities{Encoder: "libx264"}, time.Minute, 2, slog.New(slog.DiscardHandler))
+		authSvc = d.Auth
+		manager = livetv.NewSessions(d.LiveTV, d.Playback, livetv.SessionOptions{FFmpeg: "ffmpeg", FFprobe: "ffprobe", Dir: t.TempDir(), Validate: LiveSignIn(d.Auth)})
+		d.LiveSessions = manager
+		t.Cleanup(manager.Close)
+	})
+	root, _ := url.Parse(srv.URL)
+	user, err := authSvc.Authenticate(t.Context(), srv.client.Jar.Cookies(root)[0].Value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := doJSON(t, srv.client, "POST", srv.URL+"/api/settings/live-tv/sources", `{"address":"tuner.test"}`, nil); r.StatusCode >= 300 {
+		t.Fatalf("source: %s", r.Body)
+	}
+	var channels struct {
+		Items []livetv.Channel `json:"items"`
+	}
+	doJSON(t, srv.client, "GET", srv.URL+"/api/live-tv/channels", "", &channels)
+	channel := map[string]string{}
+	for _, c := range channels.Items {
+		channel[c.Number] = c.ID
+	}
+	var token MediaToken
+	doJSON(t, srv.client, "POST", srv.URL+"/api/auth/media-token", "", &token)
+	const appleUA = "WatchMyMedia/1.9.2 (tvos; tvOS 27.2)"
+	// What the Apple apps send (RealLiveTVRepository's liveProfile), and a
+	// profile that copies the broadcast's picture.
+	const appleProfile = `{"segmentFormats":["mpegts","fmp4"],"videoCodecs":["h264","hevc"],"audioCodecs":["aac","ac3","eac3"],"interlaced":false}`
+	const copyProfile = `{"segmentFormats":["mpegts"],"videoCodecs":["mpeg2video"],"audioCodecs":["ac3"],"interlaced":true}`
+	for _, tc := range []struct {
+		name, number, profile, mode, want string
+	}{
+		{"converted Spanish", "7.1", appleProfile, "video", `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="Main",LANGUAGE="es",DEFAULT=YES,AUTOSELECT=YES` + "\n" +
+			`#EXT-X-MEDIA:TYPE=CLOSED-CAPTIONS,GROUP-ID="cc",NAME="Spanish",LANGUAGE="es",DEFAULT=NO,AUTOSELECT=YES,INSTREAM-ID="CC1"` + "\n" +
+			`,AUDIO="audio",CLOSED-CAPTIONS="cc"` + "\nlive.m3u8?"},
+		{"copied Spanish", "7.1", copyProfile, "original", `LANGUAGE="es"` + "\n" + `,INSTREAM-ID="CC1"` + "\n" + `,AUDIO="audio",CLOSED-CAPTIONS="cc"` + "\nlive.m3u8?"},
+		{"English without captions", "12.2", appleProfile, "video", `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="Main",LANGUAGE="en",DEFAULT=YES,AUTOSELECT=YES` + "\n" +
+			`,AUDIO="audio",CLOSED-CAPTIONS=NONE` + "\nlive.m3u8?"},
+	} {
+		var session livetv.SessionView
+		body := fmt.Sprintf(`{"channelId":%q,"requestId":%q,"quality":"1080","profile":%s}`, channel[tc.number], tc.name, tc.profile)
+		if r := doJSON(t, srv.client, "POST", srv.URL+"/api/live-tv/sessions", body, &session, "User-Agent", appleUA); r.StatusCode >= 300 {
+			t.Fatalf("%s: start: %s", tc.name, r.Body)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		ready, err := manager.WaitReady(ctx, liveOwner(user), session.ID)
+		cancel()
+		if err != nil || ready.Mode != tc.mode {
+			t.Fatalf("%s: ready: %+v %v", tc.name, ready, err)
+		}
+		if !strings.HasSuffix(session.URL, "/hls/"+livetv.MasterName) {
+			t.Errorf("%s: the Apple app's session URL %s", tc.name, session.URL)
+		}
+		m := doJSON(t, nil, "GET", srv.URL+session.URL+"?access_token="+url.QueryEscape(token.Token), "", nil)
+		master := string(m.Body)
+		at := 0
+		for part := range strings.SplitSeq(tc.want, "\n") {
+			i := strings.Index(master[at:], part)
+			if i < 0 {
+				t.Errorf("%s: master lacks %q after %d:\n%s", tc.name, part, at, master)
+				break
+			}
+			at += i + len(part)
+		}
+		if strings.Count(master, "#EXT-X-STREAM-INF") != 1 {
+			t.Errorf("%s: master:\n%s", tc.name, master)
+		}
+		// Another client asking for the same session gets its media playlist.
+		var other livetv.SessionView
+		doJSON(t, srv.client, "GET", srv.URL+"/api/live-tv/sessions/"+session.ID, "", &other, "User-Agent", "WatchMyMedia/1.9.2 (android; Android 16)")
+		r := doJSON(t, nil, "GET", srv.URL+other.URL+"?access_token="+url.QueryEscape(token.Token), "", nil)
+		if !strings.HasSuffix(other.URL, "/hls/live.m3u8") || r.StatusCode != 200 || !strings.Contains(string(r.Body), "#EXTINF:") || strings.Contains(string(r.Body), "#EXT-X-MEDIA:") || strings.Contains(string(r.Body), "STREAM-INF") {
+			t.Errorf("%s: another client's playlist at %s: %d\n%s", tc.name, other.URL, r.StatusCode, r.Body)
+		}
+		if r := doJSON(t, srv.client, "DELETE", srv.URL+"/api/live-tv/sessions/"+session.ID, "", nil); r.StatusCode >= 300 {
+			t.Fatalf("%s: stop: %s", tc.name, r.Body)
+		}
+	}
+}
+
 // The Apple apps are given the master around each Live TV playlist, as
-// their user agent says who they are; adaptive outputs, whose playlist is
-// a master already, are left alone, as is every other client.
+// their user agent says who they are, adaptive outputs' included; every
+// other client is left alone.
 func TestLiveForClient(t *testing.T) {
 	t.Parallel()
 	apple := context.WithValue(t.Context(), appleAppKey{}, true)
@@ -229,7 +341,10 @@ func TestLiveForClient(t *testing.T) {
 	}
 	adaptive := livetv.SessionView{URL: v.URL, Adaptive: &playback.AdaptiveStream{},
 		Directive: &livetv.LiveDirective{URL: v.Directive.URL, Adaptive: &playback.AdaptiveStream{}}}
-	if got := liveForClient(apple, adaptive); got.URL != v.URL || got.Directive.URL != v.Directive.URL {
-		t.Errorf("an adaptive output = %s, %s", got.URL, got.Directive.URL)
+	if got := liveForClient(apple, adaptive); got.URL != "/api/live-tv/sessions/a1/hls/master.m3u8" || got.Directive.URL != "/api/live-tv/sessions/b2/hls/master.m3u8" {
+		t.Errorf("Apple app's adaptive output = %s, %s", got.URL, got.Directive.URL)
+	}
+	if got := liveForClient(t.Context(), adaptive); got.URL != v.URL || got.Directive.URL != v.Directive.URL {
+		t.Errorf("another client's adaptive output = %s, %s", got.URL, got.Directive.URL)
 	}
 }

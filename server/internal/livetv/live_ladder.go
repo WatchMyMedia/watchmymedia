@@ -61,6 +61,12 @@ type liveFamily struct {
 	advanced  bool
 	// sound carries the viewer's sound settings for the common audio.
 	sound LivePlan
+	// language (BCP 47) and captions are what the Apple apps' master
+	// declares; appleNext is that master once written, and apple the one
+	// published (Sessions.mu).
+	language         string
+	captions         outputCaptions
+	appleNext, apple []byte
 }
 
 func newLiveFamily(source SourceInfo, profile *LiveProfile, quality string) (*liveFamily, error) {
@@ -100,7 +106,8 @@ func (f *liveFamily) args(dir string) []string {
 	// This family publishes 30 fps. Field-rate deinterlacing would compute 60
 	// progressive frames only for fps to discard half, competing with other
 	// live outputs. Keep frame-rate deinterlacing and bounded decode/filter work.
-	filter := fmt.Sprintf("[0:v:0]sidedata=mode=delete:type=A53_CC,bwdif=mode=send_frame:parity=auto:deint=interlaced,fps=30:start_time=0,split=2[lo][hi];[lo]scale=%d:%d,setsar=1[low];[hi]scale=%d:%d,setsar=1[high]", f.rungs[0].width, f.rungs[0].height, f.rungs[1].width, f.rungs[1].height)
+	// The broadcast's captions go to both rungs (hlsVideoArgs says how).
+	filter := fmt.Sprintf("[0:v:0]%s,fps=30:start_time=0,split=2[lo][hi];[lo]scale=%d:%d,setsar=1[low];[hi]scale=%d:%d,setsar=1[high]", frameDeinterlace, f.rungs[0].width, f.rungs[0].height, f.rungs[1].width, f.rungs[1].height)
 	a := ffexec.FFmpegArgs("-y", "-fflags", "+genpts+discardcorrupt", "-probesize", "5000000", "-analyzeduration", "3000000", "-drop_changed", "1", "-threads:v", "1", "-f", "mpegts", "-i", "pipe:0", "-filter_complex_threads", "1", "-filter_complex", filter,
 		"-map", "[low]", "-map", "[high]", "-map", "0:a:0", "-sn", "-dn", "-c:v", "libx264", "-preset", "veryfast", "-threads:v", "1", "-pix_fmt", "yuv420p", "-sc_threshold", "0", "-g", "60", "-keyint_min", "60", "-flags:v", "+cgop", "-fps_mode:v", "passthrough")
 	for i, rung := range f.rungs {
@@ -112,6 +119,32 @@ func (f *liveFamily) args(dir string) []string {
 		"-hls_segment_type", "fmp4", "-hls_fmp4_init_filename", "%v-init.mp4", "-var_stream_map", "v:0,agroup:audio,name:low v:1,agroup:audio,name:high a:0,agroup:audio,default:yes,name:audio",
 		"-hls_segment_filename", filepath.ToSlash(filepath.Join(dir, "%v-segment-%09d.m4s")), filepath.ToSlash(filepath.Join(dir, "%v-live.m3u8")))
 	return a
+}
+
+// masterText is the family's master: for the Apple apps, with the audio's
+// language and what the video carries of the broadcast's captions, which
+// other players get as they always have.
+func (f *liveFamily) masterText(codecs [2]string, apple bool) []byte {
+	var b strings.Builder
+	b.WriteString("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"Main\",")
+	if apple {
+		fmt.Fprintf(&b, "LANGUAGE=%q,", f.language)
+	}
+	b.WriteString("DEFAULT=YES,AUTOSELECT=YES,CHANNELS=\"2\",URI=\"audio-live.m3u8\"\n")
+	captions := ""
+	if apple {
+		switch f.captions {
+		case captionsCC1:
+			b.WriteString(playback.CC1Rendition(f.language))
+			captions = fmt.Sprintf(",CLOSED-CAPTIONS=%q", playback.CaptionsGroup)
+		case captionsNone:
+			captions = ",CLOSED-CAPTIONS=NONE"
+		}
+	}
+	for i, rung := range f.rungs {
+		fmt.Fprintf(&b, "#EXT-X-STREAM-INF:BANDWIDTH=%d,RESOLUTION=%dx%d,FRAME-RATE=30.000,CODECS=\"%s,mp4a.40.2\",AUDIO=\"audio\"%s,VIDEO-RANGE=SDR\n%s-live.m3u8\n", playback.PeakBandwidth(rung.bitrate), rung.width, rung.height, codecs[i], captions, rung.name)
+	}
+	return []byte(b.String())
 }
 
 func liveFamilyName(name string) bool {
@@ -240,21 +273,19 @@ func (f *liveFamily) update(dir string) ([]byte, error) {
 		if err := playback.HLSAudioInit(audio, 2); err != nil {
 			return nil, err
 		}
-		var master strings.Builder
-		master.WriteString("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"Main\",DEFAULT=YES,AUTOSELECT=YES,CHANNELS=\"2\",URI=\"audio-live.m3u8\"\n")
+		var codecs [2]string
 		for i, rung := range f.rungs {
 			init, err := readFamilyFile(dir, rung.name+"-init.mp4", 1<<20)
 			if err != nil {
 				return nil, err
 			}
-			codec, err := playback.HLSVideoInit(init, rung.width, rung.height)
+			codecs[i], err = playback.HLSVideoInit(init, rung.width, rung.height)
 			if err != nil {
 				return nil, err
 			}
 			f.init[i] = init
-			fmt.Fprintf(&master, "#EXT-X-STREAM-INF:BANDWIDTH=%d,RESOLUTION=%dx%d,FRAME-RATE=30.000,CODECS=\"%s,mp4a.40.2\",AUDIO=\"audio\",VIDEO-RANGE=SDR\n%s-live.m3u8\n", playback.PeakBandwidth(rung.bitrate), rung.width, rung.height, codec, rung.name)
 		}
-		f.master = []byte(master.String())
+		f.master, f.appleNext = f.masterText(codecs, false), f.masterText(codecs, true)
 	}
 	for index := max(low.first, f.last+1); index <= last; index++ {
 		var boundary int64

@@ -1,7 +1,6 @@
 package api
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -54,7 +53,7 @@ func vodOptions(ctx context.Context, deps Deps, row db.MediaFile, info *probe.Me
 		o.SeparateAudio, o.AudioChannels = true, d.Audio.Channels
 		for _, a := range info.Audio {
 			if a.Index == d.Audio.Index {
-				o.AudioLanguage = bcp47(a.Language)
+				o.AudioLanguage = playback.BCP47(a.Language)
 			}
 		}
 	}
@@ -66,12 +65,12 @@ func vodOptions(ctx context.Context, deps Deps, row db.MediaFile, info *probe.Me
 	}
 	if appleProfile(req.Profile) {
 		if d.Audio.Codec != "" {
-			o.DeclaredAudio = audioTag(audioLanguage)
+			o.DeclaredAudio = playback.AudioLanguage(audioLanguage)
 		}
 		o.NoClosedCaptions = !mayCarryCaptions(info, d)
 	}
 	for _, t := range renditionSubtitles(d, audioLanguage, subtitleRenditionLimit(req.Profile)) {
-		o.Subtitles = append(o.Subtitles, playback.VODSubtitle{ID: t.ID, Name: subtitleName(t), Language: bcp47(t.Language), Forced: t.Forced, Default: t.Default})
+		o.Subtitles = append(o.Subtitles, playback.VODSubtitle{ID: t.ID, Name: subtitleName(t), Language: playback.BCP47(t.Language), Forced: t.Forced, Default: t.Default})
 	}
 	if len(o.Subtitles) > 0 && deps.Subtitles != nil {
 		subs, id, path := deps.Subtitles, row.ID, row.Path
@@ -176,12 +175,12 @@ func renditionSubtitles(d playback.Decision, audioLanguage string, limit int) []
 		return text
 	}
 	languages := map[string]bool{}
-	if l := bcp47(audioLanguage); l != "" {
+	if l := playback.BCP47(audioLanguage); l != "" {
 		languages[l] = true
 	}
 	for _, t := range text {
 		if t.ID == d.SubtitleID {
-			if l := bcp47(t.Language); l != "" {
+			if l := playback.BCP47(t.Language); l != "" {
 				languages[l] = true
 			}
 		}
@@ -190,7 +189,7 @@ func renditionSubtitles(d playback.Decision, audioLanguage string, limit int) []
 		switch {
 		case t.ID == d.SubtitleID || t.Default || t.Forced:
 			return 0
-		case languages[bcp47(t.Language)]:
+		case languages[playback.BCP47(t.Language)]:
 			return 1
 		case t.External:
 			return 2
@@ -219,7 +218,7 @@ func renditionSubtitles(d playback.Decision, audioLanguage string, limit int) []
 func subtitleName(t playback.SubtitleTrack) string {
 	name := t.Title
 	if name == "" {
-		name = languageNames[bcp47(t.Language)]
+		name = playback.LanguageName(playback.BCP47(t.Language))
 	}
 	if name == "" {
 		name = "Subtitles"
@@ -258,7 +257,7 @@ func eventMaster(req playback.Request, info *probe.MediaInfo, d playback.Decisio
 	return &playback.OneVariant{
 		Media: playback.PlaylistName, Bandwidth: vodBandwidth(info, d, req.Profile), Codecs: playback.HLSCodecs(info, d),
 		Width: spec.Video.Width, Height: spec.Video.Height,
-		Audio: d.Audio.Codec != "", AudioLanguage: audioTag(lang), NoClosedCaptions: !mayCarryCaptions(info, d),
+		Audio: d.Audio.Codec != "", AudioLanguage: playback.AudioLanguage(lang), NoClosedCaptions: !mayCarryCaptions(info, d),
 	}
 }
 
@@ -269,45 +268,4 @@ func eventMaster(req playback.Request, info *probe.MediaInfo, d playback.Decisio
 // promises.
 func mayCarryCaptions(info *probe.MediaInfo, d playback.Decision) bool {
 	return d.Video.Copy && info.Container == "mpegts"
-}
-
-// audioTag is the BCP 47 tag a master declares for the audio: bcp47's when
-// it knows the code, the code itself when it is one of ISO 639's (a
-// language bcp47 doesn't map is still not English), and undetermined when
-// the file names none.
-func audioTag(lang string) string {
-	lang = strings.ToLower(strings.TrimSpace(lang))
-	if (len(lang) != 2 && len(lang) != 3) || strings.Trim(lang, "abcdefghijklmnopqrstuvwxyz") != "" {
-		return playback.UndeterminedLanguage
-	}
-	return cmp.Or(bcp47(lang), lang)
-}
-
-// bcp47 turns ffprobe's ISO 639-2 language codes into the BCP 47 tags HLS
-// wants ("eng" is "en"). Unknown codes are dropped rather than guessed.
-func bcp47(lang string) string {
-	lang = strings.ToLower(strings.TrimSpace(lang))
-	if len(lang) == 2 {
-		return lang
-	}
-	return iso6392[lang]
-}
-
-var iso6392 = map[string]string{
-	"ara": "ar", "bul": "bg", "cat": "ca", "ces": "cs", "cze": "cs", "chi": "zh", "zho": "zh", "dan": "da", "deu": "de", "ger": "de",
-	"ell": "el", "gre": "el", "eng": "en", "est": "et", "fas": "fa", "per": "fa", "fin": "fi", "fra": "fr", "fre": "fr", "heb": "he",
-	"hin": "hi", "hrv": "hr", "hun": "hu", "ind": "id", "isl": "is", "ice": "is", "ita": "it", "jpn": "ja", "kor": "ko", "lav": "lv",
-	"lit": "lt", "may": "ms", "msa": "ms", "nld": "nl", "dut": "nl", "nor": "no", "nob": "nb", "nno": "nn", "pol": "pl", "por": "pt",
-	"ron": "ro", "rum": "ro", "rus": "ru", "slk": "sk", "slo": "sk", "slv": "sl", "spa": "es", "srp": "sr", "swe": "sv", "tam": "ta",
-	"tel": "te", "tha": "th", "tur": "tr", "ukr": "uk", "urd": "ur", "vie": "vi", "fil": "fil", "tgl": "tl", "ben": "bn", "mal": "ml",
-}
-
-var languageNames = map[string]string{
-	"ar": "Arabic", "bg": "Bulgarian", "ca": "Catalan", "cs": "Czech", "zh": "Chinese", "da": "Danish", "de": "German", "el": "Greek",
-	"en": "English", "et": "Estonian", "fa": "Persian", "fi": "Finnish", "fr": "French", "he": "Hebrew", "hi": "Hindi", "hr": "Croatian",
-	"hu": "Hungarian", "id": "Indonesian", "is": "Icelandic", "it": "Italian", "ja": "Japanese", "ko": "Korean", "lv": "Latvian",
-	"lt": "Lithuanian", "ms": "Malay", "nl": "Dutch", "no": "Norwegian", "nb": "Norwegian Bokmål", "nn": "Norwegian Nynorsk",
-	"pl": "Polish", "pt": "Portuguese", "ro": "Romanian", "ru": "Russian", "sk": "Slovak", "sl": "Slovenian", "es": "Spanish",
-	"sr": "Serbian", "sv": "Swedish", "ta": "Tamil", "te": "Telugu", "th": "Thai", "tr": "Turkish", "uk": "Ukrainian", "ur": "Urdu",
-	"vi": "Vietnamese", "fil": "Filipino", "tl": "Tagalog", "bn": "Bengali", "ml": "Malayalam",
 }
