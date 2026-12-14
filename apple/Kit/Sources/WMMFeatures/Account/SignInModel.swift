@@ -77,10 +77,33 @@ public final class SignInModel {
         self.servers = servers
         self.auth = auth
         self.pairsByDefault = pairsByDefault
+        approving = nil
+        startPairing = { [auth] in auth.pair() }
+        signInWithPassword = { [auth] in try await auth.signIn(name: $0, password: $1) }
     }
 
-    /// The server being signed in to, for the card at the top.
-    public var server: Server? { servers.current?.server }
+    /// Approving `account` on this profile of an Apple TV
+    /// (``ProfilesRepository``): a code first, as sign-in's, on the
+    /// account's own server, with the account's name in the password form.
+    /// The server in use stays as it is until the code is approved.
+    public init(approving account: DeviceAccount, profiles: any ProfilesRepository, servers: any ServerRepository, auth: any AuthRepository) {
+        self.servers = servers
+        self.auth = auth
+        pairsByDefault = true
+        approving = account
+        name = account.user.name
+        startPairing = { [profiles] in profiles.pair(for: account) }
+        signInWithPassword = { [profiles] in try await profiles.signIn(for: account, name: $0, password: $1) }
+    }
+
+    /// The account being approved on this profile; nil for a plain sign-in.
+    public let approving: DeviceAccount?
+    @ObservationIgnored private let startPairing: @MainActor () -> AsyncStream<PairingState>
+    @ObservationIgnored private let signInWithPassword: @MainActor (_ name: String, _ password: String) async throws -> User
+
+    /// The server being signed in to, for the card at the top: the one in
+    /// use, or the server of the account being approved.
+    public var server: Server? { approving?.server ?? servers.current?.server }
 
     /// The server takes passwords from apps: its sign-in protection is off.
     public var passwordAllowed: Bool { !refusedPassword && server?.turnstile != true }
@@ -196,7 +219,7 @@ public final class SignInModel {
         error = nil
         defer { busy = false }
         do {
-            _ = try await auth.signIn(name: name.trimmingCharacters(in: .whitespaces), password: password)
+            _ = try await signInWithPassword(name.trimmingCharacters(in: .whitespaces), password)
             password = ""
             showPassword = false
         } catch is CancellationError {
@@ -243,7 +266,7 @@ public final class SignInModel {
         guard codeSignIn else { return }
         repeat {
             pairing = .starting
-            for await state in auth.pair() {
+            for await state in startPairing() {
                 pairing = state
                 if case .approved = state { serverPage = nil }
             }

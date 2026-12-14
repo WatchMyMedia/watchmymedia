@@ -716,6 +716,64 @@ nothing to ask again. As the server does for the apps'
 nothing in it, for the apps to fill from other servers. Without `-fakesServers` the fakes are signed in
 to one server, signed out of a second and remember a third that is too old.
 
+## Apple TV profiles
+
+The Apple TV app runs as the profile using the Apple TV
+(`com.apple.developer.user-management`,
+`runs-as-current-user-with-user-independent-keychain`, in
+`TV/WatchMyMediaTV.entitlements`; a capability of the App ID in the
+developer account). tvOS keeps each profile's UserDefaults and Keychain
+apart, ends the app when the profile changes and starts it again as the
+next one, and keeps one more Keychain that every profile shares.
+
+- **What is whose** (`ProfileStorage` in `Kit/Sources/WMMData/Storage`).
+  The box's, in the shared Keychain: every account signed in on the Apple
+  TV with its server, the device's ID and name, and the profiles that have
+  opened the app. A profile's own, in its UserDefaults: the servers it has
+  used (the same `StoredState` as before) and which account it uses on
+  each. A profile reads its sign-in from the box by the account it chose.
+- **A new profile** finds the box's accounts and chooses one
+  (`ProfileFirstOpenScreen`, then `ProfileAccountsModel`). An account an
+  admin has limited is chosen at once. An admin's, or one the app knows of
+  no limit for, is approved first from that person's phone with the
+  sign-in code, as sign-in's pairing is (`DeviceAccount.needsApproval`).
+  The server tells an account of one limit only (`maxQuality` on
+  `/api/auth/me`), so a member limited by rating alone is asked for a code
+  too. Sign in with another account and Add a server go to the usual
+  screens; whatever is signed in becomes the profile's account. An
+  account's server, unless it is the one in use, is asked which server it
+  is at the address the box kept before anything goes there: the choice,
+  the code or the password (`RealProfilesRepository.confirmed`, as a
+  switch to another server asks).
+- **Switching back and forth.** A launch on another profile than last time
+  greets the account at the top right ("Watching as Robin", four seconds,
+  `ProfileWelcome`), as does choosing an account. Settings › Account &
+  devices › Account on this profile changes it, for this profile only.
+- **Signing out** of this Apple TV takes the account off the box: every
+  profile that used it chooses again at its next launch. Signing in again
+  as the same account replaces its sign-in for every profile that uses it;
+  signing in as another keeps the one before for the profiles using it.
+- **Kept from before profiles.** A sign-in and device ID in the Keychain of
+  whoever used the app before move to the box as they are read, as that
+  profile's. A build without the entitlement, whose shared Keychain the
+  system refuses, keeps one sign-in for the Apple TV as before
+  (`ProfileStorage.live()`).
+- **Top Shelf** is written by the app as before, for the account in use, and
+  cleared and written again when another account opens the app. Whether tvOS
+  keeps the App Group's folder apart per profile hasn't been seen: if it is
+  one folder, the shelf is the last profile's to open the app until the next
+  one does. The extension can't carry the entitlement (the capability is for
+  apps), so it can't tell profiles apart to read keys of each.
+
+The simulator can't make profiles. `Kit/Tests/WMMDataTests/ProfileStorageTests.swift`
+switches profiles by launching on another profile's Keychain and UserDefaults
+over one shared Keychain; the screens run on the fakes with `-fakesProfiles`:
+add `-fakesNoServer` for a profile's first open, `-fakesProfileSwitched` for
+the note after a switch and `-fakesProfilesCabinDown` for a server that
+doesn't answer; `-profileAccount` opens Settings' Account on this profile.
+What a real Apple TV does with an existing install's items once the
+entitlement is added, and with the App Group, is still to see on one.
+
 ## Settings
 
 Settings follows the web's: the same groups, names

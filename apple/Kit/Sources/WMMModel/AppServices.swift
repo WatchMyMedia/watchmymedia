@@ -48,6 +48,10 @@ public final class AppServices {
     /// title opened in place from another server, or a copy played from
     /// there. Nil for the server in use.
     public let scope: String?
+    /// The accounts this Apple TV keeps for its profiles, and which one
+    /// this profile uses; nil on iPhone and iPad, which have no profiles.
+    /// Set once, when the app makes its services.
+    @ObservationIgnored public var profiles: (any ProfilesRepository)?
     /// Makes the services for another server signed in to (``on(_:)``).
     @ObservationIgnored public var makeScoped: (@MainActor (_ serverID: String) -> AppServices?)?
     @ObservationIgnored private var scoped: [String: AppServices] = [:]

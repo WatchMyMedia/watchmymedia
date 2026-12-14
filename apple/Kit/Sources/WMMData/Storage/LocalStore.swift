@@ -223,6 +223,30 @@ final class LocalStore {
         return c
     }
 
+    // MARK: Profiles
+
+    /// The box's accounts and this profile's choices, on an Apple TV with profiles; nil elsewhere.
+    var profiles: (any ProfileKeeping)? { storage as? any ProfileKeeping }
+
+    /// This profile now uses `credential` on `server`, which becomes the
+    /// server in use: one change of session, as a switch is.
+    func choose(_ credential: StoredCredential, on server: Server, now: Date) {
+        unreadable.remove(server.id)
+        mutate {
+            var entry = state.servers.first { $0.server.id == server.id } ?? StoredServer(server: server, lastUsedAt: now)
+            entry.server = server
+            entry.lastUsedAt = now
+            entry.lastUserName = credential.user.name
+            state.servers = [entry] + state.servers.filter { $0.server.id != server.id }
+            state.currentID = server.id
+            // Saved first, so the storage keeps the sign-in with this server.
+            storage.saveState(state)
+            credentials[server.id] = credential
+            storage.setCredential(credential, serverID: server.id)
+        }
+        otherAPIs[server.id] = nil
+    }
+
     /// The server refused `token` (401): the session was revoked or ran out.
     /// Clears that sign-in, unless it has been replaced since.
     func tokenRejected(serverID: String, token: String) {
@@ -317,7 +341,9 @@ final class LocalStore {
         if let question = questions[key] { return try await question.wait() }
         let question = SharedQuestion<Server>()
         questions[key] = question
-        let name = state.servers.first(where: { $0.server.id == serverID })?.server.name ?? baseURL.host() ?? "The server"
+        let name = state.servers.first(where: { $0.server.id == serverID })?.server.name
+            ?? profiles?.boxAccounts().first(where: { $0.server.id == serverID })?.server.name
+            ?? baseURL.host() ?? "The server"
         Task { [weak self] in
             let outcome: Result<Server, any Error>
             do {

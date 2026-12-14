@@ -277,7 +277,7 @@ func pairingQR(_ model: SignInModel, size: CGFloat = 340) -> some View {
 }
 
 /// The pairing code, three and three, large and gold; dim dashes before there is one.
-private struct PairingCodeText: View {
+struct PairingCodeText: View {
     let code: String
     var dim = false
 
