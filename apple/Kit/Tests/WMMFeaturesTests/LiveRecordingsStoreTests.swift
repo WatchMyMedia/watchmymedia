@@ -84,6 +84,27 @@ import WMMModel
         await store.cancel(.init(id: "r3", state: .scheduled, canCancel: true))
         #expect(repository.cancelled == ["r3"])
     }
+    @Test func theAppIsToldOfRecordingsSetAndStoppedHereOnceTheServerAgrees() async {
+        let repository = RecordingsRepository()
+        let store = LiveRecordingsStore(repository: repository)
+        var told: [LiveRecordingChange] = []
+        store.onChange = { told.append($0) }
+        // Refused: nothing is said.
+        _ = await store.record(programme("p-1"), options: .init())
+        #expect(told.isEmpty)
+        repository.recordReply = item("1", state: .recording)
+        _ = await store.record(programme("p-1"), options: .init())
+        #expect(told == [.set(item("1", state: .recording))])
+        await store.cancel(.init(id: "1", state: .recording, canCancel: true))
+        #expect(told.last == .cancelled(id: "1"))
+        repository.cancelFailure = "The server is busy."
+        await store.cancel(.init(id: "2", state: .scheduled, canCancel: true))
+        #expect(told.count == 2)
+        // Record this instead, agreed: the recording now goes ahead.
+        repository.recordReply = item("3", state: .conflict)
+        _ = await store.prefer(item("3", state: .conflict))
+        #expect(told.last == .set(item("3", state: .scheduled)))
+    }
     @Test func invalidManualRecordingNeverSendsARequest() async {
         let repository = RecordingsRepository()
         let store = LiveRecordingsStore(repository: repository)
