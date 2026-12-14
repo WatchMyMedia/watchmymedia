@@ -310,6 +310,28 @@ Lint warnings that were already on `main` are not yours to fix in passing.
   and no percentage is known, so a test of the indeterminate bar gives it
   both (`LiveDownloadNotificationTest`), and Robolectric reads the style back
   through `Notification.Builder.recoverBuilder`.
+- **The home screen widget.** The Continue watching widget's state
+  (`app/src/main/kotlin/media/watchmy/client/widget/`) holds what it draws
+  and nothing else: no token, no server's address, and nothing outside the
+  continue-widget folder of the app's no-backup storage.
+  Anything added to it keeps to that, and to the account it was made for:
+  a sign-out clears it before it draws Sign in. Its titles come from
+  Home's merge, so a change to how Home joins servers' Continue watching
+  changes the widget too. Glance draws through RemoteViews: pictures go in
+  as small software bitmaps (a hardware one can't be sent), and a tap is
+  an activity intent with a `watchmymedia://` link, never a callback that
+  needs the process alive. Three things a Pixel emulator showed:
+  - A Glance session stays open for a while after it draws, and
+    `updateAll` then only composes it again: state read in `provideGlance`
+    before `provideContent` stayed stale, and a sign-in right after a draw
+    left the widget asking to sign in. The composition reloads when the
+    store's `version` moves.
+  - Under `SizeMode.Responsive`, `LocalSize` is the matching size from the
+    set, not the widget's: the picture came out 86 dp wide in a 172 dp
+    cell. The widget uses `SizeMode.Exact`.
+  - The size the launcher reports was about 9 dp taller than the widget
+    it drew, and a picture sized from it pushed the text under it off the
+    foot. Size by weight (`defaultWeight()`), not from `LocalSize`'s height.
 - **Start-up work.** `WatchMyMediaApp.onCreate` runs for every process
   start: a reminder's alarm, the download service and WorkManager jobs
   start the process too. Work only someone using the app needs waits for

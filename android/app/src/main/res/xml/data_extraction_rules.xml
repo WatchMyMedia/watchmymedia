@@ -8,7 +8,9 @@
      reminder alarms (live-tv-reminders); this phone's place in the new-episodes feed
      (new-episodes), which on another phone would skip what arrived meanwhile; and the
      decoders that failed on this system build (playback_profile). Nothing else is worth
-     keeping. -->
+     keeping. The Continue watching widget keeps its titles and pictures in
+     noBackupFilesDir/continue-widget, which is never backed up: a new phone's widget fills
+     itself once someone signs in there. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="datastore/" />

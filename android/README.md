@@ -670,6 +670,39 @@ check. Run the work by hand on a device with `adb shell cmd jobscheduler run
 -f <package> <job id>` (`adb shell dumpsys jobscheduler | grep -A3 <package>`
 lists the id).
 
+### The Continue watching widget
+
+Phones and tablets have a home screen widget of Continue watching, made with
+Glance (`app/widget/`). At 2 × 2 it shows the first title, its picture large
+with how far in along its foot; from about 4 × 2 the next two sit beside it
+under a heading that opens Home. A tap on a title resumes it, through a
+`watchmymedia://play/…?source=widget&account=` link that plays only for the
+account it names (`DeepLink.widgetPlay`). Signed out it asks to sign in;
+signed in with nothing in progress it offers Browse, which opens Home; when
+the server in use didn't answer, the titles it had stay, dimmed under "Can't
+reach" the server's name, and a tap opens Home. TVs have no widgets.
+
+- **What it shows** is Home's Continue watching: the server in use's, joined
+  by every other server signed in here as Home joins them (`mergeContinue`
+  through `OtherServers`), each asked as its own account, so the person's
+  own limits apply. A title from another server plays for that server's
+  account. Its picture is the episode's still, else the backdrop, fetched
+  once through the app's image loader at about 480 × 270.
+- **What it keeps** is titles, the lines under them, links and pictures, in
+  `noBackupFilesDir/continue-widget/` (`ContinueWidgetStore`): no sign-in,
+  no server's address, and never backed up. Signing out clears it before
+  the widget asks to sign in; a refresh for another account starts from
+  nothing, so one person's titles are never shown for another.
+- **When it refreshes** (`ContinueWidgetRefresh`): every 15 minutes with a
+  network, the shortest period Android gives periodic work
+  (`ContinueWidgetWorker`); when the app goes to the background; and when
+  who is signed in where changes. The work is scheduled when the first
+  widget is placed and cancelled, with what it kept, when the last is taken
+  away; without a widget no refresh does anything.
+
+The fakes fill it too. Run the work by hand as for new episodes; its unique
+name is `continue-widget`.
+
 ### Related titles at the end of movie and show pages
 
 From API level 30 a movie's page
