@@ -163,6 +163,26 @@ import Testing
         p.release()
     }
 
+    /// Whether the system writes subtitles for an item is unknown until its
+    /// tracks load; a movie with no sound gets none on any system, and
+    /// asking for them then selects nothing and draws nothing.
+    @Test func generatedSubtitlesAreUnknownUntilTheTracksLoadAndNoneWithoutSound() async throws {
+        let movie = try await Self.movie()
+        let p = AVMediaPlayer()
+        var changes = 0
+        p.setListener(MediaPlayerListener(changed: { changes += 1 }, failed: { _ in }, time: {}))
+        p.load(PlayerSource(url: movie, mimeType: "video/mp4", hls: false, live: false, startPositionMs: 0, playWhenReady: true, title: "Test", generatedSubtitles: true))
+        #expect(p.generatedSubtitles == .unknown)
+        try await until { p.generatedSubtitles == .none }
+        try await until { p.phase == .ready }
+        p.showGeneratedSubtitles(true)
+        #expect(p.generatedCue == nil)
+        #expect(changes > 0)
+        p.stop()
+        #expect(p.generatedSubtitles == .unknown, "the next item's are not known yet")
+        p.release()
+    }
+
     private func until(_ condition: () -> Bool, timeout: Duration = .seconds(10)) async throws {
         let deadline = ContinuousClock.now + timeout
         while !condition() {

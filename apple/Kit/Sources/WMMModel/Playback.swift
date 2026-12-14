@@ -148,8 +148,9 @@ public struct AudioOption: Hashable, Sendable, Identifiable {
     public var id: Int { index }
 }
 
-/// Where a subtitle track comes from: the file itself, a file next to it, or OpenSubtitles.
-public enum SubtitleSource: String, Hashable, Sendable { case embedded, sidecar, online }
+/// Where a subtitle track comes from: the file itself, a file next to it,
+/// OpenSubtitles, or this device writing it from the speech (``GeneratedSubtitles``).
+public enum SubtitleSource: String, Hashable, Sendable { case embedded, sidecar, online, generated }
 
 public struct SubtitleOption: Hashable, Sendable, Identifiable {
     /// "s3" (embedded), "x0" (sidecar file) or "d12" (downloaded from OpenSubtitles).
@@ -182,6 +183,7 @@ public struct SubtitleOption: Hashable, Sendable, Identifiable {
     public var detail: String? {
         if burnInOnly { return [format, "burned in, restarts playback"].compactMap { $0 }.joined(separator: " · ") }
         if source == .online { return [release, hearingImpaired ? "HI" : nil].compactMap { $0 }.joined(separator: " · ") }
+        if source == .generated { return GeneratedSubtitles.detail }
         return format
     }
 }
