@@ -1,6 +1,7 @@
 # Accounts and security
 
-Accounts, sign-in, admin settings from away from home, and how the server protects them. To
+Accounts, sign-in, admin settings from away from home, how the server protects them, and what
+new-episode notifications in browsers send. To
 add family and friends, see [the guide](https://watchmy.media/guide/people). To report a
 vulnerability, see [SECURITY.md](../SECURITY.md).
 
@@ -313,6 +314,40 @@ Junk sent in place of a token could spend those checks too, so the server guards
   refused while sign-in protection is on. `GET /api/server` reports `turnstile: true`
   for either check (and `challenge` names it), and apps sign in by linking instead:
   the app shows a code, and you approve it at `/link` in a browser.
+
+## New-episode notifications in browsers
+
+When someone follows a show, the apps tell them when a new episode of it arrives. A browser
+can be told too, with no WatchMyMedia tab open, by Web Push. The server sends these
+notifications itself, through the browser maker's push service, with no service of ours in
+between.
+
+- **Off until each person turns it on**, in each browser. There is no server setting: a
+  browser that has turned notifications on is the switch. Turning them off there, signing
+  out of that browser or deleting the account stops them. One person can have them on in
+  up to 10 browsers.
+- **What is sent**: the show's name, the episode (its season, number and title, or how
+  many arrived), and the page of the web app to open. Nothing else about the library, and
+  only shows and episodes the person may see under [their limits](#what-each-person-can-watch).
+  Episodes that arrive together come as one notification, at most one a minute for each
+  browser.
+- **Where it goes**: to the push service of the browser's maker (Google's for Chrome,
+  Mozilla's for Firefox, Apple's for Safari, Microsoft's for Edge), which passes it on to
+  the browser. The message is encrypted for that browser before it leaves your server. The
+  push service can't read it: it sees only its size, when it was sent, and that it came
+  from your server's internet address. If the browser is offline, the push service keeps
+  the message for up to a day.
+- **Only to the internet.** The server sends only to push service addresses that lead to
+  the internet, never to one in your own network, and checks again each time it connects.
+  A push service that answers that a browser's subscription has gone has it removed; one
+  that asks the server to slow down, or fails, gets nothing for as long as it asked, or
+  for a minute and then longer, and the episodes wait for the next notification.
+- **The server's key.** The server makes its Web Push key pair the first time a browser
+  asks for it, and keeps the private half in its database with its other keys. Backups
+  leave the key and the browsers' subscriptions out, so after a restore people turn
+  notifications on again in each browser.
+- Browsers offer notifications only to a page opened over HTTPS (or on `localhost`), and
+  Safari on iPhone and iPad only to a web app added to the Home Screen.
 
 ## Apps and playback
 

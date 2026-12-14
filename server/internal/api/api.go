@@ -167,6 +167,10 @@ type Deps struct {
 	Ratings *ratings.Service
 	// Access decides what each person with limits can see; nil makes one.
 	Access *access.Service
+	// WebPush keeps the server's Web Push key and browsers' subscriptions,
+	// and sends new episodes to them when its Run runs; nil makes one that
+	// doesn't send.
+	WebPush *WebPush
 	// AI is the AI features' services (ai.go); the zero value is AI off,
 	// with every feature's routes answering as on a server without it.
 	AI AIDeps
@@ -215,6 +219,9 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 	}
 	if deps.Access == nil && deps.Queries != nil && deps.Conn != nil {
 		deps.Access = access.New(deps.Queries, deps.Conn, deps.Log)
+	}
+	if deps.WebPush == nil && deps.Queries != nil && deps.Settings != nil {
+		deps.WebPush = NewWebPush(WebPushOptions{Queries: deps.Queries, Settings: deps.Settings, Access: deps.Access, Log: deps.Log})
 	}
 	if deps.listsState == nil {
 		deps.listsState = newListsState()
@@ -300,6 +307,7 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 	registerRows(h, deps)
 	registerScreenRows(h, deps)
 	registerFollows(h, deps)
+	registerWebPush(h, deps)
 	registerShowTracks(h, deps)
 	registerRelated(h, deps)
 	registerRatings(h, deps)
