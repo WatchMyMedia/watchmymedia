@@ -139,6 +139,11 @@ the Cast receiver and every app. None of it has run on a real phone, tablet, TV 
   an episode also seek and go to the previous or next episode, as the player's own buttons do.
   Live TV takes play and pause only. In Chrome, leaving a tab where a video plays can open it in
   picture in picture, where Chrome allows that.
+- Settings › Account & devices has **Remove restore key…** beside **Sign out…** on a device that
+  holds a restore key, for your own devices and, for admins, under Everyone's. Like Sign out it
+  asks first. It deletes the key, so that phone's key no longer signs a new phone in; the device
+  stays signed in, and its app sets up a new key the next time it signs in to that server. Older
+  servers show no button.
 
 **The Samsung and LG TV app**
 
