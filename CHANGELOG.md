@@ -13,11 +13,12 @@ told of a new episode with no WatchMyMedia tab open. Continue watching can be a 
 Android, iPhone and iPad, and on iPhone and iPad the titles you have seen turn up in the
 device's search. Each profile on an Apple TV can use its own account, and a new Android phone
 signs back in to your servers without a password. On iOS and tvOS 27 the Apple apps offer
-English subtitles written from the speech, and the iPhone and iPad Live TV player has a
-Subtitles button. Samsung TVs answer Bixby, and Samsung and LG TVs start subtitles when the TV's
-own captions are on. In every player the questions about a scene fold away until you want them.
-This release changes the server, the web app, the Cast receiver and every app. None of it has
-run on a real phone, tablet or TV yet: "What was tested", at the end, says what has.
+English subtitles written from the speech, and their Live TV players now have subtitles. Samsung
+TVs answer Bixby, and Samsung and LG TVs start subtitles when the TV's own captions are on. In
+every player the questions about a scene fold away until you want them. On Windows the server
+can run as a service, up before anyone signs in. This release changes the server, the web app,
+the Cast receiver and every app. None of it has run on a real phone, tablet, TV or PC yet:
+"What was tested", at the end, says what has.
 
 - This release changes the server's database. Back up before updating: Settings › Backups ›
   Back up now, or `watchmymedia backup`. Going back to 3.1.1 afterwards needs that backup.
@@ -97,6 +98,38 @@ run on a real phone, tablet or TV yet: "What was tested", at the end, says what 
   with `{"restoreKeys": false}`); no page has a switch for it yet. Keys already enrolled stay,
   and work again when it is turned back on. Backups leave restore keys out, as they leave out
   sign-ins, and the server sends nothing anywhere for them.
+
+**The server as a Windows service**
+
+- On Windows the server can now start before anyone signs in. **When the server starts**, in the
+  installer and in the tray's menu, offers When I sign in (the default), Only when I open
+  WatchMyMedia, and **Before anyone signs in**. The last runs the server as a Windows service
+  under an account of its own, `NT SERVICE\WatchMyMedia`, so it is up after a restart or an
+  update with nobody signed in. Windows asks for an administrator once. A silent install chooses
+  it with `/S /SERVICE`.
+- Switching moves the server's data to `%ProgramData%\WatchMyMedia`, and back again if you
+  switch back: the same server, with its libraries and accounts. If anything fails on the way,
+  everything goes back as it was. It refuses when the service's folder already holds a server,
+  so two libraries are never merged.
+- A service reads only the folders it is given. Switching gives it your libraries' folders on
+  this PC, and for one added later the tray offers **Give access to the … folder…**. A service
+  doesn't see drive letters you mapped, so switching turns the ones your libraries use into the
+  `\\computer\share` paths they stand for.
+- A NAS doesn't know the service's account. Make a user on the NAS that can read the media
+  shares (and write to a recordings share), and enter it once when Add a folder says the NAS
+  didn't let the server in; it is used for every share on that NAS. It is kept encrypted for the
+  service's account, never in the database, a backup, a reply or the log, and listed under
+  Settings › Libraries › Network sign-ins.
+- With the service in place, the tray shows whether it is running, stopped, failed or waiting
+  for its port, and offers Stop server, Start server, and **Use another port** when another app
+  holds its port. **Close icon · server keeps running** replaces Quit. Windows restarts the
+  service after a crash. Its logs are in `%ProgramData%\WatchMyMedia\Logs`, which Show logs
+  opens.
+- An update stops the service, replaces it and starts it again on its port. Uninstalling removes
+  the service and keeps its data, unless you ask for that to be deleted.
+- Hardware encoding from a service depends on the graphics driver. If the encoder used before
+  can't be reached, the server converts with the processor and Settings › Transcoding says so;
+  choose When I sign in to go back.
 
 **The web app**
 
@@ -185,6 +218,12 @@ run on a real phone, tablet or TV yet: "What was tested", at the end, says what 
   "Watching as …" shows for four seconds when the app opens on another profile, and Settings ›
   Account & devices has Account on this profile. Signing an account out of the Apple TV makes
   every profile that used it choose again.
+- Live TV's player has a Subtitles tab, beside Channels and Quality. It offers Off, Captions
+  from the broadcast where the server lists the channel's captions, and on tvOS 27 English
+  (Generated), with your Subtitle size under them, kept for you as in Settings. It opens on the
+  row ticked, or on the one after Off when they are off, so one click turns them on. As on
+  iPhone and iPad, they stay on across changes of channel until you leave Live TV, and the
+  banner after a change says when they show another kind or nothing.
 
 **English subtitles from the speech, on iOS and tvOS 27**
 
@@ -256,8 +295,8 @@ run on a real phone, tablet or TV yet: "What was tested", at the end, says what 
 
 - English (Generated) on a play the server converts: in a test of Apple's player on a Mac, it
   gave one line and no more while the picture went on. The cause isn't known.
-- Apple TV's Live TV player has no Subtitles button yet, and the web app, the Android app and
-  the TV apps don't show broadcast captions.
+- The web app, the Android app and the Samsung and LG TV app don't show Live TV's broadcast
+  captions yet.
 - On Apple TV, whether Top Shelf keeps each profile's titles apart is still to be seen on a real
   Apple TV. A member whose only limit is ratings is asked for a code, as an admin is.
 - The iPhone and iPad seek bar shows no chapters while casting.
@@ -280,15 +319,20 @@ run on a real phone, tablet or TV yet: "What was tested", at the end, says what 
   Android app on emulators of a phone, a tablet, a Pixel 9 Pro Fold, a flip phone and a 1080p TV
   driven with a virtual mouse, with signing in again tried by deleting the app's sign-ins on an
   Android 15 emulator; and the iPhone, iPad and Apple TV apps on iOS and tvOS 27.2 simulators.
-  The server's notifications went to a push service on the test machine, and Live TV's kept
-  captions were compared line by line with the source's. The Apple playlists were played in
-  Apple's player on a Mac, the only place English (Generated) has shown: no simulator offers it.
-  Not tried: a real phone, tablet, foldable, TV, Apple TV, Cast device, Google Home or Nest Hub;
-  a real browser push service, or how a browser shows the notification; Bixby on a Samsung TV;
-  any LG TV; a pointer remote; a real move to a new Android phone; profiles, which simulators
-  don't have; a real tuner's captions, a Spanish channel or NVIDIA's encoder; a real Plex server
-  with the new pacing; and the Windows fix on Windows, which was reproduced and fixed on a Mac
-  standing in for it. Nor VoiceOver, TalkBack or a screen reader on any of the new controls.
+  The Windows service was installed, switched to and back, updated, crashed and uninstalled on
+  GitHub's hosted Windows machines, with a local folder, a mapped drive and a share only a NAS
+  user may read. The server's notifications went to a push service on the test machine, and Live
+  TV's kept captions were compared line by line with the source's. The Apple playlists were
+  played in Apple's player on a Mac, the only place English (Generated) has shown: no simulator
+  offers it. Not tried: a real phone, tablet, foldable, TV, Apple TV, Cast device, Google Home
+  or Nest Hub; a real browser push service, or how a browser shows the notification; Bixby on a
+  Samsung TV; any LG TV; a pointer remote; a real move to a new Android phone; profiles, which
+  simulators don't have; a real tuner's captions, a Spanish channel or NVIDIA's encoder; a real
+  Plex server with the new pacing; the Windows service on a real PC, with a real NAS, a graphics
+  card's encoder or a restart with nobody signed in, and the tray's menus and Windows' prompts
+  as a person sees them; and the Windows play fix on Windows, which was reproduced and fixed on
+  a Mac standing in for it. Nor VoiceOver, TalkBack or a screen reader on any of the new
+  controls.
 
 ## 3.1.1
 
