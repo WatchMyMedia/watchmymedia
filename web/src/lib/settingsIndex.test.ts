@@ -32,6 +32,9 @@ describe('settingsSearchGroups', () => {
     expect(ids(without('sound'))).not.toContain('subtitle-size')
     expect(ids(without('reminders'))).not.toContain('reminders')
     expect(ids(without('passkeys'))).not.toContain('passkeys')
+    // Network sign-ins are only on a server that runs as a Windows service.
+    expect(ids(without('service'))).not.toContain('network-sign-ins')
+    expect(ids(everything)).toContain('network-sign-ins')
   })
 
   it('names each setting once on its tab', () => {
@@ -63,7 +66,7 @@ const PAGES: Record<SettingsTab, string[]> = {
   about: ['About.tsx'],
   general: ['general/Hub.tsx'],
   inbox: ['Inbox.tsx'],
-  libraries: ['libraries/Hub.tsx'],
+  libraries: ['libraries/Hub.tsx', 'libraries/ShareSignIn.tsx'],
   lists: ['Lists.tsx'],
   ratings: ['Ratings.tsx'],
   'live-tv': ['liveTV/Hub.tsx'],

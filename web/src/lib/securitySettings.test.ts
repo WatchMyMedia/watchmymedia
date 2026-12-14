@@ -166,6 +166,7 @@ describe('what asks for the password away from home', () => {
     expect(words).toMatch(/folder to a library, moving one to another, or removing one/)
     expect(words).toMatch(/someone’s limits, or allowing or hiding a title/)
     expect(words).toMatch(/removing someone’s passkeys/)
+    expect(words).toMatch(/sign-in for a NAS or another computer, or removing one/)
   })
 
   it('says each line once', () => {

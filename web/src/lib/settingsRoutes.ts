@@ -20,9 +20,10 @@ export type SettingsPageKind = 'hub' | 'item' | 'flow'
  * requests are on, Live TV reminders are offered, the server has the sound
  * settings and Subtitle size (API level 35), passkeys are on, an admin turned
  * on sending what this person watches to Plex, an admin turned on AI
- * features for the server (API level 44: the person's `ai` is there).
+ * features for the server (API level 44: the person's `ai` is there), the
+ * server runs as a Windows service (its network sign-ins say so).
  */
-export type SettingsCondition = 'admin' | 'follows' | 'requests' | 'reminders' | 'sound' | 'passkeys' | 'sending' | 'ai'
+export type SettingsCondition = 'admin' | 'follows' | 'requests' | 'reminders' | 'sound' | 'passkeys' | 'sending' | 'ai' | 'service'
 
 /** Every tab in the sidebar's order. The Server group is for admins; `when` is any other condition a tab is shown under. */
 export const SETTINGS_TABS: readonly { tab: SettingsTab; label: string; group: SettingsGroup; when?: SettingsCondition }[] = [
@@ -74,6 +75,8 @@ const PATTERNS: Partial<Record<SettingsTab, Pattern[]>> = {
     { path: ':id', kind: 'item', task: 'connection-page' },
   ],
   libraries: [
+    // A NAS or computer the server signs in to, when it runs as a Windows service. Before :id, which takes any word.
+    { path: 'sign-ins/:host', kind: 'item', task: 'sign-in' },
     { path: 'add/*step', kind: 'flow', task: 'add' },
     { path: ':id/edit', kind: 'flow', task: 'edit' },
     { path: ':id/unmatched/*step', kind: 'flow', task: 'unmatched' },

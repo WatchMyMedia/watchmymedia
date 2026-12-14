@@ -360,9 +360,14 @@ the user asks in this conversation; see Authority in the root file.
   update steps (`src/lib/updates.ts`) and the restore steps
   (`src/lib/backupSettings.ts`); `ServerInfo.install` and `.host` pick the
   folder check's permissions advice and the transcoder's software note
-  (`src/lib/packageInstall.ts`, `src/lib/transcoder.ts`). A new kind, or new
-  advice that names Docker, a container or a service, goes through those, not
-  inline in a page. Commands people copy are drawn with `CommandLine`.
+  (`src/lib/packageInstall.ts`, `src/lib/transcoder.ts`). A server running as
+  a Windows service says so in its replies instead (the folder check's
+  `account`, `mappedDrive` and `share`, a library folder's `share`, the
+  network sign-ins' `service`, the capabilities' `hardwareUnreachable`), and
+  its words are `src/lib/windowsService.ts`: drive letters, share sign-ins,
+  the account's `icacls` command and the unreachable encoder. A new kind, or
+  new advice that names Docker, a container or a service, goes through those,
+  not inline in a page. Commands people copy are drawn with `CommandLine`.
 - **Get the app** (`src/components/GetApp.tsx`, rules in
   `src/lib/getApp.ts`): computers get a button in the bar whose panel holds
   the App Store badge above Google Play's. Phones and tablets get no button:
