@@ -178,9 +178,15 @@ final class Harness {
         return services
     }
 
-    private func make() -> DataServices {
+    /// DataServices on other storage, with this harness's server and timings
+    /// (an Apple TV profile's, in `ProfileStorageTests`).
+    func services(on storage: any LocalStorage) -> DataServices {
+        make(storage: storage)
+    }
+
+    private func make(storage: (any LocalStorage)? = nil) -> DataServices {
         DataServices(
-            storage: storage, client: client, userAgent: "WatchMyMedia/1.0 (ios; iOS 18.0)", session: router.session, modelSession: modelSession,
+            storage: storage ?? self.storage, client: client, userAgent: "WatchMyMedia/1.0 (ios; iOS 18.0)", session: router.session, modelSession: modelSession,
             probeSession: probeSession, eventSession: eventSession, discovery: discovery, apiCache: apiCache, network: network, tuning: tuning
         )
     }
