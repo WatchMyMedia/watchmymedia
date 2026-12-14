@@ -55,6 +55,31 @@ updating between two signed releases and uninstalling, different-account UAC, ne
 shares, and NVIDIA, Intel, AMD and hybrid GPUs. Until a GPU vendor passes, nothing
 claims hardware acceleration on Windows.
 
+## Service mode (prototype)
+
+A development prototype runs the server as a Windows service, so it is up after a
+restart before anyone signs in. Neither the installer nor the tray's menu offers it
+yet. From an elevated prompt in an app folder:
+
+```powershell
+.\WatchMyMedia.exe -no-browser -service install [-port 27587] [-migrate-from "$env:LOCALAPPDATA\WatchMyMedia"]
+.\WatchMyMedia.exe -no-browser -service grant -path D:\Movies
+.\WatchMyMedia.exe -no-browser -service start
+.\WatchMyMedia.exe -no-browser -service status
+.\WatchMyMedia.exe -no-browser -service stop
+.\WatchMyMedia.exe -no-browser -service remove
+```
+
+The service runs `watchmymedia-server.exe` as the virtual account
+`NT SERVICE\WatchMyMedia`, never SYSTEM, starts automatically (delayed), and the
+Service Control Manager restarts it after a crash. Its data and logs are in
+`%ProgramData%\WatchMyMedia`, readable only by that account, SYSTEM and
+Administrators. `-migrate-from` copies a stopped per-user server's data in, so apps
+keep the server they know; it refuses a folder that already holds a server. `grant`
+gives the account read access to a local library folder. A share on a NAS can't be
+granted to it that way, and a service can't see mapped drives. `remove` keeps the
+data. `windows/service-smoke.ps1` checks all of this on hosted Windows CI.
+
 ## Collect hardware test evidence
 
 With PowerShell 7 (`pwsh`) on Windows, point the collector at a complete normal app

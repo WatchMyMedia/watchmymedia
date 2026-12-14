@@ -16,6 +16,12 @@ This is a separate, pure-Go module. The server remains in `server/`.
 - `internal/platform/`: the Windows 11 25H2+ native-x64 desktop gate shared by
   normal tray startup and the installer's headless preflight. The portable server
   does not import it. Quit/uninstall cleanup must stay available.
+- `internal/service/` and the tray's `-service` flag: a development prototype of
+  the server as a Windows service under its own virtual account
+  (`NT SERVICE\WatchMyMedia`), with data in `%ProgramData%\WatchMyMedia`. The
+  server's handler is `server/cmd/server/service_windows.go`. `service-smoke.ps1`
+  runs it on disposable hosted Windows only. Neither the installer nor the menu
+  offers it yet: their boards come first.
 
 Commands from the repository root: `make windows-app`, `make windows-installer`,
 `make windows-test`.

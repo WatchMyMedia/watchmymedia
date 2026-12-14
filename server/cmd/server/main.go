@@ -92,7 +92,10 @@ func run(args []string) error {
 	}
 	switch cmd {
 	case "serve":
-		return serve()
+		if service, err := isService(); err == nil && service {
+			return runService()
+		}
+		return serve(context.Background())
 	case "openapi":
 		// OpenAPI 3.1 by default; -3.0 writes the 3.0.3 form that code
 		// generators without full 3.1 support (openapi-generator) read.
@@ -161,7 +164,9 @@ func backupCommand(args []string) error {
 	return f.Close()
 }
 
-func serve() error {
+// serve runs the server until parent ends (a Windows service's Stop), it is
+// interrupted or, when asked to, its standard input closes.
+func serve(parent context.Context) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
@@ -184,7 +189,7 @@ func serve() error {
 		return fmt.Errorf("create %s: %w", procs, err)
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(parent, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	// The macOS app runs the server with a pipe on stdin: if the app dies
 	// without stopping the server, the pipe closes and the server follows.

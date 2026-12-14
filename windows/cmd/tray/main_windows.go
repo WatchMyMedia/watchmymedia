@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"watchmymedia/windows/internal/platform"
 	"watchmymedia/windows/internal/server"
+	"watchmymedia/windows/internal/service"
 	"watchmymedia/windows/internal/winui"
 )
 
@@ -29,6 +30,9 @@ func main() {
 	checkIdle := flag.Bool("check-install-idle", false, "Check that no other process uses this installation")
 	checkPlatform := flag.Bool("check-platform", false, "Check desktop requirements without starting or showing a dialog")
 	platformReport := flag.String("platform-report", "", "Write a local desktop-platform JSON report and exit")
+	serviceAction := flag.String("service", "", "Development: install, start, stop, status, grant or remove the server's Windows service (elevated, except status)")
+	servicePath := flag.String("path", "", "The folder -service grant gives the service read access to")
+	migrateFrom := flag.String("migrate-from", "", "A per-user data folder -service install copies into the service's")
 	flag.Parse()
 	report = func(e error) {
 		if *noBrowser {
@@ -63,6 +67,13 @@ func main() {
 	}
 	if *desktop != "" {
 		if e := winui.DesktopAction(*desktop, *enableLogin); e != nil {
+			report(e)
+			os.Exit(1)
+		}
+		return
+	}
+	if *serviceAction != "" {
+		if e := serviceCommand(*serviceAction, *data, *port, *servicePath, *migrateFrom); e != nil {
 			report(e)
 			os.Exit(1)
 		}
@@ -143,4 +154,37 @@ func main() {
 		report(e)
 		os.Exit(1)
 	}
+}
+
+// serviceCommand runs a -service action. Installing and starting need a
+// supported PC, as the tray does; stopping, removing and status don't, so an
+// installation can always be cleaned up.
+func serviceCommand(action, data string, port int, path, from string) error {
+	if action == "install" || action == "start" {
+		if r := platform.Inspect(); !r.Allowed {
+			return errors.New(r.Reason)
+		}
+	}
+	exe, e := os.Executable()
+	if e != nil {
+		return e
+	}
+	if data == "" {
+		if data, e = service.DefaultDataDir(); e != nil {
+			return e
+		}
+	}
+	if data, e = filepath.Abs(data); e != nil {
+		return e
+	}
+	if port == 0 {
+		port = 27587
+	}
+	return service.Run(action, service.Options{
+		Server:      filepath.Join(filepath.Dir(exe), "watchmymedia-server.exe"),
+		DataDir:     data,
+		Port:        port,
+		Path:        path,
+		MigrateFrom: from,
+	})
 }
