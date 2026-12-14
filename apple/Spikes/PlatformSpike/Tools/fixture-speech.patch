@@ -1,0 +1,49 @@
+diff --git a/server/cmd/livetvfixture/streaming.go b/server/cmd/livetvfixture/streaming.go
+index 91f5ac57..eff74147 100644
+--- a/server/cmd/livetvfixture/streaming.go
++++ b/server/cmd/livetvfixture/streaming.go
+@@ -120,9 +120,14 @@ func seedStreaming(ctx context.Context, q *db.Queries, store *settings.Store, ac
+ 		return nil, err
+ 	}
+ 	path := filepath.Join(mediaDir, "Cedar Lanterns.mp4")
+-	args := ffexec.FFmpegArgs("-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
++	audio := []string{"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000"}
++	// Spike only: English speech instead of a tone, for the system's generated subtitles.
++	if speech := os.Getenv("WMM_SPIKE_SPEECH"); speech != "" {
++		audio = []string{"-stream_loop", "-1", "-i", speech}
++	}
++	args := ffexec.FFmpegArgs(append(append([]string{"-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24"}, audio...),
+ 		"-t", fmt.Sprint(seconds), "-c:v", "libx264", "-preset", "ultrafast", "-threads", "1", "-pix_fmt", "yuv420p", "-g", "48",
+-		"-b:v", "8M", "-minrate", "8M", "-maxrate", "8M", "-bufsize", "16M", "-x264-params", "nal-hrd=cbr:force-cfr=1", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", path)
++		"-b:v", "8M", "-minrate", "8M", "-maxrate", "8M", "-bufsize", "16M", "-x264-params", "nal-hrd=cbr:force-cfr=1", "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-movflags", "+faststart", path)...)
+ 	if err := generateStreaming(ctx, ffmpeg, args, path); err != nil {
+ 		return nil, err
+ 	}
+diff --git a/server/internal/livetv/hdhomerun/hdhrtest/broadcast.go b/server/internal/livetv/hdhomerun/hdhrtest/broadcast.go
+index b34e40c3..e32691ff 100644
+--- a/server/internal/livetv/hdhomerun/hdhrtest/broadcast.go
++++ b/server/internal/livetv/hdhomerun/hdhrtest/broadcast.go
+@@ -3,6 +3,7 @@ package hdhrtest
+ import (
+ 	"fmt"
+ 	"net/http"
++	"os"
+ 	"watchmymedia/server/internal/ffexec"
+ )
+ 
+@@ -20,8 +21,13 @@ func BroadcastHD(ffmpeg string) http.HandlerFunc {
+ 
+ func broadcast(ffmpeg string, width, height int, bitrate string) http.HandlerFunc {
+ 	return func(w http.ResponseWriter, r *http.Request) {
+-		args := ffexec.FFmpegArgs("-re", "-f", "lavfi", "-i", fmt.Sprintf("testsrc2=size=%dx%d:rate=30000/1001", width, height), "-re", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+-			"-map", "0:v:0", "-map", "1:a:0", "-c:v", "mpeg2video", "-threads", "1", "-flags", "+ilme+ildct", "-top", "1", "-b:v", bitrate, "-c:a", "ac3", "-ac", "2", "-b:a", "192k", "-f", "mpegts", "pipe:1")
++		audio := []string{"-re", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000"}
++		// Spike only: English speech instead of a tone, for the system's generated subtitles.
++		if speech := os.Getenv("WMM_SPIKE_SPEECH"); speech != "" {
++			audio = []string{"-re", "-stream_loop", "-1", "-i", speech}
++		}
++		args := ffexec.FFmpegArgs(append(append([]string{"-re", "-f", "lavfi", "-i", fmt.Sprintf("testsrc2=size=%dx%d:rate=30000/1001", width, height)}, audio...),
++			"-map", "0:v:0", "-map", "1:a:0", "-c:v", "mpeg2video", "-threads", "1", "-flags", "+ilme+ildct", "-top", "1", "-b:v", bitrate, "-c:a", "ac3", "-ac", "2", "-b:a", "192k", "-f", "mpegts", "pipe:1")...)
+ 		cmd := ffexec.Command(r.Context(), ffmpeg, args...)
+ 		cmd.Stdout = w
+ 		_ = cmd.Run()

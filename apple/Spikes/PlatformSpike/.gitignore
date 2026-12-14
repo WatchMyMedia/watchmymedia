@@ -1,0 +1,6 @@
+PlatformSpike.xcodeproj/
+App/Info.plist
+Widgets/Info.plist
+TV/Info.plist
+TV/SpikeTV.entitlements
+build/
