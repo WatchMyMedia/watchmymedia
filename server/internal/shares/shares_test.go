@@ -345,3 +345,29 @@ func TestNotAServiceKeepsNothing(t *testing.T) {
 		t.Fatal("nil manager")
 	}
 }
+
+// With no sign-in, a share the service's account isn't let into is a
+// share's problem that asks for one, and the computer not answering says
+// so; a share it may read needs nothing.
+func TestReachWithoutASignIn(t *testing.T) {
+	f := &fakeWindows{}
+	var log bytes.Buffer
+	m := open(t, t.TempDir(), f, &log)
+	ctx := context.Background()
+	f.statErr = syscall.Errno(errAccessDenied)
+	err := m.Reach(ctx, `\\media-nas\Movies\Films`)
+	if e, ok := errors.AsType[*Error](err); !ok || e.Kind != KindSignIn || err.Error() != "media-nas didn't let the server in" {
+		t.Fatalf("no sign-in: %v", err)
+	}
+	if p := m.Problem(`\\media-nas\Movies`); p == nil || p.Kind != KindSignIn {
+		t.Fatalf("problem %v", p)
+	}
+	f.statErr = syscall.Errno(errNetPathNotFound)
+	if e, ok := errors.AsType[*Error](m.Reach(ctx, `\\media-nas\Movies`)); !ok || e.Kind != KindOffline {
+		t.Fatalf("offline: %v", e)
+	}
+	f.statErr = nil
+	if err := m.Reach(ctx, `\\media-nas\Movies`); err != nil || m.Problem(`\\media-nas\Movies`) != nil {
+		t.Fatalf("readable: %v, %v", err, m.Problem(`\\media-nas\Movies`))
+	}
+}

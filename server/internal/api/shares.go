@@ -70,23 +70,25 @@ func checkFolder(ctx context.Context, deps Deps, p string) PathCheck {
 		out := PathCheck{Path: p, Sample: []string{}, MappedDrive: true, Account: deps.Shares.Account()}
 		return out
 	}
-	reach := deps.Shares.Reach(ctx, p)
+	// Signing in first, so the check reads the share as the scans will.
+	// Its problem, if any, is the share's (shareState).
+	_ = deps.Shares.Reach(ctx, p)
 	out := checkPath(p)
 	out.Account = deps.Shares.Account()
 	if _, _, ok := shares.Split(p); !ok {
 		return out
 	}
 	out.Share = shareState(deps, p)
-	if reach == nil && !out.Readable {
+	if !out.Readable && out.Share.Problem == "" {
 		// The service's own account, or the sign-in, was refused, or the
 		// computer is off: say which, rather than that it wasn't found.
 		_, err := os.ReadDir(out.Path)
-		if e := deps.Shares.Classify(out.Path, err); e != nil && out.Share.Problem == "" {
+		if e := deps.Shares.Classify(out.Path, err); e != nil {
 			out.Share.Problem, out.Share.Message = string(e.Kind), e.Error()
-			if e.Kind == shares.KindSignIn {
-				out.Exists = true
-			}
 		}
+	}
+	if out.Share.Problem == string(shares.KindSignIn) {
+		out.Exists = true // it's there; the server isn't let in yet
 	}
 	return out
 }

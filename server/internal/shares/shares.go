@@ -463,6 +463,19 @@ func (m *Manager) Reach(ctx context.Context, path string) error {
 	s, ok := m.signIns[strings.ToLower(host)]
 	key := remoteKey(host, share)
 	if !ok {
+		// No sign-in: the service's own account may still be let in (a
+		// share given to it, a domain). When it isn't, say so as a
+		// share's problem, which the folder shows with a way to sign in.
+		err := m.stat(`\\` + host + `\` + share)
+		if err == nil {
+			delete(m.problems, key)
+			return nil
+		}
+		if k := kindOf(err, false); k == KindSignIn || k == KindOffline {
+			e := &Error{Kind: k, Host: host, Share: share, Err: err}
+			m.problems[key] = e
+			return e
+		}
 		delete(m.problems, key)
 		return nil
 	}
