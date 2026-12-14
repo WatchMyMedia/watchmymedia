@@ -1633,6 +1633,31 @@ their own:
   server signed in (`watchmymedia://home`, `search`, `live-tv`, `downloads`
   with `source=` and `server=`), so another server's opens nothing; signed
   out there are none and a shortcut opens the app as it is.
+- **Spotlight** (`App/Shell/Spotlight.swift`; the rules are
+  `SpotlightIndexer` and `SpotlightSource` in `Kit/Sources/WMMFeatures/Spotlight`):
+  the movies and shows the app has loaded for the person signed in on the
+  server in use are in the system's search. They come from Home's Continue
+  watching and Recently added, the movie and show pages opened, a
+  watchlist's page (its first 100 titles the library has) and the
+  account's downloads, as each screen loads them (`.indexesInSpotlight(_:)`);
+  nothing is fetched for the index, and another server's cards and pages
+  are left out. Each item is the title, "Movie · 2024" or "TV show · 2019"
+  (search's line) and a thumbnail made from the picture the image cache
+  already holds (`ImageLoader.cachedData(for:)`), or none. At most 300
+  titles in all, the most recently seen kept; writes wait 2 s for more and
+  go out 50 at a time, off the main actor. An item's identifier is
+  `<server id>/<movie|show>/<id>` and its domain
+  `server-<server id>.user-<user id>`, so a sign-out or a removed server
+  deletes `server-<id>` and another person on the same server their own
+  domain (`keepsSpotlightToTheAccounts()` at the root, which waits for the
+  first unlock after a restart, when every sign-in would look gone). What
+  is written is listed in `Caches/Spotlight/titles.json`, never with an
+  address; a list that is lost clears the index. A result opens its
+  `movies/` or `shows/` link published for its server (`source=spotlight`)
+  only while the list still holds it for an account signed in; otherwise
+  the app opens as it is. iOS's own search setting for the app turns it
+  off; the app has no switch. The fakes write into the simulator's index
+  too, with no thumbnails (they have no posters).
 - **Coming back to where you were** (`App/Shell/PlaceKeeping.swift`,
   `SavedPlace` in the Kit): the tab and each tab's pages are saved per
   account and server whenever they change and restored once a launch; never the player or Settings, and a page a later version added
