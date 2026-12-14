@@ -68,7 +68,10 @@ Lint warnings that were already on `main` are not yours to fix in passing.
   no `Authorization` header at all for a stranger at the address. A test
   whose server stops being the one in use now needs that server to answer
   `GET /api/server` with its id, and should let the sign-in's own checks
-  finish (`awaitIdle`) before it counts requests. The fakes are
+  finish (`awaitIdle`) before it counts requests, and before the switch:
+  the switch cancels them, which ends their jobs at once (`awaitIdle` no
+  longer sees them), while a call OkHttp had already sent still reaches the
+  server. `OfflineGatewayTest` counted two such requests on CI. The fakes are
   signed in to several too, so signing out there moves to the next server:
   a test of what a device with one server does makes them with
   `several = false` (`quietTvFakes(several = false)` on the TV).
