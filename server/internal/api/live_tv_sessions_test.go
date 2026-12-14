@@ -206,8 +206,9 @@ func TestLiveTVRouterOwnershipAndMediaTokens(t *testing.T) {
 		t.Fatalf("token playlist: %d %s", r.StatusCode, r.Body)
 	}
 	// The Apple apps are given the master around the same playlist, which
-	// says the audio's language is unknown and, as the picture is
-	// converted, that it carries no captions; other clients are not.
+	// says the audio's language is unknown and, as a session started with
+	// no profile isn't inspected, nothing of captions; other clients are
+	// not.
 	if !strings.HasSuffix(session.URL, "/hls/live.m3u8") {
 		t.Fatalf("browser's session URL %s", session.URL)
 	}
@@ -218,7 +219,7 @@ func TestLiveTVRouterOwnershipAndMediaTokens(t *testing.T) {
 	}
 	m := doJSON(t, nil, "GET", srv.URL+apple.URL+"?access_token="+url.QueryEscape(token.Token), "", nil)
 	if master := string(m.Body); m.StatusCode != 200 || !strings.Contains(master, "\nlive.m3u8?access_token="+token.Token+"\n") ||
-		!strings.Contains(master, `LANGUAGE="und"`) || strings.Contains(master, "CLOSED-CAPTIONS") != (apple.Mode == "video") {
+		!strings.Contains(master, `LANGUAGE="und"`) || strings.Contains(master, "CLOSED-CAPTIONS") {
 		t.Fatalf("Apple TV's master (%s): %d %s", apple.Mode, m.StatusCode, master)
 	}
 	var segment string

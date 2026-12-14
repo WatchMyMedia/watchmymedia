@@ -121,8 +121,11 @@ receiver also requires its transfer
 measurement capability before it opts in.
 
 Live TV appears separately in **Activity → Now playing**. It does not create
-watch history or resume progress. Broadcast captions and alternate audio
-selection remain deferred. Casting Live TV is available on supported senders.
+watch history or resume progress. The iPhone, iPad and Apple TV apps are
+told a channel's sound language and whether it carries closed captions,
+which their player then offers ([playback.md](playback.md)); the other
+apps don't show broadcast captions yet, and alternate audio selection
+remains deferred. Casting Live TV is available on supported senders.
 The HDHR4-2US on firmware `20170815` has been checked with representative
 MPEG-2/AC-3 and H.264/AC-3 broadcasts, Chrome, and macOS VideoToolbox, including
 1080p output, quality/channel changes, pause/Go live and tuner release. This

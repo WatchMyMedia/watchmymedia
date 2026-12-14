@@ -367,9 +367,16 @@ does so only from a playlist that lists the stream's variants, and takes audio w
 that playlist doesn't name for English. So the playlists the server gives those apps, for
 files, recordings and live channels, always list their variant, name the audio's language
 (French audio then gets no English transcript) and say that the video carries no closed
-captions unless it may, so that the player lists no empty CC track. A channel's language isn't
-known, and its picture keeps the broadcast's own captions when the server copies it rather
-than converting it. Other players get the playlists they always had.
+captions unless it may, so that the player lists no empty CC track. A live channel's playlist
+names the language the broadcast gives its sound (a Spanish channel's sound is Spanish, and gets
+no English transcript), and when the broadcast carries closed captions it offers them as the
+channel's CC, in that language. Other players get the playlists they always had.
+
+A live channel's closed captions stay in the picture whether the server copies it or converts
+it with the software encoder or NVIDIA's. Apple's VideoToolbox (on a Mac) and AMD's encoder
+can't keep them, so a channel converted with one of those has none, and the playlist says so.
+The web app, the TV apps, the Cast receiver and the Android app show no captions from the
+picture unless asked; they play as before.
 
 Subtitle timing, in the player's Audio & subtitles, moves a track's subtitles earlier or later
 for a file whose subtitles are out of step, in steps of 0.1 s and up to a minute either way. It
