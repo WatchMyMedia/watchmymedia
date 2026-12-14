@@ -214,6 +214,19 @@ server, and on iPad in both a regular and a compact width.
   publishes goes through `DeepLink.url(publishedFor:source:)`. Code the
   extension runs must not use a required-reason API (file dates,
   UserDefaults) unless `TopShelf/PrivacyInfo.xcprivacy` declares it.
+- **The widget extension links only `WMMWidgets`** (and `WMMTopShelf`, for
+  its rules) and only reads the App Group (README, Widgets and the Resume
+  control), as the Top Shelf does: nothing the app writes there may name a
+  server address, an image URL, a token or the person. Add a field to the
+  snapshot through `WidgetSnapshot.validated()`, with a case in
+  `WidgetPublisherTests`' no-address test; `make apple-build-release` fails
+  if the extension picks up another Kit module. What a widget shows in a
+  state, and where a tap goes, is decided in `WidgetContent` and tested
+  there; the views only draw it. Only Home publishes (`.publishesWidgets`),
+  from what it already loaded; the extension never asks a server. The
+  Resume control's `ResumeIntent` is compiled into the app as well
+  (`project.yml`), since the system runs an intent that opens the app in
+  the app.
 - **Spotlight writes only through `SpotlightIndexer`** (README, Keyboard,
   pointer, quick actions and coming back). A new place titles come from is
   a case of `SpotlightSource`, built from what the screen already loaded
@@ -798,9 +811,11 @@ with Apple Distribution and an App Store profile (`ExportOptions.plist`):
   their App Group. So the archive targets sign each bundle that has an
   entitlements file ad hoc with it (`codesign -s - --entitlements`, extension
   before app). Xcode won't do that itself: ad hoc signing a device target with
-  entitlements fails with "requires a provisioning profile". A new
-  `CODE_SIGN_ENTITLEMENTS` (a capability on the iPhone app, which has none
-  today) needs its line in the archive target; `security_test.py` checks.
+  entitlements fails with "requires a provisioning profile". The iPhone
+  app's frameworks are signed ad hoc first, without entitlements, since
+  codesign refuses a bundle with unsigned code inside. A new
+  `CODE_SIGN_ENTITLEMENTS` (another extension) needs its line in the archive
+  target; `security_test.py` checks.
 - **Check an export before trusting it**: export to a folder with a copy of
   `ExportOptions.plist` whose `destination` is `export` (never upload to
   check), then read `DistributionSummary.plist` or `codesign -d

@@ -219,13 +219,19 @@ APPLE_AUTH = $(if $(ASC_KEY_PATH),-authenticationKeyPath $(ASC_KEY_PATH) -authen
 # The export signs each bundle with the entitlements its archived signature
 # has, plus the App Store's own (application-identifier, beta-reports-active).
 # An unsigned bundle has none, so a bundle with an entitlements file is signed
-# ad hoc with it after archiving: the Apple TV app and its Top Shelf
-# extension, whose App Group every upload from 1.8.7 to 1.10.0 lacked. The
-# iPhone app has no entitlements file (apple/AGENTS.md, Releases).
+# ad hoc with it after archiving, extensions before the app that holds them:
+# the Apple TV app and its Top Shelf extension, whose App Group every upload
+# from 1.8.7 to 1.10.0 lacked, and the iPhone app and its widget extension.
+# codesign won't sign a bundle with unsigned code inside, so the iPhone app's
+# frameworks are signed ad hoc first; the export signs everything again.
 apple-archive: apple-gen ## Archive the iPhone app for the App Store, unsigned (VERSION=vX.Y.Z) -> apple/build/WatchMyMedia.xcarchive
 	versions=$$(apple/scripts/version.sh $(VERSION)) && \
 	xcodebuild -project apple/WatchMyMedia.xcodeproj -scheme WatchMyMedia -configuration Release -destination 'generic/platform=iOS' \
 	  -archivePath apple/build/WatchMyMedia.xcarchive CODE_SIGNING_ALLOWED=NO $$versions archive
+	app=apple/build/WatchMyMedia.xcarchive/Products/Applications/WatchMyMedia.app && \
+	for framework in "$$app"/Frameworks/*.framework; do codesign -f -s - "$$framework"; done && \
+	codesign -f -s - --entitlements apple/Widgets/Widgets.entitlements "$$app/PlugIns/WatchMyMediaWidgets.appex" && \
+	codesign -f -s - --entitlements apple/App/WatchMyMedia.entitlements "$$app"
 
 apple-upload: apple-archive ## Sign the iPhone archive for the App Store and upload it to TestFlight (VERSION=vX.Y.Z)
 	xcodebuild -exportArchive -archivePath apple/build/WatchMyMedia.xcarchive -exportOptionsPlist apple/ExportOptions.plist \

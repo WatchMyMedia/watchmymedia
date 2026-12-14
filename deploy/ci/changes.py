@@ -95,7 +95,7 @@ AREAS = {
     # only a release or a person runs (version.sh, generate.sh,
     # live-tv-fixture.py): version.sh's test is in the scripts job. The
     # Kit's tests, which apple runs, read Search settings' cases.
-    'apple': ['apple/App/', 'apple/UITests/', 'apple/Kit/', 'apple/project.yml', 'apple/scripts/select-xcode.sh',
+    'apple': ['apple/App/', 'apple/Widgets/', 'apple/UITests/', 'apple/Kit/', 'apple/project.yml', 'apple/scripts/select-xcode.sh',
               'apple/scripts/install-xcodegen.sh', 'apple/scripts/simulator.sh', 'apple/scripts/check-release-binary.sh',
               SEARCH_CASES],
     'apple-tv': ['apple/TV/', 'apple/TVUITests/', 'apple/TopShelf/', 'apple/Kit/', 'apple/project.yml',
