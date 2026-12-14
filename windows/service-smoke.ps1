@@ -58,6 +58,16 @@ function Wait-Server([int]$port, [int]$seconds) {
 }
 function Service-PID { return [int](Get-CimInstance Win32_Service -Filter "Name='$name'").ProcessId }
 function Log { return Get-Content -Raw (Join-Path $data 'Logs\server.log') -ErrorAction SilentlyContinue }
+# The service's SID, which Windows computes from its name: icacls shows a
+# grant by it once the service, and with it the account's name, is gone.
+$sid = [regex]::Match((& sc.exe showsid $name | Out-String), 'S-1-5-80(-\d+)+').Value
+if (!$sid) { throw "sc showsid gave no SID for $name" }
+# Whether a folder's own list grants the service's account, by name or SID.
+# icacls prints a line an entry: join them, since -match on a list filters it.
+function Has-Grant([string]$path) {
+  $acl = (& icacls $path) -join "`n"
+  return $acl -match [regex]::Escape($account) -or $acl -match [regex]::Escape($sid)
+}
 
 try {
   Note "Runner: $(whoami), session $([System.Diagnostics.Process]::GetCurrentProcess().SessionId), $((Get-CimInstance Win32_OperatingSystem).Caption) $([Environment]::OSVersion.Version)"
@@ -137,7 +147,7 @@ try {
   # The switch gives the library's local folder to the service itself; take
   # the probe's grant away while the account's name still resolves.
   & icacls $granted /remove:g $account | Out-Null
-  if ((& icacls $granted) -match [regex]::Escape($account)) { throw 'The probe grant was not removed' }
+  if (Has-Grant $granted) { throw 'The probe grant was not removed' }
   & sc.exe delete $name | Out-Null
   $deadline = (Get-Date).AddSeconds(30)
   while ((Get-Date) -lt $deadline -and (Get-Service $name -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 250 }
@@ -229,7 +239,7 @@ try {
   $sd = (Get-Content (Join-Path $evidence 'sc-sdshow.txt') | Where-Object { $_ }) -join ''
   if ($sd -notmatch '\(A;;[A-Z]*RPWP[A-Z]*;;;IU\)') { throw "Signed-in users can't start and stop the service: $sd" }
   Note "Delayed automatic start, two restarts a minute apart, users may start and stop it: $sd"
-  if ((& icacls $granted) -notmatch [regex]::Escape($account)) { throw 'The local library folder was not given to the service' }
+  if (!(Has-Grant $granted)) { throw 'The local library folder was not given to the service' }
   Note "The switch gave $account access to $granted"
   # The service has its own session now; sign in again.
   Invoke-RestMethod "$base/api/auth/login" -Method Post -ContentType 'application/json' -Body (@{ name = 'admin'; password = $adminPassword } | ConvertTo-Json) -SessionVariable web | Out-Null
@@ -307,8 +317,11 @@ try {
 
   # 7. Another app on its port: the service waits, then moves when asked.
   Tray @('-service', 'stop') | Out-Null
+  # On both address families: the service listens on [::], which takes the
+  # IPv4 port too.
   $blocker = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Any, $port)
-  $blocker.Start()
+  $blocker6 = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::IPv6Any, $port)
+  $blocker.Start(); $blocker6.Start()
   try {
     Tray @('-service', 'start') | Out-Null
     $deadline = (Get-Date).AddSeconds(30); $st = $null
@@ -318,7 +331,7 @@ try {
     $deadline = (Get-Date).AddSeconds(30)
     while ((Get-Date) -lt $deadline) { $st = (Tray @('-service', 'status')) | ConvertFrom-Json; if ($st.listening -and $st.port -ne $port) { break }; Start-Sleep -Milliseconds 500 }
     if (!$st.listening -or $st.port -eq $port) { throw "The service did not move to another port: $($st | ConvertTo-Json -Compress)" }
-  } finally { $blocker.Stop() }
+  } finally { $blocker.Stop(); $blocker6.Stop() }
   $port = $st.port; $base = "http://127.0.0.1:$port"
   $null = Wait-Server $port 30
   Note "Port in use by another app: the service waited, then moved to $port when asked"
@@ -331,7 +344,7 @@ try {
   if (!(Test-Path (Join-Path $perUser 'watchmymedia.db'))) { throw 'Switching back did not bring the data' }
   if (Test-Path (Join-Path $perUser 'share-sign-ins')) { throw 'Switching back copied the service-only sign-ins' }
   if (Test-Path (Join-Path $data 'watchmymedia.db')) { throw 'Switching back left the service data' }
-  if ((& icacls $granted) -match [regex]::Escape($account)) { throw 'Switching back left the access given to the folder' }
+  if ((Has-Grant $granted) -or (Has-Grant $denied)) { throw 'Switching back left the access given to the folders' }
   $port1 = [int](Get-Content (Join-Path $perUser 'tray-port'))
   $psi = [System.Diagnostics.ProcessStartInfo]::new($server)
   $psi.UseShellExecute = $false
