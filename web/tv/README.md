@@ -117,6 +117,9 @@ The screens:
 - The player for files, recordings and trailer files: the controls, held
   seeking with thumbnails, Skip, the Next episode card, Still watching, the
   Audio, Subtitles and Quality panels, Episodes, the administrator's stop.
+  A file's chapters (from servers at API level 45) are marks on the bar, with
+  the chapter's name over the seek thumbnail, and a held seek stops for half a
+  second at each chapter's start, where letting go plays from it.
 - Live TV: home, the guide with favourites, reminders and recording, the Live
   TV player with On now (Last channel first), Go to channel and the guide
   over the picture, which keeps playing in the guide's corner, Recordings,
@@ -166,6 +169,8 @@ LG TV**, so everything below that a TV decides is a claim to check there.
   a More button (its Hold OK actions), Home's focused row has buttons beside
   its name that move a row up or down and a click on the next row brings it
   up, and the player and the guide over the live picture have a Back button.
+  Over the player's bar, the pointer shows the picture, the time and the
+  chapter under it, and a click plays from there.
 - **The TV's own calls** (`platform/lg/webos.ts`), made through the system
   objects webOSTV.js wraps rather than a copy of LG's library: the model and
   webOS version for Settings › About and the devices list, whether it shows

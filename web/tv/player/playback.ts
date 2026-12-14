@@ -17,6 +17,7 @@ import { subtitleTimingSaver } from '../../src/api/subtitleTiming'
 import { SOUND_LEVEL, soundLevel, type SoundLevel, type SoundSetting } from '../../src/lib/sound'
 import { audioWords, automaticStepNote, episodeWords, onlineWords, GONE_MESSAGE, SLOW_CONNECTION_NOTE, STOPPED_BY_ADMIN, streamPill, SUBTITLE_FAILED_NOTE, AUTOMATIC_SUBTITLE_FAILED, subtitleWords, videoWords, type OptionWords } from './labels'
 import { Scrub, SEND_AFTER_MS, seekStepLabel } from './seek'
+import { chaptersOf, chapterStops, type Chapter } from './chapters'
 import { STUCK_MESSAGE, StuckWatch } from './stuck'
 import { burnsIn, CueTracks, fetchCueText, trackKey, type SubtitleSize } from './subtitles'
 import { captionSubtitle } from './subtitlePick'
@@ -162,12 +163,17 @@ export type FilePlaybackState = {
   skip?: { segmentId: number; kind: string; label: string; progress?: number }
   next?: { episode: UpNext; heading: string; countdownMs?: number; seconds?: number }
   askStillWatching: boolean
-  scrub?: { targetMs: number; stepMs: number; step: string; holding: boolean; thumbnail?: Thumbnail }
+  /** While seeking with the remote: the target, the last step and its label, and whether a held seek stopped it at a chapter's start. */
+  scrub?: { targetMs: number; stepMs: number; step: string; holding: boolean; chapterStart: boolean; thumbnail?: Thumbnail }
+  /** The remote's pointer over the bar (LG's): the time under it and its seek thumbnail. */
+  hover?: { targetMs: number; thumbnail?: Thumbnail }
   /** Seek thumbnails exist for this file. */
   trickplay: boolean
   recording?: { now: boolean; goToNow: boolean; starting: boolean }
   /** The decision's segments (intro, credits, ad breaks), for the scrubber's bands. */
   segments?: readonly Segment[]
+  /** The file's chapters (API level 45): the bar's marks, the names over the seek thumbnail and a held seek's stops. Empty without them. */
+  chapters?: readonly Chapter[]
   /** A file's next episode, whenever there is one (next is the card, which shows only near the end). */
   upNext?: UpNext
   adminStop?: { message: string }
@@ -301,6 +307,8 @@ export class FilePlayback {
   private readonly clock: Clock
   private readonly tokens: MediaTokenClock
   private readonly scrub = new Scrub()
+  /** Where the pointer is over the bar, in file time. */
+  private hoverMs?: number
   private sendTimer?: unknown
   private readonly cues: CueTracks
   private readonly timing: SubtitleTiming
@@ -393,6 +401,14 @@ export class FilePlayback {
 
   /** Back while scrubbing: the target goes, nothing seeks. */
   cancelScrub() { this.stopSend(); this.scrub.clear(); this.refresh(0) }
+
+  /** The pointer over the bar at ms of file time (undefined: it left): the thumbnail and the chapter there show; nothing seeks. */
+  hoverAt(ms: number | undefined) {
+    const next = ms === undefined || !Number.isFinite(ms) ? undefined : Math.max(0, Math.round(ms))
+    if (next === this.hoverMs) return
+    this.hoverMs = next
+    this.refresh(0)
+  }
 
   /** Skips the segment the Skip button offers. */
   skip() {
@@ -630,6 +646,7 @@ export class FilePlayback {
     this.tokens.forget()
     this.stopSend()
     this.scrub.clear()
+    this.hoverMs = undefined
     this.note = undefined
     this.unlisten?.()
     this.unlisten = this.ctx.player.listen((update) => this.onUpdate(v, update))
@@ -1302,9 +1319,11 @@ export class FilePlayback {
       skip,
       next: showNext && next ? { episode: next, heading: episodeWords(next), countdownMs: v.countdownMs, seconds: v.countdownMs === undefined ? undefined : Math.ceil(v.countdownMs / 1000) } : undefined,
       scrub: scrub && { ...scrub, step: seekStepLabel(scrub.stepMs), thumbnail: v.thumbnails?.at(scrub.targetMs) },
+      hover: this.hoverMs === undefined ? undefined : { targetMs: this.hoverMs, thumbnail: v.thumbnails?.at(this.hoverMs) },
       trickplay: !!v.thumbnails,
       recording: v.request.kind === 'recording' ? { now: recordingNow, goToNow: showGoToNow(recordingNow, pos, duration), starting: v.starting } : undefined,
       segments: d.segments,
+      chapters: chaptersOf(d),
       upNext: next,
       error: v.error,
       failure: v.error ? v.failure : undefined,
@@ -1394,7 +1413,7 @@ export class FilePlayback {
     if (!v?.decision) return
     this.stopSend()
     const started = !this.scrub.view()
-    this.scrub.press(direction, this.position(v), this.duration(v), this.clock.now(), repeat)
+    this.scrub.press(direction, this.position(v), this.duration(v), this.clock.now(), repeat, chapterStops(chaptersOf(v.decision)))
     const target = this.scrub.view()?.targetMs
     if (started && target !== undefined) v.thumbnails?.scrubFrom(target)
     this.refresh(0)
