@@ -207,8 +207,9 @@ struct RootView: View {
                 // The count of watchlists decides between the toggle and the picker.
                 { await watchlists.refresh() },
                 { await services.requests.refreshOptions() },
-                // Live TV's access, then its reminders, which need it.
-                { try? await services.liveTV.refresh(); await extras.refresh() },
+                // Live TV's access, then its reminders, which need it, and
+                // how the recordings with a Live Activity went.
+                { try? await services.liveTV.refresh(); await extras.refresh(); await RecordingActivities.check(services: services) },
                 // Offline progress and what the server decided of the downloads.
                 { await services.downloads.sync() },
                 // The shows followed, then new episodes of them.

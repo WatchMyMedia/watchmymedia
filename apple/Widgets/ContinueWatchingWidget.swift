@@ -401,7 +401,7 @@ private struct Bar: View {
 }
 
 /// The reel on its white tile, as on the app's icon.
-private struct LogoTile: View {
+struct LogoTile: View {
     let size: CGFloat
 
     var body: some View {
