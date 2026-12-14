@@ -276,8 +276,16 @@ type HealthOutput struct {
 // shows reaching a browser with no tab open: getWebPushKey (the VAPID
 // public key to subscribe with), and addWebPushSubscription,
 // listWebPushSubscriptions and removeWebPushSubscription for the signed-in
-// person's browsers, with problem types push-endpoint and push-limit.
-const APILevel = 45
+// person's browsers, with problem types push-endpoint and push-limit. 46:
+// restore keys, which sign the Android app in again on a new phone from
+// the key it kept in the old one's backups: startRestoreKeyEnrolment and
+// enrolRestoreKey from the app's device sign-in, startRestoreKeySignIn and
+// restoreKeySignIn with no sign-in, removeRestoreKey and Session.restoreKey
+// in the list of devices, restoreKeys on getServer, getAuthStatus and
+// Settings (the admin's switch), and problem types restore-keys-off,
+// restore-key-device-only, restore-key-ceremony-gone, restore-key-taken,
+// restore-key-invalid, restore-key-unknown and restore-key-refused.
+const APILevel = 46
 
 // ServerInfo identifies the server to apps before anyone signs in.
 type ServerInfo struct {
@@ -294,6 +302,7 @@ type ServerInfo struct {
 	Casting       bool   `json:"casting" required:"false" doc:"The server issues cast tokens (POST /auth/cast-token), so apps may offer casting."`
 	CastAppID     string `json:"castAppId,omitempty" doc:"The Google Cast receiver application the web UI launches; absent when it shows no Cast button."`
 	Passkeys      bool   `json:"passkeys,omitempty" required:"false" doc:"Someone has a passkey for the address this request came to. Passkeys work in a browser only, so apps offer to sign in through the server's own page (/auth/pair, opening linkPath), where a passkey or the password works. Absent on older servers and while passkeys are off."`
+	RestoreKeys   bool   `json:"restoreKeys,omitempty" required:"false" doc:"A new phone whose app came back from a backup with its restore key may sign in with it (startRestoreKeySignIn, restoreKeySignIn): an admin's switch, on by default. Absent while it is off, and on servers below API level 46."`
 }
 
 type ServerInfoOutput struct{ Body ServerInfo }
@@ -345,6 +354,7 @@ func registerSystem(h huma.API, deps Deps) {
 		}
 		if deps.Auth != nil {
 			out.Body.Passkeys = deps.Auth.SiteHasPasskeys(ctx, passkeyHost(ctx, deps))
+			out.Body.RestoreKeys = deps.Auth.RestoreKeysOn()
 		}
 		if deps.Cast.Enabled {
 			out.Body.Casting, out.Body.CastAppID = true, deps.Cast.AppID

@@ -1,7 +1,7 @@
 # Accounts and security
 
-Accounts, sign-in, admin settings from away from home, how the server protects them, and what
-new-episode notifications in browsers send. To
+Accounts, sign-in, signing in again on a new phone, admin settings from away from home, how
+the server protects them, and what new-episode notifications in browsers send. To
 add family and friends, see [the guide](https://watchmy.media/guide/people). To report a
 vulnerability, see [SECURITY.md](../SECURITY.md).
 
@@ -139,6 +139,47 @@ one more way in: every account keeps its password.
   and a Reset password that removes them included, with how many), and a password changed
   with a passkey in place of the current one, with who and from where, never a key.
 
+## Signing in again on a new phone
+
+When you move to a new Android phone or tablet, the WatchMyMedia app can sign you back in to
+your servers without your password. It uses a restore key: a key Android keeps for the app in
+the phone's backup, which comes back on the new phone when you copy your old phone to it by
+cable or wirelessly, or restore it from your Google backup.
+
+- **How it works.** The app makes one key and enrols it with each server it is signed in to,
+  in the background. On the new phone it signs each server's challenge with the key, and each
+  server signs the new phone in as a device of its own, which appears in your list of devices.
+  The old phone stays signed in.
+- **Phones and tablets only.** TVs and other apps don't have one.
+- **What the server checks.** The key must be one enrolled here, from the same app: Android
+  marks every reply with a fingerprint of the certificate the app is signed with, and the
+  server keeps the one it saw at enrolment, so another app, or a copy of the app signed by
+  someone else, can't use the key. The reply must answer a challenge the server gave in the
+  last five minutes, which works once, and be signed for this server. A key that counts its
+  uses must count up. The new phone doesn't ask for your fingerprint, face or PIN, because
+  Android doesn't for a restore key; the key is only as safe as the phone's backup, which
+  Android encrypts with the phone's screen lock when it goes to Google.
+- **When a key stops working.** A key belongs to every device that has held it: the phone
+  that enrolled it and each phone it signed in. Signing any of them out, removing it from
+  your list of devices, an unused device sign-in running out after a year, a password reset
+  that signs everyone out, and deleting the account all delete the key, since any of those
+  phones may still have it. **Remove restore key** on a device in the list deletes the key
+  and keeps the device signed in. The app enrols its key again once it is signed in.
+- **Not a passkey.** A restore key isn't listed or counted with passkeys and can't sign in
+  anywhere else, and passkeys never sign in through it.
+- **Sign-in protection** doesn't apply to it: the new phone can't show Turnstile or
+  reCAPTCHA. Failed tries count against the address they come from and against the key,
+  and wait as wrong passwords do.
+- **Turning it off.** It is on by default. An admin can turn it off with the
+  `restoreKeys` setting (`PUT /api/settings` with `{"restoreKeys": false}`): new phones are
+  then refused, and apps stop offering it. Keys already enrolled stay, and work again when
+  it is turned back on.
+- **What the server keeps** is each key's public half, the app's certificate fingerprint,
+  the devices that held it, and when it was enrolled and last used. Nothing goes to an
+  outside service. Backups leave restore keys out, as they leave out sign-ins. The server's
+  log records enrolments, sign-ins with a key, failures and removals, with who and from
+  where, never a key.
+
 ## Admin settings away from home
 
 Admins can open every Server page over HTTPS. Away from the trusted networks,
@@ -215,7 +256,8 @@ Mac app.
 
 Sign-in protection (optional, off by default) puts a check that the person is not a
 bot on the sign-in and first-run setup pages. The check runs before the password is
-tried, and a passkey sign-in doesn't wait for it. Choose one of two, in
+tried, and a passkey sign-in, or a new phone signing in again with its restore key,
+doesn't wait for it. Choose one of two, in
 **Settings → Security → Turn on**:
 
 - **Cloudflare Turnstile**: free with no monthly limit. Needs a Cloudflare account.
