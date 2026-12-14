@@ -48,6 +48,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param model The device's model, as the app reported it at sign-in.
  * @param platform
  * @param product
+ * @param restoreKey This device holds a restore key here: a new phone it moves to can sign in again without the password (enrolRestoreKey). removeRestoreKey removes it, keeping the sign-in. Absent when it holds none, and on servers below API level 46.
  * @param userAgent
  * @param version
  */
@@ -100,6 +101,10 @@ data class Session (
 
     @SerialName(value = "product")
     val product: kotlin.String? = null,
+
+    /* This device holds a restore key here: a new phone it moves to can sign in again without the password (enrolRestoreKey). removeRestoreKey removes it, keeping the sign-in. Absent when it holds none, and on servers below API level 46. */
+    @SerialName(value = "restoreKey")
+    val restoreKey: kotlin.Boolean? = null,
 
     @SerialName(value = "userAgent")
     val userAgent: kotlin.String? = null,

@@ -149,7 +149,10 @@ cable or wirelessly, or restore it from your Google backup.
 - **How it works.** The app makes one key and enrols it with each server it is signed in to,
   in the background. On the new phone it signs each server's challenge with the key, and each
   server signs the new phone in as a device of its own, which appears in your list of devices.
-  The old phone stays signed in.
+  The old phone stays signed in. For the new phone to know whom to ask, the app's own backup
+  keeps the list of servers that hold the key: each one's name and address and your user
+  name there, never a password or a sign-in. The app enrols the key when you sign in, and
+  at its next start with a server you were already signed in to.
 - **Phones and tablets only.** TVs and other apps don't have one.
 - **What the server checks.** The key must be one enrolled here, from the same app: Android
   marks every reply with a fingerprint of the certificate the app is signed with, and the

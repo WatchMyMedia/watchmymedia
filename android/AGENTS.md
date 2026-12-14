@@ -338,6 +338,18 @@ Lint warnings that were already on `main` are not yours to fix in passing.
   - The size the launcher reports was about 9 dp taller than the widget
     it drew, and a picture sized from it pushed the text under it off the
     foot. Size by weight (`defaultWeight()`), not from `LocalSize`'s height.
+- **Restore keys.** The install holds one restore key (README, "Signing in
+  again on a new phone"). Enrol it with another server by signing that
+  server's challenge, never by making another key: a new one replaces it on
+  the device and every server that held the old one stops taking it. The
+  list of servers that hold it (servers.json in the app's restore-key
+  folder, written by `RestoreListFile`) is the one file the backups carry
+  on purpose: keep tokens, session ids and the
+  device's ID out of it. A TV makes no key. The servers take the public key
+  as SubjectPublicKeyInfo, and Play services gives a COSE key: send what
+  `RestoreKeyPublicKey` makes of it. To restore on an emulator, delete the
+  debug build's datastore folder, not the app's data: `pm clear` removes the
+  key too.
 - **Start-up work.** `WatchMyMediaApp.onCreate` runs for every process
   start: a reminder's alarm, the download service and WorkManager jobs
   start the process too. Work only someone using the app needs waits for

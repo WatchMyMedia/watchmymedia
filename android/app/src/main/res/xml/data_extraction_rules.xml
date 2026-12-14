@@ -10,7 +10,10 @@
      decoders that failed on this system build (playback_profile). Nothing else is worth
      keeping. The Continue watching widget keeps its titles and pictures in
      noBackupFilesDir/continue-widget, which is never backed up: a new phone's widget fills
-     itself once someone signs in there. -->
+     itself once someone signs in there. On a phone or tablet, files/restore-key/servers.json
+     is backed up on purpose: the servers that hold this install's restore key (each one's ID,
+     name, address and user name, and the key's public key; no token), so the app on a new
+     phone knows which servers to sign in to again with the key Android brings across. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="datastore/" />

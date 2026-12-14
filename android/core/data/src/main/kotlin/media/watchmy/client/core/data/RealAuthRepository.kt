@@ -23,6 +23,7 @@ import media.watchmy.client.model.OfflineOwner
 import media.watchmy.client.model.PairingCode
 import media.watchmy.client.model.PairingState
 import media.watchmy.client.model.PendingDevice
+import media.watchmy.client.model.Server
 import media.watchmy.client.model.User
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -34,6 +35,8 @@ internal class RealAuthRepository(
     private val clock: () -> Long,
     /** The data layer's, which outlives the screens; [signOut] runs in it. */
     private val scope: CoroutineScope,
+    /** Told of each sign-in kept, with its token: a phone enrols its restore key there. */
+    private val signedIn: (serverId: String, token: String) -> Unit = { _, _ -> },
     /** Waits between a pairing's claims; tests pass one that doesn't. */
     private val pause: suspend (ms: Long) -> Unit = { delay(it) },
 ) : AuthRepository {
@@ -217,6 +220,40 @@ internal class RealAuthRepository(
         }
         // Signing in again (another account, or the same one) ends the session it replaces.
         replaced?.let { (kept, old) -> store.tokenOrNull(old)?.let { servers.signOutLater(kept, it) } }
+        signedIn(serverId, token)
+    }
+
+    /**
+     * Keeps a sign-in to [server] made without the person choosing it: a
+     * restore key's, on a new phone. The server joins the list, and is used
+     * when none is; one already signed in some other way keeps that sign-in,
+     * and this one ends.
+     */
+    internal suspend fun adopt(server: Server, user: User, sessionId: String?, token: String, maxQuality: String?) {
+        val sealed = withContext(Dispatchers.IO) { store.seal(token) }
+        val now = clock()
+        var kept: StoredServer? = null
+        store.updateAndSave { s ->
+            val existing = s.servers.firstOrNull { it.id == server.id }
+            if (existing?.account != null) {
+                kept = existing
+                return@updateAndSave s
+            }
+            val entry = (existing ?: StoredServer(server.id, server.name, server.baseUrl, server.version, server.apiLevel)).copy(
+                name = server.name,
+                baseUrl = server.baseUrl,
+                version = server.version,
+                apiLevel = server.apiLevel,
+                setupRequired = server.setupRequired,
+                turnstile = server.turnstile,
+                passkeys = server.passkeys,
+                lastUsedAtMs = now,
+                lastUserName = user.name,
+                account = StoredAccount(user.id, user.name, user.isAdmin, sessionId, sealed, maxQuality),
+            )
+            s.copy(servers = s.servers.filter { it.id != server.id } + entry, currentId = s.currentId ?: server.id)
+        }
+        kept?.let { servers.signOutLater(it, token) }
     }
 
     companion object {
