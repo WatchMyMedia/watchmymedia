@@ -2,6 +2,7 @@ package shares
 
 import (
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -53,4 +54,62 @@ func (m *Manager) Unreadable(folders []LocalFolder, refused func(string) bool) (
 	}
 	m.unreadable, m.foldersAsked, m.foldersChecked = out, slices.Clone(folders), now
 	return slices.Clone(out), back
+}
+
+// closedFor is how long a folder the folder check found closed to the
+// service stays among the unreadable: long enough to give it access from
+// the notification area and check again while it is being added.
+const closedFor = 15 * time.Minute
+
+// NoteClosed keeps a folder on this PC that the folder check found closed
+// to the service, before it is any library's, so the notification-area app
+// offers to give it access, as it does for a library's folder.
+func (m *Manager) NoteClosed(path string) {
+	if !m.Service() {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed == nil {
+		m.closed = map[string]time.Time{}
+	}
+	m.closed[path] = m.now()
+}
+
+// Opened forgets a folder NoteClosed kept, once the service can read it.
+func (m *Manager) Opened(path string) {
+	if !m.Service() {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.closed, path)
+}
+
+// WithClosed adds to a library's folders those NoteClosed kept in the last
+// quarter of an hour that no library has, with no library: the folders the
+// service has to read, for Unreadable.
+func (m *Manager) WithClosed(folders []LocalFolder) []LocalFolder {
+	if !m.Service() {
+		return folders
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	var paths []string
+	for p, at := range m.closed {
+		if now.Sub(at) > closedFor {
+			delete(m.closed, p)
+			continue
+		}
+		if !slices.ContainsFunc(folders, func(f LocalFolder) bool { return strings.EqualFold(f.Path, p) }) {
+			paths = append(paths, p)
+		}
+	}
+	slices.Sort(paths)
+	out := slices.Clone(folders)
+	for _, p := range paths {
+		out = append(out, LocalFolder{Path: p})
+	}
+	return out
 }

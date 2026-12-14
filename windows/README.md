@@ -86,7 +86,8 @@ Folders:
 
 - **Local folders** need access for the service's account. Switching gives it read
   access to the libraries' folders on this PC, and read and write to recordings
-  folders. A folder added later that the service can't read shows **Give access to
+  folders. A folder the service can't read, a library's or one an admin is adding
+  in the web (for a quarter of an hour after its check), shows **Give access to
   the … folder…** at the top of the menu and one notification, which grant it
   after Windows asks; the web's folder check gives the same `icacls` command for an
   administrator.

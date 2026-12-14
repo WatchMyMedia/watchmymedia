@@ -258,6 +258,8 @@ type Manager struct {
 	foldersAsked   []LocalFolder
 	foldersChecked time.Time
 	unreadable     []LocalFolder
+
+	closed map[string]time.Time // NoteClosed's folders, by path, and when
 }
 
 type stored struct {

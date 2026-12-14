@@ -76,6 +76,14 @@ func checkFolder(ctx context.Context, deps Deps, p string) PathCheck {
 	out := checkPath(p)
 	out.Account = deps.Shares.Account()
 	if _, _, ok := shares.Split(p); !ok {
+		// A folder on this PC the service isn't allowed to read: the
+		// notification area offers to give it access while it is added.
+		switch {
+		case out.Exists && !out.Readable:
+			deps.Shares.NoteClosed(out.Path)
+		case out.Readable:
+			deps.Shares.Opened(out.Path)
+		}
 		return out
 	}
 	out.Share = shareState(deps, p)
@@ -284,9 +292,14 @@ func unreadableFolders(ctx context.Context, deps Deps) []LocalFolder {
 		}
 		folders = append(folders, shares.LocalFolder{Path: l.Path, LibraryID: l.ID, Write: recordings[l.ID]})
 	}
-	unreadable, back := deps.Shares.Unreadable(folders, permissionRefused)
+	// With the folders a folder check found closed to the service while an
+	// admin adds them, which the notification area offers to open too.
+	unreadable, back := deps.Shares.Unreadable(deps.Shares.WithClosed(folders), permissionRefused)
 	for _, f := range back {
-		if deps.Scanner != nil {
+		switch {
+		case f.LibraryID == 0:
+			deps.Shares.Opened(f.Path)
+		case deps.Scanner != nil:
 			deps.Scanner.Request(f.LibraryID)
 		}
 	}

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func TestSplit(t *testing.T) {
@@ -369,5 +370,49 @@ func TestReachWithoutASignIn(t *testing.T) {
 	f.statErr = nil
 	if err := m.Reach(ctx, `\\media-nas\Movies`); err != nil || m.Problem(`\\media-nas\Movies`) != nil {
 		t.Fatalf("readable: %v, %v", err, m.Problem(`\\media-nas\Movies`))
+	}
+}
+
+// A folder the folder check found closed to the service is among the
+// unreadable while it is being added: once a library has it, as the
+// library's; once readable, it is forgotten; and after a quarter of an
+// hour it is dropped.
+func TestClosedFoldersWhileAdding(t *testing.T) {
+	var log bytes.Buffer
+	m := open(t, t.TempDir(), newFake(), &log)
+	at := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	m.now = func() time.Time { return at }
+	closed := map[string]bool{`C:\Users\Sam\Videos\Family`: true, `D:\Movies`: true}
+	refused := func(p string) bool { return closed[p] }
+	m.NoteClosed(`C:\Users\Sam\Videos\Family`)
+	m.NoteClosed(`d:\movies`)
+	lib := []LocalFolder{{Path: `D:\Movies`, LibraryID: 3}}
+	got := m.WithClosed(lib)
+	if len(got) != 2 || got[0] != lib[0] || got[1] != (LocalFolder{Path: `C:\Users\Sam\Videos\Family`}) {
+		t.Fatalf("with closed %+v", got)
+	}
+	unreadable, _ := m.Unreadable(got, refused)
+	if len(unreadable) != 2 {
+		t.Fatalf("unreadable %+v", unreadable)
+	}
+	delete(closed, `C:\Users\Sam\Videos\Family`)
+	at = at.Add(time.Minute) // past the half minute the answer is kept
+	_, back := m.Unreadable(m.WithClosed(lib), refused)
+	if len(back) != 1 || back[0].Path != `C:\Users\Sam\Videos\Family` || back[0].LibraryID != 0 {
+		t.Fatalf("back %+v", back)
+	}
+	m.Opened(back[0].Path)
+	if got := m.WithClosed(nil); len(got) != 1 || got[0].Path != `d:\movies` {
+		t.Fatalf("after opening %+v", got)
+	}
+	at = at.Add(closedFor)
+	if got := m.WithClosed(nil); len(got) != 0 {
+		t.Fatalf("after a quarter of an hour %+v", got)
+	}
+	var none *Manager
+	none.NoteClosed(`C:\x`)
+	none.Opened(`C:\x`)
+	if got := none.WithClosed(lib); len(got) != 1 {
+		t.Fatalf("no service %+v", got)
 	}
 }
