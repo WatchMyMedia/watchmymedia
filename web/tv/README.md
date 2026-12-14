@@ -185,7 +185,10 @@ Home and back mid-play, the pointer and a held arrow's pace, Back at Home,
 the screensaver call, the Closed Captions setting, a YouTube trailer (YouTube refused another LG app's
 framed trailers for three months in 2025), launch time and memory. Its `requiredACG` (the
 Luna access groups its calls need, which LG's store requires from webOS 27)
-is to be set from what the TV allows.
+is to be set from what a webOS 26 TV allows: LG's table gives
+`systemconfig.query` and `settings.query` for two of its calls and nothing
+for the HDR check's `getConfigs` or the screensaver's `tvpower` calls, and
+the webOS 26 Simulator neither checks the list nor has `tvpower`.
 
 ## Run the browser preview
 

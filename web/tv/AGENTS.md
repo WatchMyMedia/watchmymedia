@@ -35,8 +35,23 @@ checks and tests see Samsung's.
   `media.watchmy.client`, which never changes after the first upload. Raise
   its `version` with `TV_APP_VERSION` and Samsung's `config.xml`
   (`platform/lg/lg.test.ts` holds them together). Its `requiredACG` is not
-  declared yet: which access groups its Luna calls need is to be seen on an
-  LG TV before it goes to LG's store.
+  declared yet, on purpose: webOS 26 enforces the list once an app has one,
+  so a wrong list would break the HDR check and the screensaver call on
+  webOS 26 TVs and later, and LG's store requires one from webOS 27. The proposed list,
+  from LG's access control group table: `systemconfig.query` for
+  `luna://com.webos.service.tv.systemproperty/getSystemInfo` and
+  `settings.query` for `luna://com.webos.settingsservice/getSystemSettings`
+  (the captions). The table names no group for
+  `luna://com.webos.service.config/getConfigs` (whether the TV shows HDR)
+  or for `luna://com.webos.service.tvpower/power/registerScreenSaverRequest`
+  and `responseScreenSaverRequest`. The webOS 26 Simulator (1.5.0) can't
+  settle it: it doesn't check `requiredACG` (a list without
+  `systemconfig.query` still had `getSystemInfo` answered) and has no
+  `tvpower` service at all. Declare it only after a webOS 26 TV in
+  developer mode has run the app with the list and answered every one of
+  those calls, with the groups for `getConfigs` and `tvpower` found from LG
+  first; a refused call answers `Denied method call` with `returnValue`
+  false.
 - What differs on LG, all from the platform: no number keys (`numberKeys`:
   Go to channel is a button in the live player, and its pad takes focus);
   the pointer (`pointer`, below); held keys acted on at most every 100 ms
