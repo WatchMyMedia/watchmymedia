@@ -170,7 +170,7 @@ the user asks in this conversation; see Authority in the root file.
   `navigator.mediaSession.setPositionState` and `setActionHandler` in the
   page, then open the player through the app's links (a reload loses the
   wrapper) and call the recorded handlers as the system would. The Live TV
-  fixture (`cmd/livetvfixture`) serves no `/api/images`, so posters need a
+  fixture (`server/cmd/livetvfixture`) serves no `/api/images`, so posters need a
   throwaway server.
 - **Rows**: Home and each library's Overview draw the
   server's `rows` (`arranged=true`) by `style`, skipping styles they don't
