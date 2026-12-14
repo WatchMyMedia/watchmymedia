@@ -74,7 +74,7 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
 
   { tab: 'account', id: 'password', name: 'Your password', heading: 'Password', words: ['change password'] },
   { tab: 'account', id: 'passkeys', name: 'Passkeys', when: 'passkeys' },
-  { tab: 'account', id: 'devices', name: 'Signed-in devices', words: ['sign out', 'log out', 'logout', 'sessions'] },
+  { tab: 'account', id: 'devices', name: 'Signed-in devices', words: ['sign out', 'log out', 'logout', 'sessions', 'restore key'] },
   { tab: 'account', id: 'link-tv', name: 'Link a TV', heading: 'Signed-in devices', words: ['QR', 'pair', 'code'] },
 
   { tab: 'general', id: 'server-name', name: 'Name', heading: 'Server name' },

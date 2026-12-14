@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { revokeSession, sessionsQuery, type Session } from '../../api/account'
+import { removeRestoreKey, revokeSession, sessionsQuery, type Session } from '../../api/account'
 import { passkeysQuery } from '../../api/queries'
 import { useAuth } from '../../authContext'
 import { Button, Card, HubPage, ItemRow, LoadingRows, Message, Pill, Section } from '../../components/settings/Frame'
@@ -8,7 +8,7 @@ import { ConfirmDialog } from '../../components/settings/Dialogs'
 import { useGo, useSettingsPage } from '../../components/settings/hooks'
 import { relativeTime } from '../../lib/format'
 import { settingsCrumbs, settingsHref } from '../../lib/settingsRoutes'
-import { accountLede, deviceName, linkHref, sessionLine, signOutError, signOutTitle } from '../../lib/youSettings'
+import { accountLede, deviceName, linkHref, restoreKeyError, restoreKeyTitle, sessionLine, signOutError, signOutTitle } from '../../lib/youSettings'
 import { AddPasskeyFlow } from './you/AddPasskey'
 import { ChangePasswordFlow } from './you/ChangePassword'
 import { LinkTVFlow } from './you/LinkTV'
@@ -22,7 +22,9 @@ import { Icon } from '../../components/Icon'
  * are, your password as a one-step task, your passkeys, and where you are
  * signed in. Link a TV is a flow at /settings/account/link; /link, which a
  * TV's QR code opens, goes to its second step. Add a passkey is a flow at
- * /settings/account/passkeys/add.
+ * /settings/account/passkeys/add. A phone whose app keeps a restore key here
+ * (for signing in again on a new phone) has Remove restore key beside its
+ * Sign out.
  */
 export function AccountSettings() {
   const page = useSettingsPage()
@@ -50,22 +52,48 @@ function AccountHub() {
   const [asking, setAsking] = useState<Session | null>(null)
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({})
   const [gone, setGone] = useState(false)
+  const [keyAsking, setKeyAsking] = useState<Session | null>(null)
+  // The device whose restore key was just removed: its row says so.
+  const [keyRemoved, setKeyRemoved] = useState<string | null>(null)
   const revoke = useMutation({
     mutationFn: async (s: Session) => (s.current ? auth.logout() : revokeSession(s.id)),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['sessions'] }),
   })
-  const signOut = (s: Session) => {
+  const dropKey = useMutation({
+    mutationFn: (s: Session) => removeRestoreKey(s.id),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['sessions'] }),
+  })
+  const starting = (s: Session) => {
     setGone(false)
+    setKeyRemoved(null)
     setRowErrors((r) => without(r, s.id))
+  }
+  const failed = (s: Session, result: { gone: true } | { gone: false; text: string }) => {
+    if (result.gone) {
+      setGone(true)
+      void qc.invalidateQueries({ queryKey: ['sessions'] })
+    } else setRowErrors((r) => ({ ...r, [s.id]: result.text }))
+  }
+  const signOut = (s: Session) => {
+    starting(s)
     revoke.mutate(s, {
       onSuccess: () => setAsking(null),
       onError: (e) => {
         setAsking(null)
-        const result = signOutError(e)
-        if (result.gone) {
-          setGone(true)
-          void qc.invalidateQueries({ queryKey: ['sessions'] })
-        } else setRowErrors((r) => ({ ...r, [s.id]: result.text }))
+        failed(s, signOutError(e))
+      },
+    })
+  }
+  const removeKey = (s: Session) => {
+    starting(s)
+    dropKey.mutate(s, {
+      onSuccess: () => {
+        setKeyAsking(null)
+        setKeyRemoved(s.id)
+      },
+      onError: (e) => {
+        setKeyAsking(null)
+        failed(s, restoreKeyError(e))
       },
     })
   }
@@ -103,7 +131,7 @@ function AccountHub() {
             {canSeeAll ? (
               <>
                 <label htmlFor="devices-whose" className="sr-only">Whose devices</label>
-                <select id="devices-whose" value={all ? 'all' : 'mine'} onChange={(e) => { setAll(e.target.value === 'all'); setGone(false); setRowErrors({}) }}
+                <select id="devices-whose" value={all ? 'all' : 'mine'} onChange={(e) => { setAll(e.target.value === 'all'); setGone(false); setKeyRemoved(null); setRowErrors({}) }}
                   className="min-h-[36px] rounded-md border border-line-2 bg-ground px-2.5 text-sm text-neutral-100">
                   <option value="mine">Yours</option>
                   <option value="all">Everyone’s</option>
@@ -121,8 +149,15 @@ function AccountHub() {
                 key={s.id}
                 title={<span className="inline-flex items-center gap-2.5"><DeviceIcon session={s} />{deviceName(s)}</span>}
                 pill={<><Pill>{s.kind === 'device' ? 'App' : 'Browser'}</Pill>{s.current && <Pill tone="now">This device</Pill>}</>}
-                detail={rowErrors[s.id] ? <span role="alert" className="text-red-300">{rowErrors[s.id]}</span> : sessionLine(s, everyone, relativeTime)}
-                control={<Button small onClick={() => setAsking(s)}>Sign out…</Button>}
+                detail={rowErrors[s.id] ? <span role="alert" className="text-red-300">{rowErrors[s.id]}</span>
+                  : keyRemoved === s.id && !s.restoreKey ? `Restore key removed · ${sessionLine(s, everyone, relativeTime)}`
+                  : sessionLine(s, everyone, relativeTime)}
+                control={
+                  <>
+                    {s.restoreKey && <Button small onClick={() => setKeyAsking(s)}>Remove restore key…</Button>}
+                    <Button small onClick={() => setAsking(s)}>Sign out…</Button>
+                  </>
+                }
               />
             ))}
             {items.length === 0 && <p className="px-5 py-4 text-sm text-neutral-400">No devices are signed in.</p>}
@@ -157,6 +192,18 @@ function AccountHub() {
           <p className="mt-3 text-sm text-neutral-400">To use it again, sign in on it, or link it with a code.</p>
         </ConfirmDialog>
       ))}
+      {keyAsking && (
+        <ConfirmDialog
+          title={restoreKeyTitle(keyAsking, auth.user?.id)}
+          lede="Its app keeps this key in the phone’s backup, so a new phone restored from that backup can sign in here without a password."
+          stops={['Signing in with the key on a new phone, until its app sets up a new one.']}
+          stays={[`${deviceName(keyAsking)}, signed in as it is now.`]}
+          confirmLabel="Remove restore key"
+          busy={dropKey.isPending}
+          onClose={() => setKeyAsking(null)}
+          onConfirm={() => removeKey(keyAsking)}
+        />
+      )}
     </HubPage>
   )
 }

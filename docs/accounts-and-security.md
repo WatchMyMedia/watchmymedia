@@ -163,8 +163,10 @@ cable or wirelessly, or restore it from your Google backup.
   that enrolled it and each phone it signed in. Signing any of them out, removing it from
   your list of devices, an unused device sign-in running out after a year, a password reset
   that signs everyone out, and deleting the account all delete the key, since any of those
-  phones may still have it. **Remove restore key** on a device in the list deletes the key
-  and keeps the device signed in. The app enrols its key again once it is signed in.
+  phones may still have it. **Remove restore key**, beside a phone that has one in the web
+  app's **Settings › Account & devices**, deletes the key and keeps the phone signed in;
+  admins can remove anyone's under **Everyone's**. The app enrols its key again once it
+  is signed in.
 - **Not a passkey.** A restore key isn't listed or counted with passkeys and can't sign in
   anywhere else, and passkeys never sign in through it.
 - **Sign-in protection** doesn't apply to it: the new phone can't show Turnstile or

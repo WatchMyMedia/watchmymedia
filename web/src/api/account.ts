@@ -18,6 +18,15 @@ export async function revokeSession(id: string) {
 }
 
 /**
+ * Deletes the restore key a device holds (its row's restoreKey), so a new
+ * phone restored from its backup can't sign in with it. The device stays
+ * signed in. Servers from API level 46.
+ */
+export async function removeRestoreKey(id: string) {
+  return unwrap(await api.DELETE('/api/auth/sessions/{id}/restore-key', { params: { path: { id } } }))
+}
+
+/**
  * Changes your own password; the server signs every other device out.
  * Without `current`, a passkey confirmation in the last ten minutes stands in.
  */
