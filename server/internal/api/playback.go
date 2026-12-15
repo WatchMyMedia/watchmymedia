@@ -938,7 +938,7 @@ func serveVOD(w http.ResponseWriter, r *http.Request, s *playback.Session, name 
 		serveIFrames(w, r, s)
 		return
 	}
-	b, ct, err := s.VODFile(r.Context(), name)
+	body, ct, err := s.VODBody(r.Context(), name)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		http.NotFound(w, r)
@@ -957,18 +957,28 @@ func serveVOD(w http.ResponseWriter, r *http.Request, s *playback.Session, name 
 		http.Error(w, "playback failed: "+err.Error(), http.StatusServiceUnavailable)
 		return
 	}
+	defer func() { _ = body.Close() }()
+	send := body
 	if strings.HasSuffix(name, ".m3u8") {
 		// The playlists never change, but a fresh copy costs nothing.
 		w.Header().Set("Cache-Control", "no-cache")
 		if mt, ok := auth.MediaTokenFromContext(r.Context()); ok {
-			b = tokenizePlaylist(b, mt)
+			b, _ := body.Bytes()
+			send = playback.BytesBody(tokenizePlaylist(b, mt))
 		}
 	} else {
 		w.Header().Set("Cache-Control", "private, max-age=3600")
 	}
+	sendBody(w, send, ct)
+}
+
+// sendBody sends a playlist or media segment the server made, with its
+// media type: a segment laid out over its pieces goes from their files
+// with sendfile, where the ResponseWriters pass ReadFrom on.
+func sendBody(w http.ResponseWriter, body *playback.Body, ct string) {
 	w.Header().Set("Content-Type", ct)
-	w.Header().Set("Content-Length", strconv.Itoa(len(b)))
-	_, _ = w.Write(b) //nolint:gosec // G705: a playlist or media segment the server made, sent with its media type
+	w.Header().Set("Content-Length", strconv.FormatInt(body.Len(), 10))
+	_, _ = body.WriteTo(w)
 }
 
 // serveSegment serves a session's playlist and segments, waiting briefly for

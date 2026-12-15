@@ -340,17 +340,20 @@ func serveOfflineHLS(deps Deps) http.HandlerFunc {
 				}
 			}
 		}
-		var b []byte
+		var body *playback.Body
 		var ct string
-		if err := untilSlot(ctx, offlineSlotWait, func() (err error) { b, ct, err = s.VODFile(ctx, name); return err }); err != nil {
+		if err := untilSlot(ctx, offlineSlotWait, func() (err error) { body, ct, err = s.VODBody(ctx, name); return err }); err != nil {
 			offlineHLSError(w, r, deps, m.rec.PublicID, err)
 			return
 		}
+		defer func() { _ = body.Close() }()
+		send := body
 		if strings.HasSuffix(name, ".m3u8") {
 			w.Header().Set("Cache-Control", "no-cache")
 			// Relative links drop the query string: pass the token on.
 			if o, ok := auth.OfflineFromContext(ctx); ok {
-				b = tokenizePlaylist(b, o.Token)
+				b, _ := body.Bytes()
+				send = playback.BytesBody(tokenizePlaylist(b, o.Token))
 			}
 		} else {
 			w.Header().Set("Cache-Control", "private, max-age=3600")
@@ -362,9 +365,7 @@ func serveOfflineHLS(deps Deps) http.HandlerFunc {
 		}
 		w, done := countOffline(deps, w, transferInfo(r, m, s), m.rec.ID, func(int64) float64 { return progress })
 		defer done()
-		w.Header().Set("Content-Type", ct)
-		w.Header().Set("Content-Length", strconv.Itoa(len(b)))
-		_, _ = w.Write(b) //nolint:gosec // G705: a playlist or media segment the server made, sent with its media type
+		sendBody(w, send, ct)
 	}
 }
 

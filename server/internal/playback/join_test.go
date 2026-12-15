@@ -2,6 +2,7 @@ package playback
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -62,23 +63,75 @@ func cutApart(t *testing.T, names []string, in fmp4Init) (want, whole []byte, la
 	return want, whole, largest
 }
 
+// segmentBody lays out the chain as a session does and opens its pieces.
+func segmentBody(t *testing.T, chain []*vodPiece) *Body {
+	t.Helper()
+	l, err := layoutPieces(chain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := openPieces(chain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := &Body{l: l, files: files}
+	t.Cleanup(func() { _ = body.Close() })
+	return body
+}
+
+// joinedBytes is the segment the chain makes, read from its pieces.
+func joinedBytes(t *testing.T, chain []*vodPiece) []byte {
+	t.Helper()
+	b, err := segmentBody(t, chain).Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// fromFiles is a ReaderFrom that counts what it is handed as a file behind
+// an io.LimitedReader, which a connection sends with sendfile.
+type fromFiles struct {
+	files, other int64
+}
+
+func (w *fromFiles) Write(p []byte) (int, error) {
+	w.other += int64(len(p))
+	return len(p), nil
+}
+
+func (w *fromFiles) ReadFrom(r io.Reader) (int64, error) {
+	if lr, ok := r.(*io.LimitedReader); ok {
+		if _, ok := lr.R.(*os.File); ok {
+			n, err := io.Copy(io.Discard, r)
+			w.files += n
+			return n, err
+		}
+	}
+	n, err := io.Copy(io.Discard, r)
+	w.other += n
+	return n, err
+}
+
 // A segment of copied video at a high bit rate is tens of megabytes, and
-// each of its pieces is one fragment over fragmentMaxBytes. Joining it
-// takes one buffer of about the segment's size, with room beside it for
-// one piece, and gives the bytes that joining the pieces whole and cutting
-// the segment afterwards gave. A 4K film's segments are 50 to 70 MB every
-// six seconds: built two and three times over, one play took the server
-// from 200 MB to 800.
+// each of its pieces is one fragment over fragmentMaxBytes. It is laid out
+// over its pieces, which are read for their moofs alone, and sent from
+// them: its samples go to the connection as files, which it sends with
+// sendfile, and the server's memory holds a few kilobytes of moofs. A 4K
+// film's segments are 50 to 70 MB every six seconds: read into memory to
+// be joined, cut and sent, one play took the server from 200 MB to 800.
+// The bytes are the ones that joining the pieces whole and cutting the
+// segment afterwards gave.
 //
 // Not parallel: it reads how much the whole process allocated.
-func TestASegmentIsJoinedInOneBuffer(t *testing.T) {
+func TestASegmentIsSentFromItsPieces(t *testing.T) {
 	ffmpeg := needFFmpeg(t)
 	init, names := heavyPieces(t, ffmpeg, "12.5", "0,3,6,9,12")
 	in, err := parseInit(init)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, whole, largest := cutApart(t, names, in)
+	want, whole, _ := cutApart(t, names, in)
 	cut, small := 0, 0
 	for _, n := range names {
 		if raw, _ := os.ReadFile(n); hasLargeFragment(raw) {
@@ -95,27 +148,37 @@ func TestASegmentIsJoinedInOneBuffer(t *testing.T) {
 	}
 
 	chain := chainOf(names, in)
-	var got []byte
-	allocated := ^uint64(0)
-	for range 3 {
-		var before, after runtime.MemStats
-		runtime.ReadMemStats(&before)
-		b, err := joinPieces(chain)
-		runtime.ReadMemStats(&after)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, allocated = b, min(allocated, after.TotalAlloc-before.TotalAlloc)
-	}
+	got := joinedBytes(t, chain)
 	if !bytes.Equal(got, want) {
-		t.Errorf("the joined segment is %d bytes and differs from the pieces cut one at a time, %d bytes", len(got), len(want))
+		t.Errorf("the segment is %d bytes and differs from the pieces cut one at a time, %d bytes", len(got), len(want))
 	}
 	for _, v := range checkLimits(got, init) {
 		t.Error(v)
 	}
-	if limit := uint64(len(got) + largest + len(got)/8); allocated > limit {
-		t.Errorf("joining a %d MB segment allocated %d MB; the segment, its largest piece and an eighth over are %d MB",
-			len(got)>>20, allocated>>20, limit>>20)
+
+	allocated := ^uint64(0)
+	var sent *fromFiles
+	for range 3 {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		body := segmentBody(t, chain)
+		w := &fromFiles{}
+		_, err := body.WriteTo(w)
+		_ = body.Close()
+		runtime.ReadMemStats(&after)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sent, allocated = w, min(allocated, after.TotalAlloc-before.TotalAlloc)
+	}
+	if sent.files+sent.other != int64(len(want)) {
+		t.Errorf("sent %d bytes, want %d", sent.files+sent.other, len(want))
+	}
+	if sent.other > int64(len(want))/50 {
+		t.Errorf("%d of %d bytes were written by the server rather than sent from the pieces' files", sent.other, len(want))
+	}
+	if limit := uint64(len(want) / 50); allocated > limit {
+		t.Errorf("laying out and sending a %d MB segment allocated %d KB, over a fiftieth of it (%d KB)", len(want)>>20, allocated>>10, limit>>10)
 	}
 }
 
@@ -132,10 +195,8 @@ func TestARenditionIsCutInOneBuffer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seg, err := joinPieces(chainOf(names, in))
-	if err != nil {
-		t.Fatal(err)
-	}
+	chain := chainOf(names, in)
+	seg := joinedBytes(t, chain)
 	sizes := map[uint32]int{}
 	for _, track := range []struct {
 		name string
@@ -154,6 +215,22 @@ func TestARenditionIsCutInOneBuffer(t *testing.T) {
 			out, allocated = b, min(allocated, after.TotalAlloc-before.TotalAlloc)
 		}
 		sizes[track.id] = len(out)
+		// Sent from the pieces, the same bytes.
+		l, err := segmentBody(t, chain).l.track(track.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files, err := openPieces(chain)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fromPieces, err := (&Body{l: l, files: files}).Bytes()
+		for _, f := range files {
+			_ = f.Close()
+		}
+		if err != nil || !bytes.Equal(fromPieces, out) {
+			t.Errorf("the %s sent from the pieces differs from the one cut out of the segment (%v)", track.name, err)
+		}
 		if limit := uint64(len(out) + len(out)/8 + 256<<10); allocated > limit {
 			t.Errorf("cutting the %s out of a %d KB segment allocated %d KB for %d KB", track.name, len(seg)>>10, allocated>>10, len(out)>>10)
 		}
@@ -199,11 +276,59 @@ func TestAPieceTheCutCannotReadStaysWhole(t *testing.T) {
 	if !bytes.Contains(want, broken) || !hasLargeFragment(broken) {
 		t.Fatal("the broken piece should be large and stay whole")
 	}
-	got, err := joinPieces(chainOf(names, in))
+	got := joinedBytes(t, chainOf(names, in))
+	if !bytes.Equal(got, want) {
+		t.Errorf("the joined segment is %d bytes, want %d: the broken piece whole and the other two cut", len(got), len(want))
+	}
+}
+
+// An event play's or a Live TV segment with a large fragment is served cut
+// to fit, laid out over its file: OpenSegment reads its moofs, and the
+// bytes come from the file as they are read.
+//
+// Not parallel: it reads how much the whole process allocated.
+func TestOpenSegmentReadsOnlyTheMoofs(t *testing.T) {
+	ffmpeg := needFFmpeg(t)
+	init, names := heavyPieces(t, ffmpeg, "3.5", "0,3")
+	raw, err := os.ReadFile(names[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(got, want) {
-		t.Errorf("the joined segment is %d bytes, want %d: the broken piece whole and the other two cut", len(got), len(want))
+	if !hasLargeFragment(raw) {
+		t.Fatal("the sample's first piece should hold a large fragment")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "seg00000.m4s")
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "init.mp4"), init, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want := FitSegment(raw, init)
+	if bytes.Equal(want, raw) {
+		t.Fatal("the piece should be cut")
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	f, st, err := OpenSegment(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	n, err := io.Copy(io.Discard, f)
+	runtime.ReadMemStats(&after)
+	if err != nil || n != st.Size() || n != int64(len(want)) {
+		t.Fatalf("read %d bytes (%v), size %d, want %d", n, err, st.Size(), len(want))
+	}
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > uint64(len(raw)/16) {
+		t.Errorf("serving a %d KB segment allocated %d KB", len(raw)>>10, allocated>>10)
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(f)
+	if err != nil || !bytes.Equal(got, want) {
+		t.Errorf("the segment differs from the one cut in memory (%v)", err)
 	}
 }

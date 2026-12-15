@@ -799,21 +799,26 @@ own playlist, reads serve the session's copy and leave the file in place
 (`eventState.appendUnread`); a busy Windows runner, where ffmpeg was slow to
 start, ended a play there (2026-12-14).
 
-**Segments in memory.** A VOD segment is served from one buffer of its
-size (`joinPieces`): a piece is read into it and changed in place, and a
-piece over `fragmentMaxBytes` is read into room for one piece beside it and
-cut into the buffer from there (`appendFitted`). A Cast play's picture and
-sound are each cut out into a buffer of what they hold (`splitFragment`).
+**Segments are sent from disk.** A VOD segment is laid out over the
+pieces that hold it (`segLayout`, `layoutPieces` in `layout.go`): the
+server reads and rewrites only their moofs, a few kilobytes, and the
+samples are spans of the piece files, which the connection sends with
+sendfile (`Body.WriteTo` hands it an `io.LimitedReader` over an
+`*os.File`, and `countingWriter` passes `ReadFrom` on). Fragments over
+`fragmentMaxBytes` are cut as layouts too, and a Cast play's picture and
+sound are layouts of one track. The pieces stay pinned until the body is
+closed and while the session keeps the layout (`joined`); dropping a piece
+lets go of the layouts that hold it. Event-play and Live TV segments with a
+large fragment (`OpenSegment`) are served the same way over their file.
 At a 4K film's bit rate a segment is 50 to 70 MB every six seconds, and Go
-lets the heap reach about twice what is in use: when a join copied the
-whole segment a second time and the cut built each fragment in a buffer of
-its own, one play took a server from 200 MB to 800 (2026-12-15). Write a
-new pass over a segment as an append into the buffer it is served from, not
-as a function that returns a changed copy.
-`TestASegmentIsJoinedInOneBuffer` and `TestARenditionIsCutInOneBuffer`
-fail when a join or a cut allocates more than its output and an eighth.
-Segments of event plays and Live TV with a fragment over the limit
-(`OpenSegment`) are still read whole and cut into a second buffer.
+lets the heap reach about twice what is in use: read into memory, joined,
+cut and sent, one play took a server from 200 MB to 800 (2026-12-15).
+Write a new pass over a segment as a change to its layout, not to its
+bytes; `inMemory` runs one on bytes for the paths that still hold them
+(the shared cache and the ladder). `TestASegmentIsSentFromItsPieces` fails
+when a segment is not sent from its files or the server allocates more
+than a fiftieth of it, and `TestOpenSegmentReadsOnlyTheMoofs` when
+`OpenSegment` reads the segment whole.
 After a successful FFmpeg exit, publish any complete leftover `.tmp` playlist
 before closing the writer's done channel, excluding snapshot readers during
 that final rename. FFmpeg can exit zero after its final Windows rename fails;

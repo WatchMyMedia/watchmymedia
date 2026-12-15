@@ -220,82 +220,101 @@ func (s *Session) Segments() int {
 }
 
 // VODFile returns one of a VOD session's files by the name the playlists
-// use for it, with its content type. Segments may wait for ffmpeg.
+// use for it, with its content type, as bytes (VODBody).
 func (s *Session) VODFile(ctx context.Context, name string) ([]byte, string, error) {
+	body, ct, err := s.VODBody(ctx, name)
+	if err != nil {
+		return nil, ct, err
+	}
+	defer func() { _ = body.Close() }()
+	b, err := body.Bytes()
+	return b, ct, err
+}
+
+// VODBody returns one of a VOD session's files by the name the playlists
+// use for it, with its content type: a media segment laid out over the
+// pieces that hold it, which stay on disk until the body is closed, and
+// anything else as bytes. Segments may wait for ffmpeg.
+func (s *Session) VODBody(ctx context.Context, name string) (*Body, string, error) {
+	b, ct, body, err := s.vodFile(ctx, name)
+	if body == nil && err == nil {
+		body = BytesBody(b)
+	}
+	return body, ct, err
+}
+
+func (s *Session) vodFile(ctx context.Context, name string) ([]byte, string, *Body, error) {
 	v := s.vod
 	if v == nil {
-		return nil, "", os.ErrNotExist
+		return nil, "", nil, os.ErrNotExist
 	}
 	if v.viewerCtx != nil && v.viewerCtx.Err() != nil {
-		return nil, "", ErrStopped
+		return nil, "", nil, ErrStopped
 	}
 	const m3u8 = "application/vnd.apple.mpegurl"
 	switch name {
 	case VODMaster:
 		if family := s.ladder.Load(); family != nil {
-			return family.master, m3u8, nil
+			return family.master, m3u8, nil, nil
 		}
-		return v.Master(), m3u8, nil
+		return v.Master(), m3u8, nil, nil
 	case VODMedia:
-		return v.Media(), m3u8, nil
+		return v.Media(), m3u8, nil, nil
 	case VODInit, VODAudioInit:
 		audio := name == VODAudioInit
 		if audio && !v.opts.SeparateAudio {
-			return nil, "", os.ErrNotExist
+			return nil, "", nil, os.ErrNotExist
 		}
 		b, err := v.sharedInit(ctx)
 		if err == nil {
 			b, err = v.track(b, true, audio)
 		}
-		return b, "video/mp4", err
+		return b, "video/mp4", nil, err
 	case VODAudio:
 		if !v.opts.SeparateAudio {
-			return nil, "", os.ErrNotExist
+			return nil, "", nil, os.ErrNotExist
 		}
-		return v.AudioMedia(), m3u8, nil
+		return v.AudioMedia(), m3u8, nil, nil
 	case VODIFrames:
 		t, err := s.IFrameTrack(ctx)
 		if err != nil {
-			return nil, "", err
+			return nil, "", nil, err
 		}
-		return t.Playlist(v.opts.DurationMs), m3u8, nil
+		return t.Playlist(v.opts.DurationMs), m3u8, nil, nil
 	}
 	if m := vodSegmentRe.FindStringSubmatch(name); m != nil {
 		audio := m[1] == "a"
 		if audio && !v.opts.SeparateAudio {
-			return nil, "", os.ErrNotExist
+			return nil, "", nil, os.ErrNotExist
 		}
 		k, _ := strconv.Atoi(m[2])
-		var b []byte
-		var err error
-		if family := s.ladder.Load(); family != nil {
-			b, err = family.segment(ctx, v, k)
-		} else {
-			b, err = v.Segment(ctx, k)
+		family := s.ladder.Load()
+		if family == nil {
+			body, err := v.segment(ctx, k, audio)
+			return nil, "video/mp4", body, err
 		}
+		b, err := family.segment(ctx, v, k)
 		if err == nil {
 			b, err = v.track(b, false, audio)
 		}
-		if err == nil {
-			if family := s.ladder.Load(); family != nil && s == family.members[0] {
-				family.warmNext(k + 1)
-			}
+		if err == nil && s == family.members[0] {
+			family.warmNext(k + 1)
 		}
-		return b, "video/mp4", err
+		return b, "video/mp4", nil, err
 	}
 	if m := vodSubPlaylistRe.FindStringSubmatch(name); m != nil {
 		b, ok := v.SubtitlePlaylist(m[1])
 		if !ok {
-			return nil, "", os.ErrNotExist
+			return nil, "", nil, os.ErrNotExist
 		}
-		return b, m3u8, nil
+		return b, m3u8, nil, nil
 	}
 	if m := vodSubSegmentRe.FindStringSubmatch(name); m != nil {
 		k, _ := strconv.Atoi(m[2])
 		b, err := v.SubtitleSegment(ctx, m[1], k)
-		return b, "text/vtt; charset=utf-8", err
+		return b, "text/vtt; charset=utf-8", nil, err
 	}
-	return nil, "", os.ErrNotExist
+	return nil, "", nil, os.ErrNotExist
 }
 
 var (

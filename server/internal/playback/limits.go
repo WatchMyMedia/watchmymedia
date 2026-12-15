@@ -2,7 +2,7 @@ package playback
 
 import (
 	"bytes"
-	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -76,18 +76,13 @@ func fitFragments(seg []byte, in fmp4Init) []byte {
 	return splitLargeFragments(seg, in, fragmentMaxBytes, fragmentEvery)
 }
 
-// appendFitted appends seg to dst as fitFragments returns it, cut straight
-// into dst. seg must not be part of dst.
-func appendFitted(dst, seg []byte, in fmp4Init) []byte {
-	return appendSplit(dst, seg, in, fragmentMaxBytes, fragmentEvery)
-}
-
 // OpenSegment opens a file to serve, as OpenShared does. An fMP4 media
 // segment with a fragment larger than fragmentMaxBytes comes back cut to
 // fit by the init segment beside it (initFor), with the file's time and its
-// new size; anything else, and a segment that fits, is the file itself.
-// Only the box headers are read to tell. Every segment file the server
-// serves is opened here.
+// new size: laid out over the file, which is read for its moofs alone.
+// Anything else, and a segment that fits, is the file itself. Only the box
+// headers are read to tell. Every segment file the server serves is opened
+// here.
 func OpenSegment(path string) (io.ReadSeekCloser, os.FileInfo, error) {
 	f, err := OpenShared(path)
 	if err != nil {
@@ -102,16 +97,35 @@ func OpenSegment(path string) (io.ReadSeekCloser, os.FileInfo, error) {
 	if init == "" || !fileHasLargeFragment(f, st.Size()) {
 		return f, st, nil
 	}
-	b := make([]byte, st.Size())
-	_, err = io.ReadFull(io.NewSectionReader(f, 0, st.Size()), b)
-	_ = f.Close()
+	if r := fittedLayout(f, st.Size(), filepath.Join(filepath.Dir(path), init)); r != nil {
+		return layoutFile{io.NewSectionReader(r, 0, r.total), f}, fittedInfo{st, r.total}, nil
+	}
+	return f, st, nil
+}
+
+// fittedLayout reads the media segment in f, size bytes long, cut to fit by
+// the init segment at initPath; nil when either can't be read.
+func fittedLayout(f io.ReaderAt, size int64, initPath string) *layoutReader {
+	ib, err := readShared(initPath)
 	if err != nil {
-		return nil, nil, err
+		return nil
 	}
-	if ib, err := readShared(filepath.Join(filepath.Dir(path), init)); err == nil {
-		b = FitSegment(b, ib)
+	in, err := parseInit(ib)
+	if err != nil {
+		return nil
 	}
-	return nopSeekCloser{bytes.NewReader(b)}, fittedInfo{st, int64(len(b))}, nil
+	l, err := readLayout(f, size, 0)
+	if err != nil {
+		return nil
+	}
+	return newLayoutReader(l.fit(in, fragmentMaxBytes, fragmentEvery), []io.ReaderAt{f})
+}
+
+// layoutFile is a segment laid out over the file it is read from, which
+// Close closes.
+type layoutFile struct {
+	*io.SectionReader
+	io.Closer
 }
 
 // initFor is the init segment beside an fMP4 media segment of this name, as
@@ -147,31 +161,14 @@ func hasLargeFragment(b []byte) bool {
 // fileHasLargeFragment is hasLargeFragment from box headers read at their
 // offsets, without the media between them.
 func fileHasLargeFragment(r io.ReaderAt, size int64) bool {
-	var h [16]byte
-	for at := int64(0); at+8 <= size; {
-		if _, err := r.ReadAt(h[:8], at); err != nil {
-			return false
+	errLarge := errors.New("large")
+	err := walkBoxes(r, size, func(typ string, _, head, n int64) error {
+		if typ == "mdat" && n-head > fragmentMaxBytes {
+			return errLarge
 		}
-		n := int64(binary.BigEndian.Uint32(h[:4]))
-		head := int64(8)
-		switch n {
-		case 1:
-			if _, err := r.ReadAt(h[8:16], at+8); err != nil {
-				return false
-			}
-			n, head = int64(binary.BigEndian.Uint64(h[8:16])), 16 //nolint:gosec // G115: box sizes in a segment file fit
-		case 0:
-			n = size - at
-		}
-		if n < head || at+n > size {
-			return false
-		}
-		if string(h[4:8]) == "mdat" && n-head > fragmentMaxBytes {
-			return true
-		}
-		at += n
-	}
-	return false
+		return nil
+	})
+	return errors.Is(err, errLarge)
 }
 
 // checkLimits lists where an fMP4 media segment breaks the limits, read by
@@ -224,10 +221,6 @@ func checkLimits(seg, init []byte) []string {
 	}
 	return out
 }
-
-type nopSeekCloser struct{ *bytes.Reader }
-
-func (nopSeekCloser) Close() error { return nil }
 
 // fittedInfo is a segment file's information with the size of the bytes
 // it was cut to.
