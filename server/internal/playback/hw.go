@@ -51,6 +51,9 @@ type Capabilities struct {
 	// the GPU pipeline tone maps too; doviStrip that the dovi_rpu bitstream
 	// filter (FFmpeg 7.1) can take Dolby Vision out of a copy.
 	zscale, gpuToneMap, doviStrip bool
+	// tenBitOnCPU means the GPU chain failed its check with a 10-bit SDR
+	// source (gpuTenBit), so such sources are scaled on the processor.
+	tenBitOnCPU bool
 	// audio is which optional sound filters ffmpeg lacks, for the person's
 	// sound settings (AudioFilters).
 	audio AudioFilters

@@ -1197,7 +1197,11 @@ func (m *Manager) args(spec Spec, dir string) []string {
 	// tone mapped on the CPU: tonemapx reshapes it through its RPU where
 	// ffmpeg has it, and none of the GPU chains here can.
 	dvToneMap := !spec.Video.Copy && spec.Video.ToneMap && spec.Video.HDR == "dolbyvision"
-	if !spec.Video.Copy && !spec.Video.Deinterlace && hw == caps.HWAccel && havePipeline && caps.GPUFilters && !dvToneMap {
+	// A 10-bit source that isn't tone mapped takes the GPU only where its
+	// own check passed: a chain that takes 8-bit frames may refuse 10-bit
+	// ones, and a play that fails there starts again on the processor.
+	tenBitOff := spec.Video.BitDepth > 8 && !spec.Video.ToneMap && caps.tenBitOnCPU
+	if !spec.Video.Copy && !spec.Video.Deinterlace && hw == caps.HWAccel && havePipeline && caps.GPUFilters && !dvToneMap && !tenBitOff {
 		gpu = (!spec.Video.ToneMap || caps.gpuToneMap) && (p.sizeExpr || spec.Video.Width > 0 || spec.Video.Height == 0)
 	}
 	deviceInput, deviceOutput := EncoderDeviceArgs(enc, caps.Device)

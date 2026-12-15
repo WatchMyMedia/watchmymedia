@@ -68,6 +68,8 @@ func (f *fakeHardwareProbe) run(_ context.Context, a []string, d time.Duration) 
 			stage = "1080p-pipeline"
 		case has("-progress"):
 			stage = "4k-pipeline"
+		case !has("lavfi") && strings.Contains(joined, tenBitInput.name):
+			stage = "decode-scale-10bit"
 		case !has("lavfi"):
 			stage = "decode-scale"
 			if strings.Contains(joined, "tonemap_") {
@@ -182,8 +184,58 @@ func TestHardwareProbesGateTheActualPipeline(t *testing.T) {
 	}
 }
 
+// A 10-bit SDR film goes through the GPU chain only after a 10-bit input
+// went through it: a chain that fails with one keeps such films on the
+// processor, and one that couldn't be checked (no libx265 to build the
+// input) keeps them on the GPU, as before the check.
+func TestTenBitSourcesAreCheckedOnTheGPU(t *testing.T) {
+	t.Parallel()
+	log := slog.New(slog.DiscardHandler)
+	for _, tc := range []struct {
+		name        string
+		f           fakeHardwareProbe
+		tenBitOnCPU bool
+		ok          bool
+	}{
+		{"takes 10-bit frames", fakeHardwareProbe{}, false, true},
+		{"refuses 10-bit frames", fakeHardwareProbe{fail: map[string]error{"decode-scale-10bit": errors.New("exit status 234: Unsupported input format p010le")}}, true, false},
+		{"no libx265 to check with", fakeHardwareProbe{noHEVC: true}, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := detectHardware(t.Context(), "fake-ffmpeg", "nvenc", nil, log, tc.f.run, tc.f.run)
+			if c.Encoder != "h264_nvenc" || !c.GPUFilters || c.tenBitOnCPU != tc.tenBitOnCPU {
+				t.Fatalf("caps=%+v tenBitOnCPU=%v", c, c.tenBitOnCPU)
+			}
+			i := slices.IndexFunc(c.Diagnostics, func(d HardwareDiagnostic) bool { return d.Stage == "decode-scale-10bit" })
+			if i < 0 || c.Diagnostics[i].OK != tc.ok || c.Diagnostics[i].Encoder != "h264_nvenc" {
+				t.Fatalf("diagnostics=%+v", c.Diagnostics)
+			}
+			if tc.f.noHEVC {
+				return
+			}
+			checked := slices.ContainsFunc(tc.f.calls, func(a []string) bool {
+				joined := strings.Join(a, " ")
+				return strings.Contains(joined, "-hwaccel cuda") && strings.HasSuffix(a[slices.Index(a, "-i")+1], tenBitInput.name) &&
+					strings.Contains(joined, "scale_cuda=w=256:h=144:format=nv12") && strings.Contains(joined, "-c:v h264_nvenc")
+			})
+			built := slices.ContainsFunc(tc.f.calls, func(a []string) bool {
+				return slices.Contains(a, "matroska") && strings.Contains(strings.Join(a, " "), "-pix_fmt yuv420p10le") && filepath.Base(a[len(a)-1]) == tenBitInput.name
+			})
+			if !checked || !built {
+				t.Fatalf("10-bit check ran %v, input built %v: %v", checked, built, tc.f.calls)
+			}
+		})
+	}
+	// A chain that fails its 8-bit check isn't checked with 10-bit frames.
+	f := fakeHardwareProbe{fail: map[string]error{"decode-scale": errors.New("decoder unavailable")}}
+	if c := detectHardware(t.Context(), "fake-ffmpeg", "nvenc", nil, log, f.run, f.run); c.GPUFilters || c.tenBitOnCPU ||
+		slices.ContainsFunc(c.Diagnostics, func(d HardwareDiagnostic) bool { return d.Stage == "decode-scale-10bit" }) {
+		t.Fatalf("caps=%+v", c)
+	}
+}
+
 func building4KInput(a []string) bool {
-	return slices.Contains(a, "matroska") && slices.Contains(a, "libx265")
+	return slices.Contains(a, "matroska") && filepath.Base(a[len(a)-1]) == hdrInput.name
 }
 
 // A Mac whose cores are all busy starves a build below normal priority: it
@@ -247,13 +299,14 @@ func TestStarved4KInputIsBuiltAgainAtNormalPriority(t *testing.T) {
 			if c.Encoder != "h264_nvenc" || !c.GPUFilters || c.gpuToneMap != (tc.height == 2160) || c.MaxHeight != tc.height {
 				t.Fatalf("caps=%+v", c)
 			}
+			// The 10-bit input is built first, at normal priority.
 			var builds []HardwareDiagnostic
 			for _, d := range c.Diagnostics {
 				if d.Encoder == "libx265" {
 					builds = append(builds, d)
 				}
 			}
-			if len(builds) != 1 || builds[0].OK != (tc.height == 2160) {
+			if len(builds) != 2 || !builds[0].OK || builds[1].OK != (tc.height == 2160) {
 				t.Fatalf("4K input diagnostics=%+v", builds)
 			}
 			for _, a := range f.calls {

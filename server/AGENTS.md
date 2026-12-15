@@ -919,7 +919,10 @@ the RK3588) comes last in Linux's auto order and takes no index. MPP
 decodes to DRM PRIME frames, `vpp_rkrga` scales them (at most 8 times
 smaller in one pass, so the tone mapping check scales 4K to 360p, the
 smallest rung) and `tonemap_opencl` maps HDR on the board's Mali GPU.
-`hevc_rkmpp` has no Main 10, so these boards convert to H.264. When MPP
+`hevc_rkmpp` has no Main 10, so these boards convert to H.264. Every GPU
+chain is also checked with a 10-bit SDR HEVC input (`gpuTenBit`, stage
+`decode-scale-10bit`), since not every RGA takes 10-bit frames; where it
+fails, `tenBitOnCPU` keeps such sources off the GPU chain. When MPP
 can't start, the probe's diagnostic names the devices it needs
 (`/dev/mpp_service`, `/dev/rga`, `/dev/dma_heap`, `/dev/dri`, and
 `/dev/mali0` for tone mapping) and Docker's `--security-opt

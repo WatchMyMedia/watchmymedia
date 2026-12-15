@@ -144,6 +144,29 @@ func TestGPUPathFallsBackToCPUFilters(t *testing.T) {
 		strings.Count(got, "-init_hw_device vaapi=va:/dev/dri/renderD129") != 1 || !strings.Contains(got, "-filter_hw_device va -i ") || strings.Contains(got, "-vaapi_device") {
 		t.Errorf("vaapi cpu tone map: %s", got)
 	}
+	// A board whose chain failed the 10-bit check (some of Rockchip's RGA
+	// scalers) converts a 10-bit SDR film on the processor: decoded and
+	// scaled there, encoded by MPP. Its 8-bit and tone mapped sources stay
+	// on the GPU, whose checks they passed.
+	rk := NewManager("ffmpeg", t.TempDir(), Capabilities{Encoder: "h264_rkmpp", HWAccel: "rkmpp", GPUFilters: true, ToneMap: true, gpuToneMap: true, tenBitOnCPU: true}, time.Minute, 1, log)
+	film := spec
+	film.Video = VideoPlan{Codec: "h264", Width: 1920, Height: 1080, BitDepth: 10}
+	if got = strings.Join(rk.args(film, t.TempDir()), " "); strings.Contains(got, "-hwaccel") || strings.Contains(got, "vpp_rkrga") ||
+		extractVF(got) != "scale=1920:1080,format=yuv420p" || !strings.Contains(got, "-c:v h264_rkmpp") {
+		t.Errorf("rkmpp 10-bit SDR: %s", got)
+	}
+	film.Video.BitDepth = 8
+	if got = strings.Join(rk.args(film, t.TempDir()), " "); !strings.Contains(got, "-hwaccel rkmpp") || !strings.Contains(extractVF(got), "vpp_rkrga=w=1920:h=1080:format=nv12") {
+		t.Errorf("rkmpp 8-bit: %s", got)
+	}
+	if got = strings.Join(rk.args(spec, t.TempDir()), " "); !strings.Contains(got, "-hwaccel rkmpp") || !strings.Contains(extractVF(got), "tonemap_opencl") {
+		t.Errorf("rkmpp 10-bit HDR: %s", got)
+	}
+	rk.caps.tenBitOnCPU = false
+	film.Video.BitDepth = 10
+	if got = strings.Join(rk.args(film, t.TempDir()), " "); !strings.Contains(got, "-hwaccel rkmpp") {
+		t.Errorf("rkmpp 10-bit SDR that passed its check: %s", got)
+	}
 	// Image burn-in uploads after the overlay, not before.
 	burn := spec
 	burn.Video = VideoPlan{Codec: "h264", Width: 1280, Height: 720}

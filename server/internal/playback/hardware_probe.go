@@ -259,6 +259,10 @@ func detectHardwareOn(ctx context.Context, ffmpeg, pref string, device *int, log
 		c.Device = hwdevice.Index(p.device)
 		if path, ok := pipelineOnOS(c.HWAccel, c.Device, p.platform(), p.renderNodeFor); ok {
 			c.GPUFilters = p.gpuWorks(c.Encoder, path, false)
+			if c.GPUFilters {
+				works, probed := p.gpuTenBit(c.Encoder, path)
+				c.tenBitOnCPU = probed && !works
+			}
 			c.gpuToneMap = c.GPUFilters && p.gpuWorks(c.Encoder, path, true)
 			c.ToneMap = c.ToneMap || c.gpuToneMap
 		}
@@ -310,6 +314,10 @@ var (
 	// smallInput is for the one-frame decode checks.
 	smallInput = probeInput{name: "h264.mkv", codec: "libx264", source: "color=black:s=512x288:r=24", frames: 2,
 		args: []string{"-preset", "ultrafast", "-pix_fmt", "yuv420p"}}
+	// tenBitInput is HEVC Main 10 without HDR, as many films are, for the
+	// check that the GPU chain takes 10-bit frames to 8-bit ones.
+	tenBitInput = probeInput{name: "hevc10.mkv", codec: "libx265", source: "color=black:s=512x288:r=24", frames: 2,
+		args: []string{"-preset", "ultrafast", "-pix_fmt", "yuv420p10le", "-x265-params", "pools=1:frame-threads=1:log-level=error"}}
 	// hdrInput is HEVC Main 10 with HDR10 colour metadata, for the tone
 	// mapping check and the 4K test.
 	hdrInput = probeInput{name: "hevc10-hdr.mkv", codec: "libx265", source: "testsrc2=s=3840x2160:r=24", frames: 12, heavy: true,
@@ -424,12 +432,34 @@ func (p *hardwareProbe) gpuWorks(encoder string, path pipeline, toneMap bool) bo
 		// one pass; it can't shrink a picture more than 8 times in one.
 		spec.Video = VideoPlan{Codec: "h264", Width: 640, Height: 360, HDR: "hdr10", BitDepth: 10, ToneMap: true}
 	}
+	return p.record(encoder, stage, p.run(p.ctx, p.gpuCheckArgs(encoder, path, input, spec), 15*time.Second), 0)
+}
+
+// gpuCheckArgs convert one frame of input as spec says on path's GPU chain.
+func (p *hardwareProbe) gpuCheckArgs(encoder string, path pipeline, input string, spec Spec) []string {
 	a := append(append([]string(nil), path.decode...), path.devices...)
 	a = append(a, "-i", input, "-frames:v", "1", "-an", "-vf", strictDecodeFilter(path)+","+strings.Join(gpuChain(path, spec, false), ","), "-c:v", encoder)
 	_, output := encoderDeviceArgsOn(encoder, p.device, p.platform(), p.renderNodeFor)
 	a = append(a, output...)
-	a = append(a, "-f", "null", "-")
-	return p.record(encoder, stage, p.run(p.ctx, a, 15*time.Second), 0)
+	return append(a, "-f", "null", "-")
+}
+
+// gpuTenBit reports whether path's GPU chain takes a 10-bit SDR source to
+// an 8-bit picture as it does an 8-bit one: decoders and scalers that take
+// 8-bit frames don't all take 10-bit ones (some of Rockchip's RGA scalers
+// don't), and a play that fails on the GPU starts again on the processor,
+// paying twice at every start and seek. probed is false when the check
+// couldn't run, as without libx265 to build its input; nothing is known
+// then, and 10-bit sources stay on the GPU as before.
+func (p *hardwareProbe) gpuTenBit(encoder string, path pipeline) (works, probed bool) {
+	const stage = "decode-scale-10bit"
+	input, err := p.fixture(tenBitInput)
+	if err != nil {
+		p.record(encoder, stage, hardwareProbeResult{err: err}, 0)
+		return false, false
+	}
+	spec := Spec{Video: VideoPlan{Codec: "h264", Width: 256, Height: 144, BitDepth: 10}}
+	return p.record(encoder, stage, p.run(p.ctx, p.gpuCheckArgs(encoder, path, input, spec), 15*time.Second), 0), true
 }
 
 func (p *hardwareProbe) pipelineBenchmarkArgs(c Capabilities, input string) []string {

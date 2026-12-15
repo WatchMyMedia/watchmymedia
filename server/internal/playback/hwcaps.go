@@ -378,6 +378,7 @@ type capsFile struct {
 	ZScale      bool                 `json:"zscale"`
 	GPUToneMap  bool                 `json:"gpuToneMap"`
 	DoviStrip   bool                 `json:"doviStrip"`
+	TenBitOnCPU bool                 `json:"tenBitOnCPU,omitempty"`
 	Audio       AudioFilters         `json:"audioFilters"`
 	Speed1080   float64              `json:"speed1080,omitempty"`
 	Diagnostics []HardwareDiagnostic `json:"diagnostics,omitempty"`
@@ -396,7 +397,7 @@ func loadCaps(file string, key capsKey) (Capabilities, bool) {
 		return Capabilities{}, false
 	}
 	c := f.Caps
-	c.zscale, c.gpuToneMap, c.doviStrip, c.audio, c.speed1080 = f.ZScale, f.GPUToneMap, f.DoviStrip, f.Audio, f.Speed1080
+	c.zscale, c.gpuToneMap, c.doviStrip, c.tenBitOnCPU, c.audio, c.speed1080 = f.ZScale, f.GPUToneMap, f.DoviStrip, f.TenBitOnCPU, f.Audio, f.Speed1080
 	c.Diagnostics = f.Diagnostics
 	if c.Encoders == nil {
 		c.Encoders = []string{}
@@ -408,7 +409,7 @@ func storeCaps(file string, key capsKey, c Capabilities) {
 	if file == "" || key == (capsKey{}) {
 		return
 	}
-	b, err := json.Marshal(capsFile{Key: key, Caps: c, ZScale: c.zscale, GPUToneMap: c.gpuToneMap, DoviStrip: c.doviStrip, Audio: c.audio, Speed1080: c.speed1080, Diagnostics: c.Diagnostics})
+	b, err := json.Marshal(capsFile{Key: key, Caps: c, ZScale: c.zscale, GPUToneMap: c.gpuToneMap, DoviStrip: c.doviStrip, TenBitOnCPU: c.tenBitOnCPU, Audio: c.audio, Speed1080: c.speed1080, Diagnostics: c.Diagnostics})
 	if err != nil {
 		return
 	}
