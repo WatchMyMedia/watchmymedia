@@ -469,7 +469,7 @@ type mp4Reader struct {
 }
 
 // openMP4Reader reads the file's tables: its first video track, and the
-// sound track that is ffmpeg's stream audio.
+// sound track that is ffmpeg's stream audio, none when audio is -1.
 func openMP4Reader(path string, audio int, videoCodec, audioCodec string) (*mp4Reader, error) {
 	f, err := OpenShared(path)
 	if err != nil {
@@ -493,13 +493,17 @@ func openMP4Reader(path string, audio int, videoCodec, audioCodec string) (*mp4R
 			r.a = t
 		}
 	}
-	if r.v == nil || r.a == nil {
+	if r.v == nil || (r.a == nil && audio >= 0) {
 		return nil, fmt.Errorf("mp4: no video track, or stream %d is not sound", audio)
 	}
-	if mp4Codecs[r.v.entry] != videoCodec || mp4Codecs[r.a.entry] != audioCodec {
-		return nil, fmt.Errorf("mp4: tracks of %s and %s, not %s and %s", r.v.entry, r.a.entry, videoCodec, audioCodec)
+	tracks := []*mp4Table{r.v}
+	if r.a != nil {
+		tracks = append(tracks, r.a)
 	}
-	for _, t := range []*mp4Table{r.v, r.a} {
+	if mp4Codecs[r.v.entry] != videoCodec || (r.a != nil && mp4Codecs[r.a.entry] != audioCodec) {
+		return nil, fmt.Errorf("mp4: tracks of %s and %v, not %s and %s", r.v.entry, r.a, videoCodec, audioCodec)
+	}
+	for _, t := range tracks {
 		for _, run := range t.ctts {
 			if run.v < 0 {
 				return nil, errors.New("mp4: negative composition offsets")
@@ -525,7 +529,12 @@ func openMP4Reader(path string, audio int, videoCodec, audioCodec string) (*mp4R
 	return r, nil
 }
 
-func (r *mp4Reader) scales() (int64, int64) { return int64(r.v.timescale), int64(r.a.timescale) }
+func (r *mp4Reader) scales() (int64, int64) {
+	if r.a == nil {
+		return int64(r.v.timescale), 0
+	}
+	return int64(r.v.timescale), int64(r.a.timescale)
+}
 
 func (r *mp4Reader) keyframes() []int64 { return r.keys }
 
@@ -540,7 +549,7 @@ func (r *mp4Reader) video(a, b int) ([]pkgSample, error) {
 // fragments: a fragment a sync sample, with the sound whose decode time
 // is from its first sample's to the next one's, in real time.
 func (r *mp4Reader) fragments(a, b int) ([]pkgFragment, error) {
-	vs, as := int64(r.v.timescale), int64(r.a.timescale)
+	vs, as := r.scales()
 	// soundAt is the first sound sample decoded at or after video time v.
 	soundAt := func(v int64) int { return r.a.firstAt(ceilDiv(v*as, vs)) }
 	var out []pkgFragment
@@ -552,11 +561,8 @@ func (r *mp4Reader) fragments(a, b int) ([]pkgFragment, error) {
 		if len(video) == 0 {
 			continue
 		}
-		first, last := 0, r.a.count
-		if key > 0 {
-			first = soundAt(video[0].dts)
-		}
-		if key+1 < len(r.keys) {
+		f := pkgFragment{seq: uint32(key + 1), video: video, last: key+1 == len(r.keys)} //nolint:gosec // G115: keyframes are thousands
+		if !f.last {
 			next, err := r.video(key+1, key+2)
 			if err != nil {
 				return nil, err
@@ -564,9 +570,19 @@ func (r *mp4Reader) fragments(a, b int) ([]pkgFragment, error) {
 			if len(next) == 0 {
 				return nil, fmt.Errorf("keyframe %d has no samples", key+1)
 			}
-			last = soundAt(next[0].dts)
+			f.next = next[0].dts
 		}
-		out = append(out, pkgFragment{seq: uint32(key + 1), video: video, audio: r.a.samples(first, last)}) //nolint:gosec // G115: keyframes are thousands
+		if r.a != nil {
+			first, last := 0, r.a.count
+			if key > 0 {
+				first = soundAt(video[0].dts)
+			}
+			if !f.last {
+				last = soundAt(f.next)
+			}
+			f.audio = r.a.samples(first, last)
+		}
+		out = append(out, f)
 	}
 	return out, nil
 }

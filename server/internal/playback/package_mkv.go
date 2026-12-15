@@ -85,7 +85,8 @@ func ffmpegStream(t mkvTrack) bool {
 }
 
 // openMKVReader reads the file's head and its first frames: its first
-// video track, and the sound track that is ffmpeg's stream audio.
+// video track, and the sound track that is ffmpeg's stream audio, none
+// when audio is -1.
 func openMKVReader(path string, audio int, videoCodec, audioCodec string) (*mkvReader, error) {
 	f, err := OpenShared(path)
 	if err != nil {
@@ -115,28 +116,34 @@ func openMKVReader(path string, audio int, videoCodec, audioCodec string) (*mkvR
 		}
 		stream++
 	}
+	sound := audio >= 0
 	switch {
-	case r.video.number < 0 || r.audio.number < 0 || r.audio.typ != 2:
+	case r.video.number < 0 || (sound && (r.audio.number < 0 || r.audio.typ != 2)):
 		return nil, fmt.Errorf("mkv: no video track, or stream %d is not sound", audio)
-	case mkvCodec(r.video.codec) != videoCodec || mkvCodec(r.audio.codec) != audioCodec:
+	case mkvCodec(r.video.codec) != videoCodec || (sound && mkvCodec(r.audio.codec) != audioCodec):
 		return nil, fmt.Errorf("mkv: tracks of %s and %s, not %s and %s", r.video.codec, r.audio.codec, videoCodec, audioCodec)
 	case r.video.encoded || r.audio.encoded:
 		return nil, errors.New("mkv: compressed or encrypted frames")
+	}
+	if !sound {
+		r.audio = mkvTrack{number: -1}
 	}
 	r.shift = map[int64]int64{}
 	for _, t := range []mkvTrack{r.video, r.audio} {
 		// As ffmpeg's av_rescale_q, to the nearest tick.
 		r.shift[t.number] = floorDiv(2*t.codecDelay*r.ticks+1_000_000_000, 2_000_000_000)
 	}
-	r.rate, r.frame = int64(r.audio.rate), 1536
-	if audioCodec == "aac" {
-		r.frame = 1024
-		if r.audio.outRate == 2*r.audio.rate {
-			r.rate, r.frame = int64(r.audio.outRate), 2048
+	if sound {
+		r.rate, r.frame = int64(r.audio.rate), 1536
+		if audioCodec == "aac" {
+			r.frame = 1024
+			if r.audio.outRate == 2*r.audio.rate {
+				r.rate, r.frame = int64(r.audio.outRate), 2048
+			}
 		}
-	}
-	if r.rate <= 0 || float64(r.rate) != max(r.audio.rate, r.audio.outRate) {
-		return nil, fmt.Errorf("mkv: sound at %g Hz", r.audio.rate)
+		if r.rate <= 0 || float64(r.rate) != max(r.audio.rate, r.audio.outRate) {
+			return nil, fmt.Errorf("mkv: sound at %g Hz", r.audio.rate)
+		}
 	}
 	if h.cues == nil {
 		return nil, errors.New("mkv: no Cues index")
@@ -173,12 +180,12 @@ func (r *mkvReader) probe(f *os.File) error {
 		} else if fr.lace == 0 {
 			sound = append(sound, fr)
 		}
-		return (keys < 3 || len(sound) < 64) && len(pts) < 2000
+		return (keys < 3 || (r.audio.number >= 0 && len(sound) < 64)) && len(pts) < 2000
 	})
 	if err != nil {
 		return err
 	}
-	if len(pts) == 0 || len(sound) == 0 {
+	if len(pts) == 0 || (r.audio.number >= 0 && len(sound) == 0) {
 		return errors.New("mkv: no frames")
 	}
 	for i := range pts {
@@ -201,6 +208,9 @@ func (r *mkvReader) probe(f *os.File) error {
 			slices.Sort(gaps)
 			r.lastDur = gaps[len(gaps)/2]
 		}
+	}
+	if len(sound) == 0 {
+		return nil
 	}
 	// The grid's phase: every value that puts each of the first frames
 	// within what its time rounds from, counting frames from the first.
@@ -301,7 +311,7 @@ func (r *mkvReader) fragmentsFrom(f *os.File, a, b, back int) (frags []pkgFragme
 	if endTime < math.MaxInt64-30*r.ticks {
 		stop = endTime + 30*r.ticks
 	}
-	soundDone := false
+	soundDone := r.audio.number < 0
 	var laced error
 	err = r.walk(f, start, func(fr mkvFrame) bool {
 		if fr.track == r.video.number {
@@ -387,7 +397,10 @@ func (r *mkvReader) split(video []mkvVideo, begin, end int, sound []pkgSample, a
 		for j < end && !video[j].key {
 			j++
 		}
-		frag := pkgFragment{seq: uint32(a + len(frags) + 1)} //nolint:gosec // G115: keyframes are thousands
+		frag := pkgFragment{seq: uint32(a + len(frags) + 1), last: j == len(video)} //nolint:gosec // G115: keyframes are thousands
+		if !frag.last {
+			frag.next = video[j].dts
+		}
 		for k := i; k < j; k++ {
 			v := video[k]
 			dur := r.lastDur

@@ -820,18 +820,26 @@ when a segment is not sent from its files or the server allocates more
 than a fiftieth of it, and `TestOpenSegmentReadsOnlyTheMoofs` when
 `OpenSegment` reads the segment whole.
 
-**The packager.** A VOD play whose picture (H.264, HEVC) and sound (AAC,
-AC-3, E-AC-3) are both copied, from an MP4, MOV, M4V or Matroska file the
-server can read, is served by the packager (`package.go`, `package_mp4.go`,
-`package_mkv.go`): ffmpeg writes the init segment once (`Spec.initOnly`),
-and each segment is laid out from the file's sample tables, or from its
-clusters' block headers, which the Cues lead to, with the samples, times
-and fragments ffmpeg's runs give, and sent from the file. A Matroska file's
+**The packager.** A VOD play whose picture (H.264, HEVC) is copied, and
+whose sound is copied (AAC, AC-3, E-AC-3) or converted, from an MP4, MOV,
+M4V or Matroska file the server can read, is served by the packager
+(`package.go`, `package_mp4.go`, `package_mkv.go`, `package_sound.go`):
+ffmpeg writes the init segment once (`Spec.initOnly`), and each segment is
+laid out from the file's sample tables, or from its clusters' block
+headers, which the Cues lead to, with the samples, times and fragments
+ffmpeg's runs give, and sent from the file. Converted sound comes from
+sound runs (`Spec.soundOnly`), which convert the sound alone into pieces of
+a second, start 2 s before the segment asked for, pause ahead of the player
+and go on as runs do, and cut the same frames (`AudioPlan.frameGrid`); the
+packager puts each fragment's sound beside its video by decode time, as
+ffmpeg's muxer does. `TestPackagedSoundGoesOnAfterPausesAndSeeks` holds a
+play through pauses, seeks and deleted sound to the times of a play
+straight through. A Matroska file's
 decode times and sound grid are worked out as ffmpeg's are, from each
 frame's neighbours, so any segment can be asked for first; ffmpeg turns its
 whole milliseconds into times up to one apart from the packager's at a
-fragment's start, which the test allows. Such a play starts no run, writes no pieces and has no
-junctions. Anything else goes to ffmpeg's runs, and the log says why
+fragment's start, which the test allows. Such a play with copied sound starts no run, writes no pieces and
+has no junctions. Anything else goes to ffmpeg's runs, and the log says why
 ("ffmpeg copies the play"). `TestPackagedPlaysMatchFFmpeg` plays each kind
 of file both ways and fails where a sample, segment or fragment differs,
 but for the composition offset of a fragment's first sample: ffmpeg's

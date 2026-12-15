@@ -202,15 +202,22 @@ type vodState struct {
 	// video and audio requests of a SeparateAudio session are.
 	flight singleflight.Group
 
-	mu       sync.Mutex
-	run      *vodRun
-	runs     int
-	pieces   []*vodPiece // by start time
-	init     []byte      // the first run's init segment, without edit lists
-	video    uint32
-	audio    uint32 // 0 when the output has no audio
-	cues     map[string][]vttCue
-	warnInit bool
+	mu     sync.Mutex
+	run    *vodRun
+	runs   int
+	pieces []*vodPiece // by start time
+	init   []byte      // the first run's init segment, without edit lists
+	// soundRuns are the packager's runs converting the sound, by start;
+	// soundRun is the latest (package_sound.go).
+	soundRuns []*vodRun
+	soundRun  *vodRun
+	// keepSound is how much sound behind the player is kept: soundBehind,
+	// or less in a test.
+	keepSound time.Duration
+	video     uint32
+	audio     uint32 // 0 when the output has no audio
+	cues      map[string][]vttCue
+	warnInit  bool
 	// noStart holds the keyframes, µs, that a run of copied video cannot
 	// start at: one that started there had its first piece cut before any
 	// of its audio (startEarlierLocked).
@@ -308,6 +315,9 @@ type vodRun struct {
 	// end of plLast, the last piece's line.
 	plOffset int64
 	plLast   string
+	// sound is the converted sound a sound run has made, for the
+	// packager (package_sound.go); nil for a run of the play.
+	sound *soundIndex
 }
 
 func (r *vodRun) finished() bool {
@@ -475,7 +485,23 @@ func (v *vodState) startRunLocked(k int) error {
 	spec := v.spec
 	spec.StartMs = target / 1000
 	r.ragged = spec.StartMs > 0
+	if err := v.launchLocked(r, spec, release); err != nil {
+		return err
+	}
+	v.run = r
+	v.notifyLocked()
+	v.m.log.Info("playback run started", "session", v.s.ID, "run", r.n, "segment", k, "start_ms", spec.StartMs, "encoder", v.s.Encoder)
+	go v.watch(r)
+	return nil
+}
+
+// launchLocked starts ffmpeg for run r of the session with spec, which
+// holds a process slot it gives back through release when ffmpeg exits.
+// When ffmpeg exits by itself the run's playlist is finished; when the
+// server stops it, what it left part way is deleted.
+func (v *vodState) launchLocked(r *vodRun, spec Spec, release func()) error {
 	spec.run = r.n
+	spec.soundOnly = r.sound != nil
 	args := v.m.args(spec, v.s.Dir)
 	ctx, cancel := context.WithCancel(v.ctx)
 	r.cancel = cancel
@@ -498,16 +524,13 @@ func (v *vodState) startRunLocked(k int) error {
 	}
 	v.s.timing.Load().Mark("ffmpeg")
 	v.live.Add(1)
-	v.run = r
-	v.notifyLocked()
-	v.m.log.Info("playback run started", "session", v.s.ID, "run", r.n, "segment", k, "start_ms", spec.StartMs, "encoder", v.s.Encoder)
 	v.m.log.Debug("ffmpeg", "args", strings.Join(args, " "))
 	go func() {
 		err := cmd.Wait()
 		release()
 		if err == nil && ctx.Err() == nil {
 			r.playlistMu.Lock()
-			err = finishPlaylist(filepath.Join(v.s.Dir, fmt.Sprintf("r%d.m3u8", r.n)))
+			err = finishPlaylist(r.path(v.s.Dir, ".m3u8"))
 			r.playlistMu.Unlock()
 		}
 		if err != nil && ctx.Err() == nil {
@@ -519,8 +542,8 @@ func (v *vodState) startRunLocked(k int) error {
 			// .tmp file, and perhaps its playlist's, which nothing reads:
 			// they would only take room.
 			r.stopped = true
-			tmps, _ := filepath.Glob(filepath.Join(v.s.Dir, fmt.Sprintf("r%d-*.m4s.tmp", r.n)))
-			tmps = append(tmps, filepath.Join(v.s.Dir, fmt.Sprintf("r%d.m3u8.tmp", r.n)))
+			tmps, _ := filepath.Glob(r.path(v.s.Dir, "-*.m4s.tmp"))
+			tmps = append(tmps, r.path(v.s.Dir, ".m3u8.tmp"))
 			for _, f := range tmps {
 				_ = os.Remove(f)
 			}
@@ -528,8 +551,17 @@ func (v *vodState) startRunLocked(k int) error {
 		v.live.Add(-1)
 		close(r.done)
 	}()
-	go v.watch(r)
 	return nil
+}
+
+// path is the file of run r's named by suffix: its playlist (.m3u8), init
+// segment (-init.mp4) or pieces. A sound run's are s1…, a run's r1….
+func (r *vodRun) path(dir, suffix string) string {
+	prefix := "r"
+	if r.sound != nil {
+		prefix = "s"
+	}
+	return filepath.Join(dir, fmt.Sprintf("%s%d%s", prefix, r.n, suffix))
 }
 
 // vodPoll is how often a run's playlist is read for new pieces.
@@ -965,7 +997,7 @@ type playlistEntry struct {
 func (v *vodState) newEntriesLocked(r *vodRun) []playlistEntry {
 	r.playlistMu.Lock()
 	defer r.playlistMu.Unlock()
-	f, err := openPlaylist(filepath.Join(v.s.Dir, fmt.Sprintf("r%d.m3u8", r.n)))
+	f, err := openPlaylist(r.path(v.s.Dir, ".m3u8"))
 	if err != nil {
 		return nil
 	}
@@ -1328,7 +1360,7 @@ func (v *vodState) body(ctx context.Context, k int, id uint32) (*Body, error) {
 		if err != nil {
 			return nil, err
 		}
-		return v.packagedBody(k, id)
+		return v.packagedBody(ctx, k, id)
 	}
 	return v.segmentBody(ctx, k, id)
 }
@@ -1946,10 +1978,10 @@ func (v *vodState) suspendIdle(now time.Time, idle time.Duration) bool {
 
 func (v *vodState) suspendLocked() {
 	v.forgetJoinedLocked(nil)
-	var done chan struct{}
+	var done []chan struct{}
 	if r := v.run; r != nil {
 		r.cancel()
-		done = r.done
+		done = append(done, r.done)
 		v.run = nil
 	}
 	var files []string
@@ -1962,10 +1994,21 @@ func (v *vodState) suspendLocked() {
 	}
 	v.pieces = nil
 	v.bytes = 0
+	// The packager's sound runs, and the sound they made.
+	for _, r := range v.soundRuns {
+		r.cancel()
+		done = append(done, r.done)
+		for _, f := range r.sound.files {
+			if f != "" {
+				files = append(files, f)
+			}
+		}
+	}
+	v.soundRuns, v.soundRun = nil, nil
 	v.notifyLocked()
 	go func() {
-		if done != nil {
-			<-done
+		for _, d := range done {
+			<-d
 		}
 		for _, f := range files {
 			_ = os.Remove(f)
@@ -1973,13 +2016,16 @@ func (v *vodState) suspendLocked() {
 	}()
 }
 
-// waitStopped waits for the current run's ffmpeg to exit.
+// waitStopped waits for the current run's ffmpeg to exit, and the sound
+// run's.
 func (v *vodState) waitStopped() {
 	v.mu.Lock()
-	r := v.run
+	runs := []*vodRun{v.run, v.soundRun}
 	v.mu.Unlock()
-	if r != nil {
-		<-r.done
+	for _, r := range runs {
+		if r != nil {
+			<-r.done
+		}
 	}
 }
 

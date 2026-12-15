@@ -137,7 +137,9 @@ func playAll(t *testing.T, m *Manager, spec Spec) (*Session, []byte, [][]byte) {
 // A copied play the packager serves gives the player what ffmpeg's runs
 // give it: the same init segment, and in every segment the same samples
 // with the same times, flags and bytes, in the same fragments. It starts
-// no ffmpeg run and leaves nothing on disk but the init segment.
+// no ffmpeg run and leaves nothing on disk but the init segment. With the
+// sound converted, ffmpeg converts the sound alone, in one run, and the
+// packager puts it beside the file's video as ffmpeg's runs do.
 func TestPackagedPlaysMatchFFmpeg(t *testing.T) {
 	t.Parallel()
 	ffmpeg := needFFmpeg(t)
@@ -153,23 +155,33 @@ func TestPackagedPlaysMatchFFmpeg(t *testing.T) {
 		codecs                   string
 		// separate asks for the picture and the sound apart, as Cast does.
 		separate bool
+		// convert is the codec the sound is converted to.
+		convert string
 	}{
-		{"mp4 aac", "src.mp4", "h264", "aac", nil, "avc1.640015,mp4a.40.2", false},
-		{"mp4 ac3", "src.mp4", "h264", "ac3", nil, "avc1.640015,ac-3", false},
-		{"mp4 eac3", "src.mp4", "h264", "eac3", nil, "avc1.640015,ec-3", false},
+		{"mp4 aac", "src.mp4", "h264", "aac", nil, "avc1.640015,mp4a.40.2", false, ""},
+		{"mp4 ac3", "src.mp4", "h264", "ac3", nil, "avc1.640015,ac-3", false, ""},
+		{"mp4 eac3", "src.mp4", "h264", "eac3", nil, "avc1.640015,ec-3", false, ""},
 		// 24000/1001 fps in 1/600 s: frames of 25 and 26 ticks.
-		{"mov 600", "src.mov", "h264", "aac", []string{"-video_track_timescale", "600"}, "avc1.640015,mp4a.40.2", false},
-		{"m4v faststart", "src.m4v", "h264", "aac", []string{"-movflags", "+faststart"}, "avc1.640015,mp4a.40.2", false},
-		{"mp4 large fragments", "src.mp4", "h264", "aac", large, "avc1.f4000d,mp4a.40.2", false},
+		{"mov 600", "src.mov", "h264", "aac", []string{"-video_track_timescale", "600"}, "avc1.640015,mp4a.40.2", false, ""},
+		{"m4v faststart", "src.m4v", "h264", "aac", []string{"-movflags", "+faststart"}, "avc1.640015,mp4a.40.2", false, ""},
+		{"mp4 large fragments", "src.mp4", "h264", "aac", large, "avc1.f4000d,mp4a.40.2", false, ""},
 		// x265's open GOPs: frames after a keyframe shown before it.
-		{"mp4 hevc", "src.mp4", "hevc", "ac3", hevc, "hvc1.1.6.L60.B0,ac-3", false},
-		{"mp4 cast", "src.mp4", "h264", "aac", nil, "avc1.640015,mp4a.40.2", true},
-		{"mkv aac", "src.mkv", "h264", "aac", nil, "avc1.640015,mp4a.40.2", false},
-		{"mkv ac3", "src.mkv", "h264", "ac3", nil, "avc1.640015,ac-3", false},
-		{"mkv eac3", "src.mkv", "h264", "eac3", nil, "avc1.640015,ec-3", false},
-		{"mkv large fragments", "src.mkv", "h264", "aac", large, "avc1.f4000d,mp4a.40.2", false},
-		{"mkv hevc", "src.mkv", "hevc", "ac3", hevc[:4], "hvc1.1.6.L60.B0,ac-3", false},
-		{"mkv cast", "src.mkv", "h264", "aac", nil, "avc1.640015,mp4a.40.2", true},
+		{"mp4 hevc", "src.mp4", "hevc", "ac3", hevc, "hvc1.1.6.L60.B0,ac-3", false, ""},
+		{"mp4 cast", "src.mp4", "h264", "aac", nil, "avc1.640015,mp4a.40.2", true, ""},
+		{"mkv aac", "src.mkv", "h264", "aac", nil, "avc1.640015,mp4a.40.2", false, ""},
+		{"mkv ac3", "src.mkv", "h264", "ac3", nil, "avc1.640015,ac-3", false, ""},
+		{"mkv eac3", "src.mkv", "h264", "eac3", nil, "avc1.640015,ec-3", false, ""},
+		{"mkv large fragments", "src.mkv", "h264", "aac", large, "avc1.f4000d,mp4a.40.2", false, ""},
+		{"mkv hevc", "src.mkv", "hevc", "ac3", hevc[:4], "hvc1.1.6.L60.B0,ac-3", false, ""},
+		{"mkv cast", "src.mkv", "h264", "aac", nil, "avc1.640015,mp4a.40.2", true, ""},
+		{"mp4 to aac", "src.mp4", "h264", "eac3", nil, "avc1.640015,mp4a.40.2", false, "aac"},
+		{"mov 600 to eac3", "src.mov", "h264", "aac", []string{"-video_track_timescale", "600"}, "avc1.640015,ec-3", false, "eac3"},
+		{"mp4 cast to aac", "src.mp4", "h264", "ac3", nil, "avc1.640015,mp4a.40.2", true, "aac"},
+		{"mkv to aac", "src.mkv", "h264", "ac3", nil, "avc1.640015,mp4a.40.2", false, "aac"},
+		// A sound the packager can't copy, converted.
+		{"mkv flac to eac3", "src.mkv", "h264", "flac", nil, "avc1.640015,ec-3", false, "eac3"},
+		{"mkv hevc to aac", "src.mkv", "hevc", "aac", hevc[:4], "hvc1.1.6.L60.B0,mp4a.40.2", false, "aac"},
+		{"mkv cast to aac", "src.mkv", "h264", "eac3", nil, "avc1.640015,mp4a.40.2", true, "aac"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -178,6 +190,9 @@ func TestPackagedPlaysMatchFFmpeg(t *testing.T) {
 			spec := Spec{FileID: 1, PlayID: "p1", UserID: 1, Path: src, Mode: ModeRemux, BurnIn: -1,
 				Video: VideoPlan{Codec: c.video, Copy: true, Width: 320, Height: 180}, Audio: AudioPlan{Index: 1, Codec: c.audio, Copy: true},
 				VOD: &VODOptions{DurationMs: 20000, Keyframes: keys, FrameRate: 24, VideoRange: "SDR", Bandwidth: 2_000_000, Codecs: c.codecs, SeparateAudio: c.separate}}
+			if c.convert != "" {
+				spec.Audio = AudioPlan{Index: 1, Codec: c.convert, Channels: 2, Bitrate: 128_000, sourceRate: 48_000}
+			}
 			ffm := testManager(t, ffmpeg, "software")
 			ffm.noPackager = true
 			_, wantInit, want := playAll(t, ffm, spec)
@@ -185,8 +200,8 @@ func TestPackagedPlaysMatchFFmpeg(t *testing.T) {
 			if s.vod.packaging() == nil {
 				t.Fatal("the packager did not take the play")
 			}
-			if s.vod.runs != 0 {
-				t.Errorf("%d ffmpeg runs", s.vod.runs)
+			if runs := map[bool]int{false: 0, true: 1}[c.convert != ""]; s.vod.runs != runs {
+				t.Errorf("%d ffmpeg runs, want %d", s.vod.runs, runs)
 			}
 			if !bytes.Equal(gotInit, wantInit) {
 				t.Error("the init segments differ")
@@ -198,9 +213,13 @@ func TestPackagedPlaysMatchFFmpeg(t *testing.T) {
 			// mkvReader.
 			mkv := filepath.Ext(src) == ".mkv"
 			frame := map[string]int64{"aac": 1024, "ac3": 1536, "eac3": 1536}[c.audio]
+			// ffmpeg's converted sound is on its grid already.
+			grid := mkv && c.convert == ""
 			var fuzz map[uint32]int64
 			if mkv {
 				fuzz = msTicks(t, gotInit)
+			}
+			if grid {
 				checkSoundGrid(t, gotInit, served, frame)
 			}
 			compareServed(t, servedSamples(t, want), served, fuzz)
@@ -211,6 +230,8 @@ func TestPackagedPlaysMatchFFmpeg(t *testing.T) {
 				served := servedSamples(t, gotSound)
 				if mkv {
 					fuzz = msTicks(t, soundInit)
+				}
+				if grid {
 					checkSoundGrid(t, soundInit, served, frame)
 				}
 				compareServed(t, servedSamples(t, wantSound), served, fuzz)
@@ -218,7 +239,7 @@ func TestPackagedPlaysMatchFFmpeg(t *testing.T) {
 			if strings.HasSuffix(c.name, "large fragments") && !hasCut(t, got) {
 				t.Error("no fragment was cut: the sample is too small for the test")
 			}
-			left, _ := filepath.Glob(filepath.Join(s.Dir, "*.m4s"))
+			left, _ := filepath.Glob(filepath.Join(s.Dir, "r*.m4s"))
 			if len(left) != 0 {
 				t.Errorf("pieces on disk: %v", left)
 			}

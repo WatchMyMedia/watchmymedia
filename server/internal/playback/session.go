@@ -94,6 +94,9 @@ type Spec struct {
 	// initOnly has a VOD run write the init segment and stop: the
 	// packager serves the segments (package.go).
 	initOnly bool
+	// soundOnly has a VOD run convert the sound alone, into pieces of a
+	// second: the packager serves the video (package_sound.go).
+	soundOnly bool
 	// caps pins device/filter choices across this session's VOD restarts.
 	caps *Capabilities
 	// Keyframes finds keyframes in Path, so an event session of copied
@@ -1260,6 +1263,9 @@ func (m *Manager) args(spec Spec, dir string) []string {
 	sharedCFR := spec.VOD != nil && spec.sharedKey != "" && spec.ReserveSlot && spec.VOD.FrameRate > 0
 	useFilterComplex := false
 	switch {
+	case spec.soundOnly:
+		// A run converting the sound alone, for the packager, which sends
+		// the video from the file.
 	case spec.Video.Copy:
 		a = append(a, "-map", "0:v:0", "-c:v", "copy")
 		switch {
@@ -1386,7 +1392,9 @@ func (m *Manager) args(spec Spec, dir string) []string {
 	case spec.Audio.Copy:
 		a = append(a, "-c:a", "copy")
 	case spec.VOD != nil:
-		a = append(a, vodAudioEncodeArgs(spec.Audio, spec.StartMs, spec.Video.Copy)...)
+		// A sound run seeks to a keyframe as a run converting the video
+		// does, and starts its sound after it as that run does.
+		a = append(a, vodAudioEncodeArgs(spec.Audio, spec.StartMs, spec.Video.Copy && !spec.soundOnly)...)
 	default:
 		a = append(a, audioEncodeArgs(spec.Audio)...)
 	}
@@ -1396,15 +1404,20 @@ func (m *Manager) args(spec Spec, dir string) []string {
 	if spec.VOD != nil {
 		// A piece at every keyframe (the segment time is next to nothing),
 		// named by run; the server joins pieces into the playlist's segments.
-		run := fmt.Sprintf("r%d", spec.run)
+		run, piece := fmt.Sprintf("r%d", spec.run), "0.001"
 		if spec.initOnly {
 			// ffmpeg writes the init segment with the first frames.
 			a = append(a, "-frames:v", "1")
 		}
+		if spec.soundOnly {
+			// The sound alone: every packet would be a piece, so pieces of
+			// a second, which the packager reads by time.
+			run, piece = fmt.Sprintf("s%d", spec.run), "1"
+		}
 		return append(a,
 			"-avoid_negative_ts", "disabled",
 			"-f", "hls",
-			"-hls_time", "0.001",
+			"-hls_time", piece,
 			"-hls_playlist_type", "event",
 			"-hls_list_size", "0",
 			"-hls_segment_type", "fmp4",

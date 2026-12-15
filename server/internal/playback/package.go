@@ -53,10 +53,14 @@ type pkgReader interface {
 	fragments(a, b int) ([]pkgFragment, error)
 }
 
-// pkgFragment is a fragment's samples, and its sequence number.
+// pkgFragment is a fragment's samples, and its sequence number. next is
+// the decode time of the next fragment's first video sample, whose sound
+// starts there; last is set for the file's last fragment, which has none.
 type pkgFragment struct {
 	seq          uint32
 	video, audio []pkgSample
+	next         int64
+	last         bool
 }
 
 // packager serves a VOD session's segments from its source file.
@@ -67,6 +71,9 @@ type packager struct {
 	bound []int
 	// The served init segment's tracks: set by writeInit.
 	video, audio pkgTrack
+	// convert is set when the sound is converted: ffmpeg's sound runs
+	// make it, and the file's sound is not read (package_sound.go).
+	convert bool
 }
 
 // pkgTrack maps a source track onto the served one: its ID, how many of
@@ -82,8 +89,6 @@ func newPackager(spec Spec, bounds []int64) (*packager, error) {
 	switch {
 	case spec.VOD == nil || !spec.Video.Copy:
 		return nil, errors.New("the video is converted")
-	case !spec.Audio.Copy:
-		return nil, errors.New("the sound is converted")
 	case spec.Video.StripDV:
 		return nil, errors.New("the video's Dolby Vision is stripped")
 	case spec.Growing != nil:
@@ -91,23 +96,29 @@ func newPackager(spec Spec, bounds []int64) (*packager, error) {
 	case spec.sharedKey != "" || spec.SharedOutput:
 		return nil, errors.New("the play shares its output")
 	}
-	if !slices.Contains([]string{"h264", "hevc"}, spec.Video.Codec) || !slices.Contains([]string{"aac", "ac3", "eac3"}, spec.Audio.Codec) {
+	// A converted sound is ffmpeg's: the file's isn't read.
+	convert := !spec.Audio.Copy
+	sound, codec := spec.Audio.Index, spec.Audio.Codec
+	if convert {
+		sound, codec = -1, ""
+	}
+	if !slices.Contains([]string{"h264", "hevc"}, spec.Video.Codec) || (!convert && !slices.Contains([]string{"aac", "ac3", "eac3"}, codec)) {
 		return nil, fmt.Errorf("the packager doesn't copy %s with %s", spec.Video.Codec, spec.Audio.Codec)
 	}
 	var r pkgReader
 	var err error
 	switch strings.ToLower(filepath.Ext(spec.Path)) {
 	case ".mp4", ".m4v", ".mov":
-		r, err = openMP4Reader(spec.Path, spec.Audio.Index, spec.Video.Codec, spec.Audio.Codec)
+		r, err = openMP4Reader(spec.Path, sound, spec.Video.Codec, codec)
 	case ".mkv":
-		r, err = openMKVReader(spec.Path, spec.Audio.Index, spec.Video.Codec, spec.Audio.Codec)
+		r, err = openMKVReader(spec.Path, sound, spec.Video.Codec, codec)
 	default:
 		return nil, errors.New("the packager doesn't read " + filepath.Ext(spec.Path) + " files")
 	}
 	if err != nil {
 		return nil, err
 	}
-	p := &packager{path: spec.Path, r: r}
+	p := &packager{path: spec.Path, r: r, convert: convert}
 	if p.bound, err = matchBounds(r.keyframes(), bounds); err != nil {
 		return nil, err
 	}
@@ -163,6 +174,10 @@ func (p *packager) writeInit(ctx context.Context, m *Manager, spec Spec, dir str
 		return fmp4Init{}, err
 	}
 	vs, as := p.r.scales()
+	if p.convert {
+		// ffmpeg's sound runs make the sound on its own timescale.
+		as = int64(in.Tracks[in.Audio].Timescale)
+	}
 	if p.video, err = servedTrack(in, in.Video, vs); err == nil {
 		p.audio, err = servedTrack(in, in.Audio, as)
 	}
@@ -181,8 +196,9 @@ func servedTrack(in fmp4Init, id uint32, scale int64) (pkgTrack, error) {
 
 // segment lays out segment k over the source file (source 0): a fragment
 // for each keyframe in it, each with the sound decoded from that keyframe
-// to the next, then cut to fit as pieces are (fit).
-func (p *packager) segment(k int, in fmp4Init) (segLayout, error) {
+// to the next, then cut to fit as pieces are (fit). A converted sound
+// comes from sound, which is given the fragments' video.
+func (p *packager) segment(k int, in fmp4Init, sound func([]pkgFragment) ([]fragPart, error)) (segLayout, error) {
 	if k < 0 || k+1 >= len(p.bound) {
 		return nil, os.ErrNotExist
 	}
@@ -190,18 +206,30 @@ func (p *packager) segment(k int, in fmp4Init) (segLayout, error) {
 	if err != nil {
 		return nil, err
 	}
-	var l segLayout
-	for _, f := range frags {
-		if len(f.video) == 0 {
-			continue
+	frags = slices.DeleteFunc(frags, func(f pkgFragment) bool { return len(f.video) == 0 })
+	var converted []fragPart
+	if p.convert {
+		if converted, err = sound(frags); err != nil {
+			return nil, err
 		}
+	}
+	var l segLayout
+	for i, f := range frags {
 		parts := []fragPart{p.part(p.video, f.video, true)}
-		if len(f.audio) > 0 {
+		switch {
+		case p.convert && len(converted[i].samples) > 0:
+			parts = append(parts, converted[i])
+		case len(f.audio) > 0:
 			parts = append(parts, p.part(p.audio, f.audio, false))
 		}
 		l = append(l, writeFragment(mfhd(f.seq), parts)...)
 	}
 	return l.fit(in, fragmentMaxBytes, fragmentEvery), nil
+}
+
+// servedDTS is a video decode time of the file on the served timeline.
+func (p *packager) servedDTS(dts int64) int64 {
+	return dts*p.video.factor + p.video.start
 }
 
 // part is a fragment's samples of one track, on the served timeline, with
@@ -296,9 +324,10 @@ func (v *vodState) packagedInit(ctx context.Context) (b []byte, ok bool, err err
 }
 
 // packagedBody returns segment k of a session the packager serves, laid
-// out over the file, with only track id's samples when id is not 0. The
-// init segment must have been written (packagedInit).
-func (v *vodState) packagedBody(k int, id uint32) (*Body, error) {
+// out over the file (and a converted sound's pieces), with only track id's
+// samples when id is not 0. The init segment must have been written
+// (packagedInit).
+func (v *vodState) packagedBody(ctx context.Context, k int, id uint32) (*Body, error) {
 	if k < 0 || k >= v.Segments() {
 		return nil, os.ErrNotExist
 	}
@@ -307,16 +336,22 @@ func (v *vodState) packagedBody(k int, id uint32) (*Body, error) {
 	v.mu.Lock()
 	in := v.pkgInit
 	v.mu.Unlock()
-	l, err := p.segment(k, in)
+	var pieces []*os.File
+	l, err := p.segment(k, in, func(frags []pkgFragment) ([]fragPart, error) {
+		parts, files, err := v.soundParts(ctx, k, p, frags)
+		pieces = files
+		return parts, err
+	})
 	if err == nil && id != 0 {
 		l, err = l.track(id)
 	}
+	var f *os.File
+	if err == nil {
+		f, err = OpenShared(p.path)
+	}
 	if err != nil {
+		closeAll(pieces)
 		return nil, err
 	}
-	f, err := OpenShared(p.path)
-	if err != nil {
-		return nil, err
-	}
-	return &Body{l: l, files: []*os.File{f}}, nil
+	return &Body{l: l, files: append([]*os.File{f}, pieces...)}, nil
 }
