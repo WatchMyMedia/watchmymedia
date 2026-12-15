@@ -81,7 +81,13 @@ const eventuallyLimit = 30 * time.Second
 // doesn't within eventuallyLimit.
 func eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	for deadline := time.Now().Add(eventuallyLimit); !ok(); {
+	eventuallyWithin(t, eventuallyLimit, what, ok)
+}
+
+// eventuallyWithin is eventually with a limit of its own.
+func eventuallyWithin(t *testing.T, limit time.Duration, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(limit); !ok(); {
 		if time.Now().After(deadline) {
 			t.Fatal(what)
 		}

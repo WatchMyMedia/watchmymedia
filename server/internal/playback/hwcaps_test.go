@@ -242,7 +242,11 @@ func TestProcessorTestSetsTheLimitWhenIdle(t *testing.T) {
 		t.Fatalf("%d tests ran during a play; limit %d", n, m.Limit())
 	}
 	playing(m, false)
-	eventually(t, "the processor's test did not set the limit", func() bool { return m.Limit() != defaultConversions })
+	// The test takes its turn at hardwareProbeSlot behind the hardware
+	// probes of every other test's detection, which take a while when the
+	// package's tests run together.
+	const turn = 3 * time.Minute
+	eventuallyWithin(t, turn, "the processor's test did not set the limit", func() bool { return m.Limit() != defaultConversions })
 	m.detectWG.Wait()
 	c := m.currentCaps()
 	// 228 frames in a little over two seconds.
@@ -264,7 +268,7 @@ func TestProcessorTestSetsTheLimitWhenIdle(t *testing.T) {
 		t.Fatalf("kept speed gave limit %d, want %d", m2.Limit(), m.Limit())
 	}
 	key := capsKeyForDevice(t.Context(), bin, "auto", nil)
-	eventually(t, "the next detection lost the kept speed", func() bool {
+	eventuallyWithin(t, turn, "the next detection lost the kept speed", func() bool {
 		kept, ok := loadCaps(cache, key)
 		return ok && !kept.Detected.Equal(c.Detected) && kept.speed1080 == c.speed1080
 	})
