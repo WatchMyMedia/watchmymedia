@@ -5,6 +5,340 @@ What each release changes, newest first, written for the people who run WatchMyM
 workflow puts the section on the GitHub release. A pre-release such as
 `v0.4.0-rc.1` uses the section of the release it leads to.
 
+## 3.2.0
+
+The apps use more of what each phone, tablet, TV and browser offers. A file's chapters are
+marked on the seek bar in every app, and on a TV a held seek stops at each one. A browser can be
+told of a new episode with no WatchMyMedia tab open. Continue watching can be a widget on
+Android, iPhone and iPad, and on iPhone and iPad the titles you have seen turn up in the
+device's search. Each profile on an Apple TV can use its own account, and a new Android phone
+signs back in to your servers without a password. On iOS and tvOS 27 the Apple apps offer
+English subtitles written from the speech, and their Live TV players now have subtitles. Samsung
+TVs answer Bixby, and Samsung and LG TVs start subtitles when the TV's own captions are on. In
+every player the questions about a scene fold away until you want them. On Windows the server
+can run as a service, up before anyone signs in. This release changes the server, the web app,
+the Cast receiver and every app. None of it has run on a real phone, tablet, TV or PC yet:
+"What was tested", at the end, says what has.
+
+- This release changes the server's database. Back up before updating: Settings › Backups ›
+  Back up now, or `watchmymedia backup`. Going back to 3.1.1 afterwards needs that backup.
+- The server is at API level 46: 45 adds chapters and new episodes in a browser, 46 signing in
+  again on a new Android phone.
+
+**Chapters**
+
+- The server now tells the players where a file's chapters start, and names a chapter where the
+  file gives it a real name: "Chapter 3" or a bare time is left unnamed. A file with fewer than
+  two chapters has none, nor do Live TV and recordings still being made, nor files the server
+  read before it kept chapters, until they are read again.
+- The web app draws a dark notch on the seek bar where each chapter after the first starts.
+  While the pointer hovers over or drags the bar, the chapter's name sits between the seek
+  thumbnail and the time, and a screen reader hears it with the time. Chrome lists the named
+  chapters in its own media controls.
+- The Samsung and LG TV app marks each chapter's start on the bar, and while seeking names the
+  chapter over the seek thumbnail. Holding ◀ or ▶ stops for half a second at each chapter's
+  start, with "Chapter start", and letting go there, or OK, plays from it; holding ◀ stops first
+  at the start of the chapter playing. A single press still moves 10 seconds. On LG, the Magic
+  Remote's pointer over the bar shows the picture, the time and the chapter under it, and a
+  click plays from there.
+- The Android app shows the same marks on phones, tablets and Android TV, with the chapter's
+  name over the seek thumbnail while a finger drags the bar or the remote seeks; TalkBack hears
+  it. On Android TV a held ◀ or ▶ stops at each chapter as the Samsung and LG app does. A
+  download keeps its chapters, so they show offline too; one made before this release gains them
+  when its details are next read.
+- The iPhone and iPad app marks them while the seek bar's thumb is dragged, with the chapter's
+  name between the seek thumbnail and the time, or over the time for a download, which has no
+  thumbnails. VoiceOver hears the name with the time.
+- The Apple TV app lists them in a Chapters tab, the first of the player's tabs. A chapter
+  without a name is listed by the time it starts, and choosing one goes there. A file without
+  chapters has no Chapters tab.
+
+**New episodes in a browser**
+
+- Followed shows' new episodes can now reach a browser with no WatchMyMedia tab open. In the web
+  app, Settings › You › Notifications › **Even when WatchMyMedia is closed**, under New
+  episodes, turns it on for that browser once you let the browser show notifications. It is off
+  until each person turns it on, in each browser, and one person can have it on in up to 10.
+  There is no server setting. The same page lists the browsers it is on in, with when each was
+  turned on and last sent a notification, and **Remove** turns it off in any of them.
+- Your server sends each notification itself, through the push service of the browser's maker:
+  Google's for Chrome, Mozilla's for Firefox, Apple's for Safari and Microsoft's for Edge, with
+  no service of ours between. The message is encrypted for the browser before it leaves your
+  server. The push service sees only its size, when it was sent and your server's internet
+  address, and keeps it for up to a day while the browser is offline.
+- A notification holds the show's name, the episode (or how many arrived) and the page to open,
+  and only for shows the person may see under their limits. Episodes that arrive together come
+  as one notification, at most one a minute for each browser.
+- Browsers offer it only to a page opened over HTTPS, or on `localhost`. On iPhone and iPad it
+  works only in a web app added to the Home Screen, and the page says how to add one.
+- Signing out of that browser, or deleting the account, stops them. Backups leave out the
+  server's push key and the browsers that have it on, so after a restore people turn it on again
+  in each browser.
+
+**Signing in again on a new Android phone**
+
+- When you move to a new Android phone or tablet, the WatchMyMedia app now signs you back in to
+  your servers without your password. It uses a restore key: a key Android keeps for the app in
+  the phone's backup, which comes back on the new phone when you copy your old phone to it or
+  restore it from your Google backup. The new phone signs in as a device of its own, and the old
+  one stays signed in.
+- The app enrols its key with each server in the background, when you sign in and at its next
+  start with a server you were already signed in to. For the new phone to know whom to ask, the
+  app's backup keeps the list of servers that hold the key: each one's name and address, your
+  user name there and the key's public half, never a password or a sign-in. TVs make no key.
+- The server takes the key only from the app it was enrolled from, as an answer to a challenge
+  it gave in the last five minutes, which works once. The new phone doesn't ask for your
+  fingerprint, face or PIN, because Android doesn't for a restore key: the key is as safe as the
+  phone's backup. Turnstile and reCAPTCHA can't be shown there; failed tries count against the
+  address and the key, and wait as wrong passwords do.
+- A key belongs to every device that held it. Signing any of them out, removing one from your
+  list of devices, a password reset that signs everyone out, an unused device's sign-in running
+  out after a year, and deleting the account all delete the key.
+- It is on by default. An admin turns it off with the `restoreKeys` setting (`PUT /api/settings`
+  with `{"restoreKeys": false}`); no page has a switch for it yet. Keys already enrolled stay,
+  and work again when it is turned back on. Backups leave restore keys out, as they leave out
+  sign-ins, and the server sends nothing anywhere for them.
+
+**The server as a Windows service**
+
+- On Windows the server can now start before anyone signs in. **When the server starts**, in the
+  installer and in the tray's menu, offers When I sign in (the default), Only when I open
+  WatchMyMedia, and **Before anyone signs in**. The last runs the server as a Windows service
+  under an account of its own, `NT SERVICE\WatchMyMedia`, so it is up after a restart or an
+  update with nobody signed in. Windows asks for an administrator once. A silent install chooses
+  it with `/S /SERVICE`.
+- Switching moves the server's data to `%ProgramData%\WatchMyMedia`, and back again if you
+  switch back: the same server, with its libraries and accounts. If anything fails on the way,
+  everything goes back as it was. It refuses when the service's folder already holds a server,
+  so two libraries are never merged.
+- A service reads only the folders it is given. Switching gives it your libraries' folders on
+  this PC, and for one added later the tray offers **Give access to the … folder…**. A service
+  doesn't see drive letters you mapped, so switching turns the ones your libraries use into the
+  `\\computer\share` paths they stand for.
+- A NAS doesn't know the service's account. Make a user on the NAS that can read the media
+  shares (and write to a recordings share), and enter it once when Add a folder says the NAS
+  didn't let the server in; it is used for every share on that NAS. It is kept encrypted for the
+  service's account, never in the database, a backup, a reply or the log, and listed under
+  Settings › Libraries › Network sign-ins.
+- With the service in place, the tray shows whether it is running, stopped, failed or waiting
+  for its port, and offers Stop server, Start server, and **Use another port** when another app
+  holds its port. **Close icon · server keeps running** replaces Quit. Windows restarts the
+  service after a crash. Its logs are in `%ProgramData%\WatchMyMedia\Logs`, which Show logs
+  opens.
+- An update stops the service, replaces it and starts it again on its port. Uninstalling removes
+  the service and keeps its data, unless you ask for that to be deleted.
+- Hardware encoding from a service depends on the graphics driver. If the encoder used before
+  can't be reached, the server converts with the processor and Settings › Transcoding says so;
+  choose When I sign in to go back.
+
+**The web app**
+
+- The system's media controls (Now Playing on a Mac, the media overlay on Windows, Chrome's
+  media controls, a phone's lock screen) show the title and poster of what plays, or the
+  programme and its channel. Media keys and headphone buttons play and pause, and for a movie or
+  an episode also seek and go to the previous or next episode, as the player's own buttons do.
+  Live TV takes play and pause only. In Chrome, leaving a tab where a video plays can open it in
+  picture in picture, where Chrome allows that.
+- Settings › Account & devices has **Remove restore key…** beside **Sign out…** on a device that
+  holds a restore key, for your own devices and, for admins, under Everyone's. Like Sign out it
+  asks first. It deletes the key, so that phone's key no longer signs a new phone in; the device
+  stays signed in, and its app sets up a new key the next time it signs in to that server. Older
+  servers show no button.
+
+**The Samsung and LG TV app**
+
+- Bixby's commands now reach the app on a Samsung TV, where before Bixby could only press the
+  remote's keys. In the player it can play, pause, fast forward, rewind, skip forward or back,
+  go to a time, start over, go to the next or previous episode, and turn subtitles on and off.
+  On a screen of titles, a title can be chosen by its name or by its place in the row. To
+  answer, the TV asks the app which screen it shows and the titles of the cards on screen and
+  where they are.
+- A play starts with subtitles on when the TV's own captions are on, in its accessibility
+  settings, as long as your Start subtitles is the server's default, Forced only, and you
+  haven't chosen on this TV. The track is picked as Start subtitles' On picks it. Turning
+  subtitles off in the player, or choosing Start subtitles in Settings, is remembered for you
+  and that server on this TV, and from then on your own settings decide.
+- On LG, the Normal subtitle size follows the TV's caption size, small, standard or large, and
+  Settings says "This TV's caption size" beside Normal. Smaller, Larger and Largest go from
+  there. Samsung's TVs give only whether captions are on, so the sizes there are as they were.
+
+**The Android app**
+
+- Continue watching can now be a widget on the home screen. At 2 × 2 it shows the first title,
+  with how far in you are; from about 4 × 2 the next two sit beside it. A tap plays the title
+  from where you stopped. It shows every server you are signed in to, as Home does. Signed out,
+  it offers Sign in, and with nothing in progress, Browse. When your server doesn't answer, the
+  titles stay, dimmed under "Can't reach" and the server's name. It holds no sign-in and no
+  server address, and refreshes every 15 minutes while it is on the home screen and has a
+  network, and whenever the app goes to the background.
+- On Android 16 and later, a download you have just started, resumed or retried is a Live
+  Update: its percentage shows in the status bar, and the notification shows on the lock screen,
+  under a notification category of its own, *Download in progress*, which makes no sound or
+  vibration. A lock screen that hides sensitive content shows *Downloading* and the percentage
+  without the title. Everything else stays under *Downloads*, which doesn't show on the lock
+  screen. If you changed the *Downloads* category's settings before, *Download in progress*
+  starts with its defaults.
+- On phones and tablets, holding the seek bar shows the picture at each point as you drag, for a
+  file played as it is and for a download. A play streamed from the server still moves when you
+  let go, as before.
+- On a foldable stood half open on a table, the player puts the picture on the upper half and
+  the controls on the lower, where they stay shown; Live TV puts the channel and On now or the
+  guide there. Nothing turns the screen while it is half open, and folding or opening it keeps
+  the play going.
+- Google TV remotes with a pointer, and a mouse, now work in the TV app. The pointer rings what
+  it is over and a click is OK, and the wheel moves Home a row at a time. The next key press
+  gives the ring back to the remote's focus.
+
+**The iPhone and iPad app**
+
+- The movies and shows the app has shown you can be found in the device's search: Continue
+  watching, Recently added, the pages you opened, your watchlists and downloads, at most 300. A
+  result opens the title's page. Only what your account can see is listed, with no server
+  address or sign-in, and signing out, signing in as someone else or removing a server takes
+  that account's titles out. The app's Search setting, in the device's Settings under Apps,
+  turns it off.
+- Continue watching is a widget, small or medium with three titles, on the Home Screen, in
+  StandBy and on the Lock Screen, and Resume is a control for Control Center, the Lock Screen
+  and the Action button. A tap plays the title from where you stopped. They show what the app
+  last saw for your account, every server's as on Home. If your server wasn't answering, the
+  list stays, dimmed, and anything downloaded still plays. The widgets hold no sign-in and no
+  server address, and signing out clears them.
+- A recording you set from the iPhone shows on the Lock Screen and in the Dynamic Island, with
+  the time left counting down; one set for later appears when it starts, on iOS 26 and later.
+  Past the programme's end it says it should have finished, and the next time you open the app
+  it says whether it recorded, what is missing if only part of it did, and, if none did, why. A
+  tap opens Recordings. Nothing is pushed to the phone: it is all from when you set it.
+- The Live TV player has a Subtitles button beside Guide. It offers Off, Captions from the
+  broadcast where the server lists the channel's captions, and on iOS 27 English (Generated)
+  where the channel speaks English or doesn't say. Subtitles start on when Starting subtitles is
+  On or the device's Closed Captions + SDH is, and stay on across changes of channel until you
+  leave Live TV: each channel shows the best it has, captions first, and the banner after a
+  change says when that is another kind or nothing. They are drawn at your Subtitle size.
+
+**The Apple TV app**
+
+- Each profile on the Apple TV can now use its own account. A profile without one lists the
+  accounts signed in on this Apple TV. An account with limits is chosen at once; an admin's, or
+  one the app knows of no limit for, is first approved with a code from that person's phone.
+  "Watching as …" shows for four seconds when the app opens on another profile, and Settings ›
+  Account & devices has Account on this profile. Signing an account out of the Apple TV makes
+  every profile that used it choose again.
+- Live TV's player has a Subtitles tab, beside Channels and Quality. It offers Off, Captions
+  from the broadcast where the server lists the channel's captions, and on tvOS 27 English
+  (Generated), with your Subtitle size under them, kept for you as in Settings. It opens on the
+  row ticked, or on the one after Off when they are off, so one click turns them on. As on
+  iPhone and iPad, they stay on across changes of channel until you leave Live TV, and the
+  banner after a change says when they show another kind or nothing.
+
+**English subtitles from the speech, on iOS and tvOS 27**
+
+- The iPhone, iPad and Apple TV apps list English (Generated), "Written from the speech", right
+  after Off in the Subtitles list, where the device offers it and the sound is English or
+  doesn't say its language. Choosing it asks the server for nothing; the device writes the
+  subtitles as it plays. A new play starts with it off.
+- With a 3.2.0 server it is offered in more plays, recordings and Live TV among them, because
+  the server now gives the Apple apps playlists the device can make it from. Those playlists
+  also name the sound's language, so French sound isn't offered an English transcript, and no
+  longer make the player list an empty CC track. Every other app gets the playlists it always
+  had.
+
+**Questions about a scene, in one icon**
+
+- In the web app the questions fold into a gold sparkle, the first of the round buttons at the
+  top right of the player, named "Ask about this moment". Resting the pointer on it, or reaching
+  it with Tab, opens them, with a field for a question of your own; Down goes into them and
+  Enter asks. Who is in this scene now takes four keys from the keyboard, where it took six. On
+  a phone, press the sparkle, slide to a question and let go, or tap it and then the question.
+- On iPhone and iPad the sparkle sits under Close, and in the Android app on a phone or tablet
+  under Back. The tap that brings up the controls also brings the questions out beside it, so
+  one more tap asks, as before. They fold away after three seconds untouched, or at a touch on
+  another control. Folded, the sparkle opens the same questions as a menu. On iPad, resting the
+  pointer on it brings them out, and with VoiceOver on they stay out. Ask something else…
+  replaces Ask… for a question of your own.
+- On Android TV, Up from the controls opens them with the first question chosen, and Down or
+  Back folds them. On Apple TV, Up opens one row: Who, What just happened, What have I missed,
+  and Ask something else…, which opens the keyboard so you can ask your own question there too.
+  It opens on the question asked last, or on Who. Down or Menu folds it.
+- In the Samsung and LG TV app they fold into one icon under the title. ▲ opens them at the
+  question asked last, or the first, so each takes as many presses as before; ◀ and ▶ move along
+  them, and ▼ or Return folds them. On LG, resting the pointer on the icon opens them.
+- A movie's trailer file, played from the library, no longer offers the questions on Android,
+  iPhone and iPad, as on the web. Apple TV still offers them.
+
+**The Cast receiver**
+
+- Google Home, a Nest Hub, Cast's own controls and a voice request can now turn subtitles on and
+  off, choose a subtitle or sound language, and skip to the next episode during a cast. Google
+  Home's caption switch agrees with the TV. Next goes through the receiver's own next episode,
+  so Autoplay next episode and Still watching hold. During Live TV, Cast handles captions as it
+  did.
+
+**Fixes**
+
+- A 10-bit H.264 file, as most fansub anime is encoded, was sent as it is to devices that can't
+  decode it, among them Cast devices, Apple TVs, iPhones and TVs, and failed to play. The server
+  now converts it to 8-bit for every device that doesn't say it plays 10-bit H.264. The web app
+  says it does where the browser can, as Chrome can, in software. Playback info and Activity
+  call it 10-bit H.264.
+- Live TV channels the server converts lost the broadcast's closed captions. The software
+  encoder and NVIDIA's now keep them in the picture, and the Apple apps are told the channel's
+  captions and the language of its sound, so a Spanish channel's sound isn't transcribed as
+  English. Apple's VideoToolbox, on a Mac, and AMD's encoder can't keep them, and a channel they
+  convert has none. The web app, the TV apps, the Cast receiver and the Android app show no
+  captions from the picture unless asked, and play as before.
+- Sending watched marks to Plex paced only the marks and the reads just before them. Signing in
+  to plex.tv, listing the server and its people, and reading each linked library again, page by
+  page, every hour, went as fast as they could: far more than five requests a second on a large
+  library. Every request it sends now waits its turn, five a second at most, counted from when
+  the last one went. The import and the send check, which an admin starts, still read at full
+  speed.
+- On a Windows server, a play could end early, as if the file had finished, when the player
+  asked for the playlist just as the server started converting again. A slow start on a busy
+  machine was enough.
+
+**Known**
+
+- English (Generated) on a play the server converts: in a test of Apple's player on a Mac, it
+  gave one line and no more while the picture went on. The cause isn't known.
+- The web app, the Android app and the Samsung and LG TV app don't show Live TV's broadcast
+  captions yet.
+- On Apple TV, whether Top Shelf keeps each profile's titles apart is still to be seen on a real
+  Apple TV. A member whose only limit is ratings is asked for a code, as an admin is.
+- The iPhone and iPad seek bar shows no chapters while casting.
+
+**Versions**
+
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app and the
+  Windows app are 3.2.0. The Mac and Windows apps of 3.1.1 offer the update under Check for
+  updates.
+- The Android app (phone, tablet and Android TV), the iPhone and iPad app, the Apple TV app and
+  the Samsung and LG TV app are 3.2.0. The Cast receiver's change reaches TVs when it is next
+  deployed. Apps at 3.1.1 work with a 3.2.0 server as they did. Chapters need a 3.2.0 server
+  and, outside the web app, a 3.2.0 app; signing in again on a new Android phone needs both at
+  3.2.0. A 3.2.0 app works with older servers, without those.
+- What was tested. Each part's own tests, and each change seen running against test servers with
+  made-up titles: the web app in the desktop app's built-in Chromium, at desktop and phone
+  width, with stand-ins for the browser's notification permission and push service; the Samsung
+  and LG app in a browser, with stand-ins for Samsung's voice and TV settings and LG's settings
+  service, and LG's caption calls in the webOS 26 Simulator, which gives no caption size; the
+  Android app on emulators of a phone, a tablet, a Pixel 9 Pro Fold, a flip phone and a 1080p TV
+  driven with a virtual mouse, with signing in again tried by deleting the app's sign-ins on an
+  Android 15 emulator; and the iPhone, iPad and Apple TV apps on iOS and tvOS 27.2 simulators.
+  The Windows service was installed, switched to and back, updated, crashed and uninstalled on
+  GitHub's hosted Windows machines, with a local folder, a mapped drive and a share only a NAS
+  user may read. The server's notifications went to a push service on the test machine, and Live
+  TV's kept captions were compared line by line with the source's. The Apple playlists were
+  played in Apple's player on a Mac, the only place English (Generated) has shown: no simulator
+  offers it. Not tried: a real phone, tablet, foldable, TV, Apple TV, Cast device, Google Home
+  or Nest Hub; a real browser push service, or how a browser shows the notification; Bixby on a
+  Samsung TV; any LG TV; a pointer remote; a real move to a new Android phone; profiles, which
+  simulators don't have; a real tuner's captions, a Spanish channel or NVIDIA's encoder; a real
+  Plex server with the new pacing; the Windows service on a real PC, with a real NAS, a graphics
+  card's encoder or a restart with nobody signed in, and the tray's menus and Windows' prompts
+  as a person sees them; and the Windows play fix on Windows, which was reproduced and fixed on
+  a Mac standing in for it. Nor VoiceOver, TalkBack or a screen reader on any of the new
+  controls.
+
 ## 3.1.1
 
 The AI features are given more to go on, and show that they are working. "Who is in this
