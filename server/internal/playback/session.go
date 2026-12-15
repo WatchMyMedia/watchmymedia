@@ -91,6 +91,9 @@ type Spec struct {
 	ReserveSlot bool
 	// run numbers a VOD session's ffmpeg runs, which name their files.
 	run int
+	// initOnly has a VOD run write the init segment and stop: the
+	// packager serves the segments (package.go).
+	initOnly bool
 	// caps pins device/filter choices across this session's VOD restarts.
 	caps *Capabilities
 	// Keyframes finds keyframes in Path, so an event session of copied
@@ -382,6 +385,9 @@ func (s *Session) Finished() bool {
 }
 
 type Manager struct {
+	// noPackager leaves every copied play to ffmpeg's runs (package.go), for
+	// tests that compare the two.
+	noPackager       bool
 	ffmpeg           string
 	root             string
 	log              *slog.Logger
@@ -1085,7 +1091,7 @@ func (m *Manager) startVOD(ctx context.Context, spec Spec) (*Session, error) {
 			m.Stop(id)
 			return nil, err
 		}
-	} else if _, err := v.Segment(ctx, first); err != nil {
+	} else if err := v.prepare(ctx, first); err != nil {
 		m.Stop(id)
 		return nil, err
 	}
@@ -1393,6 +1399,10 @@ func (m *Manager) args(spec Spec, dir string) []string {
 		// A piece at every keyframe (the segment time is next to nothing),
 		// named by run; the server joins pieces into the playlist's segments.
 		run := fmt.Sprintf("r%d", spec.run)
+		if spec.initOnly {
+			// ffmpeg writes the init segment with the first frames.
+			a = append(a, "-frames:v", "1")
+		}
 		return append(a,
 			"-avoid_negative_ts", "disabled",
 			"-f", "hls",

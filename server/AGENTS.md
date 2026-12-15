@@ -819,6 +819,21 @@ bytes; `inMemory` runs one on bytes for the paths that still hold them
 when a segment is not sent from its files or the server allocates more
 than a fiftieth of it, and `TestOpenSegmentReadsOnlyTheMoofs` when
 `OpenSegment` reads the segment whole.
+
+**The packager.** A VOD play whose picture and sound are both copied, from
+an MP4, MOV or M4V file the server can read, is served by the packager
+(`package.go`, `package_mp4.go`): ffmpeg writes the init segment once
+(`Spec.initOnly`), and each segment is laid out from the file's sample
+tables, with the samples, times and fragments ffmpeg's runs give, and sent
+from the file. Such a play starts no run, writes no pieces and has no
+junctions. Anything else goes to ffmpeg's runs, and the log says why
+("ffmpeg copies the play"). `TestPackagedPlaysMatchFFmpeg` plays each kind
+of file both ways and fails where a sample, segment or fragment differs,
+but for the composition offset of a fragment's first sample: ffmpeg's
+muxer writes the track's first offset there, which puts a keyframe after
+its leading frames onto one of their times. The packager keeps the file's,
+and the test holds every frame to the file's presentation time. A test of
+ffmpeg's runs on a copied play sets `Manager.noPackager`.
 After a successful FFmpeg exit, publish any complete leftover `.tmp` playlist
 before closing the writer's done channel, excluding snapshot readers during
 that final rename. FFmpeg can exit zero after its final Windows rename fails;

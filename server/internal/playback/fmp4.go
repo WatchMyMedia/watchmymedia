@@ -655,85 +655,89 @@ func cutFragment(b []byte, moof, mdat mp4Box, body []span, init fmp4Init, every 
 	}
 	var out []layoutBox
 	for p := range pieces {
-		type part struct {
-			tr      fragTrack
-			samples []fragSample
-		}
-		var parts []part
+		var parts []fragPart
 		for _, tr := range tracks {
-			var in []fragSample
+			part := fragPart{tr: tr}
 			for _, s := range tr.samples {
 				if pieceOf(tr, s) == p {
-					in = append(in, s)
+					part.samples = append(part.samples, s)
+					part.data = appendSpans(part.data, body, int64(s.at-mdat.body), int64(s.size))
 				}
 			}
-			if len(in) > 0 {
-				parts = append(parts, part{tr, in})
+			if len(part.samples) > 0 {
+				parts = append(parts, part)
 			}
 		}
-		if len(parts) == 0 {
-			continue
+		if len(parts) > 0 {
+			out = append(out, writeFragment(mfhd, parts)...)
 		}
-		// The moof: mfhd, then per track its tfhd, a version 1 tfdt and a
-		// trun with every field given; the data offsets once its size is known.
-		moofSize := 8 + len(mfhd)
-		for _, pt := range parts {
-			per := 12
-			if pt.tr.cto {
-				per += 4
-			}
-			moofSize += 8 + len(pt.tr.tfhd) + 20 + 20 + per*len(pt.samples)
-		}
-		frag := binary.BigEndian.AppendUint32(make([]byte, 0, moofSize), uint32(moofSize)) //nolint:gosec // G115: a moof is kilobytes
-		frag = append(frag, "moof"...)
-		frag = append(frag, mfhd...)
-		data := 0
-		for _, pt := range parts {
-			per := 12
-			flags := uint32(trunDataOffset | trunSampleDuration | trunSampleSize | trunSampleFlags)
-			if pt.tr.cto {
-				per += 4
-				flags |= trunSampleCTO
-			}
-			version := uint32(0)
-			if pt.tr.signed {
-				version = 1
-			}
-			trun := 20 + per*len(pt.samples)
-			frag = binary.BigEndian.AppendUint32(frag, uint32(8+len(pt.tr.tfhd)+20+trun))
-			frag = append(frag, "traf"...)
-			frag = append(frag, pt.tr.tfhd...)
-			frag = binary.BigEndian.AppendUint32(frag, 20)
-			frag = append(frag, "tfdt"...)
-			frag = binary.BigEndian.AppendUint32(frag, 1<<24)
-			frag = binary.BigEndian.AppendUint64(frag, uint64(pt.samples[0].dts))
-			frag = binary.BigEndian.AppendUint32(frag, uint32(trun))
-			frag = append(frag, "trun"...)
-			frag = binary.BigEndian.AppendUint32(frag, version<<24|flags)
-			frag = binary.BigEndian.AppendUint32(frag, uint32(len(pt.samples)))
-			frag = binary.BigEndian.AppendUint32(frag, uint32(moofSize+8+data))
-			for _, s := range pt.samples {
-				frag = binary.BigEndian.AppendUint32(frag, s.dur)
-				frag = binary.BigEndian.AppendUint32(frag, s.size)
-				frag = binary.BigEndian.AppendUint32(frag, s.flags)
-				if pt.tr.cto {
-					frag = binary.BigEndian.AppendUint32(frag, uint32(s.cto))
-				}
-				data += int(s.size)
-			}
-		}
-		if len(frag) != moofSize {
-			return nil, errors.New("mp4: fragment size miscounted")
-		}
-		var spans []span
-		for _, pt := range parts {
-			for _, s := range pt.samples {
-				spans = appendSpans(spans, body, int64(s.at-mdat.body), int64(s.size))
-			}
-		}
-		out = append(out, layoutBox{head: frag}, layoutBox{head: mdatHeader(data), data: spans})
 	}
 	return out, nil
+}
+
+// fragPart is one track's samples in a fragment the server writes, and the
+// spans of their bytes, in order.
+type fragPart struct {
+	tr      fragTrack
+	samples []fragSample
+	data    []span
+}
+
+// writeFragment lays out a fragment of the parts: a moof the server writes,
+// mfhd and then per part its tfhd, a version 1 tfdt and a trun with every
+// field given, and an mdat of the parts' spans.
+func writeFragment(mfhd []byte, parts []fragPart) []layoutBox {
+	per := func(tr fragTrack) int {
+		if tr.cto {
+			return 16
+		}
+		return 12
+	}
+	moofSize := 8 + len(mfhd)
+	for _, pt := range parts {
+		moofSize += 8 + len(pt.tr.tfhd) + 20 + 20 + per(pt.tr)*len(pt.samples)
+	}
+	frag := binary.BigEndian.AppendUint32(make([]byte, 0, moofSize), uint32(moofSize)) //nolint:gosec // G115: a moof is kilobytes
+	frag = append(frag, "moof"...)
+	frag = append(frag, mfhd...)
+	data := 0
+	var spans []span
+	for _, pt := range parts {
+		flags := uint32(trunDataOffset | trunSampleDuration | trunSampleSize | trunSampleFlags)
+		if pt.tr.cto {
+			flags |= trunSampleCTO
+		}
+		version := uint32(0)
+		if pt.tr.signed {
+			version = 1
+		}
+		trun := 20 + per(pt.tr)*len(pt.samples)
+		frag = binary.BigEndian.AppendUint32(frag, uint32(8+len(pt.tr.tfhd)+20+trun)) //nolint:gosec // G115: a traf is kilobytes
+		frag = append(frag, "traf"...)
+		frag = append(frag, pt.tr.tfhd...)
+		frag = binary.BigEndian.AppendUint32(frag, 20)
+		frag = append(frag, "tfdt"...)
+		frag = binary.BigEndian.AppendUint32(frag, 1<<24)
+		frag = binary.BigEndian.AppendUint64(frag, uint64(pt.samples[0].dts)) //nolint:gosec // G115: decode times on the served timeline are positive
+		frag = binary.BigEndian.AppendUint32(frag, uint32(trun))              //nolint:gosec // G115: a trun is kilobytes
+		frag = append(frag, "trun"...)
+		frag = binary.BigEndian.AppendUint32(frag, version<<24|flags)
+		frag = binary.BigEndian.AppendUint32(frag, uint32(len(pt.samples))) //nolint:gosec // G115: a fragment's samples are thousands
+		frag = binary.BigEndian.AppendUint32(frag, uint32(moofSize+8+data)) //nolint:gosec // G115: an mdat is far below 4 GB
+		for _, s := range pt.samples {
+			frag = binary.BigEndian.AppendUint32(frag, s.dur)
+			frag = binary.BigEndian.AppendUint32(frag, s.size)
+			frag = binary.BigEndian.AppendUint32(frag, s.flags)
+			if pt.tr.cto {
+				frag = binary.BigEndian.AppendUint32(frag, uint32(s.cto)) //nolint:gosec // G115: a signed offset, as a version 1 trun holds it
+			}
+			data += int(s.size)
+		}
+		for _, sp := range pt.data {
+			spans = appendSpans(spans, []span{sp}, 0, sp.n)
+		}
+	}
+	return []layoutBox{{head: frag}, {head: mdatHeader(data), data: spans}}
 }
 
 // parseTraf reads a traf's samples: decode times from its tfdt, durations,

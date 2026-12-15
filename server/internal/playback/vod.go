@@ -228,6 +228,10 @@ type vodState struct {
 	changed chan struct{}
 	// joined holds the last segments served, newest first.
 	joined []joinedSegment
+	// pkg serves a copied play's segments from its file, when it can read
+	// it (package.go); pkgInit is the init segment's tracks once written.
+	pkg     *packager
+	pkgInit fmp4Init
 	// A shared copy's first complete segment and init are admitted together.
 	// Only the small init stays with this viewer; media stays in the bounded
 	// cache and is fetched under this viewer's own route.
@@ -392,6 +396,13 @@ func newVOD(m *Manager, s *Session, ctx context.Context, spec Spec) (*vodState, 
 			return nil, errors.New("vod: copied video needs its keyframes")
 		}
 		v.bounds = copyPlan(o.Keyframes, dur, vodSegmentSeconds*1e6)
+		if !m.noPackager {
+			if p, err := newPackager(spec, v.bounds); err == nil {
+				v.pkg = p
+			} else if spec.Audio.Copy {
+				m.log.Info("ffmpeg copies the play", "session", s.ID, "reason", err)
+			}
+		}
 	} else {
 		v.bounds = gridPlan(dur, vodSegmentSeconds*1e6)
 	}
@@ -1261,7 +1272,7 @@ func (v *vodState) Segment(ctx context.Context, k int) ([]byte, error) {
 }
 
 func (v *vodState) segmentUncached(ctx context.Context, k int) ([]byte, error) {
-	body, err := v.segmentBody(ctx, k, 0)
+	body, err := v.body(ctx, k, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -1286,9 +1297,38 @@ func (v *vodState) segment(ctx context.Context, k int, audio bool) (*Body, error
 		}
 		return BytesBody(b), nil
 	}
+	// The tracks are known once the init segment is.
+	if _, _, err := v.packagedInit(ctx); err != nil {
+		return nil, err
+	}
 	id, err := v.trackID(audio)
 	if err != nil {
 		return nil, err
+	}
+	return v.body(ctx, k, id)
+}
+
+// prepare makes segment k ready to send, as a session's start does,
+// without reading it into memory.
+func (v *vodState) prepare(ctx context.Context, k int) error {
+	if k < 0 || k >= v.Segments() {
+		return os.ErrNotExist
+	}
+	body, err := v.body(ctx, k, 0)
+	if err != nil {
+		return err
+	}
+	return body.Close()
+}
+
+// body returns segment k, with only track id's samples when id is not 0:
+// from the packager when it serves the session, else from ffmpeg's pieces.
+func (v *vodState) body(ctx context.Context, k int, id uint32) (*Body, error) {
+	if _, ok, err := v.packagedInit(ctx); ok {
+		if err != nil {
+			return nil, err
+		}
+		return v.packagedBody(k, id)
 	}
 	return v.segmentBody(ctx, k, id)
 }
@@ -1698,6 +1738,9 @@ func (v *vodState) trimLocked(k int) {
 
 // Init returns the init segment, waiting for the first run to write it.
 func (v *vodState) Init(ctx context.Context) ([]byte, error) {
+	if b, ok, err := v.packagedInit(ctx); ok {
+		return b, err
+	}
 	deadline := time.NewTimer(vodWait)
 	defer deadline.Stop()
 	for {
