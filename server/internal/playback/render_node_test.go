@@ -219,7 +219,8 @@ func TestRockchipMPPIsProved(t *testing.T) {
 		t.Fatalf("without MPP: caps=%+v", c)
 	}
 	if !slices.ContainsFunc(c.Diagnostics, func(d HardwareDiagnostic) bool {
-		return d.Encoder == "h264_rkmpp" && d.Stage == "encode" && !d.OK && strings.Contains(d.Detail, "/dev/mpp_service") && strings.Contains(d.Detail, "--device")
+		return d.Encoder == "h264_rkmpp" && d.Stage == "encode" && !d.OK && strings.Contains(d.Detail, "/dev/mpp_service") && strings.Contains(d.Detail, "/dev/mali0") &&
+			strings.Contains(d.Detail, "--device") && strings.Contains(d.Detail, "--security-opt systempaths=unconfined") && strings.Contains(d.Detail, "--security-opt apparmor=unconfined")
 	}) {
 		t.Fatalf("MPP's failure is not explained: %+v", c.Diagnostics)
 	}

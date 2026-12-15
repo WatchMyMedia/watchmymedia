@@ -50,12 +50,16 @@ join_group() {
   fi
 }
 
-# GPU devices (--device /dev/dri): the nodes keep the host's owner and
-# mode, so the server's user needs the owning group, and group read-write
-# on the node when the host grants less. The nodes are the container's own
-# copies, so the chmod changes nothing on the host. A node owned by root's
-# group gets world read-write instead of putting the user in group root.
-for dev in /dev/dri/renderD* /dev/dri/card*; do
+# GPU and video engine devices (--device /dev/dri, and on a Rockchip board
+# the ones its video engine uses: MPP decodes and encodes through
+# /dev/mpp_service, the RGA scales through /dev/rga, frames come from
+# /dev/dma_heap, and HDR is tone mapped on the Mali GPU through /dev/mali0):
+# the nodes keep the host's owner and mode, so the server's user needs the
+# owning group, and group read-write on the node when the host grants less.
+# The nodes are the container's own copies, so the chmod changes nothing on
+# the host. A node owned by root's group gets world read-write instead of
+# putting the user in group root.
+for dev in /dev/dri/renderD* /dev/dri/card* /dev/mpp_service /dev/rga /dev/dma_heap/* /dev/mali0; do
   [ -c "$dev" ] || continue
   gid="$(stat -c '%g' "$dev")"
   mode="$(stat -c '%a' "$dev")"

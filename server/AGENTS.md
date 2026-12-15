@@ -913,7 +913,11 @@ smaller in one pass, so the tone mapping check scales 4K to 360p, the
 smallest rung) and `tonemap_opencl` maps HDR on the board's Mali GPU.
 `hevc_rkmpp` has no Main 10, so these boards convert to H.264. When MPP
 can't start, the probe's diagnostic names the devices it needs
-(`/dev/mpp_service`, `/dev/rga`, `/dev/dma_heap`, `/dev/dri`). Only auto
+(`/dev/mpp_service`, `/dev/rga`, `/dev/dma_heap`, `/dev/dri`, and
+`/dev/mali0` for tone mapping) and Docker's `--security-opt
+systempaths=unconfined` and `apparmor=unconfined`, as Jellyfin's guide for
+these boards does; `deploy/entrypoint.sh` gives the server's user the
+groups of those nodes as it does for `/dev/dri`. Only auto
 reaches it so far: `internal/hwdevice` accepts the name, but
 `transcode.hwaccel`'s list in `internal/config`, the settings API's and
 `Capabilities.HWAccel`'s enums (and so the API documents) and the web's

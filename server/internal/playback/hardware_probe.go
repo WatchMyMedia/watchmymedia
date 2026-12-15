@@ -130,9 +130,11 @@ func (p *hardwareProbe) record(encoder, stage string, r hardwareProbeResult, fps
 			}
 		}
 		// MPP fails the same way on an arm64 machine that isn't a Rockchip
-		// board and on one whose devices the server can't open.
+		// board and on one whose devices the server can't open. Jellyfin's
+		// Docker guide for these boards also lifts Docker's masked /proc and
+		// /sys paths and its AppArmor profile, and so does this advice.
 		if hwaccelOf(encoder) == "rkmpp" && (strings.Contains(detail, "MPP context") || strings.Contains(detail, "ermission denied")) {
-			detail += " (on a Rockchip board, MPP needs /dev/mpp_service, /dev/rga, /dev/dma_heap and /dev/dri: in Docker pass each with --device, and the server's user needs the groups that own them)"
+			detail += " (on a Rockchip board, MPP needs /dev/mpp_service, /dev/rga, /dev/dma_heap and /dev/dri, and HDR tone mapping /dev/mali0: in Docker pass each with --device and start the container with --security-opt systempaths=unconfined and --security-opt apparmor=unconfined; the entrypoint adds the server's user to the groups that own them, elsewhere it needs those groups)"
 		}
 		// Error tails are already bounded by ffexec. Also bound non-process errors.
 		d.Detail = string([]rune(detail)[:min(len([]rune(detail)), 2000)])
