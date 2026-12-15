@@ -90,6 +90,7 @@ func TestReasonKindShapes(t *testing.T) {
 		"bitrate 24000 kb/s exceeds the client's 8000 kb/s":                       ReasonBitrate,
 		"8 audio channels exceed the client's 2":                                  ReasonAudioChannels,
 		"client cannot decode dts audio":                                          ReasonAudioFormat,
+		"flac 5.1 frames can be larger than players take":                         ReasonAudioFormat,
 		"client cannot decode vp9 video":                                          ReasonVideoFormat,
 		"something new":                                                           ReasonOther,
 	} {

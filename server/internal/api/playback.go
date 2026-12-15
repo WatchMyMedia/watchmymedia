@@ -1072,17 +1072,12 @@ func serveSegment(deps Deps) http.HandlerFunc {
 // serveShared serves immutable media with delete sharing on Windows, so an
 // active reader does not prevent cleanup. Mutable playlists use ReadPlaylist.
 func serveShared(w http.ResponseWriter, r *http.Request, path string) bool {
-	f, err := playback.OpenShared(path)
+	f, st, err := playback.OpenSegment(path)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return false
 	}
 	defer func() { _ = f.Close() }()
-	st, err := f.Stat()
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return false
-	}
 	delivered := &segmentDeliveryWriter{ResponseWriter: w}
 	http.ServeContent(delivered, r, filepath.Base(path), st.ModTime(), f)
 	if r.Context().Err() != nil || delivered.status >= 400 {

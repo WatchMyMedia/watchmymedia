@@ -97,12 +97,24 @@ internal object Mime {
     const val AC3 = "audio/ac3"
     const val EAC3 = "audio/eac3"
     const val EAC3_JOC = "audio/eac3-joc"
+    const val FLAC = "audio/flac"
+    const val OPUS = "audio/opus"
+    const val VORBIS = "audio/vorbis"
+    const val MP3 = "audio/mpeg"
 }
 
-/** The profile's name for an audio format whose decoder the profile offers on its own say: ac3 or eac3, else null. */
+/**
+ * The profile's name for an audio format it offers that a failed decoder
+ * takes out: ac3, eac3, flac, opus, vorbis or mp3. Null for AAC, which every
+ * device decodes and the server falls back to, and for anything else.
+ */
 fun decodedAudioCodec(mimeType: String): String? = when (mimeType) {
     Mime.AC3 -> "ac3"
     Mime.EAC3, Mime.EAC3_JOC -> "eac3"
+    Mime.FLAC -> "flac"
+    Mime.OPUS -> "opus"
+    Mime.VORBIS -> "vorbis"
+    Mime.MP3 -> "mp3"
     else -> null
 }
 
@@ -111,9 +123,10 @@ fun decodedAudioCodec(mimeType: String): String? = when (mimeType) {
  * play, sent with every playback request. Video codecs from the decoders
  * that count ([decodersFor], hardware first): hevc10 when one decodes Main
  * 10, AV1 and VP9 only in hardware, and a Dolby Vision profile's dovi key
- * only when a decoder takes it and the display shows Dolby Vision; aac,
- * mp3, opus, flac, vorbis and pcm always; ac3 and eac3 when decoded (by a
- * decoder that has not failed) or passed through; dts and truehd only when
+ * only when a decoder takes it and the display shows Dolby Vision; aac and
+ * pcm always; mp3, opus, flac and vorbis unless their decoder failed here;
+ * ac3 and eac3 when decoded (by a decoder that has not failed) or passed
+ * through; dts and truehd only when
  * passed through. The channels are the larger of the output's PCM channels
  * and its bitstream formats'; maxPcmChannels says the PCM ones when they
  * are fewer. The size is the largest the offered codecs' decoders
@@ -151,7 +164,9 @@ fun buildProfile(d: DeviceDescription): PlaybackProfile {
     val audio = buildList {
         // The server copies PCM only in direct play of MKV: Media3 reads no
         // QuickTime in24, in32, fl32 or fl64, which ffmpeg writes for 24-bit PCM in MOV.
-        addAll(listOf("aac", "mp3", "opus", "flac", "vorbis", "pcm"))
+        add("aac")
+        addAll(listOf("mp3", "opus", "flac", "vorbis").filter { it !in d.failedDecoders })
+        add("pcm")
         if (decodesAudio(Mime.AC3) || "ac3" in d.passthrough) add("ac3")
         if (decodesAudio(Mime.EAC3) || decodesAudio(Mime.EAC3_JOC) || "eac3" in d.passthrough) add("eac3")
         if ("dts" in d.passthrough) add("dts")

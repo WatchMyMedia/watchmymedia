@@ -636,6 +636,11 @@ func Decide(info *probe.MediaInfo, ext string, req Request, sidecars []Sidecar, 
 			audioOK = false
 			d.Reasons = append(d.Reasons, fmt.Sprintf("%d audio channels exceed the client's %d", audio.Channels, p.MaxAudioChannels))
 		}
+		if !losslessFrameFits(audioKey(*audio), audio.Channels) {
+			// Converted to the same format in shorter frames (limits.go).
+			audioOK = false
+			d.Reasons = append(d.Reasons, fmt.Sprintf("%s %s frames can be larger than players take", audioKey(*audio), channelLayout(audio.Channels)))
+		}
 	}
 
 	// --- subtitles ---

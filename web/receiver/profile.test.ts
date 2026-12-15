@@ -26,6 +26,8 @@ describe('castProfile', () => {
     vi.stubGlobal('MediaSource', { isTypeSupported: tvMse })
     const p = castProfile(tv, 4)
     expect(p.audioCodecs).toEqual(expect.arrayContaining(['aac', 'ac3', 'eac3']))
+    // Decoded, but more than Cast hardware's FLAC buffer holds in a segment.
+    expect(p.audioCodecs).not.toContain('flac')
     expect(p.maxAudioChannels).toBe(8)
     expect(p.videoCodecs).toEqual(expect.arrayContaining(['h264', 'hevc', 'hevc10']))
     expect(p.separateAudio).toBe(true)

@@ -206,6 +206,8 @@ class ProfileTest {
         // A receiver takes the bitstream, so the decoder is not used.
         assertEquals(basicAudio + listOf("ac3", "eac3"), buildProfile(pixel.copy(passthrough = setOf("eac3"))).audioCodecs)
         assertEquals(listOf("hevc"), buildProfile(pixel).videoCodecs)
+        // A FLAC decoder that failed here goes too; the server sends Dolby or AAC instead. AAC always stays.
+        assertEquals(basicAudio.filter { it != "flac" } + "ac3", buildProfile(pixel.copy(failedDecoders = setOf("eac3", "flac", "aac"))).audioCodecs)
     }
 
     @Test
@@ -328,6 +330,8 @@ class ProfileTest {
         assertEquals("eac3", decodedAudioCodec("audio/eac3"))
         assertEquals("eac3", decodedAudioCodec("audio/eac3-joc"))
         assertEquals("ac3", decodedAudioCodec("audio/ac3"))
-        assertEquals(null, decodedAudioCodec("audio/mp4a-latm"))
+        assertEquals("flac", decodedAudioCodec("audio/flac"))
+        assertEquals("opus", decodedAudioCodec("audio/opus"))
+        assertEquals("AAC is what the server falls back to", null, decodedAudioCodec("audio/mp4a-latm"))
     }
 }

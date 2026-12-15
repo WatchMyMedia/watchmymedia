@@ -29,7 +29,6 @@ import media.watchmy.client.model.MediaToken
 import media.watchmy.client.model.signing
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -76,13 +75,16 @@ class ExoMediaPlayer(
     /** The source loaded is an event or live playlist, which may grow. */
     private var live = false
 
+    /** The audio format whose decoder reported an error during this load, if one did. */
+    private var audioCodecFailed: String? = null
+
     init {
         val network = OkHttpDataSource.Factory(http).setUserAgent(userAgent)
         val renewable = ResolvingDataSource.Factory(sources(network)) { spec ->
             mediaToken?.let { spec.withUri(renewableMediaUri(spec.uri, it)) } ?: spec
         }
         exo = ExoPlayer.Builder(context)
-            .setRenderersFactory((if (options.passthrough) DefaultRenderersFactory(context) else PcmOnlyRenderersFactory(context)).setEnableDecoderFallback(true))
+            .setRenderersFactory((if (options.passthrough) PlayerRenderersFactory(context) else PcmOnlyRenderersFactory(context)).setEnableDecoderFallback(true))
             .setMediaSourceFactory(DefaultMediaSourceFactory(DataSource.Factory {
                 OptionalSubtitleDataSource(DefaultDataSource.Factory(context, renewable).createDataSource(),
                     subtitle = { uri -> optionalSubtitles.firstOrNull { android.net.Uri.parse(it.url).buildUpon().clearQuery().build() == uri.buildUpon().clearQuery().build() } },
@@ -122,7 +124,7 @@ class ExoMediaPlayer(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                listener?.onError(failureOf(error))
+                listener?.onError(blameAudioCodec(failureOf(error), audioCodecFailed))
             }
 
             override fun onTracksChanged(tracks: Tracks) {
@@ -136,6 +138,10 @@ class ExoMediaPlayer(
             }
         })
         exo.addAnalyticsListener(object : AnalyticsListener {
+            override fun onAudioCodecError(eventTime: AnalyticsListener.EventTime, audioCodecError: Exception) {
+                exo.audioFormat?.sampleMimeType?.let { audioCodecFailed = it }
+            }
+
             override fun onBandwidthEstimate(eventTime: AnalyticsListener.EventTime, totalLoadTimeMs: Int, totalBytesLoaded: Long, bitrateEstimate: Long) {
                 meter.sample(totalBytesLoaded, bitrateEstimate)
             }
@@ -229,6 +235,7 @@ class ExoMediaPlayer(
     @Volatile private var optionalSubtitles: List<SideloadedSubtitle> = emptyList()
 
     override fun load(source: PlayerSource) {
+        audioCodecFailed = null
         optionalSubtitles = source.subtitles
         loadedText = LoadedText(source.subtitles.map { it.id }, source.embeddedSubtitles)
         val item = MediaItem.Builder()
@@ -484,6 +491,23 @@ internal fun failureOf(error: PlaybackException): PlayerFailure {
     val video = format?.sampleMimeType?.takeIf(MimeTypes::isVideo)?.let { FailedVideo(it, format.width, format.height) }
     return PlayerFailure(kind, detail, audioMimeType = audio, video = video)
 }
+
+/**
+ * [failure] put down to the audio decoder when, during the load, that
+ * decoder reported errors of its own ([audioMimeType], the format it was
+ * decoding) and the failure names no format: Media3 1.12 went on from
+ * skipped FLAC frames to an IllegalArgumentException in its audio sink,
+ * reported as an unexpected runtime error. Then the controller asks again
+ * without that format, as for a decoder that fails outright.
+ */
+internal fun blameAudioCodec(failure: PlayerFailure, audioMimeType: String?): PlayerFailure =
+    if (audioMimeType != null && failure.audioMimeType == null && failure.video == null &&
+        (failure.kind == PlayerFailure.Kind.Decoder || failure.kind == PlayerFailure.Kind.Other)
+    ) {
+        failure.copy(kind = PlayerFailure.Kind.Decoder, audioMimeType = audioMimeType)
+    } else {
+        failure
+    }
 
 /** A load's subtitle tracks: the side-loaded files' IDs, and the file's own tracks in its order. */
 internal data class LoadedText(

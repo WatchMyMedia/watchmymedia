@@ -564,21 +564,6 @@ func splitMoof(b []byte, moof, mdat mp4Box, id uint32) ([]byte, error) {
 	return append(out, data...), nil
 }
 
-// A fragment of copied video holds a whole keyframe interval, which in
-// some files is ten seconds of high-bitrate video in one moof and mdat. A
-// Samsung QN90D took a segment that was one 30 MB fragment, buffered it,
-// and never finished preparing the stream; the same 32 MB segment as ten
-// one-second fragments of about 3 MB started at once. Segments are joined
-// with every fragment over vodFragmentMaxBytes cut into fragments of at most
-// vodFragmentEvery of decode time, shorter where that much is more than half
-// of vodFragmentMaxBytes. A fragment may start between keyframes: its
-// samples' flags say which are sync samples.
-const (
-	vodFragmentMaxBytes = 4 << 20
-	vodFragmentEvery    = time.Second
-	vodFragmentShortest = 200 * time.Millisecond
-)
-
 // fragSample is one sample of a parsed fragment: its decode time, its
 // trun fields and where its bytes are.
 type fragSample struct {
@@ -682,7 +667,7 @@ func cutFragment(b []byte, moof, mdat mp4Box, init fmp4Init, every time.Duration
 	spanUs := (last.dts + int64(last.dur) - first.dts) * 1_000_000 / scale(tracks[clock])
 	everyUs := every.Microseconds()
 	if size := int64(mdat.end - mdat.body); target > 0 && spanUs > 0 && size > 0 {
-		everyUs = min(everyUs, max(spanUs*int64(target)/size, vodFragmentShortest.Microseconds()))
+		everyUs = min(everyUs, max(spanUs*int64(target)/size, fragmentShortest.Microseconds()))
 	}
 	// Each sample's piece: how many intervals of every past the clock's first.
 	pieceOf := func(tr fragTrack, s fragSample) int {
