@@ -942,7 +942,7 @@ func (m *Sessions) run(s *session) {
 			m.rewarn()
 		}
 	}()
-	release, err := m.playback.ReserveLive(s.ctx)
+	reservation, err := m.playback.ReserveLive(s.ctx)
 	if err != nil {
 		reason := "server_busy"
 		if errors.Is(err, playback.ErrStorageBudget) {
@@ -951,9 +951,9 @@ func (m *Sessions) run(s *session) {
 		m.fail(s, reason)
 		return
 	}
-	defer release()
+	defer reservation.Release()
 	if s.outputKind == "ladder" {
-		releaseRung, err := m.playback.ReserveLive(s.ctx)
+		rung, err := m.playback.ReserveLive(s.ctx)
 		if err != nil {
 			reason := "server_busy"
 			if errors.Is(err, playback.ErrStorageBudget) {
@@ -962,7 +962,7 @@ func (m *Sessions) run(s *session) {
 			m.fail(s, reason)
 			return
 		}
-		defer releaseRung()
+		defer rung.Release()
 	}
 	timing.Mark("process_slot")
 	if !s.producer && !m.startAllowed(s) {
@@ -1039,6 +1039,13 @@ func (m *Sessions) run(s *session) {
 	s.sourceInfo = inspected
 	s.view.Mode, s.view.ModeReason = plan.Mode, plan.Reason
 	m.mu.Unlock()
+	// The conversion slot was taken before the broadcast could be read. An
+	// output that sends its picture as it is converts at most the sound,
+	// which the conversion limit doesn't count, so it keeps only its place
+	// among the processes.
+	if family == nil && plan.Mode != "video" {
+		reservation.Copies()
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		m.fail(s, "storage_error")
 		return

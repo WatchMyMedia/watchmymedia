@@ -160,10 +160,12 @@ func (m *Manager) LiveSlotFree() bool {
 	return free && m.processes.free()
 }
 
-// ReserveLive reserves capacity before opening a tuner. The returned release
-// must run after the upstream is closed and the encoder is joined. Live TV
-// uses the same process gate as file playback, including VOD restarts.
-func (m *Manager) ReserveLive(ctx context.Context) (func(), error) {
+// ReserveLive reserves capacity before opening a tuner: a conversion slot,
+// since what the output does isn't known until the broadcast has been read,
+// and a place under the process ceiling. Release must run after the
+// upstream is closed and the encoder is joined. Live TV uses the same
+// process gate as file playback, including VOD restarts.
+func (m *Manager) ReserveLive(ctx context.Context) (*LiveReservation, error) {
 	if err := m.admitStorage(); err != nil {
 		return nil, err
 	}
@@ -185,6 +187,46 @@ func (m *Manager) ReserveLive(ctx context.Context) (func(), error) {
 		m.mu.Unlock()
 		return nil, err
 	}
-	var once sync.Once
-	return func() { once.Do(func() { release(); m.mu.Lock(); m.liveReservations--; m.mu.Unlock() }) }, nil
+	return &LiveReservation{m: m, process: release}, nil
+}
+
+// LiveReservation is what a Live TV output holds of the manager's capacity
+// (ReserveLive).
+type LiveReservation struct {
+	m       *Manager
+	process func()
+	once    sync.Once
+	// copies and released are guarded by m.mu.
+	copies, released bool
+}
+
+// Copies says the output sends the broadcast's picture as it is: in
+// original, remux or audio mode only the sound is converted, if anything,
+// which costs as little as a file's remux. It gives back the conversion
+// slot and keeps the place under the process ceiling, as a remux takes no
+// conversion slot. Without it, a measured limit of one let a single copied
+// channel hold off every conversion and every second channel.
+func (r *LiveReservation) Copies() {
+	r.m.mu.Lock()
+	defer r.m.mu.Unlock()
+	if r.copies || r.released {
+		return
+	}
+	r.copies = true
+	r.m.liveCopies++
+}
+
+// Release gives back what the reservation holds. It runs once; later calls
+// do nothing.
+func (r *LiveReservation) Release() {
+	r.once.Do(func() {
+		r.process()
+		r.m.mu.Lock()
+		r.released = true
+		r.m.liveReservations--
+		if r.copies {
+			r.m.liveCopies--
+		}
+		r.m.mu.Unlock()
+	})
 }

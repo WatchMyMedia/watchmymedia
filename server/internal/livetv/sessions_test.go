@@ -223,6 +223,52 @@ func TestNegotiatedLiveCopyUsesOneUnsharedTuner(t *testing.T) {
 	}
 }
 
+// A channel sent as it is converts nothing, so with a conversion limit of
+// one, as a small processor measures, it leaves the slot to a second
+// channel, which converts, and holds only its place among the processes.
+func TestCopiedChannelLeavesTheConversionSlot(t *testing.T) {
+	t.Parallel()
+	e := newLiveTest(t, true, 1)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	profile := &LiveProfile{SegmentFormats: []string{"mpegts"}, VideoCodecs: []string{"mpeg2video"},
+		AudioCodecs: []string{"ac3"}, Interlaced: true, MaxHeight: 1080, MaxBitrate: 8_000_000}
+	copied, err := e.manager.StartWithProfile(ctx, e.owner, e.channels[0].ID, "1080", "copied", "Test", profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ready, err := e.manager.WaitReady(ctx, e.owner, copied.ID); err != nil || ready.Mode != "original" || ready.State != "playing" {
+		t.Fatalf("copied channel: %+v %v", ready, err)
+	}
+	if e.playback.Claimed() != 0 || e.playback.Running() != 1 {
+		t.Fatalf("a copied channel holds %d conversions and %d processes", e.playback.Claimed(), e.playback.Running())
+	}
+	converted, err := e.manager.Start(ctx, e.owner, e.channels[1].ID, "480", "converted", "Test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ready, err := e.manager.WaitReady(ctx, e.owner, converted.ID); err != nil || ready.Mode != "video" || ready.State != "playing" {
+		t.Fatalf("a second channel beside a copied one: %+v %v", ready, err)
+	}
+	if e.playback.Claimed() != 1 || e.playback.Running() != 2 {
+		t.Fatalf("two channels hold %d conversions and %d processes", e.playback.Claimed(), e.playback.Running())
+	}
+	for _, id := range []string{copied.ID, converted.ID} {
+		s, err := e.manager.find(e.owner, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.manager.Stop(e.owner, id); err != nil {
+			t.Fatal(err)
+		}
+		// done closes after the output has given back its reservation.
+		<-s.done
+	}
+	if e.playback.Claimed() != 0 || e.playback.Running() != 0 {
+		t.Fatalf("stopped channels kept %d conversions and %d processes", e.playback.Claimed(), e.playback.Running())
+	}
+}
+
 func TestNegotiatedLiveFMP4ServesInitFromOwnedDirectory(t *testing.T) {
 	t.Parallel()
 	e := newLiveTest(t, true, 2)

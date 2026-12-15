@@ -247,7 +247,9 @@ func TestAutomaticLiveAtFullLimitDowngradesButKeepsWorkingOutputOnUpgrade(t *tes
 	sessions.SetSharedSourceInput(f.s.JoinLive)
 	sessions.SetRecordingInput(f.s.sharing, f.s.LiveInput)
 	f.s.sessions = sessions
-	profile := &livetv.LiveProfile{SegmentFormats: []string{"mpegts"}, VideoCodecs: []string{"mpeg2video"},
+	// The broadcast's MPEG-2 is converted for this device, so the first
+	// output fills the limit of one, as a copied one no longer does.
+	profile := &livetv.LiveProfile{SegmentFormats: []string{"mpegts"}, VideoCodecs: []string{"h264"},
 		AudioCodecs: []string{"ac3"}, Interlaced: true, MaxHeight: 1080, MaxBitrate: 8_000_000}
 	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
 	defer cancel()
@@ -347,7 +349,10 @@ func TestAutomaticLiveFailedSwitchAtFullLimitReleasesSource(t *testing.T) {
 	sessions.SetSharedSourceInput(f.s.JoinLive)
 	sessions.SetRecordingInput(f.s.sharing, f.s.LiveInput)
 	f.s.sessions = sessions
-	profile := &livetv.LiveProfile{SegmentFormats: []string{"mpegts"}, VideoCodecs: []string{"mpeg2video"},
+	// A device without MPEG-2 has the broadcast's picture converted, so the
+	// first output fills the limit of one; one sent as it is would leave
+	// the conversion slot free, and the switch would run beside it.
+	profile := &livetv.LiveProfile{SegmentFormats: []string{"mpegts"}, VideoCodecs: []string{"h264"},
 		AudioCodecs: []string{"ac3"}, Interlaced: true, MaxHeight: 1080, MaxBitrate: 8_000_000}
 	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
 	defer cancel()

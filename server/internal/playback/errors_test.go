@@ -3,6 +3,7 @@ package playback
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"testing"
 	"time"
@@ -10,7 +11,7 @@ import (
 
 // A start over the limit says so, for the API to answer 503 and retry. The
 // limit counts conversions: a remux goes on past it, up to the ceiling on
-// every ffmpeg.
+// every ffmpeg, which a limit of one leaves where a limit of eight puts it.
 func TestStartOverTheLimit(t *testing.T) {
 	t.Parallel()
 	m := NewManager("/nonexistent/ffmpeg", t.TempDir(), Capabilities{Encoder: "libx264"}, time.Minute, 1, slog.New(slog.DiscardHandler))
@@ -22,8 +23,12 @@ func TestStartOverTheLimit(t *testing.T) {
 	if _, err := m.Start(context.Background(), remux); err == nil || errors.Is(err, ErrTooManySessions) {
 		t.Errorf("a remux past the conversion limit was refused, or started a missing ffmpeg: %v", err)
 	}
-	fakeSession(t, m, "busy-2", false, time.Now())
-	fakeSession(t, m, "busy-3", false, time.Now())
+	if m.ProcessLimit() != 3*defaultConversions {
+		t.Fatalf("process ceiling %d", m.ProcessLimit())
+	}
+	for i := 2; m.Running() < m.ProcessLimit(); i++ {
+		fakeSession(t, m, fmt.Sprintf("busy-%d", i), false, time.Now())
+	}
 	if _, err := m.Start(context.Background(), remux); !errors.Is(err, ErrTooManySessions) {
 		t.Errorf("a remux past the process ceiling: %v", err)
 	}

@@ -3,6 +3,7 @@ package playback
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -25,8 +26,8 @@ func TestLiveAndFileAdmissionShareTheLimit(t *testing.T) {
 	if _, err := m.ReserveLive(t.Context()); !errors.Is(err, ErrTooManySessions) {
 		t.Fatalf("live bypassed live reservation: %v", err)
 	}
-	release()
-	release()
+	release.Release()
+	release.Release()
 	if m.Running() != 0 {
 		t.Fatal("reservation not released exactly once")
 	}
@@ -121,10 +122,11 @@ func running(t *testing.T, m *Manager, id string, mode Mode) {
 }
 
 // A remux or an audio-only conversion copies the video: it takes no
-// conversion slot, only a place under the ceiling on every ffmpeg.
+// conversion slot, only a place under the ceiling on every ffmpeg, which a
+// limit of one doesn't bring below what a limit of eight had.
 func TestRemuxesDontTakeConversionSlots(t *testing.T) {
 	m := NewManager("unused", t.TempDir(), Capabilities{}, time.Minute, 1, testLog)
-	if m.Limit() != 1 || m.ProcessLimit() != 3 {
+	if m.Limit() != 1 || m.ProcessLimit() != 3*defaultConversions {
 		t.Fatalf("limits %d / %d", m.Limit(), m.ProcessLimit())
 	}
 	running(t, m, "film", ModeTranscode)
@@ -146,13 +148,68 @@ func TestRemuxesDontTakeConversionSlots(t *testing.T) {
 	if m.Claimed() != 1 {
 		t.Fatalf("claimed %d, want the one conversion", m.Claimed())
 	}
-	running(t, m, "remux-1", ModeRemux)
-	running(t, m, "remux-2", ModeAudio)
+	for i := 1; i < m.ProcessLimit(); i++ {
+		mode := ModeRemux
+		if i%2 == 0 {
+			mode = ModeAudio
+		}
+		running(t, m, fmt.Sprintf("remux-%d", i), mode)
+	}
 	if err := admit(ModeRemux); !errors.Is(err, ErrTooManySessions) || !strings.Contains(err.Error(), "processes") {
 		t.Fatalf("a remux past the process ceiling: %v", err)
 	}
-	if m.Running() != 3 {
+	if m.Running() != m.ProcessLimit() {
 		t.Fatalf("running %d", m.Running())
+	}
+}
+
+// A Live TV output that copies the picture gives back the conversion slot
+// it took before the broadcast was read, and keeps its process: with a
+// measured limit of one, a copied channel leaves room for a conversion and
+// for another channel.
+func TestLiveCopiesGiveBackTheirConversionSlot(t *testing.T) {
+	m := NewManager("unused", t.TempDir(), Capabilities{}, time.Minute, 0, testLog)
+	m.setCaps(m.newDetection(), Capabilities{Encoder: "libx264", HWAccel: "software", speed1080: 30})
+	if m.Limit() != 1 || m.ProcessLimit() != 3*defaultConversions {
+		t.Fatalf("limits %d / %d", m.Limit(), m.ProcessLimit())
+	}
+	copied, err := m.ReserveLive(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Claimed() != 1 || m.LiveSlotFree() {
+		t.Fatalf("claimed %d before the plan was known", m.Claimed())
+	}
+	copied.Copies()
+	copied.Copies()
+	if m.Claimed() != 0 || m.Running() != 1 {
+		t.Fatalf("a copied channel: claimed %d, running %d", m.Claimed(), m.Running())
+	}
+	converted, err := m.ReserveLive(t.Context())
+	if err != nil {
+		t.Fatalf("a second channel beside a copied one: %v", err)
+	}
+	admitConversion := func() error {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		_, _, err := m.newSessionLocked(Spec{FileID: 9, Mode: ModeTranscode}, "libx264")
+		return err
+	}
+	if err := admitConversion(); !errors.Is(err, ErrTooManySessions) {
+		t.Fatalf("a conversion past a converting channel: %v", err)
+	}
+	converted.Release()
+	if err := admitConversion(); err != nil {
+		t.Fatalf("a conversion beside a copied channel: %v", err)
+	}
+	copied.Release()
+	copied.Release()
+	copied.Copies()
+	m.mu.Lock()
+	live, copies := m.liveReservations, m.liveCopies
+	m.mu.Unlock()
+	if live != 0 || copies != 0 || m.Claimed() != 0 || m.Running() != 0 {
+		t.Fatalf("released twice or copied after release: %d reservations, %d copies, claimed %d", live, copies, m.Claimed())
 	}
 }
 
@@ -181,9 +238,10 @@ func TestAutomaticLimitFollowsTheMeasuredSpeed(t *testing.T) {
 	if NewManager("unused", t.TempDir(), Capabilities{Speed4K: 40}, time.Minute, 0, testLog).Limit() != 5 {
 		t.Fatal("a known speed at start was not used")
 	}
-	// On the processor, its own test sets the limit, down to one.
+	// On the processor, its own test sets the limit, down to one; the
+	// process ceiling stays where a limit of eight put it.
 	m.setCaps(m.newDetection(), Capabilities{Encoder: "libx264", HWAccel: "software", speed1080: 30})
-	if m.Limit() != 1 || m.ProcessLimit() != 3 {
+	if m.Limit() != 1 || m.ProcessLimit() != 3*defaultConversions {
 		t.Fatalf("after the processor's test %d / %d", m.Limit(), m.ProcessLimit())
 	}
 	// A hardware encoder's limit comes from the 4K test alone.

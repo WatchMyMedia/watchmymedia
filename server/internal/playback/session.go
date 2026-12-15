@@ -400,10 +400,14 @@ type Manager struct {
 	idle             time.Duration
 	processes        *processSlots
 	liveReservations int
-	renditions       *renditionCache
+	// liveCopies counts the Live TV reservations that copy the picture
+	// (LiveReservation.Copies): they hold a process slot and no conversion.
+	liveCopies int
+	renditions *renditionCache
 	// limit is how many video conversions (and Live TV encoders) may run
-	// at once; remuxes and audio-only conversions don't count toward it,
-	// only toward the process gate's larger ceiling (processBound).
+	// at once; remuxes, audio-only conversions and Live TV outputs that
+	// copy the picture don't count toward it, only toward the process
+	// gate's larger ceiling (processBound).
 	limit atomic.Int64
 	// autoLimit sets limit from the encoder's measured speed once
 	// detection finishes (transcode.max_sessions 0).
@@ -489,8 +493,8 @@ func NewManager(ffmpeg, dir string, caps Capabilities, idle time.Duration, limit
 }
 
 // Limit is how many video conversions may run at once, Live TV's encoders
-// included. Remuxes and audio-only conversions count only toward
-// ProcessLimit.
+// included. Remuxes, audio-only conversions and Live TV outputs that copy
+// the picture count only toward ProcessLimit.
 func (m *Manager) Limit() int { return int(m.limit.Load()) }
 
 // ProcessLimit is how many ffmpeg processes may run at once, of every kind.
@@ -498,8 +502,12 @@ func (m *Manager) ProcessLimit() int { return processBound(m.Limit()) }
 
 // processBound is the process ceiling for a conversion limit: remuxes and
 // audio-only conversions cost far less than a video conversion, but each
-// is still a process with open files.
-func processBound(conversions int) int { return 3 * conversions }
+// is still a process with open files. It is three times the limit, and
+// never less than three times defaultConversions: what a remux costs has
+// nothing to do with how fast the machine converts, and a limit of one
+// measured on a small processor otherwise left room for two remuxes or
+// copied channels beside a conversion.
+func processBound(conversions int) int { return 3 * max(conversions, defaultConversions) }
 
 // setLimit changes the conversion limit, and the process ceiling with it.
 // Sessions running above a lower limit keep going; new ones wait or are
@@ -934,9 +942,10 @@ func (m *Manager) activeLocked(except *Session) int {
 // claimedLocked counts what the conversion limit covers: Live TV encoders,
 // video conversions running, and admitted ladder rungs even while their
 // ffmpeg is paused. An unrelated start cannot steal the slot promised by a
-// manifest. Remuxes and audio-only conversions aren't counted.
+// manifest. Remuxes, audio-only conversions and Live TV outputs that copy
+// the picture aren't counted.
 func (m *Manager) claimedLocked(except *Session) int {
-	n := m.liveReservations
+	n := m.liveReservations - m.liveCopies
 	for s := range m.ownedSessionsLocked() {
 		if s != except && s.converts() && (s.reserved || s.runningLocked()) {
 			n++
