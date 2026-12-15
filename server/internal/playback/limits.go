@@ -76,6 +76,12 @@ func fitFragments(seg []byte, in fmp4Init) []byte {
 	return splitLargeFragments(seg, in, fragmentMaxBytes, fragmentEvery)
 }
 
+// appendFitted appends seg to dst as fitFragments returns it, cut straight
+// into dst. seg must not be part of dst.
+func appendFitted(dst, seg []byte, in fmp4Init) []byte {
+	return appendSplit(dst, seg, in, fragmentMaxBytes, fragmentEvery)
+}
+
 // OpenSegment opens a file to serve, as OpenShared does. An fMP4 media
 // segment with a fragment larger than fragmentMaxBytes comes back cut to
 // fit by the init segment beside it (initFor), with the file's time and its

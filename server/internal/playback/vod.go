@@ -1498,33 +1498,59 @@ func (v *vodState) warnNotReady(k int) {
 	v.m.log.Warn("playback segment not ready", "session", v.s.ID, "segment", k, "run", r.n, "pieces", pieces, "reached_ms", reached/1000, "speed", speed, "stderr", r.cmd.Tail())
 }
 
-// joinPieces reads the pieces into one buffer and makes their decode times
-// absolute in place: one read of each piece into a buffer of the right
-// size, and no other copy. The pieces must be pinned.
+// joinPieces reads the pieces into one buffer of the segment's size, with
+// their decode times made absolute and every fragment larger than
+// fragmentMaxBytes cut to fit (limits.go). A piece small enough to hold no
+// such fragment is read straight into the buffer and changed in place. A
+// larger one is read beside it, into room for one piece that the next
+// reuses, and cut into the buffer from there. So a segment costs its own
+// size and one piece: at a 4K film's bit rate a segment is 50 to 70 MB
+// every six seconds, and a second whole copy of each, with the cut's own
+// buffers, took a server from 200 MB to 800 for one play. The pieces must
+// be pinned.
 func joinPieces(chain []*vodPiece) ([]byte, error) {
-	total := int64(0)
-	for _, p := range chain {
+	sizes := make([]int64, len(chain))
+	total, spare, largest := int64(0), int64(0), int64(0)
+	for i, p := range chain {
 		st, err := os.Stat(p.file)
 		if err != nil {
 			return nil, err
 		}
-		total += st.Size()
+		sizes[i] = st.Size()
+		total += sizes[i]
+		if sizes[i] > fragmentMaxBytes {
+			spare += sizes[i] / cutSpare
+			largest = max(largest, sizes[i])
+		}
 	}
-	b := make([]byte, 0, total)
-	for _, p := range chain {
-		start := len(b)
+	b := make([]byte, 0, total+spare)
+	var beside []byte
+	for i, p := range chain {
+		if sizes[i] <= fragmentMaxBytes {
+			start := len(b)
+			var err error
+			if b, err = appendFile(b, p.file); err != nil {
+				return nil, err
+			}
+			n, err := patchFragmentInPlace(b[start:], *p.run.init)
+			if err != nil {
+				return nil, err
+			}
+			b = b[:start+n]
+			continue
+		}
+		if beside == nil {
+			beside = make([]byte, 0, largest)
+		}
 		var err error
-		if b, err = appendFile(b, p.file); err != nil {
+		if beside, err = appendFile(beside[:0], p.file); err != nil {
 			return nil, err
 		}
-		n, err := patchFragmentInPlace(b[start:], *p.run.init)
+		n, err := patchFragmentInPlace(beside, *p.run.init)
 		if err != nil {
 			return nil, err
 		}
-		b = b[:start+n]
-	}
-	if len(chain) > 0 {
-		b = fitFragments(b, *chain[0].run.init)
+		b = appendFitted(b, beside[:n], *p.run.init)
 	}
 	return b, nil
 }

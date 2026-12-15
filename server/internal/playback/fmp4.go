@@ -589,44 +589,80 @@ type fragTrack struct {
 // that large, and when a large fragment is not laid out as ffmpeg writes
 // them: the segment still plays where it played before.
 func splitLargeFragments(b []byte, init fmp4Init, maxBytes int, every time.Duration) []byte {
-	top, err := mp4Boxes(b, 0, len(b))
-	if err != nil {
+	top := largeFragmentBoxes(b, maxBytes)
+	if top == nil {
 		return b
 	}
-	large := false
-	for i := 0; i+1 < len(top); i++ {
-		if top[i].typ == "moof" && top[i+1].typ == "mdat" && top[i+1].end-top[i+1].body > maxBytes {
-			large = true
-			break
-		}
-	}
-	if !large {
+	out, ok := appendCutBoxes(make([]byte, 0, len(b)+len(b)/cutSpare), b, top, init, maxBytes, every)
+	if !ok {
 		return b
-	}
-	out := make([]byte, 0, len(b)+len(b)/64)
-	for i := 0; i < len(top); i++ {
-		x := top[i]
-		if x.typ == "moof" && i+1 < len(top) && top[i+1].typ == "mdat" && top[i+1].end-top[i+1].body > maxBytes {
-			frags, err := cutFragment(b, x, top[i+1], init, every, maxBytes/2)
-			if err != nil {
-				return b
-			}
-			out = append(out, frags...)
-			i++
-			continue
-		}
-		out = append(out, b[x.start:x.end]...)
 	}
 	return out
 }
 
-// cutFragment parses one moof and its mdat and writes its samples again as
-// fragments of at most every, and shorter where every would hold more than
-// about target bytes.
-func cutFragment(b []byte, moof, mdat mp4Box, init fmp4Init, every time.Duration, target int) ([]byte, error) {
+// appendSplit appends b to dst as splitLargeFragments returns it, without
+// a copy of b in between: a segment tens of megabytes long is cut straight
+// into the buffer it is served from. b must not be part of dst.
+func appendSplit(dst, b []byte, init fmp4Init, maxBytes int, every time.Duration) []byte {
+	if top := largeFragmentBoxes(b, maxBytes); top != nil {
+		if out, ok := appendCutBoxes(dst, b, top, init, maxBytes, every); ok {
+			return out
+		}
+	}
+	return append(dst, b...)
+}
+
+// cutSpare is how much room the cut is given past what it reads, as a
+// share of it: 1/64. Each fragment it writes adds a moof of a few hundred
+// bytes and at most 12 bytes a sample to pieces of megabytes, far less than
+// that; past it the buffer grows, and the cut is still right.
+const cutSpare = 64
+
+// largeFragmentBoxes returns b's top-level boxes when one of its fragments
+// has an mdat larger than maxBytes, and nil when none has or b can't be read.
+func largeFragmentBoxes(b []byte, maxBytes int) []mp4Box {
+	top, err := mp4Boxes(b, 0, len(b))
+	if err != nil {
+		return nil
+	}
+	for i := 0; i+1 < len(top); i++ {
+		if top[i].typ == "moof" && top[i+1].typ == "mdat" && top[i+1].end-top[i+1].body > maxBytes {
+			return top
+		}
+	}
+	return nil
+}
+
+// appendCutBoxes appends b's top-level boxes to dst, each fragment larger
+// than maxBytes cut. When one of those can't be cut it reports false, with
+// dst as it was.
+func appendCutBoxes(dst, b []byte, top []mp4Box, init fmp4Init, maxBytes int, every time.Duration) ([]byte, bool) {
+	start := len(dst)
+	for i := 0; i < len(top); i++ {
+		x := top[i]
+		if x.typ == "moof" && i+1 < len(top) && top[i+1].typ == "mdat" && top[i+1].end-top[i+1].body > maxBytes {
+			var err error
+			if dst, err = appendCutFragment(dst, b, x, top[i+1], init, every, maxBytes/2); err != nil {
+				return dst[:start], false
+			}
+			i++
+			continue
+		}
+		dst = append(dst, b[x.start:x.end]...)
+	}
+	return dst, true
+}
+
+// appendCutFragment parses one moof and its mdat and appends its samples to
+// dst as fragments of at most every, and shorter where every would hold
+// more than about target bytes. Each fragment is written straight into dst:
+// built in a buffer of its own first, a cut allocated several times what it
+// read. With an error, what it returns is no longer than dst was.
+func appendCutFragment(dst, b []byte, moof, mdat mp4Box, init fmp4Init, every time.Duration, target int) ([]byte, error) {
+	start := len(dst)
 	kids, err := mp4Boxes(b, moof.body, moof.end)
 	if err != nil {
-		return nil, err
+		return dst, err
 	}
 	var mfhd []byte
 	var tracks []fragTrack
@@ -637,7 +673,7 @@ func cutFragment(b []byte, moof, mdat mp4Box, init fmp4Init, every time.Duration
 		case "traf":
 			tr, err := parseTraf(b, k, moof, mdat)
 			if err != nil {
-				return nil, err
+				return dst, err
 			}
 			if len(tr.samples) > 0 {
 				tracks = append(tracks, tr)
@@ -645,7 +681,7 @@ func cutFragment(b []byte, moof, mdat mp4Box, init fmp4Init, every time.Duration
 		}
 	}
 	if mfhd == nil || len(tracks) == 0 {
-		return nil, errors.New("mp4: fragment without mfhd or samples")
+		return dst, errors.New("mp4: fragment without mfhd or samples")
 	}
 	clock := 0
 	for i, tr := range tracks {
@@ -660,7 +696,7 @@ func cutFragment(b []byte, moof, mdat mp4Box, init fmp4Init, every time.Duration
 		return 0
 	}
 	if scale(tracks[clock]) == 0 {
-		return nil, errors.New("mp4: no timescale for the fragment's clock")
+		return dst, errors.New("mp4: no timescale for the fragment's clock")
 	}
 	first, last := tracks[clock].samples[0], tracks[clock].samples[len(tracks[clock].samples)-1]
 	startUs := first.dts * 1_000_000 / scale(tracks[clock])
@@ -684,7 +720,6 @@ func cutFragment(b []byte, moof, mdat mp4Box, init fmp4Init, every time.Duration
 			pieces = max(pieces, pieceOf(tr, s)+1)
 		}
 	}
-	var out []byte
 	for p := range pieces {
 		type part struct {
 			tr      fragTrack
@@ -715,8 +750,8 @@ func cutFragment(b []byte, moof, mdat mp4Box, init fmp4Init, every time.Duration
 			}
 			moofSize += 8 + len(pt.tr.tfhd) + 20 + 20 + per*len(pt.samples)
 		}
-		frag := make([]byte, 0, moofSize+8)
-		frag = binary.BigEndian.AppendUint32(frag, uint32(moofSize))
+		at := len(dst)
+		frag := binary.BigEndian.AppendUint32(dst, uint32(moofSize))
 		frag = append(frag, "moof"...)
 		frag = append(frag, mfhd...)
 		data := 0
@@ -754,8 +789,8 @@ func cutFragment(b []byte, moof, mdat mp4Box, init fmp4Init, every time.Duration
 				data += int(s.size)
 			}
 		}
-		if len(frag) != moofSize {
-			return nil, errors.New("mp4: fragment size miscounted")
+		if len(frag)-at != moofSize {
+			return dst[:start], errors.New("mp4: fragment size miscounted")
 		}
 		frag = binary.BigEndian.AppendUint32(frag, uint32(8+data))
 		frag = append(frag, "mdat"...)
@@ -764,9 +799,9 @@ func cutFragment(b []byte, moof, mdat mp4Box, init fmp4Init, every time.Duration
 				frag = append(frag, b[s.at:s.at+int(s.size)]...)
 			}
 		}
-		out = append(out, frag...)
+		dst = frag
 	}
-	return out, nil
+	return dst, nil
 }
 
 // parseTraf reads a traf's samples: decode times from its tfdt, durations,
