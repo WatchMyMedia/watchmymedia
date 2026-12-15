@@ -164,20 +164,40 @@ func TestHardwareProbesGateTheActualPipeline(t *testing.T) {
 			if c.Encoder != "h264_nvenc" || c.GPUFilters != tc.gpu || c.gpuToneMap != tc.tone || c.MaxHeight != tc.height {
 				t.Fatalf("caps=%+v", c)
 			}
-			// Only building the 4K input runs below normal priority.
+			// Only building the 4K and 1080p inputs runs below normal priority.
 			for _, a := range low {
-				if !building4KInput(a) {
+				if !building4KInput(a) && !building1080pInput(a) {
 					t.Fatalf("ran below normal priority: %v", a)
 				}
 			}
 			if len(c.Diagnostics) == 0 {
 				t.Fatal("probe results missing")
 			}
+			// Without a 4K result, the 1080p test times the encoder, on the
+			// GPU chain where there is one, and sets the limit.
+			if (c.Speed4K == 0) != (c.speed1080 > 0) {
+				t.Fatalf("4K %v, 1080p %v", c.Speed4K, c.speed1080)
+			}
+			if n, ok := measuredConversions(c); !ok || c.Speed4K == 0 && n != ConversionsForHardwareSpeed(c.speed1080) {
+				t.Fatalf("limit %d %v from %+v", n, ok, c)
+			}
 			for _, a := range tc.f.calls {
-				if slices.Contains(a, "-progress") {
-					if slices.Contains(a, "lavfi") || !strings.Contains(strings.Join(a, " "), "hevc10-hdr.mkv") {
-						t.Fatalf("benchmark did not decode the real input: %v", a)
+				if !slices.Contains(a, "-progress") {
+					continue
+				}
+				joined := strings.Join(a, " ")
+				switch {
+				case slices.Contains(a, "lavfi"):
+					t.Fatalf("benchmark did not decode the real input: %v", a)
+				case strings.Contains(joined, hdrInput.name):
+				case strings.Contains(joined, filmInput.name) && c.Speed4K == 0:
+					gpu := strings.Contains(joined, "-hwaccel cuda ") && strings.Contains(joined, "scale_cuda=w=1920:h=1080:format=nv12 -c:v h264_nvenc")
+					cpu := !strings.Contains(joined, "-hwaccel") && strings.Contains(joined, "-vf scale=1920:1080,format=yuv420p -c:v h264_nvenc")
+					if (c.GPUFilters && !gpu) || (!c.GPUFilters && !cpu) || !strings.Contains(joined, "-frames:v 240 ") {
+						t.Fatalf("1080p test: %v", a)
 					}
+				default:
+					t.Fatalf("benchmark: %v", a)
 				}
 			}
 		})
@@ -238,6 +258,10 @@ func building4KInput(a []string) bool {
 	return slices.Contains(a, "matroska") && filepath.Base(a[len(a)-1]) == hdrInput.name
 }
 
+func building1080pInput(a []string) bool {
+	return slices.Contains(a, "matroska") && filepath.Base(a[len(a)-1]) == filmInput.name
+}
+
 // A Mac whose cores are all busy starves a build below normal priority: it
 // is built again at normal priority, and only when it timed out.
 func TestStarved4KInputIsBuiltAgainAtNormalPriority(t *testing.T) {
@@ -269,7 +293,11 @@ func TestStarved4KInputIsBuiltAgainAtNormalPriority(t *testing.T) {
 				return hardwareProbeResult{err: err}
 			}
 			var lows, rebuilds int
-			low := func(_ context.Context, a []string, _ time.Duration) hardwareProbeResult {
+			low := func(ctx context.Context, a []string, d time.Duration) hardwareProbeResult {
+				if building1080pInput(a) {
+					// Without a 4K result the 1080p test runs.
+					return f.run(ctx, a, d)
+				}
 				if !building4KInput(a) {
 					t.Errorf("ran below normal priority: %v", a)
 				}
@@ -310,7 +338,7 @@ func TestStarved4KInputIsBuiltAgainAtNormalPriority(t *testing.T) {
 				t.Fatalf("4K input diagnostics=%+v", builds)
 			}
 			for _, a := range f.calls {
-				if slices.Contains(a, "-progress") && tc.height != 2160 {
+				if slices.Contains(a, "-progress") && strings.Contains(strings.Join(a, " "), hdrInput.name) && tc.height != 2160 {
 					t.Fatalf("benchmarked an input that was not built: %v", a)
 				}
 			}
@@ -408,7 +436,7 @@ func TestProcessorTestOnRealFFmpeg(t *testing.T) {
 	// Sequential, like TestEncodedProbeFixture: it keeps the processor busy
 	// for a second or two.
 	ffmpeg := needFFmpeg(t)
-	p := hardwareProbe{ctx: t.Context(), ffmpeg: ffmpeg, log: slog.New(slog.DiscardHandler), run: probeRunner(ffmpeg, false)}
+	p := hardwareProbe{ctx: t.Context(), ffmpeg: ffmpeg, log: slog.New(slog.DiscardHandler), run: probeRunner(ffmpeg, false), low: probeRunner(ffmpeg, true)}
 	p.encoders = p.run(t.Context(), []string{"-encoders"}, 15*time.Second).output
 	if !strings.Contains(p.encoders, " libx264 ") {
 		t.Skip("libx264 unavailable")

@@ -246,10 +246,17 @@ func TestAutomaticLimitFollowsTheMeasuredSpeed(t *testing.T) {
 	if m.Limit() != 1 || m.ProcessLimit() != 3*defaultConversions {
 		t.Fatalf("after the processor's test %d / %d", m.Limit(), m.ProcessLimit())
 	}
-	// A hardware encoder's limit comes from the 4K test alone.
-	m.setCaps(m.newDetection(), Capabilities{Encoder: "h264_nvenc", HWAccel: "nvenc", speed1080: 300})
-	if m.Limit() != defaultConversions {
-		t.Fatalf("the processor's speed set a hardware encoder's limit: %d", m.Limit())
+	// A hardware encoder's limit comes from its 4K test, and from its 1080p
+	// test without one: one for every 32 fps, from 1 to 8.
+	m.setCaps(m.newDetection(), Capabilities{Encoder: "h264_nvenc", HWAccel: "nvenc", Speed4K: 72.4, speed1080: 300})
+	if m.Limit() != 9 {
+		t.Fatalf("a 1080p test overrode the 4K one: %d", m.Limit())
+	}
+	for fps, want := range map[float64]int{100: 3, 60: 1, 20: 1, 1000: defaultConversions} {
+		m.setCaps(m.newDetection(), Capabilities{Encoder: "h264_rkmpp", HWAccel: "rkmpp", speed1080: fps})
+		if m.Limit() != want || m.ProcessLimit() != 3*defaultConversions {
+			t.Fatalf("a hardware 1080p test at %v fps: %d / %d, want %d", fps, m.Limit(), m.ProcessLimit(), want)
+		}
 	}
 	if NewManager("unused", t.TempDir(), Capabilities{HWAccel: "software", speed1080: 100}, time.Minute, 0, testLog).Limit() != 2 {
 		t.Fatal("a known processor speed at start was not used")

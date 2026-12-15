@@ -879,11 +879,17 @@ must report all 48 frames before admission. Time its frames, not ffmpeg's start-
 process to the efficiency cores, and a busy Mac then measured a tenth of a
 session's rate. The listings and one-frame checks run at normal priority too
 (they take milliseconds; below it, on a busy Mac, they ran past their timeouts
-and detection fell back to software). Only building the 4K input starts below
-normal priority, and it is built again at normal priority when that times out.
+and detection fell back to software). Only building the 4K and 1080p inputs
+starts below normal priority, and each is built again at normal priority when
+that times out.
 With `transcode.max_sessions` 0 the measured speed sets the conversion limit
-(`measuredConversions`): the 4K test's on a hardware encoder; without one,
-the processor's own test (`speed1080`: libx264 as a play runs it, on a second
+(`measuredConversions`): the 4K test's on a hardware encoder; on a hardware
+encoder without a 4K result, a 1080p test through its own pipeline during
+detection (`speed1080` with its caps, 240 frames or 10 s;
+`ConversionsForHardwareSpeed`, one for every 32 fps, 1 to 8); on Rockchip
+the 4K test is skipped without GPU tone mapping or where MPP refuses a 2160p
+frame (`fourKWorthTesting`, stage `encode-2160p`). Without a hardware
+encoder, the processor's own test (`speed1080`: libx264 as a play runs it, on a second
 of grainy 1080p H.264, 240 frames or 5 s, timed over what it converted when
 the time runs out, and counted as 1 fps, a limit of one, when too little
 came out to time). That test runs after detection has published, so plays

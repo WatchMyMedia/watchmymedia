@@ -339,8 +339,10 @@ type capsKey struct {
 // Revision 2 invalidates detections made by the old encoder-only 4K test;
 // revision 3 those that timed ffmpeg's start-up with the 4K frames;
 // revision 4 those made before VAAPI had a GPU pipeline to prove;
-// revision 5 those made before the sound filters were listed.
-const hardwareProbeRevision = 5
+// revision 5 those made before the sound filters were listed;
+// revision 6 those made before 10-bit frames were checked on the GPU and
+// a hardware encoder without a 4K result was timed at 1080p.
+const hardwareProbeRevision = 6
 
 func capsKeyForDevice(ctx context.Context, ffmpeg, pref string, device *int) capsKey {
 	path, err := exec.LookPath(ffmpeg)

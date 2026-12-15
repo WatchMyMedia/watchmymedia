@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -152,10 +153,12 @@ func TestLinuxVAAPIPipelineIsProved(t *testing.T) {
 
 // fakeRockchipProbe is jellyfin-ffmpeg on a Linux arm64 board: libx264,
 // libx265 and Rockchip's MPP encoders, whose HEVC one refuses Main 10. mpp,
-// when set, is how every run that opens MPP fails.
+// when set, is how every run that opens MPP fails; no2160 is an encoder
+// that refuses a 2160p picture, as one rated for 1080p may.
 type fakeRockchipProbe struct {
 	fakeHardwareProbe
-	mpp error
+	mpp    error
+	no2160 bool
 }
 
 func (f *fakeRockchipProbe) run(ctx context.Context, a []string, d time.Duration) hardwareProbeResult {
@@ -166,6 +169,9 @@ func (f *fakeRockchipProbe) run(ctx context.Context, a []string, d time.Duration
 	case f.mpp != nil && strings.Contains(joined, "rkmpp"):
 		f.calls = append(f.calls, slices.Clone(a))
 		return hardwareProbeResult{err: f.mpp}
+	case f.no2160 && slices.Contains(a, "lavfi") && strings.Contains(joined, "s=3840x2160") && strings.Contains(joined, "_rkmpp"):
+		f.calls = append(f.calls, slices.Clone(a))
+		return hardwareProbeResult{err: errors.New("exit status 187: Failed to set MPP encoder config: -6")}
 	case slices.Contains(a, "hevc_rkmpp") && slices.Contains(a, "main10"):
 		f.calls = append(f.calls, slices.Clone(a))
 		return hardwareProbeResult{err: errors.New(`exit status 234: Unable to parse "profile" option value "main10"`)}
@@ -206,6 +212,10 @@ func TestRockchipMPPIsProved(t *testing.T) {
 		if !scale || !tone || !benchmark {
 			t.Fatalf("%s: pipeline probes missing (scale %v, tone %v, 4K %v): %v", pref, scale, tone, benchmark, f.calls)
 		}
+		// The 4K test set the limit, so the 1080p one didn't run.
+		if c.Speed4K == 0 || c.speed1080 != 0 || !slices.ContainsFunc(c.Diagnostics, func(d HardwareDiagnostic) bool { return d.Stage == "encode-2160p" && d.OK }) {
+			t.Fatalf("%s: 4K %v, 1080p %v: %+v", pref, c.Speed4K, c.speed1080, c.Diagnostics)
+		}
 		if !slices.ContainsFunc(c.Diagnostics, func(d HardwareDiagnostic) bool {
 			return d.Encoder == "hevc_rkmpp" && d.Stage == "encode" && !d.OK && strings.Contains(d.Detail, "main10")
 		}) {
@@ -223,5 +233,59 @@ func TestRockchipMPPIsProved(t *testing.T) {
 			strings.Contains(d.Detail, "--device") && strings.Contains(d.Detail, "--security-opt systempaths=unconfined") && strings.Contains(d.Detail, "--security-opt apparmor=unconfined")
 	}) {
 		t.Fatalf("MPP's failure is not explained: %+v", c.Diagnostics)
+	}
+}
+
+// A board whose encoder won't encode 2160p, or that has no tone mapping on
+// its Mali GPU, isn't put through the 4K test, which would come to nothing
+// on it at a high price; its 1080p test, through MPP and the RGA as a play
+// runs, sets the conversion limit instead.
+func TestRockchipWithout4KIsTimedAt1080p(t *testing.T) {
+	t.Parallel()
+	log := slog.New(slog.DiscardHandler)
+	none := func(*int) string { return "" }
+	for _, tc := range []struct {
+		name string
+		f    fakeRockchipProbe
+		// probed2160 is whether the encoder was asked for a 2160p picture.
+		probed2160 bool
+		skipped    string
+	}{
+		{"encoder rated for 1080p", fakeRockchipProbe{softwareFPS: 100, no2160: true}, true, "2160p"},
+		{"no OpenCL on the Mali GPU", fakeRockchipProbe{softwareFPS: 100, fail: map[string]error{"decode-tonemap": errors.New("exit status 1: Failed to get number of OpenCL platforms: -1001")}}, false, "tone mapped"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := detectHardwareOn(t.Context(), "fake-ffmpeg", "auto", nil, log, tc.f.run, tc.f.run, "linux", none)
+			if c.HWAccel != "rkmpp" || c.Encoder != "h264_rkmpp" || !c.GPUFilters || c.Speed4K != 0 || c.MaxHeight != 1080 || math.Abs(c.speed1080-100) >= 1 {
+				t.Fatalf("caps=%+v speed1080=%v", c, c.speed1080)
+			}
+			if n, ok := measuredConversions(c); !ok || n != 3 {
+				t.Fatalf("limit %d %v", n, ok)
+			}
+			var probed2160, timed bool
+			for _, a := range tc.f.calls {
+				joined := strings.Join(a, " ")
+				switch {
+				case strings.Contains(joined, "s=3840x2160") && strings.Contains(joined, "-c:v h264_rkmpp"):
+					probed2160 = true
+				case slices.Contains(a, "-progress") && strings.Contains(joined, hdrInput.name):
+					t.Fatalf("the 4K test ran: %v", a)
+				case slices.Contains(a, "-progress"):
+					timed = strings.HasPrefix(joined, "-hwaccel rkmpp -hwaccel_device rk -hwaccel_output_format drm_prime -init_hw_device rkmpp=rk -filter_hw_device rk -stream_loop -1 -i ") &&
+						strings.HasSuffix(a[slices.Index(a, "-i")+1], filmInput.name) &&
+						strings.Contains(joined, "-vf format=drm_prime,format=nv12|p010le|drm_prime,hwupload,vpp_rkrga=w=1920:h=1080:format=nv12 -c:v h264_rkmpp -rc_mode VBR -b:v 8000000")
+				}
+			}
+			if probed2160 != tc.probed2160 || !timed {
+				t.Fatalf("2160p probe %v, 1080p test %v: %v", probed2160, timed, tc.f.calls)
+			}
+			if !slices.ContainsFunc(c.Diagnostics, func(d HardwareDiagnostic) bool {
+				return d.Stage == "4k-pipeline" && !d.OK && strings.Contains(d.Detail, "not run") && strings.Contains(d.Detail, tc.skipped)
+			}) || !slices.ContainsFunc(c.Diagnostics, func(d HardwareDiagnostic) bool {
+				return d.Stage == "1080p-pipeline" && d.OK && d.Encoder == "h264_rkmpp" && d.FPS == c.speed1080
+			}) {
+				t.Fatalf("diagnostics=%+v", c.Diagnostics)
+			}
+		})
 	}
 }

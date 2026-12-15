@@ -124,15 +124,43 @@ func ConversionsForSoftwareSpeed(fps float64) int {
 	return min(max(int(fps/fpsPerSoftwareConversion), 1), defaultConversions)
 }
 
+// fpsPerHardwareConversion is how much of a hardware encoder's 1080p test
+// (speed1080, run where the encoder has no 4K result) one conversion is
+// given: the 4K test's one for every fpsPerConversion scaled by the pixels,
+// since a 1080p frame has a quarter of a 4K one's. It takes the test's
+// speed as all the encoder has, shared by every conversion, as it is on a
+// board with one encoder core: each then keeps 32 fps, 1.33 times a 24 fps
+// film, like the 4K rule's 1.3. That is cautious where an encoder runs
+// several streams faster than one: a Mac's VideoToolbox ran this test at
+// 178 fps, which gives 5, where its 4K test (75 fps) gives 9; but the 4K
+// test sets the limit wherever there is one.
+const fpsPerHardwareConversion = 4 * fpsPerConversion
+
+// ConversionsForHardwareSpeed is the default conversion limit for a
+// hardware encoder whose 1080p test ran at fps frames a second: from 1 to
+// defaultConversions, the limit before the test. The encoders it runs on
+// are the small ones, which convert no 4K (a Rockchip RK3566's is rated
+// for one 1080p stream at 60 fps), on boards with 4 or 8 GB of memory
+// shared with the GPU; a short test with one stream is not enough to let
+// such a board take more than eight.
+func ConversionsForHardwareSpeed(fps float64) int {
+	if fps <= 0 {
+		return defaultConversions
+	}
+	return min(max(int(fps/fpsPerHardwareConversion), 1), defaultConversions)
+}
+
 // measuredConversions is the conversion limit c's measured speed gives, and
 // false when nothing was measured: the 4K test on a hardware encoder, the
-// 1080p test on the processor.
+// 1080p test on the processor or on a hardware encoder without a 4K result.
 func measuredConversions(c Capabilities) (int, bool) {
 	switch {
 	case c.Speed4K > 0:
 		return ConversionsForSpeed(c.Speed4K), true
-	case c.HWAccel == "software" && c.speed1080 > 0:
+	case c.speed1080 > 0 && c.HWAccel == "software":
 		return ConversionsForSoftwareSpeed(c.speed1080), true
+	case c.speed1080 > 0:
+		return ConversionsForHardwareSpeed(c.speed1080), true
 	}
 	return 0, false
 }
