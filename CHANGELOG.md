@@ -17,8 +17,9 @@ English subtitles written from the speech, and their Live TV players now have su
 TVs answer Bixby, and Samsung and LG TVs start subtitles when the TV's own captions are on. In
 every player the questions about a scene fold away until you want them. On Windows the server
 can run as a service, up before anyone signs in. This release changes the server, the web app,
-the Cast receiver and every app. None of it has run on a real phone, tablet, TV or PC yet:
-"What was tested", at the end, says what has.
+the Cast receiver and every app. Two betas ran on a Mac with a Google TV Streamer and a
+Samsung TV and found two problems, both fixed below; the rest was tried on test machines.
+"What was tested", at the end, says what has run where.
 
 - This release changes the server's database. Back up before updating: Settings › Backups ›
   Back up now, or `watchmymedia backup`. Going back to 3.1.1 afterwards needs that backup.
@@ -330,8 +331,8 @@ the Cast receiver and every app. None of it has run on a real phone, tablet, TV 
   Windows app are 3.2.0. The Mac and Windows apps of 3.1.1 offer the update under Check for
   updates.
 - The Android app (phone, tablet and Android TV), the iPhone and iPad app, the Apple TV app and
-  the Samsung and LG TV app are 3.2.0. The Cast receiver's change reaches TVs when it is next
-  deployed. Apps at 3.1.1 work with a 3.2.0 server as they did. Chapters need a 3.2.0 server
+  the Samsung and LG TV app are 3.2.0. The Cast receiver's changes have been live on
+  cast.watchmy.media since 15 December, so a Cast device has them at its next cast. Apps at 3.1.1 work with a 3.2.0 server as they did. Chapters need a 3.2.0 server
   and, outside the web app, a 3.2.0 app; signing in again on a new Android phone needs both at
   3.2.0. A 3.2.0 app works with older servers, without those.
 - What was tested. Each part's own tests, and each change seen running against test servers with
@@ -347,8 +348,14 @@ the Cast receiver and every app. None of it has run on a real phone, tablet, TV 
   user may read. The server's notifications went to a push service on the test machine, and Live
   TV's kept captions were compared line by line with the source's. The Apple playlists were
   played in Apple's player on a Mac, the only place English (Generated) has shown: no simulator
-  offers it. Not tried: a real phone, tablet, foldable, TV, Apple TV, Cast device, Google Home
-  or Nest Hub; a real browser push service, or how a browser shows the notification; Bixby on a
+  offers it. Two betas then ran on a Mac Studio, whose server played to a Google TV Streamer
+  and a Samsung QN90D. The first found a Samsung TV taking about half a minute to start with
+  Boost dialogue on, and lossless 5.1 stopping part way on the Streamer. With the second, the
+  same film started on the Samsung TV in about six seconds, in 4K with Boost dialogue and
+  Automatic, and an episode played from its file in about a second. The Streamer's fix hasn't
+  been played on it. Not tried: a real phone, tablet or foldable, an Apple TV, a Cast device,
+  Google Home or a Nest Hub; on the two TVs, anything new beyond starting plays; a real browser
+  push service, or how a browser shows the notification; Bixby on a
   Samsung TV; any LG TV; a pointer remote; a real move to a new Android phone; profiles, which
   simulators don't have; a real tuner's captions, a Spanish channel or NVIDIA's encoder; a real
   Plex server with the new pacing; the Windows service on a real PC, with a real NAS, a graphics
