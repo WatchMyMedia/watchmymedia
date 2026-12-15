@@ -204,6 +204,30 @@ func TestNextStepRules(t *testing.T) {
 		}
 	})
 
+	t.Run("what was sent before the first frame is not the link", func(t *testing.T) {
+		// A TV took the stream's start at once and never began playing it:
+		// the server's rate over the wait is the player's, not the link's.
+		in := beat(5, "buffering", 0, 0)
+		in.DeliveredBps = 6_800_000
+		s, _ := NextStep(start, in)
+		in = beat(10, "buffering", 0, 0)
+		in.DeliveredBps = 3_400_000
+		s, ch := NextStep(s, in)
+		if s.Estimate != 0 {
+			t.Fatalf("measured %s before the first frame", mbps(s.Estimate))
+		}
+		if ch == nil || ch.To != "720" || !strings.Contains(ch.Reason, "slow to start") {
+			t.Fatalf("got %+v, want one step for a slow start with nothing measured", ch)
+		}
+		// Once it plays, a short buffer and what arrives are the link again.
+		s, _ = NextStep(start, beat(2, "playing", 0, 1))
+		in = beat(7, "playing", 4, 0.5)
+		in.DeliveredBps = 3_400_000
+		if s, _ = NextStep(s, in); s.Estimate != 3_400_000 {
+			t.Fatalf("estimate %s after the first frame, want 3.4 Mbps", mbps(s.Estimate))
+		}
+	})
+
 	t.Run("a 6 Mbps 1080p file goes to 720p, not 1080p at 8", func(t *testing.T) {
 		s := start
 		s.Estimate = 5_000_000

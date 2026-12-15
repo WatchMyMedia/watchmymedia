@@ -3,7 +3,7 @@ import { PlaybackFailure, type PlayerUpdate } from '../../player'
 import { AVPlayPlayer, failureOf, readTracks, samsungDisplay, type AVPlayAPI, type SamsungWindow } from './avplay'
 
 /** `keyframeMs`: a seek lands on the next keyframe, as AVPlay's do in a file. */
-function fixture({ keyframeMs }: { keyframeMs?: number } = {}) {
+function fixture({ keyframeMs, stalledMs }: { keyframeMs?: number; stalledMs?: number } = {}) {
   let state: ReturnType<AVPlayAPI['getState']> = 'NONE'
   let prepared = () => {}
   let refused: (error: unknown) => void = () => {}
@@ -27,7 +27,7 @@ function fixture({ keyframeMs }: { keyframeMs?: number } = {}) {
     setListener: (next) => { listener = next },
   }
   const updates: PlayerUpdate[] = []
-  const player = new AVPlayPlayer(api, { timeoutMs: 1000 })
+  const player = new AVPlayPlayer(api, { timeoutMs: 1000, stalledMs })
   player.listen((update) => updates.push(update))
   return { api, updates, player, prepared: () => prepared(), refuse: (e: unknown) => refused(e), sought: () => sought(), listener: () => listener,
     live: (value: string) => { liveDuration = value }, at: (ms: number) => { time = ms } }
@@ -144,6 +144,63 @@ describe('AVPlay lifecycle', () => {
     expect(error).toBeInstanceOf(PlaybackFailure)
     expect((error as PlaybackFailure).failure).toEqual({ code: 'PLAYER_ERROR_NOT_SUPPORTED_FILE', kind: 'format' })
     expect(f.api.getState()).toBe('NONE')
+  })
+
+  it('fails a prepare that buffered and then never answered as a stream the TV won’t start, well before the timeout', async () => {
+    vi.useFakeTimers()
+    const f = fixture({ stalledMs: 300 })
+    const opening = f.player.open('https://fixture.example/media', { startMs: 30_000 }).catch((error: unknown) => error)
+    await flush()
+    f.listener().onbufferingstart(); f.listener().onbufferingcomplete()
+    await vi.advanceTimersByTimeAsync(299)
+    expect(f.api.close).not.toHaveBeenCalledAfter(f.api.prepareAsync as never)
+    await vi.advanceTimersByTimeAsync(1)
+    const error = await opening
+    expect(error).toBeInstanceOf(PlaybackFailure)
+    expect((error as PlaybackFailure).failure).toEqual({ code: 'PREPARE_STALLED', kind: 'format' })
+    expect(f.api.getState()).toBe('NONE')
+    expect(f.api.play).not.toHaveBeenCalled()
+  })
+
+  it('takes a prepare that answers soon after its buffering completed', async () => {
+    vi.useFakeTimers()
+    const f = fixture({ stalledMs: 300 })
+    const opening = f.player.open('https://fixture.example/media')
+    await flush()
+    f.listener().onbufferingstart(); f.listener().onbufferingcomplete()
+    await vi.advanceTimersByTimeAsync(200)
+    f.prepared(); await opening
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(f.api.play).toHaveBeenCalledOnce()
+    expect(f.api.getState()).toBe('PLAYING')
+  })
+
+  it('leaves a waiting prepare behind at once for a newer open, which then plays', async () => {
+    vi.useFakeTimers()
+    const f = fixture()
+    const first = f.player.open('https://fixture.example/copied')
+    await flush()
+    const second = f.player.open('https://fixture.example/converted')
+    await flush(); await flush(); await flush()
+    // No timer ran: the first prepare was left, the player closed and the second opened.
+    expect(f.api.open).toHaveBeenLastCalledWith('https://fixture.example/converted')
+    expect(f.api.prepareAsync).toHaveBeenCalledTimes(2)
+    await expect(first).resolves.toBeUndefined()
+    f.prepared(); await second
+    expect(f.api.play).toHaveBeenCalledOnce()
+  })
+
+  it('stops at once while a prepare waits, without playing it later', async () => {
+    vi.useFakeTimers()
+    const f = fixture()
+    const opening = f.player.open('https://fixture.example/media')
+    await flush()
+    await f.player.stop()
+    await expect(opening).resolves.toBeUndefined()
+    expect(f.api.getState()).toBe('NONE')
+    expect(f.updates.at(-1)).toEqual({ state: 'idle' })
+    f.prepared(); await flush()
+    expect(f.api.play).not.toHaveBeenCalled()
   })
 
   it('bounds a hung preparation and closes the native player', async () => {
