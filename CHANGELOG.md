@@ -295,6 +295,24 @@ the Cast receiver and every app. None of it has run on a real phone, tablet, TV 
 - On a Windows server, a play could end early, as if the file had finished, when the player
   asked for the playlist just as the server started converting again. A slow start on a busy
   machine was enough.
+- A film with lossless 5.1 sound (DTS-HD MA or TrueHD) stopped part way on Android TV and Google
+  TV, and on Android phones, with Boost dialogue off. The server sent its sound as FLAC in frames
+  of up to 82 KB in loud scenes; Android's FLAC decoder takes 32 KB, and the player gave up
+  after skipping them. The server now writes FLAC in frames that fit, converts a FLAC or ALAC
+  file of more than two channels the same way instead of copying it, and the Android app asks
+  its FLAC decoder for room for the largest frame. Should a sound decoder still fail, the
+  Android app asks again without that format, as it did for Dolby.
+- With Boost dialogue on, a play on a Samsung TV could take half a minute to start, and
+  Automatic then chose 480p for the next plays. The server sent the picture as it is in pieces
+  of up to 30 MB, which a Samsung TV's player loads and never starts. Every segment the server
+  sends, of a file, a converted play or Live TV, now comes in fragments of at most 4 MB or one
+  frame. Automatic no longer counts what was sent before the picture appears, and the Samsung
+  and LG app tries a converted stream 4 seconds after the TV's player has loaded without
+  starting, not 25.
+- The Samsung and LG TV app now tells the server the highest bitrate the TV's maker lists: 80
+  Mb/s on Samsung TVs, the least Samsung gives for any of its TVs from 2022 on, and 60 Mb/s on
+  LG TVs, so a remux above that is converted rather than sent as it is and stalling. The Cast receiver no longer asks for FLAC,
+  which Cast hardware buffers too little of, and gets E-AC-3 or AAC instead.
 
 **Known**
 

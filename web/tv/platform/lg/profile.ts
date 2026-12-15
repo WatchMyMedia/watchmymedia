@@ -18,6 +18,8 @@ import type { Profile } from '../../player/api'
  *   the server turns lossless and DTS sound into E-AC-3 5.1 rather than
  *   stereo. No DTS: some LG TVs take it only when a receiver does.
  * - HLS fMP4, which every remux and transcode is, played through hls.js.
+ * - Up to 60 Mb/s: LG's webOS 22 to 26 video specifications give 4K HEVC
+ *   a maximum of 60 Mb/s. A file above it is converted.
  * - HDR10 when the TV says it shows it (hdr10). Otherwise hdrTypes stays
  *   empty and the server tone-maps HDR to SDR. Never HDR10+.
  * - Text subtitles as WebVTT, drawn by the engine; image ones burned in.
@@ -31,7 +33,7 @@ export function lgProfile(options: { hdr10?: boolean } = {}): Profile {
     audioCodecs: ['aac', 'ac3', 'eac3'],
     maxWidth: 3840,
     maxHeight: 2160,
-    maxBitrate: 0,
+    maxBitrate: 60_000_000,
     maxAudioChannels: 6,
     hdr: hdr10,
     hdrTypes: hdr10 ? ['hdr10'] : [],

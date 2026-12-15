@@ -159,11 +159,14 @@ export function castProfile(ctx: framework.CastReceiverContext, level = 0): Prof
   }
   if (!videoCodecs.includes('h264')) videoCodecs.unshift('h264') // every Cast device decodes it
   // [name, type for canDisplayType, codecs for it, the codec as muxed in fMP4]
+  // No FLAC, though every Cast device decodes it: Google lists FLAC only for
+  // its speakers, and Chromium on Cast hardware gives FLAC sound a buffer of
+  // 2 MiB, less than one segment of 24-bit stereo FLAC (about 2.9 MB at ten
+  // seconds), which MSE then refuses. A lossless track comes as E-AC-3 or AAC.
   const audioTypes: [string, string, string, string][] = [
     ['aac', 'audio/mp4', 'mp4a.40.2', 'mp4a.40.2'],
     ['mp3', 'audio/mpeg', '', 'mp4a.40.34'],
     ['opus', 'audio/webm', 'opus', 'opus'],
-    ['flac', 'audio/mp4', 'flac', 'flac'],
     ['ac3', 'audio/mp4', 'ac-3', 'ac-3'],
     ['eac3', 'audio/mp4', 'ec-3', 'ec-3'],
   ]

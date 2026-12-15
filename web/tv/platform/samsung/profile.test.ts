@@ -12,7 +12,7 @@ describe('the Samsung profile', () => {
     expect(p.videoCodecs?.some((c) => c.startsWith('dovi'))).toBe(false)
     expect(p.audioCodecs).toEqual(['aac', 'ac3', 'eac3'])
     expect(p.maxAudioChannels).toBe(6)
-    expect(p).toMatchObject({ maxWidth: 3840, maxHeight: 2160, maxBitrate: 0, subtitleFormats: ['webvtt'] })
+    expect(p).toMatchObject({ maxWidth: 3840, maxHeight: 2160, maxBitrate: 80_000_000, subtitleFormats: ['webvtt'] })
     expect(p.selectsAudioTrack).toBeUndefined()
   })
 
@@ -23,7 +23,7 @@ describe('the Samsung profile', () => {
 
   it('caps the profile at a picked step and leaves Automatic uncapped', () => {
     expect(applyQuality(samsungProfile(), qualityById('720', 32))).toMatchObject({ maxWidth: 1280, maxHeight: 720, maxBitrate: 4_000_000 })
-    expect(applyQuality(samsungProfile(), qualityById('auto', 32))).toMatchObject({ maxWidth: 3840, maxHeight: 2160, maxBitrate: 0 })
+    expect(applyQuality(samsungProfile(), qualityById('auto', 32))).toMatchObject({ maxWidth: 3840, maxHeight: 2160, maxBitrate: 80_000_000 })
   })
 
   it('falls back to stereo H.264 and AAC in MP4', () => {

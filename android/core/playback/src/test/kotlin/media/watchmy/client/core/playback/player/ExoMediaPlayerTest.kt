@@ -48,6 +48,25 @@ class ExoMediaPlayerTest {
     }
 
     @Test
+    fun `a failure after the audio decoder's own errors is put down to it`() {
+        // Media3 1.12 skipped FLAC frames larger than the decoder's input, then failed in its audio sink.
+        val unexpected = failureOf(ExoPlaybackException.createForUnexpected(IllegalArgumentException()))
+        assertEquals(PlayerFailure.Kind.Other, unexpected.kind)
+        val blamed = blameAudioCodec(unexpected, MimeTypes.AUDIO_FLAC)
+        assertEquals(PlayerFailure.Kind.Decoder, blamed.kind)
+        assertEquals(MimeTypes.AUDIO_FLAC, blamed.audioMimeType)
+        assertEquals(unexpected.detail, blamed.detail)
+
+        assertEquals("No codec errors this load", unexpected, blameAudioCodec(unexpected, null))
+        val http = PlayerFailure(PlayerFailure.Kind.Http, "404", 404)
+        assertEquals("A failure of its own kind stays", http, blameAudioCodec(http, MimeTypes.AUDIO_FLAC))
+        val eac3 = failureOf(renderer(Format.Builder().setSampleMimeType(MimeTypes.AUDIO_E_AC3).build(), PlaybackException.ERROR_CODE_DECODING_FAILED))
+        assertEquals("One that names its format keeps it", MimeTypes.AUDIO_E_AC3, blameAudioCodec(eac3, MimeTypes.AUDIO_FLAC).audioMimeType)
+        val hevc = failureOf(renderer(Format.Builder().setSampleMimeType(MimeTypes.VIDEO_H265).build(), PlaybackException.ERROR_CODE_DECODING_FAILED))
+        assertEquals("A video decoder's failure stays the video's", hevc, blameAudioCodec(hevc, MimeTypes.AUDIO_FLAC))
+    }
+
+    @Test
     fun `a video decoder's failure names the video and no audio`() {
         val hevc = Format.Builder().setSampleMimeType(MimeTypes.VIDEO_H265).setWidth(3840).setHeight(2160).build()
         val failure = failureOf(renderer(hevc, PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED))

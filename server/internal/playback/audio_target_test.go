@@ -140,7 +140,7 @@ func TestAudioEncodeArgs(t *testing.T) {
 		args  string
 		codec string
 	}{
-		{AudioPlan{Codec: "flac", Channels: 8}, "-c:a flac -ac 8", "fLaC"},
+		{AudioPlan{Codec: "flac", Channels: 8}, "-c:a flac -frame_size:a 1152 -ac 8", "fLaC"},
 		{AudioPlan{Codec: "eac3", Channels: 6, Bitrate: 640_000}, "-c:a eac3 -b:a 640k -ac 6", "ec-3"},
 		{AudioPlan{Codec: "ac3", Channels: 6, Bitrate: 640_000}, "-c:a ac3 -b:a 640k -ac 6", "ac-3"},
 		{AudioPlan{Codec: "aac", Channels: 6, Bitrate: 384_000}, "-c:a aac -b:a 384k -ac 6", "mp4a.40.2"},
@@ -182,9 +182,9 @@ func TestVODAudioEncodeArgs(t *testing.T) {
 		{"converted video", AudioPlan{Codec: "eac3", Channels: 6, sourceRate: 48_000}, 30_000, false,
 			"-af aresample=48000,atrim=start_pts=1446912 -c:a eac3 -b:a 640k -ac 6"},
 		{"FLAC", AudioPlan{Codec: "flac", Channels: 8, sourceRate: 48_000}, 30_000, false,
-			"-af aresample=48000,atrim=start_pts=1446912 -c:a flac -frame_size:a 4608 -ac 8"},
+			"-af aresample=48000,atrim=start_pts=1446912 -c:a flac -frame_size:a 1152 -ac 8"},
 		{"FLAC at 96 kHz", AudioPlan{Codec: "flac", Channels: 2, sourceRate: 96_000}, 6_000, true,
-			"-af aresample=96000,atrim=start_pts=581632 -c:a flac -frame_size:a 8192 -ac 2"},
+			"-af aresample=96000,atrim=start_pts=576000 -c:a flac -frame_size:a 4608 -ac 2"},
 		// The encoders' own rates: 96 kHz becomes 48 kHz for E-AC-3.
 		{"a rate the encoder does not take", AudioPlan{Codec: "eac3", Channels: 6, sourceRate: 96_000}, 6_000, true,
 			"-af aresample=48000,atrim=start_pts=288768 -c:a eac3 -b:a 640k -ac 6"},
@@ -206,9 +206,16 @@ func TestVODAudioEncodeArgs(t *testing.T) {
 	if got, want := vodAudioEncodeArgs(plan, 6_000, true)[1], chain+",aresample=48000,atrim=start_pts=288768"; got != want {
 		t.Errorf("with effects: -af %q, want %q", got, want)
 	}
-	for _, c := range []struct{ rate, want int }{{48_000, 4608}, {44_100, 4608}, {96_000, 8192}, {192_000, 16384}, {32_000, 2304}, {8_000, 576}} {
-		if got := flacBlockSize(c.rate); got != c.want {
-			t.Errorf("FLAC's frame at %d Hz = %d, want %d", c.rate, got, c.want)
+	for _, c := range []struct{ rate, channels, want int }{
+		{48_000, 2, 4608}, {44_100, 2, 4608}, {96_000, 2, 4608}, {192_000, 2, 4608}, {32_000, 2, 2304}, {8_000, 2, 576},
+		{48_000, 1, 4608}, {48_000, 6, 1152}, {48_000, 8, 1152}, {96_000, 6, 1152}, {44_100, 6, 1152}, {0, 0, 192},
+	} {
+		got := flacBlockSize(c.rate, c.channels)
+		if got != c.want {
+			t.Errorf("FLAC's frame at %d Hz, %d channels = %d, want %d", c.rate, c.channels, got, c.want)
+		}
+		if got*max(c.channels, 1)*3 > audioFrameMaxBytes {
+			t.Errorf("FLAC's frame at %d Hz, %d channels: %d samples may not fit 32 KiB", c.rate, c.channels, got)
 		}
 	}
 }

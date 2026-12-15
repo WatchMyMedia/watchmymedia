@@ -713,7 +713,7 @@ func (m *Sessions) Media(ctx context.Context, owner Owner, id, name string) (io.
 		return playlistReader{bytes.NewReader(liveMaster(output.view, output.sourceInfo, output.captions))}, nil
 	}
 	dir := filepath.Join(m.opts.Dir, output.view.ID)
-	f, err := playback.OpenShared(filepath.Join(dir, name))
+	f, _, err := playback.OpenSegment(filepath.Join(dir, name))
 	if err != nil {
 		return nil, err
 	}
@@ -723,7 +723,7 @@ func (m *Sessions) Media(ctx context.Context, owner Owner, id, name string) (io.
 		s.changeRead = true
 		close(s.read)
 	}
-	return &segmentReader{File: f, closed: func() {
+	return &segmentReader{ReadSeekCloser: f, closed: func() {
 		m.mu.Lock()
 		ended := !output.endedAt.IsZero()
 		m.mu.Unlock()
@@ -740,7 +740,7 @@ type playlistReader struct{ *bytes.Reader }
 func (playlistReader) Close() error { return nil }
 
 type segmentReader struct {
-	*os.File
+	io.ReadSeekCloser
 	closed func()
 	once   sync.Once
 	err    error
@@ -748,7 +748,7 @@ type segmentReader struct {
 
 func (r *segmentReader) Close() error {
 	r.once.Do(func() {
-		r.err = r.File.Close()
+		r.err = r.ReadSeekCloser.Close()
 		r.closed()
 	})
 	return r.err

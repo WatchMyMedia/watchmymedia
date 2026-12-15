@@ -196,9 +196,11 @@ func audioArgs(plan AudioPlan, chain string, flacFrame int) []string {
 		// Sample format and depth follow the source: TrueHD and DTS-HD MA
 		// decode to 24-bit s32, which FLAC keeps, downmixed or not.
 		a = append(a, "-c:a", "flac")
-		if flacFrame > 0 {
-			a = append(a, "-frame_size:a", strconv.Itoa(flacFrame))
+		if flacFrame <= 0 {
+			// The source's rate isn't known: still a frame that fits.
+			flacFrame = flacBlockSize(48_000, plan.Channels)
 		}
+		a = append(a, "-frame_size:a", strconv.Itoa(flacFrame))
 	case "eac3", "ac3":
 		a = append(a, "-c:a", plan.Codec, "-b:a", strconv.FormatInt(dolbyBitrate/1000, 10)+"k")
 	default:
@@ -281,7 +283,7 @@ func (p AudioPlan) frames() (rate, frame int64, ok bool) {
 	case "eac3", "ac3":
 		return int64(r), 1536, true
 	case "flac":
-		return int64(r), int64(flacBlockSize(r)), true
+		return int64(r), int64(flacBlockSize(r, p.Channels)), true
 	}
 	return int64(r), 1024, true // AAC
 }
@@ -324,13 +326,17 @@ func encoderRate(codec string, source int) int {
 	return best
 }
 
-// flacBlockSize is the frame size ffmpeg's FLAC encoder picks for a sample
-// rate at its default compression level: the largest standard block of at
-// most 105 ms.
-func flacBlockSize(rate int) int {
+// flacBlockSize is the frame size a converted FLAC track is encoded at: the
+// largest standard block of at most 105 ms (ffmpeg's own choice) whose
+// samples, as 24-bit and uncompressed, are within audioFrameMaxBytes
+// (limits.go) for that many channels. FLAC never stores a frame larger than
+// its samples uncompressed, so no frame of the track is larger. For 5.1 at
+// 48 kHz that is 1152 samples; for stereo, ffmpeg's 4608.
+func flacBlockSize(rate, channels int) int {
+	channels = max(channels, 1)
 	size := 192
 	for _, b := range []int{576, 1152, 2304, 4608, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768} {
-		if b <= rate*105/1000 && b > size {
+		if b <= rate*105/1000 && b*channels*3 <= audioFrameMaxBytes && b > size {
 			size = b
 		}
 	}

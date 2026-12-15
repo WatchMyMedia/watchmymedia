@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.annotation.OptIn
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioOutputProvider
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.AudioTrackAudioOutputProvider
@@ -19,7 +18,7 @@ import androidx.media3.exoplayer.audio.ForwardingAudioOutputProvider
  * never sends audio that only passthrough could play.
  */
 @OptIn(UnstableApi::class)
-internal class PcmOnlyRenderersFactory(context: Context) : DefaultRenderersFactory(context) {
+internal class PcmOnlyRenderersFactory(context: Context) : PlayerRenderersFactory(context) {
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
         DefaultAudioSink.Builder(context)
             .setEnableFloatOutput(enableFloatOutput)

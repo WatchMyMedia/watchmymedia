@@ -15,6 +15,9 @@ import type { Profile } from '../../player/api'
  * - AAC, AC-3 and E-AC-3, up to 5.1. A track the TV can't take is converted
  *   by the server to E-AC-3 or AC-3 where these are listed, else AAC.
  * - HLS fMP4, which every remux and transcode is.
+ * - Up to 80 Mb/s: the lowest of the HEVC 4K figures (80 to 100 Mb/s by
+ *   model group) in Samsung's 2022 to 2026 video specifications, which say
+ *   media above a TV's figure can stall. A file above it is converted.
  * - HDR10 when the caller says the TV shows it (hdr10: the screens ask
  *   avinfo, tizen.ts tvTakesHdr10). The QN90D played an HDR10 HEVC
  *   file directly in HDR on 2026-11-20. Otherwise hdrTypes stays empty and
@@ -32,7 +35,7 @@ export function samsungProfile(options: { hdr10?: boolean } = {}): Profile {
     audioCodecs: ['aac', 'ac3', 'eac3'],
     maxWidth: 3840,
     maxHeight: 2160,
-    maxBitrate: 0,
+    maxBitrate: 80_000_000,
     maxAudioChannels: 6,
     hdr: hdr10,
     hdrTypes: hdr10 ? ['hdr10'] : [],

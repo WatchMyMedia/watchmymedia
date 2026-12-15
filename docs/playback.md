@@ -26,6 +26,14 @@ surround where the device lists it; otherwise AAC, 192 kbps for stereo and 64 kb
 channel above, stereo when the quality pick is under 4 Mbps. PCM is copied only in
 direct play of Matroska. A device that passes Dolby through but takes fewer channels of PCM (a
 soundbar over ARC, a Cast TV) says so with `maxPcmChannels`, so it gets E-AC-3 5.1.
+The Cast receiver doesn't ask for FLAC: Cast hardware gives FLAC sound too small a buffer.
+
+FLAC is written in frames of at most 31 KiB, so Android's own FLAC decoder, which takes
+32 KiB, can read every one: 4608 samples for stereo, 1152 for 5.1 and above. A FLAC or ALAC
+file of more than two channels isn't copied as it is; its sound is written again as FLAC in
+those frames, since its own can be larger. Every segment the server sends, of a file, a
+converted play or Live TV, keeps its fragments to 4 MB or one video frame, a second or less
+each, so a TV's player and a browser's buffer take them whole.
 
 ### Boost dialogue and Reduce loud sounds
 
