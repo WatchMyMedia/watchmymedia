@@ -198,7 +198,7 @@ func softwareFFmpeg(t *testing.T) (bin, runs string) {
 case "$*" in
 *-version*) echo "ffmpeg version test" ;;
 *-encoders*) printf ' V..... libx264              x264\n' ;;
-*-progress*) echo run >> "` + runs + `"; printf 'frame=12\nprogress=continue\n'; sleep 2; printf 'frame=240\nprogress=end\n' ;;
+*-progress*) echo run >> "` + runs + `"; printf 'frame=120\nprogress=continue\n'; sleep 2; printf 'frame=240\nprogress=end\n' ;;
 *matroska*) for a in "$@"; do last="$a"; done; echo input > "$last" ;;
 esac
 exit 0
@@ -322,8 +322,10 @@ func TestProcessorTestSetsTheLimitWhenIdle(t *testing.T) {
 	eventuallyWithin(t, turn, "the processor's test did not set the limit", func() bool { return m.Limit() != defaultConversions })
 	m.detectWG.Wait()
 	c := m.currentCaps()
-	// 228 frames in a little over two seconds.
-	if c.speed1080 <= 0 || c.speed1080 > 114 || m.Limit() != ConversionsForSoftwareSpeed(c.speed1080) || countRuns(t, runs) != 1 {
+	// 120 frames in about two seconds, about 60 fps; counting the frames
+	// before the first report would give about 120. A busy machine that
+	// reads the first report late shortens the two seconds a little.
+	if c.speed1080 <= 0 || c.speed1080 > 90 || m.Limit() != ConversionsForSoftwareSpeed(c.speed1080) || countRuns(t, runs) != 1 {
 		t.Fatalf("speed %v, limit %d, %d tests", c.speed1080, m.Limit(), countRuns(t, runs))
 	}
 	if last := c.Diagnostics[len(c.Diagnostics)-1]; last.Stage != "1080p-pipeline" || !last.OK || last.FPS != c.speed1080 {
