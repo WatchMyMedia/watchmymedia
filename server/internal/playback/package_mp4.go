@@ -31,9 +31,11 @@ type mp4ChunkRun struct {
 
 // mp4Table is one track's sample tables.
 type mp4Table struct {
-	id        uint32
-	stream    int    // ffmpeg's index for the track: its place among the traks
-	handler   string // vide, soun
+	id      uint32
+	stream  int    // ffmpeg's index for the track: its place among the traks
+	handler string // vide, soun
+	// entry is the first sample description's type: avc1, mp4a, ac-3…
+	entry     string
 	timescale uint32
 	count     int
 	sizes     []uint32 // nil when every sample is size bytes
@@ -190,6 +192,9 @@ func readTrak(b []byte, trak mp4Box, movieScale uint32) (*mp4Table, error) {
 			return nil, 0, false
 		}
 		return body, n, true
+	}
+	if body, n, ok := full("stsd", 0); ok && n > 0 && len(body) >= 16 {
+		t.entry = string(body[12:16])
 	}
 	// stsz: one size, or one a sample.
 	body, n, ok := full("stsz", 0)
@@ -452,6 +457,12 @@ func (t *mp4Table) firstAt(dts int64) int {
 }
 
 // mp4Reader is an MP4's copied picture and sound, for the packager.
+// mp4Codecs are the codecs the packager copies, by sample description.
+var mp4Codecs = map[string]string{
+	"avc1": "h264", "avc3": "h264", "hvc1": "hevc", "hev1": "hevc", "dvh1": "hevc", "dvhe": "hevc",
+	"mp4a": "aac", "ac-3": "ac3", "ec-3": "eac3",
+}
+
 type mp4Reader struct {
 	v, a *mp4Table
 	keys []int64
@@ -459,7 +470,7 @@ type mp4Reader struct {
 
 // openMP4Reader reads the file's tables: its first video track, and the
 // sound track that is ffmpeg's stream audio.
-func openMP4Reader(path string, audio int) (*mp4Reader, error) {
+func openMP4Reader(path string, audio int, videoCodec, audioCodec string) (*mp4Reader, error) {
 	f, err := OpenShared(path)
 	if err != nil {
 		return nil, err
@@ -484,6 +495,9 @@ func openMP4Reader(path string, audio int) (*mp4Reader, error) {
 	}
 	if r.v == nil || r.a == nil {
 		return nil, fmt.Errorf("mp4: no video track, or stream %d is not sound", audio)
+	}
+	if mp4Codecs[r.v.entry] != videoCodec || mp4Codecs[r.a.entry] != audioCodec {
+		return nil, fmt.Errorf("mp4: tracks of %s and %s, not %s and %s", r.v.entry, r.a.entry, videoCodec, audioCodec)
 	}
 	for _, t := range []*mp4Table{r.v, r.a} {
 		for _, run := range t.ctts {
@@ -523,16 +537,38 @@ func (r *mp4Reader) video(a, b int) ([]pkgSample, error) {
 	return r.v.samples(from, to), nil
 }
 
-func (r *mp4Reader) audio(from, to *pkgTime) ([]pkgSample, error) {
-	scale := int64(r.a.timescale)
-	first, last := 0, r.a.count
-	if from != nil {
-		first = r.a.firstAt(ceilDiv(from.v*scale, from.scale))
+// fragments: a fragment a sync sample, with the sound whose decode time
+// is from its first sample's to the next one's, in real time.
+func (r *mp4Reader) fragments(a, b int) ([]pkgFragment, error) {
+	vs, as := int64(r.v.timescale), int64(r.a.timescale)
+	// soundAt is the first sound sample decoded at or after video time v.
+	soundAt := func(v int64) int { return r.a.firstAt(ceilDiv(v*as, vs)) }
+	var out []pkgFragment
+	for key := a; key < b; key++ {
+		video, err := r.video(key, key+1)
+		if err != nil {
+			return nil, err
+		}
+		if len(video) == 0 {
+			continue
+		}
+		first, last := 0, r.a.count
+		if key > 0 {
+			first = soundAt(video[0].dts)
+		}
+		if key+1 < len(r.keys) {
+			next, err := r.video(key+1, key+2)
+			if err != nil {
+				return nil, err
+			}
+			if len(next) == 0 {
+				return nil, fmt.Errorf("keyframe %d has no samples", key+1)
+			}
+			last = soundAt(next[0].dts)
+		}
+		out = append(out, pkgFragment{seq: uint32(key + 1), video: video, audio: r.a.samples(first, last)}) //nolint:gosec // G115: keyframes are thousands
 	}
-	if to != nil {
-		last = r.a.firstAt(ceilDiv(to.v*scale, to.scale))
-	}
-	return r.a.samples(first, last), nil
+	return out, nil
 }
 
 // samples returns samples from up to to.

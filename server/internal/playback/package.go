@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"watchmymedia/server/internal/ffexec"
@@ -23,8 +24,9 @@ import (
 // ffmpeg run, no pieces on disk and no joins between runs, and its
 // segments go from the file to the connection with sendfile.
 //
-// It packages plays whose picture and sound are both copied, from MP4, MOV
-// and M4V files it can read. Anything else is left to ffmpeg's runs.
+// It packages plays whose picture (H.264 or HEVC) and sound (AAC, AC-3 or
+// E-AC-3) are both copied, from MP4, MOV, M4V and Matroska files it can
+// read. Anything else is left to ffmpeg's runs.
 
 // pkgSample is one sample of a source's track: decode time and duration in
 // the track's own timescale, composition offset, size, and where its bytes
@@ -36,24 +38,25 @@ type pkgSample struct {
 	sync          bool
 }
 
-// pkgTime is a decode time in a timescale.
-type pkgTime struct {
-	v, scale int64
-}
-
 // pkgReader is a source file's copied tracks.
 type pkgReader interface {
 	// scales are the video and sound tracks' timescales.
 	scales() (video, audio int64)
-	// keyframes are the presentation times of the video's sync samples,
-	// in microseconds.
+	// keyframes are the presentation times, in microseconds, of the
+	// video's sync samples a segment can start at.
 	keyframes() []int64
-	// video returns the video samples from sync sample a up to sync
-	// sample b, the end when b is len(keyframes()).
-	video(a, b int) ([]pkgSample, error)
-	// audio returns the sound's samples decoded from from up to to; nil
-	// bounds are the start and the end.
-	audio(from, to *pkgTime) ([]pkgSample, error)
+	// fragments returns the fragments from keyframe a up to keyframe b,
+	// the end when b is len(keyframes()): one a sync sample, each with
+	// the sound decoded from its first video sample to the next
+	// fragment's (from the start of the file for the first, to the end for
+	// the last).
+	fragments(a, b int) ([]pkgFragment, error)
+}
+
+// pkgFragment is a fragment's samples, and its sequence number.
+type pkgFragment struct {
+	seq          uint32
+	video, audio []pkgSample
 }
 
 // packager serves a VOD session's segments from its source file.
@@ -88,11 +91,16 @@ func newPackager(spec Spec, bounds []int64) (*packager, error) {
 	case spec.sharedKey != "" || spec.SharedOutput:
 		return nil, errors.New("the play shares its output")
 	}
+	if !slices.Contains([]string{"h264", "hevc"}, spec.Video.Codec) || !slices.Contains([]string{"aac", "ac3", "eac3"}, spec.Audio.Codec) {
+		return nil, fmt.Errorf("the packager doesn't copy %s with %s", spec.Video.Codec, spec.Audio.Codec)
+	}
 	var r pkgReader
 	var err error
 	switch strings.ToLower(filepath.Ext(spec.Path)) {
 	case ".mp4", ".m4v", ".mov":
-		r, err = openMP4Reader(spec.Path, spec.Audio.Index)
+		r, err = openMP4Reader(spec.Path, spec.Audio.Index, spec.Video.Codec, spec.Audio.Codec)
+	case ".mkv":
+		r, err = openMKVReader(spec.Path, spec.Audio.Index, spec.Video.Codec, spec.Audio.Codec)
 	default:
 		return nil, errors.New("the packager doesn't read " + filepath.Ext(spec.Path) + " files")
 	}
@@ -178,40 +186,20 @@ func (p *packager) segment(k int, in fmp4Init) (segLayout, error) {
 	if k < 0 || k+1 >= len(p.bound) {
 		return nil, os.ErrNotExist
 	}
-	keys := len(p.r.keyframes())
-	vs, _ := p.r.scales()
+	frags, err := p.r.fragments(p.bound[k], p.bound[k+1])
+	if err != nil {
+		return nil, err
+	}
 	var l segLayout
-	for key := p.bound[k]; key < p.bound[k+1]; key++ {
-		video, err := p.r.video(key, key+1)
-		if err != nil {
-			return nil, err
-		}
-		if len(video) == 0 {
+	for _, f := range frags {
+		if len(f.video) == 0 {
 			continue
 		}
-		var from, to *pkgTime
-		if key > 0 {
-			from = &pkgTime{video[0].dts, vs}
+		parts := []fragPart{p.part(p.video, f.video, true)}
+		if len(f.audio) > 0 {
+			parts = append(parts, p.part(p.audio, f.audio, false))
 		}
-		if key+1 < keys {
-			next, err := p.r.video(key+1, key+2)
-			if err != nil {
-				return nil, err
-			}
-			if len(next) == 0 {
-				return nil, fmt.Errorf("keyframe %d has no samples", key+1)
-			}
-			to = &pkgTime{next[0].dts, vs}
-		}
-		audio, err := p.r.audio(from, to)
-		if err != nil {
-			return nil, err
-		}
-		parts := []fragPart{p.part(p.video, video, true)}
-		if len(audio) > 0 {
-			parts = append(parts, p.part(p.audio, audio, false))
-		}
-		l = append(l, writeFragment(mfhd(uint32(key+1)), parts)...) //nolint:gosec // G115: keyframes are thousands
+		l = append(l, writeFragment(mfhd(f.seq), parts)...)
 	}
 	return l.fit(in, fragmentMaxBytes, fragmentEvery), nil
 }

@@ -30,7 +30,7 @@ type servedSample struct {
 }
 
 func (s servedSample) String() string {
-	return fmt.Sprintf("track %d seg %d dts %d dur %d cto %d sync %v size %d", s.track, s.segment, s.dts, s.dur, s.cto, s.sync, s.size)
+	return fmt.Sprintf("track %d seg %d frag %d dts %d dur %d cto %d sync %v size %d", s.track, s.segment, s.fragment, s.dts, s.dur, s.cto, s.sync, s.size)
 }
 
 // servedSamples reads every sample of the segments, by track.
@@ -141,30 +141,42 @@ func playAll(t *testing.T, m *Manager, spec Spec) (*Session, []byte, [][]byte) {
 func TestPackagedPlaysMatchFFmpeg(t *testing.T) {
 	t.Parallel()
 	ffmpeg := needFFmpeg(t)
+	hevc := []string{"-c:v", "libx265", "-x265-params", "log-level=error", "-tag:v", "hvc1"}
+	// Lossless frames of noise: fragments over fragmentMaxBytes, cut for
+	// Samsung's player.
+	// No scene cuts: ffmpeg's parser would make keyframes of the I-frames
+	// they add, which a Matroska file's blocks don't mark.
+	large := []string{"-qp", "0", "-x264-params", "scenecut=0", "-vf", "noise=alls=90:allf=t"}
 	for _, c := range []struct {
-		name, file, audio string
-		extra             []string
-		codecs            string
+		name, file, video, audio string
+		extra                    []string
+		codecs                   string
 		// separate asks for the picture and the sound apart, as Cast does.
 		separate bool
 	}{
-		{"mp4 aac", "src.mp4", "aac", nil, "avc1.640015,mp4a.40.2", false},
-		{"mp4 ac3", "src.mp4", "ac3", nil, "avc1.640015,ac-3", false},
+		{"mp4 aac", "src.mp4", "h264", "aac", nil, "avc1.640015,mp4a.40.2", false},
+		{"mp4 ac3", "src.mp4", "h264", "ac3", nil, "avc1.640015,ac-3", false},
+		{"mp4 eac3", "src.mp4", "h264", "eac3", nil, "avc1.640015,ec-3", false},
 		// 24000/1001 fps in 1/600 s: frames of 25 and 26 ticks.
-		{"mov 600", "src.mov", "aac", []string{"-video_track_timescale", "600"}, "avc1.640015,mp4a.40.2", false},
-		{"m4v faststart", "src.m4v", "aac", []string{"-movflags", "+faststart"}, "avc1.640015,mp4a.40.2", false},
-		// Fragments over fragmentMaxBytes, cut for Samsung's player.
-		{"mp4 large fragments", "src.mp4", "aac", []string{"-c:v", "mpeg4", "-q:v", "1", "-vf", "noise=alls=90:allf=t"}, "mp4v.20.9,mp4a.40.2", false},
+		{"mov 600", "src.mov", "h264", "aac", []string{"-video_track_timescale", "600"}, "avc1.640015,mp4a.40.2", false},
+		{"m4v faststart", "src.m4v", "h264", "aac", []string{"-movflags", "+faststart"}, "avc1.640015,mp4a.40.2", false},
+		{"mp4 large fragments", "src.mp4", "h264", "aac", large, "avc1.f4000d,mp4a.40.2", false},
 		// x265's open GOPs: frames after a keyframe shown before it.
-		{"mp4 hevc", "src.mp4", "ac3", []string{"-c:v", "libx265", "-x265-params", "log-level=error", "-tag:v", "hvc1"}, "hvc1.1.6.L60.B0,ac-3", false},
-		{"mp4 cast", "src.mp4", "aac", nil, "avc1.640015,mp4a.40.2", true},
+		{"mp4 hevc", "src.mp4", "hevc", "ac3", hevc, "hvc1.1.6.L60.B0,ac-3", false},
+		{"mp4 cast", "src.mp4", "h264", "aac", nil, "avc1.640015,mp4a.40.2", true},
+		{"mkv aac", "src.mkv", "h264", "aac", nil, "avc1.640015,mp4a.40.2", false},
+		{"mkv ac3", "src.mkv", "h264", "ac3", nil, "avc1.640015,ac-3", false},
+		{"mkv eac3", "src.mkv", "h264", "eac3", nil, "avc1.640015,ec-3", false},
+		{"mkv large fragments", "src.mkv", "h264", "aac", large, "avc1.f4000d,mp4a.40.2", false},
+		{"mkv hevc", "src.mkv", "hevc", "ac3", hevc[:4], "hvc1.1.6.L60.B0,ac-3", false},
+		{"mkv cast", "src.mkv", "h264", "aac", nil, "avc1.640015,mp4a.40.2", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			src := h264Sample(t, ffmpeg, c.file, 20, "0,4,7.5,13,16", c.audio, c.extra...)
 			keys := fileKeyframes(t, ffmpeg, src)
 			spec := Spec{FileID: 1, PlayID: "p1", UserID: 1, Path: src, Mode: ModeRemux, BurnIn: -1,
-				Video: VideoPlan{Codec: "h264", Copy: true, Width: 320, Height: 180}, Audio: AudioPlan{Index: 1, Copy: true},
+				Video: VideoPlan{Codec: c.video, Copy: true, Width: 320, Height: 180}, Audio: AudioPlan{Index: 1, Codec: c.audio, Copy: true},
 				VOD: &VODOptions{DurationMs: 20000, Keyframes: keys, FrameRate: 24, VideoRange: "SDR", Bandwidth: 2_000_000, Codecs: c.codecs, SeparateAudio: c.separate}}
 			ffm := testManager(t, ffmpeg, "software")
 			ffm.noPackager = true
@@ -180,14 +192,30 @@ func TestPackagedPlaysMatchFFmpeg(t *testing.T) {
 				t.Error("the init segments differ")
 			}
 			served := servedSamples(t, got)
-			compareServed(t, servedSamples(t, want), served)
+			// A Matroska file's times are whole milliseconds, which ffmpeg
+			// turns into its own a tick of them apart from the packager's
+			// at a fragment's start (the sound's within the rounding): see
+			// mkvReader.
+			mkv := filepath.Ext(src) == ".mkv"
+			frame := map[string]int64{"aac": 1024, "ac3": 1536, "eac3": 1536}[c.audio]
+			var fuzz map[uint32]int64
+			if mkv {
+				fuzz = msTicks(t, gotInit)
+				checkSoundGrid(t, gotInit, served, frame)
+			}
+			compareServed(t, servedSamples(t, want), served, fuzz)
 			checkPresentation(t, ffmpeg, src, gotInit, served)
 			if c.separate {
-				wantSound := soundSegments(t, ffm, spec)
-				gotSound := soundSegments(t, testManager(t, ffmpeg, "software"), spec)
-				compareServed(t, servedSamples(t, wantSound), servedSamples(t, gotSound))
+				_, wantSound := soundSegments(t, ffm, spec)
+				soundInit, gotSound := soundSegments(t, testManager(t, ffmpeg, "software"), spec)
+				served := servedSamples(t, gotSound)
+				if mkv {
+					fuzz = msTicks(t, soundInit)
+					checkSoundGrid(t, soundInit, served, frame)
+				}
+				compareServed(t, servedSamples(t, wantSound), served, fuzz)
 			}
-			if c.name == "mp4 large fragments" && !hasCut(t, got) {
+			if strings.HasSuffix(c.name, "large fragments") && !hasCut(t, got) {
 				t.Error("no fragment was cut: the sample is too small for the test")
 			}
 			left, _ := filepath.Glob(filepath.Join(s.Dir, "*.m4s"))
@@ -203,8 +231,10 @@ func TestPackagedPlaysMatchFFmpeg(t *testing.T) {
 // muxer writes that sample with its track's first offset, whatever the
 // file says, which moves a keyframe that follows its leading frames (an
 // open GOP, or B-frames after it) onto one of theirs. The packager keeps
-// the file's offset, which checkPresentation holds it to.
-func compareServed(t *testing.T, want, got map[uint32][]servedSample) {
+// the file's offset, which checkPresentation holds it to. fuzz is how many
+// ticks of each track a decode time, duration or presentation time may
+// be from ffmpeg's.
+func compareServed(t *testing.T, want, got map[uint32][]servedSample, fuzz map[uint32]int64) {
 	t.Helper()
 	if len(got) != len(want) {
 		t.Fatalf("%d tracks, want %d", len(got), len(want))
@@ -219,6 +249,15 @@ func compareServed(t *testing.T, want, got map[uint32][]servedSample) {
 			a, b := g[i], w[i]
 			if i == 0 || b.fragment != w[i-1].fragment || b.segment != w[i-1].segment {
 				a.cto = b.cto
+			}
+			if f := fuzz[id]; abs64(a.dts-b.dts) <= f && abs64(int64(a.dur)-int64(b.dur)) <= 2*f &&
+				abs64(a.dts+int64(a.cto)-b.dts-int64(b.cto)) <= f {
+				a.dts, a.dur, a.cto = b.dts, b.dur, b.cto
+				// A sample that close to where a fragment is cut may
+				// fall on either side of it.
+				if abs64(int64(a.fragment)-int64(b.fragment)) == 1 {
+					a.fragment = b.fragment
+				}
 			}
 			if a != b {
 				if bad++; bad <= 5 {
@@ -278,14 +317,18 @@ func checkPresentation(t *testing.T, ffmpeg, src string, init []byte, served map
 }
 
 // soundSegments plays the file through a session of m and returns the
-// sound of every segment, asked for apart.
-func soundSegments(t *testing.T, m *Manager, spec Spec) [][]byte {
+// sound's init segment, and the sound of every segment, asked for apart.
+func soundSegments(t *testing.T, m *Manager, spec Spec) ([]byte, [][]byte) {
 	t.Helper()
 	s, err := m.Start(context.Background(), spec)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { m.Stop(s.ID) })
+	init, _, err := s.VODFile(context.Background(), VODAudioInit)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var out [][]byte
 	for k := range s.vod.Segments() {
 		b, _, err := s.VODFile(context.Background(), fmt.Sprintf("a%05d.m4s", k))
@@ -294,7 +337,7 @@ func soundSegments(t *testing.T, m *Manager, spec Spec) [][]byte {
 		}
 		out = append(out, b)
 	}
-	return out
+	return init, out
 }
 
 // hasCut reports whether a segment holds more fragments than keyframes.
@@ -323,4 +366,41 @@ func hasCut(t *testing.T, segs [][]byte) bool {
 		}
 	}
 	return false
+}
+
+func abs64(v int64) int64 {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+// msTicks is a millisecond in each of the init's tracks' timescales.
+func msTicks(t *testing.T, init []byte) map[uint32]int64 {
+	t.Helper()
+	in, err := parseInit(init)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[uint32]int64{}
+	for id, tr := range in.Tracks {
+		out[id] = int64(tr.Timescale) / 1000
+	}
+	return out
+}
+
+// checkSoundGrid fails unless the sound's samples follow each other a
+// whole frame apart, as the encoder wrote them.
+func checkSoundGrid(t *testing.T, init []byte, served map[uint32][]servedSample, frame int64) {
+	t.Helper()
+	in, err := parseInit(init)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sound := served[in.Audio]
+	for i := 1; i < len(sound); i++ {
+		if d := sound[i].dts - sound[i-1].dts; d != frame || int64(sound[i-1].dur) != frame {
+			t.Fatalf("sound sample %d at %d, %d after the one before, which lasts %d: want %d", i, sound[i].dts, d, sound[i-1].dur, frame)
+		}
+	}
 }
