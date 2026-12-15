@@ -1523,6 +1523,9 @@ func joinPieces(chain []*vodPiece) ([]byte, error) {
 		}
 		b = b[:start+n]
 	}
+	if len(chain) > 0 {
+		b = splitLargeFragments(b, *chain[0].run.init, vodFragmentMaxBytes, vodFragmentEvery)
+	}
 	return b, nil
 }
 

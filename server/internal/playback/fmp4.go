@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 )
 
 // Fragmented MP4 helpers for VOD sessions. ffmpeg starts every run's
@@ -561,4 +562,365 @@ func splitMoof(b []byte, moof, mdat mp4Box, id uint32) ([]byte, error) {
 	out = binary.BigEndian.AppendUint32(out, uint32(8+len(data)))
 	out = append(out, "mdat"...)
 	return append(out, data...), nil
+}
+
+// A fragment of copied video holds a whole keyframe interval, which in
+// some files is ten seconds of high-bitrate video in one moof and mdat. A
+// Samsung QN90D took a segment that was one 30 MB fragment, buffered it,
+// and never finished preparing the stream; the same 32 MB segment as ten
+// one-second fragments of about 3 MB started at once. Segments are joined
+// with every fragment over vodFragmentMaxBytes cut into fragments of at most
+// vodFragmentEvery of decode time, shorter where that much is more than half
+// of vodFragmentMaxBytes. A fragment may start between keyframes: its
+// samples' flags say which are sync samples.
+const (
+	vodFragmentMaxBytes = 4 << 20
+	vodFragmentEvery    = time.Second
+	vodFragmentShortest = 200 * time.Millisecond
+)
+
+// fragSample is one sample of a parsed fragment: its decode time, its
+// trun fields and where its bytes are.
+type fragSample struct {
+	dts              int64
+	dur, size, flags uint32
+	cto              int32
+	at               int
+}
+
+// fragTrack is a traf's samples, with the tfhd it keeps.
+type fragTrack struct {
+	id      uint32
+	tfhd    []byte
+	cto     bool // a trun carried composition offsets
+	signed  bool // in a version 1 trun, as signed values
+	samples []fragSample
+}
+
+// splitLargeFragments returns b with every fragment whose mdat is larger
+// than maxBytes cut into fragments of at most every and about maxBytes/2,
+// timed by the video track
+// (the first track without one). b is returned as it was when nothing is
+// that large, and when a large fragment is not laid out as ffmpeg writes
+// them: the segment still plays where it played before.
+func splitLargeFragments(b []byte, init fmp4Init, maxBytes int, every time.Duration) []byte {
+	top, err := mp4Boxes(b, 0, len(b))
+	if err != nil {
+		return b
+	}
+	large := false
+	for i := 0; i+1 < len(top); i++ {
+		if top[i].typ == "moof" && top[i+1].typ == "mdat" && top[i+1].end-top[i+1].body > maxBytes {
+			large = true
+			break
+		}
+	}
+	if !large {
+		return b
+	}
+	out := make([]byte, 0, len(b)+len(b)/64)
+	for i := 0; i < len(top); i++ {
+		x := top[i]
+		if x.typ == "moof" && i+1 < len(top) && top[i+1].typ == "mdat" && top[i+1].end-top[i+1].body > maxBytes {
+			frags, err := cutFragment(b, x, top[i+1], init, every, maxBytes/2)
+			if err != nil {
+				return b
+			}
+			out = append(out, frags...)
+			i++
+			continue
+		}
+		out = append(out, b[x.start:x.end]...)
+	}
+	return out
+}
+
+// cutFragment parses one moof and its mdat and writes its samples again as
+// fragments of at most every, and shorter where every would hold more than
+// about target bytes.
+func cutFragment(b []byte, moof, mdat mp4Box, init fmp4Init, every time.Duration, target int) ([]byte, error) {
+	kids, err := mp4Boxes(b, moof.body, moof.end)
+	if err != nil {
+		return nil, err
+	}
+	var mfhd []byte
+	var tracks []fragTrack
+	for _, k := range kids {
+		switch k.typ {
+		case "mfhd":
+			mfhd = b[k.start:k.end]
+		case "traf":
+			tr, err := parseTraf(b, k, moof, mdat)
+			if err != nil {
+				return nil, err
+			}
+			if len(tr.samples) > 0 {
+				tracks = append(tracks, tr)
+			}
+		}
+	}
+	if mfhd == nil || len(tracks) == 0 {
+		return nil, errors.New("mp4: fragment without mfhd or samples")
+	}
+	clock := 0
+	for i, tr := range tracks {
+		if tr.id == init.Video {
+			clock = i
+		}
+	}
+	scale := func(tr fragTrack) int64 {
+		if t, ok := init.Tracks[tr.id]; ok && t.Timescale > 0 {
+			return int64(t.Timescale)
+		}
+		return 0
+	}
+	if scale(tracks[clock]) == 0 {
+		return nil, errors.New("mp4: no timescale for the fragment's clock")
+	}
+	first, last := tracks[clock].samples[0], tracks[clock].samples[len(tracks[clock].samples)-1]
+	startUs := first.dts * 1_000_000 / scale(tracks[clock])
+	spanUs := (last.dts + int64(last.dur) - first.dts) * 1_000_000 / scale(tracks[clock])
+	everyUs := every.Microseconds()
+	if size := int64(mdat.end - mdat.body); target > 0 && spanUs > 0 && size > 0 {
+		everyUs = min(everyUs, max(spanUs*int64(target)/size, vodFragmentShortest.Microseconds()))
+	}
+	// Each sample's piece: how many intervals of every past the clock's first.
+	pieceOf := func(tr fragTrack, s fragSample) int {
+		ts := scale(tr)
+		if ts == 0 {
+			ts = scale(tracks[clock])
+		}
+		p := (s.dts*1_000_000/ts - startUs) / everyUs
+		return int(max(p, 0))
+	}
+	pieces := 0
+	for _, tr := range tracks {
+		for _, s := range tr.samples {
+			pieces = max(pieces, pieceOf(tr, s)+1)
+		}
+	}
+	var out []byte
+	for p := range pieces {
+		type part struct {
+			tr      fragTrack
+			samples []fragSample
+		}
+		var parts []part
+		for _, tr := range tracks {
+			var in []fragSample
+			for _, s := range tr.samples {
+				if pieceOf(tr, s) == p {
+					in = append(in, s)
+				}
+			}
+			if len(in) > 0 {
+				parts = append(parts, part{tr, in})
+			}
+		}
+		if len(parts) == 0 {
+			continue
+		}
+		// The moof: mfhd, then per track its tfhd, a version 1 tfdt and a
+		// trun with every field given; the data offsets once its size is known.
+		moofSize := 8 + len(mfhd)
+		for _, pt := range parts {
+			per := 12
+			if pt.tr.cto {
+				per += 4
+			}
+			moofSize += 8 + len(pt.tr.tfhd) + 20 + 20 + per*len(pt.samples)
+		}
+		frag := make([]byte, 0, moofSize+8)
+		frag = binary.BigEndian.AppendUint32(frag, uint32(moofSize))
+		frag = append(frag, "moof"...)
+		frag = append(frag, mfhd...)
+		data := 0
+		for _, pt := range parts {
+			per := 12
+			flags := uint32(trunDataOffset | trunSampleDuration | trunSampleSize | trunSampleFlags)
+			if pt.tr.cto {
+				per += 4
+				flags |= trunSampleCTO
+			}
+			version := uint32(0)
+			if pt.tr.signed {
+				version = 1
+			}
+			trun := 20 + per*len(pt.samples)
+			frag = binary.BigEndian.AppendUint32(frag, uint32(8+len(pt.tr.tfhd)+20+trun))
+			frag = append(frag, "traf"...)
+			frag = append(frag, pt.tr.tfhd...)
+			frag = binary.BigEndian.AppendUint32(frag, 20)
+			frag = append(frag, "tfdt"...)
+			frag = binary.BigEndian.AppendUint32(frag, 1<<24)
+			frag = binary.BigEndian.AppendUint64(frag, uint64(pt.samples[0].dts))
+			frag = binary.BigEndian.AppendUint32(frag, uint32(trun))
+			frag = append(frag, "trun"...)
+			frag = binary.BigEndian.AppendUint32(frag, version<<24|flags)
+			frag = binary.BigEndian.AppendUint32(frag, uint32(len(pt.samples)))
+			frag = binary.BigEndian.AppendUint32(frag, uint32(moofSize+8+data))
+			for _, s := range pt.samples {
+				frag = binary.BigEndian.AppendUint32(frag, s.dur)
+				frag = binary.BigEndian.AppendUint32(frag, s.size)
+				frag = binary.BigEndian.AppendUint32(frag, s.flags)
+				if pt.tr.cto {
+					frag = binary.BigEndian.AppendUint32(frag, uint32(s.cto))
+				}
+				data += int(s.size)
+			}
+		}
+		if len(frag) != moofSize {
+			return nil, errors.New("mp4: fragment size miscounted")
+		}
+		frag = binary.BigEndian.AppendUint32(frag, uint32(8+data))
+		frag = append(frag, "mdat"...)
+		for _, pt := range parts {
+			for _, s := range pt.samples {
+				frag = append(frag, b[s.at:s.at+int(s.size)]...)
+			}
+		}
+		out = append(out, frag...)
+	}
+	return out, nil
+}
+
+// parseTraf reads a traf's samples: decode times from its tfdt, durations,
+// sizes and flags from its truns or the tfhd's defaults, and where each
+// sample's bytes are in the mdat.
+func parseTraf(b []byte, traf, moof, mdat mp4Box) (fragTrack, error) {
+	var tr fragTrack
+	tfhd, ok := childBox(b, traf, "tfhd")
+	if !ok || tfhd.end-tfhd.body < 8 {
+		return tr, errors.New("mp4: traf without tfhd")
+	}
+	flags := binary.BigEndian.Uint32(b[tfhd.body:]) & 0xFFFFFF
+	if flags&tfhdBaseDataOffset != 0 || flags&tfhdDefaultBaseIsMoof == 0 {
+		return tr, errors.New("mp4: fragment offsets are not relative to the moof")
+	}
+	tr.id = binary.BigEndian.Uint32(b[tfhd.body+4:])
+	tr.tfhd = b[tfhd.start:tfhd.end]
+	at := tfhd.body + 8
+	var defDur, defSize, defFlags uint32
+	var haveDur, haveSize, haveFlags bool
+	for _, f := range []uint32{tfhdSampleDescription, tfhdDefaultDuration, tfhdDefaultSize, 0x000020} {
+		if flags&f == 0 {
+			continue
+		}
+		if at+4 > tfhd.end {
+			return tr, errors.New("mp4: short tfhd")
+		}
+		v := binary.BigEndian.Uint32(b[at:])
+		switch f {
+		case tfhdDefaultDuration:
+			defDur, haveDur = v, true
+		case tfhdDefaultSize:
+			defSize, haveSize = v, true
+		case 0x000020:
+			defFlags, haveFlags = v, true
+		}
+		at += 4
+	}
+	tfdt, ok := childBox(b, traf, "tfdt")
+	if !ok {
+		return tr, errors.New("mp4: traf without tfdt")
+	}
+	body := b[tfdt.body:tfdt.end]
+	var dts int64
+	switch {
+	case len(body) >= 12 && body[0] == 1:
+		dts = int64(binary.BigEndian.Uint64(body[4:]))
+	case len(body) >= 8 && body[0] == 0:
+		dts = int64(binary.BigEndian.Uint32(body[4:]))
+	default:
+		return tr, errors.New("mp4: short or unknown tfdt")
+	}
+	kids, err := mp4Boxes(b, traf.body, traf.end)
+	if err != nil {
+		return tr, err
+	}
+	for _, k := range kids {
+		if k.typ != "trun" {
+			continue
+		}
+		if k.end-k.body < 12 {
+			return tr, errors.New("mp4: short trun")
+		}
+		version := b[k.body]
+		tf := binary.BigEndian.Uint32(b[k.body:]) & 0xFFFFFF
+		if tf&trunDataOffset == 0 {
+			return tr, errors.New("mp4: trun without a data offset")
+		}
+		count := int(binary.BigEndian.Uint32(b[k.body+4:]))
+		pos := moof.start + int(int32(binary.BigEndian.Uint32(b[k.body+8:])))
+		p := k.body + 12
+		first, haveFirst := uint32(0), false
+		if tf&trunFirstSampleFlags != 0 {
+			if p+4 > k.end {
+				return tr, errors.New("mp4: short trun")
+			}
+			first, haveFirst = binary.BigEndian.Uint32(b[p:]), true
+			p += 4
+		}
+		if tf&trunSampleCTO != 0 {
+			tr.cto = true
+			tr.signed = tr.signed || version == 1
+		}
+		for i := range count {
+			s := fragSample{dts: dts, at: pos}
+			read := func(f uint32) (uint32, bool, error) {
+				if tf&f == 0 {
+					return 0, false, nil
+				}
+				if p+4 > k.end {
+					return 0, false, errors.New("mp4: short trun")
+				}
+				v := binary.BigEndian.Uint32(b[p:])
+				p += 4
+				return v, true, nil
+			}
+			var got bool
+			if s.dur, got, err = read(trunSampleDuration); err != nil {
+				return tr, err
+			} else if !got {
+				if !haveDur {
+					return tr, errors.New("mp4: sample durations are not in the fragment")
+				}
+				s.dur = defDur
+			}
+			if s.size, got, err = read(trunSampleSize); err != nil {
+				return tr, err
+			} else if !got {
+				if !haveSize {
+					return tr, errors.New("mp4: sample sizes are not in the fragment")
+				}
+				s.size = defSize
+			}
+			if s.flags, got, err = read(trunSampleFlags); err != nil {
+				return tr, err
+			} else if !got {
+				switch {
+				case i == 0 && haveFirst:
+					s.flags = first
+				case haveFlags:
+					s.flags = defFlags
+				default:
+					return tr, errors.New("mp4: sample flags are not in the fragment")
+				}
+			}
+			cto, got, err := read(trunSampleCTO)
+			if err != nil {
+				return tr, err
+			}
+			if got {
+				s.cto = int32(cto)
+			}
+			if s.at < mdat.body || s.at+int(s.size) > mdat.end {
+				return tr, errors.New("mp4: sample outside its mdat")
+			}
+			tr.samples = append(tr.samples, s)
+			dts += int64(s.dur)
+			pos += int(s.size)
+		}
+	}
+	return tr, nil
 }

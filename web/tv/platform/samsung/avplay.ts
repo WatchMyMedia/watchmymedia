@@ -95,6 +95,14 @@ const LANDING_SLACK_MS = 1_000
 /** x264's default keyframe interval at 24 fps (250 frames), the longest gap most files have. */
 const KEYFRAME_GAP_MS = 10_500
 const FAR_BACK_MS = 30_000
+/**
+ * How long a prepare may go unanswered once AVPlay says its buffering is
+ * done. Every stream the QN90D started answered prepareAsync before its
+ * first buffering completed. One it would not start, the video copied with
+ * the sound converted, buffered its start within a second of opening and
+ * then never answered, success or error, until the 25 s timeout.
+ */
+const PREPARE_AFTER_BUFFER_MS = 4_000
 
 const num = (value: unknown) => { const n = Number(value); return Number.isFinite(n) && n > 0 ? n : undefined }
 const str = (value: unknown) => typeof value === 'string' && value && value !== 'und' ? value : undefined
@@ -142,11 +150,13 @@ export class AVPlayPlayer implements Player {
    * the file for a conversion.
    */
   private seeking = false
+  /** The prepare under way: its buffering said done, or a newer open or a stop leaving it behind. */
+  private preparing?: { buffered(): void; abandon(): void }
   /** Where the picture is drawn: the whole screen, or the guide's corner. */
   private area?: VideoArea
   private listeners = new Set<PlayerListener>()
 
-  constructor(private api: AVPlayAPI, private options: { timeoutMs?: number; width?: number; height?: number } = {}) {}
+  constructor(private api: AVPlayAPI, private options: { timeoutMs?: number; stalledMs?: number; width?: number; height?: number } = {}) {}
 
   listen(listener: PlayerListener) {
     this.listeners.add(listener)
@@ -178,6 +188,40 @@ export class AVPlayPlayer implements Player {
     })
   }
 
+  /**
+   * AVPlay's prepare, bounded twice more than any callback is. A prepare
+   * still unanswered PREPARE_AFTER_BUFFER_MS after its buffering completed
+   * won't answer: it fails as a stream this TV won't start, which has the
+   * controller ask the server to convert it. And a newer open or a stop
+   * leaves a waiting prepare behind at once, so the play asked for next
+   * doesn't queue behind one nobody wants; the catch in open() closes it.
+   */
+  private prepare(): Promise<void> {
+    let stalled: ReturnType<typeof setTimeout> | undefined
+    const entry = { buffered: () => {}, abandon: () => {} }
+    const prepared = new Promise<void>((resolve, reject) => {
+      entry.buffered = () => {
+        if (stalled !== undefined) return
+        stalled = setTimeout(() => reject(new PlaybackFailure('The TV’s player didn’t start this stream.', { code: 'PREPARE_STALLED', kind: 'format' })),
+          this.options.stalledMs ?? PREPARE_AFTER_BUFFER_MS)
+      }
+      entry.abandon = () => reject(new PlaybackFailure('A newer play replaced this one.', { code: 'ABANDONED', kind: 'network' }))
+      this.callback((ok, fail) => this.api.prepareAsync(ok, fail)).then(resolve, reject)
+    })
+    this.preparing = entry
+    return prepared.finally(() => {
+      clearTimeout(stalled)
+      if (this.preparing === entry) this.preparing = undefined
+    })
+  }
+
+  /** A newer open or a stop: the prepare under way, if any, is left behind. */
+  private leavePrepare() {
+    const waiting = this.preparing
+    this.preparing = undefined
+    waiting?.abandon()
+  }
+
   private close() {
     try { if (this.api.getState() !== 'NONE') this.api.stop() }
     finally { this.api.close() }
@@ -187,7 +231,10 @@ export class AVPlayPlayer implements Player {
     const emit = (update: PlayerUpdate) => this.emit(generation, update)
     this.api.setListener({
       onbufferingstart: () => { if (!this.seeking) emit({ state: 'buffering' }) },
-      onbufferingcomplete: () => { if (this.started && !this.seeking) emit({ state: this.paused ? 'paused' : 'playing' }) },
+      onbufferingcomplete: () => {
+        if (this.started) { if (!this.seeking) emit({ state: this.paused ? 'paused' : 'playing' }) }
+        else if (generation === this.generation) this.preparing?.buffered()
+      },
       oncurrentplaytime: (time) => emit({ positionMs: time }),
       onstreamcompleted: () => emit({ state: 'ended' }),
       onevent: (type, data) => {
@@ -200,6 +247,7 @@ export class AVPlayPlayer implements Player {
 
   open(url: string, options: OpenOptions = {}): Promise<void> {
     const generation = ++this.generation
+    this.leavePrepare()
     return this.serial(async () => {
       if (generation !== this.generation) return
       this.close()
@@ -217,7 +265,7 @@ export class AVPlayPlayer implements Player {
         this.listenNative(generation)
         const startMs = this.live ? 0 : Math.max(0, options.startMs ?? 0)
         this.emit(generation, { state: 'buffering', positionMs: startMs })
-        await this.callback((ok, fail) => this.api.prepareAsync(ok, fail))
+        await this.prepare()
         if (generation !== this.generation) return
         this.durationMs = this.api.getDuration()
         // Subtitles are drawn by the engine from the server's WebVTT, never by AVPlay.
@@ -359,6 +407,7 @@ export class AVPlayPlayer implements Player {
    */
   hold(): Promise<void> {
     const generation = ++this.generation
+    this.leavePrepare()
     return this.serial(() => {
       if (generation !== this.generation) return
       try { if (this.api.getState() === 'PLAYING') this.api.pause() } catch { /* Still on screen either way. */ }
@@ -369,6 +418,7 @@ export class AVPlayPlayer implements Player {
 
   stop(): Promise<void> {
     const generation = ++this.generation
+    this.leavePrepare()
     return this.serial(() => {
       this.close()
       this.started = false

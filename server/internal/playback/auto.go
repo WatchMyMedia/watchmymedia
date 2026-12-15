@@ -431,13 +431,19 @@ func (s *AutoState) observe(in AutoSample) (fill float64, seeked bool) {
 	// something only while it is short: draining, what arrives is all the
 	// link carries; growing, the link carries at least that much. A full
 	// buffer only says the stream keeps up.
+	//
+	// What the server sent before the first frame is not the link: a player
+	// fetches the start of a stream and then prepares it, and one that never
+	// finishes preparing fetches nothing more. A Samsung TV that took a
+	// stream's first 10 s at once and then never started it was measured at
+	// a few megabits, and every later play on it began at 480p.
 	var sample int64
 	lower := false
 	switch {
 	case in.ThroughputBps > 0:
 		sample = in.ThroughputBps
 	case fill < 0 || in.BufferedMs >= autoDrainBuffer || in.holdsRest():
-	case fill < 1 && in.BufferedMs < autoShortBuffer && in.DeliveredBps > 0:
+	case fill < 1 && in.BufferedMs < autoShortBuffer && in.DeliveredBps > 0 && !s.firstFrame.IsZero():
 		sample = in.DeliveredBps
 	case fill < autoDrainFill:
 		sample = int64(fill * float64(s.StreamBps))
