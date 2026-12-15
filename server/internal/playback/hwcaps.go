@@ -210,9 +210,12 @@ func (m *Manager) detectInBackground(pref string, device *int, cacheFile string,
 			return
 		}
 		m.noteUnreachable(&c, before)
-		// The processor's last test stands until this detection's has run.
-		if c.HWAccel == "software" && before.HWAccel == "software" {
+		// The processor's last test, kept for the same ffmpeg and the same
+		// share of the processor, stands, and measureSoftware doesn't run
+		// it again; its diagnostic comes with it, so admins still see it.
+		if c.HWAccel == "software" && before.HWAccel == "software" && before.speed1080 > 0 {
 			c.speed1080 = before.speed1080
+			c.Diagnostics = append(slices.Clone(c.Diagnostics), speedDiagnostics(before.Diagnostics)...)
 		}
 		if !m.setCaps(gen, c) {
 			return
@@ -232,9 +235,11 @@ func (m *Manager) detectInBackground(pref string, device *int, cacheFile string,
 // its result. The test waits until no conversion, remux, download or Live
 // TV stream is running or starting, and starts again after one interrupts
 // it; plays never wait for it, since detection has published c already. ok
-// is false when it didn't run to the end.
+// is false when it didn't run to the end. It doesn't run when c carries a
+// speed kept for the same key: the test takes every core for up to 5 s,
+// which a small machine would otherwise spend at every start.
 func (m *Manager) measureSoftware(ctx context.Context, c Capabilities) (Capabilities, bool) {
-	if !m.autoLimit || c.HWAccel != "software" || !slices.Contains(c.Encoders, "libx264") {
+	if !m.autoLimit || c.HWAccel != "software" || !slices.Contains(c.Encoders, "libx264") || c.speed1080 > 0 {
 		return c, false
 	}
 	gate := bgwork.Gate{Busy: func() bool { return m.Running() > 0 }}
@@ -247,6 +252,17 @@ func (m *Manager) measureSoftware(ctx context.Context, c Capabilities) (Capabili
 		c.speed1080 = fps
 	}
 	return c, true
+}
+
+// speedDiagnostics are the processor's test's diagnostics among d.
+func speedDiagnostics(d []HardwareDiagnostic) []HardwareDiagnostic {
+	var out []HardwareDiagnostic
+	for _, x := range d {
+		if x.Stage == "1080p-pipeline" && x.Encoder == "libx264" {
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 // SetHardwarePreferenceInBackground is used after the preference is committed.
@@ -304,7 +320,10 @@ func (m *Manager) logCaps(msg string, c Capabilities) {
 		"device", device, "max_height", c.MaxHeight, "speed_4k", c.Speed4K, "speed_1080p", c.speed1080, "tonemap", c.ToneMap, "dovi_tonemap", c.DoviToneMap, "libass", c.LibASS)
 }
 
-// capsKey says which ffmpeg and preference a kept detection is for.
+// capsKey says which ffmpeg, preference and share of the processor
+// (processorShare) a kept detection is for. A detection kept from before
+// the processor's share was part of the key has neither, so it doesn't
+// match and the speed is measured once more.
 type capsKey struct {
 	Revision int    `json:"revision"`
 	Device   int    `json:"device"`
@@ -313,6 +332,8 @@ type capsKey struct {
 	ModTime  int64  `json:"modTime"`
 	Version  string `json:"version"`
 	Pref     string `json:"pref"`
+	CPUs     int    `json:"cpus,omitempty"`
+	CPUQuota int    `json:"cpuQuota,omitempty"`
 }
 
 // Revision 2 invalidates detections made by the old encoder-only 4K test;
@@ -344,7 +365,9 @@ func capsKeyForDevice(ctx context.Context, ffmpeg, pref string, device *int) cap
 	if device != nil {
 		index = *device
 	}
-	return capsKey{Revision: hardwareProbeRevision, Device: index, Path: path, Size: st.Size(), ModTime: st.ModTime().UnixNano(), Version: strings.TrimSpace(version), Pref: pref}
+	cpus, quota := processorShare()
+	return capsKey{Revision: hardwareProbeRevision, Device: index, Path: path, Size: st.Size(), ModTime: st.ModTime().UnixNano(), Version: strings.TrimSpace(version), Pref: pref,
+		CPUs: cpus, CPUQuota: quota}
 }
 
 // capsFile is a kept detection. Capabilities' unexported fields are kept

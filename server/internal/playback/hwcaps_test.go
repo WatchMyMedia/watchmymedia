@@ -209,6 +209,79 @@ exit 0
 	return bin, runs
 }
 
+// A speed kept from a machine with another share of the processor, as
+// after a container's --cpus changed, is not used: the test runs again.
+func TestProcessorTestRunsAgainOnAChangedMachine(t *testing.T) {
+	t.Parallel()
+	bin, runs := softwareFFmpeg(t)
+	cache := filepath.Join(t.TempDir(), "transcoder.json")
+	key := capsKeyForDevice(t.Context(), bin, "auto", nil)
+	if key.CPUs != runtime.NumCPU() {
+		t.Fatalf("key %+v", key)
+	}
+	before := key
+	before.CPUs++
+	storeCaps(cache, before, Capabilities{Encoder: "libx264", HWAccel: "software", Encoders: []string{"libx264"}, speed1080: 30})
+	m := NewManager(bin, t.TempDir(), Capabilities{}, time.Minute, 0, slog.New(slog.DiscardHandler))
+	t.Cleanup(func() { m.cancel(); m.detectWG.Wait() })
+	m.DetectInBackground("auto", cache)
+	m.Capabilities()
+	// The test waits its turn at hardwareProbeSlot (see above).
+	eventuallyWithin(t, 3*time.Minute, "the processor's test did not run", func() bool { return countRuns(t, runs) == 1 })
+	m.detectWG.Wait()
+	kept, ok := loadCaps(cache, key)
+	if !ok || kept.speed1080 <= 30 || m.Limit() != ConversionsForSoftwareSpeed(kept.speed1080) {
+		t.Fatalf("kept %v speed %v limit %d", ok, kept.speed1080, m.Limit())
+	}
+}
+
+// A limit in a cgroup, or in one above it, is the server's share; the
+// smallest wins, and "max" or -1 is none.
+func TestCgroupCPUQuota(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{
+		"/sys/fs/cgroup/cpu.max":                                   "max 100000\n",
+		"/sys/fs/cgroup/system.slice/cpu.max":                      "400000 100000\n",
+		"/sys/fs/cgroup/system.slice/watchmymedia.service/cpu.max": "150000 100000\n",
+		"/sys/fs/cgroup/machine.slice/cpu.max":                     "max 100000\n",
+		"/sys/fs/cgroup/cpu,cpuacct/docker/abc/cpu.cfs_quota_us":   "200000\n",
+		"/sys/fs/cgroup/cpu,cpuacct/docker/abc/cpu.cfs_period_us":  "100000\n",
+		"/sys/fs/cgroup/cpu,cpuacct/cpu.cfs_quota_us":              "-1\n",
+		"/sys/fs/cgroup/cpu,cpuacct/cpu.cfs_period_us":             "100000\n",
+		"/sys/fs/cgroup/cpu/docker/def/cpu.cfs_quota_us":           "50000\n",
+		"/sys/fs/cgroup/cpu/docker/def/cpu.cfs_period_us":          "100000\n",
+		"/sys/fs/cgroup/cpu/docker/def/nested/cpu.cfs_quota_us":    "garbage\n",
+		"/sys/fs/cgroup/cpu/docker/def/nested/cpu.cfs_period_us":   "100000\n",
+	}
+	read := func(name string) ([]byte, error) {
+		if s, ok := files[name]; ok {
+			return []byte(s), nil
+		}
+		return nil, os.ErrNotExist
+	}
+	for _, tc := range []struct {
+		name, self string
+		want       int
+	}{
+		{"a service's CPUQuota under a wider slice", "0::/system.slice/watchmymedia.service\n", 1500},
+		{"a container that sees its own cgroup at the root", "0::/\n", 0},
+		{"no limit on the way up", "0::/machine.slice/other.scope\n", 0},
+		{"cgroup v1 with cpu and cpuacct together", "12:memory:/docker/abc\n4:cpu,cpuacct:/docker/abc\n", 2000},
+		{"cgroup v1, a half processor above a nonsense value", "4:cpuacct,cpu:/docker/def/nested\n", 500},
+		{"no cgroups", "", 0},
+		{"a relative path", "0::system.slice/watchmymedia.service", 1500},
+	} {
+		if got := cgroupQuota(tc.self, read); got != tc.want {
+			t.Errorf("%s: %d, want %d", tc.name, got, tc.want)
+		}
+	}
+	cpus, quota := processorShare()
+	if cpus < 1 || quota < 0 {
+		t.Fatalf("this machine: %d processors, a share of %d", cpus, quota)
+	}
+	t.Logf("this machine: %d processors, a share of %d thousandths", cpus, quota)
+}
+
 // playing sets whether a Live TV stream holds one of m's slots, as one
 // does while it plays.
 func playing(m *Manager, on bool) {
@@ -257,21 +330,25 @@ func TestProcessorTestSetsTheLimitWhenIdle(t *testing.T) {
 		t.Fatalf("diagnostic=%+v", last)
 	}
 
-	// The next start takes the limit from the kept speed, and keeps the
-	// speed through its own detection until its test has run.
+	// The next start takes the limit from the kept speed, keeps it through
+	// its own detection, and doesn't run the test again with nothing
+	// playing: the same ffmpeg on the same processor converts as fast.
 	m2 := NewManager(bin, t.TempDir(), Capabilities{}, time.Minute, 0, log)
 	t.Cleanup(func() { m2.cancel(); m2.detectWG.Wait() })
-	playing(m2, true)
 	m2.DetectInBackground("auto", cache)
 	m2.Capabilities()
 	if m2.Limit() != m.Limit() {
 		t.Fatalf("kept speed gave limit %d, want %d", m2.Limit(), m.Limit())
 	}
+	m2.detectWG.Wait()
 	key := capsKeyForDevice(t.Context(), bin, "auto", nil)
-	eventuallyWithin(t, turn, "the next detection lost the kept speed", func() bool {
-		kept, ok := loadCaps(cache, key)
-		return ok && !kept.Detected.Equal(c.Detected) && kept.speed1080 == c.speed1080
-	})
+	kept, ok := loadCaps(cache, key)
+	if !ok || kept.Detected.Equal(c.Detected) || kept.speed1080 != c.speed1080 || m2.Limit() != m.Limit() || countRuns(t, runs) != 1 {
+		t.Fatalf("next start: kept %v (%v), speed %v, limit %d, %d tests", ok, kept.Detected, kept.speed1080, m2.Limit(), countRuns(t, runs))
+	}
+	if d := speedDiagnostics(m2.currentCaps().Diagnostics); len(d) != 1 || d[0].FPS != c.speed1080 {
+		t.Fatalf("the kept speed's diagnostic: %+v", d)
+	}
 
 	// A limit the admin set is not tested for.
 	m3 := NewManager(bin, t.TempDir(), Capabilities{}, time.Minute, 3, log)

@@ -889,8 +889,13 @@ the time runs out, and counted as 1 fps, a limit of one, when too little
 came out to time). That test runs after detection has published, so plays
 never wait for it, behind a `bgwork.Gate` on `Manager.Running` and
 `hardwareProbeSlot`: it never starts while anything plays and starts again
-when a play interrupts it. Its speed is kept in `transcoder.json` beside the
-capabilities, not in the API; admins see it in its diagnostic. A detection
+when a play interrupts it, or again when a play started before it ended.
+Its speed is kept in `transcoder.json` beside the capabilities, not in the
+API; admins see it in its diagnostic. A kept speed for the same `capsKey`
+is used without running the test again; the key names the processors
+(`runtime.NumCPU`) and, on Linux, the cgroup's CPU limit
+(`processorShare`), so a changed machine or container is measured again,
+as is a new ffmpeg. A detection
 that measured nothing puts the limit back to 8 (`followSpeed`), so a limit
 measured on a GPU that has gone doesn't stay.
 Keep probe diagnostics admin-only;
