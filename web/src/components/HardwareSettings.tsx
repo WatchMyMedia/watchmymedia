@@ -11,6 +11,7 @@ const backends: [Backend, string][] = [
   ['auto', 'Auto (best available)'], ['software', 'Software (libx264)'],
   ['videotoolbox', 'VideoToolbox (macOS)'], ['nvenc', 'NVENC (NVIDIA)'],
   ['qsv', 'Quick Sync (Intel)'], ['vaapi', 'VAAPI (Linux Intel/AMD)'], ['amf', 'AMF (Windows AMD)'],
+  ['rkmpp', 'Rockchip MPP (Linux Rockchip boards)'],
 ]
 const stages: Record<string, string> = {
   encode: 'Encode', fixture: 'Synthetic input', 'decode-scale': 'Decode and scale',

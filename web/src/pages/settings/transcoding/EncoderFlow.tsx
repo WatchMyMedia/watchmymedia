@@ -54,7 +54,7 @@ function ChooseStep({ s, platform }: { s: Settings; platform?: string }) {
   const [device, setDevice] = useState(s.hwDevice === undefined || s.hwDevice < 0 ? '' : String(s.hwDevice))
   const [manual, setManual] = useState(false)
   const [tried, setTried] = useState(false)
-  const { choices, notHere } = encoderChoices(platform, s.hwaccel)
+  const { choices, notHere } = encoderChoices(platform, s.hwaccel, s.capabilities?.encoders)
   const gpu = takesGpu(backend, platform)
   const namespace = adapterNamespace(backend, platform)
   const named = adapterChoices(backend, platform, s.hardwareAdapters)

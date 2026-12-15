@@ -14,7 +14,7 @@ type Snapshot = components['schemas']['Snapshot']
 export type Backend = components['schemas']['Settings']['hwaccel']
 
 const LABEL: Record<Backend, string> = {
-  auto: 'Automatic', software: 'Software', videotoolbox: 'VideoToolbox', nvenc: 'NVENC', qsv: 'Quick Sync', vaapi: 'VAAPI', amf: 'AMF',
+  auto: 'Automatic', software: 'Software', videotoolbox: 'VideoToolbox', nvenc: 'NVENC', qsv: 'Quick Sync', vaapi: 'VAAPI', amf: 'AMF', rkmpp: 'Rockchip',
 }
 
 export function encoderLabel(backend: string): string {
@@ -23,16 +23,29 @@ export function encoderLabel(backend: string): string {
 
 /** Where each encoder works, for the line that names the ones this machine can't have. */
 const WHERE: Record<Backend, string> = {
-  auto: '', software: '', videotoolbox: 'Macs', nvenc: 'Windows and Linux', qsv: 'Windows and Linux', vaapi: 'Linux', amf: 'Windows',
+  auto: '', software: '', videotoolbox: 'Macs', nvenc: 'Windows and Linux', qsv: 'Windows and Linux', vaapi: 'Linux', amf: 'Windows', rkmpp: 'Linux on Rockchip boards',
 }
 
+/** The encoders each system can have, in the order Automatic tries them. */
 const ON: Record<string, Backend[]> = {
   darwin: ['videotoolbox'],
   windows: ['nvenc', 'qsv', 'amf'],
-  linux: ['nvenc', 'qsv', 'vaapi'],
+  linux: ['nvenc', 'qsv', 'vaapi', 'rkmpp'],
 }
 
-const ALL: Backend[] = ['auto', 'videotoolbox', 'nvenc', 'qsv', 'vaapi', 'amf', 'software']
+const ALL: Backend[] = ['auto', 'videotoolbox', 'nvenc', 'qsv', 'vaapi', 'amf', 'rkmpp', 'software']
+
+/**
+ * The encoders this server can have: its system's, less Rockchip's where
+ * the server's ffmpeg has no Rockchip encoder. Only the arm64 build that
+ * Rockchip boards run has one, so an Intel or AMD machine doesn't offer it.
+ * Before the server has listed ffmpeg's encoders (none yet while the first
+ * detection runs), Rockchip stays.
+ */
+function onThisServer(platform: string | undefined, encoders?: readonly string[]): Backend[] | undefined {
+  const order = platform ? ON[platform] : undefined
+  return order?.filter((b) => b !== 'rkmpp' || !encoders?.length || encoders.some((e) => e.endsWith('_rkmpp')))
+}
 
 const OS_NAME: Record<string, string> = { darwin: 'a Mac', windows: 'Windows', linux: 'Linux' }
 
@@ -42,11 +55,11 @@ function then(list: string[]) {
   return list.join(', then ')
 }
 
-/** What a choice says under its name. */
-export function encoderDescription(backend: Backend, platform?: string): string {
+/** What a choice says under its name. encoders are the server's ffmpeg's (Capabilities.encoders). */
+export function encoderDescription(backend: Backend, platform?: string, encoders?: readonly string[]): string {
   switch (backend) {
     case 'auto': {
-      const order = platform ? ON[platform] : undefined
+      const order = onThisServer(platform, encoders)
       if (!order) return 'Tries each hardware encoder this machine can have, and uses the first that passes a test.'
       if (order.length === 1) return `Tries ${LABEL[order[0]]}, and uses software if it doesn’t pass a test.`
       return `Tries ${then(order.map((b) => LABEL[b]))}, and uses the first that passes a test.`
@@ -57,22 +70,26 @@ export function encoderDescription(backend: Backend, platform?: string): string 
     case 'qsv': return 'Intel processors with built-in graphics.'
     case 'vaapi': return 'Intel and AMD graphics on Linux.'
     case 'amf': return 'AMD graphics cards.'
+    case 'rkmpp': return 'The video engine on Rockchip boards, such as the RK3588.'
   }
 }
 
 /**
  * The choices on Choose an encoder: every encoder this machine can have,
- * Automatic first and Software last, and a line naming the ones it can't
- * ("Not on Windows: VideoToolbox (Macs), VAAPI (Linux)"). The saved choice
- * is always listed, even when it is one this machine can't have. Without a
- * platform (an older server) all seven are choices.
+ * Automatic first and Software last, and a line naming the ones its system
+ * can't ("Not on Windows: VideoToolbox (Macs), VAAPI (Linux)"). The saved
+ * choice is always listed, even when it is one this machine can't have.
+ * Without a platform (an older server) all of them are choices. Rockchip is
+ * listed on Linux where ffmpeg has its encoder (onThisServer), and left out
+ * of the line elsewhere on Linux, since Linux can have it.
  */
-export function encoderChoices(platform: string | undefined, saved?: Backend): { choices: EncoderChoice[]; notHere: string } {
-  const here = platform ? ON[platform] : undefined
+export function encoderChoices(platform: string | undefined, saved?: Backend, encoders?: readonly string[]): { choices: EncoderChoice[]; notHere: string } {
+  const system = platform ? ON[platform] : undefined
+  const here = onThisServer(platform, encoders)
   const shown = ALL.filter((b) => !here || b === 'auto' || b === 'software' || here.includes(b) || b === saved)
-  const missing = here ? ALL.filter((b) => !shown.includes(b)) : []
+  const missing = system ? ALL.filter((b) => !shown.includes(b) && !system.includes(b)) : []
   return {
-    choices: shown.map((backend) => ({ backend, label: LABEL[backend], description: encoderDescription(backend, platform), recommended: backend === 'auto' })),
+    choices: shown.map((backend) => ({ backend, label: LABEL[backend], description: encoderDescription(backend, platform, encoders), recommended: backend === 'auto' })),
     notHere: missing.length && platform ? `Not on ${OS_NAME[platform] ?? platform}: ${missing.map((b) => `${LABEL[b]} (${WHERE[b]})`).join(', ')}.` : '',
   }
 }
@@ -132,6 +149,7 @@ export function failureAdvice(backend: string): string {
     case 'qsv': return 'That usually means the Intel graphics driver is missing, or the server can’t reach the GPU. Install the driver, then test again.'
     case 'amf': return 'That usually means the AMD driver is missing or too old. Install the current driver, then test again.'
     case 'vaapi': return 'That usually means the server can’t reach the GPU. In Docker, pass /dev/dri to the container, then test again.'
+    case 'rkmpp': return 'That usually means the server can’t reach the board’s video engine. In Docker, pass /dev/mpp_service, /dev/rga, /dev/dma_heap and /dev/dri to the container, and /dev/mali0 for HDR, then test again.'
     case 'videotoolbox': return 'That usually means this Mac’s encoder isn’t reachable, as in Docker on a Mac. Use the Mac app instead, then test again.'
     default: return 'Check the GPU’s drivers, then test again.'
   }

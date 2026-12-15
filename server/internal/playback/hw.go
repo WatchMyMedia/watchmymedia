@@ -22,7 +22,7 @@ type Capabilities struct {
 	// that decode HEVC; empty when there is none (software HEVC is too slow).
 	HEVCEncoder string `json:"hevcEncoder,omitempty" example:"hevc_videotoolbox"`
 	// HWAccel names the hardware path behind Encoder, or "software".
-	HWAccel string `json:"hwaccel" enum:"software,videotoolbox,nvenc,qsv,vaapi,amf"`
+	HWAccel string `json:"hwaccel" enum:"software,videotoolbox,nvenc,qsv,vaapi,amf,rkmpp"`
 	// MaxHeight caps output: 2160 only after the real-input 4K HDR-to-SDR
 	// decode/filter/encode benchmark reaches fourKRealtime, otherwise 1080.
 	MaxHeight int     `json:"maxHeight" doc:"Tallest transcode output, 1080 or 2160."`
