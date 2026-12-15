@@ -98,6 +98,19 @@ func TestConversionsForSpeed(t *testing.T) {
 	}
 }
 
+// The processor's 1080p test gives one conversion for every 40 fps, at
+// least one, and never more than before it was measured.
+func TestConversionsForSoftwareSpeed(t *testing.T) {
+	for _, c := range []struct {
+		fps  float64
+		want int
+	}{{0, 8}, {-1, 8}, {5, 1}, {39.9, 1}, {54, 1}, {80, 2}, {100, 2}, {126, 3}, {319.9, 7}, {320, 8}, {1000, 8}} {
+		if got := ConversionsForSoftwareSpeed(c.fps); got != c.want {
+			t.Errorf("ConversionsForSoftwareSpeed(%v) = %d, want %d", c.fps, got, c.want)
+		}
+	}
+}
+
 // running puts a session whose ffmpeg is running into m, in mode.
 func running(t *testing.T, m *Manager, id string, mode Mode) {
 	t.Helper()
@@ -143,8 +156,9 @@ func TestRemuxesDontTakeConversionSlots(t *testing.T) {
 	}
 }
 
-// With transcode.max_sessions 0 the limit follows the measured 4K speed once
-// detection finishes; a number the admin set stays.
+// With transcode.max_sessions 0 the limit follows the measured speed once
+// detection finishes, the 4K test's on a hardware encoder and the
+// processor's 1080p test's without one; a number the admin set stays.
 func TestAutomaticLimitFollowsTheMeasuredSpeed(t *testing.T) {
 	m := NewManager("unused", t.TempDir(), Capabilities{}, time.Minute, 0, testLog)
 	if m.Limit() != defaultConversions {
@@ -167,8 +181,22 @@ func TestAutomaticLimitFollowsTheMeasuredSpeed(t *testing.T) {
 	if NewManager("unused", t.TempDir(), Capabilities{Speed4K: 40}, time.Minute, 0, testLog).Limit() != 5 {
 		t.Fatal("a known speed at start was not used")
 	}
+	// On the processor, its own test sets the limit, down to one.
+	m.setCaps(m.newDetection(), Capabilities{Encoder: "libx264", HWAccel: "software", speed1080: 30})
+	if m.Limit() != 1 || m.ProcessLimit() != 3 {
+		t.Fatalf("after the processor's test %d / %d", m.Limit(), m.ProcessLimit())
+	}
+	// A hardware encoder's limit comes from the 4K test alone.
+	m.setCaps(m.newDetection(), Capabilities{Encoder: "h264_nvenc", HWAccel: "nvenc", speed1080: 300})
+	if m.Limit() != 1 {
+		t.Fatalf("the processor's speed set a hardware encoder's limit: %d", m.Limit())
+	}
+	if NewManager("unused", t.TempDir(), Capabilities{HWAccel: "software", speed1080: 100}, time.Minute, 0, testLog).Limit() != 2 {
+		t.Fatal("a known processor speed at start was not used")
+	}
 	set := NewManager("unused", t.TempDir(), Capabilities{}, time.Minute, 5, testLog)
 	set.setCaps(set.newDetection(), Capabilities{Speed4K: 72.4})
+	set.setCaps(set.newDetection(), Capabilities{HWAccel: "software", speed1080: 30})
 	if set.Limit() != 5 {
 		t.Fatalf("the admin's limit became %d", set.Limit())
 	}

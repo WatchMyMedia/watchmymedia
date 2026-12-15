@@ -859,6 +859,15 @@ session's rate. The listings and one-frame checks run at normal priority too
 (they take milliseconds; below it, on a busy Mac, they ran past their timeouts
 and detection fell back to software). Only building the 4K input starts below
 normal priority, and it is built again at normal priority when that times out.
+With `transcode.max_sessions` 0 the measured speed sets the conversion limit
+(`measuredConversions`): the 4K test's on a hardware encoder; without one,
+the processor's own test (`speed1080`: libx264 as a play runs it, on a second
+of grainy 1080p H.264, 240 frames or 5 s, timed over what it converted when
+the time runs out). That test runs after detection has published, so plays
+never wait for it, behind a `bgwork.Gate` on `Manager.Running` and
+`hardwareProbeSlot`: it never starts while anything plays and starts again
+when a play interrupts it. Its speed is kept in `transcoder.json` beside the
+capabilities, not in the API; admins see it in its diagnostic.
 Keep probe diagnostics admin-only;
 `probe-transcoder` emits a local report without reading library data or starting
 network services. `internal/hwdevice` holds adapter validation shared with config

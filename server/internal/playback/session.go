@@ -478,9 +478,7 @@ func NewManager(ffmpeg, dir string, caps Capabilities, idle time.Duration, limit
 		resources:  DefaultResourceLimits(),
 		ctx:        ctx, cancel: cancel, caps: caps, capsReady: ready, sessions: map[string]*Session{}, retiring: map[string]*Session{}}
 	m.limit.Store(int64(limit))
-	if auto && caps.Speed4K > 0 {
-		m.setLimit(ConversionsForSpeed(caps.Speed4K))
-	}
+	m.followSpeed(caps)
 	return m
 }
 

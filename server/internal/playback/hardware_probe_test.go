@@ -5,12 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"watchmymedia/server/internal/bgwork"
 	"watchmymedia/server/internal/probe"
 )
 
@@ -23,11 +28,17 @@ type fakeHardwareProbe struct {
 	// after that (96 when unset).
 	startup time.Duration
 	fps     float64
-	calls   [][]string
+	// softwareFPS is the rate of the processor's 1080p test (60 when
+	// unset), which its timeout stops at cut when that is set.
+	softwareFPS float64
+	cut         time.Duration
+	calls       [][]string
+	timeouts    []time.Duration
 }
 
-func (f *fakeHardwareProbe) run(_ context.Context, a []string, _ time.Duration) hardwareProbeResult {
+func (f *fakeHardwareProbe) run(_ context.Context, a []string, d time.Duration) hardwareProbeResult {
 	f.calls = append(f.calls, slices.Clone(a))
+	f.timeouts = append(f.timeouts, d)
 	var result hardwareProbeResult
 	has := func(s string) bool { return slices.Contains(a, s) }
 	switch {
@@ -51,26 +62,37 @@ func (f *fakeHardwareProbe) run(_ context.Context, a []string, _ time.Duration) 
 		result.err = os.WriteFile(a[len(a)-1], []byte("synthetic stand-in input"), 0o600)
 	default:
 		stage := "encode"
-		if !has("lavfi") {
+		joined := strings.Join(a, " ")
+		switch {
+		case has("-progress") && strings.Contains(joined, filmInput.name):
+			stage = "1080p-pipeline"
+		case has("-progress"):
+			stage = "4k-pipeline"
+		case !has("lavfi"):
 			stage = "decode-scale"
-			if strings.Contains(strings.Join(a, " "), "tonemap_") {
+			if strings.Contains(joined, "tonemap_") {
 				stage = "decode-tonemap"
-			}
-			for i, v := range a {
-				if v == "-frames:v" && i+1 < len(a) && a[i+1] == "48" {
-					stage = "4k-pipeline"
-				}
 			}
 		}
 		result.err = f.fail[stage]
-		if stage == "4k-pipeline" {
+		switch {
+		case stage == "4k-pipeline" && f.incomplete:
+			result.output, result.at = "frame=0\nprogress=end\n", []time.Duration{time.Second, time.Second}
+		case stage == "4k-pipeline":
 			fps := f.fps
 			if fps == 0 {
 				fps = 96
 			}
-			result.output, result.at = progressOutput(f.startup, fps)
-			if f.incomplete {
-				result.output, result.at = "frame=0\nprogress=end\n", []time.Duration{time.Second, time.Second}
+			result.output, result.at = progressOutput(f.startup, fps, fourKBenchmarkFrames)
+		case stage == "1080p-pipeline" && result.err == nil:
+			fps := f.softwareFPS
+			if fps == 0 {
+				fps = 60
+			}
+			result.output, result.at = progressOutput(200*time.Millisecond, fps, softwareBenchmarkFrames)
+			if f.cut > 0 {
+				result.output, result.at = cutAt(result.output, result.at, f.cut)
+				result.err = context.DeadlineExceeded
 			}
 		}
 	}
@@ -78,25 +100,36 @@ func (f *fakeHardwareProbe) run(_ context.Context, a []string, _ time.Duration) 
 }
 
 // progressOutput is what ffmpeg's -progress writes every 50 ms (-stats_period)
-// for 48 frames that start after startup and come at fps, with when each line
-// arrived.
-func progressOutput(startup time.Duration, fps float64) (string, []time.Duration) {
+// for frames frames that start after startup and come at fps, with when each
+// line arrived.
+func progressOutput(startup time.Duration, fps float64, frames int) (string, []time.Duration) {
 	var b strings.Builder
 	var at []time.Duration
 	block := func(t time.Duration, frames int, progress string) {
 		fmt.Fprintf(&b, "frame=%d\nfps=0.00\nprogress=%s\n", frames, progress)
 		at = append(at, t, t, t)
 	}
-	done := startup + time.Duration(48/fps*float64(time.Second))
+	done := startup + time.Duration(float64(frames)/fps*float64(time.Second))
 	for t := 50 * time.Millisecond; t < done; t += 50 * time.Millisecond {
-		frames := 0
+		n := 0
 		if t > startup {
-			frames = int((t - startup).Seconds() * fps)
+			n = int((t - startup).Seconds() * fps)
 		}
-		block(t, frames, "continue")
+		block(t, n, "continue")
 	}
-	block(done, 48, "end")
+	block(done, frames, "end")
 	return b.String(), at
+}
+
+// cutAt is the progressOutput a timeout at d lets through: the blocks
+// written before it.
+func cutAt(output string, at []time.Duration, d time.Duration) (string, []time.Duration) {
+	n := 0
+	for n < len(at) && at[n] <= d {
+		n++
+	}
+	n -= n % 3
+	return strings.Join(strings.SplitAfter(output, "\n")[:n], ""), at[:n]
 }
 
 func TestHardwareProbesGateTheActualPipeline(t *testing.T) {
@@ -139,7 +172,7 @@ func TestHardwareProbesGateTheActualPipeline(t *testing.T) {
 				t.Fatal("probe results missing")
 			}
 			for _, a := range tc.f.calls {
-				if slices.Contains(a, "48") && slices.Contains(a, "-progress") {
+				if slices.Contains(a, "-progress") {
 					if slices.Contains(a, "lavfi") || !strings.Contains(strings.Join(a, " "), "hevc10-hdr.mkv") {
 						t.Fatalf("benchmark did not decode the real input: %v", a)
 					}
@@ -280,7 +313,7 @@ func TestEncodedProbeFixture(t *testing.T) {
 	if !strings.Contains(p.encoders, " libx265 ") {
 		t.Skip("libx265 unavailable")
 	}
-	input, err := p.fixture(true)
+	input, err := p.fixture(hdrInput)
 	defer func() {
 		if p.dir != "" {
 			_ = os.RemoveAll(p.dir)
@@ -310,10 +343,41 @@ func TestEncodedProbeFixture(t *testing.T) {
 			t.Fatalf("real HDR-to-SDR decode/filter/encode failed: %v, %s", r.err, r.output)
 		}
 		// Real progress blocks come often enough to time the frames apart from start-up.
-		if fps, err := pipelineFPS(r); err != nil || fps <= 0 {
+		if fps, err := pipelineFPS(r, fourKBenchmarkFrames); err != nil || fps <= 0 {
 			t.Fatalf("frames were not timed: %v, %v, %s", fps, err, r.output)
 		}
 	}
+}
+
+// The processor's test runs on a real ffmpeg: its input is a second of
+// 1080p H.264, and its conversion is timed.
+func TestProcessorTestOnRealFFmpeg(t *testing.T) {
+	// Sequential, like TestEncodedProbeFixture: it keeps the processor busy
+	// for a second or two.
+	ffmpeg := needFFmpeg(t)
+	p := hardwareProbe{ctx: t.Context(), ffmpeg: ffmpeg, log: slog.New(slog.DiscardHandler), run: probeRunner(ffmpeg, false)}
+	p.encoders = p.run(t.Context(), []string{"-encoders"}, 15*time.Second).output
+	if !strings.Contains(p.encoders, " libx264 ") {
+		t.Skip("libx264 unavailable")
+	}
+	input, err := p.fixture(filmInput)
+	defer p.removeInputs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := (&probe.Prober{Path: "ffprobe"}).Probe(t.Context(), input)
+	if err != nil || len(info.Video) != 1 {
+		t.Fatalf("probe: %v, %v", info, err)
+	}
+	if v := info.Video[0]; v.Codec != "h264" || v.Width != 1920 || v.Height != 1080 {
+		t.Fatalf("input is not 1080p H.264: %+v", v)
+	}
+	idle := bgwork.Gate{Busy: func() bool { return false }}
+	fps, diagnostics, err := measureSoftwareSpeed(t.Context(), idle, ffmpeg, slog.New(slog.DiscardHandler), probeRunner(ffmpeg, false))
+	if err != nil || fps <= 0 {
+		t.Fatalf("fps=%v err=%v diagnostics=%+v", fps, err, diagnostics)
+	}
+	t.Logf("the processor's test ran at %.1f fps: %d conversions", fps, ConversionsForSoftwareSpeed(fps))
 }
 
 func TestPipelineFPSTimesOnlyTheFrames(t *testing.T) {
@@ -328,31 +392,152 @@ func TestPipelineFPSTimesOnlyTheFrames(t *testing.T) {
 		}
 		return at
 	}
+	cut := context.DeadlineExceeded
 	for _, tc := range []struct {
 		name   string
 		output string
 		at     []time.Duration
-		fps    float64
-		err    bool
+		// ran is how the run ended: nil when ffmpeg finished, cut when its
+		// timeout stopped it.
+		ran error
+		fps float64
+		err bool
 	}{
 		// Two seconds of start-up, then 24 frames in half a second.
 		{"start-up not counted", block(0, "continue") + block(24, "continue") + block(48, "end"),
-			stamps(time.Second, 2*time.Second, 2*time.Second+500*time.Millisecond), 48, false},
+			stamps(time.Second, 2*time.Second, 2*time.Second+500*time.Millisecond), nil, 48, false},
 		{"below the bar does not round up", block(0, "continue") + block(24, "continue") + block(48, "end"),
-			stamps(time.Second, 2*time.Second, 2*time.Second+500*time.Millisecond+time.Microsecond), 47.9, false},
+			stamps(time.Second, 2*time.Second, 2*time.Second+500*time.Millisecond+time.Microsecond), nil, 47.9, false},
 		{"all frames in the last block", block(0, "continue") + block(48, "end"),
-			stamps(time.Second, 2*time.Second), 0, true},
+			stamps(time.Second, 2*time.Second), nil, 0, true},
 		{"no end", block(0, "continue") + block(48, "continue"),
-			stamps(time.Second, 2*time.Second), 0, true},
+			stamps(time.Second, 2*time.Second), nil, 0, true},
 		{"frames missing", block(10, "continue") + block(40, "end"),
-			stamps(time.Second, 2*time.Second), 0, true},
-		{"no arrival times", block(10, "continue") + block(48, "end"), nil, 0, true},
+			stamps(time.Second, 2*time.Second), nil, 0, true},
+		{"no arrival times", block(10, "continue") + block(48, "end"), nil, nil, 0, true},
+		// A slow processor's timeout stops it: timed over what it converted.
+		{"stopped by its timeout", block(0, "continue") + block(6, "continue") + block(36, "continue"),
+			stamps(time.Second, 2*time.Second, 3*time.Second), cut, 30, false},
+		{"stopped before a frame", block(0, "continue") + block(0, "continue"),
+			stamps(time.Second, 2*time.Second), cut, 0, true},
+		{"stopped after one report", block(0, "continue") + block(6, "continue"),
+			stamps(time.Second, 2*time.Second), cut, 0, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fps, err := pipelineFPS(hardwareProbeResult{output: tc.output, at: tc.at})
+			fps, err := pipelineFPS(hardwareProbeResult{output: tc.output, at: tc.at, err: tc.ran}, 48)
 			if fps != tc.fps || (err != nil) != tc.err {
 				t.Fatalf("fps=%v err=%v, want %v (error %v)", fps, err, tc.fps, tc.err)
 			}
 		})
 	}
+}
+
+// The processor's test converts a grainy 1080p film the way a play
+// converted there does, and gives the frames a second it converted, also
+// when its timeout stops a slow processor before the last frame.
+func TestProcessorTestTimesA1080pConversion(t *testing.T) {
+	t.Parallel()
+	idle := bgwork.Gate{Busy: func() bool { return false }}
+	for _, tc := range []struct {
+		name string
+		f    fakeHardwareProbe
+		fps  float64
+	}{
+		{"fast processor", fakeHardwareProbe{softwareFPS: 200}, 200},
+		{"slow processor stopped by the timeout", fakeHardwareProbe{softwareFPS: 30, cut: softwareBenchmarkTime}, 30},
+		{"input not built", fakeHardwareProbe{fail: map[string]error{"fixture": errors.New("exit status 1")}}, 0},
+		{"conversion fails", fakeHardwareProbe{fail: map[string]error{"1080p-pipeline": errors.New("exit status 1")}}, 0},
+		{"no frame before the timeout", fakeHardwareProbe{softwareFPS: 30, cut: 150 * time.Millisecond}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fps, diagnostics, err := measureSoftwareSpeed(t.Context(), idle, "fake-ffmpeg", slog.New(slog.DiscardHandler), tc.f.run)
+			if err != nil || math.Abs(fps-tc.fps) >= 1 || (tc.fps == 0) != (fps == 0) {
+				t.Fatalf("fps=%v err=%v, want %v", fps, err, tc.fps)
+			}
+			last := diagnostics[len(diagnostics)-1]
+			if last.Encoder != "libx264" || last.Stage != "1080p-pipeline" || last.OK != (fps > 0) || last.FPS != fps || (fps == 0) == (last.Detail == "") {
+				t.Fatalf("diagnostic=%+v", last)
+			}
+			var input string
+			for i, a := range tc.f.calls {
+				joined := strings.Join(a, " ")
+				switch {
+				case slices.Contains(a, "matroska"):
+					input = a[len(a)-1]
+					if !strings.Contains(joined, "-i "+filmInput.source+" -frames:v 24") || !strings.Contains(joined, "-c:v libx264 -preset superfast") {
+						t.Fatalf("input build: %s", joined)
+					}
+				case slices.Contains(a, "-progress"):
+					for _, want := range []string{"-stream_loop -1 -i " + input + " -an -vf scale=1920:1080,format=yuv420p ",
+						"-c:v libx264 -preset veryfast -crf 22 -maxrate 8000000 -bufsize 16000000 -profile:v high ", "-frames:v 240 "} {
+						if !strings.Contains(joined, want) {
+							t.Fatalf("test lacks %q: %s", want, joined)
+						}
+					}
+					if tc.f.timeouts[i] != softwareBenchmarkTime {
+						t.Fatalf("timeout %v", tc.f.timeouts[i])
+					}
+				default:
+					t.Fatalf("unexpected run: %s", joined)
+				}
+			}
+			if input != "" {
+				if _, err := os.Stat(filepath.Dir(input)); !os.IsNotExist(err) {
+					t.Fatalf("the input was left behind: %v", err)
+				}
+			}
+		})
+	}
+}
+
+// The processor's test runs only while nothing plays: it waits for plays to
+// stop, and starts again from the beginning when one starts during it.
+func TestProcessorTestGivesWayToPlays(t *testing.T) {
+	// Sequential: it holds hardwareProbeSlot, inside a bubble.
+	synctest.Test(t, func(t *testing.T) {
+		var busy atomic.Bool
+		busy.Store(true)
+		var tests atomic.Int32
+		f := fakeHardwareProbe{softwareFPS: 50}
+		run := func(ctx context.Context, a []string, d time.Duration) hardwareProbeResult {
+			if !slices.Contains(a, "-progress") {
+				return f.run(ctx, a, d)
+			}
+			if busy.Load() {
+				t.Error("the test ran during a play")
+			}
+			if tests.Add(1) == 1 {
+				// A play starts during the first.
+				busy.Store(true)
+				<-ctx.Done()
+				return hardwareProbeResult{err: ctx.Err()}
+			}
+			return f.run(ctx, a, d)
+		}
+		type result struct {
+			fps float64
+			err error
+		}
+		done := make(chan result, 1)
+		go func() {
+			fps, _, err := measureSoftwareSpeed(t.Context(), bgwork.Gate{Busy: busy.Load}, "fake-ffmpeg", slog.New(slog.DiscardHandler), run)
+			done <- result{fps, err}
+		}()
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if n := tests.Load(); n != 0 {
+			t.Fatalf("%d tests ran during a play", n)
+		}
+		busy.Store(false)
+		time.Sleep(3 * time.Second)
+		synctest.Wait()
+		if n := tests.Load(); n != 1 || len(done) != 0 {
+			t.Fatalf("%d tests, interrupted one finished: %v", n, len(done) != 0)
+		}
+		busy.Store(false)
+		r := <-done
+		if r.err != nil || math.Abs(r.fps-50) >= 1 || tests.Load() != 2 {
+			t.Fatalf("fps=%v err=%v after %d tests", r.fps, r.err, tests.Load())
+		}
+	})
 }

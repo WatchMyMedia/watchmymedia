@@ -54,6 +54,11 @@ type Capabilities struct {
 	// audio is which optional sound filters ffmpeg lacks, for the person's
 	// sound settings (AudioFilters).
 	audio AudioFilters
+	// speed1080 is the frames a second of the processor's 1080p test, on a
+	// machine that converts there (HWAccel "software"); 0 until it has run.
+	// Only the conversion limit reads it (measuredConversions); admins see
+	// it in the test's diagnostic.
+	speed1080 float64
 }
 
 // AudioFilters says which of the optional sound filters ffmpeg lacks.

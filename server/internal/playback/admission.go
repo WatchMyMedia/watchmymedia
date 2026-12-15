@@ -80,7 +80,7 @@ func (p *processSlots) acquire(ctx context.Context) (func(), error) {
 }
 
 // defaultConversions is the conversion limit until the encoder's speed is
-// measured, and on machines without a hardware encoder, which aren't.
+// measured, and where it can't be.
 const defaultConversions = 8
 
 // fpsPerConversion is how much of the 4K test's speed one conversion is
@@ -98,6 +98,52 @@ func ConversionsForSpeed(speed4k float64) int {
 		return defaultConversions
 	}
 	return min(max(int(speed4k/fpsPerConversion), 2), 32)
+}
+
+// fpsPerSoftwareConversion is how much of the processor's 1080p test
+// (softwareBenchmarkArgs) one conversion is given. libx264 already spreads
+// one conversion over every core, so several together share what one gets,
+// and a 30-second conversion gets less than the short test: limited to four
+// of an M5's cores, the test ran at 100 fps, one conversion alone at 81,
+// two together at 39 each and three at 24; limited to two, the test ran at
+// 54 fps and two together at 26 each. A film needs 24 fps, and a conversion
+// at 24 falls behind as soon as anything else runs. One for every 40 fps
+// gives each about 30, 1.25 times real time: two on the first, one on the
+// second.
+const fpsPerSoftwareConversion = 40
+
+// ConversionsForSoftwareSpeed is the default conversion limit for a machine
+// that converts on its processor, whose 1080p test ran at fps frames a
+// second: from 1 to defaultConversions, the limit before the test. A short
+// test on a fast processor overstates what many long conversions together
+// get, so it only ever lowers the limit.
+func ConversionsForSoftwareSpeed(fps float64) int {
+	if fps <= 0 {
+		return defaultConversions
+	}
+	return min(max(int(fps/fpsPerSoftwareConversion), 1), defaultConversions)
+}
+
+// measuredConversions is the conversion limit c's measured speed gives, and
+// false when nothing was measured: the 4K test on a hardware encoder, the
+// 1080p test on the processor.
+func measuredConversions(c Capabilities) (int, bool) {
+	switch {
+	case c.Speed4K > 0:
+		return ConversionsForSpeed(c.Speed4K), true
+	case c.HWAccel == "software" && c.speed1080 > 0:
+		return ConversionsForSoftwareSpeed(c.speed1080), true
+	}
+	return 0, false
+}
+
+// followSpeed sets the conversion limit from c's measured speed when
+// transcode.max_sessions is 0. A detection that measured nothing keeps the
+// limit there is.
+func (m *Manager) followSpeed(c Capabilities) {
+	if n, ok := measuredConversions(c); m.autoLimit && ok {
+		m.setLimit(n)
+	}
 }
 
 // LiveSlotFree reports whether ReserveLive could take a slot now without

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"watchmymedia/server/internal/bgwork"
 	"watchmymedia/server/internal/ffexec"
 	"watchmymedia/server/internal/hwdevice"
 )
@@ -20,7 +21,9 @@ import (
 // runs it, and what needs the result waits for it (Capabilities). The last
 // result is kept in a file and used at once while ffmpeg, the preference
 // and the build are the same, and detection then runs again to catch a
-// GPU that has come or gone.
+// GPU that has come or gone. Where it finds no hardware encoder, the
+// processor's own test runs after it, once nothing plays, and sets the
+// conversion limit (measureSoftware).
 
 // capsWait is how long Capabilities waits for detection before it answers
 // with the software defaults.
@@ -136,11 +139,7 @@ func (m *Manager) setCaps(gen int, c Capabilities) bool {
 		close(m.capsReady)
 	}
 	m.capsMu.Unlock()
-	// With transcode.max_sessions 0 the conversion limit follows the
-	// measured speed; a machine without a hardware encoder keeps its limit.
-	if m.autoLimit && c.Speed4K > 0 {
-		m.setLimit(ConversionsForSpeed(c.Speed4K))
-	}
+	m.followSpeed(c)
 	return true
 }
 
@@ -211,11 +210,43 @@ func (m *Manager) detectInBackground(pref string, device *int, cacheFile string,
 			return
 		}
 		m.noteUnreachable(&c, before)
-		if m.setCaps(gen, c) {
-			m.logCaps("transcoder", c)
-			storeCaps(file, key, c)
+		// The processor's last test stands until this detection's has run.
+		if c.HWAccel == "software" && before.HWAccel == "software" {
+			c.speed1080 = before.speed1080
+		}
+		if !m.setCaps(gen, c) {
+			return
+		}
+		m.logCaps("transcoder", c)
+		storeCaps(file, key, c)
+		if measured, ok := m.measureSoftware(ctx, c); ok && m.setCaps(gen, measured) {
+			m.log.Info("transcoder speed on the processor", "speed_1080p", measured.speed1080, "conversions", m.Limit())
+			storeCaps(file, key, measured)
 		}
 	}()
+}
+
+// measureSoftware runs the processor's test (measureSoftwareSpeed) after a
+// detection that found no hardware encoder, when the conversion limit
+// follows the measured speed (transcode.max_sessions 0), and returns c with
+// its result. The test waits until no conversion, remux, download or Live
+// TV stream is running or starting, and starts again after one interrupts
+// it; plays never wait for it, since detection has published c already. ok
+// is false when it didn't run to the end.
+func (m *Manager) measureSoftware(ctx context.Context, c Capabilities) (Capabilities, bool) {
+	if !m.autoLimit || c.HWAccel != "software" || !slices.Contains(c.Encoders, "libx264") {
+		return c, false
+	}
+	gate := bgwork.Gate{Busy: func() bool { return m.Running() > 0 }}
+	fps, diagnostics, err := measureSoftwareSpeed(ctx, gate, m.ffmpeg, m.log, probeRunner(m.ffmpeg, false))
+	if err != nil {
+		return c, false
+	}
+	c.Diagnostics = append(slices.Clone(c.Diagnostics), diagnostics...)
+	if fps > 0 {
+		c.speed1080 = fps
+	}
+	return c, true
 }
 
 // SetHardwarePreferenceInBackground is used after the preference is committed.
@@ -270,7 +301,7 @@ func (m *Manager) logCaps(msg string, c Capabilities) {
 		device = *c.Device
 	}
 	m.log.Info(msg, "encoder", c.Encoder, "hevc", c.HEVCEncoder, "hwaccel", c.HWAccel, "gpu_filters", c.GPUFilters,
-		"device", device, "max_height", c.MaxHeight, "speed_4k", c.Speed4K, "tonemap", c.ToneMap, "dovi_tonemap", c.DoviToneMap, "libass", c.LibASS)
+		"device", device, "max_height", c.MaxHeight, "speed_4k", c.Speed4K, "speed_1080p", c.speed1080, "tonemap", c.ToneMap, "dovi_tonemap", c.DoviToneMap, "libass", c.LibASS)
 }
 
 // capsKey says which ffmpeg and preference a kept detection is for.
@@ -325,6 +356,7 @@ type capsFile struct {
 	GPUToneMap  bool                 `json:"gpuToneMap"`
 	DoviStrip   bool                 `json:"doviStrip"`
 	Audio       AudioFilters         `json:"audioFilters"`
+	Speed1080   float64              `json:"speed1080,omitempty"`
 	Diagnostics []HardwareDiagnostic `json:"diagnostics,omitempty"`
 }
 
@@ -341,7 +373,7 @@ func loadCaps(file string, key capsKey) (Capabilities, bool) {
 		return Capabilities{}, false
 	}
 	c := f.Caps
-	c.zscale, c.gpuToneMap, c.doviStrip, c.audio = f.ZScale, f.GPUToneMap, f.DoviStrip, f.Audio
+	c.zscale, c.gpuToneMap, c.doviStrip, c.audio, c.speed1080 = f.ZScale, f.GPUToneMap, f.DoviStrip, f.Audio, f.Speed1080
 	c.Diagnostics = f.Diagnostics
 	if c.Encoders == nil {
 		c.Encoders = []string{}
@@ -353,7 +385,7 @@ func storeCaps(file string, key capsKey, c Capabilities) {
 	if file == "" || key == (capsKey{}) {
 		return
 	}
-	b, err := json.Marshal(capsFile{Key: key, Caps: c, ZScale: c.zscale, GPUToneMap: c.gpuToneMap, DoviStrip: c.doviStrip, Audio: c.audio, Diagnostics: c.Diagnostics})
+	b, err := json.Marshal(capsFile{Key: key, Caps: c, ZScale: c.zscale, GPUToneMap: c.gpuToneMap, DoviStrip: c.doviStrip, Audio: c.audio, Speed1080: c.speed1080, Diagnostics: c.Diagnostics})
 	if err != nil {
 		return
 	}
