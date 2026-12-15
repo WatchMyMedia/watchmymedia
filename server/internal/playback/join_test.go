@@ -119,6 +119,52 @@ func TestASegmentIsJoinedInOneBuffer(t *testing.T) {
 	}
 }
 
+// A Cast receiver takes a segment's picture and its sound as two requests,
+// each cut from the joined segment. Each takes one buffer of what it sends:
+// the sound of a 4K segment is a hundredth of it, and was cut into a buffer
+// sized for the whole segment.
+//
+// Not parallel: it reads how much the whole process allocated.
+func TestARenditionIsCutInOneBuffer(t *testing.T) {
+	ffmpeg := needFFmpeg(t)
+	init, names := heavyPieces(t, ffmpeg, "6.5", "0,3,6")
+	in, err := parseInit(init)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seg, err := joinPieces(chainOf(names, in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sizes := map[uint32]int{}
+	for _, track := range []struct {
+		name string
+		id   uint32
+	}{{"picture", in.Video}, {"sound", in.Audio}} {
+		var out []byte
+		allocated := ^uint64(0)
+		for range 3 {
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			b, err := splitFragment(seg, track.id)
+			runtime.ReadMemStats(&after)
+			if err != nil {
+				t.Fatalf("%s: %v", track.name, err)
+			}
+			out, allocated = b, min(allocated, after.TotalAlloc-before.TotalAlloc)
+		}
+		sizes[track.id] = len(out)
+		if limit := uint64(len(out) + len(out)/8 + 256<<10); allocated > limit {
+			t.Errorf("cutting the %s out of a %d KB segment allocated %d KB for %d KB", track.name, len(seg)>>10, allocated>>10, len(out)>>10)
+		}
+	}
+	// The two together hold the segment's samples: the sample is the right
+	// shape for the test when the sound is a small part of it.
+	if v, a := sizes[in.Video], sizes[in.Audio]; v+a < len(seg)*9/10 || a == 0 || a > len(seg)/20 {
+		t.Errorf("a %d byte segment gave %d bytes of picture and %d of sound", len(seg), v, a)
+	}
+}
+
 // A piece whose fragment the cut can't read is served as it was, as before,
 // and the pieces around it are still cut.
 func TestAPieceTheCutCannotReadStaysWhole(t *testing.T) {

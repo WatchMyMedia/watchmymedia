@@ -394,13 +394,22 @@ func splitInit(b []byte, id uint32) ([]byte, error) {
 }
 
 // splitFragment returns a media segment with only track id's samples. Every
-// moof must be followed by its mdat, as ffmpeg writes them.
+// moof must be followed by its mdat, as ffmpeg writes them. It reads what
+// each fragment keeps first and then writes one buffer of that size: a
+// rendition's sound is a hundredth of a 4K segment, and a buffer sized for
+// the whole segment, or one grown as it was filled, cost tens of megabytes
+// each time.
 func splitFragment(b []byte, id uint32) ([]byte, error) {
 	top, err := mp4Boxes(b, 0, len(b))
 	if err != nil {
 		return nil, err
 	}
-	out := make([]byte, 0, len(b))
+	type part struct {
+		box  mp4Box // kept as it is
+		frag *trackFragment
+	}
+	parts := make([]part, 0, len(top))
+	size := 0
 	for i := 0; i < len(top); i++ {
 		x := top[i]
 		switch x.typ {
@@ -412,13 +421,25 @@ func splitFragment(b []byte, id uint32) ([]byte, error) {
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, frag...)
+			if frag != nil {
+				parts = append(parts, part{frag: frag})
+				size += frag.size()
+			}
 			i++
 		case "mdat":
 			return nil, errors.New("mp4: mdat without a moof")
 		default:
-			out = append(out, b[x.start:x.end]...)
+			parts = append(parts, part{box: x})
+			size += x.end - x.start
 		}
+	}
+	out := make([]byte, 0, size)
+	for _, p := range parts {
+		if p.frag != nil {
+			out = p.frag.appendTo(out, b)
+			continue
+		}
+		out = append(out, b[p.box.start:p.box.end]...)
 	}
 	return out, nil
 }
@@ -438,10 +459,39 @@ const (
 	trunSampleCTO         = 0x000800
 )
 
-// splitMoof returns one fragment of the moof and mdat with only track id: an
+// trackFragment is one fragment cut down to a track, before it is written:
+// the mfhd as it was, the track's traf with its runs' data offsets pointing
+// into the new mdat, and where each run's samples are in the segment.
+type trackFragment struct {
+	mfhd, traf []byte
+	runs       []sampleRun
+	data       int
+}
+
+// sampleRun is a trun's samples in the segment it was read from.
+type sampleRun struct{ from, size int }
+
+func (f *trackFragment) size() int { return 8 + len(f.mfhd) + len(f.traf) + 8 + f.data }
+
+// appendTo writes the fragment: the moof, then an mdat of the runs'
+// samples, read from b, the segment the fragment was cut from.
+func (f *trackFragment) appendTo(dst, b []byte) []byte {
+	dst = binary.BigEndian.AppendUint32(dst, uint32(8+len(f.mfhd)+len(f.traf)))
+	dst = append(dst, "moof"...)
+	dst = append(dst, f.mfhd...)
+	dst = append(dst, f.traf...)
+	dst = binary.BigEndian.AppendUint32(dst, uint32(8+f.data))
+	dst = append(dst, "mdat"...)
+	for _, r := range f.runs {
+		dst = append(dst, b[r.from:r.from+r.size]...)
+	}
+	return dst
+}
+
+// splitMoof reads one fragment of the moof and mdat with only track id: an
 // mfhd, the track's traf with its runs' data offsets pointing into a new
 // mdat, and that mdat. A fragment without the track yields nothing.
-func splitMoof(b []byte, moof, mdat mp4Box, id uint32) ([]byte, error) {
+func splitMoof(b []byte, moof, mdat mp4Box, id uint32) (*trackFragment, error) {
 	kids, err := mp4Boxes(b, moof.body, moof.end)
 	if err != nil {
 		return nil, err
@@ -548,20 +598,14 @@ func splitMoof(b []byte, moof, mdat mp4Box, id uint32) ([]byte, error) {
 		runs = append(runs, run{offsetAt: k.body + 8 - traf.start, from: from, size: size})
 	}
 
-	moofSize := 8 + (mfhd.end - mfhd.start) + len(newTraf)
-	var data []byte
+	frag := &trackFragment{mfhd: b[mfhd.start:mfhd.end], traf: newTraf, runs: make([]sampleRun, 0, len(runs))}
+	moofSize := 8 + len(frag.mfhd) + len(newTraf)
 	for _, r := range runs {
-		binary.BigEndian.PutUint32(newTraf[r.offsetAt:], uint32(moofSize+8+len(data)))
-		data = append(data, b[r.from:r.from+r.size]...)
+		binary.BigEndian.PutUint32(newTraf[r.offsetAt:], uint32(moofSize+8+frag.data))
+		frag.runs = append(frag.runs, sampleRun{r.from, r.size})
+		frag.data += r.size
 	}
-	out := make([]byte, 0, moofSize+8+len(data))
-	out = binary.BigEndian.AppendUint32(out, uint32(moofSize))
-	out = append(out, "moof"...)
-	out = append(out, b[mfhd.start:mfhd.end]...)
-	out = append(out, newTraf...)
-	out = binary.BigEndian.AppendUint32(out, uint32(8+len(data)))
-	out = append(out, "mdat"...)
-	return append(out, data...), nil
+	return frag, nil
 }
 
 // fragSample is one sample of a parsed fragment: its decode time, its
