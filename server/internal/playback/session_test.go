@@ -286,6 +286,11 @@ func TestDetect(t *testing.T) {
 	if c.Encoder == "" || c.HWAccel == "" {
 		t.Errorf("caps = %+v", c)
 	}
+	// VideoToolbox's chain takes 10-bit SDR frames to 8-bit ones, so its
+	// 10-bit check passes where it runs.
+	if c.HWAccel == "videotoolbox" && c.GPUFilters && c.tenBitOnCPU {
+		t.Errorf("videotoolbox failed its 10-bit check: %+v", c.Diagnostics)
+	}
 	if c2 := detectedCaps(ffmpeg, "software"); c2.Encoder != "libx264" && len(c2.Encoders) > 0 {
 		t.Errorf("software pref -> %s", c2.Encoder)
 	}

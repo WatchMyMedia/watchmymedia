@@ -152,7 +152,7 @@ func TestVODLadderColdRungAdmissionAndSwitches(t *testing.T) {
 	}
 	if release, err := m.ReserveLive(t.Context()); !errors.Is(err, ErrTooManySessions) {
 		if release != nil {
-			release()
+			release.Release()
 		}
 		t.Fatalf("live playback stole an advertised rung's slot: %v", err)
 	}

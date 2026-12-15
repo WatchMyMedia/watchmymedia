@@ -141,15 +141,16 @@ func TestCapabilitiesDuringShutdown(t *testing.T) {
 }
 
 // A kept detection keeps what only the session reads: zscale, the GPU's
-// tone mapping and dovi_rpu.
+// tone mapping and dovi_rpu, and the processor's speed, which only the
+// conversion limit reads.
 func TestKeptDetectionKeepsUnexportedCaps(t *testing.T) {
 	t.Parallel()
 	file := filepath.Join(t.TempDir(), "transcoder.json")
 	key := capsKey{Path: "/usr/bin/ffmpeg", Size: 1, Version: "ffmpeg version 8.1.3-Jellyfin", Pref: "auto"}
-	c := Capabilities{Encoder: "libx264", HWAccel: "software", ToneMap: true, DoviToneMap: true, zscale: true, gpuToneMap: true, doviStrip: true}
+	c := Capabilities{Encoder: "libx264", HWAccel: "software", ToneMap: true, DoviToneMap: true, zscale: true, gpuToneMap: true, doviStrip: true, speed1080: 55.5}
 	storeCaps(file, key, c)
 	got, ok := loadCaps(file, key)
-	if !ok || !got.DoviToneMap || !got.zscale || !got.gpuToneMap || !got.doviStrip {
+	if !ok || !got.DoviToneMap || !got.zscale || !got.gpuToneMap || !got.doviStrip || got.speed1080 != 55.5 {
 		t.Errorf("kept %+v, %v", got, ok)
 	}
 }
@@ -180,5 +181,183 @@ func TestDetectionCacheSeparatesAdaptersAndProbeRevisions(t *testing.T) {
 		if _, ok := loadCaps(file, a); ok {
 			t.Fatalf("revision %d 4K result was reused", rev)
 		}
+	}
+}
+
+// softwareFFmpeg is a stand-in ffmpeg with libx264 and no hardware encoder,
+// whose processor test converts 228 frames in two seconds; runs counts the
+// tests.
+func softwareFFmpeg(t *testing.T) (bin, runs string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell")
+	}
+	dir := t.TempDir()
+	bin, runs = filepath.Join(dir, "ffmpeg"), filepath.Join(dir, "runs")
+	script := `#!/bin/sh
+case "$*" in
+*-version*) echo "ffmpeg version test" ;;
+*-encoders*) printf ' V..... libx264              x264\n' ;;
+*-progress*) echo run >> "` + runs + `"; printf 'frame=120\nprogress=continue\n'; sleep 2; printf 'frame=240\nprogress=end\n' ;;
+*matroska*) for a in "$@"; do last="$a"; done; echo input > "$last" ;;
+esac
+exit 0
+`
+	if err := ffexectest.WriteScript(bin, script); err != nil {
+		t.Fatal(err)
+	}
+	return bin, runs
+}
+
+// A speed kept from a machine with another share of the processor, as
+// after a container's --cpus changed, is not used: the test runs again.
+func TestProcessorTestRunsAgainOnAChangedMachine(t *testing.T) {
+	t.Parallel()
+	bin, runs := softwareFFmpeg(t)
+	cache := filepath.Join(t.TempDir(), "transcoder.json")
+	key := capsKeyForDevice(t.Context(), bin, "auto", nil)
+	if key.CPUs != runtime.NumCPU() {
+		t.Fatalf("key %+v", key)
+	}
+	before := key
+	before.CPUs++
+	storeCaps(cache, before, Capabilities{Encoder: "libx264", HWAccel: "software", Encoders: []string{"libx264"}, speed1080: 30})
+	m := NewManager(bin, t.TempDir(), Capabilities{}, time.Minute, 0, slog.New(slog.DiscardHandler))
+	t.Cleanup(func() { m.cancel(); m.detectWG.Wait() })
+	m.DetectInBackground("auto", cache)
+	m.Capabilities()
+	// The test waits its turn at hardwareProbeSlot (see above).
+	eventuallyWithin(t, 3*time.Minute, "the processor's test did not run", func() bool { return countRuns(t, runs) == 1 })
+	m.detectWG.Wait()
+	kept, ok := loadCaps(cache, key)
+	if !ok || kept.speed1080 <= 30 || m.Limit() != ConversionsForSoftwareSpeed(kept.speed1080) {
+		t.Fatalf("kept %v speed %v limit %d", ok, kept.speed1080, m.Limit())
+	}
+}
+
+// A limit in a cgroup, or in one above it, is the server's share; the
+// smallest wins, and "max" or -1 is none.
+func TestCgroupCPUQuota(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{
+		"/sys/fs/cgroup/cpu.max":                                   "max 100000\n",
+		"/sys/fs/cgroup/system.slice/cpu.max":                      "400000 100000\n",
+		"/sys/fs/cgroup/system.slice/watchmymedia.service/cpu.max": "150000 100000\n",
+		"/sys/fs/cgroup/machine.slice/cpu.max":                     "max 100000\n",
+		"/sys/fs/cgroup/cpu,cpuacct/docker/abc/cpu.cfs_quota_us":   "200000\n",
+		"/sys/fs/cgroup/cpu,cpuacct/docker/abc/cpu.cfs_period_us":  "100000\n",
+		"/sys/fs/cgroup/cpu,cpuacct/cpu.cfs_quota_us":              "-1\n",
+		"/sys/fs/cgroup/cpu,cpuacct/cpu.cfs_period_us":             "100000\n",
+		"/sys/fs/cgroup/cpu/docker/def/cpu.cfs_quota_us":           "50000\n",
+		"/sys/fs/cgroup/cpu/docker/def/cpu.cfs_period_us":          "100000\n",
+		"/sys/fs/cgroup/cpu/docker/def/nested/cpu.cfs_quota_us":    "garbage\n",
+		"/sys/fs/cgroup/cpu/docker/def/nested/cpu.cfs_period_us":   "100000\n",
+	}
+	read := func(name string) ([]byte, error) {
+		if s, ok := files[name]; ok {
+			return []byte(s), nil
+		}
+		return nil, os.ErrNotExist
+	}
+	for _, tc := range []struct {
+		name, self string
+		want       int
+	}{
+		{"a service's CPUQuota under a wider slice", "0::/system.slice/watchmymedia.service\n", 1500},
+		{"a container that sees its own cgroup at the root", "0::/\n", 0},
+		{"no limit on the way up", "0::/machine.slice/other.scope\n", 0},
+		{"cgroup v1 with cpu and cpuacct together", "12:memory:/docker/abc\n4:cpu,cpuacct:/docker/abc\n", 2000},
+		{"cgroup v1, a half processor above a nonsense value", "4:cpuacct,cpu:/docker/def/nested\n", 500},
+		{"no cgroups", "", 0},
+		{"a relative path", "0::system.slice/watchmymedia.service", 1500},
+	} {
+		if got := cgroupQuota(tc.self, read); got != tc.want {
+			t.Errorf("%s: %d, want %d", tc.name, got, tc.want)
+		}
+	}
+	cpus, quota := processorShare()
+	if cpus < 1 || quota < 0 {
+		t.Fatalf("this machine: %d processors, a share of %d", cpus, quota)
+	}
+	t.Logf("this machine: %d processors, a share of %d thousandths", cpus, quota)
+}
+
+// playing sets whether a Live TV stream holds one of m's slots, as one
+// does while it plays.
+func playing(m *Manager, on bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if on {
+		m.liveReservations++
+	} else {
+		m.liveReservations--
+	}
+}
+
+// Without a hardware encoder, the processor's own test sets the conversion
+// limit once nothing plays; plays never wait for it. The speed is kept with
+// the detection, so the next start has its limit at once.
+func TestProcessorTestSetsTheLimitWhenIdle(t *testing.T) {
+	t.Parallel()
+	bin, runs := softwareFFmpeg(t)
+	cache := filepath.Join(t.TempDir(), "transcoder.json")
+	log := slog.New(slog.DiscardHandler)
+
+	m := NewManager(bin, t.TempDir(), Capabilities{}, time.Minute, 0, log)
+	t.Cleanup(func() { m.cancel(); m.detectWG.Wait() })
+	playing(m, true)
+	m.DetectInBackground("auto", cache)
+	if c := m.Capabilities(); c.HWAccel != "software" || c.Encoder != "libx264" {
+		t.Fatalf("detected %+v", c)
+	}
+	time.Sleep(1500 * time.Millisecond)
+	if n := countRuns(t, runs); n != 0 || m.Limit() != defaultConversions {
+		t.Fatalf("%d tests ran during a play; limit %d", n, m.Limit())
+	}
+	playing(m, false)
+	// The test takes its turn at hardwareProbeSlot behind the hardware
+	// probes of every other test's detection, which take a while when the
+	// package's tests run together.
+	const turn = 3 * time.Minute
+	eventuallyWithin(t, turn, "the processor's test did not set the limit", func() bool { return m.Limit() != defaultConversions })
+	m.detectWG.Wait()
+	c := m.currentCaps()
+	// 120 frames in about two seconds, about 60 fps; counting the frames
+	// before the first report would give about 120. A busy machine that
+	// reads the first report late shortens the two seconds a little.
+	if c.speed1080 <= 0 || c.speed1080 > 90 || m.Limit() != ConversionsForSoftwareSpeed(c.speed1080) || countRuns(t, runs) != 1 {
+		t.Fatalf("speed %v, limit %d, %d tests", c.speed1080, m.Limit(), countRuns(t, runs))
+	}
+	if last := c.Diagnostics[len(c.Diagnostics)-1]; last.Stage != "1080p-pipeline" || !last.OK || last.FPS != c.speed1080 {
+		t.Fatalf("diagnostic=%+v", last)
+	}
+
+	// The next start takes the limit from the kept speed, keeps it through
+	// its own detection, and doesn't run the test again with nothing
+	// playing: the same ffmpeg on the same processor converts as fast.
+	m2 := NewManager(bin, t.TempDir(), Capabilities{}, time.Minute, 0, log)
+	t.Cleanup(func() { m2.cancel(); m2.detectWG.Wait() })
+	m2.DetectInBackground("auto", cache)
+	m2.Capabilities()
+	if m2.Limit() != m.Limit() {
+		t.Fatalf("kept speed gave limit %d, want %d", m2.Limit(), m.Limit())
+	}
+	m2.detectWG.Wait()
+	key := capsKeyForDevice(t.Context(), bin, "auto", nil)
+	kept, ok := loadCaps(cache, key)
+	if !ok || kept.Detected.Equal(c.Detected) || kept.speed1080 != c.speed1080 || m2.Limit() != m.Limit() || countRuns(t, runs) != 1 {
+		t.Fatalf("next start: kept %v (%v), speed %v, limit %d, %d tests", ok, kept.Detected, kept.speed1080, m2.Limit(), countRuns(t, runs))
+	}
+	if d := speedDiagnostics(m2.currentCaps().Diagnostics); len(d) != 1 || d[0].FPS != c.speed1080 {
+		t.Fatalf("the kept speed's diagnostic: %+v", d)
+	}
+
+	// A limit the admin set is not tested for.
+	m3 := NewManager(bin, t.TempDir(), Capabilities{}, time.Minute, 3, log)
+	m3.DetectInBackground("auto", "")
+	m3.Capabilities()
+	m3.detectWG.Wait()
+	if m3.Limit() != 3 || countRuns(t, runs) != 1 {
+		t.Fatalf("limit %d after %d tests", m3.Limit(), countRuns(t, runs))
 	}
 }

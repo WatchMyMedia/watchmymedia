@@ -798,6 +798,71 @@ short playlist for the file's end. So until that run's ffmpeg has written its
 own playlist, reads serve the session's copy and leave the file in place
 (`eventState.appendUnread`); a busy Windows runner, where ffmpeg was slow to
 start, ended a play there (2026-12-14).
+
+**Segments are sent from disk.** A VOD segment is laid out over the
+pieces that hold it (`segLayout`, `layoutPieces` in `layout.go`): the
+server reads and rewrites only their moofs, a few kilobytes, and the
+samples are spans of the piece files, which the connection sends with
+sendfile (`Body.WriteTo` hands it an `io.LimitedReader` over an
+`*os.File`, and `countingWriter` passes `ReadFrom` on). Fragments over
+`fragmentMaxBytes` are cut as layouts too, and a Cast play's picture and
+sound are layouts of one track. The pieces stay pinned until the body is
+closed and while the session keeps the layout (`joined`); dropping a piece
+lets go of the layouts that hold it. Event-play and Live TV segments with a
+large fragment (`OpenSegment`) are served the same way over their file.
+At a 4K film's bit rate a segment is 50 to 70 MB every six seconds, and Go
+lets the heap reach about twice what is in use: read into memory, joined,
+cut and sent, one play took a server from 200 MB to 800 (2026-12-15).
+Write a new pass over a segment as a change to its layout, not to its
+bytes; `inMemory` runs one on bytes for the paths that still hold them
+(the shared cache and the ladder). `TestASegmentIsSentFromItsPieces` fails
+when a segment is not sent from its files or the server allocates more
+than a fiftieth of it, and `TestOpenSegmentReadsOnlyTheMoofs` when
+`OpenSegment` reads the segment whole.
+
+**The packager.** A VOD play whose picture (H.264, HEVC) is copied, and
+whose sound is copied (AAC, AC-3, E-AC-3) or converted, from an MP4, MOV,
+M4V or Matroska file the server can read, is served by the packager
+(`package.go`, `package_mp4.go`, `package_mkv.go`, `package_sound.go`):
+ffmpeg writes the init segment once (`Spec.initOnly`), and each segment is
+laid out from the file's sample tables, or from its clusters' block
+headers, which the Cues lead to, with the samples, times and fragments
+ffmpeg's runs give, and sent from the file. The init run stops after the
+first frame, or after a few seconds when a sound starts later: `initWhole`
+refuses an init whose sound has no configuration box, which ffmpeg writes
+for AC-3 and E-AC-3 from their first packet. A Matroska file's decode delay
+comes from that init's edit list, ffmpeg's own (`mkvReader.useDelay`), not
+from its opening frames, which can reorder less than the rest. A file the
+packager finds wrong part way (a reader error, a segment whose frames don't
+decode in order, `checkVideo`, or a file changed since the play started)
+goes on through ffmpeg's runs from that segment, from the same init
+(`errUnpackable`, `vodState.dropPackager`). Downloads always go through
+ffmpeg's runs, which count them. Converted sound comes from
+sound runs (`Spec.soundOnly`), which convert the sound alone into pieces of
+a second, start 2 s before the segment asked for, pause ahead of the player
+and go on as runs do, and cut the same frames (`AudioPlan.frameGrid`); the
+packager puts each fragment's sound beside its video by decode time, as
+ffmpeg's muxer does. A run's edit list places it to the millisecond, so its
+times are snapped onto that grid (`soundIndex.gridSnap`). A request takes
+its sound from a run that has it before the one still making it, and the
+sound goes on from a stopped run only when no other run has or makes it
+(`TestSoundGoesOnOnce`). `TestPackagedSoundGoesOnAfterPausesAndSeeks` holds a
+play through pauses, seeks and deleted sound to the times of a play
+straight through. A Matroska file's
+decode times and sound grid are worked out as ffmpeg's are, from each
+frame's neighbours, so any segment can be asked for first; ffmpeg turns its
+whole milliseconds into times up to one apart from the packager's at a
+fragment's start, which the test allows. Such a play with copied sound starts no run, writes no pieces and
+has no junctions. Anything else goes to ffmpeg's runs, and the log says why
+("ffmpeg copies the play"). `TestPackagedPlaysMatchFFmpeg` plays each kind
+of file both ways and fails where a sample, segment or fragment differs,
+but for the composition offset of a fragment's first sample: ffmpeg's
+muxer writes the track's first offset there, which puts a keyframe after
+its leading frames onto one of their times. The packager keeps the file's,
+and the test holds every frame to the file's presentation time.
+`TestMatroskaBlocksAreReadWhereverTheyAre` covers laced blocks, block groups
+and clusters of unknown size, which ffmpeg's muxer doesn't write. A test of
+ffmpeg's runs on a copied play sets `Manager.noPackager`.
 After a successful FFmpeg exit, publish any complete leftover `.tmp` playlist
 before closing the writer's done channel, excluding snapshot readers during
 that final rename. FFmpeg can exit zero after its final Windows rename fails;
@@ -814,8 +879,31 @@ must report all 48 frames before admission. Time its frames, not ffmpeg's start-
 process to the efficiency cores, and a busy Mac then measured a tenth of a
 session's rate. The listings and one-frame checks run at normal priority too
 (they take milliseconds; below it, on a busy Mac, they ran past their timeouts
-and detection fell back to software). Only building the 4K input starts below
-normal priority, and it is built again at normal priority when that times out.
+and detection fell back to software). Only building the 4K and 1080p inputs
+starts below normal priority, and each is built again at normal priority when
+that times out.
+With `transcode.max_sessions` 0 the measured speed sets the conversion limit
+(`measuredConversions`): the 4K test's on a hardware encoder; on a hardware
+encoder without a 4K result, a 1080p test through its own pipeline during
+detection (`speed1080` with its caps, 240 frames or 10 s;
+`ConversionsForHardwareSpeed`, one for every 32 fps, 1 to 8); on Rockchip
+the 4K test is skipped without GPU tone mapping or where MPP refuses a 2160p
+frame (`fourKWorthTesting`, stage `encode-2160p`). Without a hardware
+encoder, the processor's own test (`speed1080`: libx264 as a play runs it, on a second
+of grainy 1080p H.264, 240 frames or 5 s, timed over what it converted when
+the time runs out, and counted as 1 fps, a limit of one, when too little
+came out to time). That test runs after detection has published, so plays
+never wait for it, behind a `bgwork.Gate` on `Manager.Running` and
+`hardwareProbeSlot`: it never starts while anything plays and starts again
+when a play interrupts it, or again when a play started before it ended.
+Its speed is kept in `transcoder.json` beside the capabilities, not in the
+API; admins see it in its diagnostic. A kept speed for the same `capsKey`
+is used without running the test again; the key names the processors
+(`runtime.NumCPU`) and, on Linux, the cgroup's CPU limit
+(`processorShare`), so a changed machine or container is measured again,
+as is a new ffmpeg. A detection
+that measured nothing puts the limit back to 8 (`followSpeed`), so a limit
+measured on a GPU that has gone doesn't stay.
 Keep probe diagnostics admin-only;
 `probe-transcoder` emits a local report without reading library data or starting
 network services. `internal/hwdevice` holds adapter validation shared with config
@@ -832,6 +920,25 @@ encoder takes only uploaded frames. The probe records a `device` diagnostic
 when no node is visible and explains ffmpeg's "Permission denied" on one;
 tests stand in for another platform
 with `detectHardwareOn` and `pipelineOnOS`.
+Rockchip's MPP (`rkmpp`: jellyfin-ffmpeg's arm64 build, on boards such as
+the RK3588) comes last in Linux's auto order and takes no index. MPP
+decodes to DRM PRIME frames, `vpp_rkrga` scales them (at most 8 times
+smaller in one pass, so the tone mapping check scales 4K to 360p, the
+smallest rung) and `tonemap_opencl` maps HDR on the board's Mali GPU.
+`hevc_rkmpp` has no Main 10, so these boards convert to H.264. Every GPU
+chain is also checked with a 10-bit SDR HEVC input (`gpuTenBit`, stage
+`decode-scale-10bit`), since not every RGA takes 10-bit frames; where it
+fails, `tenBitOnCPU` keeps such sources off the GPU chain. When MPP
+can't start, the probe's diagnostic names the devices it needs
+(`/dev/mpp_service`, `/dev/rga`, `/dev/dma_heap`, `/dev/dri`, and
+`/dev/mali0` for tone mapping) and Docker's `--security-opt
+systempaths=unconfined` and `apparmor=unconfined`, as Jellyfin's guide for
+these boards does; `deploy/entrypoint.sh` gives the server's user the
+groups of those nodes as it does for `/dev/dri`. Only auto
+reaches it so far: `internal/hwdevice` accepts the name, but
+`transcode.hwaccel`'s list in `internal/config`, the settings API's and
+`Capabilities.HWAccel`'s enums (and so the API documents) and the web's
+choices don't have it yet.
 Add an encoder to the table in `internal/playback/encoders.go`. Store and
 read probes with `probe.Encode` and `probe.Parse`: chapters, the start
 time, each video stream's codec tag and Dolby Vision base layer and level,

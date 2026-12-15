@@ -44,7 +44,7 @@ func TestReservedColdRungsKeepTheirProcessClaims(t *testing.T) {
 	}
 	if release, err := m.ReserveLive(context.Background()); !errors.Is(err, ErrTooManySessions) {
 		if release != nil {
-			release()
+			release.Release()
 		}
 		t.Fatalf("live start stole claimed capacity: %v", err)
 	}

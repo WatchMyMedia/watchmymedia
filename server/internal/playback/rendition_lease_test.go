@@ -96,7 +96,7 @@ func TestSharedRenditionStopViewerRetainsWorkerAndAdmissionForPeers(t *testing.T
 		}
 		if release, err := m.ReserveLive(t.Context()); !errors.Is(err, ErrTooManySessions) {
 			if release != nil {
-				release()
+				release.Release()
 			}
 			t.Fatalf("Live TV stole a leased producer slot: %v", err)
 		}
@@ -129,7 +129,7 @@ func TestSharedRenditionStopViewerRetainsWorkerAndAdmissionForPeers(t *testing.T
 		if err != nil {
 			t.Fatalf("finished producer did not release admission: %v", err)
 		}
-		release()
+		release.Release()
 	})
 }
 

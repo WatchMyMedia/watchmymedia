@@ -202,15 +202,22 @@ type vodState struct {
 	// video and audio requests of a SeparateAudio session are.
 	flight singleflight.Group
 
-	mu       sync.Mutex
-	run      *vodRun
-	runs     int
-	pieces   []*vodPiece // by start time
-	init     []byte      // the first run's init segment, without edit lists
-	video    uint32
-	audio    uint32 // 0 when the output has no audio
-	cues     map[string][]vttCue
-	warnInit bool
+	mu     sync.Mutex
+	run    *vodRun
+	runs   int
+	pieces []*vodPiece // by start time
+	init   []byte      // the first run's init segment, without edit lists
+	// soundRuns are the packager's runs converting the sound, by start;
+	// soundRun is the latest (package_sound.go).
+	soundRuns []*vodRun
+	soundRun  *vodRun
+	// keepSound is how much sound behind the player is kept: soundBehind,
+	// or less in a test.
+	keepSound time.Duration
+	video     uint32
+	audio     uint32 // 0 when the output has no audio
+	cues      map[string][]vttCue
+	warnInit  bool
 	// noStart holds the keyframes, µs, that a run of copied video cannot
 	// start at: one that started there had its first piece cut before any
 	// of its audio (startEarlierLocked).
@@ -228,6 +235,10 @@ type vodState struct {
 	changed chan struct{}
 	// joined holds the last segments served, newest first.
 	joined []joinedSegment
+	// pkg serves a copied play's segments from its file, when it can read
+	// it (package.go); pkgInit is the init segment's tracks once written.
+	pkg     *packager
+	pkgInit fmp4Init
 	// A shared copy's first complete segment and init are admitted together.
 	// Only the small init stays with this viewer; media stays in the bounded
 	// cache and is fetched under this viewer's own route.
@@ -304,6 +315,9 @@ type vodRun struct {
 	// end of plLast, the last piece's line.
 	plOffset int64
 	plLast   string
+	// sound is the converted sound a sound run has made, for the
+	// packager (package_sound.go); nil for a run of the play.
+	sound *soundIndex
 }
 
 func (r *vodRun) finished() bool {
@@ -359,14 +373,18 @@ func (p *vodPiece) partial() bool {
 	return r.audioFrom > max(p.start-vodPartialGuard.Microseconds(), r.startUs+vodTolerance.Microseconds())
 }
 
-// joinedSegment is a segment as served, kept for the next request for it.
+// joinedSegment is a segment as laid out over its pieces, kept with its
+// pieces pinned for the next request for it.
 type joinedSegment struct {
-	k int
-	b []byte
+	k     int
+	chain []*vodPiece
+	l     segLayout
 }
 
 // The joined segments a session keeps: enough for the audio request of a
-// SeparateAudio segment to find what the video request joined.
+// SeparateAudio segment to find what the video request laid out, and for a
+// player asking again for one it has just had. vodJoinedBytes counts their
+// pieces, kept on disk past the session's budget while they are.
 const (
 	vodJoinedSegments = 3
 	vodJoinedBytes    = 64 << 20
@@ -388,6 +406,13 @@ func newVOD(m *Manager, s *Session, ctx context.Context, spec Spec) (*vodState, 
 			return nil, errors.New("vod: copied video needs its keyframes")
 		}
 		v.bounds = copyPlan(o.Keyframes, dur, vodSegmentSeconds*1e6)
+		if !m.noPackager {
+			if p, err := newPackager(spec, v.bounds); err == nil {
+				v.pkg = p
+			} else if spec.Audio.Copy {
+				m.log.Info("ffmpeg copies the play", "session", s.ID, "reason", err)
+			}
+		}
 	} else {
 		v.bounds = gridPlan(dur, vodSegmentSeconds*1e6)
 	}
@@ -460,7 +485,23 @@ func (v *vodState) startRunLocked(k int) error {
 	spec := v.spec
 	spec.StartMs = target / 1000
 	r.ragged = spec.StartMs > 0
+	if err := v.launchLocked(r, spec, release); err != nil {
+		return err
+	}
+	v.run = r
+	v.notifyLocked()
+	v.m.log.Info("playback run started", "session", v.s.ID, "run", r.n, "segment", k, "start_ms", spec.StartMs, "encoder", v.s.Encoder)
+	go v.watch(r)
+	return nil
+}
+
+// launchLocked starts ffmpeg for run r of the session with spec, which
+// holds a process slot it gives back through release when ffmpeg exits.
+// When ffmpeg exits by itself the run's playlist is finished; when the
+// server stops it, what it left part way is deleted.
+func (v *vodState) launchLocked(r *vodRun, spec Spec, release func()) error {
 	spec.run = r.n
+	spec.soundOnly = r.sound != nil
 	args := v.m.args(spec, v.s.Dir)
 	ctx, cancel := context.WithCancel(v.ctx)
 	r.cancel = cancel
@@ -483,16 +524,13 @@ func (v *vodState) startRunLocked(k int) error {
 	}
 	v.s.timing.Load().Mark("ffmpeg")
 	v.live.Add(1)
-	v.run = r
-	v.notifyLocked()
-	v.m.log.Info("playback run started", "session", v.s.ID, "run", r.n, "segment", k, "start_ms", spec.StartMs, "encoder", v.s.Encoder)
 	v.m.log.Debug("ffmpeg", "args", strings.Join(args, " "))
 	go func() {
 		err := cmd.Wait()
 		release()
 		if err == nil && ctx.Err() == nil {
 			r.playlistMu.Lock()
-			err = finishPlaylist(filepath.Join(v.s.Dir, fmt.Sprintf("r%d.m3u8", r.n)))
+			err = finishPlaylist(r.path(v.s.Dir, ".m3u8"))
 			r.playlistMu.Unlock()
 		}
 		if err != nil && ctx.Err() == nil {
@@ -504,8 +542,8 @@ func (v *vodState) startRunLocked(k int) error {
 			// .tmp file, and perhaps its playlist's, which nothing reads:
 			// they would only take room.
 			r.stopped = true
-			tmps, _ := filepath.Glob(filepath.Join(v.s.Dir, fmt.Sprintf("r%d-*.m4s.tmp", r.n)))
-			tmps = append(tmps, filepath.Join(v.s.Dir, fmt.Sprintf("r%d.m3u8.tmp", r.n)))
+			tmps, _ := filepath.Glob(r.path(v.s.Dir, "-*.m4s.tmp"))
+			tmps = append(tmps, r.path(v.s.Dir, ".m3u8.tmp"))
 			for _, f := range tmps {
 				_ = os.Remove(f)
 			}
@@ -513,8 +551,17 @@ func (v *vodState) startRunLocked(k int) error {
 		v.live.Add(-1)
 		close(r.done)
 	}()
-	go v.watch(r)
 	return nil
+}
+
+// path is the file of run r's named by suffix: its playlist (.m3u8), init
+// segment (-init.mp4) or pieces. A sound run's are s1…, a run's r1….
+func (r *vodRun) path(dir, suffix string) string {
+	prefix := "r"
+	if r.sound != nil {
+		prefix = "s"
+	}
+	return filepath.Join(dir, fmt.Sprintf("%s%d%s", prefix, r.n, suffix))
 }
 
 // vodPoll is how often a run's playlist is read for new pieces.
@@ -656,7 +703,7 @@ func (v *vodState) fitBudgetLocked(r *vodRun) {
 // ffmpeg numbers a run's pieces from 0 in the order it lists them, so they
 // are the ones from r.listed on.
 func (v *vodState) dropUnlistedLocked(r *vodRun) {
-	prefix := fmt.Sprintf("r%d-", r.n)
+	prefix := filepath.Base(r.path(v.s.Dir, "-"))
 	files, _ := filepath.Glob(filepath.Join(v.s.Dir, prefix+"*.m4s"))
 	for _, f := range files {
 		n, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(f), prefix), ".m4s"))
@@ -785,7 +832,7 @@ func (v *vodState) dropPartialAheadLocked(k int) {
 	for _, p := range v.pieces {
 		if p.start > after && p.partial() {
 			v.dropLocked(p)
-			v.joined = nil
+			v.forgetJoinedLocked(nil)
 			continue
 		}
 		kept = append(kept, p)
@@ -950,7 +997,7 @@ type playlistEntry struct {
 func (v *vodState) newEntriesLocked(r *vodRun) []playlistEntry {
 	r.playlistMu.Lock()
 	defer r.playlistMu.Unlock()
-	f, err := openPlaylist(filepath.Join(v.s.Dir, fmt.Sprintf("r%d.m3u8", r.n)))
+	f, err := openPlaylist(r.path(v.s.Dir, ".m3u8"))
 	if err != nil {
 		return nil
 	}
@@ -1085,7 +1132,7 @@ func (v *vodState) refreshLocked() {
 				v.dropLocked(old)
 				v.pieces[i] = p
 				v.bytes += p.size
-				v.joined = nil
+				v.forgetJoinedLocked(nil)
 				continue
 			}
 			_ = os.Remove(path) // already have it from an earlier run
@@ -1257,6 +1304,75 @@ func (v *vodState) Segment(ctx context.Context, k int) ([]byte, error) {
 }
 
 func (v *vodState) segmentUncached(ctx context.Context, k int) ([]byte, error) {
+	body, err := v.body(ctx, k, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = body.Close() }()
+	return body.Bytes()
+}
+
+// segment returns segment k to send: with only its audio or its video
+// track when the session sends them apart (SeparateAudio), and laid out
+// over its pieces unless it comes from the shared cache.
+func (v *vodState) segment(ctx context.Context, k int, audio bool) (*Body, error) {
+	if k < 0 || k >= v.Segments() {
+		return nil, os.ErrNotExist
+	}
+	if v.spec.sharedKey != "" && v.m.renditions != nil {
+		b, err := v.Segment(ctx, k)
+		if err == nil {
+			b, err = v.track(b, false, audio)
+		}
+		if err != nil {
+			return nil, err
+		}
+		return BytesBody(b), nil
+	}
+	// The tracks are known once the init segment is.
+	if _, _, err := v.packagedInit(ctx); err != nil {
+		return nil, err
+	}
+	id, err := v.trackID(audio)
+	if err != nil {
+		return nil, err
+	}
+	return v.body(ctx, k, id)
+}
+
+// prepare makes segment k ready to send, as a session's start does,
+// without reading it into memory.
+func (v *vodState) prepare(ctx context.Context, k int) error {
+	if k < 0 || k >= v.Segments() {
+		return os.ErrNotExist
+	}
+	body, err := v.body(ctx, k, 0)
+	if err != nil {
+		return err
+	}
+	return body.Close()
+}
+
+// body returns segment k, with only track id's samples when id is not 0:
+// from the packager when it serves the session, else from ffmpeg's pieces.
+func (v *vodState) body(ctx context.Context, k int, id uint32) (*Body, error) {
+	if _, ok, err := v.packagedInit(ctx); ok {
+		if err != nil {
+			return nil, err
+		}
+		b, err := v.packagedBody(ctx, k, id)
+		if !errors.Is(err, errUnpackable) {
+			return b, err
+		}
+		v.dropPackager(err)
+	}
+	return v.segmentBody(ctx, k, id)
+}
+
+// segmentBody returns segment k laid out over its pieces, with only track
+// id's samples when id is not 0, starting or moving ffmpeg as needed and
+// waiting for it. The pieces stay on disk until the body is closed.
+func (v *vodState) segmentBody(ctx context.Context, k int, id uint32) (*Body, error) {
 	if v.segmentWork != nil {
 		select {
 		case v.segmentWork <- struct{}{}:
@@ -1271,32 +1387,64 @@ func (v *vodState) segmentUncached(ctx context.Context, k int) ([]byte, error) {
 		return nil, err
 	}
 	v.requested(k)
-	if b := v.joinedSegment(k); b != nil {
-		return b, nil
+	j, ok := v.joinedSegment(k)
+	if !ok {
+		var err error
+		if j, err = v.layOut(ctx, k); err != nil {
+			return nil, err
+		}
 	}
-	chain, err := v.waitChain(ctx, k)
+	files, err := openPieces(j.chain)
+	l := j.l
+	if err == nil && id != 0 {
+		l, err = l.track(id)
+	}
 	if err != nil {
+		for _, f := range files {
+			_ = f.Close()
+		}
+		v.unpin(j.chain)
 		return nil, err
 	}
-	defer v.unpin(chain)
-	b, err, _ := v.flight.Do(strconv.Itoa(k), func() (any, error) {
-		if b := v.joinedSegment(k); b != nil {
-			return b, nil
+	return &Body{l: l, files: files, done: func() { v.unpin(j.chain) }}, nil
+}
+
+// layOut lays out segment k from its pieces, once for the requests that
+// ask for it together, and keeps it. It returns it with its pieces pinned
+// for the caller.
+func (v *vodState) layOut(ctx context.Context, k int) (joinedSegment, error) {
+	chain, err := v.waitChain(ctx, k)
+	if err != nil {
+		return joinedSegment{}, err
+	}
+	r, err, _ := v.flight.Do(strconv.Itoa(k), func() (any, error) {
+		if j, ok := v.keptSegment(k); ok {
+			return j, nil
 		}
-		b, err := joinPieces(chain)
+		l, err := layoutPieces(chain)
 		if err != nil {
 			return nil, err
 		}
 		v.joins.Add(1)
+		j := joinedSegment{k: k, chain: chain, l: l}
 		v.mu.Lock()
 		defer v.mu.Unlock()
-		v.rememberLocked(k, b)
-		return b, nil
+		v.rememberLocked(j)
+		return j, nil
 	})
-	if err != nil {
-		return nil, err
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if err == nil {
+		j := r.(joinedSegment)
+		// Another request may have laid it out from pieces since let go.
+		if pinLocked(j.chain) {
+			v.unpinLocked(chain)
+			return j, nil
+		}
+		err = fmt.Errorf("segment %d: its pieces went while it was laid out", k)
 	}
-	return b.([]byte), nil
+	v.unpinLocked(chain)
+	return joinedSegment{}, err
 }
 
 func (v *vodState) sharedSourceUnchanged() error {
@@ -1437,6 +1585,10 @@ func (v *vodState) tryChainLocked(k int, restarted *bool) ([]*vodPiece, <-chan s
 func (v *vodState) unpin(chain []*vodPiece) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	v.unpinLocked(chain)
+}
+
+func (v *vodState) unpinLocked(chain []*vodPiece) {
 	for _, p := range chain {
 		p.pins--
 		if p.pins == 0 && p.dropped {
@@ -1452,35 +1604,90 @@ func (v *vodState) dropLocked(p *vodPiece) {
 	p.run.trimmed = true
 	if p.pins > 0 {
 		p.dropped = true
+		v.forgetJoinedLocked(p)
 		return
 	}
 	_ = os.Remove(p.file)
 }
 
-// joinedSegment returns segment k when it was joined lately.
-func (v *vodState) joinedSegment(k int) []byte {
+// pinLocked pins the chain's pieces again, unless one of them has been
+// deleted.
+func pinLocked(chain []*vodPiece) bool {
+	for _, p := range chain {
+		if p.dropped && p.pins == 0 {
+			return false
+		}
+	}
+	for _, p := range chain {
+		p.pins++
+	}
+	return true
+}
+
+// joinedSegment returns segment k, with its pieces pinned for the caller,
+// when it was laid out lately.
+func (v *vodState) joinedSegment(k int) (joinedSegment, bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for _, j := range v.joined {
+		if j.k == k && pinLocked(j.chain) {
+			return j, true
+		}
+	}
+	return joinedSegment{}, false
+}
+
+// keptSegment is joinedSegment without the pins.
+func (v *vodState) keptSegment(k int) (joinedSegment, bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	for _, j := range v.joined {
 		if j.k == k {
-			return j.b
+			return j, true
 		}
 	}
-	return nil
+	return joinedSegment{}, false
 }
 
-// rememberLocked keeps segment k for the next request for it, and as many
-// recent ones as fit vodJoinedSegments and vodJoinedBytes.
-func (v *vodState) rememberLocked(k int, b []byte) {
-	v.joined = slices.Insert(v.joined, 0, joinedSegment{k, b})
-	size := 0
-	for i, j := range v.joined {
-		size += len(j.b)
-		if i > 0 && (i >= vodJoinedSegments || size > vodJoinedBytes) {
-			v.joined = v.joined[:i]
-			break
-		}
+// rememberLocked keeps segment j, its pieces pinned, for the next request
+// for it, and as many recent ones as fit vodJoinedSegments and
+// vodJoinedBytes; those it lets go are unpinned.
+func (v *vodState) rememberLocked(j joinedSegment) {
+	if !pinLocked(j.chain) {
+		return
 	}
+	kept := []joinedSegment{j}
+	size := int64(0)
+	for _, p := range j.chain {
+		size += p.size
+	}
+	for _, old := range v.joined {
+		for _, p := range old.chain {
+			size += p.size
+		}
+		if old.k == j.k || len(kept) >= vodJoinedSegments || size > vodJoinedBytes {
+			v.unpinLocked(old.chain)
+			continue
+		}
+		kept = append(kept, old)
+	}
+	v.joined = kept
+}
+
+// forgetJoinedLocked lets go of the kept segments that hold piece p, or of
+// every one when p is nil, so that their pieces leave the disk when the
+// session drops them.
+func (v *vodState) forgetJoinedLocked(p *vodPiece) {
+	kept := v.joined[:0]
+	for _, j := range v.joined {
+		if p == nil || slices.Contains(j.chain, p) {
+			v.unpinLocked(j.chain)
+			continue
+		}
+		kept = append(kept, j)
+	}
+	clear(v.joined[len(kept):])
+	v.joined = kept
 }
 
 // warnNotReady logs how far ffmpeg had got when a wait for segment k gave
@@ -1498,40 +1705,24 @@ func (v *vodState) warnNotReady(k int) {
 	v.m.log.Warn("playback segment not ready", "session", v.s.ID, "segment", k, "run", r.n, "pieces", pieces, "reached_ms", reached/1000, "speed", speed, "stderr", r.cmd.Tail())
 }
 
-// joinPieces reads the pieces into one buffer and makes their decode times
-// absolute in place: one read of each piece into a buffer of the right
-// size, and no other copy. The pieces must be pinned.
-func joinPieces(chain []*vodPiece) ([]byte, error) {
-	total := int64(0)
-	for _, p := range chain {
-		st, err := os.Stat(p.file)
+// layoutPieces lays out the segment the pieces make, piece i as source i
+// (segLayout): each piece's decode times made absolute by its run's init,
+// and its fragments larger than fragmentMaxBytes cut to fit (limits.go).
+// Only their moofs are read. The pieces must be pinned.
+func layoutPieces(chain []*vodPiece) (segLayout, error) {
+	var out segLayout
+	for i, p := range chain {
+		l, err := layoutPiece(p, i)
 		if err != nil {
 			return nil, err
 		}
-		total += st.Size()
+		out = append(out, l...)
 	}
-	b := make([]byte, 0, total)
-	for _, p := range chain {
-		start := len(b)
-		var err error
-		if b, err = appendFile(b, p.file); err != nil {
-			return nil, err
-		}
-		n, err := patchFragmentInPlace(b[start:], *p.run.init)
-		if err != nil {
-			return nil, err
-		}
-		b = b[:start+n]
-	}
-	if len(chain) > 0 {
-		b = fitFragments(b, *chain[0].run.init)
-	}
-	return b, nil
+	return out, nil
 }
 
-// appendFile appends the whole file to b.
-func appendFile(b []byte, path string) ([]byte, error) {
-	f, err := OpenShared(path)
+func layoutPiece(p *vodPiece, src int) (segLayout, error) {
+	f, err := OpenShared(p.file)
 	if err != nil {
 		return nil, err
 	}
@@ -1540,12 +1731,30 @@ func appendFile(b []byte, path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	n := int(st.Size())
-	b = slices.Grow(b, n)
-	if _, err := io.ReadFull(f, b[len(b):len(b)+n]); err != nil {
+	l, err := readLayout(f, st.Size(), src)
+	if err == nil {
+		l, err = l.patch(*p.run.init)
+	}
+	if err != nil {
 		return nil, err
 	}
-	return b[:len(b)+n], nil
+	return l.fit(*p.run.init, fragmentMaxBytes, fragmentEvery), nil
+}
+
+// openPieces opens the chain's piece files, in order.
+func openPieces(chain []*vodPiece) ([]*os.File, error) {
+	files := make([]*os.File, 0, len(chain))
+	for _, p := range chain {
+		f, err := OpenShared(p.file)
+		if err != nil {
+			for _, f := range files {
+				_ = f.Close()
+			}
+			return nil, err
+		}
+		files = append(files, f)
+	}
+	return files, nil
 }
 
 // trimLocked deletes pieces well behind segment k.
@@ -1565,6 +1774,9 @@ func (v *vodState) trimLocked(k int) {
 
 // Init returns the init segment, waiting for the first run to write it.
 func (v *vodState) Init(ctx context.Context) ([]byte, error) {
+	if b, ok, err := v.packagedInit(ctx); ok {
+		return b, err
+	}
 	deadline := time.NewTimer(vodWait)
 	defer deadline.Stop()
 	for {
@@ -1761,7 +1973,7 @@ func (v *vodState) suspendIdle(now time.Time, idle time.Duration) bool {
 		return false
 	}
 	defer v.mu.Unlock()
-	if now.Sub(time.Unix(0, v.s.last.Load())) <= idle || (v.run == nil && len(v.pieces) == 0) {
+	if now.Sub(time.Unix(0, v.s.last.Load())) <= idle || (v.run == nil && len(v.pieces) == 0 && len(v.soundRuns) == 0) {
 		return false
 	}
 	v.suspendLocked()
@@ -1769,11 +1981,11 @@ func (v *vodState) suspendIdle(now time.Time, idle time.Duration) bool {
 }
 
 func (v *vodState) suspendLocked() {
-	v.joined = nil
-	var done chan struct{}
+	v.forgetJoinedLocked(nil)
+	var done []chan struct{}
 	if r := v.run; r != nil {
 		r.cancel()
-		done = r.done
+		done = append(done, r.done)
 		v.run = nil
 	}
 	var files []string
@@ -1786,10 +1998,28 @@ func (v *vodState) suspendLocked() {
 	}
 	v.pieces = nil
 	v.bytes = 0
+	v.stopSoundLocked(done, files)
+}
+
+// stopSoundLocked stops the packager's sound runs and, once they and the
+// processes whose done channels are given have exited, deletes files and
+// every file the sound runs made.
+func (v *vodState) stopSoundLocked(done []chan struct{}, files []string) {
+	var prefixes []string
+	for _, r := range v.soundRuns {
+		r.cancel()
+		done = append(done, r.done)
+		prefixes = append(prefixes, r.path(v.s.Dir, "-*"), r.path(v.s.Dir, ".m3u8*"))
+	}
+	v.soundRuns, v.soundRun = nil, nil
 	v.notifyLocked()
 	go func() {
-		if done != nil {
-			<-done
+		for _, d := range done {
+			<-d
+		}
+		for _, p := range prefixes {
+			more, _ := filepath.Glob(p)
+			files = append(files, more...)
 		}
 		for _, f := range files {
 			_ = os.Remove(f)
@@ -1797,13 +2027,16 @@ func (v *vodState) suspendLocked() {
 	}()
 }
 
-// waitStopped waits for the current run's ffmpeg to exit.
+// waitStopped waits for the current run's ffmpeg to exit, and the sound
+// run's.
 func (v *vodState) waitStopped() {
 	v.mu.Lock()
-	r := v.run
+	runs := []*vodRun{v.run, v.soundRun}
 	v.mu.Unlock()
-	if r != nil {
-		<-r.done
+	for _, r := range runs {
+		if r != nil {
+			<-r.done
+		}
 	}
 }
 
@@ -1897,8 +2130,24 @@ func (v *vodState) AudioMedia() []byte {
 // (audio false) or the audio track, for SeparateAudio sessions; others get
 // b as it is.
 func (v *vodState) track(b []byte, init, audio bool) ([]byte, error) {
-	if !v.opts.SeparateAudio || b == nil {
+	if b == nil {
 		return b, nil
+	}
+	id, err := v.trackID(audio)
+	if err != nil || id == 0 {
+		return b, err
+	}
+	if init {
+		return splitInit(b, id)
+	}
+	return splitFragment(b, id)
+}
+
+// trackID is the output track a SeparateAudio session sends apart for its
+// audio or its video requests, and 0 for any other session.
+func (v *vodState) trackID(audio bool) (uint32, error) {
+	if !v.opts.SeparateAudio {
+		return 0, nil
 	}
 	v.mu.Lock()
 	id := v.video
@@ -1913,12 +2162,9 @@ func (v *vodState) track(b []byte, init, audio bool) ([]byte, error) {
 	}
 	v.mu.Unlock()
 	if id == 0 {
-		return nil, errors.New("no such track in the output")
+		return 0, errors.New("no such track in the output")
 	}
-	if init {
-		return splitInit(b, id)
-	}
-	return splitFragment(b, id)
+	return id, nil
 }
 
 func (v *vodState) target() int {

@@ -56,6 +56,7 @@ func renditionContract(spec Spec) (string, error) {
 		Device                                *int
 		GPUFilters, ToneMap, DoviToneMap      bool
 		ZScale, GPUToneMap, DoviStrip         bool
+		TenBitOnCPU                           bool
 		Detected                              int64
 	}
 	if c := spec.caps; c != nil {
@@ -64,9 +65,10 @@ func renditionContract(spec Spec) (string, error) {
 			Device                                *int
 			GPUFilters, ToneMap, DoviToneMap      bool
 			ZScale, GPUToneMap, DoviStrip         bool
+			TenBitOnCPU                           bool
 			Detected                              int64
 		}{c.FFmpeg, c.Encoder, c.HEVCEncoder, c.HWAccel, c.Device, c.GPUFilters,
-			c.ToneMap, c.DoviToneMap, c.zscale, c.gpuToneMap, c.doviStrip, c.Detected.UnixNano()}
+			c.ToneMap, c.DoviToneMap, c.zscale, c.gpuToneMap, c.doviStrip, c.tenBitOnCPU, c.Detected.UnixNano()}
 	}
 	contract := struct {
 		Version            int

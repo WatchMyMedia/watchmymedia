@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -271,6 +273,26 @@ const (
 	mkvCueTrack       = 0xF7
 	mkvCluster        = 0x1F43B675
 	mkvUnknownSize    = -1
+
+	mkvCodecID                 = 0x86
+	mkvDefaultDuration         = 0x23E383
+	mkvAudio                   = 0xE1
+	mkvSamplingFrequency       = 0xB5
+	mkvOutputSamplingFrequency = 0x78B5
+	mkvContentEncodings        = 0x6D80
+	mkvCodecDelay              = 0x56AA
+	mkvCodecPrivate            = 0x63A2
+	mkvTrackTimestampScale     = 0x23314F
+	mkvCueClusterPos           = 0xF1
+	mkvClusterTimestamp        = 0xE7
+	mkvSimpleBlock             = 0xA3
+	mkvBlockGroup              = 0xA0
+	mkvBlock                   = 0xA1
+	mkvBlockDuration           = 0x9B
+	mkvReferenceBlock          = 0xFB
+	mkvTags                    = 0x1254C367
+	mkvChapters                = 0x1043A770
+	mkvAttachments             = 0x1941A469
 )
 
 // readVint reads an EBML variable-length integer. id keeps the length
@@ -372,16 +394,58 @@ const maxMkvElement = 64 << 20
 // matroskaKeyframes returns the Cues index's times for the first video
 // track, in nanoseconds of segment time.
 func matroskaKeyframes(r io.ReadSeeker) ([]int64, error) {
+	h, err := readMatroskaHead(r)
+	if err != nil {
+		return nil, err
+	}
+	if h.cues == nil {
+		return nil, errors.New("mkv: no Cues index")
+	}
+	video := int64(-1)
+	for _, t := range h.trackEntries() {
+		if t.typ == 1 {
+			video = t.number
+			break
+		}
+	}
+	if video < 0 {
+		return nil, errors.New("mkv: no video track")
+	}
+	cues, err := h.cuePoints(video)
+	if err != nil {
+		return nil, err
+	}
+	scale := h.timestampScale()
+	out := make([]int64, len(cues))
+	for i, c := range cues {
+		out[i] = c.time * scale
+	}
+	return out, nil
+}
+
+// mkvHead is what a Matroska file says before its clusters, and its Cues:
+// the segment, the Info, Tracks and Cues elements read whole, and where the
+// first cluster is (-1 when the walk didn't reach one).
+type mkvHead struct {
+	seg                mkvElem
+	info, tracks, cues []byte
+	firstCluster       int64
+}
+
+// readMatroskaHead walks the segment's top level up to its first cluster,
+// then follows the SeekHead to what was not before it (usually the Cues, at
+// the end).
+func readMatroskaHead(r io.ReadSeeker) (mkvHead, error) {
 	head, err := readElem(r)
 	if err != nil || head.id != mkvEBML || head.size < 0 {
-		return nil, errors.New("mkv: not an EBML file")
+		return mkvHead{}, errors.New("mkv: not an EBML file")
 	}
 	if _, err := r.Seek(head.dataStart+head.size, io.SeekStart); err != nil {
-		return nil, err
+		return mkvHead{}, err
 	}
 	seg, err := readElem(r)
 	if err != nil || seg.id != mkvSegment {
-		return nil, errors.New("mkv: no segment")
+		return mkvHead{}, errors.New("mkv: no segment")
 	}
 	read := func(e mkvElem) ([]byte, error) {
 		if e.size < 0 || e.size > maxMkvElement {
@@ -425,13 +489,17 @@ func matroskaKeyframes(r io.ReadSeeker) ([]int64, error) {
 			}
 		}
 	}
+	h := mkvHead{seg: seg, firstCluster: -1}
 	// Walk the top level up to the first cluster.
 	pos := seg.dataStart
 	for {
 		if _, err := r.Seek(pos, io.SeekStart); err != nil {
-			return nil, err
+			return mkvHead{}, err
 		}
 		e, err := readElem(r)
+		if err == nil && e.id == mkvCluster {
+			h.firstCluster = pos
+		}
 		if err != nil || e.id == mkvCluster || e.size < 0 {
 			break
 		}
@@ -439,7 +507,7 @@ func matroskaKeyframes(r io.ReadSeeker) ([]int64, error) {
 		case mkvSeekHead, mkvInfo, mkvTracks, mkvCues:
 			b, err := read(e)
 			if err != nil {
-				return nil, err
+				return mkvHead{}, err
 			}
 			if e.id == mkvSeekHead {
 				parseSeekHead(b)
@@ -459,7 +527,7 @@ func matroskaKeyframes(r io.ReadSeeker) ([]int64, error) {
 			continue
 		}
 		if _, err := r.Seek(seg.dataStart+at, io.SeekStart); err != nil {
-			return nil, err
+			return mkvHead{}, err
 		}
 		e, err := readElem(r)
 		if err != nil || e.id != want {
@@ -467,58 +535,113 @@ func matroskaKeyframes(r io.ReadSeeker) ([]int64, error) {
 		}
 		b, err := read(e)
 		if err != nil {
-			return nil, err
+			return mkvHead{}, err
 		}
 		found[want] = b
 	}
-	cues, ok := found[mkvCues]
-	if !ok {
-		return nil, errors.New("mkv: no Cues index")
-	}
-	scale := int64(1_000_000)
-	if b, ok := found[mkvInfo]; ok {
-		elems, bodies, _ := children(b)
-		for i, e := range elems {
-			if e.id == mkvTimestampScale {
-				if v := mkvUint(bodies[i]); v > 0 {
-					scale = v
-				}
+	h.info, h.tracks, h.cues = found[mkvInfo], found[mkvTracks], found[mkvCues]
+	return h, nil
+}
+
+// timestampScale is how many nanoseconds a timestamp counts.
+func (h mkvHead) timestampScale() int64 {
+	elems, bodies, _ := children(h.info)
+	for i, e := range elems {
+		if e.id == mkvTimestampScale {
+			if v := mkvUint(bodies[i]); v > 0 {
+				return v
 			}
 		}
 	}
-	video := int64(-1)
-	if b, ok := found[mkvTracks]; ok {
-		elems, bodies, _ := children(b)
-		for i, e := range elems {
-			if e.id != mkvTrackEntry || video >= 0 {
-				continue
-			}
-			ks, kb, err := children(bodies[i])
-			if err != nil {
-				continue
-			}
-			var num, typ int64 = -1, 0
-			for j, k := range ks {
-				switch k.id {
-				case mkvTrackNumber:
-					num = mkvUint(kb[j])
-				case mkvTrackType:
-					typ = mkvUint(kb[j])
+	return 1_000_000
+}
+
+// mkvTrack is a track entry's fields the server reads.
+type mkvTrack struct {
+	number, typ int64
+	codec       string
+	// defaultDur is a frame's duration in nanoseconds, 0 when not given.
+	defaultDur int64
+	// rate is the sound's sampling frequency, and outRate the one it is
+	// played at when the codec doubles it (HE-AAC); 0 when not given.
+	rate, outRate float64
+	// encoded is set when the frames are compressed or encrypted.
+	encoded bool
+	// codecDelay is how far, in nanoseconds, the blocks' times are after
+	// the sound's: the encoder's priming, which ffmpeg takes off them.
+	codecDelay int64
+	// private is the codec's own header: for H.264 and HEVC, an avcC or
+	// hvcC record, whose first byte is 1.
+	private []byte
+	// scaled is set when the track's times are scaled from the file's
+	// (TrackTimestampScale other than 1).
+	scaled bool
+}
+
+// trackEntries are the file's tracks, in order.
+func (h mkvHead) trackEntries() []mkvTrack {
+	var out []mkvTrack
+	elems, bodies, _ := children(h.tracks)
+	for i, e := range elems {
+		if e.id != mkvTrackEntry {
+			continue
+		}
+		ks, kb, err := children(bodies[i])
+		if err != nil {
+			continue
+		}
+		t := mkvTrack{number: -1}
+		for j, k := range ks {
+			switch k.id {
+			case mkvTrackNumber:
+				t.number = mkvUint(kb[j])
+			case mkvTrackType:
+				t.typ = mkvUint(kb[j])
+			case mkvCodecID:
+				t.codec = strings.TrimRight(string(kb[j]), "\x00")
+			case mkvDefaultDuration:
+				t.defaultDur = mkvUint(kb[j])
+			case mkvContentEncodings:
+				t.encoded = true
+			case mkvCodecDelay:
+				t.codecDelay = mkvUint(kb[j])
+			case mkvCodecPrivate:
+				t.private = kb[j]
+			case mkvTrackTimestampScale:
+				t.scaled = mkvFloat(kb[j]) != 1
+			case mkvAudio:
+				as, ab, err := children(kb[j])
+				if err != nil {
+					continue
+				}
+				for n, a := range as {
+					switch a.id {
+					case mkvSamplingFrequency:
+						t.rate = mkvFloat(ab[n])
+					case mkvOutputSamplingFrequency:
+						t.outRate = mkvFloat(ab[n])
+					}
 				}
 			}
-			if typ == 1 {
-				video = num
-			}
 		}
+		out = append(out, t)
 	}
-	if video < 0 {
-		return nil, errors.New("mkv: no video track")
-	}
-	elems, bodies, err := children(cues)
+	return out
+}
+
+// mkvCue is a Cues entry: a keyframe's time, and where its cluster is in
+// the file.
+type mkvCue struct {
+	time, pos int64
+}
+
+// cuePoints are the Cues entries for track, in order.
+func (h mkvHead) cuePoints(track int64) ([]mkvCue, error) {
+	elems, bodies, err := children(h.cues)
 	if err != nil {
 		return nil, err
 	}
-	var out []int64
+	var out []mkvCue
 	for i, e := range elems {
 		if e.id != mkvCuePoint {
 			continue
@@ -527,30 +650,47 @@ func matroskaKeyframes(r io.ReadSeeker) ([]int64, error) {
 		if err != nil {
 			continue
 		}
-		t := int64(-1)
-		forVideo := false
+		c := mkvCue{time: -1, pos: -1}
 		for j, k := range ks {
 			switch k.id {
 			case mkvCueTime:
-				t = mkvUint(kb[j])
+				c.time = mkvUint(kb[j])
 			case mkvCueTrackPos:
 				ps, pb, err := children(kb[j])
 				if err != nil {
 					continue
 				}
+				forTrack, pos := false, int64(-1)
 				for n, p := range ps {
-					if p.id == mkvCueTrack && mkvUint(pb[n]) == video {
-						forVideo = true
+					switch p.id {
+					case mkvCueTrack:
+						forTrack = mkvUint(pb[n]) == track
+					case mkvCueClusterPos:
+						pos = mkvUint(pb[n])
 					}
+				}
+				if forTrack && pos >= 0 {
+					c.pos = h.seg.dataStart + pos
 				}
 			}
 		}
-		if t >= 0 && forVideo {
-			out = append(out, t*scale)
+		if c.time >= 0 && c.pos >= 0 {
+			out = append(out, c)
 		}
 	}
 	if len(out) == 0 {
 		return nil, errors.New("mkv: Cues list no video keyframes")
 	}
 	return out, nil
+}
+
+// mkvFloat reads a 4- or 8-byte float element.
+func mkvFloat(b []byte) float64 {
+	switch len(b) {
+	case 4:
+		return float64(math.Float32frombits(binary.BigEndian.Uint32(b)))
+	case 8:
+		return math.Float64frombits(binary.BigEndian.Uint64(b))
+	}
+	return 0
 }

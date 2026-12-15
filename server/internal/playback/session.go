@@ -91,6 +91,15 @@ type Spec struct {
 	ReserveSlot bool
 	// run numbers a VOD session's ffmpeg runs, which name their files.
 	run int
+	// initOnly has a VOD run write the init segment and stop: the
+	// packager serves the segments (package.go).
+	initOnly bool
+	// initSeconds has the init run go on that many seconds, not stop after
+	// the first video frame.
+	initSeconds int
+	// soundOnly has a VOD run convert the sound alone, into pieces of a
+	// second: the packager serves the video (package_sound.go).
+	soundOnly bool
 	// caps pins device/filter choices across this session's VOD restarts.
 	caps *Capabilities
 	// Keyframes finds keyframes in Path, so an event session of copied
@@ -220,82 +229,101 @@ func (s *Session) Segments() int {
 }
 
 // VODFile returns one of a VOD session's files by the name the playlists
-// use for it, with its content type. Segments may wait for ffmpeg.
+// use for it, with its content type, as bytes (VODBody).
 func (s *Session) VODFile(ctx context.Context, name string) ([]byte, string, error) {
+	body, ct, err := s.VODBody(ctx, name)
+	if err != nil {
+		return nil, ct, err
+	}
+	defer func() { _ = body.Close() }()
+	b, err := body.Bytes()
+	return b, ct, err
+}
+
+// VODBody returns one of a VOD session's files by the name the playlists
+// use for it, with its content type: a media segment laid out over the
+// pieces that hold it, which stay on disk until the body is closed, and
+// anything else as bytes. Segments may wait for ffmpeg.
+func (s *Session) VODBody(ctx context.Context, name string) (*Body, string, error) {
+	b, ct, body, err := s.vodFile(ctx, name)
+	if body == nil && err == nil {
+		body = BytesBody(b)
+	}
+	return body, ct, err
+}
+
+func (s *Session) vodFile(ctx context.Context, name string) ([]byte, string, *Body, error) {
 	v := s.vod
 	if v == nil {
-		return nil, "", os.ErrNotExist
+		return nil, "", nil, os.ErrNotExist
 	}
 	if v.viewerCtx != nil && v.viewerCtx.Err() != nil {
-		return nil, "", ErrStopped
+		return nil, "", nil, ErrStopped
 	}
 	const m3u8 = "application/vnd.apple.mpegurl"
 	switch name {
 	case VODMaster:
 		if family := s.ladder.Load(); family != nil {
-			return family.master, m3u8, nil
+			return family.master, m3u8, nil, nil
 		}
-		return v.Master(), m3u8, nil
+		return v.Master(), m3u8, nil, nil
 	case VODMedia:
-		return v.Media(), m3u8, nil
+		return v.Media(), m3u8, nil, nil
 	case VODInit, VODAudioInit:
 		audio := name == VODAudioInit
 		if audio && !v.opts.SeparateAudio {
-			return nil, "", os.ErrNotExist
+			return nil, "", nil, os.ErrNotExist
 		}
 		b, err := v.sharedInit(ctx)
 		if err == nil {
 			b, err = v.track(b, true, audio)
 		}
-		return b, "video/mp4", err
+		return b, "video/mp4", nil, err
 	case VODAudio:
 		if !v.opts.SeparateAudio {
-			return nil, "", os.ErrNotExist
+			return nil, "", nil, os.ErrNotExist
 		}
-		return v.AudioMedia(), m3u8, nil
+		return v.AudioMedia(), m3u8, nil, nil
 	case VODIFrames:
 		t, err := s.IFrameTrack(ctx)
 		if err != nil {
-			return nil, "", err
+			return nil, "", nil, err
 		}
-		return t.Playlist(v.opts.DurationMs), m3u8, nil
+		return t.Playlist(v.opts.DurationMs), m3u8, nil, nil
 	}
 	if m := vodSegmentRe.FindStringSubmatch(name); m != nil {
 		audio := m[1] == "a"
 		if audio && !v.opts.SeparateAudio {
-			return nil, "", os.ErrNotExist
+			return nil, "", nil, os.ErrNotExist
 		}
 		k, _ := strconv.Atoi(m[2])
-		var b []byte
-		var err error
-		if family := s.ladder.Load(); family != nil {
-			b, err = family.segment(ctx, v, k)
-		} else {
-			b, err = v.Segment(ctx, k)
+		family := s.ladder.Load()
+		if family == nil {
+			body, err := v.segment(ctx, k, audio)
+			return nil, "video/mp4", body, err
 		}
+		b, err := family.segment(ctx, v, k)
 		if err == nil {
 			b, err = v.track(b, false, audio)
 		}
-		if err == nil {
-			if family := s.ladder.Load(); family != nil && s == family.members[0] {
-				family.warmNext(k + 1)
-			}
+		if err == nil && s == family.members[0] {
+			family.warmNext(k + 1)
 		}
-		return b, "video/mp4", err
+		return b, "video/mp4", nil, err
 	}
 	if m := vodSubPlaylistRe.FindStringSubmatch(name); m != nil {
 		b, ok := v.SubtitlePlaylist(m[1])
 		if !ok {
-			return nil, "", os.ErrNotExist
+			return nil, "", nil, os.ErrNotExist
 		}
-		return b, m3u8, nil
+		return b, m3u8, nil, nil
 	}
 	if m := vodSubSegmentRe.FindStringSubmatch(name); m != nil {
 		k, _ := strconv.Atoi(m[2])
 		b, err := v.SubtitleSegment(ctx, m[1], k)
-		return b, "text/vtt; charset=utf-8", err
+		return b, "text/vtt; charset=utf-8", nil, err
 	}
-	return nil, "", os.ErrNotExist
+	return nil, "", nil, os.ErrNotExist
 }
 
 var (
@@ -363,16 +391,23 @@ func (s *Session) Finished() bool {
 }
 
 type Manager struct {
+	// noPackager leaves every copied play to ffmpeg's runs (package.go), for
+	// tests that compare the two.
+	noPackager       bool
 	ffmpeg           string
 	root             string
 	log              *slog.Logger
 	idle             time.Duration
 	processes        *processSlots
 	liveReservations int
-	renditions       *renditionCache
+	// liveCopies counts the Live TV reservations that copy the picture
+	// (LiveReservation.Copies): they hold a process slot and no conversion.
+	liveCopies int
+	renditions *renditionCache
 	// limit is how many video conversions (and Live TV encoders) may run
-	// at once; remuxes and audio-only conversions don't count toward it,
-	// only toward the process gate's larger ceiling (processBound).
+	// at once; remuxes, audio-only conversions and Live TV outputs that
+	// copy the picture don't count toward it, only toward the process
+	// gate's larger ceiling (processBound).
 	limit atomic.Int64
 	// autoLimit sets limit from the encoder's measured speed once
 	// detection finishes (transcode.max_sessions 0).
@@ -453,15 +488,13 @@ func NewManager(ffmpeg, dir string, caps Capabilities, idle time.Duration, limit
 		resources:  DefaultResourceLimits(),
 		ctx:        ctx, cancel: cancel, caps: caps, capsReady: ready, sessions: map[string]*Session{}, retiring: map[string]*Session{}}
 	m.limit.Store(int64(limit))
-	if auto && caps.Speed4K > 0 {
-		m.setLimit(ConversionsForSpeed(caps.Speed4K))
-	}
+	m.followSpeed(caps)
 	return m
 }
 
 // Limit is how many video conversions may run at once, Live TV's encoders
-// included. Remuxes and audio-only conversions count only toward
-// ProcessLimit.
+// included. Remuxes, audio-only conversions and Live TV outputs that copy
+// the picture count only toward ProcessLimit.
 func (m *Manager) Limit() int { return int(m.limit.Load()) }
 
 // ProcessLimit is how many ffmpeg processes may run at once, of every kind.
@@ -469,8 +502,12 @@ func (m *Manager) ProcessLimit() int { return processBound(m.Limit()) }
 
 // processBound is the process ceiling for a conversion limit: remuxes and
 // audio-only conversions cost far less than a video conversion, but each
-// is still a process with open files.
-func processBound(conversions int) int { return 3 * conversions }
+// is still a process with open files. It is three times the limit, and
+// never less than three times defaultConversions: what a remux costs has
+// nothing to do with how fast the machine converts, and a limit of one
+// measured on a small processor otherwise left room for two remuxes or
+// copied channels beside a conversion.
+func processBound(conversions int) int { return 3 * max(conversions, defaultConversions) }
 
 // setLimit changes the conversion limit, and the process ceiling with it.
 // Sessions running above a lower limit keep going; new ones wait or are
@@ -905,9 +942,10 @@ func (m *Manager) activeLocked(except *Session) int {
 // claimedLocked counts what the conversion limit covers: Live TV encoders,
 // video conversions running, and admitted ladder rungs even while their
 // ffmpeg is paused. An unrelated start cannot steal the slot promised by a
-// manifest. Remuxes and audio-only conversions aren't counted.
+// manifest. Remuxes, audio-only conversions and Live TV outputs that copy
+// the picture aren't counted.
 func (m *Manager) claimedLocked(except *Session) int {
-	n := m.liveReservations
+	n := m.liveReservations - m.liveCopies
 	for s := range m.ownedSessionsLocked() {
 		if s != except && s.converts() && (s.reserved || s.runningLocked()) {
 			n++
@@ -1066,7 +1104,7 @@ func (m *Manager) startVOD(ctx context.Context, spec Spec) (*Session, error) {
 			m.Stop(id)
 			return nil, err
 		}
-	} else if _, err := v.Segment(ctx, first); err != nil {
+	} else if err := v.prepare(ctx, first); err != nil {
 		m.Stop(id)
 		return nil, err
 	}
@@ -1159,7 +1197,11 @@ func (m *Manager) args(spec Spec, dir string) []string {
 	// tone mapped on the CPU: tonemapx reshapes it through its RPU where
 	// ffmpeg has it, and none of the GPU chains here can.
 	dvToneMap := !spec.Video.Copy && spec.Video.ToneMap && spec.Video.HDR == "dolbyvision"
-	if !spec.Video.Copy && !spec.Video.Deinterlace && hw == caps.HWAccel && havePipeline && caps.GPUFilters && !dvToneMap {
+	// A 10-bit source that isn't tone mapped takes the GPU only where its
+	// own check passed: a chain that takes 8-bit frames may refuse 10-bit
+	// ones, and a play that fails there starts again on the processor.
+	tenBitOff := spec.Video.BitDepth > 8 && !spec.Video.ToneMap && caps.tenBitOnCPU
+	if !spec.Video.Copy && !spec.Video.Deinterlace && hw == caps.HWAccel && havePipeline && caps.GPUFilters && !dvToneMap && !tenBitOff {
 		gpu = (!spec.Video.ToneMap || caps.gpuToneMap) && (p.sizeExpr || spec.Video.Width > 0 || spec.Video.Height == 0)
 	}
 	deviceInput, deviceOutput := EncoderDeviceArgs(enc, caps.Device)
@@ -1237,6 +1279,9 @@ func (m *Manager) args(spec Spec, dir string) []string {
 	sharedCFR := spec.VOD != nil && spec.sharedKey != "" && spec.ReserveSlot && spec.VOD.FrameRate > 0
 	useFilterComplex := false
 	switch {
+	case spec.soundOnly:
+		// A run converting the sound alone, for the packager, which sends
+		// the video from the file.
 	case spec.Video.Copy:
 		a = append(a, "-map", "0:v:0", "-c:v", "copy")
 		switch {
@@ -1363,7 +1408,9 @@ func (m *Manager) args(spec Spec, dir string) []string {
 	case spec.Audio.Copy:
 		a = append(a, "-c:a", "copy")
 	case spec.VOD != nil:
-		a = append(a, vodAudioEncodeArgs(spec.Audio, spec.StartMs, spec.Video.Copy)...)
+		// A sound run seeks to a keyframe as a run converting the video
+		// does, and starts its sound after it as that run does.
+		a = append(a, vodAudioEncodeArgs(spec.Audio, spec.StartMs, spec.Video.Copy && !spec.soundOnly)...)
 	default:
 		a = append(a, audioEncodeArgs(spec.Audio)...)
 	}
@@ -1373,11 +1420,24 @@ func (m *Manager) args(spec Spec, dir string) []string {
 	if spec.VOD != nil {
 		// A piece at every keyframe (the segment time is next to nothing),
 		// named by run; the server joins pieces into the playlist's segments.
-		run := fmt.Sprintf("r%d", spec.run)
+		run, piece := fmt.Sprintf("r%d", spec.run), "0.001"
+		if spec.initOnly {
+			// ffmpeg writes the init segment with the first frames.
+			if spec.initSeconds > 0 {
+				a = append(a, "-t", strconv.Itoa(spec.initSeconds))
+			} else {
+				a = append(a, "-frames:v", "1")
+			}
+		}
+		if spec.soundOnly {
+			// The sound alone: every packet would be a piece, so pieces of
+			// a second, which the packager reads by time.
+			run, piece = fmt.Sprintf("s%d", spec.run), "1"
+		}
 		return append(a,
 			"-avoid_negative_ts", "disabled",
 			"-f", "hls",
-			"-hls_time", "0.001",
+			"-hls_time", piece,
 			"-hls_playlist_type", "event",
 			"-hls_list_size", "0",
 			"-hls_segment_type", "fmp4",

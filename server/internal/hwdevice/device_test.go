@@ -13,6 +13,7 @@ func TestAdapterIndicesAreBackendSpecific(t *testing.T) {
 		{"qsv", "windows", 1, true}, {"amf", "windows", 2, true}, {"qsv", "linux", 0, true}, {"qsv", "darwin", 0, false},
 		{"vaapi", "linux", 1, true}, {"vaapi", "windows", 0, false}, {"amf", "linux", 0, false},
 		{"amf", "darwin", 0, false}, {"videotoolbox", "darwin", 0, false},
+		{"rkmpp", "linux", -1, true}, {"rkmpp", "linux", 0, false}, {"rockchip", "linux", -1, false},
 	} {
 		if err := validate(tc.hw, &tc.n, tc.os); (err == nil) != tc.ok {
 			t.Errorf("%+v: %v", tc, err)

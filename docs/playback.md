@@ -175,15 +175,20 @@ the same inventory on Windows. Test results do not establish physical Windows,
 GPU-vendor, HDR quality or hybrid-laptop acceptance.
 
 `transcode.max_sessions` is how many video conversions may run at once, Live TV's
-included; the next play that needs one is refused with a busy reply. Remuxes and
-audio-only conversions don't count toward it, only toward a ceiling of three times it
-on every ffmpeg. Left at 0, the default, the server sets it from its 4K test: one
-conversion for every 8 frames a second, from 2 to 32. Two Macs whose 4K HDR-to-SDR test
-ran at 72 and 75 fps get nine: one ran eight 4K HDR conversions together at 1.4 times
-real time each, the other eight mixed 4K and 1080p ones at 1.3 times or better. Without
-a hardware encoder there is no 4K test, and the limit is 8. It is an estimate from one
-pipeline's speed: a number set in `config.yaml` (or `WATCHMYMEDIA_TRANSCODE_MAX_SESSIONS`)
-replaces it.
+included; the next play that needs one is refused with a busy reply. Remuxes,
+audio-only conversions and Live TV channels whose picture is sent as it is don't count
+toward it, only toward a ceiling on every ffmpeg of three times it, and never less than
+24. Left at 0, the default, the server sets it from its 4K test: one conversion for
+every 8 frames a second, from 2 to 32. Two Macs whose 4K HDR-to-SDR test ran at 72 and
+75 fps get nine: one ran eight 4K HDR conversions together at 1.4 times real time each,
+the other eight mixed 4K and 1080p ones at 1.3 times or better. A hardware encoder that
+converts no 4K, such as a smaller Rockchip board's, is timed converting 1080p instead:
+one conversion for every 32 frames a second, from 1 to 8. Without a hardware encoder the
+processor is timed converting 1080p once nothing is playing, after detection: one
+conversion for every 40 frames a second, from 1 to 8; until then, and where nothing could be measured, it
+is 8. The processor's test runs again when ffmpeg, the number of processors or the
+container's CPU limit changes. It is an estimate from one pipeline's speed: a number set
+in `config.yaml` (or `WATCHMYMEDIA_TRANSCODE_MAX_SESSIONS`) replaces it.
 
 For repeatable Windows machine results, use the [local hardware evidence collector](../windows/README.md#collect-hardware-test-evidence).
 It records packaged binary hashes, driver and platform metadata, native indices and

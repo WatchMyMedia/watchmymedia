@@ -51,6 +51,17 @@ var videoEncoders = []videoEncoder{
 	{"hevc_amf", "amf", "hevc", func(rate, buf, profile string) []string {
 		return []string{"-usage", "transcoding", "-quality", "speed", "-rc", "vbr_peak", "-b:v", rate, "-maxrate", rate, "-bufsize", buf, "-profile:v", profile, "-tag:v", "hvc1"}
 	}},
+	// Rockchip's MPP (jellyfin-ffmpeg's rkmpp encoders, on boards such as
+	// the RK3588). Its rate control otherwise picks constant bit rate when
+	// no maxrate is set and VBR when one is; it is named here. hevc_rkmpp
+	// encodes 8-bit Main only and refuses main10, so Detect's Main 10 test
+	// leaves it out and these boards convert to H.264.
+	{"h264_rkmpp", "rkmpp", "h264", func(rate, buf, _ string) []string {
+		return []string{"-rc_mode", "VBR", "-b:v", rate, "-maxrate", rate, "-bufsize", buf, "-profile:v", "high"}
+	}},
+	{"hevc_rkmpp", "rkmpp", "hevc", func(rate, buf, profile string) []string {
+		return []string{"-rc_mode", "VBR", "-b:v", rate, "-maxrate", rate, "-bufsize", buf, "-profile:v", profile, "-tag:v", "hvc1"}
+	}},
 }
 
 // findEncoder looks an encoder up by name.

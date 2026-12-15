@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"watchmymedia/server/internal/bgwork"
 	"watchmymedia/server/internal/ffexec"
 	"watchmymedia/server/internal/hwdevice"
 )
@@ -48,8 +49,9 @@ type hardwareProbe struct {
 	goos string
 	node func(*int) string
 	// run runs ffmpeg at normal priority: the checks that take milliseconds
-	// and the timed 4K pipeline. low runs it below normal priority: building
-	// the 4K input (fixture), the one probe that is real CPU work.
+	// and the timed tests. low runs it below normal priority: building the
+	// 4K and 1080p inputs (fixture), the probes that are real CPU work while
+	// plays may be starting.
 	run, low hardwareProbeRun
 	encoders string
 	dir      string
@@ -127,6 +129,13 @@ func (p *hardwareProbe) record(encoder, stage string, r hardwareProbeResult, fps
 				detail += fmt.Sprintf(" (the server's user cannot open %s: it needs the group that owns the device, or in Docker pass --device /dev/dri and let the entrypoint add the group)", node)
 			}
 		}
+		// MPP fails the same way on an arm64 machine that isn't a Rockchip
+		// board and on one whose devices the server can't open. Jellyfin's
+		// Docker guide for these boards also lifts Docker's masked /proc and
+		// /sys paths and its AppArmor profile, and so does this advice.
+		if hwaccelOf(encoder) == "rkmpp" && (strings.Contains(detail, "MPP context") || strings.Contains(detail, "ermission denied")) {
+			detail += " (on a Rockchip board, MPP needs /dev/mpp_service, /dev/rga, /dev/dma_heap and /dev/dri, and HDR tone mapping /dev/mali0: in Docker pass each with --device and start the container with --security-opt systempaths=unconfined and --security-opt apparmor=unconfined; the entrypoint adds the server's user to the groups that own them, elsewhere it needs those groups)"
+		}
 		// Error tails are already bounded by ffexec. Also bound non-process errors.
 		d.Detail = string([]rune(detail)[:min(len([]rune(detail)), 2000)])
 	}
@@ -148,11 +157,7 @@ func detectHardware(ctx context.Context, ffmpeg, pref string, device *int, log *
 func detectHardwareOn(ctx context.Context, ffmpeg, pref string, device *int, log *slog.Logger, run, low hardwareProbeRun, goos string, node func(*int) string) Capabilities {
 	c := Capabilities{FFmpeg: ffmpeg, Encoders: []string{}, Encoder: "libx264", HWAccel: "software", MaxHeight: 1080, Detected: time.Now()}
 	p := hardwareProbe{ctx: ctx, ffmpeg: ffmpeg, device: hwdevice.Index(device), log: log, run: run, low: low, goos: goos, node: node}
-	defer func() {
-		if p.dir != "" {
-			_ = os.RemoveAll(p.dir)
-		}
-	}()
+	defer p.removeInputs()
 	if err := hwdevice.ValidateOn(pref, device, goos); err != nil {
 		p.record(pref, "device", hardwareProbeResult{err: err}, 0)
 		c.Diagnostics = p.diagnostics
@@ -224,8 +229,9 @@ func detectHardwareOn(ctx context.Context, ffmpeg, pref string, device *int, log
 			p.record(pref, "selection", hardwareProbeResult{err: errors.New("requested hardware backend is unavailable on the selected adapter")}, 0)
 		}
 	} else {
-		order := []string{"nvenc", "qsv", "vaapi"}
-		switch runtime.GOOS {
+		// Rockchip's MPP encoders are in arm64 builds alone.
+		order := []string{"nvenc", "qsv", "vaapi", "rkmpp"}
+		switch p.platform() {
 		case "darwin":
 			order = []string{"videotoolbox"}
 		case "windows":
@@ -253,15 +259,27 @@ func detectHardwareOn(ctx context.Context, ffmpeg, pref string, device *int, log
 		c.Device = hwdevice.Index(p.device)
 		if path, ok := pipelineOnOS(c.HWAccel, c.Device, p.platform(), p.renderNodeFor); ok {
 			c.GPUFilters = p.gpuWorks(c.Encoder, path, false)
+			if c.GPUFilters {
+				works, probed := p.gpuTenBit(c.Encoder, path)
+				c.tenBitOnCPU = probed && !works
+			}
 			c.gpuToneMap = c.GPUFilters && p.gpuWorks(c.Encoder, path, true)
 			c.ToneMap = c.ToneMap || c.gpuToneMap
 		}
 		if e, ok := encoderOn(c.HWAccel, "hevc"); ok && have(e.name) {
 			c.HEVCEncoder = e.name
 		}
-		c.Speed4K = p.speed4K(c)
+		if p.fourKWorthTesting(c) {
+			c.Speed4K = p.speed4K(c)
+		}
 		if c.Speed4K >= fourKRealtime {
 			c.MaxHeight = 2160
+		}
+		// Without a 4K result the conversion limit would stay at the eight
+		// there are before any test; the 1080p test gives one, from what a
+		// 1080p play on this encoder costs.
+		if c.Speed4K == 0 && ctx.Err() == nil {
+			c.speed1080 = p.speed1080(c)
 		}
 	}
 	c.Diagnostics = p.diagnostics
@@ -269,6 +287,11 @@ func detectHardwareOn(ctx context.Context, ffmpeg, pref string, device *int, log
 }
 
 func (p *hardwareProbe) encoderProbeArgs(encoder string) []string {
+	return p.encoderProbeArgsAt(encoder, "256x256")
+}
+
+// encoderProbeArgsAt encode one black frame of size on encoder.
+func (p *hardwareProbe) encoderProbeArgsAt(encoder, size string) []string {
 	// VAAPI names its render node and uploads to it even without an
 	// explicit index (EncoderDeviceArgs, EncoderUploadFilter).
 	input, output := encoderDeviceArgsOn(encoder, p.device, p.platform(), p.renderNodeFor)
@@ -280,7 +303,7 @@ func (p *hardwareProbe) encoderProbeArgs(encoder string) []string {
 	if upload := EncoderUploadFilter(encoder, p.device, ten); upload != "" {
 		vf = upload
 	}
-	a := append(input, "-f", "lavfi", "-i", "color=black:s=256x256:d=0.1", "-frames:v", "1", "-vf", vf, "-c:v", encoder)
+	a := append(input, "-f", "lavfi", "-i", "color=black:s="+size+":d=0.1", "-frames:v", "1", "-vf", vf, "-c:v", encoder)
 	if ten {
 		a = append(a, "-profile:v", "main10")
 	}
@@ -288,21 +311,52 @@ func (p *hardwareProbe) encoderProbeArgs(encoder string) []string {
 	return append(a, "-f", "null", "-")
 }
 
-// fixture makes an encoded input, not a raw lavfi input masquerading as a
-// decoder probe. The larger one is HEVC Main 10 with HDR10 colour metadata.
-func (p *hardwareProbe) fixture(hdr bool) (string, error) {
-	codec, name, source, frames := "libx264", "h264.mkv", "color=black:s=512x288:r=24", 2
-	if hdr {
-		codec, name, source, frames = "libx265", "hevc10-hdr.mkv", "testsrc2=s=3840x2160:r=24", 12
+// probeInput is a synthetic input the probes decode: an encoded file, not a
+// raw lavfi input masquerading as a decoder probe.
+type probeInput struct {
+	name, codec, source string
+	frames              int
+	// args are the encoder's, after -c:v codec.
+	args []string
+	// heavy is an input that is CPU work to build even for a hardware
+	// probe (fixture).
+	heavy bool
+}
+
+var (
+	// smallInput is for the one-frame decode checks.
+	smallInput = probeInput{name: "h264.mkv", codec: "libx264", source: "color=black:s=512x288:r=24", frames: 2,
+		args: []string{"-preset", "ultrafast", "-pix_fmt", "yuv420p"}}
+	// tenBitInput is HEVC Main 10 without HDR, as many films are, for the
+	// check that the GPU chain takes 10-bit frames to 8-bit ones.
+	tenBitInput = probeInput{name: "hevc10.mkv", codec: "libx265", source: "color=black:s=512x288:r=24", frames: 2,
+		args: []string{"-preset", "ultrafast", "-pix_fmt", "yuv420p10le", "-x265-params", "pools=1:frame-threads=1:log-level=error"}}
+	// hdrInput is HEVC Main 10 with HDR10 colour metadata, for the tone
+	// mapping check and the 4K test.
+	hdrInput = probeInput{name: "hevc10-hdr.mkv", codec: "libx265", source: "testsrc2=s=3840x2160:r=24", frames: 12, heavy: true,
+		args: []string{"-preset", "ultrafast", "-vf", "format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc", "-pix_fmt", "yuv420p10le", "-x265-params", "pools=1:frame-threads=1:log-level=error:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc", "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc"}}
+	// filmInput is a second of 1080p H.264 at about a Blu-ray's bitrate
+	// (28 Mb/s), for the 1080p test (speed1080): the processor's, and a
+	// hardware encoder's that has no 4K result. Grain
+	// that changes every frame makes libx264 work as it does on a grainy
+	// film, filling the 8 Mb/s a 1080p conversion is given; a clean test
+	// picture came to 5 Mb/s and converted nearly three times as fast, which
+	// would overstate the processor. No B-frames: looped, they give the null
+	// muxer timestamps it warns about.
+	filmInput = probeInput{name: "h264-1080p.mkv", codec: "libx264", source: "testsrc2=s=1920x1080:r=24,noise=alls=6:allf=t", frames: 24, heavy: true,
+		args: []string{"-preset", "superfast", "-bf", "0", "-crf", "18", "-maxrate", "20M", "-bufsize", "20M", "-pix_fmt", "yuv420p"}}
+)
+
+// fixture builds in, once a probe.
+func (p *hardwareProbe) fixture(in probeInput) (string, error) {
+	if !strings.Contains(p.encoders, " "+in.codec+" ") {
+		return "", fmt.Errorf("%s is unavailable; cannot create the synthetic decoder input", in.codec)
 	}
-	if !strings.Contains(p.encoders, " "+codec+" ") {
-		return "", fmt.Errorf("%s is unavailable; cannot create the synthetic decoder input", codec)
-	}
-	if err, built := p.fixtures[name]; built {
+	if err, built := p.fixtures[in.name]; built {
 		if err != nil {
 			return "", err
 		}
-		return filepath.Join(p.dir, name), nil
+		return filepath.Join(p.dir, in.name), nil
 	}
 	if p.dir == "" {
 		var err error
@@ -311,25 +365,24 @@ func (p *hardwareProbe) fixture(hdr bool) (string, error) {
 			return "", err
 		}
 	}
-	path := filepath.Join(p.dir, name)
-	args := []string{"-y", "-f", "lavfi", "-i", source, "-frames:v", strconv.Itoa(frames), "-an", "-c:v", codec, "-preset", "ultrafast"}
-	if hdr {
-		args = append(args, "-vf", "format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc", "-pix_fmt", "yuv420p10le", "-x265-params", "pools=1:frame-threads=1:log-level=error:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc", "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc")
-	} else {
-		args = append(args, "-pix_fmt", "yuv420p")
-	}
-	args = append(args, "-f", "matroska", path)
-	// The H.264 input takes milliseconds. The 4K one is CPU work even for a
-	// hardware probe (1.4 s of one core on an M5), so it starts below normal
-	// priority, and is built again at normal priority when that times out:
-	// on an M5 whose cores were all busy, the low build had not finished in
-	// a minute, kept to the busy efficiency cores, while a normal one took
-	// 5 s. Without the input there is no 4K and no GPU tone mapping.
+	path := filepath.Join(p.dir, in.name)
+	args := []string{"-y", "-f", "lavfi", "-i", in.source, "-frames:v", strconv.Itoa(in.frames), "-an", "-c:v", in.codec}
+	args = append(append(args, in.args...), "-f", "matroska", path)
+	// The small inputs take milliseconds. The 4K one is CPU work even for a
+	// hardware probe (1.4 s of one core on an M5), and so is the 1080p one
+	// (0.2 s on an M5, seconds on a board's small cores) when a hardware
+	// encoder without a 4K result is timed on it during detection, so they
+	// start below normal priority, and are built again at normal priority
+	// when that times out: on an M5 whose cores were all busy, the low 4K
+	// build had not finished in a minute, kept to the busy efficiency
+	// cores, while a normal one took 5 s. Without the 4K input there is no
+	// 4K and no GPU tone mapping. The processor's own test builds the 1080p
+	// input only while nothing plays, and its low runner is its normal one.
 	var r hardwareProbeResult
-	if hdr {
+	if in.heavy {
 		r = p.low(p.ctx, args, 20*time.Second)
 		if errors.Is(r.err, context.DeadlineExceeded) && p.ctx.Err() == nil {
-			p.log.Info("4K probe input timed out below normal priority; building it at normal priority")
+			p.log.Info("probe input timed out below normal priority; building it at normal priority", "input", in.name)
 			r = p.run(p.ctx, args, 60*time.Second)
 		}
 	} else {
@@ -351,11 +404,18 @@ func (p *hardwareProbe) fixture(hdr bool) (string, error) {
 	}
 	// gpuWorks and speed4K both want the 4K input; one that failed is not
 	// built again.
-	p.fixtures[name] = r.err
-	if !p.record(codec, "fixture", r, 0) {
+	p.fixtures[in.name] = r.err
+	if !p.record(in.codec, "fixture", r, 0) {
 		return "", r.err
 	}
 	return path, nil
+}
+
+// removeInputs deletes what fixture built.
+func (p *hardwareProbe) removeInputs() {
+	if p.dir != "" {
+		_ = os.RemoveAll(p.dir)
+	}
 }
 
 // Requiring the hardware pixel format before hwupload makes silent software
@@ -374,20 +434,48 @@ func (p *hardwareProbe) gpuWorks(encoder string, path pipeline, toneMap bool) bo
 	if toneMap {
 		stage = "decode-tonemap"
 	}
-	input, err := p.fixture(toneMap)
+	in := smallInput
+	if toneMap {
+		in = hdrInput
+	}
+	input, err := p.fixture(in)
 	if err != nil {
 		return p.record(encoder, stage, hardwareProbeResult{err: err}, 0)
 	}
 	spec := Spec{Video: VideoPlan{Codec: "h264", Width: 256, Height: 144, BitDepth: 8}}
 	if toneMap {
-		spec.Video.HDR, spec.Video.BitDepth, spec.Video.ToneMap = "hdr10", 10, true
+		// 4K to 360p, the smallest rung, which Rockchip's RGA scales in
+		// one pass; it can't shrink a picture more than 8 times in one.
+		spec.Video = VideoPlan{Codec: "h264", Width: 640, Height: 360, HDR: "hdr10", BitDepth: 10, ToneMap: true}
 	}
+	return p.record(encoder, stage, p.run(p.ctx, p.gpuCheckArgs(encoder, path, input, spec), 15*time.Second), 0)
+}
+
+// gpuCheckArgs convert one frame of input as spec says on path's GPU chain.
+func (p *hardwareProbe) gpuCheckArgs(encoder string, path pipeline, input string, spec Spec) []string {
 	a := append(append([]string(nil), path.decode...), path.devices...)
 	a = append(a, "-i", input, "-frames:v", "1", "-an", "-vf", strictDecodeFilter(path)+","+strings.Join(gpuChain(path, spec, false), ","), "-c:v", encoder)
 	_, output := encoderDeviceArgsOn(encoder, p.device, p.platform(), p.renderNodeFor)
 	a = append(a, output...)
-	a = append(a, "-f", "null", "-")
-	return p.record(encoder, stage, p.run(p.ctx, a, 15*time.Second), 0)
+	return append(a, "-f", "null", "-")
+}
+
+// gpuTenBit reports whether path's GPU chain takes a 10-bit SDR source to
+// an 8-bit picture as it does an 8-bit one: decoders and scalers that take
+// 8-bit frames don't all take 10-bit ones (some of Rockchip's RGA scalers
+// don't), and a play that fails on the GPU starts again on the processor,
+// paying twice at every start and seek. probed is false when the check
+// couldn't run, as without libx265 to build its input; nothing is known
+// then, and 10-bit sources stay on the GPU as before.
+func (p *hardwareProbe) gpuTenBit(encoder string, path pipeline) (works, probed bool) {
+	const stage = "decode-scale-10bit"
+	input, err := p.fixture(tenBitInput)
+	if err != nil {
+		p.record(encoder, stage, hardwareProbeResult{err: err}, 0)
+		return false, false
+	}
+	spec := Spec{Video: VideoPlan{Codec: "h264", Width: 256, Height: 144, BitDepth: 10}}
+	return p.record(encoder, stage, p.run(p.ctx, p.gpuCheckArgs(encoder, path, input, spec), 15*time.Second), 0), true
 }
 
 func (p *hardwareProbe) pipelineBenchmarkArgs(c Capabilities, input string) []string {
@@ -411,7 +499,42 @@ func (p *hardwareProbe) pipelineBenchmarkArgs(c Capabilities, input string) []st
 	a = append(a, encoderArgs(c.Encoder, 20_000_000, 2160, false)...)
 	_, output := encoderDeviceArgsOn(c.Encoder, c.Device, p.platform(), p.renderNodeFor)
 	a = append(a, output...)
-	return append(a, "-frames:v", "48", "-g", "120", "-progress", "pipe:1", "-stats_period", "0.05", "-nostats", "-f", "null", "-")
+	return append(a, benchmarkOutput(fourKBenchmarkFrames)...)
+}
+
+// fourKBenchmarkFrames is how many frames the 4K test converts: two seconds
+// of a film.
+const fourKBenchmarkFrames = 48
+
+// benchmarkOutput ends a timed test after frames frames, which ffmpeg
+// reports every 50 ms (pipelineFPS) and writes nowhere.
+func benchmarkOutput(frames int) []string {
+	return []string{"-frames:v", strconv.Itoa(frames), "-g", "120", "-progress", "pipe:1", "-stats_period", "0.05", "-nostats", "-f", "null", "-"}
+}
+
+// fourKWorthTesting reports whether the 4K test can come to anything on
+// c's encoder. On a Rockchip board it can't without the Mali GPU's tone
+// mapping: the CPU filters would map 4K HDR on the board's small cores,
+// far below real time, for the whole 30 s the test allows, at normal
+// priority, at every start. Nor where MPP won't encode a 2160p picture, as
+// it may refuse to on boards whose encoder is rated for 1080p at most (the
+// RK3566, RK3568 and RK3399). The skip is recorded as the 4K test's diagnostic, and the 1080p test
+// sets the limit instead.
+func (p *hardwareProbe) fourKWorthTesting(c Capabilities) bool {
+	if c.HWAccel != "rkmpp" {
+		return true
+	}
+	const stage = "4k-pipeline"
+	if !c.gpuToneMap {
+		p.record(c.Encoder, stage, hardwareProbeResult{err: errors.New("not run: HDR can't be tone mapped on this board's GPU, and the processor is far too slow to map 4K")}, 0)
+		return false
+	}
+	r := p.run(p.ctx, p.encoderProbeArgsAt(c.Encoder, "3840x2160"), 15*time.Second)
+	if !p.record(c.Encoder, "encode-2160p", r, 0) {
+		p.record(c.Encoder, stage, hardwareProbeResult{err: errors.New("not run: the encoder can't encode a 2160p picture")}, 0)
+		return false
+	}
+	return true
 }
 
 // speed4K runs at normal priority, as playback sessions do. Below it (nice,
@@ -419,7 +542,7 @@ func (p *hardwareProbe) pipelineBenchmarkArgs(c Capabilities, input string) []st
 // cores), a Mac busy with other work converted at as little as a tenth of
 // the rate a session got.
 func (p *hardwareProbe) speed4K(c Capabilities) float64 {
-	input, err := p.fixture(true)
+	input, err := p.fixture(hdrInput)
 	if err == nil && !c.gpuToneMap && !c.zscale {
 		err = errors.New("no HDR-to-SDR filter path is available")
 	}
@@ -430,18 +553,153 @@ func (p *hardwareProbe) speed4K(c Capabilities) float64 {
 	r := p.run(p.ctx, p.pipelineBenchmarkArgs(c, input), 30*time.Second)
 	fps := 0.0
 	if r.err == nil {
-		fps, r.err = pipelineFPS(r)
+		fps, r.err = pipelineFPS(r, fourKBenchmarkFrames)
 	}
 	p.record(c.Encoder, "4k-pipeline", r, fps)
 	return fps
 }
 
+// The processor's test converts softwareBenchmarkFrames frames, ten seconds
+// of a film, and stops at softwareBenchmarkTime, whichever comes first: about
+// two seconds on a 4-core machine, and never more than five on a slower one,
+// which is timed over the frames it converted.
+const (
+	softwareBenchmarkFrames = 240
+	softwareBenchmarkTime   = 5 * time.Second
+)
+
+// softwareBenchmarkArgs is what a play converted on the processor runs for
+// a 1080p film (session.go's args for libx264), on filmInput played over
+// and over. Software conversions are 1080p at most (MaxHeight).
+func softwareBenchmarkArgs(input string) []string {
+	a := []string{"-stream_loop", "-1", "-i", input, "-an", "-vf", "scale=1920:1080,format=yuv420p", "-c:v", "libx264"}
+	a = append(a, encoderArgs("libx264", 0, 1080, false)...)
+	return append(a, benchmarkOutput(softwareBenchmarkFrames)...)
+}
+
+// hardwareBenchmarkTime bounds the 1080p test on a hardware encoder, which
+// can take a second to open its decoder and encoder before the first frame
+// (pipelineFPS doesn't count that).
+const hardwareBenchmarkTime = 10 * time.Second
+
+// pipeline1080Args is what a play of an 8-bit 1080p film converted to the
+// 1080p rung runs on c's hardware encoder (session.go's args): on the GPU
+// chain where c has one, else decoded and scaled on the processor and
+// handed to the encoder, on filmInput played over and over.
+func (p *hardwareProbe) pipeline1080Args(c Capabilities, input string) []string {
+	path, gpu := pipelineOnOS(c.HWAccel, c.Device, p.platform(), p.renderNodeFor)
+	var a, f []string
+	if gpu && c.GPUFilters {
+		a = append(append(a, path.decode...), path.devices...)
+		spec := Spec{Video: VideoPlan{Codec: "h264", Width: 1920, Height: 1080, BitDepth: 8}}
+		f = append([]string{strictDecodeFilter(path)}, gpuChain(path, spec, false)...)
+	} else {
+		init, _ := encoderDeviceArgsOn(c.Encoder, c.Device, p.platform(), p.renderNodeFor)
+		a = append(a, init...)
+		f = []string{"scale=1920:1080", "format=yuv420p"}
+		if upload := EncoderUploadFilter(c.Encoder, c.Device, false); upload != "" {
+			f = append(f, upload)
+		}
+	}
+	a = append(a, "-stream_loop", "-1", "-i", input, "-an", "-vf", strings.Join(f, ","), "-c:v", c.Encoder)
+	a = append(a, encoderArgs(c.Encoder, 0, 1080, false)...)
+	_, output := encoderDeviceArgsOn(c.Encoder, c.Device, p.platform(), p.renderNodeFor)
+	a = append(a, output...)
+	return append(a, benchmarkOutput(softwareBenchmarkFrames)...)
+}
+
+// speed1080 converts a 1080p film to the 1080p rung on c's encoder, for
+// softwareBenchmarkFrames frames or until its time runs out, and gives the
+// frames a second of what it converted. On the processor (libx264) it is
+// the processor's test, which runs only while nothing plays
+// (measureSoftwareSpeed), so it neither slows a play nor is slowed by one;
+// ConversionsForSoftwareSpeed turns it into a limit. On a hardware encoder
+// that has no 4K result, as on boards whose encoder stops at 1080p, it runs
+// with the rest of detection, like the 4K test, and
+// ConversionsForHardwareSpeed turns it into a limit. Both run at normal
+// priority, as plays do.
+func (p *hardwareProbe) speed1080(c Capabilities) float64 {
+	const stage = "1080p-pipeline"
+	input, err := p.fixture(filmInput)
+	if err != nil {
+		p.record(c.Encoder, stage, hardwareProbeResult{err: err}, 0)
+		return 0
+	}
+	software := c.HWAccel == "software"
+	args, limit := softwareBenchmarkArgs(input), softwareBenchmarkTime
+	if !software {
+		args, limit = p.pipeline1080Args(c, input), hardwareBenchmarkTime
+	}
+	r := p.run(p.ctx, args, limit)
+	cut := errors.Is(r.err, context.DeadlineExceeded) && p.ctx.Err() == nil
+	fps, untimed := 0.0, false
+	if r.err == nil || cut {
+		fps, r.err = pipelineFPS(r, softwareBenchmarkFrames)
+		// A hardware encoder that converted nothing in its time is
+		// broken, not slow: no speed, as for any other failure.
+		untimed = r.err != nil && cut && software
+	}
+	if untimed {
+		// The test had all its time and converted too few frames to time:
+		// libx264 holds its first frames back to look ahead, and on a slow
+		// enough processor none, or one report's worth, came out before the
+		// end. Such a processor is given untimedFPS, and with it a limit of
+		// one, not no speed and the eight conversions there were before.
+		r.err, fps = nil, untimedFPS
+	}
+	p.record(c.Encoder, stage, r, fps)
+	if untimed {
+		p.diagnostics[len(p.diagnostics)-1].Detail = fmt.Sprintf("too few frames were converted in %v to time them; counted as %v fps", softwareBenchmarkTime, untimedFPS)
+	}
+	return fps
+}
+
+// untimedFPS is the speed of a test that ran its whole time without
+// converting enough frames to time (speed1080).
+const untimedFPS = 1.0
+
+// measureSoftwareSpeed runs the processor's test (speed1080) once gate lets
+// it, and again from the start when gate stops it, as it does when a play
+// starts. It waits for a hardware probe running for another detection, as
+// they wait for each other. It returns what the test came to and its
+// diagnostics, or ctx's error when the detection ends first.
+func measureSoftwareSpeed(ctx context.Context, gate bgwork.Gate, ffmpeg string, log *slog.Logger, run hardwareProbeRun) (float64, []HardwareDiagnostic, error) {
+	var fps float64
+	var diagnostics []HardwareDiagnostic
+	err := gate.Run(ctx, func(ctx context.Context) error {
+		select {
+		case hardwareProbeSlot <- struct{}{}:
+			defer func() { <-hardwareProbeSlot }()
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		// Detection found libx264 in ffmpeg's list of encoders; fixture
+		// asks the list for the encoder it builds the input with.
+		p := hardwareProbe{ctx: ctx, ffmpeg: ffmpeg, log: log, run: run, low: run, encoders: " libx264 "}
+		defer p.removeInputs()
+		measured := p.speed1080(Capabilities{Encoder: "libx264", HWAccel: "software"})
+		// The gate looks for plays once a second, so one that started in
+		// the test's last second shared the processor with it unseen. Such
+		// a test measured less than the processor does and runs again once
+		// nothing plays.
+		if gate.Busy != nil && gate.Busy() {
+			return bgwork.ErrBusy
+		}
+		fps, diagnostics = measured, p.diagnostics
+		return nil
+	})
+	return fps, diagnostics, err
+}
+
 // pipelineFPS times the frames alone: from the first progress block that
 // reports frames to the end of the run. Starting ffmpeg, opening the input
 // and creating the decoder and encoder sessions come before the first frame,
-// once per session; on a busy machine they can take longer than the 48 frames.
-func pipelineFPS(r hardwareProbeResult) (float64, error) {
-	frames, first, ended := 0, -1, false
+// once per session; on a busy machine they can take longer than the frames.
+// A run ends with want frames, or, when its timeout stopped it
+// (context.DeadlineExceeded), at its last progress block.
+func pipelineFPS(r hardwareProbeResult, want int) (float64, error) {
+	cut := errors.Is(r.err, context.DeadlineExceeded)
+	frames, first, last, ended := 0, -1, 0, false
 	var from, to time.Duration
 	for i, line := range strings.Split(r.output, "\n") {
 		line = strings.TrimSpace(line)
@@ -455,15 +713,15 @@ func pipelineFPS(r hardwareProbeResult) (float64, error) {
 		if first < 0 && frames > 0 {
 			first, from = frames, r.at[i]
 		}
-		if v == "end" {
-			ended, to = true, r.at[i]
-		}
+		last, to, ended = frames, r.at[i], v == "end"
 	}
-	if frames != 48 || !ended {
-		return 0, errors.New("4K pipeline did not report all 48 encoded frames")
+	switch {
+	case ended && last != want, !ended && !cut:
+		return 0, fmt.Errorf("the pipeline did not report all %d encoded frames", want)
+	case first < 0:
+		return 0, errors.New("the pipeline encoded no frame in the time the test allows")
+	case first == last || to <= from:
+		return 0, fmt.Errorf("the pipeline reported %d frames at once, so they could not be timed", last)
 	}
-	if first == frames || to <= from {
-		return 0, errors.New("4K pipeline reported all 48 frames at once, so they could not be timed")
-	}
-	return math.Floor(float64(frames-first)/(to-from).Seconds()*10) / 10, nil
+	return math.Floor(float64(last-first)/(to-from).Seconds()*10) / 10, nil
 }
