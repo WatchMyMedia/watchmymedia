@@ -6,6 +6,7 @@ import { checkPath } from '../api/settings'
 import { CommandLine } from './CommandLine'
 import { FolderPicker } from './FolderPicker'
 import { packageFolderAccess } from '../lib/packageInstall'
+import { serviceFolderNotice, setupNoticeLine } from '../lib/windowsService'
 import { folderCheckCount, folderLayoutWarning, libraryLabel } from '../lib/setupRules'
 import type { components } from '../api/schema'
 import { Icon } from './Icon'
@@ -167,6 +168,21 @@ export function LibraryForm({
  * wizard's other folders.
  */
 export function FolderCheckNote({ type, check, platform, install }: { type: 'movie' | 'tv'; check: PathCheck; platform?: string; install?: string }) {
+  // A server that runs as a Windows service says what its account can't see or read.
+  const service = serviceFolderNotice(check)
+  if (service) {
+    return (
+      <div role="status" className="space-y-1.5 text-sm text-warn">
+        <p>{setupNoticeLine(service)}</p>
+        {service.command && (
+          <>
+            <CommandLine className="">{service.command}</CommandLine>
+            <p>{service.after}</p>
+          </>
+        )}
+      </div>
+    )
+  }
   // A package install's server runs as its own user: say so, with the command.
   const access = check.exists && !check.readable ? packageFolderAccess(install, check.path) : undefined
   const layout = check.readable ? folderLayoutWarning(type, check.sample) : undefined

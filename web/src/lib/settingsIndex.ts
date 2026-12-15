@@ -74,7 +74,7 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
 
   { tab: 'account', id: 'password', name: 'Your password', heading: 'Password', words: ['change password'] },
   { tab: 'account', id: 'passkeys', name: 'Passkeys', when: 'passkeys' },
-  { tab: 'account', id: 'devices', name: 'Signed-in devices', words: ['sign out', 'log out', 'logout', 'sessions'] },
+  { tab: 'account', id: 'devices', name: 'Signed-in devices', words: ['sign out', 'log out', 'logout', 'sessions', 'restore key'] },
   { tab: 'account', id: 'link-tv', name: 'Link a TV', heading: 'Signed-in devices', words: ['QR', 'pair', 'code'] },
 
   { tab: 'general', id: 'server-name', name: 'Name', heading: 'Server name' },
@@ -86,6 +86,7 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
   { tab: 'libraries', id: 'add-folder', name: 'Add a folder', words: ['add a library'] },
   { tab: 'libraries', id: 'scan', name: 'Scan every folder', heading: 'Scanning', words: ['rescan', 'refresh'] },
   { tab: 'libraries', id: 'sorting', name: 'Leave out The, A and An', heading: 'Sorting', words: ['sort', 'alphabetical', 'order', 'articles', 'A–Z'] },
+  { tab: 'libraries', id: 'network-sign-ins', name: 'Network sign-ins', words: ['NAS', 'network share', 'SMB', 'share password', 'Windows service'], when: 'service' },
 
   { tab: 'lists', id: 'mdblist', name: 'MDBList', heading: 'Sources', words: ['API key'] },
   { tab: 'lists', id: 'household-lists', name: 'The household’s lists', words: ['make a list'] },

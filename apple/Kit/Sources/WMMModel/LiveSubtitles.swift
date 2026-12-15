@@ -157,6 +157,15 @@ public enum LiveSubtitles {
         return rows
     }
 
+    /// The row Apple TV's Subtitles tab opens on: the ticked one, or with Off
+    /// ticked the row after it, so one click turns subtitles on. Off where
+    /// it is the only row.
+    public static func openingRow(_ rows: [Row]) -> Row? {
+        guard let ticked = rows.firstIndex(where: \.chosen) else { return rows.first }
+        if rows[ticked].choice == .off, rows.indices.contains(ticked + 1) { return rows[ticked + 1] }
+        return rows[ticked]
+    }
+
     /// The lines under the list, about the channel `number` ("7.1"): that the
     /// choice is kept across channels, and why a kind is missing. A sentence
     /// a line, since a menu's line stops at three rows. Empty until the

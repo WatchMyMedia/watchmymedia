@@ -277,4 +277,55 @@ struct TVLivePlayerModelTests {
         #expect(controller.calls == before)
         #expect(exits == 1)
     }
+
+    @Test func theSubtitlesTabIsOfferedWhereTheAppDrawsThemAndAPickCountsAsInput() async throws {
+        FakeLatency.duration = .zero
+        let repository = FakeLiveTVRepository()
+        try await repository.refresh()
+        let controller = TVLiveControllerSpy()
+        let system = TVLivePlayerModel(request: .init(channel: repository.channels[0]), repository: repository, controller: controller)
+        #expect(!system.offersSubtitles, "without an answer the system keeps its own")
+        let model = TVLivePlayerModel(request: .init(channel: repository.channels[0]), repository: repository, controller: controller, subtitlesOn: false)
+        model.start()
+        #expect(model.offersSubtitles)
+        controller.calls = []
+        model.chooseSubtitles(.generated)
+        #expect(model.subtitles.on)
+        #expect(controller.calls == ["input"])
+        model.chooseSubtitles(.off)
+        #expect(!model.subtitles.on)
+        // Under Are you still watching? the pick waits for the answer.
+        controller.state.askStillWatching = true
+        model.chooseSubtitles(.best)
+        #expect(!model.subtitles.on)
+        model.dispose()
+    }
+
+    @Test func aSizePickedInTheTabIsSavedForThePerson() async throws {
+        FakeLatency.duration = .zero
+        let repository = FakeLiveTVRepository()
+        try await repository.refresh()
+        let preferences = FakePreferencesRepository()
+        let size = LiveSubtitleSizeModel(preferences: preferences) { ServerFeatures.Level.dialogueAndSubtitles }
+        let model = TVLivePlayerModel(request: .init(channel: repository.channels[0]), repository: repository, controller: TVLiveControllerSpy(),
+                                      subtitlesOn: true, subtitleSize: size)
+        model.start()
+        model.chooseSubtitleSize(.larger)
+        for _ in 0..<1000 where preferences.playback.subtitles.drawnSize != .larger { await Task.yield() }
+        #expect(preferences.playback.subtitles.drawnSize == .larger)
+        #expect(size.size == .larger)
+        model.dispose()
+    }
+
+    @Test func theLinesKnowWhileAnyOfThePanelsTabsIsUp() async throws {
+        let (model, _, _) = try await fixture()
+        #expect(!model.panelOpen)
+        model.panelShown("channels", true)
+        model.panelShown("subtitles", true)
+        model.panelShown("channels", false)
+        #expect(model.panelOpen, "moving from one tab to the next keeps it open")
+        model.panelShown("subtitles", false)
+        #expect(!model.panelOpen)
+        model.dispose()
+    }
 }

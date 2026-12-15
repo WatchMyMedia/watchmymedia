@@ -22,8 +22,10 @@ click; right click or keyboard activation opens the native menu. First launch
 opens setup once. All library and transcoding settings stay in the web app.
 
 Data and logs live in `%LOCALAPPDATA%\WatchMyMedia`, with `Logs\server.log` and
-one rotated `.1` file. Start at sign-in is optional, stored in this user's Run
-registry key. Quit closes the server's stdin, waits up to five seconds and then
+one rotated `.1` file. When the server starts is a choice of three, in the
+installer and in the menu: When I sign in (the default, this user's Run registry
+key), Only when I open WatchMyMedia, or Before anyone signs in, which runs it as a
+Windows service (below). Quit closes the server's stdin, waits up to five seconds and then
 kills its job if necessary. A tray crash closes the job and also ends the server
 and its descendants. The PC stays awake while the server reports playback.
 
@@ -54,6 +56,91 @@ real Windows 11 PC: menu, keyboard, DPI, theme and sign-in behaviour, installing
 updating between two signed releases and uninstalling, different-account UAC, network
 shares, and NVIDIA, Intel, AMD and hybrid GPUs. Until a GPU vendor passes, nothing
 claims hardware acceleration on Windows.
+
+## Before anyone signs in: the Windows service
+
+Choosing **Before anyone signs in**, in the installer or in the menu's **When the
+server starts**, runs the server as a Windows service, so it is up after a
+restart or an update even when nobody signs in. Windows asks for an administrator
+once. The service runs `watchmymedia-server.exe` as the virtual account
+`NT SERVICE\WatchMyMedia`, never SYSTEM, starts a little after Windows (delayed
+automatic start, so a NAS on the network is reachable by then), and Windows
+restarts it twice after a crash, a minute apart, then gives up until a day has
+passed; the menu then says when it failed. The PC's signed-in users may start and
+stop it without a prompt.
+
+Switching stops this user's server and moves its data (the database, pictures,
+seek thumbnails, downloaded subtitles and the saved port) to
+`%ProgramData%\WatchMyMedia`, readable only by the service's account, SYSTEM and
+Administrators; `Logs` there is readable by the PC's users and is what Show logs
+opens. Library files and recordings stay where they are. The switch copies, starts
+the service on the copy and removes this user's copy only once the service has
+answered; if any stage fails, everything goes back as it was and the server runs
+from this user's account again. It refuses when the service's folder already holds
+a server: two libraries are never merged. Choosing When I sign in or Only when I
+open WatchMyMedia from the service switches back the same way, into the account
+that switches back. Another Windows user of the PC who has a server of their own
+keeps it; there is one service per PC.
+
+Folders:
+
+- **Local folders** need access for the service's account. Switching gives it read
+  access to the libraries' folders on this PC, and read and write to recordings
+  folders. A folder the service can't read, a library's or one an admin is adding
+  in the web (for a quarter of an hour after its check), shows **Give access to
+  the … folder…** at the top of the menu and one notification, which grant it
+  after Windows asks; the web's folder check gives the same `icacls` command for an
+  administrator.
+- **Drive letters** mapped in someone's account aren't seen by a service. Switching
+  replaces each mapped letter the libraries use with the `\\computer\share` path it
+  stood for; a folder added later is typed by that path.
+- **Shares on a NAS or another PC** need a sign-in the NAS knows, since it doesn't
+  know the service's account. The web's Add a folder asks for one when the server
+  isn't let in, once per computer, and **Settings › Libraries › Network sign-ins**
+  lists and changes them. The server connects each share without a drive letter
+  before it scans, and again when the NAS restarts. The password is kept encrypted
+  for the service's account in `share-sign-ins`, never in the database, a backup, a
+  reply or a log.
+
+An update keeps the choice: it stops the service, replaces the files and starts it
+again. Uninstalling removes the service and keeps its data in
+`%ProgramData%\WatchMyMedia`, unless asked to delete it; a later install picks it
+up. When another app has the service's port, the service keeps running and waits;
+**Use another port** moves it to a free one, which it keeps.
+
+The elevated steps, which the installer and the tray run and CI drives:
+
+```powershell
+.\WatchMyMedia.exe -no-browser -service switch -from-desktop        # the installer's move
+.\WatchMyMedia.exe -no-browser -service prep -prep prep.json        # as the user, then:
+.\WatchMyMedia.exe -no-browser -service switch -prep prep.json -progress progress.json
+.\WatchMyMedia.exe -no-browser -service switch-back -to "$env:LOCALAPPDATA\WatchMyMedia"
+.\WatchMyMedia.exe -no-browser -service grant -path "D:\Movies|D:\TV" -write D:\Recordings
+.\WatchMyMedia.exe -no-browser -service install|start|stop|status|other-port|remove [-remove-data]
+```
+
+`windows/service-smoke.ps1` runs all of it on hosted Windows CI: the installer's
+`/SERVICE`, the move, a granted folder, a mapped letter, a share given to the
+account, a share only a NAS user may read with a wrong and a right password, a
+folder the service can't read, a crash, another app on its port, switching back and
+again, an update and uninstalling.
+
+Only real hardware can settle:
+
+- Hardware encoders from the service. It runs in session 0 under its own account,
+  where a graphics driver may not offer its encoder. When detection finds none
+  where the last detection, from before the switch, had one, the server logs a
+  warning and converts with the processor, and Settings › Transcoding says so. CI's
+  runners have no GPU; NVIDIA, Intel and AMD PCs are still to check.
+- A real NAS: its sign-in, a NAS that is off at startup or restarts, a NAS that
+  already has a connection from this PC as another user (Windows error 1219, which
+  the server answers by dropping its own connections to that NAS and trying once
+  more), and SMB signing or guest settings. CI's shares are on the runner itself.
+- A restart of a real PC with nobody signed in, Wi-Fi that connects only after
+  sign-in, and a standard account switching, which Windows asks for an
+  administrator's password.
+- The tray's dialogs, menus and notifications as Windows draws them: CI drives the
+  elevated steps, not the menus.
 
 ## Collect hardware test evidence
 

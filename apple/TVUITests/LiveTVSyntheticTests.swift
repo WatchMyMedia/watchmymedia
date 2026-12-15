@@ -114,6 +114,15 @@ final class LiveTVSyntheticTests: XCTestCase {
         current = try await fixture.waitForPlaying(channelID: first.id, excluding: [current.id])
         try await assertMovingVideo(app, name: "TV synthetic channel before Back")
 
+        // Subtitles, between Channels and Quality, from a fresh cover: the app's list, Off first.
+        XCTAssertTrue(openNativePanel("Subtitles", app: app), "The native Subtitles panel must be reachable.")
+        do {
+            shot(app, "TV native AVKit Subtitles")
+            XCTAssertTrue(app.buttons["live-subtitles-off"].waitForExistence(timeout: 5))
+            nativeResults.append("Native Subtitles: the app's list, with Off.")
+            closeNativePanels(app)
+        }
+
         // The transport bar has only Record. Without listings there is no guide
         // to keep the channel playing in, so Back closes it and frees the tuner.
         backToGuide(app)
@@ -300,36 +309,42 @@ final class LiveTVSyntheticTests: XCTestCase {
 
     @MainActor private func closeNativePanels(_ app: XCUIApplication) {
         for _ in 0..<2 {
-            let channels = app.staticTexts["live-panel-channels"]
-            let quality = app.staticTexts["live-panel-quality"]
-            guard channels.exists || quality.exists else { break }
+            let headings = Self.panels.map { app.staticTexts["live-panel-\($0.lowercased())"] }
+            guard headings.contains(where: \.exists) else { break }
             remote.press(.menu)
-            _ = channels.waitForNonExistence(timeout: 2)
-            _ = quality.waitForNonExistence(timeout: 2)
+            for heading in headings { _ = heading.waitForNonExistence(timeout: 2) }
         }
         XCTAssertTrue(livePlayer(app).exists, "Closing a native info panel keeps the live player open.")
     }
 
+    /// The app's tabs in AVKit's info panel, left to right.
+    private static let panels = ["Channels", "Subtitles", "Quality"]
+
     @MainActor private func openNativePanel(_ name: String, app: XCUIApplication) -> Bool {
         let heading = app.staticTexts["live-panel-\(name.lowercased())"]
         if heading.exists { return true }
-        let other = app.staticTexts["live-panel-\(name == "Channels" ? "quality" : "channels")"]
+        let want = Self.panels.firstIndex(of: name) ?? 0
+        let shown = { Self.panels.firstIndex { app.staticTexts["live-panel-\($0.lowercased())"].exists } }
+        let move = { (at: Int) in for _ in 0..<abs(want - at) { self.remote.press(want < at ? .left : .right) } }
         // AVKit's native tab labels render but are omitted from its accessibility
-        // tree. Down opens the info area; Up from its content returns to the tab
-        // row, where Channels is left of Quality. Assert our actual panel heading.
+        // tree. Down opens the info area with the tab row focused, where
+        // Channels, Subtitles and Quality sit in that order; Up from a tab's
+        // content returns to the row. Assert our actual panel heading.
         for _ in 0..<3 {
             remote.press(.down)
             if heading.waitForExistence(timeout: 1) { return true }
-            if other.exists {
-                remote.press(name == "Channels" ? .left : .right)
+            if let at = shown() {
+                move(at)
                 if heading.waitForExistence(timeout: 1) { return true }
-                remote.press(.up)
-                remote.press(name == "Channels" ? .left : .right)
-                remote.press(.down)
-                if heading.waitForExistence(timeout: 2) { return true }
+                if let at = shown() {
+                    remote.press(.up)
+                    move(at)
+                    remote.press(.down)
+                    if heading.waitForExistence(timeout: 2) { return true }
+                }
             }
         }
-        let visible = other.exists ? (name == "Channels" ? "Quality" : "Channels") : "transport"
+        let visible = shown().map { Self.panels[$0] } ?? "transport"
         shot(app, "TV native \(visible) while navigating to \(name)")
         accessibilityTree(app, "TV native \(name) accessibility")
         return false

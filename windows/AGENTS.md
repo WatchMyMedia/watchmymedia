@@ -16,7 +16,44 @@ This is a separate, pure-Go module. The server remains in `server/`.
 - `internal/platform/`: the Windows 11 25H2+ native-x64 desktop gate shared by
   normal tray startup and the installer's headless preflight. The portable server
   does not import it. Quit/uninstall cleanup must stay available.
-
+- `internal/service/` and the tray's `-service` flag: the server as a Windows
+  service under its own virtual account (`NT SERVICE\WatchMyMedia`), with data in
+  `%ProgramData%\WatchMyMedia`, offered by the installer and the menu's When the
+  server starts. The server's side is `server/cmd/server/service*.go` (its
+  account, the saved `service-port`, control 128 for another port, the drive map)
+  and `server/internal/shares` (NAS sign-ins). Rules:
+  - Never start a second server: with the service installed and no server data of
+    this user's own, the tray is only the service's controller
+    (`service.Watcher`); with data of its own, it runs that, as for another user
+    of the PC.
+  - What only the user's own account can see (its data folder, its libraries'
+    folders, its mapped drive letters) is read as that user (`service.Prepare`)
+    and handed to the elevated step in a file: an elevated process, or another
+    administrator's, sees neither the same mapped drives nor the same
+    `%LOCALAPPDATA%`. The installer does the same through the desktop's token
+    (`-from-desktop`).
+  - A switch puts everything back when a stage fails (`rollback`) and reports
+    its stages in a progress file the tray reads; keep both when adding a stage.
+  - The server keeps the Plex grants, AI keys and share sign-ins in folders only
+    its own account may open, so the elevated steps enable the backup, restore
+    and take-ownership privileges to copy and remove them (`forceRemoveAll`).
+    The account needs full control of its data folder, not modify: the server
+    sets those folders' permissions itself, and folders copied in by an
+    administrator aren't the account's (`plex: Access is denied.` at every
+    start, 2026-12-14).
+  - `serviceSDDL` lets the PC's signed-in users start and stop the service and
+    send it control 128, so the tray needs no prompt for those.
+  - A listen that succeeds doesn't mean the port is the server's: Windows let
+    the service bind `[::]:port` beside another program's listeners on that
+    port, and IPv4 clients reached the other program (CI, 2026-12-14). So a
+    service also reads Windows' listener table after it listens
+    (`portHeldByOther` in `server/cmd/server/service_windows.go`) and waits
+    for a port another process listens on, as for one its listen was refused;
+    control 128 is heard only while it waits.
+  - The task dialogs' `TASKDIALOGCONFIG` and `TASKDIALOG_BUTTON` are byte-packed
+    in Windows' headers: `dialog_windows.go` writes them by offset.
+  - `service-smoke.ps1` runs the whole feature on disposable hosted Windows
+    only. What only real hardware can settle is in the README.
 Commands from the repository root: `make windows-app`, `make windows-installer`,
 `make windows-test`.
 On Windows: `cd windows && go vet ./... && go test ./...`; after fetching the

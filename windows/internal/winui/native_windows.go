@@ -12,9 +12,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"unsafe"
 	"watchmymedia/windows/internal/server"
+	"watchmymedia/windows/internal/service"
 )
 
 var user32 = windows.NewLazySystemDLL("user32.dll")
@@ -80,18 +83,41 @@ type iconData struct {
 	GUID               windows.GUID
 	BalloonIcon        uintptr
 }
+
+// Backend is what the tray shows and controls: the controller that runs
+// this account's own server, or the watcher of the Windows service.
+type Backend interface {
+	Snapshot() server.Snapshot
+	Run(ctx context.Context)
+	Restart(newPort bool)
+	LogPath() string
+}
+
+// serviceBackend is the watcher's extra: the service starts and stops on
+// its own.
+type serviceBackend interface {
+	Backend
+	Stop()
+	Start()
+}
+
 type app struct {
 	updater    *updater
 	window     uintptr
 	icon       iconData
 	icons      [2]uintptr
-	controller *server.Controller
-	version    string
-	cancel     context.CancelFunc
-	done       chan struct{}
-	closing    bool
-	power      windows.Handle
-	taskbar    uint32
+	controller Backend
+	// switching: a switch to or from the service is under way, on its
+	// own thread. notified: unreadable folders already told about.
+	switching atomic.Bool
+	notified  map[string]bool
+	balloons  chan balloon
+	version   string
+	cancel    context.CancelFunc
+	done      chan struct{}
+	closing   bool
+	power     windows.Handle
+	taskbar   uint32
 }
 
 var active *app // only accessed on the pinned message-loop thread
@@ -133,7 +159,42 @@ func QuitExisting() error {
 	return waitForQuit()
 }
 
-func Run(c *server.Controller, version string) error {
+// relaunch: the tray closed to start again in the other mode, after a
+// switch. Only the message loop's thread sets and reads it.
+var relaunch atomic.Bool
+
+func setRelaunch() { relaunch.Store(true) }
+
+// Relaunch says the tray closed to start again, after a switch.
+func Relaunch() bool { return relaunch.Load() }
+
+// notify shows a notification from the icon.
+// It may be called from any thread.
+func (a *app) notify(title, text string) {
+	select {
+	case a.balloons <- balloon{title, text}:
+		postMessage.Call(a.window, notifyMessage, 0, 0)
+	default:
+	}
+}
+
+type balloon struct{ title, text string }
+
+const notifyMessage = 0x8005
+
+func (a *app) showBalloon(b *balloon) {
+	a.icon.Flags |= 0x10 // NIF_INFO
+	a.icon.Info, a.icon.Title = [256]uint16{}, [64]uint16{}
+	info, _ := windows.UTF16FromString(b.text)
+	title, _ := windows.UTF16FromString(b.title)
+	copy(a.icon.Info[:255], info)
+	copy(a.icon.Title[:63], title)
+	a.icon.InfoFlags = 1 // NIIF_INFO
+	notifyIcon.Call(1, uintptr(unsafe.Pointer(&a.icon)))
+	a.icon.Flags &^= 0x10
+}
+
+func Run(c Backend, version string) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	name, e := objectName("instance")
@@ -159,7 +220,7 @@ func Run(c *server.Controller, version string) error {
 	defer windows.CloseHandle(mutex)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	a := &app{controller: c, version: version, cancel: cancel, done: make(chan struct{})}
+	a := &app{controller: c, version: version, cancel: cancel, done: make(chan struct{}), notified: map[string]bool{}, balloons: make(chan balloon, 4)}
 	active = a
 	defer func() { active = nil }()
 	var instance windows.Handle
@@ -259,14 +320,29 @@ func windowProc(hwnd uintptr, message uint32, w, l uintptr) uintptr {
 			a.menu()
 		case 0x400, 0x401:
 			a.open("")
+		case 0x405: // NIN_BALLOONUSERCLICK
+			if s := a.controller.Snapshot(); s.Service && len(s.Status.UnreadableFolders) > 0 {
+				go a.giveAccess(s.Status.UnreadableFolders)
+			}
 		}
 		return 0
+	case notifyMessage:
+		for {
+			select {
+			case b := <-a.balloons:
+				a.showBalloon(&b)
+			default:
+				return 0
+			}
+		}
 	case 0x8003:
 		a.open("")
 		return 0
 	case 0x113:
 		a.refreshIcon(1)
-		a.sleep(a.controller.Snapshot().Playing())
+		s := a.snapshot()
+		a.sleep(s.Playing() && !s.Service)
+		a.tellUnreadable(s)
 		return 0
 	case 0x1a:
 		a.refreshIcon(1)
@@ -300,6 +376,33 @@ func (a *app) beginClose() {
 	a.cancel()
 	go func() { <-a.done; postMessage.Call(a.window, 0x8004, 0, 0) }()
 }
+
+// snapshot is the backend's, saying "switching" while a switch runs.
+func (a *app) snapshot() server.Snapshot {
+	s := a.controller.Snapshot()
+	if a.switching.Load() && s.State != "running" {
+		s.State = "switching"
+	}
+	return s
+}
+
+// tellUnreadable notifies once of each library folder the service can't
+// read; selecting the notification gives it access.
+func (a *app) tellUnreadable(s server.Snapshot) {
+	if !s.Service {
+		return
+	}
+	for _, f := range s.Status.UnreadableFolders {
+		if a.notified[f.Path] {
+			continue
+		}
+		a.notified[f.Path] = true
+		a.showBalloon(&balloon{"WatchMyMedia can't read a library folder",
+			f.Path + "\nSelect this to give the WatchMyMedia service access."})
+		return
+	}
+}
+
 func (a *app) open(path string) {
 	if s := a.controller.Snapshot(); s.State == "running" {
 		go OpenURL(server.URL(s.Port, path))
@@ -316,7 +419,7 @@ func (a *app) refreshIcon(action uintptr) bool {
 	}
 	a.icon.Icon = a.icons[index]
 	a.icon.Tip = [128]uint16{}
-	tip, _ := windows.UTF16FromString("WatchMyMedia · " + a.controller.Snapshot().Label())
+	tip, _ := windows.UTF16FromString("WatchMyMedia · " + a.snapshot().Label())
 	if len(tip) > 128 {
 		tip = append(tip[:127], 0)
 	}
@@ -330,6 +433,26 @@ func (a *app) refreshIcon(action uintptr) bool {
 	}
 	return true
 }
+
+// Menu items.
+const (
+	itemOpen = iota + 1
+	itemSetup
+	itemActivity
+	_
+	itemLogs
+	itemRestart
+	itemUpdates
+	itemOtherPort
+	itemClose
+	itemStop
+	itemStart
+	itemAccess
+	itemWhenOpened = 20
+	itemAtSignIn   = 21
+	itemAsService  = 22
+)
+
 func (a *app) menu() {
 	m := call(createMenu)
 	if m == 0 {
@@ -340,21 +463,31 @@ func (a *app) menu() {
 		appendMenu.Call(m, flags, id, uintptr(unsafe.Pointer(u16(text))))
 	}
 	sep := func() { add(0, "", 0x800) }
-	s := a.controller.Snapshot()
+	s := a.snapshot()
+	svc, _ := a.controller.(serviceBackend)
 	add(0, "WatchMyMedia · "+a.version, 2)
 	add(0, s.Label(), 2)
+	switch {
+	case s.Service && s.State == "stopped":
+		add(0, "It starts again with Windows", 2)
+	case s.Service && s.State == "failed" && s.Error == "":
+		add(0, "Windows stopped restarting it", 2)
+	}
 	sep()
 	if s.State == "conflict" {
-		add(8, "Use another port", 0)
-	} else {
+		add(itemOtherPort, "Use another port", 0)
+	} else if !(s.Service && s.State == "failed") {
+		if label := service.AccessLabel(folderPaths(s.Status.UnreadableFolders)); s.Service && label != "" {
+			add(itemAccess, label, 0)
+		}
 		if s.Status.SetupRequired || s.Status.SetupIncomplete {
-			add(2, "Finish setup…", 0)
+			add(itemSetup, "Finish setup…", 0)
 		}
 		flags := uintptr(0)
 		if s.State != "running" {
 			flags = 2
 		}
-		add(1, "Open WatchMyMedia", flags)
+		add(itemOpen, "Open WatchMyMedia", flags)
 		if s.State == "running" {
 			sep()
 			if len(s.Status.Plays) == 0 && len(s.Status.Sessions) == 0 {
@@ -372,58 +505,190 @@ func (a *app) menu() {
 					add(0, menuText("Streaming · "+p.Encoder), 2)
 				}
 			}
-			add(3, "Open Activity", 0)
+			add(itemActivity, "Open Activity", 0)
 		}
 	}
 	sep()
-	checked := uintptr(0)
-	if loginEnabled() {
-		checked = 8
+	if s.State != "conflict" && !(s.Service && s.State == "failed") {
+		a.startsMenu(m, s.Service)
 	}
-	add(4, "Start at sign-in", checked)
-	add(5, "Show logs", 0)
-	add(6, "Restart server", 0)
+	add(itemLogs, "Show logs", 0)
+	switch {
+	case svc != nil && s.State == "stopped":
+		add(itemStart, "Start server", 0)
+	case svc != nil && (s.State == "running" || s.State == "starting"):
+		add(itemRestart, "Restart server", 0)
+		add(itemStop, "Stop server", 0)
+	case a.switching.Load():
+	default:
+		add(itemRestart, "Restart server", 0)
+	}
 	if s.State == "running" {
-		add(7, "Check for updates…", 0)
+		add(itemUpdates, "Check for updates…", 0)
 	}
 	sep()
-	add(9, "Quit WatchMyMedia", 0)
+	if s.Service {
+		add(itemClose, "Close icon · server keeps running", 0)
+	} else {
+		add(itemClose, "Quit WatchMyMedia", 0)
+	}
 	var p point
 	getCursor.Call(uintptr(unsafe.Pointer(&p)))
 	setForeground.Call(a.window)
 	id := call(trackMenu, m, 0x100|2, uintptr(p.X), uintptr(p.Y), 0, a.window, 0)
 	postMessage.Call(a.window, 0, 0, 0)
 	switch id {
-	case 1:
+	case itemOpen:
 		a.open("")
-	case 2:
+	case itemSetup:
 		a.open("setup")
-	case 3:
+	case itemActivity:
 		a.open("activity")
-	case 4:
-		if e := setLogin(!loginEnabled()); e != nil {
+	case itemAccess:
+		go a.giveAccess(s.Status.UnreadableFolders)
+	case itemWhenOpened, itemAtSignIn:
+		if s.Service {
+			go a.switchBack(id == itemAtSignIn)
+		} else if e := setLogin(id == itemAtSignIn); e != nil {
 			Error(e)
 		}
-	case 5:
+	case itemAsService:
+		if !s.Service {
+			go a.switchToService()
+		}
+	case itemLogs:
+		if s.Service {
+			openFolder(filepath.Dir(a.controller.LogPath()))
+			break
+		}
 		exe, _ := windows.GetSystemDirectory()
 		e := windows.ShellExecute(0, u16("open"), u16(filepath.Join(exe, "explorer.exe")), u16(`/select,"`+a.controller.LogPath()+`"`), nil, 1)
 		if e != nil {
 			Error(e)
 		}
-	case 6:
-		a.controller.Restart(false)
-	case 7:
+	case itemRestart:
+		if svc != nil && s.State == "failed" {
+			svc.Start()
+		} else {
+			a.controller.Restart(false)
+		}
+	case itemStop:
+		if svc != nil {
+			svc.Stop()
+		}
+	case itemStart:
+		if svc != nil {
+			svc.Start()
+		}
+	case itemUpdates:
 		if a.updater != nil {
 			a.updater.check()
 		} else {
 			a.open("settings")
 		}
-	case 8:
+	case itemOtherPort:
 		a.controller.Restart(true)
-	case 9:
+	case itemClose:
 		a.beginClose()
 	}
 }
+
+// startsMenu is "When the server starts", the same three choices as the
+// installer's: the first two change only this account's Run key, the third
+// switches to the service and has Windows' shield beside it.
+func (a *app) startsMenu(m uintptr, asService bool) {
+	sub := call(createMenu)
+	if sub == 0 {
+		return
+	}
+	flags := uintptr(0)
+	if a.switching.Load() {
+		flags = 2
+	}
+	for _, item := range []struct {
+		id   uintptr
+		text string
+	}{{itemWhenOpened, "When I open WatchMyMedia"}, {itemAtSignIn, "When I sign in"}, {itemAsService, "Before anyone signs in"}} {
+		appendMenu.Call(sub, flags, item.id, uintptr(unsafe.Pointer(u16(item.text))))
+	}
+	if bmp := shieldBitmap(); bmp != 0 {
+		info := menuItemInfo{mask: 0x80, bitmap: bmp} // MIIM_BITMAP
+		info.size = uint32(unsafe.Sizeof(info))
+		setMenuItemInfo.Call(sub, itemAsService, 0, uintptr(unsafe.Pointer(&info)))
+	}
+	checked := uintptr(itemWhenOpened)
+	switch {
+	case asService:
+		checked = itemAsService
+	case loginEnabled():
+		checked = itemAtSignIn
+	}
+	checkMenuRadioItem.Call(sub, itemWhenOpened, itemAsService, checked, 0)
+	appendMenu.Call(m, 0x10, sub, uintptr(unsafe.Pointer(u16("When the server starts")))) // MF_POPUP
+}
+
+func folderPaths(folders []server.Folder) []string {
+	out := make([]string, 0, len(folders))
+	for _, f := range folders {
+		out = append(out, f.Path)
+	}
+	return out
+}
+
+type menuItemInfo struct {
+	size, mask, kind, state, id      uint32
+	subMenu, checked, unchecked, tag uintptr
+	text                             *uint16
+	textLen                          uint32
+	bitmap                           uintptr
+}
+
+var setMenuItemInfo = user32.NewProc("SetMenuItemInfoW")
+var checkMenuRadioItem = user32.NewProc("CheckMenuRadioItem")
+
+// shieldBitmap is Windows' shield, drawn once into a bitmap with alpha for
+// the menu.
+var shieldBitmap = sync.OnceValue(func() uintptr {
+	type stockIcon struct {
+		size        uint32
+		icon        uintptr
+		systemImage int32
+		index       int32
+		path        [260]uint16
+	}
+	si := stockIcon{}
+	si.size = uint32(unsafe.Sizeof(si))
+	if r, _, _ := shell32.NewProc("SHGetStockIconInfo").Call(77, 0x100|0x1, uintptr(unsafe.Pointer(&si))); r != 0 || si.icon == 0 {
+		return 0
+	}
+	defer destroyIcon.Call(si.icon)
+	gdi32 := windows.NewLazySystemDLL("gdi32.dll")
+	cx := call(user32.NewProc("GetSystemMetrics"), 49) // SM_CXSMICON
+	dc := call(gdi32.NewProc("CreateCompatibleDC"), 0)
+	if dc == 0 {
+		return 0
+	}
+	defer gdi32.NewProc("DeleteDC").Call(dc)
+	type header struct {
+		size                 uint32
+		width, height        int32
+		planes, bits         uint16
+		compression, image   uint32
+		xPerMeter, yPerMeter int32
+		used, important      uint32
+	}
+	h := header{size: 40, width: int32(cx), height: -int32(cx), planes: 1, bits: 32}
+	var bits uintptr
+	bmp := call(gdi32.NewProc("CreateDIBSection"), dc, uintptr(unsafe.Pointer(&h)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
+	if bmp == 0 {
+		return 0
+	}
+	old := call(gdi32.NewProc("SelectObject"), dc, bmp)
+	user32.NewProc("DrawIconEx").Call(dc, 0, 0, si.icon, cx, cx, 0, 0, 3) // DI_NORMAL
+	gdi32.NewProc("SelectObject").Call(dc, old)
+	return bmp
+})
+
 func menuText(s string) string {
 	s = strings.ReplaceAll(strings.ReplaceAll(s, "&", "&&"), "\t", " ")
 	r := []rune(s)

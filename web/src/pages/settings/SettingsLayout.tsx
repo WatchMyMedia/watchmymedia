@@ -5,6 +5,7 @@ import { healthQuery, librariesQuery, serverQuery } from '../../api/queries'
 import { settingsQuery } from '../../api/settings'
 import { requestOptionsQuery } from '../../api/requests'
 import { myPlexSendingQuery } from '../../api/plexSending'
+import { shareSignInsQuery } from '../../api/shareSignIns'
 import { useEventState } from '../../api/events'
 import { useAuth } from '../../authContext'
 import { useGuideExtras } from '../../components/liveTV/useGuideExtras'
@@ -75,11 +76,14 @@ function SettingsWithTabs({ path, query, onQuery }: { path: string; query: strin
   const sending = !!mySending.data?.available
   // AI features are on for the server: the person's status is there (API level 44).
   const ai = !!auth.user?.ai
+  // The server runs as a Windows service: Libraries lists its network sign-ins.
+  const signIns = useQuery({ ...shareSignInsQuery, enabled: admin })
+  const service = !!signIns.data?.service
   // Even when WatchMyMedia is closed, on Notifications (API level 45).
   const push = canWebPush(server.data?.apiLevel)
   const holds = useCallback(
-    (c: SettingsCondition) => ({ admin, follows, requests: canRequest, reminders, sound, passkeys, sending, ai, push })[c],
-    [admin, follows, canRequest, reminders, sound, passkeys, sending, ai, push],
+    (c: SettingsCondition) => ({ admin, follows, requests: canRequest, reminders, sound, passkeys, sending, ai, push, service })[c],
+    [admin, follows, canRequest, reminders, sound, passkeys, sending, ai, push, service],
   )
   const aiSeen = useAITabsSeen(page?.tab)
 

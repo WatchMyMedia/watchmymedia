@@ -8,9 +8,10 @@ import WMMModel
 import WMMUI
 
 /// The live player: the system's transport bar at the live edge with
-/// Record as its button, Channels and Quality as its tabs, and a banner
-/// after every channel change saying it is live, what is on, how long is
-/// left and what is next. Nothing about the stream is on the picture.
+/// Record as its button, Channels, Subtitles and Quality as its tabs, and a
+/// banner after every channel change saying it is live, what is on, how
+/// long is left and what is next, and what the subtitles show when that
+/// changed. Nothing about the stream is on the picture.
 /// Channels leads with Last channel, Go to channel and Guide; the channel
 /// and Page keys open it on the channel after or before, and tune nothing.
 /// The guide opens over the picture, which keeps playing. Back closes one
@@ -22,6 +23,7 @@ struct LivePlayerScreen: View {
     let request: LivePlayRequest
     @Environment(LiveWatch.self) private var watch
     @Environment(LiveRecordingsStore.self) private var recordings
+    @Environment(AppServices.self) private var services
     @Environment(\.scenePhase) private var scenePhase
     @State private var model: TVLivePlayerModel?
 
@@ -37,7 +39,8 @@ struct LivePlayerScreen: View {
         .onChange(of: watch.model.map(ObjectIdentifier.init), initial: true) { _, _ in
             guard let live = watch.model, model?.live !== live else { return }
             model?.dispose()
-            let model = TVLivePlayerModel(live: live, recordings: recordings)
+            let size = LiveSubtitleSizeModel(preferences: services.preferences) { [weak services] in services?.servers.current?.server.apiLevel }
+            let model = TVLivePlayerModel(live: live, recordings: recordings, subtitleSize: size)
             self.model = model
             TVLiveWatching.shared.watched(live.state.channel ?? request.channel)
             #if DEBUG
@@ -77,6 +80,16 @@ enum TVLiveLaunchArguments {
         if args.contains("-liveTakenOver") { fake.showStopped(reason: "recording") }
         if args.contains("-liveAutoLow") { fake.setAutomaticStep(.p480) }
         if args.contains("-liveGuide") { model.guideOpen = true }
+        // Changes of channel, one every 10 s (`-liveChangeTo 7.1,14.1`), for the subtitles' line after each.
+        if let at = args.firstIndex(of: "-liveChangeTo"), args.indices.contains(at + 1) {
+            let numbers = args[at + 1].split(separator: ",").map(String.init)
+            Task {
+                for number in numbers {
+                    try? await Task.sleep(for: .seconds(10))
+                    if let channel = model.channels.first(where: { $0.number == number }) { model.switchChannel(channel) }
+                }
+            }
+        }
         // A change held while it tunes, and one that fails: to the channel after.
         let changing = args.contains("-liveChanging"), failing = args.contains("-liveFailedChange")
         guard changing || failing else { return }
@@ -91,8 +104,20 @@ enum TVLiveLaunchArguments {
 }
 #endif
 
-private enum LivePanel: String, CaseIterable { case channels, quality
-    var title: String { self == .channels ? "Channels" : "Quality" }
+/// The info panel's tabs, in order: Subtitles only where the app draws them.
+private enum LivePanel: String, CaseIterable { case channels, subtitles, quality
+    var title: String {
+        switch self {
+        case .channels: "Channels"
+        case .subtitles: LiveSubtitles.title
+        case .quality: "Quality"
+        }
+    }
+
+    @MainActor static func shown(_ model: TVLivePlayerModel) -> [LivePanel] {
+        let subtitles = model.offersSubtitles
+        return allCases.filter { $0 != .subtitles || subtitles }
+    }
 }
 
 private struct TVLivePlayerContent: View {
@@ -197,6 +222,9 @@ private struct TVLivePlayerContent: View {
                     .padding(.horizontal, TVLayout.gutter)
                     .padding(.bottom, TVLayout.safeBottom)
                     .frame(maxHeight: .infinity, alignment: .bottom)
+                    // The subtitle lines move above it, as above AVKit's.
+                    .onAppear { model.panelShown("stand-in", true) }
+                    .onDisappear { model.panelShown("stand-in", false) }
             }
             // Like the reminder banner it never takes focus: Don't record it is first in Channels.
             if let takeover = model.state.takeover, model.overlay == nil {
@@ -302,30 +330,45 @@ private struct TVLivePlayerContent: View {
     }
 }
 
-/// Over the picture: the banner for five seconds after a channel change,
-/// and with the transport bar; while a change tunes, the old picture dimmed
-/// with what it still is, the new channel's banner and Back's Stay; a
-/// spinner while tuning; Automatic's note when it changes quality.
+/// Over the picture: the banner for five seconds after a channel change
+/// (six when it says what the subtitles show now), and with the transport
+/// bar; while a change tunes, the old picture dimmed with what it still is,
+/// the new channel's banner and Back's Stay; a spinner while tuning;
+/// Automatic's note when it changes quality; and the subtitle lines, at the
+/// person's size, above the banner or the panel while either is up.
 private struct LiveVideoOverlay: View {
     let model: TVLivePlayerModel
     let standIn: Bool
     @State private var banner = true
+    /// The banner's words, from their foot to their top.
+    @State private var bannerHeight: CGFloat = 0
 
     var body: some View {
         let state = model.state
         let changing = state.changingFrom != nil
+        let note = model.subtitles.note
+        let bannerUp = banner || changing || model.transportBarVisible || standIn || state.status == .paused || note != nil
         ZStack {
             if standIn {
                 Artwork(url: nil, seed: state.channel?.name ?? "Live TV", maxPixel: 1920)
                     .overlay(.black.opacity(0.45))
             }
             if changing { Color.black.opacity(0.4) }
-            if banner || changing || model.transportBarVisible || standIn || state.status == .paused {
+            if bannerUp {
                 TimelineView(.periodic(from: .now, by: 30)) { context in
                     TVLiveBanner(channel: model.listedChannel ?? state.channel, now: context.date, state: state, barUp: model.transportBarVisible,
-                                 hint: changing ? state.changingFrom.map { "Back · Stay on \($0.number) \($0.name)" } : model.transportBarVisible ? nil : "Swipe down · Channels and Guide")
+                                 hint: changing ? state.changingFrom.map { "Back · Stay on \($0.number) \($0.name)" } : model.transportBarVisible ? nil : "Swipe down · Channels and Guide",
+                                 subtitleNote: changing ? nil : note, height: $bannerHeight)
                 }
                 .transition(.opacity)
+            }
+            let lines = model.subtitles.lines
+            if !lines.isEmpty {
+                SubtitleCuesView(cues: [SubtitleCue(startMs: 0, endMs: 0, text: lines.joined(separator: "\n"))],
+                                 bottomPadding: cueBottom(bannerUp: bannerUp), sidePadding: 160, baseSize: 46,
+                                 size: model.subtitleSize?.size ?? .normal)
+                    .accessibilityLabel(model.subtitles.linesLabel)
+                    .accessibilityIdentifier("live-subtitle-lines")
             }
             if let still = state.stillShowing {
                 Text(still).font(.tv(.caption1, .semibold))
@@ -347,7 +390,7 @@ private struct LiveVideoOverlay: View {
             }
         }
         .foregroundStyle(Palette.text)
-        .animation(.easeOut(duration: 0.25), value: banner)
+        .animation(.easeOut(duration: 0.25), value: bannerUp)
         .task(id: model.listings) { if model.listings { await model.live.followSchedule() } }
         .task(id: state.channel?.id) {
             banner = true
@@ -356,11 +399,20 @@ private struct LiveVideoOverlay: View {
         }
         .allowsHitTesting(false)
     }
+
+    /// The subtitle lines' foot: above the info panel while it is open, above
+    /// the banner's words while they show, else near the foot of the picture.
+    private func cueBottom(bannerUp: Bool) -> CGFloat {
+        if model.panelOpen { return 540 }
+        guard bannerUp, bannerHeight > 0 else { return 80 }
+        return (model.transportBarVisible ? TVLiveBanner.barBottom : TVLayout.safeBottom) + bannerHeight + 24
+    }
 }
 
 /// The banner at the foot of the picture: live (or behind, or paused) and the
 /// channel, the programme, its episode, then how long is left in gold, its
-/// times and what is next. Above the transport bar while the bar is up.
+/// times and what is next, and after a change of channel what the subtitles
+/// show now. Above the transport bar while the bar is up.
 private struct TVLiveBanner: View {
     let channel: LiveChannel?
     let now: Date
@@ -368,6 +420,10 @@ private struct TVLiveBanner: View {
     let barUp: Bool
     /// What the remote does from here: Swipe down for Channels and Guide, or Back's Stay during a change.
     var hint: String?
+    /// What the subtitles show on this channel, when that changed with it.
+    var subtitleNote: LiveSubtitleNote?
+    /// The words' height, for the subtitle lines above them.
+    @Binding var height: CGFloat
 
     var body: some View {
         let programme = channel?.programme(at: now)
@@ -390,20 +446,33 @@ private struct TVLiveBanner: View {
                 Text("Paused · \(liveTunerReleasesIn(seconds: state.pauseRemainingSeconds))")
                     .font(.tv(.body, .semibold)).foregroundStyle(Palette.gold)
             }
+            if let subtitleNote {
+                // Gold while something shows, grey while nothing does.
+                Text("\(Image(symbol: .subtitles)) \(subtitleNote.text)")
+                    .font(.tv(.caption1, .semibold))
+                    .foregroundStyle(subtitleNote.showing ? Palette.gold : Palette.textSecondary)
+                    .lineLimit(1)
+                    .accessibilityLabel(subtitleNote.text)
+                    .accessibilityIdentifier("live-subtitle-note")
+            }
             if let hint {
                 Text(hint).font(.tv(.caption2)).foregroundStyle(Palette.muted).padding(.top, 4)
                     .accessibilityIdentifier("live-banner-hint")
             }
         }
         .frame(maxWidth: 1200, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .padding(.horizontal, TVLayout.gutter)
-        .padding(.bottom, barUp ? 300 : TVLayout.safeBottom)
+        .padding(.bottom, barUp ? Self.barBottom : TVLayout.safeBottom)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
         .background(LinearGradient(stops: [.init(color: .black.opacity(0.55), location: 0), .init(color: .clear, location: 0.22),
                                            .init(color: .clear, location: 0.46), .init(color: .black.opacity(0.88), location: 1)],
                                    startPoint: .top, endPoint: .bottom))
         .accessibilityElement(children: .contain)
     }
+
+    /// Where the words end above the transport bar.
+    static let barBottom: CGFloat = 300
 
     /// "Live", "Behind live", "Paused" or "Tuning".
     private var status: String {
@@ -420,7 +489,9 @@ private struct TVLiveBanner: View {
 /// transport, but seeking and file skips are off; Record is its transport
 /// bar's button and Go live its contextual action, Page Up and Page Down
 /// open Channels on the channel after or before, the 123 key opens Go to
-/// channel, Channels and Quality are its tabs, and picture in picture stays on.
+/// channel, Channels, Subtitles and Quality are its tabs, and picture in
+/// picture stays on. The system's own subtitle menu stays hidden
+/// (``SystemPlayer``): the app draws the subtitles and lists them itself.
 private extension SystemPlayerBehavior where Action == TVLivePlayerAction {
     @MainActor static func live(_ model: TVLivePlayerModel, extras: LiveExtrasStore, recordings: LiveRecordingsStore) -> Self {
         Self(
@@ -430,7 +501,7 @@ private extension SystemPlayerBehavior where Action == TVLivePlayerAction {
                 changed: { model.pictureInPictureChanged(active: $0, appActive: $1) },
                 canRestore: { model.controller.player?.currentItem != nil }
             ),
-            infoTabs: { LivePanel.allCases.map { LiveOptionsController(model: model, panel: $0, extras: extras, recordings: recordings) } },
+            infoTabs: { LivePanel.shown(model).map { LiveOptionsController(model: model, panel: $0, extras: extras, recordings: recordings) } },
             uiAction: { item in
                 let result = UIAction(title: item.title, image: UIImage(systemName: item.systemImage), identifier: .init("media.watchmy.live.\(item.kind.rawValue)")) { [weak model] _ in
                     model?.perform(item.kind)
@@ -463,23 +534,40 @@ private extension SystemPlayerBehavior where Action == TVLivePlayerAction {
 }
 
 private final class LiveOptionsController: UIHostingController<LiveOptions> {
+    private weak var model: TVLivePlayerModel?
+    private let panel: LivePanel
+
     init(model: TVLivePlayerModel, panel: LivePanel, extras: LiveExtrasStore, recordings: LiveRecordingsStore) {
+        self.model = model
+        self.panel = panel
         super.init(rootView: LiveOptions(model: model, panel: panel, extras: extras, recordings: recordings))
         title = panel.title
         preferredContentSize = CGSize(width: 1920, height: LiveOptions.height)
         view.backgroundColor = .clear
     }
+
+    // The subtitle lines move above the panel while one of its tabs is up.
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        model?.panelShown(panel.rawValue, true)
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        model?.panelShown(panel.rawValue, false)
+    }
     @available(*, unavailable)
     @MainActor required dynamic init?(coder: NSCoder) { fatalError("not used") }
 }
 
-/// The Channels and Quality tabs. Channels has three tiles in a column at
-/// its left, Last channel, Go to channel and Guide, then a card for each
-/// channel. It opens on Last channel when there is one (so Down then a
-/// click goes back to the channel before), else on the channel being
+/// The Channels, Subtitles and Quality tabs. Channels has three tiles in a
+/// column at its left, Last channel, Go to channel and Guide, then a card
+/// for each channel. It opens on Last channel when there is one (so Down
+/// then a click goes back to the channel before), else on the channel being
 /// watched, or on the channel a channel or Page key asked for. Moving focus
 /// tunes nothing. Don't record it comes first while a recording is about to
 /// take the tuner, and a reminder due now comes first among the channels.
+/// Subtitles is the list beside Subtitle size and why a kind is missing.
 private struct LiveOptions: View {
     let model: TVLivePlayerModel
     let panel: LivePanel
@@ -505,6 +593,7 @@ private struct LiveOptions: View {
     }
 
     private var initialFocus: String? {
+        if panel == .subtitles { return LiveSubtitles.openingRow(model.subtitles.rows).map { "subtitles-\($0.id)" } }
         guard panel == .channels else { return model.state.quality.rawValue }
         if model.cancellableTakeover != nil { return "takeover" }
         if let asked = model.channelsAsked { return asked.channelID }
@@ -519,12 +608,15 @@ private struct LiveOptions: View {
             if panel == .channels, let takeover = model.cancellableTakeover {
                 takeoverRow(takeover)
             }
-            if panel == .channels {
+            switch panel {
+            case .channels:
                 // Asked again as time passes and when the banner comes, so a reminder that comes due moves first.
                 TimelineView(.periodic(from: .now, by: 15)) { context in
                     channelCards(extras.banner == nil ? due : due, now: context.date)
                 }
-            } else {
+            case .subtitles:
+                LiveSubtitlesTab(model: model, focus: $focus)
+            case .quality:
                 quality
             }
             Spacer(minLength: 0)
@@ -655,6 +747,74 @@ private struct LiveOptions: View {
                 }
             }
         }
+    }
+}
+
+/// The Subtitles tab: Off, the broadcast's captions and English (Generated),
+/// each only where the channel has it, the one showing ticked in gold.
+/// Picking one changes it at once and the panel stays. It opens on the
+/// ticked row, or with Off ticked on the row after, so one click turns them
+/// on. Beside the list, Subtitle size while something shows, and why a kind
+/// is missing on this channel.
+private struct LiveSubtitlesTab: View {
+    let model: TVLivePlayerModel
+    var focus: FocusState<String?>.Binding
+
+    /// The list's width, the size and the words taking the rest.
+    static let listWidth: CGFloat = 760
+
+    var body: some View {
+        let subtitles = model.subtitles
+        HStack(alignment: .top, spacing: 40) {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(subtitles.rows) { row in
+                    Button { model.chooseSubtitles(row.choice) } label: { MenuRow(label: OptionLabel(row.label, detail: row.detail)) }
+                        .buttonStyle(MenuItemStyle(ticked: row.chosen))
+                        .focused(focus, equals: "subtitles-\(row.id)")
+                        .accessibilityIdentifier("live-subtitles-\(row.id)")
+                }
+            }
+            .frame(width: Self.listWidth)
+            .padding(.vertical, 12)
+            .focusSection()
+            side(subtitles)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func side(_ subtitles: LiveSubtitlesModel) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if subtitles.showing, let size = model.subtitleSize, size.offered {
+                TVGroupLabel(SubtitleSizeWords.title)
+                HStack(spacing: 12) {
+                    ForEach(SubtitleSize.allCases, id: \.self) { option in
+                        let chosen = option == size.size
+                        Button(option.label) { model.chooseSubtitleSize(option) }
+                            .buttonStyle(TVChipStyle(selected: chosen))
+                            .focused(focus, equals: "size-\(option.rawValue)")
+                            .accessibilityAddTraits(chosen ? .isSelected : [])
+                            .accessibilityIdentifier("live-subtitle-size-\(option.rawValue)")
+                    }
+                }
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .focusSection()
+            }
+            if let failure = model.subtitleSize?.failure, subtitles.showing {
+                Text(failure)
+                    .font(.tv(.caption1)).foregroundStyle(Palette.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("live-subtitles-why")
+            } else if !subtitles.footnote.isEmpty {
+                Text(subtitles.footnote.joined(separator: " "))
+                    .font(.tv(.caption1)).foregroundStyle(Palette.textSecondary).lineSpacing(8)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("live-subtitles-why")
+            }
+        }
+        .padding(.top, 18)
+        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 }
 

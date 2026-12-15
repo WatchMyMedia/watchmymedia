@@ -8,6 +8,8 @@ import { Button, Field, Message, fieldInput } from '../../../components/settings
 import { folderResult, videoCount, type FolderResult } from '../../../lib/librariesSettings'
 import { packageFolderAccess } from '../../../lib/packageInstall'
 import { libraryPathExample } from '../../../lib/transcoder'
+import { SERVICE_MISSING, foundSignIn, serviceFolderNotice, type FolderNotice } from '../../../lib/windowsService'
+import { ShareSignInForm } from './ShareSignIn'
 import type { LibraryType } from '../../../lib/setupRules'
 import type { components } from '../../../api/schema'
 
@@ -86,6 +88,10 @@ export function FolderField({ type, path, onPath, folder, label = 'Server folder
  * the folder above one show's folder; `onChooseTV` goes back to Type.
  * `install` is ServerInfo.install: a package install's server runs as its
  * own user, so a folder it can't read gets that user's name and a command.
+ * A server that runs as a Windows service says so in the check itself
+ * (its account, a drive letter it can't see, a share and why it couldn't be
+ * read), and gets its own words; a share that needs a user gets the
+ * sign-in's fields, and the check runs again once the sign-in is kept.
  * `found` is added when the folder has files: what joining a library that
  * is there already does with them.
  */
@@ -101,12 +107,14 @@ export function FolderResultMessage({ type, check, platform, install, onRecheck,
   editing?: boolean
   found?: string
 }) {
+  const service = serviceFolderNotice(check)
+  if (service) return <ServiceFolderMessage notice={service} path={check.path} onRecheck={onRecheck} />
   const r: FolderResult = folderResult(type, check)
   const path = check.path
   if (r.kind === 'missing') {
     return (
       <Message tone="err" title={`${path} wasn’t found on the server`}>
-        Check the spelling, or use Browse to pick it. In Docker, the folder has to be mounted into the container first.
+        {check.account ? SERVICE_MISSING : 'Check the spelling, or use Browse to pick it. In Docker, the folder has to be mounted into the container first.'}
       </Message>
     )
   }
@@ -158,9 +166,44 @@ export function FolderResultMessage({ type, check, platform, install, onRecheck,
       </Message>
     )
   }
+  const signIn = foundSignIn(check)
   return (
     <Message tone="ok" title={`Found ${videoCount(r.count, r.truncated)}`}>
-      {editing ? 'The folder can be read.' : `The folder can be read and looks like a ${type === 'tv' ? 'TV Shows' : 'Movies'} folder.`}{found ? ` ${found}` : ''}
+      {editing ? 'The folder can be read.' : `The folder can be read and looks like a ${type === 'tv' ? 'TV Shows' : 'Movies'} folder.`}{signIn ? ` ${signIn}` : ''}{found ? ` ${found}` : ''}
     </Message>
+  )
+}
+
+/**
+ * The check on a server that runs as a Windows service, where it has words
+ * of its own: a drive letter it can't see, a share that needs a user (with
+ * the sign-in's fields) or couldn't be reached, or a folder on the PC its
+ * account isn't allowed to read, with the command that lets it in.
+ */
+function ServiceFolderMessage({ notice, path, onRecheck }: { notice: FolderNotice; path: string; onRecheck: () => void }) {
+  const recheck = notice.recheck ? <Button small onClick={onRecheck}>Check again</Button> : undefined
+  return (
+    <>
+      <Message tone="err" title={notice.title} actions={recheck}>
+        {notice.body}
+        {notice.command && (
+          <>
+            <CommandLine>{notice.command}</CommandLine>
+            <span className="mt-1.5 block">{notice.after}</span>
+          </>
+        )}
+      </Message>
+      {notice.signIn && (
+        <ShareSignInForm
+          key={`${notice.signIn.host}\n${notice.signIn.user}`}
+          host={notice.signIn.host}
+          share={notice.signIn.share}
+          path={path}
+          user={notice.signIn.user}
+          help={notice.kind === 'sign-in'}
+          onSignedIn={onRecheck}
+        />
+      )}
+    </>
   )
 }

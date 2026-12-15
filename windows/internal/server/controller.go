@@ -14,10 +14,18 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 type Play struct{ User, Title, Mode, State string }
+
+// Folder is a library folder on this PC that the server, running as a
+// Windows service, can't read; Write is a recordings folder.
+type Folder struct {
+	Path  string `json:"path"`
+	Write bool   `json:"write,omitempty"`
+}
 type Status struct {
 	Version         string `json:"version"`
 	SetupRequired   bool   `json:"setupRequired"`
@@ -26,14 +34,41 @@ type Status struct {
 		Encoder string `json:"encoder"`
 	} `json:"sessions"`
 	Plays []Play `json:"plays"`
+	// Account and UnreadableFolders come from a server that runs as a
+	// Windows service.
+	Account           string   `json:"account,omitempty"`
+	UnreadableFolders []Folder `json:"unreadableFolders,omitempty"`
 }
 type Snapshot struct {
 	State, Error string
 	Port         int
 	Status       Status
+	// Service: the server runs as the Windows service, which the tray
+	// controls rather than runs. FailedAt is when Windows gave up on it.
+	Service  bool
+	FailedAt time.Time
 }
 
 func (s Snapshot) Label() string {
+	if s.Service {
+		switch s.State {
+		case "running":
+			return fmt.Sprintf("Service running · port %d", s.Port)
+		case "conflict":
+			return fmt.Sprintf("Port %d is in use by another app", s.Port)
+		case "failed":
+			if s.FailedAt.IsZero() {
+				return "Service failed"
+			}
+			return "Service failed at " + s.FailedAt.Format("3:04 PM")
+		case "stopped":
+			return "Service stopped"
+		case "switching":
+			return "Switching…"
+		default:
+			return "Server starting…"
+		}
+	}
 	switch s.State {
 	case "running":
 		return fmt.Sprintf("Server running · port %d", s.Port)
@@ -43,6 +78,8 @@ func (s Snapshot) Label() string {
 		return "Server failed — open logs for details"
 	case "stopped":
 		return "Server stopped"
+	case "switching":
+		return "Switching…"
 	default:
 		return "Server starting…"
 	}
@@ -63,6 +100,10 @@ type Controller struct {
 	mu      sync.RWMutex
 	state   Snapshot
 	actions chan bool // true chooses another port, false restarts the same port
+	// held stops the server and keeps it stopped, while the tray switches
+	// it to a Windows service; wake tells Run.
+	held atomic.Bool
+	wake chan struct{}
 }
 
 func New(cfg Config) *Controller {
@@ -75,7 +116,24 @@ func New(cfg Config) *Controller {
 	if cfg.StopTimeout == 0 {
 		cfg.StopTimeout = 5 * time.Second
 	}
-	return &Controller{cfg: cfg, state: Snapshot{State: "starting", Port: cfg.Port}, actions: make(chan bool, 1)}
+	return &Controller{cfg: cfg, state: Snapshot{State: "starting", Port: cfg.Port}, actions: make(chan bool, 1), wake: make(chan struct{}, 1)}
+}
+
+// Hold stops the server and keeps it stopped until Release; Snapshot says
+// "stopped" once it has.
+func (c *Controller) Hold() { c.held.Store(true); c.poke() }
+
+// Release lets a held server start again.
+func (c *Controller) Release() { c.held.Store(false); c.poke() }
+
+// DataDir is the per-user data folder the server runs on.
+func (c *Controller) DataDir() string { return c.cfg.DataDir }
+
+func (c *Controller) poke() {
+	select {
+	case c.wake <- struct{}{}:
+	default:
+	}
 }
 func (c *Controller) Snapshot() Snapshot { c.mu.RLock(); defer c.mu.RUnlock(); return c.state }
 func (c *Controller) set(s Snapshot)     { c.mu.Lock(); c.state = s; c.mu.Unlock() }
@@ -96,6 +154,15 @@ func (c *Controller) Run(ctx context.Context) {
 		if ctx.Err() != nil {
 			c.set(Snapshot{State: "stopped", Port: port})
 			return
+		}
+		if c.held.Load() {
+			c.set(Snapshot{State: "stopped", Port: port})
+			select {
+			case <-ctx.Done():
+			case <-c.wake:
+			}
+			port = LoadPort(c.cfg.DataDir)
+			continue
 		}
 		retry, next, err := c.once(ctx, port, &delay)
 		if next {
@@ -128,6 +195,7 @@ func (c *Controller) Run(ctx context.Context) {
 			select {
 			case <-ctx.Done():
 			case next = <-c.actions:
+			case <-c.wake:
 			case <-t.C:
 			}
 			t.Stop()
@@ -136,6 +204,7 @@ func (c *Controller) Run(ctx context.Context) {
 			select {
 			case <-ctx.Done():
 			case next = <-c.actions:
+			case <-c.wake:
 			}
 		}
 		if next {
@@ -160,6 +229,8 @@ func (c *Controller) once(ctx context.Context, port int, delay *time.Duration) (
 		c.set(Snapshot{State: "conflict", Error: e.Error(), Port: port})
 		select {
 		case <-ctx.Done():
+			return false, false, nil
+		case <-c.wake:
 			return false, false, nil
 		case next := <-c.actions:
 			return true, next, nil
@@ -193,10 +264,15 @@ func (c *Controller) once(ctx context.Context, port int, delay *time.Duration) (
 		case next := <-c.actions:
 			p.stop(c.cfg.StopTimeout)
 			return true, next, nil
+		case <-c.wake:
+			if c.held.Load() {
+				p.stop(c.cfg.StopTimeout)
+				return false, false, nil
+			}
 		case e := <-p.done:
 			return true, false, fmt.Errorf("server exited: %v", e)
 		case <-tick.C:
-			s, e := fetchStatus(ctx, client, URL(port, "api/playback/local"))
+			s, e := FetchStatus(ctx, client, URL(port, "api/playback/local"))
 			// A failed bind can race the preflight check. Do not publish a
 			// status after the process has exited.
 			select {
@@ -221,7 +297,9 @@ func (c *Controller) once(ctx context.Context, port int, delay *time.Duration) (
 		}
 	}
 }
-func fetchStatus(ctx context.Context, client *http.Client, url string) (Status, error) {
+
+// FetchStatus reads a server's loopback-only status.
+func FetchStatus(ctx context.Context, client *http.Client, url string) (Status, error) {
 	r, e := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if e != nil {
 		return Status{}, e

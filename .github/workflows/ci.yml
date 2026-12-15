@@ -1314,6 +1314,20 @@ jobs:
       - name: Exercise installation, upgrade and uninstall
         shell: pwsh
         run: windows/installer-smoke.ps1 -CIHost
+      # The server as a Windows service under a virtual account of its own:
+      # the installer's /SERVICE, moving the data, folders, NAS sign-ins,
+      # switching back and again, an update and uninstalling.
+      - name: Run the server as a Windows service
+        shell: pwsh
+        run: windows/service-smoke.ps1 -CIHost
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: windows-service-smoke
+          path: |
+            build/windows-service-smoke/**
+            !build/windows-service-smoke/per-user/**
+          retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-development-installer

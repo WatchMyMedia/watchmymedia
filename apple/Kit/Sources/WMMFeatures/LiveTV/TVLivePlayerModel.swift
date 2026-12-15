@@ -8,7 +8,7 @@ public enum TVLivePlayerOverlay: Hashable, Sendable {
     case stillWatching
 }
 
-/// Live-only AVKit actions: no seek, file progress, subtitles or next episode.
+/// Live-only AVKit actions: no seek, file progress or next episode.
 /// Record is the transport bar's button, to the left of the system's (as a
 /// contextual action it took Select from the bar); Last channel, Go to
 /// channel and Guide lead the Channels tab. Nothing steps to the next channel.
@@ -87,6 +87,10 @@ public final class TVLivePlayerModel {
     public let recordings: LiveRecordingsStore?
     /// Record found the tuners booked: the choice of which one gives way.
     public var clash: LiveRecordingClash?
+    /// Subtitle size for the Subtitles tab; nil where the screen offers none.
+    public let subtitleSize: LiveSubtitleSizeModel?
+    /// The info panel's tabs on screen, by name: the subtitle lines sit above them.
+    public private(set) var panelsShown: Set<String> = []
     @ObservationIgnored private var disposed = false
     @ObservationIgnored private var pictureInPicturePossible = false
     /// It made ``live`` and stops it when it goes; a model kept for Live TV
@@ -95,17 +99,21 @@ public final class TVLivePlayerModel {
     @ObservationIgnored private var asks = 0
 
     public init(request: LivePlayRequest, repository: any LiveTVRepository, controller: any LivePlaybackController,
-                recordings: LiveRecordingsStore? = nil, lastChannels: LastChannelStore = .inMemory(), onExit: (@MainActor () -> Void)? = nil) {
-        live = LivePlayerModel(request: request, repository: repository, controller: controller, lastChannels: lastChannels, onExit: onExit)
+                recordings: LiveRecordingsStore? = nil, lastChannels: LastChannelStore = .inMemory(), subtitlesOn: Bool? = nil,
+                subtitleSize: LiveSubtitleSizeModel? = nil, onExit: (@MainActor () -> Void)? = nil) {
+        live = LivePlayerModel(request: request, repository: repository, controller: controller, lastChannels: lastChannels,
+                               subtitlesOn: subtitlesOn, onExit: onExit)
         self.recordings = recordings
+        self.subtitleSize = subtitleSize
         ownsLive = true
     }
 
     /// The full picture of a channel Live TV keeps (``LiveWatch``): leaving
     /// it asks `live`'s ``LivePlayerModel/onLeave``, which decides whether it stops.
-    public init(live: LivePlayerModel, recordings: LiveRecordingsStore? = nil) {
+    public init(live: LivePlayerModel, recordings: LiveRecordingsStore? = nil, subtitleSize: LiveSubtitleSizeModel? = nil) {
         self.live = live
         self.recordings = recordings
+        self.subtitleSize = subtitleSize
         ownsLive = false
     }
 
@@ -317,6 +325,35 @@ public final class TVLivePlayerModel {
             }
         }
     }
+
+    // MARK: - Subtitles
+
+    /// The channel's subtitles, which stay on or off until Live TV is left.
+    public var subtitles: LiveSubtitlesModel { live.subtitles }
+    /// The panel has a Subtitles tab: the app draws them (``LiveSubtitlesModel/handled``).
+    public var offersSubtitles: Bool { live.subtitles.handled }
+
+    /// A row of the Subtitles tab: the tick moves and the panel stays.
+    public func chooseSubtitles(_ choice: LiveSubtitleChoice) {
+        guard videoTakesInput, offersSubtitles else { return }
+        controller.noteUserInput()
+        live.subtitles.choose(choice)
+    }
+
+    /// A size in the Subtitles tab, saved for the person.
+    public func chooseSubtitleSize(_ size: SubtitleSize) {
+        guard videoTakesInput, let subtitleSize else { return }
+        controller.noteUserInput()
+        Task { await subtitleSize.choose(size) }
+    }
+
+    /// One of the info panel's tabs came on screen or went.
+    public func panelShown(_ name: String, _ shown: Bool) {
+        if shown { panelsShown.insert(name) } else { panelsShown.remove(name) }
+    }
+
+    /// Something of the info panel is on screen.
+    public var panelOpen: Bool { !panelsShown.isEmpty }
 
     public func pickQuality(_ quality: LiveQuality) {
         guard videoTakesInput, state.qualities.contains(quality) else { return }

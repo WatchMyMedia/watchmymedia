@@ -69,7 +69,7 @@ public final class LiveWatch {
     /// `closedCaptioning`: the device's Closed Captions + SDH, which turns
     /// Live TV's subtitles on as the person's Starting subtitles On does
     /// (``LiveSubtitles/startOn(_:closedCaptioning:)``); nil where the
-    /// player leaves subtitles to the system (Apple TV).
+    /// player leaves subtitles to the system. Both apps give it.
     public convenience init(services: AppServices, navigator: Navigator, keepsPlayingInGuide: Bool, awayDelay: Duration = .zero,
                             lastChannelOnDevice: Bool = true, closedCaptioning: (@MainActor () -> Bool)? = nil) {
         let memory = lastChannelOnDevice ? nil : LastChannelStore.inMemory()
