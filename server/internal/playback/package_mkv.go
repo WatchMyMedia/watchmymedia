@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 )
 
 // Matroska sources for the packager (package.go). A Matroska file has no
@@ -51,6 +52,9 @@ type mkvReader struct {
 	// shift is each track's codec delay in ticks, which ffmpeg takes off
 	// its blocks' times.
 	shift map[int64]int64
+	// soundEnd is, once a walk has found it, a time by which the sound
+	// track has ended, in ticks: 0 until then.
+	soundEnd atomic.Int64
 }
 
 // mkvCodecs are the codecs the packager copies, by Matroska codec ID.
@@ -124,6 +128,11 @@ func openMKVReader(path string, audio int, videoCodec, audioCodec string) (*mkvR
 		return nil, fmt.Errorf("mkv: tracks of %s and %s, not %s and %s", r.video.codec, r.audio.codec, videoCodec, audioCodec)
 	case r.video.encoded || r.audio.encoded:
 		return nil, errors.New("mkv: compressed or encrypted frames")
+	case len(r.video.private) == 0 || r.video.private[0] != 1:
+		// Frames that start with start codes, which ffmpeg rewrites.
+		return nil, errors.New("mkv: the video has no avcC or hvcC header")
+	case r.video.scaled || r.audio.scaled:
+		return nil, errors.New("mkv: a track's times are scaled")
 	}
 	if !sound {
 		r.audio = mkvTrack{number: -1}
@@ -163,6 +172,22 @@ func openMKVReader(path string, audio int, videoCodec, audioCodec string) (*mkvR
 		return nil, err
 	}
 	return r, nil
+}
+
+// useDelay takes how far the video reorders from ffmpeg's init segment for
+// the file, whose edit list starts the video at the first frame's
+// composition offset, mediaTime in scale: delay frames. ffmpeg has it from
+// the stream's own header, which the file's opening frames can understate
+// when its B-frames start later.
+func (r *mkvReader) useDelay(mediaTime, scale int64) {
+	frame := float64(r.video.defaultDur) / 1e9
+	if frame <= 0 && r.lastDur > 0 {
+		frame = float64(r.lastDur) / float64(r.ticks)
+	}
+	if frame <= 0 || scale <= 0 || mediaTime < 0 {
+		return
+	}
+	r.delay = int(math.Round(float64(mediaTime) / float64(scale) / frame))
 }
 
 // probe reads the file's first frames: how far its video reorders, how
@@ -310,8 +335,13 @@ func (r *mkvReader) fragmentsFrom(f *os.File, a, b, back int) (frags []pkgFragme
 	stop := int64(math.MaxInt64)
 	if endTime < math.MaxInt64-30*r.ticks {
 		stop = endTime + 30*r.ticks
+		if e := r.soundEnd.Load(); e > 0 && e < endTime {
+			// No sound lies past it: only what is stored a little late.
+			stop = endTime + 2*r.ticks
+		}
 	}
 	soundDone := r.audio.number < 0
+	lastSound := int64(math.MinInt64)
 	var laced error
 	err = r.walk(f, start, func(fr mkvFrame) bool {
 		if fr.track == r.video.number {
@@ -340,6 +370,7 @@ func (r *mkvReader) fragmentsFrom(f *os.File, a, b, back int) (frags []pkgFragme
 			if end >= 0 && t*r.ticks >= video[end].dts*r.rate {
 				soundDone = true
 			}
+			lastSound = max(lastSound, fr.pts)
 			sound = append(sound, pkgSample{dts: t, size: fr.size, off: fr.off, sync: true})
 		}
 		return (end < 0 || !soundDone) && fr.pts < stop
@@ -349,6 +380,13 @@ func (r *mkvReader) fragmentsFrom(f *os.File, a, b, back int) (frags []pkgFragme
 	}
 	if err != nil {
 		return nil, false, err
+	}
+	if end >= 0 && !soundDone && stop-endTime == 30*r.ticks {
+		// Half a minute, or the rest of the file, without the sound past
+		// keyframe b: it ends at the last sound seen, or before the walk.
+		e := max(lastSound, r.cues[a].time) + 1
+		for old := r.soundEnd.Load(); e > old && !r.soundEnd.CompareAndSwap(old, e); old = r.soundEnd.Load() {
+		}
 	}
 	if begin < 0 || (b < len(r.cues) && end < 0) {
 		return nil, false, fmt.Errorf("mkv: keyframe %d or %d is not where the Cues say", a, b)

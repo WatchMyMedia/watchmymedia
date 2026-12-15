@@ -827,12 +827,26 @@ M4V or Matroska file the server can read, is served by the packager
 ffmpeg writes the init segment once (`Spec.initOnly`), and each segment is
 laid out from the file's sample tables, or from its clusters' block
 headers, which the Cues lead to, with the samples, times and fragments
-ffmpeg's runs give, and sent from the file. Converted sound comes from
+ffmpeg's runs give, and sent from the file. The init run stops after the
+first frame, or after a few seconds when a sound starts later: `initWhole`
+refuses an init whose sound has no configuration box, which ffmpeg writes
+for AC-3 and E-AC-3 from their first packet. A Matroska file's decode delay
+comes from that init's edit list, ffmpeg's own (`mkvReader.useDelay`), not
+from its opening frames, which can reorder less than the rest. A file the
+packager finds wrong part way (a reader error, a segment whose frames don't
+decode in order, `checkVideo`, or a file changed since the play started)
+goes on through ffmpeg's runs from that segment, from the same init
+(`errUnpackable`, `vodState.dropPackager`). Downloads always go through
+ffmpeg's runs, which count them. Converted sound comes from
 sound runs (`Spec.soundOnly`), which convert the sound alone into pieces of
 a second, start 2 s before the segment asked for, pause ahead of the player
 and go on as runs do, and cut the same frames (`AudioPlan.frameGrid`); the
 packager puts each fragment's sound beside its video by decode time, as
-ffmpeg's muxer does. `TestPackagedSoundGoesOnAfterPausesAndSeeks` holds a
+ffmpeg's muxer does. A run's edit list places it to the millisecond, so its
+times are snapped onto that grid (`soundIndex.gridSnap`). A request takes
+its sound from a run that has it before the one still making it, and the
+sound goes on from a stopped run only when no other run has or makes it
+(`TestSoundGoesOnOnce`). `TestPackagedSoundGoesOnAfterPausesAndSeeks` holds a
 play through pauses, seeks and deleted sound to the times of a play
 straight through. A Matroska file's
 decode times and sound grid are worked out as ffmpeg's are, from each

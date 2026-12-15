@@ -281,6 +281,8 @@ const (
 	mkvOutputSamplingFrequency = 0x78B5
 	mkvContentEncodings        = 0x6D80
 	mkvCodecDelay              = 0x56AA
+	mkvCodecPrivate            = 0x63A2
+	mkvTrackTimestampScale     = 0x23314F
 	mkvCueClusterPos           = 0xF1
 	mkvClusterTimestamp        = 0xE7
 	mkvSimpleBlock             = 0xA3
@@ -568,6 +570,12 @@ type mkvTrack struct {
 	// codecDelay is how far, in nanoseconds, the blocks' times are after
 	// the sound's: the encoder's priming, which ffmpeg takes off them.
 	codecDelay int64
+	// private is the codec's own header: for H.264 and HEVC, an avcC or
+	// hvcC record, whose first byte is 1.
+	private []byte
+	// scaled is set when the track's times are scaled from the file's
+	// (TrackTimestampScale other than 1).
+	scaled bool
 }
 
 // trackEntries are the file's tracks, in order.
@@ -597,6 +605,10 @@ func (h mkvHead) trackEntries() []mkvTrack {
 				t.encoded = true
 			case mkvCodecDelay:
 				t.codecDelay = mkvUint(kb[j])
+			case mkvCodecPrivate:
+				t.private = kb[j]
+			case mkvTrackTimestampScale:
+				t.scaled = mkvFloat(kb[j]) != 1
 			case mkvAudio:
 				as, ab, err := children(kb[j])
 				if err != nil {

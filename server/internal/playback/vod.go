@@ -703,7 +703,7 @@ func (v *vodState) fitBudgetLocked(r *vodRun) {
 // ffmpeg numbers a run's pieces from 0 in the order it lists them, so they
 // are the ones from r.listed on.
 func (v *vodState) dropUnlistedLocked(r *vodRun) {
-	prefix := fmt.Sprintf("r%d-", r.n)
+	prefix := filepath.Base(r.path(v.s.Dir, "-"))
 	files, _ := filepath.Glob(filepath.Join(v.s.Dir, prefix+"*.m4s"))
 	for _, f := range files {
 		n, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(f), prefix), ".m4s"))
@@ -1360,7 +1360,11 @@ func (v *vodState) body(ctx context.Context, k int, id uint32) (*Body, error) {
 		if err != nil {
 			return nil, err
 		}
-		return v.packagedBody(ctx, k, id)
+		b, err := v.packagedBody(ctx, k, id)
+		if !errors.Is(err, errUnpackable) {
+			return b, err
+		}
+		v.dropPackager(err)
 	}
 	return v.segmentBody(ctx, k, id)
 }
@@ -1969,7 +1973,7 @@ func (v *vodState) suspendIdle(now time.Time, idle time.Duration) bool {
 		return false
 	}
 	defer v.mu.Unlock()
-	if now.Sub(time.Unix(0, v.s.last.Load())) <= idle || (v.run == nil && len(v.pieces) == 0) {
+	if now.Sub(time.Unix(0, v.s.last.Load())) <= idle || (v.run == nil && len(v.pieces) == 0 && len(v.soundRuns) == 0) {
 		return false
 	}
 	v.suspendLocked()
@@ -1994,21 +1998,28 @@ func (v *vodState) suspendLocked() {
 	}
 	v.pieces = nil
 	v.bytes = 0
-	// The packager's sound runs, and the sound they made.
+	v.stopSoundLocked(done, files)
+}
+
+// stopSoundLocked stops the packager's sound runs and, once they and the
+// processes whose done channels are given have exited, deletes files and
+// every file the sound runs made.
+func (v *vodState) stopSoundLocked(done []chan struct{}, files []string) {
+	var prefixes []string
 	for _, r := range v.soundRuns {
 		r.cancel()
 		done = append(done, r.done)
-		for _, f := range r.sound.files {
-			if f != "" {
-				files = append(files, f)
-			}
-		}
+		prefixes = append(prefixes, r.path(v.s.Dir, "-*"), r.path(v.s.Dir, ".m3u8*"))
 	}
 	v.soundRuns, v.soundRun = nil, nil
 	v.notifyLocked()
 	go func() {
 		for _, d := range done {
 			<-d
+		}
+		for _, p := range prefixes {
+			more, _ := filepath.Glob(p)
+			files = append(files, more...)
 		}
 		for _, f := range files {
 			_ = os.Remove(f)

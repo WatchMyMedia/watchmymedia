@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // servedSample is one sample of a served segment, as a player reads it:
@@ -81,17 +83,58 @@ func servedSamples(t *testing.T, segs [][]byte) map[uint32][]servedSample {
 // keys says.
 func h264Sample(t *testing.T, ffmpeg, out string, seconds int, keys, audio string, extra ...string) string {
 	t.Helper()
+	return sampleFile(t, ffmpeg, out, seconds, keys, audio, nil, extra...)
+}
+
+// sampleFile is h264Sample with soundIn before the sound's input, such as
+// an offset.
+func sampleFile(t *testing.T, ffmpeg, out string, seconds int, keys, audio string, soundIn []string, extra ...string) string {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), out)
 	args := []string{"-v", "error", "-y",
-		"-f", "lavfi", "-i", fmt.Sprintf("testsrc2=size=320x180:rate=24000/1001:duration=%d", seconds),
+		"-f", "lavfi", "-i", fmt.Sprintf("testsrc2=size=320x180:rate=24000/1001:duration=%d", seconds)}
+	args = append(args, soundIn...)
+	args = append(args,
 		"-f", "lavfi", "-i", fmt.Sprintf("sine=frequency=440:sample_rate=48000:duration=%d", seconds),
 		"-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-preset", "veryfast", "-bf", "3", "-g", "1000",
-		"-force_key_frames", keys, "-c:a", audio}
+		"-force_key_frames", keys, "-c:a", audio)
 	args = append(args, extra...)
 	if b, err := exec.Command(ffmpeg, append(args, path)...).CombinedOutput(); err != nil {
 		t.Fatalf("ffmpeg sample: %v\n%s", err, b)
 	}
 	return path
+}
+
+// lateBSample is a 20 s Matroska file whose first eight seconds have no
+// B-frames and whose rest has them, under one stream header that allows
+// them throughout: its opening frames reorder less than the file does.
+func lateBSample(t *testing.T, ffmpeg string) string {
+	t.Helper()
+	dir := t.TempDir()
+	run := func(args ...string) {
+		t.Helper()
+		if b, err := exec.Command(ffmpeg, append([]string{"-v", "error", "-y"}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("ffmpeg: %v\n%s", err, b)
+		}
+	}
+	// libx264 picks no B-frames with the strongest bias against them, and
+	// always the most it may without adapting; neither changes the header.
+	for _, p := range []struct{ name, seconds, keys, params string }{
+		{"a.mkv", "8", "0,4", "b-bias=-100"},
+		{"b.mkv", "12", "0,5,8", "b-adapt=0"},
+	} {
+		run("-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24000/1001:duration="+p.seconds,
+			"-c:v", "libx264", "-preset", "veryfast", "-bf", "3", "-g", "1000", "-force_key_frames", p.keys,
+			"-x264-params", "scenecut=0:"+p.params, filepath.Join(dir, p.name))
+	}
+	list := filepath.Join(dir, "list.txt")
+	if err := os.WriteFile(list, []byte("file 'a.mkv'\nfile 'b.mkv'\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "src.mkv")
+	run("-f", "concat", "-safe", "0", "-i", list, "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=20",
+		"-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", out)
+	return out
 }
 
 // fileKeyframes waits for the keyframe index of the file.
@@ -149,6 +192,14 @@ func TestPackagedPlaysMatchFFmpeg(t *testing.T) {
 	// No scene cuts: ffmpeg's parser would make keyframes of the I-frames
 	// they add, which a Matroska file's blocks don't mark.
 	large := []string{"-qp", "0", "-x264-params", "scenecut=0", "-vf", "noise=alls=90:allf=t"}
+	// Files other than h264Sample's, by case.
+	late := []string{"-itsoffset", "0.7"}
+	sources := map[string]func(t *testing.T) string{
+		"mkv late b-frames":      func(t *testing.T) string { return lateBSample(t, ffmpeg) },
+		"mkv ac3 late sound":     func(t *testing.T) string { return sampleFile(t, ffmpeg, "src.mkv", 20, "0,4,7.5,13,16", "ac3", late) },
+		"mp4 eac3 late sound":    func(t *testing.T) string { return sampleFile(t, ffmpeg, "src.mp4", 20, "0,4,7.5,13,16", "eac3", late) },
+		"mkv late sound to eac3": func(t *testing.T) string { return sampleFile(t, ffmpeg, "src.mkv", 20, "0,4,7.5,13,16", "aac", late) },
+	}
 	for _, c := range []struct {
 		name, file, video, audio string
 		extra                    []string
@@ -182,10 +233,23 @@ func TestPackagedPlaysMatchFFmpeg(t *testing.T) {
 		{"mkv flac to eac3", "src.mkv", "h264", "flac", nil, "avc1.640015,ec-3", false, "eac3"},
 		{"mkv hevc to aac", "src.mkv", "hevc", "aac", hevc[:4], "hvc1.1.6.L60.B0,mp4a.40.2", false, "aac"},
 		{"mkv cast to aac", "src.mkv", "h264", "eac3", nil, "avc1.640015,mp4a.40.2", true, "aac"},
+		// ffmpeg's demuxer reorders as the stream header says, from the
+		// first frame.
+		{"mkv late b-frames", "src.mkv", "h264", "aac", nil, "avc1.640015,mp4a.40.2", false, ""},
+		// ffmpeg writes AC-3's and E-AC-3's configuration from their first
+		// frame, after the picture's.
+		{"mkv ac3 late sound", "src.mkv", "h264", "ac3", nil, "avc1.640015,ac-3", false, ""},
+		{"mp4 eac3 late sound", "src.mp4", "h264", "eac3", nil, "avc1.640015,ec-3", false, ""},
+		{"mkv late sound to eac3", "src.mkv", "h264", "aac", nil, "avc1.640015,ec-3", false, "eac3"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			src := h264Sample(t, ffmpeg, c.file, 20, "0,4,7.5,13,16", c.audio, c.extra...)
+			var src string
+			if source, ok := sources[c.name]; ok {
+				src = source(t)
+			} else {
+				src = h264Sample(t, ffmpeg, c.file, 20, "0,4,7.5,13,16", c.audio, c.extra...)
+			}
 			keys := fileKeyframes(t, ffmpeg, src)
 			spec := Spec{FileID: 1, PlayID: "p1", UserID: 1, Path: src, Mode: ModeRemux, BurnIn: -1,
 				Video: VideoPlan{Codec: c.video, Copy: true, Width: 320, Height: 180}, Audio: AudioPlan{Index: 1, Codec: c.audio, Copy: true},
@@ -422,6 +486,137 @@ func checkSoundGrid(t *testing.T, init []byte, served map[uint32][]servedSample,
 	for i := 1; i < len(sound); i++ {
 		if d := sound[i].dts - sound[i-1].dts; d != frame || int64(sound[i-1].dur) != frame {
 			t.Fatalf("sound sample %d at %d, %d after the one before, which lasts %d: want %d", i, sound[i].dts, d, sound[i-1].dur, frame)
+		}
+	}
+}
+
+// The packager leaves to ffmpeg's runs an MP4 whose tables it can't follow
+// as ffmpeg does, and does not fail on it.
+func TestPackagerLeavesTablesItCannotFollow(t *testing.T) {
+	t.Parallel()
+	ffmpeg := needFFmpeg(t)
+	// The moov first: its boxes are the first of their types in the file.
+	src := h264Sample(t, ffmpeg, "src.mp4", 20, "0,4,7.5,13,16", "aac", "-movflags", "+faststart")
+	keys := fileKeyframes(t, ffmpeg, src)
+	orig, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// payload is where the first box of type typ has its payload.
+	payload := func(b []byte, typ string) int {
+		i := bytes.Index(b, []byte(typ))
+		if i < 0 {
+			t.Fatalf("no %s", typ)
+		}
+		return i + 4
+	}
+	for _, c := range []struct {
+		name  string
+		patch func(b []byte)
+	}{
+		{"as it is", func([]byte) {}},
+		{"an edit that ends half way", func(b []byte) {
+			e := payload(b, "elst") // the video's: its trak is first
+			for i := range int(binary.BigEndian.Uint32(b[e+4:])) {
+				o := e + 8 + 12*i
+				if int32(binary.BigEndian.Uint32(b[o+4:])) != -1 { //nolint:gosec // G115: media time is signed
+					binary.BigEndian.PutUint32(b[o:], binary.BigEndian.Uint32(b[o:])/2)
+				}
+			}
+		}},
+		{"a keyframe past the last sample", func(b []byte) {
+			s := payload(b, "stss")
+			n := int(binary.BigEndian.Uint32(b[s+4:]))
+			binary.BigEndian.PutUint32(b[s+8+4*(n-1):], 100_000)
+		}},
+		{"a keyframe listed twice", func(b []byte) {
+			s := payload(b, "stss")
+			copy(b[s+12:s+16], b[s+8:s+12])
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			b := bytes.Clone(orig)
+			c.patch(b)
+			path := filepath.Join(t.TempDir(), "src.mp4")
+			if err := os.WriteFile(path, b, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			spec := Spec{Path: path, Mode: ModeRemux, Video: VideoPlan{Codec: "h264", Copy: true},
+				Audio: AudioPlan{Index: 1, Codec: "aac", Copy: true}, VOD: &VODOptions{DurationMs: 20_000, Keyframes: keys}}
+			_, err := newPackager(spec, copyPlan(keys, 20_000_000, vodSegmentSeconds*1e6))
+			if took := err == nil; took != (c.name == "as it is") {
+				t.Errorf("the packager took the file: %v (%v)", took, err)
+			}
+		})
+	}
+}
+
+// A play the packager serves goes on through ffmpeg's runs when the file
+// changes part way, from the same init segment.
+func TestPackagedPlayGoesOnThroughFFmpegWhenTheFileChanges(t *testing.T) {
+	t.Parallel()
+	ffmpeg := needFFmpeg(t)
+	src := h264Sample(t, ffmpeg, "src.mkv", 20, "0,4,7.5,13,16", "aac")
+	keys := fileKeyframes(t, ffmpeg, src)
+	spec := Spec{FileID: 1, PlayID: "p1", UserID: 1, Path: src, Mode: ModeRemux, BurnIn: -1,
+		Video: VideoPlan{Codec: "h264", Copy: true, Width: 320, Height: 180}, Audio: AudioPlan{Index: 1, Codec: "aac", Copy: true},
+		VOD: &VODOptions{DurationMs: 20000, Keyframes: keys, FrameRate: 24, VideoRange: "SDR", Bandwidth: 2_000_000, Codecs: "avc1.640015,mp4a.40.2"}}
+	ffm := testManager(t, ffmpeg, "software")
+	ffm.noPackager = true
+	_, wantInit, want := playAll(t, ffm, spec)
+
+	m := testManager(t, ffmpeg, "software")
+	s, err := m.Start(context.Background(), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { m.Stop(s.ID) })
+	n := s.vod.Segments()
+	_, got := fetchAll(t, s, []int{0, 1})
+	if s.vod.packaging() == nil || s.vod.runs != 0 {
+		t.Fatal("the packager did not serve the start")
+	}
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(src, later, later); err != nil {
+		t.Fatal(err)
+	}
+	order := make([]int, 0, n-2)
+	for k := 2; k < n; k++ {
+		order = append(order, k)
+	}
+	_, rest := fetchAll(t, s, order)
+	copy(got[2:], rest[2:])
+	if s.vod.packaging() != nil || s.vod.runs == 0 {
+		t.Error("ffmpeg's runs did not take over")
+	}
+	init, _, err := s.VODFile(context.Background(), VODInit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(init, wantInit) {
+		t.Error("the init segments differ")
+	}
+	compareServed(t, servedSamples(t, want), servedSamples(t, got), msTicks(t, init))
+}
+
+// checkVideo passes frames decoded in order, and refuses the ones a
+// misjudged reordering gives.
+func TestCheckVideo(t *testing.T) {
+	t.Parallel()
+	frag := func(s ...pkgSample) pkgFragment { return pkgFragment{video: s} }
+	for _, c := range []struct {
+		name  string
+		frags []pkgFragment
+		ok    bool
+	}{
+		{"in order", []pkgFragment{frag(pkgSample{dts: 0, dur: 2, cto: 4}, pkgSample{dts: 2, dur: 2}), frag(pkgSample{dts: 4, dur: 2})}, true},
+		{"a decode time twice", []pkgFragment{frag(pkgSample{dts: 0, dur: 2}), frag(pkgSample{dts: 0, dur: 2})}, false},
+		{"a frame without duration", []pkgFragment{frag(pkgSample{dts: 0, dur: 0})}, false},
+		{"shown before decoded", []pkgFragment{frag(pkgSample{dts: 4, dur: 2, cto: -2})}, false},
+	} {
+		if err := checkVideo(c.frags); (err == nil) != c.ok {
+			t.Errorf("%s: %v", c.name, err)
 		}
 	}
 }

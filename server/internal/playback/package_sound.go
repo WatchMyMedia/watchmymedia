@@ -51,6 +51,12 @@ type soundIndex struct {
 	from int64
 	// finished is set once ffmpeg made the sound to the end of the file.
 	finished bool
+	// rate and frame are the grid a run from part way puts its frames on,
+	// whole frames of file time (AudioPlan.frameGrid); frame is 0 for a
+	// run from the start. snap moves the run's times onto it, once read:
+	// the run's edit list places it to the millisecond.
+	rate, frame, snap int64
+	snapped           bool
 }
 
 // soundSample is a converted sound sample: its served decode time,
@@ -109,13 +115,33 @@ func (x *soundIndex) add(path string, in fmp4Init) error {
 				if len(at) != 1 {
 					return errors.New("mp4: a sound sample is not where its piece says")
 				}
-				x.samples = append(x.samples, soundSample{dts: s.dts, dur: s.dur, size: s.size, file: file, off: at[0].off})
-				x.end = s.dts + int64(s.dur)
+				if !x.snapped {
+					x.snapped = true
+					x.snap = x.gridSnap(s.dts)
+				}
+				dts := s.dts + x.snap
+				x.samples = append(x.samples, soundSample{dts: dts, dur: s.dur, size: s.size, file: file, off: at[0].off})
+				x.end = dts + int64(s.dur)
 			}
 		}
 	}
 	x.files = append(x.files, path)
 	return nil
+}
+
+// gridSnap is how far the run's first sample, at served time dts, is from
+// the nearest frame of the grid, when no more than the millisecond its
+// edit list rounds to: 0 otherwise, or without a grid.
+func (x *soundIndex) gridSnap(dts int64) int64 {
+	if x.frame <= 0 || x.rate != x.scale {
+		return 0
+	}
+	t := dts - vodTimeOffset*x.scale
+	d := floorDiv(t+x.frame/2, x.frame)*x.frame - t
+	if d < -x.scale/1000 || d > x.scale/1000 {
+		return 0
+	}
+	return d
 }
 
 // soundUs is a served sound time as file time, µs.
@@ -132,7 +158,9 @@ func (v *vodState) startSoundLocked(k int, fromUs int64) error {
 	if r := v.soundRun; r != nil {
 		r.cancel()
 		<-r.done // do not overlap processes while seeking
+		// What it finished after the last look, which nothing would list.
 		v.indexSoundLocked(r)
+		v.dropUnlistedLocked(r)
 	}
 	if !v.m.reserveRun(v.s) {
 		return v.m.tooMany()
@@ -146,6 +174,9 @@ func (v *vodState) startSoundLocked(k int, fromUs int64) error {
 	r := &vodRun{n: v.runs, seg: k, startUs: max(0, min(v.bounds[k], fromUs)-soundLead.Microseconds()), done: make(chan struct{}), sound: &soundIndex{}}
 	if r.startUs > 0 {
 		r.sound.from = r.startUs + soundWhole.Microseconds()
+		if rate, frame, ok := v.spec.Audio.frames(); ok {
+			r.sound.rate, r.sound.frame = rate, frame
+		}
 	}
 	spec := v.spec
 	spec.StartMs = r.startUs / 1000
@@ -229,6 +260,7 @@ func (v *vodState) indexSoundLocked(r *vodRun) {
 			fail(err)
 			return
 		}
+		r.listed++
 	}
 	r.sound.finished = exited && r.exitErr == nil && !r.stopped
 }
@@ -244,22 +276,36 @@ func (v *vodState) soundStoppedLocked(r *vodRun) bool {
 	return r.paused || r != v.soundRun
 }
 
-// goOnSoundLocked starts the sound from where sound run r stopped once
-// the player, at fromUs, is within v.resume of it, as a paused run goes
-// on, so that it is ready before the player gets there; unless a run
-// already makes it.
-func (v *vodState) goOnSoundLocked(r *vodRun, fromUs int64) {
+// goOnFromLocked is the segment to go on from when sound run r, serving
+// the player at fromUs, stopped short of the end within v.resume of it,
+// so that the sound past it is ready before the player gets there; ok is
+// false when it is not time yet, or another run has or makes that sound.
+func (v *vodState) goOnFromLocked(r *vodRun, fromUs int64) (next int, ok bool) {
 	if len(r.sound.samples) == 0 || !v.soundStoppedLocked(r) {
-		return
+		return 0, false
 	}
 	end := r.sound.soundUs(r.sound.end)
 	if fromUs < end-v.resume.Microseconds() {
+		return 0, false
+	}
+	for _, o := range v.soundRuns {
+		if o == r || o.failed() != nil || o.sound.from > end {
+			continue
+		}
+		if o.sound.soundUs(o.sound.end) > end || o.sound.finished || v.soundMakingLocked(o) {
+			return 0, false
+		}
+	}
+	return v.segmentAt(end), true
+}
+
+// goOnSoundLocked starts the sound from where sound run r stopped, when it
+// is time (goOnFromLocked).
+func (v *vodState) goOnSoundLocked(r *vodRun, fromUs int64) {
+	next, ok := v.goOnFromLocked(r, fromUs)
+	if !ok {
 		return
 	}
-	if cur := v.soundRun; cur != r && cur.sound.from <= end && !v.soundStoppedLocked(cur) {
-		return
-	}
-	next := v.segmentAt(end)
 	if err := v.startSoundLocked(next, v.bounds[next]); err != nil {
 		// The sound made still serves; a request past it tries again.
 		v.m.log.Warn("playback sound run could not go on", "session", v.s.ID, "segment", next, "err", err)
@@ -268,18 +314,17 @@ func (v *vodState) goOnSoundLocked(r *vodRun, fromUs int64) {
 	v.m.log.Info("playback sound run goes on", "session", v.s.ID, "run", v.soundRun.n, "segment", next, "requested_ms", fromUs/1000)
 }
 
-// trimSoundLocked deletes the sound runs that are behind the player and
-// the pieces of the others soundBehind behind it.
-func (v *vodState) trimSoundLocked() {
-	if v.head <= 0 {
-		return
-	}
-	behind := v.head - cmp.Or(v.keepSound, soundBehind).Microseconds()
+// trimSoundLocked deletes the sound soundBehind behind atUs, file time:
+// the runs whose sound all lies before it, with their files, and the
+// pieces of the others; and the runs that stopped without making any.
+func (v *vodState) trimSoundLocked(atUs int64) {
+	behind := atUs - cmp.Or(v.keepSound, soundBehind).Microseconds()
 	kept := v.soundRuns[:0]
 	for _, r := range v.soundRuns {
 		x := r.sound
-		if r != v.soundRun && len(x.samples) > 0 && x.soundUs(x.end) < behind {
-			v.dropSoundLocked(r, len(x.files))
+		// A run other than the session's is cancelled and has exited.
+		if r != v.soundRun && (r.failed() != nil || len(x.samples) == 0 || x.soundUs(x.end) < behind) {
+			v.removeRunFilesLocked(r)
 			continue
 		}
 		// The pieces before the first that ends after behind.
@@ -298,6 +343,19 @@ func (v *vodState) trimSoundLocked() {
 	}
 	clear(v.soundRuns[len(kept):])
 	v.soundRuns = kept
+}
+
+// removeRunFilesLocked deletes every file run r made, which has exited:
+// its pieces, finished or not, its init segment and its playlist.
+func (v *vodState) removeRunFilesLocked(r *vodRun) {
+	for _, pattern := range []string{"-*", ".m3u8*"} {
+		files, _ := filepath.Glob(r.path(v.s.Dir, pattern))
+		for _, f := range files {
+			_ = os.Remove(f)
+		}
+	}
+	clear(r.sound.files)
+	r.sound.samples = nil
 }
 
 // dropSoundLocked deletes sound run r's pieces before piece n, and the
@@ -320,18 +378,30 @@ func (v *vodState) dropSoundLocked(r *vodRun, n int) {
 	}
 }
 
-// soundServingLocked is the sound run that has, or is making, the sound
-// from fromUs (file time) to to (served time): the latest started whose
-// sound is whole from fromUs and that has not stopped short of to.
+// soundHasLocked reports whether sound run r has made the sound from
+// fromUs (file time) to to (served time).
+func (v *vodState) soundHasLocked(r *vodRun, fromUs, to int64) bool {
+	x := r.sound
+	return r.failed() == nil && x.from <= fromUs && (x.end >= to || x.finished)
+}
+
+// soundMakingLocked reports whether sound run r is the session's and is
+// making sound.
+func (v *vodState) soundMakingLocked(r *vodRun) bool {
+	return r == v.soundRun && r.failed() == nil && !r.paused && !r.finished()
+}
+
+// soundServingLocked is the sound run that has the sound from fromUs (file
+// time) to to (served time), the latest started first, or else the
+// session's run when it is making the sound from fromUs.
 func (v *vodState) soundServingLocked(fromUs, to int64) *vodRun {
 	for _, r := range slices.Backward(v.soundRuns) {
-		if r.failed() != nil || r.sound.from > fromUs {
-			continue
-		}
-		x := r.sound
-		if x.end >= to || x.finished || (r == v.soundRun && !r.paused && !r.finished()) {
+		if v.soundHasLocked(r, fromUs, to) {
 			return r
 		}
+	}
+	if r := v.soundRun; r != nil && v.soundMakingLocked(r) && r.sound.from <= fromUs {
+		return r
 	}
 	return nil
 }
@@ -339,7 +409,9 @@ func (v *vodState) soundServingLocked(fromUs, to int64) *vodRun {
 // waitSound waits for a sound run to have the sound from fromUs to to,
 // starting one where none is making it: at the play's start, after a seek,
 // or past where one stopped. The sound goes on from where a run stopped
-// once the player comes within v.resume of it (goOnSoundLocked).
+// once the player comes within v.resume of it (goOnSoundLocked). It
+// returns with v.mu held, so that nothing deletes the sound before the
+// caller has opened its pieces.
 func (v *vodState) waitSound(ctx context.Context, k int, fromUs, to int64) (*vodRun, error) {
 	timer := time.NewTimer(vodWait)
 	defer timer.Stop()
@@ -367,10 +439,7 @@ func (v *vodState) waitSound(ctx context.Context, k int, fromUs, to int64) (*vod
 			continue
 		}
 		v.goOnSoundLocked(r, fromUs)
-		if r.sound.end >= to || r.sound.finished {
-			// Each request lets go of what lies far behind the player.
-			v.trimSoundLocked()
-			v.mu.Unlock()
+		if v.soundHasLocked(r, fromUs, to) {
 			return r, nil
 		}
 		ch := v.waitLocked()
@@ -419,8 +488,14 @@ func (v *vodState) soundParts(ctx context.Context, k int, p *packager, frags []p
 	if err != nil {
 		return nil, nil, err
 	}
-	v.mu.Lock()
 	defer v.mu.Unlock()
+	// Each request lets go of what lies far behind both it and the latest
+	// segment asked for, once it holds its own sound's pieces open.
+	defer func() {
+		if err == nil {
+			v.trimSoundLocked(min(v.head, fromUs))
+		}
+	}()
 	x := r.sound
 	if x.scale != at {
 		return nil, nil, fmt.Errorf("the sound run's timescale is %d, the init's %d", x.scale, at)

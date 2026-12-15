@@ -114,7 +114,71 @@ func TestPackagedSoundGoesOnAfterPausesAndSeeks(t *testing.T) {
 					t.Error("the first sound run is kept")
 				}
 			}
+			// Left idle, the play lets go of its sound runs and their files.
+			if !s.vod.suspendIdle(time.Now().Add(time.Hour), time.Minute) {
+				t.Error("the idle play kept its sound runs")
+			}
+			eventually(t, "the sound runs' files were kept", func() bool {
+				left, _ := filepath.Glob(filepath.Join(s.Dir, "s[0-9]*"))
+				return len(left) == 0
+			})
 		})
+	}
+}
+
+// The sound goes on from where a run stopped once, and only when no other
+// run has or makes the sound past it; and a request takes its sound from a
+// run that has it before one still making it.
+func TestSoundGoesOnOnce(t *testing.T) {
+	t.Parallel()
+	sec := time.Second.Microseconds()
+	// run's sound is whole from fromUs to endUs, file time, on a timescale
+	// of 1000.
+	run := func(n int, fromUs, endUs int64, paused bool) *vodRun {
+		x := &soundIndex{scale: 1000, from: fromUs, end: endUs/1000 + vodTimeOffset*1000}
+		x.samples = []soundSample{{dts: x.end - 32, dur: 32}}
+		return &vodRun{n: n, paused: paused, done: make(chan struct{}), sound: x}
+	}
+	state := func(cur *vodRun, runs ...*vodRun) *vodState {
+		return &vodState{bounds: []int64{0, 6 * sec, 12 * sec, 18 * sec, 24 * sec, 30 * sec, 60 * sec},
+			soundRuns: runs, soundRun: cur, resume: 5 * time.Second}
+	}
+	paused := run(1, 0, 14*sec, true)
+	for _, c := range []struct {
+		name string
+		v    *vodState
+		atUs int64
+		next int
+	}{
+		{"the player is near where it paused", state(paused, paused), 10 * sec, 2},
+		{"the player is not near yet", state(paused, paused), 8 * sec, -1},
+		{"another run goes on from there", state(run(2, 10*sec, 10*sec, false), paused, run(2, 10*sec, 10*sec, false)), 10 * sec, -1},
+		{"a run before a seek back has it", state(run(4, 50*sec, 52*sec, false), paused, run(3, 0, 40*sec, true), run(4, 50*sec, 52*sec, false)), 10 * sec, -1},
+		{"the session's run is past a seek", state(run(4, 50*sec, 52*sec, false), paused, run(4, 50*sec, 52*sec, false)), 10 * sec, 2},
+	} {
+		// "another run goes on": the session's run is the one listed.
+		if c.v.soundRun.n != 1 {
+			c.v.soundRun = c.v.soundRuns[len(c.v.soundRuns)-1]
+		}
+		next, ok := c.v.goOnFromLocked(paused, c.atUs)
+		if !ok {
+			next = -1
+		}
+		if next != c.next {
+			t.Errorf("%s: goes on from segment %d, want %d", c.name, next, c.next)
+		}
+	}
+	// The session's run makes the sound from 5 s but hasn't reached 20 s;
+	// a run from before has it.
+	before, making := run(1, 0, 40*sec, true), run(2, 5*sec, 8*sec, false)
+	v := state(making, before, making)
+	if r := v.soundServingLocked(10*sec, (20+vodTimeOffset)*1000); r != before {
+		t.Errorf("the sound is taken from run %d, want the one that has it", r.n)
+	}
+	// No run has the sound to 20 s, and the session's has paused.
+	short, stopped := run(1, 0, 15*sec, true), run(2, 5*sec, 8*sec, true)
+	if r := state(stopped, short, stopped).soundServingLocked(10*sec, (20+vodTimeOffset)*1000); r != nil {
+		t.Errorf("run %d serves sound it neither has nor makes", r.n)
 	}
 }
 

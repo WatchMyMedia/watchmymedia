@@ -92,6 +92,9 @@ type fmp4Track struct {
 	// StartUs is where the run's edit list starts the track, in file time
 	// (microseconds, from a value stored in milliseconds).
 	StartUs int64
+	// MediaTime is the media time the edit list plays the track from: for
+	// video, its first frame's composition offset.
+	MediaTime int64
 }
 
 // parseInit reads an init segment's tracks and edit lists.
@@ -225,6 +228,7 @@ func parseTrak(b []byte, trak mp4Box, movieScale uint32) (uint32, fmp4Track, str
 	ts := int64(t.Timescale)
 	t.Offset = emptyMovie*ts/int64(movieScale) - mediaTime + vodTimeOffset*ts
 	t.StartUs = emptyMovie * 1_000_000 / int64(movieScale)
+	t.MediaTime = mediaTime
 	return id, t, handler, nil
 }
 

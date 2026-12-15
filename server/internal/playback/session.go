@@ -94,6 +94,9 @@ type Spec struct {
 	// initOnly has a VOD run write the init segment and stop: the
 	// packager serves the segments (package.go).
 	initOnly bool
+	// initSeconds has the init run go on that many seconds, not stop after
+	// the first video frame.
+	initSeconds int
 	// soundOnly has a VOD run convert the sound alone, into pieces of a
 	// second: the packager serves the video (package_sound.go).
 	soundOnly bool
@@ -1407,7 +1410,11 @@ func (m *Manager) args(spec Spec, dir string) []string {
 		run, piece := fmt.Sprintf("r%d", spec.run), "0.001"
 		if spec.initOnly {
 			// ffmpeg writes the init segment with the first frames.
-			a = append(a, "-frames:v", "1")
+			if spec.initSeconds > 0 {
+				a = append(a, "-t", strconv.Itoa(spec.initSeconds))
+			} else {
+				a = append(a, "-frames:v", "1")
+			}
 		}
 		if spec.soundOnly {
 			// The sound alone: every packet would be a piece, so pieces of

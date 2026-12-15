@@ -1,10 +1,12 @@
 package playback
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"sort"
 )
 
@@ -35,7 +37,9 @@ type mp4Table struct {
 	stream  int    // ffmpeg's index for the track: its place among the traks
 	handler string // vide, soun
 	// entry is the first sample description's type: avc1, mp4a, ac-3…
-	entry     string
+	entry string
+	// entries is how many sample descriptions the track has.
+	entries   int
 	timescale uint32
 	count     int
 	sizes     []uint32 // nil when every sample is size bytes
@@ -48,7 +52,10 @@ type mp4Table struct {
 	// shift is added to every time, in the track's timescale: the edit
 	// list's empty edit less its media time, as ffmpeg applies them.
 	shift int64
-	marks []mp4Cursor
+	// editEnd is the media time where the edit list ends the track;
+	// math.MaxInt64 when it plays the track to its end.
+	editEnd int64
+	marks   []mp4Cursor
 }
 
 // mp4Cursor is a place in a track's tables: sample i, its decode time
@@ -119,12 +126,21 @@ func readMP4(r io.ReaderAt, size int64) ([]*mp4Table, error) {
 	}
 	var out []*mp4Table
 	stream := 0
+	cover := false
 	for _, k := range kids {
 		if k.typ == "mvex" {
 			return nil, errors.New("mp4: fragmented")
 		}
+		// ffmpeg makes a stream of cover art where it reads it, which
+		// would number the tracks after it differently.
+		if (k.typ == "udta" || k.typ == "meta") && bytes.Contains(b[k.body:k.end], []byte("covr")) {
+			cover = true
+		}
 		if k.typ != "trak" {
 			continue
+		}
+		if cover {
+			return nil, errors.New("mp4: cover art before a track")
 		}
 		t, err := readTrak(b, k, movieScale)
 		if err != nil {
@@ -194,7 +210,7 @@ func readTrak(b []byte, trak mp4Box, movieScale uint32) (*mp4Table, error) {
 		return body, n, true
 	}
 	if body, n, ok := full("stsd", 0); ok && n > 0 && len(body) >= 16 {
-		t.entry = string(body[12:16])
+		t.entry, t.entries = string(body[12:16]), n
 	}
 	// stsz: one size, or one a sample.
 	body, n, ok := full("stsz", 0)
@@ -276,33 +292,34 @@ func readTrak(b []byte, trak mp4Box, movieScale uint32) (*mp4Table, error) {
 		t.sync = make([]int, n)
 		for i := range n {
 			t.sync[i] = int(binary.BigEndian.Uint32(body[8+4*i:])) - 1
-		}
-		if !sort.IntsAreSorted(t.sync) {
-			return nil, errors.New("mp4: unsorted stss")
+			if t.sync[i] < 0 || t.sync[i] >= t.count || (i > 0 && t.sync[i] <= t.sync[i-1]) {
+				return nil, errors.New("mp4: stss lists a sample out of order or out of the track")
+			}
 		}
 	}
 	if _, ok := childBox(b, stbl, "stz2"); ok {
 		return nil, errors.New("mp4: compact sample sizes")
 	}
-	shift, err := editShift(b, trak, movieScale, t.timescale)
-	if err != nil {
+	var err error
+	if t.shift, t.editEnd, err = editShift(b, trak, movieScale, t.timescale); err != nil {
 		return nil, err
 	}
-	t.shift = shift
 	return t, t.mark()
 }
 
 // editShift is how the trak's edit list moves its times, as ffmpeg applies
 // it: an empty edit first delays the track, and the media time of the edit
-// that follows is where it starts. Other edit lists are an error.
-func editShift(b []byte, trak mp4Box, movieScale, timescale uint32) (int64, error) {
+// that follows is where it starts; end is the media time where that edit
+// ends, math.MaxInt64 for none. Other edit lists are an error.
+func editShift(b []byte, trak mp4Box, movieScale, timescale uint32) (shift, end int64, err error) {
+	end = math.MaxInt64
 	edts, ok := childBox(b, trak, "edts")
 	if !ok {
-		return 0, nil
+		return 0, end, nil
 	}
 	elst, ok := childBox(b, edts, "elst")
 	if !ok || elst.end-elst.body < 8 {
-		return 0, nil
+		return 0, end, nil
 	}
 	body := b[elst.body:elst.end]
 	v := body[0]
@@ -312,33 +329,39 @@ func editShift(b []byte, trak mp4Box, movieScale, timescale uint32) (int64, erro
 		size = 20
 	}
 	if len(body)-8 < n*size {
-		return 0, errors.New("mp4: short elst")
+		return 0, end, errors.New("mp4: short elst")
 	}
-	var shift int64
+	// A movie time in the track's timescale, rounded as ffmpeg does.
+	media := func(movie int64) int64 {
+		return (movie*int64(timescale) + int64(movieScale)/2) / int64(movieScale)
+	}
 	edits := 0
 	for i := range n {
 		e := body[8+i*size:]
-		var dur, media int64
+		var dur, at int64
 		if v == 1 {
-			dur, media = int64(binary.BigEndian.Uint64(e)), int64(binary.BigEndian.Uint64(e[8:])) //nolint:gosec // G115: edit times fit
+			dur, at = int64(binary.BigEndian.Uint64(e)), int64(binary.BigEndian.Uint64(e[8:])) //nolint:gosec // G115: edit times fit
 		} else {
-			dur, media = int64(binary.BigEndian.Uint32(e)), int64(int32(binary.BigEndian.Uint32(e[4:]))) //nolint:gosec // G115: media time is signed
+			dur, at = int64(binary.BigEndian.Uint32(e)), int64(int32(binary.BigEndian.Uint32(e[4:]))) //nolint:gosec // G115: media time is signed
 		}
 		rate := binary.BigEndian.Uint32(e[size-4:])
 		switch {
-		case media == -1 && edits == 0:
+		case at == -1 && edits == 0:
 			if movieScale == 0 {
-				return 0, errors.New("mp4: empty edit without a movie timescale")
+				return 0, end, errors.New("mp4: empty edit without a movie timescale")
 			}
-			shift += dur * int64(timescale) / int64(movieScale)
+			shift += media(dur)
 		case edits == 0 && rate == 1<<16:
-			shift -= media
+			shift -= at
+			if dur > 0 && movieScale > 0 {
+				end = at + media(dur)
+			}
 			edits++
 		default:
-			return 0, fmt.Errorf("mp4: edit list of %d edits", n)
+			return 0, end, fmt.Errorf("mp4: edit list of %d edits", n)
 		}
 	}
-	return shift, nil
+	return shift, end, nil
 }
 
 // start is the cursor at the track's first sample.
@@ -435,6 +458,16 @@ func (t *mp4Table) mark() error {
 	return nil
 }
 
+// lastPTS is the latest presentation time of the track's samples, in
+// media time (before shift): one of its last frames, whatever their order.
+func (t *mp4Table) lastPTS() int64 {
+	latest := int64(math.MinInt64)
+	for _, s := range t.samples(max(t.count-32, 0), t.count) {
+		latest = max(latest, s.dts+s.cto-t.shift)
+	}
+	return latest
+}
+
 // cursor is the cursor at sample i.
 func (t *mp4Table) cursor(i int) mp4Cursor {
 	c := t.marks[min(i/mp4MarkEvery, len(t.marks)-1)]
@@ -509,6 +542,14 @@ func openMP4Reader(path string, audio int, videoCodec, audioCodec string) (*mp4R
 				return nil, errors.New("mp4: negative composition offsets")
 			}
 		}
+		if t.entries > 1 {
+			// Its samples may change codec settings part way.
+			return nil, errors.New("mp4: more than one sample description")
+		}
+		if t.lastPTS() >= t.editEnd {
+			// ffmpeg leaves out the samples past the edit.
+			return nil, errors.New("mp4: the edit list trims the end of a track")
+		}
 	}
 	syncs := r.v.sync
 	if syncs == nil {
@@ -563,14 +604,7 @@ func (r *mp4Reader) fragments(a, b int) ([]pkgFragment, error) {
 		}
 		f := pkgFragment{seq: uint32(key + 1), video: video, last: key+1 == len(r.keys)} //nolint:gosec // G115: keyframes are thousands
 		if !f.last {
-			next, err := r.video(key+1, key+2)
-			if err != nil {
-				return nil, err
-			}
-			if len(next) == 0 {
-				return nil, fmt.Errorf("keyframe %d has no samples", key+1)
-			}
-			f.next = next[0].dts
+			f.next = r.v.at(r.v.cursor(r.v.sync[key+1])).dts
 		}
 		if r.a != nil {
 			first, last := 0, r.a.count
