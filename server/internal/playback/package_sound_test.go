@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,9 @@ import (
 func TestPackagedSoundGoesOnAfterPausesAndSeeks(t *testing.T) {
 	if testing.Short() {
 		t.Skip("plays a file at five times its speed")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("ffmpeg is slowed by a shell script")
 	}
 	t.Parallel()
 	ffmpeg := needFFmpeg(t)
