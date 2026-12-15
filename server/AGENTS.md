@@ -889,7 +889,9 @@ the time runs out). That test runs after detection has published, so plays
 never wait for it, behind a `bgwork.Gate` on `Manager.Running` and
 `hardwareProbeSlot`: it never starts while anything plays and starts again
 when a play interrupts it. Its speed is kept in `transcoder.json` beside the
-capabilities, not in the API; admins see it in its diagnostic.
+capabilities, not in the API; admins see it in its diagnostic. A detection
+that measured nothing puts the limit back to 8 (`followSpeed`), so a limit
+measured on a GPU that has gone doesn't stay.
 Keep probe diagnostics admin-only;
 `probe-transcoder` emits a local report without reading library data or starting
 network services. `internal/hwdevice` holds adapter validation shared with config

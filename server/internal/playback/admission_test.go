@@ -231,9 +231,11 @@ func TestAutomaticLimitFollowsTheMeasuredSpeed(t *testing.T) {
 	if ceiling != 27 {
 		t.Fatalf("process gate %d", ceiling)
 	}
-	m.setCaps(m.newDetection(), Capabilities{Encoder: "libx264"})
-	if m.Limit() != 9 {
-		t.Fatalf("a detection without a 4K test changed the limit to %d", m.Limit())
+	// A detection that measured nothing, as when the GPU has gone and the
+	// processor's test hasn't run yet, doesn't keep the GPU's limit.
+	m.setCaps(m.newDetection(), Capabilities{Encoder: "libx264", HWAccel: "software"})
+	if m.Limit() != defaultConversions || m.ProcessLimit() != 3*defaultConversions {
+		t.Fatalf("a detection that measured nothing left the limit at %d / %d", m.Limit(), m.ProcessLimit())
 	}
 	if NewManager("unused", t.TempDir(), Capabilities{Speed4K: 40}, time.Minute, 0, testLog).Limit() != 5 {
 		t.Fatal("a known speed at start was not used")
@@ -246,7 +248,7 @@ func TestAutomaticLimitFollowsTheMeasuredSpeed(t *testing.T) {
 	}
 	// A hardware encoder's limit comes from the 4K test alone.
 	m.setCaps(m.newDetection(), Capabilities{Encoder: "h264_nvenc", HWAccel: "nvenc", speed1080: 300})
-	if m.Limit() != 1 {
+	if m.Limit() != defaultConversions {
 		t.Fatalf("the processor's speed set a hardware encoder's limit: %d", m.Limit())
 	}
 	if NewManager("unused", t.TempDir(), Capabilities{HWAccel: "software", speed1080: 100}, time.Minute, 0, testLog).Limit() != 2 {

@@ -138,12 +138,20 @@ func measuredConversions(c Capabilities) (int, bool) {
 }
 
 // followSpeed sets the conversion limit from c's measured speed when
-// transcode.max_sessions is 0. A detection that measured nothing keeps the
-// limit there is.
+// transcode.max_sessions is 0, and back to defaultConversions when c
+// measured nothing. Keeping the last limit then kept one measured on
+// hardware that had gone: a GPU's 4K test gives up to 32, and a server
+// whose GPU was taken out converts on its processor, whose own test may not
+// run for a long while (it waits until nothing plays).
 func (m *Manager) followSpeed(c Capabilities) {
-	if n, ok := measuredConversions(c); m.autoLimit && ok {
-		m.setLimit(n)
+	if !m.autoLimit {
+		return
 	}
+	n, ok := measuredConversions(c)
+	if !ok {
+		n = defaultConversions
+	}
+	m.setLimit(n)
 }
 
 // LiveSlotFree reports whether ReserveLive could take a slot now without
