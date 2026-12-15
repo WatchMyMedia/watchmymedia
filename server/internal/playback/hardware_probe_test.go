@@ -434,7 +434,8 @@ func TestPipelineFPSTimesOnlyTheFrames(t *testing.T) {
 
 // The processor's test converts a grainy 1080p film the way a play
 // converted there does, and gives the frames a second it converted, also
-// when its timeout stops a slow processor before the last frame.
+// when its timeout stops a slow processor before the last frame. A
+// processor too slow to time in that time counts as the slowest there is.
 func TestProcessorTestTimesA1080pConversion(t *testing.T) {
 	t.Parallel()
 	idle := bgwork.Gate{Busy: func() bool { return false }}
@@ -442,20 +443,27 @@ func TestProcessorTestTimesA1080pConversion(t *testing.T) {
 		name string
 		f    fakeHardwareProbe
 		fps  float64
+		// untimed: the test ran its whole time without a frame it could
+		// time, and counts as the slowest speed there is.
+		untimed bool
 	}{
-		{"fast processor", fakeHardwareProbe{softwareFPS: 200}, 200},
-		{"slow processor stopped by the timeout", fakeHardwareProbe{softwareFPS: 30, cut: softwareBenchmarkTime}, 30},
-		{"input not built", fakeHardwareProbe{fail: map[string]error{"fixture": errors.New("exit status 1")}}, 0},
-		{"conversion fails", fakeHardwareProbe{fail: map[string]error{"1080p-pipeline": errors.New("exit status 1")}}, 0},
-		{"no frame before the timeout", fakeHardwareProbe{softwareFPS: 30, cut: 150 * time.Millisecond}, 0},
+		{"fast processor", fakeHardwareProbe{softwareFPS: 200}, 200, false},
+		{"slow processor stopped by the timeout", fakeHardwareProbe{softwareFPS: 30, cut: softwareBenchmarkTime}, 30, false},
+		{"input not built", fakeHardwareProbe{fail: map[string]error{"fixture": errors.New("exit status 1")}}, 0, false},
+		{"conversion fails", fakeHardwareProbe{fail: map[string]error{"1080p-pipeline": errors.New("exit status 1")}}, 0, false},
+		{"no frame before the timeout", fakeHardwareProbe{softwareFPS: 30, cut: 150 * time.Millisecond}, untimedFPS, true},
+		{"one report before the timeout", fakeHardwareProbe{softwareFPS: 10, cut: 320 * time.Millisecond}, untimedFPS, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fps, diagnostics, err := measureSoftwareSpeed(t.Context(), idle, "fake-ffmpeg", slog.New(slog.DiscardHandler), tc.f.run)
 			if err != nil || math.Abs(fps-tc.fps) >= 1 || (tc.fps == 0) != (fps == 0) {
 				t.Fatalf("fps=%v err=%v, want %v", fps, err, tc.fps)
 			}
+			if tc.untimed && (fps != untimedFPS || ConversionsForSoftwareSpeed(fps) != 1) {
+				t.Fatalf("an untimed test gave %v fps, %d conversions", fps, ConversionsForSoftwareSpeed(fps))
+			}
 			last := diagnostics[len(diagnostics)-1]
-			if last.Encoder != "libx264" || last.Stage != "1080p-pipeline" || last.OK != (fps > 0) || last.FPS != fps || (fps == 0) == (last.Detail == "") {
+			if last.Encoder != "libx264" || last.Stage != "1080p-pipeline" || last.OK != (fps > 0) || last.FPS != fps || (fps == 0 || tc.untimed) == (last.Detail == "") {
 				t.Fatalf("diagnostic=%+v", last)
 			}
 			var input string

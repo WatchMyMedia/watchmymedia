@@ -518,13 +518,30 @@ func (p *hardwareProbe) speed1080() float64 {
 		return 0
 	}
 	r := p.run(p.ctx, softwareBenchmarkArgs(input), softwareBenchmarkTime)
-	fps := 0.0
-	if r.err == nil || (errors.Is(r.err, context.DeadlineExceeded) && p.ctx.Err() == nil) {
+	cut := errors.Is(r.err, context.DeadlineExceeded) && p.ctx.Err() == nil
+	fps, untimed := 0.0, false
+	if r.err == nil || cut {
 		fps, r.err = pipelineFPS(r, softwareBenchmarkFrames)
+		untimed = r.err != nil && cut
+	}
+	if untimed {
+		// The test had all its time and converted too few frames to time:
+		// libx264 holds its first frames back to look ahead, and on a slow
+		// enough processor none, or one report's worth, came out before the
+		// end. Such a processor is given untimedFPS, and with it a limit of
+		// one, not no speed and the eight conversions there were before.
+		r.err, fps = nil, untimedFPS
 	}
 	p.record("libx264", stage, r, fps)
+	if untimed {
+		p.diagnostics[len(p.diagnostics)-1].Detail = fmt.Sprintf("too few frames were converted in %v to time them; counted as %v fps", softwareBenchmarkTime, untimedFPS)
+	}
 	return fps
 }
+
+// untimedFPS is the speed of a test that ran its whole time without
+// converting enough frames to time (speed1080).
+const untimedFPS = 1.0
 
 // measureSoftwareSpeed runs the processor's test (speed1080) once gate lets
 // it, and again from the start when gate stops it, as it does when a play
