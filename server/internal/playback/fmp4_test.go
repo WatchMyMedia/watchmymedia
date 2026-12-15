@@ -7,10 +7,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // keyedSample renders a clip whose keyframes fall at uneven times, as in
@@ -215,4 +217,105 @@ func sidxStart(b []byte, track uint32) (float64, bool) {
 		return float64(binary.BigEndian.Uint32(b[x.body+12:])) / float64(scale), true
 	}
 	return 0, false
+}
+
+// A segment whose fragment is a whole long keyframe interval is cut into
+// fragments of about a second, with every sample, time and flag as it was;
+// segments with no fragment that large are returned as they are.
+func TestLargeFragmentsAreCutIntoSeconds(t *testing.T) {
+	t.Parallel()
+	ffmpeg := needFFmpeg(t)
+	src := keyedSample(t, ffmpeg, 12, "0,10")
+	init, pieces := hlsPieces(t, ffmpeg, src, filepath.Join(t.TempDir(), "r"), "")
+	in, err := parseInit(init)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var joined []byte
+	for _, p := range pieces {
+		x, err := patchFragment(p, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		joined = append(joined, x...)
+	}
+	moofs := func(b []byte) int {
+		top, _ := mp4Boxes(b, 0, len(b))
+		n := 0
+		for _, x := range top {
+			if x.typ == "moof" {
+				n++
+			}
+		}
+		return n
+	}
+	largest := 0
+	top, _ := mp4Boxes(joined, 0, len(joined))
+	for _, x := range top {
+		if x.typ == "mdat" {
+			largest = max(largest, x.end-x.body)
+		}
+	}
+	if same := splitLargeFragments(joined, in, largest, time.Second); &same[0] != &joined[0] {
+		t.Error("a segment with no large fragment was copied")
+	}
+	// Just over the limit, the ten-second fragment becomes ten of a second
+	// and the two-second one stays whole.
+	cut := splitLargeFragments(joined, in, largest-1, time.Second)
+	if before, after := moofs(joined), moofs(cut); before != len(pieces) || before != 2 || after != 11 {
+		t.Fatalf("fragments: %d before, %d after the cut", before, after)
+	}
+	// Where a second holds more than half the limit, fragments are shorter.
+	small := splitLargeFragments(joined, in, largest/8, time.Second)
+	if moofs(small) <= moofs(cut) {
+		t.Errorf("fragments: %d at an eighth of the limit, %d just under it", moofs(small), moofs(cut))
+	}
+	// Video decode times rise from one fragment to the next.
+	top, _ = mp4Boxes(cut, 0, len(cut))
+	last := uint64(0)
+	for _, x := range top {
+		if x.typ != "moof" {
+			continue
+		}
+		if v := tfdts(t, cut[x.start:x.end])[in.Video]; v != 0 {
+			if v <= last {
+				t.Fatalf("video tfdt %d after %d", v, last)
+			}
+			last = v
+		}
+	}
+	// ffprobe sees the same packets: times, sizes, flags and contents.
+	probe := func(b []byte) string {
+		f := filepath.Join(t.TempDir(), "s.mp4")
+		if err := os.WriteFile(f, append(append([]byte{}, in.Stripped...), b...), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out, err := exec.Command(filepath.Join(filepath.Dir(ffmpeg), "ffprobe"), "-v", "error", "-show_data_hash", "md5",
+			"-show_entries", "packet=stream_index,pts,dts,duration,size,flags,data_hash", "-of", "csv=p=0", f).Output()
+		if err != nil {
+			t.Skipf("ffprobe: %v", err)
+		}
+		lines := strings.Fields(string(out))
+		sort.Strings(lines)
+		return strings.Join(lines, "\n")
+	}
+	whole := probe(joined)
+	if whole == "" || probe(cut) != whole || probe(small) != whole {
+		t.Error("the cut segment's packets differ from the whole one's")
+	}
+	// The audio a Cast receiver takes on its own is cut from cut segments
+	// as from whole ones.
+	a1, err1 := splitFragment(joined, in.Audio)
+	a2, err2 := splitFragment(cut, in.Audio)
+	if err1 != nil || err2 != nil || len(a2) < len(a1)*9/10 || len(a2) > len(a1)*11/10 {
+		t.Errorf("audio rendition: %d bytes (%v) whole, %d (%v) cut", len(a1), err1, len(a2), err2)
+	}
+	// A fragment laid out otherwise is left whole.
+	broken := slices.Clone(joined)
+	if i := bytes.Index(broken, []byte("trun")); i > 0 {
+		broken[i+7] &^= trunDataOffset
+	}
+	if out := splitLargeFragments(broken, in, 16<<10, time.Second); !bytes.Equal(out, broken) {
+		t.Error("a fragment the cut can't read was changed")
+	}
 }
