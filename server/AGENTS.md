@@ -884,6 +884,18 @@ encoder takes only uploaded frames. The probe records a `device` diagnostic
 when no node is visible and explains ffmpeg's "Permission denied" on one;
 tests stand in for another platform
 with `detectHardwareOn` and `pipelineOnOS`.
+Rockchip's MPP (`rkmpp`: jellyfin-ffmpeg's arm64 build, on boards such as
+the RK3588) comes last in Linux's auto order and takes no index. MPP
+decodes to DRM PRIME frames, `vpp_rkrga` scales them (at most 8 times
+smaller in one pass, so the tone mapping check scales 4K to 360p, the
+smallest rung) and `tonemap_opencl` maps HDR on the board's Mali GPU.
+`hevc_rkmpp` has no Main 10, so these boards convert to H.264. When MPP
+can't start, the probe's diagnostic names the devices it needs
+(`/dev/mpp_service`, `/dev/rga`, `/dev/dma_heap`, `/dev/dri`). Only auto
+reaches it so far: `internal/hwdevice` accepts the name, but
+`transcode.hwaccel`'s list in `internal/config`, the settings API's and
+`Capabilities.HWAccel`'s enums (and so the API documents) and the web's
+choices don't have it yet.
 Add an encoder to the table in `internal/playback/encoders.go`. Store and
 read probes with `probe.Encode` and `probe.Parse`: chapters, the start
 time, each video stream's codec tag and Dolby Vision base layer and level,

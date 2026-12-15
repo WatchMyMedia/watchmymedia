@@ -9,8 +9,9 @@ import (
 	"time"
 )
 
-// The CUDA, QSV and AMF chains cannot run here (no such GPUs), so their
-// command lines are pinned down instead; Detect proves them on the machine.
+// The CUDA, QSV, AMF and Rockchip chains cannot run here (no such GPUs), so
+// their command lines are pinned down instead; Detect proves them on the
+// machine.
 func TestGPUPipelineArgs(t *testing.T) {
 	t.Parallel()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -57,6 +58,14 @@ func TestGPUPipelineArgs(t *testing.T) {
 			toneMap: "format=nv12|p010le|d3d11,hwupload,hwmap=derive_device=opencl:mode=read,scale_opencl=w=1920:h=1080,tonemap_opencl=tonemap=bt2390:desat=0:peak=100:t=bt709:m=bt709:p=bt709:format=nv12,hwmap=derive_device=d3d11va:mode=write:reverse=1",
 			keep:    "format=nv12|p010le|d3d11,hwupload,hwmap=derive_device=opencl:mode=read,scale_opencl=w=3840:h=2160:format=p010le,hwmap=derive_device=d3d11va:mode=write:reverse=1",
 			burn:    "hwmap=derive_device=d3d11va:mode=write:reverse=1,hwdownload,format=nv12,format=yuv420p,subtitles='/m/movie.mkv':si=1",
+		},
+		{
+			hw: "rkmpp", h264: "h264_rkmpp", hevc: "hevc_rkmpp",
+			device:  "-hwaccel rkmpp -hwaccel_device rk -hwaccel_output_format drm_prime -init_hw_device rkmpp=rk -filter_hw_device rk -i /m/movie.mkv",
+			plain:   "format=nv12|p010le|drm_prime,hwupload,vpp_rkrga=w=1920:h=1080:format=nv12",
+			toneMap: "format=nv12|p010le|drm_prime,hwupload,vpp_rkrga=w=1920:h=1080:format=p010,hwmap=derive_device=opencl,tonemap_opencl=tonemap=bt2390:desat=0:peak=100:t=bt709:m=bt709:p=bt709:format=nv12,hwmap=derive_device=rkmpp:reverse=1,format=drm_prime",
+			keep:    "format=nv12|p010le|drm_prime,hwupload,vpp_rkrga=w=3840:h=2160:format=p010le",
+			burn:    "hwmap=derive_device=rkmpp:reverse=1,format=drm_prime,hwdownload,format=nv12,format=yuv420p,subtitles='/m/movie.mkv':si=1",
 		},
 	} {
 		if tc.hw == "vaapi" && renderNode(nil) == "" {
@@ -217,7 +226,7 @@ func TestHardwareFailureFallsBackToSoftware(t *testing.T) {
 
 func TestHwaccelOf(t *testing.T) {
 	t.Parallel()
-	for enc, want := range map[string]string{"h264_videotoolbox": "videotoolbox", "hevc_nvenc": "nvenc", "h264_qsv": "qsv", "hevc_vaapi": "vaapi", "h264_amf": "amf", "libx264": "software", "copy": "software"} {
+	for enc, want := range map[string]string{"h264_videotoolbox": "videotoolbox", "hevc_nvenc": "nvenc", "h264_qsv": "qsv", "hevc_vaapi": "vaapi", "h264_amf": "amf", "h264_rkmpp": "rkmpp", "libx264": "software", "copy": "software"} {
 		if got := hwaccelOf(enc); got != want {
 			t.Errorf("hwaccelOf(%s) = %s, want %s", enc, got, want)
 		}

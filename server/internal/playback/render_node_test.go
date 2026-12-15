@@ -149,3 +149,78 @@ func TestLinuxVAAPIPipelineIsProved(t *testing.T) {
 		}
 	}
 }
+
+// fakeRockchipProbe is jellyfin-ffmpeg on a Linux arm64 board: libx264,
+// libx265 and Rockchip's MPP encoders, whose HEVC one refuses Main 10. mpp,
+// when set, is how every run that opens MPP fails.
+type fakeRockchipProbe struct {
+	fakeHardwareProbe
+	mpp error
+}
+
+func (f *fakeRockchipProbe) run(ctx context.Context, a []string, d time.Duration) hardwareProbeResult {
+	switch joined := strings.Join(a, " "); {
+	case slices.Contains(a, "-encoders"):
+		f.calls = append(f.calls, slices.Clone(a))
+		return hardwareProbeResult{output: " V..... libx264 x264\n V..... libx265 HEVC\n V..... h264_rkmpp Rockchip MPP\n V..... hevc_rkmpp Rockchip MPP\n"}
+	case f.mpp != nil && strings.Contains(joined, "rkmpp"):
+		f.calls = append(f.calls, slices.Clone(a))
+		return hardwareProbeResult{err: f.mpp}
+	case slices.Contains(a, "hevc_rkmpp") && slices.Contains(a, "main10"):
+		f.calls = append(f.calls, slices.Clone(a))
+		return hardwareProbeResult{err: errors.New(`exit status 234: Unable to parse "profile" option value "main10"`)}
+	}
+	return f.fakeHardwareProbe.run(ctx, a, d)
+}
+
+// On a Rockchip board, auto finds MPP, last of Linux's backends: it
+// converts to H.264 (its HEVC encoder has no Main 10), and its pipeline is
+// proved like the others, MPP decoding, the RGA scaling and OpenCL tone
+// mapping. Elsewhere MPP fails to start, and the diagnostic says what it
+// needs on a board.
+func TestRockchipMPPIsProved(t *testing.T) {
+	t.Parallel()
+	log := slog.New(slog.DiscardHandler)
+	none := func(*int) string { return "" }
+	for _, pref := range []string{"auto", "rkmpp"} {
+		f := fakeRockchipProbe{}
+		c := detectHardwareOn(t.Context(), "fake-ffmpeg", pref, nil, log, f.run, f.run, "linux", none)
+		if c.HWAccel != "rkmpp" || c.Encoder != "h264_rkmpp" || c.HEVCEncoder != "" || !c.GPUFilters || !c.gpuToneMap || c.MaxHeight != 2160 {
+			t.Fatalf("%s: caps=%+v", pref, c)
+		}
+		var scale, tone, benchmark bool
+		for _, a := range f.calls {
+			joined := strings.Join(a, " ")
+			if !strings.HasPrefix(joined, "-hwaccel rkmpp -hwaccel_device rk -hwaccel_output_format drm_prime -init_hw_device rkmpp=rk -filter_hw_device rk ") {
+				continue
+			}
+			switch {
+			case slices.Contains(a, "-progress"):
+				benchmark = strings.Contains(joined, "vpp_rkrga=w=3840:h=2160:format=p010,hwmap=derive_device=opencl,tonemap_opencl=") && strings.Contains(joined, "-c:v h264_rkmpp -rc_mode VBR")
+			case strings.Contains(joined, "format=drm_prime,format=nv12|p010le|drm_prime,hwupload,vpp_rkrga=w=256:h=144:format=nv12 "):
+				scale = true
+			case strings.Contains(joined, "vpp_rkrga=w=640:h=360:format=p010,hwmap=derive_device=opencl,tonemap_opencl=tonemap=bt2390:desat=0:peak=100:t=bt709:m=bt709:p=bt709:format=nv12,hwmap=derive_device=rkmpp:reverse=1,format=drm_prime "):
+				tone = true
+			}
+		}
+		if !scale || !tone || !benchmark {
+			t.Fatalf("%s: pipeline probes missing (scale %v, tone %v, 4K %v): %v", pref, scale, tone, benchmark, f.calls)
+		}
+		if !slices.ContainsFunc(c.Diagnostics, func(d HardwareDiagnostic) bool {
+			return d.Encoder == "hevc_rkmpp" && d.Stage == "encode" && !d.OK && strings.Contains(d.Detail, "main10")
+		}) {
+			t.Fatalf("%s: no Main 10 diagnostic: %+v", pref, c.Diagnostics)
+		}
+	}
+
+	f := fakeRockchipProbe{mpp: errors.New("exit status 187: Failed to init MPP context: -1")}
+	c := detectHardwareOn(t.Context(), "fake-ffmpeg", "auto", nil, log, f.run, f.run, "linux", none)
+	if c.HWAccel != "software" || c.Encoder != "libx264" || c.GPUFilters {
+		t.Fatalf("without MPP: caps=%+v", c)
+	}
+	if !slices.ContainsFunc(c.Diagnostics, func(d HardwareDiagnostic) bool {
+		return d.Encoder == "h264_rkmpp" && d.Stage == "encode" && !d.OK && strings.Contains(d.Detail, "/dev/mpp_service") && strings.Contains(d.Detail, "--device")
+	}) {
+		t.Fatalf("MPP's failure is not explained: %+v", c.Diagnostics)
+	}
+}

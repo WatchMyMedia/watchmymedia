@@ -129,6 +129,11 @@ func (p *hardwareProbe) record(encoder, stage string, r hardwareProbeResult, fps
 				detail += fmt.Sprintf(" (the server's user cannot open %s: it needs the group that owns the device, or in Docker pass --device /dev/dri and let the entrypoint add the group)", node)
 			}
 		}
+		// MPP fails the same way on an arm64 machine that isn't a Rockchip
+		// board and on one whose devices the server can't open.
+		if hwaccelOf(encoder) == "rkmpp" && (strings.Contains(detail, "MPP context") || strings.Contains(detail, "ermission denied")) {
+			detail += " (on a Rockchip board, MPP needs /dev/mpp_service, /dev/rga, /dev/dma_heap and /dev/dri: in Docker pass each with --device, and the server's user needs the groups that own them)"
+		}
 		// Error tails are already bounded by ffexec. Also bound non-process errors.
 		d.Detail = string([]rune(detail)[:min(len([]rune(detail)), 2000)])
 	}
@@ -222,8 +227,9 @@ func detectHardwareOn(ctx context.Context, ffmpeg, pref string, device *int, log
 			p.record(pref, "selection", hardwareProbeResult{err: errors.New("requested hardware backend is unavailable on the selected adapter")}, 0)
 		}
 	} else {
-		order := []string{"nvenc", "qsv", "vaapi"}
-		switch runtime.GOOS {
+		// Rockchip's MPP encoders are in arm64 builds alone.
+		order := []string{"nvenc", "qsv", "vaapi", "rkmpp"}
+		switch p.platform() {
 		case "darwin":
 			order = []string{"videotoolbox"}
 		case "windows":
@@ -412,7 +418,9 @@ func (p *hardwareProbe) gpuWorks(encoder string, path pipeline, toneMap bool) bo
 	}
 	spec := Spec{Video: VideoPlan{Codec: "h264", Width: 256, Height: 144, BitDepth: 8}}
 	if toneMap {
-		spec.Video.HDR, spec.Video.BitDepth, spec.Video.ToneMap = "hdr10", 10, true
+		// 4K to 360p, the smallest rung, which Rockchip's RGA scales in
+		// one pass; it can't shrink a picture more than 8 times in one.
+		spec.Video = VideoPlan{Codec: "h264", Width: 640, Height: 360, HDR: "hdr10", BitDepth: 10, ToneMap: true}
 	}
 	a := append(append([]string(nil), path.decode...), path.devices...)
 	a = append(a, "-i", input, "-frames:v", "1", "-an", "-vf", strictDecodeFilter(path)+","+strings.Join(gpuChain(path, spec, false), ","), "-c:v", encoder)

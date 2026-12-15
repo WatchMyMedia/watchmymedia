@@ -1,6 +1,7 @@
 // Package hwdevice validates an explicit hardware adapter preference shared by
 // config, settings and playback. Indices belong to an encoder backend, not to
 // a universal list of GPUs: CUDA for NVENC, DirectX for Windows QSV and AMF.
+// VideoToolbox and Rockchip's MPP have one device each and take no index.
 package hwdevice
 
 import (
@@ -27,7 +28,7 @@ func ValidateOn(accel string, device *int, platform string) error {
 
 func validate(accel string, device *int, platform string) error {
 	switch accel {
-	case "", "auto", "software", "videotoolbox", "nvenc", "qsv", "vaapi", "amf":
+	case "", "auto", "software", "videotoolbox", "nvenc", "qsv", "vaapi", "amf", "rkmpp":
 	default:
 		return fmt.Errorf("unknown hardware backend %q", accel)
 	}

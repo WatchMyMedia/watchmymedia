@@ -11,10 +11,11 @@ import (
 // decoding in software (a codec or profile the GPU cannot decode), and the
 // upload filters lift those; hwupload passes hardware frames through.
 //
-// Only VideoToolbox has been run on real hardware so far. The CUDA, QSV and
-// AMF chains follow the filters the bundled jellyfin-ffmpeg builds carry,
-// and Detect uses one only after a real encoded input has been decoded and
-// carried through its filter chain. Hardware acceptance remains separate.
+// Only VideoToolbox has been run on real hardware so far. The CUDA, QSV,
+// AMF and Rockchip chains follow the filters the bundled jellyfin-ffmpeg
+// builds carry, and Detect uses one only after a real encoded input has
+// been decoded and carried through its filter chain. Hardware acceptance
+// remains separate.
 type pipeline struct {
 	// decode asks for hardware decoding into GPU memory; devices creates
 	// the device the filters use. Both go before -i.
@@ -128,6 +129,33 @@ var pipelines = map[string]pipeline{
 				f = append(f, "scale_opencl="+strings.Join(append(o, "format="+out), ":"))
 			}
 			return append(f, "hwmap=derive_device=d3d11va:mode=write:reverse=1"), out
+		},
+	},
+	// Rockchip's MPP on Linux arm64 boards such as the RK3588, as
+	// jellyfin-ffmpeg builds it: MPP decodes into DRM PRIME frames, the
+	// RGA scales them (vpp_rkrga, which takes scale's size expressions),
+	// and HDR is mapped to SDR in OpenCL on the board's Mali GPU, which
+	// shares the frames' memory, then mapped back for the encoder. Without
+	// the vendor's OpenCL driver the tone mapping check fails and HDR
+	// sources take the CPU filters. The RK3588's RGA3 scales by up to 8
+	// times in one pass: 4K to 360p, the smallest rung, is 6.
+	"rkmpp": {
+		decode:   []string{"-hwaccel", "rkmpp", "-hwaccel_device", "rk", "-hwaccel_output_format", "drm_prime"},
+		devices:  []string{"-init_hw_device", "rkmpp=rk", "-filter_hw_device", "rk"},
+		upload:   "format=nv12|p010le|drm_prime,hwupload",
+		sizeExpr: true,
+		filters: func(spec Spec, toneMap bool, out string) ([]string, string) {
+			o := sizeOptions(spec, true)
+			if !toneMap {
+				return []string{"vpp_rkrga=" + strings.Join(append(o, "format="+out), ":")}, out
+			}
+			return []string{
+				"vpp_rkrga=" + strings.Join(append(o, "format=p010"), ":"),
+				"hwmap=derive_device=opencl",
+				"tonemap_opencl=" + toneMapOptions(out),
+				"hwmap=derive_device=rkmpp:reverse=1",
+				"format=drm_prime",
+			}, out
 		},
 	},
 }
