@@ -562,8 +562,15 @@ func measureSoftwareSpeed(ctx context.Context, gate bgwork.Gate, ffmpeg string, 
 		// asks the list for the encoder it builds the input with.
 		p := hardwareProbe{ctx: ctx, ffmpeg: ffmpeg, log: log, run: run, low: run, encoders: " libx264 "}
 		defer p.removeInputs()
-		fps = p.speed1080()
-		diagnostics = p.diagnostics
+		measured := p.speed1080()
+		// The gate looks for plays once a second, so one that started in
+		// the test's last second shared the processor with it unseen. Such
+		// a test measured less than the processor does and runs again once
+		// nothing plays.
+		if gate.Busy != nil && gate.Busy() {
+			return bgwork.ErrBusy
+		}
+		fps, diagnostics = measured, p.diagnostics
 		return nil
 	})
 	return fps, diagnostics, err

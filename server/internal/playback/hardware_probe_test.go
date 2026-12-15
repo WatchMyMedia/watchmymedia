@@ -500,6 +500,49 @@ func TestProcessorTestTimesA1080pConversion(t *testing.T) {
 
 // The processor's test runs only while nothing plays: it waits for plays to
 // stop, and starts again from the beginning when one starts during it.
+// A play that starts in the test's last second, before the gate looks
+// again, shared the processor with it all the same: the test's speed is
+// not kept, and the test runs again once nothing plays.
+func TestProcessorTestRunsAgainAfterAPlayItMissed(t *testing.T) {
+	// Sequential: it holds hardwareProbeSlot, inside a bubble.
+	synctest.Test(t, func(t *testing.T) {
+		var busy atomic.Bool
+		var tests atomic.Int32
+		shared, alone := fakeHardwareProbe{softwareFPS: 20}, fakeHardwareProbe{softwareFPS: 50}
+		run := func(ctx context.Context, a []string, d time.Duration) hardwareProbeResult {
+			if !slices.Contains(a, "-progress") {
+				return alone.run(ctx, a, d)
+			}
+			if tests.Add(1) == 1 {
+				// The play starts as the first test ends, and the gate
+				// hasn't looked since.
+				busy.Store(true)
+				return shared.run(ctx, a, d)
+			}
+			return alone.run(ctx, a, d)
+		}
+		type result struct {
+			fps float64
+			err error
+		}
+		done := make(chan result, 1)
+		go func() {
+			fps, _, err := measureSoftwareSpeed(t.Context(), bgwork.Gate{Busy: busy.Load}, "fake-ffmpeg", slog.New(slog.DiscardHandler), run)
+			done <- result{fps, err}
+		}()
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if n := tests.Load(); n != 1 || len(done) != 0 {
+			t.Fatalf("%d tests, one shared with a play was kept: %v", n, len(done) != 0)
+		}
+		busy.Store(false)
+		r := <-done
+		if r.err != nil || math.Abs(r.fps-50) >= 1 || tests.Load() != 2 {
+			t.Fatalf("fps=%v err=%v after %d tests", r.fps, r.err, tests.Load())
+		}
+	})
+}
+
 func TestProcessorTestGivesWayToPlays(t *testing.T) {
 	// Sequential: it holds hardwareProbeSlot, inside a bubble.
 	synctest.Test(t, func(t *testing.T) {
