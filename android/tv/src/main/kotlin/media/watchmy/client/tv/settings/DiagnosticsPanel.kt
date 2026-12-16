@@ -46,6 +46,9 @@ import media.watchmy.client.tv.components.InitialFocus
 import media.watchmy.client.tv.components.TvButton
 import media.watchmy.client.tv.components.TvButtonStyle
 import media.watchmy.client.tv.components.TvDialog
+import media.watchmy.client.tv.components.TvReadBody
+import media.watchmy.client.tv.components.readingButtons
+import media.watchmy.client.tv.components.rememberTvReading
 import media.watchmy.client.tv.components.inter
 import media.watchmy.client.ui.WmmColors
 
@@ -75,26 +78,29 @@ internal fun DiagnosticsPanel(diagnostics: Diagnostics, app: String, onDismiss: 
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 Text("Diagnostics", style = inter(30.sp, FontWeight.SemiBold), color = WmmColors.Text)
-                Text(
-                    "The last times WatchMyMedia closed, and why, as Android recorded them. Copying puts this on the TV’s clipboard as plain text. Nothing is sent anywhere.",
-                    style = inter(18.sp, lineHeight = 26.sp),
-                    color = WmmColors.TextMuted,
-                )
-                Text(app, style = inter(17.sp), color = WmmColors.TextFaint)
-                val list = exits
-                when {
-                    list == null -> Text("Reading…", style = inter(19.sp), color = WmmColors.TextMuted)
-                    list.isEmpty() -> Text(NO_EXITS, style = inter(19.sp, lineHeight = 27.sp), color = WmmColors.TextSoft)
-                    else -> for (exit in list) {
-                        Column(Modifier.padding(vertical = 2.dp)) {
-                            Text(exit.headline(), style = inter(20.sp, FontWeight.SemiBold), color = WmmColors.Text)
-                            Text("${exit.whenLabel(now())} · ${exit.detail()}", style = inter(17.sp), color = WmmColors.TextMuted)
+                // Past the panel's room the record is read with Up from Copy.
+                val reading = rememberTvReading()
+                TvReadBody(reading, fill = true) {
+                    Text(
+                        "The last times WatchMyMedia closed, and why, as Android recorded them. Copying puts this on the TV’s clipboard as plain text. Nothing is sent anywhere.",
+                        style = inter(18.sp, lineHeight = 26.sp),
+                        color = WmmColors.TextMuted,
+                    )
+                    Text(app, style = inter(17.sp), color = WmmColors.TextFaint)
+                    val list = exits
+                    when {
+                        list == null -> Text("Reading…", style = inter(19.sp), color = WmmColors.TextMuted)
+                        list.isEmpty() -> Text(NO_EXITS, style = inter(19.sp, lineHeight = 27.sp), color = WmmColors.TextSoft)
+                        else -> for (exit in list) {
+                            Column(Modifier.padding(vertical = 2.dp)) {
+                                Text(exit.headline(), style = inter(20.sp, FontWeight.SemiBold), color = WmmColors.Text)
+                                Text("${exit.whenLabel(now())} · ${exit.detail()}", style = inter(17.sp), color = WmmColors.TextMuted)
+                            }
                         }
                     }
+                    Text(DIAGNOSTICS_NOTE, style = inter(17.sp, lineHeight = 24.sp), color = WmmColors.TextFaint)
                 }
-                Text(DIAGNOSTICS_NOTE, style = inter(17.sp, lineHeight = 24.sp), color = WmmColors.TextFaint)
-                Box(Modifier.weight(1f))
-                Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.readingButtons(reading), horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
                     TvButton(
                         if (copied) "Copied" else "Copy diagnostics",
                         {

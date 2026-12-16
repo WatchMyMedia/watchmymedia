@@ -7,7 +7,9 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isFocused
@@ -20,6 +22,7 @@ import media.watchmy.client.fake.FakeAppServices
 import media.watchmy.client.fake.fakeLatencyMs
 import media.watchmy.client.model.AiFailure
 import media.watchmy.client.model.AiState
+import media.watchmy.client.model.READ_MORE
 import media.watchmy.client.model.ShowArrival
 import media.watchmy.client.tv.TvTheme
 import org.junit.After
@@ -101,6 +104,54 @@ class ShowPageRecapTest {
         assertEquals("Try again", focused())
         press(Key.DirectionCenter)
         compose.waitUntil(5_000) { exists("The harbour closed in the first storm", substring = true) }
+    }
+
+    /** Opens the recap from Recap, beside Resume, and waits for the story, with focus on Resume in the panel. */
+    private fun openRecap(services: FakeAppServices) {
+        show(services)
+        press(Key.DirectionRight)
+        press(Key.DirectionCenter)
+        compose.waitUntil(5_000) { exists("The harbour closed in the first storm", substring = true) }
+        assertTrue("Resume in the panel: ${focused()}", focused().startsWith("Resume S"))
+    }
+
+    /** The story's words have focus: the focused element in the panel holds them. */
+    private fun storyFocused() =
+        compose.onAllNodes(isFocused() and hasAnyAncestor(isDialog()) and hasAnyDescendant(hasText("The harbour closed in the first storm", substring = true))).fetchSemanticsNodes().isNotEmpty()
+
+    /** How the recap was made, its last line, is in sight. */
+    private fun endInSight() = runCatching { compose.onNode(hasText("Made by AI from what the server has of the show", substring = true), useUnmergedTree = true).assertIsDisplayed() }.isSuccess
+
+    @Test fun `a long recap is read with up and down, and down at its end goes back to Resume`() {
+        val services = FakeAppServices(tv = true, ai = AiState.Own)
+        services.ai.recapLong = true
+        openRecap(services)
+        assertTrue("the hint says how to read on", exists(READ_MORE))
+        assertFalse("how it was made is out of sight", endInSight())
+
+        press(Key.DirectionUp)
+        assertTrue("up from the buttons reaches the story: ${focused()}", storyFocused())
+        assertFalse("the hint goes while the story has focus", exists(READ_MORE))
+
+        var presses = 0
+        while (!endInSight() && presses < 30) {
+            press(Key.DirectionDown)
+            presses++
+            assertTrue("down moves the story, keeping focus", storyFocused())
+        }
+        assertTrue("down reaches how it was made", endInSight())
+        assertTrue("the buttons stay", exists("Close"))
+
+        press(Key.DirectionDown)
+        assertTrue("down at the end goes back to Resume: ${focused()}", focused().startsWith("Resume S"))
+    }
+
+    @Test fun `a recap that fits takes no focus and shows no hint`() {
+        openRecap(FakeAppServices(tv = true, ai = AiState.Own))
+        assertTrue(endInSight())
+        assertFalse(exists(READ_MORE))
+        press(Key.DirectionUp)
+        assertTrue(focused(), focused().startsWith("Resume S"))
     }
 
     @Test fun `without AI there is no Recap`() {

@@ -81,7 +81,8 @@ val WidePanelWidth = 900.dp
  * A panel over a dimmed screen, from the right (or [side]): [width] wide,
  * full height, its content inside the safe area. Used by every TV panel so
  * they all look and move alike. [kicker] and [title] head it; [context] is
- * a grey line under the title.
+ * a grey line under the title. Words that may run past it go in a
+ * [TvReadBody], so they scroll and are read with the remote.
  */
 @Composable
 fun TvSidePanel(

@@ -3,7 +3,6 @@ package media.watchmy.client.tv.player
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,17 +16,14 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -40,11 +36,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -57,7 +48,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
-import kotlinx.coroutines.launch
 import media.watchmy.client.model.SCENE_ALSO_IN_LIBRARY
 import media.watchmy.client.model.SCENE_ASK_SOMETHING_ELSE
 import media.watchmy.client.model.SCENE_FAILED_TITLE
@@ -91,11 +81,14 @@ import media.watchmy.client.tv.components.TvButton
 import media.watchmy.client.tv.components.TvButtonSize
 import media.watchmy.client.tv.components.TvButtonStyle
 import media.watchmy.client.tv.components.TvPalette
+import media.watchmy.client.tv.components.TvReadBody
 import media.watchmy.client.tv.components.TvSidePanel
 import media.watchmy.client.tv.components.TvType
 import media.watchmy.client.tv.components.TvWaitDoing
 import media.watchmy.client.tv.components.TvWaitLines
 import media.watchmy.client.tv.components.WidePanelWidth
+import media.watchmy.client.tv.components.readingButtons
+import media.watchmy.client.tv.components.rememberTvReading
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.Artwork
 import media.watchmy.client.ui.components.rememberAiWaitMotion
@@ -199,34 +192,17 @@ internal interface SceneCalls {
  * takes focus, with the next question beside it. While it waits there are
  * lines where the answer will be and what it is reading, Resume keeps
  * focus, and the hint says Back stops waiting and plays on. A failure says
- * why in place, with Try again. Long answers scroll with ▲ ▼ once focus
- * moves up off the buttons.
+ * why in place, with Try again. An answer longer than the panel reads on
+ * as every panel's words do ([TvReadBody]): ▲ from the buttons moves into
+ * it, ▲ ▼ move it, and ▼ at its end comes back to the button.
  */
 @Composable
 internal fun SceneAnswerPanel(state: SceneViewModel.State, resumeFocus: FocusRequester, calls: SceneCalls) {
     val asked = state.asked ?: return
     val a = state.answer
     TvSidePanel(sceneHeading(asked.question, asked.text), width = WidePanelWidth, dim = SceneDim) {
-        val scroll = rememberScrollState()
-        val scope = rememberCoroutineScope()
-        Column(
-            Modifier
-                .weight(1f)
-                .verticalScroll(scroll)
-                // Reached with ▲ from the buttons only when there is more than fits; ▲ ▼ then move the words.
-                .focusProperties { canFocus = scroll.maxValue > 0 }
-                .onPreviewKeyEvent { e ->
-                    if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    val step = 240f
-                    when {
-                        e.key == Key.DirectionUp && scroll.value > 0 -> { scope.launch { scroll.animateScrollBy(-step) }; true }
-                        e.key == Key.DirectionDown && scroll.value < scroll.maxValue -> { scope.launch { scroll.animateScrollBy(step) }; true }
-                        else -> false
-                    }
-                }
-                .focusable(),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
+        val reading = rememberTvReading()
+        TvReadBody(reading, fill = true, spacing = 20.dp) {
             when {
                 state.waiting -> Waiting(asked, state.pictures)
                 state.limit && a?.failure != null -> sceneLimit(a.failure!!, System.currentTimeMillis()).let { (t, b, own) -> Failure(t, "$b $own") }
@@ -234,7 +210,7 @@ internal fun SceneAnswerPanel(state: SceneViewModel.State, resumeFocus: FocusReq
                 a != null -> Answer(a)
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp).readingButtons(reading), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
             TvButton("Resume", calls::resume, Modifier.focusRequester(resumeFocus), style = TvButtonStyle.Primary, icon = WmmIcons.Play, growFrom = TransformOrigin(0f, 0.5f))
             when {
                 state.waiting -> {
@@ -254,10 +230,6 @@ internal const val SCENE_BACK_PLAYS_ON = "Stops waiting and plays on"
 /** The lines where the answer will be: one group beside the frame, two under it. */
 private val BesideFrameWait = listOf(1f, 0.92f, 0.64f)
 private val UnderFrameWait = listOf(listOf(0.46f, 0.96f, 0.88f), listOf(0.4f, 0.94f, 0.58f))
-
-private suspend fun androidx.compose.foundation.ScrollState.animateScrollBy(by: Float) {
-    animateScrollTo((value + by.toInt()).coerceIn(0, maxValue))
-}
 
 /** While it waits: the frame to come, with lines beside it and under it, and what it is reading. */
 @Composable

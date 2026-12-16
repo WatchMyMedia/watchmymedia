@@ -27,11 +27,14 @@ import media.watchmy.client.tv.components.InitialFocus
 import media.watchmy.client.tv.components.QrCode
 import media.watchmy.client.tv.components.TvButton
 import media.watchmy.client.tv.components.TvDialog
+import media.watchmy.client.tv.components.TvReadBody
+import media.watchmy.client.tv.components.readingButtons
+import media.watchmy.client.tv.components.rememberTvReading
 import media.watchmy.client.tv.components.inter
 import media.watchmy.client.ui.PRIVACY_POLICY_URL
 import media.watchmy.client.ui.WmmColors
 
-/** The privacy policy: a TV has no browser, so its address and a QR code to open it on a phone. */
+/** The privacy policy: a TV has no browser, so its address and a QR code to open it on a phone; past the panel's room, read with Up from Close. */
 @Composable
 internal fun PrivacyDialog(onDismiss: () -> Unit) {
     val close = remember { FocusRequester() }
@@ -47,20 +50,22 @@ internal fun PrivacyDialog(onDismiss: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(22.dp),
             ) {
                 Text("Privacy policy", style = inter(30.sp, FontWeight.SemiBold), color = WmmColors.Text)
-                Text(
-                    "Scan the code with your phone, or open this address on any device.",
-                    style = inter(19.sp, lineHeight = 28.sp),
-                    color = WmmColors.TextMuted,
-                )
-                Text(PRIVACY_POLICY_URL.removePrefix("https://"), style = inter(26.sp, FontWeight.SemiBold), color = WmmColors.Text)
-                Box(
-                    Modifier.size(340.dp).background(Color.White, RoundedCornerShape(20.dp)).padding(24.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    QrCode(PRIVACY_POLICY_URL, contentDescription = "QR code for the privacy policy", modifier = Modifier.fillMaxSize())
+                val reading = rememberTvReading()
+                TvReadBody(reading, fill = true, spacing = 22.dp) {
+                    Text(
+                        "Scan the code with your phone, or open this address on any device.",
+                        style = inter(19.sp, lineHeight = 28.sp),
+                        color = WmmColors.TextMuted,
+                    )
+                    Text(PRIVACY_POLICY_URL.removePrefix("https://"), style = inter(26.sp, FontWeight.SemiBold), color = WmmColors.Text)
+                    Box(
+                        Modifier.size(340.dp).background(Color.White, RoundedCornerShape(20.dp)).padding(24.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        QrCode(PRIVACY_POLICY_URL, contentDescription = "QR code for the privacy policy", modifier = Modifier.fillMaxSize())
+                    }
                 }
-                Box(Modifier.weight(1f))
-                TvButton("Close", onDismiss, Modifier.focusRequester(close))
+                TvButton("Close", onDismiss, Modifier.readingButtons(reading).focusRequester(close))
             }
         }
         InitialFocus(close)
@@ -78,6 +83,7 @@ private val Licences = listOf(
     "ZXing" to "Apache License 2.0",
 )
 
+/** The libraries and their licences; past the panel's room, read with Up from Close. */
 @Composable
 internal fun LicencesDialog(onDismiss: () -> Unit) {
     val close = remember { FocusRequester() }
@@ -93,15 +99,17 @@ internal fun LicencesDialog(onDismiss: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 Text("Open-source licences", style = inter(30.sp, FontWeight.SemiBold), color = WmmColors.Text)
-                Text("WatchMyMedia is built with these. Thank you to their authors.", style = inter(18.sp, lineHeight = 26.sp), color = WmmColors.TextMuted)
-                for ((name, licence) in Licences) {
-                    Column(Modifier.padding(vertical = 4.dp)) {
-                        Text(name, style = inter(20.sp, FontWeight.SemiBold), color = WmmColors.Text)
-                        Text(licence, style = inter(17.sp), color = WmmColors.TextMuted)
+                val reading = rememberTvReading()
+                TvReadBody(reading, fill = true) {
+                    Text("WatchMyMedia is built with these. Thank you to their authors.", style = inter(18.sp, lineHeight = 26.sp), color = WmmColors.TextMuted)
+                    for ((name, licence) in Licences) {
+                        Column(Modifier.padding(vertical = 4.dp)) {
+                            Text(name, style = inter(20.sp, FontWeight.SemiBold), color = WmmColors.Text)
+                            Text(licence, style = inter(17.sp), color = WmmColors.TextMuted)
+                        }
                     }
                 }
-                Box(Modifier.weight(1f))
-                TvButton("Close", onDismiss, Modifier.focusRequester(close))
+                TvButton("Close", onDismiss, Modifier.readingButtons(reading).focusRequester(close))
             }
         }
         InitialFocus(close)

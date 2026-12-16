@@ -622,9 +622,11 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
                     shownFillNote?.let { PlayerNote(it) }
                 }
 
-                // On a tabletop the answer opens on the half lying flat, under the picture it is about.
-                if (sceneOpen && split == null) {
-                    if (tablet && !portrait) SceneSide(scene, sceneActions, Modifier.align(Alignment.CenterEnd))
+                // On a tabletop the answer opens on the half lying flat, and on a tablet held upright in the room
+                // under the picture: both under the picture it is about. Inside the picture's own height it had
+                // little room for its words.
+                if (sceneOpen && split == null && !portrait) {
+                    if (tablet) SceneSide(scene, sceneActions, Modifier.align(Alignment.CenterEnd))
                     else SceneSheet(scene, sceneActions, Modifier.fillMaxSize())
                 }
                 val upNext = latest(state.upNext)
@@ -698,6 +700,8 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
                         answer = if (scene.open) ({ placed -> SceneSheet(scene, sceneActions, placed) }) else null,
                     )
                 }
+            } else if (portrait && scene.open) {
+                SceneSheet(scene, sceneActions, Modifier.weight(1f).fillMaxWidth())
             } else if (portrait) {
                 PortraitPlayerDetails(
                     state, episodes, ::openPicker,

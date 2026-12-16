@@ -1615,6 +1615,16 @@ minutes of playing a file, before and after a change.
   takes no pointer (`PointerShield`, `unreachable`). In the player a
   moving pointer keeps the controls up as a press does; it doesn't bring
   them up.
+- **Long words in panels and sheets** (an AI answer, a recap, a file's
+  details, a programme's description, licences): the words scroll when they
+  run past their room, their buttons stay in view, and an edge fades while
+  there is more beyond it, never cut with a line limit. On the phone and
+  tablet the body is `Modifier.fadingScroll` (`core:ui`); on the TV it is
+  `TvReadBody` with `readingButtons` on its buttons: words that run past
+  their room are a stop above the buttons, ▲ reaches them and a hint says
+  so, ▲ ▼ move them by most of what shows (`readMove` in `core:model`,
+  which also says which edges fade), and ▼ at the end goes back to the
+  button focus left. A new panel or sheet with words in it uses them.
 - **TV sizes**: a 1080p Google TV is 960×540 dp, so `TvTheme` sets the
   density to make the window 1920 dp wide. Inside it, a 1080p pixel is a dp
   on every TV and on the tablet emulator. Text uses `TvType`'s seven sizes

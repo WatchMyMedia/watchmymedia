@@ -109,8 +109,14 @@ class FakeAiRepository(
     /** The scene's answer is unsure, with less to go on. */
     var sceneUnsure: Boolean = false
 
+    /** The scene's answer runs far past its panel, ending with [LONG_ANSWER_END]. */
+    var sceneLong: Boolean = false
+
     /** Making a recap fails with this. */
     var recapFailure: AiFailure? = null
+
+    /** The recap runs far past its panel. */
+    var recapLong: Boolean = false
 
     /** A key check answers with this problem (refused, no-credit, unreachable, other). */
     var keyProblem: String? = null
@@ -383,7 +389,8 @@ class FakeAiRepository(
             ?: ShowRecap(
                 RecapState.Ready, summaries, upTo,
                 story = "The harbour closed in the first storm of the season, and Maren took the ferry out against the harbourmaster’s orders. " +
-                    "Someone has been moving the channel markers, and the town’s two families each think it was the other.",
+                    "Someone has been moving the channel markers, and the town’s two families each think it was the other." +
+                    (if (recapLong) "\n\n" + LONG_STORY else ""),
                 lastTime = "Wren found the logbook in the lantern room, with a page cut out. Maren told no one where the ferry had been that night.",
                 lastWatchedAtMs = lastWatched(showId),
             )
@@ -435,7 +442,7 @@ class FakeAiRepository(
             SceneQuestion.Happened -> "The harbourmaster told Maren the markers were moved last night, and that he knows who did it."
             SceneQuestion.Missed -> "Since the storm: the logbook was found with a page cut out, and Wren saw a light on the north buoy."
             SceneQuestion.Own -> "He means the north buoy: it has been dark since the storm, and he thinks someone put it out."
-        }
+        } + (if (sceneLong) "\n\n$LONG_STORY $LONG_ANSWER_END" else "")
         return SceneAnswer(
             SceneOutcome.Answer, ask.question, text, ask.positionMs,
             people = if (ask.question == SceneQuestion.Who) people else emptyList(),
@@ -492,6 +499,37 @@ class FakeAiRepository(
     }
 
     companion object {
+        /** The last words of a long scene answer ([sceneLong]): reading on with the remote or a finger reaches them. */
+        const val LONG_ANSWER_END = "That is why the north buoy matters to both of them now."
+
+        /**
+         * What a long answer and a long recap go on with: twenty short
+         * paragraphs, more than a panel holds on any screen, even where tests
+         * measure text narrower than a device does.
+         */
+        val LONG_STORY = listOf(
+            "Before the storm, the ferry ran twice a day between the harbour and the island.",
+            "Maren had skippered it for six years without missing a crossing.",
+            "The harbourmaster had warned her twice that season about leaving after dark.",
+            "Both times she went anyway, because the island’s doctor was on board.",
+            "On the night of the storm the channel markers were found moved half a mile to the east.",
+            "Anyone steering by them would have run onto the shoal below the lighthouse.",
+            "The harbourmaster believes that was the point: someone wanted a boat on the rocks.",
+            "The two families who run the town each blame the other.",
+            "The Holts say the Ashdown boatyard wanted the ferry contract back.",
+            "The Ashdowns say the Holts were paid to keep the island’s road closed.",
+            "Neither family has said where they were that night.",
+            "Wren found the lighthouse logbook with the page for that night cut out.",
+            "She has told only Maren that she saw a light on the north buoy at the hour the markers moved.",
+            "Since then the north buoy has been dark, and the harbourmaster thinks someone put it out.",
+            "The ferry has not sailed since; the island is waiting on its post and its medicine.",
+            "The council meets on Thursday to decide who runs the crossing next season.",
+            "Maren’s brother has offered to take the ferry out himself if she won’t.",
+            "The harbourmaster has asked the coastguard to check the buoy’s battery and its chain.",
+            "Wren has started keeping a second logbook, hidden under the lantern’s stand.",
+            "Nobody has yet asked why the doctor never reached the island that night.",
+        ).joinToString("\n\n")
+
         private const val HOUR = 3_600_000L
         private const val DAY = 24 * HOUR
         private val GENRES = listOf("Comedy", "Drama", "Mystery", "Sci-Fi", "Crime", "Animation", "Thriller")

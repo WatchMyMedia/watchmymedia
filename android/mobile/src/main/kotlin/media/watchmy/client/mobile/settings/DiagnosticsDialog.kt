@@ -1,10 +1,10 @@
 package media.watchmy.client.mobile.settings
 
+import media.watchmy.client.ui.components.fadingScroll
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,7 +58,7 @@ internal fun DiagnosticsDialog(onDismiss: () -> Unit) {
         containerColor = WmmColors.Surface2,
         title = { Text("Diagnostics") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fadingScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("The last times WatchMyMedia closed, and why, as Android recorded them. Copy puts this on the clipboard as plain text; nothing is sent anywhere.", style = body)
                 Text(about, style = body.copy(fontSize = 13.sp, color = WmmColors.Text))
                 val list = exits

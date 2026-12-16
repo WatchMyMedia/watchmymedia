@@ -28,7 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -101,6 +100,9 @@ import media.watchmy.client.ui.Inter
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.Artwork
 import media.watchmy.client.ui.components.WmmIcons
+import media.watchmy.client.ui.components.fadingEdges
+import media.watchmy.client.ui.components.fadingScroll
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.material3.DropdownMenu
@@ -108,12 +110,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -192,7 +189,7 @@ internal fun SceneIcon(state: SceneIconState, calls: SceneIconCalls, modifier: M
             SceneIconState.Out -> {
                 val scroll = rememberScrollState()
                 Row(
-                    Modifier.weight(1f, fill = false).fadeAtEnd { scroll.canScrollForward }.horizontalScroll(scroll),
+                    Modifier.weight(1f, fill = false).fadingEdges(scroll, 96.dp, Orientation.Horizontal).horizontalScroll(scroll),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -256,18 +253,6 @@ private fun SceneMenu(open: Boolean, calls: SceneIconCalls) {
         })
     }
 }
-
-/** Fades the last 96 dp to nothing while [more] says there is more to scroll to. */
-private fun Modifier.fadeAtEnd(more: () -> Boolean): Modifier =
-    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
-        drawContent()
-        if (more()) {
-            drawRect(
-                Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = size.width - 96.dp.toPx(), endX = size.width),
-                blendMode = BlendMode.DstIn,
-            )
-        }
-    }
 
 /**
  * Where the questions sit within the controls around them, so that a press
@@ -394,17 +379,17 @@ internal fun SceneSheet(state: SceneViewModel.State, actions: SceneActions, modi
             val frame = state.frameShown()
             if (beside && frame) {
                 Row(Modifier.weight(1f).padding(start = 20.dp, end = 20.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                    Column(Modifier.width(236.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.width(236.dp).fadingScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Frame(a, a?.positionMs ?: asked.positionMs)
                         if (a != null && !state.failed) MadeBy(a)
                     }
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(if (state.waiting) 14.dp else 8.dp)) {
+                    Column(Modifier.weight(1f).fadingScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(if (state.waiting) 14.dp else 8.dp)) {
                         SceneBody(state, SceneLayout.Beside)
                     }
                 }
             } else {
                 Column(
-                    Modifier.weight(1f, fill = !beside).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+                    Modifier.weight(1f, fill = !beside).fadingScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (frame) Frame(a, a?.positionMs ?: asked.positionMs)
@@ -427,7 +412,7 @@ internal fun SceneSide(state: SceneViewModel.State, actions: SceneActions, modif
             WithName("Close") { IconButton(onClick = actions.onClose) { Icon(WmmIcons.Close, contentDescription = "Close", tint = WmmColors.TextSoft) } }
         }
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+            Modifier.weight(1f).fadingScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(if (state.waiting) 16.dp else 14.dp),
         ) {
             if (state.frameShown()) Frame(a, a?.positionMs ?: asked.positionMs)

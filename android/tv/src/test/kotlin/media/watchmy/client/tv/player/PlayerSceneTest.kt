@@ -5,7 +5,9 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
@@ -21,6 +23,7 @@ import media.watchmy.client.model.AI_STILL_WORKING
 import media.watchmy.client.model.AiFailure
 import media.watchmy.client.model.AiState
 import media.watchmy.client.model.PlayRequest
+import media.watchmy.client.model.READ_MORE
 import media.watchmy.client.model.PlayerStatus
 import media.watchmy.client.model.AppServices
 import media.watchmy.client.model.PlaybackController
@@ -29,6 +32,7 @@ import media.watchmy.client.tv.TvTheme
 import media.watchmy.client.ui.ProvideAppServices
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -277,6 +281,72 @@ class PlayerSceneTest {
         assertTrue("the keyboard is still open", shows("About this moment. The picture stays paused until you ask."))
         assertEquals(PlayerStatus.Paused, status())
         assertTrue("the field has what was typed", shows("k jl"))
+    }
+
+    /** Asks What just happened? on [services] and waits for the answer, with focus on Resume. */
+    private fun askHappened(services: FakeAppServices) {
+        play(services)
+        press(Key.DirectionUp)
+        press(Key.DirectionRight)
+        press(Key.DirectionCenter)
+        compose.waitUntil(5_000) { shows("The harbourmaster told Maren", substring = true) }
+        assertEquals("Resume", focused())
+    }
+
+    /** The answer's words have focus: the focused element holds them. */
+    private fun answerFocused() = compose.onAllNodes(isFocused() and hasAnyDescendant(hasText("The harbourmaster told Maren", substring = true))).fetchSemanticsNodes().isNotEmpty()
+
+    /** How the answer was made, the last line under its words, is in sight. */
+    private fun endInSight() = runCatching { compose.onNode(hasText("Made by AI", substring = true), useUnmergedTree = true).assertIsDisplayed() }.isSuccess
+
+    @Test fun `a long answer is read with up and down, and down at its end goes back to Resume`() {
+        val services = FakeAppServices(tv = true, ai = AiState.Own)
+        services.ai.sceneLong = true
+        askHappened(services)
+        assertTrue("the hint says how to read on", shows(READ_MORE))
+        assertFalse("the end is out of sight", endInSight())
+
+        press(Key.DirectionUp)
+        assertTrue("up from Resume reaches the words: ${focused()}", answerFocused())
+        assertFalse("the hint goes while the words have focus", shows(READ_MORE))
+        press(Key.DirectionUp)
+        assertTrue("up at the top stays on the words", answerFocused())
+
+        var presses = 0
+        while (!endInSight() && presses < 30) {
+            press(Key.DirectionDown)
+            presses++
+            assertTrue("down moves the words, keeping focus", answerFocused())
+        }
+        assertTrue("down reaches the end", endInSight())
+        assertTrue("in more than one press: $presses", presses > 1)
+        assertTrue("the buttons stay", shows("Resume"))
+
+        press(Key.DirectionDown)
+        assertEquals("down at the end goes back to Resume", "Resume", focused())
+        assertTrue("and the hint is back", shows(READ_MORE))
+    }
+
+    @Test fun `down at the end goes back to the button focus went up from`() {
+        val services = FakeAppServices(tv = true, ai = AiState.Own)
+        services.ai.sceneLong = true
+        askHappened(services)
+        press(Key.DirectionRight)
+        val next = focused()
+        assertTrue(next, next != "Resume")
+        press(Key.DirectionUp)
+        assertTrue(answerFocused())
+        while (!endInSight()) press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        assertEquals(next, focused())
+    }
+
+    @Test fun `a short answer takes no focus and shows no hint`() {
+        askHappened(FakeAppServices(tv = true, ai = AiState.Own))
+        assertTrue(endInSight())
+        assertFalse(shows(READ_MORE))
+        press(Key.DirectionUp)
+        assertEquals("Resume", focused())
     }
 
     @Test fun `a trailer file has no questions`() {

@@ -1,5 +1,6 @@
 package media.watchmy.client.mobile.live
 
+import media.watchmy.client.ui.components.fadingScroll
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.background
@@ -28,7 +29,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -321,7 +321,7 @@ internal fun ProgrammeSheet(
     onFullScreen: (() -> Unit)? = null,
 ) {
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = WmmColors.Surface2) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
+        Column(Modifier.fillMaxWidth().fadingScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
             Box {
                 val gone = extras != null && personal.reminder == null && personal.gone != null
                 ProgrammePicture(selection.programme.takeIf { !gone }, selection.channel, Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)), preferStill = true)
