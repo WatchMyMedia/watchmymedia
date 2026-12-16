@@ -1,6 +1,7 @@
 package playback
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -211,4 +212,98 @@ func TestVODRunJunctions(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Where runs meet at a keyframe that a frame of copied sound starts on, the
+// sound goes on without a repeat or a gap. ffmpeg times sound it copies from
+// Matroska, which stores whole milliseconds, by counting samples on from the
+// run's first frame (av_rescale_delta), so runs that started at different
+// frames time it up to a third of a millisecond apart. The sample's AAC
+// frames are 21⅓ ms long, and one starts on every eighth second: at 24 s
+// the run from the start of the file and a run from 18 s put that frame on
+// either side of the keyframe, and so do a run from 18 s and one from 12 s.
+//
+// Where a run paused at 24 s went on from 18 s, the frame was in neither
+// run's piece, and the player skipped 21 ms. A play started at 18 s and
+// taken back a segment, once its first run had made up to 24 s, was sent
+// the frame twice: TestVODRunJunctions did that now and then, when its first
+// run happened to have stopped at 32 s (2026-12-15).
+func TestVODRunJunctionsOnASoundFrame(t *testing.T) {
+	ffmpeg := needFFmpeg(t)
+	ctx := context.Background()
+	path := junctionSample(t, ffmpeg, 0, "aac")
+	st, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := NewKeyframes(filepath.Join(filepath.Dir(ffmpeg), "ffprobe"), "", testLog).Get(ctx, path, st.Size(), "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const onFrame = 24 // seconds: a keyframe and a segment's start that an AAC frame starts on
+	start := func(t *testing.T, startMs int64) *Session {
+		t.Helper()
+		m := testManager(t, ffmpeg, "software")
+		m.vodAhead = time.Hour
+		s, err := m.Start(ctx, Spec{FileID: 1, PlayID: "p1", UserID: 1, Path: path, BurnIn: -1, Mode: ModeRemux, StartMs: startMs,
+			Video: VideoPlan{Codec: "mpeg4", Copy: true, Width: 320, Height: 180},
+			Audio: AudioPlan{Index: 1, Copy: true},
+			VOD:   &VODOptions{DurationMs: junctionSeconds * 1000, FrameRate: 24, Keyframes: keys}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { m.Stop(s.ID); waitRemoved(m) })
+		return s
+	}
+	// sentAsRead fails unless segment k goes out over a connection as the
+	// bytes the server reads for it: a joined piece's sound frames are
+	// held in memory, not in a file.
+	sentAsRead := func(t *testing.T, s *Session, k int, want []byte) {
+		t.Helper()
+		body, _, err := s.VODBody(ctx, fmt.Sprintf("v%05d.m4s", k))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = body.Close() }()
+		var got bytes.Buffer
+		if _, err := body.WriteTo(&got); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got.Bytes(), want) {
+			t.Fatalf("segment %d: %d bytes sent, %d read", k, got.Len(), len(want))
+		}
+	}
+
+	t.Run("goes on", func(t *testing.T) {
+		t.Parallel()
+		s := start(t, 0)
+		k := s.vod.segmentAt(onFrame * 1_000_000)
+		pauseOnBoundary(t, s, k)
+		order := make([]int, s.vod.Segments())
+		for i := range order {
+			order[i] = i
+		}
+		f, segs := fetchAll(t, s, order)
+		checkAudioFollows(t, ffmpeg, f, 0.05, junctionSeconds-0.1)
+		sentAsRead(t, s, k, segs[k])
+	})
+
+	t.Run("taken back", func(t *testing.T) {
+		t.Parallel()
+		s := start(t, 18_000)
+		at, k := s.vod.segmentAt(18_000_000), s.vod.segmentAt(onFrame*1_000_000)
+		if _, _, err := s.VODFile(ctx, fmt.Sprintf("v%05d.m4s", at)); err != nil {
+			t.Fatal(err)
+		}
+		// The first run has made up to 24 s, and has stopped: the request
+		// taken back starts a run of its own rather than letting it go on.
+		pauseOnBoundary(t, s, k)
+		s.vod.mu.Lock()
+		s.vod.run.paused = false
+		s.vod.mu.Unlock()
+		f, segs := fetchAll(t, s, []int{at - 1, at, k, k + 1})
+		from, to := float64(s.vod.bounds[at-1])/1e6, float64(s.vod.bounds[k+2])/1e6
+		checkAudioFollows(t, ffmpeg, f, from+0.6, to-0.2)
+		sentAsRead(t, s, k, segs[k])
+	})
 }

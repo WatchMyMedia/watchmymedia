@@ -453,13 +453,6 @@ func hasCut(t *testing.T, segs [][]byte) bool {
 	return false
 }
 
-func abs64(v int64) int64 {
-	if v < 0 {
-		return -v
-	}
-	return v
-}
-
 // msTicks is a millisecond in each of the init's tracks' timescales.
 func msTicks(t *testing.T, init []byte) map[uint32]int64 {
 	t.Helper()
