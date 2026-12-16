@@ -5,8 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,9 +40,12 @@ import media.watchmy.client.tv.components.TvButton
 import media.watchmy.client.tv.components.TvButtonStyle
 import media.watchmy.client.tv.components.TvDialog
 import media.watchmy.client.tv.components.TvPalette
+import media.watchmy.client.tv.components.TvReadBody
 import media.watchmy.client.tv.components.TvSidePanel
 import media.watchmy.client.tv.components.TvType
 import media.watchmy.client.tv.components.WidePanelWidth
+import media.watchmy.client.tv.components.readingButtons
+import media.watchmy.client.tv.components.rememberTvReading
 import media.watchmy.client.tv.components.tryFocus
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.WmmIcons
@@ -62,7 +63,8 @@ internal fun TvRecap.besideOn(reason: OnTopReason?): Boolean =
  * what happened last time, and how it was made. Focus opens on Resume (the
  * episode on top), and Close or Back puts the page back with focus on Recap.
  * While it is being made it says what it is reading; a recap that failed
- * says why, in place, with Try again.
+ * says why, in place, with Try again. A recap longer than the panel reads
+ * on with ▲ from the buttons ([TvReadBody]).
  */
 @Composable
 internal fun RecapPanel(state: RecapViewModel.State, season: Int?, episode: Int?, onResume: () -> Unit, onRetry: () -> Unit, onClose: () -> Unit) {
@@ -70,7 +72,8 @@ internal fun RecapPanel(state: RecapViewModel.State, season: Int?, episode: Int?
     TvDialog(onClose) {
         val recap = state.recap
         TvSidePanel(RECAP_STORY_SO_FAR, width = WidePanelWidth, context = recapUpTo(recap?.upTo).replaceFirstChar { it.uppercaseChar() }.ifEmpty { null }) {
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            val reading = rememberTvReading()
+            TvReadBody(reading) {
                 when {
                     state.error != null -> Failed("Couldn’t make the recap", state.error!!)
                     // Lines where the story will be, and what is being read: a slow model takes most of a minute.
@@ -100,7 +103,7 @@ internal fun RecapPanel(state: RecapViewModel.State, season: Int?, episode: Int?
                 }
             }
             val failed = state.error != null || recap?.state == RecapState.Failed
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            Row(Modifier.padding(top = 8.dp).readingButtons(reading), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 TvButton(recapResume(season, episode), onResume, Modifier.focusRequester(resume), style = TvButtonStyle.Primary, growFrom = TransformOrigin(0f, 0.5f))
                 if (failed) TvButton(RECAP_TRY_AGAIN, onRetry)
                 TvButton("Close", onClose)

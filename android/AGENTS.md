@@ -436,6 +436,14 @@ Lint warnings that were already on `main` are not yours to fix in passing.
   still pointer moves, so a slide after a key must not count as the
   pointer's; and a mouse click puts the window in touch mode, which the next
   D-pad key leaves.
+- **Focus on something that scrolls.** Compose doesn't clip a focus
+  target's rectangle to its scrolling parent, and a `.focusable()` after
+  `verticalScroll` is judged by everything it scrolls: the scene answer's
+  words reached far under Resume, so ▲ from Resume never went to them once
+  they ran more than a little past the panel. Put the focus target before
+  the scroll, as `TvReadBody` does. And a `focusRestorer()` needs a focus
+  target after it (`focusGroup()`): without one, a `requestFocus` on its
+  requester went to the first button, not the one remembered.
 - **TV sizes and focus.** Text on the TV uses `TvType`'s seven sizes and
   nothing under 22 outside Settings; focus is `FocusableBox`'s one treatment
   and "chosen" is a gold tick or underline (README, "TV focus" and "TV
