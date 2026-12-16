@@ -23,7 +23,7 @@ func probeCommand(ctx context.Context, args []string, out, stderr io.Writer, sca
 	flags := flag.NewFlagSet("probe-transcoder", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	ffmpeg := flags.String("ffmpeg", config.ResolveTool("ffmpeg"), "FFmpeg binary to test (bundled binary preferred)")
-	hw := flags.String("hwaccel", "auto", "auto, software, videotoolbox, nvenc, qsv, vaapi or amf")
+	hw := flags.String("hwaccel", "auto", hwdevice.BackendList())
 	device := flags.Int("device", -1, "backend-specific adapter index; -1 uses its default")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -37,9 +37,7 @@ func probeCommand(ctx context.Context, args []string, out, stderr io.Writer, sca
 	if flags.NArg() != 0 {
 		return errors.New("probe-transcoder takes flags only")
 	}
-	switch *hw {
-	case "auto", "software", "videotoolbox", "nvenc", "qsv", "vaapi", "amf":
-	default:
+	if !hwdevice.Known(*hw) {
 		return fmt.Errorf("unknown hardware backend %q", *hw)
 	}
 	if err := hwdevice.Validate(*hw, device); err != nil {

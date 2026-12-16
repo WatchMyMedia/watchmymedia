@@ -761,6 +761,16 @@ before it reaches the end, depends on how fast ffmpeg goes between the
 session's looks at it, and a first version that waited timed out on CI's
 busy runners.
 
+The last segment ends where the video does, which can be before the file's
+duration: copied video ends with its last frame, a little before the
+sound. A run that goes to the end of the file without being stopped says
+where (`vodState.videoEnd`), and the last segment is whole once its pieces
+reach there, whichever run made them. It used to need the session's run
+to have made its last piece, so a play taken back a segment near the end,
+whose run from there dropped its copies of the first run's pieces, was
+told the last segment could not be made (2026-12-15).
+`TestVODLastSegmentFromAnEarlierRun` checks it.
+
 A seeked run's first piece is partial (`vodPiece.partial`): it doesn't count
 as already made when the next run picks where to start, another run's
 whole copy of it takes its place, and a run that starts before it drops it
@@ -962,12 +972,16 @@ can't start, the probe's diagnostic names the devices it needs
 `/dev/mali0` for tone mapping) and Docker's `--security-opt
 systempaths=unconfined` and `apparmor=unconfined`, as Jellyfin's guide for
 these boards does; `deploy/entrypoint.sh` gives the server's user the
-groups of those nodes as it does for `/dev/dri`. Only auto
-reaches it so far: `internal/hwdevice` accepts the name, but
-`transcode.hwaccel`'s list in `internal/config`, the settings API's and
-`Capabilities.HWAccel`'s enums (and so the API documents) and the web's
-choices don't have it yet.
-Add an encoder to the table in `internal/playback/encoders.go`. Store and
+groups of those nodes as it does for `/dev/dri`. Admins can choose it too:
+the web's Choose an encoder lists Rockchip on Linux where ffmpeg has an
+`_rkmpp` encoder (only the arm64 build does), or when it is the saved choice.
+Add an encoder to the table in `internal/playback/encoders.go`. A new
+family also goes in `hwdevice.Backends`, the one list of preferences that
+`transcode.hwaccel`, `probe-transcoder` and `hwdevice.Validate` take, and in
+the `hwaccel` enums of `Settings` and `UpdateSettingsInput` in
+`internal/api/settings.go` and of `Capabilities` in `internal/playback/hw.go`
+(`TestHardwareBackendEnums` fails when one is left out), then the web's
+lists in `web/src/lib/transcodingSettings.ts`. Store and
 read probes with `probe.Encode` and `probe.Parse`: chapters, the start
 time, each video stream's codec tag and Dolby Vision base layer and level,
 and each audio stream's commentary and audio-description flags

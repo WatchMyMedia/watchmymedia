@@ -3387,7 +3387,8 @@
               "nvenc",
               "qsv",
               "vaapi",
-              "amf"
+              "amf",
+              "rkmpp"
             ],
             "type": "string"
           },
@@ -19017,7 +19018,8 @@
               "nvenc",
               "qsv",
               "vaapi",
-              "amf"
+              "amf",
+              "rkmpp"
             ],
             "type": "string"
           },
@@ -21532,7 +21534,8 @@
               "nvenc",
               "qsv",
               "vaapi",
-              "amf"
+              "amf",
+              "rkmpp"
             ],
             "type": "string"
           },

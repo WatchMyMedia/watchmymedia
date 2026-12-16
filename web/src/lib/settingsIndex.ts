@@ -117,7 +117,7 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
   { tab: 'history', id: 'trim-stats', name: 'Trim statistics along with history' },
   { tab: 'history', id: 'household', name: 'Let everyone see what’s playing', words: ['now playing'] },
 
-  { tab: 'transcoding', id: 'encoder', name: 'Encoder', words: ['GPU', 'hardware', 'NVENC', 'Quick Sync', 'VAAPI', 'VideoToolbox', 'AMF'] },
+  { tab: 'transcoding', id: 'encoder', name: 'Encoder', words: ['GPU', 'hardware', 'NVENC', 'Quick Sync', 'VAAPI', 'VideoToolbox', 'AMF', 'Rockchip', 'MPP', 'RK3588'] },
   { tab: 'transcoding', id: 'seek-thumbnails', name: 'Make seek thumbnails', heading: 'Seek thumbnails', words: ['trickplay'] },
   { tab: 'transcoding', id: 'upload-limit', name: 'Remote upload limit', words: ['bandwidth'] },
 
