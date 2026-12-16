@@ -16,7 +16,8 @@ that stopped part way with "segment could not be made", and could not be started
 now plays through, and so does a rarer case of the same error; a sound frame is no longer sent
 twice where two conversions meet.
 This release changes only the server, with the web app it serves, so only the server was built:
-the apps stay at 3.2.0, and the Cast receiver has no changes.
+the apps stay at 3.2.0, and the Cast receiver has no changes. A beta ran on a Mac Studio;
+"What was tested", at the end, says what has run where.
 
 - This release doesn't change the server's database, so going back to 3.2.0 needs no backup.
 - The server stays at API level 46.
@@ -37,6 +38,9 @@ the apps stay at 3.2.0, and the Cast receiver has no changes.
   FFmpeg converts only the sound, a little ahead of the player, and the server puts it beside
   the picture from the file: 162 MB at most on the same test, where 3.2.0 took 479 MB. A Cast
   play, whose picture and sound are asked for apart, took 129 MB where it took 472 MB.
+- On a Mac Studio running the beta, 19 plays at once, ten of them read from the file and five of
+  those the 68 Mbps 4K film, took the server to 158 MB at most. Under 3.2.0, one play of that
+  film took it to between 774 and 902 MB.
 - Plays FFmpeg still copies or converts send each segment from the files that hold its pieces,
   rather than building it whole in memory first.
 - A file the server can't read this way, or one that changes during the play, goes to FFmpeg as
@@ -91,16 +95,25 @@ the apps stay at 3.2.0, and the Cast receiver has no changes.
   out of order; AAC, Dolby Digital, Dolby Digital Plus and FLAC, sent as they are and
   converted; Cast's separate sound), was played on test servers both from the file and through
   FFmpeg, and every frame's time, length, flags and bytes compared. Converted sound was played
-  through pauses, seeks and an idle play waking. The memory figures come from a throwaway
-  server playing a generated film at a TV's pace. The web app in Chrome played and sought both
-  kinds. The processor test and Rockchip's choice ran against stand-ins for FFmpeg, and the
-  Docker image's device setup in a container with stand-in devices. The stopped film was traced
-  in the server's log and keyframe index: a test film with the same keyframes failed the same
-  way without the fix and plays through with it, through FFmpeg as well as read from the file.
-  The last segment and the sound frame were made to fail every time by tests, and pass with
-  their fixes. Not tried yet: Android TV, Apple TV, Samsung and LG TVs and Cast playing
-  segments read from the file, a 4K film at 68 Mbps, a real NAS or Rockchip board, and the
-  stopped film itself.
+  through pauses, seeks and an idle play waking. The 117, 162 and 129 MB figures come from a
+  throwaway server playing a generated film at a TV's pace. The web app in Chrome played and
+  sought both kinds. The processor test and Rockchip's choice ran against stand-ins for FFmpeg,
+  and the Docker image's device setup in a container with stand-in devices. The stopped film was
+  traced in the server's log and keyframe index: a test film with the same keyframes failed the
+  same way without the fix and plays through with it, through FFmpeg as well as read from the
+  file. The last segment and the sound frame were made to fail every time by tests, and pass
+  with their fixes. A beta then ran on the Mac Studio where the film had stopped, which has a
+  hardware encoder. A test client on a laptop, asking for segments the way the Android TV,
+  Samsung, Apple TV, Cast, web and Android phone apps do and at a player's pace, played 19 files
+  at once for ten minutes: ten with their picture read from the file, five of them the 4K film
+  with its sound converted, four played as they are, and five converted. None stalled, none of
+  the ten fell back to FFmpeg, and the server logged no errors. The 4K film started in 0.9 to
+  1.6 seconds. The server's memory peaked at 158 MB while they played and was at 134 MB just
+  after they ended. Under 3.2.0, on the same machine, one such play of that film peaked at 774
+  to 902 MB, and the server stayed near 550 MB once several plays had run together. Not tried
+  yet: a real TV, Apple TV, phone or Cast device playing segments read from the file, the
+  stopped film at the places it stopped, a real NAS or Rockchip board, and the processor test on
+  a machine without a hardware encoder.
 
 ## 3.2.0
 
