@@ -10,7 +10,7 @@ import {
 import { afterClick, focusOpens, HOVER_OPEN_MS, LEAVE_FOLD_MS, leaveFolds, nudgeRight, onLift, panelKey, type OpenedBy } from '../../lib/ai/askPanel'
 import { isAIUnavailable } from '../../lib/ai/words'
 import { settingsHref } from '../../lib/settingsRoutes'
-import { errorText } from '../settings/hooks'
+import { errorText, useMedia } from '../settings/hooks'
 import { Icon, IconButton } from '../Icon'
 import { PlayerSheet } from '../PlayerPanels'
 import { playerButton } from '../playerStyles'
@@ -311,8 +311,9 @@ function Frame({ answer, positionMs }: { answer?: SceneAnswer; positionMs: numbe
  * The answer sheet: the question, the frame, then the answer, the people
  * in the shot, or why there is none. The picture stays paused until
  * Resume or Close. The answer scrolls under the question, and what to do
- * next stays at the foot however long it is: the made-by line, the other
- * questions, the field and Resume.
+ * next stays at the foot however long it is: the other questions, the
+ * field and Resume, with the made-by line over them from md up and at the
+ * end of the answer below it.
  */
 export function SceneAnswerSheet({ fileId, ask, episodeId, subtitleLanguage, onAsk, onResume }: {
   fileId: number
@@ -341,11 +342,17 @@ export function SceneAnswerSheet({ fileId, ask, episodeId, subtitleLanguage, onA
   const pictures = auth.user?.ai?.key?.pictures !== false
   const frame = a ? !!a.frame : pictures
 
+  // What it was made from goes under the answer at phone width, where the
+  // sheet is short and the words need the room; beside the picture it sits
+  // over the next questions. One line, placed by the width.
+  const wide = useMedia('(min-width: 768px)')
+  const madeBy = answered && a ? <MadeByAI bold="Made by AI">{madeFromWords(a)}</MadeByAI> : null
+
   const footer = (
     <div className="flex flex-col gap-3 border-t border-line-2 pt-4">
       {answered && a && (
         <>
-          <MadeByAI bold="Made by AI">{madeFromWords(a)}</MadeByAI>
+          {wide && madeBy}
           <div className="flex flex-wrap gap-2">
             {otherQuestions(ask.question).map((q) => (
               <button key={q.id} type="button" className="chip" onClick={() => onAsk(q.id)}>{q.words}</button>
@@ -451,6 +458,7 @@ export function SceneAnswerSheet({ fileId, ask, episodeId, subtitleLanguage, onA
           )}
         </div>
       )}
+      {!wide && madeBy}
     </PlayerSheet>
   )
 }

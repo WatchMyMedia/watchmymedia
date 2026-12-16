@@ -23,6 +23,10 @@ import type { ShowRecapState } from './useShowRecap'
 // The AI features' screens in each state, drawn from stand-in replies put
 // in the cache before drawing. Nothing is fetched and nothing is sent.
 
+// Drawn without a window, so the width a sheet is laid out for is set here.
+const screen = vi.hoisted(() => ({ wide: false }))
+vi.mock('../settings/hooks', async (original) => ({ ...(await original<typeof import('../settings/hooks')>()), useMedia: () => screen.wide }))
+
 let qc: QueryClient
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -334,21 +338,43 @@ describe('Questions while watching', () => {
     expect(words).toContain('The man by the door with the radio. Named in the subtitles at 22:51.')
   })
 
-  it('a long answer: all of it in the body that scrolls, the title above it and what to do next under it', async () => {
-    const { html, words } = await sheet(longSceneAnswer({ question: 'who' }))
-    for (const p of LONG_SCENE.split('\n\n')) expect(words).toContain(p)
-    const body = html.indexOf('class="read-view"')
-    const foot = html.indexOf('Made by AI')
-    expect(html.indexOf('Who is in this scene?')).toBeLessThan(body)
-    expect(body).toBeGreaterThan(-1)
-    // The answer is all in the body, before the foot; Resume, the next questions and the field are after it.
-    expect(html.lastIndexOf('and that she wants to see the markers in the dark.')).toBeLessThan(foot)
-    expect(html.indexOf('Resume at 23:40')).toBeGreaterThan(foot)
-    expect(html.indexOf('What just happened?')).toBeGreaterThan(foot)
-    expect(html.indexOf('Ask something else')).toBeGreaterThan(foot)
-    expect(html).not.toContain('line-clamp')
-    // The frame keeps its shape and never squeezes to make room.
-    expect(html).toMatch(/aria-label="The picture at 23:40" class="[^"]*shrink-0/)
+  describe('a long answer', () => {
+    afterEach(() => { screen.wide = false })
+    // Where the sheet's body that scrolls starts, and where its foot starts.
+    const parts = (html: string) => ({ body: html.indexOf('class="read-view"'), foot: html.indexOf('class="shrink-0 px-5 pb-6') })
+
+    it('all of it in the body that scrolls, the title above it, and the next questions, the field and Resume under it', async () => {
+      const { html, words } = await sheet(longSceneAnswer({ question: 'who' }))
+      for (const p of LONG_SCENE.split('\n\n')) expect(words).toContain(p)
+      const { body, foot } = parts(html)
+      expect(body).toBeGreaterThan(-1)
+      expect(html.indexOf('Who is in this scene?')).toBeLessThan(body)
+      expect(html.lastIndexOf('and that she wants to see the markers in the dark.')).toBeGreaterThan(body)
+      expect(html.lastIndexOf('and that she wants to see the markers in the dark.')).toBeLessThan(foot)
+      expect(html.indexOf('Resume at 23:40')).toBeGreaterThan(foot)
+      expect(html.indexOf('What just happened?')).toBeGreaterThan(foot)
+      expect(html.indexOf('Ask something else')).toBeGreaterThan(foot)
+      expect(html).not.toContain('line-clamp')
+      // The frame keeps its shape and never squeezes to make room.
+      expect(html).toMatch(/aria-label="The picture at 23:40" class="[^"]*shrink-0/)
+    })
+
+    it('at phone width, what it was made from ends the answer, leaving the foot to the next steps', async () => {
+      const { html } = await sheet(longSceneAnswer({ question: 'who' }))
+      const { foot } = parts(html)
+      expect(html.match(/Made by AI/g)).toHaveLength(1)
+      expect(html.indexOf('Made by AI')).toBeGreaterThan(html.lastIndexOf('and that she wants to see the markers in the dark.'))
+      expect(html.indexOf('Made by AI')).toBeLessThan(foot)
+    })
+
+    it('beside the picture, what it was made from sits in the foot over the next questions', async () => {
+      screen.wide = true
+      const { html } = await sheet(longSceneAnswer({ question: 'who' }))
+      const { foot } = parts(html)
+      expect(html.match(/Made by AI/g)).toHaveLength(1)
+      expect(html.indexOf('Made by AI')).toBeGreaterThan(foot)
+      expect(html.indexOf('Made by AI')).toBeLessThan(html.indexOf('What just happened?'))
+    })
   })
 
   it('unsure: what it can see, less to go on, and the cast', async () => {
