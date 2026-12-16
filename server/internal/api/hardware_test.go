@@ -41,11 +41,49 @@ func TestHardwarePreferenceAPI(t *testing.T) {
 	if st.HWAccel != "software" || st.HWDevice != nil {
 		t.Fatalf("backend change retained an adapter: %+v", st)
 	}
+	put(`{"hwaccel":"rkmpp"}`, http.StatusOK)
+	st = Settings{}
+	doJSON(t, srv.client, http.MethodGet, srv.URL+"/api/settings", "", &st)
+	if st.HWAccel != "rkmpp" || st.HWDevice != nil {
+		t.Fatalf("Rockchip wasn't saved: %+v", st)
+	}
+	// MPP has one device and no index to choose.
+	put(`{"hwaccel":"rkmpp","hwDevice":0}`, http.StatusUnprocessableEntity)
+	put(`{"hwaccel":"rockchip"}`, http.StatusUnprocessableEntity)
 	put(`{"hwaccel":"nvenc","hwDevice":-1}`, http.StatusOK)
 	put(`{"hwDevice":-2}`, http.StatusUnprocessableEntity)
 	res := doJSON(t, http.DefaultClient, http.MethodPut, srv.URL+"/api/settings", `{"hwaccel":"nvenc","hwDevice":0}`, nil)
 	if res.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("anonymous adapter change -> %d", res.StatusCode)
+	}
+}
+
+// The settings API offers every backend the server takes (hwdevice.Backends,
+// which the config file and probe-transcoder read too), and capabilities
+// can name each hardware one in use, so a backend added to one list can't be
+// left out of the others, as Rockchip's was.
+func TestHardwareBackendEnums(t *testing.T) {
+	t.Parallel()
+	srv := newTestServer(t)
+	var doc struct {
+		Components struct {
+			Schemas map[string]struct {
+				Properties map[string]struct {
+					Enum []string
+				}
+			}
+		}
+	}
+	doJSON(t, srv.client, http.MethodGet, srv.URL+OpenAPIPath+".json", "", &doc)
+	inUse := slices.DeleteFunc(slices.Clone(hwdevice.Backends), func(b string) bool { return b == "auto" })
+	for schema, want := range map[string][]string{"Settings": hwdevice.Backends, "UpdateSettingsInputBody": hwdevice.Backends, "Capabilities": inUse} {
+		s, ok := doc.Components.Schemas[schema]
+		if !ok {
+			t.Fatalf("no %s schema", schema)
+		}
+		if got := s.Properties["hwaccel"].Enum; !slices.Equal(got, want) {
+			t.Errorf("%s.hwaccel enum = %v, want %v", schema, got, want)
+		}
 	}
 }
 

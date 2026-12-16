@@ -241,6 +241,25 @@ func checkKeyframes(v []int64, maxGap time.Duration) ([]int64, error) {
 	return out, nil
 }
 
+// nearestKeyframe returns the index of the keyframe in keys, sorted, that
+// is nearest us, and whether it is within tol of it. Two keyframes can be a
+// frame apart, as where a scene cut comes just before a keyframe, so the
+// first one within tol need not be the one meant: taken for it, a run's
+// pieces were indexed a frame early and no segment it made could be found
+// (2026-12-15).
+func nearestKeyframe(keys []int64, us, tol int64) (int, bool) {
+	i, _ := slices.BinarySearch(keys, us)
+	near, off := 0, tol+1
+	for _, j := range []int{i - 1, i} { // the earlier of two as near
+		if j >= 0 && j < len(keys) {
+			if d := max(keys[j]-us, us-keys[j]); d < off {
+				near, off = j, d
+			}
+		}
+	}
+	return near, off <= tol
+}
+
 // fromPackets reads every video packet's time and keyframe flag.
 func (k *Keyframes) fromPackets(ctx context.Context, path string) ([]int64, error) {
 	keys, err := k.probe.Keyframes(ctx, path)

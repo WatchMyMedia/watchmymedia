@@ -6939,7 +6939,7 @@ export interface components {
             /** @example hevc_videotoolbox */
             hevcEncoder?: string;
             /** @enum {string} */
-            hwaccel: "software" | "videotoolbox" | "nvenc" | "qsv" | "vaapi" | "amf";
+            hwaccel: "software" | "videotoolbox" | "nvenc" | "qsv" | "vaapi" | "amf" | "rkmpp";
             /** @description subtitles filter present; text subtitles can be burned in. */
             libass: boolean;
             /**
@@ -13297,7 +13297,7 @@ export interface components {
              */
             hwDevice?: number;
             /** @enum {string} */
-            hwaccel: "auto" | "software" | "videotoolbox" | "nvenc" | "qsv" | "vaapi" | "amf";
+            hwaccel: "auto" | "software" | "videotoolbox" | "nvenc" | "qsv" | "vaapi" | "amf" | "rkmpp";
             /** @description An MDBList key is stored, so lists can come from MDBList (API level 22). */
             listsMdblistConfigured?: boolean;
             /** @description Last four characters of the stored MDBList key. */
@@ -14315,7 +14315,7 @@ export interface components {
              */
             hwDevice?: number;
             /** @enum {string} */
-            hwaccel?: "auto" | "software" | "videotoolbox" | "nvenc" | "qsv" | "vaapi" | "amf";
+            hwaccel?: "auto" | "software" | "videotoolbox" | "nvenc" | "qsv" | "vaapi" | "amf" | "rkmpp";
             /** @description New MDBList API key, checked with MDBList before it is kept; empty string clears it; omit to keep (API level 22). */
             listsMdblistKey?: string;
             /** @description Fetch review scores from MDBList and show them; needs a stored MDBList key to turn on (API level 43). */

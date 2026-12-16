@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"testing"
 	"time"
@@ -439,6 +440,94 @@ func TestVODUnlistedKeyframeAfterStart(t *testing.T) {
 		checkCovered(t, ffmpeg, f, "a:0", 0, 60)
 		checkAudioFollows(t, ffmpeg, f, 0.05, 59.9)
 	})
+}
+
+// A run started at a keyframe with another one frame before it, as at a
+// scene cut, counts its pieces from the keyframe it started at. Taken for
+// the one a frame earlier, every piece it made sat a frame early, too far
+// from the segments' starts for any segment to be found, and a request
+// for the segment failed with "could not be made" however often it was
+// tried. A UHD film failed that way twice in an evening, on its Google TV
+// Streamer and again when the play was started afresh there (2026-12-15).
+//
+// Here each segment's keyframe has a scene cut 11 frames on, too soon for
+// a run to start at (seekTarget), so runs start 21 frames before, at a
+// keyframe with another a frame before it. A packaged play makes no runs
+// of the picture, but its segments start at the same keyframes, and its
+// sound runs start beside them.
+func TestVODRunStartsBesideAKeyframe(t *testing.T) {
+	ffmpeg := needFFmpeg(t)
+	t.Parallel()
+	keyed := "expr:eq(mod(n,144),0)+eq(mod(n,144),11)+eq(mod(n,144),122)+eq(mod(n,144),123)"
+	for _, c := range []struct {
+		name  string
+		src   func(t *testing.T) string
+		video string
+		fps   float64
+		// packaged is set for a file the server packages itself.
+		packaged bool
+	}{
+		{"ffmpeg's runs", func(t *testing.T) string { return bframedSample(t, ffmpeg, 60, keyed) }, "mpeg4", 24, false},
+		{"packaged", func(t *testing.T) string { return h264Sample(t, ffmpeg, "src.mkv", 60, keyed, "aac") }, "h264", 24000.0 / 1001, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			src := c.src(t)
+			keys := fileKeyframes(t, ffmpeg, src)
+			start := func(t *testing.T, k int) *Session {
+				m := testManager(t, ffmpeg, "software")
+				m.vodAhead = time.Hour
+				startMs := copyPlan(keys, 60_000_000, vodSegmentSeconds*1e6)[k]/1000 + 1
+				s, err := m.Start(context.Background(), Spec{FileID: 1, PlayID: "p1", UserID: 1, Path: src, Mode: ModeAudio, BurnIn: -1, StartMs: startMs,
+					Video: VideoPlan{Codec: c.video, Copy: true, Width: 320, Height: 180}, Audio: AudioPlan{Index: 1, Codec: "eac3", Channels: 2, sourceRate: 48_000},
+					VOD: &VODOptions{DurationMs: 60_000, Keyframes: keys, FrameRate: c.fps}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { m.Stop(s.ID) })
+				if s.vod.Segments() != 10 {
+					t.Fatalf("segments = %d, want one per 6 s", s.vod.Segments())
+				}
+				if packaged := s.vod.packaging() != nil; packaged != c.packaged {
+					t.Fatalf("packaged = %v, want %v", packaged, c.packaged)
+				}
+				// The layout the test is for: segment 5's run starts before
+				// it, a frame after another keyframe.
+				from, _ := s.vod.seekTarget(5)
+				i, _ := slices.BinarySearch(keys, from)
+				if from >= s.vod.bounds[5] || i == 0 || from-keys[i-1] > 50_000 {
+					t.Fatalf("segment 5's run starts at %d µs, not a frame after another keyframe", from)
+				}
+				return s
+			}
+			t.Run("seek", func(t *testing.T) {
+				t.Parallel()
+				s := start(t, 5)
+				f, _ := fetchAll(t, s, []int{5, 6, 7, 8, 9})
+				at := float64(s.vod.bounds[5]) / 1e6
+				checkCovered(t, ffmpeg, f, "v:0", at, 59.9)
+				checkCovered(t, ffmpeg, f, "a:0", at, 59.9)
+			})
+			t.Run("goes on", func(t *testing.T) {
+				t.Parallel()
+				s := start(t, 0)
+				if !c.packaged {
+					// The run that goes on starts a segment early
+					// (runFromLocked), and a short gap after that segment's
+					// keyframe moves it earlier still.
+					pauseOnBoundary(t, s, 6)
+				}
+				order := make([]int, s.vod.Segments())
+				for k := range order {
+					order[k] = k
+				}
+				f, _ := fetchAll(t, s, order)
+				checkCovered(t, ffmpeg, f, "v:0", 0, 59.9)
+				checkCovered(t, ffmpeg, f, "a:0", 0, 59.9)
+				checkAudioFollows(t, ffmpeg, f, 0.05, 59.9)
+			})
+		})
+	}
 }
 
 // A seeked run's first piece has audio only from the seek target on. Once

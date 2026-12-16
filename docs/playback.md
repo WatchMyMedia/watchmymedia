@@ -12,8 +12,9 @@ The server picks the cheapest mode per client and file: direct play of the origi
 audio-only transcode, or a full transcode as the last resort: H.264, or HEVC when the
 browser decodes it and the hardware has an HEVC encoder (HDR is kept as 10-bit HEVC for a
 browser on an HDR screen, otherwise tone mapped to SDR). Hardware encoders are
-detected at startup (`transcode.hwaccel: auto` prefers VideoToolbox on macOS, then NVENC,
-QSV, VAAPI); `GET /api/playback/capabilities` shows what was found. Segments are written
+detected at startup: `transcode.hwaccel: auto` uses VideoToolbox on macOS, tries NVENC,
+QSV, then AMF on Windows, and NVENC, QSV, VAAPI, then Rockchip's MPP on Linux.
+`GET /api/playback/capabilities` shows what was found. Segments are written
 to a `watchmymedia-sessions` folder under `transcode.dir` and removed when a session goes
 idle; at startup the server clears that folder and leaves the rest of `transcode.dir` alone.
 
@@ -139,6 +140,19 @@ On Linux, VAAPI (AMD, and Intel GPUs QSV does not cover) keeps frames on the GPU
 encoder. Detection proves each step on the render node before using it, and Settings ›
 Transcoding's diagnostics say when no render node is visible or the server's user may
 not open it.
+
+On Rockchip boards such as the RK3588, Rockchip's MPP (`rkmpp`, in jellyfin-ffmpeg's
+arm64 build, which the Docker image carries) decodes and encodes on the board's video
+engine, `vpp_rkrga` scales, and HDR is tone mapped on the Mali GPU where OpenCL works
+there. `hevc_rkmpp` has no Main 10, so these boards convert to H.264. Automatic finds it;
+to choose it, set `transcode.hwaccel: rkmpp`, or choose **Rockchip** in Settings ›
+Transcoding, which lists it on Linux when the server's ffmpeg has Rockchip's encoder. It
+has one device, so it takes no `transcode.device`. In Docker, pass `/dev/mpp_service`,
+`/dev/rga`, `/dev/dma_heap`, `/dev/dri` and, for HDR, `/dev/mali0` with `--device`; when
+MPP can't start, Probe details name them and the security options it needs. As with
+every hardware encoder, a choice that fails its test leaves new plays on software until
+it passes, and a play whose hardware conversion fails before anything is sent starts
+again in software. Nothing here has run on a real Rockchip board yet.
 In Settings → Transcoding, choose the backend, then enter its device index and choose
 **Apply GPU**. Leave the field blank to restore the backend default. **Check again** reruns
 the probes; **Probe details** shows their results and failures. New plays use the saved

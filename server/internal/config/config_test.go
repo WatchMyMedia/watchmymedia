@@ -437,6 +437,26 @@ func TestHardwareDeviceConfiguration(t *testing.T) {
 	}
 }
 
+// Rockchip's MPP can be chosen as well as found automatically. It has one
+// device, so it takes no adapter index.
+func TestRockchipHardwarePreference(t *testing.T) {
+	t.Setenv("WATCHMYMEDIA_DATA_DIR", t.TempDir())
+	t.Setenv("WATCHMYMEDIA_TRANSCODE_HWACCEL", "rkmpp")
+	c, err := Load()
+	if err != nil || c.Transcode.HWAccel != "rkmpp" || c.Transcode.HWDevice != nil {
+		t.Fatalf("rkmpp: %+v, %v", c.Transcode, err)
+	}
+	t.Setenv("WATCHMYMEDIA_TRANSCODE_HWACCEL", "rockchip")
+	if _, err = Load(); err == nil || !strings.Contains(err.Error(), "amf or rkmpp") {
+		t.Fatalf("an unknown backend: %v", err)
+	}
+	t.Setenv("WATCHMYMEDIA_TRANSCODE_HWACCEL", "rkmpp")
+	t.Setenv("WATCHMYMEDIA_TRANSCODE_DEVICE", "0")
+	if _, err = Load(); err == nil {
+		t.Fatal("rkmpp took an adapter index")
+	}
+}
+
 func TestRemoteAdminConfig(t *testing.T) {
 	t.Setenv("WATCHMYMEDIA_DATA_DIR", t.TempDir())
 	if Default().Network.RemoteAdmin != nil {
