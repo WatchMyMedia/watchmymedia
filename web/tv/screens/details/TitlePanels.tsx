@@ -97,22 +97,25 @@ export function AudioPanel({ probe, onClose }: { probe: Pick<MediaInfo, 'audio' 
 /**
  * File details, wide: how the chosen version plays on this TV in a
  * sentence, the versions to choose between, then the numbers for whoever
- * wants them.
+ * wants them. The versions stay put; the numbers scroll under them when
+ * there are too many versions for both to fit, and ▼ from the last
+ * version reaches them.
  */
 export function FileDetailsPanel({ versions, chosen, planFor, onChoose, onClose }: {
   versions: MediaFileDetail[]; chosen: MediaFileDetail; planFor(id: number): PlaybackPlan | undefined; onChoose(id: number): void; onClose(): void
 }) {
   const plan = planFor(chosen.id)
   const numbers = fileNumbers(chosen, plan)
-  return <SidePanel title="File details" sub={<span className="dt-sentence">{playSentence(chosen, plan)}</span>} wide onClose={onClose}>
+  return <SidePanel title="File details" sub={<span className="dt-sentence">{playSentence(chosen, plan)}</span>} wide onClose={onClose} above={<div className="dt-versions">
     <h3 className="dt-rows__head">{versions.length > 1 ? 'Versions' : 'Version'}</h3>
-    <div role="menu" aria-label="Versions" className="dt-rows">
+    <div role="menu" aria-label="Versions" className="dt-rows dt-rows--scroll">
       {versions.length > 1
         ? versions.map((v) => <Option key={v.id} id={`version/${v.id}`} label={versionName(v)} detail={versionLine(v, planFor(v.id), v.id === chosen.id)}
           checked={v.id === chosen.id} onPress={() => onChoose(v.id)}/>)
         // One version is nothing to choose: a plain row, which a press leaves as it is.
         : <Option id={`version/${chosen.id}`} label={versionName(chosen)} detail={versionLine(chosen, plan, false)} onPress={() => onChoose(chosen.id)}/>}
     </div>
+  </div>}>
     <h3 className="dt-rows__head">The numbers, for the {versionName(chosen)} version</h3>
     <dl className="dt-numbers">
       {numbers.map((n) => <div key={n.label}><dt>{n.label}</dt><dd>{n.value}</dd></div>)}

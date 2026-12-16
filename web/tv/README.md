@@ -252,7 +252,8 @@ films, Letterboxd, with titles that have only IMDb's and none (Glass
 Orchard and Lantern Street, Copperline and Northfield Precinct), and
 Home's titles lead with their first score. `?fakes=ai` is a server at level 44 with the AI
 features on: a question in the player, Ask in Search and a show's Recap answer after 12 s, so
-each wait shows, and past eight seconds says the model is still working. `?fakes=soundfail` refuses a sound setting's change and
+each wait shows, and past eight seconds says the model is still working; `?fakes=ailong` is the
+same server with every answer and story so far longer than its panel. `?fakes=soundfail` refuses a sound setting's change and
 `?fakes=timingfail` a subtitle timing's. `?tvapis`, with or without `?fakes`, puts a
 stand-in for Samsung's voice API and Caption setting, and for LG's settings service, in front of the app:
 `window.__wmmTv.voice('onskipforward', 30)` calls a callback as Bixby would and returns the app's answer,

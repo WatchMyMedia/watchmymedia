@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { LayerContext, useBack, useFocus, useKeys } from '../app/hooks'
 import { Button, type ButtonProps } from './Button'
 import { Icon, type IconName } from './Icon'
+import { ReadArea } from './ReadArea'
 
 /**
  * Holds focus inside a modal while it is open (data-scope="modal") and puts
@@ -37,16 +38,19 @@ export type DialogAction = Omit<ButtonProps, 'autoFocus'> & { label: string; saf
 /**
  * A centred confirmation: a title, a few lines, and its buttons. Focus
  * starts on the safe one (Stay, Keep, Cancel), which Return also chooses.
+ * Lines that run past the screen scroll between the title and the
+ * buttons (`ReadArea`); `foot` is under the buttons.
  */
-export function Dialog({ icon, title, children, actions, onCancel, narrow }: { icon?: IconName; title: string; children?: ReactNode; actions: DialogAction[]; onCancel(): void; narrow?: boolean }) {
+export function Dialog({ icon, title, children, actions, onCancel, narrow, foot }: { icon?: IconName; title: string; children?: ReactNode; actions: DialogAction[]; onCancel(): void; narrow?: boolean; foot?: ReactNode }) {
   return <Modal onClose={onCancel} className="tv-dialog-host">
     <section role="alertdialog" aria-modal="true" aria-label={title} className={`tv-dialog${narrow ? ' tv-dialog--narrow' : ''}`}>
       {icon && <Icon name={icon} className="tv-problem__icon"/>}
       <h2 className="tv-dialog__title">{title}</h2>
-      {children}
+      {children && <ReadArea id="dialog/read" label={title} className="tv-dialog__read" viewClass="tv-dialog__body">{children}</ReadArea>}
       <div className="tv-dialog__actions">
         {actions.map(({ label, safe, ...a }) => <Button key={a.id} {...a} autoFocus={safe}>{label}</Button>)}
       </div>
+      {foot}
     </section>
   </Modal>
 }
@@ -56,25 +60,35 @@ export function Dialog({ icon, title, children, actions, onCancel, narrow }: { i
  * Quality, a setting's choices): from the right, 760px wide (960 for File
  * details), or from the left (Servers). Its title, a line under it, the
  * rows, and what is at its foot. Return closes it; focus goes back to what
- * opened it. `className` sizes a screen's own kind of panel.
+ * opened it. `className` sizes a screen's own kind of panel. The title,
+ * `above` and `foot` stay where they are; the body between them scrolls
+ * when it runs past the panel (`ReadArea`), so actions in `foot` stay in
+ * view under long words.
  */
-export function SidePanel({ title, sub, children, foot, onClose, className, side = 'right', wide }: {
+export function SidePanel({ title, sub, above, children, foot, onClose, className, side = 'right', wide, bodyKey, busy }: {
   title: string
   /** The line under the title (the movie's name, "Kept for this TV"). */
   sub?: ReactNode
+  /** Above the body, outside its scroll (File details' versions). */
+  above?: ReactNode
   children: ReactNode
-  /** Under the rows: a note, or the panel's key hint. */
+  /** Under the rows: a note, the panel's actions, or its key hint. */
   foot?: ReactNode
   onClose(): void
   className?: string
   side?: 'right' | 'left'
   wide?: boolean
+  /** Scrolls the body back to its top when this changes (another answer in the same panel). */
+  bodyKey?: string | number
+  /** The body is waiting for what it will hold. */
+  busy?: boolean
 }) {
   return <Modal onClose={onClose} className="">
     <aside role="dialog" aria-modal="true" aria-label={title} className={`tv-panel${side === 'left' ? ' tv-panel--left' : ''}${wide ? ' tv-panel--wide' : ''}${className ? ` ${className}` : ''}`}>
       <h2 className="tv-panel__title">{title}</h2>
       {sub && <p className="tv-panel__sub">{sub}</p>}
-      <div className="tv-panel__body">{children}</div>
+      {above}
+      <ReadArea id="panel/read" label={title} className="tv-panel__read" viewClass="tv-panel__body" resetKey={bodyKey} busy={busy}>{children}</ReadArea>
       {foot && <div className="tv-panel__foot">{foot}</div>}
     </aside>
   </Modal>

@@ -79,12 +79,14 @@ export function AccountNotLoaded({ id, error, retrying, onRetry }: { id: string;
 /**
  * A side panel that only tells (Change password, the privacy policy,
  * licences): its lines, then Close, where focus starts. Return closes it too.
+ * Lines that run past the panel scroll above Close, and ▲ reaches them.
  */
 export function InfoPanel({ title, children, onClose }: { title: string; children: ReactNode; onClose(): void }) {
-  return <SidePanel title={title} onClose={onClose}>
-    {children}
+  return <SidePanel title={title} onClose={onClose} foot={<>
     <div className="settings-panel__close"><Button id="panel/close" autoFocus onPress={onClose}>Close</Button></div>
     <p className="settings-panel__foot settings-panel__foot--tight"><Hint keys="back">Close</Hint></p>
+  </>}>
+    {children}
   </SidePanel>
 }
 

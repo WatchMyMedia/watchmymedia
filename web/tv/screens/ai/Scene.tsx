@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type WheelEvent } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { sceneQuery, type SceneAnswer, type SceneAsk, type SceneQuestion } from '../../../src/api/ai'
 import { askingLine, at, castLine, leadSentence, lessToGoOn, limitWords, madeFromWords, SCENE_QUESTIONS, SCENE_ROW_LABEL, sceneFailed, sceneHeading } from '../../../src/lib/ai/scene'
@@ -87,44 +87,6 @@ function Frame({ answer, positionMs }: { answer?: SceneAnswer; positionMs: numbe
 function PanelKeys({ onKey }: { onKey(input: KeyInput): boolean }) {
   useKeys(onKey)
   return null
-}
-
-const READ_ID = 'answer/read'
-
-/**
- * The answer's words, cut to the room the panel has. When they run past
- * it, the words become a stop above Resume: ▲ reaches them, ▲ ▼ move them
- * a few lines at a time, and ▼ at the end goes back down to Resume. The
- * pointer's wheel moves them too.
- */
-function ReadArea({ children, version, busy }: { children: ReactNode; version: string; busy?: boolean }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const focus = useFocus()
-  const [long, setLong] = useState(false)
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (el) setLong(el.scrollHeight > el.clientHeight + 1)
-  }, [version])
-  const move = (by: number) => {
-    const el = ref.current
-    if (!el) return false
-    const end = el.scrollHeight - el.clientHeight
-    if ((by < 0 && el.scrollTop <= 0) || (by > 0 && el.scrollTop >= end - 1)) return false
-    el.scrollTop = Math.max(0, Math.min(end, el.scrollTop + by))
-    return true
-  }
-  useKeys((input: KeyInput) => {
-    const el = ref.current
-    if (!long || !el || document.activeElement !== el) return false
-    const step = Math.round(el.clientHeight * 0.6)
-    if (input.action === 'up') { move(-step); return true }
-    // At the end, Down goes to Resume, whatever is nearest below.
-    if (input.action === 'down') return move(step) || focus.focusId('answer/resume')
-    return false
-  })
-  const onWheel = (e: WheelEvent) => { move(e.deltaY) }
-  return <div ref={ref} className={`ai-read${long ? ' ai-read--long' : ''}`} data-focus={long ? READ_ID : undefined} tabIndex={long ? -1 : undefined}
-    aria-label={long ? 'The answer. Up and down move it.' : undefined} aria-busy={busy || undefined} onWheel={onWheel}>{children}</div>
 }
 
 /**
@@ -233,18 +195,20 @@ export function ScenePanel({ fileId, ask, episodeId, subtitleLanguage, onAsk, on
   const waiting = reply.isPending
   // Bottom left over the paused picture, the moment the answer is about: the
   // server's frame can be a little before the position asked.
-  return <><p className="ai-paused">{pausedAt(position)}</p><SidePanel title={sceneHeading(ask.question)} className="ai-scene" onClose={waiting ? onResume : onClose}>
+  // The answer's words scroll between the question and the actions, which
+  // stay in view: Resume, the next question, and the made-by line over them.
+  return <><p className="ai-paused">{pausedAt(position)}</p><SidePanel title={sceneHeading(ask.question)} className="ai-scene" onClose={waiting ? onResume : onClose}
+    bodyKey={`${ask.question}/${ask.n}`} busy={waiting} foot={<div className="ai-panel__foot">
+      {answered && a && <MadeBy bold="Made by AI" rest={madeFromWords(a)}/>}
+      <div className="ai-panel__actions">
+        <Button id="answer/resume" variant="primary" icon="play" autoFocus onPress={onResume}>Resume</Button>
+        {next && <Button id={`answer/${next.id}`} onPress={() => onAsk(next.id)}>{next.words}</Button>}
+        {again && <Button id="answer/again" onPress={onAgain}>Ask again</Button>}
+        {waiting && <p className="ai-panel__hint"><Hint keys="back">{SCENE_WAIT_BACK}</Hint></p>}
+      </div>
+    </div>}>
     <PanelKeys onKey={onKey}/>
-    <ReadArea version={`${reply.status}/${a?.outcome ?? ''}/${ask.n}`} busy={waiting}>
-      {(frame || top) && <div className="ai-top">{frame && <Frame answer={a} positionMs={position}/>}{top}</div>}
-      {body}
-    </ReadArea>
-    {answered && a && <MadeBy bold="Made by AI" rest={madeFromWords(a)}/>}
-    <div className="ai-panel__actions">
-      <Button id="answer/resume" variant="primary" icon="play" autoFocus onPress={onResume}>Resume</Button>
-      {next && <Button id={`answer/${next.id}`} onPress={() => onAsk(next.id)}>{next.words}</Button>}
-      {again && <Button id="answer/again" onPress={onAgain}>Ask again</Button>}
-      {waiting && <p className="ai-panel__hint"><Hint keys="back">{SCENE_WAIT_BACK}</Hint></p>}
-    </div>
+    {(frame || top) && <div className="ai-top">{frame && <Frame answer={a} positionMs={position}/>}{top}</div>}
+    {body}
   </SidePanel></>
 }

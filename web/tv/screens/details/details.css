@@ -118,7 +118,11 @@
 .dt-rows { display: flex; flex-direction: column; gap: .5rem; }
 .dt-rows--scroll { flex: 1; min-height: 0; overflow: hidden; padding: 1.25rem 1.5rem; margin: -1.25rem -1.5rem; }
 .dt-rows__head { margin: 1.875rem 0 .625rem; font-size: var(--t-label); font-weight: 500; color: var(--muted); }
-.tv-panel__body > .dt-rows__head:first-child, .dt-rows > .dt-rows__head:first-child { margin-top: 0; }
+.tv-panel__body > .dt-rows__head:first-child, .dt-rows > .dt-rows__head:first-child, .dt-versions > .dt-rows__head:first-child { margin-top: 0; }
+/* File details: the versions stay above the numbers, which scroll under them; with many versions the list gives
+   way first, so the numbers always keep some room. */
+.dt-versions { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; margin-top: 2.25rem; }
+.dt-versions + .tv-panel__read { flex: 1 1 auto; min-height: 9rem; margin-top: 1.875rem; }
 .dt-sentence { display: block; margin-top: .625rem; color: var(--text-2); line-height: 1.35; }
 .dt-numbers { display: grid; grid-template-columns: 9.375rem 1fr; row-gap: .75rem; margin: .75rem 0 0; font-size: var(--t-label); line-height: 1.3; }
 .dt-numbers div { display: contents; }

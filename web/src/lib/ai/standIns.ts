@@ -391,3 +391,38 @@ export function sceneAnswer(outcome: 'answer' | 'unsure' | 'failed', over: Parti
     ...over,
   }
 }
+
+// Answers longer than any panel they are drawn in, to check that the rest
+// can be read and the panel's actions stay where they are. The TV's fakes
+// give them with ?fakes=ailong.
+
+/** What just happened, at length: six paragraphs. */
+export const LONG_SCENE = [
+  'Tobias came in from the quay while Maren was checking their father’s logbook against the tide tables. He asked whether she had been out to the channel, and she said only that the tables don’t match the notes.',
+  'He picked up the logbook and turned to the week the markers were moved. Three pages are missing there, cut close to the spine, and he asked her who else has had the key to the office since the funeral.',
+  'Maren told him the harbourmaster had it for a month, and that the dredging company’s surveyor came with him twice. Tobias said nothing to that, and put the book back on the chart table face down.',
+  'She asked him about the delivery he signed for on the night of the storm. He said it was engine parts for the ferry, and that the paperwork is with the company. She pointed out that the ferry was in dry dock that week.',
+  'The radio on the wall came on then: a boat calling the harbour office by its old name, which nobody has used since their father retired. Both of them looked at it, and neither answered.',
+  'When it went quiet, Tobias said he would take the night pilotage himself, so she can rest. Maren said she would rather go, and that she wants to see the markers in the dark. The scene ends with her taking her oilskin from the hook.',
+].join('\n\n')
+
+/** The story so far, at length. */
+export const LONG_STORY = [
+  'Maren Voss came home to pilot ships through the harbour her father ran for thirty years, and found that his logbooks don’t match the tide tables. The first season follows her through a winter of storms, learning the channel again and the people who work it.',
+  'Her brother Tobias stayed when she left, and he runs the ferry their father bought the year she was born. He is the one everyone in town trusts, and the one who signed for a delivery he still won’t explain.',
+  'In the second season the dredging company arrived to build the town a new quay, paid for by contracts nobody has read. Its surveyor, Edda Rask, has been seen at the harbour office after dark, and three pages are missing from the logbook for the week she came.',
+  'This season opened with two channel markers moved a boat’s width east, which nearly put a coaster on the bar. Maren found it on a night run and told no one. The harbourmaster has stopped answering his radio after dark, and the coastguard has asked twice why the markers were reset.',
+  'Tobias and Maren have argued about the quay since the first episode. He thinks it will keep the town alive; she thinks it is being built over something their father wanted left alone.',
+].join('\n\n')
+
+/** A question in the player whose answer runs past the panel. */
+export const longSceneAnswer = (over: Partial<SceneAnswer> = {}): SceneAnswer =>
+  sceneAnswer('answer', { question: 'happened', text: LONG_SCENE, people: [], ...over })
+
+/** A story so far that runs past the panel. */
+export const longRecap = (over: Partial<ShowRecap> = {}): ShowRecap =>
+  recap('ready', {
+    story: LONG_STORY,
+    lastTime: 'Maren found the markers moved a boat’s width east, and chose not to report it until she knows who was on the water that night. Tobias took the night run in her place, and came back without the logbook.',
+    ...over,
+  })

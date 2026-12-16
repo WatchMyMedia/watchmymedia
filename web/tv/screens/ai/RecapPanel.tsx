@@ -14,7 +14,8 @@ import type { RecapState } from './useRecap'
  * last episode the person finished, then what happened in it, and the line
  * saying AI made it from what the server has of the show up to there.
  * Resume (the page's Play for the episode on top) is focused; Return or
- * Close goes back to Recap. While it is made, lines stand where the story
+ * Close goes back to Recap. A story longer than the panel scrolls above
+ * the buttons, and ▲ from them reaches it. While it is made, lines stand where the story
  * will be and the line under them says what is read, and after a while that
  * the model is still working; when it couldn't be made, it says so here,
  * with Try again.
@@ -33,37 +34,31 @@ export function RecapPanel({ recap, resume, onResume }: { recap: RecapState; res
   </div>
 
   let body
+  let foot
   if (recap.error !== undefined && !recap.making) {
     const gone = isAIUnavailable(recap.error)
-    body = <>
-      <AIProblem title="Couldn’t make the recap" body={gone ? 'Recap isn’t on for you any more. Nothing was sent.' : `${problemWords(recap.error).body} Nothing was saved, and your place in the show is unchanged.`}/>
-      {actions(gone ? 'resume' : 'again')}
-    </>
+    body = <AIProblem title="Couldn’t make the recap" body={gone ? 'Recap isn’t on for you any more. Nothing was sent.' : `${problemWords(recap.error).body} Nothing was saved, and your place in the show is unchanged.`}/>
+    foot = actions(gone ? 'resume' : 'again')
   } else if (recap.making || !r || r.state === 'none') {
-    body = <>
-      <Waiting line={makingLine(r?.summaries ?? 0)} lines={[96, 88, 92, 60]}/>
-      {actions('resume')}
-    </>
+    body = <Waiting line={makingLine(r?.summaries ?? 0)} lines={[96, 88, 92, 60]}/>
+    foot = actions('resume')
   } else if (r.state === 'failed') {
     const w = recapFailed(r.failure)
-    body = <>
-      <AIProblem title={w.title} body={w.body}/>
-      {actions('again')}
-    </>
+    body = <AIProblem title={w.title} body={w.body}/>
+    foot = actions('again')
   } else {
     const by = recapMadeBy(r.upTo)
     body = <>
-      <div className="ai-panel__body">
-        <h3 className="ai-panel__head">{recapUpTo(r.upTo)}</h3>
-        {r.story && <p className="ai-panel__text">{r.story}</p>}
-        {r.lastTime && r.upTo && <>
-          <h3 className="ai-panel__head">Last time · {r.upTo.title}</h3>
-          <p className="ai-panel__text">{r.lastTime}</p>
-        </>}
-        <MadeBy bold={by.bold} rest={RECAP_TV_REST}/>
-      </div>
-      {actions('resume')}
+      <h3 className="ai-panel__head">{recapUpTo(r.upTo)}</h3>
+      {r.story && <p className="ai-panel__text">{r.story}</p>}
+      {r.lastTime && r.upTo && <>
+        <h3 className="ai-panel__head">Last time · {r.upTo.title}</h3>
+        <p className="ai-panel__text">{r.lastTime}</p>
+      </>}
+      <MadeBy bold={by.bold} rest={RECAP_TV_REST}/>
     </>
+    foot = actions('resume')
   }
-  return <SidePanel title="The story so far" wide className="ai-recap" onClose={recap.close}>{body}</SidePanel>
+  // The story scrolls between the title and the actions, which stay in view.
+  return <SidePanel title="The story so far" wide className="ai-recap" onClose={recap.close} foot={foot}>{body}</SidePanel>
 }
