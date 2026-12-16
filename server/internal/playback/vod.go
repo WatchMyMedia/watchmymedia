@@ -318,6 +318,11 @@ type vodRun struct {
 	// sound is the converted sound a sound run has made, for the
 	// packager (package_sound.go); nil for a run of the play.
 	sound *soundIndex
+	// last is the end of the sound of the latest piece the run made that
+	// the session already had from another run, when another run's piece
+	// is to follow it: the frames the run's next piece may need to go on
+	// from that one (joinAfterLocked).
+	last *runTail
 }
 
 func (r *vodRun) finished() bool {
@@ -353,6 +358,13 @@ type vodPiece struct {
 	pins    int
 	dropped bool
 	size    int64
+	// snd is the sound in the file, read under vodState.mu when the piece
+	// meets another run's (soundLocked); sndRead is set once it was tried.
+	snd     *pieceSound
+	sndRead bool
+	// join is how the piece's sound goes on from another run's piece
+	// before it (vod_join.go), set before any request can read the piece.
+	join *pieceJoin
 }
 
 // partial reports whether the piece does not continue the piece before it,
@@ -780,7 +792,8 @@ func (v *vodState) requested(k int) {
 // the same times, and converted audio is cut into the same frames by every
 // run (AudioPlan.frameGrid). So the run starts a segment early, its copy of
 // that segment is dropped as already made, and the pieces meet where two
-// of its own would.
+// of its own would. Copied sound can still put a frame that starts on the
+// keyframe on the other side of it, and joinLocked mends that.
 //
 // What a run from k did instead, where a play's run went on. With copied
 // video and converted audio, whose audio starts on the seek target after
@@ -1133,13 +1146,16 @@ func (v *vodState) refreshLocked() {
 				v.pieces[i] = p
 				v.bytes += p.size
 				v.forgetJoinedLocked(nil)
+				v.joinLocked(i)
 				continue
 			}
+			v.tailOfLocked(r, path, i)
 			_ = os.Remove(path) // already have it from an earlier run
 			continue
 		}
 		v.pieces = slices.Insert(v.pieces, i, p)
 		v.bytes += p.size
+		v.joinLocked(i)
 	}
 }
 
@@ -1732,6 +1748,9 @@ func layoutPiece(p *vodPiece, src int) (segLayout, error) {
 		return nil, err
 	}
 	l, err := readLayout(f, st.Size(), src)
+	if err == nil && p.join != nil {
+		l, err = p.join.apply(l, p.run.init.Audio)
+	}
 	if err == nil {
 		l, err = l.patch(*p.run.init)
 	}

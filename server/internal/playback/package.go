@@ -357,7 +357,7 @@ func (p *packager) part(t pkgTrack, samples []pkgSample, video bool) fragPart {
 			dts: s.dts*t.factor + t.start, dur: uint32(s.dur * t.factor), size: s.size, flags: flags, //nolint:gosec // G115: a sample lasts seconds at most
 			cto: int32(max(min(cto, math.MaxInt32), math.MinInt32)), //nolint:gosec // G115: clamped
 		})
-		part.data = appendSpans(part.data, []span{{0, s.off, int64(s.size)}}, 0, int64(s.size))
+		part.data = appendSpans(part.data, []span{{src: 0, off: s.off, n: int64(s.size)}}, 0, int64(s.size))
 	}
 	return part
 }

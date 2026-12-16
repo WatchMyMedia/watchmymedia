@@ -20,10 +20,13 @@ import (
 // a few of them took a server from 200 MB to 800 (2026-12-15). Sent from a
 // layout, the samples go from the files to the connection with sendfile.
 
-// span is a stretch of one source's bytes, sent as they are.
+// span is a stretch of one source's bytes, sent as they are, or of mem,
+// bytes the server holds itself: the few frames of sound a piece takes
+// from another copy of the piece before it (pieceJoin).
 type span struct {
 	src    int // which of the layout's sources
 	off, n int64
+	mem    []byte
 }
 
 // layoutBox is one top-level box as it is sent: head, the bytes the server
@@ -105,7 +108,7 @@ func readLayout(r io.ReaderAt, size int64, src int) (segLayout, error) {
 			return err
 		}
 		if n > read {
-			x.data = []span{{src, at + read, n - read}}
+			x.data = []span{{src: src, off: at + read, n: n - read}}
 		}
 		l = append(l, x)
 		return nil
@@ -244,10 +247,13 @@ func appendSpans(dst, data []span, from, n int64) []span {
 			continue
 		}
 		take := min(s.n-from, n)
-		if k := len(dst) - 1; k >= 0 && dst[k].src == s.src && dst[k].off+dst[k].n == s.off+from {
+		switch k := len(dst) - 1; {
+		case s.mem != nil:
+			dst = append(dst, span{mem: s.mem[s.off+from : s.off+from+take], n: take})
+		case k >= 0 && dst[k].mem == nil && dst[k].src == s.src && dst[k].off+dst[k].n == s.off+from:
 			dst[k].n += take
-		} else {
-			dst = append(dst, span{s.src, s.off + from, take})
+		default:
+			dst = append(dst, span{src: s.src, off: s.off + from, n: take})
 		}
 		from, n = 0, n-take
 	}
@@ -299,6 +305,11 @@ func (r *layoutReader) ReadAt(p []byte, off int64) (int, error) {
 				continue
 			}
 			want := min(int64(len(p)-n), s.n-pos)
+			if s.mem != nil {
+				n += copy(p[n:n+int(want)], s.mem[s.off+pos:])
+				pos = 0
+				continue
+			}
 			got, err := r.srcs[s.src].ReadAt(p[n:n+int(want)], s.off+pos)
 			n += got
 			if err != nil && (!errors.Is(err, io.EOF) || int64(got) < want) {
@@ -339,6 +350,14 @@ func (l segLayout) writeTo(w io.Writer, files []*os.File) (int64, error) {
 			return total, err
 		}
 		for _, s := range x.data {
+			if s.mem != nil {
+				n, err := w.Write(s.mem[s.off : s.off+s.n])
+				total += int64(n)
+				if err != nil {
+					return total, err
+				}
+				continue
+			}
 			f := files[s.src]
 			if _, err := f.Seek(s.off, io.SeekStart); err != nil {
 				return total, err

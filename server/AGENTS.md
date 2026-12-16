@@ -729,6 +729,23 @@ or one that starts after zero and off a boundary in a run from the start of
 the file, is still up to a frame out where that run's pieces meet
 another's.
 
+Copied sound has the file's frames, but not always cut alike. From a
+container that stores whole milliseconds, as Matroska does, ffmpeg times
+copied sound by counting samples on from the run's first frame, kept
+within half a millisecond of each frame's stored time (`av_rescale_delta`),
+so runs that started at different frames time it up to a third of a
+millisecond apart. A frame stored on a keyframe's millisecond then lands
+before the keyframe in one run and after it in another, and where those
+runs met a player was sent 21 ms of AAC twice, or not at all (2026-12-15).
+So where a piece of the session's run follows another run's, the server
+joins their sound (`vod_join.go`): it leaves out the frames the piece
+before already ends with, or sends first, from memory, the frames neither
+has, kept from the run's own copy of that piece (`pieceJoin`, `runTail`).
+Another run's piece after one of the run's own that doesn't go on from it
+is deleted, for the run to make again. `TestVODRunJunctionsOnASoundFrame`
+meets runs on such a frame; `TestVODRunJunctions` did only now and then,
+where its first run happened to stop.
+
 Before, a Google TV Streamer skipped 0.56 s of audio, and dropped a frame,
 at about half the points where a run of copied video and converted audio
 went on (2026-12-07), and repeated 2 s of dialogue at every one, about

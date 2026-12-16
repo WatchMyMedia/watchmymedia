@@ -529,7 +529,7 @@ func (v *vodState) soundParts(ctx context.Context, k int, p *packager, frags []p
 				src[s.file] = n
 			}
 			part.samples = append(part.samples, fragSample{dts: s.dts, dur: s.dur, size: s.size, flags: sampleSync})
-			part.data = appendSpans(part.data, []span{{n, s.off, int64(s.size)}}, 0, int64(s.size))
+			part.data = appendSpans(part.data, []span{{src: n, off: s.off, n: int64(s.size)}}, 0, int64(s.size))
 		}
 		parts[i] = part
 	}
