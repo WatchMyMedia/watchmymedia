@@ -250,7 +250,8 @@ type TranscodeConfig struct {
 	// folder inside it and clears only that folder at startup, so Dir may be
 	// a shared folder such as /tmp or /dev/shm.
 	Dir string `yaml:"dir"`
-	// HWAccel picks the H.264 encoder: auto, software, videotoolbox, nvenc, qsv, vaapi, amf.
+	// HWAccel picks the H.264 encoder: auto, software, videotoolbox, nvenc,
+	// qsv, vaapi, amf or rkmpp (hwdevice.Backends).
 	HWAccel string `yaml:"hwaccel"`
 	// HWDevice selects a backend-specific adapter; nil or -1 uses its default.
 	HWDevice *int `yaml:"device"`
@@ -532,10 +533,8 @@ func (c *Config) finalize() error {
 	if c.Auth.Turnstile.SiteKey != "" && c.Auth.Recaptcha.SiteKey != "" {
 		return errors.New("set auth.turnstile or auth.recaptcha, not both")
 	}
-	switch c.Transcode.HWAccel {
-	case "auto", "software", "videotoolbox", "nvenc", "qsv", "vaapi", "amf":
-	default:
-		return fmt.Errorf("transcode.hwaccel %q must be auto, software, videotoolbox, nvenc, qsv, vaapi or amf", c.Transcode.HWAccel)
+	if !hwdevice.Known(c.Transcode.HWAccel) {
+		return fmt.Errorf("transcode.hwaccel %q must be %s", c.Transcode.HWAccel, hwdevice.BackendList())
 	}
 	if err := hwdevice.Validate(c.Transcode.HWAccel, c.Transcode.HWDevice); err != nil {
 		return fmt.Errorf("transcode.device: %w", err)

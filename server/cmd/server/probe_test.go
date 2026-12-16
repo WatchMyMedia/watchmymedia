@@ -19,6 +19,16 @@ func TestProbeRejectsAnAmbiguousDeviceBeforeRunningFFmpeg(t *testing.T) {
 	}
 }
 
+func TestProbeTakesRockchipButNotItsDevice(t *testing.T) {
+	var out, stderr bytes.Buffer
+	if err := probeCommand(t.Context(), []string{"-hwaccel", "rkmpp", "-device", "0", "-ffmpeg", "not-installed"}, &out, &stderr, nil); err == nil || !strings.Contains(err.Error(), "adapter") {
+		t.Fatalf("rkmpp with a device: %v", err)
+	}
+	if err := probeCommand(t.Context(), []string{"-hwaccel", "rockchip", "-ffmpeg", "not-installed"}, &out, &stderr, nil); err == nil || !strings.Contains(err.Error(), "unknown hardware backend") {
+		t.Fatalf("an unknown backend: %v", err)
+	}
+}
+
 func TestProbeReportsMissingFFmpegWithoutOpeningADataDirectory(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "must-not-be-created")
 	t.Setenv("WATCHMYMEDIA_DATA_DIR", dir)
