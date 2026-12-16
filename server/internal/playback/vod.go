@@ -982,14 +982,16 @@ func (v *vodState) startEarlierLocked(r *vodRun) bool {
 }
 
 // anchor is where a run really started, from its init's edit list (in
-// milliseconds) snapped to the keyframe or grid time it must be.
+// milliseconds) snapped to the keyframe or grid time it must be. Copied
+// video starts at a keyframe: the one nearest the edit list's start, which
+// need not be the first within the tolerance (nearestKeyframe). A UHD
+// film's play failed at runs that started a frame after another keyframe,
+// twice in an evening, on every retry and when started afresh there.
 func (v *vodState) anchor(startUs int64) int64 {
 	tol := 50 * time.Millisecond.Microseconds()
 	if v.spec.Video.Copy {
-		keys := v.opts.Keyframes
-		i := sort.Search(len(keys), func(i int) bool { return keys[i] >= startUs-tol })
-		if i < len(keys) && keys[i] <= startUs+tol {
-			return keys[i]
+		if i, ok := nearestKeyframe(v.opts.Keyframes, startUs, tol); ok {
+			return v.opts.Keyframes[i]
 		}
 		return startUs
 	}
