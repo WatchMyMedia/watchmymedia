@@ -761,6 +761,16 @@ before it reaches the end, depends on how fast ffmpeg goes between the
 session's looks at it, and a first version that waited timed out on CI's
 busy runners.
 
+The last segment ends where the video does, which can be before the file's
+duration: copied video ends with its last frame, a little before the
+sound. A run that goes to the end of the file without being stopped says
+where (`vodState.videoEnd`), and the last segment is whole once its pieces
+reach there, whichever run made them. It used to need the session's run
+to have made its last piece, so a play taken back a segment near the end,
+whose run from there dropped its copies of the first run's pieces, was
+told the last segment could not be made (2026-12-15).
+`TestVODLastSegmentFromAnEarlierRun` checks it.
+
 A seeked run's first piece is partial (`vodPiece.partial`): it doesn't count
 as already made when the next run picks where to start, another run's
 whole copy of it takes its place, and a run that starts before it drops it
@@ -782,6 +792,23 @@ E-AC-3 and B-frames, and `TestVODWholePieceReplacesPartial` the partial
 piece. To see an init ffmpeg didn't finish, the log says "unusable init
 segment: ffmpeg did not finish it"; before, it was only "init segment
 differs from the first run's".
+
+A time is matched to a keyframe with `nearestKeyframe`, which takes the
+nearest within a tolerance, not the first: two keyframes can be a frame
+apart, as where a scene cut comes just before one. A run's pieces count
+from where its init's edit list starts the video, snapped that way
+(`anchor`), and the packager's segments start at the sync sample matched
+that way to each segment's start (`matchBounds`). The keyframe `seekTarget`
+moves a run back to can have another a frame before it, and the snap used
+to take that one: the run's pieces were indexed a frame early, no segment
+it passed could be found, and every request for one failed with "playback
+run went past a segment without making it", however often it was retried
+or the play started afresh there. A UHD film on a Google TV Streamer
+stopped twice in an evening (2026-12-15). The packager's 25 ms tolerance
+is under a frame at 24 fps but not at 50 or 60, where a segment started a
+frame early. `TestVODRunStartsBesideAKeyframe` covers a seek and a run
+that goes on, through ffmpeg's runs and the packager, and
+`TestNearestKeyframe` the matching.
 
 A file's index doesn't list every keyframe ffmpeg cuts a piece at. An MKV
 made from a streaming service's episode listed one every 2 s in its Cues and
@@ -951,12 +978,16 @@ can't start, the probe's diagnostic names the devices it needs
 `/dev/mali0` for tone mapping) and Docker's `--security-opt
 systempaths=unconfined` and `apparmor=unconfined`, as Jellyfin's guide for
 these boards does; `deploy/entrypoint.sh` gives the server's user the
-groups of those nodes as it does for `/dev/dri`. Only auto
-reaches it so far: `internal/hwdevice` accepts the name, but
-`transcode.hwaccel`'s list in `internal/config`, the settings API's and
-`Capabilities.HWAccel`'s enums (and so the API documents) and the web's
-choices don't have it yet.
-Add an encoder to the table in `internal/playback/encoders.go`. Store and
+groups of those nodes as it does for `/dev/dri`. Admins can choose it too:
+the web's Choose an encoder lists Rockchip on Linux where ffmpeg has an
+`_rkmpp` encoder (only the arm64 build does), or when it is the saved choice.
+Add an encoder to the table in `internal/playback/encoders.go`. A new
+family also goes in `hwdevice.Backends`, the one list of preferences that
+`transcode.hwaccel`, `probe-transcoder` and `hwdevice.Validate` take, and in
+the `hwaccel` enums of `Settings` and `UpdateSettingsInput` in
+`internal/api/settings.go` and of `Capabilities` in `internal/playback/hw.go`
+(`TestHardwareBackendEnums` fails when one is left out), then the web's
+lists in `web/src/lib/transcodingSettings.ts`. Store and
 read probes with `probe.Encode` and `probe.Parse`: chapters, the start
 time, each video stream's codec tag and Dolby Vision base layer and level,
 and each audio stream's commentary and audio-description flags

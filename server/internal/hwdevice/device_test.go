@@ -30,3 +30,12 @@ func TestAdapterIndicesAreBackendSpecific(t *testing.T) {
 		t.Fatal("index did not preserve an explicit zero independently")
 	}
 }
+
+func TestBackendsNameRockchip(t *testing.T) {
+	if !Known("rkmpp") || Known("rockchip") || Known("") {
+		t.Fatal("Known")
+	}
+	if got := BackendList(); got != "auto, software, videotoolbox, nvenc, qsv, vaapi, amf or rkmpp" {
+		t.Fatalf("BackendList = %q", got)
+	}
+}

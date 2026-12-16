@@ -5,6 +5,116 @@ What each release changes, newest first, written for the people who run WatchMyM
 workflow puts the section on the GitHub release. A pre-release such as
 `v0.4.0-rc.1` uses the section of the release it leads to.
 
+## 3.2.1
+
+Plays whose picture the server sends as it is take far less of its memory: for H.264 and HEVC
+in MP4, MOV, M4V and MKV files, the server now reads each segment from the file itself, where
+FFmpeg copied the film into pieces on disk that the server then joined in memory. A server with
+no hardware encoder now sets how many plays it converts at once from a short test of its
+processor, and Rockchip boards such as the RK3588 can convert on their video engine. A film
+that stopped part way with "segment could not be made", and could not be started again there,
+now plays through, and so does a rarer case of the same error; a sound frame is no longer sent
+twice where two conversions meet.
+This release changes only the server, with the web app it serves, so only the server was built:
+the apps stay at 3.2.0, and the Cast receiver has no changes. A beta ran on a Mac Studio;
+"What was tested", at the end, says what has run where.
+
+- This release doesn't change the server's database, so going back to 3.2.0 needs no backup.
+- The server stays at API level 46.
+
+**Copied plays from the file**
+
+- When the server sends a file's picture as it is, it used to have FFmpeg copy the film into
+  pieces on disk, a minute or so ahead of the player, and join those pieces into each segment
+  in its memory. One play of a 68 Mbps 4K film took a server that idles near 200 MB to about
+  800 MB. Now, for H.264 and HEVC in MP4, MOV, M4V and MKV files, the server finds each frame
+  through the file's own index and sends each segment straight from the file. FFmpeg still
+  writes the short header that describes the streams, once, so players get the same streams as
+  before, frame for frame.
+- With the sound sent as it is too, FFmpeg doesn't run during the play and nothing is written to
+  disk. On a test server, a 62 Mbps film took the server to 117 MB at most, where 3.2.0 took it
+  to 496 MB.
+- With the sound converted, as for DTS on a TV that can't play it or with Boost dialogue on,
+  FFmpeg converts only the sound, a little ahead of the player, and the server puts it beside
+  the picture from the file: 162 MB at most on the same test, where 3.2.0 took 479 MB. A Cast
+  play, whose picture and sound are asked for apart, took 129 MB where it took 472 MB.
+- On a Mac Studio running the beta, 19 plays at once, ten of them read from the file and five of
+  those the 68 Mbps 4K film, took the server to 158 MB at most. Under 3.2.0, one play of that
+  film took it to between 774 and 902 MB.
+- Plays FFmpeg still copies or converts send each segment from the files that hold its pieces,
+  rather than building it whole in memory first.
+- A file the server can't read this way, or one that changes during the play, goes to FFmpeg as
+  before, and the server's log says why ("ffmpeg copies the play"). Downloads still go through
+  FFmpeg, which runs them below plays.
+
+**Conversions sized to the machine**
+
+- A server with no hardware encoder allowed 8 conversions at once whatever its processor, so a
+  small NAS started eight plays that all fell behind. While nothing is playing, the server now
+  times its processor converting a second of 1080p, and allows one conversion for each 40
+  frames a second it managed, from 1 to 8. A play that starts during the test stops it, and it
+  runs again later. The result is kept until FFmpeg, the number of processors or the
+  container's CPU limit changes. Copies, plays whose sound alone is converted, and Live TV
+  channels sent as they are don't count toward the limit.
+- Rockchip boards such as the RK3588 convert on their video engine, with WatchMyMedia's own
+  FFmpeg on arm64 Linux. They convert to H.264, because their HEVC encoder has no 10-bit. Automatic
+  tries Rockchip last on Linux. Settings › Server › Transcoding › Choose an encoder offers
+  **Rockchip** on a Linux arm64 server whose FFmpeg has it, and `transcode.hwaccel: rkmpp` in
+  the config file chooses it too. In Docker, pass the server `/dev/mpp_service`, `/dev/rga`,
+  `/dev/dma_heap` and `/dev/mali0`. If it can't start, the server falls back to converting on
+  the processor, as with every other encoder. No real Rockchip board has run it yet.
+
+**Fixes**
+
+- A film that stopped with "segment could not be made". When the server converts part of a film,
+  it starts from a point the picture can start at (a keyframe), and some scene cuts put another
+  keyframe one frame before that one. The server took that earlier keyframe for its start,
+  filed every piece it made a frame early, and then couldn't find the segment the player asked
+  for. Every retry did the same, and so did starting the play again there. A 4K film on a
+  Google TV Streamer, its picture sent as it is and its DTS converted, stopped twice in an
+  evening this way. The server now takes the keyframe nearest where the conversion started.
+  With 3.2.1 that film's picture is read from the file, as above; files FFmpeg still copies,
+  such as broadcast recordings, go the old way and get the fix.
+- The last segment after going back. With the picture sent as it is, a play started near the
+  end of a file and taken back a segment was refused the file's last segment, with "segment
+  could not be made". The last segment is now complete once its pieces reach the end of the
+  picture, whichever conversion made them.
+- A sound frame sent twice. In an MKV file whose AAC sound is sent as it is, where two
+  conversions met on a sound frame stored exactly at a keyframe, a player could be sent that
+  21 ms of sound twice, or not at all. The server now joins the sound where they meet.
+
+**Versions**
+
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app and the
+  Windows app are 3.2.1. The Mac and Windows apps of 3.2.0 offer the update under Check for
+  updates.
+- The Android app (phone, tablet and Android TV), the iPhone and iPad app, the Apple TV app and
+  the Samsung and LG TV app stay at 3.2.0. The Cast receiver has no changes. All of them get
+  these changes from a 3.2.1 server.
+- What was tested. Every kind of copied play, 25 of them (MP4, MOV, M4V and MKV; frames stored
+  out of order; AAC, Dolby Digital, Dolby Digital Plus and FLAC, sent as they are and
+  converted; Cast's separate sound), was played on test servers both from the file and through
+  FFmpeg, and every frame's time, length, flags and bytes compared. Converted sound was played
+  through pauses, seeks and an idle play waking. The 117, 162 and 129 MB figures come from a
+  throwaway server playing a generated film at a TV's pace. The web app in Chrome played and
+  sought both kinds. The processor test and Rockchip's choice ran against stand-ins for FFmpeg,
+  and the Docker image's device setup in a container with stand-in devices. The stopped film was
+  traced in the server's log and keyframe index: a test film with the same keyframes failed the
+  same way without the fix and plays through with it, through FFmpeg as well as read from the
+  file. The last segment and the sound frame were made to fail every time by tests, and pass
+  with their fixes. A beta then ran on the Mac Studio where the film had stopped, which has a
+  hardware encoder. A test client on a laptop, asking for segments the way the Android TV,
+  Samsung, Apple TV, Cast, web and Android phone apps do and at a player's pace, played 19 files
+  at once for ten minutes: ten with their picture read from the file, five of them the 4K film
+  with its sound converted, four played as they are, and five converted. None stalled, none of
+  the ten fell back to FFmpeg, and the server logged no errors. The 4K film started in 0.9 to
+  1.6 seconds. The server's memory peaked at 158 MB while they played and was at 134 MB just
+  after they ended. Under 3.2.0, on the same machine, one such play of that film peaked at 774
+  to 902 MB, and the server stayed near 550 MB once several plays had run together. Not tried
+  yet: a real TV, Apple TV, phone or Cast device playing segments read from the file, the
+  stopped film at the places it stopped, a real NAS or Rockchip board, and the processor test on
+  a machine without a hardware encoder.
+
 ## 3.2.0
 
 The apps use more of what each phone, tablet, TV and browser offers. A file's chapters are

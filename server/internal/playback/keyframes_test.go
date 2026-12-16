@@ -92,3 +92,41 @@ func TestCheckKeyframes(t *testing.T) {
 		t.Error("a single keyframe passed")
 	}
 }
+
+// The keyframe nearest a time is the one meant, not the first within the
+// tolerance: two can be a frame apart, as at a scene cut just before one.
+// That held a run started at the later of two such keyframes (24 fps,
+// 50 ms) a frame early, and a segment starting at one at 60 fps (25 ms).
+func TestNearestKeyframe(t *testing.T) {
+	t.Parallel()
+	const ms = int64(time.Millisecond / time.Microsecond)
+	keys := []int64{0, 5_958_333, 6_000_000, 6_041_667, 11_983_333, 12_000_000}
+	for _, c := range []struct {
+		name    string
+		us, tol int64
+		want    int // -1 for none within tol
+	}{
+		{"the first", 0, 50 * ms, 0},
+		{"a run's start, rounded to the millisecond", 5_958_000, 50 * ms, 1},
+		{"on a keyframe a frame after another", 6_000_000, 50 * ms, 2},
+		{"just past it", 6_001_000, 50 * ms, 2},
+		{"half way, the earlier", 6_020_833, 50 * ms, 2},
+		{"a segment at 60 fps", 12_000_000, 25 * ms, 5},
+		{"before the last", 11_984_000, 25 * ms, 4},
+		{"none near", 9_000_000, 50 * ms, -1},
+		{"past the last", 12_030_000, 25 * ms, -1},
+		{"before the first", -40 * ms, 25 * ms, -1},
+	} {
+		i, ok := nearestKeyframe(keys, c.us, c.tol)
+		if got := map[bool]int{true: i, false: -1}[ok]; got != c.want {
+			t.Errorf("%s: keyframe %d for %d µs, want %d", c.name, got, c.us, c.want)
+		}
+	}
+	if _, ok := nearestKeyframe(nil, 0, 50*ms); ok {
+		t.Error("a keyframe found in an empty list")
+	}
+	// The packager's segments start at the nearest sync sample too.
+	if got, err := matchBounds(keys, []int64{0, 6_000_000, 12_000_000, 18_000_000}); err != nil || got[1] != 2 || got[2] != 5 || got[3] != len(keys) {
+		t.Errorf("segments start at sync samples %v (%v), want [0 2 5 %d]", got, err, len(keys))
+	}
+}

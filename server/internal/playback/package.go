@@ -136,17 +136,15 @@ func newPackager(spec Spec, bounds []int64) (*packager, error) {
 	return p, nil
 }
 
-// matchBounds finds the sync sample each segment starts at; the last
-// bound, the file's end, is past the last one.
+// matchBounds finds the sync sample each segment starts at, the nearest
+// its start (nearestKeyframe): at 50 or 60 frames a second, one a frame
+// before is within the tolerance too. The last bound, the file's end, is
+// past the last one.
 func matchBounds(keys, bounds []int64) ([]int, error) {
 	out := make([]int, len(bounds))
-	j := 0
-	tol := vodTolerance.Microseconds()
 	for k, b := range bounds[:len(bounds)-1] {
-		for j < len(keys) && keys[j] < b-tol {
-			j++
-		}
-		if j == len(keys) || keys[j] > b+tol {
+		j, ok := nearestKeyframe(keys, b, vodTolerance.Microseconds())
+		if !ok {
 			return nil, fmt.Errorf("segment %d starts at %d µs, where the file has no sync sample", k, b)
 		}
 		out[k] = j

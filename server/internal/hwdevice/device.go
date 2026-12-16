@@ -7,7 +7,23 @@ package hwdevice
 import (
 	"fmt"
 	"runtime"
+	"slices"
+	"strings"
 )
+
+// Backends are the hardware preferences the server takes, in
+// transcode.hwaccel, the settings API and probe-transcoder: auto and
+// software, then each hardware encoder's family. Rockchip's MPP (rkmpp) is
+// in jellyfin-ffmpeg's arm64 builds, on boards such as the RK3588.
+var Backends = []string{"auto", "software", "videotoolbox", "nvenc", "qsv", "vaapi", "amf", "rkmpp"}
+
+// Known reports whether accel is one of Backends.
+func Known(accel string) bool { return slices.Contains(Backends, accel) }
+
+// BackendList is Backends for a message: "auto, software, … amf or rkmpp".
+func BackendList() string {
+	return strings.Join(Backends[:len(Backends)-1], ", ") + " or " + Backends[len(Backends)-1]
+}
 
 // Index copies an explicit index. Nil and -1 select the backend's default.
 func Index(device *int) *int {
@@ -27,9 +43,7 @@ func ValidateOn(accel string, device *int, platform string) error {
 }
 
 func validate(accel string, device *int, platform string) error {
-	switch accel {
-	case "", "auto", "software", "videotoolbox", "nvenc", "qsv", "vaapi", "amf", "rkmpp":
-	default:
+	if accel != "" && !Known(accel) {
 		return fmt.Errorf("unknown hardware backend %q", accel)
 	}
 	if device == nil || *device == -1 {

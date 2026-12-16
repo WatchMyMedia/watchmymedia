@@ -13,14 +13,31 @@ describe('Choose an encoder', () => {
   it('lists what this machine can have and names the rest', () => {
     const win = encoderChoices('windows')
     expect(win.choices.map((c) => c.label)).toEqual(['Automatic', 'NVENC', 'Quick Sync', 'AMF', 'Software'])
-    expect(win.notHere).toBe('Not on Windows: VideoToolbox (Macs), VAAPI (Linux).')
+    expect(win.notHere).toBe('Not on Windows: VideoToolbox (Macs), VAAPI (Linux), Rockchip (Linux on Rockchip boards).')
     expect(encoderChoices('darwin').choices.map((c) => c.backend)).toEqual(['auto', 'videotoolbox', 'software'])
     expect(encoderChoices('linux').notHere).toBe('Not on Linux: VideoToolbox (Macs), AMF (Windows).')
   })
 
-  it('keeps the saved choice even where it can’t work, and lists all seven without a platform', () => {
+  it('offers Rockchip on Linux where ffmpeg has its encoder', () => {
+    const board = encoderChoices('linux', 'auto', ['libx264', 'libx265', 'h264_rkmpp', 'hevc_rkmpp'])
+    expect(board.choices.map((c) => c.label)).toEqual(['Automatic', 'NVENC', 'Quick Sync', 'VAAPI', 'Rockchip', 'Software'])
+    expect(board.choices.find((c) => c.backend === 'rkmpp')?.description).toBe('The video engine on Rockchip boards, such as the RK3588.')
+    expect(board.choices[0].description).toBe('Tries NVENC, then Quick Sync, then VAAPI, then Rockchip, and uses the first that passes a test.')
+    // An Intel or AMD machine's ffmpeg has none, and Linux isn't what it lacks.
+    const pc = encoderChoices('linux', 'auto', ['libx264', 'h264_vaapi', 'hevc_vaapi'])
+    expect(pc.choices.map((c) => c.backend)).toEqual(['auto', 'nvenc', 'qsv', 'vaapi', 'software'])
+    expect(pc.choices[0].description).toBe('Tries NVENC, then Quick Sync, then VAAPI, and uses the first that passes a test.')
+    expect(pc.notHere).toBe('Not on Linux: VideoToolbox (Macs), AMF (Windows).')
+    // Saved, it stays a choice; before ffmpeg's encoders are known, it's offered.
+    expect(encoderChoices('linux', 'rkmpp', ['libx264']).choices.map((c) => c.backend)).toContain('rkmpp')
+    expect(encoderChoices('linux').choices.map((c) => c.backend)).toContain('rkmpp')
+    expect(encoderChoices('linux', 'auto', []).choices.map((c) => c.backend)).toContain('rkmpp')
+    expect(takesGpu('rkmpp', 'linux')).toBe(false)
+  })
+
+  it('keeps the saved choice even where it can’t work, and lists all eight without a platform', () => {
     expect(encoderChoices('darwin', 'vaapi').choices.map((c) => c.backend)).toContain('vaapi')
-    expect(encoderChoices(undefined).choices).toHaveLength(7)
+    expect(encoderChoices(undefined).choices).toHaveLength(8)
     expect(encoderChoices(undefined).notHere).toBe('')
   })
 
@@ -83,6 +100,13 @@ describe('a failed test', () => {
     expect(testFailure('nvenc', undefined, d)).toEqual({ kind: 'failed', detail: 'Cannot load nvcuda.dll' })
     expect(testFailure('amf', undefined, d)).toEqual({ kind: 'failed', detail: undefined })
     expect(failureAdvice('nvenc')).toContain('NVIDIA driver')
+  })
+
+  it('says which devices Rockchip needs when MPP can’t start', () => {
+    const d = [{ encoder: 'h264_rkmpp', stage: 'encode', ok: false, detail: 'Failed to init MPP context' }]
+    expect(testFailure('rkmpp', -1, d)).toEqual({ kind: 'failed', detail: 'Failed to init MPP context' })
+    expect(failureAdvice('rkmpp')).toContain('/dev/mpp_service, /dev/rga, /dev/dma_heap and /dev/dri')
+    expect(fallbackBanner('rkmpp', caps({ hwaccel: 'software' })).title).toBe('Rockchip didn’t pass its test, so the server is using software')
   })
 
   it('is a banner on the page that says what the server uses instead', () => {

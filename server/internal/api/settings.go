@@ -43,7 +43,7 @@ type Settings struct {
 	TMDBKeyHint    string `json:"tmdbKeyHint,omitempty" doc:"Last four characters of the stored key."`
 	// TMDBKeyFromConfig tells the page what removing the saved key leaves.
 	TMDBKeyFromConfig bool   `json:"tmdbKeyFromConfig" required:"false" doc:"config.yaml or the environment (tmdb.api_key, WATCHMYMEDIA_TMDB_API_KEY) has a TMDB key too. A saved key overrides it; after the saved key is removed, the server uses that one again from its next restart."`
-	HWAccel           string `json:"hwaccel" enum:"auto,software,videotoolbox,nvenc,qsv,vaapi,amf"`
+	HWAccel           string `json:"hwaccel" enum:"auto,software,videotoolbox,nvenc,qsv,vaapi,amf,rkmpp"`
 	// HWDevice is the requested adapter, nil for the backend default.
 	HWDevice            *int                          `json:"hwDevice,omitempty" required:"false" doc:"Requested adapter: a CUDA index for NVENC, the render node number for QSV and VAAPI on Linux (N is /dev/dri/renderD128+N), a DirectX index for QSV/AMF on Windows; absent means backend default."`
 	HardwareDiagnostics []playback.HardwareDiagnostic `json:"hardwareDiagnostics,omitempty" required:"false" doc:"Bounded results of transcoder probes, including failures. Admin-only; synthetic inputs, never library files."`
@@ -156,7 +156,7 @@ type UpdateSettingsInput struct {
 	Body struct {
 		TMDBAPIKey *string `json:"tmdbApiKey,omitempty" doc:"New key; empty string clears it; omit to keep."`
 		HWDevice   *int    `json:"hwDevice,omitempty" minimum:"-1" maximum:"2147483647" doc:"Adapter index for the explicit hardware backend; -1 resets to its default. Omit to keep, except a backend change clears the old index."`
-		HWAccel    *string `json:"hwaccel,omitempty" enum:"auto,software,videotoolbox,nvenc,qsv,vaapi,amf"`
+		HWAccel    *string `json:"hwaccel,omitempty" enum:"auto,software,videotoolbox,nvenc,qsv,vaapi,amf,rkmpp"`
 		BackupKeep *int    `json:"backupKeep,omitempty" minimum:"0" maximum:"365"`
 		// ScanIntervalMin takes effect at once: the next scheduled scan is
 		// that long from now.
