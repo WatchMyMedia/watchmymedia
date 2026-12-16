@@ -240,6 +240,27 @@ func TestVODSeekTarget(t *testing.T) {
 	}
 }
 
+// A run's start, from its init's edit list in milliseconds, is the
+// keyframe nearest it, and stays as it is with none within 50 ms.
+func TestVODAnchor(t *testing.T) {
+	t.Parallel()
+	keys := []int64{0, 5_958_333, 6_000_000, 6_041_667, 12_000_000}
+	v := &vodState{spec: Spec{Video: VideoPlan{Codec: "hevc", Copy: true}}, opts: VODOptions{Keyframes: keys}}
+	for _, c := range []struct{ start, want int64 }{
+		{0, 0},
+		{5_958_000, 5_958_333},
+		{6_000_000, 6_000_000}, // not the one a frame before
+		{6_001_000, 6_000_000},
+		{6_042_000, 6_041_667},
+		{11_960_000, 12_000_000},
+		{9_000_000, 9_000_000}, // no keyframe near
+	} {
+		if got := v.anchor(c.start); got != c.want {
+			t.Errorf("a run starting at %d µs is anchored at %d µs, want %d", c.start, got, c.want)
+		}
+	}
+}
+
 // bframedSample is keyedSample with B-frames, which makes ffmpeg back a
 // seek in it off by 130 ms (seekTarget).
 func bframedSample(t *testing.T, ffmpeg string, seconds int, keys string) string {
@@ -429,6 +450,69 @@ func TestVODUnlistedKeyframeAfterStart(t *testing.T) {
 		s := start(t, 0)
 		// Paused a segment past the keyframe, so the run that goes on
 		// starts at it (runFromLocked).
+		pauseOnBoundary(t, s, 6)
+		order := make([]int, s.vod.Segments())
+		for k := range order {
+			order[k] = k
+		}
+		f, _ := fetchAll(t, s, order)
+		checkCovered(t, ffmpeg, f, "v:0", 0, 60)
+		checkCovered(t, ffmpeg, f, "a:0", 0, 60)
+		checkAudioFollows(t, ffmpeg, f, 0.05, 59.9)
+	})
+}
+
+// A run started at a keyframe with another one frame before it, as at a
+// scene cut, counts its pieces from the keyframe it started at. Taken for
+// the one a frame earlier, every piece it made sat a frame early, too far
+// from the segments' starts for any segment to be found, and a request
+// for the segment failed with "could not be made" however often it was
+// tried. A UHD film failed that way twice in an evening, on its Google TV
+// Streamer and again when the play was started afresh there (2026-12-15).
+//
+// Here each segment's keyframe has a scene cut 11 frames on, too soon for
+// a run to start at (seekTarget), so runs start 21 frames before, at a
+// keyframe with another a frame before it.
+func TestVODRunStartsBesideAKeyframe(t *testing.T) {
+	ffmpeg := needFFmpeg(t)
+	t.Parallel()
+	src := bframedSample(t, ffmpeg, 60, "expr:eq(mod(n,144),0)+eq(mod(n,144),11)+eq(mod(n,144),122)+eq(mod(n,144),123)")
+	k := NewKeyframes(filepath.Join(filepath.Dir(ffmpeg), "ffprobe"), "", testLog)
+	st, _ := os.Stat(src)
+	keys, err := k.Get(context.Background(), src, st.Size(), "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := func(t *testing.T, startMs int64) *Session {
+		m := testManager(t, ffmpeg, "software")
+		m.vodAhead = time.Hour
+		s, err := m.Start(context.Background(), Spec{FileID: 1, PlayID: "p1", UserID: 1, Path: src, Mode: ModeAudio, BurnIn: -1, StartMs: startMs,
+			Video: VideoPlan{Codec: "mpeg4", Copy: true, Width: 320, Height: 180}, Audio: AudioPlan{Index: 1, Codec: "eac3", Channels: 2, sourceRate: 48_000},
+			VOD: &VODOptions{DurationMs: 60_000, Keyframes: keys, FrameRate: 24}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { m.Stop(s.ID) })
+		if s.vod.Segments() != 10 {
+			t.Fatalf("segments = %d, want one per 6 s", s.vod.Segments())
+		}
+		if from, _ := s.vod.seekTarget(5); from != 29_125_000 {
+			t.Fatalf("segment 5's run starts at %d µs, want the keyframe 21 frames before it", from)
+		}
+		return s
+	}
+	t.Run("seek", func(t *testing.T) {
+		t.Parallel()
+		s := start(t, 30_000)
+		f, _ := fetchAll(t, s, []int{5, 6, 7, 8, 9})
+		checkCovered(t, ffmpeg, f, "v:0", 30, 60)
+		checkCovered(t, ffmpeg, f, "a:0", 30, 60)
+	})
+	t.Run("goes on", func(t *testing.T) {
+		t.Parallel()
+		s := start(t, 0)
+		// The run that goes on starts a segment early (runFromLocked), and
+		// a short gap after that segment's keyframe moves it earlier still.
 		pauseOnBoundary(t, s, 6)
 		order := make([]int, s.vod.Segments())
 		for k := range order {

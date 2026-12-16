@@ -783,6 +783,17 @@ piece. To see an init ffmpeg didn't finish, the log says "unusable init
 segment: ffmpeg did not finish it"; before, it was only "init segment
 differs from the first run's".
 
+A run's pieces count from where its init's edit list starts the video,
+snapped to the nearest keyframe (`anchor`). The keyframe `seekTarget` moves
+a run back to can have another a frame before it, as where a scene cut
+comes just before a keyframe, and the snap used to take the first keyframe
+within 50 ms, which was that one. The run's pieces were then indexed a
+frame early, no segment it passed could be found, and every request for
+one failed with "playback run went past a segment without making it",
+however often it was retried or the play started afresh there: a UHD film
+on a Google TV Streamer stopped twice in an evening (2026-12-15).
+`TestVODRunStartsBesideAKeyframe` covers a seek and a run that goes on.
+
 A file's index doesn't list every keyframe ffmpeg cuts a piece at. An MKV
 made from a streaming service's episode listed one every 2 s in its Cues and
 had others at scene cuts, which ffmpeg finds in the video itself; a run's

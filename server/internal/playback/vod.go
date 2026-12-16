@@ -979,15 +979,30 @@ func (v *vodState) startEarlierLocked(r *vodRun) bool {
 
 // anchor is where a run really started, from its init's edit list (in
 // milliseconds) snapped to the keyframe or grid time it must be.
+//
+// Copied video starts at a keyframe, and the one nearest the edit list's
+// start is it. Two keyframes can be a frame apart, as where a scene cut
+// comes just before a keyframe, and the earlier of them is then within the
+// tolerance too: a run started at the later one was taken for one started
+// a frame before it, every piece it made was indexed a frame early, and no
+// segment it passed could be found. A UHD film's play failed that way twice
+// in an evening, at runs that started beside such a pair, and failed again
+// on every retry and when it was started afresh there (2026-12-15).
 func (v *vodState) anchor(startUs int64) int64 {
 	tol := 50 * time.Millisecond.Microseconds()
 	if v.spec.Video.Copy {
 		keys := v.opts.Keyframes
-		i := sort.Search(len(keys), func(i int) bool { return keys[i] >= startUs-tol })
-		if i < len(keys) && keys[i] <= startUs+tol {
-			return keys[i]
+		i := sort.Search(len(keys), func(i int) bool { return keys[i] >= startUs })
+		at, off := startUs, tol+1
+		for _, j := range []int{i - 1, i} {
+			if j < 0 || j >= len(keys) {
+				continue
+			}
+			if d := max(keys[j]-startUs, startUs-keys[j]); d < off {
+				at, off = keys[j], d
+			}
 		}
-		return startUs
+		return at
 	}
 	k := v.segmentAt(startUs + tol)
 	if b := v.bounds[k]; startUs >= b-tol && startUs <= b+v.slack() {
