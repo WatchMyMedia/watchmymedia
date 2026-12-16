@@ -42,9 +42,12 @@ import media.watchmy.client.tv.components.OptionRow
 import media.watchmy.client.tv.components.PanelGroup
 import media.watchmy.client.tv.components.TvButton
 import media.watchmy.client.tv.components.TvPalette
+import media.watchmy.client.tv.components.TvReadBody
 import media.watchmy.client.tv.components.TvSidePanel
 import media.watchmy.client.tv.components.TvType
 import media.watchmy.client.tv.components.WidePanelWidth
+import media.watchmy.client.tv.components.readingButtons
+import media.watchmy.client.tv.components.rememberTvReading
 import media.watchmy.client.ui.WmmColors
 
 /**
@@ -220,7 +223,8 @@ private fun PickerOption(row: PickerRow, onClick: () -> Unit, modifier: Modifier
  * Playback info, from the right and wider than the other panels: what is
  * happening in one sentence ([playbackStory]), then the video, the sound,
  * the subtitles, the quality, the stream, how far ahead it has loaded and
- * the server. Close has the focus; Back closes it too.
+ * the server. Close has the focus; Back closes it too. Rows past the
+ * panel's foot are read with the Up key from Close ([TvReadBody]).
  */
 @Composable
 internal fun PlaybackInfoPanel(
@@ -234,19 +238,19 @@ internal fun PlaybackInfoPanel(
     TvSidePanel(title = "Playback info", modifier = modifier, width = WidePanelWidth) {
         Text(playbackStory(tracks), style = TvType.CardTitle.copy(fontWeight = FontWeight.Medium), color = WmmColors.Text)
         val lines = remember(tracks, serverName) { playbackInfo(tracks, serverName) }
-        Column(
+        val reading = rememberTvReading()
+        TvReadBody(
+            reading,
             Modifier
-                .weight(1f, fill = false)
                 .fillMaxWidth()
                 .drawBehind { drawLine(TvPalette.Lift, Offset(0f, 0f), Offset(size.width, 0f), 2.dp.toPx()) }
-                .padding(top = 24.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(top = 24.dp),
+            spacing = 12.dp,
         ) {
             for (line in lines) InfoRow(line.what, line.value)
             Buffered(progress)
         }
-        TvButton("Close", onClose, Modifier.padding(top = 12.dp).focusRequester(closeFocus))
+        TvButton("Close", onClose, Modifier.padding(top = 12.dp).readingButtons(reading).focusRequester(closeFocus))
     }
 }
 

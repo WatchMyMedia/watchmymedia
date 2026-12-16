@@ -103,6 +103,9 @@ import media.watchmy.client.ui.components.rememberLiveNow
 import media.watchmy.client.tv.components.HintBar
 import media.watchmy.client.tv.components.KeyHint
 import media.watchmy.client.tv.components.RemoteKey
+import media.watchmy.client.tv.components.TvReadBody
+import media.watchmy.client.tv.components.readingButtons
+import media.watchmy.client.tv.components.rememberTvReading
 
 @Composable
 internal fun rememberTvRecordingActions(): LiveRecordingsViewModel {
@@ -124,15 +127,19 @@ internal fun TvRecordingClash(clash: LiveRecording, model: LiveRecordingsViewMod
     TvDialog(model::keepClash) {
         TvSidePanel(title = clash.title, kicker = "Won’t record", modifier = Modifier.focusGroup()) {
             Text(listOfNotNull("${format.weekday(clash.startMs)} ${format.span(clash.startMs, clash.endMs)} · ${clash.number}", clash.userName.takeIf { it.isNotBlank() }?.let { "Set by $it" }).joinToString(" · "), style = TvType.Second, color = TvPalette.Muted)
-            Text(clash.clashIntro(), style = TvType.Body, color = WmmColors.TextSoft)
-            if (clash.conflictsWith.isNotEmpty()) Column(Modifier.fillMaxWidth().background(WmmColors.Surface2, RoundedCornerShape(16.dp)).padding(horizontal = 22.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                clash.conflictsWith.forEach { holder ->
-                    Text(listOfNotNull("${holder.title} on ${holder.line(format)}", holder.setBy(), RECORDING_CLASH_RUNNING.takeIf { holder.running }).joinToString(" · "), style = TvType.Second, color = WmmColors.TextSoft)
+            // Why, and what holds the tuners: past the panel's room they are read with Up from the choices.
+            val reading = rememberTvReading()
+            TvReadBody(reading) {
+                Text(clash.clashIntro(), style = TvType.Body, color = WmmColors.TextSoft)
+                if (clash.conflictsWith.isNotEmpty()) Column(Modifier.fillMaxWidth().background(WmmColors.Surface2, RoundedCornerShape(16.dp)).padding(horizontal = 22.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    clash.conflictsWith.forEach { holder ->
+                        Text(listOfNotNull("${holder.title} on ${holder.line(format)}", holder.setBy(), RECORDING_CLASH_RUNNING.takeIf { holder.running }).joinToString(" · "), style = TvType.Second, color = WmmColors.TextSoft)
+                    }
                 }
             }
             val choices = if (!choosable) emptyList() else clash.yielding.map { holder -> clash.clashInsteadOf(holder) to { model.prefer(clash, holder) } } +
                 (if (clash.conflictsWith.isEmpty()) listOf("Record this instead" to { model.prefer(clash) }) else emptyList())
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.readingButtons(reading), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 choices.forEachIndexed { index, (label, choose) ->
                     PanelRow(label, choose, if (index == 0) Modifier.focusRequester(first) else Modifier, icon = WmmIcons.Record, iconTint = RecRim, enabled = !state.busy)
                 }

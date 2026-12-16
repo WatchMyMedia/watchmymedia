@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,9 +54,11 @@ import media.watchmy.client.tv.components.InitialFocus
 import media.watchmy.client.tv.components.PanelGroup
 import media.watchmy.client.tv.components.TvDialog
 import media.watchmy.client.tv.components.TvPalette
+import media.watchmy.client.tv.components.TvReadBody
 import media.watchmy.client.tv.components.TvSidePanel
 import media.watchmy.client.tv.components.TvType
 import media.watchmy.client.tv.components.WidePanelWidth
+import media.watchmy.client.tv.components.rememberTvReading
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.WmmIcons
 import media.watchmy.client.ui.components.rememberLiveClockFormat
@@ -169,8 +173,9 @@ internal fun LinkRow(
 /**
  * File details, 900 wide: one sentence on how the version plays on this TV,
  * the versions (the one Play and Resume use ticked; OK plays the one
- * focused), then what is in the focused version's file. Back goes back to
- * More.
+ * focused), then what is in the focused version's file, which Down from
+ * the last version reads when it runs past the panel ([TvReadBody]). Back
+ * goes back to More.
  */
 @Composable
 internal fun FileDetailsPanel(
@@ -186,42 +191,45 @@ internal fun FileDetailsPanel(
     TvDialog(onDismiss) {
         TitlePanel("$context · More", "File details", width = WidePanelWidth) {
             Text(planSentence(shown?.let { plans[it.fileId] }), style = TvType.Body, color = WmmColors.Text, modifier = Modifier.padding(top = 4.dp))
-            LazyColumn(
-                Modifier.weight(1f, fill = false),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                contentPadding = PaddingValues(vertical = 8.dp, horizontal = 10.dp),
-            ) {
-                if (versions.isNotEmpty()) {
-                    item("versions-head") { PanelGroup("Versions") }
-                    item("versions") {
-                        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            versions.forEachIndexed { i, v ->
-                                LinkRow(
-                                    versionTitle(v),
-                                    { onPlay(v) },
-                                    (if (i == 0) Modifier.focusRequester(first) else Modifier).onFocusChanged { if (it.isFocused) shown = v },
-                                    detail = versionDetail(v, plans[v.fileId]),
-                                    chosen = i == 0,
-                                    radio = true,
-                                )
-                            }
-                        }
-                    }
-                }
-                shown?.let { v ->
-                    item("file-head") { PanelGroup(if (versions.size > 1) "In this version" else "In the file") }
-                    item("file") {
-                        Column(Modifier.padding(horizontal = 24.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            fileFacts(v, v.recording?.label(format)).forEach { (label, value) -> FileFact(label, value) }
+            if (versions.isNotEmpty()) {
+                // The versions are choices that scroll by focus; a long list leaves room for the file's facts under it.
+                Column(
+                    Modifier.heightIn(max = VersionsMaxHeight).verticalScroll(rememberScrollState()).padding(vertical = 8.dp, horizontal = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    PanelGroup("Versions")
+                    Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        versions.forEachIndexed { i, v ->
+                            LinkRow(
+                                versionTitle(v),
+                                { onPlay(v) },
+                                (if (i == 0) Modifier.focusRequester(first) else Modifier).onFocusChanged { if (it.isFocused) shown = v },
+                                detail = versionDetail(v, plans[v.fileId]),
+                                chosen = i == 0,
+                                radio = true,
+                            )
                         }
                     }
                 }
             }
-            HintBar(listOf(KeyHint(RemoteKey.Ok, "Play this version"), KeyHint(RemoteKey.Back, "More")))
+            // The facts are words to read, under the versions: Down from the last version reads on when they run past the panel.
+            val reading = rememberTvReading()
+            shown?.let { v ->
+                TvReadBody(reading, Modifier.padding(horizontal = 10.dp), spacing = 6.dp, hint = null) {
+                    PanelGroup(if (versions.size > 1) "In this version" else "In the file")
+                    Column(Modifier.padding(horizontal = 24.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        fileFacts(v, v.recording?.label(format)).forEach { (label, value) -> FileFact(label, value) }
+                    }
+                }
+            }
+            HintBar(listOfNotNull(reading.hint(RemoteKey.Down), KeyHint(RemoteKey.Ok, "Play this version"), KeyHint(RemoteKey.Back, "More")))
         }
         InitialFocus(first)
     }
 }
+
+/** The most the versions take, so a file with many leaves room for its facts. */
+private val VersionsMaxHeight = 420.dp
 
 @Composable
 private fun FileFact(label: String, value: String) {

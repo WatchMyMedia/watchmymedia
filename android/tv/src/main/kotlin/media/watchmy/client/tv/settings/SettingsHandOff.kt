@@ -30,6 +30,8 @@ import media.watchmy.client.tv.components.BackClosesHint
 import media.watchmy.client.tv.components.QrCode
 import media.watchmy.client.tv.components.TextBright
 import media.watchmy.client.tv.components.TvDialog
+import media.watchmy.client.tv.components.TvReadBody
+import media.watchmy.client.tv.components.rememberTvReading
 import media.watchmy.client.tv.components.inter
 import media.watchmy.client.ui.WmmColors
 
@@ -37,8 +39,9 @@ import media.watchmy.client.ui.WmmColors
  * Change password on a TV:
  * a remote types a character at a time on a shared
  * screen, so the panel hands it to a phone or computer, with the web app's
- * Account & devices at [url] and a code to scan. Nothing in it takes focus;
- * Back closes it, back on its row.
+ * Account & devices at [url] and a code to scan. Nothing in it takes focus
+ * unless its words run past the panel, when they take it to be read; Back
+ * closes it, back on its row.
  */
 @Composable
 internal fun ChangePasswordPanel(url: String, onDismiss: () -> Unit) {
@@ -55,22 +58,24 @@ internal fun ChangePasswordPanel(url: String, onDismiss: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 Text("Change password", style = inter(34.sp, FontWeight.ExtraBold, tracking = -0.015f), color = WmmColors.Text)
-                Text(
-                    "A remote types one character at a time, and this screen is shared. So your password is changed on a phone or computer.",
-                    style = inter(20.sp, lineHeight = 30.sp),
-                    color = TextBright,
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Kicker("Scan, or open")
-                    Text(displayAddress(url), style = inter(24.sp, FontWeight.SemiBold), color = WmmColors.Text)
+                // Nothing here takes focus, so words past the panel's room take it, to be read with Up and Down.
+                TvReadBody(rememberTvReading(), fill = true, spacing = 20.dp, hint = null, takeFocus = true) {
+                    Text(
+                        "A remote types one character at a time, and this screen is shared. So your password is changed on a phone or computer.",
+                        style = inter(20.sp, lineHeight = 30.sp),
+                        color = TextBright,
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Kicker("Scan, or open")
+                        Text(displayAddress(url), style = inter(24.sp, FontWeight.SemiBold), color = WmmColors.Text)
+                    }
+                    QrCard(url, "QR code for changing your password", 324.dp)
+                    Text(
+                        "Changing it signs this TV out too. It will show a code to link it again.",
+                        style = inter(19.sp, lineHeight = 28.sp),
+                        color = WmmColors.TextMuted,
+                    )
                 }
-                QrCard(url, "QR code for changing your password", 324.dp)
-                Text(
-                    "Changing it signs this TV out too. It will show a code to link it again.",
-                    style = inter(19.sp, lineHeight = 28.sp),
-                    color = WmmColors.TextMuted,
-                )
-                Box(Modifier.weight(1f))
                 BackClosesHint(Modifier.padding(horizontal = 24.dp))
             }
         }

@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -53,9 +52,12 @@ import media.watchmy.client.tv.components.Kicker
 import media.watchmy.client.tv.components.PanelRow
 import media.watchmy.client.tv.components.TvDialog
 import media.watchmy.client.tv.components.TvPalette
+import media.watchmy.client.tv.components.TvReadBody
 import media.watchmy.client.tv.components.TvSidePanel
 import media.watchmy.client.tv.components.TvTag
 import media.watchmy.client.tv.components.TvType
+import media.watchmy.client.tv.components.readingButtons
+import media.watchmy.client.tv.components.rememberTvReading
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.LiveProgress
 import media.watchmy.client.ui.components.ProgrammePicture
@@ -259,8 +261,9 @@ internal class ProgrammeChoiceActions(
 
 /**
  * A programme's choices (OK on a later programme, or Hold OK on any): a
- * panel from the right with when and where it is on, its title and facts,
- * then the rows [programmeChoices] gives. A row does its thing at once and
+ * panel from the right with when and where it is on, its title, facts and
+ * all of its description (read with Up from the rows when it runs past the
+ * panel's room), then the rows [programmeChoices] gives. A row does its thing at once and
  * the panel stays, saying so; Back closes it and focus returns to the
  * programme. Focus opens on the first row.
  */
@@ -284,45 +287,49 @@ internal fun TvProgrammeChoices(
     val first = remember { FocusRequester() }
     TvDialog(onDismiss) {
         TvSidePanel(title = null) {
-            Text(
-                "${channel.number} ${channel.name} · ${if (current.airingAt(now)) "on now" else programmeDay(current.startMs, now, format).lowercase()}",
-                style = TvType.Second, color = TvPalette.Muted, maxLines = 1,
-            )
-            Text(current.title, style = TvType.Heading, color = WmmColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            // The episode on a line of its own: beside the times it pushed the New tag off the panel's edge.
-            current.episodeLine()?.let { Text(it, style = TvType.Second, color = WmmColors.TextSoft, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            FactsRow(
-                buildList {
-                    add { Text(format.span(current.startMs, current.endMs), style = TvType.Second, color = WmmColors.TextSoft, maxLines = 1) }
-                    if (current.new) add { TvTag("New", gold = true) }
-                },
-            )
-            current.description?.let { Text(it, style = TvType.Second, color = WmmColors.TextSoft, maxLines = 3, overflow = TextOverflow.Ellipsis) }
-            Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                choices.forEachIndexed { i, choice -> key(choice.kind) {
-                    PanelRow(
-                        text = if (recording.busy && choice.kind in listOf(ChoiceKind.RecordEpisode, ChoiceKind.RecordSeries) && !choice.chosen) "Setting it…" else choice.label,
-                        description = choice.description,
-                        chosen = choice.chosen,
-                        enabled = choice.enabled,
-                        onClick = {
-                            when (choice.kind) {
-                                ChoiceKind.Remind -> if (reminder != null) actions.onForget(reminder) else actions.onRemind(current)
-                                ChoiceKind.RecordEpisode -> {
-                                    val mark = current.recording?.takeIf { it.active }
-                                    if (mark == null) recorder.record(current) else if (mark.canCancel) recorder.cancel(mark.id)
+            // The panel's foot holds the keys' hint; everything else takes the room above it.
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                Text(
+                    "${channel.number} ${channel.name} · ${if (current.airingAt(now)) "on now" else programmeDay(current.startMs, now, format).lowercase()}",
+                    style = TvType.Second, color = TvPalette.Muted, maxLines = 1,
+                )
+                Text(current.title, style = TvType.Heading, color = WmmColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                // The episode on a line of its own: beside the times it pushed the New tag off the panel's edge.
+                current.episodeLine()?.let { Text(it, style = TvType.Second, color = WmmColors.TextSoft, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                FactsRow(
+                    buildList {
+                        add { Text(format.span(current.startMs, current.endMs), style = TvType.Second, color = WmmColors.TextSoft, maxLines = 1) }
+                        if (current.new) add { TvTag("New", gold = true) }
+                    },
+                )
+                // All of the description: past the panel's room it is read with Up from the choices.
+                val reading = rememberTvReading()
+                current.description?.let { TvReadBody(reading) { Text(it, style = TvType.Second, color = WmmColors.TextSoft) } }
+                Column(Modifier.padding(top = 8.dp).readingButtons(reading), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    choices.forEachIndexed { i, choice -> key(choice.kind) {
+                        PanelRow(
+                            text = if (recording.busy && choice.kind in listOf(ChoiceKind.RecordEpisode, ChoiceKind.RecordSeries) && !choice.chosen) "Setting it…" else choice.label,
+                            description = choice.description,
+                            chosen = choice.chosen,
+                            enabled = choice.enabled,
+                            onClick = {
+                                when (choice.kind) {
+                                    ChoiceKind.Remind -> if (reminder != null) actions.onForget(reminder) else actions.onRemind(current)
+                                    ChoiceKind.RecordEpisode -> {
+                                        val mark = current.recording?.takeIf { it.active }
+                                        if (mark == null) recorder.record(current) else if (mark.canCancel) recorder.cancel(mark.id)
+                                    }
+                                    ChoiceKind.RecordSeries -> if (current.recording?.series == true) { onDismiss(); actions.onRecordings() } else recorder.record(current, RecordingOptions(series = true))
+                                    ChoiceKind.Watch -> { onDismiss(); actions.onWatch(channel) }
+                                    ChoiceKind.Favourite -> actions.onStar(channel)
                                 }
-                                ChoiceKind.RecordSeries -> if (current.recording?.series == true) { onDismiss(); actions.onRecordings() } else recorder.record(current, RecordingOptions(series = true))
-                                ChoiceKind.Watch -> { onDismiss(); actions.onWatch(channel) }
-                                ChoiceKind.Favourite -> actions.onStar(channel)
-                            }
-                        },
-                        modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
-                    )
-                } }
+                            },
+                            modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
+                        )
+                    } }
+                }
+                recording.error?.let { Text(it, style = TvType.Second, color = WmmColors.Warn) }
             }
-            recording.error?.let { Text(it, style = TvType.Second, color = WmmColors.Warn) }
-            Spacer(Modifier.weight(1f))
             HintBar(listOf(KeyHint(RemoteKey.Back, "The guide")))
         }
         InitialFocus(first)
