@@ -22,7 +22,8 @@ const APPROVE_AFTER_MS = 8000
  * timing; ?fakes=nextup is one at level 40, whose Continue watching offers
  * the next episode of a show, and ?fakes=formats one at level 41, which
  * keeps a format for each row of titles and words Home's titles type first;
- * ?fakes=ai is one at level 44 with the AI features on (fakes/ai.ts).
+ * ?fakes=ai is one at level 44 with the AI features on (fakes/ai.ts), and
+ * ?fakes=ailong the same with answers longer than their panels.
  */
 export function fakeApiLevel(mode: string): number {
   switch (mode) {
@@ -33,7 +34,7 @@ export function fakeApiLevel(mode: string): number {
     case 'nextup': return LEVEL_40
     case 'formats': return LEVEL_41
     case 'ratings': return RATINGS_LEVEL
-    case 'ai': return LEVEL_44
+    case 'ai': case 'ailong': return LEVEL_44
     default: return LEVEL_35
   }
 }

@@ -2,6 +2,7 @@ import type { LiveChannel, LiveProgramme } from '../../../src/api/liveTV'
 import { Icon } from '../../ui/Icon'
 import { Modal } from '../../ui/Overlays'
 import { problemWords } from '../../ui/problemWords'
+import { ReadArea } from '../../ui/ReadArea'
 import { ProgrammeArt } from './ChannelArt'
 import type { PanelMark, PanelRowId, ProgrammePanelView } from './guideModel'
 
@@ -17,9 +18,11 @@ export function RowMark({ mark }: { mark: PanelMark }) {
 
 /**
  * A programme's panel, from the right: its picture, title, when and where,
- * a line about it, then what can be done (Record this episode, Record every
+ * what it is about, then what can be done (Record this episode, Record every
  * new episode, Remind me, Watch the channel now, its favourite). OK on a
- * later programme opens it, and Hold OK on any. Return closes it.
+ * later programme opens it, and Hold OK on any. Return closes it. All of
+ * what it is about is there: when it runs past its room, ▲ from the first
+ * row reaches it and ▲ ▼ move it.
  */
 export function ProgrammePanel({ channel, programme, view, busy, error, onPick, onClose }: {
   channel: LiveChannel; programme: LiveProgramme; view: ProgrammePanelView; busy?: boolean; error?: unknown; onPick(id: PanelRowId): void; onClose(): void
@@ -29,7 +32,7 @@ export function ProgrammePanel({ channel, programme, view, busy, error, onPick, 
       <ProgrammeArt channel={channel} programme={programme} size="panel" overlay={false}/>
       <h2 className="live-ppanel__title">{view.title}</h2>
       <p className="live-ppanel__when"><b>{view.when}</b><span>{view.where}</span></p>
-      {view.about && <p className="live-ppanel__about">{view.about}</p>}
+      {view.about && <ReadArea id="programme/about" label={view.title} className="live-ppanel__about"><p>{view.about}</p></ReadArea>}
       <div className="live-ppanel__rows" role="menu" aria-label={view.title}>
         {view.rows.map((r, i) => <button key={r.id} type="button" role="menuitem" className="tv-option live-row" data-focus={`programme/${r.id}`} data-autofocus={i === 0 || undefined}
           aria-disabled={r.disabled || (busy && r.id.startsWith('record')) || undefined} aria-busy={busy && r.id.startsWith('record') || undefined}

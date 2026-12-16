@@ -37,8 +37,8 @@ function oneCard(mode: string) {
 
 export function createFakeServer(mode = '', identity: FakeIdentity = LAKESIDE): FakeServer {
   const server = new FakeServer(identity.origin)
-  // ?fakes=ai's auth/me carries the AI status, so it answers before the start's.
-  if (mode === 'ai') registerAI(server)
+  // ?fakes=ai's (and ailong's) auth/me carries the AI status, so it answers before the start's.
+  if (mode === 'ai' || mode === 'ailong') registerAI(server, mode === 'ailong')
   registerStart(server, mode, identity)
   // ?fakes=onecard's Cabin shares titles with Lakeside; ?fakes=servers' has only its own.
   if (identity.id === CABIN.id) { if (oneCard(mode)) registerCabinOneCard(server, mode === 'latecontinue'); else registerCabin(server) }

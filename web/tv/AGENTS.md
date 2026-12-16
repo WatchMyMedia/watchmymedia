@@ -450,11 +450,23 @@ level 34 sends no counts, so its shows get neither count nor bar.
   or 4 wide cards, only the rows near the focus drawn, `onLoadMore` near the
   end. `VScroll`: a vertical list moved with a transform (`align="start"`
   for one row a screen). `Chips`: chosen is a gold underline.
-- `Dialog` (centred, 960px, `narrow` 820; focus on the `safe` action, which
-  Return also takes), `SidePanel` (760px from the right, `wide` 960, `side`
-  `left` for Servers; a `sub` line and a `foot`) with `Option` rows (a radio
+- `Dialog` (centred, 960px, `narrow` 820, never taller than the safe area;
+  focus on the `safe` action, which Return also takes; a `foot` line under
+  the actions), `SidePanel` (760px from the right, `wide` 960, `side`
+  `left` for Servers; a `sub` line, an `above` part that stays over the
+  body, and a `foot` that stays under it, where a panel's actions go;
+  `bodyKey` takes the body back to its top) with `Option` rows (a radio
   for a choice, `next` for a chevron, `end` for words at the end) and
-  `PanelLine`, `Banner` (takes no focus: Return dismisses, Hold OK acts),
+  `PanelLine`. Both bodies are a `ReadArea`, as is the Live programme
+  panel's description, so nothing in a panel is cut to a few lines: words
+  that run past it fade at the edge with more, become a focus stop drawn
+  with the focus ring, show ▲ Read more while focus is outside, and move
+  60% of the view a press (▲ from the actions goes in, ▼ at the end goes
+  back to the action it came from). A body holding focusable rows is never
+  a stop; it follows the focus. The arithmetic is `../src/lib/readArea.ts`,
+  shared with the web app, and the keys `ui/readKeys.ts`; LG's wheel
+  arrives as ▲ ▼ through the pointer, so the area has no wheel handler of
+  its own. `Banner` (takes no focus: Return dismisses, Hold OK acts),
   `Skeleton`, `SkeletonText`, `SkeletonRow`, `ProblemScreen` (a title, why,
   the first action focused, a `foot` line), `TextField`, `QrCode`.
 - `showNote(text)` (`ui/notes.ts`): a short note top right that takes no

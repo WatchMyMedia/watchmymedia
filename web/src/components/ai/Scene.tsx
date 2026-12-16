@@ -4,14 +4,15 @@ import { Link } from '@tanstack/react-router'
 import { useAuth } from '../../authContext'
 import { sceneQuery, type SceneAnswer, type SceneAsk, type SceneQuestion } from '../../api/ai'
 import {
-  askingLine, at, castLine, leadSentence, lessToGoOn, limitWords, madeFromWords, otherQuestions, personHow, sceneFailed,
+  askingLine, at, castLine, leadSentence, lessToGoOn, limitWords, madeFromWords, otherQuestions, personHow, sceneFailed, sceneHeading,
   SCENE_QUESTIONS, SCENE_ROW_LABEL, SCENE_TYPE_PLACEHOLDER,
 } from '../../lib/ai/scene'
 import { afterClick, focusOpens, HOVER_OPEN_MS, LEAVE_FOLD_MS, leaveFolds, nudgeRight, onLift, panelKey, type OpenedBy } from '../../lib/ai/askPanel'
 import { isAIUnavailable } from '../../lib/ai/words'
 import { settingsHref } from '../../lib/settingsRoutes'
-import { errorText } from '../settings/hooks'
+import { errorText, useMedia } from '../settings/hooks'
 import { Icon, IconButton } from '../Icon'
+import { PlayerSheet } from '../PlayerPanels'
 import { playerButton } from '../playerStyles'
 import { useNow } from '../useNow'
 import { AISpark, MadeByAI } from './MadeBy'
@@ -291,7 +292,7 @@ export function SceneIcon({ asked, onAsk, onOpenChange }: {
 function Frame({ answer, positionMs }: { answer?: SceneAnswer; positionMs: number }) {
   const ratio = answer?.frameWidth && answer.frameHeight ? `${answer.frameWidth} / ${answer.frameHeight}` : '16 / 9'
   return (
-    <span role="img" aria-label={`The picture at ${at(positionMs)}`} className="relative block overflow-hidden rounded-[10px] bg-surface-2 ring-1 ring-inset ring-line-2" style={{ aspectRatio: ratio }}>
+    <span role="img" aria-label={`The picture at ${at(positionMs)}`} className="relative block shrink-0 overflow-hidden rounded-[10px] bg-surface-2 ring-1 ring-inset ring-line-2" style={{ aspectRatio: ratio }}>
       {answer?.frame && <img src={answer.frame} alt="" className="absolute inset-0 h-full w-full object-cover" />}
       {answer?.people.map((p) =>
         p.box ? (
@@ -309,9 +310,12 @@ function Frame({ answer, positionMs }: { answer?: SceneAnswer; positionMs: numbe
 /**
  * The answer sheet: the question, the frame, then the answer, the people
  * in the shot, or why there is none. The picture stays paused until
- * Resume or Close.
+ * Resume or Close. The answer scrolls under the question, and what to do
+ * next stays at the foot however long it is: the other questions, the
+ * field and Resume, with the made-by line over them from md up and at the
+ * end of the answer below it.
  */
-export function SceneAnswerBody({ fileId, ask, episodeId, subtitleLanguage, onAsk, onResume }: {
+export function SceneAnswerSheet({ fileId, ask, episodeId, subtitleLanguage, onAsk, onResume }: {
   fileId: number
   ask: SceneAsk
   episodeId?: number
@@ -338,8 +342,34 @@ export function SceneAnswerBody({ fileId, ask, episodeId, subtitleLanguage, onAs
   const pictures = auth.user?.ai?.key?.pictures !== false
   const frame = a ? !!a.frame : pictures
 
+  // What it was made from goes under the answer at phone width, where the
+  // sheet is short and the words need the room; beside the picture it sits
+  // over the next questions. One line, placed by the width.
+  const wide = useMedia('(min-width: 768px)')
+  const madeBy = answered && a ? <MadeByAI bold="Made by AI">{madeFromWords(a)}</MadeByAI> : null
+
+  const footer = (
+    <div className="flex flex-col gap-3 border-t border-line-2 pt-4">
+      {answered && a && (
+        <>
+          {wide && madeBy}
+          <div className="flex flex-wrap gap-2">
+            {otherQuestions(ask.question).map((q) => (
+              <button key={q.id} type="button" className="chip" onClick={() => onAsk(q.id)}>{q.words}</button>
+            ))}
+          </div>
+          <TypeField label="Ask something else" onAsk={(text) => onAsk('own', text)} />
+        </>
+      )}
+      <button type="button" className="btn btn-primary justify-center" onClick={onResume}>
+        <Icon name="play" size={16} />
+        Resume at {at(ask.positionMs)}
+      </button>
+    </div>
+  )
+
   return (
-    <>
+    <PlayerSheet title={sceneHeading(ask.question, ask.text)} closeLabel="Close and resume" onClose={onResume} footer={footer} bodyKey={`${ask.question}/${ask.n}/${ask.text ?? ''}`}>
       {frame && <Frame answer={a} positionMs={position} />}
       {reply.isPending && <Waiting line={askingLine(ask.positionMs, pictures)} />}
 
@@ -428,25 +458,8 @@ export function SceneAnswerBody({ fileId, ask, episodeId, subtitleLanguage, onAs
           )}
         </div>
       )}
-
-      <div className="mt-auto flex flex-col gap-3 border-t border-line-2 pt-4">
-        {answered && a && (
-          <>
-            <MadeByAI bold="Made by AI">{madeFromWords(a)}</MadeByAI>
-            <div className="flex flex-wrap gap-2">
-              {otherQuestions(ask.question).map((q) => (
-                <button key={q.id} type="button" className="chip" onClick={() => onAsk(q.id)}>{q.words}</button>
-              ))}
-            </div>
-            <TypeField label="Ask something else" onAsk={(text) => onAsk('own', text)} />
-          </>
-        )}
-        <button type="button" className="btn btn-primary justify-center" onClick={onResume}>
-          <Icon name="play" size={16} />
-          Resume at {at(ask.positionMs)}
-        </button>
-      </div>
-    </>
+      {!wide && madeBy}
+    </PlayerSheet>
   )
 }
 

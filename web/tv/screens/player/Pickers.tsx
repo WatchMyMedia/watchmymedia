@@ -19,16 +19,22 @@ import type { TimingView } from '../../../src/lib/play/subtitleTiming'
 
 export type Picker = 'tracks' | 'quality'
 
-/** A panel's frame: the title, a line under it, the rows (scrolled as focus moves), and what is at its foot. */
-export function PlayerPanel({ title, sub, onClose, onKey, foot, children, wide, aside }: {
+/**
+ * A panel's frame: the title, a line under it, the rows (scrolled as focus
+ * moves), and what is at its foot. With `read`, what it holds is words to
+ * read rather than rows (Stream details): they scroll in the panel's body,
+ * and ▲ from the foot reaches them.
+ */
+export function PlayerPanel({ title, sub, onClose, onKey, foot, children, wide, aside, read }: {
   title: string; sub?: ReactNode; onClose(): void; onKey(input: KeyInput): boolean; foot?: ReactNode; children: ReactNode; wide?: boolean
   /** Above the rows, outside their scroll (the Episodes panel's season tabs). */
   aside?: ReactNode
+  read?: boolean
 }) {
   return <SidePanel title={title} sub={sub} onClose={onClose} wide={wide} className="pl-panel" foot={foot && (typeof foot === 'string' ? <p className="pl-panel__foot">{foot}</p> : foot)}>
     <PanelKeys onKey={onKey}/>
     {aside}
-    <div className="pl-panel__list"><VScroll pad={24}>{children}</VScroll></div>
+    {read ? children : <div className="pl-panel__list"><VScroll pad={24}>{children}</VScroll></div>}
   </SidePanel>
 }
 
@@ -122,7 +128,7 @@ function QualityPanel({ state, playback, onClose, onKey }: { state: PickerState;
   const [details, setDetails] = useState(false)
   const back = () => { setDetails(false); queueMicrotask(() => focus.focusId('quality/details', focus.scope('modal'))) }
   if (details) {
-    return <PlayerPanel key="details" title="Stream details" sub="The numbers, for whoever looks after the server" onClose={back} onKey={onKey}
+    return <PlayerPanel key="details" title="Stream details" sub="The numbers, for whoever looks after the server" onClose={back} onKey={onKey} read
       foot={<Button id="details/back" autoFocus onPress={back}>Back to Quality</Button>}>
       <dl className="pl-facts">
         {streamDetails(state).map((r) => <div key={r.label} className="pl-facts__row"><dt>{r.label}</dt><dd>{r.value}</dd></div>)}

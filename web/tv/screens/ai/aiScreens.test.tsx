@@ -4,9 +4,10 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { askQuery, myAIQuery, sceneQuery, type AIStatus, type SceneAnswer, type SceneAsk } from '../../../src/api/ai'
 import { ApiError } from '../../../src/api/client'
-import { askAnswer, myAI, NOW, recap, sceneAnswer, status, tonightRow } from '../../../src/lib/ai/standIns'
+import { askAnswer, LONG_SCENE, LONG_STORY, longRecap, longSceneAnswer, myAI, NOW, recap, sceneAnswer, status, tonightRow } from '../../../src/lib/ai/standIns'
 import { STILL_WORKING } from '../../../src/lib/ai/waiting'
 import { ME_KEY } from '../../session/viewer'
+import { ReadArea } from '../../ui/ReadArea'
 import { AskResults } from '../search/AskResults'
 import { AIPane } from '../settings/AIPane'
 import { row } from '../browse/testData'
@@ -44,9 +45,13 @@ vi.mock('../../app/hooks', async (importOriginal) => {
 })
 vi.mock('../../ui/Overlays', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../ui/Overlays')>()),
-  SidePanel: ({ title, children, className, onClose }: { title: string; children: ReactNode; className?: string; onClose(): void }) => {
+  // The panel's own frame without its portal: the title, the body that scrolls, and the foot.
+  SidePanel: ({ title, children, foot, className, onClose, busy }: { title: string; children: ReactNode; foot?: ReactNode; className?: string; onClose(): void; busy?: boolean }) => {
     fake.panelClose = onClose
-    return <aside aria-label={title} className={className}><h2>{title}</h2>{children}</aside>
+    return <aside aria-label={title} className={className}><h2>{title}</h2>
+      <ReadArea id="panel/read" label={title} className="tv-panel__read" viewClass="tv-panel__body" busy={busy}>{children}</ReadArea>
+      {foot && <div className="tv-panel__foot">{foot}</div>}
+    </aside>
   },
 }))
 vi.mock('../live/clock', () => ({ useNow: () => Date.UTC(2026, 11, 11, 20) }))
@@ -71,6 +76,22 @@ function draw(node: ReactNode) {
 /** The focus ids drawn, in order, and the one marked to take focus first. */
 const focusIds = (html: string) => [...html.matchAll(/data-focus="([^"]+)"/g)].map((m) => m[1])
 const firstFocus = (html: string) => /data-focus="([^"]+)"[^>]*data-autofocus="true"/.exec(html)?.[1]
+
+/**
+ * Where a panel's words end and its foot begins: everything before is in
+ * the body that scrolls, everything after stays in view under it.
+ */
+function bodyAndFoot(html: string) {
+  const at = html.indexOf('class="tv-panel__foot"')
+  expect(at, 'the panel has a foot').toBeGreaterThan(-1)
+  const words = (part: string) => part.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, '\'').replace(/&amp;/g, '&').replace(/\s+/g, ' ')
+  const body = html.slice(0, at)
+  expect(body).toContain('class="tv-read tv-panel__read"')
+  return { body: words(body), foot: words(html.slice(at)), footIds: focusIds(html.slice(at)) }
+}
+
+/** Each paragraph of a long text, as the words of the page read it. */
+const paragraphs = (text: string) => text.split('\n\n')
 
 const unavailable = () => new ApiError(new Response(null, { status: 403 }), { type: 'https://watchmy.media/problems/ai-unavailable', detail: 'Off for you.' })
 const failedWith = (options: { queryKey: readonly unknown[] }, error: Error) =>
@@ -172,6 +193,19 @@ describe('Recap on a show’s page', () => {
     expect(words).toContain('Last time · Slack Water')
     expect(words).toContain('Made by AI from what the server has of the show up to S3 E6. Nothing after your place was sent. It can be wrong.')
     expect(firstFocus(html)).toBe('recap/resume')
+  })
+
+  it('a story longer than the panel: all of it in the body that scrolls, with Resume and Close in the foot under it', () => {
+    const { html } = draw(<RecapPanel recap={state({ recap: longRecap() })} resume="Resume S3 E7" onResume={() => {}}/>)
+    const { body, foot, footIds } = bodyAndFoot(html)
+    for (const p of paragraphs(LONG_STORY)) expect(body).toContain(p)
+    expect(body).toContain('Tobias took the night run in her place, and came back without the logbook.')
+    expect(body).toContain('Made by AI')
+    expect(foot).not.toContain('Maren')
+    expect(footIds).toEqual(['recap/resume', 'recap/close'])
+    expect(firstFocus(html)).toBe('recap/resume')
+    // Nothing cuts it: no line limit, and the body is the panel's own read area.
+    expect(html).not.toContain('line-clamp')
   })
 
   it('while it is made, lines where the story will be and what is read; when it failed, says why with Try again focused', () => {
@@ -302,6 +336,18 @@ describe('questions while watching', () => {
     expect(words).toContain('Made by AI from this frame, the subtitles up to 23:40, 6 earlier episodes’ summaries and the cast list. Nothing after this moment was sent. It can be wrong.')
     expect(focusIds(html)).toEqual(['answer/resume', 'answer/happened'])
     expect(firstFocus(html)).toBe('answer/resume')
+  })
+
+  it('an answer longer than the panel: all of it in the body that scrolls, with Resume and the next question in the foot under it', () => {
+    const { html } = panel(asked({ question: 'happened' }), longSceneAnswer())
+    const { body, foot, footIds } = bodyAndFoot(html)
+    for (const p of paragraphs(LONG_SCENE)) expect(body).toContain(p)
+    expect(foot).not.toContain('Tobias')
+    expect(foot).toContain('Made by AI')
+    expect(footIds).toEqual(['answer/resume', 'answer/who'])
+    expect(firstFocus(html)).toBe('answer/resume')
+    // The words keep their paragraphs.
+    expect(html).toContain('ai-panel__text--lines')
   })
 
   it('who, answered without naming anyone: the words, not an empty list', () => {

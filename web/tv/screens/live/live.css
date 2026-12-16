@@ -206,10 +206,13 @@
 .live-ppanel__when { margin-top: .5rem; font-size: var(--t-body); color: var(--text-2); white-space: nowrap; }
 .live-ppanel__when b { font-weight: 600; }
 .live-ppanel__when span { margin-left: 1rem; color: var(--muted); }
-.live-ppanel__about { margin-top: .5rem; font-size: var(--t-label); line-height: 1.35; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.live-ppanel__rows { display: flex; flex-direction: column; gap: .25rem; margin-top: 1.25rem; }
+/* What it is about, all of it, scrolling when it runs past its room; the picture, title and rows stay.
+   It gets the room the rows leave, a few lines, so its fade is half the usual. */
+.live-ppanel .live-ppanel__about { --read-fade: 1.5rem; flex: 0 1 auto; margin-top: .5rem; font-size: var(--t-label); line-height: 1.35; color: var(--muted); }
+.live-ppanel .live-art--panel, .live-ppanel__title, .live-ppanel__when { flex: none; }
+.live-ppanel__rows { display: flex; flex-direction: column; gap: .25rem; margin-top: 1.25rem; flex: none; }
 .live-ppanel__rows .tv-option { min-height: 4.75rem; }
-.live-ppanel__foot { margin-top: auto; padding-top: 1rem; font-size: var(--t-small); line-height: 1.4; color: var(--muted); }
+.live-ppanel__foot { flex: none; margin-top: auto; padding-top: 1rem; font-size: var(--t-small); line-height: 1.4; color: var(--muted); }
 .live-row__mark { display: flex; align-items: center; justify-content: center; width: 2rem; flex: none; }
 .live-row__icon { width: 1.75rem; height: 1.75rem; }
 .live-row__icon--rec { color: var(--danger-line); }

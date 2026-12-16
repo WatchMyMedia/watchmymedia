@@ -1,5 +1,5 @@
 import type { components } from '../../src/api/schema'
-import { askAnswer, recap, sceneAnswer, status } from '../../src/lib/ai/standIns'
+import { askAnswer, longRecap, longSceneAnswer, recap, sceneAnswer, status } from '../../src/lib/ai/standIns'
 import { FAKE_USER } from './data'
 import type { FakeServer } from './server'
 
@@ -9,6 +9,8 @@ import type { FakeServer } from './server'
 // question in the player, Ask in Search and a show's Recap. The answers are
 // the tests' stand-ins, with a scene and a story so far written for them;
 // everyone in them is made up. There are no pictures: the frame stays empty.
+// ?fakes=ailong is the same server with every answer and story so far
+// longer than its panel, to read on with ▲ ▼.
 
 type SceneAnswer = components['schemas']['SceneAnswer']
 type AskBody = components['schemas']['AskAboutSceneInputBody']
@@ -34,22 +36,24 @@ const HAPPENED = 'Tobias came in from the quay while Maren was checking the logb
 const STORY = 'Maren Voss came home to pilot ships through a harbour her father ran for thirty years, and found his logbooks don’t match the tide tables. Two seasons on, the dredging company paying for the town’s new quay is the one name in every missing page. Her brother Tobias signed for a delivery he won’t talk about, and the harbourmaster has stopped answering his radio after dark.'
 const LAST_TIME = 'Maren found two channel markers moved a boat’s width east, and chose not to report it until she knows who was on the water that night.'
 
-export function registerAI(server: FakeServer) {
+export function registerAI(server: FakeServer, long = false) {
   server.route('GET', '/api/auth/me', () => ({ ...FAKE_USER, ai: status('server') }))
 
   server.route('POST', '/api/files/:id/questions', ({ params, body }) => {
     const b = body as AskBody
     const frame = `/api/files/${params.id}/frames/${b.positionMs}.jpg`
-    return later((): SceneAnswer => b.question === 'who'
-      ? sceneAnswer('answer', { question: 'who', positionMs: b.positionMs, frame, text: SCENE, people: PEOPLE })
-      : sceneAnswer('answer', { question: b.question, positionMs: b.positionMs, frame, text: HAPPENED, people: [] }))
+    return later((): SceneAnswer => long
+      ? longSceneAnswer({ question: b.question, positionMs: b.positionMs, frame, ...(b.question === 'who' ? { people: PEOPLE } : {}) })
+      : b.question === 'who'
+        ? sceneAnswer('answer', { question: 'who', positionMs: b.positionMs, frame, text: SCENE, people: PEOPLE })
+        : sceneAnswer('answer', { question: b.question, positionMs: b.positionMs, frame, text: HAPPENED, people: [] }))
   })
 
   server.route('POST', '/api/ask', () => later(() => askAnswer('results')))
 
   // A show's recap is made once, on the first Recap, and kept.
   const made = new Set<string>()
-  const ready = () => recap('ready', { story: STORY, lastTime: LAST_TIME })
+  const ready = () => long ? longRecap() : recap('ready', { story: STORY, lastTime: LAST_TIME })
   server.route('GET', '/api/shows/:id/recap', ({ params }) => made.has(params.id) ? ready() : recap('none'))
   server.route('POST', '/api/shows/:id/recap', ({ params }) => later(() => { made.add(params.id); return ready() }))
 }

@@ -124,10 +124,9 @@ export function ManageServers({ onClose }: { onClose(): void }) {
     {asking && <Dialog title={words.title} onCancel={keep} actions={[
       { id: 'dialog/keep', label: 'Keep', safe: true, onPress: keep },
       { id: 'dialog/remove', label: 'Remove', variant: 'danger', onPress: remove },
-    ]}>
+    ]} foot={<p className="tv-faint">{BACK} keeps things as they are.</p>}>
       <p className="tv-body">{words.lines[0]}</p>
       <p className="tv-body" style={{ color: 'var(--text-3)' }}>{words.lines[1]}</p>
-      <p className="tv-faint" style={{ order: 1 }}>{BACK} keeps things as they are.</p>
     </Dialog>}
   </>
 }

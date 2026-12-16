@@ -50,9 +50,8 @@ import { ReportProblemDialog } from '../components/ReportProblemDialog'
 import { useNow } from '../components/useNow'
 import { Icon, IconButton, Tip } from '../components/Icon'
 import { RecordingMark } from '../components/Marks'
-import { SceneAnswerBody, SceneIcon } from '../components/ai/Scene'
+import { SceneAnswerSheet, SceneIcon } from '../components/ai/Scene'
 import { sceneAskCount, type SceneAsk, type SceneQuestion } from '../api/ai'
-import { sceneHeading } from '../lib/ai/scene'
 import { hasFeature } from '../lib/ai/words'
 
 const VOLUME_KEY = 'wmm.player.volume'
@@ -1308,9 +1307,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
       )}
 
       {sheet === 'ask' && sceneAsk && file && (
-        <PlayerSheet title={sceneHeading(sceneAsk.question, sceneAsk.text)} closeLabel="Close and resume" onClose={resumeScene}>
-          <SceneAnswerBody fileId={fileId} ask={sceneAsk} episodeId={file.episodeId ?? undefined} subtitleLanguage={subtitle?.language} onAsk={askScene} onResume={resumeScene} />
-        </PlayerSheet>
+        <SceneAnswerSheet fileId={fileId} ask={sceneAsk} episodeId={file.episodeId ?? undefined} subtitleLanguage={subtitle?.language} onAsk={askScene} onResume={resumeScene} />
       )}
 
       {reporting && file && (file.movieId != null || file.episodeId != null) && (
