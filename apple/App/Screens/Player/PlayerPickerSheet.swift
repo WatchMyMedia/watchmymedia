@@ -50,6 +50,7 @@ struct PlayerPickerSheet: View {
                                     .foregroundStyle(Palette.faint)
                             }
                         }
+                        .readingFade()
                         .onChange(of: tab, initial: true) { _, selected in
                             proxy.scrollTo(selected, anchor: .top)
                         }
@@ -166,6 +167,7 @@ struct PlayerPickerSheet: View {
             PlayerOptionSections(model: model, tab: tab, large: large, pausedCue: true)
         }
         .defaultScrollAnchor(extra && tab == self.tab ? .bottom : .top)
+        .readingFade()
     }
 }
 

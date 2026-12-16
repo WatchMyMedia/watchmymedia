@@ -220,11 +220,12 @@ private struct TVKeyboardScreen: UIViewRepresentable {
 /// what is being read; focus stays on Resume, and Menu stops waiting and
 /// plays on, as the hint beside Resume says.
 ///
-/// Focus: Resume first; Up from it reaches what the answer says, a block at
-/// a time, so a long one scrolls; Right reaches the next question. Menu on
-/// an answer closes it and the picture stays paused, with the questions
-/// back and focus on the one asked (as Back does on the other TVs); Resume
-/// or Play/Pause plays on.
+/// Focus: Resume first; Right reaches the next question. An answer longer
+/// than the panel says to swipe up to read more, and Up reaches it
+/// (`TVReadingBody`): Up and Down move it, and Down at its end comes back
+/// to Resume or the question it came up from. Menu on an answer closes it
+/// and the picture stays paused, with the questions back and focus on the
+/// one asked (as Back does on the other TVs); Resume or Play/Pause plays on.
 struct TVSceneAnswer: View {
     let model: SceneQuestionsModel
     let shown: SceneQuestionsModel.Shown
@@ -247,6 +248,13 @@ struct TVSceneAnswer: View {
     /// The picture above an answer that is all words.
     private static let wideFrameWidth: CGFloat = 420
     private var positionMs: Int { shown.ask.positionMs }
+
+    /// What VoiceOver reads on the answer once Up reaches it: the question and what answers it.
+    private var readingLabel: String {
+        let question = AIWords.question(shown.ask.question, text: shown.ask.text)
+        guard case .answered(_, let answer) = shown, answer.outcome != .failed, let text = AIWords.sceneText(answer) else { return question }
+        return "\(question) \(text)"
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
@@ -282,21 +290,19 @@ struct TVSceneAnswer: View {
         .accessibilityIdentifier("scene-answer")
     }
 
+    /// The question and what answers it, scrolling when it runs past the
+    /// panel, over Resume and the next question.
     private var panel: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(AIWords.question(shown.ask.question, text: shown.ask.text))
-                .font(.tv(.headline, .bold))
-                .foregroundStyle(Palette.text)
-                .lineLimit(2)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("scene-answer-question")
-                .padding(.bottom, 20)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) { content }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 8)
+            TVReadingBody(id: "scene-answer-body", label: readingLabel, spacing: 20, actions: $focus) {
+                Text(AIWords.question(shown.ask.question, text: shown.ask.text))
+                    .font(.tv(.headline, .bold))
+                    .foregroundStyle(Palette.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("scene-answer-question")
+                content
             }
-            .scrollClipDisabled(false)
             footer.padding(.top, 20)
         }
         .padding(.leading, 48)
@@ -364,41 +370,39 @@ struct TVSceneAnswer: View {
             if !people.isEmpty {
                 // Who is in the scene: the picture small beside what is happening.
                 if let url {
-                    Readable {
-                        HStack(alignment: .top, spacing: 24) {
-                            frame(answer, url: url).frame(width: Self.frameWidth)
-                            if let text { sceneText(text) }
-                        }
+                    HStack(alignment: .top, spacing: 24) {
+                        frame(answer, url: url).frame(width: Self.frameWidth)
+                        if let text { sceneText(text) }
                     }
+                    .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("scene-answer-text")
                 } else if let text {
-                    Readable { sceneText(text) }.accessibilityIdentifier("scene-answer-text")
+                    sceneText(text).accessibilityIdentifier("scene-answer-text")
                 }
             } else if let url {
                 frame(answer, url: url).frame(width: Self.wideFrameWidth)
             }
             if let less = AIWords.lessToGoOn(answer.madeFrom) {
-                Readable {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(less.title).font(.tv(.caption1, .semibold)).foregroundStyle(Palette.gold)
-                        Text(less.body).font(.tv(.caption1)).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
-                    }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(less.title).font(.tv(.caption1, .semibold)).foregroundStyle(Palette.gold)
+                    Text(less.body).font(.tv(.caption1)).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
                 }
+                .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("scene-less-to-go-on")
             }
             if people.isEmpty {
                 if let text {
-                    Readable {
-                        Text(text).font(.tv(.body)).foregroundStyle(Palette.text).fixedSize(horizontal: false, vertical: true)
-                    }
-                    .accessibilityIdentifier("scene-answer-text")
+                    Text(text).font(.tv(.body)).foregroundStyle(Palette.text).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("scene-answer-text")
                 }
                 if answer.outcome == .unsure, !answer.cast.isEmpty {
                     Text(AIWords.castLine(answer.cast)).font(.tv(.caption1)).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
                 }
             } else {
                 ForEach(people) { person in
-                    Readable { personRow(person) }.accessibilityIdentifier("scene-person-\(person.number)")
+                    personRow(person)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("scene-person-\(person.number)")
                 }
             }
             madeBy(answer)
@@ -551,22 +555,5 @@ struct TVSceneAnswer: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(AIWords.tvStopWaiting.key): \(AIWords.tvStopWaiting.does)")
         .accessibilityIdentifier("scene-stop-waiting")
-    }
-}
-
-/// A block of the answer that takes focus, so Up from Resume reaches a long
-/// answer and the panel scrolls to it; focused, a faint plate behind it.
-private struct Readable<Content: View>: View {
-    @ViewBuilder let content: Content
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        content
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(focused ? Color.white.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 14))
-            .focusable()
-            .focused($focused)
-            .accessibilityElement(children: .combine)
     }
 }

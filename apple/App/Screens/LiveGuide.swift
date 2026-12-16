@@ -874,6 +874,7 @@ struct LiveProgrammeDetails: View {
                 }
                 .padding(16)
             }
+            .readingFade()
             Divider().overlay(Palette.separator)
             VStack(spacing: 10) {
                 if let programme { LiveRecordControls(programme: programme, channel: channel, now: now) }

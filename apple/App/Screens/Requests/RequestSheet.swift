@@ -75,7 +75,7 @@ struct RequestSheet: View {
                         .scaledFont(14)
                         .lineSpacing(2)
                         .foregroundStyle(Palette.textSecondary)
-                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 4)
                 }
             }

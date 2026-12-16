@@ -235,6 +235,7 @@ struct LiveGoneReminderDetails: View {
                 }
                 .padding(16)
             }
+            .readingFade()
             Divider().overlay(Palette.separator)
             VStack(spacing: 10) {
                 LiveReminderStatus(reminder: reminder, now: now, replacement: replacement)

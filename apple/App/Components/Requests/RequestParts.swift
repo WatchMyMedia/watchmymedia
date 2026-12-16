@@ -35,7 +35,7 @@ struct FormSheet<Content: View>: View {
             // height), scrolling only when that is taller than the screen allows.
             ViewThatFits(in: .vertical) {
                 padded.fixedSize(horizontal: false, vertical: true)
-                ScrollView { padded }.scrollBounceBehavior(.basedOnSize)
+                ScrollView { padded }.scrollBounceBehavior(.basedOnSize).readingFade()
             }
             // Shorter content (the confirmation) sits at the top.
             .frame(maxHeight: .infinity, alignment: .top)
@@ -48,6 +48,7 @@ struct FormSheet<Content: View>: View {
                 padded.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             }
             .scrollBounceBehavior(.basedOnSize)
+            .readingFade()
             .presentationDetents([.height(height), .large])
             .presentationDragIndicator(.visible)
             .presentationBackground(Palette.sheet)

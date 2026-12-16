@@ -1221,7 +1221,9 @@ answer, past the 8 s after which the wait says it is still working. A key
 that starts with "bad"
 is refused, "broke" has no credit and "offline" can't be reached. Ask's
 words with "nothing" find nothing and with "unclear" can't be read; a
-question about the moment with "unsure" in it can't tell who is who.
+question about the moment with "unsure" in it can't tell who is who, and
+one with "long" in it gets an answer longer than the panel;
+`-fakesRecapLong` makes every recap's story longer than the screen.
 `UITests/AIFeaturesTests.swift` and `TVUITests/AIFeaturesTests.swift`
 drive each screen and its states.
 
@@ -2251,7 +2253,23 @@ brand views and the QR code in `WMMUI`. The two targets share no files.
   picture on every item. A picture on a button sits inside its `Text`, so it
   grows with the focus; a row that opens a list or a page ends in the chevron
   symbol (`TVRowLabel(opens:)`), and the tabs, Settings' rows and a panel's
-  Delete stay words.
+  Delete stay words. Text in a panel or sheet that can run past the screen
+  (the scene answer, a recap, File details, a programme's sheet, the
+  player's can't-play words) goes in a `TVReadingBody`
+  (`TV/Components/TVReading.swift`) between the heading and the buttons,
+  never cut by a line limit: the buttons stay in view, the text's edges
+  fade where there is more, and while it overflows it is a focus stop with
+  "Swipe up to read more" over the buttons. Up moves focus into it, Up and
+  Down then move it by six tenths of what shows (`ReadingScroll`, WMMUI,
+  tested in `ReadingScrollTests`), and Down at its end goes back to the
+  button focus came from. Diagnostics keeps its pages, numbered for a
+  photo.
+- **Slideouts on iPhone and iPad**: a sheet's or panel's text scrolls
+  between its heading and its buttons and isn't cut by a line limit, and
+  `readingFade()` (WMMUI) fades the edge that has more beyond it, 24 pt
+  (48 on Apple TV), and neither edge when it all fits: the scene answer, a
+  programme's details, a reminder whose channel has gone, the player's
+  options, the Duo's panels and the request forms.
 - **Tests**: Swift Testing. Run `make apple-test` before handing work back,
   `make apple-test-sim` when the iPhone app or anything UIKit changed, and
   `make apple-tv-test-sim` when the Apple TV app did.

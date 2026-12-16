@@ -568,6 +568,19 @@ server, and on iPad in both a regular and a compact width.
     button under it that hides once pressed (Reset, Save for everyone)
     stays, dimmed, while it has focus, and goes when focus moves on;
     otherwise focus jumped to the top of the panel.
+  - Text longer than its panel on Apple TV is read through the same kind
+    of UIKit view, over the text (`ReadingFocus` in
+    `TV/Components/TVReading.swift`): it refuses the focus engine's Up and
+    Down while the text can still go that way and moves the text itself.
+    One click asks `shouldUpdateFocus(in:)` twice and then reaches
+    `pressesBegan` too (tvOS 27.2 simulator), and a swipe on the touch
+    surface reaches only `shouldUpdateFocus(in:)`, so it takes the first
+    of them and ignores the rest for a moment, or one press moves the text
+    two or three times. Setting the SwiftUI `@FocusState` of the buttons
+    under it from there does move focus back to them. A UI test that
+    presses Up into it waits for its hint first: while an answer is
+    awaited Resume has focus already and the text isn't there to enter
+    (`TVUITests/AIFeaturesTests.swift`).
   - On Apple TV Play/Pause goes to the focused view's `.onPlayPauseCommand`
     and nowhere else: a card plays with `playPauseCard(_:select:)`, whose
     rule is `CardPlayPause` in the Kit (a show's card opens, as Select does),
