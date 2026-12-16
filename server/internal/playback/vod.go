@@ -230,6 +230,10 @@ type vodState struct {
 	// begins first, as it does in many recordings, and the video is
 	// copied; a transcode fills the gap (see Manager.args).
 	videoStart int64
+	// videoEnd is where the video's last frame ends, µs, once a run has
+	// gone to the end of the file without being stopped; zero until then.
+	// It may be before the file's duration, which counts the sound too.
+	videoEnd int64
 	// changed is closed, and replaced, whenever there is something new for
 	// requests waiting on it: pieces, the init segment, a run ending.
 	changed chan struct{}
@@ -978,14 +982,16 @@ func (v *vodState) startEarlierLocked(r *vodRun) bool {
 }
 
 // anchor is where a run really started, from its init's edit list (in
-// milliseconds) snapped to the keyframe or grid time it must be.
+// milliseconds) snapped to the keyframe or grid time it must be. Copied
+// video starts at a keyframe: the one nearest the edit list's start, which
+// need not be the first within the tolerance (nearestKeyframe). A UHD
+// film's play failed at runs that started a frame after another keyframe,
+// twice in an evening, on every retry and when started afresh there.
 func (v *vodState) anchor(startUs int64) int64 {
 	tol := 50 * time.Millisecond.Microseconds()
 	if v.spec.Video.Copy {
-		keys := v.opts.Keyframes
-		i := sort.Search(len(keys), func(i int) bool { return keys[i] >= startUs-tol })
-		if i < len(keys) && keys[i] <= startUs+tol {
-			return keys[i]
+		if i, ok := nearestKeyframe(v.opts.Keyframes, startUs, tol); ok {
+			return v.opts.Keyframes[i]
 		}
 		return startUs
 	}
@@ -1062,6 +1068,9 @@ func (v *vodState) refreshLocked() {
 	if r == nil || r.err != nil {
 		return
 	}
+	// Seen before its playlist is read: once ffmpeg has exited the playlist
+	// lists every piece, and the last ends where the video does.
+	ended := r.finished() && !r.stopped && r.exitErr == nil
 	if r.init == nil {
 		// The playlist appears after the first piece, so once it is there
 		// the init segment is whole.
@@ -1157,6 +1166,9 @@ func (v *vodState) refreshLocked() {
 		v.bytes += p.size
 		v.joinLocked(i)
 	}
+	if ended && r.listed > 0 {
+		v.videoEnd = r.next
+	}
 }
 
 // slack is how late after a boundary a segment's first piece may start: a
@@ -1172,7 +1184,8 @@ func (v *vodState) slack() int64 {
 // chainLocked returns the pieces that cover segment k, if all are there:
 // the piece that starts at the boundary (or up to a frame after it) and
 // the pieces joined to it up to the next boundary. Segment 0 starts with
-// the video's first frame, wherever that is.
+// the video's first frame, wherever that is, and the last segment ends with
+// its last.
 func (v *vodState) chainLocked(k int) ([]*vodPiece, bool) {
 	tol := vodTolerance.Microseconds()
 	from, to := v.bounds[k], v.bounds[k+1]
@@ -1194,15 +1207,14 @@ func (v *vodState) chainLocked(k int) ([]*vodPiece, bool) {
 		i++
 	}
 	// The last segment ends where the video does, which may be before the
-	// file's duration; it is whole once the run that made it has finished.
-	if last && len(out) > 0 {
-		r := out[len(out)-1].run
-		if r == v.run && r.finished() && !r.paused && r.failed() == nil {
-			v.refreshLocked()
-			if r.listed > 0 && out[len(out)-1].end >= r.reached {
-				return out, true
-			}
-		}
+	// file's duration: it is whole once its pieces reach there, whichever
+	// run made them. It used to be whole only once the session's run had
+	// made its last piece and ended; a play taken back a segment near the
+	// end kept its first run's pieces of the last segment, as the run from
+	// the segment before made them again and dropped its copies, and was
+	// told the segment could not be made (2026-12-15).
+	if last && len(out) > 0 && v.videoEnd > 0 && cur >= v.videoEnd-tol {
+		return out, true
 	}
 	return nil, false
 }

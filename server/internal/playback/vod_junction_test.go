@@ -307,3 +307,75 @@ func TestVODRunJunctionsOnASoundFrame(t *testing.T) {
 		sentAsRead(t, s, k, segs[k])
 	})
 }
+
+// A play's last segment is whole once its pieces reach where the video
+// ends, whichever run made them. Copied video ends with its last frame, a
+// little before the file's duration, so the last segment's pieces never
+// reach the segment's end, and it was whole only when the session's run had
+// made its last piece. A play started near the end and taken back a segment
+// kept its first run's pieces of the last segment, as the run from the
+// segment before made them again and dropped its copies. That run could not
+// make the segment, nor could the run the server then started there, and
+// the player was told the segment could not be made (2026-12-15).
+func TestVODLastSegmentFromAnEarlierRun(t *testing.T) {
+	ffmpeg := needFFmpeg(t)
+	ctx := context.Background()
+	path := junctionSample(t, ffmpeg, 0, "aac")
+	st, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := NewKeyframes(filepath.Join(filepath.Dir(ffmpeg), "ffprobe"), "", testLog).Get(ctx, path, st.Size(), "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name  string
+		mode  Mode
+		video VideoPlan
+		audio AudioPlan
+	}{
+		{"copied", ModeRemux, VideoPlan{Codec: "mpeg4", Copy: true, Width: 320, Height: 180}, AudioPlan{Index: 1, Copy: true}},
+		{"sound converted to aac", ModeAudio, VideoPlan{Codec: "mpeg4", Copy: true, Width: 320, Height: 180}, AudioPlan{Index: 1, Codec: "aac", Channels: 2, sourceRate: 48_000}},
+		{"sound converted to eac3", ModeAudio, VideoPlan{Codec: "mpeg4", Copy: true, Width: 320, Height: 180}, AudioPlan{Index: 1, Codec: "eac3", Channels: 2, sourceRate: 48_000}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			m := testManager(t, ffmpeg, "software")
+			m.vodAhead = time.Hour
+			spec := Spec{FileID: 1, PlayID: "p1", UserID: 1, Path: path, BurnIn: -1, Mode: c.mode, StartMs: 30_000,
+				Video: c.video, Audio: c.audio, VOD: &VODOptions{DurationMs: junctionSeconds * 1000, FrameRate: 24}}
+			if c.video.Copy {
+				spec.VOD.Keyframes = keys
+			}
+			s, err := m.Start(ctx, spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { m.Stop(s.ID); waitRemoved(m) })
+			v := s.vod
+			at, last := v.segmentAt(30_000_000), v.Segments()-1
+			if at != last-1 {
+				t.Fatalf("the play starts in segment %d of %d, want the one before the last", at, last)
+			}
+			if _, _, err := s.VODFile(ctx, fmt.Sprintf("v%05d.m4s", at)); err != nil {
+				t.Fatal(err)
+			}
+			// The first run makes the rest of the file, the last segment's
+			// pieces with it, and ends.
+			v.waitStopped()
+			v.mu.Lock()
+			r := v.run
+			v.mu.Unlock()
+			v.refreshRun(r, true)
+			f, _ := fetchAll(t, s, []int{at - 1, at, last})
+			v.mu.Lock()
+			n := v.runs
+			v.mu.Unlock()
+			if n != 2 {
+				t.Fatalf("%d runs, want the first and the one from the segment before", n)
+			}
+			checkCovered(t, ffmpeg, f, "v:0", float64(v.bounds[at-1])/1e6, junctionSeconds-0.1)
+		})
+	}
+}

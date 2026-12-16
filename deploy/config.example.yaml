@@ -29,9 +29,10 @@ transcode:
   adaptive_hls: false
   dir: ""              # defaults to <data_dir>/transcode; segments go in its watchmymedia-sessions
                        # folder, the only part the server clears, so /tmp or /dev/shm is fine
-  hwaccel: auto        # auto | software | videotoolbox | nvenc | qsv | vaapi | amf
+  hwaccel: auto        # auto | software | videotoolbox | nvenc | qsv | vaapi | amf | rkmpp
   device: -1           # -1: backend default. NVENC: CUDA index. Linux QSV/VAAPI: render node
                        # number (0 is /dev/dri/renderD128). Windows QSV/AMF: DirectX index.
+                       # VideoToolbox and rkmpp (Rockchip boards) take none.
                        # Set hwaccel to that backend explicitly before selecting an index.
                        # WATCHMYMEDIA_TRANSCODE_DEVICE; saved settings take precedence.
   idle_timeout: 60s    # stop a session nobody is fetching from
