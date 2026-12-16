@@ -20,6 +20,7 @@ import { useGuideExtras, useReminders } from './useGuideExtras'
 import { LiveTabs } from './LiveTabs'
 import { fromGuide, useLiveGuide } from './liveChrome'
 import { PictureSlot } from './PictureSlot'
+import { ReadArea } from '../ReadArea'
 import { Icon, IconButton, PageChevron, Tip } from '../Icon'
 import { LiveMark, NewMark } from '../Marks'
 
@@ -199,13 +200,14 @@ export function ListingsGuide({ admin, playback, open }: { admin: boolean; playb
   const panel = gone ? <GoneReminder reminder={gone} channel={all.find((c) => c.id === gone.channelId)} onRemoved={() => setGone(null)} />
     : selectedChannel && <ProgrammePanel channel={selectedChannel} programme={selectedProgramme} now={now} playback={playback} loading={placeholder} extras={extras} admin={admin} reminder={selectedProgramme && reminderOf(selectedProgramme)} reminderOf={reminderOf} lead={lead} bare={!!watchingId} />
   // With a channel playing, the side panel leads with its picture; its inner part sticks under the bar and the picture follows it.
+  // Under the bar it is never taller than the window: what is said about the programme scrolls, and its actions stay in view.
   const side = watchingId && link ? <aside ref={aside} aria-label="The picture, and the selected programme" className="min-w-0 flex-[1_1_372px] scroll-mt-20 self-stretch">
-    <div className="panel relative overflow-hidden md:sticky md:top-[76px]">
-      <PictureSlot shown={link.docked} />
-      {link.docked && <PlayingCaption link={link} now={now} />}
+    <div className={`panel relative overflow-hidden md:sticky md:top-[76px] md:flex md:flex-col ${SIDE_HEIGHT}`}>
+      <div className="shrink-0"><PictureSlot shown={link.docked} /></div>
+      {link.docked && <div className="shrink-0"><PlayingCaption link={link} now={now} /></div>}
       {panel}
     </div>
-  </aside> : panel && <aside ref={aside} aria-label="The selected programme" className="min-w-0 flex-[1_1_340px] scroll-mt-20 md:sticky md:top-[76px]">{panel}</aside>
+  </aside> : panel && <aside ref={aside} aria-label="The selected programme" className={`min-w-0 flex-[1_1_340px] scroll-mt-20 md:sticky md:top-[76px] md:flex md:flex-col ${SIDE_HEIGHT}`}>{panel}</aside>
 
   return <div className="flex flex-col">
     {!link?.pinned && <LiveTabs active="guide" right={<p className="text-[13.5px] tabular-nums text-neutral-400">{new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' }).format(now)} · {timeOfDay(now)}</p>} />}
@@ -399,7 +401,15 @@ export function ChannelName({ channel, star, playing }: { channel: Pick<LiveGuid
   </>
 }
 
-/** The selected programme beside the grid: its picture, channel, title, times, marks, description, Watch, Record and what is on later. */
+/** The side panel's height beside the grid: the window under the bar, with a margin. */
+const SIDE_HEIGHT = 'md:max-h-[calc(100dvh-92px)]'
+
+/**
+ * The selected programme beside the grid: its picture, channel, title,
+ * times, marks, description, Watch, Record and what is on later. All of
+ * the description is shown: when the panel runs past the window, the part
+ * between the title and the actions scrolls, and the actions stay.
+ */
 function ProgrammePanel({ channel, programme: p, now, playback, loading, extras, admin, reminder, reminderOf, lead, bare = false }: { channel: LiveGuideChannel; programme?: LiveProgramme; now: number; playback: boolean; loading: boolean; extras: boolean; admin: boolean; reminder?: LiveReminder; reminderOf: (p: LiveProgramme) => LiveReminder | undefined; lead: number; bare?: boolean }) {
   const link = useLiveGuide()
   const here = link?.watching?.id === channel.id
@@ -416,8 +426,8 @@ function ProgrammePanel({ channel, programme: p, now, playback, loading, extras,
   const weekday = p ? new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(ms(p.start)) : ''
   const timing = p ? `${sameDay ? '' : `${weekday} `}${timeRange(ms(p.start), ms(p.end))}${on ? ` · ${duration(ms(p.end) - now)} left` : later && sameDay ? ` · starts in ${duration(ms(p.start) - now)}` : ''}` : ''
   const laterOn = channel.programmes.filter((q) => ms(q.start) >= (p ? ms(p.end) : now)).slice(0, 2)
-  return <section className={bare ? '' : 'panel overflow-hidden'}>
-    {!bare && <div className="relative aspect-video bg-surface-2">
+  return <section className={`flex min-h-0 flex-col ${bare ? '' : 'panel overflow-hidden'}`}>
+    {!bare && <div className="relative aspect-video shrink-0 bg-surface-2">
       {/* Keyed by URL: a picture still loading never leaves the last programme's under this one's title. */}
       {showPicture ? <img key={picture.url} src={picture.url} alt="" onError={() => setBrokenPicture(picture.url)} className="size-full object-cover" />
         : logo ? <img src={logo} alt="" onError={() => setBrokenLogo(true)} className="absolute inset-0 m-auto h-1/2 w-1/2 object-contain" />
@@ -425,16 +435,19 @@ function ProgrammePanel({ channel, programme: p, now, playback, loading, extras,
       <span className={`absolute left-2 top-2 rounded-[5px] px-[7px] py-0.5 text-[11px] font-bold ${on || !p ? 'bg-red-700 text-white' : 'bg-ground/80 text-neutral-100 ring-1 ring-inset ring-white/15'}`}>{when}</span>
       {showPicture && picture.tmdb && <span className="absolute bottom-2 right-2 rounded bg-ground/70 px-1.5 text-[11px] text-neutral-300">Picture: TMDB</span>}
     </div>}
-    <div className="flex flex-col gap-3 p-4">
+    <div className="flex shrink-0 flex-col gap-3 px-4 pt-4">
       <p className="flex items-center gap-2.5">
         <ChannelName channel={channel} />
         {extras && <span className="ml-auto"><FavouriteButton channel={channel} /></span>}
       </p>
+      {p ? <div>
+        <h2 className="break-words text-[22px] font-bold leading-tight tracking-[-.01em]">{p.title}</h2>
+        {episodeLine(p) && <p className="mt-0.5 text-neutral-300">{episodeLine(p)}</p>}
+      </div> : <h2 className="break-words text-[22px] font-bold">{channel.name}</h2>}
+    </div>
+    {/* Beside the grid it keeps about the room five lines of description had, so Watch and Record are in view where the panel starts; the rest scrolls. */}
+    <ReadArea label={p ? p.title : channel.name} className="md:max-h-[13.75rem]" inner="flex flex-col gap-3 px-4 py-3">
       {p ? <>
-        <div>
-          <h2 className="break-words text-[22px] font-bold leading-tight tracking-[-.01em]">{p.title}</h2>
-          {episodeLine(p) && <p className="mt-0.5 text-neutral-300">{episodeLine(p)}</p>}
-        </div>
         <div className="flex flex-col gap-[7px]">
           <p className="text-[13.5px] tabular-nums">{timing}</p>
           {on && <span className="meter" role="img" aria-label={`${Math.round((now - ms(p.start)) / 60_000)} minutes in`}><i style={{ width: `${progress(p, now)}%` }} /></span>}
@@ -445,12 +458,13 @@ function ProgrammePanel({ channel, programme: p, now, playback, loading, extras,
           {p.rating && <span className="pill pill-line">{p.rating}</span>}
           {p.categories?.length ? <span className="pill">{p.categories.join(' · ')}</span> : null}
         </p>}
-        {p.description && <p className="line-clamp-5 text-[13.5px] leading-relaxed text-neutral-300">{p.description}{p.descriptionSource === 'tmdb' && <span className="ml-2 text-xs text-neutral-400">Description: TMDB</span>}</p>}
+        {p.description && <p className="text-[13.5px] leading-relaxed text-neutral-300">{p.description}{p.descriptionSource === 'tmdb' && <span className="ml-2 text-xs text-neutral-400">Description: TMDB</span>}</p>}
       </> : <>
-        <h2 className="break-words text-[22px] font-bold">{channel.name}</h2>
         <p className="text-sm text-neutral-400">{!channel.available ? 'This channel is no longer in the tuner’s latest lineup.' : !channel.listings ? 'No listings for this channel. It still plays.' : loading ? 'Loading listings…' : 'Nothing is listed at this time. It still plays.'}</p>
-        {admin && channel.available && !channel.listings && <Link to="/settings/live-tv" className="text-sm font-semibold text-accent">Fix in Settings</Link>}
+        {admin && channel.available && !channel.listings && <Link to="/settings/live-tv" className="self-start text-sm font-semibold text-accent">Fix in Settings</Link>}
       </>}
+    </ReadArea>
+    <div className="flex shrink-0 flex-col gap-3 px-4 pb-4">
       <div className="flex flex-wrap items-center gap-2">
         {canWatch && (later && p ? <>
           <span className="basis-full text-sm font-semibold">{extras ? onAt(channel.number, ms(p.start), now) : `On ${channel.number} at ${timeOfDay(ms(p.start))}`}</span>

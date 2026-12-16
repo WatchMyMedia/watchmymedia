@@ -5,6 +5,7 @@ import { audioWords, onlineWords, playbackRows, streamStory, subtitleWords } fro
 import { SOUND_CHANGING, SOUND_LEVELS, SOUND_NOTE, SOUND_ROWS, SOUND_SAVED, soundFailed, type Sound, type SoundChangeState, type SoundLevel, type SoundSetting } from '../lib/sound'
 import { SHARE_DONE, SHARE_HELP, SHARE_LABEL, TIMING_BURNED, TIMING_FAILED, TIMING_HELP, TIMING_SHARED, type TimingView } from '../lib/play/subtitleTiming'
 import { Icon, IconButton } from './Icon'
+import { ReadArea } from './ReadArea'
 import { PHONE_SHEET_TOP, capClass, moveInGroup, playerButton } from './playerStyles'
 
 type Decision = components['schemas']['Decision']
@@ -12,12 +13,23 @@ type MediaInfo = components['schemas']['MediaInfo']
 
 
 /**
- * The player's side sheet: Audio & subtitles, or Playback info. It sits at
- * the right of the picture from md up and under it at phone width.
- * Focus goes to it on opening and back to the button that opened it on
- * closing; Escape closes. The player's own keys leave it alone.
+ * The player's side sheet: Audio & subtitles, Playback info, or the answer
+ * to a question. It sits at the right of the picture from md up and under
+ * it at phone width. Its title stays at the top and its `footer` (the
+ * answer's Resume and next questions) at the foot; between them the body
+ * scrolls when it runs past the sheet (`ReadArea`). Focus goes to it on
+ * opening and back to the button that opened it on closing; Escape closes.
+ * The player's own keys leave it alone.
  */
-export function PlayerSheet({ title, closeLabel = 'Close', onClose, children }: { title: string; closeLabel?: string; onClose: () => void; children: ReactNode }) {
+export function PlayerSheet({ title, closeLabel = 'Close', onClose, footer, bodyKey, children }: {
+  title: string
+  closeLabel?: string
+  onClose: () => void
+  footer?: ReactNode
+  /** Scrolls the body back to its top when this changes (another question asked in the same sheet). */
+  bodyKey?: string | number
+  children: ReactNode
+}) {
   const box = useRef<HTMLElement>(null)
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null
@@ -38,13 +50,16 @@ export function PlayerSheet({ title, closeLabel = 'Close', onClose, children }: 
           onClose()
         }
       }}
-      className={`absolute inset-x-0 bottom-0 z-30 flex flex-col gap-3.5 overflow-y-auto rounded-t-2xl border-t border-line-2 bg-surface px-5 pb-6 pt-5 text-neutral-100 md:inset-x-auto md:right-0 md:top-0 md:w-[400px] md:rounded-none md:border-l md:border-t-0 md:px-[22px] md:pt-[22px] ${PHONE_SHEET_TOP}`}
+      className={`absolute inset-x-0 bottom-0 z-30 flex flex-col rounded-t-2xl border-t border-line-2 bg-surface text-neutral-100 md:inset-x-auto md:right-0 md:top-0 md:w-[400px] md:rounded-none md:border-l md:border-t-0 ${PHONE_SHEET_TOP}`}
     >
-      <div className="flex items-center gap-2.5">
+      <div className="flex shrink-0 items-center gap-2.5 px-5 pb-3.5 pt-5 md:px-[22px] md:pt-[22px]">
         <h2 className="flex-1 text-lg font-[650]">{title}</h2>
         <IconButton onClick={onClose} label={closeLabel} icon="close" size={20} tip="below-end" className="grid size-10 place-items-center rounded-full text-neutral-100 hover:bg-white/14" />
       </div>
-      {children}
+      <ReadArea label={title} className="flex-1" resetKey={bodyKey} inner={`flex min-h-full flex-col gap-3.5 px-5 md:px-[22px] ${footer ? 'pb-3.5' : 'pb-6'}`}>
+        {children}
+      </ReadArea>
+      {footer && <div className="shrink-0 px-5 pb-6 md:px-[22px]">{footer}</div>}
     </aside>
   )
 }

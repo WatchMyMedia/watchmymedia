@@ -9,14 +9,14 @@ import { AuthContext, type AuthContextValue } from '../../authContext'
 import { askQuery, findMatchesEstimateQuery, findMatchesQuery, matchChangesQuery, matchChecksQuery, playLogQuery, sceneQuery, type AIStatus, type SceneAsk } from '../../api/ai'
 import { Waiting } from './Waiting'
 import { STILL_WORKING } from '../../lib/ai/waiting'
-import { askAnswer, changes, checks, estimate, features, item, matchRun, NOW, playLog, recap, sceneAnswer, status, tonightRow } from '../../lib/ai/standIns'
+import { askAnswer, changes, checks, estimate, features, item, LONG_SCENE, LONG_STORY, longRecap, longSceneAnswer, matchRun, NOW, playLog, recap, sceneAnswer, status, tonightRow } from '../../lib/ai/standIns'
 import type { ScreenRow } from '../../lib/screenRows'
 import { PlayLog } from '../../pages/activity/PlayLog'
 import { AskResults } from './AskResults'
 import { UnmatchedAI } from './FixMatches'
 import { CheckMatchesView, MatchChangesView } from './MatchViews'
 import { RecapButton, RecapPanel } from './Recap'
-import { SceneAnswerBody, SceneIcon } from './Scene'
+import { SceneAnswerSheet, SceneIcon } from './Scene'
 import { TonightRowView } from './Tonight'
 import type { ShowRecapState } from './useShowRecap'
 
@@ -221,6 +221,13 @@ describe('Recap', () => {
     expect(words).toContain('Maren found two channel markers moved and told no one.')
   })
 
+  it('a long story: all of it, with nothing cut to a few lines', async () => {
+    const { html, words } = await draw(<RecapPanel state={state({ recap: longRecap() })} id="r" />, person(status('server')))
+    for (const p of LONG_STORY.split('\n\n')) expect(words).toContain(p)
+    expect(words).toContain('and came back without the logbook.')
+    expect(html).not.toContain('line-clamp')
+  })
+
   it('making and failed', async () => {
     const making = await draw(<RecapPanel state={state({ making: true, recap: recap('making') })} id="r" />, person(status('server')))
     expect(making.html).toContain('aria-busy="true"')
@@ -266,7 +273,7 @@ describe('Questions while watching', () => {
   const asked: SceneAsk = { question: 'who', positionMs: 1_420_000, n: 1 }
   const sheet = async (answer: ReturnType<typeof sceneAnswer> | null, ask: SceneAsk = asked) => {
     if (answer) qc.setQueryData(sceneQuery(12, ask, {}).queryKey, answer)
-    return draw(<SceneAnswerBody fileId={12} ask={ask} onAsk={() => {}} onResume={() => {}} />, person(status('server')))
+    return draw(<SceneAnswerSheet fileId={12} ask={ask} onAsk={() => {}} onResume={() => {}} />, person(status('server')))
   }
 
   it('the icon: one named button, folded, the questions behind it', async () => {
@@ -294,7 +301,7 @@ describe('Questions while watching', () => {
   it('a model that reads no pictures: no frame while it waits or after', async () => {
     const noPictures = status('server')
     noPictures.key = { ...noPictures.key!, pictures: false }
-    const waiting = await draw(<SceneAnswerBody fileId={12} ask={asked} onAsk={() => {}} onResume={() => {}} />, person(noPictures))
+    const waiting = await draw(<SceneAnswerSheet fileId={12} ask={asked} onAsk={() => {}} onResume={() => {}} />, person(noPictures))
     expect(waiting.words).toContain('Reading the subtitles up to 23:40 and the cast.')
     expect(waiting.html).not.toContain('The picture at 23:40')
     const answered = await sheet(sceneAnswer('answer', { frame: undefined, people: [], madeFrom: { picture: false, subtitles: 'none', summaries: 1, cast: true, lessToGoOn: true } }))
@@ -325,6 +332,23 @@ describe('Questions while watching', () => {
     expect(at('The harbour pilot.')).toBeLessThan(at('The woman in the yellow oilskin at the chart table.'))
     // Someone with no story still has what picks them out.
     expect(words).toContain('The man by the door with the radio. Named in the subtitles at 22:51.')
+  })
+
+  it('a long answer: all of it in the body that scrolls, the title above it and what to do next under it', async () => {
+    const { html, words } = await sheet(longSceneAnswer({ question: 'who' }))
+    for (const p of LONG_SCENE.split('\n\n')) expect(words).toContain(p)
+    const body = html.indexOf('class="read-view"')
+    const foot = html.indexOf('Made by AI')
+    expect(html.indexOf('Who is in this scene?')).toBeLessThan(body)
+    expect(body).toBeGreaterThan(-1)
+    // The answer is all in the body, before the foot; Resume, the next questions and the field are after it.
+    expect(html.lastIndexOf('and that she wants to see the markers in the dark.')).toBeLessThan(foot)
+    expect(html.indexOf('Resume at 23:40')).toBeGreaterThan(foot)
+    expect(html.indexOf('What just happened?')).toBeGreaterThan(foot)
+    expect(html.indexOf('Ask something else')).toBeGreaterThan(foot)
+    expect(html).not.toContain('line-clamp')
+    // The frame keeps its shape and never squeezes to make room.
+    expect(html).toMatch(/aria-label="The picture at 23:40" class="[^"]*shrink-0/)
   })
 
   it('unsure: what it can see, less to go on, and the cast', async () => {

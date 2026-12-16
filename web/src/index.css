@@ -307,6 +307,31 @@ body {
     @apply p-4;
   }
 
+  /* What scrolls between a sheet's title and its actions (ReadArea). Each
+     edge fades while there is more past it: a mask, so nothing lies over the
+     words to catch a click. Focus that moves to a control inside stops clear
+     of the fade, and the area itself, when it is a keyboard stop, takes the
+     ring inside its edge. */
+  .read-view {
+    @apply min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none;
+    scroll-padding-block: 24px;
+  }
+  .read-view[data-fade='bottom'] {
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
+  }
+  .read-view[data-fade='top'] {
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 24px);
+    mask-image: linear-gradient(to bottom, transparent, #000 24px);
+  }
+  .read-view[data-fade='top bottom'] {
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 24px, #000 calc(100% - 24px), transparent);
+    mask-image: linear-gradient(to bottom, transparent, #000 24px, #000 calc(100% - 24px), transparent);
+  }
+  .read-area:has(> .read-view:focus-visible) {
+    @apply outline-2 -outline-offset-2 outline-accent;
+  }
+
   /* Label and value pairs. */
   .dl {
     @apply grid grid-cols-[max-content_minmax(0,1fr)] gap-x-[18px] gap-y-[9px] text-[13.5px];

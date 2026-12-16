@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { IconButton } from './Icon'
+import { ReadArea } from './ReadArea'
 
 /**
  * A modal over the page: closes on Escape, on a click outside, and with ✕.
- * side="right" makes it a drawer down the right edge, as Add a row is.
+ * side="right" makes it a drawer down the right edge, as Add a row is,
+ * whose body scrolls between its title and footer (`ReadArea`).
  */
 export function Dialog({ title, subtitle, onClose, children, width = 'max-w-xl', side = 'center', footer }: { title: ReactNode; subtitle?: ReactNode; onClose: () => void; children: ReactNode; width?: string; side?: 'center' | 'right'; footer?: ReactNode }) {
   const id = useId()
@@ -57,7 +59,8 @@ export function Dialog({ title, subtitle, onClose, children, width = 'max-w-xl',
           </div>
           <IconButton label="Close" icon="close" onClick={onClose} tip="below-end" className="grid min-h-[44px] min-w-[44px] place-items-center rounded-md text-neutral-400 hover:bg-surface-2 hover:text-neutral-100" />
         </div>
-        {drawer ? <div className="min-h-0 flex-1 overflow-y-auto">{children}</div> : children}
+        {/* A drawer keeps its title and footer and scrolls between them. A centred dialog scrolls with the page behind it instead, so a menu inside it is never cut at its edge. */}
+        {drawer ? <ReadArea labelledBy={id} className="flex-1">{children}</ReadArea> : children}
         {footer}
       </div>
     </div>

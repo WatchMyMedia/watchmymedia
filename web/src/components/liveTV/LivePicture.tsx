@@ -12,6 +12,7 @@ import type { LiveLeaving, LiveState, LiveTVController } from '../../lib/liveTVC
 import { behindWords, liveModeWords, livePlaybackWords } from '../../lib/liveWords'
 import { CastButton } from '../Cast'
 import { Icon, IconButton, Tip } from '../Icon'
+import { ReadArea } from '../ReadArea'
 import { LiveMark, NewMark, RecordingDot } from '../Marks'
 import { LiveActivity } from './LiveActivity'
 import { ChannelName } from './LiveGuide'
@@ -253,7 +254,7 @@ export function FullOverlays({ pic }: { pic: Picture }) {
       <button type="button" onClick={pic.goGuide} className="btn btn-sm self-start">Open the guide</button>
     </aside>}
 
-    {info && <aside id="live-info" aria-label="About this programme" className="absolute inset-y-0 right-0 z-30 flex w-full flex-col gap-3.5 overflow-y-auto border-l border-line-2 bg-surface/97 px-4 pb-6 pt-5 md:w-[400px] md:px-[22px]"><InfoPanel pic={pic} onClose={closePanel} /></aside>}
+    {info && <aside id="live-info" aria-label="About this programme" className="absolute inset-y-0 right-0 z-30 flex w-full flex-col border-l border-line-2 bg-surface/97 md:w-[400px]"><InfoPanel pic={pic} onClose={closePanel} /></aside>}
 
     {goTo !== undefined && <GoToChannel pic={pic} initial={goTo} onClose={() => setGoTo(undefined)} />}
   </>
@@ -358,40 +359,47 @@ function QualitySelect({ pic, actual, className = '' }: { pic: Picture; actual?:
   </label>
 }
 
-/** About this programme, and how it plays here: the sentence first, the numbers closed. At phone width it also holds Record and the quality. */
+/**
+ * About this programme, and how it plays here: the sentence first, the
+ * numbers closed. At phone width it also holds Record and the quality.
+ * The title and Close stay at the top, and the rest scrolls under them.
+ */
 function InfoPanel({ pic, onClose, compact = false }: { pic: Picture; onClose: () => void; compact?: boolean }) {
   const { now: onNow } = nowOn(pic, pic.channel)
   const session = pic.state.session
   const actual = actualQuality(session, pic.video)
   const mode = session?.directive?.mode ?? session?.mode
   const modeReason = session?.directive?.modeReason ?? session?.modeReason
+  const sides = compact ? 'px-4' : 'px-4 md:px-[22px]'
   return <>
-    <div className="flex items-center gap-2.5"><h2 className="flex-1 text-lg font-[650]">About this programme</h2><IconButton className="inline-grid size-10 shrink-0 place-items-center rounded-full text-neutral-100 hover:bg-white/15" label="Close" icon="close" size={18} tip="below-end" onClick={onClose} /></div>
-    {onNow ? <>
-      <div>
-        <p className="text-[17px] font-[650]">{onNow.title}</p>
-        <p className="mt-0.5 text-[13.5px] text-neutral-300">{[episodeLine(onNow), timeRange(Date.parse(onNow.start), Date.parse(onNow.end))].filter(Boolean).join(' · ')}</p>
-      </div>
-      {(onNow.new || onNow.rating || onNow.categories?.length) && <p className="flex flex-wrap gap-1.5">{onNow.new && <NewMark />}{onNow.rating && <span className="pill pill-line">{onNow.rating}</span>}{onNow.categories?.length ? <span className="pill">{onNow.categories.join(' · ')}</span> : null}</p>}
-      {onNow.description && <p className="text-[13.5px] leading-relaxed text-neutral-300">{onNow.description}</p>}
-      {pic.playing && <span className={`flex flex-wrap items-center gap-2 ${compact ? '' : 'md:hidden'}`}><RecordControls programme={onNow} now={pic.now} /></span>}
-    </> : <p className="text-sm text-neutral-300">{pic.channel ? name(pic.channel) : 'This channel'} has no listings now. It still plays.</p>}
-    {compact && <QualitySelect pic={pic} actual={actual} className="self-start" />}
-    <div className="mt-1.5 flex flex-col gap-2.5 border-t border-line-2 pt-4">
-      <p className="text-[14.5px] leading-relaxed">{session ? livePlaybackWords({ mode, modeReason, automatic: session.automatic, actualQuality: session.actualQuality, quality: session.quality, height: pic.video.height }) : 'Tuning the channel.'}</p>
-      {session && <details className="tech bg-surface-2">
-        <summary className="!min-h-11">Stream details</summary>
-        <div className="tech-body">
-          <dl className="dl">
-            {liveModeWords(mode) && <><dt>Mode</dt><dd>{liveModeWords(mode)}</dd></>}
-            <dt>Quality</dt><dd>{pic.quality === 'auto' ? `Automatic${actual ? `, now ${actual}` : ''}` : `Up to ${pic.quality}p`}</dd>
-            {!!session.renditionBitrate && <><dt>Bitrate</dt><dd>{(session.renditionBitrate / 1e6).toFixed(1)} Mb/s</dd></>}
-            {pic.playing && <><dt>Buffer</dt><dd>{Math.round(pic.video.bufferedSeconds)} s ahead</dd></>}
-          </dl>
+    <div className={`flex shrink-0 items-center gap-2.5 pb-3.5 pt-5 ${sides}`}><h2 className="flex-1 text-lg font-[650]">About this programme</h2><IconButton className="inline-grid size-10 shrink-0 place-items-center rounded-full text-neutral-100 hover:bg-white/15" label="Close" icon="close" size={18} tip="below-end" onClick={onClose} /></div>
+    <ReadArea label="About this programme" className="flex-1" inner={`flex flex-col gap-3.5 pb-6 ${sides}`}>
+      {onNow ? <>
+        <div>
+          <p className="text-[17px] font-[650]">{onNow.title}</p>
+          <p className="mt-0.5 text-[13.5px] text-neutral-300">{[episodeLine(onNow), timeRange(Date.parse(onNow.start), Date.parse(onNow.end))].filter(Boolean).join(' · ')}</p>
         </div>
-      </details>}
-      {!!pic.pauseLimitSeconds && <p className="text-[13px] text-neutral-400">The tuner is released {duration(pic.pauseLimitSeconds * 1000)} after you pause.</p>}
-    </div>
+        {(onNow.new || onNow.rating || onNow.categories?.length) && <p className="flex flex-wrap gap-1.5">{onNow.new && <NewMark />}{onNow.rating && <span className="pill pill-line">{onNow.rating}</span>}{onNow.categories?.length ? <span className="pill">{onNow.categories.join(' · ')}</span> : null}</p>}
+        {onNow.description && <p className="text-[13.5px] leading-relaxed text-neutral-300">{onNow.description}</p>}
+        {pic.playing && <span className={`flex flex-wrap items-center gap-2 ${compact ? '' : 'md:hidden'}`}><RecordControls programme={onNow} now={pic.now} /></span>}
+      </> : <p className="text-sm text-neutral-300">{pic.channel ? name(pic.channel) : 'This channel'} has no listings now. It still plays.</p>}
+      {compact && <QualitySelect pic={pic} actual={actual} className="self-start" />}
+      <div className="mt-1.5 flex flex-col gap-2.5 border-t border-line-2 pt-4">
+        <p className="text-[14.5px] leading-relaxed">{session ? livePlaybackWords({ mode, modeReason, automatic: session.automatic, actualQuality: session.actualQuality, quality: session.quality, height: pic.video.height }) : 'Tuning the channel.'}</p>
+        {session && <details className="tech bg-surface-2">
+          <summary className="!min-h-11">Stream details</summary>
+          <div className="tech-body">
+            <dl className="dl">
+              {liveModeWords(mode) && <><dt>Mode</dt><dd>{liveModeWords(mode)}</dd></>}
+              <dt>Quality</dt><dd>{pic.quality === 'auto' ? `Automatic${actual ? `, now ${actual}` : ''}` : `Up to ${pic.quality}p`}</dd>
+              {!!session.renditionBitrate && <><dt>Bitrate</dt><dd>{(session.renditionBitrate / 1e6).toFixed(1)} Mb/s</dd></>}
+              {pic.playing && <><dt>Buffer</dt><dd>{Math.round(pic.video.bufferedSeconds)} s ahead</dd></>}
+            </dl>
+          </div>
+        </details>}
+        {!!pic.pauseLimitSeconds && <p className="text-[13px] text-neutral-400">The tuner is released {duration(pic.pauseLimitSeconds * 1000)} after you pause.</p>}
+      </div>
+    </ReadArea>
   </>
 }
 
@@ -503,7 +511,7 @@ export function PinnedRows({ pic }: { pic: Picture }) {
       </div>
       <Link to="/live-tv/recordings" className="text-[13.5px] text-neutral-300 hover:text-accent">Recordings</Link>
     </div>
-    {info && <div role="dialog" aria-modal="true" aria-label="About this programme" className="fixed inset-0 z-[60] flex flex-col gap-3.5 overflow-y-auto bg-surface px-4 pb-6 pt-5"><InfoPanel pic={pic} onClose={() => setInfo(false)} compact /></div>}
+    {info && <div role="dialog" aria-modal="true" aria-label="About this programme" className="fixed inset-0 z-[60] flex flex-col bg-surface"><InfoPanel pic={pic} onClose={() => setInfo(false)} compact /></div>}
   </>
 }
 

@@ -52,6 +52,14 @@ the user asks in this conversation; see Authority in the root file.
 - **Logic in `src/lib`**, tested with Vitest; components render. A rule that
   decides something (which quality, which episode, whether a sign-in may
   continue) belongs in a tested function, not inline in JSX.
+- **Panels that hold more than fits** (the player's side sheet, a drawer
+  `Dialog`, About this programme, the guide's programme panel) keep their
+  title and actions in view and scroll the part between them in a
+  `ReadArea` (`src/components/ReadArea.tsx`): an edge fades while there is
+  more past it, and once it runs past its room it is a keyboard stop named
+  by its panel. Don't cut words in a panel to a few lines; `PlayerSheet`
+  takes a `footer` for actions that stay. The rules are
+  `src/lib/readArea.ts`, which the TV app's `ReadArea` shares.
 - **Vitest's module cache** keeps each file it transforms in
   `node_modules/.vitest-cache` (`fsModuleCache`, on by default) and reuses
   it while that file's own text is unchanged. A test that reads other files
