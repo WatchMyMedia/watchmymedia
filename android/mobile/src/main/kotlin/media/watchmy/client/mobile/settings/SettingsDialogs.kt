@@ -1,5 +1,6 @@
 package media.watchmy.client.mobile.settings
 
+import media.watchmy.client.ui.components.fadingScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -159,7 +160,8 @@ internal fun LicencesDialog(onDismiss: () -> Unit) {
         containerColor = WmmColors.Surface2,
         title = { Text("Open-source licences") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Scrolls where the dialog is shorter than the list (a phone held sideways, large text).
+            Column(Modifier.fadingScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 entries.forEach { (name, licence) ->
                     Column {
                         Text(name, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = WmmColors.Text))

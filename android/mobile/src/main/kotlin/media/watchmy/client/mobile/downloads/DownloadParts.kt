@@ -1,5 +1,6 @@
 package media.watchmy.client.mobile.downloads
 
+import media.watchmy.client.ui.components.fadingScroll
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -26,7 +27,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -420,7 +420,7 @@ internal fun DownloadSheet(
     if (tablet) {
         Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Column(
-                Modifier.width(600.dp).clip(RoundedCornerShape(28.dp)).background(Color(0xFF1A1A1D)).verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 24.dp),
+                Modifier.width(600.dp).clip(RoundedCornerShape(28.dp)).background(Color(0xFF1A1A1D)).fadingScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) { body() }
         }

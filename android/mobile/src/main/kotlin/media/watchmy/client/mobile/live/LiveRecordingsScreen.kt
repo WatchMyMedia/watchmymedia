@@ -1,5 +1,6 @@
 package media.watchmy.client.mobile.live
 
+import media.watchmy.client.ui.components.fadingScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -86,7 +87,7 @@ internal fun RecordingClashSheet(clash: LiveRecording, busy: Boolean, onPrefer: 
     val format = rememberLiveClockFormat()
     val choosable = clash.canCancel && clash.reason != "no_tuners"
     ModalBottomSheet(onDismissRequest = onKeep, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = WmmColors.Surface2) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxWidth().fadingScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(clash.clashTitle(format), color = WmmColors.Text, fontWeight = FontWeight.Bold, fontSize = 22.sp, modifier = Modifier.semantics { heading() })
             Text(clash.clashIntro(), color = WmmColors.TextSoft)
             if (clash.yielding.isNotEmpty() && choosable) Text("Which one won’t record", color = WmmColors.TextMuted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -113,7 +114,7 @@ private fun RecordingChoiceSheet(programme: LiveProgramme, busy: Boolean, onReco
     var options by remember { mutableStateOf(RecordingOptions(series = true)) }
     var expanded by rememberSaveable { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = WmmColors.Surface2) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxWidth().fadingScroll(rememberScrollState()).padding(24.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(programme.title, color = WmmColors.Text, fontWeight = FontWeight.Bold, fontSize = 22.sp)
             Text("What would you like to record?", color = WmmColors.TextSoft)
             TonalButton("Just this episode", { onRecord(options.copy(series = false)) }, Modifier.fillMaxWidth(), large = true, enabled = !busy, icon = WmmIcons.Record)

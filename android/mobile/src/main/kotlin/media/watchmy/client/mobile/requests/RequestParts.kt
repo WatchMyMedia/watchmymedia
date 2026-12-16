@@ -1,5 +1,6 @@
 package media.watchmy.client.mobile.requests
 
+import media.watchmy.client.ui.components.fadingScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,7 +19,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -183,7 +183,7 @@ internal fun RequestBottomSheet(onDismiss: () -> Unit, content: @Composable Colu
         dragHandle = { Box(Modifier.padding(top = 10.dp, bottom = 10.dp).size(32.dp, 4.dp).background(Color(0xFF5A5A5F), RoundedCornerShape(2.dp))) },
     ) {
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            Modifier.fillMaxWidth().fadingScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             content = content,
         )

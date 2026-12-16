@@ -1,13 +1,21 @@
 package media.watchmy.client.mobile.player
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import media.watchmy.client.fake.FakeAiRepository
 import media.watchmy.client.fake.FakeAppServices
 import media.watchmy.client.fake.fakeLatencyMs
 import media.watchmy.client.model.AI_SLOW_AFTER_MS
@@ -241,6 +249,55 @@ class PlayerSceneTest {
     /** Where the first text holding [text] starts, down the screen. */
     private fun top(text: String) =
         compose.onAllNodes(hasText(text, substring = true), useUnmergedTree = true).fetchSemanticsNodes().first().boundsInRoot.top
+
+    /** Asks What just happened? and waits for its answer, as long as [FakeAiRepository.sceneLong] makes it. */
+    private fun askLong() {
+        val services = FakeAppServices(ai = AiState.Own)
+        services.ai.sceneLong = true
+        play(services)
+        compose.onNode(hasText("What just happened?") and hasClickAction()).performClick()
+        compose.waitUntil(5_000) { exists("The harbourmaster told Maren", substring = true) }
+    }
+
+    /** The answer's words, where they start and end down the screen, whether in sight or scrolled out of it. */
+    private fun answerText() = compose.onNode(hasText(FakeAiRepository.LONG_ANSWER_END, substring = true), useUnmergedTree = true).fetchSemanticsNode()
+
+    private fun answerTop() = answerText().positionInRoot.y
+
+    private fun answerBottom() = answerText().let { it.positionInRoot.y + it.size.height }
+
+    /** What scrolls the answer's words. */
+    private val answerBody get() = compose.onNode(hasScrollAction() and hasAnyDescendant(hasText(FakeAiRepository.LONG_ANSWER_END, substring = true)))
+
+    /** A long answer scrolls under the finger to its end, and Resume stays in reach the whole way. */
+    private fun readsToTheEnd() {
+        val viewport = answerBody.fetchSemanticsNode().boundsInRoot
+        assertTrue("the words run past their room: ${answerBottom()} > ${viewport.bottom}", answerBottom() > viewport.bottom)
+        compose.onNode(hasText("Resume at", substring = true) and hasClickAction()).assertIsDisplayed()
+        val before = answerTop()
+        answerBody.performTouchInput { swipeUp() }
+        compose.waitForIdle()
+        assertTrue("a swipe moves them", answerTop() < before)
+        answerBody.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        compose.waitForIdle()
+        assertTrue("their end comes into sight: ${answerBottom()} <= ${viewport.bottom}", answerBottom() <= viewport.bottom + 1)
+        compose.onNode(hasText("Resume at", substring = true) and hasClickAction()).assertIsDisplayed()
+    }
+
+    @Test fun `a long answer scrolls to its end, with Resume in reach`() {
+        askLong()
+        readsToTheEnd()
+    }
+
+    @Test @Config(qualifiers = "w800dp-h1280dp-port")
+    fun `on a tablet held upright the answer opens under the picture, and a long one scrolls`() {
+        askLong()
+        val picture = 800f * 9 / 16 * compose.density.density
+        val resume = compose.onNode(hasText("Resume at", substring = true) and hasClickAction()).fetchSemanticsNode().boundsInRoot
+        assertTrue("under the picture: ${answerBody.fetchSemanticsNode().boundsInRoot.top} >= $picture", answerBody.fetchSemanticsNode().boundsInRoot.top >= picture)
+        assertTrue("Resume too: ${resume.top}", resume.top >= picture)
+        readsToTheEnd()
+    }
 
     @Test fun `without AI there are no questions and no icon`() {
         play(FakeAppServices())
