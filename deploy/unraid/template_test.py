@@ -64,7 +64,9 @@ class TemplateTest(unittest.TestCase):
         self.assertIsNone(self.root.find("ExtraParams"), "--runtime=nvidia in ExtraParams fails on hosts without the plugin")
 
     def test_image_and_links(self):
-        self.assertEqual(self.text("Repository"), "ghcr.io/watchmymedia/watchmymedia:latest")
+        # cr.watchmy.media passes the registry API on to GHCR and counts
+        # downloads; the image itself is ghcr.io/watchmymedia/watchmymedia.
+        self.assertEqual(self.text("Repository"), "cr.watchmy.media/watchmymedia/watchmymedia:latest")
         self.assertTrue(self.text("TemplateURL").endswith("/templates/watchmymedia.xml"))
         self.assertTrue(self.text("Icon").endswith("/images/watchmymedia.png"))
         for name in ("Support", "Project", "ReadMe", "Registry", "TemplateURL", "Icon"):
