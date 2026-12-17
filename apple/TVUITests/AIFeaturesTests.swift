@@ -342,6 +342,162 @@ final class AIFeaturesTests: XCTestCase {
         XCTAssertTrue(happened.waitForFocus(timeout: 5), "Up opens on the question asked last: \(app.focusedButton.label)")
     }
 
+    // MARK: Long answers and recaps
+
+    /// The part of `element` that shows in `body`'s frame: all of it, within a point.
+    @MainActor
+    private func shows(_ element: XCUIElement, in body: XCUIElement) -> Bool {
+        guard let seen = element.lookedAt?.frame, let shown = body.lookedAt?.frame else { return false }
+        return seen.minY >= shown.minY - 1 && seen.maxY <= shown.maxY + 1
+    }
+
+    /// Down in a long text until `end` shows: each press moves the text with
+    /// focus staying in it. Returns the presses it took, nil if it never showed.
+    @MainActor
+    private func readDown(_ body: XCUIElement, to end: XCUIElement, max: Int = 12) -> Int? {
+        for presses in 0...max {
+            if eventually(timeout: 1.5, { shows(end, in: body) }) { return presses }
+            remote.press(.down)
+            guard eventually(timeout: 1, { body.lookedAt?.hasFocus == true }) else { return nil }
+        }
+        return nil
+    }
+
+    /// Asks a question with "long" in it from Ask something else…: the fakes
+    /// answer it with more than the panel holds. Returns once the answer is
+    /// in, Resume has focus and the hint shows (Resume has focus while the
+    /// answer is awaited too).
+    @MainActor
+    private func askForALongAnswer(_ app: XCUIApplication) {
+        remote.press(.up)
+        XCTAssertTrue(app.buttons["scene-question-who"].waitForFocus(timeout: 5))
+        for _ in 0..<3 { app.press(.right, thenWaitForFocusToMove: 3) }
+        XCTAssertTrue(app.buttons["scene-question-own"].waitForFocus(timeout: 5), app.focusedButton.label)
+        remote.press(.select)
+        XCTAssertTrue(app.keyboards.firstMatch.waitUntilExists(timeout: 10))
+        for character in "long" { app.typeText(String(character)) }
+        app.typeText("\n")
+        XCTAssertTrue(app.buttons["scene-resume"].waitForFocus(timeout: 10), "the answer opens on Resume")
+        XCTAssertTrue(any(app, "scene-answer-body-hint").waitUntilExists(timeout: 10), "an answer past the panel says how to read on")
+    }
+
+    /// An answer longer than the panel: Resume keeps focus with the hint
+    /// over it; Up moves focus into the text, Down moves the text with
+    /// focus staying until its end shows, and Down there goes back to
+    /// Resume; the next question, Up and Down find their way back to it too.
+    @MainActor
+    func testALongAnswerIsReadWithUpAndDownAndResumeStaysInView() {
+        let app = watching()
+        askForALongAnswer(app)
+        let resume = app.buttons["scene-resume"]
+        let body = any(app, "scene-answer-body")
+        let hint = any(app, "scene-answer-body-hint")
+        XCTAssertEqual(hint.label, "Swipe up to read more")
+        let end = any(app, "scene-made-by")
+        XCTAssertTrue(end.exists)
+        XCTAssertFalse(shows(end, in: body), "its end is out of sight")
+        XCTAssertTrue(resume.isHittable && resume.frame.minY >= body.frame.maxY, "Resume stays in view, under the text")
+        let opened = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        opened.name = "tv-long-answer"; opened.lifetime = .keepAlways; add(opened)
+
+        remote.press(.up)
+        XCTAssertTrue(body.waitForFocus(timeout: 5), "Up moves focus into the text: \(app.focusedButton.label)")
+        let reading = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        reading.name = "tv-long-answer-reading"; reading.lifetime = .keepAlways; add(reading)
+        XCTAssertTrue(hint.waitUntilGone(timeout: 5), "the hint goes while it is read")
+        let presses = readDown(body, to: end)
+        XCTAssertNotNil(presses, "Down reaches the end with focus in the text")
+        XCTAssertGreaterThan(presses ?? 0, 1, "a few lines at a time")
+        XCTAssertTrue(resume.isHittable, "Resume still in view")
+        remote.press(.down)
+        XCTAssertTrue(resume.waitForFocus(timeout: 5), "Down at the end goes back to Resume: \(app.focusedButton.label)")
+        XCTAssertTrue(hint.waitUntilExists(timeout: 5), "and the hint is back")
+
+        // From the next question, Up and Down at the end come back to it.
+        app.press(.right, thenWaitForFocusToMove: 3)
+        let next = app.focusedButton
+        let nextLabel = next.label
+        XCTAssertTrue(nextLabel.hasSuffix("?"), "the next question: \(nextLabel)")
+        remote.press(.up)
+        XCTAssertTrue(body.waitForFocus(timeout: 5), "Up from the next question reaches the text too")
+        remote.press(.down)
+        XCTAssertTrue(app.waitForFocusedButton(timeout: 5) { $0 == nextLabel }, "Down at the end comes back to it: \(app.focusedButton.label)")
+        remote.press(.menu)
+        XCTAssertTrue(any(app, "scene-answer").waitUntilGone(timeout: 5), "Menu closes the answer")
+    }
+
+    /// Up at the top of a long answer stays in it; Menu there closes the answer as it does from Resume.
+    @MainActor
+    func testUpAtTheTopOfALongAnswerStaysAndMenuClosesIt() {
+        let app = watching()
+        askForALongAnswer(app)
+        let body = any(app, "scene-answer-body")
+        remote.press(.up)
+        XCTAssertTrue(body.waitForFocus(timeout: 5))
+        let top = any(app, "scene-answer-question")
+        XCTAssertTrue(shows(top, in: body), "it opens at its top")
+        remote.press(.up)
+        XCTAssertFalse(eventually(timeout: 1.5) { body.lookedAt?.hasFocus != true }, "Up at the top stays: \(app.focusedButton.label)")
+        remote.press(.down)
+        XCTAssertTrue(eventually(timeout: 2) { !shows(top, in: body) }, "Down moves the text")
+        remote.press(.up)
+        XCTAssertTrue(eventually(timeout: 2) { shows(top, in: body) }, "and Up moves it back")
+        XCTAssertTrue(body.lookedAt?.hasFocus == true)
+        remote.press(.menu)
+        XCTAssertTrue(any(app, "scene-answer").waitUntilGone(timeout: 5), "Menu closes the answer")
+        XCTAssertTrue(app.buttons["scene-question-own"].waitForFocus(timeout: 5), "the questions come back on the one asked")
+    }
+
+    /// A short answer has no hint and nothing to move into.
+    @MainActor
+    func testAnAnswerThatFitsHasNoHintAndUpStaysOnResume() {
+        let app = watching()
+        remote.press(.up)
+        XCTAssertTrue(app.buttons["scene-question-who"].waitForFocus(timeout: 5))
+        app.press(.right, thenWaitForFocusToMove: 3)
+        remote.press(.select)
+        let resume = app.buttons["scene-resume"]
+        XCTAssertTrue(resume.waitForFocus(timeout: 10))
+        XCTAssertTrue(any(app, "scene-answer-text").waitUntilExists(timeout: 5))
+        XCTAssertFalse(any(app, "scene-answer-body-hint").exists, "no hint when it fits")
+        XCTAssertFalse(any(app, "scene-answer-body").exists, "and no focus stop")
+        remote.press(.up)
+        XCTAssertFalse(eventually(timeout: 1.5) { resume.lookedAt?.hasFocus != true }, "Up stays on Resume: \(app.focusedButton.label)")
+    }
+
+    /// A recap longer than the screen: the heading stays, Resume and Close
+    /// stay in view with the hint over them, and the story is read with Up
+    /// and Down; Down at its end goes back to the button it came from.
+    @MainActor
+    func testALongRecapIsReadWithUpAndDownAndItsButtonsStay() {
+        let app = launch(["-fakesAI", "own", "-fakesRecapLong", "-open", "watchmymedia://shows/100"])
+        let recap = app.buttons["recap-button"]
+        XCTAssertTrue(recap.waitUntilExists(timeout: 20))
+        XCTAssertTrue(move(.right, to: recap, in: app), app.focusedButton.label)
+        remote.press(.select)
+        let resume = app.buttons["recap-resume"]
+        let close = app.buttons["recap-close"]
+        XCTAssertTrue(resume.waitForFocus(timeout: 10), "focus opens on Resume")
+        XCTAssertTrue(resume.isHittable && close.isHittable, "the buttons stay on screen")
+        XCTAssertTrue(any(app, "recap-heading").isHittable, "and so does the heading")
+        let body = any(app, "recap-body")
+        let hint = any(app, "recap-body-hint")
+        XCTAssertTrue(hint.waitUntilExists(timeout: 5), "the hint says how to read on")
+        let end = any(app, "recap-made-by")
+        XCTAssertFalse(shows(end, in: body), "the end is out of sight")
+        app.press(.right, thenWaitForFocusToMove: 3)
+        XCTAssertTrue(close.waitForFocus(timeout: 5))
+        remote.press(.up)
+        XCTAssertTrue(body.waitForFocus(timeout: 5), "Up moves focus into the story")
+        XCTAssertNotNil(readDown(body, to: end), "Down reaches its end")
+        XCTAssertTrue(close.isHittable)
+        remote.press(.down)
+        XCTAssertTrue(close.waitForFocus(timeout: 5), "Down at the end goes back to Close: \(app.focusedButton.label)")
+        remote.press(.menu)
+        XCTAssertTrue(body.waitUntilGone(timeout: 5), "Menu closes it")
+        XCTAssertTrue(recap.waitForFocus(timeout: 5))
+    }
+
     @MainActor
     func testWithoutQuestionsUpIsTheSystems() {
         let app = launch(["-fakesAI", "off", "-open", "watchmymedia://play/9101"])

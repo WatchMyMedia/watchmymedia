@@ -589,7 +589,9 @@ extension View {
 }
 
 /// File details: how the file plays, in a sentence, then each version's
-/// picture, sound, what it plays as here, subtitles and file. Done goes back to More.
+/// picture, sound, what it plays as here, subtitles and file, every value
+/// whole. Details longer than the panel scroll above Done, which stays
+/// (`TVReadingBody`). Done goes back to More.
 struct FileDetails: View {
     let sentence: String
     let facts: [FileFacts]
@@ -599,21 +601,22 @@ struct FileDetails: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("File details").font(.tv(.headline)).foregroundStyle(Palette.text).accessibilityAddTraits(.isHeader)
-            Text(sentence).font(.tv(.body)).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
-            ForEach(facts, id: \.self) { version in
-                TVGroupLabel(version.heading)
-                Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 8) {
-                    ForEach(version.rows, id: \.self) { row in
-                        GridRow {
-                            Text(row.label).foregroundStyle(Palette.muted).frame(width: 140, alignment: .leading)
-                            Text(row.value).foregroundStyle(Palette.text).lineLimit(2)
+            TVReadingBody(id: "title-files-body", label: sentence) {
+                Text(sentence).font(.tv(.body)).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+                ForEach(facts, id: \.self) { version in
+                    TVGroupLabel(version.heading)
+                    Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 8) {
+                        ForEach(version.rows, id: \.self) { row in
+                            GridRow(alignment: .firstTextBaseline) {
+                                Text(row.label).foregroundStyle(Palette.muted).frame(width: 140, alignment: .leading)
+                                Text(row.value).foregroundStyle(Palette.text).fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                     }
+                    .font(.tv(.caption1))
+                    .accessibilityElement(children: .combine)
                 }
-                .font(.tv(.caption1))
-                .accessibilityElement(children: .combine)
             }
-            Spacer(minLength: 0)
             Button(action: done) { Text("Done").frame(maxWidth: .infinity) }
                 .buttonStyle(TVListRowStyle())
                 .focused($doneFocused)

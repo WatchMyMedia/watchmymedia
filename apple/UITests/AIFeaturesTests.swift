@@ -281,6 +281,48 @@ final class AIFeaturesTests: XCTestCase {
         XCTAssertFalse(field.exists, "the field went with the question")
     }
 
+    /// An answer longer than the sheet scrolls above Resume: its last line
+    /// is reached with a swipe, Resume stays on screen all along, and the
+    /// swipe moves the answer rather than putting it away.
+    @MainActor
+    func testALongAnswerScrollsToItsLastLineWithResumeInView() {
+        let app = launch(["-fakesAI", "own", "-open", "watchmymedia://play/9101", "-playerKeepControls"])
+        askFromTheMenu("Ask something else…", in: app)
+        let field = app.textFields["scene-question-field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        type("Tell me the long version\n", into: field)
+        let text = any(app, "scene-answer-text")
+        let resume = app.buttons["scene-resume"]
+        XCTAssertTrue(text.waitForExistence(timeout: 10), "the answer")
+        XCTAssertTrue(resume.isHittable, "Resume is on screen")
+        let body = any(app, "scene-answer-body")
+        XCTAssertTrue(body.exists)
+        // What scrolls: its end is where the answer's last line and the room under it end
+        // (the answer's own frame runs a little past its last line).
+        let scrolled = body.children(matching: .other).firstMatch
+        XCTAssertGreaterThan(scrolled.frame.maxY, body.frame.maxY + 100, "its end is out of sight, under Resume")
+        XCTAssertLessThanOrEqual(body.frame.maxY, resume.frame.minY + 1, "the text scrolls above Resume")
+        let top = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        top.name = "long-answer-top"; top.lifetime = .keepAlways; add(top)
+        // Each swipe's scroll runs on after the finger lifts: read where it stopped.
+        let atEnd = { scrolled.frame.maxY <= body.frame.maxY + 1 }
+        for _ in 0..<8 where !eventually(timeout: 2, atEnd) {
+            body.swipeUp()
+        }
+        XCTAssertTrue(eventually(timeout: 3, atEnd), "a swipe reaches its last line: \(scrolled.frame.maxY) under \(body.frame.maxY)")
+        XCTAssertLessThan(text.frame.minY, body.frame.minY, "the answer's start scrolled up out of sight")
+        XCTAssertTrue(any(app, "scene-answer").exists, "the swipes moved the answer, not put it away")
+        XCTAssertTrue(resume.isHittable, "Resume still on screen")
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "long-answer-end"; shot.lifetime = .keepAlways; add(shot)
+        // The sheet's own swipe down puts it away; in the text a swipe down scrolls it back.
+        body.swipeDown()
+        XCTAssertFalse(any(app, "scene-answer").waitForNonExistence(timeout: 2), "a swipe down in the text keeps the answer")
+        XCTAssertTrue(eventually(timeout: 3) { scrolled.frame.maxY > body.frame.maxY + 50 }, "and scrolls it back")
+        resume.tap()
+        XCTAssertTrue(any(app, "scene-answer").waitForNonExistence(timeout: 5))
+    }
+
     @MainActor
     func testAWaitSaysWhatItReadsThenThatTheModelIsStillWorking() {
         // Held 20 s, so a slow machine still sees the wait between eight seconds and the answer.

@@ -136,7 +136,9 @@ struct StillWatchingPrompt: View {
 /// saying why in a sentence and opening with focus on the thing to try.
 /// Can't play offers Try again, the quality below as a button (Play at
 /// 1080p) and Back; for an admin, Details shows the server's own words,
-/// which nobody else sees. Stopped gives the admin's message and Back.
+/// which nobody else sees, above the buttons. Stopped gives the admin's
+/// message and Back. Words longer than the screen scroll, with the
+/// buttons staying (`TVReadingBody`).
 struct PlayerEndState: View {
     enum Kind {
         case stopped(message: String, line: String, note: String?)
@@ -159,21 +161,27 @@ struct PlayerEndState: View {
                 switch kind {
                 case .stopped(let message, let line, let note):
                     heading("Playback stopped")
-                    Text(line).font(.tv(.body)).foregroundStyle(Palette.textSecondary)
-                    Text("“\(message)”").font(.tv(.headline)).foregroundStyle(Palette.text).fixedSize(horizontal: false, vertical: true)
+                    TVReadingBody(id: "player-end-body", label: message, fills: false, spacing: 24) {
+                        Text(line).font(.tv(.body)).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+                        Text("“\(message)”").font(.tv(.headline)).foregroundStyle(Palette.text).fixedSize(horizontal: false, vertical: true)
+                    }
                     buttons
                     if let note { Text(note).font(.tv(.caption1)).foregroundStyle(Palette.muted) }
                 case .failed(let words, _, let details):
                     heading(words.title)
-                    Text(words.message).font(.tv(.body)).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
-                    buttons
-                    if showsDetails, let details {
-                        Text(details)
-                            .font(.tv(.caption2))
-                            .foregroundStyle(Palette.muted)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("player-failure-details")
+                    // The server's own words under why, once Details is chosen, scrolling above the buttons when long.
+                    TVReadingBody(id: "player-end-body", label: showsDetails ? [words.message, details].compactMap { $0 }.joined(separator: " ") : words.message,
+                                  fills: false, spacing: 24, actions: $focus) {
+                        Text(words.message).font(.tv(.body)).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+                        if showsDetails, let details {
+                            Text(details)
+                                .font(.tv(.caption2))
+                                .foregroundStyle(Palette.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("player-failure-details")
+                        }
                     }
+                    buttons
                 }
             }
         }
