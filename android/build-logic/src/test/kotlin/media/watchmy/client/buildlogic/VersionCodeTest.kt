@@ -37,15 +37,30 @@ class VersionCodeTest {
 
     @Test fun `the largest version stays inside Play's limit`() {
         assertEquals(999_949_999, versionCodeOf("99.99.499"))
-        assertEquals(999_999_999, tvVersionCodeOf("99.99.499"))
+        assertEquals(1_999_949_999, tvVersionCodeOf("99.99.499"))
         assertTrue(tvVersionCodeOf("99.99.499") <= MAX_PLAY_VERSION_CODE)
         assertEquals(1, versionCodeOf("0.0.0-alpha.1"))
         assertEquals(0, versionCodeOf("0.0.0-alpha"))
     }
 
     @Test fun `the TV bundle's code is the app's plus the offset`() {
-        assertEquals(21_050_199, tvVersionCodeOf("2.10.1"))
-        assertEquals(10_250_361, tvVersionCodeOf("1.2.3-rc.1"))
+        assertEquals(1_020_900_199, tvVersionCodeOf("2.9.1"))
+        assertEquals(1_030_200_099, tvVersionCodeOf("3.2.0"))
+        assertEquals(1_010_200_361, tvVersionCodeOf("1.2.3-rc.1"))
+    }
+
+    @Test fun `every later TV bundle updates the TVs that installed the first one`() {
+        // The first, 2.9.1's, is on Android TVs from Play at 1020900199, and a TV never updates
+        // to a lower code than the one it has.
+        listOf("2.9.2", "2.10.0", "3.2.0", "3.2.1", "3.3.0-alpha", "4.0.0").forEach { version ->
+            assertTrue(version, tvVersionCodeOf(version) > 1_020_900_199)
+        }
+    }
+
+    @Test fun `a TV code rises from one release to the next by what the phone's does`() {
+        listOf("3.2.0" to "3.2.1", "3.2.1" to "3.3.0", "3.9.0" to "4.0.0-rc.1").forEach { (from, to) ->
+            assertEquals("$from to $to", versionCodeOf(to) - versionCodeOf(from), tvVersionCodeOf(to) - tvVersionCodeOf(from))
+        }
     }
 
     @Test fun `TV codes keep the tags' order and sit above their own release's phone code`() {
@@ -55,14 +70,9 @@ class VersionCodeTest {
         tags.forEach { assertTrue(it, tvVersionCodeOf(it) > versionCodeOf(it)) }
     }
 
-    @Test fun `a TV code never equals a phone code`() {
-        // Each minor's codes split in two: the phone's below 50,000, the TV's from 50,000.
-        val edges = listOf("0.0.0-alpha", "1.2.3-rc.1", "2.10.0", "2.10.499-rc.29", "2.10.499", "99.99.499")
-        edges.forEach { version ->
-            assertTrue(version, versionCodeOf(version) % 100_000 < TV_VERSION_CODE_OFFSET)
-            assertTrue(version, tvVersionCodeOf(version) % 100_000 >= TV_VERSION_CODE_OFFSET)
-        }
-        assertTrue(tvVersionCodeOf("2.10.499") < versionCodeOf("2.11.0-alpha"))
+    @Test fun `every TV code is above every phone code`() {
+        assertTrue(versionCodeOf("99.99.499") < TV_VERSION_CODE_OFFSET)
+        assertTrue(tvVersionCodeOf("0.0.0-alpha") > versionCodeOf("99.99.499"))
     }
 
     @Test fun `out of range parts are refused`() {

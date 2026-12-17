@@ -153,7 +153,9 @@ that track takes only a bundle that requires leanback. So each tag also builds
 `WatchMyMedia-<version>-android-tv.aab` with `-PtvOnly=true`: the same app with leanback
 required, which no phone can install, and a version code 1,000,000,000 above the phone
 bundle's (`tvVersionCodeOf` in `android/build-logic`), since Play wants a code of its own for
-every bundle. The job checks that it requires leanback and keeps it as the
+every bundle. It can't be lower: Android TVs have 2.9.1's TV bundle, 1020900199, and a TV
+never updates to a lower code, so Play refuses a TV release whose code is below it. The job
+checks that it requires leanback and keeps it as the
 `android-tv-bundle` artifact; nothing uploads it. In Play Console, choose Android TV only on
 the Production page, create a release and upload it there.
 

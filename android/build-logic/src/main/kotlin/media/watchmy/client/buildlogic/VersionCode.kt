@@ -4,23 +4,25 @@ package media.watchmy.client.buildlogic
 internal const val MAX_PLAY_VERSION_CODE = 2_100_000_000
 
 /**
- * What the Android TV bundle's version code adds to the app's (see [tvVersionCodeOf]). Patches
- * stop at 499, so the last five digits of every code [versionCodeOf] gives stay below it, and
- * a TV code, whose last five digits are 50,000 or more, never equals another bundle's.
+ * What the Android TV bundle's version code adds to the app's (see [tvVersionCodeOf]), above
+ * every code [versionCodeOf] gives, which stay below 1,000,000,000.
  *
- * It was 1,000,000,000 for 2.9.1's and 2.10.0's TV bundles. Play called the first
- * "significantly higher than your previous version code" and, on the second, warned that the
- * app would run out of codes. Once a TV installs a code, no lower one can update it.
+ * Android TVs installed 2.9.1's TV bundle, 1020900199, from Play, and a TV never updates to a
+ * lower code than the one it has, so every later TV code has to be above it. From 2.10.1 to
+ * 3.2.0 the offset was 50,000 (3.2.0's TV code was 30250099), and Play refused that bundle
+ * because no TV on 2.9.1 could have updated to it. The offset is a step taken once: from one
+ * release to the next a TV code rises by what the phone's does, and the largest a tag gives,
+ * 99.99.499's, is 1,999,949,999, inside Play's limit.
  */
-internal const val TV_VERSION_CODE_OFFSET = 50_000
+internal const val TV_VERSION_CODE_OFFSET = 1_000_000_000
 
 /**
  * The version code for major.minor.patch[-pre], in an order that matches the
  * tags': major × 10⁷ + minor × 10⁵ + patch × 100 + a last pair that puts the
  * pre-releases before their release (alpha.N is N, beta.N 30 + N, rc.N
  * 60 + N, the release 99). So 1.2.3-rc.1 is 10200361 and 1.2.3 is 10200399.
- * Majors go up to 99, which keeps every code inside Play's limit, and patches up
- * to 499, which leaves the rest of each minor's codes to the TV bundle.
+ * Majors go up to 99 and patches to 499, as the tags do (`apple/scripts/version.sh`),
+ * which keeps every code, a TV bundle's too, inside Play's limit.
  * The app's build file calls it with the release tag (`-PappVersion`);
  * `VersionCodeTest` pins the order and the bounds.
  */
@@ -43,9 +45,9 @@ fun versionCodeOf(version: String): Int {
 
 /**
  * The version code of the bundle for Google Play's Android TV track (`-PtvOnly=true`): the
- * app's code plus [TV_VERSION_CODE_OFFSET], so 2.10.1's is 21050199. TV codes keep the tags'
- * order, and each is above its own release's phone code, so a TV that last got a release from
- * the phone track updates to that release's TV bundle. Play wants a code no other bundle of
- * the app has ever had, and the TV track's bundle is a build of its own.
+ * app's code plus [TV_VERSION_CODE_OFFSET], so 3.2.0's is 1030200099. TV codes keep the tags'
+ * order, and each is above every phone code, so a TV that last got a release from the phone
+ * track updates to any later TV bundle. Play wants a code no other bundle of the app has ever
+ * had, and the TV track's bundle is a build of its own.
  */
 fun tvVersionCodeOf(version: String): Int = TV_VERSION_CODE_OFFSET + versionCodeOf(version)

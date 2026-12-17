@@ -1304,9 +1304,10 @@ release tag into the app's version code, `tvVersionCodeOf`, the code of the
 bundle for Play's Android TV track (`-PtvOnly=true`, which also makes the
 manifest require leanback), and their tests (`VersionCodeTest`): the order
 across alpha, beta, rc and the release, the bounds Play sets, and TV codes
-that never equal a phone code. A TV code is the phone's plus 50,000 (2.10.1's
-is 21050199), which patches up to 499 leave free. 2.9.1's and 2.10.0's TV
-bundles added 1,000,000,000, which Play flagged as too large a jump.
+above every phone code. A TV code is the phone's plus 1,000,000,000 (3.2.0's
+is 1030200099). It can't be lower: TVs have 2.9.1's TV bundle, 1020900199,
+from Play, and a TV never updates to a lower code. From 2.10.1 to 3.2.0 the
+TV code was the phone's plus 50,000, and Play refused 3.2.0's for that reason.
 The root project's `testDebugUnitTest` runs them, so `./gradlew
 testDebugUnitTest` covers build-logic as well as the modules.
 
