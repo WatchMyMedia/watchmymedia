@@ -5,6 +5,91 @@ What each release changes, newest first, written for the people who run WatchMyM
 workflow puts the section on the GitHub release. A pre-release such as
 `v0.4.0-rc.1` uses the section of the release it leads to.
 
+## 3.2.2
+
+Long text in a panel can now be read to its end in every app. An answer to a question about a
+scene, a show's story so far, a file's details or a programme's description that ran longer
+than its panel was cut off, and on the TVs nothing could move it. Now a panel's title and
+buttons stay where they are, the words between them scroll, and an edge fades while there is
+more past it. On a TV, ▲ from the buttons moves into the words, ▲ and ▼ move them, and ▼ at
+their end goes back to the button you came from. This release changes the web app the server
+serves and the Android, iPhone and iPad, Apple TV and Samsung and LG apps; the Cast receiver has
+no changes. Nothing in it has run on a real TV, phone or tablet yet; "What was tested", at the
+end, says what has run where.
+
+- This release doesn't change the server's database, so going back to 3.2.1 needs no backup.
+- The server stays at API level 46. Every change is in the apps, so they work the same with any
+  server.
+
+**Long text in panels**
+
+- In every app, the part of a panel between its title and its buttons now scrolls on its own,
+  so a long answer never pushes Resume, Close or Done off the screen. While there is more below
+  or above, that edge fades. Text inside these panels is no longer cut after a few lines.
+- On the TVs, words that run past their panel become a stop of their own. "▲ Read more" (on
+  Apple TV, "Swipe up to read more") shows above the buttons while there is more. ▲ moves into
+  the words, drawn as focused; ▲ and ▼ then move them about two thirds of a screen at a time,
+  so a few lines stay in sight; ▼ at the end goes back to the button you came from. Words that
+  fit take no focus and show no hint.
+- The web app: the player's side panel keeps its title at the top and Resume, the other
+  questions and the question field at the foot while the answer scrolls; the still from the
+  scene at the top of an answer no longer shrinks to make room. At phone width the "Made by AI" line ends the answer
+  rather than sitting in the foot, so about six lines of the answer show, not three. A panel
+  whose words run past it can be scrolled with the keyboard. The Live TV guide's programme
+  panel shows the whole description (it stopped at five lines), and About this programme keeps
+  its title while the rest scrolls.
+- The Samsung and LG app: every side panel and dialog scrolls this way, among them the answer,
+  the story so far (which could not be moved at all), File details (which ran off the screen
+  with several versions), Stream details, Settings' information panels, the start screen's
+  problem details and Manage servers. The Live TV programme panel shows the whole description
+  (it stopped at two lines). On LG, one notch of the Magic Remote's wheel moves the words once;
+  in an answer it moved them twice.
+- Android TV: ▲ from Resume reached an answer's words only when they ran a little long, and the
+  story so far could not be moved at all; both now read to the end. Playback info, File details
+  (whose facts after the last version could not be reached), the Live TV programme panel (its
+  description stopped at three lines), a recording clash, Diagnostics, Privacy policy, Licences
+  and Change password read the same way.
+- Android phones and tablets: the answer, and the programme, request, recording, download and
+  Diagnostics sheets, fade at an edge with more past it; before, nothing showed there was more.
+  The open-source licences now scroll. On a tablet held upright, the answer opens in the room
+  under the picture rather than inside the picture's height.
+- Apple TV: an answer's words were one focus stop, so the rest of a long one, and how it was
+  made, could not be reached; a long story so far ran off the top and bottom of the screen with
+  its buttons. Both now read to the end. A typed question sits at the top of the words it
+  scrolls with, so a long one is no longer cut. File details shows each value whole and keeps
+  Done on the screen, the Live TV programme sheet shows the whole description (it stopped at two
+  lines), and a failed play's details scroll.
+- iPhone and iPad: the answer and the Live TV programme, reminder, player options and request
+  sheets fade at an edge with more past them. The request sheet shows the whole overview (it
+  stopped at three lines). A swipe down inside a long answer scrolls it rather than closing it.
+
+**Versions**
+
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app and the
+  Windows app are 3.2.2, for the web app they serve. The Mac and Windows apps of 3.2.0 and 3.2.1
+  offer the update under Check for updates.
+- The Android app (phone, tablet and Android TV), the iPhone and iPad app, the Apple TV app and
+  the Samsung and LG TV app are 3.2.2. The Cast receiver has no changes.
+- Android TV's bundle for Google Play is numbered above 2.9.1's again: 3.2.2's is 1030200299.
+  TVs that installed 2.9.1 (1020900199) never update to a lower number, so 3.2.0's TV bundle,
+  numbered 30250099, was refused.
+- What was tested. Each app's panels were tested with long stand-in answers and stories: the
+  arithmetic shared by each app's panels (when words run past their room, which edges fade,
+  where ▲ and ▼ take them, when focus leaves) by unit tests; on the TVs, tests that press ▲ and
+  ▼ through a long answer and a long story so far and back to the buttons, and check that words
+  that fit take no focus; on a phone and on an upright Android tablet, and on an iPhone, tests
+  that swipe to the end of a long answer with Resume still on the screen. A long answer was
+  looked at on an Android TV emulator, in the Apple TV and iPhone simulators, in the Samsung
+  app in a browser, and in the web app at desktop and phone width, with the Live TV guide
+  panel. The web, Samsung and LG and Android test suites passed in full, and the Apple apps'
+  unit tests and their AI and related interface tests. Not tried yet: a real TV, Apple TV, phone or tablet;
+  swipes on the Siri Remote's touch surface, which the Apple TV tests can't make (they click);
+  LG's wheel and pointer outside unit tests; iPad; VoiceOver and TalkBack on the new stops; and
+  some panels with long text on a TV (Android TV's programme, Diagnostics, Privacy, Licences and
+  Change password; Samsung and LG's Stream details, Settings panels and problem details; Apple
+  TV's programme sheet, File details and failed-play details), which were tested short, through
+  the same shared piece.
+
 ## 3.2.1
 
 Plays whose picture the server sends as it is take far less of its memory: for H.264 and HEVC
