@@ -187,7 +187,9 @@ struct SceneQuestionRow: View {
 ///
 /// On iPhone it rises from the bottom, the picture beside the answer where
 /// there is room (in landscape) and above it otherwise; on iPad it opens at
-/// the side, with what made it and Resume at the foot.
+/// the side, with what made it and Resume at the foot. An answer longer
+/// than the room scrolls above Resume, which stays, its edges fading where
+/// there is more (`readingFade`).
 struct SceneAnswerPanel: View {
     let model: SceneQuestionsModel
     let shown: SceneQuestionsModel.Shown
@@ -264,6 +266,8 @@ struct SceneAnswerPanel: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollBounceBehavior(.basedOnSize)
+            .readingFade()
+            .accessibilityIdentifier("scene-answer-body")
             footer
         }
         .background(Color(hex: 0x141416).opacity(0.97), in: RoundedRectangle(cornerRadius: side ? 0 : 20))

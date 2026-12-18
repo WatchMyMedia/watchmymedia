@@ -382,7 +382,9 @@ struct TVKicker: View {
 }
 
 /// A panel from the right, 800 pt wide, over a dimmed screen: a title's More,
-/// File details. Menu closes it, as the screen under it says.
+/// File details. Menu closes it, as the screen under it says. Lists of rows
+/// scroll by focus (`PanelRows`); text goes in a `TVReadingBody` between the
+/// heading and the buttons, so a long one scrolls and the buttons stay.
 struct TVSidePanel<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
@@ -406,7 +408,9 @@ struct TVSidePanel<Content: View>: View {
 }
 
 /// A choice in the middle of the screen, 1040 pt wide: a programme's
-/// Record and Remind me, a clash.
+/// Record and Remind me, a clash. As tall as what it holds, inside the
+/// safe area: text that could run longer goes in a `TVReadingBody` that
+/// isn't `fills`, between the heading and the choices.
 struct TVSheet<Content: View>: View {
     var width: CGFloat = 1040
     @ViewBuilder let content: () -> Content

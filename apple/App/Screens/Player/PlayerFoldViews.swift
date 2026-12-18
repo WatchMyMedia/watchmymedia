@@ -41,6 +41,7 @@ struct PlayerSidePanelView: View {
                 ScrollViewReader { proxy in
                     ScrollView { PlayerEpisodeRows(model: model, episodes: episodes, compact: true, dense: true) }
                         .scrollIndicators(.hidden)
+                        .readingFade()
                         .onChange(of: playingEpisode, initial: true) { _, id in
                             if let id { proxy.scrollTo(id, anchor: .center) }
                         }
@@ -55,6 +56,7 @@ struct PlayerSidePanelView: View {
                         }
                     }
                     .scrollIndicators(.hidden)
+                    .readingFade()
                     .onChange(of: tab, initial: true) { _, tab in proxy.scrollTo(tab, anchor: .top) }
                 }
             }
@@ -97,6 +99,7 @@ struct TabletopPlayerControls: View {
             TabletopTabs(tabs: tabs, selected: tab, title: \.title) { panels.choose($0) }
             ScrollView { tabContent(tab) }
                 .scrollIndicators(.hidden)
+                .readingFade()
                 .frame(maxHeight: .infinity, alignment: .top)
         }
         .padding(.top, 16 + safe.top)

@@ -130,15 +130,24 @@ struct TVGuideProgrammeSheet: View {
                     .font(.tv(.title3)).foregroundStyle(Palette.text).lineLimit(2)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("live-sheet-title")
-                if let line = liveSheetLine(programme) {
-                    Text(line).font(.tv(.body)).foregroundStyle(Palette.textSecondary).lineLimit(1)
-                }
-                if let description = programme.description, !description.isEmpty {
-                    Text(description).font(.tv(.body)).foregroundStyle(Palette.textSecondary).lineLimit(2)
-                }
-                if case .marked(let mark)? = actions.recording {
-                    Text("\(Image(systemName: mark.state == .conflict ? "exclamationmark.triangle" : "record.circle")) \(mark.title)")
-                        .font(.tv(.body)).foregroundStyle(mark.state == .conflict ? Palette.warning : Palette.textSecondary)
+                // The rest of what is known of it, whole, scrolling above the rows when it runs long.
+                let line = liveSheetLine(programme)
+                let description = programme.description.flatMap { $0.isEmpty ? nil : $0 }
+                let mark: LiveRecordingMark? = if case .marked(let mark)? = actions.recording { mark } else { nil }
+                if line != nil || description != nil || mark != nil {
+                    TVReadingBody(id: "live-sheet-body", label: description ?? line ?? "", fills: false) {
+                        if let line {
+                            Text(line).font(.tv(.body)).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+                        }
+                        if let description {
+                            Text(description).font(.tv(.body)).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("live-sheet-description")
+                        }
+                        if let mark {
+                            Text("\(Image(systemName: mark.state == .conflict ? "exclamationmark.triangle" : "record.circle")) \(mark.title)")
+                                .font(.tv(.body)).foregroundStyle(mark.state == .conflict ? Palette.warning : Palette.textSecondary)
+                        }
+                    }
                 }
                 VStack(alignment: .leading, spacing: 12) {
                     rows(actions)

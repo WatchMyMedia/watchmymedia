@@ -30,6 +30,11 @@ Chromecast and Google TV.
 You're done when the Docker tab shows WatchMyMedia running and its WebUI opens
 your library.
 
+The image comes from GitHub's container registry. Unraid asks for it, and
+for updates, through cr.watchmy.media, which passes each request on to GitHub
+without your network address and counts downloads and update checks. See
+[the privacy policy](https://watchmy.media/privacy).
+
 ## Settings
 
 The form shows the main settings. Click **Show more settings** for the rest.
@@ -99,7 +104,8 @@ CPU, it says so there, with **Test again**.
   version is out. Back up first (**Settings › Backups › Back up now**): some
   versions, 2.0.0 among them, change the database, and going back to an
   older one afterwards means setting **Repository** to its tag, such as
-  `ghcr.io/watchmymedia/watchmymedia:1.8.0`, and restoring that backup.
+  `cr.watchmy.media/watchmymedia/watchmymedia:1.8.0`, and restoring that
+  backup.
 - **Back up**: the server makes a backup every night, in the `backups` folder
   inside appdata. **Settings › Backups** can make one now and download it.
   Keep a copy somewhere other than this server.
@@ -162,7 +168,9 @@ Two optional changes:
 - **An NVIDIA card isn't used**: check all three NVIDIA settings above, then
   press **Test again** under **Settings › Transcoding**. It should say NVENC.
 - **Check for Updates never shows one**: edit the container. **Repository**
-  must be `ghcr.io/watchmymedia/watchmymedia:latest`.
+  must be `cr.watchmy.media/watchmymedia/watchmymedia:latest`, or
+  `ghcr.io/watchmymedia/watchmymedia:latest` on a server that installed
+  WatchMyMedia before December 2026. Both give the same image.
 
 These steps haven't yet been followed end to end on an Unraid server. If
 something here doesn't match what you see, please open an issue.

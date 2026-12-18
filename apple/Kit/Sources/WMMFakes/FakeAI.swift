@@ -26,6 +26,8 @@ public final class FakeAIRepository: AIRepository {
     public var tonightState: TonightState
     /// The next recap made stays making until ``finishRecap(showID:)``.
     public var holdsRecap = false
+    /// Recaps run far past a screen, to read on by scrolling.
+    public var longRecaps = false
     /// Questions wait unanswered until ``releaseAnswers()``, as a slow model's do.
     public var holdsAnswers = false
     /// How long a question waits before its answer.
@@ -71,6 +73,7 @@ public final class FakeAIRepository: AIRepository {
         let tonight = value("-fakesTonight").map(TonightState.init(server:)) ?? .on
         let fake = FakeAIRepository(servers: servers, setup: setup, failure: fails, tonight: tonight)
         fake.holdsRecap = arguments.contains("-fakesRecapMaking")
+        fake.longRecaps = arguments.contains("-fakesRecapLong")
         if arguments.contains("-fakesAIWaits") {
             fake.answerDelay = .seconds(value("-fakesAIWaits").flatMap(Int.init) ?? 12)
         }
@@ -332,7 +335,7 @@ public final class FakeAIRepository: AIRepository {
         let upTo = place(showID)
         let recap = ShowRecap(
             state: .ready,
-            story: "The harbour has been closed since the storm, and the town blames the pilots. Maren Voss, back from the mainland, finds the channel markers were moved before the storm, not by it. Her brother Tobias keeps the boatyard going on borrowed money and won’t say from whom. The harbourmaster’s ledger goes missing the night Maren asks to see it, and the only witness, an old ferryman, will talk only to her.",
+            story: longRecaps ? Self.longStory : "The harbour has been closed since the storm, and the town blames the pilots. Maren Voss, back from the mainland, finds the channel markers were moved before the storm, not by it. Her brother Tobias keeps the boatyard going on borrowed money and won’t say from whom. The harbourmaster’s ledger goes missing the night Maren asks to see it, and the only witness, an old ferryman, will talk only to her.",
             lastTime: "Maren follows the ferryman to the breakwater at low tide and finds a marker buoy chained under the pier. Tobias sees her there and says nothing.",
             upTo: upTo, lastWatchedAt: upTo.map { _ in now - 21 * 86_400 }, madeAt: now, summaries: 18
         )
@@ -492,6 +495,10 @@ public final class FakeAIRepository: AIRepository {
             return SceneAnswer(outcome: .unsure, question: ask.question, positionMs: ask.positionMs,
                                text: "It can’t tell who is who in this shot: the faces are turned away.", cast: cast, frame: frame, frameWidth: 1280, frameHeight: 720)
         }
+        if ask.text?.localizedCaseInsensitiveContains("long") == true {
+            return SceneAnswer(outcome: .answer, question: ask.question, positionMs: ask.positionMs, text: Self.longAnswer,
+                               madeFrom: SceneMadeFrom(summaries: 4), frame: frame, frameWidth: 1280, frameHeight: 720)
+        }
         switch ask.question {
         case .who:
             return SceneAnswer(
@@ -523,6 +530,37 @@ public final class FakeAIRepository: AIRepository {
     }
 
     public func frameURL(_ path: String) -> URL? { FakeBackdrops.url(path, size: .w1280) }
+
+    /// An answer far longer than any panel, for a question with "long" in it,
+    /// so its end is reached only by scrolling. Its last sentence names itself.
+    public static let longAnswer = """
+        Since the storm the harbour has stayed closed, and most of the town blames the pilots for it. Maren Voss came back from the mainland for her father’s funeral and stayed when she found his logbook: the last entries put two of the channel markers in places they had never been.
+
+        She took the logbook to the harbourmaster, who told her the storm had moved the markers and that the matter was closed. That night his ledger went missing from the office, and the only person seen on the quay was the old ferryman, who now refuses to speak to anyone but Maren.
+
+        Tobias, her brother, has kept the boatyard going on borrowed money since their father died. He signed for a delivery the week before the storm and won’t say what it was or who sent it. When Maren asked, he left the room, and he has not been home since before dawn.
+
+        Tonight the ferryman led Maren to the breakwater at low tide. Under the pier she found one of the missing marker buoys, chained to the piles with a new padlock. The chain is the kind the boatyard sells, and the padlock still has its price label from the chandlery in town.
+
+        She was pulling the buoy up when Tobias came down the steps with a torch. Neither of them has said anything yet. He is looking at the chain; she is looking at him. Behind them the ferryman has gone, and the tide has turned.
+
+        That is where the scene stands: the end of the answer.
+        """
+
+    /// A recap far longer than a screen, for `-fakesRecapLong`. Its last sentence names itself.
+    static let longStory = """
+        The harbour has been closed since the storm, and the town blames the pilots. Maren Voss, back from the mainland for her father’s funeral, finds his logbook and in it two channel markers placed where they had never been. The harbourmaster tells her the storm moved them and that the matter is closed.
+
+        Her brother Tobias keeps the boatyard going on borrowed money and won’t say from whom. A delivery he signed for the week before the storm is in none of the yard’s books. When Maren asks about it, he changes the subject, and later he tells her to go back to the mainland.
+
+        The harbourmaster’s ledger goes missing the night Maren asks to see it. The only person seen on the quay that night is an old ferryman, who has worked the crossing for forty years and who now talks only to her. He tells her the markers were moved before the storm, not by it, and that he saw a boat without lights that night.
+
+        Maren takes her father’s logbook to the coastguard on the mainland, who says it proves nothing without the ledger. On the ferry back she meets a surveyor who has been asking the same questions for the insurers, and who has heard that the harbour is to be sold once it is declared unsafe.
+
+        At the inquest the pilots are blamed again, and one of them, an old friend of her father’s, loses his licence. Maren speaks for him and is told to sit down. Tobias is not there, and the boatyard is shut for the day.
+
+        That is the story so far: the end of the recap.
+        """
 
     // MARK: Events
 

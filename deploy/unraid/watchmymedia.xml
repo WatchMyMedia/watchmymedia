@@ -8,7 +8,7 @@
 -->
 <Container version="2">
   <Name>WatchMyMedia</Name>
-  <Repository>ghcr.io/watchmymedia/watchmymedia:latest</Repository>
+  <Repository>cr.watchmy.media/watchmymedia/watchmymedia:latest</Repository>
   <Registry>https://github.com/WatchMyMedia/watchmymedia/pkgs/container/watchmymedia</Registry>
   <Network>host</Network>
   <Shell>sh</Shell>
@@ -24,8 +24,10 @@
   <ExtraSearchTerms>media server live tv dvr hdhomerun chromecast</ExtraSearchTerms>
   <Requires>Intel or AMD GPU: keep the /dev/dri device below (remove it if this server has no /dev/dri). NVIDIA: install the Nvidia Driver plugin, add --runtime=nvidia to Extra Parameters (Advanced View) and put your GPU's UUID in NVIDIA_VISIBLE_DEVICES. Open the WebUI once the container is running to finish setup.</Requires>
   <MinVer>6.12.0</MinVer>
-  <Date>2026-12-01</Date>
+  <Date>2026-12-17</Date>
   <Changes>
+### 2026-12-17
+- New installs download the image through cr.watchmy.media, which passes the requests on to GitHub's container registry and counts downloads. Installs from before keep ghcr.io and go on updating from there.
 ### 2026-12-01
 - Recordings says to add /recordings as a TV folder before choosing it for recordings.
 ### 2026-11-20

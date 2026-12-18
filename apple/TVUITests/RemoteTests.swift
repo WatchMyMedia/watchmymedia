@@ -164,6 +164,35 @@ final class RemoteTests: XCTestCase {
         XCTAssertTrue(play.exists, "and the episode stays")
     }
 
+    /// More's File details opens on Done, which stays on screen under the
+    /// details; details that fit have no hint and Done goes back to More.
+    @MainActor
+    func testFileDetailsOpensOnDoneUnderTheDetails() {
+        let app = launch(["-open", "watchmymedia://shows/100?season=3&episode=100037"])
+        let play = app.buttons["Play · 52 min"]
+        XCTAssertTrue(play.waitUntilExists(timeout: 15))
+        XCTAssertTrue(focused(play))
+        remote.press(.right)
+        XCTAssertTrue(focused(app.buttons["episode-more"]))
+        remote.press(.select)
+        let files = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "File details")).firstMatch
+        XCTAssertTrue(files.waitUntilExists(timeout: 5), "More offers File details")
+        for _ in 0..<10 where !files.hasFocus {
+            remote.press(.down)
+            _ = focused(files, timeout: 1)
+        }
+        remote.press(.select)
+        let done = app.buttons["Done"]
+        XCTAssertTrue(focused(done, timeout: 5), "File details opens on Done")
+        XCTAssertTrue(app.staticTexts["File details"].exists)
+        XCTAssertTrue(done.isHittable, "Done is on screen")
+        XCTAssertFalse(app.descendants(matching: .any)["title-files-body-hint"].exists, "details that fit have no hint")
+        snap("tv-file-details")
+        remote.press(.select)
+        XCTAssertTrue(done.waitUntilGone(timeout: 5), "Done closes the details")
+        XCTAssertTrue(files.waitUntilExists(timeout: 5), "back on More")
+    }
+
     @MainActor
     func testALongPressForgetsARememberedServer() {
         let app = XCUIApplication()
