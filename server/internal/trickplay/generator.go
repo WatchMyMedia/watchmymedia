@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"image/jpeg"
+	"io/fs"
 	"log/slog"
 	"math"
 	"os"
@@ -43,6 +44,14 @@ const (
 	PausedPlaying = "playing"
 	PausedLowDisk = "lowDisk"
 )
+
+// errGone is a file that is no longer the one the work list named: missing,
+// moved or changed since its page was read, or not on disk when ffmpeg went
+// to read it. A run can wait hours for its turn (plays come first), and a
+// download manager or a transcoder may replace a file meanwhile. Nothing is
+// recorded: the scan that notices the change starts a run that finds the
+// file again if it still needs thumbnails.
+var errGone = errors.New("the file is gone or changed")
 
 // ErrNoDecoder is ffmpeg failing to start at all: no binary, or the system
 // out of open files or processes. It says nothing about the file.
@@ -111,6 +120,8 @@ type Generator struct {
 	busy        func() bool
 	free        func(dir string) (uint64, error)
 	now         func() time.Time
+	// exists is fileExists, which tests replace: their files are names only.
+	exists func(path string) bool
 
 	// Delay is how long after a library change to look, so a scan's
 	// matching can finish first; Every is how often to look regardless.
@@ -163,7 +174,7 @@ func New(q *db.Queries, conn *sql.DB, bus *events.Bus, log *slog.Logger, o Optio
 		o.FFmpeg = "ffmpeg"
 	}
 	g := &Generator{q: q, conn: conn, bus: bus, log: log, dir: o.Dir, ffmpeg: o.FFmpeg, layout: o.Layout,
-		toneMapping: o.ToneMapping, busy: o.Busy, free: freeBytes, now: time.Now,
+		toneMapping: o.ToneMapping, busy: o.Busy, free: freeBytes, now: time.Now, exists: fileExists,
 		Delay: 2 * time.Minute, Every: 6 * time.Hour, Resume: 2 * time.Minute, Poll: 15 * time.Second, DiskPoll: time.Minute,
 		SweepEvery: 24 * time.Hour, wake: make(chan struct{}, 1)}
 	g.enabled.Store(o.Enabled)
@@ -340,6 +351,10 @@ func (g *Generator) RunOnce(ctx context.Context) error {
 				if errors.Is(err, ErrNoDecoder) || ctx.Err() != nil || errors.Is(err, errOff) {
 					return err
 				}
+				if errors.Is(err, errGone) {
+					g.log.Debug("seek thumbnails skipped", "file", f.ID, "reason", err)
+					continue
+				}
 				g.log.Warn("could not make seek thumbnails", "file", f.ID, "err", err)
 				continue
 			}
@@ -403,10 +418,18 @@ func (g *Generator) file(ctx context.Context, f db.ListFilesNeedingTrickplayRow,
 		if err := g.waitTurn(ctx); err != nil {
 			return err
 		}
+		if err := g.unchanged(ctx, f); err != nil {
+			_ = os.RemoveAll(tmp)
+			return err
+		}
 		g.setProgress(&progress{fileID: f.ID, sheet: s + 1, sheets: sheets})
 		err := g.makeSheet(ctx, sheetJob{path: f.Path, sheet: s, tiles: g.layout.TilesIn(s, tiles), tone: tone, out: out})
 		if errors.Is(err, ErrNoDecoder) || ctx.Err() != nil {
 			return err
+		}
+		if err != nil && !g.exists(f.Path) {
+			_ = os.RemoveAll(tmp)
+			return fmt.Errorf("%w: %w", errGone, err)
 		}
 		if err != nil {
 			_ = os.RemoveAll(tmp)
@@ -453,6 +476,30 @@ func (g *Generator) file(ctx context.Context, f db.ListFilesNeedingTrickplayRow,
 		g.bus.Publish(events.Event{Type: "trickplay.ready", Data: Ready{FileID: f.ID}, To: &events.Audience{}})
 	}
 	return nil
+}
+
+// unchanged returns errGone when the file is no longer present as the work
+// list read it: same path, size and modification time.
+func (g *Generator) unchanged(ctx context.Context, f db.ListFilesNeedingTrickplayRow) error {
+	cur, err := g.q.GetMediaFile(ctx, f.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errGone
+	}
+	if err != nil {
+		return err
+	}
+	if cur.Status != "present" || cur.Path != f.Path || cur.Size != f.Size || cur.Mtime != f.Mtime {
+		return errGone
+	}
+	return nil
+}
+
+// fileExists reports whether path is there to read; an error other than its
+// absence (a permission problem) counts as there, so ffmpeg's own error is
+// recorded.
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return !errors.Is(err, fs.ErrNotExist)
 }
 
 // Ready is the trickplay.ready event: a file's seek thumbnails are made.

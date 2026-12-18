@@ -293,7 +293,11 @@ from matching audio across each season in the background: a few minutes after a 
 finishes, the server compares the first and last minutes of each episode with its
 neighbours to find the theme song and the end credits. That costs about a second of
 CPU per episode, at low priority, and runs once per file; turn it off with
-`scan.detect_segments: false` (or `WATCHMYMEDIA_SCAN_DETECT_SEGMENTS=false`).
+`scan.detect_segments: false` (or `WATCHMYMEDIA_SCAN_DETECT_SEGMENTS=false`). On a machine
+kept busy by other work at normal priority, such as a transcoder like Tdarr, low priority can
+mean almost no CPU: when an episode's audio can't be read in 5 minutes for that reason, the job
+stops and tries again 30 minutes later. An episode that can't be opened just then (being
+replaced, or its drive away) is tried again on a later run, not left without its intro.
 
 ## Seek thumbnails
 
@@ -309,8 +313,9 @@ hour of video, so about 35–45 GB for a library of 17,000 hours, in `<data_dir>
 which backups leave out. The first pass reads every file once, which on a NAS is days of
 background reading for a large library; after that only new and changed files. Settings →
 Transcoding shows how far it has got and what it takes on disk, turns it off (what is made is
-kept, and still shown), and deletes them all. Thumbnails of a file missing for 30 days are
-deleted. The web player shows them while the pointer hovers over or drags its seek bar, the
+kept, and still shown), and deletes them all. A file deleted or replaced while it waits its
+turn is skipped rather than marked failed; its replacement gets thumbnails of its own.
+Thumbnails of a file missing for 30 days are deleted. The web player shows them while the pointer hovers over or drags its seek bar, the
 Android app while scrubbing or seeking, and the iPhone and iPad apps while scrubbing, from their
 next releases. The Apple TV app uses the system player, which draws them from an HLS I-frame
 playlist: the server encodes a file's thumbnails into a small H.264 track the first time an HLS
