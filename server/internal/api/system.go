@@ -284,8 +284,18 @@ type HealthOutput struct {
 // in the list of devices, restoreKeys on getServer, getAuthStatus and
 // Settings (the admin's switch), and problem types restore-keys-off,
 // restore-key-device-only, restore-key-ceremony-gone, restore-key-taken,
-// restore-key-invalid, restore-key-unknown and restore-key-refused.
-const APILevel = 46
+// restore-key-invalid, restore-key-unknown and restore-key-refused. 47:
+// transcoding workers, other machines on the local network converting the
+// server's plays, for admins: getWorkers (this server, the workers, the
+// keys and the placement, and addresses to offer), getWorker,
+// updateWorker, testWorker, removeWorker, setWorkerPlacement,
+// makeWorkerKey and writeWorkerFile (a key, once, and the file that starts
+// a worker with it), revokeWorkerKey, problem types worker-address,
+// worker-joined, worker-key-configured and placement-configured; and on
+// getActivity for admins, Transcode.machine and Transcode.reads (the
+// worker converting a play, and how it reads the file),
+// TranscoderLoad.workers and TranscoderLoad.serverTakesPlays.
+const APILevel = 47
 
 // ServerInfo identifies the server to apps before anyone signs in.
 type ServerInfo struct {

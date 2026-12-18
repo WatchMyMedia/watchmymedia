@@ -560,25 +560,6 @@ func serve(parent context.Context) error {
 	webPush := api.NewWebPush(api.WebPushOptions{Queries: queries, Settings: store, Access: limits, Log: log})
 	webPushDone := make(chan struct{})
 	go func() { defer close(webPushDone); webPush.Run(ctx) }()
-	router, _ := api.New(api.Deps{Version: version, Host: cfg.Updates.Host, Queries: queries, Log: log, Bus: bus, Scanner: sc, Shares: shareSignIns, Matcher: matcher,
-		AdaptiveHLS: cfg.Transcode.AdaptiveHLS, Images: imageCache.Handler(), Artwork: customArt, ImagesDir: imageCache.Dir(), Playback: sessions, Subtitles: subtitles, OnlineSubtitles: online, Keyframes: keyframes, Sidecars: subtitleFiles, Prober: prober, Auth: authSvc,
-		Settings: store, TMDB: tmdbClient, Conn: conn, DataDir: cfg.DataDir, ConfigFile: cfg.File, DefaultHWAccel: cfg.Transcode.HWAccel, DefaultHWDevice: cfg.Transcode.HWDevice,
-		Net: guard, RemoteAdminConfig: cfg.Network.RemoteAdmin, TMDBKeyFromConfig: cfg.TMDB.APIKey != "",
-		Upload: uploadLimiter,
-		HSTS:   cfg.Auth.SecureCookies, Activity: tracker, Discovery: discoveryDep(advertiser), Challenge: bot,
-		Cast: api.CastOptions{Enabled: cfg.Cast.Enabled, AppID: cfg.Cast.AppID, URL: cfg.Cast.URL, ReceiverOrigins: cfg.Cast.ReceiverOrigins,
-			Host: cfg.Host, Port: cfg.Port},
-		LiveTV: liveSources, LiveSessions: liveSessions, Recordings: recordings, Guide: listings, Updates: checker, Integrations: links, Watch: watch, Plex: plexLink, Trickplay: thumbs, Trailers: trailerJob, Related: relatedJob, Lists: listService, Ratings: ratingJob, Access: limits, WebPush: webPush, AI: aiDeps})
-	log.Info("network", "trusted_proxies", cfg.Network.TrustedProxies, "admin_networks", cfg.Network.AdminNetworks, "secure_cookies", cfg.Auth.SecureCookies)
-	check := "off"
-	if p, _, _ := bot.Keys(); p != nil {
-		check = p.Name()
-	}
-	log.Info("sign-in", "challenge", check, "challenge_on", bot.Required(), "challenge_from_config", bot.Fixed, "challenge_disabled", bot.Disabled, "passkeys", authSvc.PasskeysOn())
-	log.Info("updates", "enabled", cfg.Updates.Enabled, "url", cfg.Updates.URL, "install", cfg.Updates.Install, "host", cfg.Updates.Host)
-	log.Info("lists", "enabled", cfg.Lists.Enabled, "mdblist", listService.MDBList().Configured())
-	log.Info("cast", "enabled", cfg.Cast.Enabled, "app_id", cfg.Cast.AppID, "url", cfg.Cast.URL, "receiver_origins", cfg.Cast.ReceiverOrigins)
-	router.Handle("/*", webui.Handler())
 	// Other machines on the local network convert plays only while the
 	// server has a workers key, in its configuration or made by an admin:
 	// without one their routes are not there and every play stays here.
@@ -601,6 +582,25 @@ func serve(parent context.Context) error {
 	if err != nil {
 		return fmt.Errorf("workers: %w", err)
 	}
+	router, _ := api.New(api.Deps{Version: version, Host: cfg.Updates.Host, Queries: queries, Log: log, Bus: bus, Scanner: sc, Shares: shareSignIns, Matcher: matcher,
+		AdaptiveHLS: cfg.Transcode.AdaptiveHLS, Images: imageCache.Handler(), Artwork: customArt, ImagesDir: imageCache.Dir(), Playback: sessions, Subtitles: subtitles, OnlineSubtitles: online, Keyframes: keyframes, Sidecars: subtitleFiles, Prober: prober, Auth: authSvc,
+		Settings: store, TMDB: tmdbClient, Conn: conn, DataDir: cfg.DataDir, ConfigFile: cfg.File, DefaultHWAccel: cfg.Transcode.HWAccel, DefaultHWDevice: cfg.Transcode.HWDevice,
+		Net: guard, RemoteAdminConfig: cfg.Network.RemoteAdmin, TMDBKeyFromConfig: cfg.TMDB.APIKey != "",
+		Upload: uploadLimiter,
+		HSTS:   cfg.Auth.SecureCookies, Activity: tracker, Discovery: discoveryDep(advertiser), Challenge: bot,
+		Cast: api.CastOptions{Enabled: cfg.Cast.Enabled, AppID: cfg.Cast.AppID, URL: cfg.Cast.URL, ReceiverOrigins: cfg.Cast.ReceiverOrigins,
+			Host: cfg.Host, Port: cfg.Port},
+		LiveTV: liveSources, LiveSessions: liveSessions, Recordings: recordings, Guide: listings, Updates: checker, Integrations: links, Watch: watch, Plex: plexLink, Trickplay: thumbs, Trailers: trailerJob, Related: relatedJob, Lists: listService, Ratings: ratingJob, Access: limits, WebPush: webPush, AI: aiDeps, Workers: pool})
+	log.Info("network", "trusted_proxies", cfg.Network.TrustedProxies, "admin_networks", cfg.Network.AdminNetworks, "secure_cookies", cfg.Auth.SecureCookies)
+	check := "off"
+	if p, _, _ := bot.Keys(); p != nil {
+		check = p.Name()
+	}
+	log.Info("sign-in", "challenge", check, "challenge_on", bot.Required(), "challenge_from_config", bot.Fixed, "challenge_disabled", bot.Disabled, "passkeys", authSvc.PasskeysOn())
+	log.Info("updates", "enabled", cfg.Updates.Enabled, "url", cfg.Updates.URL, "install", cfg.Updates.Install, "host", cfg.Updates.Host)
+	log.Info("lists", "enabled", cfg.Lists.Enabled, "mdblist", listService.MDBList().Configured())
+	log.Info("cast", "enabled", cfg.Cast.Enabled, "app_id", cfg.Cast.AppID, "url", cfg.Cast.URL, "receiver_origins", cfg.Cast.ReceiverOrigins)
+	router.Handle("/*", webui.Handler())
 	sessions.SetPlacer(pool)
 	handler := workers.Front(router, guard.Middleware(pool), workerKeys.Any)
 	// Stopping, the server forgets its workers first, so its plays' runs

@@ -658,7 +658,21 @@ then refused (`ErrPlacementConfigured`). What an admin reads of the
 workers that are joined (`Machines`, `Reads`, each worker's address and
 automatic limit) comes from memory, and a server that never had a key
 (`Keyring.Ever`) lists its workers and keys without reading the database
-(`TestNoKeyEverReadsNothing`). Among the workers that may take a play, the API ranks
+(`TestNoKeyEverReadsNothing`). The admin's routes are in
+`internal/api/workers.go`, under `/api/settings/workers`,
+`/api/settings/worker-placement`, `/api/settings/worker-keys` and
+`/api/settings/worker-files`: `getWorkers` gives the whole Transcoding page
+in one reply, from memory alone on a server that never had a key (it then
+leaves out even this server's name, a settings read); making a key
+(`makeWorkerKey`, which also writes the file that starts a worker with it)
+and revoking one ask for the password again away from home
+(`requireConfirmed`), and the address given for the server is checked
+before any key is made. The key is in that one reply and the file, never in
+a URL, a log or the database. For admins, `getActivity` names the worker
+converting each play and how it reads the file, from the session
+(`Session.Machine`) and the worker's memory of each session's folder
+(`worker.folders`, at most 256), and each worker's share
+(`TranscoderLoad.workers`); it adds no query. Among the workers that may take a play, the API ranks
 each kind of worker once (`playback.Capabilities.Kind`, `Play.Rank`,
 `playback.Fidelity`): one that gives the device more of what it asked for
 comes first, then the one with the most of its limit free. With workers

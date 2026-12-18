@@ -498,21 +498,14 @@ func TestAdminReadsFromMemory(t *testing.T) {
 		t.Errorf("machines %+v, want %+v", got, want)
 	}
 
-	// Three runs on it: one in a folder it reads itself, one in a folder it
-	// reads through this server, and one not offered its file yet.
+	// Three plays on it: one in a folder it reads itself, one in a folder
+	// it reads through this server, and one whose answer it hasn't sent.
 	p.srv.mu.Lock()
 	wk := p.srv.workers[token]
 	wk.reads["/media/movies"] = FolderRead{Folder: "/media/movies", Direct: true}
 	wk.reads["/media/tv"] = FolderRead{Folder: "/media/tv", Why: "it has no such file"}
-	p.srv.jobs["j1"] = &job{w: wk, session: "s1", folder: "/media/movies"}
-	p.srv.jobs["j2"] = &job{w: wk, session: "s2", folder: "/media/tv"}
-	p.srv.jobs["j3"] = &job{w: wk, session: "s3"}
+	wk.folders["s1"], wk.folders["s2"], wk.folders["s3"] = "/media/movies", "/media/tv", "/media/films"
 	p.srv.mu.Unlock()
-	t.Cleanup(func() {
-		p.srv.mu.Lock()
-		clear(p.srv.jobs)
-		p.srv.mu.Unlock()
-	})
 	if got := p.srv.Reads(); len(got) != 2 || !got["s1"] || got["s2"] {
 		t.Errorf("reads %v", got)
 	}

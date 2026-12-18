@@ -2009,6 +2009,10 @@
       "ActivityTranscode": {
         "additionalProperties": false,
         "properties": {
+          "machine": {
+            "description": "Admins: the transcoding worker converting the play, by name; absent when this server converts it.",
+            "type": "string"
+          },
           "positionMs": {
             "description": "File position ffmpeg has encoded up to.",
             "format": "int64",
@@ -2017,6 +2021,14 @@
           "preparation": {
             "$ref": "#/components/schemas/Preparation",
             "description": "Complete server-prepared ranges and lead; separate from the player's bufferedMs. Available on newer servers."
+          },
+          "reads": {
+            "description": "Admins: how that worker reads the file: direct, itself, or server, sent by this server. Absent until the worker has said.",
+            "enum": [
+              "direct",
+              "server"
+            ],
+            "type": "string"
           },
           "speed": {
             "description": "Encoding speed as a multiple of real time; 0 before ffmpeg reports.",
@@ -9505,6 +9517,93 @@
         "required": [
           "positionMs",
           "durationMs"
+        ],
+        "type": "object"
+      },
+      "MadeWorkerKey": {
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "$ref": "#/components/schemas/WorkerFile"
+          },
+          "info": {
+            "$ref": "#/components/schemas/WorkerKey"
+          },
+          "key": {
+            "description": "The key, shown this once: the server keeps only its hash.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "info",
+          "file"
+        ],
+        "type": "object"
+      },
+      "MakeWorkerKeyInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "gpu": {
+            "description": "The worker's GPU; none converts on its processor.",
+            "enum": [
+              "intel",
+              "amd",
+              "nvidia",
+              "none"
+            ],
+            "type": "string"
+          },
+          "how": {
+            "description": "How the worker is started: Kubernetes asking for the GPU through the vendor's device plugin, Kubernetes mounting the node's /dev/dri, docker run, Docker Compose, or the Linux package.",
+            "enum": [
+              "kubernetes",
+              "kubernetes-dri",
+              "docker",
+              "compose",
+              "linux"
+            ],
+            "type": "string"
+          },
+          "library": {
+            "description": "The worker will have the library folders, and reads their files itself; otherwise this server sends it each file.",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "What the key is called, so an admin later knows which workers joined with it.",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "paths": {
+            "description": "Where the worker has this server's folders when not at the same paths.",
+            "items": {
+              "$ref": "#/components/schemas/WorkerPath"
+            },
+            "maxItems": 64,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "renderGroup": {
+            "description": "For kubernetes-dri: the number of the node's render group, which owns /dev/dri/renderD128 there.",
+            "format": "int64",
+            "maximum": 2147483647,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "server": {
+            "description": "The address workers reach this server at, on the local network (getWorkers suggests some).",
+            "maxLength": 300,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "how",
+          "gpu",
+          "server"
         ],
         "type": "object"
       },
@@ -18794,6 +18893,49 @@
         ],
         "type": "object"
       },
+      "ServerMachine": {
+        "additionalProperties": false,
+        "properties": {
+          "capabilities": {
+            "$ref": "#/components/schemas/Capabilities",
+            "description": "What it converts with."
+          },
+          "converts": {
+            "description": "It takes plays that convert: false with the placement workers_only while there is a key.",
+            "type": "boolean"
+          },
+          "diagnostics": {
+            "description": "Its transcoder test's results, failures included.",
+            "items": {
+              "$ref": "#/components/schemas/HardwareDiagnostic"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Video conversions it runs at once.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "description": "This server's name, as getServer gives it; absent while the server has never had a workers key, when there are no other machines to tell it from.",
+            "type": "string"
+          },
+          "used": {
+            "description": "Video conversions running on it now.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "limit",
+          "used",
+          "converts"
+        ],
+        "type": "object"
+      },
       "Session": {
         "additionalProperties": false,
         "properties": {
@@ -20869,10 +21011,24 @@
             "format": "int64",
             "type": "integer"
           },
+          "serverTakesPlays": {
+            "description": "Admins, with workers joined: whether this server takes plays that convert video (false while the placement is workers_only).",
+            "type": "boolean"
+          },
           "sessions": {
             "description": "Video conversions running or reserved, for plays, downloads and Live TV: what max limits. Remuxes and audio-only conversions don't count.",
             "format": "int64",
             "type": "integer"
+          },
+          "workers": {
+            "description": "Admins, while transcoding workers are joined: each one's share in use. sessions and max are then this server's own.",
+            "items": {
+              "$ref": "#/components/schemas/WorkerLoad"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
@@ -21734,6 +21890,27 @@
         },
         "type": "object"
       },
+      "UpdateWorkerInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "allowSoftware": {
+            "description": "Let a worker with no GPU it can use take plays on its processor.",
+            "type": "boolean"
+          },
+          "maxPlays": {
+            "description": "Plays it converts at once; 0 is automatic.",
+            "format": "int64",
+            "maximum": 64,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "paused": {
+            "description": "Take new plays off (true) or on (false).",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "UploadUpdate": {
         "additionalProperties": false,
         "properties": {
@@ -22489,6 +22666,597 @@
         },
         "required": [
           "subscriptions"
+        ],
+        "type": "object"
+      },
+      "Worker": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The address it joined from, while it is joined.",
+            "type": "string"
+          },
+          "allowSoftware": {
+            "description": "An admin lets it take plays on its processor all the same.",
+            "type": "boolean"
+          },
+          "automatic": {
+            "description": "Its limit when automatic: its own setting (WATCHMYMEDIA_WORKER_MAX), else what its speed test gives.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/Capabilities",
+            "description": "What it converts with, as it last tested; detected is when."
+          },
+          "diagnostics": {
+            "description": "Its last test's results, failures included, such as a GPU it can't open.",
+            "items": {
+              "$ref": "#/components/schemas/HardwareDiagnostic"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "firstSeen": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "folders": {
+            "description": "How it reads each library folder's files it was offered while joined.",
+            "items": {
+              "$ref": "#/components/schemas/WorkerFolder"
+            },
+            "type": "array"
+          },
+          "joined": {
+            "description": "It is connected to this server now.",
+            "type": "boolean"
+          },
+          "keyId": {
+            "description": "The key it last joined with; 0 is the configuration's.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "lastSeen": {
+            "description": "When it was last heard from: now while it is joined.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Plays it converts at once.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "maxPlays": {
+            "description": "The admin's limit of plays at once; 0 is automatic.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "paused": {
+            "description": "Take new plays is off: it finishes the plays it has and takes no new ones.",
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "Why it is in its state, in a sentence; absent while it is ready.",
+            "type": "string"
+          },
+          "safeToStop": {
+            "description": "Paused or stopping with nothing left to convert: stopping its machine now stops no play.",
+            "type": "boolean"
+          },
+          "software": {
+            "description": "It converts on its processor: it found no GPU it can use.",
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "testing",
+              "needs_update",
+              "no_gpu",
+              "paused",
+              "draining",
+              "not_answering"
+            ],
+            "type": "string"
+          },
+          "used": {
+            "description": "Plays converting on it now.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "state",
+          "joined",
+          "safeToStop",
+          "version",
+          "keyId",
+          "software",
+          "allowSoftware",
+          "paused",
+          "maxPlays",
+          "automatic",
+          "limit",
+          "used",
+          "folders",
+          "firstSeen",
+          "lastSeen"
+        ],
+        "type": "object"
+      },
+      "WorkerDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The address it joined from, while it is joined.",
+            "type": "string"
+          },
+          "allowSoftware": {
+            "description": "An admin lets it take plays on its processor all the same.",
+            "type": "boolean"
+          },
+          "automatic": {
+            "description": "Its limit when automatic: its own setting (WATCHMYMEDIA_WORKER_MAX), else what its speed test gives.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/Capabilities",
+            "description": "What it converts with, as it last tested; detected is when."
+          },
+          "diagnostics": {
+            "description": "Its last test's results, failures included, such as a GPU it can't open.",
+            "items": {
+              "$ref": "#/components/schemas/HardwareDiagnostic"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "firstSeen": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "folders": {
+            "description": "How it reads each library folder's files it was offered while joined.",
+            "items": {
+              "$ref": "#/components/schemas/WorkerFolder"
+            },
+            "type": "array"
+          },
+          "joined": {
+            "description": "It is connected to this server now.",
+            "type": "boolean"
+          },
+          "keyId": {
+            "description": "The key it last joined with; 0 is the configuration's.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "keyName": {
+            "description": "The name of the key it last joined with.",
+            "type": "string"
+          },
+          "lastSeen": {
+            "description": "When it was last heard from: now while it is joined.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Plays it converts at once.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "maxPlays": {
+            "description": "The admin's limit of plays at once; 0 is automatic.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "paused": {
+            "description": "Take new plays is off: it finishes the plays it has and takes no new ones.",
+            "type": "boolean"
+          },
+          "plays": {
+            "description": "The plays it is converting now, as getActivity shows them.",
+            "items": {
+              "$ref": "#/components/schemas/ActivityLivePlay"
+            },
+            "type": "array"
+          },
+          "reason": {
+            "description": "Why it is in its state, in a sentence; absent while it is ready.",
+            "type": "string"
+          },
+          "safeToStop": {
+            "description": "Paused or stopping with nothing left to convert: stopping its machine now stops no play.",
+            "type": "boolean"
+          },
+          "software": {
+            "description": "It converts on its processor: it found no GPU it can use.",
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "testing",
+              "needs_update",
+              "no_gpu",
+              "paused",
+              "draining",
+              "not_answering"
+            ],
+            "type": "string"
+          },
+          "used": {
+            "description": "Plays converting on it now.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "plays",
+          "name",
+          "state",
+          "joined",
+          "safeToStop",
+          "version",
+          "keyId",
+          "software",
+          "allowSoftware",
+          "paused",
+          "maxPlays",
+          "automatic",
+          "limit",
+          "used",
+          "folders",
+          "firstSeen",
+          "lastSeen"
+        ],
+        "type": "object"
+      },
+      "WorkerFile": {
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "description": "What starts the worker, run beside the file; one line or more.",
+            "type": "string"
+          },
+          "content": {
+            "description": "The file, with the key filled in.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The file's name, which the command uses.",
+            "examples": [
+              "watchmymedia-workers.yaml"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "content",
+          "command"
+        ],
+        "type": "object"
+      },
+      "WorkerFolder": {
+        "additionalProperties": false,
+        "properties": {
+          "folder": {
+            "description": "The library folder, as this server has it.",
+            "type": "string"
+          },
+          "reads": {
+            "description": "direct: it has the same files and reads them itself; server: this server sends it each file.",
+            "enum": [
+              "direct",
+              "server"
+            ],
+            "type": "string"
+          },
+          "why": {
+            "description": "Why it reads them through this server, such as it has no such file.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "folder",
+          "reads"
+        ],
+        "type": "object"
+      },
+      "WorkerKey": {
+        "additionalProperties": false,
+        "properties": {
+          "configured": {
+            "description": "Set in the server's configuration (WATCHMYMEDIA_WORKERS_KEY): only the configuration changes it.",
+            "type": "boolean"
+          },
+          "created": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "0 is the configuration's key.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "joined": {
+            "description": "Of those, the ones connected now: revoking the key cuts them off at once.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "lastUsed": {
+            "description": "When a worker last joined with it.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Plays at once those joined and taking plays convert, which revoking the key takes away.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "plays": {
+            "description": "Plays converting on those now, which move to another machine where one can take them.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "revoked": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "workers": {
+            "description": "The workers listed that last joined with it.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "configured",
+          "workers",
+          "joined",
+          "plays",
+          "limit"
+        ],
+        "type": "object"
+      },
+      "WorkerLoad": {
+        "additionalProperties": false,
+        "properties": {
+          "encoder": {
+            "description": "What it converts video with, such as h264_qsv.",
+            "type": "string"
+          },
+          "hwaccel": {
+            "type": "string"
+          },
+          "limit": {
+            "description": "Plays it converts at once.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "description": "A paused or draining worker takes no new plays: its limit isn't free.",
+            "enum": [
+              "ready",
+              "testing",
+              "needs_update",
+              "no_gpu",
+              "paused",
+              "draining",
+              "not_answering"
+            ],
+            "type": "string"
+          },
+          "used": {
+            "description": "Plays converting on it now.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "state",
+          "encoder",
+          "limit",
+          "used"
+        ],
+        "type": "object"
+      },
+      "WorkerPath": {
+        "additionalProperties": false,
+        "properties": {
+          "server": {
+            "maxLength": 1024,
+            "type": "string"
+          },
+          "worker": {
+            "maxLength": 1024,
+            "type": "string"
+          }
+        },
+        "required": [
+          "server",
+          "worker"
+        ],
+        "type": "object"
+      },
+      "WorkerPlacementBody": {
+        "additionalProperties": false,
+        "properties": {
+          "placement": {
+            "enum": [
+              "workers_first",
+              "server_first",
+              "workers_only"
+            ],
+            "type": "string"
+          },
+          "placementFromConfig": {
+            "readOnly": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "placement"
+        ],
+        "type": "object"
+      },
+      "WorkersHub": {
+        "additionalProperties": false,
+        "properties": {
+          "addresses": {
+            "description": "This server's own addresses on the local network, suggested as the one workers reach it at.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "hasKey": {
+            "description": "There is a key workers may join with. Without one every play converts on this server, whatever the placement.",
+            "type": "boolean"
+          },
+          "image": {
+            "description": "The container image a worker runs: this server's version's.",
+            "type": "string"
+          },
+          "keys": {
+            "description": "The workers keys, the configuration's first; revoked ones too, with revoked set.",
+            "items": {
+              "$ref": "#/components/schemas/WorkerKey"
+            },
+            "type": "array"
+          },
+          "placement": {
+            "description": "Which machine takes a play that converts its video.",
+            "enum": [
+              "workers_first",
+              "server_first",
+              "workers_only"
+            ],
+            "type": "string"
+          },
+          "placementFromConfig": {
+            "description": "The configuration sets the placement (workers.placement), and setWorkerPlacement can't change it.",
+            "type": "boolean"
+          },
+          "server": {
+            "$ref": "#/components/schemas/ServerMachine"
+          },
+          "version": {
+            "description": "This server's version. A worker of another version is listed and takes no plays.",
+            "type": "string"
+          },
+          "workers": {
+            "description": "Workers joined now, and those seen in the last week, by name.",
+            "items": {
+              "$ref": "#/components/schemas/Worker"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "server",
+          "workers",
+          "keys",
+          "placement",
+          "placementFromConfig",
+          "hasKey",
+          "version",
+          "image",
+          "addresses"
+        ],
+        "type": "object"
+      },
+      "WriteWorkerFileInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "gpu": {
+            "description": "The worker's GPU; none converts on its processor.",
+            "enum": [
+              "intel",
+              "amd",
+              "nvidia",
+              "none"
+            ],
+            "type": "string"
+          },
+          "how": {
+            "description": "How the worker is started: Kubernetes asking for the GPU through the vendor's device plugin, Kubernetes mounting the node's /dev/dri, docker run, Docker Compose, or the Linux package.",
+            "enum": [
+              "kubernetes",
+              "kubernetes-dri",
+              "docker",
+              "compose",
+              "linux"
+            ],
+            "type": "string"
+          },
+          "key": {
+            "description": "A key workers may join with now, as makeWorkerKey gave it.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "library": {
+            "description": "The worker will have the library folders, and reads their files itself; otherwise this server sends it each file.",
+            "type": "boolean"
+          },
+          "paths": {
+            "description": "Where the worker has this server's folders when not at the same paths.",
+            "items": {
+              "$ref": "#/components/schemas/WorkerPath"
+            },
+            "maxItems": 64,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "renderGroup": {
+            "description": "For kubernetes-dri: the number of the node's render group, which owns /dev/dri/renderD128 there.",
+            "format": "int64",
+            "maximum": 2147483647,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "server": {
+            "description": "The address workers reach this server at, on the local network (getWorkers suggests some).",
+            "maxLength": 300,
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "how",
+          "gpu",
+          "server"
         ],
         "type": "object"
       }
@@ -37428,6 +38196,378 @@
         "summary": "Check for a newer release (admin)",
         "tags": [
           "settings"
+        ]
+      }
+    },
+    "/api/settings/worker-files": {
+      "post": {
+        "description": "For a key makeWorkerKey gave, sent in the body, which must be one workers may join with now: another way of starting the worker than the one the key was made with. Nothing is made or kept.",
+        "operationId": "writeWorkerFile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WriteWorkerFileInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerFile"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Write the file that starts a worker with a key (admin)",
+        "tags": [
+          "workers"
+        ]
+      }
+    },
+    "/api/settings/worker-keys": {
+      "post": {
+        "description": "The key is in the reply this once, and in the file, never again: the server keeps its hash. Away from home it asks for the password first (problem type confirm-password). An address for the server that isn't on the local network is refused with problem type worker-address, before any key is made.",
+        "operationId": "makeWorkerKey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MakeWorkerKeyInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MadeWorkerKey"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Make a workers key, and the file that starts a worker with it (admin)",
+        "tags": [
+          "workers"
+        ]
+      }
+    },
+    "/api/settings/worker-keys/{id}": {
+      "delete": {
+        "description": "Every worker joined with it is cut off at once, and none joins with it again: the plays on them move to another machine where one can take them. The workers stay listed with their settings. Away from home it asks for the password first (problem type confirm-password). The configuration's key is refused with problem type worker-key-configured.",
+        "operationId": "revokeWorkerKey",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Revoke a workers key (admin)",
+        "tags": [
+          "workers"
+        ]
+      }
+    },
+    "/api/settings/worker-placement": {
+      "put": {
+        "description": "For the plays that start from now on; those already going stay where they are. Refused with problem type placement-configured while the configuration sets it.",
+        "operationId": "setWorkerPlacement",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerPlacementBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerPlacementBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Choose which machine takes a play (admin)",
+        "tags": [
+          "workers"
+        ]
+      }
+    },
+    "/api/settings/workers": {
+      "get": {
+        "description": "This server and its transcoding workers, the keys they join with and which machine takes a play: all the Transcoding page shows of them. From memory, but for the list of workers and keys, which a server that never had a workers key doesn't read.",
+        "operationId": "getWorkers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkersHub"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Where video is converted (admin)",
+        "tags": [
+          "workers"
+        ]
+      }
+    },
+    "/api/settings/workers/{name}": {
+      "delete": {
+        "description": "Forgets it and what was set for it. A worker that is connected is refused with problem type worker-joined: it would join again with its key.",
+        "operationId": "removeWorker",
+        "parameters": [
+          {
+            "description": "The worker's name.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The worker's name.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove a worker that is gone (admin)",
+        "tags": [
+          "workers"
+        ]
+      },
+      "get": {
+        "description": "With what it is converting now and how it reads each library folder.",
+        "operationId": "getWorker",
+        "parameters": [
+          {
+            "description": "The worker's name.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The worker's name.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "A transcoding worker (admin)",
+        "tags": [
+          "workers"
+        ]
+      },
+      "patch": {
+        "description": "Take new plays, its limit, and whether it may convert on its processor. Each is kept by the worker's name, so a machine that joins under it keeps them.",
+        "operationId": "updateWorker",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 256,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateWorkerInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Worker"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change what is set for a worker (admin)",
+        "tags": [
+          "workers"
+        ]
+      }
+    },
+    "/api/settings/workers/{name}/test": {
+      "post": {
+        "description": "It tests what it converts with again, which takes about half a minute, and takes no new plays meanwhile; the plays it has carry on.",
+        "operationId": "testWorker",
+        "parameters": [
+          {
+            "description": "The worker's name.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The worker's name.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Worker"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Test a worker again (admin)",
+        "tags": [
+          "workers"
         ]
       }
     },

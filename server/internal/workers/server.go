@@ -279,9 +279,16 @@ type worker struct {
 	gone              chan struct{}
 	dropped           bool
 	// reads are how it reads each library folder's files, by folder, as
-	// this connection found.
-	reads map[string]FolderRead
+	// this connection found. folders are the library folder of each
+	// playback session's file it was offered, by session, so how it reads
+	// a play's file is known between its runs; at most maxFolders.
+	reads   map[string]FolderRead
+	folders map[string]string
 }
+
+// maxFolders is the most sessions a worker's folders remembers: past it,
+// they are forgotten and learnt again from the next runs.
+const maxFolders = 256
 
 func (wk *worker) Name() string { return wk.name }
 
@@ -407,7 +414,7 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 	set := settingsOf(rec)
 	wk := &worker{s: s, token: newToken(), name: name, key: keyID, addr: from, version: req.Version, caps: caps, ownMax: req.Max,
 		limit: limitFor(caps, req.Max, set.maxPlays), settings: set, seen: now, wake: make(chan struct{}), gone: make(chan struct{}),
-		reads: map[string]FolderRead{}}
+		reads: map[string]FolderRead{}, folders: map[string]string{}}
 	s.mu.Lock()
 	for _, old := range s.workers {
 		if old.name == name {
@@ -624,7 +631,6 @@ type job struct {
 	report    doneReport
 	mu        sync.Mutex   // the rest
 	direct    *directOrder // the library file it was offered to read itself
-	folder    string       // the library folder that file is in, once offered (under s.mu)
 	tail      string       // its ffmpeg's stderr, as the worker last sent it
 	lines     int          // the lines of its log on the worker the server logged
 	progress  io.Writer

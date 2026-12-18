@@ -267,23 +267,23 @@ func (s *Server) Machines() []MachineLoad {
 	return out
 }
 
-// Reads says how the worker running each playback session's run reads its
+// Reads says how the worker converting each playback session reads its
 // library file, by session: true itself, false through this server. A
-// session whose worker hasn't been offered the file yet is not in it. From
-// memory alone; nil while no worker has a run.
+// session whose worker hasn't been offered the file is not in it. From
+// memory alone; nil while no worker is joined.
 func (s *Server) Reads() map[string]bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.jobs) == 0 {
+	if len(s.workers) == 0 {
 		return nil
 	}
-	out := make(map[string]bool, len(s.jobs))
-	for _, j := range s.jobs {
-		if j.folder == "" {
-			continue
+	out := map[string]bool{}
+	for _, wk := range s.workers {
+		for session, folder := range wk.folders {
+			if read, known := wk.reads[folder]; known {
+				out[session] = read.Direct
+			}
 		}
-		read, known := j.w.reads[j.folder]
-		out[j.session] = out[j.session] || (known && read.Direct)
 	}
 	return out
 }
@@ -380,6 +380,23 @@ func (s *Server) Forget(ctx context.Context, name string) error {
 	s.mu.Unlock()
 	return settingChanged(s.q.DeleteWorker(ctx, name))
 }
+
+// HasKey reports whether there is a key a worker may join with: without
+// one, every play stays on this server whatever the placement.
+func (s *Server) HasKey() bool { return s.keys.Any() }
+
+// Ever reports whether the server has ever had a workers key: without one,
+// it has no workers or keys to list, and reading them reads nothing.
+func (s *Server) Ever() bool { return s.keys.Ever() }
+
+// Admits reports whether key is one a worker may join with now.
+func (s *Server) Admits(key string) bool {
+	_, ok := s.keys.Admit(key)
+	return ok
+}
+
+// Version is the server's version, which a worker must run to take plays.
+func (s *Server) Version() string { return s.version }
 
 // Keys lists the workers keys, the configuration's first.
 func (s *Server) Keys(ctx context.Context) ([]KeyInfo, error) { return s.keys.List(ctx) }

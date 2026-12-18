@@ -93,6 +93,20 @@ const (
 	// this person (AI off, the feature off, no access, no key, a model
 	// that can't do it): read getAI again and leave its entry point out.
 	aiUnavailableType = problemBase + "ai-unavailable"
+
+	// workerAddressType: 422, the address given for the server isn't one
+	// transcoding workers can reach it at: not on the local network, or
+	// not an address.
+	workerAddressType = problemBase + "worker-address"
+	// workerJoinedType: 409, the worker is connected, so it can't be
+	// removed: it would join again. Stop it, or revoke its key.
+	workerJoinedType = problemBase + "worker-joined"
+	// workerKeyConfiguredType: 409, the configuration's workers key is
+	// changed in the configuration, not revoked here.
+	workerKeyConfiguredType = problemBase + "worker-key-configured"
+	// placementConfiguredType: 409, the configuration sets which machine
+	// takes a play (workers.placement).
+	placementConfiguredType = problemBase + "placement-configured"
 )
 
 // problem is a refusal with status, problem type typ and detail, as huma's
