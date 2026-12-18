@@ -105,6 +105,7 @@ export function BackupsHub() {
                 <li>Sign-ins: everyone signs in again after a restore</li>
                 <li>The Plex connection: sign in to Plex again</li>
                 <li>Seek thumbnails: they’re made again</li>
+                <li>Intro and credits fingerprints: they’re made again when needed</li>
               </ul>
             </div>
           </div>
