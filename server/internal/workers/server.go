@@ -371,6 +371,10 @@ func (s *Server) dropLocked(wk *worker, why string) {
 	close(wk.gone)
 	delete(s.workers, wk.token)
 	s.log.Info("worker left", "worker", wk.name, "reason", why)
+	// Its record notes it was seen only every few minutes while joined; it
+	// says when it left, for the admin's "last heard".
+	name, at := wk.name, s.now()
+	go s.seen(context.Background(), name, at)
 }
 
 func (s *Server) join(w http.ResponseWriter, r *http.Request) {
