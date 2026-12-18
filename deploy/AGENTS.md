@@ -32,7 +32,7 @@ it covers releases, the downloads Worker and the CI runners.
 | `macos/fetch-ffmpeg.sh` | The pinned jellyfin-ffmpeg builds the releases and CI use, with checksums |
 | `linux/nfpm.yaml`, `linux/build.py`, `linux/fetch-nfpm.sh`, `linux/packages.mk` | The Debian, Ubuntu and Fedora packages (`make linux-packages`): one nfpm file for the `.deb` and the `.rpm`, amd64 and arm64; `build.py` writes what differs per package (the `/usr/bin` wrapper's `deb` or `rpm`, the commented-out `config.yaml`, the repository's key) and runs the nfpm that `fetch-nfpm.sh` pins by version and checksum; `packages.mk` holds the make targets, which the root `Makefile` includes |
 | `linux/repository-key.asc` | The public half of the OpenPGP key that signs the `.rpm` files and the apt and dnf repositories. Every package carries it. Its secret parts are the user's and are never in the repository |
-| `linux/watchmymedia.service`, `linux/watchmymedia.sh`, `linux/sysusers.conf`, `linux/scripts/`, `linux/firewalld.xml`, `linux/ufw.profile`, `linux/watchmymedia.sources`, `linux/watchmymedia.repo` | What the packages install: the systemd service, the wrapper that sets the folders, the `watchmymedia` user, the install, update and remove scripts (one set for dpkg and rpm), the firewall definitions, and the apt and dnf repository entries |
+| `linux/watchmymedia.service`, `linux/watchmymedia-worker.service`, `linux/worker.env`, `linux/watchmymedia.sh`, `linux/sysusers.conf`, `linux/scripts/`, `linux/firewalld.xml`, `linux/ufw.profile`, `linux/watchmymedia.sources`, `linux/watchmymedia.repo` | What the packages install: the systemd service, the transcoding worker's service and its settings file (`/etc/watchmymedia/worker.env`, every line commented out), the wrapper that sets the folders, the `watchmymedia` user, the install, update and remove scripts (one set for dpkg and rpm), the firewall definitions, and the apt and dnf repository entries |
 | `linux/package_test.py` | Builds packages from stand-in files and reads them without dpkg or rpm: paths, modes, config files, scripts, the repository entry, versions. With `WMM_LINUX_SMOKE` set it also reads the packages `make linux-smoke-packages` built |
 | `linux/smoke.sh`, `linux/smoke-check.sh`, `linux/throwaway-key.sh` | `make linux-packages-smoke`: installs, updates, removes and purges the packages in a container of one release that runs systemd; the key script makes the throwaway key the test packages are signed with |
 | `linux/release.sh`, `linux/signer.py`, `linux/repository.sh`, `linux/release_test.py` | What a release attaches (`release.yml`'s `packages` job): `release.sh` builds the four packages from the release's Linux archives, checks each `.rpm`'s signature against `repository-key.asc` and reads which subkey made it (`signer.py`), and for a release that is not a pre-release runs `repository.sh`, which writes the apt and dnf repositories' lists for those packages, unsigned; the test drives them from stand-in archives with a throwaway key. Linux only |
@@ -153,6 +153,16 @@ is 1.9.(P + 1), and from `v1.7.0` `v1.M.P` is 1.(M + 3).P (`v1.8.0` is 1.11.0).
     shares those folders. systemd applies the mode each time the service
     starts, so an update closes folders an earlier package left open; the
     smoke test opens them before the update to see that.
+  - The transcoding worker's service (`watchmymedia-worker.service`) is off
+    until someone turns it on: no script enables or starts it. An update
+    restarts it only if it was running (`try-restart`), since a worker
+    takes plays only on its server's exact version, and a removal stops and
+    disables it with the server. It is hardened as the server's service
+    is, in `render` and `video` for `/dev/dri`, reads its server and key
+    from `worker.env` (a config file, 0640 root:watchmymedia, kept on
+    update), answers no health checks (systemd watches it, and a server on
+    the same machine keeps its port), and is stopped with `KillMode=mixed`
+    so its SIGTERM drains it without killing its ffmpeg first.
   - Both packages recommend `acl`, because the web's folder message gives
     a `setfacl` command and `setfacl` is not on every install. The smoke
     test runs that command.

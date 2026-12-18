@@ -46,9 +46,12 @@ FILES = {
     '/usr/lib/watchmymedia/VERSION': (0o644, 'root', 'root'),
     '/usr/bin/watchmymedia': (0o755, 'root', 'root'),
     '/usr/lib/systemd/system/watchmymedia.service': (0o644, 'root', 'root'),
+    '/usr/lib/systemd/system/watchmymedia-worker.service': (0o644, 'root', 'root'),
     '/usr/lib/sysusers.d/watchmymedia.conf': (0o644, 'root', 'root'),
     # It can hold keys: root writes it, the service reads it, nobody else does.
     '/etc/watchmymedia/config.yaml': (0o640, 'root', 'watchmymedia'),
+    # The worker's settings hold a workers key, so they are read alike.
+    '/etc/watchmymedia/worker.env': (0o640, 'root', 'watchmymedia'),
     '/usr/lib/firewalld/services/watchmymedia.xml': (0o644, 'root', 'root'),
     '/usr/share/doc/watchmymedia/LICENSE': (0o644, 'root', 'root'),
     '/usr/share/doc/watchmymedia/FFMPEG-LICENSE.md': (0o644, 'root', 'root'),
@@ -65,8 +68,8 @@ REPOSITORY = {
 }
 # Marked as config, so an update keeps a person's changes.
 CONFIG = {
-    'deb': {'/etc/watchmymedia/config.yaml', '/etc/ufw/applications.d/watchmymedia'},
-    'rpm': {'/etc/watchmymedia/config.yaml'},
+    'deb': {'/etc/watchmymedia/config.yaml', '/etc/watchmymedia/worker.env', '/etc/ufw/applications.d/watchmymedia'},
+    'rpm': {'/etc/watchmymedia/config.yaml', '/etc/watchmymedia/worker.env'},
 }
 REPOSITORY_CONFIG = {
     'deb': {'/etc/apt/sources.list.d/watchmymedia.sources'},
@@ -336,6 +339,9 @@ class Checks:
         self.assertTrue(text['/etc/watchmymedia/config.yaml'].startswith(build.CONFIG_HEADER[:200]))
         self.assertEqual((HERE / 'watchmymedia.service').read_text(),
                          text['/usr/lib/systemd/system/watchmymedia.service'])
+        self.assertEqual((HERE / 'watchmymedia-worker.service').read_text(),
+                         text['/usr/lib/systemd/system/watchmymedia-worker.service'])
+        self.assertEqual((HERE / 'worker.env').read_text(), text['/etc/watchmymedia/worker.env'])
         if repository and armored:
             self.assertEqual(build.dearmor(armored), package.heads['/usr/share/keyrings/watchmymedia-archive-keyring.gpg'])
 
@@ -589,6 +595,71 @@ class SourceFilesTest(unittest.TestCase):
         # No UMask: recordings, subtitles and trailers the server writes into
         # library folders stay readable by whoever shares those folders.
         self.assertNotIn('UMask', unit)
+
+    def test_the_worker_service_is_hardened_as_the_servers(self):
+        unit = (HERE / 'watchmymedia-worker.service').read_text()
+        server = (HERE / 'watchmymedia.service').read_text()
+        for line in ('User=watchmymedia', 'Group=watchmymedia', 'ExecStart=/usr/bin/watchmymedia worker',
+                     'SupplementaryGroups=render video', 'EnvironmentFile=/etc/watchmymedia/worker.env',
+                     'Environment=WATCHMYMEDIA_WORKER_DIR=/var/cache/watchmymedia-worker',
+                     'CacheDirectory=watchmymedia-worker', 'CacheDirectoryMode=0750',
+                     # A stop drains it: SIGTERM to the worker alone, then a minute.
+                     'KillMode=mixed', 'TimeoutStopSec=60', 'Restart=on-failure',
+                     'After=network-online.target remote-fs.target', 'WantedBy=multi-user.target'):
+            self.assertIn(line + '\n', unit)
+        for setting in ('NoNewPrivileges', 'PrivateTmp', 'ProtectSystem', 'ProtectKernelTunables',
+                        'ProtectControlGroups', 'RestrictSUIDSGID', 'LockPersonality'):
+            line = next(line for line in server.splitlines() if line.startswith(setting + '='))
+            self.assertIn(line + '\n', unit)
+        for setting in ('ProtectHome', 'ProtectSystem=strict', 'PrivateDevices', 'DeviceAllow', 'ReadOnlyPaths', 'UMask'):
+            self.assertNotIn(setting, unit)
+        # Every setting in its file is commented out: it does nothing until filled in.
+        settings = [line for line in (HERE / 'worker.env').read_text().splitlines() if line.strip()]
+        self.assertTrue(all(line.startswith('#') for line in settings), settings)
+        for name in ('SERVER', 'KEY', 'PATHS'):
+            self.assertIn(f'# WATCHMYMEDIA_WORKER_{name}=', '\n'.join(settings))
+
+    def test_no_script_turns_the_worker_on(self):
+        # The worker is off until someone turns it on: an install enables and
+        # starts the server alone, an update restarts the worker only if it
+        # runs, and a removal stops and disables both.
+        def calls(script, *arguments):
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp = pathlib.Path(tmp)
+                stubs = tmp / 'bin'
+                stubs.mkdir()
+                log = tmp / 'calls'
+                for name in ('systemctl', 'hostname'):
+                    (stubs / name).write_text(f'#!/bin/sh\necho "{name} $*" >> "{log}"\n')
+                    (stubs / name).chmod(0o755)
+                text = (HERE / 'scripts' / script).read_text()
+                # Systemd is running, and nothing outside the folder is touched.
+                text = text.replace('[ -d /run/systemd/system ]', 'true').replace('[ ! -d /run/systemd/system ]', 'false')
+                text = text.replace('/run/watchmymedia.install', str(tmp / 'note'))
+                text = re.sub(r'/(etc|var)/', str(tmp) + r'/\1/', text)
+                copy = tmp / script
+                copy.write_text(text)
+                result = subprocess.run(['sh', str(copy), *arguments], capture_output=True, text=True,
+                                        env={'PATH': f'{stubs}{os.pathsep}{os.environ["PATH"]}'})
+                self.assertEqual(0, result.returncode, result.stderr)
+                return log.read_text().splitlines() if log.exists() else []
+
+        for arguments in (('configure', ''), ('1',)):
+            with self.subTest(install=arguments):
+                made = calls('postinstall.sh', *arguments)
+                self.assertIn('systemctl enable watchmymedia.service', made)
+                self.assertIn('systemctl start watchmymedia.service', made)
+                self.assertFalse([call for call in made if 'worker' in call], made)
+        for arguments in (('configure', '1.6.0'), ('2',)):
+            with self.subTest(update=arguments):
+                made = calls('postinstall.sh', *arguments)
+                self.assertIn('systemctl try-restart watchmymedia-worker.service', made)
+                self.assertFalse([call for call in made if 'worker' in call and 'try-restart' not in call], made)
+        for arguments in (('remove',), ('0',)):
+            with self.subTest(removal=arguments):
+                made = calls('preremove.sh', *arguments)
+                for action in ('stop', 'disable'):
+                    self.assertIn(f'systemctl {action} watchmymedia-worker.service', made)
 
     def test_the_wrapper_fills_in_only_what_is_unset(self):
         wrapper = (HERE / 'watchmymedia.sh').read_text().replace('@INSTALL@', 'deb')

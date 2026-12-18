@@ -8,11 +8,14 @@
 #                still there
 #   dnf remove   keeps a changed config as config.yaml.rpmsave (rpm removes an
 #                unchanged one) and clears the cache, since rpm has no purge
+# The transcoding worker's folder is a cache too, and goes with it; its
+# worker.env is a config file, kept as config.yaml is.
 # dpkg passes "remove", "purge" or "upgrade"; rpm passes 0 for a removal and
 # 1 for an update.
 set -e
 
 cache=/var/cache/watchmymedia
+worker=/var/cache/watchmymedia-worker
 entry=/etc/apt/sources.list.d/watchmymedia.sources
 
 reload() {
@@ -31,7 +34,7 @@ case "$1" in
     fi
     ;;
   purge)
-    rm -rf "$cache"
+    rm -rf "$cache" "$worker"
     rm -f "$entry.dpkg-remove"
     rmdir /etc/watchmymedia 2>/dev/null || true
     if [ -d /var/lib/watchmymedia ]; then
@@ -42,6 +45,6 @@ case "$1" in
     ;;
   0)
     reload
-    rm -rf "$cache"
+    rm -rf "$cache" "$worker"
     ;;
 esac

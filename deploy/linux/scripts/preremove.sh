@@ -1,6 +1,7 @@
 #!/bin/sh
-# Before the files go: a removal stops and disables the service. An update
-# leaves it running until postinstall.sh restarts it.
+# Before the files go: a removal stops and disables the service, and the
+# transcoding worker's. An update leaves them running until postinstall.sh
+# restarts them.
 # dpkg passes "remove" (or "upgrade"); rpm passes 0 for a removal, 1 for an
 # update.
 set -e
@@ -10,10 +11,11 @@ case "$1" in
   *) exit 0 ;;
 esac
 
-unit=watchmymedia.service
-if [ -d /run/systemd/system ]; then
-  systemctl stop "$unit" || true
-fi
-if command -v systemctl >/dev/null 2>&1; then
-  systemctl disable "$unit" >/dev/null 2>&1 || true
-fi
+for unit in watchmymedia.service watchmymedia-worker.service; do
+  if [ -d /run/systemd/system ]; then
+    systemctl stop "$unit" || true
+  fi
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl disable "$unit" >/dev/null 2>&1 || true
+  fi
+done
