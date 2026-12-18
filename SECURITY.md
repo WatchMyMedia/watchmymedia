@@ -1,7 +1,7 @@
 # Security
 
 Report suspected vulnerabilities privately to
-[eldwicksoftware@gmail.com](mailto:eldwicksoftware@gmail.com), the project's
+[contact@watchmy.media](mailto:contact@watchmy.media), the project's
 published contact. Include affected server/app versions, a minimal reproduction
 using synthetic data, expected behavior, and the impact you observed. Do not
 send passwords, session tokens, private keys, personal library listings or
