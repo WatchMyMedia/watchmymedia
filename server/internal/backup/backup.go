@@ -2,7 +2,8 @@
 // consistent copy of the SQLite database, the config file, and the subtitles
 // downloaded from online providers (each cost a download from the day's
 // quota). Artwork and converted subtitles are left out since they can be
-// made again, and so are the Plex connection's grants
+// made again, as is the database's cache of intro and credits fingerprints,
+// and so are the Plex connection's grants
 // (plexsync.CredentialsDir): a restored server connects Plex again. The AI
 // keys (keystore.Dir), the server's and each person's own, are left out
 // too: after a restore each is added again by whoever it belongs to. So are
@@ -67,12 +68,13 @@ func Write(ctx context.Context, conn *sql.DB, dataDir, configFile string, w io.W
 		return err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
-	snapshot := filepath.Join(tmp, "watchmymedia.db")
+	copied := filepath.Join(tmp, "copy.db")
 	// VACUUM INTO produces a consistent copy without stopping writers.
-	if _, err := conn.ExecContext(ctx, "VACUUM INTO ?", snapshot); err != nil {
+	if _, err := conn.ExecContext(ctx, "VACUUM INTO ?", copied); err != nil {
 		return fmt.Errorf("snapshot database: %w", err)
 	}
-	if err := scrub(ctx, snapshot); err != nil {
+	snapshot := filepath.Join(tmp, "watchmymedia.db")
+	if err := scrub(ctx, copied, snapshot); err != nil {
 		return fmt.Errorf("snapshot database: %w", err)
 	}
 	gz := gzip.NewWriter(w)
@@ -149,14 +151,34 @@ var scrubbed = []string{
 	`DELETE FROM settings WHERE key IN ('` + settings.KeyMediaTokenKey + `', '` + settings.KeyWebPushKey + `')`,
 }
 
-func scrub(ctx context.Context, snapshot string) error {
-	conn, err := sql.Open("sqlite", snapshot)
+// cached is what the archive's copy of the database leaves out because the
+// server makes it again: the intro and credits fingerprints, which take up
+// most of the database (about 64 KB an episode, 2 GB for 30,000 episodes)
+// and would be most of every archive. The intros and credits found stay; a
+// file's fingerprints are made again (about a second of CPU an episode)
+// only when its season needs them, as when an episode is added.
+var cached = []string{
+	`DELETE FROM audio_fingerprints`,
+}
+
+// scrub takes what scrubbed and cached name out of the copy of the
+// database at copied, and writes the result, compacted, to snapshot.
+func scrub(ctx context.Context, copied, snapshot string) error {
+	conn, err := sql.Open("sqlite", copied)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = conn.Close() }()
 	conn.SetMaxOpenConns(1)
-	// Deleted rows otherwise stay readable in the file's free pages.
+	// Nothing secret: the pages need no overwriting, and compacting the
+	// copy leaves them behind.
+	for _, stmt := range cached {
+		if _, err := conn.ExecContext(ctx, stmt); err != nil {
+			return err
+		}
+	}
+	// Deleted rows otherwise stay readable in the file's free pages, which
+	// compacting leaves behind too; this is so they are never in a file.
 	if _, err := conn.ExecContext(ctx, "PRAGMA secure_delete = ON"); err != nil {
 		return err
 	}
@@ -165,7 +187,11 @@ func scrub(ctx context.Context, snapshot string) error {
 			return err
 		}
 	}
-	// Closing the last connection writes everything back into the file.
+	// A new file with only the pages in use: deleting rows alone leaves the
+	// file as large as before.
+	if _, err := conn.ExecContext(ctx, "VACUUM INTO ?", snapshot); err != nil {
+		return err
+	}
 	return conn.Close()
 }
 
