@@ -76,7 +76,7 @@ const PAGES: Record<SettingsTab, string[]> = {
   integrations: ['integrations/Hub.tsx'],
   plex: ['plex/Hub.tsx', 'plex/Sending.tsx'],
   history: ['History.tsx'],
-  transcoding: ['transcoding/Hub.tsx'],
+  transcoding: ['transcoding/Hub.tsx', 'transcoding/Workers.tsx'],
   security: ['security/Hub.tsx'],
   backups: ['backups/Hub.tsx'],
 }

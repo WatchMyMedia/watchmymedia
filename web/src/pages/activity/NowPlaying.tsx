@@ -8,10 +8,13 @@ import { Poster } from '../../components/Poster'
 import { Avatar, StreamFacts, StreamReasons, StreamTable } from '../../components/activity/StreamDetail'
 import { cardTech } from '../../components/activity/styles'
 import { Icon, PageChevron } from '../../components/Icon'
+import { MachineIcon, MachineLoad } from '../../components/MachineLoad'
+import { machineRow } from '../../components/machineRow'
 import { useNow } from '../../components/useNow'
-import { bandwidthLine, clockWords, kindsLine, liveKind, NETWORK_WORDS, nowSentence, playDecision, playKind, rateWords } from '../../lib/activityWords'
+import { activityCapacity, bandwidthLine, clockWords, kindsLine, liveKind, NETWORK_WORDS, nowSentence, playDecision, playKind, rateWords } from '../../lib/activityWords'
 import { endsAt } from '../../lib/endTime'
 import { formatBytes } from '../../lib/format'
+import { encoderNameWords, machineActivityLine, readsWords, workerPill } from '../../lib/workers'
 import { uploadMbps } from '../../lib/uploadSettings'
 import { useActivityAdmin, useActivityManage } from './shared'
 
@@ -38,7 +41,8 @@ export function NowPlaying() {
   // Positions advance from when the server answered.
   const since = Math.max(0, now - live.dataUpdatedAt)
   const sentence = nowSentence({ plays, live: sessions, transcoder: admin ? live.data.transcoder : undefined })
-  const kinds = kindsLine([...plays.map((p) => playKind(p.stream.mode)), ...sessions.map((s) => liveKind(s.mode))])
+  const onWorkers = admin ? plays.filter((p) => p.transcode?.machine && playKind(p.stream.mode) === 'video').length : 0
+  const kinds = kindsLine([...plays.map((p) => playKind(p.stream.mode)), ...sessions.map((s) => liveKind(s.mode))], onWorkers)
   const bandwidth = bandwidthLine(live.data.summary.bandwidth)
   const warnings = admin ? capacityWarnings(live.data) : []
   const count = plays.length + sessions.length
@@ -59,6 +63,7 @@ export function NowPlaying() {
           </ul>
         )}
       </section>
+      {admin && !!live.data.transcoder.workers?.length && <Machines data={live.data} />}
       {admin && <ServerLoad data={live.data} />}
 
       <section aria-labelledby="h-plays" className="mt-8">
@@ -121,6 +126,52 @@ function capacityWarnings(data: LiveActivity): string[] {
   return out
 }
 
+/**
+ * With transcoding workers: each machine's share in use, from what this
+ * page already reads. A paused worker's share isn't counted in the total.
+ */
+function Machines({ data }: { data: LiveActivity }) {
+  const t = data.transcoder
+  const workers = t.workers ?? []
+  const total = activityCapacity(t)
+  const titles = (machine: string) => data.plays.filter((p) => p.transcode?.machine === machine).map((p) => itemTitle(p.item).title)
+  // Every play reaches people through this server, wherever it converts.
+  const n = data.plays.length
+  const sending = n === 0 ? '' : n === 1 ? 'sending the 1 play' : `sending all ${n} plays`
+  return (
+    <section aria-labelledby="h-machines" className="panel mt-3 divide-y divide-line">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5">
+        <div className="min-w-0 flex-1 basis-56">
+          <h2 id="h-machines" className="text-[15px] font-semibold">Converting video: {total.used} of {total.limit} at once</h2>
+          <p className="mt-0.5 text-[13.5px] text-neutral-400">Each machine’s share. A paused worker isn’t counted.</p>
+        </div>
+        <Link to="/settings/transcoding" className="inline-flex min-h-[36px] items-center rounded-md border border-line-2 px-3.5 text-sm hover:bg-surface-2">Transcoding settings</Link>
+      </div>
+      <div className={machineRow.row}>
+        <MachineIcon />
+        <div className={machineRow.words}>
+          <h3 className="font-medium">This server</h3>
+          <p className="mt-0.5 text-[13.5px] text-neutral-400">{[encoderNameWords(t.encoder), t.serverTakesPlays === false ? 'set to leave converting to workers' : '', sending].filter(Boolean).join(' · ')}</p>
+        </div>
+        <MachineLoad used={t.sessions} limit={t.max} className={machineRow.load} />
+      </div>
+      {workers.map((w) => {
+        const pill = workerPill(w)
+        return (
+          <div key={w.name} className={machineRow.row}>
+            <MachineIcon worker />
+            <div className={machineRow.words}>
+              <h3 className="flex flex-wrap items-center gap-2 font-medium">{w.name}{w.state !== 'ready' && <span className={`pill ${pill.tone === 'warn' ? 'pill-warn' : ''}`}>{pill.label}</span>}</h3>
+              <p className="mt-0.5 text-[13.5px] text-neutral-400">{machineActivityLine(w, titles(w.name))}</p>
+            </div>
+            <MachineLoad used={w.used} limit={w.limit} className={machineRow.load} />
+          </div>
+        )
+      })}
+    </section>
+  )
+}
+
 /** The server's load and limits, one step away: the converter, the away limit, what was sent, converted files kept. */
 function ServerLoad({ data }: { data: LiveActivity }) {
   const t = data.transcoder
@@ -171,6 +222,8 @@ function PlayCard({ play: p, admin, manage, since, now }: { play: LivePlay; admi
   const transcoded = p.transcode?.positionMs ?? 0
   const decision = playDecision({ mode: p.stream.mode, reasons: p.stream.reasons, step: p.stream.step, quality: p.stream.quality, network: p.network, device: p.device.name })
   const where = [p.device.name, NETWORK_WORDS[p.network] ?? ''].filter(Boolean).join(' · ')
+  // A worker that converts this play, for admins: absent while this server converts it.
+  const machine = p.transcode?.machine
   const line = [dur ? `${clockWords(pos)} of ${clockWords(dur)}` : clockWords(pos), p.state === 'playing' && dur ? `ends ${endsAt(dur - pos, now)}` : ''].filter(Boolean).join(' · ')
   return (
     <article className="panel flex min-w-0 flex-col" aria-label={`${p.user.name} is watching ${title}${subtitle ? `, ${subtitle}` : ''}`}>
@@ -231,7 +284,14 @@ function PlayCard({ play: p, admin, manage, since, now }: { play: LivePlay; admi
             <p className="mt-1.5 text-[13px] tabular-nums text-neutral-300">{line}</p>
           </div>
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[13px]">
-            <span className={`pill ${decision.warn ? 'pill-warn' : ''}`}>{decision.chip}</span>
+            {machine ? (
+              <span className="pill pill-line text-accent">
+                <Icon name="worker" size={13} />
+                Converting on {machine}
+              </span>
+            ) : (
+              <span className={`pill ${decision.warn ? 'pill-warn' : ''}`}>{decision.chip}</span>
+            )}
             <span className="text-neutral-400">{decision.why}</span>
           </p>
         </div>
@@ -250,10 +310,12 @@ function PlayCard({ play: p, admin, manage, since, now }: { play: LivePlay; admi
               ...autoRows(p.auto),
               ...connectionRows(p),
               ...(p.serverPaced ? [['Delivery', 'Paced by the away limit; this rate doesn’t show spare internet speed'] as [string, string]] : []),
+              ...(machine ? [['Converted on', machine] as [string, string]] : []),
               ['Encoder', p.stream.encoder || 'Not needed'],
               ...(p.transcode
                 ? [['Converter', `${p.transcode.speed > 0 ? `${speed(p.transcode.speed)} real time` : 'starting'} · ${transcoded > pos ? `${clockWords(transcoded - pos)} ahead` : 'catching up'}`] as [string, string]]
                 : []),
+              ...(machine && readsWords(p.transcode?.reads) ? [['Reads the file', readsWords(p.transcode?.reads)] as [string, string]] : []),
               ['Sent', formatBytes(p.bytesSent)],
               ...(p.ip ? [['Address', p.ip, 'font-mono text-xs'] as [string, string, string]] : []),
               ['Started', new Date(p.startedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })],

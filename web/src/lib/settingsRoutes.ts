@@ -107,6 +107,8 @@ const PATTERNS: Partial<Record<SettingsTab, Pattern[]>> = {
   transcoding: [
     { path: 'encoder/*step', kind: 'flow', task: 'encoder' },
     { path: 'upload-limit', kind: 'item', task: 'upload-limit' },
+    { path: 'workers/add/*step', kind: 'flow', task: 'add-worker' },
+    { path: 'workers/:name', kind: 'item', task: 'worker' },
   ],
   backups: [{ path: 'restore', kind: 'item', task: 'restore' }],
   general: [{ path: 'tmdb', kind: 'flow', task: 'tmdb' }],

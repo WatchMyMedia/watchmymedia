@@ -1,0 +1,203 @@
+import { useState, type ReactNode } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { problemOf } from '../../../api/problems'
+import { visibleConfirmationError } from '../../../api/withConfirm'
+import { invalidateWorkers, revokeWorkerKey, setWorkerPlacement, type Placement, type WorkerKey, type WorkersHub } from '../../../api/workers'
+import { ConfirmDialog } from '../../../components/settings/Dialogs'
+import { Button, Card, Choice, HrefLink, ItemRow, Message, Pill, SaveNote, Section, Spinner } from '../../../components/settings/Frame'
+import { errorText, useGo, useInstantSave } from '../../../components/settings/hooks'
+import { Icon, OpensElsewhere } from '../../../components/Icon'
+import { MachineIcon, MachineLoad } from '../../../components/MachineLoad'
+import { machineRow } from '../../../components/machineRow'
+import { useNow } from '../../../components/useNow'
+import { settingsHref } from '../../../lib/settingsRoutes'
+import { WORKERS_GUIDE, hubStatus, keyLine, CONFIGURED_KEY, PLACEMENT_CONFIGURED, PLACEMENTS, placementSaved, revokeWords, workerLine, workerPill, workerProblemWords } from '../../../lib/workers'
+
+// The Transcoding page's parts for transcoding workers: where video is
+// converted, which machine takes a play, the keys and revoking one. The page
+// reads all of it in one request; nothing here asks for more.
+
+const ADD_WORKER = settingsHref('transcoding', 'workers', 'add')
+
+/** A refusal in the words of its problem type, so the row says what to do. */
+async function inWords<T>(call: () => Promise<T>, name?: string): Promise<T> {
+  try {
+    return await call()
+  } catch (error) {
+    const words = workerProblemWords(problemOf(error), name)
+    throw words ? new Error(words) : error
+  }
+}
+
+/** Before any worker: a sentence and Add a worker. */
+export function NoWorkersSection() {
+  const go = useGo()
+  return (
+    <Section title="Workers" setting="workers">
+      <Card padded>
+        <h4 className="font-semibold">No workers yet</h4>
+        <p className="mt-1 max-w-[62ch] text-sm text-neutral-400">
+          Other machines on your network can convert video for this server: mini PCs with a GPU, or the nodes of a Kubernetes cluster. People still connect only to this server. A worker does the converting and nothing else.
+        </p>
+        <div className="mt-3.5 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Button variant="primary" onClick={() => go(ADD_WORKER)}>Add a worker</Button>
+          <a href={WORKERS_GUIDE} target="_blank" rel="noreferrer" className="inline-flex min-h-[44px] items-center gap-1.5 text-sm text-neutral-300 underline hover:text-neutral-100">
+            How workers work<OpensElsewhere />
+          </a>
+        </div>
+      </Card>
+    </Section>
+  )
+}
+
+/** How things stand, at the top of the page; with nothing able to convert, what still works and the fix. */
+export function WorkersBanner({ hub }: { hub: WorkersHub }) {
+  const qc = useQueryClient()
+  const fix = useMutation({
+    mutationFn: () => inWords(() => setWorkerPlacement('workers_first')),
+    onSettled: () => invalidateWorkers(qc),
+  })
+  const status = hubStatus(hub)
+  if (status.tone === 'err') {
+    return (
+      <Message tone="err" title={status.title} actions={status.fix && <Button small busy={fix.isPending} onClick={() => fix.mutate()}>{status.fix}</Button>}>
+        {status.body}
+        {fix.isError && <span className="mt-1.5 block text-red-200">{errorText(fix.error)}</span>}
+      </Message>
+    )
+  }
+  return <Message tone={status.tone} title={status.title}>{status.body}</Message>
+}
+
+/** This server and each worker: its state, what it converts with and its share in use. */
+export function WhereConvertedSection({ hub, server, problem }: { hub: WorkersHub; server: ReactNode; problem?: boolean }) {
+  const go = useGo()
+  const now = useNow(60_000)
+  const faults = hub.workers.some((w) => w.state === 'needs_update' || w.state === 'not_answering')
+  return (
+    <Section
+      title="Where video is converted"
+      setting="workers"
+      aside={<Button small variant={problem ? 'secondary' : 'primary'} onClick={() => go(ADD_WORKER)}>Add a worker</Button>}
+    >
+      <Card>
+        {server}
+        {hub.workers.map((w) => {
+          const pill = workerPill(w)
+          return (
+            <HrefLink key={w.name} href={settingsHref('transcoding', 'workers', w.name)} className={`${machineRow.row} hover:bg-surface-2 focus-visible:bg-surface-2`}>
+              <MachineIcon worker />
+              <div className={machineRow.words}>
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                  <h4 className="min-w-0 font-medium break-words">{w.name}</h4>
+                  <Pill tone={pill.tone}>{pill.busy && <Spinner />}{pill.label}</Pill>
+                </div>
+                <p className="mt-0.5 text-sm break-words text-neutral-400">{workerLine(w, hub.version, now)}</p>
+              </div>
+              <MachineLoad used={w.used} limit={w.limit} className={machineRow.load} />
+              <Icon name="chev" size={18} className="hidden shrink-0 text-neutral-500 sm:block" />
+            </HrefLink>
+          )
+        })}
+      </Card>
+      <p className="mt-2.5 text-[13px] text-neutral-400">
+        {faults
+          ? 'A worker has to run the same version as this server, so update them together. A worker that has been gone for 7 days leaves this list by itself.'
+          : 'Plays that need no converting never go to a worker: this server sends those itself.'}
+      </p>
+    </Section>
+  )
+}
+
+/** Which machine takes a play: saved when chosen, confirmed in its row. */
+export function PlacementSection({ hub }: { hub: WorkersHub }) {
+  const qc = useQueryClient()
+  const save = useInstantSave()
+  const [chosen, setChosen] = useState<Placement | null>(null)
+  const shown = chosen ?? hub.placement
+  const choose = async (p: Placement) => {
+    if (p === shown) return
+    setChosen(p)
+    await save.run(() => inWords(() => setWorkerPlacement(p)), placementSaved(p))
+    // Read back what the server keeps: the new choice, or the old one when it was refused.
+    await invalidateWorkers(qc)
+    setChosen(null)
+  }
+  return (
+    <Section title="Which machine takes a play" setting="worker-placement">
+      <fieldset>
+        <legend className="sr-only">Which machine takes a play</legend>
+        {PLACEMENTS.map((p) => (
+          <Choice key={p.value} name="worker-placement" value={p.value} checked={shown === p.value} onChange={() => void choose(p.value)} title={p.title}
+            disabled={hub.placementFromConfig || save.state.status === 'saving'} reason={hub.placementFromConfig ? PLACEMENT_CONFIGURED : undefined}>
+            {p.detail}
+          </Choice>
+        ))}
+      </fieldset>
+      <p className="mt-2.5 min-h-5">
+        <SaveNote state={save.state} idle={hub.placementFromConfig ? undefined : 'Saves when you choose. Plays already going stay where they are.'} />
+      </p>
+    </Section>
+  )
+}
+
+/** The keys machines join with, each with Revoke. */
+export function KeysSection({ hub }: { hub: WorkersHub }) {
+  const [revoking, setRevoking] = useState<WorkerKey | null>(null)
+  const keys = [...hub.keys].sort((a, b) => Number(!!a.revoked) - Number(!!b.revoked))
+  return (
+    <Section title="Worker keys" setting="worker-keys">
+      {keys.length > 0 && (
+        <Card>
+          {keys.map((k) => (
+            <ItemRow
+              key={k.id}
+              title={k.name}
+              pill={k.revoked ? <Pill>Revoked</Pill> : k.configured ? <Pill>In the configuration</Pill> : undefined}
+              detail={keyLine(k)}
+              control={!k.revoked && !k.configured && <Button small variant="danger" guarded onClick={() => setRevoking(k)}>Revoke…</Button>}
+            >
+              {k.configured && !k.revoked && <p className="mt-1 text-[13px] text-neutral-400">{CONFIGURED_KEY}</p>}
+            </ItemRow>
+          ))}
+        </Card>
+      )}
+      <p className="mt-2.5 text-[13px] text-neutral-400">A key lets machines join as workers. It is shown once, when you add a worker. A machine started later with the same key joins by itself.</p>
+      {revoking && <RevokeKeyDialog k={revoking} hub={hub} onClose={() => setRevoking(null)} />}
+    </Section>
+  )
+}
+
+/** Stops, Changes and Stays with the real counts; asks for the password away from home. */
+export function RevokeKeyDialog({ k, hub, onClose }: { k: WorkerKey; hub: Pick<WorkersHub, 'server' | 'workers'>; onClose: () => void }) {
+  const qc = useQueryClient()
+  const revoke = useMutation({
+    mutationFn: () => inWords(() => revokeWorkerKey(k.id)),
+    onSuccess: async () => {
+      await invalidateWorkers(qc)
+      onClose()
+    },
+  })
+  const words = revokeWords(k, hub)
+  return (
+    <ConfirmDialog
+      title={words.title}
+      lede={words.lede}
+      stops={words.stops}
+      changes={words.changes}
+      stays={words.stays}
+      confirmLabel="Revoke the key"
+      cancelLabel="Keep the key"
+      guarded
+      busy={revoke.isPending}
+      error={revoke.isError && visibleConfirmationError(revoke.error) && (
+        <>
+          <b className="block font-semibold text-red-200">Couldn’t revoke the key</b>
+          It still works, and the workers are still converting. {errorText(revoke.error, 'Try again.')}
+        </>
+      )}
+      onConfirm={() => revoke.mutate()}
+      onClose={onClose}
+    />
+  )
+}

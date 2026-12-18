@@ -56,32 +56,51 @@ export function liveKind(mode: string | undefined): SendKind {
 }
 
 /**
+ * "Converting video: 3 of 8 at once": with transcoding workers joined, this
+ * server's share and every worker's, counting only the machines that take
+ * plays (a paused worker's share isn't free).
+ */
+export function activityCapacity(t: Pick<TranscoderLoad, 'sessions' | 'max' | 'serverTakesPlays' | 'workers'>): { used: number; limit: number } {
+  const workers = t.workers ?? []
+  return {
+    used: t.sessions + workers.reduce((n, w) => n + w.used, 0),
+    limit: (t.serverTakesPlays === false ? 0 : t.max) + workers.filter((w) => w.state === 'ready').reduce((n, w) => n + w.limit, 0),
+  }
+}
+
+/**
  * Now playing's first sentence: how many people are watching, and whether
  * the server keeps up: "3 people are watching. The server is keeping up."
  */
 export function nowSentence(input: {
   plays: Pick<LivePlay, 'user' | 'state' | 'stream' | 'transcode' | 'stalls'>[]
   live: Pick<LiveSession, 'userId' | 'userName'>[]
-  transcoder?: Pick<TranscoderLoad, 'sessions' | 'max'>
+  transcoder?: Pick<TranscoderLoad, 'sessions' | 'max' | 'workers' | 'serverTakesPlays'>
 }): { headline: string; warn: boolean } {
   const people = new Set([...input.plays.map((p) => `u${p.user.id}`), ...input.live.map((s) => `u${s.userId ?? s.userName}`)]).size
   if (people === 0) return { headline: 'Nobody is watching right now.', warn: false }
   const who = people === 1 ? '1 person is watching.' : `${people} people are watching.`
   const t = input.transcoder
-  if (t && t.max > 0 && t.sessions >= t.max) return { headline: `${who} Every converter slot is in use.`, warn: true }
+  // With workers joined, every machine that takes plays counts, and the sentence names them.
+  const workers = !!t?.workers?.length
+  if (t && workers) {
+    const { used, limit } = activityCapacity(t)
+    if (used >= limit) return { headline: `${who} Every machine’s converting share is in use.`, warn: true }
+  } else if (t && t.max > 0 && t.sessions >= t.max) return { headline: `${who} Every converter slot is in use.`, warn: true }
   if (input.plays.some((p) => p.stream.mode === 'transcode' && p.transcode && p.transcode.speed > 0 && p.transcode.speed < 1))
     return { headline: `${who} A conversion is falling behind.`, warn: true }
   if (input.plays.some((p) => p.state === 'buffering')) return { headline: `${who} Someone is waiting for the picture.`, warn: true }
-  return { headline: `${who} The server is keeping up.`, warn: false }
+  return { headline: `${who} ${workers ? 'The server and its workers are' : 'The server is'} keeping up.`, warn: false }
 }
 
 /** "2 playing the original · 1 being converted": how the plays now are sent. */
-export function kindsLine(kinds: SendKind[]): string {
+export function kindsLine(kinds: SendKind[], onWorkers = 0): string {
   const n = (k: SendKind[]) => kinds.filter((x) => k.includes(x)).length
   const original = n(['original', 'repackaged'])
   const sound = n(['sound'])
   const video = n(['video'])
-  return [original ? `${original} playing the original` : '', sound ? `${sound} with the sound converted` : '', video ? `${video} being converted` : ''].filter(Boolean).join(' · ')
+  const workers = onWorkers <= 0 ? '' : onWorkers >= video ? ', all on workers' : `, ${onWorkers} on workers`
+  return [original ? `${original} playing the original` : '', sound ? `${sound} with the sound converted` : '', video ? `${video} being converted${workers}` : ''].filter(Boolean).join(' · ')
 }
 
 /** "Home 22 Mb/s · Away 4.2 Mb/s", leaving out a side with nothing on it. */

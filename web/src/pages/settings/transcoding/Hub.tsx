@@ -4,6 +4,9 @@ import { serverQuery } from '../../../api/queries'
 import { settingsQuery, trickplayQuery, useDeleteTrickplay, useUpdateSettings } from '../../../api/settings'
 import type { components } from '../../../api/schema'
 import { visibleConfirmationError } from '../../../api/withConfirm'
+import { workersHubQuery, type WorkersHub } from '../../../api/workers'
+import { MachineIcon, MachineLoad } from '../../../components/MachineLoad'
+import { machineRow } from '../../../components/machineRow'
 import { ConfirmDialog } from '../../../components/settings/Dialogs'
 import { Button, Card, HubPage, ItemRow, LoadingRows, Message, Pill, SaveNote, Section, Spinner, Switch } from '../../../components/settings/Frame'
 import { errorText, useGo, useInstantSave } from '../../../components/settings/hooks'
@@ -13,28 +16,37 @@ import { softwareEncoderNote } from '../../../lib/transcoder'
 import { hardwareUnreachableWords } from '../../../lib/windowsService'
 import { deleteThumbnailsWords, encoderLabel, encoderLine, encoderTest, fallbackBanner, gpuName, testedAt, uploadTitle } from '../../../lib/transcodingSettings'
 import { currentTitle, filesLine, percentDone, pollInterval, thumbnailCopy, thumbnailState } from '../../../lib/trickplay'
+import { hubStatus, noWorkersYet, serverLine } from '../../../lib/workers'
 import { hardwarePoll } from './shared'
 import { DoneTick } from '../../../components/Icon'
+import { KeysSection, NoWorkersSection, PlacementSection, WhereConvertedSection, WorkersBanner } from './Workers'
 
 type Settings = components['schemas']['Settings']
 
 const LEDE = 'When a device can’t play a file as it is, the server converts it while it streams. A hardware encoder keeps that fast and quiet.'
+const LEDE_WORKERS = 'Video a device can’t play as it is gets converted while it plays. This server and its workers share that work.'
 
 /** Settings › Server › Transcoding: each section leads with what is in use. */
 export function TranscodingHub() {
   const settings = useQuery({ ...settingsQuery, refetchInterval: (q) => hardwarePoll(q) || 15_000 })
   const server = useQuery(serverQuery)
+  // Workers, their keys and which machine takes a play: one request, read
+  // again when something here changes them or the window comes back.
+  const workers = useQuery(workersHubQuery)
   const update = useUpdateSettings()
   const go = useGo()
   const s = settings.data
   const crumbs = settingsCrumbs('transcoding')
-  if (!s) {
+  if (!s || workers.isPending) {
     return (
       <HubPage crumbs={crumbs} title="Transcoding" lede={LEDE}>
         {settings.isError ? <Message tone="err" title="Couldn’t load the transcoding settings" actions={<Button small onClick={() => void settings.refetch()}>Try again</Button>}>{errorText(settings.error)}</Message> : <LoadingRows rows={4} />}
       </HubPage>
     )
   }
+  const hub = workers.data
+  // Once a worker or a key exists, the encoder is this server's row among the machines.
+  const machines = hub && !noWorkersYet(hub) ? hub : undefined
   const test = encoderTest(s.hwaccel, s.capabilities)
   const testAgain = () => update.mutate({ hwaccel: s.hwaccel, hwDevice: s.hwDevice ?? -1 })
   // Run as a Windows service, the server can't reach the encoder it used before: that says why, in place of the failed test's banner.
@@ -56,10 +68,32 @@ export function TranscodingHub() {
       </>}>{words.body}</Message>
     )
   })()
+  const testing = update.isPending || test === 'testing'
+  const testError = update.isError && visibleConfirmationError(update.error) ? errorText(update.error) : undefined
+  const banners = [machines && <WorkersBanner key="workers" hub={machines} />, banner && <div key="encoder">{banner}</div>].filter(Boolean)
   return (
-    <HubPage crumbs={crumbs} title="Transcoding" lede={LEDE} banner={banner || undefined}>
-      <EncoderSection s={s} platform={server.data?.platform} host={server.data?.host} install={server.data?.install} testing={update.isPending || test === 'testing'} onTestAgain={testAgain} error={update.isError && visibleConfirmationError(update.error) ? errorText(update.error) : undefined} />
-      <ThumbnailsSection />
+    <HubPage crumbs={crumbs} title="Transcoding" lede={machines ? LEDE_WORKERS : LEDE} banner={banners.length ? banners : undefined}>
+      {machines ? (
+        <>
+          <WhereConvertedSection
+            hub={machines}
+            problem={hubStatus(machines).tone === 'err'}
+            server={<ServerMachineRow s={s} hub={machines} platform={server.data?.platform} host={server.data?.host} install={server.data?.install} testing={testing} onTestAgain={testAgain} error={testError} />}
+          />
+          {machines.hasKey && <PlacementSection hub={machines} />}
+          <KeysSection hub={machines} />
+        </>
+      ) : (
+        <>
+          <EncoderSection s={s} platform={server.data?.platform} host={server.data?.host} install={server.data?.install} testing={testing} onTestAgain={testAgain} error={testError} />
+          {workers.isError ? (
+            <Section title="Workers" setting="workers">
+              <Message tone="err" title="Couldn’t load the workers" actions={<Button small onClick={() => void workers.refetch()}>Try again</Button>}>{errorText(workers.error)}</Message>
+            </Section>
+          ) : <NoWorkersSection />}
+        </>
+      )}
+      <ThumbnailsSection workers={!!machines} />
       {s.upload && (
         <Section title="Remote upload limit" setting="upload-limit">
           <Card>
@@ -71,7 +105,7 @@ export function TranscodingHub() {
           </Card>
         </Section>
       )}
-      {s.storage && <StorageSection storage={s.storage} />}
+      {s.storage && <StorageSection storage={s.storage} workers={!!machines} />}
     </HubPage>
   )
 }
@@ -122,13 +156,45 @@ function EncoderSection({ s, platform, host, install, testing, onTestAgain, erro
   )
 }
 
+/** This server among the machines: its encoder, whether it takes plays, its share in use, and the encoder's Test again and Change. */
+function ServerMachineRow({ s, hub, platform, host, install, testing, onTestAgain, error }: { s: Settings; hub: WorkersHub; platform?: string; host?: string; install?: string; testing: boolean; onTestAgain: () => void; error?: string }) {
+  const go = useGo()
+  const caps = s.capabilities
+  const converts = hub.server.converts
+  const gpu = caps ? gpuName(caps.hwaccel, caps.device, platform, s.hardwareAdapters) : undefined
+  return (
+    <div data-setting="encoder" className={machineRow.row}>
+      <MachineIcon />
+      <div className={machineRow.words}>
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+          <h4 className="font-medium">This server</h4>
+          {testing ? <Pill tone="off"><Spinner />Testing</Pill> : converts ? <Pill tone="ok">Ready</Pill> : <Pill tone="off">Not converting</Pill>}
+        </div>
+        <p className="mt-0.5 text-sm break-words text-neutral-400">
+          {testing ? 'Testing its encoder on a few seconds of video. Plays already running keep the encoder they started with.' : serverLine(caps, converts, gpu)}
+        </p>
+        {caps?.hwaccel === 'software' && !testing && <p className="mt-1 text-[13px] text-neutral-400">{softwareEncoderNote(false, host, install)}</p>}
+        <div className="mt-2.5 flex flex-wrap gap-2">
+          <Button small busy={testing} busyLabel="Testing…" onClick={onTestAgain}>Test again</Button>
+          <Button small onClick={() => go(settingsHref('transcoding', 'encoder'))}>Change encoder</Button>
+        </div>
+        {error && <Message tone="err" className="mt-3" focus title="Couldn’t start the test">{error}</Message>}
+        {caps && <CapabilityDetails s={s} className="mt-2 text-sm" />}
+      </div>
+      <MachineLoad used={hub.server.used} limit={hub.server.limit} className={machineRow.load} />
+      {/* Where a worker's row has its chevron, so the bars line up. */}
+      <span aria-hidden="true" className="hidden w-[18px] shrink-0 sm:block" />
+    </div>
+  )
+}
+
 const STAGES: Record<string, string> = {
   encode: 'Encode', fixture: 'Test video', 'decode-scale': 'Decode and scale', 'decode-tonemap': 'Decode and tone map', '4k-pipeline': '4K HDR to SDR',
   selection: 'Choosing the encoder', device: 'Finding the GPU', encoders: 'Listing encoders', filters: 'Listing filters',
 }
 
 /** What this server can do and what each probe found: kept from today's page, folded away. */
-function CapabilityDetails({ s }: { s: Settings }) {
+function CapabilityDetails({ s, className = 'px-5 py-3 text-sm' }: { s: Settings; className?: string }) {
   const caps = s.capabilities!
   const diagnostics = s.hardwareDiagnostics ?? []
   const unavailable = diagnostics.filter((d) => !d.ok).length
@@ -143,7 +209,7 @@ function CapabilityDetails({ s }: { s: Settings }) {
     ['ffmpeg', <code key="f" className="break-all text-xs">{caps.ffmpeg}</code>],
   ]
   return (
-    <details className="group px-5 py-3 text-sm">
+    <details className={`group ${className}`}>
       <summary className="cursor-pointer text-neutral-300 hover:text-neutral-100">
         What this server can do{diagnostics.length > 0 && ` · ${unavailable ? `${plural(unavailable, 'check')} didn’t pass` : 'every check passed'}`}
       </summary>
@@ -173,7 +239,7 @@ function CapabilityDetails({ s }: { s: Settings }) {
 }
 
 /** Seek thumbnails: the switch saves at once; Delete asks first. */
-function ThumbnailsSection() {
+function ThumbnailsSection({ workers }: { workers: boolean }) {
   const status = useQuery({ ...trickplayQuery, refetchInterval: (q) => pollInterval(q.state.data) })
   const update = useUpdateSettings()
   const remove = useDeleteTrickplay()
@@ -192,7 +258,7 @@ function ThumbnailsSection() {
   const copy = thumbnailCopy(state, s)
   const line = state === 'working'
     ? `Making them · ${filesLine(s)}${s.current ? ` · now ${currentTitle(s.current)}` : ''}. Pauses while anyone is watching or when under 5 GB is free.`
-    : `${copy.pill} · ${filesLine(s)}. ${copy.note}`
+    : `${copy.pill} · ${filesLine(s)}. ${copy.note}${workers ? ' Made by this server: workers don’t make them.' : ''}`
   const words = deleteThumbnailsWords(s.bytes, s.enabled)
   return (
     <Section title="Seek thumbnails" setting="seek-thumbnails">
@@ -237,7 +303,7 @@ function ThumbnailsSection() {
   )
 }
 
-function StorageSection({ storage }: { storage: NonNullable<Settings['storage']> }) {
+function StorageSection({ storage, workers }: { storage: NonNullable<Settings['storage']>; workers: boolean }) {
   const low = storage.freeBytes !== undefined && storage.freeBytes < storage.minFreeBytes
   return (
     <Section title="Playback temporary storage">
@@ -249,6 +315,7 @@ function StorageSection({ storage }: { storage: NonNullable<Settings['storage']>
           <p className="mt-1 text-[13px] text-neutral-400">
             Up to {formatBytes(storage.maxSessionBytes)} a stream · keeps {formatBytes(storage.minFreeBytes)} free on the disk
             {storage.freeBytes !== undefined && ` · ${formatBytes(storage.freeBytes)} free now`} · {plural(storage.temporaryFiles, 'file')}. Library files and recordings don’t count.
+            {workers && ' A worker sends each piece here as it finishes and keeps none.'}
           </p>
         </ItemRow>
       </Card>

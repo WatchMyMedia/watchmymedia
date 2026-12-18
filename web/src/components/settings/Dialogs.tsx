@@ -6,12 +6,12 @@ import { Button, GuardedCaption, Message, fieldInput } from './Frame'
 
 /**
  * A deliberate remove or a choice whose cost should be seen first:
- * what Stays, what is Deleted and what Stops,
+ * what Stays, what is Deleted, what Stops and what Changes,
  * with real numbers where the server has them. `typeToConfirm` asks for a
  * name to be typed before the button works.
  */
 export function ConfirmDialog({
-  title, lede, back, stays, deleted, stops, typeToConfirm, confirmLabel, cancelLabel = 'Cancel', danger = true, guarded, busy, error, onConfirm, onClose, children,
+  title, lede, back, stays, deleted, stops, changes, typeToConfirm, confirmLabel, cancelLabel = 'Cancel', danger = true, guarded, busy, error, onConfirm, onClose, children,
 }: {
   title: ReactNode
   lede?: ReactNode
@@ -20,6 +20,8 @@ export function ConfirmDialog({
   stays?: ReactNode[]
   deleted?: ReactNode[]
   stops?: ReactNode[]
+  /** What carries on, but differently: fewer plays at once, say. */
+  changes?: ReactNode[]
   typeToConfirm?: string
   confirmLabel: ReactNode
   cancelLabel?: string
@@ -43,6 +45,7 @@ export function ConfirmDialog({
           {back && back.length > 0 && <Kept tone="ok" label="Shows again" items={back} />}
           {deleted && deleted.length > 0 && <Kept tone="err" label="Deleted" items={deleted} />}
           {stops && stops.length > 0 && <Kept tone="warn" label="Stops" items={stops} />}
+          {changes && changes.length > 0 && <Kept tone="warn" label="Changes" items={changes} />}
           {stays && stays.length > 0 && <Kept tone="ok" label="Stays" items={stays} />}
         </div>
         {children}
