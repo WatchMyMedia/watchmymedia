@@ -153,6 +153,18 @@ func (c *Cmd) Output() ([]byte, error) {
 // Tail is the end of what the process has written to stderr so far.
 func (c *Cmd) Tail() string { return c.tail.String() }
 
+// CPUTime is the CPU time the process used, user and system, once it has
+// exited; zero before. Under nice, ionice or taskpolicy, which replace
+// themselves with the program, it is the program's own. Set beside how long
+// a low-priority process ran, it tells a process the machine starved from
+// one that worked the whole time.
+func (c *Cmd) CPUTime() time.Duration {
+	if c.cmd == nil || c.cmd.ProcessState == nil {
+		return 0
+	}
+	return c.cmd.ProcessState.UserTime() + c.cmd.ProcessState.SystemTime()
+}
+
 // name is the program's name for messages: "ffmpeg", "ffprobe".
 func name(bin string) string {
 	return strings.TrimSuffix(filepath.Base(bin), ".exe")

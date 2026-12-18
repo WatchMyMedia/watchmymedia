@@ -203,8 +203,8 @@ func TestRealDolbyVision5Sheets(t *testing.T) {
 		l.g = New(l.q, l.conn, events.NewBus(), slog.New(slog.DiscardHandler), Options{FFmpeg: ffmpeg, Dir: filepath.Join(t.TempDir(), "trickplay"),
 			Enabled: true, Layout: Layout{IntervalMs: 1000, Width: 64, Columns: 2, Rows: 2, Quality: 5}})
 		l.g.free = func(string) (uint64, error) { return 100 << 30, nil }
-		f := l.add("dv5.mp4", 3000, time.Now(), withHDR("dolbyvision", 5))
-		row := db.ListFilesNeedingTrickplayRow{ID: f.ID, Path: clip, Size: f.Size, Mtime: f.Mtime, DurationMs: f.DurationMs, Hdr: "dolbyvision", DvProfile: &five}
+		f := l.add("dv5.mp4", 3000, time.Now(), withHDR("dolbyvision", 5), withPath(clip))
+		row := db.ListFilesNeedingTrickplayRow{ID: f.ID, Path: f.Path, Size: f.Size, Mtime: f.Mtime, DurationMs: f.DurationMs, Hdr: "dolbyvision", DvProfile: &five}
 		tm := ToneMapping{CPU: true, Dovi: tone == ToneTonemapx}
 		start := time.Now()
 		if err := l.g.file(t.Context(), row, tm); err != nil {
