@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -347,6 +348,31 @@ func TestSafeToStop(t *testing.T) {
 	if w := p.worker(t, "attic"); !w.SafeToStop {
 		t.Errorf("paused with no runs: %+v", w)
 	}
+}
+
+// A worker that leaves is listed as last heard when it left, not when its
+// record last noted it, which is only every few minutes while joined.
+func TestLastHeard(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	var mu sync.Mutex
+	clock := time.Now().Truncate(time.Millisecond)
+	p.srv.now = func() time.Time { mu.Lock(); defer mu.Unlock(); return clock }
+	_, token := p.joinBy(t, testKey, "attic")
+	if token == "" {
+		t.Fatal("joining")
+	}
+	mu.Lock()
+	clock = clock.Add(3 * time.Minute)
+	left := clock
+	mu.Unlock()
+	if code, _ := p.call(t, http.MethodPost, Prefix+"/leave", token, nil); code != http.StatusNoContent {
+		t.Fatalf("leaving: %d", code)
+	}
+	eventually(t, "last heard is not when it left", func() bool {
+		w := p.worker(t, "attic")
+		return !w.Joined && w.LastSeen.Equal(left)
+	})
 }
 
 // placeWith reports where the pool's server places a play ranked by rank,
