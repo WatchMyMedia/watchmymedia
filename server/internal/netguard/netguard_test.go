@@ -235,6 +235,37 @@ func TestClassify(t *testing.T) {
 	}
 }
 
+// Only a client the server sees on the home network itself is on it: not
+// one on the tailnet or the internet, one a proxy relayed, or a request
+// that skipped the middleware.
+func TestOnLocalNetwork(t *testing.T) {
+	g := mustParse(t)
+	for _, c := range []struct {
+		remote, forwarded string
+		want              bool
+	}{
+		{"192.168.1.20:5000", "", true},
+		{"127.0.0.1:5000", "", true},
+		{"100.101.102.103:5000", "", false},
+		{"203.0.113.9:5000", "", false},
+		{"127.0.0.1:5000", "192.168.1.20", false},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.RemoteAddr = c.remote
+		if c.forwarded != "" {
+			r.Header.Set("X-Forwarded-For", c.forwarded)
+		}
+		var got bool
+		g.Middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = OnLocalNetwork(r.Context()) })).ServeHTTP(httptest.NewRecorder(), r)
+		if got != c.want {
+			t.Errorf("%s forwarding %q: %v, want %v", c.remote, c.forwarded, got, c.want)
+		}
+	}
+	if OnLocalNetwork(httptest.NewRequest(http.MethodGet, "/", nil).Context()) {
+		t.Error("a request that skipped the middleware is on the local network")
+	}
+}
+
 // A proxy on this machine that is not trusted makes every client it relays
 // look like loopback. Those clients count as remote instead, while apps on
 // the machine itself, which send no forwarding headers, stay loopback.

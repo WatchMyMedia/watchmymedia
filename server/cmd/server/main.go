@@ -484,8 +484,7 @@ func serve(parent context.Context) error {
 		FFmpeg:       cfg.FFmpeg.FFmpeg, FFprobe: cfg.FFmpeg.FFprobe, Dir: filepath.Join(cfg.Transcode.Dir, playback.SessionsDir, "live"),
 		OnEnd: uploadLimiter.Release,
 		OnAdmit: func(ctx context.Context, id, quality string) error {
-			i, ok := netguard.From(ctx)
-			if ok && !i.Proxied && netguard.Classify(i.IP) == netguard.NetLocal {
+			if netguard.OnLocalNetwork(ctx) {
 				return nil
 			}
 			bps := playback.StepByID(quality).MaxBitrate + 500_000

@@ -283,6 +283,15 @@ func From(ctx context.Context) (Info, bool) {
 	return i, ok
 }
 
+// OnLocalNetwork reports whether the request comes from the home network
+// itself: a client the server knows (not one a proxy relayed) at a
+// loopback, private or link-local address, the tailnet left out. Requests
+// that did not pass through the middleware are not.
+func OnLocalNetwork(ctx context.Context) bool {
+	i, ok := From(ctx)
+	return ok && !i.Proxied && Classify(i.IP) == NetLocal
+}
+
 // AdminAllowed reports whether admin features work on this request.
 // Requests that did not pass through the middleware are refused.
 func AdminAllowed(ctx context.Context) bool {
