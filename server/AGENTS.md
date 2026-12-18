@@ -645,7 +645,9 @@ minutes have its joins refused with 429 until they have passed (in memory,
 bounded). A worker not seen for a week leaves the list when a worker joins
 or the list is read: nothing runs in the background for workers, and a
 server whose workers never joined starts no goroutine or timer
-(`TestNewServerStartsNothing`). Revoking a key forgets at once the workers
+(`TestNewServerStartsNothing`); `BenchmarkFront` and `BenchmarkPlace`
+measure what workers cost a request and a play's start, with no key and
+with workers. Revoking a key forgets at once the workers
 joined with it. A worker's first SIGTERM drains it (`Client.Drain`): it
 tells the server, finishes its runs and leaves; a second stops it at once.
 Which machine takes a play is the admin's `workers.Placement` (workers
