@@ -131,7 +131,9 @@ func newServer(t *testing.T, ffmpeg string, caps playback.Capabilities) *pool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.srv, err = NewServer(context.Background(), Options{Keys: keys, Queries: p.q, Settings: settings.New(p.q), Version: "test", Log: testLog}); err != nil {
+	subs := playback.NewSubtitles(ffmpeg, filepath.Join(t.TempDir(), "subtitles"))
+	t.Cleanup(subs.Close)
+	if p.srv, err = NewServer(context.Background(), Options{Keys: keys, Queries: p.q, Settings: settings.New(p.q), Version: "test", Log: testLog, Subtitles: subs}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(p.srv.Close)

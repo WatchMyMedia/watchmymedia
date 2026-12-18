@@ -33,6 +33,7 @@ import (
 //	GET  /api/worker/jobs/{id}/source        the run's library file, with Range
 //	POST /api/worker/jobs/{id}/direct        its proof that it has the run's library file itself, or why it reads it through the server
 //	GET  /api/worker/jobs/{id}/sidecar       the subtitle file it burns in
+//	GET  /api/worker/jobs/{id}/subtitles     the text track it burns in from the library file, extracted alone
 //	PUT  /api/worker/jobs/{id}/files/{name}  one of the run's files, whole
 //	POST /api/worker/jobs/{id}/progress      ffmpeg's -progress lines
 //	POST /api/worker/jobs/{id}/done          how the run ended, and the end of ffmpeg's stderr
@@ -70,6 +71,7 @@ const (
 	maxPlaylist = 16 << 20
 	maxPiece    = 1 << 30
 	maxSidecar  = 16 << 20
+	maxTrack    = 64 << 20
 )
 
 type joinRequest struct {

@@ -465,8 +465,20 @@ func (c *Client) convert(ctx context.Context, o startOrder) (string, error) {
 	files.PictureSubtitles, files.TextSubtitles = files.Source, files.Source
 	if sidecarExt != "" {
 		files.Sidecar = filepath.Join(dir, "sidecar"+sidecarExt)
-		if err := c.download(ctx, o, "sidecar", files.Sidecar); err != nil {
+		if err := c.download(ctx, o, "sidecar", files.Sidecar, maxSidecar); err != nil {
 			return "", err
+		}
+	}
+	// A text track burned in from the file is drawn from a copy of the
+	// track alone, which the server extracts, rather than by ffmpeg's
+	// subtitles filter reading the whole file a second time. Without one
+	// it reads the file.
+	if _, _, ok := job.EmbeddedText(); ok && c.caps.Load().LibASS {
+		track := filepath.Join(dir, "subtitles.mks")
+		if err := c.download(ctx, o, "subtitles", track, maxTrack); err == nil {
+			files.TextSubtitles, files.TextSubtitlesAlone = track, true
+		} else if ctx.Err() == nil {
+			c.log.Info("worker reads a burned-in track from the file", "job", o.Job, "err", err)
 		}
 	}
 	cmd := ffexec.Command(ctx, c.cfg.FFmpeg, job.Args(*c.caps.Load(), files)...)
@@ -539,8 +551,8 @@ func (c *Client) send(ctx context.Context, o startOrder, method, route string, b
 	return res.Body.Close()
 }
 
-// download copies one of a run's inputs to path.
-func (c *Client) download(ctx context.Context, o startOrder, route, path string) error {
+// download copies one of a run's inputs, of at most limit bytes, to path.
+func (c *Client) download(ctx context.Context, o startOrder, route, path string, limit int64) error {
 	res, err := c.call(ctx, o, http.MethodGet, route, http.NoBody, 0)
 	if err != nil {
 		return err
@@ -550,9 +562,12 @@ func (c *Client) download(ctx context.Context, o startOrder, route, path string)
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(f, io.LimitReader(res.Body, maxSidecar))
+	n, err := io.Copy(f, io.LimitReader(res.Body, limit+1))
 	if cerr := f.Close(); err == nil {
 		err = cerr
+	}
+	if err == nil && n > limit {
+		err = fmt.Errorf("the run's %s is over %d bytes", route, limit)
 	}
 	return err
 }

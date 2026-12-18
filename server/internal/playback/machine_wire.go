@@ -132,6 +132,19 @@ func (j Job) Inputs() (source, sidecar string) {
 	return filepath.Ext(j.spec.Path), filepath.Ext(j.spec.BurnInFile)
 }
 
+// EmbeddedText reports whether the run burns in a text track from inside
+// its library file, and which (an ffprobe stream index of the file, whose
+// ID is fileID on this server): another machine burns it in from a copy
+// of the track alone (Subtitles.BurnIn, Files.TextSubtitlesAlone) rather
+// than reading the whole file twice.
+func (j Job) EmbeddedText() (fileID int64, stream int, ok bool) {
+	sp := j.spec
+	if sp.BurnIn < 0 || sp.BurnInImage || sp.BurnInFile != "" {
+		return 0, 0, false
+	}
+	return sp.FileID, sp.BurnIn, true
+}
+
 // MarshalCapabilities is c whole, for a machine to send the server it
 // converts for: Decide and ffmpeg's arguments read more of it than the
 // API shows.

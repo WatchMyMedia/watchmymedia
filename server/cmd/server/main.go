@@ -596,7 +596,7 @@ func serve(parent context.Context) error {
 		}
 		return paths, err
 	}
-	pool, err := workers.NewServer(ctx, workers.Options{Keys: workerKeys, Queries: queries, Settings: store, Version: version, Log: log, Folders: libraryFolders})
+	pool, err := workers.NewServer(ctx, workers.Options{Keys: workerKeys, Queries: queries, Settings: store, Version: version, Log: log, Folders: libraryFolders, Subtitles: subtitles})
 	if err != nil {
 		return fmt.Errorf("workers: %w", err)
 	}

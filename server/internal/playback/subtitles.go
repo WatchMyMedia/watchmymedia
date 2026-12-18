@@ -114,6 +114,15 @@ type output struct {
 	key, mapping, format string
 }
 
+// opts are more of an output's options: a Matroska output (BurnIn) is the
+// stream as it is, with the file's fonts.
+func (o output) opts() []string {
+	if o.format == "matroska" {
+		return []string{"-map", "0:t?", "-c", "copy"}
+	}
+	return nil
+}
+
 // Track is an embedded text track and the format a client will ask for.
 type Track struct {
 	Index  int
@@ -128,6 +137,20 @@ func embeddedKey(fileID int64, index int, format string) string {
 func (s *Subtitles) Embedded(ctx context.Context, fileID int64, videoPath string, streamIndex int, format string) ([]byte, error) {
 	key := embeddedKey(fileID, streamIndex, format)
 	return s.get(ctx, key, videoPath, "", []output{{key, fmt.Sprintf("0:%d", streamIndex), format}}, true)
+}
+
+// BurnIn extracts stream index from the video for another machine to burn
+// in: the stream as it is, with the file's fonts, in a Matroska file of
+// its own, which ffmpeg's subtitles filter draws as it draws the stream in
+// the video (as the file's first subtitle stream). That machine reads this
+// rather than the whole video a second time. It returns the file's path,
+// which stays while the video is unchanged.
+func (s *Subtitles) BurnIn(ctx context.Context, fileID int64, videoPath string, streamIndex int) (string, error) {
+	key := embeddedKey(fileID, streamIndex, "matroska")
+	if err := s.ready(ctx, key, videoPath, "", []output{{key, fmt.Sprintf("0:%d", streamIndex), "matroska"}}, true); err != nil {
+		return "", err
+	}
+	return filepath.Join(s.dir, key), nil
 }
 
 // EmbeddedWindow returns an embedded track's cues that overlap [from, to),
@@ -384,8 +407,11 @@ func (s *Subtitles) file(ctx context.Context, key, path, codec, format string) (
 }
 
 func ext(format string) string {
-	if format == "ass" {
+	switch format {
+	case "ass":
 		return "ass"
+	case "matroska":
+		return "mks"
 	}
 	return "vtt"
 }
@@ -416,17 +442,25 @@ func (s *Subtitles) get(ctx context.Context, key, source, charset string, outs [
 	if b, ok := s.fresh(key, source); ok {
 		return b, nil
 	}
+	if err := s.ready(ctx, key, source, charset, outs, low); err != nil {
+		return nil, err
+	}
+	return readSubtitle(filepath.Join(s.dir, key))
+}
+
+// ready waits until the track key is cached, as get does.
+func (s *Subtitles) ready(ctx context.Context, key, source, charset string, outs []output, low bool) error {
+	if s.cached(key, source) {
+		return nil
+	}
 	e := s.start(source, charset, outs, 0, low, true)
 	e.kick()
 	select {
 	case <-e.done:
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return ctx.Err()
 	}
-	if e.err != nil {
-		return nil, e.err
-	}
-	return readSubtitle(filepath.Join(s.dir, key))
+	return e.err
 }
 
 func readSubtitle(path string) ([]byte, error) {
@@ -545,7 +579,7 @@ func (s *Subtitles) convert(input, charset string, outs []output, low, awaited b
 	tmps := make([]string, len(outs))
 	for i, o := range outs {
 		tmps[i] = filepath.Join(s.dir, "."+o.key+"."+strconv.FormatInt(time.Now().UnixNano(), 36)+".tmp")
-		args = append(args, "-map", o.mapping, "-f", o.format, tmps[i])
+		args = append(append(append(args, "-map", o.mapping), o.opts()...), "-f", o.format, tmps[i])
 	}
 	defer func() {
 		for _, t := range tmps {
@@ -575,7 +609,7 @@ func (s *Subtitles) convert(input, charset string, outs []output, low, awaited b
 	for i, o := range outs {
 		if st, err := os.Stat(tmps[i]); err != nil {
 			return err
-		} else if st.Size() > 64<<20 {
+		} else if st.Size() > maxSubtitleBytes {
 			return fmt.Errorf("subtitle track too large")
 		}
 		if err := os.Rename(tmps[i], filepath.Join(s.dir, o.key)); err != nil {

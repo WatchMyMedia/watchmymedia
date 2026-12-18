@@ -49,6 +49,10 @@ type Options struct {
 	// before reading their files itself; nil takes each file's own folder.
 	// It is read at most once a minute, while workers start runs.
 	Folders func(context.Context) ([]string, error)
+	// Subtitles extract a text track burned in on a worker from the file,
+	// for it to read that rather than the whole file a second time; nil
+	// has the worker read the track from the file.
+	Subtitles *playback.Subtitles
 }
 
 // Server is the server's side of its workers: the workers that joined,
@@ -68,6 +72,7 @@ type Server struct {
 	now       func() time.Time
 	wrong     wrongKeys
 	folders   func(context.Context) ([]string, error)
+	subtitles *playback.Subtitles
 
 	// roots are the libraries' folders, read at rootsAt.
 	rootsMu sync.Mutex
@@ -84,7 +89,7 @@ type Server struct {
 // Placement once, here.
 func NewServer(ctx context.Context, o Options) (*Server, error) {
 	s := &Server{keys: o.Keys, q: o.Queries, settings: o.Settings, version: o.Version, log: o.Log, local: o.Local, lostAfter: cmp.Or(o.LostAfter, lostAfter),
-		folders: o.Folders, mux: http.NewServeMux(), now: time.Now, workers: map[string]*worker{}, jobs: map[string]*job{}}
+		folders: o.Folders, subtitles: o.Subtitles, mux: http.NewServeMux(), now: time.Now, workers: map[string]*worker{}, jobs: map[string]*job{}}
 	if s.log == nil {
 		s.log = slog.New(slog.DiscardHandler)
 	}
@@ -107,8 +112,9 @@ func NewServer(ctx context.Context, o Options) (*Server, error) {
 	s.mux.HandleFunc("POST "+Prefix+"/drain", s.drain)
 	s.mux.HandleFunc("POST "+Prefix+"/leave", s.leave)
 	s.mux.HandleFunc("POST "+Prefix+"/capabilities", s.tested)
-	s.mux.HandleFunc("GET "+Prefix+"/jobs/{id}/source", func(w http.ResponseWriter, r *http.Request) { s.input(w, r, false) })
-	s.mux.HandleFunc("GET "+Prefix+"/jobs/{id}/sidecar", func(w http.ResponseWriter, r *http.Request) { s.input(w, r, true) })
+	s.mux.HandleFunc("GET "+Prefix+"/jobs/{id}/source", s.input(func(_ context.Context, j *job) (string, error) { return j.source, nil }))
+	s.mux.HandleFunc("GET "+Prefix+"/jobs/{id}/sidecar", s.input(func(_ context.Context, j *job) (string, error) { return j.sidecar, nil }))
+	s.mux.HandleFunc("GET "+Prefix+"/jobs/{id}/subtitles", s.input(s.burnIn))
 	s.mux.HandleFunc("POST "+Prefix+"/jobs/{id}/direct", s.direct)
 	s.mux.HandleFunc("PUT "+Prefix+"/jobs/{id}/files/{name}", s.putFile)
 	s.mux.HandleFunc("POST "+Prefix+"/jobs/{id}/progress", s.progress)
@@ -570,6 +576,7 @@ func (wk *worker) Run(ctx context.Context, pj playback.Job) (playback.Process, e
 	files := pj.Files()
 	j := &job{s: wk.s, w: wk, id: newToken()[:jobIDLength], token: newToken(), name: pj.Name(), session: pj.Session, dir: pj.Dir, source: files.Source, sidecar: files.Sidecar,
 		progress: pj.Progress, runCtx: ctx, finished: make(chan struct{})}
+	j.fileID, j.text, j.burnsText = pj.EmbeddedText()
 	j.ctx, j.cancel = context.WithCancel(context.Background())
 	s := wk.s
 	s.mu.Lock()
@@ -592,17 +599,22 @@ type job struct {
 	session         string
 	dir             string
 	source, sidecar string // the files it reads, on this server
-	runCtx          context.Context
-	ctx             context.Context // ends with the job: its requests in flight stop
-	cancel          context.CancelFunc
-	finished        chan struct{} // closed by the worker's done report
-	once            sync.Once
-	report          doneReport
-	mu              sync.Mutex   // the rest
-	direct          *directOrder // the library file it was offered to read itself
-	progress        io.Writer
-	closed          bool
-	requests        sync.WaitGroup // job requests in flight, which Wait waits for
+	// burnsText is set when it burns in stream text of its library file,
+	// whose ID is fileID.
+	burnsText bool
+	fileID    int64
+	text      int
+	runCtx    context.Context
+	ctx       context.Context // ends with the job: its requests in flight stop
+	cancel    context.CancelFunc
+	finished  chan struct{} // closed by the worker's done report
+	once      sync.Once
+	report    doneReport
+	mu        sync.Mutex   // the rest
+	direct    *directOrder // the library file it was offered to read itself
+	progress  io.Writer
+	closed    bool
+	requests  sync.WaitGroup // job requests in flight, which Wait waits for
 }
 
 func (j *job) Wait() error {
@@ -701,21 +713,41 @@ func (s *Server) jobFor(w http.ResponseWriter, r *http.Request) *job {
 	return j
 }
 
-// input serves the run's library file, or the subtitle file it burns in.
-func (s *Server) input(w http.ResponseWriter, r *http.Request, sidecar bool) {
-	j := s.jobFor(w, r)
-	if j == nil {
-		return
+// input serves one of the files a run reads: the one path names for it.
+func (s *Server) input(path func(context.Context, *job) (string, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		j := s.jobFor(w, r)
+		if j == nil {
+			return
+		}
+		defer j.requests.Done()
+		p, err := path(r.Context(), j)
+		switch {
+		case err != nil:
+			http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		case p == "":
+			http.NotFound(w, r)
+		default:
+			serveFile(w, r, j, p)
+		}
 	}
-	defer j.requests.Done()
-	path := j.source
-	if sidecar {
-		path = j.sidecar
+}
+
+// burnIn is the text track the run burns in, extracted from its library
+// file; "" for a run that burns in none, or a server without Subtitles.
+func (s *Server) burnIn(ctx context.Context, j *job) (string, error) {
+	if !j.burnsText || s.subtitles == nil {
+		return "", nil
 	}
-	if path == "" {
-		http.NotFound(w, r)
-		return
+	path, err := s.subtitles.BurnIn(ctx, j.fileID, j.source, j.text)
+	if err != nil {
+		s.log.Info("worker reads a burned-in track from the file", "worker", j.w.name, "session", j.session, "err", err)
 	}
+	return path, err
+}
+
+// serveFile serves the file at path to a run, until the run ends.
+func serveFile(w http.ResponseWriter, r *http.Request, j *job, path string) {
 	// The path is the one this server's own ffmpeg would open.
 	f, err := os.Open(path)
 	if err != nil {

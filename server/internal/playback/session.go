@@ -1239,8 +1239,10 @@ type Files struct {
 	// from a second time, from before the run's start (Spec.BurnInImage).
 	PictureSubtitles string
 	// TextSubtitles is the file a text subtitle track burned in is read
-	// from, track Spec.BurnInSub of it (Spec.BurnIn).
-	TextSubtitles string
+	// from, track Spec.BurnInSub of it (Spec.BurnIn); when TextSubtitlesAlone
+	// is set, the track alone (Subtitles.BurnIn's file), its first.
+	TextSubtitles      string
+	TextSubtitlesAlone bool
 	// Sidecar is the subtitle file beside the media that is burned in
 	// (Spec.BurnInFile).
 	Sidecar string
@@ -1434,7 +1436,11 @@ func ffmpegArgs(caps Capabilities, enc string, spec Spec, f Files) []string {
 			filters = append(filters, "fps="+strconv.FormatFloat(spec.VOD.FrameRate, 'g', -1, 64)+":start_time="+ffexec.Seconds(spec.StartMs))
 		}
 		if burnText {
-			filters = append(filters, fmt.Sprintf("subtitles=%s:si=%d", escapeFilterPath(f.TextSubtitles), spec.BurnInSub))
+			si := spec.BurnInSub
+			if f.TextSubtitlesAlone {
+				si = 0
+			}
+			filters = append(filters, fmt.Sprintf("subtitles=%s:si=%d", escapeFilterPath(f.TextSubtitles), si))
 		}
 		if burnFile {
 			filters = append(filters, fmt.Sprintf("subtitles=%s", escapeFilterPath(f.Sidecar)))
