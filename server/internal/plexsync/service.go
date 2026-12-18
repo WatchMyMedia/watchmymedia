@@ -132,6 +132,9 @@ type Service struct {
 	sendChecks   map[int64]*sendCheck
 	wake         chan struct{}
 	renewals     map[int64]*sync.Mutex
+	// changedItems is how many items each connection's last run skipped
+	// as changed in Plex, so the warning comes when the number moves.
+	changedItems map[int64]int
 	// indexReads is when the send worker last read each library to index
 	// it, by connection and section.
 	indexReads map[string]time.Time
@@ -153,7 +156,7 @@ func New(ctx context.Context, q *db.Queries, watch *watchstate.Service, dataDir 
 	}
 	s := &Service{q: q, watch: watch, store: store, log: opts.Log, base: ctx,
 		clients: clientsOrigin, account: accountOrigin, cloud: opts.CloudHTTP, server: opts.ServerHTTP, now: opts.Now, bus: opts.Bus, historyPages: 250, beforeFinalize: opts.BeforeFinalize, beforeHistoryCommit: opts.BeforeHistoryCommit, beforeImportCommit: opts.BeforeImportCommit,
-		signIns: map[string]*signIn{}, previews: map[int64]*preview{}, undoPreviews: map[string]undoPreview{}, sendChecks: map[int64]*sendCheck{}, wake: make(chan struct{}, 1), renewals: map[int64]*sync.Mutex{},
+		signIns: map[string]*signIn{}, previews: map[int64]*preview{}, undoPreviews: map[string]undoPreview{}, sendChecks: map[int64]*sendCheck{}, wake: make(chan struct{}, 1), renewals: map[int64]*sync.Mutex{}, changedItems: map[int64]int{},
 		sendWake: make(chan struct{}, 1), sendSpacing: opts.SendSpacing}
 	if s.sendSpacing <= 0 {
 		s.sendSpacing = sendSpacing

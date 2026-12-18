@@ -368,7 +368,7 @@ func (s *Service) runPreview(ctx context.Context, c db.PlexConnection, links []d
 					return nil, nil, err
 				}
 				if collect != nil {
-					if err := collect(scopeCandidate{LibraryID: t.libraryID, UserID: l.UserID, PlexUserID: l.PlexUserID, Kind: l.Kind, SectionID: t.section.ID, SectionUUID: t.section.UUID, RemoteKey: item.RatingKey, Fingerprint: candidateFingerprint(item, f), SourceKnown: f.category == "matched" || (f.category == "unmatched" && f.example.Reason == "not_in_library"), Found: f}); err != nil {
+					if err := collect(scopeCandidate{LibraryID: t.libraryID, UserID: l.UserID, PlexUserID: l.PlexUserID, Kind: l.Kind, SectionID: t.section.ID, SectionUUID: t.section.UUID, RemoteKey: item.RatingKey, Fingerprint: candidateFingerprint(item, f), GUID: item.GUID, SourceKnown: f.category == "matched" || (f.category == "unmatched" && f.example.Reason == "not_in_library"), Found: f}); err != nil {
 						return nil, nil, err
 					}
 				}

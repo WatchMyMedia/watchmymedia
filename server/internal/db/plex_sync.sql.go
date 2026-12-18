@@ -456,11 +456,11 @@ func (q *Queries) GetPlexRun(ctx context.Context, id int64) (PlexSyncRun, error)
 	return i, err
 }
 
-const getPlexSourceFingerprint = `-- name: GetPlexSourceFingerprint :one
-SELECT fingerprint FROM plex_source_items WHERE machine_identifier=? AND source_epoch=? AND user_id=? AND section_id=? AND remote_key=?
+const getPlexSourceItem = `-- name: GetPlexSourceItem :one
+SELECT fingerprint,guid FROM plex_source_items WHERE machine_identifier=? AND source_epoch=? AND user_id=? AND section_id=? AND remote_key=?
 `
 
-type GetPlexSourceFingerprintParams struct {
+type GetPlexSourceItemParams struct {
 	MachineIdentifier string `json:"machine_identifier"`
 	SourceEpoch       string `json:"source_epoch"`
 	UserID            int64  `json:"user_id"`
@@ -468,17 +468,22 @@ type GetPlexSourceFingerprintParams struct {
 	RemoteKey         string `json:"remote_key"`
 }
 
-func (q *Queries) GetPlexSourceFingerprint(ctx context.Context, arg GetPlexSourceFingerprintParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, getPlexSourceFingerprint,
+type GetPlexSourceItemRow struct {
+	Fingerprint string `json:"fingerprint"`
+	Guid        string `json:"guid"`
+}
+
+func (q *Queries) GetPlexSourceItem(ctx context.Context, arg GetPlexSourceItemParams) (GetPlexSourceItemRow, error) {
+	row := q.db.QueryRowContext(ctx, getPlexSourceItem,
 		arg.MachineIdentifier,
 		arg.SourceEpoch,
 		arg.UserID,
 		arg.SectionID,
 		arg.RemoteKey,
 	)
-	var fingerprint string
-	err := row.Scan(&fingerprint)
-	return fingerprint, err
+	var i GetPlexSourceItemRow
+	err := row.Scan(&i.Fingerprint, &i.Guid)
+	return i, err
 }
 
 const hasApprovedPlexRun = `-- name: HasApprovedPlexRun :one
@@ -743,31 +748,6 @@ func (q *Queries) InsertPlexScope(ctx context.Context, arg InsertPlexScopeParams
 		arg.Episode,
 		arg.Category,
 		arg.SourceKnown,
-	)
-	return err
-}
-
-const insertPlexSourceFingerprint = `-- name: InsertPlexSourceFingerprint :exec
-INSERT INTO plex_source_items(machine_identifier,source_epoch,user_id,section_id,remote_key,fingerprint) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING
-`
-
-type InsertPlexSourceFingerprintParams struct {
-	MachineIdentifier string `json:"machine_identifier"`
-	SourceEpoch       string `json:"source_epoch"`
-	UserID            int64  `json:"user_id"`
-	SectionID         int64  `json:"section_id"`
-	RemoteKey         string `json:"remote_key"`
-	Fingerprint       string `json:"fingerprint"`
-}
-
-func (q *Queries) InsertPlexSourceFingerprint(ctx context.Context, arg InsertPlexSourceFingerprintParams) error {
-	_, err := q.db.ExecContext(ctx, insertPlexSourceFingerprint,
-		arg.MachineIdentifier,
-		arg.SourceEpoch,
-		arg.UserID,
-		arg.SectionID,
-		arg.RemoteKey,
-		arg.Fingerprint,
 	)
 	return err
 }
@@ -1175,7 +1155,7 @@ func (q *Queries) ListPlexScope(ctx context.Context, runID int64) ([]PlexRunScop
 }
 
 const listPlexSourceFingerprints = `-- name: ListPlexSourceFingerprints :many
-SELECT remote_key,fingerprint FROM plex_source_items
+SELECT remote_key,fingerprint,guid FROM plex_source_items
 WHERE machine_identifier=? AND source_epoch=? AND user_id=? AND section_id=?
 `
 
@@ -1189,6 +1169,7 @@ type ListPlexSourceFingerprintsParams struct {
 type ListPlexSourceFingerprintsRow struct {
 	RemoteKey   string `json:"remote_key"`
 	Fingerprint string `json:"fingerprint"`
+	Guid        string `json:"guid"`
 }
 
 // One person's known source items in one Plex section, by the primary key.
@@ -1206,7 +1187,7 @@ func (q *Queries) ListPlexSourceFingerprints(ctx context.Context, arg ListPlexSo
 	items := []ListPlexSourceFingerprintsRow{}
 	for rows.Next() {
 		var i ListPlexSourceFingerprintsRow
-		if err := rows.Scan(&i.RemoteKey, &i.Fingerprint); err != nil {
+		if err := rows.Scan(&i.RemoteKey, &i.Fingerprint, &i.Guid); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1338,6 +1319,36 @@ type PausePlexConnectionParams struct {
 
 func (q *Queries) PausePlexConnection(ctx context.Context, arg PausePlexConnectionParams) error {
 	_, err := q.db.ExecContext(ctx, pausePlexConnection, arg.Problem, arg.ID, arg.Generation)
+	return err
+}
+
+const putPlexSourceItem = `-- name: PutPlexSourceItem :exec
+INSERT INTO plex_source_items(machine_identifier,source_epoch,user_id,section_id,remote_key,fingerprint,guid) VALUES(?,?,?,?,?,?,?)
+ON CONFLICT(machine_identifier,source_epoch,user_id,section_id,remote_key) DO UPDATE SET fingerprint=excluded.fingerprint,guid=excluded.guid
+`
+
+type PutPlexSourceItemParams struct {
+	MachineIdentifier string `json:"machine_identifier"`
+	SourceEpoch       string `json:"source_epoch"`
+	UserID            int64  `json:"user_id"`
+	SectionID         int64  `json:"section_id"`
+	RemoteKey         string `json:"remote_key"`
+	Fingerprint       string `json:"fingerprint"`
+	Guid              string `json:"guid"`
+}
+
+// Records an item's identity, or takes Plex's new details for one whose
+// own ID is unchanged (the caller checks).
+func (q *Queries) PutPlexSourceItem(ctx context.Context, arg PutPlexSourceItemParams) error {
+	_, err := q.db.ExecContext(ctx, putPlexSourceItem,
+		arg.MachineIdentifier,
+		arg.SourceEpoch,
+		arg.UserID,
+		arg.SectionID,
+		arg.RemoteKey,
+		arg.Fingerprint,
+		arg.Guid,
+	)
 	return err
 }
 
@@ -1559,6 +1570,37 @@ func (q *Queries) SetPlexScopeOutcome(ctx context.Context, arg SetPlexScopeOutco
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const setPlexSourceGUID = `-- name: SetPlexSourceGUID :exec
+UPDATE plex_source_items SET guid=?1
+WHERE machine_identifier=?2 AND source_epoch=?3 AND user_id=?4
+ AND section_id=?5 AND remote_key=?6 AND fingerprint=?7 AND guid=''
+`
+
+type SetPlexSourceGUIDParams struct {
+	Guid              string `json:"guid"`
+	MachineIdentifier string `json:"machine_identifier"`
+	SourceEpoch       string `json:"source_epoch"`
+	UserID            int64  `json:"user_id"`
+	SectionID         int64  `json:"section_id"`
+	RemoteKey         string `json:"remote_key"`
+	Fingerprint       string `json:"fingerprint"`
+}
+
+// Fills in the Plex ID of an item recorded before IDs were kept, only while
+// its identity, which covers the ID, is still the one recorded.
+func (q *Queries) SetPlexSourceGUID(ctx context.Context, arg SetPlexSourceGUIDParams) error {
+	_, err := q.db.ExecContext(ctx, setPlexSourceGUID,
+		arg.Guid,
+		arg.MachineIdentifier,
+		arg.SourceEpoch,
+		arg.UserID,
+		arg.SectionID,
+		arg.RemoteKey,
+		arg.Fingerprint,
+	)
+	return err
 }
 
 const setPlexSync = `-- name: SetPlexSync :execrows

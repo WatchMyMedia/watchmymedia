@@ -15,9 +15,12 @@ what will change**, then **Import once** or **Import and keep up to date** (ever
 rewatches and explicit unwatched choices always stay, and an import writes nothing
 to Plex.
 Each scheduled update writes only the items that changed; imports you start check
-every item. An item Plex re-identifies (a refreshed match, a new ID) is skipped and
-counted as unavailable while the rest keeps updating; when most items change at
-once, as after rebuilding the Plex server, updates pause until an admin checks it.
+every item. An item whose details Plex refreshes (a new IMDb ID, the show's
+numbering) keeps its own Plex ID and updates with the new details. One Plex
+re-identifies (matched to another title, or another agent's ID) is skipped and
+counted as unavailable while the rest keeps updating, and the server log warns
+when the number skipped changes. When most items change at once, as after
+rebuilding the Plex server, updates pause until an admin checks it.
 
 Saved import results explain what was applied, kept or skipped. Pause, cancellation
 and retry keep completed changes; **Undo imported watch marks** removes only marks
