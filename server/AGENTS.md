@@ -30,7 +30,7 @@ what the local ffmpeg can't do (libx265, the overlay filter) rather than fail.
 
 ## Layout
 
-`cmd/server` is the binary (`serve`, `openapi`, `backup`, `version`, `probe-transcoder`).
+`cmd/server` is the binary (`serve`, `worker`, `openapi`, `backup`, `version`, `probe-transcoder`).
 Under `internal/`:
 
 | Package | What |
@@ -49,6 +49,7 @@ Under `internal/`:
 | `upload` | Production remote media upload accounting, start reservations, bounded response pacing and download priority. The API middleware covers old/anonymous media routes too; `streamtest` remains fixture-only. |
 | `stallreset` | Resets the connection of a response whose bytes stop reaching the client, read from the kernel's counters (`TCP_INFO` and `SIOCOUTQ` on Linux, `TCP_CONNECTION_INFO` on macOS; nothing on Windows). `internal/api`'s `resetStalledMedia` uses it for file playback's and Live TV's playlists and segments |
 | `ffexec` | Runs every ffmpeg and ffprobe: its own process group, killed with the server, the end of stderr kept |
+| `workers` | Other machines on the local network converting this server's plays. The server's side (`Server`), made only when `WATCHMYMEDIA_WORKERS_KEY` is set: the routes under `/api/worker/`, answered in front of the API's router and only from the local network, the workers that joined, and a `playback.Placer` with a `playback.Machine` for each worker. The worker's side (`Client`, run by `watchmymedia worker`): it joins, builds each run's arguments itself (`playback.UnmarshalJob`, `Job.Args` with its own capabilities and paths), reads the library file through a loopback `source` that holds the run's token, and sends what ffmpeg makes back with `playback.RunSender` |
 | `activity` | Plays now, history and statistics, with hand-written SQL tuned by `make bench` |
 | `auth`, `challenge`, `turnstile`, `recaptcha`, `netguard` | Accounts, device sessions and pairing; sign-in protection, the bot check before a password is tried: `challenge` holds the `Provider` interface, the shared errors, the siteverify client both providers embed (`Verifier`: what is sent, how a reply decides a token, no redirects), and `Gate`, the one place that knows which check is on (at most one: saving one's keys clears the other's in one write), with Google's monthly count (`Meter`); `turnstile` (Cloudflare) and `recaptcha` (Google's v2 checkbox, whose "Over free quota" reply is refused though it says the token passed) configure it with their endpoint, words and codes; the real client address behind trusted proxies (`netguard.ClientIP`), and where admin and setup work; and whether an address the server connects out to is on the internet (`netguard.Public`, `DialPublic`), which artwork links and Web Push use |
 | `passkey`, `internal/passkey/passkeytest` | Passkeys: the only package that imports go-webauthn (the site a ceremony belongs to, read from the browser's Origin; the options; the checks on a reply), and a software authenticator for tests. The ceremonies, the "has passkeys" answer per site and the passkey routes are in `auth` (`passkeys.go`) and `api` (`passkeys.go`) |
@@ -614,7 +615,13 @@ the init segment before the playlist first appears, each piece before the
 playlist that lists it, the playlist written whole, and nothing more once
 `Wait` has returned (`remoteMachine` in `machine_test.go` does). A run on
 another machine than the one that made the session's init segment must
-make the same bytes, or the session ends.
+make the same bytes, or the session ends. A placed session counts against
+its machine's places, not this server's conversion limit or process slots
+(`Session.elsewhere`). A run goes to another machine as data, never as an
+argument list: `MarshalJob` sends what `ffmpegArgs` reads of the spec, with
+no path, and the machine builds the arguments with its own capabilities
+(`MarshalCapabilities`) and files. A new `Spec` field that `ffmpegArgs`
+reads goes in that form too; `TestJobWire` fails until it does.
 
 **Embedded subtitles.** A player waits for a VOD subtitle segment before it
 loads more video (Media3 loads no further than one segment past the

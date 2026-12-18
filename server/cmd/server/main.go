@@ -70,6 +70,7 @@ import (
 	"watchmymedia/server/internal/upload"
 	"watchmymedia/server/internal/watchstate"
 	"watchmymedia/server/internal/webui"
+	"watchmymedia/server/internal/workers"
 )
 
 // version is overridden at build time: -ldflags "-X main.version=1.2.3".
@@ -125,11 +126,13 @@ func run(args []string) error {
 		return probeCommand(ctx, args[1:], os.Stdout, os.Stderr, newAdapterScanner())
 	case "folders":
 		return foldersCommand(context.Background(), os.Stdout)
+	case "worker":
+		return workerCommand()
 	case "version":
 		fmt.Println(version)
 		return nil
 	default:
-		return fmt.Errorf("unknown command %q (expected serve, backup, openapi, probe-transcoder, gpu-adapters, folders or version)", cmd)
+		return fmt.Errorf("unknown command %q (expected serve, worker, backup, openapi, probe-transcoder, gpu-adapters, folders or version)", cmd)
 	}
 }
 
@@ -574,6 +577,19 @@ func serve(parent context.Context) error {
 	log.Info("lists", "enabled", cfg.Lists.Enabled, "mdblist", listService.MDBList().Configured())
 	log.Info("cast", "enabled", cfg.Cast.Enabled, "app_id", cfg.Cast.AppID, "url", cfg.Cast.URL, "receiver_origins", cfg.Cast.ReceiverOrigins)
 	router.Handle("/*", webui.Handler())
+	// Other machines on the local network convert plays only when the
+	// server has a workers key; without one nothing of theirs is made and
+	// their routes are not there.
+	handler := http.Handler(router)
+	if cfg.Workers.Key != "" {
+		pool := workers.NewServer(workers.Options{Keys: workers.ConfigKey(cfg.Workers.Key), Version: version, Log: log})
+		sessions.SetPlacer(pool)
+		handler = workers.Front(router, guard.Middleware(pool))
+		// Stopping, the server forgets its workers first, so its plays' runs
+		// on them end at once.
+		defer context.AfterFunc(ctx, pool.Close)()
+		log.Info("workers", "enabled", true)
+	}
 
 	// Request contexts derive from baseCtx so long-lived responses (the SSE
 	// event stream, later HLS sessions) end as soon as shutdown begins instead
@@ -582,7 +598,7 @@ func serve(parent context.Context) error {
 	defer cancelRequests()
 	srv := &http.Server{
 		Addr:        net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)),
-		Handler:     router,
+		Handler:     handler,
 		BaseContext: func(net.Listener) context.Context { return baseCtx },
 		// Playback's playlists and segments watch their connection and
 		// reset it when their bytes stop reaching the player
