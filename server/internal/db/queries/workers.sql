@@ -1,5 +1,5 @@
 -- Workers, the machines converting this server's plays, and the keys they
--- join with (00066_workers.sql).
+-- join with (00067_workers.sql).
 
 -- name: CreateWorkerKey :one
 INSERT INTO worker_keys (name, hash) VALUES (?, ?)
