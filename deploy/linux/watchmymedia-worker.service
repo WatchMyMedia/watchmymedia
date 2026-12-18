@@ -27,8 +27,9 @@ KillMode=mixed
 TimeoutStopSec=60
 Restart=on-failure
 RestartSec=5
-# 78 is a server refusing the worker: its key is wrong or revoked. Starting
-# again with the same key changes nothing, so it waits for worker.env.
+# 78 is a server refusing the worker: its key is wrong or revoked, or it is
+# not on the server's local network. Starting again changes nothing, so it
+# waits for worker.env to change.
 RestartPreventExitStatus=78
 NoNewPrivileges=yes
 PrivateTmp=yes
