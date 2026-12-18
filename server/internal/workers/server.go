@@ -118,6 +118,7 @@ func NewServer(ctx context.Context, o Options) (*Server, error) {
 	s.mux.HandleFunc("POST "+Prefix+"/jobs/{id}/direct", s.direct)
 	s.mux.HandleFunc("PUT "+Prefix+"/jobs/{id}/files/{name}", s.putFile)
 	s.mux.HandleFunc("POST "+Prefix+"/jobs/{id}/progress", s.progress)
+	s.mux.HandleFunc("POST "+Prefix+"/jobs/{id}/log", s.runLog)
 	s.mux.HandleFunc("POST "+Prefix+"/jobs/{id}/done", s.done)
 	return s, nil
 }
@@ -612,6 +613,8 @@ type job struct {
 	report    doneReport
 	mu        sync.Mutex   // the rest
 	direct    *directOrder // the library file it was offered to read itself
+	tail      string       // its ffmpeg's stderr, as the worker last sent it
+	lines     int          // the lines of its log on the worker the server logged
 	progress  io.Writer
 	closed    bool
 	requests  sync.WaitGroup // job requests in flight, which Wait waits for
@@ -647,7 +650,9 @@ func (j *job) Tail() string {
 	case <-j.finished:
 		return j.report.Tail
 	default:
-		return ""
+		j.mu.Lock()
+		defer j.mu.Unlock()
+		return j.tail
 	}
 }
 
@@ -875,6 +880,47 @@ func (s *Server) progress(w http.ResponseWriter, r *http.Request) {
 	}
 	j.mu.Unlock()
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// runLog takes a line of a run's log on the worker, and logs it with the
+// play's (the session's ID, as the play's own lines have), so a play's log
+// reads the same whichever machine ran it; or the end of its ffmpeg's
+// stderr, which the run's Tail gives while it runs.
+func (s *Server) runLog(w http.ResponseWriter, r *http.Request) {
+	j := s.jobFor(w, r)
+	if j == nil {
+		return
+	}
+	defer j.requests.Done()
+	var rep logReport
+	if !readJSON(w, r, maxReport, &rep) {
+		return
+	}
+	j.mu.Lock()
+	if rep.Tail != "" {
+		j.tail = rep.Tail
+	}
+	log := rep.Msg != "" && j.lines < maxLogLines
+	if log {
+		j.lines++
+	}
+	j.mu.Unlock()
+	if log {
+		attrs := []any{"session", j.session, "worker", j.w.name, "run", j.name}
+		if rep.Err != "" {
+			attrs = append(attrs, "err", clipLine(rep.Err))
+		}
+		s.log.Log(r.Context(), min(max(rep.Level, slog.LevelInfo), slog.LevelError), clipLine(rep.Msg), attrs...)
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// clipLine is at most maxLogLine bytes of s.
+func clipLine(s string) string {
+	if len(s) > maxLogLine {
+		return strings.ToValidUTF8(s[:maxLogLine], "") + "…"
+	}
+	return s
 }
 
 func (s *Server) done(w http.ResponseWriter, r *http.Request) {

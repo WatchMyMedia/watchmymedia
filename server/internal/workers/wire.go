@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -36,6 +37,7 @@ import (
 //	GET  /api/worker/jobs/{id}/subtitles     the text track it burns in from the library file, extracted alone
 //	PUT  /api/worker/jobs/{id}/files/{name}  one of the run's files, whole
 //	POST /api/worker/jobs/{id}/progress      ffmpeg's -progress lines
+//	POST /api/worker/jobs/{id}/log           a line of the run's log on the worker, or the end of its ffmpeg's stderr so far
 //	POST /api/worker/jobs/{id}/done          how the run ended, and the end of ffmpeg's stderr
 //
 // The connection's token authorizes orders, drain, leave and
@@ -113,6 +115,25 @@ type startOrder struct {
 	// it, nil when it reads the file through the server.
 	Direct *directOrder `json:"direct,omitempty"`
 }
+
+// logReport is a line of a run's log on the worker (Msg), which the server
+// logs with the play's lines, or the end of its ffmpeg's stderr so far
+// (Tail), which the server gives as the run's Tail while it runs.
+type logReport struct {
+	Level slog.Level `json:"level,omitempty"`
+	Msg   string     `json:"msg,omitempty"`
+	Err   string     `json:"err,omitempty"`
+	Tail  string     `json:"tail,omitempty"`
+}
+
+// maxLogLines is how many lines of a run's log on a worker the server
+// logs; maxLogLine how much of each, and tailEvery how often the worker
+// sends its ffmpeg's stderr when it has written more.
+const (
+	maxLogLines = 20
+	maxLogLine  = 1 << 10
+	tailEvery   = 2 * time.Second
+)
 
 type doneReport struct {
 	// Error is how the run failed, "" when ffmpeg made all of its part.

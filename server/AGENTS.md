@@ -669,7 +669,12 @@ alone, extracted here with the file's fonts (`Subtitles.BurnIn`, a
 Matroska file served on the run's `subtitles` route, `Files.TextSubtitlesAlone`):
 ffmpeg's `subtitles` filter reads all of its input before the first frame,
 so drawn from the file the worker read it through the server twice
-(`TestBurnedInTrackReadOnce`).
+(`TestBurnedInTrackReadOnce`). A run on a worker logs as one here: its
+ffmpeg's stderr reaches the server as it grows (at most every 2 s; with
+`-loglevel error` it is usually empty) and is the run's `Tail` while it
+runs, and the few lines the worker logs for a run (`Client.note`) are logged
+by the server with the session's ID, at most 20 a run, so `playlog` keeps
+them with the play's.
 
 **Embedded subtitles.** A player waits for a VOD subtitle segment before it
 loads more video (Media3 loads no further than one segment past the

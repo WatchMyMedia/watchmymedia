@@ -4,13 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
-	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 
-	"watchmymedia/server/internal/ffexec/ffexectest"
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/probe"
 )
@@ -147,12 +143,7 @@ func TestPlayMovesOffAWorker(t *testing.T) {
 // standing in for a machine whose encoder writes another init segment.
 func otherEncoder(t *testing.T, ffmpeg string) string {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the other ffmpeg is a shell script")
-	}
-	path := filepath.Join(t.TempDir(), "ffmpeg")
-	script := fmt.Sprintf(`#!/bin/sh
-n=$#
+	return wrapFFmpeg(t, ffmpeg, `n=$#
 i=0
 for a; do
 	i=$((i+1))
@@ -162,13 +153,7 @@ for a; do
 		set -- "$@" "$a"
 	fi
 done
-shift "$n"
-exec '%s' "$@"
-`, ffmpeg)
-	if err := ffexectest.WriteScript(path, script); err != nil {
-		t.Fatal(err)
-	}
-	return path
+shift "$n"`)
 }
 
 // A play whose only worker goes away, with this server the only machine

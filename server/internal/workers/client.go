@@ -444,6 +444,14 @@ func (c *Client) convert(ctx context.Context, o startOrder) (string, error) {
 		_ = c.send(ctx, o, http.MethodPost, "progress", bytes.NewReader(b), int64(len(b)))
 	})
 	defer progress.close()
+	// What ffmpeg writes to stderr (errors only) goes to the server as it
+	// grows, at most every tailEvery, for the play's log while it runs.
+	tails := newLatest(func(b []byte) {
+		_ = c.send(ctx, o, http.MethodPost, "log", bytes.NewReader(b), int64(len(b)))
+	})
+	defer tails.close()
+	var sentTail string
+	var sentAt time.Time
 	defer cancel() // first, so that a report on its way stops
 	sourceExt, sidecarExt := job.Inputs()
 	files := playback.Files{Source: c.readDirect(ctx, o), Out: dir}
@@ -478,7 +486,7 @@ func (c *Client) convert(ctx context.Context, o startOrder) (string, error) {
 		if err := c.download(ctx, o, "subtitles", track, maxTrack); err == nil {
 			files.TextSubtitles, files.TextSubtitlesAlone = track, true
 		} else if ctx.Err() == nil {
-			c.log.Info("worker reads a burned-in track from the file", "job", o.Job, "err", err)
+			c.note(ctx, o, slog.LevelInfo, "worker reads a burned-in track from the file", err)
 		}
 	}
 	cmd := ffexec.Command(ctx, c.cfg.FFmpeg, job.Args(*c.caps.Load(), files)...)
@@ -506,6 +514,11 @@ func (c *Client) convert(ctx context.Context, o startOrder) (string, error) {
 			}
 			return cmd.Tail(), sender.Finish()
 		case <-tick.C:
+			if tail := cmd.Tail(); tail != sentTail && time.Since(sentAt) >= tailEvery {
+				sentTail, sentAt = tail, time.Now()
+				body, _ := json.Marshal(logReport{Tail: tail})
+				tails.put(body)
+			}
 			if err := sender.Send(); err != nil {
 				cancel()
 				if werr := <-exited; werr != nil {
@@ -515,6 +528,22 @@ func (c *Client) convert(ctx context.Context, o startOrder) (string, error) {
 			}
 		}
 	}
+}
+
+// note logs a line of a run's log here and on the server, which keeps it
+// with the play's lines.
+func (c *Client) note(ctx context.Context, o startOrder, level slog.Level, msg string, err error) {
+	rep := logReport{Level: level, Msg: msg}
+	attrs := []any{"job", o.Job}
+	if err != nil {
+		rep.Err = err.Error()
+		attrs = append(attrs, "err", err)
+	}
+	c.log.Log(ctx, level, msg, attrs...)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	body, _ := json.Marshal(rep)
+	_ = c.send(ctx, o, http.MethodPost, "log", bytes.NewReader(body), int64(len(body)))
 }
 
 // jobURL is one of a run's routes.
@@ -572,24 +601,51 @@ func (c *Client) download(ctx context.Context, o startOrder, route, path string,
 	return err
 }
 
-// progress hands each of ffmpeg's -progress blocks to send, the latest
-// only when send is behind.
-type progress struct {
-	buf    []byte
-	blocks chan []byte
-	done   chan struct{}
+// latest hands each value put to send, the latest only when send is
+// behind.
+type latest struct {
+	vals chan []byte
+	done chan struct{}
 }
 
-func newProgress(send func([]byte)) *progress {
-	p := &progress{blocks: make(chan []byte, 1), done: make(chan struct{})}
+func newLatest(send func([]byte)) *latest {
+	l := &latest{vals: make(chan []byte, 1), done: make(chan struct{})}
 	go func() {
-		defer close(p.done)
-		for b := range p.blocks {
+		defer close(l.done)
+		for b := range l.vals {
 			send(b)
 		}
 	}()
-	return p
+	return l
 }
+
+// put hands b to send, replacing a value send has not taken yet.
+func (l *latest) put(b []byte) {
+	select {
+	case l.vals <- b:
+	default: // send is behind: the latest replaces the one waiting
+		select {
+		case <-l.vals:
+		default:
+		}
+		l.vals <- b
+	}
+}
+
+// close stops sending once the last value put is sent.
+func (l *latest) close() {
+	close(l.vals)
+	<-l.done
+}
+
+// progress hands each of ffmpeg's -progress blocks to send, the latest
+// only when send is behind.
+type progress struct {
+	*latest
+	buf []byte
+}
+
+func newProgress(send func([]byte)) *progress { return &progress{latest: newLatest(send)} }
 
 // Write takes ffmpeg's output: a block ends at its progress= line.
 func (p *progress) Write(b []byte) (int, error) {
@@ -603,26 +659,11 @@ func (p *progress) Write(b []byte) (int, error) {
 		if end < 0 {
 			break
 		}
-		block := bytes.Clone(p.buf[:i+end+1])
+		p.put(bytes.Clone(p.buf[:i+end+1]))
 		p.buf = p.buf[i+end+1:]
-		select {
-		case p.blocks <- block:
-		default: // send is behind: the latest replaces the one waiting
-			select {
-			case <-p.blocks:
-			default:
-			}
-			p.blocks <- block
-		}
 	}
 	if len(p.buf) > maxReport {
 		p.buf = p.buf[:0]
 	}
 	return len(b), nil
-}
-
-// close stops sending once ffmpeg has written its last.
-func (p *progress) close() {
-	close(p.blocks)
-	<-p.done
 }

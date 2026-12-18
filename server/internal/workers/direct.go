@@ -228,7 +228,7 @@ func (s *Server) direct(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 	if read.Direct != before.Direct || !known {
-		s.log.Info("worker reads a library folder", "worker", j.w.name, "folder", offer.Folder, "direct", read.Direct, "why", read.Why)
+		s.log.Info("worker reads a library folder", "worker", j.w.name, "session", j.session, "folder", offer.Folder, "direct", read.Direct, "why", read.Why)
 	}
 	_ = writeJSON(w, directReply{Direct: read.Direct})
 }

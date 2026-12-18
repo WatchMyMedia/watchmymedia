@@ -103,6 +103,63 @@ func clip(t *testing.T, ffmpeg string, seconds int) string {
 	return out
 }
 
+// wrapFFmpeg is ffmpeg run by a shell script that runs first first.
+func wrapFFmpeg(t *testing.T, ffmpeg, first string) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the wrapped ffmpeg is a shell script")
+	}
+	path := filepath.Join(t.TempDir(), "ffmpeg")
+	if err := ffexectest.WriteScript(path, fmt.Sprintf("#!/bin/sh\n%s\nexec '%s' \"$@\"\n", first, ffmpeg)); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// records keeps what a server logs at Info and above, and passes it on.
+type records struct {
+	next slog.Handler
+	mu   sync.Mutex
+	all  []slog.Record
+}
+
+func (r *records) Enabled(_ context.Context, l slog.Level) bool { return l >= slog.LevelInfo }
+
+func (r *records) Handle(ctx context.Context, rec slog.Record) error {
+	r.mu.Lock()
+	r.all = append(r.all, rec.Clone())
+	r.mu.Unlock()
+	if r.next.Enabled(ctx, rec.Level) {
+		return r.next.Handle(ctx, rec)
+	}
+	return nil
+}
+
+func (r *records) WithAttrs([]slog.Attr) slog.Handler { return r }
+func (r *records) WithGroup(string) slog.Handler      { return r }
+
+// find is the attributes of the first record logged with msg whose
+// attributes include those in want.
+func (r *records) find(msg string, want map[string]string) map[string]string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, rec := range r.all {
+		if rec.Message != msg {
+			continue
+		}
+		attrs := map[string]string{}
+		rec.Attrs(func(a slog.Attr) bool { attrs[a.Key] = a.Value.String(); return true })
+		ok := true
+		for k, v := range want {
+			ok = ok && attrs[k] == v
+		}
+		if ok {
+			return attrs
+		}
+	}
+	return nil
+}
+
 // pool is a server whose plays are placed on its workers, which join over
 // HTTP from this process.
 type pool struct {
@@ -111,6 +168,7 @@ type pool struct {
 	srv  *Server
 	q    *db.Queries
 	http *httptest.Server
+	logs *records // what srv logged
 	// holdPuts, while set, keeps the worker's files from arriving: the run
 	// goes on as far as the server can tell. held counts the files held,
 	// dones the runs the worker said had ended, sources the requests for a
@@ -133,7 +191,8 @@ func newServer(t *testing.T, ffmpeg string, caps playback.Capabilities) *pool {
 	}
 	subs := playback.NewSubtitles(ffmpeg, filepath.Join(t.TempDir(), "subtitles"))
 	t.Cleanup(subs.Close)
-	if p.srv, err = NewServer(context.Background(), Options{Keys: keys, Queries: p.q, Settings: settings.New(p.q), Version: "test", Log: testLog, Subtitles: subs}); err != nil {
+	p.logs = &records{next: testLog.Handler()}
+	if p.srv, err = NewServer(context.Background(), Options{Keys: keys, Queries: p.q, Settings: settings.New(p.q), Version: "test", Log: slog.New(p.logs), Subtitles: subs}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(p.srv.Close)
