@@ -372,10 +372,16 @@ func capsKeyForDevice(ctx context.Context, ffmpeg, pref string, device *int) cap
 		CPUs: cpus, CPUQuota: quota}
 }
 
-// capsFile is a kept detection. Capabilities' unexported fields are kept
-// beside it.
+// capsFile is a kept detection: the key it was made for, and the
+// capabilities in their full form.
 type capsFile struct {
-	Key         capsKey              `json:"key"`
+	Key capsKey `json:"key"`
+	capsForm
+}
+
+// capsForm is Capabilities with the unexported fields beside them, for
+// the detection kept on disk and the capabilities a machine sends.
+type capsForm struct {
 	Caps        Capabilities         `json:"caps"`
 	ZScale      bool                 `json:"zscale"`
 	GPUToneMap  bool                 `json:"gpuToneMap"`
@@ -384,6 +390,20 @@ type capsFile struct {
 	Audio       AudioFilters         `json:"audioFilters"`
 	Speed1080   float64              `json:"speed1080,omitempty"`
 	Diagnostics []HardwareDiagnostic `json:"diagnostics,omitempty"`
+}
+
+func formOf(c Capabilities) capsForm {
+	return capsForm{Caps: c, ZScale: c.zscale, GPUToneMap: c.gpuToneMap, DoviStrip: c.doviStrip, TenBitOnCPU: c.tenBitOnCPU, Audio: c.audio, Speed1080: c.speed1080, Diagnostics: c.Diagnostics}
+}
+
+func (f capsForm) capabilities() Capabilities {
+	c := f.Caps
+	c.zscale, c.gpuToneMap, c.doviStrip, c.tenBitOnCPU, c.audio, c.speed1080 = f.ZScale, f.GPUToneMap, f.DoviStrip, f.TenBitOnCPU, f.Audio, f.Speed1080
+	c.Diagnostics = f.Diagnostics
+	if c.Encoders == nil {
+		c.Encoders = []string{}
+	}
+	return c
 }
 
 func loadCaps(file string, key capsKey) (Capabilities, bool) {
@@ -398,20 +418,14 @@ func loadCaps(file string, key capsKey) (Capabilities, bool) {
 	if json.Unmarshal(b, &f) != nil || f.Key != key || f.Caps.Encoder == "" {
 		return Capabilities{}, false
 	}
-	c := f.Caps
-	c.zscale, c.gpuToneMap, c.doviStrip, c.tenBitOnCPU, c.audio, c.speed1080 = f.ZScale, f.GPUToneMap, f.DoviStrip, f.TenBitOnCPU, f.Audio, f.Speed1080
-	c.Diagnostics = f.Diagnostics
-	if c.Encoders == nil {
-		c.Encoders = []string{}
-	}
-	return c, true
+	return f.capabilities(), true
 }
 
 func storeCaps(file string, key capsKey, c Capabilities) {
 	if file == "" || key == (capsKey{}) {
 		return
 	}
-	b, err := json.Marshal(capsFile{Key: key, Caps: c, ZScale: c.zscale, GPUToneMap: c.gpuToneMap, DoviStrip: c.doviStrip, TenBitOnCPU: c.tenBitOnCPU, Audio: c.audio, Speed1080: c.speed1080, Diagnostics: c.Diagnostics})
+	b, err := json.Marshal(capsFile{Key: key, capsForm: formOf(c)})
 	if err != nil {
 		return
 	}

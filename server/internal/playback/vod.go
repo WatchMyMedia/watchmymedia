@@ -494,7 +494,7 @@ func (v *vodState) startRunLocked(k int) error {
 	}
 	v.dropPartialAheadLocked(k)
 	defer v.s.starting.Store(false)
-	release, err := v.m.processes.acquire(v.ctx)
+	release, err := v.processSlot()
 	if err != nil {
 		return err
 	}
@@ -568,6 +568,15 @@ func (v *vodState) launchLocked(r *vodRun, spec Spec, release func()) error {
 		close(r.done)
 	}()
 	return nil
+}
+
+// processSlot holds one of this server's process slots for a run, until
+// release; a run on another machine needs none (Session.elsewhere).
+func (v *vodState) processSlot() (release func(), err error) {
+	if v.s.elsewhere {
+		return func() {}, nil
+	}
+	return v.m.processes.acquire(v.ctx)
 }
 
 // on is mach, or this server for nil.

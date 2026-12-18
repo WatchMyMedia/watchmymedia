@@ -147,6 +147,13 @@ type Session struct {
 	// room for a play: it no longer counts against the limit.
 	yielding atomic.Bool
 	reserved bool
+	// elsewhere is a session placed on another machine (Placement): its
+	// runs hold a place there, and none of this server's conversion or
+	// process slots.
+	elsewhere bool
+	// machine names the machine a placed session runs on, "" for this
+	// server's own.
+	machine string
 	// eventMaster is Spec.EventMaster's playlist.
 	eventMaster []byte
 	// producers is protected by Manager.mu. A shared cache flight leases
@@ -918,10 +925,12 @@ func (m *Manager) newSessionLocked(spec Spec, encoder string) (*Session, context
 			}
 		}
 	}
-	if (converting(spec.Mode) || spec.ReserveSlot) && (spec.sharedKey == "" || spec.ReserveSlot) && m.claimedLocked(nil) >= m.Limit() && !m.yieldLocked() {
+	// A play placed on another machine holds a place there, not here.
+	elsewhere := placementOf(spec) != nil
+	if !elsewhere && (converting(spec.Mode) || spec.ReserveSlot) && (spec.sharedKey == "" || spec.ReserveSlot) && m.claimedLocked(nil) >= m.Limit() && !m.yieldLocked() {
 		return nil, nil, m.tooMany()
 	}
-	if m.activeLocked(nil) >= m.ProcessLimit() {
+	if !elsewhere && m.activeLocked(nil) >= m.ProcessLimit() {
 		return nil, nil, m.tooManyProcesses()
 	}
 	id := newID()
@@ -931,7 +940,7 @@ func (m *Manager) newSessionLocked(spec Spec, encoder string) (*Session, context
 	}
 	ctx, cancel := context.WithCancel(m.ctx)
 	s := &Session{ID: id, FileID: spec.FileID, PlayID: spec.PlayID, UserID: spec.UserID, Mode: spec.Mode, Encoder: encoder, Video: spec.Video,
-		Dir: dir, Started: time.Now(), cancel: cancel, done: make(chan struct{}), reserved: spec.ReserveSlot}
+		Dir: dir, Started: time.Now(), cancel: cancel, done: make(chan struct{}), reserved: spec.ReserveSlot, elsewhere: elsewhere}
 	if spec.EventMaster != nil && spec.VOD == nil {
 		s.eventMaster = spec.EventMaster.Playlist()
 	}
@@ -939,13 +948,14 @@ func (m *Manager) newSessionLocked(spec Spec, encoder string) (*Session, context
 	return s, ctx, nil
 }
 
-// activeLocked counts sessions with ffmpeg running, other than except: VOD
-// sessions that are paused for idleness, and downloads giving way to a
-// play, do not count against the limit.
+// activeLocked counts sessions with ffmpeg running here, other than
+// except: VOD sessions that are paused for idleness, downloads giving way
+// to a play, and sessions whose ffmpeg runs on another machine do not
+// count against the limit.
 func (m *Manager) activeLocked(except *Session) int {
 	n := m.liveReservations
 	for s := range m.ownedSessionsLocked() {
-		if s != except && s.runningLocked() {
+		if s != except && !s.elsewhere && s.runningLocked() {
 			n++
 		}
 	}
@@ -955,12 +965,12 @@ func (m *Manager) activeLocked(except *Session) int {
 // claimedLocked counts what the conversion limit covers: Live TV encoders,
 // video conversions running, and admitted ladder rungs even while their
 // ffmpeg is paused. An unrelated start cannot steal the slot promised by a
-// manifest. Remuxes, audio-only conversions and Live TV outputs that copy
-// the picture aren't counted.
+// manifest. Remuxes, audio-only conversions, Live TV outputs that copy
+// the picture and conversions running on another machine aren't counted.
 func (m *Manager) claimedLocked(except *Session) int {
 	n := m.liveReservations - m.liveCopies
 	for s := range m.ownedSessionsLocked() {
-		if s != except && s.converts() && (s.reserved || s.runningLocked()) {
+		if s != except && !s.elsewhere && s.converts() && (s.reserved || s.runningLocked()) {
 			n++
 		}
 	}
@@ -1010,6 +1020,11 @@ func (m *Manager) yieldLocked() bool {
 // resumes. A play may take a download's slot; a download runs only within
 // the download limit and never takes a slot from anything.
 func (m *Manager) reserveRun(s *Session) bool {
+	if s.elsewhere {
+		// Its run takes the place the session holds on its machine.
+		s.starting.Store(true)
+		return true
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.activeLocked(s) >= m.ProcessLimit() {
@@ -1104,6 +1119,7 @@ func (m *Manager) startVOD(ctx context.Context, spec Spec) (*Session, error) {
 	}
 	if placed != nil {
 		v.machine = placed.machine
+		s.machine = placed.machine.Name()
 	}
 	s.vod = v
 	s.starting.Store(true)
@@ -1120,7 +1136,7 @@ func (m *Manager) startVOD(ctx context.Context, spec Spec) (*Session, error) {
 	first := v.segmentAt(spec.StartMs * 1000)
 	m.log.Info("playback session started", "session", id, "file", spec.FileID, "mode", spec.Mode, "playlist", "vod", "segments", v.Segments(), "first", first, "encoder", encoder)
 	if placed != nil {
-		m.log.Info("playback session placed", "session", id, "machine", placed.machine.Name())
+		m.log.Info("playback session placed", "session", id, "machine", s.machine)
 	}
 	MarkStart(ctx, "session")
 	s.timing.Store(StartTimingFrom(ctx))

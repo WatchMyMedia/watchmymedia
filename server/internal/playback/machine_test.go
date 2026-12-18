@@ -117,9 +117,6 @@ type remoteRun struct {
 	name      string
 	done      chan struct{}
 	err       error
-	sent      []byte // the playlist as last sent
-	pieces    int    // how many of its pieces were sent
-	initSent  bool
 	sendError error
 }
 
@@ -135,6 +132,7 @@ func (p *remoteRun) send(ctx context.Context) {
 	go func() { exited <- p.cmd.Wait() }()
 	tick := time.NewTicker(10 * time.Millisecond)
 	defer tick.Stop()
+	sender := RunSender{Dir: p.own, Name: p.name, Put: p.put}
 	var exitErr error
 	hasExited := false
 	for {
@@ -155,17 +153,14 @@ func (p *remoteRun) send(ctx context.Context) {
 		if p.m.hold.Load() {
 			continue
 		}
-		if err := p.sendNew(); err != nil && p.sendError == nil {
+		if err := sender.Send(); err != nil && p.sendError == nil {
 			p.sendError = err
 		}
 		if !hasExited {
 			continue
 		}
 		if exitErr == nil {
-			// As the server does with its own ffmpeg's (launchLocked).
-			if exitErr = finishPlaylist(filepath.Join(p.own, p.name+".m3u8")); exitErr == nil {
-				exitErr = p.sendNew()
-			}
+			exitErr = sender.Finish()
 		}
 		p.err = firstErr(exitErr, p.sendError)
 		return
@@ -182,58 +177,17 @@ func firstErr(errs ...error) error {
 	return nil
 }
 
-// sendNew sends what ffmpeg's playlist lists that was not sent yet: the
-// init segment first, the pieces, then the playlist.
-func (p *remoteRun) sendNew() error {
-	// As the session reads it: on Windows a snapshot is claimed first, so
-	// that ffmpeg can go on replacing the playlist.
-	f, err := openPlaylist(filepath.Join(p.own, p.name+".m3u8"))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
+// put places a file the run sends into the session's folder, its init
+// segment edited as editInit says.
+func (p *remoteRun) put(name string, body io.Reader, _ int64) error {
+	b, err := io.ReadAll(body)
 	if err != nil {
 		return err
 	}
-	pl, err := io.ReadAll(f)
-	_ = f.Close()
-	if err != nil || bytes.Equal(pl, p.sent) {
-		return err
+	if p.m.editInit != nil && strings.HasSuffix(name, "-init.mp4") {
+		b = p.m.editInit(p.n, b)
 	}
-	if !p.initSent {
-		b, err := os.ReadFile(filepath.Join(p.own, p.name+"-init.mp4"))
-		if err != nil {
-			return err
-		}
-		if p.m.editInit != nil {
-			b = p.m.editInit(p.n, b)
-		}
-		if err := place(p.dir, p.name+"-init.mp4", b); err != nil {
-			return err
-		}
-		p.initSent = true
-	}
-	var listed []string
-	for line := range strings.Lines(string(pl)) {
-		if l := strings.TrimSpace(line); l != "" && !strings.HasPrefix(l, "#") {
-			listed = append(listed, l)
-		}
-	}
-	for _, name := range listed[min(p.pieces, len(listed)):] {
-		b, err := os.ReadFile(filepath.Join(p.own, name))
-		if err != nil {
-			return err
-		}
-		if err := place(p.dir, name, b); err != nil {
-			return err
-		}
-		_ = os.Remove(filepath.Join(p.own, name))
-		p.pieces++
-	}
-	if err := place(p.dir, p.name+".m3u8", pl); err != nil {
-		return err
-	}
-	p.sent = pl
-	return nil
+	return place(p.dir, name, b)
 }
 
 // place writes a file into dir whole: to name.tmp, renamed to name.
@@ -555,5 +509,47 @@ func TestPlacement(t *testing.T) {
 	}
 	if freed.Load() != 3 {
 		t.Error("the refused play's place was not given back")
+	}
+}
+
+// A play placed on another machine holds its place there and none of this
+// server's: with both conversion slots here taken and every ffmpeg slot
+// busy, placed plays start and seek, and this server still refuses a
+// conversion of its own.
+func TestPlacedPlaysTakeNoSlotsHere(t *testing.T) {
+	ffmpeg := needFFmpeg(t)
+	t.Parallel()
+	src := keyedSampleAt(t, ffmpeg, "24", 60, "0")
+	m := NewManager(ffmpeg, filepath.Join(t.TempDir(), "transcode"), detectedCaps(ffmpeg, "software"), time.Minute, 2, testLog)
+	m.vodAhead = time.Hour
+	running(t, m, "here-1", ModeTranscode)
+	running(t, m, "here-2", ModeTranscode)
+	m.processes.mu.Lock()
+	m.processes.used = m.processes.max
+	m.processes.mu.Unlock()
+	machine := newRemoteMachine(t, "mini PC", ffmpeg, detectedCaps(ffmpeg, "software"))
+	placeOn(m, machine)
+	var placed []*Session
+	for i := range 3 {
+		spec := vodTranscodeSpec(src)
+		spec.PlayID = fmt.Sprintf("placed-%d", i)
+		placed = append(placed, startPlaced(t, m, spec))
+	}
+	if _, _, err := placed[0].VODFile(context.Background(), "v00008.m4s"); err != nil {
+		t.Fatalf("a seek in a placed play: %v", err)
+	}
+	if c, r := m.Claimed(), m.Running(); c != 2 || r != 2 {
+		t.Errorf("claimed %d, running %d here: the placed plays count", c, r)
+	}
+	for _, s := range placed {
+		if s.Machine() != "mini PC" {
+			t.Errorf("session runs on %q", s.Machine())
+		}
+	}
+	m.mu.Lock()
+	_, _, err := m.newSessionLocked(Spec{FileID: 9, Mode: ModeTranscode}, "libx264")
+	m.mu.Unlock()
+	if !errors.Is(err, ErrTooManySessions) {
+		t.Errorf("a conversion here past both slots: %v", err)
 	}
 }

@@ -98,6 +98,10 @@ func (l localMachine) Run(ctx context.Context, job Job) (Process, error) {
 	return cmd, nil
 }
 
+// Machine names the machine the session's ffmpeg runs on: "" for this
+// server.
+func (s *Session) Machine() string { return s.machine }
+
 // A Placer picks the machine a play that converts its video runs on, for
 // a server with machines other than itself to convert on. Without one
 // every play runs here.
