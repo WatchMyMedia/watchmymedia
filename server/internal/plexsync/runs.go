@@ -27,9 +27,11 @@ func stamp(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z
 type scopeCandidate struct {
 	UserID, PlexUserID                                   int64
 	Kind, SectionID, SectionUUID, RemoteKey, Fingerprint string
-	Found                                                found
-	LibraryID                                            int64
-	SourceKnown                                          bool
+	// GUID is the Plex item's own ID, which its fingerprint covers.
+	GUID        string
+	Found       found
+	LibraryID   int64
+	SourceKnown bool
 }
 
 func itemFingerprint(i plex.Item) string {
@@ -622,7 +624,7 @@ func (s *Service) execute(ctx context.Context, r db.PlexSyncRun) (string, bool, 
 		for _, v := range scope {
 			f, ok := fresh[candidateKey(v.UserID, v.SectionID, v.RemoteKey)]
 			if v.Outcome == "" && v.SourceKnown == 1 && ok {
-				items = append(items, sourceItem{user: v.UserID, section: v.SectionID, key: v.RemoteKey, fresh: f.Fingerprint, approved: v.Fingerprint})
+				items = append(items, sourceItem{user: v.UserID, section: v.SectionID, key: v.RemoteKey, fresh: f.Fingerprint, approved: v.Fingerprint, guid: f.GUID})
 			}
 		}
 		state, err := s.sourceChanges(ctx, r, items)
@@ -678,10 +680,11 @@ const rebuiltSourceItems = 10
 
 // sourceItem is one watched Plex item to compare with the identity its rating
 // key had when it was last written: fresh is what Plex says now, approved what
-// the run's preview saw (the same as fresh in a scheduled sync).
+// the run's preview saw (the same as fresh in a scheduled sync), and guid the
+// item's own Plex ID now.
 type sourceItem struct {
-	user, section        int64
-	key, fresh, approved string
+	user, section              int64
+	key, fresh, approved, guid string
 }
 
 type sourceState struct {
@@ -690,19 +693,38 @@ type sourceState struct {
 	changed map[string]bool
 	// unseen: no identity is recorded yet; writing the item records one.
 	unseen map[string]bool
+	// refreshed: Plex changed the item's details but it is the same item.
+	// It syncs with them, and writing it records them.
+	refreshed map[string]bool
+}
+
+// recordedItem is what plex_source_items holds for a rating key.
+type recordedItem struct{ fingerprint, guid string }
+
+// sameItem reports whether an item whose identity changed is still the item
+// recorded: Plex refreshed its details (found an IMDb ID, or the show's
+// numbering was set) and kept its own ID. An item recorded before IDs were
+// kept has none to compare; Plex's is taken for it once, and the rebuilt
+// server check counts it as changed. An item Plex gives no ID is never the
+// same item.
+func sameItem(recorded, fresh string) bool {
+	return fresh != "" && (recorded == "" || recorded == fresh)
 }
 
 // sourceChanges compares items with the identities recorded for their rating
 // keys, reading each person's section once. A Plex metadata refresh (a new
-// IMDb ID, another agent's GUID) changes one item: it is skipped and logged,
-// and the connection keeps syncing. When most items changed, the Plex server
-// was most likely rebuilt, and the run stops as source_identity_changed, which
+// IMDb ID, the show's numbering) changes an item's identity but not its own
+// Plex ID: it syncs with the new details. An item whose Plex ID changed
+// (another agent's, or matched to another title) is skipped, and the
+// connection keeps syncing. When most items changed, the Plex server was
+// most likely rebuilt, and the run stops as source_identity_changed, which
 // pauses the connection until an admin checks it. Either way nothing is
 // written for a changed item.
 func (s *Service) sourceChanges(ctx context.Context, r db.PlexSyncRun, items []sourceItem) (sourceState, error) {
-	out := sourceState{changed: map[string]bool{}, unseen: map[string]bool{}}
-	known := map[[2]int64]map[string]string{}
-	compared := 0
+	out := sourceState{changed: map[string]bool{}, unseen: map[string]bool{}, refreshed: map[string]bool{}}
+	known := map[[2]int64]map[string]recordedItem{}
+	compared, unproven := 0, 0
+	var backfill []db.SetPlexSourceGUIDParams
 	for _, v := range items {
 		k := candidateKey(v.user, v.section, v.key)
 		stored, ok := known[[2]int64{v.user, v.section}]
@@ -711,9 +733,9 @@ func (s *Service) sourceChanges(ctx context.Context, r db.PlexSyncRun, items []s
 			if err != nil {
 				return out, err
 			}
-			stored = make(map[string]string, len(rows))
+			stored = make(map[string]recordedItem, len(rows))
 			for _, row := range rows {
-				stored[row.RemoteKey] = row.Fingerprint
+				stored[row.RemoteKey] = recordedItem{row.Fingerprint, row.Guid}
 			}
 			known[[2]int64{v.user, v.section}] = stored
 		}
@@ -724,21 +746,62 @@ func (s *Service) sourceChanges(ctx context.Context, r db.PlexSyncRun, items []s
 			out.changed[k] = true
 		case !seen:
 			out.unseen[k] = true
+		case old.fingerprint == v.fresh:
+			compared++
+			// The identity covers the Plex ID, so an unchanged one
+			// proves the ID of an item recorded before IDs were kept.
+			if old.guid == "" && v.guid != "" {
+				backfill = append(backfill, db.SetPlexSourceGUIDParams{Guid: v.guid, MachineIdentifier: r.MachineIdentifier, SourceEpoch: r.SourceEpoch, UserID: v.user, SectionID: v.section, RemoteKey: v.key, Fingerprint: v.fresh})
+			}
+		case sameItem(old.guid, v.guid):
+			compared++
+			out.refreshed[k] = true
+			if old.guid == "" {
+				unproven++
+			}
 		default:
 			compared++
-			if old != v.fresh {
-				out.changed[k] = true
-			}
+			out.changed[k] = true
 		}
 	}
 	n := len(out.changed)
-	if n >= rebuiltSourceItems && 2*n >= compared {
+	if all := n + unproven; all >= rebuiltSourceItems && 2*all >= compared {
 		return out, fail(Conflict, "source_identity_changed")
 	}
-	if n > 0 {
-		s.log.Warn("plex: items changed in Plex since they were last read; skipped", "connection", *r.ConnectionID, "run", r.ID, "items", n, "compared", compared)
+	if len(backfill) > 0 {
+		if err := s.q.Transaction(ctx, func(q *db.Queries) error {
+			for _, v := range backfill {
+				if err := q.SetPlexSourceGUID(ctx, v); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			return out, err
+		}
 	}
+	if len(out.refreshed) > 0 {
+		s.log.Info("plex: items whose details changed in Plex; synced with the new details", "connection", *r.ConnectionID, "run", r.ID, "items", len(out.refreshed))
+	}
+	s.reportChanged(*r.ConnectionID, r.ID, n, compared)
 	return out, nil
+}
+
+// reportChanged logs the items a run skipped as changed in Plex: a warning
+// when their number is new for the connection (and once after a start), at
+// debug level while it stays the same, as it does run after run until an
+// admin acts on them.
+func (s *Service) reportChanged(connection, run int64, n, compared int) {
+	s.mu.Lock()
+	last, ok := s.changedItems[connection]
+	s.changedItems[connection] = n
+	s.mu.Unlock()
+	switch {
+	case n > 0 && (!ok || n != last):
+		s.log.Warn("plex: items changed in Plex since they were last read; skipped", "connection", connection, "run", run, "items", n, "compared", compared)
+	case n > 0:
+		s.log.Debug("plex: items changed in Plex since they were last read; skipped", "connection", connection, "run", run, "items", n, "compared", compared)
+	}
 }
 
 // planScheduled decides, from what is recorded here, which of a scheduled
@@ -761,7 +824,7 @@ func (s *Service) planScheduled(ctx context.Context, r db.PlexSyncRun, fresh map
 		v := fresh[k]
 		if v.SourceKnown {
 			n, _ := strconv.ParseInt(v.SectionID, 10, 64)
-			items = append(items, sourceItem{user: v.UserID, section: n, key: v.RemoteKey, fresh: v.Fingerprint, approved: v.Fingerprint})
+			items = append(items, sourceItem{user: v.UserID, section: n, key: v.RemoteKey, fresh: v.Fingerprint, approved: v.Fingerprint, guid: v.GUID})
 		}
 	}
 	state, err := s.sourceChanges(ctx, r, items)
@@ -776,7 +839,8 @@ func (s *Service) planScheduled(ctx context.Context, r db.PlexSyncRun, fresh map
 		switch {
 		case state.changed[k]:
 			counts.Unavailable++
-		case state.unseen[k]:
+		case state.unseen[k], state.refreshed[k]:
+			// Writing it records its identity.
 			write = append(write, v)
 		case v.Found.category == "matched" && excluded[exclusionKey(v.UserID, v.Found.example.ItemType, v.Found.target.ItemID)]:
 			counts.LocalKept++
@@ -846,23 +910,25 @@ func (s *Service) planScheduled(ctx context.Context, r db.PlexSyncRun, fresh map
 	})
 	return write, err
 }
-func (s *Service) verifyFingerprint(ctx context.Context, q *db.Queries, r db.PlexSyncRun, v db.PlexRunScope) error {
+
+// verifyFingerprint checks, as the item is written, that its rating key
+// still names the item recorded, and records its identity and Plex ID: new,
+// refreshed by Plex (sameItem), or with the ID it lacked.
+func (s *Service) verifyFingerprint(ctx context.Context, q *db.Queries, r db.PlexSyncRun, v db.PlexRunScope, guid string) error {
 	if v.SourceKnown != 1 {
 		return nil
 	}
-	key := db.GetPlexSourceFingerprintParams{MachineIdentifier: r.MachineIdentifier, SourceEpoch: r.SourceEpoch, UserID: v.UserID, SectionID: v.SectionID, RemoteKey: v.RemoteKey}
-	old, err := q.GetPlexSourceFingerprint(ctx, key)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	old, err := q.GetPlexSourceItem(ctx, db.GetPlexSourceItemParams{MachineIdentifier: r.MachineIdentifier, SourceEpoch: r.SourceEpoch, UserID: v.UserID, SectionID: v.SectionID, RemoteKey: v.RemoteKey})
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
 		return err
-	}
-	if err == nil && old != v.Fingerprint {
+	case old.Fingerprint == v.Fingerprint && (old.Guid != "" || guid == ""):
+		return nil
+	case old.Fingerprint != v.Fingerprint && !sameItem(old.Guid, guid):
 		return fail(Conflict, "source_identity_changed")
 	}
-	if err := q.InsertPlexSourceFingerprint(ctx, db.InsertPlexSourceFingerprintParams{MachineIdentifier: r.MachineIdentifier, SourceEpoch: r.SourceEpoch, UserID: v.UserID, SectionID: v.SectionID, RemoteKey: v.RemoteKey, Fingerprint: v.Fingerprint}); err != nil {
-		return err
-	}
-
-	return nil
+	return q.PutPlexSourceItem(ctx, db.PutPlexSourceItemParams{MachineIdentifier: r.MachineIdentifier, SourceEpoch: r.SourceEpoch, UserID: v.UserID, SectionID: v.SectionID, RemoteKey: v.RemoteKey, Fingerprint: v.Fingerprint, Guid: guid})
 }
 func (s *Service) recordOutcome(ctx context.Context, q *db.Queries, v db.PlexRunScope, outcome string) error {
 	n, err := q.SetPlexScopeOutcome(ctx, db.SetPlexScopeOutcomeParams{Outcome: outcome, RunID: v.RunID, UserID: v.UserID, SectionID: v.SectionID, RemoteKey: v.RemoteKey})
@@ -978,7 +1044,7 @@ func (s *Service) applyBatch(ctx context.Context, r db.PlexSyncRun, scope []db.P
 				return err
 			}
 			if verify[i] {
-				if err := s.verifyFingerprint(ctx, q, r, v); err != nil {
+				if err := s.verifyFingerprint(ctx, q, r, v, fresh[candidateKey(v.UserID, v.SectionID, v.RemoteKey)].GUID); err != nil {
 					return err
 				}
 			}

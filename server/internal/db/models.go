@@ -954,6 +954,7 @@ type PlexSourceItem struct {
 	SectionID         int64  `json:"section_id"`
 	RemoteKey         string `json:"remote_key"`
 	Fingerprint       string `json:"fingerprint"`
+	Guid              string `json:"guid"`
 }
 
 type PlexSyncRun struct {
