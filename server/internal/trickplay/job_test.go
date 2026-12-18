@@ -115,6 +115,9 @@ func withHDR(hdr string, dv int64) fileOpt {
 
 func withSize(n int64) fileOpt { return func(p *db.UpsertMediaFileParams) { p.Size = n } }
 
+// withPath puts the file at path, such as a clip a test made.
+func withPath(path string) fileOpt { return func(p *db.UpsertMediaFileParams) { p.Path = path } }
+
 func noVideo() fileOpt { return func(p *db.UpsertMediaFileParams) { p.VideoCodec = nil } }
 
 // add stores a present file of durationMs, first seen at seen.
