@@ -5,8 +5,9 @@ import { plural, relativeTime, resolutionLabel, sentence } from './format'
 import { encoderLabel } from './transcodingSettings'
 
 // Transcoding workers in words: how the Transcoding page says where video is
-// converted, each machine's state, the keys and what revoking one does, and
-// the Add a worker steps. Only words and rules: the pages draw them.
+// converted, each machine's state, the keys and what revoking one does, the
+// Add a worker steps, and Activity's line for each machine. Only words and
+// rules: the pages draw them.
 
 /** Where the guide to workers is. */
 export const WORKERS_GUIDE = 'https://github.com/WatchMyMedia/watchmymedia/blob/main/docs/workers.md'
@@ -553,7 +554,7 @@ export function workerProblemWords(problem: string | undefined, name?: string): 
   return undefined
 }
 
-// ---------------------------------------------------------------- a worker's page
+// ---------------------------------------------------------------- a worker's page and Activity
 
 const CODEC: Record<string, string> = { hevc: 'HEVC', h265: 'HEVC', h264: 'H.264', avc: 'H.264', av1: 'AV1', vp9: 'VP9', mpeg2video: 'MPEG-2' }
 
@@ -573,6 +574,25 @@ export function conversionWords(source: MediaSide | undefined, sent: MediaSide |
 /** "2.4 times the speed it plays". */
 export function speedWords(speed: number): string {
   return speed > 0 ? `${speed < 10 ? speed.toFixed(1) : Math.round(speed)} times the speed it plays` : 'starting'
+}
+
+/** How a worker reads a play's file, for Activity. */
+export function readsWords(reads: string | undefined): string {
+  return reads === 'direct' ? 'Itself, from the library folder' : reads === 'server' ? 'Through this server' : ''
+}
+
+/** A machine's line in Activity: what it converts with and what it is converting, or why it takes none. */
+export function machineActivityLine(m: { state: WorkerState; encoder: string; hwaccel?: string }, titles: readonly string[]): string {
+  // Beside its pill, so these say why it takes no plays rather than the pill again.
+  switch (m.state) {
+    case 'paused': return 'Takes no plays until you turn it back on'
+    case 'no_gpu': return 'Takes no plays until its GPU can be used'
+    case 'needs_update': return 'Takes no plays until it runs this server’s version'
+    case 'testing': return 'Takes no new plays while it tests itself'
+    case 'not_answering': return 'Isn’t connected to this server'
+  }
+  const encoder = m.hwaccel ? convertsWith({ hwaccel: m.hwaccel as Capabilities['hwaccel'] }) : encoderNameWords(m.encoder)
+  return [encoder, titles.length ? titles.join(', ') : 'nothing now'].filter(Boolean).join(' · ')
 }
 
 /**
@@ -613,4 +633,12 @@ export function canDoRows(caps: Capabilities): [string, string][] {
     ['Subtitles', caps.libass ? 'Burns them in when a device needs that' : 'Can’t burn them in'],
     ['Speed', caps.speed4k ? `4K at ${Math.round(caps.speed4k)} frames a second, about ${filmSpeed(caps.speed4k)} times the speed a film plays` : 'Not tested in 4K'],
   ]
+}
+
+/** An ffmpeg encoder's name as the page calls it: h264_qsv is "Quick Sync", libx264 the "Software encoder". */
+export function encoderNameWords(encoder: string | undefined): string {
+  if (!encoder) return ''
+  const m = /_(qsv|nvenc|vaapi|videotoolbox|amf|rkmpp)$/.exec(encoder)
+  if (m) return encoderLabel(m[1])
+  return /^lib(x26[45]|svtav1|aom|vpx)/.test(encoder) ? 'Software encoder' : encoder
 }

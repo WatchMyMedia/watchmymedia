@@ -327,7 +327,9 @@ the user asks in this conversation; see Authority in the root file.
   sections (`src/pages/settings/transcoding/Workers.tsx`), Add a worker at
   `transcoding/workers/add/<step>` (`AddWorker.tsx`) and a worker's page at
   `transcoding/workers/<name>` (`Worker.tsx`), the last two loaded only when
-  opened; their words and rules are `src/lib/workers.ts`. The hub reads `workersHubQuery` once, with no interval; only Add a
+  opened; their words and rules are `src/lib/workers.ts`, and Activity's
+  machines card and "Converting on" come from what `/api/activity` already
+  sends. The hub reads `workersHubQuery` once, with no interval; only Add a
   worker's check step asks again (`workersHubLookingQuery`, while it is on
   screen), and a worker's page only while its test runs or its last plays
   finish (`workerPagePoll`). A new key is shown once: Add a worker holds it

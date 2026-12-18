@@ -1,9 +1,10 @@
 import { environmentManager, focusManager, QueryClient, QueryObserver } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { workersHubLookingQuery, WORKERS_LOOK_EVERY_MS } from '../api/workers'
+import { activityCapacity, kindsLine, nowSentence } from './activityWords'
 import {
-  addStep, capacity, checkDraft, chooseStart, draftChanged, fileRequest, freeKeyName, gpuFault, hubStatus, joinedWords, keyLine, limitChoices, limitLine,
-  makeKeyRefusal, noWorkersYet, readyWords, revokeWords, sameResults, startDraft, waitedWords, waitingReasons, workerChecks, workerLine, workerPagePoll,
+  addStep, capacity, checkDraft, chooseStart, draftChanged, encoderNameWords, fileRequest, freeKeyName, gpuFault, hubStatus, joinedWords, keyLine, limitChoices, limitLine,
+  machineActivityLine, makeKeyRefusal, noWorkersYet, readyWords, revokeWords, sameResults, startDraft, waitedWords, waitingReasons, workerChecks, workerLine, workerPagePoll,
   workerPill, workerProblemWords,
 } from './workers'
 import { caps, emptyHub, hub, key, noGpu, NOW, VERSION, worker } from './workersStandIns'
@@ -236,5 +237,31 @@ describe('the check step’s poll', () => {
     await vi.advanceTimersByTimeAsync(WORKERS_LOOK_EVERY_MS * 4)
     expect(asked).toHaveBeenCalledTimes(1)
     leave()
+  })
+})
+
+describe('Activity with workers', () => {
+  const t = { sessions: 1, max: 2, encoder: 'libx264', serverTakesPlays: true, workers: [{ name: 'node-a', state: 'ready' as const, encoder: 'h264_qsv', hwaccel: 'qsv', limit: 3, used: 2 }, { name: 'node-b', state: 'paused' as const, encoder: 'h264_qsv', hwaccel: 'qsv', limit: 3, used: 1 }] }
+
+  it('counts each machine’s share, leaving out a paused worker’s', () => {
+    expect(activityCapacity(t)).toEqual({ used: 4, limit: 5 })
+    expect(activityCapacity({ ...t, serverTakesPlays: false })).toEqual({ used: 4, limit: 3 })
+  })
+
+  it('says the server and its workers are keeping up, and which conversions are on workers', () => {
+    const play = (id: number) => ({ user: { id, name: `Viewer ${id}` }, state: 'playing', stream: { mode: 'transcode' }, transcode: { speed: 2.4 } })
+    const plays = [play(1), play(2)] as never
+    expect(nowSentence({ plays, live: [], transcoder: t }).headline).toContain('The server and its workers are keeping up.')
+    expect(nowSentence({ plays, live: [], transcoder: { ...t, sessions: 2 } }).headline).toContain('Every machine’s converting share is in use.')
+    expect(kindsLine(['video', 'video', 'original'], 2)).toBe('1 playing the original · 2 being converted, all on workers')
+    expect(kindsLine(['video', 'video'], 1)).toBe('2 being converted, 1 on workers')
+  })
+
+  it('gives each machine its line', () => {
+    expect(machineActivityLine({ state: 'ready', encoder: 'h264_qsv', hwaccel: 'qsv' }, ['Harbor Nine', 'The Long Orbit'])).toBe('Quick Sync · Harbor Nine, The Long Orbit')
+    expect(machineActivityLine({ state: 'paused', encoder: 'h264_qsv' }, [])).toBe('Takes no plays until you turn it back on')
+    expect(machineActivityLine({ state: 'no_gpu', encoder: 'libx264' }, [])).toBe('Takes no plays until its GPU can be used')
+    expect(encoderNameWords('h264_videotoolbox')).toBe('VideoToolbox')
+    expect(encoderNameWords('libx264')).toBe('Software encoder')
   })
 })

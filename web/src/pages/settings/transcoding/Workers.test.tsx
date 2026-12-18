@@ -3,13 +3,15 @@ import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } fr
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { librariesQuery, serverQuery } from '../../../api/queries'
+import { liveActivityQuery } from '../../../api/activity'
+import { librariesQuery, liveTVCapabilitiesQuery, serverQuery } from '../../../api/queries'
 import { settingsQuery, trickplayQuery } from '../../../api/settings'
 import { workerQuery, workersHubQuery, type WorkersHub } from '../../../api/workers'
 import { AuthContext, type AuthContextValue } from '../../../authContext'
 import { shouldAskToLeave } from '../../../lib/drafts'
 import { draftChanged, fileRequest, startDraft, type HeldKey } from '../../../lib/workers'
 import { detail, emptyHub, hub, key, made, noGpu, NOW, VERSION, worker } from '../../../lib/workersStandIns'
+import { NowPlaying } from '../../activity/NowPlaying'
 import { TranscodingSettings } from '../Transcoding'
 import { AddWorkerFlow, CheckStep, ReadyStep, StartStep, WhereStep } from './AddWorker'
 import { TranscodingHub } from './Hub'
@@ -18,7 +20,7 @@ import { RevokeKeyDialog } from './Workers'
 
 // Transcoding with workers, drawn from stand-in replies put in the cache
 // before drawing: the page with none, with some and when none can convert;
-// each step of Add a worker; a worker's page; and revoking a key.
+// each step of Add a worker; a worker's page; revoking a key; and Activity.
 
 let qc: QueryClient
 beforeEach(() => {
@@ -300,5 +302,33 @@ describe('a worker’s page', () => {
     const words = text(await draw(<TranscodingSettings />, { admin: false, path: '/settings/transcoding/workers/node-a' }))
     expect(words).toContain('Only admins can change the server’s settings.')
     expect(words).not.toContain('Take new plays')
+  })
+})
+
+describe('Activity with workers', () => {
+  it('each machine’s share, and on each play the worker converting it and how it reads the file', async () => {
+    qc.setQueryData(liveTVCapabilitiesQuery.queryKey, { enabled: false } as never)
+    qc.setQueryData(liveActivityQuery.queryKey, {
+      plays: [{
+        id: 'p1', user: { id: 3, name: 'Robin' }, device: { id: 4, name: 'Living room TV' }, network: 'local', state: 'playing', startedAt: '2026-12-18T19:40:00Z', lastSeenAt: '2026-12-18T19:59:59Z',
+        positionMs: 60_000, bufferedMs: 30_000, durationMs: 3_000_000, playedMs: 60_000, pausedMs: 0, fileId: 9, bytesSent: 1e8, bandwidth: 8e6,
+        item: { type: 'movie', title: 'The Long Orbit' },
+        stream: { mode: 'transcode', reasons: ['client cannot decode hevc video'], source: { container: 'mkv', videoCodec: 'hevc', width: 3840, height: 2160 }, stream: { container: 'hls', videoCodec: 'h264', width: 1920, height: 1080 }, encoder: 'h264_qsv' },
+        transcode: { speed: 2.4, positionMs: 90_000, machine: 'node-a', reads: 'server' },
+      }],
+      summary: { streams: 1, direct: 0, remux: 0, audio: 0, transcode: 1, bandwidth: { local: 8e6, tailnet: 0, remote: 0 } },
+      transcoder: { sessions: 0, max: 2, encoder: 'libx264', serverTakesPlays: true, workers: [{ name: 'node-a', state: 'ready', encoder: 'h264_qsv', hwaccel: 'qsv', limit: 3, used: 1 }, { name: 'node-b', state: 'paused', encoder: 'h264_qsv', hwaccel: 'qsv', limit: 3, used: 0 }] },
+    } as never)
+    const words = text(await draw(<NowPlaying />, { path: '/activity' }))
+    expect(words).toContain('1 person is watching. The server and its workers are keeping up.')
+    expect(words).toContain('1 being converted, all on workers')
+    expect(words).toContain('Converting video: 1 of 5 at once')
+    expect(words).toContain('Each machine’s share. A paused worker isn’t counted.')
+    expect(words).toContain('Software encoder · sending the 1 play')
+    expect(words).toContain('Quick Sync · The Long Orbit')
+    expect(words).toContain('Takes no plays until you turn it back on')
+    expect(words).toContain('Converting on node-a')
+    expect(words).toContain('Converted on node-a')
+    expect(words).toContain('Reads the file Through this server')
   })
 })
