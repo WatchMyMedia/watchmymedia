@@ -128,11 +128,13 @@ func run(args []string) error {
 		return foldersCommand(context.Background(), os.Stdout)
 	case "worker":
 		return workerCommand()
+	case "worker-key":
+		return workerKeyCommand(os.Stdout)
 	case "version":
 		fmt.Println(version)
 		return nil
 	default:
-		return fmt.Errorf("unknown command %q (expected serve, worker, backup, openapi, probe-transcoder, gpu-adapters, folders or version)", cmd)
+		return fmt.Errorf("unknown command %q (expected serve, worker, worker-key, backup, openapi, probe-transcoder, gpu-adapters, folders or version)", cmd)
 	}
 }
 
@@ -577,19 +579,22 @@ func serve(parent context.Context) error {
 	log.Info("lists", "enabled", cfg.Lists.Enabled, "mdblist", listService.MDBList().Configured())
 	log.Info("cast", "enabled", cfg.Cast.Enabled, "app_id", cfg.Cast.AppID, "url", cfg.Cast.URL, "receiver_origins", cfg.Cast.ReceiverOrigins)
 	router.Handle("/*", webui.Handler())
-	// Other machines on the local network convert plays only when the
-	// server has a workers key; without one nothing of theirs is made and
-	// their routes are not there.
-	handler := http.Handler(router)
-	if cfg.Workers.Key != "" {
-		pool := workers.NewServer(workers.Options{Keys: workers.ConfigKey(cfg.Workers.Key), Version: version, Log: log})
-		sessions.SetPlacer(pool)
-		handler = workers.Front(router, guard.Middleware(pool))
-		// Stopping, the server forgets its workers first, so its plays' runs
-		// on them end at once.
-		defer context.AfterFunc(ctx, pool.Close)()
-		log.Info("workers", "enabled", true)
+	// Other machines on the local network convert plays only while the
+	// server has a workers key, in its configuration or made by an admin:
+	// without one their routes are not there and every play stays here.
+	// Whether there is one is kept in memory; nothing of theirs runs until
+	// one joins.
+	workerKeys, err := workers.NewKeyring(ctx, queries, cfg.Workers.Key)
+	if err != nil {
+		return fmt.Errorf("workers' keys: %w", err)
 	}
+	pool := workers.NewServer(workers.Options{Keys: workerKeys, Version: version, Log: log})
+	sessions.SetPlacer(pool)
+	handler := workers.Front(router, guard.Middleware(pool), workerKeys.Any)
+	// Stopping, the server forgets its workers first, so its plays' runs
+	// on them end at once.
+	defer context.AfterFunc(ctx, pool.Close)()
+	log.Info("workers", "key", workerKeys.Any(), "key_in_config", cfg.Workers.Key != "")
 
 	// Request contexts derive from baseCtx so long-lived responses (the SSE
 	// event stream, later HLS sessions) end as soon as shutdown begins instead

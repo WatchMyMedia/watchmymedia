@@ -1328,3 +1328,24 @@ type WatchState struct {
 	UpdatedAt   string  `json:"updated_at"`
 	HiddenAt    *string `json:"hidden_at"`
 }
+
+type Worker struct {
+	Name          string `json:"name"`
+	KeyID         *int64 `json:"key_id"`
+	FirstSeen     string `json:"first_seen"`
+	LastSeen      string `json:"last_seen"`
+	Version       string `json:"version"`
+	Capabilities  string `json:"capabilities"`
+	Paused        int64  `json:"paused"`
+	MaxPlays      *int64 `json:"max_plays"`
+	AllowSoftware int64  `json:"allow_software"`
+}
+
+type WorkerKey struct {
+	ID         int64   `json:"id"`
+	Name       string  `json:"name"`
+	Hash       []byte  `json:"hash"`
+	CreatedAt  string  `json:"created_at"`
+	LastUsedAt *string `json:"last_used_at"`
+	RevokedAt  *string `json:"revoked_at"`
+}

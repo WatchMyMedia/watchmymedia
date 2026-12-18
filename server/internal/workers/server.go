@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
@@ -23,23 +22,6 @@ import (
 	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/playback"
 )
-
-// Keys says which keys let a worker join.
-type Keys interface {
-	Admits(key string) bool
-}
-
-// ConfigKey is the one key in the server's configuration.
-type ConfigKey string
-
-// Admits compares key with k in constant time, whatever their lengths.
-func (k ConfigKey) Admits(key string) bool {
-	if k == "" {
-		return false
-	}
-	a, b := sha256.Sum256([]byte(k)), sha256.Sum256([]byte(key))
-	return subtle.ConstantTimeCompare(a[:], b[:]) == 1
-}
 
 // Options are a Server's.
 type Options struct {
@@ -93,10 +75,13 @@ func NewServer(o Options) *Server {
 	return s
 }
 
-// Front sends requests under Prefix to workers and every other to rest.
-func Front(rest, workers http.Handler) http.Handler {
+// Front sends requests under Prefix to workers while the server has a
+// workers key (on), and every other request, and those while it has none,
+// to rest: a server without a key answers none of the workers' routes. on
+// is read from memory (Keys.Any), never the database.
+func Front(rest, workers http.Handler, on func() bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, Prefix+"/") {
+		if strings.HasPrefix(r.URL.Path, Prefix+"/") && on() {
 			workers.ServeHTTP(w, r)
 			return
 		}
@@ -174,6 +159,7 @@ type worker struct {
 	s             *Server
 	token         string
 	name, version string
+	key           int64 // the key it joined with (ConfigKeyID: the configuration's)
 	caps          playback.Capabilities
 	limit         int
 	// The rest is under s.mu: the places held on it, the orders it has not
@@ -217,7 +203,8 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.TrimSpace(req.Name)
-	if !s.keys.Admits(req.Key) {
+	keyID, ok := s.keys.Admit(req.Key)
+	if !ok {
 		s.log.Warn("worker refused: not a key this server takes", "worker", name, "from", netguard.ClientIP(r.Context()))
 		http.Error(w, "not a key this server takes", http.StatusUnauthorized)
 		return
@@ -235,7 +222,7 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 	if limit <= 0 {
 		limit = playback.ConversionLimit(caps)
 	}
-	wk := &worker{s: s, token: newToken(), name: name, version: req.Version, caps: caps, limit: limit,
+	wk := &worker{s: s, token: newToken(), name: name, key: keyID, version: req.Version, caps: caps, limit: limit,
 		wake: make(chan struct{}), gone: make(chan struct{})}
 	s.mu.Lock()
 	for _, old := range s.workers {
@@ -254,6 +241,9 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	// A worker of another version joins too for now: a run it can't read
 	// whole it refuses (playback.UnmarshalJob).
+	if err := s.keys.Used(r.Context(), keyID); err != nil {
+		s.log.Warn("could not note when a workers key was last used", "err", err)
+	}
 	s.log.Info("worker joined", "worker", name, "version", req.Version, "server_version", s.version, "encoder", caps.Encoder, "hwaccel", caps.HWAccel,
 		"plays", limit, "from", netguard.ClientIP(r.Context()))
 	_ = writeJSON(w, joinReply{Token: wk.token})

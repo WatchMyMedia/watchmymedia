@@ -1139,3 +1139,47 @@ func TestMigrationTitleRatings(t *testing.T) {
 		t.Fatalf("up again: %v", err)
 	}
 }
+
+// Workers' keys are kept by their hashes, one row each, and the workers
+// by name, with their settings defaulted; going back removes both.
+func TestMigrationWorkers(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	p, q := migrateTo(t, 65)
+	if _, err := p.UpTo(ctx, 66); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(query string, args ...any) error {
+		_, err := q.db.ExecContext(ctx, query, args...)
+		return err
+	}
+	if err := exec(`INSERT INTO worker_keys (name, hash) VALUES ('cluster', x'01')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := exec(`INSERT INTO worker_keys (name, hash) VALUES ('again', x'01')`); err == nil {
+		t.Error("two keys with one hash")
+	}
+	if err := exec(`INSERT INTO workers (name, key_id, first_seen, last_seen) VALUES ('node-a', 1, '2026-12-18T10:00:00.000Z', '2026-12-18T10:00:00.000Z')`); err != nil {
+		t.Fatal(err)
+	}
+	var paused, software int64
+	var limit *int64
+	var created string
+	if err := q.db.QueryRowContext(ctx, `SELECT paused, allow_software, max_plays FROM workers WHERE name = 'node-a'`).Scan(&paused, &software, &limit); err != nil || paused != 0 || software != 0 || limit != nil {
+		t.Errorf("a worker's settings by default: %d %d %v %v", paused, software, limit, err)
+	}
+	if err := q.db.QueryRowContext(ctx, `SELECT created_at FROM worker_keys`).Scan(&created); err != nil || !strings.HasSuffix(created, "Z") {
+		t.Errorf("a key's creation: %q %v", created, err)
+	}
+	if _, err := p.DownTo(ctx, 65); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"workers", "worker_keys"} {
+		if err := exec(`SELECT 1 FROM ` + table); err == nil {
+			t.Errorf("%s left after going down", table)
+		}
+	}
+	if _, err := p.UpTo(ctx, 66); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+}

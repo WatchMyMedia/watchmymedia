@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -62,4 +63,14 @@ func workerCommand() error {
 	}
 	log.Info("worker stopped")
 	return nil
+}
+
+// workerKeyCommand prints a new workers key, for a server and its workers
+// to be given in their configuration (WATCHMYMEDIA_WORKERS_KEY and
+// WATCHMYMEDIA_WORKER_KEY), say from one Secret: a key made this way is
+// listed on the server as set in configuration. It reads and changes
+// nothing.
+func workerKeyCommand(w io.Writer) error {
+	_, err := fmt.Fprintln(w, workers.NewKey())
+	return err
 }
