@@ -1,0 +1,169 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"net/netip"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"unicode"
+
+	"watchmymedia/server/internal/hwdevice"
+)
+
+// WorkersConfig is transcoding workers: other machines on the local
+// network that convert this server's plays. Key is what a worker presents
+// to join; a server without one takes no workers and answers none of
+// their requests.
+type WorkersConfig struct {
+	Key string `yaml:"key"`
+}
+
+// MinWorkersKey is the length, in characters, below which a workers key
+// is refused: anyone on the network who guesses it gets the library's
+// files.
+const MinWorkersKey = 16
+
+// MaxWorkerName is the longest name a worker goes by, in characters.
+const MaxWorkerName = 64
+
+func (c *WorkersConfig) finalize() error {
+	c.Key = strings.TrimSpace(c.Key)
+	if c.Key != "" && len([]rune(c.Key)) < MinWorkersKey {
+		return fmt.Errorf("workers.key must be at least %d characters", MinWorkersKey)
+	}
+	return nil
+}
+
+// Worker is how `watchmymedia worker` runs: a machine that converts plays
+// for a server. It comes from the environment only.
+type Worker struct {
+	// Server is the server's address, such as http://192.168.1.10:27587
+	// (WATCHMYMEDIA_WORKER_SERVER).
+	Server string
+	// Key is the workers key the server was given
+	// (WATCHMYMEDIA_WORKER_KEY, or the file WATCHMYMEDIA_WORKER_KEY_FILE
+	// names).
+	Key string
+	// Name is what the server calls the worker (WATCHMYMEDIA_WORKER_NAME;
+	// the host's name when unset).
+	Name string
+	// Dir is the worker's own folder: each play's files while it converts,
+	// and its last detection (WATCHMYMEDIA_WORKER_DIR; a folder in the
+	// system's temporary folder when unset).
+	Dir string
+	// Max is how many plays it converts at once; 0, the default, takes
+	// what its measured speed gives, as a server's limit does
+	// (WATCHMYMEDIA_WORKER_MAX).
+	Max int
+	// Health is the loopback address the worker says whether it has joined
+	// on, at /api/health, for a container's health check; "" answers none
+	// (WATCHMYMEDIA_WORKER_HEALTH: an address, or off).
+	Health string
+	// FFmpeg, HWAccel and HWDevice are what the worker converts with, from
+	// the server's own variables (WATCHMYMEDIA_FFMPEG_PATH,
+	// WATCHMYMEDIA_TRANSCODE_HWACCEL, WATCHMYMEDIA_TRANSCODE_DEVICE).
+	FFmpeg   string
+	HWAccel  string
+	HWDevice *int
+	Log      LogConfig
+}
+
+// DefaultWorkerHealth is where a worker answers health checks: the port a
+// server's image checks.
+const DefaultWorkerHealth = "127.0.0.1:27587"
+
+// LoadWorker reads the worker's configuration from the environment.
+func LoadWorker() (Worker, error) {
+	base := Default()
+	if err := applyEnv(&base); err != nil {
+		return Worker{}, err
+	}
+	w := Worker{FFmpeg: ResolveTool(base.FFmpeg.FFmpeg), HWAccel: base.Transcode.HWAccel, HWDevice: base.Transcode.HWDevice, Log: base.Log,
+		Server: strings.TrimRight(strings.TrimSpace(os.Getenv(EnvPrefix+"WORKER_SERVER")), "/"),
+		Key:    os.Getenv(EnvPrefix + "WORKER_KEY"), Name: os.Getenv(EnvPrefix + "WORKER_NAME"), Dir: os.Getenv(EnvPrefix + "WORKER_DIR"),
+		Health: DefaultWorkerHealth}
+	if file := os.Getenv(EnvPrefix + "WORKER_KEY_FILE"); file != "" {
+		if w.Key != "" {
+			return Worker{}, fmt.Errorf("set %sWORKER_KEY or %sWORKER_KEY_FILE, not both", EnvPrefix, EnvPrefix)
+		}
+		// The operator's own file, named in the worker's environment.
+		b, err := os.ReadFile(file) //nolint:gosec // G703: not request input
+		if err != nil {
+			return Worker{}, fmt.Errorf("%sWORKER_KEY_FILE: %w", EnvPrefix, err)
+		}
+		w.Key = string(b)
+	}
+	w.Key = strings.TrimSpace(w.Key)
+	if v, ok := os.LookupEnv(EnvPrefix + "WORKER_MAX"); ok {
+		n, err := strconv.Atoi(strings.TrimSpace(v))
+		if err != nil || n < 0 {
+			return Worker{}, fmt.Errorf("%sWORKER_MAX %q must be a number, 0 or more", EnvPrefix, v)
+		}
+		w.Max = n
+	}
+	if v, ok := os.LookupEnv(EnvPrefix + "WORKER_HEALTH"); ok {
+		w.Health = strings.TrimSpace(v)
+		if strings.EqualFold(w.Health, "off") {
+			w.Health = ""
+		}
+	}
+	if w.Name = strings.TrimSpace(w.Name); w.Name == "" {
+		host, err := os.Hostname()
+		if err != nil {
+			return Worker{}, fmt.Errorf("%sWORKER_NAME is not set, and the host has no name: %w", EnvPrefix, err)
+		}
+		w.Name = host
+	}
+	if w.Dir == "" {
+		w.Dir = filepath.Join(os.TempDir(), "watchmymedia-worker")
+	}
+	var err error
+	if w.Dir, err = filepath.Abs(w.Dir); err != nil {
+		return Worker{}, err
+	}
+	return w, w.check()
+}
+
+func (w Worker) check() error {
+	if u, err := url.Parse(w.Server); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Path != "" || u.RawQuery != "" {
+		return fmt.Errorf("%sWORKER_SERVER %q must be the server's address, such as http://192.168.1.10:27587", EnvPrefix, w.Server)
+	}
+	if w.Key == "" {
+		return fmt.Errorf("%sWORKER_KEY or %sWORKER_KEY_FILE must give the server's workers key", EnvPrefix, EnvPrefix)
+	}
+	if err := CheckWorkerName(w.Name); err != nil {
+		return fmt.Errorf("%sWORKER_NAME: %w", EnvPrefix, err)
+	}
+	if w.Health != "" {
+		host, _, err := net.SplitHostPort(w.Health)
+		if a, perr := netip.ParseAddr(host); err != nil || perr != nil || !a.IsLoopback() {
+			return fmt.Errorf("%sWORKER_HEALTH %q must be a loopback address and port, such as %s, or off", EnvPrefix, w.Health, DefaultWorkerHealth)
+		}
+	}
+	if !hwdevice.Known(w.HWAccel) {
+		return fmt.Errorf("%sTRANSCODE_HWACCEL %q must be %s", EnvPrefix, w.HWAccel, hwdevice.BackendList())
+	}
+	if err := hwdevice.Validate(w.HWAccel, w.HWDevice); err != nil {
+		return fmt.Errorf("%sTRANSCODE_DEVICE: %w", EnvPrefix, err)
+	}
+	return nil
+}
+
+// CheckWorkerName refuses a name a worker can't go by: empty, longer than
+// MaxWorkerName, or with characters that don't print.
+func CheckWorkerName(name string) error {
+	if name == "" || len([]rune(name)) > MaxWorkerName {
+		return fmt.Errorf("a worker's name is 1 to %d characters", MaxWorkerName)
+	}
+	for _, r := range name {
+		if !unicode.IsPrint(r) {
+			return errors.New("a worker's name has a character that doesn't print")
+		}
+	}
+	return nil
+}

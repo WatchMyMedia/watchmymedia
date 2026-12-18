@@ -1,0 +1,78 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// A server takes workers only with a key long enough not to be guessed.
+func TestLoadWorkersKey(t *testing.T) {
+	t.Setenv("WATCHMYMEDIA_DATA_DIR", t.TempDir())
+	cfg, err := Load()
+	if err != nil || cfg.Workers.Key != "" {
+		t.Fatalf("by default: %q %v", cfg.Workers.Key, err)
+	}
+	t.Setenv("WATCHMYMEDIA_WORKERS_KEY", " correct-horse-battery-staple \n")
+	if cfg, err = Load(); err != nil || cfg.Workers.Key != "correct-horse-battery-staple" {
+		t.Fatalf("set: %q %v", cfg.Workers.Key, err)
+	}
+	t.Setenv("WATCHMYMEDIA_WORKERS_KEY", "short")
+	if _, err := Load(); err == nil {
+		t.Error("a short key was taken")
+	}
+}
+
+// A worker reads where its server is, its key, its name, its folder and
+// its limit from its environment, and what it converts with from the
+// server's own variables.
+func TestLoadWorker(t *testing.T) {
+	dir := t.TempDir()
+	keyFile := filepath.Join(dir, "key")
+	if err := os.WriteFile(keyFile, []byte("correct-horse-battery-staple\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WATCHMYMEDIA_WORKER_SERVER", "http://192.168.1.10:27587/")
+	t.Setenv("WATCHMYMEDIA_WORKER_KEY_FILE", keyFile)
+	t.Setenv("WATCHMYMEDIA_WORKER_NAME", " Attic PC ")
+	t.Setenv("WATCHMYMEDIA_WORKER_DIR", filepath.Join(dir, "work"))
+	t.Setenv("WATCHMYMEDIA_WORKER_MAX", "3")
+	t.Setenv("WATCHMYMEDIA_TRANSCODE_HWACCEL", "software")
+	w, err := LoadWorker()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.Server != "http://192.168.1.10:27587" || w.Key != "correct-horse-battery-staple" || w.Name != "Attic PC" || w.Dir != filepath.Join(dir, "work") ||
+		w.Max != 3 || w.Health != DefaultWorkerHealth || w.HWAccel != "software" || w.FFmpeg == "" {
+		t.Errorf("worker %+v", w)
+	}
+
+	t.Setenv("WATCHMYMEDIA_WORKER_HEALTH", "off")
+	t.Setenv("WATCHMYMEDIA_WORKER_NAME", "")
+	t.Setenv("WATCHMYMEDIA_WORKER_DIR", "")
+	if w, err = LoadWorker(); err != nil || w.Health != "" || w.Name == "" || !strings.HasPrefix(w.Dir, os.TempDir()) {
+		t.Errorf("defaults: %+v %v", w, err)
+	}
+
+	for name, env := range map[string][2]string{
+		"no server":            {"WATCHMYMEDIA_WORKER_SERVER", ""},
+		"a server with a path": {"WATCHMYMEDIA_WORKER_SERVER", "http://192.168.1.10:27587/api"},
+		"both keys":            {"WATCHMYMEDIA_WORKER_KEY", "correct-horse-battery-staple"},
+		"a negative limit":     {"WATCHMYMEDIA_WORKER_MAX", "-1"},
+		"health off loopback":  {"WATCHMYMEDIA_WORKER_HEALTH", "0.0.0.0:27587"},
+		"a long name":          {"WATCHMYMEDIA_WORKER_NAME", strings.Repeat("n", MaxWorkerName+1)},
+		"an unknown backend":   {"WATCHMYMEDIA_TRANSCODE_HWACCEL", "warp"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(env[0], env[1])
+			if _, err := LoadWorker(); err == nil {
+				t.Errorf("%s=%q was taken", env[0], env[1])
+			}
+		})
+	}
+	t.Setenv("WATCHMYMEDIA_WORKER_KEY_FILE", "")
+	if _, err := LoadWorker(); err == nil {
+		t.Error("a worker without a key was taken")
+	}
+}
