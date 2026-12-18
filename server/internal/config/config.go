@@ -53,6 +53,7 @@ type Config struct {
 	OpenSubtitles OpenSubtitlesConfig `yaml:"opensubtitles"`
 	Updates       UpdatesConfig       `yaml:"updates"`
 	Lists         ListsConfig         `yaml:"lists"`
+	Workers       WorkersConfig       `yaml:"workers"`
 }
 
 // ListsConfig is the lists rows can be made from.
@@ -365,6 +366,8 @@ func applyEnv(cfg *Config) error {
 	if strings.EqualFold(strings.TrimSpace(os.Getenv("HOST_OS")), "Unraid") {
 		cfg.Updates.Host = HostUnraid
 	}
+	str("WORKERS_KEY", &cfg.Workers.Key)
+	str("WORKERS_PLACEMENT", &cfg.Workers.Placement)
 	str("CAST_APP_ID", &cfg.Cast.AppID)
 	str("CAST_URL", &cfg.Cast.URL)
 	if v, ok := os.LookupEnv(EnvPrefix + "CAST_RECEIVER_ORIGINS"); ok {
@@ -550,6 +553,9 @@ func (c *Config) finalize() error {
 	}
 
 	if err := c.Cast.finalize(); err != nil {
+		return err
+	}
+	if err := c.Workers.finalize(); err != nil {
 		return err
 	}
 	if c.Updates.Enabled {

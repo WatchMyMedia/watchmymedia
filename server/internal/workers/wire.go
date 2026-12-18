@@ -1,0 +1,197 @@
+// Package workers lets other machines on the local network convert this
+// server's plays. A worker is the server's own binary run as `watchmymedia
+// worker`: it dials the server, joins with the workers key, and waits for
+// orders; the server never connects to it and shares no folder with it.
+//
+// The server's side (Server) keeps the workers that joined, places plays
+// that convert their video on them (a playback.Placer, each worker a
+// playback.Machine), and over HTTP on its own listener serves a run what
+// it reads and takes what it writes. The worker's side (Client) builds
+// each run's ffmpeg arguments itself from the run it is sent
+// (playback.UnmarshalJob) with its own capabilities and paths, never from
+// an argument list, reads the library file through the server, and sends
+// back what ffmpeg makes in the order the session reads it.
+package workers
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// Prefix is where the worker routes are on the server's listener:
+//
+//	POST /api/worker/join                    the key, name, version and capabilities; answers a token for the connection
+//	GET  /api/worker/orders                  held up to pollWait for orders to start or stop runs, or to test again; also how the server knows the worker is there
+//	POST /api/worker/drain                   the worker is stopping: it takes no new runs and finishes those it has
+//	POST /api/worker/leave                   the worker stopped
+//	POST /api/worker/capabilities            what it converts with, tested again
+//	GET  /api/worker/jobs/{id}/source        the run's library file, with Range
+//	POST /api/worker/jobs/{id}/direct        its proof that it has the run's library file itself, or why it reads it through the server
+//	GET  /api/worker/jobs/{id}/sidecar       the subtitle file it burns in
+//	GET  /api/worker/jobs/{id}/subtitles     the text track it burns in from the library file, extracted alone
+//	PUT  /api/worker/jobs/{id}/files/{name}  one of the run's files, whole
+//	POST /api/worker/jobs/{id}/progress      ffmpeg's -progress lines
+//	POST /api/worker/jobs/{id}/log           a line of the run's log on the worker, or the end of its ffmpeg's stderr so far
+//	POST /api/worker/jobs/{id}/done          how the run ended, and the end of ffmpeg's stderr
+//
+// The connection's token authorizes orders, drain, leave and
+// capabilities, each run's own token its job routes, which end with the
+// run.
+const Prefix = "/api/worker"
+
+const (
+	// pollWait is how long the server holds a request for orders when it
+	// has none to give.
+	pollWait = 25 * time.Second
+	// lostAfter is how long a worker may go without a request for orders
+	// before the server takes it as gone, with its runs; hungUpAfter, when
+	// it hung up on the last one.
+	lostAfter   = 15 * time.Second
+	hungUpAfter = 2 * time.Second
+	// stopWait is how long a stopped run's Wait waits for the worker to
+	// say its ffmpeg has stopped.
+	stopWait = 5 * time.Second
+	// seenEvery is how often a joined worker's record notes it was seen.
+	seenEvery = 5 * time.Minute
+	// goneFor is how long a worker not seen stays on the list.
+	goneFor = 7 * 24 * time.Hour
+)
+
+// The most a request's body may be: a join's (capabilities with their
+// diagnostics), a progress report or a done report's, and each of a run's
+// files.
+const (
+	maxJoin     = 1 << 20
+	maxReport   = 64 << 10
+	maxInit     = 16 << 20
+	maxPlaylist = 16 << 20
+	maxPiece    = 1 << 30
+	maxSidecar  = 16 << 20
+	maxTrack    = 64 << 20
+)
+
+type joinRequest struct {
+	Key     string `json:"key"`
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	// Capabilities are playback.MarshalCapabilities'.
+	Capabilities json.RawMessage `json:"capabilities"`
+	// Max is how many plays the worker converts at once; 0 takes what its
+	// measured speed gives.
+	Max int `json:"max,omitempty"`
+}
+
+type joinReply struct {
+	Token string `json:"token"`
+}
+
+// orders are what a request for orders answers: runs to start, and the IDs
+// of runs to stop.
+type orders struct {
+	Start []startOrder `json:"start,omitempty"`
+	Stop  []string     `json:"stop,omitempty"`
+	// Test asks the worker to test what it converts with again, and send
+	// the server what it finds (POST capabilities).
+	Test bool `json:"test,omitempty"`
+}
+
+func (o orders) empty() bool { return len(o.Start) == 0 && len(o.Stop) == 0 && !o.Test }
+
+// jobIDLength is the length of a run's ID, in hex digits.
+const jobIDLength = 16
+
+type startOrder struct {
+	Job   string `json:"job"`
+	Token string `json:"token"`
+	// Run is playback.MarshalJob's.
+	Run json.RawMessage `json:"run"`
+	// Direct offers the run's library file to read where the worker has
+	// it, nil when it reads the file through the server.
+	Direct *directOrder `json:"direct,omitempty"`
+}
+
+// logReport is a line of a run's log on the worker (Msg), which the server
+// logs with the play's lines, or the end of its ffmpeg's stderr so far
+// (Tail), which the server gives as the run's Tail while it runs.
+type logReport struct {
+	Level slog.Level `json:"level,omitempty"`
+	Msg   string     `json:"msg,omitempty"`
+	Err   string     `json:"err,omitempty"`
+	Tail  string     `json:"tail,omitempty"`
+}
+
+// maxLogLines is how many lines of a run's log on a worker the server
+// logs; maxLogLine how much of each, and tailEvery how often the worker
+// sends its ffmpeg's stderr when it has written more.
+const (
+	maxLogLines = 20
+	maxLogLine  = 1 << 10
+	tailEvery   = 2 * time.Second
+)
+
+type doneReport struct {
+	// Error is how the run failed, "" when ffmpeg made all of its part.
+	Error string `json:"error,omitempty"`
+	Tail  string `json:"tail,omitempty"`
+}
+
+// bearer is the token a request carries.
+func bearer(r *http.Request) string {
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok {
+		return ""
+	}
+	return token
+}
+
+// readJSON reads a request's body of at most limit bytes into v, and
+// answers 400 when it can't.
+func readJSON(w http.ResponseWriter, r *http.Request, limit int64, v any) bool {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit)).Decode(v); err != nil {
+		http.Error(w, "the body is not what this route takes", http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
+func writeJSON(w http.ResponseWriter, v any) error {
+	w.Header().Set("Content-Type", "application/json")
+	return json.NewEncoder(w).Encode(v)
+}
+
+// ErrRefused is a server that will not take this worker: its key is wrong
+// or revoked, or the worker is not on the server's network. Asking again,
+// or starting the worker again, changes nothing until its configuration
+// does.
+var ErrRefused = errors.New("the server refused the worker")
+
+// errForgotten is a server that no longer knows the connection or the
+// run: it restarted, took the worker as gone, or ended the run.
+var errForgotten = errors.New("the server no longer knows this")
+
+// replyError is what a reply that is not the one asked for says.
+func replyError(res *http.Response) error {
+	msg := replyText(res)
+	switch res.StatusCode {
+	case http.StatusUnauthorized, http.StatusNotFound, http.StatusGone:
+		return fmt.Errorf("%w (%s)", errForgotten, msg)
+	case http.StatusForbidden:
+		return fmt.Errorf("%w (%s)", ErrRefused, msg)
+	}
+	return errors.New(msg)
+}
+
+// replyText is a reply's status and the start of its body.
+func replyText(res *http.Response) string {
+	b, _ := io.ReadAll(io.LimitReader(res.Body, 512))
+	if msg := strings.TrimSpace(string(b)); msg != "" {
+		return res.Status + ": " + msg
+	}
+	return res.Status
+}

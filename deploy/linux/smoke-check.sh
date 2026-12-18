@@ -4,8 +4,10 @@
 # and, where the package manager can, purges it, checking after each step
 # what the packages promise: the service starts by itself as its own user with
 # the bundled ffmpeg, an update restarts it and keeps the data and the config,
-# and a removal stops it and keeps the library. The first failure stops the
-# run, since every later step builds on the one before.
+# and a removal stops it and keeps the library. The transcoding worker's
+# service stays off until it is turned on; turned on, it joins the server
+# here, and an update restarts it. The first failure stops the run, since
+# every later step builds on the one before.
 #
 #   smoke-check.sh deb|rpm OLDER CURRENT SIGNERS_KEY REPOSITORY_KEY
 #   smoke-check.sh --no-systemd deb|rpm CURRENT   in a container without systemd:
@@ -22,6 +24,10 @@ else
   kind=$1 older=$2 current=$3 key=$4 repository_key=$5
 fi
 unit=watchmymedia.service
+worker=watchmymedia-worker.service
+worker_env=/etc/watchmymedia/worker.env
+worker_dir=/var/cache/watchmymedia-worker
+workers_key=wmm-smoke-workers-key
 port=27587
 data=/var/lib/watchmymedia
 cache=/var/cache/watchmymedia
@@ -172,6 +178,29 @@ check_backup() {
   refute "another local user cannot read it" runuser -u nobody -- cat "$made"
 }
 
+# The worker's service is installed and off, with its settings closed to
+# others.
+check_worker_off() {
+  check "the worker's service is installed" test -f /usr/lib/systemd/system/$worker
+  refute "and is not enabled" systemctl is-enabled --quiet "$worker"
+  refute "nor running" systemctl is-active --quiet "$worker"
+  [ "$(stat -c '%a %U %G' "$worker_env")" = '640 root watchmymedia' ] && pass "only root and the service read worker.env" \
+    || fail "worker.env is $(stat -c '%a %U %G' "$worker_env")"
+}
+
+# joined SINCE: the server logged a worker joining since SINCE, a time
+# journalctl reads.
+joined() { journalctl -u "$unit" --since "$1" --no-pager 2>/dev/null | grep -q 'worker joined'; }
+wait_joined() {
+  tries=0
+  until joined "$1"; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 90 ] || { journalctl -u "$worker" --no-pager | tail -n 20; fail "the worker did not join within 90 s"; }
+    sleep 1
+  done
+  pass "the worker joined the server"
+}
+
 check_stopped() {
   refute "the service is not active" systemctl is-active --quiet "$unit"
   refute "it is not enabled" test -e "/etc/systemd/system/multi-user.target.wants/$unit"
@@ -257,17 +286,45 @@ systemctl restart "$unit"
 port=27590
 wait_healthy
 
+step "The worker's service is off until it is turned on, and then joins"
+check_worker_off
+printf 'workers:\n  key: %s\n' "$workers_key" >> "$config"
+systemctl restart "$unit"
+wait_healthy
+printf 'WATCHMYMEDIA_WORKER_SERVER=http://127.0.0.1:%s\nWATCHMYMEDIA_WORKER_KEY=%s\n' "$port" "$workers_key" > "$worker_env"
+since=$(date '+%Y-%m-%d %H:%M:%S')
+systemctl enable --now "$worker"
+wait_joined "$since"
+worker_pid=$(systemctl show -p MainPID --value "$worker")
+[ "$(stat -c %U "/proc/$worker_pid")" = watchmymedia ] && pass "the worker runs as watchmymedia" \
+  || fail "the worker runs as $(stat -c %U "/proc/$worker_pid")"
+groups=" $(sed -n 's/^Groups:[[:space:]]*//p' "/proc/$worker_pid/status") "
+for group in render video; do
+  gid=$(getent group "$group" | cut -d: -f3)
+  case "$groups" in
+    *" $gid "*) pass "the worker is in $group" ;;
+    *) fail "the worker is not in $group (groups:$groups)" ;;
+  esac
+done
+[ "$(stat -c '%a %U %G' "$worker_dir")" = '750 watchmymedia watchmymedia' ] && pass "$worker_dir is the worker's alone (750)" \
+  || fail "$worker_dir is $(stat -c '%a %U %G' "$worker_dir")"
+journalctl --no-pager 2>/dev/null | grep -q "$workers_key" && fail "the workers key is in the journal" || pass "the workers key is in no log"
+
 step "Update to the current build"
 # As a package from before the folders were closed made them: open to all.
 # The update has to close them.
 chmod 755 "$data" "$cache"
 check "before the update, another local user can list $data" runuser -u nobody -- ls "$data"
 before=$(main_pid)
+since=$(date '+%Y-%m-%d %H:%M:%S')
 install_file "$current"
 [ "$(installed_version)" != "$older_version" ] && pass "the package is $(installed_version), was $older_version" \
   || fail "the package is still $older_version"
 [ "$(main_pid)" != "$before" ] && pass "the update restarted the service" || fail "the service was not restarted"
 check_running
+[ "$(systemctl show -p MainPID --value "$worker")" != "$worker_pid" ] && pass "the update restarted the worker, which was running" \
+  || fail "the worker was not restarted"
+wait_joined "$since"
 [ "$(server_id)" = "$id" ] && pass "it is the same server: the data was kept" || fail "the server has a new id"
 check "the config was kept (the server still listens on $port)" grep -qx 'port: 27590' "$config"
 refute "no second copy of the config was left" test -e "$config.rpmnew" -o -e "$config.dpkg-dist" -o -e "$config.dpkg-new"
@@ -289,6 +346,8 @@ step "Remove"
 before=$(main_pid)
 remove
 check_stopped "$before"
+refute "the worker is stopped" systemctl is-active --quiet "$worker"
+refute "and not enabled" test -e "/etc/systemd/system/multi-user.target.wants/$worker"
 if [ "$kind" = deb ]; then
   check "the config was kept" grep -qx 'port: 27590' "$config"
 else
@@ -298,6 +357,8 @@ fi
 step "Install again"
 install_file "$current"
 check_running
+check_worker_off
+check "the worker's settings were kept" grep -qx "WATCHMYMEDIA_WORKER_KEY=$workers_key" "$worker_env"
 [ "$(server_id)" = "$id" ] && pass "it is the same server, with its data" || fail "the server has a new id"
 check "the kept config is in use" grep -qx 'port: 27590' "$config"
 refute "no saved copy is left over" test -e "$config.rpmsave"
@@ -309,8 +370,9 @@ if [ "$kind" = deb ]; then
   said=$(apt-get purge -y watchmymedia 2>&1) || { echo "$said"; fail "apt-get purge"; }
   echo "$said"
   check_stopped "$before"
-  refute "the config is gone" test -e /etc/watchmymedia
+  refute "the config and worker.env are gone" test -e /etc/watchmymedia
   refute "the playback cache is gone" test -e "$cache"
+  refute "the worker's folder is gone" test -e "$worker_dir"
   refute "the repository entry is gone" test -e "$apt_entry" -o -e "$apt_entry.dpkg-remove"
   echo "$said" | grep -q "$data" && pass "and the purge said the data is still in $data" || fail "the purge did not say where the data is"
 else

@@ -352,6 +352,37 @@ func startFilePlayback(ctx context.Context, deps Deps, in *PlaybackInput) (*Play
 	}
 	originalRequest := in.Body
 	d, selectedRequest := decideTracks(ctx, deps, row, info, in.Body, sidecars, caps, preferences)
+	// A play that converts its video may go to another machine converting
+	// for this server, decided again for what that machine converts with.
+	// The session takes the place; one it doesn't take is given back. Of
+	// the machines that may take it, one that gives the device more of
+	// what it asked for comes first: each kind is decided once, here.
+	if placesConversion(deps, d, originalRequest, info) {
+		rank := func(c playback.Capabilities) int {
+			there := playback.Decide(info, filepath.Ext(row.Path), selectedRequest, sidecars, c)
+			if !placesConversion(deps, there, originalRequest, info) {
+				return -1
+			}
+			return playback.Fidelity(there)
+		}
+		place, err := deps.Playback.PlaceConversion(ctx, rank)
+		switch {
+		case errors.Is(err, playback.ErrTooManySessions):
+			// Only other machines convert, and none can take it now.
+			return nil, startError(err)
+		case err != nil:
+			deps.Log.Warn("could not place a play on another machine; converting here", "file", row.ID, "err", err)
+		}
+		if place != nil {
+			defer place.Release()
+			there, selected := decideTracks(ctx, deps, row, info, originalRequest, sidecars, place.Capabilities(), preferences)
+			if placesConversion(deps, there, originalRequest, info) {
+				d, selectedRequest, caps = there, selected, place.Capabilities()
+			} else {
+				place.Release()
+			}
+		}
+	}
 	in.Body = selectedRequest
 	d.Auto = auto
 	// A request with a playId continues that play. If the play has
@@ -665,6 +696,16 @@ func autoStep(ctx context.Context, deps Deps, in *PlaybackInput, row db.MediaFil
 		fileBps = info.Video[0].BitRate
 	}
 	return playback.StartStep(netguard.Classify(ip) == netguard.NetLocal, h.Estimate, h.Proven, fileBps)
+}
+
+// placesConversion reports whether a play decided as d may go to another
+// machine: an HLS play converting its video into a VOD playlist (which
+// vodOptions makes for any file with video and a duration) and not into an
+// adaptive family, whose renditions share this server's slots.
+func placesConversion(deps Deps, d playback.Decision, req playback.Request, info *probe.MediaInfo) bool {
+	return deps.Playback != nil && d.Protocol == "hls" && d.Mode == playback.ModeTranscode && !d.Video.Copy &&
+		req.Playlist == "vod" && len(info.Video) > 0 && info.DurationMs > 0 &&
+		(!deps.AdaptiveHLS || !req.Adaptive || req.Quality != playback.QualityAuto)
 }
 
 // startError is the reply to a session that did not start: busy (try again

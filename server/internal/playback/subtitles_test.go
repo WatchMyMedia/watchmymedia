@@ -242,3 +242,42 @@ func TestShiftSubtitle(t *testing.T) {
 		t.Error("no shift changed the track")
 	}
 }
+
+// A track extracted to be burned in elsewhere is the stream as it is, with
+// the file's fonts, alone in a file of its own, the file's first subtitle
+// stream; it is extracted once.
+func TestBurnInTrack(t *testing.T) {
+	ffmpeg := needFFmpeg(t)
+	needFFprobe(t)
+	t.Parallel()
+	clip := sample(t, ffmpeg)
+	font := filepath.Join(t.TempDir(), "font.ttf")
+	if err := os.WriteFile(font, []byte("not really a font"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	video := filepath.Join(t.TempDir(), "fonts.mkv")
+	if b, err := exec.Command(ffmpeg, "-v", "error", "-y", "-i", clip, "-attach", font, "-metadata:s:t", "mimetype=application/x-truetype-font",
+		"-map", "0", "-c", "copy", video).CombinedOutput(); err != nil {
+		t.Fatalf("ffmpeg: %v\n%s", err, b)
+	}
+	subs := NewSubtitles(ffmpeg, filepath.Join(t.TempDir(), "subs"))
+	t.Cleanup(subs.Close)
+	path, err := subs.BurnIn(context.Background(), 7, video, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("ffprobe", "-v", "error", "-show_entries", "stream=codec_type,codec_name", "-of", "csv=p=0", path).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Fields(string(out)); strings.Join(got, " ") != "subrip,subtitle ttf,attachment" {
+		t.Errorf("the track's file holds %q", got)
+	}
+	before, _ := os.Stat(path)
+	if again, err := subs.BurnIn(context.Background(), 7, video, 2); err != nil || again != path {
+		t.Fatalf("again: %s, %v", again, err)
+	}
+	if after, _ := os.Stat(path); !after.ModTime().Equal(before.ModTime()) {
+		t.Error("the track was extracted again")
+	}
+}

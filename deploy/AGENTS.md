@@ -9,12 +9,13 @@ it covers releases, the downloads Worker and the CI runners.
 
 | Path | What |
 |---|---|
-| `Dockerfile`, `entrypoint.sh`, `docker-compose*.yml`, `Caddyfile`, `swag/` | The image (built from source; see `../.dockerignore`) and example setups behind proxies. The image's ffmpeg is jellyfin-ffmpeg from Jellyfin's apt repository, which carries the Intel, AMD and Vulkan user-mode drivers; the entrypoint runs the server as `PUID`/`PGID` in the groups that own `/dev/dri`, and on a Rockchip board `/dev/mpp_service`, `/dev/rga`, `/dev/dma_heap/*` and `/dev/mali0` |
+| `Dockerfile`, `entrypoint.sh`, `docker-compose*.yml`, `Caddyfile`, `swag/` | The image (built from source; see `../.dockerignore`) and example setups behind proxies. The image's ffmpeg is jellyfin-ffmpeg from Jellyfin's apt repository, which carries the Intel, AMD and Vulkan user-mode drivers; the entrypoint runs the server as `PUID`/`PGID` in the groups that own `/dev/dri`, and on a Rockchip board `/dev/mpp_service`, `/dev/rga`, `/dev/dma_heap/*` and `/dev/mali0`. A command that is one of the program's own (`worker`, `version` and the rest in `server/cmd/server/main.go`) runs as `watchmymedia <command>`, as a Kubernetes manifest's `args: ["worker"]` gives it, and any other runs as it is: add a new command to the entrypoint's list too (`ci/entrypoint_test.py`). `ci/docker-smoke.sh` starts a worker from the image beside a server and waits for its health check, which the worker answers on the same loopback port once it has joined |
 | `unraid/` | The Unraid Docker template (`watchmymedia.xml`), the templates repository's profile and README (`templates-README.md`, which the listing on Community Applications shows), their test, and `mirror.sh`, which assembles the public `WatchMyMedia/unraid-templates` repository Community Applications reads; [its README](unraid/README.md) has the hand install, the test list for an Unraid server and the submission checklist |
 | `ci/changes.py` | Which CI jobs a change runs: what each job is built from, and the rules (a change to a job in `ci.yml` runs that job alone; guidance files start no build; on `main`, a pull request's merge does not build the Apple apps again). CI's `changes` job runs it; `python3 -I deploy/ci/changes.py` prints what the current branch would run (`changes_test.py` tests it) |
 | `ci/baseline_profile.py` | Fails when the Android app's committed baseline and startup profiles have many rules for app classes that are gone (CI's `android` job runs it; `baseline_profile_test.py` tests it) |
 | `ci/docker-smoke.sh` | Checks a built image without a GPU: ffmpeg's hardware encoders and filters, the entrypoint's device groups, `--group-add` and `UMASK`, and that the server comes up healthy (`make docker-smoke`; CI's `docker` job runs it) |
 | `config.example.yaml` | Every server option, commented; update it with any new option |
+| `workers/` | Examples of what starts a transcoding worker (Kubernetes with a device plugin or `/dev/dri`, `docker run`'s settings, Compose, the Linux package's `worker.env`), with a placeholder key, `192.0.2.10` and the version `X.Y.Z`. Generated from the server's templates (`server/internal/workers/startup`), which also write the file the admin's Add a worker gives: change the templates, then `make worker-examples`; `TestExamplesAreCurrent` fails while they differ. No CI job is started by this folder alone |
 | `release/` | `tag.sh` (`make release-tag`) and `notes.sh` (a version's CHANGELOG section), with `version_test.py` for `apple/scripts/version.sh` |
 | `fixture/fixture.sh` | The synthetic test library and its test accounts |
 | `fixture/golden-replies.sh` | Captures a server's replies on a copy of the fixture for the Android contract tests (`android/core/data/src/test/resources/golden/`) |
@@ -31,7 +32,7 @@ it covers releases, the downloads Worker and the CI runners.
 | `macos/fetch-ffmpeg.sh` | The pinned jellyfin-ffmpeg builds the releases and CI use, with checksums |
 | `linux/nfpm.yaml`, `linux/build.py`, `linux/fetch-nfpm.sh`, `linux/packages.mk` | The Debian, Ubuntu and Fedora packages (`make linux-packages`): one nfpm file for the `.deb` and the `.rpm`, amd64 and arm64; `build.py` writes what differs per package (the `/usr/bin` wrapper's `deb` or `rpm`, the commented-out `config.yaml`, the repository's key) and runs the nfpm that `fetch-nfpm.sh` pins by version and checksum; `packages.mk` holds the make targets, which the root `Makefile` includes |
 | `linux/repository-key.asc` | The public half of the OpenPGP key that signs the `.rpm` files and the apt and dnf repositories. Every package carries it. Its secret parts are the user's and are never in the repository |
-| `linux/watchmymedia.service`, `linux/watchmymedia.sh`, `linux/sysusers.conf`, `linux/scripts/`, `linux/firewalld.xml`, `linux/ufw.profile`, `linux/watchmymedia.sources`, `linux/watchmymedia.repo` | What the packages install: the systemd service, the wrapper that sets the folders, the `watchmymedia` user, the install, update and remove scripts (one set for dpkg and rpm), the firewall definitions, and the apt and dnf repository entries |
+| `linux/watchmymedia.service`, `linux/watchmymedia-worker.service`, `linux/worker.env`, `linux/watchmymedia.sh`, `linux/sysusers.conf`, `linux/scripts/`, `linux/firewalld.xml`, `linux/ufw.profile`, `linux/watchmymedia.sources`, `linux/watchmymedia.repo` | What the packages install: the systemd service, the transcoding worker's service and its settings file (`/etc/watchmymedia/worker.env`, every line commented out), the wrapper that sets the folders, the `watchmymedia` user, the install, update and remove scripts (one set for dpkg and rpm), the firewall definitions, and the apt and dnf repository entries |
 | `linux/package_test.py` | Builds packages from stand-in files and reads them without dpkg or rpm: paths, modes, config files, scripts, the repository entry, versions. With `WMM_LINUX_SMOKE` set it also reads the packages `make linux-smoke-packages` built |
 | `linux/smoke.sh`, `linux/smoke-check.sh`, `linux/throwaway-key.sh` | `make linux-packages-smoke`: installs, updates, removes and purges the packages in a container of one release that runs systemd; the key script makes the throwaway key the test packages are signed with |
 | `linux/release.sh`, `linux/signer.py`, `linux/repository.sh`, `linux/release_test.py` | What a release attaches (`release.yml`'s `packages` job): `release.sh` builds the four packages from the release's Linux archives, checks each `.rpm`'s signature against `repository-key.asc` and reads which subkey made it (`signer.py`), and for a release that is not a pre-release runs `repository.sh`, which writes the apt and dnf repositories' lists for those packages, unsigned; the test drives them from stand-in archives with a throwaway key. Linux only |
@@ -152,6 +153,16 @@ is 1.9.(P + 1), and from `v1.7.0` `v1.M.P` is 1.(M + 3).P (`v1.8.0` is 1.11.0).
     shares those folders. systemd applies the mode each time the service
     starts, so an update closes folders an earlier package left open; the
     smoke test opens them before the update to see that.
+  - The transcoding worker's service (`watchmymedia-worker.service`) is off
+    until someone turns it on: no script enables or starts it. An update
+    restarts it only if it was running (`try-restart`), since a worker
+    takes plays only on its server's exact version, and a removal stops and
+    disables it with the server. It is hardened as the server's service
+    is, in `render` and `video` for `/dev/dri`, reads its server and key
+    from `worker.env` (a config file, 0640 root:watchmymedia, kept on
+    update), answers no health checks (systemd watches it, and a server on
+    the same machine keeps its port), and is stopped with `KillMode=mixed`
+    so its SIGTERM drains it without killing its ffmpeg first.
   - Both packages recommend `acl`, because the web's folder message gives
     a `setfacl` command and `setfacl` is not on every install. The smoke
     test runs that command.

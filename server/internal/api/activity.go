@@ -347,6 +347,20 @@ type TranscoderLoad struct {
 	// Downloads is optional: servers before API level 10 don't send it.
 	Downloads int                `json:"downloads" required:"false" doc:"Of the sessions, how many are offline downloads' transcodes (they give way to plays)."`
 	Cache     *PlaybackCacheLoad `json:"cache,omitempty" required:"false" doc:"Owned temporary playback output and volume headroom; shown to admins only. A missing freeBytes means measurement failed."`
+	// Workers and ServerTakesPlays are for admins, while a transcoding
+	// worker is joined; sessions and max are this server's own share.
+	Workers          []WorkerLoad `json:"workers,omitempty" required:"false" doc:"Admins, while transcoding workers are joined: each one's share in use. sessions and max are then this server's own."`
+	ServerTakesPlays *bool        `json:"serverTakesPlays,omitempty" required:"false" doc:"Admins, with workers joined: whether this server takes plays that convert video (false while the placement is workers_only)."`
+}
+
+// WorkerLoad is a transcoding worker's share in use.
+type WorkerLoad struct {
+	Name    string `json:"name"`
+	State   string `json:"state" enum:"ready,testing,needs_update,no_gpu,paused,draining,not_answering" doc:"A paused or draining worker takes no new plays: its limit isn't free."`
+	Encoder string `json:"encoder" doc:"What it converts video with, such as h264_qsv."`
+	HWAccel string `json:"hwaccel,omitempty" required:"false"`
+	Limit   int    `json:"limit" doc:"Plays it converts at once."`
+	Used    int    `json:"used" doc:"Plays converting on it now."`
 }
 
 type PlaybackCacheLoad struct {
@@ -526,6 +540,9 @@ func registerActivity(h huma.API, deps Deps) {
 				out.Body.Transcoder.Cache.EventAheadMs = resources.EventAheadMs
 				out.Body.Transcoder.Cache.EventKeepBehindMs = resources.EventKeepBehindMs
 			}
+		}
+		if v.Admin {
+			workersActivity(deps, &out.Body)
 		}
 		return out, nil
 	})

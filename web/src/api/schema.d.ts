@@ -4696,6 +4696,154 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/worker-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Write the file that starts a worker with a key (admin)
+         * @description For a key makeWorkerKey gave, sent in the body, which must be one workers may join with now: another way of starting the worker than the one the key was made with. Nothing is made or kept.
+         */
+        post: operations["writeWorkerFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/worker-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a workers key, and the file that starts a worker with it (admin)
+         * @description The key is in the reply this once, and in the file, never again: the server keeps its hash. Away from home it asks for the password first (problem type confirm-password). An address for the server that isn't on the local network is refused with problem type worker-address, before any key is made.
+         */
+        post: operations["makeWorkerKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/worker-keys/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke a workers key (admin)
+         * @description Every worker joined with it is cut off at once, and none joins with it again: the plays on them move to another machine where one can take them. The workers stay listed with their settings. Away from home it asks for the password first (problem type confirm-password). The configuration's key is refused with problem type worker-key-configured.
+         */
+        delete: operations["revokeWorkerKey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/worker-placement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose which machine takes a play (admin)
+         * @description For the plays that start from now on; those already going stay where they are. Refused with problem type placement-configured while the configuration sets it.
+         */
+        put: operations["setWorkerPlacement"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/workers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where video is converted (admin)
+         * @description This server and its transcoding workers, the keys they join with and which machine takes a play: all the Transcoding page shows of them. From memory, but for the list of workers and keys, which a server that never had a workers key doesn't read.
+         */
+        get: operations["getWorkers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/workers/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A transcoding worker (admin)
+         * @description With what it is converting now and how it reads each library folder.
+         */
+        get: operations["getWorker"];
+        put?: never;
+        post?: never;
+        /**
+         * Remove a worker that is gone (admin)
+         * @description Forgets it and what was set for it. A worker that is connected is refused with problem type worker-joined: it would join again with its key.
+         */
+        delete: operations["removeWorker"];
+        options?: never;
+        head?: never;
+        /**
+         * Change what is set for a worker (admin)
+         * @description Take new plays, its limit, and whether it may convert on its processor. Each is kept by the worker's name, so a machine that joins under it keeps them.
+         */
+        patch: operations["updateWorker"];
+        trace?: never;
+    };
+    "/api/settings/workers/{name}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test a worker again (admin)
+         * @description It tests what it converts with again, which takes about half a minute, and takes no new plays meanwhile; the plays it has carry on.
+         */
+        post: operations["testWorker"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/setup": {
         parameters: {
             query?: never;
@@ -6346,6 +6494,8 @@ export interface components {
             transcode: number;
         };
         ActivityTranscode: {
+            /** @description Admins: the transcoding worker converting the play, by name; absent when this server converts it. */
+            machine?: string;
             /**
              * Format: int64
              * @description File position ffmpeg has encoded up to.
@@ -6353,6 +6503,11 @@ export interface components {
             positionMs: number;
             /** @description Complete server-prepared ranges and lead; separate from the player's bufferedMs. Available on newer servers. */
             preparation?: components["schemas"]["Preparation"];
+            /**
+             * @description Admins: how that worker reads the file: direct, itself, or server, sent by this server. Absent until the worker has said.
+             * @enum {string}
+             */
+            reads?: "direct" | "server";
             /**
              * Format: double
              * @description Encoding speed as a multiple of real time; 0 before ffmpeg reports.
@@ -9332,6 +9487,37 @@ export interface components {
             durationMs: number;
             /** Format: int64 */
             positionMs: number;
+        };
+        MadeWorkerKey: {
+            file: components["schemas"]["WorkerFile"];
+            info: components["schemas"]["WorkerKey"];
+            /** @description The key, shown this once: the server keeps only its hash. */
+            key: string;
+        };
+        MakeWorkerKeyInputBody: {
+            /**
+             * @description The worker's GPU; none converts on its processor.
+             * @enum {string}
+             */
+            gpu: "intel" | "amd" | "nvidia" | "none";
+            /**
+             * @description How the worker is started: Kubernetes asking for the GPU through the vendor's device plugin, Kubernetes mounting the node's /dev/dri, docker run, Docker Compose, or the Linux package.
+             * @enum {string}
+             */
+            how: "kubernetes" | "kubernetes-dri" | "docker" | "compose" | "linux";
+            /** @description The worker will have the library folders, and reads their files itself; otherwise this server sends it each file. */
+            library?: boolean;
+            /** @description What the key is called, so an admin later knows which workers joined with it. */
+            name: string;
+            /** @description Where the worker has this server's folders when not at the same paths. */
+            paths?: components["schemas"]["WorkerPath"][] | null;
+            /**
+             * Format: int64
+             * @description For kubernetes-dri: the number of the node's render group, which owns /dev/dri/renderD128 there.
+             */
+            renderGroup?: number;
+            /** @description The address workers reach this server at, on the local network (getWorkers suggests some). */
+            server: string;
         };
         ManualSegment: {
             /**
@@ -13212,6 +13398,26 @@ export interface components {
             turnstile: boolean;
             version: string;
         };
+        ServerMachine: {
+            /** @description What it converts with. */
+            capabilities?: components["schemas"]["Capabilities"];
+            /** @description It takes plays that convert: false with the placement workers_only while there is a key. */
+            converts: boolean;
+            /** @description Its transcoder test's results, failures included. */
+            diagnostics?: components["schemas"]["HardwareDiagnostic"][] | null;
+            /**
+             * Format: int64
+             * @description Video conversions it runs at once.
+             */
+            limit: number;
+            /** @description This server's name, as getServer gives it; absent while the server has never had a workers key, when there are no other machines to tell it from. */
+            name?: string;
+            /**
+             * Format: int64
+             * @description Video conversions running on it now.
+             */
+            used: number;
+        };
         Session: {
             /** Format: date-time */
             createdAt: string;
@@ -14041,11 +14247,15 @@ export interface components {
              * @description How many video conversions may run at once: the admin's transcode.max_sessions, or one set from this machine's measured encoder speed.
              */
             max: number;
+            /** @description Admins, with workers joined: whether this server takes plays that convert video (false while the placement is workers_only). */
+            serverTakesPlays?: boolean;
             /**
              * Format: int64
              * @description Video conversions running or reserved, for plays, downloads and Live TV: what max limits. Remuxes and audio-only conversions don't count.
              */
             sessions: number;
+            /** @description Admins, while transcoding workers are joined: each one's share in use. sessions and max are then this server's own. */
+            workers?: components["schemas"]["WorkerLoad"][] | null;
         };
         Trickplay: {
             /**
@@ -14397,6 +14607,17 @@ export interface components {
             name?: string;
             removeWatched?: boolean;
         };
+        UpdateWorkerInputBody: {
+            /** @description Let a worker with no GPU it can use take plays on its processor. */
+            allowSoftware?: boolean;
+            /**
+             * Format: int64
+             * @description Plays it converts at once; 0 is automatic.
+             */
+            maxPlays?: number;
+            /** @description Take new plays off (true) or on (false). */
+            paused?: boolean;
+        };
         UploadUpdate: {
             /**
              * Format: int64
@@ -14713,6 +14934,264 @@ export interface components {
         WebPushSubscriptionList: {
             /** @description Newest first. */
             subscriptions: components["schemas"]["WebPushSubscription"][];
+        };
+        Worker: {
+            /** @description The address it joined from, while it is joined. */
+            address?: string;
+            /** @description An admin lets it take plays on its processor all the same. */
+            allowSoftware: boolean;
+            /**
+             * Format: int64
+             * @description Its limit when automatic: its own setting (WATCHMYMEDIA_WORKER_MAX), else what its speed test gives.
+             */
+            automatic: number;
+            /** @description What it converts with, as it last tested; detected is when. */
+            capabilities?: components["schemas"]["Capabilities"];
+            /** @description Its last test's results, failures included, such as a GPU it can't open. */
+            diagnostics?: components["schemas"]["HardwareDiagnostic"][] | null;
+            /** Format: date-time */
+            firstSeen: string;
+            /** @description How it reads each library folder's files it was offered while joined. */
+            folders: components["schemas"]["WorkerFolder"][];
+            /** @description It is connected to this server now. */
+            joined: boolean;
+            /**
+             * Format: int64
+             * @description The key it last joined with; 0 is the configuration's.
+             */
+            keyId: number;
+            /**
+             * Format: date-time
+             * @description When it was last heard from: now while it is joined.
+             */
+            lastSeen: string;
+            /**
+             * Format: int64
+             * @description Plays it converts at once.
+             */
+            limit: number;
+            /**
+             * Format: int64
+             * @description The admin's limit of plays at once; 0 is automatic.
+             */
+            maxPlays: number;
+            name: string;
+            /** @description Take new plays is off: it finishes the plays it has and takes no new ones. */
+            paused: boolean;
+            /** @description Why it is in its state, in a sentence; absent while it is ready. */
+            reason?: string;
+            /** @description Paused or stopping with nothing left to convert: stopping its machine now stops no play. */
+            safeToStop: boolean;
+            /** @description It converts on its processor: it found no GPU it can use. */
+            software: boolean;
+            /** @enum {string} */
+            state: "ready" | "testing" | "needs_update" | "no_gpu" | "paused" | "draining" | "not_answering";
+            /**
+             * Format: int64
+             * @description Plays converting on it now.
+             */
+            used: number;
+            version: string;
+        };
+        WorkerDetail: {
+            /** @description The address it joined from, while it is joined. */
+            address?: string;
+            /** @description An admin lets it take plays on its processor all the same. */
+            allowSoftware: boolean;
+            /**
+             * Format: int64
+             * @description Its limit when automatic: its own setting (WATCHMYMEDIA_WORKER_MAX), else what its speed test gives.
+             */
+            automatic: number;
+            /** @description What it converts with, as it last tested; detected is when. */
+            capabilities?: components["schemas"]["Capabilities"];
+            /** @description Its last test's results, failures included, such as a GPU it can't open. */
+            diagnostics?: components["schemas"]["HardwareDiagnostic"][] | null;
+            /** Format: date-time */
+            firstSeen: string;
+            /** @description How it reads each library folder's files it was offered while joined. */
+            folders: components["schemas"]["WorkerFolder"][];
+            /** @description It is connected to this server now. */
+            joined: boolean;
+            /**
+             * Format: int64
+             * @description The key it last joined with; 0 is the configuration's.
+             */
+            keyId: number;
+            /** @description The name of the key it last joined with. */
+            keyName?: string;
+            /**
+             * Format: date-time
+             * @description When it was last heard from: now while it is joined.
+             */
+            lastSeen: string;
+            /**
+             * Format: int64
+             * @description Plays it converts at once.
+             */
+            limit: number;
+            /**
+             * Format: int64
+             * @description The admin's limit of plays at once; 0 is automatic.
+             */
+            maxPlays: number;
+            name: string;
+            /** @description Take new plays is off: it finishes the plays it has and takes no new ones. */
+            paused: boolean;
+            /** @description The plays it is converting now, as getActivity shows them. */
+            plays: components["schemas"]["ActivityLivePlay"][];
+            /** @description Why it is in its state, in a sentence; absent while it is ready. */
+            reason?: string;
+            /** @description Paused or stopping with nothing left to convert: stopping its machine now stops no play. */
+            safeToStop: boolean;
+            /** @description It converts on its processor: it found no GPU it can use. */
+            software: boolean;
+            /** @enum {string} */
+            state: "ready" | "testing" | "needs_update" | "no_gpu" | "paused" | "draining" | "not_answering";
+            /**
+             * Format: int64
+             * @description Plays converting on it now.
+             */
+            used: number;
+            version: string;
+        };
+        WorkerFile: {
+            /** @description What starts the worker, run beside the file; one line or more. */
+            command: string;
+            /** @description The file, with the key filled in. */
+            content: string;
+            /**
+             * @description The file's name, which the command uses.
+             * @example watchmymedia-workers.yaml
+             */
+            name: string;
+        };
+        WorkerFolder: {
+            /** @description The library folder, as this server has it. */
+            folder: string;
+            /**
+             * @description direct: it has the same files and reads them itself; server: this server sends it each file.
+             * @enum {string}
+             */
+            reads: "direct" | "server";
+            /** @description Why it reads them through this server, such as it has no such file. */
+            why?: string;
+        };
+        WorkerKey: {
+            /** @description Set in the server's configuration (WATCHMYMEDIA_WORKERS_KEY): only the configuration changes it. */
+            configured: boolean;
+            /** Format: date-time */
+            created?: string;
+            /**
+             * Format: int64
+             * @description 0 is the configuration's key.
+             */
+            id: number;
+            /**
+             * Format: int64
+             * @description Of those, the ones connected now: revoking the key cuts them off at once.
+             */
+            joined: number;
+            /**
+             * Format: date-time
+             * @description When a worker last joined with it.
+             */
+            lastUsed?: string;
+            /**
+             * Format: int64
+             * @description Plays at once those joined and taking plays convert, which revoking the key takes away.
+             */
+            limit: number;
+            name: string;
+            /**
+             * Format: int64
+             * @description Plays converting on those now, which move to another machine where one can take them.
+             */
+            plays: number;
+            /** Format: date-time */
+            revoked?: string;
+            /**
+             * Format: int64
+             * @description The workers listed that last joined with it.
+             */
+            workers: number;
+        };
+        WorkerLoad: {
+            /** @description What it converts video with, such as h264_qsv. */
+            encoder: string;
+            hwaccel?: string;
+            /**
+             * Format: int64
+             * @description Plays it converts at once.
+             */
+            limit: number;
+            name: string;
+            /**
+             * @description A paused or draining worker takes no new plays: its limit isn't free.
+             * @enum {string}
+             */
+            state: "ready" | "testing" | "needs_update" | "no_gpu" | "paused" | "draining" | "not_answering";
+            /**
+             * Format: int64
+             * @description Plays converting on it now.
+             */
+            used: number;
+        };
+        WorkerPath: {
+            server: string;
+            worker: string;
+        };
+        WorkerPlacementBody: {
+            /** @enum {string} */
+            placement: "workers_first" | "server_first" | "workers_only";
+            readonly placementFromConfig?: boolean;
+        };
+        WorkersHub: {
+            /** @description This server's own addresses on the local network, suggested as the one workers reach it at. */
+            addresses: string[];
+            /** @description There is a key workers may join with. Without one every play converts on this server, whatever the placement. */
+            hasKey: boolean;
+            /** @description The container image a worker runs: this server's version's. */
+            image: string;
+            /** @description The workers keys, the configuration's first; revoked ones too, with revoked set. */
+            keys: components["schemas"]["WorkerKey"][];
+            /**
+             * @description Which machine takes a play that converts its video.
+             * @enum {string}
+             */
+            placement: "workers_first" | "server_first" | "workers_only";
+            /** @description The configuration sets the placement (workers.placement), and setWorkerPlacement can't change it. */
+            placementFromConfig: boolean;
+            server: components["schemas"]["ServerMachine"];
+            /** @description This server's version. A worker of another version is listed and takes no plays. */
+            version: string;
+            /** @description Workers joined now, and those seen in the last week, by name. */
+            workers: components["schemas"]["Worker"][];
+        };
+        WriteWorkerFileInputBody: {
+            /**
+             * @description The worker's GPU; none converts on its processor.
+             * @enum {string}
+             */
+            gpu: "intel" | "amd" | "nvidia" | "none";
+            /**
+             * @description How the worker is started: Kubernetes asking for the GPU through the vendor's device plugin, Kubernetes mounting the node's /dev/dri, docker run, Docker Compose, or the Linux package.
+             * @enum {string}
+             */
+            how: "kubernetes" | "kubernetes-dri" | "docker" | "compose" | "linux";
+            /** @description A key workers may join with now, as makeWorkerKey gave it. */
+            key: string;
+            /** @description The worker will have the library folders, and reads their files itself; otherwise this server sends it each file. */
+            library?: boolean;
+            /** @description Where the worker has this server's folders when not at the same paths. */
+            paths?: components["schemas"]["WorkerPath"][] | null;
+            /**
+             * Format: int64
+             * @description For kubernetes-dri: the number of the node's render group, which owns /dev/dri/renderD128 there.
+             */
+            renderGroup?: number;
+            /** @description The address workers reach this server at, on the local network (getWorkers suggests some). */
+            server: string;
         };
     };
     responses: never;
@@ -24798,6 +25277,292 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UpdateStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    writeWorkerFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WriteWorkerFileInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerFile"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    makeWorkerKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MakeWorkerKeyInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MadeWorkerKey"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    revokeWorkerKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setWorkerPlacement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkerPlacementBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerPlacementBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getWorkers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkersHub"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getWorker: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The worker's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerDetail"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    removeWorker: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The worker's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateWorker: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateWorkerInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Worker"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    testWorker: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The worker's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Worker"];
                 };
             };
             /** @description Error */

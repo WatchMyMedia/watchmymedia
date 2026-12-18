@@ -874,7 +874,10 @@ func exemptPath(p string) bool {
 	if strings.HasPrefix(p, Prefix+"/integrations/") && strings.HasSuffix(p, "/webhook") {
 		return true
 	}
-	return strings.HasPrefix(p, Prefix+"/schemas")
+	// The routes of machines converting for this server are answered in
+	// front of this router, with tokens of their own, and only when the
+	// server has a workers key: without one they are not found.
+	return strings.HasPrefix(p, Prefix+"/schemas") || strings.HasPrefix(p, Prefix+"/worker/")
 }
 
 // mediaPath lists routes players fetch directly, where the token may ride

@@ -9,7 +9,7 @@ OPENSUBTITLES_API_KEY ?=
 LDFLAGS  = -s -w -X main.version=$(VERSION) -X main.openSubtitlesKey=$(OPENSUBTITLES_API_KEY)
 
 .PHONY: help dev web-dev gen gen-sqlc gen-api web build build-universal release ffmpeg-macos ffmpeg-windows windows-app windows-installer windows-test macos-app macos-dmg test bench lint docker docker-up clean fixture fixture-serve apple-api apple-gen apple-test apple-build apple-test-sim apple-archive apple-upload apple-tv-archive apple-tv-upload apple-e2e apple-tv-build apple-tv-test-sim apple-tv-test-sim-ci apple-build-release apple-tv-build-release apple-perf agents-check server-deps android-verify-metadata
-.PHONY: streaming-check release-tag
+.PHONY: streaming-check release-tag worker-examples
 
 PLATFORMS := darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64
 
@@ -33,6 +33,9 @@ gen-api: ## Dump OpenAPI (web types, and api/ for the native apps) and regenerat
 	cd server && go run ./cmd/server openapi -3.0 > ../api/openapi-3.0.json
 	cp api/openapi.json web/src/api/openapi.json
 	cd web && pnpm gen:api
+
+worker-examples: ## Write deploy/workers, the examples of what starts a transcoding worker, from the server's templates
+	cd server && go run ./internal/workers/startup/examples ../deploy/workers
 
 # The iPhone app (apple/). SIM names the simulator xcodebuild uses;
 # without one by that name, apple/scripts/simulator.sh picks the newest iPhone Pro.

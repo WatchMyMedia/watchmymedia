@@ -147,6 +147,14 @@ type Session struct {
 	// room for a play: it no longer counts against the limit.
 	yielding atomic.Bool
 	reserved bool
+	// elsewhere is a session placed on another machine (Placement): its
+	// runs hold a place there, and none of this server's conversion or
+	// process slots. A play that moves (vodState.moveLocked) changes it
+	// under both vodState.mu and Manager.mu.
+	elsewhere bool
+	// machine names the machine a placed session runs on, "" for this
+	// server's own.
+	machine atomic.Pointer[string]
 	// eventMaster is Spec.EventMaster's playlist.
 	eventMaster []byte
 	// producers is protected by Manager.mu. A shared cache flight leases
@@ -440,6 +448,9 @@ type Manager struct {
 
 	// vodAhead and vodResume replace the VOD throttle's window in tests.
 	vodAhead, vodResume time.Duration
+	// placer picks the machine a play converting its video runs on
+	// (SetPlacer); nil runs every play here.
+	placer Placer
 	// Event preparation is bounded independently of a player's HTTP buffer.
 	eventAhead, eventResume time.Duration
 	// keyframeWait, when not zero, replaces how long an event start waits
@@ -828,6 +839,16 @@ func (m *Manager) removeDir(dir string) {
 // encoder's stream.
 func (m *Manager) Start(ctx context.Context, spec Spec) (*Session, error) {
 	spec = m.pinCaps(spec)
+	if p := placementOf(spec); p != nil {
+		// Decided with another machine's capabilities (PlaceConversion).
+		// The software fallback below is this server's, so a play there
+		// that fails is the placement's to retry.
+		if !placeable(spec) {
+			p.Release()
+			return nil, errNotPlaceable
+		}
+		return m.start(ctx, spec)
+	}
 	shareableMode := (spec.Video.Copy && spec.Audio.Copy) || (!spec.Video.Copy && hwaccelOf(m.encoderFor(spec)) == "software")
 	if spec.SharedOutput && !spec.Download && spec.VOD != nil && spec.Growing == nil && shareableMode &&
 		spec.BurnIn < 0 && spec.BurnInFile == "" {
@@ -905,10 +926,12 @@ func (m *Manager) newSessionLocked(spec Spec, encoder string) (*Session, context
 			}
 		}
 	}
-	if (converting(spec.Mode) || spec.ReserveSlot) && (spec.sharedKey == "" || spec.ReserveSlot) && m.claimedLocked(nil) >= m.Limit() && !m.yieldLocked() {
+	// A play placed on another machine holds a place there, not here.
+	elsewhere := placementOf(spec) != nil
+	if !elsewhere && (converting(spec.Mode) || spec.ReserveSlot) && (spec.sharedKey == "" || spec.ReserveSlot) && m.claimedLocked(nil) >= m.Limit() && !m.yieldLocked() {
 		return nil, nil, m.tooMany()
 	}
-	if m.activeLocked(nil) >= m.ProcessLimit() {
+	if !elsewhere && m.activeLocked(nil) >= m.ProcessLimit() {
 		return nil, nil, m.tooManyProcesses()
 	}
 	id := newID()
@@ -918,7 +941,7 @@ func (m *Manager) newSessionLocked(spec Spec, encoder string) (*Session, context
 	}
 	ctx, cancel := context.WithCancel(m.ctx)
 	s := &Session{ID: id, FileID: spec.FileID, PlayID: spec.PlayID, UserID: spec.UserID, Mode: spec.Mode, Encoder: encoder, Video: spec.Video,
-		Dir: dir, Started: time.Now(), cancel: cancel, done: make(chan struct{}), reserved: spec.ReserveSlot}
+		Dir: dir, Started: time.Now(), cancel: cancel, done: make(chan struct{}), reserved: spec.ReserveSlot, elsewhere: elsewhere}
 	if spec.EventMaster != nil && spec.VOD == nil {
 		s.eventMaster = spec.EventMaster.Playlist()
 	}
@@ -926,13 +949,14 @@ func (m *Manager) newSessionLocked(spec Spec, encoder string) (*Session, context
 	return s, ctx, nil
 }
 
-// activeLocked counts sessions with ffmpeg running, other than except: VOD
-// sessions that are paused for idleness, and downloads giving way to a
-// play, do not count against the limit.
+// activeLocked counts sessions with ffmpeg running here, other than
+// except: VOD sessions that are paused for idleness, downloads giving way
+// to a play, and sessions whose ffmpeg runs on another machine do not
+// count against the limit.
 func (m *Manager) activeLocked(except *Session) int {
 	n := m.liveReservations
 	for s := range m.ownedSessionsLocked() {
-		if s != except && s.runningLocked() {
+		if s != except && !s.elsewhere && s.runningLocked() {
 			n++
 		}
 	}
@@ -942,12 +966,12 @@ func (m *Manager) activeLocked(except *Session) int {
 // claimedLocked counts what the conversion limit covers: Live TV encoders,
 // video conversions running, and admitted ladder rungs even while their
 // ffmpeg is paused. An unrelated start cannot steal the slot promised by a
-// manifest. Remuxes, audio-only conversions and Live TV outputs that copy
-// the picture aren't counted.
+// manifest. Remuxes, audio-only conversions, Live TV outputs that copy
+// the picture and conversions running on another machine aren't counted.
 func (m *Manager) claimedLocked(except *Session) int {
 	n := m.liveReservations - m.liveCopies
 	for s := range m.ownedSessionsLocked() {
-		if s != except && s.converts() && (s.reserved || s.runningLocked()) {
+		if s != except && !s.elsewhere && s.converts() && (s.reserved || s.runningLocked()) {
 			n++
 		}
 	}
@@ -997,6 +1021,11 @@ func (m *Manager) yieldLocked() bool {
 // resumes. A play may take a download's slot; a download runs only within
 // the download limit and never takes a slot from anything.
 func (m *Manager) reserveRun(s *Session) bool {
+	if s.elsewhere {
+		// Its run takes the place the session holds on its machine.
+		s.starting.Store(true)
+		return true
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.activeLocked(s) >= m.ProcessLimit() {
@@ -1071,6 +1100,7 @@ func (m *Manager) startVOD(ctx context.Context, spec Spec) (*Session, error) {
 	}
 	MarkStart(ctx, "storage")
 	encoder := m.encoderFor(spec)
+	placed := placementOf(spec)
 	m.mu.Lock()
 	s, sessCtx, err := m.newSessionLocked(spec, encoder)
 	if err != nil {
@@ -1079,11 +1109,18 @@ func (m *Manager) startVOD(ctx context.Context, spec Spec) (*Session, error) {
 	}
 	id := s.ID
 	v, err := newVOD(m, s, sessCtx, spec)
+	if err == nil && placed != nil && !placed.take() {
+		err = errors.New("the play's place on another machine was given back or is another session's")
+	}
 	if err != nil {
 		s.cancel()
 		m.mu.Unlock()
 		_ = m.RemoveOutputDir(s.Dir)
 		return nil, err
+	}
+	if placed != nil {
+		v.machine, v.place = placed.machine, placed
+		s.setMachine(placed.machine)
 	}
 	s.vod = v
 	s.starting.Store(true)
@@ -1092,10 +1129,14 @@ func (m *Manager) startVOD(ctx context.Context, spec Spec) (*Session, error) {
 	go func() {
 		<-sessCtx.Done()
 		v.waitStopped()
+		v.leave()
 		close(s.done)
 	}()
 	first := v.segmentAt(spec.StartMs * 1000)
 	m.log.Info("playback session started", "session", id, "file", spec.FileID, "mode", spec.Mode, "playlist", "vod", "segments", v.Segments(), "first", first, "encoder", encoder)
+	if placed != nil {
+		m.log.Info("playback session placed", "session", id, "machine", s.Machine())
+	}
 	MarkStart(ctx, "session")
 	s.timing.Store(StartTimingFrom(ctx))
 	defer s.timing.Store(nil)
@@ -1165,13 +1206,20 @@ func (m *Manager) capsFor(spec Spec) Capabilities {
 }
 
 func (m *Manager) encoderFor(spec Spec) string {
+	return encoderOf(spec, m.capsFor(spec))
+}
+
+// encoderOf is the encoder a spec's video is made with on a machine with
+// caps: copy, the one the spec names (a session that fell back to software
+// names libx264), or the machine's own.
+func encoderOf(spec Spec, caps Capabilities) string {
 	if spec.Video.Copy {
 		return "copy"
 	}
 	if spec.Video.Encoder != "" {
 		return spec.Video.Encoder
 	}
-	return m.capsFor(spec).Encoder
+	return caps.Encoder
 }
 
 // keepsHDR reports whether the transcode carries HDR through: 10-bit HEVC
@@ -1180,13 +1228,50 @@ func keepsHDR(spec Spec) bool {
 	return spec.Video.Codec == "hevc" && spec.Video.HDR != "" && !spec.Video.ToneMap
 }
 
-// args builds the ffmpeg command line for a session.
+// Files are the paths a run's ffmpeg opens: the files it reads and the
+// folder it writes into. On this server they are the library file's own
+// path and the session's folder (localFiles); a machine that reads the
+// file some other way, or writes somewhere else first, passes its own.
+type Files struct {
+	// Source is the media file the video and sound are read from.
+	Source string
+	// PictureSubtitles is the file an overlay reads a picture subtitle track
+	// from a second time, from before the run's start (Spec.BurnInImage).
+	PictureSubtitles string
+	// TextSubtitles is the file a text subtitle track burned in is read
+	// from, track Spec.BurnInSub of it (Spec.BurnIn); when TextSubtitlesAlone
+	// is set, the track alone (Subtitles.BurnIn's file), its first.
+	TextSubtitles      string
+	TextSubtitlesAlone bool
+	// Sidecar is the subtitle file beside the media that is burned in
+	// (Spec.BurnInFile).
+	Sidecar string
+	// Out is the folder the run's playlist and pieces are written to, and
+	// the working directory its init segment lands in.
+	Out string
+}
+
+// localFiles are the paths a spec's ffmpeg opens on this server, writing
+// into dir.
+func localFiles(spec Spec, dir string) Files {
+	return Files{Source: spec.Path, PictureSubtitles: spec.Path, TextSubtitles: spec.Path, Sidecar: spec.BurnInFile, Out: dir}
+}
+
+// args builds the ffmpeg command line for a session on this server.
 func (m *Manager) args(spec Spec, dir string) []string {
 	caps := m.capsFor(spec)
+	return ffmpegArgs(caps, encoderOf(spec, caps), spec, localFiles(spec, dir))
+}
+
+// ffmpegArgs builds the ffmpeg command line for a spec on a machine with
+// caps, made with encoder enc, opening the files f names. It reads nothing
+// of the Manager, so a machine other than this server builds a run's
+// command line with its own capabilities and paths; only the GPU device
+// arguments look at the machine it runs on (pipelineOn, EncoderDeviceArgs).
+func ffmpegArgs(caps Capabilities, enc string, spec Spec, f Files) []string {
 	a := ffexec.FFmpegArgs("-y", "-progress", "pipe:1", "-stats_period", "2")
 	// The encoder, not caps.HWAccel, decides the path: a session that fell
 	// back to software must not touch the GPU.
-	enc := m.encoderFor(spec)
 	hw := hwaccelOf(enc)
 	if hw != caps.HWAccel {
 		caps.Device = nil
@@ -1236,7 +1321,7 @@ func (m *Manager) args(spec Spec, dir string) []string {
 			a = append(a, "-ss", ffexec.Seconds(lookback))
 		}
 	} else {
-		a = append(a, "-i", spec.Path)
+		a = append(a, "-i", f.Source)
 	}
 
 	// An image subtitle's cue is one packet where it starts, which a seek to
@@ -1270,7 +1355,7 @@ func (m *Manager) args(spec Spec, dir string) []string {
 		default:
 			a = append(a, "-ss", ffexec.Seconds(from))
 		}
-		a = append(a, "-i", spec.Path)
+		a = append(a, "-i", f.PictureSubtitles)
 		subInput = 1
 	}
 
@@ -1351,10 +1436,14 @@ func (m *Manager) args(spec Spec, dir string) []string {
 			filters = append(filters, "fps="+strconv.FormatFloat(spec.VOD.FrameRate, 'g', -1, 64)+":start_time="+ffexec.Seconds(spec.StartMs))
 		}
 		if burnText {
-			filters = append(filters, fmt.Sprintf("subtitles=%s:si=%d", escapeFilterPath(spec.Path), spec.BurnInSub))
+			si := spec.BurnInSub
+			if f.TextSubtitlesAlone {
+				si = 0
+			}
+			filters = append(filters, fmt.Sprintf("subtitles=%s:si=%d", escapeFilterPath(f.TextSubtitles), si))
 		}
 		if burnFile {
-			filters = append(filters, fmt.Sprintf("subtitles=%s", escapeFilterPath(spec.BurnInFile)))
+			filters = append(filters, fmt.Sprintf("subtitles=%s", escapeFilterPath(f.Sidecar)))
 		}
 		upload := ""
 		if !gpu || burnText || burnFile || burnImage {
@@ -1442,10 +1531,10 @@ func (m *Manager) args(spec Spec, dir string) []string {
 			"-hls_list_size", "0",
 			"-hls_segment_type", "fmp4",
 			"-hls_fmp4_init_filename", run+"-init.mp4",
-			"-hls_segment_filename", filepath.Join(dir, run+"-%05d.m4s"),
+			"-hls_segment_filename", filepath.Join(f.Out, run+"-%05d.m4s"),
 			"-hls_flags", "independent_segments+temp_file",
 			"-start_number", "0",
-			filepath.Join(dir, run+".m3u8"),
+			filepath.Join(f.Out, run+".m3u8"),
 		)
 	}
 	switch {
@@ -1461,10 +1550,10 @@ func (m *Manager) args(spec Spec, dir string) []string {
 		"-hls_list_size", "0",
 		"-hls_segment_type", "fmp4",
 		"-hls_fmp4_init_filename", "init.mp4",
-		"-hls_segment_filename", filepath.Join(dir, "seg%05d.m4s"),
+		"-hls_segment_filename", filepath.Join(f.Out, "seg%05d.m4s"),
 		"-hls_flags", eventHLSFlags(spec),
 		"-start_number", "0",
-		filepath.Join(dir, PlaylistName),
+		filepath.Join(f.Out, PlaylistName),
 	)
 	return a
 }

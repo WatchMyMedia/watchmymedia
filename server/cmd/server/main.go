@@ -70,6 +70,7 @@ import (
 	"watchmymedia/server/internal/upload"
 	"watchmymedia/server/internal/watchstate"
 	"watchmymedia/server/internal/webui"
+	"watchmymedia/server/internal/workers"
 )
 
 // version is overridden at build time: -ldflags "-X main.version=1.2.3".
@@ -83,8 +84,21 @@ var openSubtitlesKey = ""
 func main() {
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
-		os.Exit(1)
+		os.Exit(exitStatus(err))
 	}
+}
+
+// exitRefused is the exit status of a worker the server refused (EX_CONFIG):
+// the Linux package's worker unit doesn't restart on it, since starting
+// again with the same key changes nothing.
+const exitRefused = 78
+
+// exitStatus is the exit status for an error run returned.
+func exitStatus(err error) int {
+	if errors.Is(err, workers.ErrRefused) {
+		return exitRefused
+	}
+	return 1
 }
 
 func run(args []string) error {
@@ -125,11 +139,15 @@ func run(args []string) error {
 		return probeCommand(ctx, args[1:], os.Stdout, os.Stderr, newAdapterScanner())
 	case "folders":
 		return foldersCommand(context.Background(), os.Stdout)
+	case "worker":
+		return workerCommand()
+	case "worker-key":
+		return workerKeyCommand(os.Stdout)
 	case "version":
 		fmt.Println(version)
 		return nil
 	default:
-		return fmt.Errorf("unknown command %q (expected serve, backup, openapi, probe-transcoder, gpu-adapters, folders or version)", cmd)
+		return fmt.Errorf("unknown command %q (expected serve, worker, worker-key, backup, openapi, probe-transcoder, gpu-adapters, folders or version)", cmd)
 	}
 }
 
@@ -484,8 +502,7 @@ func serve(parent context.Context) error {
 		FFmpeg:       cfg.FFmpeg.FFmpeg, FFprobe: cfg.FFmpeg.FFprobe, Dir: filepath.Join(cfg.Transcode.Dir, playback.SessionsDir, "live"),
 		OnEnd: uploadLimiter.Release,
 		OnAdmit: func(ctx context.Context, id, quality string) error {
-			i, ok := netguard.From(ctx)
-			if ok && !i.Proxied && netguard.Classify(i.IP) == netguard.NetLocal {
+			if netguard.OnLocalNetwork(ctx) {
 				return nil
 			}
 			bps := playback.StepByID(quality).MaxBitrate + 500_000
@@ -556,6 +573,28 @@ func serve(parent context.Context) error {
 	webPush := api.NewWebPush(api.WebPushOptions{Queries: queries, Settings: store, Access: limits, Log: log})
 	webPushDone := make(chan struct{})
 	go func() { defer close(webPushDone); webPush.Run(ctx) }()
+	// Other machines on the local network convert plays only while the
+	// server has a workers key, in its configuration or made by an admin:
+	// without one their routes are not there and every play stays here.
+	// Whether there is one is kept in memory; nothing of theirs runs until
+	// one joins.
+	workerKeys, err := workers.NewKeyring(ctx, queries, cfg.Workers.Key)
+	if err != nil {
+		return fmt.Errorf("workers' keys: %w", err)
+	}
+	libraryFolders := func(ctx context.Context) ([]string, error) {
+		rows, err := queries.ListFolders(ctx)
+		paths := make([]string, len(rows))
+		for i, f := range rows {
+			paths[i] = f.Path
+		}
+		return paths, err
+	}
+	pool, err := workers.NewServer(ctx, workers.Options{Keys: workerKeys, Queries: queries, Settings: store, Version: version, Log: log, Folders: libraryFolders, Subtitles: subtitles,
+		Placement: workers.Placement(cfg.Workers.Placement)})
+	if err != nil {
+		return fmt.Errorf("workers: %w", err)
+	}
 	router, _ := api.New(api.Deps{Version: version, Host: cfg.Updates.Host, Queries: queries, Log: log, Bus: bus, Scanner: sc, Shares: shareSignIns, Matcher: matcher,
 		AdaptiveHLS: cfg.Transcode.AdaptiveHLS, Images: imageCache.Handler(), Artwork: customArt, ImagesDir: imageCache.Dir(), Playback: sessions, Subtitles: subtitles, OnlineSubtitles: online, Keyframes: keyframes, Sidecars: subtitleFiles, Prober: prober, Auth: authSvc,
 		Settings: store, TMDB: tmdbClient, Conn: conn, DataDir: cfg.DataDir, ConfigFile: cfg.File, DefaultHWAccel: cfg.Transcode.HWAccel, DefaultHWDevice: cfg.Transcode.HWDevice,
@@ -564,7 +603,7 @@ func serve(parent context.Context) error {
 		HSTS:   cfg.Auth.SecureCookies, Activity: tracker, Discovery: discoveryDep(advertiser), Challenge: bot,
 		Cast: api.CastOptions{Enabled: cfg.Cast.Enabled, AppID: cfg.Cast.AppID, URL: cfg.Cast.URL, ReceiverOrigins: cfg.Cast.ReceiverOrigins,
 			Host: cfg.Host, Port: cfg.Port},
-		LiveTV: liveSources, LiveSessions: liveSessions, Recordings: recordings, Guide: listings, Updates: checker, Integrations: links, Watch: watch, Plex: plexLink, Trickplay: thumbs, Trailers: trailerJob, Related: relatedJob, Lists: listService, Ratings: ratingJob, Access: limits, WebPush: webPush, AI: aiDeps})
+		LiveTV: liveSources, LiveSessions: liveSessions, Recordings: recordings, Guide: listings, Updates: checker, Integrations: links, Watch: watch, Plex: plexLink, Trickplay: thumbs, Trailers: trailerJob, Related: relatedJob, Lists: listService, Ratings: ratingJob, Access: limits, WebPush: webPush, AI: aiDeps, Workers: pool})
 	log.Info("network", "trusted_proxies", cfg.Network.TrustedProxies, "admin_networks", cfg.Network.AdminNetworks, "secure_cookies", cfg.Auth.SecureCookies)
 	check := "off"
 	if p, _, _ := bot.Keys(); p != nil {
@@ -575,6 +614,12 @@ func serve(parent context.Context) error {
 	log.Info("lists", "enabled", cfg.Lists.Enabled, "mdblist", listService.MDBList().Configured())
 	log.Info("cast", "enabled", cfg.Cast.Enabled, "app_id", cfg.Cast.AppID, "url", cfg.Cast.URL, "receiver_origins", cfg.Cast.ReceiverOrigins)
 	router.Handle("/*", webui.Handler())
+	sessions.SetPlacer(pool)
+	handler := workers.Front(router, guard.Middleware(pool), workerKeys.Any)
+	// Stopping, the server forgets its workers first, so its plays' runs
+	// on them end at once.
+	defer context.AfterFunc(ctx, pool.Close)()
+	log.Info("workers", "key", workerKeys.Any(), "key_in_config", cfg.Workers.Key != "", "placement", pool.Placement(), "placement_in_config", pool.PlacementConfigured())
 
 	// Request contexts derive from baseCtx so long-lived responses (the SSE
 	// event stream, later HLS sessions) end as soon as shutdown begins instead
@@ -583,7 +628,7 @@ func serve(parent context.Context) error {
 	defer cancelRequests()
 	srv := &http.Server{
 		Addr:        net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)),
-		Handler:     router,
+		Handler:     handler,
 		BaseContext: func(net.Listener) context.Context { return baseCtx },
 		// Playback's playlists and segments watch their connection and
 		// reset it when their bytes stop reaching the player

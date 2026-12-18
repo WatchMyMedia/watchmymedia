@@ -41,10 +41,7 @@ func uploadMiddleware(l *upload.Limiter) func(http.Handler) http.Handler {
 	}
 }
 
-func remoteUpload(ctx context.Context) bool {
-	i, ok := netguard.From(ctx)
-	return !ok || i.Proxied || netguard.Classify(i.IP) != netguard.NetLocal
-}
+func remoteUpload(ctx context.Context) bool { return !netguard.OnLocalNetwork(ctx) }
 
 func markServerPaced(deps Deps, ctx context.Context, play string) {
 	if play != "" && deps.Upload != nil && deps.Activity != nil && remoteUpload(ctx) {

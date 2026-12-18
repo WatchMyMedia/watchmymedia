@@ -175,11 +175,7 @@ func (m *Manager) followSpeed(c Capabilities) {
 	if !m.autoLimit {
 		return
 	}
-	n, ok := measuredConversions(c)
-	if !ok {
-		n = defaultConversions
-	}
-	m.setLimit(n)
+	m.setLimit(ConversionLimit(c))
 }
 
 // LiveSlotFree reports whether ReserveLive could take a slot now without

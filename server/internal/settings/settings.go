@@ -77,6 +77,10 @@ const (
 	// KeyLibrariesSeeded ("1") is set once the server has had a library,
 	// after which the configured library folders are never added again.
 	KeyLibrariesSeeded = "libraries.seeded"
+	// KeyWorkersPlacement is which machine takes a play that converts its
+	// video while the server has workers: workers_first (unset),
+	// server_first or workers_only.
+	KeyWorkersPlacement = "workers.placement"
 )
 
 // ChallengeKeys names the settings that hold a sign-in check's keys:

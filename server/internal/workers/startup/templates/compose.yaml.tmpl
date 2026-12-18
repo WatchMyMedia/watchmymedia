@@ -1,0 +1,46 @@
+# A WatchMyMedia worker, converting plays for the server at
+# {{.Server}}. Start it on the machine that converts, beside
+# this file:
+#   {{.Command}}
+# It connects to the server, and nothing connects to it: no port.
+# This file holds the workers key, shown once: keep it private.
+services:
+  worker:
+    image: {{.Image}}
+    command: ["worker"]
+    restart: unless-stopped
+    # A worker told to stop finishes what it is converting first.
+    stop_grace_period: 60s
+    # The worker goes by this machine's name.
+    uts: host
+    environment:
+      WATCHMYMEDIA_WORKER_SERVER: {{compose .Server}}
+      WATCHMYMEDIA_WORKER_KEY: {{compose .Key}}
+{{- if .Paths}}
+      # Where the server's library folders are in the worker.
+      WATCHMYMEDIA_WORKER_PATHS: {{compose .Paths}}
+{{- end}}
+{{- if eq .GPU "nvidia"}}
+    # The NVIDIA GPU, through the NVIDIA Container Toolkit.
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu, video]
+{{- else if .Device}}
+    # The machine's {{.GPUName}} GPU.
+    devices:
+      - /dev/dri:/dev/dri
+{{- end}}
+{{- if .Mounts}}
+    # The library folders at the server's paths: point the part before the
+    # colon at where this machine has the same files.
+    volumes:
+{{- range .Mounts}}
+      - {{compose .Volume}}
+{{- end}}
+{{- else}}
+    # It reads each file through the server, with nothing to mount.
+{{- end}}

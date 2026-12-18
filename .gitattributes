@@ -1,0 +1,6 @@
+# The files that start a worker, and the templates they are written from,
+# are given to Linux machines and containers as they are: the same bytes
+# from every checkout, so a server built on Windows writes them with Unix
+# line endings and the examples' test compares like with like.
+server/internal/workers/startup/templates/*.tmpl text eol=lf
+deploy/workers/* text eol=lf

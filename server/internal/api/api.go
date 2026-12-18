@@ -57,6 +57,7 @@ import (
 	"watchmymedia/server/internal/updates"
 	"watchmymedia/server/internal/upload"
 	"watchmymedia/server/internal/watchstate"
+	"watchmymedia/server/internal/workers"
 )
 
 const (
@@ -176,6 +177,10 @@ type Deps struct {
 	// and sends new episodes to them when its Run runs; nil makes one that
 	// doesn't send.
 	WebPush *WebPush
+	// Workers are the transcoding workers, the other machines converting
+	// this server's plays; nil leaves the admin's Transcoding page with
+	// this server alone.
+	Workers *workers.Server
 	// AI is the AI features' services (ai.go); the zero value is AI off,
 	// with every feature's routes answering as on a server without it.
 	AI AIDeps
@@ -351,6 +356,7 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 	registerSubtitleTiming(h, deps)
 	registerPlans(h, deps)
 	registerActivity(h, deps)
+	registerWorkers(h, deps)
 	registerSettings(h, r, deps)
 	registerShares(h, deps)
 	registerRemovalCounts(h, deps)

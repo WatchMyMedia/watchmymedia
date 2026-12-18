@@ -13,6 +13,7 @@ import (
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/restorekey/restorekeytest"
 	"watchmymedia/server/internal/webpush/webpushtest"
+	"watchmymedia/server/internal/workers"
 )
 
 // Each refusal of a passkey or the sign-in check carries its problem type,
@@ -202,7 +203,17 @@ func TestRefusalsCarryTheirProblemType(t *testing.T) {
 		check(t, "turned off", doJSON(t, nil, http.MethodPost, e.URL+restoreKeySignInOptionsPath, "", nil), http.StatusNotFound, restoreKeysOffType)
 	})
 
-	for _, typ := range []string{restoreKeysOffType, restoreKeyDeviceOnlyType, restoreKeyCeremonyGoneType, restoreKeyTakenType, restoreKeyInvalidType, restoreKeyUnknownType, restoreKeyRefusedType,
+	t.Run("workers", func(t *testing.T) {
+		e := newWorkersServer(t, fictionalWorkersKey, workers.ServerFirst, nil)
+		check(t, "an address away from home", doJSON(t, e.client, http.MethodPost, e.URL+"/api/settings/worker-keys", `{"name":"Den","how":"docker","gpu":"intel","server":"http://203.0.113.9:27587"}`, nil),
+			http.StatusUnprocessableEntity, workerAddressType)
+		check(t, "the configuration's key", doJSON(t, e.client, http.MethodDelete, e.URL+"/api/settings/worker-keys/0", "", nil), http.StatusConflict, workerKeyConfiguredType)
+		check(t, "the configuration's placement", doJSON(t, e.client, http.MethodPut, e.URL+"/api/settings/worker-placement", `{"placement":"workers_first"}`, nil), http.StatusConflict, placementConfiguredType)
+		joinWorker(t, e, "attic")
+		check(t, "a worker that is joined", doJSON(t, e.client, http.MethodDelete, workerURL(e.testEnv, "attic"), "", nil), http.StatusConflict, workerJoinedType)
+	})
+
+	for _, typ := range []string{workerAddressType, workerJoinedType, workerKeyConfiguredType, placementConfiguredType, restoreKeysOffType, restoreKeyDeviceOnlyType, restoreKeyCeremonyGoneType, restoreKeyTakenType, restoreKeyInvalidType, restoreKeyUnknownType, restoreKeyRefusedType,
 		aiUnavailableType, confirmPasswordType, passkeyUnknownType, passkeyRefusedType, passkeyCeremonyGoneType, passkeysOffType, passkeyLimitType,
 		passkeyTakenType, passkeyNotVerifiedType, passkeyAddressType, passkeyBrowserOnlyType, signInCheckFailedType, signInCheckUnavailableType, signInCheckOverQuotaType, limitsChangedType,
 		pushEndpointType, pushLimitType} {

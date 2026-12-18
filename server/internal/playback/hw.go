@@ -63,6 +63,10 @@ type Capabilities struct {
 	// result (Speed4K 0). Only the conversion limit reads it
 	// (measuredConversions); admins see it in the test's diagnostic.
 	speed1080 float64
+	// placement is the machine other than this server that a play decided
+	// with these capabilities runs on (Placement.Capabilities); nil for
+	// this server's own.
+	placement *Placement
 }
 
 // AudioFilters says which of the optional sound filters ffmpeg lacks.

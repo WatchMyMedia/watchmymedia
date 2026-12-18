@@ -166,7 +166,7 @@ func (v *vodState) startSoundLocked(k int, fromUs int64) error {
 		return v.m.tooMany()
 	}
 	defer v.s.starting.Store(false)
-	release, err := v.m.processes.acquire(v.ctx)
+	release, err := v.processSlot()
 	if err != nil {
 		return err
 	}

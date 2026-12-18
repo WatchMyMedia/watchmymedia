@@ -660,6 +660,9 @@ type Transcode struct {
 	Speed       float64               `json:"speed" doc:"Encoding speed as a multiple of real time; 0 before ffmpeg reports."`
 	PositionMs  int64                 `json:"positionMs" doc:"File position ffmpeg has encoded up to."`
 	Preparation *playback.Preparation `json:"preparation,omitempty" required:"false" doc:"Complete server-prepared ranges and lead; separate from the player's bufferedMs. Available on newer servers."`
+	// Machine and Reads are the API's, for admins (getActivity).
+	Machine string `json:"machine,omitempty" required:"false" doc:"Admins: the transcoding worker converting the play, by name; absent when this server converts it."`
+	Reads   string `json:"reads,omitempty" required:"false" enum:"direct,server" doc:"Admins: how that worker reads the file: direct, itself, or server, sent by this server. Absent until the worker has said."`
 }
 
 // UserRef names a user.

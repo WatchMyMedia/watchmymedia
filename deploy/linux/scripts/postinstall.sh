@@ -2,10 +2,14 @@
 # After the files are in place. A first install enables and starts the
 # service and says where to open it; an update restarts it only if it was
 # running. Where systemd is not running (a container, a chroot) nothing
-# starts: the service is enabled for the next boot and that is all.
+# starts: the service is enabled for the next boot and that is all. The
+# transcoding worker's service is never turned on here: an update restarts
+# it only if it was running, since a worker takes plays only on its
+# server's version.
 set -e
 
 unit=watchmymedia.service
+worker=watchmymedia-worker.service
 note=/run/watchmymedia.install
 
 # dpkg: "configure" and the version configured before, which is empty on a
@@ -25,15 +29,16 @@ if [ "$action" = update ]; then
   if [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true
     systemctl try-restart "$unit" || true
+    systemctl try-restart "$worker" || true
   fi
   exit 0
 fi
 
-# What a removal kept comes back: rpm saved a changed config.yaml and
-# repository entry as .rpmsave, and postremove.sh set the apt entry aside.
-# A repository entry returns only to a package that has its key (a build
-# without the key has neither).
-for file in /etc/watchmymedia/config.yaml /etc/yum.repos.d/watchmymedia.repo; do
+# What a removal kept comes back: rpm saved a changed config.yaml,
+# worker.env and repository entry as .rpmsave, and postremove.sh set the
+# apt entry aside. A repository entry returns only to a package that has
+# its key (a build without the key has neither).
+for file in /etc/watchmymedia/config.yaml /etc/watchmymedia/worker.env /etc/yum.repos.d/watchmymedia.repo; do
   if [ -e "$file" ] && [ -e "$file.rpmsave" ]; then
     mv -f "$file.rpmsave" "$file"
     echo "Kept your earlier $file."

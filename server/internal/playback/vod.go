@@ -22,8 +22,6 @@ import (
 	"time"
 
 	"golang.org/x/sync/singleflight"
-
-	"watchmymedia/server/internal/ffexec"
 )
 
 // VOD sessions serve the whole file as one VOD playlist, so native players
@@ -207,6 +205,13 @@ type vodState struct {
 	runs   int
 	pieces []*vodPiece // by start time
 	init   []byte      // the first run's init segment, without edit lists
+	// machine runs the session's runs, and initOn made init; nil is this
+	// server for both (on). place is the place the session holds on
+	// machine, which it gives back when it ends or moves (moveLocked), and
+	// left is set once it has ended.
+	machine, initOn Machine
+	place           *Placement
+	left            bool
 	// soundRuns are the packager's runs converting the sound, by start;
 	// soundRun is the latest (package_sound.go).
 	soundRuns []*vodRun
@@ -283,7 +288,10 @@ type vodRun struct {
 	// stopped is set before done closes when the server stopped ffmpeg
 	// part way, so that its playlist may not list every piece it finished.
 	stopped bool
-	cmd     *ffexec.Cmd
+	// machine is where the run's ffmpeg runs, nil for this server, and
+	// proc that ffmpeg.
+	machine Machine
+	proc    Process
 	// Keep final publication separate from mu: a seek waits for done while
 	// holding vodState.mu. Only the playlist reader and writer exit use this.
 	playlistMu sync.Mutex
@@ -485,12 +493,17 @@ func (v *vodState) startRunLocked(k int) error {
 		v.dropUnlistedLocked(v.run)
 	}
 	k = v.runFromLocked(k)
+	if leave, must := v.leavingLocked(); leave {
+		if err := v.moveLocked(must); err != nil {
+			return err
+		}
+	}
 	if !v.m.reserveRun(v.s) {
 		return v.m.tooMany()
 	}
 	v.dropPartialAheadLocked(k)
 	defer v.s.starting.Store(false)
-	release, err := v.m.processes.acquire(v.ctx)
+	release, err := v.processSlot()
 	if err != nil {
 		return err
 	}
@@ -511,26 +524,22 @@ func (v *vodState) startRunLocked(k int) error {
 	return nil
 }
 
-// launchLocked starts ffmpeg for run r of the session with spec, which
-// holds a process slot it gives back through release when ffmpeg exits.
-// When ffmpeg exits by itself the run's playlist is finished; when the
-// server stops it, what it left part way is deleted.
+// launchLocked starts ffmpeg for run r of the session with spec, on the
+// session's machine, holding a process slot it gives back through release
+// when ffmpeg exits. When ffmpeg exits by itself the run's playlist is
+// finished; when the server stops it, what it left part way is deleted.
 func (v *vodState) launchLocked(r *vodRun, spec Spec, release func()) error {
 	spec.run = r.n
 	spec.soundOnly = r.sound != nil
-	args := v.m.args(spec, v.s.Dir)
 	ctx, cancel := context.WithCancel(v.ctx)
 	r.cancel = cancel
-	cmd := ffexec.Command(ctx, v.m.ffmpeg, args...)
-	cmd.Dir = v.s.Dir // where the init segment lands on Windows (see Manager.start)
-	// A download must never slow a play down, and someone is waiting for it.
-	cmd.LowPriority = v.spec.Download && !v.m.downloadsNormal.Load()
-	cmd.Awaited = cmd.LowPriority
-	r.cmd = cmd
+	r.machine = v.machine
 	v.s.outMs.Store(0)
 	v.s.runStart.Store(spec.StartMs)
-	cmd.Stdout = &progressWriter{s: v.s}
-	if err := cmd.Start(); err != nil {
+	// A download must never slow a play down, and someone is waiting for it.
+	low := v.spec.Download && !v.m.downloadsNormal.Load()
+	proc, err := v.on(r.machine).Run(ctx, Job{Session: v.s.ID, Dir: v.s.Dir, Progress: &progressWriter{s: v.s}, LowPriority: low, Awaited: low, spec: spec})
+	if err != nil {
 		release()
 		cancel()
 		if v.ctx.Err() != nil {
@@ -538,18 +547,23 @@ func (v *vodState) launchLocked(r *vodRun, spec Spec, release func()) error {
 		}
 		return fmt.Errorf("start ffmpeg: %w", err)
 	}
+	r.proc = proc
 	v.s.timing.Load().Mark("ffmpeg")
 	v.live.Add(1)
-	v.m.log.Debug("ffmpeg", "args", strings.Join(args, " "))
 	go func() {
-		err := cmd.Wait()
+		err := proc.Wait()
 		release()
 		if err == nil && ctx.Err() == nil {
 			r.playlistMu.Lock()
 			err = finishPlaylist(r.path(v.s.Dir, ".m3u8"))
 			r.playlistMu.Unlock()
 		}
-		if err != nil && ctx.Err() == nil {
+		switch {
+		case err == nil || ctx.Err() != nil:
+		case errors.Is(err, ErrMachineGone):
+			r.exitErr = err
+			v.m.log.Warn("playback run's machine is gone; the play goes on elsewhere", "session", v.s.ID, "run", r.n, "err", err)
+		default:
 			r.exitErr = err
 			v.m.log.Error("playback run failed", "session", v.s.ID, "run", r.n, "err", err)
 		}
@@ -568,6 +582,23 @@ func (v *vodState) launchLocked(r *vodRun, spec Spec, release func()) error {
 		close(r.done)
 	}()
 	return nil
+}
+
+// processSlot holds one of this server's process slots for a run, until
+// release; a run on another machine needs none (Session.elsewhere).
+func (v *vodState) processSlot() (release func(), err error) {
+	if v.s.elsewhere {
+		return func() {}, nil
+	}
+	return v.m.processes.acquire(v.ctx)
+}
+
+// on is mach, or this server for nil.
+func (v *vodState) on(mach Machine) Machine {
+	if mach != nil {
+		return mach
+	}
+	return localMachine{v.m}
 }
 
 // path is the file of run r's named by suffix: its playlist (.m3u8), init
@@ -1102,6 +1133,17 @@ func (v *vodState) refreshLocked() {
 			v.m.log.Error("playback run failed", "session", v.s.ID, "run", r.n, "err", r.err)
 			return
 		}
+		if v.init != nil && r.machine != v.initOn && !bytes.Equal(v.init, in.Stripped) {
+			// The play moved to a machine whose encoder writes another init
+			// segment: its pieces can't follow the ones the player has. The
+			// session ends, every request saying so, and the play starts
+			// again as a new one.
+			r.err = fmt.Errorf("%w: the init segment %s made differs from the one %s made", ErrStopped, v.on(r.machine).Name(), v.on(v.initOn).Name())
+			r.cancel()
+			v.m.log.Error("playback run failed", "session", v.s.ID, "run", r.n, "err", r.err)
+			v.m.Stop(v.s.ID)
+			return
+		}
 		r.init = &in
 		// ffmpeg may have started before the segment asked for (a copy
 		// seek lands on a keyframe at or before its target); the pieces
@@ -1117,6 +1159,7 @@ func (v *vodState) refreshLocked() {
 		}
 		if v.init == nil {
 			v.init, v.video, v.audio = in.Stripped, in.Video, in.Audio
+			v.initOn = r.machine
 		} else if !bytes.Equal(v.init, in.Stripped) && !v.warnInit {
 			v.warnInit = true
 			v.m.log.Warn("playback run's init segment differs from the first run's", "session", v.s.ID, "run", r.n)
@@ -1581,7 +1624,12 @@ func (v *vodState) tryChainLocked(k int, restarted *bool) ([]*vodPiece, <-chan s
 	if r != nil {
 		if err := r.failed(); err != nil {
 			v.run = nil
-			return nil, nil, err
+			if !errors.Is(err, ErrMachineGone) {
+				return nil, nil, err
+			}
+			// Its machine went away part way: the play carries on from the
+			// first piece missing, on another machine (startRunLocked).
+			r = nil
 		}
 	}
 	// A run that has ended, or gone on past this segment, without making
@@ -1730,7 +1778,7 @@ func (v *vodState) warnNotReady(k int) {
 	pieces, reached := r.listed, r.reached
 	v.mu.Unlock()
 	speed, _ := v.s.Progress()
-	v.m.log.Warn("playback segment not ready", "session", v.s.ID, "segment", k, "run", r.n, "pieces", pieces, "reached_ms", reached/1000, "speed", speed, "stderr", r.cmd.Tail())
+	v.m.log.Warn("playback segment not ready", "session", v.s.ID, "segment", k, "run", r.n, "pieces", pieces, "reached_ms", reached/1000, "speed", speed, "stderr", r.proc.Tail())
 }
 
 // layoutPieces lays out the segment the pieces make, piece i as source i

@@ -30,7 +30,7 @@ what the local ffmpeg can't do (libx265, the overlay filter) rather than fail.
 
 ## Layout
 
-`cmd/server` is the binary (`serve`, `openapi`, `backup`, `version`, `probe-transcoder`).
+`cmd/server` is the binary (`serve`, `worker`, `worker-key`, `openapi`, `backup`, `version`, `probe-transcoder`).
 Under `internal/`:
 
 | Package | What |
@@ -49,6 +49,7 @@ Under `internal/`:
 | `upload` | Production remote media upload accounting, start reservations, bounded response pacing and download priority. The API middleware covers old/anonymous media routes too; `streamtest` remains fixture-only. |
 | `stallreset` | Resets the connection of a response whose bytes stop reaching the client, read from the kernel's counters (`TCP_INFO` and `SIOCOUTQ` on Linux, `TCP_CONNECTION_INFO` on macOS; nothing on Windows). `internal/api`'s `resetStalledMedia` uses it for file playback's and Live TV's playlists and segments |
 | `ffexec` | Runs every ffmpeg and ffprobe: its own process group, killed with the server, the end of stderr kept |
+| `workers` | Other machines on the local network converting this server's plays. The keys they join with (`Keyring`): the configuration's (`WATCHMYMEDIA_WORKERS_KEY`, which `watchmymedia worker-key` makes) and those an admin makes, kept as SHA-256 hashes in `worker_keys` and in memory, so no request reads them. The server's side (`Server`), which does nothing until a worker joins: the routes under `/api/worker/`, answered in front of the API's router (`Front`) while there is a key and only from the local network, the workers that joined, and a `playback.Placer` with a `playback.Machine` for each worker. The worker's side (`Client`, run by `watchmymedia worker`): it joins, builds each run's arguments itself (`playback.UnmarshalJob`, `Job.Args` with its own capabilities and paths), reads the library file itself where it has it (`direct.go`) or through a loopback `source` that holds the run's token, draws a text track burned in from the file from a copy of the track alone (`Subtitles.BurnIn`), and sends what ffmpeg makes back with `playback.RunSender`. `internal/workers/startup` writes what starts a worker (a Kubernetes DaemonSet through the vendor's device plugin or mounting `/dev/dri`, `docker run`'s env file and command, Compose, the Linux package's `worker.env`) from templates embedded once: the admin API writes it with a new key filled in, and `make worker-examples` writes the examples in `deploy/workers` (`TestExamplesAreCurrent`). `startup.CheckServer` refuses an address for the server that isn't on the local network |
 | `activity` | Plays now, history and statistics, with hand-written SQL tuned by `make bench` |
 | `auth`, `challenge`, `turnstile`, `recaptcha`, `netguard` | Accounts, device sessions and pairing; sign-in protection, the bot check before a password is tried: `challenge` holds the `Provider` interface, the shared errors, the siteverify client both providers embed (`Verifier`: what is sent, how a reply decides a token, no redirects), and `Gate`, the one place that knows which check is on (at most one: saving one's keys clears the other's in one write), with Google's monthly count (`Meter`); `turnstile` (Cloudflare) and `recaptcha` (Google's v2 checkbox, whose "Over free quota" reply is refused though it says the token passed) configure it with their endpoint, words and codes; the real client address behind trusted proxies (`netguard.ClientIP`), and where admin and setup work; and whether an address the server connects out to is on the internet (`netguard.Public`, `DialPublic`), which artwork links and Web Push use |
 | `passkey`, `internal/passkey/passkeytest` | Passkeys: the only package that imports go-webauthn (the site a ceremony belongs to, read from the browser's Origin; the options; the checks on a reply), and a software authenticator for tests. The ceremonies, the "has passkeys" answer per site and the passkey routes are in `auth` (`passkeys.go`) and `api` (`passkeys.go`) |
@@ -596,6 +597,106 @@ parallel tests; tests of what a download serves call
 `Manager.DownloadsAtNormalPriority` first, as `TestOfflineHLSDownloads` does.
 Test the timing of such a process on a fake clock (`TestStallWatch`), not by
 waiting on one.
+
+**Where a VOD run's ffmpeg runs.** Every run of a VOD session goes to the
+session's `Machine` (`internal/playback/machine.go`): this server, unless a
+`Placer` (`Manager.SetPlacer`) put a play that converts its video on another
+machine, whose capabilities the play is then decided with
+(`Placement.Capabilities`). With no placer that is one nil check, and runs
+start as they always did. ffmpeg's arguments come from `ffmpegArgs`, a
+function of the capabilities, the encoder, the spec and every path ffmpeg
+opens (`Files`); `Manager.args` is it with this server's. A new file ffmpeg
+opens goes in `Files`, so that another machine can put its own path there.
+`TestArgsUnchanged` holds every kind of session's arguments to
+`internal/playback/testdata/ffmpeg_args.txt`: a change meant to alter them
+rewrites that with `WMM_UPDATE_GOLDEN=1`, and the diff is read. Another
+machine leaves a run's files in the session's folder as ffmpeg here does:
+the init segment before the playlist first appears, each piece before the
+playlist that lists it, the playlist written whole, and nothing more once
+`Wait` has returned (`remoteMachine` in `machine_test.go` does). A run on
+another machine than the one that made the session's init segment must
+make the same bytes, or the session ends. A machine that stops taking a
+play's runs (`Leaving`: a worker gone, cut off, stopping or paused) has the
+play's next run placed elsewhere by the same `Placer` (`vodState.moveLocked`,
+called as a run starts): a machine of the kind that made the init segment
+first, whose pieces follow on; a run that failed because its machine went
+away part way (`ErrMachineGone`) starts again from the first piece missing.
+With nowhere to go, a play that must leave ends (the app starts it again
+under its play ID) and one that needn't stays. A run started part way
+carries on from the pieces before it (same init, no gap), but its pieces
+are not the bytes one run going through makes, on this server as on a
+worker: it numbers its fragments from 1 and encodes the sound from where it
+started; tests of a moved play check continuity, not bytes. A placed session counts against
+its machine's places, not this server's conversion limit or process slots
+(`Session.elsewhere`). A run goes to another machine as data, never as an
+argument list: `MarshalJob` sends what `ffmpegArgs` reads of the spec, with
+no path, and the machine builds the arguments with its own capabilities
+(`MarshalCapabilities`) and files. A new `Spec` field that `ffmpegArgs`
+reads goes in that form too; `TestJobWire` fails until it does.
+
+**Workers.** A worker joins with a key (`internal/workers/keys.go`) and a
+name; what an admin sets for it (paused, a limit, allowed to convert on its
+processor) is kept by that name in `workers`, so a machine that takes its
+place under the name keeps it. A worker of another version than the
+server's, one testing what it converts with again, one whose tests found no
+GPU until an admin allows it, a paused one and one stopping are listed but
+take no plays (`worker.state`). Ten wrong keys from one address in five
+minutes have its joins refused with 429 until they have passed (in memory,
+bounded). A worker not seen for a week leaves the list when a worker joins
+or the list is read: nothing runs in the background for workers, and a
+server whose workers never joined starts no goroutine or timer
+(`TestNewServerStartsNothing`); `BenchmarkFront` and `BenchmarkPlace`
+measure what workers cost a request and a play's start, with no key and
+with workers. Revoking a key forgets at once the workers
+joined with it. A worker's first SIGTERM drains it (`Client.Drain`): it
+tells the server, finishes its runs and leaves; a second stops it at once.
+Which machine takes a play is the admin's `workers.Placement` (workers
+first, this server first, workers only), read from settings once at start
+and kept in memory; `workers.placement` in the configuration
+(`WATCHMYMEDIA_WORKERS_PLACEMENT`) wins over it, and the admin's change is
+then refused (`ErrPlacementConfigured`). What an admin reads of the
+workers that are joined (`Machines`, `Reads`, each worker's address and
+automatic limit) comes from memory, and a server that never had a key
+(`Keyring.Ever`) lists its workers and keys without reading the database
+(`TestNoKeyEverReadsNothing`). The admin's routes are in
+`internal/api/workers.go`, under `/api/settings/workers`,
+`/api/settings/worker-placement`, `/api/settings/worker-keys` and
+`/api/settings/worker-files`: `getWorkers` gives the whole Transcoding page
+in one reply, from memory alone on a server that never had a key (it then
+leaves out even this server's name, a settings read); making a key
+(`makeWorkerKey`, which also writes the file that starts a worker with it)
+and revoking one ask for the password again away from home
+(`requireConfirmed`), and the address given for the server is checked
+before any key is made. The key is in that one reply and the file, never in
+a URL, a log or the database. For admins, `getActivity` names the worker
+converting each play and how it reads the file, from the session
+(`Session.Machine`) and the worker's memory of each session's folder
+(`worker.folders`, at most 256), and each worker's share
+(`TranscoderLoad.workers`); it adds no query. Among the workers that may take a play, the API ranks
+each kind of worker once (`playback.Capabilities.Kind`, `Play.Rank`,
+`playback.Fidelity`): one that gives the device more of what it asked for
+comes first, then the one with the most of its limit free. With workers
+only and none free, the play is refused with 503 and `Retry-After`, as a
+full server refuses one. A worker reads a run's library file itself where
+it has it, at the server's path or under `WATCHMYMEDIA_WORKER_PATHS`
+(`internal/workers/direct.go`): before the first such read from a library
+folder it proves it has the same file (the SHA-256 of a nonce and three
+random 4 KB ranges, checked against this server's file), the verdict holds
+for the folder while the worker stays joined, and a copy of another size
+has the folder checked again; otherwise it reads through the server. The
+offer is made as the orders are sent, never under a session's lock, and
+the libraries' folders it names are read at most once a minute. A text
+track burned in from inside the file is drawn on a worker from the track
+alone, extracted here with the file's fonts (`Subtitles.BurnIn`, a
+Matroska file served on the run's `subtitles` route, `Files.TextSubtitlesAlone`):
+ffmpeg's `subtitles` filter reads all of its input before the first frame,
+so drawn from the file the worker read it through the server twice
+(`TestBurnedInTrackReadOnce`). A run on a worker logs as one here: its
+ffmpeg's stderr reaches the server as it grows (at most every 2 s; with
+`-loglevel error` it is usually empty) and is the run's `Tail` while it
+runs, and the few lines the worker logs for a run (`Client.note`) are logged
+by the server with the session's ID, at most 20 a run, so `playlog` keeps
+them with the play's.
 
 **Embedded subtitles.** A player waits for a VOD subtitle segment before it
 loads more video (Media3 loads no further than one segment past the
