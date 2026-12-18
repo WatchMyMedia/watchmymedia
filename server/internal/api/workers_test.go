@@ -424,9 +424,13 @@ func TestWorkerConvertsAPlay(t *testing.T) {
 	if r := doJSON(t, srv.client, "PATCH", workerURL(srv.testEnv, name), `{"paused":true}`, &w); r.StatusCode != 200 || w.State != "paused" || !w.Paused || w.Reason == "" {
 		t.Errorf("paused: %d %+v", r.StatusCode, w)
 	}
-	if r := doJSON(t, srv.client, "POST", workerURL(srv.testEnv, name, "/test"), "", &w); r.StatusCode != 200 || w.State != "testing" {
+	// Testing on its processor can be over before the reply is written, so
+	// the reply says testing or paused again; the workers package's own
+	// tests hold the testing state itself.
+	if r := doJSON(t, srv.client, "POST", workerURL(srv.testEnv, name, "/test"), "", &w); r.StatusCode != 200 || (w.State != "testing" && w.State != "paused") {
 		t.Errorf("test: %d %+v", r.StatusCode, w)
 	}
+	waitFor("the worker never finished testing", func() bool { return worker().State == "paused" })
 	r := doJSON(t, srv.client, "DELETE", workerURL(srv.testEnv, name), "", nil)
 	if typ, _ := problemOf(r); r.StatusCode != http.StatusConflict || typ != workerJoinedType {
 		t.Errorf("remove while joined: %d %s", r.StatusCode, r.Body)
