@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"watchmymedia/server/internal/config"
+	"watchmymedia/server/internal/db/dbtest"
 	"watchmymedia/server/internal/workers"
 )
 
@@ -28,7 +29,15 @@ func TestWorkerKeyCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := workers.ConfigKey(cfg.Workers.Key).Admit(key); !ok {
+	_, q := dbtest.Open(t)
+	keys, err := workers.NewKeyring(t.Context(), q, cfg.Workers.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, ok := keys.Admit(key); !ok || id != workers.ConfigKeyID {
 		t.Error("the configuration's key does not admit it")
+	}
+	if list, err := keys.List(t.Context()); err != nil || len(list) != 1 || !list[0].Configured {
+		t.Errorf("listed %+v, %v", list, err)
 	}
 }

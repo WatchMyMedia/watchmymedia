@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/db/dbtest"
 	"watchmymedia/server/internal/ffexec/ffexectest"
 	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/playback"
@@ -105,6 +107,7 @@ type pool struct {
 	m    *playback.Manager
 	dir  string // the sessions' folders are in it
 	srv  *Server
+	q    *db.Queries
 	http *httptest.Server
 	// holdPuts, while set, keeps the worker's files from arriving: the run
 	// goes on as far as the server can tell. held counts the files held,
@@ -121,7 +124,12 @@ func newServer(t *testing.T, ffmpeg string, caps playback.Capabilities) *pool {
 	dir := filepath.Join(t.TempDir(), "transcode")
 	p := &pool{m: playback.NewManager(ffmpeg, dir, caps, time.Minute, 2, testLog), dir: dir}
 	t.Cleanup(p.m.StopAll)
-	p.srv = NewServer(Options{Keys: ConfigKey(testKey), Version: "test", Log: testLog})
+	_, p.q = dbtest.Open(t)
+	keys, err := NewKeyring(context.Background(), p.q, testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.srv = NewServer(Options{Keys: keys, Queries: p.q, Version: "test", Log: testLog})
 	t.Cleanup(p.srv.Close)
 	p.m.SetPlacer(p.srv)
 	held := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -164,10 +172,41 @@ func (p *pool) join(t *testing.T, ffmpeg string, caps playback.Capabilities, edi
 		}
 	}()
 	t.Cleanup(func() { cancel(); <-stopped })
-	eventually(t, "the worker did not join", func() bool {
-		return slices.ContainsFunc(p.srv.Workers(), func(w WorkerInfo) bool { return w.Name == cfg.Name })
-	})
+	eventually(t, "the worker did not join", func() bool { return p.state(t, cfg.Name) != StateNotAnswering })
+	p.allow(t, cfg.Name, cfg.Caps)
 	return c
+}
+
+// allow lets the worker called name take plays converting on its
+// processor, as the tests' workers do, when caps are a processor's.
+func (p *pool) allow(t *testing.T, name string, caps playback.Capabilities) {
+	t.Helper()
+	if !software(caps) {
+		return
+	}
+	if err := p.srv.AllowSoftware(context.Background(), name, true); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// worker is how the pool's server lists the worker called name: not
+// answering when it doesn't.
+func (p *pool) worker(t *testing.T, name string) WorkerInfo {
+	t.Helper()
+	list, err := p.srv.Workers(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i := slices.IndexFunc(list, func(w WorkerInfo) bool { return w.Name == name }); i >= 0 {
+		return list[i]
+	}
+	return WorkerInfo{Name: name, State: StateNotAnswering}
+}
+
+// state is the state the pool's server lists the worker called name in.
+func (p *pool) state(t *testing.T, name string) State {
+	t.Helper()
+	return p.worker(t, name).State
 }
 
 // newPool is a server with one worker, both converting with caps.
@@ -287,7 +326,7 @@ func checkNothingLeft(t *testing.T, p *pool, c *Client) {
 		defer p.srv.mu.Unlock()
 		return len(p.srv.jobs) == 0
 	})
-	eventually(t, "the worker's place was not given back", func() bool { return p.srv.Workers()[0].Used == 0 })
+	eventually(t, "the worker's place was not given back", func() bool { return p.worker(t, "attic").Used == 0 })
 }
 
 func probeClip(t *testing.T, ffprobe, path string) *probe.MediaInfo {

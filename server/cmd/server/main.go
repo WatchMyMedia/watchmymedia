@@ -588,7 +588,7 @@ func serve(parent context.Context) error {
 	if err != nil {
 		return fmt.Errorf("workers' keys: %w", err)
 	}
-	pool := workers.NewServer(workers.Options{Keys: workerKeys, Version: version, Log: log})
+	pool := workers.NewServer(workers.Options{Keys: workerKeys, Queries: queries, Version: version, Log: log})
 	sessions.SetPlacer(pool)
 	handler := workers.Front(router, guard.Middleware(pool), workerKeys.Any)
 	// Stopping, the server forgets its workers first, so its plays' runs

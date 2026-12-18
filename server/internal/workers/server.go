@@ -10,22 +10,28 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"watchmymedia/server/internal/config"
+	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/playback"
 )
 
 // Options are a Server's.
 type Options struct {
-	Keys    Keys
+	// Keys are the keys workers join with, and Queries where the server
+	// keeps the workers that joined and what an admin set for each.
+	Keys    *Keyring
+	Queries *db.Queries
 	Version string
 	Log     *slog.Logger
 	// Local reports whether a request comes from the local network: by
@@ -39,26 +45,29 @@ type Options struct {
 
 // Server is the server's side of its workers: the workers that joined,
 // the runs they have, and the routes under Prefix. It places plays
-// (Place) on the worker with the most free places, and on this server when
-// none has one.
+// (Place) on the workers that take them, and on this server when none
+// does. Until a worker joins it runs nothing: no goroutine, no timer.
 type Server struct {
-	keys      Keys
+	keys      *Keyring
+	q         *db.Queries
 	version   string
 	log       *slog.Logger
 	local     func(*http.Request) bool
 	lostAfter time.Duration
 	mux       *http.ServeMux
+	now       func() time.Time
+	wrong     wrongKeys
 
 	mu      sync.Mutex
 	workers map[string]*worker // by connection token
 	jobs    map[string]*job    // by ID
 }
 
-// NewServer makes the server's side. Construct it only when workers may
-// join: a server without one answers none of their routes.
+// NewServer makes the server's side. It answers the worker routes only
+// behind Front, while the server has a key.
 func NewServer(o Options) *Server {
-	s := &Server{keys: o.Keys, version: o.Version, log: o.Log, local: o.Local, lostAfter: cmp.Or(o.LostAfter, lostAfter),
-		mux: http.NewServeMux(), workers: map[string]*worker{}, jobs: map[string]*job{}}
+	s := &Server{keys: o.Keys, q: o.Queries, version: o.Version, log: o.Log, local: o.Local, lostAfter: cmp.Or(o.LostAfter, lostAfter),
+		mux: http.NewServeMux(), now: time.Now, workers: map[string]*worker{}, jobs: map[string]*job{}}
 	if s.log == nil {
 		s.log = slog.New(slog.DiscardHandler)
 	}
@@ -67,6 +76,9 @@ func NewServer(o Options) *Server {
 	}
 	s.mux.HandleFunc("POST "+Prefix+"/join", s.join)
 	s.mux.HandleFunc("GET "+Prefix+"/orders", s.orders)
+	s.mux.HandleFunc("POST "+Prefix+"/drain", s.drain)
+	s.mux.HandleFunc("POST "+Prefix+"/leave", s.leave)
+	s.mux.HandleFunc("POST "+Prefix+"/capabilities", s.tested)
 	s.mux.HandleFunc("GET "+Prefix+"/jobs/{id}/source", func(w http.ResponseWriter, r *http.Request) { s.input(w, r, false) })
 	s.mux.HandleFunc("GET "+Prefix+"/jobs/{id}/sidecar", func(w http.ResponseWriter, r *http.Request) { s.input(w, r, true) })
 	s.mux.HandleFunc("PUT "+Prefix+"/jobs/{id}/files/{name}", s.putFile)
@@ -78,7 +90,7 @@ func NewServer(o Options) *Server {
 // Front sends requests under Prefix to workers while the server has a
 // workers key (on), and every other request, and those while it has none,
 // to rest: a server without a key answers none of the workers' routes. on
-// is read from memory (Keys.Any), never the database.
+// is read from memory (Keyring.Any), never the database.
 func Front(rest, workers http.Handler, on func() bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, Prefix+"/") && on() {
@@ -107,51 +119,34 @@ func (s *Server) Close() {
 	}
 }
 
-// WorkerInfo is a worker as the server knows it.
-type WorkerInfo struct {
-	Name, Version string
-	Capabilities  playback.Capabilities
-	// Limit is how many plays it converts at once, and Used how many
-	// places on it are held.
-	Limit, Used int
-}
-
-// Workers are the workers that joined, by name.
-func (s *Server) Workers() []WorkerInfo {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := make([]WorkerInfo, 0, len(s.workers))
-	for _, wk := range s.workers {
-		out = append(out, WorkerInfo{Name: wk.name, Version: wk.version, Capabilities: wk.caps, Limit: wk.limit, Used: wk.used})
-	}
-	slices.SortFunc(out, func(a, b WorkerInfo) int { return strings.Compare(a.Name, b.Name) })
-	return out
-}
-
-// Place holds a place for a play on the joined worker with the most free
-// places, and nil, this server, when none has one.
+// Place holds a place for a play on the worker that takes plays with the
+// most free places, and nil, this server, when none has one.
 func (s *Server) Place(context.Context) (*playback.Placement, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var best *worker
 	for _, wk := range s.workers {
-		free := wk.limit - wk.used
-		if free <= 0 {
+		if !wk.takesPlaysLocked() {
 			continue
 		}
-		if best == nil || free > best.limit-best.used || (free == best.limit-best.used && wk.name < best.name) {
+		if best == nil || wk.free() > best.free() || (wk.free() == best.free() && wk.name < best.name) {
 			best = wk
 		}
 	}
 	if best == nil {
 		return nil, nil
 	}
-	best.used++
-	return playback.NewPlacement(best, best.caps, func() {
+	return s.holdLocked(best), nil
+}
+
+// holdLocked holds a place on wk for a play.
+func (s *Server) holdLocked(wk *worker) *playback.Placement {
+	wk.used++
+	return playback.NewPlacement(wk, wk.caps, func() {
 		s.mu.Lock()
-		best.used--
+		wk.used--
 		s.mu.Unlock()
-	}), nil
+	})
 }
 
 // worker is a worker that joined: a playback.Machine.
@@ -160,26 +155,82 @@ type worker struct {
 	token         string
 	name, version string
 	key           int64 // the key it joined with (ConfigKeyID: the configuration's)
-	caps          playback.Capabilities
-	limit         int
-	// The rest is under s.mu: the places held on it, the orders it has not
-	// fetched, what is closed when there are some, its requests for orders
-	// being held, the timer that takes it as gone, and what is closed then.
-	used    int
-	pending orders
-	wake    chan struct{}
-	polls   int
-	lost    *time.Timer
-	gone    chan struct{}
-	dropped bool
+	// The rest is under s.mu: what it converts with and how many plays at
+	// once (its own Max, else what its speed gives, unless the admin set a
+	// limit), what the admin set for it, the places held on it and the runs
+	// it has, the orders it has not fetched, what is closed when there are
+	// some, its requests for orders being held, the timer that takes it as
+	// gone, and what is closed then.
+	caps     playback.Capabilities
+	ownMax   int
+	limit    int
+	settings settings
+	// draining is set once it said it is stopping, testing while it tests
+	// what it converts with again.
+	draining, testing bool
+	used, runs        int
+	seen              time.Time // when its record last said it was seen
+	pending           orders
+	wake              chan struct{}
+	polls             int
+	lost              *time.Timer
+	gone              chan struct{}
+	dropped           bool
 }
 
 func (wk *worker) Name() string { return wk.name }
+
+// free is how many more plays it may take.
+func (wk *worker) free() int { return wk.limit - wk.used }
+
+// software reports whether caps convert on the processor: no GPU.
+func software(caps playback.Capabilities) bool {
+	return caps.HWAccel == "" || caps.HWAccel == "software"
+}
+
+// takesPlaysLocked reports whether wk takes a new play now: it is of the
+// server's version, not testing, stopping or paused, converts on a GPU
+// unless the admin allowed it not to, and has room.
+func (wk *worker) takesPlaysLocked() bool {
+	return wk.state() == StateReady && wk.free() > 0
+}
+
+// state is what wk is doing, as the admin sees it.
+func (wk *worker) state() State {
+	switch {
+	case wk.dropped:
+		return StateNotAnswering
+	case wk.draining:
+		return StateDraining
+	case wk.version != wk.s.version:
+		return StateNeedsUpdate
+	case wk.testing:
+		return StateTesting
+	case wk.settings.paused:
+		return StatePaused
+	case software(wk.caps) && !wk.settings.allowSoftware:
+		return StateNoGPU
+	}
+	return StateReady
+}
+
+// limitFor is how many plays at once a worker converts: the admin's limit
+// for it, else its own Max, else what its speed gives.
+func limitFor(caps playback.Capabilities, ownMax int, set *int) int {
+	switch {
+	case set != nil:
+		return max(*set, 0)
+	case ownMax > 0:
+		return ownMax
+	}
+	return playback.ConversionLimit(caps)
+}
 
 // queueLocked gives the worker orders, waking a request that waits for some.
 func (wk *worker) queueLocked(o orders) {
 	wk.pending.Start = append(wk.pending.Start, o.Start...)
 	wk.pending.Stop = append(wk.pending.Stop, o.Stop...)
+	wk.pending.Test = wk.pending.Test || o.Test
 	close(wk.wake)
 	wk.wake = make(chan struct{})
 }
@@ -198,6 +249,12 @@ func (s *Server) dropLocked(wk *worker, why string) {
 }
 
 func (s *Server) join(w http.ResponseWriter, r *http.Request) {
+	from := clientAddr(r)
+	if wait := s.wrong.wait(from, s.now()); wait > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Round(time.Second)/time.Second)))
+		http.Error(w, "too many wrong keys from this address; try again later", http.StatusTooManyRequests)
+		return
+	}
 	var req joinRequest
 	if !readJSON(w, r, maxJoin, &req) {
 		return
@@ -205,10 +262,12 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(req.Name)
 	keyID, ok := s.keys.Admit(req.Key)
 	if !ok {
-		s.log.Warn("worker refused: not a key this server takes", "worker", name, "from", netguard.ClientIP(r.Context()))
+		s.wrong.add(from, s.now())
+		s.log.Warn("worker refused: not a key this server takes", "worker", name, "from", from)
 		http.Error(w, "not a key this server takes", http.StatusUnauthorized)
 		return
 	}
+	s.wrong.forget(from)
 	if err := config.CheckWorkerName(name); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -218,12 +277,18 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	limit := req.Max
-	if limit <= 0 {
-		limit = playback.ConversionLimit(caps)
+	// What the admin set for the worker is kept by its name, so a machine
+	// taking its place under the name (a replaced pod) keeps it.
+	now := s.now()
+	rec, err := s.record(r.Context(), name, keyID, req.Version, req.Capabilities, now)
+	if err != nil {
+		s.log.Error("worker's record not kept", "worker", name, "err", err)
+		http.Error(w, "the server could not keep the worker's record", http.StatusInternalServerError)
+		return
 	}
-	wk := &worker{s: s, token: newToken(), name: name, key: keyID, version: req.Version, caps: caps, limit: limit,
-		wake: make(chan struct{}), gone: make(chan struct{})}
+	set := settingsOf(rec)
+	wk := &worker{s: s, token: newToken(), name: name, key: keyID, version: req.Version, caps: caps, ownMax: req.Max,
+		limit: limitFor(caps, req.Max, set.maxPlays), settings: set, seen: now, wake: make(chan struct{}), gone: make(chan struct{})}
 	s.mu.Lock()
 	for _, old := range s.workers {
 		if old.name == name {
@@ -238,15 +303,26 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 			s.dropLocked(wk, "it stopped asking for orders")
 		}
 	})
+	state := wk.state()
 	s.mu.Unlock()
-	// A worker of another version joins too for now: a run it can't read
-	// whole it refuses (playback.UnmarshalJob).
-	if err := s.keys.Used(r.Context(), keyID); err != nil {
-		s.log.Warn("could not note when a workers key was last used", "err", err)
-	}
+	// A worker of another version joins and is listed, so the admin sees it
+	// needs updating, but takes no plays: a run's form may differ between
+	// versions.
 	s.log.Info("worker joined", "worker", name, "version", req.Version, "server_version", s.version, "encoder", caps.Encoder, "hwaccel", caps.HWAccel,
-		"plays", limit, "from", netguard.ClientIP(r.Context()))
+		"plays", wk.limit, "state", state, "from", from)
 	_ = writeJSON(w, joinReply{Token: wk.token})
+}
+
+// clientAddr is the address r came from, for counting wrong keys.
+func clientAddr(r *http.Request) string {
+	if ip := netguard.ClientIP(r.Context()); ip != "" {
+		return ip
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
 }
 
 // workerFor is the worker whose connection token r carries, or nil.
@@ -269,6 +345,11 @@ func (s *Server) orders(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	wk.polls++
 	wk.lost.Stop()
+	seen := s.now()
+	note := seen.Sub(wk.seen) >= seenEvery
+	if note {
+		wk.seen = seen
+	}
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
@@ -277,6 +358,9 @@ func (s *Server) orders(w http.ResponseWriter, r *http.Request) {
 		}
 		s.mu.Unlock()
 	}()
+	if note {
+		s.seen(r.Context(), wk.name, seen)
+	}
 	held := time.NewTimer(pollWait)
 	defer held.Stop()
 	for {
@@ -306,6 +390,66 @@ func (s *Server) orders(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// drain takes a worker's word that it is stopping: it takes no new plays,
+// and the plays on it move their next runs elsewhere, while it finishes the
+// runs it has.
+func (s *Server) drain(w http.ResponseWriter, r *http.Request) {
+	wk := s.workerFor(r)
+	if wk == nil {
+		http.Error(w, "join first", http.StatusUnauthorized)
+		return
+	}
+	s.mu.Lock()
+	wk.draining = true
+	runs := wk.runs
+	s.mu.Unlock()
+	s.log.Info("worker stopping", "worker", wk.name, "runs", runs)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// leave forgets a worker that stopped.
+func (s *Server) leave(w http.ResponseWriter, r *http.Request) {
+	wk := s.workerFor(r)
+	if wk == nil {
+		http.Error(w, "join first", http.StatusUnauthorized)
+		return
+	}
+	s.mu.Lock()
+	s.dropLocked(wk, "it stopped")
+	s.mu.Unlock()
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// tested takes what a worker converts with after testing it again.
+func (s *Server) tested(w http.ResponseWriter, r *http.Request) {
+	wk := s.workerFor(r)
+	if wk == nil {
+		http.Error(w, "join first", http.StatusUnauthorized)
+		return
+	}
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxJoin))
+	if err != nil {
+		http.Error(w, "too big", http.StatusRequestEntityTooLarge)
+		return
+	}
+	caps, err := playback.UnmarshalCapabilities(b)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	now := s.now()
+	if err := s.q.SetWorkerCapabilities(r.Context(), db.SetWorkerCapabilitiesParams{Capabilities: string(b), LastSeen: db.FormatTime(now), Name: wk.name}); err != nil {
+		s.log.Warn("worker's tests not kept", "worker", wk.name, "err", err)
+	}
+	s.mu.Lock()
+	wk.caps, wk.testing = caps, false
+	wk.limit = limitFor(caps, wk.ownMax, wk.settings.maxPlays)
+	state := wk.state()
+	s.mu.Unlock()
+	s.log.Info("worker tested again", "worker", wk.name, "encoder", caps.Encoder, "hwaccel", caps.HWAccel, "plays", wk.limit, "state", state)
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // Run starts a run on the worker: it is ordered to, and its files arrive
 // through the job routes until the Process's Wait returns.
 func (wk *worker) Run(ctx context.Context, pj playback.Job) (playback.Process, error) {
@@ -314,7 +458,7 @@ func (wk *worker) Run(ctx context.Context, pj playback.Job) (playback.Process, e
 		return nil, err
 	}
 	files := pj.Files()
-	j := &job{s: wk.s, w: wk, id: newToken()[:jobIDLength], token: newToken(), name: pj.Name(), dir: pj.Dir, source: files.Source, sidecar: files.Sidecar,
+	j := &job{s: wk.s, w: wk, id: newToken()[:jobIDLength], token: newToken(), name: pj.Name(), session: pj.Session, dir: pj.Dir, source: files.Source, sidecar: files.Sidecar,
 		progress: pj.Progress, runCtx: ctx, finished: make(chan struct{})}
 	j.ctx, j.cancel = context.WithCancel(context.Background())
 	s := wk.s
@@ -325,6 +469,7 @@ func (wk *worker) Run(ctx context.Context, pj playback.Job) (playback.Process, e
 		return nil, fmt.Errorf("worker %s is gone", wk.name)
 	}
 	s.jobs[j.id] = j
+	wk.runs++
 	wk.queueLocked(orders{Start: []startOrder{{Job: j.id, Token: j.token, Run: run}}})
 	return j, nil
 }
@@ -334,6 +479,7 @@ type job struct {
 	s               *Server
 	w               *worker
 	id, token, name string
+	session         string
 	dir             string
 	source, sidecar string // the files it reads, on this server
 	runCtx          context.Context
@@ -403,7 +549,10 @@ func (j *job) stop() bool {
 // requests in flight are over nothing more is written to its folder.
 func (j *job) close() {
 	j.s.mu.Lock()
-	delete(j.s.jobs, j.id)
+	if _, ok := j.s.jobs[j.id]; ok {
+		delete(j.s.jobs, j.id)
+		j.w.runs--
+	}
 	j.s.mu.Unlock()
 	j.mu.Lock()
 	j.closed = true

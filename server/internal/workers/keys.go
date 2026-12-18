@@ -16,36 +16,9 @@ import (
 	"watchmymedia/server/internal/db"
 )
 
-// Keys says which keys let a worker join.
-type Keys interface {
-	// Admit reports whether key is one this server takes, comparing in
-	// constant time, and which: its ID, ConfigKeyID for the configuration's.
-	Admit(key string) (id int64, ok bool)
-	// Any reports whether the server has a key at all: without one no
-	// worker can join, and the worker routes are not there.
-	Any() bool
-	// Used records that key id admitted a worker now.
-	Used(ctx context.Context, id int64) error
-}
-
 // ConfigKeyID is the ID of the key in the server's configuration
 // (WATCHMYMEDIA_WORKERS_KEY), which is not in the database.
 const ConfigKeyID int64 = 0
-
-// ConfigKey is the one key in the server's configuration, on its own: a
-// server with no database of keys, as in tests.
-type ConfigKey string
-
-// Admit compares key with k in constant time, whatever their lengths.
-func (k ConfigKey) Admit(key string) (int64, bool) {
-	return ConfigKeyID, k != "" && sameKey(string(k), key)
-}
-
-// Any reports whether k is set.
-func (k ConfigKey) Any() bool { return k != "" }
-
-// Used records nothing: the configuration's key has no record.
-func (k ConfigKey) Used(context.Context, int64) error { return nil }
 
 // sameKey compares two keys in constant time, whatever their lengths.
 func sameKey(a, b string) bool {

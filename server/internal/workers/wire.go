@@ -26,15 +26,19 @@ import (
 // Prefix is where the worker routes are on the server's listener:
 //
 //	POST /api/worker/join                    the key, name, version and capabilities; answers a token for the connection
-//	GET  /api/worker/orders                  held up to pollWait for orders to start or stop runs; also how the server knows the worker is there
+//	GET  /api/worker/orders                  held up to pollWait for orders to start or stop runs, or to test again; also how the server knows the worker is there
+//	POST /api/worker/drain                   the worker is stopping: it takes no new runs and finishes those it has
+//	POST /api/worker/leave                   the worker stopped
+//	POST /api/worker/capabilities            what it converts with, tested again
 //	GET  /api/worker/jobs/{id}/source        the run's library file, with Range
 //	GET  /api/worker/jobs/{id}/sidecar       the subtitle file it burns in
 //	PUT  /api/worker/jobs/{id}/files/{name}  one of the run's files, whole
 //	POST /api/worker/jobs/{id}/progress      ffmpeg's -progress lines
 //	POST /api/worker/jobs/{id}/done          how the run ended, and the end of ffmpeg's stderr
 //
-// The connection's token authorizes orders, each run's own token its job
-// routes, which end with the run.
+// The connection's token authorizes orders, drain, leave and
+// capabilities, each run's own token its job routes, which end with the
+// run.
 const Prefix = "/api/worker"
 
 const (
@@ -47,6 +51,10 @@ const (
 	// stopWait is how long a stopped run's Wait waits for the worker to
 	// say its ffmpeg has stopped.
 	stopWait = 5 * time.Second
+	// seenEvery is how often a joined worker's record notes it was seen.
+	seenEvery = 5 * time.Minute
+	// goneFor is how long a worker not seen stays on the list.
+	goneFor = 7 * 24 * time.Hour
 )
 
 // The most a request's body may be: a join's (capabilities with their
@@ -81,9 +89,12 @@ type joinReply struct {
 type orders struct {
 	Start []startOrder `json:"start,omitempty"`
 	Stop  []string     `json:"stop,omitempty"`
+	// Test asks the worker to test what it converts with again, and send
+	// the server what it finds (POST capabilities).
+	Test bool `json:"test,omitempty"`
 }
 
-func (o orders) empty() bool { return len(o.Start) == 0 && len(o.Stop) == 0 }
+func (o orders) empty() bool { return len(o.Start) == 0 && len(o.Stop) == 0 && !o.Test }
 
 // jobIDLength is the length of a run's ID, in hex digits.
 const jobIDLength = 16

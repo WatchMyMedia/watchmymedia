@@ -38,6 +38,9 @@ type ClientConfig struct {
 	// Blocks are how runs read their library files (a few MB at a time
 	// when zero).
 	Blocks Blocks
+	// Retest tests what the worker converts with again, when the server
+	// asks; nil sends Caps again.
+	Retest func(context.Context) playback.Capabilities
 	Log    *slog.Logger
 }
 
@@ -48,6 +51,15 @@ type Client struct {
 	http   *http.Client
 	log    *slog.Logger
 	joined atomic.Bool
+	// caps are what it converts with (ClientConfig.Caps until it tests
+	// again), and token its connection's while it is joined.
+	caps  atomic.Pointer[playback.Capabilities]
+	token atomic.Pointer[string]
+	// draining is set by Drain, and stopServing ends Run once the runs are
+	// over.
+	draining    atomic.Bool
+	drainOnce   sync.Once
+	stopServing atomic.Pointer[context.CancelFunc]
 
 	mu   sync.Mutex
 	jobs map[string]context.CancelFunc
@@ -77,7 +89,9 @@ func NewClient(cfg ClientConfig) *Client {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.Proxy = nil
 	t.MaxIdleConnsPerHost = 16
-	return &Client{cfg: cfg, http: &http.Client{Transport: t}, log: log, jobs: map[string]context.CancelFunc{}}
+	c := &Client{cfg: cfg, http: &http.Client{Transport: t}, log: log, jobs: map[string]context.CancelFunc{}}
+	c.caps.Store(&cfg.Caps)
+	return c
 }
 
 // Joined reports whether the worker is joined to its server now.
@@ -87,32 +101,51 @@ func (c *Client) Joined() bool { return c.joined.Load() }
 // again whenever the server forgets the worker. It returns when ctx ends,
 // or when the server refuses the worker's key.
 func (c *Client) Run(ctx context.Context) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	// Drain ends serving this way once the runs are over: Run returns nil.
+	served := ctx
+	ctx, stopServing := context.WithCancel(ctx)
+	c.stopServing.Store(&stopServing)
 	defer c.stopAll()
 	wait := time.Second
 	for {
+		if c.draining.Load() {
+			return nil
+		}
 		token, err := c.join(ctx)
 		switch {
+		case served.Err() != nil:
+			return served.Err()
 		case ctx.Err() != nil:
-			return ctx.Err()
+			return nil // drained
 		case errors.Is(err, errRefused):
 			return err
 		case err != nil:
 			c.log.Warn("worker can't reach the server; trying again", "server", c.cfg.Server, "err", err, "in", wait)
 			if !sleep(ctx, wait) {
-				return ctx.Err()
+				continue
 			}
 			wait = min(2*wait, 30*time.Second)
 			continue
 		}
 		wait = time.Second
+		c.token.Store(&token)
 		c.joined.Store(true)
-		c.log.Info("worker joined", "server", c.cfg.Server, "name", c.cfg.Name, "encoder", c.cfg.Caps.Encoder, "hwaccel", c.cfg.Caps.HWAccel)
+		caps := c.caps.Load()
+		c.log.Info("worker joined", "server", c.cfg.Server, "name", c.cfg.Name, "encoder", caps.Encoder, "hwaccel", caps.HWAccel)
+		if c.draining.Load() {
+			c.say(ctx, "drain", nil)
+		}
 		err = c.serve(ctx, token)
 		c.joined.Store(false)
 		// The server no longer knows this connection's runs.
 		c.stopAll()
-		if ctx.Err() != nil {
-			return ctx.Err()
+		switch {
+		case served.Err() != nil:
+			return served.Err()
+		case ctx.Err() != nil || c.draining.Load():
+			return nil
 		}
 		c.log.Warn("worker lost the server; joining again", "err", err)
 		if !sleep(ctx, time.Second) {
@@ -133,8 +166,84 @@ func sleep(ctx context.Context, d time.Duration) bool {
 	}
 }
 
+// Drain stops the worker once its runs are over: it tells the server,
+// which places no more on it and moves the plays on it elsewhere for their
+// next runs, finishes each run (a run ends at its next pause anyway), says
+// it is leaving, and Run returns nil. Cancelling Run's context still stops
+// it at once.
+func (c *Client) Drain() {
+	c.drainOnce.Do(func() {
+		c.draining.Store(true)
+		go func() {
+			ctx := context.Background()
+			c.say(ctx, "drain", nil)
+			c.log.Info("worker stopping once its runs are over", "runs", c.active())
+			for c.active() > 0 {
+				time.Sleep(100 * time.Millisecond)
+			}
+			c.say(ctx, "leave", nil)
+			c.log.Info("worker's runs are over: stopping")
+			if stop := c.stopServing.Load(); stop != nil {
+				(*stop)()
+			}
+		}()
+	})
+}
+
+// active is how many runs the worker has.
+func (c *Client) active() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.jobs)
+}
+
+// say posts body to one of the connection's routes (drain, leave,
+// capabilities), while the worker is joined.
+func (c *Client) say(ctx context.Context, route string, body []byte) {
+	token := c.token.Load()
+	if token == nil || !c.joined.Load() {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.cfg.Server+Prefix+"/"+route, bytes.NewReader(body))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+*token)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := c.http.Do(req)
+	if err != nil {
+		c.log.Warn("worker could not tell the server", "route", route, "err", err)
+		return
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode/100 != 2 {
+		c.log.Warn("worker could not tell the server", "route", route, "err", replyError(res))
+	}
+}
+
+// retest tests what the worker converts with again, and tells the server.
+func (c *Client) retest(ctx context.Context) {
+	caps := *c.caps.Load()
+	if c.cfg.Retest != nil {
+		c.log.Info("worker testing what it converts with again")
+		caps = c.cfg.Retest(ctx)
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	b, err := playback.MarshalCapabilities(caps)
+	if err != nil {
+		c.log.Warn("worker's tests can't be sent", "err", err)
+		return
+	}
+	c.caps.Store(&caps)
+	c.say(ctx, "capabilities", b)
+}
+
 func (c *Client) join(ctx context.Context) (string, error) {
-	caps, err := playback.MarshalCapabilities(c.cfg.Caps)
+	caps, err := playback.MarshalCapabilities(*c.caps.Load())
 	if err != nil {
 		return "", err
 	}
@@ -202,6 +311,9 @@ func (c *Client) serve(ctx context.Context, token string) error {
 		}
 		for _, id := range o.Stop {
 			c.stop(id)
+		}
+		if o.Test {
+			go c.retest(ctx)
 		}
 	}
 	return ctx.Err()
@@ -336,7 +448,7 @@ func (c *Client) convert(ctx context.Context, o startOrder) (string, error) {
 			return "", err
 		}
 	}
-	cmd := ffexec.Command(ctx, c.cfg.FFmpeg, job.Args(c.cfg.Caps, files)...)
+	cmd := ffexec.Command(ctx, c.cfg.FFmpeg, job.Args(*c.caps.Load(), files)...)
 	cmd.Dir = dir
 	cmd.LowPriority, cmd.Awaited = job.LowPriority, job.Awaited
 	cmd.Stdout = progress

@@ -68,14 +68,25 @@ func (p *pool) call(t *testing.T, method, path, token string, body io.Reader, he
 }
 
 // joinBy joins the pool's server over plain HTTP, as a worker does, and
-// returns the reply's status and the connection's token.
+// returns the reply's status and the connection's token. A worker that
+// joins is allowed to convert on its processor (x264).
 func (p *pool) joinBy(t *testing.T, key, name string) (int, string) {
 	t.Helper()
-	caps, err := playback.MarshalCapabilities(x264)
-	if err != nil {
+	status, token := p.joinAs(t, joinRequest{Key: key, Name: name, Version: "test", Max: 2}, x264)
+	if status == http.StatusOK {
+		p.allow(t, name, x264)
+	}
+	return status, token
+}
+
+// joinAs joins as req says, with caps.
+func (p *pool) joinAs(t *testing.T, req joinRequest, caps playback.Capabilities) (int, string) {
+	t.Helper()
+	var err error
+	if req.Capabilities, err = playback.MarshalCapabilities(caps); err != nil {
 		t.Fatal(err)
 	}
-	body, _ := json.Marshal(joinRequest{Key: key, Name: name, Version: "test", Capabilities: caps, Max: 2})
+	body, _ := json.Marshal(req)
 	status, b := p.call(t, http.MethodPost, Prefix+"/join", "", bytes.NewReader(body))
 	var reply joinReply
 	_ = json.Unmarshal(b, &reply)
@@ -91,7 +102,7 @@ func TestJoin(t *testing.T) {
 	if status, _ := p.joinBy(t, testKey, "  "); status != http.StatusBadRequest {
 		t.Errorf("no name: %d", status)
 	}
-	if len(p.srv.Workers()) != 0 {
+	if p.state(t, "attic") != StateNotAnswering {
 		t.Fatal("a worker joined")
 	}
 	// A worker with a wrong key gives up at once.
@@ -114,13 +125,13 @@ func TestJoin(t *testing.T) {
 	if status, _ := p.call(t, http.MethodGet, Prefix+"/orders", first, nil); status != http.StatusUnauthorized {
 		t.Errorf("orders on a connection joined again: %d", status)
 	}
-	if w := p.srv.Workers(); len(w) != 1 || w[0].Name != "attic" || w[0].Limit != 2 || w[0].Capabilities.Encoder != "libx264" {
+	if w := p.worker(t, "attic"); !w.Joined || w.State != StateReady || w.Limit != 2 || w.Capabilities.Encoder != "libx264" || w.KeyID != nil {
 		t.Errorf("workers: %+v", w)
 	}
 	// A worker that stops asking for orders is taken as gone.
 	p.srv.lostAfter = 50 * time.Millisecond
 	_, third := p.joinBy(t, testKey, "cellar")
-	eventually(t, "a silent worker stayed", func() bool { return len(p.srv.Workers()) == 1 })
+	eventually(t, "a silent worker stayed", func() bool { return p.state(t, "cellar") == StateNotAnswering })
 	if status, _ := p.call(t, http.MethodGet, Prefix+"/orders", third, nil); status != http.StatusUnauthorized {
 		t.Errorf("orders from a worker taken as gone: %d", status)
 	}
@@ -130,7 +141,7 @@ func TestJoin(t *testing.T) {
 // Only the local network reaches the routes.
 func TestWorkerRoutesLocalOnly(t *testing.T) {
 	t.Parallel()
-	srv := NewServer(Options{Keys: ConfigKey(testKey)}) // no guard in front: not known to be local
+	srv := NewServer(Options{}) // no guard in front: not known to be local
 	defer srv.Close()
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodPost, Prefix+"/join", strings.NewReader("{}")))
@@ -142,7 +153,7 @@ func TestWorkerRoutesLocalOnly(t *testing.T) {
 // A server made with no worker yet starts nothing.
 func TestNewServerStartsNothing(t *testing.T) {
 	before := runtime.NumGoroutine()
-	srv := NewServer(Options{Keys: ConfigKey(testKey)})
+	srv := NewServer(Options{})
 	if n := runtime.NumGoroutine(); n != before {
 		t.Errorf("%d goroutines, %d before", n, before)
 	}

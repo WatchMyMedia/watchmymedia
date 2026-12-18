@@ -623,6 +623,21 @@ no path, and the machine builds the arguments with its own capabilities
 (`MarshalCapabilities`) and files. A new `Spec` field that `ffmpegArgs`
 reads goes in that form too; `TestJobWire` fails until it does.
 
+**Workers.** A worker joins with a key (`internal/workers/keys.go`) and a
+name; what an admin sets for it (paused, a limit, allowed to convert on its
+processor) is kept by that name in `workers`, so a machine that takes its
+place under the name keeps it. A worker of another version than the
+server's, one testing what it converts with again, one whose tests found no
+GPU until an admin allows it, a paused one and one stopping are listed but
+take no plays (`worker.state`). Ten wrong keys from one address in five
+minutes have its joins refused with 429 until they have passed (in memory,
+bounded). A worker not seen for a week leaves the list when a worker joins
+or the list is read: nothing runs in the background for workers, and a
+server whose workers never joined starts no goroutine or timer
+(`TestNewServerStartsNothing`). Revoking a key forgets at once the workers
+joined with it. A worker's first SIGTERM drains it (`Client.Drain`): it
+tells the server, finishes its runs and leaves; a second stops it at once.
+
 **Embedded subtitles.** A player waits for a VOD subtitle segment before it
 loads more video (Media3 loads no further than one segment past the
 subtitles), so a segment never waits for the whole-file extraction. Until the
