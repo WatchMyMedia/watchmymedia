@@ -1,0 +1,106 @@
+# WatchMyMedia workers on {{.Nodes}},
+# converting plays for the server at {{.Server}}.
+# Apply it in the namespace of your choice:
+#   {{.Command}}
+# The Secret holds the workers key, shown once: keep this file, or the
+# Secret it makes, with your other secrets. The rest has nothing private in
+# it. Workers connect to the server and nothing connects to them: no
+# Service, no volume claim and no cluster rights.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: watchmymedia-worker
+stringData:
+  key: {{yaml .Key}}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: watchmymedia-worker
+spec:
+  selector:
+    matchLabels: {app: watchmymedia-worker}
+  template:
+    metadata:
+      labels: {app: watchmymedia-worker}
+    spec:
+{{- range .NodeComment}}
+      # {{.}}
+{{- end}}
+      nodeSelector:
+        {{.NodeLabel}}: "true"
+{{- if .DRI}}
+{{- if .RenderGroup}}
+      securityContext:
+        # The node's render group, which owns /dev/dri/renderD128 there
+        # (getent group render on the node gives its number). The worker
+        # also joins the group that owns the device by itself, since its
+        # pod starts as root.
+        supplementalGroups: [{{.RenderGroup}}]
+{{- else}}
+      # The worker joins the node's render group, which owns
+      # /dev/dri/renderD128 there, by itself, since its pod starts as root.
+      # A pod that doesn't would list the group's number (getent group
+      # render on the node gives it):
+      #   securityContext: {supplementalGroups: [<the number>]}
+{{- end}}
+{{- end}}
+      # A worker told to stop finishes what it is converting first.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: worker
+          image: {{.Image}}
+          args: ["worker"]
+          env:
+            - name: WATCHMYMEDIA_WORKER_SERVER
+              value: {{yaml .Server}}
+            - name: WATCHMYMEDIA_WORKER_KEY
+              valueFrom: {secretKeyRef: {name: watchmymedia-worker, key: key}}
+            # Each worker goes by its node's name, so a pod that replaces
+            # one keeps its name and what an admin set for it.
+            - name: WATCHMYMEDIA_WORKER_NAME
+              valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
+            - name: WATCHMYMEDIA_WORKER_DIR
+              value: /work
+{{- if .Paths}}
+            # Where the server's library folders are in the worker.
+            - name: WATCHMYMEDIA_WORKER_PATHS
+              value: {{yaml .Paths}}
+{{- end}}
+{{- if .Resource}}
+          resources:
+            limits:
+{{- range .ResourceComment}}
+              # {{.}}
+{{- end}}
+              {{.Resource}}: 1
+{{- end}}
+{{- if .DRI}}
+          securityContext:
+            # Without a device plugin, a device mounted from the node opens
+            # only in a privileged container.
+            privileged: true
+{{- end}}
+          volumeMounts:
+            - {name: work, mountPath: /work}
+{{- if .DRI}}
+            - {name: dri, mountPath: /dev/dri}
+{{- end}}
+{{- range .Mounts}}
+            - {name: {{.Name}}, mountPath: {{yaml .Mount}}, readOnly: true}
+{{- end}}
+      volumes:
+        # A few seconds of converted video waits here until it is sent.
+        - name: work
+          emptyDir: {sizeLimit: 2Gi}
+{{- if .DRI}}
+        - name: dri
+          hostPath: {path: /dev/dri, type: Directory}
+{{- end}}
+{{- range .Mounts}}
+        # The server's {{.Server}}. Point path at where each node has the
+        # same files, or read them from an NFS share in place of hostPath:
+        #   nfs: {server: <the file server>, path: <its export>, readOnly: true}
+        - name: {{.Name}}
+          hostPath: {path: {{yaml .Host}}, type: Directory}
+{{- end}}

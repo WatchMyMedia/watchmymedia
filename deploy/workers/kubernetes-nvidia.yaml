@@ -1,0 +1,62 @@
+# An example: put in your workers key, your server's address and its
+# version where it says X.Y.Z, or have Settings › Transcoding › Add a
+# worker write the file with them filled in. Written by make
+# worker-examples from the server's templates: don't edit it here.
+# WatchMyMedia workers on every node with an NVIDIA GPU,
+# converting plays for the server at http://192.0.2.10:27587.
+# Apply it in the namespace of your choice:
+#   kubectl apply -f watchmymedia-workers.yaml
+# The Secret holds the workers key, shown once: keep this file, or the
+# Secret it makes, with your other secrets. The rest has nothing private in
+# it. Workers connect to the server and nothing connects to them: no
+# Service, no volume claim and no cluster rights.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: watchmymedia-worker
+stringData:
+  key: "wmw_PUT-YOUR-WORKERS-KEY-HERE"
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: watchmymedia-worker
+spec:
+  selector:
+    matchLabels: {app: watchmymedia-worker}
+  template:
+    metadata:
+      labels: {app: watchmymedia-worker}
+    spec:
+      # Nodes with an NVIDIA GPU, as NVIDIA's GPU Feature Discovery labels
+      # them. Where NVIDIA's container runtime isn't the node's default, add
+      # runtimeClassName: nvidia beside this.
+      nodeSelector:
+        nvidia.com/gpu.present: "true"
+      # A worker told to stop finishes what it is converting first.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: worker
+          image: ghcr.io/watchmymedia/watchmymedia:X.Y.Z
+          args: ["worker"]
+          env:
+            - name: WATCHMYMEDIA_WORKER_SERVER
+              value: "http://192.0.2.10:27587"
+            - name: WATCHMYMEDIA_WORKER_KEY
+              valueFrom: {secretKeyRef: {name: watchmymedia-worker, key: key}}
+            # Each worker goes by its node's name, so a pod that replaces
+            # one keeps its name and what an admin set for it.
+            - name: WATCHMYMEDIA_WORKER_NAME
+              valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
+            - name: WATCHMYMEDIA_WORKER_DIR
+              value: /work
+          resources:
+            limits:
+              # One GPU for each worker, through NVIDIA's device plugin.
+              nvidia.com/gpu: 1
+          volumeMounts:
+            - {name: work, mountPath: /work}
+      volumes:
+        # A few seconds of converted video waits here until it is sent.
+        - name: work
+          emptyDir: {sizeLimit: 2Gi}

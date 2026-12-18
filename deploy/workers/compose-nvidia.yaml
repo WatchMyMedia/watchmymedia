@@ -1,0 +1,31 @@
+# An example: put in your workers key, your server's address and its
+# version where it says X.Y.Z, or have Settings › Transcoding › Add a
+# worker write the file with them filled in. Written by make
+# worker-examples from the server's templates: don't edit it here.
+# A WatchMyMedia worker, converting plays for the server at
+# http://192.0.2.10:27587. Start it on the machine that converts, beside
+# this file:
+#   docker compose -f watchmymedia-worker.yaml up -d
+# It connects to the server, and nothing connects to it: no port.
+# This file holds the workers key, shown once: keep it private.
+services:
+  worker:
+    image: ghcr.io/watchmymedia/watchmymedia:X.Y.Z
+    command: ["worker"]
+    restart: unless-stopped
+    # A worker told to stop finishes what it is converting first.
+    stop_grace_period: 60s
+    # The worker goes by this machine's name.
+    uts: host
+    environment:
+      WATCHMYMEDIA_WORKER_SERVER: "http://192.0.2.10:27587"
+      WATCHMYMEDIA_WORKER_KEY: "wmw_PUT-YOUR-WORKERS-KEY-HERE"
+    # The NVIDIA GPU, through the NVIDIA Container Toolkit.
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu, video]
+    # It reads each file through the server, with nothing to mount.
