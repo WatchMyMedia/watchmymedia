@@ -143,8 +143,9 @@ type WorkerInfo struct {
 	Version string
 	State   State
 	// Joined is set while it is connected. SafeToStop is set for one that
-	// is draining or paused with no runs left: stopping it now stops no
-	// play.
+	// is stopping with no runs left, or paused with no plays left (a paused
+	// worker finishes the plays no machine of its kind can carry on):
+	// stopping it now stops no play.
 	Joined, SafeToStop bool
 	// KeyID is the key it last joined with, nil for the configuration's.
 	KeyID *int64
@@ -210,7 +211,7 @@ func (s *Server) Workers(ctx context.Context) ([]WorkerInfo, error) {
 			info.Sessions = sessions[wk]
 			slices.Sort(info.Sessions)
 			info.Folders = folderReads(wk)
-			info.SafeToStop = (wk.draining || wk.settings.paused) && wk.runs == 0
+			info.SafeToStop = wk.runs == 0 && (wk.draining || wk.settings.paused && wk.used == 0)
 			info.LastSeen = now
 		} else if caps, err := playback.UnmarshalCapabilities([]byte(r.Capabilities)); err == nil {
 			info.Capabilities = caps

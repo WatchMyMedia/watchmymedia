@@ -166,20 +166,23 @@ func retarget(spec Spec, caps Capabilities) Spec {
 // them, by the Placer's rule: another worker, or this server. A machine of
 // the kind that made the play's init segment comes first, as its pieces
 // follow the ones the player has; another's make another init segment, and
-// the session then ends (refreshLocked) for the play to start again. With
-// nowhere to go, a play that must move ends, and one that needn't stays.
+// the session then ends (refreshLocked) for the play to start again. A
+// play that needn't move (its machine is paused, say) goes only to a
+// machine of that kind, where the viewer sees nothing; otherwise it
+// finishes where it is. With nowhere to go, a play that must move ends.
 func (v *vodState) moveLocked(must bool) error {
 	from := v.machine
-	fromCaps := v.m.capsFor(v.spec)
+	fromKind := v.m.capsFor(v.spec).Kind()
 	here := v.m.currentCaps()
-	canHere := canRun(v.spec, here)
 	spec := v.spec
+	takes := func(c Capabilities) bool { return canRun(spec, c) && (must || c.Kind() == fromKind) }
+	canHere := takes(here)
 	play := Play{From: from, Here: func() bool { return canHere && v.m.conversionFree() },
 		Rank: func(c Capabilities) int {
-			if !canRun(spec, c) {
+			switch {
+			case !takes(c):
 				return -1
-			}
-			if c.Kind() == fromCaps.Kind() {
+			case c.Kind() == fromKind:
 				return 1
 			}
 			return 0

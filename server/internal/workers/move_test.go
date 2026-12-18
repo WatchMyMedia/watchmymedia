@@ -137,6 +137,38 @@ func TestPlayMovesOffAWorker(t *testing.T) {
 			t.Errorf("the paused worker: %+v", w)
 		}
 	})
+
+	// Paused with only another kind of machine left, whose init segment
+	// would differ, the play finishes where it is rather than ending.
+	t.Run("paused, nowhere alike", func(t *testing.T) {
+		t.Parallel()
+		src := clip(t, ffmpeg, 90)
+		info := probeClip(t, ffprobe, src)
+		here := caps
+		here.MaxHeight = 2160
+		if caps.MaxHeight == 2160 {
+			here.MaxHeight = 4320
+		}
+		p := newServer(t, otherEncoder(t, ffmpeg), here)
+		aheadOf(p.m, 30*time.Second)
+		p.join(t, ffmpeg, caps, nil)
+		s, _ := start(t, p.m, src, info, playback.Request{Profile: convertTo})
+		if s.Machine() != "attic" {
+			t.Fatalf("the play runs on %q", s.Machine())
+		}
+		waitPaused(t, s)
+		if err := p.srv.SetPaused(context.Background(), "attic", true); err != nil {
+			t.Fatal(err)
+		}
+		_, init, segs := segments(t, s, allSegments(15))
+		checkContinuous(t, ffprobe, init, segs, 89.9)
+		if s.Machine() != "attic" {
+			t.Errorf("the play went on on %q", s.Machine())
+		}
+		if w := p.worker(t, "attic"); w.Used != 1 || w.SafeToStop {
+			t.Errorf("the paused worker: %+v", w)
+		}
+	})
 }
 
 // otherEncoder is an ffmpeg whose output names its video track otherwise,
