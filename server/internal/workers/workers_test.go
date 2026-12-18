@@ -3,6 +3,7 @@ package workers
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -161,23 +162,32 @@ func newServer(t *testing.T, ffmpeg string, caps playback.Capabilities) *pool {
 // it, until the test ends, and returns once it has joined.
 func (p *pool) join(t *testing.T, ffmpeg string, caps playback.Capabilities, edit func(*ClientConfig)) *Client {
 	t.Helper()
+	c, _ := p.run(t, ffmpeg, caps, edit)
+	return c
+}
+
+// run is join, and stops the worker at once when kill is called.
+func (p *pool) run(t *testing.T, ffmpeg string, caps playback.Capabilities, edit func(*ClientConfig)) (c *Client, kill func()) {
+	t.Helper()
 	cfg := ClientConfig{Server: p.http.URL, Key: testKey, Name: "attic", Version: "test", Dir: t.TempDir(), FFmpeg: ffmpeg, Caps: caps, Max: 2, Log: testLog}
 	if edit != nil {
 		edit(&cfg)
 	}
-	c := NewClient(cfg)
+	c = NewClient(cfg)
 	ctx, cancel := context.WithCancel(context.Background())
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
-		if err := c.Run(ctx); ctx.Err() == nil {
+		// A worker whose key is revoked stops.
+		if err := c.Run(ctx); ctx.Err() == nil && !errors.Is(err, errRefused) {
 			t.Errorf("the worker stopped: %v", err)
 		}
 	}()
-	t.Cleanup(func() { cancel(); <-stopped })
+	kill = func() { cancel(); <-stopped }
+	t.Cleanup(kill)
 	eventually(t, "the worker did not join", func() bool { return p.state(t, cfg.Name) != StateNotAnswering })
 	p.allow(t, cfg.Name, cfg.Caps)
-	return c
+	return c, kill
 }
 
 // allow lets the worker called name take plays converting on its
@@ -228,7 +238,9 @@ var convertTo = playback.Profile{Name: "test", Containers: []string{"mp4"}, Vide
 // place once Start has returned.
 func placedSpec(t *testing.T, m *playback.Manager, path string, info *probe.MediaInfo, req playback.Request) (spec playback.Spec, release func()) {
 	t.Helper()
-	rank := func(c playback.Capabilities) int { return playback.Fidelity(playback.Decide(info, filepath.Ext(path), req, nil, c)) }
+	rank := func(c playback.Capabilities) int {
+		return playback.Fidelity(playback.Decide(info, filepath.Ext(path), req, nil, c))
+	}
 	place, err := m.PlaceConversion(context.Background(), rank)
 	if err != nil {
 		t.Fatal(err)

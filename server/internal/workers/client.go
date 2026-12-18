@@ -138,6 +138,11 @@ func (c *Client) Run(ctx context.Context) error {
 			c.say(ctx, "drain", nil)
 		}
 		err = c.serve(ctx, token)
+		if served.Err() != nil {
+			// Stopped at once: the server moves the plays on it now, rather
+			// than once it misses the worker.
+			c.say(context.Background(), "leave", nil)
+		}
 		c.joined.Store(false)
 		// The server no longer knows this connection's runs.
 		c.stopAll()
@@ -348,6 +353,7 @@ func (c *Client) start(ctx context.Context, o startOrder) {
 		c.log.Warn("worker ignored a run with an odd ID", "job", o.Job)
 		return
 	}
+	serving := ctx
 	ctx, cancel := context.WithCancel(ctx)
 	c.mu.Lock()
 	if _, ok := c.jobs[o.Job]; ok {
@@ -367,6 +373,11 @@ func (c *Client) start(ctx context.Context, o startOrder) {
 			cancel()
 		}()
 		tail, err := c.convert(ctx, o)
+		if serving.Err() != nil {
+			// The worker is stopping, and has told the server it left: the
+			// run didn't end, it was cut off with the worker.
+			return
+		}
 		rep := doneReport{Tail: tail}
 		if err != nil {
 			rep.Error = err.Error()

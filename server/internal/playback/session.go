@@ -149,11 +149,12 @@ type Session struct {
 	reserved bool
 	// elsewhere is a session placed on another machine (Placement): its
 	// runs hold a place there, and none of this server's conversion or
-	// process slots.
+	// process slots. A play that moves (vodState.moveLocked) changes it
+	// under both vodState.mu and Manager.mu.
 	elsewhere bool
 	// machine names the machine a placed session runs on, "" for this
 	// server's own.
-	machine string
+	machine atomic.Pointer[string]
 	// eventMaster is Spec.EventMaster's playlist.
 	eventMaster []byte
 	// producers is protected by Manager.mu. A shared cache flight leases
@@ -1118,8 +1119,8 @@ func (m *Manager) startVOD(ctx context.Context, spec Spec) (*Session, error) {
 		return nil, err
 	}
 	if placed != nil {
-		v.machine = placed.machine
-		s.machine = placed.machine.Name()
+		v.machine, v.place = placed.machine, placed
+		s.setMachine(placed.machine)
 	}
 	s.vod = v
 	s.starting.Store(true)
@@ -1128,15 +1129,13 @@ func (m *Manager) startVOD(ctx context.Context, spec Spec) (*Session, error) {
 	go func() {
 		<-sessCtx.Done()
 		v.waitStopped()
-		if placed != nil {
-			placed.end()
-		}
+		v.leave()
 		close(s.done)
 	}()
 	first := v.segmentAt(spec.StartMs * 1000)
 	m.log.Info("playback session started", "session", id, "file", spec.FileID, "mode", spec.Mode, "playlist", "vod", "segments", v.Segments(), "first", first, "encoder", encoder)
 	if placed != nil {
-		m.log.Info("playback session placed", "session", id, "machine", s.machine)
+		m.log.Info("playback session placed", "session", id, "machine", s.Machine())
 	}
 	MarkStart(ctx, "session")
 	s.timing.Store(StartTimingFrom(ctx))

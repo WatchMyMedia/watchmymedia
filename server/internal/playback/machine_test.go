@@ -36,6 +36,8 @@ type remoteMachine struct {
 	hold atomic.Bool
 	// runs counts the runs started here.
 	runs atomic.Int32
+	// leaving is what Leaving says: 0 it stays, 1 it should go, 2 it must.
+	leaving atomic.Int32
 
 	mu     sync.Mutex
 	copies map[string]string // the library's files, by path, to the machine's copies
@@ -47,6 +49,11 @@ func newRemoteMachine(t *testing.T, name, ffmpeg string, caps Capabilities) *rem
 }
 
 func (f *remoteMachine) Name() string { return f.name }
+
+func (f *remoteMachine) Leaving() (leave, must bool) {
+	n := f.leaving.Load()
+	return n > 0, n > 1
+}
 
 // copyOf is the machine's own copy of a file on the server.
 func (f *remoteMachine) copyOf(path string) (string, error) {
@@ -585,4 +592,119 @@ func TestFidelity(t *testing.T) {
 	if gpu.Kind() != other.Kind() || gpu.Kind() == cpu.Kind() {
 		t.Error("kinds")
 	}
+}
+
+// A play whose machine is leaving moves its next run to where the Placer
+// says; with nowhere to go it ends if it must leave, and stays if it
+// needn't. Either way the place it held there is given back once.
+func TestPlayLeavesItsMachine(t *testing.T) {
+	ffmpeg := needFFmpeg(t)
+	t.Parallel()
+	src := keyedSampleAt(t, ffmpeg, "24", 120, "0")
+	spec := vodTranscodeSpec(src)
+	spec.VOD.DurationMs = 120_000
+	caps := detectedCaps(ffmpeg, "software")
+	// placeFirst places new plays on first, and moves them as next says.
+	placeFirst := func(m *Manager, first *remoteMachine, next func(Play) (*Placement, error)) *atomic.Int32 {
+		var freed atomic.Int32
+		m.SetPlacer(placerFunc(func(_ context.Context, play Play) (*Placement, error) {
+			if play.From == nil {
+				return NewPlacement(first, first.caps, func() { freed.Add(1) }), nil
+			}
+			if play.From != Machine(first) || play.Rank(first.caps) != 1 {
+				t.Errorf("moving from %v, ranked %d", play.From, play.Rank(first.caps))
+			}
+			return next(play)
+		}))
+		return &freed
+	}
+	paused := func(t *testing.T, m *Manager, s *Session) {
+		t.Helper()
+		eventually(t, "the run did not pause ahead of the player", func() bool { p, _, _ := runState(s); return p && !s.vod.running() })
+	}
+	order := make([]int, 20)
+	for k := range order {
+		order[k] = k
+	}
+
+	t.Run("to another machine", func(t *testing.T) {
+		t.Parallel()
+		m := testManager(t, ffmpeg, "software")
+		m.vodAhead, m.vodResume = 30*time.Second, 12*time.Second
+		first, second := newRemoteMachine(t, "attic", ffmpeg, caps), newRemoteMachine(t, "cellar", ffmpeg, caps)
+		var freedSecond atomic.Int32
+		freed := placeFirst(m, first, func(Play) (*Placement, error) {
+			return NewPlacement(second, second.caps, func() { freedSecond.Add(1) }), nil
+		})
+		s := startPlaced(t, m, spec)
+		paused(t, m, s)
+		first.leaving.Store(1)
+		f, _ := fetchAll(t, s, order)
+		pts, _ := packets(t, ffmpeg, f, "v:0")
+		checkContinuous(t, pts, 0, 119.9)
+		if s.Machine() != "cellar" || second.runs.Load() == 0 || freed.Load() != 1 {
+			t.Errorf("on %q, %d runs on cellar, attic's place given back %d times", s.Machine(), second.runs.Load(), freed.Load())
+		}
+		m.Stop(s.ID)
+		<-s.done
+		if freedSecond.Load() != 1 {
+			t.Errorf("cellar's place given back %d times", freedSecond.Load())
+		}
+	})
+	t.Run("here", func(t *testing.T) {
+		t.Parallel()
+		m := testManager(t, ffmpeg, "software")
+		m.vodAhead, m.vodResume = 30*time.Second, 12*time.Second
+		first := newRemoteMachine(t, "attic", ffmpeg, caps)
+		freed := placeFirst(m, first, func(play Play) (*Placement, error) {
+			if !play.Here() {
+				t.Error("this server has no room")
+			}
+			return nil, nil
+		})
+		s := startPlaced(t, m, spec)
+		paused(t, m, s)
+		first.leaving.Store(2)
+		f, _ := fetchAll(t, s, order)
+		pts, _ := packets(t, ffmpeg, f, "v:0")
+		checkContinuous(t, pts, 0, 119.9)
+		m.mu.Lock()
+		elsewhere := s.elsewhere
+		m.mu.Unlock()
+		if s.Machine() != "" || freed.Load() != 1 || elsewhere {
+			t.Errorf("on %q, attic's place given back %d times, elsewhere %v", s.Machine(), freed.Load(), elsewhere)
+		}
+	})
+	t.Run("nowhere, needn't", func(t *testing.T) {
+		t.Parallel()
+		m := testManager(t, ffmpeg, "software")
+		m.vodAhead, m.vodResume = 30*time.Second, 12*time.Second
+		first := newRemoteMachine(t, "attic", ffmpeg, caps)
+		placeFirst(m, first, func(Play) (*Placement, error) { return nil, ErrTooManySessions })
+		s := startPlaced(t, m, spec)
+		paused(t, m, s)
+		first.leaving.Store(1)
+		before := first.runs.Load()
+		fetchAll(t, s, order)
+		if s.Machine() != "attic" || first.runs.Load() == before {
+			t.Errorf("on %q, %d runs on attic", s.Machine(), first.runs.Load())
+		}
+	})
+	t.Run("nowhere, must", func(t *testing.T) {
+		t.Parallel()
+		m := testManager(t, ffmpeg, "software")
+		m.vodAhead, m.vodResume = 30*time.Second, 12*time.Second
+		first := newRemoteMachine(t, "attic", ffmpeg, caps)
+		freed := placeFirst(m, first, func(Play) (*Placement, error) { return nil, ErrTooManySessions })
+		s := startPlaced(t, m, spec)
+		paused(t, m, s)
+		first.leaving.Store(2)
+		if _, err := s.vod.Segment(context.Background(), 19); !errors.Is(err, ErrStopped) {
+			t.Errorf("a segment past the pause: %v", err)
+		}
+		<-s.done
+		if freed.Load() != 1 {
+			t.Errorf("attic's place given back %d times", freed.Load())
+		}
+	})
 }

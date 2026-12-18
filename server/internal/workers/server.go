@@ -253,6 +253,19 @@ type worker struct {
 
 func (wk *worker) Name() string { return wk.name }
 
+// Leaving reports whether the plays on wk should move their next runs to
+// another machine, and whether they must: it is gone or stopping. One that
+// is paused, testing, or no longer of a state to take plays keeps them when
+// no other machine can.
+func (wk *worker) Leaving() (leave, must bool) {
+	wk.s.mu.Lock()
+	defer wk.s.mu.Unlock()
+	if wk.dropped || wk.draining {
+		return true, true
+	}
+	return wk.state() != StateReady, false
+}
+
 // free is how many more plays it may take.
 func (wk *worker) free() int { return wk.limit - wk.used }
 
@@ -424,10 +437,17 @@ func (s *Server) orders(w http.ResponseWriter, r *http.Request) {
 		wk.seen = seen
 	}
 	s.mu.Unlock()
+	hungUp := false
 	defer func() {
 		s.mu.Lock()
 		if wk.polls--; wk.polls == 0 && !wk.dropped {
-			wk.lost.Reset(s.lostAfter)
+			// A worker that hung up on a request for orders, rather than
+			// being answered, has likely stopped: it is missed sooner.
+			after := s.lostAfter
+			if hungUp {
+				after = min(after, hungUpAfter)
+			}
+			wk.lost.Reset(after)
 		}
 		s.mu.Unlock()
 	}()
@@ -458,6 +478,7 @@ func (s *Server) orders(w http.ResponseWriter, r *http.Request) {
 			_ = writeJSON(w, orders{})
 			return
 		case <-r.Context().Done():
+			hungUp = true
 			return
 		}
 	}
@@ -539,7 +560,7 @@ func (wk *worker) Run(ctx context.Context, pj playback.Job) (playback.Process, e
 	defer s.mu.Unlock()
 	if wk.dropped {
 		j.cancel()
-		return nil, fmt.Errorf("worker %s is gone", wk.name)
+		return nil, fmt.Errorf("%w: worker %s", playback.ErrMachineGone, wk.name)
 	}
 	s.jobs[j.id] = j
 	wk.runs++
@@ -575,7 +596,7 @@ func (j *job) Wait() error {
 			err = fmt.Errorf("on %s: %s", j.w.name, j.report.Error)
 		}
 	case <-j.w.gone:
-		err = fmt.Errorf("worker %s is gone", j.w.name)
+		err = fmt.Errorf("%w: worker %s", playback.ErrMachineGone, j.w.name)
 	case <-j.runCtx.Done():
 		if j.stop() {
 			t := time.NewTimer(stopWait)

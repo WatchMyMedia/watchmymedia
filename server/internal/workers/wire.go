@@ -46,8 +46,10 @@ const (
 	// has none to give.
 	pollWait = 25 * time.Second
 	// lostAfter is how long a worker may go without a request for orders
-	// before the server takes it as gone, with its runs.
-	lostAfter = 15 * time.Second
+	// before the server takes it as gone, with its runs; hungUpAfter, when
+	// it hung up on the last one.
+	lostAfter   = 15 * time.Second
+	hungUpAfter = 2 * time.Second
 	// stopWait is how long a stopped run's Wait waits for the worker to
 	// say its ffmpeg has stopped.
 	stopWait = 5 * time.Second

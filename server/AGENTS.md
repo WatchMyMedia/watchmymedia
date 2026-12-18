@@ -615,7 +615,18 @@ the init segment before the playlist first appears, each piece before the
 playlist that lists it, the playlist written whole, and nothing more once
 `Wait` has returned (`remoteMachine` in `machine_test.go` does). A run on
 another machine than the one that made the session's init segment must
-make the same bytes, or the session ends. A placed session counts against
+make the same bytes, or the session ends. A machine that stops taking a
+play's runs (`Leaving`: a worker gone, cut off, stopping or paused) has the
+play's next run placed elsewhere by the same `Placer` (`vodState.moveLocked`,
+called as a run starts): a machine of the kind that made the init segment
+first, whose pieces follow on; a run that failed because its machine went
+away part way (`ErrMachineGone`) starts again from the first piece missing.
+With nowhere to go, a play that must leave ends (the app starts it again
+under its play ID) and one that needn't stays. A run started part way
+carries on from the pieces before it (same init, no gap), but its pieces
+are not the bytes one run going through makes, on this server as on a
+worker: it numbers its fragments from 1 and encodes the sound from where it
+started; tests of a moved play check continuity, not bytes. A placed session counts against
 its machine's places, not this server's conversion limit or process slots
 (`Session.elsewhere`). A run goes to another machine as data, never as an
 argument list: `MarshalJob` sends what `ffmpegArgs` reads of the spec, with

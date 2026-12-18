@@ -100,7 +100,146 @@ func (l localMachine) Run(ctx context.Context, job Job) (Process, error) {
 
 // Machine names the machine the session's ffmpeg runs on: "" for this
 // server.
-func (s *Session) Machine() string { return s.machine }
+func (s *Session) Machine() string {
+	if name := s.machine.Load(); name != nil {
+		return *name
+	}
+	return ""
+}
+
+// setMachine notes the machine the session's runs go to: nil for this
+// server.
+func (s *Session) setMachine(mach Machine) {
+	name := ""
+	if mach != nil {
+		name = mach.Name()
+	}
+	s.machine.Store(&name)
+}
+
+// ErrMachineGone is a run's failure when the machine running it went away
+// part way (a worker that stopped answering or was cut off): the play's
+// next run goes to another machine (vodState.moveLocked).
+var ErrMachineGone = errors.New("the machine running the play is gone")
+
+// A Leaving machine may stop taking a play's runs: a worker that is gone,
+// stopping, or paused by an admin.
+type Leaving interface {
+	// Leaving reports whether the play's next run should go to another
+	// machine, and whether it must: a run sent there would fail. One that
+	// should and needn't stays when no other machine can take the run.
+	Leaving() (leave, must bool)
+}
+
+// canRun reports whether a machine with caps can run a play's runs as
+// spec has them: it has an encoder for the video's codec, and burns in the
+// subtitles spec burns in.
+func canRun(spec Spec, caps Capabilities) bool {
+	switch {
+	case spec.Video.Codec == "hevc" && caps.HEVCEncoder == "":
+		return false
+	case spec.Video.Codec != "hevc" && caps.Encoder == "":
+		return false
+	case spec.BurnIn >= 0 && spec.BurnInImage && !caps.Overlay:
+		return false
+	case ((spec.BurnIn >= 0 && !spec.BurnInImage) || spec.BurnInFile != "") && !caps.LibASS:
+		return false
+	}
+	return true
+}
+
+// retarget is spec run by a machine with caps: its encoder for the
+// video's codec, and caps pinned for the arguments.
+func retarget(spec Spec, caps Capabilities) Spec {
+	if spec.Video.Codec == "hevc" {
+		spec.Video.Encoder = caps.HEVCEncoder
+	} else {
+		spec.Video.Encoder = caps.Encoder
+	}
+	caps.placement = nil
+	spec.caps = &caps
+	return spec
+}
+
+// moveLocked moves the play's next runs off its machine, which is leaving
+// (must: it can't take them at all), to another machine that can run
+// them, by the Placer's rule: another worker, or this server. A machine of
+// the kind that made the play's init segment comes first, as its pieces
+// follow the ones the player has; another's make another init segment, and
+// the session then ends (refreshLocked) for the play to start again. With
+// nowhere to go, a play that must move ends, and one that needn't stays.
+func (v *vodState) moveLocked(must bool) error {
+	from := v.machine
+	fromCaps := v.m.capsFor(v.spec)
+	here := v.m.currentCaps()
+	canHere := canRun(v.spec, here)
+	spec := v.spec
+	play := Play{From: from, Here: func() bool { return canHere && v.m.conversionFree() },
+		Rank: func(c Capabilities) int {
+			if !canRun(spec, c) {
+				return -1
+			}
+			if c.Kind() == fromCaps.Kind() {
+				return 1
+			}
+			return 0
+		}}
+	var place *Placement
+	var err error
+	if v.m.placer != nil {
+		place, err = v.m.placer.Place(v.ctx, play)
+	}
+	switch {
+	case place != nil:
+		if !place.take() {
+			place.Release()
+			return errors.New("the play's new place was given back")
+		}
+	case err == nil && canHere && (must || play.Here()):
+	case must:
+		v.m.log.Warn("playback session ends: its machine is gone and no other can take its runs", "session", v.s.ID, "machine", v.on(from).Name(), "err", err)
+		v.m.Stop(v.s.ID)
+		return fmt.Errorf("%w: its machine is gone", ErrStopped)
+	default:
+		return nil // it stays, paused or not
+	}
+	if v.left {
+		place.end()
+		return ErrStopped
+	}
+	old := v.place
+	v.place, v.machine = place, nil
+	caps := here
+	if place != nil {
+		v.machine, caps = place.machine, place.caps
+	}
+	v.spec = retarget(v.spec, caps)
+	v.m.mu.Lock()
+	v.s.elsewhere = place != nil
+	v.m.mu.Unlock()
+	v.s.setMachine(v.machine)
+	old.end()
+	v.m.log.Info("playback session moved", "session", v.s.ID, "from", v.on(from).Name(), "to", v.on(v.machine).Name(), "encoder", v.spec.Video.Encoder)
+	return nil
+}
+
+// leave gives back the place the session holds, once it has ended.
+func (v *vodState) leave() {
+	v.mu.Lock()
+	place := v.place
+	v.place, v.left = nil, true
+	v.mu.Unlock()
+	place.end()
+}
+
+// leavingLocked reports whether the session's machine is leaving, and
+// whether its runs must go.
+func (v *vodState) leavingLocked() (leave, must bool) {
+	if l, ok := v.machine.(Leaving); ok {
+		return l.Leaving()
+	}
+	return false, false
+}
 
 // A Placer picks the machine a play that converts its video runs on, for
 // a server with machines other than itself to convert on. Without one
@@ -250,9 +389,9 @@ func (p *Placement) Release() {
 // session already has it or it was released.
 func (p *Placement) take() bool { return p.state.CompareAndSwap(placementOpen, placementTaken) }
 
-// end gives back the place a session took.
+// end gives back the place a session took; nil is no place.
 func (p *Placement) end() {
-	if p.state.CompareAndSwap(placementTaken, placementReleased) && p.free != nil {
+	if p != nil && p.state.CompareAndSwap(placementTaken, placementReleased) && p.free != nil {
 		p.free()
 	}
 }

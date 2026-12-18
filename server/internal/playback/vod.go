@@ -206,8 +206,12 @@ type vodState struct {
 	pieces []*vodPiece // by start time
 	init   []byte      // the first run's init segment, without edit lists
 	// machine runs the session's runs, and initOn made init; nil is this
-	// server for both (on).
+	// server for both (on). place is the place the session holds on
+	// machine, which it gives back when it ends or moves (moveLocked), and
+	// left is set once it has ended.
 	machine, initOn Machine
+	place           *Placement
+	left            bool
 	// soundRuns are the packager's runs converting the sound, by start;
 	// soundRun is the latest (package_sound.go).
 	soundRuns []*vodRun
@@ -489,6 +493,11 @@ func (v *vodState) startRunLocked(k int) error {
 		v.dropUnlistedLocked(v.run)
 	}
 	k = v.runFromLocked(k)
+	if leave, must := v.leavingLocked(); leave {
+		if err := v.moveLocked(must); err != nil {
+			return err
+		}
+	}
 	if !v.m.reserveRun(v.s) {
 		return v.m.tooMany()
 	}
@@ -549,7 +558,12 @@ func (v *vodState) launchLocked(r *vodRun, spec Spec, release func()) error {
 			err = finishPlaylist(r.path(v.s.Dir, ".m3u8"))
 			r.playlistMu.Unlock()
 		}
-		if err != nil && ctx.Err() == nil {
+		switch {
+		case err == nil || ctx.Err() != nil:
+		case errors.Is(err, ErrMachineGone):
+			r.exitErr = err
+			v.m.log.Warn("playback run's machine is gone; the play goes on elsewhere", "session", v.s.ID, "run", r.n, "err", err)
+		default:
 			r.exitErr = err
 			v.m.log.Error("playback run failed", "session", v.s.ID, "run", r.n, "err", err)
 		}
@@ -1610,7 +1624,12 @@ func (v *vodState) tryChainLocked(k int, restarted *bool) ([]*vodPiece, <-chan s
 	if r != nil {
 		if err := r.failed(); err != nil {
 			v.run = nil
-			return nil, nil, err
+			if !errors.Is(err, ErrMachineGone) {
+				return nil, nil, err
+			}
+			// Its machine went away part way: the play carries on from the
+			// first piece missing, on another machine (startRunLocked).
+			r = nil
 		}
 	}
 	// A run that has ended, or gone on past this segment, without making
