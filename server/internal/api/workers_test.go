@@ -339,7 +339,7 @@ func TestWorkerConvertsAPlay(t *testing.T) {
 	pm.SetPlacer(srv.pool)
 	file := adaptiveLibraryFile(t, srv.testEnv, path, encoded)
 
-	const name = "Rack 1/GPU · den"
+	const name = "Rack 1 GPU · den?"
 	caps := playback.Detect(t.Context(), ffmpeg, "software", slog.New(slog.DiscardHandler))
 	client := workers.NewClient(workers.ClientConfig{Server: srv.join.URL, Key: fictionalWorkersKey, Name: name, Version: "v3.3.0", Dir: t.TempDir(),
 		FFmpeg: ffmpeg, Caps: caps, Max: 2, Log: slog.New(slog.DiscardHandler)})
