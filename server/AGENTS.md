@@ -597,6 +597,25 @@ parallel tests; tests of what a download serves call
 Test the timing of such a process on a fake clock (`TestStallWatch`), not by
 waiting on one.
 
+**Where a VOD run's ffmpeg runs.** Every run of a VOD session goes to the
+session's `Machine` (`internal/playback/machine.go`): this server, unless a
+`Placer` (`Manager.SetPlacer`) put a play that converts its video on another
+machine, whose capabilities the play is then decided with
+(`Placement.Capabilities`). With no placer that is one nil check, and runs
+start as they always did. ffmpeg's arguments come from `ffmpegArgs`, a
+function of the capabilities, the encoder, the spec and every path ffmpeg
+opens (`Files`); `Manager.args` is it with this server's. A new file ffmpeg
+opens goes in `Files`, so that another machine can put its own path there.
+`TestArgsUnchanged` holds every kind of session's arguments to
+`internal/playback/testdata/ffmpeg_args.txt`: a change meant to alter them
+rewrites that with `WMM_UPDATE_GOLDEN=1`, and the diff is read. Another
+machine leaves a run's files in the session's folder as ffmpeg here does:
+the init segment before the playlist first appears, each piece before the
+playlist that lists it, the playlist written whole, and nothing more once
+`Wait` has returned (`remoteMachine` in `machine_test.go` does). A run on
+another machine than the one that made the session's init segment must
+make the same bytes, or the session ends.
+
 **Embedded subtitles.** A player waits for a VOD subtitle segment before it
 loads more video (Media3 loads no further than one segment past the
 subtitles), so a segment never waits for the whole-file extraction. Until the

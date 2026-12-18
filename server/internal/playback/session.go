@@ -440,6 +440,9 @@ type Manager struct {
 
 	// vodAhead and vodResume replace the VOD throttle's window in tests.
 	vodAhead, vodResume time.Duration
+	// placer picks the machine a play converting its video runs on
+	// (SetPlacer); nil runs every play here.
+	placer Placer
 	// Event preparation is bounded independently of a player's HTTP buffer.
 	eventAhead, eventResume time.Duration
 	// keyframeWait, when not zero, replaces how long an event start waits
@@ -828,6 +831,16 @@ func (m *Manager) removeDir(dir string) {
 // encoder's stream.
 func (m *Manager) Start(ctx context.Context, spec Spec) (*Session, error) {
 	spec = m.pinCaps(spec)
+	if p := placementOf(spec); p != nil {
+		// Decided with another machine's capabilities (PlaceConversion).
+		// The software fallback below is this server's, so a play there
+		// that fails is the placement's to retry.
+		if !placeable(spec) {
+			p.Release()
+			return nil, errNotPlaceable
+		}
+		return m.start(ctx, spec)
+	}
 	shareableMode := (spec.Video.Copy && spec.Audio.Copy) || (!spec.Video.Copy && hwaccelOf(m.encoderFor(spec)) == "software")
 	if spec.SharedOutput && !spec.Download && spec.VOD != nil && spec.Growing == nil && shareableMode &&
 		spec.BurnIn < 0 && spec.BurnInFile == "" {
@@ -1071,6 +1084,7 @@ func (m *Manager) startVOD(ctx context.Context, spec Spec) (*Session, error) {
 	}
 	MarkStart(ctx, "storage")
 	encoder := m.encoderFor(spec)
+	placed := placementOf(spec)
 	m.mu.Lock()
 	s, sessCtx, err := m.newSessionLocked(spec, encoder)
 	if err != nil {
@@ -1079,11 +1093,17 @@ func (m *Manager) startVOD(ctx context.Context, spec Spec) (*Session, error) {
 	}
 	id := s.ID
 	v, err := newVOD(m, s, sessCtx, spec)
+	if err == nil && placed != nil && !placed.take() {
+		err = errors.New("the play's place on another machine was given back or is another session's")
+	}
 	if err != nil {
 		s.cancel()
 		m.mu.Unlock()
 		_ = m.RemoveOutputDir(s.Dir)
 		return nil, err
+	}
+	if placed != nil {
+		v.machine = placed.machine
 	}
 	s.vod = v
 	s.starting.Store(true)
@@ -1092,10 +1112,16 @@ func (m *Manager) startVOD(ctx context.Context, spec Spec) (*Session, error) {
 	go func() {
 		<-sessCtx.Done()
 		v.waitStopped()
+		if placed != nil {
+			placed.end()
+		}
 		close(s.done)
 	}()
 	first := v.segmentAt(spec.StartMs * 1000)
 	m.log.Info("playback session started", "session", id, "file", spec.FileID, "mode", spec.Mode, "playlist", "vod", "segments", v.Segments(), "first", first, "encoder", encoder)
+	if placed != nil {
+		m.log.Info("playback session placed", "session", id, "machine", placed.machine.Name())
+	}
 	MarkStart(ctx, "session")
 	s.timing.Store(StartTimingFrom(ctx))
 	defer s.timing.Store(nil)

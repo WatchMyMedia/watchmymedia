@@ -1,0 +1,203 @@
+package playback
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"sync/atomic"
+
+	"watchmymedia/server/internal/ffexec"
+)
+
+// A Machine runs the ffmpeg of a VOD play's runs: this server, or another
+// machine a play that converts its video was placed on (Placer). Every run
+// of a session goes to the session's machine. The server indexes and
+// serves what a run makes the same way wherever it ran, so a machine must
+// leave the run's files in the session's folder as ffmpeg here does (Run).
+//
+// Machines are told apart by ==: implement Machine on a pointer, or on a
+// comparable value that is equal only to itself.
+type Machine interface {
+	// Name names the machine in the server's logs.
+	Name() string
+	// Run starts job's ffmpeg. Until the Process's Wait returns, the run's
+	// files appear in job.Dir under the names ffmpeg here gives them, each
+	// one whole when it appears: the init segment (Job.Name()+"-init.mp4")
+	// before the playlist first does, each piece before the playlist that
+	// lists it, and the playlist written whole each time (a temporary file
+	// renamed over it), only ever adding pieces. ffmpeg's -progress lines go
+	// to job.Progress. Cancelling ctx stops the run; nothing more appears in
+	// job.Dir once Wait has returned.
+	Run(ctx context.Context, job Job) (Process, error)
+}
+
+// A Process is a run's ffmpeg, started by a Machine.
+type Process interface {
+	// Wait waits for the run to end: nil once it has made all of its part
+	// of the file, an error when it failed. Its error once ctx was
+	// cancelled is of no interest.
+	Wait() error
+	// Tail is the end of what ffmpeg wrote to stderr, for the logs.
+	Tail() string
+}
+
+// A Job is one run of a session for a Machine.
+type Job struct {
+	// Session is the session's ID, for the logs.
+	Session string
+	// Dir is the session's folder, where the run's files must appear.
+	Dir string
+	// Progress takes ffmpeg's -progress output, which says how far the run
+	// has got and how fast.
+	Progress io.Writer
+	// LowPriority runs ffmpeg at the lowest CPU and I/O priority, and
+	// Awaited says someone is waiting for it all the same (ffexec.Cmd):
+	// a download's.
+	LowPriority, Awaited bool
+
+	spec Spec
+}
+
+// Name is the prefix of the run's files: r3 for the session's third run,
+// s3 for a run converting the sound alone.
+func (j Job) Name() string {
+	if j.spec.soundOnly {
+		return fmt.Sprintf("s%d", j.spec.run)
+	}
+	return fmt.Sprintf("r%d", j.spec.run)
+}
+
+// Files are the paths the run opens on this server: the library file, a
+// sidecar it burns in, and the session's folder. A machine that reads them
+// some other way puts its own paths in their place (Args).
+func (j Job) Files() Files { return localFiles(j.spec, j.Dir) }
+
+// Args are the run's ffmpeg arguments on a machine with caps, opening the
+// files f names: on this server, Args(its capabilities, j.Files()).
+func (j Job) Args(caps Capabilities, f Files) []string {
+	return ffmpegArgs(caps, encoderOf(j.spec, caps), j.spec, f)
+}
+
+// localMachine is this server: ffmpeg runs here, in the session's folder.
+type localMachine struct{ m *Manager }
+
+func (l localMachine) Name() string { return "this server" }
+
+func (l localMachine) Run(ctx context.Context, job Job) (Process, error) {
+	args := l.m.args(job.spec, job.Dir)
+	cmd := ffexec.Command(ctx, l.m.ffmpeg, args...)
+	cmd.Dir = job.Dir // where the init segment lands on Windows (see Manager.start)
+	cmd.LowPriority, cmd.Awaited = job.LowPriority, job.Awaited
+	cmd.Stdout = job.Progress
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	l.m.log.Debug("ffmpeg", "args", strings.Join(args, " "))
+	return cmd, nil
+}
+
+// A Placer picks the machine a play that converts its video runs on, for
+// a server with machines other than itself to convert on. Without one
+// every play runs here.
+type Placer interface {
+	// Place picks a machine for a play and holds a place for it there
+	// until the Placement is released. nil (and no error) is this server.
+	// An error refuses the play: ErrTooManySessions when no machine has
+	// room.
+	Place(ctx context.Context) (*Placement, error)
+}
+
+// SetPlacer sets what places plays that convert their video (nil: all run
+// here). Call it before serving.
+func (m *Manager) SetPlacer(p Placer) { m.placer = p }
+
+// PlaceConversion asks where a VOD play that converts its video is to run:
+// nil for this server, always when no Placer is set. A play placed
+// elsewhere is decided with the Placement's capabilities, and the session
+// Start makes from that decision runs on its machine. Release the
+// Placement once Start has returned (defer it): the session holds the
+// place while it lasts, and a play that never started gives it back.
+//
+// Ask only for a play that converts its video into a VOD playlist: not for
+// a copy, a remux, sound alone, a download, a file still being written, a
+// shared rendition or Live TV, which all run here.
+func (m *Manager) PlaceConversion(ctx context.Context) (*Placement, error) {
+	if m.placer == nil {
+		return nil, nil
+	}
+	return m.placer.Place(ctx)
+}
+
+// A Placement is a place held on a machine for one play.
+type Placement struct {
+	machine Machine
+	caps    Capabilities
+	free    func()
+	// state is placementOpen until a session takes it or it is released,
+	// and placementReleased once its place is given back.
+	state atomic.Int32
+}
+
+const (
+	placementOpen int32 = iota
+	placementTaken
+	placementReleased
+)
+
+// NewPlacement is a place on machine, whose capabilities are caps, that
+// free gives back.
+func NewPlacement(machine Machine, caps Capabilities, free func()) *Placement {
+	caps.placement = nil
+	return &Placement{machine: machine, caps: caps, free: free}
+}
+
+// Machine is where the play runs.
+func (p *Placement) Machine() Machine { return p.machine }
+
+// Capabilities are what the play is decided with (Decide): the machine's.
+// The decision carries the placement in them, so the session Start makes
+// from it runs on the machine.
+func (p *Placement) Capabilities() Capabilities {
+	c := p.caps
+	c.placement = p
+	return c
+}
+
+// Release gives the place back unless a session has taken it; a session
+// gives it back when it ends. It may be called more than once.
+func (p *Placement) Release() {
+	if p != nil && p.state.CompareAndSwap(placementOpen, placementReleased) && p.free != nil {
+		p.free()
+	}
+}
+
+// take hands the place to a session, which ends it (end); false when a
+// session already has it or it was released.
+func (p *Placement) take() bool { return p.state.CompareAndSwap(placementOpen, placementTaken) }
+
+// end gives back the place a session took.
+func (p *Placement) end() {
+	if p.state.CompareAndSwap(placementTaken, placementReleased) && p.free != nil {
+		p.free()
+	}
+}
+
+// errNotPlaceable refuses a placed play that cannot run elsewhere.
+var errNotPlaceable = errors.New("only a VOD play that converts its video runs on another machine")
+
+// placeable reports whether a play may run on another machine: a VOD play
+// converting its video, from a file that is all there, for a viewer.
+func placeable(spec Spec) bool {
+	return spec.VOD != nil && !spec.Video.Copy && converting(spec.Mode) && spec.Growing == nil &&
+		!spec.Download && !spec.SharedOutput && !spec.ReserveSlot
+}
+
+// placementOf is the placement a pinned spec was decided for, or nil.
+func placementOf(spec Spec) *Placement {
+	if spec.caps == nil {
+		return nil
+	}
+	return spec.caps.placement
+}

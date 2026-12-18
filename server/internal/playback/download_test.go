@@ -7,7 +7,20 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"watchmymedia/server/internal/ffexec"
 )
+
+// runCmd is the ffmpeg of the session's run on this server, or nil.
+func runCmd(s *Session) *ffexec.Cmd {
+	s.vod.mu.Lock()
+	defer s.vod.mu.Unlock()
+	if s.vod.run == nil {
+		return nil
+	}
+	cmd, _ := s.vod.run.proc.(*ffexec.Cmd)
+	return cmd
+}
 
 // Download sessions run within their own limit, inside the manager's, and
 // a play that finds every slot taken stops the newest download's ffmpeg.
@@ -98,10 +111,9 @@ func TestDownloadSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.vod.mu.Lock()
-	low := s.vod.run != nil && s.vod.run.cmd.LowPriority
-	awaited := s.vod.run != nil && s.vod.run.cmd.Awaited
-	s.vod.mu.Unlock()
+	cmd := runCmd(s)
+	low := cmd != nil && cmd.LowPriority
+	awaited := cmd != nil && cmd.Awaited
 	if !low {
 		t.Error("the download's ffmpeg is not at low priority")
 	}
@@ -126,9 +138,8 @@ func TestDownloadSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s2.vod.mu.Lock()
-	low = s2.vod.run == nil || s2.vod.run.cmd.LowPriority
-	s2.vod.mu.Unlock()
+	cmd = runCmd(s2)
+	low = cmd == nil || cmd.LowPriority
 	if low {
 		t.Error("the download's ffmpeg is still at low priority")
 	}

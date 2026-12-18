@@ -1,0 +1,559 @@
+package playback
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"watchmymedia/server/internal/ffexec"
+)
+
+// remoteMachine runs runs the way a machine other than this server does:
+// its ffmpeg reads a copy of the file of its own and writes into a folder
+// of its own, with arguments it builds itself, and what ffmpeg finishes is
+// sent into the session's folder once whole: the init segment, then each
+// piece, then the playlist that lists them, each written to a temporary
+// name and renamed.
+type remoteMachine struct {
+	name   string
+	ffmpeg string
+	caps   Capabilities
+	root   string
+	// editInit, when set, changes the init segment of the machine's n-th
+	// run (from 1) as another encoder's would differ.
+	editInit func(n int32, b []byte) []byte
+	// hold stops sending while set: the run goes on as far as the server
+	// can tell, as it does while a piece is on its way.
+	hold atomic.Bool
+	// runs counts the runs started here.
+	runs atomic.Int32
+
+	mu     sync.Mutex
+	copies map[string]string // the library's files, by path, to the machine's copies
+	leaks  []string          // arguments that named a path on the server
+}
+
+func newRemoteMachine(t *testing.T, name, ffmpeg string, caps Capabilities) *remoteMachine {
+	return &remoteMachine{name: name, ffmpeg: ffmpeg, caps: caps, root: t.TempDir(), copies: map[string]string{}}
+}
+
+func (f *remoteMachine) Name() string { return f.name }
+
+// copyOf is the machine's own copy of a file on the server.
+func (f *remoteMachine) copyOf(path string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if c, ok := f.copies[path]; ok {
+		return c, nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	c := filepath.Join(f.root, "library", fmt.Sprintf("%d%s", len(f.copies), filepath.Ext(path)))
+	if err := os.MkdirAll(filepath.Dir(c), 0o755); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(c, b, 0o600); err != nil {
+		return "", err
+	}
+	f.copies[path] = c
+	return c, nil
+}
+
+func (f *remoteMachine) Run(ctx context.Context, job Job) (Process, error) {
+	n := f.runs.Add(1)
+	here := job.Files()
+	own := filepath.Join(f.root, fmt.Sprintf("%s-%s", job.Session, job.Name()))
+	if err := os.MkdirAll(own, 0o755); err != nil {
+		return nil, err
+	}
+	src, err := f.copyOf(here.Source)
+	if err != nil {
+		return nil, err
+	}
+	files := Files{Source: src, PictureSubtitles: src, TextSubtitles: src, Out: own}
+	if here.Sidecar != "" {
+		if files.Sidecar, err = f.copyOf(here.Sidecar); err != nil {
+			return nil, err
+		}
+	}
+	args := job.Args(f.caps, files)
+	for _, a := range args {
+		if strings.Contains(a, job.Dir) || strings.Contains(a, here.Source) {
+			f.mu.Lock()
+			f.leaks = append(f.leaks, a)
+			f.mu.Unlock()
+		}
+	}
+	cmd := ffexec.Command(ctx, f.ffmpeg, args...)
+	cmd.Dir = own
+	cmd.Stdout = job.Progress
+	cmd.LowPriority, cmd.Awaited = job.LowPriority, job.Awaited
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	p := &remoteRun{m: f, n: n, cmd: cmd, own: own, dir: job.Dir, name: job.Name(), done: make(chan struct{})}
+	go p.send(ctx)
+	return p, nil
+}
+
+// remoteRun is a run on a remoteMachine: its ffmpeg, and the sending of
+// what it made, which Wait waits for.
+type remoteRun struct {
+	m         *remoteMachine
+	n         int32
+	cmd       *ffexec.Cmd
+	own, dir  string
+	name      string
+	done      chan struct{}
+	err       error
+	sent      []byte // the playlist as last sent
+	pieces    int    // how many of its pieces were sent
+	initSent  bool
+	sendError error
+}
+
+func (p *remoteRun) Wait() error  { <-p.done; return p.err }
+func (p *remoteRun) Tail() string { return p.cmd.Tail() }
+
+// send sends what ffmpeg finishes until it has exited and everything is
+// sent, or until the run is stopped, and then deletes the run's folder.
+func (p *remoteRun) send(ctx context.Context) {
+	defer close(p.done)
+	defer func() { _ = os.RemoveAll(p.own) }()
+	exited := make(chan error, 1)
+	go func() { exited <- p.cmd.Wait() }()
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	var exitErr error
+	hasExited := false
+	for {
+		select {
+		case err := <-exited:
+			exited, exitErr, hasExited = nil, err, true
+		case <-tick.C:
+		}
+		if ctx.Err() != nil {
+			// Stopped: nothing more is sent, and Wait returns once ffmpeg,
+			// which its context kills, has exited.
+			if hasExited {
+				p.err = exitErr
+				return
+			}
+			continue
+		}
+		if p.m.hold.Load() {
+			continue
+		}
+		if err := p.sendNew(); err != nil && p.sendError == nil {
+			p.sendError = err
+		}
+		if !hasExited {
+			continue
+		}
+		if exitErr == nil {
+			// As the server does with its own ffmpeg's (launchLocked).
+			if exitErr = finishPlaylist(filepath.Join(p.own, p.name+".m3u8")); exitErr == nil {
+				exitErr = p.sendNew()
+			}
+		}
+		p.err = firstErr(exitErr, p.sendError)
+		return
+	}
+}
+
+// firstErr is the first of errs that is not nil.
+func firstErr(errs ...error) error {
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// sendNew sends what ffmpeg's playlist lists that was not sent yet: the
+// init segment first, the pieces, then the playlist.
+func (p *remoteRun) sendNew() error {
+	// As the session reads it: on Windows a snapshot is claimed first, so
+	// that ffmpeg can go on replacing the playlist.
+	f, err := openPlaylist(filepath.Join(p.own, p.name+".m3u8"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	pl, err := io.ReadAll(f)
+	_ = f.Close()
+	if err != nil || bytes.Equal(pl, p.sent) {
+		return err
+	}
+	if !p.initSent {
+		b, err := os.ReadFile(filepath.Join(p.own, p.name+"-init.mp4"))
+		if err != nil {
+			return err
+		}
+		if p.m.editInit != nil {
+			b = p.m.editInit(p.n, b)
+		}
+		if err := place(p.dir, p.name+"-init.mp4", b); err != nil {
+			return err
+		}
+		p.initSent = true
+	}
+	var listed []string
+	for line := range strings.Lines(string(pl)) {
+		if l := strings.TrimSpace(line); l != "" && !strings.HasPrefix(l, "#") {
+			listed = append(listed, l)
+		}
+	}
+	for _, name := range listed[min(p.pieces, len(listed)):] {
+		b, err := os.ReadFile(filepath.Join(p.own, name))
+		if err != nil {
+			return err
+		}
+		if err := place(p.dir, name, b); err != nil {
+			return err
+		}
+		_ = os.Remove(filepath.Join(p.own, name))
+		p.pieces++
+	}
+	if err := place(p.dir, p.name+".m3u8", pl); err != nil {
+		return err
+	}
+	p.sent = pl
+	return nil
+}
+
+// place writes a file into dir whole: to name.tmp, renamed to name.
+func place(dir, name string, b []byte) error {
+	tmp := filepath.Join(dir, name+".tmp")
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, filepath.Join(dir, name)); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// placerFunc is a Placer.
+type placerFunc func(ctx context.Context) (*Placement, error)
+
+func (f placerFunc) Place(ctx context.Context) (*Placement, error) { return f(ctx) }
+
+// placeOn makes m place every play on machine, counting the places given back.
+func placeOn(m *Manager, machine *remoteMachine) *atomic.Int32 {
+	var freed atomic.Int32
+	m.SetPlacer(placerFunc(func(context.Context) (*Placement, error) {
+		return NewPlacement(machine, machine.caps, func() { freed.Add(1) }), nil
+	}))
+	return &freed
+}
+
+// startPlaced starts spec as the API does with a placer: placed, decided
+// with the placement's capabilities, the placement released after Start.
+func startPlaced(t *testing.T, m *Manager, spec Spec) *Session {
+	t.Helper()
+	ctx := context.Background()
+	p, err := m.PlaceConversion(ctx)
+	if err != nil || p == nil {
+		t.Fatalf("placed %v: %v", p, err)
+	}
+	defer p.Release()
+	caps := p.Capabilities()
+	s, err := m.Start(ctx, Decision{caps: &caps}.BindCapabilities(spec))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { m.Stop(s.ID) })
+	return s
+}
+
+// checkSentWhole fails if a machine's run named a path on the server or
+// left a file of its own in the session's folder.
+func checkSentWhole(t *testing.T, machine *remoteMachine, s *Session) {
+	t.Helper()
+	machine.mu.Lock()
+	leaks := machine.leaks
+	machine.mu.Unlock()
+	if len(leaks) > 0 {
+		t.Errorf("the machine's ffmpeg named the server's paths: %q", leaks)
+	}
+	tmps, _ := filepath.Glob(filepath.Join(s.Dir, "*.tmp"))
+	if len(tmps) > 0 {
+		t.Errorf("temporary files left in the session's folder: %q", tmps)
+	}
+}
+
+// A play placed on another machine runs every run there, and is served as
+// one run here is: played through, pausing ahead of the player and going
+// on, and seeked.
+func TestRemoteMachinePlays(t *testing.T) {
+	ffmpeg := needFFmpeg(t)
+	t.Parallel()
+	src := keyedSampleAt(t, ffmpeg, "24", 180, "0")
+	spec := vodTranscodeSpec(src)
+	spec.VOD.DurationMs = 180_000
+	t.Run("through", func(t *testing.T) {
+		t.Parallel()
+		m := testManager(t, ffmpeg, "software")
+		m.vodAhead, m.vodResume = 30*time.Second, 12*time.Second
+		machine := newRemoteMachine(t, "mini PC", ffmpeg, detectedCaps(ffmpeg, "software"))
+		freed := placeOn(m, machine)
+		s := startPlaced(t, m, spec)
+		if s.vod.machine != Machine(machine) {
+			t.Fatalf("the session runs on %v", s.vod.machine)
+		}
+		eventually(t, "the run did not pause ahead of the player", func() bool { p, _, _ := runState(s); return p && !s.vod.running() })
+		order := make([]int, s.vod.Segments())
+		for k := range order {
+			order[k] = k
+		}
+		f, _ := fetchAll(t, s, order)
+		pts, _ := packets(t, ffmpeg, f, "v:0")
+		checkContinuous(t, pts, 0, 179.9)
+		s.vod.mu.Lock()
+		runs := s.vod.runs
+		s.vod.mu.Unlock()
+		if runs < 2 || machine.runs.Load() != int32(runs) {
+			t.Errorf("%d runs, %d on the machine: every run goes there, and the play went on after a pause", runs, machine.runs.Load())
+		}
+		checkSentWhole(t, machine, s)
+		m.Stop(s.ID)
+		<-s.done
+		if n := freed.Load(); n != 1 {
+			t.Errorf("the place was given back %d times, want once", n)
+		}
+	})
+	t.Run("seek", func(t *testing.T) {
+		t.Parallel()
+		m := testManager(t, ffmpeg, "software")
+		m.vodAhead, m.vodResume = 30*time.Second, 12*time.Second
+		machine := newRemoteMachine(t, "mini PC", ffmpeg, detectedCaps(ffmpeg, "software"))
+		placeOn(m, machine)
+		s := startPlaced(t, m, spec)
+		order := []int{25, 26, 27, 28, 29}
+		f, _ := fetchAll(t, s, order)
+		pts, _ := packets(t, ffmpeg, f, "v:0")
+		checkContinuous(t, pts, 150, 179.9)
+		if machine.runs.Load() < 2 {
+			t.Errorf("%d runs on the machine; the seek should have started one there", machine.runs.Load())
+		}
+		checkSentWhole(t, machine, s)
+	})
+}
+
+// A play placed on another machine stops part way like one here: its run
+// ends, nothing of it is left, and its place there is given back.
+func TestRemoteMachineStopsMidRun(t *testing.T) {
+	ffmpeg := needFFmpeg(t)
+	t.Parallel()
+	src := keyedSampleAt(t, ffmpeg, "24", 60, "0")
+	m := testManager(t, ffmpeg, "software")
+	m.vodAhead = time.Hour
+	machine := newRemoteMachine(t, "mini PC", ffmpeg, detectedCaps(ffmpeg, "software"))
+	freed := placeOn(m, machine)
+	s := startPlaced(t, m, vodTranscodeSpec(src))
+	if _, _, err := s.VODFile(context.Background(), "v00000.m4s"); err != nil {
+		t.Fatal(err)
+	}
+	// Nothing more arrives: the run is part way as far as the server knows.
+	machine.hold.Store(true)
+	s.vod.mu.Lock()
+	r := s.vod.run
+	s.vod.mu.Unlock()
+	if r == nil || r.finished() {
+		t.Fatal("no run going")
+	}
+	m.Stop(s.ID)
+	select {
+	case <-s.done:
+	case <-time.After(eventuallyLimit):
+		t.Fatal("the session did not end")
+	}
+	if !r.stopped {
+		t.Error("the run was not marked as stopped part way")
+	}
+	if n := freed.Load(); n != 1 {
+		t.Errorf("the place was given back %d times, want once", n)
+	}
+	if runs, _ := filepath.Glob(filepath.Join(machine.root, s.ID+"-*")); len(runs) > 0 {
+		t.Errorf("the machine kept its run's folders: %q", runs)
+	}
+	waitRemoved(m)
+	if _, err := os.Stat(s.Dir); !os.IsNotExist(err) {
+		t.Errorf("the session's folder is still there: %v", err)
+	}
+	if _, _, err := s.VODFile(context.Background(), "v00001.m4s"); !errors.Is(err, ErrStopped) {
+		t.Errorf("a request after the stop: %v, want ErrStopped", err)
+	}
+}
+
+// otherInit is an init segment as another encoder might write it: its
+// file type's minor version differs.
+func otherInit(b []byte) []byte {
+	b = bytes.Clone(b)
+	if len(b) >= 16 && string(b[4:8]) == "ftyp" {
+		b[15] ^= 1
+	}
+	return b
+}
+
+// A play's runs share one init segment. A run on the machine the play
+// started on that writes another is only logged, as it always was; when
+// the play moved to another machine, the pieces made there go on from the
+// ones the player has only if its init segment is the same byte for byte,
+// and otherwise the session ends so that the play starts again as a new one.
+func TestMovedPlayKeepsItsInit(t *testing.T) {
+	ffmpeg := needFFmpeg(t)
+	t.Parallel()
+	src := keyedSampleAt(t, ffmpeg, "24", 60, "0")
+	caps := detectedCaps(ffmpeg, "software")
+	// start plays from this server, its first run making the whole file
+	// and kept as a run paused at segment 5 leaves it.
+	start := func(t *testing.T) (*Manager, *Session) {
+		m := testManager(t, ffmpeg, "software")
+		m.vodAhead = time.Hour
+		s, err := m.Start(context.Background(), vodTranscodeSpec(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { m.Stop(s.ID) })
+		pauseOnBoundary(t, s, 5)
+		return m, s
+	}
+	moveTo := func(s *Session, machine Machine) {
+		s.vod.mu.Lock()
+		s.vod.machine = machine
+		s.vod.mu.Unlock()
+	}
+	t.Run("the same init", func(t *testing.T) {
+		t.Parallel()
+		m, s := start(t)
+		machine := newRemoteMachine(t, "mini PC", ffmpeg, caps)
+		moveTo(s, machine)
+		order := make([]int, s.vod.Segments())
+		for k := range order {
+			order[k] = k
+		}
+		f, _ := fetchAll(t, s, order)
+		pts, _ := packets(t, ffmpeg, f, "v:0")
+		checkContinuous(t, pts, 0, 59.9)
+		if machine.runs.Load() == 0 {
+			t.Fatal("nothing ran on the machine")
+		}
+		if _, ok := m.Get(s.ID); !ok {
+			t.Error("the session ended")
+		}
+		checkSentWhole(t, machine, s)
+	})
+	t.Run("another init", func(t *testing.T) {
+		t.Parallel()
+		m, s := start(t)
+		machine := newRemoteMachine(t, "mini PC", ffmpeg, caps)
+		machine.editInit = func(_ int32, b []byte) []byte { return otherInit(b) }
+		moveTo(s, machine)
+		if _, _, err := s.VODFile(context.Background(), "v00006.m4s"); !errors.Is(err, ErrStopped) {
+			t.Fatalf("segment 6 after the move: %v, want the session stopped", err)
+		}
+		if _, ok := m.Get(s.ID); ok {
+			t.Error("the session goes on with pieces its player can't follow")
+		}
+		select {
+		case <-s.done:
+		case <-time.After(eventuallyLimit):
+			t.Fatal("the session did not end")
+		}
+	})
+	t.Run("another init on the same machine", func(t *testing.T) {
+		t.Parallel()
+		m := testManager(t, ffmpeg, "software")
+		m.vodAhead = time.Hour
+		machine := newRemoteMachine(t, "mini PC", ffmpeg, caps)
+		machine.editInit = func(n int32, b []byte) []byte {
+			if n > 1 {
+				return otherInit(b)
+			}
+			return b
+		}
+		placeOn(m, machine)
+		s := startPlaced(t, m, vodTranscodeSpec(src))
+		pauseOnBoundary(t, s, 5)
+		order := make([]int, s.vod.Segments())
+		for k := range order {
+			order[k] = k
+		}
+		f, _ := fetchAll(t, s, order)
+		pts, _ := packets(t, ffmpeg, f, "v:0")
+		checkContinuous(t, pts, 0, 59.9)
+		s.vod.mu.Lock()
+		warned := s.vod.warnInit
+		s.vod.mu.Unlock()
+		if machine.runs.Load() < 2 || !warned {
+			t.Errorf("%d runs, warned %v: the second run's init segment differs and is only logged", machine.runs.Load(), warned)
+		}
+		if _, ok := m.Get(s.ID); !ok {
+			t.Error("the session ended")
+		}
+	})
+}
+
+// A placed play's place is given back once: by the caller when no session
+// took it, by the session when it ends. A play that can't run elsewhere
+// is refused, its place given back.
+func TestPlacement(t *testing.T) {
+	t.Parallel()
+	m := NewManager("ffmpeg", t.TempDir(), Capabilities{Encoder: "libx264", HWAccel: "software"}, time.Minute, 4, testLog)
+	if p, err := m.PlaceConversion(context.Background()); p != nil || err != nil {
+		t.Fatalf("without a placer: %v, %v", p, err)
+	}
+	var freed atomic.Int32
+	machine := &remoteMachine{name: "mini PC"}
+	p := NewPlacement(machine, Capabilities{Encoder: "h264_vaapi", HWAccel: "vaapi"}, func() { freed.Add(1) })
+	if c := p.Capabilities(); c.Encoder != "h264_vaapi" || c.placement != p || p.Machine() != Machine(machine) {
+		t.Fatalf("capabilities %+v", c)
+	}
+	p.Release()
+	p.Release()
+	if freed.Load() != 1 {
+		t.Errorf("released twice, given back %d times", freed.Load())
+	}
+
+	taken := NewPlacement(machine, Capabilities{}, func() { freed.Add(1) })
+	if !taken.take() || taken.take() {
+		t.Fatal("a place is taken once")
+	}
+	taken.Release() // the caller's, after Start
+	if freed.Load() != 1 {
+		t.Error("the caller gave back a place a session holds")
+	}
+	taken.end()
+	taken.end()
+	if freed.Load() != 2 {
+		t.Errorf("given back %d times, want 2", freed.Load())
+	}
+
+	copied := NewPlacement(machine, Capabilities{}, func() { freed.Add(1) })
+	caps := copied.Capabilities()
+	spec := Spec{FileID: 1, PlayID: "p", UserID: 1, Path: "/media/a.mkv", Mode: ModeRemux, BurnIn: -1,
+		Video: VideoPlan{Codec: "h264", Copy: true}, Audio: AudioPlan{Index: 1, Copy: true}, VOD: &VODOptions{DurationMs: 60_000}}
+	if _, err := m.Start(context.Background(), Decision{caps: &caps}.BindCapabilities(spec)); !errors.Is(err, errNotPlaceable) {
+		t.Errorf("a copy placed elsewhere: %v", err)
+	}
+	if freed.Load() != 3 {
+		t.Error("the refused play's place was not given back")
+	}
+}
