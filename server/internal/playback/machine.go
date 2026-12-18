@@ -108,9 +108,23 @@ func (s *Session) Machine() string { return s.machine }
 type Placer interface {
 	// Place picks a machine for a play and holds a place for it there
 	// until the Placement is released. nil (and no error) is this server.
-	// An error refuses the play: ErrTooManySessions when no machine has
-	// room.
-	Place(ctx context.Context) (*Placement, error)
+	// An error refuses the play: ErrTooManySessions when no machine may
+	// take it.
+	Place(ctx context.Context, play Play) (*Placement, error)
+}
+
+// A Play is what a Placer places: a new play, or the next run of a play
+// whose machine stopped taking its runs (From).
+type Play struct {
+	// Rank says how near what the device asked for the play comes on a
+	// machine with caps (higher is nearer), or below zero that it can't
+	// run there. Machines of one Kind rank the same.
+	Rank func(caps Capabilities) int
+	// Here reports whether this server can take the play now: it has a
+	// conversion free, and can run the play.
+	Here func() bool
+	// From is the machine the play leaves, nil for a new play.
+	From Machine
 }
 
 // SetPlacer sets what places plays that convert their video (nil: all run
@@ -118,20 +132,75 @@ type Placer interface {
 func (m *Manager) SetPlacer(p Placer) { m.placer = p }
 
 // PlaceConversion asks where a VOD play that converts its video is to run:
-// nil for this server, always when no Placer is set. A play placed
-// elsewhere is decided with the Placement's capabilities, and the session
-// Start makes from that decision runs on its machine. Release the
-// Placement once Start has returned (defer it): the session holds the
-// place while it lasts, and a play that never started gives it back.
+// nil for this server, always when no Placer is set. rank is Play.Rank. A
+// play placed elsewhere is decided with the Placement's capabilities, and
+// the session Start makes from that decision runs on its machine. Release
+// the Placement once Start has returned (defer it): the session holds the
+// place while it lasts, and a play that never started gives it back. An
+// error refuses the play: ErrTooManySessions as a full server does.
 //
 // Ask only for a play that converts its video into a VOD playlist: not for
 // a copy, a remux, sound alone, a download, a file still being written, a
 // shared rendition or Live TV, which all run here.
-func (m *Manager) PlaceConversion(ctx context.Context) (*Placement, error) {
+func (m *Manager) PlaceConversion(ctx context.Context, rank func(Capabilities) int) (*Placement, error) {
 	if m.placer == nil {
 		return nil, nil
 	}
-	return m.placer.Place(ctx)
+	return m.placer.Place(ctx, Play{Rank: rank, Here: m.conversionFree})
+}
+
+// conversionFree reports whether this server's conversion limit has room.
+func (m *Manager) conversionFree() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.ctx.Err() == nil && m.claimedLocked(nil) < m.Limit()
+}
+
+// A Kind is what of a machine's capabilities a play's decision and its
+// ffmpeg arguments depend on: machines of one kind decide every play the
+// same way (Decide), so a Placer ranks each kind once. It is comparable.
+type Kind struct {
+	encoder, hevcEncoder, hwaccel                     string
+	maxHeight                                         int
+	gpuFilters, toneMap, libASS, overlay, doviToneMap bool
+	zscale, gpuToneMap, doviStrip, tenBitOnCPU        bool
+	audio                                             AudioFilters
+}
+
+// Kind is c's kind.
+func (c Capabilities) Kind() Kind {
+	return Kind{encoder: c.Encoder, hevcEncoder: c.HEVCEncoder, hwaccel: c.HWAccel, maxHeight: c.MaxHeight, gpuFilters: c.GPUFilters,
+		toneMap: c.ToneMap, libASS: c.LibASS, overlay: c.Overlay, doviToneMap: c.DoviToneMap, zscale: c.zscale, gpuToneMap: c.gpuToneMap,
+		doviStrip: c.doviStrip, tenBitOnCPU: c.tenBitOnCPU, audio: c.audio}
+}
+
+// Fidelity scores how near what the device asked for a play decided as d
+// comes, for choosing between machines that would decide it differently
+// (Play.Rank): the subtitles burned in as asked first, then the picture's
+// height, then HDR kept, colours mapped right, and HEVC.
+func Fidelity(d Decision) int {
+	caps := Capabilities{}
+	if d.caps != nil {
+		caps = *d.caps
+	}
+	score := 0
+	switch b := d.BurnIn; {
+	case b == nil:
+		score += 1_000_000
+	case b.Format == "image" && caps.Overlay, b.Format != "image" && caps.LibASS:
+		score += 1_000_000
+	}
+	score += 100 * min(d.Video.Height, 9999)
+	if d.Video.HDR != "" && !d.Video.ToneMap {
+		score += 50
+	}
+	if !d.Video.ToneMap || (caps.ToneMap && (d.Video.HDR != "dolbyvision" || caps.DoviToneMap)) {
+		score += 20
+	}
+	if d.Video.Codec == "hevc" {
+		score += 10
+	}
+	return score
 }
 
 // A Placement is a place held on a machine for one play.

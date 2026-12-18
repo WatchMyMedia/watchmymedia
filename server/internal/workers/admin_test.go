@@ -10,6 +10,7 @@ import (
 
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/playback"
+	"watchmymedia/server/internal/settings"
 )
 
 // nvenc are capabilities of a machine converting on an NVIDIA GPU, for
@@ -20,7 +21,7 @@ var nvenc = playback.Capabilities{Encoder: "h264_nvenc", HEVCEncoder: "hevc_nven
 // this server.
 func (p *pool) placed(t *testing.T) string {
 	t.Helper()
-	place, err := p.srv.Place(context.Background())
+	place, err := p.srv.Place(context.Background(), playback.Play{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,5 +344,122 @@ func TestSafeToStop(t *testing.T) {
 	}
 	if w := p.worker(t, "attic"); !w.SafeToStop {
 		t.Errorf("paused with no runs: %+v", w)
+	}
+}
+
+// placeWith reports where the pool's server places a play ranked by rank,
+// with this server's conversions free as here says: "" for this server.
+func (p *pool) placeWith(t *testing.T, rank func(playback.Capabilities) int, here bool) (string, error) {
+	t.Helper()
+	place, err := p.srv.Place(context.Background(), playback.Play{Rank: rank, Here: func() bool { return here }})
+	if place == nil {
+		return "", err
+	}
+	defer place.Release()
+	return place.Machine().Name(), err
+}
+
+// The admin's placement picks between this server and the workers, and is
+// kept; among workers, the kind that gives the device more of what it
+// asked for comes first, each kind ranked once, then the one with the most
+// of its limit free.
+func TestPlacementSetting(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	p := newServer(t, "ffmpeg", x264)
+	if p.srv.Placement() != WorkersFirst {
+		t.Errorf("by default: %s", p.srv.Placement())
+	}
+	if err := p.srv.SetPlacement(ctx, "anywhere"); !errors.Is(err, ErrPlacement) {
+		t.Errorf("another placement: %v", err)
+	}
+	flat := func(playback.Capabilities) int { return 0 }
+
+	// No worker yet.
+	for _, how := range []Placement{WorkersFirst, ServerFirst} {
+		if err := p.srv.SetPlacement(ctx, how); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := p.placeWith(t, flat, false); got != "" || err != nil {
+			t.Errorf("%s with no worker: %q, %v", how, got, err)
+		}
+	}
+	if err := p.srv.SetPlacement(ctx, WorkersOnly); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.placeWith(t, flat, true); !errors.Is(err, playback.ErrTooManySessions) {
+		t.Errorf("workers only with no worker: %v", err)
+	}
+
+	// Two workers that convert on the processor, one with room for two
+	// plays and one for four, and one on a GPU.
+	p.joinBy(t, testKey, "attic")
+	if _, token := p.joinAs(t, joinRequest{Key: testKey, Name: "cellar", Version: "test", Max: 4}, x264); token == "" {
+		t.Fatal("joining")
+	}
+	p.allow(t, "cellar", x264)
+	if _, token := p.joinAs(t, joinRequest{Key: testKey, Name: "rack", Version: "test", Max: 1}, nvenc); token == "" {
+		t.Fatal("joining")
+	}
+	if got, err := p.placeWith(t, flat, true); got == "" || err != nil {
+		t.Errorf("workers only: %q, %v", got, err)
+	}
+	if err := p.srv.SetPlacement(ctx, ServerFirst); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := p.placeWith(t, flat, true); got != "" {
+		t.Errorf("this server first, with room here: %q", got)
+	}
+	if got, _ := p.placeWith(t, flat, false); got == "" {
+		t.Error("this server first, full here: stayed here")
+	}
+	if err := p.srv.SetPlacement(ctx, WorkersFirst); err != nil {
+		t.Fatal(err)
+	}
+
+	// The GPU gives 4K where the processor gives 1080p: it comes first
+	// while it has room, though it has less of its limit free.
+	ranked := 0
+	tall := func(c playback.Capabilities) int { ranked++; return c.MaxHeight }
+	place, err := p.srv.Place(ctx, playback.Play{Rank: tall})
+	if err != nil || place == nil || place.Machine().Name() != "rack" || ranked != 2 {
+		t.Fatalf("placed %v, %v, ranked %d kinds", place, err, ranked)
+	}
+	// Full, the processors take the next: the one with more of its limit
+	// free, then, with as much, more places free, then the first by name.
+	if got, _ := p.placeWith(t, tall, true); got != "cellar" {
+		t.Errorf("with the GPU full: %q", got)
+	}
+	held := []*playback.Placement{place}
+	h, _ := p.srv.Place(ctx, playback.Play{Rank: tall})
+	held = append(held, h)
+	// cellar has 3 of 4 places free, attic 2 of 2: attic.
+	if got, _ := p.placeWith(t, tall, true); got != "attic" {
+		t.Errorf("with cellar a quarter full: %q", got)
+	}
+	// A kind the play can't run on is passed over.
+	noGPU := func(c playback.Capabilities) int {
+		if software(c) {
+			return -1
+		}
+		return 0
+	}
+	if got, _ := p.placeWith(t, noGPU, true); got != "" {
+		t.Errorf("with the only kind it runs on full: %q", got)
+	}
+	for _, h := range held {
+		h.Release()
+	}
+	if got, _ := p.placeWith(t, noGPU, true); got != "rack" {
+		t.Errorf("the only kind it runs on: %q", got)
+	}
+
+	// Another start of the server reads the placement kept.
+	if err := p.srv.SetPlacement(ctx, ServerFirst); err != nil {
+		t.Fatal(err)
+	}
+	again, err := NewServer(ctx, Options{Keys: p.srv.keys, Queries: p.q, Settings: settings.New(p.q)})
+	if err != nil || again.Placement() != ServerFirst {
+		t.Errorf("read again: %v, %v", again, err)
 	}
 }

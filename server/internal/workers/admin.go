@@ -11,6 +11,7 @@ import (
 
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/playback"
+	"watchmymedia/server/internal/settings"
 )
 
 // State is what a worker is doing, as an admin sees it.
@@ -38,16 +39,61 @@ const (
 	StateNotAnswering State = "not_answering"
 )
 
-// settings are what an admin set for a worker, kept by its name.
-type settings struct {
+// Placement is which machine takes a play that converts its video, as
+// the admin set it.
+type Placement string
+
+const (
+	// WorkersFirst places a play on a worker that can take it, and on this
+	// server when none can: the default.
+	WorkersFirst Placement = "workers_first"
+	// ServerFirst keeps a play on this server while its conversion limit
+	// has room, and places it on a worker once it is full.
+	ServerFirst Placement = "server_first"
+	// WorkersOnly places a play on a worker, and refuses it as busy when
+	// none can take it.
+	WorkersOnly Placement = "workers_only"
+)
+
+// ErrPlacement refuses a Placement that is none of the three.
+var ErrPlacement = errors.New("placement is workers_first, server_first or workers_only")
+
+// Valid reports whether p is one of the three.
+func (p Placement) Valid() error {
+	switch p {
+	case WorkersFirst, ServerFirst, WorkersOnly:
+		return nil
+	}
+	return ErrPlacement
+}
+
+// Placement is the admin's placement, kept in memory: reading it costs a
+// play nothing.
+func (s *Server) Placement() Placement { return *s.placement.Load() }
+
+// SetPlacement sets the admin's placement, for the plays that start from
+// now on.
+func (s *Server) SetPlacement(ctx context.Context, p Placement) error {
+	if err := p.Valid(); err != nil {
+		return err
+	}
+	if err := s.settings.Set(ctx, settings.KeyWorkersPlacement, string(p)); err != nil {
+		return err
+	}
+	s.placement.Store(&p)
+	return nil
+}
+
+// workerSettings are what an admin set for a worker, kept by its name.
+type workerSettings struct {
 	paused, allowSoftware bool
 	// maxPlays is the admin's limit of plays at once, nil for what the
 	// worker's speed gives.
 	maxPlays *int
 }
 
-func settingsOf(w db.Worker) settings {
-	s := settings{paused: w.Paused != 0, allowSoftware: w.AllowSoftware != 0}
+func settingsOf(w db.Worker) workerSettings {
+	s := workerSettings{paused: w.Paused != 0, allowSoftware: w.AllowSoftware != 0}
 	if w.MaxPlays != nil {
 		n := int(*w.MaxPlays)
 		s.maxPlays = &n

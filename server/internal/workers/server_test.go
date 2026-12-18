@@ -15,8 +15,10 @@ import (
 	"testing"
 	"time"
 
+	"watchmymedia/server/internal/db/dbtest"
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/probe"
+	"watchmymedia/server/internal/settings"
 )
 
 // x264 are capabilities of a machine that converts with libx264 and burns
@@ -141,7 +143,10 @@ func TestJoin(t *testing.T) {
 // Only the local network reaches the routes.
 func TestWorkerRoutesLocalOnly(t *testing.T) {
 	t.Parallel()
-	srv := NewServer(Options{}) // no guard in front: not known to be local
+	srv, err := NewServer(context.Background(), Options{}) // no guard in front: not known to be local
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer srv.Close()
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodPost, Prefix+"/join", strings.NewReader("{}")))
@@ -152,13 +157,27 @@ func TestWorkerRoutesLocalOnly(t *testing.T) {
 
 // A server made with no worker yet starts nothing.
 func TestNewServerStartsNothing(t *testing.T) {
+	_, q := dbtest.Open(t)
+	keys, err := NewKeyring(context.Background(), q, "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	before := runtime.NumGoroutine()
-	srv := NewServer(Options{})
+	srv, err := NewServer(context.Background(), Options{Keys: keys, Queries: q, Settings: settings.New(q)})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if n := runtime.NumGoroutine(); n != before {
 		t.Errorf("%d goroutines, %d before", n, before)
 	}
-	if p, err := srv.Place(context.Background()); p != nil || err != nil {
-		t.Errorf("a place with no workers: %v, %v", p, err)
+	// Without a key, even workers only places nothing and refuses nothing.
+	if err := srv.SetPlacement(context.Background(), WorkersOnly); err != nil {
+		t.Fatal(err)
+	}
+	asked := false
+	play := playback.Play{Rank: func(playback.Capabilities) int { asked = true; return 0 }, Here: func() bool { asked = true; return true }}
+	if p, err := srv.Place(context.Background(), play); p != nil || err != nil || asked {
+		t.Errorf("a place with no key: %v, %v, asked %v", p, err, asked)
 	}
 	srv.Close()
 }

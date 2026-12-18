@@ -204,14 +204,14 @@ func place(dir, name string, b []byte) error {
 }
 
 // placerFunc is a Placer.
-type placerFunc func(ctx context.Context) (*Placement, error)
+type placerFunc func(ctx context.Context, play Play) (*Placement, error)
 
-func (f placerFunc) Place(ctx context.Context) (*Placement, error) { return f(ctx) }
+func (f placerFunc) Place(ctx context.Context, play Play) (*Placement, error) { return f(ctx, play) }
 
 // placeOn makes m place every play on machine, counting the places given back.
 func placeOn(m *Manager, machine *remoteMachine) *atomic.Int32 {
 	var freed atomic.Int32
-	m.SetPlacer(placerFunc(func(context.Context) (*Placement, error) {
+	m.SetPlacer(placerFunc(func(context.Context, Play) (*Placement, error) {
 		return NewPlacement(machine, machine.caps, func() { freed.Add(1) }), nil
 	}))
 	return &freed
@@ -222,7 +222,7 @@ func placeOn(m *Manager, machine *remoteMachine) *atomic.Int32 {
 func startPlaced(t *testing.T, m *Manager, spec Spec) *Session {
 	t.Helper()
 	ctx := context.Background()
-	p, err := m.PlaceConversion(ctx)
+	p, err := m.PlaceConversion(ctx, nil)
 	if err != nil || p == nil {
 		t.Fatalf("placed %v: %v", p, err)
 	}
@@ -471,7 +471,7 @@ func TestMovedPlayKeepsItsInit(t *testing.T) {
 func TestPlacement(t *testing.T) {
 	t.Parallel()
 	m := NewManager("ffmpeg", t.TempDir(), Capabilities{Encoder: "libx264", HWAccel: "software"}, time.Minute, 4, testLog)
-	if p, err := m.PlaceConversion(context.Background()); p != nil || err != nil {
+	if p, err := m.PlaceConversion(context.Background(), nil); p != nil || err != nil {
 		t.Fatalf("without a placer: %v, %v", p, err)
 	}
 	var freed atomic.Int32
@@ -551,5 +551,38 @@ func TestPlacedPlaysTakeNoSlotsHere(t *testing.T) {
 	m.mu.Unlock()
 	if !errors.Is(err, ErrTooManySessions) {
 		t.Errorf("a conversion here past both slots: %v", err)
+	}
+}
+
+// A machine that burns in the subtitles asked for comes before one that
+// can't, then a taller picture, then HDR kept, colours mapped right and
+// HEVC; and machines of one kind are one kind.
+func TestFidelity(t *testing.T) {
+	t.Parallel()
+	gpu := Capabilities{Encoder: "h264_nvenc", HEVCEncoder: "hevc_nvenc", HWAccel: "nvenc", MaxHeight: 2160, ToneMap: true, LibASS: true}
+	cpu := Capabilities{Encoder: "libx264", HWAccel: "software", MaxHeight: 1080}
+	decided := func(c Capabilities, v VideoPlan, burn *SubtitleTrack) int {
+		return Fidelity(Decision{caps: &c, Video: v, BurnIn: burn})
+	}
+	text := &SubtitleTrack{Format: "webvtt"}
+	for _, c := range []struct {
+		what          string
+		better, worse int
+	}{
+		{"burned in", decided(cpu, VideoPlan{Height: 720}, nil), decided(cpu, VideoPlan{Height: 2160}, text)},
+		{"burned in by the GPU", decided(gpu, VideoPlan{Height: 1080}, text), decided(cpu, VideoPlan{Height: 1080}, text)},
+		{"taller", decided(gpu, VideoPlan{Height: 2160}, nil), decided(cpu, VideoPlan{Height: 1080, Codec: "hevc"}, nil)},
+		{"HDR kept", decided(gpu, VideoPlan{Height: 1080, HDR: "hdr10", Codec: "hevc"}, nil), decided(gpu, VideoPlan{Height: 1080, HDR: "hdr10", ToneMap: true, Codec: "hevc"}, nil)},
+		{"colours mapped", decided(gpu, VideoPlan{Height: 1080, HDR: "hdr10", ToneMap: true}, nil), decided(cpu, VideoPlan{Height: 1080, HDR: "hdr10", ToneMap: true}, nil)},
+		{"HEVC", decided(gpu, VideoPlan{Height: 1080, Codec: "hevc"}, nil), decided(gpu, VideoPlan{Height: 1080, Codec: "h264"}, nil)},
+	} {
+		if c.better <= c.worse {
+			t.Errorf("%s: %d, not above %d", c.what, c.better, c.worse)
+		}
+	}
+	other := gpu
+	other.Device, other.Speed4K, other.Detected = new(int), 99, time.Now()
+	if gpu.Kind() != other.Kind() || gpu.Kind() == cpu.Kind() {
+		t.Error("kinds")
 	}
 }

@@ -105,7 +105,10 @@ func TestRoutesFollowKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := NewServer(Options{Keys: k, Log: testLog})
+	srv, err := NewServer(ctx, Options{Keys: k, Queries: q, Log: testLog})
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer srv.Close()
 	rest := http.NotFoundHandler()
 	h := httptest.NewServer(Front(rest, netguard.Default().Middleware(srv), k.Any))

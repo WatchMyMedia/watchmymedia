@@ -18,22 +18,26 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"watchmymedia/server/internal/config"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/playback"
+	"watchmymedia/server/internal/settings"
 )
 
 // Options are a Server's.
 type Options struct {
 	// Keys are the keys workers join with, and Queries where the server
-	// keeps the workers that joined and what an admin set for each.
-	Keys    *Keyring
-	Queries *db.Queries
-	Version string
-	Log     *slog.Logger
+	// keeps the workers that joined and what an admin set for each. Its
+	// Placement is kept in Settings.
+	Keys     *Keyring
+	Queries  *db.Queries
+	Settings *settings.Store
+	Version  string
+	Log      *slog.Logger
 	// Local reports whether a request comes from the local network: by
 	// default netguard.OnLocalNetwork, which needs the guard's middleware
 	// in front of the server.
@@ -50,6 +54,8 @@ type Options struct {
 type Server struct {
 	keys      *Keyring
 	q         *db.Queries
+	settings  *settings.Store
+	placement atomic.Pointer[Placement]
 	version   string
 	log       *slog.Logger
 	local     func(*http.Request) bool
@@ -64,13 +70,25 @@ type Server struct {
 }
 
 // NewServer makes the server's side. It answers the worker routes only
-// behind Front, while the server has a key.
-func NewServer(o Options) *Server {
-	s := &Server{keys: o.Keys, q: o.Queries, version: o.Version, log: o.Log, local: o.Local, lostAfter: cmp.Or(o.LostAfter, lostAfter),
+// behind Front, while the server has a key. It reads the admin's
+// Placement once, here.
+func NewServer(ctx context.Context, o Options) (*Server, error) {
+	s := &Server{keys: o.Keys, q: o.Queries, settings: o.Settings, version: o.Version, log: o.Log, local: o.Local, lostAfter: cmp.Or(o.LostAfter, lostAfter),
 		mux: http.NewServeMux(), now: time.Now, workers: map[string]*worker{}, jobs: map[string]*job{}}
 	if s.log == nil {
 		s.log = slog.New(slog.DiscardHandler)
 	}
+	how := WorkersFirst
+	if s.settings != nil {
+		v, err := s.settings.Get(ctx, settings.KeyWorkersPlacement, string(WorkersFirst))
+		if err != nil {
+			return nil, err
+		}
+		if p := Placement(v); p.Valid() == nil {
+			how = p
+		}
+	}
+	s.placement.Store(&how)
 	if s.local == nil {
 		s.local = func(r *http.Request) bool { return netguard.OnLocalNetwork(r.Context()) }
 	}
@@ -84,7 +102,7 @@ func NewServer(o Options) *Server {
 	s.mux.HandleFunc("PUT "+Prefix+"/jobs/{id}/files/{name}", s.putFile)
 	s.mux.HandleFunc("POST "+Prefix+"/jobs/{id}/progress", s.progress)
 	s.mux.HandleFunc("POST "+Prefix+"/jobs/{id}/done", s.done)
-	return s
+	return s, nil
 }
 
 // Front sends requests under Prefix to workers while the server has a
@@ -119,24 +137,79 @@ func (s *Server) Close() {
 	}
 }
 
-// Place holds a place for a play on the worker that takes plays with the
-// most free places, and nil, this server, when none has one.
-func (s *Server) Place(context.Context) (*playback.Placement, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var best *worker
-	for _, wk := range s.workers {
-		if !wk.takesPlaysLocked() {
-			continue
-		}
-		if best == nil || wk.free() > best.free() || (wk.free() == best.free() && wk.name < best.name) {
-			best = wk
-		}
-	}
-	if best == nil {
+// Place holds a place for a play where the admin's Placement puts it: on
+// this server (nil) or on a worker that takes plays. Among workers, one
+// whose kind gives the device more of what it asked for (Play.Rank) comes
+// first, then the one with the most of its limit free. With workers only
+// and no worker to take the play, it is refused as a full server refuses
+// one (playback.ErrTooManySessions). Without a key, or with no worker
+// joined while workers may not be the only ones, it answers at once.
+func (s *Server) Place(_ context.Context, play playback.Play) (*playback.Placement, error) {
+	how := s.Placement()
+	if !s.keys.Any() {
 		return nil, nil
 	}
-	return s.holdLocked(best), nil
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.workers) == 0 && how != WorkersOnly {
+		return nil, nil
+	}
+	if how == ServerFirst && play.From == nil && play.Here != nil && play.Here() {
+		return nil, nil
+	}
+	if wk := s.bestLocked(play); wk != nil {
+		return s.holdLocked(wk), nil
+	}
+	if how == WorkersOnly {
+		return nil, fmt.Errorf("%w: no worker can take the play", playback.ErrTooManySessions)
+	}
+	return nil, nil
+}
+
+// bestLocked is the worker that takes play best, nil when none can. Each
+// kind of worker is ranked once.
+func (s *Server) bestLocked(play playback.Play) *worker {
+	ranks := map[playback.Kind]int{}
+	rank := func(wk *worker) int {
+		if play.Rank == nil {
+			return 0
+		}
+		k := wk.caps.Kind()
+		r, ok := ranks[k]
+		if !ok {
+			r = play.Rank(wk.caps)
+			ranks[k] = r
+		}
+		return r
+	}
+	var best *worker
+	bestRank := 0
+	for _, wk := range s.workers {
+		if wk == play.From || !wk.takesPlaysLocked() {
+			continue
+		}
+		r := rank(wk)
+		if r < 0 {
+			continue
+		}
+		if best == nil || r > bestRank || (r == bestRank && freerThan(wk, best)) {
+			best, bestRank = wk, r
+		}
+	}
+	return best
+}
+
+// freerThan reports whether a has more of its limit free than b, or as
+// much and more places free, or as many and comes first by name.
+func freerThan(a, b *worker) bool {
+	x, y := a.free()*b.limit, b.free()*a.limit // a.free/a.limit against b's
+	switch {
+	case x != y:
+		return x > y
+	case a.free() != b.free():
+		return a.free() > b.free()
+	}
+	return a.name < b.name
 }
 
 // holdLocked holds a place on wk for a play.
@@ -164,7 +237,7 @@ type worker struct {
 	caps     playback.Capabilities
 	ownMax   int
 	limit    int
-	settings settings
+	settings workerSettings
 	// draining is set once it said it is stopping, testing while it tests
 	// what it converts with again.
 	draining, testing bool

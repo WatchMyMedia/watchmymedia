@@ -25,6 +25,7 @@ import (
 	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/probe"
+	"watchmymedia/server/internal/settings"
 )
 
 const testKey = "correct-horse-battery-staple"
@@ -129,7 +130,9 @@ func newServer(t *testing.T, ffmpeg string, caps playback.Capabilities) *pool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.srv = NewServer(Options{Keys: keys, Queries: p.q, Version: "test", Log: testLog})
+	if p.srv, err = NewServer(context.Background(), Options{Keys: keys, Queries: p.q, Settings: settings.New(p.q), Version: "test", Log: testLog}); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(p.srv.Close)
 	p.m.SetPlacer(p.srv)
 	held := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -225,7 +228,8 @@ var convertTo = playback.Profile{Name: "test", Containers: []string{"mp4"}, Vide
 // place once Start has returned.
 func placedSpec(t *testing.T, m *playback.Manager, path string, info *probe.MediaInfo, req playback.Request) (spec playback.Spec, release func()) {
 	t.Helper()
-	place, err := m.PlaceConversion(context.Background())
+	rank := func(c playback.Capabilities) int { return playback.Fidelity(playback.Decide(info, filepath.Ext(path), req, nil, c)) }
+	place, err := m.PlaceConversion(context.Background(), rank)
 	if err != nil {
 		t.Fatal(err)
 	}

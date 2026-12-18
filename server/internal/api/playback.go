@@ -354,10 +354,23 @@ func startFilePlayback(ctx context.Context, deps Deps, in *PlaybackInput) (*Play
 	d, selectedRequest := decideTracks(ctx, deps, row, info, in.Body, sidecars, caps, preferences)
 	// A play that converts its video may go to another machine converting
 	// for this server, decided again for what that machine converts with.
-	// The session takes the place; one it doesn't take is given back.
+	// The session takes the place; one it doesn't take is given back. Of
+	// the machines that may take it, one that gives the device more of
+	// what it asked for comes first: each kind is decided once, here.
 	if placesConversion(deps, d, originalRequest, info) {
-		place, err := deps.Playback.PlaceConversion(ctx)
-		if err != nil {
+		rank := func(c playback.Capabilities) int {
+			there := playback.Decide(info, filepath.Ext(row.Path), selectedRequest, sidecars, c)
+			if !placesConversion(deps, there, originalRequest, info) {
+				return -1
+			}
+			return playback.Fidelity(there)
+		}
+		place, err := deps.Playback.PlaceConversion(ctx, rank)
+		switch {
+		case errors.Is(err, playback.ErrTooManySessions):
+			// Only other machines convert, and none can take it now.
+			return nil, startError(err)
+		case err != nil:
 			deps.Log.Warn("could not place a play on another machine; converting here", "file", row.ID, "err", err)
 		}
 		if place != nil {

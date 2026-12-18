@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -22,11 +23,19 @@ import (
 type attic struct {
 	asked, released atomic.Int32
 	jobs            chan playback.Job
+	// refuse has it take no play, answering err: nil for this server.
+	refuse bool
+	err    error
 }
 
-func (a *attic) Place(context.Context) (*playback.Placement, error) {
+func (a *attic) Place(_ context.Context, play playback.Play) (*playback.Placement, error) {
 	a.asked.Add(1)
-	return playback.NewPlacement(a, playback.Capabilities{Encoder: "h264_videotoolbox", HWAccel: "videotoolbox"}, func() { a.released.Add(1) }), nil
+	caps := playback.Capabilities{Encoder: "h264_videotoolbox", HWAccel: "videotoolbox"}
+	if a.refuse || play.Rank(caps) < 0 {
+		a.released.Add(1)
+		return nil, a.err
+	}
+	return playback.NewPlacement(a, caps, func() { a.released.Add(1) }), nil
 }
 
 func (a *attic) Name() string { return "attic" }
@@ -90,6 +99,34 @@ func TestPlaybackPlacesConversions(t *testing.T) {
 	}
 	if len(a.jobs) != 0 {
 		t.Error("another run went to the attic")
+	}
+}
+
+// With only other machines converting, a play none of them can take is
+// refused as busy, as on a full server.
+func TestPlaybackRefusedWithNoWorkerFree(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "clip.mkv")
+	if err := os.WriteFile(path, make([]byte, 4096), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := probe.Encode(&probe.MediaInfo{Container: "matroska", DurationMs: 60_000, Size: 4096,
+		Video: []probe.VideoStream{{Index: 0, Codec: "mpeg4", Width: 640, Height: 360, FrameRate: 24, PixelFormat: "yuv420p"}},
+		Audio: []probe.AudioStream{{Index: 1, Codec: "aac", Channels: 2, SampleRate: 48000}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &attic{jobs: make(chan playback.Job, 4), refuse: true, err: fmt.Errorf("%w: no worker can take the play", playback.ErrTooManySessions)}
+	pm := playback.NewManager("ffmpeg", t.TempDir(), playback.Capabilities{Encoder: "libx264"}, time.Minute, 2, slog.New(slog.DiscardHandler))
+	t.Cleanup(pm.StopAll)
+	pm.SetPlacer(a)
+	srv := newTestServerWith(t, func(d *Deps) { d.Playback = pm })
+	url := adaptiveLibraryFile(t, srv, path, string(encoded))
+	r := doJSON(t, srv.client, "POST", url, `{"playlist":"vod","profile":{"containers":["mp4"],"videoCodecs":["h264"],"audioCodecs":["aac"]}}`, nil)
+	if r.StatusCode != http.StatusServiceUnavailable || r.Header.Get("Retry-After") == "" {
+		t.Fatalf("refused: %d %q %s", r.StatusCode, r.Header.Get("Retry-After"), r.Body)
+	}
+	if len(pm.Sessions()) != 0 {
+		t.Error("a session started")
 	}
 }
 

@@ -637,6 +637,14 @@ server whose workers never joined starts no goroutine or timer
 (`TestNewServerStartsNothing`). Revoking a key forgets at once the workers
 joined with it. A worker's first SIGTERM drains it (`Client.Drain`): it
 tells the server, finishes its runs and leaves; a second stops it at once.
+Which machine takes a play is the admin's `workers.Placement` (workers
+first, this server first, workers only), read from settings once at start
+and kept in memory. Among the workers that may take a play, the API ranks
+each kind of worker once (`playback.Capabilities.Kind`, `Play.Rank`,
+`playback.Fidelity`): one that gives the device more of what it asked for
+comes first, then the one with the most of its limit free. With workers
+only and none free, the play is refused with 503 and `Retry-After`, as a
+full server refuses one.
 
 **Embedded subtitles.** A player waits for a VOD subtitle segment before it
 loads more video (Media3 loads no further than one segment past the
