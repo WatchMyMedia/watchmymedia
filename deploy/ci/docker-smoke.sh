@@ -70,6 +70,13 @@ echo "$out" | grep -qx '0077' && pass "UMASK applied" || fail "umask: $out"
 out="$(run -e PUID=0 "$image" id -u)"
 [ "$out" = "0" ] && pass "PUID=0 stays root" || fail "PUID=0: $out"
 
+# The program's own commands run by name alone, as a Kubernetes manifest's
+# args give them; other commands run as they are.
+out="$(run "$image" version 2>&1)"
+case "$out" in v* | dev* | development*) pass "version runs the program: $out" ;; *) fail "version: $out" ;; esac
+out="$(run -e PUID=1234 -e PGID=1234 -e WATCHMYMEDIA_WORKER_DIR=/work "$image" sh -c 'stat -c %u /work; echo worker')"
+[ "$out" = "$(printf '1234\nworker')" ] && pass "a worker's folder is the user's, and sh runs as it is" || fail "worker folder: $out"
+
 # --- the server -----------------------------------------------------------
 name="wmm-smoke-$$"
 docker run -d --name "$name" -e PUID=1234 -e PGID=1234 "$image" >/dev/null
@@ -96,6 +103,32 @@ esac
 # docker exec runs as the image's default user (root); the server is PID 1.
 uid="$(docker exec "$name" awk '/^Uid:/{print $2}' /proc/1/status)"
 [ "$uid" = "1234" ] && pass "server process runs as PUID" || fail "server process uid: $uid"
+
+# --- a worker ---------------------------------------------------------------
+# The same image started with args ["worker"] joins the server above over
+# a network of its own, and its health check passes once it has joined.
+docker rm -f "$name" >/dev/null 2>&1 || true
+net="wmm-smoke-net-$$"
+worker="wmm-smoke-worker-$$"
+key="wmm-smoke-workers-key-$$"
+docker network create "$net" >/dev/null
+trap 'docker rm -f "$name" "$worker" >/dev/null 2>&1 || true; docker network rm "$net" >/dev/null 2>&1 || true' EXIT
+docker run -d --name "$name" --network "$net" -e PUID=1234 -e PGID=1234 -e WATCHMYMEDIA_WORKERS_KEY="$key" "$image" >/dev/null
+docker run -d --name "$worker" --network "$net" -e PUID=1234 -e PGID=1234 -e WATCHMYMEDIA_WORKER_DIR=/work \
+  -e WATCHMYMEDIA_WORKER_SERVER="http://$name:27587" -e WATCHMYMEDIA_WORKER_KEY="$key" "$image" worker >/dev/null
+status=""
+i=0
+while [ $i -lt 60 ]; do
+  status="$(docker inspect --format '{{.State.Health.Status}}' "$worker")"
+  [ "$status" = "healthy" ] && break
+  if [ "$(docker inspect --format '{{.State.Running}}' "$worker")" != "true" ]; then break; fi
+  sleep 2; i=$((i + 1))
+done
+if [ "$status" = "healthy" ]; then pass "worker joined and healthy"; else fail "worker not healthy ($status)"; docker logs "$worker" 2>&1 | tail -20; fi
+uid="$(docker exec "$worker" awk '/^Uid:/{print $2}' /proc/1/status)"
+[ "$uid" = "1234" ] && pass "worker process runs as PUID" || fail "worker process uid: $uid"
+docker logs "$name" 2>&1 | grep -q 'worker joined' && pass "the server logged the worker joining" || fail "no join in the server's log"
+docker logs "$name" "$worker" 2>&1 | grep -q "$key" && fail "the workers key is in a log" || pass "the workers key is in no log"
 
 if [ "$failures" -ne 0 ]; then echo "$failures check(s) failed" >&2; exit 1; fi
 echo "all checks passed"

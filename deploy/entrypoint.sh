@@ -5,12 +5,24 @@
 # asked for. PUID=0 runs it as root as it is.
 set -eu
 
+# The program's own commands may be given without its name, as a
+# Kubernetes manifest's args: ["worker"] gives them: they run as
+# watchmymedia <command>. Any other command runs as it is. The list is
+# the commands in server/cmd/server/main.go (deploy/ci/entrypoint_test.py
+# checks).
+case "${1:-}" in
+  serve | worker | worker-key | backup | openapi | probe-transcoder | gpu-adapters | folders | version)
+    set -- watchmymedia "$@"
+    ;;
+esac
+
 PUID="${PUID:-1000}"
 PGID="${PGID:-1000}"
 UMASK="${UMASK:-022}"
 
 umask "$UMASK"
-mkdir -p "$WATCHMYMEDIA_DATA_DIR" "$WATCHMYMEDIA_TRANSCODE_DIR"
+# A worker's folder, when one is set, is made and owned as the server's are.
+mkdir -p "$WATCHMYMEDIA_DATA_DIR" "$WATCHMYMEDIA_TRANSCODE_DIR" ${WATCHMYMEDIA_WORKER_DIR:+"$WATCHMYMEDIA_WORKER_DIR"}
 
 if [ "$PUID" = "0" ]; then
   exec "$@"
@@ -29,7 +41,7 @@ USER_NAME="$(getent passwd "$PUID" | cut -d: -f1)"
 # A changed host user must be able to write the existing database, artwork
 # and segments too. Avoid walking a settled library's config/cache tree on
 # every normal restart; its root records the last applied owner.
-for directory in "$WATCHMYMEDIA_DATA_DIR" "$WATCHMYMEDIA_TRANSCODE_DIR"; do
+for directory in "$WATCHMYMEDIA_DATA_DIR" "$WATCHMYMEDIA_TRANSCODE_DIR" ${WATCHMYMEDIA_WORKER_DIR:+"$WATCHMYMEDIA_WORKER_DIR"}; do
   if [ "$(stat -c '%u:%g' "$directory")" != "$PUID:$PGID" ]; then
     chown -hR "$USER_NAME:$GROUP_NAME" "$directory"
   fi
