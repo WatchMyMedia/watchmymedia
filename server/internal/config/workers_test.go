@@ -84,6 +84,8 @@ func TestLoadWorker(t *testing.T) {
 		"a negative limit":     {"WATCHMYMEDIA_WORKER_MAX", "-1"},
 		"health off loopback":  {"WATCHMYMEDIA_WORKER_HEALTH", "0.0.0.0:27587"},
 		"a long name":          {"WATCHMYMEDIA_WORKER_NAME", strings.Repeat("n", MaxWorkerName+1)},
+		"a name with a slash":  {"WATCHMYMEDIA_WORKER_NAME", "rack/node-a"},
+		"the name add":         {"WATCHMYMEDIA_WORKER_NAME", "Add"},
 		"an unknown backend":   {"WATCHMYMEDIA_TRANSCODE_HWACCEL", "warp"},
 		"a path without a map": {"WATCHMYMEDIA_WORKER_PATHS", "/mnt/media"},
 		"a relative path":      {"WATCHMYMEDIA_WORKER_PATHS", "media=/media"},
