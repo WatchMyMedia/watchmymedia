@@ -655,7 +655,15 @@ each kind of worker once (`playback.Capabilities.Kind`, `Play.Rank`,
 `playback.Fidelity`): one that gives the device more of what it asked for
 comes first, then the one with the most of its limit free. With workers
 only and none free, the play is refused with 503 and `Retry-After`, as a
-full server refuses one.
+full server refuses one. A worker reads a run's library file itself where
+it has it, at the server's path or under `WATCHMYMEDIA_WORKER_PATHS`
+(`internal/workers/direct.go`): before the first such read from a library
+folder it proves it has the same file (the SHA-256 of a nonce and three
+random 4 KB ranges, checked against this server's file), the verdict holds
+for the folder while the worker stays joined, and a copy of another size
+has the folder checked again; otherwise it reads through the server. The
+offer is made as the orders are sent, never under a session's lock, and
+the libraries' folders it names are read at most once a minute.
 
 **Embedded subtitles.** A player waits for a VOD subtitle segment before it
 loads more video (Media3 loads no further than one segment past the

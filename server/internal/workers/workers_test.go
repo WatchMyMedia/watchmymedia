@@ -113,10 +113,10 @@ type pool struct {
 	http *httptest.Server
 	// holdPuts, while set, keeps the worker's files from arriving: the run
 	// goes on as far as the server can tell. held counts the files held,
-	// dones the runs the worker said had ended, and sources the requests
-	// for a run's library file.
-	holdPuts             atomic.Bool
-	held, dones, sources atomic.Int32
+	// dones the runs the worker said had ended, sources the requests for a
+	// run's library file, and proofs the worker's proofs that it has one.
+	holdPuts                     atomic.Bool
+	held, dones, sources, proofs atomic.Int32
 }
 
 // newServer starts a server that places its plays on the workers that
@@ -150,6 +150,8 @@ func newServer(t *testing.T, ffmpeg string, caps playback.Capabilities) *pool {
 			p.dones.Add(1)
 		case strings.HasSuffix(r.URL.Path, "/source"):
 			p.sources.Add(1)
+		case strings.HasSuffix(r.URL.Path, "/direct"):
+			p.proofs.Add(1)
 		}
 		p.srv.ServeHTTP(w, r)
 	})
@@ -169,7 +171,10 @@ func (p *pool) join(t *testing.T, ffmpeg string, caps playback.Capabilities, edi
 // run is join, and stops the worker at once when kill is called.
 func (p *pool) run(t *testing.T, ffmpeg string, caps playback.Capabilities, edit func(*ClientConfig)) (c *Client, kill func()) {
 	t.Helper()
-	cfg := ClientConfig{Server: p.http.URL, Key: testKey, Name: "attic", Version: "test", Dir: t.TempDir(), FFmpeg: ffmpeg, Caps: caps, Max: 2, Log: testLog}
+	// A worker in a test has the server's files at their paths: it reads
+	// them through the server unless the test lets it read them itself.
+	cfg := ClientConfig{Server: p.http.URL, Key: testKey, Name: "attic", Version: "test", Dir: t.TempDir(), FFmpeg: ffmpeg, Caps: caps, Max: 2,
+		ThroughServer: true, Log: testLog}
 	if edit != nil {
 		edit(&cfg)
 	}

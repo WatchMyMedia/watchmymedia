@@ -31,6 +31,7 @@ import (
 //	POST /api/worker/leave                   the worker stopped
 //	POST /api/worker/capabilities            what it converts with, tested again
 //	GET  /api/worker/jobs/{id}/source        the run's library file, with Range
+//	POST /api/worker/jobs/{id}/direct        its proof that it has the run's library file itself, or why it reads it through the server
 //	GET  /api/worker/jobs/{id}/sidecar       the subtitle file it burns in
 //	PUT  /api/worker/jobs/{id}/files/{name}  one of the run's files, whole
 //	POST /api/worker/jobs/{id}/progress      ffmpeg's -progress lines
@@ -106,6 +107,9 @@ type startOrder struct {
 	Token string `json:"token"`
 	// Run is playback.MarshalJob's.
 	Run json.RawMessage `json:"run"`
+	// Direct offers the run's library file to read where the worker has
+	// it, nil when it reads the file through the server.
+	Direct *directOrder `json:"direct,omitempty"`
 }
 
 type doneReport struct {

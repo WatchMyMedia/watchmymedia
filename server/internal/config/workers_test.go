@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -38,15 +39,18 @@ func TestLoadWorker(t *testing.T) {
 	t.Setenv("WATCHMYMEDIA_WORKER_NAME", " Attic PC ")
 	t.Setenv("WATCHMYMEDIA_WORKER_DIR", filepath.Join(dir, "work"))
 	t.Setenv("WATCHMYMEDIA_WORKER_MAX", "3")
+	t.Setenv("WATCHMYMEDIA_WORKER_PATHS", " /mnt/media=/media , D:\\Films=/films,")
 	t.Setenv("WATCHMYMEDIA_TRANSCODE_HWACCEL", "software")
 	w, err := LoadWorker()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if w.Server != "http://192.168.1.10:27587" || w.Key != "correct-horse-battery-staple" || w.Name != "Attic PC" || w.Dir != filepath.Join(dir, "work") ||
-		w.Max != 3 || w.Health != DefaultWorkerHealth || w.HWAccel != "software" || w.FFmpeg == "" {
+		w.Max != 3 || w.Health != DefaultWorkerHealth || w.HWAccel != "software" || w.FFmpeg == "" ||
+		!slices.Equal(w.Paths, []PathMap{{"/mnt/media", "/media"}, {`D:\Films`, "/films"}}) {
 		t.Errorf("worker %+v", w)
 	}
+	t.Setenv("WATCHMYMEDIA_WORKER_PATHS", "")
 
 	t.Setenv("WATCHMYMEDIA_WORKER_HEALTH", "off")
 	t.Setenv("WATCHMYMEDIA_WORKER_NAME", "")
@@ -63,6 +67,8 @@ func TestLoadWorker(t *testing.T) {
 		"health off loopback":  {"WATCHMYMEDIA_WORKER_HEALTH", "0.0.0.0:27587"},
 		"a long name":          {"WATCHMYMEDIA_WORKER_NAME", strings.Repeat("n", MaxWorkerName+1)},
 		"an unknown backend":   {"WATCHMYMEDIA_TRANSCODE_HWACCEL", "warp"},
+		"a path without a map": {"WATCHMYMEDIA_WORKER_PATHS", "/mnt/media"},
+		"a relative path":      {"WATCHMYMEDIA_WORKER_PATHS", "media=/media"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(env[0], env[1])

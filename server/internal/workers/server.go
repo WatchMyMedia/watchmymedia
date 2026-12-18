@@ -45,6 +45,10 @@ type Options struct {
 	// LostAfter is how long a worker may go without asking for orders
 	// before it is taken as gone (lostAfter when 0).
 	LostAfter time.Duration
+	// Folders are the libraries' folders, which a worker proves it has
+	// before reading their files itself; nil takes each file's own folder.
+	// It is read at most once a minute, while workers start runs.
+	Folders func(context.Context) ([]string, error)
 }
 
 // Server is the server's side of its workers: the workers that joined,
@@ -63,6 +67,12 @@ type Server struct {
 	mux       *http.ServeMux
 	now       func() time.Time
 	wrong     wrongKeys
+	folders   func(context.Context) ([]string, error)
+
+	// roots are the libraries' folders, read at rootsAt.
+	rootsMu sync.Mutex
+	roots   []string
+	rootsAt time.Time
 
 	mu      sync.Mutex
 	workers map[string]*worker // by connection token
@@ -74,7 +84,7 @@ type Server struct {
 // Placement once, here.
 func NewServer(ctx context.Context, o Options) (*Server, error) {
 	s := &Server{keys: o.Keys, q: o.Queries, settings: o.Settings, version: o.Version, log: o.Log, local: o.Local, lostAfter: cmp.Or(o.LostAfter, lostAfter),
-		mux: http.NewServeMux(), now: time.Now, workers: map[string]*worker{}, jobs: map[string]*job{}}
+		folders: o.Folders, mux: http.NewServeMux(), now: time.Now, workers: map[string]*worker{}, jobs: map[string]*job{}}
 	if s.log == nil {
 		s.log = slog.New(slog.DiscardHandler)
 	}
@@ -99,6 +109,7 @@ func NewServer(ctx context.Context, o Options) (*Server, error) {
 	s.mux.HandleFunc("POST "+Prefix+"/capabilities", s.tested)
 	s.mux.HandleFunc("GET "+Prefix+"/jobs/{id}/source", func(w http.ResponseWriter, r *http.Request) { s.input(w, r, false) })
 	s.mux.HandleFunc("GET "+Prefix+"/jobs/{id}/sidecar", func(w http.ResponseWriter, r *http.Request) { s.input(w, r, true) })
+	s.mux.HandleFunc("POST "+Prefix+"/jobs/{id}/direct", s.direct)
 	s.mux.HandleFunc("PUT "+Prefix+"/jobs/{id}/files/{name}", s.putFile)
 	s.mux.HandleFunc("POST "+Prefix+"/jobs/{id}/progress", s.progress)
 	s.mux.HandleFunc("POST "+Prefix+"/jobs/{id}/done", s.done)
@@ -249,6 +260,9 @@ type worker struct {
 	lost              *time.Timer
 	gone              chan struct{}
 	dropped           bool
+	// reads are how it reads each library folder's files, by folder, as
+	// this connection found.
+	reads map[string]FolderRead
 }
 
 func (wk *worker) Name() string { return wk.name }
@@ -374,7 +388,8 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 	}
 	set := settingsOf(rec)
 	wk := &worker{s: s, token: newToken(), name: name, key: keyID, version: req.Version, caps: caps, ownMax: req.Max,
-		limit: limitFor(caps, req.Max, set.maxPlays), settings: set, seen: now, wake: make(chan struct{}), gone: make(chan struct{})}
+		limit: limitFor(caps, req.Max, set.maxPlays), settings: set, seen: now, wake: make(chan struct{}), gone: make(chan struct{}),
+		reads: map[string]FolderRead{}}
 	s.mu.Lock()
 	for _, old := range s.workers {
 		if old.name == name {
@@ -462,6 +477,7 @@ func (s *Server) orders(w http.ResponseWriter, r *http.Request) {
 		wk.pending = orders{}
 		s.mu.Unlock()
 		if !o.empty() {
+			s.offerDirect(r.Context(), wk, &o)
 			if err := writeJSON(w, o); err != nil {
 				s.mu.Lock()
 				wk.queueLocked(o) // for its next request
@@ -582,7 +598,8 @@ type job struct {
 	finished        chan struct{} // closed by the worker's done report
 	once            sync.Once
 	report          doneReport
-	mu              sync.Mutex // the rest
+	mu              sync.Mutex   // the rest
+	direct          *directOrder // the library file it was offered to read itself
 	progress        io.Writer
 	closed          bool
 	requests        sync.WaitGroup // job requests in flight, which Wait waits for

@@ -77,7 +77,7 @@ func workerCommand() error {
 		return playback.DetectMachine(ctx, cfg.FFmpeg, cfg.HWAccel, cfg.HWDevice, cache, log)
 	}
 	c := workers.NewClient(workers.ClientConfig{Server: cfg.Server, Key: cfg.Key, Name: cfg.Name, Version: version, Dir: cfg.Dir,
-		FFmpeg: cfg.FFmpeg, Caps: caps, Max: cfg.Max, Retest: retest, Log: log})
+		FFmpeg: cfg.FFmpeg, Caps: caps, Max: cfg.Max, Paths: cfg.Paths, Retest: retest, Log: log})
 	client.Store(c)
 	if err := c.Run(ctx); ctx.Err() == nil {
 		return err

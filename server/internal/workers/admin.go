@@ -144,9 +144,12 @@ type WorkerInfo struct {
 	// MaxPlays is the admin's limit, nil for what its speed gives; Limit is
 	// how many plays it converts at once, Used how many places are held on
 	// it, and Runs how many runs it has now.
-	MaxPlays            *int
-	Limit, Used, Runs   int
-	Sessions            []string // the playback sessions with a run on it now
+	MaxPlays          *int
+	Limit, Used, Runs int
+	Sessions          []string // the playback sessions with a run on it now
+	// Folders are how it reads each library folder's files it was offered
+	// while joined: itself, or through the server and why.
+	Folders             []FolderRead
 	FirstSeen, LastSeen time.Time
 }
 
@@ -184,6 +187,7 @@ func (s *Server) Workers(ctx context.Context) ([]WorkerInfo, error) {
 			info.Limit, info.Used, info.Runs = wk.limit, wk.used, wk.runs
 			info.Sessions = sessions[wk]
 			slices.Sort(info.Sessions)
+			info.Folders = folderReads(wk)
 			info.SafeToStop = (wk.draining || wk.settings.paused) && wk.runs == 0
 			info.LastSeen = now
 		} else if caps, err := playback.UnmarshalCapabilities([]byte(r.Capabilities)); err == nil {

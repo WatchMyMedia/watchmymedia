@@ -70,7 +70,42 @@ type Worker struct {
 	FFmpeg   string
 	HWAccel  string
 	HWDevice *int
-	Log      LogConfig
+	// Paths are where the server's library folders are on the worker, when
+	// not at the same paths: the worker reads a play's file itself where it
+	// has it (WATCHMYMEDIA_WORKER_PATHS: server=worker pairs, comma
+	// separated, such as /mnt/media=/media).
+	Paths []PathMap
+	Log   LogConfig
+}
+
+// PathMap is a folder on the server (Server) and where the same folder is
+// on a worker (Worker).
+type PathMap struct {
+	Server, Worker string
+}
+
+// ParsePathMaps reads server=worker pairs, comma separated. Each path is
+// absolute, as the server and the worker see it.
+func ParsePathMaps(v string) ([]PathMap, error) {
+	var out []PathMap
+	for pair := range strings.SplitSeq(v, ",") {
+		if pair = strings.TrimSpace(pair); pair == "" {
+			continue
+		}
+		server, worker, ok := strings.Cut(pair, "=")
+		server, worker = strings.TrimSpace(server), strings.TrimSpace(worker)
+		if !ok || !absolute(server) || !absolute(worker) {
+			return nil, fmt.Errorf("%q is not a server=worker pair of absolute paths, such as /mnt/media=/media", pair)
+		}
+		out = append(out, PathMap{Server: server, Worker: worker})
+	}
+	return out, nil
+}
+
+// absolute reports whether p is an absolute path on any system: a server
+// and its workers may be on different ones.
+func absolute(p string) bool {
+	return strings.HasPrefix(p, "/") || strings.HasPrefix(p, `\\`) || (len(p) >= 3 && p[1] == ':' && (p[2] == '\\' || p[2] == '/'))
 }
 
 // DefaultWorkerHealth is where a worker answers health checks: the port a
@@ -105,6 +140,12 @@ func LoadWorker() (Worker, error) {
 			return Worker{}, fmt.Errorf("%sWORKER_MAX %q must be a number, 0 or more", EnvPrefix, v)
 		}
 		w.Max = n
+	}
+	if v := os.Getenv(EnvPrefix + "WORKER_PATHS"); v != "" {
+		var err error
+		if w.Paths, err = ParsePathMaps(v); err != nil {
+			return Worker{}, fmt.Errorf("%sWORKER_PATHS: %w", EnvPrefix, err)
+		}
 	}
 	if v, ok := os.LookupEnv(EnvPrefix + "WORKER_HEALTH"); ok {
 		w.Health = strings.TrimSpace(v)

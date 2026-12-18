@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"watchmymedia/server/internal/config"
 	"watchmymedia/server/internal/ffexec"
 	"watchmymedia/server/internal/playback"
 )
@@ -35,9 +36,14 @@ type ClientConfig struct {
 	// Max how many plays it converts at once (0: what its speed gives).
 	Caps playback.Capabilities
 	Max  int
-	// Blocks are how runs read their library files (a few MB at a time
-	// when zero).
+	// Blocks are how runs read their library files through the server (a
+	// few MB at a time when zero).
 	Blocks Blocks
+	// Paths map the server's folders to where the worker has them; a file
+	// under none is looked for at the server's own path. ThroughServer
+	// reads every file through the server, even one the worker has.
+	Paths         []config.PathMap
+	ThroughServer bool
 	// Retest tests what the worker converts with again, when the server
 	// asks; nil sends Caps again.
 	Retest func(context.Context) playback.Capabilities
@@ -440,19 +446,23 @@ func (c *Client) convert(ctx context.Context, o startOrder) (string, error) {
 	defer progress.close()
 	defer cancel() // first, so that a report on its way stops
 	sourceExt, sidecarExt := job.Inputs()
-	src, err := openSource(ctx, c.http, c.jobURL(o, "source"), o.Token, sourceExt, c.cfg.Blocks)
-	if err != nil {
-		return "", err
-	}
-	defer func() {
-		src.Close()
-		if c.onSource != nil {
-			c.onSource(src)
+	files := playback.Files{Source: c.readDirect(ctx, o), Out: dir}
+	if files.Source == "" {
+		src, err := openSource(ctx, c.http, c.jobURL(o, "source"), o.Token, sourceExt, c.cfg.Blocks)
+		if err != nil {
+			return "", err
 		}
-	}()
+		defer func() {
+			src.Close()
+			if c.onSource != nil {
+				c.onSource(src)
+			}
+		}()
+		files.Source = src.URL
+	}
 	// ffmpeg reads the picture subtitles and text subtitles in the file
-	// from the same source.
-	files := playback.Files{Source: src.URL, PictureSubtitles: src.URL, TextSubtitles: src.URL, Out: dir}
+	// from the same place.
+	files.PictureSubtitles, files.TextSubtitles = files.Source, files.Source
 	if sidecarExt != "" {
 		files.Sidecar = filepath.Join(dir, "sidecar"+sidecarExt)
 		if err := c.download(ctx, o, "sidecar", files.Sidecar); err != nil {
@@ -500,40 +510,42 @@ func (c *Client) jobURL(o startOrder, route string) string {
 	return c.cfg.Server + Prefix + "/jobs/" + o.Job + "/" + route
 }
 
-// send sends size bytes of body to one of a run's routes.
-func (c *Client) send(ctx context.Context, o startOrder, method, route string, body io.Reader, size int64) error {
+// call sends size bytes of body to one of a run's routes, and returns a
+// reply of 2xx; the caller closes its body.
+func (c *Client) call(ctx context.Context, o startOrder, method, route string, body io.Reader, size int64) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, c.jobURL(o, route), body)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.ContentLength = size
 	req.Header.Set("Authorization", "Bearer "+o.Token)
 	res, err := c.http.Do(req)
 	if err != nil {
+		return nil, err
+	}
+	if res.StatusCode/100 != 2 {
+		defer func() { _ = res.Body.Close() }()
+		return nil, fmt.Errorf("the run's %s: %w", route, replyError(res))
+	}
+	return res, nil
+}
+
+// send sends size bytes of body to one of a run's routes.
+func (c *Client) send(ctx context.Context, o startOrder, method, route string, body io.Reader, size int64) error {
+	res, err := c.call(ctx, o, method, route, body, size)
+	if err != nil {
 		return err
 	}
-	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode/100 != 2 {
-		return replyError(res)
-	}
-	return nil
+	return res.Body.Close()
 }
 
 // download copies one of a run's inputs to path.
 func (c *Client) download(ctx context.Context, o startOrder, route, path string) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.jobURL(o, route), nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+o.Token)
-	res, err := c.http.Do(req)
+	res, err := c.call(ctx, o, http.MethodGet, route, http.NoBody, 0)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("the run's %s: %w", route, replyError(res))
-	}
 	f, err := os.Create(path)
 	if err != nil {
 		return err
