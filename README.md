@@ -163,6 +163,7 @@ reference in [docs/](docs/README.md) has every setting and detail:
 [The library and the web app](docs/library.md) ·
 [Apps, casting and downloads](docs/apps.md) ·
 [Playback and transcoding](docs/playback.md) ·
+[Transcoding workers](docs/workers.md) ·
 [Accessibility](docs/accessibility.md) ·
 [Live TV and recording](docs/live-tv.md) ·
 [Plex, Radarr, Sonarr and Seerr](docs/integrations.md) ·

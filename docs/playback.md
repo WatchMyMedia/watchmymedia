@@ -18,6 +18,11 @@ QSV, then AMF on Windows, and NVENC, QSV, VAAPI, then Rockchip's MPP on Linux.
 to a `watchmymedia-sessions` folder under `transcode.dir` and removed when a session goes
 idle; at startup the server clears that folder and leaves the rest of `transcode.dir` alone.
 
+Other machines on the network can convert the video of library plays for the server, with
+their own GPUs: see [Transcoding workers](workers.md). The server still makes every decision
+on this page; a play it places on a worker is decided for what that worker converts with,
+and the worker runs the ffmpeg.
+
 ## Audio
 
 Audio the device can't play is converted to what keeps the most of it:
@@ -202,7 +207,9 @@ processor is timed converting 1080p once nothing is playing, after detection: on
 conversion for every 40 frames a second, from 1 to 8; until then, and where nothing could be measured, it
 is 8. The processor's test runs again when ffmpeg, the number of processors or the
 container's CPU limit changes. It is an estimate from one pipeline's speed: a number set
-in `config.yaml` (or `WATCHMYMEDIA_TRANSCODE_MAX_SESSIONS`) replaces it.
+in `config.yaml` (or `WATCHMYMEDIA_TRANSCODE_MAX_SESSIONS`) replaces it. A play converted on
+a [transcoding worker](workers.md) counts against that worker's own limit, set from its own
+test by the same rules, not this one.
 
 For repeatable Windows machine results, use the [local hardware evidence collector](../windows/README.md#collect-hardware-test-evidence).
 It records packaged binary hashes, driver and platform metadata, native indices and

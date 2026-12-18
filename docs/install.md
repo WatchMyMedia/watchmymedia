@@ -35,6 +35,10 @@ Settings › Transcoding shows which encoder was found; `docker exec watchmymedi
 lists what the VA-API driver can do. Docker Desktop on macOS cannot reach the GPU: use the
 Mac app there.
 
+The same image runs a [transcoding worker](workers.md), another machine that converts plays
+for the server, when given the command `worker`; [deploy/workers](../deploy/workers/) has its
+Docker, Compose and Kubernetes files.
+
 ## Unraid
 
 The template in [deploy/unraid](../deploy/unraid/README.md) runs the same image with
@@ -125,6 +129,11 @@ sudo dnf install ./watchmymedia.rpm
   have them. All of this is read from the packages: nothing has run on a GPU on Linux yet.
   Without a driver that works, the server transcodes in software, and Settings › Transcoding
   shows which encoder it found.
+- **A transcoding worker.** The packages also install `watchmymedia-worker`, a service that
+  converts plays for a server on another machine. It is off until you put the server's
+  address and a workers key in `/etc/watchmymedia/worker.env` and run
+  `sudo systemctl enable --now watchmymedia-worker`
+  ([Transcoding workers](workers.md#the-linux-package)).
 
 ## Mac app
 
@@ -227,7 +236,9 @@ with `WATCHMYMEDIA_INSTALL` (`macos-app`, `windows-app`, `docker`, `deb`, `rpm`)
 else is a server binary someone runs. A pre-release
 server is offered pre-releases too, and a development build is never offered an update.
 Nothing is checked in the background; `updates.enabled: false`
-(`WATCHMYMEDIA_UPDATES_ENABLED=false`) hides the button.
+(`WATCHMYMEDIA_UPDATES_ENABLED=false`) hides the button. A server with
+[transcoding workers](workers.md#updating) needs them on its exact version: update them with
+it.
 
 A release whose changelog says it changes the server's database, as 2.0.0 does, can't be
 undone by installing the older version alone: an older server can't use the changed database.
