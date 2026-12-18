@@ -5,6 +5,111 @@ What each release changes, newest first, written for the people who run WatchMyM
 workflow puts the section on the GitHub release. A pre-release such as
 `v0.4.0-rc.1` uses the section of the release it leads to.
 
+## 3.2.3
+
+Other machines on your network can now convert plays for the server. A mini PC with Intel
+graphics, a box with an NVIDIA card or a Mac runs the same program as `watchmymedia worker`,
+joins the server with a key, and converts the video of the library plays the server would
+otherwise convert itself. Settings › Transcoding adds workers and looks after them, and Activity
+says which machine converts each play. Plex sync no longer skips an item forever once Plex
+refreshes its details, background jobs on a busy server no longer record an episode as having no
+intro or credits, and backups leave out the intro and credits fingerprint cache that made up most
+of their size. This release changes only the server, with the web app it serves, so only the
+server was built: the apps stay at 3.2.2, and the Cast receiver has no changes. Nothing in it has
+run on a worker's GPU or a Kubernetes cluster yet; "What was tested", at the end, says what has
+run where.
+
+- This release changes the server's database. Back up before updating: Settings › Backups ›
+  Back up now, or `watchmymedia backup`. Going back to 3.2.2 afterwards needs that backup.
+- The server is at API level 47, which adds the admin's routes for workers. The apps don't use
+  them, so they work the same with any 3.2 server.
+
+**Transcoding workers**
+
+- A worker needs no library, no database and no open port: it connects to the server, and
+  nothing connects to it. When it starts it tests what its FFmpeg can convert with and how fast,
+  as the server does, and the server sends it plays to convert. It sends each piece back as it
+  finishes, and people and apps still connect only to the server.
+- **Adding one.** Settings › Transcoding › Add a worker asks how it will be started (Kubernetes
+  with the GPU vendor's device plugin, Kubernetes with `/dev/dri`, Docker, Docker Compose or the
+  Linux package), its GPU, and the address workers use to reach the server. The server makes a
+  key, shows it once, and writes the file or command that starts the worker with the key in it;
+  the flow then lists each worker as it joins, with its checks. Making or revoking a key asks for
+  the password again away from home. To keep the setup in configuration instead,
+  `watchmymedia worker-key` prints a key to give the server as `WATCHMYMEDIA_WORKERS_KEY` and the
+  workers as theirs.
+- **Which machine takes a play.** Workers first (once a worker is ready), This server first, or
+  Workers only, which turns a play away as busy when no worker can take it. Among workers, one
+  that can give the device what it asked for comes first. A worker takes plays only while it
+  runs the server's exact version, and one with no GPU it can use takes none until you allow it
+  to convert on its processor. Workers join from the local network only.
+- **Reading the files.** A worker reads each file through the server, with nothing to mount, or
+  by itself where it has the same library folders (`WATCHMYMEDIA_WORKER_PATHS` maps folders that
+  sit elsewhere). Before reading a folder itself, it proves to the server that its files match.
+  Burning in subtitles stored inside a file sends the worker only that subtitle track.
+- **Looking after them.** Each worker has a page: what it is converting, Take new plays, how many
+  plays it converts at once, how it reads each folder, and Remove for one that has stopped. A
+  worker told to stop, or with Take new plays off, finishes what it converts; its page says when
+  it is safe to stop. When a worker stops or is lost, each of its plays carries on on another
+  machine of the same kind; with none, the play ends and starts again where it was. Revoking a
+  key cuts off every worker that joined with it at once.
+- **What stays on the server.** Plays sent as they are or repackaged, plays where only the sound
+  is converted, Live TV, recordings still being written, downloads, adaptive HLS, seek thumbnails
+  and intro and credits detection.
+- The Docker image starts a worker when given the command `worker`, and the Debian, Ubuntu and
+  Fedora packages include a `watchmymedia-worker` service, off until you turn it on, with its own
+  settings in `/etc/watchmymedia/worker.env`. Start-up files for each kind are in the
+  repository's `deploy/workers/`, and the
+  [workers guide](https://github.com/WatchMyMedia/watchmymedia/blob/main/docs/workers.md) covers
+  setup, troubleshooting and every setting.
+- A server without a workers key starts nothing for workers and answers none of their requests.
+
+**Fixes**
+
+- **Plex sync skipping items forever.** A scheduled sync compared each watched item with details
+  Plex refreshes from time to time: its TMDB, TVDB and IMDb IDs, and how an episode's show is
+  numbered. Once Plex refreshed any of them, the item was skipped as "changed in Plex" on every
+  run, with a warning each time; on one server the count grew from 52 to 109 in two weeks. The
+  server now also records the item's own Plex ID and takes an item whose ID is the same. Items
+  recorded before are taken once with their ID now, and the warning comes only when the number of
+  skipped items changes.
+- **Intros and credits on a busy server.** Where another program converts at normal priority,
+  such as Tdarr re-encoding downloads, the background jobs' FFmpeg gets almost no processor time.
+  An intro and credits check stopped at its five-minute limit was recorded as finding nothing, so
+  the episode kept no markers until its file changed. Now a check that barely ran records nothing
+  and tries again 30 minutes later, and a file that can't be opened just then puts its season off
+  to a later run.
+- **Seek thumbnails for files that moved.** A file deleted or replaced while it waited its turn
+  was recorded as failed with a warning. It is now skipped, and the scan that notices the change
+  brings it back if it still needs thumbnails.
+- **Requests the app cut short** are logged at debug level, not as errors.
+- **Backups** leave out the intro and credits fingerprint cache: on one server 2.1 GB of a 2.2 GB
+  database, so the seven backups kept took 13 GB. The copy is compacted, and the live database is
+  untouched. A restored server keeps every intro and credits found, and makes a season's
+  fingerprints again only when it next needs them, as when an episode is added.
+
+**Versions**
+
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app and the
+  Windows app are 3.2.3. The Mac and Windows apps of 3.2.2 offer the update under Check for
+  updates.
+- The Android app (phone, tablet and Android TV), the iPhone and iPad app, the Apple TV app and
+  the Samsung and LG TV app stay at 3.2.2. The Cast receiver has no changes.
+- What was tested. Workers ran on this release's tests in the same process as a server, with real
+  FFmpeg converting on the processor: plays converted end to end, sought, paused and stopped on
+  a worker; a worker killed mid-play with its play carrying on on a second; a play moved to a
+  machine of another kind ending cleanly and starting again; revoking a key, stopping, pausing,
+  the version and GPU rules, and reading folders directly and falling back. The Docker image ran
+  a server and a worker container that joined it, and the Linux packages' worker service was
+  installed, turned on, updated and removed on Debian 13 and Fedora 44, with the packages
+  installed on Debian 12 and 13, Ubuntu 24.04 and 26.04 and Fedora 44 and 45. The web's pages
+  ran in a browser, at desktop and phone width, against a server with real workers on a Mac. A
+  server without a workers key was measured to do nothing new: 7 nanoseconds more a request.
+  The fixes ran against stand-ins: a fake Plex, an FFmpeg that sleeps in place of a starved one,
+  and test databases. Not tried yet: a worker converting on a GPU, a Kubernetes cluster, two
+  separate machines on a real network, network mounts, a real Plex server, and a real busy
+  server's intro and credits checks; no beta of this release ran.
+
 ## 3.2.2
 
 Long text in a panel can now be read to its end in every app. An answer to a question about a
