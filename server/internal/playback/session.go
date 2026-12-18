@@ -1165,13 +1165,20 @@ func (m *Manager) capsFor(spec Spec) Capabilities {
 }
 
 func (m *Manager) encoderFor(spec Spec) string {
+	return encoderOf(spec, m.capsFor(spec))
+}
+
+// encoderOf is the encoder a spec's video is made with on a machine with
+// caps: copy, the one the spec names (a session that fell back to software
+// names libx264), or the machine's own.
+func encoderOf(spec Spec, caps Capabilities) string {
 	if spec.Video.Copy {
 		return "copy"
 	}
 	if spec.Video.Encoder != "" {
 		return spec.Video.Encoder
 	}
-	return m.capsFor(spec).Encoder
+	return caps.Encoder
 }
 
 // keepsHDR reports whether the transcode carries HDR through: 10-bit HEVC
@@ -1180,13 +1187,48 @@ func keepsHDR(spec Spec) bool {
 	return spec.Video.Codec == "hevc" && spec.Video.HDR != "" && !spec.Video.ToneMap
 }
 
-// args builds the ffmpeg command line for a session.
+// Files are the paths a run's ffmpeg opens: the files it reads and the
+// folder it writes into. On this server they are the library file's own
+// path and the session's folder (localFiles); a machine that reads the
+// file some other way, or writes somewhere else first, passes its own.
+type Files struct {
+	// Source is the media file the video and sound are read from.
+	Source string
+	// PictureSubtitles is the file an overlay reads a picture subtitle track
+	// from a second time, from before the run's start (Spec.BurnInImage).
+	PictureSubtitles string
+	// TextSubtitles is the file a text subtitle track burned in is read
+	// from, track Spec.BurnInSub of it (Spec.BurnIn).
+	TextSubtitles string
+	// Sidecar is the subtitle file beside the media that is burned in
+	// (Spec.BurnInFile).
+	Sidecar string
+	// Out is the folder the run's playlist and pieces are written to, and
+	// the working directory its init segment lands in.
+	Out string
+}
+
+// localFiles are the paths a spec's ffmpeg opens on this server, writing
+// into dir.
+func localFiles(spec Spec, dir string) Files {
+	return Files{Source: spec.Path, PictureSubtitles: spec.Path, TextSubtitles: spec.Path, Sidecar: spec.BurnInFile, Out: dir}
+}
+
+// args builds the ffmpeg command line for a session on this server.
 func (m *Manager) args(spec Spec, dir string) []string {
 	caps := m.capsFor(spec)
+	return ffmpegArgs(caps, encoderOf(spec, caps), spec, localFiles(spec, dir))
+}
+
+// ffmpegArgs builds the ffmpeg command line for a spec on a machine with
+// caps, made with encoder enc, opening the files f names. It reads nothing
+// of the Manager, so a machine other than this server builds a run's
+// command line with its own capabilities and paths; only the GPU device
+// arguments look at the machine it runs on (pipelineOn, EncoderDeviceArgs).
+func ffmpegArgs(caps Capabilities, enc string, spec Spec, f Files) []string {
 	a := ffexec.FFmpegArgs("-y", "-progress", "pipe:1", "-stats_period", "2")
 	// The encoder, not caps.HWAccel, decides the path: a session that fell
 	// back to software must not touch the GPU.
-	enc := m.encoderFor(spec)
 	hw := hwaccelOf(enc)
 	if hw != caps.HWAccel {
 		caps.Device = nil
@@ -1236,7 +1278,7 @@ func (m *Manager) args(spec Spec, dir string) []string {
 			a = append(a, "-ss", ffexec.Seconds(lookback))
 		}
 	} else {
-		a = append(a, "-i", spec.Path)
+		a = append(a, "-i", f.Source)
 	}
 
 	// An image subtitle's cue is one packet where it starts, which a seek to
@@ -1270,7 +1312,7 @@ func (m *Manager) args(spec Spec, dir string) []string {
 		default:
 			a = append(a, "-ss", ffexec.Seconds(from))
 		}
-		a = append(a, "-i", spec.Path)
+		a = append(a, "-i", f.PictureSubtitles)
 		subInput = 1
 	}
 
@@ -1351,10 +1393,10 @@ func (m *Manager) args(spec Spec, dir string) []string {
 			filters = append(filters, "fps="+strconv.FormatFloat(spec.VOD.FrameRate, 'g', -1, 64)+":start_time="+ffexec.Seconds(spec.StartMs))
 		}
 		if burnText {
-			filters = append(filters, fmt.Sprintf("subtitles=%s:si=%d", escapeFilterPath(spec.Path), spec.BurnInSub))
+			filters = append(filters, fmt.Sprintf("subtitles=%s:si=%d", escapeFilterPath(f.TextSubtitles), spec.BurnInSub))
 		}
 		if burnFile {
-			filters = append(filters, fmt.Sprintf("subtitles=%s", escapeFilterPath(spec.BurnInFile)))
+			filters = append(filters, fmt.Sprintf("subtitles=%s", escapeFilterPath(f.Sidecar)))
 		}
 		upload := ""
 		if !gpu || burnText || burnFile || burnImage {
@@ -1442,10 +1484,10 @@ func (m *Manager) args(spec Spec, dir string) []string {
 			"-hls_list_size", "0",
 			"-hls_segment_type", "fmp4",
 			"-hls_fmp4_init_filename", run+"-init.mp4",
-			"-hls_segment_filename", filepath.Join(dir, run+"-%05d.m4s"),
+			"-hls_segment_filename", filepath.Join(f.Out, run+"-%05d.m4s"),
 			"-hls_flags", "independent_segments+temp_file",
 			"-start_number", "0",
-			filepath.Join(dir, run+".m3u8"),
+			filepath.Join(f.Out, run+".m3u8"),
 		)
 	}
 	switch {
@@ -1461,10 +1503,10 @@ func (m *Manager) args(spec Spec, dir string) []string {
 		"-hls_list_size", "0",
 		"-hls_segment_type", "fmp4",
 		"-hls_fmp4_init_filename", "init.mp4",
-		"-hls_segment_filename", filepath.Join(dir, "seg%05d.m4s"),
+		"-hls_segment_filename", filepath.Join(f.Out, "seg%05d.m4s"),
 		"-hls_flags", eventHLSFlags(spec),
 		"-start_number", "0",
-		filepath.Join(dir, PlaylistName),
+		filepath.Join(f.Out, PlaylistName),
 	)
 	return a
 }
