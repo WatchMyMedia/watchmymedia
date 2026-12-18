@@ -98,6 +98,7 @@ func newTestLib(t *testing.T) *testLib {
 	fake := &fakeSheets{fail: map[string]error{}, layout: smallLayout}
 	g.makeSheet = fake.make
 	g.free = func(string) (uint64, error) { return 100 << 30, nil }
+	g.exists = func(string) bool { return true }
 	return &testLib{t: t, conn: conn, q: q, lib: lib.ID, g: g, fake: fake}
 }
 
@@ -351,6 +352,62 @@ func TestFailures(t *testing.T) {
 	}
 	if _, ok := l2.row(f.ID); ok {
 		t.Error("recorded a file ffmpeg never ran on")
+	}
+}
+
+// A file that went missing or changed after its page was read is skipped
+// when its turn comes, and one not on disk when ffmpeg fails on it was gone
+// rather than broken: neither is recorded as failed, and the others go on.
+func TestGoneFilesAreSkipped(t *testing.T) {
+	t.Parallel()
+	l := newTestLib(t)
+	ctx := t.Context()
+	gone := l.add("gone.mp4", 90_000, time.Now())
+	changed := l.add("changed.mkv", 90_000, time.Now().Add(-time.Minute))
+	vanished := l.add("vanished.mkv", 90_000, time.Now().Add(-2*time.Minute))
+	good := l.add("good.mkv", 90_000, time.Now().Add(-time.Hour))
+	// The scan marks one missing and sees another rewritten while the run
+	// waits for its first sheet, as a transcoder replacing files does.
+	var once sync.Once
+	l.g.busy = func() bool {
+		once.Do(func() {
+			if _, err := l.conn.ExecContext(ctx, `UPDATE media_files SET status = 'missing' WHERE id = ?`, gone.ID); err != nil {
+				t.Error(err)
+			}
+			if _, err := l.conn.ExecContext(ctx, `UPDATE media_files SET size = 2000 WHERE id = ?`, changed.ID); err != nil {
+				t.Error(err)
+			}
+		})
+		return false
+	}
+	// The third is deleted before the scan has noticed.
+	l.fake.fail["vanished.mkv:0"] = errors.New("ffmpeg: Error opening input: No such file or directory")
+	l.g.exists = func(path string) bool { return filepath.Base(path) != "vanished.mkv" }
+	if err := l.g.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []db.MediaFile{gone, changed, vanished} {
+		if r, ok := l.row(f.ID); ok {
+			t.Errorf("%s recorded: %+v", f.Path, r)
+		}
+		if _, err := os.Stat(tmpDir(l.g.dir, f.ID, Version(f.Size, f.Mtime, ToneSDR))); !os.IsNotExist(err) {
+			t.Errorf("%s: sheets left behind (%v)", f.Path, err)
+		}
+	}
+	for _, m := range l.fake.list() {
+		if !strings.HasPrefix(m, "good.mkv:") {
+			t.Errorf("made %s", m)
+		}
+	}
+	if r, _ := l.row(good.ID); r.Status != "done" {
+		t.Errorf("the file after the gone ones: %+v", r)
+	}
+	// The changed file is still present and comes back for its new version.
+	if err := l.g.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := l.row(changed.ID); r.Status != "done" || r.FileSize != 2000 {
+		t.Errorf("changed file on the next run: %+v", r)
 	}
 }
 
