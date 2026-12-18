@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -189,17 +190,41 @@ type Deps struct {
 	automaticSubtitles *automaticSubtitlePlays
 }
 
+// statusClientClosedRequest is nginx's 499: the client went away before the
+// answer, so nobody reads it. The request log shows it in place of a 500.
+const statusClientClosedRequest = 499
+
+// clientGone reports whether a request failed because its client went away:
+// its context ended (an app closing a page or moving on cancels what it had
+// asked), or the client stopped partway through sending its body, which
+// huma reports as "cannot read request body".
+func clientGone(ctx context.Context, msg string, errs []error) bool {
+	if ctx != nil && ctx.Err() != nil {
+		return true
+	}
+	return msg == "cannot read request body" && errors.Is(errors.Join(errs...), io.ErrUnexpectedEOF)
+}
+
 func init() {
 	// A handler error that is not a status (a database or file error)
 	// becomes a bare 500: its text, which can name files, queries and
 	// addresses, goes to the log rather than to whoever made the request.
+	// One whose client went away is no fault of the server's: it is logged
+	// at debug level and answered 499.
 	huma.NewErrorWithContext = func(ctx huma.Context, status int, msg string, errs ...error) huma.StatusError {
 		if status >= http.StatusInternalServerError && len(errs) > 0 {
 			path, reqID := "", ""
+			var reqCtx context.Context
 			if ctx != nil {
-				path, reqID = ctx.URL().Path, middleware.GetReqID(ctx.Context())
+				reqCtx = ctx.Context()
+				path, reqID = ctx.URL().Path, middleware.GetReqID(reqCtx)
 			}
-			slog.Error("request failed", "path", path, "err", errors.Join(errs...), "req_id", reqID)
+			if clientGone(reqCtx, msg, errs) {
+				slog.Debug("request ended by its client", "path", path, "err", errors.Join(errs...), "req_id", reqID)
+				status, msg = statusClientClosedRequest, "client closed request"
+			} else {
+				slog.Error("request failed", "path", path, "err", errors.Join(errs...), "req_id", reqID)
+			}
 			errs = nil
 		}
 		// A request that carried an AI key is refused without the values

@@ -2,6 +2,7 @@ package segments
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"path/filepath"
 	"sync/atomic"
@@ -70,6 +71,50 @@ func TestDetectorRunsAgainAfterChangesDuringARun(t *testing.T) {
 		if n := runs.Load(); n != 2 {
 			t.Errorf("runs = %d", n)
 		}
+	})
+}
+
+// A run that stopped because the machine was busy is followed by another
+// Busy later, and library changes meanwhile do not bring it sooner.
+func TestDetectorWaitsAfterABusyRun(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		bus := events.NewBus()
+		d := NewDetector(nil, nil, bus, Decoder{}, slog.New(slog.DiscardHandler))
+		d.Delay, d.Every, d.Busy = time.Minute, 6*time.Hour, 30*time.Minute
+		var runs atomic.Int32
+		d.runOnce = func(context.Context) error {
+			if runs.Add(1) == 1 {
+				return fmt.Errorf("decode audio: %w", ErrBusy)
+			}
+			return nil
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			d.Run(ctx)
+			close(done)
+		}()
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if n := runs.Load(); n != 1 {
+			t.Fatalf("runs after Delay = %d", n)
+		}
+		for range 5 {
+			bus.Publish(events.Event{Type: "library.changed"})
+			synctest.Wait()
+			time.Sleep(5 * time.Minute)
+			synctest.Wait()
+		}
+		if n := runs.Load(); n != 1 {
+			t.Fatalf("ran %d times within Busy of a busy run", n)
+		}
+		time.Sleep(6 * time.Minute)
+		synctest.Wait()
+		if n := runs.Load(); n != 2 {
+			t.Errorf("runs Busy after a busy run = %d, want 2", n)
+		}
+		cancel()
+		<-done
 	})
 }
 

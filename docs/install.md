@@ -186,7 +186,10 @@ A backup is a `.tar.gz` of the database (libraries, matches, accounts, watch his
 the config file the server loaded, saved as `config.yaml` wherever it is kept
 (`<data_dir>/config.yaml`, or the file `WATCHMYMEDIA_CONFIG` names); artwork and subtitle
 caches are rebuilt on demand, and seek thumbnails are
-made again. Backups run nightly
+made again. So are the audio fingerprints that find intros and credits, most of a large TV
+library's database (about 2 GB for 30,000 episodes): a backup leaves them out but keeps the
+intros and credits found, and an episode's fingerprint is made again only when its season
+needs it, as when an episode is added. Backups run nightly
 into `<data_dir>/backups` (keep count in Settings), can be made on demand from Settings
 or downloaded, and from the command line:
 
