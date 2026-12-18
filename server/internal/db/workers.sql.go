@@ -21,7 +21,7 @@ type CreateWorkerKeyParams struct {
 }
 
 // Workers, the machines converting this server's plays, and the keys they
-// join with (00066_workers.sql).
+// join with (00067_workers.sql).
 func (q *Queries) CreateWorkerKey(ctx context.Context, arg CreateWorkerKeyParams) (WorkerKey, error) {
 	row := q.db.QueryRowContext(ctx, createWorkerKey, arg.Name, arg.Hash)
 	var i WorkerKey

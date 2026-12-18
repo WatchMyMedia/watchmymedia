@@ -75,11 +75,21 @@ UPDATE plex_sync_runs SET
  unavailable=unavailable+CASE WHEN sqlc.arg(outcome)='unavailable' THEN 1 ELSE 0 END
  WHERE id=sqlc.arg(id);
 
--- name: GetPlexSourceFingerprint :one
-SELECT fingerprint FROM plex_source_items WHERE machine_identifier=? AND source_epoch=? AND user_id=? AND section_id=? AND remote_key=?;
+-- name: GetPlexSourceItem :one
+SELECT fingerprint,guid FROM plex_source_items WHERE machine_identifier=? AND source_epoch=? AND user_id=? AND section_id=? AND remote_key=?;
 
--- name: InsertPlexSourceFingerprint :exec
-INSERT INTO plex_source_items(machine_identifier,source_epoch,user_id,section_id,remote_key,fingerprint) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING;
+-- name: PutPlexSourceItem :exec
+-- Records an item's identity, or takes Plex's new details for one whose
+-- own ID is unchanged (the caller checks).
+INSERT INTO plex_source_items(machine_identifier,source_epoch,user_id,section_id,remote_key,fingerprint,guid) VALUES(?,?,?,?,?,?,?)
+ON CONFLICT(machine_identifier,source_epoch,user_id,section_id,remote_key) DO UPDATE SET fingerprint=excluded.fingerprint,guid=excluded.guid;
+
+-- name: SetPlexSourceGUID :exec
+-- Fills in the Plex ID of an item recorded before IDs were kept, only while
+-- its identity, which covers the ID, is still the one recorded.
+UPDATE plex_source_items SET guid=sqlc.arg(guid)
+WHERE machine_identifier=sqlc.arg(machine_identifier) AND source_epoch=sqlc.arg(source_epoch) AND user_id=sqlc.arg(user_id)
+ AND section_id=sqlc.arg(section_id) AND remote_key=sqlc.arg(remote_key) AND fingerprint=sqlc.arg(fingerprint) AND guid='';
 
 -- name: ListPlexExclusions :many
 SELECT * FROM plex_exclusions WHERE connection_id=? ORDER BY user_id,item_type,item_id;
@@ -230,7 +240,7 @@ WHERE id=sqlc.arg(id) AND generation=sqlc.arg(generation);
 
 -- name: ListPlexSourceFingerprints :many
 -- One person's known source items in one Plex section, by the primary key.
-SELECT remote_key,fingerprint FROM plex_source_items
+SELECT remote_key,fingerprint,guid FROM plex_source_items
 WHERE machine_identifier=? AND source_epoch=? AND user_id=? AND section_id=?;
 
 -- name: AddPlexRunCounts :execrows

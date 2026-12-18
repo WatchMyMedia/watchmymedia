@@ -64,9 +64,20 @@ func (e *env) scheduledRun(c PlexConnection) PlexRun {
 	return runs[0]
 }
 
+// withGUID gives a fake Plex item its own Plex ID, as Plex's agents do.
+func withGUID(item, guid string) string {
+	return strings.Replace(item, `"type":`, `"guid":`+strconv.Quote(guid)+`,"type":`, 1)
+}
+
+// loadFilm is load film i as Plex lists it: tmdb is its TMDB ID, imdb its
+// IMDb ID or none, and guid its own Plex ID.
+func loadFilm(i int, tmdb, imdb, guid string) string {
+	return withGUID(plextest.MovieJSON(strconv.Itoa(3000000+i), fmt.Sprintf("Fictional load film %d", i), tmdb, imdb, 1), guid)
+}
+
 // loadLibrary gives the movies library and the owner's Plex section n
-// matched, watched movies, plus one unmatched one, and connects with sync
-// on after a first, manual import.
+// matched, watched movies, plus one unmatched one, each with its own Plex
+// ID, and connects with sync on after a first, manual import.
 func loadLibrary(t *testing.T, n int) (*env, PlexConnection, []string) {
 	t.Helper()
 	e := newEnv(t)
@@ -77,14 +88,14 @@ func loadLibrary(t *testing.T, n int) (*env, PlexConnection, []string) {
 			if _, err := q.UpsertMovie(t.Context(), db.UpsertMovieParams{LibraryID: e.movies, TmdbID: tmdb, Title: fmt.Sprintf("Fictional load film %d", i), Genres: "[]", Credits: "[]"}); err != nil {
 				return err
 			}
-			items[i] = plextest.MovieJSON(strconv.Itoa(3000000+i), fmt.Sprintf("Fictional load film %d", i), strconv.FormatInt(tmdb, 10), "", 1)
+			items[i] = loadFilm(i, strconv.FormatInt(tmdb, 10), "", fmt.Sprintf("plex://movie/fictional-%d", i))
 		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 	// Watched in Plex, not in this library yet.
-	items = append(items, plextest.MovieJSON("4000000", "Fictional missing film", "2999999", "", 1))
+	items = append(items, withGUID(plextest.MovieJSON("4000000", "Fictional missing film", "2999999", "", 1), "plex://movie/fictional-missing"))
 	e.f.SetItems("owner", "1", items...)
 	c := e.connect()
 	c = e.link(c, []PlexUserLink{{PlexUserID: 701, UserID: e.admin}}, []PlexLibraryLink{{SectionID: 1, LibraryID: e.movies}})
@@ -214,40 +225,174 @@ func TestScheduledSyncNoChangeCost(t *testing.T) {
 	}
 }
 
-// Plex refreshing one film's metadata (here, finding its IMDb ID) changes
-// that item's identity. The item is skipped and counted unavailable; every
+// unmarkLoadFilm clears the local watched mark of load film i, so a sync
+// has it to write.
+func (e *env) unmarkLoadFilm(i int) int64 {
+	e.t.Helper()
+	ctx := e.t.Context()
+	id, err := e.q.MatchMovieByTMDB(ctx, db.MatchMovieByTMDBParams{LibraryID: e.movies, TmdbID: int64(2000000 + i)})
+	if err != nil || len(id) != 1 {
+		e.t.Fatal(id, err)
+	}
+	if _, err := e.conn.ExecContext(ctx, "DELETE FROM watch_state WHERE item_id=?; DELETE FROM watch_guards WHERE item_id=?", id[0], id[0]); err != nil {
+		e.t.Fatal(err)
+	}
+	return id[0]
+}
+
+// changedWarnings counts the warnings that items were skipped as changed.
+func (e *env) changedWarnings() int {
+	n := 0
+	for line := range strings.SplitSeq(e.logs.String(), "\n") {
+		if strings.Contains(line, "level=WARN") && strings.Contains(line, "changed in Plex") {
+			n++
+		}
+	}
+	return n
+}
+
+// An item whose own Plex ID changed (here, matched in Plex to another
+// title) is another item now. It is skipped and counted unavailable; every
 // other item still syncs and the connection is not paused.
 func TestOneItemChangedInPlexIsSkippedNotPausingTheConnection(t *testing.T) {
 	e, c, items := loadLibrary(t, 20)
 	ctx := t.Context()
-	items[5] = plextest.MovieJSON("3000005", "Fictional load film 5", "2000005", "tt2000005", 1)
+	items[5] = loadFilm(5, "2000005", "", "plex://movie/fictional-other")
 	e.f.SetItems("owner", "1", items...)
 	// And one item that does need marking, to show the rest went ahead.
-	id, err := e.q.MatchMovieByTMDB(ctx, db.MatchMovieByTMDBParams{LibraryID: e.movies, TmdbID: 2000007})
-	if err != nil || len(id) != 1 {
-		t.Fatal(id, err)
-	}
-	if _, err := e.conn.ExecContext(ctx, "DELETE FROM watch_state WHERE item_id=?; DELETE FROM watch_guards WHERE item_id=?", id[0], id[0]); err != nil {
-		t.Fatal(err)
-	}
+	id := e.unmarkLoadFilm(7)
 	r := e.scheduledRun(c)
 	if r.Status != "complete" || r.Counts.Unavailable != 1 || r.Counts.Marked != 1 || r.Counts.AlreadyWatched != 18 {
 		t.Fatalf("scheduled run %+v", r)
 	}
-	if e.watchRow(e.admin, id[0]) == nil {
+	if e.watchRow(e.admin, id) == nil {
 		t.Fatal("the rest of the library was not synced")
 	}
 	saved, err := e.q.GetPlexConnection(ctx, c.ID)
 	if err != nil || saved.SyncEnabled != 1 || saved.Problem != "" {
 		t.Fatalf("connection paused for one item: %+v %v", saved, err)
 	}
-	if !strings.Contains(e.logs.String(), "changed in Plex") {
-		t.Fatal("skipped item not reported")
+	if e.changedWarnings() != 1 {
+		t.Fatalf("skipped item not reported once:\n%s", e.logs)
 	}
-	// It stays skipped, and does not pause later runs either.
+	// It stays skipped, and does not pause later runs either, nor warn
+	// again while the number skipped stays the same.
 	r = e.scheduledRun(c)
 	if r.Status != "complete" || r.Counts.Unavailable != 1 || r.Counts.AlreadyWatched != 19 {
 		t.Fatalf("next scheduled run %+v", r)
+	}
+	if n := e.changedWarnings(); n != 1 {
+		t.Fatalf("%d warnings for the same skipped item", n)
+	}
+	// One more changes, and that is worth saying.
+	items[6] = loadFilm(6, "2000006", "", "plex://movie/fictional-another")
+	e.f.SetItems("owner", "1", items...)
+	if r = e.scheduledRun(c); r.Counts.Unavailable != 2 || e.changedWarnings() != 2 {
+		t.Fatalf("a second changed item: %+v, %d warnings", r, e.changedWarnings())
+	}
+}
+
+// Plex refreshing a film's details (here, finding its IMDb ID) changes its
+// identity but not its own Plex ID. It is the same film: the sync takes the
+// new details, marks it, warns of nothing, and is quiet about it after.
+func TestItemRefreshedInPlexSyncsWithItsNewDetails(t *testing.T) {
+	e, c, items := loadLibrary(t, 20)
+	items[5] = loadFilm(5, "2000005", "tt2000005", "plex://movie/fictional-5")
+	e.f.SetItems("owner", "1", items...)
+	id := e.unmarkLoadFilm(5)
+	r := e.scheduledRun(c)
+	if r.Status != "complete" || r.Counts.Unavailable != 0 || r.Counts.Marked != 1 || r.Counts.AlreadyWatched != 19 {
+		t.Fatalf("scheduled run %+v", r)
+	}
+	if e.watchRow(e.admin, id) == nil {
+		t.Fatal("the refreshed film was not marked")
+	}
+	if e.changedWarnings() != 0 || !strings.Contains(e.logs.String(), "details changed in Plex") {
+		t.Fatalf("refresh reported as a change:\n%s", e.logs)
+	}
+	// Its new details are recorded: the next run finds nothing changed.
+	e.logs.Reset()
+	if r = e.scheduledRun(c); r.Counts.AlreadyWatched != 20 || r.Counts.Unavailable != 0 {
+		t.Fatalf("next scheduled run %+v", r)
+	}
+	if strings.Contains(e.logs.String(), "changed in Plex") {
+		t.Fatalf("the refresh was not recorded:\n%s", e.logs)
+	}
+}
+
+// An import an admin starts reads every item, and writes a refreshed one
+// with its new details rather than stopping at it.
+func TestManualImportTakesARefreshedItem(t *testing.T) {
+	e, c, items := loadLibrary(t, 20)
+	items[5] = loadFilm(5, "2000005", "tt2000005", "plex://movie/fictional-5")
+	e.f.SetItems("owner", "1", items...)
+	id := e.unmarkLoadFilm(5)
+	r := e.tickRun(c, e.previewRun(c, true))
+	if r.Status != "complete" || r.Counts.Marked != 1 || r.Counts.Unavailable != 0 {
+		t.Fatalf("import %+v", r)
+	}
+	if e.watchRow(e.admin, id) == nil {
+		t.Fatal("the refreshed film was not marked")
+	}
+}
+
+// Items recorded before Plex IDs were kept have none to compare. Those Plex
+// refreshed since are taken once with Plex's ID now; the rest have the ID
+// filled in from an identity that proves it. A film that then changes its
+// Plex ID is skipped like any other.
+func TestItemsRecordedBeforePlexIDsWereKept(t *testing.T) {
+	e, c, items := loadLibrary(t, 20)
+	ctx := t.Context()
+	if _, err := e.conn.ExecContext(ctx, "UPDATE plex_source_items SET guid=''"); err != nil {
+		t.Fatal(err)
+	}
+	items[5] = loadFilm(5, "2000005", "tt2000005", "plex://movie/fictional-5")
+	e.f.SetItems("owner", "1", items...)
+	id := e.unmarkLoadFilm(5)
+	r := e.scheduledRun(c)
+	if r.Status != "complete" || r.Counts.Unavailable != 0 || r.Counts.Marked != 1 {
+		t.Fatalf("scheduled run %+v", r)
+	}
+	if e.watchRow(e.admin, id) == nil {
+		t.Fatal("the refreshed film was not marked")
+	}
+	var missing int
+	if err := e.conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM plex_source_items WHERE guid=''").Scan(&missing); err != nil || missing != 0 {
+		t.Fatalf("%d items still without a Plex ID (%v)", missing, err)
+	}
+	items[6] = loadFilm(6, "2000006", "", "plex://movie/fictional-another")
+	e.f.SetItems("owner", "1", items...)
+	if r = e.scheduledRun(c); r.Counts.Unavailable != 1 {
+		t.Fatalf("a film with another Plex ID: %+v", r)
+	}
+}
+
+// With nothing recorded to compare, a run in which most items changed is
+// still taken for a rebuilt Plex server, even when Plex gives each an ID.
+func TestMostItemsChangedBeforePlexIDsWereKeptStillPauses(t *testing.T) {
+	e, c, items := loadLibrary(t, 20)
+	if _, err := e.conn.ExecContext(t.Context(), "UPDATE plex_source_items SET guid=''"); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 20 {
+		items[i] = loadFilm(i, strconv.Itoa(2000000+i), "tt"+strconv.Itoa(2000000+i), fmt.Sprintf("plex://movie/fictional-%d", i))
+	}
+	e.f.SetItems("owner", "1", items...)
+	if r := e.scheduledRun(c); r.Status != "failed" || r.Reason != "source_identity_changed" {
+		t.Fatalf("scheduled run %+v", r)
+	}
+}
+
+// Every film Plex refreshed at once, each keeping its own ID, is not a
+// rebuilt server: the run syncs them all.
+func TestManyItemsRefreshedInPlexDoNotPause(t *testing.T) {
+	e, c, items := loadLibrary(t, 20)
+	for i := range 20 {
+		items[i] = loadFilm(i, strconv.Itoa(2000000+i), "tt"+strconv.Itoa(2000000+i), fmt.Sprintf("plex://movie/fictional-%d", i))
+	}
+	e.f.SetItems("owner", "1", items...)
+	if r := e.scheduledRun(c); r.Status != "complete" || r.Counts.Unavailable != 0 || r.Counts.AlreadyWatched != 20 {
+		t.Fatalf("scheduled run %+v", r)
 	}
 }
 
@@ -256,7 +401,7 @@ func TestOneItemChangedInPlexIsSkippedNotPausingTheConnection(t *testing.T) {
 func TestMostItemsChangedInPlexStillPausesTheConnection(t *testing.T) {
 	e, c, items := loadLibrary(t, 20)
 	for i := range 20 {
-		items[i] = plextest.MovieJSON(strconv.Itoa(3000000+i), "Fictional other film", strconv.Itoa(2500000+i), "", 1)
+		items[i] = withGUID(plextest.MovieJSON(strconv.Itoa(3000000+i), "Fictional other film", strconv.Itoa(2500000+i), "", 1), fmt.Sprintf("plex://movie/fictional-other-%d", i))
 	}
 	e.f.SetItems("owner", "1", items...)
 	r := e.scheduledRun(c)

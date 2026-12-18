@@ -1145,8 +1145,8 @@ func TestMigrationTitleRatings(t *testing.T) {
 func TestMigrationWorkers(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	p, q := migrateTo(t, 65)
-	if _, err := p.UpTo(ctx, 66); err != nil {
+	p, q := migrateTo(t, 66)
+	if _, err := p.UpTo(ctx, 67); err != nil {
 		t.Fatal(err)
 	}
 	exec := func(query string, args ...any) error {
@@ -1171,7 +1171,7 @@ func TestMigrationWorkers(t *testing.T) {
 	if err := q.db.QueryRowContext(ctx, `SELECT created_at FROM worker_keys`).Scan(&created); err != nil || !strings.HasSuffix(created, "Z") {
 		t.Errorf("a key's creation: %q %v", created, err)
 	}
-	if _, err := p.DownTo(ctx, 65); err != nil {
+	if _, err := p.DownTo(ctx, 66); err != nil {
 		t.Fatal(err)
 	}
 	for _, table := range []string{"workers", "worker_keys"} {
@@ -1179,7 +1179,7 @@ func TestMigrationWorkers(t *testing.T) {
 			t.Errorf("%s left after going down", table)
 		}
 	}
-	if _, err := p.UpTo(ctx, 66); err != nil {
+	if _, err := p.UpTo(ctx, 67); err != nil {
 		t.Fatalf("up again: %v", err)
 	}
 }
