@@ -17,8 +17,8 @@ People and apps still connect only to the server, which sends them what the work
 What a worker converts, for now, is the video of library plays the server would otherwise
 convert itself. The rest stays on the server: plays sent as they are or repackaged, plays
 where only the sound is converted, Live TV, recordings still being written, downloads
-converted for a phone, adaptive HLS, seek thumbnails, and intro and credits detection. Plays that need no converting never go to a
-worker.
+converted for a phone, adaptive HLS, seek thumbnails, and intro and credits detection. Plays
+that need no converting never go to a worker.
 
 A worker reads each file through the server, with nothing to mount, or by itself where it
 has the same library folders ([The library folders](#the-library-folders)). It is given the
@@ -314,9 +314,10 @@ worker's page has what it is converting now, what it converts with, how it reads
 folder, and what you can set for it. What you set is kept by the worker's name, so a machine
 that joins under that name keeps it:
 
-- **Take new plays.** Turned off, the worker takes no new plays. Each play on it moves its
-  next part to another machine that can take it ([what the viewer sees](#stopping-a-worker)),
-  and stays where it is if none can.
+- **Take new plays.** Turned off, the worker takes no new plays. A play on it moves its next
+  part to a machine of the same kind, where the viewer sees nothing, and otherwise finishes
+  on this worker. Turn it off before shutting the machine down, and wait until its page says
+  it is safe to stop.
 - **Plays at once.** Automatic, from its speed test or `WATCHMYMEDIA_WORKER_MAX`, or a
   number from 1 to 64.
 - **Test again.** It tests what it converts with again, which takes about half a minute; it
@@ -341,7 +342,8 @@ that joins under that name keeps it:
 Stopping a worker (`docker stop`, deleting its pod, `systemctl stop`, or Ctrl+C) lets it
 finish first: it tells the server, which sends it nothing more, finishes the parts it is
 converting and leaves. A second stop stops it at once. The files give it 60 seconds. Its
-page says when it is safe to stop: paused or stopping with nothing left to convert.
+page says when it is safe to stop: paused with no plays left on it, or stopping with nothing
+left to convert.
 
 When a worker stops or is lost (the server notices within two seconds of its connection
 closing, or 15 seconds of silence), each play on it converts its next part on another
