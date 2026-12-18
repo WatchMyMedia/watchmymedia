@@ -40,11 +40,19 @@ export type Problem =
   | 'push-endpoint'
   /** 409: notifications are on in as many browsers as a person may have. */
   | 'push-limit'
+  /** 422: the address workers would reach this server at isn't on the local network. */
+  | 'worker-address'
+  /** 409: the worker is connected, so removing it would last only until it joins again. */
+  | 'worker-joined'
+  /** 409: the key is set in the server's configuration, which only the configuration changes. */
+  | 'worker-key-configured'
+  /** 409: the configuration sets which machine takes a play. */
+  | 'placement-configured'
 
 const KNOWN: ReadonlySet<string> = new Set<Problem>([
   'passkey-unknown', 'passkey-refused', 'passkey-ceremony-gone', 'passkeys-off', 'passkey-limit', 'passkey-taken', 'passkey-not-verified',
   'passkey-address', 'passkey-browser-only', 'sign-in-check-failed', 'sign-in-check-unavailable', 'sign-in-check-over-quota', 'confirm-password',
-  'limits-changed', 'push-endpoint', 'push-limit',
+  'limits-changed', 'push-endpoint', 'push-limit', 'worker-address', 'worker-joined', 'worker-key-configured', 'placement-configured',
 ])
 
 /** The problem a refusal names, or undefined for none, another error, or a type this page doesn't know. */

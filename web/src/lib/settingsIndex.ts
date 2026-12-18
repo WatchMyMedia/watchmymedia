@@ -120,6 +120,9 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
   { tab: 'transcoding', id: 'encoder', name: 'Encoder', words: ['GPU', 'hardware', 'NVENC', 'Quick Sync', 'VAAPI', 'VideoToolbox', 'AMF', 'Rockchip', 'MPP', 'RK3588'] },
   { tab: 'transcoding', id: 'seek-thumbnails', name: 'Make seek thumbnails', heading: 'Seek thumbnails', words: ['trickplay'] },
   { tab: 'transcoding', id: 'upload-limit', name: 'Remote upload limit', words: ['bandwidth'] },
+  { tab: 'transcoding', id: 'workers', name: 'Workers', heading: 'Where video is converted', words: ['Add a worker', 'transcoding worker', 'node', 'Kubernetes', 'cluster', 'distributed', 'remote transcoding'] },
+  { tab: 'transcoding', id: 'worker-placement', name: 'Which machine takes a play', words: ['Workers first', 'Workers only', 'placement'] },
+  { tab: 'transcoding', id: 'worker-keys', name: 'Worker keys', words: ['revoke', 'workers key', 'token'] },
 
   { tab: 'server-ai', id: 'server-ai-on', name: 'Turn AI features on or off', words: ['enable', 'disable', 'Anthropic', 'OpenAI', 'Google'] },
   { tab: 'server-ai', id: 'server-ai-key', name: 'The server’s key', words: ['API key', 'Anthropic', 'OpenAI', 'Google', 'model'], when: 'ai' },

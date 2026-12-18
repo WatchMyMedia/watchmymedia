@@ -1,0 +1,541 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { problemOf } from '../../../api/problems'
+import { librariesQuery } from '../../../api/queries'
+import { visibleConfirmationError } from '../../../api/withConfirm'
+import { makeWorkerKey, testWorker, updateWorker, WORKERS_KEY, workersHubLookingQuery, workersHubQuery, writeWorkerFile, type Worker, type WorkerFileRequest, type WorkersHub } from '../../../api/workers'
+import { LeaveCheck } from '../../../components/settings/Dialogs'
+import { FlowFrame } from '../../../components/settings/Flow'
+import { Button, Card, Choice, Field, fieldInput, HrefLink, LoadingRows, Message, Outcome, Pill, Spinner } from '../../../components/settings/Frame'
+import { errorText, useGo } from '../../../components/settings/hooks'
+import { DoneTick, Icon, OpensElsewhere } from '../../../components/Icon'
+import { useNow } from '../../../components/useNow'
+import { plural } from '../../../lib/format'
+import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
+import {
+  ADD_STEPS, addStep, checkDraft, chooseStart, draftChanged, fileRequest, GPU_CHOICES, gpuFault, gpuHint, joinedWords, listed, makeKeyRefusal, readyWords, sameRequest, sameResults,
+  START_CHOICES, startDraft, WORKERS_GUIDE, startWords, takesPlays, WAIT_BEFORE_REASONS_MS, waitedWords, waitingReasons, waitingWhy, workerChecks, workerPill,
+  type AddDraft, type Check, type DraftErrors, type HeldKey,
+} from '../../../lib/workers'
+import { useSettingsAccess } from '../shared'
+
+const hubHref = settingsHref('transcoding')
+const base = settingsHref('transcoding', 'workers', 'add')
+const href = (step: string) => settingsHref('transcoding', 'workers', 'add', step)
+const crumbs = settingsCrumbs('transcoding', { label: 'Add a worker' })
+const frame = (current: string) => ({ tab: 'transcoding' as const, crumbs, steps: ADD_STEPS, current, stepHref: href })
+
+/**
+ * Add a worker: where it runs (a draft until the key is made, which asks
+ * for the password away from home), the file with the key, the workers as
+ * they join, and what changed. The key lives in this page while the steps
+ * are open, so Back shows the file again and never makes or loses a key;
+ * after Exit it can't be shown again.
+ */
+export function AddWorkerFlow({ step }: { step?: string }) {
+  const { admin } = useSettingsAccess()
+  // Members, and admins the gate shuts out, get the frame's own words and no request.
+  if (!admin) return <FlowFrame {...frame('where')} title="Add a worker" />
+  return <AddWorkerSteps step={step} />
+}
+
+/** The library's folders on this server, each once. */
+function libraryFolders(items: readonly { path: string; folders?: readonly { path: string }[] }[] | undefined): string[] {
+  return [...new Set((items ?? []).flatMap((l) => (l.folders?.length ? l.folders.map((f) => f.path) : [l.path])))]
+}
+
+/** Marks the hub's reply out of date without asking again: the page that shows it next reads it. */
+function staleWorkers(qc: QueryClient) {
+  return qc.invalidateQueries({ queryKey: WORKERS_KEY, refetchType: 'none' })
+}
+
+/** A worker the server answered for, put in the hub's reply so its row changes at once. */
+function putWorker(qc: QueryClient, w: Worker) {
+  qc.setQueryData<WorkersHub>(workersHubQuery.queryKey, (hub) => hub && { ...hub, workers: hub.workers.map((x) => (x.name === w.name ? w : x)) })
+}
+
+export type Finished = { ready: string[]; waiting: Pick<Worker, 'name' | 'state'>[] }
+
+function AddWorkerSteps({ step }: { step?: string }) {
+  const go = useGo()
+  // What the Transcoding page already read: no new request when the flow is opened from there.
+  const hubQuery = useQuery({ ...workersHubQuery, staleTime: Infinity })
+  const libraries = useQuery({ ...librariesQuery, staleTime: Infinity })
+  const hub = hubQuery.data
+  const [first, setFirst] = useState<AddDraft | null>(null)
+  const [draft, setDraft] = useState<AddDraft | null>(null)
+  const [held, setHeld] = useState<HeldKey | null>(null)
+  const [lookingSince, setLookingSince] = useState<number | null>(null)
+  const [finished, setFinished] = useState<Finished | null>(null)
+  if (hub && !draft) {
+    const d = startDraft(hub)
+    setFirst(d)
+    setDraft(d)
+  }
+  const mine = held && hub ? hub.workers.filter((w) => w.keyId === held.info.id) : []
+  const ready = finished ? Math.max(1, finished.ready.length) : mine.filter(takesPlays).length
+  const current = addStep(step, !!held, ready)
+  useEffect(() => {
+    if (!hubQuery.isPending && current.key !== step) go(href(current.key), { replace: true })
+  }, [hubQuery.isPending, current.key, step, go])
+
+  if (hubQuery.isError) {
+    return (
+      <FlowFrame {...frame(current.key)} title="Add a worker" back={{ label: 'Back to Transcoding', href: hubHref }}>
+        <Message tone="err" title="Couldn’t read this server’s workers" actions={<Button small onClick={() => void hubQuery.refetch()}>Try again</Button>}>
+          {errorText(hubQuery.error, 'Nothing was made. Check your connection, then try again.')}
+        </Message>
+      </FlowFrame>
+    )
+  }
+  if (!hub || !draft || !first || current.key !== step) return <FlowFrame {...frame(current.key)} title="Add a worker"><LoadingRows rows={3} /></FlowFrame>
+  const folders = libraryFolders(libraries.data?.items)
+  switch (current.key) {
+    case 'start':
+      return <StartStep held={held!} hub={hub} draft={draft} onDraft={setDraft} onHeld={setHeld} folders={folders} />
+    case 'check':
+      return (
+        <CheckStep
+          held={held!}
+          since={lookingSince}
+          onLooking={setLookingSince}
+          onFinish={(f) => {
+            setFinished(f)
+            go(href('ready'))
+          }}
+        />
+      )
+    case 'ready':
+      return <ReadyStep held={held!} hub={hub} finished={finished ?? { ready: mine.filter(takesPlays).map((w) => w.name), waiting: mine.filter((w) => !takesPlays(w)) }} />
+  }
+  return <WhereStep hub={hub} draft={draft} first={first} folders={folders} held={held} onChange={(patch) => setDraft((d) => (d ? { ...d, ...patch } : d))} onDraft={setDraft} onHeld={setHeld} />
+}
+
+// ---------------------------------------------------------------- step 1
+
+export function WhereStep({ hub, draft: d, first, folders, held, onChange: change, onDraft, onHeld }: {
+  hub: WorkersHub
+  draft: AddDraft
+  first: AddDraft
+  folders: string[]
+  held: HeldKey | null
+  onChange: (patch: Partial<AddDraft>) => void
+  onDraft: (d: AddDraft) => void
+  onHeld: (h: HeldKey) => void
+}) {
+  const go = useGo()
+  const qc = useQueryClient()
+  const [errors, setErrors] = useState<DraftErrors>({})
+  const [refusal, setRefusal] = useState<string | null>(null)
+  // A field's problem goes once the field is changed.
+  const onChange = (patch: Partial<AddDraft>) => {
+    change(patch)
+    if ('server' in patch || 'name' in patch) setErrors((e) => ({ server: 'server' in patch ? undefined : e.server, name: 'name' in patch ? undefined : e.name }))
+  }
+  const refused = (error: unknown) => {
+    if (!visibleConfirmationError(error)) return
+    const r = makeKeyRefusal(problemOf(error), errorText(error))
+    if (r.field) setErrors({ [r.field]: r.text })
+    else setRefusal(r.text)
+  }
+  const make = useMutation({
+    mutationFn: (request: WorkerFileRequest) => makeWorkerKey({ ...request, name: d.name.trim() }),
+    onSuccess: async (made, request) => {
+      onHeld({ key: made.key, info: made.info, file: made.file, request })
+      await staleWorkers(qc)
+      go(href('start'))
+    },
+    onError: refused,
+  })
+  const rewrite = useMutation({
+    mutationFn: (request: WorkerFileRequest) => writeWorkerFile(held!.key, request),
+    onSuccess: (file, request) => {
+      onHeld({ ...held!, file, request })
+      go(href('start'))
+    },
+    onError: refused,
+  })
+  const submit = () => {
+    const found = checkDraft(d)
+    setErrors(found)
+    setRefusal(null)
+    if (found.server || found.name) return
+    const request = fileRequest(d, folders)
+    if (!held) make.mutate(request)
+    else if (sameRequest(request, held.request)) go(href('start'))
+    else rewrite.mutate(request)
+  }
+  const kube = d.start === 'kubernetes'
+  const busy = make.isPending || rewrite.isPending
+  return (
+    <FlowFrame
+      {...frame('where')}
+      title="Where will the worker run?"
+      lede="A worker is this same app, started as a worker on another machine. It connects to this server by itself, so nothing has to be opened to reach it."
+      next={held ? { label: 'Show the setup', busy, onClick: submit, onward: true } : { label: 'Make the key and show the setup', guarded: true, busy, busyLabel: 'Making the key…', onClick: submit }}
+      help={
+        <>
+          <h4>What a worker needs</h4>
+          <p>The same version as this server, {hub.version}, and a way to reach it. No database, no library of its own and no open port.</p>
+          <h4>What it is given</h4>
+          <p>Only the file it is converting, for as long as it converts it. A worker can’t browse the library or sign in as anyone.</p>
+          <h4>One key, many workers</h4>
+          <p>Every machine started with this key joins by itself, so a cluster needs one.</p>
+          <h4>People still connect to this server</h4>
+          <p>A worker sends what it converts back here, and this server sends it on.</p>
+        </>
+      }
+    >
+      <LeaveCheck when={!held && draftChanged(d, first)} what="Nothing here is saved yet, and no key was made." within={base} />
+      {held && (
+        <Message tone="info" className="mb-5" title={`The key ${held.info.name} is made`}>
+          Going back doesn’t undo it. Change how the worker starts and the file is written again for the same key.
+        </Message>
+      )}
+      <fieldset>
+        <legend className="text-sm font-semibold">How you start it</legend>
+        <div className="mt-2 grid gap-2.5 sm:grid-cols-3 [&>label]:mt-0">
+          {START_CHOICES.map((c) => (
+            <Choice key={c.value} name="worker-start" value={c.value} checked={d.start === c.value} onChange={() => onDraft(chooseStart(d, c.value, hub.keys))} title={c.title}>{c.detail}</Choice>
+          ))}
+        </div>
+      </fieldset>
+      <fieldset className="mt-5">
+        <legend className="text-sm font-semibold">Its GPU</legend>
+        <div className="mt-2 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4 [&>label]:mt-0">
+          {GPU_CHOICES.map((c) => (
+            <Choice key={c.value} name="worker-gpu" value={c.value} checked={d.gpu === c.value} onChange={() => onChange({ gpu: c.value })} title={c.title}>{c.detail}</Choice>
+          ))}
+        </div>
+      </fieldset>
+      <div className="mt-5">
+        <Field
+          label="Address the worker uses to reach this server"
+          hint={kube ? 'From inside a cluster this is usually the server’s Service name. It has to be an address on your own network.' : 'This server’s address as the worker’s machine reaches it. It has to be an address on your own network.'}
+          error={errors.server}
+        >
+          {(props) => <input {...props} className={`${fieldInput} font-mono`} value={d.server} onChange={(e) => onChange({ server: e.target.value })} inputMode="url" autoComplete="off" spellCheck={false} placeholder="http://192.0.2.10:27587" />}
+        </Field>
+        {hub.addresses.length > 0 && (
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-[13px] text-neutral-400">
+            <span>This server’s addresses:</span>
+            {hub.addresses.map((a) => (
+              <button key={a} type="button" onClick={() => onChange({ server: a })} aria-pressed={d.server.trim() === a}
+                className={`min-h-[36px] rounded-md border px-2.5 font-mono text-[12.5px] ${d.server.trim() === a ? 'border-accent text-neutral-100' : 'border-line-2 text-neutral-300 hover:bg-surface-2'}`}>
+                {a}
+              </button>
+            ))}
+          </div>
+        )}
+        <Field
+          label="Name for its key"
+          hint={held ? `The key is made, so its name stays ${held.info.name}.` : 'The key lets machines join. The name tells you later which ones joined with it.'}
+          error={errors.name}
+        >
+          {(props) => <input {...props} className={fieldInput} value={held ? held.info.name : d.name} disabled={!!held} maxLength={64} onChange={(e) => onChange({ name: e.target.value, named: true })} autoComplete="off" />}
+        </Field>
+      </div>
+      <div className="mt-5">
+        <Choice type="checkbox" name="worker-library" checked={d.library} onChange={(on) => onChange({ library: on })} title="The worker can open the library folders itself">
+          Faster for large files: you give the worker your media at the same paths as this server. Leave it off and the worker reads each file through this server, with nothing to mount.
+        </Choice>
+        {d.library && <FolderPaths folders={folders} paths={d.paths} onChange={(paths) => onChange({ paths })} />}
+      </div>
+      {refusal && <Message tone="err" className="mt-5" focus title={held ? 'Couldn’t write the file again' : 'Couldn’t make the key'}>{refusal} {held ? 'The key and its file are as they were.' : 'No key was made.'}</Message>}
+    </FlowFrame>
+  )
+}
+
+/** Where the worker has each library folder: blank where it is at the same path. */
+function FolderPaths({ folders, paths, onChange }: { folders: string[]; paths: Record<string, string>; onChange: (paths: Record<string, string>) => void }) {
+  if (!folders.length) return <p className="mt-2.5 text-[13px] text-neutral-400">This server has no library folders yet. Add a library first, or leave this off.</p>
+  return (
+    <div className="mt-3 rounded-[10px] border border-line bg-surface p-3.5">
+      <p className="text-[13px] text-neutral-400">Where the worker has each folder. Leave it blank where the worker has it at the same path. A folder it can’t find it reads through this server.</p>
+      <div className="mt-1">
+        {folders.map((f) => (
+          <Field key={f} label={<span className="font-mono text-[13px] font-medium">{f}</span>}>
+            {(props) => <input {...props} aria-label={`Where the worker has ${f}`} className={`${fieldInput} font-mono`} value={paths[f] ?? ''} placeholder="At the same path" autoComplete="off" spellCheck={false}
+              onChange={(e) => onChange({ ...paths, [f]: e.target.value })} />}
+          </Field>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- step 2
+
+/** Copies to the clipboard, where the browser offers one (an https address, or this computer). */
+function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
+  const [copied, setCopied] = useState(false)
+  if (typeof navigator === 'undefined' || !navigator.clipboard) return null
+  return (
+    <Button small onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true), () => setCopied(false))}>
+      {copied ? <><DoneTick />Copied</> : label}
+    </Button>
+  )
+}
+
+function download(name: string, content: string) {
+  const url = URL.createObjectURL(new Blob([content], { type: 'text/plain' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+/** The file's text with the key, the server's address and the image marked, as a reader looks for them. */
+function marked(content: string, marks: readonly string[]): ReactNode[] {
+  const found = marks.filter(Boolean).map((m) => m.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  if (!found.length) return [content]
+  return content.split(new RegExp(`(${found.join('|')})`, 'g')).map((part, i) => (i % 2 ? <b key={i} className="font-medium text-accent">{part}</b> : part))
+}
+
+const codeBox = 'mt-3 min-w-0 overflow-hidden rounded-[10px] border border-line bg-ground'
+const codeHead = 'flex flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b border-line py-1.5 pr-2 pl-3.5 text-[13px] text-neutral-400'
+const codePre = 'overflow-x-auto p-3.5 font-mono text-[12.5px] leading-relaxed whitespace-pre text-neutral-300'
+
+export function StartStep({ held, hub, draft, onDraft, onHeld, folders }: { held: HeldKey; hub: WorkersHub; draft: AddDraft; onDraft: (d: AddDraft) => void; onHeld: (h: HeldKey) => void; folders: string[] }) {
+  const rewrite = useMutation({
+    mutationFn: (change: Partial<AddDraft>) => {
+      const next = { ...draft, ...change }
+      return writeWorkerFile(held.key, fileRequest(next, folders)).then((file) => ({ file, next }))
+    },
+    onSuccess: ({ file, next }) => {
+      onDraft(next)
+      onHeld({ ...held, file, request: fileRequest(next, folders) })
+    },
+  })
+  const req = held.request
+  const words = startWords(req)
+  const kube = req.how === 'kubernetes' || req.how === 'kubernetes-dri'
+  const vendor = { intel: 'Intel’s', amd: 'AMD’s', nvidia: 'NVIDIA’s', none: '' }[req.gpu]
+  const switchTo = (label: string, change: Partial<AddDraft>) => (
+    <button type="button" disabled={rewrite.isPending} onClick={() => rewrite.mutate(change)} className="text-left text-neutral-200 underline hover:text-neutral-100 disabled:opacity-60">{label}</button>
+  )
+  return (
+    <FlowFrame
+      {...frame('start')}
+      title={words.title}
+      lede={words.lede}
+      back={{ label: 'Back', href: href('where') }}
+      next={{ label: 'Look for the workers', href: href('check'), onward: true }}
+      help={
+        <>
+          <h4>What the file asks for</h4>
+          {req.how === 'kubernetes' && req.gpu !== 'none' && (
+            <p>One GPU for each worker, through {vendor} GPU device plugin.{req.gpu !== 'nvidia' && <> {switchTo('My cluster doesn’t have the plugin', { dri: true })}</>}</p>
+          )}
+          {req.how === 'kubernetes-dri' && <p>The node’s GPU, through its /dev/dri, on the nodes you label for workers. {switchTo('Use the device plugin instead', { dri: false })}</p>}
+          {kube && req.gpu === 'none' && <p>No GPU: a worker converts on the node’s processor once you let it on its page.</p>}
+          {!kube && <p>{req.gpu === 'nvidia' ? 'The machine’s NVIDIA GPU, through NVIDIA’s container toolkit.' : req.gpu === 'none' ? 'No GPU: the worker converts on its processor once you let it on its page.' : 'The machine’s GPU, through its /dev/dri.'}</p>}
+          <h4>What it leaves out</h4>
+          <p>{req.library ? 'No port and no storage of its own. It is given your library folders to read, and reads any file it can’t find through this server.' : 'No media volume, no shared folder and no port. The worker reads each file through this server.'}</p>
+          <h4>Each worker’s name</h4>
+          <p>{kube ? 'Its node’s name, so a worker keeps its name and its settings when its pod is replaced.' : 'Its machine’s name, so it keeps its name and its settings when it starts again.'}</p>
+          {kube && (
+            <>
+              <h4>Keeping it in git</h4>
+              <p>Put the Secret in whatever holds your other secrets. The rest of the file has nothing private in it.</p>
+            </>
+          )}
+          {req.how === 'docker' && <><h4>Docker Compose</h4><p>{switchTo('Write a Compose file instead', { compose: true })}</p></>}
+          {req.how === 'compose' && <><h4>docker run</h4><p>{switchTo('Use docker run instead', { compose: false })}</p></>}
+        </>
+      }
+    >
+      <Message tone="warn" title="The key is in this file, and it is shown only now">{words.keep}</Message>
+      {rewrite.isPending && <p role="status" className="mt-3 inline-flex items-center gap-1.5 text-sm text-neutral-400"><Spinner />Writing the file again…</p>}
+      {rewrite.isError && <Message tone="err" className="mt-3" focus title="Couldn’t write the file again">{errorText(rewrite.error)} The file below is as it was.</Message>}
+      <div className={codeBox}>
+        <div className={codeHead}>
+          <span className="min-w-32 flex-1 font-mono">{held.file.name}</span>
+          <CopyButton text={held.file.content} />
+          <Button small onClick={() => download(held.file.name, held.file.content)}><Icon name="download" size={15} />Download</Button>
+        </div>
+        <pre tabIndex={0} aria-label="The file, with the key in it" className={codePre}>{marked(held.file.content, [held.key, req.server, hub.image])}</pre>
+      </div>
+      <h3 className="mt-6 text-[15px] font-semibold">{words.then}</h3>
+      <div className={codeBox}>
+        <div className={codeHead}>
+          <span className="min-w-32 flex-1">{words.where}</span>
+          <CopyButton text={held.file.command} />
+        </div>
+        <pre tabIndex={0} aria-label="The command to run" className={codePre}>{held.file.command}</pre>
+      </div>
+    </FlowFrame>
+  )
+}
+
+// ---------------------------------------------------------------- step 3
+
+const checkLook: Record<Check['state'], string> = {
+  ok: 'border border-emerald-900 bg-emerald-950/60 text-emerald-300',
+  warn: 'border border-orange-900 bg-orange-950/50 text-warn',
+  run: 'border-2 border-line-2 border-t-accent animate-spin motion-reduce:animate-none',
+  wait: 'border-[1.5px] border-dashed border-line-2',
+}
+const checkSaid: Record<Check['state'], string> = { ok: 'Passed: ', warn: 'Needs a fix: ', run: 'Running: ', wait: 'Waits: ' }
+
+function CheckRow({ check, children }: { check: Check; children?: ReactNode }) {
+  return (
+    <div className="flex items-start gap-3 px-4 py-3 sm:px-5">
+      <span aria-hidden="true" className={`mt-px grid size-[22px] shrink-0 place-items-center rounded-full text-xs font-bold ${checkLook[check.state]}`}>
+        {check.state === 'ok' ? <Icon name="check" size={13} strokeWidth={2.8} /> : check.state === 'warn' ? '!' : null}
+      </span>
+      <div className="min-w-0 flex-1">
+        <b className={check.state === 'wait' ? 'font-medium text-neutral-400' : 'font-semibold'}><span className="sr-only">{checkSaid[check.state]}</span>{check.title}</b>
+        {check.text && <p className="mt-px text-[13.5px] break-words text-neutral-400">{check.text}</p>}
+        {children}
+      </div>
+    </div>
+  )
+}
+
+export function CheckStep({ held, since, onLooking, onFinish }: { held: HeldKey; since: number | null; onLooking: (at: number) => void; onFinish: (f: Finished) => void }) {
+  // The one page that keeps asking: every few seconds while this step is on
+  // screen and the tab is in front, and never once it is left.
+  const live = useQuery(workersHubLookingQuery)
+  const now = useNow(5000)
+  const go = useGo()
+  useEffect(() => {
+    if (since === null) onLooking(Date.now())
+  }, [since, onLooking])
+  const hub = live.data
+  const mine = hub ? hub.workers.filter((w) => w.keyId === held.info.id) : []
+  const ready = mine.filter(takesPlays)
+  const waiting = mine.filter((w) => !takesPlays(w))
+  const how = held.request.how
+  if (!hub || mine.length === 0) {
+    const waited = since === null ? 0 : Math.max(0, now - since)
+    return (
+      <FlowFrame
+        {...frame('check')}
+        title="Looking for workers"
+        lede="Workers show up here as they start. This page keeps looking, so there is nothing to press."
+        back={{ label: 'Back', href: href('start') }}
+        extra={<span className="order-first basis-full text-[13px] text-neutral-400 sm:order-none sm:max-w-[24rem] sm:basis-auto sm:text-right">Workers that join after you leave show up on the Transcoding page.</span>}
+        next={{ label: 'Exit and check later', href: hubHref, variant: 'secondary' }}
+      >
+        <Card>
+          <CheckRow check={{ state: 'run', title: `Waiting for a machine started with the key ${held.info.name}`, text: `${waitedWords(waited)} ${waitingWhy(how)}` }} />
+        </Card>
+        {live.isError && <Message tone="err" className="mt-4" title="Couldn’t ask this server for its workers">{errorText(live.error)} This page keeps trying.</Message>}
+        {waited >= WAIT_BEFORE_REASONS_MS && (
+          <Message tone="info" className="mt-4" title="Nothing has joined yet" actions={<Button small onClick={() => go(href('start'))}>See the file again</Button>}>
+            This server is fine and is listening. If nothing joins{how === 'linux' ? '' : ' after the image has been fetched'}, these are the usual reasons, most likely first.
+            <ul className="mt-2 space-y-2">
+              {waitingReasons(how, held.request.server).map((r) => (
+                <li key={r.title}>
+                  <b className="font-semibold text-neutral-100">{r.title}</b> {r.text}
+                  {r.command && <code className="mt-1 block overflow-x-auto rounded-md border border-line bg-ground px-2.5 py-1.5 font-mono text-[12.5px] whitespace-nowrap text-neutral-100 select-all">{r.command}</code>}
+                </li>
+              ))}
+            </ul>
+          </Message>
+        )}
+      </FlowFrame>
+    )
+  }
+  const words = joinedWords(mine)
+  const firstReady = ready[0]
+  const stays = waiting.map((w) => w.name)
+  return (
+    <FlowFrame
+      {...frame('check')}
+      title={words.title}
+      lede={words.lede}
+      back={{ label: 'Back', href: href('start') }}
+      extra={(
+        <span className="order-first basis-full text-[13px] text-neutral-400 sm:order-none sm:max-w-[22rem] sm:basis-auto sm:text-right">
+          {stays.length ? `${listed(stays)} ${stays.length === 1 ? 'stays' : 'stay'} in the list, so you can fix ${stays.length === 1 ? 'it' : 'them'} later.` : 'Workers that join after you leave show up on the Transcoding page.'}
+        </span>
+      )}
+      next={ready.length
+        ? { label: `Finish with ${plural(ready.length, 'worker')}`, onClick: () => onFinish({ ready: ready.map((w) => w.name), waiting }) }
+        : { label: 'Exit and check later', href: hubHref, variant: 'secondary' }}
+    >
+      <div className="space-y-4">
+        {mine.map((w) => (
+          <JoinedWorker key={w.name} worker={w} held={held} version={hub.version} same={!!firstReady && w !== firstReady && takesPlays(w) && sameResults(firstReady, w) ? firstReady.name : undefined} />
+        ))}
+      </div>
+    </FlowFrame>
+  )
+}
+
+/** One worker's checks; a ready one with the first's results folds them away. */
+function JoinedWorker({ worker: w, held, version, same }: { worker: Worker; held: HeldKey; version: string; same?: string }) {
+  const qc = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const test = useMutation({ mutationFn: () => testWorker(w.name), onSuccess: (x) => putWorker(qc, x) })
+  const allow = useMutation({ mutationFn: () => updateWorker(w.name, { allowSoftware: true }), onSuccess: (x) => putWorker(qc, x) })
+  const pill = workerPill(w)
+  const checks = workerChecks(w, held.info.name, version)
+  const id = `worker-${w.name}`
+  const folded = !!same && !open
+  return (
+    <section aria-labelledby={id}>
+      <Card>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-5">
+          <div className="min-w-0 flex-1 basis-48">
+            <div className="flex flex-wrap items-center gap-2">
+              <h4 id={id} className="font-semibold break-words">{w.name}</h4>
+              <Pill tone={pill.tone}>{pill.busy && <Spinner />}{pill.label}</Pill>
+            </div>
+            {folded && <p className="mt-0.5 text-sm text-neutral-400">All {checks.length} checks passed, with the same results as {same}.</p>}
+          </div>
+          {same && <Button small aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide checks' : 'Show checks'}</Button>}
+        </div>
+        {!folded && checks.map((c) => (
+          <CheckRow key={c.title} check={c}>
+            {c.state === 'warn' && c.title === 'Its GPU can’t be used' && (
+              <>
+                <p className="mt-px text-[13.5px] break-words text-neutral-400">
+                  {gpuFault(w) ? <>The worker reported: <span className="font-mono text-[12.5px]">{gpuFault(w)}</span>. </> : ''}
+                  Nothing else is wrong, and {w.name} takes no plays until this is fixed. {gpuHint(held.request.how)}
+                </p>
+                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <Button small busy={test.isPending} busyLabel="Testing…" onClick={() => test.mutate()}>Test {w.name} again</Button>
+                  <a href={WORKERS_GUIDE} target="_blank" rel="noreferrer" className="inline-flex min-h-[36px] items-center gap-1.5 text-[13px] text-neutral-300 underline hover:text-neutral-100">How to give a worker its GPU<OpensElsewhere /></a>
+                </div>
+                <p className="mt-2.5 text-[13.5px] text-neutral-400">
+                  Or{' '}
+                  <button type="button" disabled={allow.isPending} onClick={() => allow.mutate()} className="text-neutral-100 underline disabled:opacity-60">use {w.name} without a GPU</button>
+                  : its processor would convert {w.capabilities && w.capabilities.maxHeight >= 2160 ? '4K' : '1080p'}, {plural(w.automatic, 'play')} at once.
+                </p>
+                {(test.isError || allow.isError) && <p role="alert" className="mt-2 text-sm text-red-300">{errorText(test.error ?? allow.error)}</p>}
+              </>
+            )}
+          </CheckRow>
+        ))}
+      </Card>
+    </section>
+  )
+}
+
+// ---------------------------------------------------------------- step 4
+
+export function ReadyStep({ held, hub, finished }: { held: HeldKey; hub: WorkersHub; finished: Finished }) {
+  const go = useGo()
+  const words = readyWords({ ready: finished.ready, waiting: finished.waiting, hub, keyName: held.info.name, how: held.request.how, library: !!held.request.library })
+  return (
+    <FlowFrame
+      {...frame('ready')}
+      finished="ok"
+      title={words.title}
+      lede={words.lede}
+      extra={<Button onClick={() => go('/activity')} className="flex-1 sm:flex-none">Open Activity</Button>}
+      next={{ label: 'Done', href: hubHref }}
+    >
+      <Outcome
+        changed={words.changed}
+        next={words.next.map((n) => (n.worker
+          ? <>{n.text.replace(/ on its page\.$/, '')} on <HrefLink href={settingsHref('transcoding', 'workers', n.worker)} className="text-neutral-100 underline">its page</HrefLink>.</>
+          : n.text))}
+      />
+    </FlowFrame>
+  )
+}

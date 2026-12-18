@@ -1,0 +1,86 @@
+import { queryOptions, type QueryClient } from '@tanstack/react-query'
+import { api, unwrap } from './client'
+import type { components } from './schema'
+import { withConfirm } from './withConfirm'
+
+// Transcoding workers, for admins (API level 47): other machines on the
+// local network that convert this server's plays. The Transcoding page reads
+// them in one request, and a worker's page reads that worker; nothing else
+// asks. Every key starts with 'workers', so a change refetches what shows it.
+
+type S = components['schemas']
+export type WorkersHub = S['WorkersHub']
+export type Worker = S['Worker']
+export type WorkerDetail = S['WorkerDetail']
+export type WorkerKey = S['WorkerKey']
+export type WorkerFolder = S['WorkerFolder']
+export type WorkerFile = S['WorkerFile']
+export type MadeWorkerKey = S['MadeWorkerKey']
+export type ServerMachine = S['ServerMachine']
+export type WorkerState = Worker['state']
+export type Placement = WorkersHub['placement']
+export type WorkerFileRequest = Omit<S['WriteWorkerFileInputBody'], 'key'>
+export type WorkerChange = S['UpdateWorkerInputBody']
+
+export const WORKERS_KEY = ['workers'] as const
+
+/** This server, the workers, the keys and which machine takes a play: the Transcoding page's one request. */
+export const workersHubQuery = queryOptions({
+  queryKey: ['workers', 'hub'],
+  queryFn: async () => unwrap(await api.GET('/api/settings/workers')),
+})
+
+/**
+ * The same request, asked again every few seconds: only Add a worker's
+ * check step uses it, so it runs while that step is on screen and the tab
+ * is in front, and stops when the step is left.
+ */
+export const WORKERS_LOOK_EVERY_MS = 3000
+export const workersHubLookingQuery = queryOptions({ ...workersHubQuery, refetchInterval: WORKERS_LOOK_EVERY_MS })
+
+/** One worker, with what it is converting now. */
+export const workerQuery = (name: string) =>
+  queryOptions({
+    queryKey: ['workers', 'worker', name],
+    queryFn: async () => unwrap(await api.GET('/api/settings/workers/{name}', { params: { path: { name } } })),
+  })
+
+/** Reads every worker reply again after a change. */
+export function invalidateWorkers(qc: QueryClient) {
+  return qc.invalidateQueries({ queryKey: WORKERS_KEY })
+}
+
+/** Take new plays, the limit, and whether it may convert on its processor. Saved at once; never asks for the password. */
+export async function updateWorker(name: string, body: WorkerChange) {
+  return unwrap(await api.PATCH('/api/settings/workers/{name}', { params: { path: { name } }, body }))
+}
+
+/** Tests the worker again: about half a minute, its plays carry on. 409 while it isn't connected. */
+export async function testWorker(name: string) {
+  return unwrap(await api.POST('/api/settings/workers/{name}/test', { params: { path: { name } } }))
+}
+
+/** Forgets a worker that is gone. 409 (worker-joined) while it is connected. */
+export async function removeWorker(name: string) {
+  return unwrap(await api.DELETE('/api/settings/workers/{name}', { params: { path: { name } } }))
+}
+
+/** Which machine takes a play. 409 (placement-configured) while the configuration sets it. */
+export async function setWorkerPlacement(placement: Placement) {
+  return unwrap(await api.PUT('/api/settings/worker-placement', { body: { placement } }))
+}
+
+/** Makes a key and the file that starts a worker with it: the key is in the reply this once. Asks for the password away from home. */
+export function makeWorkerKey(body: WorkerFileRequest & { name: string }) {
+  return withConfirm(async () => unwrap(await api.POST('/api/settings/worker-keys', { body })), 'make a workers key')
+}
+
+/** The file again for a key this page still holds, started another way. Nothing is made. */
+export async function writeWorkerFile(key: string, body: WorkerFileRequest) {
+  return unwrap(await api.POST('/api/settings/worker-files', { body: { ...body, key } }))
+}
+
+/** Revokes a key: every worker joined with it is cut off at once. Asks for the password away from home. */
+export function revokeWorkerKey(id: number) {
+  return withConfirm(async () => unwrap(await api.DELETE('/api/settings/worker-keys/{id}', { params: { path: { id } } })), 'revoke a workers key')
+}

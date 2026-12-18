@@ -323,6 +323,16 @@ the user asks in this conversation; see Authority in the root file.
   library (an admin saved this person's limits) refetches every query and
   the auth status, whose `user.maxQuality` caps the player's quality menu
   (`qualitiesWithin` in `src/lib/quality.ts`).
+- **Transcoding workers** (API level 47, admins only): the Transcoding hub's
+  sections (`src/pages/settings/transcoding/Workers.tsx`), Add a worker at
+  `transcoding/workers/add/<step>` (`AddWorker.tsx`) and a worker's page at
+  `transcoding/workers/<name>` (`Worker.tsx`), the last two loaded only when
+  opened; their words and rules are `src/lib/workers.ts`. The hub reads `workersHubQuery` once, with no interval; only Add a
+  worker's check step asks again (`workersHubLookingQuery`, while it is on
+  screen), and a worker's page only while its test runs or its last plays
+  finish (`workerPagePoll`). A new key is shown once: Add a worker holds it
+  in component state, so Back shows it again and leaving the flow drops it.
+  Making and revoking a key are `guarded` and go through `withConfirm`.
 - **Libraries and their folders**: a library reads several folders, and every
   movie folder is meant for one Movies library and every TV folder for one TV
   Shows library, so Settings never makes a second library of a type: Add a

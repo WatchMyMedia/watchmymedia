@@ -218,6 +218,8 @@ export const ICONS = {
   upload: [{ d: 'M12 15V4M7.5 8.5 12 4l4.5 4.5M5 19.5h14' }],
   /** A computer. */
   computer: [{ d: 'M4 5h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM2 19.5h20' }],
+  /** A transcoding worker: another machine that converts video for the server. A chip, to tell it from the server's own rack. */
+  worker: [{ d: 'M8.5 7h7A1.5 1.5 0 0 1 17 8.5v7a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 15.5v-7A1.5 1.5 0 0 1 8.5 7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4' }],
   /** Not encrypted: an open lock. */
   unlocked: [{ d: 'M6.5 11h11a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1zM8.5 11V8a3.5 3.5 0 0 1 6.8-1.2' }],
   /** Something on the server still to set up. */
