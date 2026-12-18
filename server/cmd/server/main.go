@@ -596,7 +596,8 @@ func serve(parent context.Context) error {
 		}
 		return paths, err
 	}
-	pool, err := workers.NewServer(ctx, workers.Options{Keys: workerKeys, Queries: queries, Settings: store, Version: version, Log: log, Folders: libraryFolders, Subtitles: subtitles})
+	pool, err := workers.NewServer(ctx, workers.Options{Keys: workerKeys, Queries: queries, Settings: store, Version: version, Log: log, Folders: libraryFolders, Subtitles: subtitles,
+		Placement: workers.Placement(cfg.Workers.Placement)})
 	if err != nil {
 		return fmt.Errorf("workers: %w", err)
 	}
@@ -605,7 +606,7 @@ func serve(parent context.Context) error {
 	// Stopping, the server forgets its workers first, so its plays' runs
 	// on them end at once.
 	defer context.AfterFunc(ctx, pool.Close)()
-	log.Info("workers", "key", workerKeys.Any(), "key_in_config", cfg.Workers.Key != "")
+	log.Info("workers", "key", workerKeys.Any(), "key_in_config", cfg.Workers.Key != "", "placement", pool.Placement(), "placement_in_config", pool.PlacementConfigured())
 
 	// Request contexts derive from baseCtx so long-lived responses (the SSE
 	// event stream, later HLS sessions) end as soon as shutdown begins instead

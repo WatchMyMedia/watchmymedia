@@ -367,6 +367,7 @@ func applyEnv(cfg *Config) error {
 		cfg.Updates.Host = HostUnraid
 	}
 	str("WORKERS_KEY", &cfg.Workers.Key)
+	str("WORKERS_PLACEMENT", &cfg.Workers.Placement)
 	str("CAST_APP_ID", &cfg.Cast.AppID)
 	str("CAST_URL", &cfg.Cast.URL)
 	if v, ok := os.LookupEnv(EnvPrefix + "CAST_RECEIVER_ORIGINS"); ok {

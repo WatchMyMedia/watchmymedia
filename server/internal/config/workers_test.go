@@ -25,6 +25,24 @@ func TestLoadWorkersKey(t *testing.T) {
 	}
 }
 
+// Which machine takes a play may be set in the configuration, as one of
+// the three choices Settings offers.
+func TestLoadWorkersPlacement(t *testing.T) {
+	t.Setenv("WATCHMYMEDIA_DATA_DIR", t.TempDir())
+	cfg, err := Load()
+	if err != nil || cfg.Workers.Placement != "" {
+		t.Fatalf("by default: %q %v", cfg.Workers.Placement, err)
+	}
+	t.Setenv("WATCHMYMEDIA_WORKERS_PLACEMENT", " workers_only ")
+	if cfg, err = Load(); err != nil || cfg.Workers.Placement != "workers_only" {
+		t.Fatalf("set: %q %v", cfg.Workers.Placement, err)
+	}
+	t.Setenv("WATCHMYMEDIA_WORKERS_PLACEMENT", "anywhere")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "workers_first, server_first, workers_only") {
+		t.Errorf("an unknown placement: %v", err)
+	}
+}
+
 // A worker reads where its server is, its key, its name, its folder and
 // its limit from its environment, and what it converts with from the
 // server's own variables.

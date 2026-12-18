@@ -5,12 +5,10 @@
 INSERT INTO worker_keys (name, hash) VALUES (?, ?)
 RETURNING *;
 
+-- Every key, revoked ones too: the server keeps in memory the hashes of
+-- those that still let a worker join, and whether any was ever made.
 -- name: ListWorkerKeys :many
 SELECT * FROM worker_keys ORDER BY id;
-
--- The keys that still let a worker join, which the server keeps in memory.
--- name: ListLiveWorkerKeys :many
-SELECT id, hash FROM worker_keys WHERE revoked_at IS NULL ORDER BY id;
 
 -- name: TouchWorkerKey :exec
 UPDATE worker_keys SET last_used_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?;

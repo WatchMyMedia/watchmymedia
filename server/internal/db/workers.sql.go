@@ -83,43 +83,12 @@ func (q *Queries) GetWorker(ctx context.Context, name string) (Worker, error) {
 	return i, err
 }
 
-const listLiveWorkerKeys = `-- name: ListLiveWorkerKeys :many
-SELECT id, hash FROM worker_keys WHERE revoked_at IS NULL ORDER BY id
-`
-
-type ListLiveWorkerKeysRow struct {
-	ID   int64  `json:"id"`
-	Hash []byte `json:"hash"`
-}
-
-// The keys that still let a worker join, which the server keeps in memory.
-func (q *Queries) ListLiveWorkerKeys(ctx context.Context) ([]ListLiveWorkerKeysRow, error) {
-	rows, err := q.db.QueryContext(ctx, listLiveWorkerKeys)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListLiveWorkerKeysRow{}
-	for rows.Next() {
-		var i ListLiveWorkerKeysRow
-		if err := rows.Scan(&i.ID, &i.Hash); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listWorkerKeys = `-- name: ListWorkerKeys :many
 SELECT id, name, hash, created_at, last_used_at, revoked_at FROM worker_keys ORDER BY id
 `
 
+// Every key, revoked ones too: the server keeps in memory the hashes of
+// those that still let a worker join, and whether any was ever made.
 func (q *Queries) ListWorkerKeys(ctx context.Context) ([]WorkerKey, error) {
 	rows, err := q.db.QueryContext(ctx, listWorkerKeys)
 	if err != nil {

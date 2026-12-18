@@ -53,9 +53,11 @@ type Keyring struct {
 	q      *db.Queries
 	config string
 	// live are the database's keys that admit; any is set while there is
-	// one, or a configuration key.
+	// one, or a configuration key; made while the database has a key, even
+	// a revoked one.
 	live atomic.Pointer[[]liveKey]
 	any  atomic.Bool
+	made atomic.Bool
 	mu   sync.Mutex // makes and revokes, one at a time
 }
 
@@ -75,25 +77,31 @@ func NewKeyring(ctx context.Context, q *db.Queries, config string) (*Keyring, er
 }
 
 func (k *Keyring) load(ctx context.Context) error {
-	rows, err := k.q.ListLiveWorkerKeys(ctx)
+	rows, err := k.q.ListWorkerKeys(ctx)
 	if err != nil {
 		return err
 	}
 	live := make([]liveKey, 0, len(rows))
 	for _, r := range rows {
 		var h [sha256.Size]byte
-		if copy(h[:], r.Hash) != sha256.Size {
+		if r.RevokedAt != nil || copy(h[:], r.Hash) != sha256.Size {
 			continue
 		}
 		live = append(live, liveKey{id: r.ID, hash: h})
 	}
 	k.live.Store(&live)
 	k.any.Store(k.config != "" || len(live) > 0)
+	k.made.Store(len(rows) > 0)
 	return nil
 }
 
 // Any reports whether there is a key that admits.
 func (k *Keyring) Any() bool { return k.any.Load() }
+
+// Ever reports whether there is a key in the configuration, or was one
+// made, revoked since or not: without, no worker can have joined, and an
+// admin's list of workers and keys is empty without reading the database.
+func (k *Keyring) Ever() bool { return k.config != "" || k.made.Load() }
 
 // Admit reports which key key is, comparing its hash with every key's in
 // constant time.
@@ -173,8 +181,12 @@ func (k *Keyring) Revoke(ctx context.Context, id int64) (bool, error) {
 	return n > 0, k.load(ctx)
 }
 
-// List is every key, the configuration's first: revoked ones too.
+// List is every key, the configuration's first: revoked ones too. With no
+// key ever, it reads nothing.
 func (k *Keyring) List(ctx context.Context) ([]KeyInfo, error) {
+	if !k.Ever() {
+		return []KeyInfo{}, nil
+	}
 	rows, err := k.q.ListWorkerKeys(ctx)
 	if err != nil {
 		return nil, err

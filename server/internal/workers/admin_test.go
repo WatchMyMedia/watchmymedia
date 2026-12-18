@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
 
 	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/db/dbtest"
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/settings"
 )
@@ -461,5 +463,115 @@ func TestPlacementSetting(t *testing.T) {
 	again, err := NewServer(ctx, Options{Keys: p.srv.keys, Queries: p.q, Settings: settings.New(p.q)})
 	if err != nil || again.Placement() != ServerFirst {
 		t.Errorf("read again: %v, %v", again, err)
+	}
+}
+
+// What the admin's pages read of the workers comes from memory: each
+// joined worker's address, its automatic limit beside the admin's, its
+// share in use, and how each play's worker reads the play's file.
+func TestAdminReadsFromMemory(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	p := newServer(t, "ffmpeg", x264)
+	if m, r := p.srv.Machines(), p.srv.Reads(); m != nil || r != nil {
+		t.Errorf("no worker: machines %v, reads %v", m, r)
+	}
+	_, token := p.joinAs(t, joinRequest{Key: testKey, Name: "rack", Version: "test", Max: 3}, nvenc)
+	if token == "" {
+		t.Fatal("joining")
+	}
+	one := 1
+	if err := p.srv.SetLimit(ctx, "rack", &one); err != nil {
+		t.Fatal(err)
+	}
+	if w := p.worker(t, "rack"); w.Address != "127.0.0.1" || w.Automatic != 3 || w.Limit != 1 {
+		t.Errorf("listed: address %q, automatic %d, limit %d", w.Address, w.Automatic, w.Limit)
+	}
+	if w, err := p.srv.Worker(ctx, "rack"); err != nil || w.Name != "rack" {
+		t.Errorf("one worker: %+v, %v", w, err)
+	}
+	if _, err := p.srv.Worker(ctx, "nobody"); !errors.Is(err, ErrNoSuchWorker) {
+		t.Errorf("no such worker: %v", err)
+	}
+	want := []MachineLoad{{Name: "rack", State: StateReady, Encoder: "h264_nvenc", HWAccel: "nvenc", Limit: 1}}
+	if got := p.srv.Machines(); !slices.Equal(got, want) {
+		t.Errorf("machines %+v, want %+v", got, want)
+	}
+
+	// Three runs on it: one in a folder it reads itself, one in a folder it
+	// reads through this server, and one not offered its file yet.
+	p.srv.mu.Lock()
+	wk := p.srv.workers[token]
+	wk.reads["/media/movies"] = FolderRead{Folder: "/media/movies", Direct: true}
+	wk.reads["/media/tv"] = FolderRead{Folder: "/media/tv", Why: "it has no such file"}
+	p.srv.jobs["j1"] = &job{w: wk, session: "s1", folder: "/media/movies"}
+	p.srv.jobs["j2"] = &job{w: wk, session: "s2", folder: "/media/tv"}
+	p.srv.jobs["j3"] = &job{w: wk, session: "s3"}
+	p.srv.mu.Unlock()
+	t.Cleanup(func() {
+		p.srv.mu.Lock()
+		clear(p.srv.jobs)
+		p.srv.mu.Unlock()
+	})
+	if got := p.srv.Reads(); len(got) != 2 || !got["s1"] || got["s2"] {
+		t.Errorf("reads %v", got)
+	}
+}
+
+// A server that never had a key reads nothing for the admin's pages: no
+// worker can have joined it.
+func TestNoKeyEverReadsNothing(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	conn, q := dbtest.Open(t)
+	keys, err := NewKeyring(ctx, q, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := NewServer(ctx, Options{Keys: keys, Queries: q, Settings: settings.New(q)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := srv.Workers(ctx); err != nil || len(list) != 0 {
+		t.Errorf("workers: %v, %v", list, err)
+	}
+	if list, err := srv.Keys(ctx); err != nil || len(list) != 0 {
+		t.Errorf("keys: %v, %v", list, err)
+	}
+	if keys.Ever() {
+		t.Error("a key ever")
+	}
+}
+
+// A placement set in the configuration wins, and the admin's choice is
+// refused rather than kept and ignored.
+func TestPlacementInConfiguration(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	_, q := dbtest.Open(t)
+	keys, err := NewKeyring(ctx, q, testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewServer(ctx, Options{Keys: keys, Queries: q, Settings: settings.New(q), Placement: "anywhere"}); !errors.Is(err, ErrPlacement) {
+		t.Errorf("an unknown placement: %v", err)
+	}
+	if err := settings.New(q).Set(ctx, settings.KeyWorkersPlacement, string(WorkersFirst)); err != nil {
+		t.Fatal(err)
+	}
+	srv, err := NewServer(ctx, Options{Keys: keys, Queries: q, Settings: settings.New(q), Placement: ServerFirst})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	if srv.Placement() != ServerFirst || !srv.PlacementConfigured() {
+		t.Errorf("placement %s, configured %v", srv.Placement(), srv.PlacementConfigured())
+	}
+	if err := srv.SetPlacement(ctx, WorkersOnly); !errors.Is(err, ErrPlacementConfigured) || srv.Placement() != ServerFirst {
+		t.Errorf("changed: %v, %s", err, srv.Placement())
 	}
 }

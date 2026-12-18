@@ -137,6 +137,7 @@ func (s *Server) offerDirect(ctx context.Context, wk *worker, o *orders) {
 		}
 		offer := &directOrder{Path: j.source, Size: info.Size(), Folder: s.folderOf(ctx, j.source)}
 		s.mu.Lock()
+		j.folder = offer.Folder
 		read, known := wk.reads[offer.Folder]
 		s.mu.Unlock()
 		switch {

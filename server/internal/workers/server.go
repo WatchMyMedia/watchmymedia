@@ -53,6 +53,9 @@ type Options struct {
 	// for it to read that rather than the whole file a second time; nil
 	// has the worker read the track from the file.
 	Subtitles *playback.Subtitles
+	// Placement, when set, is the configuration's (workers.placement): it
+	// wins over the admin's, which SetPlacement then refuses to change.
+	Placement Placement
 }
 
 // Server is the server's side of its workers: the workers that joined,
@@ -64,15 +67,17 @@ type Server struct {
 	q         *db.Queries
 	settings  *settings.Store
 	placement atomic.Pointer[Placement]
-	version   string
-	log       *slog.Logger
-	local     func(*http.Request) bool
-	lostAfter time.Duration
-	mux       *http.ServeMux
-	now       func() time.Time
-	wrong     wrongKeys
-	folders   func(context.Context) ([]string, error)
-	subtitles *playback.Subtitles
+	// configured is set when the placement is the configuration's.
+	configured bool
+	version    string
+	log        *slog.Logger
+	local      func(*http.Request) bool
+	lostAfter  time.Duration
+	mux        *http.ServeMux
+	now        func() time.Time
+	wrong      wrongKeys
+	folders    func(context.Context) ([]string, error)
+	subtitles  *playback.Subtitles
 
 	// roots are the libraries' folders, read at rootsAt.
 	rootsMu sync.Mutex
@@ -94,7 +99,12 @@ func NewServer(ctx context.Context, o Options) (*Server, error) {
 		s.log = slog.New(slog.DiscardHandler)
 	}
 	how := WorkersFirst
-	if s.settings != nil {
+	if o.Placement != "" {
+		if err := o.Placement.Valid(); err != nil {
+			return nil, err
+		}
+		how, s.configured = o.Placement, true
+	} else if s.settings != nil {
 		v, err := s.settings.Get(ctx, settings.KeyWorkersPlacement, string(WorkersFirst))
 		if err != nil {
 			return nil, err
@@ -245,7 +255,8 @@ type worker struct {
 	s             *Server
 	token         string
 	name, version string
-	key           int64 // the key it joined with (ConfigKeyID: the configuration's)
+	key           int64  // the key it joined with (ConfigKeyID: the configuration's)
+	addr          string // the address it joined from, for the admin
 	// The rest is under s.mu: what it converts with and how many plays at
 	// once (its own Max, else what its speed gives, unless the admin set a
 	// limit), what the admin set for it, the places held on it and the runs
@@ -394,7 +405,7 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	set := settingsOf(rec)
-	wk := &worker{s: s, token: newToken(), name: name, key: keyID, version: req.Version, caps: caps, ownMax: req.Max,
+	wk := &worker{s: s, token: newToken(), name: name, key: keyID, addr: from, version: req.Version, caps: caps, ownMax: req.Max,
 		limit: limitFor(caps, req.Max, set.maxPlays), settings: set, seen: now, wake: make(chan struct{}), gone: make(chan struct{}),
 		reads: map[string]FolderRead{}}
 	s.mu.Lock()
@@ -613,6 +624,7 @@ type job struct {
 	report    doneReport
 	mu        sync.Mutex   // the rest
 	direct    *directOrder // the library file it was offered to read itself
+	folder    string       // the library folder that file is in, once offered (under s.mu)
 	tail      string       // its ffmpeg's stderr, as the worker last sent it
 	lines     int          // the lines of its log on the worker the server logged
 	progress  io.Writer

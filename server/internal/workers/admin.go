@@ -71,11 +71,22 @@ func (p Placement) Valid() error {
 // play nothing.
 func (s *Server) Placement() Placement { return *s.placement.Load() }
 
+// PlacementConfigured reports whether the placement is the
+// configuration's, which SetPlacement doesn't change.
+func (s *Server) PlacementConfigured() bool { return s.configured }
+
+// ErrPlacementConfigured refuses to change a placement the configuration
+// sets.
+var ErrPlacementConfigured = errors.New("the configuration sets which machine takes a play (workers.placement); change it there")
+
 // SetPlacement sets the admin's placement, for the plays that start from
 // now on.
 func (s *Server) SetPlacement(ctx context.Context, p Placement) error {
 	if err := p.Valid(); err != nil {
 		return err
+	}
+	if s.configured {
+		return ErrPlacementConfigured
 	}
 	if err := s.settings.Set(ctx, settings.KeyWorkersPlacement, string(p)); err != nil {
 		return err
@@ -136,17 +147,23 @@ type WorkerInfo struct {
 	// play.
 	Joined, SafeToStop bool
 	// KeyID is the key it last joined with, nil for the configuration's.
-	KeyID        *int64
+	KeyID *int64
+	// Address is the address it joined from, while it is joined.
+	Address string
+	// Capabilities are what it converts with, as it last tested them, with
+	// the test's diagnostics.
 	Capabilities playback.Capabilities
 	// Software is set when it converts on its processor, and AllowSoftware
 	// when an admin let it take plays all the same.
 	Software, AllowSoftware, Paused bool
 	// MaxPlays is the admin's limit, nil for what its speed gives; Limit is
 	// how many plays it converts at once, Used how many places are held on
-	// it, and Runs how many runs it has now.
-	MaxPlays          *int
-	Limit, Used, Runs int
-	Sessions          []string // the playback sessions with a run on it now
+	// it, and Runs how many runs it has now. Automatic is the limit with no
+	// admin's: the worker's own (WATCHMYMEDIA_WORKER_MAX), else what its
+	// speed gives.
+	MaxPlays                     *int
+	Limit, Used, Runs, Automatic int
+	Sessions                     []string // the playback sessions with a run on it now
 	// Folders are how it reads each library folder's files it was offered
 	// while joined: itself, or through the server and why.
 	Folders             []FolderRead
@@ -154,8 +171,12 @@ type WorkerInfo struct {
 }
 
 // Workers lists the workers: those joined, and those seen in the last week
-// that aren't, by name.
+// that aren't, by name. A server that never had a key reads nothing: no
+// worker can have joined it.
 func (s *Server) Workers(ctx context.Context) ([]WorkerInfo, error) {
+	if !s.keys.Ever() {
+		return []WorkerInfo{}, nil
+	}
 	now := s.now()
 	if _, err := s.q.DeleteWorkersSeenBefore(ctx, db.FormatTime(now.Add(-goneFor))); err != nil {
 		return nil, err
@@ -183,8 +204,9 @@ func (s *Server) Workers(ctx context.Context) ([]WorkerInfo, error) {
 		info.Paused, info.AllowSoftware, info.MaxPlays = set.paused, set.allowSoftware, set.maxPlays
 		if wk := joined[r.Name]; wk != nil {
 			info.Joined, info.State = true, wk.state()
-			info.Version, info.Capabilities = wk.version, wk.caps
+			info.Version, info.Capabilities, info.Address = wk.version, wk.caps, wk.addr
 			info.Limit, info.Used, info.Runs = wk.limit, wk.used, wk.runs
+			info.Automatic = limitFor(wk.caps, wk.ownMax, nil)
 			info.Sessions = sessions[wk]
 			slices.Sort(info.Sessions)
 			info.Folders = folderReads(wk)
@@ -193,6 +215,7 @@ func (s *Server) Workers(ctx context.Context) ([]WorkerInfo, error) {
 		} else if caps, err := playback.UnmarshalCapabilities([]byte(r.Capabilities)); err == nil {
 			info.Capabilities = caps
 			info.Limit = limitFor(caps, 0, set.maxPlays)
+			info.Automatic = limitFor(caps, 0, nil)
 		}
 		info.Software = software(info.Capabilities)
 		out = append(out, info)
@@ -200,6 +223,69 @@ func (s *Server) Workers(ctx context.Context) ([]WorkerInfo, error) {
 	s.mu.Unlock()
 	slices.SortFunc(out, func(a, b WorkerInfo) int { return strings.Compare(a.Name, b.Name) })
 	return out, nil
+}
+
+// Worker is the worker called name, as Workers lists it.
+func (s *Server) Worker(ctx context.Context, name string) (WorkerInfo, error) {
+	list, err := s.Workers(ctx)
+	if err != nil {
+		return WorkerInfo{}, err
+	}
+	for _, w := range list {
+		if w.Name == name {
+			return w, nil
+		}
+	}
+	return WorkerInfo{}, ErrNoSuchWorker
+}
+
+// MachineLoad is a joined worker's share in use, as Activity shows it.
+type MachineLoad struct {
+	Name  string
+	State State
+	// Encoder and HWAccel are what it converts with.
+	Encoder, HWAccel string
+	// Limit is how many plays it converts at once, and Used how many
+	// places are held on it.
+	Limit, Used int
+}
+
+// Machines are the joined workers' shares in use, by name, from memory
+// alone; nil while none is joined.
+func (s *Server) Machines() []MachineLoad {
+	s.mu.Lock()
+	if len(s.workers) == 0 {
+		s.mu.Unlock()
+		return nil
+	}
+	out := make([]MachineLoad, 0, len(s.workers))
+	for _, wk := range s.workers {
+		out = append(out, MachineLoad{Name: wk.name, State: wk.state(), Encoder: wk.caps.Encoder, HWAccel: wk.caps.HWAccel, Limit: wk.limit, Used: wk.used})
+	}
+	s.mu.Unlock()
+	slices.SortFunc(out, func(a, b MachineLoad) int { return strings.Compare(a.Name, b.Name) })
+	return out
+}
+
+// Reads says how the worker running each playback session's run reads its
+// library file, by session: true itself, false through this server. A
+// session whose worker hasn't been offered the file yet is not in it. From
+// memory alone; nil while no worker has a run.
+func (s *Server) Reads() map[string]bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.jobs) == 0 {
+		return nil
+	}
+	out := make(map[string]bool, len(s.jobs))
+	for _, j := range s.jobs {
+		if j.folder == "" {
+			continue
+		}
+		read, known := j.w.reads[j.folder]
+		out[j.session] = out[j.session] || (known && read.Direct)
+	}
+	return out
 }
 
 // ErrNoSuchWorker is a worker name the server has no record of.

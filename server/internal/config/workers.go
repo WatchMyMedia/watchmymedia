@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -21,7 +22,15 @@ import (
 // their requests.
 type WorkersConfig struct {
 	Key string `yaml:"key"`
+	// Placement is which machine takes a play that converts its video:
+	// workers_first, server_first or workers_only. Set here, it wins over
+	// Settings, which then can't change it; empty leaves it to Settings
+	// (WATCHMYMEDIA_WORKERS_PLACEMENT).
+	Placement string `yaml:"placement"`
 }
+
+// Placements are the values workers.placement takes.
+var Placements = []string{"workers_first", "server_first", "workers_only"}
 
 // MinWorkersKey is the length, in characters, below which a workers key
 // is refused: anyone on the network who guesses it gets the library's
@@ -35,6 +44,10 @@ func (c *WorkersConfig) finalize() error {
 	c.Key = strings.TrimSpace(c.Key)
 	if c.Key != "" && len([]rune(c.Key)) < MinWorkersKey {
 		return fmt.Errorf("workers.key must be at least %d characters", MinWorkersKey)
+	}
+	c.Placement = strings.TrimSpace(c.Placement)
+	if c.Placement != "" && !slices.Contains(Placements, c.Placement) {
+		return fmt.Errorf("workers.placement %q must be %s", c.Placement, strings.Join(Placements, ", "))
 	}
 	return nil
 }

@@ -82,6 +82,18 @@ auth:
   # (WATCHMYMEDIA_AUTH_PASSKEYS_DISABLED=true).
   # passkeys:
   #   disabled: false
+workers:
+  # Transcoding workers: other machines on the local network, started with
+  # `watchmymedia worker`, that convert this server's plays. A worker joins
+  # with a key: one made in Settings › Transcoding (Add a worker), or this
+  # one, at least 16 characters (`watchmymedia worker-key` prints a new one).
+  # Without either, the server takes no workers (WATCHMYMEDIA_WORKERS_KEY).
+  # key: ""
+  # Which machine takes a play that converts its video: workers_first,
+  # server_first or workers_only. Set here, it wins over Settings ›
+  # Transcoding, which can't change it then; unset, Settings chooses
+  # (workers_first by default) (WATCHMYMEDIA_WORKERS_PLACEMENT).
+  # placement: workers_first
 live_tv:
   # Stage L0 same-channel tuner sharing. Leave off until the fixture and
   # tuner-capacity checks pass for your server. Env: WATCHMYMEDIA_LIVE_TV_SHARE_SOURCES.
