@@ -196,7 +196,8 @@ backup; changing sign-in protection or the remote upload limit, or turning admin
 settings away from home off; adding or removing a library, changing its folder, or
 adding, moving or removing one of its folders; signing in to Plex or connecting or
 disconnecting a Plex server; adding, testing, moving or removing a tuner;
-connecting, changing, testing or removing Radarr, Sonarr or Seerr; and turning
+connecting, changing, testing or removing Radarr, Sonarr or Seerr; making or revoking a
+[transcoding workers](workers.md) key; and turning
 [AI features](ai.md) on, or saving or removing the server's AI key. **Settings ›
 Security** lists the same while admin settings away from home are on.
 

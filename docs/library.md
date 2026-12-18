@@ -208,7 +208,9 @@ download also work over HTTPS while remote admin is on, or from `network.admin_n
   transcoder's lead, the speed the player measures and its stalls, and Automatic quality's
   changes (or, at a fixed quality, the step down it would have taken). Negotiated switches
   show proposed, applied, failed or canceled outcomes. An admin can stop a play
-  with a message, which the viewer sees.
+  with a message, which the viewer sees. With [transcoding workers](workers.md), admins
+  also see which machine converts each play and whether it reads the file itself, and each
+  worker's share in use beside the server's.
 
 - **History**: every play, newest first and grouped by day, with resumed plays of one item
   grouped into a row that links to the title. Plays brought from Plex are a second source.
