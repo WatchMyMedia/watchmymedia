@@ -275,7 +275,7 @@ func mapPath(maps []config.PathMap, path string) string {
 		rest = strings.ReplaceAll(rest, `\`, "/") // a Windows server's path
 	}
 	if rest == "" {
-		return m.Worker
+		return filepath.Clean(m.Worker)
 	}
 	return filepath.Join(m.Worker, filepath.FromSlash(rest))
 }
