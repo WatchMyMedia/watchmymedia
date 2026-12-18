@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -39,5 +41,16 @@ func TestWorkerKeyCommand(t *testing.T) {
 	}
 	if list, err := keys.List(t.Context()); err != nil || len(list) != 1 || !list[0].Configured {
 		t.Errorf("listed %+v, %v", list, err)
+	}
+}
+
+// A worker the server refuses exits with its own status, which the Linux
+// package's unit doesn't restart on; anything else is an ordinary failure.
+func TestExitStatus(t *testing.T) {
+	if got := exitStatus(fmt.Errorf("%w (the workers key is wrong)", workers.ErrRefused)); got != exitRefused {
+		t.Errorf("refused worker exits %d, want %d", got, exitRefused)
+	}
+	if got := exitStatus(errors.New("no ffmpeg")); got != 1 {
+		t.Errorf("other failure exits %d, want 1", got)
 	}
 }

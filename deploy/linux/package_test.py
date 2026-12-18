@@ -596,6 +596,11 @@ class SourceFilesTest(unittest.TestCase):
         # library folders stay readable by whoever shares those folders.
         self.assertNotIn('UMask', unit)
 
+    def test_the_worker_service_does_not_restart_a_refused_worker(self):
+        main = (HERE.parent.parent / 'server' / 'cmd' / 'server' / 'main.go').read_text()
+        self.assertIn('const exitRefused = 78\n', main)
+        self.assertIn('RestartPreventExitStatus=78\n', (HERE / 'watchmymedia-worker.service').read_text())
+
     def test_the_worker_service_is_hardened_as_the_servers(self):
         unit = (HERE / 'watchmymedia-worker.service').read_text()
         server = (HERE / 'watchmymedia.service').read_text()
@@ -605,6 +610,8 @@ class SourceFilesTest(unittest.TestCase):
                      'CacheDirectory=watchmymedia-worker', 'CacheDirectoryMode=0750',
                      # A stop drains it: SIGTERM to the worker alone, then a minute.
                      'KillMode=mixed', 'TimeoutStopSec=60', 'Restart=on-failure',
+                     # A refused key exits 78 (cmd/server's exitRefused): no restart loop.
+                     'RestartPreventExitStatus=78',
                      'After=network-online.target remote-fs.target', 'WantedBy=multi-user.target'):
             self.assertIn(line + '\n', unit)
         for setting in ('NoNewPrivileges', 'PrivateTmp', 'ProtectSystem', 'ProtectKernelTunables',

@@ -165,9 +165,11 @@ func writeJSON(w http.ResponseWriter, v any) error {
 	return json.NewEncoder(w).Encode(v)
 }
 
-// errRefused is a server that will not take this worker: its key, or
-// where it asks from. Asking again changes nothing.
-var errRefused = errors.New("the server refused the worker")
+// ErrRefused is a server that will not take this worker: its key is wrong
+// or revoked, or the worker is not on the server's network. Asking again,
+// or starting the worker again, changes nothing until its configuration
+// does.
+var ErrRefused = errors.New("the server refused the worker")
 
 // errForgotten is a server that no longer knows the connection or the
 // run: it restarted, took the worker as gone, or ended the run.
@@ -180,7 +182,7 @@ func replyError(res *http.Response) error {
 	case http.StatusUnauthorized, http.StatusNotFound, http.StatusGone:
 		return fmt.Errorf("%w (%s)", errForgotten, msg)
 	case http.StatusForbidden:
-		return fmt.Errorf("%w (%s)", errRefused, msg)
+		return fmt.Errorf("%w (%s)", ErrRefused, msg)
 	}
 	return errors.New(msg)
 }

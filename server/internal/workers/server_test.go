@@ -111,7 +111,7 @@ func TestJoin(t *testing.T) {
 	c := NewClient(ClientConfig{Server: p.http.URL, Key: "not-the-key-at-all", Name: "attic", Dir: t.TempDir(), Caps: x264, Log: testLog})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := c.Run(ctx); !errors.Is(err, errRefused) {
+	if err := c.Run(ctx); !errors.Is(err, ErrRefused) {
 		t.Errorf("the worker with a wrong key: %v", err)
 	}
 

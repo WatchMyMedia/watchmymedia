@@ -245,7 +245,7 @@ func (p *pool) run(t *testing.T, ffmpeg string, caps playback.Capabilities, edit
 	go func() {
 		defer close(stopped)
 		// A worker whose key is revoked stops.
-		if err := c.Run(ctx); ctx.Err() == nil && !errors.Is(err, errRefused) {
+		if err := c.Run(ctx); ctx.Err() == nil && !errors.Is(err, ErrRefused) {
 			t.Errorf("the worker stopped: %v", err)
 		}
 	}()

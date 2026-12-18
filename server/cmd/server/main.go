@@ -84,8 +84,21 @@ var openSubtitlesKey = ""
 func main() {
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
-		os.Exit(1)
+		os.Exit(exitStatus(err))
 	}
+}
+
+// exitRefused is the exit status of a worker the server refused (EX_CONFIG):
+// the Linux package's worker unit doesn't restart on it, since starting
+// again with the same key changes nothing.
+const exitRefused = 78
+
+// exitStatus is the exit status for an error run returned.
+func exitStatus(err error) int {
+	if errors.Is(err, workers.ErrRefused) {
+		return exitRefused
+	}
+	return 1
 }
 
 func run(args []string) error {

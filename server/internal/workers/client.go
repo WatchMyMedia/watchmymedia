@@ -125,7 +125,7 @@ func (c *Client) Run(ctx context.Context) error {
 			return served.Err()
 		case ctx.Err() != nil:
 			return nil // drained
-		case errors.Is(err, errRefused):
+		case errors.Is(err, ErrRefused):
 			return err
 		case err != nil:
 			c.log.Warn("worker can't reach the server; trying again", "server", c.cfg.Server, "err", err, "in", wait)
@@ -277,7 +277,7 @@ func (c *Client) join(ctx context.Context) (string, error) {
 	switch res.StatusCode {
 	case http.StatusOK:
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return "", fmt.Errorf("%w (%s)", errRefused, replyText(res))
+		return "", fmt.Errorf("%w (%s)", ErrRefused, replyText(res))
 	case http.StatusNotFound:
 		return "", errors.New("the server takes no workers: give it a workers key")
 	default:
@@ -307,7 +307,7 @@ func (c *Client) serve(ctx context.Context, token string) error {
 		switch {
 		case ctx.Err() != nil:
 			return ctx.Err()
-		case errors.Is(err, errForgotten), errors.Is(err, errRefused):
+		case errors.Is(err, errForgotten), errors.Is(err, ErrRefused):
 			return err
 		case err != nil:
 			if failures++; failures == 3 {
