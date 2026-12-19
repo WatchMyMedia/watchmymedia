@@ -138,12 +138,12 @@ private struct WorkerSettings: View {
                         Text("Allow WatchMyMedia in System Settings › General › Login Items. Until then it converts while \(person) is logged in.")
                     }
                 }
-                if worker.runsAsService, let status, WorkerController.onProcessor(status) {
+                if worker.runsAsService, let note = AppModel.processorNote(status, server: worker.serverName) {
                     LabeledContent {
                         Button("Test Again") { Task { await worker.retest() } }
                     } label: {
-                        Text("This Mac couldn't use its video encoder before anyone logged in")
-                        Text(processorLine(status.measuredPlays))
+                        Text(note.title)
+                        Text(note.detail)
                     }
                 }
                 if let note = model.serviceNote {
@@ -178,11 +178,6 @@ private struct WorkerSettings: View {
         .fixedSize()
         .onAppear { name = worker.name }
         .onChange(of: worker.status?.name) { _, new in if !naming, let new { name = new } }
-    }
-
-    private func processorLine(_ plays: Int) -> String {
-        let count = plays > 0 ? ", up to \(plays == 1 ? "1 play" : "\(plays) plays") at once" : ""
-        return "So it converts with its processor\(count), and tests again when someone logs in."
     }
 
     private var serverLine: String {

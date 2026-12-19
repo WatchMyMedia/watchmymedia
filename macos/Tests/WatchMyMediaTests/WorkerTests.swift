@@ -61,6 +61,13 @@ final class WorkerTests: XCTestCase {
         XCTAssertNotNil(status.keepAwake)
     }
 
+    /// The program leaves keepAwake out when it's off: that agrees with off.
+    func testKeepAwakeLeftOutIsOff() throws {
+        let status = try golden("control-status-minimal.json")
+        XCTAssertNil(WorkerSettingsChange(keepAwake: false).differing(from: status))
+        XCTAssertEqual(WorkerSettingsChange(keepAwake: true).differing(from: status), WorkerSettingsChange(keepAwake: true))
+    }
+
     func testMinimalGoldenStatusDecodes() throws {
         let status = try golden("control-status-minimal.json")
         XCTAssertNotEqual(status.state, .unknown)

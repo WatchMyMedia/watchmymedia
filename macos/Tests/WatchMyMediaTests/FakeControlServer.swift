@@ -222,6 +222,8 @@ final class FakeControlServer: @unchecked Sendable {
                 if let paused = change["paused"] as? Bool { status.paused = paused; status.state = paused ? "paused" : "joined" }
                 if let max = change["maxPlays"] as? Int { status.maxPlays = max }
                 if let name = change["name"] as? String { status.name = name }
+                // True, or left out when off, as the program reports it.
+                if let awake = change["keepAwake"] as? Bool { status.keepAwake = awake ? true : nil }
             }
         case ("POST", "/api/control/server"), ("POST", "/api/control/ask-again"):
             reply(connection, 200, statusBody())

@@ -35,8 +35,9 @@ struct WorkerStatus: Decodable, Equatable, Sendable {
     /// With `duplicate`: the other address the server sees this machine's
     /// approval from.
     var duplicateFrom: String?
-    /// Keep awake while plugged in, as the program run before anyone logs
-    /// in holds it itself.
+    /// Keep awake while plugged in, as the program keeps it: true, or
+    /// absent when off. Only the program run before anyone logs in acts
+    /// on it; the app holds the Mac awake for its own.
     var keepAwake: Bool?
 
     /// The server it joins or asks. The program leaves out what it
@@ -146,7 +147,7 @@ struct WorkerSettingsChange: Encodable, Equatable, Sendable {
         let change = WorkerSettingsChange(paused: paused == status.paused ? nil : paused,
                                           maxPlays: maxPlays == status.maxPlays ? nil : maxPlays,
                                           name: name == status.name ? nil : name,
-                                          keepAwake: keepAwake == status.keepAwake ? nil : keepAwake)
+                                          keepAwake: keepAwake.flatMap { $0 == (status.keepAwake ?? false) ? nil : $0 })
         return change == WorkerSettingsChange() ? nil : change
     }
 }

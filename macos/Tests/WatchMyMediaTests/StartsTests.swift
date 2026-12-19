@@ -393,6 +393,47 @@ final class StartsTests: XCTestCase {
         await withCheckedContinuation { done in app.worker.stop { done.resume() } }
     }
 
+    /// Keep awake changed while the service's program didn't answer: its
+    /// first status since the app opened says it's off (left out), so the
+    /// app sends it once; and nothing when they agree.
+    func testTheServiceAgreesOnKeepAwake() async throws {
+        let service = try await fake(joined(name: "Studio"))
+        items.set(.beforeLogin)
+        harness.defaults.set(true, forKey: "workerRunsAsService")
+        try harness.runService(service)
+        let app = try model()
+        XCTAssertTrue(app.worker.keepAwake)
+        app.worker.choose(robin)
+        await eventually(10, "Keep awake sent") { service.current.keepAwake == true }
+        service.update { $0.plays = 1 }
+        await eventually(10, "the next status") { app.worker.status?.plays == 1 }
+        XCTAssertEqual(service.requests.filter { $0.contains("keepAwake") }, [#"POST /api/control/settings {"keepAwake":true}"#])
+        app.worker.keepAwake = false
+        await eventually(10, "Keep awake off") { app.worker.status?.state == .joined && app.worker.status?.keepAwake == nil }
+        XCTAssertEqual(service.requests.filter { $0.contains("keepAwake") }.count, 2)
+        await withCheckedContinuation { done in app.worker.stop { done.resume() } }
+    }
+
+    /// Before anyone logged in, its encoder unusable: the row says whether
+    /// it converts with its processor or waits for an admin to allow that.
+    func testTheServicesProcessorNote() throws {
+        func status(gpu: String?, error: String?) throws -> WorkerStatus {
+            var fake = joined(name: "Studio")
+            fake.gpu = gpu
+            fake.error = error
+            fake.encoder = "libx264"
+            fake.measuredPlays = 2
+            return try JSONDecoder.watchMyMedia.decode(WorkerStatus.self, from: JSONEncoder().encode(fake))
+        }
+        XCTAssertNil(AppModel.processorNote(try status(gpu: "Apple M4", error: nil), server: "Robin's server"))
+        XCTAssertNil(AppModel.processorNote(nil, server: "Robin's server"))
+        XCTAssertEqual(AppModel.processorNote(try status(gpu: nil, error: nil), server: "Robin's server"), AppModel.StartsNote(
+            title: "This Mac couldn't use its video encoder before anyone logged in",
+            detail: "So it converts with its processor, up to 2 plays at once, and tests again when someone logs in."))
+        XCTAssertEqual(AppModel.processorNote(try status(gpu: nil, error: "no_gpu"), server: "Robin's server")?.detail,
+            "So it would convert with its processor once an admin allows that on Robin's server's Transcoding page. It tests again when someone logs in.")
+    }
+
     /// Only an administrator may claim the service: it's removed again, and
     /// the worker goes on here.
     func testOnlyAnAdministratorClaimsTheService() async throws {

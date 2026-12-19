@@ -325,6 +325,22 @@ final class AppModel {
         worker.serviceProblem.map { Self.note($0, person: WorkerStart.person) }
     }
 
+    /// The service's program on its processor, as it may be before anyone
+    /// logged in; nil when it has the encoder.
+    nonisolated static func processorNote(_ status: WorkerStatus?, server: String) -> StartsNote? {
+        guard let status, WorkerController.onProcessor(status) else { return nil }
+        let title = "This Mac couldn't use its video encoder before anyone logged in"
+        if status.error == .noGPU {
+            // Not on a board: the server takes no plays from it until an
+            // admin allows its processor.
+            return StartsNote(title: title,
+                detail: "So it would convert with its processor once an admin allows that on \(server)'s Transcoding page. It tests again when someone logs in.")
+        }
+        let plays = status.measuredPlays
+        let count = plays > 0 ? ", up to \(plays == 1 ? "1 play" : "\(plays) plays") at once" : ""
+        return StartsNote(title: title, detail: "So it converts with its processor\(count), and tests again when someone logs in.")
+    }
+
     nonisolated static func note(_ problem: WorkerController.ServiceProblem, person: String) -> StartsNote {
         switch problem {
         case .notAdmin:

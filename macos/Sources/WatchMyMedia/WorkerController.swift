@@ -73,7 +73,9 @@ final class WorkerController {
             defaults.set(keepAwake, forKey: Keys.keepAwake)
             updateAwake()
             // Before anyone logs in, the program keeps the Mac awake itself.
-            if runsAsService, control != nil { change(WorkerSettingsChange(keepAwake: keepAwake)) }
+            if runsAsService {
+                if control != nil { change(WorkerSettingsChange(keepAwake: keepAwake)) } else { keepAwakeAgreed = false }
+            }
         }
     }
     var updatesAutomatically: Bool {
@@ -103,6 +105,9 @@ final class WorkerController {
     /// The service's program tested again since this app opened, as when
     /// someone logged in.
     @ObservationIgnored private var retestedSinceLogin = false
+    /// The service's program has the Keep awake this app has, as sent or
+    /// as its first status since the app opened said.
+    @ObservationIgnored private var keepAwakeAgreed = false
 
     private enum Keys {
         static let chosen = "workerServer"
@@ -329,7 +334,11 @@ final class WorkerController {
         if let carried {
             self.carried = nil
             if let change = carried.differing(from: new) { self.change(change) }
+        } else if runsAsService, !keepAwakeAgreed, (new.keepAwake ?? false) != keepAwake {
+            // Changed while the service's program didn't answer.
+            change(WorkerSettingsChange(keepAwake: keepAwake))
         }
+        if runsAsService { keepAwakeAgreed = true }
         sendChosenServer()
         updateAwake()
     }
