@@ -108,6 +108,9 @@ AREAS = {
     # server, the Makefile builds both, and its icons are brand/export's.
     'windows': ['windows/', 'deploy/windows/', 'brand/export/windows/', 'Makefile', 'server/',
                 'deploy/macos/fetch-ffmpeg.sh'],
+    # macos-app: the menu bar app's Swift package. Its tests stand in for
+    # the server and the worker, so nothing else they read is built here.
+    'macos-app': ['macos/'],
 }
 
 # What an area's folders hold that its job neither builds nor tests.

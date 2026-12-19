@@ -65,11 +65,15 @@ sparkle=$(find "$root/macos/.build/artifacts" -type d -name Sparkle.framework -p
 
 # --- layout ---
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources" "$app/Contents/Frameworks"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources" "$app/Contents/Frameworks" \
+  "$app/Contents/Library/LaunchDaemons"
 cp "$bin" "$app/Contents/MacOS/WatchMyMedia"
 cp -R "$sparkle" "$app/Contents/Frameworks/"
 cp "$root"/macos/Resources/* "$app/Contents/Resources/"
 cp "$server" "$app/Contents/Helpers/"
+# The worker's system service, for Starts › Before anyone logs in, where
+# SMAppService.daemon looks for it.
+cp "$root"/macos/LaunchDaemons/*.plist "$app/Contents/Library/LaunchDaemons/"
 if [ "$arches" = "$goarch" ]; then
   cp "$root/build/ffmpeg/darwin-$goarch/ffmpeg" "$root/build/ffmpeg/darwin-$goarch/ffprobe" "$app/Contents/Helpers/"
 else
@@ -84,6 +88,9 @@ cp "$root/deploy/macos/FFMPEG-LICENSE.md" "$app/Contents/Resources/"
 cp "$root/brand/export/macos/AppIcon.icns" "$app/Contents/Resources/"
 plist=$app/Contents/Info.plist
 sed -e "s/__VERSION__/${version#v}/" -e "s/__BUILD__/$build/" "$root/macos/Info.plist" > "$plist"
+# No defaults for checking or installing: a server keeps Sparkle's own
+# question and its person's answer. The app turns both on for a worker
+# alone (UpdateChoices), which installs only its server's release.
 if [ -n "${SPARKLE_FEED_URL:-}" ] && [ -n "${SPARKLE_PUBLIC_KEY:-}" ]; then
   /usr/libexec/PlistBuddy -c "Add :SUFeedURL string $SPARKLE_FEED_URL" -c "Add :SUPublicEDKey string $SPARKLE_PUBLIC_KEY" "$plist"
 fi
@@ -95,9 +102,17 @@ for nested in "$fw"/Versions/B/XPCServices/*.xpc "$fw/Versions/B/Autoupdate" "$f
   [ -e "$nested" ] && sign --preserve-metadata=entitlements "$nested"
 done
 sign "$fw"
+# Each helper has an identifier of its own that never changes: the worker's
+# system service (Starts › Before anyone logs in) is the helper launchd
+# runs, and a registered service is tied to it. See docs/development.md.
 for tool in ffmpeg ffprobe watchmymedia; do
-  sign "$app/Contents/Helpers/$tool"
+  sign --identifier "media.watchmy.WatchMyMedia.$tool" "$app/Contents/Helpers/$tool"
 done
+# launchd runs that helper as root only if it meets the service plist's
+# SpawnConstraint: checked against the helper as signed, and sealed in with
+# the app.
+"$root/macos/service-constraint.sh" "$app/Contents/Library/LaunchDaemons/media.watchmy.WatchMyMedia.worker.plist" \
+  "$app/Contents/Helpers/watchmymedia"
 sign "$app"
 codesign --verify --deep --strict "$app"
 echo "built $app ($version, build $build, $arches; signed: $IDENTITY)"

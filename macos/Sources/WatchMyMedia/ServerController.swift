@@ -1,7 +1,5 @@
 import AppKit
 import Foundation
-import IOKit.pwr_mgt
-import ServiceManagement
 
 /// One running ffmpeg session, as the server reports it.
 struct StreamSession: Decodable, Identifiable {
@@ -37,10 +35,10 @@ struct LocalStatus: Decodable {
 }
 
 /// Runs the Go server from the app bundle and watches it. The server is a
-/// child process: it logs to ~/Library/Logs/WatchMyMedia, keeps its data in
-/// ~/Library/Application Support/WatchMyMedia, is restarted with backoff if
-/// it exits on its own, and is stopped when the app quits. A pipe on its
-/// stdin makes it exit if the app dies without stopping it.
+/// child process (`ProcessRunner`): it logs to ~/Library/Logs/WatchMyMedia,
+/// keeps its data in ~/Library/Application Support/WatchMyMedia, is
+/// restarted with backoff if it exits on its own, and is stopped when the
+/// app quits.
 @MainActor
 final class ServerController: ObservableObject {
     static let shared = ServerController()
@@ -57,25 +55,19 @@ final class ServerController: ObservableObject {
     @Published private(set) var sessions: [StreamSession] = []
     @Published private(set) var plays: [LocalPlay] = []
     @Published private(set) var setupRequired = false
-    @Published private(set) var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     @Published private(set) var port: Int
     let dataDir: URL
-    let logURL: URL
+    var logURL: URL { runner.logURL }
 
-    private var process: Process?
-    private var stdinPipe: Pipe?
+    private let runner: ProcessRunner
     private var pollTask: Task<Void, Never>?
-    private var restartTask: Task<Void, Never>?
-    private var restartDelay: TimeInterval = 1
     private var stopping = false
-    private var powerAssertion: IOPMAssertionID = 0
-    private let decoder: JSONDecoder
+    private let awake = SleepGuard(reason: "WatchMyMedia is playing or recording")
+    private let decoder = JSONDecoder.watchMyMedia
     private let defaults: UserDefaults
-    private let helpersOverride: URL?
     private let session: URLSession
     private let openURL: (URL) -> Bool
-    private var launchLogOffset: UInt64 = 0
 
     init(port configuredPort: Int? = nil, dataDir configuredDataDir: URL? = nil,
          logURL configuredLogURL: URL? = nil, helpers: URL? = nil,
@@ -87,26 +79,11 @@ final class ServerController: ObservableObject {
         port = configuredPort.flatMap(ServerStartup.validPort) ?? fromEnv
             ?? ServerStartup.validPort(defaults.integer(forKey: "port")) ?? 27587
         self.defaults = defaults
-        helpersOverride = helpers
         self.session = session
         self.openURL = openURL
-        let fm = FileManager.default
-        dataDir = configuredDataDir ?? fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("WatchMyMedia", isDirectory: true)
-        logURL = configuredLogURL ?? fm.urls(for: .libraryDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Logs/WatchMyMedia", isDirectory: true)
-            .appendingPathComponent("server.log")
-        decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .custom { decoder in
-            // Go writes RFC 3339 with or without fractional seconds.
-            let s = try decoder.singleValueContainer().decode(String.self)
-            let withFraction = ISO8601DateFormatter()
-            withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            if let d = withFraction.date(from: s) ?? ISO8601DateFormatter().date(from: s) {
-                return d
-            }
-            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "not a date: \(s)"))
-        }
+        dataDir = configuredDataDir ?? AppPaths.serverData
+        runner = ProcessRunner(executable: (helpers ?? AppPaths.helpers).appendingPathComponent("watchmymedia"),
+                               logURL: configuredLogURL ?? AppPaths.logs.appendingPathComponent("server.log"))
     }
 
     var url: URL { URL(string: "http://localhost:\(port)/")! }
@@ -116,16 +93,12 @@ final class ServerController: ObservableObject {
         return true
     }
 
-    private var helpers: URL {
-        helpersOverride ?? Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers", isDirectory: true)
-    }
-
     // MARK: Lifecycle
 
     func start() {
-        guard process == nil else { return }
+        guard !runner.isRunning else { return }
         stopping = false
-        restartTask?.cancel()
+        runner.cancelRestart()
         setupRequired = false
         // Do not poll or open the browser on somebody else's service. A
         // bind probe reads nothing from the app occupying this port.
@@ -134,42 +107,16 @@ final class ServerController: ObservableObject {
             return
         }
         do {
-            let fm = FileManager.default
-            try fm.createDirectory(at: dataDir, withIntermediateDirectories: true)
-            try fm.createDirectory(at: logURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            rotateLog()
-            if !fm.fileExists(atPath: logURL.path) {
-                fm.createFile(atPath: logURL.path, contents: nil)
-            }
-            let log = try FileHandle(forWritingTo: logURL)
-            launchLogOffset = log.seekToEndOfFile()
-
-            let p = Process()
-            p.executableURL = helpers.appendingPathComponent("watchmymedia")
-            p.arguments = ["serve"]
-            var env = ProcessInfo.processInfo.environment
-            env["WATCHMYMEDIA_DATA_DIR"] = dataDir.path
-            env["WATCHMYMEDIA_PORT"] = String(port)
-            env["WATCHMYMEDIA_EXIT_ON_STDIN_EOF"] = "1"
-            // Check for updates in Settings links to the DMG, not a tarball.
-            env["WATCHMYMEDIA_INSTALL"] = "macos-app"
-            p.environment = env
-            let stdin = Pipe()
-            p.standardInput = stdin
-            p.standardOutput = log
-            p.standardError = log
-            p.terminationHandler = { [weak self] proc in
-                let status = proc.terminationStatus
-                Task { @MainActor in self?.exited(process: proc, status: status) }
-            }
-            try p.run()
-            process = p
-            stdinPipe = stdin
+            try FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
+            try runner.start(arguments: ["serve"], environment: [
+                "WATCHMYMEDIA_DATA_DIR": dataDir.path,
+                "WATCHMYMEDIA_PORT": String(port),
+            ]) { [weak self] status in self?.exited(status: status) }
             state = .starting
             startPolling()
         } catch {
             state = .failed(error.localizedDescription)
-            scheduleRestart()
+            runner.scheduleRestart { [weak self] in self?.start() }
         }
     }
 
@@ -177,48 +124,30 @@ final class ServerController: ObservableObject {
     /// uses this before letting the app quit.
     func shutdown(then done: @escaping @MainActor () -> Void) {
         stopping = true
-        restartTask?.cancel()
         pollTask?.cancel()
-        releasePowerAssertion()
-        guard let p = process else {
-            state = .stopped
+        awake.hold(false)
+        runner.stop { [weak self] in
+            self?.sessions = []
+            self?.plays = []
+            self?.state = .stopped
             done()
-            return
-        }
-        p.terminate()
-        let deadline = Date().addingTimeInterval(5)
-        Task.detached {
-            while p.isRunning, Date() < deadline {
-                try? await Task.sleep(for: .milliseconds(100))
-            }
-            if p.isRunning {
-                kill(p.processIdentifier, SIGKILL)
-            }
-            await MainActor.run {
-                self.process = nil
-                self.stdinPipe = nil
-                self.sessions = []
-                self.plays = []
-                self.state = .stopped
-                done()
-            }
         }
     }
 
     func restart() {
         guard !stopping else { return }
         shutdown { [weak self] in
-            self?.restartDelay = 1
+            self?.runner.succeeded()
             self?.start()
         }
     }
 
     func useAnotherPort() {
-        guard process == nil else { return }
+        guard !runner.isRunning else { return }
         do {
             port = try ServerStartup.unusedPort()
             defaults.set(port, forKey: "port")
-            restartDelay = 1
+            runner.succeeded()
             start()
         } catch {
             state = .failed("Couldn't find an available port. Choose Restart Server to try again.")
@@ -229,58 +158,21 @@ final class ServerController: ObservableObject {
         NSApp.terminate(nil)
     }
 
-    private func exited(process exitedProcess: Process, status: Int32) {
-        // A delayed termination callback from a stopped child must not
-        // clear its replacement or schedule another restart.
-        guard process === exitedProcess else { return }
-        process = nil
-        stdinPipe = nil
+    private func exited(status: Int32) {
         pollTask?.cancel()
         sessions = []
         plays = []
-        releasePowerAssertion()
+        awake.hold(false)
         if stopping {
             state = .stopped
             return
         }
-        if ServerStartup.addressInUse(currentLaunchLogTail()) {
+        if ServerStartup.addressInUse(runner.launchLogTail()) {
             state = .portInUse(port)
             return
         }
         state = .failed("server exited with status \(status)")
-        scheduleRestart()
-    }
-
-    private func scheduleRestart() {
-        let delay = restartDelay
-        restartDelay = min(restartDelay * 2, 60)
-        restartTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(delay))
-            guard let self, !Task.isCancelled, !self.stopping, self.process == nil else { return }
-            self.start()
-        }
-    }
-
-    /// Keeps the log from growing forever: one previous file is kept.
-    private func rotateLog() {
-        let fm = FileManager.default
-        let size = (try? fm.attributesOfItem(atPath: logURL.path)[.size] as? Int) ?? 0
-        guard size > 20 * 1024 * 1024 else { return }
-        let old = logURL.deletingPathExtension().appendingPathExtension("1.log")
-        try? fm.removeItem(at: old)
-        try? fm.moveItem(at: logURL, to: old)
-    }
-
-    private func currentLaunchLogTail() -> String {
-        guard let handle = try? FileHandle(forReadingFrom: logURL) else { return "" }
-        defer { try? handle.close() }
-        do {
-            let end = try handle.seekToEnd()
-            try handle.seek(toOffset: max(launchLogOffset, end > 16_384 ? end - 16_384 : 0))
-            return String(data: try handle.readToEnd() ?? Data(), encoding: .utf8) ?? ""
-        } catch {
-            return ""
-        }
+        runner.scheduleRestart { [weak self] in self?.start() }
     }
 
     // MARK: Status
@@ -296,12 +188,12 @@ final class ServerController: ObservableObject {
     }
 
     private func poll() async {
-        guard let child = process, child.isRunning else { return }
+        guard runner.isRunning else { return }
         var req = URLRequest(url: url.appendingPathComponent("api/playback/local"))
         req.timeoutInterval = 2
         do {
             let (data, resp) = try await session.data(for: req)
-            guard process === child, child.isRunning, !Task.isCancelled else { return }
+            guard runner.isRunning, !Task.isCancelled else { return }
             guard (resp as? HTTPURLResponse)?.statusCode == 200 else { return }
             let status = try decoder.decode(LocalStatus.self, from: data)
             state = .running(version: status.version)
@@ -313,40 +205,17 @@ final class ServerController: ObservableObject {
                     defaults.set(true, forKey: "openedInitialSetup")
                 }
             }
-            restartDelay = 1
-            updatePowerAssertion()
+            runner.succeeded()
+            // Keeps the Mac awake while something is streaming, direct
+            // play included.
+            awake.hold(!sessions.isEmpty || !plays.isEmpty)
         } catch {
-            guard process === child, child.isRunning, !Task.isCancelled else { return }
+            guard runner.isRunning, !Task.isCancelled else { return }
             // Still starting, or between a crash and its restart; the
             // termination handler reports the latter.
             if case .running = state {
                 state = .starting
             }
-        }
-    }
-
-    /// Stops the Mac from idle-sleeping while something is streaming,
-    /// direct play included.
-    private func updatePowerAssertion() {
-        if sessions.isEmpty && plays.isEmpty {
-            releasePowerAssertion()
-        } else if powerAssertion == 0 {
-            var id: IOPMAssertionID = 0
-            let ok = IOPMAssertionCreateWithName(
-                kIOPMAssertionTypePreventUserIdleSystemSleep as CFString,
-                IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                "WatchMyMedia is playing or recording" as CFString,
-                &id)
-            if ok == kIOReturnSuccess {
-                powerAssertion = id
-            }
-        }
-    }
-
-    private func releasePowerAssertion() {
-        if powerAssertion != 0 {
-            IOPMAssertionRelease(powerAssertion)
-            powerAssertion = 0
         }
     }
 
@@ -359,18 +228,5 @@ final class ServerController: ObservableObject {
 
     func showLogs() {
         NSWorkspace.shared.activateFileViewerSelecting([logURL])
-    }
-
-    func setLaunchAtLogin(_ on: Bool) {
-        do {
-            if on {
-                try SMAppService.mainApp.register()
-            } else {
-                try SMAppService.mainApp.unregister()
-            }
-        } catch {
-            NSLog("launch at login: %@", error.localizedDescription)
-        }
-        launchAtLogin = SMAppService.mainApp.status == .enabled
     }
 }

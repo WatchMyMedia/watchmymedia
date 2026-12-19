@@ -1,0 +1,118 @@
+import XCTest
+
+/// Words the app's views use, read from their source, where a view gives
+/// no other way to check them.
+final class WordingTests: XCTestCase {
+    private var sources: URL {
+        URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/WatchMyMedia")
+    }
+
+    private func source(_ name: String) throws -> String {
+        try String(contentsOf: sources.appendingPathComponent(name), encoding: .utf8)
+    }
+
+    /// One term for opening at login: "Open at Login" in a menu, as menus
+    /// are worded, and "Open at login" in Settings; never "Launch".
+    func testOpenAtLoginIsOneTerm() throws {
+        for name in try FileManager.default.contentsOfDirectory(atPath: sources.path) where name.hasSuffix(".swift") {
+            XCTAssertFalse(try source(name).localizedCaseInsensitiveContains("Launch at Login"), name)
+        }
+        XCTAssertTrue(try source("MenuContent.swift").contains(#"Toggle("Open at Login""#))
+        XCTAssertTrue(try source("SettingsWindow.swift").contains(#"Toggle("Open at login""#))
+    }
+
+    /// The code an admin approves is only read off this Mac's screen: no
+    /// source puts it in a query, on the pasteboard or in a log, and the
+    /// setup window doesn't let it be selected and copied.
+    func testTheCodeGoesInNoLinkPasteboardOrLog() throws {
+        for name in try FileManager.default.contentsOfDirectory(atPath: sources.path) where name.hasSuffix(".swift") {
+            let text = try source(name)
+            XCTAssertFalse(text.contains(#"URLQueryItem(name: "code""#), name)
+            XCTAssertFalse(text.contains("code="), name)
+            XCTAssertFalse(text.contains("NSPasteboard"), name)
+            for line in text.split(separator: "\n") where line.contains("NSLog") || line.contains("Logger") || line.contains("print(") {
+                XCTAssertNil(line.firstMatch(of: #/\bcode\b/#), "\(name): \(line)")
+            }
+        }
+        let setup = try source("SetupWindow.swift")
+        XCTAssertFalse(setup.contains(".textSelection(.enabled)"), "the code isn't selectable")
+        XCTAssertTrue(setup.contains("if setup.approvalLink != nil {"), "Sign In and Approve… only with a link")
+        XCTAssertTrue(setup.contains("signIn: setup.approvalLink != nil"), "and the lead says so")
+    }
+
+    /// Starts' caption is the model's, which says it in both states.
+    func testTheStartsCaptionIsTheModels() throws {
+        let settings = try source("SettingsWindow.swift")
+        XCTAssertTrue(settings.contains("Text(model.startsCaption)"))
+        XCTAssertFalse(settings.contains("keeps it converting after a restart"))
+    }
+
+    /// The app reads its own version in one place, Versions: as it runs,
+    /// and as it is on disk once replaced.
+    func testTheAppsVersionIsReadInOnePlace() throws {
+        for name in try FileManager.default.contentsOfDirectory(atPath: sources.path) where name.hasSuffix(".swift") {
+            let reads = try source(name).components(separatedBy: "CFBundleShortVersionString").count - 1
+            XCTAssertEqual(reads, name == "ServerBrowser.swift" ? 1 : 0, name)
+        }
+    }
+
+    /// The modifiers chained under the line at `index`.
+    private func chain(_ lines: [Substring], from index: Int) -> [Substring] {
+        var chained: [Substring] = [lines[index]]
+        var next = index + 1
+        while next < lines.count, lines[next].trimmingCharacters(in: .whitespaces).hasPrefix(".") {
+            chained.append(lines[next])
+            next += 1
+        }
+        return chained
+    }
+
+    /// Every picture in setup and Settings is decoration beside words that
+    /// say the same, so VoiceOver skips it: the app icon, the symbols, the
+    /// dots and checkmarks (selection is said by a trait).
+    func testDecorationIsHiddenFromVoiceOver() throws {
+        for name in ["SetupWindow.swift", "SettingsWindow.swift"] {
+            let lines = try source(name).split(separator: "\n", omittingEmptySubsequences: false)
+            for (index, line) in lines.enumerated() where line.contains("Image(") || line.contains("Circle()") {
+                XCTAssertTrue(chain(lines, from: index).contains { $0.contains(".accessibilityHidden(true)") },
+                              "\(name):\(index + 1): \(line.trimmingCharacters(in: .whitespaces))")
+            }
+        }
+        let setup = try source("SetupWindow.swift")
+        XCTAssertEqual(setup.components(separatedBy: ".accessibilityAddTraits(on ? [.isSelected] : [])").count - 1, 2,
+                       "the role tiles and server rows say which is picked")
+    }
+
+    /// On every setup page with Back, Escape is Back; on a fault page, and
+    /// at the top of Settings, the first fix is the default button, and
+    /// Continue gives that up.
+    func testSetupsKeyboard() throws {
+        let setup = try source("SetupWindow.swift")
+        let lines = setup.split(separator: "\n", omittingEmptySubsequences: false)
+        let backs = lines.indices.filter { lines[$0].contains(#"Button("Back")"#) }
+        XCTAssertEqual(backs.count, 2)
+        for index in backs {
+            XCTAssertTrue(chain(lines, from: index).contains { $0.contains(".keyboardShortcut(.cancelAction)") }, "line \(index + 1)")
+        }
+        XCTAssertTrue(setup.contains(".keyboardShortcut(primary && index == 0 ? .defaultAction : nil)"))
+        XCTAssertTrue(setup.contains("primary: true"), "the fault page's card is the page")
+        XCTAssertTrue(setup.contains(".keyboardShortcut(page == .chooseServer ? .defaultAction : nil)"))
+        let settings = try source("SettingsWindow.swift")
+        let buttons = try XCTUnwrap(settings.range(of: "private struct FixButtons: View {"))
+        XCTAssertTrue(settings[buttons.upperBound...].contains(".keyboardShortcut(index == 0 ? .defaultAction : nil)"),
+                      "Settings' fixes make the first the default button")
+        XCTAssertEqual(settings.components(separatedBy: ".defaultAction").count - 1, 1, "and no other in Settings")
+        // The card at the top and the rows under Starts both show theirs so.
+        XCTAssertTrue(settings.contains("FixButtons(fixes: words.fixes.map"))
+        XCTAssertTrue(settings.contains("FixButtons(fixes: note.fixes.map"))
+    }
+
+    /// A page the program's status brings is announced, and the menu bar
+    /// icon says the worker's state.
+    func testChangesAreSpoken() throws {
+        XCTAssertTrue(try source("SetupWindow.swift").contains("AccessibilityNotification.Announcement(text).post()"))
+        XCTAssertTrue(try source("App.swift").contains(".accessibilityLabel(model.menuBarLabel)"))
+        XCTAssertTrue(try source("WorkerMenu.swift").contains("Image(nsImage: summary.mark.dot)"))
+    }
+}
