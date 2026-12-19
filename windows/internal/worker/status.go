@@ -147,6 +147,8 @@ type Update struct {
 	// which the tray reads instead.
 	State string `json:"state,omitempty"`
 	Error string `json:"error,omitempty"`
+	// Detail says more of a failure, a short code beside Error.
+	Detail string `json:"detail,omitempty"`
 	// RetryAt is when a Mac's daemon tries a failed version again.
 	RetryAt time.Time `json:"retryAt,omitzero"`
 }
