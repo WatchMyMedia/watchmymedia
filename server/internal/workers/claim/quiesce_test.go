@@ -78,6 +78,23 @@ func TestQuiescePastTheCeiling(t *testing.T) {
 	}
 }
 
+// A worker that has stopped by the time the ceiling passes doesn't put the
+// update off, whichever the wait sees first.
+func TestQuiesceStoppedAsTheCeilingPasses(t *testing.T) {
+	t.Parallel()
+	h, started := claimedHarness(t, t.Context())
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for i := range 20 {
+		next(t, started, "worker") // it stops as soon as it is told
+		resume, err := h.s.Quiesce(ctx)
+		if err != nil {
+			t.Fatalf("try %d: %v", i, err)
+		}
+		resume()
+	}
+}
+
 // Releasing the worker while an update drains it stops it, as a release
 // does.
 func TestReleasedWhileQuiescing(t *testing.T) {

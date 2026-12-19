@@ -37,6 +37,12 @@ func (s *Service) Quiesce(ctx context.Context) (resume func(), err error) {
 	case <-child.Done():
 		return resume, nil
 	case <-ctx.Done():
+		select {
+		case <-child.Done():
+			// Stopped as the time ran out: the update goes ahead.
+			return resume, nil
+		default:
+		}
 		s.mu.Lock()
 		s.holding, s.held = false, nil
 		if s.owner != nil && s.child == nil {
