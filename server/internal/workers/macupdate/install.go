@@ -1,0 +1,262 @@
+//go:build unix
+
+package macupdate
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// System is what the installer asks of the Mac. The real one runs the
+// system's own tools (system_darwin.go); tests stand in for it.
+type System interface {
+	// Writable fails with CodeNotWritable unless the installer can replace
+	// app from dir, its private folder: app's folder and app itself are
+	// writable by it, and dir is on the same disk.
+	Writable(app, dir string) error
+	// Stage mounts the image dmg read-only and out of sight at mnt, copies
+	// the app in it to dest, and detaches it whatever happens.
+	Stage(ctx context.Context, dmg, mnt, dest string) error
+	// Own gives everything at path the owner and group app has, following
+	// no link.
+	Own(path, app string) error
+	// Check refuses the app at path unless codesign finds it whole and
+	// meeting trust's requirements, Gatekeeper accepts it (trust.Assess),
+	// and its bundle's identifier and version are trust.Identifier and
+	// version.
+	Check(ctx context.Context, path string, trust Trust, version string) error
+	// Swap exchanges the folders staged and app in one step.
+	Swap(staged, app string) error
+	// OS is this Mac's macOS version, such as 27.3.
+	OS() string
+}
+
+// Quiesce has the worker stop taking plays, and returns once its plays
+// have finished or moved off, or fails when ctx ends first (Ceiling).
+// resume starts it again when the install doesn't go ahead after all.
+type Quiesce func(ctx context.Context) (resume func(), err error)
+
+// Installer installs the release a worker's server runs.
+type Installer struct {
+	// App is the installed app (the bundle this program is in), Dir the
+	// installer's private folder.
+	App, Dir string
+	// Running is this program's version.
+	Running string
+	Trust   Trust
+	Fetch   *Fetcher
+	Sys     System
+	Log     *slog.Logger
+	// Now is the clock (time.Now when nil).
+	Now func() time.Time
+	// Progress is told where an install is, for the worker's status; nil
+	// tells nobody.
+	Progress func(Progress)
+}
+
+func (in *Installer) now() time.Time {
+	if in.Now != nil {
+		return in.Now()
+	}
+	return time.Now()
+}
+
+func (in *Installer) tell(p Progress) {
+	if in.Progress != nil {
+		in.Progress(p)
+	}
+}
+
+// NextTry is when the record lets the next try start.
+func (in *Installer) NextTry() time.Time {
+	dir, err := Private(in.Dir)
+	if err != nil {
+		return time.Time{}
+	}
+	return loadRecord(dir).NextTry
+}
+
+// Install moves the installed app to version, after quiesce, and returns
+// nil once it is in place: the caller then starts the new one. It refuses
+// before anything is tried (Check, ErrNoInstaller, ErrNotYet, ErrBusy), or
+// fails with an *Error, which is recorded and puts the next try off.
+func (in *Installer) Install(ctx context.Context, version string, quiesce Quiesce) error {
+	if err := Check(version, in.Running); err != nil {
+		return err
+	}
+	if in.App == "" || len(in.Trust.Key) == 0 || in.Trust.App == "" || in.Trust.Helper == "" || in.Trust.Identifier == "" {
+		in.tell(Progress{Version: version, State: StateFailed, Error: CodeNoInstaller})
+		return ErrNoInstaller
+	}
+	dir, err := Private(in.Dir)
+	if err != nil {
+		return fmt.Errorf("the installer's folder: %w", err)
+	}
+	unlock, err := lock(dir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	rec := loadRecord(dir)
+	now := in.now()
+	if !rec.Due(now) {
+		at := rec.NextTry.UTC().Truncate(time.Second)
+		in.tell(rec.Progress(version))
+		return fmt.Errorf("%w: it tries again at %s", ErrNotYet, at.Format(time.RFC3339))
+	}
+	stage := filepath.Join(dir, "stage")
+	err = in.attempt(ctx, dir, stage, version, &rec, quiesce)
+	// The staged copy, or the old app once swapped, goes either way.
+	if rmErr := os.RemoveAll(stage); rmErr != nil {
+		in.Log.Warn("the installer's staging folder isn't all removed", "err", rmErr)
+	}
+	switch {
+	case err == nil:
+		rec.Succeeded(version, in.now())
+		if saveErr := rec.save(dir); saveErr != nil {
+			in.Log.Warn("the installer can't keep its record", "err", saveErr)
+		}
+		in.Log.Info("worker updated", "from", in.Running, "to", version)
+		return nil
+	case ctx.Err() != nil:
+		// Stopped, not failed: the next start tries again.
+		return ctx.Err()
+	}
+	code := CodeOf(err)
+	rec.Failed(version, code, err.Error(), in.now())
+	if saveErr := rec.save(dir); saveErr != nil {
+		in.Log.Warn("the installer can't keep its record", "err", saveErr)
+	}
+	in.tell(rec.Progress(version))
+	in.Log.Warn("worker update failed", "version", version, "error", code, "err", err, "next", rec.NextTry)
+	return err
+}
+
+// attempt is one try, steps 3 to 7 of the package's.
+func (in *Installer) attempt(ctx context.Context, dir, stage, version string, rec *Record, quiesce Quiesce) error {
+	if err := in.Sys.Writable(in.App, dir); err != nil {
+		return err
+	}
+	in.tell(Progress{Version: version, State: StateDownloading})
+	dmg, err := in.download(ctx, dir, version, rec)
+	if err != nil {
+		return err
+	}
+	in.tell(Progress{Version: version, State: StateInstalling})
+	if err := os.RemoveAll(stage); err != nil {
+		return fail(CodeFailed, "the staging folder: %w", err)
+	}
+	if err := os.Mkdir(stage, 0o700); err != nil {
+		return fail(CodeFailed, "the staging folder: %w", err)
+	}
+	staged := filepath.Join(stage, AppName)
+	if err := in.Sys.Stage(ctx, dmg, filepath.Join(dir, "mount"), staged); err != nil {
+		return err
+	}
+	// Owned first and checked last: what is checked is what is swapped in.
+	if err := in.Sys.Own(staged, in.App); err != nil {
+		return err
+	}
+	if err := in.Sys.Check(ctx, staged, in.Trust, version); err != nil {
+		return err
+	}
+	in.tell(Progress{Version: version, State: StateWaiting})
+	qctx, cancel := context.WithTimeout(ctx, Ceiling)
+	resume, err := quiesce(qctx)
+	cancel()
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return fail(CodePlays, "the worker's plays didn't finish or move off within %s: %w", Ceiling, err)
+	}
+	in.tell(Progress{Version: version, State: StateInstalling})
+	if err := in.Sys.Swap(staged, in.App); err != nil {
+		resume()
+		return err
+	}
+	if err := removeFile(dmgPath(dir, version)); err != nil {
+		in.Log.Warn("the installer can't remove its download", "err", err)
+	}
+	return nil
+}
+
+// dmgPath is where version's image is kept in dir.
+func dmgPath(dir, version string) string {
+	return filepath.Join(dir, "WatchMyMedia-"+version+".dmg")
+}
+
+// download is version's image in dir, checked against the feed's key: the
+// one downloaded and checked before when there is one, else fetched now.
+func (in *Installer) download(ctx context.Context, dir, version string, rec *Record) (string, error) {
+	path := dmgPath(dir, version)
+	if v := rec.Verified; v != nil && v.Version == version {
+		if err := Verify(path, v.Length, v.Signature, in.Trust.Key); err == nil {
+			in.Log.Info("worker update uses the download it checked before", "version", version)
+			return path, nil
+		}
+		in.Log.Warn("the download checked before no longer passes: fetching it again", "version", version)
+	}
+	// Only one download is kept: an earlier version's goes.
+	if v := rec.Verified; v != nil {
+		_ = removeFile(dmgPath(dir, v.Version))
+	}
+	rec.Verified = nil
+	feed, err := in.Fetch.Feed(ctx)
+	if err != nil {
+		return "", err
+	}
+	item, err := FindItem(feed, version, in.Fetch.Host)
+	if err != nil {
+		return "", err
+	}
+	if min := item.MinimumSystem; min != "" && olderSystem(in.Sys.OS(), min) {
+		return "", fail(CodeSystem, "%s needs macOS %s; this Mac runs %s", version, min, in.Sys.OS())
+	}
+	part := path + ".part"
+	if err := in.Fetch.Download(ctx, item, part); err != nil {
+		return "", err
+	}
+	if err := Verify(part, item.Length, item.Signature, in.Trust.Key); err != nil {
+		_ = removeFile(part)
+		return "", err
+	}
+	if err := os.Rename(part, path); err != nil {
+		_ = removeFile(part)
+		return "", fail(CodeFailed, "the download: %w", err)
+	}
+	rec.Verified = &Verified{Version: version, File: filepath.Base(path), Length: item.Length, Signature: item.Signature}
+	if err := rec.save(dir); err != nil {
+		in.Log.Warn("the installer can't keep its record", "err", err)
+	}
+	return path, nil
+}
+
+// olderSystem reports whether macOS version have is older than want, both
+// dotted numbers; one that can't be read isn't held against the release.
+func olderSystem(have, want string) bool {
+	h, w := strings.Split(have, "."), strings.Split(want, ".")
+	for i := range max(len(h), len(w)) {
+		var a, b int
+		var errA, errB error
+		if i < len(h) {
+			a, errA = strconv.Atoi(h[i])
+		}
+		if i < len(w) {
+			b, errB = strconv.Atoi(w[i])
+		}
+		if errA != nil || errB != nil {
+			return false
+		}
+		if a != b {
+			return a < b
+		}
+	}
+	return false
+}
