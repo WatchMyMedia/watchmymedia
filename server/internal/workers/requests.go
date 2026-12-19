@@ -999,7 +999,7 @@ func (s *Server) TurnAway(id string) error {
 			}
 		}
 	}
-	h := &hold{HoldInfo: HoldInfo{ID: p.ID, Name: p.Name, System: p.System, Address: p.Address, Until: now.Add(askAgainAfter)}, keys: p.coolingKeys()}
+	h := &hold{ID: p.ID, Name: p.Name, System: p.System, Address: p.Address, Until: now.Add(askAgainAfter), keys: p.coolingKeys()}
 	for _, key := range h.keys {
 		if old := s.asks.cooling[key]; old != nil {
 			// The machine turned away again: the new hold replaces the
