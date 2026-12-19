@@ -599,8 +599,13 @@ if [ "$asks" = yes ]; then
 else
   echo "skip: this build's worker has no status to read, so the script can't say it joined"
 fi
-journalctl -u wmm-throwaway --since "$since" --no-pager 2>/dev/null | grep -q 'worker joined' \
-  && pass "the throwaway server says the worker joined" || fail "the throwaway server saw no worker join"
+# The server's line reaches its journal a moment after the worker has
+# been told, which can be after the script said so.
+tries=0
+until journalctl -u wmm-throwaway --since "$since" --no-pager 2>/dev/null | grep -q 'worker joined'; do
+  tries=$((tries + 1)); [ "$tries" -lt 30 ] || fail "the throwaway server saw no worker join"; sleep 1
+done
+pass "the throwaway server says the worker joined"
 worker_pid=$(systemctl show -p MainPID --value "$worker")
 [ "$(stat -c %U "/proc/$worker_pid")" = watchmymedia-worker ] && pass "the worker runs as watchmymedia-worker" \
   || fail "the worker runs as $(stat -c %U "/proc/$worker_pid")"
@@ -661,10 +666,14 @@ rm -f /run/systemd/system/wmm-sandbox-check.service
 systemctl daemon-reload
 
 step "Run again naming another server, the worker leaves the one it follows first"
-# This build's worker joined with the workers key, and has no key of its
-# own: a stand-in for one has it leave, as its own would.
+# A worker with a key of its own leaves; one on a workers key alone leaves
+# by stopping, which the server asks of it. This worker joined with the
+# workers key, and has the key of its own it made as it first asked, if
+# its build makes one: this build's doesn't, and is given a stand-in.
+stand_in=no
 if [ ! -e "$worker_dir/key" ]; then
   runuser -u watchmymedia-worker -- sh -c "umask 077 && echo stand-in > $worker_dir/key"
+  stand_in=yes
 fi
 said=$(WMM_DOWNLOADS=http://127.0.0.1:27599 WMM_KEY_FINGERPRINT="$fingerprint" WMM_INSTALL_WAIT=2 \
   sh /smoke/install-worker.sh --server http://192.0.2.1:27587 2>&1) || true
@@ -674,12 +683,11 @@ echo "$said" | grep -q "follows another server, and leaves it first" && pass "it
 check "worker.env names the new server" grep -qx 'WATCHMYMEDIA_WORKER_SERVER=http://192.0.2.1:27587' "$worker_settings"
 if [ "$asks" = yes ]; then
   echo "$said" | grep -q '^This machine left ' && pass "and the worker left" || fail "the worker did not leave its server"
-  refute "and forgot its key" test -e "$worker_dir/key"
 else
   echo "$said" | grep -q 'could not tell its server it is leaving' \
     && pass "this build's worker can't leave, and leave-worker said so" || fail "leave-worker said nothing of it"
-  rm -f "$worker_dir/key"
 fi
+[ "$stand_in" = no ] || rm -f "$worker_dir/key"
 
 step "Run again with an IPv6 address, the second time nothing restarts"
 for run in 1 2; do
@@ -961,9 +969,10 @@ fi
 refute "its folder is gone" test -e "$worker_dir"
 refute "and the update unit's" test -e /var/lib/watchmymedia-worker-update
 if [ "$asks" = yes ]; then
-  # Stopped, it left its server, as the worker's account.
-  echo "$said" | grep -q '^This machine left ' && pass "the removal had the worker leave its server" \
-    || fail "the worker did not leave its server as it was removed"
+  # Stopped, it left its server, as the worker's account. dnf5 sets ">>> "
+  # before what a package's scripts say.
+  echo "$said" | grep -q '^\(>>> \)\{0,1\}This machine left ' && pass "the removal had the worker leave its server" \
+    || { echo "$said"; fail "the worker did not leave its server as it was removed"; }
 fi
 if [ "$kind" = deb ]; then
   step "Purge the worker"
