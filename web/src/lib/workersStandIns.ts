@@ -2,7 +2,7 @@
 // address and title here is made up.
 
 import type { components } from '../api/schema'
-import type { MadeWorkerKey, Worker, WorkerDetail, WorkerKey, WorkersHub } from '../api/workers'
+import type { JoinRequest, MadeWorkerKey, Worker, WorkerDetail, WorkerKey, WorkersHub } from '../api/workers'
 
 export const NOW = new Date('2026-12-18T20:00:00Z')
 export const VERSION = '3.3.0'
@@ -44,6 +44,10 @@ export function hub(over: Partial<WorkersHub> = {}): WorkersHub {
     keys: [key()],
     placement: 'workers_first', placementFromConfig: false, hasKey: true, version: VERSION, image: `ghcr.io/watchmymedia/watchmymedia:${VERSION}`,
     addresses: ['http://192.0.2.10:27587'],
+    commands: {
+      linux: 'curl -fsSL https://downloads.watchmy.media/worker | sh',
+      docker: `docker run -d --name watchmymedia-worker --restart unless-stopped --network host -v watchmymedia-worker:/data ghcr.io/watchmymedia/watchmymedia:${VERSION} worker`,
+    },
     ...over,
   }
 }
@@ -64,4 +68,25 @@ export function made(over: Partial<MadeWorkerKey> = {}): MadeWorkerKey {
     file: { name: 'watchmymedia-workers.yaml', content: 'apiVersion: v1\nkind: Secret\nstringData:\n  key: "wmw_standinstandinstandinstandin"\n', command: 'kubectl apply -f watchmymedia-workers.yaml' },
     ...over,
   }
+}
+
+/** A machine asking to join: a Linux box with an Intel GPU, asked two minutes before NOW. */
+export function request(over: Partial<JoinRequest> = {}): JoinRequest {
+  return {
+    id: 'r1', code: '7KQ2', name: 'nas-box', install: 'deb', system: { os: 'linux', arch: 'amd64', model: 'Intel N100' }, address: '192.0.2.31',
+    askedAt: '2026-12-18T19:58:00Z', expiresAt: '2026-12-18T20:08:00Z', ...over,
+  }
+}
+
+/** The Mac app asking, just now. */
+export function macRequest(over: Partial<JoinRequest> = {}): JoinRequest {
+  return request({ id: 'r2', code: '4F7K', name: 'Robin’s Mac mini', install: 'macos-app', system: { os: 'darwin', arch: 'arm64', model: 'Mac mini with M4' }, address: '192.0.2.23', askedAt: '2026-12-18T20:00:00Z', ...over })
+}
+
+/** A Mac that joined by approval: a key of its own, VideoToolbox, 7 at once. */
+export function macWorker(over: Partial<Worker> = {}): Worker {
+  return worker('Robin’s Mac mini', {
+    install: 'macos-app', system: { os: 'darwin', arch: 'arm64', model: 'Mac mini with M4' }, ownKey: true, keyId: 9, address: '192.0.2.23', automatic: 7, limit: 7,
+    capabilities: caps({ hwaccel: 'videotoolbox', encoder: 'h264_videotoolbox', hevcEncoder: 'hevc_videotoolbox', speed4k: 140 }), ...over,
+  })
 }

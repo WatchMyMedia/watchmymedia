@@ -6,14 +6,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { liveActivityQuery } from '../../../api/activity'
 import { librariesQuery, liveTVCapabilitiesQuery, serverQuery } from '../../../api/queries'
 import { settingsQuery, trickplayQuery } from '../../../api/settings'
-import { workerQuery, workersHubQuery, type WorkersHub } from '../../../api/workers'
+import { ApiError } from '../../../api/client'
+import { joinRequestQuery, workerQuery, workersHubQuery, type WorkersHub } from '../../../api/workers'
 import { AuthContext, type AuthContextValue } from '../../../authContext'
 import { shouldAskToLeave } from '../../../lib/drafts'
 import { draftChanged, fileRequest, startDraft, type HeldKey } from '../../../lib/workers'
-import { detail, emptyHub, hub, key, made, noGpu, NOW, VERSION, worker } from '../../../lib/workersStandIns'
+import { detail, emptyHub, hub, key, macRequest, macWorker, made, noGpu, NOW, request, VERSION, worker } from '../../../lib/workersStandIns'
 import { NowPlaying } from '../../activity/NowPlaying'
 import { TranscodingSettings } from '../Transcoding'
-import { AddWorkerFlow, CheckStep, ReadyStep, StartStep, WhereStep } from './AddWorker'
+import { AddWorkerFlow, ApproveStep, CheckStep, JoinReadyStep, JoinStartStep, ReadyStep, StartStep, WhereStep } from './AddWorker'
+import { ApproveWorkerPage } from './Approve'
 import { TranscodingHub } from './Hub'
 import { WorkerPage } from './Worker'
 import { RevokeKeyDialog } from './Workers'
@@ -122,6 +124,84 @@ describe('the Transcoding page', () => {
   })
 })
 
+describe('machines asking to join', () => {
+  it('each with its code, name, system and address, Approve and Turn away, and the note', async () => {
+    const { html, words } = await hubPage(hub({ requests: [request({ askedAt: '2026-12-18T19:58:00Z' }), macRequest({ askedAt: '2026-12-18T20:00:00Z' })] }))
+    expect(words).toContain('2 machines are asking to help')
+    expect(words).toContain('nas-box Linux · Intel N100 · 192.0.2.31 · asked 2 minutes ago')
+    expect(words).toContain('Robin’s Mac mini Mac mini with M4 · 192.0.2.23 · asked just now')
+    expect(words).toContain('Code 7 K Q 2')
+    expect(html).toContain('>7KQ2<')
+    expect(words.match(/Approve/g)?.length).toBeGreaterThanOrEqual(2)
+    expect(words).toContain('Turn away')
+    expect(words).toContain('Approve one if it shows the same code. Requests come only from this network, and go away after 10 minutes.')
+    // Above the machines that convert.
+    expect(words.indexOf('machines are asking')).toBeLessThan(words.indexOf('Where video is converted'))
+  })
+
+  it('on an empty hub too, and none asking draws nothing', async () => {
+    expect((await hubPage({ ...emptyHub(), requests: [request()] })).words).toContain('1 machine is asking to help')
+    expect((await hubPage(hub())).words).not.toContain('asking to help')
+  })
+
+  it('away from home: Approve is marked as asking for the password, Turn away isn’t', async () => {
+    const { html } = await hubPage(hub({ requests: [request()] }), true)
+    expect(html).toMatch(/Approve<span class="sr-only"> \(asks for your password\)<\/span>/)
+    expect(html).not.toMatch(/Turn away<span class="sr-only">/)
+  })
+
+  it('a ready Mac or PC says it runs the app', async () => {
+    expect((await hubPage(hub({ workers: [macWorker()] }))).words).toContain('the WatchMyMedia app')
+  })
+})
+
+describe('the approval page', () => {
+  const at = (code: string) => `/settings/transcoding/approve?code=${code}`
+
+  it('asks whether to let the machine convert, with its code to compare, and who is approving', async () => {
+    qc.setQueryData(joinRequestQuery('4F7K').queryKey, macRequest())
+    const words = text(await draw(<ApproveWorkerPage />, { path: at('4f7k') }))
+    expect(words).toContain('Let this Mac convert for Lantern House?')
+    expect(words).toContain('It can’t see accounts or change settings.')
+    expect(words).toContain('Robin’s Mac mini Mac mini with M4 · 192.0.2.23 · asked at')
+    expect(words).toContain('Code 4 F 7 K')
+    expect(words).toContain('Check it matches the code on the Mac.')
+    expect(words).toContain('Signed in as Robin, an admin. The Mac gets a key of its own; your password stays with the server.')
+    expect(words).toContain('Not now')
+    expect(words).toContain('Turn it away')
+    expect(words).toContain('Approve')
+  })
+
+  it('away from home, Approve says it asks for the password', async () => {
+    qc.setQueryData(joinRequestQuery('7KQ2').queryKey, request())
+    const words = text(await draw(<ApproveWorkerPage />, { path: at('7KQ2'), away: true }))
+    expect(words).toContain('Let nas-box convert for Lantern House?')
+    expect(words).toContain('Check it matches the code nas-box shows.')
+    expect(words).toContain('Away from home, this asks for your password.')
+  })
+
+  it('a code no machine shows any more, and a link without one, send to Transcoding', async () => {
+    // As the server answered it: no retry when the page opens.
+    qc.setQueryDefaults(joinRequestQuery('7KQ2').queryKey, { retryOnMount: false })
+    qc.getQueryCache().build(qc, { queryKey: joinRequestQuery('7KQ2').queryKey }).setState({ status: 'error', error: new ApiError(new Response(null, { status: 404 }), null) })
+    const gone = text(await draw(<ApproveWorkerPage />, { path: at('7KQ2') }))
+    expect(gone).toContain('No machine is asking with 7KQ2')
+    expect(gone).toContain('A request goes away after 10 minutes')
+    expect(gone).toContain('Open Transcoding')
+    for (const path of ['/settings/transcoding/approve', at('7KQO')]) {
+      expect(text(await draw(<ApproveWorkerPage />, { path }))).toContain('This link has no machine’s code')
+    }
+  })
+
+  it('someone who isn’t an admin is offered a sign-in as someone else, and nothing is asked', async () => {
+    const words = text(await draw(<ApproveWorkerPage />, { admin: false, path: at('7KQ2') }))
+    expect(words).toContain('Only an admin can approve a worker')
+    expect(words).toContain('You’re signed in as Sam.')
+    expect(words).toContain('Sign in as someone else')
+    expect(qc.getQueryState(joinRequestQuery('7KQ2').queryKey)).toBeUndefined()
+  })
+})
+
 describe('revoking a key', () => {
   it('says what stops, changes and stays, with the real counts', async () => {
     const words = text(await draw(<RevokeKeyDialog k={key({ plays: 2, limit: 6 })} hub={hub()} onClose={() => {}} />))
@@ -149,12 +229,12 @@ describe('Add a worker', () => {
   const noop = () => {}
 
   it('step 1 is a draft: making the key is marked when it asks for the password', async () => {
-    const home = text(await draw(<WhereStep hub={h} draft={first} first={first} folders={['/media/films']} held={null} onChange={noop} onDraft={noop} onHeld={noop} />, { path: `${base}/where` }))
+    const home = text(await draw(<WhereStep hub={h} place="kubernetes" draft={first} first={first} folders={['/media/films']} held={null} onPlace={noop} onStart={noop} onChange={noop} onHeld={noop} />, { path: `${base}/where` }))
     expect(home).toContain('Where will the worker run?')
     expect(home).toContain('Make the key and show the setup')
     expect(home).toContain('http://192.0.2.10:27587')
     expect(home).not.toContain('asks for your password')
-    const away = text(await draw(<WhereStep hub={h} draft={first} first={first} folders={[]} held={null} onChange={noop} onDraft={noop} onHeld={noop} />, { path: `${base}/where`, away: true }))
+    const away = text(await draw(<WhereStep hub={h} place="kubernetes" draft={first} first={first} folders={[]} held={null} onPlace={noop} onStart={noop} onChange={noop} onHeld={noop} />, { path: `${base}/where`, away: true }))
     expect(away).toContain('asks for your password')
     expect(away).toContain('Away from home, this asks for your password.')
   })
@@ -167,7 +247,7 @@ describe('Add a worker', () => {
   })
 
   it('back on step 1 after the key is made: the key stays, and the button shows the setup again', async () => {
-    const words = text(await draw(<WhereStep hub={h} draft={first} first={first} folders={[]} held={held} onChange={noop} onDraft={noop} onHeld={noop} />, { path: `${base}/where` }))
+    const words = text(await draw(<WhereStep hub={h} place="kubernetes" draft={first} first={first} folders={[]} held={held} onPlace={noop} onStart={noop} onChange={noop} onHeld={noop} />, { path: `${base}/where` }))
     expect(words).toContain('The key Cluster 2 is made')
     expect(words).toContain('Going back doesn’t undo it.')
     expect(words).toContain('Show the setup')
@@ -236,6 +316,83 @@ describe('Add a worker', () => {
     expect(words).toContain('Finish with 2 workers')
   })
 
+  it('step 1 offers five places; a machine of its own needs no key, so nothing asks for the password', async () => {
+    const none = text(await draw(<WhereStep hub={h} place={null} draft={first} first={first} folders={[]} held={null} onPlace={noop} onStart={noop} onChange={noop} onHeld={noop} />, { path: `${base}/where`, away: true }))
+    for (const p of ['A Mac', 'A Windows PC', 'Linux', 'Docker', 'Kubernetes']) expect(none).toContain(p)
+    expect(none).toContain('Step 1 of 4')
+    expect(none).toContain('3 Approve it asks for your password 4 Ready')
+    expect(none).toContain('Choose where it runs.')
+    expect(none).not.toContain('Address the worker uses')
+    const docker = text(await draw(<WhereStep hub={h} place="docker" draft={first} first={first} folders={[]} held={null} onPlace={noop} onStart={noop} onChange={noop} onHeld={noop} />, { path: `${base}/where`, away: true }))
+    expect(docker).toContain('Show how to start it')
+    expect(docker).toContain('Approved once')
+    expect(docker).not.toContain('Name for its key')
+    expect(docker).not.toContain('Away from home, this asks for your password.')
+  })
+
+  it('step 2 on a Mac: this server’s version of the app, three things, and waiting for it to ask', async () => {
+    const words = text(await draw(<JoinStartStep place="mac" hub={h} waiting={[]} dockerGpu="dri" onDockerGpu={noop} />, { path: `${base}/start` }))
+    expect(words).toContain('Start it on the Mac')
+    expect(words).toContain(`Version ${VERSION}, the same as this server.`)
+    expect(words).toContain('Download for Mac')
+    expect(words).toContain('Open it and choose Help my server convert video')
+    expect(words).toContain('Then pick Lantern House.')
+    expect(words).toContain('Waiting for a Mac to ask')
+    expect(words).toContain('enter http://192.0.2.10:27587')
+    expect(words).toContain('Finish later')
+    const html = await draw(<JoinStartStep place="windows" hub={h} waiting={[]} dockerGpu="dri" onDockerGpu={noop} />, { path: `${base}/start` })
+    expect(html).toContain(`releases/download/v${VERSION}/WatchMyMedia-${VERSION}-x64-setup.exe`)
+    expect(text(html)).toContain('Make it private, or choose Enter an address…')
+  })
+
+  it('step 2 on Linux and in Docker: the server’s command, what the machine prints, and the container’s GPU', async () => {
+    const linux = text(await draw(<JoinStartStep place="linux" hub={h} waiting={[]} dockerGpu="dri" onDockerGpu={noop} />, { path: `${base}/start` }))
+    expect(linux).toContain('curl -fsSL https://downloads.watchmy.media/worker | sh')
+    expect(linux).toContain('Found Lantern House at 192.0.2.10:27587')
+    expect(linux).toContain('Waiting for a machine to ask')
+    const docker = text(await draw(<JoinStartStep place="docker" hub={h} waiting={[]} dockerGpu="nvidia" onDockerGpu={noop} />, { path: `${base}/start` }))
+    expect(docker).toContain('Intel or AMD')
+    expect(docker).toContain('--gpus all')
+    expect(docker).toContain(`ghcr.io/watchmymedia/watchmymedia:${VERSION} worker`)
+    expect(docker).toContain('docker logs watchmymedia-worker')
+  })
+
+  it('step 2 with a machine of that kind asking already: approve it from there', async () => {
+    const words = text(await draw(<JoinStartStep place="linux" hub={h} waiting={[request()]} dockerGpu="dri" onDockerGpu={noop} />, { path: `${base}/start` }))
+    expect(words).toContain('nas-box is asking already')
+    expect(words).toContain('Approve nas-box')
+  })
+
+  it('step 3: the machine, its code, Turn it away, and Approve marked away from home', async () => {
+    const words = text(await draw(<ApproveStep place="linux" asking={[request()]} onApproved={noop} />, { path: `${base}/approve`, away: true }))
+    expect(words).toContain('Approve nas-box')
+    expect(words).toContain('A machine asked to help convert for this server. Check it shows the same code.')
+    expect(words).toContain('Linux · Intel N100 · 192.0.2.31 · asked at')
+    expect(words).toContain('Code 7 K Q 2')
+    expect(words).toContain('Not the machine you started? Choose Turn it away ; it can ask again later.')
+    expect(words).toContain('Away from home, this asks for your password.')
+    const two = text(await draw(<ApproveStep place="linux" asking={[request(), request({ id: 'r3', code: 'M3TA', name: 'garage-pc' })]} onApproved={noop} />, { path: `${base}/approve` }))
+    expect(two).toContain('2 machines asked')
+    expect(two).toContain('garage-pc')
+    expect(two).toContain('Turn away')
+  })
+
+  it('step 4 while it tests, then what changed', async () => {
+    const testing = worker('nas-box', { install: 'deb', ownKey: true, state: 'testing', capabilities: undefined })
+    qc.setQueryData(workerQuery('nas-box').queryKey, { ...testing, plays: [] })
+    const words = text(await draw(<JoinReadyStep name="nas-box" place="linux" hub={hub({ workers: [testing] })} />, { path: `${base}/ready` }))
+    expect(words).toContain('Joined with a key of its own')
+    expect(words).toContain('Testing its GPU')
+    expect(words).toContain('Exit and check later')
+    const ready = worker('nas-box', { install: 'deb', ownKey: true })
+    qc.setQueryData(workerQuery('nas-box').queryKey, { ...ready, plays: [] })
+    const done = text(await draw(<JoinReadyStep name="nas-box" place="linux" hub={hub({ workers: [...hub().workers, ready] })} />, { path: `${base}/ready` }))
+    expect(done).toContain('nas-box is converting for this server')
+    expect(done).toContain('nas-box has a key of its own')
+    expect(done).toContain('It updates with the system’s other packages.')
+    expect(done).toContain('Done')
+  })
+
   it('step 4 says what changed and what happens next', async () => {
     const words = text(await draw(<ReadyStep held={held} hub={h} finished={{ ready: ['node-b'], waiting: [] }} />, { path: `${base}/ready` }))
     expect(words).toContain('node-b is converting for this server')
@@ -249,7 +406,7 @@ describe('Add a worker', () => {
 describe('a worker’s page', () => {
   async function page(w: ReturnType<typeof detail>, away = false) {
     qc.setQueryData(workerQuery(w.name).queryKey, w)
-    const html = await draw(<WorkerPage name={w.name} />, { path: `/settings/transcoding/workers/${w.name}`, away })
+    const html = await draw(<WorkerPage name={w.name} />, { path: `/settings/transcoding/workers/${encodeURIComponent(w.name)}`, away })
     return { html, words: text(html) }
   }
 
@@ -275,13 +432,13 @@ describe('a worker’s page', () => {
   it('Remove is off while the worker is connected, with its reason', async () => {
     const { html, words } = await page(detail('node-a'))
     expect(words).toContain('node-a is running, so it would join again with its key. Stop it first.')
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Remove<\/button>/)
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Remove…<\/button>/)
   })
 
   it('Remove is on once it isn’t connected', async () => {
     const { html, words } = await page(detail('node-b', { state: 'not_answering', joined: false, lastSeen: '2026-12-18T19:00:00Z' }))
     expect(words).toContain('node-b isn’t connected. Removing it forgets its settings here.')
-    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Remove<\/button>/)
+    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Remove…<\/button>/)
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Test again<\/button>/)
   })
 
@@ -295,6 +452,30 @@ describe('a worker’s page', () => {
   it('Take new plays off: it says when it is safe to stop', async () => {
     expect((await page(detail('node-a', { state: 'paused', paused: true, used: 2 }))).words).toContain('node-a is finishing 2 plays')
     expect((await page(detail('node-a', { state: 'paused', paused: true, used: 0, safeToStop: true }))).words).toContain('It’s safe to stop node-a now')
+  })
+
+  it('a Mac approved with a key of its own: the app, its settings with Rename, updates, and Remove while it runs', async () => {
+    const { html, words } = await page({ ...macWorker({ firstSeen: '2026-12-18T20:16:00Z' }), plays: [] })
+    expect(words).toContain(`The WatchMyMedia app on a Mac · approved on 18 December · version ${VERSION}, the same as this server · at 192.0.2.23`)
+    expect(words).toContain('Settings Take new plays')
+    expect(words).toContain('Name Robin’s Mac mini Rename')
+    expect(words).toContain('The same settings as in WatchMyMedia’s Settings on the Mac. Change them here or there.')
+    expect(words).toContain('Installed as The WatchMyMedia app for Mac')
+    expect(words).toContain('Updates It updates itself when this server does.')
+    expect(words).toContain('Pause Converting in WatchMyMedia’s menu on the Mac')
+    expect(words).toContain('The Mac says it was removed. To bring it back, set it up on the Mac and approve it again.')
+    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Remove…<\/button>/)
+  })
+
+  it('Linux and Docker: the commands that update and stop it on its machine', async () => {
+    const deb = (await page(detail('nas-box', { install: 'deb', ownKey: true }))).words
+    expect(deb).toContain('sudo apt update && sudo apt install --only-upgrade watchmymedia-worker')
+    expect(deb).toContain('sudo systemctl stop watchmymedia-worker')
+    qc.setQueryData(workersHubQuery.queryKey, hub())
+    const docker = (await page(detail('box', { install: 'docker', ownKey: true }))).words
+    expect(docker).toContain('docker rm -f watchmymedia-worker docker run -d')
+    expect(docker).toContain('--device /dev/dri')
+    expect(docker).toContain('docker stop watchmymedia-worker')
   })
 
   it('keeps members out', async () => {

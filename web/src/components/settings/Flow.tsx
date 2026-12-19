@@ -34,7 +34,7 @@ export type FooterAction = {
  * The page's Settings sidebar and app bar are not drawn while it is open.
  */
 export function FlowFrame({
-  tab, crumbs, steps, current, stepHref, title, lede, finished, help, back, skip, next, extra, children, wide, keptOut,
+  tab, crumbs, steps, current, stepHref, title, lede, finished, help, back, skip, next, extra, children, wide, keptOut, forMembers,
 }: {
   tab: SettingsTab
   crumbs: Crumb[]
@@ -56,6 +56,8 @@ export function FlowFrame({
   wide?: boolean
   /** What was kept when the gate closes in the middle. */
   keptOut?: { kept: ReactNode[]; carryOn: ReactNode[] }
+  /** What someone who isn't an admin sees, for a page opened from elsewhere that an admin must answer. */
+  forMembers?: { body: ReactNode; next: FooterAction }
 }) {
   const auth = useAuth()
   const go = useGo()
@@ -87,7 +89,7 @@ export function FlowFrame({
 
   let body: ReactNode
   if (member) {
-    body = <p className="rounded-xl border border-line bg-surface p-5">Only admins can change the server’s settings.</p>
+    body = forMembers?.body ?? <p className="rounded-xl border border-line bg-surface p-5">Only admins can change the server’s settings.</p>
   } else if (closed) {
     const words = adminAwayWording(auth.adminLimit ?? 'network')
     body = (
@@ -123,7 +125,7 @@ export function FlowFrame({
     )
   }
 
-  const footerNext: FooterAction | undefined = member || closed ? { label: 'Back to Settings', href: '/settings' } : next
+  const footerNext: FooterAction | undefined = member && forMembers ? forMembers.next : member || closed ? { label: 'Back to Settings', href: '/settings' } : next
   return (
     <div className="flex min-h-screen flex-col bg-ground">
       <header className="sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur">

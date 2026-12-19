@@ -325,16 +325,29 @@ the user asks in this conversation; see Authority in the root file.
   (`qualitiesWithin` in `src/lib/quality.ts`).
 - **Transcoding workers** (API level 47, admins only): the Transcoding hub's
   sections (`src/pages/settings/transcoding/Workers.tsx`), Add a worker at
-  `transcoding/workers/add/<step>` (`AddWorker.tsx`) and a worker's page at
-  `transcoding/workers/<name>` (`Worker.tsx`), the last two loaded only when
-  opened; their words and rules are `src/lib/workers.ts`, and Activity's
+  `transcoding/workers/add/<step>` (`AddWorker.tsx`), a worker's page at
+  `transcoding/workers/<name>` (`Worker.tsx`) and the approval page at
+  `transcoding/approve?code=XXXX` (`Approve.tsx`), the last three loaded only
+  when opened; their words and rules are `src/lib/workers.ts`, and Activity's
   machines card and "Converting on" come from what `/api/activity` already
-  sends. The hub reads `workersHubQuery` once, with no interval; only Add a
-  worker's check step asks again (`workersHubLookingQuery`, while it is on
-  screen), and a worker's page only while its test runs or its last plays
-  finish (`workerPagePoll`). A new key is shown once: Add a worker holds it
-  in component state, so Back shows it again and leaving the flow drops it.
-  Making and revoking a key are `guarded` and go through `withConfirm`.
+  sends. From API level 48 a machine of its own (a Mac, a PC, Linux, Docker)
+  joins by asking: it shows a four-character code, the hub lists the
+  requests with Approve and Turn away, and approving makes it a key of its
+  own (`ownKey`), so Remove revokes it. The Mac and Windows apps open the
+  approval page, which a signed-out person reaches through the sign-in in
+  place; read the code from `searchStr`, since the router's parsing turns a
+  code like `2E99` into a number. A cluster still joins with a key in its
+  file (Kubernetes in Add a worker). The hub reads `workersHubQuery` with no
+  interval, and the `workers.changed` event reads it again when a machine
+  asks, is answered or lapses, or a worker joins or leaves, which is how Add
+  a worker's Start it step moves on by itself. Only Kubernetes' check step
+  asks on a timer (`workersHubLookingQuery`, while it is on screen), and a
+  worker's page and Add a worker's Ready only while its test runs or its
+  last plays finish (`workerPagePoll`). A new key is shown once: Add a
+  worker holds it in component state, so Back shows it again and leaving
+  the flow drops it. Making and revoking a key, and approving a machine,
+  are `guarded` and go through `withConfirm`. The Linux and Docker lines
+  are the server's (`commands`); the page adds only Docker's GPU flag.
 - **Libraries and their folders**: a library reads several folders, and every
   movie folder is meant for one Movies library and every TV folder for one TV
   Shows library, so Settings never makes a second library of a type: Add a

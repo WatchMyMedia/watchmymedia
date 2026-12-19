@@ -12,6 +12,8 @@ type S = components['schemas']
 export type WorkersHub = S['WorkersHub']
 export type Worker = S['Worker']
 export type WorkerDetail = S['WorkerDetail']
+export type WorkerSystem = S['WorkerSystem']
+export type JoinRequest = S['WorkerRequest']
 export type WorkerKey = S['WorkerKey']
 export type WorkerFolder = S['WorkerFolder']
 export type WorkerFile = S['WorkerFile']
@@ -83,4 +85,28 @@ export async function writeWorkerFile(key: string, body: WorkerFileRequest) {
 /** Revokes a key: every worker joined with it is cut off at once. Asks for the password away from home. */
 export function revokeWorkerKey(id: number) {
   return withConfirm(async () => unwrap(await api.DELETE('/api/settings/worker-keys/{id}', { params: { path: { id } } })), 'revoke a workers key')
+}
+
+// Machines asking to join. A machine with no key asks from the local
+// network and shows a four-character code; an admin approves it once, here
+// or by signing in on the machine, and the server makes it a key of its
+// own. A request lasts 10 minutes. The hub's reply lists the waiting ones,
+// so the Transcoding page still needs one request.
+
+/** One machine asking, for the approval page the apps open: 404 once it has gone or been answered. */
+export const joinRequestQuery = (code: string) =>
+  queryOptions({
+    queryKey: ['workers', 'request', code],
+    queryFn: async () => unwrap(await api.GET('/api/settings/workers/requests/by-code/{code}', { params: { path: { code } } })),
+    retry: false,
+  })
+
+/** Lets the machine in: it gets a key of its own, kept on it, and tests itself. Asks for the password away from home. */
+export function approveJoinRequest(id: string) {
+  return withConfirm(async () => unwrap(await api.POST('/api/settings/workers/requests/{id}/approve', { params: { path: { id } } })), 'approve a worker')
+}
+
+/** Says no: the request goes, and the machine may ask again after a minute. */
+export async function turnAwayJoinRequest(id: string) {
+  await unwrap(await api.POST('/api/settings/workers/requests/{id}/turn-away', { params: { path: { id } } }))
 }

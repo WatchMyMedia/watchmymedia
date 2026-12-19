@@ -1,7 +1,8 @@
 import type { components } from '../api/schema'
-import type { MadeWorkerKey, Placement, Worker, WorkerFileRequest, WorkerFolder, WorkerKey, WorkersHub, WorkerState } from '../api/workers'
+import type { JoinRequest, MadeWorkerKey, Placement, Worker, WorkerFileRequest, WorkerFolder, WorkerKey, WorkersHub, WorkerState, WorkerSystem } from '../api/workers'
 import { resolveStep, type FlowStep } from './flowSteps'
 import { plural, relativeTime, resolutionLabel, sentence } from './format'
+import { timeOfDay } from './liveGuide'
 import { encoderLabel } from './transcodingSettings'
 
 // Transcoding workers in words: how the Transcoding page says where video is
@@ -154,11 +155,11 @@ export function filmSpeed(fps: number): string {
 }
 
 /** A worker's row on the Transcoding page: what it converts with, or why it takes no plays. */
-export function workerLine(w: Pick<Worker, 'state' | 'reason' | 'version' | 'capabilities' | 'folders' | 'safeToStop' | 'used' | 'lastSeen'>, serverVersion: string, now = Date.now()): string {
+export function workerLine(w: Pick<Worker, 'state' | 'reason' | 'version' | 'capabilities' | 'folders' | 'safeToStop' | 'used' | 'lastSeen' | 'install'>, serverVersion: string, now = Date.now()): string {
   const what = [convertsWith(w.capabilities), canDoShort(w.capabilities)].filter(Boolean)
   switch (w.state) {
     case 'ready':
-      return [...what, readsLine(w.folders)].filter(Boolean).join(' · ')
+      return [...what, readsLine(w.folders), isApp(w.install) ? 'the WatchMyMedia app' : ''].filter(Boolean).join(' · ')
     case 'paused':
       return [...what, w.safeToStop ? 'Take new plays is off, and it has nothing left to convert' : `Take new plays is off: it finishes its ${plural(w.used, 'play')}`].join(' · ')
     case 'draining':
@@ -272,12 +273,6 @@ export function addStep(requested: string | undefined, made: boolean, readyWorke
 /** The three ways in the first step; Compose and mounting /dev/dri are chosen on the file's step. */
 export type StartChoice = 'kubernetes' | 'docker' | 'linux'
 export type Gpu = WorkerFileRequest['gpu']
-
-export const START_CHOICES: readonly { value: StartChoice; title: string; detail: string }[] = [
-  { value: 'kubernetes', title: 'Kubernetes', detail: 'A pod on every node that has a GPU' },
-  { value: 'docker', title: 'Docker', detail: 'A container on another machine' },
-  { value: 'linux', title: 'Linux', detail: 'Installed from the .deb or .rpm' },
-]
 
 // Intel and AMD are told apart: on Kubernetes each has its own device plugin.
 export const GPU_CHOICES: readonly { value: Gpu; title: string; detail: string }[] = [
@@ -454,11 +449,23 @@ export function gpuHint(how: WorkerFileRequest['how']): string {
   return ''
 }
 
+/** Why a machine joined by approval can't use its GPU, by where it runs. */
+export function placeGpuHint(place: JoinPlace): string {
+  switch (place) {
+    case 'linux': return gpuHint('linux')
+    case 'docker': return gpuHint('docker')
+    case 'windows': return 'On a PC this is usually the graphics card’s driver: install the newest one from NVIDIA, Intel or AMD.'
+  }
+  return ''
+}
+
 /** A worker's checks as step 3 lists them: joined, its GPU, its speed. */
-export function workerChecks(w: Worker, keyName: string, serverVersion: string): Check[] {
+export function workerChecks(w: Worker, keyName: string | undefined, serverVersion: string): Check[] {
+  // A machine approved one by one joins with a key of its own, which has no name.
+  const with_ = keyName ? `Joined with the key ${keyName}` : 'Joined with a key of its own'
   const joined: Check = w.state === 'needs_update'
-    ? { state: 'warn', title: `Joined with the key ${keyName}`, text: `It runs ${w.version} and this server runs ${serverVersion}: a worker takes plays only on the same version. Update it to ${serverVersion}.` }
-    : { state: 'ok', title: `Joined with the key ${keyName}`, text: `Version ${w.version}, the same as this server.` }
+    ? { state: 'warn', title: with_, text: `It runs ${w.version} and this server runs ${serverVersion}: a worker takes plays only on the same version. Update it to ${serverVersion}.` }
+    : { state: 'ok', title: with_, text: `Version ${w.version}, the same as this server.` }
   if (w.state === 'needs_update') return [joined, { state: 'wait', title: `Its GPU, once it runs ${serverVersion}` }, { state: 'wait', title: `Speed, once it runs ${serverVersion}` }]
   const caps = w.capabilities
   if (w.state === 'testing' || !caps) return [joined, { state: 'run', title: 'Testing its GPU', text: 'This takes about half a minute.' }, { state: 'wait', title: 'Speed, once the GPU is tested' }]
@@ -504,27 +511,13 @@ export function readyWords(input: { ready: readonly string[]; waiting: readonly 
   const one = ready.length === 1
   const waits = (w: Pick<Worker, 'state'>) => (w.state === 'no_gpu' ? 'waits until its GPU can be used' : w.state === 'needs_update' ? 'waits for an update' : w.state === 'testing' ? 'is still testing itself' : 'waits')
   const lede = [`The next play that needs converting ${one ? 'can go to it' : 'goes to one of them'}.`, ...waiting.map((w) => `${w.name} joined too, and ${waits(w)}.`)].join(' ')
-  const total = capacity(hub).limit
-  const placement = hub.placement === 'workers_first'
-    ? 'Plays go to workers first. This server converts only when no worker can.'
-    : hub.placement === 'server_first'
-      ? 'Plays go to this server first. Workers take plays once it is converting all it can.'
-      : 'This server never converts video: its workers take every play that needs converting.'
   const kube = input.how === 'kubernetes' || input.how === 'kubernetes-dri'
-  // Before these workers: this server's share, and any workers that were already converting.
-  const added = hub.workers.filter((w) => takesPlays(w) && ready.includes(w.name)).reduce((n, w) => n + w.limit, 0)
-  const others = hub.workers.some((w) => takesPlays(w) && !ready.includes(w.name))
-  const converting = !hub.server.converts
-    ? `Its workers convert ${plural(total, 'play')} at once.`
-    : others
-      ? `This server and its other workers could convert ${plural(total - added, 'play')} at once. Now they convert ${total}.`
-      : `This server could convert ${plural(total - added, 'play')} at once. With its workers it converts ${total}.`
   return {
     title: `${listed(ready)} ${one ? 'is' : 'are'} converting for this server`,
     lede,
     changed: [
-      converting,
-      placement,
+      convertingNow(hub, ready),
+      placementLine(hub.placement),
       `The key ${input.keyName} was made. Any machine started with it joins by itself.`,
       'Nothing changed for people watching: they still connect only to this server.',
     ],
@@ -534,6 +527,46 @@ export function readyWords(input: { ready: readonly string[]; waiting: readonly 
       ...waiting.filter((w) => w.state === 'no_gpu').map((w) => ({ text: `To use ${w.name}, fix its GPU and press Test again on its page.`, worker: w.name })),
       { text: input.library ? 'Where a worker has a library folder at the same path, it reads the files itself, checking each file before it uses it. Others it reads through this server.' : 'The workers read each file through this server. Large files start sooner if you give the workers your media folders at the same paths. They notice by themselves.' },
       { text: 'Activity shows which machine is converting each play.' },
+    ],
+  }
+}
+
+/** How many plays convert at once now, against before the workers named. */
+function convertingNow(hub: Pick<WorkersHub, 'server' | 'workers'>, ready: readonly string[]): string {
+  const total = capacity(hub).limit
+  // Before these workers: this server's share, and any workers that were already converting.
+  const added = hub.workers.filter((w) => takesPlays(w) && ready.includes(w.name)).reduce((n, w) => n + w.limit, 0)
+  const others = hub.workers.some((w) => takesPlays(w) && !ready.includes(w.name))
+  if (!hub.server.converts) return `Its workers convert ${plural(total, 'play')} at once.`
+  return others
+    ? `This server and its other workers could convert ${plural(total - added, 'play')} at once. Now they convert ${total}.`
+    : `This server could convert ${plural(total - added, 'play')} at once. With its workers it converts ${total}.`
+}
+
+function placementLine(p: Placement): string {
+  if (p === 'workers_first') return 'Plays go to workers first. This server converts only when no worker can.'
+  if (p === 'server_first') return 'Plays go to this server first. Workers take plays once it is converting all it can.'
+  return 'This server never converts video: its workers take every play that needs converting.'
+}
+
+/** The finished screen for a machine joined by approval: what changed and what happens next. */
+export function joinReadyWords(w: Pick<Worker, 'name' | 'install' | 'system'>, hub: Pick<WorkersHub, 'server' | 'workers' | 'placement'>): { title: string; lede: string; changed: string[]; next: string[] } {
+  const where = theMachine(w)
+  const app = where.the.startsWith('the ')
+  return {
+    title: `${w.name} is converting for this server`,
+    lede: 'The next play that needs converting can go to it.',
+    changed: [
+      convertingNow(hub, [w.name]),
+      placementLine(hub.placement),
+      `${w.name} has a key of its own, kept on ${app ? where.the : 'it'}. Removing it on its page revokes the key.`,
+      'Nothing changed for people watching: they still connect only to this server.',
+    ],
+    next: [
+      'When it stops, its plays move to another machine where one can take them, and it joins again when it is back.',
+      installWords(w.install).update.text,
+      'Where it has a library folder at the same path, it reads the files itself. Others it reads through this server.',
+      'Activity shows which machine is converting each play.',
     ],
   }
 }
@@ -641,4 +674,372 @@ export function encoderNameWords(encoder: string | undefined): string {
   const m = /_(qsv|nvenc|vaapi|videotoolbox|amf|rkmpp)$/.exec(encoder)
   if (m) return encoderLabel(m[1])
   return /^lib(x26[45]|svtav1|aom|vpx)/.test(encoder) ? 'Software encoder' : encoder
+}
+
+// ---------------------------------------------------------------- joining by approval
+
+// A machine of its own (a Mac, a PC, a Linux machine, a container) joins by
+// asking: it shows a four-character code, and an admin approves it once,
+// on the machine or here, which makes it a key of its own. A cluster still
+// joins with a key in its file (Kubernetes above).
+
+/** The characters a code is made of: no 0 and O, no 1 and I. */
+export const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
+
+/** A code as a link carries it or someone types it: upper case, spaces and dashes gone. Null when it can't be one. */
+export function joinCode(raw: string | null | undefined): string | null {
+  if (typeof raw !== 'string') return null
+  const c = raw.toUpperCase().replace(/[\s-]/g, '')
+  return c.length === 4 && [...c].every((ch) => CODE_ALPHABET.includes(ch)) ? c : null
+}
+
+/** A code read out a character at a time: "Code 7 K Q 2". */
+export function codeLabel(code: string): string {
+  return `Code ${[...code].join(' ')}`
+}
+
+/** What kind of machine asked, from how it was installed, else its system. */
+export type MachineKind = 'mac' | 'pc' | 'linux' | 'docker' | 'other'
+
+export function machineKind(install?: string, os?: string): MachineKind {
+  switch (install) {
+    case 'macos-app': return 'mac'
+    case 'windows-app':
+    case 'windows-service': return 'pc'
+    case 'deb':
+    case 'rpm': return 'linux'
+    case 'docker': return 'docker'
+  }
+  switch (os?.toLowerCase()) {
+    case 'darwin':
+    case 'macos': return 'mac'
+    case 'windows': return 'pc'
+    case 'linux': return 'linux'
+  }
+  return 'other'
+}
+
+/** The app's own installs: approved by signing in on the machine, and set up in its Settings there too. */
+export function isApp(install?: string): boolean {
+  return install === 'macos-app' || install === 'windows-app' || install === 'windows-service'
+}
+
+const OS_NAME: Record<string, string> = { darwin: 'Mac', macos: 'Mac', windows: 'Windows', linux: 'Linux', freebsd: 'FreeBSD' }
+
+/** What it is, in short: "Linux · Intel N100", "Mac mini with M4", "Docker on Linux · NVIDIA GeForce RTX 4060". */
+export function systemWords(system: WorkerSystem | undefined, install?: string): string {
+  const os = system?.os ? (OS_NAME[system.os.toLowerCase()] ?? system.os) : ''
+  const model = system?.model?.trim() ?? ''
+  const gpu = system?.gpu?.trim() ?? ''
+  // A model that names the system says it already ("Mac mini with M4").
+  const named = !!os && !!model && model.toLowerCase().includes(os.toLowerCase())
+  const head = install === 'docker' ? `Docker${os ? ` on ${os}` : ''}` : named ? model : os
+  const parts = [head, named ? '' : model, gpu].filter(Boolean)
+  return parts.filter((p, i) => parts.findIndex((q) => q.toLowerCase() === p.toLowerCase()) === i).join(' · ')
+}
+
+/** When it asked, on the Transcoding page: "asked just now", "asked 2 minutes ago". */
+export function askedAgo(askedAt: string, now = Date.now()): string {
+  const m = Math.floor((now - Date.parse(askedAt)) / 60_000)
+  if (!(m >= 1)) return 'asked just now'
+  return m < 60 ? `asked ${plural(m, 'minute')} ago` : `asked at ${timeOfDay(Date.parse(askedAt))}`
+}
+
+/** When it asked, where the time is compared with the machine's: "asked at 20:42". */
+export function askedAtWords(askedAt: string, locale?: string): string {
+  const at = Date.parse(askedAt)
+  return Number.isNaN(at) ? '' : `asked at ${timeOfDay(at, locale)}`
+}
+
+/** The heading over the machines asking. */
+export function askingTitle(n: number): string {
+  return n === 1 ? '1 machine is asking to help' : `${n} machines are asking to help`
+}
+
+export const ASKING_NOTE = 'Approve one if it shows the same code. Requests come only from this network, and go away after 10 minutes.'
+
+/** A machine asking or joined, as the words name it. */
+type Named = { name: string; install?: string; system?: Pick<WorkerSystem, 'os'> }
+
+/** "the Mac", "the PC", "nas-box": what the approval's words call the machine. */
+function theMachine(r: Named): { the: string; this: string } {
+  const kind = machineKind(r.install, r.system?.os)
+  if (isApp(r.install) && kind === 'mac') return { the: 'the Mac', this: 'this Mac' }
+  if (isApp(r.install) && kind === 'pc') return { the: 'the PC', this: 'this PC' }
+  return { the: r.name, this: r.name }
+}
+
+/** The approval page's words: the question, what it gets, the code to compare, and who is approving. */
+export function approveWords(r: Named, serverName: string | undefined, admin: string | undefined) {
+  const m = theMachine(r)
+  const server = serverName?.trim() || 'this server'
+  const The = m.the.startsWith('the ') ? `The ${m.the.slice(4)}` : m.the
+  return {
+    title: `Let ${m.this} convert for ${server}?`,
+    lede: 'It gets files that need converting, and sends the video back. It can’t see accounts or change settings.',
+    compare: m.the.startsWith('the ') ? `Check it matches the code on ${m.the}.` : `Check it matches the code ${r.name} shows.`,
+    fine: `${admin ? `Signed in as ${admin}, an admin. ` : ''}${The} gets a key of its own; your password stays with the server.`,
+  }
+}
+
+/** Once approved: what happens now, said where it was approved. */
+export function approvedWords(r: Named): { title: string; lede: string } {
+  const m = theMachine(r)
+  const app = m.the.startsWith('the ')
+  return {
+    title: `${r.name} is approved`,
+    lede: app
+      ? `The ${m.the.slice(4)} moves on by itself. It tests what it converts with, about a minute, then takes plays. You can close this page.`
+      : `It tests what it converts with, about a minute, then takes plays. Its page says how the test went.`,
+  }
+}
+
+/** Once turned away. */
+export function turnedAwayWords(r: Pick<JoinRequest, 'name'>): { title: string; lede: string } {
+  return { title: `${r.name} was turned away`, lede: 'It can ask again after a minute, with a new code. Nothing was made for it.' }
+}
+
+/** A request that isn't there any more: it ran out, or someone answered it. Without a code, the link was cut short. */
+export function requestGoneWords(code: string | null): { title: string; body: string } {
+  if (!code) {
+    return {
+      title: 'This link has no machine’s code',
+      body: 'The app that opened it gives one. The machines asking now are on the Transcoding page, each with its code.',
+    }
+  }
+  return {
+    title: `No machine is asking with ${code}`,
+    body: 'A request goes away after 10 minutes, or once someone approves it or turns it away. If the machine still shows a code, it has asked again: approve that one on the Transcoding page.',
+  }
+}
+
+/** The refusals approving and turning away can meet, beside the request. */
+export function requestRefusalWords(status: number | undefined, message: string): string {
+  if (status === 404) return 'That request has gone: it ran out after 10 minutes, or someone answered it. If the machine still shows a code, it has asked again.'
+  if (status === 409) return message ? sentence(message) : 'A worker already has that name. Rename the one on this server first, or give the machine another name.'
+  return sentence(message || 'Something went wrong, and nothing was changed. Try again.')
+}
+
+// ---- Add a worker, joined by approval
+
+export type JoinPlace = 'mac' | 'windows' | 'linux' | 'docker' | 'kubernetes'
+
+export const JOIN_PLACES: readonly { value: JoinPlace; title: string; detail: string }[] = [
+  { value: 'mac', title: 'A Mac', detail: 'The WatchMyMedia app. You approve it on the Mac.' },
+  { value: 'windows', title: 'A Windows PC', detail: 'The WatchMyMedia app. You approve it on the PC.' },
+  { value: 'linux', title: 'Linux', detail: 'One command. It asks to join, and you approve it here.' },
+  { value: 'docker', title: 'Docker', detail: 'One command. It asks to join, and you approve it here.' },
+  { value: 'kubernetes', title: 'Kubernetes', detail: 'A file for every node with a GPU. Pods join by themselves.' },
+]
+
+/** A machine of its own: where it runs, start it, approve it, ready. Approving makes its key, so that step asks for the password away from home. */
+export const JOIN_STEPS: readonly FlowStep[] = [
+  { key: 'where', label: 'Where it runs' },
+  { key: 'start', label: 'Start it' },
+  { key: 'approve', label: 'Approve it', guarded: true },
+  { key: 'ready', label: 'Ready' },
+]
+
+/** A cluster keeps today's steps: its key is made on the first, and its pods join by themselves. */
+export function stepsFor(place: JoinPlace): readonly FlowStep[] {
+  return place === 'kubernetes' ? ADD_STEPS : JOIN_STEPS
+}
+
+/**
+ * The step an address opens when a machine joins by approval: Start it once
+ * the place is chosen, Approve it only once a machine of that kind asked,
+ * and Ready only once one was approved.
+ */
+export function joinStep(requested: string | undefined, s: { chosen: boolean; asked: boolean; approved: boolean }): FlowStep {
+  return resolveStep(JOIN_STEPS, requested, (key) => (key === 'where' ? s.chosen : key === 'start' ? s.asked || s.approved : key === 'approve' ? s.approved : true))
+}
+
+/** Where a machine runs, from how it was installed and its system. */
+export function placeOf(install?: string, os?: string): Exclude<JoinPlace, 'kubernetes'> | undefined {
+  const kind = machineKind(install, os)
+  return kind === 'pc' ? 'windows' : kind === 'other' ? undefined : kind
+}
+
+/** The requests from machines of that kind, newest first. */
+export function askingFrom(place: JoinPlace, requests: readonly JoinRequest[] | undefined): JoinRequest[] {
+  return (requests ?? []).filter((r) => placeOf(r.install, r.system?.os) === place).sort((a, b) => Date.parse(b.askedAt) - Date.parse(a.askedAt))
+}
+
+/** What the start step found when it opened, so it moves on only for what arrives after. */
+export type Seen = { requests: string[]; workers: string[] }
+
+export function seenIn(hub: Pick<WorkersHub, 'workers' | 'requests'>): Seen {
+  return { requests: (hub.requests ?? []).map((r) => r.id), workers: hub.workers.map((w) => w.name) }
+}
+
+/**
+ * What arrived while the start step waited: a machine of that kind asking,
+ * or one that joined, approved on the machine itself, which finishes the
+ * approve step before the page gets there.
+ */
+export function arrived(place: JoinPlace, hub: Pick<WorkersHub, 'workers' | 'requests'>, seen: Seen): { request?: JoinRequest; worker?: Worker } {
+  const worker = hub.workers.find((w) => w.ownKey && !seen.workers.includes(w.name) && placeOf(w.install, w.system?.os) === place)
+  if (worker) return { worker }
+  const request = askingFrom(place, hub.requests).find((r) => !seen.requests.includes(r.id))
+  return request ? { request } : {}
+}
+
+const RELEASE = /^\d+\.\d+\.\d+$/
+
+/** This server's own version of the app, or the download page for a build that isn't a release. */
+export function appDownload(kind: 'mac' | 'windows', version: string): string {
+  if (!RELEASE.test(version)) return 'https://watchmy.media/download'
+  const file = kind === 'mac' ? `WatchMyMedia-${version}.dmg` : `WatchMyMedia-${version}-x64-setup.exe`
+  return `https://github.com/WatchMyMedia/watchmymedia/releases/download/v${version}/${file}`
+}
+
+export type DockerGpu = 'dri' | 'nvidia' | 'none'
+
+export const DOCKER_GPUS: readonly { value: DockerGpu; title: string; detail: string }[] = [
+  { value: 'dri', title: 'Intel or AMD', detail: 'Its /dev/dri' },
+  { value: 'nvidia', title: 'NVIDIA', detail: 'With NVIDIA’s container toolkit' },
+  { value: 'none', title: 'None', detail: 'Its processor converts' },
+]
+
+/** How a container was given its GPU, from what it converts with. */
+export function dockerGpuOf(hwaccel: string | undefined): DockerGpu {
+  return hwaccel === 'nvenc' ? 'nvidia' : !hwaccel || hwaccel === 'software' ? 'none' : 'dri'
+}
+
+/**
+ * The server's docker run line, with the GPU passed as to any container, and
+ * broken over lines at its parts so it reads on a phone and still pastes.
+ */
+export function dockerJoinCommand(line: string, gpu: DockerGpu): string {
+  const words = line.trim().split(/\s+/)
+  const flags = gpu === 'nvidia' ? ['--gpus', 'all'] : gpu === 'dri' ? ['--device', '/dev/dri'] : []
+  // The image and "worker" end the line; the GPU goes before them.
+  words.splice(words.length - 2, 0, ...flags)
+  const image = words.length - 2
+  const lines: string[][] = [[]]
+  words.forEach((w, i) => {
+    if (i === image || w === '--network' || w === '--gpus' || w === '--device') lines.push([])
+    lines[lines.length - 1].push(w)
+  })
+  return lines.filter((l) => l.length).map((l, i, all) => `${i ? '  ' : ''}${l.join(' ')}${i < all.length - 1 ? ' \\' : ''}`).join('\n')
+}
+
+/** What the Linux or Docker machine prints, as step 2 shows it: its own name and code go where the angle brackets are. */
+export function joinPrintout(serverName: string, address: string): string[] {
+  return [
+    `Found ${serverName} at ${address.replace(/^https?:\/\//, '').replace(/\/$/, '')}`,
+    'Asking to join as <its name>. Code: <four characters>',
+    `Approve it on ${serverName}, in Settings › Transcoding`,
+  ]
+}
+
+/** The waiting line on step 2, by where it runs. */
+export function waitingFor(place: JoinPlace): string {
+  return place === 'mac' ? 'Waiting for a Mac to ask' : place === 'windows' ? 'Waiting for a PC to ask' : 'Waiting for a machine to ask'
+}
+
+/** Step 3's title and why, for one machine or several. */
+export function approveStepWords(asking: readonly Pick<JoinRequest, 'name'>[]): { title: string; lede: string } {
+  if (asking.length === 1) return { title: `Approve ${asking[0].name}`, lede: 'A machine asked to help convert for this server. Check it shows the same code.' }
+  return { title: `${asking.length} machines asked`, lede: 'Approve the one you started: check it shows the same code. The others stay on the Transcoding page.' }
+}
+
+// ---- a worker's page, by how it was installed
+
+/** A sentence, then, where there is one, the command that does it and the words that lead to it. */
+export type Doing = { text: string; how?: string; command?: string }
+export type InstallWords = { installedAs: string; update: Doing; stop: Doing }
+
+/** What its page says about how it was installed, how it updates and how to stop it. */
+export function installWords(install: string | undefined, docker?: { line: string; hwaccel?: string }): InstallWords {
+  switch (install) {
+    case 'macos-app':
+      return {
+        installedAs: 'The WatchMyMedia app for Mac',
+        update: { text: 'It updates itself when this server does.' },
+        stop: { text: 'Turn off Take new plays above, or choose Pause Converting in WatchMyMedia’s menu on the Mac. Quitting the app moves its plays to another machine.' },
+      }
+    case 'windows-app':
+    case 'windows-service':
+      return {
+        installedAs: install === 'windows-service' ? 'The WatchMyMedia app for Windows, running as a Windows service before anyone signs in' : 'The WatchMyMedia app for Windows',
+        update: { text: 'It updates itself when this server does.' },
+        stop: { text: 'Turn off Take new plays above, or right-click WatchMyMedia’s icon by the clock and choose Pause converting. Quitting the app moves its plays to another machine.' },
+      }
+    case 'deb':
+      return {
+        installedAs: 'The watchmymedia-worker package, from WatchMyMedia’s apt list',
+        update: { text: 'It updates with the system’s other packages.', how: 'To update it now:', command: 'sudo apt update && sudo apt install --only-upgrade watchmymedia-worker' },
+        stop: { text: 'Turn off Take new plays above.', how: 'To stop the service on the machine, which first finishes its plays:', command: 'sudo systemctl stop watchmymedia-worker' },
+      }
+    case 'rpm':
+      return {
+        installedAs: 'The watchmymedia-worker package, from WatchMyMedia’s dnf list',
+        update: { text: 'It updates with the system’s other packages.', how: 'To update it now:', command: 'sudo dnf upgrade watchmymedia-worker' },
+        stop: { text: 'Turn off Take new plays above.', how: 'To stop the service on the machine, which first finishes its plays:', command: 'sudo systemctl stop watchmymedia-worker' },
+      }
+    case 'docker':
+      return {
+        installedAs: 'A Docker container',
+        update: {
+          text: 'When this server updates, start it again from this server’s image. Its key is in its volume, so it joins again by itself.',
+          how: docker ? 'On its machine:' : undefined,
+          command: docker ? `docker rm -f watchmymedia-worker\n${dockerJoinCommand(docker.line, dockerGpuOf(docker.hwaccel))}` : undefined,
+        },
+        stop: { text: 'Turn off Take new plays above.', how: 'To stop the container, which first finishes its plays:', command: 'docker stop watchmymedia-worker' },
+      }
+    case 'archive':
+      return {
+        installedAs: 'The program from WatchMyMedia’s download, started by hand',
+        update: { text: 'Replace the program with this server’s release when this server updates. A worker on another version takes no plays.' },
+        stop: { text: 'Turn off Take new plays above, then stop the program the way it was started.' },
+      }
+  }
+  return {
+    installedAs: '',
+    update: { text: 'Update it when you update this server. A worker on another version waits and takes no plays.' },
+    stop: { text: 'Turn off Take new plays above, then stop it the way it was started.' },
+  }
+}
+
+/** The line under a worker's settings: on the app, the same settings are on the machine too. */
+export function settingsNote(install: string | undefined): string {
+  const kind = machineKind(install)
+  if (isApp(install)) return `The same settings as in WatchMyMedia’s Settings on the ${kind === 'mac' ? 'Mac' : 'PC'}. Change them here or there. Each saves when you change it.`
+  return 'Each saves when you change it, and reaches the worker within a few seconds.'
+}
+
+/** A rename the server refused: another worker has the name, or its own words. */
+export function renameRefusal(status: number | undefined, tried: string, message: string): string {
+  if (status === 409) return `Another worker is called ${tried}. Choose another name; this one is as it was.`
+  return `${sentence(message || 'Something went wrong')} The name is as it was.`.replace(/\.\. /, '. ')
+}
+
+/**
+ * A worker's page's first line, before its address: what it is, when it
+ * joined and with what, and its version. "The WatchMyMedia app on a Mac ·
+ * approved on 18 December · version 3.3.0, the same as this server".
+ */
+export function workerLede(w: Pick<Worker, 'joined' | 'firstSeen' | 'lastSeen' | 'state' | 'version' | 'install' | 'system' | 'ownKey'> & { keyName?: string }, serverVersion: string, now = Date.now()): string {
+  const kind = machineKind(w.install, w.system?.os)
+  const what = isApp(w.install) ? `The WatchMyMedia app on a ${kind === 'mac' ? 'Mac' : 'PC'}` : 'Worker'
+  const key = w.keyName ? `the key ${w.keyName}` : 'its key'
+  const when = !w.joined ? `last heard from ${relativeTime(w.lastSeen, now)}` : w.ownKey ? `approved on ${dayWords(w.firstSeen, new Date(now))}` : `joined ${dayWords(w.firstSeen, new Date(now))} with ${key}`
+  const same = w.state !== 'needs_update'
+  return [what, when, `version ${w.version}${same ? ', the same as this server' : serverVersion ? `, and this server runs ${serverVersion}` : ''}`].join(' · ')
+}
+
+/** What removing a machine with a key of its own does: the key goes at once. */
+export function removeMachineWords(w: Pick<Worker, 'name' | 'used' | 'joined' | 'install' | 'system'>): { detail: string; lede: string; stops: string[]; deleted: string[]; stays: string[] } {
+  const m = theMachine(w)
+  const app = m.the.startsWith('the ')
+  const plays = w.used ? `Its ${plural(w.used, 'play')} move to another machine` : 'Nothing is converting on it now'
+  const back = app ? `To bring it back, set it up on ${m.the} and approve it again.` : `To bring it back, start it again and approve it when it asks.`
+  return {
+    detail: `${plays}${w.joined ? ', and it stops at once' : ''}.${app && w.joined ? ` ${m.the.replace(/^the/, 'The')} says it was removed.` : ''} ${back}`,
+    lede: `Its key is revoked at once${w.joined ? ', so it stops converting for this server' : ''}.`,
+    stops: [w.used ? `${w.name}’s ${plural(w.used, 'play')}: each moves to another machine if one can take it, and stops if none can.` : `${w.name} converting for this server.`],
+    deleted: ['Its key, and its settings here: Take new plays, Plays at once and its name.'],
+    stays: [back, 'The other workers.'],
+  }
 }

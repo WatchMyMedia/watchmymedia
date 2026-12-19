@@ -19,7 +19,7 @@ import { currentTitle, filesLine, percentDone, pollInterval, thumbnailCopy, thum
 import { hubStatus, noWorkersYet, serverLine } from '../../../lib/workers'
 import { hardwarePoll } from './shared'
 import { DoneTick } from '../../../components/Icon'
-import { KeysSection, NoWorkersSection, PlacementSection, WhereConvertedSection, WorkersBanner } from './Workers'
+import { AskingSection, KeysSection, NoWorkersSection, PlacementSection, WhereConvertedSection, WorkersBanner } from './Workers'
 
 type Settings = components['schemas']['Settings']
 
@@ -73,6 +73,7 @@ export function TranscodingHub() {
   const banners = [machines && <WorkersBanner key="workers" hub={machines} />, banner && <div key="encoder">{banner}</div>].filter(Boolean)
   return (
     <HubPage crumbs={crumbs} title="Transcoding" lede={machines ? LEDE_WORKERS : LEDE} banner={banners.length ? banners : undefined}>
+      <AskingSection requests={hub?.requests ?? []} />
       {machines ? (
         <>
           <WhereConvertedSection

@@ -3,11 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { workersHubLookingQuery, WORKERS_LOOK_EVERY_MS } from '../api/workers'
 import { activityCapacity, kindsLine, nowSentence } from './activityWords'
 import {
-  addStep, capacity, checkDraft, chooseStart, draftChanged, encoderNameWords, fileRequest, freeKeyName, gpuFault, hubStatus, joinedWords, keyLine, limitChoices, limitLine,
-  machineActivityLine, makeKeyRefusal, noWorkersYet, readyWords, revokeWords, sameResults, startDraft, waitedWords, waitingReasons, workerChecks, workerLine, workerPagePoll,
-  workerPill, workerProblemWords,
+  addStep, appDownload, approvedWords, approveStepWords, approveWords, arrived, askedAgo, askedAtWords, askingFrom, askingTitle, capacity, checkDraft, chooseStart,
+  codeLabel, dockerGpuOf, dockerJoinCommand, draftChanged, encoderNameWords, fileRequest, freeKeyName, gpuFault, hubStatus, installWords, joinCode, joinedWords, joinPrintout, joinReadyWords,
+  joinStep, keyLine, limitChoices, limitLine, machineActivityLine, machineKind, makeKeyRefusal, noWorkersYet, placeOf, readyWords, removeMachineWords, requestGoneWords,
+  renameRefusal, requestRefusalWords, revokeWords, sameResults, seenIn, settingsNote, startDraft, stepsFor, systemWords, turnedAwayWords, waitedWords, waitingFor, waitingReasons, workerChecks,
+  workerLede, workerLine, workerPagePoll, workerPill, workerProblemWords,
 } from './workers'
-import { caps, emptyHub, hub, key, noGpu, NOW, VERSION, worker } from './workersStandIns'
+import { caps, emptyHub, hub, key, macRequest, macWorker, noGpu, NOW, request, VERSION, worker } from './workersStandIns'
 
 describe('the machines', () => {
   it('counts only machines that take plays, and every play converting', () => {
@@ -263,5 +265,182 @@ describe('Activity with workers', () => {
     expect(machineActivityLine({ state: 'no_gpu', encoder: 'libx264' }, [])).toBe('Takes no plays until its GPU can be used')
     expect(encoderNameWords('h264_videotoolbox')).toBe('VideoToolbox')
     expect(encoderNameWords('libx264')).toBe('Software encoder')
+  })
+})
+
+describe('joining by approval', () => {
+  it('reads a code from a link or what is typed, and refuses what can’t be one', () => {
+    expect(joinCode('7kq2')).toBe('7KQ2')
+    expect(joinCode(' 7K-Q2 ')).toBe('7KQ2')
+    expect(joinCode('2e99')).toBe('2E99')
+    // 0, O, 1 and I are never in a code.
+    for (const bad of ['7KQO', '7KQ0', '1KQ2', 'IKQ2', '7KQ', '7KQ22', '', undefined, null]) expect(joinCode(bad)).toBeNull()
+    expect(codeLabel('7KQ2')).toBe('Code 7 K Q 2')
+  })
+
+  it('tells each kind of machine apart, by how it was installed and else its system', () => {
+    expect(machineKind('macos-app')).toBe('mac')
+    expect(machineKind('windows-service')).toBe('pc')
+    expect(machineKind('rpm')).toBe('linux')
+    expect(machineKind('docker', 'linux')).toBe('docker')
+    expect(machineKind('archive', 'darwin')).toBe('mac')
+    expect(machineKind('archive', 'plan9')).toBe('other')
+    expect(placeOf('windows-app')).toBe('windows')
+    expect(placeOf('archive', 'linux')).toBe('linux')
+    expect(placeOf(undefined)).toBeUndefined()
+  })
+
+  it('says what each machine is in a few words', () => {
+    expect(systemWords(request().system, 'deb')).toBe('Linux · Intel N100')
+    expect(systemWords(macRequest().system, 'macos-app')).toBe('Mac mini with M4')
+    expect(systemWords({ os: 'windows', arch: 'amd64', gpu: 'NVIDIA GeForce RTX 4060' }, 'windows-app')).toBe('Windows · NVIDIA GeForce RTX 4060')
+    expect(systemWords({ os: 'linux', arch: 'amd64', gpu: 'NVIDIA GeForce RTX 4060' }, 'docker')).toBe('Docker on Linux · NVIDIA GeForce RTX 4060')
+    expect(systemWords({ os: 'linux', arch: 'arm64', model: 'Intel N100', gpu: 'intel n100' }, 'deb')).toBe('Linux · Intel N100')
+    expect(systemWords(undefined)).toBe('')
+  })
+
+  it('says when it asked: how long ago on the list, the time where it is compared', () => {
+    expect(askedAgo('2026-12-18T19:59:30Z', NOW.getTime())).toBe('asked just now')
+    expect(askedAgo('2026-12-18T19:58:00Z', NOW.getTime())).toBe('asked 2 minutes ago')
+    expect(askedAgo('2026-12-18T19:59:00Z', NOW.getTime())).toBe('asked 1 minute ago')
+    expect(askedAtWords('2026-12-18T20:42:00Z', 'en-GB')).toMatch(/^asked at \d{1,2}:42/)
+    expect(askedAtWords('not a time')).toBe('')
+    expect(askingTitle(1)).toBe('1 machine is asking to help')
+    expect(askingTitle(2)).toBe('2 machines are asking to help')
+  })
+
+  it('words the approval for the app on the machine, and for a machine started elsewhere', () => {
+    const mac = approveWords(macRequest(), 'Lantern House', 'Robin')
+    expect(mac.title).toBe('Let this Mac convert for Lantern House?')
+    expect(mac.compare).toBe('Check it matches the code on the Mac.')
+    expect(mac.fine).toBe('Signed in as Robin, an admin. The Mac gets a key of its own; your password stays with the server.')
+    const pc = approveWords(macRequest({ install: 'windows-app', system: { os: 'windows', arch: 'amd64' } }), undefined, undefined)
+    expect(pc.title).toBe('Let this PC convert for this server?')
+    expect(pc.fine).toBe('The PC gets a key of its own; your password stays with the server.')
+    const linux = approveWords(request(), 'Lantern House', 'Robin')
+    expect(linux.title).toBe('Let nas-box convert for Lantern House?')
+    expect(linux.compare).toBe('Check it matches the code nas-box shows.')
+    expect(approvedWords(macRequest()).lede).toBe('The Mac moves on by itself. It tests what it converts with, about a minute, then takes plays. You can close this page.')
+    expect(approvedWords(request()).title).toBe('nas-box is approved')
+    expect(approvedWords(request()).lede).toContain('Its page says how the test went.')
+    expect(turnedAwayWords(request()).lede).toBe('It can ask again after a minute, with a new code. Nothing was made for it.')
+  })
+
+  it('says why a request can’t be answered', () => {
+    expect(requestGoneWords('7KQ2').title).toBe('No machine is asking with 7KQ2')
+    expect(requestGoneWords(null).title).toBe('This link has no machine’s code')
+    expect(requestRefusalWords(404, 'not found')).toContain('That request has gone')
+    expect(requestRefusalWords(409, 'a worker called nas-box is already listed')).toBe('A worker called nas-box is already listed.')
+    expect(requestRefusalWords(500, '')).toBe('Something went wrong, and nothing was changed. Try again.')
+  })
+
+  it('keeps today’s steps for a cluster, and gives a machine of its own Approve it in place of Check it', () => {
+    expect(stepsFor('kubernetes').map((s) => s.key)).toEqual(['where', 'start', 'check', 'ready'])
+    expect(stepsFor('mac').map((s) => s.label)).toEqual(['Where it runs', 'Start it', 'Approve it', 'Ready'])
+    // Approving makes a key, so it is the step that asks for the password away from home.
+    expect(stepsFor('linux').find((s) => s.guarded)?.key).toBe('approve')
+  })
+
+  it('opens Approve it only once a machine asked, and Ready only once one is approved', () => {
+    const none = { chosen: false, asked: false, approved: false }
+    expect(joinStep(undefined, none).key).toBe('where')
+    expect(joinStep('start', none).key).toBe('where')
+    expect(joinStep('start', { ...none, chosen: true }).key).toBe('start')
+    expect(joinStep('approve', { ...none, chosen: true }).key).toBe('start')
+    expect(joinStep('approve', { chosen: true, asked: true, approved: false }).key).toBe('approve')
+    expect(joinStep('ready', { chosen: true, asked: true, approved: false }).key).toBe('approve')
+    // Approved on the machine: no request was seen here, and Ready opens.
+    expect(joinStep('ready', { chosen: true, asked: false, approved: true }).key).toBe('ready')
+    expect(joinStep('where', { chosen: true, asked: true, approved: true }).key).toBe('where')
+  })
+
+  it('moves on only for what arrives after the step opened, of the kind chosen', () => {
+    const before = hub({ requests: [request()] })
+    const seen = seenIn(before)
+    expect(arrived('linux', before, seen)).toEqual({})
+    const pcAsks = hub({ requests: [request(), macRequest({ id: 'r3', install: 'windows-app', system: { os: 'windows', arch: 'amd64' } })] })
+    expect(arrived('linux', pcAsks, seen)).toEqual({})
+    expect(arrived('windows', pcAsks, seen).request?.id).toBe('r3')
+    // A Mac approved on the Mac joins without a request ever showing here.
+    const joined = hub({ requests: [request()], workers: [...before.workers, macWorker()] })
+    expect(arrived('mac', joined, seen).worker?.name).toBe('Robin’s Mac mini')
+    // A worker that joined with a cluster's key isn't one approved on its machine.
+    expect(arrived('linux', hub({ workers: [...before.workers, worker('node-z', { install: 'deb', system: { os: 'linux', arch: 'amd64' } })] }), seen)).toEqual({})
+    expect(askingFrom('linux', [request({ id: 'a', askedAt: '2026-12-18T19:50:00Z' }), request({ id: 'b' })]).map((r) => r.id)).toEqual(['b', 'a'])
+  })
+
+  it('offers this server’s own version of the app, or the download page for a build that isn’t a release', () => {
+    expect(appDownload('mac', '3.3.0')).toBe('https://github.com/WatchMyMedia/watchmymedia/releases/download/v3.3.0/WatchMyMedia-3.3.0.dmg')
+    expect(appDownload('windows', '3.3.0')).toBe('https://github.com/WatchMyMedia/watchmymedia/releases/download/v3.3.0/WatchMyMedia-3.3.0-x64-setup.exe')
+    expect(appDownload('mac', 'dev')).toBe('https://watchmy.media/download')
+    expect(appDownload('mac', '3.3.0-12-gabc')).toBe('https://watchmy.media/download')
+  })
+
+  it('adds the GPU to the server’s docker line and breaks it at its parts', () => {
+    const server = 'docker run -d --name watchmymedia-worker --restart unless-stopped --network host -v watchmymedia-worker:/data ghcr.io/watchmymedia/watchmymedia:3.3.0 worker'
+    expect(dockerJoinCommand(server, 'dri')).toBe([
+      'docker run -d --name watchmymedia-worker --restart unless-stopped \\',
+      '  --network host -v watchmymedia-worker:/data \\',
+      '  --device /dev/dri \\',
+      '  ghcr.io/watchmymedia/watchmymedia:3.3.0 worker',
+    ].join('\n'))
+    expect(dockerJoinCommand(server, 'nvidia')).toContain('  --gpus all \\\n')
+    expect(dockerJoinCommand(server, 'none')).not.toMatch(/--gpus|--device/)
+    expect(joinPrintout('Lantern House', 'http://192.0.2.10:27587/')).toEqual([
+      'Found Lantern House at 192.0.2.10:27587',
+      'Asking to join as <its name>. Code: <four characters>',
+      'Approve it on Lantern House, in Settings › Transcoding',
+    ])
+    expect(waitingFor('mac')).toBe('Waiting for a Mac to ask')
+    expect(waitingFor('docker')).toBe('Waiting for a machine to ask')
+  })
+
+  it('titles step 3 for one machine or several', () => {
+    expect(approveStepWords([request()]).title).toBe('Approve nas-box')
+    expect(approveStepWords([request(), macRequest()]).title).toBe('2 machines asked')
+  })
+
+  it('finishes a machine joined by approval with its own key, and how it updates', () => {
+    const w = joinReadyWords(macWorker(), hub({ workers: [worker('node-a', { used: 1 }), worker('node-b'), macWorker()] }))
+    expect(w.title).toBe('Robin’s Mac mini is converting for this server')
+    expect(w.changed[0]).toBe('This server and its other workers could convert 8 plays at once. Now they convert 15.')
+    expect(w.changed[2]).toBe('Robin’s Mac mini has a key of its own, kept on the Mac. Removing it on its page revokes the key.')
+    expect(w.next[1]).toBe('It updates itself when this server does.')
+    expect(joinReadyWords(worker('nas-box', { install: 'deb', ownKey: true }), hub()).next[1]).toBe('It updates with the system’s other packages.')
+  })
+
+  it('says how each kind of install updates and stops', () => {
+    expect(installWords('macos-app').installedAs).toBe('The WatchMyMedia app for Mac')
+    expect(installWords('windows-service').installedAs).toContain('Windows service')
+    expect(installWords('deb').update.command).toBe('sudo apt update && sudo apt install --only-upgrade watchmymedia-worker')
+    expect(installWords('rpm').stop.command).toBe('sudo systemctl stop watchmymedia-worker')
+    const line = 'docker run -d --name watchmymedia-worker --network host img worker'
+    expect(installWords('docker', { line, hwaccel: 'nvenc' }).update.command).toBe(`docker rm -f watchmymedia-worker\n${dockerJoinCommand(line, 'nvidia')}`)
+    expect(installWords('docker').update.command).toBeUndefined()
+    expect(dockerGpuOf('qsv')).toBe('dri')
+    expect(dockerGpuOf('software')).toBe('none')
+    expect(installWords('docker').stop.command).toBe('docker stop watchmymedia-worker')
+    expect(installWords(undefined).installedAs).toBe('')
+    expect(settingsNote('macos-app')).toBe('The same settings as in WatchMyMedia’s Settings on the Mac. Change them here or there. Each saves when you change it.')
+    expect(settingsNote('windows-app')).toContain('on the PC')
+    expect(settingsNote('deb')).toBe('Each saves when you change it, and reaches the worker within a few seconds.')
+  })
+
+  it('says why a rename was refused, and that the name is as it was', () => {
+    expect(renameRefusal(409, 'Study Mac', 'conflict')).toBe('Another worker is called Study Mac. Choose another name; this one is as it was.')
+    expect(renameRefusal(422, 'x', 'name is too long')).toBe('Name is too long. The name is as it was.')
+  })
+
+  it('opens a worker’s page with what it is, when it joined and its version', () => {
+    expect(workerLede(macWorker({ firstSeen: '2026-12-18T20:16:00Z' }), VERSION, NOW.getTime())).toBe(`The WatchMyMedia app on a Mac · approved on 18 December · version ${VERSION}, the same as this server`)
+    expect(workerLede({ ...worker('node-a'), keyName: 'Cluster' }, VERSION, NOW.getTime())).toMatch(/^Worker · joined .* with the key Cluster · version /)
+  })
+
+  it('says removing a machine revokes its own key, and how to bring it back', () => {
+    const w = removeMachineWords(macWorker({ used: 2 }))
+    expect(w.detail).toBe('Its 2 plays move to another machine, and it stops at once. The Mac says it was removed. To bring it back, set it up on the Mac and approve it again.')
+    expect(w.lede).toBe('Its key is revoked at once, so it stops converting for this server.')
+    const idle = removeMachineWords(worker('nas-box', { install: 'deb', ownKey: true, joined: false, state: 'not_answering' }))
+    expect(idle.detail).toBe('Nothing is converting on it now. To bring it back, start it again and approve it when it asks.')
   })
 })

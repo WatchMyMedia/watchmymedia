@@ -10,6 +10,7 @@ import { SignInCheck } from '../components/SignInCheck'
 import { usePasskeySignIn } from '../components/usePasskeySignIn'
 import { appLinkCode, forgetSignedInForApp, linkSearch, noteSignedInForApp } from '../lib/appLink'
 import { gaveToken, tokenToSend, type CheckToken } from '../lib/checkToken'
+import { parseSettingsPath } from '../lib/settingsRoutes'
 
 /** Sign-in, or first-run admin creation when no account exists yet. */
 export function Login({ mode }: { mode: 'login' | 'setup' }) {
@@ -28,7 +29,10 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
   const token = tokenToSend(held, check)
   const setup = mode === 'setup'
   // Reached from a TV's QR code or the app's link page: say why a sign-in comes first.
-  const linking = useRouterState({ select: (s) => s.location.pathname }) === '/link'
+  const path = useRouterState({ select: (s) => s.location.pathname })
+  const linking = path === '/link'
+  // The Mac and Windows apps open the approval page for the machine they run on.
+  const approving = parseSettingsPath(path)?.task === 'approve-worker'
   // An app's link for its own sign-in: remember that this page signed in
   // here for that code (lib/appLink.ts).
   const appCode = useRouterState({ select: (s) => appLinkCode(linkSearch(s.location.search)) })
@@ -55,12 +59,14 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
     )
   }
 
-  const title = setup ? 'Create the first admin' : linking ? 'Sign in to link a device' : 'Sign in'
+  const title = setup ? 'Create the first admin' : linking ? 'Sign in to link a device' : approving ? 'Sign in to approve a worker' : 'Sign in'
   const sub = setup
     ? 'This server is new. The first account runs it and adds everyone else.'
     : linking
       ? 'Your TV or the WatchMyMedia app is showing a code. Sign in, then check it matches before you approve it.'
-      : 'Your movies, shows and live TV, on this server.'
+      : approving
+        ? 'A machine is asking to convert video for this server. Sign in as an admin, then check its code before you approve it.'
+        : 'Your movies, shows and live TV, on this server.'
   const foot = setup
     ? 'Next: choose your Movies and TV folders.'
     : passkeys

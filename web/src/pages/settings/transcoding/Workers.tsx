@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { problemOf } from '../../../api/problems'
 import { visibleConfirmationError } from '../../../api/withConfirm'
-import { invalidateWorkers, revokeWorkerKey, setWorkerPlacement, type Placement, type WorkerKey, type WorkersHub } from '../../../api/workers'
+import { invalidateWorkers, revokeWorkerKey, setWorkerPlacement, type JoinRequest, type Placement, type Worker, type WorkerKey, type WorkersHub } from '../../../api/workers'
 import { ConfirmDialog } from '../../../components/settings/Dialogs'
 import { Button, Card, Choice, HrefLink, ItemRow, Message, Pill, SaveNote, Section, Spinner } from '../../../components/settings/Frame'
 import { errorText, useGo, useInstantSave } from '../../../components/settings/hooks'
@@ -10,8 +10,12 @@ import { Icon, OpensElsewhere } from '../../../components/Icon'
 import { MachineIcon, MachineLoad } from '../../../components/MachineLoad'
 import { machineRow } from '../../../components/machineRow'
 import { useNow } from '../../../components/useNow'
+import { useAnswerRequest } from './useAnswerRequest'
 import { settingsHref } from '../../../lib/settingsRoutes'
-import { WORKERS_GUIDE, hubStatus, keyLine, CONFIGURED_KEY, PLACEMENT_CONFIGURED, PLACEMENTS, placementSaved, revokeWords, workerLine, workerPill, workerProblemWords } from '../../../lib/workers'
+import {
+  ASKING_NOTE, askedAgo, askingTitle, codeLabel, CONFIGURED_KEY, hubStatus, isApp, keyLine, PLACEMENT_CONFIGURED, PLACEMENTS, placementSaved, revokeWords, systemWords,
+  turnedAwayWords, WORKERS_GUIDE, workerLine, workerPill, workerProblemWords,
+} from '../../../lib/workers'
 
 // The Transcoding page's parts for transcoding workers: where video is
 // converted, which machine takes a play, the keys and revoking one. The page
@@ -86,7 +90,7 @@ export function WhereConvertedSection({ hub, server, problem }: { hub: WorkersHu
           const pill = workerPill(w)
           return (
             <HrefLink key={w.name} href={settingsHref('transcoding', 'workers', w.name)} className={`${machineRow.row} hover:bg-surface-2 focus-visible:bg-surface-2`}>
-              <MachineIcon worker />
+              <MachineIcon worker computer={isApp(w.install)} />
               <div className={machineRow.words}>
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                   <h4 className="min-w-0 font-medium break-words">{w.name}</h4>
@@ -145,10 +149,11 @@ export function PlacementSection({ hub }: { hub: WorkersHub }) {
 export function KeysSection({ hub }: { hub: WorkersHub }) {
   const [revoking, setRevoking] = useState<WorkerKey | null>(null)
   const keys = [...hub.keys].sort((a, b) => Number(!!a.revoked) - Number(!!b.revoked))
+  // Machines approved one by one keep their keys on their own pages: with no other key, there is nothing to list.
+  if (!keys.length) return null
   return (
     <Section title="Worker keys" setting="worker-keys">
-      {keys.length > 0 && (
-        <Card>
+      <Card>
           {keys.map((k) => (
             <ItemRow
               key={k.id}
@@ -160,8 +165,7 @@ export function KeysSection({ hub }: { hub: WorkersHub }) {
               {k.configured && !k.revoked && <p className="mt-1 text-[13px] text-neutral-400">{CONFIGURED_KEY}</p>}
             </ItemRow>
           ))}
-        </Card>
-      )}
+      </Card>
       <p className="mt-2.5 text-[13px] text-neutral-400">A key lets machines join as workers. It is shown once, when you add a worker. A machine started later with the same key joins by itself.</p>
       {revoking && <RevokeKeyDialog k={revoking} hub={hub} onClose={() => setRevoking(null)} />}
     </Section>
@@ -199,5 +203,87 @@ export function RevokeKeyDialog({ k, hub, onClose }: { k: WorkerKey; hub: Pick<W
       onConfirm={() => revoke.mutate()}
       onClose={onClose}
     />
+  )
+}
+
+// ---------------------------------------------------------------- machines asking to join
+
+const codeLook = 'shrink-0 font-mono text-[22px] leading-none font-bold tracking-[0.22em] text-neutral-100'
+
+/** A machine's code, large, to compare with the one it shows; read out a character at a time. */
+export function JoinCodeMark({ code }: { code: string }) {
+  return (
+    <span className={codeLook}>
+      <span aria-hidden="true">{code}</span>
+      <span className="sr-only">{codeLabel(code)}</span>
+    </span>
+  )
+}
+
+/** A machine asking: what it is, where from and when, its code, and what can be done with it. */
+export function AskingMachine({ request: r, asked, actions, children }: { request: JoinRequest; asked: string; actions?: ReactNode; children?: ReactNode }) {
+  const what = systemWords(r.system, r.install)
+  return (
+    <div className="flex items-start gap-3.5 px-4 py-3.5 sm:px-5">
+      <MachineIcon worker computer={isApp(r.install)} />
+      <div className="min-w-0 flex-1">
+        <h4 className="font-semibold break-words">{r.name}</h4>
+        <p className="mt-0.5 text-sm break-words text-neutral-400">
+          {what && `${what} · `}
+          <span className="font-mono text-[0.95em]">{r.address}</span>
+          {asked && ` · ${asked}`}
+        </p>
+        {actions && <div className="mt-2.5 flex flex-wrap items-center gap-2">{actions}</div>}
+        {children}
+      </div>
+      <JoinCodeMark code={r.code} />
+    </div>
+  )
+}
+
+/** Transcoding's list of machines asking, above the machines that convert; what was just answered stays said here. */
+export function AskingSection({ requests }: { requests: readonly JoinRequest[] }) {
+  const now = useNow(30_000)
+  const [said, setSaid] = useState<{ tone: 'ok' | 'info'; title: string; body: ReactNode } | null>(null)
+  if (!requests.length && !said) return null
+  return (
+    <Section title={requests.length ? askingTitle(requests.length) : 'Machines asking to help'}>
+      {said && <Message tone={said.tone} className="mb-3" title={said.title}>{said.body}</Message>}
+      {requests.length > 0 && (
+        <>
+          <Card>
+            {requests.map((r) => (
+              <AskingRow key={r.id} request={r} now={now}
+                onApproved={(w) => setSaid({
+                  tone: 'ok', title: `${w.name} is approved`,
+                  body: <>It tests what it converts with, about a minute, then takes plays. <HrefLink href={settingsHref('transcoding', 'workers', w.name)} className="text-neutral-100 underline">Open its page</HrefLink></>,
+                })}
+                onTurnedAway={() => {
+                  const words = turnedAwayWords(r)
+                  setSaid({ tone: 'info', title: words.title, body: words.lede })
+                }} />
+            ))}
+          </Card>
+          <p className="mt-2.5 text-[13px] text-neutral-400">{ASKING_NOTE}</p>
+        </>
+      )}
+    </Section>
+  )
+}
+
+/** One machine asking, with Approve and Turn away. */
+export function AskingRow({ request: r, now, onApproved, onTurnedAway }: { request: JoinRequest; now: number; onApproved: (w: Worker) => void; onTurnedAway: () => void }) {
+  const answer = useAnswerRequest(r, { approved: onApproved, turnedAway: onTurnedAway })
+  return (
+    <AskingMachine
+      request={r}
+      asked={askedAgo(r.askedAt, now)}
+      actions={<>
+        <Button small variant="primary" guarded busy={answer.approve.isPending} busyLabel="Approving…" disabled={answer.busy} onClick={() => answer.approve.mutate()}>Approve</Button>
+        <Button small busy={answer.turnAway.isPending} disabled={answer.busy} onClick={() => answer.turnAway.mutate()}>Turn away</Button>
+      </>}
+    >
+      {answer.error && <p role="alert" className="mt-2 text-sm text-red-300">{answer.error}</p>}
+    </AskingMachine>
   )
 }
