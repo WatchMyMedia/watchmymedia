@@ -81,3 +81,28 @@ export function noteAnsweredForApp(words: { title: string; lede: string }) {
 export function answeredForAppHere(): { title: string; lede: string } | null {
   return answeredForApp
 }
+
+/** The sign-out after answering didn't work, so there is no answer to show on a sign-in card. */
+export function forgetAnsweredForApp() {
+  answeredForApp = null
+}
+
+/**
+ * Hands back to the app that opened the page, at its own address
+ * (`watchmymedia-worker://…`). The page says what happened first, so a
+ * browser without the app, where nothing comes of it, still shows that.
+ * The Mac's sheet catches the page's own navigation. Firefox shows an
+ * error page in the tab for an address no app takes, so there it goes
+ * through a frame of its own, which Firefox hands to an app that takes it.
+ */
+export function handBack(url: string, firefox = typeof navigator !== 'undefined' && /\bFirefox\//.test(navigator.userAgent)) {
+  if (!firefox) {
+    window.location.assign(url)
+    return
+  }
+  const frame = document.createElement('iframe')
+  frame.hidden = true
+  frame.src = url
+  document.body.append(frame)
+  setTimeout(() => frame.remove(), 5000)
+}

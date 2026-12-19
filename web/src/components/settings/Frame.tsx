@@ -29,7 +29,7 @@ export function HrefLink({ href, children, className = '', ...rest }: AnchorHTML
   )
 }
 
-export function Breadcrumb({ crumbs, className = '' }: { crumbs: Crumb[]; className?: string }) {
+export function Breadcrumb({ crumbs, className = '', onFollow }: { crumbs: Crumb[]; className?: string; onFollow?: (href: string) => void }) {
   return (
     <nav aria-label="Breadcrumb" className={`min-w-0 text-[13px] text-neutral-400 ${className}`}>
       <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
@@ -40,7 +40,7 @@ export function Breadcrumb({ crumbs, className = '' }: { crumbs: Crumb[]; classN
               {last ? (
                 <span aria-current="page" className="truncate font-semibold text-neutral-100">{c.label}</span>
               ) : c.href ? (
-                <HrefLink href={c.href} className="truncate hover:text-neutral-100 hover:underline">{c.label}</HrefLink>
+                <HrefLink href={c.href} onClick={onFollow && ((e) => { e.preventDefault(); onFollow(c.href!) })} className="truncate hover:text-neutral-100 hover:underline">{c.label}</HrefLink>
               ) : (
                 <span className="truncate">{c.label}</span>
               )}

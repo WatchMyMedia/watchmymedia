@@ -34,7 +34,7 @@ export type FooterAction = {
  * The page's Settings sidebar and app bar are not drawn while it is open.
  */
 export function FlowFrame({
-  tab, crumbs, steps, current, stepHref, title, lede, finished, help, back, skip, next, extra, children, wide, keptOut, forMembers, whenClosed,
+  tab, crumbs, steps, current, stepHref, title, lede, finished, help, back, skip, next, extra, children, wide, keptOut, forMembers, whenClosed, leaving,
 }: {
   tab: SettingsTab
   crumbs: Crumb[]
@@ -60,6 +60,8 @@ export function FlowFrame({
   forMembers?: { body: ReactNode; next: FooterAction }
   /** The footer's action for an admin the gate shuts out, in place of Back to Settings: a page an app opened offers Close. */
   whenClosed?: FooterAction
+  /** Exit and the breadcrumb's links go through this instead, for a page that must end something first. */
+  leaving?: (href: string) => void
 }) {
   const auth = useAuth()
   const go = useGo()
@@ -134,12 +136,12 @@ export function FlowFrame({
     <div className="flex min-h-screen flex-col bg-ground">
       <header className="sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-2.5 md:px-7">
-          <HrefLink href={exit.href ?? '/settings'} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-md pr-2 text-sm text-neutral-300 hover:text-neutral-100">
+          <HrefLink href={exit.href ?? '/settings'} onClick={leaving && ((e) => { e.preventDefault(); leaving(exit.href ?? '/settings') })} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-md pr-2 text-sm text-neutral-300 hover:text-neutral-100">
             <Icon name="close" size={16} />
             <span className="sm:hidden">Exit</span>
             <span className="hidden sm:inline">Exit to {exit.label}</span>
           </HrefLink>
-          <Breadcrumb crumbs={crumbs} className="order-3 basis-full sm:order-none sm:basis-auto sm:flex-1" />
+          <Breadcrumb crumbs={crumbs} onFollow={leaving} className="order-3 basis-full sm:order-none sm:basis-auto sm:flex-1" />
           <span className="ml-auto sm:ml-0"><AwayChips /></span>
         </div>
       </header>

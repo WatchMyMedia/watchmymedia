@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '../../../api/client'
 import { problemOf } from '../../../api/problems'
 import { visibleConfirmationError } from '../../../api/withConfirm'
-import { approveJoinRequest, invalidateWorkers, turnAwayJoinRequest, type JoinRequest, type Worker } from '../../../api/workers'
+import { approveJoinRequest, grantJoinRequest, invalidateWorkers, turnAwayJoinRequest, type JoinGrant, type JoinRequest, type Worker } from '../../../api/workers'
 import { errorText } from '../../../components/settings/hooks'
 import { requestRefusalWords, typedCode, wrongCodeWords } from '../../../lib/workers'
 
@@ -20,7 +20,7 @@ function refusal(error: unknown): string {
  * asks for the password first. Both read the page again after, whether
  * they worked or the request had gone.
  */
-export function useAnswerRequest(r: JoinRequest, done?: { approved?: (w: Worker) => void; turnedAway?: () => void }) {
+export function useAnswerRequest(r: JoinRequest, done?: { approved?: (w: Worker) => void; granted?: (g: JoinGrant) => void; turnedAway?: () => void }) {
   const qc = useQueryClient()
   const [codeError, setCodeError] = useState<string>()
   const approve = useMutation({
@@ -30,6 +30,11 @@ export function useAnswerRequest(r: JoinRequest, done?: { approved?: (w: Worker)
       if (problemOf(e) === 'wrong-code') setCodeError(wrongCodeWords(r))
     },
     onSettled: () => invalidateWorkers(qc),
+  })
+  // For the page the machine's own app opened: a grant that app redeems. Nothing changes here until it does.
+  const grant = useMutation({
+    mutationFn: (code: string) => grantJoinRequest(r.id, code),
+    onSuccess: (g) => done?.granted?.(g),
   })
   const turnAway = useMutation({
     mutationFn: () => turnAwayJoinRequest(r.id),
@@ -42,7 +47,9 @@ export function useAnswerRequest(r: JoinRequest, done?: { approved?: (w: Worker)
     setCodeError('error' in checked ? checked.error : undefined)
     if (!('error' in checked)) approve.mutate(checked.code)
   }
-  const busy = approve.isPending || turnAway.isPending
-  const error = approve.isError && visibleConfirmationError(approve.error) && problemOf(approve.error) !== 'wrong-code' ? refusal(approve.error) : turnAway.isError ? refusal(turnAway.error) : undefined
-  return { approve, approveWith, codeError, clearCodeError: () => setCodeError(undefined), turnAway, busy, error }
+  const busy = approve.isPending || grant.isPending || turnAway.isPending
+  const error = approve.isError && visibleConfirmationError(approve.error) && problemOf(approve.error) !== 'wrong-code' ? refusal(approve.error)
+    : grant.isError && visibleConfirmationError(grant.error) ? (problemOf(grant.error) === 'wrong-code' ? wrongCodeWords(r) : refusal(grant.error))
+      : turnAway.isError ? refusal(turnAway.error) : undefined
+  return { approve, approveWith, grant, codeError, clearCodeError: () => setCodeError(undefined), turnAway, busy, error }
 }

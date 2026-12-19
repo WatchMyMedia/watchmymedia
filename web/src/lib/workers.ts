@@ -1,7 +1,7 @@
 import type { components } from '../api/schema'
 import type { JoinRequest, MadeWorkerKey, Placement, Worker, WorkerCommands, WorkerFileRequest, WorkerFolder, WorkerKey, WorkersHub, WorkerState, WorkerSystem, WorkerUpdateCommand } from '../api/workers'
 import { resolveStep, type FlowStep } from './flowSteps'
-import { joinCode } from './joinCode'
+import { APP_RETURN, joinCode } from './joinCode'
 import { plural, relativeTime, resolutionLabel, sentence } from './format'
 import { timeOfDay } from './liveGuide'
 import { encoderLabel } from './transcodingSettings'
@@ -804,34 +804,74 @@ function theMachine(r: Named): { the: string; this: string } {
   return { the: r.name, this: r.name }
 }
 
-/** The approval page's words: the question, what it gets, and who is approving. */
-export function approveWords(r: Named, serverName: string | undefined, admin: string | undefined) {
-  const m = theMachine(r)
+/**
+ * The approval page's words: the question, what it gets, and who is
+ * approving. "This Mac" and "this PC" only where the machine's own app
+ * opened the page (`fromApp`); anywhere else the machine is named.
+ */
+export function approveWords(r: Named, serverName: string | undefined, admin: string | undefined, fromApp = false) {
+  const m = fromApp ? theMachine(r) : { the: r.name, this: r.name }
   const server = serverName?.trim() || 'this server'
   const The = m.the.startsWith('the ') ? `The ${m.the.slice(4)}` : m.the
   return {
     title: `Let ${m.this} convert for ${server}?`,
     lede: 'It gets files that need converting, and sends the video back. It can’t see accounts or change settings.',
-    fine: `${admin ? `Signed in as ${admin}, an admin. ` : ''}${The} gets a key of its own; your password stays with the server.`,
+    fine: `${admin ? `Signed in as ${admin}, an admin. ` : ''}${The} gets its own key; your password stays with the server.`,
+    typed: fromApp ? '' : `Type the code ${r.name} shows to approve it. A link alone can’t approve a machine.`,
+  }
+}
+
+/** Under the code an app's page shows beside the machine, to compare with the one on it. */
+export function codeMatchWords(r: Named): string {
+  const m = theMachine(r)
+  return m.the.startsWith('the ') ? `The code matches the one on ${m.the}.` : `The code matches the one ${r.name} shows.`
+}
+
+/** How long an app's page waits for the machine's own app to finish an approval handed to it. */
+export const APP_ANSWER_MS = 10_000
+
+/** Where an app's page hands the machine's own app its grant: the app redeems it to finish approving. */
+export function grantReturn(requestId: string, grant: string): string {
+  return `${APP_RETURN.approved}?${new URLSearchParams({ request: requestId, grant })}`
+}
+
+/** The words while the machine's own app finishes, and when it didn't answer. Never where the person is. */
+export function grantWords(r: Named): { finishing: { title: string; lede: string; wait: string }; silent: { title: string; lede: string } } {
+  const m = theMachine(r)
+  const app = m.this.startsWith('this ') ? `the WatchMyMedia app on ${m.this}` : `the WatchMyMedia app on ${r.name}`
+  const App = app.charAt(0).toUpperCase() + app.slice(1)
+  return {
+    finishing: {
+      title: `Finishing on ${m.this}`,
+      lede: `${App} finishes approving it. This page says when it has.`,
+      wait: `Waiting for ${app}`,
+    },
+    silent: {
+      title: `${App} didn’t answer`,
+      lede: `Nothing is approved yet. Type the code ${m.the.startsWith('the ') ? m.the : r.name} shows to approve it here.`,
+    },
   }
 }
 
 /**
- * The code the approval page approves with by itself: the one in its
- * address, only when the server says this browser is on the asking
- * machine's own address, as the Mac's and the PC's app sheet is. Anywhere
- * else the address's code only finds the request and the admin types the
- * code the machine shows, so a link that arrives with a code filled in
- * can't approve a machine nobody here started. Without `sameAddress` (an
- * older server, or one that didn't set it) the code is typed.
+ * What became of a request whose grant went to the machine's app: still
+ * asking; approved, as a worker with a key of its own that wasn't there
+ * when Approve was pressed; or gone without one (it ran out, or someone
+ * turned it away).
  */
-export function codeFromLink(r: { sameAddress?: boolean }, code: string): string | null {
-  return r.sameAddress === true ? code : null
+export function grantOutcome(requestId: string, hub: Pick<WorkersHub, 'requests' | 'workers'> | undefined, keysBefore: readonly number[]):
+  { state: 'asking' } | { state: 'approved'; worker: Worker } | { state: 'gone' } {
+  if (!hub || (hub.requests ?? []).some((q) => q.id === requestId)) return { state: 'asking' }
+  const worker = hub.workers.find((w) => w.ownKey && !keysBefore.includes(w.keyId))
+  return worker ? { state: 'approved', worker } : { state: 'gone' }
 }
 
-/** Why the approval page asks for the code: it was opened away from the machine. */
-export function awayCodeWords(r: Named): string {
-  return `You opened this away from ${theMachine(r).the}, so type the code it shows. The link alone can’t approve it.`
+/** Signing out after answering for an app didn't work: said, never swallowed. */
+export function signOutFailedWords(admin: string | undefined, why: string): { title: string; body: string } {
+  return {
+    title: `This browser is still signed in${admin ? ` as ${admin}` : ''}`,
+    body: `${sentence(why)} Sign out from your account menu, or close this window.`,
+  }
 }
 
 /**
@@ -927,8 +967,9 @@ export function approvedWords(r: Named, fromApp = false): { title: string; lede:
  * request (gone, or unreadable), only that nothing was approved.
  */
 export function notApprovedWords(r?: Pick<JoinRequest, 'name'>): { title: string; lede: string } {
-  if (!r) return { title: 'Nothing was approved', lede: 'You can close this tab.' }
-  return { title: `${r.name} wasn’t approved`, lede: 'Its request stays on the Transcoding page for 10 minutes from when it asked, and can be approved there. You can close this tab.' }
+  const back = 'If the WatchMyMedia app didn’t come back by itself, switch to it. You can close this tab.'
+  if (!r) return { title: 'Nothing was approved', lede: back }
+  return { title: `${r.name} wasn’t approved`, lede: `Its request stays on the Transcoding page for 10 minutes from when it asked, and can be approved there. ${back}` }
 }
 
 /** Once turned away. */
@@ -1177,13 +1218,14 @@ export function renameRefusal(status: number | undefined, tried: string, message
 /**
  * A worker's page's first line, before its address: what it is, when it
  * joined and with what, and its version. "The WatchMyMedia app on a Mac ·
- * approved on 18 December · version 3.3.0, the same as this server".
+ * approved by Robin on 18 December · version 3.3.0, the same as this
+ * server". Who approved it, from servers that say.
  */
-export function workerLede(w: Pick<Worker, 'joined' | 'firstSeen' | 'lastSeen' | 'state' | 'version' | 'install' | 'system' | 'ownKey'> & { keyName?: string }, serverVersion: string, now = Date.now()): string {
+export function workerLede(w: Pick<Worker, 'joined' | 'firstSeen' | 'lastSeen' | 'state' | 'version' | 'install' | 'system' | 'ownKey' | 'approvedBy' | 'approvedAt'> & { keyName?: string }, serverVersion: string, now = Date.now()): string {
   const kind = machineKind(w.install, w.system?.os)
   const what = isApp(w.install) ? `The WatchMyMedia app on a ${kind === 'mac' ? 'Mac' : 'PC'}` : 'Worker'
   const key = w.keyName ? `the key ${w.keyName}` : 'its key'
-  const when = !w.joined ? `last heard from ${relativeTime(w.lastSeen, now)}` : w.ownKey ? `approved on ${dayWords(w.firstSeen, new Date(now))}` : `joined ${dayWords(w.firstSeen, new Date(now))} with ${key}`
+  const when = !w.joined ? `last heard from ${relativeTime(w.lastSeen, now)}` : w.ownKey ? `approved ${w.approvedBy ? `by ${w.approvedBy} ` : ''}on ${dayWords(w.approvedAt ?? w.firstSeen, new Date(now))}` : `joined ${dayWords(w.firstSeen, new Date(now))} with ${key}`
   // A worker that isn't answering may be on another version without the
   // server having said so, so the versions themselves decide.
   const same = w.state !== 'needs_update' && (!serverVersion || versionWords(w.version) === versionWords(serverVersion))

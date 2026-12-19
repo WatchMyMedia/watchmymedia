@@ -338,15 +338,22 @@ the user asks in this conversation; see Authority in the root file.
   the code the machine shows, and the server checks it (problem type
   `wrong-code`, said under the field): requests carry no code, so a hurried
   click can't approve a machine nobody started. The Mac and Windows apps
-  open the approval page with the code in its address and `from=app`. That
-  code approves by itself only when the server says the browser is on the
-  asking machine's own address (`sameAddress`, read by `codeFromLink`);
-  anywhere else it only finds the request and the code is typed, so a link
-  someone sends with a code filled in can't approve their machine. Turn
-  away is on Transcoding only, and approving or Not now hands back to the
-  app (`APP_RETURN`). A signed-out person
-  reaches it through the sign-in in place, and a sign-in made there for it
-  ends when the page hands back to the app, approved or not
+  open the approval page with the code in its address and `from=app`: the
+  page shows the machine and its code to compare, and Approve asks the
+  server for a grant (`grantJoinRequest`), which approves nothing by
+  itself, and hands it to the app on the asking machine
+  (`watchmymedia-worker://approved?request=…&grant=…`, `grantReturn`), which
+  redeems it. The page watches the hub for the worker and, if the app
+  hasn't finished within `APP_ANSWER_MS`, asks for the code the machine
+  shows. Any other link only finds the request and the code is typed, so
+  a link someone sends with a code filled in can't approve their machine;
+  "this Mac" and "this PC" are said only on `from=app` pages. Turn away is
+  on Transcoding only. A hand-back goes through `handBack`, after the page
+  says what happened, since a browser without the app does nothing with
+  the address. A signed-out person reaches the page through the sign-in in
+  place, and a sign-in made there for it ends at every ending (approved,
+  Not now, Close, Exit and the breadcrumb, through `FlowFrame`'s
+  `leaving`), with a failed sign-out said on the page
   (`src/lib/appLink.ts`); only that session ends, so a browser that arrived
   signed in stays so, and the sign-in card then says how it was answered. Read the code from `searchStr`
   (`approveSearch` in `src/lib/joinCode.ts`), since the router's parsing

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { workersHubLookingQuery, WORKERS_LOOK_EVERY_MS } from '../api/workers'
 import { activityCapacity, kindsLine, nowSentence } from './activityWords'
 import {
-  addStep, appDownload, approvedWords, awayCodeWords, codeFromLink, notApprovedWords, approveStepWords, approveWords, arrived, askedAgo, askedAtWords, askingFrom, askingTitle, capacity, checkDraft, chooseStart,
+  addStep, APP_ANSWER_MS, appDownload, approvedWords, codeMatchWords, grantOutcome, grantReturn, grantWords, notApprovedWords, signOutFailedWords, approveStepWords, approveWords, arrived, askedAgo, askedAtWords, askingFrom, askingTitle, capacity, checkDraft, chooseStart,
   codeFieldWords, dockerGpuOf, dockerLine, draftChanged, duplicateWords, joinsWithKey, encoderNameWords, fileRequest, freeKeyName, gpuFault, hubStatus, installWords, joinCode, joinedWords, joinPrintout, joinReadyWords,
   joinStep, keyLine, limitChoices, limitLine, machineActivityLine, machineKind, makeKeyRefusal, noWorkersYet, placeOf, readyWords, removeMachineWords, requestGoneWords,
   nameLike, nameLikeWords, skeleton, notSeenSince, renameRefusal, requestRefusalWords, revokeWords, sameResults, seenIn, settingsNote, startDraft, stepsFor, systemWords, turnedAwayWords, typedCode, waitedWords, wrongCodeWords, waitingFor, waitingReasons, workerChecks,
@@ -381,12 +381,12 @@ describe('joining by approval', () => {
   })
 
   it('words the approval for the app on the machine, and for a machine started elsewhere', () => {
-    const mac = approveWords(macRequest(), 'Lantern House', 'Robin')
+    const mac = approveWords(macRequest(), 'Lantern House', 'Robin', true)
     expect(mac.title).toBe('Let this Mac convert for Lantern House?')
-    expect(mac.fine).toBe('Signed in as Robin, an admin. The Mac gets a key of its own; your password stays with the server.')
-    const pc = approveWords(macRequest({ install: 'windows-app', system: { os: 'windows', arch: 'amd64' } }), undefined, undefined)
+    expect(mac.fine).toBe('Signed in as Robin, an admin. The Mac gets its own key; your password stays with the server.')
+    const pc = approveWords(macRequest({ install: 'windows-app', system: { os: 'windows', arch: 'amd64' } }), undefined, undefined, true)
     expect(pc.title).toBe('Let this PC convert for this server?')
-    expect(pc.fine).toBe('The PC gets a key of its own; your password stays with the server.')
+    expect(pc.fine).toBe('The PC gets its own key; your password stays with the server.')
     const linux = approveWords(request(), 'Lantern House', 'Robin')
     expect(linux.title).toBe('Let nas-box convert for Lantern House?')
     expect(approvedWords(macRequest()).lede).toBe('The Mac moves on by itself. It tests what it converts with, about a minute, then takes plays.')
@@ -397,22 +397,41 @@ describe('joining by approval', () => {
     expect(turnedAwayWords(request()).lede).toBe('It can’t ask again for a day. Nothing was made for it.')
   })
 
-  it('approves with the link’s code only on the asking machine’s own address; anywhere else it is typed', () => {
-    expect(codeFromLink({ sameAddress: true }, '4F7K')).toBe('4F7K')
-    // A link sent from another machine finds the request, and approves nothing by itself.
-    expect(codeFromLink({ sameAddress: false }, '4F7K')).toBeNull()
-    // A server that doesn't say: typed.
-    expect(codeFromLink({}, '4F7K')).toBeNull()
-    expect(awayCodeWords(macRequest())).toBe('You opened this away from the Mac, so type the code it shows. The link alone can’t approve it.')
-    expect(awayCodeWords(request())).toBe('You opened this away from nas-box, so type the code it shows. The link alone can’t approve it.')
+  it('hands the machine’s own app a grant to finish with, and watches the request', () => {
+    expect(grantReturn('r2', 'g-1/2+3')).toBe('watchmymedia-worker://approved?request=r2&grant=g-1%2F2%2B3')
+    const before = hub({ workers: [worker('node-a')], requests: [macRequest()] })
+    const keys = before.workers.filter((w) => w.ownKey).map((w) => w.keyId)
+    expect(grantOutcome('r2', before, keys)).toEqual({ state: 'asking' })
+    const joined = macWorker({ keyId: 9 })
+    expect(grantOutcome('r2', hub({ workers: [worker('node-a'), joined], requests: [] }), keys)).toEqual({ state: 'approved', worker: joined })
+    // A worker with its own key that was there already isn't this one.
+    expect(grantOutcome('r2', hub({ workers: [worker('node-a'), joined], requests: [] }), [...keys, 9])).toEqual({ state: 'gone' })
+    expect(grantOutcome('r2', undefined, keys)).toEqual({ state: 'asking' })
+    expect(APP_ANSWER_MS).toBe(10_000)
+    const mac = grantWords(macRequest())
+    expect(mac.finishing).toEqual({ title: 'Finishing on this Mac', lede: 'The WatchMyMedia app on this Mac finishes approving it. This page says when it has.', wait: 'Waiting for the WatchMyMedia app on this Mac' })
+    // Where the person is, it never says.
+    expect(mac.silent).toEqual({ title: 'The WatchMyMedia app on this Mac didn’t answer', lede: 'Nothing is approved yet. Type the code the Mac shows to approve it here.' })
+    expect(grantWords(macRequest({ install: 'windows-app', system: { os: 'windows', arch: 'amd64' } })).silent.lede).toBe('Nothing is approved yet. Type the code the PC shows to approve it here.')
+    expect(codeMatchWords(macRequest())).toBe('The code matches the one on the Mac.')
+    expect(codeMatchWords(macRequest({ install: 'windows-app', system: { os: 'windows', arch: 'amd64' } }))).toBe('The code matches the one on the PC.')
+    expect(signOutFailedWords('Robin', 'the server didn’t answer')).toEqual({ title: 'This browser is still signed in as Robin', body: 'The server didn’t answer. Sign out from your account menu, or close this window.' })
+  })
+
+  it('says “this Mac” only on the page the Mac’s own app opened; anywhere else it names the machine', () => {
+    expect(approveWords(macRequest(), 'Lantern House', 'Robin', true)).toMatchObject({ title: 'Let this Mac convert for Lantern House?', fine: 'Signed in as Robin, an admin. The Mac gets its own key; your password stays with the server.', typed: '' })
+    expect(approveWords(macRequest(), 'Lantern House', 'Robin')).toMatchObject({
+      title: 'Let Robin’s Mac mini convert for Lantern House?', fine: 'Signed in as Robin, an admin. Robin’s Mac mini gets its own key; your password stays with the server.',
+      typed: 'Type the code Robin’s Mac mini shows to approve it. A link alone can’t approve a machine.',
+    })
   })
 
   it('says, once Not now hands back to the app, that the request can still be approved on Transcoding', () => {
     expect(notApprovedWords(macRequest({ name: 'Robin’s Mac mini' }))).toEqual({
       title: 'Robin’s Mac mini wasn’t approved',
-      lede: 'Its request stays on the Transcoding page for 10 minutes from when it asked, and can be approved there. You can close this tab.',
+      lede: 'Its request stays on the Transcoding page for 10 minutes from when it asked, and can be approved there. If the WatchMyMedia app didn’t come back by itself, switch to it. You can close this tab.',
     })
-    expect(notApprovedWords()).toEqual({ title: 'Nothing was approved', lede: 'You can close this tab.' })
+    expect(notApprovedWords()).toEqual({ title: 'Nothing was approved', lede: 'If the WatchMyMedia app didn’t come back by itself, switch to it. You can close this tab.' })
   })
 
   it('says why a request can’t be answered', () => {
@@ -539,6 +558,8 @@ describe('joining by approval', () => {
 
   it('opens a worker’s page with what it is, when it joined and its version', () => {
     expect(workerLede(macWorker({ firstSeen: '2026-12-18T20:16:00Z' }), VERSION, NOW.getTime())).toBe('The WatchMyMedia app on a Mac · approved on 18 December · version 3.3.0, the same as this server')
+    // Who approved it and when, from a server that says.
+    expect(workerLede(macWorker({ firstSeen: '2026-12-17T09:00:00Z', approvedBy: 'Robin', approvedAt: '2026-12-18T20:16:00Z' }), VERSION, NOW.getTime())).toBe('The WatchMyMedia app on a Mac · approved by Robin on 18 December · version 3.3.0, the same as this server')
     expect(workerLede({ ...worker('node-a'), keyName: 'Cluster' }, VERSION, NOW.getTime())).toMatch(/^Worker · joined .* with the key Cluster · version /)
     // One that isn't answering isn't marked as behind, so the versions decide.
     expect(workerLede(macWorker({ state: 'not_answering', version: 'v3.2.0' }), VERSION, NOW.getTime())).toMatch(/version 3\.2\.0, and this server runs 3\.3\.0$/)

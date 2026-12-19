@@ -265,7 +265,7 @@ export function NameLikeNote({ request: r, workers }: { request: JoinRequest; wo
  * address is the server's, after the page's own "from", never joined to
  * what the machine stated.
  */
-export function AskingMachine({ request: r, asked, actions, children }: { request: JoinRequest; asked: string; actions?: ReactNode; children?: ReactNode }) {
+export function AskingMachine({ request: r, asked, actions, aside, children }: { request: JoinRequest; asked: string; actions?: ReactNode; aside?: ReactNode; children?: ReactNode }) {
   const what = systemWords(r.system, r.install)
   const when = askedFromWords(asked, !!what)
   return (
@@ -280,6 +280,7 @@ export function AskingMachine({ request: r, asked, actions, children }: { reques
         {actions && <div className="mt-2.5 flex flex-wrap items-center gap-2">{actions}</div>}
         {children}
       </div>
+      {aside && <div className="shrink-0 self-center">{aside}</div>}
     </div>
   )
 }

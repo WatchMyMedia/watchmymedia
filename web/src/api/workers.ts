@@ -9,9 +9,20 @@ import { withConfirm } from './withConfirm'
 // asks. Every key starts with 'workers', so a change refetches what shows it.
 
 type S = components['schemas']
-export type WorkersHub = S['WorkersHub']
-export type Worker = S['Worker']
-export type WorkerDetail = S['WorkerDetail']
+
+// Stand-ins until the server's document has them (the server's branch is
+// adding each): who approved a machine and when, the machines turned away
+// while their hold lasts, and a grant for an app to finish an approval
+// with. All optional, as new reply fields are.
+type ApprovedBy = { approvedBy?: string; approvedAt?: string }
+/** A machine turned away, and the address it asked from: neither may ask again until `until`. */
+export type TurnedAway = { id: string; name: string; machine?: string; address: string; until: string }
+/** What the asking machine's own app redeems to finish its approval: it approves nothing by itself. */
+export type JoinGrant = { grant: string; expiresAt: string }
+
+export type WorkersHub = S['WorkersHub'] & { workers: Worker[]; turnedAway?: TurnedAway[] }
+export type Worker = S['Worker'] & ApprovedBy
+export type WorkerDetail = S['WorkerDetail'] & ApprovedBy
 export type WorkerSystem = S['WorkerSystem']
 export type JoinRequest = S['WorkerRequest']
 export type WorkerKey = S['WorkerKey']
@@ -95,6 +106,15 @@ export function revokeWorkerKey(id: number) {
 // own. A request lasts 10 minutes. The hub's reply lists the waiting ones,
 // so the Transcoding page still needs one request.
 
+// The routes the server's branch is adding, called through the same client
+// until its document types them.
+type Reply = Promise<{ data?: unknown; error?: unknown; response: Response }>
+type Loose = {
+  POST: (path: string, init: { params: { path: Record<string, string> }; body?: unknown }) => Reply
+  DELETE: (path: string, init: { params: { path: Record<string, string> } }) => Reply
+}
+const loose = () => api as unknown as Loose
+
 /** One machine asking, for the approval page the apps open: 404 once it has gone or been answered. */
 export const joinRequestQuery = (code: string) =>
   queryOptions({
@@ -103,13 +123,31 @@ export const joinRequestQuery = (code: string) =>
     retry: false,
   })
 
-/** Lets the machine in: it gets a key of its own, kept on it, and tests itself. Asks for the password away from home. */
-/** Approves with the code typed from the machine; the server refuses another (problem wrong-code). */
+/**
+ * Lets the machine in with the code typed from it: it gets a key of its
+ * own, kept on it, and tests itself. The server refuses another code
+ * (problem wrong-code). Asks for the password away from home.
+ */
 export function approveJoinRequest(id: string, code: string) {
   return withConfirm(async () => unwrap(await api.POST('/api/settings/workers/requests/{id}/approve', { params: { path: { id } }, body: { code } })), 'approve a worker')
+}
+
+/**
+ * For the page an app opened: a grant the asking machine's own app
+ * redeems to finish the approval. It approves nothing here, so a link sent
+ * from another machine approves nothing either. The same password step as
+ * approving.
+ */
+export function grantJoinRequest(id: string, code: string) {
+  return withConfirm(async () => unwrap(await loose().POST('/api/settings/workers/requests/{id}/grant', { params: { path: { id } }, body: { code } })) as JoinGrant, 'approve a worker')
 }
 
 /** Says no: the request goes, and neither the machine nor its address may ask again for a day. */
 export async function turnAwayJoinRequest(id: string) {
   await unwrap(await api.POST('/api/settings/workers/requests/{id}/turn-away', { params: { path: { id } } }))
+}
+
+/** Ends a turned-away machine's hold, so it and its address may ask again. */
+export async function letAskAgain(id: string) {
+  await unwrap(await loose().DELETE('/api/settings/workers/holds/{id}', { params: { path: { id } } }))
 }

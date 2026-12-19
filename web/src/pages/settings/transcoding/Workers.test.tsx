@@ -169,33 +169,36 @@ describe('machines asking to join', () => {
 describe('the approval page', () => {
   const at = (code: string) => `/settings/transcoding/approve?code=${code}`
 
-  it('on the asking machine itself, asks whether to let it convert, and who is approving; the code is the machine’s, so nothing is typed and Turn away is on Transcoding', async () => {
-    qc.setQueryData(joinRequestQuery('4F7K').queryKey, macRequest({ sameAddress: true }))
+  it('from the machine’s own app: this Mac, its code to compare, Approve and Not now; nothing typed, and Turn away is on Transcoding', async () => {
+    qc.setQueryData(joinRequestQuery('4F7K').queryKey, macRequest())
     const html = await draw(<ApproveWorkerPage />, { path: `${at('4f7k')}&from=app` })
     const words = text(html)
     expect(words).toContain('Let this Mac convert for Lantern House?')
     expect(words).toContain('It can’t see accounts or change settings.')
-    expect(words).toMatch(/Robin’s Mac mini Mac mini with M4 · asked at \d{1,2}:00( [AP]M)? from 192\.0\.2\.23/)
+    expect(words).toMatch(/Robin’s Mac mini Mac mini with M4 · asked at \d{1,2}:00( [AP]M)? from 192\.0\.2\.23 4F7K/)
+    expect(html).toContain('aria-label="Code 4 F 7 K"')
+    expect(words).toContain('The code matches the one on the Mac.')
     expect(html).not.toContain('<input')
     expect(words).not.toContain('Turn it away')
-    expect(words).toContain('Signed in as Robin, an admin. The Mac gets a key of its own; your password stays with the server.')
+    expect(words).toContain('Signed in as Robin, an admin. The Mac gets its own key; your password stays with the server.')
     expect(words).toContain('Not now')
     expect(words).toContain('Approve')
   })
 
-  it('opened anywhere else, the link’s code only finds the machine: its code is typed, from an empty field', async () => {
+  it('any other link: the machine named, never “this Mac”; the code only found it, so it is typed from an empty field', async () => {
     qc.setQueryData(joinRequestQuery('4F7K').queryKey, macRequest())
-    const html = await draw(<ApproveWorkerPage />, { path: `${at('4F7K')}&from=app` })
+    const html = await draw(<ApproveWorkerPage />, { path: at('4F7K') })
     const words = text(html)
-    expect(words).toContain('Let this Mac convert for Lantern House?')
+    expect(words).toContain('Let Robin’s Mac mini convert for Lantern House?')
+    expect(words).not.toMatch(/this Mac|this PC/)
     expect(words).toMatch(/Robin’s Mac mini Mac mini with M4 · asked at \d{1,2}:00( [AP]M)? from 192\.0\.2\.23/)
-    expect(words).toContain('You opened this away from the Mac, so type the code it shows. The link alone can’t approve it.')
+    expect(words).toContain('Type the code Robin’s Mac mini shows to approve it. A link alone can’t approve a machine.')
     expect(words).toContain('Code Robin’s Mac mini shows')
     expect(words).toContain('In the WatchMyMedia app on that Mac.')
     expect(html).toMatch(/<input[^>]*value=""/)
     expect(html).not.toContain('4F7K')
+    expect(words).toContain('Robin’s Mac mini gets its own key; your password stays with the server.')
     expect(words).not.toContain('Turn it away')
-    expect(words).toContain('Approve')
   })
 
   it('warns when the machine asks under a worker’s name', async () => {
