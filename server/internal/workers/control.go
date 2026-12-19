@@ -172,9 +172,10 @@ type ControlStatus struct {
 	// DuplicateFrom is, with the duplicate error, the address the server
 	// sees the other copy of this machine's key joined from.
 	DuplicateFrom string `json:"duplicateFrom,omitempty"`
-	// KeepAwake is whether it keeps the machine from sleeping while idle
-	// on power, when the program does that itself (a Mac's launch daemon);
-	// absent when its app does.
+	// KeepAwake is true when the machine is kept from sleeping while idle
+	// on power, absent when not. The setting is kept by every install; the
+	// program acts on it only where it keeps the machine awake itself (a
+	// Mac's launch daemon), and the app or service host elsewhere.
 	KeepAwake *bool `json:"keepAwake,omitempty"`
 }
 

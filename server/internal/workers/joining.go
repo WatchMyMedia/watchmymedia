@@ -95,7 +95,25 @@ func (c *Client) attempt(ctx context.Context) error {
 	if err := c.detected(ctx); err != nil {
 		return err
 	}
-	return c.gone(ctx, c.joinAndServe(ctx))
+	err := c.joinAndServe(ctx)
+	if errors.Is(err, ErrServerChanged) && c.dropUnproven() {
+		c.log.Info("the server doesn't know the key this machine was given: it asks to join")
+		return err // asked at once, by the next attempt
+	}
+	return c.gone(ctx, err)
+}
+
+// dropUnproven reports whether the worker's key was one it was given with
+// no server, which the server its app named doesn't know: it then asks
+// that server with the key, as a machine not yet approved.
+func (c *Client) dropUnproven() bool {
+	c.stMu.Lock()
+	defer c.stMu.Unlock()
+	if !c.unproven {
+		return false
+	}
+	c.unproven, c.approved = false, false
+	return true
 }
 
 // gone shows a worker removed from its server, or whose server changed,
@@ -439,7 +457,7 @@ func (c *Client) request(ctx context.Context) (askReply, *askRefusal, error) {
 		return askReply{}, nil, errUnknown
 	}
 	var made askReply
-	status, why, err := c.post(ctx, askPath, askRequest{MachineID: c.machineNow(), PublicKey: encodeKey(publicOf(own)), Name: c.Name(), Version: c.cfg.Version,
+	status, why, err := c.post(ctx, askPath, askRequest{MachineID: c.askingMachine(), PublicKey: encodeKey(publicOf(own)), Name: c.Name(), Version: c.cfg.Version,
 		Install: c.cfg.Install, System: c.system()}, &made)
 	switch {
 	case err != nil:
@@ -627,16 +645,19 @@ func writeSecret(path, s string) error { return writeFile(path, s, false) }
 
 // writeFile writes s to path whole, readable by this user, and on Windows
 // by Administrators and SYSTEM, and with readers by every user of the PC
-// (secureFile).
+// (createFile).
 func writeFile(path, s string, readers bool) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(s+"\n"), 0o600); err != nil {
+	_ = os.Remove(tmp) // one an earlier run left part written
+	f, err := createFile(tmp, readers)
+	if err != nil {
 		return err
 	}
-	if err := secureFile(tmp, readers); err != nil {
+	_, err = f.WriteString(s + "\n")
+	if err = errors.Join(err, f.Close()); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}
@@ -790,7 +811,7 @@ func (c *Client) statusLocked() ControlStatus {
 	if st.Error == ErrDuplicate {
 		st.DuplicateFrom = c.duplicateFrom
 	}
-	if c.cfg.KeepAwake != nil {
+	if c.keepAwake {
 		st.KeepAwake = &c.keepAwake
 	}
 	noGPU := c.serverState == StateNoGPU || (c.serverState == "" && caps.Encoder != "" && software(caps) && !c.allowSoftware)
@@ -883,16 +904,16 @@ func (c *Client) adopt(set Settings) {
 // while it is joined, else when it next joins.
 func (c *Client) ChangeSettings(ctx context.Context, ch SettingsChange) (ControlStatus, error) {
 	if ch.KeepAwake != nil {
-		if c.cfg.KeepAwake == nil {
-			return c.Status(), fmt.Errorf("%w: this worker's app keeps the machine awake", ErrSetting)
-		}
-		// The machine's own: never sent to the server.
+		// The machine's own: never sent to the server, and acted on only
+		// where the program keeps the machine awake itself.
 		on := *ch.KeepAwake
 		ch.KeepAwake = nil
 		c.stMu.Lock()
 		c.keepAwake = on
 		saveKeepAwake(c.cfg.Dir, on, c.log)
-		c.cfg.KeepAwake(on)
+		if c.cfg.KeepAwake != nil {
+			c.cfg.KeepAwake(on)
+		}
 		c.bumpLocked()
 		c.stMu.Unlock()
 		if ch == (SettingsChange{}) {
@@ -1051,16 +1072,27 @@ func (c *Client) Follow(choice ServerChoice) (ControlStatus, error) {
 		}
 		return c.Status(), nil
 	}
-	if c.isApproved() && c.sharedKey() == "" {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		if !c.tellLeave(ctx) {
-			c.log.Warn("worker could not tell the server it left: remove it on the server's Transcoding page", "server", now.Address)
-		}
-		cancel()
-	}
-	c.forgetKey()
-	c.forgetServer()
 	c.stMu.Lock()
+	// A key the app handed over with no server it was approved by (the Mac
+	// app's worker moving to the one that runs before login): tried on the
+	// server named, and asked with only when that server doesn't know it.
+	handed := now == (ServerRef{}) && c.own != nil
+	c.stMu.Unlock()
+	if !handed {
+		if c.isApproved() && c.sharedKey() == "" {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			if !c.tellLeave(ctx) {
+				c.log.Warn("worker could not tell the server it left: remove it on the server's Transcoding page", "server", now.Address)
+			}
+			cancel()
+		}
+		c.forgetKey()
+		c.forgetServer()
+	}
+	c.stMu.Lock()
+	if handed {
+		c.approved, c.unproven = true, true
+	}
 	for _, f := range c.st.Servers {
 		if choice.ID != "" && f.ID == choice.ID && choice.Address == "" {
 			choice.Address = f.Address

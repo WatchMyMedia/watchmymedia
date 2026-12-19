@@ -1,6 +1,7 @@
 package workers
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -94,6 +95,8 @@ const (
 	askFor        = 10 * time.Minute
 	maxAsks       = 5
 	askAgainAfter = 24 * time.Hour
+	// asksFromOneAddress is how many machines may ask from one address.
+	asksFromOneAddress = 2
 	// CodeAlphabet is what a code is made of: no 0 and O, no 1 and I.
 	CodeAlphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 	codeLength   = 4
@@ -378,6 +381,19 @@ func (a *asks) add(p *pending, now time.Time, lapse func()) (askRefusal, int) {
 			waiting = slices.DeleteFunc(waiting, func(x *pending) bool { return x == old })
 		}
 	}
+	// One address may have two machines asking (an app beside its
+	// service, a container on the host's network), not all the places:
+	// a third replaces the oldest.
+	var from []*pending
+	for _, old := range waiting {
+		if old.Address == p.Address && old.state == askWaiting {
+			from = append(from, old)
+		}
+	}
+	if len(from) >= asksFromOneAddress {
+		a.forgetLocked(from[0])
+		waiting = slices.DeleteFunc(waiting, func(x *pending) bool { return x == from[0] })
+	}
 	if len(waiting) >= maxAsks {
 		return askRefusal{Error: refusedBusy, RetryAfter: seconds(waiting[0].ExpiresAt.Sub(now)),
 			Message: fmt.Sprintf("%d machines are already asking to join: it may ask again once one is answered", maxAsks)}, http.StatusTooManyRequests
@@ -638,10 +654,19 @@ func (s *Server) takenNames(ctx context.Context, p *pending) (map[string]bool, e
 	return taken, nil
 }
 
-// replaces reports whether p, asked anew, takes the place of old: from the
-// same address, or the same machine.
+// replaces reports whether p, asked anew, takes the place of old: the same
+// machine, by its key or its ID, or the same address when either gave no
+// ID.
 func (p *pending) replaces(old *pending) bool {
-	return old.Address == p.Address || (p.MachineID != "" && old.MachineID == p.MachineID)
+	switch {
+	case p.public != nil && bytes.Equal(old.public, p.public):
+		return true
+	case p.MachineID != "" && old.MachineID != "":
+		// Two programs on one host (an app and its service, a container
+		// on the host's network) ask from one address as two machines.
+		return old.MachineID == p.MachineID
+	}
+	return old.Address == p.Address
 }
 
 // freeName is name, or name with the first number from 2 that makes it

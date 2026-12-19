@@ -71,8 +71,9 @@ type ClientConfig struct {
 	Retest func(context.Context) playback.Capabilities
 	// KeepAwake holds off the machine's sleep while it is idle on power,
 	// when the program does that itself (a Mac's launch daemon, before
-	// anyone logs in); nil when its app does. The setting is kept in the
-	// worker's folder, and called at start and when it changes.
+	// anyone logs in); nil when its app or service host does. The setting
+	// is kept in the worker's folder whichever it is, and this is called at
+	// start and when it changes.
 	KeepAwake func(bool)
 	// Converting is told when the worker starts converting, having had no
 	// run, and when its last run ends: a Mac worker that runs before
@@ -118,7 +119,8 @@ type Client struct {
 	// the server keeps for the worker (known) and the machine's own changes
 	// not yet sent (pending); and how the server sees the worker (its state
 	// there). left is set once the worker left its server, until it is
-	// told to follow one. machine is the machine's ID (identity.go);
+	// told to follow one. unproven is a key the worker was given with no
+	// server, tried on the one its app names. machine is the machine's ID (identity.go);
 	// retryAt when a refusal lets it ask again, and duplicateFrom where the
 	// server sees another copy of its key; keepAwake its setting.
 	stMu          sync.Mutex
@@ -139,6 +141,7 @@ type Client struct {
 	allowSoftware bool
 	left          bool
 	machine       string
+	unproven      bool
 	retryAt       time.Time
 	duplicateFrom string
 	keepAwake     bool
@@ -168,7 +171,7 @@ func NewClient(cfg ClientConfig) *Client {
 	t.Proxy = nil
 	t.MaxIdleConnsPerHost = 16
 	c := &Client{cfg: cfg, http: &http.Client{Transport: t}, log: log, jobs: map[string]context.CancelFunc{},
-		detectDone: make(chan struct{}), stChanged: make(chan struct{}), machine: machineID(cfg.Dir)}
+		detectDone: make(chan struct{}), stChanged: make(chan struct{}), machine: readMachineID(cfg.Dir)}
 	c.takeKeyLocked(cfg.Key)
 	c.caps.Store(&cfg.Caps)
 	c.st.State = Finding
@@ -187,8 +190,8 @@ func NewClient(cfg ClientConfig) *Client {
 	if cfg.Detect == nil {
 		close(c.detectDone)
 	}
+	c.keepAwake = loadKeepAwake(cfg.Dir)
 	if cfg.KeepAwake != nil {
-		c.keepAwake = loadKeepAwake(cfg.Dir)
 		cfg.KeepAwake(c.keepAwake)
 	}
 	return c
@@ -392,8 +395,8 @@ func (c *Client) join(ctx context.Context) (string, error) {
 	c.stMu.Lock()
 	c.noteVersionLocked(reply.Version)
 	c.noteServerLocked(reply.Server, reply.State, reply.AllowSoftware)
-	if c.own != nil && !c.approved {
-		c.approved = true
+	if c.own != nil && (!c.approved || c.unproven) {
+		c.approved, c.unproven = true, false
 		c.saveServerLocked()
 	}
 	c.stMu.Unlock()

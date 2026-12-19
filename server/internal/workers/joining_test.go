@@ -403,3 +403,45 @@ func TestStatusUpdate(t *testing.T) {
 		t.Errorf("a worker on its processor: %+v", st)
 	}
 }
+
+// A worker given a key and no server, as the Mac app hands its worker to
+// the one that runs before login, makes nothing while it waits for its
+// app, then proves the key on the server the app names, without asking;
+// given a key that server doesn't know, it asks with it.
+func TestWorkerGivenAKey(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	addr := p.front(t)
+	start := func(key string) *Client {
+		dir := t.TempDir()
+		keyFile := filepath.Join(dir, "key")
+		c := runWorker(t, ClientConfig{KeyFile: keyFile, Name: mac.Name, Install: InstallMacApp, Dir: dir, Caps: nvenc})
+		waitStatus(t, c, "waiting for its app", inState(Finding))
+		if _, err := os.Stat(filepath.Join(dir, machineFile)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("a machine ID made while it waits: %v", err)
+		}
+		// The app writes the key after the program started, then names
+		// the server.
+		if err := writeSecret(keyFile, key); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.Follow(ServerChoice{ID: serverID, Address: addr}); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+
+	c := start(p.approved(t, mac))
+	if st := waitStatus(t, c, "joining with the key", inState(Joined)); st.Name != mac.Name || st.Code != "" {
+		t.Errorf("joined: %+v", st)
+	}
+	if len(p.srv.Requests()) != 0 {
+		t.Error("it asked, with a key the server knows")
+	}
+
+	unknown, _ := NewOwnKey()
+	c = start(unknown)
+	if st := waitStatus(t, c, "asking", inState(Waiting)); len(st.Code) != codeLength {
+		t.Errorf("asking: %+v", st)
+	}
+}
