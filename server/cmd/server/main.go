@@ -760,7 +760,9 @@ func discoveryDep(a *discovery.Advertiser) interface{ Rename(string) } {
 	return a
 }
 
-func newLogger(cfg config.LogConfig) *slog.Logger {
+func newLogger(cfg config.LogConfig) *slog.Logger { return newLoggerTo(os.Stdout, cfg) }
+
+func newLoggerTo(out io.Writer, cfg config.LogConfig) *slog.Logger {
 	var level slog.Level
 	if err := level.UnmarshalText([]byte(cfg.Level)); err != nil {
 		level = slog.LevelInfo
@@ -768,9 +770,9 @@ func newLogger(cfg config.LogConfig) *slog.Logger {
 	opts := &slog.HandlerOptions{Level: level}
 	var h slog.Handler
 	if cfg.Format == "json" {
-		h = slog.NewJSONHandler(os.Stdout, opts)
+		h = slog.NewJSONHandler(out, opts)
 	} else {
-		h = slog.NewTextHandler(os.Stdout, opts)
+		h = slog.NewTextHandler(out, opts)
 	}
 	return slog.New(h)
 }

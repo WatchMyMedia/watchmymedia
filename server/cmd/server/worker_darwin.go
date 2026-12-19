@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -12,6 +13,8 @@ import (
 
 	"watchmymedia/server/internal/config"
 	"watchmymedia/server/internal/workers/claim"
+
+	"golang.org/x/sys/unix"
 )
 
 // workerAsOwner runs the Mac's worker as a launch daemon (RUN_AS=owner):
@@ -32,13 +35,24 @@ func workerAsOwner(ctx context.Context, cfg config.Worker, log *slog.Logger) (ha
 	return true, claim.New(ctx, cfg.Dir, os.Stderr, log).Run(ctx)
 }
 
+// workerLog is where the worker logs: for one the launch daemon started,
+// the log it keeps in its own folder as its owner (the daemon, which runs
+// as root, opens nothing there), with standard error on the same file for
+// what the runtime writes; otherwise standard output.
+func workerLog(cfg config.Worker) io.Writer {
+	if os.Getenv(claim.ChildEnv) != "1" {
+		return os.Stdout
+	}
+	return claim.OpenLog(cfg.Dir, func(f *os.File) { _ = unix.Dup2(int(f.Fd()), int(os.Stderr.Fd())) })
+}
+
 // holdSleep, for a worker the launch daemon started, holds off the Mac's
 // sleep: while it converts, on battery too, and with keep awake on while
 // it is idle on power (decisions the app makes when someone is logged in;
 // before anyone is there is no app to). caffeinate holds each, and lets go
 // if this program dies. Both are nil for a worker an app started.
 func holdSleep(log *slog.Logger) (converting, keepAwake func(bool)) {
-	if os.Getenv(claim.HoldSleepEnv) != "1" {
+	if os.Getenv(claim.ChildEnv) != "1" {
 		return nil, nil
 	}
 	// -i: no idle sleep, on any power; -s: no sleep, and only on power.

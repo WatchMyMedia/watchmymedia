@@ -15,7 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -24,8 +24,8 @@ const (
 	SocketName = "claim.sock"
 	OwnerName  = "owner"
 	DataName   = "data"
-	// LogName is the worker's log in data/, which is kept to maxLog and
-	// one older file, worker.1.log.
+	// LogName is the worker's log in data/, which the worker writes itself
+	// (OpenLog), kept to maxLog and one older file, worker.1.log.
 	LogName = "worker.log"
 )
 
@@ -80,16 +80,18 @@ type Service struct {
 	Peer func(conn net.Conn) (Owner, bool, error)
 	// Lookup is the account with uid, for the owner kept in the folder.
 	Lookup func(uid int) (Owner, error)
-	// Start starts the worker as owner, in data, writing what it says to
-	// out.
-	Start func(owner Owner, data string, out io.Writer) (Child, error)
-	// Chown gives path to owner.
-	Chown func(path string, owner Owner) error
+	// Start starts the worker as owner, in data. It writes its own log
+	// there (OpenLog): data/ is the owner's, and the service, which runs as
+	// root, opens nothing in it, so nothing the owner puts there (a link to
+	// a file of root's) is opened or given away by root.
+	Start func(owner Owner, data string) (Child, error)
+	// Chown gives the folder f, which the service just made, to owner.
+	Chown func(f *os.File, owner Owner) error
 	// Updated is closed when the program's own file is replaced; nil for
 	// never.
 	Updated <-chan struct{}
-	// Stderr is where the service logs before anyone claims it (launchd
-	// keeps none of it).
+	// Stderr is where the service logs: what launchd's job says to keep of
+	// it, never the owner's folder.
 	Stderr io.Writer
 
 	drain, again time.Duration
@@ -97,11 +99,8 @@ type Service struct {
 	mu           sync.Mutex
 	owner        *Owner
 	child        Child
-	// out is the owner's log, which the service's own lines also go to
-	// while it has one: an atomic, since it logs with mu held.
-	out  atomic.Pointer[rotating]
-	log  *slog.Logger
-	wake chan struct{}
+	log          *slog.Logger
+	wake         chan struct{}
 }
 
 // Run runs the service until ctx ends (launchd stops it: the worker drains
@@ -114,7 +113,7 @@ func (s *Service) Run(ctx context.Context) error {
 		s.again = againAfter
 	}
 	s.wake = make(chan struct{}, 1)
-	s.log = slog.New(slog.NewTextHandler(io.MultiWriter(cmpWriter(s.Stderr), &logTo{s: s}), nil))
+	s.log = slog.New(slog.NewTextHandler(cmpWriter(s.Stderr), nil))
 	if err := os.MkdirAll(s.Root, 0o755); err != nil {
 		return err
 	}
@@ -254,9 +253,9 @@ func (s *Service) claim(who Owner, admin bool) string {
 	}
 	data := filepath.Join(s.Root, DataName)
 	// What an owner whose account is gone left is not this one's.
+	// RemoveAll removes links, never what they lead to.
 	_ = os.RemoveAll(data)
-	err := errors.Join(os.MkdirAll(data, 0o700), s.Chown(data, who), os.Chmod(data, 0o700), //nolint:gosec // G302: a folder, the owner's alone
-		writeOwner(filepath.Join(s.Root, OwnerName), who.UID))
+	err := errors.Join(s.makeData(data, who), writeOwner(filepath.Join(s.Root, OwnerName), who.UID))
 	if err != nil {
 		s.log.Error("the worker can't be claimed", "uid", who.UID, "err", err)
 		_ = os.RemoveAll(data)
@@ -285,24 +284,34 @@ func (s *Service) release(who Owner) string {
 	s.poke()
 	s.log.Info("the worker's owner released it: stopping it", "owner", who.Name)
 	s.drainStop(child)
-	if out := s.out.Swap(nil); out != nil {
-		_ = out.Close()
-	}
 	if err := errors.Join(os.Remove(filepath.Join(s.Root, OwnerName)), os.RemoveAll(filepath.Join(s.Root, DataName))); err != nil {
 		s.log.Warn("the worker's folder isn't all removed", "err", err)
 	}
 	return Released
 }
 
-// ownLocked makes o the owner, and opens their log.
+// makeData makes data, root's folder, the owner's alone: made new, and
+// given away through the folder opened, never by its path.
+func (s *Service) makeData(data string, who Owner) error {
+	if err := os.Mkdir(data, 0o700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(data, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	return errors.Join(s.Chown(f, who), f.Chmod(0o700))
+}
+
+// ownLocked makes o the owner.
 func (s *Service) ownLocked(o Owner) {
 	s.owner = &o
-	s.out.Store(&rotating{path: filepath.Join(s.Root, DataName, LogName), max: maxLog, chown: func(p string) error { return s.Chown(p, o) }})
 }
 
 // startLocked starts the worker as the owner.
 func (s *Service) startLocked() {
-	child, err := s.Start(*s.owner, filepath.Join(s.Root, DataName), s.out.Load())
+	child, err := s.Start(*s.owner, filepath.Join(s.Root, DataName))
 	if err != nil {
 		s.log.Error("the worker can't start", "err", err)
 		return
@@ -317,9 +326,6 @@ func (s *Service) stop() {
 	s.child = nil
 	s.mu.Unlock()
 	s.drainStop(child)
-	if out := s.out.Load(); out != nil {
-		_ = out.Close()
-	}
 }
 
 // drainStop drains child, and stops it at once when its runs take longer
@@ -356,18 +362,6 @@ func writeOwner(path string, uid int) error {
 	return os.Rename(tmp, path)
 }
 
-// logTo writes the service's own lines to the owner's log, while there is
-// an owner.
-type logTo struct{ s *Service }
-
-func (l *logTo) Write(p []byte) (int, error) {
-	out := l.s.out.Load()
-	if out == nil {
-		return len(p), nil
-	}
-	return out.Write(p)
-}
-
 func cmpWriter(w io.Writer) io.Writer {
 	if w == nil {
 		return io.Discard
@@ -375,15 +369,22 @@ func cmpWriter(w io.Writer) io.Writer {
 	return w
 }
 
-// rotating is a log file kept to max bytes and one older file beside it,
-// each given to its owner as it is made.
+// OpenLog is the log a worker the service started writes in its folder,
+// dir, as its owner: kept to maxLog and one older file beside it. onOpen,
+// when not nil, is given each file as it is opened (the program puts its
+// standard error there, for what the runtime writes).
+func OpenLog(dir string, onOpen func(*os.File)) io.WriteCloser {
+	return &rotating{path: filepath.Join(dir, LogName), max: maxLog, onOpen: onOpen}
+}
+
+// rotating is a log file kept to max bytes and one older file beside it.
 type rotating struct {
-	mu    sync.Mutex
-	path  string
-	max   int64
-	chown func(string) error
-	f     *os.File
-	size  int64
+	mu     sync.Mutex
+	path   string
+	max    int64
+	onOpen func(*os.File)
+	f      *os.File
+	size   int64
 }
 
 func (r *rotating) Write(p []byte) (int, error) {
@@ -399,16 +400,15 @@ func (r *rotating) Write(p []byte) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		if err := r.chown(r.path); err != nil {
-			_ = f.Close()
-			return 0, err
-		}
 		fi, err := f.Stat()
 		if err != nil {
 			_ = f.Close()
 			return 0, err
 		}
 		r.f, r.size = f, fi.Size()
+		if r.onOpen != nil {
+			r.onOpen(f)
+		}
 	}
 	n, err := r.f.Write(p)
 	r.size += int64(n)

@@ -35,7 +35,7 @@ func workerCommand() error {
 	if !slices.Contains(workers.Installs, cfg.Install) {
 		return fmt.Errorf("%sWORKER_INSTALL %q must be one of %s", config.EnvPrefix, cfg.Install, strings.Join(workers.Installs, ", "))
 	}
-	log := newLogger(cfg.Log)
+	log := newLoggerTo(workerLog(cfg), cfg.Log)
 	// The first SIGTERM or interrupt drains the worker: it takes no new
 	// runs, finishes those it has, and stops. A second stops it at once.
 	// An app that runs it with a pipe on stdin (WATCHMYMEDIA_EXIT_ON_STDIN_EOF)

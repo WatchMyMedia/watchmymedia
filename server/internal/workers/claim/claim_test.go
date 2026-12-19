@@ -7,10 +7,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,7 +22,6 @@ import (
 type fakeChild struct {
 	owner   Owner
 	data    string
-	out     io.Writer
 	stopped chan struct{}
 	once    sync.Once
 	drains  atomic.Bool // stops only when killed
@@ -48,6 +47,8 @@ type harness struct {
 	started chan *fakeChild
 	updated chan struct{}
 	ended   chan error
+	// chowned names each folder the service gave away.
+	chowned []string
 }
 
 func newHarness(t *testing.T, root string) *harness {
@@ -67,13 +68,17 @@ func newHarness(t *testing.T, root string) *harness {
 			}
 			return Owner{}, errors.New("no such account")
 		},
-		Start: func(o Owner, data string, out io.Writer) (Child, error) {
-			c := &fakeChild{owner: o, data: data, out: out, stopped: make(chan struct{})}
-			_, _ = fmt.Fprintln(out, "worker started")
+		Start: func(o Owner, data string) (Child, error) {
+			c := &fakeChild{owner: o, data: data, stopped: make(chan struct{})}
 			h.started <- c
 			return c, nil
 		},
-		Chown:   func(string, Owner) error { return nil },
+		Chown: func(f *os.File, _ Owner) error {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			h.chowned = append(h.chowned, f.Name())
+			return nil
+		},
 		Updated: h.updated,
 		drain:   200 * time.Millisecond,
 		again:   50 * time.Millisecond,
@@ -174,8 +179,8 @@ func TestClaimAndRelease(t *testing.T) {
 	if fi, err := os.Stat(filepath.Join(root, DataName)); err != nil || fi.Mode().Perm() != 0o700 {
 		t.Errorf("data/: %v %v", fi, err)
 	}
-	if b, _ := os.ReadFile(filepath.Join(root, DataName, LogName)); !strings.Contains(string(b), "worker started") {
-		t.Errorf("worker.log: %q", b)
+	if entries, _ := os.ReadDir(filepath.Join(root, DataName)); len(entries) != 0 || !slices.Equal(h.chowned, []string{filepath.Join(root, DataName)}) {
+		t.Errorf("the service made %v in data/ and gave away %v", entries, h.chowned)
 	}
 	if a := h.say("claim", robin, true); a != Claimed {
 		t.Errorf("claimed again by its owner: %s", a)
@@ -252,11 +257,72 @@ func TestClaimKept(t *testing.T) {
 	}
 }
 
-// The log keeps to its size and one older file.
+// The service runs as root, and data/ is the owner's: whatever the owner
+// leaves there, links to files of root's included, root neither opens nor
+// gives away. Before, root opened data/worker.log to append to it and gave
+// it to the owner by its path, so a link there to any file had that file
+// made the owner's when the service next started.
+func TestRootOpensNothingInData(t *testing.T) {
+	t.Parallel()
+	base := shortDir(t)
+	root := filepath.Join(base, "w")
+	data := filepath.Join(root, DataName)
+	if err := os.MkdirAll(data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, OwnerName), []byte("501\n"), 0o644); err != nil { //nolint:gosec // G306: as the service writes it
+		t.Fatal(err)
+	}
+	// Files of root's, as the owner would link to them.
+	linked, hard := filepath.Join(base, "sudoers"), filepath.Join(base, "passwd")
+	for _, f := range []string{linked, hard} {
+		if err := os.WriteFile(f, []byte("root's\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(os.Symlink(linked, filepath.Join(data, LogName)), os.Link(hard, filepath.Join(data, "worker.1.log")),
+		os.Symlink(base, filepath.Join(data, "jobs"))); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t, root)
+	h.run(t.Context())
+	w := h.worker()
+	w.Kill()
+	_ = h.worker()
+	if a := h.say("release", robin, true); a != Released {
+		t.Fatalf("releasing: %s", a)
+	}
+	// Claimed anew over a folder a gone owner left.
+	if err := errors.Join(os.MkdirAll(data, 0o700), os.Symlink(linked, filepath.Join(data, LogName))); err != nil {
+		t.Fatal(err)
+	}
+	if a := h.say("claim", sam, true); a != Claimed {
+		t.Fatalf("claiming: %s", a)
+	}
+	_ = h.worker()
+	for _, f := range []string{linked, hard} {
+		if b, err := os.ReadFile(f); err != nil || string(b) != "root's\n" {
+			t.Errorf("%s: %q %v", f, b, err)
+		}
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !slices.Equal(h.chowned, []string{data}) {
+		t.Errorf("the service gave away %v, not only the data/ it made", h.chowned)
+	}
+	if entries, _ := os.ReadDir(data); len(entries) != 0 {
+		t.Errorf("data/ as claimed anew: %v", entries)
+	}
+}
+
+// The worker's own log keeps to its size and one older file, and each file
+// is handed on as it is opened.
 func TestRotatingLog(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	r := &rotating{path: filepath.Join(dir, LogName), max: 100, chown: func(string) error { return nil }}
+	opened := 0
+	r := OpenLog(dir, func(*os.File) { opened++ }).(*rotating)
+	r.max = 100
 	line := strings.Repeat("x", 39) + "\n"
 	for range 6 {
 		if _, err := r.Write([]byte(line)); err != nil {
@@ -266,7 +332,7 @@ func TestRotatingLog(t *testing.T) {
 	_ = r.Close()
 	now, _ := os.ReadFile(filepath.Join(dir, LogName))
 	old, _ := os.ReadFile(filepath.Join(dir, "worker.1.log"))
-	if len(now) != 80 || len(old) != 80 {
-		t.Errorf("worker.log has %d bytes, worker.1.log %d", len(now), len(old))
+	if len(now) != 80 || len(old) != 80 || opened != 3 {
+		t.Errorf("worker.log has %d bytes, worker.1.log %d, opened %d times", len(now), len(old), opened)
 	}
 }
