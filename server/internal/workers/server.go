@@ -1076,7 +1076,7 @@ func writeWhole(path string, body io.Reader) error {
 		err = cerr
 	}
 	if err == nil {
-		err = os.Rename(tmp, path) //nolint:gosec // G703: one of the run's own names (fileLimit)
+		err = replaceFile(tmp, path)
 	}
 	if err != nil {
 		_ = os.Remove(tmp) //nolint:gosec // G703: one of the run's own names (fileLimit)
