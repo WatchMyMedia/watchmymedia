@@ -85,6 +85,17 @@ func (l *updateLogger) line(line string) {
 	}
 }
 
+// UpdateLog adds a line to the update task's log, for what the installer
+// the task runs does as SYSTEM in its name, such as closing and opening
+// the trays: the log says why a tray didn't come back.
+func UpdateLog(line string) {
+	l := updateLogger{}
+	if work, err := updateWorkDir(); err == nil {
+		l.file, l.ready = filepath.Join(work, "update.log"), secureDir(work, updateDirSDDL) == nil
+	}
+	l.line(line)
+}
+
 // askedVersion is the version a worker on this PC asks for: the service's,
 // or else that of a signed-in person's worker, read as that person, so
 // that nothing they point their file at is read for them.

@@ -13,6 +13,8 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"watchmymedia/windows/internal/service"
 )
 
 // DesktopAction runs only our own executable under the desktop shell's token.
@@ -239,6 +241,7 @@ func quitEverySession(exe string, args []string) error {
 		if code := exitCode(p); code != 0 { // closes p
 			return fmt.Errorf("WatchMyMedia in session %d didn't quit (exit %d)", session, code)
 		}
+		service.UpdateLog(fmt.Sprintf("Closed WatchMyMedia in session %d for the install", session))
 		return nil
 	})
 }
@@ -250,19 +253,28 @@ func reopenSessions(exe string) error {
 	want := reopening()
 	_ = setReopen(nil)
 	return eachSession(func(session uint32, user string, token windows.Token) error {
-		if !slices.Contains(want, fmt.Sprintf("%d %s", session, user)) || token.IsElevated() {
+		if !slices.Contains(want, fmt.Sprintf("%d %s", session, user)) {
+			return nil
+		}
+		if token.IsElevated() {
+			service.UpdateLog(fmt.Sprintf("Left WatchMyMedia closed in session %d, whose Windows token is elevated: it opens at the next sign-in", session))
 			return nil
 		}
 		// Not ended with the update task: away from its job, where Windows
 		// allows.
+		how := ""
 		p, err := startAs(token, exe, []string{exe}, windows.CREATE_BREAKAWAY_FROM_JOB)
 		if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+			how = ", in the update task's job, which Windows wouldn't let it leave"
 			p, err = startAs(token, exe, []string{exe}, 0)
 		}
-		if err == nil {
-			windows.CloseHandle(p)
+		if err != nil {
+			service.UpdateLog(fmt.Sprintf("Couldn't open WatchMyMedia again in session %d: %v", session, err))
+			return err
 		}
-		return err
+		windows.CloseHandle(p)
+		service.UpdateLog(fmt.Sprintf("Opened WatchMyMedia again in session %d%s", session, how))
+		return nil
 	})
 }
 

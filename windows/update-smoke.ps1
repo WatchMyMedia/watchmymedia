@@ -122,7 +122,7 @@ function Trays([string]$dir) {
 function Wait-Tray([string]$dir, [int]$seconds = 60) {
   $deadline = (Get-Date).AddSeconds($seconds)
   while ((Get-Date) -lt $deadline) { if ((Trays $dir).Count) { return }; Start-Sleep -Milliseconds 500 }
-  throw "No tray came back in a signed-in session: $(Get-CimInstance Win32_Process -Filter "Name='WatchMyMedia.exe'" | ForEach-Object { "$($_.SessionId) $($_.CommandLine)" })"
+  throw "No tray came back in a signed-in session: $(Get-CimInstance Win32_Process -Filter "Name='WatchMyMedia.exe'" | ForEach-Object { "$($_.SessionId) $($_.CommandLine)" }). The update task's log ends: $((Get-Content (Join-Path $updateDir 'update.log') -Tail 6 -ErrorAction SilentlyContinue) -join ' | ')"
 }
 # Run the task as Windows runs it, and wait for its record to say it ended.
 function Run-Task([string]$v) {
@@ -141,6 +141,12 @@ function Run-Task([string]$v) {
   }
   throw "The update task didn't finish installing $v`: $(Get-ItemPropertyValue $recordKey 'Last' -ErrorAction SilentlyContinue)"
 }
+# Which of WatchMyMedia's processes started, with what token, and how each
+# ended: Windows records it only when its audit policy asks.
+foreach ($subcategory in '{0CCE922B-69AE-11D9-BED3-505054503030}', '{0CCE922C-69AE-11D9-BED3-505054503030}') {
+  & auditpol.exe /set /subcategory:$subcategory /success:enable | Out-Null
+}
+Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Audit' 'ProcessCreationIncludeCmdLine_Enabled' 1 -Type DWord -Force -ErrorAction SilentlyContinue
 # Run the task when it should try nothing: wait for it to end instead.
 function Run-Task-Idle {
   $start = Get-Date
@@ -339,6 +345,8 @@ try {
     Where-Object { $_.Message -match 'WatchMyMedia' } | Format-List TimeCreated, Id, Message | Out-File (Join-Path $evidence 'service-events.txt')
   Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $began } -ErrorAction SilentlyContinue |
     Where-Object { $_.ProviderName -match 'WatchMyMedia|Application Error|Windows Error Reporting' } | Format-List TimeCreated, ProviderName, Id, Message | Out-File (Join-Path $evidence 'application-events.txt')
+  Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 4688, 4689; StartTime = $began } -ErrorAction SilentlyContinue |
+    Where-Object { $_.Message -match 'WatchMyMedia' } | Format-List TimeCreated, Id, Message | Out-File (Join-Path $evidence 'processes.txt')
   if ($serve -and !$serve.HasExited) { Stop-Process -Id $serve.Id -Force -ErrorAction SilentlyContinue }
   foreach ($dir in $custom, $defaultInstall) {
     if (Test-Path (Join-Path $dir 'uninstall.exe')) { Start-Process (Join-Path $dir 'uninstall.exe') -ArgumentList @('/S', ('_?=' + $dir)) -Wait -ErrorAction SilentlyContinue | Out-Null }
