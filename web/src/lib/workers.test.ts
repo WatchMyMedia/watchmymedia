@@ -7,9 +7,9 @@ import {
   codeFieldWords, dockerGpuOf, dockerLine, draftChanged, duplicateWords, joinsWithKey, encoderNameWords, fileRequest, freeKeyName, gpuFault, hubStatus, installWords, joinCode, joinedWords, joinPrintout, joinReadyWords,
   joinStep, keyLine, limitChoices, limitLine, machineActivityLine, machineKind, makeKeyRefusal, noWorkersYet, placeOf, readyWords, removeMachineWords, requestGoneWords,
   nameLike, nameLikeWords, notSeenSince, renameRefusal, requestRefusalWords, revokeWords, sameResults, seenIn, settingsNote, startDraft, stepsFor, systemWords, turnedAwayWords, typedCode, waitedWords, wrongCodeWords, waitingFor, waitingReasons, workerChecks,
-  workerLede, workerLine, workerPagePoll, workerPill, workerProblemWords,
+  versionWords, workerLede, workerLine, workerPagePoll, workerPill, workerProblemWords,
 } from './workers'
-import { caps, COMMANDS, emptyHub, hub, key, macRequest, macWorker, noGpu, NOW, request, VERSION, worker } from './workersStandIns'
+import { caps, COMMANDS, emptyHub, hub, key, macRequest, macWorker, noGpu, NOW, RELEASE, request, VERSION, worker } from './workersStandIns'
 
 describe('the machines', () => {
   it('counts only machines that take plays, and every play converting', () => {
@@ -449,10 +449,18 @@ describe('joining by approval', () => {
   })
 
   it('offers this server’s own version of the app, or the download page for a build that isn’t a release', () => {
-    expect(appDownload('mac', '3.3.0')).toBe('https://github.com/WatchMyMedia/watchmymedia/releases/download/v3.3.0/WatchMyMedia-3.3.0.dmg')
-    expect(appDownload('windows', '3.3.0')).toBe('https://github.com/WatchMyMedia/watchmymedia/releases/download/v3.3.0/WatchMyMedia-3.3.0-x64-setup.exe')
-    expect(appDownload('mac', 'dev')).toBe('https://watchmy.media/download')
-    expect(appDownload('mac', '3.3.0-12-gabc')).toBe('https://watchmy.media/download')
+    // A release says it runs v3.3.0, as it is stamped.
+    expect(appDownload('mac', VERSION)).toEqual({ href: 'https://github.com/WatchMyMedia/watchmymedia/releases/download/v3.3.0/WatchMyMedia-3.3.0.dmg', release: true })
+    expect(appDownload('windows', VERSION)).toEqual({ href: 'https://github.com/WatchMyMedia/watchmymedia/releases/download/v3.3.0/WatchMyMedia-3.3.0-x64-setup.exe', release: true })
+    expect(appDownload('mac', '3.3.0').href).toBe(appDownload('mac', VERSION).href)
+    // Only one v goes: anything else isn't a release.
+    expect(appDownload('mac', 'vv3.3.0')).toEqual({ href: 'https://watchmy.media/download', release: false })
+    expect(appDownload('mac', 'dev')).toEqual({ href: 'https://watchmy.media/download', release: false })
+    expect(appDownload('mac', 'v3.3.0-12-gabc').release).toBe(false)
+    expect(versionWords(VERSION)).toBe('3.3.0')
+    expect(versionWords('v3.3.0-12-gabc')).toBe('3.3.0-12-gabc')
+    expect(versionWords('dev')).toBe('dev')
+    expect(versionWords('vintage')).toBe('vintage')
   })
 
   it('shows the server’s own docker line for the GPU chosen, building none', () => {
@@ -490,8 +498,8 @@ describe('joining by approval', () => {
     expect(installWords('macos-app').installedAs).toBe('The WatchMyMedia app for Mac')
     expect(installWords('windows-service').installedAs).toContain('Windows service')
     // The server's lines, which move it to this server's exact version.
-    expect(installWords('deb', COMMANDS.update).update).toEqual({ text: 'It updates with the system’s other packages.', how: 'To move it to this server’s version, on its machine:', command: `sudo apt install watchmymedia-worker=${VERSION}` })
-    expect(installWords('rpm', COMMANDS.update).update.command).toBe(`sudo dnf install watchmymedia-worker-${VERSION}`)
+    expect(installWords('deb', COMMANDS.update).update).toEqual({ text: 'It updates with the system’s other packages.', how: 'To move it to this server’s version, on its machine:', command: `sudo apt install watchmymedia-worker=${RELEASE}` })
+    expect(installWords('rpm', COMMANDS.update).update.command).toBe(`sudo dnf install watchmymedia-worker-${RELEASE}`)
     expect(installWords('rpm').stop.command).toBe('sudo systemctl stop watchmymedia-worker')
     expect(installWords('deb').update.command).toBeUndefined()
     expect(installWords('docker', COMMANDS.update, 'nvidia').update.command).toBe(COMMANDS.update!.dockerGpu!.nvidia)
@@ -516,11 +524,11 @@ describe('joining by approval', () => {
   })
 
   it('opens a worker’s page with what it is, when it joined and its version', () => {
-    expect(workerLede(macWorker({ firstSeen: '2026-12-18T20:16:00Z' }), VERSION, NOW.getTime())).toBe(`The WatchMyMedia app on a Mac · approved on 18 December · version ${VERSION}, the same as this server`)
+    expect(workerLede(macWorker({ firstSeen: '2026-12-18T20:16:00Z' }), VERSION, NOW.getTime())).toBe('The WatchMyMedia app on a Mac · approved on 18 December · version 3.3.0, the same as this server')
     expect(workerLede({ ...worker('node-a'), keyName: 'Cluster' }, VERSION, NOW.getTime())).toMatch(/^Worker · joined .* with the key Cluster · version /)
     // One that isn't answering isn't marked as behind, so the versions decide.
-    expect(workerLede(macWorker({ state: 'not_answering', version: '3.2.0' }), `v${VERSION}`, NOW.getTime())).toMatch(/version 3\.2\.0, and this server runs v3\.3\.0$/)
-    expect(workerLede(macWorker({ version: `v${VERSION}` }), VERSION, NOW.getTime())).toMatch(/, the same as this server$/)
+    expect(workerLede(macWorker({ state: 'not_answering', version: 'v3.2.0' }), VERSION, NOW.getTime())).toMatch(/version 3\.2\.0, and this server runs 3\.3\.0$/)
+    expect(workerLede(macWorker({ version: RELEASE }), VERSION, NOW.getTime())).toMatch(/version 3\.3\.0, the same as this server$/)
   })
 
   it('says removing a machine revokes its own key, and how to bring it back', () => {

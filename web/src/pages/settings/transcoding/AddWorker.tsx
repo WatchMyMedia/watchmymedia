@@ -16,7 +16,7 @@ import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import {
   ADD_STEPS, addStep, appDownload, approvedWords, approveStepWords, arrived, askedAtWords, askingFrom, checkDraft, chooseStart, DOCKER_GPUS, dockerLine, draftChanged, fileRequest, GPU_CHOICES,
   gpuFault, gpuHint, JOIN_PLACES, JOIN_STEPS, joinedWords, joinPrintout, joinsWithKey, joinReadyWords, joinStep, listed, makeKeyRefusal, placeGpuHint, readyWords, sameRequest, sameResults, seenIn,
-  startDraft, WORKERS_GUIDE, startWords, takesPlays, WAIT_BEFORE_REASONS_MS, waitedWords, waitingFor, waitingReasons, waitingWhy, workerChecks, workerPagePoll, workerPill,
+  startDraft, versionWords, WORKERS_GUIDE, startWords, takesPlays, WAIT_BEFORE_REASONS_MS, waitedWords, waitingFor, waitingReasons, waitingWhy, workerChecks, workerPagePoll, workerPill,
   type AddDraft, type Check, type DockerGpu, type DraftErrors, type HeldKey, type JoinPlace, type Seen,
 } from '../../../lib/workers'
 import { useAnswerRequest } from './useAnswerRequest'
@@ -243,7 +243,7 @@ export function WhereStep({ hub, place, draft: d, first, folders, held, onPlace,
       help={kube ? (
         <>
           <h4>What a worker needs</h4>
-          <p>The same version as this server, {hub.version}, and a way to reach it. No database, no library of its own and no open port.</p>
+          <p>The same version as this server, {versionWords(hub.version)}, and a way to reach it. No database, no library of its own and no open port.</p>
           <h4>What it is given</h4>
           <p>Only the file it is converting, for as long as it converts it. A worker can’t browse the library or sign in as anyone.</p>
           <h4>One key, many workers</h4>
@@ -529,6 +529,7 @@ export function JoinStartStep({ place, hub, waiting, dockerGpu, onDockerGpu, onP
   const footer = { back: { label: 'Back', href: href('where') }, next: { label: 'Finish later', href: hubHref, variant: 'secondary' as const } }
   if (place === 'mac' || place === 'windows') {
     const app = APP_START[place]
+    const download = appDownload(place, hub.version)
     return (
       <FlowFrame
         {...joinFrame('start')}
@@ -551,10 +552,10 @@ export function JoinStartStep({ place, hub, waiting, dockerGpu, onDockerGpu, onP
         <Card>
           <ol className="divide-y divide-line">
             <Numbered n={1} title={app.get}>
-              <p className="mt-0.5 text-[13.5px] text-neutral-400">Version {hub.version}, the same as this server.</p>
+              <p className="mt-0.5 text-[13.5px] text-neutral-400">Version {versionWords(hub.version)}, the same as this server.</p>
               <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                <a href={appDownload(place, hub.version)} className="btn btn-primary inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-3.5 text-sm font-semibold">
-                  <Icon name="download" size={16} />Download for {place === 'mac' ? 'Mac' : 'Windows'}
+                <a href={download.href} {...(download.release ? {} : { target: '_blank', rel: 'noreferrer' })} className="btn btn-primary inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-3.5 text-sm font-semibold">
+                  <Icon name="download" size={16} />Download for {place === 'mac' ? 'Mac' : 'Windows'}{!download.release && <OpensElsewhere />}
                 </a>
                 <span className="text-[13px] text-neutral-400">{app.runs}</span>
               </div>

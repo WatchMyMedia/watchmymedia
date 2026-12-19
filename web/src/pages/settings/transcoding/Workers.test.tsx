@@ -11,7 +11,7 @@ import { joinRequestQuery, workerQuery, workersHubQuery, type WorkersHub } from 
 import { AuthContext, type AuthContextValue } from '../../../authContext'
 import { shouldAskToLeave } from '../../../lib/drafts'
 import { draftChanged, fileRequest, startDraft, type HeldKey } from '../../../lib/workers'
-import { COMMANDS, detail, emptyHub, hub, key, macRequest, macWorker, made, noGpu, NOW, request, VERSION, worker } from '../../../lib/workersStandIns'
+import { COMMANDS, detail, emptyHub, hub, key, macRequest, macWorker, made, noGpu, NOW, RELEASE, request, VERSION, worker } from '../../../lib/workersStandIns'
 import { NowPlaying } from '../../activity/NowPlaying'
 import { TranscodingSettings } from '../Transcoding'
 import { AddWorkerFlow, ApproveStep, CheckStep, JoinReadyStep, JoinStartStep, ReadyStep, StartStep, WhereStep } from './AddWorker'
@@ -370,7 +370,7 @@ describe('Add a worker', () => {
   it('step 2 on a Mac: this server’s version of the app, three things, and waiting for it to ask', async () => {
     const words = text(await draw(<JoinStartStep place="mac" hub={h} waiting={[]} dockerGpu="dri" onDockerGpu={noop} onPlace={noop} />, { path: `${base}/start` }))
     expect(words).toContain('Start it on the Mac')
-    expect(words).toContain(`Version ${VERSION}, the same as this server.`)
+    expect(words).toContain(`Version ${RELEASE}, the same as this server.`)
     expect(words).toContain('Download for Mac')
     expect(words).toContain('Open it and choose Help my server convert video')
     expect(words).toContain('Then pick Lantern House.')
@@ -378,7 +378,7 @@ describe('Add a worker', () => {
     expect(words).toContain('enter http://192.0.2.10:27587')
     expect(words).toContain('Finish later')
     const html = await draw(<JoinStartStep place="windows" hub={h} waiting={[]} dockerGpu="dri" onDockerGpu={noop} onPlace={noop} />, { path: `${base}/start` })
-    expect(html).toContain(`releases/download/v${VERSION}/WatchMyMedia-${VERSION}-x64-setup.exe`)
+    expect(html).toContain(`releases/download/v${RELEASE}/WatchMyMedia-${RELEASE}-x64-setup.exe`)
     expect(text(html)).toContain('Make it private, or choose Enter an address…')
   })
 
@@ -524,7 +524,7 @@ describe('a worker’s page', () => {
 
   it('a Mac approved with a key of its own: the app, its settings with Rename, updates, and Remove while it runs', async () => {
     const { html, words } = await page({ ...macWorker({ firstSeen: '2026-12-18T20:16:00Z' }), plays: [] })
-    expect(words).toContain(`The WatchMyMedia app on a Mac · approved on 18 December · version ${VERSION}, the same as this server · at 192.0.2.23`)
+    expect(words).toContain(`The WatchMyMedia app on a Mac · approved on 18 December · version ${RELEASE}, the same as this server · at 192.0.2.23`)
     expect(words).toContain('Settings Take new plays')
     expect(words).toContain('Name Robin’s Mac mini Rename')
     expect(words).toContain('The same settings as in WatchMyMedia’s Settings on the Mac. Change them here or there.')
@@ -539,7 +539,7 @@ describe('a worker’s page', () => {
     qc.setQueryData(workersHubQuery.queryKey, hub())
     // The server's lines, which move it to this server's exact version.
     const deb = (await page(detail('nas-box', { install: 'deb', ownKey: true }))).words
-    expect(deb).toContain(`To move it to this server’s version, on its machine: sudo apt install watchmymedia-worker=${VERSION}`)
+    expect(deb).toContain(`To move it to this server’s version, on its machine: sudo apt install watchmymedia-worker=${RELEASE}`)
     expect(deb).toContain('sudo systemctl stop watchmymedia-worker')
     const docker = (await page(detail('box', { install: 'docker', ownKey: true }))).words
     expect(docker).toContain(COMMANDS.update!.dockerGpu!.intel)

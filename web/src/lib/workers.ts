@@ -192,7 +192,7 @@ export function workerLine(w: Pick<Worker, 'state' | 'reason' | 'version' | 'cap
     case 'draining':
       return w.safeToStop ? 'It is stopping and has nothing left to convert, so it is safe to stop now.' : `It is stopping: it finishes its ${plural(w.used, 'play')} and takes no new ones.`
     case 'needs_update':
-      return `It runs ${w.version} and this server runs ${serverVersion}. Update it to ${serverVersion} and it takes plays again.`
+      return `It runs ${versionWords(w.version)} and this server runs ${versionWords(serverVersion)}. Update it to ${versionWords(serverVersion)} and it takes plays again.`
     case 'testing':
       return 'Testing what it converts with. It takes no new plays until the test ends, in about half a minute.'
     case 'no_gpu':
@@ -494,8 +494,8 @@ export function workerChecks(w: Worker, keyName: string | undefined, serverVersi
   // A machine approved one by one joins with a key of its own, which has no name.
   const with_ = keyName ? `Joined with the key ${keyName}` : 'Joined with a key of its own'
   const joined: Check = w.state === 'needs_update'
-    ? { state: 'warn', title: with_, text: `It runs ${w.version} and this server runs ${serverVersion}: a worker takes plays only on the same version. Update it to ${serverVersion}.` }
-    : { state: 'ok', title: with_, text: `Version ${w.version}, the same as this server.` }
+    ? { state: 'warn', title: with_, text: `It runs ${versionWords(w.version)} and this server runs ${versionWords(serverVersion)}: a worker takes plays only on the same version. Update it to ${versionWords(serverVersion)}.` }
+    : { state: 'ok', title: with_, text: `Version ${versionWords(w.version)}, the same as this server.` }
   if (w.state === 'needs_update') return [joined, { state: 'wait', title: `Its GPU, once it runs ${serverVersion}` }, { state: 'wait', title: `Speed, once it runs ${serverVersion}` }]
   const caps = w.capabilities
   if (w.state === 'testing' || !caps) return [joined, { state: 'run', title: 'Testing its GPU', text: 'This takes about half a minute.' }, { state: 'wait', title: 'Speed, once the GPU is tested' }]
@@ -999,11 +999,23 @@ export function arrived(place: JoinPlace, hub: Pick<WorkersHub, 'workers' | 'req
 
 const RELEASE = /^\d+\.\d+\.\d+$/
 
-/** This server's own version of the app, or the download page for a build that isn't a release. */
-export function appDownload(kind: 'mac' | 'windows', version: string): string {
-  if (!RELEASE.test(version)) return 'https://watchmy.media/download'
+/**
+ * A version as people read it: a release is stamped `v3.3.0`, and the
+ * pages and the download links say 3.3.0. Only one leading v goes.
+ */
+export function versionWords(version: string): string {
+  return version.replace(/^v(?=\d)/, '')
+}
+
+/**
+ * This server's own version of the app, or, for a build that isn't a
+ * release, the download page, which opens in a tab of its own.
+ */
+export function appDownload(kind: 'mac' | 'windows', stamped: string): { href: string; release: boolean } {
+  const version = versionWords(stamped)
+  if (!RELEASE.test(version)) return { href: 'https://watchmy.media/download', release: false }
   const file = kind === 'mac' ? `WatchMyMedia-${version}.dmg` : `WatchMyMedia-${version}-x64-setup.exe`
-  return `https://github.com/WatchMyMedia/watchmymedia/releases/download/v${version}/${file}`
+  return { href: `https://github.com/WatchMyMedia/watchmymedia/releases/download/v${version}/${file}`, release: true }
 }
 
 export type DockerGpu = 'dri' | 'nvidia' | 'none'
@@ -1141,8 +1153,8 @@ export function workerLede(w: Pick<Worker, 'joined' | 'firstSeen' | 'lastSeen' |
   const when = !w.joined ? `last heard from ${relativeTime(w.lastSeen, now)}` : w.ownKey ? `approved on ${dayWords(w.firstSeen, new Date(now))}` : `joined ${dayWords(w.firstSeen, new Date(now))} with ${key}`
   // A worker that isn't answering may be on another version without the
   // server having said so, so the versions themselves decide.
-  const same = w.state !== 'needs_update' && (!serverVersion || w.version.replace(/^v/, '') === serverVersion.replace(/^v/, ''))
-  return [what, when, `version ${w.version}${same ? ', the same as this server' : serverVersion ? `, and this server runs ${serverVersion}` : ''}`].join(' · ')
+  const same = w.state !== 'needs_update' && (!serverVersion || versionWords(w.version) === versionWords(serverVersion))
+  return [what, when, `version ${versionWords(w.version)}${same ? ', the same as this server' : serverVersion ? `, and this server runs ${versionWords(serverVersion)}` : ''}`].join(' · ')
 }
 
 /**
