@@ -797,6 +797,11 @@ idle on power).
 `internal/workers/testdata/control-status.json` fills every field of the
 status, and the Mac and Windows apps' tests decode it too: change it with
 the type.
+`internal/workers/testdata/plays-choices.json` lists the choices of Plays
+at once every app offers (Automatic, with the number the machine measured,
+then 1 to `MaxPlaysSetting`, 16), which the apps' tests compare their own
+lists with (`TestPlaysChoices`): change it with `MaxPlaysSetting`, and copy
+its bytes to them.
 
 Which machine takes a play is the admin's `workers.Placement` (workers
 first, this server first, workers only), read from settings once at start
