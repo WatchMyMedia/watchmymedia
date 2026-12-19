@@ -31,10 +31,12 @@ $feedDir = Join-Path $evidence 'feed'
 $installers = Join-Path $evidence 'installers'
 $helper = Join-Path $evidence 'updatefeed.exe'
 $publisher = 'WatchMyMedia Update Test'
-# An OID of the run's own, under 2.999, the arc for examples, as
-# Microsoft's identity validation adds one to its certificates. Each part
-# fits in an int, as Go reads them.
-$eku = '2.999.' + (Get-Random -Minimum 1 -Maximum 2147483647)
+# An OID of the run's own, as Microsoft's identity validation adds one to
+# its certificates: under 2.25, which anyone may use without registering.
+# Not 2.999: Windows' certificate enrollment refuses an OID whose first two
+# arcs encode in more than one byte (2.999 is 1079), as New-SelfSignedCertificate
+# said on the hosted runner. Each part fits in an int, as Go reads them.
+$eku = '2.25.' + (Get-Random -Minimum 1 -Maximum 2147483647)
 $A = '3.3.0'; $B = '3.3.1'
 $updateTask = '\WatchMyMedia\Worker update'
 $uninstallKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WatchMyMedia'
