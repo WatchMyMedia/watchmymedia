@@ -174,12 +174,19 @@ while plugged in, Update automatically, Use as a server and Leave. Each applies 
 soon as it changes. It stays awake while it converts, on battery too.
 The right click opens the menu: what it is doing, Pause or Resume, Open the server,
 Settings and Quit, which asks first while plays convert. When the server runs
-another version, a release build installs exactly that version, betas included and
-older ones too, once `releases.json` on the download site has it. It checks the
-installer's size, SHA-256 and update signature against the list, as WinSparkle
-does, and its Authenticode signature against the publisher in
-`signing-identity.json`, and installs nothing that fails. Until the list has it,
-setup says so, and the PC looks again each hour. A server's menu has **Make this PC a worker…**; each way asks
+another version, the PC updates to exactly that version, betas included and older
+ones too, but never one older than 3.3.0, the first with a worker; a server
+older than that needs an update first. With Update automatically on, the tray
+asks the update task, which installs it as SYSTEM with no one there (below);
+with it off, or after a try failed, the menu offers **Install WatchMyMedia
+X…**, and Windows asks for an administrator only after that click. Either way
+the version comes from `releases.json` on the download site. The installer's
+size, SHA-256 and update signature must match the list, as WinSparkle checks,
+its Authenticode signature must be the publisher's in `signing-identity.json`,
+and its version resource must say the version asked for; nothing that fails is
+installed. Until the list has it, setup says so. The menu says when a try
+failed, and when a folder someone else made is in the update's way, which to
+delete. A server's menu has **Make this PC a worker…**; each way asks
 first. Leave has the server forget the PC; when it can't be reached, the PC forgets
 its key anyway and setup says to remove it on the server's page. Uninstalling has
 the server forget the PC; when it can't reach it, the worker's log says to remove
@@ -243,12 +250,29 @@ from a folder they can change.
 `worker-remove` without `-pipe` has the server forget the PC first, as
 uninstalling does.
 
-Still to check on a real Windows 11 PC: setup, Settings and the menus as Windows
-draws them, at other DPIs and in dark mode; the UAC prompt for the service; finding
-servers on a real network; the graphics card from the service, in session 0; an
-update between two signed releases while converting; and the update task: its
-event trigger firing, the installer it starts as SYSTEM stopping the service and
-the trays, and WinVerifyTrust finding the timestamp on a real signed release.
+Hosted Windows CI runs the update task as SYSTEM end to end (`update-smoke.ps1`,
+below), with a failed install, a custom install folder, a standard user's tray
+in service mode and a restart while converting. Still to check on a real Windows
+11 PC, each as a step:
+
+1. Setup, Settings and the menus as Windows draws them, at 100%, 150% and 200%
+   scale and in dark mode, and with Narrator reading setup's server list.
+2. **Before anyone signs in** from the tray: the UAC prompt names WatchMyMedia,
+   and saying no changes nothing and leaves the menu item there to try again.
+3. Finding a server on the home network, on a network Windows calls private and
+   on one it calls public.
+4. The graphics card from the service, in session 0: join with the service, play
+   something that converts, and check the server's Transcoding page names the
+   card (NVIDIA, Intel and AMD where there are PCs with them).
+5. Sleep: with the lid closed on mains power and Keep awake on, the PC stays
+   awake; on battery it sleeps unless converting; on a Modern Standby laptop,
+   that a play converting holds it awake and that it joins again after waking.
+6. An update between two signed releases while converting, by the task (Update
+   automatically on) and from the menu, with a tray open in two signed-in
+   sessions: both trays close and come back, and the play moves to another
+   machine and back.
+7. WinVerifyTrust finding the timestamp on a real signed release
+   (`update-smoke.ps1` signs without one, which only CI-only builds accept).
 
 ## Collect hardware test evidence
 
@@ -445,5 +469,14 @@ They are not the normal manual-testing installer. The usual private
 `windows-development-installer` artifact retains the Windows 11 requirement.
 `platform-smoke.ps1 -CIHost` verifies exception boundaries and promotion rejection;
 `smoke.ps1 -CIHost` and `installer-smoke.ps1 -CIHost` exercise the separate CI build.
+
+CI's `windows-update` job builds CI-only 3.3.0 and 3.3.1 installers for
+`update-smoke.ps1`, the one place a CI-only build carries a version
+(`WINDOWS_UPDATE_TEST`). `update-smoke.ps1 -Prepare` makes, for that runner
+only, a release list's key and TLS certificate (`cmd/updatefeed`) and a code
+signing certificate, which those builds take as their signer
+(`WINDOWS_CI_SIGNER`, `release.ciSigner`) in place of WatchMyMedia's; it signs
+nothing else and is never WatchMyMedia's. `cmd/workerstandin` stands in for the
+worker program converting a play, where no server sends one.
 Platform reports are private CI artifacts retained for seven days. This is software
 coverage on Windows Server; real Windows 11 desktop acceptance is still required.

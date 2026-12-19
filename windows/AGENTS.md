@@ -29,12 +29,17 @@ This is a separate, pure-Go module. The server remains in `server/`.
     of the PC.
   - What only the user's own account can see (its data folder, its libraries'
     folders, its mapped drive letters) is read as that user (`service.Prepare`)
-    and handed to the elevated step in a file: an elevated process, or another
+    and handed to the elevated step over a pipe the tray makes for it
+    (`service.Listen`, `-pipe`): an elevated process, or another
     administrator's, sees neither the same mapped drives nor the same
-    `%LOCALAPPDATA%`. The installer does the same through the desktop's token
-    (`-from-desktop`).
+    `%LOCALAPPDATA%`. Never hand an elevated step a path the tray chose: the
+    pipe takes only the asker's account and the step's own process, and a
+    step derives where things go (switch-back's `To`) from the asker's token.
+    The installer does the same through the desktop's token (`-from-desktop`).
   - A switch puts everything back when a stage fails (`rollback`) and reports
-    its stages in a progress file the tray reads; keep both when adding a stage.
+    its stages over the same pipe; keep both when adding a stage. A step that
+    hands something back (the worker's key, on `worker-remove`) removes
+    nothing until the tray says it kept it (`Message.Kept`).
   - The server keeps the Plex grants, AI keys and share sign-ins in folders only
     its own account may open, so the elevated steps enable the backup, restore
     and take-ownership privileges to copy and remove them (`forceRemoveAll`,
@@ -56,7 +61,9 @@ This is a separate, pure-Go module. The server remains in `server/`.
   - The task dialogs' `TASKDIALOGCONFIG` and `TASKDIALOG_BUTTON` are byte-packed
     in Windows' headers: `dialog_windows.go` writes them by offset.
   - `service-smoke.ps1` runs the whole feature on disposable hosted Windows
-    only. What only real hardware can settle is in the README.
+    only, and `update-smoke.ps1` a worker's update as SYSTEM (CI's
+    `windows-update` job). What only real hardware can settle is in the
+    README, as steps.
 - `internal/worker/`: a PC that converts for a server elsewhere. The tray runs
   `watchmymedia-server.exe worker` (`worker.Controller`) and follows its control
   address (`control.json` in its folder, a Bearer token) with one long-poll
@@ -95,18 +102,22 @@ This is a separate, pure-Go module. The server remains in `server/`.
     size, SHA-256 and Ed25519 signature (the feed's key, as WinSparkle checks)
     match the list's entry, and its Authenticode signature is the publisher's
     by the identity `signing-identity.json` names (`release.Authenticode`,
-    WinVerifyTrust, in Go: `signing-lib.ps1` needs PowerShell 7). Signed in,
-    the tray installs it, with Windows asking for an administrator, and looks
-    again each hour while the list doesn't have it. A tray that watches the
-    service only says whether it's out. The service can't ask for an
-    administrator: it writes a Windows event, and the scheduled task
-    `\WatchMyMedia\Worker update`, which runs as SYSTEM on that event and every
-    15 minutes (`-service worker-update`), installs the version the program's
-    `update.json` names, at most once an hour, from a folder only SYSTEM and
-    Administrators may write. `worker-install` registers the task and
-    `worker-remove` and the uninstaller delete it. WinSparkle can only take the
-    newest release. Setup says Updating only while the installer runs, and
-    says so when the list has no Windows release of that version.
+    WinVerifyTrust, in Go: `signing-lib.ps1` needs PowerShell 7), and its
+    version resource says the version asked for. Never older than the floor,
+    3.3.0, the first release with a worker. No one need be there: the
+    program writes a Windows event, and the scheduled task
+    `\WatchMyMedia\Worker update`, which the installer registers and only the
+    uninstaller deletes, runs as SYSTEM on that event and daily
+    (`-service worker-update`). It installs the version the program's
+    `update.json` names, signed in or as the service, from a folder only
+    SYSTEM and Administrators may write (`-update-to` names one by hand), and
+    keeps its record in `HKLM\SOFTWARE\WatchMyMedia\Worker update` (`Last`):
+    a failed version waits an hour, then longer each time (`Retry`). With
+    Update automatically off, or after a failure, the menu offers the install,
+    and Windows asks for an administrator only after that click. The
+    installer closes the trays in every session and reopens them, and on a
+    failure puts every file back and starts the services again
+    (`.onInstFailed`). WinSparkle can only take the newest release.
   - Signed in, the key lives in the Credential Manager (`WatchMyMedia/worker`).
     The worker's service (`WatchMyMediaWorker`, `NT SERVICE\WatchMyMediaWorker`)
     is hosted by the tray app (`-service worker-run`) and seals its key with
@@ -181,7 +192,11 @@ signs the uninstaller through `!uninstfinalize` and then the installer;
 `signing-identity.json`: the leaf certificate changes daily, so never pin a
 thumbprint, and keep the timestamp, EKU and root checks. Run
 `pwsh -NoProfile -File windows/signing-test.ps1` after changing them;
-`signing-smoke.ps1` is for disposable hosted Windows. Never sign CI-only builds.
+`signing-smoke.ps1` is for disposable hosted Windows. Never sign CI-only builds as
+WatchMyMedia. `update-smoke.ps1` signs its CI-only installers with a certificate
+the run makes and throws away, which only CI-only builds accept
+(`release.ciSigner`); `cmd/updatefeed` serves them from a release list on the
+runner, and `cmd/workerstandin` stands in for the worker program there.
 
 `deploy/windows/fetch-winsparkle.sh` pins the official updater DLL and licences.
 It and `deploy/macos/fetch-ffmpeg.sh` unpack zip archives with `unzip` where
