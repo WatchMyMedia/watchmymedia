@@ -88,6 +88,8 @@ function following(el: Element): Element | null {
  * Keeps what is under `ref` still when it grows or shrinks: while the
  * pointer or focus is below it, the window scrolls by as far as what
  * follows it moved since the last look, before the change is painted.
+ * Each scroll is a look too, so moving down the page, by wheel or by
+ * keyboard, is never taken for the section changing and scrolled back.
  * Browsers anchor scrolling only once scrolled, and Safari not at all, so
  * a section arriving at the top of a page would otherwise move the choices
  * under the pointer; where the browser anchored it, nothing moved, and
@@ -102,6 +104,8 @@ export function useKeepBelowStill(ref: RefObject<HTMLElement | null>) {
     document.addEventListener('pointermove', moved, { passive: true })
     const topBelow = () => following(el)?.getBoundingClientRect().top ?? null
     let last = topBelow()
+    const scrolled = () => { last = topBelow() }
+    window.addEventListener('scroll', scrolled, { passive: true })
     const watch = new ResizeObserver(() => {
       const now = topBelow()
       if (now === null || last === null) {
@@ -120,6 +124,7 @@ export function useKeepBelowStill(ref: RefObject<HTMLElement | null>) {
     return () => {
       watch.disconnect()
       document.removeEventListener('pointermove', moved)
+      window.removeEventListener('scroll', scrolled)
     }
   }, [ref])
 }

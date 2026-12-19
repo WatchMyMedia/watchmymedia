@@ -381,4 +381,51 @@ describe('what is below the machines asking stays still', () => {
     expect(scrolled).toHaveBeenCalledOnce()
     expect(belowTop).toBe(604)
   })
+
+  /** The person scrolls the window by `y`: what is below moves up by as much, and the browser says so. */
+  const scrollDown = (y: number) => act(() => { belowTop -= y; window.dispatchEvent(new Event('scroll')) })
+
+  it('never takes scrolling down the page for a move, so a reader isn’t scrolled back when a machine asks', async () => {
+    const scrolled = laidOut()
+    const s = server([request()])
+    const d = await draw(<Page />)
+    // Wheeled down past the section; the pointer rests on what is below.
+    scrollDown(700)
+    pointerAt(500)
+    // A second machine asks: the section grows by 120, and what is below with it.
+    await asks(s, d, -180)
+    expect(scrolled).toHaveBeenCalledExactlyOnceWith(0, 120)
+    expect(belowTop).toBe(-300)
+  })
+
+  it('a keyboard user far down the page keeps focus where it was as a machine asks and as a row goes', async () => {
+    const scrolled = laidOut()
+    const s = server([request()])
+    const d = await draw(<Page />)
+    act(() => d.button('Placement').focus())
+    // Tabbing on scrolled the window, as focus moving does.
+    scrollDown(1800)
+    await asks(s, d, -1280)
+    expect(scrolled).toHaveBeenLastCalledWith(0, 120)
+    expect(belowTop).toBe(-1400)
+    // The row goes again: the section shrinks by as much.
+    s.state.requests = s.state.requests.slice(0, 1)
+    await changed(d)
+    belowTop = -1520
+    act(() => watchers.forEach((w) => w()))
+    expect(scrolled).toHaveBeenLastCalledWith(0, -120)
+    expect(belowTop).toBe(-1400)
+  })
+
+  it('stops watching when the section goes', async () => {
+    laidOut()
+    const doc = vi.spyOn(document, 'removeEventListener')
+    const win = vi.spyOn(window, 'removeEventListener')
+    const d = await draw(<Page />)
+    expect(watchers).toHaveLength(1)
+    act(() => d.root.unmount())
+    expect(watchers).toHaveLength(0)
+    expect(doc.mock.calls.map(([type]) => type)).toContain('pointermove')
+    expect(win.mock.calls.map(([type]) => type)).toContain('scroll')
+  })
 })
