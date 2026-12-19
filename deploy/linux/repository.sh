@@ -123,8 +123,10 @@ cp "$work/watchmymedia.sources" "$out/watchmymedia.sources"
 chmod 0644 "$out/watchmymedia.sources"
 
 # dnf. One repository for each architecture, which is what $basearch in the
-# repository entry picks. gzip, so every dnf reads the lists and the names
-# are the ones the plan gives; the hash in each name is createrepo_c's own.
+# repository entry picks. gzip, which every dnf reads, so each list's name
+# ends .xml.gz whatever createrepo_c's default becomes. The hash in front of
+# it is createrepo_c's own, so a dnf that read one repomd.xml fetches the
+# lists it names, never newer ones published under the same name.
 for arch in x86_64 aarch64; do
   mkdir -p "$work/rpm/$arch"
   for name in $names; do
