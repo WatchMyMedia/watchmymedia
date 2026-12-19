@@ -32,7 +32,7 @@ func TestRootTriesAgainOnlyWhenTheRecordLets(t *testing.T) {
 		ti.in.Now = nil
 		var mu sync.Mutex
 		var told []string
-		tell := func(version, state, code string, at time.Time) error {
+		tell := func(version, state, code, _ string, at time.Time) error {
 			mu.Lock()
 			line := strings.TrimSpace(version + " " + state + " " + code)
 			if !at.IsZero() {
@@ -135,10 +135,10 @@ type tells struct {
 	told []string
 }
 
-func (tl *tells) tell(version, state, code string, _ time.Time) error {
+func (tl *tells) tell(version, state, code, detail string, _ time.Time) error {
 	tl.mu.Lock()
 	defer tl.mu.Unlock()
-	tl.told = append(tl.told, strings.TrimSpace(version+" "+state+" "+code))
+	tl.told = append(tl.told, strings.TrimSpace(version+" "+state+" "+code+" "+detail))
 	return nil
 }
 

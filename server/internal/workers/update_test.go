@@ -82,6 +82,9 @@ func TestUpdateFloor(t *testing.T) {
 		{"one version, stamped on one side", "3.4.0", "v3.4.0", ""},
 		{"one version, stamped on the other", "v3.4.0", "3.4.0", ""},
 		{"stamped below the floor", "v3.4.0", "v3.2.2", ""},
+		{"a leading zero, signed", "3.4.0", "03.5.0", ""},
+		{"a leading zero in the minor number", "3.4.0", "3.05.0", ""},
+		{"a leading zero in the pre-release", "3.4.0", "3.5.0-beta.01", ""},
 	} {
 		t.Run(tc.what, func(t *testing.T) {
 			t.Parallel()
@@ -92,7 +95,10 @@ func TestUpdateFloor(t *testing.T) {
 			if got := statusUpdate(c); got != tc.want {
 				t.Errorf("the status's update is %q, want %q", got, tc.want)
 			}
-			below := !floor.Reached(floor.Bare(tc.server))
+			// A version that is no release's (a development build's, or
+			// one with a leading zero) is no error, and nothing to install.
+			bare := floor.Bare(tc.server)
+			below := floor.Release(bare) && !floor.Reached(bare)
 			if st := c.Status(); (st.Error == ErrVersion) != below || st.Server == nil || st.Server.Version != floor.Bare(tc.server) {
 				t.Errorf("the status: %+v", st)
 			}
@@ -261,21 +267,21 @@ func TestAutoUpdate(t *testing.T) {
 // What installs an update (the Mac's launch daemon over its pipe, or the
 // updater an app starts, on the control address with the full token) says
 // how it goes, and the status's update shows it while it names that
-// version: a state the worker knows, and an error code and a time to try
-// again with failed alone.
+// version: a state the worker knows, and an error code, its detail and a
+// time to try again with failed alone.
 func TestUpdateState(t *testing.T) {
 	t.Parallel()
 	c := NewClient(ClientConfig{Name: "attic", Version: "3.3.0", Install: InstallMacApp, Dir: t.TempDir(), Caps: nvenc})
 	signed(c, "3.3.1")
 	rev := c.Status().Rev
-	if err := c.SetUpdateState("3.3.1", UpdateDownloading, "", nil); err != nil {
+	if err := c.SetUpdateState("3.3.1", UpdateDownloading, "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if u := c.Status().Update; u == nil || u.State != UpdateDownloading || c.Status().Rev == rev {
 		t.Errorf("downloading: %+v", u)
 	}
 	at := time.Date(2026, 12, 19, 21, 20, 0, 0, time.UTC)
-	if err := c.SetUpdateState("3.3.1", UpdateFailed, "signature", &at); err != nil {
+	if err := c.SetUpdateState("3.3.1", UpdateFailed, "signature", "", &at); err != nil {
 		t.Fatal(err)
 	}
 	if u := c.Status().Update; u.State != UpdateFailed || u.Error != "signature" || u.RetryAt == nil || !u.RetryAt.Equal(at) {
@@ -289,26 +295,46 @@ func TestUpdateState(t *testing.T) {
 		{Version: "3.3.1", State: UpdateInstalling, RetryAt: &at},
 		{Version: "vv3.3.1", State: UpdateInstalling},
 		{Version: "3.3", State: UpdateInstalling},
+		{Version: "3.3.1", State: UpdateFailed, Detail: "too_old"},
+		{Version: "3.3.1", State: UpdateFailed, Error: "not_out", Detail: "Too Old"},
+		{Version: "3.3.1", State: UpdateWaiting, Detail: "too_old"},
+		{Version: "03.3.1", State: UpdateInstalling},
 	} {
-		if err := c.SetUpdateState(bad.Version, bad.State, bad.Error, bad.RetryAt); !errors.Is(err, ErrSetting) {
+		if err := c.SetUpdateState(bad.Version, bad.State, bad.Error, bad.Detail, bad.RetryAt); !errors.Is(err, ErrSetting) {
 			t.Errorf("%+v taken: %v", bad, err)
 		}
 	}
-	if u := c.Status().Update; u.State != UpdateFailed || u.Error != "signature" {
+	if u := c.Status().Update; u.State != UpdateFailed || u.Error != "signature" || u.Detail != "" {
 		t.Errorf("after refusals: %+v", u)
 	}
+	// A detail says more of the error: an older version than the feed
+	// keeps never comes.
+	if err := c.SetUpdateState("3.3.1", UpdateFailed, "not_out", "too_old", &at); err != nil {
+		t.Fatal(err)
+	}
+	rev = c.Status().Rev
+	if u := c.Status().Update; u.Error != "not_out" || u.Detail != "too_old" || u.RetryAt == nil {
+		t.Errorf("with a detail: %+v", u)
+	}
+	if err := c.SetUpdateState("3.3.1", UpdateFailed, "not_out", "", &at); err != nil || c.Status().Update.Detail != "" || c.Status().Rev == rev {
+		t.Errorf("without it again: %v %+v", err, c.Status().Update)
+	}
+	if err := c.SetUpdateState("3.3.1", UpdateFailed, "limit", "", &at); err != nil || c.Status().Update.Error != "limit" {
+		t.Errorf("as many installs as allowed: %v %+v", err, c.Status().Update)
+	}
 	// The version a release build is stamped with is the same one.
-	if err := c.SetUpdateState("v3.3.1", UpdateInstalling, "", nil); err != nil || c.Status().Update.State != UpdateInstalling {
+	if err := c.SetUpdateState("v3.3.1", UpdateInstalling, "", "", nil); err != nil || c.Status().Update.State != UpdateInstalling {
 		t.Errorf("stamped: %v %+v", err, c.Status().Update)
 	}
 	// About another version than the one the status names: not shown.
-	_ = c.SetUpdateState("3.3.2", UpdateInstalling, "", nil)
+	_ = c.SetUpdateState("3.3.2", UpdateInstalling, "", "", nil)
 	if u := c.Status().Update; u.Version != "3.3.1" || u.State != "" || u.RetryAt != nil {
 		t.Errorf("another version's state: %+v", u)
 	}
-	_ = c.SetUpdateState("3.3.1", UpdateWaiting, "", nil)
-	_ = c.SetUpdateState("", "", "", nil)
-	if u := c.Status().Update; u.State != "" || u.Error != "" {
+	_ = c.SetUpdateState("3.3.1", UpdateWaiting, "", "", nil)
+	_ = c.SetUpdateState("3.3.1", UpdateFailed, "not_out", "too_old", nil)
+	_ = c.SetUpdateState("", "", "", "", nil)
+	if u := c.Status().Update; u.State != "" || u.Error != "" || u.Detail != "" {
 		t.Errorf("cleared: %+v", u)
 	}
 
@@ -326,5 +352,12 @@ func TestUpdateState(t *testing.T) {
 	}
 	if code := post(`{"version":"3.3.1","state":"waiting"}`); code != http.StatusUnprocessableEntity {
 		t.Errorf("a state it doesn't know: %d", code)
+	}
+	if code := post(`{"version":"3.3.1","state":"failed","error":"not_out","detail":"too_old","retryAt":"2026-12-19T21:20:00Z"}`); code != http.StatusOK ||
+		c.Status().Update.Detail != "too_old" || c.Status().Update.Error != "not_out" {
+		t.Errorf("reported with a detail: %d %+v", code, c.Status().Update)
+	}
+	if code := post(`{"version":"3.3.1","state":"failed","detail":"too_old"}`); code != http.StatusUnprocessableEntity {
+		t.Errorf("a detail with no error: %d", code)
 	}
 }

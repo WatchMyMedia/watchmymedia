@@ -23,8 +23,9 @@ type Root struct {
 	In  *Installer
 	Log *slog.Logger
 	// Tell tells the worker where installing version is: a state and, with
-	// failed, a code and when it tries again; "" for none.
-	Tell    func(version, state, code string, retryAt time.Time) error
+	// failed, a code, a detail that says more of it and when it tries
+	// again; "" for none.
+	Tell    func(version, state, code, detail string, retryAt time.Time) error
 	Quiesce Quiesce
 
 	wants  chan string
@@ -33,7 +34,7 @@ type Root struct {
 }
 
 // NewRoot is the daemon's installer.
-func NewRoot(in *Installer, log *slog.Logger, tell func(version, state, code string, retryAt time.Time) error, quiesce Quiesce) *Root {
+func NewRoot(in *Installer, log *slog.Logger, tell func(version, state, code, detail string, retryAt time.Time) error, quiesce Quiesce) *Root {
 	return &Root{In: in, Log: log, Tell: tell, Quiesce: quiesce, wants: make(chan string, 1)}
 }
 
@@ -71,7 +72,7 @@ func (r *Root) Run(ctx context.Context) error {
 		if p.RetryAt != nil {
 			at = *p.RetryAt
 		}
-		if err := r.Tell(p.Version, p.State, p.Error, at); err != nil {
+		if err := r.Tell(p.Version, p.State, p.Error, p.Detail, at); err != nil {
 			r.Log.Debug("the worker didn't hear how its update goes", "err", err)
 		}
 	}

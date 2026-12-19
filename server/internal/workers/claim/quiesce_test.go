@@ -29,7 +29,7 @@ func TestQuiesceDrainsTheWorkerFirst(t *testing.T) {
 	w := next(t, started, "worker")
 	pipe := NewPipe(w.worker)
 	heard := make(chan string, 8)
-	go pipe.Run(func(_, s, _ string, _ time.Time) { heard <- s })
+	go pipe.Run(func(_, s, _, _ string, _ time.Time) { heard <- s })
 
 	resume, err := h.s.Quiesce(t.Context())
 	if err != nil {
@@ -40,7 +40,7 @@ func TestQuiesceDrainsTheWorkerFirst(t *testing.T) {
 	default:
 		t.Error("the worker still runs")
 	}
-	if err := h.s.Tell("3.3.1", "installing", "", time.Time{}); err != nil {
+	if err := h.s.Tell("3.3.1", "installing", "", "", time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	if s := next(t, heard, "state"); s != "installing" {

@@ -431,21 +431,24 @@ var updateError = regexp.MustCompile(`^[a-z][a-z_]{0,31}$`)
 // SetUpdateState is how installing version goes, as what installs it says
 // (the Mac's launch daemon over its pipe, or the updater an app starts on
 // the control address): the status's update shows it while it names that
-// version. An empty state clears it. An error code, in its short form, and
-// when to try again go with failed alone.
-func (c *Client) SetUpdateState(version string, state UpdateState, code string, retryAt *time.Time) error {
+// version. An empty state clears it. An error code, in its short form, a
+// detail in the same form, which needs the code, and when to try again go
+// with failed alone.
+func (c *Client) SetUpdateState(version string, state UpdateState, code, detail string, retryAt *time.Time) error {
 	version = floor.Bare(version)
 	switch {
 	case state == "":
-		version, code, retryAt = "", "", nil
+		version, code, detail, retryAt = "", "", "", nil
 	case !slices.Contains(UpdateStates, state):
 		return fmt.Errorf("%w: an update's state is one of %v, not %q", ErrSetting, UpdateStates, state)
 	case !floor.Release(version):
 		return fmt.Errorf("%w: %q is not a release's version", ErrSetting, version)
-	case state != UpdateFailed && (code != "" || retryAt != nil):
-		return fmt.Errorf("%w: an error and a time to try again go with failed alone", ErrSetting)
+	case state != UpdateFailed && (code != "" || detail != "" || retryAt != nil):
+		return fmt.Errorf("%w: an error, its detail and a time to try again go with failed alone", ErrSetting)
 	case code != "" && !updateError.MatchString(code):
 		return fmt.Errorf("%w: an update's error is a short code, not %q", ErrSetting, code)
+	case detail != "" && (code == "" || !updateError.MatchString(detail)):
+		return fmt.Errorf("%w: an update's detail is a short code beside its error, not %q", ErrSetting, detail)
 	}
 	if retryAt != nil {
 		at := retryAt.UTC()
@@ -454,10 +457,10 @@ func (c *Client) SetUpdateState(version string, state UpdateState, code string, 
 	c.stMu.Lock()
 	defer c.stMu.Unlock()
 	u := &c.updating
-	if u.version == version && u.state == state && u.err == code && (u.retryAt == nil) == (retryAt == nil) && (retryAt == nil || u.retryAt.Equal(*retryAt)) {
+	if u.version == version && u.state == state && u.err == code && u.detail == detail && (u.retryAt == nil) == (retryAt == nil) && (retryAt == nil || u.retryAt.Equal(*retryAt)) {
 		return nil
 	}
-	u.version, u.state, u.err, u.retryAt = version, state, code, retryAt
+	u.version, u.state, u.err, u.detail, u.retryAt = version, state, code, detail, retryAt
 	c.bumpLocked()
 	return nil
 }
