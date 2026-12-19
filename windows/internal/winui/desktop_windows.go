@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 	"unsafe"
@@ -292,14 +293,26 @@ func asUser(session windows.Token) (token windows.Token, how string, err error) 
 		err = windows.DuplicateTokenEx(session, windows.MAXIMUM_ALLOWED, nil, windows.SecurityImpersonation, windows.TokenPrimary, &token)
 		return token, "", err
 	}
-	advapi32 := windows.NewLazySystemDLL("advapi32.dll")
-	const scopeUser, normalUser, open = 2, 0x20000, 1 // SAFER_SCOPEID_USER, SAFER_LEVELID_NORMALUSER, SAFER_LEVEL_OPEN
-	var level uintptr
-	if r, _, e := advapi32.NewProc("SaferCreateLevel").Call(scopeUser, normalUser, open, uintptr(unsafe.Pointer(&level)), 0); r == 0 {
-		return 0, "", fmt.Errorf("a standard user's token: %w", e)
+	// As UAC makes a standard user's token from an administrator's: every
+	// administrator's group only to deny access, no privilege but the one
+	// to pass through folders, and marked as a standard user's (LUA_TOKEN).
+	groups, err := session.GetTokenGroups()
+	if err != nil {
+		return 0, "", fmt.Errorf("a standard user's token: %w", err)
 	}
-	defer advapi32.NewProc("SaferCloseLevel").Call(level)
-	if r, _, e := advapi32.NewProc("SaferComputeTokenFromLevel").Call(level, uintptr(session), uintptr(unsafe.Pointer(&token)), 0, 0); r == 0 {
+	var deny []windows.SIDAndAttributes
+	for _, g := range groups.AllGroups() {
+		if administrators(g.Sid) {
+			deny = append(deny, windows.SIDAndAttributes{Sid: g.Sid})
+		}
+	}
+	const disableMaxPrivilege, luaToken = 0x1, 0x4
+	var first uintptr
+	if len(deny) > 0 {
+		first = uintptr(unsafe.Pointer(&deny[0]))
+	}
+	if r, _, e := createRestrictedToken.Call(uintptr(session), disableMaxPrivilege|luaToken, uintptr(len(deny)), first, 0, 0, 0, 0,
+		uintptr(unsafe.Pointer(&token))); r == 0 {
 		return 0, "", fmt.Errorf("a standard user's token: %w", e)
 	}
 	medium, err := windows.CreateWellKnownSid(windows.WinMediumLabelSid)
@@ -308,13 +321,57 @@ func asUser(session windows.Token) (token windows.Token, how string, err error) 
 		err = windows.SetTokenInformation(token, windows.TokenIntegrityLevel, (*byte)(unsafe.Pointer(&label)), label.Size())
 	}
 	if err == nil && token.IsElevated() {
-		err = errors.New("Windows left it elevated")
+		err = fmt.Errorf("Windows left it elevated, with %s", stillAdmin(token))
 	}
 	if err != nil {
 		token.Close()
 		return 0, "", fmt.Errorf("a standard user's token: %w", err)
 	}
 	return token, " as a standard user, since its desktop runs elevated", nil
+}
+
+var createRestrictedToken = windows.NewLazySystemDLL("advapi32.dll").NewProc("CreateRestrictedToken")
+
+// administrators: a group whose members UAC runs as a standard user, as
+// it lists them: the PC's own Administrators, Power Users and operators,
+// an administrator signed in with a local account, and a domain's
+// administrators and controllers.
+func administrators(sid *windows.SID) bool {
+	s := sid.String()
+	if s == "S-1-5-114" {
+		return true
+	}
+	if rid, ok := strings.CutPrefix(s, "S-1-5-32-"); ok {
+		return slices.Contains([]string{"544", "547", "548", "549", "550", "551", "552", "554", "556", "557", "569"}, rid)
+	}
+	if strings.HasPrefix(s, "S-1-5-21-") {
+		rid := s[strings.LastIndexByte(s, '-')+1:]
+		return slices.Contains([]string{"498", "512", "516", "517", "518", "519", "520", "521"}, rid)
+	}
+	return false
+}
+
+// stillAdmin names what keeps a token elevated: its enabled
+// administrators' groups and its privileges, for the log.
+func stillAdmin(token windows.Token) string {
+	var held []string
+	if groups, err := token.GetTokenGroups(); err == nil {
+		for _, g := range groups.AllGroups() {
+			if administrators(g.Sid) && g.Attributes&windows.SE_GROUP_ENABLED != 0 {
+				held = append(held, g.Sid.String())
+			}
+		}
+	}
+	var n uint32
+	_ = windows.GetTokenInformation(token, windows.TokenPrivileges, nil, 0, &n)
+	if n >= 4 {
+		buf := make([]byte, n)
+		if windows.GetTokenInformation(token, windows.TokenPrivileges, &buf[0], n, &n) == nil {
+			privileges := (*windows.Tokenprivileges)(unsafe.Pointer(&buf[0]))
+			held = append(held, fmt.Sprintf("%d privileges", privileges.PrivilegeCount))
+		}
+	}
+	return "groups and privileges " + strings.Join(held, ", ")
 }
 
 // eachSession calls f for each signed-in session, with its user's token,

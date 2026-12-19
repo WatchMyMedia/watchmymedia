@@ -74,3 +74,20 @@ func TestATrayOpensAsAStandardUserFromAnElevatedDesktop(t *testing.T) {
 		t.Fatalf("whoami doesn't run at medium integrity:\n%s", out)
 	}
 }
+
+// The groups made deny-only are the ones UAC filters, and no others: the
+// person's own groups still let them in where they may go.
+func TestOnlyAnAdministratorsGroupsAreDenied(t *testing.T) {
+	for sid, admin := range map[string]bool{
+		"S-1-5-32-544": true, "S-1-5-32-551": true, "S-1-5-114": true, "S-1-5-21-1-2-3-512": true, "S-1-5-21-1-2-3-519": true,
+		"S-1-5-32-545": false, "S-1-5-11": false, "S-1-5-21-1-2-3-513": false, "S-1-5-21-1-2-3-1001": false, "S-1-1-0": false,
+	} {
+		s, err := windows.StringToSid(sid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if administrators(s) != admin {
+			t.Errorf("%s: %v", sid, !admin)
+		}
+	}
+}
