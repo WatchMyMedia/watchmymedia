@@ -84,6 +84,12 @@ func TestTheInstallerChecksBeforeItStopsAndPutsBackWhenItFails(t *testing.T) {
 		}
 		at += i
 	}
+	// Each stop says why, where the update task, which runs it silently,
+	// reads it (/REASON=): no stop goes around Stop.
+	if strings.Count(main, "Abort") != 0 || strings.Count(main, "!insertmacro Stop ") < 5 ||
+		!strings.Contains(nsi, `${GetOptions} $0 "/REASON=" $ReasonFile`) || !strings.Contains(nsi, `FileWriteUTF16LE /BOM $9 "$0"`) {
+		t.Error("an install that stops doesn't say why to the update task")
+	}
 	failed := nsi[strings.Index(nsi, "Function .onInstFailed"):]
 	failed = failed[:strings.Index(failed, "FunctionEnd")]
 	for _, undo := range []string{`PutBack "WatchMyMedia.exe"`, "-service start", "-service worker-start", "-desktop-action reopen"} {

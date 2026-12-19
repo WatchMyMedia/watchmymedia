@@ -69,6 +69,9 @@ Var StoppedDesktop
 Var StoppedServer
 Var StoppedWorker
 Var MovedAside
+; ReasonFile is where a silent install, as the update task runs, writes why
+; it stopped (/REASON=): the task keeps it with the installer's code.
+Var ReasonFile
 Var WelcomeText
 Var FinishText
 Var UninstallText
@@ -91,6 +94,27 @@ UninstPage custom un.DataPage un.DataLeave
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
+; Stop ends an install that can't go on, saying why: in a window, and for
+; the update task, which runs it silently, in its /REASON= file.
+!macro Stop TEXT
+ MessageBox MB_ICONSTOP "${TEXT}" /SD IDOK
+ Push "${TEXT}"
+ Call Said
+ SetErrorLevel 1
+ Abort
+!macroend
+Function Said
+ Exch $0
+ ${If} $ReasonFile != ""
+  ClearErrors
+  FileOpen $9 "$ReasonFile" w
+  ${IfNot} ${Errors}
+   FileWriteUTF16LE /BOM $9 "$0"
+   FileClose $9
+  ${EndIf}
+ ${EndIf}
+ Pop $0
+FunctionEnd
 ; MoveAside renames a file this install replaces to NAME.old, deleting an
 ; older one first; a file that can't be (another program has it open)
 ; stops the install, which .onInstFailed undoes.
@@ -100,9 +124,7 @@ UninstPage custom un.DataPage un.DataLeave
   ClearErrors
   Rename "$INSTDIR\${NAME}" "$INSTDIR\${NAME}.old"
   ${If} ${Errors}
-   MessageBox MB_ICONSTOP "Windows could not replace $INSTDIR\${NAME}, which another program has open. Close it, then run the installer again. Nothing was changed." /SD IDOK
-   SetErrorLevel 1
-   Abort
+   !insertmacro Stop "Windows could not replace $INSTDIR\${NAME}, which another program has open. Close it, then run the installer again. Nothing was changed."
   ${EndIf}
   StrCpy $MovedAside 1
  ${EndIf}
@@ -168,6 +190,12 @@ Function .onInit
  ${AndIf} $INSTDIR == "$PROGRAMFILES64\WatchMyMedia"
   StrCpy $INSTDIR $0
  ${EndIf}
+ ${GetParameters} $0
+ ClearErrors
+ ${GetOptions} $0 "/REASON=" $ReasonFile
+ ${If} ${Errors}
+  StrCpy $ReasonFile ""
+ ${EndIf}
  StrCpy $StoppedDesktop 0
  StrCpy $StoppedServer 0
  StrCpy $StoppedWorker 0
@@ -215,33 +243,25 @@ Section "WatchMyMedia" Main
   StrCpy $StoppedDesktop 1
   ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -desktop-action stop' $0
   ${If} $0 != 0
-   MessageBox MB_ICONSTOP "Could not stop WatchMyMedia. Quit the app in each signed-in user's notification area, then run the installer again." /SD IDOK
-   SetErrorLevel 1
-   Abort
+   !insertmacro Stop "Could not stop WatchMyMedia. Quit the app in each signed-in user's notification area, then run the installer again."
   ${EndIf}
   ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -check-install-idle' $0
   ${If} $0 != 0
-   MessageBox MB_ICONSTOP "WatchMyMedia is still running in another Windows session. Quit it there before updating." /SD IDOK
-   SetErrorLevel 1
-   Abort
+   !insertmacro Stop "WatchMyMedia is still running in another Windows session. Quit it there before updating."
   ${EndIf}
   ; The service runs the server from these files: stop it to replace them.
   ${If} $ServiceInstalled == 1
    StrCpy $StoppedServer 1
    ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -service stop' $0
    ${If} $0 != 0
-    MessageBox MB_ICONSTOP "Could not stop the WatchMyMedia service. Stop it in the app's menu or in Services, then run the installer again." /SD IDOK
-    SetErrorLevel 1
-    Abort
+    !insertmacro Stop "Could not stop the WatchMyMedia service. Stop it in the app's menu or in Services, then run the installer again."
    ${EndIf}
   ${EndIf}
   ${If} $WorkerInstalled == 1
    StrCpy $StoppedWorker 1
    ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -service worker-stop' $0
    ${If} $0 != 0
-    MessageBox MB_ICONSTOP "Could not stop the WatchMyMedia worker service. Stop it in Services, then run the installer again." /SD IDOK
-    SetErrorLevel 1
-    Abort
+    !insertmacro Stop "Could not stop the WatchMyMedia worker service. Stop it in Services, then run the installer again."
    ${EndIf}
   ${EndIf}
  stopped:
@@ -251,9 +271,7 @@ Section "WatchMyMedia" Main
  Pop $0
  Pop $1
  ${If} $0 != 0
-  MessageBox MB_ICONSTOP "$1" /SD IDOK
-  SetErrorLevel 1
-  Abort
+  !insertmacro Stop "$1"
  ${EndIf}
  ; A running program's file can be renamed, never replaced: the app that
  ; runs an update is still running it, and waits for this installer.
@@ -275,9 +293,7 @@ Section "WatchMyMedia" Main
  File "${APPDIR}\WINSPARKLE-LICENSE.txt"
  File "${APPDIR}\WINSPARKLE-VERSION"
  ${If} ${Errors}
-  MessageBox MB_ICONSTOP "Windows could not replace the application files. Close WatchMyMedia in every signed-in session and run the installer again. Your library data has been kept." /SD IDOK
-  SetErrorLevel 1
-  Abort
+  !insertmacro Stop "Windows could not replace the application files. Close WatchMyMedia in every signed-in session and run the installer again. Your library data has been kept."
  ${EndIf}
  WriteUninstaller "$INSTDIR\uninstall.exe"
  ; Installed: what was moved aside goes, the running app's as it ends.

@@ -193,10 +193,17 @@ func (u Updater) Install(ctx context.Context, v string, asked bool) error {
 		return fail(-1, fmt.Errorf("WatchMyMedia %s, which the worker's server runs, isn't installed: %w", v, err))
 	}
 	u.Log("Installing WatchMyMedia " + v + ", which the worker's server runs, in place of " + cmp.Or(u.Installed, "this version"))
-	code, err := u.Run(file, r.Arguments+" /START")
+	// A silent installer says why it stopped only in this file.
+	said := filepath.Join(u.Work, InstallerSaid)
+	_ = os.Remove(said)
+	code, err := u.Run(file, r.Arguments+" /START /REASON="+said)
 	if err == nil && code != 0 {
 		err = fmt.Errorf("the installer for WatchMyMedia %s stopped with code %d, and changed nothing", v, code)
+		if why := readSaid(said); why != "" {
+			err = fmt.Errorf("%w: %s", err, why)
+		}
 	}
+	_ = os.Remove(said)
 	if err != nil {
 		return fail(code, err)
 	}
@@ -204,6 +211,29 @@ func (u Updater) Install(ctx context.Context, v string, asked bool) error {
 	_ = u.Records.Save(Attempt{Version: v, At: u.Now()})
 	u.Log("Installed WatchMyMedia " + v)
 	return nil
+}
+
+// InstallerSaid is the file, in the folder the update task works in, where
+// the installer it runs writes why it stopped (installer.nsi's Stop).
+const InstallerSaid = "installer-said.txt"
+
+// readSaid is what the installer wrote: UTF-16 with its byte order mark,
+// one message, read no further than a message's worth.
+func readSaid(file string) string {
+	f, err := os.Open(file)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	b, _ := io.ReadAll(io.LimitReader(f, 4<<10))
+	if len(b) < 2 || b[0] != 0xff || b[1] != 0xfe {
+		return ""
+	}
+	u := make([]uint16, (len(b)-2)/2)
+	for i := range u {
+		u[i] = uint16(b[2+2*i]) | uint16(b[3+2*i])<<8
+	}
+	return strings.Join(strings.Fields(string(utf16.Decode(u))), " ")
 }
 
 // ReadAsked reads the version in an update.json, refusing more than a

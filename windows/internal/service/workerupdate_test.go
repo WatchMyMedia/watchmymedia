@@ -33,6 +33,7 @@ type updateBench struct {
 	signer    string // who signed what the download site serves
 	code      int    // what the installer exits with
 	ran       []string
+	said      string // why the installer says it stopped
 	logged    []string
 	fetched   int
 	now       time.Time
@@ -79,7 +80,15 @@ func newUpdateBench(t *testing.T) *updateBench {
 	b.u = Updater{Installed: "3.3.0", Work: t.TempDir(), Get: f.Get, Records: b.rec,
 		Run: func(file, args string) (int, error) {
 			got, _ := os.ReadFile(file)
+			// A silent installer that stops says why in the file it's given.
+			args, said, _ := strings.Cut(args, " /REASON=")
+			if b.said != "" {
+				_ = os.WriteFile(said, append([]byte{0xff, 0xfe}, utf16le(b.said)...), 0o600)
+			}
 			b.ran = append(b.ran, filepath.Base(file)+" "+args+" "+string(got))
+			if said != filepath.Join(b.u.Work, InstallerSaid) {
+				b.ran = append(b.ran, "no reason file: "+said)
+			}
 			return b.code, nil
 		},
 		Now: func() time.Time { return b.now }, Log: func(line string) { b.logged = append(b.logged, line) }}
@@ -191,12 +200,20 @@ func TestAFailedInstallWaitsLongerEachTime(t *testing.T) {
 	ctx := context.Background()
 	b := newUpdateBench(t)
 	b.code = 1
-	if err := b.u.Install(ctx, "3.3.1", false); err == nil || !strings.Contains(err.Error(), "stopped with code 1") {
+	// What the installer said is kept with its code, for the tray and the
+	// log, and the file goes.
+	b.said = "C:\\Program Files\\WatchMyMedia\\x was made by another account,\r\nso WatchMyMedia won't keep its files there."
+	err := b.u.Install(ctx, "3.3.1", false)
+	if want := "the installer for WatchMyMedia 3.3.1 stopped with code 1, and changed nothing: C:\\Program Files\\WatchMyMedia\\x was made by another account, so WatchMyMedia won't keep its files there."; err == nil || err.Error() != want {
 		t.Fatalf("a failed install: %v", err)
 	}
-	if a := b.rec.a; a.Failures != 1 || a.Code != 1 || a.Running {
+	if a := b.rec.a; a.Failures != 1 || a.Code != 1 || a.Running || !strings.HasSuffix(a.Problem, "won't keep its files there.") {
 		t.Errorf("kept %+v", a)
 	}
+	if _, err := os.Stat(filepath.Join(b.u.Work, InstallerSaid)); !os.IsNotExist(err) {
+		t.Errorf("left what it said: %v", err)
+	}
+	b.said = ""
 	b.now = b.now.Add(59 * time.Minute)
 	_ = b.u.Install(ctx, "3.3.1", false)
 	if len(b.ran) != 1 {
@@ -281,4 +298,12 @@ func TestTheUpdateTaskRunsAsSystemWhenAskedAndOnceADay(t *testing.T) {
 	if !strings.Contains(task.Subscription, `Provider[@Name='WatchMyMedia worker'] and EventID=100`) {
 		t.Errorf("subscription %q", task.Subscription)
 	}
+}
+
+func utf16le(s string) []byte {
+	var b []byte
+	for _, r := range utf16.Encode([]rune(s)) {
+		b = append(b, byte(r), byte(r>>8))
+	}
+	return b
 }
