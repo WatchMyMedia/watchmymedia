@@ -102,6 +102,8 @@ type Update struct {
 	// which the tray reads instead.
 	State string `json:"state,omitempty"`
 	Error string `json:"error,omitempty"`
+	// RetryAt is when a Mac's daemon tries a failed version again.
+	RetryAt time.Time `json:"retryAt,omitzero"`
 }
 
 // Rev names one status; the control address holds a request until the

@@ -68,7 +68,7 @@ func TestTheServersStatusDecodesInEveryField(t *testing.T) {
 	// Every field is set in it, so each must have come through.
 	if s.Rev == "" || s.State == "" || s.Server.ID == "" || s.Server.Name == "" || s.Server.Address == "" || s.Server.Version == "" ||
 		len(s.Servers) == 0 || s.Servers[0].Address == "" || s.Code == "" || s.ExpiresAt.IsZero() || s.MaxPlays == 0 || s.MeasuredPlays == 0 ||
-		s.Name == "" || s.Encoder == "" || s.GPU == "" || s.Error == "" || s.Update == nil || s.Update.Version == "" ||
+		s.Name == "" || s.Encoder == "" || s.GPU == "" || s.Error == "" || s.Update == nil || s.Update.Version == "" || s.Update.State == "" || s.Update.Error == "" || s.Update.RetryAt.IsZero() ||
 		s.RetryAt.IsZero() || s.DuplicateFrom == "" || s.KeepAwake == nil {
 		t.Errorf("a field didn't decode: %+v", s)
 	}
