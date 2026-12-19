@@ -118,7 +118,7 @@ class InstallWorkerTest(unittest.TestCase):
         tmp = pathlib.Path(self.tmp.name)
         self.root, self.state, self.calls = tmp / 'root', tmp / 'state', tmp / 'calls'
         for folder in ('etc/apt/sources.list.d', 'etc/yum.repos.d', 'etc/watchmymedia-worker', 'usr/share/keyrings',
-                       'run/systemd/system', 'var/lib/watchmymedia-worker'):
+                       'run/systemd/system', 'var/lib/watchmymedia-worker', 'usr/lib/watchmymedia'):
             (self.root / folder).mkdir(parents=True)
         self.state.mkdir()
         self.serve(ARMORED)
@@ -129,9 +129,16 @@ class InstallWorkerTest(unittest.TestCase):
             (self.bin / name).symlink_to(shutil.which(name))
         # The script with every path it writes moved under root.
         text = SCRIPT.read_text()
-        for path in ('/etc/', '/usr/share/keyrings/', '/run/systemd/', '/var/lib/watchmymedia-worker'):
+        for path in ('/etc/', '/usr/share/keyrings/', '/run/systemd/', '/var/lib/watchmymedia-worker',
+                     '/usr/lib/watchmymedia/'):
             text = text.replace(path, f'{self.root}{path}')
         self.script = text
+        # The package's leave-worker, which logs the server worker.env
+        # names as it runs.
+        leave = self.root / 'usr/lib/watchmymedia/leave-worker'
+        leave.write_text('#!/bin/sh\necho "leave-worker $(grep ^WATCHMYMEDIA_WORKER_SERVER= '
+                         f'{self.root}/etc/watchmymedia-worker/worker.env)" >> "{self.calls}"\necho "This machine left Den."\n')
+        leave.chmod(0o755)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -352,6 +359,77 @@ class InstallWorkerTest(unittest.TestCase):
         self.assertEqual([f'WATCHMYMEDIA_WORKER_SERVER={SERVER_ID},http://192.168.1.10:27587'],
                          [line for line in self.settings().splitlines() if line.startswith('WATCHMYMEDIA_WORKER_SERVER=')])
         self.assertIn('systemctl restart watchmymedia-worker.service', made)
+
+    def test_run_again_with_the_same_server_it_changes_nothing(self):
+        # An IPv6 address's brackets are text, not a pattern: the line it
+        # wrote is found as it is, and nothing restarts.
+        for value in (f'{SERVER_ID},http://[fd00::10]:27587,{SERVER_KEY}', 'http://[fd00::10]:27587',
+                      f'{SERVER_ID},http://192.168.1.10:27587'):
+            with self.subTest(value=value):
+                result, made = self.run_script('--server', value)
+                self.assertEqual(0, result.returncode, result.stderr)
+                settings = self.root / 'etc/watchmymedia-worker/worker.env'
+                before = settings.stat()
+                result, made = self.run_script('--server', value)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertNotIn('The worker will ask', result.stdout)
+                self.assertFalse([call for call in made if call.split()[:2] in (['systemctl', 'restart'], ['systemctl', 'stop'])
+                                  or call.startswith(('leave-worker', 'curl -fsSL', 'apt-get'))], made)
+                after = settings.stat()
+                self.assertEqual((before.st_ino, before.st_mtime_ns), (after.st_ino, after.st_mtime_ns))
+
+    def test_the_settings_are_replaced_whole_with_their_owner_and_mode(self):
+        settings = self.root / 'etc/watchmymedia-worker/worker.env'
+        self.run_script()
+        settings.chmod(0o640)
+        before = settings.stat()
+        result, _ = self.run_script('--server', f'{SERVER_ID},http://192.168.1.10:27587')
+        self.assertEqual(0, result.returncode, result.stderr)
+        after = settings.stat()
+        # A new file moved into its place: a run cut off midway leaves the
+        # old one or the new, whole.
+        self.assertNotEqual(before.st_ino, after.st_ino)
+        self.assertEqual((0o640, before.st_uid, before.st_gid), (stat.S_IMODE(after.st_mode), after.st_uid, after.st_gid))
+        self.assertEqual([], [path.name for path in settings.parent.iterdir() if path.name != 'worker.env'])
+
+    def test_naming_another_server_leaves_the_one_it_follows_first(self):
+        folder = self.root / 'var/lib/watchmymedia-worker'
+        old = f'WATCHMYMEDIA_WORKER_SERVER={SERVER_ID},http://192.168.1.10:27587'
+        self.run_script('--server', f'{SERVER_ID},http://192.168.1.10:27587')
+        (folder / 'key').write_text('stand-in\n')
+        (folder / 'server.json').write_text(json.dumps({'id': SERVER_ID, 'name': 'Den', 'address': 'http://192.168.1.10:27587',
+                                                        'approved': True}))
+        result, made = self.run_script('--server', 'other-server,http://192.168.1.11:27587')
+        self.assertEqual(0, result.returncode, result.stderr)
+        # Stopped, it leaves with the settings that name the old server,
+        # then starts with the new.
+        at = made.index(f'leave-worker {old}')
+        self.assertEqual('systemctl stop watchmymedia-worker.service', made[at - 1])
+        self.assertIn('systemctl restart watchmymedia-worker.service', made[at:])
+        self.assertIn("This machine's worker follows another server, and leaves it first.\nThis machine left Den.\n"
+                      'The worker will ask the server at http://192.168.1.11:27587.', result.stdout)
+        # The same server, by its ID at another address, or at the same
+        # address without its ID: it stays.
+        for value in (f'{SERVER_ID},http://192.168.1.12:27587', 'http://192.168.1.10:27587',
+                      f'{SERVER_ID},http://192.168.1.10:27587,{SERVER_KEY}'):
+            with self.subTest(value=value):
+                result, made = self.run_script('--server', value)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertIn('systemctl restart watchmymedia-worker.service', made)
+                self.assertFalse([call for call in made if call.startswith('leave-worker')], made)
+        # Without the server it keeps, the one its settings name counts; a
+        # link in its place is no server.
+        (folder / 'server.json').unlink()
+        (folder / 'server.json').symlink_to(pathlib.Path(self.tmp.name) / 'elsewhere.json')
+        (pathlib.Path(self.tmp.name) / 'elsewhere.json').write_text('{"id":"x","address":"http://192.0.2.1:1"}')
+        self.run_script('--server', f'{SERVER_ID},http://192.168.1.10:27587')
+        result, made = self.run_script('--server', 'http://192.168.1.13:27587')
+        self.assertIn(f'leave-worker {old}', made)
+        # Without a key of its own it has nothing to leave.
+        (folder / 'key').unlink()
+        result, made = self.run_script('--server', 'http://192.168.1.14:27587')
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertFalse([call for call in made if call.startswith('leave-worker')], made)
 
     def test_a_key_that_is_not_a_servers_public_key_is_refused(self):
         for key in ('', SERVER_KEY[:42], SERVER_KEY + 'A', SERVER_KEY[:42] + '/', SERVER_KEY[:42] + '.',

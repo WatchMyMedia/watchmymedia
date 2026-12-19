@@ -182,6 +182,12 @@ contents:
     dst: /usr/lib/watchmymedia/update-worker
     file_info:
       mode: 0755
+  # Has the worker leave its server: the removal runs it, and the install
+  # command before it names another server.
+  - src: leave-worker.sh
+    dst: /usr/lib/watchmymedia/leave-worker
+    file_info:
+      mode: 0755
   # And only that unit moves it: with several releases in the repository,
   # the system's own upgrades would take the worker past its server. apt's
   # pin names the package's own version, which build.py writes; dnf's

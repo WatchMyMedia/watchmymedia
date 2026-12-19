@@ -79,6 +79,8 @@ FILES = {
         '/usr/lib/systemd/system/watchmymedia-worker-update.path': (0o644, 'root', 'root'),
         '/usr/lib/systemd/system/watchmymedia-worker-update.service': (0o644, 'root', 'root'),
         '/usr/lib/watchmymedia/update-worker': (0o755, 'root', 'root'),
+        # What has it leave its server.
+        '/usr/lib/watchmymedia/leave-worker': (0o755, 'root', 'root'),
         '/usr/lib/sysusers.d/watchmymedia-worker.conf': (0o644, 'root', 'root'),
         # In a folder of its own, so the two packages share no config file.
         '/etc/watchmymedia-worker/worker.env': (0o640, 'root', 'watchmymedia-worker'),
@@ -391,6 +393,7 @@ class Checks:
             for unit in ('watchmymedia-worker-update.path', 'watchmymedia-worker-update.service'):
                 self.assertEqual((HERE / unit).read_text(), text[f'/usr/lib/systemd/system/{unit}'])
             self.assertEqual((HERE / 'update-worker.sh').read_text(), text['/usr/lib/watchmymedia/update-worker'])
+            self.assertEqual((HERE / 'leave-worker.sh').read_text(), text['/usr/lib/watchmymedia/leave-worker'])
             # apt keeps it on the version it is: the one dpkg has for the package.
             pin = text['/etc/apt/preferences.d/watchmymedia-worker.pref']
             self.assertTrue(pin.endswith(f'\nPackage: watchmymedia-worker\nPin: version {package.version}\n'
@@ -797,6 +800,11 @@ class SourceFilesTest(unittest.TestCase):
             for name in ('systemctl', 'systemd-run', 'hostname', 'chgrp'):
                 (stubs / name).write_text(f'#!/bin/sh\necho "{name} $*" >> "{log}"\nexit {int(name in failing)}\n')
                 (stubs / name).chmod(0o755)
+            # The worker's package's leave-worker, as the removal finds it.
+            helper = tmp / 'usr/lib/watchmymedia/leave-worker'
+            helper.parent.mkdir(parents=True)
+            helper.write_text(f'#!/bin/sh\necho leave-worker >> "{log}"\nexit {int("leave-worker" in failing)}\n')
+            helper.chmod(0o755)
             text = filled(f'scripts/{script}', package)
             text = text.replace('[ -d /run/systemd/system ]', 'true' if systemd else 'false')
             text = text.replace('[ ! -d /run/systemd/system ]', 'false' if systemd else 'true')
@@ -858,10 +866,13 @@ class SourceFilesTest(unittest.TestCase):
             with self.subTest(update=arguments):
                 made, _, _ = self.calls('postinstall.sh', WORKER, *arguments)
                 self.assertEqual(['systemctl daemon-reload', 'systemctl try-restart watchmymedia-worker.service'], made)
-        # A removal stops a later try at an update and the path unit first,
-        # so no update starts while the package goes.
+        # A removal stops a later try at an update, the path unit and an
+        # update waiting for the removal's lock first, so no update starts
+        # while the package goes, or installs it again after.
         stopped = ['systemctl stop watchmymedia-worker-update-retry.timer',
                    'systemctl stop watchmymedia-worker-update.path', 'systemctl disable watchmymedia-worker-update.path',
+                   'systemctl stop watchmymedia-worker-update.service',
+                   'systemctl disable watchmymedia-worker-update.service',
                    'systemctl stop watchmymedia-worker.service', 'systemctl disable watchmymedia-worker.service']
         for arguments in (('remove',), ('0',)):
             with self.subTest(removal=arguments):
@@ -874,28 +885,51 @@ class SourceFilesTest(unittest.TestCase):
                 self.assertEqual([], made)
 
     def test_a_removed_worker_leaves_its_server(self):
-        # Once stopped, the worker asks its server to remove it, which revokes
-        # this machine's key: as the worker, with its settings, for half a
-        # minute at most.
+        # Once stopped, the worker leaves its server, which revokes this
+        # machine's key, by leave-worker; the removal goes on if it can't.
         key = '/var/lib/watchmymedia-worker/key'
-        leave = ('systemd-run --quiet --wait --pipe --collect -p User=watchmymedia-worker -p Group=watchmymedia-worker '
-                 '-p EnvironmentFile=-/etc/watchmymedia-worker/worker.env '
-                 '-p Environment=WATCHMYMEDIA_WORKER_DIR=/var/lib/watchmymedia-worker -p RuntimeMaxSec=30 '
-                 '/usr/lib/watchmymedia/watchmymedia worker leave')
         for arguments in (('remove',), ('0',)):
             with self.subTest(removal=arguments):
                 made, said, left = self.calls('preremove.sh', WORKER, *arguments, files=(key,))
-                self.assertEqual(leave, made[-1])
+                self.assertEqual('leave-worker', made[-1])
                 self.assertEqual('systemctl disable watchmymedia-worker.service', made[-2])
-                self.assertEqual('', said)
-                made, said, _ = self.calls('preremove.sh', WORKER, *arguments, files=(key,), failing=('systemd-run',))
-                self.assertIn('Remove it on the server, in Settings > Transcoding.', said)
+                made, said, _ = self.calls('preremove.sh', WORKER, *arguments, files=(key,), failing=('leave-worker',))
+                self.assertEqual('leave-worker', made[-1])
         # Nothing to leave without a key of its own, or where systemd can't
         # run it; and the server's package has no worker of its own to leave.
         for package, systemd, files in ((WORKER, True, ()), (WORKER, False, (key,)), (SERVER, True, (key,))):
             with self.subTest(package=package, systemd=systemd, files=files):
                 made, _, _ = self.calls('preremove.sh', package, 'remove', systemd=systemd, files=files)
-                self.assertFalse([call for call in made if call.startswith('systemd-run')], made)
+                self.assertFalse([call for call in made if call.startswith(('systemd-run', 'leave-worker'))], made)
+
+    def test_leave_worker_runs_leave_as_the_worker_and_says_how_it_went(self):
+        # As the worker, with its settings, for half a minute at most.
+        leave = ('systemd-run --quiet --wait --pipe --collect -p User=watchmymedia-worker -p Group=watchmymedia-worker '
+                 '-p EnvironmentFile=-/etc/watchmymedia-worker/worker.env '
+                 '-p Environment=WATCHMYMEDIA_WORKER_DIR=/var/lib/watchmymedia-worker -p RuntimeMaxSec=30 '
+                 '/usr/lib/watchmymedia/watchmymedia worker leave')
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            log = tmp / 'calls'
+            stub = tmp / 'systemd-run'
+            for failing in (False, True):
+                with self.subTest(failing=failing):
+                    # The program's word on standard output, and its sentence,
+                    # naming the server as the server named itself, on
+                    # standard error.
+                    stub.write_text(f'#!/bin/sh\necho "systemd-run $*" > "{log}"\necho left\n'
+                                    "printf 'This machine left Den\\033]0;x\\007 \\302\\233.\\n' >&2\n"
+                                    f'exit {int(failing)}\n')
+                    stub.chmod(0o755)
+                    result = subprocess.run(['sh', str(HERE / 'leave-worker.sh')], capture_output=True, text=True,
+                                            env={'PATH': f'{tmp}{os.pathsep}{os.environ["PATH"]}'})
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    self.assertEqual(leave, log.read_text().strip())
+                    lines = result.stdout.splitlines()
+                    self.assertEqual('This machine left Den]0;x .', lines[0])
+                    self.assertEqual(['The worker could not tell its server it is leaving. Remove it on the server, '
+                                      'in Settings > Transcoding.'] if failing else [], lines[1:])
+                    self.assertEqual('', result.stderr)
 
     def test_a_purge_keeps_what_the_other_package_uses(self):
         key, cache = '/var/lib/watchmymedia-worker/key', '/var/lib/watchmymedia-worker/jobs/run/0.ts'

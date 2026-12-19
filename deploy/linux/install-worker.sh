@@ -116,7 +116,7 @@ parse_server() {
       server=$server,$key
       ;;
   esac
-  server_address=$address
+  server_id=$id server_address=$address
 }
 
 # The command again, as root.
@@ -278,22 +278,65 @@ install_package() {
 # named one, or the commented-out line, and says whether that changed
 # anything. The file is written over, not replaced, so it keeps its owner
 # and mode: only root and the worker read it.
+# The server the worker follows now, as "ID<tab>ADDRESS": the one it keeps
+# in its folder, else the one its settings name; nothing for none.
+following() {
+  saved=
+  if [ -f "$worker_dir/server.json" ] && [ ! -L "$worker_dir/server.json" ]; then
+    saved=$(head -c 4096 "$worker_dir/server.json" 2>/dev/null | tr -d '\n' | flatten 2>/dev/null) || saved=
+  fi
+  if [ -n "$(status=$saved field address)" ]; then
+    printf '%s\t%s\n' "$(status=$saved field id)" "$(status=$saved field address)"
+    return
+  fi
+  old=$(sed -n 's/^WATCHMYMEDIA_WORKER_SERVER=//p' "$settings" | tail -n 1)
+  case $old in
+    '') ;;
+    *,*) old_address=${old#*,} && printf '%s\t%s\n' "${old%%,*}" "${old_address%%,*}" ;;
+    *) printf '\t%s\n' "$old" ;;
+  esac
+}
+
+# Before it names another server, the worker leaves the one it follows,
+# which forgets the machine's key there: kept, the key would be one the new
+# server doesn't know. The same server is the one with the same ID, or at
+# the same address, as the worker itself counts it.
+leave_old() {
+  [ -e "$worker_dir/key" ] || return 0
+  was=$(following)
+  [ -n "$was" ] || return 0
+  was_id=${was%%"$tab"*} was_address=${was#*"$tab"}
+  if [ -n "$server_id" ] && [ "$was_id" = "$server_id" ]; then
+    return 0
+  fi
+  [ "$was_address" != "$server_address" ] || return 0
+  say "This machine's worker follows another server, and leaves it first."
+  systemctl stop "$unit"
+  if [ -x /usr/lib/watchmymedia/leave-worker ]; then
+    /usr/lib/watchmymedia/leave-worker || true
+  fi
+}
+
 set_server() {
   line="WATCHMYMEDIA_WORKER_SERVER=$server"
   if [ ! -e "$settings" ]; then
     install -m 0640 -g "$package" /dev/null "$settings"
   fi
-  grep -qx "$line" "$settings" && return 1
+  # As it is, not as a pattern: an IPv6 address's brackets are text here.
+  grep -qxF -- "$line" "$settings" && return 1
+  leave_old
   if grep -q '^WATCHMYMEDIA_WORKER_SERVER=' "$settings"; then
     target='^WATCHMYMEDIA_WORKER_SERVER='
   else
     target='^# WATCHMYMEDIA_WORKER_SERVER='
   fi
-  new=$(mktemp)
+  # Written beside it, with its owner and mode, then moved into its place:
+  # a cut-off run leaves the old file or the new one, never half of one.
+  cp -p "$settings" "$settings.new"
   awk -v line="$line" -v target="$target" \
-    '!done && $0 ~ target { print line; done = 1; next } { print } END { if (!done) print line }' "$settings" > "$new"
-  cat "$new" > "$settings"
-  rm -f "$new"
+    '!done && $0 ~ target { print line; done = 1; next } { print } END { if (!done) print line }' "$settings" > "$work/settings"
+  cat "$work/settings" > "$settings.new"
+  mv -f "$settings.new" "$settings"
   say "The worker will ask the server at $server_address."
 }
 
@@ -534,7 +577,7 @@ show_state() {
 }
 
 main() {
-  server='' server_address=''
+  server='' server_id='' server_address=''
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
   while [ $# -gt 0 ]; do

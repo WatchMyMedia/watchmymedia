@@ -212,7 +212,8 @@ the worker itself, not from its log, which shows whatever answers at the server'
 With the server's public key, the worker knows it is asking that server before it first
 asks. Without `--server` the worker asks the server it finds on the network. Run again, it
 changes nothing that is already in place, and shows the code again, or that the worker has
-joined. If the worker hasn't asked within ten minutes, it stops waiting; the worker goes on
+joined. Run with another server, the worker first leaves the one it joined, which forgets
+this machine, then asks the new one. If the worker hasn't asked within ten minutes, it stops waiting; the worker goes on
 trying, and running the command again shows the code once it has.
 
 - It runs as its own `watchmymedia-worker` user, in the `render` and `video` groups. Its
