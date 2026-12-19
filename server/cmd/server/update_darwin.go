@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strings"
 	"syscall"
 
 	"watchmymedia/server/internal/config"
@@ -38,7 +37,7 @@ func macInstaller(dir string, log *slog.Logger) *macupdate.Installer {
 			app = macupdate.BundleOf(exe)
 		}
 	}
-	return &macupdate.Installer{App: app, Dir: dir, Running: strings.TrimPrefix(version, "v"), Trust: trust,
+	return &macupdate.Installer{App: app, Dir: dir, Running: macupdate.Bare(version), Trust: trust,
 		Fetch: macupdate.NewFetcher(), Sys: macupdate.Mac{}, Log: log}
 }
 
@@ -92,8 +91,10 @@ func workerUpdateCommand(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	// The version comes as the app has it, v3.3.0 or 3.3.0, and update.json
+	// may name it either way too.
 	v := args[0]
-	if want := workers.UpdateTo(cfg.Dir); want != v {
+	if want := workers.UpdateTo(cfg.Dir); !macupdate.SameVersion(want, v) {
 		return fmt.Errorf("the worker doesn't update to %q (it names %q, or updates automatically off)", v, want)
 	}
 	app := macupdate.NewApp(macInstaller(filepath.Join(cfg.Dir, updateFolder), log), cfg.Dir, log)

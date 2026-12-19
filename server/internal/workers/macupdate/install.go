@@ -90,6 +90,9 @@ func (in *Installer) Install(ctx context.Context, version string, quiesce Quiesc
 	if err := Check(version, in.Running); err != nil {
 		return err
 	}
+	// Bare from here on: the feed's, the app's, the record's and what the
+	// worker is told.
+	version = Bare(version)
 	if in.App == "" || len(in.Trust.Key) == 0 || in.Trust.App == "" || in.Trust.Helper == "" || in.Trust.Identifier == "" {
 		in.tell(Progress{Version: version, State: StateFailed, Error: CodeNoInstaller})
 		return ErrNoInstaller

@@ -65,8 +65,8 @@ func (r *Root) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case v := <-r.wants:
-			if v == want && wake != nil {
-				continue // a worker started again: Tell retells it
+			if SameVersion(v, want) && wake != nil {
+				continue // a worker started again, or asked in the other form: Tell retells it
 			}
 			want, wake = v, nil
 		case <-wake:

@@ -192,6 +192,57 @@ func TestInstallChecksBeforeItSwaps(t *testing.T) {
 	}
 }
 
+// Asked for, or running, in a release's tag form (v3.3.1) or the bare one,
+// the installer finds the bare version in the feed and the app, keeps it,
+// and tells it bare.
+func TestEitherFormOfAVersion(t *testing.T) {
+	for _, tc := range []struct{ asked, running string }{
+		{"v3.3.1", "v3.3.0"}, {"v3.3.1", "3.3.0"}, {"3.3.1", "v3.3.0"},
+	} {
+		ti := newTestInstall(t)
+		ti.in.Running = tc.running
+		ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+		if err := ti.in.Install(context.Background(), tc.asked, ti.quiesce); err != nil {
+			t.Fatalf("%s running %s: %v", tc.asked, tc.running, err)
+		}
+		if ti.installed() != "3.3.1" {
+			t.Errorf("%s running %s: installed %q", tc.asked, tc.running, ti.installed())
+		}
+		for _, p := range ti.told {
+			if p.Version != "3.3.1" {
+				t.Errorf("%s running %s: told %+v", tc.asked, tc.running, p)
+			}
+		}
+	}
+	// The version running, in the other form, is no update.
+	for _, tc := range []struct{ asked, running string }{{"v3.3.0", "3.3.0"}, {"3.3.0", "v3.3.0"}} {
+		ti := newTestInstall(t)
+		ti.in.Running = tc.running
+		if err := ti.in.Install(context.Background(), tc.asked, ti.quiesce); !errors.Is(err, ErrSame) {
+			t.Errorf("%s running %s: %v", tc.asked, tc.running, err)
+		}
+		if n := ti.fs.count("/mac/appcast.xml"); n != 0 {
+			t.Errorf("%s running %s: the feed was fetched", tc.asked, tc.running)
+		}
+	}
+	// A download checked when asked for bare is used again when asked for
+	// with a v.
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	ti.mac.fail["swap"] = CodeFailed
+	if err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce); err == nil {
+		t.Fatal("the swap was to fail")
+	}
+	delete(ti.mac.fail, "swap")
+	ti.later(time.Hour + time.Minute)
+	if err := ti.in.Install(context.Background(), "v3.3.1", ti.quiesce); err != nil {
+		t.Fatal(err)
+	}
+	if n := ti.fs.count("/mac/WatchMyMedia-3.3.1.dmg"); n != 1 {
+		t.Errorf("the image was fetched %d times", n)
+	}
+}
+
 func TestRefusedBeforeAnythingIsFetched(t *testing.T) {
 	ti := newTestInstall(t)
 	ti.fs.add(release{version: "3.2.9", body: image("3.2.9")})

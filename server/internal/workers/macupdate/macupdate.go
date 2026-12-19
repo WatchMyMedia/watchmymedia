@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
 	"watchmymedia/server/internal/workers/floor"
@@ -161,16 +162,32 @@ var (
 	ErrNoInstaller = &Error{Code: CodeNoInstaller, Err: errors.New("this build has no installer: it was built without the feed's key or the signing team")}
 )
 
+// Bare is version without the "v" a release's tag, and so the version a
+// release build stamps on its program, starts with (v3.3.0 is 3.3.0). A
+// version comes in either way, from the worker's pipe, the app or this
+// program, and is compared bare, as the feed and the app's Info.plist give
+// it. Only one "v" goes: anything else is left for Check to refuse.
+func Bare(version string) string {
+	return strings.TrimPrefix(version, "v")
+}
+
+// SameVersion reports whether a and b are one version, in either form; ""
+// is none, and the same as nothing.
+func SameVersion(a, b string) bool {
+	return a != "" && Bare(a) == Bare(b)
+}
+
 // Check refuses version unless it is a release's, at the workers' floor or
-// later (internal/workers/floor), and not running's.
+// later (internal/workers/floor), and not running's, each in either form.
 func Check(version, running string) error {
+	v := Bare(version)
 	switch {
-	case len(version) > 64 || !floor.Release(version):
+	case len(version) > 64 || !floor.Release(v):
 		return fmt.Errorf("%q: %w", version, ErrNotRelease)
-	case !floor.Reached(version):
-		return fmt.Errorf("%s is before %s: %w", version, floor.Version, ErrBelowFloor)
-	case version == running:
-		return fmt.Errorf("%s: %w", version, ErrSame)
+	case !floor.Reached(v):
+		return fmt.Errorf("%s is before %s: %w", v, floor.Version, ErrBelowFloor)
+	case SameVersion(v, running):
+		return fmt.Errorf("%s: %w", v, ErrSame)
 	}
 	return nil
 }

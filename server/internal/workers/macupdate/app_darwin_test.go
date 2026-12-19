@@ -22,10 +22,11 @@ import (
 // address that records what it is told.
 type appTest struct {
 	*testInstall
-	app     *App
-	mu      sync.Mutex
-	reports []string
-	opened  int
+	app      *App
+	mu       sync.Mutex
+	reports  []string
+	versions []string
+	opened   int
 	// left is how many more looks find something running from the
 	// bundle; open says whether the app is among it at first.
 	left int
@@ -43,6 +44,7 @@ func newAppTest(t *testing.T) *appTest {
 		}
 		at.mu.Lock()
 		at.reports = append(at.reports, p.State+":"+p.Error)
+		at.versions = append(at.versions, p.Version)
 		at.mu.Unlock()
 	}))
 	t.Cleanup(control.Close)
@@ -76,8 +78,14 @@ func TestAppSwapsOnceTheAppHasQuit(t *testing.T) {
 	at := newAppTest(t)
 	at.fs.add(release{version: "3.3.1", body: image("3.3.1")})
 	at.left, at.open = 5, true
-	if err := at.app.Install(context.Background(), "3.3.1"); err != nil {
+	// Asked for as the app has it, in a release's tag form; told bare.
+	if err := at.app.Install(context.Background(), "v3.3.1"); err != nil {
 		t.Fatal(err)
+	}
+	for _, v := range at.versions {
+		if v != "3.3.1" {
+			t.Errorf("the worker heard of version %q", v)
+		}
 	}
 	if at.left != 0 {
 		t.Errorf("swapped with %d looks to go", at.left)

@@ -27,7 +27,21 @@ func TestCheckRefusesWhatIsNoRelease(t *testing.T) {
 		{"3.3.0-rc.1", "3.3.0", nil}, // the floor's own pre-releases join by approval too
 		{"3.2.9-rc.1", "3.3.0", ErrBelowFloor},
 		{"3.3", "3.3.0", ErrNotRelease},
-		{"v3.3.1", "3.3.0", ErrNotRelease},
+		// A release's tag form, v3.3.1, is the same version, asked for
+		// or running, and mixed.
+		{"v3.3.1", "v3.3.0", nil},
+		{"v3.3.1", "3.3.0", nil},
+		{"3.3.1", "v3.3.0", nil},
+		{"v3.3.0", "3.3.1", nil},
+		{"v3.3.0", "v3.3.0", ErrSame},
+		{"v3.3.0", "3.3.0", ErrSame},
+		{"3.3.0", "v3.3.0", ErrSame},
+		{"v3.2.9", "3.3.0", ErrBelowFloor},
+		{"v3.3.0-rc.1", "v3.3.1", nil},
+		{"vv3.3.1", "3.3.0", ErrNotRelease},
+		{"V3.3.1", "3.3.0", ErrNotRelease},
+		{"v", "3.3.0", ErrNotRelease},
+		{"v 3.3.1", "3.3.0", ErrNotRelease},
 		{"3.3.1-dev.1", "3.3.0", ErrNotRelease},
 		{"3.3.1 ", "3.3.0", ErrNotRelease},
 		{"3.3.1\n", "3.3.0", ErrNotRelease},
@@ -135,6 +149,31 @@ func TestStatesAreTheWorkers(t *testing.T) {
 	for _, c := range append(slices.Clone(States), Codes...) {
 		if !word.MatchString(c) {
 			t.Errorf("%q doesn't pass the pipe", c)
+		}
+	}
+}
+
+func TestVersionsInEitherForm(t *testing.T) {
+	for in, want := range map[string]string{"v3.3.0": "3.3.0", "3.3.0": "3.3.0", "v3.4.0-rc.2": "3.4.0-rc.2", "vv3.3.0": "v3.3.0", "": ""} {
+		if got := Bare(in); got != want {
+			t.Errorf("Bare(%q) = %q, want %q", in, got, want)
+		}
+	}
+	for _, tc := range []struct {
+		a, b string
+		same bool
+	}{
+		{"3.3.1", "3.3.1", true},
+		{"v3.3.1", "3.3.1", true},
+		{"3.3.1", "v3.3.1", true},
+		{"v3.3.1", "v3.3.1", true},
+		{"v3.3.1", "3.3.0", false},
+		{"3.3.1", "3.3.1-rc.1", false},
+		{"", "", false},
+		{"", "v", false},
+	} {
+		if got := SameVersion(tc.a, tc.b); got != tc.same {
+			t.Errorf("SameVersion(%q, %q) = %v", tc.a, tc.b, got)
 		}
 	}
 }

@@ -119,13 +119,15 @@ func TestWholePathUpAndDown(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := makeApp(t, apps, testID, "3.3.0")
-	in := &Installer{App: app, Dir: filepath.Join(root, "update"), Running: "3.3.0",
+	// A release build's own version is its tag's, v3.3.0; the feed and the
+	// app say 3.3.0. Up as a tag names the version, down as the feed does.
+	in := &Installer{App: app, Dir: filepath.Join(root, "update"), Running: "v3.3.0",
 		Trust: testTrust(fs), Fetch: fs.fetcher(), Sys: Mac{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	drained := false
 	quiesce := func(context.Context) (func(), error) { drained = true; return func() {}, nil }
 	ctx := context.Background()
 
-	if err := in.Install(ctx, "3.3.1", quiesce); err != nil {
+	if err := in.Install(ctx, "v3.3.1", quiesce); err != nil {
 		t.Fatal(err)
 	}
 	if v := versionOf(t, app); v != "3.3.1" || !drained {
@@ -146,7 +148,7 @@ func TestWholePathUpAndDown(t *testing.T) {
 	}
 
 	// Down, to a server that went back.
-	in.Running = "3.3.1"
+	in.Running = "v3.3.1"
 	if err := in.Install(ctx, "3.3.0", quiesce); err != nil {
 		t.Fatal(err)
 	}

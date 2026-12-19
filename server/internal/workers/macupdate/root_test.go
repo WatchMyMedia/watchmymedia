@@ -52,7 +52,7 @@ func TestRootTriesAgainOnlyWhenTheRecordLets(t *testing.T) {
 		go func() { done <- r.Run(ctx) }()
 
 		// What the daemon's pipe lets through is checked again.
-		for _, v := range []string{"3.2.9", "3.3.0", "latest", "3.3.1 now"} {
+		for _, v := range []string{"3.2.9", "v3.2.9", "3.3.0", "v3.3.0", "vv3.3.1", "latest", "3.3.1 now"} {
 			r.Want(v)
 			synctest.Wait()
 		}
@@ -60,12 +60,12 @@ func TestRootTriesAgainOnlyWhenTheRecordLets(t *testing.T) {
 			t.Fatalf("the feed was read %d times for versions it won't install", n)
 		}
 
-		r.Want("3.3.1")
+		r.Want("v3.3.1") // as a release's tag names it: told bare
 		synctest.Wait()
 		if n := feeds(); n != 1 || !strings.HasPrefix(last(), "3.3.1 failed signature 2000-01-01T01:00:00Z") {
 			t.Fatalf("first try: %d reads, told %s", n, last())
 		}
-		// Asked again, it tries no sooner.
+		// Asked again, in the other form, it tries no sooner.
 		r.Want("3.3.1")
 		synctest.Wait()
 		time.Sleep(59 * time.Minute)
