@@ -33,9 +33,8 @@ enum WorkerStart: String, CaseIterable, Sendable {
 
     /// The first name of whoever is logged in, as the Starts menu names them.
     static var person: String {
-        let full = NSFullUserName()
-        let given = PersonNameComponentsFormatter().personNameComponents(from: full)?.givenName
-        return [given, full, NSUserName()].compactMap { $0 }.first { !$0.isEmpty } ?? "you"
+        let name = givenName(NSFullUserName())
+        return name.isEmpty ? NSUserName() : name
     }
 }
 
@@ -199,9 +198,17 @@ struct SocketClaims: ServiceClaims {
     }
 }
 
-/// A user's name for the words, such as "Sam Rivera".
-func userName(_ uid: uid_t) -> String {
-    guard let entry = getpwuid(uid) else { return "Another user" }
+/// The first name in a full name, such as "Robin" in "Robin Park"; the
+/// name itself when it has none.
+func givenName(_ full: String) -> String {
+    let given = PersonNameComponentsFormatter().personNameComponents(from: full)?.givenName
+    return given.flatMap { $0.isEmpty ? nil : $0 } ?? full
+}
+
+/// A user's name for the words, such as "Sam Rivera"; nil for a user this
+/// Mac doesn't know.
+func userName(_ uid: uid_t) -> String? {
+    guard let entry = getpwuid(uid) else { return nil }
     let full = String(cString: entry.pointee.pw_gecos)
     return full.isEmpty ? String(cString: entry.pointee.pw_name) : full
 }

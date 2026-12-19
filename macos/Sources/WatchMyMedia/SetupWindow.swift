@@ -54,13 +54,11 @@ struct SetupWindow: View {
             RolePage(helps: Bindable(setup).helps, found: model.browser.servers.first?.name)
         case .chooseServer:
             if let left = setup.leftOffline {
-                FaultCard(fault: .leftOffline, server: left.server, code: nil) { fix in
-                    if fix == .openServer, let url = left.url { NSWorkspace.shared.open(url) }
-                }
-                .padding(.bottom, 12)
+                FaultCard(fault: .leftOffline, server: left.server, code: nil) { _ in }
+                    .padding(.bottom, 12)
             }
             ChooseServerPage(servers: model.browser.servers, selected: Bindable(setup).selected,
-                             other: { setup.join($0) })
+                             typing: Bindable(setup).enteringAddress, other: { setup.join($0) })
         case .asking:
             Heading(icon: true, title: "Asking \(worker.serverName)",
                     lead: "This Mac asks to help. In a moment it shows a code for an admin to approve.")
@@ -164,6 +162,12 @@ struct SetupWindow: View {
             Task { await model.worker.retest() }
         case .openServer:
             if let url = model.worker.status?.serverURL { NSWorkspace.shared.open(url) }
+        case .newMachine:
+            Task { await model.worker.joinAsNewMachine() }
+        case .enterAddress:
+            setup.enterAddress()
+        case .continueOnProcessor:
+            setup.continuedOnProcessor = true
         }
     }
 }
@@ -287,8 +291,8 @@ private struct RoleTile: View {
 private struct ChooseServerPage: View {
     let servers: [FoundServer]
     @Binding var selected: FoundServer.ID?
+    @Binding var typing: Bool
     let other: (ChosenServer) -> Void
-    @State private var typing = false
     @State private var address = ""
 
     var body: some View {
@@ -433,6 +437,18 @@ private struct ReadyPage: View {
 struct FaultCard: View {
     enum Fix: Equatable {
         case openPrivacy, lookAgain, tryAgain, chooseAnother, askAgain, retest, openServer
+        case newMachine, enterAddress, continueOnProcessor
+    }
+
+    /// "21:40", "21:40 tomorrow", or the day and time.
+    static func time(_ date: Date, now: Date) -> String {
+        let clock = date.formatted(date: .omitted, time: .shortened)
+        let calendar = Calendar.current
+        if calendar.isDate(date, inSameDayAs: now) { return clock }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(date, inSameDayAs: tomorrow) {
+            return "\(clock) tomorrow"
+        }
+        return date.formatted(date: .abbreviated, time: .shortened)
     }
 
     let fault: SetupFault
@@ -476,7 +492,7 @@ struct FaultCard: View {
         var fix: Fix
     }
 
-    static func words(_ fault: SetupFault, server: String, code: String?) -> Words {
+    static func words(_ fault: SetupFault, server: String, code: String?, now: Date = Date()) -> Words {
         switch fault {
         case .localNetwork:
             return Words(title: "WatchMyMedia can't look on your network",
@@ -490,10 +506,12 @@ struct FaultCard: View {
             return Words(title: "\(server) only lets in machines on its own network",
                 text: "This Mac reaches it from outside, such as through a VPN. Join the network the server is on, then try again.",
                 warning: false, fixes: [Labelled(label: "Try Again", fix: .tryAgain)])
-        case .turnedAway:
-            return Words(title: "An admin turned this Mac away",
-                text: "\(server) won't send it plays. If that was a mistake, ask again and have an admin approve the new code.",
-                warning: true, fixes: [Labelled(label: "Ask Again", fix: .askAgain), Labelled(label: "Choose Another Server", fix: .chooseAnother)])
+        case .turnedAway(let after):
+            let when = after.map { "This Mac can ask again after \(Self.time($0, now: now)); it won't ask by itself." }
+                ?? "This Mac won't ask again by itself."
+            return Words(title: "\(server) turned this Mac away",
+                text: "An admin chose Turn Away. \(when)",
+                warning: true, fixes: [Labelled(label: "Choose Another Server", fix: .chooseAnother)])
         case .expired:
             let ran = code.map { "Code \($0) ran out" } ?? "The code ran out"
             return Words(title: "Nobody approved this Mac in time",
@@ -503,30 +521,37 @@ struct FaultCard: View {
             return Words(title: "\(server) needs an update first",
                 text: "It's on \(theirs) and this Mac on \(mine). Update \(server), and this Mac joins by itself.",
                 warning: true, fixes: [Labelled(label: "Open \(server)", fix: .openServer)])
-        case .busy:
-            return Words(title: "\(server) has five machines waiting already",
-                text: "It lets five ask at once. Approve or turn one away on the server, then ask again.",
-                warning: true, fixes: [Labelled(label: "Ask Again", fix: .askAgain)])
-        case .noGPU:
-            return Words(title: "Waiting for an admin to allow its processor",
-                text: "\(server) can't use this Mac's graphics card, so it would convert on the processor, which is slower. An admin allows that on this Mac's page on \(server), and then it joins by itself. If the graphics card should work, test again; the log says why it failed.",
-                warning: true, fixes: [Labelled(label: "Open \(server)", fix: .openServer), Labelled(label: "Test Again", fix: .retest)])
+        case .busy(let retry):
+            let when = retry.map { RelativeDateTimeFormatter.full.localizedString(for: max($0, now), relativeTo: now) } ?? "in a moment"
+            return Words(title: "Five machines are already waiting at \(server)",
+                text: "An admin has to approve or turn some away first. This Mac asks again by itself \(when).",
+                warning: true, fixes: [Labelled(label: "Choose Another Server", fix: .chooseAnother)])
+        case .noGPU(let plays, let canContinue):
+            // The Windows board's card, worded for a Mac.
+            let count = plays > 0 ? ": up to \(plays == 1 ? "1 play" : "\(plays) plays") at once" : ""
+            let text = canContinue
+                ? "macOS didn't let it use the encoder, so this Mac converts with its processor\(count). Update macOS, then test again."
+                : "macOS didn't let it use the encoder, so this Mac would convert with its processor\(count), once an admin allows that on \(server)'s Transcoding page. Update macOS, then test again."
+            var fixes = [Labelled(label: "Test Again", fix: .retest)]
+            if canContinue { fixes.append(Labelled(label: "Continue with the Processor", fix: .continueOnProcessor)) }
+            return Words(title: "This Mac couldn't use its video encoder", text: text, warning: true, fixes: fixes)
         case .removed:
             return Words(title: "\(server) removed this Mac",
-                text: "An admin removed it, and its key no longer works. Ask again to have it approved.",
+                text: "An admin removed it on the server's page, so it no longer converts there. To help again, ask to join; an admin approves it once more.",
                 warning: true, fixes: [Labelled(label: "Ask Again", fix: .askAgain), Labelled(label: "Choose Another Server", fix: .chooseAnother)])
-        case .serverChanged:
+        case .serverChanged(let host):
             return Words(title: "\(server) doesn't know this Mac any more",
-                text: "It may have been set up again, or another machine answers at its address. Ask again to have an admin approve this Mac.",
-                warning: true, fixes: [Labelled(label: "Ask Again", fix: .askAgain), Labelled(label: "Choose Another Server", fix: .chooseAnother)])
-        case .duplicate:
-            return Words(title: "Another machine is using this Mac's key",
-                text: "\(server) sees this Mac joined from another address too, such as a copy of this Mac's disk. Remove the other one on \(server)'s Transcoding page, then try again.",
-                warning: false, fixes: [Labelled(label: "Open \(server)", fix: .openServer), Labelled(label: "Try Again", fix: .tryAgain)])
-        case .proxied:
-            return Words(title: "\(server) answered through a proxy",
-                text: "This Mac reached it through a proxy on the server's own machine, which can't pass plays along. Choose the server again by its own address on your network, under Other Server.",
-                warning: false, fixes: [Labelled(label: "Choose Another Server", fix: .chooseAnother)])
+                text: "Something at \(host ?? "its address") answers as \(server), but not with the key this Mac trusts. If \(server) was reinstalled or restored from a backup, ask to join it again. If not, leave this Mac as it is.",
+                warning: true, fixes: [Labelled(label: "Ask Again", fix: .askAgain)])
+        case .duplicate(let from):
+            return Words(title: "This Mac's approval is in use on another machine",
+                text: "\(server) also sees it from \(from ?? "another address"), and lets in only one. That's usually a Mac restored from this one's backup. Join this Mac as a new machine, then remove the copy on the server's page.",
+                warning: true, fixes: [Labelled(label: "Join as a New Machine", fix: .newMachine)])
+        case .proxied(let example):
+            let address = example.map { ", such as \($0)" } ?? ""
+            return Words(title: "\(server) is reached through a proxy",
+                text: "From there it can't tell that this Mac is on its network, so it lets no machine ask that way. Choose the server by its own address\(address).",
+                warning: false, fixes: [Labelled(label: "Enter an Address…", fix: .enterAddress), Labelled(label: "Choose Another Server", fix: .chooseAnother)])
         case .cantUpdate(let version):
             // Not on a board yet.
             return Words(title: "\(server) is on \(version)",
@@ -538,9 +563,10 @@ struct FaultCard: View {
                 text: "Its key no longer works there. Ask again to have an admin approve it.",
                 warning: true, fixes: [Labelled(label: "Ask Again", fix: .askAgain), Labelled(label: "Choose Another Server", fix: .chooseAnother)])
         case .leftOffline:
-            return Words(title: "\(server) wasn't told this Mac left",
-                text: "This Mac forgot its key, but \(server) didn't answer. Remove this Mac on \(server)'s Transcoding page, so it no longer lists it.",
-                warning: true, fixes: [Labelled(label: "Open \(server)", fix: .openServer)])
+            // No button: the server that didn't answer wouldn't open either.
+            return Words(title: "Left \(server)",
+                text: "\(server) didn't answer, so it still lists this Mac. Remove it on the server's Transcoding page when it's back.",
+                warning: true, fixes: [])
         }
     }
 }
@@ -556,4 +582,13 @@ private struct WindowReader: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {}
+}
+
+extension RelativeDateTimeFormatter {
+    /// "in 2 minutes".
+    static let full: RelativeDateTimeFormatter = {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .full
+        return formatter
+    }()
 }

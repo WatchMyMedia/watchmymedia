@@ -27,7 +27,10 @@ struct FakeStatus: Encodable {
     var paused = false
     var name = "Robin's Mac mini"
     var encoder: String? = "h264_videotoolbox"
-    var gpu: String?
+    var gpu: String? = "Apple M4"
+    var retryAt: String?
+    var duplicateFrom: String?
+    var keepAwake: Bool?
     var error: String?
     var update: Update?
 }

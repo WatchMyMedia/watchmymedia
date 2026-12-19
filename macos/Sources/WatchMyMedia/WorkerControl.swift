@@ -40,9 +40,19 @@ struct WorkerControl: Sendable {
         try await send(post("api/control/settings", settings))
     }
 
-    /// Turns the request away and asks again, for a new code.
-    func askAgain() async throws {
-        try await sendIgnoringReply(post("api/control/ask-again", Empty()))
+    /// Turns the request away and asks again, for a new code. As a new
+    /// machine, it first makes a new key and machine id, for one whose
+    /// approval another machine uses too.
+    func askAgain(newMachine: Bool = false) async throws {
+        if newMachine {
+            try await sendIgnoringReply(post("api/control/ask-again", NewMachine()))
+        } else {
+            try await sendIgnoringReply(post("api/control/ask-again", Empty()))
+        }
+    }
+
+    private struct NewMachine: Encodable {
+        var newMachine = true
     }
 
     /// Follows another server, by its id from the network or an address

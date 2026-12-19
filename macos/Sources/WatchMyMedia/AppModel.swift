@@ -253,10 +253,9 @@ final class AppModel {
     func leaveServer() {
         let server = worker.serverName
         guard confirm(.leave(server: server)) else { return }
-        let url = worker.status?.serverURL ?? worker.chosen?.address.flatMap(WorkerStatus.url(for:))
         Task {
             let told = await worker.leave()
-            setup.leftOffline = told ? nil : LeftOffline(server: server, url: url)
+            setup.leftOffline = told ? nil : LeftOffline(server: server)
             setup.chooseServer()
             showSetup()
         }
@@ -313,20 +312,32 @@ final class AppModel {
         if starts == .beforeLogin, !serviceNeedsApproval { startsFailed = nil }
         guard role == .worker else { return }
         await worker.runAsService(items.service == .enabled)
-        if items.service == .enabled, let problem = worker.serviceProblem {
-            startsFailed = Self.words(problem)
-        }
     }
 
-    /// Why the service can't run this user's worker. Not on a board yet.
-    nonisolated static func words(_ problem: WorkerController.ServiceProblem) -> String {
+    /// A line under Starts, with no button.
+    struct StartsNote: Equatable {
+        var title: String
+        var detail: String
+    }
+
+    /// Why the service doesn't run this user's worker, under Starts.
+    var serviceNote: StartsNote? {
+        worker.serviceProblem.map { Self.note($0, person: WorkerStart.person) }
+    }
+
+    nonisolated static func note(_ problem: WorkerController.ServiceProblem, person: String) -> StartsNote {
         switch problem {
         case .notAdmin:
-            return "Only an administrator of this Mac can have it run before anyone logs in."
-        case .taken(let name):
-            return "\(name) already has it run before anyone logs in on this Mac, for their account."
+            return StartsNote(title: "Only an administrator of this Mac can run it before anyone logs in",
+                detail: "\(person) isn't one, so it keeps converting while \(person) is logged in. Log in as an administrator to choose it.")
+        case .taken(let owner):
+            let name = owner.map(givenName)
+            return StartsNote(title: "\(name ?? "Another user") already runs it before anyone logs in",
+                detail: "One person on this Mac can. It keeps converting for \(name.map { "\($0)'s" } ?? "their") choice of server.")
         case .notRunning:
-            return "The background service didn't start, so it runs while you're logged in."
+            // Not on a board yet.
+            return StartsNote(title: "The background service didn't start",
+                detail: "So it keeps converting while \(person) is logged in.")
         }
     }
 
@@ -357,10 +368,8 @@ final class AppModel {
         }
         if new.runsAsService, worker.serviceProblem == .notAdmin {
             // Nobody may claim it, so it isn't left running for nothing.
-            let problem = startsFailed
             await removeService()
             readStarts()
-            startsFailed = problem
         }
         if serviceNeedsApproval { items.openLoginItems() }
     }

@@ -221,13 +221,17 @@ final class StartsTests: XCTestCase {
             XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), content, name)
             XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int, 0o600, name)
         }
-        await eventually(10, "the settings the app's program had") {
-            service.requests.contains(#"POST /api/control/settings {"maxPlays":3,"name":"Studio"}"#)
+        await eventually(10, "the settings the app's program had, and Keep awake, which the service holds itself") {
+            service.requests.contains(#"POST /api/control/settings {"keepAwake":true,"maxPlays":3,"name":"Studio"}"#)
         }
         XCTAssertEqual(harness.keys.key, "wmo_machine", "kept until the service proves it")
 
         service.update { $0.state = "joined"; $0.server = FakeStatus.Server() }
         await eventually(10, "the Keychain's copy to go") { harness.keys.key == nil }
+        app.worker.keepAwake = false
+        await eventually(10, "Keep awake for the service") {
+            service.requests.contains(#"POST /api/control/settings {"keepAwake":false}"#)
+        }
         XCTAssertTrue(app.worker.hasKey)
         XCTAssertTrue(FileManager.default.fileExists(atPath: keyFile.path))
 
@@ -355,7 +359,7 @@ final class StartsTests: XCTestCase {
         await eventually(10, "joined") { app.worker.status?.state == .joined }
         app.leaveServer()
         await eventually(10, "the next server's page") { app.setup.step == .chooseServer }
-        XCTAssertEqual(app.setup.leftOffline, LeftOffline(server: "Robin's server", url: URL(string: "http://192.0.2.10:27587")))
+        XCTAssertEqual(app.setup.leftOffline, LeftOffline(server: "Robin's server"))
         app.setup.join(robin)
         XCTAssertNil(app.setup.leftOffline)
         await withCheckedContinuation { done in app.worker.stop { done.resume() } }
@@ -369,6 +373,24 @@ final class StartsTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int, 0o600)
         XCTAssertThrowsError(try WorkerKeyHandoff.write("wmo_other", to: folder), "it never writes over a key")
         XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "wmo_machine")
+    }
+
+    /// The service's program on its processor, as before anyone logged in:
+    /// with someone logged in, it tests again, once.
+    func testTheServiceTestsAgainOnceSomeoneLogsIn() async throws {
+        var processor = joined(name: "Studio")
+        processor.gpu = nil
+        let service = try await fake(processor)
+        items.set(.beforeLogin)
+        harness.defaults.set(true, forKey: "workerRunsAsService")
+        try harness.runService(service)
+        let app = try model()
+        app.worker.choose(robin)
+        await eventually(10, "the retest") { service.requests.contains("POST /api/control/retest {}") }
+        service.update { $0.state = "joined"; $0.gpu = nil }
+        await eventually(10, "the next status") { app.worker.status?.state == .joined }
+        XCTAssertEqual(service.requests.filter { $0.hasPrefix("POST /api/control/retest") }.count, 1)
+        await withCheckedContinuation { done in app.worker.stop { done.resume() } }
     }
 
     /// Only an administrator may claim the service: it's removed again, and
@@ -386,7 +408,8 @@ final class StartsTests: XCTestCase {
         XCTAssertEqual(harness.claims.requests, [.claim])
         XCTAssertFalse(app.worker.runsAsService)
         XCTAssertEqual(app.starts, .atLogin)
-        XCTAssertEqual(app.startsFailed, "Only an administrator of this Mac can have it run before anyone logs in.")
+        XCTAssertEqual(app.serviceNote?.title, "Only an administrator of this Mac can run it before anyone logs in")
+        XCTAssertNil(app.startsFailed)
         XCTAssertEqual(app.worker.status?.state, .joined)
         await withCheckedContinuation { done in app.worker.stop { done.resume() } }
     }
@@ -403,8 +426,8 @@ final class StartsTests: XCTestCase {
         app.worker.choose(robin)
         await app.refreshStarts()
         XCTAssertEqual(app.starts, .atLogin, "their service isn't this user's choice")
-        XCTAssertEqual(app.worker.serviceProblem, .taken("Another user"))
-        XCTAssertEqual(app.startsFailed, "Another user already has it run before anyone logs in on this Mac, for their account.")
+        XCTAssertEqual(app.worker.serviceProblem, .taken(nil))
+        XCTAssertEqual(app.serviceNote?.title, "Another user already runs it before anyone logs in")
         XCTAssertEqual(harness.claims.requests, [], "nothing to ask: it's theirs")
         XCTAssertFalse(app.worker.runsAsService)
 

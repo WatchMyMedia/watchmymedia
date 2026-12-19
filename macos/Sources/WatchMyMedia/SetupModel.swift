@@ -43,24 +43,30 @@ enum SetupFault: Equatable {
     case noAnswer
     /// The Mac reaches the server from outside its network.
     case notLocal
-    /// An admin turned the request away.
-    case turnedAway
+    /// An admin turned the request away; it may ask again after `after`,
+    /// and never asks by itself.
+    case turnedAway(after: Date?)
     /// Nobody approved it within ten minutes.
     case expired
     /// The server runs an older release than this Mac.
     case serverBehind(server: String, mac: String)
-    /// Five machines already wait to be approved.
-    case busy
-    /// It would convert on its processor, until an admin allows that.
-    case noGPU
+    /// Five machines already wait to be approved; it asks again by itself
+    /// at `retry`.
+    case busy(retry: Date?)
+    /// It couldn't use its video encoder, so it converts with its
+    /// processor, `plays` at once: at once where the server allows it
+    /// (`canContinue`), else once an admin does.
+    case noGPU(plays: Int, canContinue: Bool)
     /// The server removed this Mac.
     case removed
-    /// The server no longer knows this Mac.
-    case serverChanged
-    /// Another machine joined with this Mac's key.
-    case duplicate
-    /// The server was reached through a proxy on its own machine.
-    case proxied
+    /// The server no longer knows this Mac: something at `host` answers as
+    /// it, with another key.
+    case serverChanged(host: String?)
+    /// Another machine, at `from`, joined with this Mac's approval.
+    case duplicate(from: String?)
+    /// The server was reached through a proxy on its own machine; it has
+    /// its own address, such as `example`, where one was found.
+    case proxied(example: String?)
     /// The server this Mac left wasn't told.
     case leftOffline
     /// The server runs a newer release that this Mac can't get by itself.
@@ -73,7 +79,21 @@ enum SetupFault: Equatable {
 /// A server this Mac left without telling it, for setup to say so.
 struct LeftOffline: Equatable {
     var server: String
-    var url: URL?
+}
+
+extension SetupFault {
+    /// What the menu's first line and the top of Settings say after it
+    /// joined, with the fix as a button in Settings.
+    static func afterJoining(_ status: WorkerStatus?) -> SetupFault? {
+        guard let status else { return nil }
+        switch status.error {
+        case .serverChanged: return .serverChanged(host: status.serverURL?.host)
+        case .duplicate: return .duplicate(from: status.duplicateFrom)
+        default: break
+        }
+        guard status.state == .removed else { return nil }
+        return status.error == nil ? .removed : .refused
+    }
 }
 
 /// Where setup is, apart from what the program says.
@@ -88,6 +108,10 @@ struct SetupContext: Equatable {
     var now = Date()
     /// Where this Mac is with its server's newer release.
     var update: UpdateProgress?
+    /// Continue with the Processor was chosen, where the server allows it.
+    var continuedOnProcessor = false
+    /// The chosen server's own addresses on the network, for a proxied one.
+    var found: [FoundServer] = []
 
     /// The page for the program's status. Every state and fault the
     /// program reports lands on one page.
@@ -114,10 +138,14 @@ struct SetupContext: Equatable {
             if let expires = status.expiresAt, expires <= now { return .fault(.expired) }
             return .approve(code: code)
         case .turnedAway:
-            return .fault(.turnedAway)
+            return .fault(.turnedAway(after: status.retryAt))
         case .testing:
             return .testing
         case .joined, .paused:
+            // The server allows it on the processor: it says so once.
+            if WorkerController.onProcessor(status), !continuedOnProcessor {
+                return .fault(.noGPU(plays: status.measuredPlays, canContinue: true))
+            }
             return .ready
         case .needsUpdate:
             return versionPage(status)
@@ -133,16 +161,26 @@ struct SetupContext: Equatable {
         switch fault {
         case .notLocal: return .fault(.notLocal)
         case .noAnswer: return .fault(.noAnswer)
-        case .busy: return .fault(.busy)
+        case .busy: return .fault(.busy(retry: status.retryAt))
         case .version: return versionPage(status)
-        case .noGPU: return .fault(.noGPU)
+        case .noGPU: return .fault(.noGPU(plays: status.measuredPlays, canContinue: false))
         case .expired: return .fault(.expired)
-        case .serverChanged: return .fault(.serverChanged)
-        case .duplicate: return .fault(.duplicate)
-        case .proxied: return .fault(.proxied)
+        case .serverChanged: return .fault(.serverChanged(host: status.serverURL?.host))
+        case .duplicate: return .fault(.duplicate(from: status.duplicateFrom))
+        case .proxied: return .fault(.proxied(example: ownAddress(of: status.server)))
         // Said after Leave, on the page that chooses the next server.
         case .leftOffline, .unknown: return nil
         }
+    }
+
+    /// The server's address on the network, as found there, other than the
+    /// one this Mac reached it at.
+    private func ownAddress(of server: WorkerStatus.Server?) -> String? {
+        guard let id = server?.id else { return nil }
+        let reached = server.flatMap { WorkerStatus.url(for: $0.address)?.host }
+        // With its port, to type under Other Server.
+        return found.first { $0.serverID == id && $0.address.host != reached }
+            .flatMap { found in found.address.host.map { "\($0):\(found.address.port ?? 27587)" } }
     }
 
     /// A server behind this Mac waits to be updated; one ahead of it has
@@ -191,8 +229,20 @@ final class SetupModel {
         self.browser = browser
     }
 
+    /// Continue with the Processor, where the server allows it.
+    var continuedOnProcessor = false
+    /// Enter an Address…: the Other Server sheet is open.
+    var enteringAddress = false
+
     var page: SetupPage {
-        SetupContext(step: step, localNetworkDenied: browser.denied, update: update()).page(for: worker.status)
+        SetupContext(step: step, localNetworkDenied: browser.denied, update: update(),
+                     continuedOnProcessor: continuedOnProcessor, found: browser.servers).page(for: worker.status)
+    }
+
+    /// Enter an Address…, for a server reached through a proxy.
+    func enterAddress() {
+        chooseServer()
+        enteringAddress = true
     }
 
     /// The first launch: asks what this Mac does, picking Help when a
@@ -220,6 +270,7 @@ final class SetupModel {
 
     func join(_ server: ChosenServer) {
         leftOffline = nil
+        continuedOnProcessor = false
         step = .joining
         worker.choose(server)
     }

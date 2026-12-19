@@ -136,7 +136,8 @@ stays root's: the app claims it over `claim.sock` there for the user running the
 who must be an administrator of the Mac, and the program then runs as that user in
 `data/`, with its key file, `control.json` and its log, `data/worker.log`. `owner`
 names that user. Release, which the app sends on Leave, Use as a Server and a change
-of Starts, removes both. `launchctl print system/media.watchmy.WatchMyMedia.worker`
+of Starts, removes both. There the program keeps the Mac awake itself, so the app sends
+it Keep awake as a setting (`keepAwake`) and holds no assertion of its own. `launchctl print system/media.watchmy.WatchMyMedia.worker`
 shows whether launchd runs it.
 
 ### Windows app

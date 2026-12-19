@@ -6,11 +6,12 @@ import XCTest
 /// Setup's pages for every state and fault the program reports.
 final class SetupTests: XCTestCase {
     private func status(_ state: WorkerStatus.State, error: WorkerStatus.Fault? = nil, code: String? = nil,
-                        expires: Date? = nil, server: String = "3.3.0", update: String? = nil) -> WorkerStatus {
+                        expires: Date? = nil, server: String = "3.3.0", update: String? = nil,
+                        gpu: String? = "Apple M4") -> WorkerStatus {
         WorkerStatus(rev: 1, state: state,
             server: WorkerStatus.Server(id: "srv", name: "Robin's server", address: "http://192.0.2.10:27587", version: server),
             code: code, expiresAt: expires, plays: 0, maxPlays: 0, measuredPlays: 7, paused: state == .paused,
-            name: "Robin's Mac mini", encoder: "h264_videotoolbox", gpu: nil, error: error,
+            name: "Robin's Mac mini", encoder: "h264_videotoolbox", gpu: gpu, error: error,
             update: update.map { WorkerStatus.Update(version: $0) })
     }
 
@@ -21,7 +22,7 @@ final class SetupTests: XCTestCase {
             .finding: .asking,
             .asking: .asking,
             .waiting: .approve(code: "4F7K"),
-            .turnedAway: .fault(.turnedAway),
+            .turnedAway: .fault(.turnedAway(after: nil)),
             .testing: .testing,
             .joined: .ready,
             .paused: .ready,
@@ -41,14 +42,14 @@ final class SetupTests: XCTestCase {
         let expected: [WorkerStatus.Fault: SetupPage] = [
             .notLocal: .fault(.notLocal),
             .noAnswer: .fault(.noAnswer),
-            .busy: .fault(.busy),
+            .busy: .fault(.busy(retry: nil)),
             .version: .fault(.serverBehind(server: "3.2.3", mac: "3.3.0")),
-            .noGPU: .fault(.noGPU),
+            .noGPU: .fault(.noGPU(plays: 7, canContinue: false)),
             // Nobody approved it in time: Ask Again gets a new code.
             .expired: .fault(.expired),
-            .serverChanged: .fault(.serverChanged),
-            .duplicate: .fault(.duplicate),
-            .proxied: .fault(.proxied),
+            .serverChanged: .fault(.serverChanged(host: "192.0.2.10")),
+            .duplicate: .fault(.duplicate(from: nil)),
+            .proxied: .fault(.proxied(example: nil)),
             // Said after Leave, on the page that chooses the next server.
             .leftOffline: .asking,
             // A fault from a newer program than this app falls back to the state.
@@ -79,9 +80,44 @@ final class SetupTests: XCTestCase {
     /// Only a removal the program explains as such says an admin did it.
     func testAnUnexplainedRemovalDoesntBlameAnAdmin() {
         XCTAssertEqual(joining.page(for: status(.removed)), .fault(.removed))
-        XCTAssertEqual(joining.page(for: status(.removed, error: .serverChanged)), .fault(.serverChanged))
+        XCTAssertEqual(joining.page(for: status(.removed, error: .serverChanged)), .fault(.serverChanged(host: "192.0.2.10")))
         XCTAssertEqual(joining.page(for: status(.removed, error: .unknown)), .fault(.refused))
         XCTAssertFalse(FaultCard.words(.refused, server: "Robin's server", code: nil).text.contains("admin removed"))
+    }
+
+    /// Joined on its processor where the server allows it: the card says
+    /// so once, and Continue with the Processor goes on to Ready.
+    func testOnTheProcessorItSaysSoOnce() {
+        XCTAssertEqual(joining.page(for: status(.joined, gpu: nil)), .fault(.noGPU(plays: 7, canContinue: true)))
+        var context = joining
+        context.continuedOnProcessor = true
+        XCTAssertEqual(context.page(for: status(.joined, gpu: nil)), .ready)
+        XCTAssertEqual(joining.page(for: status(.testing, gpu: nil)), .testing)
+        XCTAssertEqual(joining.page(for: status(.joined, error: .noGPU, gpu: nil)), .fault(.noGPU(plays: 7, canContinue: false)),
+                       "until an admin allows it")
+    }
+
+    /// A proxied server's own address, as found on the network by its id.
+    func testAProxiedServersOwnAddress() throws {
+        var context = joining
+        context.found = [try XCTUnwrap(ServerBrowser.server(name: "Robin's Server", host: .ipv4(IPv4Address("192.0.2.10")!), port: 27587, txt: ["id": "srv"]))]
+        var proxied = status(.asking, error: .proxied)
+        proxied.server?.address = "https://media.example.com"
+        XCTAssertEqual(context.page(for: proxied), .fault(.proxied(example: "192.0.2.10:27587")))
+        XCTAssertEqual(context.page(for: status(.asking, error: .proxied)), .fault(.proxied(example: nil)),
+                       "not the address it was reached at")
+    }
+
+    /// The faults after joining, which Settings shows with their fix.
+    func testFaultsAfterJoining() {
+        XCTAssertEqual(SetupFault.afterJoining(status(.removed)), .removed)
+        XCTAssertEqual(SetupFault.afterJoining(status(.removed, error: .serverChanged)), .serverChanged(host: "192.0.2.10"))
+        var duplicate = status(.unreachable, error: .duplicate)
+        duplicate.duplicateFrom = "192.0.2.40"
+        XCTAssertEqual(SetupFault.afterJoining(duplicate), .duplicate(from: "192.0.2.40"))
+        XCTAssertEqual(SetupFault.afterJoining(status(.removed, error: .unknown)), .refused)
+        XCTAssertNil(SetupFault.afterJoining(status(.joined)))
+        XCTAssertNil(SetupFault.afterJoining(nil))
     }
 
     func testBeforeTheProgramAnswers() {
@@ -136,9 +172,10 @@ final class SetupTests: XCTestCase {
     }
 
     func testEveryFaultIsWordedWithAFix() {
-        let faults: [SetupFault] = [.localNetwork, .noAnswer, .notLocal, .turnedAway, .expired,
-                                    .serverBehind(server: "3.2.3", mac: "3.3.0"), .busy, .noGPU, .removed,
-                                    .serverChanged, .duplicate, .proxied, .leftOffline,
+        let faults: [SetupFault] = [.localNetwork, .noAnswer, .notLocal, .turnedAway(after: nil), .expired,
+                                    .serverBehind(server: "3.2.3", mac: "3.3.0"), .busy(retry: nil),
+                                    .noGPU(plays: 2, canContinue: true), .noGPU(plays: 0, canContinue: false), .removed,
+                                    .serverChanged(host: nil), .duplicate(from: nil), .proxied(example: nil),
                                     .cantUpdate(version: "3.4.0"), .refused]
         for fault in faults {
             let words = FaultCard.words(fault, server: "Robin's server", code: "4F7K")
@@ -147,13 +184,69 @@ final class SetupTests: XCTestCase {
         }
         XCTAssertEqual(FaultCard.words(.expired, server: "Robin's server", code: "4F7K").text,
             "Code 4F7K ran out after 10 minutes. Ask again for a new one, and approve it on Robin's server.")
-        XCTAssertEqual(FaultCard.words(.noGPU, server: "Robin's server", code: nil).fixes.map(\.fix), [.openServer, .retest],
-                       "the server holds it until an admin allows the processor")
-        XCTAssertEqual(FaultCard.words(.serverChanged, server: "Robin's server", code: nil).fixes.first?.fix, .askAgain)
-        XCTAssertEqual(FaultCard.words(.proxied, server: "Robin's server", code: nil).fixes.map(\.fix), [.chooseAnother])
-        XCTAssertEqual(FaultCard.words(.leftOffline, server: "Robin's server", code: nil).text,
-            "This Mac forgot its key, but Robin's server didn't answer. Remove this Mac on Robin's server's Transcoding page, so it no longer lists it.")
         XCTAssertEqual(FaultCard.words(.localNetwork, server: "Robin's server", code: nil).fixes.first?.fix, .openPrivacy)
+    }
+
+    /// The refusals and faults as their board words them, with its buttons.
+    func testTheFaultBoardsWords() throws {
+        func words(_ fault: SetupFault, now: Date = Date()) -> FaultCard.Words {
+            FaultCard.words(fault, server: "Robin's server", code: nil, now: now)
+        }
+        let now = try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 18, hour: 21, minute: 5)))
+        let tomorrow = try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 19, hour: 21, minute: 40)))
+
+        let away = words(.turnedAway(after: tomorrow), now: now)
+        XCTAssertEqual(away.title, "Robin's server turned this Mac away")
+        XCTAssertEqual(away.text, "An admin chose Turn Away. This Mac can ask again after \(tomorrow.formatted(date: .omitted, time: .shortened)) tomorrow; it won't ask by itself.")
+        XCTAssertEqual(away.fixes.map(\.label), ["Choose Another Server"])
+
+        let busy = words(.busy(retry: now.addingTimeInterval(120)), now: now)
+        XCTAssertEqual(busy.title, "Five machines are already waiting at Robin's server")
+        XCTAssertEqual(busy.text, "An admin has to approve or turn some away first. This Mac asks again by itself in 2 minutes.")
+        XCTAssertEqual(busy.fixes.map(\.label), ["Choose Another Server"])
+
+        let proxied = words(.proxied(example: "192.0.2.10:27587"))
+        XCTAssertEqual(proxied.title, "Robin's server is reached through a proxy")
+        XCTAssertEqual(proxied.text, "From there it can't tell that this Mac is on its network, so it lets no machine ask that way. Choose the server by its own address, such as 192.0.2.10:27587.")
+        XCTAssertEqual(proxied.fixes.map(\.fix), [.enterAddress, .chooseAnother])
+        XCTAssertEqual(proxied.fixes.first?.label, "Enter an Address…")
+
+        let removed = words(.removed)
+        XCTAssertEqual(removed.text, "An admin removed it on the server's page, so it no longer converts there. To help again, ask to join; an admin approves it once more.")
+        XCTAssertEqual(removed.fixes.map(\.fix), [.askAgain, .chooseAnother])
+
+        let changed = words(.serverChanged(host: "192.0.2.10"))
+        XCTAssertEqual(changed.title, "Robin's server doesn't know this Mac any more")
+        XCTAssertEqual(changed.text, "Something at 192.0.2.10 answers as Robin's server, but not with the key this Mac trusts. If Robin's server was reinstalled or restored from a backup, ask to join it again. If not, leave this Mac as it is.")
+        XCTAssertEqual(changed.fixes.map(\.fix), [.askAgain])
+
+        let duplicate = words(.duplicate(from: "192.0.2.40"))
+        XCTAssertEqual(duplicate.title, "This Mac's approval is in use on another machine")
+        XCTAssertEqual(duplicate.text, "Robin's server also sees it from 192.0.2.40, and lets in only one. That's usually a Mac restored from this one's backup. Join this Mac as a new machine, then remove the copy on the server's page.")
+        XCTAssertEqual(duplicate.fixes.map(\.label), ["Join as a New Machine"])
+
+        let left = words(.leftOffline)
+        XCTAssertEqual(left.title, "Left Robin's server")
+        XCTAssertEqual(left.text, "Robin's server didn't answer, so it still lists this Mac. Remove it on the server's Transcoding page when it's back.")
+        XCTAssertTrue(left.fixes.isEmpty, "a server that didn't answer wouldn't open")
+
+        let processor = words(.noGPU(plays: 2, canContinue: true))
+        XCTAssertEqual(processor.title, "This Mac couldn't use its video encoder")
+        XCTAssertTrue(processor.text.contains("converts with its processor: up to 2 plays at once"))
+        XCTAssertEqual(processor.fixes.map(\.label), ["Test Again", "Continue with the Processor"])
+        XCTAssertEqual(words(.noGPU(plays: 2, canContinue: false)).fixes.map(\.label), ["Test Again"],
+                       "only where the server allows it")
+    }
+
+    /// Starts' notes, as the board words them.
+    func testStartsNotes() {
+        XCTAssertEqual(AppModel.note(.notAdmin, person: "Sam"), AppModel.StartsNote(
+            title: "Only an administrator of this Mac can run it before anyone logs in",
+            detail: "Sam isn't one, so it keeps converting while Sam is logged in. Log in as an administrator to choose it."))
+        XCTAssertEqual(AppModel.note(.taken("Robin Park"), person: "Sam"), AppModel.StartsNote(
+            title: "Robin already runs it before anyone logs in",
+            detail: "One person on this Mac can. It keeps converting for Robin's choice of server."))
+        XCTAssertEqual(FaultCard.time(Date(), now: Date()), Date().formatted(date: .omitted, time: .shortened))
     }
 }
 

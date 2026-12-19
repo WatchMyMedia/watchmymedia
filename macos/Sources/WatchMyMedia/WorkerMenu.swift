@@ -32,12 +32,13 @@ struct WorkerSummary: Equatable {
         switch status.error {
         case .noGPU:
             return WorkerSummary(mark: .busy, title: "Waiting for an admin to allow its processor", detail: "On \(server)'s page", action: nil)
+        // The fix is a button in Settings.
         case .serverChanged:
-            return WorkerSummary(mark: .problem, title: "\(server) doesn't know this Mac any more", detail: "Set it up again to help", action: nil)
+            return WorkerSummary(mark: .problem, title: "\(server) doesn't know this Mac any more", detail: "Ask again in Settings", action: nil)
         case .duplicate:
-            return WorkerSummary(mark: .problem, title: "Another machine is using this Mac's key", detail: "Remove it on \(server)'s page", action: nil)
+            return WorkerSummary(mark: .problem, title: "This Mac's approval is in use on another machine", detail: "Join as a new machine in Settings", action: nil)
         case .proxied:
-            return WorkerSummary(mark: .problem, title: "\(server) answered through a proxy", detail: "Choose its own address in Settings", action: nil)
+            return WorkerSummary(mark: .problem, title: "\(server) is reached through a proxy", detail: "Choose its own address in Settings", action: nil)
         default:
             break
         }
@@ -68,9 +69,9 @@ struct WorkerSummary: Equatable {
             let when = lastReached.map { " · last reached \($0.formatted(date: .omitted, time: .shortened))" } ?? ""
             return WorkerSummary(mark: .problem, title: "Can't reach \(server)", detail: "Trying again\(when)", action: .tryNow)
         case .removed where status.error == nil:
-            return WorkerSummary(mark: .problem, title: "\(server) removed this Mac", detail: "Set it up again to help", action: nil)
+            return WorkerSummary(mark: .problem, title: "\(server) removed this Mac", detail: "Ask again in Settings", action: nil)
         case .removed:
-            return WorkerSummary(mark: .problem, title: "\(server) no longer lets this Mac in", detail: "Set it up again to help", action: nil)
+            return WorkerSummary(mark: .problem, title: "\(server) no longer lets this Mac in", detail: "Ask again in Settings", action: nil)
         case .waiting:
             let code = status.code.map { "Code \($0)" } ?? "Waiting"
             return WorkerSummary(mark: .busy, title: "Waiting for an admin to approve it", detail: code, action: nil)
@@ -111,7 +112,7 @@ struct WorkerMenu: View {
         let worker = model.worker
         let summary = WorkerSummary.of(worker.status, server: worker.serverName, running: worker.running,
             update: model.updateProgress, lastReached: worker.lastReached, setUp: worker.chosen != nil)
-        if worker.chosen == nil || worker.status?.state == .removed || worker.status?.state == .turnedAway {
+        if worker.chosen == nil || worker.status?.state == .turnedAway {
             Button("Set Up This Mac…") { model.changeServer() }
         } else {
             Text(summary.title)

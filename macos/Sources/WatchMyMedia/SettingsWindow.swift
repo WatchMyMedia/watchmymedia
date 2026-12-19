@@ -59,13 +59,25 @@ private struct WorkerSettings: View {
                     Image(nsImage: NSApp.applicationIconImage)
                         .resizable()
                         .frame(width: 40, height: 40)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Label { Text(summary.title).fontWeight(.semibold) } icon: { StatusDot(mark: summary.mark) }
-                        Text(summary.detail).font(.callout).foregroundStyle(.secondary)
+                    if let fault = SetupFault.afterJoining(status) {
+                        // What it is, and its fix as buttons.
+                        FaultRow(words: FaultCard.words(fault, server: worker.serverName, code: nil)) { fix in
+                            switch fix {
+                            case .askAgain: Task { await worker.askAgain() }
+                            case .chooseAnother: model.changeServer()
+                            case .newMachine: Task { await worker.joinAsNewMachine() }
+                            default: break
+                            }
+                        }
+                    } else {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label { Text(summary.title).fontWeight(.semibold) } icon: { StatusDot(mark: summary.mark) }
+                            Text(summary.detail).font(.callout).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Open Server…") { if let url = status?.serverURL { NSWorkspace.shared.open(url) } }
+                            .disabled(status?.serverURL == nil)
                     }
-                    Spacer()
-                    Button("Open Server…") { if let url = status?.serverURL { NSWorkspace.shared.open(url) } }
-                        .disabled(status?.serverURL == nil)
                 }
                 if let failed = worker.actionFailed {
                     Text(failed).font(.callout).foregroundStyle(.red)
@@ -116,14 +128,30 @@ private struct WorkerSettings: View {
                     }
                 } label: {
                     Text("Starts")
-                    Text("Before anyone logs in keeps it converting after a restart, with nobody logged in. macOS asks an administrator to allow it once.")
+                    Text("Before anyone logs in keeps it converting after a restart, with nobody logged in.")
                 }
                 if model.serviceNeedsApproval {
                     LabeledContent {
                         Button("Open Login Items…") { model.openLoginItems() }
                     } label: {
                         Text("Waiting to be allowed")
-                        Text("Turn on WatchMyMedia in Login Items, with an administrator's password. Until then it converts while WatchMyMedia is open.")
+                        Text("Allow WatchMyMedia in System Settings › General › Login Items. Until then it converts while \(person) is logged in.")
+                    }
+                }
+                if worker.runsAsService, let status, WorkerController.onProcessor(status) {
+                    LabeledContent {
+                        Button("Test Again") { Task { await worker.retest() } }
+                    } label: {
+                        Text("This Mac couldn't use its video encoder before anyone logged in")
+                        Text(processorLine(status.measuredPlays))
+                    }
+                }
+                if let note = model.serviceNote {
+                    LabeledContent {
+                        EmptyView()
+                    } label: {
+                        Text(note.title)
+                        Text(note.detail)
                     }
                 }
                 if let failed = model.startsFailed {
@@ -152,6 +180,11 @@ private struct WorkerSettings: View {
         .onChange(of: worker.status?.name) { _, new in if !naming, let new { name = new } }
     }
 
+    private func processorLine(_ plays: Int) -> String {
+        let count = plays > 0 ? ", up to \(plays == 1 ? "1 play" : "\(plays) plays") at once" : ""
+        return "So it converts with its processor\(count), and tests again when someone logs in."
+    }
+
     private var serverLine: String {
         let address = worker.status?.server?.address ?? worker.chosen?.address
         let host = address.flatMap(WorkerStatus.url(for:))?.host
@@ -174,6 +207,28 @@ private struct StatusDot: View {
         case .idle: return .secondary
         case .busy: return .yellow
         case .problem: return .red
+        }
+    }
+}
+
+/// A fault after joining, at the top of Settings: what it is, and its fix
+/// as buttons.
+private struct FaultRow: View {
+    let words: FaultCard.Words
+    let act: (FaultCard.Fix) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(words.title).fontWeight(.semibold)
+            Text(words.text)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                ForEach(words.fixes, id: \.label) { fix in
+                    Button(fix.label) { act(fix.fix) }
+                }
+            }
         }
     }
 }

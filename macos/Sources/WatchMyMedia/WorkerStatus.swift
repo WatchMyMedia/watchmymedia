@@ -29,6 +29,15 @@ struct WorkerStatus: Decodable, Equatable, Sendable {
     var error: Fault?
     /// The server's version, when it runs a newer release than this one.
     var update: Update?
+    /// Turned away: when it may ask again. Busy: when it asks again by
+    /// itself.
+    var retryAt: Date?
+    /// With `duplicate`: the other address the server sees this machine's
+    /// approval from.
+    var duplicateFrom: String?
+    /// Keep awake while plugged in, as the program run before anyone logs
+    /// in holds it itself.
+    var keepAwake: Bool?
 
     /// The server it joins or asks. The program leaves out what it
     /// doesn't know yet, such as the id of a server named by its address.
@@ -110,23 +119,34 @@ struct WorkerSettingsChange: Encodable, Equatable, Sendable {
     var paused: Bool?
     var maxPlays: Int?
     var name: String?
+    /// Only for the program run before anyone logs in, which keeps the
+    /// Mac awake itself.
+    var keepAwake: Bool?
 
     /// What `status` says, for a program that takes over from another.
     init(keeping status: WorkerStatus) {
         self.init(paused: status.paused, maxPlays: status.maxPlays, name: status.name)
     }
 
-    init(paused: Bool? = nil, maxPlays: Int? = nil, name: String? = nil) {
+    init(paused: Bool? = nil, maxPlays: Int? = nil, name: String? = nil, keepAwake: Bool? = nil) {
         self.paused = paused
         self.maxPlays = maxPlays
         self.name = name
+        self.keepAwake = keepAwake
+    }
+
+    func with(keepAwake: Bool) -> WorkerSettingsChange {
+        var change = self
+        change.keepAwake = keepAwake
+        return change
     }
 
     /// Only what `status` doesn't say already; nil when that is nothing.
     func differing(from status: WorkerStatus) -> WorkerSettingsChange? {
         let change = WorkerSettingsChange(paused: paused == status.paused ? nil : paused,
                                           maxPlays: maxPlays == status.maxPlays ? nil : maxPlays,
-                                          name: name == status.name ? nil : name)
+                                          name: name == status.name ? nil : name,
+                                          keepAwake: keepAwake == status.keepAwake ? nil : keepAwake)
         return change == WorkerSettingsChange() ? nil : change
     }
 }

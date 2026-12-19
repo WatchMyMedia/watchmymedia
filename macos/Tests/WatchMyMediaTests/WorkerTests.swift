@@ -257,6 +257,29 @@ final class WorkerTests: XCTestCase {
         await withCheckedContinuation { done in worker.stop { done.resume() } }
     }
 
+    /// Its approval in use on another machine: Join as a New Machine has
+    /// the program make a new key and machine id and ask again, and the
+    /// old key goes.
+    func testJoinAsANewMachine() async throws {
+        var duplicate = FakeStatus()
+        duplicate.state = "unreachable"
+        duplicate.error = "duplicate"
+        duplicate.duplicateFrom = "192.0.2.40"
+        duplicate.server = FakeStatus.Server()
+        let server = try await fake(duplicate)
+        try harness.writeProgram(control: server)
+        harness.keys.key = "wmo_machine"
+        let worker = harness.controller()
+        worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: nil))
+        await eventually(10, "the fault") { worker.status?.duplicateFrom == "192.0.2.40" }
+        XCTAssertEqual(SetupFault.afterJoining(worker.status), .duplicate(from: "192.0.2.40"))
+        XCTAssertEqual(harness.keys.key, "wmo_machine")
+        await worker.joinAsNewMachine()
+        XCTAssertNil(harness.keys.key)
+        XCTAssertTrue(server.requests.contains(#"POST /api/control/ask-again {"newMachine":true}"#))
+        await withCheckedContinuation { done in worker.stop { done.resume() } }
+    }
+
     /// Joined, paused or needing an update, with the chosen server's id.
     func testWhatProvesAKey() {
         let robin = ChosenServer(id: "srv-robin", name: "Robin's server", address: nil)

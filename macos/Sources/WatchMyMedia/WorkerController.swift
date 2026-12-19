@@ -61,14 +61,20 @@ final class WorkerController {
     enum ServiceProblem: Equatable {
         /// Only an administrator of this Mac may claim it.
         case notAdmin
-        /// Another user of this Mac claimed it, named here.
-        case taken(String)
+        /// Another user of this Mac claimed it, named here when this Mac
+        /// knows them.
+        case taken(String?)
         /// Its socket never appeared, or it didn't answer.
         case notRunning
     }
 
     var keepAwake: Bool {
-        didSet { defaults.set(keepAwake, forKey: Keys.keepAwake); updateAwake() }
+        didSet {
+            defaults.set(keepAwake, forKey: Keys.keepAwake)
+            updateAwake()
+            // Before anyone logs in, the program keeps the Mac awake itself.
+            if runsAsService, control != nil { change(WorkerSettingsChange(keepAwake: keepAwake)) }
+        }
     }
     var updatesAutomatically: Bool {
         didSet { defaults.set(updatesAutomatically, forKey: Keys.updates) }
@@ -94,6 +100,9 @@ final class WorkerController {
     /// The settings the program had where it ran before, for the one that
     /// takes over.
     @ObservationIgnored private var carried: WorkerSettingsChange?
+    /// The service's program tested again since this app opened, as when
+    /// someone logged in.
+    @ObservationIgnored private var retestedSinceLogin = false
 
     private enum Keys {
         static let chosen = "workerServer"
@@ -289,6 +298,12 @@ final class WorkerController {
             remember(ChosenServer(id: server.id ?? chosen?.id, name: server.name ?? chosen?.name ?? server.address,
                                   address: server.address))
         }
+        if runsAsService, !retestedSinceLogin, [.joined, .paused].contains(new.state), Self.onProcessor(new) {
+            // Before anyone logged in it may not have had the encoder:
+            // with someone logged in, it tests again, once.
+            retestedSinceLogin = true
+            Task { await retest() }
+        }
         if Self.provesKey(new, chosen: chosen) {
             if runsAsService {
                 // The service's program joined with its key: the copy in
@@ -359,6 +374,8 @@ final class WorkerController {
         if service, !(await claimService()) { return }
         let wasRunning = running
         if let status { carried = WorkerSettingsChange(keeping: status) }
+        // The service's program keeps the Mac awake itself.
+        if service { carried = (carried ?? WorkerSettingsChange()).with(keepAwake: keepAwake) }
         await withCheckedContinuation { done in stop { done.resume() } }
         if !service {
             do {
@@ -403,7 +420,7 @@ final class WorkerController {
             case .notAdmin:
                 serviceProblem = .notAdmin
             case .taken:
-                serviceProblem = .taken(userName(service.ownerID() ?? uid_t.max))
+                serviceProblem = .taken(service.ownerID().flatMap(userName))
             case .released, .notOwner, .unknown:
                 serviceProblem = .notRunning
             }
@@ -450,7 +467,15 @@ final class WorkerController {
     /// breaks; and idle on power with Keep awake on, so the server can
     /// reach it. The display may sleep.
     private func updateAwake() {
-        awake.hold(Self.staysAwake(running: running, converting: plays, keepAwake: keepAwake, onPower: PowerSource.onAdapter))
+        // The service's program holds its own.
+        awake.hold(!runsAsService
+            && Self.staysAwake(running: running, converting: plays, keepAwake: keepAwake, onPower: PowerSource.onAdapter))
+    }
+
+    /// Converting with its processor: it tested, and has no graphics card
+    /// to name.
+    nonisolated static func onProcessor(_ status: WorkerStatus) -> Bool {
+        status.encoder != nil && status.gpu == nil
     }
 
     nonisolated static func staysAwake(running: Bool, converting: Int, keepAwake: Bool, onPower: Bool) -> Bool {
@@ -537,6 +562,15 @@ final class WorkerController {
         guard let control else { return }
         if status?.state == .removed, status?.error == .serverChanged { forgetKey() }
         try? await control.askAgain()
+    }
+
+    /// Join as a New Machine, when another machine (a copy of this Mac's
+    /// disk) uses its approval: the program makes a new key and machine id
+    /// and asks again, and the old key goes.
+    func joinAsNewMachine() async {
+        guard let control else { return }
+        forgetKey()
+        try? await control.askAgain(newMachine: true)
     }
 
     /// Leaves the server: it forgets this Mac and revokes its key, and the
