@@ -559,6 +559,38 @@ final class StartsTests: XCTestCase {
         await withCheckedContinuation { done in app.worker.stop { done.resume() } }
     }
 
+    /// The row says where to look, with Try Again first; Try Again tries
+    /// the service at once, not when the wait ends.
+    func testTryAgainBringsTheServiceBackAtOnce() async throws {
+        XCTAssertEqual(AppModel.note(.notRunning, person: "Robin"), AppModel.StartsNote(
+            title: "The background service didn't start",
+            detail: "So it keeps converting while Robin is logged in. Try again, or check that WatchMyMedia is allowed in System Settings › General › Login Items.",
+            fixes: [.tryAgain, .openLoginItems]))
+        XCTAssertEqual([AppModel.StartsNote.Fix.tryAgain, .openLoginItems].map(\.label), ["Try Again", "Open Login Items…"])
+
+        let here = try await fake(finding(name: "Mac"))
+        let service = try await fake(joined(name: "Studio"))
+        items.set(.beforeLogin)
+        harness.defaults.set(true, forKey: "workerRunsAsService")
+        try harness.claims.claim()
+        try WorkerKeyHandoff.write("wmo_machine", to: harness.serviceFolder)
+        harness.serviceGrace = .milliseconds(500)
+        harness.serviceRetry = .seconds(3600)
+        let app = try model(control: here)
+        app.worker.choose(robin)
+        await app.refreshStarts()
+        harness.claims.down = true
+        await eventually(10, "converting here") { !app.worker.runsAsService && app.worker.status?.name == "Mac" }
+        XCTAssertEqual(app.serviceNote?.fixes, [.tryAgain, .openLoginItems])
+
+        harness.claims.down = false
+        harness.claims.program = service
+        await app.act(.tryAgain)
+        await eventually(15, "back to the service") { app.worker.runsAsService && app.worker.answering }
+        XCTAssertNil(app.serviceNote)
+        await withCheckedContinuation { done in app.worker.stop { done.resume() } }
+    }
+
     /// Turned off in Login Items, the service stops; the app notices when
     /// it's next active and converts itself, with the key. The stopped
     /// service can't be asked to forget it, so its key file goes here.

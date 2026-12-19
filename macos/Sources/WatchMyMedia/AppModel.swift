@@ -461,10 +461,30 @@ final class AppModel {
 
     var startsCaption: String { Self.startsCaption(chosen: starts == .beforeLogin) }
 
-    /// A line under Starts, with no button.
+    /// A line under Starts, and its fixes, if any.
     struct StartsNote: Equatable {
         var title: String
         var detail: String
+        var fixes: [Fix] = []
+
+        enum Fix: Equatable {
+            case tryAgain, openLoginItems
+
+            var label: String {
+                switch self {
+                case .tryAgain: return "Try Again"
+                case .openLoginItems: return "Open Login Items…"
+                }
+            }
+        }
+    }
+
+    /// A fix under Starts.
+    func act(_ fix: StartsNote.Fix) async {
+        switch fix {
+        case .tryAgain: await worker.retryService()
+        case .openLoginItems: openLoginItems()
+        }
     }
 
     /// Why the service doesn't run this user's worker, under Starts.
@@ -499,7 +519,8 @@ final class AppModel {
                 detail: "One person on this Mac can. It keeps converting for \(name.map { "\($0)'s" } ?? "their") choice of server.")
         case .notRunning:
             return StartsNote(title: "The background service didn't start",
-                detail: "So it keeps converting while \(person) is logged in.")
+                detail: "So it keeps converting while \(person) is logged in. Try again, or check that WatchMyMedia is allowed in System Settings › General › Login Items.",
+                fixes: [.tryAgain, .openLoginItems])
         }
     }
 

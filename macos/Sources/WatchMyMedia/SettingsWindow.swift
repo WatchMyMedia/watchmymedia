@@ -49,6 +49,10 @@ private struct WorkerSettings: View {
     @FocusState private var naming: Bool
     private let person = WorkerStart.person
 
+    private func startsFix(_ fix: AppModel.StartsNote.Fix) {
+        Task { await model.act(fix) }
+    }
+
     var body: some View {
         let status = worker.status
         let summary = WorkerSummary.inSettings(status, server: worker.serverName, running: worker.running,
@@ -151,7 +155,7 @@ private struct WorkerSettings: View {
                 }
                 if let note = model.beforeLoginNote ?? model.serviceNote {
                     LabeledContent {
-                        EmptyView()
+                        FixButtons(fixes: note.fixes.map { fix in (fix.label, { startsFix(fix) }) })
                     } label: {
                         Text(note.title)
                         Text(note.detail)
@@ -215,12 +219,21 @@ private struct FaultRow: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                // Its fix is the default button, as on setup's card.
-                ForEach(Array(words.fixes.enumerated()), id: \.element.label) { index, fix in
-                    Button(fix.label) { act(fix.fix) }
-                        .keyboardShortcut(index == 0 ? .defaultAction : nil)
-                }
+            FixButtons(fixes: words.fixes.map { fix in (fix.label, { act(fix.fix) }) })
+        }
+    }
+}
+
+/// A card's or a row's fixes: the first is the default button, as on
+/// setup's card.
+private struct FixButtons: View {
+    let fixes: [(label: String, act: () -> Void)]
+
+    var body: some View {
+        HStack {
+            ForEach(fixes.indices, id: \.self) { index in
+                Button(fixes[index].label, action: fixes[index].act)
+                    .keyboardShortcut(index == 0 ? .defaultAction : nil)
             }
         }
     }

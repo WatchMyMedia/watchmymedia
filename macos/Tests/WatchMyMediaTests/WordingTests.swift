@@ -99,10 +99,13 @@ final class WordingTests: XCTestCase {
         XCTAssertTrue(setup.contains("primary: true"), "the fault page's card is the page")
         XCTAssertTrue(setup.contains(".keyboardShortcut(page == .chooseServer ? .defaultAction : nil)"))
         let settings = try source("SettingsWindow.swift")
-        let row = try XCTUnwrap(settings.range(of: "private struct FaultRow: View {"))
-        XCTAssertTrue(settings[row.upperBound...].contains(".keyboardShortcut(index == 0 ? .defaultAction : nil)"),
-                      "Settings' card makes its first fix the default button")
+        let buttons = try XCTUnwrap(settings.range(of: "private struct FixButtons: View {"))
+        XCTAssertTrue(settings[buttons.upperBound...].contains(".keyboardShortcut(index == 0 ? .defaultAction : nil)"),
+                      "Settings' fixes make the first the default button")
         XCTAssertEqual(settings.components(separatedBy: ".defaultAction").count - 1, 1, "and no other in Settings")
+        // The card at the top and the rows under Starts both show theirs so.
+        XCTAssertTrue(settings.contains("FixButtons(fixes: words.fixes.map"))
+        XCTAssertTrue(settings.contains("FixButtons(fixes: note.fixes.map"))
     }
 
     /// A page the program's status brings is announced, and the menu bar

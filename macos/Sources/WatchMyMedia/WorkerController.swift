@@ -374,6 +374,16 @@ final class WorkerController {
         }
     }
 
+    /// Settings' Try Again, when the service didn't start: it's tried now,
+    /// not at the end of the wait, which goes on if it's still down.
+    func retryService() async {
+        guard !runsAsService, serviceProblem == .notRunning else { return }
+        serviceRetry?.cancel()
+        serviceRetry = nil
+        await recheckStarts?()
+        if !runsAsService, serviceProblem == .notRunning { retryServiceLater() }
+    }
+
     /// The service answers: the next time it stops, the app waits a minute
     /// again before trying it.
     private func serviceAnswered() {
