@@ -69,6 +69,9 @@ func workerCommand() error {
 		stop()
 	}()
 
+	if handled, err := workerAsOwner(ctx, cfg, log); handled {
+		return err
+	}
 	if err := os.MkdirAll(cfg.Dir, 0o700); err != nil {
 		return err
 	}
@@ -96,9 +99,10 @@ func workerCommand() error {
 		return detect(ctx)
 	}
 	scan := newAdapterScanner()
+	converting, keepAwake := holdSleep(log)
 	c := workers.NewClient(workers.ClientConfig{Server: cfg.Server, ServerID: cfg.ServerID, Key: cfg.Key, KeyFile: cfg.KeyFile, Name: cfg.Name, Version: version,
 		Install: cfg.Install, System: workers.ThisSystem(ctx), Watch: watchServers, Dir: cfg.Dir, FFmpeg: cfg.FFmpeg,
-		Detect: detect, Retest: retest, Max: cfg.Max, Paths: cfg.Paths, Log: log,
+		Detect: detect, Retest: retest, Max: cfg.Max, Paths: cfg.Paths, Log: log, Converting: converting, KeepAwake: keepAwake,
 		GPUName: func(ctx context.Context, caps playback.Capabilities) string { return workers.GPUName(ctx, caps, scan) }})
 	client.Store(c)
 
