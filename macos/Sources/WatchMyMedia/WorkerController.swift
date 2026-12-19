@@ -323,11 +323,11 @@ final class WorkerController {
                 adoptKey()
             }
         }
-        if new.state == .removed, new.error == nil {
-            // The server revoked its key: to come back it asks again.
-            forgetKey()
-        }
-        if let version = new.update?.version, version != previous?.update?.version {
+        // Removed keeps the Keychain's copy: only a new approval, Ask Again
+        // or Leave replaces it, so a removal the server didn't sign can't
+        // take this Mac's key.
+        if let version = new.update?.version, version != previous?.update?.version, Versions.installable(version) {
+            // Never below the floor: setup says the server needs an update.
             updateAvailable?(version)
         }
         handKeyToService()
@@ -567,11 +567,12 @@ final class WorkerController {
         if let new = try? await control.retest(), new.rev >= (status?.rev ?? 0) { apply(new) }
     }
 
-    /// Turns the request away and asks again, for a new code. A server
-    /// that changed never knew the key: asking it again, the key goes.
+    /// Turns the request away and asks again, for a new code. After a
+    /// removal the person chose to ask again, and the key goes, as the
+    /// program's does.
     func askAgain() async {
         guard let control else { return }
-        if status?.state == .removed, status?.error == .serverChanged { forgetKey() }
+        if status?.state == .removed { forgetKey() }
         try? await control.askAgain()
     }
 

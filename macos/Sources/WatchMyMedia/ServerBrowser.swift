@@ -85,11 +85,22 @@ enum Versions {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
     }
 
-    /// Whether a server on `version` is behind this app, and can't be
-    /// helped until it is updated. One ahead is fine: the app updates
-    /// itself first.
+    /// The oldest release a worker joins or installs: the first with the
+    /// worker program this app runs. The server's floor, in
+    /// server/internal/workers, is the same; a test keeps them equal.
+    static let floor = "3.3.0"
+
+    /// Whether a release is one a worker may install: one of the floor or
+    /// newer. Nil-safe: a version that isn't a release's never is.
+    static func installable(_ version: String) -> Bool {
+        compare(version, floor).map { $0 >= 0 } ?? false
+    }
+
+    /// Whether a server on `version` is behind this app, or below the
+    /// floor, and can't be helped until it is updated. One ahead is fine:
+    /// the app updates itself first.
     static func serverIsBehind(_ version: String, app: String = Versions.app) -> Bool {
-        compare(version, app) == -1
+        compare(version, floor) == -1 || compare(version, app) == -1
     }
 }
 

@@ -291,8 +291,13 @@ final class VersionTests: XCTestCase {
         XCTAssertTrue(Versions.serverIsBehind("3.2.3", app: "3.3.0"))
         XCTAssertFalse(Versions.serverIsBehind("3.3.0", app: "3.3.0"))
         XCTAssertFalse(Versions.serverIsBehind("3.3.1", app: "3.3.0"))
-        // A development build can't tell, and picks anything.
-        XCTAssertFalse(Versions.serverIsBehind("3.2.3", app: "dev"))
+        // A development build can't compare itself, but the floor holds.
+        XCTAssertTrue(Versions.serverIsBehind("3.2.3", app: "dev"))
+        XCTAssertFalse(Versions.serverIsBehind("3.3.0", app: "dev"))
+        XCTAssertTrue(Versions.installable("3.3.0"))
+        XCTAssertFalse(Versions.installable("3.3.0-beta.1"), "below the floor's release")
+        XCTAssertFalse(Versions.installable("3.2.9"))
+        XCTAssertFalse(Versions.installable("dev"))
     }
 
     func testAWorkerInstallsOnlyItsServersRelease() {

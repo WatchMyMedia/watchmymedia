@@ -243,9 +243,9 @@ final class WorkerTests: XCTestCase {
         await withCheckedContinuation { done in worker.stop { done.resume() } }
     }
 
-    /// Only a revoked key is forgotten: a removal with no error, or, from a
-    /// server that changed, once the person asks it again.
-    func testOnlyARevokedKeyIsForgotten() async throws {
+    /// The key is forgotten only when the person asks again after a
+    /// removal, whatever the removal says.
+    func testOnlyAskingAgainForgetsTheKey() async throws {
         var removed = FakeStatus()
         removed.state = "removed"
         removed.error = "server_changed"
@@ -266,7 +266,10 @@ final class WorkerTests: XCTestCase {
         await eventually(10, "the unknown fault") { worker.status?.error == .unknown }
         XCTAssertEqual(harness.keys.key, "wmo_machine", "a reason this app doesn't know revokes nothing")
         server.update { $0.state = "removed"; $0.error = nil }
-        await eventually(10, "revoked") { harness.keys.key == nil }
+        await eventually(10, "removed") { worker.status?.state == .removed && worker.status?.error == nil }
+        XCTAssertEqual(harness.keys.key, "wmo_machine", "a removal alone revokes nothing here")
+        await worker.askAgain()
+        XCTAssertNil(harness.keys.key)
         await withCheckedContinuation { done in worker.stop { done.resume() } }
     }
 
@@ -356,19 +359,55 @@ final class WorkerTests: XCTestCase {
         await withCheckedContinuation { done in worker.stop { done.resume() } }
     }
 
-    func testRemovedForgetsTheKey() async throws {
+    /// Removed, the Keychain's copy stays: a removal is believed only when
+    /// the pinned server signed it, and the app can't tell. Ask Again (or
+    /// Leave, or a new approval) replaces it.
+    func testRemovedKeepsTheKeyUntilAskAgain() async throws {
         var joined = FakeStatus()
         joined.state = "joined"
         joined.server = FakeStatus.Server()
         let server = try await fake(joined)
         try harness.writeProgram(control: server)
-        harness.keys.key = "wmmk_machine"
+        harness.keys.key = "wmo_machine"
         let worker = harness.controller()
         worker.start()
         await eventually(10, "joined") { worker.status?.state == .joined }
         server.update { $0.state = "removed" }
-        await eventually(10, "the key to go") { harness.keys.key == nil }
-        XCTAssertFalse(worker.hasKey)
+        await eventually(10, "removed") { worker.status?.state == .removed }
+        server.update { $0.plays = 0 }
+        await eventually(10, "the next status") { worker.status?.rev == server.current.rev }
+        XCTAssertEqual(harness.keys.key, "wmo_machine")
+        XCTAssertTrue(worker.hasKey)
+        await worker.askAgain()
+        XCTAssertNil(harness.keys.key)
+        XCTAssertTrue(server.requests.contains("POST /api/control/ask-again {}"))
+        await withCheckedContinuation { done in worker.stop { done.resume() } }
+    }
+
+    /// The server's newer release installs only from the floor up: below
+    /// it, the server needs an update first.
+    func testNoUpdateBelowTheFloor() async throws {
+        var joined = FakeStatus()
+        joined.state = "needs_update"
+        joined.server = FakeStatus.Server()
+        joined.server?.version = "3.2.9"
+        joined.update = FakeStatus.Update(version: "3.2.9")
+        let server = try await fake(joined)
+        try harness.writeProgram(control: server)
+        let worker = harness.controller()
+        var offered: [String] = []
+        worker.updateAvailable = { offered.append($0) }
+        worker.start()
+        await eventually(10, "the status") { worker.status?.update?.version == "3.2.9" }
+        server.update { $0.update = FakeStatus.Update(version: "not-a-release") }
+        await eventually(10, "the next") { worker.status?.update?.version == "not-a-release" }
+        server.update { $0.update = FakeStatus.Update(version: "3.3.1"); $0.server?.version = "3.3.1" }
+        await eventually(10, "a release from the floor up") { offered == ["3.3.1"] }
+        XCTAssertEqual(SetupContext(step: .joining, appVersion: "3.3.0").page(for: {
+            var below = worker.status!
+            below.server?.version = "3.2.9"
+            return below
+        }()), .fault(.serverBehind(server: "3.2.9", mac: "3.3.0")))
         await withCheckedContinuation { done in worker.stop { done.resume() } }
     }
 
