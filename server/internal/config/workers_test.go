@@ -111,6 +111,8 @@ func TestLoadWorker(t *testing.T) {
 	for name, env := range map[string][2]string{
 		"a key that isn't one":  {"WATCHMYMEDIA_WORKER_SERVER", "5f0c2a9e,http://192.168.1.10:27587,short"},
 		"a key and more":        {"WATCHMYMEDIA_WORKER_SERVER", "5f0c2a9e,http://192.168.1.10:27587," + serverKey + ",x"},
+		"an empty key":          {"WATCHMYMEDIA_WORKER_SERVER", "5f0c2a9e,http://192.168.1.10:27587,"},
+		"a padded key":          {"WATCHMYMEDIA_WORKER_SERVER", "5f0c2a9e,http://192.168.1.10:27587," + serverKey + "="},
 		"a server with a path":  {"WATCHMYMEDIA_WORKER_SERVER", "http://192.168.1.10:27587/api"},
 		"an ID with no address": {"WATCHMYMEDIA_WORKER_SERVER", "5f0c2a9e-3b7d-4e61-9a8f-2c4d6e8f0a1b,"},
 		"an ID with a space":    {"WATCHMYMEDIA_WORKER_SERVER", "5d41 402a,http://192.168.1.10:27587"},

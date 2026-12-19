@@ -241,7 +241,12 @@ func ParseWorkerServer(v string) (id, address, key string) {
 	case 2:
 		id, address = parts[0], parts[1]
 	default:
+		// A third field is the key, and nothing else: an empty one, or one
+		// with more after it, is kept whole for check to refuse.
 		id, address, key = parts[0], parts[1], strings.Join(parts[2:], ",")
+		if key == "" {
+			key = ","
+		}
 	}
 	return id, strings.TrimRight(address, "/"), key
 }

@@ -179,6 +179,21 @@ func TestControlAddress(t *testing.T) {
 	if got := <-held; got.Rev <= st.Rev || got.Name != "Cellar" {
 		t.Errorf("held until: %+v", got)
 	}
+	// On Windows the token every user may read, in control.json, reads the
+	// status and is refused choosing a server.
+	if twoControlFiles {
+		b, err := os.ReadFile(filepath.Join(dir, ControlFile)) //nolint:gosec // G304: the test's own file
+		var user ControlInfo
+		if err != nil || json.Unmarshal(b, &user) != nil || user.Token == "" || user.Token == info.Token {
+			t.Fatalf("the users' control.json: %s %v", b, err)
+		}
+		if code, _ := call(http.MethodGet, "/status", user.Token, ""); code != http.StatusOK {
+			t.Errorf("the status with the users' token: %d", code)
+		}
+		if code, _ := call(http.MethodPost, "/server", user.Token, `{"address":"http://192.0.2.17:27587"}`); code != http.StatusForbidden {
+			t.Errorf("choosing a server with the users' token: %d", code)
+		}
+	}
 
 	refused(http.MethodPost, "/settings", `{"maxPlays":99}`, http.StatusUnprocessableEntity, "invalid")
 	refused(http.MethodPost, "/settings", `{"name":"requests"}`, http.StatusUnprocessableEntity, "invalid")
