@@ -132,6 +132,14 @@ final class FakeControlServer: @unchecked Sendable {
     }
     private var redirectOnQueue: String?
 
+    /// The grant the server's page gave for this program's request: only
+    /// it redeems, as the program redeems only its own request's.
+    var grant: ApprovalGrant? {
+        get { queue.sync { grantOnQueue } }
+        set { queue.sync { grantOnQueue = newValue } }
+    }
+    private var grantOnQueue: ApprovalGrant?
+
     /// Names another machine on the server has: a rename to one is
     /// refused, as the program refuses it (409 name_taken).
     var takenNames: Set<String> {
@@ -251,6 +259,14 @@ final class FakeControlServer: @unchecked Sendable {
                 if let awake = change["keepAwake"] as? Bool { status.keepAwake = awake ? true : nil }
                 // False, or left out when on.
                 if let auto = change["autoUpdate"] as? Bool { status.autoUpdate = auto ? nil : false }
+            }
+        case ("POST", "/api/control/redeem"):
+            // Its own request's grant joins it; another's is not_mine.
+            if let body = try? JSONSerialization.jsonObject(with: request.body) as? [String: String],
+               body["request"] == grantOnQueue?.request, body["grant"] == grantOnQueue?.grant {
+                changed(connection) { $0.state = "testing"; $0.code = nil }
+            } else {
+                reply(connection, 409, Data(#"{"error":"not_mine"}"#.utf8))
             }
         case ("POST", "/api/control/server"), ("POST", "/api/control/ask-again"):
             reply(connection, 200, statusBody())

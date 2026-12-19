@@ -398,12 +398,20 @@ final class SetupModel {
         guard case .approve(let code) = page, let base = worker.status?.serverURL,
               let url = Self.approvalURL(server: base, code: code) else { return }
         approval?.cancel()
-        let sheet = ApprovalSheet(window: window) { [weak self] _ in
-            // Approved or not, the status says what comes next.
+        let sheet = ApprovalSheet(window: window) { [weak self] result in
             self?.approval = nil
+            self?.approvalEnded(result)
         }
         approval = sheet
         sheet.open(url)
+    }
+
+    /// The sheet's end: with a grant, the program redeems it at once.
+    /// Approved or not, the status says what comes next; an address that
+    /// isn't one of the page's does nothing.
+    func approvalEnded(_ result: ApprovalSheet.Result?) {
+        guard case .approved(let grant?) = result else { return }
+        Task { await worker.redeem(grant) }
     }
 
     /// `<server>/settings/transcoding/approve?code=XXXX`, the web's page.
@@ -432,26 +440,48 @@ final class SetupModel {
     }
 }
 
+/// What the approval page hands the app for its program's request: the
+/// request's id and a one-time grant the program redeems for its key.
+struct ApprovalGrant: Encodable, Equatable, Sendable {
+    var request: String
+    var grant: String
+
+    /// A request id is 16 lowercase hex characters; a grant, 32 random
+    /// bytes in unpadded base64url, 43 characters.
+    private static let requestID = #/^[0-9a-f]{16}$/#
+    private static let grantText = #/^[A-Za-z0-9_-]{43}$/#
+
+    init?(request: String, grant: String) {
+        guard request.wholeMatch(of: Self.requestID) != nil, grant.wholeMatch(of: Self.grantText) != nil else { return nil }
+        self.request = request
+        self.grant = grant
+    }
+}
+
 /// The server's approval page in an ephemeral ASWebAuthenticationSession:
 /// the admin signs in for this approval alone, so no admin stays signed in
 /// on this Mac, and macOS asks nothing first. The app never holds the
-/// sign-in. The page ends it at `watchmymedia-worker://approved`, or
-/// `watchmymedia-worker://closed` for Not Now, which leaves the request
+/// sign-in. The page ends it at
+/// `watchmymedia-worker://approved?request=<id>&grant=<grant>`, at
+/// `watchmymedia-worker://approved` from a server that gives no grant, or
+/// at `watchmymedia-worker://closed` for Not Now, which leaves the request
 /// waiting.
 @MainActor
 final class ApprovalSheet: NSObject, ASWebAuthenticationPresentationContextProviding {
     enum Result: Equatable {
-        case approved, closed
+        /// Approved, with the grant for the program when the page gave one.
+        case approved(ApprovalGrant?)
+        case closed
     }
 
     nonisolated static let callbackScheme = "watchmymedia-worker"
 
     private weak var window: NSWindow?
-    private let ended: @MainActor (Result) -> Void
+    private let ended: @MainActor (Result?) -> Void
     private var session: ASWebAuthenticationSession?
     private var cancelled = false
 
-    init(window: NSWindow?, ended: @escaping @MainActor (Result) -> Void) {
+    init(window: NSWindow?, ended: @escaping @MainActor (Result?) -> Void) {
         self.window = window
         self.ended = ended
     }
@@ -460,7 +490,9 @@ final class ApprovalSheet: NSObject, ASWebAuthenticationPresentationContextProvi
         let session = ASWebAuthenticationSession(url: url, callbackURLScheme: Self.callbackScheme) { [weak self] callback, _ in
             MainActor.assumeIsolated {
                 guard let self, !self.cancelled else { return }
-                self.ended(callback.map(Self.result(from:)) ?? .closed)
+                // Cancelled, or an address that isn't the page's: nothing
+                // to act on.
+                self.ended(callback.flatMap(Self.result(from:)))
             }
         }
         session.presentationContextProvider = self
@@ -475,8 +507,25 @@ final class ApprovalSheet: NSObject, ASWebAuthenticationPresentationContextProvi
         session = nil
     }
 
-    nonisolated static func result(from url: URL) -> Result {
-        url.scheme == callbackScheme && url.host?.lowercased() == "approved" ? .approved : .closed
+    /// Only the page's two addresses, exactly: anything else is nil.
+    nonisolated static func result(from url: URL) -> Result? {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false), parts.scheme == callbackScheme,
+              parts.user == nil, parts.password == nil, parts.port == nil, parts.path.isEmpty, parts.fragment == nil
+        else { return nil }
+        let items = parts.queryItems ?? []
+        switch parts.host {
+        case "closed":
+            return items.isEmpty ? .closed : nil
+        case "approved":
+            if items.isEmpty { return .approved(nil) }
+            guard items.count == 2, Set(items.map(\.name)) == ["request", "grant"],
+                  let request = items.first(where: { $0.name == "request" })?.value,
+                  let grant = items.first(where: { $0.name == "grant" })?.value,
+                  let handed = ApprovalGrant(request: request, grant: grant) else { return nil }
+            return .approved(handed)
+        default:
+            return nil
+        }
     }
 
     nonisolated func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {

@@ -706,6 +706,45 @@ final class WorkerTests: XCTestCase {
         await eventually(10, "opened once it quit") { (try? String(contentsOf: opened, encoding: .utf8)) == app.path }
     }
 
+    /// The approval page's grant reaches the program, which joins at once;
+    /// another request's grant is refused and changes nothing; an address
+    /// that isn't the page's sends nothing.
+    func testTheApprovalPagesGrantIsRedeemed() async throws {
+        var waiting = FakeStatus()
+        waiting.state = "waiting"
+        waiting.code = "4F7K"
+        waiting.server = FakeStatus.Server()
+        let server = try await fake(waiting)
+        let mine = try XCTUnwrap(ApprovalGrant(request: "0123456789abcdef", grant: "Q2xhdWRlIHdyb3RlIHRoaXMgZ3JhbnQgZm9yIHRlc3Q"))
+        server.grant = mine
+        let app = try harness.app(role: .worker, control: server, items: FakeItems()) { _ in true }
+        app.setup.step = .joining
+        app.worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: "http://192.0.2.10:27587"))
+        await eventually(10, "waiting") { app.worker.status?.state == .waiting }
+        XCTAssertEqual(app.setup.page, .approve(code: "4F7K"))
+        let redeemed = { server.requests.filter { $0.hasPrefix("POST /api/control/redeem") } }
+
+        app.setup.approvalEnded(ApprovalSheet.result(from: URL(string: "watchmymedia-worker://approved?request=0123456789abcdef&grant=\(mine.grant)")!))
+        app.setup.approvalEnded(ApprovalSheet.result(from: URL(string: "watchmymedia-worker://approved?request=XYZ&grant=\(mine.grant)")!))
+        app.setup.approvalEnded(ApprovalSheet.result(from: URL(string: "watchmymedia-worker://approved")!))
+        app.setup.approvalEnded(ApprovalSheet.result(from: URL(string: "watchmymedia-worker://closed")!))
+        await eventually(10, "joined at once") { app.worker.status?.state == .testing }
+        XCTAssertEqual(redeemed(), [#"POST /api/control/redeem {"grant":"Q2xhdWRlIHdyb3RlIHRoaXMgZ3JhbnQgZm9yIHRlc3Q","request":"0123456789abcdef"}"#])
+
+        // Another request's grant: refused, and the request goes on waiting.
+        server.update { $0.state = "waiting"; $0.code = "4F7K" }
+        await eventually(10, "waiting again") { app.worker.status?.state == .waiting }
+        let other = try XCTUnwrap(ApprovalGrant(request: "fedcba9876543210", grant: mine.grant))
+        app.setup.approvalEnded(.approved(other))
+        await eventually(10, "the second") { redeemed().count == 2 }
+        server.update { $0.measuredPlays += 1 }
+        await eventually(10, "the status after") { app.worker.status?.measuredPlays == server.current.measuredPlays }
+        XCTAssertEqual(app.worker.status?.state, .waiting)
+        XCTAssertNil(app.worker.actionFailed, "nothing said")
+        XCTAssertEqual(app.setup.page, .approve(code: "4F7K"))
+        await withCheckedContinuation { done in app.worker.stop { done.resume() } }
+    }
+
     /// Update automatically is the program's: the switch reads its status
     /// and sets it there.
     func testUpdateAutomaticallyIsTheProgramsSetting() async throws {

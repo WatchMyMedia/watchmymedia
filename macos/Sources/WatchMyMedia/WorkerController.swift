@@ -730,6 +730,14 @@ final class WorkerController {
         try? await control.askAgain()
     }
 
+    /// The grant the approval page ended with. A refusal, such as another
+    /// request's grant, changes nothing: the request goes on waiting, and
+    /// the program still learns of the approval at its next look.
+    func redeem(_ grant: ApprovalGrant) async {
+        guard let control else { return }
+        try? await control.redeem(grant)
+    }
+
     /// Join as a New Machine, when another machine (a copy of this Mac's
     /// disk) uses its approval: the program makes a new key and machine id
     /// and asks again, and the old key goes.

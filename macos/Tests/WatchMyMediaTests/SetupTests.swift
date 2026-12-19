@@ -192,11 +192,36 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(url?.absoluteString, "http://192.0.2.10:27587/settings/transcoding/approve?code=4F7K&from=app")
     }
 
-    func testApprovalPageEndsTheSheet() {
-        XCTAssertEqual(ApprovalSheet.result(from: URL(string: "watchmymedia-worker://approved")!), .approved)
+    /// The page's two addresses, read exactly: the grant with its request,
+    /// approved alone from a server that gives none, and Not Now. Anything
+    /// else does nothing.
+    func testApprovalPageEndsTheSheet() throws {
+        let request = "0123456789abcdef", grant = "Q2xhdWRlIHdyb3RlIHRoaXMgZ3JhbnQgZm9yIHRlc3Q"
+        func result(_ address: String) -> ApprovalSheet.Result? { ApprovalSheet.result(from: URL(string: address)!) }
+        XCTAssertEqual(result("watchmymedia-worker://approved?request=\(request)&grant=\(grant)"),
+                       .approved(try XCTUnwrap(ApprovalGrant(request: request, grant: grant))))
+        XCTAssertEqual(result("watchmymedia-worker://approved?grant=\(grant)&request=\(request)"),
+                       .approved(ApprovalGrant(request: request, grant: grant)), "in either order")
+        XCTAssertEqual(result("watchmymedia-worker://approved"), .approved(nil))
         // Not Now: the request still waits on the server.
-        XCTAssertEqual(ApprovalSheet.result(from: URL(string: "watchmymedia-worker://closed")!), .closed)
-        XCTAssertEqual(ApprovalSheet.result(from: URL(string: "https://approved")!), .closed)
+        XCTAssertEqual(result("watchmymedia-worker://closed"), .closed)
+        for odd in [
+            "https://approved", "watchmymedia-worker://Approved", "watchmymedia-worker://approved/x",
+            "watchmymedia-worker://elsewhere", "watchmymedia-worker://closed?x=1", "watchmymedia-worker://approved#x",
+            "watchmymedia-worker://approved:80", "watchmymedia-worker://someone@approved",
+            "watchmymedia-worker://approved?request=\(request)",
+            "watchmymedia-worker://approved?grant=\(grant)",
+            "watchmymedia-worker://approved?request=\(request)&grant=\(grant)&grant=\(grant)",
+            "watchmymedia-worker://approved?request=\(request)&grant=\(grant)&next=https://example.invalid",
+            "watchmymedia-worker://approved?request=0123456789ABCDEF&grant=\(grant)",
+            "watchmymedia-worker://approved?request=0123456789abcde&grant=\(grant)",
+            "watchmymedia-worker://approved?request=\(request)&grant=\(grant.dropLast())",
+            "watchmymedia-worker://approved?request=\(request)&grant=\(grant)A",
+            "watchmymedia-worker://approved?request=\(request)&grant=\(grant.dropLast())%2B",
+            "watchmymedia-worker://approved?request=\(request)&grant=\(grant.dropLast())=",
+        ] {
+            XCTAssertNil(result(odd), odd)
+        }
     }
 
     /// Two machines announcing the server this Mac follows: the program

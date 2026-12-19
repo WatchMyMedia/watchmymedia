@@ -86,6 +86,13 @@ struct WorkerControl: Sendable {
         try await sendIgnoringReply(post("api/control/server", Follow(id: id, address: address)))
     }
 
+    /// Hands the program the grant the server's approval page gave for its
+    /// request, which it redeems for its key at once rather than at its
+    /// next look. The program refuses a grant for another request.
+    func redeem(_ grant: ApprovalGrant) async throws {
+        try await sendIgnoringReply(post("api/control/redeem", grant))
+    }
+
     /// Tests the video engine again, as Test Again asks.
     func retest() async throws -> WorkerStatus {
         try await send(post("api/control/retest", Empty()))
