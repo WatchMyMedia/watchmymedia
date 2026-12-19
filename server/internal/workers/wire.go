@@ -33,6 +33,7 @@ import (
 //	GET  /api/worker/orders                  held up to pollWait for orders to start or stop runs, or to test again; also how the server knows the worker is there
 //	POST /api/worker/drain                   the worker is stopping: it takes no new runs and finishes those it has
 //	POST /api/worker/leave                   the worker stopped
+//	POST /api/worker/remove                  the worker leaves the server for good: it is removed, and its own key revoked
 //	POST /api/worker/capabilities            what it converts with, tested again
 //	GET  /api/worker/jobs/{id}/source        the run's library file, with Range
 //	POST /api/worker/jobs/{id}/direct        its proof that it has the run's library file itself, or why it reads it through the server
@@ -43,8 +44,8 @@ import (
 //	POST /api/worker/jobs/{id}/log           a line of the run's log on the worker, or the end of its ffmpeg's stderr so far
 //	POST /api/worker/jobs/{id}/done          how the run ended, and the end of ffmpeg's stderr
 //
-// The connection's token authorizes orders, settings, drain, leave and
-// capabilities, each run's own token its job routes, which end with the
+// The connection's token authorizes orders, settings, drain, leave, remove
+// and capabilities, each run's own token its job routes, which end with the
 // run, and a request's secret its answer. Every reply to a request for
 // orders carries what the server keeps for the worker (its settings), so
 // a change on the server's page reaches the machine within one request.
@@ -100,6 +101,9 @@ type joinReply struct {
 	// Settings are what the server keeps for the worker, its name
 	// included: a machine's own key joins as the worker it belongs to.
 	Settings *Settings `json:"settings,omitempty"`
+	// Version is the server's, which the worker updates itself to when it
+	// is newer than its own.
+	Version string `json:"version,omitempty"`
 }
 
 // Settings are what the server keeps for a worker that the machine shows

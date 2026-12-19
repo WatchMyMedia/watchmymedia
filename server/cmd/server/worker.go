@@ -2,50 +2,74 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"syscall"
 
 	"watchmymedia/server/internal/config"
+	"watchmymedia/server/internal/discovery"
 	"watchmymedia/server/internal/ffexec"
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/workers"
 )
 
-// workerCommand runs this machine as a worker: it converts plays for the
-// server WATCHMYMEDIA_WORKER_SERVER names until it is stopped. It needs no
-// library, database or open port: it dials the server.
+// workerCommand runs this machine as a worker: it converts plays for its
+// server until it is stopped. It needs no library, database or open port:
+// it finds the server (WATCHMYMEDIA_WORKER_SERVER, the one it followed
+// last time, or the one announced on the local network), asks to join when
+// it has no key, and dials the server. The app that started it reads its
+// status, and changes it, on the control address in control.json.
 func workerCommand() error {
 	cfg, err := config.LoadWorker()
 	if err != nil {
 		return err
 	}
+	if !slices.Contains(workers.Installs, cfg.Install) {
+		return fmt.Errorf("%sWORKER_INSTALL %q must be one of %s", config.EnvPrefix, cfg.Install, strings.Join(workers.Installs, ", "))
+	}
 	log := newLogger(cfg.Log)
 	// The first SIGTERM or interrupt drains the worker: it takes no new
-	// runs, finishes those it has, and stops. A second stops it at once, as
-	// the first does while it is still detecting its encoders.
+	// runs, finishes those it has, and stops. A second stops it at once.
+	// An app that runs it with a pipe on stdin (WATCHMYMEDIA_EXIT_ON_STDIN_EOF)
+	// drains it the same way by closing the pipe, as when the app quits or
+	// dies.
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	var client atomic.Pointer[workers.Client]
 	signals := make(chan os.Signal, 2)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(signals)
+	stopping := make(chan string, 2)
 	go func() {
-		<-signals
+		for sig := range signals {
+			stopping <- sig.String()
+		}
+	}()
+	if os.Getenv(config.EnvPrefix+"EXIT_ON_STDIN_EOF") == "1" {
+		go func() {
+			_, _ = io.Copy(io.Discard, os.Stdin)
+			stopping <- "stdin closed"
+		}()
+	}
+	go func() {
+		why := <-stopping
 		if c := client.Load(); c != nil {
-			log.Info("worker stopping once its runs are over; stop it again to stop at once")
+			log.Info("worker stopping once its runs are over; stop it again to stop at once", "why", why)
 			c.Drain()
-			<-signals
+			<-stopping
 		}
 		stop()
 	}()
 
+	if err := os.MkdirAll(cfg.Dir, 0o700); err != nil {
+		return err
+	}
 	// The runs' folders, and ffmpeg processes, an earlier run left.
 	if err := os.RemoveAll(filepath.Join(cfg.Dir, "jobs")); err != nil {
 		return err
@@ -58,32 +82,49 @@ func workerCommand() error {
 		return fmt.Errorf("create %s: %w", procs, err)
 	}
 
-	// Health checks are answered while the worker detects its encoders.
-	if cfg.Health != "" {
-		workers.ServeHealth(ctx, cfg.Health, func() bool { c := client.Load(); return c != nil && c.Joined() }, log)
-	}
-	log.Info("worker detecting what it converts with", "ffmpeg", cfg.FFmpeg, "hwaccel", cfg.HWAccel)
 	cache := filepath.Join(cfg.Dir, "transcoder.json")
-	caps := playback.DetectMachine(ctx, cfg.FFmpeg, cfg.HWAccel, cfg.HWDevice, cache, log)
-	if ctx.Err() != nil {
-		return nil
-	}
-	if !slices.Contains(caps.Encoders, caps.Encoder) {
-		return errors.New("this machine's ffmpeg has no usable H.264 encoder; `watchmymedia probe-transcoder` says why")
-	}
-	// Testing again, as the server's admin asks, starts from nothing.
-	retest := func(ctx context.Context) playback.Capabilities {
-		_ = os.Remove(cache)
+	detect := func(ctx context.Context) playback.Capabilities {
+		log.Info("worker detecting what it converts with", "ffmpeg", cfg.FFmpeg, "hwaccel", cfg.HWAccel)
 		return playback.DetectMachine(ctx, cfg.FFmpeg, cfg.HWAccel, cfg.HWDevice, cache, log)
 	}
-	c := workers.NewClient(workers.ClientConfig{Server: cfg.Server, Key: cfg.Key, Name: cfg.Name, Version: version, Dir: cfg.Dir,
-		FFmpeg: cfg.FFmpeg, Caps: caps, Max: cfg.Max, Paths: cfg.Paths, Retest: retest, Log: log})
+	// Testing again, as the server's admin or the app asks, starts from
+	// nothing.
+	retest := func(ctx context.Context) playback.Capabilities {
+		_ = os.Remove(cache)
+		return detect(ctx)
+	}
+	scan := newAdapterScanner()
+	c := workers.NewClient(workers.ClientConfig{Server: cfg.Server, Key: cfg.Key, KeyFile: cfg.KeyFile, Name: cfg.Name, Version: version,
+		Install: cfg.Install, System: workers.ThisSystem(ctx), Watch: watchServers, Dir: cfg.Dir, FFmpeg: cfg.FFmpeg,
+		Detect: detect, Retest: retest, Max: cfg.Max, Paths: cfg.Paths, Log: log,
+		GPUName: func(ctx context.Context, caps playback.Capabilities) string { return workers.GPUName(ctx, caps, scan) }})
 	client.Store(c)
+
+	// Health checks and the app's requests are answered from the start.
+	if cfg.Health != "" {
+		workers.ServeHealth(ctx, cfg.Health, c.Joined, log)
+	}
+	stopControl, err := workers.ServeControl(ctx, c, cfg.Dir, log)
+	if err != nil {
+		return err
+	}
+	defer stopControl()
 	if err := c.Run(ctx); ctx.Err() == nil {
 		return err
 	}
 	log.Info("worker stopped")
 	return nil
+}
+
+// watchServers follows the servers announced on the local network.
+func watchServers(ctx context.Context, found func([]workers.ServerRef)) error {
+	return discovery.Watch(ctx, func(list []discovery.Found) {
+		refs := make([]workers.ServerRef, len(list))
+		for i, f := range list {
+			refs[i] = workers.ServerRef{ID: f.ID, Name: f.Name, Address: f.Address, Version: f.Version}
+		}
+		found(refs)
+	})
 }
 
 // workerKeyCommand prints a new workers key, for a server and its workers

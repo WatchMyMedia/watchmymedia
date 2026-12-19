@@ -368,3 +368,23 @@ func TestCheckServer(t *testing.T) {
 		}
 	}
 }
+
+// The lines Add a worker shows carry no key: the worker asks to join. The
+// Docker image is the server's version, never latest.
+func TestJoinCommands(t *testing.T) {
+	c, err := JoinCommands("v3.3.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Linux != "curl -fsSL https://downloads.watchmy.media/worker | sudo sh" {
+		t.Errorf("Linux: %s", c.Linux)
+	}
+	if c.Docker != "docker run -d --name watchmymedia-worker --restart unless-stopped --network host -v watchmymedia-worker:/data "+Image+":3.3.0 worker" {
+		t.Errorf("Docker: %s", c.Docker)
+	}
+	for _, v := range []string{"", "3.3.0; rm -rf /", "3.3.0 latest"} {
+		if _, err := JoinCommands(v); err == nil {
+			t.Errorf("version %q was taken", v)
+		}
+	}
+}

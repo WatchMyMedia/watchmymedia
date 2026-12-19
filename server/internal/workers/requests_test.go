@@ -508,3 +508,37 @@ func TestOwnKeysStayListed(t *testing.T) {
 		t.Errorf("a week on: %+v %v", list, err)
 	}
 }
+
+// A worker that leaves for good is taken off the list, and its own key
+// revoked; one on a shared key is taken off the list and may come back.
+func TestWorkerRemovesItself(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	key := p.approved(t, mac)
+	status, reply := p.joinWith(t, joinRequest{Key: key, Name: mac.Name, Version: "test"})
+	if status != http.StatusOK || reply.Version != "test" {
+		t.Fatalf("joining: %d %+v", status, reply)
+	}
+	if status, _ := p.call(t, http.MethodPost, Prefix+"/remove", "", nil); status != http.StatusUnauthorized {
+		t.Errorf("removing with no connection: %d", status)
+	}
+	if status, _ := p.call(t, http.MethodPost, Prefix+"/remove", reply.Token, nil); status != http.StatusNoContent {
+		t.Fatalf("removing itself: %d", status)
+	}
+	if w := p.worker(t, mac.Name); !w.FirstSeen.IsZero() {
+		t.Errorf("still listed: %+v", w)
+	}
+	if status, _ := p.joinWith(t, joinRequest{Key: key, Name: mac.Name, Version: "test"}); status != http.StatusGone {
+		t.Errorf("joining with its key once removed: %d", status)
+	}
+	_, token := p.joinBy(t, testKey, "node-a")
+	if status, _ := p.call(t, http.MethodPost, Prefix+"/remove", token, nil); status != http.StatusNoContent {
+		t.Fatalf("removing a worker on a shared key: %d", status)
+	}
+	if w := p.worker(t, "node-a"); !w.FirstSeen.IsZero() {
+		t.Errorf("still listed: %+v", w)
+	}
+	if status, _ := p.joinBy(t, testKey, "node-a"); status != http.StatusOK {
+		t.Errorf("joining again with the shared key: %d", status)
+	}
+}

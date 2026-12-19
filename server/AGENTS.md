@@ -649,7 +649,36 @@ server whose workers never joined starts no goroutine or timer
 measure what workers cost a request and a play's start, with no key and
 with workers. Revoking a key forgets at once the workers
 joined with it. A worker's first SIGTERM drains it (`Client.Drain`): it
-tells the server, finishes its runs and leaves; a second stops it at once.
+tells the server, finishes its runs and leaves; a second stops it at once,
+and with `WATCHMYMEDIA_EXIT_ON_STDIN_EOF=1` closing its standard input
+drains it as the first does.
+
+A machine with no key asks to join (`internal/workers/requests.go` on the
+server, `joining.go` on the worker; there is one implementation of asking,
+in the worker program, which every install runs). It finds the server
+(`WATCHMYMEDIA_WORKER_SERVER`, the one in `server.json` in its folder, by
+address then by ID through `discovery.Watch`, or the only one announced;
+the Mac and Windows apps choose for theirs), asks with `POST
+/api/worker/ask`, logs its four-character code in one line, and holds `GET
+/api/worker/ask/{id}`. Requests live in memory for ten minutes, five at
+most, from the local network only. Approving makes a key bound to the
+machine's worker by name (`worker_keys.machine`), which the worker writes
+to its key file (mode 0600) and joins with; removing the worker revokes it,
+and a join with it then gets 410, which the worker shows as removed. The
+admin's routes are `getWorkerRequests`, `getWorkerRequestByCode`,
+`approveWorkerRequest` (password away from home) and
+`turnAwayWorkerRequest`; a change to the requests or the list publishes
+`workers.changed` to admins. Settings change on either side: `POST
+/api/worker/settings` from the machine, the admin's page from the server,
+and every orders reply carries them; the server's value wins when both
+change before the machine hears (`worker.told`). The worker program
+answers its app on a loopback control address it writes to `control.json`
+with a token (`ServeControl`): the status, held until its `rev` changes,
+and settings, ask-again, server, leave and retest.
+`internal/workers/testdata/control-status.json` fills every field of the
+status, and the Mac and Windows apps' tests decode it too: change it with
+the type.
+
 Which machine takes a play is the admin's `workers.Placement` (workers
 first, this server first, workers only), read from settings once at start
 and kept in memory; `workers.placement` in the configuration

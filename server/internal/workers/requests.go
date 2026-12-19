@@ -254,8 +254,8 @@ func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	from, now := clientAddr(r), s.now()
-	p := &pending{RequestInfo: RequestInfo{ID: newToken()[:16], Name: name, Install: installKind(req.Install), System: req.System.clean(),
-		Address: from, AskedAt: now, ExpiresAt: now.Add(askFor)}, secret: newToken(), answered: make(chan struct{}), gone: make(chan struct{})}
+	p := &pending{ID: newToken()[:16], Name: name, Install: installKind(req.Install), System: req.System.clean(),
+		Address: from, AskedAt: now, ExpiresAt: now.Add(askFor), secret: newToken(), answered: make(chan struct{}), gone: make(chan struct{})}
 	if why, status := s.asks.add(p, now, func() { s.expire(p) }); status != 0 {
 		refuseAsk(w, status, why)
 		return
