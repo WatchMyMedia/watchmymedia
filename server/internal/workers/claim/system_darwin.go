@@ -99,12 +99,19 @@ func start(owner Owner, data string) (Child, error) {
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
 		switch name {
-		case "WATCHMYMEDIA_WORKER_RUN_AS", "WATCHMYMEDIA_WORKER_DIR", "HOME", "USER", "LOGNAME", ChildEnv:
+		case "WATCHMYMEDIA_WORKER_RUN_AS", "WATCHMYMEDIA_WORKER_DIR", "HOME", "USER", "LOGNAME", ChildEnv, PipeEnv:
 			continue
 		}
 		cmd.Env = append(cmd.Env, kv)
 	}
-	cmd.Env = append(cmd.Env, "WATCHMYMEDIA_WORKER_DIR="+data, "HOME="+owner.Home, "USER="+owner.Name, "LOGNAME="+owner.Name, ChildEnv+"=1")
+	pipe, conn, err := socketPair()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = pipe.Close() }()
+	// The pipe is the child's descriptor 3, the first after standard error.
+	cmd.ExtraFiles = []*os.File{pipe}
+	cmd.Env = append(cmd.Env, "WATCHMYMEDIA_WORKER_DIR="+data, "HOME="+owner.Home, "USER="+owner.Name, "LOGNAME="+owner.Name, ChildEnv+"=1", PipeEnv+"=3")
 	cmd.Dir = data
 	groups := make([]uint32, len(owner.Groups))
 	for i, g := range owner.Groups {
@@ -112,9 +119,10 @@ func start(owner Owner, data string) (Child, error) {
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(owner.UID), Gid: uint32(owner.GID), Groups: groups}} //nolint:gosec // G115: a uid and gid
 	if err := cmd.Start(); err != nil {
+		_ = conn.Close()
 		return nil, err
 	}
-	c := &process{cmd: cmd, done: make(chan struct{})}
+	c := &process{cmd: cmd, done: make(chan struct{}), pipe: conn}
 	go func() {
 		_ = cmd.Wait()
 		close(c.done)
@@ -122,11 +130,15 @@ func start(owner Owner, data string) (Child, error) {
 	return c, nil
 }
 
-// process is a worker started as its owner.
+// process is a worker started as its owner, and the service's end of its
+// pipe.
 type process struct {
 	cmd  *exec.Cmd
 	done chan struct{}
+	pipe net.Conn
 }
+
+func (p *process) Pipe() net.Conn { return p.pipe }
 
 func (p *process) Stop()                 { _ = p.cmd.Process.Signal(syscall.SIGTERM) }
 func (p *process) Kill()                 { _ = p.cmd.Process.Kill() }

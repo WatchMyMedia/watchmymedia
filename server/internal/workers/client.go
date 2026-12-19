@@ -160,6 +160,13 @@ type Client struct {
 	chosen        bool
 	wrote         string
 	autoUpdate    bool
+	// updating is how installing version goes, as what installs it last
+	// said (SetUpdateState).
+	updating struct {
+		version string
+		state   UpdateState
+		err     string
+	}
 	approved      bool
 	keyText       string
 	own           ed25519.PrivateKey

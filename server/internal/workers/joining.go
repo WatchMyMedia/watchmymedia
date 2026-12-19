@@ -18,6 +18,7 @@ import (
 	"watchmymedia/server/internal/config"
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/replace"
+	"watchmymedia/server/internal/workers/floor"
 )
 
 // The worker's side of joining: it finds its server (the address it was
@@ -788,6 +789,9 @@ func (c *Client) statusLocked() ControlStatus {
 	// it is written: an app may install it, or offer to.
 	if v, _ := c.updateToLocked(); v != "" {
 		st.Update = &Update{Version: v}
+		if c.updating.version == v {
+			st.Update.State, st.Update.Error = c.updating.state, c.updating.err
+		}
 	}
 	if !c.autoUpdate {
 		off := false
@@ -818,7 +822,7 @@ func (c *Client) statusLocked() ControlStatus {
 	}
 	// A server older than the floor can't take this worker, and the worker
 	// won't move to its version: the server needs updating first.
-	if v := c.server.Version; st.Error == "" && releaseVersion.MatchString(v) && !atFloor(v) {
+	if v := c.server.Version; st.Error == "" && floor.Release(v) && !floor.Reached(v) {
 		st.Error = ErrVersion
 	}
 	if (st.State == TurnedAway || st.Error == ErrBusy) && time.Now().Before(c.retryAt) {

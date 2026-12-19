@@ -18,5 +18,11 @@ func workerAsOwner(context.Context, config.Worker, *slog.Logger) (bool, error) {
 // service keeps.
 func workerLog(config.Worker) io.Writer { return os.Stdout }
 
+// daemonPipe: only a Mac's launch daemon installs updates for its worker
+// over a pipe; elsewhere what installs them reads update.json.
+func daemonPipe(*slog.Logger) (want func(string), run func(func(version, state, code string))) {
+	return nil, nil
+}
+
 // holdSleep: the apps and services elsewhere keep their machines awake.
 func holdSleep(*slog.Logger) (converting, keepAwake func(bool)) { return nil, nil }

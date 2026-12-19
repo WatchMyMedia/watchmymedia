@@ -55,6 +55,21 @@ func workerLog(cfg config.Worker) io.Writer {
 	return claim.OpenLog(cfg.Dir, func(f *os.File) { _ = unix.Dup2(int(f.Fd()), int(os.Stderr.Fd())) })
 }
 
+// daemonPipe, for a worker the launch daemon started, is its pipe to the
+// daemon: want tells it the version to install, and run, until the pipe
+// closes, hands on how installing goes. Both are nil for a worker an app
+// started, which reads update.json instead.
+func daemonPipe(log *slog.Logger) (want func(version string), run func(state func(version, state, code string))) {
+	pipe, err := claim.ChildPipe()
+	if err != nil {
+		log.Warn("worker has no pipe to its launch daemon: it can't ask for updates", "err", err)
+	}
+	if pipe == nil {
+		return nil, nil
+	}
+	return pipe.Want, pipe.Run
+}
+
 // holdSleep, for a worker the launch daemon started, holds off the Mac's
 // sleep: while it converts, on battery too, and with keep awake on while
 // it is idle on power (decisions the app makes when someone is logged in;

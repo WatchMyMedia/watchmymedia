@@ -14,10 +14,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"watchmymedia/server/internal/config"
+	"watchmymedia/server/internal/workers/floor"
 )
 
 // The worker's identity, kept in its folder: its machine ID (machineFile),
@@ -319,40 +319,10 @@ func (c *Client) noteVersionLocked(v string) {
 	}
 }
 
-// releaseVersion is a version a release has: what updateFile may name.
-var releaseVersion = regexp.MustCompile(`^\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?$`)
-
-// UpdateFloor is the oldest version a worker moves to: the first release
-// whose workers join by approval. One before it has no worker program to
-// run, so a Mac or Windows app that installed it would be left with a
-// service that never starts again. A server below it, or anything at its
-// address that says so, gets ErrVersion and no update.
-// testdata/worker-floor.txt holds the same, for the apps' tests and the
-// release workflow, which refuses a tag below it.
-const UpdateFloor = "3.3.0"
-
-// atFloor reports whether the release version v is UpdateFloor or later,
-// by its numbers alone: a pre-release of the floor's own version counts,
-// since every one was made with workers joining by approval.
-func atFloor(v string) bool {
-	if !releaseVersion.MatchString(v) {
-		return false
-	}
-	have, floor := versionNumbers(v), versionNumbers(UpdateFloor)
-	return slices.Compare(have, floor) >= 0
-}
-
-// versionNumbers is the major, minor and patch numbers of the release
-// version v.
-func versionNumbers(v string) []int {
-	core, _, _ := strings.Cut(v, "-")
-	var n []int
-	for part := range strings.SplitSeq(core, ".") {
-		i, _ := strconv.Atoi(part)
-		n = append(n, i)
-	}
-	return n
-}
+// UpdateFloor is the oldest version a worker moves to (floor.Version). A
+// server before it, or anything at its address that says so, gets
+// ErrVersion and no update.
+const UpdateFloor = floor.Version
 
 // provedVersionLocked keeps the server's version as a verified hello from
 // the server the worker pinned signed it: the version the worker updates
@@ -368,9 +338,9 @@ func (c *Client) provedVersionLocked(v string) {
 	}
 	if v != c.proven && v != c.cfg.Version {
 		switch {
-		case !releaseVersion.MatchString(v):
+		case !floor.Release(v):
 			c.log.Warn("worker won't update to its server's version: not a release's", "version", v)
-		case !atFloor(v):
+		case !floor.Reached(v):
 			c.log.Warn("worker won't update to its server's version: workers before it don't join by approval; update the server", "version", v, "floor", UpdateFloor)
 		}
 	}
@@ -404,7 +374,7 @@ func (c *Client) updateToLocked() (v string, known bool) {
 	if v == "" {
 		return "", false
 	}
-	if v == c.cfg.Version || !atFloor(v) {
+	if v == c.cfg.Version || !floor.Reached(v) {
 		return "", true
 	}
 	return v, true
@@ -449,6 +419,43 @@ func (c *Client) writeUpdateLocked(v string) {
 	if c.cfg.WantUpdate != nil {
 		c.cfg.WantUpdate(v)
 	}
+}
+
+// updateError is the form of an update's error code.
+var updateError = regexp.MustCompile(`^[a-z][a-z_]{0,31}$`)
+
+// SetUpdateState is how installing version goes, as what installs it says
+// (on a Mac, the launch daemon, over its pipe): the status's update shows
+// it while it names that version. An empty state clears it. A state not in
+// UpdateStates is ignored, and an error code goes with failed alone, and
+// only in its short form.
+func (c *Client) SetUpdateState(version string, state UpdateState, code string) {
+	if state != "" && !slices.Contains(UpdateStates, state) {
+		c.log.Warn("worker ignores an update state it doesn't know", "state", state)
+		return
+	}
+	if state != UpdateFailed || !updateError.MatchString(code) {
+		code = ""
+	}
+	c.stMu.Lock()
+	defer c.stMu.Unlock()
+	if state == "" {
+		version = ""
+	}
+	if c.updating.version == version && c.updating.state == state && c.updating.err == code {
+		return
+	}
+	c.updating.version, c.updating.state, c.updating.err = version, state, code
+	c.bumpLocked()
+}
+
+// WantedUpdate is the version the worker last said to update to, "" for
+// none: what WantUpdate was last told, or what updateFile named as it
+// started.
+func (c *Client) WantedUpdate() string {
+	c.stMu.Lock()
+	defer c.stMu.Unlock()
+	return c.wrote
 }
 
 // loadUpdate is the version updateFile names, "" for none.

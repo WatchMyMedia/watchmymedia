@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"watchmymedia/server/internal/workers/floor"
 )
 
 // updateIn is the version update.json in dir names, "" when there is none.
@@ -81,7 +83,7 @@ func TestUpdateFloor(t *testing.T) {
 			if got := statusUpdate(c); got != tc.want {
 				t.Errorf("the status's update is %q, want %q", got, tc.want)
 			}
-			below := !atFloor(tc.server)
+			below := !floor.Reached(tc.server)
 			if st := c.Status(); (st.Error == ErrVersion) != below || st.Server == nil || st.Server.Version != tc.server {
 				t.Errorf("the status: %+v", st)
 			}
@@ -240,5 +242,46 @@ func TestAutoUpdate(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || again.Status().AutoUpdate != nil {
 		t.Errorf("turned on with the users' token: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// What installs an update (the Mac's launch daemon) says how it goes, and
+// the status's update shows it while it names that version: a state the
+// worker knows, and an error code with failed alone.
+func TestUpdateState(t *testing.T) {
+	t.Parallel()
+	c := NewClient(ClientConfig{Name: "attic", Version: "3.3.0", Install: InstallMacApp, Dir: t.TempDir(), Caps: nvenc})
+	signed(c, "3.3.1")
+	rev := c.Status().Rev
+	c.SetUpdateState("3.3.1", UpdateDownloading, "bad_signature")
+	if u := c.Status().Update; u == nil || u.State != UpdateDownloading || u.Error != "" || c.Status().Rev == rev {
+		t.Errorf("downloading: %+v", u)
+	}
+	c.SetUpdateState("3.3.1", UpdateFailed, "bad_signature")
+	if u := c.Status().Update; u.State != UpdateFailed || u.Error != "bad_signature" {
+		t.Errorf("failed: %+v", u)
+	}
+	for _, bad := range []struct {
+		state UpdateState
+		code  string
+	}{{"rebooting", ""}, {"Failed", ""}} {
+		c.SetUpdateState("3.3.1", bad.state, bad.code)
+		if u := c.Status().Update; u.State != UpdateFailed {
+			t.Errorf("%q taken: %+v", bad.state, u)
+		}
+	}
+	c.SetUpdateState("3.3.1", UpdateFailed, "Not A Code")
+	if u := c.Status().Update; u.State != UpdateFailed || u.Error != "" {
+		t.Errorf("a code not in its short form: %+v", u)
+	}
+	// About another version than the one the status names: not shown.
+	c.SetUpdateState("3.3.2", UpdateInstalling, "")
+	if u := c.Status().Update; u.Version != "3.3.1" || u.State != "" {
+		t.Errorf("another version's state: %+v", u)
+	}
+	c.SetUpdateState("3.3.1", UpdateWaiting, "")
+	c.SetUpdateState("", "", "")
+	if u := c.Status().Update; u.State != "" || u.Error != "" {
+		t.Errorf("cleared: %+v", u)
 	}
 }

@@ -19,6 +19,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"watchmymedia/server/internal/workers/floor"
 )
 
 //go:embed testdata/control-status.json
@@ -34,13 +36,13 @@ var floorFile string
 // Windows apps' tests and the release workflow read, and the program's
 // constant is the same.
 func TestUpdateFloorFile(t *testing.T) {
-	if floorFile != UpdateFloor+"\n" || !releaseVersion.MatchString(UpdateFloor) || strings.Contains(UpdateFloor, "-") {
+	if floorFile != UpdateFloor+"\n" || !floor.Release(UpdateFloor) || strings.Contains(UpdateFloor, "-") {
 		t.Errorf("testdata/worker-floor.txt holds %q, the program %q: one release version, no pre-release, and a newline", floorFile, UpdateFloor)
 	}
 	for v, at := range map[string]bool{"3.3.0": true, "3.3.0-beta.1": true, "3.3.1": true, "3.10.0": true, "4.0.0": true, "10.0.0": true,
 		"3.2.3": false, "3.2.99": false, "2.9.9": false, "3.2.3-rc.1": false, "v3.3.0": false, "3.3": false, "": false} {
-		if atFloor(v) != at {
-			t.Errorf("atFloor(%q) = %v", v, !at)
+		if floor.Reached(v) != at {
+			t.Errorf("floor.Reached(%q) = %v", v, !at)
 		}
 	}
 }

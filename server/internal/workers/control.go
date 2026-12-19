@@ -201,10 +201,38 @@ type ServerRef struct {
 }
 
 // Update is the version the worker's server runs, when it isn't the
-// worker's.
+// worker's, and how installing it goes, where the program hears from what
+// installs it (the Mac's launch daemon).
 type Update struct {
 	Version string `json:"version"`
+	// State is where installing it is, absent before anything has started
+	// or where the program isn't told.
+	State UpdateState `json:"state,omitempty"`
+	// Error is why the last try failed, with State failed: a short code
+	// such as download_failed, bad_signature or install_failed, which an
+	// app words.
+	Error string `json:"error,omitempty"`
 }
+
+// UpdateState is where installing an update is.
+type UpdateState string
+
+// The states an update goes through.
+const (
+	// UpdateWaiting: downloaded and checked, and waiting for the plays the
+	// worker converts to end.
+	UpdateWaiting UpdateState = "waiting"
+	// UpdateDownloading: being downloaded and checked.
+	UpdateDownloading UpdateState = "downloading"
+	// UpdateInstalling: being installed; the worker stops for it.
+	UpdateInstalling UpdateState = "installing"
+	// UpdateFailed: the last try failed (Update.Error), and it is tried
+	// again later.
+	UpdateFailed UpdateState = "failed"
+)
+
+// UpdateStates is every state, in the order an update goes through them.
+var UpdateStates = []UpdateState{UpdateDownloading, UpdateWaiting, UpdateInstalling, UpdateFailed}
 
 // SettingsChange is what POST /api/control/settings and POST
 // /api/worker/settings take: what changes, the rest left as it is.

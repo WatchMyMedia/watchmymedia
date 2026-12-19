@@ -100,11 +100,18 @@ func workerCommand() error {
 	}
 	scan := newAdapterScanner()
 	converting, keepAwake := holdSleep(log)
+	want, updating := daemonPipe(log)
 	c := workers.NewClient(workers.ClientConfig{Server: cfg.Server, ServerID: cfg.ServerID, ServerKey: cfg.ServerKey, Key: cfg.Key, KeyFile: cfg.KeyFile, Name: cfg.Name, Version: version,
 		Install: cfg.Install, System: workers.ThisSystem(ctx), Watch: watchServers, Dir: cfg.Dir, FFmpeg: cfg.FFmpeg,
 		Detect: detect, Retest: retest, Max: cfg.Max, Paths: cfg.Paths, Log: log, Converting: converting, KeepAwake: keepAwake,
-		GPUName: func(ctx context.Context, caps playback.Capabilities) string { return workers.GPUName(ctx, caps, scan) }})
+		WantUpdate: want, GPUName: func(ctx context.Context, caps playback.Capabilities) string { return workers.GPUName(ctx, caps, scan) }})
 	client.Store(c)
+	if want != nil {
+		// What it wanted as it started, then each change, and how
+		// installing goes back.
+		want(c.WantedUpdate())
+		go updating(func(version, state, code string) { c.SetUpdateState(version, workers.UpdateState(state), code) })
+	}
 
 	// Health checks and the app's requests are answered from the start.
 	if cfg.Health != "" {
