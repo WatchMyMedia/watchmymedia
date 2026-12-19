@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"net/netip"
@@ -69,8 +70,10 @@ type Worker struct {
 	Server, ServerID, ServerKey string
 	// Key is the key it joins with: a workers key the server was given
 	// (WATCHMYMEDIA_WORKER_KEY, which wins, and which is taken out of the
-	// environment once read, so no ffmpeg it starts has it), or what
-	// KeyFile holds: the machine's own key; "" asks to join.
+	// environment once read, so no ffmpeg it starts has it), or one read
+	// from a descriptor an app passes (WATCHMYMEDIA_WORKER_KEY_FD, ReadKeyFD;
+	// not with the other), or what KeyFile holds: the machine's own key;
+	// "" asks to join.
 	Key string
 	// KeyFile is where the machine's own key is kept, which the worker
 	// makes when it first asks to join (WATCHMYMEDIA_WORKER_KEY_FILE; key
@@ -162,6 +165,30 @@ func LoadWorker() (Worker, error) {
 	// The key is read once: ffmpeg, and anything else the worker starts,
 	// never has it.
 	_ = os.Unsetenv(EnvPrefix + "WORKER_KEY")
+	if v, ok := os.LookupEnv(EnvPrefix + "WORKER_KEY_FD"); ok {
+		_ = os.Unsetenv(EnvPrefix + "WORKER_KEY_FD")
+		if strings.TrimSpace(w.Key) != "" {
+			return Worker{}, fmt.Errorf("set %sWORKER_KEY or %sWORKER_KEY_FD, not both", EnvPrefix, EnvPrefix)
+		}
+		key, err := ReadKeyFD(v)
+		if err != nil {
+			return Worker{}, fmt.Errorf("%sWORKER_KEY_FD: %w", EnvPrefix, err)
+		}
+		w.Key = key
+	}
+	if v, ok := os.LookupEnv(EnvPrefix + "WORKER_KEY_STDIN"); ok {
+		_ = os.Unsetenv(EnvPrefix + "WORKER_KEY_STDIN")
+		if strings.TrimSpace(v) == "1" {
+			if strings.TrimSpace(w.Key) != "" {
+				return Worker{}, fmt.Errorf("set one of %sWORKER_KEY, %sWORKER_KEY_FD and %sWORKER_KEY_STDIN", EnvPrefix, EnvPrefix, EnvPrefix)
+			}
+			key, err := ReadKeyLine(os.Stdin)
+			if err != nil {
+				return Worker{}, fmt.Errorf("%sWORKER_KEY_STDIN: %w", EnvPrefix, err)
+			}
+			w.Key = key
+		}
+	}
 	w.ServerID, w.Server, w.ServerKey = ParseWorkerServer(os.Getenv(EnvPrefix + "WORKER_SERVER"))
 	w.KeyFile = os.Getenv(EnvPrefix + "WORKER_KEY_FILE")
 	w.RunAs = strings.TrimSpace(os.Getenv(EnvPrefix + "WORKER_RUN_AS"))
@@ -227,6 +254,66 @@ func LoadWorker() (Worker, error) {
 	return w, w.check()
 }
 
+// maxKeyFD is the most ReadKeyFD reads: a key is a few dozen bytes.
+const maxKeyFD = 4 << 10
+
+// ReadKeyFD reads the worker's key from the descriptor v names
+// (WATCHMYMEDIA_WORKER_KEY_FD): an inherited one, 3 or more, or on Windows
+// an inheritable handle's value, read to its end and closed. An app hands
+// the key over this way because a process's environment can be read by
+// others of the same user (`ps eww` on a Mac) even after it unsets it.
+func ReadKeyFD(v string) (string, error) {
+	n, err := strconv.ParseUint(strings.TrimSpace(v), 10, 64)
+	if err != nil || n < 3 {
+		return "", fmt.Errorf("%q is not a descriptor the worker inherited (3 or more)", v)
+	}
+	f := os.NewFile(uintptr(n), "worker key")
+	if f == nil {
+		return "", fmt.Errorf("%q is not an open descriptor", v)
+	}
+	defer func() { _ = f.Close() }()
+	b, err := io.ReadAll(io.LimitReader(f, maxKeyFD+1))
+	switch {
+	case err != nil:
+		return "", fmt.Errorf("reading the key: %w", err)
+	case len(b) > maxKeyFD:
+		return "", fmt.Errorf("more than %d bytes: not a key", maxKeyFD)
+	}
+	key := strings.TrimSpace(string(b))
+	if key == "" {
+		return "", errors.New("it gave no key")
+	}
+	return key, nil
+}
+
+// ReadKeyLine reads the worker's key as the first line of r, its standard
+// input (WATCHMYMEDIA_WORKER_KEY_STDIN=1), for an app that can hand its
+// child no descriptor but the standard three (Foundation's Process). It
+// reads a byte at a time and stops at the line's end, so what follows is
+// left for the worker, which an app may keep open to stop it by closing
+// (WATCHMYMEDIA_EXIT_ON_STDIN_EOF). An empty line is no key: the worker
+// takes its key file's, or asks to join.
+func ReadKeyLine(r io.Reader) (string, error) {
+	var line []byte
+	b := make([]byte, 1)
+	for len(line) <= maxKeyFD {
+		n, err := r.Read(b)
+		if n == 1 {
+			if b[0] == '\n' {
+				return strings.TrimSpace(string(line)), nil
+			}
+			line = append(line, b[0])
+		}
+		if errors.Is(err, io.EOF) {
+			return strings.TrimSpace(string(line)), nil
+		}
+		if err != nil {
+			return "", fmt.Errorf("reading the key: %w", err)
+		}
+	}
+	return "", fmt.Errorf("more than %d bytes: not a key", maxKeyFD)
+}
+
 // ParseWorkerServer reads WATCHMYMEDIA_WORKER_SERVER: the server's address,
 // its ID and address as <id>,<address>, or those and its public key as
 // <id>,<address>,<key>, as the lines a server gives name it.
@@ -241,7 +328,12 @@ func ParseWorkerServer(v string) (id, address, key string) {
 	case 2:
 		id, address = parts[0], parts[1]
 	default:
+		// A third field is the key, and nothing else: an empty one, or one
+		// with more after it, is kept whole for check to refuse.
 		id, address, key = parts[0], parts[1], strings.Join(parts[2:], ",")
+		if key == "" {
+			key = ","
+		}
 	}
 	return id, strings.TrimRight(address, "/"), key
 }
@@ -314,9 +406,13 @@ func (w Worker) check() error {
 	return nil
 }
 
+// ErrWorkerNameDots is a worker's name of dots alone, which a path in a
+// URL reads as the folder it is in or the one above (. and ..).
+var ErrWorkerNameDots = errors.New("a worker's name can't be dots alone")
+
 // CheckWorkerName refuses a name a worker can't go by: empty, longer than
-// MaxWorkerName, with characters that don't print or a slash, "add" or
-// "requests". A worker's page is at .../workers/<name> on the web, beside
+// MaxWorkerName, with characters that don't print or a slash, dots alone
+// (ErrWorkerNameDots), "add" or "requests". A worker's page is at .../workers/<name> on the web, beside
 // the flow that adds one at .../workers/add, and its admin routes at
 // /api/settings/workers/<name>, beside the machines asking to join at
 // /api/settings/workers/requests.
@@ -326,6 +422,9 @@ func CheckWorkerName(name string) error {
 	}
 	if strings.EqualFold(name, "add") || strings.EqualFold(name, "requests") {
 		return fmt.Errorf("a worker can't be named %q", name)
+	}
+	if strings.Trim(name, ".") == "" {
+		return ErrWorkerNameDots
 	}
 	for _, r := range name {
 		if !unicode.IsPrint(r) {

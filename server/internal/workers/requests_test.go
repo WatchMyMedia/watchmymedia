@@ -3,6 +3,7 @@ package workers
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"watchmymedia/server/internal/config"
 	"watchmymedia/server/internal/events"
 	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/playback"
@@ -147,7 +149,7 @@ func TestAskApproveJoin(t *testing.T) {
 	var answered askAnswer
 	var answerStatus int
 	wg.Go(func() { answerStatus, answered = p.answerTo(t, made.ID, made.Secret) })
-	name, err := p.srv.Approve(ctx, made.ID, made.Code)
+	name, err := p.srv.Approve(ctx, made.ID, made.Code, "admin")
 	if err != nil || name != mac.Name {
 		t.Fatalf("approving: %q %v", name, err)
 	}
@@ -161,7 +163,7 @@ func TestAskApproveJoin(t *testing.T) {
 	if status, _ := p.answerTo(t, made.ID, made.Secret); status != http.StatusNotFound {
 		t.Errorf("the key given twice: %d", status)
 	}
-	if _, err := p.srv.Approve(ctx, made.ID, made.Code); !errors.Is(err, ErrNoSuchRequest) {
+	if _, err := p.srv.Approve(ctx, made.ID, made.Code, "admin"); !errors.Is(err, ErrNoSuchRequest) {
 		t.Errorf("approved twice: %v", err)
 	}
 	if len(p.srv.Requests()) != 0 {
@@ -217,6 +219,25 @@ func TestAskRefusals(t *testing.T) {
 	old.Version = "0.9"
 	if status, _, why := p.ask(t, old); status != http.StatusConflict || why.Error != refusedVersion || why.ServerVersion != "test" {
 		t.Errorf("another version: %d %+v", status, why)
+	}
+	// A release build is stamped with its tag: the same version either way.
+	p.srv.version = "v3.4.0"
+	stamped := mac
+	stamped.Version = "3.4.0"
+	if status, made, why := p.ask(t, stamped); status != http.StatusOK {
+		t.Errorf("a version stamped on one side: %d %+v", status, why)
+	} else {
+		p.call(t, http.MethodDelete, askPath+"/"+made.ID, made.Secret, nil)
+	}
+	stamped.Version = "v3.3.0"
+	if status, _, why := p.ask(t, stamped); status != http.StatusConflict || why.Error != refusedVersion {
+		t.Errorf("another version, stamped: %d %+v", status, why)
+	}
+	p.srv.version = "test"
+	if wk := (&worker{s: &Server{version: "v3.4.0"}, version: "3.4.0", caps: x264}); wk.state() == StateNeedsUpdate {
+		t.Error("a joined worker of the same version stamped on one side needs updating")
+	} else if wk.version = "3.3.0"; wk.state() != StateNeedsUpdate {
+		t.Error("a joined worker of another version doesn't need updating")
 	}
 	bad := mac
 	bad.Name = "requests"
@@ -307,7 +328,7 @@ func TestAskRefusals(t *testing.T) {
 	if err := p.srv.TurnAway(again.ID); !errors.Is(err, ErrNoSuchRequest) {
 		t.Errorf("turned away twice: %v", err)
 	}
-	if _, err := p.srv.Approve(context.Background(), again.ID, again.Code); !errors.Is(err, ErrNoSuchRequest) {
+	if _, err := p.srv.Approve(context.Background(), again.ID, again.Code, "admin"); !errors.Is(err, ErrNoSuchRequest) {
 		t.Errorf("approved once turned away: %v", err)
 	}
 	if status, _, why := p.ask(t, sixth); status != http.StatusTooManyRequests || why.Error != refusedTurnedAway {
@@ -317,6 +338,80 @@ func TestAskRefusals(t *testing.T) {
 	elsewhere.Name = "f"
 	if status, _, why := p.askFrom(t, elsewhere, "192.168.77.80"); status != http.StatusTooManyRequests || why.Error != refusedTurnedAway {
 		t.Errorf("the machine asking from another address a moment after: %d %+v", status, why)
+	}
+}
+
+// Machines turned away are listed with what they said, held longest
+// first, and an admin lifts a hold: the machine and its address may ask
+// again at once, and one not yet told is told it may. A hold that has
+// passed is neither listed nor lifted.
+func TestHolds(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	var clock sync.Mutex
+	at := time.Now()
+	p.srv.now = func() time.Time {
+		clock.Lock()
+		defer clock.Unlock()
+		return at
+	}
+	later := func(d time.Duration) {
+		clock.Lock()
+		at = at.Add(d)
+		clock.Unlock()
+	}
+	if h := p.srv.Holds(); h == nil || len(h) != 0 {
+		t.Fatalf("no holds: %#v", h)
+	}
+	if err := p.srv.Lift("none"); !errors.Is(err, ErrNoSuchHold) {
+		t.Errorf("lifting none: %v", err)
+	}
+	_, first, _ := p.ask(t, mac)
+	if err := p.srv.TurnAway(first.ID); err != nil {
+		t.Fatal(err)
+	}
+	later(time.Minute)
+	_, den := withNewKey(mac)
+	den.Name, den.MachineID, den.System = "Den PC", "9e107d9d372bb6826bd81d3542a419d6", System{OS: "windows", Arch: "amd64", GPU: "NVIDIA"}
+	_, second, _ := p.askFrom(t, den, "192.168.77.20")
+	if err := p.srv.TurnAway(second.ID); err != nil {
+		t.Fatal(err)
+	}
+	holds := p.srv.Holds()
+	if len(holds) != 2 || holds[0] != (HoldInfo{ID: first.ID, Name: "Robin's Mac mini", System: mac.System, Address: "127.0.0.1", Until: at.Add(askAgainAfter - time.Minute)}) ||
+		holds[1].ID != second.ID || holds[1].Name != "Den PC" || holds[1].System.GPU != "NVIDIA" || holds[1].Address != "192.168.77.20" || !holds[1].Until.Equal(at.Add(askAgainAfter)) {
+		t.Fatalf("holds: %+v", holds)
+	}
+
+	// Lifted before it heard: told it may ask again at once, and it may,
+	// from its address or another.
+	if err := p.srv.Lift(first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if status, a := p.answerTo(t, first.ID, first.Secret); status != http.StatusOK || a.State != answerTurnedAway || a.RetryAfter > 1 {
+		t.Errorf("told once lifted: %d %+v", status, a)
+	}
+	if err := p.srv.Lift(first.ID); !errors.Is(err, ErrNoSuchHold) {
+		t.Errorf("lifted twice: %v", err)
+	}
+	if h := p.srv.Holds(); len(h) != 1 || h[0].ID != second.ID {
+		t.Errorf("holds once one is lifted: %+v", h)
+	}
+	if status, _, why := p.ask(t, mac); status != http.StatusOK {
+		t.Errorf("asking again once lifted: %d %+v", status, why)
+	}
+	// The other is still held, by machine and by address.
+	if status, _, why := p.askFrom(t, den, "192.168.77.21"); status != http.StatusTooManyRequests || why.Error != refusedTurnedAway {
+		t.Errorf("the machine still held: %d %+v", status, why)
+	}
+
+	// A hold that has passed is gone.
+	later(askAgainAfter)
+	if h := p.srv.Holds(); len(h) != 0 {
+		t.Errorf("holds a day on: %+v", h)
+	}
+	if err := p.srv.Lift(second.ID); !errors.Is(err, ErrNoSuchHold) {
+		t.Errorf("lifting a hold that passed: %v", err)
 	}
 }
 
@@ -413,7 +508,7 @@ func (p *pool) approved(t *testing.T, req askRequest) string {
 	if status != http.StatusOK {
 		t.Fatalf("asking: %d %+v", status, why)
 	}
-	if _, err := p.srv.Approve(context.Background(), made.ID, made.Code); err != nil {
+	if _, err := p.srv.Approve(context.Background(), made.ID, made.Code, "admin"); err != nil {
 		t.Fatal(err)
 	}
 	status, a := p.answerTo(t, made.ID, made.Secret)
@@ -421,6 +516,137 @@ func (p *pool) approved(t *testing.T, req askRequest) string {
 		t.Fatalf("the answer: %d %+v", status, a)
 	}
 	return key
+}
+
+// What a machine states about itself is shown on an admin's page without
+// control characters or the characters that turn text around, and a name
+// of dots alone, which a page's URL would lose, is the fallback, numbered
+// when it is taken. The machine renaming itself is cleaned alike, and a
+// rename to dots alone refused, from the machine as from an admin.
+func TestStatedText(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	if err := config.CheckWorkerName("..."); !errors.Is(err, config.ErrWorkerNameDots) {
+		t.Errorf("dots alone: %v", err)
+	}
+	for _, ok := range []string{"a.b", ".hidden", "v3.3"} {
+		if err := config.CheckWorkerName(ok); err != nil {
+			t.Errorf("%q: %v", ok, err)
+		}
+	}
+	p := newServer(t, "ffmpeg", x264)
+	_, dots := withNewKey(mac)
+	dots.Name, dots.MachineID = "..", "9e107d9d372bb6826bd81d3542a419d6"
+	if status, made, why := p.askFrom(t, dots, "192.168.77.10"); status != http.StatusOK || made.Name != fallbackName {
+		t.Errorf("a name of dots: %d %+v %+v", status, made, why)
+	}
+	dots.Name, dots.MachineID = ".", "1f3870be274f6c49b3e31a0c6728957f"
+	dots.PublicKey = encodeKey(publicOf(mustOwn(t)))
+	if status, made, why := p.askFrom(t, dots, "192.168.77.20"); status != http.StatusOK || made.Name != fallbackName+" 2" {
+		t.Errorf("a second name of dots: %d %+v %+v", status, made, why)
+	}
+
+	// Every control character and direction control is dropped.
+	turned := "\u202eDen\u0007 PC\u200f\u061c\u200e\u202a\u202b\u202c\u202d\u2066\u2067\u2068\u2069\u0000\u001b\u007f\u0085"
+	_, odd := withNewKey(mac)
+	odd.Name, odd.MachineID = turned, "45c48cce2e2d7fbdea1afc51c7c6ad26"
+	odd.System = System{OS: "\u2066windows\u2069", Arch: "amd64\u0000", Model: "\u200eOptiPlex\u202e 7090", GPU: "NVIDIA\u2067 RTX\n"}
+	status, made, why := p.askFrom(t, odd, "192.168.77.30")
+	if status != http.StatusOK || made.Name != "Den PC" {
+		t.Fatalf("a name turned around: %d %+v %+v", status, made, why)
+	}
+	r, _ := p.srv.RequestByCode(made.Code)
+	if r.Name != "Den PC" || r.System != (System{OS: "windows", Arch: "amd64", Model: "OptiPlex 7090", GPU: "NVIDIA RTX"}) {
+		t.Errorf("what it said: %q %+v", r.Name, r.System)
+	}
+
+	// Renamed by the machine itself: cleaned; dots alone refused.
+	key := p.approved(t, mac)
+	status, reply := p.joinWith(t, joinRequest{Key: key, Name: mac.Name, Version: "test"})
+	if status != http.StatusOK {
+		t.Fatalf("joining: %d", status)
+	}
+	if status, set := p.changeSettings(t, reply.Token, SettingsChange{Name: new("\u202eStudio\u0007 mini")}); status != http.StatusOK || set.Name != "Studio mini" {
+		t.Errorf("renamed on the machine: %d %+v", status, set)
+	}
+	if status, _ := p.changeSettings(t, reply.Token, SettingsChange{Name: new("..")}); status != http.StatusUnprocessableEntity {
+		t.Errorf("renamed to dots on the machine: %d", status)
+	}
+	if err := p.srv.Rename(ctx, "Studio mini", "."); !errors.Is(err, ErrSetting) || !errors.Is(err, config.ErrWorkerNameDots) {
+		t.Errorf("renamed to dots by an admin: %v", err)
+	}
+}
+
+// mustOwn is a new key pair of a machine's own.
+func mustOwn(t *testing.T) ed25519.PrivateKey {
+	t.Helper()
+	_, own := NewOwnKey()
+	return own
+}
+
+// No machine's code is in what a machine waiting states about itself: a
+// code is drawn again while one is, and a machine that asks with a code
+// waiting in its name, model, GPU or system goes by the fallback, without
+// the text that held it.
+func TestCodesStayOutOfStatedText(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	var drawn []string
+	var mu sync.Mutex
+	p.srv.asks.draw = func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		c := drawn[0]
+		drawn = drawn[1:]
+		return c
+	}
+	draws := func(codes ...string) {
+		mu.Lock()
+		drawn = codes
+		mu.Unlock()
+	}
+	asker := func(name, machine string, sys System) askRequest {
+		_, req := withNewKey(mac)
+		req.Name, req.MachineID, req.System = name, machine, sys
+		return req
+	}
+
+	// A drawn code in its own name, then in another's model, is drawn
+	// again; in either case.
+	draws("DENP", "K7PX")
+	_, a, _ := p.askFrom(t, asker("Denpc", "9e107d9d372bb6826bd81d3542a419d6", System{OS: "linux", Arch: "amd64", Model: "Box q8rs"}), "192.168.77.10")
+	if a.Code != "K7PX" {
+		t.Errorf("a code in its own name: %q", a.Code)
+	}
+	draws("Q8RS", "AMD6", "M3QR")
+	_, b, _ := p.askFrom(t, asker("Attic", "1f3870be274f6c49b3e31a0c6728957f", System{OS: "linux", Arch: "arm64"}), "192.168.77.20")
+	if b.Code != "M3QR" {
+		t.Errorf("a code in another's model or system: %q", b.Code)
+	}
+
+	// Asking with a waiting code in its name, model and GPU: the fallback,
+	// with no model or GPU; its system is kept when it holds no code.
+	draws("W2XY")
+	status, c, why := p.askFrom(t, asker("approve k7px", "45c48cce2e2d7fbdea1afc51c7c6ad26", System{OS: "darwin", Arch: "arm64", Model: "K7PX Pro", GPU: "Apple M3QR"}), "192.168.77.30")
+	if status != http.StatusOK || c.Name != fallbackName || c.Code != "W2XY" {
+		t.Fatalf("a code in its name: %d %+v %+v", status, c, why)
+	}
+	r, _ := p.srv.RequestByCode(c.Code)
+	if r.Name != fallbackName || r.System != (System{OS: "darwin", Arch: "arm64"}) {
+		t.Errorf("a code in its name: %q %+v", r.Name, r.System)
+	}
+	// In its model alone, or its system: so too, and the system goes.
+	draws("Z9ZZ")
+	_, d, _ := p.askFrom(t, asker("Garage", "c81e728d9d4c2f636f067f89cc14862c", System{OS: "w2xyos", Arch: "amd64", Model: "Rack"}), "192.168.77.40")
+	if r, _ := p.srv.RequestByCode(d.Code); d.Name != fallbackName+" 2" || r.System != (System{}) {
+		t.Errorf("a code in its system: %q %+v", d.Name, r.System)
+	}
+	// A code no longer waiting is a name like another.
+	p.call(t, http.MethodDelete, askPath+"/"+a.ID, a.Secret, nil)
+	draws("Y8YY")
+	if _, e, _ := p.askFrom(t, asker("K7PX", "eccbc87e4b5ce2fe28308fd9f2a7baf3", System{OS: "linux", Arch: "amd64"}), "192.168.77.50"); e.Name != "K7PX" {
+		t.Errorf("a code no longer waiting: %q", e.Name)
+	}
 }
 
 // A second machine asking under a name a worker has joins under another.
@@ -431,7 +657,7 @@ func TestApproveGivesAFreeName(t *testing.T) {
 		t.Fatal(status)
 	}
 	_, made, _ := p.ask(t, mac)
-	name, err := p.srv.Approve(context.Background(), made.ID, made.Code)
+	name, err := p.srv.Approve(context.Background(), made.ID, made.Code, "admin")
 	if err != nil || name != mac.Name+" 2" {
 		t.Errorf("approved as %q: %v", name, err)
 	}
@@ -649,26 +875,145 @@ func TestAddressGroups(t *testing.T) {
 	}
 }
 
-// A page is on the machine that asks only at its very address: two
-// loopback addresses are the server's own machine, and an IPv6 address in
-// the same /64, which every machine at home shares, is another machine.
-func TestSameAddress(t *testing.T) {
+// An approval made on a page finishes on the machine that asks: the admin's
+// grant approves the request only once that machine signs it with the
+// request's own key, unspent, in time, and the latest given. A grant never
+// redeemed approves nothing, and every refusal is the same answer. Five
+// wrong tries end a grant; four don't.
+func TestGrants(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		request, caller string
-		want            bool
-	}{
-		{"192.168.77.10", "192.168.77.10", true},
-		{"192.168.77.10", "::ffff:192.168.77.10", true},
-		{"127.0.0.1", "::1", true},
-		{"fe80::1%en0", "fe80::1", true},
-		{"192.168.77.10", "192.168.77.11", false},
-		{"2001:db8:1:2::10", "2001:db8:1:2::11", false},
-		{"192.168.77.10", "", false},
-		{"", "", false},
-	} {
-		if got := SameAddress(tc.request, tc.caller); got != tc.want {
-			t.Errorf("%q and %q: %v", tc.request, tc.caller, got)
+	p := newServer(t, "ffmpeg", x264)
+	var clock sync.Mutex
+	at := time.Now()
+	p.srv.now = func() time.Time {
+		clock.Lock()
+		defer clock.Unlock()
+		return at
+	}
+	later := func(d time.Duration) {
+		clock.Lock()
+		at = at.Add(d)
+		clock.Unlock()
+	}
+	redeem := func(id, grant string, key ed25519.PrivateKey, over string) (int, string) {
+		t.Helper()
+		body, _ := json.Marshal(redeemRequest{Grant: grant, Signature: encodeBytes(ed25519.Sign(key, grantMessage(over, grant)))})
+		status, b := p.call(t, http.MethodPost, askPath+"/"+id+"/redeem", "", bytes.NewReader(body))
+		return status, string(b)
+	}
+	_, made, _ := p.ask(t, mac)
+	refusal := func(what string, status int, body string) {
+		t.Helper()
+		var why askRefusal
+		if err := json.Unmarshal([]byte(body), &why); status != http.StatusForbidden || err != nil || why.Error != refusedGrant {
+			t.Errorf("%s: %d %s", what, status, body)
 		}
+	}
+	waiting := func(id string) bool {
+		return slices.ContainsFunc(p.srv.Requests(), func(r RequestInfo) bool { return r.ID == id })
+	}
+
+	// Nothing granted yet.
+	status, none := redeem(made.ID, "anything", macOwn, made.ID)
+	refusal("with nothing granted", status, none)
+	if _, _, err := p.srv.Grant(made.ID, "", "admin"); !errors.Is(err, ErrWrongCode) {
+		t.Errorf("granted with no code: %v", err)
+	}
+	if _, _, err := p.srv.Grant(made.ID, "0O1I", "admin"); !errors.Is(err, ErrWrongCode) {
+		t.Errorf("granted with another code: %v", err)
+	}
+	if _, _, err := p.srv.Grant("no-such", made.Code, "admin"); !errors.Is(err, ErrNoSuchRequest) {
+		t.Errorf("granted for no request: %v", err)
+	}
+
+	// Granted: approves nothing until redeemed. A newer grant replaces it.
+	first, until, err := p.srv.Grant(made.ID, strings.ToLower(made.Code), "admin")
+	if err != nil || len(first) != 43 || until.Sub(at) != grantFor {
+		t.Fatalf("granting: %q %v %v", first, until, err)
+	}
+	second, _, _ := p.srv.Grant(made.ID, made.Code, "Robin")
+	if !waiting(made.ID) {
+		t.Fatal("a grant approved the request")
+	}
+	status, body := redeem(made.ID, first, macOwn, made.ID)
+	refusal("a grant replaced", status, body)
+	if body != none {
+		t.Errorf("refusals differ: %s and %s", none, body)
+	}
+
+	// Wrong tries: the grant replaced, another machine's key, signed over
+	// another request, a grant not given. Four of them leave the grant.
+	_, otherOwn := NewOwnKey()
+	for _, try := range []struct {
+		what, grant, over string
+		key               ed25519.PrivateKey
+	}{
+		{"another machine's key", second, made.ID, otherOwn},
+		{"signed over another request", second, "another", macOwn},
+		{"a grant not given", strings.ToUpper(second), made.ID, macOwn},
+	} {
+		status, body := redeem(made.ID, try.grant, try.key, try.over)
+		refusal(try.what, status, body)
+		if body != none {
+			t.Errorf("%s: refusals differ: %s and %s", try.what, none, body)
+		}
+	}
+	if !waiting(made.ID) {
+		t.Fatal("a wrong try approved the request")
+	}
+	// The machine itself, after four wrong tries.
+	if status, body := redeem(made.ID, second, macOwn, made.ID); status != http.StatusNoContent {
+		t.Fatalf("redeemed: %d %s", status, body)
+	}
+	if status, a := p.answerTo(t, made.ID, made.Secret); status != http.StatusOK || a.State != answerApproved || a.Name != "Robin's Mac mini" {
+		t.Errorf("answered: %d %+v", status, a)
+	}
+	if w, err := p.srv.Worker(context.Background(), "Robin's Mac mini"); err != nil || !w.OwnKey || w.ApprovedBy != "Robin" || w.ApprovedAt.Sub(at).Abs() > time.Second {
+		t.Errorf("approved: %+v %v", w, err)
+	}
+	status, body = redeem(made.ID, second, macOwn, made.ID)
+	refusal("spent", status, body)
+
+	// The fifth wrong try ends the grant.
+	_, ownB := NewOwnKey()
+	b2 := askRequest{MachineID: "9e107d9d372bb6826bd81d3542a419d6", PublicKey: encodeKey(publicOf(ownB)), Name: "Den PC", Version: "test", Install: InstallWindowsService, System: System{OS: "windows", Arch: "amd64"}}
+	_, madeB, _ := p.askFrom(t, b2, "192.168.77.20")
+	grantB, _, err := p.srv.Grant(madeB.ID, madeB.Code, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range grantTries - 1 {
+		status, body := redeem(madeB.ID, grantB, otherOwn, madeB.ID)
+		refusal("a wrong key", status, body)
+	}
+	status, b := p.call(t, http.MethodPost, askPath+"/"+madeB.ID+"/redeem", "", strings.NewReader(`{"grant":"`+grantB+`"}`))
+	refusal("no signature", status, string(b))
+	status, body = redeem(madeB.ID, grantB, ownB, madeB.ID)
+	refusal("after five wrong tries", status, body)
+
+	// One request's grant at another: refused, by either machine's key.
+	_, ownC := NewOwnKey()
+	c3 := b2
+	c3.MachineID, c3.PublicKey, c3.Name = "1f3870be274f6c49b3e31a0c6728957f", encodeKey(publicOf(ownC)), "Attic"
+	_, madeC, _ := p.askFrom(t, c3, "192.168.77.30")
+	grantC, _, _ := p.srv.Grant(madeC.ID, madeC.Code, "admin")
+	status, body = redeem(madeB.ID, grantC, ownB, madeB.ID)
+	refusal("another request's grant, by its own key", status, body)
+	status, body = redeem(madeB.ID, grantC, ownC, madeB.ID)
+	refusal("another request's grant, by that request's key", status, body)
+	if !waiting(madeB.ID) || !waiting(madeC.ID) {
+		t.Fatal("another request's grant approved one")
+	}
+
+	// In time only: two minutes, never past its request.
+	later(grantFor)
+	status, body = redeem(madeC.ID, grantC, ownC, madeC.ID)
+	refusal("expired", status, body)
+	if !waiting(madeC.ID) {
+		t.Fatal("an expired grant approved its request")
+	}
+	later(askFor - 2*grantFor + time.Minute)
+	if _, until, err := p.srv.Grant(madeC.ID, madeC.Code, "admin"); err != nil || !until.Equal(madeC.ExpiresAt) {
+		t.Errorf("a grant near the request's end lasts until %v, the request until %v: %v", until, madeC.ExpiresAt, err)
 	}
 }

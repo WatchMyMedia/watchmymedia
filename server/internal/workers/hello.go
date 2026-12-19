@@ -1,6 +1,7 @@
 package workers
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/hmac"
@@ -38,24 +39,25 @@ type serverInfo struct {
 }
 
 // helloRequest is POST /api/worker/hello's body: the worker's nonce, and
-// the key it will prove itself with: its own public key, or the ID of a
-// shared key (sharedKeyID), never the key.
+// the key pair it will prove itself with, by its public key: its own, or
+// the one its shared key stands for (sharedPair), with the shared key's
+// ID (sharedKeyID). Never the key.
 type helloRequest struct {
 	Nonce     string `json:"nonce"`
-	PublicKey string `json:"publicKey,omitempty"`
+	PublicKey string `json:"publicKey"`
 	SharedKey string `json:"sharedKey,omitempty"`
 }
 
 // helloReply is the server's half: its nonce, which the join names, and its
 // signature over the transcript (proof.go), which the worker checks
-// against the server's public key it pinned. For a shared key the server
-// also proves it knows the key (KeyProof), which a worker that hasn't
-// pinned a key yet checks.
+// against the server's public key it pinned, or pins. Bind asks the
+// worker to bind its shared key, one made before keys stood for key pairs,
+// to the public key it named (joinRequest.BindProof).
 type helloReply struct {
-	Nonce    string     `json:"nonce"`
-	Server   serverInfo `json:"server"`
-	Proof    string     `json:"proof"`
-	KeyProof string     `json:"keyProof,omitempty"`
+	Nonce  string     `json:"nonce"`
+	Server serverInfo `json:"server"`
+	Proof  string     `json:"proof"`
+	Bind   bool       `json:"bind,omitempty"`
 }
 
 // The refusals of a hello that the worker acts on, in askRefusal's form.
@@ -85,11 +87,16 @@ const (
 type hello struct {
 	nonceW, nonceS []byte
 	keyID          int64
-	// machine and public are an own key's worker and public key; hash a
-	// shared key's.
-	machine string
+	// public is the public key the worker signs with; own when it is the
+	// machine's own, whose worker is machine. A shared key not bound yet
+	// (bind) is bound to it by a proof keyed with its hash; keyName names
+	// a shared key in the log.
 	public  ed25519.PublicKey
+	own     bool
+	machine string
+	bind    bool
 	hash    [sha256.Size]byte
+	keyName string
 	from    string
 	at      time.Time
 }
@@ -138,13 +145,13 @@ func (hs *hellos) take(nonce, from string, now time.Time) *hello {
 	return h
 }
 
-// proves reports whether proof is the worker's for the hello.
-func (h *hello) proves(proof []byte, server ed25519.PublicKey) bool {
-	msg := transcript(sideWorker, h.nonceW, h.nonceS, server, h.public)
-	if h.public != nil {
-		return ed25519.Verify(h.public, msg, proof)
+// proves reports whether proof is the worker's for the hello, and for a
+// shared key to bind, bind its proof that it knows the key's hash.
+func (h *hello) proves(proof, bind []byte, server ed25519.PublicKey) bool {
+	if !ed25519.Verify(h.public, transcript(sideWorker, h.nonceW, h.nonceS, server, h.public), proof) {
+		return false
 	}
-	return hmac.Equal(sharedProof(h.hash, msg), proof)
+	return !h.bind || hmac.Equal(bindProof(h.hash, h.nonceW, h.nonceS, server, h.public), bind)
 }
 
 // identity is the server's key pair: read from settings the first time,
@@ -238,8 +245,9 @@ func (s *Server) sayHello(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	nonceW, err := decodeBytes(req.Nonce, nonceSize)
-	if err != nil || (req.PublicKey == "") == (req.SharedKey == "") {
-		refuseAsk(w, http.StatusBadRequest, askRefusal{Error: refusedInvalid, Message: "a hello carries a nonce and one key"})
+	public, err2 := decodeKey(req.PublicKey)
+	if err != nil || err2 != nil {
+		refuseAsk(w, http.StatusBadRequest, askRefusal{Error: refusedInvalid, Message: "a hello carries a nonce and a public key"})
 		return
 	}
 	s.noteName(r.Context())
@@ -250,14 +258,9 @@ func (s *Server) sayHello(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	server := publicOf(key)
-	h := &hello{nonceW: nonceW, nonceS: newNonce(), from: from, at: now}
+	h := &hello{nonceW: nonceW, nonceS: newNonce(), public: public, from: from, at: now}
 	reply := helloReply{Nonce: encodeBytes(h.nonceS), Server: s.info(key)}
-	if req.PublicKey != "" {
-		public, err := decodeKey(req.PublicKey)
-		if err != nil {
-			refuseAsk(w, http.StatusBadRequest, askRefusal{Error: refusedInvalid, Message: "not a public key"})
-			return
-		}
+	if req.SharedKey == "" {
 		id, machine, ok := s.keys.Own(public)
 		switch {
 		case !ok && s.keys.Removed(public):
@@ -268,21 +271,56 @@ func (s *Server) sayHello(w http.ResponseWriter, r *http.Request) {
 			s.refuseSigned(w, key, nonceW, h.nonceS, public, http.StatusNotFound, outcomeUnknown, "this server has not approved this machine")
 			return
 		}
-		h.keyID, h.machine, h.public = id, machine, public
+		h.keyID, h.machine, h.own = id, machine, true
 	} else {
-		id, hash, ok := s.keys.Shared(req.SharedKey)
-		if !ok {
-			s.wrong.add(from, now)
+		sk, ok := s.keys.Shared(req.SharedKey)
+		why := ""
+		switch {
+		case !ok:
 			s.log.Warn("worker refused: not a key this server takes", "from", from)
+		case sk.public != nil && !bytes.Equal(sk.public, public):
+			// Bound to another key pair: whoever has the key's hash, as an
+			// old copy of the database held it, binds nothing more.
+			why = "it names another key pair than the one the key is bound to"
+		case sk.public == nil && !now.Before(sk.bindBy):
+			why = "the key was made before keys stood for key pairs, and was not bound to one in time: make a new key"
+		}
+		if why != "" {
+			s.log.Warn("worker refused: "+why, "key", sk.name, "key_id", sk.id, "from", from)
+		}
+		if !ok || why != "" {
+			s.wrong.add(from, now)
 			http.Error(w, "not a key this server takes", http.StatusUnauthorized)
 			return
 		}
-		h.keyID, h.hash = id, hash
-		reply.KeyProof = encodeBytes(sharedProof(hash, transcript(sideServer, nonceW, h.nonceS, server, nil)))
+		h.keyID, h.keyName = sk.id, sk.name
+		if sk.public == nil {
+			h.bind, h.hash, reply.Bind = true, sk.hash, true
+		}
 	}
 	reply.Proof = encodeBytes(ed25519.Sign(key, serverSays(nonceW, h.nonceS, server, h.public, outcomeHello, reply.Server)))
 	s.hellos.add(h)
 	_ = writeJSON(w, reply)
+}
+
+// bind binds the shared key keyID, called name, made before keys stood for
+// key pairs, to public, the public key of the key pair it stands for, on
+// the word of a worker that proved it holds the key; false, with the
+// refusal written, when another bind came first or the key was revoked.
+func (s *Server) bind(ctx context.Context, w http.ResponseWriter, keyID int64, name string, public ed25519.PublicKey, from string) bool {
+	bound, err := s.keys.Bind(ctx, keyID, public)
+	switch {
+	case err != nil:
+		s.log.Error("workers key not bound to its key pair", "key", name, "key_id", keyID, "err", err)
+		http.Error(w, "the server could not keep the key", http.StatusInternalServerError)
+		return false
+	case !bound:
+		s.log.Warn("worker refused: the key is bound to another key pair, or revoked", "key", name, "key_id", keyID, "from", from)
+		http.Error(w, "not a key this server takes", http.StatusUnauthorized)
+		return false
+	}
+	s.log.Info("workers key bound to the key pair it stands for: the server keeps its hash no longer", "key", name, "key_id", keyID)
+	return true
 }
 
 // refuseRemoved refuses the join h begins as removed, signed.
@@ -321,16 +359,20 @@ func (s *Server) helloFrom(ctx context.Context, w http.ResponseWriter, req joinR
 		return nil
 	}
 	proof, err := base64.RawURLEncoding.DecodeString(req.Proof)
-	if err != nil || !h.proves(proof, publicOf(key)) {
+	bind, err2 := base64.RawURLEncoding.DecodeString(req.BindProof)
+	if err != nil || err2 != nil || !h.proves(proof, bind, publicOf(key)) {
 		s.wrong.add(from, now)
 		s.log.Warn("worker refused: its proof is not its key's", "worker", req.Name, "from", from)
 		http.Error(w, "not a key this server takes", http.StatusUnauthorized)
 		return nil
 	}
+	if h.bind && !s.bind(ctx, w, h.keyID, h.keyName, h.public, from) {
+		return nil
+	}
 	// The key may have been revoked since the hello.
 	switch {
 	case s.keys.Live(h.keyID):
-	case h.public != nil:
+	case h.own:
 		s.refuseSigned(w, key, h.nonceW, h.nonceS, h.public, http.StatusGone, outcomeRemoved, msgRemoved)
 		return nil
 	default:

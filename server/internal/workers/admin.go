@@ -184,6 +184,11 @@ type WorkerInfo struct {
 	Install string
 	System  *System
 	OwnKey  bool
+	// ApprovedBy is the admin who approved the machine when it asked, by
+	// the name they had then, and ApprovedAt when: "" and zero for a
+	// worker that joined with a shared key.
+	ApprovedBy string
+	ApprovedAt time.Time
 	// DuplicateFrom is the address of another copy of its own key that
 	// the server refused while it was joined, in the last duplicateFor.
 	DuplicateFrom string
@@ -222,7 +227,10 @@ func (s *Server) Workers(ctx context.Context) ([]WorkerInfo, error) {
 	out := make([]WorkerInfo, 0, len(rows))
 	for _, r := range rows {
 		info := WorkerInfo{Name: r.Name, Version: r.Version, State: StateNotAnswering, KeyID: r.KeyID,
-			FirstSeen: db.ParseTime(r.FirstSeen), LastSeen: db.ParseTime(r.LastSeen), Install: r.Install}
+			FirstSeen: db.ParseTime(r.FirstSeen), LastSeen: db.ParseTime(r.LastSeen), Install: r.Install, ApprovedBy: r.ApprovedBy}
+		if r.ApprovedAt != "" {
+			info.ApprovedAt = db.ParseTime(r.ApprovedAt)
+		}
 		if r.System != "" {
 			var sys System
 			if json.Unmarshal([]byte(r.System), &sys) == nil {
@@ -415,7 +423,7 @@ func (s *Server) Ever() bool { return s.keys.Ever() }
 
 // Admits reports whether key is one a worker may join with now.
 func (s *Server) Admits(key string) bool {
-	_, ok := s.keys.Admit(key)
+	_, _, ok := s.keys.Admit(key)
 	return ok
 }
 

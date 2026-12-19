@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -111,6 +112,8 @@ func TestLoadWorker(t *testing.T) {
 	for name, env := range map[string][2]string{
 		"a key that isn't one":  {"WATCHMYMEDIA_WORKER_SERVER", "5f0c2a9e,http://192.168.1.10:27587,short"},
 		"a key and more":        {"WATCHMYMEDIA_WORKER_SERVER", "5f0c2a9e,http://192.168.1.10:27587," + serverKey + ",x"},
+		"an empty key":          {"WATCHMYMEDIA_WORKER_SERVER", "5f0c2a9e,http://192.168.1.10:27587,"},
+		"a padded key":          {"WATCHMYMEDIA_WORKER_SERVER", "5f0c2a9e,http://192.168.1.10:27587," + serverKey + "="},
 		"a server with a path":  {"WATCHMYMEDIA_WORKER_SERVER", "http://192.168.1.10:27587/api"},
 		"an ID with no address": {"WATCHMYMEDIA_WORKER_SERVER", "5f0c2a9e-3b7d-4e61-9a8f-2c4d6e8f0a1b,"},
 		"an ID with a space":    {"WATCHMYMEDIA_WORKER_SERVER", "5d41 402a,http://192.168.1.10:27587"},
@@ -119,6 +122,7 @@ func TestLoadWorker(t *testing.T) {
 		"a long name":           {"WATCHMYMEDIA_WORKER_NAME", strings.Repeat("n", MaxWorkerName+1)},
 		"a name with a slash":   {"WATCHMYMEDIA_WORKER_NAME", "rack/node-a"},
 		"the name add":          {"WATCHMYMEDIA_WORKER_NAME", "Add"},
+		"a name of dots":        {"WATCHMYMEDIA_WORKER_NAME", ".."},
 		"an unknown backend":    {"WATCHMYMEDIA_TRANSCODE_HWACCEL", "warp"},
 		"a path without a map":  {"WATCHMYMEDIA_WORKER_PATHS", "/mnt/media"},
 		"a relative path":       {"WATCHMYMEDIA_WORKER_PATHS", "media=/media"},
@@ -162,5 +166,105 @@ func TestLoadWorker(t *testing.T) {
 		if w, err = LoadWorker(); err != nil || w.Install != c.want {
 			t.Errorf("installed %q, server %q: %q %v", c.worker, c.server, w.Install, err)
 		}
+	}
+}
+
+// An app hands the worker its key over a descriptor it inherits, named by
+// WATCHMYMEDIA_WORKER_KEY_FD: read to its end, closed, and taken out of the
+// environment, so no process the worker starts has it. The key variable
+// still works, but not with it.
+func TestWorkerKeyFD(t *testing.T) {
+	t.Setenv("WATCHMYMEDIA_WORKER_DIR", t.TempDir())
+	pipe := func(t *testing.T, key string) string {
+		t.Helper()
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = r.Close() })
+		go func() {
+			_, _ = w.WriteString(key)
+			_ = w.Close()
+		}()
+		return strconv.FormatUint(uint64(r.Fd()), 10)
+	}
+	t.Setenv("WATCHMYMEDIA_WORKER_KEY_FD", pipe(t, "wmw_correct-horse-battery-staple-0123456789ab\n"))
+	w, err := LoadWorker()
+	if err != nil || w.Key != "wmw_correct-horse-battery-staple-0123456789ab" {
+		t.Fatalf("read: %q %v", w.Key, err)
+	}
+	if _, set := os.LookupEnv("WATCHMYMEDIA_WORKER_KEY_FD"); set {
+		t.Error("the variable is still set")
+	}
+	for name, v := range map[string]string{
+		"nothing":       pipe(t, " \n"),
+		"too much":      pipe(t, strings.Repeat("k", maxKeyFD+1)),
+		"standard in":   "0",
+		"not a number":  "three",
+		"not open":      "987654",
+		"a negative fd": "-1",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("WATCHMYMEDIA_WORKER_KEY_FD", v)
+			if w, err := LoadWorker(); err == nil {
+				t.Errorf("taken: %q", w.Key)
+			}
+		})
+	}
+	t.Setenv("WATCHMYMEDIA_WORKER_KEY", "wmw_correct-horse-battery-staple-0123456789ab")
+	t.Setenv("WATCHMYMEDIA_WORKER_KEY_FD", pipe(t, "wmw_another-key"))
+	if _, err := LoadWorker(); err == nil || !strings.Contains(err.Error(), "not both") {
+		t.Errorf("both: %v", err)
+	}
+}
+
+// An app that can give its child only the standard three descriptors
+// hands over the key as the first line of standard input
+// (WATCHMYMEDIA_WORKER_KEY_STDIN=1), and keeps the rest of it open: only
+// that line is read. An empty line is no key.
+func TestWorkerKeyStdin(t *testing.T) {
+	t.Setenv("WATCHMYMEDIA_WORKER_DIR", t.TempDir())
+	stdin := os.Stdin
+	t.Cleanup(func() { os.Stdin = stdin })
+	feed := func(t *testing.T, s string) *os.File {
+		t.Helper()
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = r.Close(); _ = w.Close() })
+		go func() { _, _ = w.WriteString(s) }()
+		os.Stdin = r
+		return r
+	}
+	r := feed(t, "wmo_correct-horse-battery-staple-0123456789ab\nwhat follows\n")
+	t.Setenv("WATCHMYMEDIA_WORKER_KEY_STDIN", "1")
+	w, err := LoadWorker()
+	if err != nil || w.Key != "wmo_correct-horse-battery-staple-0123456789ab" {
+		t.Fatalf("read: %q %v", w.Key, err)
+	}
+	if _, set := os.LookupEnv("WATCHMYMEDIA_WORKER_KEY_STDIN"); set {
+		t.Error("the variable is still set")
+	}
+	rest := make([]byte, 64)
+	if n, _ := r.Read(rest); string(rest[:n]) != "what follows\n" {
+		t.Errorf("read past the line: %q left", rest[:n])
+	}
+
+	feed(t, "\n")
+	t.Setenv("WATCHMYMEDIA_WORKER_KEY_STDIN", "1")
+	if w, err := LoadWorker(); err != nil || w.Key != "" {
+		t.Errorf("an empty line: %q %v", w.Key, err)
+	}
+	feed(t, strings.Repeat("k", maxKeyFD+2)+"\n")
+	t.Setenv("WATCHMYMEDIA_WORKER_KEY_STDIN", "1")
+	if w, err := LoadWorker(); err == nil {
+		t.Errorf("too long: %q", w.Key)
+	}
+	feed(t, "wmo_another\n")
+	t.Setenv("WATCHMYMEDIA_WORKER_KEY_STDIN", "1")
+	t.Setenv("WATCHMYMEDIA_WORKER_KEY", "wmw_correct-horse-battery-staple-0123456789ab")
+	if _, err := LoadWorker(); err == nil || !strings.Contains(err.Error(), "set one of") {
+		t.Errorf("both: %v", err)
 	}
 }

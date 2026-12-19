@@ -444,6 +444,8 @@ A worker takes its settings from its environment only; it reads no `config.yaml`
 | `WATCHMYMEDIA_WORKER_SERVER` | none: required | The server's address: `http://` or `https://`, a host and a port, nothing after, such as `http://192.0.2.10:27587` |
 | `WATCHMYMEDIA_WORKER_KEY` | none: this or the next is required | The workers key |
 | `WATCHMYMEDIA_WORKER_KEY_FILE` | none | A file holding the key, in place of the one above (not both) |
+| `WATCHMYMEDIA_WORKER_KEY_FD` | none | The number of an open descriptor the worker inherits (on Windows, an inheritable handle) to read the key from, for a program that starts the worker and keeps the key out of its environment. Not with `WATCHMYMEDIA_WORKER_KEY` |
+| `WATCHMYMEDIA_WORKER_KEY_STDIN` | none | `1` to read the key from the first line of standard input (an empty line is none), for a program that can pass the worker only its standard input. Not with either of the two above |
 | `WATCHMYMEDIA_WORKER_NAME` | the machine's host name | What the server calls it, 1 to 64 characters, with no slash and not `add`: each machine needs its own |
 | `WATCHMYMEDIA_WORKER_DIR` | `watchmymedia-worker` in the system's temporary folder | Its working folder: the plays it converts, and its last test |
 | `WATCHMYMEDIA_WORKER_MAX` | `0`, from its speed test | Plays it converts at once, unless an admin sets Plays at once on its page |
@@ -452,7 +454,13 @@ A worker takes its settings from its environment only; it reads no `config.yaml`
 | `WATCHMYMEDIA_TRANSCODE_HWACCEL`, `WATCHMYMEDIA_TRANSCODE_DEVICE`, `WATCHMYMEDIA_FFMPEG_PATH` | as for the server | What it converts with ([GPUs](playback.md#gpus)); ffmpeg is looked for beside the program, then on `PATH` |
 | `WATCHMYMEDIA_LOG_LEVEL`, `WATCHMYMEDIA_LOG_FORMAT` | `info`, `text` (`json` in the image) | Its log, as the server's |
 
-The Linux package's service sets `WATCHMYMEDIA_WORKER_DIR=/var/cache/watchmymedia-worker` and
+A worker runs its server's exact version. When the server runs another, from 3.3.0 on, the
+worker names it in `update.json` in its folder, which the Mac and Windows apps and the Linux
+package install. An empty file named `no-auto-update` in the worker's folder stops that: restart
+the worker after making or deleting it. A server before 3.3.0 can't take workers that join by
+approval, so the worker stays as it is and says the server needs updating first.
+
+The Linux package's service sets `WATCHMYMEDIA_WORKER_DIR=/var/lib/watchmymedia-worker` and
 `WATCHMYMEDIA_WORKER_HEALTH=off`; the Kubernetes files set the folder to `/work` and the name
 to the node's.
 

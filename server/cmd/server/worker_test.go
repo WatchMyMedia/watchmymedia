@@ -36,7 +36,7 @@ func TestWorkerKeyCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id, ok := keys.Admit(key); !ok || id != workers.ConfigKeyID {
+	if id, _, ok := keys.Admit(key); !ok || id != workers.ConfigKeyID {
 		t.Error("the configuration's key does not admit it")
 	}
 	if list, err := keys.List(t.Context()); err != nil || len(list) != 1 || !list[0].Configured {

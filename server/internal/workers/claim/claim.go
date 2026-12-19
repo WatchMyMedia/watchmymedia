@@ -93,14 +93,27 @@ type Service struct {
 	// Stderr is where the service logs: what launchd's job says to keep of
 	// it, never the owner's folder.
 	Stderr io.Writer
+	// Want, when set, is told each version the worker needs, "" for none,
+	// once root has checked it is a release's at the floor or later (the
+	// worker runs as its owner, so what it says is checked again here).
+	// It is called from the goroutine that reads the worker's pipe, and
+	// tells how installing goes with Tell.
+	Want func(version string)
 
 	drain, again time.Duration
 	ops          sync.Mutex // one claim or release at a time
+	tellMu       sync.Mutex // one Tell at a time
 	mu           sync.Mutex
 	owner        *Owner
 	child        Child
-	log          *slog.Logger
-	wake         chan struct{}
+	// pipe is the running worker's pipe, wanted the version it last asked
+	// for, and told the line Tell last sent, which a worker started next
+	// is sent too.
+	pipe   net.Conn
+	wanted string
+	told   string
+	log    *slog.Logger
+	wake   chan struct{}
 }
 
 // Run runs the service until ctx ends (launchd stops it: the worker drains
@@ -169,7 +182,7 @@ func (s *Service) Run(ctx context.Context) error {
 			s.mu.Lock()
 			by := s.child == child // not stopped by a release
 			if by {
-				s.child = nil
+				s.child, s.pipe = nil, nil
 			}
 			s.mu.Unlock()
 			if by {
@@ -279,8 +292,14 @@ func (s *Service) release(who Owner) string {
 		return NotOwner
 	}
 	child := s.child
-	s.owner, s.child = nil, nil
+	s.owner, s.child, s.pipe = nil, nil, nil
+	changed := s.wanted != ""
+	s.wanted = ""
+	want := s.Want
 	s.mu.Unlock()
+	if changed && want != nil {
+		want("") // nobody's worker is left to update
+	}
 	s.poke()
 	s.log.Info("the worker's owner released it: stopping it", "owner", who.Name)
 	s.drainStop(child)
@@ -317,13 +336,18 @@ func (s *Service) startLocked() {
 		return
 	}
 	s.child = child
+	if p, ok := child.(piped); ok && p.Pipe() != nil {
+		s.pipe = p.Pipe()
+		go s.listen(s.pipe)
+		go s.retell(s.pipe)
+	}
 }
 
 // stop drains the worker, as launchd stops the service or for an update.
 func (s *Service) stop() {
 	s.mu.Lock()
 	child := s.child
-	s.child = nil
+	s.child, s.pipe = nil, nil
 	s.mu.Unlock()
 	s.drainStop(child)
 }

@@ -16,7 +16,7 @@ it covers releases, the downloads Worker and the CI runners.
 | `ci/docker-smoke.sh` | Checks a built image without a GPU: ffmpeg's hardware encoders and filters, the entrypoint's device groups, `--group-add` and `UMASK`, and that the server comes up healthy (`make docker-smoke`; CI's `docker` job runs it) |
 | `config.example.yaml` | Every server option, commented; update it with any new option |
 | `workers/` | Examples of what starts a transcoding worker (Kubernetes with a device plugin or `/dev/dri`, `docker run`'s settings, Compose, the Linux package's `worker.env`), with `192.0.2.10` and the version `X.Y.Z`, and a placeholder key in those that start workers sharing one (Kubernetes, Compose); `docker run`'s and the Linux package's have none, since that machine asks to join. Generated from the server's templates (`server/internal/workers/startup`), which also write the file the admin's Add a worker gives: change the templates, then `make worker-examples`; `TestExamplesAreCurrent` fails while they differ. No CI job is started by this folder alone |
-| `release/` | `tag.sh` (`make release-tag`) and `notes.sh` (a version's CHANGELOG section), with `version_test.py` for `apple/scripts/version.sh` |
+| `release/` | `tag.sh` (`make release-tag`), `notes.sh` (a version's CHANGELOG section) and `floor.sh`, which fails a tag before the oldest version transcoding workers move to (`server/internal/workers/testdata/worker-floor.txt`; `tag.sh` and `release.yml`'s `check` job run it), with `version_test.py` for `apple/scripts/version.sh` |
 | `fixture/fixture.sh` | The synthetic test library and its test accounts |
 | `fixture/golden-replies.sh` | Captures a server's replies on a copy of the fixture for the Android contract tests (`android/core/data/src/test/resources/golden/`) |
 | `fixture/streaming.py`, `fixture/streaming.md` | Owned fictional file/Live TV concurrency and bandwidth-change harness (`make streaming-check`); model timings and decoded sample frames are separate from native-device evidence |
@@ -80,7 +80,8 @@ needs Docker and runs this machine's architecture; CI's
    `deploy/release/notes.sh vX.Y.Z` to see the section as they will.
 2. `make release-tag VERSION=vX.Y.Z` tags `origin/main` (not this checkout)
    after checking the version shape (`apple/scripts/version.sh`), that it is
-   newer than every tag, and that the notes exist. **Only on the user's
+   newer than every tag, that it is not before the workers' floor
+   (`release/floor.sh`), and that the notes exist. **Only on the user's
    explicit go-ahead.**
 3. `release.yml`: `check` creates the GitHub release; `binaries`,
    `packages` (the `.deb` and `.rpm`, and the repositories' lists), `macos`

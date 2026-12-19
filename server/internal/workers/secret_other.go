@@ -19,8 +19,3 @@ func MakeFolder(dir string) error {
 // twoControlFiles: off Windows, the app that reads control.json runs as
 // the worker's account, and one file says all.
 const twoControlFiles = false
-
-// replaceFile renames tmp over path.
-func replaceFile(tmp, path string) error {
-	return os.Rename(tmp, path) //nolint:gosec // G703: one of the run's own names (fileLimit)
-}

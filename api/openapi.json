@@ -5460,6 +5460,25 @@
         ],
         "type": "object"
       },
+      "GrantWorkerRequestOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "expiresAt": {
+            "description": "When it lapses unredeemed: two minutes on, or sooner when the request does.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "grant": {
+            "description": "Redeemed once by the machine that asks, which signs it with its request's key; the page hands it to the app on that machine (watchmymedia-worker://approved?request=\u003cid\u003e\u0026grant=\u003cgrant\u003e). Shown in this reply alone.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "grant",
+          "expiresAt"
+        ],
+        "type": "object"
+      },
       "GroupOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -22714,6 +22733,15 @@
             "description": "An admin lets it take plays on its processor all the same.",
             "type": "boolean"
           },
+          "approvedAt": {
+            "description": "When it was approved.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "approvedBy": {
+            "description": "The admin who approved the machine when it asked to join, by the name they had then, whether they typed its code or the machine finished the approval; absent for a worker that joins with a shared key.",
+            "type": "string"
+          },
           "automatic": {
             "description": "Its limit when automatic: its own setting (WATCHMYMEDIA_WORKER_MAX), else what its speed test gives.",
             "format": "int64",
@@ -22856,7 +22884,7 @@
             "description": "The docker line with each GPU given to the container."
           },
           "linux": {
-            "description": "Adds the signed package list, installs the watchmymedia-worker package and starts it, asking this server (--server \u003cid\u003e,\u003caddress\u003e); run on the machine that converts.",
+            "description": "Adds the signed package list, installs the watchmymedia-worker package and starts it, asking this server (--server \u003cid\u003e,\u003caddress\u003e,\u003ckey\u003e, where the key is this server's public key, which the worker pins); run on the machine that converts.",
             "type": "string"
           },
           "update": {
@@ -22880,6 +22908,15 @@
           "allowSoftware": {
             "description": "An admin lets it take plays on its processor all the same.",
             "type": "boolean"
+          },
+          "approvedAt": {
+            "description": "When it was approved.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "approvedBy": {
+            "description": "The admin who approved the machine when it asked to join, by the name they had then, whether they typed its code or the machine finished the approval; absent for a worker that joins with a shared key.",
+            "type": "string"
           },
           "automatic": {
             "description": "Its limit when automatic: its own setting (WATCHMYMEDIA_WORKER_MAX), else what its speed test gives.",
@@ -23098,6 +23135,40 @@
         ],
         "type": "object"
       },
+      "WorkerHold": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The address it asked from. That address (its /64, for IPv6) and the machine are held back.",
+            "type": "string"
+          },
+          "id": {
+            "description": "The ID of the request it was turned away on, which liftWorkerHold takes.",
+            "type": "string"
+          },
+          "machine": {
+            "$ref": "#/components/schemas/WorkerSystem",
+            "description": "What it is, as it said when it asked, in the shape of a request's system."
+          },
+          "name": {
+            "description": "The name it asked with.",
+            "type": "string"
+          },
+          "until": {
+            "description": "When it may ask again by itself.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "machine",
+          "address",
+          "until"
+        ],
+        "type": "object"
+      },
       "WorkerKey": {
         "additionalProperties": false,
         "properties": {
@@ -23270,10 +23341,6 @@
             "description": "The name it goes by once approved: the one it asked for, with a number added when another machine has it.",
             "type": "string"
           },
-          "sameAddress": {
-            "description": "Only in getWorkerRequestByCode's reply: true when the page asking is at the address the machine asked from, so it runs on that machine and may fill in the code itself. Absent otherwise, when the admin types the code the machine shows.",
-            "type": "boolean"
-          },
           "system": {
             "$ref": "#/components/schemas/WorkerSystem"
           }
@@ -23408,6 +23475,13 @@
           },
           "server": {
             "$ref": "#/components/schemas/ServerMachine"
+          },
+          "turnedAway": {
+            "description": "Machines turned away and held back now, from asking again until their time: liftWorkerHold lets one ask again at once. From memory. Absent from servers before holds could be lifted.",
+            "items": {
+              "$ref": "#/components/schemas/WorkerHold"
+            },
+            "type": "array"
           },
           "version": {
             "description": "This server's version. A worker of another version is listed and takes no plays.",
@@ -38667,6 +38741,42 @@
         ]
       }
     },
+    "/api/settings/workers/holds/{id}": {
+      "delete": {
+        "description": "Undoes Turn away: the machine and its address may ask to join again at once, and one still waiting to be told is told it may. No password, as turning away asks none. 404 once the hold was lifted or has passed.",
+        "operationId": "liftWorkerHold",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Let a machine turned away ask again (admin)",
+        "tags": [
+          "workers"
+        ]
+      }
+    },
     "/api/settings/workers/requests": {
       "get": {
         "description": "Each machine that asked to join from the local network and is waiting for an answer, oldest first: at most five, each for ten minutes. From memory.",
@@ -38701,7 +38811,7 @@
     },
     "/api/settings/workers/requests/by-code/{code}": {
       "get": {
-        "description": "For the page an app opens to approve the machine it runs on. 404 when no machine waiting shows the code.",
+        "description": "For the page an app opens to approve the machine it runs on, which then grants it the approval to finish itself (grantWorkerRequest). 404 when no machine waiting shows the code.",
         "operationId": "getWorkerRequestByCode",
         "parameters": [
           {
@@ -38798,6 +38908,59 @@
         ]
       }
     },
+    "/api/settings/workers/requests/{id}/grant": {
+      "post": {
+        "description": "For an app's page on the machine that asks: with the code the machine shows, checked as approveWorkerRequest checks it, a grant that approves the request once that machine redeems it, signing it with its request's key, within two minutes and while the request waits. It approves nothing itself, a machine elsewhere can't redeem it, and a new grant replaces the last. Away from home it asks for the password first (problem type confirm-password). 404 once the request has been answered or has lapsed.",
+        "operationId": "grantWorkerRequest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveWorkerRequestInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantWorkerRequestOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Let a machine asking to join finish its own approval (admin)",
+        "tags": [
+          "workers"
+        ]
+      }
+    },
     "/api/settings/workers/requests/{id}/turn-away": {
       "post": {
         "description": "The machine is told, and neither it nor the address it asked from may ask again for 24 hours. 404 once the request has been answered or has lapsed.",
@@ -38836,7 +38999,7 @@
     },
     "/api/settings/workers/{name}": {
       "delete": {
-        "description": "Forgets it and what was set for it. A worker with a key of its own (ownKey) has the key revoked, and is cut off at once if it is connected: it asks again to come back. Another worker that is connected is refused with problem type worker-joined: it would join again with its key.",
+        "description": "Forgets it and what was set for it. A worker with a key of its own (ownKey) has the key revoked, and is cut off at once if it is connected: it asks again to come back. Another worker that is connected is refused with problem type worker-joined: it would join again with its key. Away from home it asks for the password first (problem type confirm-password), as revoking a key does.",
         "operationId": "removeWorker",
         "parameters": [
           {

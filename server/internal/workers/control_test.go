@@ -19,6 +19,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"watchmymedia/server/internal/workers/floor"
 )
 
 //go:embed testdata/control-status.json
@@ -26,6 +28,34 @@ var goldenStatus []byte
 
 //go:embed testdata/control-status-minimal.json
 var minimalStatus []byte
+
+//go:embed testdata/worker-floor.txt
+var floorFile string
+
+// The floor is one release version and a newline, in the file the Mac and
+// Windows apps' tests and the release workflow read, and the program's
+// constant is the same.
+func TestUpdateFloorFile(t *testing.T) {
+	if floorFile != UpdateFloor+"\n" || !floor.Release(UpdateFloor) || strings.Contains(UpdateFloor, "-") {
+		t.Errorf("testdata/worker-floor.txt holds %q, the program %q: one release version, no pre-release, and a newline", floorFile, UpdateFloor)
+	}
+	for v, at := range map[string]bool{"3.3.0": true, "3.3.0-beta.1": true, "3.3.1": true, "3.10.0": true, "4.0.0": true, "10.0.0": true,
+		"3.2.3": false, "3.2.99": false, "2.9.9": false, "3.2.3-rc.1": false, "v3.3.0": false, "3.3": false, "": false} {
+		if floor.Reached(v) != at {
+			t.Errorf("floor.Reached(%q) = %v", v, !at)
+		}
+	}
+	// A release build is stamped with its tag: bare, it is the release's
+	// version, and a v is dropped once only.
+	for v, bare := range map[string]string{"v3.3.0": "3.3.0", "3.3.0": "3.3.0", "vv3.3.0": "v3.3.0", "": "", "v": ""} {
+		if got := floor.Bare(v); got != bare {
+			t.Errorf("floor.Bare(%q) = %q, want %q", v, got, bare)
+		}
+	}
+	if !floor.Reached(floor.Bare("v3.3.0")) || floor.Reached(floor.Bare("vv3.3.0")) || !floor.Same("v3.4.0", "3.4.0") || floor.Same("v3.4.0", "3.4.1") {
+		t.Error("stamped versions compare unlike bare ones")
+	}
+}
 
 // TestControlStatusGolden decodes the status every field of which the
 // golden file fills, as the Mac and Windows apps' tests decode the same
@@ -82,7 +112,9 @@ func emptyFields(v reflect.Value, path string) []string {
 		if v.IsNil() {
 			return []string{path}
 		}
-		v = v.Elem()
+		if v = v.Elem(); v.Kind() == reflect.Bool {
+			return nil // present, as false says something too (autoUpdate)
+		}
 	}
 	if v.Kind() != reflect.Struct || v.Type().PkgPath() == "time" {
 		if v.IsZero() {
@@ -179,6 +211,21 @@ func TestControlAddress(t *testing.T) {
 	if got := <-held; got.Rev <= st.Rev || got.Name != "Cellar" {
 		t.Errorf("held until: %+v", got)
 	}
+	// On Windows the token every user may read, in control.json, reads the
+	// status and is refused choosing a server.
+	if twoControlFiles {
+		b, err := os.ReadFile(filepath.Join(dir, ControlFile)) //nolint:gosec // G304: the test's own file
+		var user ControlInfo
+		if err != nil || json.Unmarshal(b, &user) != nil || user.Token == "" || user.Token == info.Token {
+			t.Fatalf("the users' control.json: %s %v", b, err)
+		}
+		if code, _ := call(http.MethodGet, "/status", user.Token, ""); code != http.StatusOK {
+			t.Errorf("the status with the users' token: %d", code)
+		}
+		if code, _ := call(http.MethodPost, "/server", user.Token, `{"address":"http://192.0.2.17:27587"}`); code != http.StatusForbidden {
+			t.Errorf("choosing a server with the users' token: %d", code)
+		}
+	}
 
 	refused(http.MethodPost, "/settings", `{"maxPlays":99}`, http.StatusUnprocessableEntity, "invalid")
 	refused(http.MethodPost, "/settings", `{"name":"requests"}`, http.StatusUnprocessableEntity, "invalid")
@@ -262,7 +309,7 @@ func TestControlUserToken(t *testing.T) {
 	if status := call(http.MethodGet, "/status", "user"); status != http.StatusOK {
 		t.Errorf("the status with the user's token: %d", status)
 	}
-	for _, path := range []string{"/ask-again", "/server", "/leave"} {
+	for _, path := range []string{"/ask-again", "/server", "/leave", "/update", "/redeem"} {
 		if status := call(http.MethodPost, path, "user"); status != http.StatusForbidden {
 			t.Errorf("%s with the user's token: %d", path, status)
 		}

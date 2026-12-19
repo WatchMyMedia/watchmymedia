@@ -49,17 +49,21 @@ func NewKey() string {
 const MaxKeyName = 64
 
 // Keyring is the keys workers join with: the one in the configuration, if
-// any, those an admin made for start-up files, kept in the database as
-// their hashes, and machines' own, kept as their public keys. The keys
-// that still admit are kept in memory, read once when it is made and again
-// whenever one is made or revoked, so neither a join nor a request reads
-// the database to know them.
+// any, those an admin made for start-up files and machines' own, kept in
+// the database as public keys (a start-up key's made before as its
+// SHA-256, until it is bound: proof.go). The keys that still admit are kept
+// in memory, read once when it is made and again whenever one is made,
+// bound or revoked, so neither a join nor a request reads the database to
+// know them.
 type Keyring struct {
 	q      *db.Queries
 	conn   *sql.DB
 	config string
-	// configID is the configuration key's ID as a worker names it.
-	configID string
+	// configID is the configuration key's ID as a worker names it, and
+	// configPublic the public key of the key pair it stands for, worked
+	// out once when the keyring is made.
+	configID     string
+	configPublic ed25519.PublicKey
 	// live are the database's keys that admit; any is set while there is
 	// one, or a configuration key; made while the database has a key, even
 	// a revoked one. removed are machines' own keys that were revoked, so a
@@ -74,14 +78,18 @@ type Keyring struct {
 
 type liveKey struct {
 	id   int64
+	name string
 	hash [sha256.Size]byte
 	// machine is the worker the key belongs to, "" for a key made for
-	// start-up files; public its public key, machineID the ID the machine
-	// made. shared is a start-up key's ID as a worker names it.
+	// start-up files; public its public key (nil for a start-up key not
+	// bound yet), machineID the ID the machine made. shared is a start-up
+	// key's ID as a worker names it, and bindBy when a start-up key not
+	// bound yet stops being bound by a proof of its hash.
 	machine   string
 	public    ed25519.PublicKey
 	machineID string
 	shared    string
+	bindBy    time.Time
 }
 
 // noKeys is a keyring with no keys and no database, for a server given
@@ -99,6 +107,7 @@ func NewKeyring(ctx context.Context, q *db.Queries, config string) (*Keyring, er
 	k := &Keyring{q: q, config: config}
 	if config != "" {
 		k.configID = sharedKeyID(keyHash(config))
+		k.configPublic = publicOf(sharedPair(config))
 	}
 	if err := k.load(ctx); err != nil {
 		return nil, err
@@ -118,14 +127,23 @@ func (k *Keyring) load(ctx context.Context) error {
 		if copy(h[:], r.Hash) != sha256.Size {
 			continue
 		}
-		l := liveKey{id: r.ID, hash: h, machine: deref(r.Machine), machineID: deref(r.MachineID)}
-		if r.Machine != nil {
-			if len(r.PublicKey) != ed25519.PublicKeySize {
-				continue
-			}
+		l := liveKey{id: r.ID, name: r.Name, hash: h, machine: deref(r.Machine), machineID: deref(r.MachineID)}
+		switch {
+		case len(r.PublicKey) == ed25519.PublicKeySize:
 			l.public = ed25519.PublicKey(r.PublicKey)
-		} else {
-			l.shared = sharedKeyID(h)
+		case r.Machine != nil || len(r.PublicKey) != 0:
+			continue
+		}
+		if r.Machine == nil {
+			// A key bound, or made bound, keeps the ID it was named by; one
+			// not bound yet is named by its own SHA-256's.
+			l.shared = deref(r.SharedID)
+			if l.public == nil {
+				l.shared = sharedKeyID(h)
+				if r.BindBy != nil {
+					l.bindBy = db.ParseTime(*r.BindBy)
+				}
+			}
 		}
 		switch {
 		case r.RevokedAt == nil:
@@ -150,34 +168,80 @@ func (k *Keyring) Any() bool { return k.any.Load() }
 func (k *Keyring) Ever() bool { return k.config != "" || k.made.Load() }
 
 // Admit reports which shared key key is (the configuration's, or one made
-// for start-up files), comparing its hash with every key's in constant
-// time.
-func (k *Keyring) Admit(key string) (int64, bool) {
+// for start-up files), sent as it is by a worker of an older version:
+// compared with a bound key's public key by the key pair it stands for,
+// and with a key not bound yet by its hash, every key in constant time.
+// bind is the public key to bind the key to (Bind) when it isn't yet:
+// whoever sent the key itself holds it.
+func (k *Keyring) Admit(key string) (id int64, bind ed25519.PublicKey, ok bool) {
 	if k.config != "" && sameKey(k.config, key) {
-		return ConfigKeyID, true
+		return ConfigKeyID, nil, true
 	}
-	h := keyHash(key)
-	found, id := 0, int64(0)
+	h, public := keyHash(key), publicOf(sharedPair(key))
+	found := 0
 	for _, l := range *k.live.Load() {
-		if l.machine == "" && subtle.ConstantTimeCompare(h[:], l.hash[:]) == 1 {
-			found, id = 1, l.id
+		switch {
+		case l.machine != "":
+		case l.public != nil && subtle.ConstantTimeCompare(public, l.public) == 1:
+			found, id, bind = 1, l.id, nil
+		case l.public == nil && subtle.ConstantTimeCompare(h[:], l.hash[:]) == 1:
+			found, id, bind = 1, l.id, public
 		}
 	}
-	return id, found == 1
+	return id, bind, found == 1
 }
 
-// Shared is the shared key a worker names by sharedKeyID: its ID and the
-// hash its proofs are keyed with.
-func (k *Keyring) Shared(name string) (int64, [sha256.Size]byte, bool) {
+// sharedKey is a shared key as a worker's hello names it.
+type sharedKey struct {
+	id   int64
+	name string
+	// public is the key's public key; nil for a key not bound yet, whose
+	// hash then keys a proof that binds it, until bindBy.
+	public ed25519.PublicKey
+	hash   [sha256.Size]byte
+	bindBy time.Time
+}
+
+// Shared is the shared key a worker names by sharedKeyID.
+func (k *Keyring) Shared(name string) (sharedKey, bool) {
 	if k.configID != "" && name == k.configID {
-		return ConfigKeyID, keyHash(k.config), true
+		return sharedKey{id: ConfigKeyID, name: "the configuration's", public: k.configPublic}, true
 	}
 	for _, l := range *k.live.Load() {
 		if l.shared != "" && l.shared == name {
-			return l.id, l.hash, true
+			return sharedKey{id: l.id, name: l.name, public: l.public, hash: l.hash, bindBy: l.bindBy}, true
 		}
 	}
-	return 0, [sha256.Size]byte{}, false
+	return sharedKey{}, false
+}
+
+// Bind keeps public as the public key of shared key id, made before keys
+// stood for key pairs, in place of the key's hash: the first bind wins.
+// It reports whether the key is bound to public now, by this bind or one
+// before it; false when it is bound to another, or revoked.
+func (k *Keyring) Bind(ctx context.Context, id int64, public ed25519.PublicKey) (bool, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	var named string
+	for _, l := range *k.live.Load() {
+		if l.id == id && l.machine == "" {
+			named = l.shared
+		}
+	}
+	h := sha256.Sum256(public)
+	n, err := k.q.BindWorkerKey(ctx, db.BindWorkerKeyParams{PublicKey: public, Hash: h[:], SharedID: &named, ID: id})
+	if err != nil {
+		return false, err
+	}
+	if err := k.load(ctx); err != nil {
+		return false, err
+	}
+	if n > 0 {
+		return true, nil
+	}
+	return slices.ContainsFunc(*k.live.Load(), func(l liveKey) bool {
+		return l.id == id && l.machine == "" && bytes.Equal(l.public, public)
+	}), nil
 }
 
 // Live reports whether key id still admits.
@@ -192,11 +256,21 @@ func (k *Keyring) Live(id int64) bool {
 // the worker it belongs to.
 func (k *Keyring) Own(public ed25519.PublicKey) (int64, string, bool) {
 	for _, l := range *k.live.Load() {
-		if l.public != nil && bytes.Equal(l.public, public) {
+		if l.machine != "" && bytes.Equal(l.public, public) {
 			return l.id, l.machine, true
 		}
 	}
 	return 0, "", false
+}
+
+// Name is the name of key id, while it admits.
+func (k *Keyring) Name(id int64) string {
+	for _, l := range *k.live.Load() {
+		if l.id == id {
+			return l.name
+		}
+	}
+	return ""
 }
 
 // MachineID is the ID of the machine own key id was made for.
@@ -229,7 +303,7 @@ func (k *Keyring) Removed(public ed25519.PublicKey) bool {
 // Owned reports whether a machine's own key joins as the worker called
 // name, which a shared key then can't take.
 func (k *Keyring) Owned(name string) bool {
-	return slices.ContainsFunc(*k.live.Load(), func(l liveKey) bool { return l.public != nil && strings.EqualFold(l.machine, name) })
+	return slices.ContainsFunc(*k.live.Load(), func(l liveKey) bool { return l.machine != "" && strings.EqualFold(l.machine, name) })
 }
 
 // FormerName is the name of the worker the machine with machineID last
@@ -281,10 +355,11 @@ func (k *Keyring) Make(ctx context.Context, name string) (string, KeyInfo, error
 		return "", KeyInfo{}, ErrKeyName
 	}
 	key := NewKey()
-	h := keyHash(key)
+	public := publicOf(sharedPair(key))
+	h, named := sha256.Sum256(public), sharedKeyID(keyHash(key))
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	row, err := k.q.CreateWorkerKey(ctx, db.CreateWorkerKeyParams{Name: name, Hash: h[:]})
+	row, err := k.q.CreateWorkerKey(ctx, db.CreateWorkerKeyParams{Name: name, Hash: h[:], PublicKey: public, SharedID: &named})
 	if err != nil {
 		return "", KeyInfo{}, err
 	}

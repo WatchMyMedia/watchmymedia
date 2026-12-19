@@ -8,14 +8,18 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+	"time"
 
 	"watchmymedia/server/internal/config"
+	"watchmymedia/server/internal/workers/floor"
 )
 
 // The worker's identity, kept in its folder: its machine ID (machineFile),
@@ -236,6 +240,9 @@ func (c *Client) forgetKey() {
 func (c *Client) forgetServer() {
 	c.stMu.Lock()
 	c.server, c.fixed, c.pin, c.approved = ServerRef{}, false, nil, false
+	// What the server said it runs was its own.
+	c.proven, c.offered = "", ""
+	c.writeUpdateLocked("")
 	c.stMu.Unlock()
 	if c.cfg.Dir != "" {
 		_ = os.Remove(filepath.Join(c.cfg.Dir, serverFile))
@@ -305,44 +312,204 @@ func (c *Client) pinLocked(server ed25519.PublicKey) error {
 
 // noteVersionLocked keeps the server's version as the server says it, for
 // the status: from its announcement, its answers and its orders, none of
-// which is signed. updateFile is written only from a version a verified
-// hello signed (provedVersionLocked).
+// which is signed. What the worker updates to comes only from a version a
+// verified hello signed (provedVersionLocked), or in setup from the answer
+// of the server the person chose (offeredVersionLocked).
 func (c *Client) noteVersionLocked(v string) {
-	if v != "" && v != c.server.Version {
+	if v = floor.Bare(v); v != "" && v != c.server.Version {
 		c.server.Version = v
 	}
 }
 
-// releaseVersion is a version a release has: what updateFile may name.
-var releaseVersion = regexp.MustCompile(`^\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?$`)
+// UpdateFloor is the oldest version a worker moves to (floor.Version). A
+// server before it, or anything at its address that says so, gets
+// ErrVersion and no update.
+const UpdateFloor = floor.Version
 
-// provedVersionLocked keeps the server's version as a verified hello
-// signed it, and writes updateFile while it differs from the worker's, by
-// exact compare, older or newer: a worker installs its server's release,
-// never another. The updater that reads the file runs as root or SYSTEM,
-// so nothing else writes it: anyone at the server's address could
-// otherwise have it install an old release.
+// provedVersionLocked keeps the server's version as a verified hello from
+// the server the worker pinned signed it: the version the worker updates
+// to, while it differs from its own, older or newer, at UpdateFloor or
+// later. The updater that reads updateFile runs as root or SYSTEM, so
+// nothing a server says unsigned decides it once the worker has a key:
+// anyone at the server's address could otherwise have it install an old
+// release.
 func (c *Client) provedVersionLocked(v string) {
+	v = floor.Bare(v)
 	c.noteVersionLocked(v)
-	if v == "" || v == c.proven {
+	if v == "" {
 		return
+	}
+	if v != c.proven && v != c.cfg.Version {
+		switch {
+		case !floor.Release(v):
+			c.log.Warn("worker won't update to its server's version: not a release's", "version", v)
+		case !floor.Reached(v):
+			c.log.Warn("worker won't update to its server's version: workers before it don't join by approval; update the server", "version", v, "floor", UpdateFloor)
+		}
 	}
 	c.proven = v
-	if c.cfg.Dir == "" {
+	c.syncUpdateLocked()
+}
+
+// offeredVersionLocked keeps the version the server said, unsigned, in
+// refusing to let the machine ask for another version than its own. It is
+// what the worker updates to only in setup (updateToLocked): while it has
+// no key, for a server the person chose on the control address, as a new
+// app has to match its server before it can ask.
+func (c *Client) offeredVersionLocked(v string) {
+	v = floor.Bare(v)
+	c.noteVersionLocked(v)
+	if v == "" {
 		return
 	}
-	path := filepath.Join(c.cfg.Dir, updateFile)
+	c.offered = v
+	c.syncUpdateLocked()
+}
+
+// updateToLocked is the version the worker updates to, "" for none, and
+// whether it knows: a verified hello's, or in setup the chosen server's
+// answer's, while it isn't the worker's own and is a release at
+// UpdateFloor or later.
+func (c *Client) updateToLocked() (v string, known bool) {
+	v = c.proven
+	if v == "" && c.chosen && c.shared == "" && !c.approved {
+		v = c.offered
+	}
+	if v == "" {
+		return "", false
+	}
+	if v == c.cfg.Version || !floor.Reached(v) {
+		return "", true
+	}
+	return v, true
+}
+
+// syncUpdateLocked writes updateFile with the version the worker updates
+// to, or removes it when there is none or updating automatically is off,
+// and tells WantUpdate. Until the worker knows, it leaves the file as it
+// was.
+func (c *Client) syncUpdateLocked() {
+	v, known := c.updateToLocked()
+	if !c.autoUpdate {
+		v, known = "", true
+	}
+	if known {
+		c.writeUpdateLocked(v)
+	}
+}
+
+// writeUpdateLocked makes v the version updateFile names, removing it for
+// "", and tells WantUpdate when that changes.
+func (c *Client) writeUpdateLocked(v string) {
+	if v == c.wrote {
+		return
+	}
+	if c.cfg.Dir != "" {
+		path := filepath.Join(c.cfg.Dir, updateFile)
+		if v == "" {
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				c.log.Warn("worker can't take back the version to update to", "err", err)
+				return
+			}
+		} else {
+			b, _ := json.Marshal(Update{Version: v})
+			if err := writeFile(path, string(b), true); err != nil {
+				c.log.Warn("worker can't say which version to update to", "err", err)
+				return
+			}
+		}
+	}
+	c.wrote = v
+	if c.cfg.WantUpdate != nil {
+		c.cfg.WantUpdate(v)
+	}
+}
+
+// updateError is the form of an update's error code.
+var updateError = regexp.MustCompile(`^[a-z][a-z_]{0,31}$`)
+
+// SetUpdateState is how installing version goes, as what installs it says
+// (the Mac's launch daemon over its pipe, or the updater an app starts on
+// the control address): the status's update shows it while it names that
+// version. An empty state clears it. An error code, in its short form, and
+// when to try again go with failed alone.
+func (c *Client) SetUpdateState(version string, state UpdateState, code string, retryAt *time.Time) error {
+	version = floor.Bare(version)
 	switch {
-	case v == c.cfg.Version:
-		_ = os.Remove(path)
-		return
-	case !releaseVersion.MatchString(v):
-		c.log.Warn("worker won't update to its server's version: not a release's", "version", v)
+	case state == "":
+		version, code, retryAt = "", "", nil
+	case !slices.Contains(UpdateStates, state):
+		return fmt.Errorf("%w: an update's state is one of %v, not %q", ErrSetting, UpdateStates, state)
+	case !floor.Release(version):
+		return fmt.Errorf("%w: %q is not a release's version", ErrSetting, version)
+	case state != UpdateFailed && (code != "" || retryAt != nil):
+		return fmt.Errorf("%w: an error and a time to try again go with failed alone", ErrSetting)
+	case code != "" && !updateError.MatchString(code):
+		return fmt.Errorf("%w: an update's error is a short code, not %q", ErrSetting, code)
+	}
+	if retryAt != nil {
+		at := retryAt.UTC()
+		retryAt = &at
+	}
+	c.stMu.Lock()
+	defer c.stMu.Unlock()
+	u := &c.updating
+	if u.version == version && u.state == state && u.err == code && (u.retryAt == nil) == (retryAt == nil) && (retryAt == nil || u.retryAt.Equal(*retryAt)) {
+		return nil
+	}
+	u.version, u.state, u.err, u.retryAt = version, state, code, retryAt
+	c.bumpLocked()
+	return nil
+}
+
+// WantedUpdate is the version the worker last said to update to, "" for
+// none: what WantUpdate was last told, or what updateFile named as it
+// started.
+func (c *Client) WantedUpdate() string {
+	c.stMu.Lock()
+	defer c.stMu.Unlock()
+	return c.wrote
+}
+
+// loadUpdate is the version updateFile names, "" for none.
+func loadUpdate(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	b, err := os.ReadFile(filepath.Join(dir, updateFile)) //nolint:gosec // G304: the worker's own folder
+	var u Update
+	if err != nil || json.Unmarshal(b, &u) != nil {
+		return ""
+	}
+	return u.Version
+}
+
+// noAutoUpdateFile, in the worker's folder, turns updating automatically
+// off (ControlStatus.AutoUpdate): no updateFile is written while it is
+// there.
+const noAutoUpdateFile = "no-auto-update"
+
+func loadAutoUpdate(dir string) bool {
+	if dir == "" {
+		return true
+	}
+	_, err := os.Stat(filepath.Join(dir, noAutoUpdateFile))
+	return err != nil
+}
+
+func saveAutoUpdate(dir string, on bool, log *slog.Logger) {
+	if dir == "" {
 		return
 	}
-	b, _ := json.Marshal(Update{Version: v})
-	if err := writeFile(path, string(b), true); err != nil {
-		c.log.Warn("worker can't say which version to update to", "err", err)
+	path := filepath.Join(dir, noAutoUpdateFile)
+	var err error
+	if !on {
+		err = writeFile(path, "off", true)
+	} else if err = os.Remove(path); errors.Is(err, os.ErrNotExist) {
+		err = nil
+	}
+	if err != nil {
+		log.Warn("worker can't keep its automatic updates setting", "err", err)
 	}
 }
 

@@ -6,13 +6,13 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math/big"
 	"net/http"
-	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,6 +25,7 @@ import (
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/events"
 	"watchmymedia/server/internal/updates"
+	"watchmymedia/server/internal/workers/floor"
 )
 
 // How a worker program was installed, which it says when it asks to join
@@ -165,6 +166,8 @@ const (
 	refusedTurnedAway = "turned_away"
 	refusedInvalid    = "invalid"
 	refusedExpired    = "expired"
+	// refusedGrant is every refusal to redeem a grant, whatever was wrong.
+	refusedGrant = "grant_refused"
 )
 
 // askAnswer is the answer to a request: waiting, approved (with the name
@@ -208,15 +211,58 @@ type pending struct {
 	// seq orders requests as they came: two can come in one tick of the
 	// clock, as on Windows.
 	seq uint64
+	// grant is the approval an admin granted it to finish on the machine
+	// itself, nil for none (Grant).
+	grant *grant
 }
 
-// asks are the machines asking to join, and the addresses of those turned
-// away, which may not ask again until askAgainAfter has passed.
+// grant is an admin's approval of a request, given to the machine that
+// asks to finish: it approves the request once that machine signs it with
+// the request's own key (redeem). Only its SHA-256 is kept.
+type grant struct {
+	hash  [sha256.Size]byte
+	by    string
+	until time.Time
+	// tries is how many wrong tries it has had.
+	tries int
+}
+
+// Approving on the machine that asks: an app's page on it is given a grant
+// for its request, which the machine redeems with its request's key.
+const (
+	// grantFor is how long a grant lasts, at most: it ends with its
+	// request too.
+	grantFor = 2 * time.Minute
+	// grantTries is how many wrong tries end a grant.
+	grantTries = 5
+	// grantLabel begins what the machine signs to redeem a grant, with
+	// its request's ID and the grant on the lines after.
+	grantLabel = "watchmymedia worker grant v1\n"
+)
+
+// grantMessage is what the machine asking as request id signs to redeem
+// grant.
+func grantMessage(id, grant string) []byte { return []byte(grantLabel + id + "\n" + grant) }
+
+// redeemRequest is POST /api/worker/ask/{id}/redeem's body.
+type redeemRequest struct {
+	Grant string `json:"grant"`
+	// Signature is the request's own key's Ed25519 signature of
+	// grantMessage.
+	Signature string `json:"signature"`
+}
+
+// asks are the machines asking to join, and the holds on those turned
+// away, which may not ask again until askAgainAfter has passed or an admin
+// lifts the hold.
 type asks struct {
-	mu      sync.Mutex
-	byID    map[string]*pending
-	cooling map[string]time.Time
+	mu   sync.Mutex
+	byID map[string]*pending
+	// cooling is each hold by what it holds back (coolingKeys).
+	cooling map[string]*hold
 	seq     uint64
+	// draw draws a code, newCode unless a test says.
+	draw func() string
 	// names serialises approving and renaming, which choose names.
 	names sync.Mutex
 }
@@ -224,6 +270,75 @@ type asks struct {
 // maxMachineID is the longest machine ID kept: the program makes 32 hex
 // digits.
 const maxMachineID = 64
+
+// hold is a machine turned away: its address and its machine ID may not
+// ask again until until, unless an admin lifts it first (Lift).
+type hold struct {
+	HoldInfo
+	keys []string
+}
+
+// HoldInfo is a machine turned away, as an admin sees it.
+type HoldInfo struct {
+	// ID is the ID of the request it was turned away on.
+	ID      string
+	Name    string
+	System  System
+	Address string
+	Until   time.Time
+}
+
+// ErrNoSuchHold is a hold that was lifted or has passed.
+var ErrNoSuchHold = errors.New("no machine is held back by that: it was lifted, or a day passed")
+
+// Holds are the machines turned away and held back now, those held
+// longest first. From memory.
+func (s *Server) Holds() []HoldInfo {
+	s.asks.mu.Lock()
+	defer s.asks.mu.Unlock()
+	return s.asks.holdsLocked(s.now())
+}
+
+func (a *asks) holdsLocked(now time.Time) []HoldInfo {
+	out := []HoldInfo{}
+	for key, h := range a.cooling {
+		if key == h.keys[0] && h.Until.After(now) {
+			out = append(out, h.HoldInfo)
+		}
+	}
+	slices.SortFunc(out, func(x, y HoldInfo) int { return cmp.Or(x.Until.Compare(y.Until), strings.Compare(x.ID, y.ID)) })
+	return out
+}
+
+// Lift lets the machine turned away with hold id ask again at once.
+func (s *Server) Lift(id string) error {
+	s.asks.mu.Lock()
+	var found *hold
+	for _, h := range s.asks.cooling {
+		if h.ID == id && h.Until.After(s.now()) {
+			found = h
+		}
+	}
+	if found != nil {
+		s.asks.dropLocked(found)
+	}
+	s.asks.mu.Unlock()
+	if found == nil {
+		return ErrNoSuchHold
+	}
+	s.log.Info("worker hold lifted", "worker", found.Name, "from", found.Address)
+	s.changed()
+	return nil
+}
+
+// dropLocked forgets h by every key it holds back. Under a.mu.
+func (a *asks) dropLocked(h *hold) {
+	for _, key := range h.keys {
+		if a.cooling[key] == h {
+			delete(a.cooling, key)
+		}
+	}
+}
 
 // coolingKeys are what a request is held back by once its machine is
 // turned away: its address, and its machine's ID when it gave one.
@@ -293,12 +408,17 @@ func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, maxReport, &req) {
 		return
 	}
-	name := strings.TrimSpace(req.Name)
-	if err := config.CheckWorkerName(name); err != nil {
+	// A name of dots alone would be lost from the URL of the worker's page
+	// (. and ..): the machine is named the fallback instead, as one whose
+	// name holds a code is (addAsk).
+	name := statedText(req.Name)
+	if err := config.CheckWorkerName(name); errors.Is(err, config.ErrWorkerNameDots) {
+		name = fallbackName
+	} else if err != nil {
 		refuseAsk(w, http.StatusBadRequest, askRefusal{Error: refusedInvalid, Message: err.Error()})
 		return
 	}
-	if req.Version != s.version {
+	if !floor.Same(req.Version, s.version) {
 		refuseAsk(w, http.StatusConflict, askRefusal{Error: refusedVersion, ServerVersion: s.version,
 			Message: fmt.Sprintf("this server runs %s and the machine %s: a worker joins only on the same version", s.version, req.Version)})
 		return
@@ -363,6 +483,22 @@ func (s *Server) addAsk(ctx context.Context, p *pending, now time.Time) (askRefu
 	if err != nil {
 		return askRefusal{}, 0, err
 	}
+	// Codes are drawn only in add, under names: none is drawn before p is
+	// kept.
+	s.asks.mu.Lock()
+	for _, other := range s.asks.waitingLocked() {
+		if p.statesCode(other.Code) {
+			// A machine showing another's code beside its own row could be
+			// approved for it: it goes by the fallback, without the text
+			// that held the code.
+			s.log.Warn("a machine asks to join with another machine's code in what it says of itself: it is named "+fallbackName, "from", p.Address)
+			p.Name, p.System.Model, p.System.GPU = fallbackName, "", ""
+			if p.statesCode(other.Code) {
+				p.System.OS, p.System.Arch = "", ""
+			}
+		}
+	}
+	s.asks.mu.Unlock()
 	if former := s.keys.FormerName(p.MachineID); former != "" && !taken[strings.ToLower(former)] {
 		p.Name = former
 	} else {
@@ -379,14 +515,14 @@ func (a *asks) add(p *pending, now time.Time, lapse func()) (askRefusal, int) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, key := range p.coolingKeys() {
-		until, ok := a.cooling[key]
-		if !ok {
+		h := a.cooling[key]
+		if h == nil {
 			continue
 		}
-		if wait := until.Sub(now); wait > 0 {
+		if wait := h.Until.Sub(now); wait > 0 {
 			return askRefusal{Error: refusedTurnedAway, RetryAfter: seconds(wait), Message: "an admin turned this machine away: it may ask again tomorrow"}, http.StatusTooManyRequests
 		}
-		delete(a.cooling, key)
+		a.dropLocked(h)
 	}
 	waiting := a.waitingLocked()
 	for _, old := range waiting {
@@ -412,8 +548,14 @@ func (a *asks) add(p *pending, now time.Time, lapse func()) (askRefusal, int) {
 		return askRefusal{Error: refusedBusy, RetryAfter: seconds(waiting[0].ExpiresAt.Sub(now)),
 			Message: fmt.Sprintf("%d machines are already asking to join: it may ask again once one is answered", maxAsks)}, http.StatusTooManyRequests
 	}
-	for p.Code == "" || slices.ContainsFunc(waiting, func(x *pending) bool { return x.Code == p.Code }) {
-		p.Code = newCode()
+	// A code is new, and in nothing a machine waiting states about itself,
+	// this one included, so no row shows another's code.
+	draw := a.draw
+	if draw == nil {
+		draw = newCode
+	}
+	for p.Code == "" || p.statesCode(p.Code) || slices.ContainsFunc(waiting, func(x *pending) bool { return x.Code == p.Code || x.statesCode(p.Code) }) {
+		p.Code = draw()
 	}
 	if a.byID == nil {
 		a.byID = map[string]*pending{}
@@ -452,22 +594,47 @@ func installKind(v string) string {
 	return v
 }
 
-// clean is what a machine said it runs on, each part cut short and
-// stripped of what doesn't print.
+// clean is what a machine said it runs on, each part as statedText and
+// cut short.
 func (sys System) clean() System {
 	clip := func(v string) string {
-		v = strings.TrimSpace(strings.Map(func(r rune) rune {
-			if !unicode.IsPrint(r) {
-				return -1
-			}
-			return r
-		}, strings.ToValidUTF8(v, "")))
-		if utf8.RuneCountInString(v) > maxSystemField {
+		if v = statedText(v); utf8.RuneCountInString(v) > maxSystemField {
 			v = string([]rune(v)[:maxSystemField])
 		}
 		return v
 	}
 	return System{OS: clip(sys.OS), Arch: clip(sys.Arch), Model: clip(sys.Model), GPU: clip(sys.GPU)}
+}
+
+// statedText is text a machine states about itself (its name, its model,
+// its GPU, its system) as an admin's page shows it: valid UTF-8, trimmed,
+// and only what prints. That leaves out control characters and format
+// characters, among them those that change the direction text runs in
+// (U+061C, U+200E and U+200F, U+202A to U+202E, U+2066 to U+2069), which
+// could make it read as something else (TestStatedText).
+func statedText(v string) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(v, "")))
+}
+
+// fallbackName is the name a machine is given that asked with a name it
+// can't go by (dots alone), or whose name holds another machine's code;
+// with a number when it is taken.
+const fallbackName = "Worker"
+
+// statesCode reports whether what p states about itself holds code, in
+// either case: a page that shows it would show the code beside it.
+func (p *pending) statesCode(code string) bool {
+	for _, v := range []string{p.Name, p.System.Model, p.System.GPU, p.System.OS, p.System.Arch} {
+		if strings.Contains(strings.ToUpper(v), code) {
+			return true
+		}
+	}
+	return false
 }
 
 // answer holds a machine's request for its answer up to pollWait: the key
@@ -499,7 +666,13 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request) {
 			reply = &askAnswer{State: answerApproved, Name: p.name}
 			s.asks.forgetLocked(p)
 		case askTurnedAway:
-			reply = &askAnswer{State: answerTurnedAway, RetryAfter: seconds(s.asks.cooling[p.coolingKeys()[0]].Sub(s.now()))}
+			// A hold lifted before the machine heard lets it ask again
+			// at once.
+			var wait time.Duration
+			if h := s.asks.cooling[p.coolingKeys()[0]]; h != nil {
+				wait = h.Until.Sub(s.now())
+			}
+			reply = &askAnswer{State: answerTurnedAway, RetryAfter: seconds(wait)}
 			s.asks.forgetLocked(p)
 		}
 		s.asks.mu.Unlock()
@@ -575,44 +748,39 @@ func (s *Server) RequestByCode(code string) (RequestInfo, error) {
 	return *found, nil
 }
 
-// SameAddress reports whether caller, the address of a page asking for a
-// request by its code, is the one the request came from: the page then
-// runs on the machine that asks, and may fill the code in itself. Two
-// loopback addresses are one machine, the server's. IPv6 addresses are
-// compared whole, not by /64, which every machine on a home network
-// shares.
-func SameAddress(request, caller string) bool {
-	a, errA := netip.ParseAddr(request)
-	b, errB := netip.ParseAddr(caller)
-	if errA != nil || errB != nil {
-		return false
-	}
-	a, b = a.Unmap().WithZone(""), b.Unmap().WithZone("")
-	return a == b || (a.IsLoopback() && b.IsLoopback())
-}
-
 // waitingFor marks the request id as being answered, and returns it; nil
 // when it isn't waiting. code, unless "", is the code the admin typed,
 // which must be the request's.
 func (s *Server) waitingFor(id, code string) (*pending, error) {
 	s.asks.mu.Lock()
 	defer s.asks.mu.Unlock()
-	p := s.asks.byID[id]
+	p, err := s.asks.requestLocked(id, code)
+	if err != nil {
+		return nil, err
+	}
+	p.state = askApproving
+	return p, nil
+}
+
+// requestLocked is the request id while it waits for an answer, when code
+// (unless "") is the one it shows. Under a.mu.
+func (a *asks) requestLocked(id, code string) (*pending, error) {
+	p := a.byID[id]
 	if p == nil || p.state != askWaiting {
 		return nil, ErrNoSuchRequest
 	}
 	if code != "" && subtle.ConstantTimeCompare([]byte(strings.ToUpper(strings.TrimSpace(code))), []byte(p.Code)) != 1 {
 		return nil, ErrWrongCode
 	}
-	p.state = askApproving
 	return p, nil
 }
 
 // Approve approves the machine asking as request id, when code is the one
-// it shows: it is made a key of its own, listed as a worker, and given the
-// key when it next asks. It returns the name it joins as: the one it asked
-// for, unless a worker is listed under it already, when a number is added.
-func (s *Server) Approve(ctx context.Context, id, code string) (string, error) {
+// it shows, as the admin named by: its public key is kept as its own, it is
+// listed as a worker, and it is told when it next asks. It returns the name
+// it joins as: the one it asked for, unless a worker is listed under it
+// already, when a number is added.
+func (s *Server) Approve(ctx context.Context, id, code, by string) (string, error) {
 	if strings.TrimSpace(code) == "" {
 		return "", ErrWrongCode
 	}
@@ -620,7 +788,94 @@ func (s *Server) Approve(ctx context.Context, id, code string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	name, err := s.approve(ctx, p)
+	return s.approving(ctx, p, by, "worker approved")
+}
+
+// Grant gives the machine asking as request id an admin's approval to
+// finish itself, when code is the one it shows: a grant that approves the
+// request, as approved by by, once the machine signs it with the request's
+// own key (redeem), within grantFor and before the request ends. It
+// approves nothing until then, and a new one replaces the last. The grant
+// is in the reply alone: only its SHA-256 is kept.
+func (s *Server) Grant(id, code, by string) (string, time.Time, error) {
+	if strings.TrimSpace(code) == "" {
+		return "", time.Time{}, ErrWrongCode
+	}
+	s.asks.mu.Lock()
+	defer s.asks.mu.Unlock()
+	p, err := s.asks.requestLocked(id, code)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	raw := make([]byte, 32)
+	_, _ = rand.Read(raw)
+	text := encodeBytes(raw)
+	until := s.now().Add(grantFor)
+	if p.ExpiresAt.Before(until) {
+		until = p.ExpiresAt
+	}
+	p.grant = &grant{hash: sha256.Sum256([]byte(text)), by: by, until: until}
+	s.log.Info("worker request granted to finish on its machine", "worker", p.Name, "by", by, "from", p.Address)
+	return text, until, nil
+}
+
+// redeem approves a request with a grant an admin gave it (Grant), signed
+// with the request's own key, so only the machine that asked finishes an
+// approval made on a page. Every refusal is the same answer.
+func (s *Server) redeem(w http.ResponseWriter, r *http.Request) {
+	var req redeemRequest
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req)
+	p, by := (*pending)(nil), ""
+	if err == nil {
+		p, by = s.spend(r.PathValue("id"), req)
+	}
+	if p == nil {
+		refuseAsk(w, http.StatusForbidden, askRefusal{Error: refusedGrant, Message: "no grant to approve this request was redeemed"})
+		return
+	}
+	if _, err := s.approving(r.Context(), p, by, "worker approved on its own machine"); err != nil {
+		s.log.Error("workers: a machine's approval can't be kept", "err", err)
+		http.Error(w, "the server could not keep the approval", http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// spend takes the grant of request id when req redeems it: the grant
+// itself, unspent and in time, signed with the request's own key. It then
+// marks the request as being approved and returns it, with the admin who
+// granted it; nil when req doesn't redeem it. A wrong try counts against
+// the request's grant, and the grantTries-th ends it.
+func (s *Server) spend(id string, req redeemRequest) (*pending, string) {
+	s.asks.mu.Lock()
+	defer s.asks.mu.Unlock()
+	p := s.asks.byID[id]
+	if p == nil || p.state != askWaiting || p.grant == nil {
+		return nil, ""
+	}
+	g := p.grant
+	if !s.now().Before(g.until) {
+		p.grant = nil
+		return nil, ""
+	}
+	given := sha256.Sum256([]byte(req.Grant))
+	same := subtle.ConstantTimeCompare(given[:], g.hash[:]) == 1
+	sig, err := decodeBytes(req.Signature, ed25519.SignatureSize)
+	signed := err == nil && ed25519.Verify(p.public, grantMessage(p.ID, req.Grant), sig)
+	if !same || !signed {
+		if g.tries++; g.tries >= grantTries {
+			p.grant = nil
+		}
+		return nil, ""
+	}
+	p.grant, p.state = nil, askApproving
+	return p, g.by
+}
+
+// approving approves p, which waitingFor or spend marked as being
+// approved, as the admin named by, and logs what with its name.
+func (s *Server) approving(ctx context.Context, p *pending, by, what string) (string, error) {
+	name, err := s.approve(ctx, p, by)
 	s.asks.mu.Lock()
 	if err != nil {
 		if p.state == askApproving {
@@ -632,7 +887,7 @@ func (s *Server) Approve(ctx context.Context, id, code string) (string, error) {
 	p.state, p.name = askApproved, name
 	close(p.answered)
 	s.asks.mu.Unlock()
-	s.log.Info("worker approved", "worker", name, "code", p.Code, "from", p.Address)
+	s.log.Info(what, "worker", name, "by", by, "code", p.Code, "from", p.Address)
 	s.changed()
 	return name, nil
 }
@@ -640,7 +895,7 @@ func (s *Server) Approve(ctx context.Context, id, code string) (string, error) {
 // approve keeps the machine's public key and its record, under the name
 // it was given when it asked: still free, unless a worker with a shared
 // key joined under it since, when it takes the next free one.
-func (s *Server) approve(ctx context.Context, p *pending) (string, error) {
+func (s *Server) approve(ctx context.Context, p *pending, by string) (string, error) {
 	s.asks.names.Lock()
 	defer s.asks.names.Unlock()
 	taken, err := s.takenNames(ctx, p)
@@ -655,7 +910,7 @@ func (s *Server) approve(ctx context.Context, p *pending) (string, error) {
 	system, _ := json.Marshal(p.System)
 	now := s.now()
 	if _, err := s.q.RecordWorkerApproved(ctx, db.RecordWorkerApprovedParams{Name: name, KeyID: &info.ID, Now: db.FormatTime(now), Version: s.version,
-		Install: p.Install, System: string(system), MachineID: p.MachineID}); err != nil {
+		Install: p.Install, System: string(system), MachineID: p.MachineID, ApprovedBy: by}); err != nil {
 		if _, rerr := s.keys.RevokeMachine(context.WithoutCancel(ctx), name); rerr != nil {
 			s.log.Warn("worker's key not revoked", "worker", name, "err", rerr)
 		}
@@ -734,18 +989,24 @@ func (s *Server) TurnAway(id string) error {
 	}
 	s.asks.mu.Lock()
 	if s.asks.cooling == nil {
-		s.asks.cooling = map[string]time.Time{}
+		s.asks.cooling = map[string]*hold{}
 	}
 	now := s.now()
 	if len(s.asks.cooling) >= maxCooling-1 {
-		for key, until := range s.asks.cooling {
-			if !until.After(now) || len(s.asks.cooling) >= maxCooling-1 {
-				delete(s.asks.cooling, key)
+		for _, h := range s.asks.cooling {
+			if !h.Until.After(now) || len(s.asks.cooling) >= maxCooling-1 {
+				s.asks.dropLocked(h)
 			}
 		}
 	}
-	for _, key := range p.coolingKeys() {
-		s.asks.cooling[key] = now.Add(askAgainAfter)
+	h := &hold{ID: p.ID, Name: p.Name, System: p.System, Address: p.Address, Until: now.Add(askAgainAfter), keys: p.coolingKeys()}
+	for _, key := range h.keys {
+		if old := s.asks.cooling[key]; old != nil {
+			// The machine turned away again: the new hold replaces the
+			// old one whole.
+			s.asks.dropLocked(old)
+		}
+		s.asks.cooling[key] = h
 	}
 	p.state = askTurnedAway
 	close(p.answered)

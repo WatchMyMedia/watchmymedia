@@ -21,6 +21,7 @@ import (
 	"watchmymedia/server/internal/config"
 	"watchmymedia/server/internal/ffexec"
 	"watchmymedia/server/internal/playback"
+	"watchmymedia/server/internal/workers/floor"
 )
 
 // ClientConfig is how a worker runs.
@@ -73,6 +74,12 @@ type ClientConfig struct {
 	// Retest tests what the worker converts with again, when the server
 	// asks; nil sends Caps again.
 	Retest func(context.Context) playback.Capabilities
+	// WantUpdate is told the version the worker should update to whenever
+	// it changes, "" for none, as updateFile says it: a Mac's launch
+	// daemon hands it to the root process that installs it. It is called
+	// with the status's lock held, so it must not call back into the
+	// worker.
+	WantUpdate func(version string)
 	// KeepAwake holds off the machine's sleep while it is idle on power,
 	// when the program does that itself (a Mac's launch daemon, before
 	// anyone logs in); nil when its app or service host does. The setting
@@ -144,8 +151,24 @@ type Client struct {
 	candidate  ed25519.PublicKey
 	askingAnew bool
 	// proven is the server's version as a verified hello last signed it,
-	// which alone decides updateFile.
-	proven        string
+	// which decides the version the worker updates to (updateToLocked);
+	// offered the version the server said in refusing to let the machine
+	// ask, which decides it in setup, for a server chosen on the control
+	// address (chosen). wrote is the version updateFile names, and
+	// autoUpdate whether it is written at all.
+	proven     string
+	offered    string
+	chosen     bool
+	wrote      string
+	autoUpdate bool
+	// updating is how installing version goes, as what installs it last
+	// said (SetUpdateState).
+	updating struct {
+		version string
+		state   UpdateState
+		err     string
+		retryAt *time.Time
+	}
 	approved      bool
 	keyText       string
 	own           ed25519.PrivateKey
@@ -162,6 +185,8 @@ type Client struct {
 	retryAt       time.Time
 	duplicateFrom string
 	keepAwake     bool
+	// asking is the request it waits for an answer to now, nil for none.
+	asking *askReply
 
 	// onSource, in tests, sees each run's source once the run is over.
 	onSource func(*source)
@@ -172,6 +197,9 @@ const sendEvery = 50 * time.Millisecond
 
 // NewClient makes a worker.
 func NewClient(cfg ClientConfig) *Client {
+	// A release build is stamped with its tag (v3.3.0): the worker says,
+	// compares and writes versions bare.
+	cfg.Version = floor.Bare(cfg.Version)
 	if cfg.Blocks == (Blocks{}) {
 		cfg.Blocks = defaultBlocks
 	}
@@ -217,6 +245,9 @@ func NewClient(cfg ClientConfig) *Client {
 	if cfg.KeepAwake != nil {
 		cfg.KeepAwake(c.keepAwake)
 	}
+	c.wrote, c.autoUpdate = loadUpdate(cfg.Dir), loadAutoUpdate(cfg.Dir)
+	// With updating automatically off, a file left from before goes.
+	c.syncUpdateLocked()
 	return c
 }
 

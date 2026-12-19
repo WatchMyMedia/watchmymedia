@@ -19,6 +19,7 @@ import (
 	"watchmymedia/server/internal/ffexec"
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/workers"
+	"watchmymedia/server/internal/workers/floor"
 )
 
 // workerCommand runs this machine as a worker: it converts plays for its
@@ -100,11 +101,26 @@ func workerCommand() error {
 	}
 	scan := newAdapterScanner()
 	converting, keepAwake := holdSleep(log)
+	want, updating := daemonPipe(log)
 	c := workers.NewClient(workers.ClientConfig{Server: cfg.Server, ServerID: cfg.ServerID, ServerKey: cfg.ServerKey, Key: cfg.Key, KeyFile: cfg.KeyFile, Name: cfg.Name, Version: version,
 		Install: cfg.Install, System: workers.ThisSystem(ctx), Watch: watchServers, Dir: cfg.Dir, FFmpeg: cfg.FFmpeg,
 		Detect: detect, Retest: retest, Max: cfg.Max, Paths: cfg.Paths, Log: log, Converting: converting, KeepAwake: keepAwake,
-		GPUName: func(ctx context.Context, caps playback.Capabilities) string { return workers.GPUName(ctx, caps, scan) }})
+		WantUpdate: want, GPUName: func(ctx context.Context, caps playback.Capabilities) string { return workers.GPUName(ctx, caps, scan) }})
 	client.Store(c)
+	if want != nil {
+		// What it wanted as it started, then each change, and how
+		// installing goes back.
+		want(c.WantedUpdate())
+		go updating(func(version, state, code string, retryAt time.Time) {
+			var at *time.Time
+			if !retryAt.IsZero() {
+				at = &retryAt
+			}
+			if err := c.SetUpdateState(version, workers.UpdateState(state), code, at); err != nil {
+				log.Warn("worker ignores what its launch daemon says of an update", "err", err)
+			}
+		})
+	}
 
 	// Health checks and the app's requests are answered from the start.
 	if cfg.Health != "" {
@@ -164,7 +180,7 @@ func watchServers(ctx context.Context, found func([]workers.ServerRef)) error {
 	return discovery.Watch(ctx, func(list []discovery.Found) {
 		refs := make([]workers.ServerRef, len(list))
 		for i, f := range list {
-			refs[i] = workers.ServerRef{ID: f.ID, Name: f.Name, Address: f.Address, Version: f.Version}
+			refs[i] = workers.ServerRef{ID: f.ID, Name: f.Name, Address: f.Address, Version: floor.Bare(f.Version)}
 		}
 		found(refs)
 	})

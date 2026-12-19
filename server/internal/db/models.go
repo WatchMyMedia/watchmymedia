@@ -1343,6 +1343,8 @@ type Worker struct {
 	Install       string `json:"install"`
 	System        string `json:"system"`
 	MachineID     string `json:"machine_id"`
+	ApprovedBy    string `json:"approved_by"`
+	ApprovedAt    string `json:"approved_at"`
 }
 
 type WorkerKey struct {
@@ -1355,4 +1357,6 @@ type WorkerKey struct {
 	Machine    *string `json:"machine"`
 	PublicKey  []byte  `json:"public_key"`
 	MachineID  *string `json:"machine_id"`
+	SharedID   *string `json:"shared_id"`
+	BindBy     *string `json:"bind_by"`
 }

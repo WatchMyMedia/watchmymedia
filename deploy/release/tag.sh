@@ -4,7 +4,8 @@
 # checkout, so the branch checked out here and any local changes do not
 # matter. First it checks that the tag is a version the apps can number
 # (apple/scripts/version.sh), that it is newer than every release tag so far,
-# and that CHANGELOG.md on main has its notes (notes.sh).
+# that it is not before the workers' floor on main (floor.sh), and that
+# CHANGELOG.md on main has its notes (notes.sh).
 #
 #   deploy/release/tag.sh v1.2.3          shows what it will tag and asks
 #   YES=1 deploy/release/tag.sh v1.2.3    does not ask
@@ -32,6 +33,8 @@ while read -r t; do
   if ((b > newest_build)); then newest=$t newest_build=$b; fi
 done < <(git tag --list 'v*')
 ((build > newest_build)) || die "$tag is not newer than $newest"
+git show "$commit:server/internal/workers/testdata/worker-floor.txt" | deploy/release/floor.sh "$tag" - ||
+  die "$tag is before the version main's transcoding workers move to at the least"
 notes=$(git show "$commit:CHANGELOG.md" | deploy/release/notes.sh "$tag" -) ||
   die "add a \"## ${tag#v}\" section to CHANGELOG.md on main first"
 

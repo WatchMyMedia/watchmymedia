@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
-	"crypto/hmac"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -70,7 +69,8 @@ func (c *Client) hello(ctx context.Context) (*helloDone, error) {
 		h.mine = publicOf(own)
 		req.PublicKey = encodeKey(h.mine)
 	case shared != "":
-		req.SharedKey = sharedKeyID(sharedHash(shared))
+		h.mine = publicOf(sharedPair(shared))
+		req.PublicKey, req.SharedKey = encodeKey(h.mine), sharedKeyID(sharedHash(shared))
 	default:
 		return nil, errUnknown
 	}
@@ -95,14 +95,6 @@ func (c *Client) hello(ctx context.Context) (*helloDone, error) {
 	proof, err := base64.RawURLEncoding.DecodeString(h.reply.Proof)
 	if err != nil || !ed25519.Verify(server, serverSays(h.nonceW, h.nonceS, server, h.mine, outcomeHello, h.reply.Server), proof) {
 		return nil, errNotServer
-	}
-	if shared != "" {
-		// The server knows the workers key, which only the server it was
-		// made for does.
-		kp, err := base64.RawURLEncoding.DecodeString(h.reply.KeyProof)
-		if err != nil || !hmac.Equal(sharedProof(sharedHash(shared), transcript(sideServer, h.nonceW, h.nonceS, server, nil)), kp) {
-			return nil, errNotServer
-		}
 	}
 	if id != "" && h.reply.Server.ID != id {
 		return nil, errNotServer
@@ -177,14 +169,15 @@ func (c *Client) proved(ctx context.Context, path string, jr joinRequest, out an
 	c.stMu.Lock()
 	own, shared := c.own, c.shared
 	c.stMu.Unlock()
-	msg := transcript(sideWorker, h.nonceW, h.nonceS, h.server, h.mine)
-	var proof []byte
-	if own != nil {
-		proof = ed25519.Sign(own, msg)
-	} else {
-		proof = sharedProof(sharedHash(shared), msg)
+	key := own
+	if key == nil {
+		key = sharedPair(shared)
 	}
-	jr.Hello, jr.Proof = h.reply.Nonce, encodeBytes(proof)
+	jr.Hello, jr.Proof = h.reply.Nonce, encodeBytes(ed25519.Sign(key, transcript(sideWorker, h.nonceW, h.nonceS, h.server, h.mine)))
+	if h.reply.Bind && own == nil {
+		// A key made before keys stood for key pairs: this join binds it.
+		jr.BindProof = encodeBytes(bindProof(sharedHash(shared), h.nonceW, h.nonceS, h.server, h.mine))
+	}
 	status, why, err := c.post(ctx, path, jr, out)
 	if err != nil {
 		return 0, err

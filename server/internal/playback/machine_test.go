@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"watchmymedia/server/internal/ffexec"
+	"watchmymedia/server/internal/replace"
 )
 
 // remoteMachine runs runs the way a machine other than this server does:
@@ -203,7 +204,8 @@ func place(dir, name string, b []byte) error {
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, filepath.Join(dir, name)); err != nil {
+	// As a worker's are: the session may be claiming the playlist.
+	if err := replace.File(tmp, filepath.Join(dir, name)); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}
@@ -535,6 +537,10 @@ func TestPlacedPlaysTakeNoSlotsHere(t *testing.T) {
 	m.processes.used = m.processes.max
 	m.processes.mu.Unlock()
 	machine := newRemoteMachine(t, "mini PC", ffmpeg, detectedCaps(ffmpeg, "software"))
+	// Before the machine's folder and the server's go: the placed plays'
+	// runs write into both until they stop, and on Windows a folder being
+	// written to can't be deleted.
+	t.Cleanup(m.StopAll)
 	placeOn(m, machine)
 	var placed []*Session
 	for i := range 3 {

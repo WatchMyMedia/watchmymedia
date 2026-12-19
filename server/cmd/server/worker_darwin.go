@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"sync"
+	"time"
 
 	"watchmymedia/server/internal/config"
 	"watchmymedia/server/internal/workers/claim"
@@ -32,18 +34,41 @@ func workerAsOwner(ctx context.Context, cfg config.Worker, log *slog.Logger) (ha
 	if os.Geteuid() != 0 {
 		return true, errors.New("WATCHMYMEDIA_WORKER_RUN_AS=owner is for the worker's launch daemon, which runs as root")
 	}
-	return true, claim.New(ctx, cfg.Dir, os.Stderr, log).Run(ctx)
+	return true, claim.New(ctx, cfg.Dir, daemonLog(), log).Run(ctx)
 }
+
+// daemonLog is where the launch daemon logs: its standard error, which
+// launchd keeps in claim.DaemonLog, kept to a size.
+var daemonLog = sync.OnceValue(func() io.Writer { return claim.KeptLog(os.Stderr, claim.DaemonLog) })
 
 // workerLog is where the worker logs: for one the launch daemon started,
 // the log it keeps in its own folder as its owner (the daemon, which runs
 // as root, opens nothing there), with standard error on the same file for
-// what the runtime writes; otherwise standard output.
+// what the runtime writes; for the launch daemon itself, daemonLog;
+// otherwise standard output.
 func workerLog(cfg config.Worker) io.Writer {
-	if os.Getenv(claim.ChildEnv) != "1" {
+	switch {
+	case cfg.RunAs == "owner" && os.Geteuid() == 0:
+		return daemonLog()
+	case os.Getenv(claim.ChildEnv) != "1":
 		return os.Stdout
 	}
 	return claim.OpenLog(cfg.Dir, func(f *os.File) { _ = unix.Dup2(int(f.Fd()), int(os.Stderr.Fd())) })
+}
+
+// daemonPipe, for a worker the launch daemon started, is its pipe to the
+// daemon: want tells it the version to install, and run, until the pipe
+// closes, hands on how installing goes. Both are nil for a worker an app
+// started, which reads update.json instead.
+func daemonPipe(log *slog.Logger) (want func(version string), run func(state func(version, state, code string, retryAt time.Time))) {
+	pipe, err := claim.ChildPipe()
+	if err != nil {
+		log.Warn("worker has no pipe to its launch daemon: it can't ask for updates", "err", err)
+	}
+	if pipe == nil {
+		return nil, nil
+	}
+	return pipe.Want, pipe.Run
 }
 
 // holdSleep, for a worker the launch daemon started, holds off the Mac's

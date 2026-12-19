@@ -1,9 +1,18 @@
 -- Workers, the machines converting this server's plays, and the keys they
 -- join with (00067_workers.sql).
 
+-- A key for start-up files, kept as the public key of the key pair it
+-- stands for: hash is the public key's SHA-256 (00068).
 -- name: CreateWorkerKey :one
-INSERT INTO worker_keys (name, hash) VALUES (?, ?)
+INSERT INTO worker_keys (name, hash, public_key, shared_id) VALUES (?, ?, ?, ?)
 RETURNING *;
+
+-- Binds a key made before to its public key, replacing the key's SHA-256
+-- with the public key's. The first bind wins: once bound, or revoked, the
+-- key binds nothing more.
+-- name: BindWorkerKey :execrows
+UPDATE worker_keys SET public_key = ?, hash = ?, shared_id = ?
+WHERE id = ? AND machine IS NULL AND public_key IS NULL AND revoked_at IS NULL;
 
 -- A key of a machine's own, its public key, kept when an admin approved
 -- it (00068_worker_machine_keys.sql).
@@ -42,10 +51,12 @@ RETURNING *;
 -- what it said when it asked. A record of the name it takes over keeps
 -- what the admin set for it.
 -- name: RecordWorkerApproved :one
-INSERT INTO workers (name, key_id, first_seen, last_seen, version, install, system, machine_id)
-VALUES (sqlc.arg(name), sqlc.arg(key_id), sqlc.arg(now), sqlc.arg(now), sqlc.arg(version), sqlc.arg(install), sqlc.arg(system), sqlc.arg(machine_id))
+INSERT INTO workers (name, key_id, first_seen, last_seen, version, install, system, machine_id, approved_by, approved_at)
+VALUES (sqlc.arg(name), sqlc.arg(key_id), sqlc.arg(now), sqlc.arg(now), sqlc.arg(version), sqlc.arg(install), sqlc.arg(system), sqlc.arg(machine_id),
+    sqlc.arg(approved_by), sqlc.arg(now))
 ON CONFLICT (name) DO UPDATE SET key_id = excluded.key_id, last_seen = excluded.last_seen,
-    version = excluded.version, install = excluded.install, system = excluded.system, machine_id = excluded.machine_id
+    version = excluded.version, install = excluded.install, system = excluded.system, machine_id = excluded.machine_id,
+    approved_by = excluded.approved_by, approved_at = excluded.approved_at
 RETURNING *;
 
 -- name: RenameWorker :execrows

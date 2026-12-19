@@ -161,9 +161,14 @@ type ControlStatus struct {
 	GPU     string `json:"gpu,omitempty"`
 	// Error is why it can't go on joining, absent when it can.
 	Error SetupError `json:"error,omitempty"`
-	// Update is the server's version when the server runs another one than
-	// this worker, older or newer: the app installs that version. The
-	// program also writes it to update.json in its folder.
+	// Update is the version the worker updates to, older or newer than its
+	// own: its server's, as a verified hello from the server it pinned
+	// signed it, or in setup, with no key yet, as the server the person
+	// chose on the control address answered. Never a version before
+	// UpdateFloor, and never one an announcement alone or an unsigned
+	// answer said once there is a key. The app installs it; the program
+	// also writes it to update.json in its folder unless AutoUpdate is
+	// off.
 	Update *Update `json:"update,omitempty"`
 	// RetryAt is when it asks again, turned away (when it may, once told
 	// to ask again) or with too many wrong keys from its address (by
@@ -177,6 +182,11 @@ type ControlStatus struct {
 	// program acts on it only where it keeps the machine awake itself (a
 	// Mac's launch daemon), and the app or service host elsewhere.
 	KeepAwake *bool `json:"keepAwake,omitempty"`
+	// AutoUpdate is false when the worker writes no update.json, so
+	// nothing installs a version by itself, absent when it does (on, as it
+	// starts). Update still names the version the server needs, for an app
+	// to offer by hand.
+	AutoUpdate *bool `json:"autoUpdate,omitempty"`
 }
 
 // ServerRef is the server a worker joins.
@@ -191,10 +201,52 @@ type ServerRef struct {
 }
 
 // Update is the version the worker's server runs, when it isn't the
-// worker's.
+// worker's, and how installing it goes, where the program hears from what
+// installs it (the Mac's launch daemon).
 type Update struct {
 	Version string `json:"version"`
+	// State is where installing it is, absent before anything has started
+	// or where nothing reports it (UpdateReport).
+	State UpdateState `json:"state,omitempty"`
+	// Error is why the last try failed, with State failed: a short code an
+	// app words. The Mac's updater says not_out (no such version in the
+	// feed), download, signature (the feed's), not_signed (the app inside),
+	// not_writable, plays (they didn't end in time), system (macOS too
+	// old), no_installer (a build that can't install updates) or failed.
+	Error string `json:"error,omitempty"`
+	// RetryAt is when it is tried again, with State failed.
+	RetryAt *time.Time `json:"retryAt,omitempty"`
 }
+
+// UpdateReport is what POST /api/control/update takes from what installs
+// an update, for the status's update: how installing Version goes. An
+// empty State clears it.
+type UpdateReport struct {
+	Version string      `json:"version"`
+	State   UpdateState `json:"state,omitempty"`
+	Error   string      `json:"error,omitempty"`
+	RetryAt *time.Time  `json:"retryAt,omitempty"`
+}
+
+// UpdateState is where installing an update is.
+type UpdateState string
+
+// The states an update goes through.
+const (
+	// UpdateWaiting: downloaded and checked, and waiting for the plays the
+	// worker converts to end or move elsewhere.
+	UpdateWaiting UpdateState = "waiting_for_plays"
+	// UpdateDownloading: being downloaded and checked.
+	UpdateDownloading UpdateState = "downloading"
+	// UpdateInstalling: being installed; the worker stops for it.
+	UpdateInstalling UpdateState = "installing"
+	// UpdateFailed: the last try failed (Update.Error), and it is tried
+	// again later.
+	UpdateFailed UpdateState = "failed"
+)
+
+// UpdateStates is every state, in the order an update goes through them.
+var UpdateStates = []UpdateState{UpdateDownloading, UpdateWaiting, UpdateInstalling, UpdateFailed}
 
 // SettingsChange is what POST /api/control/settings and POST
 // /api/worker/settings take: what changes, the rest left as it is.
@@ -202,9 +254,11 @@ type SettingsChange struct {
 	Paused   *bool   `json:"paused,omitempty"`
 	MaxPlays *int    `json:"maxPlays,omitempty"`
 	Name     *string `json:"name,omitempty"`
-	// KeepAwake is the machine's own (ControlStatus.KeepAwake), taken on
-	// the control address only.
-	KeepAwake *bool `json:"keepAwake,omitempty"`
+	// KeepAwake and AutoUpdate are the machine's own
+	// (ControlStatus.KeepAwake, AutoUpdate), taken on the control address
+	// only.
+	KeepAwake  *bool `json:"keepAwake,omitempty"`
+	AutoUpdate *bool `json:"autoUpdate,omitempty"`
 }
 
 // AskAgainRequest is what POST /api/control/ask-again may take.
@@ -212,6 +266,14 @@ type AskAgainRequest struct {
 	// NewMachine asks as a machine new to the server: a new key and
 	// machine ID.
 	NewMachine bool `json:"newMachine,omitempty"`
+}
+
+// RedeemRequest is what POST /api/control/redeem takes: the grant a page
+// on this machine was given to approve request, the one the machine waits
+// for an answer to (watchmymedia-worker://approved?request=<id>&grant=<grant>).
+type RedeemRequest struct {
+	Request string `json:"request"`
+	Grant   string `json:"grant"`
 }
 
 // ServerChoice is what POST /api/control/server takes: the server to
@@ -327,6 +389,33 @@ func controlHandler(c *Client, token, user string) http.Handler {
 	})
 	mux.HandleFunc("POST "+ControlPrefix+"/leave", func(w http.ResponseWriter, r *http.Request) {
 		writeStatus(w, c.Leave(r.Context()))
+	})
+	mux.HandleFunc("POST "+ControlPrefix+"/update", func(w http.ResponseWriter, r *http.Request) {
+		var u UpdateReport
+		if !readControl(w, r, &u) {
+			return
+		}
+		if err := c.SetUpdateState(u.Version, u.State, u.Error, u.RetryAt); err != nil {
+			refuseControl(w, http.StatusUnprocessableEntity, "invalid", err)
+			return
+		}
+		writeStatus(w, c.Status())
+	})
+	mux.HandleFunc("POST "+ControlPrefix+"/redeem", func(w http.ResponseWriter, r *http.Request) {
+		var g RedeemRequest
+		if !readControl(w, r, &g) {
+			return
+		}
+		switch err := c.Redeem(r.Context(), g.Request, g.Grant); {
+		case errors.Is(err, ErrNotMine):
+			refuseControl(w, http.StatusConflict, "not_mine", err)
+		case errors.Is(err, ErrGrantRefused):
+			refuseControl(w, http.StatusForbidden, "grant_refused", err)
+		case err != nil:
+			refuseControl(w, http.StatusBadGateway, "unreachable", err)
+		default:
+			writeStatus(w, c.Status())
+		}
 	})
 	mux.HandleFunc("POST "+ControlPrefix+"/retest", func(w http.ResponseWriter, r *http.Request) {
 		writeStatus(w, c.Retest())

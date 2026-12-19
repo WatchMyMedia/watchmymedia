@@ -3,6 +3,7 @@ package workers
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -36,10 +37,7 @@ var testLog = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level
 // eventually waits up to 30 s for ok.
 func eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	// What it waits for is mostly ffmpeg converting, which beside the
-	// other packages' tests on CI's three-core macOS runner took over 30 s
-	// for a minute of 720p burned in.
-	for deadline := time.Now().Add(2 * time.Minute); !ok(); {
+	for deadline := time.Now().Add(30 * time.Second); !ok(); {
 		if time.Now().After(deadline) {
 			t.Fatal(what)
 		}
@@ -170,6 +168,7 @@ type pool struct {
 	dir  string // the sessions' folders are in it
 	srv  *Server
 	q    *db.Queries
+	conn *sql.DB
 	http *httptest.Server
 	logs *records // what srv logged
 	// holdPuts, while set, keeps the worker's files from arriving: the run
@@ -188,7 +187,7 @@ func newServer(t *testing.T, ffmpeg string, caps playback.Capabilities) *pool {
 	p := &pool{m: playback.NewManager(ffmpeg, dir, caps, time.Minute, 2, testLog), dir: dir}
 	t.Cleanup(p.m.StopAll)
 	conn, q := dbtest.Open(t)
-	p.q = q
+	p.q, p.conn = q, conn
 	keys, err := NewKeyring(context.Background(), p.q, testKey)
 	if err != nil {
 		t.Fatal(err)

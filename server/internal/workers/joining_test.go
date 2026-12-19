@@ -1,6 +1,7 @@
 package workers
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
@@ -35,6 +36,82 @@ func (p *pool) front(t *testing.T) string {
 	}))
 	t.Cleanup(srv.Close)
 	return srv.URL
+}
+
+// An approval made on a page on the machine that asks finishes there: the
+// app hands the page's grant to the control address, which signs it with
+// the request's key and sends it. A request that isn't the one the machine
+// waits for is refused as not_mine with nothing sent, and a grant the
+// server refuses is said as grant_refused.
+func TestRedeemOnTheMachine(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	routes := p.http.Config.Handler
+	var redeems atomic.Int32
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/server" {
+			_ = json.NewEncoder(w).Encode(map[string]string{"id": serverID, "name": "Robin's Server", "version": "test"})
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/redeem") {
+			redeems.Add(1)
+		}
+		routes.ServeHTTP(w, r)
+	}))
+	t.Cleanup(front.Close)
+	dir := t.TempDir()
+	c := runWorker(t, ClientConfig{Server: front.URL, KeyFile: filepath.Join(dir, "key"), Name: "Den PC", Install: InstallWindowsService,
+		System: System{OS: "windows", Arch: "amd64"}, Dir: dir, Caps: nvenc})
+	h := controlHandler(c, "admin", "user")
+	redeem := func(request, grant string) (int, controlRefusal) {
+		t.Helper()
+		body, _ := json.Marshal(RedeemRequest{Request: request, Grant: grant})
+		req := httptest.NewRequest(http.MethodPost, ControlPrefix+"/redeem", bytes.NewReader(body))
+		req.Header.Set("Authorization", "Bearer admin")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		var why controlRefusal
+		_ = json.Unmarshal(rec.Body.Bytes(), &why)
+		return rec.Code, why
+	}
+
+	// Before it asks: nothing of its own to redeem.
+	if status, why := redeem("anything", "grant"); status != http.StatusConflict || why.Error != "not_mine" {
+		t.Errorf("before asking: %d %+v", status, why)
+	}
+	st := waitStatus(t, c, "asking", inState(Waiting))
+	r, err := p.srv.RequestByCode(st.Code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant, _, err := p.srv.Grant(r.ID, r.Code, "Robin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, other := range []string{"", "another", strings.ToUpper(r.ID)} {
+		if status, why := redeem(other, grant); status != http.StatusConflict || why.Error != "not_mine" {
+			t.Errorf("request %q: %d %+v", other, status, why)
+		}
+	}
+	if n := redeems.Load(); n != 0 {
+		t.Fatalf("%d redeems sent for requests that aren't the machine's", n)
+	}
+	if status, why := redeem(r.ID, grant+"x"); status != http.StatusForbidden || why.Error != "grant_refused" {
+		t.Errorf("a grant not given: %d %+v", status, why)
+	}
+	if status, why := redeem(r.ID, grant); status != http.StatusOK {
+		t.Fatalf("redeeming: %d %+v", status, why)
+	}
+	st = waitStatus(t, c, "joining", inState(Joined))
+	if st.Name != "Den PC" || st.Code != "" {
+		t.Errorf("joined: %+v", st)
+	}
+	if w := p.worker(t, "Den PC"); !w.OwnKey || w.ApprovedBy != "Robin" || w.ApprovedAt.IsZero() {
+		t.Errorf("approved: %+v", w)
+	}
+	if status, why := redeem(r.ID, grant); status != http.StatusConflict || why.Error != "not_mine" {
+		t.Errorf("once joined: %d %+v", status, why)
+	}
 }
 
 // runWorker runs a worker set up as cfg until the test ends.
@@ -114,7 +191,7 @@ func TestWorkerAsksAndJoins(t *testing.T) {
 	if err != nil || r.Name != name || r.Install != InstallDeb || r.System.OS != "linux" || r.System.GPU != "NVIDIA" {
 		t.Fatalf("the request: %+v %v", r, err)
 	}
-	if _, err := p.srv.Approve(ctx, r.ID, r.Code); err != nil {
+	if _, err := p.srv.Approve(ctx, r.ID, r.Code, "admin"); err != nil {
 		t.Fatal(err)
 	}
 	st = waitStatus(t, c, "joining", inState(Joined))
@@ -196,7 +273,7 @@ func TestWorkerRemovedAsksAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.srv.Approve(ctx, r.ID, r.Code); err != nil {
+	if _, err := p.srv.Approve(ctx, r.ID, r.Code, "admin"); err != nil {
 		t.Fatal(err)
 	}
 	waitStatus(t, c, "joining", inState(Joined))
@@ -342,6 +419,37 @@ func TestWorkerFindsItsServer(t *testing.T) {
 			t.Errorf("following no server's address: %v", err)
 		}
 	})
+	t.Run("two of one ID", func(t *testing.T) {
+		// Another machine posing as the server: the worker follows
+		// neither, lists both, and follows the one the person chooses,
+		// which later announcements don't move it from.
+		t.Parallel()
+		real, posing := newFakeServer(t, "e"), newFakeServer(t, "e")
+		dir := t.TempDir()
+		gone := httptest.NewServer(http.NotFoundHandler())
+		gone.Close()
+		if err := writeSecret(filepath.Join(dir, serverFile), `{"id":"e","address":"`+gone.URL+`"}`); err != nil {
+			t.Fatal(err)
+		}
+		logs := &records{next: testLog.Handler()}
+		c := runWorker(t, ClientConfig{Name: "attic", Install: InstallMacApp, Dir: dir, Caps: nvenc, Watch: announced(posing, real), Log: slog.New(logs)})
+		eventually(t, "nothing says two machines are the server", func() bool {
+			return logs.find("two machines announce themselves as the worker's server: it follows neither", nil) != nil
+		})
+		if st := c.Status(); st.State != Unreachable || len(st.Servers) != 2 || st.Server.Address != gone.URL || real.asks.Load()+posing.asks.Load() != 0 {
+			t.Errorf("with two: %+v, asked %d and %d", st, real.asks.Load(), posing.asks.Load())
+		}
+		if _, err := c.Follow(ServerChoice{ID: "e", Address: real.url}); err != nil {
+			t.Fatal(err)
+		}
+		st := waitStatus(t, c, "asking the one chosen", inState(Waiting))
+		if st.Server.Address != real.url || posing.asks.Load() != 0 {
+			t.Errorf("chosen: %+v, the other asked %d times", st.Server, posing.asks.Load())
+		}
+		if saved := loadServer(dir); saved.Address != real.url {
+			t.Errorf("kept: %+v", saved)
+		}
+	})
 	t.Run("moved", func(t *testing.T) {
 		t.Parallel()
 		f := newFakeServer(t, "d")
@@ -413,9 +521,11 @@ func TestStatusUpdate(t *testing.T) {
 	if st := c.Status(); st.State != NeedsUpdate || st.Update == nil || st.Update.Version != "3.3.1" {
 		t.Errorf("an older worker: %+v", st)
 	}
-	c.follow(ServerRef{ID: serverID, Address: "http://192.0.2.17:27587", Version: "3.2.9"})
-	signed(c, "3.2.9")
-	if st := c.Status(); st.State != NeedsUpdate || st.Update == nil || st.Update.Version != "3.2.9" {
+	c = NewClient(ClientConfig{Name: "attic", Version: "3.4.0", Caps: nvenc})
+	c.follow(ServerRef{ID: serverID, Address: "http://192.0.2.17:27587", Version: "3.3.1"})
+	c.joinedNow()
+	signed(c, "3.3.1")
+	if st := c.Status(); st.State != NeedsUpdate || st.Update == nil || st.Update.Version != "3.3.1" {
 		t.Errorf("a newer worker: %+v", st)
 	}
 	c = NewClient(ClientConfig{Name: "attic", Version: "3.3.0", Caps: x264})

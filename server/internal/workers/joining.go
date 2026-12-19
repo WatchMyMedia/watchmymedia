@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +18,8 @@ import (
 
 	"watchmymedia/server/internal/config"
 	"watchmymedia/server/internal/playback"
+	"watchmymedia/server/internal/replace"
+	"watchmymedia/server/internal/workers/floor"
 )
 
 // The worker's side of joining: it finds its server (the address it was
@@ -509,7 +512,7 @@ func (c *Client) refused(why askRefusal) time.Duration {
 	case refusedVersion:
 		setup = ErrVersion
 		c.stMu.Lock()
-		c.noteVersionLocked(why.ServerVersion)
+		c.offeredVersionLocked(why.ServerVersion)
 		c.stMu.Unlock()
 	case refusedBusy:
 		setup = ErrBusy
@@ -535,7 +538,13 @@ func (c *Client) refused(why askRefusal) time.Duration {
 // again or follow another server) is withdrawn.
 func (c *Client) await(ctx context.Context, made askReply) (approved bool, again time.Duration) {
 	answered := false
+	c.stMu.Lock()
+	c.asking = &made
+	c.stMu.Unlock()
 	defer func() {
+		c.stMu.Lock()
+		c.asking = nil
+		c.stMu.Unlock()
 		if !answered {
 			c.withdraw(made)
 		}
@@ -630,6 +639,40 @@ func (c *Client) withdraw(made askReply) {
 	}
 }
 
+// ErrNotMine is the refusal to redeem a grant for a request that isn't the
+// one this machine waits for an answer to.
+var ErrNotMine = errors.New("this machine isn't waiting for an answer to that request")
+
+// ErrGrantRefused is the server's refusal to approve with a grant: wrong,
+// spent, replaced or lapsed, which it doesn't tell apart.
+var ErrGrantRefused = errors.New("the server refused the grant")
+
+// Redeem finishes an approval an admin made on a page on this machine: it
+// signs the grant the page was given for request, which must be the one
+// this machine waits for an answer to, with that request's key, and sends
+// it to the server. The machine hears it is approved as it would from a
+// typed code. It sends nothing for another request (ErrNotMine).
+func (c *Client) Redeem(ctx context.Context, request, grant string) error {
+	c.stMu.Lock()
+	asking, own := c.asking, c.own
+	c.stMu.Unlock()
+	if asking == nil || own == nil || request == "" || asking.ID != request {
+		return ErrNotMine
+	}
+	sig := ed25519.Sign(own, grantMessage(asking.ID, grant))
+	status, why, err := c.post(ctx, askPath+"/"+asking.ID+"/redeem", redeemRequest{Grant: grant, Signature: encodeBytes(sig)}, nil)
+	switch {
+	case err != nil:
+		return err
+	case why != nil && why.Error == refusedGrant:
+		return ErrGrantRefused
+	case why != nil:
+		return fmt.Errorf("the server refused the grant: %d %s %s", status, why.Error, why.Message)
+	}
+	c.log.Info("this machine finished an approval made on its own page", "request", asking.ID)
+	return nil
+}
+
 // approvedNow notes that an admin approved this machine, and the name it
 // joins as ("" for the one it has).
 func (c *Client) approvedNow(name string) {
@@ -665,7 +708,8 @@ func writeFile(path, s string, readers bool) error {
 		_ = os.Remove(tmp)
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	// The app may be reading it.
+	if err := replace.File(tmp, path); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}
@@ -782,10 +826,17 @@ func (c *Client) statusLocked() ControlStatus {
 		ref := c.server
 		st.Server = &ref
 	}
-	// The version to update to is the one a verified hello signed, as in
-	// updateFile: an app may install it.
-	if c.proven != "" && c.proven != c.cfg.Version && releaseVersion.MatchString(c.proven) {
-		st.Update = &Update{Version: c.proven}
+	// The version to update to, as updateFile says it, whether or not
+	// it is written: an app may install it, or offer to.
+	if v, _ := c.updateToLocked(); v != "" {
+		st.Update = &Update{Version: v}
+		if c.updating.version == v {
+			st.Update.State, st.Update.Error, st.Update.RetryAt = c.updating.state, c.updating.err, c.updating.retryAt
+		}
+	}
+	if !c.autoUpdate {
+		off := false
+		st.AutoUpdate = &off
 	}
 	caps := *c.caps.Load()
 	st.Encoder = caps.Encoder
@@ -809,6 +860,11 @@ func (c *Client) statusLocked() ControlStatus {
 		case set.Paused, c.serverState == StatePaused:
 			st.State = Paused
 		}
+	}
+	// A server older than the floor can't take this worker, and the worker
+	// won't move to its version: the server needs updating first.
+	if v := c.server.Version; st.Error == "" && floor.Release(v) && !floor.Reached(v) {
+		st.Error = ErrVersion
 	}
 	if (st.State == TurnedAway || st.Error == ErrBusy) && time.Now().Before(c.retryAt) {
 		at := c.retryAt.UTC().Truncate(time.Second)
@@ -909,6 +965,24 @@ func (c *Client) adopt(set Settings) {
 // ChangeSettings changes what the server keeps for the worker: at once
 // while it is joined, else when it next joins.
 func (c *Client) ChangeSettings(ctx context.Context, ch SettingsChange) (ControlStatus, error) {
+	if ch.AutoUpdate != nil {
+		// The machine's own, never sent to the server.
+		on := *ch.AutoUpdate
+		ch.AutoUpdate = nil
+		c.stMu.Lock()
+		c.autoUpdate = on
+		saveAutoUpdate(c.cfg.Dir, on, c.log)
+		if on {
+			c.syncUpdateLocked()
+		} else {
+			c.writeUpdateLocked("")
+		}
+		c.bumpLocked()
+		c.stMu.Unlock()
+		if ch == (SettingsChange{}) {
+			return c.Status(), nil
+		}
+	}
 	if ch.KeepAwake != nil {
 		// The machine's own: never sent to the server, and acted on only
 		// where the program keeps the machine awake itself.
@@ -1070,7 +1144,7 @@ func (c *Client) Follow(choice ServerChoice) (ControlStatus, error) {
 	if (choice.ID != "" && choice.ID == now.ID) || (choice.ID == "" && choice.Address == now.Address) {
 		c.stMu.Lock()
 		left := c.left
-		c.left = false
+		c.left, c.chosen = false, true
 		if choice.Address != "" && choice.Address != c.server.Address {
 			c.server.Address = choice.Address
 			c.saveServerLocked()
@@ -1107,7 +1181,9 @@ func (c *Client) Follow(choice ServerChoice) (ControlStatus, error) {
 			choice.Address = f.Address
 		}
 	}
-	c.server, c.left = ServerRef{ID: choice.ID, Address: choice.Address}, false
+	// Chosen by the person, whose answer in setup says which version the
+	// worker moves to (offeredVersionLocked).
+	c.server, c.left, c.chosen = ServerRef{ID: choice.ID, Address: choice.Address}, false, true
 	c.known, c.knownSet, c.pending = Settings{}, false, SettingsChange{}
 	c.serverState, c.allowSoftware = "", false
 	c.st.Error, c.st.Code, c.st.ExpiresAt = "", "", nil

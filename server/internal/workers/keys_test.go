@@ -1,7 +1,9 @@
 package workers
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -43,11 +45,22 @@ func TestKeyring(t *testing.T) {
 	if err := conn.QueryRow(`SELECT count(*) FROM worker_keys WHERE instr(CAST(hash AS TEXT), ?) > 0`, key).Scan(&stored); err != nil || stored != 0 {
 		t.Errorf("the key itself is in the database: %d, %v", stored, err)
 	}
-	if id, ok := k.Admit(key); !ok || id != info.ID {
-		t.Errorf("the key: %d, %v", id, ok)
+	// Kept as the public key of the key pair it stands for, and its hash:
+	// nothing a proof can be made from, the key's own hash included.
+	public, kh := publicOf(sharedPair(key)), keyHash(key)
+	var hash, kept []byte
+	var named string
+	if err := conn.QueryRow(`SELECT hash, public_key, shared_id FROM worker_keys WHERE id = ?`, info.ID).Scan(&hash, &kept, &named); err != nil {
+		t.Fatal(err)
+	}
+	if ph := sha256.Sum256(public); !bytes.Equal(kept, public) || !bytes.Equal(hash, ph[:]) || named != sharedKeyID(kh) {
+		t.Errorf("kept as public key %x, hash %x, named %s", kept, hash, named)
+	}
+	if id, bind, ok := k.Admit(key); !ok || id != info.ID || bind != nil {
+		t.Errorf("the key: %d, %v, to bind %v", id, ok, bind)
 	}
 	for _, wrong := range []string{"", key[:len(key)-1], key + "x", strings.ToUpper(key)} {
-		if _, ok := k.Admit(wrong); ok {
+		if _, _, ok := k.Admit(wrong); ok {
 			t.Errorf("%q admitted", wrong)
 		}
 	}
@@ -56,7 +69,7 @@ func TestKeyring(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := again.Admit(key); !ok || !again.Any() {
+	if _, _, ok := again.Admit(key); !ok || !again.Any() {
 		t.Error("the key was not kept")
 	}
 	if err := k.Used(ctx, info.ID); err != nil {
@@ -70,7 +83,7 @@ func TestKeyring(t *testing.T) {
 	if done, err := k.Revoke(ctx, info.ID); !done || err != nil {
 		t.Fatalf("revoking: %v, %v", done, err)
 	}
-	if _, ok := k.Admit(key); ok || k.Any() {
+	if _, _, ok := k.Admit(key); ok || k.Any() {
 		t.Error("a revoked key still admits")
 	}
 	if done, err := k.Revoke(ctx, info.ID); done || err != nil {
@@ -84,7 +97,7 @@ func TestKeyring(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id, ok := configured.Admit(testKey); !ok || id != ConfigKeyID || !configured.Any() {
+	if id, _, ok := configured.Admit(testKey); !ok || id != ConfigKeyID || !configured.Any() {
 		t.Errorf("the configuration's key: %d, %v", id, ok)
 	}
 	if _, err := configured.Revoke(ctx, ConfigKeyID); !errors.Is(err, ErrNoSuchKey) {
