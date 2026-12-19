@@ -145,6 +145,17 @@ final class StartsTests: XCTestCase {
         }
     }
 
+    /// Leave counts as told only when the program says so.
+    func testALeaveReplyWithNothingIsNotTold() async throws {
+        let here = try await fake(joined(name: "Studio"))
+        here.leaveSaysNothing = true
+        let app = try model(control: here)
+        app.worker.choose(robin)
+        await eventually(10, "joined") { app.worker.status?.state == .joined }
+        let told = await app.worker.leave()
+        XCTAssertFalse(told, "a reply that says nothing isn't the server told")
+    }
+
     func testBeforeLoginCanBeCancelled() async throws {
         items.set(.atLogin)
         let app = try model()

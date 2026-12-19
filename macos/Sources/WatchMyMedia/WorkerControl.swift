@@ -14,6 +14,31 @@ struct WorkerControl: Sendable {
         case status(Int)
     }
 
+    /// The session the app talks to the program with: nothing kept between
+    /// requests, and no proxy, so the token goes only to loopback.
+    static let session: URLSession = URLSession(configuration: configuration)
+
+    static var configuration: URLSessionConfiguration {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.connectionProxyDictionary = [
+            kCFNetworkProxiesHTTPEnable as String: false,
+            kCFNetworkProxiesHTTPSEnable as String: false,
+            kCFNetworkProxiesSOCKSEnable as String: false,
+            kCFNetworkProxiesProxyAutoConfigEnable as String: false,
+            kCFNetworkProxiesProxyAutoDiscoveryEnable as String: false,
+        ]
+        configuration.urlCache = nil
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.urlCredentialStorage = nil
+        return configuration
+    }
+
+    /// How long the program gives the server to hear that it leaves.
+    static let programLeaveWait: TimeInterval = 15
+    /// Longer than that, so the app hears whether the server was told.
+    static let leaveTimeout: TimeInterval = programLeaveWait * 2
+
     init(file: WorkerControlFile, session: URLSession) throws {
         guard let base = file.baseURL else { throw Failure.badAddress }
         self.file = file
@@ -71,8 +96,14 @@ struct WorkerControl: Sendable {
     /// The status it answers with, back to finding; nil from a program
     /// that answers with none.
     func leave() async throws -> WorkerStatus? {
-        let data = try await sendIgnoringReply(post("api/control/leave", Empty()))
+        let data = try await sendIgnoringReply(leaveRequest())
         return try? JSONDecoder.watchMyMedia.decode(WorkerStatus.self, from: data)
+    }
+
+    func leaveRequest() throws -> URLRequest {
+        var request = try post("api/control/leave", Empty())
+        request.timeoutInterval = Self.leaveTimeout
+        return request
     }
 
     private struct Empty: Encodable {}
@@ -102,7 +133,7 @@ struct WorkerControl: Sendable {
     private func sendIgnoringReply(_ request: URLRequest) async throws -> Data {
         var request = request
         request.setValue("Bearer \(file.token)", forHTTPHeaderField: "Authorization")
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session.data(for: request, delegate: NoRedirects.shared)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else { throw Failure.status(code) }
         return data
@@ -112,6 +143,16 @@ struct WorkerControl: Sendable {
     static func read(from folder: URL) -> WorkerControlFile? {
         guard let data = try? Data(contentsOf: folder.appendingPathComponent("control.json")) else { return nil }
         return try? JSONDecoder().decode(WorkerControlFile.self, from: data)
+    }
+}
+
+/// Follows no redirect: the token is for the program alone.
+final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+    static let shared = NoRedirects()
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest) async -> URLRequest? {
+        nil
     }
 }
 

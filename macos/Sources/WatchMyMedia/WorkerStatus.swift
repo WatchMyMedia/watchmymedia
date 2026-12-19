@@ -157,5 +157,22 @@ struct WorkerControlFile: Decodable, Equatable, Sendable {
     var address: String
     var token: String
 
-    var baseURL: URL? { WorkerStatus.url(for: address) }
+    /// The program's address: plain http on this Mac's loopback, and
+    /// nothing else, whatever the file says.
+    var baseURL: URL? {
+        guard let url = WorkerStatus.url(for: address), url.scheme == "http",
+              let host = url.host, Self.isLoopback(host) else { return nil }
+        return url
+    }
+
+    /// 127.0.0.0/8 or ::1, written as numbers: a name could resolve
+    /// anywhere.
+    static func isLoopback(_ host: String) -> Bool {
+        let host = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        var v4 = in_addr()
+        if inet_pton(AF_INET, host, &v4) == 1 { return UInt32(bigEndian: v4.s_addr) >> 24 == 127 }
+        var v6 = in6_addr()
+        guard inet_pton(AF_INET6, host, &v6) == 1 else { return false }
+        return withUnsafeBytes(of: &v6) { Array($0) } == Array(repeating: 0, count: 15) + [1]
+    }
 }

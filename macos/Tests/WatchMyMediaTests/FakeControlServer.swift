@@ -111,6 +111,21 @@ final class FakeControlServer: @unchecked Sendable {
     }
     private var leaveErrorOnQueue: String?
 
+    /// Leave answers 200 with no body, as no program should.
+    var leaveSaysNothing: Bool {
+        get { queue.sync { leaveSaysNothingOnQueue } }
+        set { queue.sync { leaveSaysNothingOnQueue = newValue } }
+    }
+    private var leaveSaysNothingOnQueue = false
+
+    /// Sends every request on to this address, as something else
+    /// listening on the program's port might.
+    var redirect: String? {
+        get { queue.sync { redirectOnQueue } }
+        set { queue.sync { redirectOnQueue = newValue } }
+    }
+    private var redirectOnQueue: String?
+
     /// Names another machine on the server has: a rename to one is
     /// refused, as the program refuses it (409 name_taken).
     var takenNames: Set<String> {
@@ -188,6 +203,10 @@ final class FakeControlServer: @unchecked Sendable {
 
     private func handle(_ connection: NWConnection, _ request: Request) {
         log.append((request.method, request.path, String(decoding: request.body, as: UTF8.self)))
+        if let redirect = redirectOnQueue {
+            reply(connection, 307, Data(), location: redirect)
+            return
+        }
         guard request.headers["authorization"] == "Bearer \(token)" else {
             reply(connection, 401, Data(#"{"error":"token"}"#.utf8))
             return
@@ -232,6 +251,11 @@ final class FakeControlServer: @unchecked Sendable {
         case ("POST", "/api/control/leave"):
             // It forgets the server and its key, and looks for another.
             let error = leaveErrorOnQueue
+            if leaveSaysNothingOnQueue {
+                apply { $0.state = "finding"; $0.server = nil; $0.code = nil; $0.plays = 0; $0.error = error }
+                reply(connection, 200, Data())
+                return
+            }
             changed(connection) { $0.state = "finding"; $0.server = nil; $0.code = nil; $0.plays = 0; $0.error = error }
         default:
             reply(connection, 404, Data())
@@ -257,8 +281,9 @@ final class FakeControlServer: @unchecked Sendable {
         (try? JSONEncoder().encode(status)) ?? Data()
     }
 
-    private func reply(_ connection: NWConnection, _ code: Int, _ body: Data) {
+    private func reply(_ connection: NWConnection, _ code: Int, _ body: Data, location: String? = nil) {
         var head = "HTTP/1.1 \(code) \(code == 200 ? "OK" : "Status")\r\n"
+        if let location { head += "Location: \(location)\r\n" }
         head += "Content-Type: application/json\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
         connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
     }

@@ -39,6 +39,57 @@ final class WorkerControlTests: XCTestCase {
         return server
     }
 
+    /// The program's address is plain http on this Mac's loopback,
+    /// whatever control.json says: the token goes nowhere else.
+    func testTheControlAddressIsLoopbackOnly() {
+        for address in ["127.0.0.1:27600", "http://127.0.0.1:27600", "http://127.8.9.1:1", "[::1]:27600", "http://[::1]:27600"] {
+            XCTAssertNotNil(WorkerControlFile(address: address, token: "t").baseURL, address)
+        }
+        for address in ["localhost:27600", "https://127.0.0.1:27600", "http://192.0.2.1:27600", "http://127.0.0.1.example.com:1",
+                        "http://127.0.0.1@example.com:1", "http://[::2]:1", "http://[fe80::1]:1", "ftp://127.0.0.1:1", ""] {
+            XCTAssertNil(WorkerControlFile(address: address, token: "t").baseURL, address)
+            XCTAssertThrowsError(try WorkerControl(file: WorkerControlFile(address: address, token: "t"), session: session), address)
+        }
+    }
+
+    /// Its session keeps nothing between requests and goes through no
+    /// proxy, which would see the token.
+    func testTheControlSessionKeepsNothingAndUsesNoProxy() {
+        let configuration = WorkerControl.session.configuration
+        let proxies = configuration.connectionProxyDictionary ?? [:]
+        for key in [kCFNetworkProxiesHTTPEnable, kCFNetworkProxiesHTTPSEnable, kCFNetworkProxiesSOCKSEnable,
+                    kCFNetworkProxiesProxyAutoConfigEnable, kCFNetworkProxiesProxyAutoDiscoveryEnable] {
+            XCTAssertEqual(proxies[key as String] as? Bool, false, key as String)
+        }
+        XCTAssertNil(configuration.urlCache)
+        XCTAssertNil(configuration.httpCookieStorage)
+        XCTAssertNil(configuration.urlCredentialStorage)
+        XCTAssertFalse(configuration.httpShouldSetCookies)
+    }
+
+    /// A redirect isn't followed: the token would go with it.
+    func testNoRedirectIsFollowed() async throws {
+        let elsewhere = try await fake()
+        let server = try await fake()
+        server.redirect = "http://127.0.0.1:\(elsewhere.port)/api/control/status"
+        let control = try WorkerControl(file: server.file, session: session)
+        do {
+            _ = try await control.status(after: nil)
+            XCTFail("a redirect isn't an answer")
+        } catch {
+            XCTAssertEqual(error as? WorkerControl.Failure, .status(307))
+        }
+        XCTAssertEqual(elsewhere.requests, [])
+    }
+
+    /// Leave waits longer than the program gives the server, so the app
+    /// hears whether the server was told.
+    func testLeaveWaitsLongerThanTheProgram() async throws {
+        let control = try WorkerControl(file: try await fake().file, session: session)
+        XCTAssertGreaterThan(try control.leaveRequest().timeoutInterval, WorkerControl.programLeaveWait)
+        XCTAssertEqual(WorkerControl.programLeaveWait, 15, "the program's tellLeave")
+    }
+
     func testStatusIsHeldUntilItChanges() async throws {
         var joined = FakeStatus()
         joined.state = "joined"

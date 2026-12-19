@@ -134,7 +134,7 @@ final class WorkerController {
          logURL: URL = AppPaths.logs.appendingPathComponent("worker.log"),
          service: ServicePaths = .system, claims: ServiceClaims? = nil,
          keys: WorkerKeyStore = KeychainWorkerKeys(), defaults: UserDefaults = .standard,
-         session: URLSession = .shared, serviceGrace: Duration = .seconds(60), serviceRetry: Duration = .seconds(60)) {
+         session: URLSession = WorkerControl.session, serviceGrace: Duration = .seconds(60), serviceRetry: Duration = .seconds(60)) {
         appFolder = folder
         self.serviceGrace = serviceGrace
         firstServiceRetry = serviceRetry
@@ -676,8 +676,8 @@ final class WorkerController {
         var told = false
         if let control {
             do {
-                let reply = try await control.leave()
-                told = reply?.error != .leftOffline
+                // A reply that says nothing isn't the server told.
+                if let reply = try await control.leave() { told = reply.error != .leftOffline }
             } catch {
                 NSLog("worker leave: %@", error.localizedDescription)
             }
