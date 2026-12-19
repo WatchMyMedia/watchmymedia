@@ -15,9 +15,10 @@ import { statedParts } from '../../../lib/stated'
 import { forgetTypedCode, tookFocus, useAskingSlots, useFocusGoing, useKeepBelowStill, useTypedCode } from './asking'
 import { useAnswerRequest } from './useAnswerRequest'
 import { settingsHref } from '../../../lib/settingsRoutes'
+import { nameLike } from '../../../lib/lookAlike'
 import {
   ASKING_NOTE, askedAgo, askedFromWords, askingSlotWords, askingTitle, codeFieldWords, CONFIGURED_KEY, foldedWords, foldStopped, holdLine, holdsListed, HOLDS_NOTE, hubStatus, isApp, keyLine, PLACEMENT_CONFIGURED, PLACEMENTS, placementSaved,
-  revokeWords, systemWords, nameLike, nameLikeWords, WORKERS_GUIDE, workerLine, workerPill, workerProblemWords, type AskingAnswer, type AskingSlot,
+  revokeWords, systemWords, nameLikeWords, WORKERS_GUIDE, workerLine, workerPill, workerProblemWords, type AskingAnswer, type AskingSlot,
 } from '../../../lib/workers'
 
 // The Transcoding page's parts for transcoding workers: where video is

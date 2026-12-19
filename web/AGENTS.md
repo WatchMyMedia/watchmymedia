@@ -370,7 +370,12 @@ the user asks in this conversation; see Authority in the root file.
   few seconds too, say so, and offer Look again. A new key is shown once: Add a
   worker holds it in component state, so Back shows it again and leaving
   the flow drops it; where it runs and what it saw are kept for the tab
-  (`keptJoin`), so a reload stays on its step. A machine answered, turned
+  (`keptJoin`), so a reload stays on its step. A request named like a worker
+  (the same name set up again, or one made to pass for it) says so; names
+  are compared as they look, by `src/lib/lookAlike.ts`, from Unicode's
+  confusables data, which `pnpm gen:confusables` writes to
+  `src/lib/confusables.ts` at the version `scripts/confusables.mjs` names.
+  A machine answered, turned
   away or gone keeps a line where its row was, and a typed code is kept by
   request id (`asking.ts`). Making and revoking a key, approving a machine
   and removing a worker are `guarded` and go through `withConfirm`. The Linux, Docker and update
