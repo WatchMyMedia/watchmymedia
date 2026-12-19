@@ -660,6 +660,40 @@ fi
 rm -f /run/systemd/system/wmm-sandbox-check.service
 systemctl daemon-reload
 
+step "Run again naming another server, the worker leaves the one it follows first"
+# This build's worker joined with the workers key, and has no key of its
+# own: a stand-in for one has it leave, as its own would.
+if [ ! -e "$worker_dir/key" ]; then
+  runuser -u watchmymedia-worker -- sh -c "umask 077 && echo stand-in > $worker_dir/key"
+fi
+said=$(WMM_DOWNLOADS=http://127.0.0.1:27599 WMM_KEY_FINGERPRINT="$fingerprint" WMM_INSTALL_WAIT=2 \
+  sh /smoke/install-worker.sh --server http://192.0.2.1:27587 2>&1) || true
+echo "$said" | head -n 4
+echo "$said" | grep -q "follows another server, and leaves it first" && pass "it said the worker leaves its server" \
+  || fail "it did not have the worker leave its server"
+check "worker.env names the new server" grep -qx 'WATCHMYMEDIA_WORKER_SERVER=http://192.0.2.1:27587' "$worker_settings"
+if [ "$asks" = yes ]; then
+  echo "$said" | grep -q '^This machine left ' && pass "and the worker left" || fail "the worker did not leave its server"
+  refute "and forgot its key" test -e "$worker_dir/key"
+else
+  echo "$said" | grep -q 'could not tell its server it is leaving' \
+    && pass "this build's worker can't leave, and leave-worker said so" || fail "leave-worker said nothing of it"
+  rm -f "$worker_dir/key"
+fi
+
+step "Run again with an IPv6 address, the second time nothing restarts"
+for run in 1 2; do
+  [ "$run" = 2 ] && pid=$(systemctl show -p MainPID --value "$worker")
+  WMM_DOWNLOADS=http://127.0.0.1:27599 WMM_KEY_FINGERPRINT="$fingerprint" WMM_INSTALL_WAIT=2 \
+    sh /smoke/install-worker.sh --server "http://[::1]:$throwaway_port" >/dev/null 2>&1 || true
+done
+check "worker.env names it" grep -qxF "WATCHMYMEDIA_WORKER_SERVER=http://[::1]:$throwaway_port" "$worker_settings"
+[ "$(systemctl show -p MainPID --value "$worker")" = "$pid" ] && pass "the second run restarted nothing" \
+  || fail "the second run with the same IPv6 server restarted the worker"
+WMM_DOWNLOADS=http://127.0.0.1:27599 WMM_KEY_FINGERPRINT="$fingerprint" WMM_INSTALL_WAIT=2 \
+  sh /smoke/install-worker.sh --server "127.0.0.1:$throwaway_port" >/dev/null 2>&1 || true
+check "and back to the throwaway server" grep -qx "WATCHMYMEDIA_WORKER_SERVER=http://127.0.0.1:$throwaway_port" "$worker_settings"
+
 # The worker writes update.json when its server runs another version; here
 # it is written as the worker would, with the worker stopped, so that it
 # writes none of its own meanwhile. The packages carry the real
@@ -678,19 +712,42 @@ current_worker=$(installed_version watchmymedia-worker)
 [ "$older_worker" != "$current_worker" ] || fail "the two worker packages are both $current_worker"
 # updated: the update unit's runs so far. idle: it isn't running; a
 # oneshot service is activating, not active, while it runs.
-updated() { journalctl -u "$updates.service" --no-pager -o cat 2>/dev/null | grep -c "^update-worker: \\|^The worker is at\\|^Installing version\\|^The worker's server is on" || true; }
+updated() { journalctl -u "$updates.service" --no-pager -o cat 2>/dev/null \
+  | grep -c "^update-worker: \\|^The worker is at\\|^Installing version\\|^The worker's server is on\\|^The worker moved" || true; }
 idle() { case $(systemctl show -p ActiveState --value "$updates.service") in inactive | failed) return 0 ;; esac; return 1; }
 # ask VERSION: writes update.json as the worker would, and waits for the
 # update unit to have run on it.
-ask() {
-  before=$(updated)
+tell() {
   runuser -u watchmymedia-worker -- sh -c "printf '{\"version\":\"%s\"}\n' '$1' > $worker_dir/update.json.new \
     && mv $worker_dir/update.json.new $worker_dir/update.json"
+}
+ask() {
+  before=$(updated)
+  tell "$1"
   tries=0
   until [ "$(updated)" -gt "$before" ] && idle; do
     tries=$((tries + 1))
     [ "$tries" -lt 180 ] || fail "the update unit did not run within three minutes of update.json asking for $1"
     sleep 1
+  done
+}
+# hold NAME FILE SECONDS: holds one of apt's locks, as the system's own
+# updates do, in the unit wmm-lock-NAME. A lock of fcntl's, as apt's are:
+# flock's doesn't meet them.
+hold() {
+  systemd-run --quiet --collect --unit "wmm-lock-$1" python3 -c 'import fcntl, sys, time
+f = open(sys.argv[1], "w")
+fcntl.lockf(f, fcntl.LOCK_EX)
+time.sleep(int(sys.argv[2]))' "$2" "$3"
+  sleep 1
+}
+# logged TEXT: how many lines of the update unit's say TEXT.
+logged() { journalctl -u "$updates.service" --no-pager -o cat 2>/dev/null | grep -c "$1" || true; }
+# updating: waits for the update unit to be running.
+updating() {
+  tries=0
+  until [ "$(systemctl show -p ActiveState --value "$updates.service")" = activating ]; do
+    tries=$((tries + 1)); [ "$tries" -lt 60 ] || fail "the update unit did not start"; sleep 1
   done
 }
 # later: as if fifteen minutes had passed since the update unit last moved
@@ -749,13 +806,60 @@ journalctl -u "$updates.service" --no-pager | grep -q "older than any version th
 ask "v$current_worker"
 journalctl -u "$updates.service" --no-pager | grep -q "at its server's version, $current_worker" \
   && pass "the version installed already installs nothing" || fail "the update unit did not say the worker is at its version"
+if [ "$kind" = deb ]; then
+  # dpkg cut off midway leaves the package unpacked, not configured, and
+  # every apt install refuses until it is finished.
+  later
+  dpkg --unpack "$older_worker_package" >/dev/null 2>&1 || fail "dpkg --unpack"
+  dpkg-query -W -f='${Status}' watchmymedia-worker | grep -q ' unpacked$' && pass "dpkg left the worker unpacked" \
+    || fail "dpkg left the worker $(dpkg-query -W -f='${Status}' watchmymedia-worker)"
+  ask "v$current_worker"
+  at "$current_worker" "the update unit finished dpkg's work, then installed $current_worker"
+  [ -z "$(dpkg --audit)" ] && pass "and dpkg has nothing left to finish" || fail "dpkg --audit: $(dpkg --audit)"
+  # The lists' lock held, as while the system's own updates read theirs:
+  # apt-get update doesn't wait for it, so the unit fails, and tries
+  # again in 5 minutes, not an hour.
+  later
+  hold lists /var/lib/apt/lists/lock 60
+  tried=$(logged "This is tried again in 5 minutes")
+  ask "v$older_worker"
+  at "$current_worker" "with apt's lists locked, the update changes nothing"
+  check "and fails" systemctl is-failed --quiet "$updates.service"
+  [ "$(logged "This is tried again in 5 minutes")" -gt "$tried" ] && pass "and is tried again in 5 minutes" \
+    || fail "the update unit did not try again in 5 minutes"
+  check "by a later try" systemctl is-active --quiet "$updates-retry.timer"
+  systemctl stop wmm-lock-lists
+  # apt's own lock held: the unit waits for it, then installs.
+  hold frontend /var/lib/dpkg/lock-frontend 15
+  before=$(updated)
+  tell "v$older_worker"
+  updating
+  sleep 5
+  check "with apt's lock held, the update waits" systemctl is-active --quiet wmm-lock-frontend
+  [ "$(systemctl show -p ActiveState --value "$updates.service")" = activating ] && pass "and is still running" \
+    || fail "the update unit stopped waiting for apt's lock"
+  at "$current_worker" "and has installed nothing yet"
+  tries=0
+  until [ "$(updated)" -gt "$before" ] && idle; do
+    tries=$((tries + 1)); [ "$tries" -lt 180 ] || fail "the update unit did not finish after apt's lock was let go"; sleep 1
+  done
+  at "$older_worker" "then installs $older_worker once the lock is let go"
+  refute "and needs no later try" systemctl is-active --quiet "$updates-retry.timer"
+  later
+  ask "v$current_worker"
+  at "$current_worker" "and back to $current_worker"
+else
+  echo "skip: dpkg's interrupted state and apt's lock are Debian's and Ubuntu's"
+fi
+later
+tried=$(logged "This is tried again in 5 minutes")
 ask v99.0.0
 check "a version the repository hasn't got fails" systemctl is-failed --quiet "$updates.service"
 at "$current_worker" "and changes nothing"
 # The worker asks only when its server's version changes, so the update
 # unit sets up a later try. Its service is what the timer starts.
 check "and is tried again in 5 minutes" systemctl is-active --quiet "$updates-retry.timer"
-journalctl -u "$updates.service" --no-pager | grep -q "This is tried again in 5 minutes" \
+[ "$(logged "This is tried again in 5 minutes")" -gt "$tried" ] \
   && pass "and says so" || fail "the update unit did not say when it tries again"
 before=$(updated)
 systemctl start "$updates-retry.service"
@@ -814,8 +918,30 @@ refute "the server's package is not installed" installed watchmymedia
 check "the worker is still running" systemctl is-active --quiet "$worker"
 
 step "Remove the worker"
-check "a later try at an update is still waiting" systemctl is-active --quiet "$updates-retry.timer"
-said=$(remove watchmymedia-worker 2>&1) || { echo "$said"; fail "the worker's removal failed"; }
+# A later try waiting, as after an update that failed, which the removal
+# stops: a move since stopped the one above, as a move does.
+systemctl is-active --quiet "$updates-retry.timer" || { later; ask v99.0.0; }
+check "a later try at an update is waiting" systemctl is-active --quiet "$updates-retry.timer"
+if [ "$kind" = deb ]; then
+  # During an update waiting for apt's lock: the removal goes first, by
+  # dpkg alone with apt's lock still held, which then is let go. An update
+  # left waiting would install the worker again once it had the lock.
+  later
+  hold removal /var/lib/dpkg/lock-frontend 120
+  tell "v$older_worker"
+  updating
+  sleep 2
+  said=$(DPKG_FRONTEND_LOCKED=1 dpkg -r watchmymedia-worker 2>&1) || { echo "$said"; fail "the worker's removal failed"; }
+  systemctl stop wmm-lock-removal
+  tries=0
+  until idle; do
+    tries=$((tries + 1)); [ "$tries" -lt 60 ] || fail "the update unit was still running after the removal"; sleep 1
+  done
+  sleep 5
+  refute "the update under way did not install the worker again" installed watchmymedia-worker
+else
+  said=$(remove watchmymedia-worker 2>&1) || { echo "$said"; fail "the worker's removal failed"; }
+fi
 echo "$said" | tail -n 4
 refute "the worker is stopped" systemctl is-active --quiet "$worker"
 refute "and not enabled" test -e "/etc/systemd/system/multi-user.target.wants/$worker"
