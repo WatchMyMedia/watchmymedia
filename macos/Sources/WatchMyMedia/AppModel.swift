@@ -155,6 +155,7 @@ final class AppModel {
         readStarts()
         worker.updateAvailable = { [weak updater] version in updater?.serverRuns(version) }
         worker.joined = { [weak self] in self?.firstJoined() }
+        worker.recheckStarts = { [weak self] in await self?.refreshStarts() }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willPowerOffNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.loggingOut = true }
         }
@@ -462,7 +463,8 @@ final class AppModel {
         // Whose it is, before releasing it forgets.
         let mine = worker.service.ownerID().map { $0 == getuid() } ?? registeredHere
         await worker.runAsService(false)
-        await worker.releaseService()
+        // Not while its folder holds the only key: the service stays.
+        guard await worker.releaseService() else { return }
         guard mine, items.service == .enabled || items.service == .requiresApproval else { return }
         do {
             try await items.unregisterService()

@@ -288,6 +288,78 @@ final class StartsTests: XCTestCase {
         await withCheckedContinuation { done in app.worker.stop { done.resume() } }
     }
 
+    /// Leaving the service never destroys the only key: while the Keychain
+    /// can't hold it, the service isn't released and keeps converting, and
+    /// Settings says why.
+    func testLeavingTheServiceKeepsTheOnlyKey() async throws {
+        let here = try await fake(finding(name: "Mac"))
+        let service = try await fake(joined(name: "Studio"))
+        items.set(.beforeLogin)
+        harness.defaults.set(true, forKey: "workerRunsAsService")
+        try harness.runService(service)
+        try WorkerKeyHandoff.write("wmo_machine", to: harness.serviceFolder)
+        harness.keys.failSave = true
+        let app = try model(control: here)
+        app.worker.choose(robin)
+        await eventually(10, "the service's status") { app.worker.status?.name == "Studio" }
+
+        await app.setStarts(.atLogin)
+        XCTAssertTrue(app.worker.runsAsService, "it stays the service")
+        XCTAssertEqual(harness.claims.requests, [], "never released")
+        XCTAssertFalse(items.calls.contains("service off"))
+        XCTAssertEqual(try String(contentsOf: WorkerKeyHandoff.keyFile(in: harness.serviceFolder), encoding: .utf8), "wmo_machine")
+        XCTAssertEqual(app.worker.actionFailed,
+                       "Couldn't keep this Mac's key in the Keychain, so it goes on converting before anyone logs in.")
+        XCTAssertEqual(app.starts, .beforeLogin)
+        await eventually(10, "following the service again") { app.worker.answering }
+
+        // Once the Keychain takes it, it moves.
+        harness.keys.failSave = false
+        await app.setStarts(.atLogin)
+        XCTAssertFalse(app.worker.runsAsService)
+        XCTAssertEqual(harness.keys.key, "wmo_machine")
+        XCTAssertEqual(harness.claims.requests, [.release])
+        await withCheckedContinuation { done in app.worker.stop { done.resume() } }
+    }
+
+    /// A service that never answers: after its grace the app reads Starts
+    /// again, says the service didn't start, and converts here with the
+    /// key. It tries the service again later, and goes back once it's up.
+    func testAServiceThatNeverAnswersConvertsHere() async throws {
+        let here = try await fake(finding(name: "Mac"))
+        let service = try await fake(joined(name: "Studio"))
+        items.set(.beforeLogin)
+        harness.defaults.set(true, forKey: "workerRunsAsService")
+        try harness.claims.claim()
+        try WorkerKeyHandoff.write("wmo_machine", to: harness.serviceFolder)
+        harness.serviceGrace = .milliseconds(500)
+        harness.serviceRetry = .milliseconds(500)
+        let app = try model(control: here)
+        app.worker.choose(robin)
+        await app.refreshStarts()
+        XCTAssertTrue(app.worker.runsAsService)
+        harness.claims.down = true
+        await eventually(10, "converting here") { !app.worker.runsAsService && app.worker.status?.name == "Mac" }
+        XCTAssertEqual(app.serviceNote?.title, "The background service didn't start")
+        XCTAssertEqual(harness.keys.key, "wmo_machine", "the key came home")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: WorkerKeyHandoff.keyFile(in: harness.serviceFolder).path),
+                       "the stopped service can't run on it too")
+        XCTAssertEqual(harness.environment()["WATCHMYMEDIA_WORKER_KEY"], "wmo_machine")
+        let tries = harness.claims.requests.count
+        await eventually(10, "tried again") { self.harness.claims.requests.count > tries }
+        XCTAssertFalse(app.worker.runsAsService, "still down: it stays here")
+
+        harness.claims.down = false
+        harness.claims.program = service
+        await eventually(15, "back to the service") { app.worker.runsAsService && app.worker.answering }
+        // It takes over the settings the app's program had, its name too.
+        await eventually(10, "the settings carried over") {
+            service.requests.contains(#"POST /api/control/settings {"keepAwake":true,"name":"Mac"}"#)
+        }
+        XCTAssertNil(app.serviceNote)
+        await withCheckedContinuation { done in app.worker.stop { done.resume() } }
+    }
+
     /// Turned off in Login Items, the service stops; the app notices when
     /// it's next active and converts itself, with the key. The stopped
     /// service can't be asked to forget it, so its key file goes here.

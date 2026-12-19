@@ -195,10 +195,15 @@ final class WorkerHarness {
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: program.path)
     }
 
+    /// How long the service may stay silent, and the wait to try it again.
+    var serviceGrace: Duration = .seconds(60)
+    var serviceRetry: Duration = .seconds(60)
+
     func controller() -> WorkerController {
         WorkerController(folder: folder, helpers: root, logURL: root.appendingPathComponent("logs/worker.log"),
                          service: service, claims: claims,
-                         keys: keys, defaults: defaults, session: session)
+                         keys: keys, defaults: defaults, session: session,
+                         serviceGrace: serviceGrace, serviceRetry: serviceRetry)
     }
 
     /// The service's program for `control`, claimed for this user: its

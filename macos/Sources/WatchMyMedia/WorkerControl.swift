@@ -180,17 +180,28 @@ final class FolderWatch {
         let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor, eventMask: [.write, .rename, .delete], queue: .main)
         source.setCancelHandler { close(descriptor) }
         self.source = source
-        source.setEventHandler { [weak self] in
-            MainActor.assumeIsolated { self?.wakeup.fire() }
+        source.setEventHandler { [weak self, weak source] in
+            MainActor.assumeIsolated {
+                guard let self, let source else { return }
+                // The folder itself was moved or deleted, as when it's
+                // replaced: the one at its path is watched next.
+                if !source.data.isDisjoint(with: [.rename, .delete]) {
+                    source.cancel()
+                    if self.source === source { self.source = nil }
+                }
+                self.wakeup.fire()
+            }
         }
         source.resume()
     }
 
     /// Waits for the folder to change, or `time` at most: a file written in
     /// place, not renamed into it, may change nothing the folder sees.
-    func next(orAfter time: Duration) async {
+    /// True when it changed.
+    @discardableResult
+    func next(orAfter time: Duration) async -> Bool {
         open()
-        _ = await wakeup.wait(upTo: time)
+        return await wakeup.wait(upTo: time)
     }
 
     func cancel() {

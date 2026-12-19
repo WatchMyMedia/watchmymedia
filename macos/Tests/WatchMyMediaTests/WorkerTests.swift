@@ -329,6 +329,28 @@ final class WorkerTests: XCTestCase {
         XCTAssertLessThan(ContinuousClock.now - began, .seconds(10), "woken by the folder, not the time")
     }
 
+    /// A folder replaced by another at its path (the service's, made
+    /// again after a release) is watched again: the old one's events no
+    /// longer say anything.
+    @MainActor
+    func testFolderWatchFollowsAReplacedFolder() async throws {
+        let folder = harness.root.appendingPathComponent("watched")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let watch = FolderWatch(folder)
+        defer { watch.cancel() }
+        try FileManager.default.moveItem(at: folder, to: harness.root.appendingPathComponent("watched-old"))
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        await watch.next(orAfter: .seconds(5))
+        // Whatever the move left pending.
+        await watch.next(orAfter: .milliseconds(200))
+        Task.detached {
+            try? await Task.sleep(for: .milliseconds(300))
+            try? Data("{}".utf8).write(to: folder.appendingPathComponent("control.json"))
+        }
+        let woke = await watch.next(orAfter: .seconds(10))
+        XCTAssertTrue(woke, "woken by the new folder, not the time")
+    }
+
     func testTestAgainAfterAGraphicsCardItCouldntUse() async throws {
         var failed = FakeStatus()
         failed.state = "testing"

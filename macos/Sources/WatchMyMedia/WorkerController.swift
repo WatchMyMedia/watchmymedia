@@ -88,6 +88,9 @@ final class WorkerController {
     /// Called when the program joins its server with its key, as when it
     /// was first approved.
     @ObservationIgnored var joined: (@MainActor () -> Void)?
+    /// Reads again what macOS registered, and runs the worker where it
+    /// says: the app's refreshStarts.
+    @ObservationIgnored var recheckStarts: (@MainActor () async -> Void)?
 
     /// The program's folder here, and the service's.
     let appFolder: URL
@@ -111,6 +114,13 @@ final class WorkerController {
     /// The service's program has the Keep awake this app has, as sent or
     /// as its first status since the app opened said.
     @ObservationIgnored private var keepAwakeAgreed = false
+    /// How long the service's program may go without answering before the
+    /// app converts here instead, and how long it then waits to try the
+    /// service again: from a minute, doubling, up to an hour.
+    @ObservationIgnored private let serviceGrace: Duration
+    @ObservationIgnored private let firstServiceRetry: Duration
+    @ObservationIgnored private var serviceRetryWait: Duration
+    @ObservationIgnored private var serviceRetry: Task<Void, Never>?
 
     private enum Keys {
         static let chosen = "workerServer"
@@ -124,8 +134,11 @@ final class WorkerController {
          logURL: URL = AppPaths.logs.appendingPathComponent("worker.log"),
          service: ServicePaths = .system, claims: ServiceClaims? = nil,
          keys: WorkerKeyStore = KeychainWorkerKeys(), defaults: UserDefaults = .standard,
-         session: URLSession = .shared) {
+         session: URLSession = .shared, serviceGrace: Duration = .seconds(60), serviceRetry: Duration = .seconds(60)) {
         appFolder = folder
+        self.serviceGrace = serviceGrace
+        firstServiceRetry = serviceRetry
+        serviceRetryWait = serviceRetry
         self.service = service
         self.claims = claims ?? SocketClaims(socket: service.socket)
         self.keys = keys
@@ -259,6 +272,10 @@ final class WorkerController {
     /// One task, cancelled on stop: read control.json, then long-poll the
     /// status, reading control.json again whenever the address stops
     /// answering (the program restarted, with a new address and token).
+    ///
+    /// The service's program silent for `serviceGrace` (it didn't start,
+    /// or stopped), the app reads again what macOS registered, says so, and
+    /// converts here.
     private func followStatus() {
         followTask?.cancel()
         followTask = Task { [weak self, folder] in
@@ -266,8 +283,15 @@ final class WorkerController {
             defer { watch.cancel() }
             var rev: UInt64?
             var delay: Duration = .milliseconds(100)
+            let clock = ContinuousClock()
+            var answered = clock.now
             while !Task.isCancelled {
                 guard let self else { return }
+                if self.runsAsService, clock.now - answered >= self.serviceGrace {
+                    self.followTask = nil
+                    Task { await self.serviceStopped() }
+                    return
+                }
                 guard let file = WorkerControl.read(from: folder),
                       let control = try? WorkerControl(file: file, session: self.session) else {
                     await watch.next(orAfter: delay)
@@ -279,7 +303,9 @@ final class WorkerController {
                     guard !Task.isCancelled else { return }
                     rev = status.rev
                     delay = .milliseconds(100)
+                    answered = clock.now
                     self.control = control
+                    if self.runsAsService { self.serviceAnswered() }
                     self.apply(status)
                 } catch {
                     guard !Task.isCancelled else { return }
@@ -291,6 +317,39 @@ final class WorkerController {
                 }
             }
         }
+    }
+
+    /// The service's program stopped answering: unless macOS no longer
+    /// runs it, the app says it didn't start, converts here, and tries it
+    /// again later.
+    private func serviceStopped() async {
+        await recheckStarts?()
+        guard runsAsService else { return }
+        serviceProblem = .notRunning
+        await runAsService(false)
+        // Its folder still holds the only key: it stays.
+        guard !runsAsService else { return }
+        retryServiceLater()
+    }
+
+    private func retryServiceLater() {
+        serviceRetry?.cancel()
+        let wait = serviceRetryWait
+        serviceRetryWait = min(serviceRetryWait * 2, .seconds(3600))
+        serviceRetry = Task { [weak self] in
+            try? await Task.sleep(for: wait)
+            guard !Task.isCancelled, let self, !self.runsAsService, self.serviceProblem == .notRunning else { return }
+            await self.recheckStarts?()
+            if !self.runsAsService, self.serviceProblem == .notRunning { self.retryServiceLater() }
+        }
+    }
+
+    /// The service answers: the next time it stops, the app waits a minute
+    /// again before trying it.
+    private func serviceAnswered() {
+        serviceRetryWait = firstServiceRetry
+        serviceRetry?.cancel()
+        serviceRetry = nil
     }
 
     private func apply(_ new: WorkerStatus) {
@@ -402,8 +461,13 @@ final class WorkerController {
             } catch {
                 NSLog("worker key: %@", error.localizedDescription)
             }
-            // The two must never run on one key at once.
-            await releaseService()
+            // The two must never run on one key at once, and the service's
+            // folder never goes with the only copy of the key: then the
+            // service keeps converting.
+            guard await releaseService() else {
+                if wasRunning { start() }
+                return
+            }
         }
         runsAsService = service
         defaults.set(service, forKey: Keys.service)
@@ -417,6 +481,8 @@ final class WorkerController {
     func claimService() async -> Bool {
         switch service.ownerID() {
         case getuid():
+            // It stopped answering before: is it back?
+            if serviceProblem == .notRunning, (try? await claims.send(.claim)) != .claimed { return false }
             serviceProblem = nil
             return true
         case let other?:
@@ -448,16 +514,25 @@ final class WorkerController {
     /// removes its folder, key and all; it then waits to be claimed. One
     /// that isn't running can't be asked: the key that would rejoin it goes
     /// here, as the service would.
-    func releaseService() async {
-        guard service.ownerID() == getuid() else { return }
+    ///
+    /// Never while its folder holds the only copy of the key, unless the
+    /// key is to go (Leave): then it stays this user's, and false says so.
+    @discardableResult
+    func releaseService(forgettingKey: Bool = false) async -> Bool {
+        guard service.ownerID() == getuid() else { return true }
+        guard forgettingKey || WorkerKeyHandoff.storeHolds(keyIn: serviceFolder, keys) else {
+            actionFailed = "Couldn't keep this Mac's key in the Keychain, so it goes on converting before anyone logs in."
+            return false
+        }
         do {
-            if try await claims.send(.release) == .released { return }
+            if try await claims.send(.release) == .released { return true }
         } catch {
             NSLog("worker service: %@", String(describing: error))
         }
         for name in ["key"] + WorkerKeyHandoff.identityFiles {
             try? FileManager.default.removeItem(at: serviceFolder.appendingPathComponent(name))
         }
+        return true
     }
 
     private func forgetKey() {
@@ -610,7 +685,7 @@ final class WorkerController {
             stop { continuation.resume() }
         }
         if runsAsService {
-            await releaseService()
+            await releaseService(forgettingKey: true)
         } else {
             try? FileManager.default.removeItem(at: WorkerKeyHandoff.keyFile(in: folder))
         }

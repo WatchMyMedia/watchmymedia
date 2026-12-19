@@ -150,6 +150,16 @@ enum WorkerKeyHandoff {
         }
     }
 
+    /// Whether a folder may go without losing the key: it has no key file,
+    /// or the store holds the same key.
+    static func storeHolds(keyIn folder: URL, _ store: WorkerKeyStore) -> Bool {
+        let file = keyFile(in: folder)
+        guard FileManager.default.fileExists(atPath: file.path) else { return true }
+        guard let data = try? Data(contentsOf: file) else { return false }
+        let key = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        return key.isEmpty || (try? store.read()) == key
+    }
+
     /// Moves a key file into the store, or copies it when not `removing`.
     /// True when there was one. The file goes only once the store holds the
     /// same key.
