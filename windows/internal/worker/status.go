@@ -65,9 +65,13 @@ type Status struct {
 	State string `json:"state"`
 	// Server is the one it follows, once there is one; Servers are those
 	// it found on the network itself.
-	Server        Server    `json:"server,omitzero"`
-	Servers       []Server  `json:"servers,omitempty"`
+	Server  Server   `json:"server,omitzero"`
+	Servers []Server `json:"servers,omitempty"`
+	// Code is its waiting request's, shown in this PC's window alone, and
+	// Request that request's id, which an approval link names instead:
+	// never the code.
 	Code          string    `json:"code,omitempty"`
+	Request       string    `json:"request,omitempty"`
 	ExpiresAt     time.Time `json:"expiresAt,omitzero"`
 	Plays         int       `json:"plays"`
 	MaxPlays      int       `json:"maxPlays"` // 0: automatic, as many as it measured

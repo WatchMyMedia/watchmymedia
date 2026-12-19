@@ -93,6 +93,13 @@ This is a separate, pure-Go module. The server remains in `server/`.
     A Leave the program doesn't answer, or answers with `left_offline`, still
     forgets it, stops the program before its files go, and setup says to remove
     the PC on that server's page.
+  - The code is for this PC's window alone: never in a link, an address the
+    app builds, the clipboard, a command line or a log line. Sign in and
+    approve opens `<server>/settings/transcoding/approve?request=<id>&from=app`
+    (`worker.ApproveURL`), from the status's `request`; a status without one
+    gets no button, only the code to type. A link can be passed on, and a
+    code read off one and typed at the page's fallback would let in
+    whichever machine asked with it.
   - The approval page sends the browser to
     `watchmymedia-worker://approved?request=<id>&grant=<grant>` (an older
     page: no query; Not now: `closed`), which the installer registers as

@@ -478,11 +478,9 @@ func (s *setupWindow) act(a worker.Action) {
 			}
 		}()
 	case worker.ActApprove:
-		addr := v.Status.Server.Address
-		if addr == "" && s.setup.Server != nil {
-			addr = s.setup.Server.Address
+		if u, ok := worker.ApproveLink(v, s.setup.Server); ok {
+			go OpenURL(u)
 		}
-		go OpenURL(worker.ApproveURL(addr, v.Status.Code))
 		return
 	case worker.ActAskAgain, worker.ActJoinNew:
 		w.askAgain(a == worker.ActJoinNew)

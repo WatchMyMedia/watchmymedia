@@ -263,20 +263,44 @@ func (u Setup) screen(p Page, v View, d Details) Screen {
 			sc.Busy = true
 		default:
 			sc.Heading = "Approve this PC"
-			sc.Body = server + " lets a machine in once an admin approves it. Sign in to approve it in your browser, or approve this code on " + server + " from any device."
 			sc.Code = p.Code
 			sc.Note, sc.Spin = "Waiting for an admin to approve it", true
+			if !requestID.MatchString(p.Request) {
+				// A program that doesn't name its request: no link, since
+				// none may carry the code.
+				sc.Body = server + " lets a machine in once an admin approves it. Approve this code on " + server + " from any device."
+				break
+			}
+			sc.Body = server + " lets a machine in once an admin approves it. Sign in to approve it in your browser, or approve this code on " + server + " from any device."
 			sc.Primary = Button{Act: ActApprove, Text: "Sign in and approve"}
 		}
 	}
 	return sc
 }
 
-// ApproveURL is the page where an admin approves this PC by its code. The
-// page ends its own sign-in and says the tab can close; setup moves on from
-// the status, not from the browser.
-func ApproveURL(server, code string) string {
-	return strings.TrimRight(server, "/") + "/settings/transcoding/approve?code=" + url.QueryEscape(code) + "&from=app"
+// ApproveURL is the page where an admin approves this PC's request, named
+// by its id and never by its code. A link can be passed on, and a code
+// read off one and typed at the page's fallback would let in whichever
+// machine asked with it; the code comes only from this PC's window. The
+// page ends its own sign-in and says the tab can close; setup moves on
+// from the status, not from the browser.
+func ApproveURL(server, request string) (string, bool) {
+	base, ok := WebAddress(server)
+	if !ok || !requestID.MatchString(request) {
+		return "", false
+	}
+	u, _ := url.Parse(base)
+	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/settings/transcoding/approve", RawQuery: "request=" + request + "&from=app"}).String(), true
+}
+
+// ApproveLink is the approval page for the request v's status waits on,
+// at the server it asks, else the one chosen.
+func ApproveLink(v View, chosen *Server) (string, bool) {
+	addr := v.Status.Server.Address
+	if addr == "" && chosen != nil {
+		addr = chosen.Address
+	}
+	return ApproveURL(addr, v.Status.Request)
 }
 
 // MostPlays is the most plays Settings offers at once.

@@ -490,9 +490,6 @@ func TestSetupSaysWhatToDoAtEachStep(t *testing.T) {
 	if s := worker.Screen(worker.Page(joined, time.Now()), joined, opened); s.Body != "Robin's server sends it plays to convert by itself while WatchMyMedia is open." {
 		t.Errorf("ready, starting only when opened: %q", s.Body)
 	}
-	if u := ApproveURL("http://192.0.2.10:27587/", "K7PX"); u != "http://192.0.2.10:27587/settings/transcoding/approve?code=K7PX&from=app" {
-		t.Error(u)
-	}
 }
 
 // Each page of setup says what was approved for it, word for word.
@@ -550,11 +547,17 @@ func TestSetupsPagesSayWhatWasApproved(t *testing.T) {
 	}
 
 	// Approve.
-	s = page(worker, running(Status{State: StateWaiting, Code: "M3TA", Server: Server{ID: "srv-1", Name: "Robin's server"}}))
+	s = page(worker, running(Status{State: StateWaiting, Code: "M3TA", Request: testRequest, Server: Server{ID: "srv-1", Name: "Robin's server"}}))
 	if s.Step != "Step 2 of 3" || s.Heading != "Approve this PC" ||
 		s.Body != "Robin's server lets a machine in once an admin approves it. Sign in to approve it in your browser, or approve this code on Robin's server from any device." ||
 		s.Code != "M3TA" || s.Note != "Waiting for an admin to approve it" || !s.Spin || !s.Back || s.Primary != (b{Act: ActApprove, Text: "Sign in and approve"}) {
 		t.Errorf("approve: %+v", s)
+	}
+	// A program that doesn't name its request: the code to type, and no link.
+	s = page(worker, running(Status{State: StateWaiting, Code: "M3TA", Server: Server{ID: "srv-1", Name: "Robin's server"}}))
+	if s.Heading != "Approve this PC" || s.Body != "Robin's server lets a machine in once an admin approves it. Approve this code on Robin's server from any device." ||
+		s.Code != "M3TA" || !s.Spin || s.Primary != (b{}) {
+		t.Errorf("approve, no request named: %+v", s)
 	}
 
 	// When setup can't go on: what it says, and its fixes.

@@ -105,6 +105,7 @@ type fake struct {
 	status  Status
 	changed chan struct{}
 	calls   []string
+	sent    []string // each request's address and body, in order
 	bodies  map[string]string
 	refuse  map[string]int    // path → status to answer with
 	why     map[string]string // path → the refusal's code, not_local unless set
@@ -141,6 +142,7 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 	b, _ := io.ReadAll(r.Body)
 	f.mu.Lock()
 	f.calls = append(f.calls, r.Method+" "+r.URL.Path)
+	f.sent = append(f.sent, r.Method+" "+r.URL.RequestURI()+" "+string(b))
 	f.bodies[r.URL.Path] = string(b)
 	code, why := f.refuse[r.URL.Path], cmp.Or(f.why[r.URL.Path], "not_local")
 	if f.once[r.URL.Path] {

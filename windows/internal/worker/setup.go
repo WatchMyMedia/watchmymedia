@@ -103,6 +103,8 @@ type Page struct {
 	Step  Step
 	Fault Fault
 	Code  string // the code, once the server gave one
+	// Request is the request's id, which a link to approve it names.
+	Request string
 	// Asking: on its way to a code, or to the server.
 	Asking bool
 	// Updating: the server is ahead, so the PC is updating itself first.
@@ -188,7 +190,7 @@ func (u Setup) Page(v View, now time.Time) Page {
 		if expired(s.ExpiresAt, now) {
 			approve.Fault = FaultExpired
 		} else if s.Code != "" {
-			approve.Asking, approve.Code = false, s.Code
+			approve.Asking, approve.Code, approve.Request = false, s.Code, s.Request
 		}
 	case StateTurnedAway:
 		approve.Fault = FaultTurned
