@@ -929,6 +929,9 @@ final class StartsTests: XCTestCase {
         XCTAssertEqual(plist["StandardOutPath"] as? String, ServicePaths.daemonLog.path)
         XCTAssertEqual(plist["StandardErrorPath"] as? String, ServicePaths.daemonLog.path)
         XCTAssertEqual(ServicePaths.daemonLog.deletingLastPathComponent().path, "/Library/Logs")
+        // The service rotates it only while both go to the one file it
+        // knows (claim.DaemonLog).
+        XCTAssertEqual(ServicePaths.daemonLog.path, "/Library/Logs/WatchMyMedia Worker.log")
         XCTAssertFalse(ServicePaths.daemonLog.path.hasPrefix(ServicePaths.system.root.path))
         XCTAssertEqual(ServicePaths.system.data.path, "/Library/Application Support/WatchMyMedia Worker/data")
         XCTAssertEqual(ServicePaths.system.log.path, "/Library/Application Support/WatchMyMedia Worker/data/worker.log")

@@ -11,7 +11,8 @@
   key, control.json and the worker's log, which the worker writes and
   rotates as the app rotates its own. Root opens nothing in `data/`, so the
   service's own lines go to a log of their own, directly in /Library/Logs
-  since launchd makes no folder for it. Release removes `owner` and
+  since launchd makes no folder for it; the service keeps that log to 5 MB
+  and one older file itself, while stdout and stderr are both that file. Release removes `owner` and
   `data/`. ServicePaths in the app names these paths.
 
   It exits 0 only when it means to stop; launchd starts it again after
