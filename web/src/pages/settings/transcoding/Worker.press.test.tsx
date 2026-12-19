@@ -200,4 +200,13 @@ describe('a worker’s name as its page says it', () => {
     expect(removes.map((b) => b.textContent)).toEqual(['Remove… (asks for your password)', 'Remove… (asks for your password)'])
     expect(bdis()).toContain(NAME)
   })
+
+  it('the not-seen banner’s Remove… carries the lock away from home too, as every Remove… does', async () => {
+    server.on('GET', '/api/settings/workers/{name}', () => ({ status: 200, body: detail(NAME, { ownKey: true, state: 'not_answering', joined: false, lastSeen: '2026-12-09T18:00:00Z' }) }))
+    server.on('GET', '/api/server', () => ({ status: 200, body: { name: 'Lantern House', version: VERSION } }))
+    const d = await draw(<WorkerPage name={NAME} />, { auth: person(true, { onAdminNetwork: false }), path: settingsHref('transcoding', 'workers', NAME) })
+    expect(d.words()).toContain(`${NAME} hasn’t been seen since 9 December`)
+    const removes = [...document.querySelectorAll('button')].filter((b) => b.textContent?.startsWith('Remove…'))
+    expect(removes.map((b) => b.textContent)).toEqual(['Remove… (asks for your password)', 'Remove… (asks for your password)'])
+  })
 })
