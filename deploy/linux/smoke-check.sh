@@ -619,7 +619,7 @@ current_worker=$(installed_version watchmymedia-worker)
 [ "$older_worker" != "$current_worker" ] || fail "the two worker packages are both $current_worker"
 # updated: the update unit's runs so far. idle: it isn't running; a
 # oneshot service is activating, not active, while it runs.
-updated() { journalctl -u "$updates.service" --no-pager -o cat 2>/dev/null | grep -c '^update-worker: \|^The worker is at\|^Installing version' || true; }
+updated() { journalctl -u "$updates.service" --no-pager -o cat 2>/dev/null | grep -c "^update-worker: \\|^The worker is at\\|^Installing version\\|^The worker's server is on" || true; }
 idle() { case $(systemctl show -p ActiveState --value "$updates.service") in inactive | failed) return 0 ;; esac; return 1; }
 # ask VERSION: writes update.json as the worker would, and waits for the
 # update unit to have run on it.
@@ -651,10 +651,30 @@ journalctl -u "$updates.service" --no-pager | grep -q "at its server's version, 
 ask v99.0.0
 check "a version the repository hasn't got fails" systemctl is-failed --quiet "$updates.service"
 at "$current_worker" "and changes nothing"
+# The worker asks only when its server's version changes, so the update
+# unit sets up a try an hour later. Its service is what the timer starts.
+check "and is tried again in an hour" systemctl is-active --quiet "$updates-retry.timer"
+before=$(updated)
+systemctl start "$updates-retry.service"
+tries=0
+until [ "$(updated)" -gt "$before" ] && idle; do
+  tries=$((tries + 1))
+  [ "$tries" -lt 180 ] || fail "the later try did not run the update unit within three minutes"
+  sleep 1
+done
+check "which runs the update unit again" systemctl is-failed --quiet "$updates.service"
+check "and keeps the one later try" systemctl is-active --quiet "$updates-retry.timer"
 ask "v$current_worker; touch /tmp/wmm-update-ran"
 refute "what isn't a release's version runs nothing" test -e /tmp/wmm-update-ran
 journalctl -u "$updates.service" --no-pager | grep -q "names no release's version" \
   && pass "and is refused" || fail "the update unit did not refuse it"
+# The repositories hold no pre-releases: a server on a beta is not
+# followed, and the unit says so rather than failing.
+ask "v$current_worker-beta.1"
+refute "a server on a pre-release fails nothing" systemctl is-failed --quiet "$updates.service"
+journalctl -u "$updates.service" --no-pager | grep -q "a pre-release, which isn't out for Linux" \
+  && pass "and the unit says it isn't out for Linux" || fail "the update unit did not say a pre-release isn't out"
+at "$current_worker" "and the worker stays at $current_worker"
 
 if [ "$asks" = yes ]; then
   # This build's worker writes update.json itself: started on the older
@@ -687,6 +707,7 @@ refute "the server's package is not installed" installed watchmymedia
 check "the worker is still running" systemctl is-active --quiet "$worker"
 
 step "Remove the worker"
+check "a later try at an update is still waiting" systemctl is-active --quiet "$updates-retry.timer"
 said=$(remove watchmymedia-worker 2>&1) || { echo "$said"; fail "the worker's removal failed"; }
 echo "$said" | tail -n 4
 refute "the worker is stopped" systemctl is-active --quiet "$worker"
@@ -694,6 +715,7 @@ refute "and not enabled" test -e "/etc/systemd/system/multi-user.target.wants/$w
 refute "nothing of it is running" server_running
 refute "its update path unit is stopped" systemctl is-active --quiet "$updates.path"
 refute "and not enabled" test -e "/etc/systemd/system/multi-user.target.wants/$updates.path"
+refute "and the later try at an update is gone" systemctl is-active --quiet "$updates-retry.timer"
 if [ "$kind" = deb ]; then
   check "its settings were kept" grep -qx "WATCHMYMEDIA_WORKER_KEY=$workers_key" "$worker_settings"
 else

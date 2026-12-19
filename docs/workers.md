@@ -212,7 +212,11 @@ minutes, it stops waiting; the worker goes on trying, and
   checks: systemd watches it.
 - It stays on its server's version. When the server runs another one, the worker writes
   `update.json` in its folder, and the package's `watchmymedia-worker-update.path` installs
-  that version with apt or dnf, older or newer. To update by hand instead,
+  that version with apt or dnf, older or newer. WatchMyMedia's repositories hold the last
+  ten releases and no pre-releases, so a worker can't follow a server on a beta, or on a
+  release older than those ten: it stays where it is until its server is on one it can
+  follow, and `journalctl -u watchmymedia-worker-update` says why. A release that isn't
+  in the repositories yet is tried again each hour. To update by hand instead,
   `sudo systemctl disable --now watchmymedia-worker-update.path`.
 - Removing the package tells the server the worker has left, when the server can be
   reached, and keeps `worker.env`; purging removes its folder and settings. A worker the

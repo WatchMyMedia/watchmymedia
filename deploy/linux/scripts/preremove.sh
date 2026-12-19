@@ -1,7 +1,8 @@
 #!/bin/sh
 # Before the files go: a removal stops and disables the package's services,
 # the server's and the transcoding worker's, or the worker's alone, after
-# its update path unit, so that no update starts while it goes. The
+# its update path unit and any later try at an update update-worker set
+# up, so that no update starts while it goes. The
 # worker's package then has the worker leave its server, which revokes this
 # machine's key. An update leaves them running until postinstall.sh
 # restarts them.
@@ -19,6 +20,10 @@ package=@PACKAGE@
 if [ "$package" = watchmymedia ]; then
   units="watchmymedia.service watchmymedia-worker.service"
 else
+  # update-worker's timer is systemd's alone, and gone once stopped.
+  if [ -d /run/systemd/system ]; then
+    systemctl stop watchmymedia-worker-update-retry.timer >/dev/null 2>&1 || true
+  fi
   units="watchmymedia-worker-update.path watchmymedia-worker.service"
 fi
 for unit in $units; do

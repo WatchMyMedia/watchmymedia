@@ -845,9 +845,10 @@ class SourceFilesTest(unittest.TestCase):
             with self.subTest(update=arguments):
                 made, _, _ = self.calls('postinstall.sh', WORKER, *arguments)
                 self.assertEqual(['systemctl daemon-reload', 'systemctl try-restart watchmymedia-worker.service'], made)
-        # A removal stops the path unit first, so no update starts while the
-        # package goes.
-        stopped = ['systemctl stop watchmymedia-worker-update.path', 'systemctl disable watchmymedia-worker-update.path',
+        # A removal stops a later try at an update and the path unit first,
+        # so no update starts while the package goes.
+        stopped = ['systemctl stop watchmymedia-worker-update-retry.timer',
+                   'systemctl stop watchmymedia-worker-update.path', 'systemctl disable watchmymedia-worker-update.path',
                    'systemctl stop watchmymedia-worker.service', 'systemctl disable watchmymedia-worker.service']
         for arguments in (('remove',), ('0',)):
             with self.subTest(removal=arguments):
