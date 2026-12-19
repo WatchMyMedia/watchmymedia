@@ -124,9 +124,10 @@ export function grantJoinRequest(id: string) {
  * Takes back a grant the machine's app hasn't redeemed, for a page left
  * without it: `cancelled` once none is out (the request waits on as it
  * was), `gone` once the request has (the hub says how it ended).
+ * `keepalive` for a page that is closing, so the call outlasts it.
  */
-export async function cancelWorkerGrant(id: string): Promise<'cancelled' | 'gone'> {
-  const res = await api.DELETE('/api/settings/workers/requests/{id}/grant', { params: { path: { id } } })
+export async function cancelWorkerGrant(id: string, keepalive = false): Promise<'cancelled' | 'gone'> {
+  const res = await api.DELETE('/api/settings/workers/requests/{id}/grant', { params: { path: { id } }, keepalive })
   if (res.response.status === 404) return 'gone'
   unwrap(res)
   return 'cancelled'

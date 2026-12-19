@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '../../../api/client'
 import { serverQuery } from '../../../api/queries'
@@ -11,7 +11,7 @@ import { errorText, useGo } from '../../../components/settings/hooks'
 import { dropHandBacks, forgetApprovalAnswered, forgetSignedInToApprove, handBack, noteApprovalAnswered, signedInToApprove } from '../../../lib/appLink'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import {
-  APP_ANSWER_MS, APP_RETURN, approvedWords, approveWords, askedAtWords, grantKeptWords, grantReturn, grantStandsWords, grantWords, notApprovedWords,
+  APP_ANSWER_MS, APP_RETURN, approvedWords, approveWords, askedAtWords, GRANT_MS, grantKeptWords, grantReturn, grantStandsWords, grantWords, notApprovedWords,
   requestGoneWords, requestOutcome, signOutFailedWords,
 } from '../../../lib/workers'
 import { useAnswerRequest } from './useAnswerRequest'
@@ -141,11 +141,23 @@ export function ApproveWorkerPage() {
   const told = useRef(false)
   // Whether the page is drawn, and whether an ending has begun: a grant that arrives after either is taken back, never handed to the app.
   const live = useRef({ drawn: false, ending: false })
+  // The request on screen, for a way out that takes back a grant this page doesn't hold.
+  const shown = useRef<JoinRequest | null>(null)
+  // The request a grant is out for until it is used or taken back: if the page goes first, by any way, it is taken back as it goes.
+  const out = useRef<string | null>(null)
   useEffect(() => {
     const page = live.current
+    const held = out
+    const away = () => {
+      if (held.current) void cancelWorkerGrant(held.current, true).catch(() => {})
+      held.current = null
+    }
     page.drawn = true
+    window.addEventListener('pagehide', away)
     return () => {
       page.drawn = false
+      window.removeEventListener('pagehide', away)
+      away()
       // A frame a hand-back left in Firefox goes with the page.
       dropHandBacks()
     }
@@ -162,9 +174,11 @@ export function ApproveWorkerPage() {
   const takeBack = async (g: Granted): Promise<Ended> => {
     const r = g.request
     let res: 'cancelled' | 'gone'
+    out.current = null
     try {
       res = await cancelWorkerGrant(r.id)
     } catch (e) {
+      out.current = r.id
       return { tone: 'partial', words: grantKeptWords(r, whyNot(e)), watch: g }
     } finally {
       setGranted(null)
@@ -184,7 +198,9 @@ export function ApproveWorkerPage() {
    */
   const finish = async (r: JoinRequest | undefined, way: { back?: boolean; href?: string }) => {
     live.current.ending = true
-    const e: Ended = granted ? await takeBack(granted) : { tone: 'partial', words: notApprovedWords(r) }
+    // On the app's page a grant may be out that this page doesn't hold (drawn again, or another tab's): it is taken back all the same.
+    const held = granted ?? (fromApp && r ? { request: r, until: Math.min(Date.parse(r.expiresAt), Date.now() + GRANT_MS) } : null)
+    const e: Ended = held ? await takeBack(held) : { tone: 'partial', words: notApprovedWords(r) }
     const goes = !!way.href && !e.watch
     if (!goes) {
       setEnded(e)
@@ -197,6 +213,7 @@ export function ApproveWorkerPage() {
   const onApproved = (r: JoinRequest, w: Worker) => {
     if (told.current) return
     told.current = true
+    out.current = null
     setGranted(null)
     dropHandBacks()
     const words = approvedWords({ ...r, name: w.name }, fromApp)
@@ -211,8 +228,10 @@ export function ApproveWorkerPage() {
     void end(e)
   }
 
+  // Every way out of the app's page takes back a grant first, until it has ended.
+  const takesBack = fromApp && !approved && (!ended || !!ended.watch)
   const page: Page = {
-    leaving: granted || signIn.made ? (href) => void finish(granted?.request, { href }) : undefined,
+    leaving: takesBack || granted || signIn.made ? (href) => void finish(granted?.request ?? shown.current ?? undefined, { href }) : undefined,
     notice: signIn.notice,
     say: setSaid,
     signedOut: signIn.signedOut,
@@ -223,12 +242,13 @@ export function ApproveWorkerPage() {
   else if (!id || !auth.user?.isAdmin || !auth.adminAllowed) screen = <Gone named={false} fromApp={fromApp} onClose={() => void finish(undefined, { back: true })} />
   else {
     screen = (
-      <Asking id={id} fromApp={fromApp} granted={granted} onApproved={onApproved}
+      <Asking id={id} fromApp={fromApp} granted={granted} shownRef={shown} onApproved={onApproved}
         onGranted={(r, g) => {
           if (!live.current.drawn || live.current.ending) {
             void cancelWorkerGrant(r.id).catch(() => {})
             return
           }
+          out.current = r.id
           setGranted({ request: r, until: Date.parse(g.expiresAt) })
           handBack(grantReturn(r.id, g.grant))
         }}
@@ -260,6 +280,8 @@ type Props = {
   id: string
   fromApp: boolean
   granted: Granted | null
+  /** Kept up to date with the request on screen. */
+  shownRef: RefObject<JoinRequest | null>
   onApproved: (r: JoinRequest, w: Worker) => void
   onGranted: (r: JoinRequest, g: JoinGrant) => void
   onNotNow: (r: JoinRequest) => void
@@ -272,7 +294,7 @@ type Props = {
  * holds a grant it is read every few seconds too, in case an event goes
  * missing, until the grant runs out.
  */
-function Asking({ id, fromApp, granted, onApproved, onGranted, onNotNow, onClose }: Props) {
+function Asking({ id, fromApp, granted, shownRef, onApproved, onGranted, onNotNow, onClose }: Props) {
   const auth = useAuth()
   const server = useQuery(serverQuery)
   const hub = useQuery({ ...workersHubQuery, refetchInterval: granted ? () => (Date.now() < granted.until ? WORKERS_LOOK_EVERY_MS : false) : false })
@@ -281,6 +303,9 @@ function Asking({ id, fromApp, granted, onApproved, onGranted, onNotNow, onClose
   const [seen, setSeen] = useState<JoinRequest | null>(null)
   if (listed && listed !== seen) setSeen(listed)
   const r = listed ?? seen
+  useEffect(() => {
+    if (r) shownRef.current = r
+  }, [r, shownRef])
   const outcome = r && hub.data ? requestOutcome(r, hub.data) : null
   const approvedAs = outcome?.state === 'approved' ? outcome.worker : null
   useEffect(() => {

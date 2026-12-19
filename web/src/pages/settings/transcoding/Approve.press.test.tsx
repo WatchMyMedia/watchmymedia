@@ -441,9 +441,10 @@ describe('a grant that comes after the page has moved on', () => {
     expect(d.path()).toBe('/settings/transcoding')
     // Transcoding takes the page's place.
     act(() => d.root.unmount())
+    const before = server.to('DELETE', GRANT).length
     await release()
     expect(handedGrant()).toBe(false)
-    expect(server.to('DELETE', GRANT)).toHaveLength(1)
+    expect(server.to('DELETE', GRANT)).toHaveLength(before + 1)
   })
 
   it('in Firefox, leaves no frame behind for a grant that came after the page went', async () => {
@@ -456,6 +457,74 @@ describe('a grant that comes after the page has moved on', () => {
     await release()
     expect(document.querySelectorAll('iframe')).toHaveLength(0)
     expect(server.to('DELETE', GRANT)).toHaveLength(1)
+  })
+})
+
+describe('a grant this page doesn’t hold, and one out as the page goes', () => {
+  it('Not now on the app’s page drawn afresh takes back any grant before saying it wasn’t approved', async () => {
+    const { server } = asking()
+    let answer = () => {}
+    server.on('DELETE', GRANT, () => new Promise((r) => { answer = () => r({ status: 204 }) }))
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    await press(d.button('Not now'))
+    expect(server.to('DELETE', GRANT)).toHaveLength(1)
+    expect(d.words()).not.toContain('wasn’t approved')
+    expect(assign).not.toHaveBeenCalled()
+    await act(async () => answer())
+    await settle()
+    expect(d.words()).toContain('Robin’s Mac mini wasn’t approved')
+    expect(assign).toHaveBeenCalledWith(APP_RETURN.closed)
+  })
+
+  it('Exit on the app’s page drawn afresh takes back any grant, then goes', async () => {
+    const { server } = asking()
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    await press(d.button(/^Exit/))
+    expect(server.to('DELETE', GRANT)).toHaveLength(1)
+    expect(d.path()).toBe('/settings/transcoding')
+  })
+
+  it('a grant out as the page goes by any other way is taken back, sent to outlast the page', async () => {
+    const { server } = asking()
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    await press(d.button('Approve'))
+    expect(server.to('DELETE', GRANT)).toHaveLength(0)
+    // Back, or a link in a notice: the route changes and the page goes.
+    act(() => d.root.unmount())
+    await settle()
+    expect(server.to('DELETE', GRANT).map((x) => x.keepalive)).toEqual([true])
+  })
+
+  it('and as the tab closes', async () => {
+    const { server } = asking()
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    await press(d.button('Approve'))
+    act(() => { window.dispatchEvent(new Event('pagehide')) })
+    await settle()
+    expect(server.to('DELETE', GRANT).map((x) => x.keepalive)).toEqual([true])
+    // Once taken back, the page going sends no more.
+    act(() => d.root.unmount())
+    await settle()
+    expect(server.to('DELETE', GRANT)).toHaveLength(1)
+  })
+
+  it('a grant taken back already, or used, isn’t taken back again as the page goes', async () => {
+    let s = asking()
+    let d = await draw(<ApproveWorkerPage />, { path: forApp })
+    await press(d.button('Approve'))
+    await press(d.button('Not now'))
+    act(() => d.root.unmount())
+    await settle()
+    expect(s.server.to('DELETE', GRANT)).toHaveLength(1)
+    s = asking()
+    d = await draw(<ApproveWorkerPage />, { path: forApp })
+    await press(d.button('Approve'))
+    s.joined()
+    await heard(d)
+    expect(d.words()).toContain('Robin’s Mac mini is approved')
+    act(() => d.root.unmount())
+    await settle()
+    expect(s.server.to('DELETE', GRANT)).toHaveLength(0)
   })
 })
 
@@ -546,13 +615,14 @@ describe('the sign-in made for the approval', () => {
     server.on('POST', '/api/auth/logout', () => new Promise((r) => { out = () => r({ status: 204 }) }))
     await press(d.button('Approve'))
     await press(d.button(/^Exit/))
+    const before = server.to('DELETE', GRANT).length
     // The reply comes while the page is still signing out.
     await act(async () => grant())
     await settle()
+    expect(server.to('DELETE', GRANT)).toHaveLength(before + 1)
     await act(async () => out())
     await settle()
     expect(assign.mock.calls.some(([url]) => String(url).includes('grant='))).toBe(false)
-    expect(server.to('DELETE', GRANT)).toHaveLength(1)
   })
 
   it('is kept for the tab: after a reload, Exit still signs out', async () => {
@@ -692,7 +762,7 @@ describe('the sign-in made for the approval', () => {
     // Nothing more is asked of the server, and the app was handed its grant once.
     expect(server.to('POST', '/api/auth/logout')).toEqual([])
     expect(assign).toHaveBeenCalledTimes(1)
-    d = await draw(() => <AuthProvider><Gate /></AuthProvider>, { path: forApp })
+    d = await draw(() => <AuthProvider><Gate /></AuthProvider>, { path: forApp, reload: true })
     await settle()
     expect(d.words()).toContain('This sign-in has ended')
     await press(document.querySelector<HTMLAnchorElement>('a[href="/settings/transcoding"]')!)

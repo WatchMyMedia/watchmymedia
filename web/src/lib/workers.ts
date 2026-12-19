@@ -996,6 +996,9 @@ export function approveWords(r: Named, serverName: string | undefined, admin: st
 /** How long an app's page waits for the machine's own app to finish an approval handed to it. */
 export const APP_ANSWER_MS = 10_000
 
+/** The longest a grant lasts, as the server holds it: two minutes, or less when its request ends sooner. */
+export const GRANT_MS = 120_000
+
 /** Where an app's page hands the machine's own app its grant: the app redeems it to finish approving. */
 export function grantReturn(requestId: string, grant: string): string {
   return `${APP_RETURN.approved}?${new URLSearchParams({ request: requestId, grant })}`

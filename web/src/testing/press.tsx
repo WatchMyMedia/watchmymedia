@@ -8,14 +8,14 @@ import { createMemoryHistory, createRootRoute, createRouter, RouterProvider, typ
 import createClient from 'openapi-fetch'
 import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { vi } from 'vitest'
+import { afterEach, vi } from 'vitest'
 import { setApiClient, signedOutWatch } from '../api/client'
 import type { paths } from '../api/schema'
 import { AuthContext, type AuthContextValue } from '../authContext'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-export type Sent = { method: string; path: string; body: unknown; /** The Content-Type it was sent with, if any. */ type?: string | null }
+export type Sent = { method: string; path: string; body: unknown; /** The Content-Type it was sent with, if any. */ type?: string | null; /** Sent to outlast the page, as one made while it closes is. */ keepalive?: boolean }
 type Answer = Response | { status: number; body?: unknown } | undefined
 type Handler = (req: Sent & { params: Record<string, string> }) => Answer | Promise<Answer>
 
@@ -33,7 +33,7 @@ export function fakeServer() {
   const fetch = async (input: Request): Promise<Response> => {
     const url = new URL(input.url)
     const text = input.method === 'GET' ? '' : await input.text()
-    const req: Sent = { method: input.method, path: url.pathname, body: text ? JSON.parse(text) : undefined, type: input.headers.get('Content-Type') }
+    const req: Sent = { method: input.method, path: url.pathname, body: text ? JSON.parse(text) : undefined, type: input.headers.get('Content-Type'), keepalive: input.keepalive }
     sent.push(req)
     const got = url.pathname.split('/')
     for (const r of routes) {
@@ -91,8 +91,21 @@ export function person(admin: boolean, extra: Partial<AuthContextValue> = {}): A
   } as unknown as AuthContextValue
 }
 
-/** Draws a page at an address, signed in as `auth`, with replies already in `qc` where a test put them. */
-export async function draw(node: ReactNode | (() => ReactNode), { path = '/', auth = person(true), qc = new QueryClient({ defaultOptions: { queries: { retry: false } } }) } = {}): Promise<Drawn> {
+// The pages drawn and not yet taken away. Each test's end takes them away, and so does the next draw
+// unless it stands for a reload, so their effects and listeners end with them, against that test's server.
+const drawn: Root[] = []
+function takeAway() {
+  for (const root of drawn.splice(0)) act(() => root.unmount())
+}
+afterEach(takeAway)
+
+/**
+ * Draws a page at an address, signed in as `auth`, with replies already in
+ * `qc` where a test put them. `reload` draws it as the tab reloaded: the
+ * page before goes without its cleanups running, as a browser unloading it.
+ */
+export async function draw(node: ReactNode | (() => ReactNode), { path = '/', auth = person(true), qc = new QueryClient({ defaultOptions: { queries: { retry: false } } }), reload = false } = {}): Promise<Drawn> {
+  if (!reload) takeAway()
   document.body.innerHTML = ''
   const host = document.createElement('div')
   document.body.append(host)
@@ -100,6 +113,7 @@ export async function draw(node: ReactNode | (() => ReactNode), { path = '/', au
   const router = createRouter({ routeTree: createRootRoute({ component }), history: createMemoryHistory({ initialEntries: [path] }) })
   await act(async () => { await router.load() })
   const root = createRoot(host)
+  drawn.push(root)
   await act(async () => {
     root.render(
       <AuthContext.Provider value={auth}>

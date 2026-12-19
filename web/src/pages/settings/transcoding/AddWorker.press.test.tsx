@@ -210,7 +210,7 @@ describe('Add a worker’s state', () => {
     joining()
     await toStart()
     // The tab is reloaded: a new page, the same address and the same tab.
-    const again = await draw(<Flow />, { path: '/settings/transcoding/workers/add/start' })
+    const again = await draw(<Flow />, { path: '/settings/transcoding/workers/add/start', reload: true })
     expect(again.path()).toBe('/settings/transcoding/workers/add/start')
     expect(again.words()).toContain('Start it on the Linux machine')
     const afresh = await draw(<Flow />, { path: '/settings/transcoding/workers/add' })
