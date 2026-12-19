@@ -380,6 +380,15 @@ turned away until a worker is on the server's version.
   same `docker run` with the new tag.
 - **Compose**: the tag in the file, then `docker compose -f watchmymedia-worker.yaml up -d`.
 - **The Linux package**: it updates with the system's other updates.
+- **The Mac app**: it moves itself to the server's exact version, newer or older, unless
+  automatic updates are off (`no-auto-update`, below). The app does it while someone is
+  logged in, the service before anyone is. It downloads that release from
+  downloads.watchmy.media, checks the download's signature and the app's, waits for the
+  worker's plays to finish or move to another machine, replaces the app and starts it again.
+  Plays still going after half an hour put the update off. A try that fails is tried again an
+  hour later, then two hours, doubling to once a day, and the worker's page says why. The app
+  must be one the account can replace (installed by that account), or the update fails
+  without asking for a password: install the new version by hand.
 
 ## Troubleshooting
 
