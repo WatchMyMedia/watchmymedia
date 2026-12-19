@@ -114,7 +114,7 @@ func TestRoutesFollowKeys(t *testing.T) {
 	h := httptest.NewServer(Front(rest, netguard.Default().Middleware(srv), k.Any))
 	defer h.Close()
 	join := func() int {
-		res, err := http.Post(h.URL+Prefix+"/join", "application/json", strings.NewReader(`{"key":"wmw_nope","name":"attic"}`))
+		res, err := http.Post(h.URL+Prefix+"/join", "application/json", strings.NewReader(`{"key":"wmw_nope","name":"attic","version":"0.9"}`))
 		if err != nil {
 			t.Fatal(err)
 		}

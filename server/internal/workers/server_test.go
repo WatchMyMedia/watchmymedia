@@ -88,11 +88,19 @@ func (p *pool) joinAs(t *testing.T, req joinRequest, caps playback.Capabilities)
 	if req.Capabilities, err = playback.MarshalCapabilities(caps); err != nil {
 		t.Fatal(err)
 	}
-	body, _ := json.Marshal(req)
-	status, b := p.call(t, http.MethodPost, Prefix+"/join", "", bytes.NewReader(body))
+	status, b := p.proveTo(t, Prefix+"/join", req)
 	var reply joinReply
 	_ = json.Unmarshal(b, &reply)
 	return status, reply.Token
+}
+
+// proveTo sends req to path as a worker program does (proveVia), over
+// plain HTTP.
+func (p *pool) proveTo(t *testing.T, path string, req joinRequest) (int, []byte) {
+	t.Helper()
+	return p.proveVia(t, path, req, func(path string, body []byte) (int, []byte) {
+		return p.call(t, http.MethodPost, path, "", bytes.NewReader(body))
+	})
 }
 
 func TestJoin(t *testing.T) {

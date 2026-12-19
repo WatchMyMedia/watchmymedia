@@ -202,3 +202,34 @@ func TestMapPath(t *testing.T) {
 		}
 	}
 }
+
+// A proof is made only for a challenge as the server makes them: three
+// ranges of the challenge's length, or the whole of a smaller file, inside
+// the file. Anything else would let a server read more of a worker's file
+// than a proof needs.
+func TestProofOfRanges(t *testing.T) {
+	t.Parallel()
+	file := strings.NewReader(strings.Repeat("x", 3*challengeLength))
+	size := int64(file.Len())
+	nonce := []byte("nonce")
+	whole := byteRange{Offset: 0, Length: challengeLength}
+	if _, err := proofOf(file, size, nonce, []byteRange{whole, whole, {Offset: size - challengeLength, Length: challengeLength}}); err != nil {
+		t.Errorf("a challenge: %v", err)
+	}
+	small := strings.NewReader("tiny")
+	if _, err := proofOf(small, 4, nonce, []byteRange{{0, 4}, {0, 4}, {0, 4}}); err != nil {
+		t.Errorf("a small file: %v", err)
+	}
+	for what, ranges := range map[string][]byteRange{
+		"two ranges":      {whole, whole},
+		"four ranges":     {whole, whole, whole, whole},
+		"a longer range":  {whole, whole, {Offset: 0, Length: 2 * challengeLength}},
+		"a shorter range": {whole, whole, {Offset: 0, Length: 1}},
+		"past the end":    {whole, whole, {Offset: size - challengeLength + 1, Length: challengeLength}},
+		"before the file": {whole, whole, {Offset: -1, Length: challengeLength}},
+	} {
+		if _, err := proofOf(file, size, nonce, ranges); err == nil {
+			t.Errorf("%s: proved", what)
+		}
+	}
+}

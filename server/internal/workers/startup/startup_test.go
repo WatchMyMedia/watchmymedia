@@ -285,12 +285,29 @@ func TestDockerAndLinux(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.HasSuffix(f.Content, "\nWATCHMYMEDIA_WORKER_PATHS=/media=/srv/media\n") || f.Name != "worker.env" ||
-		f.Command != "sudo install -m 0640 -o root -g watchmymedia worker.env /etc/watchmymedia/worker.env\nsudo systemctl enable --now watchmymedia-worker" {
+		f.Command != "sudo install -m 0640 -o root -g watchmymedia-worker worker.env /etc/watchmymedia/worker.env\nsudo systemctl enable --now watchmymedia-worker" {
 		t.Errorf("linux: %q\n%s", f.Command, f.Content)
 	}
 	r.Library = false
 	if f, err = Write(r); err != nil || strings.Contains(f.Content, "PATHS") {
 		t.Errorf("linux without the library: %v\n%s", err, f.Content)
+	}
+
+	// Without a key, the one machine asks to join, and keeps its folder.
+	for _, how := range []How{Docker, Linux} {
+		r := Request{How: how, GPU: Intel, Server: "http://192.168.1.10:27587", Version: "v3.3.0"}
+		f, err := Write(r)
+		if err != nil || strings.Contains(f.Content, "WORKER_KEY") || !strings.Contains(f.Content, "shows a code to type in") {
+			t.Errorf("%s without a key: %v\n%s", how, err, f.Content)
+		}
+		if how == Docker && !strings.Contains(f.Command, "-v watchmymedia-worker:/data") {
+			t.Errorf("docker's folder: %s", f.Command)
+		}
+	}
+	for _, how := range []How{Kubernetes, Compose} {
+		if _, err := Write(Request{How: how, GPU: Intel, Server: "http://192.168.1.10:27587", Version: "v3.3.0"}); !errors.Is(err, ErrRequest) {
+			t.Errorf("%s without a key: %v", how, err)
+		}
 	}
 }
 

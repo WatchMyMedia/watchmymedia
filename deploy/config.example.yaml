@@ -84,10 +84,12 @@ auth:
   #   disabled: false
 workers:
   # Transcoding workers: other machines on the local network, started with
-  # `watchmymedia worker`, that convert this server's plays. A worker joins
-  # with a key: one made in Settings › Transcoding (Add a worker), or this
-  # one, at least 16 characters (`watchmymedia worker-key` prints a new one).
-  # Without either, the server takes no workers (WATCHMYMEDIA_WORKERS_KEY).
+  # `watchmymedia worker`, that convert this server's plays. A machine of
+  # its own asks to join and shows a four-character code, which an admin
+  # types in Settings › Transcoding, once. Machines that share what starts
+  # them (Kubernetes, Compose) join with a key instead: one made there (Add
+  # a worker), or this one, at least 16 characters (`watchmymedia
+  # worker-key` prints a new one) (WATCHMYMEDIA_WORKERS_KEY).
   # key: ""
   # Which machine takes a play that converts its video: workers_first,
   # server_first or workers_only. Set here, it wins over Settings ›

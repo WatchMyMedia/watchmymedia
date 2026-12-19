@@ -1,0 +1,547 @@
+package workers
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"watchmymedia/server/internal/netguard"
+	"watchmymedia/server/internal/playback"
+)
+
+// sender sends a body to a worker route, and returns the reply's status
+// and body.
+type sender func(path string, body []byte) (int, []byte)
+
+// from sends as a machine at ip on the local network does.
+func (p *pool) from(t *testing.T, ip string) sender {
+	return func(path string, body []byte) (int, []byte) {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, bytes.NewReader(body))
+		r.RemoteAddr = ip + ":40000"
+		rec := httptest.NewRecorder()
+		netguard.Default().Middleware(p.srv).ServeHTTP(rec, r)
+		return rec.Code, rec.Body.Bytes()
+	}
+}
+
+// proveVia sends req to path through send as a worker program does: it
+// says hello with req.Key (a shared key, or a machine's own), and sends its
+// proof over the hello in place of the key. A join of another version than
+// the server's sends the key itself, as workers did before. It returns the
+// hello's reply when that fails.
+func (p *pool) proveVia(t *testing.T, path string, req joinRequest, send sender) (int, []byte) {
+	t.Helper()
+	if req.Key == "" || req.Version != p.srv.version {
+		body, _ := json.Marshal(req)
+		return send(path, body)
+	}
+	key := req.Key
+	req.Key = ""
+	h, reply, status, b := sayHello(t, key, send)
+	if status != http.StatusOK {
+		return status, b
+	}
+	req.Hello, req.Proof = reply.Nonce, encodeBytes(h.proof(t, key, reply))
+	body, _ := json.Marshal(req)
+	return send(path, body)
+}
+
+// helloSaid is a worker's half of a hello: its nonce, and its public key
+// when it has its own.
+type helloSaid struct {
+	nonce []byte
+	mine  ed25519.PublicKey
+}
+
+// sayHello says hello with key through send.
+func sayHello(t *testing.T, key string, send sender) (helloSaid, helloReply, int, []byte) {
+	t.Helper()
+	h := helloSaid{nonce: newNonce()}
+	req := helloRequest{Nonce: encodeBytes(h.nonce)}
+	if own, ok := ParseOwnKey(key); ok {
+		h.mine = publicOf(own)
+		req.PublicKey = encodeKey(h.mine)
+	} else {
+		req.SharedKey = sharedKeyID(sharedHash(key))
+	}
+	body, _ := json.Marshal(req)
+	status, b := send(helloPath, body)
+	var reply helloReply
+	if status == http.StatusOK {
+		if err := json.Unmarshal(b, &reply); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return h, reply, status, b
+}
+
+// proof is the worker's proof over the hello reply answered.
+func (h helloSaid) proof(t *testing.T, key string, reply helloReply) []byte {
+	t.Helper()
+	nonceS, err := decodeBytes(reply.Nonce, nonceSize)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := decodeKey(reply.Server.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := transcript(sideWorker, h.nonce, nonceS, server, h.mine)
+	if own, ok := ParseOwnKey(key); ok {
+		return ed25519.Sign(own, msg)
+	}
+	return sharedProof(sharedHash(key), msg)
+}
+
+// refusalOf is the kind of refusal b is, "" for none.
+func refusalOf(b []byte) string {
+	var why askRefusal
+	_ = json.Unmarshal(b, &why)
+	return why.Error
+}
+
+// A hello proves the server to a machine: signed with the key the server
+// keeps, which stays the same, for the machine's own key or the shared key
+// it names, and with a proof that the server knows a shared key. A key it
+// doesn't know is unknown (own) or wrong (shared), and one revoked is
+// removed.
+func TestHello(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	p := newServer(t, "ffmpeg", x264)
+	send := p.from(t, "192.168.77.10")
+
+	h, reply, status, b := sayHello(t, testKey, send)
+	if status != http.StatusOK || reply.Server.ID != serverID || reply.Server.Name != "Robin's Server" || reply.Server.Version != "test" {
+		t.Fatalf("a shared key: %d %s", status, b)
+	}
+	server, err := decodeKey(reply.Server.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nonceS, _ := decodeBytes(reply.Nonce, nonceSize)
+	proof, _ := decodeBytes(reply.Proof, 0)
+	if !ed25519.Verify(server, transcript(sideServer, h.nonce, nonceS, server, nil), proof) {
+		t.Error("the server's proof doesn't hold")
+	}
+	keyProof, _ := decodeBytes(reply.KeyProof, 0)
+	if !bytes.Equal(keyProof, sharedProof(sharedHash(testKey), transcript(sideServer, h.nonce, nonceS, server, nil))) {
+		t.Error("the server doesn't prove it knows the shared key")
+	}
+	again, err := p.srv.identity(ctx)
+	if err != nil || !publicOf(again).Equal(server) {
+		t.Error("the server's key changed")
+	}
+	if text, _ := p.q.GetSetting(ctx, "workers.server_key"); !strings.HasPrefix(text, OwnKeyPrefix) {
+		t.Errorf("the server's key isn't kept: %q", text)
+	}
+
+	if _, _, status, b := sayHello(t, "not-the-key-at-all", send); status != http.StatusUnauthorized {
+		t.Errorf("a wrong shared key: %d %s", status, b)
+	}
+	stranger, _ := NewOwnKey()
+	if _, _, status, b := sayHello(t, stranger, send); status != http.StatusNotFound || refusalOf(b) != refusedUnknown {
+		t.Errorf("a machine the server doesn't know: %d %s", status, b)
+	}
+
+	key := p.approved(t, mac)
+	h, reply, status, b = sayHello(t, key, send)
+	own, _ := ParseOwnKey(key)
+	nonceS, _ = decodeBytes(reply.Nonce, nonceSize)
+	proof, _ = decodeBytes(reply.Proof, 0)
+	if status != http.StatusOK || reply.KeyProof != "" || !ed25519.Verify(server, transcript(sideServer, h.nonce, nonceS, server, publicOf(own)), proof) {
+		t.Errorf("a machine's own key: %d %s", status, b)
+	}
+	if err := p.srv.Forget(ctx, mac.Name); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, status, b := sayHello(t, key, send); status != http.StatusGone || refusalOf(b) != refusedRemoved {
+		t.Errorf("a machine removed: %d %s", status, b)
+	}
+
+	for what, body := range map[string]string{
+		"no nonce":  `{"sharedKey":"x"}`,
+		"no key":    `{"nonce":"` + encodeBytes(newNonce()) + `"}`,
+		"two keys":  `{"nonce":"` + encodeBytes(newNonce()) + `","sharedKey":"x","publicKey":"` + mac.PublicKey + `"}`,
+		"short key": `{"nonce":"` + encodeBytes(newNonce()) + `","publicKey":"AAAA"}`,
+	} {
+		if status, b := send(helloPath, []byte(body)); status != http.StatusBadRequest {
+			t.Errorf("%s: %d %s", what, status, b)
+		}
+	}
+}
+
+// A join proves the machine: over a hello of its own address, used once,
+// with its key's signature or the shared key's proof. A proof made with
+// another key is wrong; a worker of the server's version can't send the
+// key itself, and one of another version, which can, takes no plays.
+func TestJoinProof(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	key := p.approved(t, mac)
+	home, other := p.from(t, "192.168.77.10"), p.from(t, "192.168.77.11")
+	join := withCaps(t, joinRequest{Name: mac.Name, Version: "test"}, nvenc)
+
+	if status, b := p.proveVia(t, Prefix+"/join", joinRequest{Name: "attic", Version: "test"}, home); status != http.StatusBadRequest {
+		t.Errorf("no hello: %d %s", status, b)
+	}
+	legacy := joinRequest{Key: testKey, Name: "attic", Version: "test"}
+	if status, b := home(Prefix+"/join", must(json.Marshal(legacy))); status != http.StatusBadRequest {
+		t.Errorf("the key itself, from the server's version: %d %s", status, b)
+	}
+
+	h, reply, _, _ := sayHello(t, key, home)
+	join.Hello, join.Proof = reply.Nonce, encodeBytes(h.proof(t, key, reply))
+	if status, b := other(Prefix+"/join", must(json.Marshal(join))); status != http.StatusUnauthorized {
+		t.Errorf("a hello from another address: %d %s", status, b)
+	}
+	h, reply, _, _ = sayHello(t, key, home)
+	stranger, _ := NewOwnKey()
+	join.Hello, join.Proof = reply.Nonce, encodeBytes(h.proof(t, stranger, reply))
+	if status, b := home(Prefix+"/join", must(json.Marshal(join))); status != http.StatusUnauthorized {
+		t.Errorf("another key's proof: %d %s", status, b)
+	}
+	h, reply, _, _ = sayHello(t, key, home)
+	join.Hello, join.Proof = reply.Nonce, encodeBytes(h.proof(t, key, reply))
+	var joined joinReply
+	status, b := home(Prefix+"/join", must(json.Marshal(join)))
+	if err := json.Unmarshal(b, &joined); status != http.StatusOK || err != nil || joined.Server.ID != serverID || joined.Server.Name != "Robin's Server" {
+		t.Fatalf("joining: %d %s", status, b)
+	}
+	if status, b := home(Prefix+"/join", must(json.Marshal(join))); status != http.StatusUnauthorized {
+		t.Errorf("a hello used twice: %d %s", status, b)
+	}
+
+	old := withCaps(t, joinRequest{Key: testKey, Name: "cellar", Version: "0.9"}, x264)
+	if status, b := home(Prefix+"/join", must(json.Marshal(old))); status != http.StatusOK {
+		t.Errorf("the key itself, from another version: %d %s", status, b)
+	}
+	if w := p.worker(t, "cellar"); !w.Joined || w.State != StateNeedsUpdate {
+		t.Errorf("an older worker: %+v", w)
+	}
+}
+
+// withCaps is req with caps.
+func withCaps(t *testing.T, req joinRequest, caps playback.Capabilities) joinRequest {
+	t.Helper()
+	var err error
+	if req.Capabilities, err = playback.MarshalCapabilities(caps); err != nil {
+		t.Fatal(err)
+	}
+	return req
+}
+
+// must is v, failing the test on err.
+func must(v []byte, err error) []byte {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
+
+// A copy of a machine's own key joined from another address while the
+// machine still holds its orders is refused, and the admin is shown where
+// the copy is; a shared key can't take the name of a machine's own worker.
+func TestJoinDuplicatesAndNames(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	key := p.approved(t, mac)
+	if status, b := p.proveVia(t, Prefix+"/join", withCaps(t, joinRequest{Key: key, Name: mac.Name, Version: "test"}, nvenc), p.from(t, "192.168.77.10")); status != http.StatusOK {
+		t.Fatalf("joining: %d %s", status, b)
+	}
+	p.srv.mu.Lock()
+	for _, wk := range p.srv.workers {
+		wk.polls++ // holding its orders
+	}
+	p.srv.mu.Unlock()
+	status, b := p.proveVia(t, Prefix+"/join", withCaps(t, joinRequest{Key: key, Name: mac.Name, Version: "test"}, nvenc), p.from(t, "192.168.77.20"))
+	if status != http.StatusConflict || refusalOf(b) != refusedDuplicate {
+		t.Errorf("a copy elsewhere: %d %s", status, b)
+	}
+	if w := p.worker(t, mac.Name); w.DuplicateFrom != "192.168.77.20" {
+		t.Errorf("listed: %+v", w)
+	}
+	if status, b := p.proveVia(t, Prefix+"/join", joinRequest{Key: testKey, Name: strings.ToLower(mac.Name), Version: "test"}, p.from(t, "192.168.77.30")); status != http.StatusConflict || refusalOf(b) != refusedNameTaken {
+		t.Errorf("a shared key under a machine's name: %d %s", status, b)
+	}
+}
+
+// The worker routes refuse web pages, and tell a machine reaching the
+// server through a proxy, or from away, why.
+func TestWorkerRoutesRefuse(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	body := must(json.Marshal(mac))
+	status, _ := p.call(t, http.MethodPost, askPath, "", bytes.NewReader(body), "Origin", "http://192.168.77.5:27587")
+	if status != http.StatusForbidden {
+		t.Errorf("from a web page: %d", status)
+	}
+	for what, info := range map[string]netguard.Info{
+		"proxied": {IP: netip.MustParseAddr("127.0.0.1"), Proxied: true},
+		"away":    {IP: netip.MustParseAddr("203.0.113.9")},
+	} {
+		r := httptest.NewRequestWithContext(netguard.NewContext(t.Context(), info), http.MethodPost, helloPath, bytes.NewReader(body))
+		rec := httptest.NewRecorder()
+		p.srv.ServeHTTP(rec, r)
+		want := map[string]string{"proxied": refusedProxied, "away": refusedNotLocal}[what]
+		if rec.Code != http.StatusForbidden || refusalOf(rec.Body.Bytes()) != want {
+			t.Errorf("%s: %d %s", what, rec.Code, rec.Body)
+		}
+	}
+}
+
+// A machine that stops waiting withdraws its request, with its secret
+// alone, and it leaves the admin's list at once.
+func TestWithdraw(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	_, made, _ := p.ask(t, mac)
+	if status, _ := p.call(t, http.MethodDelete, askPath+"/"+made.ID, "not-its-secret", nil); status != http.StatusNotFound {
+		t.Errorf("with another secret: %d", status)
+	}
+	if len(p.srv.Requests()) != 1 {
+		t.Fatal("withdrawn with another secret")
+	}
+	if status, _ := p.call(t, http.MethodDelete, askPath+"/"+made.ID, made.Secret, nil); status != http.StatusNoContent {
+		t.Errorf("withdrawing: %d", status)
+	}
+	if len(p.srv.Requests()) != 0 {
+		t.Error("still listed once withdrawn")
+	}
+	if status, _ := p.call(t, http.MethodDelete, askPath+"/"+made.ID, made.Secret, nil); status != http.StatusNotFound {
+		t.Errorf("withdrawn twice: %d", status)
+	}
+	// A key approved already can't ask again: it joins.
+	_, req := withNewKey(mac)
+	_, made, _ = p.ask(t, req)
+	if _, err := p.srv.Approve(context.Background(), made.ID, made.Code); err != nil {
+		t.Fatal(err)
+	}
+	if status, _, why := p.ask(t, req); status != http.StatusConflict || why.Error != refusedInvalid {
+		t.Errorf("asking with a key approved: %d %+v", status, why)
+	}
+}
+
+// A machine that isn't joined leaves by proving its own key: its worker
+// goes, with the key.
+func TestLeaveWithoutJoining(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	key := p.approved(t, mac)
+	if status, b := p.proveVia(t, Prefix+"/remove", joinRequest{Key: key, Name: mac.Name, Version: "test"}, p.from(t, "192.168.77.10")); status != http.StatusNoContent {
+		t.Fatalf("leaving: %d %s", status, b)
+	}
+	if w := p.worker(t, mac.Name); !w.FirstSeen.IsZero() {
+		t.Errorf("still listed: %+v", w)
+	}
+	if status, b := p.proveVia(t, Prefix+"/join", joinRequest{Key: key, Name: mac.Name, Version: "test"}, p.from(t, "192.168.77.10")); status != http.StatusGone {
+		t.Errorf("joining once it left: %d %s", status, b)
+	}
+	if status, b := p.proveVia(t, Prefix+"/remove", joinRequest{Key: testKey, Name: "attic", Version: "test"}, p.from(t, "192.168.77.10")); status != http.StatusConflict {
+		t.Errorf("a shared key leaving: %d %s", status, b)
+	}
+}
+
+// A worker keeps its machine's ID, pins its server's key and follows no
+// server that answers with another, and writes the version its server runs
+// for its app to install.
+func TestWorkerIdentity(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	id := machineID(dir)
+	if len(id) < 16 || machineID(dir) != id {
+		t.Errorf("the machine's ID: %q, then %q", id, machineID(dir))
+	}
+	c := NewClient(ClientConfig{Name: "attic", Version: "3.3.0", Dir: dir, Caps: nvenc})
+	c.makeOwnKey()
+	_, one := NewOwnKey()
+	_, two := NewOwnKey()
+	c.stMu.Lock()
+	err1 := c.pinLocked(publicOf(one))
+	err2 := c.pinLocked(publicOf(one))
+	err3 := c.pinLocked(publicOf(two))
+	c.noteVersionLocked("3.2.9")
+	c.stMu.Unlock()
+	if err1 != nil || err2 != nil || !errors.Is(err3, ErrServerChanged) {
+		t.Errorf("pinning: %v %v %v", err1, err2, err3)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, updateFile)) //nolint:gosec // G304: the test's own file
+	if err != nil || !strings.Contains(string(b), `"3.2.9"`) {
+		t.Errorf("update.json: %s %v", b, err)
+	}
+	c.stMu.Lock()
+	c.noteVersionLocked("3.3.0")
+	c.stMu.Unlock()
+	if _, err := os.Stat(filepath.Join(dir, updateFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("update.json once on the server's version: %v", err)
+	}
+	// A shared key's server proves it knows the key, so a new server key
+	// is taken.
+	s := NewClient(ClientConfig{Name: "attic", Key: testKey, Version: "3.3.0", Dir: t.TempDir(), Caps: nvenc})
+	s.stMu.Lock()
+	err1, err2 = s.pinLocked(publicOf(one)), s.pinLocked(publicOf(two))
+	s.stMu.Unlock()
+	if err1 != nil || err2 != nil {
+		t.Errorf("a shared key's server: %v %v", err1, err2)
+	}
+}
+
+// The line that carries the code is the one the Linux install script
+// finds in the journal.
+func TestCodeLogLine(t *testing.T) {
+	t.Parallel()
+	read := regexp.MustCompile(`(?m)[Cc]ode[:=] ?"?([23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4})([^0-9A-Za-z]|$)`)
+	var out lockedBuffer
+	f := newFakeServer(t, "a")
+	runWorker(t, ClientConfig{Server: f.url, Name: "attic", Install: InstallDeb, Dir: t.TempDir(), Caps: nvenc, Log: slog.New(slog.NewTextHandler(&out, nil))})
+	eventually(t, "no line carries the code", func() bool {
+		m := read.FindStringSubmatch(out.String())
+		return m != nil && m[1] == "K7PX"
+	})
+}
+
+// lockedBuffer is a log's output, written and read at once.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+// Only a machine with its own key is renamed: one on a shared key takes
+// its name from its configuration. No name another worker or a machine
+// asking has is given.
+func TestRenameRules(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	p := newServer(t, "ffmpeg", x264)
+	if status, _ := p.joinBy(t, testKey, "attic"); status != http.StatusOK {
+		t.Fatal(status)
+	}
+	if err := p.srv.Rename(ctx, "attic", "Loft"); !errors.Is(err, ErrSetting) {
+		t.Errorf("a worker on a shared key: %v", err)
+	}
+	if err := p.srv.Rename(ctx, "nobody", "Loft"); !errors.Is(err, ErrNoSuchWorker) {
+		t.Errorf("no such worker: %v", err)
+	}
+	p.approved(t, mac)
+	_, req := withNewKey(mac)
+	req.Name, req.MachineID = "Den mini", "ffffffffffffffffffffffffffffffff"
+	if status, _, why := p.askFrom(t, req, "192.168.77.40"); status != http.StatusOK {
+		t.Fatalf("asking: %d %+v", status, why)
+	}
+	for _, taken := range []string{"ATTIC", "den mini"} {
+		if err := p.srv.Rename(ctx, mac.Name, taken); !errors.Is(err, ErrNameTaken) {
+			t.Errorf("renamed to %q: %v", taken, err)
+		}
+	}
+	if err := p.srv.Rename(ctx, mac.Name, "Loft"); err != nil {
+		t.Errorf("renaming a machine's own worker: %v", err)
+	}
+	if w := p.worker(t, "Loft"); !w.OwnKey {
+		t.Errorf("renamed: %+v", w)
+	}
+}
+
+// Leave, as `watchmymedia worker leave` runs it without running the
+// worker, tells the server with the machine's own key, and forgets the key
+// and the server; a server that can't be told leaves it offline.
+func TestLeaveWithoutRunning(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	p := newServer(t, "ffmpeg", x264)
+	key := p.approved(t, mac)
+	dir := t.TempDir()
+	c := NewClient(ClientConfig{Server: p.front(t), Key: key, Name: mac.Name, Version: "test", Dir: dir, Log: testLog})
+	if st := c.Leave(ctx); st.Error != "" || st.State != Finding || st.Server != nil {
+		t.Errorf("left: %+v", st)
+	}
+	if w := p.worker(t, mac.Name); !w.FirstSeen.IsZero() {
+		t.Errorf("still listed: %+v", w)
+	}
+	if _, err := os.Stat(filepath.Join(dir, serverFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the server it kept: %v", err)
+	}
+
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	key = p.approved(t, mac)
+	c = NewClient(ClientConfig{Server: gone.URL, Key: key, Name: mac.Name, Version: "test", Dir: t.TempDir(), Log: testLog})
+	if st := c.Leave(ctx); st.Error != ErrLeftOffline || st.Server != nil {
+		t.Errorf("left a server that can't be told: %+v", st)
+	}
+}
+
+// The status says when a refused worker asks again and where a copy of its
+// key is joined; a worker that keeps its machine awake itself keeps the
+// setting; asking again as a new machine makes a new key and machine ID.
+func TestWorkerStatusExtras(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	var awake []bool
+	c := NewClient(ClientConfig{Name: "attic", Version: "test", Dir: dir, Caps: nvenc, KeepAwake: func(on bool) { awake = append(awake, on) }})
+	if st := c.Status(); st.KeepAwake == nil || *st.KeepAwake {
+		t.Errorf("keep awake at first: %+v", st.KeepAwake)
+	}
+	if st, err := c.ChangeSettings(context.Background(), SettingsChange{KeepAwake: new(true)}); err != nil || st.KeepAwake == nil || !*st.KeepAwake {
+		t.Errorf("kept awake: %+v %v", st.KeepAwake, err)
+	}
+	if again := NewClient(ClientConfig{Name: "attic", Version: "test", Dir: dir, Caps: nvenc, KeepAwake: func(on bool) { awake = append(awake, on) }}); !*again.Status().KeepAwake {
+		t.Error("the setting isn't kept")
+	}
+	if len(awake) != 3 || awake[0] || !awake[1] || !awake[2] {
+		t.Errorf("told %v", awake)
+	}
+	plain := NewClient(ClientConfig{Name: "attic", Version: "test", Caps: nvenc})
+	if _, err := plain.ChangeSettings(context.Background(), SettingsChange{KeepAwake: new(true)}); !errors.Is(err, ErrSetting) || plain.Status().KeepAwake != nil {
+		t.Errorf("a worker whose app keeps it awake: %v", err)
+	}
+
+	before := time.Now()
+	c.refused(askRefusal{Error: refusedBusy, RetryAfter: 60})
+	if st := c.Status(); st.Error != ErrBusy || st.RetryAt == nil || st.RetryAt.Before(before.Add(58*time.Second)) || st.RetryAt.After(before.Add(61*time.Second)) {
+		t.Errorf("busy: %+v", st.RetryAt)
+	}
+	_ = c.refusal(http.StatusConflict, &askRefusal{Error: refusedDuplicate, DuplicateFrom: "192.0.2.51"})
+	c.set(func(st *ControlStatus) { st.State, st.Error = Unreachable, ErrDuplicate })
+	if st := c.Status(); st.DuplicateFrom != "192.0.2.51" || st.RetryAt != nil {
+		t.Errorf("a duplicate: %+v", st)
+	}
+
+	c.makeOwnKey()
+	id, key := c.machineNow(), c.keyNow()
+	c.AskAgain(true)
+	if c.machineNow() == id || c.keyNow() == key || machineID(dir) != c.machineNow() {
+		t.Error("not a new machine")
+	}
+}
+
+// keyNow is the key the worker has.
+func (c *Client) keyNow() string {
+	c.stMu.Lock()
+	defer c.stMu.Unlock()
+	return c.keyText
+}

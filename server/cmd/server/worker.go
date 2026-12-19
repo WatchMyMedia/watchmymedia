@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"watchmymedia/server/internal/config"
 	"watchmymedia/server/internal/discovery"
@@ -67,6 +69,9 @@ func workerCommand() error {
 		stop()
 	}()
 
+	if handled, err := workerAsOwner(ctx, cfg, log); handled {
+		return err
+	}
 	if err := os.MkdirAll(cfg.Dir, 0o700); err != nil {
 		return err
 	}
@@ -94,9 +99,10 @@ func workerCommand() error {
 		return detect(ctx)
 	}
 	scan := newAdapterScanner()
-	c := workers.NewClient(workers.ClientConfig{Server: cfg.Server, Key: cfg.Key, KeyFile: cfg.KeyFile, Name: cfg.Name, Version: version,
+	converting, keepAwake := holdSleep(log)
+	c := workers.NewClient(workers.ClientConfig{Server: cfg.Server, ServerID: cfg.ServerID, Key: cfg.Key, KeyFile: cfg.KeyFile, Name: cfg.Name, Version: version,
 		Install: cfg.Install, System: workers.ThisSystem(ctx), Watch: watchServers, Dir: cfg.Dir, FFmpeg: cfg.FFmpeg,
-		Detect: detect, Retest: retest, Max: cfg.Max, Paths: cfg.Paths, Log: log,
+		Detect: detect, Retest: retest, Max: cfg.Max, Paths: cfg.Paths, Log: log, Converting: converting, KeepAwake: keepAwake,
 		GPUName: func(ctx context.Context, caps playback.Capabilities) string { return workers.GPUName(ctx, caps, scan) }})
 	client.Store(c)
 
@@ -114,6 +120,34 @@ func workerCommand() error {
 	}
 	log.Info("worker stopped")
 	return nil
+}
+
+// workerLeaveCommand takes this machine off the server it follows, as Leave
+// in its app does, with the configuration a run has: the server removes its
+// worker and revokes its own key, and it forgets both here. Packages and
+// installers run it as they remove the worker, so it tries for 15 seconds
+// and succeeds whether or not the server could be told, which it says.
+func workerLeaveCommand(w io.Writer) error {
+	cfg, err := config.LoadWorker()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	c := workers.NewClient(workers.ClientConfig{Server: cfg.Server, ServerID: cfg.ServerID, Key: cfg.Key, KeyFile: cfg.KeyFile, Name: cfg.Name, Version: version,
+		Install: cfg.Install, Dir: cfg.Dir, Log: newLogger(cfg.Log)})
+	server := c.Status().Server
+	if server == nil {
+		_, err := fmt.Fprintln(w, "This machine follows no server: nothing to leave.")
+		return err
+	}
+	where := cmp.Or(server.Name, server.Address)
+	if st := c.Leave(ctx); st.Error == workers.ErrLeftOffline {
+		_, err = fmt.Fprintf(w, "This machine forgot %s, which couldn't be told: remove it on %s's Transcoding page.\n", where, where)
+		return err
+	}
+	_, err = fmt.Fprintf(w, "This machine left %s.\n", where)
+	return err
 }
 
 // watchServers follows the servers announced on the local network.

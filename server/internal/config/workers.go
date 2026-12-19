@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -9,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -56,14 +58,19 @@ func (c *WorkersConfig) finalize() error {
 // Worker is how `watchmymedia worker` runs: a machine that converts plays
 // for a server. It comes from the environment only.
 type Worker struct {
-	// Server is the server's address, such as http://192.168.1.10:27587
-	// (WATCHMYMEDIA_WORKER_SERVER).
-	Server string
+	// Server is the server's address, such as http://192.168.1.10:27587,
+	// and ServerID its ID, when given as <id>,<address>
+	// (WATCHMYMEDIA_WORKER_SERVER): the worker asks that server and no
+	// other, and finds it again by its ID when the address stops
+	// answering.
+	Server, ServerID string
 	// Key is the key it joins with: a workers key the server was given
-	// (WATCHMYMEDIA_WORKER_KEY), or what KeyFile holds; "" asks to join.
+	// (WATCHMYMEDIA_WORKER_KEY, which wins, and which is taken out of the
+	// environment once read, so no ffmpeg it starts has it), or what
+	// KeyFile holds: the machine's own key; "" asks to join.
 	Key string
-	// KeyFile is where the key is kept, and where the worker writes the
-	// key an admin's approval gives it (WATCHMYMEDIA_WORKER_KEY_FILE; key
+	// KeyFile is where the machine's own key is kept, which the worker
+	// makes when it first asks to join (WATCHMYMEDIA_WORKER_KEY_FILE; key
 	// in the worker's folder when unset). One that doesn't exist yet means
 	// no key yet.
 	KeyFile string
@@ -74,14 +81,20 @@ type Worker struct {
 	// Name is what the server calls the worker (WATCHMYMEDIA_WORKER_NAME;
 	// the host's name when unset).
 	Name string
-	// Dir is the worker's own folder: each play's files while it converts,
-	// and its last detection (WATCHMYMEDIA_WORKER_DIR; a folder in the
-	// system's temporary folder when unset).
+	// Dir is the worker's own folder: its key, the server it follows, each
+	// play's files while it converts, and its last detection
+	// (WATCHMYMEDIA_WORKER_DIR; DefaultWorkerDir when unset). It lasts:
+	// losing it loses the approval.
 	Dir string
 	// Max is how many plays it converts at once; 0, the default, takes
 	// what its measured speed gives, as a server's limit does
 	// (WATCHMYMEDIA_WORKER_MAX).
 	Max int
+	// RunAs is owner for a Mac's worker run as a launch daemon before
+	// anyone logs in (WATCHMYMEDIA_WORKER_RUN_AS): root keeps Dir, which an
+	// administrator's app claims, and the worker runs as them in Dir's
+	// data folder. "" otherwise; a Mac's worker never runs as root.
+	RunAs string
 	// Health is the loopback address the worker says whether it has joined
 	// on, at /api/health, for a container's health check; "" answers none
 	// (WATCHMYMEDIA_WORKER_HEALTH: an address, or off).
@@ -141,13 +154,14 @@ func LoadWorker() (Worker, error) {
 		return Worker{}, err
 	}
 	w := Worker{FFmpeg: ResolveTool(base.FFmpeg.FFmpeg), HWAccel: base.Transcode.HWAccel, HWDevice: base.Transcode.HWDevice, Log: base.Log,
-		Server: strings.TrimRight(strings.TrimSpace(os.Getenv(EnvPrefix+"WORKER_SERVER")), "/"),
-		Key:    os.Getenv(EnvPrefix + "WORKER_KEY"), Name: os.Getenv(EnvPrefix + "WORKER_NAME"), Dir: os.Getenv(EnvPrefix + "WORKER_DIR"),
+		Key: os.Getenv(EnvPrefix + "WORKER_KEY"), Name: os.Getenv(EnvPrefix + "WORKER_NAME"), Dir: os.Getenv(EnvPrefix + "WORKER_DIR"),
 		Health: DefaultWorkerHealth}
+	// The key is read once: ffmpeg, and anything else the worker starts,
+	// never has it.
+	_ = os.Unsetenv(EnvPrefix + "WORKER_KEY")
+	w.ServerID, w.Server = ParseWorkerServer(os.Getenv(EnvPrefix + "WORKER_SERVER"))
 	w.KeyFile = os.Getenv(EnvPrefix + "WORKER_KEY_FILE")
-	if w.KeyFile != "" && w.Key != "" {
-		return Worker{}, fmt.Errorf("set %sWORKER_KEY or %sWORKER_KEY_FILE, not both", EnvPrefix, EnvPrefix)
-	}
+	w.RunAs = strings.TrimSpace(os.Getenv(EnvPrefix + "WORKER_RUN_AS"))
 	w.Install = strings.TrimSpace(os.Getenv(EnvPrefix + "WORKER_INSTALL"))
 	if w.Install == "" {
 		w.Install = strings.TrimSpace(os.Getenv(EnvPrefix + "INSTALL"))
@@ -182,7 +196,7 @@ func LoadWorker() (Worker, error) {
 		w.Name = host
 	}
 	if w.Dir == "" {
-		w.Dir = filepath.Join(os.TempDir(), "watchmymedia-worker")
+		w.Dir = DefaultWorkerDir(w.Install)
 	}
 	var err error
 	if w.Dir, err = filepath.Abs(w.Dir); err != nil {
@@ -210,6 +224,39 @@ func LoadWorker() (Worker, error) {
 	return w, w.check()
 }
 
+// ParseWorkerServer reads WATCHMYMEDIA_WORKER_SERVER: the server's address,
+// or its ID and address as <id>,<address>, as the lines a server gives
+// name it.
+func ParseWorkerServer(v string) (id, address string) {
+	v = strings.TrimSpace(v)
+	if before, after, ok := strings.Cut(v, ","); ok {
+		id, v = strings.TrimSpace(before), strings.TrimSpace(after)
+	}
+	return id, strings.TrimRight(v, "/")
+}
+
+// DefaultWorkerDir is the worker's folder when none is given: one that
+// lasts, since it holds the machine's key, never a temporary one. In a
+// container, the volume the image mounts at /data.
+func DefaultWorkerDir(install string) string {
+	home, _ := os.UserHomeDir()
+	switch {
+	case install == "docker":
+		return "/data"
+	case runtime.GOOS == "darwin":
+		return filepath.Join(home, "Library", "Application Support", "WatchMyMedia Worker")
+	case runtime.GOOS == "windows":
+		return filepath.Join(cmp.Or(os.Getenv("ProgramData"), `C:\ProgramData`), "WatchMyMedia Worker")
+	case os.Geteuid() == 0:
+		return "/var/lib/watchmymedia-worker"
+	}
+	state := os.Getenv("XDG_STATE_HOME")
+	if state == "" {
+		state = filepath.Join(home, ".local", "state")
+	}
+	return filepath.Join(state, "watchmymedia-worker")
+}
+
 // CheckWorkerServer refuses an address for a worker's server that isn't
 // a server's address, such as http://192.168.1.10:27587.
 func CheckWorkerServer(addr string) error {
@@ -224,6 +271,12 @@ func (w Worker) check() error {
 		if err := CheckWorkerServer(w.Server); err != nil {
 			return fmt.Errorf("%sWORKER_SERVER %w", EnvPrefix, err)
 		}
+	}
+	if w.RunAs != "" && (w.RunAs != "owner" || runtime.GOOS != "darwin") {
+		return fmt.Errorf("%sWORKER_RUN_AS %q: only owner, for a Mac's worker run before anyone logs in", EnvPrefix, w.RunAs)
+	}
+	if w.ServerID != "" && (w.Server == "" || strings.ContainsFunc(w.ServerID, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' })) {
+		return fmt.Errorf("%sWORKER_SERVER %q must be the server's address, or its ID and address as <id>,<address>", EnvPrefix, w.ServerID+","+w.Server)
 	}
 	if err := CheckWorkerName(w.Name); err != nil {
 		return fmt.Errorf("%sWORKER_NAME: %w", EnvPrefix, err)

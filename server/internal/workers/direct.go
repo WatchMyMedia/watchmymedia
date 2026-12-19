@@ -8,7 +8,6 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"math/big"
 	"net/http"
@@ -174,13 +173,20 @@ func challenge(size int64) []byteRange {
 	return out
 }
 
-// proofOf is the SHA-256 of nonce and the ranges of f.
-func proofOf(f io.ReaderAt, nonce []byte, ranges []byteRange) ([]byte, error) {
+// proofOf is the SHA-256 of nonce and the ranges of f, a file of size
+// bytes. It answers only a challenge as the server makes one: exactly
+// challengeRanges ranges inside the file, each as long as it can be up to
+// challengeLength, so a server can't have a worker read more of a file, or
+// another part of it, than proving it has the file takes.
+func proofOf(f io.ReaderAt, size int64, nonce []byte, ranges []byteRange) ([]byte, error) {
+	if len(ranges) != challengeRanges {
+		return nil, errors.New("not a challenge: the wrong number of ranges")
+	}
 	h := sha256.New()
 	h.Write(nonce)
 	for _, r := range ranges {
-		if r.Length < 0 || r.Length > challengeLength {
-			return nil, errors.New("a range too long")
+		if r.Length != min(size, challengeLength) || r.Offset < 0 || r.Offset > size-r.Length {
+			return nil, errors.New("not a challenge: a range of another length, or outside the file")
 		}
 		if _, err := io.Copy(h, io.NewSectionReader(f, r.Offset, r.Length)); err != nil {
 			return nil, err
@@ -244,7 +250,7 @@ func (s *Server) proofHere(offer *directOrder) ([]byte, error) {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	return proofOf(f, offer.Nonce, offer.Ranges)
+	return proofOf(f, offer.Size, offer.Nonce, offer.Ranges)
 }
 
 // folderReads are how wk reads each folder it was offered, by folder.
@@ -303,11 +309,11 @@ func (c *Client) readDirect(ctx context.Context, o startOrder) string {
 	case err != nil:
 		rep.Why = "it has no such file"
 	case !info.Mode().IsRegular() || info.Size() != offer.Size:
-		rep.Why = fmt.Sprintf("its file is %d bytes, the server's %d", info.Size(), offer.Size)
+		rep.Why = "its file is of another size"
 	case offer.Nonce == nil:
 		return path // a folder it proved it has
 	default:
-		if rep.Proof, err = proofOf(f, offer.Nonce, offer.Ranges); err != nil {
+		if rep.Proof, err = proofOf(f, info.Size(), offer.Nonce, offer.Ranges); err != nil {
 			rep.Proof, rep.Why = nil, "its file can't be read"
 		}
 	}

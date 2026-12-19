@@ -1,0 +1,76 @@
+//go:build darwin
+
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"os/exec"
+	"strconv"
+
+	"watchmymedia/server/internal/config"
+	"watchmymedia/server/internal/workers/claim"
+)
+
+// workerAsOwner runs the Mac's worker as a launch daemon (RUN_AS=owner):
+// root keeps the folder, and the worker runs as the administrator whose
+// app claims it (internal/workers/claim). Without it a Mac's worker never
+// runs as root: nothing it does needs root, and a key and control token
+// made by root would be root's.
+func workerAsOwner(ctx context.Context, cfg config.Worker, log *slog.Logger) (handled bool, err error) {
+	if cfg.RunAs != "owner" {
+		if os.Geteuid() == 0 {
+			return true, errors.New("a Mac's worker doesn't run as root: run it as the Mac's administrator, or as its launch daemon with WATCHMYMEDIA_WORKER_RUN_AS=owner")
+		}
+		return false, nil
+	}
+	if os.Geteuid() != 0 {
+		return true, errors.New("WATCHMYMEDIA_WORKER_RUN_AS=owner is for the worker's launch daemon, which runs as root")
+	}
+	return true, claim.New(ctx, cfg.Dir, os.Stderr, log).Run(ctx)
+}
+
+// holdSleep, for a worker the launch daemon started, holds off the Mac's
+// sleep: while it converts, on battery too, and with keep awake on while
+// it is idle on power (decisions the app makes when someone is logged in;
+// before anyone is there is no app to). caffeinate holds each, and lets go
+// if this program dies. Both are nil for a worker an app started.
+func holdSleep(log *slog.Logger) (converting, keepAwake func(bool)) {
+	if os.Getenv(claim.HoldSleepEnv) != "1" {
+		return nil, nil
+	}
+	// -i: no idle sleep, on any power; -s: no sleep, and only on power.
+	return caffeinate(log, "-i", "while it converts"), caffeinate(log, "-s", "while it is idle on power")
+}
+
+// caffeinate holds a caffeinate with flag while the latest call says on.
+func caffeinate(log *slog.Logger, flag, why string) func(bool) {
+	want := make(chan bool, 1)
+	go func() {
+		var held *exec.Cmd
+		for on := range want {
+			switch {
+			case on && held == nil:
+				held = exec.CommandContext(context.Background(), "/usr/bin/caffeinate", flag, "-w", strconv.Itoa(os.Getpid())) //nolint:gosec // G204: the system's own tool
+				if err := held.Start(); err != nil {
+					log.Warn("worker can't keep the Mac awake "+why, "err", err)
+					held = nil
+				}
+			case !on && held != nil:
+				_ = held.Process.Kill()
+				_ = held.Wait()
+				held = nil
+			}
+		}
+	}()
+	return func(on bool) {
+		// The latest wins: a change not yet acted on is replaced.
+		select {
+		case <-want:
+		default:
+		}
+		want <- on
+	}
+}

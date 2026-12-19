@@ -2,6 +2,9 @@ package api
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -62,16 +65,18 @@ func newWorkersServer(t *testing.T, configKey string, placement workers.Placemen
 	return env
 }
 
-// joinWorker joins a worker called name, as a worker does, converting with
-// libx264; it stays joined for as long as a worker that stops asking for
-// orders is, 15 seconds.
+// joinWorker joins a worker called name, converting with libx264, as a
+// worker of the version before the server's does: with the key itself,
+// which such a worker sends in place of a proof (the workers package tests
+// the proof). It is listed as needing an update, and stays joined for as
+// long as a worker that stops asking for orders is, 15 seconds.
 func joinWorker(t *testing.T, e *workersEnv, name string) {
 	t.Helper()
 	caps, err := playback.MarshalCapabilities(playback.Capabilities{Encoder: "libx264", HWAccel: "software"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, _ := json.Marshal(map[string]any{"key": fictionalWorkersKey, "name": name, "version": "v3.3.0", "capabilities": json.RawMessage(caps)})
+	body, _ := json.Marshal(map[string]any{"key": fictionalWorkersKey, "name": name, "version": "v3.2.9", "capabilities": json.RawMessage(caps)})
 	if r := doJSON(t, nil, http.MethodPost, e.join.URL+workers.Prefix+"/join", string(body), nil); r.StatusCode != http.StatusOK {
 		t.Fatalf("join: %d %s", r.StatusCode, r.Body)
 	}
@@ -523,7 +528,12 @@ func BenchmarkWorkersWithoutAKey(b *testing.B) {
 // the worker program does, and returns its request's ID, code and secret.
 func askToJoin(t *testing.T, e *workersEnv, name string) (id, code, secret string) {
 	t.Helper()
-	body, _ := json.Marshal(map[string]any{"name": name, "version": "v3.3.0", "install": "deb", "system": map[string]string{"os": "linux", "arch": "amd64"}})
+	public, _, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(map[string]any{"name": name, "version": "v3.3.0", "install": "deb", "system": map[string]string{"os": "linux", "arch": "amd64"},
+		"machineId": hex.EncodeToString(public[:16]), "publicKey": base64.RawURLEncoding.EncodeToString(public)})
 	var made struct{ ID, Code, Secret string }
 	if r := doJSON(t, nil, http.MethodPost, e.join.URL+workers.Prefix+"/ask", string(body), &made); r.StatusCode != http.StatusOK {
 		t.Fatalf("ask: %d %s", r.StatusCode, r.Body)

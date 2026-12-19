@@ -2,7 +2,9 @@ package workers
 
 import (
 	"bytes"
+	"cmp"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,11 +25,13 @@ import (
 
 // ClientConfig is how a worker runs.
 type ClientConfig struct {
-	// Server is the server's address, such as http://192.168.1.10:27587;
-	// "" looks for it on the local network (Browse).
-	Server string
-	// Key is the key the worker joins with; "" asks to join, and keeps the
-	// key an admin's approval gives in KeyFile, readable only by its user.
+	// Server is the server's address, such as http://192.168.1.10:27587,
+	// and ServerID its ID when given with it; "" looks for it on the local
+	// network (Watch).
+	Server, ServerID string
+	// Key is the key the worker joins with: a shared key, or its own
+	// (OwnKeyPrefix); "" makes its own key, kept in KeyFile, readable only
+	// by its user, and asks to join with it.
 	Key     string
 	KeyFile string
 	Name    string
@@ -65,7 +69,17 @@ type ClientConfig struct {
 	// Retest tests what the worker converts with again, when the server
 	// asks; nil sends Caps again.
 	Retest func(context.Context) playback.Capabilities
-	Log    *slog.Logger
+	// KeepAwake holds off the machine's sleep while it is idle on power,
+	// when the program does that itself (a Mac's launch daemon, before
+	// anyone logs in); nil when its app does. The setting is kept in the
+	// worker's folder, and called at start and when it changes.
+	KeepAwake func(bool)
+	// Converting is told when the worker starts converting, having had no
+	// run, and when its last run ends: a Mac worker that runs before
+	// anyone logs in holds off sleep meanwhile. It is called with the
+	// worker's lock held, so it returns at once.
+	Converting func(bool)
+	Log        *slog.Logger
 }
 
 // Client is a worker: it joins the server, and runs the runs it is ordered
@@ -98,19 +112,36 @@ type Client struct {
 
 	// Under stMu: the status the control address serves, with stChanged
 	// closed and made again at each change; the server the worker follows
-	// (fixed when given outright, so never looked for), its key, the
-	// settings the server keeps for it (known) and the machine's own
-	// changes not yet sent (pending).
-	stMu      sync.Mutex
-	st        ControlStatus
-	stChanged chan struct{}
-	server    ServerRef
-	fixed     bool
-	key       string
-	known     Settings
-	knownSet  bool
-	pending   SettingsChange
-	retesting bool
+	// (fixed when given outright, so never chosen from those announced),
+	// its pinned public key and whether it approved this machine; the key
+	// (its text, and the machine's own key or a shared one); the settings
+	// the server keeps for the worker (known) and the machine's own changes
+	// not yet sent (pending); and how the server sees the worker (its state
+	// there). left is set once the worker left its server, until it is
+	// told to follow one. machine is the machine's ID (identity.go);
+	// retryAt when a refusal lets it ask again, and duplicateFrom where the
+	// server sees another copy of its key; keepAwake its setting.
+	stMu          sync.Mutex
+	st            ControlStatus
+	stChanged     chan struct{}
+	server        ServerRef
+	fixed         bool
+	pin           ed25519.PublicKey
+	approved      bool
+	keyText       string
+	own           ed25519.PrivateKey
+	shared        string
+	known         Settings
+	knownSet      bool
+	pending       SettingsChange
+	retesting     bool
+	serverState   State
+	allowSoftware bool
+	left          bool
+	machine       string
+	retryAt       time.Time
+	duplicateFrom string
+	keepAwake     bool
 
 	// onSource, in tests, sees each run's source once the run is over.
 	onSource func(*source)
@@ -137,19 +168,37 @@ func NewClient(cfg ClientConfig) *Client {
 	t.Proxy = nil
 	t.MaxIdleConnsPerHost = 16
 	c := &Client{cfg: cfg, http: &http.Client{Transport: t}, log: log, jobs: map[string]context.CancelFunc{},
-		detectDone: make(chan struct{}), stChanged: make(chan struct{}), key: strings.TrimSpace(cfg.Key)}
+		detectDone: make(chan struct{}), stChanged: make(chan struct{}), machine: machineID(cfg.Dir)}
+	c.takeKeyLocked(cfg.Key)
 	c.caps.Store(&cfg.Caps)
 	c.st.State = Finding
-	switch {
-	case cfg.Server != "":
-		c.server, c.fixed = ServerRef{Address: strings.TrimRight(cfg.Server, "/")}, true
-	case cfg.Dir != "":
-		c.server = loadServer(cfg.Dir)
+	saved := loadServer(cfg.Dir)
+	c.server = saved.ServerRef
+	if cfg.Server != "" {
+		c.server, c.fixed = ServerRef{ID: cfg.ServerID, Address: strings.TrimRight(cfg.Server, "/")}, true
+	}
+	// The key pinned for the server, and whether it approved this machine,
+	// hold for the server they were kept for.
+	if saved.Address != "" && ((c.server.ID != "" && saved.ID == c.server.ID) || saved.Address == c.server.Address) {
+		c.pin, _ = decodeKey(saved.PublicKey)
+		c.approved = saved.Approved
+		c.server.ID, c.server.Name = cmp.Or(c.server.ID, saved.ID), cmp.Or(c.server.Name, saved.Name)
 	}
 	if cfg.Detect == nil {
 		close(c.detectDone)
 	}
+	if cfg.KeepAwake != nil {
+		c.keepAwake = loadKeepAwake(cfg.Dir)
+		cfg.KeepAwake(c.keepAwake)
+	}
 	return c
+}
+
+// machineNow is the machine's ID.
+func (c *Client) machineNow() string {
+	c.stMu.Lock()
+	defer c.stMu.Unlock()
+	return c.machine
 }
 
 // Joined reports whether the worker is joined to its server now.
@@ -167,11 +216,24 @@ func (c *Client) joinAndServe(ctx context.Context) error {
 			return ctx.Err()
 		}
 		token, err := c.join(ctx)
+		var refused *setupRefusal
 		switch {
 		case ctx.Err() != nil:
 			return ctx.Err()
-		case errors.Is(err, ErrRefused), errors.Is(err, ErrRemoved):
+		case errors.Is(err, ErrRefused), errors.Is(err, ErrRemoved), errors.Is(err, ErrServerChanged):
 			return err
+		case errors.As(err, &refused):
+			if !sleep(ctx, c.refused(refused.why)) {
+				return ctx.Err()
+			}
+			continue
+		case errors.Is(err, errDuplicate):
+			c.log.Warn("worker refused: another copy of this machine is joined to the server; trying again", "err", err)
+			c.set(func(st *ControlStatus) { st.State, st.Error = Unreachable, ErrDuplicate })
+			if !sleep(ctx, 30*time.Second) {
+				return ctx.Err()
+			}
+			continue
 		case err != nil:
 			c.unreachable()
 			c.log.Warn("worker can't reach the server; trying again", "server", c.serverRef().Address, "err", err, "in", wait)
@@ -314,55 +376,46 @@ func (c *Client) join(ctx context.Context) (string, error) {
 		return "", err
 	}
 	sys := c.system()
-	body, err := json.Marshal(joinRequest{Key: c.currentKey(), Name: c.Name(), Version: c.cfg.Version, Capabilities: caps, Max: c.cfg.Max,
-		Install: c.cfg.Install, System: &sys})
-	if err != nil {
-		return "", err
-	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.serverRef().Address+Prefix+"/join", bytes.NewReader(body))
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	res, err := c.http.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = res.Body.Close() }()
-	switch res.StatusCode {
-	case http.StatusOK:
-	case http.StatusUnauthorized, http.StatusForbidden:
-		return "", fmt.Errorf("%w (%s)", ErrRefused, replyText(res))
-	case http.StatusGone:
-		return "", fmt.Errorf("%w (%s)", ErrRemoved, replyText(res))
-	case http.StatusNotFound:
-		return "", errors.New("the server takes no workers: give it a workers key")
-	default:
-		return "", replyError(res)
-	}
+	jr := joinRequest{MachineID: c.machineNow(), Name: c.Name(), Version: c.cfg.Version, Capabilities: caps, Max: c.cfg.Max, Install: c.cfg.Install, System: &sys}
 	var reply joinReply
-	if err := json.NewDecoder(io.LimitReader(res.Body, maxReport)).Decode(&reply); err != nil || reply.Token == "" {
-		return "", fmt.Errorf("the server's answer to joining: %w", orElse(err, errors.New("no token")))
+	status, err := c.proved(ctx, Prefix+"/join", jr, &reply)
+	switch {
+	case errors.Is(err, errUnknown):
+		return "", ErrServerChanged
+	case err != nil:
+		return "", err
+	case status != http.StatusOK:
+		return "", fmt.Errorf("the server's answer to joining: %d", status)
+	case reply.Token == "":
+		return "", errors.New("the server's answer to joining has no token")
 	}
-	if reply.Version != "" {
-		c.stMu.Lock()
-		c.server.Version = reply.Version
-		c.stMu.Unlock()
+	c.stMu.Lock()
+	c.noteVersionLocked(reply.Version)
+	c.noteServerLocked(reply.Server, reply.State, reply.AllowSoftware)
+	if c.own != nil && !c.approved {
+		c.approved = true
+		c.saveServerLocked()
 	}
+	c.stMu.Unlock()
 	if reply.Settings != nil {
 		c.adopt(*reply.Settings)
 	}
 	return reply.Token, nil
 }
 
-// orElse is err, or otherwise when err is nil.
-func orElse(err, otherwise error) error {
-	if err != nil {
-		return err
+// noteServerLocked keeps how the server sees the worker, as a join or
+// orders reply says: its name and ID, the worker's state there, and
+// whether it may convert on its processor. Under stMu.
+func (c *Client) noteServerLocked(server serverInfo, state State, allowSoftware bool) {
+	changed := state != c.serverState || allowSoftware != c.allowSoftware || (server.Name != "" && server.Name != c.server.Name)
+	c.serverState, c.allowSoftware = state, allowSoftware
+	if server.Name != "" && server.Name != c.server.Name {
+		c.server.Name = server.Name
+		c.saveServerLocked()
 	}
-	return otherwise
+	if changed {
+		c.bumpLocked()
+	}
 }
 
 // serve asks for orders and carries them out until the server forgets the
@@ -386,6 +439,12 @@ func (c *Client) serve(ctx context.Context, token string) error {
 		failures = 0
 		if o.Settings != nil {
 			c.adopt(*o.Settings)
+		}
+		if o.Server != nil {
+			c.stMu.Lock()
+			c.noteVersionLocked(o.Server.Version)
+			c.noteServerLocked(*o.Server, o.State, o.AllowSoftware)
+			c.stMu.Unlock()
 		}
 		for _, st := range o.Start {
 			c.start(ctx, st)
@@ -438,6 +497,9 @@ func (c *Client) start(ctx context.Context, o startOrder) {
 		return
 	}
 	c.jobs[o.Job] = cancel
+	if len(c.jobs) == 1 && c.cfg.Converting != nil {
+		c.cfg.Converting(true)
+	}
 	c.runs.Add(1)
 	c.mu.Unlock()
 	c.touch()
@@ -446,6 +508,9 @@ func (c *Client) start(ctx context.Context, o startOrder) {
 		defer func() {
 			c.mu.Lock()
 			delete(c.jobs, o.Job)
+			if len(c.jobs) == 0 && c.cfg.Converting != nil {
+				c.cfg.Converting(false)
+			}
 			c.mu.Unlock()
 			c.touch()
 			cancel()

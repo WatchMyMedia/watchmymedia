@@ -3,6 +3,7 @@ package workers
 import (
 	"cmp"
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
@@ -86,8 +87,15 @@ type Server struct {
 	folders   func(context.Context) ([]string, error)
 	subtitles *playback.Subtitles
 	bus       *events.Bus
-	// asks are the machines asking to join, in memory only.
-	asks asks
+	// asks are the machines asking to join, in memory only; hellos the
+	// joins begun.
+	asks   asks
+	hellos hellos
+	// ident is the server's own key pair (identity), name its name as
+	// workers are told it (noteName).
+	ident   atomic.Pointer[ed25519.PrivateKey]
+	identMu sync.Mutex
+	name    atomic.Pointer[string]
 
 	// roots are the libraries' folders, read at rootsAt.
 	rootsMu sync.Mutex
@@ -107,6 +115,9 @@ func NewServer(ctx context.Context, o Options) (*Server, error) {
 		folders: o.Folders, subtitles: o.Subtitles, bus: o.Bus, mux: http.NewServeMux(), now: time.Now, workers: map[string]*worker{}, jobs: map[string]*job{}}
 	if s.log == nil {
 		s.log = slog.New(slog.DiscardHandler)
+	}
+	if s.keys == nil {
+		s.keys = noKeys()
 	}
 	how := WorkersFirst
 	if o.Placement != "" {
@@ -136,6 +147,8 @@ func NewServer(ctx context.Context, o Options) (*Server, error) {
 	}
 	s.mux.HandleFunc("POST "+askPath, s.ask)
 	s.mux.HandleFunc("GET "+askPath+"/{id}", s.answer)
+	s.mux.HandleFunc("DELETE "+askPath+"/{id}", s.withdraw)
+	s.mux.HandleFunc("POST "+helloPath, s.sayHello)
 	s.mux.HandleFunc("POST "+Prefix+"/settings", s.workerSettings)
 	s.mux.HandleFunc("POST "+Prefix+"/join", s.join)
 	s.mux.HandleFunc("GET "+Prefix+"/orders", s.orders)
@@ -157,11 +170,12 @@ func NewServer(ctx context.Context, o Options) (*Server, error) {
 // Front sends requests under Prefix to workers while the server has a
 // workers key (on), and every other request, and those while it has none,
 // to rest: a server without a key answers none of the workers' routes but
-// asking to join (askPath), which is how a server gets its first. on is
-// read from memory (Keyring.Any), never the database.
+// asking to join and saying hello (always), which is how a server gets its
+// first and a removed machine is told. on is read from memory
+// (Keyring.Any), never the database.
 func Front(rest, workers http.Handler, on func() bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if p := r.URL.Path; strings.HasPrefix(p, Prefix+"/") && (on() || p == askPath || strings.HasPrefix(p, askPath+"/")) {
+		if p := r.URL.Path; strings.HasPrefix(p, Prefix+"/") && (on() || always(p)) {
 			workers.ServeHTTP(w, r)
 			return
 		}
@@ -169,14 +183,30 @@ func Front(rest, workers http.Handler, on func() bool) http.Handler {
 	})
 }
 
-// ServeHTTP answers the worker routes, from the local network only.
+// always reports whether path is a route a machine with no key uses, which
+// a server answers with no key of its own.
+func always(path string) bool {
+	return path == askPath || strings.HasPrefix(path, askPath+"/") || path == helloPath
+}
+
+// ServeHTTP answers the worker routes, from the local network only, and
+// never to a web page: no worker sends an Origin, and a browser always
+// does on the requests a page could make here.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Origin") != "" {
+		http.Error(w, "workers' routes are not for web pages", http.StatusForbidden)
+		return
+	}
 	if !s.local(r) {
-		if p := r.URL.Path; p == askPath || strings.HasPrefix(p, askPath+"/") {
-			refuseAsk(w, http.StatusForbidden, askRefusal{Error: refusedNotLocal, Message: "workers join from the local network only"})
+		why := askRefusal{Error: refusedNotLocal, Message: "workers join from the local network only"}
+		if info, ok := netguard.From(r.Context()); ok && info.Relay().IsValid() {
+			why = askRefusal{Error: refusedProxied, Message: "this address reaches the server through a proxy, which hides where a worker is: choose the server's own address on the local network"}
+		}
+		if always(r.URL.Path) {
+			refuseAsk(w, http.StatusForbidden, why)
 			return
 		}
-		http.Error(w, "workers join from the local network only", http.StatusForbidden)
+		http.Error(w, why.Message, http.StatusForbidden)
 		return
 	}
 	s.mux.ServeHTTP(w, r)
@@ -285,8 +315,12 @@ type worker struct {
 	key     int64  // the key it joined with (ConfigKeyID: the configuration's)
 	addr    string // the address it joined from, for the admin
 	// ownKey is set when it joined with a key of its own, made when an
-	// admin approved it.
-	ownKey bool
+	// admin approved it. duplicateFrom is the address of another copy of
+	// that key the server refused while this one was joined, at
+	// duplicateAt (under s.mu).
+	ownKey        bool
+	duplicateFrom string
+	duplicateAt   time.Time
 	// The rest is under s.mu: what it converts with and how many plays at
 	// once (its own Max, else what its speed gives, unless the admin set a
 	// limit), what the admin set for it, the places held on it and the runs
@@ -425,30 +459,58 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.TrimSpace(req.Name)
-	keyID, ok := s.keys.Admit(req.Key)
-	if !ok && s.keys.Removed(req.Key) {
-		s.log.Info("worker refused: an admin removed it", "worker", name, "from", from)
-		http.Error(w, "an admin removed this machine: ask to join again", http.StatusGone)
-		return
-	}
-	if !ok {
-		s.wrong.add(from, s.now())
-		s.log.Warn("worker refused: not a key this server takes", "worker", name, "from", from)
-		http.Error(w, "not a key this server takes", http.StatusUnauthorized)
+	var keyID int64
+	machine, machineID := "", cleanMachineID(req.MachineID)
+	switch {
+	case req.Hello != "":
+		h := s.helloFrom(r.Context(), w, req, from, s.now())
+		if h == nil {
+			return
+		}
+		keyID, machine = h.keyID, h.machine
+		if machine != "" {
+			machineID = s.keys.MachineID(keyID)
+		}
+	case req.Key != "" && req.Version != s.version:
+		// A worker from before joins proved both ways sends a shared key
+		// itself. It is listed, so the admin sees it needs updating, but
+		// as a worker of another version it takes no plays.
+		id, ok := s.keys.Admit(req.Key)
+		if !ok {
+			s.wrong.add(from, s.now())
+			s.log.Warn("worker refused: not a key this server takes", "worker", name, "from", from)
+			http.Error(w, "not a key this server takes", http.StatusUnauthorized)
+			return
+		}
+		keyID = id
+	default:
+		http.Error(w, "say hello first", http.StatusBadRequest)
 		return
 	}
 	s.wrong.forget(from)
 	// A machine's own key joins as the worker it belongs to, which an
 	// admin may have renamed while the machine was away: the server's name
-	// wins, and the reply tells the machine.
-	machine := s.keys.Machine(keyID)
+	// wins, and the reply tells the machine. A shared key can't take that
+	// name.
 	if machine != "" {
 		name = machine
+	} else if s.keys.Owned(name) {
+		refuseAsk(w, http.StatusConflict, askRefusal{Error: refusedNameTaken, Message: fmt.Sprintf("a machine with its own key is the worker called %s: give this one another name", name)})
+		return
 	}
 	if err := config.CheckWorkerName(name); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if machine != "" {
+		if other := s.duplicate(keyID, from); other != "" {
+			s.log.Warn("worker refused: its key is joined from another address", "worker", name, "from", from, "joined_from", other)
+			refuseAsk(w, http.StatusConflict, askRefusal{Error: refusedDuplicate, DuplicateFrom: other,
+				Message: fmt.Sprintf("another copy of this machine is joined as %s from %s: remove one of them on the server", name, other)})
+			return
+		}
+	}
+	s.noteName(r.Context())
 	caps, err := playback.UnmarshalCapabilities(req.Capabilities)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -457,7 +519,7 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 	// What the admin set for the worker is kept by its name, so a machine
 	// taking its place under the name (a replaced pod) keeps it.
 	now := s.now()
-	rec, err := s.record(r.Context(), name, keyID, req, now)
+	rec, err := s.record(r.Context(), name, keyID, machineID, req, now)
 	if err != nil {
 		s.log.Error("worker's record not kept", "worker", name, "err", err)
 		http.Error(w, "the server could not keep the worker's record", http.StatusInternalServerError)
@@ -482,7 +544,7 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 			s.dropLocked(wk, "it stopped asking for orders")
 		}
 	})
-	state, sent := wk.state(), wk.sentLocked()
+	state, sent, allow := wk.state(), wk.sentLocked(), wk.settings.allowSoftware
 	s.mu.Unlock()
 	s.changed()
 	// A worker of another version joins and is listed, so the admin sees it
@@ -490,7 +552,25 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 	// versions.
 	s.log.Info("worker joined", "worker", name, "version", req.Version, "server_version", s.version, "encoder", caps.Encoder, "hwaccel", caps.HWAccel,
 		"plays", wk.limit, "state", state, "from", from)
-	_ = writeJSON(w, joinReply{Token: wk.token, Settings: &sent, Version: s.version})
+	_ = writeJSON(w, joinReply{Token: wk.token, Settings: &sent, Version: s.version, Server: s.info(nil), State: state, AllowSoftware: allow})
+}
+
+// duplicate reports whether the own key keyID is joined from another
+// address than from and still asks for orders: a copy of the machine's
+// key (a Keychain moved to a new Mac, a PC in app and service mode at
+// once). The worker joined first keeps its place, and its page says where
+// the copy is (duplicateFrom). It returns the joined one's address, ""
+// when there is none.
+func (s *Server) duplicate(keyID int64, from string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, wk := range s.workers {
+		if wk.key == keyID && wk.ownKey && !wk.dropped && wk.addr != from && wk.polls > 0 {
+			wk.duplicateFrom, wk.duplicateAt = from, s.now()
+			return wk.addr
+		}
+	}
+	return ""
 }
 
 // clientAddr is the address r came from, for counting wrong keys.
@@ -583,6 +663,11 @@ func (s *Server) send(w http.ResponseWriter, wk *worker, o orders) {
 	wk.told = unsent{}
 	s.mu.Unlock()
 	o.Settings = &set
+	s.mu.Lock()
+	o.State, o.AllowSoftware = wk.state(), wk.settings.allowSoftware
+	s.mu.Unlock()
+	server := s.info(nil)
+	o.Server = &server
 	if err := writeJSON(w, o); err != nil {
 		s.mu.Lock()
 		o.changed = told != unsent{}
@@ -623,24 +708,53 @@ func (s *Server) leave(w http.ResponseWriter, r *http.Request) {
 }
 
 // remove takes a worker off the list at its own asking (Leave in the Mac
-// and Windows apps): it is dropped, its key revoked when the key is its
-// own, and what the admin set for it forgotten, as when an admin removes
-// it.
+// and Windows apps, and `watchmymedia worker leave` when a package is
+// removed): it is dropped, its key revoked when the key is its own, and
+// what the admin set for it forgotten, as when an admin removes it. A
+// worker that isn't joined proves itself with its own key, as a join does.
 func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
-	wk := s.workerFor(r)
-	if wk == nil {
-		http.Error(w, "join first", http.StatusUnauthorized)
-		return
+	name := ""
+	if wk := s.workerFor(r); wk != nil {
+		s.mu.Lock()
+		s.dropLocked(wk, "it left")
+		s.mu.Unlock()
+		name = wk.Name()
+	} else {
+		var req joinRequest
+		if r.ContentLength == 0 {
+			http.Error(w, "join first, or say hello", http.StatusUnauthorized)
+			return
+		}
+		if !readJSON(w, r, maxJoin, &req) {
+			return
+		}
+		if req.Hello == "" {
+			http.Error(w, "join first, or say hello", http.StatusUnauthorized)
+			return
+		}
+		h := s.helloFrom(r.Context(), w, req, clientAddr(r), s.now())
+		if h == nil {
+			return
+		}
+		if h.public == nil {
+			http.Error(w, "a worker with a shared key leaves by stopping", http.StatusConflict)
+			return
+		}
+		name = h.machine
+		s.mu.Lock()
+		for _, wk := range s.workers {
+			if wk.key == h.keyID {
+				s.dropLocked(wk, "it left")
+			}
+		}
+		s.mu.Unlock()
 	}
-	s.mu.Lock()
-	s.dropLocked(wk, "it left")
-	s.mu.Unlock()
-	if err := s.Forget(r.Context(), wk.Name()); err != nil {
-		s.log.Warn("worker left, but isn't forgotten", "worker", wk.Name(), "err", err)
+	if err := s.Forget(r.Context(), name); err != nil {
+		s.log.Warn("worker left, but isn't forgotten", "worker", name, "err", err)
 		http.Error(w, "not removed", http.StatusInternalServerError)
 		return
 	}
-	s.log.Info("worker left the server", "worker", wk.Name())
+	s.log.Info("worker left the server", "worker", name)
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -83,9 +83,20 @@ const (
 )
 
 type joinRequest struct {
-	Key     string `json:"key"`
-	Name    string `json:"name"`
-	Version string `json:"version"`
+	// Hello is the server's nonce from the hello this join completes
+	// (hello.go), and Proof the worker's proof over it: its own key's
+	// signature, or its shared key's HMAC.
+	Hello string `json:"hello,omitempty"`
+	Proof string `json:"proof,omitempty"`
+	// Key is a shared key itself, as workers sent it before joins were
+	// proved both ways; taken only from a worker of another version, which
+	// is listed and takes no plays.
+	Key string `json:"key,omitempty"`
+	// MachineID is the machine's own ID, as it asks with; a machine with
+	// its own key is known by the key's.
+	MachineID string `json:"machineId,omitempty"`
+	Name      string `json:"name"`
+	Version   string `json:"version"`
 	// Capabilities are playback.MarshalCapabilities'.
 	Capabilities json.RawMessage `json:"capabilities"`
 	// Max is how many plays the worker converts at once; 0 takes what its
@@ -102,8 +113,15 @@ type joinReply struct {
 	// included: a machine's own key joins as the worker it belongs to.
 	Settings *Settings `json:"settings,omitempty"`
 	// Version is the server's, which the worker updates itself to when it
-	// is newer than its own.
+	// differs from its own.
 	Version string `json:"version,omitempty"`
+	// Server, State and AllowSoftware are how the server sees the worker,
+	// as every orders reply says too: the server's ID, name and version,
+	// the worker's state (State), and whether it may convert on its
+	// processor.
+	Server        serverInfo `json:"server"`
+	State         State      `json:"state,omitempty"`
+	AllowSoftware bool       `json:"allowSoftware,omitempty"`
 }
 
 // Settings are what the server keeps for a worker that the machine shows
@@ -124,8 +142,12 @@ type orders struct {
 	// Test asks the worker to test what it converts with again, and send
 	// the server what it finds (POST capabilities).
 	Test bool `json:"test,omitempty"`
-	// Settings are what the server keeps for the worker, on every reply.
-	Settings *Settings `json:"settings,omitempty"`
+	// Settings are what the server keeps for the worker, on every reply,
+	// and Server, State and AllowSoftware as joinReply's.
+	Settings      *Settings   `json:"settings,omitempty"`
+	Server        *serverInfo `json:"server,omitempty"`
+	State         State       `json:"state,omitempty"`
+	AllowSoftware bool        `json:"allowSoftware,omitempty"`
 	// changed is set while an admin's change to its settings waits to be
 	// sent: a request for orders is answered at once.
 	changed bool

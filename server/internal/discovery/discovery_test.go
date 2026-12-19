@@ -82,16 +82,18 @@ func TestRename(t *testing.T) {
 }
 
 // A server announced with several addresses is reached at its IPv4 one,
-// else at one that isn't link-local.
+// else at a unique local IPv6 one, else a link-local one: never one on the
+// internet.
 func TestPickIP(t *testing.T) {
-	v4, v6, link := net.ParseIP("192.0.2.17"), net.ParseIP("2001:db8::17"), net.ParseIP("fe80::1")
+	v4, global, ula, link := net.ParseIP("192.0.2.17"), net.ParseIP("2001:db8::17"), net.ParseIP("fd12:3456::17"), net.ParseIP("fe80::1")
 	for _, c := range []struct {
 		ips  []net.IP
 		want net.IP
 	}{
-		{[]net.IP{link, v6, v4}, v4},
-		{[]net.IP{link, v6}, v6},
-		{[]net.IP{link}, nil},
+		{[]net.IP{link, global, v4}, v4},
+		{[]net.IP{link, global, ula}, ula},
+		{[]net.IP{global, link}, link},
+		{[]net.IP{global}, nil},
 		{nil, nil},
 	} {
 		if got := pickIP(c.ips); !got.Equal(c.want) {

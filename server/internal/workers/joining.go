@@ -17,19 +17,18 @@ import (
 
 	"watchmymedia/server/internal/config"
 	"watchmymedia/server/internal/playback"
-	"watchmymedia/server/internal/updates"
 )
 
 // The worker's side of joining: it finds its server (the address it was
 // given, the one it followed last time, or the one announced on the local
-// network), asks to join when it has no key and waits for an admin to
-// approve it, keeps the key it is given, and joins with it. What it is
-// doing is its status, which the control address serves to the app that
-// started it.
+// network), makes a key pair of its own and asks to join with it when it
+// has no key, waits for an admin to approve it, and joins, proving itself
+// with the key (proving.go). What it is doing is its status, which the
+// control address serves to the app that started it.
 
-// ErrRemoved is a worker whose own key an admin revoked by removing it:
-// it asks to join again only when told to (AskAgain), or once it starts
-// again with no key.
+// ErrRemoved is a worker whose own key an admin revoked by removing it, or
+// that left: it asks to join again only when told to (AskAgain), or once
+// it starts again with no key.
 var ErrRemoved = errors.New("an admin removed this machine")
 
 // serverFile is the file in the worker's folder that keeps the server it
@@ -85,19 +84,37 @@ func (c *Client) attempt(ctx context.Context) error {
 	if !c.find(ctx) {
 		return ctx.Err()
 	}
-	if c.currentKey() == "" && !c.ask(ctx) {
-		return ctx.Err()
+	if !c.hasKey() {
+		c.makeOwnKey()
+	}
+	if !c.isApproved() {
+		if err := c.ask(ctx); err != nil {
+			return c.gone(ctx, err)
+		}
 	}
 	if err := c.detected(ctx); err != nil {
 		return err
 	}
-	err := c.joinAndServe(ctx)
-	if errors.Is(err, ErrRemoved) {
-		c.removed()
-		<-ctx.Done() // until it is told to ask again
-		return ctx.Err()
+	return c.gone(ctx, c.joinAndServe(ctx))
+}
+
+// gone shows a worker removed from its server, or whose server changed,
+// and waits until it is told to ask again; it returns any other err as it
+// is.
+func (c *Client) gone(ctx context.Context, err error) error {
+	switch {
+	case errors.Is(err, ErrRemoved):
+		c.log.Warn("this machine was removed from the server: it asks to join again when told to, or when it starts again")
+		c.forgetKey()
+		c.set(func(st *ControlStatus) { st.State, st.Error, st.Code, st.ExpiresAt = Removed, "", "", nil })
+	case errors.Is(err, ErrServerChanged):
+		c.log.Warn("the server no longer knows this machine, or isn't the one it joined: it asks to join again when told to")
+		c.set(func(st *ControlStatus) { st.State, st.Error, st.Code, st.ExpiresAt = Removed, ErrChanged, "", nil })
+	default:
+		return err
 	}
-	return err
+	<-ctx.Done() // until it is told to ask again
+	return ctx.Err()
 }
 
 // ErrNoEncoder is a machine whose ffmpeg has no H.264 encoder it can use.
@@ -177,7 +194,7 @@ func (c *Client) find(ctx context.Context) bool {
 		if ref.Address == "" {
 			c.set(func(st *ControlStatus) { st.State, st.Error = Finding, "" })
 		}
-		if !watching && !c.given() && c.cfg.Watch != nil {
+		if !watching && (!c.given() || ref.ID != "") && c.cfg.Watch != nil {
 			watching = true
 			go c.watch(watchCtx, lists)
 		}
@@ -190,20 +207,18 @@ func (c *Client) find(ctx context.Context) bool {
 			c.set(func(st *ControlStatus) { st.Servers = found })
 			switch {
 			case ref.ID != "":
-				for _, f := range found {
-					if f.ID == ref.ID && f.Address != ref.Address && c.answers(ctx, f) {
-						c.log.Info("worker found its server at another address", "server", f.Name, "address", f.Address)
-						return true
-					}
+				if f, ok := c.onlyOne(found, ref); ok && f.Address != ref.Address && c.answers(ctx, f) {
+					c.log.Info("worker found its server at another address", "server", f.Name, "address", f.Address)
+					return true
 				}
-			case ref.Address == "" && !c.attended():
+			case ref.Address == "" && !c.attended() && !c.hasLeft():
 				// Wait for the announcements to settle before choosing.
 				settle = time.After(browseFor)
 			}
 		case <-settle:
 			settle = nil
 			switch {
-			case len(found) == 1 && c.answers(ctx, found[0]):
+			case len(found) == 1 && !c.hasLeft() && c.answers(ctx, found[0]):
 				return true
 			case len(found) > 1:
 				names := make([]string, len(found))
@@ -232,11 +247,31 @@ func (c *Client) watch(ctx context.Context, lists chan []ServerRef) {
 	}
 }
 
-// refind looks for the server on the local network by its ID, when it
-// wasn't given outright: the router may have given it another address.
+// onlyOne is the one server announced with ref's ID; false when none is,
+// or two are (another machine posing as the server, which isn't chosen
+// between: the worker waits, and the app lists both).
+func (c *Client) onlyOne(found []ServerRef, ref ServerRef) (ServerRef, bool) {
+	var match []ServerRef
+	for _, f := range found {
+		if f.ID == ref.ID {
+			match = append(match, f)
+		}
+	}
+	switch len(match) {
+	case 0:
+		return ServerRef{}, false
+	case 1:
+		return match[0], true
+	}
+	c.log.Warn("two machines announce themselves as the worker's server: it follows neither", "server", ref.Name, "addresses", match[0].Address+", "+match[1].Address)
+	return ServerRef{}, false
+}
+
+// refind looks for the server on the local network by its ID: the router
+// may have given it another address.
 func (c *Client) refind(ctx context.Context) {
 	ref := c.serverRef()
-	if c.given() || ref.ID == "" || c.cfg.Watch == nil {
+	if ref.ID == "" || c.cfg.Watch == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, browseFor)
@@ -248,11 +283,10 @@ func (c *Client) refind(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case found := <-lists:
-			for _, f := range found {
-				if f.ID == ref.ID && f.Address != ref.Address && c.answers(ctx, f) {
-					c.log.Info("worker found its server at another address", "server", f.Name, "address", f.Address)
-					return
-				}
+			c.set(func(st *ControlStatus) { st.Servers = found })
+			if f, ok := c.onlyOne(found, ref); ok && f.Address != ref.Address && c.answers(ctx, f) {
+				c.log.Info("worker found its server at another address", "server", f.Name, "address", f.Address)
+				return
 			}
 		}
 	}
@@ -294,87 +328,149 @@ func (c *Client) answers(ctx context.Context, ref ServerRef) bool {
 	return true
 }
 
-// follow makes ref the server the worker joins, kept for its next run.
+// follow makes ref the server the worker joins, kept for its next run with
+// the key pinned for it, which a server of another ID doesn't keep.
 func (c *Client) follow(ref ServerRef) {
 	c.stMu.Lock()
-	changed := c.server != ref
-	c.server = ref
-	c.stMu.Unlock()
-	if changed {
-		c.saveServer(ref)
+	defer c.stMu.Unlock()
+	if ref.ID != c.server.ID && c.server.ID != "" {
+		c.pin, c.approved = nil, false
 	}
-	c.touch()
+	version := ref.Version
+	ref.Version = c.server.Version
+	if ref != c.server {
+		c.server = ref
+		c.saveServerLocked()
+	}
+	c.noteVersionLocked(version)
+	c.bumpLocked()
 }
 
-// ask asks the server to let the machine join, and waits for an admin to
-// approve it, keeping the key it is given. It reports false when ctx ended
-// first; one turned away or left unanswered asks again by itself, unless
-// an app shows its status and asks again when told (AskAgain).
-func (c *Client) ask(ctx context.Context) bool {
+// ask asks the server to let the machine join with its own key, and waits
+// for an admin to approve it. It returns nil once the machine is approved,
+// ctx's error when ctx ended first, and ErrRemoved or ErrServerChanged
+// when the machine can't ask this server. One turned away or left
+// unanswered asks again by itself, unless an app shows its status and asks
+// again when told (AskAgain).
+func (c *Client) ask(ctx context.Context) error {
 	for ctx.Err() == nil {
-		c.set(func(st *ControlStatus) { st.State, st.Error, st.Code, st.ExpiresAt = Asking, "", "", nil })
-		made, why, err := c.request(ctx)
+		// A machine approved while it wasn't listening (it started again,
+		// its request lapsed, or the answer was lost) finds out by saying
+		// hello with its key.
+		_, err := c.hello(ctx)
+		var refused *setupRefusal
 		var wait time.Duration
 		switch {
 		case ctx.Err() != nil:
-			return false
-		case err != nil:
+			return ctx.Err()
+		case err == nil:
+			c.approvedNow("")
+			return nil
+		case errors.Is(err, ErrRemoved):
+			// Its key was revoked: it asks with a new one.
+			c.forgetKey()
+			c.makeOwnKey()
+			continue
+		case errors.Is(err, ErrServerChanged):
+			return err
+		case errors.As(err, &refused):
+			wait = c.refused(refused.why)
+		case errors.Is(err, errUnknown):
+			wait, err = c.askOnce(ctx)
+			if err != nil {
+				return err
+			}
+			if wait == 0 {
+				return nil
+			}
+		default:
 			c.unreachable()
 			c.log.Warn("worker can't reach the server to ask to join; trying again", "server", c.serverRef().Address, "err", err)
 			c.refind(ctx)
 			wait = 10 * time.Second
-		case why != nil:
-			wait = c.refused(*why)
-		default:
-			key, name, again, ok := c.await(ctx, made)
-			switch {
-			case !ok:
-				return false
-			case key != "":
-				c.approved(key, name)
-				return true
-			case c.attended():
-				<-ctx.Done() // until it is told to ask again
-				return false
-			}
-			wait = again
 		}
 		if !sleep(ctx, wait) {
-			return false
+			return ctx.Err()
 		}
 	}
-	return false
+	return ctx.Err()
 }
 
-// request makes a request to join: what the server made, or why it
-// refused.
-func (c *Client) request(ctx context.Context) (askReply, *askRefusal, error) {
-	body, _ := json.Marshal(askRequest{Name: c.Name(), Version: c.cfg.Version, Install: c.cfg.Install, System: c.system()})
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.serverRef().Address+askPath, bytes.NewReader(body))
-	if err != nil {
-		return askReply{}, nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	res, err := c.http.Do(req)
-	if err != nil {
-		return askReply{}, nil, err
-	}
-	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode == http.StatusOK {
-		var made askReply
-		if err := json.NewDecoder(io.LimitReader(res.Body, maxReport)).Decode(&made); err != nil || made.ID == "" {
-			return askReply{}, nil, fmt.Errorf("the server's answer to asking: %w", orElse(err, errors.New("no request")))
+// askOnce makes a request to join and waits for its answer: 0 once the
+// machine is approved, else how long to wait before asking again.
+func (c *Client) askOnce(ctx context.Context) (time.Duration, error) {
+	c.set(func(st *ControlStatus) { st.State, st.Error, st.Code, st.ExpiresAt = Asking, "", "", nil })
+	made, why, err := c.request(ctx)
+	switch {
+	case ctx.Err() != nil:
+		return 0, ctx.Err()
+	case err != nil:
+		if errors.Is(err, ErrServerChanged) {
+			return 0, err
 		}
-		return made, nil, nil
+		c.unreachable()
+		c.log.Warn("worker can't reach the server to ask to join; trying again", "server", c.serverRef().Address, "err", err)
+		c.refind(ctx)
+		return 10 * time.Second, nil
+	case why != nil:
+		return c.refused(*why), nil
 	}
-	var why askRefusal
-	if err := json.NewDecoder(io.LimitReader(res.Body, maxReport)).Decode(&why); err != nil || why.Error == "" {
+	approved, again := c.await(ctx, made)
+	switch {
+	case ctx.Err() != nil:
+		return 0, ctx.Err()
+	case approved:
+		return 0, nil
+	case c.attended() && again > time.Second:
+		<-ctx.Done() // turned away: until it is told to ask again
+		return 0, ctx.Err()
+	}
+	return again, nil
+}
+
+// request makes a request to join, with the machine's ID and the public
+// half of its key: what the server made, or why it refused. The server's
+// public key, in the reply, is pinned the first time.
+func (c *Client) request(ctx context.Context) (askReply, *askRefusal, error) {
+	c.stMu.Lock()
+	own := c.own
+	c.stMu.Unlock()
+	if own == nil {
+		return askReply{}, nil, errUnknown
+	}
+	var made askReply
+	status, why, err := c.post(ctx, askPath, askRequest{MachineID: c.machineNow(), PublicKey: encodeKey(publicOf(own)), Name: c.Name(), Version: c.cfg.Version,
+		Install: c.cfg.Install, System: c.system()}, &made)
+	switch {
+	case err != nil:
+		return askReply{}, nil, err
+	case why != nil && why.Error == "":
 		// A server from before asking to join answers 404 or a plain error.
-		return askReply{}, nil, fmt.Errorf("the server can't be asked to join: %s", res.Status)
+		return askReply{}, nil, fmt.Errorf("the server can't be asked to join: %d %s", status, why.Message)
+	case why != nil:
+		return askReply{}, why, nil
+	case made.ID == "":
+		return askReply{}, nil, errors.New("the server's answer to asking has no request")
 	}
-	return askReply{}, &why, nil
+	server, err := decodeKey(made.Server.PublicKey)
+	if err != nil {
+		return askReply{}, nil, errors.New("the server's answer to asking has no key")
+	}
+	c.stMu.Lock()
+	defer c.stMu.Unlock()
+	if err := c.pinLocked(server); err != nil {
+		return askReply{}, nil, err
+	}
+	if c.server.ID == "" && made.Server.ID != "" {
+		c.server.ID = made.Server.ID
+		c.saveServerLocked()
+	}
+	if made.Name != "" {
+		// The name it will join as: another machine may have the one it
+		// asked with.
+		c.known.Name = made.Name
+	}
+	return made, nil, nil
 }
 
 // refused shows why a request was refused, and returns how long to wait
@@ -386,10 +482,12 @@ func (c *Client) refused(why askRefusal) time.Duration {
 	switch why.Error {
 	case refusedNotLocal:
 		setup = ErrNotLocal
+	case refusedProxied:
+		setup = ErrProxied
 	case refusedVersion:
 		setup = ErrVersion
 		c.stMu.Lock()
-		c.server.Version = why.ServerVersion
+		c.noteVersionLocked(why.ServerVersion)
 		c.stMu.Unlock()
 	case refusedBusy:
 		setup = ErrBusy
@@ -403,20 +501,32 @@ func (c *Client) refused(why askRefusal) time.Duration {
 	}
 	c.log.Warn("worker can't ask to join yet", "why", why.Error, "detail", why.Message, "asks_again_in", wait.Round(time.Second))
 	c.set(func(st *ControlStatus) { st.State, st.Error = state, setup })
+	c.stMu.Lock()
+	c.retryAt = time.Now().Add(wait)
+	c.stMu.Unlock()
 	return wait
 }
 
-// await holds requests for the answer to made: the key and name once
-// approved, or how long to wait before asking again (again) once turned
-// away or left unanswered. ok is false when ctx ended first.
-func (c *Client) await(ctx context.Context, made askReply) (key, name string, again time.Duration, ok bool) {
+// await holds requests for the answer to made: approved, or how long to
+// wait before asking again (again) once turned away or left unanswered. A
+// request still waiting when ctx ends (the program stops, or is told to ask
+// again or follow another server) is withdrawn.
+func (c *Client) await(ctx context.Context, made askReply) (approved bool, again time.Duration) {
+	answered := false
+	defer func() {
+		if !answered {
+			c.withdraw(made)
+		}
+	}()
 	server := c.serverRef()
 	where := server.Address
 	if server.Name != "" {
 		where = server.Name + " (" + server.Address + ")"
 	}
-	c.log.Info(fmt.Sprintf("To let this machine convert video, approve the code %s in Settings › Transcoding on %s within ten minutes.", made.Code, where),
-		"code", made.Code, "name", c.Name())
+	// The one line that carries the code: the Linux install script reads
+	// it from the journal (TestCodeLogLine).
+	c.log.Info(fmt.Sprintf("To let this machine convert video, type the code %s in Settings › Transcoding on %s within ten minutes.", made.Code, where),
+		"code", made.Code, "name", made.Name)
 	c.set(func(st *ControlStatus) {
 		st.State, st.Error, st.Code = Waiting, "", made.Code
 		exp := made.ExpiresAt
@@ -426,26 +536,35 @@ func (c *Client) await(ctx context.Context, made askReply) (key, name string, ag
 		a, status, err := c.answer(ctx, made)
 		switch {
 		case ctx.Err() != nil:
-			return "", "", 0, false
+			return false, 0
 		case err != nil:
 			c.log.Warn("worker can't hear whether it was approved; asking again", "err", err)
 			if !sleep(ctx, 5*time.Second) {
-				return "", "", 0, false
+				return false, 0
 			}
 		case status == http.StatusNotFound:
-			c.log.Info("nobody approved this machine within ten minutes")
+			// Lapsed, or the server started again: a join finds out
+			// whether it was approved, before it asks again.
+			answered = true
+			c.log.Info("this machine's request is no longer waiting")
 			c.set(func(st *ControlStatus) { st.State, st.Error, st.Code, st.ExpiresAt = Asking, ErrExpired, "", nil })
-			return "", "", time.Second, true
-		case a.State == answerApproved && a.Key != "":
-			return a.Key, a.Name, 0, true
+			return false, time.Second
+		case a.State == answerApproved:
+			answered = true
+			c.approvedNow(a.Name)
+			return true, 0
 		case a.State == answerTurnedAway:
+			answered = true
 			wait := max(time.Duration(a.RetryAfter)*time.Second, time.Second)
 			c.log.Info("an admin turned this machine away", "asks_again_in", wait)
+			c.stMu.Lock()
+			c.retryAt = time.Now().Add(wait)
+			c.stMu.Unlock()
 			c.set(func(st *ControlStatus) { st.State, st.Code, st.ExpiresAt = TurnedAway, "", nil })
-			return "", "", wait, true
+			return false, wait
 		}
 	}
-	return "", "", 0, false
+	return false, 0
 }
 
 // answer holds a request for the answer to made.
@@ -474,52 +593,51 @@ func (c *Client) answer(ctx context.Context, made askReply) (askAnswer, int, err
 	return a, res.StatusCode, err
 }
 
-// approved keeps the key an admin's approval gave, and the name the
-// worker joins as.
-func (c *Client) approved(key, name string) {
+// withdraw takes back a request still waiting, so it leaves the admin's
+// list at once.
+func (c *Client) withdraw(made askReply) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.serverRef().Address+askPath+"/"+made.ID, nil)
+	if err != nil {
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+made.Secret)
+	if res, err := c.http.Do(req); err == nil {
+		_ = res.Body.Close()
+	}
+}
+
+// approvedNow notes that an admin approved this machine, and the name it
+// joins as ("" for the one it has).
+func (c *Client) approvedNow(name string) {
 	c.stMu.Lock()
-	c.key = key
+	c.approved = true
 	if name != "" {
 		c.known.Name = name
 	}
+	c.saveServerLocked()
 	c.stMu.Unlock()
-	if c.cfg.KeyFile != "" {
-		if err := writeSecret(c.cfg.KeyFile, key); err != nil {
-			c.log.Error("worker's key not kept: it asks again when it starts again", "file", c.cfg.KeyFile, "err", err)
-		}
-	}
 	c.log.Info("this machine was approved: joining", "name", c.Name())
 	c.set(func(st *ControlStatus) { st.State, st.Code, st.ExpiresAt, st.Error = Testing, "", nil, "" })
 }
 
-// removed forgets the key an admin revoked by removing the machine.
-func (c *Client) removed() {
-	c.log.Warn("an admin removed this machine from the server: it asks to join again when it starts again")
-	c.forgetKey()
-	c.set(func(st *ControlStatus) { st.State = Removed })
-}
-
-// forgetKey forgets the worker's key, and the file it wrote it to.
-func (c *Client) forgetKey() {
-	c.stMu.Lock()
-	key := c.key
-	c.key = ""
-	c.stMu.Unlock()
-	if c.cfg.KeyFile == "" || key == "" {
-		return
-	}
-	if b, err := os.ReadFile(c.cfg.KeyFile); err == nil && strings.TrimSpace(string(b)) == key {
-		_ = os.Remove(c.cfg.KeyFile)
-	}
-}
-
 // writeSecret writes s to path, readable only by this user, whole.
-func writeSecret(path, s string) error {
+func writeSecret(path, s string) error { return writeFile(path, s, false) }
+
+// writeFile writes s to path whole, readable by this user, and on Windows
+// by Administrators and SYSTEM, and with readers by every user of the PC
+// (secureFile).
+func writeFile(path, s string, readers bool) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, []byte(s+"\n"), 0o600); err != nil {
+		return err
+	}
+	if err := secureFile(tmp, readers); err != nil {
+		_ = os.Remove(tmp)
 		return err
 	}
 	if err := os.Rename(tmp, path); err != nil {
@@ -529,38 +647,12 @@ func writeSecret(path, s string) error {
 	return nil
 }
 
-// saveServer keeps the server the worker follows in serverFile, by its
-// ID, name and address, for its next start.
-func (c *Client) saveServer(ref ServerRef) {
-	if c.cfg.Dir == "" {
-		return
-	}
-	ref.Version = ""
-	b, _ := json.Marshal(ref)
-	if err := writeSecret(filepath.Join(c.cfg.Dir, serverFile), string(b)); err != nil {
-		c.log.Warn("worker can't keep which server it follows", "err", err)
-	}
-}
-
-// loadServer is the server the worker followed last time.
-func loadServer(dir string) ServerRef {
-	b, err := os.ReadFile(filepath.Join(dir, serverFile)) //nolint:gosec // G304: the worker's own folder
-	if err != nil {
-		return ServerRef{}
-	}
-	var ref ServerRef
-	if json.Unmarshal(b, &ref) != nil || config.CheckWorkerServer(ref.Address) != nil {
-		return ServerRef{}
-	}
-	ref.Version = ""
-	return ref
-}
-
-// currentKey is the key the worker joins with, "" while it has none.
-func (c *Client) currentKey() string {
+// hasLeft reports whether the worker left its server, and waits to be
+// told which to follow.
+func (c *Client) hasLeft() bool {
 	c.stMu.Lock()
 	defer c.stMu.Unlock()
-	return c.key
+	return c.left
 }
 
 // given reports whether the server was given outright, so is never looked
@@ -664,7 +756,7 @@ func (c *Client) statusLocked() ControlStatus {
 	if c.server.Address != "" {
 		ref := c.server
 		st.Server = &ref
-		if updates.Newer(ref.Version, c.cfg.Version) {
+		if ref.Version != "" && ref.Version != c.cfg.Version {
 			st.Update = &Update{Version: ref.Version}
 		}
 	}
@@ -680,18 +772,31 @@ func (c *Client) statusLocked() ControlStatus {
 	st.Name, st.Paused, st.MaxPlays = set.Name, set.Paused, set.MaxPlays
 	st.Plays = c.active()
 	if st.State == Joined {
+		// How the server sees it, as its last join or orders said, with
+		// the machine's own changes not yet sent.
 		switch {
-		case c.retesting:
+		case c.retesting || c.serverState == StateTesting:
 			st.State = Testing
-		case c.server.Version != "" && c.server.Version != c.cfg.Version:
+		case c.serverState == StateNeedsUpdate, c.server.Version != "" && c.server.Version != c.cfg.Version:
 			st.State = NeedsUpdate
-		case set.Paused:
+		case set.Paused, c.serverState == StatePaused:
 			st.State = Paused
 		}
 	}
-	if st.State == Joined && st.Error == "" && caps.Encoder != "" && software(caps) {
+	if (st.State == TurnedAway || st.Error == ErrBusy) && time.Now().Before(c.retryAt) {
+		at := c.retryAt.UTC().Truncate(time.Second)
+		st.RetryAt = &at
+	}
+	if st.Error == ErrDuplicate {
+		st.DuplicateFrom = c.duplicateFrom
+	}
+	if c.cfg.KeepAwake != nil {
+		st.KeepAwake = &c.keepAwake
+	}
+	noGPU := c.serverState == StateNoGPU || (c.serverState == "" && caps.Encoder != "" && software(caps) && !c.allowSoftware)
+	if st.State == Joined && st.Error == "" && noGPU {
 		// It takes plays only once an admin lets it convert on its
-		// processor, which the server doesn't say.
+		// processor.
 		st.Error = ErrNoGPU
 	}
 	return st
@@ -777,6 +882,23 @@ func (c *Client) adopt(set Settings) {
 // ChangeSettings changes what the server keeps for the worker: at once
 // while it is joined, else when it next joins.
 func (c *Client) ChangeSettings(ctx context.Context, ch SettingsChange) (ControlStatus, error) {
+	if ch.KeepAwake != nil {
+		if c.cfg.KeepAwake == nil {
+			return c.Status(), fmt.Errorf("%w: this worker's app keeps the machine awake", ErrSetting)
+		}
+		// The machine's own: never sent to the server.
+		on := *ch.KeepAwake
+		ch.KeepAwake = nil
+		c.stMu.Lock()
+		c.keepAwake = on
+		saveKeepAwake(c.cfg.Dir, on, c.log)
+		c.cfg.KeepAwake(on)
+		c.bumpLocked()
+		c.stMu.Unlock()
+		if ch == (SettingsChange{}) {
+			return c.Status(), nil
+		}
+	}
 	if ch.MaxPlays != nil && (*ch.MaxPlays < 0 || *ch.MaxPlays > MaxPlaysSetting) {
 		return c.Status(), fmt.Errorf("%w: plays at once is 0 (automatic) to %d", ErrSetting, MaxPlaysSetting)
 	}
@@ -859,22 +981,48 @@ func (c *Client) sendPending(ctx context.Context) error {
 	return refused
 }
 
-// AskAgain forgets the request the worker made, or the key an admin
-// revoked, and asks to join again with a new code. A worker joined with a
-// key that works is left as it is.
-func (c *Client) AskAgain() ControlStatus {
+// AskAgain asks to join again with a new code: it withdraws the request
+// waiting, or after the machine was removed makes a new key, or after its
+// server changed forgets the key pinned for it. A worker the server
+// approved is left as it is, unless newMachine: then it makes a new key
+// and machine ID first, as a machine new to the server (one whose key has
+// a copy joined elsewhere).
+func (c *Client) AskAgain(newMachine bool) ControlStatus {
 	st := c.Status()
-	if c.currentKey() != "" && st.State != Removed {
+	if newMachine {
+		c.forgetKey()
+		c.stMu.Lock()
+		c.pin, c.approved = nil, false
+		c.machine = newMachineID(c.cfg.Dir)
+		c.saveServerLocked()
+		c.stMu.Unlock()
+		c.log.Info("worker asks to join as a new machine", "machine_id", c.machineNow())
+	} else if c.isApproved() && st.State != Removed {
 		return st
 	}
-	c.forgetKey()
-	c.set(func(st *ControlStatus) { st.State, st.Error, st.Code, st.ExpiresAt = Asking, "", "", nil })
+	if st.State == Removed {
+		c.forgetKey()
+		if st.Error == ErrChanged {
+			c.stMu.Lock()
+			c.pin, c.approved = nil, false
+			c.saveServerLocked()
+			c.stMu.Unlock()
+		}
+	}
+	c.stMu.Lock()
+	c.left = false
+	c.st.State, c.st.Error, c.st.Code, c.st.ExpiresAt = Asking, "", "", nil
+	c.bumpLocked()
+	c.stMu.Unlock()
 	c.restartAttempt()
 	return c.Status()
 }
 
-// Follow follows another server, by its ID as announced on the network or
-// by its address, and asks to join it: a key is for one server.
+// Follow follows a server, by its ID as announced on the network or by its
+// address. The server the worker follows already keeps its key, read again
+// from the worker's folder (the Mac app hands its worker over by writing
+// it there); another server is asked anew, after the worker leaves the one
+// it had: a key is for one server.
 func (c *Client) Follow(choice ServerChoice) (ControlStatus, error) {
 	choice.Address = strings.TrimRight(strings.TrimSpace(choice.Address), "/")
 	if choice.ID == "" && choice.Address == "" {
@@ -885,19 +1033,42 @@ func (c *Client) Follow(choice ServerChoice) (ControlStatus, error) {
 			return c.Status(), fmt.Errorf("%w: %w", ErrSetting, err)
 		}
 	}
+	if !c.joined.Load() {
+		c.reload()
+	}
 	now := c.serverRef()
 	if (choice.ID != "" && choice.ID == now.ID) || (choice.ID == "" && choice.Address == now.Address) {
+		c.stMu.Lock()
+		left := c.left
+		c.left = false
+		if choice.Address != "" && choice.Address != c.server.Address {
+			c.server.Address = choice.Address
+			c.saveServerLocked()
+		}
+		c.stMu.Unlock()
+		if left || !c.joined.Load() {
+			c.restartAttempt()
+		}
 		return c.Status(), nil
 	}
+	if c.isApproved() && c.sharedKey() == "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		if !c.tellLeave(ctx) {
+			c.log.Warn("worker could not tell the server it left: remove it on the server's Transcoding page", "server", now.Address)
+		}
+		cancel()
+	}
 	c.forgetKey()
+	c.forgetServer()
 	c.stMu.Lock()
 	for _, f := range c.st.Servers {
 		if choice.ID != "" && f.ID == choice.ID && choice.Address == "" {
 			choice.Address = f.Address
 		}
 	}
-	c.server, c.fixed = ServerRef{ID: choice.ID, Address: choice.Address}, false
+	c.server, c.left = ServerRef{ID: choice.ID, Address: choice.Address}, false
 	c.known, c.knownSet, c.pending = Settings{}, false, SettingsChange{}
+	c.serverState, c.allowSoftware = "", false
 	c.st.Error, c.st.Code, c.st.ExpiresAt = "", "", nil
 	c.st.State = Finding
 	c.bumpLocked()
@@ -908,46 +1079,76 @@ func (c *Client) Follow(choice ServerChoice) (ControlStatus, error) {
 
 // Leave takes the worker off its server: the server removes it, and
 // revokes its key when the key is its own. The worker forgets the key and
-// the server, and looks for a server again without stopping, so that
-// whatever started it doesn't start it again into the server it left.
+// the server, also when the server can't be told (left_offline), and waits
+// to be told which server to follow, without stopping, so that whatever
+// started it doesn't start it again into the server it left.
 func (c *Client) Leave(ctx context.Context) ControlStatus {
-	if token := c.token.Load(); token != nil && c.joined.Load() {
-		c.tellRemove(ctx, *token)
+	told := c.tellLeave(ctx)
+	if told {
+		c.log.Info("worker left its server", "server", c.serverRef().Address)
+	} else {
+		c.log.Warn("worker left its server, which could not be told: remove it on the server's Transcoding page", "server", c.serverRef().Address)
 	}
-	c.log.Info("worker left its server", "server", c.serverRef().Address)
 	c.forgetKey()
-	if c.cfg.Dir != "" {
-		_ = os.Remove(filepath.Join(c.cfg.Dir, serverFile))
-	}
+	c.forgetServer()
 	c.stMu.Lock()
-	c.server, c.fixed = ServerRef{}, false
+	c.left = true
 	c.known, c.knownSet, c.pending = Settings{}, false, SettingsChange{}
+	c.serverState, c.allowSoftware = "", false
 	c.st.State, c.st.Error, c.st.Code, c.st.ExpiresAt = Finding, "", "", nil
+	if !told {
+		c.st.Error = ErrLeftOffline
+	}
 	c.bumpLocked()
 	c.stMu.Unlock()
 	c.restartAttempt()
 	return c.Status()
 }
 
-// tellRemove asks the server to remove the worker.
-func (c *Client) tellRemove(ctx context.Context, token string) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+// tellLeave asks the server to remove the worker: on its connection while
+// it is joined, else proving itself with its own key. It reports whether
+// the server took it, or has no such worker already; a worker with a
+// shared key that isn't joined has nothing to tell.
+func (c *Client) tellLeave(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.serverRef().Address+Prefix+"/remove", nil)
-	if err != nil {
-		return
+	if token := c.token.Load(); token != nil && c.joined.Load() {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.serverRef().Address+Prefix+"/remove", nil)
+		if err != nil {
+			return false
+		}
+		req.Header.Set("Authorization", "Bearer "+*token)
+		res, err := c.http.Do(req)
+		if err != nil {
+			c.log.Warn("worker could not tell the server it leaves", "err", err)
+			return false
+		}
+		_ = res.Body.Close()
+		if res.StatusCode/100 == 2 {
+			// The server dropped the connection: there is none to leave.
+			c.joined.Store(false)
+			return true
+		}
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	res, err := c.http.Do(req)
-	if err != nil {
-		c.log.Warn("worker could not tell the server it leaves", "err", err)
-		return
+	c.stMu.Lock()
+	own, server := c.own, c.server.Address
+	c.stMu.Unlock()
+	if own == nil {
+		return c.sharedKey() != ""
 	}
-	_ = res.Body.Close()
-	if res.StatusCode/100 == 2 {
-		// The server dropped the connection: there is none to leave.
-		c.joined.Store(false)
+	if server == "" {
+		return false
 	}
+	_, err := c.proved(ctx, Prefix+"/remove", joinRequest{MachineID: c.machineNow(), Name: c.Name(), Version: c.cfg.Version}, nil)
+	switch {
+	case err == nil, errors.Is(err, ErrRemoved), errors.Is(err, errUnknown):
+		return true
+	case errors.Is(err, ErrServerChanged):
+		// Another server's key: nothing of this machine's to remove there.
+		return true
+	}
+	c.log.Warn("worker could not tell the server it leaves", "err", err)
+	return false
 }
 
 // Retest tests what the worker converts with again, as the server's
