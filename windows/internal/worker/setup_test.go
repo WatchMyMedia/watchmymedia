@@ -460,6 +460,13 @@ func TestEachRefusalSaysWhenAndOffersAnotherServer(t *testing.T) {
 		s.Primary.Act != ActAddress || s.Other.Act != ActChoose {
 		t.Errorf("proxied: %+v", s)
 	}
+	// A server on a version that isn't out for Windows yet.
+	ahead := Setup{Role: RoleWorker, Server: robin, Install: Install{Missing: "3.3.1"}}
+	v := running(Status{State: StateNeedsUpdate, Error: ErrVersion, Update: &Update{Version: "3.3.1"}})
+	s = ahead.Screen(ahead.Page(v, now), v, d)
+	if s.Body != "Robin's server is on 3.3.1, which isn't out for Windows yet. This PC waits and updates by itself when it is." {
+		t.Errorf("not out for Windows: %+v", s)
+	}
 	// Left without telling it: above the servers, with no button.
 	left := Setup{Role: RoleWorker, Left: robin, Looked: true, Found: 1}
 	s = left.Screen(left.Page(running(Status{State: StateFinding}), now), running(Status{State: StateFinding}), d)

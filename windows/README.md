@@ -158,7 +158,8 @@ server; setup then offers Windows' network settings.
 The tray runs `watchmymedia-server.exe worker` with
 `WATCHMYMEDIA_WORKER_INSTALL=windows-app` and its folder in
 `%LOCALAPPDATA%\WatchMyMedia\Worker` (logs in `Logs\worker.log`). The program
-keeps the server it follows in `server.json` there and is told a new one through
+keeps the server it follows in `server.json` there, and the machine's id in
+`machine-id`, which only joining as a new machine changes, and is told a new one through
 its control address; the tray keeps the PC's key in the Credential Manager once the
 program has joined with it. Its icon's left click opens Settings: Take new plays, Plays
 at once, the server, the PC's name, when it starts, keeping the PC awake on mains
@@ -170,7 +171,7 @@ older ones too, once `releases.json` on the download site has it. It checks the
 installer's size, SHA-256 and update signature against the list, as WinSparkle
 does, and its Authenticode signature against the publisher in
 `signing-identity.json`, and installs nothing that fails. Until the list has it,
-setup says so. A server's menu has **Make this PC a worker…**; each way asks
+setup says so, and the PC looks again each hour. A server's menu has **Make this PC a worker…**; each way asks
 first. Leave has the server forget the PC; when it can't be reached, the PC forgets
 its key anyway and setup says to remove it on the server's page. Uninstalling has
 the server forget the PC, when it can reach it.
@@ -193,7 +194,7 @@ and keeps the PC awake for it; every account's tray shows it. Windows asks for a
 administrator to switch either way, to choose another server, ask again or leave,
 and to change its Keep awake, which is the PC's. The old mode stops before the new
 one starts, as a server takes one worker a PC, and the key, the server and Keep
-awake go across.
+awake go across, with the machine's id.
 
 The service can't ask for an administrator to update, so `worker-install` also
 registers the scheduled task `\WatchMyMedia\Worker update`, which runs

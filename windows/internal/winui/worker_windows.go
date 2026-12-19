@@ -318,10 +318,12 @@ func (w *workerUI) keepAwake() {
 	w.app.awake.Set(on, "WatchMyMedia converts video for its server")
 }
 
-// update installs version, which the server runs, once the update feed
+// update installs version, which the server runs, once the release list
 // has a Windows release of exactly it, betas included: a worker on another
 // version takes no plays. Not through WinSparkle, which installs only the
-// newest release. Setup says Updating only while the installer runs.
+// newest release. Setup says Updating only while the installer runs. Until
+// the list has it, it looks again each hour. The service's own scheduled
+// task installs it for the service; this only says whether it's out.
 func (w *workerUI) update(version string) {
 	if feed, _ := release.Feed(); feed == "" {
 		return // a development build: the person updates it
@@ -333,9 +335,29 @@ func (w *workerUI) update(version string) {
 	}
 	w.tried, w.triedAt = version, time.Now()
 	w.mu.Unlock()
+	later := func() {
+		time.AfterFunc(time.Hour, func() {
+			if v := w.c.View(); v.Have && v.Status.Update != nil && v.Status.Update.Version == version {
+				w.update(version)
+			}
+		})
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		defer cancel()
+		if w.opts.Service {
+			_, err := release.Default().Listed(ctx, version)
+			switch {
+			case errors.Is(err, release.ErrNotReleased):
+				w.setInstall(worker.Install{Missing: version})
+				later()
+			case err == nil:
+				w.setInstall(worker.Install{})
+			default:
+				later()
+			}
+			return
+		}
 		dir, err := os.MkdirTemp("", "WatchMyMedia-update-")
 		if err != nil {
 			return
@@ -345,9 +367,11 @@ func (w *workerUI) update(version string) {
 		switch {
 		case errors.Is(err, release.ErrNotReleased):
 			w.setInstall(worker.Install{Missing: version})
+			later()
 			return
 		case err != nil:
 			w.logLine("WatchMyMedia couldn't update to " + version + ": " + err.Error())
+			later()
 			return
 		}
 		w.setInstall(worker.Install{Running: version})
@@ -646,7 +670,7 @@ func (w *workerUI) installService(owner uintptr) bool {
 		return false
 	}
 	awake := keepAwakeOn()
-	prep := service.WorkerPrep{Key: key, KeepAwake: &awake}
+	prep := service.WorkerPrep{Key: key, KeepAwake: &awake, MachineID: worker.MachineID(w.dir())}
 	if b, err := os.ReadFile(filepath.Join(w.dir(), worker.FollowedFile)); err == nil {
 		prep.Server = b
 	}
@@ -742,6 +766,11 @@ func (w *workerUI) removeService(owner uintptr, title string) bool {
 	}
 	if len(back.Server) > 0 {
 		if err = os.WriteFile(filepath.Join(w.dir(), worker.FollowedFile), back.Server, 0o600); err != nil {
+			Error(err)
+		}
+	}
+	if back.MachineID != "" {
+		if err = os.WriteFile(filepath.Join(w.dir(), worker.MachineIDFile), []byte(back.MachineID), 0o600); err != nil {
 			Error(err)
 		}
 	}

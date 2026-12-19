@@ -40,9 +40,10 @@ func WorkerKeyFile(dir string) string { return filepath.Join(dir, "Key", "key") 
 // WorkerPrep is what the tray hands -service worker-install, and
 // -service worker-remove hands back in its -to folder: the key the person's
 // own worker kept in the Credential Manager, the server it follows (the
-// program's server.json), and Keep awake.
+// program's server.json), the machine's id (its machine-id) and Keep awake.
 type WorkerPrep struct {
 	Key       string          `json:"key,omitempty"`
 	Server    json.RawMessage `json:"server,omitempty"`
+	MachineID string          `json:"machineId,omitempty"`
 	KeepAwake *bool           `json:"keepAwake,omitempty"`
 }

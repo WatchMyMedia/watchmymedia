@@ -136,24 +136,12 @@ func Default() Fetcher { return Fetcher{List: ListURL(feedURL), Key: publicKey, 
 // Get downloads version's installer into dir, checks it, and returns where
 // it is. Nothing is left in dir when a check fails.
 func (f Fetcher) Get(ctx context.Context, v, dir string) (Release, string, error) {
-	switch {
-	case f.List == "" || f.Key == "":
-		return Release{}, "", errors.New("a development build has no update feed")
-	case !Valid(v):
-		return Release{}, "", fmt.Errorf("%q isn't a version", v)
-	case f.Signed == nil:
+	if f.Signed == nil {
 		return Release{}, "", errors.New("nothing checks the installer's signature")
 	}
-	list, err := f.get(ctx, f.List, 4<<20)
+	r, err := f.Listed(ctx, v)
 	if err != nil {
-		return Release{}, "", fmt.Errorf("the release list: %w", err)
-	}
-	r, ok, err := Find(list, v)
-	switch {
-	case err != nil:
-		return r, "", fmt.Errorf("the release list: %w", err)
-	case !ok:
-		return r, "", ErrNotReleased
+		return r, "", err
 	}
 	u, err := url.Parse(r.URL)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
@@ -179,6 +167,29 @@ func (f Fetcher) Get(ctx context.Context, v, dir string) (Release, string, error
 		return r, "", err
 	}
 	return r, file, nil
+}
+
+// Listed is version v's Windows installer in the release list, without
+// fetching it; ErrNotReleased when the list has none.
+func (f Fetcher) Listed(ctx context.Context, v string) (Release, error) {
+	switch {
+	case f.List == "" || f.Key == "":
+		return Release{}, errors.New("a development build has no update feed")
+	case !Valid(v):
+		return Release{}, fmt.Errorf("%q isn't a version", v)
+	}
+	list, err := f.get(ctx, f.List, 4<<20)
+	if err != nil {
+		return Release{}, fmt.Errorf("the release list: %w", err)
+	}
+	r, ok, err := Find(list, v)
+	switch {
+	case err != nil:
+		return r, fmt.Errorf("the release list: %w", err)
+	case !ok:
+		return r, ErrNotReleased
+	}
+	return r, nil
 }
 
 // get reads address, refusing more than limit bytes.

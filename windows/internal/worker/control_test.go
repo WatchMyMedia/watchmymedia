@@ -55,6 +55,9 @@ func TestTheServersStatusWithOnlyWhatEveryStatusHas(t *testing.T) {
 	if p := (Setup{Role: RoleWorker}).Page(v, time.Now()); p.Step != StepServer {
 		t.Errorf("%+v", p)
 	}
+	if !s.RetryAt.IsZero() || s.DuplicateFrom != "" || s.KeepAwake != nil {
+		t.Errorf("an optional field is there: %+v", s)
+	}
 	if s.Limit() != 0 || s.ConvertsWith() != "The processor" || s.ServerName() != "your server" {
 		t.Errorf("%d %q %q", s.Limit(), s.ConvertsWith(), s.ServerName())
 	}
@@ -65,7 +68,8 @@ func TestTheServersStatusDecodesInEveryField(t *testing.T) {
 	// Every field is set in it, so each must have come through.
 	if s.Rev == "" || s.State == "" || s.Server.ID == "" || s.Server.Name == "" || s.Server.Address == "" || s.Server.Version == "" ||
 		len(s.Servers) == 0 || s.Servers[0].Address == "" || s.Code == "" || s.ExpiresAt.IsZero() || s.MaxPlays == 0 || s.MeasuredPlays == 0 ||
-		s.Name == "" || s.Encoder == "" || s.GPU == "" || s.Error == "" || s.Update == nil || s.Update.Version == "" {
+		s.Name == "" || s.Encoder == "" || s.GPU == "" || s.Error == "" || s.Update == nil || s.Update.Version == "" ||
+		s.RetryAt.IsZero() || s.DuplicateFrom == "" || s.KeepAwake == nil {
 		t.Errorf("a field didn't decode: %+v", s)
 	}
 	known := map[string]bool{StateFinding: true, StateAsking: true, StateWaiting: true, StateTurnedAway: true, StateTesting: true,

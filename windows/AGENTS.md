@@ -65,8 +65,10 @@ This is a separate, pure-Go module. The server remains in `server/`.
     read both golden statuses in that package's testdata (every field, and only
     those every status has), fail without them, and refuse a field they don't
     know, so change both sides together.
-  - The program keeps the server it follows, the server's pinned key and the
-    machine's id (`server.json`); the app never sets `WATCHMYMEDIA_WORKER_SERVER`
+  - The program keeps the server it follows and the server's pinned key
+    (`server.json`), and the machine's id in `machine-id` beside it, which
+    outlives Leave and other servers: only Join as a new machine replaces it,
+    and the app never removes it. The app never sets `WATCHMYMEDIA_WORKER_SERVER`
     or `WATCHMYMEDIA_WORKER_KEY_FILE`, and tells it a server with
     `POST /api/control/server` unless its status names that server's id. Servers
     are the same by id, never by address.
@@ -92,8 +94,10 @@ This is a separate, pure-Go module. The server remains in `server/`.
     match the list's entry, and its Authenticode signature is the publisher's
     by the identity `signing-identity.json` names (`release.Authenticode`,
     WinVerifyTrust, in Go: `signing-lib.ps1` needs PowerShell 7). Signed in,
-    the tray installs it, with Windows asking for an administrator. The
-    service can't: it writes a Windows event, and the scheduled task
+    the tray installs it, with Windows asking for an administrator, and looks
+    again each hour while the list doesn't have it. A tray that watches the
+    service only says whether it's out. The service can't ask for an
+    administrator: it writes a Windows event, and the scheduled task
     `\WatchMyMedia\Worker update`, which runs as SYSTEM on that event and every
     15 minutes (`-service worker-update`), installs the version the program's
     `update.json` names, at most once an hour, from a folder only SYSTEM and
@@ -106,12 +110,19 @@ This is a separate, pure-Go module. The server remains in `server/`.
     is hosted by the tray app (`-service worker-run`) and seals its key with
     DPAPI for the machine (`worker.Sealed`) in `%ProgramData%\WatchMyMedia
     Worker\Key`, which SYSTEM, Administrators and its account alone may open.
-    The PC's users may only list the folder; the program must give them read on
-    `control.json` (status, settings, a new test) and keep `control-admin.json`
-    to Administrators. What needs that file goes through an elevated
-    `-service worker-control`. Switching stops one mode before starting the
-    other (a server takes one worker a PC) and carries the key, `server.json`
-    and Keep awake across. The copy left behind goes once the other side proves
+    The PC's users may only list the folder. On Windows the program always
+    writes two control files: `control.json`, whose token only reads the
+    status, changes settings and tests again (anything else is 403), which the
+    PC's users may read, and `control-admin.json`, with the token for
+    everything, which only Administrators, SYSTEM and its own account read.
+    A controller that runs the program reads `control-admin.json`
+    (`ReadAdminControl`), in the person's folder too; a tray that watches the
+    service reads `control.json`, and what needs more goes through an
+    elevated `-service worker-control`. The stand-in program in the tests
+    writes both, so a change sent with the wrong token fails there. Switching stops one mode before starting the
+    other (a server takes one worker a PC) and carries the key, `server.json`,
+    `machine-id` and Keep awake across; in the service's folder they take its
+    permissions, as the key's folder has. The copy left behind goes once the other side proves
     the key: the Credential Manager's when the service joins; the service's key,
     handed back, waits in the app's key file until the app's program joins.
   - Setup and Settings are dialogs from templates built in memory

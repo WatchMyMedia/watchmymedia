@@ -76,7 +76,8 @@ func installWorker(o Options) error {
 }
 
 // workerFolder makes the service's folder with its permissions, and puts
-// the key, sealed, the server and Keep awake in it.
+// the key, sealed, the server, the machine's id and Keep awake in it. The
+// files there take the folder's permissions, as the key's folder has.
 func workerFolder(dir string, prep WorkerPrep) error {
 	sid, err := lookupAccount(WorkerAccount)
 	if err != nil {
@@ -110,6 +111,11 @@ func workerFolder(dir string, prep WorkerPrep) error {
 			return &stepError{"WriteFile", errors.New("the server to follow isn't JSON")}
 		}
 		if err = os.WriteFile(filepath.Join(dir, worker.FollowedFile), prep.Server, 0o600); err != nil {
+			return &stepError{"WriteFile", err}
+		}
+	}
+	if prep.MachineID != "" {
+		if err = os.WriteFile(filepath.Join(dir, worker.MachineIDFile), []byte(prep.MachineID), 0o600); err != nil {
 			return &stepError{"WriteFile", err}
 		}
 	}
@@ -148,7 +154,7 @@ func removeWorker(o Options) error {
 	}
 	if o.To != "" {
 		awake := WorkerKeepAwake()
-		prep := WorkerPrep{Key: key, KeepAwake: &awake}
+		prep := WorkerPrep{Key: key, KeepAwake: &awake, MachineID: worker.MachineID(dir)}
 		if b, err := os.ReadFile(filepath.Join(dir, worker.FollowedFile)); err == nil && json.Valid(b) {
 			prep.Server = b
 		}

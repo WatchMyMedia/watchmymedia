@@ -36,8 +36,9 @@ type Control struct {
 // ReadControl reads a working folder's control.json.
 func ReadControl(dir string) (Control, error) { return readControl(dir, ControlFile) }
 
-// ReadAdminControl reads the service's control-admin.json, as an
-// administrator, or its control.json from a program that writes only one.
+// ReadAdminControl reads control-admin.json, which on Windows holds the
+// token for every change and which only Administrators and the program's
+// own account read, or control.json from a program that writes only one.
 func ReadAdminControl(dir string) (Control, error) {
 	c, err := readControl(dir, AdminFile)
 	if errors.Is(err, os.ErrNotExist) {
@@ -161,7 +162,7 @@ const (
 	DoLeave    = "leave"     // the server forgets this PC; it looks for one again
 	DoRetest   = "retest"    // test what it converts with again
 	// DoJoinNew asks again as a new machine, with a new key and machine id:
-	// ask-again with {"fresh": true}.
+	// ask-again with {"newMachine": true}.
 	DoJoinNew = "join-new"
 )
 
@@ -180,7 +181,7 @@ func (c *Client) Do(ctx context.Context, do string, choice Choice) (Status, erro
 		body = choice
 	case DoJoinNew:
 		route, body = DoAskAgain, struct {
-			Fresh bool `json:"fresh"`
+			NewMachine bool `json:"newMachine"`
 		}{true}
 	}
 	var out Status

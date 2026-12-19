@@ -154,7 +154,7 @@ func (u Setup) screen(p Page, v View, d Details) Screen {
 		version := s.Update.Version
 		sc.Heading = "This PC needs WatchMyMedia " + version
 		if u.Install.Missing == version {
-			sc.Body = server + " runs WatchMyMedia " + version + ", which isn't out for Windows yet. This PC updates to it once it is, then asks to join."
+			sc.Body = server + " is on " + version + ", which isn't out for Windows yet. This PC waits and updates by itself when it is."
 		} else {
 			sc.Body = server + " runs WatchMyMedia " + version + ", and this PC " + d.AppVersion + ". Install WatchMyMedia " + version + " on this PC, then try again."
 		}

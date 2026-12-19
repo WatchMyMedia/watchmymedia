@@ -227,7 +227,7 @@ func Describe(v View, in Install) (string, string) {
 		return "Five machines are already waiting at " + server, "This PC asks again by itself"
 	case s.Error == ErrVersion && s.Update != nil:
 		if in.Missing == s.Update.Version {
-			return "Needs WatchMyMedia " + s.Update.Version, "Not out for Windows yet"
+			return "Needs WatchMyMedia " + s.Update.Version, "Waits until it's out for Windows"
 		}
 		return "Needs WatchMyMedia " + s.Update.Version, "Install it to help " + server
 	}

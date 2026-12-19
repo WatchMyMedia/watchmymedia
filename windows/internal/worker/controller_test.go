@@ -79,9 +79,21 @@ func TestHelperWorker(t *testing.T) {
 	if err != nil {
 		os.Exit(4)
 	}
-	token := "token-" + strconv.Itoa(os.Getpid())
+	// As on Windows: control.json's token reads the status, changes the
+	// settings and retests; control-admin.json's does everything.
+	token, limited := "token-"+strconv.Itoa(os.Getpid()), "limited-"+strconv.Itoa(os.Getpid())
 	go http.Serve(l, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer "+token {
+		switch r.Header.Get("Authorization") {
+		case "Bearer " + token:
+		case "Bearer " + limited:
+			switch r.URL.Path {
+			case "/api/control/status", "/api/control/settings", "/api/control/retest":
+			default:
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"error":"forbidden"}`))
+				return
+			}
+		default:
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
@@ -150,12 +162,12 @@ func TestHelperWorker(t *testing.T) {
 			answer(w)
 		case "/api/control/ask-again":
 			var fresh struct {
-				Fresh bool `json:"fresh"`
+				NewMachine bool `json:"newMachine"`
 			}
 			_ = json.NewDecoder(r.Body).Decode(&fresh)
 			set(func() {
 				// Asked afresh, it makes a new key.
-				if s.Error == ErrServerChanged || fresh.Fresh {
+				if s.Error == ErrServerChanged || fresh.NewMachine {
 					_ = os.WriteFile(filepath.Join(dir, KeyFileName), []byte("machine-key-2\n"), 0o600)
 				}
 				s.State, s.Code, s.Error = StateWaiting, "K2", ""
@@ -171,9 +183,11 @@ func TestHelperWorker(t *testing.T) {
 			set(func() { s.State, s.Error = StateRemoved, r.URL.Query().Get("error") })
 		}
 	}))
-	ctl, _ := json.Marshal(Control{Address: l.Addr().String(), Token: token})
-	_ = os.WriteFile(filepath.Join(dir, ControlFile+".tmp"), ctl, 0o600)
-	_ = os.Rename(filepath.Join(dir, ControlFile+".tmp"), filepath.Join(dir, ControlFile))
+	for _, f := range []struct{ name, token string }{{AdminFile, token}, {ControlFile, limited}} {
+		ctl, _ := json.Marshal(Control{Address: l.Addr().String(), Token: f.token})
+		_ = os.WriteFile(filepath.Join(dir, f.name+".tmp"), ctl, 0o600)
+		_ = os.Rename(filepath.Join(dir, f.name+".tmp"), filepath.Join(dir, f.name))
+	}
 	_, _ = io.Copy(io.Discard, os.Stdin)
 	os.Exit(0)
 }
@@ -412,6 +426,9 @@ func TestLeavingAServerThatCantBeToldSaysSo(t *testing.T) {
 			c := run(t, cfg)
 			c.Start()
 			waitView(t, c, changed, "joined", func(v View) bool { return v.Have && v.Status.State == StateJoined })
+			if err := os.WriteFile(filepath.Join(cfg.Dir, MachineIDFile), []byte("machine-1\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
 			offline, err := c.Leave(context.Background())
 			if err != nil || !offline {
 				t.Fatal(offline, err)
@@ -424,6 +441,10 @@ func TestLeavingAServerThatCantBeToldSaysSo(t *testing.T) {
 			waitView(t, c, changed, "finding", func(v View) bool { return v.Have && v.Status.State == StateFinding })
 			if _, err := os.Stat(filepath.Join(cfg.Dir, FollowedFile)); !os.IsNotExist(err) {
 				t.Errorf("kept the server: %v", err)
+			}
+			// The machine stays the same machine.
+			if id := MachineID(cfg.Dir); id != "machine-1\n" {
+				t.Errorf("the machine's id: %q", id)
 			}
 			if env := helperEnv(t, cfg.Dir); mode == "deaf" && env["WATCHMYMEDIA_WORKER_KEY"] != "" {
 				t.Errorf("started again with the key: %v", env)
@@ -623,7 +644,7 @@ func TestWatchingTheServiceReadsItsControlFile(t *testing.T) {
 // call sends one of the helper's own routes.
 func call(t *testing.T, dir, path string) {
 	t.Helper()
-	ctl, err := ReadControl(dir)
+	ctl, err := ReadAdminControl(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

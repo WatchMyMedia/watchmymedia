@@ -28,15 +28,33 @@ func TestWindowsReadsWhoSignedAProgram(t *testing.T) {
 	if s.Signer == nil || s.Root == nil || s.Signer.Subject.CommonName == "" || !s.Timestamped || Thumbprint(s.Root) == Thumbprint(s.Signer) {
 		t.Errorf("%s: %+v", signed, s)
 	}
+	// Signed by another publisher, Microsoft or Git's: not WatchMyMedia's.
 	if err := Authenticode(signed); err == nil || !strings.Contains(err.Error(), "isn't WatchMyMedia's") {
 		t.Errorf("took %s as WatchMyMedia's: %v", s.Signer.Subject, err)
 	}
-	unsigned := filepath.Join(t.TempDir(), "unsigned.exe")
+	cut := filepath.Join(t.TempDir(), "cut.exe")
 	b, _ := os.ReadFile(signed)
-	if err := os.WriteFile(unsigned, b[:len(b)/2], 0o600); err != nil {
+	if err := os.WriteFile(cut, b[:len(b)/2], 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Verify(unsigned); err == nil {
+	if _, err := Verify(cut); err == nil {
 		t.Error("a cut program's signature was valid")
+	}
+	if Authenticode(cut) == nil {
+		t.Error("took a cut program")
+	}
+}
+
+// A program with no signature at all, as this test is, is refused.
+func TestAnUnsignedProgramIsntWatchMyMedias(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Verify(self); err == nil {
+		t.Error("an unsigned program had a valid signature")
+	}
+	if err := Authenticode(self); err == nil {
+		t.Error("took an unsigned program as WatchMyMedia's")
 	}
 }

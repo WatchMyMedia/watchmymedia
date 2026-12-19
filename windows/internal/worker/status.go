@@ -82,6 +82,9 @@ type Status struct {
 	// DuplicateFrom: refused as a duplicate, the address the server also
 	// sees this PC's key at.
 	DuplicateFrom string `json:"duplicateFrom,omitempty"`
+	// KeepAwake is there only when the program keeps the machine awake
+	// itself, as the Mac's does. On Windows the app does, so it's unused.
+	KeepAwake *bool `json:"keepAwake,omitempty"`
 }
 
 // Update is the version the server runs when this PC needs it.

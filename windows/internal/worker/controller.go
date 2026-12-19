@@ -348,6 +348,20 @@ const KeyFileName = "key"
 // working folder: {id, name, address}.
 const FollowedFile = "server.json"
 
+// MachineIDFile is the machine's id, which the program keeps beside it. It
+// outlives Leave and other servers; only joining as a new machine makes
+// another, so the app never removes it, and carries it in switches.
+const MachineIDFile = "machine-id"
+
+// MachineID is the machine's id in dir, as the program wrote it, or "".
+func MachineID(dir string) string {
+	b, err := os.ReadFile(filepath.Join(dir, MachineIDFile))
+	if err != nil || len(b) > 1024 {
+		return ""
+	}
+	return string(b)
+}
+
 // adoptKey moves the key the program wrote into the key store once an admin
 // has approved it, and deletes the file, so the key lives only there.
 func (c *Controller) adoptKey() error {
@@ -378,7 +392,13 @@ func (c *Controller) poll(ctx context.Context) {
 		if waitFile(ctx, c.cfg.Dir, ControlFile) != nil {
 			return
 		}
-		ctl, err := ReadControl(c.cfg.Dir)
+		// The program it runs is this account's, which may read the token
+		// for everything; one it only watches gives it the status's.
+		read := ReadAdminControl
+		if c.Watching() {
+			read = ReadControl
+		}
+		ctl, err := read(c.cfg.Dir)
 		var client *Client
 		if err == nil {
 			client, err = NewClient(ctl)
@@ -447,17 +467,12 @@ func (c *Controller) setPhase(p Phase, err string) {
 
 func (c *Controller) setStatus(s Status) {
 	c.mu.Lock()
-	changed := !c.view.Have || c.view.Phase != PhaseRunning || !reflect.DeepEqual(c.view.Status, s)
-	c.view.Phase, c.view.Status, c.view.Have, c.view.Error = PhaseRunning, s, true, ""
-	switch s.State {
-	case StateTesting, StateJoined, StatePaused, StateNeedsUpdate:
-		c.view.Reached = time.Now()
-	}
 	chosen := c.chosen
 	c.mu.Unlock()
 	if chosen == "" {
 		chosen = FollowedID(c.cfg.Dir)
 	}
+	// The key is where the status says before anyone sees the status.
 	switch {
 	case s.Proves(chosen):
 		_ = c.adoptKey()
@@ -466,6 +481,14 @@ func (c *Controller) setStatus(s Status) {
 		// another. Another reason to be removed is no revoking.
 		_ = c.forgetKey()
 	}
+	c.mu.Lock()
+	changed := !c.view.Have || c.view.Phase != PhaseRunning || !reflect.DeepEqual(c.view.Status, s)
+	c.view.Phase, c.view.Status, c.view.Have, c.view.Error = PhaseRunning, s, true, ""
+	switch s.State {
+	case StateTesting, StateJoined, StatePaused, StateNeedsUpdate:
+		c.view.Reached = time.Now()
+	}
+	c.mu.Unlock()
 	// The program it runs asks again by itself once the server may take
 	// it; a tray that only watches leaves that to the service.
 	if s.Error == ErrBusy && !c.Watching() {
