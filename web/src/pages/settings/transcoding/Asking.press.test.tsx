@@ -244,6 +244,23 @@ describe('approving away from home', () => {
   })
 })
 
+describe('a page left open while many machines ask and stop', () => {
+  it('keeps the newest five lines, and says how many more stopped asking in one', async () => {
+    const s = server([])
+    const d = await draw(<Asking />)
+    for (let i = 0; i < 17; i++) {
+      s.state.requests = [request({ id: `x${i}`, name: `box-${i}`, askedAt: new Date(Date.now() - (60 - i) * 1000).toISOString() })]
+      await changed(d)
+      s.state.requests = []
+      await changed(d)
+    }
+    expect((d.words().match(/stopped asking/g) ?? []).length).toBe(6)
+    expect(d.words()).toContain('12 more machines stopped asking.')
+    for (const n of [12, 13, 14, 15, 16]) expect(d.words()).toContain(`box-${n} stopped asking`)
+    expect(d.words()).not.toContain('box-11 stopped asking')
+  })
+})
+
 describe('focus as a machine’s row goes', () => {
   it('a row that goes while focus is elsewhere leaves focus where it was, and nothing scrolls', async () => {
     const s = server([request(), request({ id: 'r2', name: 'garage-box' }), request({ id: 'r3', name: 'attic-box' })])

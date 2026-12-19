@@ -16,7 +16,7 @@ import { forgetTypedCode, tookFocus, useAskingSlots, useFocusGoing, useKeepBelow
 import { useAnswerRequest } from './useAnswerRequest'
 import { settingsHref } from '../../../lib/settingsRoutes'
 import {
-  ASKING_NOTE, askedAgo, askedFromWords, askingSlotWords, askingTitle, codeFieldWords, CONFIGURED_KEY, holdLine, holdsListed, HOLDS_NOTE, hubStatus, isApp, keyLine, PLACEMENT_CONFIGURED, PLACEMENTS, placementSaved,
+  ASKING_NOTE, askedAgo, askedFromWords, askingSlotWords, askingTitle, codeFieldWords, CONFIGURED_KEY, foldedWords, foldStopped, holdLine, holdsListed, HOLDS_NOTE, hubStatus, isApp, keyLine, PLACEMENT_CONFIGURED, PLACEMENTS, placementSaved,
   revokeWords, systemWords, nameLike, nameLikeWords, WORKERS_GUIDE, workerLine, workerPill, workerProblemWords, type AskingAnswer, type AskingSlot,
 } from '../../../lib/workers'
 
@@ -348,12 +348,24 @@ export function AskingSection({ requests, workers, turnedAway }: { requests: rea
 export function AskingList({ slots, now, workers, onAnswered }: { slots: readonly AskingSlot[]; now: number; workers?: readonly Worker[]; onAnswered: (id: string, a: AskingAnswer) => void }) {
   return (
     <Card>
-      {slots.map((x) => (x.state === 'asking'
-        ? <AskingRow key={x.request.id} request={x.request} now={now} workers={workers}
-          onApproved={(w) => onAnswered(x.request.id, { kind: 'approved', worker: w.name })}
-          onTurnedAway={() => onAnswered(x.request.id, { kind: 'turned-away' })} />
-        : <AskingLine key={x.request.id} slot={x} onLetAsk={() => onAnswered(x.request.id, { kind: 'let-ask' })} />))}
+      {foldStopped(slots).map((x) => (x.state === 'folded'
+        ? <FoldedLine key="folded" count={x.count} />
+        : x.state === 'asking'
+          ? <AskingRow key={x.request.id} request={x.request} now={now} workers={workers}
+            onApproved={(w) => onAnswered(x.request.id, { kind: 'approved', worker: w.name })}
+            onTurnedAway={() => onAnswered(x.request.id, { kind: 'turned-away' })} />
+          : <AskingLine key={x.request.id} slot={x} onLetAsk={() => onAnswered(x.request.id, { kind: 'let-ask' })} />))}
     </Card>
+  )
+}
+
+/** The older machines that stopped asking, as one line. */
+function FoldedLine({ count }: { count: number }) {
+  return (
+    <div className="flex items-start gap-3.5 px-4 py-3.5 sm:px-5">
+      <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-lg bg-surface-2 text-neutral-400"><Icon name="info" size={20} /></span>
+      <p className="min-w-0 flex-1 self-center text-sm text-neutral-400">{foldedWords(count)}</p>
+    </div>
   )
 }
 

@@ -7,7 +7,7 @@ import {
   codeFieldWords, dockerGpuOf, dockerLine, draftChanged, duplicateWords, joinsWithKey, encoderNameWords, fileRequest, freeKeyName, gpuFault, hubStatus, installWords, joinCode, joinedWords, joinPrintout, joinReadyWords,
   joinStep, keyLine, limitChoices, limitLine, machineActivityLine, machineKind, makeKeyRefusal, noWorkersYet, placeOf, readyWords, removedWords, removeMachineWords, requestGoneWords,
   nameLike, nameLikeWords, skeleton, notSeenSince, renameRefusal, requestRefusalWords, revokeWords, sameResults, seenIn, settingsNote, startDraft, stepsFor, systemWords, turnedAwayWords, typedCode, waitedWords, wrongCodeWords, waitingFor, waitingReasons, workerChecks,
-  versionWords, workerLede, workerLine, workerPagePoll, workerPill, workerProblemWords, keptJoin, takePlaysWords, playsForWords, askingSlots, askingSlotWords, holdFor, holdLine, holdsListed, untilWords,
+  versionWords, foldStopped, foldedWords, workerLede, workerLine, workerPagePoll, workerPill, workerProblemWords, keptJoin, takePlaysWords, playsForWords, askingSlots, askingSlotWords, holdFor, holdLine, holdsListed, untilWords,
 } from './workers'
 import { caps, COMMANDS, emptyHub, hub, key, macRequest, macWorker, noGpu, NOW, RELEASE, request, VERSION, worker } from './workersStandIns'
 
@@ -628,6 +628,17 @@ describe('machines that asked, each kept in its place', () => {
     // Turned away elsewhere, then lifted.
     expect(askingSlots([request()], [], {}, { turnedAway: [hold] }, ['r1'], at.getTime())[0].state).toBe('turned-away')
     expect(askingSlots([request()], [], {}, { turnedAway: [] }, ['r1'], at.getTime())[0].state).toBe('let-ask')
+  })
+
+  it('keeps the newest five lines of machines that stopped asking, and folds the older ones into one where they were', () => {
+    const gone = Array.from({ length: 8 }, (_, i) => ({ request: request({ id: `g${i}`, name: `box-${i}` }), state: 'gone' as const }))
+    const kept = { request: request({ id: 'a1' }), state: 'approved' as const, worker: 'nas-box', here: true }
+    const asking = { request: request({ id: 'q1' }), state: 'asking' as const }
+    const out = foldStopped([gone[0], kept, ...gone.slice(1), asking])
+    expect(out.map((x) => (x.state === 'folded' ? `folded ${x.count}` : x.request.id))).toEqual(['folded 3', 'a1', 'g3', 'g4', 'g5', 'g6', 'g7', 'q1'])
+    expect(foldStopped(gone.slice(0, 5))).toHaveLength(5)
+    expect(foldedWords(12)).toBe('12 more machines stopped asking.')
+    expect(foldedWords(1)).toBe('1 more machine stopped asking.')
   })
 
   it('finds a hold by its request’s id', () => {

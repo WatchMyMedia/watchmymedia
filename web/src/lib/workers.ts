@@ -879,6 +879,32 @@ export function askingSlots(
   })
 }
 
+/** A list's entry: a machine's row or line, or the older ones that stopped asking, folded into one. */
+export type AskingEntry = AskingSlot | { state: 'folded'; count: number }
+
+/**
+ * The machines that stopped asking, as a list keeps them: the newest
+ * `keep` lines, and the older ones folded into one where the first of them
+ * was, so a page left open while many lapse stays short. Lines for what
+ * someone did (approved, turned away, let ask again) all stay.
+ */
+export function foldStopped(slots: readonly AskingSlot[], keep = 5): AskingEntry[] {
+  const gone = slots.filter((x) => x.state === 'gone')
+  const folded = new Set(gone.slice(0, Math.max(0, gone.length - keep)))
+  if (!folded.size) return [...slots]
+  const out: AskingEntry[] = []
+  for (const x of slots) {
+    if (!folded.has(x)) out.push(x)
+    else if (out.every((e) => e.state !== 'folded')) out.push({ state: 'folded', count: folded.size })
+  }
+  return out
+}
+
+/** The one line the older machines that stopped asking fold into. */
+export function foldedWords(count: number): string {
+  return `${count === 1 ? '1 more machine' : `${count} more machines`} stopped asking.`
+}
+
 /** What a line in a row's place says. Names are the machine's own, for the page to set apart. */
 export function askingSlotWords(slot: Exclude<AskingSlot, { state: 'asking' }>, now = new Date(), locale?: string): { tone: 'ok' | 'info'; title: string; body: string } {
   const r = slot.request
