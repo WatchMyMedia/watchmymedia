@@ -59,6 +59,10 @@ func installWorker(o Options) error {
 		undo()
 		return finish(o.Progress, prog, &failure{StageMake, "Windows didn't make the WatchMyMedia worker service.", err}, true)
 	}
+	// Without it the service still converts, until its server updates.
+	if err = addUpdateTask(o.Tray); err != nil {
+		updateLog(dir)("WatchMyMedia couldn't add the task that updates the worker: " + err.Error())
+	}
 	prog.Done, prog.Stage = append(prog.Done, StageMake), StageStart
 	WriteProgress(o.Progress, prog)
 	if o.Prep != "" {
@@ -133,6 +137,9 @@ func removeWorker(o Options) error {
 		_ = startService(WorkerName)
 		return finish(o.Progress, prog, &failure{StageStart, "Windows didn't remove the worker service.", err}, true)
 	}
+	if err = removeUpdateTask(dir); err != nil {
+		updateLog(dir)("WatchMyMedia couldn't remove the task that updates the worker: " + err.Error())
+	}
 	prog.Done, prog.Stage = append(prog.Done, StageStart), StageMake
 	WriteProgress(o.Progress, prog)
 	key, err := (worker.Sealed{Path: WorkerKeyFile(dir)}).Load()
@@ -191,9 +198,9 @@ func askWorker(o Options) (worker.Status, error) {
 		return worker.Status{}, err
 	}
 	switch o.Do {
-	case worker.DoServer, worker.DoAskAgain, worker.DoLeave:
+	case worker.DoServer, worker.DoAskAgain, worker.DoJoinNew, worker.DoLeave:
 	default:
-		return worker.Status{}, fmt.Errorf("-service worker-control -do takes server, ask-again or leave, not %q", o.Do)
+		return worker.Status{}, fmt.Errorf("-service worker-control -do takes server, ask-again, join-new or leave, not %q", o.Do)
 	}
 	keys := worker.Sealed{Path: WorkerKeyFile(dir)}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -222,7 +229,7 @@ func askWorker(o Options) (worker.Status, error) {
 	default:
 		return worker.Status{}, err
 	}
-	if o.Do == worker.DoLeave || o.Do == worker.DoAskAgain && before.Error == worker.ErrServerChanged {
+	if o.Do == worker.DoLeave || o.Do == worker.DoJoinNew || o.Do == worker.DoAskAgain && before.Error == worker.ErrServerChanged {
 		return st, keys.Delete()
 	}
 	return st, nil
@@ -349,6 +356,7 @@ func (h *workerHost) Execute(_ []string, requests <-chan svc.ChangeRequest, stat
 	status <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown | svc.AcceptPowerEvent}
 	var awake power.Request
 	defer awake.Release()
+	asked := ""
 	keepAwake := func() {
 		awake.Set(worker.KeepAwake(c.View(), power.OnPower(), WorkerKeepAwake()), "WatchMyMedia converts video for its server")
 	}
@@ -369,6 +377,7 @@ func (h *workerHost) Execute(_ []string, requests <-chan svc.ChangeRequest, stat
 			}
 		case <-changed:
 			keepAwake()
+			askForUpdate(c.View(), &asked)
 		}
 	}
 }

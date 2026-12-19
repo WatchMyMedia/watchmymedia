@@ -164,14 +164,24 @@ program has joined with it. Its icon's left click opens Settings: Take new plays
 at once, the server, the PC's name, when it starts, keeping the PC awake on mains
 power, Use as a server and Leave. It stays awake while it converts, on battery too.
 The right click opens the menu: what it is doing, Pause or Resume, Open the server,
-Settings and Quit, which asks first while plays convert. When the server runs a
-newer version, a release build installs exactly that version without asking, betas
-included, once the update feed has it: it checks the installer's signature with
-the feed's key, as WinSparkle does, and never takes a newer one. Until the feed has
-it, setup says so. A server's menu has **Make this PC a worker…**; each way asks
+Settings and Quit, which asks first while plays convert. When the server runs
+another version, a release build installs exactly that version, betas included and
+older ones too, once `releases.json` on the download site has it. It checks the
+installer's size, SHA-256 and update signature against the list, as WinSparkle
+does, and its Authenticode signature against the publisher in
+`signing-identity.json`, and installs nothing that fails. Until the list has it,
+setup says so. A server's menu has **Make this PC a worker…**; each way asks
 first. Leave has the server forget the PC; when it can't be reached, the PC forgets
 its key anyway and setup says to remove it on the server's page. Uninstalling has
 the server forget the PC, when it can reach it.
+
+When the server turns the PC away, setup says when it may ask again and never asks
+by itself; when five machines are already waiting, it asks again by itself when the
+server says it may; and through a proxy it asks for the server's own address. Each
+offers another server. Once joined, the menu's first line and the top of Settings
+say when the server removed the PC (Ask again), no longer knows its key (Ask
+again, kept until then), or sees its approval on another machine as well (Join as
+a new machine, with a new key and machine id).
 
 **Before anyone signs in** runs the worker as the Windows service
 `WatchMyMediaWorker`, under `NT SERVICE\WatchMyMediaWorker`, with its folder in
@@ -185,11 +195,20 @@ and to change its Keep awake, which is the PC's. The old mode stops before the n
 one starts, as a server takes one worker a PC, and the key, the server and Keep
 awake go across.
 
+The service can't ask for an administrator to update, so `worker-install` also
+registers the scheduled task `\WatchMyMedia\Worker update`, which runs
+`-service worker-update` as SYSTEM when the service writes that it needs a
+version (a Windows event from `WatchMyMedia worker`) and every 15 minutes. It
+installs the version the program's `update.json` names, with the checks above, at
+most once an hour, downloading into `%ProgramData%\WatchMyMedia Worker Update`,
+which only SYSTEM and Administrators may write, and logs to `Logs\update.log` in
+the service's folder. `worker-remove` and uninstalling delete it.
+
 ```powershell
 .\WatchMyMedia.exe -no-browser -service worker-install -prep prep.json -progress progress.json
 .\WatchMyMedia.exe -no-browser -service worker-remove -to <folder> -progress progress.json
 .\WatchMyMedia.exe -no-browser -service worker-control -do server -server-address http://192.0.2.10:27587 -progress progress.json
-.\WatchMyMedia.exe -no-browser -service worker-control -do ask-again|leave -progress progress.json
+.\WatchMyMedia.exe -no-browser -service worker-control -do ask-again|join-new|leave -progress progress.json
 .\WatchMyMedia.exe -no-browser -service worker-keep-awake -do on|off -progress progress.json
 .\WatchMyMedia.exe -no-browser -service worker-install|worker-start|worker-stop|worker-remove [-remove-data]
 ```
@@ -199,8 +218,10 @@ does.
 
 Still to check on a real Windows 11 PC: setup, Settings and the menus as Windows
 draws them, at other DPIs and in dark mode; the UAC prompt for the service; finding
-servers on a real network; the graphics card from the service, in session 0; and an
-update between two signed releases while converting.
+servers on a real network; the graphics card from the service, in session 0; an
+update between two signed releases while converting; and the update task: its
+event trigger firing, the installer it starts as SYSTEM stopping the service and
+the trays, and WinVerifyTrust finding the timestamp on a real signed release.
 
 ## Collect hardware test evidence
 
@@ -288,6 +309,12 @@ It loads the DLL by its full installed path with dependency lookup restricted to
 that directory and System32. The integration is inactive unless a release build
 sets both `WINDOWS_UPDATE_FEED_URL` (HTTPS) and `SPARKLE_PUBLIC_KEY` (base64 Ed25519
 public key). These are build inputs, not runtime environment overrides.
+
+A worker matches its server's version instead, which may be a beta or older, so
+it reads `releases.json` beside the feed for that version's installer and checks
+the same key, and the installer's Authenticode signature as well (A worker for
+another server, above). The feed's address and the key are compiled into
+`internal/release`, which both use.
 
 Configured releases use the tray's **Check for updates** action to open WinSparkle;
 automatic background checks are disabled. WinSparkle verifies the installer's

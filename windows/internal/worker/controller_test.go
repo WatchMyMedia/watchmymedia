@@ -149,14 +149,20 @@ func TestHelperWorker(t *testing.T) {
 			})
 			answer(w)
 		case "/api/control/ask-again":
+			var fresh struct {
+				Fresh bool `json:"fresh"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&fresh)
 			set(func() {
 				// Asked afresh, it makes a new key.
-				if s.Error == ErrServerChanged {
+				if s.Error == ErrServerChanged || fresh.Fresh {
 					_ = os.WriteFile(filepath.Join(dir, KeyFileName), []byte("machine-key-2\n"), 0o600)
 				}
 				s.State, s.Code, s.Error = StateWaiting, "K2", ""
 			})
 			answer(w)
+		case "/busy":
+			set(func() { s.State, s.Error, s.RetryAt = StateAsking, ErrBusy, time.Now().Add(500*time.Millisecond) })
 		case "/testing":
 			set(func() { s.State, s.Code = StateTesting, "" })
 		case "/approve":
@@ -456,6 +462,45 @@ func TestTheKeyIsForgottenOnlyWhenTheServerRevokedIt(t *testing.T) {
 	waitView(t, c, changed, "joined again", func(v View) bool { return v.Status.State == StateJoined })
 	if k, _ := cfg.Keys.Load(); k != "machine-key-2" {
 		t.Errorf("kept %q", k)
+	}
+}
+
+func TestAPCWhoseApprovalIsInUseElsewhereJoinsAsANewMachine(t *testing.T) {
+	changed := make(chan struct{}, 1)
+	cfg := joinedConfig(t, "worker", changed)
+	c := run(t, cfg)
+	c.Start()
+	waitView(t, c, changed, "joined", func(v View) bool { return v.Have && v.Status.State == StateJoined })
+	call(t, cfg.Dir, "/remove?error="+ErrDuplicate)
+	waitView(t, c, changed, "a duplicate", func(v View) bool { return v.Status.Error == ErrDuplicate })
+	if k, _ := cfg.Keys.Load(); k != "machine-key" {
+		t.Errorf("forgot the key before it was asked to: %q", k)
+	}
+	if err := c.JoinAsNew(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if k, _ := cfg.Keys.Load(); k != "" {
+		t.Errorf("kept the key another machine has: %q", k)
+	}
+	call(t, cfg.Dir, "/approve")
+	waitView(t, c, changed, "joined again", func(v View) bool { return v.Status.State == StateJoined })
+	if k, _ := cfg.Keys.Load(); k != "machine-key-2" {
+		t.Errorf("kept %q", k)
+	}
+}
+
+func TestABusyServerIsAskedAgainWhenItSaysItMayTakeThePC(t *testing.T) {
+	changed := make(chan struct{}, 1)
+	cfg := joinedConfig(t, "worker", changed)
+	c := run(t, cfg)
+	c.Start()
+	waitView(t, c, changed, "joined", func(v View) bool { return v.Have && v.Status.State == StateJoined })
+	call(t, cfg.Dir, "/busy")
+	waitView(t, c, changed, "busy", func(v View) bool { return v.Status.Error == ErrBusy })
+	// Its retryAt is a moment away; then it asks by itself.
+	v := waitView(t, c, changed, "asking again", func(v View) bool { return v.Status.State == StateWaiting })
+	if v.Status.Code != "K2" {
+		t.Errorf("%+v", v.Status)
 	}
 }
 

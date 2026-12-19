@@ -5,9 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,6 +16,7 @@ import (
 	"golang.org/x/sys/windows/registry"
 
 	"watchmymedia/windows/internal/power"
+	"watchmymedia/windows/internal/release"
 	"watchmymedia/windows/internal/service"
 	"watchmymedia/windows/internal/worker"
 )
@@ -227,6 +225,35 @@ func (w *workerUI) setInstall(in worker.Install) {
 // lookAgain has the next status look in the update feed again.
 func (w *workerUI) lookAgain() { w.mu.Lock(); w.tried = ""; w.mu.Unlock() }
 
+// askAgain asks the server to let this PC in again, with a new code; fresh
+// asks as a new machine, with a new key and machine id.
+func (w *workerUI) askAgain(fresh bool) {
+	w.lookAgain()
+	go w.do(func(ctx context.Context) error {
+		if fresh {
+			return w.c.JoinAsNew(ctx)
+		}
+		err := w.c.AskAgain(ctx)
+		if errors.Is(err, worker.ErrNotRunning) {
+			w.c.Restart()
+			return nil
+		}
+		return err
+	})
+}
+
+// fix does what a fault's button in Settings does. Asking again goes on in
+// setup, which shows the code to approve.
+func (w *workerUI) fix(a worker.Action) {
+	switch a {
+	case worker.ActAskAgain, worker.ActJoinNew:
+		w.askAgain(a == worker.ActJoinNew)
+		w.openSetup(0)
+	case worker.ActChoose:
+		w.openSetup(worker.StepServer)
+	}
+}
+
 // leftServer is the server last left without telling it, or nil.
 func (w *workerUI) leftServer() *worker.Server { w.mu.Lock(); defer w.mu.Unlock(); return w.left }
 
@@ -296,7 +323,7 @@ func (w *workerUI) keepAwake() {
 // version takes no plays. Not through WinSparkle, which installs only the
 // newest release. Setup says Updating only while the installer runs.
 func (w *workerUI) update(version string) {
-	if updateFeedURL == "" || updatePublicKey == "" {
+	if feed, _ := release.Feed(); feed == "" {
 		return // a development build: the person updates it
 	}
 	w.mu.Lock()
@@ -307,20 +334,24 @@ func (w *workerUI) update(version string) {
 	w.tried, w.triedAt = version, time.Now()
 	w.mu.Unlock()
 	go func() {
-		feed, err := fetch(updateFeedURL, 4<<20, 30*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+		defer cancel()
+		dir, err := os.MkdirTemp("", "WatchMyMedia-update-")
 		if err != nil {
-			return // the next change looks again
-		}
-		release, ok, err := worker.FindRelease(feed, version)
-		switch {
-		case err != nil:
 			return
-		case !ok:
+		}
+		defer os.RemoveAll(dir)
+		r, file, err := release.Default().Get(ctx, version, dir)
+		switch {
+		case errors.Is(err, release.ErrNotReleased):
 			w.setInstall(worker.Install{Missing: version})
+			return
+		case err != nil:
+			w.logLine("WatchMyMedia couldn't update to " + version + ": " + err.Error())
 			return
 		}
 		w.setInstall(worker.Install{Running: version})
-		err = installRelease(release)
+		err = runInstaller(file, r.Arguments)
 		// Back here, the installer didn't stop this app: it didn't run, or
 		// failed.
 		w.setInstall(worker.Install{})
@@ -330,34 +361,9 @@ func (w *workerUI) update(version string) {
 	}()
 }
 
-// installRelease downloads the installer, checks its signature against the
-// update feed's key, and runs it silently, starting the app again after.
-func installRelease(r worker.Release) error {
-	u, err := url.Parse(r.URL)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
-		return errors.New("the update feed's installer isn't on HTTPS")
-	}
-	limit := int64(1 << 30)
-	if r.Length > 0 {
-		limit = r.Length
-	}
-	b, err := fetch(r.URL, limit, 30*time.Minute)
-	if err != nil {
-		return err
-	}
-	if err = r.Check(b, updatePublicKey); err != nil {
-		return err
-	}
-	dir, err := os.MkdirTemp("", "WatchMyMedia-update-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(dir)
-	file := filepath.Join(dir, "WatchMyMedia-setup.exe")
-	if err = os.WriteFile(file, b, 0o600); err != nil {
-		return err
-	}
-	args := r.Arguments
+// runInstaller runs a checked installer silently as an administrator, and
+// has it start the app again after.
+func runInstaller(file, args string) error {
 	if !strings.Contains(strings.ToUpper(args), "/START") {
 		args += " /START"
 	}
@@ -379,29 +385,6 @@ func (w *workerUI) logLine(line string) {
 	}
 	defer f.Close()
 	fmt.Fprintf(f, "%s %s\n", time.Now().Format(time.RFC3339), line)
-}
-
-// fetch reads url, refusing more than limit bytes.
-func fetch(url string, limit int64, timeout time.Duration) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	r, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	res, err := http.DefaultClient.Do(r)
-	if err != nil {
-		return nil, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return nil, errors.New(res.Status)
-	}
-	b, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
-	if err == nil && int64(len(b)) > limit {
-		err = errors.New("the download is larger than it should be")
-	}
-	return b, err
 }
 
 // openMain is the icon's left click: Settings, or setup until it's done.

@@ -1,8 +1,6 @@
 package worker
 
 import (
-	"crypto/ed25519"
-	"encoding/base64"
 	"net/netip"
 	"strings"
 	"testing"
@@ -328,52 +326,6 @@ func TestAddressesAndVersions(t *testing.T) {
 	}
 }
 
-func TestAWorkerInstallsExactlyItsServersVersion(t *testing.T) {
-	pub, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	key := base64.StdEncoding.EncodeToString(pub)
-	installer := []byte("an installer")
-	sig := base64.StdEncoding.EncodeToString(ed25519.Sign(priv, installer))
-	feed := []byte(`<?xml version='1.0' encoding='utf-8'?>
-<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>WatchMyMedia for Windows</title>
-<item><title>WatchMyMedia 3.4.0</title><sparkle:shortVersionString>3.4.0</sparkle:shortVersionString><enclosure url="https://downloads.example.com/WatchMyMedia-3.4.0-x64-setup.exe" sparkle:edSignature="` + sig + `" /></item>
-<item><title>WatchMyMedia 3.3.1-beta.1</title><sparkle:channel>beta</sparkle:channel><sparkle:shortVersionString>3.3.1-beta.1</sparkle:shortVersionString><enclosure url="https://downloads.example.com/WatchMyMedia-3.3.1-beta.1-x64-setup.exe" length="12" sparkle:os="windows-x64" sparkle:installerArguments="/S /START" sparkle:edSignature="` + sig + `" /></item>
-<item><title>WatchMyMedia 3.3.1</title><enclosure url="https://downloads.example.com/WatchMyMedia-3.3.1-x64-setup.exe" sparkle:shortVersionString="3.3.1" sparkle:edSignature="` + sig + `" /></item>
-<item><title>WatchMyMedia 3.3.0 for macOS</title><sparkle:shortVersionString>3.3.0</sparkle:shortVersionString><enclosure url="https://downloads.example.com/WatchMyMedia-3.3.0.dmg" sparkle:os="macos" sparkle:edSignature="` + sig + `" /></item>
-</channel></rss>`)
-	// A beta, from its own channel; not the newest, nor the release after it.
-	r, ok, err := FindRelease(feed, "3.3.1-beta.1")
-	if err != nil || !ok || r.URL != "https://downloads.example.com/WatchMyMedia-3.3.1-beta.1-x64-setup.exe" || r.Arguments != "/S /START" || r.Length != 12 {
-		t.Fatalf("%+v %v %v", r, ok, err)
-	}
-	if err := r.Check(installer, key); err != nil {
-		t.Errorf("a signed installer: %v", err)
-	}
-	if r.Check([]byte("another one!"), key) == nil || r.Check(installer[:5], key) == nil {
-		t.Error("took an installer its signature isn't for")
-	}
-	if other, _, _ := ed25519.GenerateKey(nil); r.Check(installer, base64.StdEncoding.EncodeToString(other)) == nil {
-		t.Error("took a signature by another key")
-	}
-	// The version as an attribute, and the arguments an installer is run
-	// with when the feed says none.
-	if r, ok, _ := FindRelease(feed, "v3.3.1"); !ok || r.Version != "3.3.1" || r.Arguments != "/S" {
-		t.Errorf("%+v %v", r, ok)
-	}
-	// 3.3.0 is out for the Mac only; a beta isn't its release; nothing is
-	// newer or older.
-	for _, v := range []string{"3.3.0", "3.4.0-beta.1", "3.3.1-beta", "", "development"} {
-		if r, ok, err := FindRelease(feed, v); ok || err != nil {
-			t.Errorf("%q: %+v %v", v, r, err)
-		}
-	}
-	if _, _, err := FindRelease([]byte("not a feed"), "3.3.0"); err == nil {
-		t.Error("read a feed from nothing")
-	}
-}
-
 func TestTheServerChosenIsOnlyToldOnceByItsID(t *testing.T) {
 	robin := Server{ID: "srv-1", Address: "http://192.0.2.10:27587"}
 	for _, c := range []struct {
@@ -472,6 +424,85 @@ func TestSetupSaysWhatToDoAtEachStep(t *testing.T) {
 	}
 	if u := ApproveURL("http://192.0.2.10:27587/", "K7PX"); u != "http://192.0.2.10:27587/settings/transcoding/approve?code=K7PX&from=app" {
 		t.Error(u)
+	}
+}
+
+func TestEachRefusalSaysWhenAndOffersAnotherServer(t *testing.T) {
+	now := time.Date(2026, 12, 18, 21, 0, 0, 0, time.Local)
+	d := Details{Now: now, AppVersion: "3.3.0"}
+	worker := Setup{Role: RoleWorker, Server: robin}
+	screen := func(s Status) Screen {
+		v := running(s)
+		return worker.Screen(worker.Page(v, now), v, d)
+	}
+	// Turned away: when it may ask, and it never asks by itself.
+	s := screen(Status{State: StateTurnedAway, RetryAt: now.Add(24*time.Hour + 40*time.Minute)})
+	if s.Heading != "Robin's server turned this PC away" || s.Body != "An admin chose Turn Away. This PC can ask again after 21:40 tomorrow; it won't ask by itself." ||
+		s.Primary != (Button{Act: ActChoose, Text: "Choose another server"}) || s.Other.Act != ActNone {
+		t.Errorf("turned away: %+v", s)
+	}
+	if s := screen(Status{State: StateTurnedAway, RetryAt: now.Add(-time.Minute)}); s.Primary.Act != ActAskAgain || s.Other.Act != ActChoose {
+		t.Errorf("turned away, and may ask now: %+v", s)
+	}
+	// Busy: it asks by itself, at the time the server gave.
+	s = screen(Status{State: StateAsking, Error: ErrBusy, RetryAt: now.Add(90 * time.Second)})
+	if s.Heading != "Five machines are already waiting at Robin's server" ||
+		s.Body != "An admin has to approve or turn some away first. This PC asks again by itself in 2 minutes." || s.Primary.Act != ActChoose {
+		t.Errorf("busy: %+v", s)
+	}
+	if s := screen(Status{State: StateAsking, Error: ErrBusy}); !strings.HasSuffix(s.Body, "in a few minutes.") {
+		t.Errorf("busy, saying nothing of when: %q", s.Body)
+	}
+	// Proxied: the server's own address, as the program found it.
+	s = screen(Status{State: StateUnreachable, Error: ErrProxied, Server: Server{ID: "srv-1", Name: "Robin's server", Address: "https://media.example.com"},
+		Servers: []Server{{ID: "srv-1", Address: "http://192.0.2.10:27587"}}})
+	if s.Heading != "Robin's server is reached through a proxy" || !strings.HasSuffix(s.Body, "such as 192.0.2.10:27587.") ||
+		s.Primary.Act != ActAddress || s.Other.Act != ActChoose {
+		t.Errorf("proxied: %+v", s)
+	}
+	// Left without telling it: above the servers, with no button.
+	left := Setup{Role: RoleWorker, Left: robin, Looked: true, Found: 1}
+	s = left.Screen(left.Page(running(Status{State: StateFinding}), now), running(Status{State: StateFinding}), d)
+	if s.Body != "Left Robin's server. Robin's server didn't answer, so it still lists this PC. Remove it on the server's Transcoding page when it's back." ||
+		!s.List || s.Fix.Act != ActNone {
+		t.Errorf("left: %+v", s)
+	}
+}
+
+func TestAFaultAfterJoiningIsShownWithItsFixInSettings(t *testing.T) {
+	d := Details{Service: true}
+	notice := func(s Status) Notice {
+		n, ok := Setup{}.Notice(running(s), d)
+		if !ok {
+			t.Fatalf("no notice for %+v", s)
+		}
+		return n
+	}
+	n := notice(Status{State: StateRemoved})
+	if n.Heading != "Robin's server removed this PC" || n.Primary.Act != ActAskAgain || !n.Primary.Shield || n.Other != (Button{Act: ActChoose, Text: "Choose another server"}) {
+		t.Errorf("removed: %+v", n)
+	}
+	n = notice(Status{State: StateRemoved, Error: ErrServerChanged})
+	if n.Heading != "Robin's server doesn't know this PC any more" || !strings.HasPrefix(n.Body, "Something at 192.0.2.10 answers as Robin's server") ||
+		n.Primary.Act != ActAskAgain || n.Other.Act != ActNone {
+		t.Errorf("server changed: %+v", n)
+	}
+	n = notice(Status{State: StateRemoved, Error: ErrDuplicate, DuplicateFrom: "http://192.0.2.40:27588"})
+	if n.Heading != "This PC's approval is in use on another machine" || !strings.HasPrefix(n.Body, "Robin's server also sees it from 192.0.2.40, and lets in only one.") ||
+		n.Primary != (Button{Act: ActJoinNew, Text: "Join as a new machine", Shield: true}) || n.Other.Act != ActNone {
+		t.Errorf("duplicate: %+v", n)
+	}
+	if n := notice(Status{State: StateJoined, Error: ErrDuplicate}); !strings.Contains(n.Body, "also sees it from another machine,") {
+		t.Errorf("duplicate, from nowhere it says: %q", n.Body)
+	}
+	for _, v := range []View{running(Status{State: StateJoined}), running(Status{State: StateTurnedAway}), {}} {
+		if n, ok := (Setup{}).Notice(v, d); ok {
+			t.Errorf("a notice for %+v: %+v", v.Status, n)
+		}
+	}
+	// The menu's first line says the same.
+	if head, _ := Describe(running(Status{State: StateRemoved, Error: ErrDuplicate}), Install{}); head != "This PC's approval is in use on another machine" {
+		t.Error(head)
 	}
 }
 

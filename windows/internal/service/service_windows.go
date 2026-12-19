@@ -65,8 +65,10 @@ func Run(action string, o Options) error {
 		return workerControl(o)
 	case "worker-keep-awake":
 		return workerKeepAwake(o)
+	case "worker-update":
+		return updateWorker()
 	}
-	return fmt.Errorf("unknown -service action %q (install, start, stop, status, grant, remove, prep, switch, switch-back, cleanup, other-port, or worker-install, worker-remove, worker-start, worker-stop, worker-control, worker-keep-awake)", action)
+	return fmt.Errorf("unknown -service action %q (install, start, stop, status, grant, remove, prep, switch, switch-back, cleanup, other-port, or worker-install, worker-remove, worker-start, worker-stop, worker-control, worker-keep-awake, worker-update)", action)
 }
 
 func install(o Options) error {

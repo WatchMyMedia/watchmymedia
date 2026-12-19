@@ -50,7 +50,7 @@ type Options struct {
 	Progress    string   // where switch and switch-back report their stages
 	RemoveData  bool     // remove also deletes the service's data folder
 	// Do is what worker-control asks the worker service's program for
-	// (server, ask-again, leave), with Choice for server; worker-keep-awake
+	// (server, ask-again, join-new, leave), with Choice for server; worker-keep-awake
 	// takes on or off.
 	Do     string
 	Choice worker.Choice

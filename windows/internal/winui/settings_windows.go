@@ -35,7 +35,18 @@ const (
 	idUseServer
 	idLeave
 	idVersion
+	idNoticeBody
+	idNoticePrimary
+	idNoticeOther
 )
+
+// noticeHeight is the room, in dialog units, a fault's words and buttons
+// take under the heading; the controls under it move down by as much.
+const noticeHeight = 50
+
+// belowNotice are the controls a notice moves down.
+var belowNotice = []uint16{idTake, idPlaysLabel, idPlays, idServerLabel, idServerName, idChange, idNameLabel, idName,
+	idStartsLabel, idStarts, idShield, idAwake, idAwakeShield, idLogs, idUseServer, idLeave, idVersion, idCancel}
 
 type settingsWindow struct {
 	*window
@@ -44,6 +55,10 @@ type settingsWindow struct {
 	// here isn't sent back, and a name being typed isn't replaced.
 	plays  int
 	starts worker.Starts
+	// notice is the fault shown at the top, if any; noticed, whether the
+	// controls under it have moved down for it.
+	notice  worker.Notice
+	noticed bool
 }
 
 // openSettings shows Settings, or brings it forward.
@@ -75,6 +90,11 @@ func settingsTemplate() []byte {
 	return template("WatchMyMedia worker", 280, 214, []control{
 		{id: idSetHead, class: classStatic, style: ssLeft | ssNoPrefix, x: left, y: 10, cx: width - left, cy: 14},
 		{id: idSetSub, class: classStatic, style: ssLeft | ssNoPrefix, x: left, y: 25, cx: width - left, cy: 10},
+		// A fault after joining: what it is and its fix, in place of the
+		// second line, shown by render.
+		{id: idNoticeBody, class: classStatic, style: ssLeft | ssNoPrefix, x: left, y: 26, cx: width - left, cy: 40},
+		{id: idNoticePrimary, class: classButton, style: wsTabStop | bsPushButton, x: left, y: 69, cx: 104, cy: 14},
+		{id: idNoticeOther, class: classButton, style: wsTabStop | bsPushButton, x: left + 108, y: 69, cx: 104, cy: 14},
 		{id: idTake, class: classButton, text: "Take new plays", style: wsTabStop | wsGroup | bsAutoCheck, x: left, y: 44, cx: width - left, cy: 12},
 		label(idPlaysLabel, 62, "Plays at once"),
 		{id: idPlays, class: classComboBox, style: wsTabStop | wsVScroll | cbsDropList, x: field, y: 62, cx: width - field, cy: 160},
@@ -121,8 +141,31 @@ func (s *settingsWindow) render() {
 	v := w.c.View()
 	st := v.Status
 	head, sub := worker.Describe(v, w.installing())
+	n, noticed := worker.Setup{}.Notice(v, worker.Details{Service: w.opts.Service})
+	if noticed && w.installing().Running == "" {
+		head, sub = n.Heading, ""
+	} else {
+		n, noticed = worker.Notice{}, false
+	}
+	s.notice = n
 	s.setText(idSetHead, head)
 	s.setText(idSetSub, sub)
+	s.setText(idNoticeBody, n.Body)
+	for id, b := range map[uint16]worker.Button{idNoticePrimary: n.Primary, idNoticeOther: n.Other} {
+		s.setText(id, b.Text)
+		s.shield(id, b.Shield)
+		s.show(b.Act != worker.ActNone, id)
+	}
+	s.show(noticed, idNoticeBody)
+	s.show(!noticed, idSetSub)
+	if noticed != s.noticed {
+		s.noticed = noticed
+		dy := int16(noticeHeight)
+		if !noticed {
+			dy = -dy
+		}
+		s.shift(dy, belowNotice...)
+	}
 	have := v.Have && st.Joined()
 	s.check(idTake, have && !st.Paused && st.State != worker.StatePaused)
 	if st.MeasuredPlays != s.plays || s.send(idPlays, cbGetCurSel, 0, 0) != uintptr(worker.PlaysIndex(st.MaxPlays)) {
@@ -205,6 +248,10 @@ func (s *settingsWindow) command(_ *window, id, code uint16) bool {
 		go w.toServer(s.hwnd)
 	case id == idLeave:
 		go w.leave(s.hwnd)
+	case id == idNoticePrimary:
+		w.fix(s.notice.Primary.Act)
+	case id == idNoticeOther:
+		w.fix(s.notice.Other.Act)
 	default:
 		return false
 	}

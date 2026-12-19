@@ -160,6 +160,9 @@ const (
 	DoServer   = "server"    // follow another server, leaving the old one
 	DoLeave    = "leave"     // the server forgets this PC; it looks for one again
 	DoRetest   = "retest"    // test what it converts with again
+	// DoJoinNew asks again as a new machine, with a new key and machine id:
+	// ask-again with {"fresh": true}.
+	DoJoinNew = "join-new"
 )
 
 // Choice is the server to follow, by the id it announces or its address.
@@ -171,11 +174,17 @@ type Choice struct {
 // Do asks for one of the changes above; choice goes with DoServer.
 func (c *Client) Do(ctx context.Context, do string, choice Choice) (Status, error) {
 	var body any = struct{}{}
-	if do == DoServer {
+	route := do
+	switch do {
+	case DoServer:
 		body = choice
+	case DoJoinNew:
+		route, body = DoAskAgain, struct {
+			Fresh bool `json:"fresh"`
+		}{true}
 	}
 	var out Status
-	return out, c.do(ctx, http.MethodPost, "/api/control/"+do, body, &out)
+	return out, c.do(ctx, http.MethodPost, "/api/control/"+route, body, &out)
 }
 
 func (c *Client) do(ctx context.Context, method, path string, in, out any) error {

@@ -1,0 +1,203 @@
+// Package release finds, downloads and checks WatchMyMedia's Windows
+// installers: for WinSparkle's feed, for a worker that installs exactly its
+// server's version from the tray, and for the scheduled task that does it
+// as SYSTEM for the worker's service.
+package release
+
+import (
+	"cmp"
+	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+// The update feed and its Ed25519 public key (base64), which release builds
+// set (build.sh); a development build has neither and updates nothing.
+var feedURL, publicKey string
+
+// Feed is the update feed's address and public key, or "" in a
+// development build.
+func Feed() (address, key string) { return feedURL, publicKey }
+
+// Release is a Windows installer in the release list.
+type Release struct {
+	Version   string // as the server says its version
+	URL       string
+	Signature string // the installer's Ed25519 signature, base64
+	Length    int64
+	SHA256    string // hex
+	Arguments string // what the installer runs silently with
+}
+
+// Find is the release list's Windows installer of exactly version, stable
+// or beta: a worker runs its server's version, betas included, and never
+// another. The list is releases.json on the download site, beside the
+// update feed: the feed WinSparkle reads holds stable releases only. False
+// when the list has none.
+func Find(list []byte, version string) (Release, bool, error) {
+	var m struct {
+		Releases []struct {
+			Version string `json:"version"`
+			Assets  map[string]struct {
+				URL       string `json:"url"`
+				Size      int64  `json:"size"`
+				SHA256    string `json:"sha256"`
+				Signature string `json:"edSignature"`
+			} `json:"assets"`
+		} `json:"releases"`
+	}
+	if err := json.Unmarshal(list, &m); err != nil {
+		return Release{}, false, err
+	}
+	want := strings.TrimPrefix(strings.TrimSpace(version), "v")
+	for _, r := range m.Releases {
+		a, ok := r.Assets["windows-app-amd64"]
+		if want == "" || strings.TrimPrefix(r.Version, "v") != want || !ok || a.URL == "" || a.Signature == "" {
+			continue
+		}
+		return Release{Version: want, URL: a.URL, Signature: a.Signature, Length: a.Size, SHA256: a.SHA256, Arguments: "/S"}, true, nil
+	}
+	return Release{}, false, nil
+}
+
+// ListURL is the release list beside the update feed: releases.json at the
+// top of its site.
+func ListURL(feed string) string {
+	u, err := url.Parse(feed)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	return u.ResolveReference(&url.URL{Path: "/releases.json"}).String()
+}
+
+// Check checks an installer downloaded for r against its size, its hash
+// and its Ed25519 signature, with the update feed's public key (base64), as
+// WinSparkle checks an update.
+func (r Release) Check(installer []byte, publicKey string) error {
+	key, err := base64.StdEncoding.DecodeString(publicKey)
+	if err != nil || len(key) != ed25519.PublicKeySize {
+		return errors.New("the update feed's public key isn't an Ed25519 key")
+	}
+	sig, err := base64.StdEncoding.DecodeString(strings.TrimSpace(r.Signature))
+	if err != nil || len(sig) != ed25519.SignatureSize {
+		return errors.New("the installer's signature isn't an Ed25519 signature")
+	}
+	if r.Length > 0 && int64(len(installer)) != r.Length {
+		return fmt.Errorf("the installer is %d bytes, not the %d the release list says", len(installer), r.Length)
+	}
+	if sum := sha256.Sum256(installer); r.SHA256 != "" && !strings.EqualFold(hex.EncodeToString(sum[:]), r.SHA256) {
+		return errors.New("the installer isn't the one the release list names")
+	}
+	if !ed25519.Verify(key, installer, sig) {
+		return errors.New("the installer's signature doesn't match it")
+	}
+	return nil
+}
+
+// version is a release's version as the feed and the file names write it.
+var version = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$`)
+
+// Valid: v names a release, as 3.3.0 or 3.3.0-beta.1 (a leading v aside),
+// and nothing a file name or an address could be made to say more with.
+func Valid(v string) bool { return version.MatchString(strings.TrimPrefix(v, "v")) }
+
+// ErrNotReleased: the feed has no Windows installer of that version yet.
+var ErrNotReleased = errors.New("not released for Windows yet")
+
+// A Fetcher gets the installer of exactly one version, as the release list
+// gives it, and checks it twice: against the list's Ed25519 signature for
+// that version, as WinSparkle checks an update, and by its own Authenticode
+// signature, as the release's verify-installer.ps1 checks it.
+type Fetcher struct {
+	// List is the release list's address; Key, the update feed's public key,
+	// which signs the installers.
+	List, Key string
+	// Client fetches; nil is http.DefaultClient.
+	Client *http.Client
+	// Signed checks the installer's Authenticode signature: Authenticode.
+	Signed func(file string) error
+}
+
+// Default fetches from this build's feed.
+func Default() Fetcher { return Fetcher{List: ListURL(feedURL), Key: publicKey, Signed: Authenticode} }
+
+// Get downloads version's installer into dir, checks it, and returns where
+// it is. Nothing is left in dir when a check fails.
+func (f Fetcher) Get(ctx context.Context, v, dir string) (Release, string, error) {
+	switch {
+	case f.List == "" || f.Key == "":
+		return Release{}, "", errors.New("a development build has no update feed")
+	case !Valid(v):
+		return Release{}, "", fmt.Errorf("%q isn't a version", v)
+	case f.Signed == nil:
+		return Release{}, "", errors.New("nothing checks the installer's signature")
+	}
+	list, err := f.get(ctx, f.List, 4<<20)
+	if err != nil {
+		return Release{}, "", fmt.Errorf("the release list: %w", err)
+	}
+	r, ok, err := Find(list, v)
+	switch {
+	case err != nil:
+		return r, "", fmt.Errorf("the release list: %w", err)
+	case !ok:
+		return r, "", ErrNotReleased
+	}
+	u, err := url.Parse(r.URL)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+		return r, "", errors.New("the release list's installer isn't on HTTPS")
+	}
+	limit := int64(1 << 30)
+	if r.Length > 0 {
+		limit = r.Length
+	}
+	b, err := f.get(ctx, r.URL, limit)
+	if err != nil {
+		return r, "", fmt.Errorf("the installer: %w", err)
+	}
+	if err = r.Check(b, f.Key); err != nil {
+		return r, "", err
+	}
+	file := filepath.Join(dir, "WatchMyMedia-"+r.Version+"-x64-setup.exe")
+	if err = os.WriteFile(file, b, 0o600); err == nil {
+		err = f.Signed(file)
+	}
+	if err != nil {
+		_ = os.Remove(file)
+		return r, "", err
+	}
+	return r, file, nil
+}
+
+// get reads address, refusing more than limit bytes.
+func (f Fetcher) get(ctx context.Context, address string, limit int64) ([]byte, error) {
+	r, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := cmp.Or(f.Client, http.DefaultClient).Do(r)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, errors.New(res.Status)
+	}
+	b, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
+	if err == nil && int64(len(b)) > limit {
+		err = errors.New("it is larger than it should be")
+	}
+	return b, err
+}

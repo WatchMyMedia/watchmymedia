@@ -6,7 +6,8 @@
 # the installer's /SERVICE moving it into the service; the folder it can't
 # read and the access the tray gives; the NAS sign-in; Windows restarting a
 # crashed server; another port; switching back and again as the tray does;
-# an upgrade; and uninstalling, which keeps the data.
+# an upgrade; the worker's service registering its update task as SYSTEM
+# and taking it away again; and uninstalling, which keeps the data.
 # Evidence: build/windows-service-smoke (an artifact) and the step summary.
 param([switch]$CIHost)
 $ErrorActionPreference = 'Stop'
@@ -389,7 +390,25 @@ try {
   if ((& sc.exe qc $name | Out-String) -notmatch 'AUTO_START\s+\(DELAYED\)') { throw 'The upgrade changed how the service starts' }
   Note 'Upgraded: the service stopped, was updated and answered again on its port'
 
-  # 10. Uninstall: the service goes, its data stays.
+  # 10. The worker's service: its update task runs this app as SYSTEM, and
+  # goes with it.
+  $updateTask = '\WatchMyMedia\Worker update'
+  Tray @('-service', 'worker-install') | Out-Null
+  $xml = & schtasks.exe /Query /TN $updateTask /XML | Out-String
+  if ($LASTEXITCODE -ne 0) { throw 'The worker service came without its update task' }
+  $task = ([xml]$xml).Task
+  if ($task.Principals.Principal.UserId -ne 'S-1-5-18' -or $task.Actions.Exec.Command -ne $tray -or
+      $task.Actions.Exec.Arguments -ne '-no-browser -service worker-update' -or $task.Triggers.TimeTrigger.Repetition.Interval -ne 'PT15M' -or
+      $task.Triggers.EventTrigger.Subscription -notmatch "WatchMyMedia worker") {
+    throw "The update task isn't as written: $xml"
+  }
+  Tray @('-service', 'worker-remove', '-remove-data') | Out-Null
+  & schtasks.exe /Query /TN $updateTask 2>$null | Out-Null
+  if ($LASTEXITCODE -eq 0) { throw 'Removing the worker service left its update task' }
+  if (Get-Service 'WatchMyMediaWorker' -ErrorAction SilentlyContinue) { throw 'The worker service is still there' }
+  Note 'The worker service registered its update task as SYSTEM, and it went with the service'
+
+  # 11. Uninstall: the service goes, its data stays.
   $p = Start-Process (Join-Path $install 'uninstall.exe') -ArgumentList @('/S', ('_?=' + $install)) -Wait -PassThru
   if ($p.ExitCode -ne 0) { throw "Uninstall exit $($p.ExitCode)" }
   if (Get-Service $name -ErrorAction SilentlyContinue) { throw 'Uninstall left the service' }
@@ -399,6 +418,10 @@ try {
   Note 'Uninstalled: the service is gone, its data is kept'
   Write-Output 'Service smoke passed'
 } finally {
+  if (Get-Service 'WatchMyMediaWorker' -ErrorAction SilentlyContinue) {
+    try { Tray @('-service', 'worker-remove', '-remove-data') | Out-Null } catch { & sc.exe delete WatchMyMediaWorker | Out-Null }
+  }
+  & schtasks.exe /Delete /TN '\WatchMyMedia\Worker update' /F 2>$null | Out-Null
   if (Get-Service $name -ErrorAction SilentlyContinue) {
     try { Tray @('-service', 'remove') | Out-Null } catch { & sc.exe stop $name | Out-Null; & sc.exe delete $name | Out-Null }
   }

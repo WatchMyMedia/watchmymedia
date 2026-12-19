@@ -11,11 +11,9 @@ import (
 	"strconv"
 	"syscall"
 	"unsafe"
-)
 
-// Set only by a signed release build. With either missing, no DLL is loaded
-// and no background network traffic is introduced by the development app.
-var updateFeedURL, updatePublicKey string
+	"watchmymedia/windows/internal/release"
+)
 
 type updater struct{ dll *windows.DLL }
 
@@ -38,7 +36,15 @@ func buildNumber(version string) (string, error) {
 	}
 	return strconv.Itoa(major*10000000 + minor*100000 + patch*100 + last), nil
 }
+
+// newUpdater loads WinSparkle only in a signed release build, which sets
+// the feed and its key: a development build makes no background requests.
 func newUpdater(version string, shutdown func()) (*updater, error) {
+	feed, key := release.Feed()
+	return startUpdater(feed, key, version, shutdown)
+}
+
+func startUpdater(updateFeedURL, updatePublicKey, version string, shutdown func()) (*updater, error) {
 	if updateFeedURL == "" || updatePublicKey == "" {
 		return nil, nil
 	}

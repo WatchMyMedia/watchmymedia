@@ -77,6 +77,11 @@ type Status struct {
 	GPU     string  `json:"gpu,omitempty"`
 	Error   string  `json:"error,omitempty"`
 	Update  *Update `json:"update,omitempty"`
+	// RetryAt: turned away or busy, when it may ask again.
+	RetryAt time.Time `json:"retryAt,omitzero"`
+	// DuplicateFrom: refused as a duplicate, the address the server also
+	// sees this PC's key at.
+	DuplicateFrom string `json:"duplicateFrom,omitempty"`
 }
 
 // Update is the version the server runs when this PC needs it.

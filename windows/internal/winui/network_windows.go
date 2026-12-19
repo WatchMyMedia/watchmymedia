@@ -28,7 +28,8 @@ func method(obj unsafe.Pointer, index int, args ...uintptr) uintptr {
 	return r
 }
 
-func release(obj unsafe.Pointer) { method(obj, 2) }
+// comRelease is IUnknown::Release.
+func comRelease(obj unsafe.Pointer) { method(obj, 2) }
 
 // publicNetwork: every network the PC is connected to is public. It
 // reports false when Windows can't say.
@@ -43,13 +44,13 @@ func publicNetwork() bool {
 	if r, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(&networkList)), 0, 1 /* CLSCTX_INPROC_SERVER */, uintptr(unsafe.Pointer(&iNetworkList)), uintptr(unsafe.Pointer(&manager))); r != 0 || manager == nil {
 		return false
 	}
-	defer release(manager)
+	defer comRelease(manager)
 	var list unsafe.Pointer
 	// INetworkListManager::GetNetworks(NLM_ENUM_NETWORK_CONNECTED)
 	if method(manager, 7, 1, uintptr(unsafe.Pointer(&list))) != 0 || list == nil {
 		return false
 	}
-	defer release(list)
+	defer comRelease(list)
 	public, found := true, false
 	for {
 		var network unsafe.Pointer
@@ -60,7 +61,7 @@ func publicNetwork() bool {
 		}
 		var category int32 = -1
 		method(network, 18, uintptr(unsafe.Pointer(&category))) // INetwork::GetCategory
-		release(network)
+		comRelease(network)
 		found = true
 		if category != 0 { // NLM_NETWORK_CATEGORY_PUBLIC
 			public = false

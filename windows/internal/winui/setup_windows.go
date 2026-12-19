@@ -56,6 +56,10 @@ type setupWindow struct {
 	browse  context.CancelFunc
 	browsed sync.Mutex
 	found   []worker.Server // the browse's latest, under browsed
+	// due shows the page again when a server that turned this PC away
+	// lets it ask again, at dueAt.
+	due   *time.Timer
+	dueAt time.Time
 }
 
 // openSetup shows setup, at step, or brings it forward.
@@ -140,7 +144,14 @@ func (s *setupWindow) render() {
 	if page.Step == worker.StepReady && !s.w.kept().Done {
 		s.w.save(func(k *worker.Saved) { k.Done = true })
 	}
-	sc := s.setup.Screen(page, v, worker.Details{Person: displayName(), Starts: s.w.starts(), AppVersion: s.w.app.version, Service: s.w.opts.Service})
+	if at := v.Status.RetryAt; page.Fault == worker.FaultTurned && at.After(time.Now()) && !at.Equal(s.dueAt) {
+		if s.due != nil {
+			s.due.Stop()
+		}
+		s.dueAt = at
+		s.due = time.AfterFunc(time.Until(at), func() { s.post(msgRefresh, 0) })
+	}
+	sc := s.setup.Screen(page, v, worker.Details{Person: displayName(), Starts: s.w.starts(), AppVersion: s.w.app.version, Service: s.w.opts.Service, Now: time.Now()})
 	s.screen = sc
 	s.setText(idStep, sc.Step)
 	s.setText(idHeading, sc.Heading)
@@ -358,7 +369,8 @@ func (s *setupWindow) act(a worker.Action) {
 	case worker.ActWorker:
 		s.setup.Role, s.setup.At = worker.RoleWorker, 0
 	case worker.ActAddress:
-		s.typing = true
+		// From a refusal, it's the server's own address that's asked for.
+		s.setup.At, s.typing = worker.StepServer, true
 		s.render()
 		s.focus(idAddress)
 		return
@@ -387,31 +399,14 @@ func (s *setupWindow) act(a worker.Action) {
 		}
 		go OpenURL(worker.ApproveURL(addr, v.Status.Code))
 		return
-	case worker.ActAskAgain:
-		w.lookAgain()
-		go w.do(func(ctx context.Context) error {
-			err := w.c.AskAgain(ctx)
-			if errors.Is(err, worker.ErrNotRunning) {
-				w.c.Restart()
-				return nil
-			}
-			return err
-		})
+	case worker.ActAskAgain, worker.ActJoinNew:
+		w.askAgain(a == worker.ActJoinNew)
+		s.setup.At = 0
 	case worker.ActNetwork:
 		go OpenURL("ms-settings:network-status")
 		return
 	case worker.ActChoose:
 		s.setup.At = worker.StepServer
-	case worker.ActOpenServer:
-		if a := v.Status.Server.Address; a != "" {
-			go OpenURL(a)
-		}
-		return
-	case worker.ActOpenLeft:
-		if left := w.leftServer(); left != nil {
-			go OpenURL(left.Address)
-		}
-		return
 	case worker.ActTryAgain:
 		w.c.Restart()
 	case worker.ActShowLogs:
@@ -458,6 +453,9 @@ func (w *workerUI) follow(s worker.Server) error {
 
 func (s *setupWindow) closed(*window) {
 	s.stopBrowsing()
+	if s.due != nil {
+		s.due.Stop()
+	}
 	// Closed at the first question with nothing chosen, there is nothing
 	// for the tray to do.
 	if s.w.kept().Role == "" && !s.w.opts.Service {

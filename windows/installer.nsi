@@ -337,6 +337,11 @@ Section "Uninstall"
  nsExec::ExecToStack '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="WatchMyMedia server"'
  Pop $0
  Pop $1
+ ; The worker's update task goes with its service; this catches one left
+ ; behind by a service removed by hand.
+ nsExec::ExecToStack '"$SYSDIR\schtasks.exe" /Delete /TN "\WatchMyMedia\Worker update" /F'
+ Pop $0
+ Pop $1
  Delete "$SMPROGRAMS\WatchMyMedia\WatchMyMedia.lnk"
  Delete "$SMPROGRAMS\WatchMyMedia\Uninstall WatchMyMedia.lnk"
  RMDir "$SMPROGRAMS\WatchMyMedia"

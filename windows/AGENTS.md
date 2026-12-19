@@ -76,15 +76,31 @@ This is a separate, pure-Go module. The server remains in `server/`.
     (`Status.Proves`). The app takes the file the program wrote then, and
     passes it as `WATCHMYMEDIA_WORKER_KEY`. It forgets the key only when the
     server revoked it (`removed` with no error), on Ask again after
-    `server_changed`, and on Leave. A Leave the program doesn't answer, or
-    answers with `left_offline`, still forgets it, stops the program before its
-    files go, and setup says to remove the PC on that server's page.
-  - Updates install exactly the server's version, betas included, from any
-    channel of the update feed (`worker.FindRelease`): the tray downloads it,
-    checks its Ed25519 signature with the feed's key as WinSparkle does, and
-    runs it silently. WinSparkle can only take the newest release. Setup says
-    Updating only while the installer runs, and says so when the feed has no
-    Windows release of that version.
+    `server_changed`, on Join as a new machine after `duplicate`, and on Leave.
+    A Leave the program doesn't answer, or answers with `left_offline`, still
+    forgets it, stops the program before its files go, and setup says to remove
+    the PC on that server's page.
+  - A refusal while joining is a page of setup; a fault after joining (removed,
+    `server_changed`, `duplicate`) is `worker.Setup.Notice`: the menu's first
+    line, and the top of Settings with its fix as buttons. A busy server is
+    asked again by itself at its `retryAt` by whichever controller runs the
+    program, never by a tray that only watches the service.
+  - Updates install exactly the server's version, betas included, from
+    `releases.json` beside the feed (`internal/release`), never the feed
+    itself, which holds stable releases only. A download is taken only when its
+    size, SHA-256 and Ed25519 signature (the feed's key, as WinSparkle checks)
+    match the list's entry, and its Authenticode signature is the publisher's
+    by the identity `signing-identity.json` names (`release.Authenticode`,
+    WinVerifyTrust, in Go: `signing-lib.ps1` needs PowerShell 7). Signed in,
+    the tray installs it, with Windows asking for an administrator. The
+    service can't: it writes a Windows event, and the scheduled task
+    `\WatchMyMedia\Worker update`, which runs as SYSTEM on that event and every
+    15 minutes (`-service worker-update`), installs the version the program's
+    `update.json` names, at most once an hour, from a folder only SYSTEM and
+    Administrators may write. `worker-install` registers the task and
+    `worker-remove` and the uninstaller delete it. WinSparkle can only take the
+    newest release. Setup says Updating only while the installer runs, and
+    says so when the list has no Windows release of that version.
   - Signed in, the key lives in the Credential Manager (`WatchMyMedia/worker`).
     The worker's service (`WatchMyMediaWorker`, `NT SERVICE\WatchMyMediaWorker`)
     is hosted by the tray app (`-service worker-run`) and seals its key with

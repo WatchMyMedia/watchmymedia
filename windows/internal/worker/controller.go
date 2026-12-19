@@ -84,8 +84,12 @@ type Controller struct {
 	// chosen is the id of the server chosen here, as far as it is known;
 	// else the one in the program's server.json. The key is kept once the
 	// program joins that one with it.
-	chosen  string
-	jobs    chan job
+	chosen string
+	jobs   chan job
+	// busy asks again once a server with too many machines waiting may
+	// take this one, at busyAt.
+	busy    *time.Timer
+	busyAt  time.Time
 	started atomic.Bool
 	wake    chan struct{}
 	restart chan struct{}
@@ -462,6 +466,11 @@ func (c *Controller) setStatus(s Status) {
 		// another. Another reason to be removed is no revoking.
 		_ = c.forgetKey()
 	}
+	// The program it runs asks again by itself once the server may take
+	// it; a tray that only watches leaves that to the service.
+	if s.Error == ErrBusy && !c.Watching() {
+		c.askWhenFree(s.RetryAt)
+	}
 	if changed {
 		c.changed()
 	}
@@ -544,6 +553,48 @@ func (c *Controller) AskAgain(ctx context.Context) error {
 	return nil
 }
 
+// busyWait is how long a busy server's refusal waits when it says nothing.
+const busyWait = 2 * time.Minute
+
+// askWhenFree asks again at the time a busy server gave, once.
+func (c *Controller) askWhenFree(at time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.busy != nil && (at.IsZero() || c.busyAt.Equal(at)) {
+		return
+	}
+	if c.busy != nil {
+		c.busy.Stop()
+	}
+	if at.IsZero() {
+		at = time.Now().Add(busyWait)
+	}
+	var t *time.Timer
+	t = time.AfterFunc(time.Until(at), func() {
+		c.mu.Lock()
+		if c.busy == t {
+			c.busy = nil
+		}
+		c.mu.Unlock()
+		if c.View().Status.Error != ErrBusy {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_ = c.AskAgain(ctx)
+	})
+	c.busy, c.busyAt = t, at
+}
+
+// JoinAsNew asks again as a new machine, with a new key and machine id,
+// when another machine has this PC's approval: the key the app kept goes.
+func (c *Controller) JoinAsNew(ctx context.Context) error {
+	if _, err := c.do(ctx, DoJoinNew, Choice{}); err != nil {
+		return err
+	}
+	return c.forgetKey()
+}
+
 // Retest tests what it converts with again.
 func (c *Controller) Retest(ctx context.Context) error {
 	_, err := c.do(ctx, DoRetest, Choice{})
@@ -588,23 +639,25 @@ func (c *Controller) Leave(ctx context.Context) (offline bool, err error) {
 	case c.Watching() || answered && h.Status != 404:
 		return false, err
 	default:
-		offline = true
-		err = c.stopped(ctx, func() error {
+		// Its key goes before it starts again, or it would start with it.
+		return true, c.stopped(ctx, func() error {
 			for _, name := range []string{FollowedFile, KeyFileName} {
 				if e := os.Remove(filepath.Join(c.cfg.Dir, name)); e != nil && !errors.Is(e, os.ErrNotExist) {
 					return e
 				}
 			}
-			return nil
+			return c.left()
 		})
 	}
+	return offline, c.left()
+}
+
+// left forgets the server and the key after leaving it.
+func (c *Controller) left() error {
 	c.mu.Lock()
 	c.chosen = ""
 	c.mu.Unlock()
-	if e := c.forgetKey(); err == nil {
-		err = e
-	}
-	return offline, err
+	return c.forgetKey()
 }
 
 func (c *Controller) forgetKey() error {

@@ -22,17 +22,13 @@ func TestUpdateBuildOrder(t *testing.T) {
 	}
 }
 func TestUpdatesStayOffAndRejectInvalidConfig(t *testing.T) {
-	oldURL, oldKey := updateFeedURL, updatePublicKey
-	t.Cleanup(func() { updateFeedURL, updatePublicKey = oldURL, oldKey })
-	updateFeedURL, updatePublicKey = "", ""
 	u, e := newUpdater("development", func() { t.Fatal("shutdown") })
 	if u != nil || e != nil {
 		t.Fatalf("development updater: %v %v", u, e)
 	}
 	for _, cfg := range [][2]string{{"http://example.invalid/feed", "key"}, {"https://example.invalid/feed", "invalid"}, {"https://example.invalid/feed", base64.StdEncoding.EncodeToString(make([]byte, 32))}} {
-		updateFeedURL, updatePublicKey = cfg[0], cfg[1]
 		// Development version is rejected before loading a DLL or starting workers.
-		if _, e := newUpdater("development", func() {}); e == nil {
+		if _, e := startUpdater(cfg[0], cfg[1], "development", func() {}); e == nil {
 			t.Fatal("accepted unusable configuration")
 		}
 	}

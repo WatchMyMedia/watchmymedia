@@ -418,3 +418,33 @@ func (w *window) shield(id uint16, on bool) {
 	}
 	w.send(id, bcmSetShield, 0, v)
 }
+
+var (
+	setWindowPos    = user32.NewProc("SetWindowPos")
+	mapDialogRect   = user32.NewProc("MapDialogRect")
+	getWindowRect   = user32.NewProc("GetWindowRect")
+	mapWindowPoints = user32.NewProc("MapWindowPoints")
+)
+
+const swpNoSize, swpNoMove, swpNoZOrder, swpNoActivate = 0x1, 0x2, 0x4, 0x10
+
+// shift moves the controls down by dy dialog units, or up when it is
+// negative, and the window's bottom edge with them.
+func (w *window) shift(dy int16, ids ...uint16) {
+	r := windows.Rect{Bottom: int32(max(dy, -dy))}
+	mapDialogRect.Call(w.hwnd, uintptr(unsafe.Pointer(&r)))
+	px := r.Bottom
+	if dy < 0 {
+		px = -px
+	}
+	for _, id := range ids {
+		h := w.item(id)
+		var c windows.Rect
+		getWindowRect.Call(h, uintptr(unsafe.Pointer(&c)))
+		mapWindowPoints.Call(0, w.hwnd, uintptr(unsafe.Pointer(&c)), 2)
+		setWindowPos.Call(h, 0, uintptr(c.Left), uintptr(c.Top+px), 0, 0, swpNoSize|swpNoZOrder|swpNoActivate)
+	}
+	var b windows.Rect
+	getWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&b)))
+	setWindowPos.Call(w.hwnd, 0, 0, 0, uintptr(b.Right-b.Left), uintptr(b.Bottom-b.Top+px), swpNoMove|swpNoZOrder|swpNoActivate)
+}

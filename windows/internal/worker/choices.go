@@ -1,14 +1,8 @@
 package worker
 
 import (
-	"cmp"
-	"crypto/ed25519"
-	"encoding/base64"
-	"encoding/xml"
-	"errors"
 	"fmt"
 	"strconv"
-	"strings"
 )
 
 // Starts is when the worker runs: the three choices the server's tray has
@@ -224,11 +218,13 @@ func Describe(v View, in Install) (string, string) {
 	case !v.Have:
 		return "Starting…", "For " + server
 	case s.Error == ErrDuplicate:
-		return "Another machine is using this PC's key", "Remove it on " + server + "'s page"
+		return "This PC's approval is in use on another machine", "Join as a new machine in Settings"
 	case s.Error == ErrServerChanged:
-		return server + " doesn't know this PC any more", "Set it up again to help"
+		return server + " doesn't know this PC any more", "Ask again in Settings"
 	case s.Error == ErrProxied:
-		return server + " answered through a proxy", "Choose its own address in setup"
+		return server + " is reached through a proxy", "Choose its own address in setup"
+	case s.Error == ErrBusy:
+		return "Five machines are already waiting at " + server, "This PC asks again by itself"
 	case s.Error == ErrVersion && s.Update != nil:
 		if in.Missing == s.Update.Version {
 			return "Needs WatchMyMedia " + s.Update.Version, "Not out for Windows yet"
@@ -246,14 +242,14 @@ func Describe(v View, in Install) (string, string) {
 	case StateWaiting:
 		return "Waiting for approval", "Code " + s.Code + " on " + server
 	case StateTurnedAway:
-		return "Turned away by " + server, "Ask again from setup"
+		return server + " turned this PC away", "It won't ask again by itself"
 	case StateTesting:
 		return "Testing this PC", "To know what it can convert"
 	case StateRemoved:
 		if s.Error != "" {
-			return server + " no longer lets this PC in", "Set it up again to help"
+			return server + " no longer lets this PC in", "Ask again in Settings"
 		}
-		return "Removed from " + server, "Set it up again to help"
+		return server + " removed this PC", "Ask again in Settings"
 	case StateNeedsUpdate:
 		return "Needs an update", server + " is on " + s.Server.Version
 	case StateStopping:
@@ -272,66 +268,4 @@ func Describe(v View, in Install) (string, string) {
 		return "Converting " + count(s.Plays, "play", "plays"), "For " + server + limit
 	}
 	return "Ready to convert", "For " + server + limit
-}
-
-// Release is an installer in the Windows update feed.
-type Release struct {
-	Version   string // as the server says its version
-	URL       string
-	Signature string // the installer's Ed25519 signature, base64
-	Length    int64
-	Arguments string // what the installer runs silently with
-}
-
-// FindRelease is the feed's Windows installer of exactly version, from any
-// channel: a worker runs its server's version, betas included, and never
-// another. False when the feed has none.
-func FindRelease(feed []byte, version string) (Release, bool, error) {
-	type enclosure struct {
-		URL       string `xml:"url,attr"`
-		Length    int64  `xml:"length,attr"`
-		Signature string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle edSignature,attr"`
-		OS        string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle os,attr"`
-		Short     string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle shortVersionString,attr"`
-		Arguments string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle installerArguments,attr"`
-	}
-	var rss struct {
-		Items []struct {
-			Short     string    `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle shortVersionString"`
-			Enclosure enclosure `xml:"enclosure"`
-		} `xml:"channel>item"`
-	}
-	if err := xml.Unmarshal(feed, &rss); err != nil {
-		return Release{}, false, err
-	}
-	want := strings.TrimPrefix(strings.TrimSpace(version), "v")
-	for _, it := range rss.Items {
-		e := it.Enclosure
-		short := strings.TrimPrefix(strings.TrimSpace(cmp.Or(it.Short, e.Short)), "v")
-		if want == "" || short != want || e.URL == "" || e.Signature == "" || e.OS != "" && !strings.HasPrefix(e.OS, "windows") {
-			continue
-		}
-		return Release{Version: short, URL: e.URL, Signature: e.Signature, Length: e.Length, Arguments: cmp.Or(e.Arguments, "/S")}, true, nil
-	}
-	return Release{}, false, nil
-}
-
-// Check checks an installer downloaded for r against its signature, with
-// the update feed's public key (base64), as WinSparkle does.
-func (r Release) Check(installer []byte, publicKey string) error {
-	key, err := base64.StdEncoding.DecodeString(publicKey)
-	if err != nil || len(key) != ed25519.PublicKeySize {
-		return errors.New("the update feed's public key isn't an Ed25519 key")
-	}
-	sig, err := base64.StdEncoding.DecodeString(strings.TrimSpace(r.Signature))
-	if err != nil || len(sig) != ed25519.SignatureSize {
-		return errors.New("the installer's signature isn't an Ed25519 signature")
-	}
-	if r.Length > 0 && int64(len(installer)) != r.Length {
-		return fmt.Errorf("the installer is %d bytes, not the %d the feed says", len(installer), r.Length)
-	}
-	if !ed25519.Verify(key, installer, sig) {
-		return errors.New("the installer's signature doesn't match it")
-	}
-	return nil
 }
