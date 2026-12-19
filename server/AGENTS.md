@@ -1257,13 +1257,19 @@ waits on timers runs in a synctest bubble on an in-memory server
   real file dates an injectable clock (the scanner's `now` and `after`).
 - A synctest bubble's clock moves only while its test runs: a goroutine
   still sleeping when the test returns fails it with "blocked goroutines
-  remain". Neither `Manager.Stop` nor `Run` waits for a stopped playback
-  session's folder, and Windows can refuse the first removal, which is tried
-  again 2 s later, so a bubble test in `internal/playback` that stops
-  sessions calls `waitRemoved` before it returns. So does a test that stops
-  a session whose ffmpeg may still be converting, before its `t.TempDir`
-  goes: removing the folder while ffmpeg still writes into it fails with
-  "directory not empty" (the junction test on Linux, 2026-12-11). And a
+  remain". `Manager.Stop` doesn't wait for a stopped playback session's
+  folder (a play's start stops its earlier session, and would wait for a
+  worker to stop its run), and Windows can refuse the first removal, which
+  is tried again 2 s later, so a bubble test in `internal/playback` that
+  stops sessions calls `waitRemoved` or `StopAll` before it returns.
+  `StopAll` (and `Run` as it returns) waits for every session's runs,
+  those stopped before included (`vodState.going`), and then for the
+  folders. A test that stops a session whose ffmpeg may still be
+  converting, here or on a stand-in machine, registers `t.Cleanup(m.StopAll)`
+  after the `t.TempDir`s the runs write into: removing a folder while a run
+  still writes into it fails with "directory not empty" (the junction test
+  on Linux, 2026-12-11; `TestPlacedPlaysTakeNoSlotsHere` on Windows,
+  2026-12-19). And a
   bubble runs its goroutines for real: work the test means to catch still
   running can finish between two of the test's own steps on a busy runner,
   so hold it on a channel, as the scanner's fake prober does with `gate`.

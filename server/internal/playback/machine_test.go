@@ -537,6 +537,10 @@ func TestPlacedPlaysTakeNoSlotsHere(t *testing.T) {
 	m.processes.used = m.processes.max
 	m.processes.mu.Unlock()
 	machine := newRemoteMachine(t, "mini PC", ffmpeg, detectedCaps(ffmpeg, "software"))
+	// Before the machine's folder and the server's go: the placed plays'
+	// runs write into both until they stop, and on Windows a folder being
+	// written to can't be deleted.
+	t.Cleanup(m.StopAll)
 	placeOn(m, machine)
 	var placed []*Session
 	for i := range 3 {
