@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -27,3 +28,9 @@ func daemonPipe(*slog.Logger) (want func(string), run func(func(version, state, 
 
 // holdSleep: the apps and services elsewhere keep their machines awake.
 func holdSleep(*slog.Logger) (converting, keepAwake func(bool)) { return nil, nil }
+
+// workerUpdateCommand: only the Mac app installs its worker's updates this
+// way; elsewhere the app or the package manager does.
+func workerUpdateCommand([]string) error {
+	return errors.New("worker-update is the Mac app's")
+}

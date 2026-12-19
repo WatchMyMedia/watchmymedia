@@ -34,7 +34,9 @@ func workerAsOwner(ctx context.Context, cfg config.Worker, log *slog.Logger) (ha
 	if os.Geteuid() != 0 {
 		return true, errors.New("WATCHMYMEDIA_WORKER_RUN_AS=owner is for the worker's launch daemon, which runs as root")
 	}
-	return true, claim.New(ctx, cfg.Dir, daemonLog(), log).Run(ctx)
+	svc := claim.New(ctx, cfg.Dir, daemonLog(), log)
+	installForDaemon(ctx, svc, cfg.Dir, log)
+	return true, svc.Run(ctx)
 }
 
 // daemonLog is where the launch daemon logs: its standard error, which

@@ -11,7 +11,7 @@ set -eu
 # the commands in server/cmd/server/main.go (deploy/ci/entrypoint_test.py
 # checks).
 case "${1:-}" in
-  serve | worker | worker-key | backup | openapi | probe-transcoder | gpu-adapters | folders | version)
+  serve | worker | worker-key | worker-update | backup | openapi | probe-transcoder | gpu-adapters | folders | version)
     set -- watchmymedia "$@"
     ;;
 esac
