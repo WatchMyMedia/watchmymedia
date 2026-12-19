@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"watchmymedia/server/internal/workers/floor"
 )
 
 // System is what the installer asks of the Mac. The real one runs the
@@ -92,7 +94,7 @@ func (in *Installer) Install(ctx context.Context, version string, quiesce Quiesc
 	}
 	// Bare from here on: the feed's, the app's, the record's and what the
 	// worker is told.
-	version = Bare(version)
+	version = floor.Bare(version)
 	if in.App == "" || len(in.Trust.Key) == 0 || in.Trust.App == "" || in.Trust.Helper == "" || in.Trust.Identifier == "" {
 		in.tell(Progress{Version: version, State: StateFailed, Error: CodeNoInstaller})
 		return ErrNoInstaller

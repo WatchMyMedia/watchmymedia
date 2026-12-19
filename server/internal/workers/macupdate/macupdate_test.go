@@ -153,31 +153,6 @@ func TestStatesAreTheWorkers(t *testing.T) {
 	}
 }
 
-func TestVersionsInEitherForm(t *testing.T) {
-	for in, want := range map[string]string{"v3.3.0": "3.3.0", "3.3.0": "3.3.0", "v3.4.0-rc.2": "3.4.0-rc.2", "vv3.3.0": "v3.3.0", "": ""} {
-		if got := Bare(in); got != want {
-			t.Errorf("Bare(%q) = %q, want %q", in, got, want)
-		}
-	}
-	for _, tc := range []struct {
-		a, b string
-		same bool
-	}{
-		{"3.3.1", "3.3.1", true},
-		{"v3.3.1", "3.3.1", true},
-		{"3.3.1", "v3.3.1", true},
-		{"v3.3.1", "v3.3.1", true},
-		{"v3.3.1", "3.3.0", false},
-		{"3.3.1", "3.3.1-rc.1", false},
-		{"", "", false},
-		{"", "v", false},
-	} {
-		if got := SameVersion(tc.a, tc.b); got != tc.same {
-			t.Errorf("SameVersion(%q, %q) = %v", tc.a, tc.b, got)
-		}
-	}
-}
-
 func TestBundleOf(t *testing.T) {
 	for exe, want := range map[string]string{
 		"/Applications/WatchMyMedia.app/Contents/Helpers/watchmymedia":  "/Applications/WatchMyMedia.app",

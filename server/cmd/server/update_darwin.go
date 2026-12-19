@@ -15,6 +15,7 @@ import (
 	"watchmymedia/server/internal/config"
 	"watchmymedia/server/internal/workers"
 	"watchmymedia/server/internal/workers/claim"
+	"watchmymedia/server/internal/workers/floor"
 	"watchmymedia/server/internal/workers/macupdate"
 )
 
@@ -37,7 +38,7 @@ func macInstaller(dir string, log *slog.Logger) *macupdate.Installer {
 			app = macupdate.BundleOf(exe)
 		}
 	}
-	return &macupdate.Installer{App: app, Dir: dir, Running: macupdate.Bare(version), Trust: trust,
+	return &macupdate.Installer{App: app, Dir: dir, Running: floor.Bare(version), Trust: trust,
 		Fetch: macupdate.NewFetcher(), Sys: macupdate.Mac{}, Log: log}
 }
 
@@ -67,6 +68,12 @@ func installForDaemon(ctx context.Context, svc *claim.Service, dir string, log *
 	svc.Updated = either
 }
 
+// namesUpdate reports whether named, the version update.json names ("" for
+// none), is version, either of them stamped (v3.3.0) or bare.
+func namesUpdate(named, version string) bool {
+	return named != "" && floor.Same(named, version)
+}
+
 // workerUpdateCommand is `watchmymedia worker-update <version>`: the Mac
 // app starts it, as the person logged in, to move the app to the version
 // its worker's server runs, when the worker runs in the app rather than
@@ -94,7 +101,7 @@ func workerUpdateCommand(args []string) error {
 	// The version comes as the app has it, v3.3.0 or 3.3.0, and update.json
 	// may name it either way too.
 	v := args[0]
-	if want := workers.UpdateTo(cfg.Dir); !macupdate.SameVersion(want, v) {
+	if want := workers.UpdateTo(cfg.Dir); !namesUpdate(want, v) {
 		return fmt.Errorf("the worker doesn't update to %q (it names %q, or updates automatically off)", v, want)
 	}
 	app := macupdate.NewApp(macInstaller(filepath.Join(cfg.Dir, updateFolder), log), cfg.Dir, log)

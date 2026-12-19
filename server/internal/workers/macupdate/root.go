@@ -7,6 +7,8 @@ import (
 	"errors"
 	"log/slog"
 	"time"
+
+	"watchmymedia/server/internal/workers/floor"
 )
 
 // recheck is the longest the daemon waits on a timer before it reads the
@@ -65,7 +67,7 @@ func (r *Root) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case v := <-r.wants:
-			if SameVersion(v, want) && wake != nil {
+			if want != "" && floor.Same(v, want) && wake != nil {
 				continue // a worker started again, or asked in the other form: Tell retells it
 			}
 			want, wake = v, nil
