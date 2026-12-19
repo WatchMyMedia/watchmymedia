@@ -80,6 +80,27 @@ struct Confirmation: Equatable {
             + "After a power cut, a Mac with FileVault still waits for its password at startup.",
         confirm: "Continue")
 
+    /// Before anyone logs in while plays convert here: they move as it
+    /// switches.
+    static func beforeLogin(converting plays: Int) -> Confirmation {
+        guard plays > 0 else { return beforeLogin }
+        var question = beforeLogin
+        question.message += plays == 1
+            ? "\n\nThe play it's converting moves to another machine as it switches. People watching may see a short pause."
+            : "\n\nThe \(plays) plays it's converting move to another machine as it switches. People watching may see a short pause."
+        return question
+    }
+
+    /// Back from Before anyone logs in while the service converts: its
+    /// plays move as it switches, as Quit says.
+    static func startsWhileConverting(plays: Int) -> Confirmation {
+        Confirmation(title: plays == 1 ? "Change when it starts while converting 1 play?"
+                        : "Change when it starts while converting \(plays) plays?",
+            message: plays == 1 ? "It moves to another machine as this Mac switches. People watching may see a short pause."
+                : "They move to another machine as this Mac switches. People watching may see a short pause.",
+            confirm: "Change")
+    }
+
     /// Quit, only while plays are converting here.
     static func quit(plays: Int) -> Confirmation {
         Confirmation(title: plays == 1 ? "Quit while converting 1 play?" : "Quit while converting \(plays) plays?",
@@ -429,8 +450,13 @@ final class AppModel {
     /// Settings › Starts. Before anyone logs in asks first, and then macOS
     /// asks an administrator to allow it, in Login Items, which opens.
     func setStarts(_ new: WorkerStart) async {
+        // Moving the program stops the one converting: it asks first, as
+        // Quit does.
+        let converting = new.runsAsService != worker.runsAsService ? worker.plays : 0
         if new == .beforeLogin, starts != .beforeLogin {
-            guard canRunBeforeLogin, confirm(.beforeLogin) else { return }
+            guard canRunBeforeLogin, confirm(.beforeLogin(converting: converting)) else { return }
+        } else if converting > 0 {
+            guard confirm(.startsWhileConverting(plays: converting)) else { return }
         }
         roles.defaults.set(true, forKey: Self.loginItemChosen)
         startsFailed = nil

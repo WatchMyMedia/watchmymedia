@@ -145,6 +145,82 @@ final class StartsTests: XCTestCase {
         }
     }
 
+    /// Moving the program while it converts asks first, as Quit does, and
+    /// says the plays move; a change that leaves the program where it is
+    /// asks nothing.
+    func testChangingStartsWhileConvertingAsksFirst() async throws {
+        var converting = joined(name: "Studio")
+        converting.plays = 2
+        let here = try await fake(finding(name: "Mac"))
+        let service = try await fake(converting)
+        items.set(.beforeLogin)
+        harness.defaults.set(true, forKey: "workerRunsAsService")
+        try harness.runService(service)
+        try WorkerKeyHandoff.write("wmo_machine", to: harness.serviceFolder)
+        let app = try model(control: here)
+        app.worker.choose(robin)
+        await eventually(10, "converting") { app.worker.plays == 2 }
+
+        answer = false
+        await app.setStarts(.atLogin)
+        XCTAssertEqual(asked, [.startsWhileConverting(plays: 2)])
+        XCTAssertEqual(Confirmation.startsWhileConverting(plays: 2), Confirmation(
+            title: "Change when it starts while converting 2 plays?",
+            message: "They move to another machine as this Mac switches. People watching may see a short pause.",
+            confirm: "Change"))
+        XCTAssertEqual(items.calls, [])
+        XCTAssertEqual(harness.claims.requests, [], "nothing moved")
+        XCTAssertTrue(app.worker.runsAsService)
+        XCTAssertEqual(app.starts, .beforeLogin)
+        await withCheckedContinuation { done in app.worker.stop { done.resume() } }
+    }
+
+    func testBeforeLoginWhileConvertingSaysThePlaysMove() async throws {
+        var converting = joined(name: "Mac")
+        converting.plays = 1
+        let here = try await fake(converting)
+        items.set(.whenOpened)
+        let app = try model(control: here)
+        app.worker.choose(robin)
+        await eventually(10, "converting") { app.worker.plays == 1 }
+
+        await app.setStarts(.atLogin)
+        XCTAssertEqual(asked, [], "the program stays where it is")
+        answer = false
+        await app.setStarts(.beforeLogin)
+        XCTAssertEqual(asked, [.beforeLogin(converting: 1)])
+        XCTAssertTrue(Confirmation.beforeLogin(converting: 1).message.hasSuffix(
+            "\n\nThe play it's converting moves to another machine as it switches. People watching may see a short pause."))
+        XCTAssertEqual(Confirmation.beforeLogin(converting: 0), .beforeLogin)
+        XCTAssertEqual(app.starts, .atLogin)
+        await withCheckedContinuation { done in app.worker.stop { done.resume() } }
+    }
+
+    /// Try Now with the service: the app can't start its program, so it
+    /// asks it to follow its server again, which an unjoined program
+    /// takes as trying now. The app's own program doesn't start.
+    func testTryNowAsksTheServiceToTryAgain() async throws {
+        var failing = finding(name: "Studio")
+        failing.error = "unreachable"
+        let here = try await fake(finding(name: "Mac"))
+        let service = try await fake(failing)
+        items.set(.beforeLogin)
+        harness.defaults.set(true, forKey: "workerRunsAsService")
+        try harness.runService(service)
+        let app = try model(control: here)
+        app.worker.choose(robin)
+        await eventually(10, "the service's status") { app.worker.status?.name == "Studio" }
+        let follows = { service.requests.filter { $0.hasPrefix("POST /api/control/server") } }
+        let before = follows().count
+
+        app.worker.restart()
+        await eventually(10, "asked to try again") { follows().count > before }
+        XCTAssertEqual(follows().last, #"POST /api/control/server {"address":"http://192.0.2.10:27587","id":"srv-robin"}"#)
+        XCTAssertTrue(app.worker.runsAsService)
+        XCTAssertNil(app.worker.actionFailed)
+        await withCheckedContinuation { done in app.worker.stop { done.resume() } }
+    }
+
     /// Leave counts as told only when the program says so.
     func testALeaveReplyWithNothingIsNotTold() async throws {
         let here = try await fake(joined(name: "Studio"))
@@ -154,6 +230,28 @@ final class StartsTests: XCTestCase {
         await eventually(10, "joined") { app.worker.status?.state == .joined }
         let told = await app.worker.leave()
         XCTAssertFalse(told, "a reply that says nothing isn't the server told")
+    }
+
+    /// A server that removed or turned this Mac away sends nothing until
+    /// someone acts, so Keep awake doesn't hold the Mac up for it.
+    func testKeepAwakeIsNotHeldForAServerThatTurnedThisMacAway() async throws {
+        let here = try await fake(joined(name: "Studio"))
+        let app = try model(control: here)
+        app.worker.onPower = { true }
+        app.worker.keepAwake = true
+        app.worker.choose(robin)
+        await eventually(10, "joined") { app.worker.status?.state == .joined }
+        XCTAssertTrue(app.worker.wantsAwake)
+        for state in ["removed", "turned_away"] {
+            here.update { $0.state = state }
+            await eventually(10, state) { app.worker.status?.state.rawValue == state }
+            XCTAssertFalse(app.worker.wantsAwake, state)
+        }
+        here.update { $0.state = "joined" }
+        await eventually(10, "joined again") { app.worker.status?.state == .joined }
+        XCTAssertTrue(app.worker.wantsAwake)
+        app.worker.keepAwake = false
+        await withCheckedContinuation { done in app.worker.stop { done.resume() } }
     }
 
     func testBeforeLoginCanBeCancelled() async throws {

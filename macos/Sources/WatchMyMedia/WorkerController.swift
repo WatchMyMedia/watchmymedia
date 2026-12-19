@@ -248,8 +248,22 @@ final class WorkerController {
         }
     }
 
-    /// Starts the program again now, as Try Now asks.
+    /// Has the program try its server again now, as Try Now asks: the
+    /// app's own starts again; the service's, which the app can't start,
+    /// is asked to follow its server again, which an unjoined program
+    /// takes as a try now.
     func restart() {
+        if runsAsService {
+            guard let control, let chosen else { return }
+            Task {
+                do {
+                    try await control.follow(id: chosen.id, address: chosen.address)
+                } catch {
+                    actionFailed = "This Mac's worker isn't answering. Try again in a moment."
+                }
+            }
+            return
+        }
         stop { [weak self] in
             self?.runner.succeeded()
             self?.start()
@@ -556,10 +570,19 @@ final class WorkerController {
     /// breaks; and idle on power with Keep awake on, so the server can
     /// reach it. The display may sleep.
     private func updateAwake() {
-        // The service's program holds its own.
-        awake.hold(!runsAsService
-            && Self.staysAwake(running: running, converting: plays, keepAwake: keepAwake, onPower: PowerSource.onAdapter))
+        awake.hold(wantsAwake)
     }
+
+    /// Whether the app keeps the Mac awake now. The service's program
+    /// holds its own.
+    var wantsAwake: Bool {
+        !runsAsService
+            && Self.staysAwake(running: running, converting: plays, keepAwake: keepAwake, onPower: onPower(),
+                               state: status?.state)
+    }
+
+    /// Whether the Mac is on its power adapter; the tests stand in for it.
+    @ObservationIgnored var onPower: () -> Bool = { PowerSource.onAdapter }
 
     /// Converting with its processor: it tested, and has no graphics card
     /// to name.
@@ -567,8 +590,15 @@ final class WorkerController {
         status.encoder != nil && status.gpu == nil
     }
 
-    nonisolated static func staysAwake(running: Bool, converting: Int, keepAwake: Bool, onPower: Bool) -> Bool {
-        running && (converting > 0 || (keepAwake && onPower))
+    /// Awake while converting, and idle on power with Keep awake on, but
+    /// not for a server that removed or turned away this Mac: it sends no
+    /// plays until someone acts.
+    nonisolated static func staysAwake(running: Bool, converting: Int, keepAwake: Bool, onPower: Bool,
+                                       state: WorkerStatus.State? = nil) -> Bool {
+        guard running else { return false }
+        if converting > 0 { return true }
+        if let state, [.removed, .turnedAway].contains(state) { return false }
+        return keepAwake && onPower
     }
 
     // MARK: Actions
