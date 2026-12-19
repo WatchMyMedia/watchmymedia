@@ -117,6 +117,9 @@ struct WorkerStatus: Decodable, Equatable, Sendable {
 /// A change to the settings both sides keep (`POST /api/control/settings`).
 /// What is nil is left as it is.
 struct WorkerSettingsChange: Encodable, Equatable, Sendable {
+    /// Plays at once, as the server's page takes it: 0 is automatic.
+    static let maxPlaysRange = 0...64
+
     var paused: Bool?
     var maxPlays: Int?
     var name: String?

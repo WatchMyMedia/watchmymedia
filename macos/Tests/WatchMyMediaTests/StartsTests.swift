@@ -254,6 +254,20 @@ final class StartsTests: XCTestCase {
         await withCheckedContinuation { done in app.worker.stop { done.resume() } }
     }
 
+    /// Plays at once is what the server takes: automatic (0) to 64.
+    func testPlaysAtOnceStayWithinWhatTheServerTakes() async throws {
+        XCTAssertEqual(WorkerSettingsChange.maxPlaysRange, 0...64)
+        let here = try await fake(joined(name: "Studio"))
+        let app = try model(control: here)
+        app.worker.choose(robin)
+        await eventually(10, "joined") { app.worker.status?.state == .joined }
+        app.worker.setMaxPlays(100)
+        await eventually(10, "64") { here.requests.contains(#"POST /api/control/settings {"maxPlays":64}"#) }
+        app.worker.setMaxPlays(-3)
+        await eventually(10, "automatic") { here.requests.contains(#"POST /api/control/settings {"maxPlays":0}"#) }
+        await withCheckedContinuation { done in app.worker.stop { done.resume() } }
+    }
+
     func testBeforeLoginCanBeCancelled() async throws {
         items.set(.atLogin)
         let app = try model()

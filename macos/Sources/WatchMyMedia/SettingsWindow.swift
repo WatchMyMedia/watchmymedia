@@ -93,7 +93,7 @@ private struct WorkerSettings: View {
                 Picker(selection: Binding(get: { status?.maxPlays ?? 0 }, set: { worker.setMaxPlays($0) })) {
                     Text(status.map { $0.measuredPlays > 0 ? "Automatic (\($0.measuredPlays))" : "Automatic" } ?? "Automatic").tag(0)
                     Divider()
-                    ForEach(1...max(status?.measuredPlays ?? 0, 8, status?.maxPlays ?? 0), id: \.self) { n in
+                    ForEach(1...WorkerSettingsChange.maxPlaysRange.upperBound, id: \.self) { n in
                         Text("\(n)").tag(n)
                     }
                 } label: {

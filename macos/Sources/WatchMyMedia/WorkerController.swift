@@ -645,7 +645,11 @@ final class WorkerController {
 
     func setPaused(_ paused: Bool) { change(WorkerSettingsChange(paused: paused)) }
 
-    func setMaxPlays(_ max: Int) { change(WorkerSettingsChange(maxPlays: max)) }
+    /// Plays at once, held to what the server takes: 0 (automatic) to 64.
+    func setMaxPlays(_ max: Int) {
+        let range = WorkerSettingsChange.maxPlaysRange
+        change(WorkerSettingsChange(maxPlays: Swift.min(Swift.max(max, range.lowerBound), range.upperBound)))
+    }
 
     func rename(_ name: String) {
         let clean = Self.workerName(name)
