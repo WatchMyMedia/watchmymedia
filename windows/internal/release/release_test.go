@@ -118,6 +118,10 @@ type served struct {
 	key       ed25519.PrivateKey
 	list      string
 	srv       *httptest.Server
+	// fetched counts the installer's downloads; also serves the beta's
+	// installer as 3.3.1's, as a feed could.
+	fetched int
+	also    bool
 }
 
 func serve(t *testing.T) *served {
@@ -132,6 +136,14 @@ func serve(t *testing.T) *served {
 		case "/releases.json":
 			_, _ = w.Write([]byte(s.list))
 		case "/windows/WatchMyMedia-3.3.1-beta.1-x64-setup.exe":
+			s.fetched++
+			_, _ = w.Write(s.installer)
+		case "/windows/WatchMyMedia-3.3.1-x64-setup.exe":
+			if !s.also {
+				http.NotFound(w, r)
+				return
+			}
+			s.fetched++
 			_, _ = w.Write(s.installer)
 		default:
 			http.NotFound(w, r)
@@ -145,8 +157,58 @@ func serve(t *testing.T) *served {
 				return errors.New("checked another file")
 			}
 			return nil
+		},
+		// The installer says its version as "WatchMyMedia <v>'s installer".
+		Version: func(file string) (string, error) {
+			b, err := os.ReadFile(file)
+			v, _, _ := strings.Cut(strings.TrimPrefix(string(b), "WatchMyMedia "), "'s")
+			return v, err
 		}}
 	return s
+}
+
+// Neither signature says which version an installer is: one signed for a
+// version served as another's passes both, and only what the installer
+// says of itself refuses it.
+func TestAnInstallerMustSayItIsTheVersionAsked(t *testing.T) {
+	s := serve(t)
+	s.also = true
+	dir := t.TempDir()
+	_, _, err := s.fetcher.Get(context.Background(), "3.3.1", dir)
+	if err == nil || !strings.Contains(err.Error(), "is WatchMyMedia 3.3.1-beta.1, not 3.3.1") {
+		t.Errorf("took 3.3.1-beta.1's installer as 3.3.1's: %v", err)
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 0 {
+		t.Errorf("left %v", left)
+	}
+	s.fetcher.Version = nil
+	if _, _, err := s.fetcher.Get(context.Background(), "3.3.1-beta.1", t.TempDir()); err == nil {
+		t.Error("fetched with nothing to read the installer's version")
+	}
+}
+
+// An installer already checked is used again, never fetched again; one
+// that no longer passes is fetched afresh.
+func TestACheckedInstallerIsNeverFetchedAgain(t *testing.T) {
+	ctx := context.Background()
+	s := serve(t)
+	dir := t.TempDir()
+	_, file, err := s.fetcher.Get(ctx, "3.3.1-beta.1", dir)
+	if err != nil || s.fetched != 1 {
+		t.Fatalf("%v, fetched %d", err, s.fetched)
+	}
+	if _, again, err := s.fetcher.Get(ctx, "3.3.1-beta.1", dir); err != nil || again != file || s.fetched != 1 {
+		t.Errorf("fetched it again: %d times, %v", s.fetched, err)
+	}
+	if err := os.WriteFile(file, []byte("changed since"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.fetcher.Get(ctx, "3.3.1-beta.1", dir); err != nil || s.fetched != 2 {
+		t.Errorf("a changed installer wasn't fetched afresh: %d times, %v", s.fetched, err)
+	}
+	if b, _ := os.ReadFile(file); string(b) != string(s.installer) {
+		t.Errorf("kept %q", b)
+	}
 }
 
 func TestAnInstallerIsFetchedOnlyWhenBothSignaturesAreRight(t *testing.T) {

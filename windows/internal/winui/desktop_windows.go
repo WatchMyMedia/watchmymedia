@@ -1,14 +1,18 @@
 package winui
 
 import (
+	"errors"
 	"fmt"
-	"golang.org/x/sys/windows"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"time"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 // DesktopAction runs only our own executable under the desktop shell's token.
@@ -35,12 +39,24 @@ func DesktopAction(action string, startAtLogin bool) error {
 		}
 	case "stop":
 		args = append(args, "-quit")
+	case "reopen":
+		// The trays an install quit, as it fails or after it.
+		args = []string{exe}
 	case "uninstall":
 		args = append(args, "-disable-login", "-quit", "-leave")
 	case "remove-data":
 		args = append(args, "-disable-login", "-quit", "-leave", "-remove-data")
 	default:
 		return fmt.Errorf("unknown desktop action %q", action)
+	}
+	// The update task's installer runs as SYSTEM, in no one's session.
+	if system() {
+		switch action {
+		case "stop":
+			return quitEverySession(exe, args)
+		case "start", "reopen":
+			return reopenSessions(exe)
+		}
 	}
 	shell := call(user32.NewProc("GetShellWindow"))
 	if shell == 0 {
@@ -58,16 +74,38 @@ func DesktopAction(action string, startAtLogin bool) error {
 		return e
 	}
 	defer token.Close()
+	desktopUser, e := token.GetTokenUser()
+	if e != nil {
+		return e
+	}
+	var session uint32
+	if e = windows.ProcessIdToSessionId(uint32(os.Getpid()), &session); e != nil {
+		return e
+	}
+	mine := fmt.Sprintf("%d %s", session, desktopUser.User.Sid)
+	switch action {
+	case "stop":
+		// Opened again if the install fails, or as it ends.
+		var quit []string
+		if ps, e := processes(); e == nil && len(inSession(busy(ps, filepath.Dir(exe), uint32(os.Getpid()), servicePIDs()), session)) > 0 {
+			quit = []string{mine}
+		}
+		_ = setReopen(quit)
+	case "reopen":
+		if !slices.Contains(reopening(), mine) {
+			return nil
+		}
+		fallthrough
+	case "start":
+		_ = setReopen(nil)
+		action = "start"
+	}
 	if token.IsElevated() && action == "start" {
 		return fmt.Errorf("the Windows desktop is elevated; refusing to start an administrator server")
 	}
 	// When the caller already is the desktop user, no token transition is needed
 	// for stop/configuration. This also supports administration on hosted CI.
 	currentUser, e := windows.GetCurrentProcessToken().GetTokenUser()
-	if e != nil {
-		return e
-	}
-	desktopUser, e := token.GetTokenUser()
 	if e != nil {
 		return e
 	}
@@ -138,3 +176,138 @@ func waitForQuit() error {
 }
 
 func ConfigureLogin(on bool) error { return setLogin(on) }
+
+// system: this runs as SYSTEM, as the update task does.
+func system() bool {
+	u, err := windows.GetCurrentProcessToken().GetTokenUser()
+	return err == nil && u.User.Sid.IsWellKnown(windows.WinLocalSystemSid)
+}
+
+// The trays an install quit, "<session> <user's SID>" each, kept where only
+// administrators write, to be opened again after it.
+const reopenKey, reopenValue = `SOFTWARE\WatchMyMedia`, "Reopen"
+
+func reopening() []string {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, reopenKey, registry.QUERY_VALUE)
+	if err != nil {
+		return nil
+	}
+	defer k.Close()
+	v, _, _ := k.GetStringsValue(reopenValue)
+	return v
+}
+
+func setReopen(v []string) error {
+	k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, reopenKey, registry.SET_VALUE)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	if len(v) == 0 {
+		if err = k.DeleteValue(reopenValue); errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
+			err = nil
+		}
+		return err
+	}
+	return k.SetStringsValue(reopenValue, v)
+}
+
+// quitEverySession quits the tray in each session that has one, as its
+// user (args: -quit, which waits until it is gone), and keeps which, to
+// open them again after.
+func quitEverySession(exe string, args []string) error {
+	ps, err := processes()
+	if err != nil {
+		return err
+	}
+	trays := busy(ps, filepath.Dir(exe), uint32(os.Getpid()), servicePIDs())
+	var quit []string
+	defer func() { _ = setReopen(quit) }()
+	return eachSession(func(session uint32, user string, token windows.Token) error {
+		if len(inSession(trays, session)) == 0 {
+			return nil
+		}
+		quit = append(quit, fmt.Sprintf("%d %s", session, user))
+		p, err := startAs(token, exe, args, windows.CREATE_NO_WINDOW)
+		if err != nil {
+			return fmt.Errorf("quit WatchMyMedia in session %d: %w", session, err)
+		}
+		if r, err := windows.WaitForSingleObject(p, 15000); err != nil || r != windows.WAIT_OBJECT_0 {
+			windows.CloseHandle(p)
+			return fmt.Errorf("WatchMyMedia in session %d didn't quit", session)
+		}
+		if code := exitCode(p); code != 0 { // closes p
+			return fmt.Errorf("WatchMyMedia in session %d didn't quit (exit %d)", session, code)
+		}
+		return nil
+	})
+}
+
+// reopenSessions opens the trays an install quit again, as their users,
+// in sessions they are still signed in to. A tray that would run elevated
+// isn't opened, as the shell's path refuses it too.
+func reopenSessions(exe string) error {
+	want := reopening()
+	_ = setReopen(nil)
+	return eachSession(func(session uint32, user string, token windows.Token) error {
+		if !slices.Contains(want, fmt.Sprintf("%d %s", session, user)) || token.IsElevated() {
+			return nil
+		}
+		// Not ended with the update task: away from its job, where Windows
+		// allows.
+		p, err := startAs(token, exe, []string{exe}, windows.CREATE_BREAKAWAY_FROM_JOB)
+		if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+			p, err = startAs(token, exe, []string{exe}, 0)
+		}
+		if err == nil {
+			windows.CloseHandle(p)
+		}
+		return err
+	})
+}
+
+// eachSession calls f for each signed-in session, with its user's token,
+// until one fails.
+func eachSession(f func(session uint32, user string, token windows.Token) error) error {
+	var sessions *windows.WTS_SESSION_INFO
+	var count uint32
+	if err := windows.WTSEnumerateSessions(0, 0, 1, &sessions, &count); err != nil {
+		return err
+	}
+	defer windows.WTSFreeMemory(uintptr(unsafe.Pointer(sessions)))
+	for _, s := range unsafe.Slice(sessions, count) {
+		var token windows.Token
+		if windows.WTSQueryUserToken(s.SessionID, &token) != nil {
+			continue // no one is signed in to it
+		}
+		u, err := token.GetTokenUser()
+		if err == nil {
+			err = f(s.SessionID, u.User.Sid.String(), token)
+		}
+		token.Close()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// startAs starts exe with args as token's user, in their session and on
+// their desktop.
+func startAs(token windows.Token, exe string, args []string, flags uint32) (windows.Handle, error) {
+	var env *uint16
+	if err := windows.CreateEnvironmentBlock(&env, token, false); err != nil {
+		return 0, err
+	}
+	defer windows.DestroyEnvironmentBlock(env)
+	si := windows.StartupInfo{Desktop: u16(`winsta0\default`)}
+	si.Cb = uint32(unsafe.Sizeof(si))
+	var pi windows.ProcessInformation
+	err := windows.CreateProcessAsUser(token, u16(exe), u16(windows.ComposeCommandLine(args)), nil, nil, false,
+		flags|windows.CREATE_UNICODE_ENVIRONMENT, env, u16(filepath.Dir(exe)), &si, &pi)
+	if err != nil {
+		return 0, err
+	}
+	windows.CloseHandle(pi.Thread)
+	return pi.Process, nil
+}

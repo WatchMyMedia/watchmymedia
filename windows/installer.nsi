@@ -23,12 +23,23 @@ Name "WatchMyMedia"
 !ifndef CI_SERVER_HOST
  !define CI_SERVER_HOST "false"
 !endif
+!ifndef VERSION_NUMERIC
+ !define VERSION_NUMERIC "0.0.0.0"
+!endif
+; The version resource says which version this installs: the app reads its
+; ProductVersion before it runs an update, and refuses one that says another.
+VIProductVersion "${VERSION_NUMERIC}"
+VIFileVersion "${VERSION_NUMERIC}"
+VIAddVersionKey /LANG=1033 "ProductVersion" "${VERSION}"
+VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}"
+VIAddVersionKey /LANG=1033 "CompanyName" "Eldwick Software LLC"
+VIAddVersionKey /LANG=1033 "LegalCopyright" "Eldwick Software LLC"
 !if "${CI_SERVER_HOST}" == "true"
- VIProductVersion "0.0.0.0"
  VIAddVersionKey /LANG=1033 "ProductName" "WatchMyMedia (CI host validation only)"
  VIAddVersionKey /LANG=1033 "FileDescription" "WatchMyMedia CI host validation installer"
- VIAddVersionKey /LANG=1033 "FileVersion" "development"
- VIAddVersionKey /LANG=1033 "LegalCopyright" "Eldwick Software LLC"
+!else
+ VIAddVersionKey /LANG=1033 "ProductName" "WatchMyMedia"
+ VIAddVersionKey /LANG=1033 "FileDescription" "WatchMyMedia installer"
 !endif
 !ifdef SIGN_SCRIPT
  !if "${CI_SERVER_HOST}" == "true"
@@ -41,7 +52,6 @@ Name "WatchMyMedia"
 !endif
 OutFile "${OUTPUT}"
 InstallDir "$PROGRAMFILES64\WatchMyMedia"
-InstallDirRegKey HKLM "Software\WatchMyMedia" "InstallLocation"
 ShowInstDetails show
 ShowUninstDetails show
 ; StartMode: 1 at sign-in, 2 as the server's Windows service before anyone
@@ -54,6 +64,11 @@ Var ServiceInstalled
 ; The worker's service: a PC that converts for a server elsewhere, before
 ; anyone signs in. It runs this app and the worker from these files.
 Var WorkerInstalled
+; What this install stopped or moved aside, for .onInstFailed to put back.
+Var StoppedDesktop
+Var StoppedServer
+Var StoppedWorker
+Var MovedAside
 Var WelcomeText
 Var FinishText
 Var UninstallText
@@ -76,6 +91,53 @@ UninstPage custom un.DataPage un.DataLeave
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
+; MoveAside renames a file this install replaces to NAME.old, deleting an
+; older one first; a file that can't be (another program has it open)
+; stops the install, which .onInstFailed undoes.
+!macro MoveAside NAME
+ ${If} ${FileExists} "$INSTDIR\${NAME}"
+  Delete "$INSTDIR\${NAME}.old"
+  ClearErrors
+  Rename "$INSTDIR\${NAME}" "$INSTDIR\${NAME}.old"
+  ${If} ${Errors}
+   MessageBox MB_ICONSTOP "Windows could not replace $INSTDIR\${NAME}, which another program has open. Close it, then run the installer again. Nothing was changed." /SD IDOK
+   SetErrorLevel 1
+   Abort
+  ${EndIf}
+  StrCpy $MovedAside 1
+ ${EndIf}
+!macroend
+; PutBack undoes MoveAside, for an install that failed.
+!macro PutBack NAME
+ ${If} ${FileExists} "$INSTDIR\${NAME}.old"
+  Delete "$INSTDIR\${NAME}"
+  Rename "$INSTDIR\${NAME}.old" "$INSTDIR\${NAME}"
+ ${EndIf}
+!macroend
+; Forget deletes what MoveAside kept, now or, while it runs, at restart.
+!macro Forget NAME
+ Delete /REBOOTOK "$INSTDIR\${NAME}.old"
+!macroend
+; An install that stops puts back what it changed and starts again what it
+; stopped: the files, the services and the trays.
+Function .onInstFailed
+ ${If} $MovedAside == 1
+  !insertmacro PutBack "WatchMyMedia.exe"
+  !insertmacro PutBack "watchmymedia-server.exe"
+  !insertmacro PutBack "ffmpeg.exe"
+  !insertmacro PutBack "ffprobe.exe"
+  !insertmacro PutBack "WinSparkle.dll"
+ ${EndIf}
+ ${If} $StoppedServer == 1
+  ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -service start' $0
+ ${EndIf}
+ ${If} $StoppedWorker == 1
+  ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -service worker-start' $0
+ ${EndIf}
+ ${If} $StoppedDesktop == 1
+  ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -desktop-action reopen' $0
+ ${EndIf}
+FunctionEnd
 Function .onInit
  ${IfNot} ${RunningX64}
   MessageBox MB_ICONSTOP "WatchMyMedia requires Windows 11 25H2 or later on an x64 PC.$\r$\n$\r$\nUpdate Windows or use a supported PC to run the desktop app." /SD IDOK
@@ -99,6 +161,17 @@ Function .onInit
  ${EndIf}
  SetRegView 64
  SetShellVarContext all
+ ; An update installs where WatchMyMedia is, in the 64-bit registry, unless
+ ; /D= names another folder.
+ ReadRegStr $0 HKLM "Software\WatchMyMedia" "InstallLocation"
+ ${If} $0 != ""
+ ${AndIf} $INSTDIR == "$PROGRAMFILES64\WatchMyMedia"
+  StrCpy $INSTDIR $0
+ ${EndIf}
+ StrCpy $StoppedDesktop 0
+ StrCpy $StoppedServer 0
+ StrCpy $StoppedWorker 0
+ StrCpy $MovedAside 0
  StrCpy $StartMode 1
  StrCpy $WelcomeText "WatchMyMedia runs your media server, or converts video for one, from the notification area.$\r$\n$\r$\nAn update stops playback while files are replaced. Your library and settings stay in your Windows user account."
  StrCpy $FinishText "WatchMyMedia has been installed on this PC."
@@ -137,14 +210,24 @@ Section "WatchMyMedia" Main
  StrCpy $Updating 0
  IfFileExists "$INSTDIR\WatchMyMedia.exe" 0 stopped
   StrCpy $Updating 1
+  ; The trays first, in every session when the update task runs this; then
+  ; whether anything else still uses the files, before any service stops.
+  StrCpy $StoppedDesktop 1
   ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -desktop-action stop' $0
   ${If} $0 != 0
    MessageBox MB_ICONSTOP "Could not stop WatchMyMedia. Quit the app in each signed-in user's notification area, then run the installer again." /SD IDOK
    SetErrorLevel 1
    Abort
   ${EndIf}
+  ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -check-install-idle' $0
+  ${If} $0 != 0
+   MessageBox MB_ICONSTOP "WatchMyMedia is still running in another Windows session. Quit it there before updating." /SD IDOK
+   SetErrorLevel 1
+   Abort
+  ${EndIf}
   ; The service runs the server from these files: stop it to replace them.
   ${If} $ServiceInstalled == 1
+   StrCpy $StoppedServer 1
    ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -service stop' $0
    ${If} $0 != 0
     MessageBox MB_ICONSTOP "Could not stop the WatchMyMedia service. Stop it in the app's menu or in Services, then run the installer again." /SD IDOK
@@ -153,6 +236,7 @@ Section "WatchMyMedia" Main
    ${EndIf}
   ${EndIf}
   ${If} $WorkerInstalled == 1
+   StrCpy $StoppedWorker 1
    ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -service worker-stop' $0
    ${If} $0 != 0
     MessageBox MB_ICONSTOP "Could not stop the WatchMyMedia worker service. Stop it in Services, then run the installer again." /SD IDOK
@@ -160,13 +244,24 @@ Section "WatchMyMedia" Main
     Abort
    ${EndIf}
   ${EndIf}
-  ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -check-install-idle' $0
-  ${If} $0 != 0
-   MessageBox MB_ICONSTOP "WatchMyMedia is still running in another Windows session. Quit it there before updating." /SD IDOK
-   SetErrorLevel 1
-   Abort
-  ${EndIf}
  stopped:
+ ; SYSTEM runs these files: only administrators may change the folder, and
+ ; nothing another account made, or a link, is installed beside.
+ nsExec::ExecToStack '"$PLUGINSDIR\platform-check.exe" -no-browser -secure-install-dir "$INSTDIR"'
+ Pop $0
+ Pop $1
+ ${If} $0 != 0
+  MessageBox MB_ICONSTOP "$1" /SD IDOK
+  SetErrorLevel 1
+  Abort
+ ${EndIf}
+ ; A running program's file can be renamed, never replaced: the app that
+ ; runs an update is still running it, and waits for this installer.
+ !insertmacro MoveAside "WatchMyMedia.exe"
+ !insertmacro MoveAside "watchmymedia-server.exe"
+ !insertmacro MoveAside "ffmpeg.exe"
+ !insertmacro MoveAside "ffprobe.exe"
+ !insertmacro MoveAside "WinSparkle.dll"
  SetOutPath "$INSTDIR"
  SetOverwrite on
  ClearErrors
@@ -185,6 +280,13 @@ Section "WatchMyMedia" Main
   Abort
  ${EndIf}
  WriteUninstaller "$INSTDIR\uninstall.exe"
+ ; Installed: what was moved aside goes, the running app's as it ends.
+ StrCpy $MovedAside 0
+ !insertmacro Forget "WatchMyMedia.exe"
+ !insertmacro Forget "watchmymedia-server.exe"
+ !insertmacro Forget "ffmpeg.exe"
+ !insertmacro Forget "ffprobe.exe"
+ !insertmacro Forget "WinSparkle.dll"
  WriteRegStr HKLM "Software\WatchMyMedia" "InstallLocation" "$INSTDIR"
  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\WatchMyMedia" "DisplayName" "WatchMyMedia"
  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\WatchMyMedia" "DisplayVersion" "${VERSION}"
@@ -207,6 +309,13 @@ Section "WatchMyMedia" Main
  Pop $1
  ${If} $0 != 0
   MessageBox MB_ICONEXCLAMATION "Windows could not add the private-network firewall rule. Other devices may not reach the server until the rule is added." /SD IDOK
+ ${EndIf}
+ ; The task that updates a worker to its server's version, as SYSTEM.
+ nsExec::ExecToStack '"$INSTDIR\WatchMyMedia.exe" -no-browser -service update-task'
+ Pop $0
+ Pop $1
+ ${If} $0 != 0
+  DetailPrint "The task that updates a worker wasn't added: $1"
  ${EndIf}
  ; The service: an update brings it up to date with its data and port and
  ; starts it; a new choice of it moves the desktop user's server into it.
@@ -337,9 +446,8 @@ Section "Uninstall"
  nsExec::ExecToStack '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="WatchMyMedia server"'
  Pop $0
  Pop $1
- ; The worker's update task goes with its service; this catches one left
- ; behind by a service removed by hand.
- nsExec::ExecToStack '"$SYSDIR\schtasks.exe" /Delete /TN "\WatchMyMedia\Worker update" /F'
+ ; The worker's update task, its event source and its folder.
+ nsExec::ExecToStack '"$INSTDIR\WatchMyMedia.exe" -no-browser -service update-task-remove'
  Pop $0
  Pop $1
  Delete "$SMPROGRAMS\WatchMyMedia\WatchMyMedia.lnk"
@@ -357,5 +465,10 @@ Section "Uninstall"
  Delete "$INSTDIR\WINSPARKLE-LICENSE.txt"
  Delete "$INSTDIR\WINSPARKLE-VERSION"
  Delete "$INSTDIR\uninstall.exe"
+ !insertmacro Forget "WatchMyMedia.exe"
+ !insertmacro Forget "watchmymedia-server.exe"
+ !insertmacro Forget "ffmpeg.exe"
+ !insertmacro Forget "ffprobe.exe"
+ !insertmacro Forget "WinSparkle.dll"
  RMDir "$INSTDIR"
 SectionEnd

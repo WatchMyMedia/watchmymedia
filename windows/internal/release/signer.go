@@ -20,6 +20,9 @@ type Identity struct {
 	Publisher      string `json:"publisher"`
 	IdentityEKU    string `json:"identityEku"`
 	RootThumbprint string `json:"rootThumbprint"`
+	// Untimestamped lets a signature without a timestamp through: only a
+	// CI-only build's signer, made for the run, has it.
+	Untimestamped bool `json:"untimestamped,omitempty"`
 }
 
 // Signer is the identity releases are signed with. A test keeps it the
@@ -46,7 +49,7 @@ func (id Identity) Check(s Signature) error {
 	case reason != "":
 	case s.Root == nil || !strings.EqualFold(Thumbprint(s.Root), id.RootThumbprint):
 		reason = "not issued under the pinned Microsoft root"
-	case !s.Timestamped:
+	case !s.Timestamped && !id.Untimestamped:
 		reason = "not timestamped"
 	default:
 		return nil

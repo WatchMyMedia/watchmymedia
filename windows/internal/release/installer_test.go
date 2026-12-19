@@ -1,0 +1,94 @@
+package release
+
+import (
+	"os"
+	"os/exec"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+func readInstaller(t *testing.T, name string) string {
+	t.Helper()
+	b, err := os.ReadFile("../../" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.ReplaceAll(string(b), "\r\n", "\n")
+}
+
+// outsideIf: line is in the script whatever it is built for, not inside
+// an !if.
+func outsideIf(script, line string) bool {
+	i := strings.Index(script, "\n"+line+"\n")
+	if i < 0 {
+		return false
+	}
+	depth := 0
+	for _, l := range strings.Split(script[:i], "\n") {
+		switch l = strings.TrimSpace(l); {
+		case strings.HasPrefix(l, "!if"):
+			depth++
+		case l == "!endif":
+			depth--
+		}
+	}
+	return depth == 0
+}
+
+// Every installer says the version it installs, which the app checks before
+// it runs one (SaysVersion), and installer.sh numbers it from the tag.
+func TestTheInstallerSaysItsVersion(t *testing.T) {
+	nsi := readInstaller(t, "installer.nsi")
+	for _, line := range []string{`VIProductVersion "${VERSION_NUMERIC}"`, `VIAddVersionKey /LANG=1033 "ProductVersion" "${VERSION}"`} {
+		if !outsideIf(nsi, line) {
+			t.Errorf("installer.nsi doesn't always say %s", line)
+		}
+	}
+	sh := readInstaller(t, "installer.sh")
+	if !strings.Contains(sh, `-DVERSION_NUMERIC="$numeric"`) {
+		t.Error("installer.sh doesn't pass the version's numbers")
+	}
+	numbering := regexp.MustCompile(`(?s)\nnumeric=0\.0\.0\.0\n.*?\nfi\n`).FindString(sh)
+	if numbering == "" {
+		t.Fatal("installer.sh doesn't number the version")
+	}
+	for version, want := range map[string]string{"3.3.1": "3.3.1.0", "3.3.1-beta.2": "3.3.1.0", "12.0.4+ci": "12.0.4.0", "development": "0.0.0.0"} {
+		out, err := exec.Command("bash", "-c", "version="+version+numbering+`echo "$numeric"`).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.TrimSpace(string(out)); got != want {
+			t.Errorf("%s is numbered %s, not %s", version, got, want)
+		}
+	}
+}
+
+// An update installs where WatchMyMedia is, read from the 64-bit registry
+// (InstallDirRegKey reads the 32-bit one); asks whether anything else uses
+// the files before it stops a service; and, if it stops, starts again what
+// it stopped.
+func TestTheInstallerChecksBeforeItStopsAndPutsBackWhenItFails(t *testing.T) {
+	nsi := readInstaller(t, "installer.nsi")
+	if strings.Contains(nsi, "InstallDirRegKey") {
+		t.Error("InstallDirRegKey reads the 32-bit registry")
+	}
+	main := nsi[strings.Index(nsi, `Section "WatchMyMedia" Main`):]
+	main = main[:strings.Index(main, "SectionEnd")]
+	order := []string{"-desktop-action stop", "-check-install-idle", "-service stop", "-service worker-stop", "-secure-install-dir", `MoveAside "WatchMyMedia.exe"`, `File "${APPDIR}\WatchMyMedia.exe"`, "-service update-task"}
+	at := 0
+	for _, step := range order {
+		i := strings.Index(main[at:], step)
+		if i < 0 {
+			t.Fatalf("%q isn't where it should be, after %q", step, main[:at][max(0, at-40):])
+		}
+		at += i
+	}
+	failed := nsi[strings.Index(nsi, "Function .onInstFailed"):]
+	failed = failed[:strings.Index(failed, "FunctionEnd")]
+	for _, undo := range []string{`PutBack "WatchMyMedia.exe"`, "-service start", "-service worker-start", "-desktop-action reopen"} {
+		if !strings.Contains(failed, undo) {
+			t.Errorf(".onInstFailed doesn't %s", undo)
+		}
+	}
+}

@@ -23,7 +23,36 @@ func Authenticode(file string) error {
 	if err != nil {
 		return err
 	}
-	return Signer.Check(s)
+	return signer().Check(s)
+}
+
+// FileVersion is the ProductVersion a file's version resource gives, in
+// the first language it has one in: the installer's, which installer.nsi
+// sets from the release's tag.
+func FileVersion(file string) (string, error) {
+	size, err := windows.GetFileVersionInfoSize(file, nil)
+	if err != nil {
+		return "", err
+	}
+	buf := make([]byte, size)
+	if err = windows.GetFileVersionInfo(file, 0, size, unsafe.Pointer(&buf[0])); err != nil {
+		return "", err
+	}
+	var p unsafe.Pointer
+	var n uint32
+	if err = windows.VerQueryValue(unsafe.Pointer(&buf[0]), `\VarFileInfo\Translation`, unsafe.Pointer(&p), &n); err != nil || n < 4 {
+		return "", errors.New("it has no version resource")
+	}
+	pairs := unsafe.Slice((*uint16)(p), n/2)
+	for i := 0; i+1 < len(pairs); i += 2 {
+		var v unsafe.Pointer
+		var vn uint32
+		key := fmt.Sprintf(`\StringFileInfo\%04x%04x\ProductVersion`, pairs[i], pairs[i+1])
+		if windows.VerQueryValue(unsafe.Pointer(&buf[0]), key, unsafe.Pointer(&v), &vn) == nil && vn > 0 {
+			return windows.UTF16PtrToString((*uint16)(v)), nil
+		}
+	}
+	return "", errors.New("its version resource names no product version")
 }
 
 // cryptProviderSgnr is CRYPT_PROVIDER_SGNR, to its counter-signers.

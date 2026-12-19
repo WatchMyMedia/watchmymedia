@@ -624,6 +624,17 @@ jobs:
         run: |
           $version = $env:GITHUB_REF_NAME -replace '^v', ''
           ./windows/verify-installer.ps1 -AppDir "$env:GITHUB_WORKSPACE\build\windows-app" -Installer "$env:GITHUB_WORKSPACE\build\windows-installer\WatchMyMedia-$version-x64-setup-unsigned.exe" -Uninstaller "$env:GITHUB_WORKSPACE\build\windows-installer\uninstall.exe"
+      # Before it is attached: the check every PC makes before it runs an
+      # update, by the app's own code. It reads the signature and the version
+      # the installer says it is.
+      - name: Check the installer as the app checks an update
+        shell: pwsh
+        working-directory: windows
+        run: |
+          $env:WATCHMYMEDIA_INSTALLER_VERSION = $env:GITHUB_REF_NAME -replace '^v', ''
+          $env:WATCHMYMEDIA_INSTALLER = "$env:GITHUB_WORKSPACE\build\windows-installer\WatchMyMedia-$($env:WATCHMYMEDIA_INSTALLER_VERSION)-x64-setup.exe"
+          go test ./internal/release -run '^TestTheInstallerPassesTheAppsOwnCheck$' -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           files: build/windows-installer/WatchMyMedia-*-x64-setup.exe

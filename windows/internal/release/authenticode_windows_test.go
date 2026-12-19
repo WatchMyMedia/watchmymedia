@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/windows"
 )
 
 // Windows itself reads a signature: one in a program signed with an
@@ -56,5 +58,40 @@ func TestAnUnsignedProgramIsntWatchMyMedias(t *testing.T) {
 	}
 	if err := Authenticode(self); err == nil {
 		t.Error("took an unsigned program as WatchMyMedia's")
+	}
+}
+
+// The version an installer says it is comes from its version resource; a
+// file with none says nothing.
+func TestAFilesVersionIsWhatItsVersionResourceSays(t *testing.T) {
+	sys, err := windows.GetSystemDirectory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, err := FileVersion(filepath.Join(sys, "kernel32.dll")); err != nil || !strings.HasPrefix(v, "10.") {
+		t.Errorf("kernel32.dll says %q: %v", v, err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, err := FileVersion(exe); err == nil {
+		t.Errorf("a file with no version resource says %q", v)
+	}
+}
+
+// A release's installer passes the check every PC makes before it runs
+// one: release.yml runs this on the signed installer before attaching it,
+// and CI's update test on the installer it signed for the run.
+func TestTheInstallerPassesTheAppsOwnCheck(t *testing.T) {
+	file, v := os.Getenv("WATCHMYMEDIA_INSTALLER"), os.Getenv("WATCHMYMEDIA_INSTALLER_VERSION")
+	if file == "" {
+		t.Skip("WATCHMYMEDIA_INSTALLER names a built installer")
+	}
+	if err := Authenticode(file); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaysVersion(file, v, FileVersion); err != nil {
+		t.Fatal(err)
 	}
 }

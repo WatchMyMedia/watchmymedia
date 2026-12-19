@@ -21,11 +21,27 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"watchmymedia/windows/internal/files"
 )
 
 // The update feed and its Ed25519 public key (base64), which release builds
 // set (build.sh); a development build has neither and updates nothing.
-var feedURL, publicKey string
+// ciSigner is an Identity, as base64 JSON, that only CI-only builds set
+// (build.sh refuses it otherwise): the update test signs its installers
+// with a certificate made for the run, since CI never signs as
+// WatchMyMedia.
+var feedURL, publicKey, ciSigner string
+
+// signer is who must have signed an installer: Signer, or in a CI-only
+// build the run's own.
+func signer() Identity {
+	var id Identity
+	if b, err := base64.StdEncoding.DecodeString(ciSigner); ciSigner != "" && err == nil && json.Unmarshal(b, &id) == nil && id.Publisher != "" {
+		return id
+	}
+	return Signer
+}
 
 // Feed is the update feed's address and public key, or "" in a
 // development build.
@@ -128,20 +144,35 @@ type Fetcher struct {
 	Client *http.Client
 	// Signed checks the installer's Authenticode signature: Authenticode.
 	Signed func(file string) error
+	// Version reads the version the installer says it installs, from its
+	// own version resource: FileVersion. Neither signature names the
+	// version, so this is what ties the file to the version asked for.
+	Version func(file string) (string, error)
 }
 
 // Default fetches from this build's feed.
-func Default() Fetcher { return Fetcher{List: ListURL(feedURL), Key: publicKey, Signed: Authenticode} }
+func Default() Fetcher {
+	return Fetcher{List: ListURL(feedURL), Key: publicKey, Signed: Authenticode, Version: FileVersion}
+}
 
-// Get downloads version's installer into dir, checks it, and returns where
-// it is. Nothing is left in dir when a check fails.
+// Get puts version's installer in dir, checked, and returns where it is:
+// one already there that passes every check is used as it is, and never
+// fetched again; otherwise it is downloaded. Nothing is left in dir when a
+// check fails.
 func (f Fetcher) Get(ctx context.Context, v, dir string) (Release, string, error) {
-	if f.Signed == nil {
-		return Release{}, "", errors.New("nothing checks the installer's signature")
+	if f.Signed == nil || f.Version == nil {
+		return Release{}, "", errors.New("nothing checks the installer's signature and version")
 	}
 	r, err := f.Listed(ctx, v)
 	if err != nil {
 		return r, "", err
+	}
+	file := filepath.Join(dir, "WatchMyMedia-"+r.Version+"-x64-setup.exe")
+	if b, err := os.ReadFile(file); err == nil {
+		if f.verify(r, file, b) == nil {
+			return r, file, nil
+		}
+		_ = os.Remove(file)
 	}
 	u, err := url.Parse(r.URL)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
@@ -158,15 +189,40 @@ func (f Fetcher) Get(ctx context.Context, v, dir string) (Release, string, error
 	if err = r.Check(b, f.Key); err != nil {
 		return r, "", err
 	}
-	file := filepath.Join(dir, "WatchMyMedia-"+r.Version+"-x64-setup.exe")
-	if err = os.WriteFile(file, b, 0o600); err == nil {
-		err = f.Signed(file)
+	if err = files.Replace(file, b); err == nil {
+		err = f.verify(r, file, b)
 	}
 	if err != nil {
 		_ = os.Remove(file)
 		return r, "", err
 	}
 	return r, file, nil
+}
+
+// verify checks an installer in file, b, as Get does: the release list's
+// size, hash and Ed25519 signature, its Authenticode signature, and that
+// it says it installs exactly r's version.
+func (f Fetcher) verify(r Release, file string, b []byte) error {
+	if err := r.Check(b, f.Key); err != nil {
+		return err
+	}
+	if err := f.Signed(file); err != nil {
+		return err
+	}
+	return SaysVersion(file, r.Version, f.Version)
+}
+
+// SaysVersion checks that the installer in file says it installs exactly
+// version v, as read reads it.
+func SaysVersion(file, v string, read func(string) (string, error)) error {
+	got, err := read(file)
+	if err != nil {
+		return fmt.Errorf("the installer doesn't say which version it installs: %w", err)
+	}
+	if strings.TrimPrefix(strings.TrimSpace(got), "v") != strings.TrimPrefix(v, "v") {
+		return fmt.Errorf("the installer is WatchMyMedia %s, not %s", got, v)
+	}
+	return nil
 }
 
 // Listed is version v's Windows installer in the release list, without
