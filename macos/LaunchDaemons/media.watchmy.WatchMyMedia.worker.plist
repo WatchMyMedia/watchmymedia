@@ -15,7 +15,9 @@
   `data/`. ServicePaths in the app names these paths.
 
   It exits 0 only when it means to stop; launchd starts it again after
-  anything else, no sooner than a minute after the last start.
+  anything else, no sooner than a minute after the last start. Stopped, it
+  drains for up to 55 s while its plays move to another machine:
+  ExitTimeOut gives it that before launchd kills it.
 -->
 <plist version="1.0">
 <dict>
@@ -52,6 +54,8 @@
 	</dict>
 	<key>ThrottleInterval</key>
 	<integer>60</integer>
+	<key>ExitTimeOut</key>
+	<integer>70</integer>
 	<key>StandardOutPath</key>
 	<string>/Library/Logs/WatchMyMedia Worker.log</string>
 	<key>StandardErrorPath</key>

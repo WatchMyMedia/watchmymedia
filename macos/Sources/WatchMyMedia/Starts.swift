@@ -194,15 +194,22 @@ struct SocketClaims: ServiceClaims {
         }
     }
 
-    /// One request and its answer, blocking: run off the main actor.
-    static func exchange(_ line: String, at path: String) throws -> ClaimAnswer {
+    /// A socket for one exchange. A service that closes it early fails the
+    /// write with EPIPE, never a SIGPIPE that would end the app.
+    static func makeSocket() throws -> Int32 {
         let descriptor = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
         guard descriptor >= 0 else { throw Failure.socket(errno) }
-        defer { close(descriptor) }
-        // Release waits for the plays here to move to another machine.
-        var timeout = timeval(tv_sec: 60, tv_usec: 0)
-        setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
-        setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        var on: Int32 = 1
+        guard setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size)) == 0 else {
+            let failure = errno
+            close(descriptor)
+            throw Failure.socket(failure)
+        }
+        return descriptor
+    }
+
+    /// Connects `descriptor` to the socket at `path`: 0, or -1 with errno.
+    static func connect(_ descriptor: Int32, to path: String) throws -> Int32 {
         var address = sockaddr_un()
         address.sun_family = sa_family_t(AF_UNIX)
         let bytes = Array(path.utf8)
@@ -210,11 +217,22 @@ struct SocketClaims: ServiceClaims {
         withUnsafeMutableBytes(of: &address.sun_path) { buffer in
             buffer.copyBytes(from: bytes)
         }
-        let connected = withUnsafePointer(to: &address) { pointer in
+        return withUnsafePointer(to: &address) { pointer in
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                connect(descriptor, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+                Darwin.connect(descriptor, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
             }
         }
+    }
+
+    /// One request and its answer, blocking: run off the main actor.
+    static func exchange(_ line: String, at path: String) throws -> ClaimAnswer {
+        let descriptor = try makeSocket()
+        defer { close(descriptor) }
+        // Release waits for the plays here to move to another machine.
+        var timeout = timeval(tv_sec: 60, tv_usec: 0)
+        setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        let connected = try connect(descriptor, to: path)
         guard connected == 0 else { throw Failure.socket(errno) }
         let request = Array((line + "\n").utf8)
         guard write(descriptor, request, request.count) == request.count else { throw Failure.socket(errno) }

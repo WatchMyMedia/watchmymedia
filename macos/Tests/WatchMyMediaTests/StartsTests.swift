@@ -714,6 +714,37 @@ final class StartsTests: XCTestCase {
         }
     }
 
+    /// A service that closes the connection early: the app's write fails
+    /// with EPIPE rather than a SIGPIPE that would end the app, and the
+    /// exchange answers nothing it knows.
+    func testAClaimPeerClosingEarlyEndsNothing() throws {
+        let path = harness.root.appendingPathComponent("early.sock").path
+        let listener = ClosingSocket.listen(at: path)
+        defer { close(listener); unlink(path) }
+
+        let client = try SocketClaims.makeSocket()
+        defer { close(client) }
+        var on: Int32 = 0
+        var size = socklen_t(MemoryLayout<Int32>.size)
+        XCTAssertEqual(getsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &on, &size), 0)
+        XCTAssertEqual(on, 1)
+        XCTAssertEqual(try SocketClaims.connect(client, to: path), 0)
+        close(accept(listener, nil, nil))
+        var byte: UInt8 = 0
+        XCTAssertEqual(read(client, &byte, 1), 0, "the peer has gone")
+        let line = Array("claim\n".utf8)
+        XCTAssertEqual(write(client, line, line.count), -1)
+        XCTAssertEqual(errno, EPIPE)
+
+        Thread.detachNewThread { close(accept(listener, nil, nil)) }
+        do {
+            let answer = try SocketClaims.exchange("claim", at: path)
+            XCTAssertEqual(answer, .unknown)
+        } catch let SocketClaims.Failure.socket(code) {
+            XCTAssertTrue([EPIPE, ECONNRESET].contains(code), "\(code)")
+        }
+    }
+
     /// The plist launchd runs, which names what the app follows.
     func testTheServicePlist() throws {
         let macos = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -730,6 +761,8 @@ final class StartsTests: XCTestCase {
         // Restarted after a failure only, a minute apart at most often.
         XCTAssertEqual(plist["KeepAlive"] as? [String: Bool], ["SuccessfulExit": false])
         XCTAssertEqual(plist["ThrottleInterval"] as? Int, 60)
+        // launchd waits out the 55 s drain before it kills the program.
+        XCTAssertGreaterThan(try XCTUnwrap(plist["ExitTimeOut"] as? Int), 55)
         // The service's own lines go outside data/, where root opens
         // nothing, to a folder launchd doesn't have to make; the worker
         // writes and rotates its log in data/.
@@ -746,6 +779,21 @@ final class StartsTests: XCTestCase {
 }
 
 /// A UNIX socket that takes one line and answers one, as the service does.
+/// A service that closes the connection without reading the request.
+enum ClosingSocket {
+    static func listen(at path: String) -> Int32 {
+        let listener = socket(AF_UNIX, SOCK_STREAM, 0)
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: Array(path.utf8)) }
+        _ = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(listener, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        Darwin.listen(listener, 1)
+        return listener
+    }
+}
+
 enum OneAnswerSocket {
     nonisolated(unsafe) static var heard: String?
 
