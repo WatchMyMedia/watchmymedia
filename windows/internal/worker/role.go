@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+
+	"watchmymedia/windows/internal/files"
 )
 
 // Role is what this PC does for the person signed in.
@@ -43,11 +45,7 @@ func (s Saved) Save(dir string) error {
 	if err != nil {
 		return err
 	}
-	tmp := filepath.Join(dir, RoleFile+".tmp")
-	if err = os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, filepath.Join(dir, RoleFile))
+	return files.Replace(filepath.Join(dir, RoleFile), b)
 }
 
 // Mode is how the tray runs.

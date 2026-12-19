@@ -121,14 +121,33 @@ func makeService(server, dataDir string, port int) error {
 	if err != nil {
 		return &stepError{"RegSetValue", err}
 	}
-	if err = os.MkdirAll(dataDir, 0o700); err != nil {
+	// Before copying anything in, so the copies inherit its permissions.
+	return dataFolders(dataDir)
+}
+
+// dataFolders makes the data folder its own permissions, inherited by
+// nothing above it: the service's account, SYSTEM and Administrators have
+// full control, and no one else can read it (it holds password hashes,
+// sessions and API keys). The account needs full control, not just modify:
+// the server gives the folders it keeps keys in (Plex grants, AI keys)
+// permissions of their own, which takes WRITE_DAC. Its Logs folder the
+// PC's users may also read, for the tray's Show logs.
+func dataFolders(dataDir string) error {
+	sid, err := accountSID()
+	if err != nil {
+		return err
+	}
+	// A data folder chosen elsewhere may be the first in its parent.
+	if err = os.MkdirAll(filepath.Dir(dataDir), 0o755); err != nil {
 		return &stepError{"CreateDirectory", err}
 	}
-	// Before copying anything in, so the copies inherit it.
-	if err = protectDataDir(dataDir); err != nil {
-		return &stepError{"SetNamedSecurityInfo", fmt.Errorf("set the data folder's permissions: %w", err)}
+	if err = secureDir(dataDir, folderSDDL(sid, ""), sid); err != nil {
+		return &stepError{"CreateDirectory", err}
 	}
-	return openLogs(dataDir)
+	if err = secureDir(filepath.Join(dataDir, "Logs"), folderSDDL(sid, usersRead), sid); err != nil {
+		return &stepError{"CreateDirectory", err}
+	}
+	return nil
 }
 
 // ensureService makes a service of WatchMyMedia's, or brings it up to
@@ -191,21 +210,6 @@ func ensureService(name string, cfg mgr.Config, exe string, args ...string) erro
 	return nil
 }
 
-// openLogs lets the PC's users read the service's logs, which the tray's
-// Show logs opens, and nothing else in its data folder.
-func openLogs(dataDir string) error { return readableLogs(filepath.Join(dataDir, "Logs")) }
-
-func readableLogs(logs string) error {
-	if err := os.MkdirAll(logs, 0o700); err != nil {
-		return err
-	}
-	users, err := windows.CreateWellKnownSid(windows.WinBuiltinUsersSid)
-	if err != nil {
-		return err
-	}
-	return addAccess(logs, users, windows.FILE_GENERIC_READ|windows.FILE_GENERIC_EXECUTE, windows.TRUSTEE_IS_GROUP)
-}
-
 // stepError is a failure with the Windows call it came from, for the
 // reference line the tray shows: "CreateService, error 5".
 type stepError struct {
@@ -249,36 +253,6 @@ func lookupAccount(account string) (*windows.SID, error) {
 		return nil, fmt.Errorf("look up %s (is the service installed?): %w", account, err)
 	}
 	return sid, nil
-}
-
-// protectDataDir gives the data folder its own permissions, inherited by
-// nothing above it: the service's account, SYSTEM and Administrators have
-// full control, and no one else can read it (it holds password hashes,
-// sessions and API keys). The account needs full control, not just modify:
-// the server gives the folders it keeps keys in (Plex grants, AI keys)
-// permissions of their own, which takes WRITE_DAC, and folders copied in
-// from a per-user install belong to Administrators, not to it.
-func protectDataDir(dir string) error {
-	sid, err := accountSID()
-	if err != nil {
-		return err
-	}
-	return protect(dir, sid, "")
-}
-
-// protect gives a folder permissions of its own: full control for SYSTEM,
-// Administrators and the service's account, and more entries after them.
-func protect(dir string, sid *windows.SID, more string) error {
-	sd, err := windows.SecurityDescriptorFromString("D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;" + sid.String() + ")" + more)
-	if err != nil {
-		return err
-	}
-	dacl, _, err := sd.DACL()
-	if err != nil {
-		return err
-	}
-	return windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT,
-		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil)
 }
 
 // Grant gives the service's account access to a library folder and

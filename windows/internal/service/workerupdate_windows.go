@@ -9,7 +9,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc/eventlog"
@@ -27,7 +26,7 @@ func updateWorker() error {
 	}
 	work := updateWorkDir(dir)
 	logf := updateLog(dir)
-	if err = privateDir(work, updateDirSDDL); err != nil {
+	if err = secureDir(work, updateDirSDDL); err != nil {
 		logf("WatchMyMedia couldn't make the folder it updates from: " + err.Error())
 		return err
 	}
@@ -81,54 +80,7 @@ func startInstaller(file, args string) error {
 
 // updateDirSDDL: only SYSTEM, which the task runs as, and Administrators
 // may open the task's folder.
-const updateDirSDDL = "O:SYG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
-
-// privateDir makes a folder with the permissions sddl gives it, in the
-// call that makes it, so no one else can open it in between. One already
-// there owned by SYSTEM, Administrators or one of owners is kept, with what
-// is in it. One owned by anyone else, or that isn't a plain folder, was
-// made by someone else, who as its owner could change its permissions
-// later: it goes, and the folder is made afresh. ProgramData lets the PC's
-// users make folders. Permissions are never set on what is at the path
-// afterwards, which could be a junction made meanwhile.
-func privateDir(dir, sddl string, owners ...*windows.SID) error {
-	if fi, err := os.Lstat(dir); err == nil {
-		if fi.Mode()&os.ModeType == os.ModeDir {
-			if sd, err := windows.GetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION); err == nil {
-				if o, _, err := sd.Owner(); err == nil && ours(o, owners) {
-					return nil
-				}
-			}
-		}
-		if err := os.RemoveAll(dir); err != nil {
-			return err
-		}
-	}
-	sd, err := windows.SecurityDescriptorFromString(sddl)
-	if err != nil {
-		return err
-	}
-	sa := windows.SecurityAttributes{SecurityDescriptor: sd}
-	sa.Length = uint32(unsafe.Sizeof(sa))
-	p, err := windows.UTF16PtrFromString(dir)
-	if err != nil {
-		return err
-	}
-	return windows.CreateDirectory(p, &sa)
-}
-
-// ours says whether owner is SYSTEM, Administrators or one of owners.
-func ours(owner *windows.SID, owners []*windows.SID) bool {
-	if owner.IsWellKnown(windows.WinLocalSystemSid) || owner.IsWellKnown(windows.WinBuiltinAdministratorsSid) {
-		return true
-	}
-	for _, o := range owners {
-		if o != nil && owner.Equals(o) {
-			return true
-		}
-	}
-	return false
-}
+const updateDirSDDL = "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
 
 // addUpdateTask registers the task and the event source that starts it,
 // for the worker's service: -service worker-install does it, as the

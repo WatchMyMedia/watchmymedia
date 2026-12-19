@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"golang.org/x/sys/windows"
 )
 
 func TestTheServicesKeyIsSealedOnDisk(t *testing.T) {
@@ -35,5 +38,36 @@ func TestTheServicesKeyIsSealedOnDisk(t *testing.T) {
 	}
 	if err := s.Delete(); err != nil {
 		t.Errorf("deleting nothing: %v", err)
+	}
+}
+
+// A key.tmp someone made first, open to everyone, never becomes the key:
+// the key goes in a file made new, with its folder's permissions.
+func TestTheKeyIsNeverWrittenIntoAFileMadeFirst(t *testing.T) {
+	s := Sealed{Path: filepath.Join(t.TempDir(), "key")}
+	if err := os.WriteFile(s.Path+".tmp", []byte("left here"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sd, err := windows.SecurityDescriptorFromString("D:P(A;;FA;;;WD)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	everyone, _, err := sd.DACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetNamedSecurityInfo(s.Path+".tmp", windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, everyone, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Save("machine-key"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := windows.GetNamedSecurityInfo(s.Path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(got.String(), ";;;WD)") {
+		t.Errorf("the key took the permissions of a file made first: %s", got)
 	}
 }

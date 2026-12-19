@@ -37,7 +37,9 @@ This is a separate, pure-Go module. The server remains in `server/`.
     its stages in a progress file the tray reads; keep both when adding a stage.
   - The server keeps the Plex grants, AI keys and share sign-ins in folders only
     its own account may open, so the elevated steps enable the backup, restore
-    and take-ownership privileges to copy and remove them (`forceRemoveAll`).
+    and take-ownership privileges to copy and remove them (`forceRemoveAll`,
+    which looks at each file through a handle that doesn't follow links and
+    removes a link itself, never what it points to).
     The account needs full control of its data folder, not modify: the server
     sets those folders' permissions itself, and folders copied in by an
     administrator aren't the account's (`plex: Access is denied.` at every
@@ -111,11 +113,17 @@ This is a separate, pure-Go module. The server remains in `server/`.
     DPAPI for the machine (`worker.Sealed`) in `%ProgramData%\WatchMyMedia
     Worker\Key`, which SYSTEM, Administrators and its account alone may open.
     The PC's users may only list the folder, and the program refuses one they
-    may write in. ProgramData lets them make folders, so `workerFolder` makes
-    it with its permissions in the `CreateDirectory` call (`privateDir`, as
-    the update task's folder is), and replaces one owned by anyone but
-    SYSTEM, Administrators or the service's account, which makes it when it
-    is missing. On Windows the program always
+    may write in. ProgramData lets every user make folders, and the owner of
+    one can change its permissions whenever they like, so every folder a
+    service keeps there (the server's data folder, the worker's, its `Key`
+    and `Logs`, the update task's) is made by `secureDir`: owner and
+    permissions in the `CreateDirectory` call, and permissions set on a
+    handle that doesn't follow links. One already there must be a plain
+    folder owned by SYSTEM, Administrators or the service's account (the
+    worker's program makes its folder when it is missing); anything else is
+    refused with a message naming the folder and the fix (`NotOursError`).
+    Files are written whole through `files.Replace`, which makes its file
+    new rather than writing into one left in the way. On Windows the program always
     writes two control files: `control.json`, whose token only reads the
     status, changes settings and tests again (anything else is 403), which the
     PC's users may read, and `control-admin.json`, with the token for

@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 
+	"watchmymedia/windows/internal/files"
 	"watchmymedia/windows/internal/worker"
 )
 
@@ -239,10 +240,7 @@ func WriteProgress(path string, p Progress) {
 	if err != nil {
 		return
 	}
-	tmp := path + ".tmp"
-	if os.WriteFile(tmp, b, 0o600) == nil {
-		_ = os.Rename(tmp, path)
-	}
+	_ = files.Replace(path, b)
 }
 
 // DefaultDataDir is the machine's data folder for the service.

@@ -7,6 +7,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"watchmymedia/windows/internal/files"
 )
 
 // Sealed keeps the service's key in a file sealed with DPAPI, in a folder
@@ -43,11 +45,7 @@ func (s Sealed) Save(key string) error {
 	if err != nil {
 		return err
 	}
-	tmp := s.Path + ".tmp"
-	if err = os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.Path)
+	return files.Replace(s.Path, b)
 }
 
 func (s Sealed) Delete() error {

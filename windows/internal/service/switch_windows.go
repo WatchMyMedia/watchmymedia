@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"net"
 	"os"
 	"os/exec"
@@ -302,6 +301,11 @@ func finish(path string, p Progress, err error, rolledBack bool) error {
 		} else {
 			p.Message = err.Error()
 		}
+		// A folder someone else made says which, and what to do.
+		var n *NotOursError
+		if errors.As(err, &n) {
+			p.Message = n.Error()
+		}
 		p.Reference = strings.TrimPrefix(reference(err)+" · "+time.Now().Format("2 Jan 2006, 3:04 PM"), " · ")
 		p.RolledBack = rolledBack
 	}
@@ -401,70 +405,6 @@ func Cleanup(dir string) error {
 		return nil
 	}
 	return removeServerData(dir)
-}
-
-// forceRemoveAll removes a folder the server made, as an administrator,
-// though some of it is closed to administrators: the server keeps the Plex
-// grants, AI keys and share sign-ins in folders only its own account may
-// open. Taking ownership first, as Windows lets an administrator, opens
-// them. keep is a name at the top to leave.
-func forceRemoveAll(dir, keep string) error {
-	enablePrivileges("SeBackupPrivilege", "SeRestorePrivilege", "SeTakeOwnershipPrivilege")
-	admins, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
-	if err != nil {
-		return err
-	}
-	sd, err := windows.SecurityDescriptorFromString("D:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)")
-	if err != nil {
-		return err
-	}
-	dacl, _, err := sd.DACL()
-	if err != nil {
-		return err
-	}
-	open := func(p string) {
-		_ = windows.SetNamedSecurityInfo(p, windows.SE_FILE_OBJECT,
-			windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
-			admins, nil, dacl, nil)
-	}
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		open(dir)
-		if entries, err = os.ReadDir(dir); err != nil {
-			return err
-		}
-	}
-	var errs []error
-	for _, e := range entries {
-		if keep != "" && strings.EqualFold(e.Name(), keep) {
-			continue
-		}
-		p := filepath.Join(dir, e.Name())
-		if os.RemoveAll(p) == nil {
-			continue
-		}
-		_ = filepath.WalkDir(p, func(q string, _ fs.DirEntry, _ error) error {
-			open(q)
-			return nil
-		})
-		open(p)
-		_ = filepath.WalkDir(p, func(q string, _ fs.DirEntry, _ error) error {
-			open(q)
-			return nil
-		})
-		if err := os.RemoveAll(p); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	if keep == "" && len(errs) == 0 {
-		if err := os.Remove(dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			errs = append(errs, err)
-		}
-	}
-	return errors.Join(errs...)
 }
 
 // enablePrivileges turns on privileges an elevated administrator has but

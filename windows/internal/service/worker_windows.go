@@ -83,29 +83,13 @@ func workerFolder(dir string, prep WorkerPrep) error {
 	if err != nil {
 		return err
 	}
-	// The PC's users may list the folder (this folder only: list, read
-	// attributes, synchronize), to watch for the control file the program
-	// lets them read; nothing in it is theirs otherwise. The program refuses
-	// a folder they may write in. It's made with these permissions, owned by
-	// Administrators, or kept when it is theirs, SYSTEM's or the service's,
-	// which makes it when it is missing.
-	const users = "(A;;0x100081;;;BU)"
-	if err = privateDir(dir, "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;"+sid.String()+")"+users, sid); err != nil {
+	// The PC's users may list the folder (this folder only), to watch for
+	// the control file the program lets them read, and read its logs;
+	// nothing else in it is theirs. The program refuses a folder they may
+	// write in. The service's account may own it: the program makes it when
+	// it is missing.
+	if err = workerFolders(dir, sid); err != nil {
 		return &stepError{"CreateDirectory", err}
-	}
-	keys := filepath.Dir(WorkerKeyFile(dir))
-	if err = os.MkdirAll(keys, 0o700); err != nil {
-		return &stepError{"CreateDirectory", err}
-	}
-	// A folder kept from an older install gets them too.
-	if err = protect(dir, sid, users); err != nil {
-		return &stepError{"SetNamedSecurityInfo", err}
-	}
-	if err = protect(keys, sid, ""); err != nil {
-		return &stepError{"SetNamedSecurityInfo", err}
-	}
-	if err = readableLogs(filepath.Join(dir, "Logs")); err != nil {
-		return &stepError{"SetNamedSecurityInfo", err}
 	}
 	if prep.Key != "" {
 		if err = (worker.Sealed{Path: WorkerKeyFile(dir)}).Save(prep.Key); err != nil {
@@ -128,6 +112,20 @@ func workerFolder(dir string, prep WorkerPrep) error {
 	if prep.KeepAwake != nil {
 		if err = setWorkerKeepAwake(*prep.KeepAwake); err != nil {
 			return &stepError{"RegSetValueEx", err}
+		}
+	}
+	return nil
+}
+
+// workerFolders makes the worker's folder, its Key folder and its Logs,
+// each with its permissions, or takes them when they are plain folders
+// that SYSTEM, Administrators or account own.
+func workerFolders(dir string, account *windows.SID) error {
+	for _, f := range []struct{ dir, users string }{
+		{dir, usersList}, {filepath.Dir(WorkerKeyFile(dir)), ""}, {filepath.Join(dir, "Logs"), usersRead},
+	} {
+		if err := secureDir(f.dir, folderSDDL(account, f.users), account); err != nil {
+			return err
 		}
 	}
 	return nil
