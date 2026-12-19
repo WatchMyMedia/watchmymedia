@@ -63,7 +63,7 @@ func TestMovieTrailersFollowTheSetting(t *testing.T) {
 	if !setting() {
 		t.Error("Trailers from YouTube is off by default")
 	}
-	if c := csp(); !strings.Contains(c, "frame-src https://www.youtube-nocookie.com;") {
+	if c := csp(); !strings.Contains(c, "frame-src https://www.youtube-nocookie.com watchmymedia-worker:;") {
 		t.Errorf("CSP while on: %q", c)
 	}
 
@@ -74,8 +74,9 @@ func TestMovieTrailersFollowTheSetting(t *testing.T) {
 	if _, raw := get(movie.ID); raw["trailers"] != nil {
 		t.Errorf("trailers while off: %v", raw["trailers"])
 	}
-	if c := csp(); strings.Contains(c, "frame-src") || strings.Contains(c, "youtube") {
-		t.Errorf("CSP while off: %q", c)
+	// With nothing else on, the policy is the file the web's tests read.
+	if c := csp(); c != strings.TrimSpace(cspDefault) || strings.Contains(c, "youtube") {
+		t.Errorf("CSP while off: %q, not testdata/csp-default.txt's", c)
 	}
 	if v, err := srv.q.GetSetting(ctx, settings.KeyTrailersYouTube); err != nil || v != "0" || setting() {
 		t.Errorf("stored setting = %q, %v", v, err)
@@ -90,7 +91,7 @@ func TestMovieTrailersFollowTheSetting(t *testing.T) {
 	if m, _ := get(movie.ID); !s.TrailersYouTube || !reflect.DeepEqual(m.Trailers, want) {
 		t.Errorf("on again: %v, %+v", s.TrailersYouTube, m.Trailers)
 	}
-	if c := csp(); !strings.Contains(c, "frame-src https://www.youtube-nocookie.com;") {
+	if c := csp(); !strings.Contains(c, "frame-src https://www.youtube-nocookie.com watchmymedia-worker:;") {
 		t.Errorf("CSP on again: %q", c)
 	}
 }
@@ -121,17 +122,17 @@ func TestContentSecurityPolicyFrames(t *testing.T) {
 		turnstile, youtube bool
 		frame              string
 	}{
-		{false, false, ""},
-		{true, false, "frame-src https://challenges.cloudflare.com; "},
-		{false, true, "frame-src https://www.youtube-nocookie.com; "},
-		{true, true, "frame-src https://challenges.cloudflare.com https://www.youtube-nocookie.com; "},
+		{false, false, "frame-src watchmymedia-worker:; "},
+		{true, false, "frame-src https://challenges.cloudflare.com watchmymedia-worker:; "},
+		{false, true, "frame-src https://www.youtube-nocookie.com watchmymedia-worker:; "},
+		{true, true, "frame-src https://challenges.cloudflare.com https://www.youtube-nocookie.com watchmymedia-worker:; "},
 	} {
 		check := challenge.Sources{}
 		if c.turnstile {
 			check = cloudflare
 		}
 		csp := contentSecurityPolicy(check, false, c.youtube)
-		if c.frame == "" && strings.Contains(csp, "frame-src") || c.frame != "" && !strings.Contains(csp, c.frame) {
+		if !strings.Contains(csp, c.frame) {
 			t.Errorf("turnstile %v, youtube %v: %q", c.turnstile, c.youtube, csp)
 		}
 		if strings.Count(csp, "frame-src") > 1 {
