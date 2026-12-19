@@ -59,10 +59,9 @@ func installWorker(o Options) error {
 		undo()
 		return finish(o.Progress, prog, &failure{StageMake, "Windows didn't make the WatchMyMedia worker service.", err}, true)
 	}
-	// Without it the service still converts, until its server updates.
-	if err = addUpdateTask(o.Tray); err != nil {
-		updateLog(dir)("WatchMyMedia couldn't add the task that updates the worker: " + err.Error())
-	}
+	// Without it the service still converts, until its server updates; the
+	// installer adds it too.
+	_ = AddUpdateTask(o.Tray)
 	prog.Done, prog.Stage = append(prog.Done, StageMake), StageStart
 	WriteProgress(o.Progress, prog)
 	if o.Prep != "" {
@@ -147,9 +146,8 @@ func removeWorker(o Options) error {
 		_ = startService(WorkerName)
 		return finish(o.Progress, prog, &failure{StageStart, "Windows didn't remove the worker service.", err}, true)
 	}
-	if err = removeUpdateTask(dir); err != nil {
-		updateLog(dir)("WatchMyMedia couldn't remove the task that updates the worker: " + err.Error())
-	}
+	// The update task stays: it updates a signed-in worker too, and goes as
+	// WatchMyMedia is uninstalled.
 	prog.Done, prog.Stage = append(prog.Done, StageStart), StageMake
 	WriteProgress(o.Progress, prog)
 	key, err := (worker.Sealed{Path: WorkerKeyFile(dir)}).Load()
@@ -337,13 +335,15 @@ func RestartWorker() error {
 }
 
 // runWorker is -service worker-run, as Windows starts it.
-func runWorker(o Options) error { return svc.Run(WorkerName, &workerHost{server: o.Server}) }
+func runWorker(o Options) error {
+	return svc.Run(WorkerName, &workerHost{server: o.Server, version: o.AppVersion})
+}
 
 // workerHost runs the worker program for the service, as the tray does in
 // someone's own account: it starts it again when it stops, keeps its key
 // sealed, and holds off sleep as worker.KeepAwake says. The tray in each
 // account only watches.
-type workerHost struct{ server string }
+type workerHost struct{ server, version string }
 
 func (h *workerHost) Execute(_ []string, requests <-chan svc.ChangeRequest, status chan<- svc.Status) (bool, uint32) {
 	status <- svc.Status{State: svc.StartPending}
@@ -387,7 +387,7 @@ func (h *workerHost) Execute(_ []string, requests <-chan svc.ChangeRequest, stat
 			}
 		case <-changed:
 			keepAwake()
-			askForUpdate(c.View(), &asked)
+			askForUpdate(c.View(), h.version, &asked)
 		}
 	}
 }

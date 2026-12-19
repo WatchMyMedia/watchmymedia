@@ -55,11 +55,11 @@ type workerUI struct {
 	saved    worker.Saved
 	setup    *setupWindow
 	settings *settingsWindow
-	// install is how updating to the server's version goes; tried, the
-	// version last looked for in the update feed, and when.
+	// install is how updating to the server's version goes, as the update
+	// task last recorded it; tried, the version the task was last asked
+	// to install.
 	install worker.Install
 	tried   string
-	triedAt time.Time
 	// left is the server last left without telling it.
 	left *worker.Server
 	// copyFor: in the service, the Credential Manager still has the key
@@ -102,6 +102,7 @@ func RunWorker(o WorkerOptions) error {
 		if !w.kept().Done && !o.Service {
 			w.openSetup(0)
 		}
+		go w.watchUpdates(ctx)
 		w.c.Run(ctx)
 	})
 }
@@ -301,9 +302,7 @@ func (w *workerUI) message(msg uint32, wp, lp uintptr) (uintptr, bool) {
 func (w *workerUI) statusChanged() {
 	v := w.c.View()
 	w.keepAwake()
-	if v.Have && v.Status.Update != nil {
-		w.update(v.Status.Update.Version)
-	}
+	w.update(v)
 	// The service joined with the key it was given: the copy left in the
 	// Credential Manager goes.
 	w.mu.Lock()
@@ -323,87 +322,91 @@ func (w *workerUI) keepAwake() {
 	w.app.awake.Set(on, "WatchMyMedia converts video for its server")
 }
 
-// update installs version, which the server runs, once the release list
-// has a Windows release of exactly it, betas included: a worker on another
-// version takes no plays. Not through WinSparkle, which installs only the
-// newest release. Setup says Updating only while the installer runs. Until
-// the list has it, it looks again each hour. The service's own scheduled
-// task installs it for the service; this only says whether it's out.
-func (w *workerUI) update(version string) {
-	if feed, _ := release.Feed(); feed == "" {
+// update follows the version the server runs, which the update task
+// installs as SYSTEM, without asking anyone (service.Updater): the
+// service's program asks the task itself, and here a signed-in worker's
+// tray asks it, once a version, when Update automatically is on. What the
+// task last did, which it keeps where the PC's users may read it, is what
+// the tray says; watchUpdates refreshes it when that changes. Otherwise
+// someone installs it from the menu (installNow).
+func (w *workerUI) update(v worker.View) {
+	if feed, _ := release.Feed(); feed == "" || !v.Have || v.Status.Update == nil {
 		return // a development build: the person updates it
 	}
-	w.mu.Lock()
-	if w.install.Running != "" || (w.tried == version && time.Since(w.triedAt) < time.Hour) {
-		w.mu.Unlock()
+	version := strings.TrimPrefix(v.Status.Update.Version, "v")
+	last := service.LastUpdate()
+	var in worker.Install
+	switch {
+	case last.Version != version:
+	case last.Running:
+		in.Running = version
+	case last.NotReleased:
+		in.Missing = version
+	case last.Failed(version):
+		in.Problem = last.Problem
+	}
+	if in != w.installing() {
+		w.setInstall(in)
+	}
+	if w.opts.Service || !v.Status.AutoUpdates() {
 		return
 	}
-	w.tried, w.triedAt = version, time.Now()
+	w.mu.Lock()
+	asked := w.tried == version
+	w.tried = version
 	w.mu.Unlock()
-	later := func() {
-		time.AfterFunc(time.Hour, func() {
-			if v := w.c.View(); v.Have && v.Status.Update != nil && v.Status.Update.Version == version {
-				w.update(version)
-			}
-		})
+	if !asked && service.AskForUpdate(version) != nil {
+		// No task to ask, as before WatchMyMedia was installed with it:
+		// someone installs it from the menu.
+		w.setInstall(worker.Install{Problem: "WatchMyMedia's update task isn't installed"})
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-		defer cancel()
-		if w.opts.Service {
-			_, err := release.Default().Listed(ctx, version)
-			switch {
-			case errors.Is(err, release.ErrNotReleased):
-				w.setInstall(worker.Install{Missing: version})
-				later()
-			case err == nil:
-				w.setInstall(worker.Install{})
-			default:
-				later()
-			}
-			return
-		}
-		dir, err := os.MkdirTemp("", "WatchMyMedia-update-")
-		if err != nil {
-			return
-		}
-		defer os.RemoveAll(dir)
-		r, file, err := release.Default().Get(ctx, version, dir)
-		switch {
-		case errors.Is(err, release.ErrNotReleased):
-			w.setInstall(worker.Install{Missing: version})
-			later()
-			return
-		case err != nil:
-			w.logLine("WatchMyMedia couldn't update to " + version + ": " + err.Error())
-			later()
-			return
-		}
-		w.setInstall(worker.Install{Running: version})
-		err = runInstaller(file, r.Arguments)
-		// Back here, the installer didn't stop this app: it didn't run, or
-		// failed.
-		w.setInstall(worker.Install{})
-		if err != nil && !errors.Is(err, errDeclined) {
-			w.logLine("WatchMyMedia couldn't update to " + version + ": " + err.Error())
-		}
-	}()
 }
 
-// runInstaller runs a checked installer silently as an administrator, and
-// has it start the app again after.
-func runInstaller(file, args string) error {
-	if !strings.Contains(strings.ToUpper(args), "/START") {
-		args += " /START"
-	}
-	proc, err := runAs(file, args)
+// watchUpdates refreshes what the tray says of updates whenever the update
+// task records a try, as Windows tells it (RegNotifyChangeKeyValue), until
+// ctx ends.
+func (w *workerUI) watchUpdates(ctx context.Context) {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\WatchMyMedia`, registry.NOTIFY|registry.QUERY_VALUE)
 	if err != nil {
-		return err
+		return
 	}
-	if code := exitCode(proc); code != 0 {
-		return fmt.Errorf("the installer stopped with code %d", code)
+	defer k.Close()
+	ev, err := windows.CreateEvent(nil, 0, 0, nil)
+	if err != nil {
+		return
 	}
-	return nil
+	defer windows.CloseHandle(ev)
+	go func() {
+		<-ctx.Done()
+		_ = windows.SetEvent(ev)
+	}()
+	for ctx.Err() == nil {
+		if windows.RegNotifyChangeKeyValue(windows.Handle(k), true, windows.REG_NOTIFY_CHANGE_LAST_SET|windows.REG_NOTIFY_CHANGE_NAME, ev, true) != nil {
+			return
+		}
+		if _, err := windows.WaitForSingleObject(ev, windows.INFINITE); err != nil || ctx.Err() != nil {
+			return
+		}
+		postMessage.Call(w.app.window, statusMessage, 0, 0)
+	}
+}
+
+// installNow installs the version the server runs, after someone chose it
+// from the menu, which named it: Windows asks for an administrator, who
+// runs the update task's own install (-service worker-update -update-to),
+// waiting for the installer. A refusal of Windows' question changes
+// nothing, so the menu offers it again at once.
+func (w *workerUI) installNow(version string) {
+	if !release.Valid(version) {
+		return
+	}
+	proc, err := elevate("-service", "worker-update", "-update-to", version)
+	if err != nil {
+		return
+	}
+	w.setInstall(worker.Install{Running: version})
+	_ = exitCode(proc) // waits, and closes proc
+	postMessage.Call(w.app.window, statusMessage, 0, 0)
 }
 
 // logLine adds a line to the worker's log, where its program writes.
@@ -463,6 +466,8 @@ func (w *workerUI) menu() {
 		go openServer(v.Status.Server.Address)
 	case worker.MenuSettings:
 		w.openSettings()
+	case worker.MenuUpdate:
+		go w.installNow(v.Status.Update.Version)
 	case worker.MenuQuit:
 		go w.quit()
 	}

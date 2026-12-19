@@ -13,7 +13,6 @@ package service
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -56,6 +55,9 @@ type Options struct {
 	Do     string
 	Choice worker.Choice
 	Out    io.Writer
+	// AppVersion is this app's version; UpdateTo, the version
+	// worker-update installs when someone asked for it from the tray.
+	AppVersion, UpdateTo string
 }
 
 // Folder is one of a library's folders as the server lists it
@@ -245,9 +247,9 @@ func WriteProgress(path string, p Progress) {
 
 // DefaultDataDir is the machine's data folder for the service.
 func DefaultDataDir() (string, error) {
-	pd := os.Getenv("ProgramData")
-	if pd == "" {
-		return "", errors.New("windows did not provide ProgramData")
+	pd, err := programData()
+	if err != nil {
+		return "", err
 	}
 	return filepath.Join(pd, Name), nil
 }

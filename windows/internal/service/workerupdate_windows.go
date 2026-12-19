@@ -2,124 +2,266 @@ package service
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 	"golang.org/x/sys/windows/svc/eventlog"
 
+	"watchmymedia/windows/internal/files"
 	"watchmymedia/windows/internal/release"
 	"watchmymedia/windows/internal/worker"
 )
 
-// updateWorker is -service worker-update, which the scheduled task runs as
-// SYSTEM: it installs the version the worker's program asked for.
-func updateWorker() error {
-	dir, err := WorkerDir()
+// updateWorker is -service worker-update. The scheduled task runs it as
+// SYSTEM: it installs the version a worker on this PC asked for, the
+// service's or a signed-in person's. The tray runs it with -update-to, as
+// the administrator Windows asked for, when someone chose to install that
+// version. Either way it waits for the installer.
+func updateWorker(o Options) error {
+	work, err := updateWorkDir()
 	if err != nil {
 		return err
 	}
-	work := updateWorkDir(dir)
-	logf := updateLog(dir)
-	if err = secureDir(work, updateDirSDDL); err != nil {
-		logf("WatchMyMedia couldn't make the folder it updates from: " + err.Error())
+	l := &updateLogger{file: filepath.Join(work, "update.log")}
+	u := Updater{Installed: o.AppVersion, Work: work, Get: release.Default().Get, Run: runInstaller,
+		Records: registryRecords{}, Now: time.Now, Log: l.line,
+		Ready: func() error {
+			err := secureDir(work, updateDirSDDL)
+			l.ready = err == nil
+			return err
+		}}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Minute)
+	defer cancel()
+	if o.UpdateTo != "" {
+		return u.Install(ctx, o.UpdateTo, true)
+	}
+	v, err := askedVersion()
+	if err != nil || v == "" {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Minute)
-	defer cancel()
-	return Updater{Dir: dir, Installed: installedVersion(), Work: work, Get: release.Default().Get,
-		Run: startInstaller, Now: time.Now, Log: logf}.Once(ctx)
+	return u.Install(ctx, v, false)
 }
 
-// updateWorkDir is where the task keeps the installer it checked: beside
-// the worker's folder, as the worker's own account may write in that one.
-func updateWorkDir(dir string) string { return dir + " Update" }
+// updateWorkDir is where updates wait, checked, to run: a folder only
+// SYSTEM and Administrators may open, beside the worker's.
+func updateWorkDir() (string, error) {
+	pd, err := programData()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(pd, "WatchMyMedia Worker Update"), nil
+}
 
-// updateLog appends to Logs\update.log in the worker's folder, which the
-// PC's users may read.
-func updateLog(dir string) func(string) {
-	return func(line string) {
-		logs := filepath.Join(dir, "Logs")
-		_ = os.MkdirAll(logs, 0o700)
-		f, err := os.OpenFile(filepath.Join(logs, "update.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-		if err != nil {
+// updateLogger appends to update.log in the update folder, which only
+// SYSTEM and Administrators may open, once it is known to be theirs; before
+// that, and when it can't, to the Application event log.
+type updateLogger struct {
+	file  string
+	ready bool
+}
+
+func (l *updateLogger) line(line string) {
+	if l.ready {
+		if f, err := os.OpenFile(l.file, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+			fmt.Fprintf(f, "%s %s\n", time.Now().Format(time.RFC3339), line)
+			f.Close()
 			return
 		}
-		defer f.Close()
-		fmt.Fprintf(f, "%s %s\n", time.Now().Format(time.RFC3339), line)
+	}
+	if e, err := eventlog.Open(UpdateSource); err == nil {
+		_ = e.Warning(UpdateEvent+1, line)
+		e.Close()
 	}
 }
 
-// installedVersion is this installation's version, from VERSION beside it.
-func installedVersion() string {
-	exe, err := os.Executable()
+// askedVersion is the version a worker on this PC asks for: the service's,
+// or else that of a signed-in person's worker, read as that person, so
+// that nothing they point their file at is read for them.
+func askedVersion() (string, error) {
+	if dir, err := WorkerDir(); err == nil {
+		if f, err := os.Open(filepath.Join(dir, UpdateFile)); err == nil {
+			v, err := ReadAsked(f)
+			f.Close()
+			return v, err
+		}
+	}
+	var sessions *windows.WTS_SESSION_INFO
+	var count uint32
+	if err := windows.WTSEnumerateSessions(0, 0, 1, &sessions, &count); err != nil {
+		return "", nil
+	}
+	defer windows.WTSFreeMemory(uintptr(unsafe.Pointer(sessions)))
+	for _, s := range unsafe.Slice(sessions, count) {
+		if v := askedIn(s.SessionID); v != "" {
+			return v, nil
+		}
+	}
+	return "", nil
+}
+
+// askedIn reads the update.json of the signed-in worker in a session, as
+// its user.
+func askedIn(session uint32) string {
+	var token windows.Token
+	if windows.WTSQueryUserToken(session, &token) != nil {
+		return ""
+	}
+	defer token.Close()
+	local, err := token.KnownFolderPath(windows.FOLDERID_LocalAppData, 0)
 	if err != nil {
 		return ""
 	}
-	b, _ := os.ReadFile(filepath.Join(filepath.Dir(exe), "VERSION"))
-	return strings.TrimSpace(string(b))
+	var as windows.Token
+	if windows.DuplicateTokenEx(token, windows.TOKEN_IMPERSONATE|windows.TOKEN_QUERY, nil, windows.SecurityImpersonation, windows.TokenImpersonation, &as) != nil {
+		return ""
+	}
+	defer as.Close()
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if windows.SetThreadToken(nil, as) != nil {
+		return ""
+	}
+	defer windows.RevertToSelf()
+	f, err := os.Open(filepath.Join(local, "WatchMyMedia", "Worker", UpdateFile))
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	v, _ := ReadAsked(f)
+	return v
 }
 
-// startInstaller starts the installer silently, on its own: it stops the
-// worker's service and replaces this program, then starts the service
-// again.
-func startInstaller(file, args string) error {
-	cmd := exec.Command(file)
-	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: syscall.EscapeArg(file) + " " + args,
-		CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.DETACHED_PROCESS}
-	if err := cmd.Start(); err != nil {
+// registryRecords keeps the last Attempt in HKLM, where the PC's users may
+// read it and only SYSTEM and Administrators write.
+type registryRecords struct{}
+
+// UpdateKey is where the last try is kept.
+const UpdateKey = `SOFTWARE\WatchMyMedia\Worker update`
+
+func (registryRecords) Load() Attempt { return LastUpdate() }
+
+func (registryRecords) Save(a Attempt) error {
+	b, err := json.Marshal(a)
+	if err != nil {
 		return err
 	}
-	return cmd.Process.Release()
+	k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, UpdateKey, registry.SET_VALUE)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	return k.SetStringValue("Last", string(b))
+}
+
+// LastUpdate is the last try at updating this PC, for the tray.
+func LastUpdate() Attempt {
+	var a Attempt
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, UpdateKey, registry.QUERY_VALUE)
+	if err != nil {
+		return a
+	}
+	defer k.Close()
+	if s, _, err := k.GetStringValue("Last"); err == nil && len(s) <= maxAsked {
+		_ = json.Unmarshal([]byte(s), &a)
+	}
+	return a
+}
+
+// runInstaller runs the installer silently and waits for it. It stops this
+// app's trays and services, renames the file this runs from (Windows lets
+// a running program's file be renamed, never replaced), and starts them
+// again.
+func runInstaller(file, args string) (int, error) {
+	cmd := exec.Command(file)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: syscall.EscapeArg(file) + " " + args, HideWindow: true}
+	err := cmd.Run()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return exit.ExitCode(), nil
+	}
+	if err != nil {
+		return -1, err
+	}
+	return 0, nil
+}
+
+// AskForUpdate writes the event that starts the update task: the worker's
+// service does when its program asks, and a signed-in tray when its own
+// program does and Update automatically is on.
+func AskForUpdate(version string) error {
+	l, err := eventlog.Open(UpdateSource)
+	if err != nil {
+		return err
+	}
+	defer l.Close()
+	return l.Info(UpdateEvent, "A worker's server runs WatchMyMedia "+version+": the update task installs it.")
 }
 
 // updateDirSDDL: only SYSTEM, which the task runs as, and Administrators
 // may open the task's folder.
 const updateDirSDDL = "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
 
-// addUpdateTask registers the task and the event source that starts it,
-// for the worker's service: -service worker-install does it, as the
-// installer and Starts run it elevated.
-func addUpdateTask(exe string) error {
-	if err := eventlog.InstallAsEventCreate(UpdateSource, eventlog.Info); err != nil && !strings.Contains(err.Error(), "exists") {
+// AddUpdateTask registers the task and the event source that starts it:
+// the installer runs -service update-task, as -service worker-install does.
+// The task's definition is written in the update folder, which only SYSTEM
+// and Administrators may write.
+func AddUpdateTask(exe string) error {
+	// The task runs exe as SYSTEM.
+	if err := installDirClosed(exe); err != nil {
+		return err
+	}
+	if err := eventlog.InstallAsEventCreate(UpdateSource, eventlog.Info|eventlog.Warning); err != nil && !strings.Contains(err.Error(), "exists") {
 		return fmt.Errorf("the worker's update event: %w", err)
 	}
-	f, err := os.CreateTemp("", "WatchMyMedia-task-*.xml")
+	work, err := updateWorkDir()
 	if err != nil {
 		return err
 	}
-	defer os.Remove(f.Name())
-	_, err = f.Write(UpdateTaskXML(exe))
-	if e := f.Close(); err == nil {
-		err = e
+	if err = secureDir(work, updateDirSDDL); err != nil {
+		return err
 	}
-	if err == nil {
-		err = schtasks("/Create", "/TN", UpdateTask, "/XML", f.Name(), "/F")
+	file := filepath.Join(work, "task.xml")
+	if err = files.Replace(file, UpdateTaskXML(exe)); err != nil {
+		return err
 	}
-	return err
+	defer os.Remove(file)
+	return schtasks("/Create", "/TN", UpdateTask, "/XML", file, "/F")
 }
 
-// removeUpdateTask takes the task, its event source and its folder away
-// with the worker's service.
-func removeUpdateTask(dir string) error {
+// RemoveUpdateTask takes the task, its event source and its folder away,
+// as WatchMyMedia is uninstalled.
+func RemoveUpdateTask() error {
 	err := schtasks("/Delete", "/TN", UpdateTask, "/F")
 	if err != nil && schtasks("/Query", "/TN", UpdateTask) != nil {
 		err = nil // it wasn't there
 	}
 	_ = eventlog.Remove(UpdateSource)
-	if e := os.RemoveAll(updateWorkDir(dir)); err == nil {
-		err = e
+	_ = registry.DeleteKey(registry.LOCAL_MACHINE, UpdateKey)
+	if work, e := updateWorkDir(); e == nil {
+		if e = forceRemoveAll(work, ""); err == nil {
+			err = e
+		}
 	}
 	return err
 }
 
 func schtasks(args ...string) error {
-	out, err := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "schtasks.exe"), args...).CombinedOutput()
+	sys, err := windows.GetSystemDirectory()
+	if err != nil {
+		return err
+	}
+	out, err := exec.Command(filepath.Join(sys, "schtasks.exe"), args...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("schtasks %s: %w: %s", args[0], err, strings.TrimSpace(string(out)))
 	}
@@ -128,20 +270,15 @@ func schtasks(args ...string) error {
 
 // askForUpdate writes the event that starts the update task, once for each
 // version the worker's server runs that isn't installed here.
-func askForUpdate(v worker.View, asked *string) {
+func askForUpdate(v worker.View, installed string, asked *string) {
 	if !v.Have || v.Status.Update == nil {
 		return
 	}
 	want := strings.TrimPrefix(v.Status.Update.Version, "v")
-	if want == "" || want == *asked || want == strings.TrimPrefix(installedVersion(), "v") {
+	if want == "" || want == *asked || want == strings.TrimPrefix(installed, "v") {
 		return
 	}
-	l, err := eventlog.Open(UpdateSource)
-	if err != nil {
-		return // the task looks every 15 minutes anyway
-	}
-	defer l.Close()
-	if l.Info(UpdateEvent, "The worker's server runs WatchMyMedia "+want+": the update task installs it.") == nil {
-		*asked = want
+	if AskForUpdate(want) == nil {
+		*asked = want // the task also looks once a day
 	}
 }

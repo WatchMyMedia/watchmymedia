@@ -19,15 +19,24 @@ import (
 	"watchmymedia/windows/internal/release"
 )
 
-// updateBench is a worker's folder, the task's folder, and a download site
-// whose release list has 3.3.1, signed for its installer.
+// memory keeps the last Attempt, as the registry does on Windows.
+type memory struct{ a Attempt }
+
+func (m *memory) Load() Attempt        { return m.a }
+func (m *memory) Save(a Attempt) error { m.a = a; return nil }
+
+// updateBench is the task's folder and a download site whose release list
+// has 3.3.1, signed for its installer.
 type updateBench struct {
 	u         Updater
 	installer []byte
 	signer    string // who signed what the download site serves
+	code      int    // what the installer exits with
 	ran       []string
 	logged    []string
+	fetched   int
 	now       time.Time
+	rec       *memory
 	srv       *httptest.Server
 }
 
@@ -38,7 +47,7 @@ func newUpdateBench(t *testing.T) *updateBench {
 		t.Fatal(err)
 	}
 	b := &updateBench{installer: []byte("WatchMyMedia 3.3.1's installer"), signer: release.Signer.Publisher,
-		now: time.Date(2026, 12, 19, 9, 0, 0, 0, time.UTC)}
+		now: time.Date(2026, 12, 19, 9, 0, 0, 0, time.UTC), rec: &memory{}}
 	b.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/releases.json":
@@ -47,6 +56,7 @@ func newUpdateBench(t *testing.T) *updateBench {
 			_, _ = fmt.Fprintf(w, `{"schema": 1, "releases": [{"version": "3.3.1", "channel": "stable", "assets": {"windows-app-amd64":
 {"url": "https://%s/windows/WatchMyMedia-3.3.1-x64-setup.exe", "size": %d, "edSignature": %q}}}]}`, r.Host, len(signed), sig)
 		case "/windows/WatchMyMedia-3.3.1-x64-setup.exe":
+			b.fetched++
 			_, _ = w.Write(b.installer)
 		default:
 			http.NotFound(w, r)
@@ -54,29 +64,26 @@ func newUpdateBench(t *testing.T) *updateBench {
 	}))
 	t.Cleanup(b.srv.Close)
 	f := release.Fetcher{List: b.srv.URL + "/releases.json", Key: base64.StdEncoding.EncodeToString(pub), Client: b.srv.Client(),
-		// Stands in for Windows' Authenticode check.
+		// Stand in for Windows' Authenticode check and version resource.
 		Signed: func(string) error {
 			if b.signer != release.Signer.Publisher {
 				return errors.New("its signature isn't WatchMyMedia's: subject is CN=" + b.signer)
 			}
 			return nil
+		},
+		Version: func(file string) (string, error) {
+			got, err := os.ReadFile(file)
+			v, _, _ := strings.Cut(strings.TrimPrefix(string(got), "WatchMyMedia "), "'s")
+			return v, err
 		}}
-	dir := t.TempDir()
-	b.u = Updater{Dir: dir, Installed: "3.3.0", Work: t.TempDir(), Get: f.Get,
-		Run: func(file, args string) error {
+	b.u = Updater{Installed: "3.3.0", Work: t.TempDir(), Get: f.Get, Records: b.rec,
+		Run: func(file, args string) (int, error) {
 			got, _ := os.ReadFile(file)
 			b.ran = append(b.ran, filepath.Base(file)+" "+args+" "+string(got))
-			return nil
+			return b.code, nil
 		},
 		Now: func() time.Time { return b.now }, Log: func(line string) { b.logged = append(b.logged, line) }}
 	return b
-}
-
-func (b *updateBench) ask(t *testing.T, body string) {
-	t.Helper()
-	if err := os.WriteFile(filepath.Join(b.u.Dir, UpdateFile), []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func (b *updateBench) left(t *testing.T) []string {
@@ -85,92 +92,143 @@ func (b *updateBench) left(t *testing.T) []string {
 	return got
 }
 
-func TestTheUpdateTaskInstallsTheVersionTheWorkerAsksFor(t *testing.T) {
+func TestTheVersionTheWorkerAsksForIsInstalledAndWaitedFor(t *testing.T) {
 	ctx := context.Background()
 	b := newUpdateBench(t)
-	// Nothing asked, or what is installed: nothing to do.
-	if err := b.u.Once(ctx); err != nil || len(b.ran)+len(b.logged) != 0 {
-		t.Fatalf("with nothing asked: %v %v %v", err, b.ran, b.logged)
-	}
-	b.ask(t, `{"version": "v3.3.0"}`)
-	if err := b.u.Once(ctx); err != nil || len(b.ran) != 0 {
-		t.Fatalf("the version installed: %v %v", err, b.ran)
+	if err := b.u.Install(ctx, "v3.3.0", false); err != nil || len(b.ran)+len(b.logged) != 0 {
+		t.Fatalf("the version installed: %v %v %v", err, b.ran, b.logged)
 	}
 
-	// The right version, signed by WatchMyMedia and the feed.
-	b.ask(t, `{"version": "3.3.1"}`)
-	if err := b.u.Once(ctx); err != nil {
+	// The right version, signed by WatchMyMedia and the feed, saying it is
+	// 3.3.1: the installer runs, silently, and opens the trays after.
+	if err := b.u.Install(ctx, "3.3.1", false); err != nil {
 		t.Fatal(err, b.logged)
 	}
-	if len(b.ran) != 1 || b.ran[0] != "WatchMyMedia-3.3.1-x64-setup.exe /S WatchMyMedia 3.3.1's installer" {
+	if len(b.ran) != 1 || b.ran[0] != "WatchMyMedia-3.3.1-x64-setup.exe /S /START WatchMyMedia 3.3.1's installer" {
 		t.Errorf("ran %q", b.ran)
 	}
-	if len(b.logged) != 1 || !strings.Contains(b.logged[0], "Installing WatchMyMedia 3.3.1") {
-		t.Errorf("logged %q", b.logged)
+	if a := b.rec.a; a.Version != "3.3.1" || a.Running || a.Problem != "" || a.Failures != 0 {
+		t.Errorf("kept %+v", a)
 	}
-	// Asked again within the hour, as the installer runs: nothing new.
+	if len(b.left(t)) != 0 {
+		t.Errorf("left %v", b.left(t))
+	}
+
+	// Another try while one is installing starts nothing, asked or not.
+	b.rec.a = Attempt{Version: "3.3.1", At: b.now, Running: true}
 	b.now = b.now.Add(10 * time.Minute)
-	if err := b.u.Once(ctx); err != nil || len(b.ran) != 1 {
+	if err := b.u.Install(ctx, "3.3.1", true); err != nil || len(b.ran) != 1 {
 		t.Errorf("ran it twice: %v %v", err, b.ran)
 	}
 }
 
-func TestTheUpdateTaskInstallsNothingItCantTrust(t *testing.T) {
+func TestNothingIsInstalledThatCantBeTrusted(t *testing.T) {
 	ctx := context.Background()
 	for _, c := range []struct {
-		name  string
-		setup func(*updateBench)
-		ask   string
-		says  string
+		name     string
+		setup    func(*updateBench)
+		ask      string
+		says     string
+		released bool
 	}{
-		{"wrong signer", func(b *updateBench) { b.signer = "Someone Else LLC" }, "3.3.1", "isn't WatchMyMedia's"},
-		{"wrong version", func(b *updateBench) { b.installer = []byte("WatchMyMedia 3.2.0's installer") }, "3.3.1", "signature doesn't match"},
-		{"not out for Windows", func(*updateBench) {}, "3.3.2", "not released for Windows yet"},
-		{"no network", func(b *updateBench) { b.srv.Close() }, "3.3.1", "the release list"},
-		{"not a version", func(*updateBench) {}, `..\\..\\Windows\\x`, "isn't a version"},
+		{"wrong signer", func(b *updateBench) { b.signer = "Someone Else LLC" }, "3.3.1", "isn't WatchMyMedia's", true},
+		{"another installer", func(b *updateBench) { b.installer = []byte("WatchMyMedia 3.2.0's installer") }, "3.3.1", "signature doesn't match", true},
+		{"not out for Windows", func(*updateBench) {}, "3.3.2", "not released for Windows yet", false},
+		{"no network", func(b *updateBench) { b.srv.Close() }, "3.3.1", "the release list", true},
+		{"not a version", func(*updateBench) {}, `..\\..\\Windows\\x`, "isn't a version", true},
+		{"older than the first release with a worker", func(*updateBench) {}, "3.2.3", "never installed", true},
+		{"the folder it updates from isn't its own", func(b *updateBench) {
+			b.u.Ready = func() error {
+				return errors.New(`C:\ProgramData\WatchMyMedia Worker Update was made by another account`)
+			}
+		}, "3.3.1", "made by another account", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			b := newUpdateBench(t)
 			c.setup(b)
-			b.ask(t, `{"version": "`+c.ask+`"}`)
-			err := b.u.Once(ctx)
-			if err == nil || len(b.ran) != 0 || len(b.left(t)) != 0 {
-				t.Fatalf("installed %v, left %v: %v", b.ran, b.left(t), err)
+			_ = b.u.Install(ctx, c.ask, false)
+			if len(b.ran) != 0 || len(b.left(t)) != 0 {
+				t.Fatalf("installed %v, left %v", b.ran, b.left(t))
 			}
 			if len(b.logged) != 1 || !strings.Contains(b.logged[0], c.says) {
 				t.Errorf("logged %q, not why: %q", b.logged, c.says)
+			}
+			// The tray says why.
+			if a := b.rec.a; !strings.Contains(a.Problem, c.says) || a.NotReleased == c.released {
+				t.Errorf("kept %+v", a)
 			}
 		})
 	}
 }
 
-func TestTheUpdateTaskTriesAVersionAgainAfterAnHour(t *testing.T) {
-	ctx := context.Background()
+// What is never installed is said once, not at every look; a person who
+// asks for it hears why.
+func TestARefusalIsLoggedOnce(t *testing.T) {
 	b := newUpdateBench(t)
-	b.signer = "Someone Else LLC"
-	b.ask(t, `{"version": "3.3.1"}`)
-	_ = b.u.Once(ctx)
-	b.signer = release.Signer.Publisher
-	b.now = b.now.Add(30 * time.Minute)
-	if err := b.u.Once(ctx); err != nil || len(b.ran) != 0 {
-		t.Fatalf("tried again at once: %v %v", err, b.ran)
+	for range 3 {
+		b.now = b.now.Add(24 * time.Hour)
+		_ = b.u.Install(context.Background(), "3.2.3", false)
 	}
-	b.now = b.now.Add(31 * time.Minute)
-	if err := b.u.Once(ctx); err != nil || len(b.ran) != 1 {
-		t.Errorf("didn't try again: %v %v %q", err, b.ran, b.logged)
+	if len(b.logged) != 1 {
+		t.Errorf("logged %q", b.logged)
 	}
-	// Another version is tried at once, and an older installer goes.
-	if err := os.WriteFile(filepath.Join(b.u.Work, "WatchMyMedia-3.3.0-x64-setup.exe"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	b.ask(t, `{"version": "3.3.2"}`)
-	_ = b.u.Once(ctx)
-	if got := b.left(t); len(got) != 0 {
-		t.Errorf("left %v", got)
+	if err := b.u.Install(context.Background(), "3.2.3", true); err == nil || !strings.Contains(err.Error(), "older than 3.3.0") {
+		t.Errorf("asked for, it says %v", err)
 	}
 }
 
-func TestTheUpdateTaskRunsAsSystemWhenAskedAndEveryQuarterHour(t *testing.T) {
+// A failed install keeps its exit code and waits longer after each failure
+// in a row: an hour, then two, a day at most. A person who asks tries at
+// once. The installer checked the first time is never fetched again.
+func TestAFailedInstallWaitsLongerEachTime(t *testing.T) {
+	ctx := context.Background()
+	b := newUpdateBench(t)
+	b.code = 1
+	if err := b.u.Install(ctx, "3.3.1", false); err == nil || !strings.Contains(err.Error(), "stopped with code 1") {
+		t.Fatalf("a failed install: %v", err)
+	}
+	if a := b.rec.a; a.Failures != 1 || a.Code != 1 || a.Running {
+		t.Errorf("kept %+v", a)
+	}
+	b.now = b.now.Add(59 * time.Minute)
+	_ = b.u.Install(ctx, "3.3.1", false)
+	if len(b.ran) != 1 {
+		t.Fatalf("tried again within the hour: %v", b.ran)
+	}
+	b.now = b.now.Add(2 * time.Minute)
+	_ = b.u.Install(ctx, "3.3.1", false)
+	if len(b.ran) != 2 || b.rec.a.Failures != 2 {
+		t.Fatalf("didn't try after the hour: %v %+v", b.ran, b.rec.a)
+	}
+	b.now = b.now.Add(90 * time.Minute)
+	_ = b.u.Install(ctx, "3.3.1", false)
+	if len(b.ran) != 2 {
+		t.Errorf("tried again within two hours of a second failure: %v", b.ran)
+	}
+	if b.fetched != 1 {
+		t.Errorf("fetched the checked installer %d times", b.fetched)
+	}
+	b.code = 0
+	if err := b.u.Install(ctx, "3.3.1", true); err != nil || len(b.ran) != 3 {
+		t.Errorf("a person's ask waited: %v %v", err, b.ran)
+	}
+	for n, want := range map[int]time.Duration{1: time.Hour, 2: 2 * time.Hour, 5: 16 * time.Hour, 6: 24 * time.Hour, 40: 24 * time.Hour} {
+		if got := Retry(n); got != want {
+			t.Errorf("after %d failures, waits %v, not %v", n, got, want)
+		}
+	}
+}
+
+func TestAnUpdateFileIsReadOnlyAsFarAsAVersion(t *testing.T) {
+	if v, err := ReadAsked(strings.NewReader(`{"version": "3.3.1"}`)); v != "3.3.1" || err != nil {
+		t.Errorf("%q %v", v, err)
+	}
+	if _, err := ReadAsked(strings.NewReader(`{"version": "` + strings.Repeat("9", 8<<10) + `"}`)); err == nil {
+		t.Error("read a file larger than a version")
+	}
+}
+
+func TestTheUpdateTaskRunsAsSystemWhenAskedAndOnceADay(t *testing.T) {
 	raw := UpdateTaskXML(`C:\Program Files\WatchMyMedia\WatchMyMedia.exe`)
 	if len(raw) < 2 || raw[0] != 0xff || raw[1] != 0xfe || len(raw)%2 != 0 {
 		t.Fatal("not UTF-16 with a byte order mark")
@@ -186,7 +244,9 @@ func TestTheUpdateTaskRunsAsSystemWhenAskedAndEveryQuarterHour(t *testing.T) {
 	var task struct {
 		URI          string `xml:"RegistrationInfo>URI"`
 		Subscription string `xml:"Triggers>EventTrigger>Subscription"`
-		Interval     string `xml:"Triggers>TimeTrigger>Repetition>Interval"`
+		Days         int    `xml:"Triggers>CalendarTrigger>ScheduleByDay>DaysInterval"`
+		Battery      bool   `xml:"Settings>DisallowStartIfOnBatteries"`
+		Limit        string `xml:"Settings>ExecutionTimeLimit"`
 		Principal    struct {
 			ID   string `xml:"id,attr"`
 			User string `xml:"UserId"`
@@ -203,7 +263,7 @@ func TestTheUpdateTaskRunsAsSystemWhenAskedAndEveryQuarterHour(t *testing.T) {
 	if err := xml.Unmarshal([]byte(body), &task); err != nil {
 		t.Fatal(err)
 	}
-	if task.URI != UpdateTask || task.Principal.User != "S-1-5-18" || task.Interval != "PT15M" || task.Instances != "IgnoreNew" ||
+	if task.URI != UpdateTask || task.Principal.User != "S-1-5-18" || task.Days != 1 || task.Battery || task.Limit != "PT2H" || task.Instances != "IgnoreNew" ||
 		task.Actions.Command != `C:\Program Files\WatchMyMedia\WatchMyMedia.exe` || task.Actions.Arguments != "-no-browser -service worker-update" {
 		t.Errorf("%+v", task)
 	}

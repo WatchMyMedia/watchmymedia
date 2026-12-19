@@ -258,8 +258,16 @@ func TestTheMenuInItsFourStates(t *testing.T) {
 		t.Error(got)
 	}
 	manual := running(Status{State: StateNeedsUpdate, Error: ErrVersion, Update: &Update{Version: "3.3.1"}, AutoUpdate: new(false)})
-	if got := texts(Menu(manual, Install{})); got != "Needs WatchMyMedia 3.3.1 | Install it to help Robin's server | Pause converting | Open Robin's server | Settings | Quit WatchMyMedia" {
+	// Only someone can install it: the menu says which version, and
+	// Windows asks for an administrator after the click, never before.
+	if got := texts(Menu(manual, Install{})); got != "Needs WatchMyMedia 3.3.1 | Install it to help Robin's server | Install WatchMyMedia 3.3.1… | Open Robin's server | Settings | Quit WatchMyMedia" {
 		t.Error(got)
+	}
+	if got := texts(Menu(ahead, Install{Problem: "the installer for WatchMyMedia 3.3.1 stopped with code 1"})); got != "Couldn't update to 3.3.1 | Install it from this menu | Install WatchMyMedia 3.3.1… | Open Robin's server | Settings | Quit WatchMyMedia" {
+		t.Error(got)
+	}
+	if got := texts(Menu(manual, Install{Missing: "3.3.1"})); strings.Contains(got, "Install WatchMyMedia") {
+		t.Errorf("offered a version not out for Windows: %s", got)
 	}
 	away := running(Status{State: StateUnreachable})
 	away.Reached = time.Date(2026, 12, 18, 20, 41, 0, 0, time.Local)

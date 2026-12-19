@@ -66,9 +66,13 @@ func Run(action string, o Options) error {
 	case "worker-keep-awake":
 		return workerKeepAwake(o)
 	case "worker-update":
-		return updateWorker()
+		return updateWorker(o)
+	case "update-task":
+		return AddUpdateTask(o.Tray)
+	case "update-task-remove":
+		return RemoveUpdateTask()
 	}
-	return fmt.Errorf("unknown -service action %q (install, start, stop, status, grant, remove, prep, switch, switch-back, cleanup, other-port, or worker-install, worker-remove, worker-start, worker-stop, worker-control, worker-keep-awake, worker-update)", action)
+	return fmt.Errorf("unknown -service action %q (install, start, stop, status, grant, remove, prep, switch, switch-back, cleanup, other-port, or worker-install, worker-remove, worker-start, worker-stop, worker-control, worker-keep-awake, worker-update, update-task, update-task-remove)", action)
 }
 
 func install(o Options) error {
@@ -155,6 +159,10 @@ func dataFolders(dataDir string) error {
 // account, which the PC's users may start and stop (serviceSDDL), and
 // Windows restarts it after a failure.
 func ensureService(name string, cfg mgr.Config, exe string, args ...string) error {
+	// It runs exe as its account, so only administrators may change exe.
+	if err := installDirClosed(exe); err != nil {
+		return err
+	}
 	m, err := mgr.Connect()
 	if err != nil {
 		return &stepError{"OpenSCManager", err}
@@ -193,6 +201,9 @@ func ensureService(name string, cfg mgr.Config, exe string, args ...string) erro
 	}
 	if err = windows.SetSecurityInfo(s.Handle, windows.SE_SERVICE, windows.DACL_SECURITY_INFORMATION, nil, nil, dacl, nil); err != nil {
 		return &stepError{"SetServiceObjectSecurity", err}
+	}
+	if err = requirePrivileges(s.Handle, servicePrivileges...); err != nil {
+		return &stepError{"ChangeServiceConfig2", err}
 	}
 	// Windows restarts a server that crashes or stops with an error twice,
 	// a minute apart, then gives up until a day has passed without one; the
@@ -652,4 +663,25 @@ func serverInfo(port int) (json.RawMessage, error) {
 		return nil, errors.New("/api/server did not reply with JSON")
 	}
 	return b, nil
+}
+
+// servicePrivileges are all the services use: passing through folders, and
+// naming the objects the tray finds them by. Windows takes the account's
+// others, such as acting as a client that connects, from their processes.
+var servicePrivileges = []string{"SeChangeNotifyPrivilege", "SeCreateGlobalPrivilege"}
+
+// requirePrivileges keeps a service to names (SERVICE_REQUIRED_PRIVILEGES_INFO,
+// which x/sys doesn't define).
+func requirePrivileges(s windows.Handle, names ...string) error {
+	var multi []uint16
+	for _, n := range names {
+		u, err := windows.UTF16FromString(n)
+		if err != nil {
+			return err
+		}
+		multi = append(multi, u...)
+	}
+	multi = append(multi, 0)
+	info := struct{ privileges *uint16 }{&multi[0]}
+	return windows.ChangeServiceConfig2(s, windows.SERVICE_CONFIG_REQUIRED_PRIVILEGES_INFO, (*byte)(unsafe.Pointer(&info)))
 }

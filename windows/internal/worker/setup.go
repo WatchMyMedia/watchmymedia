@@ -57,6 +57,9 @@ const (
 type Install struct {
 	Running string // the version installing now
 	Missing string // a version the update feed has no Windows release of
+	// Problem is why the last try at installing the server's version
+	// failed; it is then installed from the menu.
+	Problem string
 }
 
 // Setup is what the person has chosen so far. The rest comes from the

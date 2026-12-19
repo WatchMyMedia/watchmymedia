@@ -32,6 +32,7 @@ func main() {
 	leave := flag.Bool("leave", false, "With -quit: have the server this user's worker joined forget it (uninstall)")
 	configureOnly := flag.Bool("configure-login", false, "Save the startup preference and exit")
 	checkIdle := flag.Bool("check-install-idle", false, "Check that no other process uses this installation")
+	secureInstall := flag.String("secure-install-dir", "", "The installer: close the folder it installs in to the PC's users")
 	checkPlatform := flag.Bool("check-platform", false, "Check desktop requirements without starting or showing a dialog")
 	platformReport := flag.String("platform-report", "", "Write a local desktop-platform JSON report and exit")
 	serviceAction := flag.String("service", "", "install, start, stop, status, grant, remove, prep, switch, switch-back or cleanup the server's Windows service (elevated, except status, prep and cleanup); worker-install, worker-start, worker-stop, worker-remove, worker-control or worker-keep-awake the worker's, and worker-update, which its scheduled task runs as SYSTEM")
@@ -45,6 +46,7 @@ func main() {
 	do := flag.String("do", "", "-service worker-control: server, ask-again, join-new or leave; worker-keep-awake: on or off")
 	serverID := flag.String("server-id", "", "-service worker-control -do server: the server's id, when it is known")
 	serverAddress := flag.String("server-address", "", "-service worker-control -do server: the server's address")
+	updateTo := flag.String("update-to", "", "-service worker-update: the version someone chose to install from the tray")
 	flag.Parse()
 	report = func(e error) {
 		if *noBrowser {
@@ -70,6 +72,13 @@ func main() {
 		}
 		return
 	}
+	if *secureInstall != "" {
+		if e := service.SecureInstallDir(*secureInstall); e != nil {
+			report(e)
+			os.Exit(1)
+		}
+		return
+	}
 	if *checkIdle {
 		if e := winui.CheckInstallIdle(); e != nil {
 			report(e)
@@ -87,7 +96,7 @@ func main() {
 	if *serviceAction != "" {
 		o := service.Options{Paths: split(*servicePath), Write: split(*serviceWrite), MigrateFrom: *migrateFrom, Prep: *prep,
 			FromDesktop: *fromDesktop, To: *to, Progress: *progress, RemoveData: *removeData,
-			Do: *do, Choice: worker.Choice{ID: *serverID, Address: *serverAddress}}
+			Do: *do, Choice: worker.Choice{ID: *serverID, Address: *serverAddress}, AppVersion: version, UpdateTo: *updateTo}
 		if e := serviceCommand(*serviceAction, *data, *port, o); e != nil {
 			report(e)
 			os.Exit(1)

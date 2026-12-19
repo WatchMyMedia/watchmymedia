@@ -2,8 +2,6 @@ package service
 
 import (
 	"encoding/json"
-	"errors"
-	"os"
 	"path/filepath"
 )
 
@@ -26,9 +24,9 @@ var WorkerArgs = []string{"-no-browser", "-service", "worker-run"}
 // file the program makes readable for them, and read its logs. The key the
 // program writes there as it asks stays out of their reach.
 func WorkerDir() (string, error) {
-	pd := os.Getenv("ProgramData")
-	if pd == "" {
-		return "", errors.New("windows did not provide ProgramData")
+	pd, err := programData()
+	if err != nil {
+		return "", err
 	}
 	return filepath.Join(pd, "WatchMyMedia Worker"), nil
 }

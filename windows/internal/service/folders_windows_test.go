@@ -189,3 +189,67 @@ func TestRemovingAFolderLeavesWhatItsLinksPointTo(t *testing.T) {
 		t.Errorf("the link stayed: %v", err)
 	}
 }
+
+// A folder WatchMyMedia is installed in elsewhere than Program Files takes
+// C:\'s grant to every user to change it: the installer closes it, and
+// SYSTEM won't run the app from one still open.
+func TestAnInstallFolderIsClosedToThePCsUsers(t *testing.T) {
+	elevated(t)
+	dir := filepath.Join(t.TempDir(), "WatchMyMedia")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(dir, "WatchMyMedia.exe")
+	if err := os.WriteFile(exe, []byte("the app"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The installer runs as Administrators, who own what it makes.
+	admins, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{dir, exe} {
+		if err := windows.SetNamedSecurityInfo(p, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, admins, nil, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// As C:\ grants, to a folder made in it: Authenticated Users may change it.
+	open, err := windows.SecurityDescriptorFromString("D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;AU)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	openDACL, _, _ := open.DACL()
+	if err := windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, openDACL, nil); err != nil {
+		t.Fatal(err)
+	}
+	notOurs(t, installDirClosed(exe), dir, fixInstall)
+
+	if err := SecureInstallDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := installDirClosed(exe); err != nil {
+		t.Errorf("still open: %v; %s, %s", err, dacl(t, dir), dacl(t, exe))
+	}
+
+	// A link in it, or a file another account made, is refused and kept.
+	elsewhere := t.TempDir()
+	link := filepath.Join(dir, "ffmpeg.exe")
+	junction(t, link, elsewhere)
+	before := dacl(t, elsewhere)
+	notOurs(t, SecureInstallDir(dir), link, fixInstall)
+	if after := dacl(t, elsewhere); after != before {
+		t.Errorf("what the link points to was changed: %s, was %s", after, before)
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	users, err := windows.CreateWellKnownSid(windows.WinBuiltinUsersSid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enablePrivileges("SeRestorePrivilege")
+	if err := windows.SetNamedSecurityInfo(exe, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, users, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	notOurs(t, SecureInstallDir(dir), exe, fixInstall)
+}

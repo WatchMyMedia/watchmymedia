@@ -162,6 +162,7 @@ const (
 	MenuOpenServer
 	MenuSettings
 	MenuQuit
+	MenuUpdate
 )
 
 // MenuItem is one row of the icon's menu; one with no ID says what the PC
@@ -182,6 +183,8 @@ func Menu(v View, in Install) []MenuItem {
 	items := []MenuItem{{Text: head}, {Text: sub}}
 	pause := MenuItem{ID: MenuPause, Text: "Pause converting"}
 	switch {
+	case byHand(s, in):
+		pause = MenuItem{ID: MenuUpdate, Text: "Install WatchMyMedia " + s.Update.Version + "…"}
 	case in.Running != "" || updating(s, in):
 		pause.Disabled = true
 	case v.Phase == PhaseFailed:
@@ -201,7 +204,16 @@ func Menu(v View, in Install) []MenuItem {
 
 // updating: the server is on a release this PC is moving to by itself.
 func updating(s Status, in Install) bool {
-	return s.Error == ErrVersion && s.Update != nil && in.Missing != s.Update.Version && s.AutoUpdates()
+	return s.Error == ErrVersion && s.Update != nil && in.Missing != s.Update.Version && s.AutoUpdates() && in.Problem == ""
+}
+
+// byHand: the server's release is out for Windows, and only someone can
+// install it here: Update automatically is off, or the last try failed.
+// The menu's item says which version; Windows then asks for an
+// administrator.
+func byHand(s Status, in Install) bool {
+	return s.Error == ErrVersion && s.Update != nil && in.Missing != s.Update.Version && in.Running == "" &&
+		(!s.AutoUpdates() || in.Problem != "")
 }
 
 // SettingsStatus is the top of Settings: what the PC is doing, in two
@@ -302,8 +314,10 @@ func Describe(v View, in Install) (string, string) {
 	case s.Error == ErrBusy:
 		return "Five machines are already waiting at " + server, "This PC asks again by itself"
 	case updating(s, in):
-		// The app, or the service's update task, installs it by itself.
+		// The update task installs it by itself.
 		return "Updating to " + s.Update.Version, "Back in about a minute"
+	case byHand(s, in) && in.Problem != "":
+		return "Couldn't update to " + s.Update.Version, "Install it from this menu"
 	case s.Error == ErrVersion && s.Update != nil:
 		if in.Missing == s.Update.Version {
 			return "Needs WatchMyMedia " + s.Update.Version, "Waits until it's out for Windows"
