@@ -596,6 +596,12 @@ transcodes are that load. `TestDownloadSession` (`internal/playback`) is the
 one test that runs a download's ffmpeg at low priority, before its package's
 parallel tests; tests of what a download serves call
 `Manager.DownloadsAtNormalPriority` first, as `TestOfflineHLSDownloads` does.
+Tests that wait for a subtitle extraction start it at normal priority
+(`Subtitles.start` with `low` false) unless priority is what they test, as
+`TestVideoReadsRunAtLowPriority`'s is: under the background policy,
+`TestSubtitlesCloseStopsExtractions`'s stand-in ffmpeg hadn't started after
+30 s on GitHub's macOS runner, with the other packages' tests beside it
+(2026-12-19).
 Test the timing of such a process on a fake clock (`TestStallWatch`), not by
 waiting on one.
 
