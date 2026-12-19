@@ -108,6 +108,16 @@ func TestJoiningRules(t *testing.T) {
 			t.Errorf("a limit of %d taken: %v", n, err)
 		}
 	}
+	// A limit above 16 that an earlier server kept reads as 16.
+	if _, err := p.conn.ExecContext(ctx, `UPDATE workers SET max_plays = 64 WHERE name = 'attic'`); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := p.joinAs(t, joinRequest{Key: testKey, Name: "attic", Version: "test", Max: 2}, x264); status != http.StatusOK {
+		t.Fatalf("joining again: %d", status)
+	}
+	if w := p.worker(t, "attic"); w.MaxPlays == nil || *w.MaxPlays != MaxPlaysSetting || w.Limit != MaxPlaysSetting {
+		t.Errorf("a limit of 64 kept from before: %+v", w)
+	}
 	if err := p.srv.SetLimit(ctx, "attic", nil); err != nil {
 		t.Fatal(err)
 	}
