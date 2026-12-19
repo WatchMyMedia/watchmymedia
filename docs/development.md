@@ -133,8 +133,11 @@ it runs as the launch daemon in `macos/LaunchDaemons/` instead, which `build-app
 puts in the bundle's `Contents/Library/LaunchDaemons` for `SMAppService.daemon`.
 launchd runs it as root in `/Library/Application Support/WatchMyMedia Worker`, which
 stays root's: the app claims it over `claim.sock` there for the user running the app,
-who must be an administrator of the Mac, and the program then runs as that user in
-`data/`, with its key file, `control.json` and its log, `data/worker.log`. `owner`
+who must be an administrator of the Mac. The service makes `data/`, and the worker
+then runs as that user there, with its key file, `control.json` and its log,
+`data/worker.log`, which it writes and rotates. The app never makes `data/`. The
+service's own lines (claims, releases, restarts) go to `/Library/Logs/WatchMyMedia Worker.log`,
+directly in `/Library/Logs` because launchd makes no folder for it. `owner`
 names that user. Release, which the app sends on Leave, Use as a Server and a change
 of Starts, removes both. There the program keeps the Mac awake itself, so the app sends
 it Keep awake as a setting (`keepAwake`) and holds no assertion of its own. `launchctl print system/media.watchmy.WatchMyMedia.worker`

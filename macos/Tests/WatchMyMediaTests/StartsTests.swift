@@ -514,9 +514,13 @@ final class StartsTests: XCTestCase {
         // Restarted after a failure only, a minute apart at most often.
         XCTAssertEqual(plist["KeepAlive"] as? [String: Bool], ["SuccessfulExit": false])
         XCTAssertEqual(plist["ThrottleInterval"] as? Int, 60)
-        // Its log is in data/, which the program writes and rotates.
-        XCTAssertNil(plist["StandardOutPath"])
-        XCTAssertNil(plist["StandardErrorPath"])
+        // The service's own lines go outside data/, where root opens
+        // nothing, to a folder launchd doesn't have to make; the worker
+        // writes and rotates its log in data/.
+        XCTAssertEqual(plist["StandardOutPath"] as? String, ServicePaths.daemonLog.path)
+        XCTAssertEqual(plist["StandardErrorPath"] as? String, ServicePaths.daemonLog.path)
+        XCTAssertEqual(ServicePaths.daemonLog.deletingLastPathComponent().path, "/Library/Logs")
+        XCTAssertFalse(ServicePaths.daemonLog.path.hasPrefix(ServicePaths.system.root.path))
         XCTAssertEqual(ServicePaths.system.data.path, "/Library/Application Support/WatchMyMedia Worker/data")
         XCTAssertEqual(ServicePaths.system.log.path, "/Library/Application Support/WatchMyMedia Worker/data/worker.log")
         let info = try XCTUnwrap(try PropertyListSerialization.propertyList(

@@ -94,8 +94,13 @@ struct ServicePaths: Equatable, Sendable {
     var data: URL { root.appendingPathComponent("data", isDirectory: true) }
     var owner: URL { root.appendingPathComponent("owner") }
     var socket: URL { root.appendingPathComponent("claim.sock") }
-    /// The program writes and rotates it, as the app does its own.
+    /// The worker's log, which the worker writes and rotates, as the app
+    /// does its own.
     var log: URL { data.appendingPathComponent("worker.log") }
+    /// The service's own lines (claims, releases, restarts), which launchd
+    /// writes: in /Library/Logs itself, as launchd makes no folder for it,
+    /// and outside `data/`, where root opens nothing.
+    static let daemonLog = URL(fileURLWithPath: "/Library/Logs/WatchMyMedia Worker.log")
 
     /// Who claimed the service; nil while nobody has.
     func ownerID() -> uid_t? {
