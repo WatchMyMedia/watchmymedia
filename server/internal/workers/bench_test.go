@@ -88,8 +88,11 @@ func BenchmarkPlace(b *testing.B) {
 					caps = cpu
 				}
 				token := newToken()
-				s.workers[token] = &worker{s: s, token: token, name: fmt.Sprint("w", i), version: "test", caps: caps, limit: 4,
+				wk := &worker{s: s, token: token, version: "test", caps: caps, limit: 4,
 					settings: workerSettings{allowSoftware: true}, reads: map[string]FolderRead{}}
+				name := fmt.Sprint("w", i)
+				wk.name.Store(&name)
+				s.workers[token] = wk
 			}
 			decides = 0
 			for b.Loop() {

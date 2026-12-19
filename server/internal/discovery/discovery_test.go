@@ -4,8 +4,10 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"net"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/brutella/dnssd"
 )
@@ -77,5 +79,45 @@ func TestRename(t *testing.T) {
 	only("Den local")
 	if a.info.Name != "Den.local" {
 		t.Errorf("info name %q", a.info.Name)
+	}
+}
+
+// The machine's model is announced for apps to show beside the address:
+// left out when the system names none, and cut short, whole characters
+// only, to fit a TXT string.
+func TestModel(t *testing.T) {
+	for _, c := range []struct{ model, want string }{
+		{"Mac Studio", "Mac Studio"},
+		{"  ", ""},
+		{"", ""},
+		{strings.Repeat("é", 40), strings.Repeat("é", 32)},
+		{strings.Repeat("a", 63) + "é", strings.Repeat("a", 63)},
+	} {
+		a := &Advertiser{info: Info{ID: "0123456789abcdef", Model: c.model}}
+		got, ok := a.text()["model"]
+		if got != c.want || ok != (c.want != "") || !utf8.ValidString(got) || len(got) > maxModel {
+			t.Errorf("model %q announced as %q (%v), want %q", c.model, got, ok, c.want)
+		}
+	}
+}
+
+// A server announced with several addresses is reached at its IPv4 one,
+// else at a unique local IPv6 one, else a link-local one: never one on the
+// internet.
+func TestPickIP(t *testing.T) {
+	v4, global, ula, link := net.ParseIP("192.0.2.17"), net.ParseIP("2001:db8::17"), net.ParseIP("fd12:3456::17"), net.ParseIP("fe80::1")
+	for _, c := range []struct {
+		ips  []net.IP
+		want net.IP
+	}{
+		{[]net.IP{link, global, v4}, v4},
+		{[]net.IP{link, global, ula}, ula},
+		{[]net.IP{global, link}, link},
+		{[]net.IP{global}, nil},
+		{nil, nil},
+	} {
+		if got := pickIP(c.ips); !got.Equal(c.want) {
+			t.Errorf("%v: %v, want %v", c.ips, got, c.want)
+		}
 	}
 }

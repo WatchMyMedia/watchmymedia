@@ -4,3 +4,7 @@
 # line endings and the examples' test compares like with like.
 server/internal/workers/startup/templates/*.tmpl text eol=lf
 deploy/workers/* text eol=lf
+
+# The worker's status files, which the Mac and Windows apps decode too, are
+# compared byte for byte with what the server encodes, on Windows as well.
+server/internal/workers/testdata/*.json text eol=lf

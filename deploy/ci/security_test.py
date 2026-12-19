@@ -158,12 +158,13 @@ class WorkflowIsolationTest(unittest.TestCase):
                 self.assertIn(marker, server)
                 self.assertNotIn(marker, mac)
         self.assertIn("go test -skip 'Speed$' ./internal/ffexec ./internal/scanner ./internal/playback "
-                      "./internal/livetv ./internal/livetv/dvr ./internal/stallreset\n", mac)
+                      "./internal/livetv ./internal/livetv/dvr ./internal/stallreset ./internal/workers "
+                      "./internal/workers/claim ./cmd/server\n", mac)
         self.assertIn('go test -race -short ./internal/ffexec', mac)
         self.assertIn("go test -race -short -run 'Watch' ./internal/scanner", mac)
         self.assertIn('deploy/macos/fetch-ffmpeg.sh arm64', mac)
         # Every package with a file built only for macOS is one the macOS job tests.
-        tested = set(re.search(r"go test -skip 'Speed\$' ((?:\./internal/\S+ ?)+)", mac).group(1).split())
+        tested = set(re.search(r"go test -skip 'Speed\$' ((?:\./\S+ ?)+)", mac).group(1).split())
         for path in sorted((ROOT / 'server').rglob('*_darwin.go')):
             with self.subTest(file=path.name):
                 self.assertIn('./' + path.parent.relative_to(ROOT / 'server').as_posix(), tested)

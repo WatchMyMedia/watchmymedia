@@ -174,13 +174,23 @@ func challenge(size int64) []byteRange {
 	return out
 }
 
-// proofOf is the SHA-256 of nonce and the ranges of f.
-func proofOf(f io.ReaderAt, nonce []byte, ranges []byteRange) ([]byte, error) {
+// errNotAChallenge is a challenge the server doesn't make.
+var errNotAChallenge = errors.New("not a challenge")
+
+// proofOf is the SHA-256 of nonce and the ranges of f, a file of size
+// bytes. It answers only a challenge as the server makes one: exactly
+// challengeRanges ranges inside the file, each as long as it can be up to
+// challengeLength, so a server can't have a worker read more of a file, or
+// another part of it, than proving it has the file takes.
+func proofOf(f io.ReaderAt, size int64, nonce []byte, ranges []byteRange) ([]byte, error) {
+	if len(ranges) != challengeRanges {
+		return nil, fmt.Errorf("%w: the wrong number of ranges", errNotAChallenge)
+	}
 	h := sha256.New()
 	h.Write(nonce)
 	for _, r := range ranges {
-		if r.Length < 0 || r.Length > challengeLength {
-			return nil, errors.New("a range too long")
+		if r.Length != min(size, challengeLength) || r.Offset < 0 || r.Offset > size-r.Length {
+			return nil, fmt.Errorf("%w: a range of another length, or outside the file", errNotAChallenge)
 		}
 		if _, err := io.Copy(h, io.NewSectionReader(f, r.Offset, r.Length)); err != nil {
 			return nil, err
@@ -232,7 +242,7 @@ func (s *Server) direct(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 	if read.Direct != before.Direct || !known {
-		s.log.Info("worker reads a library folder", "worker", j.w.name, "session", j.session, "folder", offer.Folder, "direct", read.Direct, "why", read.Why)
+		s.log.Info("worker reads a library folder", "worker", j.w.Name(), "session", j.session, "folder", offer.Folder, "direct", read.Direct, "why", read.Why)
 	}
 	_ = writeJSON(w, directReply{Direct: read.Direct})
 }
@@ -244,7 +254,7 @@ func (s *Server) proofHere(offer *directOrder) ([]byte, error) {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	return proofOf(f, offer.Nonce, offer.Ranges)
+	return proofOf(f, offer.Size, offer.Nonce, offer.Ranges)
 }
 
 // folderReads are how wk reads each folder it was offered, by folder.
@@ -280,35 +290,76 @@ func mapPath(maps []config.PathMap, path string) string {
 	return filepath.Join(m.Worker, filepath.FromSlash(rest))
 }
 
+// The reasons a worker reads a play's file through the server, one for
+// each refusal, which the server lists for the admin.
+const (
+	whyThroughServer = "it is set to read every file through the server"
+	whyOutside       = "the server named a file outside the folder it offered"
+	whyNotProved     = "it hasn't proved it has that folder"
+	whyNoFile        = "it has no such file"
+	whyNotAllowed    = "it may not read the file"
+	whyNotAFile      = "what is there isn't a file"
+	whyOtherSize     = "its file is of another size"
+	whyNotAChallenge = "the server's challenge isn't one it answers"
+	whyUnreadable    = "its file can't be read"
+)
+
 // readDirect is the run's library file on this worker, when it may read
 // it itself: it has the file the server offered, of its size, and has
 // proved it has the folder's files when asked. "" reads it through the
 // server.
+//
+// It opens a file the server names only to answer the server's
+// challenge, which tells the server nothing of a file it didn't have
+// (proofOf), and hands ffmpeg only a file in a folder this worker maps
+// (WATCHMYMEDIA_WORKER_PATHS) or proved it has since it joined: a server
+// that offers any other file without a challenge is turned down, so it
+// can't have the worker convert, and send it, a file of the worker's own.
 func (c *Client) readDirect(ctx context.Context, o startOrder) string {
 	offer := o.Direct
-	if offer == nil || c.cfg.ThroughServer {
+	if offer == nil {
 		return ""
 	}
 	path := mapPath(c.cfg.Paths, offer.Path)
 	rep := directReport{}
-	f, err := os.Open(path) //nolint:gosec // G304: the server's file, under this worker's own mapping
-	if err == nil {
-		defer func() { _ = f.Close() }()
-	}
+	var f *os.File
 	var info os.FileInfo
-	if err == nil {
-		info, err = f.Stat()
+	var err error
+	switch {
+	case c.cfg.ThroughServer:
+		rep.Why = whyThroughServer
+	case !inFolder(offer.Path, offer.Folder) || !filepath.IsAbs(path):
+		rep.Why = whyOutside
+	case offer.Nonce == nil && !mapped(c.cfg.Paths, offer.Path) && !c.provedFolder(offer.Folder, false):
+		rep.Why = whyNotProved
+	default:
+		// Looked at before it is opened, so a pipe or a device is never
+		// opened.
+		if info, err = os.Stat(path); err == nil && info.Mode().IsRegular() {
+			f, err = os.Open(path) //nolint:gosec // G304: a file in the folder the server offered, checked above
+		}
+		var opened os.FileInfo
+		if err == nil && f != nil {
+			defer func() { _ = f.Close() }()
+			if opened, err = f.Stat(); err == nil && !os.SameFile(info, opened) {
+				err = os.ErrNotExist // replaced as it was opened
+			}
+		}
+		rep.Why = whyNotOpened(err, info)
 	}
 	switch {
-	case err != nil:
-		rep.Why = "it has no such file"
-	case !info.Mode().IsRegular() || info.Size() != offer.Size:
-		rep.Why = fmt.Sprintf("its file is %d bytes, the server's %d", info.Size(), offer.Size)
+	case rep.Why != "":
+	case info.Size() != offer.Size:
+		rep.Why = whyOtherSize
 	case offer.Nonce == nil:
-		return path // a folder it proved it has
+		return path // a folder it maps or proved it has
 	default:
-		if rep.Proof, err = proofOf(f, offer.Nonce, offer.Ranges); err != nil {
-			rep.Proof, rep.Why = nil, "its file can't be read"
+		if rep.Proof, err = proofOf(f, info.Size(), offer.Nonce, offer.Ranges); err != nil {
+			rep.Why = whyUnreadable
+			if errors.Is(err, errNotAChallenge) {
+				rep.Why = whyNotAChallenge
+			}
+			rep.Proof = nil
 		}
 	}
 	body, _ := json.Marshal(rep)
@@ -318,11 +369,74 @@ func (c *Client) readDirect(ctx context.Context, o startOrder) string {
 	}
 	defer func() { _ = res.Body.Close() }()
 	var reply directReply
-	if json.NewDecoder(io.LimitReader(res.Body, maxReport)).Decode(&reply) != nil || !reply.Direct {
+	if json.NewDecoder(io.LimitReader(res.Body, maxReport)).Decode(&reply) != nil || !reply.Direct || rep.Proof == nil {
 		c.log.Info("worker reads a play's file through the server", "folder", offer.Folder, "why", cmpOr(rep.Why, "its copy differs"))
 		return ""
 	}
+	c.provedFolder(offer.Folder, true)
 	return path
+}
+
+// whyNotOpened is why a file looked at as info, with err, can't be read
+// directly, "" when it can.
+func whyNotOpened(err error, info os.FileInfo) string {
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return whyNoFile
+	case errors.Is(err, os.ErrPermission):
+		return whyNotAllowed
+	case err != nil:
+		return whyUnreadable
+	case !info.Mode().IsRegular():
+		return whyNotAFile
+	}
+	return ""
+}
+
+// provedFolder reports whether the worker proved it has the server's
+// folder since it joined, and with add notes that it has. A new join
+// forgets them, as the server does.
+func (c *Client) provedFolder(folder string, add bool) bool {
+	token := ""
+	if t := c.token.Load(); t != nil {
+		token = *t
+	}
+	c.provenMu.Lock()
+	defer c.provenMu.Unlock()
+	if c.provenFor != token {
+		c.provenFor, c.provenFolders = token, nil
+	}
+	if add {
+		if c.provenFolders == nil || len(c.provenFolders) >= maxFolders {
+			c.provenFolders = map[string]bool{}
+		}
+		c.provenFolders[folder] = true
+	}
+	return c.provenFolders[folder]
+}
+
+// mapped reports whether the server's path is under a folder maps names.
+func mapped(maps []config.PathMap, path string) bool {
+	return slices.ContainsFunc(maps, func(m config.PathMap) bool { return within(path, m.Server) })
+}
+
+// inFolder reports whether the server's path names a file in folder, on a
+// server of any system: both whole paths, the file under the folder, and
+// no step back up between them.
+func inFolder(path, folder string) bool {
+	whole := func(p string) bool {
+		return strings.HasPrefix(p, "/") || strings.HasPrefix(p, `\\`) ||
+			(len(p) > 2 && p[1] == ':' && (p[2] == '\\' || p[2] == '/'))
+	}
+	if !whole(path) || !whole(folder) || len(path) <= len(strings.TrimRight(folder, `/\`)) || !within(path, folder) {
+		return false
+	}
+	for _, step := range strings.FieldsFunc(path, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if step == "." || step == ".." {
+			return false
+		}
+	}
+	return true
 }
 
 func cmpOr(a, b string) string {

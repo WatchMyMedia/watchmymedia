@@ -26,10 +26,14 @@ import (
 
 // Prefix is where the worker routes are on the server's listener:
 //
-//	POST /api/worker/join                    the key, name, version and capabilities; answers a token for the connection
+//	POST /api/worker/ask                     a machine with no key asks to join: its name, version, how it was installed and what it runs on; answers a code to show and a secret
+//	GET  /api/worker/ask/{id}                held up to pollWait until an admin approves the machine (its key, given once) or turns it away
+//	POST /api/worker/join                    the key, name, version and capabilities; answers a token for the connection, and what the server keeps for it
+//	POST /api/worker/settings                the worker's name, Take new plays and Plays at once, changed on the machine
 //	GET  /api/worker/orders                  held up to pollWait for orders to start or stop runs, or to test again; also how the server knows the worker is there
 //	POST /api/worker/drain                   the worker is stopping: it takes no new runs and finishes those it has
 //	POST /api/worker/leave                   the worker stopped
+//	POST /api/worker/remove                  the worker leaves the server for good: it is removed, and its own key revoked
 //	POST /api/worker/capabilities            what it converts with, tested again
 //	GET  /api/worker/jobs/{id}/source        the run's library file, with Range
 //	POST /api/worker/jobs/{id}/direct        its proof that it has the run's library file itself, or why it reads it through the server
@@ -40,9 +44,11 @@ import (
 //	POST /api/worker/jobs/{id}/log           a line of the run's log on the worker, or the end of its ffmpeg's stderr so far
 //	POST /api/worker/jobs/{id}/done          how the run ended, and the end of ffmpeg's stderr
 //
-// The connection's token authorizes orders, drain, leave and
-// capabilities, each run's own token its job routes, which end with the
-// run.
+// The connection's token authorizes orders, settings, drain, leave, remove
+// and capabilities, each run's own token its job routes, which end with the
+// run, and a request's secret its answer. Every reply to a request for
+// orders carries what the server keeps for the worker (its settings), so
+// a change on the server's page reaches the machine within one request.
 const Prefix = "/api/worker"
 
 const (
@@ -77,18 +83,58 @@ const (
 )
 
 type joinRequest struct {
-	Key     string `json:"key"`
-	Name    string `json:"name"`
-	Version string `json:"version"`
+	// Hello is the server's nonce from the hello this join completes
+	// (hello.go), and Proof the worker's proof over it: the signature of
+	// its own key pair, or of the one its shared key stands for. BindProof
+	// is sent when the hello asked for it (helloReply.Bind): the proof
+	// that binds a shared key made before to that key pair.
+	Hello     string `json:"hello,omitempty"`
+	Proof     string `json:"proof,omitempty"`
+	BindProof string `json:"bindProof,omitempty"`
+	// Key is a shared key itself, as workers sent it before joins were
+	// proved both ways; taken only from a worker of another version, which
+	// is listed and takes no plays.
+	Key string `json:"key,omitempty"`
+	// MachineID is the machine's own ID, as it asks with; a machine with
+	// its own key is known by the key's.
+	MachineID string `json:"machineId,omitempty"`
+	Name      string `json:"name"`
+	Version   string `json:"version"`
 	// Capabilities are playback.MarshalCapabilities'.
 	Capabilities json.RawMessage `json:"capabilities"`
 	// Max is how many plays the worker converts at once; 0 takes what its
 	// measured speed gives.
 	Max int `json:"max,omitempty"`
+	// Install and System are how it was installed and what it runs on.
+	Install string  `json:"install,omitempty"`
+	System  *System `json:"system,omitempty"`
 }
 
 type joinReply struct {
 	Token string `json:"token"`
+	// Settings are what the server keeps for the worker, its name
+	// included: a machine's own key joins as the worker it belongs to.
+	Settings *Settings `json:"settings,omitempty"`
+	// Version is the server's, which the worker updates itself to when it
+	// differs from its own.
+	Version string `json:"version,omitempty"`
+	// Server, State and AllowSoftware are how the server sees the worker,
+	// as every orders reply says too: the server's ID, name and version,
+	// the worker's state (State), and whether it may convert on its
+	// processor.
+	Server        serverInfo `json:"server"`
+	State         State      `json:"state,omitempty"`
+	AllowSoftware bool       `json:"allowSoftware,omitempty"`
+}
+
+// Settings are what the server keeps for a worker that the machine shows
+// and changes too.
+type Settings struct {
+	// Paused is Take new plays off.
+	Paused bool `json:"paused"`
+	// MaxPlays is the server's limit of plays at once, 0 automatic.
+	MaxPlays int    `json:"maxPlays"`
+	Name     string `json:"name"`
 }
 
 // orders are what a request for orders answers: runs to start, and the IDs
@@ -99,9 +145,18 @@ type orders struct {
 	// Test asks the worker to test what it converts with again, and send
 	// the server what it finds (POST capabilities).
 	Test bool `json:"test,omitempty"`
+	// Settings are what the server keeps for the worker, on every reply,
+	// and Server, State and AllowSoftware as joinReply's.
+	Settings      *Settings   `json:"settings,omitempty"`
+	Server        *serverInfo `json:"server,omitempty"`
+	State         State       `json:"state,omitempty"`
+	AllowSoftware bool        `json:"allowSoftware,omitempty"`
+	// changed is set while an admin's change to its settings waits to be
+	// sent: a request for orders is answered at once.
+	changed bool
 }
 
-func (o orders) empty() bool { return len(o.Start) == 0 && len(o.Stop) == 0 && !o.Test }
+func (o orders) empty() bool { return len(o.Start) == 0 && len(o.Stop) == 0 && !o.Test && !o.changed }
 
 // jobIDLength is the length of a run's ID, in hex digits.
 const jobIDLength = 16
