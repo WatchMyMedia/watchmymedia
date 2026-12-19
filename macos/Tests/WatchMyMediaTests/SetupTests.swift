@@ -504,14 +504,14 @@ final class VersionTests: XCTestCase {
         XCTAssertEqual(Versions.bare("vv3.3.1"), "v3.3.1", "one v only")
     }
 
-    /// The floor is the server's: its tests' copy for the apps says the
-    /// same.
+    /// The floor is the server's: its tests' copy for the apps holds it
+    /// exactly as the server's test requires, one release version with no
+    /// pre-release and a newline, so a copy changed on its way here (with
+    /// a carriage return, say) fails rather than passing trimmed.
     func testTheFloorIsTheServers() throws {
-        let file = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("server/internal/workers/testdata/worker-floor.txt")
-        let floor = try XCTUnwrap(try? String(contentsOf: file, encoding: .utf8), "\(file.path) is missing")
-        XCTAssertEqual(floor.trimmingCharacters(in: .whitespacesAndNewlines), Versions.floor)
+        let floor = String(decoding: try serverTestdata("worker-floor.txt"), as: UTF8.self)
+        XCTAssertEqual(floor, Versions.floor + "\n", "worker-floor.txt holds one release version and a newline")
+        XCTAssertNotNil(Versions.floor.wholeMatch(of: #/\d+\.\d+\.\d+/#), "a release, with no pre-release")
     }
 
     /// What the bundle says about updates and its helpers: Sparkle's own

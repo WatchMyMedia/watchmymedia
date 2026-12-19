@@ -2,6 +2,26 @@ import Foundation
 import XCTest
 @testable import WatchMyMedia
 
+/// A file the server's worker package keeps for the apps' tests, in
+/// server/internal/workers/testdata: read from the repository, never
+/// copied, so the app is held to what the server writes.
+func serverTestdata(_ name: String) throws -> Data {
+    let file = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("server/internal/workers/testdata/\(name)")
+    guard let data = FileManager.default.contents(atPath: file.path) else { throw MissingServerTestdata(path: file.path) }
+    return data
+}
+
+/// Said as the test's failure, in place of an unwrapped nil.
+struct MissingServerTestdata: Error, CustomStringConvertible {
+    let path: String
+    var description: String {
+        "\(path) is missing. The server's worker package writes it and its tests check it (server/internal/workers); "
+            + "a branch without the server's worker changes doesn't have it, so merge them first."
+    }
+}
+
 /// Waits for `condition`, looking every 20 ms, up to `timeout`.
 @MainActor
 func eventually(_ timeout: TimeInterval = 10, _ what: String = "condition",

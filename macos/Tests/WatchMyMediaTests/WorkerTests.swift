@@ -36,11 +36,7 @@ final class WorkerTests: XCTestCase {
     /// decodes too, read from the repository rather than copied: one with
     /// every field, one with only those the program always sends.
     private func golden(_ name: String) throws -> WorkerStatus {
-        let file = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("server/internal/workers/testdata/\(name)")
-        let data = try XCTUnwrap(try? Data(contentsOf: file), "\(file.path) is missing")
-        return try JSONDecoder.watchMyMedia.decode(WorkerStatus.self, from: data)
+        try JSONDecoder.watchMyMedia.decode(WorkerStatus.self, from: try serverTestdata(name))
     }
 
     func testGoldenStatusDecodes() throws {
