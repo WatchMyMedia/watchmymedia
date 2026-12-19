@@ -115,7 +115,7 @@ func settingsOf(w db.Worker) workerSettings {
 // record notes that name joined, and returns its record with what the
 // admin set for it. Workers not seen for goneFor leave the list here, and
 // when it is read: nothing runs in the background for it.
-func (s *Server) record(ctx context.Context, name string, keyID int64, req joinRequest, now time.Time) (db.Worker, error) {
+func (s *Server) record(ctx context.Context, name string, keyID int64, machineID string, req joinRequest, now time.Time) (db.Worker, error) {
 	if err := s.keys.Used(ctx, keyID); err != nil {
 		return db.Worker{}, err
 	}
@@ -135,7 +135,7 @@ func (s *Server) record(ctx context.Context, name string, keyID int64, req joinR
 		install = installKind(req.Install)
 	}
 	return s.q.RecordWorkerJoin(ctx, db.RecordWorkerJoinParams{Name: name, KeyID: key, Now: db.FormatTime(now), Version: req.Version, Capabilities: string(req.Capabilities),
-		Install: install, System: string(system)})
+		Install: install, System: string(system), MachineID: machineID})
 }
 
 // seen notes that a joined worker is still there.
@@ -184,7 +184,14 @@ type WorkerInfo struct {
 	Install string
 	System  *System
 	OwnKey  bool
+	// DuplicateFrom is the address of another copy of its own key that
+	// the server refused while it was joined, in the last duplicateFor.
+	DuplicateFrom string
 }
+
+// duplicateFor is how long a worker's page says another copy of its key
+// tried to join.
+const duplicateFor = 10 * time.Minute
 
 // Workers lists the workers: those joined, and those seen in the last week
 // that aren't, by name. A server that never had a key reads nothing: no
@@ -236,6 +243,9 @@ func (s *Server) Workers(ctx context.Context) ([]WorkerInfo, error) {
 			slices.Sort(info.Sessions)
 			info.Folders = folderReads(wk)
 			info.SafeToStop = wk.runs == 0 && (wk.draining || wk.settings.paused && wk.used == 0)
+			if wk.duplicateFrom != "" && now.Sub(wk.duplicateAt) < duplicateFor {
+				info.DuplicateFrom = wk.duplicateFrom
+			}
 			info.LastSeen = now
 		} else if caps, err := playback.UnmarshalCapabilities([]byte(r.Capabilities)); err == nil {
 			info.Capabilities = caps

@@ -74,21 +74,44 @@ func TestLoadWorker(t *testing.T) {
 	t.Setenv("WATCHMYMEDIA_WORKER_HEALTH", "off")
 	t.Setenv("WATCHMYMEDIA_WORKER_NAME", "")
 	t.Setenv("WATCHMYMEDIA_WORKER_DIR", "")
-	if w, err = LoadWorker(); err != nil || w.Health != "" || w.Name == "" || !strings.HasPrefix(w.Dir, os.TempDir()) {
+	if w, err = LoadWorker(); err != nil || w.Health != "" || w.Name == "" || w.Dir != DefaultWorkerDir("archive") || strings.HasPrefix(w.Dir, os.TempDir()) {
 		t.Errorf("defaults: %+v %v", w, err)
 	}
+	t.Setenv("WATCHMYMEDIA_INSTALL", "docker")
+	if w, err = LoadWorker(); err != nil || w.Dir != "/data" {
+		t.Errorf("a container's folder: %q %v", w.Dir, err)
+	}
+	t.Setenv("WATCHMYMEDIA_INSTALL", "")
+
+	// A shared key in the environment wins over the key file, and is gone
+	// from the environment once read.
+	t.Setenv("WATCHMYMEDIA_WORKER_KEY", " shared-fleet-key ")
+	if w, err = LoadWorker(); err != nil || w.Key != "shared-fleet-key" || w.KeyFile != keyFile {
+		t.Errorf("both keys: %+v %v", w, err)
+	}
+	if v, ok := os.LookupEnv("WATCHMYMEDIA_WORKER_KEY"); ok {
+		t.Errorf("the key stayed in the environment: %q", v)
+	}
+
+	// The server by its ID and address, as the lines a server gives say.
+	t.Setenv("WATCHMYMEDIA_WORKER_SERVER", " 5f0c2a9e-3b7d-4e61-9a8f-2c4d6e8f0a1b,http://192.168.1.10:27587/ ")
+	if w, err = LoadWorker(); err != nil || w.ServerID != "5f0c2a9e-3b7d-4e61-9a8f-2c4d6e8f0a1b" || w.Server != "http://192.168.1.10:27587" {
+		t.Errorf("the server by ID and address: %q %q %v", w.ServerID, w.Server, err)
+	}
+	t.Setenv("WATCHMYMEDIA_WORKER_SERVER", "http://192.168.1.10:27587/")
 
 	for name, env := range map[string][2]string{
-		"a server with a path": {"WATCHMYMEDIA_WORKER_SERVER", "http://192.168.1.10:27587/api"},
-		"both keys":            {"WATCHMYMEDIA_WORKER_KEY", "correct-horse-battery-staple"},
-		"a negative limit":     {"WATCHMYMEDIA_WORKER_MAX", "-1"},
-		"health off loopback":  {"WATCHMYMEDIA_WORKER_HEALTH", "0.0.0.0:27587"},
-		"a long name":          {"WATCHMYMEDIA_WORKER_NAME", strings.Repeat("n", MaxWorkerName+1)},
-		"a name with a slash":  {"WATCHMYMEDIA_WORKER_NAME", "rack/node-a"},
-		"the name add":         {"WATCHMYMEDIA_WORKER_NAME", "Add"},
-		"an unknown backend":   {"WATCHMYMEDIA_TRANSCODE_HWACCEL", "warp"},
-		"a path without a map": {"WATCHMYMEDIA_WORKER_PATHS", "/mnt/media"},
-		"a relative path":      {"WATCHMYMEDIA_WORKER_PATHS", "media=/media"},
+		"a server with a path":  {"WATCHMYMEDIA_WORKER_SERVER", "http://192.168.1.10:27587/api"},
+		"an ID with no address": {"WATCHMYMEDIA_WORKER_SERVER", "5f0c2a9e-3b7d-4e61-9a8f-2c4d6e8f0a1b,"},
+		"an ID with a space":    {"WATCHMYMEDIA_WORKER_SERVER", "5d41 402a,http://192.168.1.10:27587"},
+		"a negative limit":      {"WATCHMYMEDIA_WORKER_MAX", "-1"},
+		"health off loopback":   {"WATCHMYMEDIA_WORKER_HEALTH", "0.0.0.0:27587"},
+		"a long name":           {"WATCHMYMEDIA_WORKER_NAME", strings.Repeat("n", MaxWorkerName+1)},
+		"a name with a slash":   {"WATCHMYMEDIA_WORKER_NAME", "rack/node-a"},
+		"the name add":          {"WATCHMYMEDIA_WORKER_NAME", "Add"},
+		"an unknown backend":    {"WATCHMYMEDIA_TRANSCODE_HWACCEL", "warp"},
+		"a path without a map":  {"WATCHMYMEDIA_WORKER_PATHS", "/mnt/media"},
+		"a relative path":       {"WATCHMYMEDIA_WORKER_PATHS", "media=/media"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(env[0], env[1])

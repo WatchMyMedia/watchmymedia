@@ -5,10 +5,10 @@
 INSERT INTO worker_keys (name, hash) VALUES (?, ?)
 RETURNING *;
 
--- A key of a machine's own, made when an admin approved it
--- (00068_worker_machine_keys.sql).
+-- A key of a machine's own, its public key, kept when an admin approved
+-- it (00068_worker_machine_keys.sql).
 -- name: CreateMachineKey :one
-INSERT INTO worker_keys (name, hash, machine) VALUES (?, ?, ?)
+INSERT INTO worker_keys (name, hash, machine, public_key, machine_id) VALUES (?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: RevokeMachineKeys :execrows
@@ -31,20 +31,21 @@ UPDATE worker_keys SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE 
 -- A worker joined: its record is made the first time, and what it sent
 -- replaces what it sent before; the admin's settings for it stay.
 -- name: RecordWorkerJoin :one
-INSERT INTO workers (name, key_id, first_seen, last_seen, version, capabilities, install, system)
-VALUES (sqlc.arg(name), sqlc.narg(key_id), sqlc.arg(now), sqlc.arg(now), sqlc.arg(version), sqlc.arg(capabilities), sqlc.arg(install), sqlc.arg(system))
+INSERT INTO workers (name, key_id, first_seen, last_seen, version, capabilities, install, system, machine_id)
+VALUES (sqlc.arg(name), sqlc.narg(key_id), sqlc.arg(now), sqlc.arg(now), sqlc.arg(version), sqlc.arg(capabilities), sqlc.arg(install), sqlc.arg(system), sqlc.arg(machine_id))
 ON CONFLICT (name) DO UPDATE SET key_id = excluded.key_id, last_seen = excluded.last_seen,
-    version = excluded.version, capabilities = excluded.capabilities, install = excluded.install, system = excluded.system
+    version = excluded.version, capabilities = excluded.capabilities, install = excluded.install, system = excluded.system,
+    machine_id = excluded.machine_id
 RETURNING *;
 
 -- A machine an admin approved, before it joins: listed with its key, and
 -- what it said when it asked. A record of the name it takes over keeps
 -- what the admin set for it.
 -- name: RecordWorkerApproved :one
-INSERT INTO workers (name, key_id, first_seen, last_seen, version, install, system)
-VALUES (sqlc.arg(name), sqlc.arg(key_id), sqlc.arg(now), sqlc.arg(now), sqlc.arg(version), sqlc.arg(install), sqlc.arg(system))
+INSERT INTO workers (name, key_id, first_seen, last_seen, version, install, system, machine_id)
+VALUES (sqlc.arg(name), sqlc.arg(key_id), sqlc.arg(now), sqlc.arg(now), sqlc.arg(version), sqlc.arg(install), sqlc.arg(system), sqlc.arg(machine_id))
 ON CONFLICT (name) DO UPDATE SET key_id = excluded.key_id, last_seen = excluded.last_seen,
-    version = excluded.version, install = excluded.install, system = excluded.system
+    version = excluded.version, install = excluded.install, system = excluded.system, machine_id = excluded.machine_id
 RETURNING *;
 
 -- name: RenameWorker :execrows

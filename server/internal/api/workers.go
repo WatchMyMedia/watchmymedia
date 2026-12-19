@@ -708,7 +708,7 @@ func workerView(w workers.WorkerInfo, version string) Worker {
 	v := Worker{Name: w.Name, State: string(w.State), Reason: workerReason(w, version), Joined: w.Joined, SafeToStop: w.SafeToStop, Version: w.Version,
 		KeyID: keyIDOf(w), Address: w.Address, Software: w.Software, AllowSoftware: w.AllowSoftware, Paused: w.Paused,
 		Automatic: w.Automatic, Limit: w.Limit, Used: w.Used, Folders: make([]WorkerFolder, 0, len(w.Folders)), FirstSeen: w.FirstSeen, LastSeen: w.LastSeen,
-		Install: w.Install, OwnKey: w.OwnKey}
+		Install: w.Install, OwnKey: w.OwnKey, DuplicateFrom: w.DuplicateFrom}
 	if w.System != nil {
 		sys := systemView(*w.System)
 		v.System = &sys

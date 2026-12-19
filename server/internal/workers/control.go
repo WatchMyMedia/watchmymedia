@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -33,8 +34,14 @@ import (
 const ControlPrefix = "/api/control"
 
 // ControlFile is the name of the file in the worker's folder that says
-// where its control address is.
-const ControlFile = "control.json"
+// where its control address is. On Windows its token reads the status and
+// changes the settings and retests, and every user of the PC may read it;
+// ControlAdminFile, which only Administrators read, has the token for
+// everything. Elsewhere ControlFile alone has that token.
+const (
+	ControlFile      = "control.json"
+	ControlAdminFile = "control-admin.json"
+)
 
 // ControlInfo is control.json.
 type ControlInfo struct {
@@ -101,10 +108,26 @@ const (
 	// ErrExpired: nobody approved it within ten minutes; ask-again asks
 	// with a new code.
 	ErrExpired SetupError = "expired"
+	// ErrChanged (with Removed): the server no longer knows this machine,
+	// which joined it before (reinstalled, or its database restored from
+	// before the approval), or answers with another key than the one the
+	// machine pinned. Ask-again asks afresh.
+	ErrChanged SetupError = "server_changed"
+	// ErrDuplicate: another copy of this machine's key (a Keychain moved to
+	// a new Mac, a PC run as an app and as a service at once) is joined from
+	// another address; the server refuses this one until that one goes.
+	ErrDuplicate SetupError = "duplicate"
+	// ErrProxied: the address chosen reaches the server through a proxy on
+	// its own machine, which hides where the worker is; choose the server's
+	// own address on the local network.
+	ErrProxied SetupError = "proxied"
+	// ErrLeftOffline: leave forgot the key here, but the server couldn't
+	// be told; remove the machine on the server's Transcoding page.
+	ErrLeftOffline SetupError = "left_offline"
 )
 
 // SetupErrors are the setup faults, in the order the apps document them.
-var SetupErrors = []SetupError{ErrNotLocal, ErrNoAnswer, ErrBusy, ErrVersion, ErrNoGPU, ErrExpired}
+var SetupErrors = []SetupError{ErrNotLocal, ErrNoAnswer, ErrBusy, ErrVersion, ErrNoGPU, ErrExpired, ErrChanged, ErrDuplicate, ErrProxied, ErrLeftOffline}
 
 // ControlStatus is the worker's status, as GET /api/control/status gives
 // it. testdata/control-status.json holds one with every field, which the
@@ -138,9 +161,21 @@ type ControlStatus struct {
 	GPU     string `json:"gpu,omitempty"`
 	// Error is why it can't go on joining, absent when it can.
 	Error SetupError `json:"error,omitempty"`
-	// Update is the server's version when the server runs a newer one than
-	// this worker: the app updates itself to it.
+	// Update is the server's version when the server runs another one than
+	// this worker, older or newer: the app installs that version. The
+	// program also writes it to update.json in its folder.
 	Update *Update `json:"update,omitempty"`
+	// RetryAt is when it asks again, turned away (when it may, once told
+	// to ask again) or with too many wrong keys from its address (by
+	// itself).
+	RetryAt *time.Time `json:"retryAt,omitempty"`
+	// DuplicateFrom is, with the duplicate error, the address the server
+	// sees the other copy of this machine's key joined from.
+	DuplicateFrom string `json:"duplicateFrom,omitempty"`
+	// KeepAwake is whether it keeps the machine from sleeping while idle
+	// on power, when the program does that itself (a Mac's launch daemon);
+	// absent when its app does.
+	KeepAwake *bool `json:"keepAwake,omitempty"`
 }
 
 // ServerRef is the server a worker joins.
@@ -154,7 +189,8 @@ type ServerRef struct {
 	Version string `json:"version,omitempty"`
 }
 
-// Update is a newer version the worker's server runs.
+// Update is the version the worker's server runs, when it isn't the
+// worker's.
 type Update struct {
 	Version string `json:"version"`
 }
@@ -165,6 +201,16 @@ type SettingsChange struct {
 	Paused   *bool   `json:"paused,omitempty"`
 	MaxPlays *int    `json:"maxPlays,omitempty"`
 	Name     *string `json:"name,omitempty"`
+	// KeepAwake is the machine's own (ControlStatus.KeepAwake), taken on
+	// the control address only.
+	KeepAwake *bool `json:"keepAwake,omitempty"`
+}
+
+// AskAgainRequest is what POST /api/control/ask-again may take.
+type AskAgainRequest struct {
+	// NewMachine asks as a machine new to the server: a new key and
+	// machine ID.
+	NewMachine bool `json:"newMachine,omitempty"`
 }
 
 // ServerChoice is what POST /api/control/server takes: the server to
@@ -186,20 +232,36 @@ func ServeControl(ctx context.Context, c *Client, dir string, log *slog.Logger) 
 	if err != nil {
 		return nil, fmt.Errorf("worker's control address: %w", err)
 	}
-	token := newToken()
-	file := filepath.Join(dir, ControlFile)
-	b, _ := json.Marshal(ControlInfo{Address: "http://" + ln.Addr().String(), Token: token})
-	if err := writeSecret(file, string(b)); err != nil {
+	address := "http://" + ln.Addr().String()
+	token, user := newToken(), ""
+	files := []string{filepath.Join(dir, ControlFile)}
+	write := func(file, token string, readers bool) error {
+		b, _ := json.Marshal(ControlInfo{Address: address, Token: token})
+		return writeFile(file, string(b), readers)
+	}
+	if twoControlFiles {
+		user = newToken()
+		files = append(files, filepath.Join(dir, ControlAdminFile))
+		err = errors.Join(write(files[1], token, false), write(files[0], user, true))
+	} else {
+		err = write(files[0], token, false)
+	}
+	if err != nil {
 		_ = ln.Close()
+		for _, f := range files {
+			_ = os.Remove(f)
+		}
 		return nil, fmt.Errorf("worker's control address: %w", err)
 	}
-	srv := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: controlHandler(c, token),
+	srv := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: controlHandler(c, token, user),
 		BaseContext: func(net.Listener) context.Context { return ctx }}
 	var once sync.Once
 	stop = func() {
 		once.Do(func() {
 			_ = srv.Close()
-			_ = os.Remove(file)
+			for _, f := range files {
+				_ = os.Remove(f)
+			}
 		})
 	}
 	go func() {
@@ -215,8 +277,9 @@ func ServeControl(ctx context.Context, c *Client, dir string, log *slog.Logger) 
 }
 
 // controlHandler answers the control address's routes for c, to requests
-// that carry token.
-func controlHandler(c *Client, token string) http.Handler {
+// that carry token, and those that read the status, change settings and
+// retest to requests that carry user, when it isn't "".
+func controlHandler(c *Client, token, user string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+ControlPrefix+"/status", func(w http.ResponseWriter, r *http.Request) {
 		after, err := strconv.ParseUint(r.URL.Query().Get("after"), 10, 64)
@@ -243,7 +306,11 @@ func controlHandler(c *Client, token string) http.Handler {
 		}
 	})
 	mux.HandleFunc("POST "+ControlPrefix+"/ask-again", func(w http.ResponseWriter, r *http.Request) {
-		writeStatus(w, c.AskAgain())
+		var a AskAgainRequest
+		if r.ContentLength != 0 && !readControl(w, r, &a) {
+			return
+		}
+		writeStatus(w, c.AskAgain(a.NewMachine))
 	})
 	mux.HandleFunc("POST "+ControlPrefix+"/server", func(w http.ResponseWriter, r *http.Request) {
 		var choice ServerChoice
@@ -264,7 +331,14 @@ func controlHandler(c *Client, token string) http.Handler {
 		writeStatus(w, c.Retest())
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !sameKey(bearer(r), token) {
+		switch given := bearer(r); {
+		case sameKey(given, token):
+		case user != "" && sameKey(given, user):
+			if !userMay(r) {
+				refuseControl(w, http.StatusForbidden, "forbidden", errors.New("the token in control-admin.json, which Administrators read"))
+				return
+			}
+		default:
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			refuseControl(w, http.StatusUnauthorized, "unauthorized", errors.New("the token in control.json"))
 			return
@@ -272,6 +346,17 @@ func controlHandler(c *Client, token string) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		mux.ServeHTTP(w, r)
 	})
+}
+
+// userMay reports whether r is one that every user of the PC may make of a
+// worker run as a service: read its status, change its settings, retest.
+// Asking again, choosing a server and leaving are an administrator's.
+func userMay(r *http.Request) bool {
+	switch r.Method + " " + strings.TrimPrefix(r.URL.Path, ControlPrefix) {
+	case "GET /status", "POST /settings", "POST /retest":
+		return true
+	}
+	return false
 }
 
 // readControl reads a request's JSON body into v, or refuses it.

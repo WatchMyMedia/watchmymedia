@@ -2,6 +2,7 @@ package workers
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -80,10 +81,10 @@ func inState(state WorkerState) func(ControlStatus) bool {
 	return func(st ControlStatus) bool { return st.State == state }
 }
 
-// A machine with no key asks, shows its code, and once an admin approves
-// it keeps the key it is given, joins, and changes its settings on the
-// server; leaving, it is removed and forgets the key and the server. All
-// over HTTP, as a worker and its server talk.
+// A machine with no key makes its own, asks with it, shows its code, and
+// once an admin approves it joins, proving itself with the key, and
+// changes its settings on the server; leaving, it is removed and forgets
+// the key and the server. All over HTTP, as a worker and its server talk.
 func TestWorkerAsksAndJoins(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -122,7 +123,7 @@ func TestWorkerAsksAndJoins(t *testing.T) {
 	}
 	b, err := os.ReadFile(keyFile) //nolint:gosec // G304: the test's own file
 	key := strings.TrimSpace(string(b))
-	if err != nil || !strings.HasPrefix(key, KeyPrefix) {
+	if err != nil || !strings.HasPrefix(key, OwnKeyPrefix) {
 		t.Fatalf("its key file: %q %v", b, err)
 	}
 	if fi, _ := os.Stat(keyFile); runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
@@ -206,7 +207,7 @@ func TestWorkerRemovedAsksAgain(t *testing.T) {
 	if _, err := os.Stat(keyFile); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("its key file once removed: %v", err)
 	}
-	if st := c.AskAgain(); st.State != Asking {
+	if st := c.AskAgain(false); st.State != Asking {
 		t.Errorf("asking again: %+v", st)
 	}
 	st = waitStatus(t, c, "asking again", inState(Waiting))
@@ -225,17 +226,24 @@ func TestWorkerRemovedAsksAgain(t *testing.T) {
 type fakeServer struct {
 	id     string
 	url    string
+	key    ed25519.PrivateKey
 	asks   atomic.Int32
 	answer http.HandlerFunc
 	refuse *askRefusal
 }
 
+// newFakeServer is a server that knows no machine: it says hello as
+// unknown, and its requests wait until the test answers them.
 func newFakeServer(t *testing.T, id string) *fakeServer {
 	t.Helper()
-	f := &fakeServer{id: id}
+	_, key := NewOwnKey()
+	f := &fakeServer{id: id, key: key}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/server", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"id": f.id, "name": "Server " + f.id, "version": "test"})
+	})
+	mux.HandleFunc("POST "+helloPath, func(w http.ResponseWriter, r *http.Request) {
+		refuseAsk(w, http.StatusNotFound, askRefusal{Error: refusedUnknown, Message: "no such machine"})
 	})
 	mux.HandleFunc("POST "+askPath, func(w http.ResponseWriter, r *http.Request) {
 		f.asks.Add(1)
@@ -245,7 +253,8 @@ func newFakeServer(t *testing.T, id string) *fakeServer {
 			_ = json.NewEncoder(w).Encode(f.refuse)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(askReply{ID: "r1", Code: "K7PX", Secret: "s", ExpiresAt: time.Now().Add(askFor)})
+		_ = json.NewEncoder(w).Encode(askReply{ID: "r1", Code: "K7PX", Secret: "s", ExpiresAt: time.Now().Add(askFor),
+			Server: serverInfo{ID: f.id, Name: "Server " + f.id, Version: "test", PublicKey: encodeKey(publicOf(f.key))}})
 	})
 	mux.HandleFunc("GET "+askPath+"/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if f.answer != nil {
@@ -373,8 +382,8 @@ func TestWorkerAskRefused(t *testing.T) {
 	}
 }
 
-// The status says the server's version when it is newer, and that the
-// worker takes no plays until it is updated.
+// The status says the server's version when it isn't the worker's, older
+// or newer, and that the worker takes no plays until it runs that version.
 func TestStatusUpdate(t *testing.T) {
 	t.Parallel()
 	c := NewClient(ClientConfig{Name: "attic", Version: "3.3.0", Caps: nvenc})
@@ -384,7 +393,7 @@ func TestStatusUpdate(t *testing.T) {
 		t.Errorf("an older worker: %+v", st)
 	}
 	c.follow(ServerRef{ID: serverID, Address: "http://192.0.2.17:27587", Version: "3.2.9"})
-	if st := c.Status(); st.State != NeedsUpdate || st.Update != nil {
+	if st := c.Status(); st.State != NeedsUpdate || st.Update == nil || st.Update.Version != "3.2.9" {
 		t.Errorf("a newer worker: %+v", st)
 	}
 	c = NewClient(ClientConfig{Name: "attic", Version: "3.3.0", Caps: x264})

@@ -2,6 +2,7 @@ package workers
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -109,19 +110,25 @@ type askRequest struct {
 	// MachineID is the machine's own random ID, kept in its folder: a new
 	// ask from the same machine replaces the one it made before.
 	MachineID string `json:"machineId,omitempty"`
+	// PublicKey is the public half of the key pair the machine made to
+	// join with (proof.go), which approving keeps.
+	PublicKey string `json:"publicKey"`
 	Name      string `json:"name"`
 	Version   string `json:"version"`
 	Install   string `json:"install"`
 	System    System `json:"system"`
 }
 
-// askReply is a request made: the code to show, and the secret its
-// answer is asked for with.
+// askReply is a request made: the code to show, the secret its answer is
+// asked for (and the request withdrawn) with, the name the machine will
+// join as, and the server with its public key, which the machine pins.
 type askReply struct {
-	ID        string    `json:"id"`
-	Code      string    `json:"code"`
-	Secret    string    `json:"secret"`
-	ExpiresAt time.Time `json:"expiresAt"`
+	ID        string     `json:"id"`
+	Code      string     `json:"code"`
+	Secret    string     `json:"secret"`
+	Name      string     `json:"name"`
+	ExpiresAt time.Time  `json:"expiresAt"`
+	Server    serverInfo `json:"server"`
 }
 
 // askRefusal is why a request isn't made, or its answer isn't given:
@@ -132,6 +139,9 @@ type askRefusal struct {
 	ServerVersion string `json:"serverVersion,omitempty"`
 	// RetryAfter is how many seconds to wait before asking again.
 	RetryAfter int `json:"retryAfter,omitempty"`
+	// DuplicateFrom is, refusing a duplicate, the address the other copy
+	// of the key is joined from.
+	DuplicateFrom string `json:"duplicateFrom,omitempty"`
 }
 
 // The refusals' codes.
@@ -144,11 +154,11 @@ const (
 	refusedExpired    = "expired"
 )
 
-// askAnswer is the answer to a request: waiting, approved (with the key,
-// given once, and the name it joins as) or turned_away.
+// askAnswer is the answer to a request: waiting, approved (with the name
+// it joins as: nothing secret is handed over, since approving keeps the
+// machine's public key) or turned_away.
 type askAnswer struct {
 	State      string `json:"state"`
-	Key        string `json:"key,omitempty"`
 	Name       string `json:"name,omitempty"`
 	RetryAfter int    `json:"retryAfter,omitempty"`
 }
@@ -174,9 +184,10 @@ const (
 type pending struct {
 	RequestInfo
 	secret string
+	public ed25519.PublicKey
 	state  askState
-	// key and name are what approving gave it.
-	key, name string
+	// name is what approving gave it.
+	name string
 	// answered is closed once it is approved or turned away, gone once it
 	// is forgotten: its answer was given, or it lapsed.
 	answered, gone chan struct{}
@@ -276,22 +287,72 @@ func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	machine := strings.TrimSpace(req.MachineID)
-	if utf8.RuneCountInString(machine) > maxMachineID || strings.ContainsFunc(machine, func(r rune) bool { return !unicode.IsPrint(r) || unicode.IsSpace(r) }) {
+	if machine != cleanMachineID(machine) {
 		refuseAsk(w, http.StatusBadRequest, askRefusal{Error: refusedInvalid, Message: "a machine's ID is up to 64 characters that print, with no spaces"})
 		return
 	}
+	public, err := decodeKey(req.PublicKey)
+	if err != nil {
+		refuseAsk(w, http.StatusBadRequest, askRefusal{Error: refusedInvalid, Message: "a machine asks with the public half of its key"})
+		return
+	}
+	// A key approved already joins; one removed asks with a new key.
+	if _, _, ok := s.keys.Own(public); ok || s.keys.Removed(public) {
+		refuseAsk(w, http.StatusConflict, askRefusal{Error: refusedInvalid, Message: "this key was approved before: join with it, or make a new one to ask"})
+		return
+	}
+	key, err := s.identity(r.Context())
+	if err != nil {
+		s.log.Error("workers: the server's key can't be read", "err", err)
+		http.Error(w, "the server's key can't be read", http.StatusInternalServerError)
+		return
+	}
+	s.noteName(r.Context())
 	from, now := clientAddr(r), s.now()
 	p := &pending{ID: newToken()[:16], MachineID: machine, Name: name, Install: installKind(req.Install), System: req.System.clean(),
-		Address: from, AskedAt: now, ExpiresAt: now.Add(askFor), secret: newToken(), answered: make(chan struct{}), gone: make(chan struct{})}
-	if why, status := s.asks.add(p, now, func() { s.expire(p) }); status != 0 {
+		Address: from, AskedAt: now, ExpiresAt: now.Add(askFor), secret: newToken(), public: public, answered: make(chan struct{}), gone: make(chan struct{})}
+	if why, status, err := s.addAsk(r.Context(), p, now); err != nil {
+		s.log.Error("workers: a request can't be named", "err", err)
+		http.Error(w, "the server could not read its workers", http.StatusInternalServerError)
+		return
+	} else if status != 0 {
 		refuseAsk(w, status, why)
 		return
 	}
 	// The code isn't logged: the admin types it from the machine's own
 	// screen or log, which proves it is the machine they mean.
-	s.log.Info("a machine asks to join as a worker: approve it in Settings › Transcoding with the code it shows", "worker", name, "install", p.Install, "from", from)
+	s.log.Info("a machine asks to join as a worker: approve it in Settings › Transcoding with the code it shows", "worker", p.Name, "install", p.Install, "from", from)
 	s.changed()
-	_ = writeJSON(w, askReply{ID: p.ID, Code: p.Code, Secret: p.secret, ExpiresAt: p.ExpiresAt})
+	_ = writeJSON(w, askReply{ID: p.ID, Code: p.Code, Secret: p.secret, Name: p.Name, ExpiresAt: p.ExpiresAt, Server: s.info(key)})
+}
+
+// cleanMachineID is v when it is a machine's ID as one is kept (up to
+// maxMachineID characters that print, with no spaces), else "".
+func cleanMachineID(v string) string {
+	if utf8.RuneCountInString(v) > maxMachineID || strings.ContainsFunc(v, func(r rune) bool { return !unicode.IsPrint(r) || unicode.IsSpace(r) }) {
+		return ""
+	}
+	return v
+}
+
+// addAsk names p and keeps it (asks.add). Its name is the one its machine
+// had before it left or was removed, when that is free, else the one it
+// asked with, or that with a number when another worker or a waiting
+// request has it. Names are chosen one request or rename at a time.
+func (s *Server) addAsk(ctx context.Context, p *pending, now time.Time) (askRefusal, int, error) {
+	s.asks.names.Lock()
+	defer s.asks.names.Unlock()
+	taken, err := s.takenNames(ctx, p)
+	if err != nil {
+		return askRefusal{}, 0, err
+	}
+	if former := s.keys.FormerName(p.MachineID); former != "" && !taken[strings.ToLower(former)] {
+		p.Name = former
+	} else {
+		p.Name = freeName(p.Name, taken)
+	}
+	why, status := s.asks.add(p, now, func() { s.expire(p) })
+	return why, status, nil
 }
 
 // add keeps p and gives it a code, or says why it can't (a status that
@@ -312,8 +373,7 @@ func (a *asks) add(p *pending, now time.Time, lapse func()) (askRefusal, int) {
 	}
 	waiting := a.waitingLocked()
 	for _, old := range waiting {
-		same := old.Address == p.Address || (p.MachineID != "" && old.MachineID == p.MachineID)
-		if same && old.state == askWaiting {
+		if p.replaces(old) && old.state == askWaiting {
 			a.forgetLocked(old)
 			waiting = slices.DeleteFunc(waiting, func(x *pending) bool { return x == old })
 		}
@@ -393,6 +453,10 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not this request's secret", http.StatusUnauthorized)
 		return
 	}
+	if clientAddr(r) != p.Address {
+		http.Error(w, "a request is answered only to the address that made it", http.StatusForbidden)
+		return
+	}
 	held := time.NewTimer(pollWait)
 	defer held.Stop()
 	for {
@@ -400,7 +464,7 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request) {
 		var reply *askAnswer
 		switch p.state {
 		case askApproved:
-			reply = &askAnswer{State: answerApproved, Key: p.key, Name: p.name}
+			reply = &askAnswer{State: answerApproved, Name: p.name}
 			s.asks.forgetLocked(p)
 		case askTurnedAway:
 			reply = &askAnswer{State: answerTurnedAway, RetryAfter: seconds(s.asks.cooling[p.coolingKeys()[0]].Sub(s.now()))}
@@ -423,6 +487,24 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+}
+
+// withdraw forgets a machine's request at its asking (Ask again, or the
+// program stopping), with the request's secret.
+func (s *Server) withdraw(w http.ResponseWriter, r *http.Request) {
+	s.asks.mu.Lock()
+	p := s.asks.byID[r.PathValue("id")]
+	ok := p != nil && sameKey(bearer(r), p.secret)
+	if ok && p.state == askWaiting {
+		s.asks.forgetLocked(p)
+	}
+	s.asks.mu.Unlock()
+	if !ok {
+		refuseAsk(w, http.StatusNotFound, askRefusal{Error: refusedExpired, Message: "no such request"})
+		return
+	}
+	s.changed()
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // ErrNoSuchRequest is a request that isn't waiting: it was answered, or
@@ -484,7 +566,7 @@ func (s *Server) Approve(ctx context.Context, id, code string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	name, key, err := s.approve(ctx, p)
+	name, err := s.approve(ctx, p)
 	s.asks.mu.Lock()
 	if err != nil {
 		if p.state == askApproving {
@@ -493,7 +575,7 @@ func (s *Server) Approve(ctx context.Context, id, code string) (string, error) {
 		s.asks.mu.Unlock()
 		return "", err
 	}
-	p.state, p.key, p.name = askApproved, key, name
+	p.state, p.name = askApproved, name
 	close(p.answered)
 	s.asks.mu.Unlock()
 	s.log.Info("worker approved", "worker", name, "code", p.Code, "from", p.Address)
@@ -501,47 +583,72 @@ func (s *Server) Approve(ctx context.Context, id, code string) (string, error) {
 	return name, nil
 }
 
-// approve makes the machine's key and its record.
-func (s *Server) approve(ctx context.Context, p *pending) (name, key string, err error) {
+// approve keeps the machine's public key and its record, under the name
+// it was given when it asked: still free, unless a worker with a shared
+// key joined under it since, when it takes the next free one.
+func (s *Server) approve(ctx context.Context, p *pending) (string, error) {
 	s.asks.names.Lock()
 	defer s.asks.names.Unlock()
-	if name, err = s.freeName(ctx, p.Name); err != nil {
-		return "", "", err
-	}
-	key, info, err := s.keys.MakeMachine(ctx, name)
+	taken, err := s.takenNames(ctx, p)
 	if err != nil {
-		return "", "", err
+		return "", err
+	}
+	name := freeName(p.Name, taken)
+	info, err := s.keys.MakeMachine(ctx, name, p.public, p.MachineID)
+	if err != nil {
+		return "", err
 	}
 	system, _ := json.Marshal(p.System)
 	now := s.now()
 	if _, err := s.q.RecordWorkerApproved(ctx, db.RecordWorkerApprovedParams{Name: name, KeyID: &info.ID, Now: db.FormatTime(now), Version: s.version,
-		Install: p.Install, System: string(system)}); err != nil {
+		Install: p.Install, System: string(system), MachineID: p.MachineID}); err != nil {
 		if _, rerr := s.keys.RevokeMachine(context.WithoutCancel(ctx), name); rerr != nil {
 			s.log.Warn("worker's key not revoked", "worker", name, "err", rerr)
 		}
-		return "", "", err
-	}
-	return name, key, nil
-}
-
-// freeName is name, or name with the first number from 2 that makes it
-// one no worker is listed or joined under.
-func (s *Server) freeName(ctx context.Context, name string) (string, error) {
-	rows, err := s.q.ListWorkers(ctx)
-	if err != nil {
 		return "", err
 	}
+	return name, nil
+}
+
+// takenNames are the names, lower case, of the workers listed and joined
+// and the requests waiting but p and those it replaces. Under asks.names.
+func (s *Server) takenNames(ctx context.Context, p *pending) (map[string]bool, error) {
 	taken := map[string]bool{}
-	for _, r := range rows {
-		taken[strings.ToLower(r.Name)] = true
+	if s.q != nil && s.keys.Ever() {
+		rows, err := s.q.ListWorkers(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			taken[strings.ToLower(r.Name)] = true
+		}
 	}
 	s.mu.Lock()
 	for _, wk := range s.workers {
 		taken[strings.ToLower(wk.Name())] = true
 	}
 	s.mu.Unlock()
+	s.asks.mu.Lock()
+	for _, other := range s.asks.waitingLocked() {
+		if p == nil || (other != p && !p.replaces(other)) {
+			taken[strings.ToLower(other.Name)] = true
+		}
+	}
+	s.asks.mu.Unlock()
+	return taken, nil
+}
+
+// replaces reports whether p, asked anew, takes the place of old: from the
+// same address, or the same machine.
+func (p *pending) replaces(old *pending) bool {
+	return old.Address == p.Address || (p.MachineID != "" && old.MachineID == p.MachineID)
+}
+
+// freeName is name, or name with the first number from 2 that makes it
+// one not taken.
+func freeName(name string, taken map[string]bool) string {
 	if !taken[strings.ToLower(name)] {
-		return name, nil
+		return name
 	}
 	for n := 2; ; n++ {
 		suffix := " " + strconv.Itoa(n)
@@ -550,7 +657,7 @@ func (s *Server) freeName(ctx context.Context, name string) (string, error) {
 			base = base[:config.MaxWorkerName-len(suffix)]
 		}
 		if v := strings.TrimSpace(string(base)) + suffix; !taken[strings.ToLower(v)] {
-			return v, nil
+			return v
 		}
 	}
 }

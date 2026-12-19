@@ -154,20 +154,25 @@ type Found struct {
 
 // Watch follows the servers announced on the local network until ctx
 // ends, calling found with all of them, by name, whenever one comes or
-// goes. An IPv4 address is preferred to an IPv6 one.
+// goes. An IPv4 address is preferred to an IPv6 one (pickIP). Two
+// announcements of one ID at different addresses are both listed: a
+// machine may be posing as a server, and a worker doesn't choose between
+// them.
 func Watch(ctx context.Context, found func([]Found)) error {
 	var mu sync.Mutex
 	byInstance := map[string]Found{}
 	tell := func() {
-		seen := map[string]bool{}
+		seen := map[[2]string]bool{}
 		list := make([]Found, 0, len(byInstance))
 		for _, f := range byInstance {
-			if !seen[f.ID] {
-				seen[f.ID] = true
+			if key := [2]string{f.ID, f.Address}; !seen[key] {
+				seen[key] = true
 				list = append(list, f)
 			}
 		}
-		slices.SortFunc(list, func(a, b Found) int { return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.ID, b.ID)) })
+		slices.SortFunc(list, func(a, b Found) int {
+			return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.ID, b.ID), strings.Compare(a.Address, b.Address))
+		})
 		found(list)
 	}
 	add := func(e dnssd.BrowseEntry) {
@@ -175,7 +180,11 @@ func Watch(ctx context.Context, found func([]Found)) error {
 		if id == "" || ip == nil || e.Port == 0 {
 			return
 		}
-		addr := "http://" + net.JoinHostPort(ip.String(), strconv.Itoa(e.Port))
+		host := ip.String()
+		if ip.IsLinkLocalUnicast() && e.IfaceName != "" {
+			host += "%" + e.IfaceName
+		}
+		addr := "http://" + net.JoinHostPort(host, strconv.Itoa(e.Port))
 		if p := strings.Trim(e.Text["path"], "/"); p != "" {
 			addr += "/" + p
 		}
@@ -201,17 +210,24 @@ func Watch(ctx context.Context, found func([]Found)) error {
 	return nil
 }
 
-// pickIP is the first IPv4 address of ips, else the first other that
-// isn't link-local, nil for none.
+// pickIP is the first IPv4 address of ips, else the first unique local
+// IPv6 one (fc00::/7), else the first link-local one; nil for none. Never
+// an IPv6 address on the internet: a server reached there would see its
+// worker as away from home, and workers join from the local network only.
 func pickIP(ips []net.IP) net.IP {
-	var other net.IP
+	var unique, link net.IP
 	for _, ip := range ips {
-		if ip.To4() != nil {
+		switch {
+		case ip.To4() != nil:
 			return ip
-		}
-		if other == nil && !ip.IsLinkLocalUnicast() {
-			other = ip
+		case unique == nil && ip.IsPrivate():
+			unique = ip
+		case link == nil && ip.IsLinkLocalUnicast():
+			link = ip
 		}
 	}
-	return other
+	if unique != nil {
+		return unique
+	}
+	return link
 }

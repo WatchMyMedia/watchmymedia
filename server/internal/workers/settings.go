@@ -170,30 +170,27 @@ func (s *Server) rename(ctx context.Context, name, to string, tell bool) error {
 	}
 	s.asks.names.Lock()
 	defer s.asks.names.Unlock()
+	// A worker that joins with a shared key is named by its configuration,
+	// which would name it back.
+	if !s.keys.Owned(name) {
+		if _, err := s.q.GetWorker(ctx, name); errors.Is(err, sql.ErrNoRows) {
+			return ErrNoSuchWorker
+		}
+		return fmt.Errorf("%w: a worker that joins with a shared key takes its name from its configuration", ErrSetting)
+	}
 	// Two names that differ only in case would be one worker's page.
 	if !strings.EqualFold(to, name) {
-		if _, err := s.q.GetWorker(ctx, to); err == nil {
-			return ErrNameTaken
-		} else if !errors.Is(err, sql.ErrNoRows) {
+		taken, err := s.takenNames(ctx, nil)
+		if err != nil {
 			return err
 		}
-	}
-	s.mu.Lock()
-	for _, wk := range s.workers {
-		if wk.Name() == to {
-			s.mu.Unlock()
+		if taken[strings.ToLower(to)] {
 			return ErrNameTaken
 		}
 	}
-	s.mu.Unlock()
-	if err := settingChanged(s.q.RenameWorker(ctx, db.RenameWorkerParams{NewName: to, OldName: name})); err != nil {
-		return err
-	}
-	if err := s.keys.RenameMachine(ctx, name, to); err != nil {
-		// The worker's key still names it by its old name: so does its record.
-		if _, rerr := s.q.RenameWorker(context.WithoutCancel(ctx), db.RenameWorkerParams{NewName: name, OldName: to}); rerr != nil {
-			s.log.Warn("worker's rename half done", "worker", name, "to", to, "err", rerr)
-		}
+	if err := s.keys.RenameMachine(ctx, name, to, func(q *db.Queries) error {
+		return settingChanged(q.RenameWorker(ctx, db.RenameWorkerParams{NewName: to, OldName: name}))
+	}); err != nil {
 		return err
 	}
 	s.change(name, func(wk *worker) {

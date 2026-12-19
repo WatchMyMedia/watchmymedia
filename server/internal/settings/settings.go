@@ -81,6 +81,13 @@ const (
 	// video while the server has workers: workers_first (unset),
 	// server_first or workers_only.
 	KeyWorkersPlacement = "workers.placement"
+	// KeyWorkersServerKey is the private half of the server's own key pair,
+	// which proves the server to its workers when they join (the Ed25519
+	// seed, as workers.ParseOwnKey reads it); made the first time a machine
+	// says hello or asks to join. It stays in backups with the approvals,
+	// which hold the machines' public keys: a server restored on a new
+	// machine is still the one its workers know.
+	KeyWorkersServerKey = "workers.server_key" //nolint:gosec // G101: a setting's name, not its value
 )
 
 // ChallengeKeys names the settings that hold a sign-in check's keys:

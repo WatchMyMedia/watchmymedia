@@ -1185,8 +1185,8 @@ func TestMigrationWorkers(t *testing.T) {
 }
 
 // Machines' own keys: the keys and workers that were there stay as they
-// were, with no machine, install or system, and going down takes the
-// columns away again.
+// were, with no machine, public key, machine ID, install or system, and
+// going down takes the columns away again.
 func TestMigrationWorkerMachineKeys(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -1204,25 +1204,32 @@ func TestMigrationWorkerMachineKeys(t *testing.T) {
 	if _, err := p.UpTo(ctx, 68); err != nil {
 		t.Fatal(err)
 	}
-	var machine *string
-	var install, system string
-	if err := q.db.QueryRowContext(ctx, `SELECT machine FROM worker_keys WHERE id = 1`).Scan(&machine); err != nil || machine != nil {
-		t.Errorf("a key made for files: machine %v, %v", machine, err)
+	var machine, machineID *string
+	var public []byte
+	var install, system, workerMachine string
+	if err := q.db.QueryRowContext(ctx, `SELECT machine, public_key, machine_id FROM worker_keys WHERE id = 1`).Scan(&machine, &public, &machineID); err != nil ||
+		machine != nil || public != nil || machineID != nil {
+		t.Errorf("a key made for files: machine %v, public key %x, machine ID %v, %v", machine, public, machineID, err)
 	}
-	if err := q.db.QueryRowContext(ctx, `SELECT install, system FROM workers WHERE name = 'node-a'`).Scan(&install, &system); err != nil || install != "" || system != "" {
-		t.Errorf("a worker that joined before: %q %q %v", install, system, err)
+	if err := q.db.QueryRowContext(ctx, `SELECT install, system, machine_id FROM workers WHERE name = 'node-a'`).Scan(&install, &system, &workerMachine); err != nil ||
+		install != "" || system != "" || workerMachine != "" {
+		t.Errorf("a worker that joined before: %q %q %q %v", install, system, workerMachine, err)
 	}
-	if err := exec(`INSERT INTO worker_keys (name, hash, machine) VALUES ('mini', x'02', 'mini')`); err != nil {
+	if err := exec(`INSERT INTO worker_keys (name, hash, machine, public_key, machine_id) VALUES ('mini', x'02', 'mini', x'03', 'm1')`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := p.DownTo(ctx, 67); err != nil {
 		t.Fatal(err)
 	}
-	if err := exec(`SELECT machine FROM worker_keys`); err == nil {
-		t.Error("worker_keys.machine left after going down")
+	for _, column := range []string{"machine", "public_key", "machine_id"} {
+		if err := exec(`SELECT ` + column + ` FROM worker_keys`); err == nil {
+			t.Errorf("worker_keys.%s left after going down", column)
+		}
 	}
-	if err := exec(`SELECT install, system FROM workers`); err == nil {
-		t.Error("workers.install left after going down")
+	for _, column := range []string{"install", "system", "machine_id"} {
+		if err := exec(`SELECT ` + column + ` FROM workers`); err == nil {
+			t.Errorf("workers.%s left after going down", column)
+		}
 	}
 	if _, err := p.UpTo(ctx, 68); err != nil {
 		t.Fatalf("up again: %v", err)

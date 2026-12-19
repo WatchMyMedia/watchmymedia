@@ -10,20 +10,28 @@ import (
 )
 
 const createMachineKey = `-- name: CreateMachineKey :one
-INSERT INTO worker_keys (name, hash, machine) VALUES (?, ?, ?)
-RETURNING id, name, hash, created_at, last_used_at, revoked_at, machine
+INSERT INTO worker_keys (name, hash, machine, public_key, machine_id) VALUES (?, ?, ?, ?, ?)
+RETURNING id, name, hash, created_at, last_used_at, revoked_at, machine, public_key, machine_id
 `
 
 type CreateMachineKeyParams struct {
-	Name    string  `json:"name"`
-	Hash    []byte  `json:"hash"`
-	Machine *string `json:"machine"`
+	Name      string  `json:"name"`
+	Hash      []byte  `json:"hash"`
+	Machine   *string `json:"machine"`
+	PublicKey []byte  `json:"public_key"`
+	MachineID *string `json:"machine_id"`
 }
 
-// A key of a machine's own, made when an admin approved it
-// (00068_worker_machine_keys.sql).
+// A key of a machine's own, its public key, kept when an admin approved
+// it (00068_worker_machine_keys.sql).
 func (q *Queries) CreateMachineKey(ctx context.Context, arg CreateMachineKeyParams) (WorkerKey, error) {
-	row := q.db.QueryRowContext(ctx, createMachineKey, arg.Name, arg.Hash, arg.Machine)
+	row := q.db.QueryRowContext(ctx, createMachineKey,
+		arg.Name,
+		arg.Hash,
+		arg.Machine,
+		arg.PublicKey,
+		arg.MachineID,
+	)
 	var i WorkerKey
 	err := row.Scan(
 		&i.ID,
@@ -33,6 +41,8 @@ func (q *Queries) CreateMachineKey(ctx context.Context, arg CreateMachineKeyPara
 		&i.LastUsedAt,
 		&i.RevokedAt,
 		&i.Machine,
+		&i.PublicKey,
+		&i.MachineID,
 	)
 	return i, err
 }
@@ -40,7 +50,7 @@ func (q *Queries) CreateMachineKey(ctx context.Context, arg CreateMachineKeyPara
 const createWorkerKey = `-- name: CreateWorkerKey :one
 
 INSERT INTO worker_keys (name, hash) VALUES (?, ?)
-RETURNING id, name, hash, created_at, last_used_at, revoked_at, machine
+RETURNING id, name, hash, created_at, last_used_at, revoked_at, machine, public_key, machine_id
 `
 
 type CreateWorkerKeyParams struct {
@@ -61,6 +71,8 @@ func (q *Queries) CreateWorkerKey(ctx context.Context, arg CreateWorkerKeyParams
 		&i.LastUsedAt,
 		&i.RevokedAt,
 		&i.Machine,
+		&i.PublicKey,
+		&i.MachineID,
 	)
 	return i, err
 }
@@ -95,7 +107,7 @@ func (q *Queries) DeleteWorkersSeenBefore(ctx context.Context, lastSeen string) 
 }
 
 const getWorker = `-- name: GetWorker :one
-SELECT name, key_id, first_seen, last_seen, version, capabilities, paused, max_plays, allow_software, install, system FROM workers WHERE name = ?
+SELECT name, key_id, first_seen, last_seen, version, capabilities, paused, max_plays, allow_software, install, system, machine_id FROM workers WHERE name = ?
 `
 
 func (q *Queries) GetWorker(ctx context.Context, name string) (Worker, error) {
@@ -113,12 +125,13 @@ func (q *Queries) GetWorker(ctx context.Context, name string) (Worker, error) {
 		&i.AllowSoftware,
 		&i.Install,
 		&i.System,
+		&i.MachineID,
 	)
 	return i, err
 }
 
 const listWorkerKeys = `-- name: ListWorkerKeys :many
-SELECT id, name, hash, created_at, last_used_at, revoked_at, machine FROM worker_keys ORDER BY id
+SELECT id, name, hash, created_at, last_used_at, revoked_at, machine, public_key, machine_id FROM worker_keys ORDER BY id
 `
 
 // Every key, revoked ones too: the server keeps in memory the hashes of
@@ -140,6 +153,8 @@ func (q *Queries) ListWorkerKeys(ctx context.Context) ([]WorkerKey, error) {
 			&i.LastUsedAt,
 			&i.RevokedAt,
 			&i.Machine,
+			&i.PublicKey,
+			&i.MachineID,
 		); err != nil {
 			return nil, err
 		}
@@ -155,7 +170,7 @@ func (q *Queries) ListWorkerKeys(ctx context.Context) ([]WorkerKey, error) {
 }
 
 const listWorkers = `-- name: ListWorkers :many
-SELECT name, key_id, first_seen, last_seen, version, capabilities, paused, max_plays, allow_software, install, system FROM workers ORDER BY name
+SELECT name, key_id, first_seen, last_seen, version, capabilities, paused, max_plays, allow_software, install, system, machine_id FROM workers ORDER BY name
 `
 
 func (q *Queries) ListWorkers(ctx context.Context) ([]Worker, error) {
@@ -179,6 +194,7 @@ func (q *Queries) ListWorkers(ctx context.Context) ([]Worker, error) {
 			&i.AllowSoftware,
 			&i.Install,
 			&i.System,
+			&i.MachineID,
 		); err != nil {
 			return nil, err
 		}
@@ -194,20 +210,21 @@ func (q *Queries) ListWorkers(ctx context.Context) ([]Worker, error) {
 }
 
 const recordWorkerApproved = `-- name: RecordWorkerApproved :one
-INSERT INTO workers (name, key_id, first_seen, last_seen, version, install, system)
-VALUES (?1, ?2, ?3, ?3, ?4, ?5, ?6)
+INSERT INTO workers (name, key_id, first_seen, last_seen, version, install, system, machine_id)
+VALUES (?1, ?2, ?3, ?3, ?4, ?5, ?6, ?7)
 ON CONFLICT (name) DO UPDATE SET key_id = excluded.key_id, last_seen = excluded.last_seen,
-    version = excluded.version, install = excluded.install, system = excluded.system
-RETURNING name, key_id, first_seen, last_seen, version, capabilities, paused, max_plays, allow_software, install, system
+    version = excluded.version, install = excluded.install, system = excluded.system, machine_id = excluded.machine_id
+RETURNING name, key_id, first_seen, last_seen, version, capabilities, paused, max_plays, allow_software, install, system, machine_id
 `
 
 type RecordWorkerApprovedParams struct {
-	Name    string `json:"name"`
-	KeyID   *int64 `json:"key_id"`
-	Now     string `json:"now"`
-	Version string `json:"version"`
-	Install string `json:"install"`
-	System  string `json:"system"`
+	Name      string `json:"name"`
+	KeyID     *int64 `json:"key_id"`
+	Now       string `json:"now"`
+	Version   string `json:"version"`
+	Install   string `json:"install"`
+	System    string `json:"system"`
+	MachineID string `json:"machine_id"`
 }
 
 // A machine an admin approved, before it joins: listed with its key, and
@@ -221,6 +238,7 @@ func (q *Queries) RecordWorkerApproved(ctx context.Context, arg RecordWorkerAppr
 		arg.Version,
 		arg.Install,
 		arg.System,
+		arg.MachineID,
 	)
 	var i Worker
 	err := row.Scan(
@@ -235,16 +253,18 @@ func (q *Queries) RecordWorkerApproved(ctx context.Context, arg RecordWorkerAppr
 		&i.AllowSoftware,
 		&i.Install,
 		&i.System,
+		&i.MachineID,
 	)
 	return i, err
 }
 
 const recordWorkerJoin = `-- name: RecordWorkerJoin :one
-INSERT INTO workers (name, key_id, first_seen, last_seen, version, capabilities, install, system)
-VALUES (?1, ?2, ?3, ?3, ?4, ?5, ?6, ?7)
+INSERT INTO workers (name, key_id, first_seen, last_seen, version, capabilities, install, system, machine_id)
+VALUES (?1, ?2, ?3, ?3, ?4, ?5, ?6, ?7, ?8)
 ON CONFLICT (name) DO UPDATE SET key_id = excluded.key_id, last_seen = excluded.last_seen,
-    version = excluded.version, capabilities = excluded.capabilities, install = excluded.install, system = excluded.system
-RETURNING name, key_id, first_seen, last_seen, version, capabilities, paused, max_plays, allow_software, install, system
+    version = excluded.version, capabilities = excluded.capabilities, install = excluded.install, system = excluded.system,
+    machine_id = excluded.machine_id
+RETURNING name, key_id, first_seen, last_seen, version, capabilities, paused, max_plays, allow_software, install, system, machine_id
 `
 
 type RecordWorkerJoinParams struct {
@@ -255,6 +275,7 @@ type RecordWorkerJoinParams struct {
 	Capabilities string `json:"capabilities"`
 	Install      string `json:"install"`
 	System       string `json:"system"`
+	MachineID    string `json:"machine_id"`
 }
 
 // A worker joined: its record is made the first time, and what it sent
@@ -268,6 +289,7 @@ func (q *Queries) RecordWorkerJoin(ctx context.Context, arg RecordWorkerJoinPara
 		arg.Capabilities,
 		arg.Install,
 		arg.System,
+		arg.MachineID,
 	)
 	var i Worker
 	err := row.Scan(
@@ -282,6 +304,7 @@ func (q *Queries) RecordWorkerJoin(ctx context.Context, arg RecordWorkerJoinPara
 		&i.AllowSoftware,
 		&i.Install,
 		&i.System,
+		&i.MachineID,
 	)
 	return i, err
 }

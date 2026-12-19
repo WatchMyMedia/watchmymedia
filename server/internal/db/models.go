@@ -1342,6 +1342,7 @@ type Worker struct {
 	AllowSoftware int64  `json:"allow_software"`
 	Install       string `json:"install"`
 	System        string `json:"system"`
+	MachineID     string `json:"machine_id"`
 }
 
 type WorkerKey struct {
@@ -1352,4 +1353,6 @@ type WorkerKey struct {
 	LastUsedAt *string `json:"last_used_at"`
 	RevokedAt  *string `json:"revoked_at"`
 	Machine    *string `json:"machine"`
+	PublicKey  []byte  `json:"public_key"`
+	MachineID  *string `json:"machine_id"`
 }

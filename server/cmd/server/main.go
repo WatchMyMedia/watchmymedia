@@ -140,6 +140,9 @@ func run(args []string) error {
 	case "folders":
 		return foldersCommand(context.Background(), os.Stdout)
 	case "worker":
+		if len(args) > 1 && args[1] == "leave" {
+			return workerLeaveCommand(os.Stdout)
+		}
 		return workerCommand()
 	case "worker-key":
 		return workerKeyCommand(os.Stdout)
@@ -582,6 +585,7 @@ func serve(parent context.Context) error {
 	if err != nil {
 		return fmt.Errorf("workers' keys: %w", err)
 	}
+	workerKeys.InTransactions(conn)
 	libraryFolders := func(ctx context.Context) ([]string, error) {
 		rows, err := queries.ListFolders(ctx)
 		paths := make([]string, len(rows))

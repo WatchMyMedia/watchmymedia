@@ -206,7 +206,7 @@ func TestControlAddress(t *testing.T) {
 func TestControlStatusHeld(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := NewClient(ClientConfig{Name: "attic", Version: "test", Caps: nvenc})
-		h := controlHandler(c, "token")
+		h := controlHandler(c, "token", "")
 		get := func(after uint64) (ControlStatus, time.Duration) {
 			req := httptest.NewRequest(http.MethodGet, ControlPrefix+"/status?after="+strconv.FormatUint(after, 10), nil)
 			req.Header.Set("Authorization", "Bearer token")
@@ -234,4 +234,39 @@ func TestControlStatusHeld(t *testing.T) {
 			t.Errorf("already past: rev %d after %v", st.Rev, took)
 		}
 	})
+}
+
+// The token every user of a Windows PC may read reads the status, changes
+// settings and retests; asking again, choosing a server and leaving take
+// the administrators' token.
+func TestControlUserToken(t *testing.T) {
+	t.Parallel()
+	c := NewClient(ClientConfig{Name: "attic", Version: "test", Caps: nvenc})
+	h := controlHandler(c, "admin", "user")
+	call := func(method, path, token string) int {
+		req := httptest.NewRequest(method, ControlPrefix+path, strings.NewReader(`{}`))
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	for _, path := range []string{"/settings", "/retest"} {
+		if status := call(http.MethodPost, path, "user"); status != http.StatusOK {
+			t.Errorf("%s with the user's token: %d", path, status)
+		}
+	}
+	if status := call(http.MethodGet, "/status", "user"); status != http.StatusOK {
+		t.Errorf("the status with the user's token: %d", status)
+	}
+	for _, path := range []string{"/ask-again", "/server", "/leave"} {
+		if status := call(http.MethodPost, path, "user"); status != http.StatusForbidden {
+			t.Errorf("%s with the user's token: %d", path, status)
+		}
+	}
+	if status := call(http.MethodPost, "/ask-again", "admin"); status != http.StatusOK {
+		t.Errorf("asking again with the administrators' token: %d", status)
+	}
+	if status := call(http.MethodGet, "/status", "neither"); status != http.StatusUnauthorized {
+		t.Errorf("another token: %d", status)
+	}
 }

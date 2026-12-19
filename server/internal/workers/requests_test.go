@@ -19,8 +19,20 @@ import (
 	"watchmymedia/server/internal/playback"
 )
 
-// mac is what a Mac mini asking to join says it is.
-var mac = askRequest{MachineID: "5d41402abc4b2a76b9719d911017c592", Name: "Robin's Mac mini", Version: "test", Install: InstallMacApp, System: System{OS: "darwin", Arch: "arm64", Model: "Mac16,10", GPU: "Apple M4"}}
+// macKey is the Mac mini's own key, and mac what it says it is when it
+// asks to join.
+var (
+	macKey, macOwn = NewOwnKey()
+	mac            = askRequest{MachineID: "5d41402abc4b2a76b9719d911017c592", PublicKey: encodeKey(publicOf(macOwn)), Name: "Robin's Mac mini", Version: "test",
+		Install: InstallMacApp, System: System{OS: "darwin", Arch: "arm64", Model: "Mac16,10", GPU: "Apple M4"}}
+)
+
+// withNewKey is req with a key pair of its own: its key, and req.
+func withNewKey(req askRequest) (string, askRequest) {
+	text, own := NewOwnKey()
+	req.PublicKey = encodeKey(publicOf(own))
+	return text, req
+}
 
 // ask asks the pool's server to let a machine join, and returns the
 // reply's status with what it made, or why it refused.
@@ -138,7 +150,7 @@ func TestAskApproveJoin(t *testing.T) {
 		t.Fatalf("approving: %q %v", name, err)
 	}
 	wg.Wait()
-	if answerStatus != http.StatusOK || answered.State != answerApproved || !strings.HasPrefix(answered.Key, KeyPrefix) || answered.Name != mac.Name {
+	if answerStatus != http.StatusOK || answered.State != answerApproved || answered.Name != mac.Name {
 		t.Fatalf("the answer: %d %+v", answerStatus, answered)
 	}
 	if n := nextChange(t, changes); n != 0 {
@@ -166,7 +178,7 @@ func TestAskApproveJoin(t *testing.T) {
 
 	// It joins with its key, under whatever name it sends: the key's.
 	sys := mac.System
-	status, token := p.joinAs(t, joinRequest{Key: answered.Key, Name: "another name", Version: "test", Install: InstallMacApp, System: &sys}, nvenc)
+	status, token := p.joinAs(t, joinRequest{Key: macKey, Name: "another name", Version: "test", Install: InstallMacApp, System: &sys}, nvenc)
 	if status != http.StatusOK || token == "" {
 		t.Fatalf("joining with its key: %d", status)
 	}
@@ -386,6 +398,7 @@ func TestRemoveRevokesOwnKey(t *testing.T) {
 // approved has a machine ask and an admin approve it, and returns its key.
 func (p *pool) approved(t *testing.T, req askRequest) string {
 	t.Helper()
+	key, req := withNewKey(req)
 	status, made, why := p.ask(t, req)
 	if status != http.StatusOK {
 		t.Fatalf("asking: %d %+v", status, why)
@@ -397,7 +410,7 @@ func (p *pool) approved(t *testing.T, req askRequest) string {
 	if status != http.StatusOK || a.State != answerApproved {
 		t.Fatalf("the answer: %d %+v", status, a)
 	}
-	return a.Key
+	return key
 }
 
 // A second machine asking under a name a worker has joins under another.
@@ -533,8 +546,7 @@ func (p *pool) joinWith(t *testing.T, req joinRequest) (int, joinReply) {
 	if req.Capabilities, err = playback.MarshalCapabilities(nvenc); err != nil {
 		t.Fatal(err)
 	}
-	body, _ := json.Marshal(req)
-	status, b := p.call(t, http.MethodPost, Prefix+"/join", "", bytes.NewReader(body))
+	status, b := p.proveTo(t, Prefix+"/join", req)
 	var reply joinReply
 	_ = json.Unmarshal(b, &reply)
 	return status, reply
