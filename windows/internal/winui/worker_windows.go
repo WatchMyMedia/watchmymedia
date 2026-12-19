@@ -12,7 +12,6 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
-	"golang.org/x/sys/windows/registry"
 
 	"watchmymedia/windows/internal/files"
 	"watchmymedia/windows/internal/power"
@@ -172,9 +171,7 @@ func LeaveWorker(dataDir string) error {
 	if offline {
 		fmt.Fprintln(log, "WatchMyMedia was uninstalled without telling its server, which didn't answer; remove this PC on the server's Transcoding page.")
 	}
-	_ = os.Remove(filepath.Join(dir, worker.FollowedFile))
-	_ = os.Remove(filepath.Join(dir, worker.KeyFileName))
-	return keys.Delete()
+	return worker.Forget(dir, keys)
 }
 
 // errQuiet: the person said no to Windows' question; nothing to say.
@@ -312,7 +309,7 @@ func (w *workerUI) statusChanged() {
 // keepAwake holds off sleep as worker.KeepAwake says. The service's host
 // does it for the service, not the tray.
 func (w *workerUI) keepAwake() {
-	on := !w.opts.Service && worker.KeepAwake(w.c.View(), power.OnPower(), keepAwakeOn())
+	on := !w.opts.Service && worker.KeepAwake(w.c.View(), power.OnPower(), service.AppKeepAwake.On())
 	w.app.awake.Set(on, "WatchMyMedia converts video for its server")
 }
 
@@ -360,29 +357,7 @@ func (w *workerUI) update(v worker.View) {
 // task records a try, as Windows tells it (RegNotifyChangeKeyValue), until
 // ctx ends.
 func (w *workerUI) watchUpdates(ctx context.Context) {
-	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\WatchMyMedia`, registry.NOTIFY|registry.QUERY_VALUE)
-	if err != nil {
-		return
-	}
-	defer k.Close()
-	ev, err := windows.CreateEvent(nil, 0, 0, nil)
-	if err != nil {
-		return
-	}
-	defer windows.CloseHandle(ev)
-	go func() {
-		<-ctx.Done()
-		_ = windows.SetEvent(ev)
-	}()
-	for ctx.Err() == nil {
-		if windows.RegNotifyChangeKeyValue(windows.Handle(k), true, windows.REG_NOTIFY_CHANGE_LAST_SET|windows.REG_NOTIFY_CHANGE_NAME, ev, true) != nil {
-			return
-		}
-		if _, err := windows.WaitForSingleObject(ev, windows.INFINITE); err != nil || ctx.Err() != nil {
-			return
-		}
-		postMessage.Call(w.app.window, statusMessage, 0, 0)
-	}
+	_ = service.WatchMachine(ctx, func() { postMessage.Call(w.app.window, statusMessage, 0, 0) })
 }
 
 // installNow installs the version the server runs, after someone chose it
@@ -519,31 +494,19 @@ func (w *workerUI) starts() worker.Starts {
 	return worker.StartsWhenOpened
 }
 
-// keepAwakeOn is Settings' Keep awake in this account, on unless turned
-// off; the service has its own (service.WorkerKeepAwake).
-func keepAwakeOn() bool {
-	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\WatchMyMedia`, registry.QUERY_VALUE)
-	if err != nil {
-		return true
-	}
-	defer k.Close()
-	v, _, err := k.GetIntegerValue("KeepAwake")
-	return err != nil || v != 0
-}
-
 // keepAwakeSetting is the Keep awake Settings shows: the service's, or
 // this account's.
 func (w *workerUI) keepAwakeSetting() bool {
 	if w.opts.Service {
-		return service.WorkerKeepAwake()
+		return service.ServiceKeepAwake.On()
 	}
-	return keepAwakeOn()
+	return service.AppKeepAwake.On()
 }
 
 // setKeepAwakeSetting changes it; the service's, as an administrator.
 func (w *workerUI) setKeepAwakeSetting(on bool) error {
 	if !w.opts.Service {
-		return setKeepAwake(on)
+		return service.AppKeepAwake.Set(on)
 	}
 	do := "off"
 	if on {
@@ -551,19 +514,6 @@ func (w *workerUI) setKeepAwakeSetting(on bool) error {
 	}
 	_, err := w.elevated("worker-keep-awake", do, worker.Choice{})
 	return err
-}
-
-func setKeepAwake(on bool) error {
-	k, _, err := registry.CreateKey(registry.CURRENT_USER, `Software\WatchMyMedia`, registry.SET_VALUE)
-	if err != nil {
-		return err
-	}
-	defer k.Close()
-	v := uint32(0)
-	if on {
-		v = 1
-	}
-	return k.SetDWordValue("KeepAwake", v)
 }
 
 // The switches between what the PC does, and between running the worker
@@ -671,7 +621,7 @@ func (w *workerUI) installService(owner uintptr) bool {
 		Error(err)
 		return false
 	}
-	awake := keepAwakeOn()
+	awake := service.AppKeepAwake.On()
 	prep := service.WorkerPrep{Key: key, KeepAwake: &awake, MachineID: worker.MachineID(w.dir())}
 	if b, err := os.ReadFile(filepath.Join(w.dir(), worker.FollowedFile)); err == nil {
 		prep.Server = b
@@ -737,7 +687,7 @@ func (w *workerUI) keepFromService(back service.WorkerPrep) error {
 		}
 	}
 	if back.KeepAwake != nil {
-		_ = setKeepAwake(*back.KeepAwake)
+		_ = service.AppKeepAwake.Set(*back.KeepAwake)
 	}
 	return nil
 }

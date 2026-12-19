@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -705,4 +706,33 @@ func call(t *testing.T, dir, path string) {
 		t.Fatal(err)
 	}
 	res.Body.Close()
+}
+
+// Leaving forgets the server and the key, in the file and in the store,
+// and keeps the machine's id; nothing there to forget is no failure.
+func TestLeavingForgetsTheServerAndTheKeyButNotTheMachine(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{FollowedFile, KeyFileName, "machine-id"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keys := &memKeys{key: "wmo_k"}
+	if err := Forget(dir, keys); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{FollowedFile, KeyFileName} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s is still there", name)
+		}
+	}
+	if k, _ := keys.Load(); k != "" {
+		t.Error("the key is still kept")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "machine-id")); err != nil {
+		t.Error("forgot the machine")
+	}
+	if err := Forget(dir, nil); err != nil {
+		t.Errorf("forgetting again: %v", err)
+	}
 }

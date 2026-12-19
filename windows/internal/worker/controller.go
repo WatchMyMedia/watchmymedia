@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -696,14 +697,7 @@ func (c *Controller) Leave(ctx context.Context) (offline bool, err error) {
 		return false, err
 	default:
 		// Its key goes before it starts again, or it would start with it.
-		return true, c.stopped(ctx, func() error {
-			for _, name := range []string{FollowedFile, KeyFileName} {
-				if e := os.Remove(filepath.Join(c.cfg.Dir, name)); e != nil && !errors.Is(e, os.ErrNotExist) {
-					return e
-				}
-			}
-			return c.left()
-		})
+		return true, c.stopped(ctx, c.left)
 	}
 	return offline, c.left()
 }
@@ -713,7 +707,26 @@ func (c *Controller) left() error {
 	c.mu.Lock()
 	c.chosen = ""
 	c.mu.Unlock()
-	return c.forgetKey()
+	return Forget(c.cfg.Dir, c.cfg.Keys)
+}
+
+// Forget is what leaving a server leaves behind: the server the program
+// followed, its key file, and the key in keys (nil for none), but not the
+// machine's id, which the next server sees. Every way of leaving ends
+// here: the app's, the service's, and uninstalling.
+func Forget(dir string, keys KeyStore) error {
+	var err error
+	for _, name := range []string{FollowedFile, KeyFileName} {
+		if e := os.Remove(filepath.Join(dir, name)); e != nil && !errors.Is(e, os.ErrNotExist) {
+			err = cmp.Or(err, e)
+		}
+	}
+	if keys != nil {
+		if e := keys.Delete(); e != nil {
+			err = cmp.Or(err, e)
+		}
+	}
+	return err
 }
 
 func (c *Controller) forgetKey() error {

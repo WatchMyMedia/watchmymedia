@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
-	"golang.org/x/sys/windows/registry"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 
@@ -112,7 +111,7 @@ func workerFolder(dir string, prep WorkerPrep) error {
 		}
 	}
 	if prep.KeepAwake != nil {
-		if err = setWorkerKeepAwake(*prep.KeepAwake); err != nil {
+		if err = ServiceKeepAwake.Set(*prep.KeepAwake); err != nil {
 			return &stepError{"RegSetValueEx", err}
 		}
 	}
@@ -161,7 +160,7 @@ func removeWorker(o Options) error {
 	if o.Link != nil {
 		// The tray keeps the key before its folder here goes: until it says
 		// so, the key stays here, and the folder with it.
-		awake := WorkerKeepAwake()
+		awake := ServiceKeepAwake.On()
 		prep := WorkerPrep{Key: key, KeepAwake: &awake, MachineID: worker.MachineID(dir)}
 		if b, err := os.ReadFile(filepath.Join(dir, worker.FollowedFile)); err == nil && json.Valid(b) {
 			prep.Server = b
@@ -259,51 +258,17 @@ func leaveOffline(dir string, keys worker.Sealed) (worker.Status, error) {
 	if err := stopNamed(WorkerName); err != nil {
 		return worker.Status{}, err
 	}
-	err := keys.Delete()
-	for _, name := range []string{worker.FollowedFile, worker.KeyFileName} {
-		if e := os.Remove(filepath.Join(dir, name)); e != nil && !errors.Is(e, os.ErrNotExist) && err == nil {
-			err = e
-		}
-	}
+	err := worker.Forget(dir, keys)
 	if e := startService(WorkerName); err == nil {
 		err = e
 	}
 	return worker.Status{State: worker.StateFinding, Error: worker.ErrLeftOffline}, err
 }
 
-// The worker service's Keep awake, for the PC rather than one person: on
-// unless turned off. Its users may read it; an administrator changes it
-// (-service worker-keep-awake -do on|off).
-const keepAwakeKey, keepAwakeValue = `SOFTWARE\WatchMyMedia`, "WorkerKeepAwake"
-
-// WorkerKeepAwake is the worker service's Keep awake.
-func WorkerKeepAwake() bool {
-	k, err := registry.OpenKey(registry.LOCAL_MACHINE, keepAwakeKey, registry.QUERY_VALUE|registry.WOW64_64KEY)
-	if err != nil {
-		return true
-	}
-	defer k.Close()
-	v, _, err := k.GetIntegerValue(keepAwakeValue)
-	return err != nil || v != 0
-}
-
-func setWorkerKeepAwake(on bool) error {
-	k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, keepAwakeKey, registry.SET_VALUE|registry.WOW64_64KEY)
-	if err != nil {
-		return err
-	}
-	defer k.Close()
-	v := uint32(0)
-	if on {
-		v = 1
-	}
-	return k.SetDWordValue(keepAwakeValue, v)
-}
-
 func workerKeepAwake(o Options) error {
 	err := fmt.Errorf("-service worker-keep-awake -do takes on or off, not %q", o.Do)
 	if o.Do == "on" || o.Do == "off" {
-		err = setWorkerKeepAwake(o.Do == "on")
+		err = ServiceKeepAwake.Set(o.Do == "on")
 	}
 	return finish(o.Link, Progress{Stage: "control"}, err, false)
 }
@@ -378,8 +343,18 @@ func (h *workerHost) Execute(_ []string, requests <-chan svc.ChangeRequest, stat
 	defer awake.Release()
 	asked := ""
 	keepAwake := func() {
-		awake.Set(worker.KeepAwake(c.View(), power.OnPower(), WorkerKeepAwake()), "WatchMyMedia converts video for its server")
+		awake.Set(worker.KeepAwake(c.View(), power.OnPower(), ServiceKeepAwake.On()), "WatchMyMedia converts video for its server")
 	}
+	// An administrator's Keep awake applies at once, as the tray's does.
+	settings := make(chan struct{}, 1)
+	go func() {
+		_ = WatchMachine(ctx, func() {
+			select {
+			case settings <- struct{}{}:
+			default:
+			}
+		})
+	}()
 	for {
 		select {
 		case r := <-requests:
@@ -398,6 +373,8 @@ func (h *workerHost) Execute(_ []string, requests <-chan svc.ChangeRequest, stat
 		case <-changed:
 			keepAwake()
 			askForUpdate(c.View(), h.version, &asked)
+		case <-settings:
+			keepAwake()
 		}
 	}
 }
