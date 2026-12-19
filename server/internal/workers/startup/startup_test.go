@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -369,22 +370,82 @@ func TestCheckServer(t *testing.T) {
 	}
 }
 
-// The lines Add a worker shows carry no key: the worker asks to join. The
-// Docker image is the server's version, never latest.
+// The lines Add a worker shows carry no key: the worker asks to join the
+// server they name. The Docker image is the server's version, never
+// latest, and the update lines name its exact version.
 func TestJoinCommands(t *testing.T) {
-	c, err := JoinCommands("v3.3.0")
+	to := Target{ID: "5f0c2a9e3b7d4e619a8f2c4d6e8f0a1b", Address: "http://192.0.2.17:27587"}
+	c, err := JoinCommands("v3.3.0-beta.1", to)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Linux != "curl -fsSL https://downloads.watchmy.media/worker | sudo sh" {
+	server := "5f0c2a9e3b7d4e619a8f2c4d6e8f0a1b,http://192.0.2.17:27587"
+	if c.Linux != "curl -fsSL https://downloads.watchmy.media/worker | sudo sh -s -- --server "+server {
 		t.Errorf("Linux: %s", c.Linux)
 	}
-	if c.Docker != "docker run -d --name watchmymedia-worker --restart unless-stopped --network host -v watchmymedia-worker:/data "+Image+":3.3.0 worker" {
-		t.Errorf("Docker: %s", c.Docker)
+	run := "docker run -d --name watchmymedia-worker --restart unless-stopped --network host -v watchmymedia-worker:/data -e WATCHMYMEDIA_WORKER_SERVER=" + server
+	image := " " + Image + ":3.3.0-beta.1 worker"
+	want := map[GPU]string{NoGPU: run + image, NVIDIA: run + " --gpus all" + image, Intel: run + " --device /dev/dri" + image, AMD: run + " --device /dev/dri" + image}
+	if c.Docker != want[NoGPU] || c.Update.Docker != "docker rm -f watchmymedia-worker && "+want[NoGPU] {
+		t.Errorf("Docker: %s\nupdate: %s", c.Docker, c.Update.Docker)
+	}
+	for _, gpu := range []GPU{Intel, AMD, NVIDIA} {
+		if c.DockerGPU[gpu] != want[gpu] || c.Update.DockerGPU[gpu] != "docker rm -f watchmymedia-worker && "+want[gpu] {
+			t.Errorf("Docker with %s: %s\nupdate: %s", gpu, c.DockerGPU[gpu], c.Update.DockerGPU[gpu])
+		}
+	}
+	if c.Update.Deb != "sudo apt install watchmymedia-worker=3.3.0~beta.1" || c.Update.RPM != "sudo dnf install watchmymedia-worker-3.3.0~beta.1" {
+		t.Errorf("updates: %s, %s", c.Update.Deb, c.Update.RPM)
+	}
+	// Without an address the lines name no server, and the worker finds
+	// it on the local network.
+	c, err = JoinCommands("v3.3.0", Target{ID: to.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Linux != "curl -fsSL https://downloads.watchmy.media/worker | sudo sh" ||
+		c.Docker != "docker run -d --name watchmymedia-worker --restart unless-stopped --network host -v watchmymedia-worker:/data "+Image+":3.3.0 worker" {
+		t.Errorf("no server: %s\n%s", c.Linux, c.Docker)
 	}
 	for _, v := range []string{"", "3.3.0; rm -rf /", "3.3.0 latest"} {
-		if _, err := JoinCommands(v); err == nil {
+		if _, err := JoinCommands(v, to); err == nil {
 			t.Errorf("version %q was taken", v)
 		}
+	}
+	for _, bad := range []Target{{Address: "http://192.0.2.17:27587; rm -rf /"}, {ID: "a,b", Address: to.Address}, {ID: "$(id)", Address: to.Address}} {
+		if _, err := JoinCommands("v3.3.0", bad); err == nil {
+			t.Errorf("%+v was taken", bad)
+		}
+	}
+}
+
+// PackageVersion names a release's packages as deploy/linux/build.py's
+// package_version does, on the cases build.py's own test checks, read
+// from that test so the two can't disagree.
+func TestPackageVersion(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "deploy", "linux", "package_test.py"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(b)
+	start := strings.Index(src, "def test_versions_sort_as_releases_do")
+	if start < 0 {
+		t.Fatal("package_test.py has no test_versions_sort_as_releases_do")
+	}
+	src = src[start:]
+	if end := strings.Index(src[1:], "\n    def "); end > 0 {
+		src = src[:end+1]
+	}
+	cases := regexp.MustCompile(`\('([^']*)', '([^']*)', '([^']*)'\)`).FindAllStringSubmatch(src, -1)
+	if len(cases) < 5 {
+		t.Fatalf("found %d cases in build.py's test", len(cases))
+	}
+	for _, c := range cases {
+		if got := PackageVersion(c[1]); got != c[3] {
+			t.Errorf("%s: %s, build.py's packages have %s", c[1], got, c[3])
+		}
+	}
+	if got := PackageVersion("v3.3.0"); got != "3.3.0" {
+		t.Errorf("v3.3.0: %s", got)
 	}
 }

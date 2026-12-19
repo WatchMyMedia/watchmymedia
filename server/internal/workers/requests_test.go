@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -14,11 +15,12 @@ import (
 	"time"
 
 	"watchmymedia/server/internal/events"
+	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/playback"
 )
 
 // mac is what a Mac mini asking to join says it is.
-var mac = askRequest{Name: "Robin's Mac mini", Version: "test", Install: InstallMacApp, System: System{OS: "darwin", Arch: "arm64", Model: "Mac16,10", GPU: "Apple M4"}}
+var mac = askRequest{MachineID: "5d41402abc4b2a76b9719d911017c592", Name: "Robin's Mac mini", Version: "test", Install: InstallMacApp, System: System{OS: "darwin", Arch: "arm64", Model: "Mac16,10", GPU: "Apple M4"}}
 
 // ask asks the pool's server to let a machine join, and returns the
 // reply's status with what it made, or why it refused.
@@ -36,6 +38,26 @@ func (p *pool) ask(t *testing.T, req askRequest) (int, askReply, askRefusal) {
 		t.Fatalf("a refusal that is not JSON: %d %s", status, b)
 	}
 	return status, made, why
+}
+
+// askFrom has a machine at addr ask to join, as p.ask does.
+func (p *pool) askFrom(t *testing.T, req askRequest, addr string) (int, askReply, askRefusal) {
+	t.Helper()
+	body, _ := json.Marshal(req)
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, askPath, bytes.NewReader(body))
+	r.RemoteAddr = addr + ":40000"
+	rec := httptest.NewRecorder()
+	netguard.Default().Middleware(p.srv).ServeHTTP(rec, r)
+	var made askReply
+	var why askRefusal
+	if rec.Code == http.StatusOK {
+		if err := json.Unmarshal(rec.Body.Bytes(), &made); err != nil {
+			t.Fatal(err)
+		}
+	} else if err := json.Unmarshal(rec.Body.Bytes(), &why); err != nil {
+		t.Fatalf("a refusal that is not JSON: %d %s", rec.Code, rec.Body)
+	}
+	return rec.Code, made, why
 }
 
 // answerTo asks for the answer to request id with secret.
@@ -111,7 +133,7 @@ func TestAskApproveJoin(t *testing.T) {
 	var answered askAnswer
 	var answerStatus int
 	wg.Go(func() { answerStatus, answered = p.answerTo(t, made.ID, made.Secret) })
-	name, err := p.srv.Approve(ctx, made.ID)
+	name, err := p.srv.Approve(ctx, made.ID, made.Code)
 	if err != nil || name != mac.Name {
 		t.Fatalf("approving: %q %v", name, err)
 	}
@@ -125,7 +147,7 @@ func TestAskApproveJoin(t *testing.T) {
 	if status, _ := p.answerTo(t, made.ID, made.Secret); status != http.StatusNotFound {
 		t.Errorf("the key given twice: %d", status)
 	}
-	if _, err := p.srv.Approve(ctx, made.ID); !errors.Is(err, ErrNoSuchRequest) {
+	if _, err := p.srv.Approve(ctx, made.ID, made.Code); !errors.Is(err, ErrNoSuchRequest) {
 		t.Errorf("approved twice: %v", err)
 	}
 	if len(p.srv.Requests()) != 0 {
@@ -207,24 +229,49 @@ func TestAskRefusals(t *testing.T) {
 		t.Errorf("no such request: %d", status)
 	}
 
+	// A machine asking from another address, and another machine asking
+	// from the same address, replace the request too: requests can't be
+	// piled up.
+	moved := mac
+	moved.MachineID = "a1"
+	if status, _, _ := p.askFrom(t, moved, "192.168.77.50"); status != http.StatusOK {
+		t.Fatalf("asking from 192.0.2.50: %d", status)
+	}
+	moved.Name = "moved"
+	if status, made, _ := p.askFrom(t, moved, "192.168.77.51"); status != http.StatusOK || len(p.srv.Requests()) != 2 {
+		t.Errorf("the same machine from another address: %d %+v", status, p.srv.Requests())
+	} else if p.srv.Requests()[1].ID != made.ID {
+		t.Errorf("the request it replaced is left: %+v", p.srv.Requests())
+	}
+	moved.MachineID, moved.Name = "a2", "another"
+	if status, _, _ := p.askFrom(t, moved, "192.168.77.51"); status != http.StatusOK || len(p.srv.Requests()) != 2 || p.srv.Requests()[1].MachineID != "a2" {
+		t.Errorf("another machine from the same address: %d %+v", status, p.srv.Requests())
+	}
+	spaced := mac
+	spaced.MachineID = "a b"
+	if status, _, why := p.askFrom(t, spaced, "192.168.77.52"); status != http.StatusBadRequest || why.Error != refusedInvalid {
+		t.Errorf("a machine ID with a space: %d %+v", status, why)
+	}
+
 	// Five wait at most, each with a code of its own.
-	codes := map[string]bool{again.Code: true}
-	for _, name := range []string{"b", "c", "d", "e"} {
+	codes := map[string]bool{again.Code: true, p.srv.Requests()[1].Code: true}
+	for i, name := range []string{"c", "d", "e"} {
 		m := mac
-		m.Name = name
-		status, made, _ := p.ask(t, m)
+		m.Name, m.MachineID = name, "m"+name
+		status, made, _ := p.askFrom(t, m, "192.168.77."+strconv.Itoa(60+i))
 		if status != http.StatusOK || codes[made.Code] {
 			t.Fatalf("asking as %s: %d %+v", name, status, made)
 		}
 		codes[made.Code] = true
 	}
 	sixth := mac
-	sixth.Name = "f"
-	if status, _, why := p.ask(t, sixth); status != http.StatusTooManyRequests || why.Error != refusedBusy || why.RetryAfter < 1 || why.RetryAfter > int(askFor/time.Second) {
+	sixth.Name, sixth.MachineID = "f", "mf"
+	if status, _, why := p.askFrom(t, sixth, "192.168.77.70"); status != http.StatusTooManyRequests || why.Error != refusedBusy || why.RetryAfter < 1 || why.RetryAfter > int(askFor/time.Second) {
 		t.Errorf("a sixth: %d %+v", status, why)
 	}
 
-	// Turned away, it is told so, and may not ask again for a minute.
+	// Turned away, it is told so, and neither the machine nor its address
+	// may ask again for a day.
 	var wg sync.WaitGroup
 	var answered askAnswer
 	wg.Go(func() { _, answered = p.answerTo(t, again.ID, again.Secret) })
@@ -232,17 +279,22 @@ func TestAskRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	wg.Wait()
-	if answered.State != answerTurnedAway || answered.RetryAfter < 1 || answered.RetryAfter > 60 {
+	if day := int(askAgainAfter / time.Second); answered.State != answerTurnedAway || answered.RetryAfter < day-60 || answered.RetryAfter > day {
 		t.Errorf("turned away: %+v", answered)
 	}
 	if err := p.srv.TurnAway(again.ID); !errors.Is(err, ErrNoSuchRequest) {
 		t.Errorf("turned away twice: %v", err)
 	}
-	if _, err := p.srv.Approve(context.Background(), again.ID); !errors.Is(err, ErrNoSuchRequest) {
+	if _, err := p.srv.Approve(context.Background(), again.ID, again.Code); !errors.Is(err, ErrNoSuchRequest) {
 		t.Errorf("approved once turned away: %v", err)
 	}
 	if status, _, why := p.ask(t, sixth); status != http.StatusTooManyRequests || why.Error != refusedTurnedAway {
-		t.Errorf("asking a moment after being turned away: %d %+v", status, why)
+		t.Errorf("asking from its address a moment after: %d %+v", status, why)
+	}
+	elsewhere := mac
+	elsewhere.Name = "f"
+	if status, _, why := p.askFrom(t, elsewhere, "192.168.77.80"); status != http.StatusTooManyRequests || why.Error != refusedTurnedAway {
+		t.Errorf("the machine asking from another address a moment after: %d %+v", status, why)
 	}
 }
 
@@ -338,7 +390,7 @@ func (p *pool) approved(t *testing.T, req askRequest) string {
 	if status != http.StatusOK {
 		t.Fatalf("asking: %d %+v", status, why)
 	}
-	if _, err := p.srv.Approve(context.Background(), made.ID); err != nil {
+	if _, err := p.srv.Approve(context.Background(), made.ID, made.Code); err != nil {
 		t.Fatal(err)
 	}
 	status, a := p.answerTo(t, made.ID, made.Secret)
@@ -356,7 +408,7 @@ func TestApproveGivesAFreeName(t *testing.T) {
 		t.Fatal(status)
 	}
 	_, made, _ := p.ask(t, mac)
-	name, err := p.srv.Approve(context.Background(), made.ID)
+	name, err := p.srv.Approve(context.Background(), made.ID, made.Code)
 	if err != nil || name != mac.Name+" 2" {
 		t.Errorf("approved as %q: %v", name, err)
 	}

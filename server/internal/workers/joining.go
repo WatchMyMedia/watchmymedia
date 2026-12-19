@@ -774,7 +774,6 @@ func (c *Client) adopt(set Settings) {
 	}
 }
 
-
 // ChangeSettings changes what the server keeps for the worker: at once
 // while it is joined, else when it next joins.
 func (c *Client) ChangeSettings(ctx context.Context, ch SettingsChange) (ControlStatus, error) {

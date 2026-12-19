@@ -42,14 +42,31 @@ type WorkersHub struct {
 	Version             string          `json:"version" doc:"This server's version. A worker of another version is listed and takes no plays."`
 	Image               string          `json:"image" doc:"The container image a worker runs: this server's version's."`
 	Addresses           []string        `json:"addresses" nullable:"false" doc:"This server's own addresses on the local network, suggested as the one workers reach it at."`
-	Requests            []WorkerRequest `json:"requests" required:"false" nullable:"false" doc:"Machines asking to join as workers now, oldest first, each with the code it shows; getWorkerRequests gives the same. Absent from servers before joining by approval."`
-	Commands            *WorkerCommands `json:"commands,omitempty" required:"false" doc:"What starts a worker on Linux and in Docker, which then asks to join: no key in either."`
+	Requests            []WorkerRequest `json:"requests" required:"false" nullable:"false" doc:"Machines asking to join as workers now, oldest first; getWorkerRequests gives the same. Absent from servers before joining by approval."`
+	Commands            *WorkerCommands `json:"commands,omitempty" required:"false" doc:"What starts a worker on Linux and in Docker, which then asks to join this server: no key in either."`
 }
 
 // WorkerCommands start a worker that asks to join, each in one line.
 type WorkerCommands struct {
-	Linux  string `json:"linux" doc:"Adds the signed package list, installs the watchmymedia-worker package and starts it; run on the machine that converts."`
-	Docker string `json:"docker" doc:"docker run on the host's network, which finds the server, with the worker's key kept in a volume. A GPU is passed as with any container: --gpus all for NVIDIA, --device /dev/dri for Intel and AMD."`
+	Linux     string               `json:"linux" doc:"Adds the signed package list, installs the watchmymedia-worker package and starts it, asking this server (--server <id>,<address>); run on the machine that converts."`
+	Docker    string               `json:"docker" doc:"docker run on the host's network, asking this server (WATCHMYMEDIA_WORKER_SERVER), with the worker's key kept in a volume; it converts on the processor."`
+	DockerGPU *WorkerDockerGPU     `json:"dockerGpu,omitempty" required:"false" doc:"The docker line with each GPU given to the container."`
+	Update    *WorkerUpdateCommand `json:"update,omitempty" required:"false" doc:"What moves a worker to this server's exact version, by how it was installed (a worker's install)."`
+}
+
+// WorkerDockerGPU are the docker lines with a GPU.
+type WorkerDockerGPU struct {
+	Intel  string `json:"intel" doc:"With --device /dev/dri."`
+	AMD    string `json:"amd" doc:"With --device /dev/dri."`
+	NVIDIA string `json:"nvidia" doc:"With --gpus all."`
+}
+
+// WorkerUpdateCommand moves a worker to the server's version.
+type WorkerUpdateCommand struct {
+	Deb       string           `json:"deb" doc:"sudo apt install watchmymedia-worker=<version>: this server's package version exactly, which may go back from a newer one."`
+	RPM       string           `json:"rpm" doc:"sudo dnf install watchmymedia-worker-<version>."`
+	Docker    string           `json:"docker" doc:"Removes the worker's container and starts it again with this server's image; a worker that needs updating takes no plays."`
+	DockerGPU *WorkerDockerGPU `json:"dockerGpu,omitempty" required:"false" doc:"The same with each GPU given to the container."`
 }
 
 // WorkerSystem is what a worker's machine runs on.
@@ -64,8 +81,7 @@ type WorkerSystem struct {
 // approves it or turns it away, or ten minutes pass.
 type WorkerRequest struct {
 	ID        string       `json:"id"`
-	Code      string       `json:"code" doc:"Four characters the machine shows, from 23456789ABCDEFGHJKLMNPQRSTUVWXYZ, to compare before approving."`
-	Name      string       `json:"name" doc:"The name it asks to go by; approving gives it another when a worker joined now has it."`
+	Name      string       `json:"name" doc:"The name it goes by once approved: the one it asked for, with a number added when another machine has it."`
 	Install   string       `json:"install" doc:"How it was installed: macos-app, windows-app, windows-service, deb, rpm, docker or archive."`
 	System    WorkerSystem `json:"system"`
 	Address   string       `json:"address" doc:"The address it asked from."`
@@ -108,6 +124,7 @@ type Worker struct {
 	Install       string                        `json:"install,omitempty" required:"false" doc:"How it was installed, as it said when it last joined or asked: macos-app, windows-app, windows-service, deb, rpm, docker or archive. Absent for a worker that hasn't said."`
 	System        *WorkerSystem                 `json:"system,omitempty" required:"false" doc:"What its machine runs on, as it said."`
 	OwnKey        bool                          `json:"ownKey,omitempty" required:"false" doc:"It joins with a key of its own, made when an admin approved it, which removeWorker revokes. Such keys are not among getWorkers' keys."`
+	DuplicateFrom string                        `json:"duplicateFrom,omitempty" required:"false" doc:"The address of a second machine joining with this worker's own key while it is connected, which is refused (a copied Keychain, a PC run as an app and a service at once). Remove offers to start again from one machine."`
 }
 
 // WorkerFolder is how a worker reads a library folder's files.
@@ -202,6 +219,13 @@ type WorkerRequestIDInput struct {
 	ID string `path:"id" maxLength:"64"`
 }
 
+type ApproveWorkerRequestInput struct {
+	ID   string `path:"id" maxLength:"64"`
+	Body struct {
+		Code string `json:"code" minLength:"4" maxLength:"4" doc:"The four characters the machine shows, typed by the admin; lower case is taken as upper."`
+	}
+}
+
 type WorkerRequestCodeInput struct {
 	Code string `path:"code" minLength:"4" maxLength:"4" doc:"The code the machine shows; lower case is taken as upper."`
 }
@@ -282,8 +306,8 @@ func registerWorkers(h huma.API, deps Deps) {
 		})
 
 	huma.Register(h, op("approveWorkerRequest", http.MethodPost, "/settings/workers/requests/{id}/approve", "Approve a machine asking to join",
-		"Makes the machine a key of its own, which it is given once when it next asks, and lists it as a worker; it joins and tests itself. Away from home it asks for the password first (problem type confirm-password). 404 once the request has been answered or has lapsed."),
-		func(ctx context.Context, in *WorkerRequestIDInput) (*WorkerDetailOutput, error) {
+		"With the code the machine shows, typed by the admin: a code that isn't the request's is refused with 422 and problem type wrong-code. Lists the machine as a worker with a key of its own; it joins and tests itself. Away from home it asks for the password first (problem type confirm-password). 404 once the request has been answered or has lapsed."),
+		func(ctx context.Context, in *ApproveWorkerRequestInput) (*WorkerDetailOutput, error) {
 			if err := requireConfirmed(ctx, deps, "approveWorkerRequest", in.ID); err != nil {
 				return nil, err
 			}
@@ -291,7 +315,7 @@ func registerWorkers(h huma.API, deps Deps) {
 			if err != nil {
 				return nil, err
 			}
-			name, err := pool.Approve(ctx, in.ID)
+			name, err := pool.Approve(ctx, in.ID, in.Body.Code)
 			if err != nil {
 				return nil, workerRequestError(err)
 			}
@@ -304,7 +328,7 @@ func registerWorkers(h huma.API, deps Deps) {
 
 	huma.Register(h, func() huma.Operation {
 		o := op("turnAwayWorkerRequest", http.MethodPost, "/settings/workers/requests/{id}/turn-away", "Turn away a machine asking to join",
-			"The machine is told, and may ask again after a minute. 404 once the request has been answered or has lapsed.")
+			"The machine is told, and neither it nor the address it asked from may ask again for 24 hours. 404 once the request has been answered or has lapsed.")
 		o.DefaultStatus = http.StatusNoContent
 		return o
 	}(), func(ctx context.Context, in *WorkerRequestIDInput) (*struct{}, error) {
@@ -536,14 +560,17 @@ func workerError(err error, name string) error {
 
 // workerRequestError is a request's error as the API answers it.
 func workerRequestError(err error) error {
-	if errors.Is(err, workers.ErrNoSuchRequest) {
+	switch {
+	case errors.Is(err, workers.ErrNoSuchRequest):
 		return huma.Error404NotFound(err.Error())
+	case errors.Is(err, workers.ErrWrongCode):
+		return problem(http.StatusUnprocessableEntity, wrongCodeType, err.Error())
 	}
 	return err
 }
 
 func requestView(r workers.RequestInfo) WorkerRequest {
-	return WorkerRequest{ID: r.ID, Code: r.Code, Name: r.Name, Install: r.Install, System: systemView(r.System), Address: r.Address,
+	return WorkerRequest{ID: r.ID, Name: r.Name, Install: r.Install, System: systemView(r.System), Address: r.Address,
 		AskedAt: r.AskedAt, ExpiresAt: r.ExpiresAt}
 }
 
@@ -594,8 +621,19 @@ func workersHub(ctx context.Context, deps Deps) (WorkersHub, error) {
 	hub := WorkersHub{Workers: []Worker{}, Keys: []WorkerKey{}, Placement: string(workers.WorkersFirst), Version: deps.Version,
 		Image: startup.Image + ":" + strings.TrimPrefix(deps.Version, "v"), Addresses: workerAddresses(requestFrom(ctx), deps)}
 	hub.Server.Converts = true
-	if c, err := startup.JoinCommands(deps.Version); err == nil {
-		hub.Commands = &WorkerCommands{Linux: c.Linux, Docker: c.Docker}
+	to := startup.Target{}
+	if len(hub.Addresses) > 0 {
+		to.Address = hub.Addresses[0]
+	}
+	if deps.Workers != nil {
+		to.ID = deps.Workers.ID()
+	}
+	if c, err := startup.JoinCommands(deps.Version, to); err == nil {
+		gpus := func(m map[startup.GPU]string) *WorkerDockerGPU {
+			return &WorkerDockerGPU{Intel: m[startup.Intel], AMD: m[startup.AMD], NVIDIA: m[startup.NVIDIA]}
+		}
+		hub.Commands = &WorkerCommands{Linux: c.Linux, Docker: c.Docker, DockerGPU: gpus(c.DockerGPU),
+			Update: &WorkerUpdateCommand{Deb: c.Update.Deb, RPM: c.Update.RPM, Docker: c.Update.Docker, DockerGPU: gpus(c.Update.DockerGPU)}}
 	}
 	if deps.Playback != nil {
 		caps := deps.Playback.CapabilitiesContext(ctx)

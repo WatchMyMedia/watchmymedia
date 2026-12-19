@@ -73,16 +73,19 @@ type Server struct {
 	placement atomic.Pointer[Placement]
 	// configured is set when the placement is the configuration's.
 	configured bool
-	version    string
-	log        *slog.Logger
-	local      func(*http.Request) bool
-	lostAfter  time.Duration
-	mux        *http.ServeMux
-	now        func() time.Time
-	wrong      wrongKeys
-	folders    func(context.Context) ([]string, error)
-	subtitles  *playback.Subtitles
-	bus        *events.Bus
+	// id is the server's ID (settings.ServerID), which workers follow it
+	// by; "" without Settings.
+	id        string
+	version   string
+	log       *slog.Logger
+	local     func(*http.Request) bool
+	lostAfter time.Duration
+	mux       *http.ServeMux
+	now       func() time.Time
+	wrong     wrongKeys
+	folders   func(context.Context) ([]string, error)
+	subtitles *playback.Subtitles
+	bus       *events.Bus
 	// asks are the machines asking to join, in memory only.
 	asks asks
 
@@ -121,6 +124,13 @@ func NewServer(ctx context.Context, o Options) (*Server, error) {
 		}
 	}
 	s.placement.Store(&how)
+	if s.settings != nil {
+		id, err := s.settings.ServerID(ctx)
+		if err != nil {
+			return nil, err
+		}
+		s.id = id
+	}
 	if s.local == nil {
 		s.local = func(r *http.Request) bool { return netguard.OnLocalNetwork(r.Context()) }
 	}

@@ -113,7 +113,7 @@ func TestWorkerAsksAndJoins(t *testing.T) {
 	if err != nil || r.Name != name || r.Install != InstallDeb || r.System.OS != "linux" || r.System.GPU != "NVIDIA" {
 		t.Fatalf("the request: %+v %v", r, err)
 	}
-	if _, err := p.srv.Approve(ctx, r.ID); err != nil {
+	if _, err := p.srv.Approve(ctx, r.ID, r.Code); err != nil {
 		t.Fatal(err)
 	}
 	st = waitStatus(t, c, "joining", inState(Joined))
@@ -195,7 +195,7 @@ func TestWorkerRemovedAsksAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.srv.Approve(ctx, r.ID); err != nil {
+	if _, err := p.srv.Approve(ctx, r.ID, r.Code); err != nil {
 		t.Fatal(err)
 	}
 	waitStatus(t, c, "joining", inState(Joined))
@@ -347,7 +347,9 @@ func TestWorkerFindsItsServer(t *testing.T) {
 // by itself.
 func TestWorkerAskRefused(t *testing.T) {
 	t.Parallel()
-	expired := func(w http.ResponseWriter, r *http.Request) { http.Error(w, `{"error":"expired"}`, http.StatusNotFound) }
+	expired := func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"error":"expired"}`, http.StatusNotFound)
+	}
 
 	app := newFakeServer(t, "app")
 	app.answer = expired

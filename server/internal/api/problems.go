@@ -98,6 +98,10 @@ const (
 	// transcoding workers can reach it at: not on the local network, or
 	// not an address.
 	workerAddressType = problemBase + "worker-address"
+	// wrongCodeType: 422, the code typed to approve a machine asking to
+	// join is not the one it shows.
+	wrongCodeType = problemBase + "wrong-code"
+
 	// workerJoinedType: 409, the worker is connected, so it can't be
 	// removed: it would join again. Stop it, or revoke its key.
 	workerJoinedType = problemBase + "worker-joined"

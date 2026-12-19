@@ -133,7 +133,7 @@ func TestWorkersRoutesRefuseMembers(t *testing.T) {
 		{"DELETE", "/settings/worker-keys/1", ""},
 		{"GET", "/settings/workers/requests", ""},
 		{"GET", "/settings/workers/requests/by-code/K7PX", ""},
-		{"POST", "/settings/workers/requests/abc/approve", ""},
+		{"POST", "/settings/workers/requests/abc/approve", `{"code":"K7PX"}`},
 		{"POST", "/settings/workers/requests/abc/turn-away", ""},
 	} {
 		r := doJSON(t, member, c.method, srv.URL+"/api"+c.path, c.body, nil)
@@ -538,23 +538,28 @@ func askToJoin(t *testing.T, e *workersEnv, name string) (id, code, secret strin
 func TestWorkerRequests(t *testing.T) {
 	t.Parallel()
 	srv := newWorkersServer(t, "", "", remoteAdminDeps)
+	// A new ask from an address replaces the one waiting from it, so each
+	// machine here asks in turn.
 	id, code, _ := askToJoin(t, srv, "cellar")
-	otherID, _, _ := askToJoin(t, srv, "garage")
 
 	var hub WorkersHub
 	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers", "", &hub); r.StatusCode != 200 {
 		t.Fatalf("%d %s", r.StatusCode, r.Body)
 	}
-	if len(hub.Requests) != 2 || hub.Requests[0].ID != id || hub.Requests[0].Code != code || hub.Requests[0].Install != "deb" ||
+	if len(hub.Requests) != 1 || hub.Requests[0].ID != id || hub.Requests[0].Install != "deb" ||
 		hub.Requests[0].System.OS != "linux" || hub.Requests[0].Address == "" || hub.HasKey {
 		t.Errorf("hub's requests: %+v", hub.Requests)
 	}
-	if hub.Commands == nil || hub.Commands.Linux != "curl -fsSL https://downloads.watchmy.media/worker | sudo sh" ||
-		!strings.HasSuffix(hub.Commands.Docker, " ghcr.io/watchmymedia/watchmymedia:3.3.0 worker") || strings.Contains(hub.Commands.Docker, "KEY") {
+	if strings.Contains(string(doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers", "", nil).Body), code) {
+		t.Error("the hub gives the code the machine shows: the admin types it")
+	}
+	if c := hub.Commands; c == nil || !strings.HasPrefix(c.Linux, "curl -fsSL https://downloads.watchmy.media/worker | sudo sh") ||
+		!strings.HasSuffix(c.Docker, " ghcr.io/watchmymedia/watchmymedia:3.3.0 worker") || strings.Contains(c.Docker, "KEY") ||
+		c.DockerGPU == nil || !strings.Contains(c.DockerGPU.NVIDIA, " --gpus all ") || c.Update == nil || c.Update.Deb != "sudo apt install watchmymedia-worker=3.3.0" {
 		t.Errorf("commands: %+v", hub.Commands)
 	}
 	var list struct{ Requests []WorkerRequest }
-	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers/requests", "", &list); r.StatusCode != 200 || len(list.Requests) != 2 {
+	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers/requests", "", &list); r.StatusCode != 200 || len(list.Requests) != 1 {
 		t.Errorf("requests: %d %s", r.StatusCode, r.Body)
 	}
 	var one WorkerRequest
@@ -567,29 +572,43 @@ func TestWorkerRequests(t *testing.T) {
 
 	// Away from home, approving asks for the password; turning away doesn't.
 	approve := srv.URL + "/api/settings/workers/requests/" + id + "/approve"
-	if r := doJSON(t, srv.client, "POST", approve, "", nil, remoteHTTPS...); r.StatusCode != http.StatusForbidden {
+	typed := `{"code":"` + strings.ToLower(code) + `"}`
+	if r := doJSON(t, srv.client, "POST", approve, typed, nil, remoteHTTPS...); r.StatusCode != http.StatusForbidden {
 		t.Errorf("approving away: %d %s", r.StatusCode, r.Body)
 	} else if typ, _ := problemOf(r); typ != confirmPasswordType {
 		t.Errorf("approving away: %s", r.Body)
 	}
-	turnAway := srv.URL + "/api/settings/workers/requests/" + otherID + "/turn-away"
-	if r := doJSON(t, srv.client, "POST", turnAway, "", nil, remoteHTTPS...); r.StatusCode != http.StatusNoContent {
-		t.Errorf("turning away: %d %s", r.StatusCode, r.Body)
+	// The admin types the code the machine shows.
+	wrong := "2222"
+	if code == wrong {
+		wrong = "3333"
 	}
-	if r := doJSON(t, srv.client, "POST", turnAway, "", nil); r.StatusCode != http.StatusNotFound {
-		t.Errorf("turned away twice: %d", r.StatusCode)
+	if r := doJSON(t, srv.client, "POST", approve, `{"code":"`+wrong+`"}`, nil); r.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("approving with another code: %d %s", r.StatusCode, r.Body)
+	} else if typ, _ := problemOf(r); typ != wrongCodeType {
+		t.Errorf("approving with another code: %s", r.Body)
 	}
-
+	if r := doJSON(t, srv.client, "POST", approve, "", nil); r.StatusCode/100 != 4 {
+		t.Errorf("approving with no code: %d %s", r.StatusCode, r.Body)
+	}
 	var approved WorkerDetail
-	if r := doJSON(t, srv.client, "POST", approve, "", &approved); r.StatusCode != 200 {
+	if r := doJSON(t, srv.client, "POST", approve, typed, &approved); r.StatusCode != 200 {
 		t.Fatalf("approving: %d %s", r.StatusCode, r.Body)
 	}
 	if approved.Name != "cellar" || !approved.OwnKey || approved.Joined || approved.State != "not_answering" || approved.Install != "deb" ||
 		approved.System == nil || approved.System.Arch != "amd64" || approved.KeyName != "cellar" || !strings.Contains(approved.Reason, "approved") {
 		t.Errorf("approved: %+v", approved)
 	}
-	if r := doJSON(t, srv.client, "POST", approve, "", nil); r.StatusCode != http.StatusNotFound {
+	if r := doJSON(t, srv.client, "POST", approve, typed, nil); r.StatusCode != http.StatusNotFound {
 		t.Errorf("approved twice: %d", r.StatusCode)
+	}
+	otherID, _, _ := askToJoin(t, srv, "garage")
+	turnAway := srv.URL + "/api/settings/workers/requests/" + otherID + "/turn-away"
+	if r := doJSON(t, srv.client, "POST", turnAway, "", nil, remoteHTTPS...); r.StatusCode != http.StatusNoContent {
+		t.Errorf("turning away: %d %s", r.StatusCode, r.Body)
+	}
+	if r := doJSON(t, srv.client, "POST", turnAway, "", nil); r.StatusCode != http.StatusNotFound {
+		t.Errorf("turned away twice: %d", r.StatusCode)
 	}
 	doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers", "", &hub)
 	if !hub.HasKey || len(hub.Keys) != 0 || len(hub.Workers) != 1 || !hub.Workers[0].OwnKey || len(hub.Requests) != 0 {

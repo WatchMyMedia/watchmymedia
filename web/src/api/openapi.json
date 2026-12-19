@@ -2466,6 +2466,21 @@
         },
         "type": "object"
       },
+      "ApproveWorkerRequestInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "The four characters the machine shows, typed by the admin; lower case is taken as upper.",
+            "maxLength": 4,
+            "minLength": 4,
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
       "AskAboutSceneInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -22718,6 +22733,10 @@
               "null"
             ]
           },
+          "duplicateFrom": {
+            "description": "The address of a second machine joining with this worker's own key while it is connected, which is refused (a copied Keychain, a PC run as an app and a service at once). Remove offers to start again from one machine.",
+            "type": "string"
+          },
           "firstSeen": {
             "format": "date-time",
             "type": "string"
@@ -22829,12 +22848,20 @@
         "additionalProperties": false,
         "properties": {
           "docker": {
-            "description": "docker run on the host's network, which finds the server, with the worker's key kept in a volume. A GPU is passed as with any container: --gpus all for NVIDIA, --device /dev/dri for Intel and AMD.",
+            "description": "docker run on the host's network, asking this server (WATCHMYMEDIA_WORKER_SERVER), with the worker's key kept in a volume; it converts on the processor.",
             "type": "string"
           },
+          "dockerGpu": {
+            "$ref": "#/components/schemas/WorkerDockerGPU",
+            "description": "The docker line with each GPU given to the container."
+          },
           "linux": {
-            "description": "Adds the signed package list, installs the watchmymedia-worker package and starts it; run on the machine that converts.",
+            "description": "Adds the signed package list, installs the watchmymedia-worker package and starts it, asking this server (--server \u003cid\u003e,\u003caddress\u003e); run on the machine that converts.",
             "type": "string"
+          },
+          "update": {
+            "$ref": "#/components/schemas/WorkerUpdateCommand",
+            "description": "What moves a worker to this server's exact version, by how it was installed (a worker's install)."
           }
         },
         "required": [
@@ -22872,6 +22899,10 @@
               "array",
               "null"
             ]
+          },
+          "duplicateFrom": {
+            "description": "The address of a second machine joining with this worker's own key while it is connected, which is refused (a copied Keychain, a PC run as an app and a service at once). Remove offers to start again from one machine.",
+            "type": "string"
           },
           "firstSeen": {
             "format": "date-time",
@@ -22989,6 +23020,29 @@
           "folders",
           "firstSeen",
           "lastSeen"
+        ],
+        "type": "object"
+      },
+      "WorkerDockerGPU": {
+        "additionalProperties": false,
+        "properties": {
+          "amd": {
+            "description": "With --device /dev/dri.",
+            "type": "string"
+          },
+          "intel": {
+            "description": "With --device /dev/dri.",
+            "type": "string"
+          },
+          "nvidia": {
+            "description": "With --gpus all.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "intel",
+          "amd",
+          "nvidia"
         ],
         "type": "object"
       },
@@ -23200,10 +23254,6 @@
             "format": "date-time",
             "type": "string"
           },
-          "code": {
-            "description": "Four characters the machine shows, from 23456789ABCDEFGHJKLMNPQRSTUVWXYZ, to compare before approving.",
-            "type": "string"
-          },
           "expiresAt": {
             "description": "When the request lapses if nobody answers it.",
             "format": "date-time",
@@ -23217,7 +23267,7 @@
             "type": "string"
           },
           "name": {
-            "description": "The name it asks to go by; approving gives it another when a worker joined now has it.",
+            "description": "The name it goes by once approved: the one it asked for, with a number added when another machine has it.",
             "type": "string"
           },
           "system": {
@@ -23226,7 +23276,6 @@
         },
         "required": [
           "id",
-          "code",
           "name",
           "install",
           "system",
@@ -23277,6 +23326,33 @@
         ],
         "type": "object"
       },
+      "WorkerUpdateCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "deb": {
+            "description": "sudo apt install watchmymedia-worker=\u003cversion\u003e: this server's package version exactly, which may go back from a newer one.",
+            "type": "string"
+          },
+          "docker": {
+            "description": "Removes the worker's container and starts it again with this server's image; a worker that needs updating takes no plays.",
+            "type": "string"
+          },
+          "dockerGpu": {
+            "$ref": "#/components/schemas/WorkerDockerGPU",
+            "description": "The same with each GPU given to the container."
+          },
+          "rpm": {
+            "description": "sudo dnf install watchmymedia-worker-\u003cversion\u003e.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deb",
+          "rpm",
+          "docker"
+        ],
+        "type": "object"
+      },
       "WorkersHub": {
         "additionalProperties": false,
         "properties": {
@@ -23289,7 +23365,7 @@
           },
           "commands": {
             "$ref": "#/components/schemas/WorkerCommands",
-            "description": "What starts a worker on Linux and in Docker, which then asks to join: no key in either."
+            "description": "What starts a worker on Linux and in Docker, which then asks to join this server: no key in either."
           },
           "hasKey": {
             "description": "There is a key workers may join with. Without one every play converts on this server, whatever the placement.",
@@ -23320,7 +23396,7 @@
             "type": "boolean"
           },
           "requests": {
-            "description": "Machines asking to join as workers now, oldest first, each with the code it shows; getWorkerRequests gives the same. Absent from servers before joining by approval.",
+            "description": "Machines asking to join as workers now, oldest first; getWorkerRequests gives the same. Absent from servers before joining by approval.",
             "items": {
               "$ref": "#/components/schemas/WorkerRequest"
             },
@@ -38667,7 +38743,7 @@
     },
     "/api/settings/workers/requests/{id}/approve": {
       "post": {
-        "description": "Makes the machine a key of its own, which it is given once when it next asks, and lists it as a worker; it joins and tests itself. Away from home it asks for the password first (problem type confirm-password). 404 once the request has been answered or has lapsed.",
+        "description": "With the code the machine shows, typed by the admin: a code that isn't the request's is refused with 422 and problem type wrong-code. Lists the machine as a worker with a key of its own; it joins and tests itself. Away from home it asks for the password first (problem type confirm-password). 404 once the request has been answered or has lapsed.",
         "operationId": "approveWorkerRequest",
         "parameters": [
           {
@@ -38680,6 +38756,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveWorkerRequestInputBody"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -38710,7 +38796,7 @@
     },
     "/api/settings/workers/requests/{id}/turn-away": {
       "post": {
-        "description": "The machine is told, and may ask again after a minute. 404 once the request has been answered or has lapsed.",
+        "description": "The machine is told, and neither it nor the address it asked from may ask again for 24 hours. 404 once the request has been answered or has lapsed.",
         "operationId": "turnAwayWorkerRequest",
         "parameters": [
           {
