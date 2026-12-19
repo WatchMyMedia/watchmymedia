@@ -95,8 +95,8 @@ func (u Setup) Screen(p Page, v View, d Details) Screen {
 				Primary: Button{ActProcessor, "Continue with the processor"}, Other: Button{ActTestAgain, "Test again"}}
 		}
 		return Screen{Step: "Step 3 of 3", Heading: "This PC is ready",
-			Body: "It converts video for " + server + " whenever the server needs a hand. You can change these in Settings.",
-			Rows: [][2]string{{"Converts with", s.ConvertsWith()}, {"Plays", limit}, {"Starts", d.Starts.Label(d.Person)}, {"Name", s.Name}},
+			Body:    "It converts video for " + server + " whenever the server needs a hand. You can change these in Settings.",
+			Rows:    [][2]string{{"Converts with", s.ConvertsWith()}, {"Plays", limit}, {"Starts", d.Starts.Label(d.Person)}, {"Name", s.Name}},
 			Primary: Button{ActDone, "Done"}, Other: Button{ActSettings, "Open Settings"}}
 	}
 	sc := Screen{Step: "Step 2 of 3", Back: true}
