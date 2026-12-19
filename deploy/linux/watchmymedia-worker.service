@@ -86,6 +86,15 @@ SystemCallErrorNumber=EPERM
 DevicePolicy=closed
 DeviceAllow=char-drm rw
 DeviceAllow=char-nvidia* rw
+# server: begin
+# In the server's package the worker runs as the server's own account,
+# which owns the server's database, keys and backups, its settings and its
+# cache. Plays from a server elsewhere must not reach them, so they are
+# hidden from it: worker.env is read before they are. A server whose
+# folders are moved elsewhere in config.yaml needs a drop-in that hides
+# those too (docs/workers.md).
+InaccessiblePaths=-/var/lib/watchmymedia -/var/cache/watchmymedia -/etc/watchmymedia
+# server: end
 
 [Install]
 WantedBy=multi-user.target

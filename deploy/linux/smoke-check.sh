@@ -384,6 +384,31 @@ if [ "$kind" = deb ]; then
 fi
 check "the firewalld service definition is there" test -f /usr/lib/firewalld/services/watchmymedia.xml
 
+# The worker in the server's package runs as the server's account, which
+# reads the server's database, settings and cache; what a server elsewhere
+# has it run must not. It joined above with the key in worker.env, which is
+# in the hidden /etc/watchmymedia: systemd reads that file first.
+step "The server's worker can't read the server's files"
+for path in "$data" "$cache" /etc/watchmymedia; do
+  check "the server's account reads $path" runuser -u watchmymedia -- ls "$path"
+done
+check "and its config" runuser -u watchmymedia -- cat "$config"
+sed -e '/^ExecStart=/d' -e '/^Restart/d' -e '/^\[Install\]/,$d' "/usr/lib/systemd/system/$worker" \
+  > /run/systemd/system/wmm-sandbox-check.service
+cat >> /run/systemd/system/wmm-sandbox-check.service <<EOF
+Type=oneshot
+ExecStart=/bin/sh -c 'for path in $data $cache /etc/watchmymedia; do if ls \$path; then echo "read \$path"; exit 1; fi; done; if cat $config; then exit 1; fi'
+EOF
+systemctl daemon-reload
+if systemctl start wmm-sandbox-check.service; then
+  pass "the worker's unit reads none of $data, $cache, /etc/watchmymedia or $config"
+else
+  journalctl -u wmm-sandbox-check --no-pager | tail -n 20
+  fail "the worker's unit read the server's files"
+fi
+rm -f /run/systemd/system/wmm-sandbox-check.service
+systemctl daemon-reload
+
 step "An update leaves a stopped service stopped"
 systemctl stop "$unit"
 reinstall_file "$current"

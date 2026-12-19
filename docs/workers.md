@@ -270,8 +270,13 @@ sudo systemctl enable --now watchmymedia-worker
 journalctl -u watchmymedia-worker
 ```
 
-It runs as the `watchmymedia` user. An update restarts it only if it was running; removing
-the package stops and disables it with the server. When the server refuses its key, the
+It runs as the `watchmymedia` user, in the same sandbox as the worker's own package, with the
+server's own files hidden from it as well: `/var/lib/watchmymedia` (the database, keys and
+backups), `/var/cache/watchmymedia` and `/etc/watchmymedia`, since it runs what another
+server sends it. If `config.yaml` moves the server's data or cache elsewhere, hide that
+folder too: `sudo systemctl edit watchmymedia-worker` and add, under `[Service]`,
+`InaccessiblePaths=-/srv/watchmymedia` with your folder's path. An update restarts it only if
+it was running; removing the package stops and disables it with the server. When the server refuses its key, the
 worker stops and is not started again, since the same key would be refused again. Fix
 `worker.env`, then `sudo systemctl restart watchmymedia-worker`.
 

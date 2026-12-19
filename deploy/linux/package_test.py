@@ -796,13 +796,20 @@ class SourceFilesTest(unittest.TestCase):
                 self.assertIn(line, settings)
             self.assertEqual(['char-drm rw', 'char-nvidia* rw'],
                              [line.split('=', 1)[1] for line in settings if line.startswith('DeviceAllow=')])
+            # In the server's package it runs as the server's account, which
+            # owns the server's database, keys, settings and cache: hidden
+            # from what a server elsewhere sends it. The worker's own
+            # account owns none of them.
+            hidden = [line for line in settings if line.startswith('InaccessiblePaths=')]
+            self.assertEqual(['InaccessiblePaths=-/var/lib/watchmymedia -/var/cache/watchmymedia -/etc/watchmymedia']
+                             if package == 'watchmymedia' else [], hidden)
             # Nothing writable beside its folder, and no second key setting.
             for setting in ('ReadWritePaths', 'PrivateDevices', 'video', 'AmbientCapabilities',
                             # A key in /var/cache could be cleared. The key file is
                             # the folder's own, so a workers key in worker.env
                             # never meets a second key setting.
                             'KEY_FILE', 'CacheDirectory', '/var/cache'):
-                self.assertNotIn(setting, '\n'.join(settings))
+                self.assertNotIn(setting, '\n'.join(line for line in settings if line not in hidden))
         # The update unit, as root, takes what installing a package allows.
         update = [line for line in (HERE / 'watchmymedia-worker-update.service').read_text().splitlines()
                   if line and not line.startswith('#')]
