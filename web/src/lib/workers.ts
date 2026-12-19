@@ -1219,7 +1219,11 @@ export function arrived(place: JoinPlace, hub: Pick<WorkersHub, 'workers' | 'req
   return request ? { request } : {}
 }
 
-const RELEASE = /^\d+\.\d+\.\d+$/
+// A release's tag, as release.yml takes them (apple/scripts/version.sh
+// checks the same): 3.3.0, or a pre-release such as 3.3.0-beta.1, whose
+// GitHub release has its own app files under its own tag. A build between
+// tags (3.3.0-12-gabc1234, 3.3.0-beta.1-3-gabc1234) has none.
+const RELEASE = /^\d+\.\d+\.\d+(-(alpha|beta|rc)\.?\d*)?$/
 
 /**
  * A version as people read it: a release is stamped `v3.3.0`, and the

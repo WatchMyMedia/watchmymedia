@@ -493,6 +493,13 @@ describe('joining by approval', () => {
     expect(appDownload('mac', 'vv3.3.0')).toEqual({ href: 'https://watchmy.media/download', release: false })
     expect(appDownload('mac', 'dev')).toEqual({ href: 'https://watchmy.media/download', release: false })
     expect(appDownload('mac', 'v3.3.0-12-gabc').release).toBe(false)
+    // A pre-release links its own files, named as release.yml attaches them.
+    expect(appDownload('mac', 'v3.3.0-beta.1')).toEqual({ href: 'https://github.com/WatchMyMedia/watchmymedia/releases/download/v3.3.0-beta.1/WatchMyMedia-3.3.0-beta.1.dmg', release: true })
+    expect(appDownload('windows', 'v3.3.0-rc.2')).toEqual({ href: 'https://github.com/WatchMyMedia/watchmymedia/releases/download/v3.3.0-rc.2/WatchMyMedia-3.3.0-rc.2-x64-setup.exe', release: true })
+    expect(appDownload('mac', 'v3.3.0-alpha').release).toBe(true)
+    // A build after a pre-release's tag has none.
+    expect(appDownload('mac', 'v3.3.0-beta.1-3-gabc1234').release).toBe(false)
+    expect(appDownload('mac', 'v3.3.0-preview.1').release).toBe(false)
     expect(versionWords(VERSION)).toBe('3.3.0')
     expect(versionWords('v3.3.0-12-gabc')).toBe('3.3.0-12-gabc')
     expect(versionWords('dev')).toBe('dev')
