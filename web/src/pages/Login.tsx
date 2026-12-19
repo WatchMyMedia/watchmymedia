@@ -8,7 +8,7 @@ import { Icon } from '../components/Icon'
 import { usePasskeySupport } from '../components/passkeys'
 import { SignInCheck } from '../components/SignInCheck'
 import { usePasskeySignIn } from '../components/usePasskeySignIn'
-import { appLinkCode, approvedForAppHere, forgetSignedInForApp, linkSearch, noteSignedInForApp } from '../lib/appLink'
+import { answeredForAppHere, appLinkCode, forgetSignedInForApp, linkSearch, noteSignedInForApp } from '../lib/appLink'
 import { gaveToken, tokenToSend, type CheckToken } from '../lib/checkToken'
 import { approveSearch } from '../lib/joinCode'
 import { parseSettingsPath } from '../lib/settingsRoutes'
@@ -55,10 +55,10 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
   const serverName = server.data?.name
 
   // Approved for an app, which ended the sign-in made for it: say so, with nothing to sign in to.
-  const approvedHere = approving ? approvedForAppHere() : null
-  if (approvedHere) {
+  const answeredHere = approving ? answeredForAppHere() : null
+  if (answeredHere) {
     return (
-      <Card serverName={serverName} title={approvedHere.title} sub={approvedHere.lede}>
+      <Card serverName={serverName} title={answeredHere.title} sub={answeredHere.lede}>
         <p className="text-[13px] text-neutral-400">This browser is signed out again: you signed in only to approve it.</p>
       </Card>
     )

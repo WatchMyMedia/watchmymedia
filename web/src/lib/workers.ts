@@ -870,6 +870,16 @@ export function approvedWords(r: Named, fromApp = false): { title: string; lede:
   }
 }
 
+/**
+ * The approval page left with Not now, for an app that opened it: the
+ * request stays, so it can still be approved on Transcoding. Without the
+ * request (gone, or unreadable), only that nothing was approved.
+ */
+export function notApprovedWords(r?: Pick<JoinRequest, 'name'>): { title: string; lede: string } {
+  if (!r) return { title: 'Nothing was approved', lede: 'You can close this tab.' }
+  return { title: `${r.name} wasn’t approved`, lede: 'Its request stays on the Transcoding page for 10 minutes from when it asked, and can be approved there. You can close this tab.' }
+}
+
 /** Once turned away. */
 export function turnedAwayWords(r: Pick<JoinRequest, 'name'>): { title: string; lede: string } {
   return { title: `${r.name} was turned away`, lede: 'It can’t ask again for a day. Nothing was made for it.' }

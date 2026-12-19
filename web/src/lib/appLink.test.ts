@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
-  appLinkCode, approvedForAppHere, forgetSignedInForApp, linkSearch, noteApprovedForApp, noteSignedInForApp, signedInForApp, signsOutAfterApproval,
+  answeredForAppHere, appLinkCode, forgetSignedInForApp, linkSearch, noteAnsweredForApp, noteSignedInForApp, signedInForApp, signsOutAfterApproval,
 } from './appLink'
 import { approveSearch } from './joinCode'
 
@@ -65,8 +65,8 @@ describe('the approval page the Mac and Windows apps open', () => {
   })
 
   it('keeps what it approved for the sign-in card to say once signed out', () => {
-    expect(approvedForAppHere()).toBeNull()
-    noteApprovedForApp({ title: 'Robin’s Mac mini is approved', lede: 'You can close this tab.' })
-    expect(approvedForAppHere()?.title).toBe('Robin’s Mac mini is approved')
+    expect(answeredForAppHere()).toBeNull()
+    noteAnsweredForApp({ title: 'Robin’s Mac mini is approved', lede: 'You can close this tab.' })
+    expect(answeredForAppHere()?.title).toBe('Robin’s Mac mini is approved')
   })
 })

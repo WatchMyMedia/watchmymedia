@@ -63,19 +63,21 @@ export function forgetSignedInForApp() {
 }
 
 // The approval page the Mac and Windows apps open for the machine they run
-// on (/settings/transcoding/approve?code=…&from=app) works the same way. A
-// sign-in made there only to approve the machine ends once it is approved,
-// since nothing claims anything with it afterwards; the sign-in card then
-// shows what was approved, which this keeps, in memory only.
+// on (/settings/transcoding/approve?code=…&from=app) works the same way, by
+// the same rule. A sign-in made there only for the machine ends when the
+// page hands back to the app, approved or not, since nothing claims
+// anything with it afterwards; only that session ends, so a browser that
+// arrived signed in stays signed in. The sign-in card then shows how it was
+// answered, which this keeps, in memory only.
 
-let approvedForApp: { title: string; lede: string } | null = null
+let answeredForApp: { title: string; lede: string } | null = null
 
-/** What this page approved for an app before ending the sign-in it made for it. */
-export function noteApprovedForApp(words: { title: string; lede: string }) {
-  approvedForApp = words
+/** How this page answered for an app before ending the sign-in it made for it. */
+export function noteAnsweredForApp(words: { title: string; lede: string }) {
+  answeredForApp = words
 }
 
-/** What this page approved for an app and then signed out from, if it did. */
-export function approvedForAppHere(): { title: string; lede: string } | null {
-  return approvedForApp
+/** How this page answered for an app and then signed out, if it did. */
+export function answeredForAppHere(): { title: string; lede: string } | null {
+  return answeredForApp
 }

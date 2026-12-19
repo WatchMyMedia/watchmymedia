@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { workersHubLookingQuery, WORKERS_LOOK_EVERY_MS } from '../api/workers'
 import { activityCapacity, kindsLine, nowSentence } from './activityWords'
 import {
-  addStep, appDownload, approvedWords, approveStepWords, approveWords, arrived, askedAgo, askedAtWords, askingFrom, askingTitle, capacity, checkDraft, chooseStart,
+  addStep, appDownload, approvedWords, notApprovedWords, approveStepWords, approveWords, arrived, askedAgo, askedAtWords, askingFrom, askingTitle, capacity, checkDraft, chooseStart,
   codeFieldWords, dockerGpuOf, dockerLine, draftChanged, duplicateWords, joinsWithKey, encoderNameWords, fileRequest, freeKeyName, gpuFault, hubStatus, installWords, joinCode, joinedWords, joinPrintout, joinReadyWords,
   joinStep, keyLine, limitChoices, limitLine, machineActivityLine, machineKind, makeKeyRefusal, noWorkersYet, placeOf, readyWords, removeMachineWords, requestGoneWords,
   nameLike, nameLikeWords, notSeenSince, renameRefusal, requestRefusalWords, revokeWords, sameResults, seenIn, settingsNote, startDraft, stepsFor, systemWords, turnedAwayWords, typedCode, waitedWords, wrongCodeWords, waitingFor, waitingReasons, workerChecks,
@@ -381,6 +381,14 @@ describe('joining by approval', () => {
     expect(approvedWords(request()).title).toBe('nas-box is approved')
     expect(approvedWords(request()).lede).toContain('Its page says how the test went.')
     expect(turnedAwayWords(request()).lede).toBe('It can’t ask again for a day. Nothing was made for it.')
+  })
+
+  it('says, once Not now hands back to the app, that the request can still be approved on Transcoding', () => {
+    expect(notApprovedWords(macRequest({ name: 'Robin’s Mac mini' }))).toEqual({
+      title: 'Robin’s Mac mini wasn’t approved',
+      lede: 'Its request stays on the Transcoding page for 10 minutes from when it asked, and can be approved there. You can close this tab.',
+    })
+    expect(notApprovedWords()).toEqual({ title: 'Nothing was approved', lede: 'You can close this tab.' })
   })
 
   it('says why a request can’t be answered', () => {

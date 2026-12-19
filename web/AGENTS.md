@@ -342,8 +342,9 @@ the user asks in this conversation; see Authority in the root file.
   nothing is typed there, Turn away is on Transcoding only, and approving
   or Not now hands back to the app (`APP_RETURN`). A signed-out person
   reaches it through the sign-in in place, and a sign-in made there for it
-  ends once the machine is approved (`src/lib/appLink.ts`), the sign-in
-  card then saying what was approved. Read the code from `searchStr`
+  ends when the page hands back to the app, approved or not
+  (`src/lib/appLink.ts`); only that session ends, so a browser that arrived
+  signed in stays so, and the sign-in card then says how it was answered. Read the code from `searchStr`
   (`approveSearch` in `src/lib/joinCode.ts`), since the router's parsing
   turns a code like `2E99` into a number. A cluster and Docker Compose
   still join with a key in their file (Kubernetes and Docker Compose in Add

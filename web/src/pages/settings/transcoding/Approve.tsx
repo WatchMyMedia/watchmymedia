@@ -8,9 +8,9 @@ import { useAuth } from '../../../authContext'
 import { FlowFrame, type FooterAction } from '../../../components/settings/Flow'
 import { Button, Card, HrefLink, LoadingRows, Message } from '../../../components/settings/Frame'
 import { errorText, useGo } from '../../../components/settings/hooks'
-import { forgetSignedInForApp, noteApprovedForApp, signedInForApp, signsOutAfterApproval } from '../../../lib/appLink'
+import { forgetSignedInForApp, noteAnsweredForApp, signedInForApp, signsOutAfterApproval } from '../../../lib/appLink'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
-import { APP_RETURN, approvedWords, approveSearch, approveWords, askedAtWords, requestGoneWords } from '../../../lib/workers'
+import { APP_RETURN, approvedWords, approveSearch, approveWords, askedAtWords, notApprovedWords, requestGoneWords } from '../../../lib/workers'
 import { useAnswerRequest } from './useAnswerRequest'
 import { AskingMachine, NameLikeNote } from './Workers'
 
@@ -36,9 +36,31 @@ function toApp(to: keyof typeof APP_RETURN) {
   window.location.assign(APP_RETURN[to])
 }
 
+type Answer = { title: string; lede: string }
+
+/**
+ * Handing back to the app. A sign-in this page made for the app's link
+ * (lib/appLink.ts) ends first, approved or not: only that session, so a
+ * browser that arrived signed in stays signed in. The sign-in card then
+ * says how it was answered, in case the browser is still showing.
+ */
+function useBackToApp(fromApp: boolean, code: string | null) {
+  const auth = useAuth()
+  const [leaving, setLeaving] = useState(false)
+  const endsSignIn = () => !!code && signsOutAfterApproval({ fromApp, code, signedInFor: signedInForApp() })
+  const back = (to: keyof typeof APP_RETURN, words: Answer) => {
+    if (!endsSignIn()) return toApp(to)
+    setLeaving(true)
+    noteAnsweredForApp(words)
+    forgetSignedInForApp()
+    void auth.logout().catch(() => undefined).finally(() => toApp(to))
+  }
+  return { endsSignIn, back, leaving }
+}
+
 /** Leaving without an answer: the app's sheet closes and the request stays, or back to Transcoding. */
-function notNow(fromApp: boolean): FooterAction {
-  return fromApp ? { label: 'Not now', onClick: () => toApp('closed') } : { label: 'Not now', href: hubHref }
+function notNow(fromApp: boolean, back: ReturnType<typeof useBackToApp>['back'], words: Answer): FooterAction {
+  return fromApp ? { label: 'Not now', onClick: () => back('closed', words) } : { label: 'Not now', href: hubHref }
 }
 
 /**
@@ -58,17 +80,18 @@ export function ApproveWorkerPage() {
   const { code, fromApp } = approveSearch(searchStr)
   const [approved, setApproved] = useState<{ request: JoinRequest; worker: Worker } | null>(null)
   if (approved) return <ApprovedPage request={approved.request} worker={approved.worker} fromApp={fromApp} />
-  if (!code || !auth.user?.isAdmin || !auth.adminAllowed) return <Gone code={null} fromApp={fromApp} />
+  if (!code || !auth.user?.isAdmin || !auth.adminAllowed) return <Gone code={null} appCode={code} fromApp={fromApp} />
   return <Asking code={code} fromApp={fromApp} onApproved={(request, worker) => setApproved({ request, worker })} />
 }
 
-/** No code, or no machine asking with it; and the frame's own words for anyone else. */
-function Gone({ code, fromApp }: { code: string | null; fromApp: boolean }) {
+/** No code, or no machine asking with it; and the frame's own words for anyone else. `appCode` is the address's, for ending a sign-in made for it. */
+function Gone({ code, appCode, fromApp }: { code: string | null; appCode: string | null; fromApp: boolean }) {
   const forMembers = useForMembers()
   const gone = requestGoneWords(code)
+  const { back } = useBackToApp(fromApp, appCode)
   return (
     <FlowFrame {...frame} forMembers={forMembers} title={gone.title} lede={gone.body}
-      back={fromApp ? { label: 'Close', onClick: () => toApp('closed') } : undefined}
+      back={fromApp ? { label: 'Close', onClick: () => back('closed', notApprovedWords()) } : undefined}
       next={{ label: 'Open Transcoding', href: hubHref }} />
   )
 }
@@ -81,11 +104,12 @@ function Asking({ code, fromApp, onApproved }: Props) {
   const query = useQuery(joinRequestQuery(code))
   const server = useQuery(serverQuery)
   const hub = useQuery(workersHubQuery)
+  const { back } = useBackToApp(fromApp, code)
   const r = query.data
-  if (query.isError && query.error instanceof ApiError && query.error.status === 404) return <Gone code={code} fromApp={fromApp} />
+  if (query.isError && query.error instanceof ApiError && query.error.status === 404) return <Gone code={code} appCode={code} fromApp={fromApp} />
   if (query.isError) {
     return (
-      <FlowFrame {...frame} forMembers={forMembers} title="Approve a worker" back={notNow(fromApp)}>
+      <FlowFrame {...frame} forMembers={forMembers} title="Approve a worker" back={notNow(fromApp, back, notApprovedWords())}>
         <Message tone="err" title="Couldn’t read the machine’s request" actions={<Button small onClick={() => void query.refetch()}>Try again</Button>}>
           {errorText(query.error, 'Nothing was approved. Check your connection, then try again.')}
         </Message>
@@ -103,20 +127,14 @@ function Question({ request: r, code, fromApp, workers, serverName, admin, onApp
   serverName?: string
   admin?: string
 }) {
-  const auth = useAuth()
   const forMembers = useForMembers()
   const words = approveWords(r, serverName, admin)
-  const [leaving, setLeaving] = useState(false)
+  const app = useBackToApp(fromApp, code)
+  const leaving = app.leaving
   const answer = useAnswerRequest(r, {
-    approved: (w) => {
-      if (!signsOutAfterApproval({ fromApp, code, signedInFor: signedInForApp() })) return onApproved(r, w)
-      // Signed in here only for this: end it, and let the sign-in card say what was approved.
-      setLeaving(true)
-      // The server may number the name, so it is the worker's.
-      noteApprovedForApp(approvedWords({ ...r, name: w.name }, true))
-      forgetSignedInForApp()
-      void auth.logout().catch(() => undefined).finally(() => toApp('approved'))
-    },
+    // Signed in here only for this: the sign-in ends, and its card says what was approved.
+    // The server may number the name, so it is the worker's.
+    approved: (w) => (app.endsSignIn() ? app.back('approved', approvedWords({ ...r, name: w.name }, true)) : onApproved(r, w)),
   })
   return (
     <FlowFrame
@@ -124,7 +142,7 @@ function Question({ request: r, code, fromApp, workers, serverName, admin, onApp
       forMembers={forMembers}
       title={words.title}
       lede={words.lede}
-      back={notNow(fromApp)}
+      back={notNow(fromApp, app.back, notApprovedWords(r))}
       next={{ label: 'Approve', guarded: true, busy: answer.approve.isPending || leaving, busyLabel: 'Approving…', disabled: answer.busy || leaving, onClick: () => answer.approveWith(code) }}
     >
       <div className="max-w-2xl space-y-3">
