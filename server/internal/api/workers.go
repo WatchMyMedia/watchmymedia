@@ -44,6 +44,7 @@ type WorkersHub struct {
 	Image               string          `json:"image" doc:"The container image a worker runs: this server's version's."`
 	Addresses           []string        `json:"addresses" nullable:"false" doc:"This server's own addresses on the local network, suggested as the one workers reach it at."`
 	Requests            []WorkerRequest `json:"requests" required:"false" nullable:"false" doc:"Machines asking to join as workers now, oldest first; getWorkerRequests gives the same. Absent from servers before joining by approval."`
+	TurnedAway          []WorkerHold    `json:"turnedAway" required:"false" nullable:"false" doc:"Machines turned away and held back now, from asking again until their time: liftWorkerHold lets one ask again at once. From memory. Absent from servers before holds could be lifted."`
 	Commands            *WorkerCommands `json:"commands,omitempty" required:"false" doc:"What starts a worker on Linux and in Docker, which then asks to join this server: no key in either."`
 }
 
@@ -76,6 +77,15 @@ type WorkerSystem struct {
 	Arch  string `json:"arch" doc:"amd64 or arm64."`
 	Model string `json:"model,omitempty" required:"false" doc:"The machine's model where it says, such as Mac16,10."`
 	GPU   string `json:"gpu,omitempty" required:"false" doc:"What it converts on, such as Apple M4 or NVIDIA; absent for its processor."`
+}
+
+// WorkerHold is a machine turned away, held back from asking again.
+type WorkerHold struct {
+	ID      string       `json:"id" doc:"The ID of the request it was turned away on, which liftWorkerHold takes."`
+	Name    string       `json:"name" doc:"The name it asked with."`
+	Machine WorkerSystem `json:"machine" doc:"What it is, as it said when it asked, in the shape of a request's system."`
+	Address string       `json:"address" doc:"The address it asked from. That address (its /64, for IPv6) and the machine are held back."`
+	Until   time.Time    `json:"until" doc:"When it may ask again by itself."`
 }
 
 // WorkerRequest is a machine asking to join as a worker, until an admin
@@ -368,6 +378,25 @@ func registerWorkers(h huma.API, deps Deps) {
 		return nil, workerRequestError(pool.TurnAway(in.ID))
 	})
 
+	huma.Register(h, func() huma.Operation {
+		o := op("liftWorkerHold", http.MethodDelete, "/settings/workers/holds/{id}", "Let a machine turned away ask again",
+			"Undoes Turn away: the machine and its address may ask to join again at once, and one still waiting to be told is told it may. No password, as turning away asks none. 404 once the hold was lifted or has passed.")
+		o.DefaultStatus = http.StatusNoContent
+		return o
+	}(), func(ctx context.Context, in *WorkerRequestIDInput) (*struct{}, error) {
+		pool, err := workersOf(deps)
+		if err != nil {
+			return nil, err
+		}
+		if err := pool.Lift(in.ID); err != nil {
+			if errors.Is(err, workers.ErrNoSuchHold) {
+				return nil, huma.Error404NotFound(err.Error())
+			}
+			return nil, err
+		}
+		return nil, nil
+	})
+
 	huma.Register(h, op("getWorker", http.MethodGet, "/settings/workers/{name}", "A transcoding worker",
 		"With what it is converting now and how it reads each library folder."),
 		func(ctx context.Context, in *WorkerNameInput) (*WorkerDetailOutput, error) {
@@ -613,6 +642,14 @@ func requestView(r workers.RequestInfo) WorkerRequest {
 		AskedAt: r.AskedAt, ExpiresAt: r.ExpiresAt}
 }
 
+func holdViews(list []workers.HoldInfo) []WorkerHold {
+	out := make([]WorkerHold, len(list))
+	for i, h := range list {
+		out[i] = WorkerHold{ID: h.ID, Name: h.Name, Machine: systemView(h.System), Address: h.Address, Until: h.Until}
+	}
+	return out
+}
+
 func requestViews(list []workers.RequestInfo) []WorkerRequest {
 	out := make([]WorkerRequest, len(list))
 	for i, r := range list {
@@ -657,7 +694,7 @@ func workerDetail(ctx context.Context, deps Deps, pool *workers.Server, name str
 // workersHub is the Transcoding page's reply. With no worker joined and no
 // key ever, it reads nothing but memory.
 func workersHub(ctx context.Context, deps Deps) (WorkersHub, error) {
-	hub := WorkersHub{Workers: []Worker{}, Keys: []WorkerKey{}, Placement: string(workers.WorkersFirst), Version: deps.Version,
+	hub := WorkersHub{Workers: []Worker{}, Keys: []WorkerKey{}, Requests: []WorkerRequest{}, TurnedAway: []WorkerHold{}, Placement: string(workers.WorkersFirst), Version: deps.Version,
 		Image: startup.Image + ":" + strings.TrimPrefix(deps.Version, "v"), Addresses: workerAddresses(requestFrom(ctx), deps)}
 	hub.Server.Converts = true
 	to := startup.Target{}
@@ -684,6 +721,7 @@ func workersHub(ctx context.Context, deps Deps) (WorkersHub, error) {
 		return hub, nil
 	}
 	hub.Requests = requestViews(pool.Requests())
+	hub.TurnedAway = holdViews(pool.Holds())
 	hub.Placement, hub.PlacementFromConfig, hub.HasKey = string(pool.Placement()), pool.PlacementConfigured(), pool.HasKey()
 	hub.Server.Converts = !hub.HasKey || pool.Placement() != workers.WorkersOnly
 	if !pool.Ever() {

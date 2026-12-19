@@ -150,6 +150,7 @@ func TestWorkersRoutesRefuseMembers(t *testing.T) {
 		{"POST", "/settings/workers/requests/abc/approve", `{"code":"K7PX"}`},
 		{"POST", "/settings/workers/requests/abc/turn-away", ""},
 		{"POST", "/settings/workers/requests/abc/grant", `{"code":"K7PX"}`},
+		{"DELETE", "/settings/workers/holds/abc", ""},
 	} {
 		r := doJSON(t, member, c.method, srv.URL+"/api"+c.path, c.body, nil)
 		if _, detail := problemOf(r); r.StatusCode != http.StatusForbidden || detail != "admin only" {
@@ -664,6 +665,28 @@ func TestWorkerRequests(t *testing.T) {
 	}
 	if r := doJSON(t, srv.client, "POST", turnAway, "", nil); r.StatusCode != http.StatusNotFound {
 		t.Errorf("turned away twice: %d", r.StatusCode)
+	}
+	// Listed, and lifted with no password away from home, as turning away
+	// asks none: the machine may ask again at once.
+	doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers", "", &hub)
+	if len(hub.TurnedAway) != 1 || hub.TurnedAway[0].ID != otherID || hub.TurnedAway[0].Name != "garage" || hub.TurnedAway[0].Machine.Arch != "amd64" ||
+		hub.TurnedAway[0].Address == "" || time.Until(hub.TurnedAway[0].Until) < 23*time.Hour {
+		t.Errorf("held: %+v", hub.TurnedAway)
+	}
+	lift := srv.URL + "/api/settings/workers/holds/" + otherID
+	if r := doJSON(t, srv.client, "DELETE", lift, "", nil, remoteHTTPS...); r.StatusCode != http.StatusNoContent {
+		t.Errorf("lifting away: %d %s", r.StatusCode, r.Body)
+	}
+	if r := doJSON(t, srv.client, "DELETE", lift, "", nil); r.StatusCode != http.StatusNotFound {
+		t.Errorf("lifted twice: %d", r.StatusCode)
+	}
+	doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers", "", &hub)
+	if len(hub.TurnedAway) != 0 {
+		t.Errorf("held once lifted: %+v", hub.TurnedAway)
+	}
+	againID, _, _ := askToJoin(t, srv, "garage")
+	if r := doJSON(t, srv.client, "POST", srv.URL+"/api/settings/workers/requests/"+againID+"/turn-away", "", nil); r.StatusCode != http.StatusNoContent {
+		t.Errorf("turning away once more: %d %s", r.StatusCode, r.Body)
 	}
 	doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers", "", &hub)
 	if !hub.HasKey || len(hub.Keys) != 0 || len(hub.Workers) != 1 || !hub.Workers[0].OwnKey || len(hub.Requests) != 0 {

@@ -252,12 +252,14 @@ type redeemRequest struct {
 	Signature string `json:"signature"`
 }
 
-// asks are the machines asking to join, and the addresses of those turned
-// away, which may not ask again until askAgainAfter has passed.
+// asks are the machines asking to join, and the holds on those turned
+// away, which may not ask again until askAgainAfter has passed or an admin
+// lifts the hold.
 type asks struct {
-	mu      sync.Mutex
-	byID    map[string]*pending
-	cooling map[string]time.Time
+	mu   sync.Mutex
+	byID map[string]*pending
+	// cooling is each hold by what it holds back (coolingKeys).
+	cooling map[string]*hold
 	seq     uint64
 	// names serialises approving and renaming, which choose names.
 	names sync.Mutex
@@ -266,6 +268,75 @@ type asks struct {
 // maxMachineID is the longest machine ID kept: the program makes 32 hex
 // digits.
 const maxMachineID = 64
+
+// hold is a machine turned away: its address and its machine ID may not
+// ask again until until, unless an admin lifts it first (Lift).
+type hold struct {
+	HoldInfo
+	keys []string
+}
+
+// HoldInfo is a machine turned away, as an admin sees it.
+type HoldInfo struct {
+	// ID is the ID of the request it was turned away on.
+	ID      string
+	Name    string
+	System  System
+	Address string
+	Until   time.Time
+}
+
+// ErrNoSuchHold is a hold that was lifted or has passed.
+var ErrNoSuchHold = errors.New("no machine is held back by that: it was lifted, or a day passed")
+
+// Holds are the machines turned away and held back now, those held
+// longest first. From memory.
+func (s *Server) Holds() []HoldInfo {
+	s.asks.mu.Lock()
+	defer s.asks.mu.Unlock()
+	return s.asks.holdsLocked(s.now())
+}
+
+func (a *asks) holdsLocked(now time.Time) []HoldInfo {
+	out := []HoldInfo{}
+	for key, h := range a.cooling {
+		if key == h.keys[0] && h.Until.After(now) {
+			out = append(out, h.HoldInfo)
+		}
+	}
+	slices.SortFunc(out, func(x, y HoldInfo) int { return cmp.Or(x.Until.Compare(y.Until), strings.Compare(x.ID, y.ID)) })
+	return out
+}
+
+// Lift lets the machine turned away with hold id ask again at once.
+func (s *Server) Lift(id string) error {
+	s.asks.mu.Lock()
+	var found *hold
+	for _, h := range s.asks.cooling {
+		if h.ID == id && h.Until.After(s.now()) {
+			found = h
+		}
+	}
+	if found != nil {
+		s.asks.dropLocked(found)
+	}
+	s.asks.mu.Unlock()
+	if found == nil {
+		return ErrNoSuchHold
+	}
+	s.log.Info("worker hold lifted", "worker", found.Name, "from", found.Address)
+	s.changed()
+	return nil
+}
+
+// dropLocked forgets h by every key it holds back. Under a.mu.
+func (a *asks) dropLocked(h *hold) {
+	for _, key := range h.keys {
+		if a.cooling[key] == h {
+			delete(a.cooling, key)
+		}
+	}
+}
 
 // coolingKeys are what a request is held back by once its machine is
 // turned away: its address, and its machine's ID when it gave one.
@@ -421,14 +492,14 @@ func (a *asks) add(p *pending, now time.Time, lapse func()) (askRefusal, int) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, key := range p.coolingKeys() {
-		until, ok := a.cooling[key]
-		if !ok {
+		h := a.cooling[key]
+		if h == nil {
 			continue
 		}
-		if wait := until.Sub(now); wait > 0 {
+		if wait := h.Until.Sub(now); wait > 0 {
 			return askRefusal{Error: refusedTurnedAway, RetryAfter: seconds(wait), Message: "an admin turned this machine away: it may ask again tomorrow"}, http.StatusTooManyRequests
 		}
-		delete(a.cooling, key)
+		a.dropLocked(h)
 	}
 	waiting := a.waitingLocked()
 	for _, old := range waiting {
@@ -541,7 +612,13 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request) {
 			reply = &askAnswer{State: answerApproved, Name: p.name}
 			s.asks.forgetLocked(p)
 		case askTurnedAway:
-			reply = &askAnswer{State: answerTurnedAway, RetryAfter: seconds(s.asks.cooling[p.coolingKeys()[0]].Sub(s.now()))}
+			// A hold lifted before the machine heard lets it ask again
+			// at once.
+			var wait time.Duration
+			if h := s.asks.cooling[p.coolingKeys()[0]]; h != nil {
+				wait = h.Until.Sub(s.now())
+			}
+			reply = &askAnswer{State: answerTurnedAway, RetryAfter: seconds(wait)}
 			s.asks.forgetLocked(p)
 		}
 		s.asks.mu.Unlock()
@@ -858,18 +935,24 @@ func (s *Server) TurnAway(id string) error {
 	}
 	s.asks.mu.Lock()
 	if s.asks.cooling == nil {
-		s.asks.cooling = map[string]time.Time{}
+		s.asks.cooling = map[string]*hold{}
 	}
 	now := s.now()
 	if len(s.asks.cooling) >= maxCooling-1 {
-		for key, until := range s.asks.cooling {
-			if !until.After(now) || len(s.asks.cooling) >= maxCooling-1 {
-				delete(s.asks.cooling, key)
+		for _, h := range s.asks.cooling {
+			if !h.Until.After(now) || len(s.asks.cooling) >= maxCooling-1 {
+				s.asks.dropLocked(h)
 			}
 		}
 	}
-	for _, key := range p.coolingKeys() {
-		s.asks.cooling[key] = now.Add(askAgainAfter)
+	h := &hold{HoldInfo: HoldInfo{ID: p.ID, Name: p.Name, System: p.System, Address: p.Address, Until: now.Add(askAgainAfter)}, keys: p.coolingKeys()}
+	for _, key := range h.keys {
+		if old := s.asks.cooling[key]; old != nil {
+			// The machine turned away again: the new hold replaces the
+			// old one whole.
+			s.asks.dropLocked(old)
+		}
+		s.asks.cooling[key] = h
 	}
 	p.state = askTurnedAway
 	close(p.answered)

@@ -340,6 +340,80 @@ func TestAskRefusals(t *testing.T) {
 	}
 }
 
+// Machines turned away are listed with what they said, held longest
+// first, and an admin lifts a hold: the machine and its address may ask
+// again at once, and one not yet told is told it may. A hold that has
+// passed is neither listed nor lifted.
+func TestHolds(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	var clock sync.Mutex
+	at := time.Now()
+	p.srv.now = func() time.Time {
+		clock.Lock()
+		defer clock.Unlock()
+		return at
+	}
+	later := func(d time.Duration) {
+		clock.Lock()
+		at = at.Add(d)
+		clock.Unlock()
+	}
+	if h := p.srv.Holds(); h == nil || len(h) != 0 {
+		t.Fatalf("no holds: %#v", h)
+	}
+	if err := p.srv.Lift("none"); !errors.Is(err, ErrNoSuchHold) {
+		t.Errorf("lifting none: %v", err)
+	}
+	_, first, _ := p.ask(t, mac)
+	if err := p.srv.TurnAway(first.ID); err != nil {
+		t.Fatal(err)
+	}
+	later(time.Minute)
+	_, den := withNewKey(mac)
+	den.Name, den.MachineID, den.System = "Den PC", "9e107d9d372bb6826bd81d3542a419d6", System{OS: "windows", Arch: "amd64", GPU: "NVIDIA"}
+	_, second, _ := p.askFrom(t, den, "192.168.77.20")
+	if err := p.srv.TurnAway(second.ID); err != nil {
+		t.Fatal(err)
+	}
+	holds := p.srv.Holds()
+	if len(holds) != 2 || holds[0] != (HoldInfo{ID: first.ID, Name: "Robin's Mac mini", System: mac.System, Address: "127.0.0.1", Until: at.Add(askAgainAfter - time.Minute)}) ||
+		holds[1].ID != second.ID || holds[1].Name != "Den PC" || holds[1].System.GPU != "NVIDIA" || holds[1].Address != "192.168.77.20" || !holds[1].Until.Equal(at.Add(askAgainAfter)) {
+		t.Fatalf("holds: %+v", holds)
+	}
+
+	// Lifted before it heard: told it may ask again at once, and it may,
+	// from its address or another.
+	if err := p.srv.Lift(first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if status, a := p.answerTo(t, first.ID, first.Secret); status != http.StatusOK || a.State != answerTurnedAway || a.RetryAfter > 1 {
+		t.Errorf("told once lifted: %d %+v", status, a)
+	}
+	if err := p.srv.Lift(first.ID); !errors.Is(err, ErrNoSuchHold) {
+		t.Errorf("lifted twice: %v", err)
+	}
+	if h := p.srv.Holds(); len(h) != 1 || h[0].ID != second.ID {
+		t.Errorf("holds once one is lifted: %+v", h)
+	}
+	if status, _, why := p.ask(t, mac); status != http.StatusOK {
+		t.Errorf("asking again once lifted: %d %+v", status, why)
+	}
+	// The other is still held, by machine and by address.
+	if status, _, why := p.askFrom(t, den, "192.168.77.21"); status != http.StatusTooManyRequests || why.Error != refusedTurnedAway {
+		t.Errorf("the machine still held: %d %+v", status, why)
+	}
+
+	// A hold that has passed is gone.
+	later(askAgainAfter)
+	if h := p.srv.Holds(); len(h) != 0 {
+		t.Errorf("holds a day on: %+v", h)
+	}
+	if err := p.srv.Lift(second.ID); !errors.Is(err, ErrNoSuchHold) {
+		t.Errorf("lifting a hold that passed: %v", err)
+	}
+}
+
 // A request no one answers lapses after ten minutes: its held answer says
 // so, it leaves the list, and admins' pages are told.
 func TestAskExpires(t *testing.T) {

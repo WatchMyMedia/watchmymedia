@@ -23135,6 +23135,40 @@
         ],
         "type": "object"
       },
+      "WorkerHold": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The address it asked from. That address (its /64, for IPv6) and the machine are held back.",
+            "type": "string"
+          },
+          "id": {
+            "description": "The ID of the request it was turned away on, which liftWorkerHold takes.",
+            "type": "string"
+          },
+          "machine": {
+            "$ref": "#/components/schemas/WorkerSystem",
+            "description": "What it is, as it said when it asked, in the shape of a request's system."
+          },
+          "name": {
+            "description": "The name it asked with.",
+            "type": "string"
+          },
+          "until": {
+            "description": "When it may ask again by itself.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "machine",
+          "address",
+          "until"
+        ],
+        "type": "object"
+      },
       "WorkerKey": {
         "additionalProperties": false,
         "properties": {
@@ -23441,6 +23475,13 @@
           },
           "server": {
             "$ref": "#/components/schemas/ServerMachine"
+          },
+          "turnedAway": {
+            "description": "Machines turned away and held back now, from asking again until their time: liftWorkerHold lets one ask again at once. From memory. Absent from servers before holds could be lifted.",
+            "items": {
+              "$ref": "#/components/schemas/WorkerHold"
+            },
+            "type": "array"
           },
           "version": {
             "description": "This server's version. A worker of another version is listed and takes no plays.",
@@ -38695,6 +38736,42 @@
           }
         },
         "summary": "Where video is converted (admin)",
+        "tags": [
+          "workers"
+        ]
+      }
+    },
+    "/api/settings/workers/holds/{id}": {
+      "delete": {
+        "description": "Undoes Turn away: the machine and its address may ask to join again at once, and one still waiting to be told is told it may. No password, as turning away asks none. 404 once the hold was lifted or has passed.",
+        "operationId": "liftWorkerHold",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Let a machine turned away ask again (admin)",
         "tags": [
           "workers"
         ]

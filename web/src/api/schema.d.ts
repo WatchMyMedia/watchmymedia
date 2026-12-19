@@ -4796,6 +4796,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/workers/holds/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Let a machine turned away ask again (admin)
+         * @description Undoes Turn away: the machine and its address may ask to join again at once, and one still waiting to be told is told it may. No password, as turning away asks none. 404 once the hold was lifted or has passed.
+         */
+        delete: operations["liftWorkerHold"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/workers/requests": {
         parameters: {
             query?: never;
@@ -15244,6 +15264,21 @@ export interface components {
             /** @description Why it reads them through this server, such as it has no such file. */
             why?: string;
         };
+        WorkerHold: {
+            /** @description The address it asked from. That address (its /64, for IPv6) and the machine are held back. */
+            address: string;
+            /** @description The ID of the request it was turned away on, which liftWorkerHold takes. */
+            id: string;
+            /** @description What it is, as it said when it asked, in the shape of a request's system. */
+            machine: components["schemas"]["WorkerSystem"];
+            /** @description The name it asked with. */
+            name: string;
+            /**
+             * Format: date-time
+             * @description When it may ask again by itself.
+             */
+            until: string;
+        };
         WorkerKey: {
             /** @description Set in the server's configuration (WATCHMYMEDIA_WORKERS_KEY): only the configuration changes it. */
             configured: boolean;
@@ -15374,6 +15409,8 @@ export interface components {
             /** @description Machines asking to join as workers now, oldest first; getWorkerRequests gives the same. Absent from servers before joining by approval. */
             requests?: components["schemas"]["WorkerRequest"][];
             server: components["schemas"]["ServerMachine"];
+            /** @description Machines turned away and held back now, from asking again until their time: liftWorkerHold lets one ask again at once. From memory. Absent from servers before holds could be lifted. */
+            turnedAway?: components["schemas"]["WorkerHold"][];
             /** @description This server's version. A worker of another version is listed and takes no plays. */
             version: string;
             /** @description Workers joined now, and those seen in the last week, by name. */
@@ -25657,6 +25694,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["WorkersHub"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    liftWorkerHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

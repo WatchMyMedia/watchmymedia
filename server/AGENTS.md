@@ -734,9 +734,12 @@ tries, and only its SHA-256 is kept; every refusal to redeem is one
 answer (`TestGrants`, `TestRedeemOnTheMachine`). Who approved and when
 is kept with the worker (`approvedBy`, `approvedAt`). The admin's routes
 are `getWorkerRequests`, `getWorkerRequestByCode`, `approveWorkerRequest`
-and `grantWorkerRequest` (password away from home) and
-`turnAwayWorkerRequest`; a change to the requests or the list publishes
-`workers.changed` to admins. Settings change on either side: `POST
+and `grantWorkerRequest` (password away from home),
+`turnAwayWorkerRequest` and `liftWorkerHold`, which undoes it: the hub
+lists each hold (`turnedAway`, kept in memory with the ID of the request
+it was made on) until it passes, and a machine lifted before it heard is
+told it may ask at once (`TestHolds`). A change to the requests, the holds
+or the list publishes `workers.changed` to admins. Settings change on either side: `POST
 /api/worker/settings` from the machine, the admin's page from the server,
 and every orders reply carries them; the server's value wins when both
 change before the machine hears (`worker.told`). The worker program
