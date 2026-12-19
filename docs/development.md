@@ -125,10 +125,12 @@ app, open a browser, register a login item or service, or join a real server. A
 worker built this way keeps its folder in
 `~/Library/Application Support/WatchMyMedia Worker` and its key in the Keychain
 (`media.watchmy.WatchMyMedia.worker`); delete both to set it up again from the start.
-The key goes in the data protection keychain only when the app is signed with a
-provisioning profile that names a keychain access group (a Developer ID build with
-just an app group is refused, `errSecMissingEntitlement`); until then, and in
-`swift run` builds, it stays in the login keychain. Started before anyone logs in,
+The key is in the login keychain, where only the app that added it reads it without
+asking; the data protection keychain would need a provisioning profile that names a
+keychain access group, which a Developer ID build doesn't have
+(`errSecMissingEntitlement`). The app hands the program its key as the first line of
+its standard input (`WATCHMYMEDIA_WORKER_KEY_STDIN=1`), never in its environment, and
+talks to its control address only on loopback, through no proxy. Started before anyone logs in,
 it runs as the launch daemon in `macos/LaunchDaemons/` instead, which `build-app.sh`
 puts in the bundle's `Contents/Library/LaunchDaemons` for `SMAppService.daemon`.
 Settings offers it only to an app in `/Applications`, not one on its disk image, in
@@ -144,7 +146,8 @@ who must be an administrator of the Mac. The service makes `data/`, and the work
 then runs as that user there, with its key file, `control.json` and its log,
 `data/worker.log`, which it writes and rotates. The app never makes `data/`. The
 service's own lines (claims, releases, restarts) go to `/Library/Logs/WatchMyMedia Worker.log`,
-directly in `/Library/Logs` because launchd makes no folder for it. `owner`
+directly in `/Library/Logs` because launchd makes no folder for it, which the service
+keeps to 5 MB and one older file. `owner`
 names that user. Release, which the app sends on Leave, Use as a Server and a change
 of Starts, removes both. There the program keeps the Mac awake itself, so the app sends
 it Keep awake as a setting (`keepAwake`) and holds no assertion of its own. `launchctl print system/media.watchmy.WatchMyMedia.worker`
