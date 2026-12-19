@@ -455,12 +455,12 @@ A worker takes its settings from its environment only; it reads no `config.yaml`
 | `WATCHMYMEDIA_LOG_LEVEL`, `WATCHMYMEDIA_LOG_FORMAT` | `info`, `text` (`json` in the image) | Its log, as the server's |
 
 A worker runs its server's exact version. When the server runs another, from 3.3.0 on, the
-worker names it in `update.json` in its folder, which the Mac and Windows apps install. An empty
-file named `no-auto-update` in the worker's folder stops that: restart the worker after making or
-deleting it. A server before 3.3.0 can't take workers that join by approval, so the worker stays as
-it is and says the server needs updating first.
+worker names it in `update.json` in its folder, which the Mac and Windows apps and the Linux
+package install. An empty file named `no-auto-update` in the worker's folder stops that: restart
+the worker after making or deleting it. A server before 3.3.0 can't take workers that join by
+approval, so the worker stays as it is and says the server needs updating first.
 
-The Linux package's service sets `WATCHMYMEDIA_WORKER_DIR=/var/cache/watchmymedia-worker` and
+The Linux package's service sets `WATCHMYMEDIA_WORKER_DIR=/var/lib/watchmymedia-worker` and
 `WATCHMYMEDIA_WORKER_HEALTH=off`; the Kubernetes files set the folder to `/work` and the name
 to the node's.
 
