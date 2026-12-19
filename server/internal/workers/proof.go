@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"strings"
 )
@@ -105,8 +106,12 @@ func sharedKeyID(hash [sha256.Size]byte) string {
 
 // transcript is what a side signs, or makes its HMAC of, to prove itself:
 // which side it is, both nonces, the server's public key and the
-// machine's (absent for a shared key), each with its length.
-func transcript(side string, nonceW, nonceS []byte, server, machine ed25519.PublicKey) []byte {
+// machine's (absent for a shared key), each with its length, and what the
+// side says with it. The server says what it makes of the machine
+// (outcome), its ID and its version: a worker acts on a removal, an
+// unknown machine or a version to update to only when the server signed
+// it, over the worker's own nonce.
+func transcript(side string, nonceW, nonceS []byte, server, machine ed25519.PublicKey, said ...string) []byte {
 	var b bytes.Buffer
 	b.WriteString("watchmymedia worker join 1\x00")
 	b.WriteString(side)
@@ -114,7 +119,24 @@ func transcript(side string, nonceW, nonceS []byte, server, machine ed25519.Publ
 		b.WriteByte(byte(len(part)))
 		b.Write(part)
 	}
+	for _, s := range said {
+		b.Write(binary.BigEndian.AppendUint16(nil, uint16(min(len(s), 0xffff)))) //nolint:gosec // G115: capped
+		b.WriteString(s[:min(len(s), 0xffff)])
+	}
 	return b.Bytes()
+}
+
+// What the server says of the machine in a hello it signs.
+const (
+	outcomeHello   = "hello"
+	outcomeRemoved = refusedRemoved
+	outcomeUnknown = refusedUnknown
+)
+
+// serverSays is the server's side of a hello's transcript: outcome, and
+// the server's ID and version.
+func serverSays(nonceW, nonceS []byte, server, machine ed25519.PublicKey, outcome string, info serverInfo) []byte {
+	return transcript(sideServer, nonceW, nonceS, server, machine, outcome, info.ID, info.Version)
 }
 
 // The sides of a transcript.

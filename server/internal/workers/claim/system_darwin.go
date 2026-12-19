@@ -21,13 +21,14 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// HoldSleepEnv tells a worker started by the service to hold off the Mac's
-// sleep while it converts: before anyone logs in there is no app to.
-const HoldSleepEnv = "WATCHMYMEDIA_WORKER_HOLD_SLEEP"
+// ChildEnv tells a worker that the service started it: it holds off the
+// Mac's sleep while it converts (before anyone logs in there is no app to),
+// and writes its own log in its folder (OpenLog).
+const ChildEnv = "WATCHMYMEDIA_WORKER_DAEMON_CHILD"
 
 // New is the service for the folder root, on this Mac.
 func New(ctx context.Context, root string, stderr io.Writer, log *slog.Logger) *Service {
-	return &Service{Root: root, Peer: peer, Lookup: lookup, Start: start, Chown: func(p string, o Owner) error { return os.Chown(p, o.UID, o.GID) },
+	return &Service{Root: root, Peer: peer, Lookup: lookup, Start: start, Chown: func(f *os.File, o Owner) error { return f.Chown(o.UID, o.GID) },
 		Updated: watchExecutable(ctx, log), Stderr: stderr}
 }
 
@@ -87,8 +88,8 @@ func lookup(uid int) (Owner, error) {
 
 // start runs this program's worker as owner in data: the environment
 // launchd gave the service, with the folder, the account's own HOME and
-// names, and no RUN_AS.
-func start(owner Owner, data string, out io.Writer) (Child, error) {
+// names, and no RUN_AS. Its output goes nowhere: it writes its own log.
+func start(owner Owner, data string) (Child, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, err
@@ -98,14 +99,13 @@ func start(owner Owner, data string, out io.Writer) (Child, error) {
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
 		switch name {
-		case "WATCHMYMEDIA_WORKER_RUN_AS", "WATCHMYMEDIA_WORKER_DIR", "HOME", "USER", "LOGNAME", HoldSleepEnv:
+		case "WATCHMYMEDIA_WORKER_RUN_AS", "WATCHMYMEDIA_WORKER_DIR", "HOME", "USER", "LOGNAME", ChildEnv:
 			continue
 		}
 		cmd.Env = append(cmd.Env, kv)
 	}
-	cmd.Env = append(cmd.Env, "WATCHMYMEDIA_WORKER_DIR="+data, "HOME="+owner.Home, "USER="+owner.Name, "LOGNAME="+owner.Name, HoldSleepEnv+"=1")
+	cmd.Env = append(cmd.Env, "WATCHMYMEDIA_WORKER_DIR="+data, "HOME="+owner.Home, "USER="+owner.Name, "LOGNAME="+owner.Name, ChildEnv+"=1")
 	cmd.Dir = data
-	cmd.Stdout, cmd.Stderr = out, out
 	groups := make([]uint32, len(owner.Groups))
 	for i, g := range owner.Groups {
 		groups[i] = uint32(g) //nolint:gosec // G115: a gid

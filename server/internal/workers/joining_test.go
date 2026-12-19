@@ -243,7 +243,15 @@ func newFakeServer(t *testing.T, id string) *fakeServer {
 		_ = json.NewEncoder(w).Encode(map[string]string{"id": f.id, "name": "Server " + f.id, "version": "test"})
 	})
 	mux.HandleFunc("POST "+helloPath, func(w http.ResponseWriter, r *http.Request) {
-		refuseAsk(w, http.StatusNotFound, askRefusal{Error: refusedUnknown, Message: "no such machine"})
+		// As the server does: signed, over the worker's nonce.
+		var req helloRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		nonceW, _ := decodeBytes(req.Nonce, nonceSize)
+		machine, _ := decodeKey(req.PublicKey)
+		info := serverInfo{ID: f.id, Name: "Server " + f.id, Version: "test", PublicKey: encodeKey(publicOf(f.key))}
+		nonceS := newNonce()
+		refuseAsk(w, http.StatusNotFound, askRefusal{Error: refusedUnknown, Message: "no such machine", Nonce: encodeBytes(nonceS), Server: &info,
+			Proof: encodeBytes(ed25519.Sign(f.key, serverSays(nonceW, nonceS, publicOf(f.key), machine, outcomeUnknown, info)))})
 	})
 	mux.HandleFunc("POST "+askPath, func(w http.ResponseWriter, r *http.Request) {
 		f.asks.Add(1)
@@ -377,9 +385,18 @@ func TestWorkerAskRefused(t *testing.T) {
 	old.refuse = &askRefusal{Error: refusedVersion, Message: "update", ServerVersion: "3.3.1", RetryAfter: 60}
 	c = runWorker(t, ClientConfig{Server: old.url, Name: "attic", Version: "3.3.0", Install: InstallMacApp, Dir: t.TempDir(), Caps: nvenc})
 	st := waitStatus(t, c, "refused for its version", func(st ControlStatus) bool { return st.Error == ErrVersion })
-	if st.Update == nil || st.Update.Version != "3.3.1" {
+	// The version a refusal says is shown, but not one to install: the
+	// refusal isn't signed.
+	if st.Server == nil || st.Server.Version != "3.3.1" || st.Update != nil {
 		t.Errorf("an older worker: %+v", st)
 	}
+}
+
+// signed stands in for a hello that signed the server's version v.
+func signed(c *Client, v string) {
+	c.stMu.Lock()
+	defer c.stMu.Unlock()
+	c.provedVersionLocked(v)
 }
 
 // The status says the server's version when it isn't the worker's, older
@@ -389,10 +406,15 @@ func TestStatusUpdate(t *testing.T) {
 	c := NewClient(ClientConfig{Name: "attic", Version: "3.3.0", Caps: nvenc})
 	c.follow(ServerRef{ID: serverID, Address: "http://192.0.2.17:27587", Version: "3.3.1"})
 	c.joinedNow()
+	if st := c.Status(); st.State != NeedsUpdate || st.Update != nil {
+		t.Errorf("an older worker, before a hello: %+v", st)
+	}
+	signed(c, "3.3.1")
 	if st := c.Status(); st.State != NeedsUpdate || st.Update == nil || st.Update.Version != "3.3.1" {
 		t.Errorf("an older worker: %+v", st)
 	}
 	c.follow(ServerRef{ID: serverID, Address: "http://192.0.2.17:27587", Version: "3.2.9"})
+	signed(c, "3.2.9")
 	if st := c.Status(); st.State != NeedsUpdate || st.Update == nil || st.Update.Version != "3.2.9" {
 		t.Errorf("a newer worker: %+v", st)
 	}

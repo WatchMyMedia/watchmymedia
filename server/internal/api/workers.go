@@ -87,6 +87,8 @@ type WorkerRequest struct {
 	Address   string       `json:"address" doc:"The address it asked from."`
 	AskedAt   time.Time    `json:"askedAt"`
 	ExpiresAt time.Time    `json:"expiresAt" doc:"When the request lapses if nobody answers it."`
+	// Set only by getWorkerRequestByCode.
+	SameAddress bool `json:"sameAddress,omitempty" required:"false" doc:"Only in getWorkerRequestByCode's reply: true when the page asking is at the address the machine asked from, so it runs on that machine and may fill in the code itself. Absent otherwise, when the admin types the code the machine shows."`
 }
 
 // ServerMachine is this server as one of the machines that convert.
@@ -302,7 +304,9 @@ func registerWorkers(h huma.API, deps Deps) {
 			if err != nil {
 				return nil, workerRequestError(err)
 			}
-			return &WorkerRequestOutput{Body: requestView(r)}, nil
+			view := requestView(r)
+			view.SameAddress = workers.SameAddress(r.Address, netguard.ClientIP(ctx))
+			return &WorkerRequestOutput{Body: view}, nil
 		})
 
 	huma.Register(h, op("approveWorkerRequest", http.MethodPost, "/settings/workers/requests/{id}/approve", "Approve a machine asking to join",
@@ -626,7 +630,7 @@ func workersHub(ctx context.Context, deps Deps) (WorkersHub, error) {
 		to.Address = hub.Addresses[0]
 	}
 	if deps.Workers != nil {
-		to.ID = deps.Workers.ID()
+		to.ID, to.Key = deps.Workers.ID(), deps.Workers.PublicKey()
 	}
 	if c, err := startup.JoinCommands(deps.Version, to); err == nil {
 		gpus := func(m map[startup.GPU]string) *WorkerDockerGPU {

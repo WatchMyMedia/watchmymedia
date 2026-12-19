@@ -35,7 +35,7 @@ func workerCommand() error {
 	if !slices.Contains(workers.Installs, cfg.Install) {
 		return fmt.Errorf("%sWORKER_INSTALL %q must be one of %s", config.EnvPrefix, cfg.Install, strings.Join(workers.Installs, ", "))
 	}
-	log := newLogger(cfg.Log)
+	log := newLoggerTo(workerLog(cfg), cfg.Log)
 	// The first SIGTERM or interrupt drains the worker: it takes no new
 	// runs, finishes those it has, and stops. A second stops it at once.
 	// An app that runs it with a pipe on stdin (WATCHMYMEDIA_EXIT_ON_STDIN_EOF)
@@ -72,7 +72,7 @@ func workerCommand() error {
 	if handled, err := workerAsOwner(ctx, cfg, log); handled {
 		return err
 	}
-	if err := os.MkdirAll(cfg.Dir, 0o700); err != nil {
+	if err := workers.MakeFolder(cfg.Dir); err != nil {
 		return err
 	}
 	// The runs' folders, and ffmpeg processes, an earlier run left.
@@ -100,7 +100,7 @@ func workerCommand() error {
 	}
 	scan := newAdapterScanner()
 	converting, keepAwake := holdSleep(log)
-	c := workers.NewClient(workers.ClientConfig{Server: cfg.Server, ServerID: cfg.ServerID, Key: cfg.Key, KeyFile: cfg.KeyFile, Name: cfg.Name, Version: version,
+	c := workers.NewClient(workers.ClientConfig{Server: cfg.Server, ServerID: cfg.ServerID, ServerKey: cfg.ServerKey, Key: cfg.Key, KeyFile: cfg.KeyFile, Name: cfg.Name, Version: version,
 		Install: cfg.Install, System: workers.ThisSystem(ctx), Watch: watchServers, Dir: cfg.Dir, FFmpeg: cfg.FFmpeg,
 		Detect: detect, Retest: retest, Max: cfg.Max, Paths: cfg.Paths, Log: log, Converting: converting, KeepAwake: keepAwake,
 		GPUName: func(ctx context.Context, caps playback.Capabilities) string { return workers.GPUName(ctx, caps, scan) }})
@@ -128,14 +128,20 @@ func workerCommand() error {
 // installers run it as they remove the worker, so it tries for 15 seconds
 // and succeeds whether or not the server could be told, which it says:
 // left or left_offline.
+//
+// It always ends well: an installer that removes the worker runs it and
+// goes on whatever it says, so a worker whose settings can't be read says
+// left_offline, as one whose server can't be told does.
 func workerLeaveCommand(out, says io.Writer) error {
 	cfg, err := config.LoadWorker()
 	if err != nil {
-		return err
+		_, _ = fmt.Fprintf(says, "This machine's worker settings can't be read, so its server couldn't be told: remove it on the server's Transcoding page. (%v)\n", err)
+		_, _ = fmt.Fprintln(out, workers.ErrLeftOffline)
+		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	c := workers.NewClient(workers.ClientConfig{Server: cfg.Server, ServerID: cfg.ServerID, Key: cfg.Key, KeyFile: cfg.KeyFile, Name: cfg.Name, Version: version,
+	c := workers.NewClient(workers.ClientConfig{Server: cfg.Server, ServerID: cfg.ServerID, ServerKey: cfg.ServerKey, Key: cfg.Key, KeyFile: cfg.KeyFile, Name: cfg.Name, Version: version,
 		Install: cfg.Install, Dir: cfg.Dir, Log: newLogger(cfg.Log)})
 	// One word on standard output for the apps and scripts that run it,
 	// left or left_offline, and a sentence for people on standard error.
@@ -149,8 +155,8 @@ func workerLeaveCommand(out, says io.Writer) error {
 		}
 	}
 	_, _ = fmt.Fprintln(says, sentence)
-	_, err = fmt.Fprintln(out, word)
-	return err
+	_, _ = fmt.Fprintln(out, word)
+	return nil
 }
 
 // watchServers follows the servers announced on the local network.

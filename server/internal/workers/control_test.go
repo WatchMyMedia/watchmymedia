@@ -111,7 +111,11 @@ func TestControlAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer stop()
+	// Where there are two files, the full token is in the admins' file.
 	file := filepath.Join(dir, ControlFile)
+	if twoControlFiles {
+		file = filepath.Join(dir, ControlAdminFile)
+	}
 	b, err := os.ReadFile(file) //nolint:gosec // G304: the test's own file
 	var info ControlInfo
 	if err != nil || json.Unmarshal(b, &info) != nil || !strings.HasPrefix(info.Address, "http://127.0.0.1:") || len(info.Token) < 32 {

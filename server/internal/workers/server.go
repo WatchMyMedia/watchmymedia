@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -141,6 +142,11 @@ func NewServer(ctx context.Context, o Options) (*Server, error) {
 			return nil, err
 		}
 		s.id = id
+	}
+	// Its key pair, made the first time, as its ID is: the lines that
+	// start a worker give its public half, and nothing reads it again.
+	if _, err := s.identity(ctx); err != nil {
+		return nil, err
 	}
 	if s.local == nil {
 		s.local = func(r *http.Request) bool { return netguard.OnLocalNetwork(r.Context()) }
@@ -321,6 +327,13 @@ type worker struct {
 	ownKey        bool
 	duplicateFrom string
 	duplicateAt   time.Time
+	// contestFrom is an address the key joined from while this copy held
+	// a request for orders, first at contestAt; polledAt is when this copy
+	// last asked for orders (under s.mu). Together they tell a copy still
+	// there from a request left over from before the machine's address
+	// changed (duplicate).
+	contestFrom         string
+	contestAt, polledAt time.Time
 	// The rest is under s.mu: what it converts with and how many plays at
 	// once (its own Max, else what its speed gives, unless the admin set a
 	// limit), what the admin set for it, the places held on it and the runs
@@ -460,16 +473,26 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 	}
 	name := strings.TrimSpace(req.Name)
 	var keyID int64
+	var h *hello
 	machine, machineID := "", cleanMachineID(req.MachineID)
 	switch {
 	case req.Hello != "":
-		h := s.helloFrom(r.Context(), w, req, from, s.now())
-		if h == nil {
+		if h = s.helloFrom(r.Context(), w, req, from, s.now()); h == nil {
 			return
 		}
-		keyID, machine = h.keyID, h.machine
-		if machine != "" {
-			machineID = s.keys.MachineID(keyID)
+		keyID = h.keyID
+		if h.public != nil {
+			// An admin may rename or remove the machine between its hello
+			// and its join: its name is read as it joins, with renaming
+			// held off until it is listed under that name.
+			s.asks.names.Lock()
+			defer s.asks.names.Unlock()
+			id, now, ok := s.keys.Own(h.public)
+			if !ok || id != keyID {
+				s.refuseRemoved(r.Context(), w, h)
+				return
+			}
+			machine, machineID = now, s.keys.MachineID(keyID)
 		}
 	case req.Key != "" && req.Version != s.version:
 		// A worker from before joins proved both ways sends a shared key
@@ -503,10 +526,16 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if machine != "" {
-		if other := s.duplicate(keyID, from); other != "" {
+		other, wait := s.duplicate(keyID, from)
+		switch {
+		case other != "":
 			s.log.Warn("worker refused: its key is joined from another address", "worker", name, "from", from, "joined_from", other)
 			refuseAsk(w, http.StatusConflict, askRefusal{Error: refusedDuplicate, DuplicateFrom: other,
 				Message: fmt.Sprintf("another copy of this machine is joined as %s from %s: remove one of them on the server", name, other)})
+			return
+		case wait > 0:
+			refuseAsk(w, http.StatusConflict, askRefusal{Error: refusedWait, RetryAfter: seconds(wait),
+				Message: "this machine was joined from another address a moment ago: the server waits to see whether that copy is still there"})
 			return
 		}
 	}
@@ -531,6 +560,18 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 		reads: map[string]FolderRead{}, folders: map[string]string{}}
 	wk.name.Store(&name)
 	s.mu.Lock()
+	// Revoking a key drops its workers under s.mu after it revokes it: a
+	// key revoked while this join was under way is seen here, or its
+	// worker is dropped once listed.
+	if !s.keys.Live(keyID) {
+		s.mu.Unlock()
+		if h != nil && h.public != nil {
+			s.refuseRemoved(r.Context(), w, h)
+		} else {
+			http.Error(w, "not a key this server takes", http.StatusUnauthorized)
+		}
+		return
+	}
 	for _, old := range s.workers {
 		if old.Name() == name {
 			s.dropLocked(old, "it joined again")
@@ -555,22 +596,44 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 	_ = writeJSON(w, joinReply{Token: wk.token, Settings: &sent, Version: s.version, Server: s.info(nil), State: state, AllowSoftware: allow})
 }
 
+// contestFor is how long a join from another address waits to see whether
+// the copy of its key joined before still asks for orders: one request's
+// length, and a little.
+const contestFor = pollWait + 5*time.Second
+
 // duplicate reports whether the own key keyID is joined from another
 // address than from and still asks for orders: a copy of the machine's
 // key (a Keychain moved to a new Mac, a PC in app and service mode at
 // once). The worker joined first keeps its place, and its page says where
 // the copy is (duplicateFrom). It returns the joined one's address, ""
 // when there is none.
-func (s *Server) duplicate(keyID int64, from string) string {
+//
+// A machine whose address changed joins from the new one while its last
+// request for orders, from the old, may still be held for up to pollWait.
+// So the first join from another address waits (wait) to see whether the
+// joined copy asks for orders again: one that does is a copy still there,
+// and one that doesn't in contestFor was the machine itself, whose place
+// the join then takes.
+func (s *Server) duplicate(keyID int64, from string) (other string, wait time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	now := s.now()
 	for _, wk := range s.workers {
-		if wk.key == keyID && wk.ownKey && !wk.dropped && wk.addr != from && wk.polls > 0 {
-			wk.duplicateFrom, wk.duplicateAt = from, s.now()
-			return wk.addr
+		if wk.key != keyID || !wk.ownKey || wk.dropped || wk.addr == from || wk.polls == 0 {
+			continue
+		}
+		if wk.contestFrom != from {
+			wk.contestFrom, wk.contestAt = from, now
+		}
+		switch {
+		case wk.polledAt.After(wk.contestAt):
+			wk.duplicateFrom, wk.duplicateAt = from, now
+			return wk.addr, 0
+		case now.Sub(wk.contestAt) < contestFor:
+			return "", contestFor - now.Sub(wk.contestAt)
 		}
 	}
-	return ""
+	return "", 0
 }
 
 // clientAddr is the address r came from, for counting wrong keys.
@@ -583,6 +646,21 @@ func clientAddr(r *http.Request) string {
 		return r.RemoteAddr
 	}
 	return host
+}
+
+// addrGroup is the addresses counted as one with addr, for limits and for
+// turning away: the address itself for IPv4, and its /64 for IPv6, which a
+// machine has whole and picks new addresses in as it likes.
+func addrGroup(addr string) string {
+	ip, err := netip.ParseAddr(addr)
+	if err != nil || ip.Unmap().Is4() {
+		return addr
+	}
+	prefix, err := ip.WithZone("").Prefix(64)
+	if err != nil {
+		return addr
+	}
+	return prefix.String()
 }
 
 // workerFor is the worker whose connection token r carries, or nil.
@@ -604,6 +682,7 @@ func (s *Server) orders(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	wk.polls++
+	wk.polledAt = s.now()
 	wk.lost.Stop()
 	seen := s.now()
 	note := seen.Sub(wk.seen) >= seenEvery
@@ -1076,7 +1155,7 @@ func writeWhole(path string, body io.Reader) error {
 		err = cerr
 	}
 	if err == nil {
-		err = os.Rename(tmp, path) //nolint:gosec // G703: one of the run's own names (fileLimit)
+		err = replaceFile(tmp, path)
 	}
 	if err != nil {
 		_ = os.Remove(tmp) //nolint:gosec // G703: one of the run's own names (fileLimit)

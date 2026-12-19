@@ -36,7 +36,10 @@ var testLog = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level
 // eventually waits up to 30 s for ok.
 func eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	for deadline := time.Now().Add(30 * time.Second); !ok(); {
+	// What it waits for is mostly ffmpeg converting, which beside the
+	// other packages' tests on CI's three-core macOS runner took over 30 s
+	// for a minute of 720p burned in.
+	for deadline := time.Now().Add(2 * time.Minute); !ok(); {
 		if time.Now().After(deadline) {
 			t.Fatal(what)
 		}

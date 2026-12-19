@@ -78,7 +78,9 @@ func TestLoadWorker(t *testing.T) {
 		t.Errorf("defaults: %+v %v", w, err)
 	}
 	t.Setenv("WATCHMYMEDIA_INSTALL", "docker")
-	if w, err = LoadWorker(); err != nil || w.Dir != "/data" {
+	// The container's folder, as a Windows test machine reads the path.
+	data, _ := filepath.Abs("/data")
+	if w, err = LoadWorker(); err != nil || w.Dir != data {
 		t.Errorf("a container's folder: %q %v", w.Dir, err)
 	}
 	t.Setenv("WATCHMYMEDIA_INSTALL", "")
@@ -98,9 +100,17 @@ func TestLoadWorker(t *testing.T) {
 	if w, err = LoadWorker(); err != nil || w.ServerID != "5f0c2a9e-3b7d-4e61-9a8f-2c4d6e8f0a1b" || w.Server != "http://192.168.1.10:27587" {
 		t.Errorf("the server by ID and address: %q %q %v", w.ServerID, w.Server, err)
 	}
+	// And its key, which the worker pins before it asks.
+	const serverKey = "YW4gZXhhbXBsZSBzZXJ2ZXIga2V5LCAzMiBieXRlcyE"
+	t.Setenv("WATCHMYMEDIA_WORKER_SERVER", "5f0c2a9e-3b7d-4e61-9a8f-2c4d6e8f0a1b,http://192.168.1.10:27587,"+serverKey)
+	if w, err = LoadWorker(); err != nil || w.ServerKey != serverKey || w.Server != "http://192.168.1.10:27587" {
+		t.Errorf("the server by ID, address and key: %q %q %v", w.ServerKey, w.Server, err)
+	}
 	t.Setenv("WATCHMYMEDIA_WORKER_SERVER", "http://192.168.1.10:27587/")
 
 	for name, env := range map[string][2]string{
+		"a key that isn't one":  {"WATCHMYMEDIA_WORKER_SERVER", "5f0c2a9e,http://192.168.1.10:27587,short"},
+		"a key and more":        {"WATCHMYMEDIA_WORKER_SERVER", "5f0c2a9e,http://192.168.1.10:27587," + serverKey + ",x"},
 		"a server with a path":  {"WATCHMYMEDIA_WORKER_SERVER", "http://192.168.1.10:27587/api"},
 		"an ID with no address": {"WATCHMYMEDIA_WORKER_SERVER", "5f0c2a9e-3b7d-4e61-9a8f-2c4d6e8f0a1b,"},
 		"an ID with a space":    {"WATCHMYMEDIA_WORKER_SERVER", "5d41 402a,http://192.168.1.10:27587"},

@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"watchmymedia/server/internal/config"
@@ -286,6 +287,12 @@ func (c *Client) pinLocked(server ed25519.PublicKey) error {
 		c.pin = server
 		c.saveServerLocked()
 	case bytes.Equal(c.pin, server):
+		c.candidate, c.askingAnew = nil, false
+	case c.candidate != nil && bytes.Equal(c.candidate, server):
+		// The server it asked anew approved it: it follows that one now.
+		c.log.Info("worker follows the server that approved it anew, in place of the one it followed")
+		c.pin, c.candidate, c.askingAnew = server, nil, false
+		c.saveServerLocked()
 	case c.shared != "":
 		c.log.Warn("worker's server has a new key, and proved it has the workers key: following it")
 		c.pin = server
@@ -296,20 +303,41 @@ func (c *Client) pinLocked(server ed25519.PublicKey) error {
 	return nil
 }
 
-// noteVersion keeps the server's version, and writes updateFile while it
-// differs from the worker's, by exact compare, older or newer: a worker
-// installs its server's release, never another.
+// noteVersionLocked keeps the server's version as the server says it, for
+// the status: from its announcement, its answers and its orders, none of
+// which is signed. updateFile is written only from a version a verified
+// hello signed (provedVersionLocked).
 func (c *Client) noteVersionLocked(v string) {
-	if v == "" || v == c.server.Version {
+	if v != "" && v != c.server.Version {
+		c.server.Version = v
+	}
+}
+
+// releaseVersion is a version a release has: what updateFile may name.
+var releaseVersion = regexp.MustCompile(`^\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?$`)
+
+// provedVersionLocked keeps the server's version as a verified hello
+// signed it, and writes updateFile while it differs from the worker's, by
+// exact compare, older or newer: a worker installs its server's release,
+// never another. The updater that reads the file runs as root or SYSTEM,
+// so nothing else writes it: anyone at the server's address could
+// otherwise have it install an old release.
+func (c *Client) provedVersionLocked(v string) {
+	c.noteVersionLocked(v)
+	if v == "" || v == c.proven {
 		return
 	}
-	c.server.Version = v
+	c.proven = v
 	if c.cfg.Dir == "" {
 		return
 	}
 	path := filepath.Join(c.cfg.Dir, updateFile)
-	if v == c.cfg.Version {
+	switch {
+	case v == c.cfg.Version:
 		_ = os.Remove(path)
+		return
+	case !releaseVersion.MatchString(v):
+		c.log.Warn("worker won't update to its server's version: not a release's", "version", v)
 		return
 	}
 	b, _ := json.Marshal(Update{Version: v})

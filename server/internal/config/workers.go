@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -59,11 +60,13 @@ func (c *WorkersConfig) finalize() error {
 // for a server. It comes from the environment only.
 type Worker struct {
 	// Server is the server's address, such as http://192.168.1.10:27587,
-	// and ServerID its ID, when given as <id>,<address>
+	// ServerID its ID, when given as <id>,<address>, and ServerKey its
+	// public key, when given as <id>,<address>,<key>
 	// (WATCHMYMEDIA_WORKER_SERVER): the worker asks that server and no
-	// other, and finds it again by its ID when the address stops
-	// answering.
-	Server, ServerID string
+	// other, finds it again by its ID when the address stops answering,
+	// and with the key, trusts no other server at the address even before
+	// its first ask.
+	Server, ServerID, ServerKey string
 	// Key is the key it joins with: a workers key the server was given
 	// (WATCHMYMEDIA_WORKER_KEY, which wins, and which is taken out of the
 	// environment once read, so no ffmpeg it starts has it), or what
@@ -159,7 +162,7 @@ func LoadWorker() (Worker, error) {
 	// The key is read once: ffmpeg, and anything else the worker starts,
 	// never has it.
 	_ = os.Unsetenv(EnvPrefix + "WORKER_KEY")
-	w.ServerID, w.Server = ParseWorkerServer(os.Getenv(EnvPrefix + "WORKER_SERVER"))
+	w.ServerID, w.Server, w.ServerKey = ParseWorkerServer(os.Getenv(EnvPrefix + "WORKER_SERVER"))
 	w.KeyFile = os.Getenv(EnvPrefix + "WORKER_KEY_FILE")
 	w.RunAs = strings.TrimSpace(os.Getenv(EnvPrefix + "WORKER_RUN_AS"))
 	w.Install = strings.TrimSpace(os.Getenv(EnvPrefix + "WORKER_INSTALL"))
@@ -225,15 +228,27 @@ func LoadWorker() (Worker, error) {
 }
 
 // ParseWorkerServer reads WATCHMYMEDIA_WORKER_SERVER: the server's address,
-// or its ID and address as <id>,<address>, as the lines a server gives
-// name it.
-func ParseWorkerServer(v string) (id, address string) {
-	v = strings.TrimSpace(v)
-	if before, after, ok := strings.Cut(v, ","); ok {
-		id, v = strings.TrimSpace(before), strings.TrimSpace(after)
+// its ID and address as <id>,<address>, or those and its public key as
+// <id>,<address>,<key>, as the lines a server gives name it.
+func ParseWorkerServer(v string) (id, address, key string) {
+	parts := strings.Split(strings.TrimSpace(v), ",")
+	for i := range parts {
+		parts[i] = strings.TrimSpace(parts[i])
 	}
-	return id, strings.TrimRight(v, "/")
+	switch len(parts) {
+	case 1:
+		address = parts[0]
+	case 2:
+		id, address = parts[0], parts[1]
+	default:
+		id, address, key = parts[0], parts[1], strings.Join(parts[2:], ",")
+	}
+	return id, strings.TrimRight(address, "/"), key
 }
+
+// workerServerKey is a server's public key as a worker's server line
+// gives it: an Ed25519 key in unpadded base64url.
+var workerServerKey = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 
 // DefaultWorkerDir is the worker's folder when none is given: one that
 // lasts, since it holds the machine's key, never a temporary one. In a
@@ -277,6 +292,9 @@ func (w Worker) check() error {
 	}
 	if w.ServerID != "" && (w.Server == "" || strings.ContainsFunc(w.ServerID, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' })) {
 		return fmt.Errorf("%sWORKER_SERVER %q must be the server's address, or its ID and address as <id>,<address>", EnvPrefix, w.ServerID+","+w.Server)
+	}
+	if w.ServerKey != "" && (w.ServerID == "" || !workerServerKey.MatchString(w.ServerKey)) {
+		return fmt.Errorf("%sWORKER_SERVER: %q is not a server's key: give the line the server's Transcoding page shows, <id>,<address>,<key>", EnvPrefix, w.ServerKey)
 	}
 	if err := CheckWorkerName(w.Name); err != nil {
 		return fmt.Errorf("%sWORKER_NAME: %w", EnvPrefix, err)

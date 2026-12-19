@@ -109,6 +109,15 @@ func TestWorkersHubWithNoKey(t *testing.T) {
 			t.Errorf("address %q", a)
 		}
 	}
+	// The lines name the server by its ID, an address and its key, which
+	// the worker pins before it asks.
+	if len(hub.Addresses) > 0 {
+		want := srv.pool.ID() + "," + hub.Addresses[0] + "," + srv.pool.PublicKey()
+		if c := hub.Commands; c == nil || srv.pool.PublicKey() == "" || !strings.HasSuffix(c.Linux, " --server "+want) ||
+			!strings.Contains(c.Docker, "WATCHMYMEDIA_WORKER_SERVER="+want+" ") {
+			t.Errorf("the lines don't name the server by its key: %+v", hub.Commands)
+		}
+	}
 	// A server built without workers answers the same.
 	plain := newTestServer(t)
 	if r := doJSON(t, plain.client, "GET", plain.URL+"/api/settings/workers", "", &hub); r.StatusCode != 200 || hub.HasKey || len(hub.Workers) != 0 {
@@ -572,9 +581,14 @@ func TestWorkerRequests(t *testing.T) {
 	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers/requests", "", &list); r.StatusCode != 200 || len(list.Requests) != 1 {
 		t.Errorf("requests: %d %s", r.StatusCode, r.Body)
 	}
+	// A page on the machine that asks may fill in the code itself; any
+	// other is told nothing of it, and the admin types the code.
 	var one WorkerRequest
-	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers/requests/by-code/"+strings.ToLower(code), "", &one); r.StatusCode != 200 || one.ID != id {
-		t.Errorf("by code: %d %s", r.StatusCode, r.Body)
+	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers/requests/by-code/"+strings.ToLower(code), "", &one); r.StatusCode != 200 || one.ID != id || !one.SameAddress {
+		t.Errorf("by code, from the machine that asks: %d %s", r.StatusCode, r.Body)
+	}
+	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers/requests/by-code/"+code, "", nil, remoteHTTPS...); r.StatusCode != 200 || strings.Contains(string(r.Body), "sameAddress") {
+		t.Errorf("by code, from elsewhere: %d %s", r.StatusCode, r.Body)
 	}
 	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers/requests/by-code/0O1I", "", nil); r.StatusCode != http.StatusNotFound {
 		t.Errorf("a code no machine shows: %d", r.StatusCode)

@@ -2,10 +2,14 @@ package workers
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -231,5 +235,108 @@ func TestProofOfRanges(t *testing.T) {
 		if _, err := proofOf(file, size, nonce, ranges); err == nil {
 			t.Errorf("%s: proved", what)
 		}
+	}
+}
+
+// A server that offers a file without a challenge, outside the folder it
+// names, or in a folder the worker neither maps nor proved it has, is
+// turned down with a reason of its own, and the worker hands ffmpeg no
+// file of its own: before, it read whatever path an offer named. Nothing
+// that isn't a file is opened, and a challenge of another form is not
+// answered.
+func TestDirectReadsOnlyOfferedFolders(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	library := filepath.Join(base, "library")
+	private := filepath.Join(base, "private")
+	mappedHere := filepath.Join(base, "mapped")
+	for _, dir := range []string{library, private, mappedHere} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	film := filepath.Join(library, "film.mkv")
+	secret := filepath.Join(private, "home.mkv")
+	other := filepath.Join(mappedHere, "film.mkv")
+	for _, f := range []string{film, secret, other} {
+		if err := os.WriteFile(f, make([]byte, 9000), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The server takes every proof and keeps every reason.
+	var whys []string
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var rep directReport
+		_ = json.NewDecoder(r.Body).Decode(&rep)
+		mu.Lock()
+		whys = append(whys, rep.Why)
+		mu.Unlock()
+		_ = json.NewEncoder(w).Encode(directReply{Direct: true})
+	}))
+	t.Cleanup(srv.Close)
+	c := NewClient(ClientConfig{Name: "attic", Caps: nvenc, Paths: []config.PathMap{{Server: "/srv/mapped", Worker: mappedHere}}})
+	c.follow(ServerRef{Address: srv.URL})
+	token := "t1"
+	c.token.Store(&token)
+	offer := func(path, folder string, proved bool) (string, string) {
+		t.Helper()
+		o := &directOrder{Path: path, Size: 9000, Folder: folder}
+		if !proved {
+			o.Nonce, o.Ranges = newNonce(), challenge(9000)
+		}
+		got := c.readDirect(context.Background(), startOrder{Job: "j", Token: "x", Direct: o})
+		mu.Lock()
+		defer mu.Unlock()
+		why := ""
+		if len(whys) > 0 {
+			why = whys[len(whys)-1]
+		}
+		return got, why
+	}
+	for _, tc := range []struct {
+		what, path, folder string
+		why                string
+	}{
+		{"a file of the worker's own, said proved", secret, private, whyNotProved},
+		{"a file outside the folder named", secret, library, whyOutside},
+		{"a step back up out of the folder", filepath.Join(library, "..", "private", "home.mkv"), library, whyOutside},
+		{"a relative path", "home.mkv", ".", whyOutside},
+		{"the folder itself", library, library, whyOutside},
+	} {
+		if got, why := offer(tc.path, tc.folder, true); got != "" || why != tc.why {
+			t.Errorf("%s: %q, %q", tc.what, got, why)
+		}
+	}
+	// A folder it proves, then reads without a challenge until it joins
+	// again; one it maps it reads without having proved it.
+	if got, why := offer(film, library, false); got != film || why != "" {
+		t.Errorf("proving: %q, %q", got, why)
+	}
+	if got, _ := offer(film, library, true); got != film {
+		t.Errorf("a folder it proved: %q", got)
+	}
+	if got, _ := offer("/srv/mapped/film.mkv", "/srv/mapped", true); got != other {
+		t.Errorf("a folder it maps: %q", got)
+	}
+	token = "t2"
+	c.token.Store(&token)
+	if got, why := offer(film, library, true); got != "" || why != whyNotProved {
+		t.Errorf("a folder proved before it joined again: %q, %q", got, why)
+	}
+	// Not a file, no file, a challenge of another form.
+	if got, why := offer(library+string(filepath.Separator), base, false); got != "" || why != whyNotAFile {
+		t.Errorf("a folder: %q, %q", got, why)
+	}
+	if got, why := offer(filepath.Join(library, "gone.mkv"), library, false); got != "" || why != whyNoFile {
+		t.Errorf("no file: %q, %q", got, why)
+	}
+	o := &directOrder{Path: film, Size: 9000, Folder: library, Nonce: newNonce(), Ranges: []byteRange{{0, 1}, {1, 1}, {2, 1}}}
+	if got := c.readDirect(context.Background(), startOrder{Job: "j", Token: "x", Direct: o}); got != "" || whys[len(whys)-1] != whyNotAChallenge {
+		t.Errorf("a challenge a byte at a time: %q, %q", got, whys[len(whys)-1])
+	}
+	c.cfg.ThroughServer = true
+	if got, why := offer(film, library, false); got != "" || why != whyThroughServer {
+		t.Errorf("set to read through the server: %q, %q", got, why)
 	}
 }

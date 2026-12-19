@@ -28,11 +28,24 @@ var (
 	// errDuplicate is another copy of this machine's key, joined from
 	// another address.
 	errDuplicate = errors.New("another copy of this machine is joined to the server")
+	// errUnsigned is a removal or unknown machine the server didn't sign,
+	// or not over this hello: taken as a server that can't be reached, so
+	// nobody at its address can make a worker forget its key.
+	errUnsigned = errors.New("the server's answer isn't signed by the server this worker follows")
 )
 
 // setupRefusal is a refusal the worker waits out, showing why: not on the
 // server's network, reached through a proxy, or too many wrong keys.
 type setupRefusal struct{ why askRefusal }
+
+// waitRefusal is a join the server asks to have made again after a while,
+// with nothing to show yet (refusedWait).
+type waitRefusal struct {
+	after time.Duration
+	why   string
+}
+
+func (r *waitRefusal) Error() string { return r.why }
 
 func (r *setupRefusal) Error() string { return r.why.Error + ": " + r.why.Message }
 
@@ -65,6 +78,9 @@ func (c *Client) hello(ctx context.Context) (*helloDone, error) {
 	if err != nil {
 		return nil, err
 	}
+	if own != nil && signs(why) {
+		return nil, c.signedRefusal(h.nonceW, h.mine, why)
+	}
 	if err := c.refusal(status, why); err != nil {
 		return nil, err
 	}
@@ -77,7 +93,7 @@ func (c *Client) hello(ctx context.Context) (*helloDone, error) {
 		return nil, errNotServer
 	}
 	proof, err := base64.RawURLEncoding.DecodeString(h.reply.Proof)
-	if err != nil || !ed25519.Verify(server, transcript(sideServer, h.nonceW, h.nonceS, server, h.mine), proof) {
+	if err != nil || !ed25519.Verify(server, serverSays(h.nonceW, h.nonceS, server, h.mine, outcomeHello, h.reply.Server), proof) {
 		return nil, errNotServer
 	}
 	if shared != "" {
@@ -100,7 +116,54 @@ func (c *Client) hello(ctx context.Context) (*helloDone, error) {
 		c.server.ID = h.reply.Server.ID
 		c.saveServerLocked()
 	}
+	c.provedVersionLocked(h.reply.Server.Version)
 	return h, nil
+}
+
+// signs reports whether why is a refusal the server signs: an own key's
+// removal or unknown machine.
+func signs(why *askRefusal) bool {
+	return why != nil && (why.Error == refusedRemoved || why.Error == refusedUnknown)
+}
+
+// signedRefusal is what a removal or unknown machine means, checked
+// against the hello it answers (the worker's nonce and public key): acted
+// on when the server the worker pinned signed it; another server's, which
+// signed it with its own key, is ErrServerChanged; and one signed by
+// nobody, or not over this hello, is errUnsigned, as if the server couldn't
+// be reached. A worker that pinned no server yet takes an unknown machine
+// as it is, since that only has it ask, and never a removal.
+func (c *Client) signedRefusal(nonceW []byte, mine ed25519.PublicKey, why *askRefusal) error {
+	var server ed25519.PublicKey
+	valid := false
+	if why.Server != nil {
+		key, err1 := decodeKey(why.Server.PublicKey)
+		nonceS, err2 := decodeBytes(why.Nonce, nonceSize)
+		proof, err3 := base64.RawURLEncoding.DecodeString(why.Proof)
+		if err1 == nil && err2 == nil && err3 == nil {
+			server = key
+			valid = ed25519.Verify(key, serverSays(nonceW, nonceS, key, mine, why.Error, *why.Server), proof)
+		}
+	}
+	c.stMu.Lock()
+	defer c.stMu.Unlock()
+	trusted := valid && (bytes.Equal(server, c.pin) || bytes.Equal(server, c.candidate))
+	switch {
+	case trusted:
+		c.provedVersionLocked(why.Server.Version)
+	case why.Error == refusedUnknown && (c.pin == nil || c.askingAnew):
+		// Asking is all it leads to: a machine not approved yet, or
+		// asking a new server once told to.
+		return errUnknown
+	case valid && c.pin != nil:
+		return ErrServerChanged
+	default:
+		return fmt.Errorf("%w (%s)", errUnsigned, why.Error)
+	}
+	if why.Error == refusedRemoved {
+		return fmt.Errorf("%w (%s)", ErrRemoved, why.Message)
+	}
+	return errUnknown
 }
 
 // proved says hello, then sends jr to path with the worker's proof over
@@ -125,6 +188,9 @@ func (c *Client) proved(ctx context.Context, path string, jr joinRequest, out an
 	status, why, err := c.post(ctx, path, jr, out)
 	if err != nil {
 		return 0, err
+	}
+	if own != nil && signs(why) {
+		return status, c.signedRefusal(h.nonceW, h.mine, why)
 	}
 	return status, c.refusal(status, why)
 }
@@ -170,10 +236,12 @@ func (c *Client) refusal(status int, why *askRefusal) error {
 		return nil
 	}
 	switch {
-	case status == http.StatusGone || why.Error == refusedRemoved:
-		return fmt.Errorf("%w (%s)", ErrRemoved, why.Message)
-	case why.Error == refusedUnknown:
-		return errUnknown
+	case status == http.StatusGone, signs(why):
+		// Signed for an own key, and checked before (signedRefusal); a
+		// shared key's server refuses with 401.
+		return fmt.Errorf("%w (%s)", errUnsigned, why.Error)
+	case why.Error == refusedWait:
+		return &waitRefusal{after: max(time.Duration(why.RetryAfter)*time.Second, time.Second), why: why.Message}
 	case why.Error == refusedDuplicate:
 		c.stMu.Lock()
 		c.duplicateFrom = why.DuplicateFrom
