@@ -375,6 +375,14 @@ func (w *window) focus(id uint16) { setFocus.Call(w.item(id)) }
 // font sets a control's font to the dialog's at percent of its size, bold
 // or not.
 func (w *window) font(id uint16, percent int, bold bool) {
+	if f := w.fontFor(percent, bold); f != 0 {
+		w.send(id, wmSetFont, f, 1)
+	}
+}
+
+// fontFor is the dialog's font at percent of its size, bold or not, made
+// once for the window; 0 if Windows couldn't make it.
+func (w *window) fontFor(percent int, bold bool) uintptr {
 	key := percent
 	if bold {
 		key = -percent
@@ -384,7 +392,7 @@ func (w *window) font(id uint16, percent int, bold bool) {
 		base := call(sendMessage, w.hwnd, wmGetFont, 0, 0)
 		var lf [92]byte // LOGFONTW
 		if base == 0 || call(getObject, base, uintptr(len(lf)), uintptr(unsafe.Pointer(&lf[0]))) == 0 {
-			return
+			return 0
 		}
 		height := int32(binary.LittleEndian.Uint32(lf[0:]))
 		binary.LittleEndian.PutUint32(lf[0:], uint32(height*int32(percent)/100))
@@ -393,14 +401,14 @@ func (w *window) font(id uint16, percent int, bold bool) {
 		}
 		f = call(createFontIndirect, uintptr(unsafe.Pointer(&lf[0])))
 		if f == 0 {
-			return
+			return 0
 		}
 		if w.fonts == nil {
 			w.fonts = map[int]uintptr{}
 		}
 		w.fonts[key] = f
 	}
-	w.send(id, wmSetFont, f, 1)
+	return f
 }
 
 func (w *window) dropFonts() {

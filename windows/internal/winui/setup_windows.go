@@ -24,22 +24,23 @@ const (
 	idBody
 	idChoiceServer
 	idChoiceWorker
+	idChoiceServerNote
+	idChoiceWorkerNote
 	idBusy
 	idList
+	idUnder
+	idUnderNote
 	idAddress
 	idCode
 	idNote
+	idWait
 	idRowLabels
 	idRowValues
+	idHint
 	idFix
 	idBack
 	idOther
 	idPrimary
-)
-
-const (
-	bsCommandLink = 0xe
-	bcmSetNote    = 0x1609
 )
 
 // How long setup looks for servers before it says none answered.
@@ -51,7 +52,6 @@ type setupWindow struct {
 	// The rest is the window thread's own.
 	setup   worker.Setup
 	screen  worker.Screen
-	typing  bool // the address box shows
 	listed  []worker.Server
 	browse  context.CancelFunc
 	browsed sync.Mutex
@@ -96,19 +96,31 @@ func setupTemplate() []byte {
 	button := func(id uint16, x, cx int16) control {
 		return control{id: id, class: classButton, style: wsTabStop | bsPushButton, x: x, y: 190, cx: cx, cy: 14}
 	}
-	return template("Set up WatchMyMedia", 300, 212, []control{
+	note := func(id uint16, y int16, style uint32) control {
+		return control{id: id, class: classStatic, style: style | ssLeft | ssNoPrefix, x: left + 12, y: y, cx: width - 12, cy: 18}
+	}
+	return template("WatchMyMedia", 300, 212, []control{
 		{id: idStep, class: classStatic, style: ssLeft | ssNoPrefix, x: left, y: 10, cx: width, cy: 9},
 		{id: idHeading, class: classStatic, style: ssLeft | ssNoPrefix, x: left, y: 21, cx: width, cy: 18},
 		{id: idBody, class: classStatic, style: ssLeft | ssNoPrefix, x: left, y: 42, cx: width, cy: 32},
-		{id: idChoiceServer, class: classButton, style: wsTabStop | wsGroup | bsCommandLink, x: left, y: 80, cx: width, cy: 40},
-		{id: idChoiceWorker, class: classButton, style: wsTabStop | bsCommandLink, x: left, y: 124, cx: width, cy: 40},
+		// The first question's two choices, each with a line under it. The
+		// lines come after both, so the arrow keys move between the two.
+		{id: idChoiceServer, class: classButton, style: wsTabStop | wsGroup | bsAutoRadio, x: left, y: 80, cx: width, cy: 10},
+		{id: idChoiceWorker, class: classButton, style: bsAutoRadio, x: left, y: 114, cx: width, cy: 10},
+		note(idChoiceServerNote, 92, wsGroup),
+		note(idChoiceWorkerNote, 126, 0),
 		{id: idBusy, class: "msctls_progress32", style: pbsMarquee, x: left, y: 78, cx: width, cy: 6},
-		{id: idList, class: classListBox, style: wsTabStop | wsGroup | wsBorder | wsVScroll | lbsNotify | lbsNoIntegral, x: left, y: 90, cx: width, cy: 54},
-		{id: idAddress, class: classEdit, style: wsTabStop | wsBorder | esAutoHScroll, x: left, y: 148, cx: width, cy: 14},
+		{id: idList, class: classListBox, style: wsTabStop | wsGroup | wsBorder | wsVScroll | lbsNotify | lbsNoIntegral | lbsOwnerDrawFixed | lbsHasStrings,
+			x: left, y: 88, cx: width, cy: 68},
+		{id: idUnder, class: classButton, style: wsTabStop | bsPushButton, x: left, y: 162, cx: 82, cy: 14},
+		{id: idUnderNote, class: classStatic, style: ssLeft | ssNoPrefix, x: left + 88, y: 165, cx: width - 88, cy: 10},
+		{id: idAddress, class: classEdit, style: wsTabStop | wsBorder | esAutoHScroll, x: left, y: 162, cx: width, cy: 14},
 		{id: idCode, class: classStatic, style: ssCenter | ssNoPrefix, x: left, y: 86, cx: width, cy: 36},
-		{id: idNote, class: classStatic, style: ssLeft | ssNoPrefix, x: left, y: 128, cx: width, cy: 26},
-		{id: idRowLabels, class: classStatic, style: ssLeft | ssNoPrefix, x: left, y: 82, cx: 70, cy: 48},
-		{id: idRowValues, class: classStatic, style: ssLeft | ssNoPrefix, x: left + 74, y: 82, cx: width - 74, cy: 48},
+		{id: idNote, class: classStatic, style: ssCenter | ssNoPrefix, x: left, y: 128, cx: width, cy: 10},
+		{id: idWait, class: "msctls_progress32", style: pbsMarquee, x: left + width/2 - 50, y: 141, cx: 100, cy: 5},
+		{id: idRowLabels, class: classStatic, style: ssLeft | ssNoPrefix, x: left, y: 80, cx: 120, cy: 54},
+		{id: idRowValues, class: classStatic, style: ssLeft | ssNoPrefix, x: left + 124, y: 80, cx: width - 124, cy: 54},
+		{id: idHint, class: classStatic, style: ssLeft | ssNoPrefix, x: left, y: 150, cx: width, cy: 18},
 		{id: idFix, class: classButton, style: wsTabStop | bsPushButton, x: left, y: 166, cx: 130, cy: 14},
 		button(idBack, left, 56),
 		button(idOther, 106, 86),
@@ -117,18 +129,28 @@ func setupTemplate() []byte {
 }
 
 func (s *setupWindow) init(*window) {
-	s.font(idHeading, 160, true)
-	s.font(idCode, 340, true)
-	s.setText(idChoiceServer, "Run my media server")
-	s.send(idChoiceServer, bcmSetNote, 0, uintptr(unsafe.Pointer(u16("Keep your library on this PC and stream it to your phones, TVs and browsers."))))
-	s.setText(idChoiceWorker, "Help a server convert video")
-	s.send(idChoiceWorker, bcmSetNote, 0, uintptr(unsafe.Pointer(u16("This PC converts video for a WatchMyMedia server on your network, so it can stream to more people at once."))))
+	s.fonts()
+	s.sizeRows(idList)
 	s.send(idBusy, pbmSetMarquee, 1, 30)
+	s.send(idWait, pbmSetMarquee, 1, 30)
 	s.send(idAddress, emLimitText, 200, 0)
 	s.send(idAddress, emSetCueBnr, 1, uintptr(unsafe.Pointer(u16("The server's address, such as 192.168.1.20"))))
-	s.setText(idBack, "Back")
+	// The choice picked to begin with.
+	sc := s.setup.Screen(worker.Page{Step: worker.StepRole}, worker.View{}, worker.Details{})
+	for i, id := range []uint16{idChoiceServer, idChoiceWorker} {
+		s.check(id, sc.Options[i].On)
+	}
 	s.render()
 	setForeground.Call(s.hwnd)
+}
+
+// fonts are the page's bigger and bolder ones, for the window's DPI.
+func (s *setupWindow) fonts() {
+	s.font(idHeading, 160, true)
+	s.font(idCode, 340, true)
+	s.font(idChoiceServer, 100, true)
+	s.font(idChoiceWorker, 100, true)
+	s.font(idRowLabels, 100, true)
 }
 
 func (s *setupWindow) front() {
@@ -140,6 +162,11 @@ func (s *setupWindow) front() {
 func (s *setupWindow) render() {
 	v := s.w.c.View()
 	s.setup.Install, s.setup.Left = s.w.installing(), s.w.leftServer()
+	s.setup.First = s.w.kept().Role == "" && !s.w.opts.Service
+	s.setup.Near = ""
+	if found := s.servers(); len(found) > 0 {
+		s.setup.Near = found[0].Label()
+	}
 	page := s.setup.Page(v, time.Now())
 	if page.Step == worker.StepReady && !s.w.kept().Done {
 		s.w.save(func(k *worker.Saved) { k.Done = true })
@@ -156,14 +183,27 @@ func (s *setupWindow) render() {
 	s.setText(idStep, sc.Step)
 	s.setText(idHeading, sc.Heading)
 	s.setText(idBody, sc.Body)
-	s.show(sc.Choices, idChoiceServer, idChoiceWorker)
+	choices := len(sc.Options) == 2
+	if choices {
+		s.setText(idChoiceServer, sc.Options[0].Title)
+		s.setText(idChoiceServerNote, sc.Options[0].Note)
+		s.setText(idChoiceWorker, sc.Options[1].Title)
+		s.setText(idChoiceWorkerNote, sc.Options[1].Note)
+	}
+	s.show(choices, idChoiceServer, idChoiceWorker, idChoiceServerNote, idChoiceWorkerNote)
 	s.show(sc.Busy, idBusy)
 	s.show(sc.List, idList)
-	s.show(sc.List && s.typing, idAddress)
+	s.show(sc.List && s.setup.Typing, idAddress)
+	s.setText(idUnder, sc.Under.Text)
+	s.setText(idUnderNote, sc.UnderNote)
+	s.show(sc.Under.Act != worker.ActNone, idUnder, idUnderNote)
 	s.setText(idCode, sc.Code)
 	s.show(sc.Code != "", idCode)
 	s.setText(idNote, sc.Note)
 	s.show(sc.Note != "", idNote)
+	s.show(sc.Spin, idWait)
+	s.setText(idHint, sc.Hint)
+	s.show(sc.Hint != "", idHint)
 	var labels, values []string
 	for _, r := range sc.Rows {
 		labels, values = append(labels, r[0]), append(values, r[1])
@@ -172,7 +212,7 @@ func (s *setupWindow) render() {
 	s.setText(idRowValues, strings.Join(values, "\n"))
 	s.show(len(sc.Rows) > 0, idRowLabels, idRowValues)
 	other := sc.Other
-	if other.Act == worker.ActAddress && s.typing {
+	if other.Act == worker.ActAddress && s.setup.Typing {
 		other = worker.Button{}
 	}
 	for id, b := range map[uint16]worker.Button{idFix: sc.Fix, idOther: other, idPrimary: sc.Primary} {
@@ -180,32 +220,51 @@ func (s *setupWindow) render() {
 		s.shield(id, b.Shield)
 		s.show(b.Act != worker.ActNone, id)
 	}
-	s.show(sc.Back, idBack)
-	if sc.List {
-		s.listServers()
+	// On the first launch, Quit stands where Back does.
+	back := "Back"
+	if sc.Quit {
+		back = "Quit"
+	}
+	s.setText(idBack, back)
+	s.show(sc.Back || sc.Quit, idBack)
+	// The list is also looked for under the first question, which names a
+	// server it found.
+	if sc.List || choices {
 		s.startBrowsing()
-		s.enable(s.chosen() != nil, idPrimary)
 	} else {
 		s.stopBrowsing()
-		s.enable(true, idPrimary)
+	}
+	if sc.List {
+		s.listServers()
+		s.enable(s.chosen() != nil, idPrimary)
+	} else {
+		s.enable(!sc.Primary.Disabled, idPrimary)
 	}
 	// The default button is the page's own.
 	sendMessage.Call(s.hwnd, 0x401 /* DM_SETDEFID */, idPrimary, 0)
 }
 
-// chosen is the server picked in the list or typed in, or none.
+// chosen is the server picked in the list or typed in, or none. One below
+// the floor can't be chosen.
 func (s *setupWindow) chosen() *worker.Server {
-	if s.typing {
+	if s.setup.Typing {
 		if addr, ok := worker.ParseAddress(s.text(idAddress)); ok {
 			return &worker.Server{Address: addr}
 		}
 		return nil
 	}
 	i := int(int32(s.send(idList, lbGetCurSel, 0, 0)))
-	if i < 0 || i >= len(s.listed) {
+	if i < 0 || i >= len(s.listed) || s.listed[i].Behind() {
 		return nil
 	}
 	return &s.listed[i]
+}
+
+// servers are those Windows found and those the program found.
+func (s *setupWindow) servers() []worker.Server {
+	s.browsed.Lock()
+	defer s.browsed.Unlock()
+	return worker.Merge(s.found, s.w.c.View().Status.Servers)
 }
 
 // startBrowsing looks for servers with Windows' DNS-SD, and asks Windows
@@ -249,9 +308,7 @@ func (s *setupWindow) stopBrowsing() {
 // listServers shows the servers Windows found and those the program found,
 // keeping the one picked.
 func (s *setupWindow) listServers() {
-	s.browsed.Lock()
-	found := worker.Merge(s.found, s.w.c.View().Status.Servers)
-	s.browsed.Unlock()
+	found := s.servers()
 	if s.listed != nil && slices.Equal(found, s.listed) {
 		return
 	}
@@ -260,23 +317,19 @@ func (s *setupWindow) listServers() {
 	s.listed = found
 	sel := -1
 	for i, f := range found {
-		label := f.Label()
-		if f.Name != "" {
-			label += "  ·  " + f.Host()
-		}
-		s.send(idList, lbAddString, 0, uintptr(unsafe.Pointer(u16(label))))
-		if picked != nil && !s.typing && (f.ID != "" && f.ID == picked.ID || f.Address == picked.Address) {
+		s.send(idList, lbAddString, 0, uintptr(unsafe.Pointer(u16(rowText(f)))))
+		if picked != nil && !s.setup.Typing && (f.ID != "" && f.ID == picked.ID || f.Address == picked.Address) {
 			sel = i
 		}
 	}
-	if sel < 0 && len(found) == 1 {
+	if sel < 0 && len(found) == 1 && !found[0].Behind() {
 		sel = 0
 	}
 	s.send(idList, lbSetCurSel, uintptr(sel), 0)
 	s.setup.Found = len(found)
 }
 
-func (s *setupWindow) message(_ *window, msg uint32, wp, _ uintptr) bool {
+func (s *setupWindow) message(_ *window, msg uint32, wp, lp uintptr) bool {
 	switch msg {
 	case msgRefresh:
 	case msgServers:
@@ -291,8 +344,15 @@ func (s *setupWindow) message(_ *window, msg uint32, wp, _ uintptr) bool {
 			s.setup.Role = worker.RoleWorker
 		}
 	case msgFonts:
-		s.font(idHeading, 160, true)
-		s.font(idCode, 340, true)
+		s.fonts()
+		s.sizeRows(idList)
+		return true
+	case wmDrawItem:
+		d := *(**drawItem)(unsafe.Pointer(&lp)) // the message's DRAWITEMSTRUCT
+		if d.CtlID != idList || int(int32(d.ItemID)) < 0 || int(d.ItemID) >= len(s.listed) {
+			return false
+		}
+		s.drawServer(d, s.listed[d.ItemID])
 		return true
 	default:
 		return false
@@ -329,10 +389,10 @@ func (s *setupWindow) command(_ *window, id, code uint16) bool {
 		return false
 	}
 	switch id {
-	case idChoiceServer:
-		s.act(worker.ActServer)
-	case idChoiceWorker:
-		s.act(worker.ActWorker)
+	case idChoiceServer, idChoiceWorker:
+		// Picking a choice does nothing until Continue.
+	case idUnder:
+		s.act(s.screen.Under.Act)
 	case idFix:
 		s.act(s.screen.Fix.Act)
 	case idOther:
@@ -340,6 +400,10 @@ func (s *setupWindow) command(_ *window, id, code uint16) bool {
 	case idPrimary:
 		s.act(s.screen.Primary.Act)
 	case idBack:
+		if s.screen.Quit {
+			s.act(worker.ActQuit)
+			break
+		}
 		s.back()
 	default:
 		return false
@@ -349,8 +413,8 @@ func (s *setupWindow) command(_ *window, id, code uint16) bool {
 
 func (s *setupWindow) back() {
 	switch {
-	case s.screen.List && s.typing:
-		s.typing = false
+	case s.screen.List && s.setup.Typing:
+		s.setup.Typing = false
 	case s.screen.List:
 		s.setup.At = worker.StepRole
 	default:
@@ -364,15 +428,36 @@ func (s *setupWindow) act(a worker.Action) {
 	w := s.w
 	v := w.c.View()
 	switch a {
+	case worker.ActRole:
+		// Continue, with the choice picked.
+		if len(s.screen.Options) == 2 {
+			pick := s.screen.Options[1].Act
+			if s.checked(idChoiceServer) {
+				pick = s.screen.Options[0].Act
+			}
+			s.act(pick)
+		}
+		return
+	case worker.ActQuit:
+		// On the first launch, closing setup quits the app (closed).
+		s.close(idCancel)
+		return
 	case worker.ActServer:
 		go w.toServer(s.hwnd)
 	case worker.ActWorker:
 		s.setup.Role, s.setup.At = worker.RoleWorker, 0
 	case worker.ActAddress:
 		// From a refusal, it's the server's own address that's asked for.
-		s.setup.At, s.typing = worker.StepServer, true
+		s.setup.At, s.setup.Typing = worker.StepServer, true
 		s.render()
 		s.focus(idAddress)
+		return
+	case worker.ActOpenServer:
+		addr := v.Status.Server.Address
+		if s.setup.Server != nil {
+			addr = s.setup.Server.Address
+		}
+		go openServer(addr)
 		return
 	case worker.ActContinue:
 		c := s.chosen()
@@ -381,7 +466,7 @@ func (s *setupWindow) act(a worker.Action) {
 		}
 		chosen := *c
 		s.setup.Server, s.setup.At, s.setup.Processor = &chosen, 0, false
-		s.typing = false
+		s.setup.Typing = false
 		w.setLeft(nil)
 		if !w.opts.Service {
 			w.save(func(k *worker.Saved) { k.Role, k.Done = worker.RoleWorker, false })
@@ -434,6 +519,14 @@ func (s *setupWindow) act(a worker.Action) {
 		return
 	}
 	s.render()
+}
+
+// openServer opens a server's page in the browser: a web address only,
+// never another kind Windows would open some other way.
+func openServer(address string) {
+	if u, ok := worker.WebAddress(address); ok {
+		OpenURL(u)
+	}
 }
 
 // follow tells the worker program the server chosen, starting it first

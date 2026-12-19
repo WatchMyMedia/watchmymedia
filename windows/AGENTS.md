@@ -140,8 +140,10 @@ This is a separate, pure-Go module. The server remains in `server/`.
     handed back, waits in the app's key file until the app's program joins.
   - Setup and Settings are dialogs from templates built in memory
     (`window_windows.go`), each on a thread of its own; status changes are posted
-    to them. Their words come from `worker.Setup.Screen` and friends, which the Mac
-    tests, so keep wording out of the Windows files.
+    to them. Their words come from `worker.Setup.Screen`, `worker.SettingsWords`
+    and friends, which the Mac tests word for word, so keep wording out of the
+    Windows files. Setup's server list draws its own rows (`list_windows.go`);
+    each row's string, which a screen reader says, has the row's every word.
   - Servers are found with Windows' DNS-SD (`DnsServiceBrowse`); a network
     Windows treats as public hides them, which setup asks the Network List
     Manager about.

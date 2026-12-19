@@ -16,28 +16,42 @@ import (
 
 // Settings' controls.
 const (
-	idSetHead = 1101 + iota
+	idSetTitle = 1101 + iota
+	idSetHead
 	idSetSub
-	idTake
-	idPlaysLabel
-	idPlays
-	idServerLabel
-	idServerName
-	idChange
-	idNameLabel
-	idName
-	idStartsLabel
-	idStarts
-	idShield
-	idAwake
-	idAwakeShield
-	idLogs
-	idUseServer
-	idLeave
-	idVersion
+	idOpen
 	idNoticeBody
 	idNoticePrimary
 	idNoticeOther
+	idConverting
+	idTakeLabel
+	idTakeHelp
+	idTake
+	idPlaysLabel
+	idPlaysHelp
+	idPlays
+	idServerLabel
+	idServerHelp
+	idChange
+	idThisPC
+	idNameLabel
+	idNameHelp
+	idName
+	idStartsLabel
+	idStartsHelp
+	idShield
+	idStartsAdmin
+	idStarts
+	idAwakeLabel
+	idAwakeHelp
+	idAwakeShield
+	idAwake
+	idUpdateLabel
+	idUpdateHelp
+	idUpdate
+	idLogs
+	idUseServer
+	idLeave
 )
 
 // noticeHeight is the room, in dialog units, a fault's words and buttons
@@ -45,8 +59,16 @@ const (
 const noticeHeight = 50
 
 // belowNotice are the controls a notice moves down.
-var belowNotice = []uint16{idTake, idPlaysLabel, idPlays, idServerLabel, idServerName, idChange, idNameLabel, idName,
-	idStartsLabel, idStarts, idShield, idAwake, idAwakeShield, idLogs, idUseServer, idLeave, idVersion, idCancel}
+var belowNotice = []uint16{idConverting, idTakeLabel, idTakeHelp, idTake, idPlaysLabel, idPlaysHelp, idPlays,
+	idServerLabel, idServerHelp, idChange, idThisPC, idNameLabel, idNameHelp, idName, idStartsLabel, idStartsHelp,
+	idShield, idStartsAdmin, idStarts, idAwakeLabel, idAwakeHelp, idAwakeShield, idAwake, idUpdateLabel, idUpdateHelp,
+	idUpdate, idLogs, idUseServer, idLeave}
+
+// The labels and their lines, set in bold and plain.
+var (
+	settingsLabels   = []uint16{idTakeLabel, idPlaysLabel, idServerLabel, idNameLabel, idStartsLabel, idAwakeLabel, idUpdateLabel}
+	settingsHeadings = []uint16{idConverting, idThisPC}
+)
 
 type settingsWindow struct {
 	*window
@@ -82,65 +104,100 @@ func (w *workerUI) openSettings() {
 	}()
 }
 
+// settingsTemplate: the status and Open server at the top, then two
+// groups of rows, each a label with a line under it and its control at
+// the right; Show logs and the ways out at the foot. Every change applies
+// at once, so there is no OK; Esc and the title bar's close button close
+// it.
 func settingsTemplate() []byte {
-	const left, labels, field, width = 14, 92, 106, 266
-	label := func(id uint16, y int16, text string) control {
-		return control{id: id, class: classStatic, text: text, style: ssLeft | ssNoPrefix, x: left, y: y + 2, cx: labels, cy: 10}
+	const left, right, field, labels = 14, 326, 200, 180
+	text := func(id uint16, y, cy int16) control {
+		return control{id: id, class: classStatic, style: ssLeft | ssNoPrefix, x: left, y: y, cx: labels, cy: cy}
 	}
-	return template("WatchMyMedia worker", 280, 214, []control{
-		{id: idSetHead, class: classStatic, style: ssLeft | ssNoPrefix, x: left, y: 10, cx: width - left, cy: 14},
-		{id: idSetSub, class: classStatic, style: ssLeft | ssNoPrefix, x: left, y: 25, cx: width - left, cy: 10},
+	// row is a label, the line under it, and the control at the right.
+	row := func(label, help uint16, y int16, ctl control) []control {
+		ctl.y += y
+		return []control{text(label, y, 10), text(help, y+10, 10), ctl}
+	}
+	toggle := func(id uint16) control {
+		return control{id: id, class: classButton, style: wsTabStop | bsAutoCheck, x: right - 34, y: 3, cx: 34, cy: 12}
+	}
+	controls := []control{
+		{id: idSetTitle, class: classStatic, style: ssLeft | ssNoPrefix, x: left, y: 8, cx: right - left, cy: 16},
+		{id: idSetHead, class: classStatic, style: ssLeft | ssNoPrefix, x: left, y: 30, cx: right - left - 76, cy: 10},
+		{id: idSetSub, class: classStatic, style: ssLeft | ssNoPrefix, x: left, y: 42, cx: right - left - 76, cy: 10},
+		{id: idOpen, class: classButton, style: wsTabStop | bsPushButton, x: right - 70, y: 32, cx: 70, cy: 14},
 		// A fault after joining: what it is and its fix, in place of the
 		// second line, shown by render.
-		{id: idNoticeBody, class: classStatic, style: ssLeft | ssNoPrefix, x: left, y: 26, cx: width - left, cy: 40},
-		{id: idNoticePrimary, class: classButton, style: wsTabStop | bsPushButton, x: left, y: 69, cx: 104, cy: 14},
-		{id: idNoticeOther, class: classButton, style: wsTabStop | bsPushButton, x: left + 108, y: 69, cx: 104, cy: 14},
-		{id: idTake, class: classButton, text: "Take new plays", style: wsTabStop | wsGroup | bsAutoCheck, x: left, y: 44, cx: width - left, cy: 12},
-		label(idPlaysLabel, 62, "Plays at once"),
-		{id: idPlays, class: classComboBox, style: wsTabStop | wsVScroll | cbsDropList, x: field, y: 62, cx: width - field, cy: 160},
-		label(idServerLabel, 82, "Server"),
-		{id: idServerName, class: classStatic, style: ssLeft | ssNoPrefix | ssEditControl, x: field, y: 84, cx: width - field - 54, cy: 10},
-		{id: idChange, class: classButton, text: "Change…", style: wsTabStop | bsPushButton, x: width - 50, y: 81, cx: 50, cy: 14},
-		label(idNameLabel, 102, "Name"),
-		{id: idName, class: classEdit, style: wsTabStop | wsBorder | esAutoHScroll, x: field, y: 101, cx: width - field, cy: 14},
-		label(idStartsLabel, 122, "Starts"),
-		{id: idStarts, class: classComboBox, style: wsTabStop | wsVScroll | cbsDropList, x: field, y: 121, cx: width - field - 14, cy: 60},
-		{id: idShield, class: classStatic, style: ssIcon, x: width - 10, y: 122, cx: 10, cy: 10},
-		// It stays awake while it converts, whatever this says.
-		{id: idAwake, class: classButton, text: "Keep this PC awake on power, ready to convert", style: wsTabStop | bsAutoCheck, x: left, y: 142, cx: width - left - 14, cy: 12},
-		{id: idAwakeShield, class: classStatic, style: ssIcon, x: width - 10, y: 143, cx: 10, cy: 10},
-		{id: idLogs, class: classButton, text: "Show logs", style: wsTabStop | bsPushButton, x: left, y: 164, cx: 70, cy: 14},
-		{id: idUseServer, class: classButton, text: "Use as a server…", style: wsTabStop | bsPushButton, x: left + 74, y: 164, cx: 84, cy: 14},
-		{id: idLeave, class: classButton, style: wsTabStop | bsPushButton, x: left + 162, y: 164, cx: width - left - 162, cy: 14},
-		{id: idVersion, class: classStatic, style: ssLeft | ssNoPrefix, x: left, y: 192, cx: 150, cy: 10},
-		// Not the default button: Enter in the name sends it.
-		{id: idCancel, class: classButton, text: "Close", style: wsTabStop | bsPushButton, x: width - 60, y: 189, cx: 60, cy: 14},
-	})
+		{id: idNoticeBody, class: classStatic, style: ssLeft | ssNoPrefix, x: left, y: 42, cx: right - left, cy: 34},
+		{id: idNoticePrimary, class: classButton, style: wsTabStop | bsPushButton, x: left, y: 80, cx: 104, cy: 14},
+		{id: idNoticeOther, class: classButton, style: wsTabStop | bsPushButton, x: left + 108, y: 80, cx: 104, cy: 14},
+		text(idConverting, 62, 12),
+	}
+	controls = append(controls, row(idTakeLabel, idTakeHelp, 78, toggle(idTake))...)
+	controls = append(controls, row(idPlaysLabel, idPlaysHelp, 102,
+		control{id: idPlays, class: classComboBox, style: wsTabStop | wsVScroll | cbsDropList, x: field, y: 2, cx: right - field, cy: 160})...)
+	controls = append(controls, row(idServerLabel, idServerHelp, 126,
+		control{id: idChange, class: classButton, style: wsTabStop | bsPushButton, x: right - 50, y: 2, cx: 50, cy: 14})...)
+	controls = append(controls, text(idThisPC, 152, 12))
+	controls = append(controls, row(idNameLabel, idNameHelp, 168,
+		control{id: idName, class: classEdit, style: wsTabStop | wsBorder | esAutoHScroll, x: field, y: 2, cx: right - field, cy: 14})...)
+	// Starts' line is two, and the shield's sentence a third.
+	controls = append(controls,
+		text(idStartsLabel, 192, 10),
+		text(idStartsHelp, 202, 18),
+		control{id: idShield, class: classStatic, style: ssIcon, x: left, y: 220, cx: 10, cy: 10},
+		control{id: idStartsAdmin, class: classStatic, style: ssLeft | ssNoPrefix, x: left + 12, y: 221, cx: labels - 12, cy: 10},
+		control{id: idStarts, class: classComboBox, style: wsTabStop | wsVScroll | cbsDropList, x: field, y: 194, cx: right - field, cy: 60},
+	)
+	// The service's Keep awake is the PC's, and needs an administrator.
+	awake := row(idAwakeLabel, idAwakeHelp, 238, toggle(idAwake))
+	awake = append(awake, control{id: idAwakeShield, class: classStatic, style: ssIcon, x: right - 48, y: 241, cx: 10, cy: 10})
+	controls = append(controls, awake...)
+	controls = append(controls, row(idUpdateLabel, idUpdateHelp, 262, toggle(idUpdate))...)
+	controls = append(controls,
+		control{id: idLogs, class: classButton, style: wsTabStop | bsPushButton, x: left, y: 292, cx: 60, cy: 14},
+		control{id: idUseServer, class: classButton, style: wsTabStop | bsPushButton, x: right - 208, y: 292, cx: 84, cy: 14},
+		control{id: idLeave, class: classButton, style: wsTabStop | bsPushButton, x: right - 120, y: 292, cx: 120, cy: 14},
+	)
+	return template("WatchMyMedia Settings", 340, 314, controls)
 }
 
 func (s *settingsWindow) init(*window) {
-	s.font(idSetHead, 130, true)
+	s.fonts()
 	s.send(idName, emLimitText, 60, 0)
 	for _, c := range worker.StartsChoices(displayName()) {
 		s.send(idStarts, cbAddString, 0, uintptr(unsafe.Pointer(u16(c))))
 	}
-	// Windows' shield beside Starts: the service needs an administrator.
+	// Windows' shield: Before anyone signs in needs an administrator.
 	if icon := smallShield(); icon != 0 {
 		s.send(idShield, stmSetIcon, icon, 0)
 		s.send(idAwakeShield, stmSetIcon, icon, 0)
 	}
-	// The service's Keep awake is the PC's, and needs one too.
 	s.show(s.w.opts.Service, idAwakeShield)
-	s.setText(idVersion, "WatchMyMedia "+s.w.app.version)
 	s.render()
 	setForeground.Call(s.hwnd)
+}
+
+// fonts are the title's, the headings' and the labels', for the window's
+// DPI.
+func (s *settingsWindow) fonts() {
+	s.font(idSetTitle, 160, true)
+	s.font(idSetHead, 100, true)
+	for _, id := range settingsHeadings {
+		s.font(id, 115, true)
+	}
+	for _, id := range settingsLabels {
+		s.font(id, 100, true)
+	}
 }
 
 func (s *settingsWindow) render() {
 	w := s.w
 	v := w.c.View()
 	st := v.Status
-	head, sub := worker.Describe(v, w.installing())
+	words := worker.SettingsWords(st)
+	head, sub := worker.SettingsStatus(v, w.installing())
 	n, noticed := worker.Setup{}.Notice(v, worker.Details{Service: w.opts.Service})
 	if noticed && w.installing().Running == "" {
 		head, sub = n.Heading, ""
@@ -148,8 +205,16 @@ func (s *settingsWindow) render() {
 		n, noticed = worker.Notice{}, false
 	}
 	s.notice = n
-	s.setText(idSetHead, head)
-	s.setText(idSetSub, sub)
+	for id, t := range map[uint16]string{idSetTitle: words.Title, idSetHead: head, idSetSub: sub, idOpen: words.Open,
+		idConverting: words.Converting, idThisPC: words.ThisPC,
+		idTakeLabel: words.Take, idTakeHelp: words.TakeHelp, idPlaysLabel: words.Plays, idPlaysHelp: words.PlaysHelp,
+		idServerLabel: words.Server, idServerHelp: words.ServerHelp, idChange: words.Change,
+		idNameLabel: words.Name, idNameHelp: words.NameHelp, idStartsLabel: words.Starts, idStartsHelp: words.StartsHelp,
+		idStartsAdmin: words.StartsAdmin, idAwakeLabel: words.Awake, idAwakeHelp: words.AwakeHelp,
+		idUpdateLabel: words.Update, idUpdateHelp: words.UpdateHelp,
+		idLogs: words.Logs, idUseServer: words.UseServer, idLeave: words.Leave} {
+		s.setText(id, t)
+	}
 	s.setText(idNoticeBody, n.Body)
 	for id, b := range map[uint16]worker.Button{idNoticePrimary: n.Primary, idNoticeOther: n.Other} {
 		s.setText(id, b.Text)
@@ -166,8 +231,10 @@ func (s *settingsWindow) render() {
 		}
 		s.shift(dy, belowNotice...)
 	}
+	_, web := worker.WebAddress(st.Server.Address)
+	s.enable(web && st.State != worker.StateUnreachable, idOpen)
 	have := v.Have && st.Joined()
-	s.check(idTake, have && !st.Paused && st.State != worker.StatePaused)
+	s.toggle(idTake, have && !st.Paused && st.State != worker.StatePaused)
 	if st.MeasuredPlays != s.plays || s.send(idPlays, cbGetCurSel, 0, 0) != uintptr(worker.PlaysIndex(st.MaxPlays)) {
 		s.plays = st.MeasuredPlays
 		s.send(idPlays, cbReset, 0, 0)
@@ -176,23 +243,24 @@ func (s *settingsWindow) render() {
 		}
 		s.send(idPlays, cbSetCurSel, uintptr(worker.PlaysIndex(st.MaxPlays)), 0)
 	}
-	server := "Not chosen yet"
-	if st.Server.Address != "" {
-		server = st.ServerName()
-	}
-	s.setText(idServerName, server)
 	if call(getFocus) != s.item(idName) {
 		s.setText(idName, st.Name)
 	}
-	s.enable(have, idTake, idPlays, idName)
+	s.enable(have, idTake, idPlays, idName, idUpdate)
 	if starts := w.starts(); starts != s.starts {
 		s.starts = starts
 		s.send(idStarts, cbSetCurSel, uintptr(starts), 0)
 	}
-	s.check(idAwake, w.keepAwakeSetting())
-	s.setText(idLeave, "Leave "+st.ServerName()+"…")
+	s.toggle(idAwake, w.keepAwakeSetting())
+	s.toggle(idUpdate, st.AutoUpdates())
 	s.shield(idLeave, w.opts.Service)
 	s.enable(have, idLeave)
+}
+
+// toggle sets a switch, and the word beside it.
+func (s *settingsWindow) toggle(id uint16, on bool) {
+	s.check(id, on)
+	s.setText(id, worker.OnOff(on))
 }
 
 func (s *settingsWindow) message(_ *window, msg uint32, _, _ uintptr) bool {
@@ -201,7 +269,7 @@ func (s *settingsWindow) message(_ *window, msg uint32, _, _ uintptr) bool {
 		s.render()
 		return true
 	case msgFonts:
-		s.font(idSetHead, 130, true)
+		s.fonts()
 		return true
 	}
 	return false
@@ -229,11 +297,23 @@ func (s *settingsWindow) command(_ *window, id, code uint16) bool {
 		return false
 	case id == idTake:
 		paused := !s.checked(idTake)
+		s.setText(idTake, worker.OnOff(!paused))
 		go w.do(func(ctx context.Context) error { return w.c.Change(ctx, worker.Settings{Paused: &paused}) })
+	case id == idUpdate:
+		on := s.checked(idUpdate)
+		s.setText(idUpdate, worker.OnOff(on))
+		go func() {
+			w.do(func(ctx context.Context) error { return w.c.Change(ctx, worker.Settings{AutoUpdate: &on}) })
+			// It shows what the program kept.
+			s.post(msgRefresh, 0)
+		}()
+	case id == idOpen:
+		go openServer(w.c.View().Status.Server.Address)
 	case id == idChange:
 		w.openSetup(worker.StepServer)
 	case id == idAwake:
 		on := s.checked(idAwake)
+		s.setText(idAwake, worker.OnOff(on))
 		go func() {
 			if err := w.setKeepAwakeSetting(on); err != nil && !errors.Is(err, errQuiet) {
 				Error(err)

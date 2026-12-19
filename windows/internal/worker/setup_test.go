@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -247,6 +248,19 @@ func TestTheMenuInItsFourStates(t *testing.T) {
 	if got := texts(Menu(converting, Install{Running: "3.3.1"})); got != "Updating to 3.3.1 | Back in about a minute | Pause converting (off) | Open Robin's server | Settings | Quit WatchMyMedia" {
 		t.Error(got)
 	}
+	// The server moved to a release: the app, or the service's task,
+	// updates this PC by itself, so the menu never asks the person to.
+	ahead := running(Status{State: StateNeedsUpdate, Error: ErrVersion, Update: &Update{Version: "3.3.1"}})
+	if got := texts(Menu(ahead, Install{})); got != "Updating to 3.3.1 | Back in about a minute | Pause converting (off) | Open Robin's server | Settings | Quit WatchMyMedia" {
+		t.Error(got)
+	}
+	if got := texts(Menu(ahead, Install{Missing: "3.3.1"})); got != "Needs WatchMyMedia 3.3.1 | Waits until it's out for Windows | Pause converting | Open Robin's server | Settings | Quit WatchMyMedia" {
+		t.Error(got)
+	}
+	manual := running(Status{State: StateNeedsUpdate, Error: ErrVersion, Update: &Update{Version: "3.3.1"}, AutoUpdate: new(false)})
+	if got := texts(Menu(manual, Install{})); got != "Needs WatchMyMedia 3.3.1 | Install it to help Robin's server | Pause converting | Open Robin's server | Settings | Quit WatchMyMedia" {
+		t.Error(got)
+	}
 	away := running(Status{State: StateUnreachable})
 	away.Reached = time.Date(2026, 12, 18, 20, 41, 0, 0, time.Local)
 	if got := texts(Menu(away, Install{})); got != "Can't reach Robin's server | Trying again · last reached 20:41 | Try now | Open Robin's server (off) | Settings | Quit WatchMyMedia" {
@@ -411,22 +425,21 @@ func TestSetupSaysWhatToDoAtEachStep(t *testing.T) {
 		v     View
 		check func(Screen) bool
 	}{
-		{"the first question", Setup{}, View{}, func(s Screen) bool { return s.Choices && s.Step == "" && s.Primary.Act == ActNone }},
+		{"the first question", Setup{}, View{}, func(s Screen) bool { return len(s.Options) == 2 && s.Step == "" && s.Primary.Act == ActRole }},
 		{"looking", Setup{Role: RoleWorker}, View{}, func(s Screen) bool { return s.List && s.Busy && s.Step == "Step 1 of 3" }},
 		{"none found", Setup{Role: RoleWorker, Looked: true}, View{}, func(s Screen) bool { return !s.Busy && strings.Contains(s.Body, "enter its address") }},
-		{"public network", Setup{Role: RoleWorker, Looked: true, Public: true}, View{}, func(s Screen) bool { return s.Fix.Act == ActNetwork }},
-		{"asking", worker, View{Phase: PhaseStarting}, func(s Screen) bool { return s.Busy && s.Heading == "Asking Robin's server to let this PC in" }},
-		{"the code", worker, running(Status{State: StateWaiting, Code: "K7PX", Server: Server{ID: "srv-1", Name: "Robin's server"}}),
-			func(s Screen) bool { return s.Code == "K7PX" && s.Primary.Act == ActApprove && s.Step == "Step 2 of 3" }},
-		{"no answer", worker, running(Status{State: StateFinding, Error: ErrNoAnswer}), func(s Screen) bool {
-			return s.Heading == "Robin's server isn't answering" && strings.Contains(s.Body, "at 192.0.2.10") && s.Primary.Act == ActAskAgain
+		{"typing an address on a public network", Setup{Role: RoleWorker, Looked: true, Public: true, Typing: true}, View{}, func(s Screen) bool {
+			return s.List && s.Under.Act == ActNone && s.Heading == "Which server will this PC help?"
 		}},
+		{"asking", worker, View{Phase: PhaseStarting}, func(s Screen) bool { return s.Busy && s.Heading == "Asking Robin's server to let this PC in" }},
 		{"keeps stopping", worker, View{Phase: PhaseFailed, Error: "the worker stopped: exit status 1"}, func(s Screen) bool {
 			return s.Fix.Act == ActShowLogs && s.Primary.Act == ActTryAgain && strings.HasPrefix(s.Body, "the worker stopped")
 		}},
-		{"ready", worker, joined, func(s Screen) bool {
-			return s.Heading == "This PC is ready" && s.Rows[0][1] == "NVIDIA GeForce RTX 4060" && s.Rows[1][1] == "Up to 6 plays at once" &&
-				s.Rows[2][1] == "When Jo signs in" && s.Rows[3][1] == "Jo's PC" && s.Primary.Act == ActDone && s.Other.Act == ActSettings
+		{"a limit chosen", worker, running(Status{State: StateJoined, Name: "Jo's PC", MaxPlays: 3, MeasuredPlays: 6, Server: joined.Status.Server}), func(s Screen) bool {
+			return s.Rows[2] == [2]string{"Plays at once", "Up to 3"} && s.Rows[1] == [2]string{"Converts with", "The processor"}
+		}},
+		{"Update automatically off", worker, running(Status{State: StateJoined, Name: "Jo's PC", AutoUpdate: new(false), Server: joined.Status.Server}), func(s Screen) bool {
+			return s.Rows[4] == [2]string{"Updates", "Off"}
 		}},
 	} {
 		s := c.setup.Screen(c.setup.Page(c.v, time.Now()), c.v, d)
@@ -434,15 +447,188 @@ func TestSetupSaysWhatToDoAtEachStep(t *testing.T) {
 			t.Errorf("%s: %+v", c.name, s)
 		}
 	}
-	noGPU := joined
-	noGPU.Status.Error = ErrNoGPU
-	s := worker.Screen(worker.Page(noGPU, time.Now()), noGPU, d)
-	if s.Heading != "This PC converts on its processor" || !strings.Contains(s.Body, "NVIDIA GeForce RTX 4060") ||
-		!strings.Contains(s.Body, "up to 6 plays at once") || s.Other.Act != ActTestAgain {
-		t.Errorf("no graphics card: %+v", s)
+	opened := d
+	opened.Starts = StartsWhenOpened
+	if s := worker.Screen(worker.Page(joined, time.Now()), joined, opened); s.Body != "Robin's server sends it plays to convert by itself while WatchMyMedia is open." {
+		t.Errorf("ready, starting only when opened: %q", s.Body)
 	}
 	if u := ApproveURL("http://192.0.2.10:27587/", "K7PX"); u != "http://192.0.2.10:27587/settings/transcoding/approve?code=K7PX&from=app" {
 		t.Error(u)
+	}
+}
+
+// Each page of setup says what was approved for it, word for word.
+func TestSetupsPagesSayWhatWasApproved(t *testing.T) {
+	now := time.Date(2026, 12, 18, 20, 16, 0, 0, time.UTC)
+	d := Details{Person: "Jo", Starts: StartsAtSignIn, AppVersion: "3.3.0", Now: now}
+	robin := &Server{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.10:27587", Version: "3.3.0"}
+	worker := Setup{Role: RoleWorker, Server: robin}
+	page := func(u Setup, v View) Screen { return u.Screen(u.Page(v, now), v, d) }
+	type b = Button
+
+	// The first question.
+	s := page(Setup{First: true, Near: "Robin's server"}, View{})
+	if s.Heading != "What will this PC do?" || s.Body != "You can change this later in Settings." || s.Hint != "Robin's server is on this network." ||
+		!s.Quit || s.Back || s.Primary != (b{Act: ActRole, Text: "Continue"}) {
+		t.Errorf("the first question: %+v", s)
+	}
+	want := []Option{
+		{Act: ActServer, Title: "Be my media server", Note: "Keep your movies, shows and Live TV here, and play them on your TVs, phones and computers."},
+		{Act: ActWorker, Title: "Help my server convert video", On: true, Note: "Take on the work of converting files a TV or phone can't play as they are, with this PC's graphics card. Nothing else is set up on this PC."},
+	}
+	if !slices.Equal(s.Options, want) {
+		t.Errorf("the two choices: %+v", s.Options)
+	}
+	if s := page(Setup{Role: RoleWorker, At: StepRole}, View{}); s.Quit || s.Hint != "" {
+		t.Errorf("the first question again, with a choice made: %+v", s)
+	}
+
+	// Which server.
+	s = page(Setup{Role: RoleWorker, Looked: true, Found: 2}, View{})
+	if s.Step != "Step 1 of 3" || s.Heading != "Which server will this PC help?" || s.Body != "These are the WatchMyMedia servers on your network." ||
+		s.Under != (b{Act: ActAddress, Text: "Enter an address…"}) || s.UnderNote != "For one on another part of your network." ||
+		!s.Back || s.Primary != (b{Act: ActContinue, Text: "Continue"}) || !s.List {
+		t.Errorf("which server: %+v", s)
+	}
+	for _, c := range []struct {
+		server               Server
+		name, detail, reason string
+	}{
+		{Server{Name: "Robin's server", Model: "Mac Studio", Address: "http://192.0.2.10:27587", Version: "3.3.0"}, "Robin's server", "Mac Studio · 192.0.2.10", ""},
+		{Server{Name: "Jo's laptop", Model: "MacBook Air", Address: "http://192.0.2.40:27587", Version: "3.2.3"}, "Jo's laptop", "MacBook Air · 192.0.2.40", "Needs an update first"},
+		{Server{Name: "Cellar", Address: "http://192.0.2.41:27600", Version: "3.3.1"}, "Cellar", "192.0.2.41:27600", ""},
+	} {
+		if name, detail, reason := c.server.Entry(); name != c.name || detail != c.detail || reason != c.reason {
+			t.Errorf("the list's row: %q %q %q", name, detail, reason)
+		}
+	}
+
+	// Windows treats the network as public: in place of the step.
+	s = page(Setup{Role: RoleWorker, Looked: true, Public: true}, View{})
+	if s.Heading != "Windows treats this network as public" ||
+		s.Body != "So WatchMyMedia can't look for servers on it. Make it a private network in Settings › Network & internet, or enter the server's address." ||
+		s.Other != (b{Act: ActNetwork, Text: "Open network settings"}) || s.Primary != (b{Act: ActAddress, Text: "Enter an address…"}) || s.List {
+		t.Errorf("public network: %+v", s)
+	}
+
+	// Approve.
+	s = page(worker, running(Status{State: StateWaiting, Code: "M3TA", Server: Server{ID: "srv-1", Name: "Robin's server"}}))
+	if s.Step != "Step 2 of 3" || s.Heading != "Approve this PC" ||
+		s.Body != "Robin's server lets a machine in once an admin approves it. Sign in to approve it in your browser, or approve this code on Robin's server from any device." ||
+		s.Code != "M3TA" || s.Note != "Waiting for an admin to approve it" || !s.Spin || !s.Back || s.Primary != (b{Act: ActApprove, Text: "Sign in and approve"}) {
+		t.Errorf("approve: %+v", s)
+	}
+
+	// When setup can't go on: what it says, and its fixes.
+	for _, c := range []struct {
+		name           string
+		u              Setup
+		st             Status
+		heading, body  string
+		primary, other Button
+	}{
+		{"no answer", worker, Status{State: StateFinding, Error: ErrNoAnswer},
+			"Robin's server didn't answer", "Check that it's on and that this PC is on the same network. This PC keeps trying.",
+			b{Act: ActChoose, Text: "Choose another server"}, b{Act: ActAskAgain, Text: "Try again"}},
+		{"not on its network", worker, Status{State: StateAsking, Error: ErrNotLocal},
+			"Robin's server only lets in machines on its own network", "This PC reaches it from outside, such as through a VPN. Join the network the server is on, then try again.",
+			b{Act: ActAskAgain, Text: "Try again"}, b{}},
+		{"nobody approved it", worker, Status{State: StateWaiting, Error: ErrExpired},
+			"Nobody approved this PC", "The browser was closed, or 10 minutes passed. Ask again for a new code.",
+			b{Act: ActAskAgain, Text: "Ask again"}, b{}},
+		{"the server needs an update", Setup{Role: RoleWorker, Server: &Server{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.10:27587", Version: "3.2.3"}}, Status{},
+			"Robin's server needs an update first", "It's on 3.2.3 and this PC on 3.3.0. Update Robin's server, and this PC joins by itself. (When the server is ahead, this PC updates itself without asking.)",
+			b{Act: ActOpenServer, Text: "Open Robin's server"}, b{}},
+		{"the program says the server needs an update", worker, Status{State: StateAsking, Error: ErrVersion, Server: Server{ID: "srv-1", Name: "Robin's server", Address: robin.Address, Version: "3.2.3"}},
+			"Robin's server needs an update first", "It's on 3.2.3 and this PC on 3.3.0. Update Robin's server, and this PC joins by itself. (When the server is ahead, this PC updates itself without asking.)",
+			b{Act: ActOpenServer, Text: "Open Robin's server"}, b{}},
+	} {
+		v := running(c.st)
+		if c.st.State == "" {
+			v = View{}
+		}
+		s := page(c.u, v)
+		if s.Heading != c.heading || s.Body != c.body || s.Primary != c.primary || s.Other != c.other {
+			t.Errorf("%s: %+v", c.name, s)
+		}
+	}
+
+	// Ready: testing first, then the five rows.
+	testing := running(Status{State: StateTesting, Server: Server{ID: "srv-1", Name: "Robin's server", Address: robin.Address}})
+	s = page(worker, testing)
+	if s.Step != "Step 3 of 3" || s.Heading != "Setting up this PC" ||
+		s.Body != "Testing its graphics card, to know what it can convert and how many plays it can take. About a minute." ||
+		!s.Busy || s.Primary != (b{Act: ActDone, Text: "Done", Disabled: true}) {
+		t.Errorf("testing: %+v", s)
+	}
+	joined := running(Status{State: StateJoined, Name: "Jo's PC", GPU: "NVIDIA GeForce RTX 4060", MeasuredPlays: 6,
+		Server: Server{ID: "srv-1", Name: "Robin's server", Address: robin.Address}})
+	s = page(worker, joined)
+	rows := [][2]string{{"Name on Robin's server", "Jo's PC"}, {"Converts with", "NVIDIA GeForce RTX 4060"}, {"Plays at once", "Up to 6, as tested"},
+		{"Starts", "When Jo signs in"}, {"Updates", "Automatic, with Robin's server"}}
+	if s.Step != "Step 3 of 3" || s.Heading != "This PC now helps Robin's server" ||
+		s.Body != "Robin's server sends it plays to convert by itself. WatchMyMedia stays in the notification area and starts when you sign in." ||
+		!slices.Equal(s.Rows, rows) || s.Hint != "Change any of these in Settings, now or later." ||
+		s.Other != (b{Act: ActSettings, Text: "Open Settings"}) || s.Primary != (b{Act: ActDone, Text: "Done"}) {
+		t.Errorf("ready: %+v", s)
+	}
+	noGPU := running(Status{State: StateJoined, Error: ErrNoGPU, Name: "Jo's PC", MeasuredPlays: 2, Server: joined.Status.Server})
+	s = page(worker, noGPU)
+	if s.Heading != "The graphics card couldn't be used" ||
+		s.Body != "Its driver is older than WatchMyMedia needs, so this PC converts with its processor: up to 2 plays at once. Update the driver, then test again." ||
+		s.Other != (b{Act: ActTestAgain, Text: "Test again"}) || s.Primary != (b{Act: ActProcessor, Text: "Continue with the processor"}) {
+		t.Errorf("no graphics card: %+v", s)
+	}
+}
+
+// Settings says what was approved for it, word for word.
+func TestSettingsSaysWhatWasApproved(t *testing.T) {
+	server := Server{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.10:27587", Version: "3.3.0"}
+	w := SettingsWords(Status{State: StateJoined, Server: server})
+	want := SettingsText{
+		Title: "Settings", Open: "Open server",
+		Converting: "Converting", ThisPC: "This PC",
+		Take: "Take new plays", TakeHelp: "Turn off to pause. Plays already here finish first.",
+		Plays: "Plays at once", PlaysHelp: "Automatic is what this PC measured.",
+		Server: "Server", ServerHelp: "Robin's server · 192.0.2.10", Change: "Change",
+		Name: "Name", NameHelp: "How Robin's server lists it.",
+		Starts: "Starts", StartsHelp: "Before anyone signs in runs it as a Windows service, for a PC nobody signs in to.",
+		StartsAdmin: "Windows asks for an administrator once.",
+		Awake:       "Keep this PC awake while plugged in", AwakeHelp: "The display still turns off.",
+		Update: "Update automatically", UpdateHelp: "Keeps it on Robin's server's version, 3.3.0 now.",
+		Logs: "Show logs", UseServer: "Use as a server…", Leave: "Leave Robin's server…",
+	}
+	if w != want {
+		t.Errorf("Settings' words:\n%+v\nwant\n%+v", w, want)
+	}
+	if OnOff(true) != "On" || OnOff(false) != "Off" {
+		t.Error("a switch's state")
+	}
+	going := running(Status{State: StateJoined, Plays: 2, MeasuredPlays: 6, GPU: "NVIDIA GeForce RTX 4060", Server: server})
+	if head, sub := SettingsStatus(going, Install{}); head != "Converting 2 plays for Robin's server" || sub != "Ready for up to 6 at once, with NVIDIA GeForce RTX 4060" {
+		t.Errorf("converting: %q %q", head, sub)
+	}
+	paused := running(Status{State: StatePaused, Paused: true, MeasuredPlays: 6, Server: server})
+	if head, sub := SettingsStatus(paused, Install{}); head != "Paused" || sub != "Robin's server sends it no new plays until Take new plays is on again" {
+		t.Errorf("paused: %q %q", head, sub)
+	}
+	if head, _ := SettingsStatus(going, Install{Running: "3.3.1"}); head != "Updating to 3.3.1" {
+		t.Errorf("updating: %q", head)
+	}
+	if h, _ := SettingsStatus(running(Status{State: StateUnreachable, Server: server}), Install{}); h != "Can't reach Robin's server" {
+		t.Errorf("unreachable: %q", h)
+	}
+}
+
+// The server's page opens in the browser only from a web address.
+func TestOnlyAWebAddressOpensInTheBrowser(t *testing.T) {
+	for in, want := range map[string]string{"http://192.0.2.10:27587": "http://192.0.2.10:27587", " https://media.example.com/ ": "https://media.example.com/",
+		"file:///C:/Windows/System32/calc.exe": "", `\\192.0.2.10\share`: "", "ms-settings:network": "", "javascript:alert(1)": "",
+		"http://user:pass@192.0.2.10": "", "": "", "C:\\Program Files": ""} {
+		got, ok := WebAddress(in)
+		if got != want || ok != (want != "") {
+			t.Errorf("%q: %q %v", in, got, ok)
+		}
 	}
 }
 

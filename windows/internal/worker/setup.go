@@ -81,6 +81,14 @@ type Setup struct {
 	// Left is the server just left without telling it, which still
 	// lists this PC.
 	Left *Server
+	// Typing: the box for a server's address shows, in place of the
+	// list's own fault.
+	Typing bool
+	// First: nothing chosen yet, so the first question offers Quit.
+	First bool
+	// Near is a server found on the network, named under the first
+	// question.
+	Near string
 }
 
 // Page is what setup shows now.
@@ -107,7 +115,7 @@ func (u Setup) Page(v View, now time.Time) Page {
 	if chosen == nil || u.At == StepServer {
 		p := Page{Step: StepServer}
 		switch {
-		case u.Public && u.Looked && u.Found == 0:
+		case u.Public && u.Looked && u.Found == 0 && !u.Typing:
 			p.Fault = FaultPublic
 		case u.Left != nil:
 			p.Fault = FaultLeft

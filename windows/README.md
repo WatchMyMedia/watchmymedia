@@ -153,7 +153,9 @@ approval of the code it shows (on the server's Transcoding page, or with **Sign 
 and approve**, which opens the approval page in the browser), and then it says the
 PC is ready, naming the graphics card it converts with, or that it converts on its
 processor and how many plays at once. A network Windows treats as public hides the
-server; setup then offers Windows' network settings.
+server; setup then offers Windows' network settings. A server on a release older
+than the first with a worker is listed as **Needs an update first** and can't be
+chosen.
 
 The tray runs `watchmymedia-server.exe worker` with
 `WATCHMYMEDIA_WORKER_INSTALL=windows-app` and its folder in
@@ -161,9 +163,10 @@ The tray runs `watchmymedia-server.exe worker` with
 keeps the server it follows in `server.json` there, and the machine's id in
 `machine-id`, which only joining as a new machine changes, and is told a new one through
 its control address; the tray keeps the PC's key in the Credential Manager once the
-program has joined with it. Its icon's left click opens Settings: Take new plays, Plays
-at once, the server, the PC's name, when it starts, keeping the PC awake on mains
-power, Use as a server and Leave. It stays awake while it converts, on battery too.
+program has joined with it. Its icon's left click opens Settings: Open server, Take new
+plays, Plays at once, the server, the PC's name, when it starts, keeping the PC awake
+while plugged in, Update automatically, Use as a server and Leave. Each applies as
+soon as it changes. It stays awake while it converts, on battery too.
 The right click opens the menu: what it is doing, Pause or Resume, Open the server,
 Settings and Quit, which asks first while plays convert. When the server runs
 another version, a release build installs exactly that version, betas included and

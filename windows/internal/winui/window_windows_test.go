@@ -29,21 +29,40 @@ func TestSetupAndSettingsOpen(t *testing.T) {
 		t.Fatal("Windows didn't make setup's window")
 	}
 	defer destroyWindow.Call(h)
-	if !s.visible(idChoiceServer) || !s.visible(idChoiceWorker) || s.visible(idList) || s.visible(idBack) {
+	if !s.visible(idChoiceServer) || !s.visible(idChoiceWorker) || s.visible(idList) {
 		t.Error("the first question doesn't show its two choices alone")
 	}
-	if s.text(idHeading) != "What will this PC do?" {
-		t.Errorf("heading %q", s.text(idHeading))
+	if s.text(idHeading) != "What will this PC do?" || s.text(idChoiceWorker) != "Help my server convert video" || s.text(idPrimary) != "Continue" {
+		t.Errorf("the first question: %q %q %q", s.text(idHeading), s.text(idChoiceWorker), s.text(idPrimary))
 	}
-	s.act(worker.ActWorker)
-	if s.visible(idChoiceServer) || !s.visible(idList) || !s.visible(idBack) || s.text(idStep) != "Step 1 of 3" {
-		t.Error("choosing to help a server didn't go to the server list")
+	// The first launch: Quit where Back goes, and helping picked.
+	if !s.visible(idBack) || s.text(idBack) != "Quit" || !s.checked(idChoiceWorker) || s.checked(idChoiceServer) {
+		t.Errorf("the first launch's buttons: %q", s.text(idBack))
+	}
+	s.act(worker.ActRole)
+	if s.visible(idChoiceServer) || !s.visible(idList) || !s.visible(idBack) || s.text(idBack) != "Back" || s.text(idStep) != "Step 1 of 3" {
+		t.Error("Continue, with helping picked, didn't go to the server list")
+	}
+	if !s.visible(idUnder) || s.text(idUnder) != "Enter an address…" || s.text(idUnderNote) != "For one on another part of your network." {
+		t.Errorf("under the list: %q %q", s.text(idUnder), s.text(idUnderNote))
 	}
 	if s.enabled(idPrimary) {
 		t.Error("Continue with no server chosen")
 	}
+	// A server below the floor is listed, and can't be chosen.
+	s.browsed.Lock()
+	s.found = []worker.Server{{ID: "srv-2", Name: "Jo's laptop", Address: "http://192.0.2.40:27587", Version: "3.2.3"}}
+	s.browsed.Unlock()
+	s.render()
+	if n := s.send(idList, 0x18b /* LB_GETCOUNT */, 0, 0); n != 1 || s.chosen() != nil || s.enabled(idPrimary) {
+		t.Errorf("a server below the floor: %d listed, chosen %+v", n, s.chosen())
+	}
+	s.send(idList, lbSetCurSel, 0, 0)
+	if s.chosen() != nil {
+		t.Error("a server below the floor was chosen")
+	}
 	s.act(worker.ActAddress)
-	if !s.visible(idAddress) || s.visible(idOther) {
+	if !s.visible(idAddress) || s.visible(idUnder) {
 		t.Error("Enter an address… didn't show the box")
 	}
 	s.setText(idAddress, "192.0.2.10")
@@ -61,6 +80,10 @@ func TestSetupAndSettingsOpen(t *testing.T) {
 	defer destroyWindow.Call(sh)
 	if set.text(idSetHead) != "Not set up yet" || set.enabled(idTake) || set.enabled(idLeave) {
 		t.Errorf("Settings before setup: %q, take %v", set.text(idSetHead), set.enabled(idTake))
+	}
+	if set.text(idSetTitle) != "Settings" || set.text(idConverting) != "Converting" || set.text(idThisPC) != "This PC" ||
+		set.text(idUpdateLabel) != "Update automatically" || set.text(idUpdate) != "On" || set.text(idOpen) != "Open server" || set.enabled(idOpen) {
+		t.Errorf("Settings' words: %q %q %q %q %q", set.text(idSetTitle), set.text(idConverting), set.text(idThisPC), set.text(idUpdateLabel), set.text(idUpdate))
 	}
 	if n := set.send(idPlays, 0x146 /* CB_GETCOUNT */, 0, 0); n != worker.MostPlays+1 {
 		t.Errorf("%d plays choices", n)

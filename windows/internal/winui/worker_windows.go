@@ -460,9 +460,7 @@ func (w *workerUI) menu() {
 	case worker.MenuSetup:
 		w.openSetup(0)
 	case worker.MenuOpenServer:
-		if addr := v.Status.Server.Address; addr != "" {
-			go OpenURL(addr)
-		}
+		go openServer(v.Status.Server.Address)
 	case worker.MenuSettings:
 		w.openSettings()
 	case worker.MenuQuit:
@@ -600,7 +598,7 @@ func (a *app) toWorker(dataDir string) {
 }
 
 // toServer is a worker's "Use as a server…", and the first question's
-// "Run my media server". From the service, it removes the service first,
+// "Be my media server". From the service, it removes the service first,
 // keeping its key in the person's Credential Manager for coming back.
 func (w *workerUI) toServer(owner uintptr) {
 	a := w.app

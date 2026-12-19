@@ -19,6 +19,9 @@ type Server struct {
 	Name    string `json:"name,omitempty"`
 	Address string `json:"address"` // http://host:port
 	Version string `json:"version,omitempty"`
+	// Model is the machine it runs on, such as Mac Studio, when its
+	// announcement says.
+	Model string `json:"model,omitempty"`
 }
 
 // Merge is the servers in lists, each address once: setup's own browse and
@@ -37,7 +40,7 @@ func Merge(lists ...[]Server) []Server {
 				continue
 			}
 			o := &out[i]
-			o.ID, o.Name, o.Version = cmp.Or(o.ID, s.ID), cmp.Or(o.Name, s.Name), cmp.Or(o.Version, s.Version)
+			o.ID, o.Name, o.Version, o.Model = cmp.Or(o.ID, s.ID), cmp.Or(o.Name, s.Name), cmp.Or(o.Version, s.Version), cmp.Or(o.Model, s.Model)
 		}
 	}
 	return out
@@ -49,6 +52,34 @@ func (s Server) Label() string {
 		return s.Name
 	}
 	return s.Host()
+}
+
+// Entry is the server's row in setup's list: its name, the line under
+// it, and why it can't be chosen, for a server below the floor.
+func (s Server) Entry() (name, detail, note string) {
+	if s.Behind() {
+		note = "Needs an update first"
+	}
+	return s.Label(), s.Detail(), note
+}
+
+// Detail is the line under its name in the list: the machine and its
+// address, or the address alone.
+func (s Server) Detail() string {
+	if s.Model != "" {
+		return s.Model + " · " + s.Host()
+	}
+	return s.Host()
+}
+
+// WebAddress is the server's address to open in the browser: only a web
+// address, never another kind Windows would open some other way.
+func WebAddress(address string) (string, bool) {
+	u, err := url.Parse(strings.TrimSpace(address))
+	if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return "", false
+	}
+	return u.String(), true
 }
 
 // Host is the address without its scheme and the usual port.
@@ -187,7 +218,7 @@ func (f *Found) Servers() []Server {
 				break
 			}
 		}
-		s := Server{ID: in.text["id"], Name: name, Version: in.text["version"],
+		s := Server{ID: in.text["id"], Name: name, Version: in.text["version"], Model: in.text["model"],
 			Address: "http://" + net.JoinHostPort(addr.String(), strconv.Itoa(int(in.port)))}
 		if s.ID != "" && slices.ContainsFunc(out, func(o Server) bool { return o.ID == s.ID }) {
 			continue

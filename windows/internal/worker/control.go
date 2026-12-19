@@ -147,6 +147,8 @@ type Settings struct {
 	Paused   *bool   `json:"paused,omitempty"`
 	MaxPlays *int    `json:"maxPlays,omitempty"` // 0: as many as it measured
 	Name     *string `json:"name,omitempty"`
+	// AutoUpdate: Update automatically.
+	AutoUpdate *bool `json:"autoUpdate,omitempty"`
 }
 
 // Change sends new settings and returns the status with them.

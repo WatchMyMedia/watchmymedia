@@ -182,7 +182,7 @@ func Menu(v View, in Install) []MenuItem {
 	items := []MenuItem{{Text: head}, {Text: sub}}
 	pause := MenuItem{ID: MenuPause, Text: "Pause converting"}
 	switch {
-	case in.Running != "":
+	case in.Running != "" || updating(s, in):
 		pause.Disabled = true
 	case v.Phase == PhaseFailed:
 		pause = MenuItem{ID: MenuTryNow, Text: "Try now"}
@@ -197,6 +197,82 @@ func Menu(v View, in Install) []MenuItem {
 	}
 	open := MenuItem{ID: MenuOpenServer, Text: "Open " + server, Disabled: s.Server.Address == "" || s.State == StateUnreachable}
 	return append(items, pause, open, MenuItem{ID: MenuSettings, Text: "Settings"}, MenuItem{ID: MenuQuit, Text: "Quit WatchMyMedia"})
+}
+
+// updating: the server is on a release this PC is moving to by itself.
+func updating(s Status, in Install) bool {
+	return s.Error == ErrVersion && s.Update != nil && in.Missing != s.Update.Version && s.AutoUpdates()
+}
+
+// SettingsStatus is the top of Settings: what the PC is doing, in two
+// lines, as Describe says it but for converting and paused.
+func SettingsStatus(v View, in Install) (string, string) {
+	s := v.Status
+	server := s.ServerName()
+	if in.Running == "" && v.Have && v.Phase != PhaseFailed && s.Error == "" {
+		with := "the processor"
+		if s.GPU != "" {
+			with = s.GPU
+		}
+		ready := "Ready for up to " + strconv.Itoa(max(s.Limit(), 1)) + " at once, with " + with
+		switch {
+		case s.State == StatePaused || s.State == StateJoined && s.Paused:
+			return "Paused", server + " sends it no new plays until Take new plays is on again"
+		case s.State == StateJoined && s.Plays > 0:
+			return "Converting " + count(s.Plays, "play", "plays") + " for " + server, ready
+		case s.State == StateJoined:
+			return "Ready to convert for " + server, ready
+		}
+	}
+	return Describe(v, in)
+}
+
+// SettingsText is Settings' words beside its controls.
+type SettingsText struct {
+	Title, Open                     string
+	Converting, ThisPC              string // the two groups' headings
+	Take, TakeHelp                  string
+	Plays, PlaysHelp                string
+	Server, ServerHelp, Change      string
+	Name, NameHelp                  string
+	Starts, StartsHelp, StartsAdmin string
+	Awake, AwakeHelp                string
+	Update, UpdateHelp              string
+	Logs, UseServer, Leave          string
+}
+
+// SettingsWords is Settings' words for the worker's status.
+func SettingsWords(s Status) SettingsText {
+	server := s.ServerName()
+	where := "Not chosen yet"
+	if s.Server.Address != "" {
+		where = server + " · " + s.Server.Host()
+	}
+	version := "Keeps it on " + server + "'s version."
+	if s.Server.Version != "" {
+		version = "Keeps it on " + server + "'s version, " + s.Server.Version + " now."
+	}
+	return SettingsText{
+		Title: "Settings", Open: "Open server",
+		Converting: "Converting", ThisPC: "This PC",
+		Take: "Take new plays", TakeHelp: "Turn off to pause. Plays already here finish first.",
+		Plays: "Plays at once", PlaysHelp: "Automatic is what this PC measured.",
+		Server: "Server", ServerHelp: where, Change: "Change",
+		Name: "Name", NameHelp: "How " + server + " lists it.",
+		Starts: "Starts", StartsHelp: "Before anyone signs in runs it as a Windows service, for a PC nobody signs in to.",
+		StartsAdmin: "Windows asks for an administrator once.",
+		Awake:       "Keep this PC awake while plugged in", AwakeHelp: "The display still turns off.",
+		Update: "Update automatically", UpdateHelp: version,
+		Logs: "Show logs", UseServer: "Use as a server…", Leave: "Leave " + server + "…",
+	}
+}
+
+// OnOff is a switch's state, as Settings says it beside the switch.
+func OnOff(on bool) string {
+	if on {
+		return "On"
+	}
+	return "Off"
 }
 
 // Describe is what the PC is doing, in two lines: the menu's first rows,
@@ -225,10 +301,14 @@ func Describe(v View, in Install) (string, string) {
 		return server + " is reached through a proxy", "Choose its own address in setup"
 	case s.Error == ErrBusy:
 		return "Five machines are already waiting at " + server, "This PC asks again by itself"
+	case updating(s, in):
+		// The app, or the service's update task, installs it by itself.
+		return "Updating to " + s.Update.Version, "Back in about a minute"
 	case s.Error == ErrVersion && s.Update != nil:
 		if in.Missing == s.Update.Version {
 			return "Needs WatchMyMedia " + s.Update.Version, "Waits until it's out for Windows"
 		}
+		// Update automatically is off: only the person updates it.
 		return "Needs WatchMyMedia " + s.Update.Version, "Install it to help " + server
 	}
 	switch s.State {
