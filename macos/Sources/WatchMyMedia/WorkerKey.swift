@@ -8,13 +8,16 @@ protocol WorkerKeyStore {
     func delete() throws
 }
 
-/// The key in the Keychain, as a generic password only this app reads: in
-/// the data protection keychain, where a build can reach it. That needs the
-/// app signed with a provisioning profile naming its keychain access group:
-/// a Developer ID build with only an app group gets errSecMissingEntitlement
-/// (checked on macOS 27.3). A build without one keeps the key in the login
-/// keychain; one with one moves a key kept there over the first time it
-/// reads it.
+/// The key in the login keychain, as a generic password.
+///
+/// Not the data protection keychain: that needs the app signed with a
+/// provisioning profile naming a keychain access group, which a Developer
+/// ID build doesn't have (errSecMissingEntitlement, checked on macOS 27.3).
+/// An item added to the login keychain without an access of its own gets
+/// the default one, which trusts only the app that added it, by its code
+/// signature: an update signed the same way reads it, and any other app
+/// has to ask the person. The login keychain doesn't sync, so the key
+/// stays on this Mac.
 struct KeychainWorkerKeys: WorkerKeyStore {
     var service = "media.watchmy.WatchMyMedia.worker"
     var account = "key"
@@ -23,54 +26,26 @@ struct KeychainWorkerKeys: WorkerKeyStore {
         let status: OSStatus
     }
 
-    private func query(protected: Bool) -> [String: Any] {
-        var q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
-                                kSecAttrService as String: service,
-                                kSecAttrAccount as String: account]
-        if protected { q[kSecUseDataProtectionKeychain as String] = true }
-        return q
+    /// The item, in the login keychain and nowhere else.
+    var query: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: service,
+         kSecAttrAccount as String: account,
+         kSecUseDataProtectionKeychain as String: false]
     }
 
-    /// Without the entitlement, the data protection keychain isn't there.
-    private static func unavailable(_ status: OSStatus) -> Bool {
-        status == errSecMissingEntitlement
+    /// What a new item is added with: no kSecAttrAccess, so the default
+    /// access trusts only this app.
+    func addition(_ key: String) -> [String: Any] {
+        var add = query
+        add[kSecValueData as String] = Data(key.utf8)
+        add[kSecAttrLabel as String] = "WatchMyMedia worker key"
+        add[kSecAttrDescription as String] = "Proves this Mac to the server it converts for"
+        return add
     }
 
     func read() throws -> String? {
-        do {
-            if let key = try read(protected: true) { return key }
-        } catch let failure as Failure where Self.unavailable(failure.status) {
-            return try read(protected: false)
-        }
-        // Once: from the login keychain, where releases before kept it.
-        guard let key = try read(protected: false) else { return nil }
-        do {
-            try save(key, protected: true)
-        } catch let failure as Failure where Self.unavailable(failure.status) {
-            // Reading finds nothing there without the entitlement; writing says why.
-            return key
-        }
-        try? delete(protected: false)
-        return key
-    }
-
-    func save(_ key: String) throws {
-        do {
-            try save(key, protected: true)
-        } catch let failure as Failure where Self.unavailable(failure.status) {
-            try save(key, protected: false)
-        }
-    }
-
-    func delete() throws {
-        do {
-            try delete(protected: true)
-        } catch let failure as Failure where Self.unavailable(failure.status) {}
-        try delete(protected: false)
-    }
-
-    private func read(protected: Bool) throws -> String? {
-        var q = query(protected: protected)
+        var q = query
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
@@ -80,23 +55,16 @@ struct KeychainWorkerKeys: WorkerKeyStore {
         return String(data: data, encoding: .utf8)
     }
 
-    private func save(_ key: String, protected: Bool) throws {
-        let data = Data(key.utf8)
-        let query = query(protected: protected)
-        let updated = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+    func save(_ key: String) throws {
+        let updated = SecItemUpdate(query as CFDictionary, [kSecValueData as String: Data(key.utf8)] as CFDictionary)
         if updated == errSecSuccess { return }
         guard updated == errSecItemNotFound else { throw Failure(status: updated) }
-        var add = query
-        add[kSecValueData as String] = data
-        add[kSecAttrLabel as String] = "WatchMyMedia worker key"
-        // Only on this Mac, and only once someone has logged in.
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        let status = SecItemAdd(add as CFDictionary, nil)
+        let status = SecItemAdd(addition(key) as CFDictionary, nil)
         guard status == errSecSuccess else { throw Failure(status: status) }
     }
 
-    private func delete(protected: Bool) throws {
-        let status = SecItemDelete(query(protected: protected) as CFDictionary)
+    func delete() throws {
+        let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure(status: status) }
     }
 }

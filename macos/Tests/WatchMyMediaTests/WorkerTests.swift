@@ -127,6 +127,25 @@ final class WorkerTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "the key would be lost")
     }
 
+    /// The key is a login keychain item with exactly these attributes: no
+    /// access of its own, so the default trusts only this app, and never
+    /// the data protection keychain, which a Developer ID build can't use.
+    func testTheKeyIsKeptInTheLoginKeychainForThisAppOnly() {
+        let keys = KeychainWorkerKeys(service: "service", account: "account")
+        let add = keys.addition("wmo_machine")
+        XCTAssertEqual(Set(add.keys), Set([kSecClass, kSecAttrService, kSecAttrAccount, kSecUseDataProtectionKeychain,
+                                           kSecValueData, kSecAttrLabel, kSecAttrDescription].map { $0 as String }))
+        XCTAssertEqual(add[kSecClass as String] as? String, kSecClassGenericPassword as String)
+        XCTAssertEqual(add[kSecUseDataProtectionKeychain as String] as? Bool, false)
+        XCTAssertNil(add[kSecAttrAccess as String], "the default access trusts only this app")
+        XCTAssertEqual(add[kSecAttrService as String] as? String, "service")
+        XCTAssertEqual(add[kSecAttrAccount as String] as? String, "account")
+        XCTAssertEqual(add[kSecValueData as String] as? Data, Data("wmo_machine".utf8))
+        XCTAssertEqual(add[kSecAttrLabel as String] as? String, "WatchMyMedia worker key")
+        XCTAssertEqual(keys.query[kSecUseDataProtectionKeychain as String] as? Bool, false, "read and removed there too")
+        XCTAssertEqual(KeychainWorkerKeys().service, "media.watchmy.WatchMyMedia.worker")
+    }
+
     /// The real Keychain, under a service of the test's own.
     func testKeychainRoundTrip() throws {
         let keys = KeychainWorkerKeys(service: "media.watchmy.WatchMyMedia.tests.\(UUID().uuidString)")
@@ -137,6 +156,11 @@ final class WorkerTests: XCTestCase {
         }
         defer { try? keys.delete() }
         XCTAssertEqual(try keys.read(), "first")
+        var q = keys.query
+        q[kSecReturnAttributes as String] = true
+        var found: CFTypeRef?
+        XCTAssertEqual(SecItemCopyMatching(q as CFDictionary, &found), errSecSuccess, "in the login keychain")
+        XCTAssertEqual((found as? [String: Any])?[kSecAttrLabel as String] as? String, "WatchMyMedia worker key")
         try keys.save("second")
         XCTAssertEqual(try keys.read(), "second")
         try keys.delete()
