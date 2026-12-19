@@ -17,7 +17,7 @@ import { useAnswerRequest } from './useAnswerRequest'
 import { settingsHref } from '../../../lib/settingsRoutes'
 import { nameLike } from '../../../lib/lookAlike'
 import {
-  ASKING_NOTE, askedAgo, askedFromWords, askingSlotWords, askingTitle, codeFieldWords, CONFIGURED_KEY, foldedWords, foldStopped, holdLine, holdsListed, HOLDS_NOTE, hubStatus, isApp, keyLine, PLACEMENT_CONFIGURED, PLACEMENTS, placementSaved,
+  ASKING_NOTE, askedAgo, askedFromWords, askingSlotWords, askingTitle, codeFieldWords, CONFIGURED_KEY, foldedWords, foldStopped, holdLine, holdsListed, HOLDS_NOTE, hubStatus, isApp, keyLine, LET_ASK_FAILED, PLACEMENT_CONFIGURED, PLACEMENTS, placementSaved,
   revokeWords, systemWords, nameLikeWords, WORKERS_GUIDE, workerLine, workerPill, workerProblemWords, type AskingAnswer, type AskingSlot,
 } from '../../../lib/workers'
 
@@ -404,7 +404,7 @@ export function AskingLine({ slot, onLetAsk }: { slot: Exclude<AskingSlot, { sta
             <Button small busy={letAsk.isPending} onClick={() => letAsk.mutate()}>{slot.state === 'turned-away' && slot.here ? 'Undo' : 'Let it ask again'}</Button>
           </div>
         )}
-        {letAsk.isError && <p role="alert" className="mt-2 text-sm text-red-300">{sentence(errorText(letAsk.error, 'It couldn’t be let ask again. Try again.'))}</p>}
+        {letAsk.isError && <p role="alert" className="mt-2 text-sm text-red-300">{sentence(errorText(letAsk.error, LET_ASK_FAILED))}</p>}
       </div>
     </div>
   )
@@ -425,7 +425,7 @@ function HoldRow({ hold: h, now, onFreed }: { hold: TurnedAway; now: number; onF
           {line.what ? 'from' : 'From'} <span className="font-mono text-[0.95em]">{h.address}</span> · {line.until}
         </p>
         <div className="mt-2.5"><Button small busy={letAsk.isPending} onClick={() => letAsk.mutate()}>Let it ask again</Button></div>
-        {letAsk.isError && <p role="alert" className="mt-2 text-sm text-red-300">{sentence(errorText(letAsk.error, 'It couldn’t be let ask again. Try again.'))}</p>}
+        {letAsk.isError && <p role="alert" className="mt-2 text-sm text-red-300">{sentence(errorText(letAsk.error, LET_ASK_FAILED))}</p>}
       </div>
     </div>
   )

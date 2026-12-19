@@ -122,6 +122,17 @@ describe('turning a machine away on Transcoding', () => {
     expect(s.to('DELETE', '/api/settings/workers/holds/h9')).toHaveLength(1)
     expect(d.words()).toContain('garage-pc can ask again')
   })
+
+  it('Let it ask again and Undo that failed say so under their button, and try again when pressed again', async () => {
+    const s = server([request()], [{ id: 'h9', name: 'garage-pc', machine: { os: 'windows', arch: 'amd64', gpu: 'Intel Arc A380' }, address: '192.0.2.40', until: HOLD_UNTIL }])
+    s.on('DELETE', '/api/settings/workers/holds/{id}', () => ({ status: 502 }))
+    const d = await draw(<Asking />)
+    await press(d.button('Let it ask again'))
+    expect(document.querySelector('[role=alert]')?.textContent).toBe('Couldn’t let it ask again. Try again in a moment.')
+    await press(d.button('Turn away'))
+    await press(d.button('Undo'))
+    expect([...document.querySelectorAll('[role=alert]')].map((x) => x.textContent)).toEqual(['Couldn’t let it ask again. Try again in a moment.', 'Couldn’t let it ask again. Try again in a moment.'])
+  })
 })
 
 describe('a request that goes', () => {

@@ -948,6 +948,9 @@ export function holdLine(h: TurnedAway, now = new Date(), locale?: string): { wh
   return { what: systemWords(h.machine), until: `Can’t ask ${untilWords(h.until, now, locale)}` }
 }
 
+/** Let it ask again, or Undo, that failed without the server's own words. */
+export const LET_ASK_FAILED = 'Couldn’t let it ask again. Try again in a moment.'
+
 export const HOLDS_NOTE = 'A machine turned away, and any machine at its address, can’t ask to help until its time is up. Let it ask again ends that now.'
 
 /** A machine asking or joined, as the words name it. */
