@@ -2,6 +2,7 @@
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -87,6 +88,27 @@ class WindowsPlatformBuildTest(unittest.TestCase):
                     self.assertIn('-DVERSION=3.3.0', got)
                     self.assertIn('-DVERSION_NUMERIC=3.3.0.0', got)
                     self.assertTrue(any(a.startswith('-DOUTPUT=') and a.endswith('/WatchMyMedia-3.3.0-x64-setup-unsigned.exe') for a in got), got)
+
+
+    def test_a_smoke_tests_pipe_holds_what_the_trays_does(self):
+        # A step says where it is before it reads what to do; with no buffer
+        # (.NET's default), its first line and the request each waited for
+        # the other to be read, and the service smoke hung (run 50465899389).
+        go = (ROOT / 'windows/internal/service/pipe_windows.go').read_text()
+        sizes = re.search(r'CreateNamedPipe\(.*?, 1, (\d+)<<(\d+), (\d+)<<(\d+), 0, &sa\)', go, re.S)
+        self.assertIsNotNone(sizes, 'service.Listen makes its pipe another way')
+        want = f', {int(sizes[1]) << int(sizes[2])}, {int(sizes[3]) << int(sizes[4])})'
+        pipes = 0
+        for script in sorted((ROOT / 'windows').glob('*.ps1')):
+            text = script.read_text()
+            for start in (m.end() for m in re.finditer(r'NamedPipeServerStream\]::new\(', text)):
+                depth, end = 1, start
+                while depth:
+                    depth += {'(': 1, ')': -1}.get(text[end], 0)
+                    end += 1
+                pipes += 1
+                self.assertTrue(text[start - 1:end].endswith(want), f'{script.name}: {text[start:end]}')
+        self.assertGreater(pipes, 0)
 
 
 if __name__ == '__main__':

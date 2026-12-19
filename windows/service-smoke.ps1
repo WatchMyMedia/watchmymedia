@@ -55,24 +55,42 @@ function Tray([string[]]$arguments) {
 # Step runs a -service step as the tray does: over a pipe made for it, with
 # $Ask (one JSON message) first, answering a key it hands back with $Kept.
 # It returns every line the step sent, raw, and throws if the step didn't
-# exit $Expect.
+# exit $Expect, or took longer than any step may.
 function Step([string[]]$arguments, [string]$Ask, [bool]$Kept = $true, [int]$Expect = 0) {
   $pipeName = 'WatchMyMedia-' + [guid]::NewGuid().ToString('N')
-  $pipe = [System.IO.Pipes.NamedPipeServerStream]::new($pipeName, [System.IO.Pipes.PipeDirection]::InOut, 1)
+  # The tray's pipe holds 64 KiB each way (service.Listen), so neither end's
+  # write waits for the other to read. With none, as .NET makes one by
+  # default, a step that says where it is before reading $Ask waited for
+  # this to read while this waited for it to take $Ask.
+  $pipe = [System.IO.Pipes.NamedPipeServerStream]::new($pipeName, [System.IO.Pipes.PipeDirection]::InOut, 1,
+    [System.IO.Pipes.PipeTransmissionMode]::Byte, [System.IO.Pipes.PipeOptions]::Asynchronous, 65536, 65536)
+  $what = "WatchMyMedia.exe $($arguments -join ' ')"
+  $deadline = (Get-Date).AddMinutes(3)
+  function Before([System.Threading.Tasks.Task]$task, [string]$doing) {
+    while (!$task.Wait(200)) {
+      if ((Get-Date) -gt $deadline) { throw "$what was still $doing after 3 minutes: $($lines -join ' ')" }
+    }
+  }
   try {
     $p = Start-Process $tray -ArgumentList (@('-no-browser') + $arguments + @('-pipe', "\\.\pipe\$pipeName")) -PassThru -NoNewWindow
+    $lines = @()
     $connected = $pipe.WaitForConnectionAsync()
-    while (!$connected.Wait(200)) { if ($p.HasExited) { throw "WatchMyMedia.exe $($arguments -join ' ') ended without connecting: exit $($p.ExitCode)" } }
+    while (!$connected.Wait(200)) {
+      if ($p.HasExited) { throw "$what ended without connecting: exit $($p.ExitCode)" }
+      if ((Get-Date) -gt $deadline) { throw "$what didn't connect within 3 minutes" }
+    }
     $writer = [System.IO.StreamWriter]::new($pipe); $writer.AutoFlush = $true
     $reader = [System.IO.StreamReader]::new($pipe)
-    if ($Ask) { $writer.WriteLine($Ask) }
-    $lines = @()
-    while ($null -ne ($line = $reader.ReadLine())) {
+    if ($Ask) { Before $writer.WriteLineAsync($Ask) 'taking what to do' }
+    while ($true) {
+      $next = $reader.ReadLineAsync()
+      Before $next 'running'
+      if ($null -eq ($line = $next.Result)) { break }
       $lines += $line
-      if (($line | ConvertFrom-Json).worker) { $writer.WriteLine($(if ($Kept) { '{"kept":true}' } else { '{}' })) }
+      if (($line | ConvertFrom-Json).worker) { Before $writer.WriteLineAsync($(if ($Kept) { '{"kept":true}' } else { '{}' })) 'handing the key back' }
     }
-    $p.WaitForExit()
-    if ($p.ExitCode -ne $Expect) { throw "WatchMyMedia.exe $($arguments -join ' ') exited $($p.ExitCode), not $Expect`: $($lines -join ' ')" }
+    if (!$p.WaitForExit([math]::Max(0, ($deadline - (Get-Date)).TotalMilliseconds))) { throw "$what was still running after 3 minutes: $($lines -join ' ')" }
+    if ($p.ExitCode -ne $Expect) { throw "$what exited $($p.ExitCode), not $Expect`: $($lines -join ' ')" }
     return $lines
   } finally { $pipe.Dispose() }
 }

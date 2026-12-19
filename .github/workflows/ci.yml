@@ -1318,6 +1318,9 @@ jobs:
       # the installer's /SERVICE, moving the data, folders, NAS sign-ins,
       # switching back and again, an update and uninstalling.
       - name: Run the server as a Windows service
+        # It takes about two minutes. A step that waits on another ends the
+        # job here, not at GitHub's six hours (run 50465899389).
+        timeout-minutes: 30
         shell: pwsh
         run: windows/service-smoke.ps1 -CIHost
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
