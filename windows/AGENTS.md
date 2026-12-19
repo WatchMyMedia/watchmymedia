@@ -110,7 +110,12 @@ This is a separate, pure-Go module. The server remains in `server/`.
     is hosted by the tray app (`-service worker-run`) and seals its key with
     DPAPI for the machine (`worker.Sealed`) in `%ProgramData%\WatchMyMedia
     Worker\Key`, which SYSTEM, Administrators and its account alone may open.
-    The PC's users may only list the folder. On Windows the program always
+    The PC's users may only list the folder, and the program refuses one they
+    may write in. ProgramData lets them make folders, so `workerFolder` makes
+    it with its permissions in the `CreateDirectory` call (`privateDir`, as
+    the update task's folder is), and replaces one owned by anyone but
+    SYSTEM, Administrators or the service's account, which makes it when it
+    is missing. On Windows the program always
     writes two control files: `control.json`, whose token only reads the
     status, changes settings and tests again (anything else is 403), which the
     PC's users may read, and `control-admin.json`, with the token for

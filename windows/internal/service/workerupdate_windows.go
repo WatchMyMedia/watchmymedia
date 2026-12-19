@@ -27,7 +27,7 @@ func updateWorker() error {
 	}
 	work := updateWorkDir(dir)
 	logf := updateLog(dir)
-	if err = privateDir(work); err != nil {
+	if err = privateDir(work, updateDirSDDL); err != nil {
 		logf("WatchMyMedia couldn't make the folder it updates from: " + err.Error())
 		return err
 	}
@@ -79,16 +79,23 @@ func startInstaller(file, args string) error {
 	return cmd.Process.Release()
 }
 
-// privateDir makes a folder only SYSTEM and Administrators may open, owned
-// by SYSTEM. One already there that isn't theirs, or isn't a plain folder,
-// was made by someone else: it goes, and the folder is made afresh. Its
-// permissions are never set on what is at the path afterwards, which could
-// be a junction made meanwhile.
-func privateDir(dir string) error {
+// updateDirSDDL: only SYSTEM, which the task runs as, and Administrators
+// may open the task's folder.
+const updateDirSDDL = "O:SYG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+
+// privateDir makes a folder with the permissions sddl gives it, in the
+// call that makes it, so no one else can open it in between. One already
+// there owned by SYSTEM, Administrators or one of owners is kept, with what
+// is in it. One owned by anyone else, or that isn't a plain folder, was
+// made by someone else, who as its owner could change its permissions
+// later: it goes, and the folder is made afresh. ProgramData lets the PC's
+// users make folders. Permissions are never set on what is at the path
+// afterwards, which could be a junction made meanwhile.
+func privateDir(dir, sddl string, owners ...*windows.SID) error {
 	if fi, err := os.Lstat(dir); err == nil {
 		if fi.Mode()&os.ModeType == os.ModeDir {
 			if sd, err := windows.GetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION); err == nil {
-				if o, _, err := sd.Owner(); err == nil && (o.IsWellKnown(windows.WinLocalSystemSid) || o.IsWellKnown(windows.WinBuiltinAdministratorsSid)) {
+				if o, _, err := sd.Owner(); err == nil && ours(o, owners) {
 					return nil
 				}
 			}
@@ -97,7 +104,7 @@ func privateDir(dir string) error {
 			return err
 		}
 	}
-	sd, err := windows.SecurityDescriptorFromString("O:SYG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
+	sd, err := windows.SecurityDescriptorFromString(sddl)
 	if err != nil {
 		return err
 	}
@@ -108,6 +115,19 @@ func privateDir(dir string) error {
 		return err
 	}
 	return windows.CreateDirectory(p, &sa)
+}
+
+// ours says whether owner is SYSTEM, Administrators or one of owners.
+func ours(owner *windows.SID, owners []*windows.SID) bool {
+	if owner.IsWellKnown(windows.WinLocalSystemSid) || owner.IsWellKnown(windows.WinBuiltinAdministratorsSid) {
+		return true
+	}
+	for _, o := range owners {
+		if o != nil && owner.Equals(o) {
+			return true
+		}
+	}
+	return false
 }
 
 // addUpdateTask registers the task and the event source that starts it,

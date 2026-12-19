@@ -402,11 +402,24 @@ try {
       $task.Triggers.EventTrigger.Subscription -notmatch "WatchMyMedia worker") {
     throw "The update task isn't as written: $xml"
   }
+  # The worker program refuses a folder the PC's users may write in, and
+  # ProgramData lets them: its folder has permissions of its own.
+  $workerAcl = Get-Acl (Join-Path $env:ProgramData 'WatchMyMedia Worker')
+  if (!$workerAcl.AreAccessRulesProtected) { throw "The worker's folder takes ProgramData's permissions: $($workerAcl.Sddl)" }
+  # Add files or folders, delete, change permissions or the owner, or GENERIC_WRITE/ALL.
+  $writes = 0x500D0046
+  foreach ($rule in $workerAcl.Access) {
+    $who = try { $rule.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } catch { $rule.IdentityReference.Value }
+    # Users, Everyone, Authenticated Users, INTERACTIVE.
+    if ($who -in @('S-1-5-32-545', 'S-1-1-0', 'S-1-5-11', 'S-1-5-4') -and $rule.AccessControlType -eq 'Allow' -and ([int64]$rule.FileSystemRights -band $writes)) {
+      throw "The PC's users may change the worker's folder: $($workerAcl.Sddl)"
+    }
+  }
   Tray @('-service', 'worker-remove', '-remove-data') | Out-Null
   & schtasks.exe /Query /TN $updateTask 2>$null | Out-Null
   if ($LASTEXITCODE -eq 0) { throw 'Removing the worker service left its update task' }
   if (Get-Service 'WatchMyMediaWorker' -ErrorAction SilentlyContinue) { throw 'The worker service is still there' }
-  Note 'The worker service registered its update task as SYSTEM, and it went with the service'
+  Note "The worker service registered its update task as SYSTEM, its folder is closed to the PC's users, and both went with the service"
 
   # 11. Uninstall: the service goes, its data stays.
   $p = Start-Process (Join-Path $install 'uninstall.exe') -ArgumentList @('/S', ('_?=' + $install)) -Wait -PassThru

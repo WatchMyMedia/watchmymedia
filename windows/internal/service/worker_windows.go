@@ -83,16 +83,22 @@ func workerFolder(dir string, prep WorkerPrep) error {
 	if err != nil {
 		return err
 	}
-	keys := filepath.Dir(WorkerKeyFile(dir))
-	for _, d := range []string{dir, keys} {
-		if err = os.MkdirAll(d, 0o700); err != nil {
-			return &stepError{"CreateDirectory", err}
-		}
-	}
 	// The PC's users may list the folder (this folder only: list, read
 	// attributes, synchronize), to watch for the control file the program
-	// lets them read; nothing in it is theirs otherwise.
-	if err = protect(dir, sid, "(A;;0x100081;;;BU)"); err != nil {
+	// lets them read; nothing in it is theirs otherwise. The program refuses
+	// a folder they may write in. It's made with these permissions, owned by
+	// Administrators, or kept when it is theirs, SYSTEM's or the service's,
+	// which makes it when it is missing.
+	const users = "(A;;0x100081;;;BU)"
+	if err = privateDir(dir, "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;"+sid.String()+")"+users, sid); err != nil {
+		return &stepError{"CreateDirectory", err}
+	}
+	keys := filepath.Dir(WorkerKeyFile(dir))
+	if err = os.MkdirAll(keys, 0o700); err != nil {
+		return &stepError{"CreateDirectory", err}
+	}
+	// A folder kept from an older install gets them too.
+	if err = protect(dir, sid, users); err != nil {
 		return &stepError{"SetNamedSecurityInfo", err}
 	}
 	if err = protect(keys, sid, ""); err != nil {
