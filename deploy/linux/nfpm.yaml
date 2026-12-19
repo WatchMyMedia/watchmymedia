@@ -19,7 +19,7 @@
 #   WMM_STAGE        the files build.py writes for this package: the wrapper
 #                    and the worker's service with deb or rpm in them, the
 #                    account's sysusers lines, config.yaml, the repository's
-#                    key
+#                    key and the apt entry that names it by its fingerprint
 #   WMM_SIGNING_KEY  the OpenPGP secret key that signs the .rpm; empty leaves
 #                    it unsigned
 #   WMM_SIGNING_KEY_ID  the id of the subkey to sign with. The key has two
@@ -164,8 +164,29 @@ contents:
     expand: true
     file_info:
       mode: 0644
+  # worker: begin
+  # How a worker keeps to its server's version: when the server runs another
+  # version, the worker writes it into update.json in its folder, and this
+  # path unit has update-worker install that version, as root, with apt or
+  # dnf. A server's package updates as the server does.
+  - src: watchmymedia-worker-update.path
+    dst: /usr/lib/systemd/system/watchmymedia-worker-update.path
+    file_info:
+      mode: 0644
+  - src: watchmymedia-worker-update.service
+    dst: /usr/lib/systemd/system/watchmymedia-worker-update.service
+    file_info:
+      mode: 0644
+  - src: update-worker.sh
+    dst: /usr/lib/watchmymedia/update-worker
+    file_info:
+      mode: 0755
+  # worker: end
 
-  - dst: /etc/watchmymedia
+  # Each package's settings are in a folder of its own, /etc/watchmymedia or
+  # /etc/watchmymedia-worker, so the two share no config file: one left by
+  # a removal never becomes the other's.
+  - dst: /etc/@PACKAGE@
     type: dir
     file_info:
       mode: 0755
@@ -183,7 +204,7 @@ contents:
   # The worker's settings, with each line commented out. It can hold a key,
   # so only root and the package's account read it, and an update keeps it.
   - src: worker.env
-    dst: /etc/watchmymedia/worker.env
+    dst: /etc/@PACKAGE@/worker.env
     type: config|noreplace
     file_info:
       mode: 0640
@@ -223,11 +244,13 @@ contents:
   # The package's own repository entry and the key that signs the
   # repository, so that installing one file also sets up updates. build.py
   # leaves this block out of a build that is given no key. Both packages
-  # carry the same entry: either one installed keeps the machine updated.
-  - src: watchmymedia.sources
+  # carry the same entry, which install-worker.sh also writes: either one
+  # installed keeps the machine updated, and only one is installed at a time.
+  - src: ${WMM_STAGE}/watchmymedia.sources
     dst: /etc/apt/sources.list.d/watchmymedia.sources
     type: config|noreplace
     packager: deb
+    expand: true
     file_info:
       mode: 0644
   - src: ${WMM_STAGE}/watchmymedia-archive-keyring.gpg

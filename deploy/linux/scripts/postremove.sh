@@ -10,11 +10,12 @@
 #                unchanged one) and clears the cache, since rpm has no purge
 # The transcoding worker's worker.env is a config file, kept as config.yaml
 # is, and so is its folder, /var/lib/watchmymedia-worker, with the machine's
-# key: only a purge removes it. Its plays' files there are a cache, and go
-# with the server's (as does /var/cache/watchmymedia-worker, where earlier
-# packages kept them). The worker's package does the same with the worker's
-# files alone. They stay while the other package of the two, installed in
-# this one's place, has the worker's service.
+# key when it did not leave its server: only a purge removes it. Its plays'
+# files there are a cache, and go with the server's (as does
+# /var/cache/watchmymedia-worker, where earlier packages kept them). The
+# worker's package does the same with the worker's files alone. They stay
+# while the other package of the two, installed in this one's place, has
+# the worker's service.
 # dpkg passes "remove", "purge" or "upgrade"; rpm passes 0 for a removal and
 # 1 for an update.
 # build.py writes the package's name for @PACKAGE@.
@@ -64,7 +65,7 @@ case "$1" in
       rm -rf "$folder"
     done
     rm -f "$entry.dpkg-remove"
-    rmdir /etc/watchmymedia 2>/dev/null || true
+    rmdir "/etc/$package" 2>/dev/null || true
     if [ "$package" = watchmymedia ] && [ -d /var/lib/watchmymedia ]; then
       echo "WatchMyMedia's settings file and playback cache are removed."
       echo "Your library's database, artwork and backups are still in /var/lib/watchmymedia."

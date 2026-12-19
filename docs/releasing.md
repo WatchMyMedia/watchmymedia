@@ -80,9 +80,12 @@ beside it.
   the key's other subkey, which is never in this repository. Each list names both packages.
 - **The worker's install script.** A release also gets `install-worker.sh`
   ([deploy/linux/install-worker.sh](../deploy/linux/install-worker.sh)), which
-  downloads.watchmy.media serves at `/worker`: piped into `sh`, it adds the repository,
+  downloads.watchmy.media serves at `/worker`: piped into `sudo sh`, it adds the repository,
   installs `watchmymedia-worker` and shows the code the worker asks to join with. It holds
-  no key and nothing of the release but its own text.
+  no key and nothing of the release but its own text. It fetches only the repository's key
+  (`apt/watchmymedia-archive-keyring.gpg` or `rpm/RPM-GPG-KEY-watchmymedia`), which it
+  checks against the fingerprint it names, and writes the repository's entry itself; a new
+  repository key means a new script.
 - **Pre-releases.** A `-rc.N` tag gets the eight packages and no lists or script, and they
   stay on the GitHub release. Their version is `1.2.3~rc.1`, which sorts before `1.2.3`; the files are
   named `watchmymedia_1.2.3.rc.1_<arch>.deb` and `watchmymedia-1.2.3.rc.1-1.<arch>.rpm`,

@@ -1,0 +1,13 @@
+[Unit]
+Description=Keep WatchMyMedia's transcoding worker at its server's version
+
+# The worker writes update.json in its folder when its server runs another
+# version, since it converts only for a server of its own version. Each
+# write starts watchmymedia-worker-update.service, which installs that
+# version. Nothing runs on a timer: the system's own updates may move the
+# package past its server, and the next write moves it back.
+[Path]
+PathChanged=/var/lib/watchmymedia-worker/update.json
+
+[Install]
+WantedBy=multi-user.target

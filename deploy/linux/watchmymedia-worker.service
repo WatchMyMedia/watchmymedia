@@ -4,27 +4,30 @@ After=network-online.target remote-fs.target
 Wants=network-online.target
 
 # The worker converts plays for a WatchMyMedia server on another machine.
-# Without a key it finds the server on the network and asks to join, and
-# logs a code that an admin approves once, in Settings > Transcoding on the
-# server (journalctl -u watchmymedia-worker shows it). The key the server
-# then makes for this machine is kept in its folder, as
-# /var/lib/watchmymedia-worker/key. /etc/watchmymedia/worker.env can name
-# the server, or give a key instead.
+# It asks the server named in its settings, or the one it finds on the
+# network, to join, and logs a code that an admin approves once, in
+# Settings > Transcoding on the server (journalctl -u watchmymedia-worker
+# shows it). The machine's own key, which the server then accepts, is kept
+# in its folder, as /var/lib/watchmymedia-worker/key. worker.env, in
+# /etc/watchmymedia-worker or, in the server's package, /etc/watchmymedia,
+# can name the server, or give a workers key instead.
 # The watchmymedia-worker package turns it on when it installs. In the
 # server's package it is off until it is turned on:
 #   sudo systemctl enable --now watchmymedia-worker
-# build.py writes the package's account for @PACKAGE@ and deb or rpm for @INSTALL@.
+# build.py writes the package's account and folder for @PACKAGE@ and deb or
+# rpm for @INSTALL@.
 [Service]
 User=@PACKAGE@
 Group=@PACKAGE@
 # render and video own the GPU's devices under /dev/dri.
 SupplementaryGroups=render video
-EnvironmentFile=/etc/watchmymedia/worker.env
+EnvironmentFile=/etc/@PACKAGE@/worker.env
 # How it was installed, which the server words updating and stopping by.
 Environment=WATCHMYMEDIA_INSTALL=@INSTALL@
-# Its folder: the machine's key, and each play's files while it converts,
-# which it clears when it starts. The key would be lost in /var/cache, and a
-# key file named apart from the folder would clash with a key in worker.env.
+# Its folder: the machine's key (the folder's key file), the server it
+# follows, update.json when that server runs another version, and each
+# play's files while it converts, which it clears when it starts. The key
+# would be lost in /var/cache.
 Environment=WATCHMYMEDIA_WORKER_DIR=/var/lib/watchmymedia-worker
 # systemd watches the worker, so it answers no health checks, and a server
 # on the same machine keeps its port.
@@ -40,9 +43,11 @@ KillMode=mixed
 TimeoutStopSec=60
 Restart=on-failure
 RestartSec=5
-# 78 is a server refusing the worker: its key is wrong or revoked, or it is
-# not on the server's local network. Starting again changes nothing, so it
-# waits for worker.env to change or to be started again.
+# A crash starts it again; a worker its server removed, or a server that
+# no longer knows it, waits and says how to join again rather than exiting.
+# 78 is a server refusing a workers key from worker.env, or a worker not on
+# the server's local network: starting again changes nothing, so it waits
+# for worker.env to change or to be started again.
 RestartPreventExitStatus=78
 NoNewPrivileges=yes
 PrivateTmp=yes

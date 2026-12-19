@@ -9,10 +9,12 @@
 # here, and an update restarts it. Then the worker's own package: it can't
 # be installed beside the server's, nor the server's beside it, and
 # install-worker.sh installs it from a stand-in of the signed repository and
-# shows what the worker says, asking a throwaway server to join. The first
-# failure stops the run, since every later step builds on the one before.
+# shows what the worker says, asking a throwaway server to join. Its update
+# unit then takes it down to the older version and back, as update.json
+# asks. The first failure stops the run, since every later step builds on
+# the one before.
 #
-#   smoke-check.sh deb|rpm OLDER CURRENT SIGNERS_KEY REPOSITORY_KEY WORKER
+#   smoke-check.sh deb|rpm OLDER CURRENT SIGNERS_KEY REPOSITORY_KEY WORKER OLDER_WORKER
 #   smoke-check.sh --no-systemd deb|rpm CURRENT WORKER   in a container without systemd:
 #                                                        each package installs and starts nothing
 #
@@ -24,11 +26,14 @@ plain=no
 if [ "$1" = --no-systemd ]; then
   plain=yes; shift; kind=$1 current=$2 worker_package=$3
 else
-  kind=$1 older=$2 current=$3 key=$4 repository_key=$5 worker_package=$6
+  kind=$1 older=$2 current=$3 key=$4 repository_key=$5 worker_package=$6 older_worker_package=$7
 fi
 unit=watchmymedia.service
 worker=watchmymedia-worker.service
+updates=watchmymedia-worker-update
+# The worker's settings in the server's package, and in its own.
 worker_env=/etc/watchmymedia/worker.env
+worker_settings=/etc/watchmymedia-worker/worker.env
 worker_dir=/var/lib/watchmymedia-worker
 workers_key=wmm-smoke-workers-key
 port=27587
@@ -272,12 +277,14 @@ if [ "$plain" = yes ]; then
     && pass "the install said the worker was not started" || fail "the install did not say the worker was not started"
   refute "and nothing is running" server_running
   check "the worker's service is enabled for the next boot" test -L "/etc/systemd/system/multi-user.target.wants/$worker"
+  check "and so is its update path unit" test -L "/etc/systemd/system/multi-user.target.wants/$updates.path"
   refute "the server's is not there" test -e /usr/lib/systemd/system/$unit
   in_groups watchmymedia-worker watchmymedia-worker render video
-  [ "$(stat -c '%a %U %G' "$worker_env")" = '640 root watchmymedia-worker' ] && pass "only root and the worker read worker.env" \
-    || fail "worker.env is $(stat -c '%a %U %G' "$worker_env")"
+  [ "$(stat -c '%a %U %G' "$worker_settings")" = '640 root watchmymedia-worker' ] && pass "only root and the worker read $worker_settings" \
+    || fail "worker.env is $(stat -c '%a %U %G' "$worker_settings")"
   remove watchmymedia-worker >/dev/null 2>&1 || fail "the worker's removal failed without systemd"
   refute "a removal takes the worker's service away again" test -e "/etc/systemd/system/multi-user.target.wants/$worker"
+  refute "and its update path unit" test -e "/etc/systemd/system/multi-user.target.wants/$updates.path"
   echo
   echo "All checks passed."
   exit 0
@@ -466,33 +473,32 @@ port=$throwaway_port
 wait_healthy
 
 # Its lists are signed by a key made here, as the real ones are by the
-# repositories' key; the worker's .rpm is signed by the packages' throwaway
-# key, as a release's are by the real one.
+# repositories' key, and install-worker.sh is told its fingerprint; the
+# worker's .rpm files are signed by the packages' throwaway key, which rpm
+# was given above, as a release's are by the real one. It has both
+# versions of the worker, for the update unit to move between.
 repo=/srv/wmm-repo
 gnupg=$(mktemp -d)
 sign() { gpg --homedir "$gnupg" --batch --quiet --pinentry-mode loopback --passphrase '' "$@"; }
 sign --quick-generate-key 'WatchMyMedia stand-in repository <repository@example.invalid>' ed25519 sign never
+fingerprint=$(sign --list-keys --with-colons | awk -F: '$1 == "fpr" { print $10; exit }')
 if [ "$kind" = deb ]; then
   arch=$(dpkg --print-architecture)
   mkdir -p "$repo/apt/pool" "$repo/apt/dists/stable/main/binary-$arch"
-  cp "$worker_package" "$repo/apt/pool/"
+  cp "$worker_package" "$older_worker_package" "$repo/apt/pool/"
   (cd "$repo/apt" && apt-ftparchive packages pool > "dists/stable/main/binary-$arch/Packages")
   apt-ftparchive -o APT::FTPArchive::Release::Suite=stable -o APT::FTPArchive::Release::Components=main \
     -o APT::FTPArchive::Release::Architectures="$arch" release "$repo/apt/dists/stable" > "$repo/apt/Release"
   mv "$repo/apt/Release" "$repo/apt/dists/stable/Release"
   sign --clearsign -o "$repo/apt/dists/stable/InRelease" "$repo/apt/dists/stable/Release"
   sign --export > "$repo/apt/watchmymedia-archive-keyring.gpg"
-  printf 'Types: deb\nURIs: http://127.0.0.1:27599/apt\nSuites: stable\nComponents: main\nSigned-By: %s\n' \
-    "$apt_key" > "$repo/apt/watchmymedia.sources"
 else
   arch=$(uname -m)
   mkdir -p "$repo/rpm/$arch"
-  cp "$worker_package" "$repo/rpm/$arch/"
+  cp "$worker_package" "$older_worker_package" "$repo/rpm/$arch/"
   createrepo_c --quiet "$repo/rpm/$arch"
   sign --detach-sign --armor "$repo/rpm/$arch/repodata/repomd.xml"
-  sign --export --armor > "$repo/rpm/lists.asc"
-  printf '[watchmymedia]\nname=WatchMyMedia stand-in\nbaseurl=http://127.0.0.1:27599/rpm/$basearch\nenabled=1\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey=file://%s http://127.0.0.1:27599/rpm/lists.asc\n' \
-    "$key" > "$repo/rpm/watchmymedia.repo"
+  sign --export --armor > "$repo/rpm/RPM-GPG-KEY-watchmymedia"
 fi
 systemd-run --quiet --unit wmm-repo python3 -m http.server 27599 --bind 127.0.0.1 --directory "$repo"
 tries=0
@@ -500,18 +506,25 @@ until curl -fsS -o /dev/null http://127.0.0.1:27599/; do
   tries=$((tries + 1)); [ "$tries" -lt 30 ] || fail "the stand-in repository did not answer"; sleep 1
 done
 pass "the stand-in repository answers"
-refute "no repository entry is left from the server's package" test -e "$apt_entry" -o -e "$apt_key" -o -e "$dnf_entry"
-# As on a machine that never had the server: dnf kept its changed settings,
-# with a workers key, as .rpmsave, which the worker's package would take
-# back. The worker's folder stays, to see it pass to the worker's account.
-rm -rf /etc/watchmymedia
+refute "no repository entry is left from the server's package" \
+  test -e "$apt_entry" -o -e "$apt_key" -o -e "$dnf_entry" -o -e "$dnf_key"
+# What the server's package left in /etc/watchmymedia (on Fedora its changed
+# worker.env, with a workers key, as .rpmsave) stays the server's: the
+# worker's package has settings of its own. The worker's folder stays, to
+# see it pass to the worker's account.
 
-# As the server's Add a worker gives it: piped into sh by a user who may use
-# sudo.
-step "install-worker.sh installs the worker from the repository"
+step "install-worker.sh runs as root, and says so to anyone else"
 useradd --create-home wmm-admin
-echo 'wmm-admin ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/wmm-admin
-chmod 0440 /etc/sudoers.d/wmm-admin
+said=$(runuser -u wmm-admin -- sh -c "cat /smoke/install-worker.sh | sh -s -- --server 127.0.0.1:$throwaway_port" 2>&1) \
+  && { echo "$said"; fail "install-worker.sh ran as another user"; }
+echo "$said"
+echo "$said" | grep -qx "install-worker: run it as root, with sudo: curl -fsSL https://downloads.watchmy.media/worker | sudo sh -s -- --server http://127.0.0.1:$throwaway_port" \
+  && pass "it said, in one line, to run it with sudo" || fail "it did not say to run it with sudo"
+refute "and installed nothing" installed watchmymedia-worker
+
+# As the server's Add a worker gives it, piped into sh as root, but with the
+# server's address alone: this build's worker may not take the ID too.
+step "install-worker.sh installs the worker from the repository"
 # Whether this build's worker asks to join, or needs a key to start: asked
 # of a server that isn't there, so that it leaves the throwaway no request.
 if WATCHMYMEDIA_WORKER_SERVER=http://127.0.0.1:9 WATCHMYMEDIA_WORKER_DIR="$(mktemp -d)" WATCHMYMEDIA_WORKER_HEALTH=off \
@@ -520,26 +533,36 @@ if WATCHMYMEDIA_WORKER_SERVER=http://127.0.0.1:9 WATCHMYMEDIA_WORKER_DIR="$(mkte
 else
   asks=yes
 fi
-said=$(runuser -u wmm-admin -- env WMM_DOWNLOADS=http://127.0.0.1:27599 WMM_INSTALL_WAIT=30 \
-  sh -c "cat /smoke/install-worker.sh | sh -s -- 127.0.0.1:$throwaway_port" 2>&1) && ran=yes || ran=no
+said=$(cat /smoke/install-worker.sh | WMM_DOWNLOADS=http://127.0.0.1:27599 WMM_KEY_FINGERPRINT="$fingerprint" \
+  WMM_INSTALL_WAIT=30 sh -s -- --server "127.0.0.1:$throwaway_port" 2>&1) && ran=yes || ran=no
 echo "$said" | tail -n 8
 check "the worker's package is installed" installed watchmymedia-worker
 echo "$said" | grep -q "Added WatchMyMedia's" && pass "it added the repository's entry" || fail "it did not add the entry"
-if [ "$kind" = deb ]; then entry=$apt_entry; else entry=$dnf_entry; fi
-check "the entry is the one it fetched" grep -q 'http://127.0.0.1:27599/' "$entry"
 if [ "$kind" = deb ]; then
-  # Without --force-confold, dpkg would have asked, with no one to answer.
+  check "the entry is the stand-in's" grep -qx 'URIs: http://127.0.0.1:27599/apt' "$apt_entry"
+  check "and names its key by fingerprint" grep -qx "Signed-By: $apt_key $fingerprint" "$apt_entry"
+  # The package's own entry names the real repository, so dpkg set it
+  # beside this one; without --force-confold it would have asked, with no
+  # one to answer. Where the two are the same, as for the real repository,
+  # it sets nothing beside it (install_worker_test.py checks they are).
   check "the package's own entry was set beside it, with no question asked" test -e "$apt_entry.dpkg-dist"
+else
+  check "the entry is the stand-in's" grep -qx 'baseurl=http://127.0.0.1:27599/rpm/$basearch' "$dnf_entry"
 fi
-check "worker.env names the server" grep -qx "WATCHMYMEDIA_WORKER_SERVER=http://127.0.0.1:$throwaway_port" "$worker_env"
-[ "$(stat -c '%a %U %G' "$worker_env")" = '640 root watchmymedia-worker' ] && pass "and only root and the worker read it" \
-  || fail "worker.env is $(stat -c '%a %U %G' "$worker_env")"
+check "worker.env names the server" grep -qx "WATCHMYMEDIA_WORKER_SERVER=http://127.0.0.1:$throwaway_port" "$worker_settings"
+refute "and has nothing the server's package left" grep -q '^WATCHMYMEDIA_WORKER_KEY' "$worker_settings"
+[ "$(stat -c '%a %U %G' "$worker_settings")" = '640 root watchmymedia-worker' ] && pass "and only root and the worker read it" \
+  || fail "worker.env is $(stat -c '%a %U %G' "$worker_settings")"
 check "the worker's service is enabled" systemctl is-enabled --quiet "$worker"
+check "its update path unit is enabled" systemctl is-enabled --quiet "$updates.path"
+check "and watching" systemctl is-active --quiet "$updates.path"
 if [ "$asks" = yes ]; then
   [ "$ran" = yes ] || fail "install-worker.sh failed"
   code=$(echo "$said" | sed -n 's/^This machine asked to join. Its code is \([2-9A-Z]\{4\}\)\.$/\1/p')
   [ -n "$code" ] && pass "it showed the code the worker was given: $code" || fail "it showed no code"
-  refute "the worker has no key until it is approved" test -e "$worker_dir/key"
+  # The worker made the machine's own key to ask with.
+  [ "$(stat -c '%a %U' "$worker_dir/key")" = '600 watchmymedia-worker' ] && pass "the machine's key is the worker's alone (600)" \
+    || fail "the machine's key is $(stat -c '%a %U' "$worker_dir/key" 2>&1)"
 else
   # This build's worker can't ask yet: it stops for want of a key, which is
   # given below.
@@ -551,10 +574,10 @@ fi
 refute "no server was installed" test -e /usr/lib/systemd/system/$unit
 
 step "Given a workers key instead, it joins; run again, the script changes nothing"
-printf 'WATCHMYMEDIA_WORKER_KEY=%s\n' "$workers_key" >> "$worker_env"
+printf 'WATCHMYMEDIA_WORKER_KEY=%s\n' "$workers_key" >> "$worker_settings"
 since=$(date '+%Y-%m-%d %H:%M:%S')
 systemctl restart "$worker"
-said=$(WMM_DOWNLOADS=http://127.0.0.1:27599 WMM_INSTALL_WAIT=60 sh /smoke/install-worker.sh 2>&1) \
+said=$(WMM_DOWNLOADS=http://127.0.0.1:27599 WMM_KEY_FINGERPRINT="$fingerprint" WMM_INSTALL_WAIT=60 sh /smoke/install-worker.sh 2>&1) \
   || { echo "$said"; fail "install-worker.sh failed the second time"; }
 echo "$said" | tail -n 3
 echo "$said" | grep -q 'installed already' && pass "it found the worker installed" || fail "it installed the worker again"
@@ -578,6 +601,84 @@ done
 tr '\0' '\n' < "/proc/$worker_pid/environ" | grep -qx "WATCHMYMEDIA_INSTALL=$kind" && pass "WATCHMYMEDIA_INSTALL=$kind" \
   || fail "the worker lacks WATCHMYMEDIA_INSTALL=$kind"
 
+# The worker writes update.json when its server runs another version; here
+# it is written as the worker would, with the worker stopped, so that it
+# writes none of its own meanwhile. The packages carry the real
+# repository's key, which the stand-in's lists aren't signed with, so the
+# stand-in's goes back where install-worker.sh put it, as the real one
+# would be.
+step "The update unit installs the version update.json names, down and back up"
+if [ "$kind" = deb ]; then
+  sign --export > "$apt_key"
+  older_worker=$(dpkg-deb -f "$older_worker_package" Version)
+else
+  sign --export --armor > "$dnf_key"
+  older_worker=$(rpm -qp --qf '%{VERSION}' "$older_worker_package")
+fi
+current_worker=$(installed_version watchmymedia-worker)
+[ "$older_worker" != "$current_worker" ] || fail "the two worker packages are both $current_worker"
+# updated: the update unit's runs so far. idle: it isn't running; a
+# oneshot service is activating, not active, while it runs.
+updated() { journalctl -u "$updates.service" --no-pager -o cat 2>/dev/null | grep -c '^update-worker: \|^The worker is at\|^Installing version' || true; }
+idle() { case $(systemctl show -p ActiveState --value "$updates.service") in inactive | failed) return 0 ;; esac; return 1; }
+# ask VERSION: writes update.json as the worker would, and waits for the
+# update unit to have run on it.
+ask() {
+  before=$(updated)
+  runuser -u watchmymedia-worker -- sh -c "printf '{\"version\":\"%s\"}\n' '$1' > $worker_dir/update.json.new \
+    && mv $worker_dir/update.json.new $worker_dir/update.json"
+  tries=0
+  until [ "$(updated)" -gt "$before" ] && idle; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 180 ] || fail "the update unit did not run within three minutes of update.json asking for $1"
+    sleep 1
+  done
+}
+# at VERSION WHAT: the worker's package is at VERSION.
+at() {
+  [ "$(installed_version watchmymedia-worker)" = "$1" ] && pass "$2" \
+    || { journalctl -u "$updates.service" --no-pager | tail -n 20; fail "the worker is at $(installed_version watchmymedia-worker), not $1"; }
+}
+systemctl stop "$worker"
+ask "v$older_worker"
+at "$older_worker" "update.json asked for $older_worker, which is installed"
+refute "the update left the stopped worker stopped" systemctl is-active --quiet "$worker"
+ask "v$current_worker"
+at "$current_worker" "and back up to $current_worker"
+ask "v$current_worker"
+journalctl -u "$updates.service" --no-pager | grep -q "at its server's version, $current_worker" \
+  && pass "the version installed already installs nothing" || fail "the update unit did not say the worker is at its version"
+ask v99.0.0
+check "a version the repository hasn't got fails" systemctl is-failed --quiet "$updates.service"
+at "$current_worker" "and changes nothing"
+ask "v$current_worker; touch /tmp/wmm-update-ran"
+refute "what isn't a release's version runs nothing" test -e /tmp/wmm-update-ran
+journalctl -u "$updates.service" --no-pager | grep -q "names no release's version" \
+  && pass "and is refused" || fail "the update unit did not refuse it"
+
+if [ "$asks" = yes ]; then
+  # This build's worker writes update.json itself: started on the older
+  # version, it asks for its server's, and the update restarts it.
+  step "The worker on an older version brings itself up to its server's"
+  ask "v$older_worker"
+  at "$older_worker" "the worker is at $older_worker"
+  systemctl start "$worker"
+  tries=0
+  until [ "$(installed_version watchmymedia-worker)" = "$current_worker" ] && idle; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 180 ] || { journalctl -u "$updates.service" --no-pager | tail -n 20; ls -l "$worker_dir"
+      fail "the worker on $older_worker did not update itself to $current_worker within three minutes"; }
+    sleep 1
+  done
+  pass "it asked for $current_worker, which is installed"
+  check "and the update restarted it" systemctl is-active --quiet "$worker"
+else
+  echo "skip: this build's worker doesn't write update.json, so it is written by hand alone"
+  systemctl start "$worker"
+fi
+check "the worker runs" systemctl is-active --quiet "$worker"
+check "and the path unit still watches, after updates that failed" systemctl is-active --quiet "$updates.path"
+
 step "The server's package can't be installed beside the worker's"
 said=$(install_alone "$current" 2>&1) && { echo "$said"; fail "the server's package installed beside the worker's"; }
 echo "$said" | grep -i 'conflict' | head -n 3
@@ -586,21 +687,32 @@ refute "the server's package is not installed" installed watchmymedia
 check "the worker is still running" systemctl is-active --quiet "$worker"
 
 step "Remove the worker"
-remove watchmymedia-worker
+said=$(remove watchmymedia-worker 2>&1) || { echo "$said"; fail "the worker's removal failed"; }
+echo "$said" | tail -n 4
 refute "the worker is stopped" systemctl is-active --quiet "$worker"
 refute "and not enabled" test -e "/etc/systemd/system/multi-user.target.wants/$worker"
 refute "nothing of it is running" server_running
+refute "its update path unit is stopped" systemctl is-active --quiet "$updates.path"
+refute "and not enabled" test -e "/etc/systemd/system/multi-user.target.wants/$updates.path"
 if [ "$kind" = deb ]; then
-  check "its settings were kept" grep -qx "WATCHMYMEDIA_WORKER_KEY=$workers_key" "$worker_env"
+  check "its settings were kept" grep -qx "WATCHMYMEDIA_WORKER_KEY=$workers_key" "$worker_settings"
 else
-  check "its changed settings were kept as worker.env.rpmsave" grep -qx "WATCHMYMEDIA_WORKER_KEY=$workers_key" "$worker_env.rpmsave"
+  check "its changed settings were kept as worker.env.rpmsave" grep -qx "WATCHMYMEDIA_WORKER_KEY=$workers_key" "$worker_settings.rpmsave"
 fi
 check "and its folder" test -d "$worker_dir"
+if [ "$asks" = yes ]; then
+  # Stopped, it left its server and forgot it. Its own key stays here: it
+  # joined with the workers key in worker.env, which comes first, so the
+  # server holds nothing of the machine's own to revoke.
+  echo "$said" | grep -q '^This machine left ' && pass "the removal had the worker leave its server" \
+    || fail "the worker did not leave its server as it was removed"
+  refute "and it forgot the server" test -e "$worker_dir/server.json"
+fi
 if [ "$kind" = deb ]; then
   step "Purge the worker"
   said=$(apt-get purge -y watchmymedia-worker 2>&1) || { echo "$said"; fail "apt-get purge"; }
   refute "its folder is gone" test -e "$worker_dir"
-  refute "and its settings" test -e /etc/watchmymedia
+  refute "and its settings" test -e /etc/watchmymedia-worker
   refute "and the repository entry" test -e "$apt_entry" -o -e "$apt_entry.dpkg-remove"
 fi
 

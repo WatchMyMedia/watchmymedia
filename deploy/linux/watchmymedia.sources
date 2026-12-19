@@ -1,9 +1,10 @@
-# WatchMyMedia's apt repository, added by the watchmymedia package so that
-# updates arrive with the system's other updates.
+# WatchMyMedia's apt repository, so that updates arrive with the system's
+# other updates. Its lists count only when the key named here signs them.
 # To stop using it, add a line "Enabled: no" below; updates keep the change.
+# build.py writes the repository key's fingerprint for @FINGERPRINTS@, as install-worker.sh does.
 Types: deb
 URIs: https://downloads.watchmy.media/apt
 Suites: stable
 Components: main
 Architectures: amd64 arm64
-Signed-By: /usr/share/keyrings/watchmymedia-archive-keyring.gpg
+Signed-By: /usr/share/keyrings/watchmymedia-archive-keyring.gpg @FINGERPRINTS@

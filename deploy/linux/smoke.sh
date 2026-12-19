@@ -4,7 +4,8 @@
 # itself, as its own user, with the bundled ffmpeg and its data in
 # /var/lib/watchmymedia (smoke-check.sh has the list). Then the worker's
 # package, as install-worker.sh installs it from a stand-in of the signed
-# repository, asking a throwaway server to join. Needs only Docker and the
+# repository, asking a throwaway server to join, and as it follows its
+# server's version down and back up. Needs only Docker and the
 # packages `make linux-smoke-packages` builds: an older set and a current
 # one, each made as a release will be, with its repository entry and the
 # repositories' key, and the .rpm signed, here by a throwaway key's subkey.
@@ -45,6 +46,7 @@ fi
 older=$(ls "$dir"/older/$pattern)
 current=$(ls "$dir"/current/$pattern)
 worker=$(ls "$dir"/current/$worker_pattern)
+older_worker=$(ls "$dir"/older/$worker_pattern)
 key=$dir/key/public.asc
 [ -f "$key" ] || { echo "smoke.sh: $key is missing; run make linux-smoke-packages" >&2; exit 2; }
 
@@ -104,17 +106,18 @@ docker exec "$name" mkdir /smoke
 docker cp "$older" "$name:/smoke/older.$kind"
 docker cp "$current" "$name:/smoke/current.$kind"
 docker cp "$worker" "$name:/smoke/worker.$kind"
+docker cp "$older_worker" "$name:/smoke/older-worker.$kind"
 docker cp "$key" "$name:/smoke/public.asc"
 docker cp "$root/deploy/linux/repository-key.asc" "$name:/smoke/repository-key.asc"
 docker cp "$root/deploy/linux/smoke-check.sh" "$name:/smoke/smoke-check.sh"
 docker cp "$root/deploy/linux/install-worker.sh" "$name:/smoke/install-worker.sh"
 
 if docker exec "$name" sh /smoke/smoke-check.sh "$kind" "/smoke/older.$kind" "/smoke/current.$kind" \
-  /smoke/public.asc /smoke/repository-key.asc "/smoke/worker.$kind"; then
+  /smoke/public.asc /smoke/repository-key.asc "/smoke/worker.$kind" "/smoke/older-worker.$kind"; then
   echo "== $image: passed"
 else
   echo "== $image: FAILED; the services' last lines:" >&2
-  docker exec "$name" sh -c 'for unit in watchmymedia watchmymedia-worker wmm-throwaway; do
+  docker exec "$name" sh -c 'for unit in watchmymedia watchmymedia-worker watchmymedia-worker-update wmm-throwaway; do
       systemctl status "$unit" --no-pager -l 2>&1 | head -20; journalctl -u "$unit" --no-pager -n 40 2>&1
     done' >&2 || true
   exit 1

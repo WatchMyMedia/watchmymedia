@@ -188,11 +188,40 @@ The image's health check reports the worker healthy once it has joined its serve
 
 ## The Linux package
 
-The Debian, Ubuntu and Fedora packages ([install](install.md#debian-ubuntu-and-fedora))
-carry a second service, `watchmymedia-worker`, which is off until you turn it on. Its
-settings are in `/etc/watchmymedia/worker.env`, every line commented out, which only root and
-the service can read. Put the `worker.env` Add a worker wrote in its place, or fill in the
-server's address and key, then start it:
+On Debian, Ubuntu and Fedora, for amd64 and arm64, a machine that only converts plays takes
+the `watchmymedia-worker` package. Add a worker gives the command, which names your server:
+
+```bash
+curl -fsSL https://downloads.watchmy.media/worker | sudo sh -s -- --server ID,ADDRESS
+```
+
+It adds WatchMyMedia's apt or dnf repository, checking that its key is WatchMyMedia's,
+installs the package, writes the server into the worker's settings and starts it, then
+shows the code the worker asks to join with, for an admin to approve in Settings ›
+Transcoding. Without `--server` the worker asks the server it finds on the network. Run
+again, it changes nothing that is already in place. If the worker hasn't asked within ten
+minutes, it stops waiting; the worker goes on trying, and
+`journalctl -u watchmymedia-worker -f` shows the code when it asks.
+
+- It runs as its own `watchmymedia-worker` user, in the `render` and `video` groups. Its
+  settings are in `/etc/watchmymedia-worker/worker.env`, which only root and the worker can
+  read; its key, the server it follows and each play's files are in
+  `/var/lib/watchmymedia-worker`, which only the worker can read. It answers no health
+  checks: systemd watches it.
+- It stays on its server's version. When the server runs another one, the worker writes
+  `update.json` in its folder, and the package's `watchmymedia-worker-update.path` installs
+  that version with apt or dnf, older or newer. To update by hand instead,
+  `sudo systemctl disable --now watchmymedia-worker-update.path`.
+- Removing the package tells the server the worker has left, when the server can be
+  reached, and keeps `worker.env`; purging removes its folder and settings. A worker the
+  server removed waits rather than exiting.
+- It can't be installed beside the server's package, and the script refuses a machine that
+  has the server.
+
+The server's own package carries the worker's service too, off until you turn it on, for a
+machine that runs both. Its settings are in `/etc/watchmymedia/worker.env`. Put the
+`worker.env` Add a worker wrote in its place, or fill in the server's address and key, then
+start it:
 
 ```bash
 sudo install -m 0640 -o root -g watchmymedia worker.env /etc/watchmymedia/worker.env
@@ -200,18 +229,10 @@ sudo systemctl enable --now watchmymedia-worker
 journalctl -u watchmymedia-worker
 ```
 
-- It runs as the `watchmymedia` user, in the `render` and `video` groups, with its working
-  folder in `/var/cache/watchmymedia-worker`. It answers no health checks: systemd watches
-  it.
-- Installing the package also starts the server. On a machine that is only a worker, turn
-  the server off with `sudo systemctl disable --now watchmymedia`; updates leave it off.
-- An update restarts the worker only if it was running, and the worker then takes plays
-  again once the server is on the same version. Removing the package stops and disables it
-  with the server, and keeps `worker.env` as it keeps `config.yaml`; purging removes its
-  folder.
-- When the server refuses its key, the worker stops and is not started again, since the
-  same key would be refused again. Fix `worker.env`, then
-  `sudo systemctl restart watchmymedia-worker`.
+It runs as the `watchmymedia` user. An update restarts it only if it was running; removing
+the package stops and disables it with the server. When the server refuses its key, the
+worker stops and is not started again, since the same key would be refused again. Fix
+`worker.env`, then `sudo systemctl restart watchmymedia-worker`.
 
 ## macOS and Windows
 
@@ -379,7 +400,8 @@ turned away until a worker is on the server's version.
 - **Docker**: `docker stop watchmymedia-worker`, `docker rm watchmymedia-worker`, then the
   same `docker run` with the new tag.
 - **Compose**: the tag in the file, then `docker compose -f watchmymedia-worker.yaml up -d`.
-- **The Linux package**: it updates with the system's other updates.
+- **The Linux package**: the worker's package installs its server's version itself; the
+  server's package updates with the system's other updates.
 
 ## Troubleshooting
 

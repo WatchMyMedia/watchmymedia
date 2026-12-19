@@ -28,6 +28,7 @@ signed, since apt trusts the repository's signed list instead.
 """
 import argparse
 import base64
+import hashlib
 import os
 import pathlib
 import re
@@ -128,6 +129,58 @@ def dearmor(armored):
     return b''.join(keys)
 
 
+def openpgp_packets(data):
+    """(tag, body) for each packet of binary OpenPGP data: a key, or a signature."""
+    at = 0
+    while at < len(data):
+        first = data[at]
+        at += 1
+        if first & 0x40:  # the newer header: the tag, then a length of one, two or five bytes
+            tag, length = first & 0x3f, data[at]
+            at += 1
+            if 192 <= length < 224:
+                length = ((length - 192) << 8) + data[at] + 192
+                at += 1
+            elif length == 255:
+                length = int.from_bytes(data[at:at + 4], 'big')
+                at += 4
+            elif length >= 224:
+                raise ValueError('a packet in pieces, which a key or a signature is not')
+        else:
+            tag, size = (first & 0x3c) >> 2, (1, 2, 4)[first & 3]
+            length = int.from_bytes(data[at:at + size], 'big')
+            at += size
+        if at + length > len(data):
+            raise ValueError('an OpenPGP packet that ends early')
+        yield tag, data[at:at + length]
+        at += length
+
+
+def openpgp_fingerprint(body):
+    """The fingerprint of a version 4 public key or subkey packet."""
+    if not body or body[0] != 4:
+        raise ValueError(f'a version {body[0] if body else "no"} key, not 4')
+    return hashlib.sha1(b'\x99' + len(body).to_bytes(2, 'big') + body).hexdigest().upper()
+
+
+def fingerprints(keyring):
+    """The fingerprints of a keyring's keys, not their subkeys, in its order."""
+    found = [openpgp_fingerprint(body) for tag, body in openpgp_packets(keyring) if tag == 6]
+    if not found:
+        raise ValueError('the repository key file holds no public key')
+    return list(dict.fromkeys(found))
+
+
+def apt_entry(keyring):
+    """The apt repository's entry, which names the keys that sign its lists
+    by their fingerprints. install-worker.sh writes the same file, for the
+    real key, before the package is there to."""
+    text = NOTE.sub('', (HERE / 'watchmymedia.sources').read_text())
+    if text.count('@FINGERPRINTS@') != 1:
+        raise ValueError('watchmymedia.sources has lost its @FINGERPRINTS@')
+    return text.replace('@FINGERPRINTS@', ' '.join(fingerprints(keyring)))
+
+
 def fill(text, package, kind=None, name='a template'):
     """A template with the package's name, its account and, for a format,
     deb or rpm in place of @PACKAGE@, @ACCOUNT@ and @INSTALL@."""
@@ -178,6 +231,7 @@ def build(version, binaries, ffmpeg, out, repository_key=None, signing_key=None,
                                   text=True).stdout.strip()
     armored = pathlib.Path(repository_key).read_text() if repository_key else None
     keyring = dearmor(armored) if armored else None
+    entry = apt_entry(keyring) if keyring else None
     config = commented_config((ROOT / 'deploy/config.example.yaml').read_text())
     templates = {name: (HERE / name).read_text() for name in TEMPLATES}
     for name in packages:
@@ -213,6 +267,7 @@ def build(version, binaries, ffmpeg, out, repository_key=None, signing_key=None,
                 (stage / 'config.yaml').write_text(config)
                 if armored:
                     (stage / 'watchmymedia-archive-keyring.gpg').write_bytes(keyring)
+                    (stage / 'watchmymedia.sources').write_text(entry)
                     (stage / 'RPM-GPG-KEY-watchmymedia').write_text(armored)
                 target = tmp / 'out' / package / f'{kind}-{arch}'
                 target.mkdir(parents=True)

@@ -2,7 +2,8 @@
 # After the files are in place. A first install enables and starts the
 # package's service: the server, which then says where to open it, or the
 # worker on its own, which asks to join its server and says where its code
-# shows. An update restarts the services only if they were running. Where
+# shows, with the path unit that keeps it at its server's version. An
+# update restarts the services only if they were running. Where
 # systemd is not running (a container, a chroot) nothing starts: the
 # service is enabled for the next boot and that is all. The server's package
 # also has the transcoding worker's service, which it never turns on: an
@@ -14,9 +15,9 @@ set -e
 package=@PACKAGE@
 worker=watchmymedia-worker.service
 if [ "$package" = watchmymedia ]; then
-  unit=watchmymedia.service what=server restart="$unit $worker"
+  unit=watchmymedia.service what=server restart="$unit $worker" also=
 else
-  unit=$worker what=worker restart=$worker
+  unit=$worker what=worker restart=$worker also=watchmymedia-worker-update.path
 fi
 note=/run/$package.install
 
@@ -46,35 +47,34 @@ fi
 # What a removal kept comes back: rpm saved a changed config.yaml,
 # worker.env and repository entry as .rpmsave, and postremove.sh set the
 # apt entry aside, which the other package of the two, removed to make way
-# for this one, may have done. A repository entry returns only to a package
-# that has its key (a build without the key has neither). A file this
-# package doesn't have, such as the server's config.yaml in the worker's,
-# stays where it is.
-for file in /etc/watchmymedia/config.yaml /etc/watchmymedia/worker.env /etc/yum.repos.d/watchmymedia.repo; do
+# for this one, may have done. Each package's settings are in its own
+# folder, /etc/watchmymedia or /etc/watchmymedia-worker; only the
+# repository's entry is the same file in both. It returns only to a package
+# that has its key (a build without the key has neither).
+for file in "/etc/$package/config.yaml" "/etc/$package/worker.env" /etc/yum.repos.d/watchmymedia.repo; do
   if [ -e "$file" ] && [ -e "$file.rpmsave" ]; then
     mv -f "$file.rpmsave" "$file"
     echo "Kept your earlier $file."
   fi
 done
-# Both packages have worker.env, readable by root and the package's account.
-# One the other package left, kept by rpm or taken over by dpkg as it was,
-# goes to this one's account, as its own file would.
-if [ -e /etc/watchmymedia/worker.env ]; then
-  chgrp "$package" /etc/watchmymedia/worker.env 2>/dev/null || true
-fi
 entry=/etc/apt/sources.list.d/watchmymedia.sources
 if [ -e "$entry.dpkg-remove" ] && [ -e /usr/share/keyrings/watchmymedia-archive-keyring.gpg ]; then
   mv -f "$entry.dpkg-remove" "$entry"
 fi
 
 if command -v systemctl >/dev/null 2>&1; then
-  systemctl enable "$unit" >/dev/null 2>&1 || true
+  for each in $unit $also; do
+    systemctl enable "$each" >/dev/null 2>&1 || true
+  done
 fi
 if [ ! -d /run/systemd/system ]; then
   echo "WatchMyMedia is installed. systemd is not running here, so the $what was not started."
   exit 0
 fi
 systemctl daemon-reload || true
+for each in $also; do
+  systemctl start "$each" || true
+done
 if ! systemctl start "$unit"; then
   echo "WatchMyMedia is installed, but the $what did not start. See: journalctl -u ${unit%.service}"
   exit 0

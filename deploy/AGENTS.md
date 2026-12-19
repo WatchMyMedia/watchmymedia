@@ -32,10 +32,11 @@ it covers releases, the downloads Worker and the CI runners.
 | `macos/fetch-ffmpeg.sh` | The pinned jellyfin-ffmpeg builds the releases and CI use, with checksums |
 | `linux/nfpm.yaml`, `linux/build.py`, `linux/fetch-nfpm.sh`, `linux/packages.mk` | The Debian, Ubuntu and Fedora packages (`make linux-packages`): the server's (`watchmymedia`) and the transcoding worker's on its own (`watchmymedia-worker`), from one nfpm file for both packages, the `.deb` and the `.rpm`, amd64 and arm64; `build.py` writes what differs per package (its name and account for `@PACKAGE@`, the blocks marked for the other package left out, the `/usr/bin` wrapper's `deb` or `rpm`, the commented-out `config.yaml`, the repository's key; `--package` builds one) and runs the nfpm that `fetch-nfpm.sh` pins by version and checksum; `packages.mk` holds the make targets, which the root `Makefile` includes |
 | `linux/repository-key.asc` | The public half of the OpenPGP key that signs the `.rpm` files and the apt and dnf repositories. Every package carries it. Its secret parts are the user's and are never in the repository |
-| `linux/watchmymedia.service`, `linux/watchmymedia-worker.service`, `linux/worker.env`, `linux/watchmymedia.sh`, `linux/sysusers.conf`, `linux/scripts/`, `linux/firewalld.xml`, `linux/ufw.profile`, `linux/watchmymedia.sources`, `linux/watchmymedia.repo` | What the packages install: the systemd service, the transcoding worker's service and its settings file (`/etc/watchmymedia/worker.env`, every line commented out), the wrapper that sets the folders, the package's user, the install, update and remove scripts (one set for dpkg and rpm, and for both packages), the firewall definitions, and the apt and dnf repository entries. The worker's service, `sysusers.conf` and the scripts are templates `build.py` fills in for each package |
-| `linux/install-worker.sh`, `linux/install_worker_test.py` | The one command that makes a Linux machine a worker, which downloads.watchmy.media serves at `/worker` and the server's Add a worker gives (`curl -fsSL https://downloads.watchmy.media/worker \| sh`). POSIX sh, all in functions run by its last line, since it is read from a pipe; as another user than root it runs what needs root by `sudo`. It adds the repository's entry and key from the downloads site where they are missing, installs the package with apt or dnf, names the server in `worker.env` when given an address, starts the worker and shows the code from the worker's journal. It refuses a machine with the server's package, and holds no key. The test runs it piped into `sh` and `dash` against stand-ins; the smoke test runs it for real |
+| `linux/watchmymedia.service`, `linux/watchmymedia-worker.service`, `linux/worker.env`, `linux/watchmymedia.sh`, `linux/sysusers.conf`, `linux/scripts/`, `linux/firewalld.xml`, `linux/ufw.profile`, `linux/watchmymedia.sources`, `linux/watchmymedia.repo` | What the packages install: the systemd service, the transcoding worker's service and its settings file (`/etc/<package>/worker.env`, every line commented out), the wrapper that sets the folders, the package's user, the install, update and remove scripts (one set for dpkg and rpm, and for both packages), the firewall definitions, and the apt and dnf repository entries. The worker's service, `sysusers.conf`, the scripts and the apt entry (whose `Signed-By` names the key's fingerprints) are templates `build.py` fills in for each package |
+| `linux/watchmymedia-worker-update.path`, `linux/watchmymedia-worker-update.service`, `linux/update-worker.sh`, `linux/update_worker_test.py` | The worker's package only: keeps it on its server's version. The worker writes `update.json` (`{"version": …}`) in its folder when its server runs another version; the path unit runs `update-worker` (`/usr/lib/watchmymedia/update-worker`) as root, which installs exactly that version with apt (`--allow-downgrades`) or dnf, reading WatchMyMedia's list alone. It takes nothing from the file but a release's version, since the worker's account writes it. No timer: the next write moves it again. The service has no start limit (`StartLimitIntervalSec=0`): a path unit stops watching for good once the unit it starts hits one, which five quick runs did in the smoke test |
+| `linux/install-worker.sh`, `linux/install_worker_test.py` | The one command that makes a Linux machine a worker, which downloads.watchmy.media serves at `/worker` and the server's Add a worker gives (`curl -fsSL https://downloads.watchmy.media/worker \| sudo sh -s -- --server ID,ADDRESS`). POSIX sh, all in functions run by its last line, since it is read from a pipe. It runs as root only, and to anyone else says in one line to run it with `sudo`. Where they are missing, it fetches the repository's key from the downloads site, refuses it unless its fingerprint is the one the script names, and writes the repository's entry itself, the same text the packages carry; then it installs the package with apt or dnf, writes `--server` into `worker.env` (without it the worker uses discovery), starts the worker and shows the code from the worker's journal (`code=XXXX` in its text log, or `"code"` in JSON, which the server's `TestCodeLogLine` pins), waiting at most ten minutes. It refuses a machine with the server's package, and holds no key. The test runs it piped into `sh` and `dash` against stand-ins; the smoke test runs it for real |
 | `linux/package_test.py` | Builds packages from stand-in files and reads them without dpkg or rpm: paths, modes, config files, scripts, the repository entry, versions. With `WMM_LINUX_SMOKE` set it also reads the packages `make linux-smoke-packages` built |
-| `linux/smoke.sh`, `linux/smoke-check.sh`, `linux/throwaway-key.sh` | `make linux-packages-smoke`: installs, updates, removes and purges the packages in a container of one release that runs systemd, then checks the two packages refuse each other and runs `install-worker.sh` against a stand-in signed repository and a throwaway server; the key script makes the throwaway key the test packages are signed with |
+| `linux/smoke.sh`, `linux/smoke-check.sh`, `linux/throwaway-key.sh` | `make linux-packages-smoke`: installs, updates, removes and purges the packages in a container of one release that runs systemd, then checks the two packages refuse each other, runs `install-worker.sh` against a stand-in signed repository and a throwaway server, and has the update unit take the worker down a version and back; the key script makes the throwaway key the test packages are signed with |
 | `linux/release.sh`, `linux/signer.py`, `linux/repository.sh`, `linux/release_test.py` | What a release attaches (`release.yml`'s `packages` job): `release.sh` builds the eight packages from the release's Linux archives, checks each `.rpm`'s signature against `repository-key.asc` and reads which subkey made it (`signer.py`), and for a release that is not a pre-release runs `repository.sh`, which writes the apt and dnf repositories' lists for those packages, unsigned, and attaches `install-worker.sh`; the test drives them from stand-in archives with a throwaway key. Linux only |
 
 ## Checks
@@ -140,11 +141,22 @@ is 1.9.(P + 1), and from `v1.7.0` `v1.M.P` is 1.(M + 3).P (`v1.8.0` is 1.11.0).
     or firewall files. It has an account of its own, `watchmymedia-worker`,
     and conflicts with `watchmymedia`, which conflicts with it, since both
     install those files. Its install enables and starts the worker, which
-    asks its server to join; the server's package never turns the worker
-    on. One set of scripts serves both packages, branching on `package=`.
-    A removal of one keeps what the other, installed in its place, uses:
-    the worker's folder while a worker's service is installed, and the apt
-    entry it set aside, which the next install of either takes back.
+    asks its server to join, and its update path unit; the server's
+    package never turns the worker on. One set of scripts serves both
+    packages, branching on `package=`. A removal of one keeps what the
+    other, installed in its place, uses: the worker's folder while a
+    worker's service is installed, and the apt entry it set aside, which
+    the next install of either takes back.
+  - Each package's settings are in its own folder, `/etc/watchmymedia` or
+    `/etc/watchmymedia-worker`, so the two share no config file and dnf's
+    `.rpmsave` of one never becomes the other's. The repository's entry
+    and key are the one exception: the same text in both, on purpose.
+  - The worker's removal stops its update path unit first, then the
+    worker, then runs `watchmymedia worker leave` as the worker's account
+    (by `systemd-run`, at most 30 s) where the worker has a key of its
+    own, so the server forgets the machine. A worker its server removed
+    waits rather than exiting, so the service keeps `Restart=on-failure`
+    and does not loop.
   - The four scripts run under dpkg and rpm, which pass different words:
     `install`, `upgrade`, `configure`, `remove` and `purge` from dpkg, and a
     count from rpm (1 install, 2 update; 0 removal, 1 update). A new branch
@@ -183,9 +195,11 @@ is 1.9.(P + 1), and from `v1.7.0` `v1.M.P` is 1.(M + 3).P (`v1.8.0` is 1.11.0).
     machine keeps its port), and is stopped with `KillMode=mixed` so its
     SIGTERM drains it without killing its ffmpeg first. Its folder is
     `/var/lib/watchmymedia-worker` (`StateDirectory`, mode 700), which holds
-    the key its server makes for the machine and each play's files: the
-    key would be lost from `/var/cache`, and a key file named apart from
-    the folder would clash with a key given in `worker.env`.
+    the machine's own key (`key`, the program's default there), the server
+    it follows, `update.json` and each play's files: the key would be lost
+    from `/var/cache`. The service sets no `WATCHMYMEDIA_WORKER_KEY_FILE`:
+    the default is the same file, and a program that refuses a key file
+    beside a key in `worker.env` then still starts.
   - Both packages recommend `acl`, because the web's folder message gives
     a `setfacl` command and `setfacl` is not on every install. The smoke
     test runs that command.

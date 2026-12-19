@@ -1,0 +1,15 @@
+[Unit]
+Description=Install the WatchMyMedia worker version its server runs
+
+# As root, since it installs a package: update-worker reads the version from
+# the worker's update.json, checks it is a release's, and installs exactly
+# that version of watchmymedia-worker from WatchMyMedia's repository with
+# apt or dnf, older or newer. The package's update restarts the worker.
+# No start limit: a path unit stops watching for good once the unit it
+# starts hits one, so a few failed updates in a row (a version not in the
+# repository yet) would end the worker's updates until the next boot. The
+# worker writes update.json only when its server's version changes.
+StartLimitIntervalSec=0
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/watchmymedia/update-worker /var/lib/watchmymedia-worker/update.json
