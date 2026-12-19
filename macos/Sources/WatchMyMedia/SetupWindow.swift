@@ -164,6 +164,10 @@ struct SetupWindow: View {
             setup.enterAddress()
         case .continueOnProcessor:
             setup.continuedOnProcessor = true
+        case .updateAgain:
+            model.updater?.tryAgain()
+        case .turnOnUpdates:
+            model.setUpdatesAutomatically(true)
         }
     }
 }
@@ -434,6 +438,7 @@ struct FaultCard: View {
     enum Fix: Equatable {
         case openPrivacy, lookAgain, tryAgain, chooseAnother, askAgain, retest, openServer
         case newMachine, enterAddress, continueOnProcessor
+        case updateAgain, turnOnUpdates
     }
 
     /// "21:40", "21:40 tomorrow", or the day and time.
@@ -548,10 +553,26 @@ struct FaultCard: View {
             return Words(title: "\(server) is reached through a proxy",
                 text: "From there it can't tell that this Mac is on its network, so it lets no machine ask that way. Choose the server by its own address\(address).",
                 warning: false, fixes: [Labelled(label: "Enter an Address…", fix: .enterAddress), Labelled(label: "Choose Another Server", fix: .chooseAnother)])
-        case .cantUpdate(let version):
-            return Words(title: "\(server) is on \(version)",
-                text: "This Mac can't get \(version) by itself. Install \(version) on this Mac, or turn on Update automatically in Settings, and it joins by itself.",
-                warning: true, fixes: [Labelled(label: "Open \(server)", fix: .openServer)])
+        case .cantUpdate(let version, let why):
+            let title = "\(server) is on \(version)"
+            switch why {
+            case .notOut:
+                return Words(title: title,
+                    text: "\(version) isn't out for Mac yet. This Mac looks for it again by itself, installs it, and joins.",
+                    warning: false, fixes: [Labelled(label: "Look Again", fix: .updateAgain)])
+            case .failed:
+                return Words(title: title,
+                    text: "This Mac couldn't get \(version). It tries again by itself, or install \(version) on this Mac yourself, and it joins.",
+                    warning: true, fixes: [Labelled(label: "Try Again", fix: .updateAgain)])
+            case .turnedOff:
+                return Words(title: title,
+                    text: "Update automatically is off, so this Mac doesn't install \(version) by itself. Turn it on, or install \(version) on this Mac yourself, and it joins.",
+                    warning: true, fixes: [Labelled(label: "Turn On Update Automatically", fix: .turnOnUpdates)])
+            case .unavailable:
+                return Words(title: title,
+                    text: "This copy of WatchMyMedia can't update itself. Install \(version) on this Mac, and it joins by itself.",
+                    warning: true, fixes: [Labelled(label: "Open \(server)", fix: .openServer)])
+            }
         case .refused:
             return Words(title: "\(server) no longer lets this Mac in",
                 text: "Its key no longer works there. Ask again to have an admin approve it.",

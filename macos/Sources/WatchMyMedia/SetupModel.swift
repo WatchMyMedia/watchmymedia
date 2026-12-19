@@ -69,8 +69,8 @@ enum SetupFault: Equatable {
     case proxied(example: String?)
     /// The server this Mac left wasn't told.
     case leftOffline
-    /// The server runs a newer release that this Mac can't get by itself.
-    case cantUpdate(version: String)
+    /// The server runs a newer release that this Mac doesn't have, and why.
+    case cantUpdate(version: String, why: UpdateHold)
     /// The server no longer takes this Mac's key, for a reason this app
     /// doesn't know.
     case refused
@@ -192,10 +192,10 @@ struct SetupContext: Equatable {
         }
         let version = status.update?.version ?? server
         // Updating only while Sparkle installs it.
-        switch update ?? .unavailable(version) {
+        switch update ?? .held(version, .unavailable) {
         case .installing(let installing): return .updating(version: installing)
         case .looking: return .asking
-        case .unavailable(let missing): return .fault(.cantUpdate(version: missing))
+        case .held(let held, let why): return .fault(.cantUpdate(version: held, why: why))
         }
     }
 }

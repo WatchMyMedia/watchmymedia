@@ -295,7 +295,7 @@ final class AppModel {
         if let installing = updater?.installing { return .installing(installing) }
         guard let status = worker.status, status.state == .needsUpdate || status.update != nil,
               let version = status.update?.version ?? status.server?.version else { return nil }
-        return updater?.progress(toward: version) ?? .unavailable(version)
+        return updater?.progress(toward: version) ?? .held(version, .unavailable)
     }
 
     // MARK: Starts

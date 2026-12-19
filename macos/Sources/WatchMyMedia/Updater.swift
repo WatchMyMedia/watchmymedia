@@ -59,6 +59,20 @@ struct UpdateChoices {
     }
 }
 
+/// Why a worker doesn't have its server's newer release yet.
+enum UpdateHold: Equatable {
+    /// The appcast doesn't list it yet: the Mac looks again by itself,
+    /// waiting longer each time.
+    case notOut
+    /// Getting or installing it failed: it tries again the same way.
+    case failed
+    /// Update automatically is off.
+    case turnedOff
+    /// This copy can't update itself (a build without an appcast), or the
+    /// server's version isn't a release this app can install.
+    case unavailable
+}
+
 /// Where a worker is with the release its server runs, for the menu and
 /// setup to say.
 enum UpdateProgress: Equatable {
@@ -66,9 +80,8 @@ enum UpdateProgress: Equatable {
     case installing(String)
     /// Sparkle is looking for it in the appcast.
     case looking(String)
-    /// This Mac can't get it by itself: no appcast offers it, Update
-    /// automatically is off, or the build has no appcast.
-    case unavailable(String)
+    /// This Mac doesn't have it, and why.
+    case held(String, UpdateHold)
 }
 
 /// Sparkle, switched on only when the bundle carries a feed URL and public
@@ -76,11 +89,11 @@ enum UpdateProgress: Equatable {
 /// SPARKLE_FEED_URL and SPARKLE_PUBLIC_KEY. Without them the menu shows no
 /// update item and nothing phones home.
 ///
-/// A server checks and installs as its person chose: by default it checks
-/// on Sparkle's schedule and asks before installing. A worker with Update
-/// automatically on checks, and when its server runs a newer release,
-/// installs exactly that one in the background without asking, never a
-/// newer one.
+/// A server checks and installs as its person chose: by default Sparkle
+/// asks. A worker with Update automatically on checks, and when its server
+/// runs a newer release, installs exactly that one in the background
+/// without asking, never a newer one. Until it has it, it looks again,
+/// from a minute later up to every hour.
 @MainActor
 @Observable
 final class Updater: NSObject, SPUUpdaterDelegate {
@@ -91,23 +104,47 @@ final class Updater: NSObject, SPUUpdaterDelegate {
     private(set) var installing: String?
     /// The server's release, when the appcast last offered no item of it.
     private(set) var missing: String?
+    /// The server's release, when getting or installing it last failed.
+    private(set) var failed: String?
 
     @ObservationIgnored private var controller: SPUStandardUpdaterController?
     @ObservationIgnored private var observation: NSKeyValueObservation?
     @ObservationIgnored private var worker = false
     @ObservationIgnored private var automatic = false
     @ObservationIgnored private var serverVersion: String?
-    @ObservationIgnored private let defaults = UserDefaults.standard
+    @ObservationIgnored private let defaults: UserDefaults
+    /// Asks Sparkle to look in the background; nil without an appcast.
+    @ObservationIgnored private var look: (@MainActor () -> Void)?
+    @ObservationIgnored private var retry: Task<Void, Never>?
+    @ObservationIgnored private var attempts = 0
+    @ObservationIgnored private let wait: (Int) -> Duration
+    @ObservationIgnored private let app: String
 
     private override init() {
+        defaults = .standard
+        wait = Self.retryDelay(after:)
+        app = Versions.app
         super.init()
         guard Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil else { return }
         let c = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
         controller = c
+        look = { [weak c] in
+            guard let updater = c?.updater, !updater.sessionInProgress else { return }
+            updater.checkForUpdatesInBackground()
+        }
         observation = c.updater.observe(\.canCheckForUpdates, options: [.initial, .new]) { [weak self] updater, _ in
             let can = updater.canCheckForUpdates
             MainActor.assumeIsolated { self?.canCheck = can }
         }
+    }
+
+    /// For the tests: no Sparkle, `look` counts the looks.
+    init(defaults: UserDefaults, app: String, wait: @escaping (Int) -> Duration, look: @escaping @MainActor () -> Void) {
+        self.defaults = defaults
+        self.app = app
+        self.wait = wait
+        self.look = look
+        super.init()
     }
 
     var isAvailable: Bool { controller != nil }
@@ -116,32 +153,82 @@ final class Updater: NSObject, SPUUpdaterDelegate {
         controller?.updater.checkForUpdates()
     }
 
+    /// How long a worker waits before looking again: a minute, doubling
+    /// each time, up to an hour.
+    nonisolated static func retryDelay(after attempts: Int) -> Duration {
+        .seconds(min(60 << min(attempts, 6), 3600))
+    }
+
     /// A worker's updates follow its server; a server's are Sparkle's own,
     /// as the person chose them, which a worker keeps for when the Mac is a
     /// server again.
     func configure(worker: Bool, automatic: Bool) {
         self.worker = worker
         self.automatic = automatic
-        guard let updater = controller?.updater else { return }
         let choices = UpdateChoices(defaults: defaults)
         if worker { choices.worker(automatic: automatic) } else { choices.server() }
         // Sparkle reads both from the defaults; its schedule starts again.
-        updater.resetUpdateCycleAfterShortDelay()
+        controller?.updater.resetUpdateCycleAfterShortDelay()
+        if worker, automatic {
+            attempts = 0
+            lookNow()
+        } else {
+            retry?.cancel()
+        }
     }
 
     /// The worker's server runs `version`: install that release, if Update
     /// automatically is on.
     func serverRuns(_ version: String) {
-        if version != serverVersion { missing = nil }
+        if version != serverVersion {
+            missing = nil
+            failed = nil
+            attempts = 0
+            retry?.cancel()
+        }
         serverVersion = version
-        guard worker, automatic, installing == nil, let updater = controller?.updater, !updater.sessionInProgress else { return }
-        updater.checkForUpdatesInBackground()
+        lookNow()
+    }
+
+    /// Looks now, as Try Again asks after a failure.
+    func tryAgain() {
+        attempts = 0
+        lookNow()
+    }
+
+    /// The server's release is still to get: it's newer than this app.
+    private var behindServer: Bool {
+        guard let serverVersion else { return false }
+        return Versions.installable(serverVersion) && Versions.compare(serverVersion, app) == 1
+    }
+
+    private func lookNow() {
+        retry?.cancel()
+        guard worker, automatic, installing == nil, behindServer else { return }
+        look?()
+    }
+
+    /// Looks again later, waiting longer each time, while the server's
+    /// release isn't here.
+    private func lookLater() {
+        retry?.cancel()
+        guard worker, automatic, installing == nil, behindServer else { return }
+        let delay = wait(attempts)
+        attempts += 1
+        retry = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            self?.lookNow()
+        }
     }
 
     /// Where this Mac is with `version`, the release its server runs.
     func progress(toward version: String) -> UpdateProgress {
         if let installing { return .installing(installing) }
-        guard worker, automatic, controller != nil, missing != version else { return .unavailable(version) }
+        guard look != nil, Versions.installable(version) else { return .held(version, .unavailable) }
+        guard worker, automatic else { return .held(version, .turnedOff) }
+        if failed == version { return .held(version, .failed) }
+        if missing == version { return .held(version, .notOut) }
         return .looking(version)
     }
 
@@ -154,14 +241,14 @@ final class Updater: NSObject, SPUUpdaterDelegate {
         let offered = items.map(\.displayVersionString)
         let pick: Int?? = MainActor.assumeIsolated {
             guard worker else { return .none }
-            return .some(UpdatePolicy.release(among: offered, serverVersion: serverVersion, automatic: automatic))
+            return .some(UpdatePolicy.release(among: offered, serverVersion: serverVersion, automatic: automatic, app: app))
         }
         switch pick {
         case .none: return nil
         case .some(let index?): return items[index]
         case .some(nil):
             MainActor.assumeIsolated {
-                if let serverVersion, Versions.compare(serverVersion, Versions.app) == 1 { missing = serverVersion }
+                if behindServer { missing = serverVersion }
             }
             return SUAppcastItem.empty()
         }
@@ -183,6 +270,8 @@ final class Updater: NSObject, SPUUpdaterDelegate {
                     NSLocalizedDescriptionKey: "The newest release isn't the one this Mac's server runs.",
                 ])
             }
+            missing = nil
+            failed = nil
             installing = release
         }
     }
@@ -198,7 +287,36 @@ final class Updater: NSObject, SPUUpdaterDelegate {
         }
     }
 
+    nonisolated func updater(_ updater: SPUUpdater, failedToDownloadUpdate item: SUAppcastItem, error: Error) {
+        MainActor.assumeIsolated { fail() }
+    }
+
     nonisolated func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
-        MainActor.assumeIsolated { installing = nil }
+        let found = Self.found(error)
+        MainActor.assumeIsolated {
+            if found { fail() } else { installing = nil }
+        }
+    }
+
+    /// Every look ends here: one that didn't leave the server's release
+    /// installing looks again later.
+    nonisolated func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
+        let found = error.map(Self.found) ?? true
+        MainActor.assumeIsolated {
+            guard worker else { return }
+            if !found { installing = nil }
+            if installing == nil { lookLater() }
+        }
+    }
+
+    /// Whether an error is a real failure, not "no update found".
+    nonisolated static func found(_ error: Error) -> Bool {
+        let error = error as NSError
+        return !(error.domain == SUSparkleErrorDomain && error.code == Int(SUError.noUpdateError.rawValue))
+    }
+
+    private func fail() {
+        if let installing { failed = installing } else if behindServer, missing != serverVersion { failed = serverVersion }
+        installing = nil
     }
 }

@@ -68,10 +68,13 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(context.page(for: status(.needsUpdate, server: "3.3.1", update: "3.3.1")), .updating(version: "3.3.1"))
         context.update = .looking("3.4.0")
         XCTAssertEqual(context.page(for: status(.asking, error: .version, server: "3.4.0", update: "3.4.0")), .asking)
-        context.update = .unavailable("3.4.0")
-        XCTAssertEqual(context.page(for: status(.needsUpdate, server: "3.4.0", update: "3.4.0")), .fault(.cantUpdate(version: "3.4.0")))
-        XCTAssertEqual(joining.page(for: status(.needsUpdate, server: "3.4.0", update: "3.4.0")), .fault(.cantUpdate(version: "3.4.0")),
-                       "nobody installing it is no update")
+        for why in [UpdateHold.notOut, .failed, .turnedOff, .unavailable] {
+            context.update = .held("3.4.0", why)
+            XCTAssertEqual(context.page(for: status(.needsUpdate, server: "3.4.0", update: "3.4.0")),
+                           .fault(.cantUpdate(version: "3.4.0", why: why)))
+        }
+        XCTAssertEqual(joining.page(for: status(.needsUpdate, server: "3.4.0", update: "3.4.0")),
+                       .fault(.cantUpdate(version: "3.4.0", why: .unavailable)), "nobody installing it is no update")
         // A server on the beta before this Mac's release is behind it.
         XCTAssertEqual(joining.page(for: status(.needsUpdate, server: "3.3.0-beta.2")),
                        .fault(.serverBehind(server: "3.3.0-beta.2", mac: "3.3.0")))
@@ -176,7 +179,9 @@ final class SetupTests: XCTestCase {
                                     .serverBehind(server: "3.2.3", mac: "3.3.0"), .busy(retry: nil),
                                     .noGPU(plays: 2, canContinue: true), .noGPU(plays: 0, canContinue: false), .removed,
                                     .serverChanged(host: nil), .duplicate(from: nil), .proxied(example: nil),
-                                    .cantUpdate(version: "3.4.0"), .refused]
+                                    .cantUpdate(version: "3.4.0", why: .notOut), .cantUpdate(version: "3.4.0", why: .failed),
+                                    .cantUpdate(version: "3.4.0", why: .turnedOff), .cantUpdate(version: "3.4.0", why: .unavailable),
+                                    .refused]
         for fault in faults {
             let words = FaultCard.words(fault, server: "Robin's server", code: "4F7K")
             XCTAssertFalse(words.fixes.isEmpty, "\(fault)")
@@ -441,8 +446,17 @@ final class WorkerSummaryTests: XCTestCase {
     /// Updating only while Sparkle installs it.
     func testMenuUpdates() {
         XCTAssertEqual(summary(.needsUpdate, progress: .looking("3.3.1"), update: "3.3.1").title, "Getting 3.3.1")
-        XCTAssertEqual(summary(.needsUpdate, progress: .unavailable("3.3.1"), update: "3.3.1"),
+        XCTAssertEqual(summary(.needsUpdate, progress: .held("3.3.1", .unavailable), update: "3.3.1"),
             WorkerSummary(mark: .problem, title: "Robin's server is on 3.3.1", detail: "This Mac can't get 3.3.1 by itself", action: nil))
+        // Not out yet, failed and turned off, each said apart.
+        XCTAssertEqual(summary(.needsUpdate, progress: .held("3.3.1", .notOut), update: "3.3.1").detail,
+                       "3.3.1 isn't out for Mac yet · looking again")
+        XCTAssertEqual(summary(.needsUpdate, progress: .held("3.3.1", .failed), update: "3.3.1").detail, "Couldn't get 3.3.1 · trying again")
+        XCTAssertEqual(summary(.needsUpdate, progress: .held("3.3.1", .turnedOff), update: "3.3.1").detail, "Update automatically is off")
+        let words = [UpdateHold.notOut, .failed, .turnedOff, .unavailable].map {
+            FaultCard.words(.cantUpdate(version: "3.3.1", why: $0), server: "Robin's server", code: nil).text
+        }
+        XCTAssertEqual(Set(words).count, 4, "each reason in words of its own")
         XCTAssertEqual(summary(.needsUpdate, update: "3.3.1").mark, .problem)
     }
 

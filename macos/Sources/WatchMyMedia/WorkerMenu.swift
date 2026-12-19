@@ -55,11 +55,19 @@ struct WorkerSummary: Equatable {
         case .needsUpdate:
             // The program names a release only when the server runs a newer one.
             if let newer = status.update?.version {
-                if case .looking = update {
+                let title = "\(server) is on \(newer)"
+                switch update ?? .held(newer, .unavailable) {
+                case .installing, .looking:
                     return WorkerSummary(mark: .busy, title: "Getting \(newer)", detail: "\(server) moved to a new release", action: nil)
+                case .held(_, .notOut):
+                    return WorkerSummary(mark: .busy, title: title, detail: "\(newer) isn't out for Mac yet · looking again", action: nil)
+                case .held(_, .failed):
+                    return WorkerSummary(mark: .problem, title: title, detail: "Couldn't get \(newer) · trying again", action: nil)
+                case .held(_, .turnedOff):
+                    return WorkerSummary(mark: .problem, title: title, detail: "Update automatically is off", action: nil)
+                case .held(_, .unavailable):
+                    return WorkerSummary(mark: .problem, title: title, detail: "This Mac can't get \(newer) by itself", action: nil)
                 }
-                return WorkerSummary(mark: .problem, title: "\(server) is on \(newer)",
-                    detail: "This Mac can't get \(newer) by itself", action: nil)
             }
             let version = status.server?.version ?? "an older release"
             return WorkerSummary(mark: .problem, title: "\(server) needs an update",
