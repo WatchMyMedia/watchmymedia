@@ -28,6 +28,7 @@ import (
 	"watchmymedia/server/internal/events"
 	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/playback"
+	"watchmymedia/server/internal/replace"
 	"watchmymedia/server/internal/settings"
 )
 
@@ -1155,7 +1156,8 @@ func writeWhole(path string, body io.Reader) error {
 		err = cerr
 	}
 	if err == nil {
-		err = replaceFile(tmp, path)
+		// The session may be claiming the run's playlist to read it.
+		err = replace.File(tmp, path)
 	}
 	if err != nil {
 		_ = os.Remove(tmp) //nolint:gosec // G703: one of the run's own names (fileLimit)

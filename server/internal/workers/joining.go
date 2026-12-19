@@ -17,6 +17,7 @@ import (
 
 	"watchmymedia/server/internal/config"
 	"watchmymedia/server/internal/playback"
+	"watchmymedia/server/internal/replace"
 )
 
 // The worker's side of joining: it finds its server (the address it was
@@ -665,7 +666,8 @@ func writeFile(path, s string, readers bool) error {
 		_ = os.Remove(tmp)
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	// The app may be reading it.
+	if err := replace.File(tmp, path); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}

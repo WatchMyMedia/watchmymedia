@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -166,18 +165,3 @@ func protected(inherit uint32, users windows.ACCESS_MASK) (*windows.SecurityAttr
 // twoControlFiles: on Windows, a worker run as a service is read by the
 // tray of whoever is signed in, who may not be an administrator.
 const twoControlFiles = true
-
-// replaceFile renames tmp over path. A session that reads a run's playlist
-// renames it to a snapshot of its own first, and Windows refuses a rename
-// over a file being renamed at that moment, so a refusal is tried again a
-// few times over a tenth of a second.
-func replaceFile(tmp, path string) error {
-	var err error
-	for range 10 {
-		if err = os.Rename(tmp, path); err == nil || !errors.Is(err, windows.ERROR_ACCESS_DENIED) && !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
-			return err
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	return err
-}
