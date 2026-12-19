@@ -596,6 +596,12 @@ transcodes are that load. `TestDownloadSession` (`internal/playback`) is the
 one test that runs a download's ffmpeg at low priority, before its package's
 parallel tests; tests of what a download serves call
 `Manager.DownloadsAtNormalPriority` first, as `TestOfflineHLSDownloads` does.
+Tests that wait for a subtitle extraction start it at normal priority
+(`Subtitles.start` with `low` false) unless priority is what they test, as
+`TestVideoReadsRunAtLowPriority`'s is: under the background policy,
+`TestSubtitlesCloseStopsExtractions`'s stand-in ffmpeg hadn't started after
+30 s on GitHub's macOS runner, with the other packages' tests beside it
+(2026-12-19).
 Test the timing of such a process on a fake clock (`TestStallWatch`), not by
 waiting on one.
 
@@ -751,8 +757,10 @@ or the list publishes `workers.changed` to admins. Settings change on either sid
 and every orders reply carries them; the server's value wins when both
 change before the machine hears (`worker.told`). The worker program
 answers its app on a loopback control address it writes to `control.json`
-with a token (`ServeControl`): the status, held until its `rev` changes,
-and settings, ask-again (`newMachine` makes a new key and machine ID),
+with a token (`ServeControl`): the status, held until its `rev` changes
+(while it waits, with the request's `code`, `expiresAt` and `request`,
+its ID, which an approval link names and redeem takes, and none of them
+otherwise), and settings, ask-again (`newMachine` makes a new key and machine ID),
 server, leave, redeem, retest and update (how installing an update goes, from
 what installs it, with the full token). On Windows `control.json` holds a token
 everyone signed in may read, which only reads the status, changes settings

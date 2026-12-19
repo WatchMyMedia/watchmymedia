@@ -138,6 +138,22 @@ type askReply struct {
 	Server    serverInfo `json:"server"`
 }
 
+// requestID is whether id is a request's ID as the server makes them
+// (newToken's first 16 characters): 16 lowercase hex digits. A worker
+// waits on no other, so the status its app reads, and the approval link
+// it opens, never carry anything else in its place.
+func requestID(id string) bool {
+	if len(id) != 16 {
+		return false
+	}
+	for _, r := range id {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
 // askRefusal is why a request isn't made, or its answer isn't given:
 // Error is one of the codes below, which the apps word.
 type askRefusal struct {

@@ -26,7 +26,14 @@ import (
 //	POST /api/control/ask-again           forget the key or the request it has, and ask to join again; answers the status
 //	POST /api/control/server              {id?, address?}: follow another server, asking to join it; answers the status
 //	POST /api/control/leave               leave the server for good (it removes the worker), and look for one again; answers the status
+//	POST /api/control/update              {version, state?, error?, retryAt?}: how installing an update goes, from what installs it; answers the status
+//	POST /api/control/redeem              {request, grant}: approve its waiting request with a grant an admin's page handed the app; answers the status
 //	POST /api/control/retest              test what it converts with again; answers the status
+//
+// While it waits for an admin the status carries its request's code (what
+// the admin types), when the request runs out, and its ID (request): the
+// ID the server's admins see the request by, which an approval link names
+// and redeem takes. All three are left out in every other state.
 //
 // Every request carries Authorization: Bearer <token>. A change that is
 // refused answers {error, message}: 409 name_taken for a name another
@@ -142,8 +149,13 @@ type ControlStatus struct {
 	// from.
 	Server  *ServerRef  `json:"server,omitempty"`
 	Servers []ServerRef `json:"servers,omitempty"`
-	// Code and ExpiresAt are its request's while it waits for an admin.
+	// Code, Request and ExpiresAt are its request's while it waits for an
+	// admin, and left out otherwise: the code the admin types, the
+	// request's ID (16 lowercase hex digits, as the server's admins list
+	// it, an approval link names it and redeem takes it) and when it runs
+	// out.
 	Code      string     `json:"code,omitempty"`
+	Request   string     `json:"request,omitempty"`
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
 	// Plays is how many plays it converts now. MaxPlays is the server's
 	// limit for it, 0 for automatic: MeasuredPlays, its own setting

@@ -2,6 +2,7 @@ package workers
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
@@ -191,11 +192,16 @@ func TestWorkerAsksAndJoins(t *testing.T) {
 	if err != nil || r.Name != name || r.Install != InstallDeb || r.System.OS != "linux" || r.System.GPU != "NVIDIA" {
 		t.Fatalf("the request: %+v %v", r, err)
 	}
+	// The status names the request as the server's admins see it, which
+	// an approval link names and redeem takes.
+	if st.Request != r.ID || !requestID(st.Request) {
+		t.Errorf("waiting, the status's request is %q, the server's %q", st.Request, r.ID)
+	}
 	if _, err := p.srv.Approve(ctx, r.ID, r.Code, "admin"); err != nil {
 		t.Fatal(err)
 	}
 	st = waitStatus(t, c, "joining", inState(Joined))
-	if st.Name != name || st.Encoder != "h264_nvenc" || st.GPU != "NVIDIA" || st.Code != "" || st.Error != "" || st.Update != nil || st.MeasuredPlays < 1 {
+	if st.Name != name || st.Encoder != "h264_nvenc" || st.GPU != "NVIDIA" || st.Code != "" || st.Request != "" || st.Error != "" || st.Update != nil || st.MeasuredPlays < 1 {
 		t.Errorf("joined: %+v", st)
 	}
 	b, err := os.ReadFile(keyFile) //nolint:gosec // G304: the test's own file
@@ -276,11 +282,17 @@ func TestWorkerRemovedAsksAgain(t *testing.T) {
 	if _, err := p.srv.Approve(ctx, r.ID, r.Code, "admin"); err != nil {
 		t.Fatal(err)
 	}
+	first := st.Request
+	if first != r.ID {
+		t.Errorf("waiting, the status's request is %q, the server's %q", first, r.ID)
+	}
 	waitStatus(t, c, "joining", inState(Joined))
 	if err := p.srv.Forget(ctx, name); err != nil {
 		t.Fatal(err)
 	}
-	waitStatus(t, c, "removed", inState(Removed))
+	if st := waitStatus(t, c, "removed", inState(Removed)); st.Request != "" {
+		t.Errorf("removed, the status still names request %q", st.Request)
+	}
 	if _, err := os.Stat(keyFile); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("its key file once removed: %v", err)
 	}
@@ -292,10 +304,15 @@ func TestWorkerRemovedAsksAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if st.Request != r.ID || st.Request == first {
+		t.Errorf("asking again, the status's request is %q, the server's %q, the first %q", st.Request, r.ID, first)
+	}
 	if err := p.srv.TurnAway(r.ID); err != nil {
 		t.Fatal(err)
 	}
-	waitStatus(t, c, "turned away", inState(TurnedAway))
+	if st := waitStatus(t, c, "turned away", inState(TurnedAway)); st.Request != "" || st.Code != "" {
+		t.Errorf("turned away, the status still names request %q (code %q)", st.Request, st.Code)
+	}
 }
 
 // fakeServer is a server that answers what a worker asks before it joins,
@@ -307,7 +324,12 @@ type fakeServer struct {
 	asks   atomic.Int32
 	answer http.HandlerFunc
 	refuse *askRefusal
+	// request is the ID its requests are given, fakeRequestID when "".
+	request string
 }
+
+// fakeRequestID is a request's ID as the server makes them.
+const fakeRequestID = "4be0a3c19d2f7e65"
 
 // newFakeServer is a server that knows no machine: it says hello as
 // unknown, and its requests wait until the test answers them.
@@ -338,7 +360,8 @@ func newFakeServer(t *testing.T, id string) *fakeServer {
 			_ = json.NewEncoder(w).Encode(f.refuse)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(askReply{ID: "r1", Code: "K7PX", Secret: "s", ExpiresAt: time.Now().Add(askFor),
+		id := cmp.Or(f.request, fakeRequestID)
+		_ = json.NewEncoder(w).Encode(askReply{ID: id, Code: "K7PX", Secret: "s", ExpiresAt: time.Now().Add(askFor),
 			Server: serverInfo{ID: f.id, Name: "Server " + f.id, Version: "test", PublicKey: encodeKey(publicOf(f.key))}})
 	})
 	mux.HandleFunc("GET "+askPath+"/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -479,7 +502,9 @@ func TestWorkerAskRefused(t *testing.T) {
 	app := newFakeServer(t, "app")
 	app.answer = expired
 	c := runWorker(t, ClientConfig{Server: app.url, Name: "attic", Install: InstallWindowsApp, Dir: t.TempDir(), Caps: nvenc})
-	waitStatus(t, c, "expired", func(st ControlStatus) bool { return st.State == Asking && st.Error == ErrExpired })
+	if st := waitStatus(t, c, "expired", func(st ControlStatus) bool { return st.State == Asking && st.Error == ErrExpired }); st.Request != "" || st.Code != "" {
+		t.Errorf("run out, the status still names request %q (code %q)", st.Request, st.Code)
+	}
 	if n := app.asks.Load(); n != 1 {
 		t.Errorf("an app's worker asked %d times", n)
 	}
@@ -497,6 +522,30 @@ func TestWorkerAskRefused(t *testing.T) {
 	// refusal isn't signed.
 	if st.Server == nil || st.Server.Version != "3.3.1" || st.Update != nil {
 		t.Errorf("an older worker: %+v", st)
+	}
+	// Refused before it waits, it names no request.
+	if st.Request != "" || st.Code != "" {
+		t.Errorf("refused before asking, the status names request %q (code %q)", st.Request, st.Code)
+	}
+
+	// A request whose ID isn't one the server makes is none: the worker
+	// doesn't wait on it, so its status never names it.
+	// All at once: a worker asks again 10 s after an answer it can't use.
+	type odd struct {
+		srv *fakeServer
+		c   *Client
+	}
+	var odds []odd
+	for _, id := range []string{"r1", "4BE0A3C19D2F7E65", "4be0a3c19d2f7e6", "4be0a3c19d2f7e650", "4be0a3c19d2f7e6g", "../../settings/x"} {
+		srv := newFakeServer(t, "odd")
+		srv.request = id
+		odds = append(odds, odd{srv, runWorker(t, ClientConfig{Server: srv.url, Name: "attic", Install: InstallDeb, Dir: t.TempDir(), Caps: nvenc})})
+	}
+	for _, o := range odds {
+		eventually(t, "a worker given request "+o.srv.request+" didn't ask again", func() bool { return o.srv.asks.Load() >= 2 })
+		if st := o.c.Status(); st.State == Waiting || st.Request != "" || st.Code != "" {
+			t.Errorf("given request %q: %+v", o.srv.request, st)
+		}
 	}
 }
 
