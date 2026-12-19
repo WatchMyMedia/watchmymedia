@@ -316,6 +316,8 @@ func Describe(v View, in Install) (string, string) {
 	case updating(s, in):
 		// The update task installs it by itself.
 		return "Updating to " + s.Update.Version, "Back in about a minute"
+	case byHand(s, in) && in.Blocked != "":
+		return "Couldn't update to " + s.Update.Version, "Delete " + in.Blocked + " first"
 	case byHand(s, in) && in.Problem != "":
 		return "Couldn't update to " + s.Update.Version, "Install it from this menu"
 	case s.Error == ErrVersion && s.Update != nil:

@@ -59,6 +59,9 @@ type Attempt struct {
 	// NotReleased, that the version isn't out for Windows yet.
 	Problem     string `json:"problem,omitempty"`
 	NotReleased bool   `json:"notReleased,omitempty"`
+	// Blocked is the folder it updates from when someone else made it
+	// first: no try succeeds until an administrator deletes it.
+	Blocked string `json:"blocked,omitempty"`
 }
 
 // Failed: the last try of v didn't install it.
@@ -151,8 +154,12 @@ func (u Updater) Install(ctx context.Context, v string, asked bool) error {
 	_ = u.Records.Save(Attempt{Version: v, At: now, Failures: failures, Running: true})
 	fail := func(code int, err error) error {
 		u.Log(err.Error())
-		_ = u.Records.Save(Attempt{Version: v, At: u.Now(), Failures: failures + 1, Code: code, Problem: err.Error(),
-			NotReleased: errors.Is(err, release.ErrNotReleased)})
+		a := Attempt{Version: v, At: u.Now(), Failures: failures + 1, Code: code, Problem: err.Error(),
+			NotReleased: errors.Is(err, release.ErrNotReleased)}
+		if no := (*NotOursError)(nil); errors.As(err, &no) {
+			a.Blocked = no.Dir
+		}
+		_ = u.Records.Save(a)
 		return err
 	}
 	if u.Ready != nil {

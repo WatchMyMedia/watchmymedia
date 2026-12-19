@@ -23,16 +23,6 @@ import (
 // on a handle opened without following links, never by path: a link made
 // in place of a folder would otherwise hand them to wherever it points.
 
-// NotOursError is a folder WatchMyMedia won't use: a link, a file, or a
-// folder another account made. Its message names the folder and the fix.
-type NotOursError struct {
-	Dir, Why, Fix string
-}
-
-func (e *NotOursError) Error() string {
-	return e.Dir + " " + e.Why + ", so WatchMyMedia won't keep its files there. " + e.Fix
-}
-
 const (
 	fixDelete = "Delete it as an administrator, then try again."
 	fixOwner  = "As an administrator, make Administrators its owner in its Properties › Security › Advanced, or delete it, then try again."

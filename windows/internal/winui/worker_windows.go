@@ -334,7 +334,7 @@ func (w *workerUI) update(v worker.View) {
 	case last.NotReleased:
 		in.Missing = version
 	case last.Failed(version):
-		in.Problem = last.Problem
+		in.Problem, in.Blocked = last.Problem, last.Blocked
 	}
 	if in != w.installing() {
 		w.setInstall(in)

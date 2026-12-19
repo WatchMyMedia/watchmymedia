@@ -122,6 +122,8 @@ func TestTheVersionTheWorkerAsksForIsInstalledAndWaitedFor(t *testing.T) {
 	}
 }
 
+const blocking = `C:\ProgramData\WatchMyMedia Worker Update`
+
 func TestNothingIsInstalledThatCantBeTrusted(t *testing.T) {
 	ctx := context.Background()
 	for _, c := range []struct {
@@ -139,7 +141,7 @@ func TestNothingIsInstalledThatCantBeTrusted(t *testing.T) {
 		{"older than the first release with a worker", func(*updateBench) {}, "3.2.3", "never installed", true},
 		{"the folder it updates from isn't its own", func(b *updateBench) {
 			b.u.Ready = func() error {
-				return errors.New(`C:\ProgramData\WatchMyMedia Worker Update was made by another account`)
+				return &NotOursError{Dir: blocking, Why: "was made by another account", Fix: "Delete it as an administrator, then try again."}
 			}
 		}, "3.3.1", "made by another account", true},
 	} {
@@ -156,6 +158,11 @@ func TestNothingIsInstalledThatCantBeTrusted(t *testing.T) {
 			// The tray says why.
 			if a := b.rec.a; !strings.Contains(a.Problem, c.says) || a.NotReleased == c.released {
 				t.Errorf("kept %+v", a)
+			}
+			// And which folder is in the way, when one is: trying again
+			// from the menu won't help until it goes.
+			if a := b.rec.a; (a.Blocked == blocking) != strings.Contains(c.name, "folder") {
+				t.Errorf("in the way: %q", a.Blocked)
 			}
 		})
 	}

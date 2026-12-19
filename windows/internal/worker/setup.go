@@ -58,8 +58,11 @@ type Install struct {
 	Running string // the version installing now
 	Missing string // a version the update feed has no Windows release of
 	// Problem is why the last try at installing the server's version
-	// failed; it is then installed from the menu.
+	// failed; it is then installed from the menu. Blocked is the folder
+	// the update task works in when someone else made it first, which an
+	// administrator deletes before any try can work.
 	Problem string
+	Blocked string
 }
 
 // Setup is what the person has chosen so far. The rest comes from the

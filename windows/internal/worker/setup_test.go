@@ -266,6 +266,15 @@ func TestTheMenuInItsFourStates(t *testing.T) {
 	if got := texts(Menu(ahead, Install{Problem: "the installer for WatchMyMedia 3.3.1 stopped with code 1"})); got != "Couldn't update to 3.3.1 | Install it from this menu | Install WatchMyMedia 3.3.1… | Open Robin's server | Settings | Quit WatchMyMedia" {
 		t.Error(got)
 	}
+	// A folder someone else made where the update task works stops every
+	// try, from the menu too: the menu says to delete it.
+	blocked := Install{Problem: "…, so WatchMyMedia won't keep its files there.", Blocked: `C:\ProgramData\WatchMyMedia Worker Update`}
+	if got := texts(Menu(ahead, blocked)); got != `Couldn't update to 3.3.1 | Delete C:\ProgramData\WatchMyMedia Worker Update first | Install WatchMyMedia 3.3.1… | Open Robin's server | Settings | Quit WatchMyMedia` {
+		t.Error(got)
+	}
+	if top, sub := SettingsStatus(ahead, blocked); top != "Couldn't update to 3.3.1" || !strings.Contains(sub, "WatchMyMedia Worker Update") {
+		t.Errorf("Settings says %q, %q", top, sub)
+	}
 	if got := texts(Menu(manual, Install{Missing: "3.3.1"})); strings.Contains(got, "Install WatchMyMedia") {
 		t.Errorf("offered a version not out for Windows: %s", got)
 	}
