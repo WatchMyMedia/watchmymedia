@@ -230,6 +230,19 @@ final class WorkerHarness {
 
     var environmentFile: URL { root.appendingPathComponent("env.txt") }
     var stdinKeyFile: URL { root.appendingPathComponent("stdin-key.txt") }
+    /// The versions `worker-update` was started for, a line each, and its
+    /// environment the last time.
+    var updatesFile: URL { root.appendingPathComponent("updates.txt") }
+    var updateEnvironmentFile: URL { root.appendingPathComponent("update-env.txt") }
+    /// While this file is there, the program goes on after its stdin
+    /// closes, as one whose plays haven't moved yet does: put it there
+    /// before the program starts.
+    var drainHold: URL { root.appendingPathComponent("drain-hold") }
+
+    /// The versions the installer was started for.
+    func updatesStarted() -> [String] {
+        ((try? String(contentsOf: updatesFile, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+    }
 
     /// The key the program was last given on stdin, nil when none.
     func keyGiven() -> String? {
@@ -237,17 +250,23 @@ final class WorkerHarness {
     }
 
     /// `watchmymedia`: as `worker`, it writes control.json for `control`
-    /// and its environment to env.txt, then runs until its stdin closes;
-    /// as `serve`, it only runs until then.
+    /// and its environment to env.txt, then runs until its stdin closes
+    /// (and `drainHold` is gone); as `serve`, it only runs until then; as
+    /// `worker-update`, it records its version and environment and ends.
     func writeProgram(control: FakeControlServer?) throws {
         var script = "#!/bin/sh\n"
+        script += "if [ \"$1\" = worker-update ]; then\n"
+        script += "  printf '%s\\n' \"$2\" >> '\(updatesFile.path)'; env > '\(updateEnvironmentFile.path)'; exit 0\n"
+        script += "fi\n"
         script += "if [ \"$1\" = worker ]; then\n"
         script += "  env > '\(environmentFile.path)'\n"
         script += "  if [ \"$WATCHMYMEDIA_WORKER_KEY_STDIN\" = 1 ]; then IFS= read -r key; printf '%s' \"$key\" > '\(stdinKeyFile.path)'; fi\n"
         if let control {
             script += "  printf '%s' '{\"address\":\"127.0.0.1:\(control.port)\",\"token\":\"\(control.token)\"}' > \"$WATCHMYMEDIA_WORKER_DIR/control.json\"\n"
         }
-        script += "fi\nexec /bin/cat >/dev/null\n"
+        script += "fi\n"
+        script += "if [ -f '\(drainHold.path)' ]; then /bin/cat >/dev/null; while [ -f '\(drainHold.path)' ]; do /bin/sleep 0.05; done; exit 0; fi\n"
+        script += "exec /bin/cat >/dev/null\n"
         let program = root.appendingPathComponent("watchmymedia")
         try Data(script.utf8).write(to: program)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: program.path)
@@ -256,12 +275,14 @@ final class WorkerHarness {
     /// How long the service may stay silent, and the wait to try it again.
     var serviceGrace: Duration = .seconds(60)
     var serviceRetry: Duration = .seconds(60)
+    /// How long before the installer is started again for one version.
+    var installAgain: Duration = .seconds(3600)
 
     func controller() -> WorkerController {
         WorkerController(folder: folder, helpers: root, logURL: root.appendingPathComponent("logs/worker.log"),
                          service: service, claims: claims,
                          keys: keys, defaults: defaults, session: session,
-                         serviceGrace: serviceGrace, serviceRetry: serviceRetry)
+                         serviceGrace: serviceGrace, serviceRetry: serviceRetry, installAgainAfter: installAgain)
     }
 
     /// The service's program for `control`, claimed for this user: its
@@ -276,6 +297,10 @@ final class WorkerHarness {
     /// Whether the user is an administrator, and how often the app quit.
     var admin = true
     var quits = 0
+    /// The app's bundle, as the service's installer replaces it, and the
+    /// bundles the app asked to be opened again.
+    var replacement: AppReplacement?
+    var reopened: [URL] = []
 
     func app(role: AppRole?, control: FakeControlServer?, items: BackgroundItems,
              confirm: @escaping @MainActor (Confirmation) -> Bool) throws -> AppModel {
@@ -287,7 +312,8 @@ final class WorkerHarness {
             defaults: defaults, session: session, openURL: { _ in true })
         return AppModel(server: server, worker: controller(), browser: ServerBrowser { _ in }, updater: nil,
                         roles: roles, items: items, confirm: confirm,
-                        isAdmin: { [unowned self] in admin }, quit: { [unowned self] in quits += 1 })
+                        isAdmin: { [unowned self] in admin }, quit: { [unowned self] in quits += 1 },
+                        replacement: replacement, reopen: { [unowned self] in reopened.append($0) })
     }
 
     /// The environment the program was last started with.

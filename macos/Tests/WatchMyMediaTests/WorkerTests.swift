@@ -55,6 +55,14 @@ final class WorkerTests: XCTestCase {
         XCTAssertNotNil(status.error)
         XCTAssertNotEqual(status.error, .unknown)
         XCTAssertNotNil(status.update)
+        // The installer's step, why it failed and when it tries again.
+        XCTAssertNotNil(status.update?.state)
+        XCTAssertNotEqual(status.update?.state, .unknown)
+        XCTAssertNotNil(status.update?.error)
+        XCTAssertNotEqual(status.update?.error, .unknown)
+        XCTAssertNotNil(status.update?.retryAt)
+        XCTAssertEqual(status.autoUpdate, false)
+        XCTAssertFalse(status.updatesAutomatically)
         XCTAssertFalse(status.name.isEmpty)
         XCTAssertNotNil(status.retryAt)
         XCTAssertNotNil(status.duplicateFrom)
@@ -82,6 +90,22 @@ final class WorkerTests: XCTestCase {
         XCTAssertNil(status.retryAt)
         XCTAssertNil(status.duplicateFrom)
         XCTAssertNil(status.keepAwake)
+        XCTAssertNil(status.autoUpdate)
+        XCTAssertTrue(status.updatesAutomatically, "left out: on")
+    }
+
+    /// The installer's steps and failures from a newer program than this
+    /// app fall back to one it knows, and Update automatically left out is
+    /// on, so settings carried elsewhere agree with it.
+    func testUpdateFieldsLeftOutOrNewDecode() throws {
+        let json = #"{"rev":1,"state":"needs_update","plays":0,"maxPlays":0,"measuredPlays":0,"paused":false,"name":"Mac","update":{"version":"3.3.1","state":"verifying","error":"cosmic_ray"}}"#
+        let status = try JSONDecoder.watchMyMedia.decode(WorkerStatus.self, from: Data(json.utf8))
+        XCTAssertEqual(status.update?.state, .unknown)
+        XCTAssertEqual(status.update?.error, .unknown)
+        XCTAssertEqual(UpdateHold(status.update?.error), .failed)
+        XCTAssertNil(WorkerSettingsChange(autoUpdate: true).differing(from: status))
+        XCTAssertEqual(WorkerSettingsChange(autoUpdate: false).differing(from: status), WorkerSettingsChange(autoUpdate: false))
+        XCTAssertEqual(WorkerSettingsChange(keeping: status).autoUpdate, true)
     }
 
     /// What the program doesn't know yet it leaves out.
@@ -436,58 +460,251 @@ final class WorkerTests: XCTestCase {
         await withCheckedContinuation { done in worker.stop { done.resume() } }
     }
 
-    /// The server's newer release is offered whatever state brings it, as
-    /// the program names it only once the server has proved itself, and
-    /// once a release: a status that names it again isn't a new offer.
-    func testAnUpdateIsOfferedInEveryState() async throws {
+    private func needsUpdate(_ version: String) -> FakeStatus {
+        var status = FakeStatus()
+        status.state = "needs_update"
+        status.server = FakeStatus.Server()
+        status.server?.version = version
+        status.update = FakeStatus.Update(version: version)
+        return status
+    }
+
+    /// The bundle's installer starts for the version the program names,
+    /// up or down, whatever state brings it: once a version, not while a
+    /// step of it is under way, never with Update automatically off, and
+    /// with nothing but the worker's folder to find its control address.
+    func testTheInstallerStartsOnceForEachVersion() async throws {
         var joined = FakeStatus()
         joined.state = "joined"
         joined.server = FakeStatus.Server()
         let server = try await fake(joined)
         try harness.writeProgram(control: server)
+        // The app's own environment, as one started from a shell may have:
+        // none of it reaches the installer.
+        setenv("WATCHMYMEDIA_WORKER_KEY", "wmo_from_the_shell", 1)
+        defer { unsetenv("WATCHMYMEDIA_WORKER_KEY") }
         let worker = harness.controller()
-        var offered: [String] = []
-        worker.updateAvailable = { offered.append($0) }
         worker.start()
         await eventually(10, "joined") { worker.status?.state == .joined }
-        XCTAssertEqual(offered, [], "no release named, none offered")
-        let states = WorkerStatus.State.allCases.filter { $0 != .unknown }
-        for (index, state) in states.enumerated() {
-            let version = "3.3.\(index + 1)"
-            server.update { $0.state = state.rawValue; $0.update = FakeStatus.Update(version: version) }
-            await eventually(10, state.rawValue) { offered.last == version }
-            server.update { $0.measuredPlays = index + 10 }
-            await eventually(10, "\(state.rawValue) again") { worker.status?.measuredPlays == index + 10 }
-            XCTAssertEqual(offered.count, index + 1, "\(state.rawValue): once a release")
+        XCTAssertEqual(harness.updatesStarted(), [], "no version named, none installed")
+
+        server.update { $0.state = "needs_update"; $0.update = FakeStatus.Update(version: "3.3.1") }
+        await eventually(10, "the installer for 3.3.1") { self.harness.updatesStarted() == ["3.3.1"] }
+        let env = try String(contentsOf: harness.updateEnvironmentFile, encoding: .utf8)
+        XCTAssertTrue(env.contains("WATCHMYMEDIA_WORKER_DIR=\(harness.folder.path)\n"))
+        XCTAssertTrue(env.contains("WATCHMYMEDIA_WORKER_INSTALL=macos-app\n"))
+        for absent in ["WATCHMYMEDIA_WORKER_KEY", "WATCHMYMEDIA_EXIT_ON_STDIN_EOF", "WATCHMYMEDIA_WORKER_KEY_STDIN"] {
+            XCTAssertFalse(env.contains(absent + "="), absent)
         }
-        XCTAssertEqual(offered.count, states.count)
+
+        // The same version again, and its steps as the installer says them
+        // (waiting for the plays drains the worker: a test of its own).
+        for step in ["downloading", "installing", "failed"] {
+            server.update { $0.update?.state = step; $0.measuredPlays += 1 }
+            await eventually(10, step) { worker.status?.update?.state?.rawValue == step }
+        }
+        // Another version while a step is under way waits for it.
+        server.update { $0.update = FakeStatus.Update(version: "3.3.2", state: "downloading") }
+        await eventually(10, "3.3.2 downloading") { worker.status?.update?.version == "3.3.2" }
+        // Off: nothing runs, the version still named.
+        server.update { $0.update = FakeStatus.Update(version: "3.3.3"); $0.autoUpdate = false }
+        await eventually(10, "turned off") { worker.status?.updatesAutomatically == false }
+        // Below the floor, or not a release: nothing either.
+        server.update { $0.update = FakeStatus.Update(version: "3.2.9"); $0.autoUpdate = nil }
+        await eventually(10, "below the floor") { worker.status?.update?.version == "3.2.9" }
+        server.update { $0.update = FakeStatus.Update(version: "not-a-release") }
+        await eventually(10, "not a release") { worker.status?.update?.version == "not-a-release" }
+        // Down to an older release from the floor up.
+        server.update { $0.update = FakeStatus.Update(version: "3.3.0"); $0.server?.version = "3.3.0" }
+        await eventually(10, "the installer for 3.3.0") { self.harness.updatesStarted() == ["3.3.1", "3.3.0"] }
+        server.update { $0.measuredPlays += 1 }
+        await eventually(10, "the status after") { worker.status?.measuredPlays == server.current.measuredPlays }
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(harness.updatesStarted(), ["3.3.1", "3.3.0"])
         await withCheckedContinuation { done in worker.stop { done.resume() } }
     }
 
-    /// The server's newer release installs only from the floor up: below
-    /// it, the server needs an update first.
-    func testNoUpdateBelowTheFloor() async throws {
-        var joined = FakeStatus()
-        joined.state = "needs_update"
-        joined.server = FakeStatus.Server()
-        joined.server?.version = "3.2.9"
-        joined.update = FakeStatus.Update(version: "3.2.9")
-        let server = try await fake(joined)
+    /// One version that fails is tried again once the wait has passed, not
+    /// at each status (the installer waits longer itself), and also when
+    /// the installer ended without a word, with no status since.
+    func testTheInstallerIsStartedAgainAfterTheWait() async throws {
+        harness.installAgain = .milliseconds(800)
+        let server = try await fake(needsUpdate("3.3.1"))
         try harness.writeProgram(control: server)
         let worker = harness.controller()
-        var offered: [String] = []
-        worker.updateAvailable = { offered.append($0) }
         worker.start()
-        await eventually(10, "the status") { worker.status?.update?.version == "3.2.9" }
-        server.update { $0.update = FakeStatus.Update(version: "not-a-release") }
-        await eventually(10, "the next") { worker.status?.update?.version == "not-a-release" }
-        server.update { $0.update = FakeStatus.Update(version: "3.3.1"); $0.server?.version = "3.3.1" }
-        await eventually(10, "a release from the floor up") { offered == ["3.3.1"] }
-        XCTAssertEqual(SetupContext(step: .joining, appVersion: "3.3.0").page(for: {
-            var below = worker.status!
-            below.server?.version = "3.2.9"
-            return below
-        }()), .fault(.serverBehind(server: "3.2.9", mac: "3.3.0")))
+        await eventually(10, "the installer") { self.harness.updatesStarted() == ["3.3.1"] }
+        server.update { $0.update?.state = "failed"; $0.update?.error = "download" }
+        await eventually(10, "failed") { worker.status?.update?.state == .failed }
+        XCTAssertEqual(harness.updatesStarted(), ["3.3.1"], "not at once")
+        await eventually(10, "again after the wait") { self.harness.updatesStarted() == ["3.3.1", "3.3.1"] }
+        // The stand-in says nothing, and the status stays as it was.
+        let rev = worker.status?.rev
+        await eventually(10, "again with no status since") { self.harness.updatesStarted().count == 3 }
+        XCTAssertEqual(worker.status?.rev, rev)
+        await withCheckedContinuation { done in worker.stop { done.resume() } }
+    }
+
+    /// Before anyone logs in, the service installs by itself as root: the
+    /// app starts nothing.
+    func testTheServiceInstallsByItself() async throws {
+        let program = try await fake(needsUpdate("3.3.1"))
+        let items = FakeItems()
+        items.set(.beforeLogin)
+        harness.defaults.set(true, forKey: "workerRunsAsService")
+        try harness.runService(program)
+        let app = try harness.app(role: .worker, control: nil, items: items) { _ in true }
+        app.worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: "http://192.0.2.10:27587"))
+        await eventually(10, "the service's status") { app.worker.runsAsService && app.worker.status?.update?.version == "3.3.1" }
+        program.update { $0.measuredPlays += 1 }
+        await eventually(10, "the status after") { app.worker.status?.measuredPlays == program.current.measuredPlays }
+        // Long enough for one started to have said so, on a busy Mac too.
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(harness.updatesStarted(), [])
+        await withCheckedContinuation { done in app.worker.stop { done.resume() } }
+    }
+
+    /// Waiting for the plays, the app closes its worker's stdin, which
+    /// drains it, with no signal to hurry it; once it ends, the app quits
+    /// for the installer, which opens it again itself.
+    func testWaitingForPlaysDrainsTheWorkerThenQuits() async throws {
+        let server = try await fake(needsUpdate("3.3.1"))
+        let app = try harness.app(role: .worker, control: server, items: FakeItems()) { _ in true }
+        try Data().write(to: harness.drainHold)
+        app.worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: "http://192.0.2.10:27587"))
+        await eventually(10, "the installer") { self.harness.updatesStarted() == ["3.3.1"] }
+        server.update { $0.update?.state = "waiting_for_plays"; $0.plays = 1 }
+        await eventually(10, "draining") { app.worker.drainingForUpdate }
+        XCTAssertTrue(app.worker.running, "it goes on until its plays have moved")
+        XCTAssertFalse(QuitRule.asks(role: .worker, converting: 1, updating: app.worker.drainingForUpdate, loggingOut: false),
+                       "quitting for the update asks nothing")
+        XCTAssertEqual(harness.quits, 0)
+        try FileManager.default.removeItem(at: harness.drainHold)
+        await eventually(10, "quit") { self.harness.quits == 1 }
+        XCTAssertFalse(app.worker.running)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertFalse(app.worker.running, "not started again")
+        XCTAssertEqual(harness.reopened, [], "the installer opens it again")
+    }
+
+    /// Installing failed while it drained, as when the plays took too long
+    /// to move: it converts again, and the app stays.
+    func testAFailedInstallKeepsTheWorkerConverting() async throws {
+        let server = try await fake(needsUpdate("3.3.1"))
+        let app = try harness.app(role: .worker, control: server, items: FakeItems()) { _ in true }
+        try Data().write(to: harness.drainHold)
+        app.worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: "http://192.0.2.10:27587"))
+        await eventually(10, "running") { app.worker.status?.update?.version == "3.3.1" }
+        server.update { $0.update?.state = "waiting_for_plays" }
+        await eventually(10, "draining") { app.worker.drainingForUpdate }
+        server.update { $0.update?.state = "failed"; $0.update?.error = "plays" }
+        await eventually(10, "failed") { app.worker.status?.update?.state == .failed }
+        let started = try String(contentsOf: harness.environmentFile, encoding: .utf8)
+        try FileManager.default.removeItem(at: harness.environmentFile)
+        try FileManager.default.removeItem(at: harness.drainHold)
+        await eventually(15, "started again") { FileManager.default.fileExists(atPath: self.harness.environmentFile.path) }
+        XCTAssertFalse(started.isEmpty)
+        XCTAssertEqual(harness.quits, 0)
+        XCTAssertFalse(app.worker.drainingForUpdate)
+        await withCheckedContinuation { done in app.worker.stop { done.resume() } }
+    }
+
+    /// A bundle as the installer leaves one, with its version.
+    private func bundle(_ version: String, in folder: URL) throws -> URL {
+        let app = folder.appendingPathComponent("WatchMyMedia.app")
+        let contents = app.appendingPathComponent("Contents")
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        let info = try PropertyListSerialization.data(fromPropertyList: ["CFBundleShortVersionString": version], format: .xml, options: 0)
+        try info.write(to: contents.appendingPathComponent("Info.plist"))
+        return app
+    }
+
+    /// The service's installer swaps the bundle under the app: the app
+    /// sees the folder it is in change, and another version there.
+    func testAReplacedBundleIsNoticed() async throws {
+        let apps = harness.root.appendingPathComponent("Applications")
+        let app = try bundle("3.3.0", in: apps)
+        let replacement = AppReplacement(bundle: app, running: "3.3.0")
+        var replaced = 0
+        replacement.watch { replaced += 1 }
+        defer { replacement.cancel() }
+        try await Task.sleep(for: .milliseconds(200))
+        // Something else in the folder, and the new copy made beside it.
+        let staging = apps.appendingPathComponent(".staging")
+        let new = try bundle("3.3.1", in: staging)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(replaced, 0, "the same version where the app is")
+        try FileManager.default.moveItem(at: app, to: apps.appendingPathComponent("old.app"))
+        try FileManager.default.moveItem(at: new, to: app)
+        await eventually(10, "the new version noticed") { replaced == 1 }
+        XCTAssertEqual(Versions.of(bundle: app), "3.3.1")
+    }
+
+    /// Replaced under the service, the app opens again as the new version;
+    /// replaced while it runs the worker itself, the installer that did it
+    /// opens it, and the app does nothing.
+    func testTheAppOpensAgainOnlyWhenTheServiceReplacedIt() async throws {
+        let apps = harness.root.appendingPathComponent("Applications")
+        let app = try bundle("3.3.0", in: apps)
+        harness.replacement = AppReplacement(bundle: app, running: "3.3.0")
+        let program = try await fake(needsUpdate("3.3.1"))
+        let items = FakeItems()
+        items.set(.beforeLogin)
+        harness.defaults.set(true, forKey: "workerRunsAsService")
+        try harness.runService(program)
+        let model = try harness.app(role: .worker, control: nil, items: items) { _ in true }
+        model.worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: "http://192.0.2.10:27587"))
+        model.launched()
+        await eventually(10, "the service") { model.worker.runsAsService && model.worker.status != nil }
+        let new = try bundle("3.3.1", in: harness.root.appendingPathComponent("staging"))
+        try FileManager.default.moveItem(at: app, to: apps.appendingPathComponent("old.app"))
+        try FileManager.default.moveItem(at: new, to: app)
+        await eventually(10, "opened again") { self.harness.reopened == [app] }
+        XCTAssertEqual(harness.quits, 1)
+        await withCheckedContinuation { done in model.worker.stop { done.resume() } }
+
+        // In the app, the installer opens it.
+        harness.defaults.set(false, forKey: "workerRunsAsService")
+        let here = try harness.app(role: .worker, control: nil, items: FakeItems()) { _ in true }
+        XCTAssertFalse(here.worker.runsAsService)
+        here.appReplaced()
+        XCTAssertEqual(harness.reopened, [app])
+        XCTAssertEqual(harness.quits, 1)
+    }
+
+    /// The app opens again only once the one running has quit.
+    func testReopenWaitsForTheAppToQuit() async throws {
+        let opened = harness.root.appendingPathComponent("opened.txt")
+        let open = harness.root.appendingPathComponent("open")
+        try Data("#!/bin/sh\nprintf '%s' \"$1\" > '\(opened.path)'\n".utf8).write(to: open)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: open.path)
+        let running = Process()
+        running.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        running.arguments = ["1"]
+        try running.run()
+        let app = URL(fileURLWithPath: "/Applications/WatchMyMedia.app")
+        try AppReplacement.reopen(app, after: running.processIdentifier, open: open.path)
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: opened.path), "the app still runs")
+        await eventually(10, "opened once it quit") { (try? String(contentsOf: opened, encoding: .utf8)) == app.path }
+    }
+
+    /// Update automatically is the program's: the switch reads its status
+    /// and sets it there.
+    func testUpdateAutomaticallyIsTheProgramsSetting() async throws {
+        let server = try await fake(needsUpdate("3.3.0"))
+        try harness.writeProgram(control: server)
+        let worker = harness.controller()
+        worker.start()
+        await eventually(10, "the status") { worker.status != nil }
+        XCTAssertTrue(worker.updatesAutomatically, "left out: on")
+        worker.setUpdatesAutomatically(false)
+        await eventually(10, "off") { !worker.updatesAutomatically }
+        XCTAssertTrue(server.requests.contains(#"POST /api/control/settings {"autoUpdate":false}"#))
+        worker.setUpdatesAutomatically(true)
+        await eventually(10, "on") { worker.updatesAutomatically }
+        XCTAssertTrue(server.requests.contains(#"POST /api/control/settings {"autoUpdate":true}"#))
+        XCTAssertNil(server.current.autoUpdate)
         await withCheckedContinuation { done in worker.stop { done.resume() } }
     }
 

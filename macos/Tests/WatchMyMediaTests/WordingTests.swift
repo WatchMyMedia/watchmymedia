@@ -22,7 +22,8 @@ final class WordingTests: XCTestCase {
         XCTAssertTrue(try source("SettingsWindow.swift").contains(#"Toggle("Open at login""#))
     }
 
-    /// The app reads its own version in one place, Versions.app.
+    /// The app reads its own version in one place, Versions: as it runs,
+    /// and as it is on disk once replaced.
     func testTheAppsVersionIsReadInOnePlace() throws {
         for name in try FileManager.default.contentsOfDirectory(atPath: sources.path) where name.hasSuffix(".swift") {
             let reads = try source(name).components(separatedBy: "CFBundleShortVersionString").count - 1

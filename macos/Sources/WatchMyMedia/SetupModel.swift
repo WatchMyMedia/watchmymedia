@@ -19,8 +19,8 @@ enum SetupPage: Equatable {
     case testing
     /// Joined: what it chose, with Open Settings….
     case ready
-    /// The server runs a newer release, which this Mac installs first.
-    case updating(version: String)
+    /// The server runs another release, which this Mac moves to first.
+    case updating(version: String, step: UpdateStep)
     /// When setup can't go on, in place of the step.
     case fault(SetupFault)
 
@@ -48,7 +48,8 @@ enum SetupFault: Equatable {
     case turnedAway(after: Date?)
     /// Nobody approved it within ten minutes.
     case expired
-    /// The server runs an older release than this Mac.
+    /// The server runs a release older than the floor, which no worker
+    /// joins.
     case serverBehind(server: String, mac: String)
     /// Five machines already wait to be approved; it asks again by itself
     /// at `retry`.
@@ -69,14 +70,57 @@ enum SetupFault: Equatable {
     case proxied(example: String?)
     /// The server this Mac left wasn't told.
     case leftOffline
-    /// The server runs a newer release that this Mac doesn't have, and why.
-    case cantUpdate(version: String, why: UpdateHold)
+    /// The server runs a release this Mac doesn't have, why, and when the
+    /// installer tries again by itself.
+    case cantUpdate(version: String, why: UpdateHold, retry: Date?)
     /// The server no longer takes this Mac's key, for a reason this app
     /// doesn't know.
     case refused
     /// Two or more machines, at `addresses`, announce the server this Mac
     /// follows; it joins none until it's told which.
     case twoServers(addresses: [String])
+}
+
+/// How far the installer is with the server's release.
+enum UpdateStep: Equatable {
+    /// Starting, or downloading and checking it.
+    case getting
+    /// Ready: the plays converting here move to another machine first.
+    case waitingForPlays
+    /// Swapping the app, which then opens again.
+    case installing
+}
+
+/// Why this Mac doesn't have its server's release: Update automatically
+/// is off, or the installer's last try failed.
+enum UpdateHold: Equatable {
+    case turnedOff
+    /// The update feed doesn't list it for Mac yet.
+    case notOut
+    case download
+    /// The download wasn't the signed release.
+    case untrusted
+    /// This account can't replace the app: it is installed by hand.
+    case notWritable
+    /// The plays didn't move off in time.
+    case plays
+    case system
+    /// This copy can't update itself, such as a development build.
+    case noInstaller
+    case failed
+
+    init(_ failure: WorkerStatus.Update.Failure?) {
+        switch failure {
+        case .notOut: self = .notOut
+        case .download: self = .download
+        case .signature, .notSigned: self = .untrusted
+        case .notWritable: self = .notWritable
+        case .plays: self = .plays
+        case .system: self = .system
+        case .noInstaller: self = .noInstaller
+        case .failed, .unknown, nil: self = .failed
+        }
+    }
 }
 
 /// A server this Mac left without telling it, for setup to say so.
@@ -112,10 +156,18 @@ extension SetupFault {
         case .proxied: return (.problem, "Choose its own address in Settings")
         case .twoServers: return (.problem, "Choose yours in Settings")
         case .serverBehind(let server, let mac): return (.problem, "It's on \(server), this Mac on \(mac)")
-        case .cantUpdate(let version, .notOut): return (.busy, "\(version) isn't out for Mac yet · looking again")
-        case .cantUpdate(let version, .failed): return (.problem, "Couldn't get \(version) · trying again")
-        case .cantUpdate(_, .turnedOff): return (.problem, "Update automatically is off")
-        case .cantUpdate(let version, .unavailable): return (.problem, "This Mac can't get \(version) by itself")
+        case .cantUpdate(let version, let why, _):
+            switch why {
+            case .turnedOff: return (.problem, "Update automatically is off")
+            case .notOut: return (.busy, "\(version) isn't out for Mac yet · looking again")
+            case .download: return (.problem, "Couldn't download \(version) · trying again")
+            case .untrusted: return (.problem, "The download didn't check out · trying again")
+            case .notWritable: return (.problem, "Install \(version) by hand")
+            case .plays: return (.busy, "Its plays didn't move in time · trying again")
+            case .system: return (.problem, "macOS didn't let it install · trying again")
+            case .noInstaller: return (.problem, "This Mac can't get \(version) by itself")
+            case .failed: return (.problem, "Couldn't install \(version) · trying again")
+            }
         default: return nil
         }
     }
@@ -164,8 +216,6 @@ struct SetupContext: Equatable {
     var localNetworkDenied = false
     var appVersion = Versions.app
     var now = Date()
-    /// Where this Mac is with its server's newer release.
-    var update: UpdateProgress?
     /// Continue with the Processor was chosen, where the server allows it.
     var continuedOnProcessor = false
     /// The chosen server's own addresses on the network, for a proxied one.
@@ -242,19 +292,24 @@ struct SetupContext: Equatable {
             .flatMap { found in found.address.host.map { "\($0):\(found.address.port ?? 27587)" } }
     }
 
-    /// A server behind this Mac waits to be updated; one ahead of it has
-    /// this Mac update itself, without asking.
+    /// A server below the floor waits to be updated; from the floor up,
+    /// older or newer, this Mac moves to its version by itself, without
+    /// asking, as the installer reports.
     private func versionPage(_ status: WorkerStatus) -> SetupPage {
         let server = status.server?.version ?? status.update?.version ?? ""
-        if Versions.serverIsBehind(server, app: appVersion) {
+        if Versions.serverIsBehind(server) {
             return .fault(.serverBehind(server: server, mac: appVersion))
         }
-        let version = status.update?.version ?? server
-        // Updating only while Sparkle installs it.
-        switch update ?? .held(version, .unavailable) {
-        case .installing(let installing): return .updating(version: installing)
-        case .looking: return .asking
-        case .held(let held, let why): return .fault(.cantUpdate(version: held, why: why))
+        // The program names the version once the server has proved it.
+        guard let update = status.update else { return .updating(version: server, step: .getting) }
+        guard status.updatesAutomatically else {
+            return .fault(.cantUpdate(version: update.version, why: .turnedOff, retry: nil))
+        }
+        switch update.state {
+        case .failed: return .fault(.cantUpdate(version: update.version, why: UpdateHold(update.error), retry: update.retryAt))
+        case .waitingForPlays: return .updating(version: update.version, step: .waitingForPlays)
+        case .installing: return .updating(version: update.version, step: .installing)
+        case .downloading, .unknown, nil: return .updating(version: update.version, step: .getting)
         }
     }
 }
@@ -280,9 +335,6 @@ final class SetupModel {
     let worker: WorkerController
     let browser: ServerBrowser
 
-    /// Where this Mac is with its server's newer release, from the updater.
-    @ObservationIgnored var update: @MainActor () -> UpdateProgress? = { nil }
-
     init(worker: WorkerController, browser: ServerBrowser) {
         self.worker = worker
         self.browser = browser
@@ -294,7 +346,7 @@ final class SetupModel {
     var enteringAddress = false
 
     var page: SetupPage {
-        SetupContext(step: step, localNetworkDenied: browser.denied, update: update(),
+        SetupContext(step: step, localNetworkDenied: browser.denied,
                      continuedOnProcessor: continuedOnProcessor, found: browser.servers).page(for: worker.status)
     }
 

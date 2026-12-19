@@ -27,7 +27,8 @@ struct WorkerStatus: Decodable, Equatable, Sendable {
     /// converts on its processor.
     var gpu: String?
     var error: Fault?
-    /// The server's version, when it runs a newer release than this one.
+    /// The server's version, when it runs another release than this one
+    /// at the floor or later, and how installing it goes.
     var update: Update?
     /// Turned away: when it may ask again. Busy: when it asks again by
     /// itself.
@@ -41,6 +42,12 @@ struct WorkerStatus: Decodable, Equatable, Sendable {
     var keepAwake: Bool?
     /// The servers announced on the network, as the program last saw them.
     var servers: [Server]?
+    /// Update automatically, which the program keeps: false, or absent
+    /// when on.
+    var autoUpdate: Bool?
+
+    /// Whether this Mac moves to its server's version by itself.
+    var updatesAutomatically: Bool { autoUpdate ?? true }
 
     /// While it looks for the server it follows by id, the announcements of
     /// that id when there are two or more: another machine may pose as the
@@ -60,8 +67,55 @@ struct WorkerStatus: Decodable, Equatable, Sendable {
         var version: String?
     }
 
+    /// The version the installer moves this Mac to, up or down, and how
+    /// that goes, as the installer last reported it on the control address.
     struct Update: Decodable, Equatable, Sendable {
         var version: String
+        /// Nil before the installer has said anything.
+        var state: Step?
+        /// With failed: why.
+        var error: Failure?
+        /// With failed: when the installer tries again by itself.
+        var retryAt: Date?
+
+        enum Step: String, Decodable, Equatable, Sendable, CaseIterable {
+            case downloading
+            /// Staged: the plays converting here move off before the swap.
+            case waitingForPlays = "waiting_for_plays"
+            case installing, failed
+            /// A step from a newer program than this app knows.
+            case unknown
+
+            init(from decoder: Decoder) throws {
+                let raw = try decoder.singleValueContainer().decode(String.self)
+                self = Step(rawValue: raw) ?? .unknown
+            }
+        }
+
+        enum Failure: String, Decodable, Equatable, Sendable, CaseIterable {
+            /// The update feed doesn't list the version for Mac yet.
+            case notOut = "not_out"
+            case download
+            /// The download isn't the release the feed signed, or the app in
+            /// it isn't signed by WatchMyMedia.
+            case signature
+            case notSigned = "not_signed"
+            /// This account can't replace the app: another installed it, or
+            /// it's on another disk.
+            case notWritable = "not_writable"
+            /// The plays didn't move off within 30 minutes.
+            case plays
+            case system
+            /// A build that can't update itself, such as a development one.
+            case noInstaller = "no_installer"
+            case failed
+            case unknown
+
+            init(from decoder: Decoder) throws {
+                let raw = try decoder.singleValueContainer().decode(String.self)
+                self = Failure(rawValue: raw) ?? .unknown
+            }
+        }
     }
 
     enum State: String, Decodable, Equatable, Sendable, CaseIterable {
@@ -137,17 +191,20 @@ struct WorkerSettingsChange: Encodable, Equatable, Sendable {
     /// Only for the program run before anyone logs in, which keeps the
     /// Mac awake itself.
     var keepAwake: Bool?
+    /// Update automatically, which the program keeps for both.
+    var autoUpdate: Bool?
 
     /// What `status` says, for a program that takes over from another.
     init(keeping status: WorkerStatus) {
-        self.init(paused: status.paused, maxPlays: status.maxPlays, name: status.name)
+        self.init(paused: status.paused, maxPlays: status.maxPlays, name: status.name, autoUpdate: status.updatesAutomatically)
     }
 
-    init(paused: Bool? = nil, maxPlays: Int? = nil, name: String? = nil, keepAwake: Bool? = nil) {
+    init(paused: Bool? = nil, maxPlays: Int? = nil, name: String? = nil, keepAwake: Bool? = nil, autoUpdate: Bool? = nil) {
         self.paused = paused
         self.maxPlays = maxPlays
         self.name = name
         self.keepAwake = keepAwake
+        self.autoUpdate = autoUpdate
     }
 
     func with(keepAwake: Bool) -> WorkerSettingsChange {
@@ -161,7 +218,8 @@ struct WorkerSettingsChange: Encodable, Equatable, Sendable {
         let change = WorkerSettingsChange(paused: paused == status.paused ? nil : paused,
                                           maxPlays: maxPlays == status.maxPlays ? nil : maxPlays,
                                           name: name == status.name ? nil : name,
-                                          keepAwake: keepAwake.flatMap { $0 == (status.keepAwake ?? false) ? nil : $0 })
+                                          keepAwake: keepAwake.flatMap { $0 == (status.keepAwake ?? false) ? nil : $0 },
+                                          autoUpdate: autoUpdate.flatMap { $0 == status.updatesAutomatically ? nil : $0 })
         return change == WorkerSettingsChange() ? nil : change
     }
 }

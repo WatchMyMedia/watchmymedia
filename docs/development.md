@@ -153,6 +153,19 @@ of Starts, removes both. There the program keeps the Mac awake itself, so the ap
 it Keep awake as a setting (`keepAwake`) and holds no assertion of its own. `launchctl print system/media.watchmy.WatchMyMedia.worker`
 shows whether launchd runs it.
 
+Sparkle updates the app only while it is a server. A worker moves to its server's
+version, up or down, with the bundle's installer: run in the app, the app starts
+`watchmymedia worker-update <version>` as the user when the status names a version
+(`update.version`, kept bare of a tag's `v`) with Update automatically on (`autoUpdate`,
+the program's setting), at most once an hour for one version, and writes its output to
+`worker-update.log` beside the app's other logs. When the installer reports
+`waiting_for_plays`, the app closes the worker's standard input, which drains it, and
+quits once it has ended; the installer swaps the bundle and opens it again. Before anyone
+logs in, the service installs by itself as root, and the app opens itself again once its
+bundle is another version. A build without the release's feed key and team, as one made
+here is, can't install one: `worker-update` reports `no_installer`, and setup, Settings
+and the menu say this Mac can't get the version by itself.
+
 ### Windows app
 
 `make windows-app VERSION=development` builds the tray app and its bundled server into

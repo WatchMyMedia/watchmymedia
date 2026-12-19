@@ -89,13 +89,25 @@ struct SetupWindow: View {
         case .ready:
             ReadyPage(title: page.title(server: worker.serverName, code: nil), server: worker.serverName, name: worker.name, limit: worker.status?.limit ?? 0,
                       keepAwake: worker.keepAwake, automatic: worker.updatesAutomatically)
-        case .updating(let version):
+        case .updating(let version, let step):
             Heading(icon: true, title: page.title(server: worker.serverName, code: nil),
-                    lead: "\(worker.serverName) runs \(version). This Mac installs it, opens again and asks to join by itself.")
+                    lead: Self.updating(version, step: step, server: worker.serverName))
             ProgressView().controlSize(.small).padding(.top, 18)
         case .fault(let fault):
             FaultCard(fault: fault, server: worker.serverName, code: worker.status?.code, primary: true,
                       act: { act($0) })
+        }
+    }
+
+    /// What Updating this Mac says at each step of the installer.
+    static func updating(_ version: String, step: UpdateStep, server: String) -> String {
+        switch step {
+        case .getting:
+            return "\(server) runs \(version). This Mac installs it, opens again and asks to join by itself."
+        case .waitingForPlays:
+            return "\(server) runs \(version). This Mac installs it once the plays it's converting have moved to another machine."
+        case .installing:
+            return "Installing \(version). WatchMyMedia opens again by itself in a moment."
         }
     }
 
@@ -174,8 +186,6 @@ struct SetupWindow: View {
             setup.enterAddress()
         case .continueOnProcessor:
             setup.continuedOnProcessor = true
-        case .updateAgain:
-            model.updater?.tryAgain()
         case .turnOnUpdates:
             model.setUpdatesAutomatically(true)
         }
@@ -461,8 +471,7 @@ private struct ReadyPage: View {
 struct FaultCard: View {
     enum Fix: Equatable {
         case openPrivacy, lookAgain, tryAgain, chooseAnother, askAgain, retest, openServer
-        case newMachine, enterAddress, continueOnProcessor
-        case updateAgain, turnOnUpdates
+        case newMachine, enterAddress, continueOnProcessor, turnOnUpdates
     }
 
     /// "21:40", "21:40 tomorrow", or the day and time.
@@ -581,25 +590,48 @@ struct FaultCard: View {
             return Words(title: "\(server) is reached through a proxy",
                 text: "From there it can't tell that this Mac is on its network, so it lets no machine ask that way. Choose the server by its own address\(address).",
                 warning: false, fixes: [Labelled(label: "Enter an Address…", fix: .enterAddress), Labelled(label: "Choose Another Server", fix: .chooseAnother)])
-        case .cantUpdate(let version, let why):
+        case .cantUpdate(let version, let why, let retry):
             let title = "\(server) is on \(version)"
+            // The installer waits longer after each failure, and says when.
+            let when = retry.map { " at \(Self.time($0, now: now))" } ?? ""
+            let byHand = Labelled(label: "Open \(server)", fix: .openServer)
             switch why {
-            case .notOut:
-                return Words(title: title,
-                    text: "\(version) isn't out for Mac yet. This Mac looks for it again by itself, installs it, and joins.",
-                    warning: false, fixes: [Labelled(label: "Look Again", fix: .updateAgain)])
-            case .failed:
-                return Words(title: title,
-                    text: "This Mac couldn't get \(version). It tries again by itself, or install \(version) on this Mac yourself, and it joins.",
-                    warning: true, fixes: [Labelled(label: "Try Again", fix: .updateAgain)])
             case .turnedOff:
                 return Words(title: title,
                     text: "Update automatically is off, so this Mac doesn't install \(version) by itself. Turn it on, or install \(version) on this Mac yourself, and it joins.",
                     warning: true, fixes: [Labelled(label: "Turn On Update Automatically", fix: .turnOnUpdates)])
-            case .unavailable:
+            case .notOut:
+                return Words(title: title,
+                    text: "\(version) isn't out for Mac yet. This Mac looks for it again by itself\(when), installs it, and joins.",
+                    warning: false, fixes: [])
+            case .download:
+                return Words(title: title,
+                    text: "This Mac couldn't download \(version). It tries again by itself\(when), or install \(version) on this Mac yourself, and it joins.",
+                    warning: true, fixes: [])
+            case .untrusted:
+                return Words(title: title,
+                    text: "The copy of \(version) this Mac downloaded wasn't signed by WatchMyMedia, so it wasn't installed. It tries again by itself\(when).",
+                    warning: true, fixes: [])
+            case .notWritable:
+                return Words(title: title,
+                    text: "Install the new version by hand. This account can't replace WatchMyMedia: another account installed it, or it's on another disk. Once this Mac has \(version), it joins by itself.",
+                    warning: true, fixes: [byHand])
+            case .plays:
+                return Words(title: title,
+                    text: "The plays converting here didn't move to another machine within 30 minutes, so this Mac kept converting them. It tries again by itself\(when).",
+                    warning: false, fixes: [])
+            case .system:
+                return Words(title: title,
+                    text: "macOS didn't let this Mac install \(version). It tries again by itself\(when), or install \(version) on this Mac yourself, and it joins.",
+                    warning: true, fixes: [])
+            case .noInstaller:
                 return Words(title: title,
                     text: "This copy of WatchMyMedia can't update itself. Install \(version) on this Mac, and it joins by itself.",
-                    warning: true, fixes: [Labelled(label: "Open \(server)", fix: .openServer)])
+                    warning: true, fixes: [byHand])
+            case .failed:
+                return Words(title: title,
+                    text: "This Mac couldn't install \(version). It tries again by itself\(when), or install \(version) on this Mac yourself, and it joins.",
+                    warning: true, fixes: [])
             }
         case .refused:
             return Words(title: "\(server) no longer lets this Mac in",

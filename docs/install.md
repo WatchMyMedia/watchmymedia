@@ -157,8 +157,10 @@ server on your network: pick the server, then an admin approves the Mac once, by
 signing in on it (for that approval alone: nobody stays signed in) or on the server's
 Transcoding page with the code it shows. A worker runs no server of its own. It keeps
 the Mac awake while it's plugged in, so the server can reach it, and while it
-converts, on battery too; the display still sleeps. It updates itself to the release
-its server runs. Its menu has Pause and Settings (⌘,) for its name, how many plays it
+converts, on battery too; the display still sleeps. It moves to the release its server
+runs, newer or older, while **Update automatically** is on in Settings: it installs once
+the plays it's converting have moved to another machine, and opens again by itself.
+Its menu has Pause and Settings (⌘,) for its name, how many plays it
 converts at once, and the rest. **Starts** in Settings says when it converts: when you
 open WatchMyMedia, when you log in (the default), or **Before anyone logs in**. That
 one runs it as a system service, so it converts after a restart with nobody logged

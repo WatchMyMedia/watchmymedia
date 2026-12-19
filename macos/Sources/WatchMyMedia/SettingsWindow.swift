@@ -52,7 +52,7 @@ private struct WorkerSettings: View {
     var body: some View {
         let status = worker.status
         let summary = WorkerSummary.inSettings(status, server: worker.serverName, running: worker.running,
-            update: model.updateProgress, lastReached: worker.lastReached, setUp: worker.chosen != nil)
+            lastReached: worker.lastReached, setUp: worker.chosen != nil)
         Form {
             Section {
                 HStack(spacing: 12) {
@@ -165,6 +165,7 @@ private struct WorkerSettings: View {
                     Text(status?.server?.version.map { "Keeps it on \(worker.serverName)'s version, \($0) now." }
                          ?? "Keeps it on \(worker.serverName)'s version.")
                 }
+                .disabled(status == nil)
             }
 
             HStack {

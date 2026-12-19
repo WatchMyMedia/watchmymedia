@@ -43,12 +43,8 @@ struct WorkerSummary: Equatable {
         case pauseUnavailable
     }
 
-    static func of(_ status: WorkerStatus?, server: String, running: Bool, update: UpdateProgress?,
+    static func of(_ status: WorkerStatus?, server: String, running: Bool,
                    lastReached: Date?, setUp: Bool, app: String = Versions.app) -> WorkerSummary {
-        // Updating only while Sparkle installs it.
-        if case .installing(let installing) = update {
-            return WorkerSummary(mark: .busy, title: "Updating to \(installing)", detail: "Back in about a minute", action: .pauseUnavailable)
-        }
         guard setUp else {
             return WorkerSummary(mark: .idle, title: "Not set up yet", detail: "Choose a server to help", action: nil)
         }
@@ -56,11 +52,23 @@ struct WorkerSummary: Equatable {
             return WorkerSummary(mark: .idle, title: "Starting", detail: "For \(server)", action: nil)
         }
         let limit = status.limit > 0 ? " · up to \(status.limit) at once" : ""
-        // A fault is worded as setup's page for it says it, in one place.
-        if case .fault(let fault) = SetupContext(step: .joining, appVersion: app, update: update).page(for: status),
-           let line = fault.inMenu {
-            return WorkerSummary(mark: line.mark, title: FaultCard.words(fault, server: server, code: nil).title,
-                                 detail: line.detail, action: nil)
+        // A fault, or an update, is worded as setup's page for it says it,
+        // in one place.
+        switch SetupContext(step: .joining, appVersion: app).page(for: status) {
+        case .fault(let fault):
+            if let line = fault.inMenu {
+                return WorkerSummary(mark: line.mark, title: FaultCard.words(fault, server: server, code: nil).title,
+                                     detail: line.detail, action: nil)
+            }
+        case .updating(let version, .getting):
+            return WorkerSummary(mark: .busy, title: "Getting \(version)", detail: "\(server) runs \(version)", action: nil)
+        case .updating(let version, .waitingForPlays):
+            return WorkerSummary(mark: .busy, title: "Waiting for its plays to move",
+                                 detail: "Then it installs \(version)", action: .pauseUnavailable)
+        case .updating(let version, .installing):
+            return WorkerSummary(mark: .busy, title: "Installing \(version)", detail: "Opens again by itself", action: .pauseUnavailable)
+        default:
+            break
         }
         if status.error == .noGPU {
             return WorkerSummary(mark: .busy, title: "Waiting for an admin to allow its processor", detail: "On \(server)'s page", action: nil)
@@ -75,10 +83,6 @@ struct WorkerSummary: Equatable {
             return WorkerSummary(mark: .idle, title: "Paused", detail: "\(server) sends it no new plays\(finishing)", action: .resume)
         case .testing:
             return WorkerSummary(mark: .busy, title: "Testing its video engine", detail: "About a minute", action: nil)
-        case .needsUpdate:
-            // Looking for the release; one held back is a fault above.
-            let newer = status.update?.version ?? status.server?.version ?? "a new release"
-            return WorkerSummary(mark: .busy, title: "Getting \(newer)", detail: "\(server) moved to a new release", action: nil)
         case .unreachable:
             let when = lastReached.map { " · last reached \($0.formatted(date: .omitted, time: .shortened))" } ?? ""
             return WorkerSummary(mark: .problem, title: "Can't reach \(server)", detail: "Trying again\(when)", action: .tryNow)
@@ -88,8 +92,8 @@ struct WorkerSummary: Equatable {
         case .turnedAway:
             // Set Up This Mac… opens setup, where Ask Again is.
             return WorkerSummary(mark: .problem, title: "\(server) turned this Mac away", detail: "Set it up again to ask again", action: nil)
-        // A removal is always a fault above.
-        case .removed, .finding, .asking, .stopping, .unknown:
+        // A removal is always a fault above, and another version an update.
+        case .removed, .needsUpdate, .finding, .asking, .stopping, .unknown:
             return WorkerSummary(mark: .busy, title: "Asking \(server)", detail: "Just a moment", action: nil)
         }
     }
@@ -98,9 +102,9 @@ struct WorkerSummary: Equatable {
 extension WorkerSummary {
     /// The same, as the top of Settings says it: what it converts for
     /// whom, then how many it's ready for.
-    static func inSettings(_ status: WorkerStatus?, server: String, running: Bool, update: UpdateProgress?,
+    static func inSettings(_ status: WorkerStatus?, server: String, running: Bool,
                            lastReached: Date?, setUp: Bool, app: String = Versions.app) -> WorkerSummary {
-        var summary = of(status, server: server, running: running, update: update, lastReached: lastReached, setUp: setUp, app: app)
+        var summary = of(status, server: server, running: running, lastReached: lastReached, setUp: setUp, app: app)
         guard let status, summary.action == .pause || summary.action == .resume else { return summary }
         if status.state == .paused {
             summary.detail = "\(server) sends it no new plays until Take new plays is on again"

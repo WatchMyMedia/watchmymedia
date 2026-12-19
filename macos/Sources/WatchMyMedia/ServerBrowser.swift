@@ -70,12 +70,6 @@ enum Versions {
         compare(a, b) == 0
     }
 
-    /// Whether `version` is a pre-release, such as 3.3.0-beta.1, which
-    /// Sparkle offers on its beta channel.
-    static func isPreRelease(_ version: String) -> Bool {
-        parse(version).map { !$0.pre.isEmpty } ?? false
-    }
-
     private static func parse(_ version: String) -> (numbers: [Int], pre: [String])? {
         var v = version.trimmingCharacters(in: .whitespaces)
         if v.hasPrefix("v") { v.removeFirst() }
@@ -93,8 +87,16 @@ enum Versions {
     /// from the tag; "dev" when run outside a bundle. The one place the app
     /// reads its version.
     static var app: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+        Bundle.main.object(forInfoDictionaryKey: versionKey) as? String ?? "dev"
     }
+
+    /// The release the app at `bundle` is, as it is on disk now: another
+    /// than `app` once an installer has replaced it.
+    static func of(bundle: URL) -> String? {
+        NSDictionary(contentsOf: bundle.appendingPathComponent("Contents/Info.plist"))?[versionKey] as? String
+    }
+
+    private static let versionKey = "CFBundleShortVersionString"
 
     /// The oldest release a worker joins or installs: the first with the
     /// worker program this app runs. The server's floor package says the
@@ -122,11 +124,11 @@ enum Versions {
         version.wholeMatch(of: release) != nil && reachesFloor(version) == true
     }
 
-    /// Whether a server on `version` is behind this app, or below the
-    /// floor, and can't be helped until it is updated. One ahead is fine:
-    /// the app updates itself first.
-    static func serverIsBehind(_ version: String, app: String = Versions.app) -> Bool {
-        reachesFloor(version) == false || compare(version, app) == -1
+    /// Whether a server on `version` is below the floor, and can't be
+    /// helped until it is updated. From the floor up, older than this app
+    /// or newer, the Mac moves to the server's version first.
+    static func serverIsBehind(_ version: String) -> Bool {
+        reachesFloor(version) == false
     }
 }
 

@@ -11,7 +11,7 @@ import Foundation
 ///   exit if the app dies without stopping it; its first line can carry
 ///   what the environment mustn't, since `ps eww` shows the environment;
 /// - `stop` sends each signal it is given and waits for the child to exit,
-///   then kills it;
+///   then kills it; `closeInput` lets it drain and exit in its own time;
 /// - when it exits on its own, the owner is told and may start it again
 ///   after a delay that doubles each time, up to a minute.
 @MainActor
@@ -39,13 +39,7 @@ final class ProcessRunner {
                exited: @escaping @MainActor (Int32) -> Void) throws {
         guard child == nil else { return }
         restartTask?.cancel()
-        let fm = FileManager.default
-        try fm.createDirectory(at: logURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        rotateLog()
-        if !fm.fileExists(atPath: logURL.path) {
-            fm.createFile(atPath: logURL.path, contents: nil)
-        }
-        let log = try FileHandle(forWritingTo: logURL)
+        let log = try Self.openLog(logURL, keeping: 20 * 1024 * 1024)
         launchLogOffset = log.seekToEndOfFile()
 
         let p = Process()
@@ -109,6 +103,13 @@ final class ProcessRunner {
         }
     }
 
+    /// Closes the child's stdin: with WATCHMYMEDIA_EXIT_ON_STDIN_EOF it
+    /// drains and exits as on a first SIGTERM, but nothing hurries it.
+    /// It's reported as an exit on its own.
+    func closeInput() {
+        try? child?.stdin.fileHandleForWriting.close()
+    }
+
     /// Starts the child again after the current delay, which then doubles
     /// up to a minute; `succeeded` puts it back to a second.
     func scheduleRestart(_ start: @escaping @MainActor () -> Void) {
@@ -143,14 +144,21 @@ final class ProcessRunner {
         }
     }
 
-    /// Keeps the log from growing forever: one previous file is kept.
-    private func rotateLog() {
+    /// The log at `url`, made if missing, for a program to write: past
+    /// `size` bytes it becomes the one previous file, so it never grows
+    /// forever.
+    static func openLog(_ url: URL, keeping size: Int) throws -> FileHandle {
         let fm = FileManager.default
-        let size = (try? fm.attributesOfItem(atPath: logURL.path)[.size] as? Int) ?? 0
-        guard size > 20 * 1024 * 1024 else { return }
-        let old = logURL.deletingPathExtension().appendingPathExtension("1.log")
-        try? fm.removeItem(at: old)
-        try? fm.moveItem(at: logURL, to: old)
+        try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if ((try? fm.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0) > size {
+            let old = url.deletingPathExtension().appendingPathExtension("1.log")
+            try? fm.removeItem(at: old)
+            try? fm.moveItem(at: url, to: old)
+        }
+        if !fm.fileExists(atPath: url.path) {
+            fm.createFile(atPath: url.path, contents: nil)
+        }
+        return try FileHandle(forWritingTo: url)
     }
 }
 

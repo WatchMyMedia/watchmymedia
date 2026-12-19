@@ -14,6 +14,9 @@ struct FakeStatus: Encodable {
 
     struct Update: Encodable {
         var version: String
+        var state: String?
+        var error: String?
+        var retryAt: String?
     }
 
     var rev: UInt64 = 1
@@ -34,6 +37,8 @@ struct FakeStatus: Encodable {
     var error: String?
     var update: Update?
     var servers: [Server]?
+    /// False, or left out when on.
+    var autoUpdate: Bool?
 }
 
 /// A stand-in for the worker program's control address on loopback: it
@@ -244,6 +249,8 @@ final class FakeControlServer: @unchecked Sendable {
                 if let name = change["name"] as? String { status.name = name }
                 // True, or left out when off, as the program reports it.
                 if let awake = change["keepAwake"] as? Bool { status.keepAwake = awake ? true : nil }
+                // False, or left out when on.
+                if let auto = change["autoUpdate"] as? Bool { status.autoUpdate = auto ? nil : false }
             }
         case ("POST", "/api/control/server"), ("POST", "/api/control/ask-again"):
             reply(connection, 200, statusBody())

@@ -78,13 +78,15 @@ final class WorkerController {
             }
         }
     }
-    var updatesAutomatically: Bool {
-        didSet { defaults.set(updatesAutomatically, forKey: Keys.updates) }
-    }
+    /// Update automatically, as the program keeps it: on until it says off.
+    var updatesAutomatically: Bool { status?.updatesAutomatically ?? true }
 
-    /// Called with the server's version when it runs a newer release, for
-    /// the updater to install it.
-    @ObservationIgnored var updateAvailable: (@MainActor (String) -> Void)?
+    /// The worker drains for its update: its plays move off, and the app
+    /// quits once it has exited, for the installer to swap it.
+    private(set) var drainingForUpdate = false
+    /// Quits the app, once the worker has drained for its update. The
+    /// installer opens the new app, or the old one after a failed swap.
+    @ObservationIgnored var quitForUpdate: (@MainActor () -> Void)?
     /// Called when the program joins its server with its key, as when it
     /// was first approved.
     @ObservationIgnored var joined: (@MainActor () -> Void)?
@@ -97,6 +99,7 @@ final class WorkerController {
     let service: ServicePaths
     @ObservationIgnored private let claims: ServiceClaims
     @ObservationIgnored private let runner: ProcessRunner
+    @ObservationIgnored private let installer: WorkerInstaller
     @ObservationIgnored private let keys: WorkerKeyStore
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let session: URLSession
@@ -125,7 +128,6 @@ final class WorkerController {
     private enum Keys {
         static let chosen = "workerServer"
         static let keepAwake = "workerKeepAwake"
-        static let updates = "workerUpdatesAutomatically"
         static let name = "workerName"
         static let service = "workerRunsAsService"
     }
@@ -134,7 +136,8 @@ final class WorkerController {
          logURL: URL = AppPaths.logs.appendingPathComponent("worker.log"),
          service: ServicePaths = .system, claims: ServiceClaims? = nil,
          keys: WorkerKeyStore = KeychainWorkerKeys(), defaults: UserDefaults = .standard,
-         session: URLSession = WorkerControl.session, serviceGrace: Duration = .seconds(60), serviceRetry: Duration = .seconds(60)) {
+         session: URLSession = WorkerControl.session, serviceGrace: Duration = .seconds(60), serviceRetry: Duration = .seconds(60),
+         installAgainAfter: Duration = .seconds(3600)) {
         appFolder = folder
         self.serviceGrace = serviceGrace
         firstServiceRetry = serviceRetry
@@ -145,8 +148,10 @@ final class WorkerController {
         self.defaults = defaults
         self.session = session
         runner = ProcessRunner(executable: helpers.appendingPathComponent("watchmymedia"), logURL: logURL)
+        installer = WorkerInstaller(program: helpers.appendingPathComponent("watchmymedia"),
+                                    logURL: logURL.deletingLastPathComponent().appendingPathComponent("worker-update.log"),
+                                    every: installAgainAfter)
         keepAwake = defaults.object(forKey: Keys.keepAwake) as? Bool ?? true
-        updatesAutomatically = defaults.object(forKey: Keys.updates) as? Bool ?? true
         chosen = defaults.data(forKey: Keys.chosen).flatMap { try? JSONDecoder().decode(ChosenServer.self, from: $0) }
         runsAsService = defaults.bool(forKey: Keys.service)
         hasKey = (try? keys.read()) != nil
@@ -278,6 +283,16 @@ final class WorkerController {
         answering = false
         awake.hold(false)
         guard !stopping else { return }
+        if drainingForUpdate {
+            // Drained for its update: the app quits for the installer to
+            // swap it, unless installing failed meanwhile, as when the
+            // plays took too long to move. Then it converts again.
+            if status?.update?.state != .failed {
+                quitForUpdate?()
+                return
+            }
+            drainingForUpdate = false
+        }
         NSLog("worker exited with status %d", code)
         runner.scheduleRestart { [weak self] in self?.start() }
     }
@@ -404,10 +419,7 @@ final class WorkerController {
         // Removed keeps the Keychain's copy: only a new approval, Ask Again
         // or Leave replaces it, so a removal the server didn't sign can't
         // take this Mac's key.
-        if let version = new.update?.version, version != previous?.update?.version, Versions.installable(version) {
-            // Never below the floor: setup says the server needs an update.
-            updateAvailable?(version)
-        }
+        followUpdate(new)
         handKeyToService()
         if let carried {
             self.carried = nil
@@ -419,6 +431,28 @@ final class WorkerController {
         if runsAsService { keepAwakeAgreed = true }
         sendChosenServer()
         updateAwake()
+    }
+
+    /// Moves this Mac to its server's version through the installer in the
+    /// bundle. Run in the app, the app starts it, and drains the worker
+    /// once it has the new version ready; the service's installs as root by
+    /// itself, and the app only shows how it goes.
+    private func followUpdate(_ new: WorkerStatus) {
+        guard !runsAsService else {
+            installer.cancel()
+            return
+        }
+        installer.due = { [weak self] in
+            guard let self, !self.runsAsService, let status = self.status else { return }
+            self.installer.consider(status, folder: self.folder)
+        }
+        installer.consider(new, folder: folder)
+        if new.update?.state == .waitingForPlays, !drainingForUpdate, runner.isRunning {
+            // Its stdin closed, the program drains: its plays move to
+            // another machine, and it exits. No signal hurries it.
+            drainingForUpdate = true
+            runner.closeInput()
+        }
     }
 
     /// Only joining the chosen server proves a key: testing comes before
@@ -646,6 +680,10 @@ final class WorkerController {
     }
 
     func setPaused(_ paused: Bool) { change(WorkerSettingsChange(paused: paused)) }
+
+    /// Update automatically, which the program keeps: while it's off, the
+    /// program names its server's version but has nothing install it.
+    func setUpdatesAutomatically(_ on: Bool) { change(WorkerSettingsChange(autoUpdate: on)) }
 
     /// Plays at once, held to what the server takes: 0 (automatic) to 64.
     func setMaxPlays(_ max: Int) {

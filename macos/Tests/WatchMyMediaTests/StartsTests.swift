@@ -354,7 +354,9 @@ final class StartsTests: XCTestCase {
     /// sent once it answers, and the Keychain's copy gone once the key is
     /// proved.
     func testTheServiceTakesOverWithTheKeyAndSettings() async throws {
-        let here = try await fake(joined(name: "Studio", maxPlays: 3))
+        var studio = joined(name: "Studio", maxPlays: 3)
+        studio.autoUpdate = false
+        let here = try await fake(studio)
         items.set(.atLogin)
         let app = try model(control: here)
         harness.keys.key = "wmo_machine"
@@ -384,8 +386,8 @@ final class StartsTests: XCTestCase {
             XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), content, name)
             XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int, 0o600, name)
         }
-        await eventually(10, "the settings the app's program had, and Keep awake, which the service holds itself") {
-            service.requests.contains(#"POST /api/control/settings {"keepAwake":true,"maxPlays":3,"name":"Studio"}"#)
+        await eventually(10, "the settings the app's program had, Update automatically off, and Keep awake, which the service holds itself") {
+            service.requests.contains(#"POST /api/control/settings {"autoUpdate":false,"keepAwake":true,"maxPlays":3,"name":"Studio"}"#)
         }
         XCTAssertEqual(harness.keys.key, "wmo_machine", "kept until the service proves it")
 

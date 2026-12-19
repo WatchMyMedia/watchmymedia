@@ -140,6 +140,10 @@ final class AppModel {
     let browser: ServerBrowser
     let setup: SetupModel
     @ObservationIgnored let updater: Updater?
+    /// Opens a worker's app again once the service's installer has replaced
+    /// it; nil in the tests that don't watch.
+    @ObservationIgnored private let replacement: AppReplacement?
+    @ObservationIgnored private let reopen: @MainActor (URL) throws -> Void
     @ObservationIgnored private let items: BackgroundItems
     @ObservationIgnored private let roles: RoleStore
     @ObservationIgnored private let confirm: @MainActor (Confirmation) -> Bool
@@ -160,7 +164,9 @@ final class AppModel {
          updater: Updater?, roles: RoleStore = RoleStore(), items: BackgroundItems,
          confirm: @escaping @MainActor (Confirmation) -> Bool = AppModel.ask,
          isAdmin: @escaping @MainActor () -> Bool = { isAdministrator() },
-         quit: @escaping @MainActor () -> Void = { NSApp.terminate(nil) }) {
+         quit: @escaping @MainActor () -> Void = { NSApp.terminate(nil) },
+         replacement: AppReplacement? = nil,
+         reopen: @escaping @MainActor (URL) throws -> Void = { try AppReplacement.reopen($0) }) {
         self.server = server
         self.worker = worker
         self.browser = browser
@@ -170,11 +176,12 @@ final class AppModel {
         self.confirm = confirm
         checkAdmin = isAdmin
         self.quit = quit
+        self.replacement = replacement
+        self.reopen = reopen
         setup = SetupModel(worker: worker, browser: browser)
-        setup.update = { [weak self] in self?.updateProgress }
         role = roles.load()
         readStarts()
-        worker.updateAvailable = { [weak updater] version in updater?.serverRuns(version) }
+        worker.quitForUpdate = { [weak self] in self?.quit() }
         worker.joined = { [weak self] in self?.firstJoined() }
         worker.recheckStarts = { [weak self] in await self?.refreshStarts() }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willPowerOffNotification, object: nil, queue: .main) { [weak self] _ in
@@ -191,11 +198,11 @@ final class AppModel {
     }
 
     static let shared = AppModel(server: .shared, worker: WorkerController(), browser: ServerBrowser(), updater: .shared,
-                                 items: SystemBackgroundItems())
+                                 items: SystemBackgroundItems(), replacement: AppReplacement())
 
     /// Starts what this Mac does, or asks on the first launch.
     func launched() {
-        updater?.configure(worker: role == .worker, automatic: worker.updatesAutomatically)
+        configureUpdates()
         switch role {
         case .server:
             server.start()
@@ -314,14 +321,42 @@ final class AppModel {
     private func become(_ new: AppRole) {
         role = new
         roles.save(new)
-        updater?.configure(worker: new == .worker, automatic: worker.updatesAutomatically)
+        configureUpdates()
     }
 
-    /// Where the worker is with the release its server runs, when it runs
-    /// a newer one or Sparkle installs one.
+    /// A server updates with Sparkle; a worker moves to its server's
+    /// version with the bundle's installer, and Sparkle leaves it alone.
+    /// Before anyone logs in, the service's installer replaces the app
+    /// under it, which then opens again.
+    private func configureUpdates() {
+        updater?.configure(worker: role == .worker)
+        guard role == .worker else {
+            replacement?.cancel()
+            return
+        }
+        replacement?.watch { [weak self] in self?.appReplaced() }
+    }
+
+    /// The app on disk is another version: the service's installer put it
+    /// there, and this one opens it once it has quit. Run in the app, the
+    /// installer that replaced it opens it again itself.
+    func appReplaced() {
+        guard role == .worker, worker.runsAsService, let bundle = replacement?.bundle else {
+            if role == .worker { replacement?.watch { [weak self] in self?.appReplaced() } }
+            return
+        }
+        do {
+            try reopen(bundle)
+        } catch {
+            NSLog("reopen: %@", error.localizedDescription)
+            return
+        }
+        quit()
+    }
+
     /// The worker's state as the menu says it.
     var workerSummary: WorkerSummary {
-        WorkerSummary.of(worker.status, server: worker.serverName, running: worker.running, update: updateProgress,
+        WorkerSummary.of(worker.status, server: worker.serverName, running: worker.running,
                          lastReached: worker.lastReached, setUp: worker.chosen != nil)
     }
 
@@ -329,13 +364,6 @@ final class AppModel {
     /// state, which the menu's first line shows with its dot.
     var menuBarLabel: String {
         role == .worker ? "WatchMyMedia, \(workerSummary.title)" : "WatchMyMedia"
-    }
-
-    var updateProgress: UpdateProgress? {
-        if let installing = updater?.installing { return .installing(installing) }
-        guard let status = worker.status, status.state == .needsUpdate || status.update != nil,
-              let version = status.update?.version ?? status.server?.version else { return nil }
-        return updater?.progress(toward: version) ?? .held(version, .unavailable)
     }
 
     // MARK: Starts
@@ -531,14 +559,13 @@ final class AppModel {
     }
 
     func setUpdatesAutomatically(_ on: Bool) {
-        worker.updatesAutomatically = on
-        updater?.configure(worker: role == .worker, automatic: on)
+        worker.setUpdatesAutomatically(on)
     }
 
     // MARK: Quitting
 
     func shouldTerminate() -> NSApplication.TerminateReply {
-        if QuitRule.asks(role: role, converting: worker.plays, updating: updater?.installing != nil, loggingOut: loggingOut,
+        if QuitRule.asks(role: role, converting: worker.plays, updating: worker.drainingForUpdate, loggingOut: loggingOut,
                          service: worker.runsAsService),
            !confirm(.quit(plays: worker.plays)) {
             return .terminateCancel

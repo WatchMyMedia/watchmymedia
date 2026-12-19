@@ -7,12 +7,14 @@ import XCTest
 final class SetupTests: XCTestCase {
     private func status(_ state: WorkerStatus.State, error: WorkerStatus.Fault? = nil, code: String? = nil,
                         expires: Date? = nil, server: String = "3.3.0", update: String? = nil,
-                        gpu: String? = "Apple M4") -> WorkerStatus {
+                        step: WorkerStatus.Update.Step? = nil, failure: WorkerStatus.Update.Failure? = nil,
+                        retry: Date? = nil, autoUpdate: Bool? = nil, gpu: String? = "Apple M4") -> WorkerStatus {
         WorkerStatus(rev: 1, state: state,
             server: WorkerStatus.Server(id: "srv", name: "Robin's server", address: "http://192.0.2.10:27587", version: server),
             code: code, expiresAt: expires, plays: 0, maxPlays: 0, measuredPlays: 7, paused: state == .paused,
             name: "Robin's Mac mini", encoder: "h264_videotoolbox", gpu: gpu, error: error,
-            update: update.map { WorkerStatus.Update(version: $0) })
+            update: update.map { WorkerStatus.Update(version: $0, state: step, error: failure, retryAt: retry) },
+            autoUpdate: autoUpdate)
     }
 
     private let joining = SetupContext(step: .joining, appVersion: "3.3.0")
@@ -60,24 +62,47 @@ final class SetupTests: XCTestCase {
         }
     }
 
-    /// A server ahead: Updating only while Sparkle installs its release; a
-    /// moment looking for it; and a fault when this Mac can't get it.
-    func testServerAheadUpdatesThisMacOnlyWhileSparkleInstalls() {
-        var context = joining
-        context.update = .installing("3.3.1")
-        XCTAssertEqual(context.page(for: status(.needsUpdate, server: "3.3.1", update: "3.3.1")), .updating(version: "3.3.1"))
-        context.update = .looking("3.4.0")
-        XCTAssertEqual(context.page(for: status(.asking, error: .version, server: "3.4.0", update: "3.4.0")), .asking)
-        for why in [UpdateHold.notOut, .failed, .turnedOff, .unavailable] {
-            context.update = .held("3.4.0", why)
-            XCTAssertEqual(context.page(for: status(.needsUpdate, server: "3.4.0", update: "3.4.0")),
-                           .fault(.cantUpdate(version: "3.4.0", why: why)))
+    /// The installer's steps, as it reports them in the status, each with
+    /// its page: Updating while it gets, waits for the plays and installs;
+    /// a fault, with when it tries again, when it failed or is off.
+    func testEachStepOfTheInstallerHasItsPage() {
+        let steps: [(WorkerStatus.Update.Step?, UpdateStep)] = [
+            (nil, .getting), (.downloading, .getting), (.waitingForPlays, .waitingForPlays),
+            (.installing, .installing), (.unknown, .getting),
+        ]
+        for (step, page) in steps {
+            XCTAssertEqual(joining.page(for: status(.needsUpdate, server: "3.3.1", update: "3.3.1", step: step)),
+                           .updating(version: "3.3.1", step: page), "\(String(describing: step))")
         }
-        XCTAssertEqual(joining.page(for: status(.needsUpdate, server: "3.4.0", update: "3.4.0")),
-                       .fault(.cantUpdate(version: "3.4.0", why: .unavailable)), "nobody installing it is no update")
-        // A server on the beta before this Mac's release is behind it.
-        XCTAssertEqual(joining.page(for: status(.needsUpdate, server: "3.3.0-beta.2")),
-                       .fault(.serverBehind(server: "3.3.0-beta.2", mac: "3.3.0")))
+        let at = Date(timeIntervalSince1970: 1_800_000_000)
+        for failure in WorkerStatus.Update.Failure.allCases {
+            XCTAssertEqual(joining.page(for: status(.needsUpdate, server: "3.3.1", update: "3.3.1", step: .failed, failure: failure, retry: at)),
+                           .fault(.cantUpdate(version: "3.3.1", why: UpdateHold(failure), retry: at)), failure.rawValue)
+        }
+        XCTAssertEqual(UpdateHold(.signature), .untrusted)
+        XCTAssertEqual(UpdateHold(.notSigned), .untrusted)
+        XCTAssertEqual(UpdateHold(nil), .failed)
+        // Off: the version is still named, and this Mac says it's behind.
+        for step in [nil, WorkerStatus.Update.Step.failed] {
+            XCTAssertEqual(joining.page(for: status(.needsUpdate, server: "3.3.1", update: "3.3.1", step: step, failure: .download, autoUpdate: false)),
+                           .fault(.cantUpdate(version: "3.3.1", why: .turnedOff, retry: nil)))
+        }
+        // In setup, a server whose refusal named its version.
+        XCTAssertEqual(joining.page(for: status(.asking, error: .version, server: "3.4.0", update: "3.4.0")),
+                       .updating(version: "3.4.0", step: .getting))
+        XCTAssertEqual(joining.page(for: status(.needsUpdate, server: "3.4.0")), .updating(version: "3.4.0", step: .getting),
+                       "the program names the version once the server proved it")
+    }
+
+    /// From the floor up, a server older than this Mac is followed down;
+    /// only one below the floor needs an update first.
+    func testAnOlderServerFromTheFloorUpIsFollowedDown() {
+        let newer = SetupContext(step: .joining, appVersion: "3.3.2")
+        XCTAssertEqual(newer.page(for: status(.needsUpdate, server: "3.3.0", update: "3.3.0")), .updating(version: "3.3.0", step: .getting))
+        XCTAssertEqual(newer.page(for: status(.needsUpdate, server: "3.3.0-beta.2", update: "3.3.0-beta.2")),
+                       .updating(version: "3.3.0-beta.2", step: .getting), "a pre-release of the floor reaches it")
+        XCTAssertEqual(newer.page(for: status(.needsUpdate, server: "3.2.9")), .fault(.serverBehind(server: "3.2.9", mac: "3.3.2")))
+        XCTAssertEqual(newer.page(for: status(.asking, error: .version, server: "3.2.9")), .fault(.serverBehind(server: "3.2.9", mac: "3.3.2")))
     }
 
     /// Only a removal the program explains as such says an admin did it.
@@ -196,7 +221,7 @@ final class SetupTests: XCTestCase {
             title: "Two machines answer as Robin's server",
             text: "Machines at 192.0.2.10 and 192.0.2.11 both announce Robin's server, so this Mac joins neither. One may be a copy of the server. Choose the one that's yours.",
             warning: true, fixes: [FaultCard.Labelled(label: "Choose Server…", fix: .chooseAnother)]))
-        let summary = WorkerSummary.of(finding, server: "Robin's server", running: true, update: nil, lastReached: nil, setUp: true)
+        let summary = WorkerSummary.of(finding, server: "Robin's server", running: true, lastReached: nil, setUp: true)
         XCTAssertEqual(summary, WorkerSummary(mark: .problem, title: "Two machines answer as Robin's server",
                                               detail: "Choose yours in Settings", action: nil))
 
@@ -209,27 +234,38 @@ final class SetupTests: XCTestCase {
     /// the menu or the top of Settings names a fault, it is that page's,
     /// by its title, for every state, fault and update there is.
     func testTheMenuAndSettingsWordAStatusAsSetupDoes() {
-        let progress: [UpdateProgress?] = [nil, .looking("3.3.1"), .held("3.3.1", .notOut), .held("3.3.1", .failed),
-                                           .held("3.3.1", .turnedOff), .held("3.3.1", .unavailable)]
+        // Every step the installer reports, each failure, and Update
+        // automatically off.
+        typealias Update = (step: WorkerStatus.Update.Step?, failure: WorkerStatus.Update.Failure?, auto: Bool?)
+        let updates: [Update] = [(nil, nil, nil), (.downloading, nil, nil), (.waitingForPlays, nil, nil), (.installing, nil, nil)]
+            + WorkerStatus.Update.Failure.allCases.map { (.failed, $0, nil) } + [(nil, nil, false)]
+        let updating: [UpdateStep: String] = [.getting: "Getting 3.3.1", .waitingForPlays: "Waiting for its plays to move",
+                                              .installing: "Installing 3.3.1"]
         var named = Set<String>()
         for state in WorkerStatus.State.allCases {
             for error in [nil] + WorkerStatus.Fault.allCases {
-                for update in progress {
+                for update in updates {
                     for twins in [false, true] {
-                        var status = self.status(state, error: error, update: "3.3.1")
+                        var status = self.status(state, error: error, server: "3.3.1", update: "3.3.1", step: update.step,
+                                                 failure: update.failure, autoUpdate: update.auto)
                         if twins {
                             var copy = status.server!
                             copy.address = "http://192.0.2.11:27587"
                             status.servers = [status.server!, copy]
                         }
-                        let page = SetupContext(step: .joining, appVersion: "3.3.0", update: update).page(for: status)
-                        let summary = WorkerSummary.of(status, server: "Robin's server", running: true, update: update,
+                        let page = SetupContext(step: .joining, appVersion: "3.3.0").page(for: status)
+                        let summary = WorkerSummary.of(status, server: "Robin's server", running: true,
                                                        lastReached: nil, setUp: true, app: "3.3.0")
                         let fault: SetupFault? = if case .fault(let fault) = page { fault } else { nil }
-                        let what = "\(state) \(String(describing: error)) \(String(describing: update)) twins \(twins)"
+                        let what = "\(state) \(String(describing: error)) \(update) twins \(twins)"
                         if let fault, let line = fault.inMenu {
                             XCTAssertEqual(summary.title, FaultCard.words(fault, server: "Robin's server", code: nil).title, what)
                             XCTAssertEqual(summary.detail, line.detail, what)
+                            named.insert(summary.title)
+                        }
+                        if case .updating(_, let step) = page {
+                            XCTAssertEqual(summary.title, updating[step], what)
+                            XCTAssertEqual(summary.mark, .busy, what)
                             named.insert(summary.title)
                         }
                         XCTAssertEqual(SetupFault.afterJoining(status), fault.flatMap { $0.outlastsSetup ? $0 : nil }, what)
@@ -240,6 +276,8 @@ final class SetupTests: XCTestCase {
         XCTAssertTrue(named.contains("Robin's server is reached through a proxy"))
         XCTAssertTrue(named.contains("Two machines answer as Robin's server"))
         XCTAssertTrue(named.contains("Robin's server no longer lets this Mac in"))
+        XCTAssertTrue(named.contains("Robin's server is on 3.3.1"))
+        XCTAssertTrue(named.isSuperset(of: updating.values))
     }
 
     /// Each page's heading, said in one place; the pages the program's
@@ -253,7 +291,7 @@ final class SetupTests: XCTestCase {
             (.approve(code: "4F7K"), "Approve this Mac", "Approve this Mac. Code 4 F 7 K"),
             (.testing, "Setting up this Mac", "Setting up this Mac"),
             (.ready, "This Mac now helps Robin's server", "This Mac now helps Robin's server"),
-            (.updating(version: "3.3.1"), "Updating this Mac", "Updating this Mac"),
+            (.updating(version: "3.3.1", step: .getting), "Updating this Mac", "Updating this Mac"),
             (.fault(.removed), "Robin's server removed this Mac", "Robin's server removed this Mac"),
         ]
         for (page, title, announced) in expected {
@@ -278,8 +316,9 @@ final class SetupTests: XCTestCase {
                                     .serverBehind(server: "3.2.3", mac: "3.3.0"), .busy(retry: nil),
                                     .noGPU(plays: 2, canContinue: true), .noGPU(plays: 0, canContinue: false), .removed,
                                     .serverChanged(host: nil), .duplicate(from: nil), .proxied(example: nil),
-                                    .cantUpdate(version: "3.4.0", why: .notOut), .cantUpdate(version: "3.4.0", why: .failed),
-                                    .cantUpdate(version: "3.4.0", why: .turnedOff), .cantUpdate(version: "3.4.0", why: .unavailable),
+                                    .cantUpdate(version: "3.4.0", why: .turnedOff, retry: nil),
+                                    .cantUpdate(version: "3.4.0", why: .notWritable, retry: nil),
+                                    .cantUpdate(version: "3.4.0", why: .noInstaller, retry: nil),
                                     .refused, .twoServers(addresses: ["192.0.2.10", "192.0.2.11"])]
         for fault in faults {
             let words = FaultCard.words(fault, server: "Robin's server", code: "4F7K")
@@ -289,6 +328,40 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(FaultCard.words(.expired, server: "Robin's server", code: "4F7K").text,
             "Code 4F7K ran out after 10 minutes. Ask again for a new one, and approve it on Robin's server.")
         XCTAssertEqual(FaultCard.words(.localNetwork, server: "Robin's server", code: nil).fixes.first?.fix, .openPrivacy)
+    }
+
+    /// The installer's steps and failures, word for word: those it tries
+    /// again by itself say when, with no button; the others say what to do.
+    func testTheInstallersWords() throws {
+        let now = try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 18, hour: 21, minute: 5)))
+        let at = try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 18, hour: 22, minute: 5)))
+        let clock = at.formatted(date: .omitted, time: .shortened)
+        func words(_ why: UpdateHold, retry: Date? = at) -> FaultCard.Words {
+            FaultCard.words(.cantUpdate(version: "3.3.1", why: why, retry: retry), server: "Robin's server", code: nil, now: now)
+        }
+        XCTAssertEqual(words(.notOut).text, "3.3.1 isn't out for Mac yet. This Mac looks for it again by itself at \(clock), installs it, and joins.")
+        XCTAssertEqual(words(.download).text, "This Mac couldn't download 3.3.1. It tries again by itself at \(clock), or install 3.3.1 on this Mac yourself, and it joins.")
+        XCTAssertEqual(words(.untrusted).text, "The copy of 3.3.1 this Mac downloaded wasn't signed by WatchMyMedia, so it wasn't installed. It tries again by itself at \(clock).")
+        XCTAssertEqual(words(.plays).text, "The plays converting here didn't move to another machine within 30 minutes, so this Mac kept converting them. It tries again by itself at \(clock).")
+        XCTAssertEqual(words(.system).text, "macOS didn't let this Mac install 3.3.1. It tries again by itself at \(clock), or install 3.3.1 on this Mac yourself, and it joins.")
+        XCTAssertEqual(words(.failed, retry: nil).text, "This Mac couldn't install 3.3.1. It tries again by itself, or install 3.3.1 on this Mac yourself, and it joins.")
+        for why in [UpdateHold.notOut, .download, .untrusted, .plays, .system, .failed] {
+            XCTAssertEqual(words(why).title, "Robin's server is on 3.3.1")
+            XCTAssertEqual(words(why).fixes, [], "it tries again by itself: \(why)")
+        }
+        // Installed by hand: never a password, only the way to get it.
+        XCTAssertEqual(words(.notWritable), FaultCard.Words(title: "Robin's server is on 3.3.1",
+            text: "Install the new version by hand. This account can't replace WatchMyMedia: another account installed it, or it's on another disk. Once this Mac has 3.3.1, it joins by itself.",
+            warning: true, fixes: [FaultCard.Labelled(label: "Open Robin's server", fix: .openServer)]))
+        XCTAssertEqual(words(.noInstaller).fixes, [FaultCard.Labelled(label: "Open Robin's server", fix: .openServer)])
+        XCTAssertEqual(words(.turnedOff, retry: nil).fixes, [FaultCard.Labelled(label: "Turn On Update Automatically", fix: .turnOnUpdates)])
+
+        XCTAssertEqual(SetupWindow.updating("3.3.1", step: .getting, server: "Robin's server"),
+                       "Robin's server runs 3.3.1. This Mac installs it, opens again and asks to join by itself.")
+        XCTAssertEqual(SetupWindow.updating("3.3.1", step: .waitingForPlays, server: "Robin's server"),
+                       "Robin's server runs 3.3.1. This Mac installs it once the plays it's converting have moved to another machine.")
+        XCTAssertEqual(SetupWindow.updating("3.3.1", step: .installing, server: "Robin's server"),
+                       "Installing 3.3.1. WatchMyMedia opens again by itself in a moment.")
     }
 
     /// The refusals' and faults' words and buttons, word for word.
@@ -374,34 +447,20 @@ final class VersionTests: XCTestCase {
         XCTAssertEqual(Versions.compare("v3.3.0-beta.1+mac", "3.3.0-beta.1"), 0)
         XCTAssertTrue(Versions.same("v3.3.0-beta.1", "3.3.0-beta.1"))
         XCTAssertFalse(Versions.same("3.3.0-beta.1", "3.3.0"))
-        XCTAssertTrue(Versions.isPreRelease("3.3.0-beta.1"))
-        XCTAssertFalse(Versions.isPreRelease("3.3.0"))
     }
 
-    /// A server on a beta has a worker look among the betas for that very
-    /// beta, never the release it leads to.
-    func testAWorkerFollowsItsServersBeta() {
-        XCTAssertEqual(UpdatePolicy.channels(serverVersion: "3.3.0-beta.1"), ["beta"])
-        XCTAssertEqual(UpdatePolicy.channels(serverVersion: "3.3.0"), [])
-        XCTAssertEqual(UpdatePolicy.channels(serverVersion: nil), [])
-        let offered = ["3.3.0", "3.3.0-beta.2", "3.3.0-beta.1"]
-        XCTAssertEqual(UpdatePolicy.release(among: offered, serverVersion: "3.3.0-beta.2", automatic: true, app: "3.2.3"), 1)
-        XCTAssertEqual(UpdatePolicy.release(among: offered, serverVersion: "3.3.0", automatic: true, app: "3.3.0-beta.2"), 0)
-        XCTAssertNil(UpdatePolicy.release(among: offered, serverVersion: "3.3.0-beta.3", automatic: true, app: "3.2.3"))
-        XCTAssertFalse(UpdatePolicy.workerInstalls("3.3.0", serverVersion: "3.3.0-beta.2", automatic: true))
-    }
-
-    func testOnlyAServerBehindCantBePicked() {
-        XCTAssertTrue(Versions.serverIsBehind("3.2.3", app: "3.3.0"))
-        XCTAssertFalse(Versions.serverIsBehind("3.3.0", app: "3.3.0"))
-        XCTAssertFalse(Versions.serverIsBehind("3.3.1", app: "3.3.0"))
-        // A development build can't compare itself, but the floor holds.
-        XCTAssertTrue(Versions.serverIsBehind("3.2.3", app: "dev"))
-        XCTAssertFalse(Versions.serverIsBehind("3.3.0", app: "dev"))
+    /// Only a server below the floor can't be picked: from the floor up,
+    /// older or newer than this Mac, the Mac moves to its version.
+    func testOnlyAServerBelowTheFloorCantBePicked() {
+        XCTAssertTrue(Versions.serverIsBehind("3.2.3"))
+        XCTAssertTrue(Versions.serverIsBehind("3.2.9-rc.1"))
+        XCTAssertFalse(Versions.serverIsBehind("3.3.0"))
+        XCTAssertFalse(Versions.serverIsBehind("3.3.1"))
+        XCTAssertFalse(Versions.serverIsBehind("dev"), "a development server isn't judged")
         XCTAssertTrue(Versions.installable("3.3.0"))
         XCTAssertTrue(Versions.installable("3.4.0-beta.1"))
         XCTAssertTrue(Versions.installable("3.3.0-beta.1"), "a pre-release of the floor's own version, as the server's floor package counts it")
-        XCTAssertFalse(Versions.serverIsBehind("3.3.0-rc.1", app: "dev"))
+        XCTAssertFalse(Versions.serverIsBehind("3.3.0-rc.1"))
         XCTAssertFalse(Versions.installable("3.2.9"))
         XCTAssertFalse(Versions.installable("3.2.9-rc.1"))
         XCTAssertFalse(Versions.installable("dev"))
@@ -421,66 +480,22 @@ final class VersionTests: XCTestCase {
         XCTAssertEqual(floor.trimmingCharacters(in: .whitespacesAndNewlines), Versions.floor)
     }
 
-    /// A server keeps Sparkle's own question and its person's answer; only
-    /// a worker checks and installs by itself, and the server's choices,
-    /// unset ones included, come back when it is a server again.
-    func testUpdateChoicesChangeOnlyForAWorker() throws {
-        let suite = "media.watchmy.tests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let choices = UpdateChoices(defaults: defaults)
-        choices.server()
-        XCTAssertNil(defaults.object(forKey: UpdateChoices.checks), "never chosen: Sparkle asks")
-        choices.worker(automatic: true)
-        XCTAssertEqual(defaults.object(forKey: UpdateChoices.checks) as? Bool, true)
-        XCTAssertEqual(defaults.object(forKey: UpdateChoices.installs) as? Bool, true)
-        choices.worker(automatic: false)
-        XCTAssertEqual(defaults.object(forKey: UpdateChoices.installs) as? Bool, false)
-        choices.server()
-        XCTAssertNil(defaults.object(forKey: UpdateChoices.checks))
-        XCTAssertNil(defaults.object(forKey: UpdateChoices.installs))
-
-        defaults.set(true, forKey: UpdateChoices.checks)
-        defaults.set(false, forKey: UpdateChoices.installs)
-        choices.worker(automatic: true)
-        choices.server()
-        XCTAssertEqual(defaults.object(forKey: UpdateChoices.checks) as? Bool, true)
-        XCTAssertEqual(defaults.object(forKey: UpdateChoices.installs) as? Bool, false, "it still asks before installing")
-    }
-
-    /// What the bundle says about updates and its helpers: no background
-    /// checks or installs for every install, updates verified before
-    /// they're unpacked, and each helper signed with a fixed identifier.
+    /// What the bundle says about updates and its helpers: Sparkle's own
+    /// question about background checks and installs, as on main, updates
+    /// verified before they're unpacked, and each helper signed with a
+    /// fixed identifier.
     func testTheBundlesUpdateAndSigningSettings() throws {
         let macos = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let info = try XCTUnwrap(try PropertyListSerialization.propertyList(
             from: Data(contentsOf: macos.appendingPathComponent("Info.plist")), format: nil) as? [String: Any])
         XCTAssertEqual(info["SUVerifyUpdateBeforeExtraction"] as? Bool, true)
-        XCTAssertNil(info[UpdateChoices.checks])
-        XCTAssertNil(info[UpdateChoices.installs])
+        let choices = ["SUEnableAutomaticChecks", "SUAutomaticallyUpdate"]
         let script = try String(contentsOf: macos.appendingPathComponent("build-app.sh"), encoding: .utf8)
-        XCTAssertFalse(script.contains(UpdateChoices.checks))
-        XCTAssertFalse(script.contains(UpdateChoices.installs))
+        for choice in choices {
+            XCTAssertNil(info[choice])
+            XCTAssertFalse(script.contains(choice))
+        }
         XCTAssertTrue(script.contains(#"sign --identifier "media.watchmy.WatchMyMedia.$tool" "$app/Contents/Helpers/$tool""#))
-    }
-
-    func testAWorkerInstallsOnlyItsServersRelease() {
-        XCTAssertTrue(UpdatePolicy.workerInstalls("3.3.1", serverVersion: "v3.3.1", automatic: true))
-        XCTAssertFalse(UpdatePolicy.workerInstalls("3.3.2", serverVersion: "3.3.1", automatic: true))
-        XCTAssertFalse(UpdatePolicy.workerInstalls("3.3.1", serverVersion: "3.3.1", automatic: false))
-        XCTAssertFalse(UpdatePolicy.workerInstalls("3.3.1", serverVersion: nil, automatic: true))
-    }
-
-    /// From an appcast newest first: the server's release, not the newest.
-    func testAWorkerPicksItsServersReleaseFromTheAppcast() {
-        let offered = ["3.4.0", "3.3.2", "3.3.1", "3.3.0"]
-        XCTAssertEqual(UpdatePolicy.release(among: offered, serverVersion: "3.3.1", automatic: true, app: "3.3.0"), 2)
-        XCTAssertNil(UpdatePolicy.release(among: offered, serverVersion: "3.3.1", automatic: false, app: "3.3.0"))
-        XCTAssertNil(UpdatePolicy.release(among: offered, serverVersion: "3.5.0", automatic: true, app: "3.3.0"))
-        // Never back to an older release, nor the one it runs.
-        XCTAssertNil(UpdatePolicy.release(among: offered, serverVersion: "3.3.0", automatic: true, app: "3.3.0"))
-        XCTAssertNil(UpdatePolicy.release(among: offered, serverVersion: "3.3.0", automatic: true, app: "3.3.1"))
-        XCTAssertNil(UpdatePolicy.release(among: offered, serverVersion: nil, automatic: true, app: "3.3.0"))
     }
 
     /// Converting keeps it awake on battery too; idle, only on power with
@@ -542,16 +557,17 @@ final class VersionTests: XCTestCase {
 
 /// What the menu says in each state.
 final class WorkerSummaryTests: XCTestCase {
-    private func summary(_ state: WorkerStatus.State, plays: Int = 0, progress: UpdateProgress? = nil, update: String? = nil,
+    private func summary(_ state: WorkerStatus.State, plays: Int = 0, update: String? = nil, step: WorkerStatus.Update.Step? = nil,
+                         failure: WorkerStatus.Update.Failure? = nil, autoUpdate: Bool? = nil,
                          error: WorkerStatus.Fault? = nil, inSettings: Bool = false) -> WorkerSummary {
         let status = WorkerStatus(rev: 1, state: state,
-            server: WorkerStatus.Server(id: "srv", name: "Robin's server", address: "http://192.0.2.10:27587", version: "3.3.0"),
+            server: WorkerStatus.Server(id: "srv", name: "Robin's server", address: "http://192.0.2.10:27587", version: update ?? "3.3.0"),
             code: "4F7K", expiresAt: nil, plays: plays, maxPlays: 0, measuredPlays: 7, paused: state == .paused,
             name: "Robin's Mac mini", encoder: "h264_videotoolbox", gpu: nil, error: error,
-            update: update.map { WorkerStatus.Update(version: $0) })
+            update: update.map { WorkerStatus.Update(version: $0, state: step, error: failure) }, autoUpdate: autoUpdate)
         return inSettings
-            ? WorkerSummary.inSettings(status, server: "Robin's server", running: true, update: progress, lastReached: nil, setUp: true, app: "3.3.0")
-            : WorkerSummary.of(status, server: "Robin's server", running: true, update: progress, lastReached: nil, setUp: true, app: "3.3.0")
+            ? WorkerSummary.inSettings(status, server: "Robin's server", running: true, lastReached: nil, setUp: true, app: "3.3.0")
+            : WorkerSummary.of(status, server: "Robin's server", running: true, lastReached: nil, setUp: true, app: "3.3.0")
     }
 
     func testMenuErrors() {
@@ -568,8 +584,6 @@ final class WorkerSummaryTests: XCTestCase {
             detail: "For Robin's server · up to 7 at once", action: .pause))
         XCTAssertEqual(summary(.paused), WorkerSummary(mark: .idle, title: "Paused",
             detail: "Robin's server sends it no new plays", action: .resume))
-        XCTAssertEqual(summary(.joined, progress: .installing("3.3.1")), WorkerSummary(mark: .busy, title: "Updating to 3.3.1",
-            detail: "Back in about a minute", action: .pauseUnavailable))
         XCTAssertEqual(summary(.unreachable).title, "Can't reach Robin's server")
         XCTAssertEqual(summary(.unreachable).action, .tryNow)
         XCTAssertEqual(summary(.removed).title, "Robin's server removed this Mac")
@@ -577,21 +591,36 @@ final class WorkerSummaryTests: XCTestCase {
         XCTAssertFalse(summary(.turnedAway).detail.contains("Settings"), "Settings has no Ask Again")
     }
 
-    /// Updating only while Sparkle installs it.
+    /// The installer's steps, as it reports them, and why it holds back:
+    /// each said apart, in the menu as setup says it. While it waits for
+    /// the plays and installs, Pause is shown but not now.
     func testMenuUpdates() {
-        XCTAssertEqual(summary(.needsUpdate, progress: .looking("3.3.1"), update: "3.3.1").title, "Getting 3.3.1")
-        XCTAssertEqual(summary(.needsUpdate, progress: .held("3.3.1", .unavailable), update: "3.3.1"),
-            WorkerSummary(mark: .problem, title: "Robin's server is on 3.3.1", detail: "This Mac can't get 3.3.1 by itself", action: nil))
-        // Not out yet, failed and turned off, each said apart.
-        XCTAssertEqual(summary(.needsUpdate, progress: .held("3.3.1", .notOut), update: "3.3.1").detail,
-                       "3.3.1 isn't out for Mac yet · looking again")
-        XCTAssertEqual(summary(.needsUpdate, progress: .held("3.3.1", .failed), update: "3.3.1").detail, "Couldn't get 3.3.1 · trying again")
-        XCTAssertEqual(summary(.needsUpdate, progress: .held("3.3.1", .turnedOff), update: "3.3.1").detail, "Update automatically is off")
-        let words = [UpdateHold.notOut, .failed, .turnedOff, .unavailable].map {
-            FaultCard.words(.cantUpdate(version: "3.3.1", why: $0), server: "Robin's server", code: nil).text
+        XCTAssertEqual(summary(.needsUpdate, update: "3.3.1"),
+            WorkerSummary(mark: .busy, title: "Getting 3.3.1", detail: "Robin's server runs 3.3.1", action: nil))
+        XCTAssertEqual(summary(.needsUpdate, plays: 2, update: "3.3.1", step: .waitingForPlays),
+            WorkerSummary(mark: .busy, title: "Waiting for its plays to move", detail: "Then it installs 3.3.1", action: .pauseUnavailable))
+        XCTAssertEqual(summary(.needsUpdate, update: "3.3.1", step: .installing),
+            WorkerSummary(mark: .busy, title: "Installing 3.3.1", detail: "Opens again by itself", action: .pauseUnavailable))
+        XCTAssertEqual(summary(.needsUpdate, update: "3.3.0"), summary(.needsUpdate, update: "3.3.0", step: .downloading))
+        let held: [(WorkerStatus.Update.Failure?, Bool?, String)] = [
+            (.notOut, nil, "3.3.1 isn't out for Mac yet · looking again"),
+            (.download, nil, "Couldn't download 3.3.1 · trying again"),
+            (.signature, nil, "The download didn't check out · trying again"),
+            (.notSigned, nil, "The download didn't check out · trying again"),
+            (.notWritable, nil, "Install 3.3.1 by hand"),
+            (.plays, nil, "Its plays didn't move in time · trying again"),
+            (.system, nil, "macOS didn't let it install · trying again"),
+            (.noInstaller, nil, "This Mac can't get 3.3.1 by itself"),
+            (.failed, nil, "Couldn't install 3.3.1 · trying again"),
+            (.download, false, "Update automatically is off"),
+        ]
+        for (failure, auto, detail) in held {
+            let line = summary(.needsUpdate, update: "3.3.1", step: .failed, failure: failure, autoUpdate: auto)
+            XCTAssertEqual(line.title, "Robin's server is on 3.3.1")
+            XCTAssertEqual(line.detail, detail, "\(String(describing: failure)) \(String(describing: auto))")
         }
-        XCTAssertEqual(Set(words).count, 4, "each reason in words of its own")
-        XCTAssertEqual(summary(.needsUpdate, update: "3.3.1").mark, .problem)
+        XCTAssertEqual(summary(.needsUpdate, update: "3.3.1", step: .failed, failure: .notOut).mark, .busy)
+        XCTAssertEqual(summary(.needsUpdate, update: "3.3.1", step: .failed, failure: .download).mark, .problem)
     }
 
     /// The top of Settings, word for word.
