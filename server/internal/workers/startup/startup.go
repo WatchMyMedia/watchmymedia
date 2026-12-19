@@ -68,7 +68,9 @@ type Request struct {
 	How How
 	GPU GPU
 	// Server is the address workers reach the server at (CheckServer),
-	// and Key the workers key they join with.
+	// and Key the workers key they join with. Kubernetes and Compose,
+	// whose replicas share the file, need one; without, a docker run or
+	// Linux package worker asks to join and shows a code for an admin.
 	Server, Key string
 	// Version is the server's: a worker runs the image of the same
 	// version, since one of another version takes no plays.
@@ -163,7 +165,7 @@ func Write(r Request) (File, error) {
 			v.Paths = pairs(r.Paths)
 		}
 		v.CommandLines = []string{
-			"sudo install -m 0640 -o root -g watchmymedia " + f.Name + " /etc/watchmymedia/worker.env",
+			"sudo install -m 0640 -o root -g watchmymedia-worker " + f.Name + " /etc/watchmymedia/worker.env",
 			"sudo systemctl enable --now watchmymedia-worker",
 		}
 		f.Command = strings.Join(v.CommandLines, "\n")
@@ -241,6 +243,8 @@ func (v *view) dockerRun(env string) []string {
 	lines := []string{
 		"docker run -d --name watchmymedia-worker --restart unless-stopped --stop-timeout 60",
 		"--env-file " + env + ` -e WATCHMYMEDIA_WORKER_NAME="$(hostname)"`,
+		// Its folder lasts: the key it was approved with, and its tests.
+		"-v watchmymedia-worker:/data",
 	}
 	switch {
 	case v.GPU == NVIDIA:
@@ -311,8 +315,10 @@ func (r Request) check() error {
 		return refuse("its GPU is one of %s", list(GPUs))
 	case r.How == KubernetesDRI && r.GPU != Intel && r.GPU != AMD:
 		return refuse("mounting /dev/dri is for an Intel or AMD GPU: an NVIDIA GPU is given through NVIDIA's device plugin, and a worker with no GPU needs neither")
-	case r.Key == "" || strings.ContainsFunc(r.Key, unsafeRune) || strings.ContainsAny(r.Key, " \"'\\$`#"):
-		return refuse("the key is missing or has characters a start-up file can't hold")
+	case r.Key == "" && r.How != Docker && r.How != Linux:
+		return refuse("the file starts workers that share it, which join with a key")
+	case strings.ContainsFunc(r.Key, unsafeRune) || strings.ContainsAny(r.Key, " \"'\\$`#"):
+		return refuse("the key has characters a start-up file can't hold")
 	case r.Version == "" || strings.ContainsFunc(r.Version, func(c rune) bool { return !versionRune(c) }):
 		return refuse("the server's version %q is not an image's tag", r.Version)
 	case r.RenderGroup < 0:

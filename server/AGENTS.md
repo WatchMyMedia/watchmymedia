@@ -49,7 +49,7 @@ Under `internal/`:
 | `upload` | Production remote media upload accounting, start reservations, bounded response pacing and download priority. The API middleware covers old/anonymous media routes too; `streamtest` remains fixture-only. |
 | `stallreset` | Resets the connection of a response whose bytes stop reaching the client, read from the kernel's counters (`TCP_INFO` and `SIOCOUTQ` on Linux, `TCP_CONNECTION_INFO` on macOS; nothing on Windows). `internal/api`'s `resetStalledMedia` uses it for file playback's and Live TV's playlists and segments |
 | `ffexec` | Runs every ffmpeg and ffprobe: its own process group, killed with the server, the end of stderr kept |
-| `workers` | Other machines on the local network converting this server's plays. The keys they join with (`Keyring`): the configuration's (`WATCHMYMEDIA_WORKERS_KEY`, which `watchmymedia worker-key` makes) and those an admin makes, kept as SHA-256 hashes in `worker_keys` and in memory, so no request reads them. The server's side (`Server`), which does nothing until a worker joins: the routes under `/api/worker/`, answered in front of the API's router (`Front`) while there is a key and only from the local network, the workers that joined, and a `playback.Placer` with a `playback.Machine` for each worker. The worker's side (`Client`, run by `watchmymedia worker`): it joins, builds each run's arguments itself (`playback.UnmarshalJob`, `Job.Args` with its own capabilities and paths), reads the library file itself where it has it (`direct.go`) or through a loopback `source` that holds the run's token, draws a text track burned in from the file from a copy of the track alone (`Subtitles.BurnIn`), and sends what ffmpeg makes back with `playback.RunSender`. `internal/workers/startup` writes what starts a worker (a Kubernetes DaemonSet through the vendor's device plugin or mounting `/dev/dri`, `docker run`'s env file and command, Compose, the Linux package's `worker.env`) from templates embedded once: the admin API writes it with a new key filled in, and `make worker-examples` writes the examples in `deploy/workers` (`TestExamplesAreCurrent`). `startup.CheckServer` refuses an address for the server that isn't on the local network |
+| `workers` | Other machines on the local network converting this server's plays. The keys they join with (`Keyring`): the configuration's (`WATCHMYMEDIA_WORKERS_KEY`, which `watchmymedia worker-key` makes) and those an admin makes, kept as SHA-256 hashes in `worker_keys` and in memory, so no request reads them. The server's side (`Server`), which does nothing until a worker joins: the routes under `/api/worker/`, answered in front of the API's router (`Front`) while there is a key and only from the local network, the workers that joined, and a `playback.Placer` with a `playback.Machine` for each worker. The worker's side (`Client`, run by `watchmymedia worker`): it joins, builds each run's arguments itself (`playback.UnmarshalJob`, `Job.Args` with its own capabilities and paths), reads the library file itself where it has it (`direct.go`) or through a loopback `source` that holds the run's token, draws a text track burned in from the file from a copy of the track alone (`Subtitles.BurnIn`), and sends what ffmpeg makes back with `playback.RunSender`. `internal/workers/startup` writes what starts a worker (a Kubernetes DaemonSet through the vendor's device plugin or mounting `/dev/dri`, `docker run`'s env file and command, Compose, the Linux package's `worker.env`) from templates embedded once: the admin API writes it with a new key filled in, and `make worker-examples` writes the examples in `deploy/workers` (`TestExamplesAreCurrent`), keyless for `docker run` and the Linux package, whose machine asks to join. `internal/workers/claim` is a Mac worker's launch daemon, which runs it before anyone logs in as the account that claimed the machine (`WATCHMYMEDIA_WORKER_RUN_AS=owner`; `claim.sock`, whose peer's uid it reads, and `owner` in the daemon's folder under `/Library/Application Support`). `startup.CheckServer` refuses an address for the server that isn't on the local network |
 | `activity` | Plays now, history and statistics, with hand-written SQL tuned by `make bench` |
 | `auth`, `challenge`, `turnstile`, `recaptcha`, `netguard` | Accounts, device sessions and pairing; sign-in protection, the bot check before a password is tried: `challenge` holds the `Provider` interface, the shared errors, the siteverify client both providers embed (`Verifier`: what is sent, how a reply decides a token, no redirects), and `Gate`, the one place that knows which check is on (at most one: saving one's keys clears the other's in one write), with Google's monthly count (`Meter`); `turnstile` (Cloudflare) and `recaptcha` (Google's v2 checkbox, whose "Over free quota" reply is refused though it says the token passed) configure it with their endpoint, words and codes; the real client address behind trusted proxies (`netguard.ClientIP`), and where admin and setup work; and whether an address the server connects out to is on the internet (`netguard.Public`, `DialPublic`), which artwork links and Web Push use |
 | `passkey`, `internal/passkey/passkeytest` | Passkeys: the only package that imports go-webauthn (the site a ceremony belongs to, read from the browser's Origin; the options; the checks on a reply), and a software authenticator for tests. The ceremonies, the "has passkeys" answer per site and the passkey routes are in `auth` (`passkeys.go`) and `api` (`passkeys.go`) |
@@ -654,17 +654,35 @@ and with `WATCHMYMEDIA_EXIT_ON_STDIN_EOF=1` closing its standard input
 drains it as the first does.
 
 A machine with no key asks to join (`internal/workers/requests.go` on the
-server, `joining.go` on the worker; there is one implementation of asking,
-in the worker program, which every install runs). It finds the server
-(`WATCHMYMEDIA_WORKER_SERVER`, the one in `server.json` in its folder, by
+server, `joining.go` and `identity.go` on the worker; there is one
+implementation of asking, in the worker program, which every install
+runs). It finds the server (`WATCHMYMEDIA_WORKER_SERVER`, given as
+`<id>,<address>` or an address, the one in `server.json` in its folder, by
 address then by ID through `discovery.Watch`, or the only one announced;
-the Mac and Windows apps choose for theirs), asks with `POST
-/api/worker/ask`, logs its four-character code in one line, and holds `GET
-/api/worker/ask/{id}`. Requests live in memory for ten minutes, five at
-most, from the local network only. Approving makes a key bound to the
-machine's worker by name (`worker_keys.machine`), which the worker writes
-to its key file (mode 0600) and joins with; removing the worker revokes it,
-and a join with it then gets 410, which the worker shows as removed. The
+it follows none of two that announce one ID; the Mac and Windows apps
+choose for theirs), makes a key pair of its own (`wmo_` and the Ed25519
+seed, in its key file) and a machine ID (`machine-id`), asks with `POST
+/api/worker/ask` and the public half, logs its four-character code in one
+line, and holds `GET /api/worker/ask/{id}`; `DELETE` withdraws it.
+Requests live in memory for ten minutes, five at most, from the local
+network only. Approving records the public half against the machine's
+worker by name (`worker_keys.machine`, `public_key`, `machine_id`); the
+secret never leaves the machine. Every join starts with `POST
+/api/worker/hello` (`hello.go`, routed with or without a key): the server
+signs a transcript with its own key (`workers.server_key` in settings,
+which backups keep), which the worker pins in `server.json` and checks on
+every join after, and the worker signs it back with its key, or proves a
+shared key with an HMAC (`proof.go`). A hello is used once, from the
+address that asked, within 30 s. The plain key is taken only from a
+worker of another version, which is then listed to update and takes no
+plays. Removing the worker revokes its key, and a join with it then gets
+410, which the worker shows as removed; one key polled from two addresses
+is refused as `duplicate` and the server names where the other copy is.
+`/api/worker/` refuses any request with an `Origin` (a page's), one a
+proxy on this machine forwarded (`proxied`) and one from beyond the local
+network (`not_local`). A worker leaves its server with `watchmymedia
+worker leave`, which tells the server with its token, or with a hello's
+proof when it has none. The
 admin's routes are `getWorkerRequests`, `getWorkerRequestByCode`,
 `approveWorkerRequest` (password away from home) and
 `turnAwayWorkerRequest`; a change to the requests or the list publishes
@@ -674,7 +692,13 @@ and every orders reply carries them; the server's value wins when both
 change before the machine hears (`worker.told`). The worker program
 answers its app on a loopback control address it writes to `control.json`
 with a token (`ServeControl`): the status, held until its `rev` changes,
-and settings, ask-again, server, leave and retest.
+and settings, ask-again (`newMachine` makes a new key and machine ID),
+server, leave and retest. On Windows `control.json` holds a token
+everyone signed in may read, which only reads the status, changes settings
+and retests, and `control-admin.json` the full one, for administrators and
+the account (`secureFile`). Keeping the machine awake while it converts is
+the app's, or a Mac daemon's worker's (`caffeinate`, and `keepAwake` while
+idle on power).
 `internal/workers/testdata/control-status.json` fills every field of the
 status, and the Mac and Windows apps' tests decode it too: change it with
 the type.
