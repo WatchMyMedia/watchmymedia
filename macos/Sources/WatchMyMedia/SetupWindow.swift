@@ -590,7 +590,7 @@ struct FaultCard: View {
         case .serverBehind(let theirs, let mine):
             return Words(title: "\(server) needs an update first",
                 text: "It's on \(theirs) and this Mac on \(mine). Update \(server), and this Mac joins by itself.",
-                mark: .warning, fixes: [Labelled(label: "Open \(server)", fix: .openServer)])
+                mark: .warning, fixes: [Labelled(label: "Open \(TitleCase.of(server))", fix: .openServer)])
         case .busy(let retry):
             let when = retry.map { RelativeDateTimeFormatter.full.localizedString(for: max($0, now), relativeTo: now) } ?? "in a moment"
             return Words(title: "Five machines are already waiting at \(server)",
@@ -626,7 +626,7 @@ struct FaultCard: View {
             let title = "\(server) is on \(version)"
             // The installer waits longer after each failure, and says when.
             let when = retry.map { " at \(Self.time($0, now: now))" } ?? ""
-            let byHand = Labelled(label: "Open \(server)", fix: .openServer)
+            let byHand = Labelled(label: "Open \(TitleCase.of(server))", fix: .openServer)
             switch why {
             case .turnedOff:
                 return Words(title: title,

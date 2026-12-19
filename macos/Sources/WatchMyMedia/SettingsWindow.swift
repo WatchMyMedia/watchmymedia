@@ -173,7 +173,7 @@ private struct WorkerSettings: View {
                 Spacer()
                 Button("Use as a Server…") { model.useAsServer() }
                 if worker.chosen != nil {
-                    Button("Leave \(worker.serverName)…", role: .destructive) { model.leaveServer() }
+                    Button("Leave \(TitleCase.of(worker.serverName))…", role: .destructive) { model.leaveServer() }
                 }
             }
         }

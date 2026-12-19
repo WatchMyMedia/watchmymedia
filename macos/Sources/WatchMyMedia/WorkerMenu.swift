@@ -146,7 +146,7 @@ struct WorkerMenu: View {
         case nil:
             EmptyView()
         }
-        Button("Open \(worker.serverName)…") { open(worker.status?.serverURL ?? worker.chosen?.address.flatMap(WorkerStatus.url(for:))) }
+        Button("Open \(TitleCase.of(worker.serverName))…") { open(worker.status?.serverURL ?? worker.chosen?.address.flatMap(WorkerStatus.url(for:))) }
             .disabled(worker.status?.serverURL == nil && worker.chosen?.address == nil || summary.action == .tryNow)
         Divider()
         Button("Settings…") {

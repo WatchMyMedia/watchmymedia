@@ -93,6 +93,24 @@ enum UpdateStep: Equatable {
 
 /// Why this Mac doesn't have its server's release: Update automatically
 /// is off, or the installer's last try failed.
+/// A server's name as a button or menu item says it, in title case:
+/// "Open Robin's Server". A word of lowercase letters alone starts with a
+/// capital, but the short words title case keeps small; a word with a
+/// capital, a digit, a dot or a hyphen already ("macOS", "nas-box") is a
+/// name as typed, and stays.
+enum TitleCase {
+    private static let small: Set<String> = ["a", "an", "and", "as", "at", "but", "by", "for", "in", "nor", "of", "on",
+                                             "or", "the", "to", "up", "via"]
+
+    static func of(_ name: String) -> String {
+        name.split(separator: " ", omittingEmptySubsequences: false).map { word in
+            guard !small.contains(String(word)), let first = word.first, first.isLowercase,
+                  word.allSatisfy({ $0.isLowercase || $0 == "'" || $0 == "\u{2019}" }) else { return String(word) }
+            return first.uppercased() + word.dropFirst()
+        }.joined(separator: " ")
+    }
+}
+
 enum UpdateHold: Equatable, Hashable, CaseIterable {
     case turnedOff
     /// The update feed doesn't list it for Mac yet.

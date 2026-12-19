@@ -346,7 +346,35 @@ final class SetupTests: XCTestCase {
         }
     }
 
-    /// The state's dot, in the menu and Settings, as the boards colour it.
+    /// Buttons and menu items that open or leave the server name it in
+    /// title case; a name with its own capitals or marks stays as typed.
+    func testTheServersNameOnButtons() throws {
+        XCTAssertEqual(TitleCase.of("Robin's server"), "Robin's Server")
+        XCTAssertEqual(TitleCase.of("Jo\u{2019}s laptop"), "Jo\u{2019}s Laptop")
+        XCTAssertEqual(TitleCase.of("the server"), "the Server", "Open the Server…, before one is chosen")
+        XCTAssertEqual(TitleCase.of("media server on the nas"), "Media Server on the Nas")
+        for kept in ["nas-box", "studio 2", "macOS server", "mac.local", "NAS", ""] {
+            XCTAssertEqual(TitleCase.of(kept).lowercased(), kept.lowercased())
+        }
+        XCTAssertEqual(TitleCase.of("nas-box"), "nas-box")
+        XCTAssertEqual(TitleCase.of("studio 2"), "Studio 2")
+        XCTAssertEqual(TitleCase.of("macOS server"), "macOS Server")
+        XCTAssertEqual(FaultCard.words(.serverBehind(server: "3.2.3", mac: "3.3.0"), server: "Robin's server", code: nil).fixes,
+                       [FaultCard.Labelled(label: "Open Robin's Server", fix: .openServer)])
+        // The sentences keep the name as the server gives it.
+        XCTAssertTrue(FaultCard.words(.serverBehind(server: "3.2.3", mac: "3.3.0"), server: "Robin's server", code: nil)
+            .text.hasPrefix("It's on 3.2.3 and this Mac on 3.3.0. Update Robin's server,"))
+        let menu = try String(contentsOf: Self.sources.appendingPathComponent("WorkerMenu.swift"), encoding: .utf8)
+        XCTAssertTrue(menu.contains(#"Button("Open \(TitleCase.of(worker.serverName))…")"#))
+        let settings = try String(contentsOf: Self.sources.appendingPathComponent("SettingsWindow.swift"), encoding: .utf8)
+        XCTAssertTrue(settings.contains(#"Button("Leave \(TitleCase.of(worker.serverName))…", role: .destructive)"#))
+    }
+
+    private static let sources = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("Sources/WatchMyMedia")
+
+    /// The state's dot, in the menu and Settings, as the menu colours it.
     func testEachMarkHasItsDot() {
         XCTAssertEqual(WorkerSummary.Mark.ok.color, .systemGreen)
         XCTAssertEqual(WorkerSummary.Mark.idle.color, .tertiaryLabelColor)
@@ -420,8 +448,8 @@ final class SetupTests: XCTestCase {
         // Installed by hand: never a password, only the way to get it.
         XCTAssertEqual(words(.notWritable), FaultCard.Words(title: "Robin's server is on 3.3.1",
             text: "Install the new version by hand. This account can't replace WatchMyMedia: another account installed it, or it's on another disk. Once this Mac has 3.3.1, it joins by itself.",
-            mark: .warning, fixes: [FaultCard.Labelled(label: "Open Robin's server", fix: .openServer)]))
-        XCTAssertEqual(words(.noInstaller).fixes, [FaultCard.Labelled(label: "Open Robin's server", fix: .openServer)])
+            mark: .warning, fixes: [FaultCard.Labelled(label: "Open Robin's Server", fix: .openServer)]))
+        XCTAssertEqual(words(.noInstaller).fixes, [FaultCard.Labelled(label: "Open Robin's Server", fix: .openServer)])
         XCTAssertEqual(words(.turnedOff, retry: nil).fixes, [FaultCard.Labelled(label: "Turn On Update Automatically", fix: .turnOnUpdates)])
 
         XCTAssertEqual(SetupWindow.updating("3.3.1", step: .getting, server: "Robin's server"),
