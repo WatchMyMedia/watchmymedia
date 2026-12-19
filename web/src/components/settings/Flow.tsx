@@ -93,9 +93,15 @@ export function FlowFrame({
   const direction = travel.direction
   // The step whose heading has had focus: none yet when this frame was handed a step.
   const focusedFor = useRef(travel.moved ? null : index)
+  // The step's own part of the page, drawn afresh for each step.
+  const stepBody = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (focusedFor.current === index) return
     focusedFor.current = index
+    // A step whose field took focus as it was drawn (autoFocus) keeps it:
+    // the field is where its typing goes. Only a step without one gets its heading.
+    const now = document.activeElement
+    if (now && now !== heading.current && stepBody.current?.contains(now)) return
     heading.current?.focus()
   }, [index])
   useEffect(() => {
@@ -133,7 +139,7 @@ export function FlowFrame({
     )
   } else {
     body = (
-      <div key={current} className={reduced ? '' : direction}>
+      <div key={current} ref={stepBody} className={reduced ? '' : direction}>
         {finished ? (
           <FinishedHead tone={finished} title={title} lede={lede} headingRef={heading} />
         ) : (

@@ -157,7 +157,7 @@ describe('Add a worker, for the keyboard and a screen reader', () => {
     sessionStorage.clear()
   })
 
-  it('each step’s heading has focus when the step changes, though each step draws a frame of its own', async () => {
+  it('each step’s heading has focus when the step changes, though each step draws a frame of its own, unless its field takes it', async () => {
     const s = joining()
     const d = await toStart()
     expect(document.activeElement?.tagName).toBe('H2')
@@ -166,7 +166,8 @@ describe('Add a worker, for the keyboard and a screen reader', () => {
     expect(document.querySelector('[role=status]')?.textContent).toContain('Waiting for a machine to ask')
     s.state.requests = [request()]
     await changed(d)
-    expect(document.activeElement?.textContent).toBe('Approve nas-box')
+    // Approve it's code field takes focus as it is drawn, and keeps it.
+    expect(document.activeElement).toBe(d.input(/^Code nas-box shows/))
     await press(d.button('Back'))
     expect(document.activeElement?.textContent).toBe('Start it on the Linux machine')
   })
