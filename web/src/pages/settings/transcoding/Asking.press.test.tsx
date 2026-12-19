@@ -5,7 +5,7 @@ import { act } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { workersHubQuery, type JoinRequest, type TurnedAway, type Worker } from '../../../api/workers'
 import { hub, request, worker } from '../../../lib/workersStandIns'
-import { draw, fakeServer, press, settle, type, type Drawn } from '../../../testing/press'
+import { draw, fakeServer, key, press, settle, type, type Drawn } from '../../../testing/press'
 import { forgetTypedCode } from './asking'
 import { AskingSection } from './Workers'
 
@@ -130,5 +130,35 @@ describe('a request that goes', () => {
     expect(d.words()).toContain('nas-box is approved')
     expect(d.words()).toContain('1 machine is asking to help')
     expect(listed().indexOf('nas-box is approved')).toBeLessThan(listed().indexOf('garage-pc'))
+  })
+})
+
+describe('the keyboard and a screen reader on Transcoding', () => {
+  it('a wrong code is said, and focus goes to the field; each time it is refused', async () => {
+    server([request()])
+    const d = await draw(<Asking />)
+    await press(d.button('Approve…'))
+    const field = d.input(/^Code nas-box shows/)
+    await type(field, 'K7Q2')
+    await press(d.button('Approve'))
+    expect(document.querySelector('[role=alert]')?.textContent).toBe('That’s not the code nas-box shows.')
+    expect(document.activeElement).toBe(field)
+    // Again, from the button: focus comes back to the field, and the words are said anew.
+    const said = document.querySelector('[role=alert]')
+    ;(d.button('Approve') as HTMLButtonElement).focus()
+    await press(d.button('Approve'))
+    expect(document.activeElement).toBe(field)
+    expect(document.querySelector('[role=alert]')).not.toBe(said)
+  })
+
+  it('Cancel and Escape hand focus back to Approve…', async () => {
+    server([request()])
+    const d = await draw(<Asking />)
+    await press(d.button('Approve…'))
+    await press(d.button('Cancel'))
+    expect(document.activeElement).toBe(d.button('Approve…'))
+    await press(d.button('Approve…'))
+    await key(d.input(/^Code nas-box shows/), 'Escape')
+    expect(document.activeElement).toBe(d.button('Approve…'))
   })
 })

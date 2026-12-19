@@ -24,6 +24,14 @@ export type FooterAction = {
   onward?: boolean
 }
 
+// A flow whose steps each draw a frame of their own mounts a new frame at
+// each step, and a new frame's first render can't see the last one's step.
+// Each frame says here which step of which flow it shows; the next frame
+// reads it while it renders, before the last one's cleanup clears it, so
+// the step still slides the way it went and focus still moves to its
+// heading. Leaving the flow clears it, so coming back moves nothing.
+let shown: { flow: string; index: number } | null = null
+
 /**
  * A focused task: the bar with Exit, the
  * breadcrumb and the away chips; the stepper (a progress line on phones);
@@ -74,15 +82,29 @@ export function FlowFrame({
   const heading = useRef<HTMLHeadingElement>(null)
   const reduced = usePrefersReducedMotion()
   const index = steps && current ? steps.findIndex((s) => s.key === current) : -1
-  // Steps slide in the direction of travel; focus moves to the new step's heading.
-  const [travel, setTravel] = useState({ index, direction: '' })
-  if (travel.index !== index) setTravel({ index, direction: index > travel.index ? 'settings-step-forward' : 'settings-step-back' })
+  const flow = [tab, ...crumbs.map((c) => c.label)].join('\n')
+  // Steps slide in the direction of travel; focus moves to the new step's
+  // heading, from this frame's last step or the frame before it.
+  const [travel, setTravel] = useState(() => {
+    const from = shown?.flow === flow && index >= 0 && shown.index !== index ? shown.index : null
+    return { index, direction: from === null ? '' : index > from ? 'settings-step-forward' : 'settings-step-back', moved: from !== null }
+  })
+  if (travel.index !== index) setTravel({ index, direction: index > travel.index ? 'settings-step-forward' : 'settings-step-back', moved: true })
   const direction = travel.direction
-  const firstRender = useRef(true)
+  // The step whose heading has had focus: none yet when this frame was handed a step.
+  const focusedFor = useRef(travel.moved ? null : index)
   useEffect(() => {
-    if (firstRender.current) { firstRender.current = false; return }
+    if (focusedFor.current === index) return
+    focusedFor.current = index
     heading.current?.focus()
   }, [index])
+  useEffect(() => {
+    const mine = { flow, index }
+    shown = mine
+    return () => {
+      if (shown === mine) shown = null
+    }
+  }, [flow, index])
 
   // The footer's filled button is the one Enter and a press run: a member's
   // and a shut-out admin's are the frame's own, never the page's step.

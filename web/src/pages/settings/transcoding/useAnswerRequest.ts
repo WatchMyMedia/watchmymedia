@@ -22,12 +22,14 @@ function refusal(error: unknown): string {
  */
 export function useAnswerRequest(r: JoinRequest, done?: { approved?: (w: Worker) => void; granted?: (g: JoinGrant) => void; turnedAway?: () => void }) {
   const qc = useQueryClient()
-  const [codeError, setCodeError] = useState<string>()
+  // Each refusal of the code is a new one, so the field is focused and it is said again.
+  const [codeError, setCodeError] = useState<{ text: string; at: number }>()
+  const refuseCode = (text: string | undefined) => setCodeError(text === undefined ? undefined : { text, at: Date.now() + Math.random() })
   const approve = useMutation({
     mutationFn: (code: string) => approveJoinRequest(r.id, code),
     onSuccess: (w) => done?.approved?.(w),
     onError: (e) => {
-      if (problemOf(e) === 'wrong-code') setCodeError(wrongCodeWords(r))
+      if (problemOf(e) === 'wrong-code') refuseCode(wrongCodeWords(r))
     },
     onSettled: () => invalidateWorkers(qc),
   })
@@ -44,12 +46,12 @@ export function useAnswerRequest(r: JoinRequest, done?: { approved?: (w: Worker)
   /** Approve with what was typed, or say under the field why it isn't the code. */
   const approveWith = (typed: string) => {
     const checked = typedCode(typed, r)
-    setCodeError('error' in checked ? checked.error : undefined)
+    refuseCode('error' in checked ? checked.error : undefined)
     if (!('error' in checked)) approve.mutate(checked.code)
   }
   const busy = approve.isPending || grant.isPending || turnAway.isPending
   const error = approve.isError && visibleConfirmationError(approve.error) && problemOf(approve.error) !== 'wrong-code' ? refusal(approve.error)
     : grant.isError && visibleConfirmationError(grant.error) ? (problemOf(grant.error) === 'wrong-code' ? wrongCodeWords(r) : refusal(grant.error))
       : turnAway.isError ? refusal(turnAway.error) : undefined
-  return { approve, approveWith, grant, codeError, clearCodeError: () => setCodeError(undefined), turnAway, busy, error }
+  return { approve, approveWith, grant, codeError: codeError?.text, codeErrorAt: codeError?.at, clearCodeError: () => setCodeError(undefined), turnAway, busy, error }
 }

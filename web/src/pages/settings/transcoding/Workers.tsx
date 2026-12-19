@@ -5,7 +5,7 @@ import { visibleConfirmationError } from '../../../api/withConfirm'
 import { invalidateWorkers, letAskAgain, revokeWorkerKey, setWorkerPlacement, type JoinRequest, type Placement, type TurnedAway, type Worker, type WorkerKey, type WorkersHub } from '../../../api/workers'
 import { ConfirmDialog } from '../../../components/settings/Dialogs'
 import { Button, Card, Choice, Field, fieldInput, HrefLink, ItemRow, Message, Pill, SaveNote, Section, Spinner } from '../../../components/settings/Frame'
-import { errorText, useGo, useInstantSave } from '../../../components/settings/hooks'
+import { errorText, useFocusBack, useGo, useInstantSave } from '../../../components/settings/hooks'
 import { Icon, OpensElsewhere } from '../../../components/Icon'
 import { MachineIcon, MachineLoad } from '../../../components/MachineLoad'
 import { machineRow } from '../../../components/machineRow'
@@ -230,21 +230,27 @@ export function MachineName({ name, as: Tag = 'h4', className = '', id }: { name
  * flow's own form alike, so it is never a form of its own; `beside` (the
  * row's Approve and Cancel) sits by the box.
  */
-export function CodeField({ request, value, onChange, onEnter, error, autoFocus, beside }: {
+export function CodeField({ request, value, onChange, onEnter, error, errorAt, autoFocus, beside }: {
   request: JoinRequest
   value: string
   onChange: (typed: string) => void
   onEnter: () => void
   error?: string
+  /** When it was refused: each refusal focuses the field and is said again. */
+  errorAt?: number
   autoFocus?: boolean
   beside?: ReactNode
 }) {
   const words = codeFieldWords(request)
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (errorAt) input.current?.focus()
+  }, [errorAt])
   return (
-    <Field label={<Stated text={words.label} stated={[request.name]} />} hint={words.hint} error={error && <Stated text={error} stated={[request.name]} />}>
+    <Field label={<Stated text={words.label} stated={[request.name]} />} hint={words.hint} error={error && <span key={errorAt} role="alert"><Stated text={error} stated={[request.name]} /></span>}>
       {(field) => (
         <div className="flex flex-wrap items-center gap-2">
-          <input {...field} value={value} onChange={(e) => onChange(e.target.value.toUpperCase().replace(/[\s-]/g, '').slice(0, 4))} autoFocus={autoFocus}
+          <input {...field} ref={input} value={value} onChange={(e) => onChange(e.target.value.toUpperCase().replace(/[\s-]/g, '').slice(0, 4))} autoFocus={autoFocus}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onEnter() } }}
             autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} enterKeyHint="go" inputMode="text"
             className={`${fieldInput} max-w-[6.5rem] font-mono tracking-[0.35em] uppercase`} />
@@ -406,20 +412,21 @@ export function AskingRow({ request: r, now, workers, onApproved, onTurnedAway }
     approved: (w) => { setTyped(null); onApproved(w) },
     turnedAway: () => { setTyped(null); onTurnedAway() },
   })
-  const cancel = () => { setTyped(null); answer.clearCodeError() }
+  const { ref: opener, back } = useFocusBack<HTMLButtonElement>()
+  const cancel = () => { setTyped(null); answer.clearCodeError(); back() }
   return (
     <AskingMachine
       request={r}
       asked={askedAgo(r.askedAt, now)}
       actions={typed === null && <>
-        <Button small variant="primary" disabled={answer.busy} onClick={() => setTyped('')}>Approve…</Button>
+        <Button ref={opener} small variant="primary" disabled={answer.busy} onClick={() => setTyped('')}>Approve…</Button>
         <Button small busy={answer.turnAway.isPending} disabled={answer.busy} onClick={() => answer.turnAway.mutate()}>Turn away</Button>
       </>}
     >
       <NameLikeNote request={r} workers={workers} />
       {typed !== null && (
         <div className="mt-3" onKeyDown={(e) => { if (e.key === 'Escape' && !answer.busy) { e.preventDefault(); cancel() } }}>
-          <CodeField request={r} value={typed} onChange={setTyped} onEnter={() => answer.approveWith(typed)} error={answer.codeError} autoFocus beside={<>
+          <CodeField request={r} value={typed} onChange={setTyped} onEnter={() => answer.approveWith(typed)} error={answer.codeError} errorAt={answer.codeErrorAt} autoFocus beside={<>
             <Button small variant="primary" guarded busy={answer.approve.isPending} busyLabel="Approving…" disabled={answer.busy} onClick={() => answer.approveWith(typed)}>Approve</Button>
             <Button small disabled={answer.busy} onClick={cancel}>Cancel</Button>
           </>} />

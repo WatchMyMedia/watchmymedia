@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useSyncExternalStore, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useSyncExternalStore, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react'
 import type { Crumb } from '../../lib/settingsRoutes'
 import { grantBy, subscribeGrant } from '../../lib/passwordGrant'
 import type { SaveState } from './hooks'
@@ -86,6 +86,7 @@ const buttonLook = {
 }
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  ref?: Ref<HTMLButtonElement>
   variant?: keyof typeof buttonLook
   /** Away from home, this button asks for the password: it carries a lock
    * until the password is confirmed. */

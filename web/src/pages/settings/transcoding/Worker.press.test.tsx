@@ -1,11 +1,14 @@
 // @vitest-environment happy-dom
 // @vitest-environment-options {"url":"http://wmm.test/"}
 import { QueryClient } from '@tanstack/react-query'
+import { useRouterState } from '@tanstack/react-router'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { removeWorker, testWorker, updateWorker, workerQuery } from '../../../api/workers'
 import { HrefLink } from '../../../components/settings/Frame'
 import { parseSettingsPath, settingsHref } from '../../../lib/settingsRoutes'
-import { draw, fakeServer, press } from '../../../testing/press'
+import { detail, macWorker, VERSION } from '../../../lib/workersStandIns'
+import { draw, fakeServer, key, press, settle, type } from '../../../testing/press'
+import { WorkerPage } from './Worker'
 
 // A worker's page pressed, against a stand-in server.
 
@@ -56,5 +59,45 @@ describe('a worker’s name in its address', () => {
     for (const name of ['.', '..']) {
       expect(new URL(settingsHref('transcoding', 'workers', name), 'http://wmm.test/').pathname).not.toContain(`/workers/${name}`)
     }
+  })
+})
+
+describe('renaming a worker', () => {
+  function named() {
+    let name = 'Robin’s Mac mini'
+    server.on('GET', '/api/settings/workers/{name}', ({ params }) => (params.name === name ? { status: 200, body: detail(name, { ...macWorker(), name }) } : { status: 404, body: { title: 'Not Found', status: 404 } }))
+    server.on('PATCH', '/api/settings/workers/{name}', ({ body }) => {
+      name = (body as { name: string }).name
+      return { status: 200, body: detail(name, { ...macWorker(), name }) }
+    })
+    server.on('GET', '/api/server', () => ({ status: 200, body: { name: 'Lantern House', version: VERSION } }))
+  }
+  function Page() {
+    const path = useRouterState({ select: (s) => s.location.pathname })
+    const page = parseSettingsPath(path)
+    return page?.params?.name ? <WorkerPage name={page.params.name} /> : null
+  }
+
+  it('Cancel and Escape hand focus back to Rename', async () => {
+    named()
+    const d = await draw(<Page />, { path: settingsHref('transcoding', 'workers', 'Robin’s Mac mini') })
+    await press(d.button('Rename'))
+    await press(d.button('Cancel'))
+    expect(document.activeElement).toBe(d.button('Rename'))
+    await press(d.button('Rename'))
+    await key(d.input('Rename Robin’s Mac mini'), 'Escape')
+    expect(document.activeElement).toBe(d.button('Rename'))
+  })
+
+  it('the page at its new name says what changed, and Rename has focus again', async () => {
+    named()
+    const d = await draw(<Page />, { path: settingsHref('transcoding', 'workers', 'Robin’s Mac mini') })
+    await press(d.button('Rename'))
+    await type(d.input('Rename Robin’s Mac mini'), 'Study Mac')
+    await press(d.button('Save'))
+    await settle()
+    expect(parseSettingsPath(d.path())?.params).toEqual({ name: 'Study Mac' })
+    expect(document.querySelector('[role=status]')?.textContent).toBe('Renamed from Robin’s Mac mini. It goes by this name from now on.')
+    expect(document.activeElement).toBe(d.button('Rename'))
   })
 })

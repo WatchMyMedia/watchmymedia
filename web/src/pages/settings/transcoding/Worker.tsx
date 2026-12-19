@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { itemTitle } from '../../../api/activity'
@@ -8,7 +8,7 @@ import { serverQuery } from '../../../api/queries'
 import { invalidateWorkers, removeWorker, testWorker, updateWorker, WORKERS_KEY, workerQuery, workersHubQuery, type WorkerChange, type WorkerDetail } from '../../../api/workers'
 import { ConfirmDialog } from '../../../components/settings/Dialogs'
 import { Button, Card, fieldInput, HrefLink, HubPage, ItemRow, LoadingRows, Message, Pill, RemoveSection, SaveNote, Section, Spinner, Switch } from '../../../components/settings/Frame'
-import { errorText, useGo, useInstantSave } from '../../../components/settings/hooks'
+import { errorText, useFocusBack, useGo, useInstantSave } from '../../../components/settings/hooks'
 import { CommandLine } from '../../../components/CommandLine'
 import { MachineLoad } from '../../../components/MachineLoad'
 import { RenameForm } from '../../../components/settings/RenameForm'
@@ -201,7 +201,7 @@ function SettingsSection({ w, onSaved }: { w: WorkerDetail; onSaved: (x: Omit<Wo
           </ItemRow>
         )}
         {/* A worker on a shared key goes by the name in its configuration, so only one with a key of its own can be renamed. */}
-        {w.ownKey && <NameRow w={w} />}
+        {w.ownKey && <NameRow key={w.name} w={w} />}
       </Card>
       <p className="mt-2.5 text-[13px] text-neutral-400">{settingsNote(w.install)}</p>
     </Section>
@@ -213,9 +213,20 @@ function NameRow({ w }: { w: WorkerDetail }) {
   const qc = useQueryClient()
   const go = useGo()
   const [renaming, setRenaming] = useState(false)
+  // Renamed here: the page at its new address says so, and Rename has focus again.
+  const [said] = useState(() => renamedFrom(w.name))
+  const { ref: opener, back } = useFocusBack<HTMLButtonElement>()
+  useEffect(() => {
+    if (!said) return
+    forgetRenamed()
+    back()
+    // Once, when the row at the new name first shows.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [said])
   const rename = useMutation({
     mutationFn: (name: string) => updateWorker(w.name, { name }),
     onSuccess: async (x) => {
+      noteRenamed(w.name, x.name)
       await invalidateWorkers(qc)
       go(settingsHref('transcoding', 'workers', x.name), { replace: true })
     },
@@ -224,10 +235,26 @@ function NameRow({ w }: { w: WorkerDetail }) {
     return (
       <RenameForm label={`Rename ${w.name}`} initial={w.name} hint="Up to 64 characters. Its settings and its key stay as they are." busy={rename.isPending}
         error={rename.isError && renameRefusal(rename.error instanceof ApiError ? rename.error.status : undefined, rename.variables ?? '', errorText(rename.error, ''))}
-        onSave={(name) => rename.mutate(name)} onCancel={() => { rename.reset(); setRenaming(false) }} />
+        onSave={(name) => rename.mutate(name)} onCancel={() => { rename.reset(); setRenaming(false); back() }} />
     )
   }
-  return <ItemRow title="Name" detail={w.name} control={<Button small onClick={() => setRenaming(true)}>Rename</Button>} />
+  return (
+    <ItemRow title="Name" detail={<><bdi>{w.name}</bdi>{said && <span role="status" className="mt-0.5 block text-[13px] text-neutral-400">Renamed from <bdi>{said}</bdi>. It goes by this name from now on.</span>}</>}
+      control={<Button ref={opener} small onClick={() => setRenaming(true)}>Rename</Button>} />
+  )
+}
+
+// A rename moves the page to the new name's address, where a new page is
+// drawn: the old name waits here for it, so it can say what changed.
+let renamed: { from: string; to: string } | null = null
+function noteRenamed(from: string, to: string) {
+  renamed = { from, to }
+}
+function renamedFrom(name: string): string | null {
+  return renamed?.to === name ? renamed.from : null
+}
+function forgetRenamed() {
+  renamed = null
 }
 
 /** How that kind of install updates and how to stop it, with the commands to run on its machine. */

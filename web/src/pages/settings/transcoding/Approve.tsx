@@ -211,7 +211,7 @@ function TypedQuestion({ request: r, fromApp, leaving, workers, serverName, admi
           <AskingMachine request={r} asked={askedAtWords(r.askedAt)}>
             <div className="mt-3">
               {!lede && words.typed && <p className="mb-3 text-[13.5px] text-neutral-300"><Stated text={words.typed} stated={[r.name]} /></p>}
-              <CodeField request={r} value={typed} onChange={setTyped} onEnter={approve} error={answer.codeError} autoFocus />
+              <CodeField request={r} value={typed} onChange={setTyped} onEnter={approve} error={answer.codeError} errorAt={answer.codeErrorAt} autoFocus />
             </div>
           </AskingMachine>
         </Card>

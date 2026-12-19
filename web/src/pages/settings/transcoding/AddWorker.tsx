@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useId, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { problemOf } from '../../../api/problems'
 import { librariesQuery, serverQuery } from '../../../api/queries'
@@ -507,7 +507,9 @@ function Numbered({ n, title, children }: { n: number; title: ReactNode; childre
 function Waiting({ place }: { place: JoinPlace }) {
   return (
     <Card className="mt-5">
-      <CheckRow check={{ state: 'run', title: waitingFor(place), text: 'This page shows it here when it does. You can leave: the request also shows on Transcoding.' }} />
+      <div role="status">
+        <CheckRow check={{ state: 'run', title: waitingFor(place), text: 'This page shows it here when it does. You can leave: the request also shows on Transcoding.' }} />
+      </div>
     </Card>
   )
 }
@@ -692,7 +694,7 @@ function ApproveOne({ request: r, words, help, workers, onAnswered }: { request:
       <Card>
         <AskingMachine request={r} asked={askedAtWords(r.askedAt)}>
           <div className="mt-3">
-            <CodeField request={r} value={typed} onChange={setTyped} onEnter={() => answer.approveWith(typed)} error={answer.codeError} autoFocus />
+            <CodeField request={r} value={typed} onChange={setTyped} onEnter={() => answer.approveWith(typed)} error={answer.codeError} errorAt={answer.codeErrorAt} autoFocus />
           </div>
         </AskingMachine>
       </Card>
@@ -855,7 +857,8 @@ function JoinedWorker({ worker: w, keyName, hint, version, same }: { worker: Wor
   const allow = useMutation({ mutationFn: () => updateWorker(w.name, { allowSoftware: true }), onSuccess: (x) => putWorker(qc, x) })
   const pill = workerPill(w)
   const checks = workerChecks(w, keyName, version)
-  const id = `worker-${w.name}`
+  // An id of the page's own: a name can hold spaces, which would make aria-labelledby name several ids.
+  const id = useId()
   const folded = !!same && !open
   return (
     <section aria-labelledby={id}>

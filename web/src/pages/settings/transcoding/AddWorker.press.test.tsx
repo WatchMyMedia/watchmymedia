@@ -143,3 +143,41 @@ describe('Add a worker, joined by approval', () => {
     expect(d.button('Undo')).toBeTruthy()
   })
 })
+
+describe('Add a worker, for the keyboard and a screen reader', () => {
+  afterEach(() => forgetTypedCode())
+
+  it('each step’s heading has focus when the step changes, though each step draws a frame of its own', async () => {
+    const s = joining()
+    const d = await toStart()
+    expect(document.activeElement?.tagName).toBe('H2')
+    expect(document.activeElement?.textContent).toBe('Start it on the Linux machine')
+    // Waiting is said as it changes.
+    expect(document.querySelector('[role=status]')?.textContent).toContain('Waiting for a machine to ask')
+    s.state.requests = [request()]
+    await changed(d)
+    expect(document.activeElement?.textContent).toBe('Approve nas-box')
+    await press(d.button('Back'))
+    expect(document.activeElement?.textContent).toBe('Start it on the Linux machine')
+  })
+
+  it('opening the flow afresh moves no focus', async () => {
+    joining()
+    await draw(<Flow />, { path: '/settings/transcoding/workers/add/where' })
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('a joined worker’s checks are named by its name, spaces and all', async () => {
+    const s = joining()
+    const d = await toStart()
+    s.state.requests = [request({ name: 'Study nas box' })]
+    await changed(d)
+    await type(d.input(/^Code Study nas box shows/), '7KQ2')
+    await press(d.button(/^Approve Study nas box/))
+    // It joins and tests itself, and finds no GPU: its checks show.
+    s.state.workers = [worker('node-a'), worker('Study nas box', { ownKey: true, keyId: 30, install: 'deb', state: 'no_gpu' })]
+    await changed(d)
+    const section = document.querySelector('section[aria-labelledby]')!
+    expect(document.getElementById(section.getAttribute('aria-labelledby')!)?.textContent).toBe('Study nas box')
+  })
+})
