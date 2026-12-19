@@ -5,6 +5,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -213,9 +214,15 @@ func TestALinkReadsNoMoreThanItsCap(t *testing.T) {
 }
 
 func TestTheWorkerServiceKeepsItsKeyBelowWhatUsersMayRead(t *testing.T) {
+	// ProgramData is the system's: Windows' own (KnownFolderPath) there,
+	// and the variable where tests run on other systems.
 	t.Setenv("ProgramData", filepath.FromSlash("/ProgramData"))
+	pd, err := programData()
+	if err != nil {
+		t.Fatal(err)
+	}
 	dir, err := WorkerDir()
-	if err != nil || dir != filepath.Join(filepath.FromSlash("/ProgramData"), "WatchMyMedia Worker") {
+	if err != nil || dir != filepath.Join(pd, "WatchMyMedia Worker") {
 		t.Fatalf("%q %v", dir, err)
 	}
 	// The key has a folder of its own, below the worker's.
@@ -226,7 +233,7 @@ func TestTheWorkerServiceKeepsItsKeyBelowWhatUsersMayRead(t *testing.T) {
 		t.Errorf("%v", WorkerArgs)
 	}
 	t.Setenv("ProgramData", "")
-	if _, err := WorkerDir(); err == nil {
-		t.Error("no ProgramData, but a folder")
+	if _, err := WorkerDir(); (err == nil) != (runtime.GOOS == "windows") {
+		t.Errorf("the folder followed the variable: %v", err)
 	}
 }
