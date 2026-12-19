@@ -97,21 +97,36 @@ enum Versions {
     }
 
     /// The oldest release a worker joins or installs: the first with the
-    /// worker program this app runs. The server's floor, in
-    /// server/internal/workers, is the same; a test keeps them equal.
+    /// worker program this app runs. The server's floor package says the
+    /// same, and server/internal/workers/testdata/worker-floor.txt holds it
+    /// for the apps' tests, which keep the two equal.
     static let floor = "3.3.0"
 
-    /// Whether a release is one a worker may install: one of the floor or
-    /// newer. Nil-safe: a version that isn't a release's never is.
+    /// A version a release has, as the server's floor package reads one:
+    /// 3.3.0 or 3.4.0-beta.1, with no v, build suffix or spaces.
+    private static let release = #/^\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?$/#
+
+    /// Whether `version` is at the floor or later by its numbers alone, as
+    /// the server's floor package judges it: a pre-release of the floor's
+    /// own version counts, since every one was made with workers joining
+    /// by approval.
+    private static func reachesFloor(_ version: String) -> Bool? {
+        guard let numbers = parse(version)?.numbers, let floor = parse(floor)?.numbers else { return nil }
+        return !numbers.lexicographicallyPrecedes(floor)
+    }
+
+    /// Whether a release is one a worker may install, by the rule the Mac's
+    /// background service checks again as root: a release's version, at
+    /// the floor or later.
     static func installable(_ version: String) -> Bool {
-        compare(version, floor).map { $0 >= 0 } ?? false
+        version.wholeMatch(of: release) != nil && reachesFloor(version) == true
     }
 
     /// Whether a server on `version` is behind this app, or below the
     /// floor, and can't be helped until it is updated. One ahead is fine:
     /// the app updates itself first.
     static func serverIsBehind(_ version: String, app: String = Versions.app) -> Bool {
-        compare(version, floor) == -1 || compare(version, app) == -1
+        reachesFloor(version) == false || compare(version, app) == -1
     }
 }
 

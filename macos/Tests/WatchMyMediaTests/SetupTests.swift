@@ -399,9 +399,26 @@ final class VersionTests: XCTestCase {
         XCTAssertTrue(Versions.serverIsBehind("3.2.3", app: "dev"))
         XCTAssertFalse(Versions.serverIsBehind("3.3.0", app: "dev"))
         XCTAssertTrue(Versions.installable("3.3.0"))
-        XCTAssertFalse(Versions.installable("3.3.0-beta.1"), "below the floor's release")
+        XCTAssertTrue(Versions.installable("3.4.0-beta.1"))
+        XCTAssertTrue(Versions.installable("3.3.0-beta.1"), "a pre-release of the floor's own version, as the server's floor package counts it")
+        XCTAssertFalse(Versions.serverIsBehind("3.3.0-rc.1", app: "dev"))
         XCTAssertFalse(Versions.installable("3.2.9"))
+        XCTAssertFalse(Versions.installable("3.2.9-rc.1"))
         XCTAssertFalse(Versions.installable("dev"))
+        // Only what a release's version looks like, as the root service checks it.
+        for odd in ["v3.3.1", "3.3.1+build", " 3.3.1", "3.3", "3.3.1-nightly.1", "3.3.1-beta"] {
+            XCTAssertFalse(Versions.installable(odd), odd)
+        }
+    }
+
+    /// The floor is the server's: its tests' copy for the apps says the
+    /// same.
+    func testTheFloorIsTheServers() throws {
+        let file = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("server/internal/workers/testdata/worker-floor.txt")
+        let floor = try XCTUnwrap(try? String(contentsOf: file, encoding: .utf8), "\(file.path) is missing")
+        XCTAssertEqual(floor.trimmingCharacters(in: .whitespacesAndNewlines), Versions.floor)
     }
 
     /// A server keeps Sparkle's own question and its person's answer; only
