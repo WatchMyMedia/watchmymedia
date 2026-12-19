@@ -45,7 +45,10 @@ func TestSubtitleJobsHaveNoUnboundedQueue(t *testing.T) {
 	var pending []*extraction
 	for i := range maxSubtitleJobs {
 		key := embeddedKey(int64(i), 1, "webvtt")
-		pending = append(pending, s.start(video, "", []output{{key, "0:1", "webvtt"}}, time.Hour, true, false))
+		// At normal priority: the test waits for these runs, which the
+		// background policy would hold back on a busy machine (see
+		// TestSubtitlesCloseStopsExtractions).
+		pending = append(pending, s.start(video, "", []output{{key, "0:1", "webvtt"}}, time.Hour, false, false))
 	}
 	if _, err := s.Embedded(context.Background(), 999, video, 1, "webvtt"); !errors.Is(err, ErrSubtitleBusy) {
 		t.Fatalf("excess job: %v", err)

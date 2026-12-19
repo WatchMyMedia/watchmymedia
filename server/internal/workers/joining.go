@@ -470,7 +470,7 @@ func (c *Client) request(ctx context.Context) (askReply, *askRefusal, error) {
 		return askReply{}, nil, fmt.Errorf("the server can't be asked to join: %d %s", status, why.Message)
 	case why != nil:
 		return askReply{}, why, nil
-	case made.ID == "":
+	case !requestID(made.ID):
 		return askReply{}, nil, errors.New("the server's answer to asking has no request")
 	}
 	server, err := decodeKey(made.Server.PublicKey)
@@ -559,7 +559,7 @@ func (c *Client) await(ctx context.Context, made askReply) (approved bool, again
 	c.log.Info(fmt.Sprintf("To let this machine convert video, type the code %s in Settings › Transcoding on %s within ten minutes.", made.Code, where),
 		"code", made.Code, "name", made.Name)
 	c.set(func(st *ControlStatus) {
-		st.State, st.Error, st.Code = Waiting, "", made.Code
+		st.State, st.Error, st.Code, st.Request = Waiting, "", made.Code, made.ID
 		exp := made.ExpiresAt
 		st.ExpiresAt = &exp
 	})
@@ -916,6 +916,11 @@ func (c *Client) touch() {
 }
 
 func (c *Client) bumpLocked() {
+	// The request's ID goes with its code: every change that ends the
+	// wait clears the code, and so the ID too.
+	if c.st.Code == "" {
+		c.st.Request = ""
+	}
 	c.st.Rev++
 	close(c.stChanged)
 	c.stChanged = make(chan struct{})
