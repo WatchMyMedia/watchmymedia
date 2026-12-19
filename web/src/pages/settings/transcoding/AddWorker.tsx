@@ -16,11 +16,12 @@ import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import {
   ADD_STEPS, addStep, appDownload, approvedWords, approveStepWords, arrived, askedAtWords, askingFrom, checkDraft, chooseStart, DOCKER_GPUS, dockerLine, draftChanged, fileRequest, GPU_CHOICES,
   gpuFault, gpuHint, JOIN_PLACES, JOIN_STEPS, joinedWords, joinPrintout, joinsWithKey, joinReadyWords, joinStep, listed, makeKeyRefusal, placeGpuHint, readyWords, sameRequest, sameResults, seenIn,
-  startDraft, versionWords, WORKERS_GUIDE, startWords, takesPlays, WAIT_BEFORE_REASONS_MS, waitedWords, waitingFor, waitingReasons, waitingWhy, workerChecks, workerPagePoll, workerPill,
-  type AddDraft, type Check, type DockerGpu, type DraftErrors, type HeldKey, type JoinPlace, type Seen,
+  placeOf, startDraft, versionWords, WORKERS_GUIDE, startWords, takesPlays, WAIT_BEFORE_REASONS_MS, waitedWords, waitingFor, waitingReasons, waitingWhy, workerChecks, workerPagePoll, workerPill,
+  type AddDraft, type AskingAnswer, type AskingSlot, type Check, type DockerGpu, type DraftErrors, type HeldKey, type JoinPlace, type Seen,
 } from '../../../lib/workers'
 import { useAnswerRequest } from './useAnswerRequest'
-import { AskingMachine, AskingRow, CodeField, MachineName, NameLikeNote, nameClamp, Stated } from './Workers'
+import { useAskingSlots, useTypedCode } from './asking'
+import { AskingList, AskingMachine, CodeField, MachineName, NameLikeNote, nameClamp, Stated } from './Workers'
 import { useSettingsAccess } from '../shared'
 
 const hubHref = settingsHref('transcoding')
@@ -92,8 +93,12 @@ function AddWorkerSteps({ step }: { step?: string }) {
   const mine = held && hub ? hub.workers.filter((w) => w.keyId === held.info.id) : []
   const ready = finished ? Math.max(1, finished.ready.length) : mine.filter(takesPlays).length
   const asking = place && hub ? askingFrom(place, hub.requests) : []
+  // The machines of that kind that asked: one that is answered or goes
+  // leaves a line on Approve it, which stays there to say so.
+  const answering = useAskingSlots(asking, hub)
+  const slots = place ? answering.slots.filter((x) => placeOf(x.request.install, x.request.system?.os) === place) : []
   const arrival = !kube && place && hub && seen ? arrived(place, hub, seen) : {}
-  const current = kube ? addStep(step, !!held, ready) : joinStep(step, { chosen: !!place, asked: asking.length > 0, approved: !!approved || !!arrival.worker })
+  const current = kube ? addStep(step, !!held, ready) : joinStep(step, { chosen: !!place, asked: asking.length > 0 || (step === 'approve' && slots.length > 0), approved: !!approved || !!arrival.worker })
   useEffect(() => {
     if (!hubQuery.isPending && current.key !== step) go(href(current.key), { replace: true })
   }, [hubQuery.isPending, current.key, step, go])
@@ -133,7 +138,14 @@ function AddWorkerSteps({ step }: { step?: string }) {
             setSeen(seenIn(hub))
           }} />
       case 'approve':
-        return <ApproveStep place={place} asking={asking} workers={hub.workers} onApproved={(w) => { setApproved(w.name); go(href('ready')) }} />
+        return <ApproveStep place={place} slots={slots} workers={hub.workers}
+          onAnswered={(id, a) => {
+            answering.answer(id, a)
+            if (a.kind === 'approved') {
+              setApproved(a.worker)
+              go(href('ready'))
+            }
+          }} />
       case 'ready':
         return <JoinReadyStep name={approved ?? arrivedWorker!} place={place} hub={hub} />
     }
@@ -637,10 +649,16 @@ export function JoinStartStep({ place, hub, waiting, dockerGpu, onDockerGpu, onP
 
 // ---------------------------------------------------------------- step 3, a machine of its own
 
-/** Approve it: the machine that asked, with its code to compare. Approving makes its key, so it asks for the password away from home. */
-export function ApproveStep({ place, asking, workers, onApproved }: { place: JoinPlace; asking: readonly JoinRequest[]; workers?: readonly Worker[]; onApproved: (w: Worker) => void }) {
-  const words = approveStepWords(asking)
+/**
+ * Approve it: the machine that asked, and a field for the code it shows.
+ * Approving makes its key, so it asks for the password away from home.
+ * Several machines asking are a list; one answered or gone leaves a line
+ * that says so, and Back goes to Start it to wait again.
+ */
+export function ApproveStep({ place, slots, workers, onAnswered }: { place: JoinPlace; slots: readonly AskingSlot[]; workers?: readonly Worker[]; onAnswered: (id: string, a: AskingAnswer) => void }) {
   const now = useNow(30_000)
+  const live = slots.filter((x) => x.state === 'asking')
+  const words = approveStepWords(live, slots.length)
   const help = (
     <>
       <h4>Why a code</h4>
@@ -651,20 +669,22 @@ export function ApproveStep({ place, asking, workers, onApproved }: { place: Joi
       <p>It tests {place === 'mac' ? 'what it converts with' : 'its GPU'}, about a minute, then takes plays.</p>
     </>
   )
-  if (asking.length === 1) return <ApproveOne request={asking[0]} words={words} help={help} workers={workers} onApproved={onApproved} />
+  if (slots.length === 1 && live.length === 1) return <ApproveOne request={live[0].request} words={words} help={help} workers={workers} onAnswered={onAnswered} />
   return (
     <FlowFrame {...joinFrame('approve')} title={words.title} lede={words.lede} help={help}
       back={{ label: 'Back', href: href('start') }} next={{ label: 'Finish later', href: hubHref, variant: 'secondary' }}>
-      <Card>
-        {asking.map((r) => <AskingRow key={r.id} request={r} now={now} workers={workers} onApproved={onApproved} onTurnedAway={() => {}} />)}
-      </Card>
+      <AskingList slots={slots} now={now} workers={workers} onAnswered={onAnswered} />
     </FlowFrame>
   )
 }
 
-function ApproveOne({ request: r, words, help, workers, onApproved }: { request: JoinRequest; words: { title: string; lede: string }; help: ReactNode; workers?: readonly Worker[]; onApproved: (w: Worker) => void }) {
-  const answer = useAnswerRequest(r, { approved: onApproved })
-  const [typed, setTyped] = useState('')
+function ApproveOne({ request: r, words, help, workers, onAnswered }: { request: JoinRequest; words: { title: string; lede: string }; help: ReactNode; workers?: readonly Worker[]; onAnswered: (id: string, a: AskingAnswer) => void }) {
+  const [kept, setTyped] = useTypedCode(r.id)
+  const typed = kept ?? ''
+  const answer = useAnswerRequest(r, {
+    approved: (w) => { setTyped(null); onAnswered(r.id, { kind: 'approved', worker: w.name }) },
+    turnedAway: () => { setTyped(null); onAnswered(r.id, { kind: 'turned-away' }) },
+  })
   return (
     <FlowFrame {...joinFrame('approve')} title={<Stated text={words.title} stated={[r.name]} />} lede={words.lede} help={help}
       back={{ label: 'Back', href: href('start') }}

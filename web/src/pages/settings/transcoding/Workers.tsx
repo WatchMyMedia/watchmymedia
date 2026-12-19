@@ -1,8 +1,8 @@
-import { Fragment, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { problemOf } from '../../../api/problems'
 import { visibleConfirmationError } from '../../../api/withConfirm'
-import { invalidateWorkers, revokeWorkerKey, setWorkerPlacement, type JoinRequest, type Placement, type Worker, type WorkerKey, type WorkersHub } from '../../../api/workers'
+import { invalidateWorkers, letAskAgain, revokeWorkerKey, setWorkerPlacement, type JoinRequest, type Placement, type TurnedAway, type Worker, type WorkerKey, type WorkersHub } from '../../../api/workers'
 import { ConfirmDialog } from '../../../components/settings/Dialogs'
 import { Button, Card, Choice, Field, fieldInput, HrefLink, ItemRow, Message, Pill, SaveNote, Section, Spinner } from '../../../components/settings/Frame'
 import { errorText, useGo, useInstantSave } from '../../../components/settings/hooks'
@@ -10,12 +10,14 @@ import { Icon, OpensElsewhere } from '../../../components/Icon'
 import { MachineIcon, MachineLoad } from '../../../components/MachineLoad'
 import { machineRow } from '../../../components/machineRow'
 import { useNow } from '../../../components/useNow'
+import { sentence } from '../../../lib/format'
 import { statedParts } from '../../../lib/stated'
+import { forgetTypedCode, useAskingSlots, useKeepBelowStill, useTypedCode } from './asking'
 import { useAnswerRequest } from './useAnswerRequest'
 import { settingsHref } from '../../../lib/settingsRoutes'
 import {
-  ASKING_NOTE, askedAgo, askedFromWords, askingTitle, codeFieldWords, CONFIGURED_KEY, hubStatus, isApp, keyLine, PLACEMENT_CONFIGURED, PLACEMENTS, placementSaved, revokeWords, systemWords,
-  nameLike, nameLikeWords, turnedAwayWords, WORKERS_GUIDE, workerLine, workerPill, workerProblemWords,
+  ASKING_NOTE, askedAgo, askedFromWords, askingSlotWords, askingTitle, codeFieldWords, CONFIGURED_KEY, holdLine, holdsListed, HOLDS_NOTE, hubStatus, isApp, keyLine, PLACEMENT_CONFIGURED, PLACEMENTS, placementSaved,
+  revokeWords, systemWords, nameLike, nameLikeWords, WORKERS_GUIDE, workerLine, workerPill, workerProblemWords, type AskingAnswer, type AskingSlot,
 } from '../../../lib/workers'
 
 // The Transcoding page's parts for transcoding workers: where video is
@@ -285,40 +287,125 @@ export function AskingMachine({ request: r, asked, actions, aside, children }: {
   )
 }
 
-/** Transcoding's list of machines asking, above the machines that convert; what was just answered stays said here. */
-export function AskingSection({ requests, workers }: { requests: readonly JoinRequest[]; workers: readonly Worker[] }) {
+/**
+ * Transcoding's machines asking, above the machines that convert. A row
+ * that is answered, or goes, leaves a line in its place, and the machines
+ * turned away are listed under them while their hold lasts. Arriving rows
+ * come in at the end, and what is below stays still while the pointer or
+ * focus is there.
+ */
+export function AskingSection({ requests, workers, turnedAway }: { requests: readonly JoinRequest[]; workers: readonly Worker[]; turnedAway?: readonly TurnedAway[] }) {
   const now = useNow(30_000)
-  const [said, setSaid] = useState<{ tone: 'ok' | 'info'; title: ReactNode; body: ReactNode } | null>(null)
-  if (!requests.length && !said) return null
+  const { slots, answer, arrived } = useAskingSlots(requests, { workers, turnedAway })
+  const [freed, setFreed] = useState<TurnedAway[]>([])
+  const holds = holdsListed(turnedAway, slots, now).filter((h) => !freed.some((f) => f.id === h.id))
+  const ref = useRef<HTMLDivElement>(null)
+  useKeepBelowStill(ref)
+  const asking = slots.filter((x) => x.state === 'asking').length
   return (
-    <Section title={requests.length ? askingTitle(requests.length) : 'Machines asking to help'}>
-      {said && <Message tone={said.tone} className="mb-3" title={said.title}>{said.body}</Message>}
-      {requests.length > 0 && (
-        <>
-          <Card>
-            {requests.map((r) => (
-              <AskingRow key={r.id} request={r} now={now} workers={workers}
-                onApproved={(w) => setSaid({
-                  tone: 'ok', title: <Stated text={`${w.name} is approved`} stated={[w.name]} />,
-                  body: <>It tests what it converts with, about a minute, then takes plays. <HrefLink href={settingsHref('transcoding', 'workers', w.name)} className="text-neutral-100 underline">Open its page</HrefLink></>,
-                })}
-                onTurnedAway={() => {
-                  const words = turnedAwayWords(r)
-                  setSaid({ tone: 'info', title: <Stated text={words.title} stated={[r.name]} />, body: words.lede })
-                }} />
-            ))}
-          </Card>
-          <p className="mt-2.5 text-[13px] text-neutral-400">{ASKING_NOTE}</p>
-        </>
-      )}
-    </Section>
+    <>
+      <p role="status" className="sr-only">{arrived}</p>
+      <div ref={ref} className="space-y-6 empty:hidden">
+        {slots.length > 0 && (
+          <Section title={asking ? askingTitle(asking) : 'Machines that asked to help'}>
+            <AskingList slots={slots} now={now} workers={workers} onAnswered={answer} />
+            <p className="mt-2.5 text-[13px] text-neutral-400">{ASKING_NOTE}</p>
+          </Section>
+        )}
+        {(holds.length > 0 || freed.length > 0) && (
+          <Section title="Turned away">
+            <Card>
+              {holds.map((h) => <HoldRow key={h.id} hold={h} now={now} onFreed={() => setFreed((f) => [...f, h])} />)}
+              {freed.map((h) => <AskingLine key={h.id} slot={{ request: { id: h.id, name: h.name, address: h.address, askedAt: '', expiresAt: '', install: '', system: { os: '', arch: '' } }, state: 'let-ask' }} />)}
+            </Card>
+            <p className="mt-2.5 text-[13px] text-neutral-400">{HOLDS_NOTE}</p>
+          </Section>
+        )}
+      </div>
+    </>
+  )
+}
+
+/** The rows and lines of the machines that asked, in a card: on Transcoding, and in Add a worker when several asked. */
+export function AskingList({ slots, now, workers, onAnswered }: { slots: readonly AskingSlot[]; now: number; workers?: readonly Worker[]; onAnswered: (id: string, a: AskingAnswer) => void }) {
+  return (
+    <Card>
+      {slots.map((x) => (x.state === 'asking'
+        ? <AskingRow key={x.request.id} request={x.request} now={now} workers={workers}
+          onApproved={(w) => onAnswered(x.request.id, { kind: 'approved', worker: w.name })}
+          onTurnedAway={() => onAnswered(x.request.id, { kind: 'turned-away' })} />
+        : <AskingLine key={x.request.id} slot={x} onLetAsk={() => onAnswered(x.request.id, { kind: 'let-ask' })} />))}
+    </Card>
+  )
+}
+
+/**
+ * Where a row was: what became of the machine. A turn-away offers Undo
+ * (Let it ask again, when someone else turned it away) while its hold
+ * lasts. Focus that was in the row comes here, so a keyboard and a screen
+ * reader hear what happened.
+ */
+export function AskingLine({ slot, onLetAsk }: { slot: Exclude<AskingSlot, { state: 'asking' }>; onLetAsk?: () => void }) {
+  const qc = useQueryClient()
+  const ref = useRef<HTMLHeadingElement>(null)
+  const words = askingSlotWords(slot)
+  const holdId = slot.state === 'turned-away' ? (slot.hold?.id ?? slot.request.id) : null
+  const letAsk = useMutation({ mutationFn: () => letAskAgain(holdId!), onSuccess: onLetAsk, onSettled: () => invalidateWorkers(qc) })
+  useEffect(() => {
+    forgetTypedCode(slot.request.id)
+    if (!document.activeElement || document.activeElement === document.body) ref.current?.focus()
+  }, [slot.request.id])
+  const stated = [slot.request.name, slot.state === 'approved' ? slot.worker : null]
+  return (
+    <div className="flex items-start gap-3.5 px-4 py-3.5 sm:px-5">
+      <span aria-hidden="true" className={`grid size-10 shrink-0 place-items-center rounded-lg bg-surface-2 ${words.tone === 'ok' ? 'text-accent' : 'text-neutral-400'}`}>
+        <Icon name={words.tone === 'ok' ? 'check' : 'info'} size={20} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <h4 ref={ref} tabIndex={-1} className={`${nameClamp} font-semibold outline-none`}><Stated text={words.title} stated={stated} /></h4>
+        <p className="mt-0.5 text-sm text-neutral-400">
+          {words.body}
+          {slot.state === 'approved' && <> <HrefLink href={settingsHref('transcoding', 'workers', slot.worker)} className="text-neutral-100 underline">Open its page</HrefLink></>}
+        </p>
+        {holdId && (
+          <div className="mt-2.5">
+            <Button small busy={letAsk.isPending} onClick={() => letAsk.mutate()}>{slot.state === 'turned-away' && slot.here ? 'Undo' : 'Let it ask again'}</Button>
+          </div>
+        )}
+        {letAsk.isError && <p role="alert" className="mt-2 text-sm text-red-300">{sentence(errorText(letAsk.error, 'It couldn’t be let ask again. Try again.'))}</p>}
+      </div>
+    </div>
+  )
+}
+
+/** A machine turned away whose hold lasts: where from, until when, and Let it ask again. */
+function HoldRow({ hold: h, now, onFreed }: { hold: TurnedAway; now: number; onFreed: () => void }) {
+  const qc = useQueryClient()
+  const line = holdLine(h, new Date(now))
+  const letAsk = useMutation({ mutationFn: () => letAskAgain(h.id), onSuccess: onFreed, onSettled: () => invalidateWorkers(qc) })
+  return (
+    <div className="flex items-start gap-3.5 px-4 py-3.5 sm:px-5">
+      <MachineIcon worker />
+      <div className="min-w-0 flex-1">
+        <MachineName name={h.name} className="font-semibold" />
+        <p className="mt-0.5 text-sm break-words text-neutral-400">
+          {line.what && <><bdi>{line.what}</bdi> · </>}
+          {line.what ? 'from' : 'From'} <span className="font-mono text-[0.95em]">{h.address}</span> · {line.until}
+        </p>
+        <div className="mt-2.5"><Button small busy={letAsk.isPending} onClick={() => letAsk.mutate()}>Let it ask again</Button></div>
+        {letAsk.isError && <p role="alert" className="mt-2 text-sm text-red-300">{sentence(errorText(letAsk.error, 'It couldn’t be let ask again. Try again.'))}</p>}
+      </div>
+    </div>
   )
 }
 
 /** One machine asking: Approve… asks for its code in the row, or Turn away. */
 export function AskingRow({ request: r, now, workers, onApproved, onTurnedAway }: { request: JoinRequest; now: number; workers?: readonly Worker[]; onApproved: (w: Worker) => void; onTurnedAway: () => void }) {
-  const answer = useAnswerRequest(r, { approved: onApproved, turnedAway: onTurnedAway })
-  const [typed, setTyped] = useState<string | null>(null)
+  const [typed, setTyped] = useTypedCode(r.id)
+  const answer = useAnswerRequest(r, {
+    approved: (w) => { setTyped(null); onApproved(w) },
+    turnedAway: () => { setTyped(null); onTurnedAway() },
+  })
   const cancel = () => { setTyped(null); answer.clearCodeError() }
   return (
     <AskingMachine

@@ -1,12 +1,15 @@
 // @vitest-environment happy-dom
 // @vitest-environment-options {"url":"http://wmm.test/"}
 import { QueryClient } from '@tanstack/react-query'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { useRouterState } from '@tanstack/react-router'
+import { act } from 'react'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { serverQuery } from '../../../api/queries'
-import { workersHubQuery } from '../../../api/workers'
-import { draw, fakeServer } from '../../../testing/press'
-import { hub, RELEASE, VERSION } from '../../../lib/workersStandIns'
-import { JoinStartStep } from './AddWorker'
+import { workersHubQuery, type JoinRequest, type Worker } from '../../../api/workers'
+import { draw, fakeServer, press, settle, type, type Drawn } from '../../../testing/press'
+import { hub, RELEASE, request, VERSION, worker } from '../../../lib/workersStandIns'
+import { AddWorkerFlow, JoinStartStep } from './AddWorker'
+import { forgetTypedCode } from './asking'
 
 // Add a worker pressed, against a stand-in server.
 
@@ -39,5 +42,104 @@ describe('Start it on a Mac', () => {
     expect(link.href).toBe('https://watchmy.media/download')
     expect(link.target).toBe('_blank')
     expect(link.rel).toBe('noreferrer')
+  })
+})
+
+/** The flow at its own address, as the router gives it the step. */
+function Flow() {
+  const path = useRouterState({ select: (s) => s.location.pathname })
+  return <AddWorkerFlow step={path.split('/')[5]} />
+}
+
+/** A stand-in server for joining by approval; `state` changes as the real one's does, and `changed` is its event. */
+function joining() {
+  const s = fakeServer()
+  const state = { requests: [] as JoinRequest[], workers: [worker('node-a')] as Worker[] }
+  s.on('GET', '/api/settings/workers', () => ({ status: 200, body: hub(state) }))
+  s.on('GET', '/api/server', () => ({ status: 200, body: { name: 'Lantern House', version: VERSION } }))
+  s.on('POST', '/api/settings/workers/requests/{id}/approve', ({ params, body }) => {
+    const r = state.requests.find((q) => q.id === params.id)
+    if (!r) return { status: 404, body: { title: 'Not Found', status: 404 } }
+    if ((body as { code: string }).code !== '7KQ2') return { status: 422, body: { type: 'https://watchmy.media/problems/wrong-code', title: 'Unprocessable Entity', status: 422 } }
+    state.requests = state.requests.filter((q) => q !== r)
+    const w = worker(r.name, { ownKey: true, keyId: 30, install: 'deb', joined: false, state: 'not_answering', capabilities: undefined })
+    state.workers = [...state.workers, w]
+    return { status: 200, body: w }
+  })
+  s.on('POST', '/api/settings/workers/requests/{id}/turn-away', ({ params }) => {
+    state.requests = state.requests.filter((q) => q.id !== params.id)
+    return { status: 204 }
+  })
+  return { ...s, state }
+}
+
+async function changed(d: Drawn) {
+  await act(async () => { await d.qc.invalidateQueries({ queryKey: ['workers'] }) })
+  await settle()
+}
+
+async function toStart(): Promise<Drawn> {
+  const d = await draw(<Flow />, { path: '/settings/transcoding/workers/add/where' })
+  await press(d.input(/^Linux ?One command/))
+  await press(d.button('Show how to start it'))
+  expect(d.path()).toBe('/settings/transcoding/workers/add/start')
+  return d
+}
+
+describe('Add a worker, joined by approval', () => {
+  afterEach(() => forgetTypedCode())
+
+  it('moves on to Approve it when the machine asks, and approves it with the code typed from it', async () => {
+    const s = joining()
+    const d = await toStart()
+    s.state.requests = [request()]
+    await changed(d)
+    expect(d.path()).toBe('/settings/transcoding/workers/add/approve')
+    const field = d.input(/^Code nas-box shows/)
+    // The code is kept as the machine writes it: upper case, without spaces or dashes, four characters.
+    await type(field, '7k-q 2x')
+    expect(field.value).toBe('7KQ2')
+    await press(d.button(/^Approve nas-box/))
+    expect(s.to('POST', '/api/settings/workers/requests/r1/approve').map((x) => x.body)).toEqual([{ code: '7KQ2' }])
+    expect(d.path()).toBe('/settings/transcoding/workers/add/ready')
+  })
+
+  it('a second machine asking keeps what was typed for the first', async () => {
+    const s = joining()
+    const d = await toStart()
+    s.state.requests = [request()]
+    await changed(d)
+    await type(d.input(/^Code nas-box shows/), '7KQ')
+    s.state.requests = [...s.state.requests, request({ id: 'r3', name: 'garage-box', askedAt: new Date().toISOString() })]
+    await changed(d)
+    expect(d.words()).toContain('2 machines asked')
+    // In the list, the first machine's field is open with its code.
+    expect(d.input(/^Code nas-box shows/).value).toBe('7KQ')
+  })
+
+  it('a request that goes stays said on Approve it, not dropped back to Start it with nothing said', async () => {
+    const s = joining()
+    const d = await toStart()
+    s.state.requests = [request()]
+    await changed(d)
+    s.state.requests = []
+    await changed(d)
+    expect(d.path()).toBe('/settings/transcoding/workers/add/approve')
+    expect(d.words()).toContain('No machine is asking now')
+    expect(d.words()).toContain('nas-box stopped asking')
+    await press(d.button('Back'))
+    expect(d.path()).toBe('/settings/transcoding/workers/add/start')
+  })
+
+  it('turning it away says so in its place, with Undo', async () => {
+    const s = joining()
+    const d = await toStart()
+    s.state.requests = [request()]
+    await changed(d)
+    await press(d.button('Turn it away'))
+    expect(s.to('POST', '/api/settings/workers/requests/r1/turn-away')).toHaveLength(1)
+    expect(d.path()).toBe('/settings/transcoding/workers/add/approve')
+    expect(d.words()).toContain('nas-box was turned away')
+    expect(d.button('Undo')).toBeTruthy()
   })
 })

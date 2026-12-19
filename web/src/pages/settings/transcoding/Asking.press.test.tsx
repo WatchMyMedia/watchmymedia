@@ -1,0 +1,134 @@
+// @vitest-environment happy-dom
+// @vitest-environment-options {"url":"http://wmm.test/"}
+import { useQuery } from '@tanstack/react-query'
+import { act } from 'react'
+import { afterEach, describe, expect, it } from 'vitest'
+import { workersHubQuery, type JoinRequest, type TurnedAway, type Worker } from '../../../api/workers'
+import { hub, request, worker } from '../../../lib/workersStandIns'
+import { draw, fakeServer, press, settle, type, type Drawn } from '../../../testing/press'
+import { forgetTypedCode } from './asking'
+import { AskingSection } from './Workers'
+
+// Transcoding's machines asking, pressed against a stand-in server whose
+// requests, workers and holds change as the real one's do.
+
+const WRONG = { type: 'https://watchmy.media/problems/wrong-code', title: 'Unprocessable Entity', status: 422 }
+const GONE = { title: 'Not Found', status: 404, detail: 'No such request.' }
+const HOLD_UNTIL = new Date(Date.now() + 24 * 3600_000).toISOString()
+
+function server(requests: JoinRequest[], turnedAway: TurnedAway[] = []) {
+  const s = fakeServer()
+  const state = { requests, workers: [worker('node-a')] as Worker[], turnedAway }
+  s.on('GET', '/api/settings/workers', () => ({ status: 200, body: hub(state) }))
+  s.on('POST', '/api/settings/workers/requests/{id}/approve', ({ params, body }) => {
+    const r = state.requests.find((q) => q.id === params.id)
+    if (!r) return { status: 404, body: GONE }
+    if ((body as { code: string }).code !== '7KQ2') return { status: 422, body: WRONG }
+    state.requests = state.requests.filter((q) => q !== r)
+    const w = worker(r.name, { ownKey: true, keyId: 20 })
+    state.workers = [...state.workers, w]
+    return { status: 200, body: w }
+  })
+  s.on('POST', '/api/settings/workers/requests/{id}/turn-away', ({ params }) => {
+    const r = state.requests.find((q) => q.id === params.id)
+    if (!r) return { status: 404, body: GONE }
+    state.requests = state.requests.filter((q) => q !== r)
+    // A hold has an id of its own: the page finds it by name and address.
+    state.turnedAway = [...state.turnedAway, { id: `h-${r.id}`, name: r.name, machine: 'Linux · Intel N100', address: r.address, until: HOLD_UNTIL }]
+    return { status: 204 }
+  })
+  s.on('DELETE', '/api/settings/workers/holds/{id}', ({ params }) => {
+    state.turnedAway = state.turnedAway.filter((h) => h.id !== params.id)
+    return { status: 204 }
+  })
+  return { ...s, state }
+}
+
+function Asking() {
+  const q = useQuery(workersHubQuery)
+  return q.data ? <AskingSection requests={q.data.requests ?? []} workers={q.data.workers} turnedAway={q.data.turnedAway} /> : null
+}
+
+/** As the server's workers.changed event does: the hub is read again. */
+async function changed(d: Drawn) {
+  await act(async () => { await d.qc.invalidateQueries() })
+  await settle()
+}
+
+afterEach(() => {
+  document.body.innerHTML = ''
+  forgetTypedCode()
+})
+
+describe('turning a machine away on Transcoding', () => {
+  it('says so where its row was, that its address can’t ask until the hold ends, and Undo lets it ask again', async () => {
+    const s = server([request()])
+    const d = await draw(<Asking />)
+    await press(d.button('Turn away'))
+    expect(s.to('POST', '/api/settings/workers/requests/r1/turn-away')).toHaveLength(1)
+    expect(d.words()).toContain('nas-box was turned away')
+    expect(d.words()).toMatch(/Nothing was made for it\. No machine at 192\.0\.2\.31 can ask to help until (tomorrow at )?\d/)
+    // Focus that was on the row's button comes to its line.
+    expect(document.activeElement?.textContent).toBe('nas-box was turned away')
+    // Said once: not again in the list of holds.
+    expect(d.words()).not.toContain('Let it ask again')
+    await press(d.button('Undo'))
+    expect(s.to('DELETE', '/api/settings/workers/holds/h-r1')).toHaveLength(1)
+    expect(d.words()).toContain('nas-box can ask again')
+    expect(d.words()).toContain('Machines at 192.0.2.31 can ask to help again. If it doesn’t ask by itself, start it again.')
+  })
+
+  it('lists the machines still turned away, with Let it ask again', async () => {
+    const s = server([], [{ id: 'h9', name: 'garage-pc', machine: 'Windows · Intel Arc', address: '192.0.2.40', until: HOLD_UNTIL }])
+    const d = await draw(<Asking />)
+    expect(d.words()).toContain('Turned away')
+    expect(d.words()).toMatch(/garage-pc ?Windows · Intel Arc · from 192\.0\.2\.40 · Can’t ask until/)
+    expect(d.words()).toContain('A machine turned away, and any machine at its address, can’t ask to help until its time is up.')
+    await press(d.button('Let it ask again'))
+    expect(s.to('DELETE', '/api/settings/workers/holds/h9')).toHaveLength(1)
+    expect(d.words()).toContain('garage-pc can ask again')
+  })
+})
+
+describe('a request that goes', () => {
+  it('approving one that ran out keeps a line in its place that says so', async () => {
+    const s = server([request()])
+    const d = await draw(<Asking />)
+    await press(d.button('Approve…'))
+    // It runs out while the code is typed.
+    s.state.requests = []
+    await type(d.input(/^Code nas-box shows/), '7KQ2')
+    await press(d.button('Approve'))
+    expect(s.to('POST', '/api/settings/workers/requests/r1/approve')).toHaveLength(1)
+    expect(d.words()).toContain('nas-box stopped asking')
+    expect(d.words()).toContain('Its request ran out after 10 minutes, or someone else answered it.')
+  })
+
+  it('one that another admin approved says by whom', async () => {
+    const s = server([request()])
+    const d = await draw(<Asking />)
+    s.state.requests = []
+    s.state.workers = [...s.state.workers, worker('nas-box', { ownKey: true, keyId: 20, approvedBy: 'Sam', approvedAt: new Date().toISOString() })]
+    await changed(d)
+    expect(d.words()).toContain('nas-box was approved by Sam')
+    expect(d.button('Open its page')).toBeTruthy()
+  })
+
+  it('a second machine asking keeps the first one’s row, its typed code and a line for each, in the order they asked', async () => {
+    const s = server([request()])
+    const d = await draw(<Asking />)
+    await press(d.button('Approve…'))
+    await type(d.input(/^Code nas-box shows/), '7KQ')
+    s.state.requests = [...s.state.requests, request({ id: 'r3', name: 'garage-pc', askedAt: new Date().toISOString() })]
+    await changed(d)
+    expect(d.input(/^Code nas-box shows/).value).toBe('7KQ')
+    const listed = () => document.querySelector('section')!.textContent!
+    expect(listed().indexOf('nas-box')).toBeLessThan(listed().indexOf('garage-pc'))
+    expect(document.querySelector('[role=status]')?.textContent).toBe('garage-pc is asking to help')
+    await type(d.input(/^Code nas-box shows/), '7KQ2')
+    await press(d.button('Approve'))
+    expect(d.words()).toContain('nas-box is approved')
+    expect(d.words()).toContain('1 machine is asking to help')
+    expect(listed().indexOf('nas-box is approved')).toBeLessThan(listed().indexOf('garage-pc'))
+  })
+})

@@ -42,7 +42,7 @@ export const WORKERS_KEY = ['workers'] as const
 /** This server, the workers, the keys and which machine takes a play: the Transcoding page's one request. */
 export const workersHubQuery = queryOptions({
   queryKey: ['workers', 'hub'],
-  queryFn: async () => unwrap(await api.GET('/api/settings/workers')),
+  queryFn: async (): Promise<WorkersHub> => unwrap(await api.GET('/api/settings/workers')),
 })
 
 /**
@@ -57,7 +57,7 @@ export const workersHubLookingQuery = queryOptions({ ...workersHubQuery, refetch
 export const workerQuery = (name: string) =>
   queryOptions({
     queryKey: ['workers', 'worker', name],
-    queryFn: async () => unwrap(await api.GET('/api/settings/workers/{name}', { params: { path: { name } } })),
+    queryFn: async (): Promise<WorkerDetail> => unwrap(await api.GET('/api/settings/workers/{name}', { params: { path: { name } } })),
   })
 
 /** Reads every worker reply again after a change. */

@@ -423,7 +423,7 @@ describe('Add a worker', () => {
   })
 
   it('step 3: the machine, a field for its code, Turn it away, and Approve marked away from home', async () => {
-    const html = await draw(<ApproveStep place="linux" asking={[request()]} onApproved={noop} />, { path: `${base}/approve`, away: true })
+    const html = await draw(<ApproveStep place="linux" slots={[{ request: request(), state: 'asking' }]} onAnswered={noop} />, { path: `${base}/approve`, away: true })
     const words = text(html)
     expect(words).toContain('Approve nas-box')
     // The name in the button is set apart and held to two lines, however long it is.
@@ -435,7 +435,7 @@ describe('Add a worker', () => {
     expect(html).toMatch(/<input[^>]*value=""/)
     expect(words).toContain('Not the machine you started? Choose Turn it away ; it can’t ask again for a day.')
     expect(words).toContain('Away from home, this asks for your password.')
-    const two = text(await draw(<ApproveStep place="linux" asking={[request(), request({ id: 'r3', name: 'garage-pc' })]} onApproved={noop} />, { path: `${base}/approve` }))
+    const two = text(await draw(<ApproveStep place="linux" slots={[{ request: request(), state: 'asking' }, { request: request({ id: 'r3', name: 'garage-pc' }), state: 'asking' }]} onAnswered={noop} />, { path: `${base}/approve` }))
     expect(two).toContain('2 machines asked')
     expect(two).toContain('garage-pc')
     expect(two).toContain('Turn away')

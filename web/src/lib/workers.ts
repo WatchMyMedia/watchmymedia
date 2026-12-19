@@ -1,5 +1,5 @@
 import type { components } from '../api/schema'
-import type { JoinRequest, MadeWorkerKey, Placement, Worker, WorkerCommands, WorkerFileRequest, WorkerFolder, WorkerKey, WorkersHub, WorkerState, WorkerSystem, WorkerUpdateCommand } from '../api/workers'
+import type { JoinRequest, MadeWorkerKey, Placement, TurnedAway, Worker, WorkerCommands, WorkerFileRequest, WorkerFolder, WorkerKey, WorkersHub, WorkerState, WorkerSystem, WorkerUpdateCommand } from '../api/workers'
 import { resolveStep, type FlowStep } from './flowSteps'
 import { APP_RETURN, joinCode } from './joinCode'
 import { plural, relativeTime, resolutionLabel, sentence } from './format'
@@ -793,6 +793,99 @@ export function askingTitle(n: number): string {
 
 export const ASKING_NOTE = 'Approve asks for the code the machine shows, so only one you started can join. Requests come only from this network and go away after 10 minutes; Turn away keeps that machine from asking again for a day.'
 
+/** Until when a hold lasts: "8:16 PM", "tomorrow at 8:16 PM", "20 December at 8:16 PM". */
+export function untilWords(iso: string, now = new Date(), locale?: string): string {
+  const at = new Date(iso)
+  if (Number.isNaN(at.getTime())) return 'for a day'
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const days = Math.round((day(at) - day(now)) / 86_400_000)
+  const time = timeOfDay(at.getTime(), locale)
+  return days <= 0 ? `until ${time}` : days === 1 ? `until tomorrow at ${time}` : `until ${dayWords(iso, now)} at ${time}`
+}
+
+/**
+ * How this visit answered a machine that asked: approved or turned away
+ * here, or let ask again after.
+ */
+export type AskingAnswer = { kind: 'approved'; worker: string } | { kind: 'turned-away' } | { kind: 'let-ask' }
+
+/**
+ * A machine that asked during a visit, in its place in the list: still
+ * asking, or what became of it. A row that ends leaves its line where it
+ * was, so nothing under it moves and nothing said goes with the row.
+ */
+export type AskingSlot = { request: JoinRequest } & (
+  | { state: 'asking' }
+  | { state: 'approved'; worker: string; by?: string; here: boolean }
+  | { state: 'turned-away'; hold?: TurnedAway; here: boolean }
+  | { state: 'let-ask' }
+  | { state: 'gone' }
+)
+
+/** The hold a turned-away request left, by its id, else by the name and address it asked under. */
+export function holdFor(r: Pick<JoinRequest, 'id' | 'name' | 'address'>, holds: readonly TurnedAway[] | undefined): TurnedAway | undefined {
+  return holds?.find((h) => h.id === r.id) ?? holds?.find((h) => h.name === r.name && h.address === r.address)
+}
+
+/**
+ * Every machine seen asking this visit, each in its place: answered here,
+ * answered elsewhere (a worker of its name approved since it asked, or a
+ * hold under its name and address), or gone without a trace (it ran out).
+ */
+export function askingSlots(
+  seen: readonly JoinRequest[], current: readonly JoinRequest[], answered: Readonly<Record<string, AskingAnswer>>,
+  hub?: { workers?: readonly Worker[]; turnedAway?: readonly TurnedAway[] },
+): AskingSlot[] {
+  return seen.map((request): AskingSlot => {
+    if (current.some((q) => q.id === request.id)) return { request, state: 'asking' }
+    const a = answered[request.id]
+    if (a?.kind === 'approved') return { request, state: 'approved', worker: a.worker, here: true }
+    if (a?.kind === 'let-ask') return { request, state: 'let-ask' }
+    const hold = holdFor(request, hub?.turnedAway)
+    if (a?.kind === 'turned-away' || hold) return { request, state: 'turned-away', hold, here: a?.kind === 'turned-away' }
+    const asked = Date.parse(request.askedAt)
+    const w = hub?.workers?.find((x) => x.ownKey && x.name === request.name && Date.parse(x.approvedAt ?? x.firstSeen) >= asked)
+    if (w) return { request, state: 'approved', worker: w.name, by: w.approvedBy, here: false }
+    return { request, state: 'gone' }
+  })
+}
+
+/** What a line in a row's place says. Names are the machine's own, for the page to set apart. */
+export function askingSlotWords(slot: Exclude<AskingSlot, { state: 'asking' }>, now = new Date(), locale?: string): { tone: 'ok' | 'info'; title: string; body: string } {
+  const r = slot.request
+  switch (slot.state) {
+    case 'approved':
+      return {
+        tone: 'ok',
+        title: slot.here ? `${slot.worker} is approved` : `${slot.worker} was approved${slot.by ? ` by ${slot.by}` : ''}`,
+        body: 'It tests what it converts with, about a minute, then takes plays.',
+      }
+    case 'turned-away':
+      return {
+        tone: 'info',
+        title: `${r.name} was turned away`,
+        body: `Nothing was made for it. No machine at ${slot.hold?.address ?? r.address} can ask to help ${slot.hold ? untilWords(slot.hold.until, now, locale) : 'for a day'}.`,
+      }
+    case 'let-ask':
+      return { tone: 'info', title: `${r.name} can ask again`, body: `Machines at ${r.address} can ask to help again. If it doesn’t ask by itself, start it again.` }
+    case 'gone':
+      return { tone: 'info', title: `${r.name} stopped asking`, body: 'Its request ran out after 10 minutes, or someone else answered it. If the machine still shows a code, it has asked again.' }
+  }
+}
+
+/** The machines turned away whose hold lasts, but not those already said in a line this visit. */
+export function holdsListed(holds: readonly TurnedAway[] | undefined, slots: readonly AskingSlot[], now = Date.now()): TurnedAway[] {
+  const said = new Set(slots.flatMap((s) => (s.state === 'turned-away' && s.hold ? [s.hold.id] : [])))
+  return (holds ?? []).filter((h) => !said.has(h.id) && !(Date.parse(h.until) <= now))
+}
+
+/** A hold's line on Transcoding: what the machine said it is, where from, and until when. */
+export function holdLine(h: TurnedAway, now = new Date(), locale?: string): { what: string; until: string } {
+  return { what: h.machine ?? '', until: `Can’t ask ${untilWords(h.until, now, locale)}` }
+}
+
+export const HOLDS_NOTE = 'A machine turned away, and any machine at its address, can’t ask to help until its time is up. Let it ask again ends that now.'
+
 /** A machine asking or joined, as the words name it. */
 type Named = { name: string; install?: string; system?: Pick<WorkerSystem, 'os'> }
 
@@ -1133,9 +1226,10 @@ export function waitingFor(place: JoinPlace): string {
 }
 
 /** Step 3's title and why, for one machine or several. */
-export function approveStepWords(asking: readonly Pick<JoinRequest, 'name'>[]): { title: string; lede: string } {
-  if (asking.length === 1) return { title: `Approve ${asking[0].name}`, lede: 'A machine asked to help convert for this server. Type the code it shows to approve it.' }
-  return { title: `${asking.length} machines asked`, lede: 'Approve the one you started: type the code it shows. The others stay on the Transcoding page.' }
+export function approveStepWords(asking: readonly { request: Pick<JoinRequest, 'name'> }[], asked = asking.length): { title: string; lede: string } {
+  if (!asking.length) return { title: 'No machine is asking now', lede: 'What became of each is below. A machine that asks again shows here; Back goes to Start it.' }
+  if (asked === 1) return { title: `Approve ${asking[0].request.name}`, lede: 'A machine asked to help convert for this server. Type the code it shows to approve it.' }
+  return { title: `${asked} machines asked`, lede: 'Approve the one you started: type the code it shows. The others stay on the Transcoding page.' }
 }
 
 // ---- a worker's page, by how it was installed

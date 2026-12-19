@@ -1,0 +1,79 @@
+import { useLayoutEffect, useState, type RefObject } from 'react'
+import type { JoinRequest, TurnedAway, Worker } from '../../../api/workers'
+import { askingSlots, type AskingAnswer } from '../../../lib/workers'
+import { stillBy } from '../../../lib/stillBy'
+
+/**
+ * The machines asking during a visit, each kept in its place once it is
+ * answered or goes, oldest first, so a row that ends leaves a line and
+ * one that arrives comes in at the end. `arrived` names what came after
+ * the page opened, for a live region.
+ */
+export function useAskingSlots(current: readonly JoinRequest[], hub?: { workers?: readonly Worker[]; turnedAway?: readonly TurnedAway[] }) {
+  const [seen, setSeen] = useState<JoinRequest[]>(() => [...current].sort((a, b) => Date.parse(a.askedAt) - Date.parse(b.askedAt)))
+  const [answered, setAnswered] = useState<Record<string, AskingAnswer>>({})
+  const [arrived, setArrived] = useState('')
+  const fresh = current.filter((r) => !seen.some((s) => s.id === r.id)).sort((a, b) => Date.parse(a.askedAt) - Date.parse(b.askedAt))
+  if (fresh.length) {
+    setSeen([...seen, ...fresh])
+    setArrived(fresh.length === 1 ? `${fresh[0].name} is asking to help` : `${fresh.length} more machines are asking to help`)
+  }
+  return {
+    slots: askingSlots(seen, current, answered, hub),
+    answer: (id: string, a: AskingAnswer) => setAnswered((x) => ({ ...x, [id]: a })),
+    arrived,
+  }
+}
+
+// What was typed for each request, kept while the page is open: a row
+// that is drawn again (a second machine asking turns one machine's step
+// into a list) keeps its code. Null: the row's field isn't open.
+const typedCodes = new Map<string, string>()
+
+/** A request that ended takes what was typed for it along; and every one, between tests. */
+export function forgetTypedCode(id?: string) {
+  if (id === undefined) typedCodes.clear()
+  else typedCodes.delete(id)
+}
+
+export function useTypedCode(id: string): [string | null, (typed: string | null) => void] {
+  const [typed, setTyped] = useState<string | null>(() => typedCodes.get(id) ?? null)
+  return [typed, (t) => {
+    if (t === null) typedCodes.delete(id)
+    else typedCodes.set(id, t)
+    setTyped(t)
+  }]
+}
+
+/**
+ * Keeps what is under `ref` still when it grows or shrinks: while the
+ * pointer or focus is below it, the window scrolls by as much, before the
+ * change is painted. Browsers anchor scrolling only once scrolled, and
+ * Safari not at all, so a section arriving at the top of a page would
+ * otherwise move the choices under the pointer.
+ */
+export function useKeepBelowStill(ref: RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    let pointerY: number | null = null
+    const moved = (e: PointerEvent) => { pointerY = e.clientY }
+    document.addEventListener('pointermove', moved, { passive: true })
+    let height = el.getBoundingClientRect().height
+    const watch = new ResizeObserver(() => {
+      const box = el.getBoundingClientRect()
+      const focus = document.activeElement
+      const by = stillBy({
+        before: height, after: box.height, top: box.top, pointerY,
+        focusBelow: !!focus && focus !== document.body && !el.contains(focus) && !!(el.compareDocumentPosition(focus) & Node.DOCUMENT_POSITION_FOLLOWING),
+      })
+      height = box.height
+      if (by) window.scrollBy(0, by)
+    })
+    watch.observe(el)
+    return () => {
+      watch.disconnect()
+      document.removeEventListener('pointermove', moved)
+    }
+  }, [ref])
+}

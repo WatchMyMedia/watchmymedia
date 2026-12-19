@@ -73,7 +73,7 @@ export function TranscodingHub() {
   const banners = [machines && <WorkersBanner key="workers" hub={machines} />, banner && <div key="encoder">{banner}</div>].filter(Boolean)
   return (
     <HubPage crumbs={crumbs} title="Transcoding" lede={machines ? LEDE_WORKERS : LEDE} banner={banners.length ? banners : undefined}>
-      <AskingSection requests={hub?.requests ?? []} workers={hub?.workers ?? []} />
+      {hub && <AskingSection requests={hub.requests ?? []} workers={hub.workers} turnedAway={hub.turnedAway} />}
       {machines ? (
         <>
           <WhereConvertedSection

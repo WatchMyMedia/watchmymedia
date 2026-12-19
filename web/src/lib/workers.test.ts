@@ -7,7 +7,7 @@ import {
   codeFieldWords, dockerGpuOf, dockerLine, draftChanged, duplicateWords, joinsWithKey, encoderNameWords, fileRequest, freeKeyName, gpuFault, hubStatus, installWords, joinCode, joinedWords, joinPrintout, joinReadyWords,
   joinStep, keyLine, limitChoices, limitLine, machineActivityLine, machineKind, makeKeyRefusal, noWorkersYet, placeOf, readyWords, removeMachineWords, requestGoneWords,
   nameLike, nameLikeWords, skeleton, notSeenSince, renameRefusal, requestRefusalWords, revokeWords, sameResults, seenIn, settingsNote, startDraft, stepsFor, systemWords, turnedAwayWords, typedCode, waitedWords, wrongCodeWords, waitingFor, waitingReasons, workerChecks,
-  versionWords, workerLede, workerLine, workerPagePoll, workerPill, workerProblemWords,
+  versionWords, workerLede, workerLine, workerPagePoll, workerPill, workerProblemWords, askingSlots, askingSlotWords, holdFor, holdLine, holdsListed, untilWords,
 } from './workers'
 import { caps, COMMANDS, emptyHub, hub, key, macRequest, macWorker, noGpu, NOW, RELEASE, request, VERSION, worker } from './workersStandIns'
 
@@ -514,8 +514,12 @@ describe('joining by approval', () => {
   })
 
   it('titles step 3 for one machine or several', () => {
-    expect(approveStepWords([request()]).title).toBe('Approve nas-box')
-    expect(approveStepWords([request(), macRequest()]).title).toBe('2 machines asked')
+    const live = (r: ReturnType<typeof request>) => ({ request: r })
+    expect(approveStepWords([live(request())]).title).toBe('Approve nas-box')
+    expect(approveStepWords([live(request()), live(macRequest())]).title).toBe('2 machines asked')
+    // One still asking and one that went: the list, counting both.
+    expect(approveStepWords([live(request())], 2).title).toBe('2 machines asked')
+    expect(approveStepWords([], 1)).toEqual({ title: 'No machine is asking now', lede: 'What became of each is below. A machine that asks again shows here; Back goes to Start it.' })
   })
 
   it('finishes a machine joined by approval with its own key, and how it updates', () => {
@@ -572,5 +576,63 @@ describe('joining by approval', () => {
     expect(w.lede).toBe('Its key is revoked at once, so it stops converting for this server.')
     const idle = removeMachineWords(worker('nas-box', { install: 'deb', ownKey: true, joined: false, state: 'not_answering' }))
     expect(idle.detail).toBe('Nothing is converting on it now. To bring it back, start it again and approve it when it asks.')
+  })
+})
+
+describe('machines that asked, each kept in its place', () => {
+  const at = new Date('2026-12-18T20:05:00')
+  const hold = { id: 'h1', name: 'nas-box', machine: 'Linux · Intel N100', address: '192.0.2.31', until: '2026-12-19T19:58:00' }
+
+  it('keeps every machine seen in its place: asking, answered here, answered elsewhere, or gone', () => {
+    const seen = [request(), macRequest(), request({ id: 'r3', name: 'garage-box', address: '192.0.2.40' }), request({ id: 'r4', name: 'den-box' })]
+    const slots = askingSlots(seen, [seen[1]], { r1: { kind: 'turned-away' } }, {
+      turnedAway: [hold],
+      workers: [worker('garage-box', { ownKey: true, approvedBy: 'Sam', approvedAt: '2026-12-18T20:01:00Z' }), worker('den-box', { ownKey: true, firstSeen: '2026-12-01T00:00:00Z' })],
+    })
+    expect(slots.map((x) => x.state)).toEqual(['turned-away', 'asking', 'approved', 'gone'])
+    expect(slots[0]).toMatchObject({ hold, here: true })
+    expect(slots[2]).toMatchObject({ worker: 'garage-box', by: 'Sam', here: false })
+    // A worker of that name from before it asked isn't it.
+    expect(slots[3].state).toBe('gone')
+    expect(askingSlots([request()], [], { r1: { kind: 'let-ask' } }, { turnedAway: [hold] })[0].state).toBe('let-ask')
+    expect(askingSlots([request()], [], { r1: { kind: 'approved', worker: 'nas-box 2' } })[0]).toMatchObject({ state: 'approved', worker: 'nas-box 2', here: true })
+  })
+
+  it('finds a hold by its id, else by the name and address it asked under', () => {
+    expect(holdFor(request({ id: 'h1' }), [hold])).toBe(hold)
+    expect(holdFor(request(), [hold])).toBe(hold)
+    expect(holdFor(request({ address: '192.0.2.99' }), [hold])).toBeUndefined()
+  })
+
+  it('says what became of each, with the address held and until when', () => {
+    const r = request()
+    expect(askingSlotWords({ request: r, state: 'turned-away', hold, here: true }, at, 'en-GB')).toEqual({
+      tone: 'info', title: 'nas-box was turned away', body: 'Nothing was made for it. No machine at 192.0.2.31 can ask to help until tomorrow at 19:58.',
+    })
+    expect(askingSlotWords({ request: r, state: 'turned-away', here: true }, at).body).toBe('Nothing was made for it. No machine at 192.0.2.31 can ask to help for a day.')
+    expect(askingSlotWords({ request: r, state: 'let-ask' }, at)).toEqual({
+      tone: 'info', title: 'nas-box can ask again', body: 'Machines at 192.0.2.31 can ask to help again. If it doesn’t ask by itself, start it again.',
+    })
+    expect(askingSlotWords({ request: r, state: 'approved', worker: 'nas-box', here: true }, at).title).toBe('nas-box is approved')
+    expect(askingSlotWords({ request: r, state: 'approved', worker: 'nas-box', by: 'Sam', here: false }, at).title).toBe('nas-box was approved by Sam')
+    expect(askingSlotWords({ request: r, state: 'approved', worker: 'nas-box', here: false }, at).title).toBe('nas-box was approved')
+    expect(askingSlotWords({ request: r, state: 'gone' }, at)).toEqual({
+      tone: 'info', title: 'nas-box stopped asking', body: 'Its request ran out after 10 minutes, or someone else answered it. If the machine still shows a code, it has asked again.',
+    })
+  })
+
+  it('says until when a hold lasts, by the day', () => {
+    expect(untilWords('2026-12-18T23:15:00', at, 'en-GB')).toBe('until 23:15')
+    expect(untilWords('2026-12-19T19:58:00', at, 'en-GB')).toBe('until tomorrow at 19:58')
+    expect(untilWords('2026-12-21T08:00:00', at, 'en-GB')).toBe('until 21 December at 8:00')
+    expect(untilWords('not a time', at)).toBe('for a day')
+  })
+
+  it('lists the holds that last and weren’t said in a line already', () => {
+    const other = { ...hold, id: 'h2', name: 'garage-box', address: '192.0.2.40' }
+    const over = { ...hold, id: 'h3', until: '2026-12-18T19:00:00' }
+    const slots = askingSlots([request()], [], { r1: { kind: 'turned-away' } }, { turnedAway: [hold] })
+    expect(holdsListed([hold, other, over], slots, at.getTime())).toEqual([other])
+    expect(holdLine(other, at, 'en-GB')).toEqual({ what: 'Linux · Intel N100', until: 'Can’t ask until tomorrow at 19:58' })
   })
 })
