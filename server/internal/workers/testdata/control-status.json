@@ -34,7 +34,8 @@
   "update": {
     "version": "3.3.1",
     "state": "failed",
-    "error": "bad_signature"
+    "error": "signature",
+    "retryAt": "2026-12-19T21:20:00Z"
   },
   "retryAt": "2026-12-19T20:20:00Z",
   "duplicateFrom": "192.0.2.51",

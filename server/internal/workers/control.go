@@ -206,12 +206,26 @@ type ServerRef struct {
 type Update struct {
 	Version string `json:"version"`
 	// State is where installing it is, absent before anything has started
-	// or where the program isn't told.
+	// or where nothing reports it (UpdateReport).
 	State UpdateState `json:"state,omitempty"`
-	// Error is why the last try failed, with State failed: a short code
-	// such as download_failed, bad_signature or install_failed, which an
-	// app words.
+	// Error is why the last try failed, with State failed: a short code an
+	// app words. The Mac's updater says not_out (no such version in the
+	// feed), download, signature (the feed's), not_signed (the app inside),
+	// not_writable, plays (they didn't end in time), system (macOS too
+	// old), no_installer (a build that can't install updates) or failed.
 	Error string `json:"error,omitempty"`
+	// RetryAt is when it is tried again, with State failed.
+	RetryAt *time.Time `json:"retryAt,omitempty"`
+}
+
+// UpdateReport is what POST /api/control/update takes from what installs
+// an update, for the status's update: how installing Version goes. An
+// empty State clears it.
+type UpdateReport struct {
+	Version string      `json:"version"`
+	State   UpdateState `json:"state,omitempty"`
+	Error   string      `json:"error,omitempty"`
+	RetryAt *time.Time  `json:"retryAt,omitempty"`
 }
 
 // UpdateState is where installing an update is.
@@ -220,8 +234,8 @@ type UpdateState string
 // The states an update goes through.
 const (
 	// UpdateWaiting: downloaded and checked, and waiting for the plays the
-	// worker converts to end.
-	UpdateWaiting UpdateState = "waiting"
+	// worker converts to end or move elsewhere.
+	UpdateWaiting UpdateState = "waiting_for_plays"
 	// UpdateDownloading: being downloaded and checked.
 	UpdateDownloading UpdateState = "downloading"
 	// UpdateInstalling: being installed; the worker stops for it.
@@ -367,6 +381,17 @@ func controlHandler(c *Client, token, user string) http.Handler {
 	})
 	mux.HandleFunc("POST "+ControlPrefix+"/leave", func(w http.ResponseWriter, r *http.Request) {
 		writeStatus(w, c.Leave(r.Context()))
+	})
+	mux.HandleFunc("POST "+ControlPrefix+"/update", func(w http.ResponseWriter, r *http.Request) {
+		var u UpdateReport
+		if !readControl(w, r, &u) {
+			return
+		}
+		if err := c.SetUpdateState(u.Version, u.State, u.Error, u.RetryAt); err != nil {
+			refuseControl(w, http.StatusUnprocessableEntity, "invalid", err)
+			return
+		}
+		writeStatus(w, c.Status())
 	})
 	mux.HandleFunc("POST "+ControlPrefix+"/retest", func(w http.ResponseWriter, r *http.Request) {
 		writeStatus(w, c.Retest())

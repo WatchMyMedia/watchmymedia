@@ -110,7 +110,15 @@ func workerCommand() error {
 		// What it wanted as it started, then each change, and how
 		// installing goes back.
 		want(c.WantedUpdate())
-		go updating(func(version, state, code string) { c.SetUpdateState(version, workers.UpdateState(state), code) })
+		go updating(func(version, state, code string, retryAt time.Time) {
+			var at *time.Time
+			if !retryAt.IsZero() {
+				at = &retryAt
+			}
+			if err := c.SetUpdateState(version, workers.UpdateState(state), code, at); err != nil {
+				log.Warn("worker ignores what its launch daemon says of an update", "err", err)
+			}
+		})
 	}
 
 	// Health checks and the app's requests are answered from the start.

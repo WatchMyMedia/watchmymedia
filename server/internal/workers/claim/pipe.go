@@ -27,7 +27,8 @@ import (
 // Each line is at most maxLine bytes:
 //
 //	worker to service: "want <version>", or "want" for none
-//	service to worker: "state <version> <state> [<code>]", or "state" for none
+//	service to worker: "state <version> <state> [<code> [<retry at>]]", or
+//	"state" for none; the time is RFC 3339, in UTC
 const PipeEnv = "WATCHMYMEDIA_WORKER_DAEMON_PIPE"
 
 // maxLine is the longest line either side reads.
@@ -98,16 +99,20 @@ func (s *Service) listen(conn net.Conn) {
 }
 
 // Tell tells the worker how installing version goes, for its status's
-// update: state is one of those the worker knows (downloading, waiting,
-// installing, failed), and code, with failed, a short code for why; an
+// update: state is one of those the worker knows (downloading,
+// waiting_for_plays, installing, failed), and with failed, code is a short
+// code for why and retryAt, when not zero, when it is tried again; an
 // empty state clears it. A worker started later is told too.
-func (s *Service) Tell(version, state, code string) error {
+func (s *Service) Tell(version, state, code string, retryAt time.Time) error {
 	line := "state"
 	if state != "" {
-		if !floor.Reached(version) || !token.MatchString(state) || code != "" && !token.MatchString(code) {
+		if !floor.Reached(version) || !token.MatchString(state) || code != "" && !token.MatchString(code) || code == "" && !retryAt.IsZero() {
 			return fmt.Errorf("not a state the worker takes: %q %q %q", version, state, code)
 		}
 		line = strings.TrimSpace("state " + version + " " + state + " " + code)
+		if !retryAt.IsZero() {
+			line += " " + retryAt.UTC().Format(time.RFC3339)
+		}
 	}
 	s.tellMu.Lock()
 	defer s.tellMu.Unlock()
@@ -215,8 +220,9 @@ func (p *Pipe) send() {
 }
 
 // Run reads how installing goes, as the service says it, until the pipe
-// closes, and hands each to state: "" for none.
-func (p *Pipe) Run(state func(version, state, code string)) {
+// closes, and hands each to state: "" for none, and a zero retryAt for
+// none.
+func (p *Pipe) Run(state func(version, state, code string, retryAt time.Time)) {
 	var once sync.Once
 	defer once.Do(func() { _ = p.rw.Close() })
 	r := bufio.NewReaderSize(p.rw, maxLine)
@@ -229,13 +235,16 @@ func (p *Pipe) Run(state func(version, state, code string)) {
 			return
 		}
 		f := strings.Fields(line)
-		switch {
-		case len(f) == 1 && f[0] == "state":
-			state("", "", "")
-		case len(f) == 3 && f[0] == "state":
-			state(f[1], f[2], "")
-		case len(f) == 4 && f[0] == "state":
-			state(f[1], f[2], f[3])
+		if len(f) == 0 || f[0] != "state" || len(f) == 2 || len(f) > 5 {
+			continue
 		}
+		f = append(f, "", "", "", "")[:5]
+		var at time.Time
+		if f[4] != "" {
+			if at, err = time.Parse(time.RFC3339, f[4]); err != nil {
+				continue
+			}
+		}
+		state(f[1], f[2], f[3], at)
 	}
 }

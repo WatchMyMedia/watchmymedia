@@ -790,7 +790,7 @@ func (c *Client) statusLocked() ControlStatus {
 	if v, _ := c.updateToLocked(); v != "" {
 		st.Update = &Update{Version: v}
 		if c.updating.version == v {
-			st.Update.State, st.Update.Error = c.updating.state, c.updating.err
+			st.Update.State, st.Update.Error, st.Update.RetryAt = c.updating.state, c.updating.err, c.updating.retryAt
 		}
 	}
 	if !c.autoUpdate {

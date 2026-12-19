@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"watchmymedia/server/internal/config"
 	"watchmymedia/server/internal/workers/floor"
@@ -425,28 +427,36 @@ func (c *Client) writeUpdateLocked(v string) {
 var updateError = regexp.MustCompile(`^[a-z][a-z_]{0,31}$`)
 
 // SetUpdateState is how installing version goes, as what installs it says
-// (on a Mac, the launch daemon, over its pipe): the status's update shows
-// it while it names that version. An empty state clears it. A state not in
-// UpdateStates is ignored, and an error code goes with failed alone, and
-// only in its short form.
-func (c *Client) SetUpdateState(version string, state UpdateState, code string) {
-	if state != "" && !slices.Contains(UpdateStates, state) {
-		c.log.Warn("worker ignores an update state it doesn't know", "state", state)
-		return
+// (the Mac's launch daemon over its pipe, or the updater an app starts on
+// the control address): the status's update shows it while it names that
+// version. An empty state clears it. An error code, in its short form, and
+// when to try again go with failed alone.
+func (c *Client) SetUpdateState(version string, state UpdateState, code string, retryAt *time.Time) error {
+	switch {
+	case state == "":
+		version, code, retryAt = "", "", nil
+	case !slices.Contains(UpdateStates, state):
+		return fmt.Errorf("%w: an update's state is one of %v, not %q", ErrSetting, UpdateStates, state)
+	case !floor.Release(version):
+		return fmt.Errorf("%w: %q is not a release's version", ErrSetting, version)
+	case state != UpdateFailed && (code != "" || retryAt != nil):
+		return fmt.Errorf("%w: an error and a time to try again go with failed alone", ErrSetting)
+	case code != "" && !updateError.MatchString(code):
+		return fmt.Errorf("%w: an update's error is a short code, not %q", ErrSetting, code)
 	}
-	if state != UpdateFailed || !updateError.MatchString(code) {
-		code = ""
+	if retryAt != nil {
+		at := retryAt.UTC()
+		retryAt = &at
 	}
 	c.stMu.Lock()
 	defer c.stMu.Unlock()
-	if state == "" {
-		version = ""
+	u := &c.updating
+	if u.version == version && u.state == state && u.err == code && (u.retryAt == nil) == (retryAt == nil) && (retryAt == nil || u.retryAt.Equal(*retryAt)) {
+		return nil
 	}
-	if c.updating.version == version && c.updating.state == state && c.updating.err == code {
-		return
-	}
-	c.updating.version, c.updating.state, c.updating.err = version, state, code
+	u.version, u.state, u.err, u.retryAt = version, state, code, retryAt
 	c.bumpLocked()
+	return nil
 }
 
 // WantedUpdate is the version the worker last said to update to, "" for

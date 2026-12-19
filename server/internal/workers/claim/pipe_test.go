@@ -79,9 +79,13 @@ func TestDaemonPipe(t *testing.T) {
 	}
 	w := next(t, started, "worker")
 	pipe := NewPipe(w.worker)
-	type said struct{ version, state, code string }
+	type said struct {
+		version, state, code string
+		retryAt              time.Time
+	}
 	heard := make(chan said, 8)
-	go pipe.Run(func(v, s, c string) { heard <- said{v, s, c} })
+	hear := func(v, s, c string, at time.Time) { heard <- said{v, s, c, at} }
+	go pipe.Run(hear)
 
 	pipe.Want("3.3.1")
 	if v := next(t, wants, "version"); v != "3.3.1" {
@@ -97,21 +101,23 @@ func TestDaemonPipe(t *testing.T) {
 	}
 	nothing(t, wants, "a version root doesn't install")
 
-	if err := h.s.Tell("3.3.1", "downloading", ""); err != nil {
+	if err := h.s.Tell("3.3.1", "downloading", "", time.Time{}); err != nil {
 		t.Fatal(err)
 	}
-	if s := next(t, heard, "state"); s != (said{"3.3.1", "downloading", ""}) {
+	if s := next(t, heard, "state"); s != (said{"3.3.1", "downloading", "", time.Time{}}) {
 		t.Errorf("heard %+v", s)
 	}
-	if err := h.s.Tell("3.3.1", "failed", "bad_signature"); err != nil {
+	at := time.Date(2026, 12, 19, 21, 20, 0, 0, time.UTC)
+	if err := h.s.Tell("3.3.1", "failed", "signature", at.In(time.FixedZone("EST", -5*3600))); err != nil {
 		t.Fatal(err)
 	}
-	if s := next(t, heard, "state"); s != (said{"3.3.1", "failed", "bad_signature"}) {
+	if s := next(t, heard, "state"); s.version != "3.3.1" || s.state != "failed" || s.code != "signature" || !s.retryAt.Equal(at) {
 		t.Errorf("heard %+v", s)
 	}
-	for _, bad := range [][3]string{{"3.2.2", "failed", ""}, {"3.3.1", "Failed", ""}, {"3.3.1", "failed", "two words"}, {"3.3.1", "failed\nstate", ""}} {
-		if err := h.s.Tell(bad[0], bad[1], bad[2]); err == nil {
-			t.Errorf("told %q", bad)
+	for _, bad := range []said{{"3.2.2", "failed", "", time.Time{}}, {"3.3.1", "Failed", "", time.Time{}}, {"3.3.1", "failed", "two words", time.Time{}},
+		{"3.3.1", "failed\nstate", "", time.Time{}}, {"3.3.1", "failed", "", at}} {
+		if err := h.s.Tell(bad.version, bad.state, bad.code, bad.retryAt); err == nil {
+			t.Errorf("told %+v", bad)
 		}
 	}
 	nothing(t, heard, "a state the worker doesn't take")
@@ -120,13 +126,13 @@ func TestDaemonPipe(t *testing.T) {
 	w.Kill()
 	w = next(t, started, "worker started again")
 	again := NewPipe(w.worker)
-	go again.Run(func(v, s, c string) { heard <- said{v, s, c} })
-	if s := next(t, heard, "state told again"); s != (said{"3.3.1", "failed", "bad_signature"}) {
+	go again.Run(hear)
+	if s := next(t, heard, "state told again"); s.state != "failed" || s.code != "signature" || !s.retryAt.Equal(at) {
 		t.Errorf("heard %+v", s)
 	}
 	again.Want("3.3.1")
 	nothing(t, wants, "the version it wanted before")
-	if err := h.s.Tell("", "", ""); err != nil {
+	if err := h.s.Tell("", "", "", time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	if s := next(t, heard, "state cleared"); s != (said{}) {

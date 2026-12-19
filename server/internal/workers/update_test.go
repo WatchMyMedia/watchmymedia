@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"watchmymedia/server/internal/workers/floor"
 )
@@ -245,43 +246,68 @@ func TestAutoUpdate(t *testing.T) {
 	}
 }
 
-// What installs an update (the Mac's launch daemon) says how it goes, and
-// the status's update shows it while it names that version: a state the
-// worker knows, and an error code with failed alone.
+// What installs an update (the Mac's launch daemon over its pipe, or the
+// updater an app starts, on the control address with the full token) says
+// how it goes, and the status's update shows it while it names that
+// version: a state the worker knows, and an error code and a time to try
+// again with failed alone.
 func TestUpdateState(t *testing.T) {
 	t.Parallel()
 	c := NewClient(ClientConfig{Name: "attic", Version: "3.3.0", Install: InstallMacApp, Dir: t.TempDir(), Caps: nvenc})
 	signed(c, "3.3.1")
 	rev := c.Status().Rev
-	c.SetUpdateState("3.3.1", UpdateDownloading, "bad_signature")
-	if u := c.Status().Update; u == nil || u.State != UpdateDownloading || u.Error != "" || c.Status().Rev == rev {
+	if err := c.SetUpdateState("3.3.1", UpdateDownloading, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if u := c.Status().Update; u == nil || u.State != UpdateDownloading || c.Status().Rev == rev {
 		t.Errorf("downloading: %+v", u)
 	}
-	c.SetUpdateState("3.3.1", UpdateFailed, "bad_signature")
-	if u := c.Status().Update; u.State != UpdateFailed || u.Error != "bad_signature" {
+	at := time.Date(2026, 12, 19, 21, 20, 0, 0, time.UTC)
+	if err := c.SetUpdateState("3.3.1", UpdateFailed, "signature", &at); err != nil {
+		t.Fatal(err)
+	}
+	if u := c.Status().Update; u.State != UpdateFailed || u.Error != "signature" || u.RetryAt == nil || !u.RetryAt.Equal(at) {
 		t.Errorf("failed: %+v", u)
 	}
-	for _, bad := range []struct {
-		state UpdateState
-		code  string
-	}{{"rebooting", ""}, {"Failed", ""}} {
-		c.SetUpdateState("3.3.1", bad.state, bad.code)
-		if u := c.Status().Update; u.State != UpdateFailed {
-			t.Errorf("%q taken: %+v", bad.state, u)
+	for _, bad := range []UpdateReport{
+		{Version: "3.3.1", State: "rebooting"},
+		{Version: "3.3.1", State: "Failed"},
+		{Version: "3.3.1", State: UpdateFailed, Error: "Not A Code"},
+		{Version: "3.3.1", State: UpdateDownloading, Error: "download"},
+		{Version: "3.3.1", State: UpdateInstalling, RetryAt: &at},
+		{Version: "v3.3.1", State: UpdateInstalling},
+	} {
+		if err := c.SetUpdateState(bad.Version, bad.State, bad.Error, bad.RetryAt); !errors.Is(err, ErrSetting) {
+			t.Errorf("%+v taken: %v", bad, err)
 		}
 	}
-	c.SetUpdateState("3.3.1", UpdateFailed, "Not A Code")
-	if u := c.Status().Update; u.State != UpdateFailed || u.Error != "" {
-		t.Errorf("a code not in its short form: %+v", u)
+	if u := c.Status().Update; u.State != UpdateFailed || u.Error != "signature" {
+		t.Errorf("after refusals: %+v", u)
 	}
 	// About another version than the one the status names: not shown.
-	c.SetUpdateState("3.3.2", UpdateInstalling, "")
-	if u := c.Status().Update; u.Version != "3.3.1" || u.State != "" {
+	_ = c.SetUpdateState("3.3.2", UpdateInstalling, "", nil)
+	if u := c.Status().Update; u.Version != "3.3.1" || u.State != "" || u.RetryAt != nil {
 		t.Errorf("another version's state: %+v", u)
 	}
-	c.SetUpdateState("3.3.1", UpdateWaiting, "")
-	c.SetUpdateState("", "", "")
+	_ = c.SetUpdateState("3.3.1", UpdateWaiting, "", nil)
+	_ = c.SetUpdateState("", "", "", nil)
 	if u := c.Status().Update; u.State != "" || u.Error != "" {
 		t.Errorf("cleared: %+v", u)
+	}
+
+	// On the control address, with the full token.
+	h := controlHandler(c, "admin", "user")
+	post := func(body string) int {
+		req := httptest.NewRequest(http.MethodPost, ControlPrefix+"/update", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer admin")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	if code := post(`{"version":"3.3.1","state":"waiting_for_plays"}`); code != http.StatusOK || c.Status().Update.State != UpdateWaiting {
+		t.Errorf("reported: %d %+v", code, c.Status().Update)
+	}
+	if code := post(`{"version":"3.3.1","state":"waiting"}`); code != http.StatusUnprocessableEntity {
+		t.Errorf("a state it doesn't know: %d", code)
 	}
 }

@@ -155,17 +155,18 @@ type Client struct {
 	// ask, which decides it in setup, for a server chosen on the control
 	// address (chosen). wrote is the version updateFile names, and
 	// autoUpdate whether it is written at all.
-	proven        string
-	offered       string
-	chosen        bool
-	wrote         string
-	autoUpdate    bool
+	proven     string
+	offered    string
+	chosen     bool
+	wrote      string
+	autoUpdate bool
 	// updating is how installing version goes, as what installs it last
 	// said (SetUpdateState).
 	updating struct {
 		version string
 		state   UpdateState
 		err     string
+		retryAt *time.Time
 	}
 	approved      bool
 	keyText       string

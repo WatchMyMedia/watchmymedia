@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"strconv"
 	"sync"
+	"time"
 
 	"watchmymedia/server/internal/config"
 	"watchmymedia/server/internal/workers/claim"
@@ -59,7 +60,7 @@ func workerLog(cfg config.Worker) io.Writer {
 // daemon: want tells it the version to install, and run, until the pipe
 // closes, hands on how installing goes. Both are nil for a worker an app
 // started, which reads update.json instead.
-func daemonPipe(log *slog.Logger) (want func(version string), run func(state func(version, state, code string))) {
+func daemonPipe(log *slog.Logger) (want func(version string), run func(state func(version, state, code string, retryAt time.Time))) {
 	pipe, err := claim.ChildPipe()
 	if err != nil {
 		log.Warn("worker has no pipe to its launch daemon: it can't ask for updates", "err", err)

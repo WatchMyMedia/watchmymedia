@@ -299,7 +299,7 @@ func TestControlUserToken(t *testing.T) {
 	if status := call(http.MethodGet, "/status", "user"); status != http.StatusOK {
 		t.Errorf("the status with the user's token: %d", status)
 	}
-	for _, path := range []string{"/ask-again", "/server", "/leave"} {
+	for _, path := range []string{"/ask-again", "/server", "/leave", "/update"} {
 		if status := call(http.MethodPost, path, "user"); status != http.StatusForbidden {
 			t.Errorf("%s with the user's token: %d", path, status)
 		}
