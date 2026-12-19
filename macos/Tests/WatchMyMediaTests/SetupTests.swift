@@ -397,7 +397,7 @@ final class WorkerSummaryTests: XCTestCase {
         XCTAssertEqual(summary(.needsUpdate, update: "3.3.1").mark, .problem)
     }
 
-    /// The top of Settings, as its board words it.
+    /// The top of Settings, word for word.
     func testSettingsLines() {
         XCTAssertEqual(summary(.joined, plays: 2, inSettings: true),
             WorkerSummary(mark: .ok, title: "Converting 2 plays for Robin's server", detail: "Ready for up to 7 at once", action: .pause))
