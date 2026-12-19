@@ -96,11 +96,11 @@ private struct WorkerSettings: View {
                     Text("Turn off to pause. Plays already here finish first.")
                 }
                 .disabled(status == nil)
+                let choices = WorkerSettingsChange.playsChoices(measured: status?.measuredPlays ?? 0, current: status?.maxPlays ?? 0)
                 Picker(selection: Binding(get: { status?.maxPlays ?? 0 }, set: { worker.setMaxPlays($0) })) {
-                    Text(status.map { $0.measuredPlays > 0 ? "Automatic (\($0.measuredPlays))" : "Automatic" } ?? "Automatic").tag(0)
-                    Divider()
-                    ForEach(1...WorkerSettingsChange.maxPlaysRange.upperBound, id: \.self) { n in
-                        Text("\(n)").tag(n)
+                    ForEach(choices, id: \.self) { choice in
+                        Text(choice.label).tag(choice.plays)
+                        if choice.plays == 0, choices.count > 1 { Divider() }
                     }
                 } label: {
                     Text("Plays at once")

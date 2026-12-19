@@ -312,15 +312,45 @@ final class StartsTests: XCTestCase {
         await withCheckedContinuation { done in app.worker.stop { done.resume() } }
     }
 
-    /// Plays at once is what the server takes: automatic (0) to 64.
+    /// Plays at once offers what every app and the server's page offer,
+    /// case by case as the server's file lists them.
+    func testPlaysAtOnceOffersWhatEveryAppOffers() throws {
+        struct Cases: Decodable {
+            struct Case: Decodable {
+                struct Choice: Decodable { var value: Int; var label: String }
+                var what: String
+                var measured: Int
+                var current: Int
+                var choices: [Choice]
+            }
+            var most: Int
+            var cases: [Case]
+        }
+        let file = try JSONDecoder().decode(Cases.self, from: serverTestdata("plays-choices.json"))
+        XCTAssertEqual(file.most, WorkerSettingsChange.maxPlaysRange.upperBound)
+        XCTAssertFalse(file.cases.isEmpty)
+        for test in file.cases {
+            let choices = WorkerSettingsChange.playsChoices(measured: test.measured, current: test.current)
+            XCTAssertEqual(choices, test.choices.map { WorkerSettingsChange.PlaysChoice(plays: $0.value, label: $0.label) }, test.what)
+            XCTAssertTrue(choices.contains { $0.plays == test.current }, "\(test.what): the setting is one of them")
+        }
+        // Settings lists them, and nothing else.
+        let settings = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Sources/WatchMyMedia/SettingsWindow.swift"), encoding: .utf8)
+        XCTAssertTrue(settings.contains("WorkerSettingsChange.playsChoices(measured: status?.measuredPlays ?? 0, current: status?.maxPlays ?? 0)"))
+        XCTAssertTrue(settings.contains("Text(choice.label).tag(choice.plays)"))
+        XCTAssertFalse(settings.contains("maxPlaysRange"))
+    }
+
+    /// Plays at once is what the server takes: automatic (0) to 16.
     func testPlaysAtOnceStayWithinWhatTheServerTakes() async throws {
-        XCTAssertEqual(WorkerSettingsChange.maxPlaysRange, 0...64)
+        XCTAssertEqual(WorkerSettingsChange.maxPlaysRange, 0...16)
         let here = try await fake(joined(name: "Studio"))
         let app = try model(control: here)
         app.worker.choose(robin)
         await eventually(10, "joined") { app.worker.status?.state == .joined }
         app.worker.setMaxPlays(100)
-        await eventually(10, "64") { here.requests.contains(#"POST /api/control/settings {"maxPlays":64}"#) }
+        await eventually(10, "16") { here.requests.contains(#"POST /api/control/settings {"maxPlays":16}"#) }
         app.worker.setMaxPlays(-3)
         await eventually(10, "automatic") { here.requests.contains(#"POST /api/control/settings {"maxPlays":0}"#) }
         await withCheckedContinuation { done in app.worker.stop { done.resume() } }

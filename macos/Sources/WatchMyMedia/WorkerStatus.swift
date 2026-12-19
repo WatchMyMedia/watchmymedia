@@ -210,8 +210,24 @@ struct WorkerStatus: Decodable, Equatable, Sendable {
 /// A change to the settings both sides keep (`POST /api/control/settings`).
 /// What is nil is left as it is.
 struct WorkerSettingsChange: Encodable, Equatable, Sendable {
-    /// Plays at once, as the server's page takes it: 0 is automatic.
-    static let maxPlaysRange = 0...64
+    /// Plays at once, as the server takes it: 0 is automatic.
+    static let maxPlaysRange = 0...16
+
+    /// One of Plays at once's choices: 0 is automatic.
+    struct PlaysChoice: Equatable, Hashable, Sendable {
+        var plays: Int
+        var label: String
+    }
+
+    /// Plays at once's choices, as every app and the server's page list
+    /// them: Automatic with the number this Mac measured, then 1 to 16.
+    /// Before it has measured, Automatic alone, unless a number is set
+    /// already, which stays one to choose.
+    static func playsChoices(measured: Int, current: Int) -> [PlaysChoice] {
+        let automatic = PlaysChoice(plays: 0, label: measured > 0 ? "Automatic (\(measured))" : "Automatic")
+        guard measured > 0 || current > 0 else { return [automatic] }
+        return [automatic] + (1...maxPlaysRange.upperBound).map { PlaysChoice(plays: $0, label: "\($0)") }
+    }
 
     var paused: Bool?
     var maxPlays: Int?
