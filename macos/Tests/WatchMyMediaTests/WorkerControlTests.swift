@@ -2,22 +2,25 @@ import Foundation
 import XCTest
 @testable import WatchMyMedia
 
-/// A file the server's worker package keeps for the apps' tests, in
-/// server/internal/workers/testdata: read from the repository, never
-/// copied, so the app is held to what the server writes.
-func serverTestdata(_ name: String) throws -> Data {
+/// A file a server package keeps for the apps' tests, in its testdata
+/// folder (server/internal/workers/testdata by default): read from the
+/// repository, never copied, so the app is held to what the server writes
+/// and checks.
+func serverTestdata(_ name: String, of package: String = "workers") throws -> Data {
+    let folder = "server/internal/\(package)"
     let file = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("server/internal/workers/testdata/\(name)")
-    guard let data = FileManager.default.contents(atPath: file.path) else { throw MissingServerTestdata(path: file.path) }
+        .appendingPathComponent("\(folder)/testdata/\(name)")
+    guard let data = FileManager.default.contents(atPath: file.path) else { throw MissingServerTestdata(path: file.path, package: folder) }
     return data
 }
 
 /// Said as the test's failure, in place of an unwrapped nil.
 struct MissingServerTestdata: Error, CustomStringConvertible {
     let path: String
+    let package: String
     var description: String {
-        "\(path) is missing. The server's worker package writes it and its tests check it (server/internal/workers); "
+        "\(path) is missing. The server's tests check it (\(package)); "
             + "a branch without the server's worker changes doesn't have it, so merge them first."
     }
 }

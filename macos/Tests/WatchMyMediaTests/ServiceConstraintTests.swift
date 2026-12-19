@@ -5,39 +5,52 @@ import XCTest
 /// the plist's SpawnConstraint. build-app.sh holds the bundle's copy to the
 /// helper it signed (service-constraint.sh): a release's names the team and
 /// the identifier, an ad hoc build's the identifier alone, and anything else
-/// stops the build.
+/// stops the build. The worker's updater refuses a release whose plist
+/// doesn't name exactly the two its tests hold it to.
 @MainActor
 final class ServiceConstraintTests: XCTestCase {
     /// The team every release is signed by (Developer ID Application:
-    /// Eldwick Software LLC), and the identifier build-app.sh signs the
-    /// helper with.
-    static let releaseTeam = "6R8GZD78G3"
-    static let helperIdentifier = "media.watchmy.WatchMyMedia.watchmymedia"
+    /// Eldwick Software LLC) and the identifier build-app.sh signs the
+    /// helper with, as the updater requires them: one file, which the
+    /// updater's tests read too.
+    private var releaseTeam = ""
+    private var helperIdentifier = ""
 
     private static let macos = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     private var folder: URL!
 
     override func setUpWithError() throws {
+        let wanted = try Self.wanted()
+        releaseTeam = try XCTUnwrap(wanted["team-identifier"])
+        helperIdentifier = try XCTUnwrap(wanted["signing-identifier"])
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("service-constraint-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    /// The constraint the updater requires of a release's plist.
+    private static func wanted() throws -> [String: String] {
+        try JSONDecoder().decode([String: String].self, from: serverTestdata("service-constraint.json", of: "workers/macupdate"))
     }
 
     override func tearDownWithError() throws {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    /// The plist in the repository is a release's.
+    /// The plist in the repository is a release's: exactly what the
+    /// updater requires.
     func testTheServiceRunsOnlyTheReleasesHelper() throws {
         let plist = try Self.plist(Self.macos.appendingPathComponent("LaunchDaemons/\(SystemBackgroundItems.servicePlist)"))
-        XCTAssertEqual(plist["SpawnConstraint"] as? [String: String],
-                       ["team-identifier": Self.releaseTeam, "signing-identifier": Self.helperIdentifier])
+        XCTAssertEqual(plist["SpawnConstraint"] as? [String: String], try Self.wanted())
         XCTAssertEqual(plist["BundleProgram"] as? String, "Contents/Helpers/watchmymedia")
-        // The identifier is the one build-app.sh signs the helper with, and
-        // the helper is checked against the plist before the app is sealed.
+        // The updater requires the app's identifier and .watchmymedia, which
+        // is what build-app.sh signs the helper as; the helper is checked
+        // against the plist before the app is sealed.
+        let app = try XCTUnwrap(try Self.plist(Self.macos.appendingPathComponent("Info.plist"))["CFBundleIdentifier"] as? String)
+        XCTAssertEqual(app + ".watchmymedia", helperIdentifier)
         let build = try String(contentsOf: Self.macos.appendingPathComponent("build-app.sh"), encoding: .utf8)
         XCTAssertTrue(build.contains(#"for tool in ffmpeg ffprobe watchmymedia; do"#))
-        XCTAssertTrue(build.contains(#"sign --identifier "media.watchmy.WatchMyMedia.$tool""#))
+        XCTAssertTrue(build.contains("sign --identifier \"\(app).$tool\""))
         let check = try XCTUnwrap(build.range(of: #""$root/macos/service-constraint.sh" "$app/Contents/Library/LaunchDaemons/media.watchmy.WatchMyMedia.worker.plist""#))
         let seal = try XCTUnwrap(build.range(of: "\nsign \"$app\"\n"))
         XCTAssertLessThan(check.lowerBound, seal.lowerBound, "checked before the bundle is sealed")
@@ -48,7 +61,7 @@ final class ServiceConstraintTests: XCTestCase {
     func testAReleaseBuildKeepsTheTeamAndIdentifier() throws {
         let plist = try copyOfThePlist()
         let before = try Data(contentsOf: plist)
-        let helper = try fakeSigned(team: Self.releaseTeam, identifier: Self.helperIdentifier)
+        let helper = try fakeSigned(team: releaseTeam, identifier: helperIdentifier)
         let result = try run(plist: plist, helper: helper)
         XCTAssertEqual(result.status, 0, result.error)
         XCTAssertEqual(try Data(contentsOf: plist), before)
@@ -59,11 +72,11 @@ final class ServiceConstraintTests: XCTestCase {
     func testAnAdHocBuildDiffersOnlyByTheTeam() throws {
         let plist = try copyOfThePlist()
         let before = try Self.plist(plist)
-        let helper = try adHocSigned(identifier: Self.helperIdentifier)
+        let helper = try adHocSigned(identifier: helperIdentifier)
         let result = try run(plist: plist, helper: helper)
         XCTAssertEqual(result.status, 0, result.error)
         var after = try Self.plist(plist)
-        XCTAssertEqual(after["SpawnConstraint"] as? [String: String], ["signing-identifier": Self.helperIdentifier])
+        XCTAssertEqual(after["SpawnConstraint"] as? [String: String], ["signing-identifier": helperIdentifier])
         after["SpawnConstraint"] = before["SpawnConstraint"]
         XCTAssertEqual(after as NSDictionary, before as NSDictionary, "only the team differs")
     }
@@ -72,7 +85,7 @@ final class ServiceConstraintTests: XCTestCase {
     /// another identifier's, or one not signed at all.
     func testAnyOtherHelperStopsTheBuild() throws {
         let cases: [(String, URL, String)] = [
-            ("another team", try fakeSigned(team: "ABCDE12345", identifier: Self.helperIdentifier), "team ABCDE12345"),
+            ("another team", try fakeSigned(team: "ABCDE12345", identifier: helperIdentifier), "team ABCDE12345"),
             ("another identifier", try adHocSigned(identifier: "media.watchmy.WatchMyMedia.ffmpeg"), "signed as media.watchmy.WatchMyMedia.ffmpeg"),
             ("unsigned", try unsigned(), "isn't signed"),
         ]

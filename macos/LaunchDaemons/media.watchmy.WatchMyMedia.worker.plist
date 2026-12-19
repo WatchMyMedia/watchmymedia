@@ -20,7 +20,9 @@
   macOS 14), so a helper another program put in the app's folder never runs
   as root. build-app.sh checks the helper it signed against both, and leaves
   the team out of an ad hoc build's copy, whose signature has none
-  (service-constraint.sh).
+  (service-constraint.sh). The worker's updater installs no release whose
+  copy names anything but the two in
+  server/internal/workers/macupdate/testdata/service-constraint.json.
 
   It exits 0 only when it means to stop; launchd starts it again after
   anything else, no sooner than a minute after the last start. Stopped, it

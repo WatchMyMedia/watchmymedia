@@ -143,7 +143,9 @@ program put in the app's folder doesn't start as root. `macos/service-constraint
 run by `build-app.sh` before it seals the bundle, checks the helper it signed against
 both; an ad hoc build's copy names the identifier alone, since its signature has no
 team, and a build signed by another team's Developer ID stops until that team is put in
-the plist. The user who registered the service keeps a digest of its plist: when an update changes the plist,
+the plist. `server/internal/workers/macupdate/testdata/service-constraint.json` holds
+the two: the app's tests hold the plist to it, and the Mac worker's updater installs no
+release whose plist names anything else. The user who registered the service keeps a digest of its plist: when an update changes the plist,
 the app registers the service again at its next launch so launchd takes the new one.
 Only that user's app, or the claiming user's, unregisters it.
 launchd runs it as root in `/Library/Application Support/WatchMyMedia Worker`, which
