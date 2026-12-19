@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	_ "embed"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -281,7 +284,7 @@ func TestTheRequirementsNameTheTeam(t *testing.T) {
 		t.Fatal(err)
 	}
 	developerID := `anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = "6R8GZD78G3"`
-	if trust.Helper != developerID {
+	if trust.Helper != `identifier "media.watchmy.WatchMyMedia.watchmymedia" and `+developerID {
 		t.Errorf("the helper's requirement is %q", trust.Helper)
 	}
 	if trust.App != `identifier "media.watchmy.WatchMyMedia" and `+developerID {
@@ -289,5 +292,41 @@ func TestTheRequirementsNameTheTeam(t *testing.T) {
 	}
 	if !trust.Assess || trust.Identifier != "media.watchmy.WatchMyMedia" || !bytes.Equal(trust.Key, pub) {
 		t.Errorf("%+v", trust)
+	}
+}
+
+// The release's launch constraint, which the Mac app's service plist
+// carries and its own tests hold to the same file
+// (macos/Tests/WatchMyMediaTests/ServiceConstraintTests.swift).
+//
+//go:embed testdata/service-constraint.json
+var releaseConstraint []byte
+
+// The installer requires of a release the launch constraint the Mac app's
+// service carries: its team and the helper's identifier, the one the
+// helper's requirement names, in the plist the app registers.
+func TestTheReleasesLaunchConstraintIsTheAppsOwn(t *testing.T) {
+	var want map[string]string
+	if err := json.Unmarshal(releaseConstraint, &want); err != nil {
+		t.Fatal(err)
+	}
+	team, helper := want["team-identifier"], want["signing-identifier"]
+	id, ok := strings.CutSuffix(helper, "."+HelperName)
+	if len(want) != 2 || team == "" || !ok {
+		t.Fatalf("testdata/service-constraint.json is %v", want)
+	}
+	pub, _, _ := ed25519.GenerateKey(rand.Reader)
+	trust, err := trustFor(base64.StdEncoding.EncodeToString(pub), team, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !maps.Equal(trust.Constraint, want) {
+		t.Errorf("the installer requires %v, the app carries %v", trust.Constraint, want)
+	}
+	if !strings.HasPrefix(trust.Helper, `identifier "`+helper+`" and `) || !strings.HasSuffix(trust.Helper, `[subject.OU] = "`+team+`"`) {
+		t.Errorf("the helper's requirement %q isn't the constraint's", trust.Helper)
+	}
+	if got := ServicePlist(id); got != "Contents/Library/LaunchDaemons/media.watchmy.WatchMyMedia.worker.plist" {
+		t.Errorf("the service's plist is %s", got)
 	}
 }

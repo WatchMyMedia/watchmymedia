@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -24,12 +26,60 @@ const testID = "media.watchmy.test"
 // alone, and with Gatekeeper's assessment off, which refuses anything ad
 // hoc.
 func testTrust(fs *feedServer) Trust {
-	return Trust{Key: fs.public(), Identifier: testID, App: `identifier "` + testID + `"`, Helper: `identifier "watchmymedia"`}
+	return Trust{Key: fs.public(), Identifier: testID, App: `identifier "` + testID + `"`, Helper: `identifier "watchmymedia"`,
+		Constraint: testConstraint}
+}
+
+// testConstraint is the launch constraint the tests' apps carry and
+// testTrust requires. An ad hoc helper has no team, but Check holds the
+// plist to the trust alone.
+var testConstraint = map[string]string{"team-identifier": "ABCDE12345", "signing-identifier": "watchmymedia"}
+
+// servicePlist is a service's launchd plist for the app id, with entries
+// (XML within its dict) such as constraintXML's.
+func servicePlist(id, entries string) string {
+	return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>` + id + `.worker</string>
+<key>BundleProgram</key><string>Contents/Helpers/watchmymedia</string>
+` + entries + `
+<key>RunAtLoad</key><true/>
+</dict></plist>
+`
+}
+
+// constraintXML is a SpawnConstraint of c's strings.
+func constraintXML(c map[string]string) string {
+	s := "<key>SpawnConstraint</key><dict>"
+	for _, k := range slices.Sorted(maps.Keys(c)) {
+		s += "<key>" + k + "</key><string>" + c[k] + "</string>"
+	}
+	return s + "</dict>"
+}
+
+// writeService writes the app's service plist with entries.
+func writeService(t *testing.T, app, id, entries string) {
+	t.Helper()
+	path := filepath.Join(app, ServicePlist(id))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(servicePlist(id, entries)), 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // makeApp makes a throwaway app in dir, signed ad hoc, saying it is
-// version and identifier id.
+// version and identifier id, with its service bound to testConstraint.
 func makeApp(t *testing.T, dir, id, version string) string {
+	t.Helper()
+	return makeAppWith(t, dir, id, version, func(app string) { writeService(t, app, id, constraintXML(testConstraint)) })
+}
+
+// makeAppWith is makeApp with the service made by service, which is given
+// the app before it is signed.
+func makeAppWith(t *testing.T, dir, id, version string, service func(app string)) string {
 	t.Helper()
 	app := filepath.Join(dir, AppName)
 	for _, d := range []string{"MacOS", "Helpers", "Resources"} {
@@ -65,6 +115,7 @@ func makeApp(t *testing.T, dir, id, version string) string {
 	if err := os.WriteFile(filepath.Join(app, "Contents", "Resources", "notes.txt"), []byte(version), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	service(app)
 	sh(t, "codesign", "--force", "--sign", "-", "--identifier", "watchmymedia", filepath.Join(app, "Contents", "Helpers", "watchmymedia"))
 	sh(t, "codesign", "--force", "--sign", "-", app)
 	return app
@@ -74,8 +125,14 @@ func makeApp(t *testing.T, dir, id, version string) string {
 // release's: the app and a link to /Applications.
 func makeImage(t *testing.T, id, version string) []byte {
 	t.Helper()
+	return makeImageWith(t, id, version, func(app string) { writeService(t, app, id, constraintXML(testConstraint)) })
+}
+
+// makeImageWith is makeImage with the app's service made by service.
+func makeImageWith(t *testing.T, id, version string, service func(app string)) []byte {
+	t.Helper()
 	src := t.TempDir()
-	makeApp(t, src, id, version)
+	makeAppWith(t, src, id, version, service)
 	if err := os.Symlink("/Applications", filepath.Join(src, "Applications")); err != nil {
 		t.Fatal(err)
 	}

@@ -385,8 +385,9 @@ turned away until a worker is on the server's version.
   logged in, the service before anyone is. It downloads that release from
   downloads.watchmy.media, checks the download's signature and the app's, waits for the
   worker's plays to finish or move to another machine, replaces the app and starts it again.
-  It checks the new app again just before it replaces the old one and once it is in place,
-  and puts the old one back if that check fails. Plays still going after half an hour put
+  It installs only an app whose service runs WatchMyMedia's own helper alone (the launch
+  constraint in its service's settings), checks the new app again just before it replaces
+  the old one and once it is in place, and puts the old one back if that check fails. Plays still going after half an hour put
   the update off. A version that fails is tried again an hour later, then two hours,
   doubling to once a day, and the worker's page says why; another version is tried at once.
   A worker updated three times in an hour, or six in a day, waits before the next. The feed

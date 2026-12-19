@@ -122,6 +122,12 @@ const (
 	// release of its channel in the feed, which keeps the newest ten of
 	// each; it will never be fetched, unlike one that isn't out yet.
 	DetailTooOld = "too_old"
+	// DetailLaunchConstraint, with CodeNotSigned: the app's service plist
+	// (ServicePlist) is missing, or its SpawnConstraint isn't exactly
+	// Trust.Constraint. launchd starts the service's helper as root only if
+	// the helper's signature meets that constraint, so without it a helper
+	// put in the installed app later would run as root unchecked.
+	DetailLaunchConstraint = "launch_constraint"
 )
 
 // States and Codes are every state and code, for tests and callers that
@@ -130,7 +136,7 @@ var (
 	States = []string{StateDownloading, StateWaiting, StateInstalling, StateFailed}
 	Codes  = []string{CodeNotOut, CodeDownload, CodeSignature, CodeNotSigned, CodeNotWritable, CodePlays, CodeSystem, CodeNoInstaller, CodeLimit, CodeFailed}
 	// Details is every detail.
-	Details = []string{DetailTooOld}
+	Details = []string{DetailTooOld, DetailLaunchConstraint}
 )
 
 // Progress is where an install is, as the worker's status shows it.
@@ -138,7 +144,7 @@ type Progress struct {
 	Version string `json:"version"`
 	State   string `json:"state,omitempty"`
 	Error   string `json:"error,omitempty"`
-	// Detail refines Error: DetailTooOld.
+	// Detail refines Error: one of Details.
 	Detail  string     `json:"detail,omitempty"`
 	RetryAt *time.Time `json:"retryAt,omitempty"`
 }
@@ -224,9 +230,22 @@ type Trust struct {
 	// program the daemon runs as root) against.
 	Identifier  string
 	App, Helper string
+	// Constraint is the SpawnConstraint the app's service plist must hold,
+	// no more and no less: the team and the helper's signing identifier.
+	Constraint map[string]string
 	// Assess runs Gatekeeper's assessment too. Only tests leave it off: a
 	// throwaway app signed ad hoc can't pass it.
 	Assess bool
+}
+
+// HelperName is the helper's name in the app's Contents/Helpers: the
+// program the service runs.
+const HelperName = "watchmymedia"
+
+// ServicePlist is where in an app of identifier id its service's launchd
+// plist is.
+func ServicePlist(id string) string {
+	return path.Join("Contents", "Library", "LaunchDaemons", id+".worker.plist")
 }
 
 // Built is the trust this build was given, or ErrNoInstaller.
@@ -248,11 +267,16 @@ func trustFor(key, team, id string) (Trust, error) {
 	// A Developer ID Application certificate of this team, issued through
 	// Apple's Developer ID authority, as the release build signs with.
 	developerID := `anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = "` + team + `"`
+	// The helper is signed as the app's identifier and its own name, as
+	// macos/build-app.sh signs it, and the service may run only that, of
+	// this team.
+	helper := id + "." + HelperName
 	return Trust{
 		Key:        ed25519.PublicKey(raw),
 		Identifier: id,
 		App:        `identifier "` + id + `" and ` + developerID,
-		Helper:     developerID,
+		Helper:     `identifier "` + helper + `" and ` + developerID,
+		Constraint: map[string]string{"team-identifier": team, "signing-identifier": helper},
 		Assess:     true,
 	}, nil
 }

@@ -35,18 +35,23 @@
 //     disk, and detaches it whatever happens;
 //  5. gives the copy the installed app's owner and group, then checks it:
 //     codesign against a requirement naming the app's identifier and the
-//     signing team (compiled in), Gatekeeper's assessment, and the bundle's
-//     own identifier and version. Nothing another account can write sits
+//     signing team (compiled in), and for its helper the helper's identifier
+//     and that team; Gatekeeper's assessment; the bundle's own identifier
+//     and version; and its service's plist, whose launch constraint must
+//     be exactly that team and helper, so launchd runs no other helper as
+//     root (DetailLaunchConstraint). Nothing another account can write sits
 //     between that check and the swap: every folder on the staging path is
 //     root's or the installer's, and none lets anyone else write (Private);
 //  6. has the worker stop taking plays and its plays finish or move off
 //     (the program's drain), waiting up to Ceiling; past it the install is
 //     put off, never forced;
-//  7. exchanges the copy and the installed app in one step (RENAME_SWAP) and
-//     removes the old one.
+//  7. checks the copy again, exchanges it and the installed app in one step
+//     (RENAME_SWAP), checks the app again where it now is, puts the old one
+//     back if that fails, and removes the old one.
 //
-// It keeps a record of its tries in the private folder (Record) and backs
-// off from an hour, doubling to a day, after any failure.
+// It keeps a record of its tries in the private folder (Record), backs a
+// version off from an hour, doubling to a day, after it fails, and lets
+// three installs succeed in an hour and six in a day.
 //
 // A build without the feed's key or the signing team (a local build) has no
 // installer, and says so (ErrNoInstaller).

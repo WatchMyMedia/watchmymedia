@@ -27,6 +27,8 @@ type fakeMac struct {
 	// its n'th time, counted from 1.
 	fail   map[string]string
 	failAt map[string]int
+	// detail is the detail of the step's failure.
+	detail map[string]string
 	app    string // the installed app, whose check is "check-app"
 }
 
@@ -36,7 +38,7 @@ func (m *fakeMac) step(name string) error {
 	m.steps = append(m.steps, name)
 	if code := m.fail[name]; code != "" {
 		if n := m.failAt[name]; n == 0 || n == m.count(name) {
-			return fail(code, "%s failed", name)
+			return &Error{Code: code, Detail: m.detail[name], Err: fmt.Errorf("%s failed", name)}
 		}
 	}
 	return nil
@@ -130,7 +132,7 @@ func newTestInstall(t *testing.T) *testInstall {
 	if err := os.WriteFile(filepath.Join(app, "Contents", "version"), []byte("3.3.0"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ti := &testInstall{mac: &fakeMac{fail: map[string]string{}, failAt: map[string]int{}, app: app}, fs: fs, app: app,
+	ti := &testInstall{mac: &fakeMac{fail: map[string]string{}, failAt: map[string]int{}, detail: map[string]string{}, app: app}, fs: fs, app: app,
 		now: time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC), plays: make(chan struct{})}
 	close(ti.plays)
 	ti.in = &Installer{App: app, Dir: filepath.Join(root, "update"), Running: "3.3.0",
@@ -633,9 +635,10 @@ func TestTheNewAppIsCheckedInPlace(t *testing.T) {
 	ti := newTestInstall(t)
 	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
 	ti.mac.fail["check-app"] = CodeNotSigned
+	ti.mac.detail["check-app"] = DetailLaunchConstraint
 	ctx := context.Background()
-	if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); CodeOf(err) != CodeNotSigned {
-		t.Fatalf("%v", err)
+	if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); CodeOf(err) != CodeNotSigned || DetailOf(err) != DetailLaunchConstraint {
+		t.Fatalf("%v (detail %q)", err, DetailOf(err))
 	}
 	if got := ti.mac.did(); !slices.Equal(got[len(got)-3:], []string{"swap", "check-app", "swap"}) {
 		t.Errorf("steps %v", got)
@@ -652,11 +655,12 @@ func TestTheNewAppIsCheckedInPlace(t *testing.T) {
 	ti = newTestInstall(t)
 	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
 	ti.mac.fail["check-app"] = CodeNotSigned
+	ti.mac.detail["check-app"] = DetailLaunchConstraint
 	ti.mac.fail["swap"] = CodeFailed
 	ti.mac.failAt["swap"] = 2
 	err := ti.in.Install(ctx, "3.3.1", ti.quiesce)
-	if CodeOf(err) != CodeNotSigned || !errors.Is(err, errStuck) {
-		t.Fatalf("%v", err)
+	if CodeOf(err) != CodeNotSigned || DetailOf(err) != DetailLaunchConstraint || !errors.Is(err, errStuck) {
+		t.Fatalf("%v (detail %q)", err, DetailOf(err))
 	}
 	dir, _ = filepath.EvalSymlinks(ti.in.Dir)
 	if b, err := os.ReadFile(filepath.Join(dir, stageName, AppName, "Contents", "version")); err != nil || string(b) != "3.3.0" {

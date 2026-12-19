@@ -32,8 +32,9 @@ type System interface {
 	Own(path, app string) error
 	// Check refuses the app at path unless codesign finds it whole and
 	// meeting trust's requirements, Gatekeeper accepts it (trust.Assess),
-	// and its bundle's identifier and version are trust.Identifier and
-	// version.
+	// its bundle's identifier and version are trust.Identifier and
+	// version, and its service's plist holds trust.Constraint
+	// (DetailLaunchConstraint).
 	Check(ctx context.Context, path string, trust Trust, version string) error
 	// Sync writes everything at path to the disk.
 	Sync(path string) error
@@ -315,9 +316,10 @@ func (in *Installer) swapIn(ctx context.Context, held *os.File, copied entry, st
 	if err := in.Sys.Check(context.WithoutCancel(ctx), in.App, in.Trust, version); err != nil {
 		if backErr := in.Sys.Swap(held, AppName, in.App); backErr != nil {
 			in.Log.Error("the new app failed its check once in place, and the old one can't be put back: it stays in the staging folder", "err", err, "back", backErr, "old", staged)
-			return true, fail(CodeNotSigned, "the new app, once in place: %w (and the old one can't be put back: %w)", err, errors.Join(backErr, errStuck))
+			return true, &Error{Code: CodeNotSigned, Detail: DetailOf(err),
+				Err: fmt.Errorf("the new app, once in place: %w (and the old one can't be put back: %w)", err, errors.Join(backErr, errStuck))}
 		}
-		return false, fail(CodeNotSigned, "the new app, once in place, was put back: %w", err)
+		return false, &Error{Code: CodeNotSigned, Detail: DetailOf(err), Err: fmt.Errorf("the new app, once in place, was put back: %w", err)}
 	}
 	return true, nil
 }

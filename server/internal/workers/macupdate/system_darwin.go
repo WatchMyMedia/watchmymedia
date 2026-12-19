@@ -5,6 +5,7 @@ package macupdate
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -333,7 +334,7 @@ func (Mac) Check(ctx context.Context, path string, trust Trust, version string) 
 	if _, err := run(ctx, checkTime, codesign, "--verify", "--deep", "--strict", "-R="+trust.App, path); err != nil {
 		return fail(CodeNotSigned, "the new app isn't signed as the release is: %w", err)
 	}
-	helper := filepath.Join(path, "Contents", "Helpers", "watchmymedia")
+	helper := filepath.Join(path, "Contents", "Helpers", HelperName)
 	var st unix.Stat_t
 	if err := unix.Lstat(helper, &st); err != nil || st.Mode&syscall.S_IFMT != syscall.S_IFREG {
 		return fail(CodeNotSigned, "the new app has no helper program")
@@ -360,7 +361,55 @@ func (Mac) Check(ctx context.Context, path string, trust Trust, version string) 
 	if v := info["CFBundleShortVersionString"]; v != version {
 		return fail(CodeNotSigned, "the new app is version %q, not %s", v, version)
 	}
+	return checkConstraint(ctx, path, trust)
+}
+
+// checkConstraint holds the app's service plist to trust.Constraint. The
+// daemon runs the helper as root from the installed app, whose folder the
+// administrator's account can write; launchd checks the helper's signature
+// against the plist's SpawnConstraint before each start (macOS 14 and
+// later), so an app whose plist lacks it, or names another team or
+// program, is not installed. The signature seals the plist: Check runs this
+// after codesign has verified the app.
+func checkConstraint(ctx context.Context, app string, trust Trust) error {
+	refuse := func(format string, args ...any) error {
+		return &Error{Code: CodeNotSigned, Detail: DetailLaunchConstraint, Err: fmt.Errorf(format, args...)}
+	}
+	plist := filepath.Join(app, ServicePlist(trust.Identifier))
+	var st unix.Stat_t
+	if err := unix.Lstat(plist, &st); err != nil || st.Mode&syscall.S_IFMT != syscall.S_IFREG {
+		return refuse("the new app has no service plist %s", ServicePlist(trust.Identifier))
+	}
+	out, err := run(ctx, time.Minute, plutil, "-extract", "SpawnConstraint", "json", "-o", "-", plist)
+	if err != nil {
+		return refuse("the new app's service has no launch constraint: %w", err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(out, &got); err != nil {
+		return refuse("the new app's service's launch constraint: %w", err)
+	}
+	if !sameConstraint(got, trust.Constraint) {
+		return refuse("the new app's service runs a helper under %.200s, not %v", out, trust.Constraint)
+	}
 	return nil
+}
+
+// sameConstraint is whether a plist's SpawnConstraint, as JSON, is want:
+// the same keys, each a string with want's value. A constraint with more
+// keys, or keys of another kind (an $or of facts), is not want's, and no
+// constraint at all never passes.
+func sameConstraint(got map[string]any, want map[string]string) bool {
+	if len(want) == 0 || len(got) != len(want) {
+		return false
+	}
+	for k, v := range want {
+		// Equal only to a string of v's value: a missing key is nil, and a
+		// list or a number another type.
+		if got[k] != any(v) {
+			return false
+		}
+	}
+	return true
 }
 
 // Swap exchanges the entry name of the held folder dir with app in one
