@@ -140,7 +140,9 @@ export function ApproveWorkerPage() {
   const [granted, setGranted] = useState<Granted | null>(null)
   const told = useRef(false)
   // Whether the page is drawn, and whether an ending has begun: a grant that arrives after either is taken back, never handed to the app.
-  const live = useRef({ drawn: false, ending: false })
+  const live = useRef({ drawn: false, ending: false, finishing: false })
+  // One ending at a time: a second press while one runs does nothing, and its button says it is busy.
+  const [finishing, setFinishing] = useState(false)
   // The request on screen, for a way out that takes back a grant this page doesn't hold.
   const shown = useRef<JoinRequest | null>(null)
   // The request a grant is out for until it is used or taken back: if the page goes first, by any way, it is taken back as it goes.
@@ -197,7 +199,18 @@ export function ApproveWorkerPage() {
    * the page goes (Exit, the breadcrumb, Open Transcoding).
    */
   const finish = async (r: JoinRequest | undefined, way: { back?: boolean; href?: string }) => {
+    if (live.current.finishing) return
+    live.current.finishing = true
     live.current.ending = true
+    setFinishing(true)
+    try {
+      await finishSteps(r, way)
+    } finally {
+      live.current.finishing = false
+      setFinishing(false)
+    }
+  }
+  const finishSteps = async (r: JoinRequest | undefined, way: { back?: boolean; href?: string }) => {
     // On the app's page a grant may be out that this page doesn't hold (drawn again, or another tab's): it is taken back all the same.
     const held = granted ?? (fromApp && r ? { request: r, until: Math.min(Date.parse(r.expiresAt), Date.now() + GRANT_MS) } : null)
     const e: Ended = held ? await takeBack(held) : { tone: 'partial', words: notApprovedWords(r) }
@@ -242,7 +255,7 @@ export function ApproveWorkerPage() {
   else if (!id || !auth.user?.isAdmin || !auth.adminAllowed) screen = <Gone named={false} fromApp={fromApp} onClose={() => void finish(undefined, { back: true })} />
   else {
     screen = (
-      <Asking id={id} fromApp={fromApp} granted={granted} shownRef={shown} onApproved={onApproved}
+      <Asking id={id} fromApp={fromApp} granted={granted} shownRef={shown} finishing={finishing} onApproved={onApproved}
         onGranted={(r, g) => {
           if (!live.current.drawn || live.current.ending) {
             void cancelWorkerGrant(r.id).catch(() => {})
@@ -282,6 +295,8 @@ type Props = {
   granted: Granted | null
   /** Kept up to date with the request on screen. */
   shownRef: RefObject<JoinRequest | null>
+  /** An ending is on its way: Not now says so, and waits. */
+  finishing: boolean
   onApproved: (r: JoinRequest, w: Worker) => void
   onGranted: (r: JoinRequest, g: JoinGrant) => void
   onNotNow: (r: JoinRequest) => void
@@ -294,7 +309,7 @@ type Props = {
  * holds a grant it is read every few seconds too, in case an event goes
  * missing, until the grant runs out.
  */
-function Asking({ id, fromApp, granted, shownRef, onApproved, onGranted, onNotNow, onClose }: Props) {
+function Asking({ id, fromApp, granted, shownRef, finishing, onApproved, onGranted, onNotNow, onClose }: Props) {
   const auth = useAuth()
   const server = useQuery(serverQuery)
   const hub = useQuery({ ...workersHubQuery, refetchInterval: granted ? () => (Date.now() < granted.until ? WORKERS_LOOK_EVERY_MS : false) : false })
@@ -314,7 +329,7 @@ function Asking({ id, fromApp, granted, shownRef, onApproved, onGranted, onNotNo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [approvedAs])
   const toHub = useToHub('Not now')
-  const notNow: FooterAction = fromApp ? { label: 'Not now', onClick: () => (r ? onNotNow(r) : onClose()) } : toHub
+  const notNow: FooterAction = fromApp ? { label: 'Not now', busy: finishing, onClick: () => (r ? onNotNow(r) : onClose()) } : toHub
   if (hub.isPending) return <Frame title="Approve a worker"><LoadingRows rows={2} /></Frame>
   if (!r && hub.isError) {
     return (

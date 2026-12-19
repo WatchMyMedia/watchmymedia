@@ -362,6 +362,28 @@ describe('leaving once the app holds a grant', () => {
     expect(assign).toHaveBeenCalledWith(APP_RETURN.closed)
   })
 
+  it('one ending at a time: Not now pressed again, or Exit, while the take-back is on its way does nothing more', async () => {
+    const { server } = asking()
+    let release = () => {}
+    server.on('DELETE', GRANT, () => new Promise((r) => { release = () => r({ status: 204 }) }))
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    await press(d.button('Approve'))
+    assign.mockClear()
+    await press(d.button('Not now'))
+    const notNow = d.button('Not now') as HTMLButtonElement
+    expect(notNow.getAttribute('aria-busy')).toBe('true')
+    expect(notNow.disabled).toBe(true)
+    // A press the button lets through all the same, and Exit.
+    await act(async () => { notNow.disabled = false; notNow.click() })
+    await press(d.button(/^Exit/))
+    await act(async () => release())
+    await settle()
+    expect(server.to('DELETE', GRANT)).toHaveLength(1)
+    expect(assign.mock.calls).toEqual([[APP_RETURN.closed]])
+    expect(d.path()).toBe('/settings/transcoding/approve')
+    expect(d.words()).toContain('Robin’s Mac mini wasn’t approved')
+  })
+
   it('when taking it back fails, says the Mac may still finish, shows how it stands, and moves on if it does', async () => {
     const { server, joined } = asking()
     server.on('DELETE', GRANT, () => ({ status: 503, body: { title: 'Service Unavailable', status: 503, detail: 'The server is busy' } }))
