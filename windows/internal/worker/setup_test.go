@@ -317,6 +317,22 @@ func TestServersAreGatheredFromTheirAnnouncements(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("%+v", got)
 	}
+	// Another machine giving the same id, as a copy of a server's data
+	// does: both are listed, to tell apart by their addresses.
+	var twice Found
+	twice.Add([]Record{
+		{Name: "_watchmymedia._tcp.local", Type: TypePTR, Target: `Robin\'s server._watchmymedia._tcp.local`},
+		{Name: `Robin\'s server._watchmymedia._tcp.local`, Type: TypeSRV, Target: "watchmymedia-ab12.local", Port: 27587},
+		{Name: `Robin\'s server._watchmymedia._tcp.local`, Type: TypeTXT, Text: []string{"id=srv-1"}},
+		{Name: "watchmymedia-ab12.local", Type: TypeA, Addr: netip.MustParseAddr("192.0.2.10")},
+		{Name: "_watchmymedia._tcp.local", Type: TypePTR, Target: `Robin\'s server (2)._watchmymedia._tcp.local`},
+		{Name: `Robin\'s server (2)._watchmymedia._tcp.local`, Type: TypeSRV, Target: "watchmymedia-ef56.local", Port: 27587},
+		{Name: `Robin\'s server (2)._watchmymedia._tcp.local`, Type: TypeTXT, Text: []string{"id=srv-1"}},
+		{Name: "watchmymedia-ef56.local", Type: TypeA, Addr: netip.MustParseAddr("192.0.2.11")},
+	})
+	if both := twice.Servers(); len(both) != 2 || both[0].Address == both[1].Address {
+		t.Errorf("one id at two addresses: %+v", both)
+	}
 	if got[0] != (Server{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.10:27587", Version: "3.3.0"}) {
 		t.Errorf("%+v", got[0])
 	}

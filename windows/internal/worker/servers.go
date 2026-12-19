@@ -200,7 +200,9 @@ func (f *Found) Unresolved() []string {
 }
 
 // Servers are the servers whose address is known, in the order found,
-// one for each server id.
+// once each: one server announced on two interfaces is one, but two at
+// different addresses that give one id (a copy of a server's data, say)
+// are both listed, for the person to tell apart.
 func (f *Found) Servers() []Server {
 	var out []Server
 	for _, k := range f.order {
@@ -220,7 +222,7 @@ func (f *Found) Servers() []Server {
 		}
 		s := Server{ID: in.text["id"], Name: name, Version: in.text["version"], Model: in.text["model"],
 			Address: "http://" + net.JoinHostPort(addr.String(), strconv.Itoa(int(in.port)))}
-		if s.ID != "" && slices.ContainsFunc(out, func(o Server) bool { return o.ID == s.ID }) {
+		if slices.ContainsFunc(out, func(o Server) bool { return o.ID == s.ID && strings.EqualFold(o.Address, s.Address) }) {
 			continue
 		}
 		out = append(out, s)
