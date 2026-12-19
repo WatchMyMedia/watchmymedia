@@ -513,6 +513,11 @@ final class VersionTests: XCTestCase {
         XCTAssertFalse(Versions.serverIsBehind("3.3.0"))
         XCTAssertFalse(Versions.serverIsBehind("3.3.1"))
         XCTAssertFalse(Versions.serverIsBehind("dev"), "a development server isn't judged")
+        // Nor one whose version isn't a release's, as the server's floor
+        // package reads one: a build between tags, or a leading zero.
+        for development in ["3.2.3-87-ge202da4c", "3.2.3-87-ge202da4c-dirty", "02.9.0", "3.02.0", "3.2.9-rc.01"] {
+            XCTAssertFalse(Versions.serverIsBehind(development), development)
+        }
         XCTAssertTrue(Versions.installable("3.3.0"))
         XCTAssertTrue(Versions.installable("3.4.0-beta.1"))
         XCTAssertTrue(Versions.installable("3.3.0-beta.1"), "a pre-release of the floor's own version, as the server's floor package counts it")
@@ -527,8 +532,13 @@ final class VersionTests: XCTestCase {
         XCTAssertTrue(Versions.serverIsBehind("v3.2.9"))
         XCTAssertFalse(Versions.serverIsBehind("v3.3.0"))
         // Only what a release's version looks like, as the installer checks it.
-        for odd in ["vv3.3.1", "V3.3.1", "3.3.1+build", " 3.3.1", "3.3", "3.3.1-nightly.1", "3.3.1-beta", "v"] {
+        for odd in ["vv3.3.1", "V3.3.1", "3.3.1+build", " 3.3.1", "3.3", "3.3.1-nightly.1", "3.3.1-beta", "v",
+                    "03.3.0", "3.03.0", "3.3.00", "3.3.0-beta.01", "v03.3.1"] {
             XCTAssertFalse(Versions.installable(odd), odd)
+            XCTAssertFalse(Versions.isRelease(odd), odd)
+        }
+        for release in ["3.3.0", "3.10.0", "10.0.0", "3.3.10", "3.4.0-rc.10", "3.4.0-beta.0", "v3.3.0"] {
+            XCTAssertTrue(Versions.isRelease(release), release)
         }
         XCTAssertEqual(Versions.bare("v3.3.1"), "3.3.1")
         XCTAssertEqual(Versions.bare("3.3.1"), "3.3.1")
@@ -542,7 +552,8 @@ final class VersionTests: XCTestCase {
     func testTheFloorIsTheServers() throws {
         let floor = String(decoding: try serverTestdata("worker-floor.txt"), as: UTF8.self)
         XCTAssertEqual(floor, Versions.floor + "\n", "worker-floor.txt holds one release version and a newline")
-        XCTAssertNotNil(Versions.floor.wholeMatch(of: #/\d+\.\d+\.\d+/#), "a release, with no pre-release")
+        XCTAssertTrue(Versions.isRelease(Versions.floor), "a release's version")
+        XCTAssertFalse(Versions.floor.contains("-"), "with no pre-release")
     }
 
     /// What the bundle says about updates and its helpers: Sparkle's own

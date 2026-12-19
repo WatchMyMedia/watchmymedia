@@ -112,8 +112,16 @@ enum Versions {
     static let floor = "3.3.0"
 
     /// A version a release has, as the server's floor package reads one:
-    /// 3.3.0 or 3.4.0-beta.1, bare, with no build suffix or spaces.
-    private static let release = #/^\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?$/#
+    /// 3.3.0 or 3.4.0-beta.1, bare, with no build suffix or spaces, and no
+    /// number with a leading zero (03.3.0 is no release's, 0 alone is).
+    private static let release = #/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(alpha|beta|rc)\.(0|[1-9]\d*))?$/#
+
+    /// Whether `version`, with or without its tag's v, is a release's, as
+    /// the server's floor package reads one. Anything else is a development
+    /// build's, which the server neither updates nor turns away.
+    static func isRelease(_ version: String) -> Bool {
+        bare(version).wholeMatch(of: release) != nil
+    }
 
     /// Whether `version` is at the floor or later by its numbers alone, as
     /// the server's floor package judges it: a pre-release of the floor's
@@ -128,14 +136,15 @@ enum Versions {
     /// background service checks again as root: a release's version, at
     /// the floor or later.
     static func installable(_ version: String) -> Bool {
-        bare(version).wholeMatch(of: release) != nil && reachesFloor(version) == true
+        isRelease(version) && reachesFloor(version) == true
     }
 
-    /// Whether a server on `version` is below the floor, and can't be
-    /// helped until it is updated. From the floor up, older than this app
-    /// or newer, the Mac moves to the server's version first.
+    /// Whether a server on `version` is a release below the floor, and
+    /// can't be helped until it is updated. From the floor up, older than
+    /// this app or newer, the Mac moves to the server's version first; a
+    /// development build's version is judged by neither side.
     static func serverIsBehind(_ version: String) -> Bool {
-        reachesFloor(version) == false
+        isRelease(version) && reachesFloor(version) == false
     }
 }
 
