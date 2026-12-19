@@ -93,6 +93,9 @@ func (u Setup) Page(v View, now time.Time) Page {
 		return approve
 	}
 	switch s.Error {
+	case ErrExpired:
+		approve.Fault = FaultNobody
+		return approve
 	case ErrNotLocal:
 		approve.Fault = FaultNotLocal
 		return approve

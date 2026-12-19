@@ -38,6 +38,7 @@ const (
 	ErrBusy     = "busy"    // five machines are asking already
 	ErrVersion  = "version" // the server is on another version
 	ErrNoGPU    = "no_gpu"  // the graphics card couldn't be used
+	ErrExpired  = "expired" // nobody approved it in ten minutes
 )
 
 // Status is what the worker program says about itself, on its control

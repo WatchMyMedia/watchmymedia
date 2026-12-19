@@ -43,6 +43,9 @@ type Config struct {
 	OnChange func()
 	// Restart restarts a program the controller only watches.
 	Restart func() error
+	// Server is the address of the server setup chose, read as the
+	// program starts; the program follows it by its id from then on.
+	Server func() string
 }
 
 // Phase is where the program itself is.
@@ -240,12 +243,19 @@ func (c *Controller) once(ctx context.Context) error {
 // app keeps it, and to stop when the app does (its standard input closes).
 func (c *Controller) environment(key string) []string {
 	bin := filepath.Dir(c.cfg.Executable)
+	address := ""
+	if c.cfg.Server != nil {
+		address = c.cfg.Server()
+	}
 	return server.Env(c.cfg.Env, map[string]string{
-		"WATCHMYMEDIA_WORKER_INSTALL":    c.cfg.Install,
-		"WATCHMYMEDIA_WORKER_DIR":        c.cfg.Dir,
-		"WATCHMYMEDIA_WORKER_KEY":        key,
-		"WATCHMYMEDIA_WORKER_KEY_FILE":   c.cfg.KeyFile,
-		"WATCHMYMEDIA_WORKER_SERVER":     "", // it follows the server it chose by its id
+		"WATCHMYMEDIA_WORKER_INSTALL":  c.cfg.Install,
+		"WATCHMYMEDIA_WORKER_DIR":      c.cfg.Dir,
+		"WATCHMYMEDIA_WORKER_KEY":      key,
+		"WATCHMYMEDIA_WORKER_KEY_FILE": c.cfg.KeyFile,
+		"WATCHMYMEDIA_WORKER_SERVER":   address,
+		// The app reads the control address; a server on this PC may
+		// have the health check's port.
+		"WATCHMYMEDIA_WORKER_HEALTH":     "off",
 		"WATCHMYMEDIA_EXIT_ON_STDIN_EOF": "1",
 		"WATCHMYMEDIA_FFMPEG_PATH":       filepath.Join(bin, "ffmpeg.exe"),
 		"WATCHMYMEDIA_FFPROBE_PATH":      filepath.Join(bin, "ffprobe.exe"),

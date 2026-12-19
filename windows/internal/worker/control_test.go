@@ -45,7 +45,7 @@ func TestTheServersStatusDecodesInEveryField(t *testing.T) {
 	if !known[s.State] {
 		t.Errorf("state %q isn't one the app knows", s.State)
 	}
-	if e := map[string]bool{ErrNotLocal: true, ErrNoAnswer: true, ErrBusy: true, ErrVersion: true, ErrNoGPU: true}; !e[s.Error] {
+	if e := map[string]bool{ErrNotLocal: true, ErrNoAnswer: true, ErrBusy: true, ErrVersion: true, ErrNoGPU: true, ErrExpired: true}; !e[s.Error] {
 		t.Errorf("error %q isn't one the app knows", s.Error)
 	}
 }

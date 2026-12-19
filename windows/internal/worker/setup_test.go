@@ -38,6 +38,7 @@ func TestSetupGoesThroughItsThreeSteps(t *testing.T) {
 		{"asking", worker, running(Status{State: StateAsking}), Page{Step: StepApprove, Asking: true}},
 		{"the code", worker, running(Status{State: StateWaiting, Code: "M3TA", ExpiresAt: now.Add(9 * time.Minute)}), Page{Step: StepApprove, Code: "M3TA"}},
 		{"ten minutes passed", worker, running(Status{State: StateWaiting, Code: "M3TA", ExpiresAt: now}), Page{Step: StepApprove, Asking: true, Fault: FaultNobody}},
+		{"nobody approved it", worker, running(Status{State: StateWaiting, Error: ErrExpired}), Page{Step: StepApprove, Asking: true, Fault: FaultNobody}},
 		{"turned away", worker, running(Status{State: StateTurnedAway}), Page{Step: StepApprove, Asking: true, Fault: FaultNobody}},
 		{"no answer", worker, running(Status{State: StateAsking, Error: ErrNoAnswer}), Page{Step: StepApprove, Asking: true, Fault: FaultNoAnswer}},
 		{"not on its network", worker, running(Status{State: StateAsking, Error: ErrNotLocal}), Page{Step: StepApprove, Asking: true, Fault: FaultNotLocal}},

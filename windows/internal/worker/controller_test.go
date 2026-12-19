@@ -27,7 +27,7 @@ func TestHelperWorker(t *testing.T) {
 	dir := os.Getenv("WATCHMYMEDIA_WORKER_DIR")
 	env := map[string]string{}
 	for _, k := range []string{"WATCHMYMEDIA_WORKER_INSTALL", "WATCHMYMEDIA_WORKER_DIR", "WATCHMYMEDIA_WORKER_KEY", "WATCHMYMEDIA_WORKER_KEY_FILE",
-		"WATCHMYMEDIA_WORKER_SERVER", "WATCHMYMEDIA_EXIT_ON_STDIN_EOF", "WATCHMYMEDIA_FFMPEG_PATH"} {
+		"WATCHMYMEDIA_WORKER_SERVER", "WATCHMYMEDIA_WORKER_HEALTH", "WATCHMYMEDIA_EXIT_ON_STDIN_EOF", "WATCHMYMEDIA_FFMPEG_PATH"} {
 		if v, ok := os.LookupEnv(k); ok {
 			env[k] = v
 		}
@@ -121,6 +121,7 @@ func helperConfig(t *testing.T, mode string, changed chan struct{}) Config {
 	}
 	return Config{Executable: exe, Args: []string{"-test.run=^TestHelperWorker$"}, Env: append(os.Environ(), "WMM_WORKER_TEST_HELPER="+mode),
 		Dir: t.TempDir(), Install: "windows-app", Keys: &memKeys{}, StopTimeout: 5 * time.Second,
+		Server: func() string { return "http://192.0.2.10:27587" },
 		OnChange: func() {
 			select {
 			case changed <- struct{}{}:
@@ -185,7 +186,8 @@ func TestTheControllerRunsTheWorkerAndKeepsItsKey(t *testing.T) {
 	exe, _ := os.Executable()
 	env := helperEnv(t, cfg.Dir)
 	want := map[string]string{"WATCHMYMEDIA_WORKER_INSTALL": "windows-app", "WATCHMYMEDIA_WORKER_DIR": cfg.Dir, "WATCHMYMEDIA_EXIT_ON_STDIN_EOF": "1",
-		"WATCHMYMEDIA_FFMPEG_PATH": filepath.Join(filepath.Dir(exe), "ffmpeg.exe")}
+		"WATCHMYMEDIA_FFMPEG_PATH": filepath.Join(filepath.Dir(exe), "ffmpeg.exe"), "WATCHMYMEDIA_WORKER_SERVER": "http://192.0.2.10:27587",
+		"WATCHMYMEDIA_WORKER_HEALTH": "off"}
 	if fmt.Sprint(env) != fmt.Sprint(want) {
 		t.Errorf("the program's environment before approval:\n got %v\nwant %v", env, want)
 	}
