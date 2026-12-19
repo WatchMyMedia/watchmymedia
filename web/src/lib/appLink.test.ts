@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
-  appLinkCode, forgetSignedInForApp, linkSearch, noteSignedInForApp, signedInForApp, signsOutAfterApproval,
+  appLinkCode, approvedForAppHere, forgetSignedInForApp, linkSearch, noteApprovedForApp, noteSignedInForApp, signedInForApp, signsOutAfterApproval,
 } from './appLink'
+import { approveSearch } from './joinCode'
 
 afterEach(() => {
   forgetSignedInForApp()
@@ -45,5 +46,27 @@ describe('ending the session after approving an app', () => {
     noteSignedInForApp('ABC234')
     forgetSignedInForApp()
     expect(signedInForApp()).toBeNull()
+  })
+})
+
+describe('the approval page the Mac and Windows apps open', () => {
+  it('reads the machine’s code as typed, and whether an app opened it', () => {
+    expect(approveSearch('?code=4f7k&from=app')).toEqual({ code: '4F7K', fromApp: true })
+    // The router's own parsing would make this a number.
+    expect(approveSearch('?code=2E99')).toEqual({ code: '2E99', fromApp: false })
+    expect(approveSearch('?code=7KQO&from=app')).toEqual({ code: null, fromApp: true })
+    expect(approveSearch('')).toEqual({ code: null, fromApp: false })
+  })
+
+  it('ends a sign-in made there for that code, like an app’s own link', () => {
+    noteSignedInForApp('4f7k')
+    expect(signsOutAfterApproval({ fromApp: true, code: '4F7K', signedInFor: signedInForApp() })).toBe(true)
+    expect(signsOutAfterApproval({ fromApp: false, code: '4F7K', signedInFor: signedInForApp() })).toBe(false)
+  })
+
+  it('keeps what it approved for the sign-in card to say once signed out', () => {
+    expect(approvedForAppHere()).toBeNull()
+    noteApprovedForApp({ title: 'Robin’s Mac mini is approved', lede: 'You can close this tab.' })
+    expect(approvedForAppHere()?.title).toBe('Robin’s Mac mini is approved')
   })
 })

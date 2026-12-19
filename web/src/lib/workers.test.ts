@@ -4,12 +4,12 @@ import { workersHubLookingQuery, WORKERS_LOOK_EVERY_MS } from '../api/workers'
 import { activityCapacity, kindsLine, nowSentence } from './activityWords'
 import {
   addStep, appDownload, approvedWords, approveStepWords, approveWords, arrived, askedAgo, askedAtWords, askingFrom, askingTitle, capacity, checkDraft, chooseStart,
-  codeFieldWords, dockerGpuOf, dockerJoinCommand, draftChanged, encoderNameWords, fileRequest, freeKeyName, gpuFault, hubStatus, installWords, joinCode, joinedWords, joinPrintout, joinReadyWords,
+  codeFieldWords, dockerGpuOf, dockerLine, draftChanged, duplicateWords, joinsWithKey, encoderNameWords, fileRequest, freeKeyName, gpuFault, hubStatus, installWords, joinCode, joinedWords, joinPrintout, joinReadyWords,
   joinStep, keyLine, limitChoices, limitLine, machineActivityLine, machineKind, makeKeyRefusal, noWorkersYet, placeOf, readyWords, removeMachineWords, requestGoneWords,
-  renameRefusal, requestRefusalWords, revokeWords, sameResults, seenIn, settingsNote, startDraft, stepsFor, systemWords, turnedAwayWords, typedCode, waitedWords, waitingFor, waitingReasons, workerChecks,
+  nameLike, nameLikeWords, notSeenSince, renameRefusal, requestRefusalWords, revokeWords, sameResults, seenIn, settingsNote, startDraft, stepsFor, systemWords, turnedAwayWords, typedCode, waitedWords, wrongCodeWords, waitingFor, waitingReasons, workerChecks,
   workerLede, workerLine, workerPagePoll, workerPill, workerProblemWords,
 } from './workers'
-import { caps, emptyHub, hub, key, macRequest, macWorker, noGpu, NOW, request, VERSION, worker } from './workersStandIns'
+import { caps, COMMANDS, emptyHub, hub, key, macRequest, macWorker, noGpu, NOW, request, VERSION, worker } from './workersStandIns'
 
 describe('the machines', () => {
   it('counts only machines that take plays, and every play converting', () => {
@@ -58,6 +58,28 @@ describe('the machines', () => {
     // Approved and never joined is waiting, not a fault.
     expect(workerPill({ state: 'not_answering', ownKey: true })).toEqual({ tone: 'off', label: 'Not joined yet' })
     expect(workerPill({ state: 'not_answering', ownKey: true, capabilities: caps() }).label).toBe('Not answering')
+  })
+
+  it('keeps a worker with a key of its own, not seen for over a day, as Not seen since that day', () => {
+    const now = NOW.getTime()
+    const gone = worker('nas-box', { install: 'deb', ownKey: true, joined: false, state: 'not_answering', lastSeen: '2026-12-09T08:00:00Z' })
+    expect(notSeenSince(gone, now)).toBe('9 December')
+    expect(workerPill(gone, now)).toEqual({ tone: 'off', label: 'Not seen' })
+    expect(workerLine(gone, VERSION, now)).toBe('Not seen since 9 December. If it’s gone for good, remove it, which revokes its key.')
+    // Under a day, or on a shared key, it is only not answering.
+    expect(notSeenSince({ ...gone, lastSeen: '2026-12-18T08:00:00Z' }, now)).toBe('')
+    expect(notSeenSince({ ...gone, ownKey: false }, now)).toBe('')
+    expect(notSeenSince({ ...gone, state: 'ready' }, now)).toBe('')
+    // Approved and never joined is still waiting.
+    expect(notSeenSince({ ...gone, capabilities: undefined }, now)).toBe('')
+  })
+
+  it('says when a second machine joined with a worker’s own key', () => {
+    expect(duplicateWords(macWorker())).toBeNull()
+    const twice = duplicateWords(macWorker({ duplicateFrom: '192.0.2.44' }))
+    expect(twice?.title).toBe('Another machine is using Robin’s Mac mini’s key')
+    expect(twice?.body).toContain('A second machine, at 192.0.2.44, joined with it and was refused.')
+    expect(twice?.body).toContain('remove Robin’s Mac mini')
   })
 
   it('gives each worker its own line', () => {
@@ -290,7 +312,17 @@ describe('joining by approval', () => {
     expect(codeFieldWords(request())).toEqual({ label: 'Code nas-box shows', hint: 'In the terminal where you ran the command, or in its log. Letters and numbers, no 0, 1, I or O.' })
     expect(codeFieldWords(macRequest())).toEqual({ label: 'Code Robin’s Mac mini shows', hint: 'In the WatchMyMedia app on that Mac. Letters and numbers, no 0, 1, I or O.' })
     expect(codeFieldWords(macRequest({ name: 'Jo’s PC', install: 'windows-service', system: { os: 'windows', arch: 'amd64' } })).hint).toMatch(/^In the WatchMyMedia app on that PC\./)
-    expect(codeFieldWords(request({ install: 'docker' })).hint).toBe('In the container’s log: docker logs watchmymedia-worker. Letters and numbers, no 0, 1, I or O.')
+    expect(codeFieldWords(request({ install: 'docker' })).hint).toBe('In the container’s log: docker logs -f watchmymedia-worker. Letters and numbers, no 0, 1, I or O.')
+  })
+
+  it('warns of a machine asking under a worker’s name, or the server’s number after it', () => {
+    const workers = [worker('Den PC'), worker('node-a')]
+    expect(nameLike('Den PC 2', workers)).toBe('Den PC')
+    expect(nameLike('den pc', workers)).toBe('Den PC')
+    expect(nameLike('Den PC Two', workers)).toBeUndefined()
+    expect(nameLike('Den PCs', workers)).toBeUndefined()
+    expect(nameLike('nas-box', workers)).toBeUndefined()
+    expect(nameLikeWords('Den PC 2', 'Den PC')).toBe('A worker is already called Den PC. If Den PC 2 is that machine set up again, remove Den PC once this one joins; if not, check it’s one you started.')
   })
 
   it('checks a typed code before anything is sent', () => {
@@ -298,10 +330,9 @@ describe('joining by approval', () => {
     expect(typedCode('', request())).toEqual({ error: 'Type the code nas-box shows.' })
     expect(typedCode('7KQ', request())).toEqual({ error: 'A code is four characters. Letters and numbers, no 0, 1, I or O.' })
     expect(typedCode('7KQO', request())).toEqual({ error: 'A code is four characters. Letters and numbers, no 0, 1, I or O.' })
-    expect(typedCode('7KQ3', request())).toEqual({ error: 'That isn’t the code nas-box shows. Check it there; if you didn’t start it, turn it away.' })
-    expect(typedCode('4F7J', macRequest())).toEqual({ error: 'That isn’t the code Robin’s Mac mini shows. Check it there; if you didn’t start it, turn it away.' })
-    // A reply without the code leaves the check to the server.
-    expect(typedCode('7KQ3', { ...request(), code: undefined })).toEqual({ code: '7KQ3' })
+    // Only the server knows the machine's code: any code of the right shape is sent.
+    expect(typedCode('4f7j', macRequest())).toEqual({ code: '4F7J' })
+    expect(wrongCodeWords(request())).toBe('That’s not the code nas-box shows.')
   })
 
   it('tells each kind of machine apart, by how it was installed and else its system', () => {
@@ -344,10 +375,12 @@ describe('joining by approval', () => {
     expect(pc.fine).toBe('The PC gets a key of its own; your password stays with the server.')
     const linux = approveWords(request(), 'Lantern House', 'Robin')
     expect(linux.title).toBe('Let nas-box convert for Lantern House?')
-    expect(approvedWords(macRequest()).lede).toBe('The Mac moves on by itself. It tests what it converts with, about a minute, then takes plays. You can close this page.')
+    expect(approvedWords(macRequest()).lede).toBe('The Mac moves on by itself. It tests what it converts with, about a minute, then takes plays.')
+    // Opened by the app: a browser tab says it can be closed.
+    expect(approvedWords(macRequest(), true).lede).toBe('The Mac moves on by itself. It tests what it converts with, about a minute, then takes plays. You can close this tab.')
     expect(approvedWords(request()).title).toBe('nas-box is approved')
     expect(approvedWords(request()).lede).toContain('Its page says how the test went.')
-    expect(turnedAwayWords(request()).lede).toBe('It can ask again after a minute, with a new code. Nothing was made for it.')
+    expect(turnedAwayWords(request()).lede).toBe('It can’t ask again for a day. Nothing was made for it.')
   })
 
   it('says why a request can’t be answered', () => {
@@ -360,6 +393,10 @@ describe('joining by approval', () => {
 
   it('keeps today’s steps for a cluster, and gives a machine of its own Approve it in place of Check it', () => {
     expect(stepsFor('kubernetes').map((s) => s.key)).toEqual(['where', 'start', 'check', 'ready'])
+    // Compose's containers share a key in their file, as a cluster's pods do.
+    expect(stepsFor('compose').map((s) => s.key)).toEqual(['where', 'start', 'check', 'ready'])
+    expect(joinsWithKey('compose')).toBe(true)
+    expect(joinsWithKey('docker')).toBe(false)
     expect(stepsFor('mac').map((s) => s.label)).toEqual(['Where it runs', 'Start it', 'Approve it', 'Ready'])
     // Approving makes a key, so it is the step that asks for the password away from home.
     expect(stepsFor('linux').find((s) => s.guarded)?.key).toBe('approve')
@@ -400,16 +437,13 @@ describe('joining by approval', () => {
     expect(appDownload('mac', '3.3.0-12-gabc')).toBe('https://watchmy.media/download')
   })
 
-  it('adds the GPU to the server’s docker line and breaks it at its parts', () => {
-    const server = 'docker run -d --name watchmymedia-worker --restart unless-stopped --network host -v watchmymedia-worker:/data ghcr.io/watchmymedia/watchmymedia:3.3.0 worker'
-    expect(dockerJoinCommand(server, 'dri')).toBe([
-      'docker run -d --name watchmymedia-worker --restart unless-stopped \\',
-      '  --network host -v watchmymedia-worker:/data \\',
-      '  --device /dev/dri \\',
-      '  ghcr.io/watchmymedia/watchmymedia:3.3.0 worker',
-    ].join('\n'))
-    expect(dockerJoinCommand(server, 'nvidia')).toContain('  --gpus all \\\n')
-    expect(dockerJoinCommand(server, 'none')).not.toMatch(/--gpus|--device/)
+  it('shows the server’s own docker line for the GPU chosen, building none', () => {
+    expect(dockerLine(COMMANDS, 'dri')).toBe(COMMANDS.dockerGpu!.intel)
+    expect(dockerLine(COMMANDS, 'dri')).toContain(' --device /dev/dri ')
+    expect(dockerLine(COMMANDS, 'nvidia')).toBe(COMMANDS.dockerGpu!.nvidia)
+    expect(dockerLine(COMMANDS, 'none')).toBe(COMMANDS.docker)
+    // A server that sends only the processor's line gives that.
+    expect(dockerLine({ docker: COMMANDS.docker }, 'nvidia')).toBe(COMMANDS.docker)
     // The line the worker program logs with its code, as it words it.
     expect(joinPrintout('Lantern House', 'http://192.0.2.10:27587/')).toEqual([
       'To let this machine convert video, approve the code <four characters> in Settings › Transcoding on Lantern House (http://192.0.2.10:27587) within ten minutes.',
@@ -437,13 +471,20 @@ describe('joining by approval', () => {
   it('says how each kind of install updates and stops', () => {
     expect(installWords('macos-app').installedAs).toBe('The WatchMyMedia app for Mac')
     expect(installWords('windows-service').installedAs).toContain('Windows service')
-    expect(installWords('deb').update.command).toBe('sudo apt update && sudo apt install --only-upgrade watchmymedia-worker')
+    // The server's lines, which move it to this server's exact version.
+    expect(installWords('deb', COMMANDS.update).update).toEqual({ text: 'It updates with the system’s other packages.', how: 'To move it to this server’s version, on its machine:', command: `sudo apt install watchmymedia-worker=${VERSION}` })
+    expect(installWords('rpm', COMMANDS.update).update.command).toBe(`sudo dnf install watchmymedia-worker-${VERSION}`)
     expect(installWords('rpm').stop.command).toBe('sudo systemctl stop watchmymedia-worker')
-    const line = 'docker run -d --name watchmymedia-worker --network host img worker'
-    expect(installWords('docker', { line, hwaccel: 'nvenc' }).update.command).toBe(`docker rm -f watchmymedia-worker\n${dockerJoinCommand(line, 'nvidia')}`)
+    expect(installWords('deb').update.command).toBeUndefined()
+    expect(installWords('docker', COMMANDS.update, 'nvidia').update.command).toBe(COMMANDS.update!.dockerGpu!.nvidia)
+    expect(installWords('docker', COMMANDS.update, 'none').update.command).toBe(COMMANDS.update!.docker)
     expect(installWords('docker').update.command).toBeUndefined()
-    expect(dockerGpuOf('qsv')).toBe('dri')
-    expect(dockerGpuOf('software')).toBe('none')
+    // By the GPU the worker names, so one that can't open it is given it again; else by its test.
+    expect(dockerGpuOf('NVIDIA', 'software')).toBe('nvidia')
+    expect(dockerGpuOf('Intel')).toBe('dri')
+    expect(dockerGpuOf(undefined, 'qsv')).toBe('dri')
+    expect(dockerGpuOf(undefined, 'nvenc')).toBe('nvidia')
+    expect(dockerGpuOf(undefined, 'software')).toBe('none')
     expect(installWords('docker').stop.command).toBe('docker stop watchmymedia-worker')
     expect(installWords(undefined).installedAs).toBe('')
     expect(settingsNote('macos-app')).toBe('The same settings as in WatchMyMedia’s Settings on the Mac. Change them here or there. Each saves when you change it.')

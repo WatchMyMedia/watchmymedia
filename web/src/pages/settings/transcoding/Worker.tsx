@@ -18,7 +18,7 @@ import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { testedAt } from '../../../lib/transcodingSettings'
 import {
   canDoRows, conversionWords, folderLine, installWords, limitChoices, limitLine, removeMachineWords, renameRefusal, settingsNote, speedWords, workerLede, workerLine, workerPagePoll, workerPill,
-  waitingToJoin, workerProblemWords, type Doing,
+  dockerGpuOf, duplicateWords, notSeenSince, waitingToJoin, workerProblemWords, type Doing,
 } from '../../../lib/workers'
 
 const hubHref = settingsHref('transcoding')
@@ -43,7 +43,7 @@ export function WorkerPage({ name }: { name: string }) {
       <HubPage crumbs={crumbs} title={name}>
         {query.isError ? (
           <Message tone={gone ? 'info' : 'err'} title={gone ? `No worker called ${name}` : 'Couldn’t load this worker'} actions={!gone && <Button small onClick={() => void query.refetch()}>Try again</Button>}>
-            {gone ? <>It may have been removed, or gone for 7 days and left the list. <HrefLink href={hubHref} className="underline">Back to Transcoding</HrefLink></> : errorText(query.error)}
+            {gone ? <>It may have been removed, or been on a shared key and gone for 7 days, which leaves the list. <HrefLink href={hubHref} className="underline">Back to Transcoding</HrefLink></> : errorText(query.error)}
           </Message>
         ) : <LoadingRows rows={4} />}
       </HubPage>
@@ -56,7 +56,12 @@ function WorkerSections({ w, serverVersion }: { w: WorkerDetail; serverVersion: 
   const qc = useQueryClient()
   const now = useNow(60_000)
   const crumbs = settingsCrumbs('transcoding', { label: w.name })
-  const pill = workerPill(w)
+  const pill = workerPill(w, now)
+  // Remove asks in a dialog, opened from its row or from a banner that says to remove it.
+  const [removing, setRemoving] = useState(false)
+  const removeNow = <Button small variant="danger" onClick={() => setRemoving(true)}>Remove…</Button>
+  const twice = duplicateWords(w)
+  const since = notSeenSince(w, now)
   const put = (x: WorkerDetail | Omit<WorkerDetail, 'plays' | 'keyName'>) => {
     qc.setQueryData<WorkerDetail>(workerQuery(w.name).queryKey, (old) => old && { ...old, ...x })
     // The Transcoding page reads it again when it next opens.
@@ -72,7 +77,9 @@ function WorkerSections({ w, serverVersion }: { w: WorkerDetail; serverVersion: 
     </>
   )
   let banner = null
-  if (w.state === 'no_gpu') {
+  if (twice) {
+    banner = <Message tone="warn" title={twice.title} actions={removeNow}>{twice.body}</Message>
+  } else if (w.state === 'no_gpu') {
     banner = (
       <Message tone="warn" title="Its GPU can’t be used" actions={<>
         <Button small busy={test.isPending} busyLabel="Testing…" disabled={!w.joined} onClick={() => test.mutate()}>Test again</Button>
@@ -85,7 +92,11 @@ function WorkerSections({ w, serverVersion }: { w: WorkerDetail; serverVersion: 
   } else if (w.state === 'needs_update') {
     banner = <Message tone="warn" title={`${w.name} needs an update`}>{workerLine(w, serverVersion, now)}</Message>
   } else if (w.state === 'not_answering') {
-    banner = <Message tone="info" title={waitingToJoin(w) ? `${w.name} hasn’t joined yet` : `${w.name} isn’t connected`}>{workerLine(w, serverVersion, now)}</Message>
+    banner = (
+      <Message tone="info" title={waitingToJoin(w) ? `${w.name} hasn’t joined yet` : since ? `${w.name} hasn’t been seen since ${since}` : `${w.name} isn’t connected`} actions={since ? removeNow : undefined}>
+        {workerLine(w, serverVersion, now)}
+      </Message>
+    )
   } else if ((w.state === 'paused' || w.state === 'draining') && w.joined) {
     banner = w.safeToStop
       ? <Message tone="ok" title={`It’s safe to stop ${w.name} now`}>It has nothing left to convert, so stopping its machine stops no play.</Message>
@@ -126,7 +137,7 @@ function WorkerSections({ w, serverVersion }: { w: WorkerDetail; serverVersion: 
         <p className="mt-2.5 text-[13px] text-neutral-400">Either way plays work. Reading a folder itself starts large files sooner. Give the worker the folder at the same path and it notices by itself, checking each file before it uses it.</p>
       </Section>
       {w.install && <UpdatesSection w={w} />}
-      <RemoveWorker w={w} />
+      <RemoveWorker w={w} asking={removing} onAsking={setRemoving} />
     </HubPage>
   )
 }
@@ -220,10 +231,9 @@ function NameRow({ w }: { w: WorkerDetail }) {
 
 /** How that kind of install updates and how to stop it, with the commands to run on its machine. */
 function UpdatesSection({ w }: { w: WorkerDetail }) {
-  // Docker's update is the start line again, from this server's image: what the Transcoding page already read.
-  const hub = useQuery({ ...workersHubQuery, staleTime: Infinity, enabled: w.install === 'docker' })
-  const line = hub.data?.commands?.docker
-  const words = installWords(w.install, line ? { line, hwaccel: w.capabilities?.hwaccel } : undefined)
+  // The update lines are the server's, which the Transcoding page already read.
+  const hub = useQuery({ ...workersHubQuery, staleTime: Infinity, enabled: w.install === 'deb' || w.install === 'rpm' || w.install === 'docker' })
+  const words = installWords(w.install, hub.data?.commands?.update, dockerGpuOf(w.system?.gpu, w.capabilities?.hwaccel))
   return (
     <Section title="Updates and stopping">
       <Card>
@@ -251,10 +261,9 @@ function DoingWords({ doing }: { doing: Doing }) {
  * connected: it would join again. One approved with a key of its own can go
  * at any time: the server revokes its key, and it asks again to come back.
  */
-function RemoveWorker({ w }: { w: WorkerDetail }) {
+function RemoveWorker({ w, asking, onAsking: setAsking }: { w: WorkerDetail; asking: boolean; onAsking: (asking: boolean) => void }) {
   const qc = useQueryClient()
   const go = useGo()
-  const [asking, setAsking] = useState(false)
   const remove = useMutation({
     mutationFn: () => removeWorker(w.name),
     onSuccess: async () => {
@@ -284,7 +293,7 @@ function RemoveWorker({ w }: { w: WorkerDetail }) {
           busy={remove.isPending}
           error={remove.isError ? workerProblemWords(problemOf(remove.error), w.name) ?? errorText(remove.error) : undefined}
           onConfirm={() => remove.mutate()}
-          onClose={() => setAsking(false)}
+          onClose={() => { remove.reset(); setAsking(false) }}
         />
       )}
     </RemoveSection>

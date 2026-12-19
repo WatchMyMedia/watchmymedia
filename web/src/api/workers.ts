@@ -23,6 +23,8 @@ export type WorkerState = Worker['state']
 export type Placement = WorkersHub['placement']
 export type WorkerFileRequest = Omit<S['WriteWorkerFileInputBody'], 'key'>
 export type WorkerChange = S['UpdateWorkerInputBody']
+export type WorkerCommands = S['WorkerCommands']
+export type WorkerUpdateCommand = S['WorkerUpdateCommand']
 
 export const WORKERS_KEY = ['workers'] as const
 
@@ -102,11 +104,12 @@ export const joinRequestQuery = (code: string) =>
   })
 
 /** Lets the machine in: it gets a key of its own, kept on it, and tests itself. Asks for the password away from home. */
-export function approveJoinRequest(id: string) {
-  return withConfirm(async () => unwrap(await api.POST('/api/settings/workers/requests/{id}/approve', { params: { path: { id } } })), 'approve a worker')
+/** Approves with the code typed from the machine; the server refuses another (problem wrong-code). */
+export function approveJoinRequest(id: string, code: string) {
+  return withConfirm(async () => unwrap(await api.POST('/api/settings/workers/requests/{id}/approve', { params: { path: { id } }, body: { code } })), 'approve a worker')
 }
 
-/** Says no: the request goes, and the machine may ask again after a minute. */
+/** Says no: the request goes, and neither the machine nor its address may ask again for a day. */
 export async function turnAwayJoinRequest(id: string) {
   await unwrap(await api.POST('/api/settings/workers/requests/{id}/turn-away', { params: { path: { id } } }))
 }

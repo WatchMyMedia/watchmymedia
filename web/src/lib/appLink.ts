@@ -61,3 +61,21 @@ export function signedInForApp(): string | null {
 export function forgetSignedInForApp() {
   signedInFor = null
 }
+
+// The approval page the Mac and Windows apps open for the machine they run
+// on (/settings/transcoding/approve?code=…&from=app) works the same way. A
+// sign-in made there only to approve the machine ends once it is approved,
+// since nothing claims anything with it afterwards; the sign-in card then
+// shows what was approved, which this keeps, in memory only.
+
+let approvedForApp: { title: string; lede: string } | null = null
+
+/** What this page approved for an app before ending the sign-in it made for it. */
+export function noteApprovedForApp(words: { title: string; lede: string }) {
+  approvedForApp = words
+}
+
+/** What this page approved for an app and then signed out from, if it did. */
+export function approvedForAppHere(): { title: string; lede: string } | null {
+  return approvedForApp
+}

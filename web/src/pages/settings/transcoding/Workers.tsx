@@ -14,7 +14,7 @@ import { useAnswerRequest } from './useAnswerRequest'
 import { settingsHref } from '../../../lib/settingsRoutes'
 import {
   ASKING_NOTE, askedAgo, askingTitle, codeFieldWords, CONFIGURED_KEY, hubStatus, isApp, keyLine, PLACEMENT_CONFIGURED, PLACEMENTS, placementSaved, revokeWords, systemWords,
-  turnedAwayWords, WORKERS_GUIDE, workerLine, workerPill, workerProblemWords,
+  nameLike, nameLikeWords, turnedAwayWords, WORKERS_GUIDE, workerLine, workerPill, workerProblemWords,
 } from '../../../lib/workers'
 
 // The Transcoding page's parts for transcoding workers: where video is
@@ -106,7 +106,7 @@ export function WhereConvertedSection({ hub, server, problem }: { hub: WorkersHu
       </Card>
       <p className="mt-2.5 text-[13px] text-neutral-400">
         {faults
-          ? 'A worker has to run the same version as this server, so update them together. A worker that has been gone for 7 days leaves this list by itself.'
+          ? 'A worker has to run the same version as this server, so update them together. One on a shared key that has been gone for 7 days leaves this list by itself; one with a key of its own stays until you remove it.'
           : 'Plays that need no converting never go to a worker: this server sends those itself.'}
       </p>
     </Section>
@@ -211,28 +211,40 @@ export function RevokeKeyDialog({ k, hub, onClose }: { k: WorkerKey; hub: Pick<W
 /**
  * The field an admin types a machine's code in, read off the machine: it
  * isn't shown here, so a hurried click can't approve a machine nobody
- * started. Enter approves, here and inside a flow's own form alike, so it
- * is never a form of its own.
+ * started. Four characters, kept upper case with spaces and dashes left
+ * out, as the machine writes them. Enter approves, here and inside a
+ * flow's own form alike, so it is never a form of its own; `beside` (the
+ * row's Approve and Cancel) sits by the box.
  */
-export function CodeField({ request, value, onChange, onEnter, error, autoFocus }: {
+export function CodeField({ request, value, onChange, onEnter, error, autoFocus, beside }: {
   request: JoinRequest
   value: string
   onChange: (typed: string) => void
   onEnter: () => void
   error?: string
   autoFocus?: boolean
+  beside?: ReactNode
 }) {
   const words = codeFieldWords(request)
   return (
     <Field label={words.label} hint={words.hint} error={error}>
       {(field) => (
-        <input {...field} value={value} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus}
-          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onEnter() } }}
-          autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} maxLength={9} enterKeyHint="go"
-          className={`${fieldInput} max-w-[11rem] font-mono tracking-[0.3em] uppercase`} />
+        <div className="flex flex-wrap items-center gap-2">
+          <input {...field} value={value} onChange={(e) => onChange(e.target.value.toUpperCase().replace(/[\s-]/g, '').slice(0, 4))} autoFocus={autoFocus}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onEnter() } }}
+            autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} enterKeyHint="go" inputMode="text"
+            className={`${fieldInput} max-w-[8.5rem] font-mono tracking-[0.35em] uppercase`} />
+          {beside}
+        </div>
       )}
     </Field>
   )
+}
+
+/** A caution under a machine asking whose name is like a worker's: it may be that machine set up again. */
+export function NameLikeNote({ request: r, workers }: { request: JoinRequest; workers: readonly Worker[] | undefined }) {
+  const like = workers && nameLike(r.name, workers)
+  return like ? <Message tone="warn" className="mt-3">{nameLikeWords(r.name, like)}</Message> : null
 }
 
 /** A machine asking: what it is, where from and when, and what can be done with it. */
@@ -256,7 +268,7 @@ export function AskingMachine({ request: r, asked, actions, children }: { reques
 }
 
 /** Transcoding's list of machines asking, above the machines that convert; what was just answered stays said here. */
-export function AskingSection({ requests }: { requests: readonly JoinRequest[] }) {
+export function AskingSection({ requests, workers }: { requests: readonly JoinRequest[]; workers: readonly Worker[] }) {
   const now = useNow(30_000)
   const [said, setSaid] = useState<{ tone: 'ok' | 'info'; title: string; body: ReactNode } | null>(null)
   if (!requests.length && !said) return null
@@ -267,7 +279,7 @@ export function AskingSection({ requests }: { requests: readonly JoinRequest[] }
         <>
           <Card>
             {requests.map((r) => (
-              <AskingRow key={r.id} request={r} now={now}
+              <AskingRow key={r.id} request={r} now={now} workers={workers}
                 onApproved={(w) => setSaid({
                   tone: 'ok', title: `${w.name} is approved`,
                   body: <>It tests what it converts with, about a minute, then takes plays. <HrefLink href={settingsHref('transcoding', 'workers', w.name)} className="text-neutral-100 underline">Open its page</HrefLink></>,
@@ -286,7 +298,7 @@ export function AskingSection({ requests }: { requests: readonly JoinRequest[] }
 }
 
 /** One machine asking: Approve… asks for its code in the row, or Turn away. */
-export function AskingRow({ request: r, now, onApproved, onTurnedAway }: { request: JoinRequest; now: number; onApproved: (w: Worker) => void; onTurnedAway: () => void }) {
+export function AskingRow({ request: r, now, workers, onApproved, onTurnedAway }: { request: JoinRequest; now: number; workers?: readonly Worker[]; onApproved: (w: Worker) => void; onTurnedAway: () => void }) {
   const answer = useAnswerRequest(r, { approved: onApproved, turnedAway: onTurnedAway })
   const [typed, setTyped] = useState<string | null>(null)
   const cancel = () => { setTyped(null); answer.clearCodeError() }
@@ -299,13 +311,13 @@ export function AskingRow({ request: r, now, onApproved, onTurnedAway }: { reque
         <Button small busy={answer.turnAway.isPending} disabled={answer.busy} onClick={() => answer.turnAway.mutate()}>Turn away</Button>
       </>}
     >
+      <NameLikeNote request={r} workers={workers} />
       {typed !== null && (
         <div className="mt-3" onKeyDown={(e) => { if (e.key === 'Escape' && !answer.busy) { e.preventDefault(); cancel() } }}>
-          <CodeField request={r} value={typed} onChange={setTyped} onEnter={() => answer.approveWith(typed)} error={answer.codeError} autoFocus />
-          <div className="mt-2.5 flex flex-wrap gap-2">
-            <Button small variant="primary" guarded busy={answer.approve.isPending} busyLabel="Approving…" disabled={answer.busy} onClick={() => answer.approveWith(typed)}>Approve</Button>
-            <Button small disabled={answer.busy} onClick={cancel}>Cancel</Button>
-          </div>
+          <CodeField request={r} value={typed} onChange={setTyped} onEnter={() => answer.approveWith(typed)} error={answer.codeError} autoFocus beside={<>
+            <Button variant="primary" guarded busy={answer.approve.isPending} busyLabel="Approving…" disabled={answer.busy} onClick={() => answer.approveWith(typed)}>Approve</Button>
+            <Button disabled={answer.busy} onClick={cancel}>Cancel</Button>
+          </>} />
         </div>
       )}
       {answer.error && <p role="alert" className="mt-2 text-sm text-red-300">{answer.error}</p>}

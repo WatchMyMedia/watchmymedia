@@ -1,6 +1,7 @@
 import type { components } from '../api/schema'
-import type { JoinRequest, MadeWorkerKey, Placement, Worker, WorkerFileRequest, WorkerFolder, WorkerKey, WorkersHub, WorkerState, WorkerSystem } from '../api/workers'
+import type { JoinRequest, MadeWorkerKey, Placement, Worker, WorkerCommands, WorkerFileRequest, WorkerFolder, WorkerKey, WorkersHub, WorkerState, WorkerSystem, WorkerUpdateCommand } from '../api/workers'
 import { resolveStep, type FlowStep } from './flowSteps'
+import { joinCode } from './joinCode'
 import { plural, relativeTime, resolutionLabel, sentence } from './format'
 import { timeOfDay } from './liveGuide'
 import { encoderLabel } from './transcodingSettings'
@@ -111,13 +112,27 @@ export function hubStatus(hub: Pick<WorkersHub, 'server' | 'workers' | 'placemen
  * Approved and never joined: a machine of its own that hasn't tested yet. It
  * joins by itself once it runs, so it isn't a fault.
  */
-export function waitingToJoin(w: Pick<Worker, 'state' | 'ownKey' | 'capabilities'>): boolean {
+export function waitingToJoin(w: { state: WorkerState } & Partial<Pick<Worker, 'ownKey' | 'capabilities'>>): boolean {
   return w.state === 'not_answering' && !!w.ownKey && !w.capabilities
 }
 
+const DAY = 86_400_000
+
+/**
+ * The day a worker with a key of its own was last seen, once that is more
+ * than a day ago, else ''. Such a worker never leaves the list by itself,
+ * since its key is its own: it stays, not seen since then, until removed.
+ */
+export function notSeenSince(w: { state: WorkerState } & Partial<Pick<Worker, 'ownKey' | 'capabilities' | 'lastSeen'>>, now = Date.now()): string {
+  if (w.state !== 'not_answering' || !w.ownKey || waitingToJoin(w) || !w.lastSeen) return ''
+  const seen = Date.parse(w.lastSeen)
+  return Number.isNaN(seen) || now - seen < DAY ? '' : dayWords(w.lastSeen, new Date(now))
+}
+
 /** A machine's state as a pill. */
-export function workerPill(w: Pick<Worker, 'state' | 'ownKey' | 'capabilities'> & { safeToStop?: boolean }): { tone: Tone; label: string; busy?: boolean } {
+export function workerPill(w: { state: WorkerState; safeToStop?: boolean } & Partial<Pick<Worker, 'ownKey' | 'capabilities' | 'lastSeen'>>, now = Date.now()): { tone: Tone; label: string; busy?: boolean } {
   if (waitingToJoin(w)) return { tone: 'off', label: 'Not joined yet' }
+  if (notSeenSince(w, now)) return { tone: 'off', label: 'Not seen' }
   switch (w.state) {
     case 'ready': return { tone: 'ok', label: 'Ready' }
     case 'testing': return { tone: 'off', label: 'Testing', busy: true }
@@ -182,8 +197,11 @@ export function workerLine(w: Pick<Worker, 'state' | 'reason' | 'version' | 'cap
       return 'Testing what it converts with. It takes no new plays until the test ends, in about half a minute.'
     case 'no_gpu':
       return w.reason ? sentence(w.reason) : 'Its GPU can’t be used, so it takes no plays until that is fixed or it is let convert on its processor.'
-    case 'not_answering':
+    case 'not_answering': {
+      const since = notSeenSince(w, now)
+      if (since) return `Not seen since ${since}. If it’s gone for good, remove it, which revokes its key.`
       return `Last heard from ${relativeTime(w.lastSeen, now)}. If you stopped it yourself, there is nothing to fix.`
+    }
   }
   return w.reason ? sentence(w.reason) : ''
 }
@@ -696,14 +714,7 @@ export function encoderNameWords(encoder: string | undefined): string {
 // joins with a key in its file (Kubernetes above).
 
 /** The characters a code is made of: no 0 and O, no 1 and I. */
-export const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
-
-/** A code as a link carries it or someone types it: upper case, spaces and dashes gone. Null when it can't be one. */
-export function joinCode(raw: string | null | undefined): string | null {
-  if (typeof raw !== 'string') return null
-  const c = raw.toUpperCase().replace(/[\s-]/g, '')
-  return c.length === 4 && [...c].every((ch) => CODE_ALPHABET.includes(ch)) ? c : null
-}
+export { CODE_ALPHABET, joinCode } from './joinCode'
 
 /** What a code is made of, said under the field it is typed in. */
 export const CODE_MAKEUP = 'Letters and numbers, no 0, 1, I or O.'
@@ -771,7 +782,7 @@ export function askingTitle(n: number): string {
   return n === 1 ? '1 machine is asking to help' : `${n} machines are asking to help`
 }
 
-export const ASKING_NOTE = 'Approve asks for the code the machine shows, so only one you started can join. Requests come only from this network, and go away after 10 minutes.'
+export const ASKING_NOTE = 'Approve asks for the code the machine shows, so only one you started can join. Requests come only from this network and go away after 10 minutes; Turn away keeps that machine from asking again for a day.'
 
 /** A machine asking or joined, as the words name it. */
 type Named = { name: string; install?: string; system?: Pick<WorkerSystem, 'os'> }
@@ -806,39 +817,62 @@ export function codeFieldWords(r: Named): { label: string; hint: string } {
   const where = app
     ? `In the WatchMyMedia app on ${app.replace('the ', 'that ')}.`
     : r.install === 'docker'
-      ? 'In the container’s log: docker logs watchmymedia-worker.'
+      ? 'In the container’s log: docker logs -f watchmymedia-worker.'
       : 'In the terminal where you ran the command, or in its log.'
   return { label: `Code ${r.name} shows`, hint: `${where} ${CODE_MAKEUP}` }
 }
 
 /**
- * What was typed in the code field, checked before anything is sent: the
- * code as the server reads it, or why it can't be. `shown` is the code the
- * request carries, where the reply has it; the server checks it either way.
+ * What was typed in the code field, checked for its shape before anything
+ * is sent: the code as the server reads it, or why it can't be one. Only
+ * the server knows the machine's code, and says when it isn't this.
  */
-export function typedCode(typed: string, r: Named & { code?: string }): { code: string } | { error: string } {
+export function typedCode(typed: string, r: Pick<Named, 'name'>): { code: string } | { error: string } {
   if (!typed.trim()) return { error: `Type the code ${r.name} shows.` }
   const code = joinCode(typed)
   if (!code) return { error: `A code is four characters. ${CODE_MAKEUP}` }
-  if (r.code && code !== r.code) return { error: `That isn’t the code ${r.name} shows. Check it there; if you didn’t start it, turn it away.` }
   return { code }
 }
 
+/** The server's refusal of a code that isn't the machine's, as the field says it. */
+export function wrongCodeWords(r: Pick<Named, 'name'>): string {
+  return `That’s not the code ${r.name} shows.`
+}
+
+export { APP_RETURN, approveSearch } from './joinCode'
+
+/**
+ * The worker a machine asking may be set up again as: one called what it
+ * asks to be, or what the server numbered it after ("Den PC 2" beside
+ * "Den PC").
+ */
+export function nameLike(asked: string, workers: readonly Pick<Worker, 'name'>[]): string | undefined {
+  const a = asked.trim().toLocaleLowerCase()
+  return workers.find((w) => {
+    const n = w.name.trim().toLocaleLowerCase()
+    return a === n || (a.startsWith(`${n} `) && /^\d+$/.test(a.slice(n.length + 1)))
+  })?.name
+}
+
+/** The warning beside a request whose name is like a worker's. */
+export function nameLikeWords(asked: string, like: string): string {
+  return `A worker is already called ${like}. If ${asked} is that machine set up again, remove ${like} once this one joins; if not, check it’s one you started.`
+}
+
 /** Once approved: what happens now, said where it was approved. */
-export function approvedWords(r: Named): { title: string; lede: string } {
+export function approvedWords(r: Named, fromApp = false): { title: string; lede: string } {
   const m = theMachine(r)
   const app = m.the.startsWith('the ')
+  const tests = 'It tests what it converts with, about a minute, then takes plays.'
   return {
     title: `${r.name} is approved`,
-    lede: app
-      ? `The ${m.the.slice(4)} moves on by itself. It tests what it converts with, about a minute, then takes plays. You can close this page.`
-      : `It tests what it converts with, about a minute, then takes plays. Its page says how the test went.`,
+    lede: [app ? `The ${m.the.slice(4)} moves on by itself.` : '', tests, fromApp ? 'You can close this tab.' : app ? '' : 'Its page says how the test went.'].filter(Boolean).join(' '),
   }
 }
 
 /** Once turned away. */
 export function turnedAwayWords(r: Pick<JoinRequest, 'name'>): { title: string; lede: string } {
-  return { title: `${r.name} was turned away`, lede: 'It can ask again after a minute, with a new code. Nothing was made for it.' }
+  return { title: `${r.name} was turned away`, lede: 'It can’t ask again for a day. Nothing was made for it.' }
 }
 
 /** A request that isn't there any more: it ran out, or someone answered it. Without a code, the link was cut short. */
@@ -864,13 +898,22 @@ export function requestRefusalWords(status: number | undefined, message: string)
 
 // ---- Add a worker, joined by approval
 
-export type JoinPlace = 'mac' | 'windows' | 'linux' | 'docker' | 'kubernetes'
+export type JoinPlace = 'mac' | 'windows' | 'linux' | 'docker' | 'compose' | 'kubernetes'
+
+/**
+ * The places that join with a key in a file rather than by asking: a
+ * cluster, and Compose, whose containers share their file.
+ */
+export function joinsWithKey(place: JoinPlace | null | undefined): place is 'compose' | 'kubernetes' {
+  return place === 'compose' || place === 'kubernetes'
+}
 
 export const JOIN_PLACES: readonly { value: JoinPlace; title: string; detail: string }[] = [
   { value: 'mac', title: 'A Mac', detail: 'The WatchMyMedia app. You approve it on the Mac.' },
   { value: 'windows', title: 'A Windows PC', detail: 'The WatchMyMedia app. You approve it on the PC.' },
   { value: 'linux', title: 'Linux', detail: 'One command. It asks to join, and you approve it here.' },
   { value: 'docker', title: 'Docker', detail: 'One command. It asks to join, and you approve it here.' },
+  { value: 'compose', title: 'Docker Compose', detail: 'A file with a key in it. Containers started from it join by themselves.' },
   { value: 'kubernetes', title: 'Kubernetes', detail: 'A file for every node with a GPU. Pods join by themselves.' },
 ]
 
@@ -884,7 +927,7 @@ export const JOIN_STEPS: readonly FlowStep[] = [
 
 /** A cluster keeps today's steps: its key is made on the first, and its pods join by themselves. */
 export function stepsFor(place: JoinPlace): readonly FlowStep[] {
-  return place === 'kubernetes' ? ADD_STEPS : JOIN_STEPS
+  return joinsWithKey(place) ? ADD_STEPS : JOIN_STEPS
 }
 
 /**
@@ -943,27 +986,24 @@ export const DOCKER_GPUS: readonly { value: DockerGpu; title: string; detail: st
   { value: 'none', title: 'None', detail: 'Its processor converts' },
 ]
 
-/** How a container was given its GPU, from what it converts with. */
-export function dockerGpuOf(hwaccel: string | undefined): DockerGpu {
+/**
+ * How a container is given its GPU: by the GPU the worker names
+ * (`system.gpu`, such as NVIDIA or Intel), else by what its test found it
+ * converts with.
+ */
+export function dockerGpuOf(gpu: string | undefined, hwaccel?: string): DockerGpu {
+  if (gpu) return /nvidia/i.test(gpu) ? 'nvidia' : 'dri'
   return hwaccel === 'nvenc' ? 'nvidia' : !hwaccel || hwaccel === 'software' ? 'none' : 'dri'
 }
 
 /**
- * The server's docker run line, with the GPU passed as to any container, and
- * broken over lines at its parts so it reads on a phone and still pastes.
+ * The server's docker run line for the GPU chosen, as the server gives it:
+ * the page builds no command of its own. Intel and AMD are given the same
+ * /dev/dri. A server that sends only the processor's line gives that.
  */
-export function dockerJoinCommand(line: string, gpu: DockerGpu): string {
-  const words = line.trim().split(/\s+/)
-  const flags = gpu === 'nvidia' ? ['--gpus', 'all'] : gpu === 'dri' ? ['--device', '/dev/dri'] : []
-  // The image and "worker" end the line; the GPU goes before them.
-  words.splice(words.length - 2, 0, ...flags)
-  const image = words.length - 2
-  const lines: string[][] = [[]]
-  words.forEach((w, i) => {
-    if (i === image || w === '--network' || w === '--gpus' || w === '--device') lines.push([])
-    lines[lines.length - 1].push(w)
-  })
-  return lines.filter((l) => l.length).map((l, i, all) => `${i ? '  ' : ''}${l.join(' ')}${i < all.length - 1 ? ' \\' : ''}`).join('\n')
+export function dockerLine(lines: Pick<WorkerCommands, 'docker' | 'dockerGpu'>, gpu: DockerGpu): string {
+  const withGpu = gpu === 'nvidia' ? lines.dockerGpu?.nvidia : gpu === 'dri' ? lines.dockerGpu?.intel : undefined
+  return withGpu ?? lines.docker
 }
 
 /** What the Linux or Docker machine prints, as step 2 shows it: its own name and code go where the angle brackets are. */
@@ -990,8 +1030,14 @@ export function approveStepWords(asking: readonly Pick<JoinRequest, 'name'>[]): 
 export type Doing = { text: string; how?: string; command?: string }
 export type InstallWords = { installedAs: string; update: Doing; stop: Doing }
 
-/** What its page says about how it was installed, how it updates and how to stop it. */
-export function installWords(install: string | undefined, docker?: { line: string; hwaccel?: string }): InstallWords {
+/**
+ * What its page says about how it was installed, how it updates and how to
+ * stop it. The update lines are the server's (`commands.update`), which
+ * move it to this server's exact version; a container's is chosen by the
+ * GPU it converts with.
+ */
+export function installWords(install: string | undefined, update?: WorkerUpdateCommand, gpu: DockerGpu = 'none'): InstallWords {
+  const now = 'To move it to this server’s version, on its machine:'
   switch (install) {
     case 'macos-app':
       return {
@@ -1009,13 +1055,13 @@ export function installWords(install: string | undefined, docker?: { line: strin
     case 'deb':
       return {
         installedAs: 'The watchmymedia-worker package, from WatchMyMedia’s apt list',
-        update: { text: 'It updates with the system’s other packages.', how: 'To update it now:', command: 'sudo apt update && sudo apt install --only-upgrade watchmymedia-worker' },
+        update: { text: 'It updates with the system’s other packages.', how: update && now, command: update?.deb },
         stop: { text: 'Turn off Take new plays above.', how: 'To stop the service on the machine, which first finishes its plays:', command: 'sudo systemctl stop watchmymedia-worker' },
       }
     case 'rpm':
       return {
         installedAs: 'The watchmymedia-worker package, from WatchMyMedia’s dnf list',
-        update: { text: 'It updates with the system’s other packages.', how: 'To update it now:', command: 'sudo dnf upgrade watchmymedia-worker' },
+        update: { text: 'It updates with the system’s other packages.', how: update && now, command: update?.rpm },
         stop: { text: 'Turn off Take new plays above.', how: 'To stop the service on the machine, which first finishes its plays:', command: 'sudo systemctl stop watchmymedia-worker' },
       }
     case 'docker':
@@ -1023,8 +1069,8 @@ export function installWords(install: string | undefined, docker?: { line: strin
         installedAs: 'A Docker container',
         update: {
           text: 'When this server updates, start it again from this server’s image. Its key is in its volume, so it joins again by itself.',
-          how: docker ? 'On its machine:' : undefined,
-          command: docker ? `docker rm -f watchmymedia-worker\n${dockerJoinCommand(docker.line, dockerGpuOf(docker.hwaccel))}` : undefined,
+          how: update && 'On its machine:',
+          command: update && dockerLine(update, gpu),
         },
         stop: { text: 'Turn off Take new plays above.', how: 'To stop the container, which first finishes its plays:', command: 'docker stop watchmymedia-worker' },
       }
@@ -1067,6 +1113,20 @@ export function workerLede(w: Pick<Worker, 'joined' | 'firstSeen' | 'lastSeen' |
   const when = !w.joined ? `last heard from ${relativeTime(w.lastSeen, now)}` : w.ownKey ? `approved on ${dayWords(w.firstSeen, new Date(now))}` : `joined ${dayWords(w.firstSeen, new Date(now))} with ${key}`
   const same = w.state !== 'needs_update'
   return [what, when, `version ${w.version}${same ? ', the same as this server' : serverVersion ? `, and this server runs ${serverVersion}` : ''}`].join(' · ')
+}
+
+/**
+ * A second machine joined with this worker's own key while it was
+ * connected, and was refused: a copied Keychain or folder, or a PC running
+ * the app and the service at once. Removing it revokes the key, and the
+ * one machine kept then asks again.
+ */
+export function duplicateWords(w: Pick<Worker, 'name' | 'duplicateFrom'>): { title: string; body: string } | null {
+  if (!w.duplicateFrom) return null
+  return {
+    title: `Another machine is using ${w.name}’s key`,
+    body: `A second machine, at ${w.duplicateFrom}, joined with it and was refused. That happens when its key was copied, or one PC runs the app and its service at once. To start again from one machine, remove ${w.name}, stop the other machine, and approve the one you keep when it asks.`,
+  }
 }
 
 /** What removing a machine with a key of its own does: the key goes at once. */

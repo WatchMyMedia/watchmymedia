@@ -11,15 +11,16 @@ import { errorText, useGo } from '../../../components/settings/hooks'
 import { DoneTick, Icon, OpensElsewhere } from '../../../components/Icon'
 import { useNow } from '../../../components/useNow'
 import { plural } from '../../../lib/format'
+import { computerOf } from '../../../lib/getApp'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import {
-  ADD_STEPS, addStep, appDownload, approvedWords, approveStepWords, arrived, askedAtWords, askingFrom, checkDraft, chooseStart, DOCKER_GPUS, dockerJoinCommand, draftChanged, fileRequest, GPU_CHOICES,
-  gpuFault, gpuHint, JOIN_PLACES, JOIN_STEPS, joinedWords, joinPrintout, joinReadyWords, joinStep, listed, makeKeyRefusal, placeGpuHint, readyWords, sameRequest, sameResults, seenIn,
+  ADD_STEPS, addStep, appDownload, approvedWords, approveStepWords, arrived, askedAtWords, askingFrom, checkDraft, chooseStart, DOCKER_GPUS, dockerLine, draftChanged, fileRequest, GPU_CHOICES,
+  gpuFault, gpuHint, JOIN_PLACES, JOIN_STEPS, joinedWords, joinPrintout, joinsWithKey, joinReadyWords, joinStep, listed, makeKeyRefusal, placeGpuHint, readyWords, sameRequest, sameResults, seenIn,
   startDraft, WORKERS_GUIDE, startWords, takesPlays, WAIT_BEFORE_REASONS_MS, waitedWords, waitingFor, waitingReasons, waitingWhy, workerChecks, workerPagePoll, workerPill,
   type AddDraft, type Check, type DockerGpu, type DraftErrors, type HeldKey, type JoinPlace, type Seen,
 } from '../../../lib/workers'
 import { useAnswerRequest } from './useAnswerRequest'
-import { AskingMachine, AskingRow, CodeField } from './Workers'
+import { AskingMachine, AskingRow, CodeField, NameLikeNote } from './Workers'
 import { useSettingsAccess } from '../shared'
 
 const hubHref = settingsHref('transcoding')
@@ -86,7 +87,8 @@ function AddWorkerSteps({ step }: { step?: string }) {
     setFirst(d)
     setDraft(d)
   }
-  const kube = place === 'kubernetes'
+  // A cluster and Compose join with a key in their file; every other place asks and is approved.
+  const kube = joinsWithKey(place)
   const mine = held && hub ? hub.workers.filter((w) => w.keyId === held.info.id) : []
   const ready = finished ? Math.max(1, finished.ready.length) : mine.filter(takesPlays).length
   const asking = place && hub ? askingFrom(place, hub.requests) : []
@@ -125,9 +127,13 @@ function AddWorkerSteps({ step }: { step?: string }) {
   if (!kube && place) {
     switch (current.key) {
       case 'start':
-        return <JoinStartStep place={place} hub={hub} waiting={asking} dockerGpu={dockerGpu} onDockerGpu={setDockerGpu} />
+        return <JoinStartStep place={place} hub={hub} waiting={asking} dockerGpu={dockerGpu} onDockerGpu={setDockerGpu}
+          onPlace={(p) => {
+            setPlace(p)
+            setSeen(seenIn(hub))
+          }} />
       case 'approve':
-        return <ApproveStep place={place} asking={asking} onApproved={(w) => { setApproved(w.name); go(href('ready')) }} />
+        return <ApproveStep place={place} asking={asking} workers={hub.workers} onApproved={(w) => { setApproved(w.name); go(href('ready')) }} />
       case 'ready':
         return <JoinReadyStep name={approved ?? arrivedWorker!} place={place} hub={hub} />
     }
@@ -156,7 +162,8 @@ function AddWorkerSteps({ step }: { step?: string }) {
     <WhereStep hub={hub} place={place} draft={draft} first={first} folders={folders} held={held}
       onPlace={(p) => {
         setPlace(p)
-        if (p === 'kubernetes') setDraft((d) => (d ? chooseStart(d, 'kubernetes', hub.keys) : d))
+        if (p === 'kubernetes') setDraft((d) => (d ? { ...chooseStart(d, 'kubernetes', hub.keys), compose: false } : d))
+        if (p === 'compose') setDraft((d) => (d ? { ...chooseStart(d, 'docker', hub.keys), compose: true } : d))
       }}
       onStart={() => {
         setSeen(seenIn(hub))
@@ -222,7 +229,7 @@ export function WhereStep({ hub, place, draft: d, first, folders, held, onPlace,
     else if (sameRequest(request, held.request)) go(href('start'))
     else rewrite.mutate(request)
   }
-  const kube = place === 'kubernetes'
+  const kube = joinsWithKey(place)
   const busy = make.isPending || rewrite.isPending
   const next = kube
     ? held ? { label: 'Show the setup', busy, onClick: submit, onward: true } : { label: 'Make the key and show the setup', guarded: true, busy, busyLabel: 'Making the key…', onClick: submit }
@@ -240,7 +247,7 @@ export function WhereStep({ hub, place, draft: d, first, folders, held, onPlace,
           <h4>What it is given</h4>
           <p>Only the file it is converting, for as long as it converts it. A worker can’t browse the library or sign in as anyone.</p>
           <h4>One key, many workers</h4>
-          <p>Every machine started with this key joins by itself, so a cluster needs one.</p>
+          <p>Every machine started with this key joins by itself, so a cluster, or containers started from one Compose file, need one.</p>
           <h4>People still connect to this server</h4>
           <p>A worker sends what it converts back here, and this server sends it on.</p>
         </>
@@ -265,7 +272,7 @@ export function WhereStep({ hub, place, draft: d, first, folders, held, onPlace,
         <legend className="text-sm font-semibold">Where it runs</legend>
         <div className="mt-2 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 [&>label]:mt-0">
           {JOIN_PLACES.map((c) => (
-            <Choice key={c.value} name="worker-place" value={c.value} checked={place === c.value} disabled={!!held && c.value !== 'kubernetes'} onChange={() => onPlace(c.value)} title={c.title}>{c.detail}</Choice>
+            <Choice key={c.value} name="worker-place" value={c.value} checked={place === c.value} disabled={!!held && !joinsWithKey(c.value)} onChange={() => onPlace(c.value)} title={c.title}>{c.detail}</Choice>
           ))}
         </div>
       </fieldset>
@@ -281,7 +288,7 @@ export function WhereStep({ hub, place, draft: d, first, folders, held, onPlace,
       <div className="mt-5">
         <Field
           label="Address the worker uses to reach this server"
-          hint={kube ? 'From inside a cluster this is usually the server’s Service name. It has to be an address on your own network.' : 'This server’s address as the worker’s machine reaches it. It has to be an address on your own network.'}
+          hint={place === 'kubernetes' ? 'From inside a cluster this is usually the server’s Service name. It has to be an address on your own network.' : 'This server’s address as the worker’s machine reaches it. It has to be an address on your own network.'}
           error={errors.server}
         >
           {(props) => <input {...props} className={`${fieldInput} font-mono`} value={d.server} onChange={(e) => onChange({ server: e.target.value })} inputMode="url" autoComplete="off" spellCheck={false} placeholder="http://192.0.2.10:27587" />}
@@ -412,8 +419,7 @@ export function StartStep({ held, hub, draft, onDraft, onHeld, folders }: { held
               <p>Put the Secret in whatever holds your other secrets. The rest of the file has nothing private in it.</p>
             </>
           )}
-          {req.how === 'docker' && <><h4>Docker Compose</h4><p>{switchTo('Write a Compose file instead', { compose: true })}</p></>}
-          {req.how === 'compose' && <><h4>docker run</h4><p>{switchTo('Use docker run instead', { compose: false })}</p></>}
+          {req.how === 'compose' && <><h4>docker run</h4><p>A single container started with docker run asks to join instead, and is approved once: choose Docker on the first step.</p></>}
         </>
       }
     >
@@ -489,15 +495,18 @@ function Waiting({ place }: { place: JoinPlace }) {
  * command, in Docker one line. Then it waits for the machine to ask, and
  * moves on by itself when the server's event says one did.
  */
-export function JoinStartStep({ place, hub, waiting, dockerGpu, onDockerGpu }: {
-  place: Exclude<JoinPlace, 'kubernetes'>
+export function JoinStartStep({ place, hub, waiting, dockerGpu, onDockerGpu, onPlace }: {
+  place: Exclude<JoinPlace, 'compose' | 'kubernetes'>
   hub: WorkersHub
   /** Machines of this kind that were asking already when the step opened. */
   waiting: readonly JoinRequest[]
   dockerGpu: DockerGpu
   onDockerGpu: (gpu: DockerGpu) => void
+  /** Another place, chosen here: the app, for someone setting up the Mac or PC they're on. */
+  onPlace: (place: 'mac' | 'windows') => void
 }) {
   const go = useGo()
+  const [computer] = useState(() => (typeof navigator === 'undefined' ? null : computerOf(navigator.userAgent, navigator.maxTouchPoints ?? 0)))
   const server = useQuery(serverQuery)
   const serverName = server.data?.name?.trim() || 'this server'
   const address = hub.addresses[0] ?? ''
@@ -554,13 +563,13 @@ export function JoinStartStep({ place, hub, waiting, dockerGpu, onDockerGpu }: {
     )
   }
   const docker = place === 'docker'
-  const command = docker ? (hub.commands?.docker ? dockerJoinCommand(hub.commands.docker, dockerGpu) : '') : hub.commands?.linux ?? ''
+  const command = (docker ? hub.commands && dockerLine(hub.commands, dockerGpu) : hub.commands?.linux) ?? ''
   return (
     <FlowFrame
       {...joinFrame('start')}
       {...footer}
       title={docker ? 'Start it in Docker' : 'Start it on the Linux machine'}
-      lede={docker ? 'Run this one line on the machine with Docker. It starts the worker, finds this server and asks to join.' : 'Run this one command there. It installs the worker, finds this server and asks to join.'}
+      lede={docker ? `Run this one line on the machine with Docker. It starts the worker, which asks ${serverName} to join.` : `Run this one command there. It installs the worker and starts it, and it asks ${serverName} to join.`}
       help={
         <>
           <h4>Its GPU</h4>
@@ -570,11 +579,19 @@ export function JoinStartStep({ place, hub, waiting, dockerGpu, onDockerGpu }: {
           {docker
             ? <><h4>Its key</h4><p>Kept in the watchmymedia-worker volume, so it joins again by itself when the container starts again.</p></>
             : <><h4>Docker</h4><p>The same, with one docker run line in place of the command. The container asks to join the same way.</p></>}
-          {address && <><h4>Another network</h4><p>A machine that doesn’t find this server is told its address: <span className="font-mono">{address}</span>.</p></>}
+          <h4>This server</h4>
+          <p>The {docker ? 'line' : 'command'} names this server, so the worker asks it and no other.</p>
+          {docker && <><h4>Docker Compose</h4><p>Containers that share one file join with a key in it, without asking: choose Docker Compose on the first step.</p></>}
         </>
       }
     >
       {already}
+      {docker && computer && (
+        <Message tone="info" className="mb-5" title={`Setting up this ${computer === 'mac' ? 'Mac' : 'PC'}?`}
+          actions={<Button small onClick={() => onPlace(computer)}>Use the app instead</Button>}>
+          The WatchMyMedia app for {computer === 'mac' ? 'Mac' : 'Windows'} converts with its {computer === 'mac' ? 'Apple chip' : 'graphics card'}, which a container there can’t reach, and updates itself.
+        </Message>
+      )}
       {docker && (
         <fieldset className="mb-5">
           <legend className="text-sm font-semibold">Its GPU</legend>
@@ -591,14 +608,14 @@ export function JoinStartStep({ place, hub, waiting, dockerGpu, onDockerGpu }: {
             <span className="min-w-32 flex-1">{docker ? 'On the machine with Docker' : 'Debian, Ubuntu or Fedora'}</span>
             <CopyButton text={command} />
           </div>
-          <pre tabIndex={0} aria-label="The command to run" className={codePre}>{command}</pre>
+          <pre tabIndex={0} aria-label="The command to run" className={`${codePre} whitespace-pre-wrap [overflow-wrap:anywhere]`}>{command}</pre>
         </div>
       )}
       {!docker && <p className="mt-2.5 text-[13.5px] text-neutral-400">It adds WatchMyMedia’s signed package list, installs watchmymedia-worker and starts it. Updates come with the system’s.</p>}
       <div className={`${codeBox} mt-5`}>
         <div className={codeHead}>
           <span className="min-w-32 flex-1">What the machine shows</span>
-          <span>{docker ? 'In its log: docker logs watchmymedia-worker' : 'In the terminal, and in its log'}</span>
+          <span>{docker ? 'In its log: docker logs -f watchmymedia-worker' : 'In the terminal, and in its log'}</span>
         </div>
         <pre className={codePre}>{joinPrintout(serverName, address).join('\n')}</pre>
       </div>
@@ -610,7 +627,7 @@ export function JoinStartStep({ place, hub, waiting, dockerGpu, onDockerGpu }: {
 // ---------------------------------------------------------------- step 3, a machine of its own
 
 /** Approve it: the machine that asked, with its code to compare. Approving makes its key, so it asks for the password away from home. */
-export function ApproveStep({ place, asking, onApproved }: { place: JoinPlace; asking: readonly JoinRequest[]; onApproved: (w: Worker) => void }) {
+export function ApproveStep({ place, asking, workers, onApproved }: { place: JoinPlace; asking: readonly JoinRequest[]; workers?: readonly Worker[]; onApproved: (w: Worker) => void }) {
   const words = approveStepWords(asking)
   const now = useNow(30_000)
   const help = (
@@ -623,18 +640,18 @@ export function ApproveStep({ place, asking, onApproved }: { place: JoinPlace; a
       <p>It tests {place === 'mac' ? 'what it converts with' : 'its GPU'}, about a minute, then takes plays.</p>
     </>
   )
-  if (asking.length === 1) return <ApproveOne request={asking[0]} words={words} help={help} onApproved={onApproved} />
+  if (asking.length === 1) return <ApproveOne request={asking[0]} words={words} help={help} workers={workers} onApproved={onApproved} />
   return (
     <FlowFrame {...joinFrame('approve')} title={words.title} lede={words.lede} help={help}
       back={{ label: 'Back', href: href('start') }} next={{ label: 'Finish later', href: hubHref, variant: 'secondary' }}>
       <Card>
-        {asking.map((r) => <AskingRow key={r.id} request={r} now={now} onApproved={onApproved} onTurnedAway={() => {}} />)}
+        {asking.map((r) => <AskingRow key={r.id} request={r} now={now} workers={workers} onApproved={onApproved} onTurnedAway={() => {}} />)}
       </Card>
     </FlowFrame>
   )
 }
 
-function ApproveOne({ request: r, words, help, onApproved }: { request: JoinRequest; words: { title: string; lede: string }; help: ReactNode; onApproved: (w: Worker) => void }) {
+function ApproveOne({ request: r, words, help, workers, onApproved }: { request: JoinRequest; words: { title: string; lede: string }; help: ReactNode; workers?: readonly Worker[]; onApproved: (w: Worker) => void }) {
   const answer = useAnswerRequest(r, { approved: onApproved })
   const [typed, setTyped] = useState('')
   return (
@@ -648,10 +665,11 @@ function ApproveOne({ request: r, words, help, onApproved }: { request: JoinRequ
           </div>
         </AskingMachine>
       </Card>
+      <NameLikeNote request={r} workers={workers} />
       <p className="mt-3 text-sm text-neutral-400">
         Not the machine you started? Choose{' '}
         <button type="button" disabled={answer.busy} onClick={() => answer.turnAway.mutate()} className="min-h-[36px] text-neutral-100 underline disabled:opacity-60">Turn it away</button>
-        ; it can ask again later.
+        ; it can’t ask again for a day.
       </p>
       {answer.error && <Message tone="err" className="mt-3" focus>{answer.error}</Message>}
     </FlowFrame>

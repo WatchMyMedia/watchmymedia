@@ -8,8 +8,9 @@ import { Icon } from '../components/Icon'
 import { usePasskeySupport } from '../components/passkeys'
 import { SignInCheck } from '../components/SignInCheck'
 import { usePasskeySignIn } from '../components/usePasskeySignIn'
-import { appLinkCode, forgetSignedInForApp, linkSearch, noteSignedInForApp } from '../lib/appLink'
+import { appLinkCode, approvedForAppHere, forgetSignedInForApp, linkSearch, noteSignedInForApp } from '../lib/appLink'
 import { gaveToken, tokenToSend, type CheckToken } from '../lib/checkToken'
+import { approveSearch } from '../lib/joinCode'
 import { parseSettingsPath } from '../lib/settingsRoutes'
 
 /** Sign-in, or first-run admin creation when no account exists yet. */
@@ -33,10 +34,12 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
   const linking = path === '/link'
   // The Mac and Windows apps open the approval page for the machine they run on.
   const approving = parseSettingsPath(path)?.task === 'approve-worker'
-  // An app's link for its own sign-in: remember that this page signed in
-  // here for that code (lib/appLink.ts).
+  // An app's link for its own sign-in, or for approving the machine it runs
+  // on: remember that this page signed in here for that code (lib/appLink.ts).
   const appCode = useRouterState({ select: (s) => appLinkCode(linkSearch(s.location.search)) })
-  const forApp = linking ? appCode : null
+  const searchStr = useRouterState({ select: (s) => s.location.searchStr })
+  const approval = approving ? approveSearch(searchStr) : null
+  const forApp = linking ? appCode : approval?.fromApp ? approval.code : null
   // Passkeys show once someone has made one at this address, in a browser
   // that can use them here. The passkey path doesn't wait for the check.
   const { support } = usePasskeySupport()
@@ -50,6 +53,16 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
 
   const server = useQuery(serverQuery)
   const serverName = server.data?.name
+
+  // Approved for an app, which ended the sign-in made for it: say so, with nothing to sign in to.
+  const approvedHere = approving ? approvedForAppHere() : null
+  if (approvedHere) {
+    return (
+      <Card serverName={serverName} title={approvedHere.title} sub={approvedHere.lede}>
+        <p className="text-[13px] text-neutral-400">This browser is signed out again: you signed in only to approve it.</p>
+      </Card>
+    )
+  }
 
   if (setup && !auth.adminAllowed) {
     return (
@@ -65,7 +78,7 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
     : linking
       ? 'Your TV or the WatchMyMedia app is showing a code. Sign in, then check it matches before you approve it.'
       : approving
-        ? 'A machine is asking to convert video for this server. Sign in as an admin, then check its code before you approve it.'
+        ? 'A machine is asking to convert video for this server. Sign in as an admin to approve it.'
         : 'Your movies, shows and live TV, on this server.'
   const foot = setup
     ? 'Next: choose your Movies and TV folders.'

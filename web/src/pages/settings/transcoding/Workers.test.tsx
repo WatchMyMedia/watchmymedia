@@ -11,7 +11,7 @@ import { joinRequestQuery, workerQuery, workersHubQuery, type WorkersHub } from 
 import { AuthContext, type AuthContextValue } from '../../../authContext'
 import { shouldAskToLeave } from '../../../lib/drafts'
 import { draftChanged, fileRequest, startDraft, type HeldKey } from '../../../lib/workers'
-import { detail, emptyHub, hub, key, macRequest, macWorker, made, noGpu, NOW, request, VERSION, worker } from '../../../lib/workersStandIns'
+import { COMMANDS, detail, emptyHub, hub, key, macRequest, macWorker, made, noGpu, NOW, request, VERSION, worker } from '../../../lib/workersStandIns'
 import { NowPlaying } from '../../activity/NowPlaying'
 import { TranscodingSettings } from '../Transcoding'
 import { AddWorkerFlow, ApproveStep, CheckStep, JoinReadyStep, JoinStartStep, ReadyStep, StartStep, WhereStep } from './AddWorker'
@@ -135,9 +135,15 @@ describe('machines asking to join', () => {
     expect(html).not.toContain('4F7K')
     expect(words.match(/Approve…/g)?.length).toBe(2)
     expect(words).toContain('Turn away')
-    expect(words).toContain('Approve asks for the code the machine shows, so only one you started can join. Requests come only from this network, and go away after 10 minutes.')
+    expect(words).toContain('Approve asks for the code the machine shows, so only one you started can join. Requests come only from this network and go away after 10 minutes; Turn away keeps that machine from asking again for a day.')
     // Above the machines that convert.
     expect(words.indexOf('machines are asking')).toBeLessThan(words.indexOf('Where video is converted'))
+  })
+
+  it('warns when a machine asks under a worker’s name, as one set up again does', async () => {
+    const { words } = await hubPage(hub({ workers: [worker('nas-box'), worker('node-b')], requests: [request({ name: 'nas-box 2' })] }))
+    expect(words).toContain('A worker is already called nas-box. If nas-box 2 is that machine set up again, remove nas-box once this one joins')
+    expect((await hubPage(hub({ requests: [request()] }))).words).not.toContain('A worker is already called')
   })
 
   it('on an empty hub too, and none asking draws nothing', async () => {
@@ -159,26 +165,30 @@ describe('machines asking to join', () => {
 describe('the approval page', () => {
   const at = (code: string) => `/settings/transcoding/approve?code=${code}`
 
-  it('asks whether to let the machine convert, with the code it opened the page with filled in, and who is approving', async () => {
+  it('asks whether to let the machine convert, and who is approving; the code is the machine’s, so nothing is typed and Turn away is on Transcoding', async () => {
     qc.setQueryData(joinRequestQuery('4F7K').queryKey, macRequest())
-    const html = await draw(<ApproveWorkerPage />, { path: at('4f7k') })
+    const html = await draw(<ApproveWorkerPage />, { path: `${at('4f7k')}&from=app` })
     const words = text(html)
     expect(words).toContain('Let this Mac convert for Lantern House?')
     expect(words).toContain('It can’t see accounts or change settings.')
     expect(words).toContain('Robin’s Mac mini Mac mini with M4 · 192.0.2.23 · asked at')
-    expect(words).toContain('Code Robin’s Mac mini shows In the WatchMyMedia app on that Mac. Letters and numbers, no 0, 1, I or O.')
-    expect(html).toMatch(/<input[^>]*value="4F7K"/)
+    expect(html).not.toContain('<input')
+    expect(words).not.toContain('Turn it away')
     expect(words).toContain('Signed in as Robin, an admin. The Mac gets a key of its own; your password stays with the server.')
     expect(words).toContain('Not now')
-    expect(words).toContain('Turn it away')
     expect(words).toContain('Approve')
+  })
+
+  it('warns when the machine asks under a worker’s name', async () => {
+    qc.setQueryData(joinRequestQuery('4F7K').queryKey, macRequest({ name: 'Robin’s Mac mini 2' }))
+    qc.setQueryData(workersHubQuery.queryKey, hub({ workers: [macWorker()] }))
+    expect(text(await draw(<ApproveWorkerPage />, { path: at('4F7K') }))).toContain('A worker is already called Robin’s Mac mini.')
   })
 
   it('away from home, Approve says it asks for the password', async () => {
     qc.setQueryData(joinRequestQuery('7KQ2').queryKey, request())
     const words = text(await draw(<ApproveWorkerPage />, { path: at('7KQ2'), away: true }))
     expect(words).toContain('Let nas-box convert for Lantern House?')
-    expect(words).toContain('Code nas-box shows')
     expect(words).toContain('Away from home, this asks for your password.')
   })
 
@@ -318,9 +328,9 @@ describe('Add a worker', () => {
     expect(words).toContain('Finish with 2 workers')
   })
 
-  it('step 1 offers five places; a machine of its own needs no key, so nothing asks for the password', async () => {
+  it('step 1 offers six places; a machine of its own needs no key, so nothing asks for the password', async () => {
     const none = text(await draw(<WhereStep hub={h} place={null} draft={first} first={first} folders={[]} held={null} onPlace={noop} onStart={noop} onChange={noop} onHeld={noop} />, { path: `${base}/where`, away: true }))
-    for (const p of ['A Mac', 'A Windows PC', 'Linux', 'Docker', 'Kubernetes']) expect(none).toContain(p)
+    for (const p of ['A Mac', 'A Windows PC', 'Linux', 'Docker', 'Docker Compose', 'Kubernetes']) expect(none).toContain(p)
     expect(none).toContain('Step 1 of 4')
     expect(none).toContain('3 Approve it asks for your password 4 Ready')
     expect(none).toContain('Choose where it runs.')
@@ -332,8 +342,18 @@ describe('Add a worker', () => {
     expect(docker).not.toContain('Away from home, this asks for your password.')
   })
 
+  it('step 1 for Docker Compose: a key in its file, as for a cluster', async () => {
+    const compose = { ...first, start: 'docker' as const, compose: true, name: 'Docker' }
+    const words = text(await draw(<WhereStep hub={h} place="compose" draft={compose} first={compose} folders={[]} held={null} onPlace={noop} onStart={noop} onChange={noop} onHeld={noop} />, { path: `${base}/where`, away: true }))
+    expect(words).toContain('Name for its key')
+    expect(words).toContain('Make the key and show the setup')
+    expect(words).toContain('This server’s address as the worker’s machine reaches it.')
+    expect(words).toContain('3 Check it')
+    expect(fileRequest(compose, []).how).toBe('compose')
+  })
+
   it('step 2 on a Mac: this server’s version of the app, three things, and waiting for it to ask', async () => {
-    const words = text(await draw(<JoinStartStep place="mac" hub={h} waiting={[]} dockerGpu="dri" onDockerGpu={noop} />, { path: `${base}/start` }))
+    const words = text(await draw(<JoinStartStep place="mac" hub={h} waiting={[]} dockerGpu="dri" onDockerGpu={noop} onPlace={noop} />, { path: `${base}/start` }))
     expect(words).toContain('Start it on the Mac')
     expect(words).toContain(`Version ${VERSION}, the same as this server.`)
     expect(words).toContain('Download for Mac')
@@ -342,25 +362,40 @@ describe('Add a worker', () => {
     expect(words).toContain('Waiting for a Mac to ask')
     expect(words).toContain('enter http://192.0.2.10:27587')
     expect(words).toContain('Finish later')
-    const html = await draw(<JoinStartStep place="windows" hub={h} waiting={[]} dockerGpu="dri" onDockerGpu={noop} />, { path: `${base}/start` })
+    const html = await draw(<JoinStartStep place="windows" hub={h} waiting={[]} dockerGpu="dri" onDockerGpu={noop} onPlace={noop} />, { path: `${base}/start` })
     expect(html).toContain(`releases/download/v${VERSION}/WatchMyMedia-${VERSION}-x64-setup.exe`)
     expect(text(html)).toContain('Make it private, or choose Enter an address…')
   })
 
   it('step 2 on Linux and in Docker: the server’s command, what the machine prints, and the container’s GPU', async () => {
-    const linux = text(await draw(<JoinStartStep place="linux" hub={h} waiting={[]} dockerGpu="dri" onDockerGpu={noop} />, { path: `${base}/start` }))
-    expect(linux).toContain('curl -fsSL https://downloads.watchmy.media/worker | sudo sh')
+    const linux = text(await draw(<JoinStartStep place="linux" hub={h} waiting={[]} dockerGpu="dri" onDockerGpu={noop} onPlace={noop} />, { path: `${base}/start` }))
+    // The server's line exactly, which names this server.
+    expect(linux).toContain('curl -fsSL https://downloads.watchmy.media/worker | sudo sh -s -- --server lantern-7f3c,http://192.0.2.10:27587')
+    expect(linux).toContain('It installs the worker and starts it, and it asks Lantern House to join.')
     expect(linux).toContain('in Settings › Transcoding on Lantern House (http://192.0.2.10:27587) within ten minutes.')
     expect(linux).toContain('Waiting for a machine to ask')
-    const docker = text(await draw(<JoinStartStep place="docker" hub={h} waiting={[]} dockerGpu="nvidia" onDockerGpu={noop} />, { path: `${base}/start` }))
+    const docker = text(await draw(<JoinStartStep place="docker" hub={h} waiting={[]} dockerGpu="nvidia" onDockerGpu={noop} onPlace={noop} />, { path: `${base}/start` }))
     expect(docker).toContain('Intel or AMD')
-    expect(docker).toContain('--gpus all')
-    expect(docker).toContain(`ghcr.io/watchmymedia/watchmymedia:${VERSION} worker`)
-    expect(docker).toContain('docker logs watchmymedia-worker')
+    expect(docker).toContain(COMMANDS.dockerGpu!.nvidia)
+    expect(docker).toContain('docker logs -f watchmymedia-worker')
+    expect(docker).not.toContain('Setting up this')
+    const cpu = text(await draw(<JoinStartStep place="docker" hub={h} waiting={[]} dockerGpu="none" onDockerGpu={noop} onPlace={noop} />, { path: `${base}/start` }))
+    expect(cpu).toContain(COMMANDS.docker)
+  })
+
+  it('step 2 in Docker, seen from a Mac or a PC: the app is offered instead', async () => {
+    vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15', maxTouchPoints: 0 })
+    try {
+      const mac = text(await draw(<JoinStartStep place="docker" hub={h} waiting={[]} dockerGpu="dri" onDockerGpu={noop} onPlace={noop} />, { path: `${base}/start` }))
+      expect(mac).toContain('Setting up this Mac?')
+      expect(mac).toContain('Use the app instead')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('step 2 with a machine of that kind asking already: approve it from there', async () => {
-    const words = text(await draw(<JoinStartStep place="linux" hub={h} waiting={[request()]} dockerGpu="dri" onDockerGpu={noop} />, { path: `${base}/start` }))
+    const words = text(await draw(<JoinStartStep place="linux" hub={h} waiting={[request()]} dockerGpu="dri" onDockerGpu={noop} onPlace={noop} />, { path: `${base}/start` }))
     expect(words).toContain('nas-box is asking already')
     expect(words).toContain('Approve nas-box')
   })
@@ -374,9 +409,9 @@ describe('Add a worker', () => {
     expect(words).toContain('Code nas-box shows In the terminal where you ran the command, or in its log.')
     expect(html).not.toContain('7KQ2')
     expect(html).toMatch(/<input[^>]*value=""/)
-    expect(words).toContain('Not the machine you started? Choose Turn it away ; it can ask again later.')
+    expect(words).toContain('Not the machine you started? Choose Turn it away ; it can’t ask again for a day.')
     expect(words).toContain('Away from home, this asks for your password.')
-    const two = text(await draw(<ApproveStep place="linux" asking={[request(), request({ id: 'r3', code: 'M3TA', name: 'garage-pc' })]} onApproved={noop} />, { path: `${base}/approve` }))
+    const two = text(await draw(<ApproveStep place="linux" asking={[request(), request({ id: 'r3', name: 'garage-pc' })]} onApproved={noop} />, { path: `${base}/approve` }))
     expect(two).toContain('2 machines asked')
     expect(two).toContain('garage-pc')
     expect(two).toContain('Turn away')
@@ -486,14 +521,27 @@ describe('a worker’s page', () => {
   })
 
   it('Linux and Docker: the commands that update and stop it on its machine', async () => {
-    const deb = (await page(detail('nas-box', { install: 'deb', ownKey: true }))).words
-    expect(deb).toContain('sudo apt update && sudo apt install --only-upgrade watchmymedia-worker')
-    expect(deb).toContain('sudo systemctl stop watchmymedia-worker')
     qc.setQueryData(workersHubQuery.queryKey, hub())
+    // The server's lines, which move it to this server's exact version.
+    const deb = (await page(detail('nas-box', { install: 'deb', ownKey: true }))).words
+    expect(deb).toContain(`To move it to this server’s version, on its machine: sudo apt install watchmymedia-worker=${VERSION}`)
+    expect(deb).toContain('sudo systemctl stop watchmymedia-worker')
     const docker = (await page(detail('box', { install: 'docker', ownKey: true }))).words
-    expect(docker).toContain('docker rm -f watchmymedia-worker docker run -d')
-    expect(docker).toContain('--device /dev/dri')
+    expect(docker).toContain(COMMANDS.update!.dockerGpu!.intel)
     expect(docker).toContain('docker stop watchmymedia-worker')
+  })
+
+  it('one with a key of its own, gone over a day: not seen since then, with Remove in the banner', async () => {
+    const { html, words } = await page({ ...macWorker({ state: 'not_answering', joined: false, lastSeen: '2026-12-09T08:00:00Z', used: 0 }), plays: [] })
+    expect(words).toContain('Robin’s Mac mini hasn’t been seen since 9 December')
+    expect(words).toContain('Not seen since 9 December. If it’s gone for good, remove it, which revokes its key.')
+    expect(html.match(/>Remove…<\/button>/g)?.length).toBe(2)
+  })
+
+  it('a second machine with its key: where from, and Remove', async () => {
+    const { words } = await page({ ...macWorker({ duplicateFrom: '192.0.2.44' }), plays: [] })
+    expect(words).toContain('Another machine is using Robin’s Mac mini’s key')
+    expect(words).toContain('A second machine, at 192.0.2.44, joined with it and was refused.')
   })
 
   it('keeps members out', async () => {

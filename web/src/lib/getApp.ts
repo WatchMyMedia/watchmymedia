@@ -25,6 +25,17 @@ export function deviceApp(userAgent: string, touchPoints: number): DeviceApp | n
 }
 
 /**
+ * The computer this browser runs on, where WatchMyMedia has an app of its
+ * own for it: a Mac (not an iPad asking for the desktop site) or a Windows
+ * PC. Null anywhere else.
+ */
+export function computerOf(userAgent: string, touchPoints: number): 'mac' | 'windows' | null {
+  if (/Windows NT/.test(userAgent)) return 'windows'
+  if (/Macintosh/.test(userAgent) && touchPoints <= 1) return 'mac'
+  return null
+}
+
+/**
  * Whether the bar shows Get the app: on computers, not on phones and
  * tablets, which are offered their own app instead. That also keeps it out
  * of the in-app browser the iPhone and iPad app opens the server's pages in.

@@ -37,6 +37,27 @@ export function key(over: Partial<WorkerKey> = {}): WorkerKey {
   return { id: 1, name: 'Cluster', configured: false, created: '2026-12-12T18:00:00Z', lastUsed: '2026-12-18T19:59:00Z', workers: 2, joined: 2, plays: 1, limit: 6, ...over }
 }
 
+/** How the server names itself in the lines that start a worker: its ID and its address. */
+const ASKS = 'lantern-7f3c,http://192.0.2.10:27587'
+
+/** The server's docker run line for a worker, as it writes it, with a GPU's flags. */
+function dockerRun(gpu = '') {
+  return `docker run -d --name watchmymedia-worker --restart unless-stopped --network host -v watchmymedia-worker:/data -e WATCHMYMEDIA_WORKER_SERVER=${ASKS}${gpu} ghcr.io/watchmymedia/watchmymedia:${VERSION} worker`
+}
+
+/** The lines the server gives for starting and updating a worker, by GPU. */
+export const COMMANDS: NonNullable<WorkersHub['commands']> = {
+  linux: `curl -fsSL https://downloads.watchmy.media/worker | sudo sh -s -- --server ${ASKS}`,
+  docker: dockerRun(),
+  dockerGpu: { intel: dockerRun(' --device /dev/dri'), amd: dockerRun(' --device /dev/dri'), nvidia: dockerRun(' --gpus all') },
+  update: {
+    deb: `sudo apt install watchmymedia-worker=${VERSION}`,
+    rpm: `sudo dnf install watchmymedia-worker-${VERSION}`,
+    docker: `docker rm -f watchmymedia-worker && ${dockerRun()}`,
+    dockerGpu: { intel: `docker rm -f watchmymedia-worker && ${dockerRun(' --device /dev/dri')}`, amd: `docker rm -f watchmymedia-worker && ${dockerRun(' --device /dev/dri')}`, nvidia: `docker rm -f watchmymedia-worker && ${dockerRun(' --gpus all')}` },
+  },
+}
+
 export function hub(over: Partial<WorkersHub> = {}): WorkersHub {
   return {
     server: { name: 'Lantern House', capabilities: caps({ hwaccel: 'software', encoder: 'libx264', hevcEncoder: undefined, maxHeight: 2160, speed4k: 30, gpuFilters: false }), limit: 2, used: 1, converts: true },
@@ -44,10 +65,7 @@ export function hub(over: Partial<WorkersHub> = {}): WorkersHub {
     keys: [key()],
     placement: 'workers_first', placementFromConfig: false, hasKey: true, version: VERSION, image: `ghcr.io/watchmymedia/watchmymedia:${VERSION}`,
     addresses: ['http://192.0.2.10:27587'],
-    commands: {
-      linux: 'curl -fsSL https://downloads.watchmy.media/worker | sudo sh',
-      docker: `docker run -d --name watchmymedia-worker --restart unless-stopped --network host -v watchmymedia-worker:/data ghcr.io/watchmymedia/watchmymedia:${VERSION} worker`,
-    },
+    commands: COMMANDS,
     ...over,
   }
 }
@@ -73,14 +91,14 @@ export function made(over: Partial<MadeWorkerKey> = {}): MadeWorkerKey {
 /** A machine asking to join: a Linux box with an Intel GPU, asked two minutes before NOW. */
 export function request(over: Partial<JoinRequest> = {}): JoinRequest {
   return {
-    id: 'r1', code: '7KQ2', name: 'nas-box', install: 'deb', system: { os: 'linux', arch: 'amd64', model: 'Intel N100' }, address: '192.0.2.31',
+    id: 'r1', name: 'nas-box', install: 'deb', system: { os: 'linux', arch: 'amd64', model: 'Intel N100' }, address: '192.0.2.31',
     askedAt: '2026-12-18T19:58:00Z', expiresAt: '2026-12-18T20:08:00Z', ...over,
   }
 }
 
 /** The Mac app asking, just now. */
 export function macRequest(over: Partial<JoinRequest> = {}): JoinRequest {
-  return request({ id: 'r2', code: '4F7K', name: 'Robin’s Mac mini', install: 'macos-app', system: { os: 'darwin', arch: 'arm64', model: 'Mac mini with M4' }, address: '192.0.2.23', askedAt: '2026-12-18T20:00:00Z', ...over })
+  return request({ id: 'r2', name: 'Robin’s Mac mini', install: 'macos-app', system: { os: 'darwin', arch: 'arm64', model: 'Mac mini with M4' }, address: '192.0.2.23', askedAt: '2026-12-18T20:00:00Z', ...over })
 }
 
 /** A Mac that joined by approval: a key of its own, VideoToolbox, 7 at once. */

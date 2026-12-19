@@ -333,24 +333,32 @@ the user asks in this conversation; see Authority in the root file.
   sends. From API level 48 a machine of its own (a Mac, a PC, Linux, Docker)
   joins by asking: it shows a four-character code, the hub lists the
   requests with Approve… and Turn away, and approving makes it a key of its
-  own (`ownKey`), so Remove revokes it, and only such a worker can be
-  renamed. The admin types the code the machine shows (`typedCode`): the
-  hub and Add a worker never draw it, so a hurried click can't approve a
-  machine nobody started. The Mac and Windows apps open the approval page
-  with the code filled in; a signed-out person reaches it through the
-  sign-in in place. Read the code from `searchStr`, since the router's
-  parsing turns a code like `2E99` into a number. A cluster still joins with a key in its
-  file (Kubernetes in Add a worker). The hub reads `workersHubQuery` with no
+  own (`ownKey`), so Remove revokes it, only such a worker can be renamed,
+  and it stays listed, not seen since a day, until removed. The admin types
+  the code the machine shows, and the server checks it (problem type
+  `wrong-code`, said under the field): requests carry no code, so a hurried
+  click can't approve a machine nobody started. The Mac and Windows apps
+  open the approval page with the code in its address and `from=app`;
+  nothing is typed there, Turn away is on Transcoding only, and approving
+  or Not now hands back to the app (`APP_RETURN`). A signed-out person
+  reaches it through the sign-in in place, and a sign-in made there for it
+  ends once the machine is approved (`src/lib/appLink.ts`), the sign-in
+  card then saying what was approved. Read the code from `searchStr`
+  (`approveSearch` in `src/lib/joinCode.ts`), since the router's parsing
+  turns a code like `2E99` into a number. A cluster and Docker Compose
+  still join with a key in their file (Kubernetes and Docker Compose in Add
+  a worker). The hub reads `workersHubQuery` with no
   interval, and the `workers.changed` event reads it again when a machine
   asks, is answered or lapses, or a worker joins or leaves, which is how Add
-  a worker's Start it step moves on by itself. Only Kubernetes' check step
-  asks on a timer (`workersHubLookingQuery`, while it is on screen), and a
+  a worker's Start it step moves on by itself. Only the check step for a
+  key in a file (Kubernetes, Docker Compose) asks on a timer (`workersHubLookingQuery`, while it is on screen), and a
   worker's page and Add a worker's Ready only while its test runs or its
   last plays finish (`workerPagePoll`). A new key is shown once: Add a
   worker holds it in component state, so Back shows it again and leaving
   the flow drops it. Making and revoking a key, and approving a machine,
-  are `guarded` and go through `withConfirm`. The Linux and Docker lines
-  are the server's (`commands`); the page adds only Docker's GPU flag.
+  are `guarded` and go through `withConfirm`. The Linux, Docker and update
+  lines are the server's (`commands`, with each GPU's and `update`), shown
+  as given: the page builds none.
 - **Libraries and their folders**: a library reads several folders, and every
   movie folder is meant for one Movies library and every TV folder for one TV
   Shows library, so Settings never makes a second library of a type: Add a
