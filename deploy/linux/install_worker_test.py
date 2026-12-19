@@ -9,6 +9,7 @@ container of each supported release.
 
   python3 -I -m unittest discover -s deploy/linux -p '*_test.py'
 """
+import base64
 import importlib.util
 import os
 import pathlib
@@ -28,6 +29,9 @@ _spec.loader.exec_module(build)
 ARMORED = (HERE / 'repository-key.asc').read_text()
 FINGERPRINT = build.fingerprints(build.dearmor(ARMORED))[0]
 SERVER_ID = '0123456789abcdef0123456789abcdef'
+# A server's public key as the server's lines give it: an Ed25519 key's 32
+# bytes in base64url without padding.
+SERVER_KEY = base64.urlsafe_b64encode(bytes(range(200, 232))).decode().rstrip('=')
 # The line with the code, as the worker writes it in slog's text form, its
 # JSON form, and the line once it has joined.
 ASKED = ('time=2026-12-19T10:00:00Z level=INFO msg="To let this machine convert video, approve the code 7KQ2 in '
@@ -228,6 +232,9 @@ class InstallWorkerTest(unittest.TestCase):
         self.assertEqual([], made)
         result, _ = self.run_script(STUB_UID='1000')
         self.assertIn('with sudo: curl -fsSL https://downloads.watchmy.media/worker | sudo sh\n', result.stderr)
+        # The server's key stays in the line it gives back.
+        result, _ = self.run_script('--server', f'{SERVER_ID},http://192.168.1.10:27587,{SERVER_KEY}', STUB_UID='1000')
+        self.assertIn(f'| sudo sh -s -- --server {SERVER_ID},http://192.168.1.10:27587,{SERVER_KEY}\n', result.stderr)
 
     def test_run_again_it_changes_nothing_and_shows_the_code_again(self):
         self.assertEqual(0, self.run_script()[0].returncode)
@@ -277,15 +284,52 @@ class InstallWorkerTest(unittest.TestCase):
         self.assertEqual(0o640, stat.S_IMODE(settings.stat().st_mode))
         self.assertIn(f'WATCHMYMEDIA_WORKER_SERVER={SERVER_ID},http://[fd00::10]:27587', self.settings().splitlines())
 
+    def test_the_servers_public_key_goes_into_the_settings_with_it(self):
+        # As the server's Add a worker gives it: its ID, address and public
+        # key, which the worker reads from the same line.
+        result, made = self.run_script('--server', f'{SERVER_ID},http://192.168.1.10:27587,{SERVER_KEY}')
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(43, len(SERVER_KEY))
+        self.assertEqual([f'WATCHMYMEDIA_WORKER_SERVER={SERVER_ID},http://192.168.1.10:27587,{SERVER_KEY}'],
+                         [line for line in self.settings().splitlines() if line.startswith('WATCHMYMEDIA_WORKER_SERVER=')])
+        self.assertIn('The worker will ask the server at http://192.168.1.10:27587.\n', result.stdout)
+        self.assertIn('systemctl restart watchmymedia-worker.service', made)
+        # The address is written as the others are; the key as it is.
+        result, made = self.run_script(f'--server={SERVER_ID},192.168.1.10:27587/,{SERVER_KEY}')
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertNotIn('systemctl restart watchmymedia-worker.service', made)
+        # A line without the key, from a server that gives none, replaces it.
+        result, made = self.run_script('--server', f'{SERVER_ID},http://192.168.1.10:27587')
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual([f'WATCHMYMEDIA_WORKER_SERVER={SERVER_ID},http://192.168.1.10:27587'],
+                         [line for line in self.settings().splitlines() if line.startswith('WATCHMYMEDIA_WORKER_SERVER=')])
+        self.assertIn('systemctl restart watchmymedia-worker.service', made)
+
+    def test_a_key_that_is_not_a_servers_public_key_is_refused(self):
+        for key in ('', SERVER_KEY[:42], SERVER_KEY + 'A', SERVER_KEY[:42] + '/', SERVER_KEY[:42] + '.',
+                    SERVER_KEY + ',' + SERVER_KEY, 'x' * 43 + ',', SERVER_KEY[:42] + '=', SERVER_KEY[:42] + '+',
+                    SERVER_KEY[:42] + ' ', SERVER_KEY + '\nWATCHMYMEDIA_WORKER_KEY=x'):
+            with self.subTest(key=key):
+                result, made = self.run_script('--server', f'{SERVER_ID},http://192.168.1.10:27587,{key}')
+                self.assertNotEqual(0, result.returncode)
+                self.assertRegex(result.stderr, r"(does not end in a server's public key|is not a server's address)")
+                self.assertEqual([], made)
+                self.assertFalse((self.root / 'etc/watchmymedia-worker/worker.env').exists())
+        # A key needs the ID before it: two values are an ID and an address.
+        result, made = self.run_script('--server', f'http://192.168.1.10:27587,{SERVER_KEY}')
+        self.assertNotEqual(0, result.returncode)
+        self.assertEqual([], made)
+
     def test_a_server_that_is_not_one_is_refused_before_anything_changes(self):
         for value in ('http://nas;reboot', 'ftp://192.168.1.10', 'http://192.168.1.10:27587/web', 'http://a b',
                       "http://x'", 'http://x|y', '', 'http://a\nWATCHMYMEDIA_WORKER_KEY=x', ',http://192.168.1.10',
                       'not an id,http://192.168.1.10', 'x' * 65 + ',http://192.168.1.10',
-                      f'{SERVER_ID},http://192.168.1.10,http://192.168.1.11', f'{SERVER_ID},'):
+                      f'{SERVER_ID},http://192.168.1.10,http://192.168.1.11', f'{SERVER_ID},',
+                      f',http://192.168.1.10,{SERVER_KEY}', f'{SERVER_ID},,{SERVER_KEY}', f'{SERVER_ID},ftp://x,{SERVER_KEY}'):
             with self.subTest(value=value):
                 result, made = self.run_script('--server', value)
                 self.assertNotEqual(0, result.returncode)
-                self.assertRegex(result.stderr, r"is not a server's (address|ID and address)")
+                self.assertRegex(result.stderr, r"(is not a server's (address|ID and address)|does not end in a server's public key)")
                 self.assertEqual([], made)
         # Anything else is not an option it takes.
         for arguments in (('http://192.168.1.10:27587',), ('--server',), ('--key', 'x')):

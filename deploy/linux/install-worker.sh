@@ -3,12 +3,13 @@
 # a WatchMyMedia server on the same network, and runs no server of its own.
 # On Debian, Ubuntu or Fedora, amd64 or arm64, as root:
 #
-#   curl -fsSL https://downloads.watchmy.media/worker | sudo sh -s -- --server ID,ADDRESS
+#   curl -fsSL https://downloads.watchmy.media/worker | sudo sh -s -- --server ID,ADDRESS,KEY
 #
 # The server's Settings > Transcoding > Add a worker gives that line with
-# its own ID and address, so the worker asks that server and no other, and
-# finds it again by its ID if its address changes. Without --server, the
-# worker asks the server it finds on the network.
+# its own ID, address and public key, so the worker asks that server and no
+# other, finds it again by its ID if its address changes, and knows it by
+# its key before it first asks. Without --server, the worker asks the
+# server it finds on the network.
 #
 # It adds WatchMyMedia's signed apt or dnf repository, as the packages do:
 # it checks the repository's key by its fingerprint before it trusts it,
@@ -62,21 +63,29 @@ fail() {
 
 usage() {
   say "Makes this machine a WatchMyMedia transcoding worker for a server on its network."
-  say "usage: curl -fsSL $join_url | sudo sh [-s -- --server ID,ADDRESS]"
-  say "  --server ID,ADDRESS  the server to ask, as its Settings > Transcoding > Add a worker"
-  say "                       gives it: its ID and address, or just its address, such as"
-  say "                       http://192.168.1.10:27587. Without it, the worker asks the"
-  say "                       server it finds on the network."
+  say "usage: curl -fsSL $join_url | sudo sh [-s -- --server ID,ADDRESS,KEY]"
+  say "  --server ID,ADDRESS,KEY  the server to ask, as its Settings > Transcoding > Add a"
+  say "                           worker gives it: its ID, address and public key, its ID"
+  say "                           and address, or just its address, such as"
+  say "                           http://192.168.1.10:27587. Without it, the worker asks"
+  say "                           the server it finds on the network."
 }
 
-# parse_server VALUE: sets server to VALUE as worker.env takes it: the
-# server's ID, a comma and its address, or its address alone. The address
+# parse_server VALUE: sets server to VALUE as worker.env takes it, and
+# server_address to its address: the server's ID, address and public key,
+# its ID and address, or its address alone, separated by commas. The address
 # gets http:// when it has no scheme and loses a slash at the end, and holds
-# nothing but a host or an [IPv6] address and a port, so it goes into the
-# file as it is.
+# nothing but a host or an [IPv6] address and a port; the ID and the key are
+# checked and kept as they are. So the value goes into the file as it is.
 parse_server() {
   case $1 in
     *[!]0-9A-Za-z_.:/,[-]*) fail "$1 is not a server's address, such as http://192.168.1.10:27587" ;;
+    *,*,*)
+      id=${1%%,*}
+      address=${1#*,}
+      key=${address#*,}
+      address=${address%%,*}
+      ;;
     *,*) id=${1%%,*} address=${1#*,} ;;
     *) id='' address=$1 ;;
   esac
@@ -95,6 +104,16 @@ parse_server() {
       ;;
     *) server=$address ;;
   esac
+  # The server's public key: an Ed25519 key, 32 bytes, in base64url without
+  # padding, which is 43 characters.
+  case $1 in
+    *,*,*)
+      say "$key" | grep -Eqx '[0-9A-Za-z_-]{43}' \
+        || fail "$1 does not end in a server's public key, as the server's Add a worker gives it"
+      server=$server,$key
+      ;;
+  esac
+  server_address=$address
 }
 
 # The command again, as root.
@@ -274,7 +293,7 @@ set_server() {
     '!done && $0 ~ target { print line; done = 1; next } { print } END { if (!done) print line }' "$settings" > "$new"
   cat "$new" > "$settings"
   rm -f "$new"
-  say "The worker will ask the server at ${server#*,}."
+  say "The worker will ask the server at $server_address."
 }
 
 # The worker's own lines since it last started, newest last.

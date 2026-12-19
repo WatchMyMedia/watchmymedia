@@ -189,16 +189,18 @@ The image's health check reports the worker healthy once it has joined its serve
 ## The Linux package
 
 On Debian, Ubuntu and Fedora, for amd64 and arm64, a machine that only converts plays takes
-the `watchmymedia-worker` package. Add a worker gives the command, which names your server:
+the `watchmymedia-worker` package. Add a worker gives the command, which names your server
+by its ID, address and public key:
 
 ```bash
-curl -fsSL https://downloads.watchmy.media/worker | sudo sh -s -- --server ID,ADDRESS
+curl -fsSL https://downloads.watchmy.media/worker | sudo sh -s -- --server ID,ADDRESS,KEY
 ```
 
 It adds WatchMyMedia's apt or dnf repository, checking that its key is WatchMyMedia's,
 installs the package, writes the server into the worker's settings and starts it, then
 shows the code the worker asks to join with, for an admin to approve in Settings ›
-Transcoding. Without `--server` the worker asks the server it finds on the network. Run
+Transcoding. With the server's public key, the worker knows it is asking that server before
+it first asks. Without `--server` the worker asks the server it finds on the network. Run
 again, it changes nothing that is already in place. If the worker hasn't asked within ten
 minutes, it stops waiting; the worker goes on trying, and
 `journalctl -u watchmymedia-worker -f` shows the code when it asks.
