@@ -106,6 +106,33 @@ extension SetupFault {
     }
 }
 
+extension SetupPage {
+    /// The page's heading.
+    func title(server: String, code: String?) -> String {
+        switch self {
+        case .role: return "What will this Mac do?"
+        case .chooseServer: return "Which server will this Mac help?"
+        case .asking: return "Asking \(server)"
+        case .approve: return "Approve this Mac"
+        case .testing: return "Setting up this Mac"
+        case .ready: return "This Mac now helps \(server)"
+        case .updating: return "Updating this Mac"
+        case .fault(let fault): return FaultCard.words(fault, server: server, code: code).title
+        }
+    }
+
+    /// What VoiceOver announces when the program's status brings this
+    /// page by itself; nil for the pages the person moves to.
+    func announcement(server: String, code: String?) -> String? {
+        switch self {
+        case .role, .chooseServer: return nil
+        case .approve(let code):
+            return "\(title(server: server, code: code)). Code \(code.map(String.init).joined(separator: " "))"
+        default: return title(server: server, code: code)
+        }
+    }
+}
+
 /// Where setup is, apart from what the program says.
 struct SetupContext: Equatable {
     enum Step: Equatable {

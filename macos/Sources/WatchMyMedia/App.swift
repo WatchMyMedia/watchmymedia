@@ -37,6 +37,7 @@ private struct MenuBarLabel: View {
 
     var body: some View {
         Image(nsImage: Self.menuIcon)
+            .accessibilityLabel(model.menuBarLabel)
             .task {
                 model.openSetupWindow = { openWindow(id: SetupWindow.id) }
             }

@@ -313,6 +313,18 @@ final class AppModel {
 
     /// Where the worker is with the release its server runs, when it runs
     /// a newer one or Sparkle installs one.
+    /// The worker's state as the menu says it.
+    var workerSummary: WorkerSummary {
+        WorkerSummary.of(worker.status, server: worker.serverName, running: worker.running, update: updateProgress,
+                         lastReached: worker.lastReached, setUp: worker.chosen != nil)
+    }
+
+    /// What VoiceOver says for the menu bar icon: the app, and a worker's
+    /// state, which the menu's first line shows with its dot.
+    var menuBarLabel: String {
+        role == .worker ? "WatchMyMedia, \(workerSummary.title)" : "WatchMyMedia"
+    }
+
     var updateProgress: UpdateProgress? {
         if let installing = updater?.installing { return .installing(installing) }
         guard let status = worker.status, status.state == .needsUpdate || status.update != nil,

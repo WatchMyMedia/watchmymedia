@@ -1,8 +1,35 @@
+import AppKit
 import SwiftUI
 
 /// What a worker is doing, in two lines, as its menu and Settings say it.
 struct WorkerSummary: Equatable {
-    enum Mark: Equatable { case ok, idle, busy, problem }
+    enum Mark: Equatable {
+        case ok, idle, busy, problem
+
+        /// Green working, grey idle, yellow busy, red a problem: the
+        /// menu's and Settings' dot.
+        var color: NSColor {
+            switch self {
+            case .ok: return .systemGreen
+            case .idle: return .tertiaryLabelColor
+            case .busy: return .systemYellow
+            case .problem: return .systemRed
+            }
+        }
+
+        /// The dot as a menu item's image. The title beside it says the
+        /// state, so VoiceOver skips it.
+        var dot: NSImage {
+            let color = self.color
+            let image = NSImage(size: NSSize(width: 8, height: 8), flipped: false) { rect in
+                color.setFill()
+                NSBezierPath(ovalIn: rect).fill()
+                return true
+            }
+            image.accessibilityDescription = nil
+            return image
+        }
+    }
 
     var mark: Mark
     var title: String
@@ -119,12 +146,12 @@ struct WorkerMenu: View {
 
     var body: some View {
         let worker = model.worker
-        let summary = WorkerSummary.of(worker.status, server: worker.serverName, running: worker.running,
-            update: model.updateProgress, lastReached: worker.lastReached, setUp: worker.chosen != nil)
+        let summary = model.workerSummary
         if worker.chosen == nil || worker.status?.state == .turnedAway {
             Button("Set Up This Mac…") { model.changeServer() }
         } else {
-            Text(summary.title)
+            // The state's dot, as the menu boards draw it.
+            Label { Text(summary.title) } icon: { Image(nsImage: summary.mark.dot) }
         }
         Text(summary.detail)
         Divider()

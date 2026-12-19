@@ -59,6 +59,7 @@ private struct WorkerSettings: View {
                     Image(nsImage: NSApp.applicationIconImage)
                         .resizable()
                         .frame(width: 40, height: 40)
+                        .accessibilityHidden(true)
                     if let fault = SetupFault.afterJoining(status) {
                         // What it is, and its fix as buttons.
                         FaultRow(words: FaultCard.words(fault, server: worker.serverName, code: nil)) { fix in
@@ -193,17 +194,9 @@ private struct StatusDot: View {
 
     var body: some View {
         Circle()
-            .fill(color)
+            .fill(Color(nsColor: mark.color))
             .frame(width: 8, height: 8)
-    }
-
-    private var color: Color {
-        switch mark {
-        case .ok: return .green
-        case .idle: return .secondary
-        case .busy: return .yellow
-        case .problem: return .red
-        }
+            .accessibilityHidden(true)
     }
 }
 

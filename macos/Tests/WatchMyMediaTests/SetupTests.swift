@@ -205,6 +205,37 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(joined.twins, [], "joined: it proved which one has its key")
     }
 
+    /// Each page's heading, said in one place; the pages the program's
+    /// status brings by itself are announced with it, the approval with
+    /// its code letter by letter.
+    func testEveryPageHasATitleAndThoseThatComeByThemselvesAreAnnounced() {
+        let expected: [(SetupPage, String, String?)] = [
+            (.role, "What will this Mac do?", nil),
+            (.chooseServer, "Which server will this Mac help?", nil),
+            (.asking, "Asking Robin's server", "Asking Robin's server"),
+            (.approve(code: "4F7K"), "Approve this Mac", "Approve this Mac. Code 4 F 7 K"),
+            (.testing, "Setting up this Mac", "Setting up this Mac"),
+            (.ready, "This Mac now helps Robin's server", "This Mac now helps Robin's server"),
+            (.updating(version: "3.3.1"), "Updating this Mac", "Updating this Mac"),
+            (.fault(.removed), "Robin's server removed this Mac", "Robin's server removed this Mac"),
+        ]
+        for (page, title, announced) in expected {
+            XCTAssertEqual(page.title(server: "Robin's server", code: nil), title)
+            XCTAssertEqual(page.announcement(server: "Robin's server", code: nil), announced, "\(page)")
+        }
+    }
+
+    /// The state's dot, in the menu and Settings, as the boards colour it.
+    func testEachMarkHasItsDot() {
+        XCTAssertEqual(WorkerSummary.Mark.ok.color, .systemGreen)
+        XCTAssertEqual(WorkerSummary.Mark.idle.color, .tertiaryLabelColor)
+        XCTAssertEqual(WorkerSummary.Mark.busy.color, .systemYellow)
+        XCTAssertEqual(WorkerSummary.Mark.problem.color, .systemRed)
+        let dot = WorkerSummary.Mark.problem.dot
+        XCTAssertEqual(dot.size, NSSize(width: 8, height: 8))
+        XCTAssertNil(dot.accessibilityDescription)
+    }
+
     func testEveryFaultIsWordedWithAFix() {
         let faults: [SetupFault] = [.localNetwork, .noAnswer, .notLocal, .turnedAway(after: nil), .expired,
                                     .serverBehind(server: "3.2.3", mac: "3.3.0"), .busy(retry: nil),

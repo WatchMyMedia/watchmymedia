@@ -242,6 +242,22 @@ final class StartsTests: XCTestCase {
         await withCheckedContinuation { done in app.worker.stop { done.resume() } }
     }
 
+    /// VoiceOver hears the worker's state on the menu bar icon, as the
+    /// menu's first line says it; a server's icon is the app's name.
+    func testTheMenuBarIconSaysTheWorkersState() async throws {
+        let here = try await fake(joined(name: "Studio"))
+        let app = try model(control: here)
+        app.worker.choose(robin)
+        await eventually(10, "joined") { app.worker.status?.state == .joined }
+        XCTAssertEqual(app.menuBarLabel, "WatchMyMedia, Ready to convert")
+        here.update { $0.plays = 2 }
+        await eventually(10, "converting") { app.worker.plays == 2 }
+        XCTAssertEqual(app.menuBarLabel, "WatchMyMedia, Converting 2 plays")
+        await withCheckedContinuation { done in app.worker.stop { done.resume() } }
+        let server = try harness.app(role: .server, control: nil, items: items) { _ in true }
+        XCTAssertEqual(server.menuBarLabel, "WatchMyMedia")
+    }
+
     /// Leave counts as told only when the program says so.
     func testALeaveReplyWithNothingIsNotTold() async throws {
         let here = try await fake(joined(name: "Studio"))

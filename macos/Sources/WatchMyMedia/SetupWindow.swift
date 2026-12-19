@@ -43,6 +43,11 @@ struct SetupWindow: View {
         .onDisappear { model.setupClosed() }
         .onChange(of: model.browser.servers) { _, servers in setup.found(servers) }
         .onChange(of: model.worker.status) { old, new in setup.statusChanged(from: old, to: new) }
+        .onChange(of: page) { _, new in
+            if let text = new.announcement(server: model.worker.serverName, code: model.worker.status?.code) {
+                AccessibilityNotification.Announcement(text).post()
+            }
+        }
     }
 
     @ViewBuilder
@@ -51,20 +56,22 @@ struct SetupWindow: View {
         let worker = model.worker
         switch page {
         case .role:
-            RolePage(helps: Bindable(setup).helps, found: model.browser.servers.first?.name)
+            RolePage(title: page.title(server: worker.serverName, code: nil), helps: Bindable(setup).helps,
+                     found: model.browser.servers.first?.name)
         case .chooseServer:
             if let left = setup.leftOffline {
                 FaultCard(fault: .leftOffline, server: left.server, code: nil) { _ in }
                     .padding(.bottom, 12)
             }
-            ChooseServerPage(servers: model.browser.servers, selected: Bindable(setup).selected,
+            ChooseServerPage(title: page.title(server: worker.serverName, code: nil),
+                             servers: model.browser.servers, selected: Bindable(setup).selected,
                              typing: Bindable(setup).enteringAddress, other: { setup.join($0) })
         case .asking:
-            Heading(icon: true, title: "Asking \(worker.serverName)",
+            Heading(icon: true, title: page.title(server: worker.serverName, code: nil),
                     lead: "This Mac asks to help. In a moment it shows a code for an admin to approve.")
             ProgressView().controlSize(.small).padding(.top, 18)
         case .approve(let code):
-            Heading(title: "Approve this Mac",
+            Heading(title: page.title(server: worker.serverName, code: code),
                     lead: "\(worker.serverName) lets a machine in once an admin approves it. Sign in to approve it here, or approve this code on \(worker.serverName) from any device.")
             Text(code)
                 .font(.system(size: 46, weight: .semibold, design: .monospaced))
@@ -76,18 +83,18 @@ struct SetupWindow: View {
                 .foregroundStyle(.secondary)
                 .padding(.top, 10)
         case .testing:
-            Heading(icon: true, title: "Setting up this Mac",
+            Heading(icon: true, title: page.title(server: worker.serverName, code: nil),
                     lead: "Testing its video engine, to know how many plays it can take. About a minute.")
             ProgressView().progressViewStyle(.linear).padding(.top, 20).frame(maxWidth: 320)
         case .ready:
-            ReadyPage(server: worker.serverName, name: worker.name, limit: worker.status?.limit ?? 0,
+            ReadyPage(title: page.title(server: worker.serverName, code: nil), server: worker.serverName, name: worker.name, limit: worker.status?.limit ?? 0,
                       keepAwake: worker.keepAwake, automatic: worker.updatesAutomatically)
         case .updating(let version):
-            Heading(icon: true, title: "Updating this Mac",
+            Heading(icon: true, title: page.title(server: worker.serverName, code: nil),
                     lead: "\(worker.serverName) runs \(version). This Mac installs it, opens again and asks to join by itself.")
             ProgressView().controlSize(.small).padding(.top, 18)
         case .fault(let fault):
-            FaultCard(fault: fault, server: worker.serverName, code: worker.status?.code,
+            FaultCard(fault: fault, server: worker.serverName, code: worker.status?.code, primary: true,
                       act: { act($0) })
         }
     }
@@ -110,6 +117,7 @@ struct SetupWindow: View {
             case .chooseServer, .fault(.localNetwork):
                 if setup.offersRole {
                     Button("Back") { setup.step = .role }
+                        .keyboardShortcut(.cancelAction)
                 }
                 Spacer()
                 Button("Continue") {
@@ -117,10 +125,12 @@ struct SetupWindow: View {
                         setup.join(server.chosen)
                     }
                 }
-                .keyboardShortcut(.defaultAction)
+                // On a fault, its fix is the default button.
+                .keyboardShortcut(page == .chooseServer ? .defaultAction : nil)
                 .disabled(setup.selected == nil || page != .chooseServer)
             case .asking, .approve, .updating, .fault:
                 Button("Back") { setup.chooseServer() }
+                    .keyboardShortcut(.cancelAction)
                 Spacer()
                 if case .approve = page {
                     Button("Sign In and Approve…") { setup.approve() }
@@ -184,6 +194,7 @@ private struct StepDots: View {
                 Circle()
                     .fill(dot == step ? Color.brand : Color.secondary.opacity(0.35))
                     .frame(width: 7, height: 7)
+                    .accessibilityHidden(true)
             }
         }
         .accessibilityElement()
@@ -202,9 +213,11 @@ private struct Heading: View {
                 .resizable()
                 .frame(width: 64, height: 64)
                 .padding(.bottom, 12)
+                .accessibilityHidden(true)
         }
         Text(title)
             .font(.title2.weight(.semibold))
+            .accessibilityAddTraits(.isHeader)
             .multilineTextAlignment(.center)
         Text(lead)
             .foregroundStyle(.secondary)
@@ -216,11 +229,12 @@ private struct Heading: View {
 
 /// The first launch: Be my media server, or Help my server convert video.
 private struct RolePage: View {
+    let title: String
     @Binding var helps: Bool
     let found: String?
 
     var body: some View {
-        Heading(icon: true, title: "What will this Mac do?", lead: "You can change this later in Settings.")
+        Heading(icon: true, title: title, lead: "You can change this later in Settings.")
         HStack(alignment: .top, spacing: 14) {
             RoleTile(symbol: "server.rack", title: "Be my media server",
                      text: "Keep your movies, shows and Live TV here, and play them on your TVs, phones and computers.",
@@ -243,6 +257,7 @@ private struct DotLabel: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 6) {
             Circle().fill(.green).frame(width: 7, height: 7)
+                .accessibilityHidden(true)
             configuration.title
         }
     }
@@ -264,9 +279,12 @@ private struct RoleTile: View {
                         .frame(width: 34, height: 34)
                         .foregroundStyle(on ? Color.white : Color.primary)
                         .background(on ? Color.brand : Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
+                        .accessibilityHidden(true)
                     Spacer()
+                    // Selected is said by the tile's trait.
                     Image(systemName: on ? "checkmark.circle.fill" : "circle")
                         .foregroundStyle(on ? Color.brand : Color.secondary)
+                        .accessibilityHidden(true)
                 }
                 Text(title).font(.headline)
                 Text(text)
@@ -289,6 +307,7 @@ private struct RoleTile: View {
 /// older release is listed and can't be picked, with the reason on its
 /// right. Other Server… takes an address.
 private struct ChooseServerPage: View {
+    let title: String
     let servers: [FoundServer]
     @Binding var selected: FoundServer.ID?
     @Binding var typing: Bool
@@ -296,7 +315,7 @@ private struct ChooseServerPage: View {
     @State private var address = ""
 
     var body: some View {
-        Heading(title: "Which server will this Mac help?", lead: "These are the WatchMyMedia servers on your network.")
+        Heading(title: title, lead: "These are the WatchMyMedia servers on your network.")
         VStack(spacing: 0) {
             if servers.isEmpty {
                 Label { Text("Looking for servers…") } icon: { ProgressView().controlSize(.small) }
@@ -345,6 +364,7 @@ private struct ServerRow: View {
                 Image(systemName: "server.rack")
                     .frame(width: 24)
                     .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(name).fontWeight(.medium)
                     Text(address).font(.caption).foregroundStyle(.secondary)
@@ -353,7 +373,9 @@ private struct ServerRow: View {
                 if behind {
                     Text("Needs an update first").font(.caption).foregroundStyle(.secondary)
                 } else if on {
+                    // Selected is said by the row's trait.
                     Image(systemName: "checkmark").foregroundStyle(Color.brand).fontWeight(.bold)
+                        .accessibilityHidden(true)
                 }
             }
             .padding(.horizontal, 12)
@@ -403,6 +425,7 @@ private struct OtherServerSheet: View {
 
 /// Setup 3: what changed, and the defaults it took.
 private struct ReadyPage: View {
+    let title: String
     let server: String
     let name: String
     let limit: Int
@@ -414,7 +437,8 @@ private struct ReadyPage: View {
             .font(.system(size: 52))
             .foregroundStyle(Color.brand)
             .padding(.bottom, 12)
-        Heading(title: "This Mac now helps \(server)",
+            .accessibilityHidden(true)
+        Heading(title: title,
                 lead: "\(server) sends it plays to convert by itself. WatchMyMedia stays in the menu bar and starts when you log in; to keep it converting with nobody logged in, choose Before anyone logs in in Settings.")
         Form {
             LabeledContent("Name on \(server)", value: name)
@@ -455,6 +479,8 @@ struct FaultCard: View {
     let fault: SetupFault
     let server: String
     let code: String?
+    /// The page itself: its first fix is the default button.
+    var primary = false
     let act: (Fix) -> Void
 
     var body: some View {
@@ -463,14 +489,16 @@ struct FaultCard: View {
             Image(systemName: words.warning ? "exclamationmark.triangle.fill" : "xmark.octagon.fill")
                 .font(.title2)
                 .foregroundStyle(words.warning ? Color.orange : Color.red)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {
-                Text(words.title).font(.headline)
+                Text(words.title).font(.headline).accessibilityAddTraits(.isHeader)
                 Text(words.text)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack {
-                    ForEach(words.fixes, id: \.label) { fix in
+                    ForEach(Array(words.fixes.enumerated()), id: \.element.label) { index, fix in
                         Button(fix.label) { act(fix.fix) }
+                            .keyboardShortcut(primary && index == 0 ? .defaultAction : nil)
                     }
                 }
                 .padding(.top, 6)

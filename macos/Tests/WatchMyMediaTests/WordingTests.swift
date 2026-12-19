@@ -21,4 +21,54 @@ final class WordingTests: XCTestCase {
         XCTAssertTrue(try source("MenuContent.swift").contains(#"Toggle("Open at Login""#))
         XCTAssertTrue(try source("SettingsWindow.swift").contains(#"Toggle("Open at login""#))
     }
+
+    /// The modifiers chained under the line at `index`.
+    private func chain(_ lines: [Substring], from index: Int) -> [Substring] {
+        var chained: [Substring] = [lines[index]]
+        var next = index + 1
+        while next < lines.count, lines[next].trimmingCharacters(in: .whitespaces).hasPrefix(".") {
+            chained.append(lines[next])
+            next += 1
+        }
+        return chained
+    }
+
+    /// Every picture in setup and Settings is decoration beside words that
+    /// say the same, so VoiceOver skips it: the app icon, the symbols, the
+    /// dots and checkmarks (selection is said by a trait).
+    func testDecorationIsHiddenFromVoiceOver() throws {
+        for name in ["SetupWindow.swift", "SettingsWindow.swift"] {
+            let lines = try source(name).split(separator: "\n", omittingEmptySubsequences: false)
+            for (index, line) in lines.enumerated() where line.contains("Image(") || line.contains("Circle()") {
+                XCTAssertTrue(chain(lines, from: index).contains { $0.contains(".accessibilityHidden(true)") },
+                              "\(name):\(index + 1): \(line.trimmingCharacters(in: .whitespaces))")
+            }
+        }
+        let setup = try source("SetupWindow.swift")
+        XCTAssertEqual(setup.components(separatedBy: ".accessibilityAddTraits(on ? [.isSelected] : [])").count - 1, 2,
+                       "the role tiles and server rows say which is picked")
+    }
+
+    /// On every setup page with Back, Escape is Back; on a fault page the
+    /// first fix is the default button, and Continue gives that up.
+    func testSetupsKeyboard() throws {
+        let setup = try source("SetupWindow.swift")
+        let lines = setup.split(separator: "\n", omittingEmptySubsequences: false)
+        let backs = lines.indices.filter { lines[$0].contains(#"Button("Back")"#) }
+        XCTAssertEqual(backs.count, 2)
+        for index in backs {
+            XCTAssertTrue(chain(lines, from: index).contains { $0.contains(".keyboardShortcut(.cancelAction)") }, "line \(index + 1)")
+        }
+        XCTAssertTrue(setup.contains(".keyboardShortcut(primary && index == 0 ? .defaultAction : nil)"))
+        XCTAssertTrue(setup.contains("primary: true"), "the fault page's card is the page")
+        XCTAssertTrue(setup.contains(".keyboardShortcut(page == .chooseServer ? .defaultAction : nil)"))
+    }
+
+    /// A page the program's status brings is announced, and the menu bar
+    /// icon says the worker's state.
+    func testChangesAreSpoken() throws {
+        XCTAssertTrue(try source("SetupWindow.swift").contains("AccessibilityNotification.Announcement(text).post()"))
+        XCTAssertTrue(try source("App.swift").contains(".accessibilityLabel(model.menuBarLabel)"))
+        XCTAssertTrue(try source("WorkerMenu.swift").contains("Image(nsImage: summary.mark.dot)"))
+    }
 }
