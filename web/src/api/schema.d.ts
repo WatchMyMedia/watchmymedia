@@ -15285,6 +15285,8 @@ export interface components {
             install: string;
             /** @description The name it goes by once approved: the one it asked for, with a number added when another machine has it. */
             name: string;
+            /** @description Only in getWorkerRequestByCode's reply: true when the page asking is at the address the machine asked from, so it runs on that machine and may fill in the code itself. Absent otherwise, when the admin types the code the machine shows. */
+            sameAddress?: boolean;
             system: components["schemas"]["WorkerSystem"];
         };
         WorkerRequestsOutputBody: {

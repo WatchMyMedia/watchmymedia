@@ -480,6 +480,7 @@ type wrongTries struct {
 
 // wait is how long joins from addr are refused, 0 when they aren't.
 func (w *wrongKeys) wait(addr string, now time.Time) time.Duration {
+	addr = addrGroup(addr)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	t := w.by[addr]
@@ -495,6 +496,7 @@ func (w *wrongKeys) wait(addr string, now time.Time) time.Duration {
 
 // add counts a wrong key from addr.
 func (w *wrongKeys) add(addr string, now time.Time) {
+	addr = addrGroup(addr)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if t := w.by[addr]; t != nil && now.Sub(t.since) < wrongKeyWindow {
@@ -523,6 +525,7 @@ func (w *wrongKeys) add(addr string, now time.Time) {
 
 // forget clears addr's count: it gave a right key.
 func (w *wrongKeys) forget(addr string) {
+	addr = addrGroup(addr)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	delete(w.by, addr)

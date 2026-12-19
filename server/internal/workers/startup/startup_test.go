@@ -429,7 +429,15 @@ func TestJoinCommands(t *testing.T) {
 			t.Errorf("version %q was taken", v)
 		}
 	}
-	for _, bad := range []Target{{Address: "http://192.0.2.17:27587; rm -rf /"}, {ID: "a,b", Address: to.Address}, {ID: "$(id)", Address: to.Address}} {
+	// With the server's key, which the worker pins before it asks.
+	keyed := to
+	keyed.Key = "YW4gZXhhbXBsZSBzZXJ2ZXIga2V5LCAzMiBieXRlcyE"
+	if c, err := JoinCommands("v3.3.0", keyed); err != nil || !strings.HasSuffix(c.Linux, " --server "+to.ID+","+to.Address+","+keyed.Key) ||
+		!strings.Contains(c.Docker, " -e WATCHMYMEDIA_WORKER_SERVER="+to.ID+","+to.Address+","+keyed.Key+" ") {
+		t.Errorf("with the server's key: %+v %v", c, err)
+	}
+	for _, bad := range []Target{{Address: "http://192.0.2.17:27587; rm -rf /"}, {ID: "a,b", Address: to.Address}, {ID: "$(id)", Address: to.Address},
+		{ID: to.ID, Address: to.Address, Key: "$(id)"}, {ID: to.ID, Address: to.Address, Key: keyed.Key + ",x"}} {
 		if _, err := JoinCommands("v3.3.0", bad); err == nil {
 			t.Errorf("%+v was taken", bad)
 		}

@@ -2,14 +2,17 @@ package workers
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math/big"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -145,6 +148,13 @@ type askRefusal struct {
 	// DuplicateFrom is, refusing a duplicate, the address the other copy
 	// of the key is joined from.
 	DuplicateFrom string `json:"duplicateFrom,omitempty"`
+	// Nonce, Server and Proof sign a hello's or a join's removed and
+	// unknown: the server's nonce, the server, and its signature over the
+	// worker's nonce and the refusal (serverSays). A worker acts on those
+	// only when signed by the server it pinned.
+	Nonce  string      `json:"nonce,omitempty"`
+	Server *serverInfo `json:"server,omitempty"`
+	Proof  string      `json:"proof,omitempty"`
 }
 
 // The refusals' codes.
@@ -195,6 +205,9 @@ type pending struct {
 	// is forgotten: its answer was given, or it lapsed.
 	answered, gone chan struct{}
 	expiry         *time.Timer
+	// seq orders requests as they came: two can come in one tick of the
+	// clock, as on Windows.
+	seq uint64
 }
 
 // asks are the machines asking to join, and the addresses of those turned
@@ -203,6 +216,7 @@ type asks struct {
 	mu      sync.Mutex
 	byID    map[string]*pending
 	cooling map[string]time.Time
+	seq     uint64
 	// names serialises approving and renaming, which choose names.
 	names sync.Mutex
 }
@@ -214,7 +228,7 @@ const maxMachineID = 64
 // coolingKeys are what a request is held back by once its machine is
 // turned away: its address, and its machine's ID when it gave one.
 func (p *pending) coolingKeys() []string {
-	keys := []string{"address " + p.Address}
+	keys := []string{"address " + addrGroup(p.Address)}
 	if p.MachineID != "" {
 		keys = append(keys, "machine "+p.MachineID)
 	}
@@ -229,7 +243,7 @@ func (a *asks) waitingLocked() []*pending {
 			out = append(out, p)
 		}
 	}
-	slices.SortFunc(out, func(x, y *pending) int { return x.AskedAt.Compare(y.AskedAt) })
+	slices.SortFunc(out, func(x, y *pending) int { return cmp.Compare(x.seq, y.seq) })
 	return out
 }
 
@@ -386,7 +400,7 @@ func (a *asks) add(p *pending, now time.Time, lapse func()) (askRefusal, int) {
 	// a third replaces the oldest.
 	var from []*pending
 	for _, old := range waiting {
-		if old.Address == p.Address && old.state == askWaiting {
+		if addrGroup(old.Address) == addrGroup(p.Address) && old.state == askWaiting {
 			from = append(from, old)
 		}
 	}
@@ -404,6 +418,8 @@ func (a *asks) add(p *pending, now time.Time, lapse func()) (askRefusal, int) {
 	if a.byID == nil {
 		a.byID = map[string]*pending{}
 	}
+	a.seq++
+	p.seq = a.seq
 	a.byID[p.ID] = p
 	p.expiry = time.AfterFunc(p.ExpiresAt.Sub(now), lapse)
 	return askRefusal{}, 0
@@ -542,15 +558,37 @@ func (s *Server) Requests() []RequestInfo {
 	return out
 }
 
-// RequestByCode is the machine asking with code, in either case.
+// RequestByCode is the machine asking with code, in either case. Every
+// code is compared, each in constant time, so how long the answer takes
+// says nothing of how much of a code was right.
 func (s *Server) RequestByCode(code string) (RequestInfo, error) {
 	code = strings.ToUpper(strings.TrimSpace(code))
+	var found *RequestInfo
 	for _, r := range s.Requests() {
-		if r.Code == code {
-			return r, nil
+		if subtle.ConstantTimeCompare([]byte(r.Code), []byte(code)) == 1 {
+			found = &r
 		}
 	}
-	return RequestInfo{}, ErrNoSuchRequest
+	if found == nil {
+		return RequestInfo{}, ErrNoSuchRequest
+	}
+	return *found, nil
+}
+
+// SameAddress reports whether caller, the address of a page asking for a
+// request by its code, is the one the request came from: the page then
+// runs on the machine that asks, and may fill the code in itself. Two
+// loopback addresses are one machine, the server's. IPv6 addresses are
+// compared whole, not by /64, which every machine on a home network
+// shares.
+func SameAddress(request, caller string) bool {
+	a, errA := netip.ParseAddr(request)
+	b, errB := netip.ParseAddr(caller)
+	if errA != nil || errB != nil {
+		return false
+	}
+	a, b = a.Unmap().WithZone(""), b.Unmap().WithZone("")
+	return a == b || (a.IsLoopback() && b.IsLoopback())
 }
 
 // waitingFor marks the request id as being answered, and returns it; nil
@@ -563,7 +601,7 @@ func (s *Server) waitingFor(id, code string) (*pending, error) {
 	if p == nil || p.state != askWaiting {
 		return nil, ErrNoSuchRequest
 	}
-	if code != "" && strings.ToUpper(strings.TrimSpace(code)) != p.Code {
+	if code != "" && subtle.ConstantTimeCompare([]byte(strings.ToUpper(strings.TrimSpace(code))), []byte(p.Code)) != 1 {
 		return nil, ErrWrongCode
 	}
 	p.state = askApproving
@@ -666,7 +704,7 @@ func (p *pending) replaces(old *pending) bool {
 		// on the host's network) ask from one address as two machines.
 		return old.MachineID == p.MachineID
 	}
-	return old.Address == p.Address
+	return addrGroup(old.Address) == addrGroup(p.Address)
 }
 
 // freeName is name, or name with the first number from 2 that makes it

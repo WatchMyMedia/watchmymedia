@@ -476,7 +476,11 @@ func (c *Client) request(ctx context.Context) (askReply, *askRefusal, error) {
 	}
 	c.stMu.Lock()
 	defer c.stMu.Unlock()
-	if err := c.pinLocked(server); err != nil {
+	if c.askingAnew && c.pin != nil && !bytes.Equal(c.pin, server) {
+		// Told to ask again after its server changed: the server it asks
+		// is pinned once it approves the machine, and the old one until.
+		c.candidate = server
+	} else if err := c.pinLocked(server); err != nil {
 		return askReply{}, nil, err
 	}
 	if c.server.ID == "" && made.Server.ID != "" {
@@ -777,9 +781,11 @@ func (c *Client) statusLocked() ControlStatus {
 	if c.server.Address != "" {
 		ref := c.server
 		st.Server = &ref
-		if ref.Version != "" && ref.Version != c.cfg.Version {
-			st.Update = &Update{Version: ref.Version}
-		}
+	}
+	// The version to update to is the one a verified hello signed, as in
+	// updateFile: an app may install it.
+	if c.proven != "" && c.proven != c.cfg.Version && releaseVersion.MatchString(c.proven) {
+		st.Update = &Update{Version: c.proven}
 	}
 	caps := *c.caps.Load()
 	st.Encoder = caps.Encoder
@@ -1021,14 +1027,17 @@ func (c *Client) AskAgain(newMachine bool) ControlStatus {
 	} else if c.isApproved() && st.State != Removed {
 		return st
 	}
-	if st.State == Removed {
+	switch {
+	case st.State == Removed && st.Error == ErrChanged:
+		// The server no longer knows the machine, or another has its
+		// address: it asks with its key, and keeps the server it pinned
+		// until one approves it (pinLocked), so nobody at the address can
+		// unpin it.
+		c.stMu.Lock()
+		c.askingAnew, c.candidate, c.approved = true, nil, false
+		c.stMu.Unlock()
+	case st.State == Removed:
 		c.forgetKey()
-		if st.Error == ErrChanged {
-			c.stMu.Lock()
-			c.pin, c.approved = nil, false
-			c.saveServerLocked()
-			c.stMu.Unlock()
-		}
 	}
 	c.stMu.Lock()
 	c.left = false

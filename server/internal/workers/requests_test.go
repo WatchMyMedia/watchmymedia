@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -612,5 +614,61 @@ func TestWorkerRemovesItself(t *testing.T) {
 	}
 	if status, _ := p.joinBy(t, testKey, "node-a"); status != http.StatusOK {
 		t.Errorf("joining again with the shared key: %d", status)
+	}
+}
+
+// IPv6 addresses are counted and turned away by their /64, which a machine
+// has whole and takes new addresses in as it likes: otherwise it could ask
+// again, or try key after key, from a fresh address each time.
+func TestAddressGroups(t *testing.T) {
+	t.Parallel()
+	for addr, want := range map[string]string{
+		"192.168.77.10":                  "192.168.77.10",
+		"::ffff:192.168.77.10":           "::ffff:192.168.77.10",
+		"2001:db8:1:2:aaaa:bbbb:cccc:10": "2001:db8:1:2::/64",
+		"2001:db8:1:2::99":               "2001:db8:1:2::/64",
+		"fe80::1%en0":                    "fe80::/64",
+		"not an address":                 "not an address",
+	} {
+		if got := addrGroup(addr); got != want {
+			t.Errorf("%s: %s, want %s", addr, got, want)
+		}
+	}
+	now := time.Now()
+	var w wrongKeys
+	for i := range maxWrongKeys {
+		w.add(fmt.Sprintf("2001:db8:1:2::%x", i+1), now)
+	}
+	if w.wait("2001:db8:1:2::ffff", now) == 0 || w.wait("2001:db8:1:3::1", now) != 0 {
+		t.Error("wrong keys aren't counted by /64")
+	}
+	a := &pending{Address: "2001:db8:1:2::10"}
+	b := &pending{Address: "2001:db8:1:2::77"}
+	if !b.replaces(a) || !slices.Equal(a.coolingKeys(), b.coolingKeys()) {
+		t.Errorf("two addresses in one /64: %v %v", a.coolingKeys(), b.coolingKeys())
+	}
+}
+
+// A page is on the machine that asks only at its very address: two
+// loopback addresses are the server's own machine, and an IPv6 address in
+// the same /64, which every machine at home shares, is another machine.
+func TestSameAddress(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		request, caller string
+		want            bool
+	}{
+		{"192.168.77.10", "192.168.77.10", true},
+		{"192.168.77.10", "::ffff:192.168.77.10", true},
+		{"127.0.0.1", "::1", true},
+		{"fe80::1%en0", "fe80::1", true},
+		{"192.168.77.10", "192.168.77.11", false},
+		{"2001:db8:1:2::10", "2001:db8:1:2::11", false},
+		{"192.168.77.10", "", false},
+		{"", "", false},
+	} {
+		if got := SameAddress(tc.request, tc.caller); got != tc.want {
+			t.Errorf("%q and %q: %v", tc.request, tc.caller, got)
+		}
 	}
 }

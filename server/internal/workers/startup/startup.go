@@ -419,19 +419,28 @@ const JoinURL = "https://downloads.watchmy.media/worker"
 
 // Target is the server a worker started by Commands asks: its ID, which
 // it finds the server by on the local network when the address stops
-// answering, and the address it reaches it at. Either may be "".
+// answering, the address it reaches it at, and its public key, which the
+// worker pins before it first asks. Any may be "".
 type Target struct {
-	ID, Address string
+	ID, Address, Key string
 }
 
 // Value is the target as WATCHMYMEDIA_WORKER_SERVER and the Linux
-// script's --server take it: "<id>,<address>", or just the address.
+// script's --server take it: "<id>,<address>,<key>", "<id>,<address>"
+// without a key, or just the address.
 func (t Target) Value() string {
-	if t.ID == "" {
+	switch {
+	case t.ID == "":
 		return t.Address
+	case t.Key == "":
+		return t.ID + "," + t.Address
 	}
-	return t.ID + "," + t.Address
+	return t.ID + "," + t.Address + "," + t.Key
 }
+
+// serverKey is a server's public key as a line can hold it: an Ed25519
+// key in unpadded base64url.
+var serverKey = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 
 // Commands start a worker that asks to join, with no key: an admin
 // approves it once it shows its code. Each is one line.
@@ -469,6 +478,9 @@ func JoinCommands(version string, to Target) (Commands, error) {
 	}
 	if to.ID != "" && (!plainWord.MatchString(to.ID) || strings.Contains(to.ID, ",")) {
 		return Commands{}, refuse("the server's ID %q is not one a command can hold", to.ID)
+	}
+	if to.Key != "" && !serverKey.MatchString(to.Key) {
+		return Commands{}, refuse("the server's key %q is not one a command can hold", to.Key)
 	}
 	if to.Address == "" {
 		to.ID = "" // an ID alone finds nothing where announcements don't reach

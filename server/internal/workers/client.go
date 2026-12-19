@@ -29,6 +29,10 @@ type ClientConfig struct {
 	// and ServerID its ID when given with it; "" looks for it on the local
 	// network (Watch).
 	Server, ServerID string
+	// ServerKey is the server's public key, when its line gives one: it is
+	// pinned before the worker first asks, so no other machine at the
+	// server's address is taken for it.
+	ServerKey string
 	// Key is the key the worker joins with: a shared key, or its own
 	// (OwnKeyPrefix); "" makes its own key, kept in KeyFile, readable only
 	// by its user, and asks to join with it.
@@ -128,12 +132,20 @@ type Client struct {
 	// server, tried on the one its app names. machine is the machine's ID (identity.go);
 	// retryAt when a refusal lets it ask again, and duplicateFrom where the
 	// server sees another copy of its key; keepAwake its setting.
-	stMu          sync.Mutex
-	st            ControlStatus
-	stChanged     chan struct{}
-	server        ServerRef
-	fixed         bool
-	pin           ed25519.PublicKey
+	stMu      sync.Mutex
+	st        ControlStatus
+	stChanged chan struct{}
+	server    ServerRef
+	fixed     bool
+	pin       ed25519.PublicKey
+	// candidate is the key of the server a worker told to ask again after
+	// its server changed (askingAnew) is asking: pinned in place of pin
+	// once it approves the machine, and until then pin stays.
+	candidate  ed25519.PublicKey
+	askingAnew bool
+	// proven is the server's version as a verified hello last signed it,
+	// which alone decides updateFile.
+	proven        string
 	approved      bool
 	keyText       string
 	own           ed25519.PrivateKey
@@ -192,6 +204,12 @@ func NewClient(cfg ClientConfig) *Client {
 		c.approved = saved.Approved
 		c.server.ID, c.server.Name = cmp.Or(c.server.ID, saved.ID), cmp.Or(c.server.Name, saved.Name)
 	}
+	// A key the server's line gives is the server's: pinned now, before
+	// the first ask, and in place of one kept for another key, whose
+	// approval was that server's.
+	if given, err := decodeKey(cfg.ServerKey); err == nil && cfg.Server != "" && !given.Equal(c.pin) {
+		c.pin, c.approved = given, false
+	}
 	if cfg.Detect == nil {
 		close(c.detectDone)
 	}
@@ -225,6 +243,7 @@ func (c *Client) joinAndServe(ctx context.Context) error {
 		}
 		token, err := c.join(ctx)
 		var refused *setupRefusal
+		var later *waitRefusal
 		switch {
 		case ctx.Err() != nil:
 			return ctx.Err()
@@ -232,6 +251,12 @@ func (c *Client) joinAndServe(ctx context.Context) error {
 			return err
 		case errors.As(err, &refused):
 			if !sleep(ctx, c.refused(refused.why)) {
+				return ctx.Err()
+			}
+			continue
+		case errors.As(err, &later):
+			c.log.Info("worker joins again in a moment", "why", later.why, "in", later.after)
+			if !sleep(ctx, later.after) {
 				return ctx.Err()
 			}
 			continue

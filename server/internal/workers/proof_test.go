@@ -106,6 +106,19 @@ func (h helloSaid) proof(t *testing.T, key string, reply helloReply) []byte {
 	return sharedProof(sharedHash(key), msg)
 }
 
+// signedRefusal reports whether the refusal b is signed by server over
+// the hello h said: its outcome, the server's ID and its version.
+func (h helloSaid) signedRefusal(b []byte, server ed25519.PublicKey) bool {
+	var why askRefusal
+	if json.Unmarshal(b, &why) != nil || why.Server == nil {
+		return false
+	}
+	nonceS, err1 := decodeBytes(why.Nonce, nonceSize)
+	proof, err2 := decodeBytes(why.Proof, 0)
+	return err1 == nil && err2 == nil && why.Server.ID == serverID &&
+		ed25519.Verify(server, serverSays(h.nonce, nonceS, server, h.mine, why.Error, *why.Server), proof)
+}
+
 // refusalOf is the kind of refusal b is, "" for none.
 func refusalOf(b []byte) string {
 	var why askRefusal
@@ -134,8 +147,14 @@ func TestHello(t *testing.T) {
 	}
 	nonceS, _ := decodeBytes(reply.Nonce, nonceSize)
 	proof, _ := decodeBytes(reply.Proof, 0)
-	if !ed25519.Verify(server, transcript(sideServer, h.nonce, nonceS, server, nil), proof) {
+	if !ed25519.Verify(server, serverSays(h.nonce, nonceS, server, nil, outcomeHello, reply.Server), proof) {
 		t.Error("the server's proof doesn't hold")
+	}
+	// What it signs is the server it says it is, and its version.
+	forged := reply.Server
+	forged.Version = "3.0.0"
+	if ed25519.Verify(server, serverSays(h.nonce, nonceS, server, nil, outcomeHello, forged), proof) {
+		t.Error("the server's proof holds for another version")
 	}
 	keyProof, _ := decodeBytes(reply.KeyProof, 0)
 	if !bytes.Equal(keyProof, sharedProof(sharedHash(testKey), transcript(sideServer, h.nonce, nonceS, server, nil))) {
@@ -153,7 +172,7 @@ func TestHello(t *testing.T) {
 		t.Errorf("a wrong shared key: %d %s", status, b)
 	}
 	stranger, _ := NewOwnKey()
-	if _, _, status, b := sayHello(t, stranger, send); status != http.StatusNotFound || refusalOf(b) != refusedUnknown {
+	if h, _, status, b := sayHello(t, stranger, send); status != http.StatusNotFound || refusalOf(b) != refusedUnknown || !h.signedRefusal(b, server) {
 		t.Errorf("a machine the server doesn't know: %d %s", status, b)
 	}
 
@@ -162,13 +181,13 @@ func TestHello(t *testing.T) {
 	own, _ := ParseOwnKey(key)
 	nonceS, _ = decodeBytes(reply.Nonce, nonceSize)
 	proof, _ = decodeBytes(reply.Proof, 0)
-	if status != http.StatusOK || reply.KeyProof != "" || !ed25519.Verify(server, transcript(sideServer, h.nonce, nonceS, server, publicOf(own)), proof) {
+	if status != http.StatusOK || reply.KeyProof != "" || !ed25519.Verify(server, serverSays(h.nonce, nonceS, server, publicOf(own), outcomeHello, reply.Server), proof) {
 		t.Errorf("a machine's own key: %d %s", status, b)
 	}
 	if err := p.srv.Forget(ctx, mac.Name); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, status, b := sayHello(t, key, send); status != http.StatusGone || refusalOf(b) != refusedRemoved {
+	if h, _, status, b := sayHello(t, key, send); status != http.StatusGone || refusalOf(b) != refusedRemoved || !h.signedRefusal(b, server) {
 		t.Errorf("a machine removed: %d %s", status, b)
 	}
 
@@ -253,21 +272,46 @@ func must(v []byte, err error) []byte {
 }
 
 // A copy of a machine's own key joined from another address while the
-// machine still holds its orders is refused, and the admin is shown where
+// machine still asks for orders is refused, and the admin is shown where
 // the copy is; a shared key can't take the name of a machine's own worker.
+// A machine whose address changed, whose last request for orders from the
+// old one is still held, takes its own place once that request has had
+// time to end: before, it was refused as a duplicate of itself.
 func TestJoinDuplicatesAndNames(t *testing.T) {
 	t.Parallel()
 	p := newServer(t, "ffmpeg", x264)
+	var mu sync.Mutex
+	clock := time.Now()
+	p.srv.now = func() time.Time { mu.Lock(); defer mu.Unlock(); return clock }
+	later := func(d time.Duration) {
+		mu.Lock()
+		defer mu.Unlock()
+		clock = clock.Add(d)
+	}
 	key := p.approved(t, mac)
-	if status, b := p.proveVia(t, Prefix+"/join", withCaps(t, joinRequest{Key: key, Name: mac.Name, Version: "test"}, nvenc), p.from(t, "192.168.77.10")); status != http.StatusOK {
+	join := func(from string) (int, []byte) {
+		return p.proveVia(t, Prefix+"/join", withCaps(t, joinRequest{Key: key, Name: mac.Name, Version: "test"}, nvenc), p.from(t, from))
+	}
+	if status, b := join("192.168.77.10"); status != http.StatusOK {
 		t.Fatalf("joining: %d %s", status, b)
 	}
-	p.srv.mu.Lock()
-	for _, wk := range p.srv.workers {
-		wk.polls++ // holding its orders
+	asks := func() {
+		p.srv.mu.Lock()
+		defer p.srv.mu.Unlock()
+		for _, wk := range p.srv.workers {
+			wk.polls++ // holding its orders
+			wk.polledAt = p.srv.now()
+		}
 	}
-	p.srv.mu.Unlock()
-	status, b := p.proveVia(t, Prefix+"/join", withCaps(t, joinRequest{Key: key, Name: mac.Name, Version: "test"}, nvenc), p.from(t, "192.168.77.20"))
+	asks()
+	later(time.Second)
+	status, b := join("192.168.77.20")
+	if status != http.StatusConflict || refusalOf(b) != refusedWait {
+		t.Errorf("a copy elsewhere, at first: %d %s", status, b)
+	}
+	later(10 * time.Second)
+	asks() // the copy joined first is still there
+	status, b = join("192.168.77.20")
 	if status != http.StatusConflict || refusalOf(b) != refusedDuplicate {
 		t.Errorf("a copy elsewhere: %d %s", status, b)
 	}
@@ -276,6 +320,24 @@ func TestJoinDuplicatesAndNames(t *testing.T) {
 	}
 	if status, b := p.proveVia(t, Prefix+"/join", joinRequest{Key: testKey, Name: strings.ToLower(mac.Name), Version: "test"}, p.from(t, "192.168.77.30")); status != http.StatusConflict || refusalOf(b) != refusedNameTaken {
 		t.Errorf("a shared key under a machine's name: %d %s", status, b)
+	}
+
+	// The machine at a new address: its request from the old one is held,
+	// and it asks for no more orders there.
+	later(time.Minute)
+	if status, b := join("192.168.77.40"); status != http.StatusConflict || refusalOf(b) != refusedWait {
+		t.Errorf("from a new address, at first: %d %s", status, b)
+	}
+	later(contestFor - time.Second)
+	if status, b := join("192.168.77.40"); status != http.StatusConflict || refusalOf(b) != refusedWait {
+		t.Errorf("from a new address, within a request's length: %d %s", status, b)
+	}
+	later(2 * time.Second)
+	if status, b := join("192.168.77.40"); status != http.StatusOK {
+		t.Errorf("from a new address, once the old request had time to end: %d %s", status, b)
+	}
+	if w := p.worker(t, mac.Name); w.Address != "192.168.77.40" {
+		t.Errorf("listed: %+v", w)
 	}
 }
 
@@ -373,17 +435,33 @@ func TestWorkerIdentity(t *testing.T) {
 	err1 := c.pinLocked(publicOf(one))
 	err2 := c.pinLocked(publicOf(one))
 	err3 := c.pinLocked(publicOf(two))
-	c.noteVersionLocked("3.2.9")
+	// Said, not signed: shown, never written for the updater.
+	c.noteVersionLocked("3.2.8")
 	c.stMu.Unlock()
 	if err1 != nil || err2 != nil || !errors.Is(err3, ErrServerChanged) {
 		t.Errorf("pinning: %v %v %v", err1, err2, err3)
 	}
+	if _, err := os.Stat(filepath.Join(dir, updateFile)); !errors.Is(err, os.ErrNotExist) || c.Status().Update != nil {
+		t.Errorf("update.json from a version said, not signed: %v %+v", err, c.Status().Update)
+	}
+	c.stMu.Lock()
+	c.provedVersionLocked("3.2.9")
+	c.stMu.Unlock()
 	b, err := os.ReadFile(filepath.Join(dir, updateFile)) //nolint:gosec // G304: the test's own file
 	if err != nil || !strings.Contains(string(b), `"3.2.9"`) {
 		t.Errorf("update.json: %s %v", b, err)
 	}
+	// Only a release's version is written, whoever signed it.
+	for _, v := range []string{"3.3.0-5-gabc1234", "v3.3.1", "3.3.1\n", "3.3.1-beta.1; rm"} {
+		c.stMu.Lock()
+		c.provedVersionLocked(v)
+		c.stMu.Unlock()
+		if b, _ := os.ReadFile(filepath.Join(dir, updateFile)); !strings.Contains(string(b), `"3.2.9"`) { //nolint:gosec // G304: the test's own file
+			t.Errorf("update.json for %q: %s", v, b)
+		}
+	}
 	c.stMu.Lock()
-	c.noteVersionLocked("3.3.0")
+	c.provedVersionLocked("3.3.0")
 	c.stMu.Unlock()
 	if _, err := os.Stat(filepath.Join(dir, updateFile)); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("update.json once on the server's version: %v", err)
@@ -549,4 +627,54 @@ func (c *Client) keyNow() string {
 	c.stMu.Lock()
 	defer c.stMu.Unlock()
 	return c.keyText
+}
+
+// An admin who renames or removes a machine between its hello and its
+// join is heeded: it joins under its new name, and a removed one is
+// refused, signed, rather than listed under a name read at its hello.
+func TestJoinAfterChangesSinceHello(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	p := newServer(t, "ffmpeg", x264)
+	send := p.from(t, "192.168.77.10")
+	key := p.approved(t, mac)
+	joinAfter := func(change func()) (int, []byte, helloSaid) {
+		h, reply, status, b := sayHello(t, key, send)
+		if status != http.StatusOK {
+			t.Fatalf("hello: %d %s", status, b)
+		}
+		change()
+		req := withCaps(t, joinRequest{Name: mac.Name, Version: "test", Hello: reply.Nonce, Proof: encodeBytes(h.proof(t, key, reply))}, nvenc)
+		status, b = send(Prefix+"/join", must(json.Marshal(req)))
+		return status, b, h
+	}
+	status, b, _ := joinAfter(func() {
+		if err := p.srv.Rename(ctx, mac.Name, "Den Mac"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	var reply joinReply
+	if status != http.StatusOK || json.Unmarshal(b, &reply) != nil {
+		t.Fatalf("joining once renamed: %d %s", status, b)
+	}
+	if w := p.worker(t, "Den Mac"); w.Address == "" {
+		t.Errorf("not joined under its new name: %+v", w)
+	}
+	p.srv.mu.Lock()
+	for _, wk := range p.srv.workers {
+		p.srv.dropLocked(wk, "the test")
+	}
+	p.srv.mu.Unlock()
+	server, _ := p.srv.identity(ctx)
+	status, b, h := joinAfter(func() {
+		if err := p.srv.Forget(ctx, "Den Mac"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if status != http.StatusGone || !h.signedRefusal(b, publicOf(server)) {
+		t.Errorf("joining once removed: %d %s", status, b)
+	}
+	if w := p.worker(t, "Den Mac"); w.Address != "" {
+		t.Errorf("listed once removed: %+v", w)
+	}
 }

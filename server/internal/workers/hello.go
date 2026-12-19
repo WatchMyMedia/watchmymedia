@@ -75,6 +75,10 @@ const (
 	// refusedProxied: the request came through a proxy on the server's own
 	// machine, so the server can't tell where from. 403.
 	refusedProxied = "proxied"
+	// refusedWait: the machine's key joined from another address a moment
+	// ago, which may have been the machine before its address changed: it
+	// joins again after RetryAfter, which tells. 409.
+	refusedWait = "wait"
 )
 
 // hello is a join begun: what the worker said, and the nonces.
@@ -185,6 +189,15 @@ func (s *Server) identity(ctx context.Context) (ed25519.PrivateKey, error) {
 	return key, nil
 }
 
+// PublicKey is the server's public key as the wire and the lines that
+// start a worker carry it, from memory: NewServer reads it.
+func (s *Server) PublicKey() string {
+	if k := s.ident.Load(); k != nil {
+		return encodeKey(publicOf(*k))
+	}
+	return ""
+}
+
 // publicKey is the server's public key, as the wire carries it.
 func publicOf(key ed25519.PrivateKey) ed25519.PublicKey { return key.Public().(ed25519.PublicKey) }
 
@@ -249,10 +262,10 @@ func (s *Server) sayHello(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case !ok && s.keys.Removed(public):
 			s.log.Info("worker refused: an admin removed it", "from", from)
-			refuseAsk(w, http.StatusGone, askRefusal{Error: refusedRemoved, Message: "this machine was removed from the server: it may ask to join again"})
+			s.refuseSigned(w, key, nonceW, h.nonceS, public, http.StatusGone, outcomeRemoved, msgRemoved)
 			return
 		case !ok:
-			refuseAsk(w, http.StatusNotFound, askRefusal{Error: refusedUnknown, Message: "this server has not approved this machine"})
+			s.refuseSigned(w, key, nonceW, h.nonceS, public, http.StatusNotFound, outcomeUnknown, "this server has not approved this machine")
 			return
 		}
 		h.keyID, h.machine, h.public = id, machine, public
@@ -267,9 +280,31 @@ func (s *Server) sayHello(w http.ResponseWriter, r *http.Request) {
 		h.keyID, h.hash = id, hash
 		reply.KeyProof = encodeBytes(sharedProof(hash, transcript(sideServer, nonceW, h.nonceS, server, nil)))
 	}
-	reply.Proof = encodeBytes(ed25519.Sign(key, transcript(sideServer, nonceW, h.nonceS, server, h.public)))
+	reply.Proof = encodeBytes(ed25519.Sign(key, serverSays(nonceW, h.nonceS, server, h.public, outcomeHello, reply.Server)))
 	s.hellos.add(h)
 	_ = writeJSON(w, reply)
+}
+
+// refuseRemoved refuses the join h begins as removed, signed.
+func (s *Server) refuseRemoved(ctx context.Context, w http.ResponseWriter, h *hello) {
+	key, err := s.identity(ctx)
+	if err != nil {
+		http.Error(w, "the server's key can't be read", http.StatusInternalServerError)
+		return
+	}
+	s.refuseSigned(w, key, h.nonceW, h.nonceS, h.public, http.StatusGone, outcomeRemoved, msgRemoved)
+}
+
+// msgRemoved is what a removed machine is told.
+const msgRemoved = "this machine was removed from the server: it may ask to join again"
+
+// refuseSigned refuses an own key's hello or join as removed or unknown,
+// signed over the worker's nonce (serverSays): the worker forgets its key,
+// or asks again, only on the word of the server it pinned.
+func (s *Server) refuseSigned(w http.ResponseWriter, key ed25519.PrivateKey, nonceW, nonceS []byte, machine ed25519.PublicKey, status int, outcome, message string) {
+	info := s.info(key)
+	refuseAsk(w, status, askRefusal{Error: outcome, Message: message, Nonce: encodeBytes(nonceS), Server: &info,
+		Proof: encodeBytes(ed25519.Sign(key, serverSays(nonceW, nonceS, publicOf(key), machine, outcome, info)))})
 }
 
 // helloFrom is the hello a join completes, when its proof is the worker's;
@@ -296,7 +331,7 @@ func (s *Server) helloFrom(ctx context.Context, w http.ResponseWriter, req joinR
 	switch {
 	case s.keys.Live(h.keyID):
 	case h.public != nil:
-		refuseAsk(w, http.StatusGone, askRefusal{Error: refusedRemoved, Message: "this machine was removed from the server: it may ask to join again"})
+		s.refuseSigned(w, key, h.nonceW, h.nonceS, h.public, http.StatusGone, outcomeRemoved, msgRemoved)
 		return nil
 	default:
 		http.Error(w, "not a key this server takes", http.StatusUnauthorized)
