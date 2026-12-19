@@ -34,7 +34,7 @@ export type FooterAction = {
  * The page's Settings sidebar and app bar are not drawn while it is open.
  */
 export function FlowFrame({
-  tab, crumbs, steps, current, stepHref, title, lede, finished, help, back, skip, next, extra, children, wide, keptOut, forMembers,
+  tab, crumbs, steps, current, stepHref, title, lede, finished, help, back, skip, next, extra, children, wide, keptOut, forMembers, whenClosed,
 }: {
   tab: SettingsTab
   crumbs: Crumb[]
@@ -58,6 +58,8 @@ export function FlowFrame({
   keptOut?: { kept: ReactNode[]; carryOn: ReactNode[] }
   /** What someone who isn't an admin sees, for a page opened from elsewhere that an admin must answer. */
   forMembers?: { body: ReactNode; next: FooterAction }
+  /** The footer's action for an admin the gate shuts out, in place of Back to Settings: a page an app opened offers Close. */
+  whenClosed?: FooterAction
 }) {
   const auth = useAuth()
   const go = useGo()
@@ -80,11 +82,14 @@ export function FlowFrame({
     heading.current?.focus()
   }, [index])
 
+  // The footer's filled button is the one Enter and a press run: a member's
+  // and a shut-out admin's are the frame's own, never the page's step.
+  const footerNext: FooterAction | undefined = member && forMembers ? forMembers.next : member || closed ? (closed && whenClosed) || { label: 'Back to Settings', href: '/settings' } : next
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (!next || next.disabled || next.busy) return
-    if (next.href) go(next.href)
-    else next.onClick?.()
+    if (!footerNext || footerNext.disabled || footerNext.busy) return
+    if (footerNext.href) go(footerNext.href)
+    else footerNext.onClick?.()
   }
 
   let body: ReactNode
@@ -125,7 +130,6 @@ export function FlowFrame({
     )
   }
 
-  const footerNext: FooterAction | undefined = member && forMembers ? forMembers.next : member || closed ? { label: 'Back to Settings', href: '/settings' } : next
   return (
     <div className="flex min-h-screen flex-col bg-ground">
       <header className="sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur">

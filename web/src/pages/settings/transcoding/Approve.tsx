@@ -89,9 +89,10 @@ function Gone({ code, appCode, fromApp }: { code: string | null; appCode: string
   const forMembers = useForMembers()
   const gone = requestGoneWords(code)
   const { back } = useBackToApp(fromApp, appCode)
+  const close: FooterAction = { label: 'Close', onClick: () => back('closed', notApprovedWords()) }
   return (
     <FlowFrame {...frame} forMembers={forMembers} title={gone.title} lede={gone.body}
-      back={fromApp ? { label: 'Close', onClick: () => back('closed', notApprovedWords()) } : undefined}
+      back={fromApp ? close : undefined} whenClosed={fromApp ? { ...close, variant: 'secondary' } : undefined}
       next={{ label: 'Open Transcoding', href: hubHref }} />
   )
 }
