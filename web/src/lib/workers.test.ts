@@ -564,18 +564,19 @@ describe('joining by approval', () => {
   })
 
   it('opens a worker’s page with what it is, when it joined and its version', () => {
-    expect(workerLede(macWorker({ firstSeen: '2026-12-18T20:16:00Z' }), VERSION, NOW.getTime())).toBe('The WatchMyMedia app on a Mac · approved on 18 December · version 3.3.0, the same as this server')
+    expect(workerLede(macWorker({ firstSeen: '2026-12-18T20:16:00Z' }), VERSION, NOW.getTime())).toBe('The WatchMyMedia app on a Mac · approved on 18 December · version 3.3.0')
     // Who approved it and when, from a server that says.
-    expect(workerLede(macWorker({ firstSeen: '2026-12-17T09:00:00Z', approvedBy: 'Robin', approvedAt: '2026-12-18T20:16:00Z' }), VERSION, NOW.getTime())).toBe('The WatchMyMedia app on a Mac · approved by Robin on 18 December · version 3.3.0, the same as this server')
+    expect(workerLede(macWorker({ firstSeen: '2026-12-17T09:00:00Z', approvedBy: 'Robin', approvedAt: '2026-12-18T20:16:00Z' }), VERSION, NOW.getTime())).toBe('The WatchMyMedia app on a Mac · approved by Robin on 18 December · version 3.3.0')
     expect(workerLede({ ...worker('node-a'), keyName: 'Cluster' }, VERSION, NOW.getTime())).toMatch(/^Worker · joined .* with the key Cluster · version /)
     // One that isn't answering isn't marked as behind, so the versions decide.
     expect(workerLede(macWorker({ state: 'not_answering', version: 'v3.2.0' }), VERSION, NOW.getTime())).toMatch(/version 3\.2\.0, and this server runs 3\.3\.0$/)
-    expect(workerLede(macWorker({ version: RELEASE }), VERSION, NOW.getTime())).toMatch(/version 3\.3\.0, the same as this server$/)
+    expect(workerLede(macWorker({ version: RELEASE }), VERSION, NOW.getTime())).toMatch(/· version 3\.3\.0$/)
+    expect(workerLede({ ...worker('node-a'), version: RELEASE }, VERSION, NOW.getTime())).toMatch(/version 3\.3\.0, the same as this server$/)
   })
 
   it('says removing a machine revokes its own key, and how to bring it back', () => {
     const w = removeMachineWords(macWorker({ used: 2 }))
-    expect(w.detail).toBe('Its 2 plays move to another machine, and it stops at once. The Mac says it was removed. To bring it back, set it up on the Mac and approve it again.')
+    expect(w.detail).toBe('Its 2 plays move to another machine and it stops at once. The Mac says it was removed. To bring it back, set it up there and approve it again.')
     expect(w.lede).toBe('Its key is revoked at once, so it stops converting for this server.')
     const idle = removeMachineWords(worker('nas-box', { install: 'deb', ownKey: true, joined: false, state: 'not_answering' }))
     expect(idle.detail).toBe('Nothing is converting on it now. To bring it back, start it again and approve it when it asks.')

@@ -1365,7 +1365,9 @@ export function workerLede(w: Pick<Worker, 'joined' | 'firstSeen' | 'lastSeen' |
   // A worker that isn't answering may be on another version without the
   // server having said so, so the versions themselves decide.
   const same = w.state !== 'needs_update' && (!serverVersion || versionWords(w.version) === versionWords(serverVersion))
-  return [what, when, `version ${versionWords(w.version)}${same ? ', the same as this server' : serverVersion ? `, and this server runs ${versionWords(serverVersion)}` : ''}`].join(' · ')
+  // The app updates itself to the server's version, so only a difference is said.
+  const matches = isApp(w.install) ? '' : ', the same as this server'
+  return [what, when, `version ${versionWords(w.version)}${same ? matches : serverVersion ? `, and this server runs ${versionWords(serverVersion)}` : ''}`].join(' · ')
 }
 
 /**
@@ -1389,7 +1391,7 @@ export function removeMachineWords(w: Pick<Worker, 'name' | 'used' | 'joined' | 
   const plays = w.used ? `Its ${plural(w.used, 'play')} move to another machine` : 'Nothing is converting on it now'
   const back = app ? `To bring it back, set it up on ${m.the} and approve it again.` : `To bring it back, start it again and approve it when it asks.`
   return {
-    detail: `${plays}${w.joined ? ', and it stops at once' : ''}.${app && w.joined ? ` ${m.the.replace(/^the/, 'The')} says it was removed.` : ''} ${back}`,
+    detail: `${plays}${w.joined ? `${w.used ? '' : ','} and it stops at once` : ''}.${app && w.joined ? ` ${m.the.replace(/^the/, 'The')} says it was removed.` : ''} ${app ? 'To bring it back, set it up there and approve it again.' : back}`,
     lede: `Its key is revoked at once${w.joined ? ', so it stops converting for this server' : ''}.`,
     stops: [w.used ? `${w.name}’s ${plural(w.used, 'play')}: each moves to another machine if one can take it, and stops if none can.` : `${w.name} converting for this server.`],
     deleted: ['Its key, and its settings here: Take new plays, Plays at once and its name.'],

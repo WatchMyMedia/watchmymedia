@@ -533,14 +533,14 @@ describe('a worker’s page', () => {
 
   it('a Mac approved with a key of its own: the app, its settings with Rename, updates, and Remove while it runs', async () => {
     const { html, words } = await page({ ...macWorker({ firstSeen: '2026-12-18T20:16:00Z' }), plays: [] })
-    expect(words).toContain(`The WatchMyMedia app on a Mac · approved on 18 December · version ${RELEASE}, the same as this server · at 192.0.2.23`)
+    expect(words).toContain(`The WatchMyMedia app on a Mac · approved on 18 December · version ${RELEASE} · at 192.0.2.23`)
     expect(words).toContain('Settings Take new plays')
     expect(words).toContain('Name Robin’s Mac mini Rename')
     expect(words).toContain('The same settings as in WatchMyMedia’s Settings on the Mac. Change them here or there.')
     expect(words).toContain('Installed as The WatchMyMedia app for Mac')
     expect(words).toContain('Updates It updates itself when this server does.')
     expect(words).toContain('Pause Converting in WatchMyMedia’s menu on the Mac')
-    expect(words).toContain('The Mac says it was removed. To bring it back, set it up on the Mac and approve it again.')
+    expect(words).toContain('The Mac says it was removed. To bring it back, set it up there and approve it again.')
     expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Remove…<\/button>/)
   })
 
