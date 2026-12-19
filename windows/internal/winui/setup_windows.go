@@ -498,7 +498,7 @@ func (s *setupWindow) act(a worker.Action) {
 		w.showLogs()
 		return
 	case worker.ActTestAgain:
-		go w.do(func(ctx context.Context) error {
+		go w.do(notRetested, func(ctx context.Context) error {
 			err := w.c.Retest(ctx)
 			var h *worker.HTTPError
 			if errors.As(err, &h) && h.Status == 404 {

@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -186,5 +187,43 @@ func TestTwoMachinesAnsweringAsTheServerAreBothNamed(t *testing.T) {
 	}
 	if _, ok := u.Notice(v, Details{}); ok {
 		t.Error("joined, Settings has a notice")
+	}
+}
+
+// A change that didn't happen is said in words: the program's refusal of a
+// name, any other refusal as the caller words it, and a program that never
+// got it; an administrator's step already says why.
+func TestAFailedChangeIsSaidInWords(t *testing.T) {
+	f := newFake(t)
+	f.refuse["/api/control/settings"], f.why["/api/control/settings"] = http.StatusConflict, ErrNameTaken
+	cl, err := NewClient(f.control())
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := "Den PC"
+	_, taken := cl.Change(context.Background(), Settings{Name: &name})
+	f.why["/api/control/settings"] = "invalid"
+	f.refuse["/api/control/settings"] = http.StatusUnprocessableEntity
+	_, invalid := cl.Change(context.Background(), Settings{Name: &name})
+	f.srv.Close()
+	_, gone := cl.Change(context.Background(), Settings{Name: &name})
+	const otherwise = "Couldn't save that. Try again in a moment."
+	for _, c := range []struct {
+		err  error
+		want string
+	}{
+		{taken, "Another machine on Robin's server has that name. Choose another."},
+		{invalid, otherwise},
+		{gone, "This PC's worker isn't answering. Try again in a moment."},
+		{ErrNotRunning, "This PC's worker isn't answering. Try again in a moment."},
+		{context.DeadlineExceeded, "This PC's worker isn't answering. Try again in a moment."},
+		{errors.New("Windows didn't make the WatchMyMedia worker service."), "Windows didn't make the WatchMyMedia worker service."},
+	} {
+		if c.err == nil {
+			t.Fatalf("no error for %q", c.want)
+		}
+		if got := Failed(c.err, "Robin's server", otherwise); got != c.want {
+			t.Errorf("%v says %q, not %q", c.err, got, c.want)
+		}
 	}
 }

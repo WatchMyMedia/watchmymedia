@@ -1,7 +1,10 @@
 package worker
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"net"
 	"strconv"
 )
 
@@ -144,6 +147,24 @@ func StartsAsk(from, to Starts, person string) (Ask, bool) {
 			Button:  button, Shield: true}, true
 	}
 	return Ask{}, false
+}
+
+// Failed is what a change that didn't happen says: the program's own
+// refusals in words, otherwise when it refused another way, and that it
+// isn't answering when it never got the change. An administrator's step
+// that failed already says why, in words of its own.
+func Failed(err error, server, otherwise string) string {
+	var h *HTTPError
+	var n net.Error
+	switch {
+	case errors.As(err, &h) && h.Code == ErrNameTaken:
+		return "Another machine on " + server + " has that name. Choose another."
+	case errors.As(err, &h):
+		return otherwise
+	case errors.Is(err, ErrNotRunning) || errors.Is(err, ErrToken) || errors.Is(err, context.DeadlineExceeded) || errors.As(err, &n):
+		return "This PC's worker isn't answering. Try again in a moment."
+	}
+	return err.Error()
 }
 
 func count(n int, one, many string) string {

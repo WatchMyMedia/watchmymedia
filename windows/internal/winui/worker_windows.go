@@ -236,7 +236,7 @@ func (w *workerUI) lookAgain() { w.mu.Lock(); w.tried = ""; w.mu.Unlock() }
 // asks as a new machine, with a new key and machine id.
 func (w *workerUI) askAgain(fresh bool) {
 	w.lookAgain()
-	go w.do(func(ctx context.Context) error {
+	go w.do(notAsked, func(ctx context.Context) error {
 		if fresh {
 			return w.c.JoinAsNew(ctx)
 		}
@@ -443,7 +443,7 @@ func (w *workerUI) menu() {
 	switch id {
 	case worker.MenuPause, worker.MenuResume:
 		paused := id == worker.MenuPause
-		go w.do(func(ctx context.Context) error { return w.c.Change(ctx, worker.Settings{Paused: &paused}) })
+		go w.do(notSaved, func(ctx context.Context) error { return w.c.Change(ctx, worker.Settings{Paused: &paused}) })
 	case worker.MenuTryNow:
 		w.c.Restart()
 	case worker.MenuSetup:
@@ -468,17 +468,22 @@ func (w *workerUI) quit() {
 	postMessage.Call(w.app.window, closeMessage, 0, 0)
 }
 
-// do runs one of the worker's actions, and says when it fails.
-func (w *workerUI) do(action func(ctx context.Context) error) {
+// do runs one of the worker's actions, and says in words when it fails:
+// otherwise, when the program refused it for a reason with none of its own.
+func (w *workerUI) do(otherwise string, action func(ctx context.Context) error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	if err := action(ctx); err != nil && !errors.Is(err, errQuiet) {
-		if errors.Is(err, worker.ErrNotRunning) {
-			err = errors.New("The worker isn't running yet. Try again in a moment.")
-		}
-		Error(err)
+		Error(errors.New(worker.Failed(err, w.c.View().Status.ServerName(), otherwise)))
 	}
 }
+
+// Words for a change the program refused.
+const (
+	notSaved    = "Couldn't save that. Try again in a moment."
+	notAsked    = "Couldn't ask again. Try again in a moment."
+	notRetested = "Couldn't test this PC again. Try again in a moment."
+)
 
 // ask asks one of worker.Ask's questions in a task dialog, with Windows'
 // shield on its button when it needs an administrator.

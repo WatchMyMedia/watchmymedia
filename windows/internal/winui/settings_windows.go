@@ -280,7 +280,7 @@ func (s *settingsWindow) command(_ *window, id, code uint16) bool {
 	switch {
 	case id == idPlays && code == cbnSelChange:
 		n := worker.PlaysAt(int(s.send(idPlays, cbGetCurSel, 0, 0)))
-		go w.do(func(ctx context.Context) error { return w.c.Change(ctx, worker.Settings{MaxPlays: &n}) })
+		go w.do(notSaved, func(ctx context.Context) error { return w.c.Change(ctx, worker.Settings{MaxPlays: &n}) })
 	case id == idStarts && code == cbnSelChange:
 		to := worker.Starts(s.send(idStarts, cbGetCurSel, 0, 0))
 		// It shows what the PC does until the change is made.
@@ -298,12 +298,12 @@ func (s *settingsWindow) command(_ *window, id, code uint16) bool {
 	case id == idTake:
 		paused := !s.checked(idTake)
 		s.setText(idTake, worker.OnOff(!paused))
-		go w.do(func(ctx context.Context) error { return w.c.Change(ctx, worker.Settings{Paused: &paused}) })
+		go w.do(notSaved, func(ctx context.Context) error { return w.c.Change(ctx, worker.Settings{Paused: &paused}) })
 	case id == idUpdate:
 		on := s.checked(idUpdate)
 		s.setText(idUpdate, worker.OnOff(on))
 		go func() {
-			w.do(func(ctx context.Context) error { return w.c.Change(ctx, worker.Settings{AutoUpdate: &on}) })
+			w.do(notSaved, func(ctx context.Context) error { return w.c.Change(ctx, worker.Settings{AutoUpdate: &on}) })
 			// It shows what the program kept.
 			s.post(msgRefresh, 0)
 		}()
@@ -345,5 +345,5 @@ func (s *settingsWindow) rename() {
 	if name == "" || !v.Have || name == v.Status.Name {
 		return
 	}
-	go s.w.do(func(ctx context.Context) error { return s.w.c.Change(ctx, worker.Settings{Name: &name}) })
+	go s.w.do(notSaved, func(ctx context.Context) error { return s.w.c.Change(ctx, worker.Settings{Name: &name}) })
 }

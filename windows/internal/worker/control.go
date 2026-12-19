@@ -179,6 +179,10 @@ const (
 	ErrGrantRefused = "grant_refused"
 )
 
+// ErrNameTaken is the program's refusal of a name another machine on the
+// server has.
+const ErrNameTaken = "name_taken"
+
 // Choice is the server to follow, by the id it announces or its address.
 type Choice struct {
 	ID      string `json:"id,omitempty"`
