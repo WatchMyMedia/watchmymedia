@@ -241,10 +241,11 @@ func TestAskRefusals(t *testing.T) {
 		t.Errorf("no such request: %d", status)
 	}
 
-	// A machine asking from another address, and another machine asking
-	// from the same address, replace the request too: requests can't be
-	// piled up.
-	moved := mac
+	// A machine asking from another address replaces its request. Two
+	// machines may ask from one address (an app beside its service, a
+	// container on the host's network), each keeping its code; a third
+	// replaces the older, so one address can't take every place.
+	_, moved := withNewKey(mac)
 	moved.MachineID = "a1"
 	if status, _, _ := p.askFrom(t, moved, "192.168.77.50"); status != http.StatusOK {
 		t.Fatalf("asking from 192.0.2.50: %d", status)
@@ -255,9 +256,16 @@ func TestAskRefusals(t *testing.T) {
 	} else if p.srv.Requests()[1].ID != made.ID {
 		t.Errorf("the request it replaced is left: %+v", p.srv.Requests())
 	}
+	_, moved = withNewKey(moved)
 	moved.MachineID, moved.Name = "a2", "another"
-	if status, _, _ := p.askFrom(t, moved, "192.168.77.51"); status != http.StatusOK || len(p.srv.Requests()) != 2 || p.srv.Requests()[1].MachineID != "a2" {
+	if status, _, _ := p.askFrom(t, moved, "192.168.77.51"); status != http.StatusOK || len(p.srv.Requests()) != 3 || p.srv.Requests()[2].MachineID != "a2" {
 		t.Errorf("another machine from the same address: %d %+v", status, p.srv.Requests())
+	}
+	_, moved = withNewKey(moved)
+	moved.MachineID, moved.Name = "a3", "third"
+	if status, _, _ := p.askFrom(t, moved, "192.168.77.51"); status != http.StatusOK || len(p.srv.Requests()) != 3 ||
+		p.srv.Requests()[1].MachineID != "a2" || p.srv.Requests()[2].MachineID != "a3" {
+		t.Errorf("a third machine from the same address: %d %+v", status, p.srv.Requests())
 	}
 	spaced := mac
 	spaced.MachineID = "a b"
@@ -266,9 +274,9 @@ func TestAskRefusals(t *testing.T) {
 	}
 
 	// Five wait at most, each with a code of its own.
-	codes := map[string]bool{again.Code: true, p.srv.Requests()[1].Code: true}
-	for i, name := range []string{"c", "d", "e"} {
-		m := mac
+	codes := map[string]bool{again.Code: true, p.srv.Requests()[1].Code: true, p.srv.Requests()[2].Code: true}
+	for i, name := range []string{"d", "e"} {
+		_, m := withNewKey(mac)
 		m.Name, m.MachineID = name, "m"+name
 		status, made, _ := p.askFrom(t, m, "192.168.77."+strconv.Itoa(60+i))
 		if status != http.StatusOK || codes[made.Code] {
@@ -276,7 +284,7 @@ func TestAskRefusals(t *testing.T) {
 		}
 		codes[made.Code] = true
 	}
-	sixth := mac
+	_, sixth := withNewKey(mac)
 	sixth.Name, sixth.MachineID = "f", "mf"
 	if status, _, why := p.askFrom(t, sixth, "192.168.77.70"); status != http.StatusTooManyRequests || why.Error != refusedBusy || why.RetryAfter < 1 || why.RetryAfter > int(askFor/time.Second) {
 		t.Errorf("a sixth: %d %+v", status, why)

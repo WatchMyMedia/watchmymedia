@@ -664,8 +664,9 @@ choose for theirs), makes a key pair of its own (`wmo_` and the Ed25519
 seed, in its key file) and a machine ID (`machine-id`), asks with `POST
 /api/worker/ask` and the public half, logs its four-character code in one
 line, and holds `GET /api/worker/ask/{id}`; `DELETE` withdraws it.
-Requests live in memory for ten minutes, five at most, from the local
-network only. Approving records the public half against the machine's
+Requests live in memory for ten minutes, five at most and two from one
+address (an app beside its service, a container on the host's network),
+from the local network only. Approving records the public half against the machine's
 worker by name (`worker_keys.machine`, `public_key`, `machine_id`); the
 secret never leaves the machine. Every join starts with `POST
 /api/worker/hello` (`hello.go`, routed with or without a key): the server
@@ -682,7 +683,10 @@ is refused as `duplicate` and the server names where the other copy is.
 proxy on this machine forwarded (`proxied`) and one from beyond the local
 network (`not_local`). A worker leaves its server with `watchmymedia
 worker leave`, which tells the server with its token, or with a hello's
-proof when it has none. The
+proof when it has none, and prints `left` or `left_offline`. The machine
+ID is made only when the machine first asks, and outlasts leaving; a key
+the app hands over with no `server.json` is tried on the server the app
+names, and the machine asks only when that server doesn't know it. The
 admin's routes are `getWorkerRequests`, `getWorkerRequestByCode`,
 `approveWorkerRequest` (password away from home) and
 `turnAwayWorkerRequest`; a change to the requests or the list publishes
@@ -696,7 +700,7 @@ and settings, ask-again (`newMachine` makes a new key and machine ID),
 server, leave and retest. On Windows `control.json` holds a token
 everyone signed in may read, which only reads the status, changes settings
 and retests, and `control-admin.json` the full one, for administrators and
-the account (`secureFile`). Keeping the machine awake while it converts is
+the account, set as each file is made (`createFile`). Keeping the machine awake while it converts is
 the app's, or a Mac daemon's worker's (`caffeinate`, and `keepAwake` while
 idle on power).
 `internal/workers/testdata/control-status.json` fills every field of the
