@@ -44,3 +44,7 @@ func (p *process) stop(timeout time.Duration) {
 	}
 }
 func (p *process) close() { _ = p.stdin.Close(); p.release() }
+func (p *process) send(b []byte) error {
+	_, err := p.stdin.Write(b)
+	return err
+}

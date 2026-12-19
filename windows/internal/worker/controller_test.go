@@ -33,11 +33,24 @@ func TestHelperWorker(t *testing.T) {
 	}
 	dir := os.Getenv("WATCHMYMEDIA_WORKER_DIR")
 	env := map[string]string{}
-	for _, k := range []string{"WATCHMYMEDIA_WORKER_INSTALL", "WATCHMYMEDIA_WORKER_DIR", "WATCHMYMEDIA_WORKER_KEY", "WATCHMYMEDIA_WORKER_KEY_FILE",
-		"WATCHMYMEDIA_WORKER_SERVER", "WATCHMYMEDIA_WORKER_HEALTH", "WATCHMYMEDIA_EXIT_ON_STDIN_EOF", "WATCHMYMEDIA_FFMPEG_PATH"} {
+	for _, k := range []string{"WATCHMYMEDIA_WORKER_INSTALL", "WATCHMYMEDIA_WORKER_DIR", "WATCHMYMEDIA_WORKER_KEY", "WATCHMYMEDIA_WORKER_KEY_FD",
+		"WATCHMYMEDIA_WORKER_KEY_STDIN", "WATCHMYMEDIA_WORKER_KEY_FILE", "WATCHMYMEDIA_WORKER_SERVER", "WATCHMYMEDIA_WORKER_HEALTH",
+		"WATCHMYMEDIA_EXIT_ON_STDIN_EOF", "WATCHMYMEDIA_FFMPEG_PATH"} {
 		if v, ok := os.LookupEnv(k); ok {
 			env[k] = v
 		}
+	}
+	// As the program does: the key is the first line of standard input,
+	// read a byte at a time so the rest stays for the app's stop.
+	key := ""
+	if env["WATCHMYMEDIA_WORKER_KEY_STDIN"] == "1" {
+		var line []byte
+		b := make([]byte, 1)
+		for n, err := os.Stdin.Read(b); err == nil && n == 1 && b[0] != '\n'; n, err = os.Stdin.Read(b) {
+			line = append(line, b[0])
+		}
+		key = strings.TrimSpace(string(line))
+		env[stdinKey] = key
 	}
 	b, _ := json.Marshal(env)
 	_ = os.WriteFile(filepath.Join(dir, "env.json"), b, 0o600)
@@ -70,7 +83,7 @@ func TestHelperWorker(t *testing.T) {
 	}
 	if b, err := os.ReadFile(filepath.Join(dir, FollowedFile)); err == nil {
 		_ = json.Unmarshal(b, &s.Server)
-		if os.Getenv("WATCHMYMEDIA_WORKER_KEY") != "" {
+		if key != "" {
 			s.State = StateJoined
 		} else {
 			ask()
@@ -250,6 +263,9 @@ func waitView(t *testing.T, c *Controller, changed chan struct{}, what string, o
 	}
 }
 
+// stdinKey is where the helper notes the key it read from standard input.
+const stdinKey = "key on standard input"
+
 func helperEnv(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	var env map[string]string
@@ -331,7 +347,7 @@ func TestTheControllerRunsTheWorkerAndKeepsItsKey(t *testing.T) {
 	code := v.Status.Code
 	c.Restart()
 	v = waitView(t, c, changed, "waiting again", func(v View) bool { return v.Have && v.Status.State == StateWaiting && v.Status.Code != code })
-	if env := helperEnv(t, cfg.Dir); env["WATCHMYMEDIA_WORKER_KEY"] != "" {
+	if env := helperEnv(t, cfg.Dir); env[stdinKey] != "" {
 		t.Errorf("a key nobody approved went in: %v", env)
 	}
 
@@ -364,7 +380,8 @@ func TestTheControllerRunsTheWorkerAndKeepsItsKey(t *testing.T) {
 	// A new run is given the key from the store, and joins.
 	c.Restart()
 	waitView(t, c, changed, "a new run", func(v View) bool { return v.Have && v.Status.State == StateJoined && !v.Status.Paused })
-	if env := helperEnv(t, cfg.Dir); env["WATCHMYMEDIA_WORKER_KEY"] != "machine-key" || env["WATCHMYMEDIA_WORKER_KEY_FILE"] != "" {
+	if env := helperEnv(t, cfg.Dir); env[stdinKey] != "machine-key" || env["WATCHMYMEDIA_WORKER_KEY_STDIN"] != "1" ||
+		env["WATCHMYMEDIA_WORKER_KEY"] != "" || env["WATCHMYMEDIA_WORKER_KEY_FILE"] != "" {
 		t.Errorf("the second run's environment: %v", env)
 	}
 
@@ -462,7 +479,7 @@ func TestLeavingAServerThatCantBeToldSaysSo(t *testing.T) {
 			if id := MachineID(cfg.Dir); id != "machine-1\n" {
 				t.Errorf("the machine's id: %q", id)
 			}
-			if env := helperEnv(t, cfg.Dir); mode == "deaf" && env["WATCHMYMEDIA_WORKER_KEY"] != "" {
+			if env := helperEnv(t, cfg.Dir); mode == "deaf" && env[stdinKey] != "" {
 				t.Errorf("started again with the key: %v", env)
 			}
 		})
@@ -491,7 +508,7 @@ func TestLeavingOnUninstallSaysWhetherTheServerWasTold(t *testing.T) {
 			if err != nil || offline != wantOffline {
 				t.Fatalf("offline %v, %v; it said %q", offline, err, log.String())
 			}
-			if env := helperEnv(t, dir); env["WATCHMYMEDIA_WORKER_KEY"] != "machine-key" || env["WATCHMYMEDIA_WORKER_DIR"] != dir {
+			if env := helperEnv(t, dir); env[stdinKey] != "machine-key" || env["WATCHMYMEDIA_WORKER_KEY"] != "" || env["WATCHMYMEDIA_WORKER_DIR"] != dir {
 				t.Errorf("left with %v", env)
 			}
 			if !strings.Contains(log.String(), "Robin's server") {

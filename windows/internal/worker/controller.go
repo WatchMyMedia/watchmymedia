@@ -271,7 +271,7 @@ func (c *Controller) once(ctx context.Context) error {
 		return err
 	}
 	defer log.Close()
-	child, err := server.Start(c.cfg.Executable, c.cfg.Args, Environment(c.cfg.Env, c.cfg.Executable, c.cfg.Dir, c.cfg.Install, key), c.cfg.Dir, log)
+	child, err := startProgram(c.cfg.Executable, c.cfg.Args, c.cfg.Env, c.cfg.Dir, c.cfg.Install, key, log)
 	if err != nil {
 		return err
 	}
@@ -301,19 +301,42 @@ func (c *Controller) once(ctx context.Context) error {
 	}
 }
 
+// startProgram starts the program with its environment, and with the key,
+// when the app keeps one, as the first line of its standard input: never
+// in its environment, which other programs of the same account can read.
+func startProgram(exe string, args, base []string, dir, install, key string, log io.Writer) (*server.Child, error) {
+	child, err := server.Start(exe, args, Environment(base, exe, dir, install, key != ""), dir, log)
+	if err != nil || key == "" {
+		return child, err
+	}
+	if err = child.Send([]byte(key + "\n")); err != nil {
+		child.Stop(time.Second)
+		child.Close()
+		return nil, fmt.Errorf("handing the worker its key: %w", err)
+	}
+	return child, nil
+}
+
 // Environment is the program's, added to base (nil: the tray's own): what
-// it does and where, its key when the app keeps one, and to stop when the
-// app does (its standard input closes). No server: it follows the one in
-// its folder's server.json, and the app chooses one through its control
-// address.
-func Environment(base []string, exe, dir, install, key string) []string {
+// it does and where, to read its key from its standard input when the app
+// keeps one, and to stop when the app does (its standard input closes). No
+// key or server of the tray's own environment passes through: it follows
+// the server in its folder's server.json, and the app chooses one through
+// its control address.
+func Environment(base []string, exe, dir, install string, key bool) []string {
 	bin := filepath.Dir(exe)
+	stdin := ""
+	if key {
+		stdin = "1"
+	}
 	return server.Env(base, map[string]string{
-		"WATCHMYMEDIA_WORKER_INSTALL":  install,
-		"WATCHMYMEDIA_WORKER_DIR":      dir,
-		"WATCHMYMEDIA_WORKER_KEY":      key,
-		"WATCHMYMEDIA_WORKER_KEY_FILE": "",
-		"WATCHMYMEDIA_WORKER_SERVER":   "",
+		"WATCHMYMEDIA_WORKER_INSTALL":   install,
+		"WATCHMYMEDIA_WORKER_DIR":       dir,
+		"WATCHMYMEDIA_WORKER_KEY":       "",
+		"WATCHMYMEDIA_WORKER_KEY_FD":    "",
+		"WATCHMYMEDIA_WORKER_KEY_STDIN": stdin,
+		"WATCHMYMEDIA_WORKER_KEY_FILE":  "",
+		"WATCHMYMEDIA_WORKER_SERVER":    "",
 		// The app reads the control address; a server on this PC may
 		// have the health check's port.
 		"WATCHMYMEDIA_WORKER_HEALTH":     "off",
@@ -333,7 +356,7 @@ var leaveArgs = []string{"worker", "leave"}
 // still lists this PC (the program printed left_offline, not left).
 func LeaveNow(ctx context.Context, exe, dir, install, key string, log io.Writer) (offline bool, err error) {
 	out := &leaveOutput{log: log}
-	child, err := server.Start(exe, leaveArgs, Environment(nil, exe, dir, install, key), dir, out)
+	child, err := startProgram(exe, leaveArgs, nil, dir, install, key, out)
 	if err != nil {
 		return false, err
 	}

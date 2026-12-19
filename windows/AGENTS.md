@@ -85,7 +85,9 @@ This is a separate, pure-Go module. The server remains in `server/`.
     is dropped only once another has proved it: the program joined (joined,
     paused or needs update, not testing) the chosen server's id with it
     (`Status.Proves`). The app takes the file the program wrote then, and
-    passes it as `WATCHMYMEDIA_WORKER_KEY`. It forgets the key only when the
+    hands it back as the first line of the program's standard input
+    (`WATCHMYMEDIA_WORKER_KEY_STDIN=1`), never in its environment, which
+    other programs of the same account can read. It forgets the key only when the
     server revoked it (`removed` with no error), on Ask again after
     `server_changed`, on Join as a new machine after `duplicate`, and on Leave.
     A Leave the program doesn't answer, or answers with `left_offline`, still

@@ -170,7 +170,8 @@ The tray runs `watchmymedia-server.exe worker` with
 keeps the server it follows in `server.json` there, and the machine's id in
 `machine-id`, which only joining as a new machine changes, and is told a new one through
 its control address; the tray keeps the PC's key in the Credential Manager once the
-program has joined with it. Its icon's left click opens Settings: Open server, Take new
+program has joined with it, and hands it to the program on its standard input, never
+in its environment. Its icon's left click opens Settings: Open server, Take new
 plays, Plays at once, the server, the PC's name, when it starts, keeping the PC awake
 while plugged in, Update automatically, Use as a server and Leave. Each applies as
 soon as it changes. It stays awake while it converts, on battery too.

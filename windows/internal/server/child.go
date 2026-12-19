@@ -28,6 +28,11 @@ func (c *Child) Done() <-chan error { return c.p.done }
 // its job after timeout.
 func (c *Child) Stop(timeout time.Duration) { c.p.stop(timeout) }
 
+// Send writes b to the child's standard input, which stays open: what it
+// shouldn't find in its environment, where other programs of the same
+// account can read it.
+func (c *Child) Send(b []byte) error { return c.p.send(b) }
+
 // Close releases the child's job, ending whatever is still in it.
 func (c *Child) Close() { c.p.close() }
 
