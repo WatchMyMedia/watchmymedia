@@ -147,9 +147,10 @@ func (w *workerUI) elevated(action, do string, choice worker.Choice) (service.Pr
 }
 
 // LeaveWorker has the server this account's worker joined forget it, as
-// WatchMyMedia is uninstalled, and forgets its key and server. The tray has
-// quit by then: the server takes one worker a PC. A server it can't reach
-// is left as it is, and so are the key and server, for a new install.
+// WatchMyMedia is uninstalled, and forgets its key and server, but not the
+// machine's id. The tray has quit by then: the server takes one worker a
+// PC. A server it can't reach still lists the PC, which the log says; a
+// program that couldn't run leaves the key and server for a new install.
 func LeaveWorker(dataDir string) error {
 	dir := filepath.Join(dataDir, "Worker")
 	if _, err := os.Stat(filepath.Join(dir, worker.FollowedFile)); err != nil {
@@ -168,9 +169,13 @@ func LeaveWorker(dataDir string) error {
 	defer log.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	if err := worker.LeaveNow(ctx, serverExe(), dir, "windows-app", key, log); err != nil {
+	offline, err := worker.LeaveNow(ctx, serverExe(), dir, "windows-app", key, log)
+	if err != nil {
 		fmt.Fprintf(log, "WatchMyMedia couldn't leave its server as it was uninstalled: %v\n", err)
 		return nil
+	}
+	if offline {
+		fmt.Fprintln(log, "WatchMyMedia was uninstalled without telling its server, which didn't answer; remove this PC on the server's Transcoding page.")
 	}
 	_ = os.Remove(filepath.Join(dir, worker.FollowedFile))
 	_ = os.Remove(filepath.Join(dir, worker.KeyFileName))

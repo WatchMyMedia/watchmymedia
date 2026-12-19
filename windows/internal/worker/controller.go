@@ -322,22 +322,55 @@ func Environment(base []string, exe, dir, install, key string) []string {
 	})
 }
 
+// leaveArgs run the program once to leave; the tests' stand-in takes more.
+var leaveArgs = []string{"worker", "leave"}
+
 // LeaveNow has the server forget this PC and revoke its key, with the
 // program run once for it (`watchmymedia worker leave`), as WatchMyMedia is
-// uninstalled. It does nothing when the server can't be reached.
-func LeaveNow(ctx context.Context, exe, dir, install, key string, log io.Writer) error {
-	child, err := server.Start(exe, []string{"worker", "leave"}, Environment(nil, exe, dir, install, key), dir, log)
+// uninstalled. The program forgets the key and the server either way, but
+// not the machine's id; offline says the server couldn't be told, so it
+// still lists this PC (the program printed left_offline, not left).
+func LeaveNow(ctx context.Context, exe, dir, install, key string, log io.Writer) (offline bool, err error) {
+	out := &leaveOutput{log: log}
+	child, err := server.Start(exe, leaveArgs, Environment(nil, exe, dir, install, key), dir, out)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer child.Close()
 	select {
 	case err = <-child.Done():
-		return err
+		return out.said(ErrLeftOffline), err
 	case <-ctx.Done():
 		child.Stop(time.Second)
-		return ctx.Err()
+		return false, ctx.Err()
 	}
+}
+
+// leaveOutput passes the program's output to its log, keeping the start of
+// it to read its answer: a line of its own on standard output. Standard
+// error, the same writer, gets a sentence.
+type leaveOutput struct {
+	log  io.Writer
+	kept []byte
+}
+
+func (o *leaveOutput) Write(p []byte) (int, error) {
+	if room := 64<<10 - len(o.kept); room > 0 {
+		o.kept = append(o.kept, p[:min(len(p), room)]...)
+	}
+	if o.log == nil {
+		return len(p), nil
+	}
+	return o.log.Write(p)
+}
+
+func (o *leaveOutput) said(answer string) bool {
+	for line := range strings.Lines(string(o.kept)) {
+		if strings.TrimSpace(line) == answer {
+			return true
+		}
+	}
+	return false
 }
 
 // KeyFileName is the key file the program writes in its working folder as

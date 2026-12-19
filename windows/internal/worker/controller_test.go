@@ -43,6 +43,21 @@ func TestHelperWorker(t *testing.T) {
 	if mode == "exit" {
 		os.Exit(3)
 	}
+	// `worker leave`, run once as WatchMyMedia is uninstalled: it forgets
+	// the key and the server, never the machine's id, says which on
+	// standard output and why on standard error, and exits 0 either way.
+	if os.Args[len(os.Args)-1] == "leave" {
+		_ = os.Remove(filepath.Join(dir, KeyFileName))
+		_ = os.Remove(filepath.Join(dir, FollowedFile))
+		if mode == "offline" {
+			fmt.Fprintln(os.Stderr, "Forgot Robin's server, which couldn't be told: remove this machine on its Transcoding page.")
+			fmt.Println(ErrLeftOffline)
+		} else {
+			fmt.Fprintln(os.Stderr, "Left Robin's server.")
+			fmt.Println("left")
+		}
+		os.Exit(0)
+	}
 	var mu sync.Mutex
 	rev, changed, posts := 1, make(chan struct{}), 0
 	s := Status{State: StateFinding, MeasuredPlays: 6, Name: "Jo's PC"}
@@ -448,6 +463,41 @@ func TestLeavingAServerThatCantBeToldSaysSo(t *testing.T) {
 			}
 			if env := helperEnv(t, cfg.Dir); mode == "deaf" && env["WATCHMYMEDIA_WORKER_KEY"] != "" {
 				t.Errorf("started again with the key: %v", env)
+			}
+		})
+	}
+}
+
+func TestLeavingOnUninstallSaysWhetherTheServerWasTold(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := leaveArgs
+	leaveArgs = []string{"-test.run=^TestHelperWorker$", "worker", "leave"}
+	t.Cleanup(func() { leaveArgs = old })
+	for mode, wantOffline := range map[string]bool{"worker": false, "offline": true} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv("WMM_WORKER_TEST_HELPER", mode)
+			dir := t.TempDir()
+			for name, text := range map[string]string{FollowedFile: `{"id":"srv-1"}`, KeyFileName: "machine-key\n", MachineIDFile: "machine-1\n"} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var log strings.Builder
+			offline, err := LeaveNow(context.Background(), exe, dir, "windows-app", "machine-key", &log)
+			if err != nil || offline != wantOffline {
+				t.Fatalf("offline %v, %v; it said %q", offline, err, log.String())
+			}
+			if env := helperEnv(t, dir); env["WATCHMYMEDIA_WORKER_KEY"] != "machine-key" || env["WATCHMYMEDIA_WORKER_DIR"] != dir {
+				t.Errorf("left with %v", env)
+			}
+			if !strings.Contains(log.String(), "Robin's server") {
+				t.Errorf("the log: %q", log.String())
+			}
+			if MachineID(dir) != "machine-1\n" {
+				t.Error("forgot the machine's id")
 			}
 		})
 	}

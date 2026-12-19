@@ -174,7 +174,8 @@ does, and its Authenticode signature against the publisher in
 setup says so, and the PC looks again each hour. A server's menu has **Make this PC a worker…**; each way asks
 first. Leave has the server forget the PC; when it can't be reached, the PC forgets
 its key anyway and setup says to remove it on the server's page. Uninstalling has
-the server forget the PC, when it can reach it.
+the server forget the PC; when it can't reach it, the worker's log says to remove
+it on the server's page. Neither forgets the machine's id.
 
 When the server turns the PC away, setup says when it may ask again and never asks
 by itself; when five machines are already waiting, it asks again by itself when the

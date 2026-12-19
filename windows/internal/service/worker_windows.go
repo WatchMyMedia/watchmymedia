@@ -166,7 +166,7 @@ func removeWorker(o Options) error {
 		// Best effort: a server that can't be reached keeps the PC on its
 		// list until an admin removes it.
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		_ = worker.LeaveNow(ctx, o.Server, dir, "windows-service", key, io.Discard)
+		_, _ = worker.LeaveNow(ctx, o.Server, dir, "windows-service", key, io.Discard)
 		cancel()
 	}
 	keep := "Logs"
