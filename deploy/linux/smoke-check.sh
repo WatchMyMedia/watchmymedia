@@ -521,7 +521,7 @@ useradd --create-home wmm-admin
 said=$(runuser -u wmm-admin -- sh -c "cat /smoke/install-worker.sh | sh -s -- --server 127.0.0.1:$throwaway_port" 2>&1) \
   && { echo "$said"; fail "install-worker.sh ran as another user"; }
 echo "$said"
-echo "$said" | grep -qx "install-worker: run it as root, with sudo: curl -fsSL https://downloads.watchmy.media/worker | sudo sh -s -- --server http://127.0.0.1:$throwaway_port" \
+echo "$said" | grep -qx "install-worker: run it as root, with sudo: curl --proto '=https' -fsSL https://downloads.watchmy.media/worker | sudo sh -s -- --server http://127.0.0.1:$throwaway_port" \
   && pass "it said, in one line, to run it with sudo" || fail "it did not say to run it with sudo"
 refute "and installed nothing" installed watchmymedia-worker
 

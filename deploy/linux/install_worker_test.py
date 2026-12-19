@@ -197,7 +197,7 @@ class InstallWorkerTest(unittest.TestCase):
         result, made = self.run_script()
         self.assertEqual(0, result.returncode, result.stderr)
         # Only the key is fetched: the entry is written here.
-        self.assertEqual([f'curl -fsSL -o {made[0].split()[3]} {BASE}/apt/watchmymedia-archive-keyring.gpg'],
+        self.assertEqual([f'curl --proto =https -fsSL -o {made[0].split()[5]} {BASE}/apt/watchmymedia-archive-keyring.gpg'],
                          [call for call in made if call.startswith('curl') and 'api/control' not in call])
         for path in ('etc/apt/sources.list.d/watchmymedia.sources', 'usr/share/keyrings/watchmymedia-archive-keyring.gpg'):
             self.assertEqual(0o644, stat.S_IMODE((self.root / path).stat().st_mode), path)
@@ -282,11 +282,11 @@ class InstallWorkerTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         result, made = self.run_script('--server', f'{SERVER_ID},192.168.1.10:27587', STUB_UID='1000')
         self.assertNotEqual(0, result.returncode)
-        self.assertEqual('install-worker: run it as root, with sudo: curl -fsSL https://downloads.watchmy.media/worker '
+        self.assertEqual("install-worker: run it as root, with sudo: curl --proto '=https' -fsSL https://downloads.watchmy.media/worker "
                          f'| sudo sh -s -- --server {SERVER_ID},http://192.168.1.10:27587\n', result.stderr)
         self.assertEqual([], made)
         result, _ = self.run_script(STUB_UID='1000')
-        self.assertIn('with sudo: curl -fsSL https://downloads.watchmy.media/worker | sudo sh\n', result.stderr)
+        self.assertIn("with sudo: curl --proto '=https' -fsSL https://downloads.watchmy.media/worker | sudo sh\n", result.stderr)
         # The server's key stays in the line it gives back.
         result, _ = self.run_script('--server', f'{SERVER_ID},http://192.168.1.10:27587,{SERVER_KEY}', STUB_UID='1000')
         self.assertIn(f'| sudo sh -s -- --server {SERVER_ID},http://192.168.1.10:27587,{SERVER_KEY}\n', result.stderr)
@@ -374,7 +374,7 @@ class InstallWorkerTest(unittest.TestCase):
                 self.assertEqual(0, result.returncode, result.stderr)
                 self.assertNotIn('The worker will ask', result.stdout)
                 self.assertFalse([call for call in made if call.split()[:2] in (['systemctl', 'restart'], ['systemctl', 'stop'])
-                                  or call.startswith(('leave-worker', 'curl -fsSL', 'apt-get'))], made)
+                                  or call.startswith(('leave-worker', 'curl --proto', 'apt-get'))], made)
                 after = settings.stat()
                 self.assertEqual((before.st_ino, before.st_mtime_ns), (after.st_ino, after.st_mtime_ns))
 
@@ -637,6 +637,33 @@ class InstallWorkerTest(unittest.TestCase):
     def test_it_waits_ten_minutes_for_the_code(self):
         self.assertIn('\n  limit=${WMM_INSTALL_WAIT:-600}\n', SCRIPT.read_text())
 
+    def test_a_download_cut_short_runs_nothing(self):
+        # sh runs what curl gives it as it comes: cut anywhere in the last
+        # line, as in "main" without its arguments, nothing runs at all.
+        whole = self.script
+        last = whole.rstrip('\n').rsplit('\n', 1)[1]
+        for cut in range(len(last)):
+            with self.subTest(cut=last[:cut]):
+                self.script = whole[:len(whole) - len(last) - 1] + last[:cut]
+                result, made = self.run_script('--server', f'{SERVER_ID},http://192.168.1.10:27587')
+                self.assertEqual([], made)
+                self.assertNotIn('Waiting for the worker', result.stdout)
+        self.script = whole
+        # And nothing after it runs.
+        self.script = whole + 'touch "$STATE/after"\n'
+        result, _ = self.run_script()
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertFalse((self.state / 'after').exists())
+
+    def test_it_fetches_the_key_over_https_alone(self):
+        result, made = self.run_script(WMM_DOWNLOADS='https://downloads.example')
+        self.assertIn('curl --proto =https -fsSL -o', ' '.join(made))
+        # A test's own site over plain HTTP is that scheme alone.
+        (self.root / 'usr/share/keyrings/watchmymedia-archive-keyring.gpg').unlink()
+        (self.state / 'installed-watchmymedia-worker').unlink()
+        result, made = self.run_script(WMM_DOWNLOADS='http://127.0.0.1:27599')
+        self.assertIn('curl --proto =http -fsSL -o', ' '.join(made))
+
     def test_a_key_that_cannot_be_fetched_stops_it(self):
         result, made = self.run_script(WMM_DOWNLOADS='https://missing.example')
         self.assertNotEqual(0, result.returncode)
@@ -649,7 +676,7 @@ class InstallWorkerTest(unittest.TestCase):
         self.assertTrue(text.startswith('#!/bin/sh\n'))
         self.assertIn('\nset -eu\n', text)
         # Everything runs from the last line, once sh has read the whole script.
-        self.assertTrue(text.endswith('\nmain "$@"\n'))
+        self.assertTrue(text.endswith('\n{ main "$@"; exit; }\n'))
         code = '\n'.join(line for line in text.splitlines() if not line.lstrip().startswith('#'))
         # An awk program is awk, not sh: its functions and == are its own.
         sh_code = re.sub(r"\bawk([^'\n]*)'[^']*'", r"awk\1''", code)

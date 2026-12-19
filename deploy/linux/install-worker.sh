@@ -3,7 +3,11 @@
 # a WatchMyMedia server on the same network, and runs no server of its own.
 # On Debian, Ubuntu or Fedora, amd64 or arm64, as root:
 #
-#   curl -fsSL https://downloads.watchmy.media/worker | sudo sh -s -- --server ID,ADDRESS,KEY
+#   curl --proto '=https' -fsSL https://downloads.watchmy.media/worker | sudo sh -s -- --server ID,ADDRESS,KEY
+#
+# --proto '=https' keeps curl on HTTPS, a redirect too. sh runs the script
+# as curl gives it, and nothing runs before the last line: a download cut
+# short ends in the middle of a function or of that line, which sh refuses.
 #
 # The server's Settings > Transcoding > Add a worker gives that line with
 # its own ID, address and public key, so the worker asks that server and no
@@ -55,7 +59,7 @@ base=${WMM_DOWNLOADS:-https://downloads.watchmy.media}
 # (control.json, root's and the worker's alone).
 worker_dir=/var/lib/watchmymedia-worker
 updates=watchmymedia-worker-update
-join_url=https://downloads.watchmy.media/worker
+join="curl --proto '=https' -fsSL https://downloads.watchmy.media/worker | sudo sh"
 tab=$(printf '\t')
 
 say() { printf '%s\n' "$*"; }
@@ -66,7 +70,7 @@ fail() {
 
 usage() {
   say "Makes this machine a WatchMyMedia transcoding worker for a server on its network."
-  say "usage: curl -fsSL $join_url | sudo sh [-s -- --server ID,ADDRESS,KEY]"
+  say "usage: $join [-s -- --server ID,ADDRESS,KEY]"
   say "  --server ID,ADDRESS,KEY  the server to ask, as its Settings > Transcoding > Add a"
   say "                           worker gives it: its ID, address and public key, its ID"
   say "                           and address, or just its address, such as"
@@ -122,16 +126,19 @@ parse_server() {
 # The command again, as root.
 again() {
   if [ -n "$server" ]; then
-    say "curl -fsSL $join_url | sudo sh -s -- --server $server"
+    say "$join -s -- --server $server"
   else
-    say "curl -fsSL $join_url | sudo sh"
+    say "$join"
   fi
 }
 
 # fetch URL FILE
+# fetch URL FILE: over the downloads site's own scheme alone, HTTPS but
+# where a test names its own site, a redirect too. Its key is checked by its
+# fingerprint whatever brought it.
 fetch() {
   if command -v curl >/dev/null 2>&1; then
-    curl -fsSL -o "$2" "$1"
+    curl --proto "=${base%%://*}" -fsSL -o "$2" "$1"
   elif command -v wget >/dev/null 2>&1; then
     wget -q -O "$2" "$1"
   else
@@ -635,4 +642,4 @@ main() {
   show_state
 }
 
-main "$@"
+{ main "$@"; exit; }

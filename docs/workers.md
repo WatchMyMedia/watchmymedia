@@ -193,7 +193,7 @@ the `watchmymedia-worker` package. Add a worker gives the command, which names y
 by its ID, address and public key:
 
 ```bash
-curl -fsSL https://downloads.watchmy.media/worker | sudo sh -s -- --server ID,ADDRESS,KEY
+curl --proto '=https' -fsSL https://downloads.watchmy.media/worker | sudo sh -s -- --server ID,ADDRESS,KEY
 ```
 
 It adds WatchMyMedia's apt or dnf repository, checking that its key is WatchMyMedia's,
