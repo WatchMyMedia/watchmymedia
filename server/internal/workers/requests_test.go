@@ -23,6 +23,7 @@ import (
 	"watchmymedia/server/internal/events"
 	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/playback"
+	"watchmymedia/server/internal/settings"
 )
 
 // macKey is the Mac mini's own key, and mac what it says it is when it
@@ -92,11 +93,17 @@ func (p *pool) ask(t *testing.T, req askRequest) (int, askReply, askRefusal) {
 // askFrom has a machine at addr ask to join, as p.ask does.
 func (p *pool) askFrom(t *testing.T, req askRequest, addr string) (int, askReply, askRefusal) {
 	t.Helper()
+	return askOn(t, p.srv, req, addr)
+}
+
+// askOn has a machine at addr ask srv to join.
+func askOn(t *testing.T, srv *Server, req askRequest, addr string) (int, askReply, askRefusal) {
+	t.Helper()
 	body, _ := json.Marshal(signAsk(req))
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, askPath, bytes.NewReader(body))
 	r.RemoteAddr = addr + ":40000"
 	rec := httptest.NewRecorder()
-	netguard.Default().Middleware(p.srv).ServeHTTP(rec, r)
+	netguard.Default().Middleware(srv).ServeHTTP(rec, r)
 	var made askReply
 	var why askRefusal
 	if rec.Code == http.StatusOK {
@@ -407,6 +414,63 @@ func TestAskRefusals(t *testing.T) {
 	elsewhere.Name = "f"
 	if status, _, why := p.askFrom(t, elsewhere, "192.168.77.80"); status != http.StatusTooManyRequests || why.Error != refusedTurnedAway {
 		t.Errorf("the machine asking from another address a moment after: %d %+v", status, why)
+	}
+}
+
+// A machine turned away stays held back through a restart, until its day
+// has passed or an admin lifts it. Before, holds lived in memory and a
+// restart lifted every one.
+func TestHoldsOutlastARestart(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	restart := func() *Server {
+		t.Helper()
+		srv, err := NewServer(context.Background(), Options{Keys: p.srv.keys, Queries: p.q, Settings: settings.New(p.q), Version: "test", Log: testLog})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(srv.Close)
+		return srv
+	}
+	_, den := withNewKey(mac)
+	den.Name, den.MachineID = "Den PC", "9e107d9d372bb6826bd81d3542a419d6"
+	_, made, _ := p.askFrom(t, den, "192.168.77.20")
+	if err := p.srv.TurnAway(made.ID); err != nil {
+		t.Fatal(err)
+	}
+	held := p.srv.Holds()
+
+	srv := restart()
+	if got := srv.Holds(); len(got) != 1 || len(held) != 1 || got[0].ID != made.ID || got[0].Name != "Den PC" || got[0].Address != "192.168.77.20" || !got[0].Until.Equal(held[0].Until) {
+		t.Errorf("held after a restart: %+v, before %+v", got, held)
+	}
+	for _, addr := range []string{"192.168.77.20", "192.168.77.21"} {
+		_, again := withNewKey(den)
+		if addr == "192.168.77.20" {
+			again.MachineID = "another"
+		}
+		if status, _, why := askOn(t, srv, again, addr); status != http.StatusTooManyRequests || why.Error != refusedTurnedAway {
+			t.Errorf("asking from %s after a restart: %d %+v", addr, status, why)
+		}
+	}
+	if err := srv.Lift(made.ID); err != nil {
+		t.Fatal(err)
+	}
+	if srv = restart(); len(srv.Holds()) != 0 {
+		t.Errorf("lifted, then held after a restart: %+v", srv.Holds())
+	}
+	if status, _, why := askOn(t, srv, den, "192.168.77.20"); status != http.StatusOK {
+		t.Errorf("asking once lifted and restarted: %d %+v", status, why)
+	}
+
+	// A day passed while the server was stopped: the hold is gone.
+	gone, _ := json.Marshal([]keptHold{{ID: "0123456789abcdef", Name: "Attic", Address: "192.168.77.30", Until: time.Now().Add(-time.Minute),
+		Keys: []string{"address 192.168.77.30"}}})
+	if err := settings.New(p.q).Set(context.Background(), settings.KeyWorkersHolds, string(gone)); err != nil {
+		t.Fatal(err)
+	}
+	if srv = restart(); len(srv.Holds()) != 0 || len(srv.asks.cooling) != 0 {
+		t.Errorf("a hold past its day after a restart: %+v, %d kept", srv.Holds(), len(srv.asks.cooling))
 	}
 }
 

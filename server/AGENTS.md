@@ -782,7 +782,7 @@ is kept with the worker (`approvedBy`, `approvedAt`). The admin's routes
 are `getWorkerRequests`, `approveWorkerRequest` and `grantWorkerRequest`
 (password away from home), `cancelWorkerGrant`, `turnAwayWorkerRequest`
 and `liftWorkerHold`, which undoes turning away: the hub lists each hold
-(`turnedAway`, kept in memory with the ID of the request it was made on)
+(`turnedAway`, kept in memory with the ID of the request it was made on, and in the settings, `workers.holds`, which the server reads once as it starts, so a day's hold outlasts a restart: `TestHoldsOutlastARestart`)
 until it passes, and a machine lifted before it heard is told it may ask
 at once (`TestHolds`). A change to the requests, the holds or the list
 publishes `workers.changed` to admins. A page finds a request by its ID in

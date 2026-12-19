@@ -93,10 +93,12 @@ type Server struct {
 	folders   func(context.Context) ([]string, error)
 	subtitles *playback.Subtitles
 	bus       *events.Bus
-	// asks are the machines asking to join, in memory only; hellos the
-	// joins begun.
-	asks   asks
-	hellos hellos
+	// asks are the machines asking to join, in memory only, and the
+	// holds on those turned away, kept in the settings too (saveHolds,
+	// one save at a time); hellos the joins begun.
+	asks       asks
+	holdsSaved sync.Mutex
+	hellos     hellos
 	// ident is the server's own key pair (identity), name its name as
 	// workers are told it (noteName).
 	ident   atomic.Pointer[ed25519.PrivateKey]
@@ -147,6 +149,9 @@ func NewServer(ctx context.Context, o Options) (*Server, error) {
 			return nil, err
 		}
 		s.id = id
+		if err := s.loadHolds(ctx); err != nil {
+			return nil, err
+		}
 	}
 	// Its key pair, made the first time, as its ID is: the lines that
 	// start a worker give its public half, and nothing reads it again.

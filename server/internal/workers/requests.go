@@ -24,6 +24,7 @@ import (
 	"watchmymedia/server/internal/config"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/events"
+	"watchmymedia/server/internal/settings"
 	"watchmymedia/server/internal/updates"
 	"watchmymedia/server/internal/workers/floor"
 )
@@ -310,6 +311,70 @@ type hold struct {
 	keys []string
 }
 
+// keptHold is a hold as the settings keep it (KeyWorkersHolds).
+type keptHold struct {
+	HoldInfo
+	Keys []string `json:"keys"`
+}
+
+// saveHolds keeps the holds in force in the settings, so they outlast a
+// restart. One save at a time, each of the holds as they are then.
+func (s *Server) saveHolds() {
+	if s.settings == nil {
+		return
+	}
+	s.holdsSaved.Lock()
+	defer s.holdsSaved.Unlock()
+	now := s.now()
+	var kept []keptHold
+	s.asks.mu.Lock()
+	for key, h := range s.asks.cooling {
+		if key == h.keys[0] && h.Until.After(now) {
+			kept = append(kept, keptHold{HoldInfo: h.HoldInfo, Keys: h.keys})
+		}
+	}
+	s.asks.mu.Unlock()
+	value := ""
+	if len(kept) > 0 {
+		b, _ := json.Marshal(kept)
+		value = string(b)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := s.settings.Set(ctx, settings.KeyWorkersHolds, value); err != nil {
+		s.log.Error("workers: the machines turned away can't be kept: a restart will lift their holds", "err", err)
+	}
+}
+
+// loadHolds takes back the holds a restart left in force.
+func (s *Server) loadHolds(ctx context.Context) error {
+	v, err := s.settings.Get(ctx, settings.KeyWorkersHolds, "")
+	if err != nil || v == "" {
+		return err
+	}
+	var kept []keptHold
+	if err := json.Unmarshal([]byte(v), &kept); err != nil {
+		s.log.Warn("workers: the machines turned away before the restart can't be read: their holds are lifted", "err", err)
+		return nil
+	}
+	now := s.now()
+	s.asks.mu.Lock()
+	defer s.asks.mu.Unlock()
+	for _, k := range kept {
+		if !k.Until.After(now) || len(k.Keys) == 0 || len(s.asks.cooling) >= maxCooling-len(k.Keys) {
+			continue
+		}
+		if s.asks.cooling == nil {
+			s.asks.cooling = map[string]*hold{}
+		}
+		h := &hold{HoldInfo: k.HoldInfo, keys: k.Keys}
+		for _, key := range h.keys {
+			s.asks.cooling[key] = h
+		}
+	}
+	return nil
+}
+
 // HoldInfo is a machine turned away, as an admin sees it.
 type HoldInfo struct {
 	// ID is the ID of the request it was turned away on.
@@ -359,6 +424,7 @@ func (s *Server) Lift(id string) error {
 		return ErrNoSuchHold
 	}
 	s.log.Info("worker hold lifted", "worker", found.Name, "from", found.Address)
+	s.saveHolds()
 	s.changed()
 	return nil
 }
@@ -1154,6 +1220,7 @@ func (s *Server) TurnAway(id string) error {
 	p.endSignInsLocked()
 	s.asks.mu.Unlock()
 	s.log.Info("worker turned away", "worker", p.Name, "from", p.Address)
+	s.saveHolds()
 	s.changed()
 	return nil
 }
