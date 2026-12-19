@@ -157,6 +157,54 @@ dearmor() {
     { print }' | base64 -d
 }
 
+# armored_block FILE: the first armored key block of FILE, as it is.
+armored_block() {
+  tr -d '\r' < "$1" | awk '
+    /^-----BEGIN PGP PUBLIC KEY BLOCK-----$/ { inside = 1 }
+    inside { print }
+    inside && /^-----END PGP PUBLIC KEY BLOCK-----$/ { exit }'
+}
+
+# key_starts FILE: where each primary key's packet starts in a binary
+# OpenPGP key file, one offset a line, then the file's length; it fails on
+# a packet it can't read. A key runs from its primary key's packet to the
+# next one's: its user IDs, signatures and subkeys come between.
+key_starts() {
+  od -An -v -tu1 "$1" | LC_ALL=C awk '
+    { for (k = 1; k <= NF; k++) b[n++] = $k + 0 }
+    END {
+      i = 0
+      while (i < n) {
+        h = b[i]
+        if (h < 128) exit 1
+        if (h >= 192) {
+          tag = h - 192; o = b[i + 1]
+          if (o < 192) { len = o; head = 2 }
+          else if (o < 224) { len = (o - 192) * 256 + b[i + 2] + 192; head = 3 }
+          else if (o == 255) { len = ((b[i + 2] * 256 + b[i + 3]) * 256 + b[i + 4]) * 256 + b[i + 5]; head = 6 }
+          else exit 1
+        } else {
+          tag = int((h - 128) / 4); o = h % 4
+          if (o == 0) { len = b[i + 1]; head = 2 }
+          else if (o == 1) { len = b[i + 1] * 256 + b[i + 2]; head = 3 }
+          else if (o == 2) { len = ((b[i + 1] * 256 + b[i + 2]) * 256 + b[i + 3]) * 256 + b[i + 4]; head = 5 }
+          else exit 1
+        }
+        if (i + head + len > n) exit 1
+        if (tag == 6) print i
+        i += head + len
+      }
+      print n
+    }'
+}
+
+# first_key FILE OUT: the first key of a binary key file alone, into OUT.
+first_key() {
+  starts=$(key_starts "$1") || return 1
+  [ "$(say "$starts" | head -n 1)" = 0 ] || return 1
+  head -c "$(say "$starts" | sed -n 2p)" "$1" > "$2"
+}
+
 # fingerprint_of FILE: the fingerprint of the first key in a binary OpenPGP
 # key file, as gpg shows it: SHA-1 over 0x99, the key packet's length in two
 # bytes and the packet, whose header says how long it is.
@@ -238,8 +286,11 @@ installed() {
 add_repository() {
   case $kind in
     deb)
+      # Only the key checked is installed: another key after it in the
+      # file would be trusted with it.
       if [ ! -e "$apt_key" ]; then
-        fetch "$base/apt/watchmymedia-archive-keyring.gpg" "$work/key"
+        fetch "$base/apt/watchmymedia-archive-keyring.gpg" "$work/served"
+        first_key "$work/served" "$work/key" || : > "$work/key"
         check_key "$work/key" "$base/apt/watchmymedia-archive-keyring.gpg"
         install -m 0644 "$work/key" "$apt_key"
       fi
@@ -250,9 +301,15 @@ add_repository() {
       fi
       ;;
     rpm)
+      # Only the block checked is installed, and only where it holds that
+      # key alone: rpm would import every key in the file.
       if [ ! -e "$dnf_key" ]; then
-        fetch "$base/rpm/RPM-GPG-KEY-watchmymedia" "$work/key.asc"
+        fetch "$base/rpm/RPM-GPG-KEY-watchmymedia" "$work/served"
+        armored_block "$work/served" > "$work/key.asc"
         dearmor "$work/key.asc" > "$work/key" 2>/dev/null || true
+        if [ "$(key_starts "$work/key" 2>/dev/null | wc -l)" -ne 2 ]; then
+          : > "$work/key"
+        fi
         check_key "$work/key" "$base/rpm/RPM-GPG-KEY-watchmymedia"
         mkdir -p "${dnf_key%/*}"
         install -m 0644 "$work/key.asc" "$dnf_key"

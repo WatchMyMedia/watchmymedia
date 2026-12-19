@@ -276,6 +276,42 @@ class InstallWorkerTest(unittest.TestCase):
         result, _ = self.run_script(WMM_KEY_FINGERPRINT=build.fingerprints(build.dearmor(other))[0])
         self.assertEqual(0, result.returncode, result.stderr)
 
+    def test_only_the_key_it_checked_is_installed(self):
+        # Another key after the repository's in what the site serves is
+        # never trusted with it: apt gets the first key alone, dnf the first
+        # block alone.
+        other = b'\x98\x05\x04abcd'
+        other_armored = (ARMORED.splitlines()[0] + '\n\n' + base64.b64encode(other).decode() + '\n'
+                         + ARMORED.splitlines()[-1] + '\n')
+        (self.state / 'served.gpg').write_bytes(build.dearmor(ARMORED) + other)
+        result, _ = self.run_script()
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(build.dearmor(ARMORED),
+                         (self.root / 'usr/share/keyrings/watchmymedia-archive-keyring.gpg').read_bytes())
+        (self.state / 'installed-watchmymedia-worker').unlink()
+        (self.state / 'served.asc').write_text(ARMORED + other_armored)
+        result, _ = self.run_script(kind='rpm')
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(ARMORED, (self.root / 'etc/pki/rpm-gpg/RPM-GPG-KEY-watchmymedia').read_text())
+        # One block holding the key and another is refused: rpm would
+        # import both.
+        (self.state / 'installed-watchmymedia-worker').unlink()
+        (self.root / 'etc/pki/rpm-gpg/RPM-GPG-KEY-watchmymedia').unlink()
+        both = build.dearmor(ARMORED) + other
+        (self.state / 'served.asc').write_text(ARMORED.splitlines()[0] + '\n\n' + base64.b64encode(both).decode() + '\n'
+                                               + ARMORED.splitlines()[-1] + '\n')
+        result, made = self.run_script(kind='rpm')
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("is not the key that signs WatchMyMedia's repository", result.stderr)
+        self.assertFalse((self.root / 'etc/pki/rpm-gpg/RPM-GPG-KEY-watchmymedia').exists())
+        self.assertFalse([call for call in made if call.startswith('dnf')], made)
+        # A packet cut short is no key.
+        (self.state / 'served.gpg').write_bytes(build.dearmor(ARMORED)[:-3])
+        (self.root / 'usr/share/keyrings/watchmymedia-archive-keyring.gpg').unlink()
+        result, made = self.run_script()
+        self.assertNotEqual(0, result.returncode)
+        self.assertFalse([call for call in made if call.startswith('apt-get')], made)
+
     def test_it_runs_as_root_and_otherwise_says_how_in_one_line(self):
         # As root without sudo, as on a Debian with a root password.
         result, _ = self.run_script()
