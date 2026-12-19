@@ -349,7 +349,9 @@ install_package() {
   case $kind in
     deb)
       apt-get update </dev/null || say "Some of apt's lists could not be read; going on."
-      env DEBIAN_FRONTEND=noninteractive apt-get install -y \
+      # --no-remove: a package apt would remove to make way fails the
+      # install instead, as the server's would (it is checked for above).
+      env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove \
         -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$package" </dev/null
       ;;
     rpm)

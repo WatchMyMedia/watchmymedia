@@ -217,7 +217,8 @@ class InstallWorkerTest(unittest.TestCase):
         self.assertIn(f'\nSigned-By: /usr/share/keyrings/watchmymedia-archive-keyring.gpg {FINGERPRINT}\n', entry)
         self.assertIn('apt-get update', made)
         # The entry it added stays: it is the package's own.
-        self.assertIn('apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold '
+        # Removing nothing to make way.
+        self.assertIn('apt-get install -y --no-remove -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold '
                       'watchmymedia-worker', made)
         self.assertIn('systemctl enable watchmymedia-worker.service', made)
         self.assertIn('systemctl start watchmymedia-worker.service', made)

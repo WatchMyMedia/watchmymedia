@@ -468,15 +468,19 @@ and over: give each its own `WATCHMYMEDIA_WORKER_NAME`.
 from that address refused, even with the right key, until the five minutes have passed. The
 worker waits and tries again by itself.
 
-**Needs update.** The worker's page names both versions. `watchmymedia version` prints a
-worker's (`docker exec watchmymedia-worker watchmymedia version` in Docker).
+**Needs update.** The worker's page names both versions. On the worker's machine,
+`/usr/lib/watchmymedia/watchmymedia version` prints its version with the Linux packages
+(`watchmymedia version` with the server's), and
+`docker exec watchmymedia-worker watchmymedia version` in Docker.
 
 **No GPU.** The worker's page says what failed, such as `/dev/dri/renderD128: permission
 denied`. Fix it and press Test again, or let it convert on its processor. To see every test,
 run `watchmymedia probe-transcoder` on the machine as the worker runs:
 `docker run --rm --device /dev/dri ghcr.io/watchmymedia/watchmymedia:X.Y.Z probe-transcoder`
-with Docker (or `--gpus all`), `sudo -u watchmymedia watchmymedia probe-transcoder` with the
-Linux package. In a container the GPU has to be given to it:
+with Docker (or `--gpus all`),
+`sudo -u watchmymedia-worker /usr/lib/watchmymedia/watchmymedia probe-transcoder` with the
+worker's Linux package, and `sudo -u watchmymedia watchmymedia probe-transcoder` with the
+server's. In a container the GPU has to be given to it:
 
 - Intel and AMD in Docker: `--device /dev/dri`. The image puts the worker in the group that
   owns the device, whatever the host calls it.
