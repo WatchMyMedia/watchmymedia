@@ -139,8 +139,17 @@ export function ApproveWorkerPage() {
   const [approved, setApproved] = useState<{ request: JoinRequest; worker: Worker } | null>(null)
   const [granted, setGranted] = useState<Granted | null>(null)
   const told = useRef(false)
-  // A frame a hand-back left in Firefox goes with the page.
-  useEffect(() => dropHandBacks, [])
+  // Whether the page is drawn, and whether an ending has begun: a grant that arrives after either is taken back, never handed to the app.
+  const live = useRef({ drawn: false, ending: false })
+  useEffect(() => {
+    const page = live.current
+    page.drawn = true
+    return () => {
+      page.drawn = false
+      // A frame a hand-back left in Firefox goes with the page.
+      dropHandBacks()
+    }
+  }, [])
 
   /** An ending's last steps: the sign-in made here ends, then the app is handed back to, then the page goes. */
   const end = async (e: Ended, to?: keyof typeof APP_RETURN, href?: string) => {
@@ -174,6 +183,7 @@ export function ApproveWorkerPage() {
    * the page goes (Exit, the breadcrumb, Open Transcoding).
    */
   const finish = async (r: JoinRequest | undefined, way: { back?: boolean; href?: string }) => {
+    live.current.ending = true
     const e: Ended = granted ? await takeBack(granted) : { tone: 'partial', words: notApprovedWords(r) }
     const goes = !!way.href && !e.watch
     if (!goes) {
@@ -215,6 +225,10 @@ export function ApproveWorkerPage() {
     screen = (
       <Asking id={id} fromApp={fromApp} granted={granted} onApproved={onApproved}
         onGranted={(r, g) => {
+          if (!live.current.drawn || live.current.ending) {
+            void cancelWorkerGrant(r.id).catch(() => {})
+            return
+          }
           setGranted({ request: r, until: Date.parse(g.expiresAt) })
           handBack(grantReturn(r.id, g.grant))
         }}
@@ -314,7 +328,7 @@ function TypedQuestion({ request: r, fromApp, workers, serverName, admin, notNow
     <Frame
       title={<Stated text={title ?? words.title} stated={[r.name]} />}
       lede={lede ?? words.lede}
-      back={notNow}
+      back={{ ...notNow, disabled: notNow.disabled || answer.busy }}
       next={{ label: 'Approve', guarded: true, busy: answer.approve.isPending, busyLabel: 'Approving…', disabled: answer.busy, onClick: () => answer.approveWith(typed) }}
     >
       <div className="max-w-2xl space-y-3">
@@ -373,7 +387,7 @@ function AppQuestion(props: QuestionProps & { granted: Granted | null; approving
     <Frame
       title={<Stated text={words.title} stated={[r.name]} />}
       lede={words.lede}
-      back={notNow}
+      back={{ ...notNow, disabled: notNow.disabled || answer.busy }}
       next={{ label: 'Approve', guarded: true, busy: answer.grant.isPending, busyLabel: 'Approving…', disabled: answer.busy, onClick: () => answer.grant.mutate() }}
     >
       <div className="max-w-2xl space-y-3">

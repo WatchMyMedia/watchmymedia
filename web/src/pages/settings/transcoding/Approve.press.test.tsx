@@ -402,6 +402,63 @@ describe('leaving once the app holds a grant', () => {
   })
 })
 
+describe('a grant that comes after the page has moved on', () => {
+  /** A grant the server holds back until `release`. */
+  function lateGrant(server: ReturnType<typeof asking>['server']) {
+    let release = () => {}
+    server.on('POST', GRANT, () => new Promise((r) => { release = () => r({ status: 200, body: { grant: 'g/late', expiresAt: new Date(Date.now() + 120_000).toISOString() } }) }))
+    return async () => { await act(async () => release()); await settle() }
+  }
+  const handedGrant = () => assign.mock.calls.some(([url]) => String(url).includes('grant='))
+
+  it('Not now and Approve wait while the grant is asked for', async () => {
+    const { server } = asking()
+    const release = lateGrant(server)
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    await press(d.button('Approve'))
+    expect(d.button('Not now').hasAttribute('disabled')).toBe(true)
+    await release()
+    expect(handedGrant()).toBe(true)
+  })
+
+  it('Not now waits while a typed code is being approved', async () => {
+    const { server } = asking()
+    let release = () => {}
+    server.on('POST', APPROVE, () => new Promise((r) => { release = () => r({ status: 200, body: JOINED }) }))
+    const d = await draw(<ApproveWorkerPage />, { path: at(`request=${ID}`) })
+    await type(d.input(/^Code Robin’s Mac mini shows/), '4F7K')
+    await press(d.button('Approve'))
+    expect(d.button('Not now').hasAttribute('disabled')).toBe(true)
+    await act(async () => release())
+  })
+
+  it('Exit before the reply: the grant is taken back when it comes, never handed to the app', async () => {
+    const { server } = asking()
+    const release = lateGrant(server)
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    await press(d.button('Approve'))
+    await press(d.button(/^Exit/))
+    expect(d.path()).toBe('/settings/transcoding')
+    // Transcoding takes the page's place.
+    act(() => d.root.unmount())
+    await release()
+    expect(handedGrant()).toBe(false)
+    expect(server.to('DELETE', GRANT)).toHaveLength(1)
+  })
+
+  it('in Firefox, leaves no frame behind for a grant that came after the page went', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X 15.0; rv:140.0) Gecko/20100101 Firefox/140.0')
+    const { server } = asking()
+    const release = lateGrant(server)
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    await press(d.button('Approve'))
+    act(() => d.root.unmount())
+    await release()
+    expect(document.querySelectorAll('iframe')).toHaveLength(0)
+    expect(server.to('DELETE', GRANT)).toHaveLength(1)
+  })
+})
+
 describe('the sign-in made for the approval', () => {
   /** The layout's choice between the sign-in card and the page, with the real sign-in and sign-out. */
   function Gate() {
@@ -478,6 +535,24 @@ describe('the sign-in made for the approval', () => {
     await settle()
     expect(server.to('POST', '/api/auth/logout')).toHaveLength(1)
     expect(d.path()).toBe('/settings/transcoding')
+  })
+
+  it('a grant that comes while Exit is signing out is taken back, not handed to the app', async () => {
+    const { server } = signedOut()
+    let grant = () => {}
+    server.on('POST', GRANT, () => new Promise((r) => { grant = () => r({ status: 200, body: { grant: 'g/late', expiresAt: new Date(Date.now() + 120_000).toISOString() } }) }))
+    let out = () => {}
+    const d = await signIn()
+    server.on('POST', '/api/auth/logout', () => new Promise((r) => { out = () => r({ status: 204 }) }))
+    await press(d.button('Approve'))
+    await press(d.button(/^Exit/))
+    // The reply comes while the page is still signing out.
+    await act(async () => grant())
+    await settle()
+    await act(async () => out())
+    await settle()
+    expect(assign.mock.calls.some(([url]) => String(url).includes('grant='))).toBe(false)
+    expect(server.to('DELETE', GRANT)).toHaveLength(1)
   })
 
   it('is kept for the tab: after a reload, Exit still signs out', async () => {
