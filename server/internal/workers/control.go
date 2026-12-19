@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/net/netutil"
 )
 
 // The worker's control address: a loopback HTTP address the Mac and
@@ -310,6 +312,30 @@ const controlBody = 4 << 10
 // ServeControl answers the control address for c on a free loopback port
 // until ctx ends or stop is called, and writes where it is to ControlFile
 // in dir, which stop deletes.
+// The control address takes controlConns connections at once (the app's
+// held status and its calls, an updater's), and more wait to be taken. A
+// request is read within controlReadFor, which net/http also holds its
+// handler to, so it outlasts the longest: a status held for pollWait, a
+// leave told to the server within 15 s; redeeming and settings, which
+// ask the server, end with it. A connection idle for controlIdleFor is
+// closed.
+const (
+	controlConns   = 32
+	controlReadFor = time.Minute
+	controlIdleFor = 30 * time.Second
+)
+
+// controlServer is the control address's server for handler.
+func controlServer(ctx context.Context, handler http.Handler) *http.Server {
+	return &http.Server{ReadHeaderTimeout: 5 * time.Second, ReadTimeout: controlReadFor, IdleTimeout: controlIdleFor,
+		Handler: handler, BaseContext: func(net.Listener) context.Context { return ctx }}
+}
+
+// serveControl serves srv on ln, controlConns connections at once.
+func serveControl(srv *http.Server, ln net.Listener) error {
+	return srv.Serve(netutil.LimitListener(ln, controlConns))
+}
+
 func ServeControl(ctx context.Context, c *Client, dir string, log *slog.Logger) (stop func(), err error) {
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", "127.0.0.1:0")
@@ -337,8 +363,7 @@ func ServeControl(ctx context.Context, c *Client, dir string, log *slog.Logger) 
 		}
 		return nil, fmt.Errorf("worker's control address: %w", err)
 	}
-	srv := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: controlHandler(c, token, user),
-		BaseContext: func(net.Listener) context.Context { return ctx }}
+	srv := controlServer(ctx, controlHandler(c, token, user))
 	var once sync.Once
 	stop = func() {
 		once.Do(func() {
@@ -353,7 +378,7 @@ func ServeControl(ctx context.Context, c *Client, dir string, log *slog.Logger) 
 		stop()
 	}()
 	go func() {
-		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := serveControl(srv, ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Warn("worker's control address stopped", "err", err)
 		}
 	}()
