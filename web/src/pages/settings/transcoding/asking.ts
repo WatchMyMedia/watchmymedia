@@ -76,12 +76,22 @@ export function tookFocus(id: string): boolean {
   return wentWithFocus.delete(id)
 }
 
+/** What follows `el` on the page: its next element, or its parent's, and so on. */
+function following(el: Element): Element | null {
+  for (let at: Element | null = el; at; at = at.parentElement) {
+    if (at.nextElementSibling) return at.nextElementSibling
+  }
+  return null
+}
+
 /**
  * Keeps what is under `ref` still when it grows or shrinks: while the
- * pointer or focus is below it, the window scrolls by as much, before the
- * change is painted. Browsers anchor scrolling only once scrolled, and
- * Safari not at all, so a section arriving at the top of a page would
- * otherwise move the choices under the pointer.
+ * pointer or focus is below it, the window scrolls by as far as what
+ * follows it moved since the last look, before the change is painted.
+ * Browsers anchor scrolling only once scrolled, and Safari not at all, so
+ * a section arriving at the top of a page would otherwise move the choices
+ * under the pointer; where the browser anchored it, nothing moved, and
+ * nothing more scrolls.
  */
 export function useKeepBelowStill(ref: RefObject<HTMLElement | null>) {
   useLayoutEffect(() => {
@@ -90,16 +100,21 @@ export function useKeepBelowStill(ref: RefObject<HTMLElement | null>) {
     let pointerY: number | null = null
     const moved = (e: PointerEvent) => { pointerY = e.clientY }
     document.addEventListener('pointermove', moved, { passive: true })
-    let height = el.getBoundingClientRect().height
+    const topBelow = () => following(el)?.getBoundingClientRect().top ?? null
+    let last = topBelow()
     const watch = new ResizeObserver(() => {
-      const box = el.getBoundingClientRect()
+      const now = topBelow()
+      if (now === null || last === null) {
+        last = now
+        return
+      }
       const focus = document.activeElement
       const by = stillBy({
-        before: height, after: box.height, top: box.top, pointerY,
+        moved: now - last, edge: last, pointerY,
         focusBelow: !!focus && focus !== document.body && !el.contains(focus) && !!(el.compareDocumentPosition(focus) & Node.DOCUMENT_POSITION_FOLLOWING),
       })
-      height = box.height
       if (by) window.scrollBy(0, by)
+      last = now - by
     })
     watch.observe(el)
     return () => {

@@ -276,3 +276,81 @@ describe('focus as a machine’s row goes', () => {
     expect(focus).toHaveBeenLastCalledWith({ preventScroll: true })
   })
 })
+
+describe('what is below the machines asking stays still', () => {
+  // happy-dom lays nothing out: the test stands in for the layout. Where
+  // the Placement choices under the section are, in the window, is set
+  // as each change would leave it, and the section's size change is told
+  // as the browser's ResizeObserver tells it, after layout and before paint.
+  let belowTop = 400
+  const watchers: (() => void)[] = []
+  function laidOut() {
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private fn: () => void) {}
+      observe() { watchers.push(this.fn) }
+      disconnect() { watchers.splice(watchers.indexOf(this.fn), 1) }
+    })
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return { top: this.textContent === 'Placement' ? belowTop : 0, height: 0 } as DOMRect
+    })
+    // Scrolling the window moves what is below up the window by as much.
+    return vi.spyOn(window, 'scrollBy').mockImplementation(((_x: number, y: number) => { belowTop -= y }) as typeof window.scrollBy)
+  }
+  function Page() {
+    const q = useQuery(workersHubQuery)
+    return q.data ? <div><AskingSection requests={q.data.requests ?? []} workers={q.data.workers} turnedAway={q.data.turnedAway} /><button>Placement</button></div> : null
+  }
+  /** A machine asks: the section grows, and what is below it is at `top` once laid out. */
+  async function asks(s: ReturnType<typeof server>, d: Drawn, top: number) {
+    s.state.requests = [...s.state.requests, request({ id: `r${s.state.requests.length + 1}` })]
+    await changed(d)
+    belowTop = top
+    act(() => watchers.forEach((w) => w()))
+  }
+  const pointerAt = (y: number) => act(() => { document.dispatchEvent(new PointerEvent('pointermove', { clientY: y })) })
+  afterEach(() => {
+    belowTop = 400
+    watchers.length = 0
+    vi.unstubAllGlobals()
+  })
+
+  it('at the top of the page, scrolls by as far as what is below moved, margin and all, with the pointer there', async () => {
+    const scrolled = laidOut()
+    const s = server([])
+    const d = await draw(<Page />)
+    pointerAt(500)
+    // The section arrives: 180 high, and the 24 between it and what follows.
+    await asks(s, d, 604)
+    expect(scrolled).toHaveBeenCalledExactlyOnceWith(0, 204)
+    expect(belowTop).toBe(400)
+    // Told again with nothing changed since: it stays where it is.
+    act(() => watchers.forEach((w) => w()))
+    expect(scrolled).toHaveBeenCalledOnce()
+  })
+
+  it('once scrolled, where the browser kept what is below still already, scrolls no more', async () => {
+    const scrolled = laidOut()
+    const s = server([request()])
+    const d = await draw(<Page />)
+    pointerAt(500)
+    // A second row: the browser's scroll anchoring moved the page by as much.
+    await asks(s, d, 400)
+    expect(scrolled).not.toHaveBeenCalled()
+  })
+
+  it('with focus below, too; with the pointer on the section, not at all', async () => {
+    const scrolled = laidOut()
+    const s = server([])
+    const d = await draw(<Page />)
+    pointerAt(100)
+    await asks(s, d, 604)
+    expect(scrolled).not.toHaveBeenCalled()
+    act(() => d.button('Placement').focus())
+    await asks(s, d, 700)
+    expect(scrolled).toHaveBeenCalledExactlyOnceWith(0, 96)
+    // Told again with nothing changed since: the scroll it made isn't taken for a move.
+    act(() => watchers.forEach((w) => w()))
+    expect(scrolled).toHaveBeenCalledOnce()
+    expect(belowTop).toBe(604)
+  })
+})
