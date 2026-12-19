@@ -103,6 +103,12 @@ struct WorkerStatus: Decodable, Equatable, Sendable {
         enum Failure: String, Decodable, Equatable, Sendable, CaseIterable {
             /// The update feed doesn't list the version for Mac yet.
             case notOut = "not_out"
+            /// The version is older than the releases the update feed keeps
+            /// for Mac (the newest ten of its channel), so it can't be got.
+            case notKept = "not_kept"
+            /// Installed too often lately (three in an hour, six in a day):
+            /// it waits until retryAt before the next.
+            case tooOften = "too_often"
             case download
             /// The download isn't the release the feed signed, or the app in
             /// it isn't signed by WatchMyMedia.

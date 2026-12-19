@@ -108,6 +108,13 @@ final class WorkerTests: XCTestCase {
         XCTAssertNil(WorkerSettingsChange(autoUpdate: true).differing(from: status))
         XCTAssertEqual(WorkerSettingsChange(autoUpdate: false).differing(from: status), WorkerSettingsChange(autoUpdate: false))
         XCTAssertEqual(WorkerSettingsChange(keeping: status).autoUpdate, true)
+        // The installer's two waits, by the codes agreed with it.
+        for (code, failure) in [("not_kept", WorkerStatus.Update.Failure.notKept), ("too_often", .tooOften)] {
+            let json = #"{"rev":1,"state":"needs_update","plays":0,"maxPlays":0,"measuredPlays":0,"paused":false,"name":"Mac","update":{"version":"3.3.1","state":"failed","error":"\#(code)","retryAt":"2026-12-19T05:00:00Z"}}"#
+            let waiting = try JSONDecoder.watchMyMedia.decode(WorkerStatus.self, from: Data(json.utf8))
+            XCTAssertEqual(waiting.update?.error, failure, code)
+            XCTAssertNotNil(waiting.update?.retryAt, code)
+        }
     }
 
     /// A release build says its version as its tag does, v3.3.1: the app

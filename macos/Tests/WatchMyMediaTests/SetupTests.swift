@@ -383,7 +383,17 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(words(.plays).text, "The plays converting here didn't move to another machine within 30 minutes, so this Mac kept converting them. It tries again by itself at \(clock).")
         XCTAssertEqual(words(.system).text, "macOS didn't let this Mac install 3.3.1. It tries again by itself at \(clock), or install 3.3.1 on this Mac yourself, and it joins.")
         XCTAssertEqual(words(.failed, retry: nil).text, "This Mac couldn't install 3.3.1. It tries again by itself, or install 3.3.1 on this Mac yourself, and it joins.")
-        for why in [UpdateHold.notOut, .download, .untrusted, .plays, .system, .failed] {
+        // Waits, not problems: a version older than the feed keeps, as
+        // against one not out yet, and too many installs lately, which says
+        // when it tries again.
+        XCTAssertEqual(UpdateHold(.notKept), .notKept)
+        XCTAssertEqual(UpdateHold(.tooOften), .tooOften)
+        XCTAssertNotEqual(words(.notKept).text, words(.notOut).text)
+        XCTAssertTrue(words(.tooOften).text.contains("by itself at \(clock)"), words(.tooOften).text)
+        for why in [UpdateHold.notOut, .notKept, .tooOften, .plays] {
+            XCTAssertFalse(words(why).warning, "a wait: \(why)")
+        }
+        for why in [UpdateHold.notOut, .notKept, .tooOften, .download, .untrusted, .plays, .system, .failed] {
             XCTAssertEqual(words(why).title, "Robin's server is on 3.3.1")
             XCTAssertEqual(words(why).fixes, [], "it tries again by itself: \(why)")
         }
@@ -651,6 +661,8 @@ final class WorkerSummaryTests: XCTestCase {
         XCTAssertEqual(summary(.needsUpdate, update: "3.3.0"), summary(.needsUpdate, update: "3.3.0", step: .downloading))
         let held: [(WorkerStatus.Update.Failure?, Bool?, String)] = [
             (.notOut, nil, "3.3.1 isn't out for Mac yet · looking again"),
+            (.notKept, nil, "3.3.1 is no longer kept for Mac"),
+            (.tooOften, nil, "Installed several versions lately · waiting"),
             (.download, nil, "Couldn't download 3.3.1 · trying again"),
             (.signature, nil, "The download didn't check out · trying again"),
             (.notSigned, nil, "The download didn't check out · trying again"),
@@ -666,7 +678,9 @@ final class WorkerSummaryTests: XCTestCase {
             XCTAssertEqual(line.title, "Robin's server is on 3.3.1")
             XCTAssertEqual(line.detail, detail, "\(String(describing: failure)) \(String(describing: auto))")
         }
-        XCTAssertEqual(summary(.needsUpdate, update: "3.3.1", step: .failed, failure: .notOut).mark, .busy)
+        for wait in [WorkerStatus.Update.Failure.notOut, .notKept, .tooOften, .plays] {
+            XCTAssertEqual(summary(.needsUpdate, update: "3.3.1", step: .failed, failure: wait).mark, .busy, wait.rawValue)
+        }
         XCTAssertEqual(summary(.needsUpdate, update: "3.3.1", step: .failed, failure: .download).mark, .problem)
     }
 

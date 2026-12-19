@@ -97,6 +97,10 @@ enum UpdateHold: Equatable {
     case turnedOff
     /// The update feed doesn't list it for Mac yet.
     case notOut
+    /// Older than the releases the update feed keeps for Mac.
+    case notKept
+    /// Installed too often lately: it waits a while before the next.
+    case tooOften
     case download
     /// The download wasn't the signed release.
     case untrusted
@@ -112,6 +116,8 @@ enum UpdateHold: Equatable {
     init(_ failure: WorkerStatus.Update.Failure?) {
         switch failure {
         case .notOut: self = .notOut
+        case .notKept: self = .notKept
+        case .tooOften: self = .tooOften
         case .download: self = .download
         case .signature, .notSigned: self = .untrusted
         case .notWritable: self = .notWritable
@@ -160,6 +166,9 @@ extension SetupFault {
             switch why {
             case .turnedOff: return (.problem, "Update automatically is off")
             case .notOut: return (.busy, "\(version) isn't out for Mac yet · looking again")
+            // Waits too, as notOut: nothing here went wrong.
+            case .notKept: return (.busy, "\(version) is no longer kept for Mac")
+            case .tooOften: return (.busy, "Installed several versions lately · waiting")
             case .download: return (.problem, "Couldn't download \(version) · trying again")
             case .untrusted: return (.problem, "The download didn't check out · trying again")
             case .notWritable: return (.problem, "Install \(version) by hand")
