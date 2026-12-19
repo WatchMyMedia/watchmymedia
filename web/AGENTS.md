@@ -365,10 +365,15 @@ the user asks in this conversation; see Authority in the root file.
   a worker's Start it step moves on by itself. Only the check step for a
   key in a file (Kubernetes, Docker Compose) asks on a timer (`workersHubLookingQuery`, while it is on screen), and a
   worker's page and Add a worker's Ready only while its test runs or its
-  last plays finish (`workerPagePoll`). A new key is shown once: Add a
+  last plays finish (`workerPagePoll`); when the events have been out of
+  reach for a few seconds (`useEventsDown`), Start it and Ready look every
+  few seconds too, say so, and offer Look again. A new key is shown once: Add a
   worker holds it in component state, so Back shows it again and leaving
-  the flow drops it. Making and revoking a key, and approving a machine,
-  are `guarded` and go through `withConfirm`. The Linux, Docker and update
+  the flow drops it; where it runs and what it saw are kept for the tab
+  (`keptJoin`), so a reload stays on its step. A machine answered, turned
+  away or gone keeps a line where its row was, and a typed code is kept by
+  request id (`asking.ts`). Making and revoking a key, approving a machine
+  and removing a worker are `guarded` and go through `withConfirm`. The Linux, Docker and update
   lines are the server's (`commands`, with each GPU's and `update`), shown
   as given: the page builds none.
 - **Libraries and their folders**: a library reads several folders, and every
