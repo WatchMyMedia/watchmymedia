@@ -38,7 +38,9 @@ function server(requests: JoinRequest[], turnedAway: TurnedAway[] = []) {
     state.turnedAway = [...state.turnedAway, { id: r.id, name: r.name, machine: r.system, address: r.address, until: HOLD_UNTIL }]
     return { status: 204 }
   })
+  // As the real server: a hold that is no longer there (lifted, or its time is up) is a 404.
   s.on('DELETE', '/api/settings/workers/holds/{id}', ({ params }) => {
+    if (!state.turnedAway.some((h) => h.id === params.id)) return { status: 404, body: { title: 'Not Found', status: 404, detail: 'no machine is held back by that' } }
     state.turnedAway = state.turnedAway.filter((h) => h.id !== params.id)
     return { status: 204 }
   })
@@ -84,6 +86,30 @@ describe('turning a machine away on Transcoding', () => {
     expect(s.to('DELETE', '/api/settings/workers/holds/r1')).toHaveLength(1)
     expect(d.words()).toContain('nas-box can ask again')
     expect(d.words()).toContain('Machines at 192.0.2.31 can ask to help again. If it doesn’t ask by itself, start it again.')
+  })
+
+  it('a hold lifted by another admin turns the line to can ask again, with no Undo', async () => {
+    const s = server([request()])
+    const d = await draw(<Asking />)
+    await press(d.button('Turn away'))
+    expect(d.button('Undo')).toBeTruthy()
+    s.state.turnedAway = []
+    await changed(d)
+    expect(d.words()).toContain('nas-box can ask again')
+    expect(d.words()).not.toContain('nas-box was turned away')
+    expect(d.maybeButton('Undo')).toBeUndefined()
+  })
+
+  it('Undo on a hold already lifted, before this page heard, is done: no error', async () => {
+    const s = server([request()])
+    const d = await draw(<Asking />)
+    await press(d.button('Turn away'))
+    // Lifted elsewhere; no event has reached this page yet.
+    s.state.turnedAway = []
+    await press(d.button('Undo'))
+    expect(s.to('DELETE', '/api/settings/workers/holds/r1')).toHaveLength(1)
+    expect(d.words()).toContain('nas-box can ask again')
+    expect(document.querySelector('[role=alert]')).toBeNull()
   })
 
   it('lists the machines still turned away, with Let it ask again', async () => {

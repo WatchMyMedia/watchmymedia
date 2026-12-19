@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import type { JoinRequest, TurnedAway, Worker } from '../../../api/workers'
-import { askingSlots, type AskingAnswer } from '../../../lib/workers'
+import { askingSlots, holdFor, type AskingAnswer } from '../../../lib/workers'
 import { stillBy } from '../../../lib/stillBy'
 
 /**
@@ -9,17 +9,21 @@ import { stillBy } from '../../../lib/stillBy'
  * one that arrives comes in at the end. `arrived` names what came after
  * the page opened, for a live region.
  */
-export function useAskingSlots(current: readonly JoinRequest[], hub?: { workers?: readonly Worker[]; turnedAway?: readonly TurnedAway[] }) {
+export function useAskingSlots(current: readonly JoinRequest[], hub?: { workers?: readonly Worker[]; turnedAway?: readonly TurnedAway[] }, now?: number) {
   const [seen, setSeen] = useState<JoinRequest[]>(() => [...current].sort((a, b) => Date.parse(a.askedAt) - Date.parse(b.askedAt)))
   const [answered, setAnswered] = useState<Record<string, AskingAnswer>>({})
   const [arrived, setArrived] = useState('')
+  // The requests whose hold the hub has listed this visit: once it no longer does, it was lifted.
+  const [held, setHeld] = useState<string[]>([])
   const fresh = current.filter((r) => !seen.some((s) => s.id === r.id)).sort((a, b) => Date.parse(a.askedAt) - Date.parse(b.askedAt))
   if (fresh.length) {
     setSeen([...seen, ...fresh])
     setArrived(fresh.length === 1 ? `${fresh[0].name} is asking to help` : `${fresh.length} more machines are asking to help`)
   }
+  const nowHeld = seen.filter((r) => !held.includes(r.id) && holdFor(r, hub?.turnedAway)).map((r) => r.id)
+  if (nowHeld.length) setHeld([...held, ...nowHeld])
   return {
-    slots: askingSlots(seen, current, answered, hub),
+    slots: askingSlots(seen, current, answered, hub, held, now),
     answer: (id: string, a: AskingAnswer) => setAnswered((x) => ({ ...x, [id]: a })),
     arrived,
   }

@@ -311,7 +311,7 @@ export function AskingMachine({ request: r, asked, actions, aside, children }: {
  */
 export function AskingSection({ requests, workers, turnedAway }: { requests: readonly JoinRequest[]; workers: readonly Worker[]; turnedAway?: readonly TurnedAway[] }) {
   const now = useNow(30_000)
-  const { slots, answer, arrived } = useAskingSlots(requests, { workers, turnedAway })
+  const { slots, answer, arrived } = useAskingSlots(requests, { workers, turnedAway }, now)
   const [freed, setFreed] = useState<TurnedAway[]>([])
   const holds = holdsListed(turnedAway, slots, now).filter((h) => !freed.some((f) => f.id === h.id))
   const ref = useRef<HTMLDivElement>(null)

@@ -134,5 +134,8 @@ export async function turnAwayJoinRequest(id: string) {
 
 /** Ends a turned-away machine's hold, so it and its address may ask again. */
 export async function letAskAgain(id: string) {
-  await unwrap(await api.DELETE('/api/settings/workers/holds/{id}', { params: { path: { id } } }))
+  const res = await api.DELETE('/api/settings/workers/holds/{id}', { params: { path: { id } } })
+  // Not there: another admin lifted it, or its time is up. Either way it can ask again, as asked.
+  if (res.response.status === 404) return
+  unwrap(res)
 }

@@ -847,17 +847,21 @@ export function holdFor(r: Pick<JoinRequest, 'id'>, holds: readonly TurnedAway[]
  * Every machine seen asking this visit, each in its place: answered here,
  * answered elsewhere (a worker of its name approved since it asked, or a
  * hold under its name and address), or gone without a trace (it ran out).
+ * A hold listed this visit (`held`, by request id) that is gone since, or
+ * whose time is up, was lifted: the machine can ask again.
  */
 export function askingSlots(
   seen: readonly JoinRequest[], current: readonly JoinRequest[], answered: Readonly<Record<string, AskingAnswer>>,
-  hub?: { workers?: readonly Worker[]; turnedAway?: readonly TurnedAway[] },
+  hub?: { workers?: readonly Worker[]; turnedAway?: readonly TurnedAway[] }, held: readonly string[] = [], now = Date.now(),
 ): AskingSlot[] {
   return seen.map((request): AskingSlot => {
     if (current.some((q) => q.id === request.id)) return { request, state: 'asking' }
     const a = answered[request.id]
     if (a?.kind === 'approved') return { request, state: 'approved', worker: a.worker, here: true }
     if (a?.kind === 'let-ask') return { request, state: 'let-ask' }
-    const hold = holdFor(request, hub?.turnedAway)
+    const listed = holdFor(request, hub?.turnedAway)
+    const hold = listed && !(Date.parse(listed.until) <= now) ? listed : undefined
+    if (!hold && (listed || held.includes(request.id))) return { request, state: 'let-ask' }
     if (a?.kind === 'turned-away' || hold) return { request, state: 'turned-away', hold, here: a?.kind === 'turned-away' }
     const asked = Date.parse(request.askedAt)
     const w = hub?.workers?.find((x) => x.ownKey && x.name === request.name && Date.parse(x.approvedAt ?? x.firstSeen) >= asked)

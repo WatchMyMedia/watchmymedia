@@ -600,14 +600,27 @@ describe('machines that asked, each kept in its place', () => {
     const slots = askingSlots(seen, [seen[1]], { r1: { kind: 'turned-away' } }, {
       turnedAway: [hold],
       workers: [worker('garage-box', { ownKey: true, approvedBy: 'Sam', approvedAt: '2026-12-18T20:01:00Z' }), worker('den-box', { ownKey: true, firstSeen: '2026-12-01T00:00:00Z' })],
-    })
+    }, [], at.getTime())
     expect(slots.map((x) => x.state)).toEqual(['turned-away', 'asking', 'approved', 'gone'])
     expect(slots[0]).toMatchObject({ hold, here: true })
     expect(slots[2]).toMatchObject({ worker: 'garage-box', by: 'Sam', here: false })
     // A worker of that name from before it asked isn't it.
     expect(slots[3].state).toBe('gone')
-    expect(askingSlots([request()], [], { r1: { kind: 'let-ask' } }, { turnedAway: [hold] })[0].state).toBe('let-ask')
+    expect(askingSlots([request()], [], { r1: { kind: 'let-ask' } }, { turnedAway: [hold] }, [], at.getTime())[0].state).toBe('let-ask')
     expect(askingSlots([request()], [], { r1: { kind: 'approved', worker: 'nas-box 2' } })[0]).toMatchObject({ state: 'approved', worker: 'nas-box 2', here: true })
+  })
+
+  it('a hold listed this visit that is gone since, or whose time is up, was lifted: the machine can ask again', () => {
+    const here = { r1: { kind: 'turned-away' } } as const
+    // Turned away here, before the hub lists its hold: still turned away.
+    expect(askingSlots([request()], [], here, { turnedAway: [] }, [], at.getTime())[0]).toMatchObject({ state: 'turned-away', here: true })
+    // Listed, then lifted by another admin.
+    expect(askingSlots([request()], [], here, { turnedAway: [] }, ['r1'], at.getTime())[0].state).toBe('let-ask')
+    // Still listed, but its time is up.
+    expect(askingSlots([request()], [], here, { turnedAway: [hold] }, ['r1'], Date.parse(hold.until) + 1)[0].state).toBe('let-ask')
+    // Turned away elsewhere, then lifted.
+    expect(askingSlots([request()], [], {}, { turnedAway: [hold] }, ['r1'], at.getTime())[0].state).toBe('turned-away')
+    expect(askingSlots([request()], [], {}, { turnedAway: [] }, ['r1'], at.getTime())[0].state).toBe('let-ask')
   })
 
   it('finds a hold by its request’s id', () => {
@@ -643,7 +656,7 @@ describe('machines that asked, each kept in its place', () => {
   it('lists the holds that last and weren’t said in a line already', () => {
     const other = { ...hold, id: 'h2', name: 'garage-box', address: '192.0.2.40' }
     const over = { ...hold, id: 'h3', until: '2026-12-18T19:00:00' }
-    const slots = askingSlots([request()], [], { r1: { kind: 'turned-away' } }, { turnedAway: [hold] })
+    const slots = askingSlots([request()], [], { r1: { kind: 'turned-away' } }, { turnedAway: [hold] }, [], at.getTime())
     expect(holdsListed([hold, other, over], slots, at.getTime())).toEqual([other])
     expect(holdLine(other, at, 'en-GB')).toEqual({ what: 'Linux · Intel N100', until: 'Can’t ask until tomorrow at 19:58' })
   })
