@@ -28,10 +28,8 @@ const updateFolder = "update"
 // signing team, or a program that isn't in an app, has an installer that
 // refuses every version with ErrNoInstaller, and says so.
 func macInstaller(dir string, log *slog.Logger) *macupdate.Installer {
-	trust, err := macupdate.Built()
-	if err != nil {
-		trust = macupdate.Trust{}
-	}
+	// Without them Built gives the zero Trust, which installs nothing.
+	trust, _ := macupdate.Built()
 	app := ""
 	if exe, err := os.Executable(); err == nil {
 		if exe, err = filepath.EvalSymlinks(exe); err == nil {
@@ -42,30 +40,66 @@ func macInstaller(dir string, log *slog.Logger) *macupdate.Installer {
 		Fetch: macupdate.NewFetcher(), Sys: macupdate.Mac{}, Log: log}
 }
 
+// daemonUpdateDir is the launch daemon's installer's folder, root's, in
+// the daemon's folder root: beside the owner's data/ (claim.DataName),
+// never in it, since root opens nothing the owner can change.
+func daemonUpdateDir(root string) string {
+	return filepath.Join(root, updateFolder)
+}
+
 // installForDaemon has the launch daemon install, as root, the version its
 // worker needs, which the worker says over its pipe (claim.Service.Want):
 // the worker drains first (Quiesce), and once the new app is in place the
-// service stops, for launchd to start the new program from it.
-func installForDaemon(ctx context.Context, svc *claim.Service, dir string, log *slog.Logger) {
-	root := macupdate.NewRoot(macInstaller(filepath.Join(dir, updateFolder), log), log, svc.Tell, svc.Quiesce)
+// service stops, for launchd to start the new program from it. The daemon
+// calls wait before it exits.
+func installForDaemon(ctx context.Context, svc *claim.Service, dir string, log *slog.Logger) (wait func()) {
+	in := macInstaller(daemonUpdateDir(dir), log)
+	return wireDaemon(ctx, svc, macupdate.NewRoot(in, log, svc.Tell, svc.Quiesce))
+}
+
+// daemonRoot is the root installer as the daemon runs it (macupdate.Root).
+type daemonRoot interface {
+	Want(version string)
+	Run(ctx context.Context) error
+}
+
+// wireDaemon hands the worker's wants to root and runs it until ctx ends.
+// The service stops (svc.Updated) once root has installed a version and
+// saved its record, or once the program is replaced otherwise, root
+// stopped first: when its own swap replaced it, the record of the install
+// is being saved, and a play's wait or a mounted image must not be left.
+// wait stops root and waits for it, which the daemon does on its way out.
+func wireDaemon(ctx context.Context, svc *claim.Service, root daemonRoot) (wait func()) {
 	svc.Want = root.Want
-	installed := make(chan struct{})
+	rctx, cancel := context.WithCancel(ctx)
+	ran, installed := make(chan struct{}), make(chan struct{})
 	go func() {
-		if err := root.Run(ctx); err == nil {
+		defer close(ran)
+		if err := root.Run(rctx); err == nil {
 			close(installed)
 		}
 	}()
-	replaced, either := svc.Updated, make(chan struct{})
+	replaced, stop := svc.Updated, make(chan struct{})
 	go func() {
 		select {
-		case <-replaced:
 		case <-installed:
-		case <-ctx.Done():
-			return
+		case <-replaced:
+			cancel()
+			<-ran
+		case <-ran:
+			select {
+			case <-installed: // both ready: installed comes first
+			default:
+				return
+			}
 		}
-		close(either)
+		close(stop)
 	}()
-	svc.Updated = either
+	svc.Updated = stop
+	return func() {
+		cancel()
+		<-ran
+	}
 }
 
 // namesUpdate reports whether named, the version update.json names ("" for
@@ -73,6 +107,13 @@ func installForDaemon(ctx context.Context, svc *claim.Service, dir string, log *
 func namesUpdate(named, version string) bool {
 	return named != "" && floor.Same(named, version)
 }
+
+// errNotNamed is worker-update asked for a version update.json doesn't
+// name.
+var errNotNamed = errors.New("the worker doesn't update to that version")
+
+// geteuid is the account worker-update runs as; tests stand in.
+var geteuid = os.Geteuid
 
 // workerUpdateCommand is `watchmymedia worker-update <version>`: the Mac
 // app starts it, as the person logged in, to move the app to the version
@@ -85,25 +126,36 @@ func workerUpdateCommand(args []string) error {
 	if len(args) != 1 {
 		return errors.New("usage: watchmymedia worker-update <version>")
 	}
-	if os.Geteuid() == 0 {
+	if geteuid() == 0 {
 		return errors.New("worker-update runs as the person whose app starts it; the launch daemon installs its own")
 	}
 	cfg, err := config.LoadWorker()
 	if err != nil {
 		return err
 	}
-	// Its own session: what stops the app or its terminal doesn't stop it.
-	_, _ = syscall.Setsid()
-	signal.Ignore(syscall.SIGHUP)
+	detach()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	// The version comes as the app has it, v3.3.0 or 3.3.0, and update.json
-	// may name it either way too.
-	v := args[0]
-	if want := workers.UpdateTo(cfg.Dir); !namesUpdate(want, v) {
-		return fmt.Errorf("the worker doesn't update to %q (it names %q, or updates automatically off)", v, want)
+	return workerUpdate(ctx, cfg.Dir, args[0], log)
+}
+
+// detach puts worker-update in a session of its own, which hangs up
+// nothing: what stops the app or its terminal doesn't stop it.
+func detach() {
+	_, _ = syscall.Setsid()
+	signal.Ignore(syscall.SIGHUP)
+}
+
+// workerUpdate installs v for the worker in dir, only while update.json
+// names it: the version comes as the app has it, v3.3.0 or 3.3.0, and
+// update.json may name it either way too. One it stops naming while the
+// app's plays are waited for isn't swapped in.
+func workerUpdate(ctx context.Context, dir, v string, log *slog.Logger) error {
+	if want := workers.UpdateTo(dir); !namesUpdate(want, v) {
+		return fmt.Errorf("%w %q (it names %q, or updates automatically off)", errNotNamed, v, want)
 	}
-	app := macupdate.NewApp(macInstaller(filepath.Join(cfg.Dir, updateFolder), log), cfg.Dir, log)
-	return app.Install(ctx, v)
+	in := macInstaller(filepath.Join(dir, updateFolder), log)
+	in.Wanted = func(v string) bool { return namesUpdate(workers.UpdateTo(dir), v) }
+	return macupdate.NewApp(in, dir, log).Install(ctx, v)
 }
