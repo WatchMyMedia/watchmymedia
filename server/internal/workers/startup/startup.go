@@ -7,6 +7,7 @@ package startup
 
 import (
 	"bytes"
+	"cmp"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -410,25 +411,119 @@ func namespaceOf(server string) string {
 // JoinURL is where the script that installs a Linux worker is served.
 const JoinURL = "https://downloads.watchmy.media/worker"
 
+// Target is the server a worker started by Commands asks: its ID, which
+// it finds the server by on the local network when the address stops
+// answering, and the address it reaches it at. Either may be "".
+type Target struct {
+	ID, Address string
+}
+
+// Value is the target as WATCHMYMEDIA_WORKER_SERVER and the Linux
+// script's --server take it: "<id>,<address>", or just the address.
+func (t Target) Value() string {
+	if t.ID == "" {
+		return t.Address
+	}
+	return t.ID + "," + t.Address
+}
+
 // Commands start a worker that asks to join, with no key: an admin
-// approves it once it shows its code.
+// approves it once it shows its code. Each is one line.
 type Commands struct {
 	// Linux adds the signed package list, installs the watchmymedia-worker
 	// package and starts it, as root.
 	Linux string
-	// Docker runs the worker's container on the host's network, where it
-	// finds the server, with its key kept in a volume.
-	Docker string
+	// Docker runs the worker's container on the host's network, with its
+	// folder (its key and the server it follows) in a volume, converting
+	// on the processor; DockerGPU the same with each GPU given to it.
+	Docker    string
+	DockerGPU map[GPU]string
+	// Update moves a worker to the server's version: the package's exact
+	// version with apt or dnf, or the container started again with the
+	// server's image (DockerGPU for each GPU).
+	Update Updates
 }
 
-// JoinCommands are the commands for a server of version.
-func JoinCommands(version string) (Commands, error) {
+// Updates move a worker to the server's version, by how it was installed.
+type Updates struct {
+	Deb, RPM, Docker string
+	DockerGPU        map[GPU]string
+}
+
+// JoinCommands are the commands for a server of version, which name the
+// server they ask when to is known.
+func JoinCommands(version string, to Target) (Commands, error) {
 	if version == "" || strings.ContainsFunc(version, func(c rune) bool { return !versionRune(c) }) {
 		return Commands{}, refuse("the server's version %q is not an image's tag", version)
 	}
-	return Commands{
-		Linux: "curl -fsSL " + JoinURL + " | sudo sh",
-		Docker: "docker run -d --name watchmymedia-worker --restart unless-stopped --network host -v watchmymedia-worker:/data " +
-			Image + ":" + strings.TrimPrefix(version, "v") + " worker",
-	}, nil
+	if to.Address != "" {
+		if _, err := url.Parse(to.Address); err != nil || strings.ContainsFunc(to.Address, unsafeRune) || strings.ContainsAny(to.Address, " ,\"'\\$`") {
+			return Commands{}, refuse("the server's address %q is not one a command can hold", to.Address)
+		}
+	}
+	if to.ID != "" && (!plainWord.MatchString(to.ID) || strings.Contains(to.ID, ",")) {
+		return Commands{}, refuse("the server's ID %q is not one a command can hold", to.ID)
+	}
+	if to.Address == "" {
+		to.ID = "" // an ID alone finds nothing where announcements don't reach
+	}
+	c := Commands{Linux: "curl -fsSL " + JoinURL + " | sudo sh", DockerGPU: map[GPU]string{}, Update: Updates{DockerGPU: map[GPU]string{}}}
+	if to.Address != "" {
+		c.Linux += " -s -- --server " + to.Value()
+	}
+	run := func(gpu GPU) string {
+		line := "docker run -d --name watchmymedia-worker --restart unless-stopped --network host -v watchmymedia-worker:/data"
+		if to.Address != "" {
+			line += " -e " + config.EnvPrefix + "WORKER_SERVER=" + to.Value()
+		}
+		switch gpu {
+		case NVIDIA:
+			line += " --gpus all"
+		case Intel, AMD:
+			line += " --device /dev/dri"
+		}
+		return line + " " + Image + ":" + strings.TrimPrefix(version, "v") + " worker"
+	}
+	// A worker that needs updating takes no plays, so its container is
+	// removed at once rather than drained.
+	const replace = "docker rm -f watchmymedia-worker && "
+	c.Docker, c.Update.Docker = run(NoGPU), replace+run(NoGPU)
+	for _, gpu := range []GPU{Intel, AMD, NVIDIA} {
+		c.DockerGPU[gpu], c.Update.DockerGPU[gpu] = run(gpu), replace+run(gpu)
+	}
+	pkg := PackageVersion(version)
+	c.Update.Deb = "sudo apt install watchmymedia-worker=" + pkg
+	c.Update.RPM = "sudo dnf install watchmymedia-worker-" + pkg
+	return c, nil
+}
+
+// packageVersion is a release's tag, or what git describe says between
+// tags, in parts.
+var packageVersion = regexp.MustCompile(`^v?(\d+\.\d+\.\d+)(-(?:alpha|beta|rc)\.\d+)?(?:-(\d+)-g([0-9a-f]+))?(-dirty)?$`)
+
+// PackageVersion is the version the server's Linux packages of version
+// have, as apt and dnf name it, which deploy/linux/build.py's
+// package_version gives the packager: v3.3.0 is 3.3.0 and v3.3.0-beta.1
+// 3.3.0~beta.1, a pre-release sorting before its release; a build between
+// tags is <tag>+<commits>.g<commit>, newer than the tag; anything else
+// 0.0.0+<it>.
+func PackageVersion(version string) string {
+	m := packageVersion.FindStringSubmatch(version)
+	if m == nil {
+		rest := strings.Trim(regexp.MustCompile(`[^0-9A-Za-z]+`).ReplaceAllString(version, "."), ".")
+		return "0.0.0+" + cmp.Or(rest, "dev")
+	}
+	number, prerelease, commits, commit, dirty := m[1], m[2], m[3], m[4], m[5]
+	var build []string
+	if commits != "" {
+		build = append(build, commits, "g"+commit)
+	}
+	if dirty != "" {
+		build = append(build, "dirty")
+	}
+	v := number + strings.Replace(prerelease, "-", "~", 1)
+	if len(build) > 0 {
+		v += "+" + strings.Join(build, ".")
+	}
+	return v
 }

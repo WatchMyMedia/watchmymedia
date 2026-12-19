@@ -4847,7 +4847,7 @@ export interface paths {
         put?: never;
         /**
          * Approve a machine asking to join (admin)
-         * @description Makes the machine a key of its own, which it is given once when it next asks, and lists it as a worker; it joins and tests itself. Away from home it asks for the password first (problem type confirm-password). 404 once the request has been answered or has lapsed.
+         * @description With the code the machine shows, typed by the admin: a code that isn't the request's is refused with 422 and problem type wrong-code. Lists the machine as a worker with a key of its own; it joins and tests itself. Away from home it asks for the password first (problem type confirm-password). 404 once the request has been answered or has lapsed.
          */
         post: operations["approveWorkerRequest"];
         delete?: never;
@@ -4867,7 +4867,7 @@ export interface paths {
         put?: never;
         /**
          * Turn away a machine asking to join (admin)
-         * @description The machine is told, and may ask again after a minute. 404 once the request has been answered or has lapsed.
+         * @description The machine is told, and neither it nor the address it asked from may ask again for 24 hours. 404 once the request has been answered or has lapsed.
          */
         post: operations["turnAwayWorkerRequest"];
         delete?: never;
@@ -6756,6 +6756,10 @@ export interface components {
         ApplyMatchProposalInputBody: {
             /** @description Apply a proposal that needs a look. Without it only a ready one is applied. */
             anyway?: boolean;
+        };
+        ApproveWorkerRequestInputBody: {
+            /** @description The four characters the machine shows, typed by the admin; lower case is taken as upper. */
+            code: string;
         };
         AskAboutSceneInputBody: {
             /**
@@ -15035,6 +15039,8 @@ export interface components {
             capabilities?: components["schemas"]["Capabilities"];
             /** @description Its last test's results, failures included, such as a GPU it can't open. */
             diagnostics?: components["schemas"]["HardwareDiagnostic"][] | null;
+            /** @description The address of a second machine joining with this worker's own key while it is connected, which is refused (a copied Keychain, a PC run as an app and a service at once). Remove offers to start again from one machine. */
+            duplicateFrom?: string;
             /** Format: date-time */
             firstSeen: string;
             /** @description How it reads each library folder's files it was offered while joined. */
@@ -15086,10 +15092,14 @@ export interface components {
             version: string;
         };
         WorkerCommands: {
-            /** @description docker run on the host's network, which finds the server, with the worker's key kept in a volume. A GPU is passed as with any container: --gpus all for NVIDIA, --device /dev/dri for Intel and AMD. */
+            /** @description docker run on the host's network, asking this server (WATCHMYMEDIA_WORKER_SERVER), with the worker's key kept in a volume; it converts on the processor. */
             docker: string;
-            /** @description Adds the signed package list, installs the watchmymedia-worker package and starts it; run on the machine that converts. */
+            /** @description The docker line with each GPU given to the container. */
+            dockerGpu?: components["schemas"]["WorkerDockerGPU"];
+            /** @description Adds the signed package list, installs the watchmymedia-worker package and starts it, asking this server (--server <id>,<address>); run on the machine that converts. */
             linux: string;
+            /** @description What moves a worker to this server's exact version, by how it was installed (a worker's install). */
+            update?: components["schemas"]["WorkerUpdateCommand"];
         };
         WorkerDetail: {
             /** @description The address it joined from, while it is joined. */
@@ -15105,6 +15115,8 @@ export interface components {
             capabilities?: components["schemas"]["Capabilities"];
             /** @description Its last test's results, failures included, such as a GPU it can't open. */
             diagnostics?: components["schemas"]["HardwareDiagnostic"][] | null;
+            /** @description The address of a second machine joining with this worker's own key while it is connected, which is refused (a copied Keychain, a PC run as an app and a service at once). Remove offers to start again from one machine. */
+            duplicateFrom?: string;
             /** Format: date-time */
             firstSeen: string;
             /** @description How it reads each library folder's files it was offered while joined. */
@@ -15158,6 +15170,14 @@ export interface components {
              */
             used: number;
             version: string;
+        };
+        WorkerDockerGPU: {
+            /** @description With --device /dev/dri. */
+            amd: string;
+            /** @description With --device /dev/dri. */
+            intel: string;
+            /** @description With --gpus all. */
+            nvidia: string;
         };
         WorkerFile: {
             /** @description What starts the worker, run beside the file; one line or more. */
@@ -15255,8 +15275,6 @@ export interface components {
             address: string;
             /** Format: date-time */
             askedAt: string;
-            /** @description Four characters the machine shows, from 23456789ABCDEFGHJKLMNPQRSTUVWXYZ, to compare before approving. */
-            code: string;
             /**
              * Format: date-time
              * @description When the request lapses if nobody answers it.
@@ -15265,7 +15283,7 @@ export interface components {
             id: string;
             /** @description How it was installed: macos-app, windows-app, windows-service, deb, rpm, docker or archive. */
             install: string;
-            /** @description The name it asks to go by; approving gives it another when a worker joined now has it. */
+            /** @description The name it goes by once approved: the one it asked for, with a number added when another machine has it. */
             name: string;
             system: components["schemas"]["WorkerSystem"];
         };
@@ -15282,10 +15300,20 @@ export interface components {
             /** @description darwin, windows or linux. */
             os: string;
         };
+        WorkerUpdateCommand: {
+            /** @description sudo apt install watchmymedia-worker=<version>: this server's package version exactly, which may go back from a newer one. */
+            deb: string;
+            /** @description Removes the worker's container and starts it again with this server's image; a worker that needs updating takes no plays. */
+            docker: string;
+            /** @description The same with each GPU given to the container. */
+            dockerGpu?: components["schemas"]["WorkerDockerGPU"];
+            /** @description sudo dnf install watchmymedia-worker-<version>. */
+            rpm: string;
+        };
         WorkersHub: {
             /** @description This server's own addresses on the local network, suggested as the one workers reach it at. */
             addresses: string[];
-            /** @description What starts a worker on Linux and in Docker, which then asks to join: no key in either. */
+            /** @description What starts a worker on Linux and in Docker, which then asks to join this server: no key in either. */
             commands?: components["schemas"]["WorkerCommands"];
             /** @description There is a key workers may join with. Without one every play converts on this server, whatever the placement. */
             hasKey: boolean;
@@ -15300,7 +15328,7 @@ export interface components {
             placement: "workers_first" | "server_first" | "workers_only";
             /** @description The configuration sets the placement (workers.placement), and setWorkerPlacement can't change it. */
             placementFromConfig: boolean;
-            /** @description Machines asking to join as workers now, oldest first, each with the code it shows; getWorkerRequests gives the same. Absent from servers before joining by approval. */
+            /** @description Machines asking to join as workers now, oldest first; getWorkerRequests gives the same. Absent from servers before joining by approval. */
             requests?: components["schemas"]["WorkerRequest"][];
             server: components["schemas"]["ServerMachine"];
             /** @description This server's version. A worker of another version is listed and takes no plays. */
@@ -25668,7 +25696,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveWorkerRequestInputBody"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {

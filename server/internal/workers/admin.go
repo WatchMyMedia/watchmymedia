@@ -410,6 +410,10 @@ func (s *Server) Admits(key string) bool {
 }
 
 // Version is the server's version, which a worker must run to take plays.
+// ID is the server's ID, as workers follow it, from memory; "" when the
+// server was made without settings.
+func (s *Server) ID() string { return s.id }
+
 func (s *Server) Version() string { return s.version }
 
 // Keys lists the workers keys, the configuration's first.

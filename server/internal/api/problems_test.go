@@ -211,9 +211,16 @@ func TestRefusalsCarryTheirProblemType(t *testing.T) {
 		check(t, "the configuration's placement", doJSON(t, e.client, http.MethodPut, e.URL+"/api/settings/worker-placement", `{"placement":"workers_first"}`, nil), http.StatusConflict, placementConfiguredType)
 		joinWorker(t, e, "attic")
 		check(t, "a worker that is joined", doJSON(t, e.client, http.MethodDelete, workerURL(e.testEnv, "attic"), "", nil), http.StatusConflict, workerJoinedType)
+		id, code, _ := askToJoin(t, e, "cellar")
+		wrong := "2222"
+		if code == wrong {
+			wrong = "3333"
+		}
+		check(t, "another code than the machine shows", doJSON(t, e.client, http.MethodPost, e.URL+"/api/settings/workers/requests/"+id+"/approve", `{"code":"`+wrong+`"}`, nil),
+			http.StatusUnprocessableEntity, wrongCodeType)
 	})
 
-	for _, typ := range []string{workerAddressType, workerJoinedType, workerKeyConfiguredType, placementConfiguredType, restoreKeysOffType, restoreKeyDeviceOnlyType, restoreKeyCeremonyGoneType, restoreKeyTakenType, restoreKeyInvalidType, restoreKeyUnknownType, restoreKeyRefusedType,
+	for _, typ := range []string{workerAddressType, workerJoinedType, wrongCodeType, workerKeyConfiguredType, placementConfiguredType, restoreKeysOffType, restoreKeyDeviceOnlyType, restoreKeyCeremonyGoneType, restoreKeyTakenType, restoreKeyInvalidType, restoreKeyUnknownType, restoreKeyRefusedType,
 		aiUnavailableType, confirmPasswordType, passkeyUnknownType, passkeyRefusedType, passkeyCeremonyGoneType, passkeysOffType, passkeyLimitType,
 		passkeyTakenType, passkeyNotVerifiedType, passkeyAddressType, passkeyBrowserOnlyType, signInCheckFailedType, signInCheckUnavailableType, signInCheckOverQuotaType, limitsChangedType,
 		pushEndpointType, pushLimitType} {
