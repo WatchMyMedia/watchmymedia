@@ -890,12 +890,12 @@ export type AskingEntry = AskingSlot | { state: 'folded'; count: number }
  */
 export function foldStopped(slots: readonly AskingSlot[], keep = 5): AskingEntry[] {
   const gone = slots.filter((x) => x.state === 'gone')
-  const folded = new Set(gone.slice(0, Math.max(0, gone.length - keep)))
+  const folded = new Set<AskingSlot>(gone.slice(0, Math.max(0, gone.length - keep)))
   if (!folded.size) return [...slots]
   const out: AskingEntry[] = []
   for (const x of slots) {
     if (!folded.has(x)) out.push(x)
-    else if (out.every((e) => e.state !== 'folded')) out.push({ state: 'folded', count: folded.size })
+    else if (!out.some((e) => e.state === 'folded')) out.push({ state: 'folded', count: folded.size })
   }
   return out
 }
