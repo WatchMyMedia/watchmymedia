@@ -216,3 +216,54 @@ func TestWorkerKeyFD(t *testing.T) {
 		t.Errorf("both: %v", err)
 	}
 }
+
+// An app that can give its child only the standard three descriptors
+// hands over the key as the first line of standard input
+// (WATCHMYMEDIA_WORKER_KEY_STDIN=1), and keeps the rest of it open: only
+// that line is read. An empty line is no key.
+func TestWorkerKeyStdin(t *testing.T) {
+	t.Setenv("WATCHMYMEDIA_WORKER_DIR", t.TempDir())
+	stdin := os.Stdin
+	t.Cleanup(func() { os.Stdin = stdin })
+	feed := func(t *testing.T, s string) *os.File {
+		t.Helper()
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = r.Close(); _ = w.Close() })
+		go func() { _, _ = w.WriteString(s) }()
+		os.Stdin = r
+		return r
+	}
+	r := feed(t, "wmo_correct-horse-battery-staple-0123456789ab\nwhat follows\n")
+	t.Setenv("WATCHMYMEDIA_WORKER_KEY_STDIN", "1")
+	w, err := LoadWorker()
+	if err != nil || w.Key != "wmo_correct-horse-battery-staple-0123456789ab" {
+		t.Fatalf("read: %q %v", w.Key, err)
+	}
+	if _, set := os.LookupEnv("WATCHMYMEDIA_WORKER_KEY_STDIN"); set {
+		t.Error("the variable is still set")
+	}
+	rest := make([]byte, 64)
+	if n, _ := r.Read(rest); string(rest[:n]) != "what follows\n" {
+		t.Errorf("read past the line: %q left", rest[:n])
+	}
+
+	feed(t, "\n")
+	t.Setenv("WATCHMYMEDIA_WORKER_KEY_STDIN", "1")
+	if w, err := LoadWorker(); err != nil || w.Key != "" {
+		t.Errorf("an empty line: %q %v", w.Key, err)
+	}
+	feed(t, strings.Repeat("k", maxKeyFD+2)+"\n")
+	t.Setenv("WATCHMYMEDIA_WORKER_KEY_STDIN", "1")
+	if w, err := LoadWorker(); err == nil {
+		t.Errorf("too long: %q", w.Key)
+	}
+	feed(t, "wmo_another\n")
+	t.Setenv("WATCHMYMEDIA_WORKER_KEY_STDIN", "1")
+	t.Setenv("WATCHMYMEDIA_WORKER_KEY", "wmw_correct-horse-battery-staple-0123456789ab")
+	if _, err := LoadWorker(); err == nil || !strings.Contains(err.Error(), "set one of") {
+		t.Errorf("both: %v", err)
+	}
+}

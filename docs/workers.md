@@ -445,6 +445,7 @@ A worker takes its settings from its environment only; it reads no `config.yaml`
 | `WATCHMYMEDIA_WORKER_KEY` | none: this or the next is required | The workers key |
 | `WATCHMYMEDIA_WORKER_KEY_FILE` | none | A file holding the key, in place of the one above (not both) |
 | `WATCHMYMEDIA_WORKER_KEY_FD` | none | The number of an open descriptor the worker inherits (on Windows, an inheritable handle) to read the key from, for a program that starts the worker and keeps the key out of its environment. Not with `WATCHMYMEDIA_WORKER_KEY` |
+| `WATCHMYMEDIA_WORKER_KEY_STDIN` | none | `1` to read the key from the first line of standard input (an empty line is none), for a program that can pass the worker only its standard input. Not with either of the two above |
 | `WATCHMYMEDIA_WORKER_NAME` | the machine's host name | What the server calls it, 1 to 64 characters, with no slash and not `add`: each machine needs its own |
 | `WATCHMYMEDIA_WORKER_DIR` | `watchmymedia-worker` in the system's temporary folder | Its working folder: the plays it converts, and its last test |
 | `WATCHMYMEDIA_WORKER_MAX` | `0`, from its speed test | Plays it converts at once, unless an admin sets Plays at once on its page |

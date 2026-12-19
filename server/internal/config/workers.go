@@ -176,6 +176,19 @@ func LoadWorker() (Worker, error) {
 		}
 		w.Key = key
 	}
+	if v, ok := os.LookupEnv(EnvPrefix + "WORKER_KEY_STDIN"); ok {
+		_ = os.Unsetenv(EnvPrefix + "WORKER_KEY_STDIN")
+		if strings.TrimSpace(v) == "1" {
+			if strings.TrimSpace(w.Key) != "" {
+				return Worker{}, fmt.Errorf("set one of %sWORKER_KEY, %sWORKER_KEY_FD and %sWORKER_KEY_STDIN", EnvPrefix, EnvPrefix, EnvPrefix)
+			}
+			key, err := ReadKeyLine(os.Stdin)
+			if err != nil {
+				return Worker{}, fmt.Errorf("%sWORKER_KEY_STDIN: %w", EnvPrefix, err)
+			}
+			w.Key = key
+		}
+	}
 	w.ServerID, w.Server, w.ServerKey = ParseWorkerServer(os.Getenv(EnvPrefix + "WORKER_SERVER"))
 	w.KeyFile = os.Getenv(EnvPrefix + "WORKER_KEY_FILE")
 	w.RunAs = strings.TrimSpace(os.Getenv(EnvPrefix + "WORKER_RUN_AS"))
@@ -271,6 +284,34 @@ func ReadKeyFD(v string) (string, error) {
 		return "", errors.New("it gave no key")
 	}
 	return key, nil
+}
+
+// ReadKeyLine reads the worker's key as the first line of r, its standard
+// input (WATCHMYMEDIA_WORKER_KEY_STDIN=1), for an app that can hand its
+// child no descriptor but the standard three (Foundation's Process). It
+// reads a byte at a time and stops at the line's end, so what follows is
+// left for the worker, which an app may keep open to stop it by closing
+// (WATCHMYMEDIA_EXIT_ON_STDIN_EOF). An empty line is no key: the worker
+// takes its key file's, or asks to join.
+func ReadKeyLine(r io.Reader) (string, error) {
+	var line []byte
+	b := make([]byte, 1)
+	for len(line) <= maxKeyFD {
+		n, err := r.Read(b)
+		if n == 1 {
+			if b[0] == '\n' {
+				return strings.TrimSpace(string(line)), nil
+			}
+			line = append(line, b[0])
+		}
+		if errors.Is(err, io.EOF) {
+			return strings.TrimSpace(string(line)), nil
+		}
+		if err != nil {
+			return "", fmt.Errorf("reading the key: %w", err)
+		}
+	}
+	return "", fmt.Errorf("more than %d bytes: not a key", maxKeyFD)
 }
 
 // ParseWorkerServer reads WATCHMYMEDIA_WORKER_SERVER: the server's address,
