@@ -58,18 +58,20 @@ func newHarness(t *testing.T, root string) *harness {
 	t.Helper()
 	// Unix socket paths are short: keep the folder near /tmp.
 	h := &harness{t: t, root: root, started: make(chan *fakeChild, 8), updated: make(chan struct{}), ended: make(chan error, 1)}
-	accounts := map[int]Owner{501: {UID: 501, GID: 20, Name: "robin"}, 502: {UID: 502, GID: 20, Name: "sam"}}
+	// Root and robin and sam are administrators, guest isn't.
+	accounts := map[int]Owner{0: {UID: 0, GID: 0, Name: "root"}, 501: {UID: 501, GID: 20, Name: "robin"}, 502: {UID: 502, GID: 20, Name: "sam"},
+		503: {UID: 503, GID: 20, Name: "guest"}}
 	h.s = &Service{Root: root,
 		Peer: func(net.Conn) (Owner, bool, error) {
 			h.mu.Lock()
 			defer h.mu.Unlock()
 			return h.next, h.admin, nil
 		},
-		Lookup: func(uid int) (Owner, error) {
+		Lookup: func(uid int) (Owner, bool, error) {
 			if o, ok := accounts[uid]; ok {
-				return o, nil
+				return o, uid != 503, nil
 			}
-			return Owner{}, errors.New("no such account")
+			return Owner{}, false, errors.New("no such account")
 		},
 		Start: func(o Owner, data string) (Child, error) {
 			c := &fakeChild{owner: o, data: data, stopped: make(chan struct{})}
@@ -85,6 +87,7 @@ func newHarness(t *testing.T, root string) *harness {
 		Updated: h.updated,
 		drain:   200 * time.Millisecond,
 		again:   50 * time.Millisecond,
+		rootUID: os.Getuid(),
 	}
 	return h
 }
@@ -415,4 +418,78 @@ func TestSocketKeepsTakingConnections(t *testing.T) {
 			_ = c.Close()
 		}
 	})
+}
+
+// The owner kept in the folder is started only when it could have
+// claimed the worker: an administrator, never root. An owner file naming
+// root or another account leaves the worker waiting to be claimed.
+func TestKeptOwnerIsAnAdministrator(t *testing.T) {
+	t.Parallel()
+	for _, uid := range []string{"0", "503"} {
+		t.Run(uid, func(t *testing.T) {
+			t.Parallel()
+			root := filepath.Join(shortDir(t), "w")
+			if err := os.MkdirAll(filepath.Join(root, DataName), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, OwnerName), []byte(uid+"\n"), 0o644); err != nil { //nolint:gosec // G306: as the service writes it
+				t.Fatal(err)
+			}
+			h := newHarness(t, root)
+			h.run(t.Context())
+			if a := h.say("claim", robin, true); a != Claimed {
+				t.Errorf("claimed with %s kept as the owner: %s", uid, a)
+			}
+			if w := h.worker(); w.owner.UID != robin.UID {
+				t.Errorf("the worker runs as %+v", w.owner)
+			}
+		})
+	}
+}
+
+// The service runs only on a folder root owns, with an owner file no one
+// else may write: the file says whom root starts the worker as.
+func TestFolderIsRoots(t *testing.T) {
+	t.Parallel()
+	owner := func(root string) string { return filepath.Join(root, OwnerName) }
+	for _, c := range []struct {
+		what  string
+		make  func(base, root string) error
+		other bool
+	}{
+		{"a folder of another account's", func(_, root string) error { return os.MkdirAll(root, 0o755) }, true},
+		{"a link to a folder", func(base, root string) error {
+			return errors.Join(os.MkdirAll(filepath.Join(base, "real"), 0o755), os.Symlink(filepath.Join(base, "real"), root))
+		}, false},
+		{"an owner file others may write", func(_, root string) error {
+			return errors.Join(os.MkdirAll(root, 0o755), os.WriteFile(owner(root), []byte("501\n"), 0o644), os.Chmod(owner(root), 0o666)) //nolint:gosec // G302, G306: the file under test
+		}, false},
+		{"an owner file that is a link", func(base, root string) error {
+			return errors.Join(os.MkdirAll(root, 0o755), os.WriteFile(filepath.Join(base, "o"), []byte("501\n"), 0o644), //nolint:gosec // G306: as the service writes it
+				os.Symlink(filepath.Join(base, "o"), owner(root)))
+		}, false},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			t.Parallel()
+			base := shortDir(t)
+			root := filepath.Join(base, "w")
+			if err := c.make(base, root); err != nil {
+				t.Fatal(err)
+			}
+			h := newHarness(t, root)
+			if c.other {
+				h.s.rootUID = os.Getuid() + 1
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			if err := h.s.Run(ctx); err == nil || ctx.Err() != nil {
+				t.Errorf("ran on %s: %v", c.what, err)
+			}
+			select {
+			case w := <-h.started:
+				t.Errorf("started a worker as %+v", w.owner)
+			default:
+			}
+		})
+	}
 }
