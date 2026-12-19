@@ -5,7 +5,11 @@ package macupdate
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -177,5 +181,128 @@ func TestBundleRunning(t *testing.T) {
 	}
 	if busy, _, err := bundleRunning(filepath.Join(real, "Other.app")); err != nil || busy {
 		t.Errorf("another app: %v %v", busy, err)
+	}
+	// Started through a link outside the bundle (as /usr/local/bin's
+	// would be), or by a path relative to the bundle's folder, it is the
+	// bundle's all the same: the kernel says where the program is.
+	worker = start("Helpers")
+	_ = worker.Process.Kill()
+	_ = worker.Wait()
+	exe := filepath.Join(bundle, "Contents", "Helpers", "sleepy")
+	link := filepath.Join(real, "watchmymedia")
+	if err := os.Symlink(exe, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, how := range []struct{ name, path, dir string }{
+		{"through a link", link, ""},
+		{"by a relative path", "./sleepy", filepath.Dir(exe)},
+	} {
+		cmd := exec.CommandContext(t.Context(), how.path, "60")
+		cmd.Dir = how.dir
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		if busy, _, err := bundleRunning(bundle); err != nil || !busy {
+			t.Errorf("%s: %v %v", how.name, busy, err)
+		}
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}
+	// The bundle named through a link is the same bundle.
+	alias := filepath.Join(real, "Alias.app")
+	if err := os.Symlink(bundle, alias); err != nil {
+		t.Fatal(err)
+	}
+	worker = start("Helpers")
+	if busy, _, err := bundleRunning(alias); err != nil || !busy {
+		t.Errorf("the bundle by a link: %v %v", busy, err)
+	}
+	// A bundle whose name begins this one's isn't this one.
+	prefix := bundle[:len(bundle)-len(".app")]
+	if err := os.Mkdir(prefix, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if busy, _, err := bundleRunning(prefix); err != nil || busy {
+		t.Errorf("a folder whose name begins the bundle's: %v %v", busy, err)
+	}
+	_ = worker.Process.Kill()
+	_ = worker.Wait()
+	if busy, _, err := bundleRunning(filepath.Join(real, "Gone.app")); err != nil || busy {
+		t.Errorf("a bundle that isn't there: %v %v", busy, err)
+	}
+}
+
+// The installer doesn't count itself: worker-update runs from the bundle
+// it replaces.
+func TestBundleRunningLeavesItselfOut(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe, err = filepath.EvalSymlinks(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if busy, _, err := bundleRunning(filepath.Dir(exe)); err != nil || busy {
+		t.Errorf("this test, running from %s: %v %v", filepath.Dir(exe), busy, err)
+	}
+	if path, err := procPath(os.Getpid()); err != nil || path != exe {
+		t.Errorf("procPath gives %q, %v; want %s", path, err, exe)
+	}
+}
+
+// While the processes can't be listed, the app and its worker aren't taken
+// to have stopped.
+func TestAnErrorListingProcessesIsNoStop(t *testing.T) {
+	a := &App{In: &Installer{App: "/Applications/WatchMyMedia.app"}, poll: time.Millisecond,
+		running: func(string) (bool, bool, error) { return false, false, errors.New("can't list") }}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := a.quiesce(ctx); err == nil {
+		t.Error("taken to have stopped")
+	}
+}
+
+// What it tells the worker goes only to the worker's own loopback control
+// address, with the token control.json gives.
+func TestTheWorkerIsToldOnlyOnLoopback(t *testing.T) {
+	heard := make(chan string, 4)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		heard <- r.Header.Get("Authorization")
+	}))
+	defer srv.Close()
+	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	for _, tc := range []struct {
+		address string
+		ok      bool
+	}{
+		{"http://127.0.0.1:" + port, true},
+		{"http://localhost:" + port, false},
+		{"http://127.0.0.1.example:" + port, false},
+		{"https://127.0.0.1:" + port, false},
+		{"http://user@127.0.0.1:" + port, false},
+		{"http://192.0.2.1:" + port, false},
+	} {
+		dir := t.TempDir()
+		b, _ := json.Marshal(map[string]string{"address": tc.address, "token": "secret"})
+		if err := os.WriteFile(filepath.Join(dir, "control.json"), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		a := NewApp(&Installer{}, dir, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		a.client.Timeout = time.Second
+		err := a.post(Progress{Version: "3.3.1", State: StateDownloading})
+		if (err == nil) != tc.ok {
+			t.Errorf("%s: %v", tc.address, err)
+		}
+		if tc.ok {
+			if got := <-heard; got != "Bearer secret" {
+				t.Errorf("sent %q", got)
+			}
+		}
+	}
+	select {
+	case got := <-heard:
+		t.Errorf("a refused address was sent to: %q", got)
+	default:
 	}
 }

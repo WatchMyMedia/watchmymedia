@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -15,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
@@ -132,10 +134,18 @@ func (a *App) post(p Progress) error {
 
 // bundleRunning says whether any process of this account but this one runs
 // from bundle (the app, its worker, the worker's ffmpeg), and whether the
-// app itself does (Contents/MacOS).
+// app itself does (Contents/MacOS). Each process's program is where the
+// kernel found it, whatever link or relative path it was started by.
 func bundleRunning(bundle string) (busy, app bool, err error) {
 	if bundle == "" {
 		return false, false, errors.New("no app")
+	}
+	real, err := filepath.EvalSymlinks(bundle)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, false, nil // nothing runs from what isn't there
+	}
+	if err != nil {
+		return false, false, err
 	}
 	procs, err := unix.SysctlKinfoProcSlice("kern.proc.uid", os.Geteuid())
 	if err != nil {
@@ -151,41 +161,46 @@ func bundleRunning(bundle string) (busy, app bool, err error) {
 		if err != nil {
 			continue // gone since
 		}
-		if !inside(path, bundle) {
+		if !inside(path, real) {
 			continue
 		}
 		busy = true
-		if inside(path, filepath.Join(bundle, "Contents", "MacOS")) {
+		if inside(path, filepath.Join(real, "Contents", "MacOS")) {
 			app = true
 		}
 	}
 	return busy, app, nil
 }
 
-// inside reports whether path is in dir, by the path or by where its links
-// lead.
+// inside reports whether path is in the folder dir, both with no links in
+// them: a folder whose name only begins with dir's isn't.
 func inside(path, dir string) bool {
-	if strings.HasPrefix(path, dir+"/") {
-		return true
-	}
-	if !strings.Contains(strings.ToLower(path), ".app/") {
-		return false
-	}
-	real, err := filepath.EvalSymlinks(path)
-	return err == nil && strings.HasPrefix(real, dir+"/")
+	return strings.HasPrefix(path, dir+"/")
 }
 
-// procPath is the program the process pid runs, as it was started.
+// proc_info's call for a process's program, as libproc's proc_pidpath
+// makes it, and the most it gives.
+const (
+	procInfoCallPidinfo = 2
+	procPidPathInfo     = 11
+	procPathMax         = 4 * 1024
+)
+
+// procPath is the program the process pid runs, as the kernel found it:
+// absolute, with no links in it. x/sys has no wrapper for proc_pidpath, so
+// this is the call libproc makes for it.
 func procPath(pid int) (string, error) {
-	b, err := unix.SysctlRaw("kern.procargs2", pid)
-	if err != nil {
-		return "", err
+	buf := make([]byte, procPathMax)
+	_, _, errno := unix.Syscall6(unix.SYS_PROC_INFO, procInfoCallPidinfo, uintptr(pid), procPidPathInfo, 0, //nolint:staticcheck // SA1019: no libSystem wrapper for proc_pidpath
+		uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf))) //nolint:gosec // G103: the buffer outlives the call, and its length goes with it
+	if errno != 0 {
+		return "", errno
 	}
-	if len(b) < 5 {
-		return "", errors.New("no arguments")
+	n := bytes.IndexByte(buf, 0)
+	if n <= 0 {
+		return "", errors.New("no program")
 	}
-	path, _, _ := bytes.Cut(b[4:], []byte{0})
-	return string(path), nil
+	return string(buf[:n]), nil
 }
 
 // openApp opens the app as the person logged in.
