@@ -229,7 +229,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in
-         * @description 401 for a wrong name or password alike; 429 with Retry-After after repeated failures for a name or from an address. While sign-in protection is on (/auth/status has a challenge: Cloudflare Turnstile or Google reCAPTCHA) every password sign-in needs challengeToken (or turnstileToken): 403 when it does not pass, 503 when the check's provider cannot be reached or, for reCAPTCHA, Google's free checks for the month are used up. Native apps cannot show the widget, so they sign in by pairing then (/auth/pair, opening linkPath in a browser on a phone).
+         * @description 401 for a wrong name or password alike; 429 with Retry-After after repeated failures for a name or from an address. While sign-in protection is on (/auth/status has a challenge: Cloudflare Turnstile or Google reCAPTCHA) every password sign-in needs challengeToken (or turnstileToken): 403 when it does not pass, 503 when the check's provider cannot be reached or, for reCAPTCHA, Google's free checks for the month are used up. Native apps cannot show the widget, so they sign in by pairing then (/auth/pair, opening linkPath in a browser on a phone). forApproval signs a browser in only to approve a machine asking to join, until the request ends.
          */
         post: operations["login"];
         delete?: never;
@@ -383,7 +383,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in with a passkey
-         * @description Signs the browser in as login does, with a cookie. 401 for a passkey this server doesn't know at this address or a reply that doesn't check out; 409 when the options ran out or were used. The sign-in protection check is for passwords only.
+         * @description Signs the browser in as login does, with a cookie. 401 for a passkey this server doesn't know at this address or a reply that doesn't check out; 409 when the options ran out or were used. The sign-in protection check is for passwords only. forApproval signs in only to approve a machine asking to join, as login's does.
          */
         post: operations["finishPasskeySignIn"];
         delete?: never;
@@ -7447,6 +7447,8 @@ export interface components {
             challengeToken?: string;
             /** @description Native apps: sign in as this device and receive a bearer token instead of a cookie. */
             client?: components["schemas"]["Client"];
+            /** @description Sign in only to approve this machine's request to join (its id, as an approval link names it): the sign-in is a browser's, with an admin's authority, and ends when the request does (approved by anyone, turned away, its grant cancelled, withdrawn or run out), ten minutes at most, however it is used. Its cookie has no Max-Age, so it ends with the browser too. 404 or 409 (approval-ended) when the request isn't waiting, and 403 (approval-needs-admin) for an account that isn't an admin's; either way nobody is signed in. */
+            forApproval?: string;
             name: string;
             password: string;
             /** @description The sign-in check's token, required while /auth/status reports a challenge (or a turnstileSiteKey); challengeToken is the same, and takes longer tokens. Single use: get a new one for every attempt. */
@@ -11268,6 +11270,15 @@ export interface components {
             credential: {
                 [key: string]: unknown;
             };
+        };
+        PasskeySignIn: {
+            ceremony: string;
+            /** @description The browser's PublicKeyCredential, as its toJSON() gives it. */
+            credential: {
+                [key: string]: unknown;
+            };
+            /** @description Sign in only to approve this machine's request to join, as login's forApproval does. */
+            forApproval?: string;
         };
         PathCheck: {
             /** @description The Windows account the server runs as when it is a Windows service (NT SERVICE\WatchMyMedia): a folder it can't read needs read access for that account. Absent otherwise. */
@@ -16039,7 +16050,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["PasskeyReply"];
+                "application/json": components["schemas"]["PasskeySignIn"];
             };
         };
         responses: {

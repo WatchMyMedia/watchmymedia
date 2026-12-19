@@ -301,7 +301,9 @@ type HealthOutput struct {
 // turnAwayWorkerRequest and liftWorkerHold, requests, turnedAway and commands
 // (with the update lines) on getWorkers, install, system, ownKey and
 // duplicateFrom on a worker, name on updateWorker (renaming), removeWorker
-// revoking a worker's own key, and the workers.changed event.
+// revoking a worker's own key, the workers.changed event, and forApproval
+// on login and finishPasskeySignIn, a browser's sign-in that ends with the
+// machine's request (approval-ended, approval-needs-admin).
 const APILevel = 48
 
 // ServerInfo identifies the server to apps before anyone signs in.

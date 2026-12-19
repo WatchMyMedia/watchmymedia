@@ -1139,3 +1139,157 @@ func (s *Server) RequestByCode(code string) (RequestInfo, error) {
 	}
 	return *found, nil
 }
+
+// A sign-in made to approve a request ends with it: its end runs once
+// when the request is approved, by its code or by redeeming a grant, is
+// turned away, has its grant cancelled, is withdrawn or replaced by its
+// machine, or runs out; and a request that isn't waiting takes none.
+func TestSignInsEndWithTheirRequest(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	tied := func(t *testing.T, srv *Server, id string) <-chan struct{} {
+		t.Helper()
+		until, err := srv.WaitingUntil(id)
+		if err != nil || until.IsZero() {
+			t.Fatalf("waiting until %v, %v", until, err)
+		}
+		ended := make(chan struct{}, 4)
+		if err := srv.ForApproval(id, func() { ended <- struct{}{} }); err != nil {
+			t.Fatal(err)
+		}
+		return ended
+	}
+	endsOnce := func(t *testing.T, ended <-chan struct{}, then func()) {
+		t.Helper()
+		select {
+		case <-ended:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the sign-in didn't end")
+		}
+		if then != nil {
+			then()
+		}
+		select {
+		case <-ended:
+			t.Error("the sign-in ended twice")
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	for _, c := range []struct {
+		what string
+		end  func(t *testing.T, p *pool, made askReply)
+		// waits is that the request goes on waiting.
+		waits bool
+	}{
+		{"approved with its code", func(t *testing.T, p *pool, made askReply) {
+			if _, err := p.srv.Approve(ctx, made.ID, made.Code, "admin"); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+		{"approved on the machine with a grant", func(t *testing.T, p *pool, made askReply) {
+			grant, _, err := p.srv.Grant(made.ID, "admin")
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, _ := json.Marshal(redeemRequest{Grant: grant, Signature: encodeBytes(ed25519.Sign(macOwn, grantMessage(made.ID, grant)))})
+			if status, b := p.call(t, http.MethodPost, askPath+"/"+made.ID+"/redeem", "", bytes.NewReader(body)); status != http.StatusNoContent {
+				t.Fatalf("redeeming: %d %s", status, b)
+			}
+		}, false},
+		{"turned away", func(t *testing.T, p *pool, made askReply) {
+			if err := p.srv.TurnAway(made.ID); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+		{"its grant cancelled", func(t *testing.T, p *pool, made askReply) {
+			if _, _, err := p.srv.Grant(made.ID, "admin"); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.srv.CancelGrant(made.ID); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.ContainsFunc(p.srv.Requests(), func(r RequestInfo) bool { return r.ID == made.ID }) {
+				t.Error("cancelling the grant ended the request")
+			}
+		}, true},
+		{"withdrawn", func(t *testing.T, p *pool, made askReply) {
+			if status, b := p.call(t, http.MethodDelete, askPath+"/"+made.ID, made.Secret, nil); status != http.StatusNoContent {
+				t.Fatalf("withdrawing: %d %s", status, b)
+			}
+		}, false},
+		{"replaced by its machine asking again", func(t *testing.T, p *pool, made askReply) {
+			if status, again, why := p.ask(t, mac); status != http.StatusOK || again.ID == made.ID {
+				t.Fatalf("asking again: %d %+v %+v", status, again, why)
+			}
+		}, false},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			t.Parallel()
+			p := newServer(t, "ffmpeg", x264)
+			_, made, _ := p.ask(t, mac)
+			ended := tied(t, p.srv, made.ID)
+			c.end(t, p, made)
+			if c.waits {
+				// A sign-in made after it ends when the request does.
+				endsOnce(t, ended, nil)
+				again := tied(t, p.srv, made.ID)
+				if err := p.srv.TurnAway(made.ID); err != nil {
+					t.Fatal(err)
+				}
+				endsOnce(t, again, nil)
+				return
+			}
+			// The machine hearing its answer forgets the request too.
+			endsOnce(t, ended, func() { p.answerTo(t, made.ID, made.Secret) })
+			if _, err := p.srv.WaitingUntil(made.ID); !errors.Is(err, ErrNoSuchRequest) {
+				t.Errorf("waiting once ended: %v", err)
+			}
+			if err := p.srv.ForApproval(made.ID, func() { t.Error("tied to a request that ended") }); !errors.Is(err, ErrNoSuchRequest) {
+				t.Errorf("tied to a request that ended: %v", err)
+			}
+		})
+	}
+	t.Run("run out", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			srv, err := NewServer(ctx, Options{Version: "test", Local: func(*http.Request) bool { return true }})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer srv.Close()
+			body, _ := json.Marshal(mac)
+			rec := httptest.NewRecorder()
+			srv.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodPost, askPath, bytes.NewReader(body)))
+			var made askReply
+			if err := json.Unmarshal(rec.Body.Bytes(), &made); err != nil {
+				t.Fatalf("asking: %d %s", rec.Code, rec.Body)
+			}
+			until, _ := srv.WaitingUntil(made.ID)
+			start := time.Now()
+			ended := false
+			if err := srv.ForApproval(made.ID, func() { ended = true }); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(askFor - time.Second)
+			synctest.Wait()
+			if ended {
+				t.Fatal("ended before the request ran out")
+			}
+			time.Sleep(time.Second)
+			synctest.Wait()
+			if !ended || !until.Equal(start.Add(askFor)) {
+				t.Errorf("ended %v at %v, the request until %v", ended, time.Since(start), until.Sub(start))
+			}
+		})
+	})
+	t.Run("unknown", func(t *testing.T) {
+		t.Parallel()
+		p := newServer(t, "ffmpeg", x264)
+		if _, err := p.srv.WaitingUntil("4be0a3c19d2f7e65"); !errors.Is(err, ErrNoSuchRequest) {
+			t.Errorf("waiting until: %v", err)
+		}
+		if err := p.srv.ForApproval("4be0a3c19d2f7e65", func() {}); !errors.Is(err, ErrNoSuchRequest) {
+			t.Errorf("tied to no request: %v", err)
+		}
+	})
+}

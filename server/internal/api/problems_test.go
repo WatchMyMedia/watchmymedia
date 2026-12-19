@@ -218,9 +218,16 @@ func TestRefusalsCarryTheirProblemType(t *testing.T) {
 		}
 		check(t, "another code than the machine shows", doJSON(t, e.client, http.MethodPost, e.URL+"/api/settings/workers/requests/"+id+"/approve", `{"code":"`+wrong+`"}`, nil),
 			http.StatusUnprocessableEntity, wrongCodeType)
+		check(t, "signing in to approve no request", doJSON(t, nil, http.MethodPost, e.URL+"/api/auth/login", `{"name":"admin","password":"password1","forApproval":"0123456789abcdef"}`, nil),
+			http.StatusNotFound, approvalEndedType)
+		if r := doJSON(t, e.client, http.MethodPost, e.URL+"/api/users", `{"name":"kid","password":"kidpass1"}`, nil); r.StatusCode != http.StatusCreated {
+			t.Fatalf("making a member: %d %s", r.StatusCode, r.Body)
+		}
+		check(t, "a member signing in to approve", doJSON(t, nil, http.MethodPost, e.URL+"/api/auth/login", `{"name":"kid","password":"kidpass1","forApproval":"`+id+`"}`, nil),
+			http.StatusForbidden, approvalNeedsAdminType)
 	})
 
-	for _, typ := range []string{workerAddressType, workerJoinedType, wrongCodeType, workerKeyConfiguredType, placementConfiguredType, restoreKeysOffType, restoreKeyDeviceOnlyType, restoreKeyCeremonyGoneType, restoreKeyTakenType, restoreKeyInvalidType, restoreKeyUnknownType, restoreKeyRefusedType,
+	for _, typ := range []string{workerAddressType, workerJoinedType, wrongCodeType, approvalEndedType, approvalNeedsAdminType, workerKeyConfiguredType, placementConfiguredType, restoreKeysOffType, restoreKeyDeviceOnlyType, restoreKeyCeremonyGoneType, restoreKeyTakenType, restoreKeyInvalidType, restoreKeyUnknownType, restoreKeyRefusedType,
 		aiUnavailableType, confirmPasswordType, passkeyUnknownType, passkeyRefusedType, passkeyCeremonyGoneType, passkeysOffType, passkeyLimitType,
 		passkeyTakenType, passkeyNotVerifiedType, passkeyAddressType, passkeyBrowserOnlyType, signInCheckFailedType, signInCheckUnavailableType, signInCheckOverQuotaType, limitsChangedType,
 		pushEndpointType, pushLimitType} {

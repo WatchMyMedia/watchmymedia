@@ -749,7 +749,17 @@ with nothing sent. A grant lasts two minutes at most, never past its
 request, is used once, is replaced by the next and ended by five wrong
 tries, and only its SHA-256 is kept, so it is in the reply that gives it
 and in no event, listing, error or log line; every refusal to redeem is
-one answer (`TestGrants`, `TestRedeemOnTheMachine`). Who approved and when
+one answer (`TestGrants`, `TestRedeemOnTheMachine`). A browser that opens an
+approval link signed out signs in for that approval alone (`forApproval`
+on `login` and `finishPasskeySignIn`): only with an admin's account
+(`approval-needs-admin`), and never for a request that isn't waiting
+(`approval-ended`). Its cookie has no Max-Age, and its expiry is the
+request's, ten minutes at most, which use never slides
+(`sessions.for_approval`). The request ending in any way (approved,
+turned away, its grant cancelled, withdrawn, asked again, run out) signs
+it out through `Server.ForApproval`, and the server's start signs out
+every one (`TestApprovalSignIns`, `TestSignInsEndWithTheirRequest`,
+`TestApprovalSignIn`). Who approved and when
 is kept with the worker (`approvedBy`, `approvedAt`). The admin's routes
 are `getWorkerRequests`, `approveWorkerRequest` and `grantWorkerRequest`
 (password away from home), `cancelWorkerGrant`, `turnAwayWorkerRequest`

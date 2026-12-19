@@ -247,6 +247,12 @@ Mac app.
 - **Cookies** are HttpOnly and SameSite=Lax. They are also Secure with
   `auth.secure_cookies` or whenever the request came over HTTPS (directly, or through a
   trusted proxy's `X-Forwarded-Proto`). Each sign-in gets a new session token.
+- **Signing in to approve a machine.** A browser opened from a worker app's approval
+  link can sign in for that approval alone. Only an admin's account can, and while it
+  lasts it has an admin's access. Its cookie lasts until the browser closes. It is
+  signed out when the machine's request ends: approved by anyone, turned away,
+  withdrawn, given up on the page, or ten minutes after the machine asked. Using it
+  never makes it last longer, and restarting the server signs it out.
 - **Revocation.** Pending device approvals require a still-valid approving
   session. Changing a password cancels all pending approvals for that account,
   including ones approved from the session that stays signed in. Event streams
