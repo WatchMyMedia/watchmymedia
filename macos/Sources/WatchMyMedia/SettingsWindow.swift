@@ -216,8 +216,10 @@ private struct FaultRow: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
-                ForEach(words.fixes, id: \.label) { fix in
+                // Its fix is the default button, as on setup's card.
+                ForEach(Array(words.fixes.enumerated()), id: \.element.label) { index, fix in
                     Button(fix.label) { act(fix.fix) }
+                        .keyboardShortcut(index == 0 ? .defaultAction : nil)
                 }
             }
         }

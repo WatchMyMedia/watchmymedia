@@ -84,8 +84,9 @@ final class WordingTests: XCTestCase {
                        "the role tiles and server rows say which is picked")
     }
 
-    /// On every setup page with Back, Escape is Back; on a fault page the
-    /// first fix is the default button, and Continue gives that up.
+    /// On every setup page with Back, Escape is Back; on a fault page, and
+    /// at the top of Settings, the first fix is the default button, and
+    /// Continue gives that up.
     func testSetupsKeyboard() throws {
         let setup = try source("SetupWindow.swift")
         let lines = setup.split(separator: "\n", omittingEmptySubsequences: false)
@@ -97,6 +98,11 @@ final class WordingTests: XCTestCase {
         XCTAssertTrue(setup.contains(".keyboardShortcut(primary && index == 0 ? .defaultAction : nil)"))
         XCTAssertTrue(setup.contains("primary: true"), "the fault page's card is the page")
         XCTAssertTrue(setup.contains(".keyboardShortcut(page == .chooseServer ? .defaultAction : nil)"))
+        let settings = try source("SettingsWindow.swift")
+        let row = try XCTUnwrap(settings.range(of: "private struct FaultRow: View {"))
+        XCTAssertTrue(settings[row.upperBound...].contains(".keyboardShortcut(index == 0 ? .defaultAction : nil)"),
+                      "Settings' card makes its first fix the default button")
+        XCTAssertEqual(settings.components(separatedBy: ".defaultAction").count - 1, 1, "and no other in Settings")
     }
 
     /// A page the program's status brings is announced, and the menu bar
