@@ -15,6 +15,13 @@
   and one older file itself, while stdout and stderr are both that file. Release removes `owner` and
   `data/`. ServicePaths in the app names these paths.
 
+  launchd starts it only if the helper's signature meets SpawnConstraint:
+  WatchMyMedia's team and the helper's signing identifier (enforced from
+  macOS 14), so a helper another program put in the app's folder never runs
+  as root. build-app.sh checks the helper it signed against both, and leaves
+  the team out of an ad hoc build's copy, whose signature has none
+  (service-constraint.sh).
+
   It exits 0 only when it means to stop; launchd starts it again after
   anything else, no sooner than a minute after the last start. Stopped, it
   drains for up to 55 s while its plays move to another machine:
@@ -46,6 +53,13 @@
 	<array>
 		<string>media.watchmy.WatchMyMedia</string>
 	</array>
+	<key>SpawnConstraint</key>
+	<dict>
+		<key>team-identifier</key>
+		<string>6R8GZD78G3</string>
+		<key>signing-identifier</key>
+		<string>media.watchmy.WatchMyMedia.watchmymedia</string>
+	</dict>
 	<key>RunAtLoad</key>
 	<true/>
 	<key>KeepAlive</key>

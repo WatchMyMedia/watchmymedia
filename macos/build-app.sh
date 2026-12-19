@@ -108,6 +108,11 @@ sign "$fw"
 for tool in ffmpeg ffprobe watchmymedia; do
   sign --identifier "media.watchmy.WatchMyMedia.$tool" "$app/Contents/Helpers/$tool"
 done
+# launchd runs that helper as root only if it meets the service plist's
+# SpawnConstraint: checked against the helper as signed, and sealed in with
+# the app.
+"$root/macos/service-constraint.sh" "$app/Contents/Library/LaunchDaemons/media.watchmy.WatchMyMedia.worker.plist" \
+  "$app/Contents/Helpers/watchmymedia"
 sign "$app"
 codesign --verify --deep --strict "$app"
 echo "built $app ($version, build $build, $arches; signed: $IDENTITY)"

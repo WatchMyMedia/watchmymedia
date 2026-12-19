@@ -136,8 +136,14 @@ puts in the bundle's `Contents/Library/LaunchDaemons` for `SMAppService.daemon`.
 Settings offers it only to an app in `/Applications`, not one on its disk image, in
 Downloads or translocated, since launchd runs the bundle's helper as root. Each helper
 is signed with an identifier that never changes, `media.watchmy.WatchMyMedia.<tool>`
-(the service runs `media.watchmy.WatchMyMedia.watchmymedia`), and the user who
-registered the service keeps a digest of its plist: when an update changes the plist,
+(the service runs `media.watchmy.WatchMyMedia.watchmymedia`). The service's plist
+carries a `SpawnConstraint` with the release team (`6R8GZD78G3`) and that identifier,
+which launchd enforces from macOS 14, the oldest the app runs on: a helper another
+program put in the app's folder doesn't start as root. `macos/service-constraint.sh`,
+run by `build-app.sh` before it seals the bundle, checks the helper it signed against
+both; an ad hoc build's copy names the identifier alone, since its signature has no
+team, and a build signed by another team's Developer ID stops until that team is put in
+the plist. The user who registered the service keeps a digest of its plist: when an update changes the plist,
 the app registers the service again at its next launch so launchd takes the new one.
 Only that user's app, or the claiming user's, unregisters it.
 launchd runs it as root in `/Library/Application Support/WatchMyMedia Worker`, which
