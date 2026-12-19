@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"net/netip"
@@ -69,8 +70,10 @@ type Worker struct {
 	Server, ServerID, ServerKey string
 	// Key is the key it joins with: a workers key the server was given
 	// (WATCHMYMEDIA_WORKER_KEY, which wins, and which is taken out of the
-	// environment once read, so no ffmpeg it starts has it), or what
-	// KeyFile holds: the machine's own key; "" asks to join.
+	// environment once read, so no ffmpeg it starts has it), or one read
+	// from a descriptor an app passes (WATCHMYMEDIA_WORKER_KEY_FD, ReadKeyFD;
+	// not with the other), or what KeyFile holds: the machine's own key;
+	// "" asks to join.
 	Key string
 	// KeyFile is where the machine's own key is kept, which the worker
 	// makes when it first asks to join (WATCHMYMEDIA_WORKER_KEY_FILE; key
@@ -162,6 +165,17 @@ func LoadWorker() (Worker, error) {
 	// The key is read once: ffmpeg, and anything else the worker starts,
 	// never has it.
 	_ = os.Unsetenv(EnvPrefix + "WORKER_KEY")
+	if v, ok := os.LookupEnv(EnvPrefix + "WORKER_KEY_FD"); ok {
+		_ = os.Unsetenv(EnvPrefix + "WORKER_KEY_FD")
+		if strings.TrimSpace(w.Key) != "" {
+			return Worker{}, fmt.Errorf("set %sWORKER_KEY or %sWORKER_KEY_FD, not both", EnvPrefix, EnvPrefix)
+		}
+		key, err := ReadKeyFD(v)
+		if err != nil {
+			return Worker{}, fmt.Errorf("%sWORKER_KEY_FD: %w", EnvPrefix, err)
+		}
+		w.Key = key
+	}
 	w.ServerID, w.Server, w.ServerKey = ParseWorkerServer(os.Getenv(EnvPrefix + "WORKER_SERVER"))
 	w.KeyFile = os.Getenv(EnvPrefix + "WORKER_KEY_FILE")
 	w.RunAs = strings.TrimSpace(os.Getenv(EnvPrefix + "WORKER_RUN_AS"))
@@ -225,6 +239,38 @@ func LoadWorker() (Worker, error) {
 	}
 	w.Key = strings.TrimSpace(w.Key)
 	return w, w.check()
+}
+
+// maxKeyFD is the most ReadKeyFD reads: a key is a few dozen bytes.
+const maxKeyFD = 4 << 10
+
+// ReadKeyFD reads the worker's key from the descriptor v names
+// (WATCHMYMEDIA_WORKER_KEY_FD): an inherited one, 3 or more, or on Windows
+// an inheritable handle's value, read to its end and closed. An app hands
+// the key over this way because a process's environment can be read by
+// others of the same user (`ps eww` on a Mac) even after it unsets it.
+func ReadKeyFD(v string) (string, error) {
+	n, err := strconv.ParseUint(strings.TrimSpace(v), 10, 64)
+	if err != nil || n < 3 {
+		return "", fmt.Errorf("%q is not a descriptor the worker inherited (3 or more)", v)
+	}
+	f := os.NewFile(uintptr(n), "worker key")
+	if f == nil {
+		return "", fmt.Errorf("%q is not an open descriptor", v)
+	}
+	defer func() { _ = f.Close() }()
+	b, err := io.ReadAll(io.LimitReader(f, maxKeyFD+1))
+	switch {
+	case err != nil:
+		return "", fmt.Errorf("reading the key: %w", err)
+	case len(b) > maxKeyFD:
+		return "", fmt.Errorf("more than %d bytes: not a key", maxKeyFD)
+	}
+	key := strings.TrimSpace(string(b))
+	if key == "" {
+		return "", errors.New("it gave no key")
+	}
+	return key, nil
 }
 
 // ParseWorkerServer reads WATCHMYMEDIA_WORKER_SERVER: the server's address,
