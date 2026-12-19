@@ -42,7 +42,7 @@ type WorkersHub struct {
 	Version             string          `json:"version" doc:"This server's version. A worker of another version is listed and takes no plays."`
 	Image               string          `json:"image" doc:"The container image a worker runs: this server's version's."`
 	Addresses           []string        `json:"addresses" nullable:"false" doc:"This server's own addresses on the local network, suggested as the one workers reach it at."`
-	Requests            []WorkerRequest `json:"requests,omitempty" required:"false" nullable:"false" doc:"Machines asking to join as workers now, oldest first, each with the code it shows; getWorkerRequests gives the same. Absent from servers before joining by approval."`
+	Requests            []WorkerRequest `json:"requests" required:"false" nullable:"false" doc:"Machines asking to join as workers now, oldest first, each with the code it shows; getWorkerRequests gives the same. Absent from servers before joining by approval."`
 	Commands            *WorkerCommands `json:"commands,omitempty" required:"false" doc:"What starts a worker on Linux and in Docker, which then asks to join: no key in either."`
 }
 
@@ -258,19 +258,48 @@ func registerWorkers(h huma.API, deps Deps) {
 	huma.Register(h, op("getWorkerRequests", http.MethodGet, "/settings/workers/requests", "Machines asking to join as workers",
 		"Each machine that asked to join from the local network and is waiting for an answer, oldest first: at most five, each for ten minutes. From memory."),
 		func(ctx context.Context, _ *struct{}) (*WorkerRequestsOutput, error) {
-			return nil, huma.Error501NotImplemented("not built yet")
+			pool, err := workersOf(deps)
+			if err != nil {
+				return nil, err
+			}
+			out := &WorkerRequestsOutput{}
+			out.Body.Requests = requestViews(pool.Requests())
+			return out, nil
 		})
 
 	huma.Register(h, op("getWorkerRequestByCode", http.MethodGet, "/settings/workers/requests/by-code/{code}", "The machine asking to join with a code",
 		"For the page an app opens to approve the machine it runs on. 404 when no machine waiting shows the code."),
 		func(ctx context.Context, in *WorkerRequestCodeInput) (*WorkerRequestOutput, error) {
-			return nil, huma.Error501NotImplemented("not built yet")
+			pool, err := workersOf(deps)
+			if err != nil {
+				return nil, err
+			}
+			r, err := pool.RequestByCode(in.Code)
+			if err != nil {
+				return nil, workerRequestError(err)
+			}
+			return &WorkerRequestOutput{Body: requestView(r)}, nil
 		})
 
 	huma.Register(h, op("approveWorkerRequest", http.MethodPost, "/settings/workers/requests/{id}/approve", "Approve a machine asking to join",
 		"Makes the machine a key of its own, which it is given once when it next asks, and lists it as a worker; it joins and tests itself. Away from home it asks for the password first (problem type confirm-password). 404 once the request has been answered or has lapsed."),
 		func(ctx context.Context, in *WorkerRequestIDInput) (*WorkerDetailOutput, error) {
-			return nil, huma.Error501NotImplemented("not built yet")
+			if err := requireConfirmed(ctx, deps, "approveWorkerRequest", in.ID); err != nil {
+				return nil, err
+			}
+			pool, err := workersOf(deps)
+			if err != nil {
+				return nil, err
+			}
+			name, err := pool.Approve(ctx, in.ID)
+			if err != nil {
+				return nil, workerRequestError(err)
+			}
+			d, err := workerDetail(ctx, deps, pool, name)
+			if err != nil {
+				return nil, err
+			}
+			return &WorkerDetailOutput{Body: d}, nil
 		})
 
 	huma.Register(h, func() huma.Operation {
@@ -279,7 +308,11 @@ func registerWorkers(h huma.API, deps Deps) {
 		o.DefaultStatus = http.StatusNoContent
 		return o
 	}(), func(ctx context.Context, in *WorkerRequestIDInput) (*struct{}, error) {
-		return nil, huma.Error501NotImplemented("not built yet")
+		pool, err := workersOf(deps)
+		if err != nil {
+			return nil, err
+		}
+		return nil, workerRequestError(pool.TurnAway(in.ID))
 	})
 
 	huma.Register(h, op("getWorker", http.MethodGet, "/settings/workers/{name}", "A transcoding worker",
@@ -289,28 +322,9 @@ func registerWorkers(h huma.API, deps Deps) {
 			if err != nil {
 				return nil, err
 			}
-			w, err := pool.Worker(ctx, in.Name)
-			if err != nil {
-				return nil, workerError(err, in.Name)
-			}
-			d := WorkerDetail{Worker: workerView(w, pool.Version()), Plays: []activity.LivePlay{}}
-			keys, err := pool.Keys(ctx)
+			d, err := workerDetail(ctx, deps, pool, in.Name)
 			if err != nil {
 				return nil, err
-			}
-			for _, k := range keys {
-				if k.ID == keyIDOf(w) {
-					d.KeyName = k.Name
-				}
-			}
-			if deps.Activity != nil && w.Joined {
-				plays, _ := deps.Activity.Live(activity.Viewer{Admin: true})
-				machines(deps, plays)
-				for _, p := range plays {
-					if p.Transcode != nil && p.Transcode.Machine == w.Name {
-						d.Plays = append(d.Plays, p)
-					}
-				}
 			}
 			return &WorkerDetailOutput{Body: d}, nil
 		})
@@ -342,7 +356,14 @@ func registerWorkers(h huma.API, deps Deps) {
 					return nil, workerError(err, in.Name)
 				}
 			}
-			w, err := pool.Worker(ctx, in.Name)
+			name := in.Name
+			if b.Name != nil {
+				if err := pool.Rename(ctx, in.Name, *b.Name); err != nil {
+					return nil, workerError(err, in.Name)
+				}
+				name = strings.TrimSpace(*b.Name)
+			}
+			w, err := pool.Worker(ctx, name)
 			if err != nil {
 				return nil, workerError(err, in.Name)
 			}
@@ -505,8 +526,66 @@ func workerError(err error, name string) error {
 		return huma.Error404NotFound("no worker called " + name)
 	case errors.Is(err, workers.ErrWorkerJoined):
 		return problem(http.StatusConflict, workerJoinedType, name+" is running, so it would join again with its key. Stop it first, or revoke its key to cut off every machine that uses it.")
+	case errors.Is(err, workers.ErrNameTaken):
+		return huma.Error409Conflict("another worker is called that")
+	case errors.Is(err, workers.ErrSetting):
+		return huma.Error422UnprocessableEntity(strings.TrimPrefix(err.Error(), workers.ErrSetting.Error()+": "))
 	}
 	return err
+}
+
+// workerRequestError is a request's error as the API answers it.
+func workerRequestError(err error) error {
+	if errors.Is(err, workers.ErrNoSuchRequest) {
+		return huma.Error404NotFound(err.Error())
+	}
+	return err
+}
+
+func requestView(r workers.RequestInfo) WorkerRequest {
+	return WorkerRequest{ID: r.ID, Code: r.Code, Name: r.Name, Install: r.Install, System: systemView(r.System), Address: r.Address,
+		AskedAt: r.AskedAt, ExpiresAt: r.ExpiresAt}
+}
+
+func requestViews(list []workers.RequestInfo) []WorkerRequest {
+	out := make([]WorkerRequest, len(list))
+	for i, r := range list {
+		out[i] = requestView(r)
+	}
+	return out
+}
+
+func systemView(s workers.System) WorkerSystem {
+	return WorkerSystem{OS: s.OS, Arch: s.Arch, Model: s.Model, GPU: s.GPU}
+}
+
+// workerDetail is the worker called name, with the plays it converts now
+// and the name of the key it last joined with.
+func workerDetail(ctx context.Context, deps Deps, pool *workers.Server, name string) (WorkerDetail, error) {
+	w, err := pool.Worker(ctx, name)
+	if err != nil {
+		return WorkerDetail{}, workerError(err, name)
+	}
+	d := WorkerDetail{Worker: workerView(w, pool.Version()), Plays: []activity.LivePlay{}}
+	keys, err := pool.Keys(ctx)
+	if err != nil {
+		return WorkerDetail{}, err
+	}
+	for _, k := range keys {
+		if k.ID == keyIDOf(w) {
+			d.KeyName = k.Name
+		}
+	}
+	if deps.Activity != nil && w.Joined {
+		plays, _ := deps.Activity.Live(activity.Viewer{Admin: true})
+		machines(deps, plays)
+		for _, p := range plays {
+			if p.Transcode != nil && p.Transcode.Machine == w.Name {
+				d.Plays = append(d.Plays, p)
+			}
+		}
+	}
+	return d, nil
 }
 
 // workersHub is the Transcoding page's reply. With no worker joined and no
@@ -527,7 +606,7 @@ func workersHub(ctx context.Context, deps Deps) (WorkersHub, error) {
 	if pool == nil {
 		return hub, nil
 	}
-	hub.Requests = []WorkerRequest{}
+	hub.Requests = requestViews(pool.Requests())
 	hub.Placement, hub.PlacementFromConfig, hub.HasKey = string(pool.Placement()), pool.PlacementConfigured(), pool.HasKey()
 	hub.Server.Converts = !hub.HasKey || pool.Placement() != workers.WorkersOnly
 	if !pool.Ever() {
@@ -549,7 +628,10 @@ func workersHub(ctx context.Context, deps Deps) (WorkersHub, error) {
 		hub.Workers = append(hub.Workers, workerView(w, pool.Version()))
 	}
 	for _, k := range keys {
-		hub.Keys = append(hub.Keys, keyView(k, list))
+		// A machine's own key is listed on its worker's page.
+		if k.Machine == "" {
+			hub.Keys = append(hub.Keys, keyView(k, list))
+		}
 	}
 	return hub, nil
 }
@@ -587,7 +669,12 @@ func keyView(k workers.KeyInfo, list []workers.WorkerInfo) WorkerKey {
 func workerView(w workers.WorkerInfo, version string) Worker {
 	v := Worker{Name: w.Name, State: string(w.State), Reason: workerReason(w, version), Joined: w.Joined, SafeToStop: w.SafeToStop, Version: w.Version,
 		KeyID: keyIDOf(w), Address: w.Address, Software: w.Software, AllowSoftware: w.AllowSoftware, Paused: w.Paused,
-		Automatic: w.Automatic, Limit: w.Limit, Used: w.Used, Folders: make([]WorkerFolder, 0, len(w.Folders)), FirstSeen: w.FirstSeen, LastSeen: w.LastSeen}
+		Automatic: w.Automatic, Limit: w.Limit, Used: w.Used, Folders: make([]WorkerFolder, 0, len(w.Folders)), FirstSeen: w.FirstSeen, LastSeen: w.LastSeen,
+		Install: w.Install, OwnKey: w.OwnKey}
+	if w.System != nil {
+		sys := systemView(*w.System)
+		v.System = &sys
+	}
 	if w.MaxPlays != nil {
 		v.MaxPlays = *w.MaxPlays
 	}
@@ -628,6 +715,9 @@ func workerReason(w workers.WorkerInfo, version string) string {
 	case workers.StateDraining:
 		return "It is stopping: it finishes the plays it has and takes no new ones."
 	case workers.StateNotAnswering:
+		if w.OwnKey && w.Capabilities.Encoder == "" {
+			return "It was approved, and joins once it has its key."
+		}
 		return "It isn't connected to this server."
 	}
 	return ""

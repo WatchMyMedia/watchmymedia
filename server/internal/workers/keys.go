@@ -54,16 +54,21 @@ type Keyring struct {
 	config string
 	// live are the database's keys that admit; any is set while there is
 	// one, or a configuration key; made while the database has a key, even
-	// a revoked one.
-	live atomic.Pointer[[]liveKey]
-	any  atomic.Bool
-	made atomic.Bool
-	mu   sync.Mutex // makes and revokes, one at a time
+	// a revoked one. removed are the hashes of machines' own keys that were
+	// revoked, so a removed machine is told so.
+	live    atomic.Pointer[[]liveKey]
+	removed atomic.Pointer[[][sha256.Size]byte]
+	any     atomic.Bool
+	made    atomic.Bool
+	mu      sync.Mutex // makes and revokes, one at a time
 }
 
 type liveKey struct {
 	id   int64
 	hash [sha256.Size]byte
+	// machine is the worker the key belongs to, "" for a key made for
+	// start-up files.
+	machine string
 }
 
 // NewKeyring reads the keys that admit from q, with config, the
@@ -82,14 +87,21 @@ func (k *Keyring) load(ctx context.Context) error {
 		return err
 	}
 	live := make([]liveKey, 0, len(rows))
+	var removed [][sha256.Size]byte
 	for _, r := range rows {
 		var h [sha256.Size]byte
-		if r.RevokedAt != nil || copy(h[:], r.Hash) != sha256.Size {
+		if copy(h[:], r.Hash) != sha256.Size {
 			continue
 		}
-		live = append(live, liveKey{id: r.ID, hash: h})
+		switch {
+		case r.RevokedAt == nil:
+			live = append(live, liveKey{id: r.ID, hash: h, machine: deref(r.Machine)})
+		case r.Machine != nil:
+			removed = append(removed, h)
+		}
 	}
 	k.live.Store(&live)
+	k.removed.Store(&removed)
 	k.any.Store(k.config != "" || len(live) > 0)
 	k.made.Store(len(rows) > 0)
 	return nil
@@ -119,6 +131,28 @@ func (k *Keyring) Admit(key string) (int64, bool) {
 	return id, found == 1
 }
 
+// Machine is the worker key id belongs to, "" for a key made for
+// start-up files or the configuration's.
+func (k *Keyring) Machine(id int64) string {
+	for _, l := range *k.live.Load() {
+		if l.id == id {
+			return l.machine
+		}
+	}
+	return ""
+}
+
+// Removed reports whether key was a machine's own key, revoked when an
+// admin removed the machine.
+func (k *Keyring) Removed(key string) bool {
+	h := keyHash(key)
+	found := 0
+	for _, r := range *k.removed.Load() {
+		found |= subtle.ConstantTimeCompare(h[:], r[:])
+	}
+	return found == 1
+}
+
 // Used records that key id admitted a worker now.
 func (k *Keyring) Used(ctx context.Context, id int64) error {
 	if id == ConfigKeyID {
@@ -138,6 +172,9 @@ type KeyInfo struct {
 	Created    time.Time
 	LastUsed   *time.Time
 	Revoked    *time.Time
+	// Machine is the worker a machine's own key belongs to, "" for a key
+	// made for start-up files.
+	Machine string
 }
 
 // ErrKeyName refuses a key's name.
@@ -161,6 +198,55 @@ func (k *Keyring) Make(ctx context.Context, name string) (string, KeyInfo, error
 		return "", KeyInfo{}, err
 	}
 	return key, keyInfo(row), nil
+}
+
+// MakeMachine makes the worker called name a key of its own, when an
+// admin approves the machine asking to join, and returns it the one time
+// it is seen.
+func (k *Keyring) MakeMachine(ctx context.Context, name string) (string, KeyInfo, error) {
+	key := NewKey()
+	h := keyHash(key)
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	row, err := k.q.CreateMachineKey(ctx, db.CreateMachineKeyParams{Name: name, Hash: h[:], Machine: &name})
+	if err != nil {
+		return "", KeyInfo{}, err
+	}
+	if err := k.load(ctx); err != nil {
+		return "", KeyInfo{}, err
+	}
+	return key, keyInfo(row), nil
+}
+
+// RevokeMachine revokes the keys of the worker called name, and reports
+// the IDs of those that admitted until now.
+func (k *Keyring) RevokeMachine(ctx context.Context, name string) ([]int64, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	var ids []int64
+	for _, l := range *k.live.Load() {
+		if l.machine == name {
+			ids = append(ids, l.id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	if _, err := k.q.RevokeMachineKeys(ctx, &name); err != nil {
+		return nil, err
+	}
+	return ids, k.load(ctx)
+}
+
+// RenameMachine moves the keys of the worker called from to the worker
+// called to.
+func (k *Keyring) RenameMachine(ctx context.Context, from, to string) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if _, err := k.q.RenameMachineKeys(ctx, db.RenameMachineKeysParams{NewName: &to, OldName: &from}); err != nil {
+		return err
+	}
+	return k.load(ctx)
 }
 
 // ErrNoSuchKey is a key that isn't there to revoke, or the configuration's.
@@ -202,5 +288,13 @@ func (k *Keyring) List(ctx context.Context) ([]KeyInfo, error) {
 }
 
 func keyInfo(r db.WorkerKey) KeyInfo {
-	return KeyInfo{ID: r.ID, Name: r.Name, Created: db.ParseTime(r.CreatedAt), LastUsed: db.ParseTimePtr(r.LastUsedAt), Revoked: db.ParseTimePtr(r.RevokedAt)}
+	return KeyInfo{ID: r.ID, Name: r.Name, Created: db.ParseTime(r.CreatedAt), LastUsed: db.ParseTimePtr(r.LastUsedAt), Revoked: db.ParseTimePtr(r.RevokedAt),
+		Machine: deref(r.Machine)}
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }

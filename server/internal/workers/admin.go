@@ -115,7 +115,7 @@ func settingsOf(w db.Worker) workerSettings {
 // record notes that name joined, and returns its record with what the
 // admin set for it. Workers not seen for goneFor leave the list here, and
 // when it is read: nothing runs in the background for it.
-func (s *Server) record(ctx context.Context, name string, keyID int64, version string, caps json.RawMessage, now time.Time) (db.Worker, error) {
+func (s *Server) record(ctx context.Context, name string, keyID int64, req joinRequest, now time.Time) (db.Worker, error) {
 	if err := s.keys.Used(ctx, keyID); err != nil {
 		return db.Worker{}, err
 	}
@@ -126,7 +126,16 @@ func (s *Server) record(ctx context.Context, name string, keyID int64, version s
 	if keyID != ConfigKeyID {
 		key = &keyID
 	}
-	return s.q.RecordWorkerJoin(ctx, db.RecordWorkerJoinParams{Name: name, KeyID: key, Now: db.FormatTime(now), Version: version, Capabilities: string(caps)})
+	var system []byte
+	if req.System != nil {
+		system, _ = json.Marshal(req.System.clean())
+	}
+	install := ""
+	if req.Install != "" {
+		install = installKind(req.Install)
+	}
+	return s.q.RecordWorkerJoin(ctx, db.RecordWorkerJoinParams{Name: name, KeyID: key, Now: db.FormatTime(now), Version: req.Version, Capabilities: string(req.Capabilities),
+		Install: install, System: string(system)})
 }
 
 // seen notes that a joined worker is still there.
@@ -169,6 +178,12 @@ type WorkerInfo struct {
 	// while joined: itself, or through the server and why.
 	Folders             []FolderRead
 	FirstSeen, LastSeen time.Time
+	// Install and System are how it was installed and what it runs on,
+	// as it last said ("" and nil when it didn't), and OwnKey is set when
+	// it joins with a key of its own, made when an admin approved it.
+	Install string
+	System  *System
+	OwnKey  bool
 }
 
 // Workers lists the workers: those joined, and those seen in the last week
@@ -189,7 +204,7 @@ func (s *Server) Workers(ctx context.Context) ([]WorkerInfo, error) {
 	s.mu.Lock()
 	joined := map[string]*worker{}
 	for _, wk := range s.workers {
-		joined[wk.name] = wk
+		joined[wk.Name()] = wk
 	}
 	sessions := map[*worker][]string{}
 	for _, j := range s.jobs {
@@ -200,7 +215,16 @@ func (s *Server) Workers(ctx context.Context) ([]WorkerInfo, error) {
 	out := make([]WorkerInfo, 0, len(rows))
 	for _, r := range rows {
 		info := WorkerInfo{Name: r.Name, Version: r.Version, State: StateNotAnswering, KeyID: r.KeyID,
-			FirstSeen: db.ParseTime(r.FirstSeen), LastSeen: db.ParseTime(r.LastSeen)}
+			FirstSeen: db.ParseTime(r.FirstSeen), LastSeen: db.ParseTime(r.LastSeen), Install: r.Install}
+		if r.System != "" {
+			var sys System
+			if json.Unmarshal([]byte(r.System), &sys) == nil {
+				info.System = &sys
+			}
+		}
+		if r.KeyID != nil {
+			info.OwnKey = s.keys.Machine(*r.KeyID) == r.Name
+		}
 		set := settingsOf(r)
 		info.Paused, info.AllowSoftware, info.MaxPlays = set.paused, set.allowSoftware, set.maxPlays
 		if wk := joined[r.Name]; wk != nil {
@@ -218,7 +242,8 @@ func (s *Server) Workers(ctx context.Context) ([]WorkerInfo, error) {
 			info.Limit = limitFor(caps, 0, set.maxPlays)
 			info.Automatic = limitFor(caps, 0, nil)
 		}
-		info.Software = software(info.Capabilities)
+		// One approved that hasn't joined yet hasn't tested what it has.
+		info.Software = info.Capabilities.Encoder != "" && software(info.Capabilities)
 		out = append(out, info)
 	}
 	s.mu.Unlock()
@@ -261,7 +286,7 @@ func (s *Server) Machines() []MachineLoad {
 	}
 	out := make([]MachineLoad, 0, len(s.workers))
 	for _, wk := range s.workers {
-		out = append(out, MachineLoad{Name: wk.name, State: wk.state(), Encoder: wk.caps.Encoder, HWAccel: wk.caps.HWAccel, Limit: wk.limit, Used: wk.used})
+		out = append(out, MachineLoad{Name: wk.Name(), State: wk.state(), Encoder: wk.caps.Encoder, HWAccel: wk.caps.HWAccel, Limit: wk.limit, Used: wk.used})
 	}
 	s.mu.Unlock()
 	slices.SortFunc(out, func(a, b MachineLoad) int { return strings.Compare(a.Name, b.Name) })
@@ -303,17 +328,6 @@ func settingChanged(n int64, err error) error {
 	return err
 }
 
-// SetPaused sets whether a worker takes new plays ("Take new plays" off is
-// paused). A paused worker finishes the runs it has; the plays on it move
-// their next runs to another machine where one can take them.
-func (s *Server) SetPaused(ctx context.Context, name string, paused bool) error {
-	if err := settingChanged(s.q.SetWorkerPaused(ctx, db.SetWorkerPausedParams{Paused: boolInt(paused), Name: name})); err != nil {
-		return err
-	}
-	s.change(name, func(wk *worker) { wk.settings.paused = paused })
-	return nil
-}
-
 // AllowSoftware sets whether a worker that would convert on its processor
 // takes plays.
 func (s *Server) AllowSoftware(ctx context.Context, name string, allow bool) error {
@@ -324,30 +338,12 @@ func (s *Server) AllowSoftware(ctx context.Context, name string, allow bool) err
 	return nil
 }
 
-// SetLimit sets how many plays a worker converts at once: nil for what
-// its own setting or speed gives.
-func (s *Server) SetLimit(ctx context.Context, name string, plays *int) error {
-	var n *int64
-	if plays != nil {
-		v := int64(max(*plays, 0))
-		n = &v
-	}
-	if err := settingChanged(s.q.SetWorkerMaxPlays(ctx, db.SetWorkerMaxPlaysParams{MaxPlays: n, Name: name})); err != nil {
-		return err
-	}
-	s.change(name, func(wk *worker) {
-		wk.settings.maxPlays = plays
-		wk.limit = limitFor(wk.caps, wk.ownMax, plays)
-	})
-	return nil
-}
-
 // change applies a setting to the worker joined as name, if it is.
 func (s *Server) change(name string, apply func(*worker)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, wk := range s.workers {
-		if wk.name == name {
+		if wk.Name() == name {
 			apply(wk)
 		}
 	}
@@ -359,7 +355,7 @@ func (s *Server) Retest(name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, wk := range s.workers {
-		if wk.name == name {
+		if wk.Name() == name {
 			wk.testing = true
 			wk.queueLocked(orders{Test: true})
 			return nil
@@ -368,18 +364,35 @@ func (s *Server) Retest(name string) error {
 	return ErrNoSuchWorker
 }
 
-// Forget removes a worker that isn't joined from the list, with what the
-// admin set for it.
+// Forget removes a worker from the list, with what the admin set for it.
+// One with a key of its own has the key revoked, and is cut off at once if
+// it is joined: it is told it was removed, and asks again to come back.
+// Another that is joined is refused, since it would join again with its
+// key.
 func (s *Server) Forget(ctx context.Context, name string) error {
+	revoked, err := s.keys.RevokeMachine(ctx, name)
+	if err != nil {
+		return err
+	}
 	s.mu.Lock()
 	for _, wk := range s.workers {
-		if wk.name == name {
+		switch {
+		case slices.Contains(revoked, wk.key):
+			s.dropLocked(wk, "an admin removed it")
+		case wk.Name() == name:
 			s.mu.Unlock()
 			return ErrWorkerJoined
 		}
 	}
 	s.mu.Unlock()
-	return settingChanged(s.q.DeleteWorker(ctx, name))
+	if len(revoked) > 0 {
+		s.log.Info("worker removed, and its key revoked", "worker", name)
+	}
+	if err := settingChanged(s.q.DeleteWorker(ctx, name)); err != nil {
+		return err
+	}
+	s.changed()
+	return nil
 }
 
 // HasKey reports whether there is a key a worker may join with: without

@@ -5,6 +5,18 @@
 INSERT INTO worker_keys (name, hash) VALUES (?, ?)
 RETURNING *;
 
+-- A key of a machine's own, made when an admin approved it
+-- (00068_worker_machine_keys.sql).
+-- name: CreateMachineKey :one
+INSERT INTO worker_keys (name, hash, machine) VALUES (?, ?, ?)
+RETURNING *;
+
+-- name: RevokeMachineKeys :execrows
+UPDATE worker_keys SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE machine = ? AND revoked_at IS NULL;
+
+-- name: RenameMachineKeys :execrows
+UPDATE worker_keys SET machine = sqlc.arg(new_name) WHERE machine = sqlc.arg(old_name);
+
 -- Every key, revoked ones too: the server keeps in memory the hashes of
 -- those that still let a worker join, and whether any was ever made.
 -- name: ListWorkerKeys :many
@@ -19,11 +31,24 @@ UPDATE worker_keys SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE 
 -- A worker joined: its record is made the first time, and what it sent
 -- replaces what it sent before; the admin's settings for it stay.
 -- name: RecordWorkerJoin :one
-INSERT INTO workers (name, key_id, first_seen, last_seen, version, capabilities)
-VALUES (sqlc.arg(name), sqlc.narg(key_id), sqlc.arg(now), sqlc.arg(now), sqlc.arg(version), sqlc.arg(capabilities))
+INSERT INTO workers (name, key_id, first_seen, last_seen, version, capabilities, install, system)
+VALUES (sqlc.arg(name), sqlc.narg(key_id), sqlc.arg(now), sqlc.arg(now), sqlc.arg(version), sqlc.arg(capabilities), sqlc.arg(install), sqlc.arg(system))
 ON CONFLICT (name) DO UPDATE SET key_id = excluded.key_id, last_seen = excluded.last_seen,
-    version = excluded.version, capabilities = excluded.capabilities
+    version = excluded.version, capabilities = excluded.capabilities, install = excluded.install, system = excluded.system
 RETURNING *;
+
+-- A machine an admin approved, before it joins: listed with its key, and
+-- what it said when it asked. A record of the name it takes over keeps
+-- what the admin set for it.
+-- name: RecordWorkerApproved :one
+INSERT INTO workers (name, key_id, first_seen, last_seen, version, install, system)
+VALUES (sqlc.arg(name), sqlc.arg(key_id), sqlc.arg(now), sqlc.arg(now), sqlc.arg(version), sqlc.arg(install), sqlc.arg(system))
+ON CONFLICT (name) DO UPDATE SET key_id = excluded.key_id, last_seen = excluded.last_seen,
+    version = excluded.version, install = excluded.install, system = excluded.system
+RETURNING *;
+
+-- name: RenameWorker :execrows
+UPDATE workers SET name = sqlc.arg(new_name) WHERE name = sqlc.arg(old_name);
 
 -- name: SeenWorker :exec
 UPDATE workers SET last_seen = ? WHERE name = ?;
@@ -50,6 +75,9 @@ UPDATE workers SET allow_software = ? WHERE name = ?;
 DELETE FROM workers WHERE name = ?;
 
 -- Workers not seen since a week ago leave the list. A joined worker's
--- last_seen is written again while it stays (workers.seenEvery).
+-- last_seen is written again while it stays (workers.seenEvery). One with
+-- a key of its own that still joins stays, as a machine away for a while
+-- comes back with it, until an admin removes it.
 -- name: DeleteWorkersSeenBefore :execrows
-DELETE FROM workers WHERE last_seen < ?;
+DELETE FROM workers WHERE last_seen < ?
+    AND NOT EXISTS (SELECT 1 FROM worker_keys k WHERE k.machine = workers.name AND k.revoked_at IS NULL);

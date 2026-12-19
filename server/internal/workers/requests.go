@@ -1,18 +1,38 @@
 package workers
 
-import "time"
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/big"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"watchmymedia/server/internal/config"
+	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/events"
+	"watchmymedia/server/internal/updates"
+)
 
 // How a worker program was installed, which it says when it asks to join
 // and when it joins (WATCHMYMEDIA_WORKER_INSTALL, else the server's own
 // WATCHMYMEDIA_INSTALL), so the server words updating and stopping it by
 // it.
 const (
-	InstallMacApp         = "macos-app"
-	InstallWindowsApp     = "windows-app"
+	InstallMacApp         = updates.InstallMacApp
+	InstallWindowsApp     = updates.InstallWindowsApp
 	InstallWindowsService = "windows-service"
-	InstallDeb            = "deb"
-	InstallRPM            = "rpm"
-	InstallDocker         = "docker"
+	InstallDeb            = updates.InstallDeb
+	InstallRPM            = updates.InstallRpm
+	InstallDocker         = updates.InstallDocker
 	// InstallArchive is the program run from the server's archive, and
 	// what any other kind is taken as.
 	InstallArchive = "archive"
@@ -55,4 +75,465 @@ const ChangedEvent = "workers.changed"
 type Changed struct {
 	// Requests is how many machines are asking to join now.
 	Requests int `json:"requests"`
+}
+
+// Asking to join: a machine with no key asks from the local network, shows
+// the code it is given, and holds a request for its answer until an admin
+// approves it on the server (making it a key of its own) or turns it away.
+// The requests are kept in memory only.
+const (
+	askPath = Prefix + "/ask"
+	// askFor is how long a request waits for an answer; maxAsks how many
+	// wait at once; askAgainAfter how long a machine turned away waits
+	// before asking again.
+	askFor        = 10 * time.Minute
+	maxAsks       = 5
+	askAgainAfter = time.Minute
+	// CodeAlphabet is what a code is made of: no 0 and O, no 1 and I.
+	CodeAlphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+	codeLength   = 4
+	// maxCooling is how many addresses turned away are remembered.
+	maxCooling = 256
+	// maxSystemField is the most characters kept of each part of what a
+	// machine says it runs on.
+	maxSystemField = 64
+)
+
+// askRequest is POST /api/worker/ask's body.
+type askRequest struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	Install string `json:"install"`
+	System  System `json:"system"`
+}
+
+// askReply is a request made: the code to show, and the secret its
+// answer is asked for with.
+type askReply struct {
+	ID        string    `json:"id"`
+	Code      string    `json:"code"`
+	Secret    string    `json:"secret"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+// askRefusal is why a request isn't made, or its answer isn't given:
+// Error is one of the codes below, which the apps word.
+type askRefusal struct {
+	Error         string `json:"error"`
+	Message       string `json:"message,omitempty"`
+	ServerVersion string `json:"serverVersion,omitempty"`
+	// RetryAfter is how many seconds to wait before asking again.
+	RetryAfter int `json:"retryAfter,omitempty"`
+}
+
+// The refusals' codes.
+const (
+	refusedNotLocal   = "not_local"
+	refusedVersion    = "version"
+	refusedBusy       = "busy"
+	refusedTurnedAway = "turned_away"
+	refusedInvalid    = "invalid"
+	refusedExpired    = "expired"
+)
+
+// askAnswer is the answer to a request: waiting, approved (with the key,
+// given once, and the name it joins as) or turned_away.
+type askAnswer struct {
+	State      string `json:"state"`
+	Key        string `json:"key,omitempty"`
+	Name       string `json:"name,omitempty"`
+	RetryAfter int    `json:"retryAfter,omitempty"`
+}
+
+// The states of an answer.
+const (
+	answerWaiting    = "waiting"
+	answerApproved   = "approved"
+	answerTurnedAway = "turned_away"
+)
+
+type askState int
+
+const (
+	askWaiting askState = iota
+	// askApproving is being approved: its key is being made.
+	askApproving
+	askApproved
+	askTurnedAway
+)
+
+// pending is a machine's request.
+type pending struct {
+	RequestInfo
+	secret string
+	state  askState
+	// key and name are what approving gave it.
+	key, name string
+	// answered is closed once it is approved or turned away, gone once it
+	// is forgotten: its answer was given, or it lapsed.
+	answered, gone chan struct{}
+	expiry         *time.Timer
+}
+
+// asks are the machines asking to join, and the addresses of those turned
+// away, which may not ask again until askAgainAfter has passed.
+type asks struct {
+	mu      sync.Mutex
+	byID    map[string]*pending
+	cooling map[string]time.Time
+	// names serialises approving and renaming, which choose names.
+	names sync.Mutex
+}
+
+// waitingLocked are the requests no one has answered, oldest first.
+func (a *asks) waitingLocked() []*pending {
+	var out []*pending
+	for _, p := range a.byID {
+		if p.state == askWaiting || p.state == askApproving {
+			out = append(out, p)
+		}
+	}
+	slices.SortFunc(out, func(x, y *pending) int { return x.AskedAt.Compare(y.AskedAt) })
+	return out
+}
+
+// forgetLocked drops p: its answer was given, or it lapsed.
+func (a *asks) forgetLocked(p *pending) {
+	if a.byID[p.ID] != p {
+		return
+	}
+	delete(a.byID, p.ID)
+	p.expiry.Stop()
+	close(p.gone)
+}
+
+// waiting is how many requests wait for an answer.
+func (a *asks) waiting() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.waitingLocked())
+}
+
+// changed tells admins' pages that the requests or the workers changed.
+func (s *Server) changed() {
+	if s.bus == nil {
+		return
+	}
+	s.bus.Publish(events.Event{Type: ChangedEvent, Data: Changed{Requests: s.asks.waiting()}, To: &events.Audience{Anywhere: true}})
+}
+
+// refuseAsk answers a request to join with why it is refused.
+func refuseAsk(w http.ResponseWriter, status int, why askRefusal) {
+	if why.RetryAfter > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(why.RetryAfter))
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(why)
+}
+
+// seconds is d in whole seconds, at least one.
+func seconds(d time.Duration) int { return max(int((d+time.Second-1)/time.Second), 1) }
+
+// ask makes a request for a machine with no key. One from the same
+// address under the same name replaces the one it made before, as a
+// machine asking again does.
+func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
+	var req askRequest
+	if !readJSON(w, r, maxReport, &req) {
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if err := config.CheckWorkerName(name); err != nil {
+		refuseAsk(w, http.StatusBadRequest, askRefusal{Error: refusedInvalid, Message: err.Error()})
+		return
+	}
+	if req.Version != s.version {
+		refuseAsk(w, http.StatusConflict, askRefusal{Error: refusedVersion, ServerVersion: s.version,
+			Message: fmt.Sprintf("this server runs %s and the machine %s: a worker joins only on the same version", s.version, req.Version)})
+		return
+	}
+	from, now := clientAddr(r), s.now()
+	p := &pending{RequestInfo: RequestInfo{ID: newToken()[:16], Name: name, Install: installKind(req.Install), System: req.System.clean(),
+		Address: from, AskedAt: now, ExpiresAt: now.Add(askFor)}, secret: newToken(), answered: make(chan struct{}), gone: make(chan struct{})}
+	if why, status := s.asks.add(p, now, func() { s.expire(p) }); status != 0 {
+		refuseAsk(w, status, why)
+		return
+	}
+	s.log.Info("a machine asks to join as a worker: approve it in Settings › Transcoding", "worker", name, "code", p.Code, "install", p.Install, "from", from)
+	s.changed()
+	_ = writeJSON(w, askReply{ID: p.ID, Code: p.Code, Secret: p.secret, ExpiresAt: p.ExpiresAt})
+}
+
+// add keeps p and gives it a code, or says why it can't (a status that
+// isn't 0). lapse is called when p lapses.
+func (a *asks) add(p *pending, now time.Time, lapse func()) (askRefusal, int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if until, ok := a.cooling[p.Address]; ok {
+		if wait := until.Sub(now); wait > 0 {
+			return askRefusal{Error: refusedTurnedAway, RetryAfter: seconds(wait), Message: "an admin turned this machine away: it may ask again in a minute"}, http.StatusTooManyRequests
+		}
+		delete(a.cooling, p.Address)
+	}
+	waiting := a.waitingLocked()
+	for _, old := range waiting {
+		if old.Address == p.Address && old.Name == p.Name && old.state == askWaiting {
+			a.forgetLocked(old)
+			waiting = slices.DeleteFunc(waiting, func(x *pending) bool { return x == old })
+		}
+	}
+	if len(waiting) >= maxAsks {
+		return askRefusal{Error: refusedBusy, RetryAfter: seconds(waiting[0].ExpiresAt.Sub(now)),
+			Message: fmt.Sprintf("%d machines are already asking to join: it may ask again once one is answered", maxAsks)}, http.StatusTooManyRequests
+	}
+	for p.Code == "" || slices.ContainsFunc(waiting, func(x *pending) bool { return x.Code == p.Code }) {
+		p.Code = newCode()
+	}
+	if a.byID == nil {
+		a.byID = map[string]*pending{}
+	}
+	a.byID[p.ID] = p
+	p.expiry = time.AfterFunc(p.ExpiresAt.Sub(now), lapse)
+	return askRefusal{}, 0
+}
+
+// expire forgets p once its time is up, answered or not.
+func (s *Server) expire(p *pending) {
+	s.asks.mu.Lock()
+	s.asks.forgetLocked(p)
+	s.asks.mu.Unlock()
+	s.changed()
+}
+
+// newCode is codeLength random characters of CodeAlphabet.
+func newCode() string {
+	b := make([]byte, codeLength)
+	for i := range b {
+		n, _ := rand.Int(rand.Reader, big.NewInt(int64(len(CodeAlphabet))))
+		b[i] = CodeAlphabet[n.Int64()]
+	}
+	return string(b)
+}
+
+// installKind is how a machine says it was installed, as one of Installs;
+// archive for anything else.
+func installKind(v string) string {
+	if v == updates.InstallBinary || !slices.Contains(Installs, v) {
+		return InstallArchive
+	}
+	return v
+}
+
+// clean is what a machine said it runs on, each part cut short and
+// stripped of what doesn't print.
+func (sys System) clean() System {
+	clip := func(v string) string {
+		v = strings.TrimSpace(strings.Map(func(r rune) rune {
+			if !unicode.IsPrint(r) {
+				return -1
+			}
+			return r
+		}, strings.ToValidUTF8(v, "")))
+		if utf8.RuneCountInString(v) > maxSystemField {
+			v = string([]rune(v)[:maxSystemField])
+		}
+		return v
+	}
+	return System{OS: clip(sys.OS), Arch: clip(sys.Arch), Model: clip(sys.Model), GPU: clip(sys.GPU)}
+}
+
+// answer holds a machine's request for its answer up to pollWait: the key
+// once it is approved, given once, or that it was turned away. A request
+// answered or lapsed is not found.
+func (s *Server) answer(w http.ResponseWriter, r *http.Request) {
+	s.asks.mu.Lock()
+	p := s.asks.byID[r.PathValue("id")]
+	s.asks.mu.Unlock()
+	if p == nil {
+		refuseAsk(w, http.StatusNotFound, askRefusal{Error: refusedExpired, Message: "no such request: it was answered, or ten minutes passed; ask again"})
+		return
+	}
+	if !sameKey(bearer(r), p.secret) {
+		http.Error(w, "not this request's secret", http.StatusUnauthorized)
+		return
+	}
+	held := time.NewTimer(pollWait)
+	defer held.Stop()
+	for {
+		s.asks.mu.Lock()
+		var reply *askAnswer
+		switch p.state {
+		case askApproved:
+			reply = &askAnswer{State: answerApproved, Key: p.key, Name: p.name}
+			s.asks.forgetLocked(p)
+		case askTurnedAway:
+			reply = &askAnswer{State: answerTurnedAway, RetryAfter: seconds(s.asks.cooling[p.Address].Sub(s.now()))}
+			s.asks.forgetLocked(p)
+		}
+		s.asks.mu.Unlock()
+		if reply != nil {
+			_ = writeJSON(w, reply)
+			return
+		}
+		select {
+		case <-p.answered:
+		case <-p.gone:
+			refuseAsk(w, http.StatusNotFound, askRefusal{Error: refusedExpired, Message: "nobody approved the machine within ten minutes; ask again"})
+			return
+		case <-held.C:
+			_ = writeJSON(w, askAnswer{State: answerWaiting})
+			return
+		case <-r.Context().Done():
+			return
+		}
+	}
+}
+
+// ErrNoSuchRequest is a request that isn't waiting: it was answered, or
+// it lapsed.
+var ErrNoSuchRequest = errors.New("no machine is asking with that: it was answered, or ten minutes passed")
+
+// Requests are the machines asking to join now, oldest first, from memory.
+func (s *Server) Requests() []RequestInfo {
+	s.asks.mu.Lock()
+	defer s.asks.mu.Unlock()
+	waiting := s.asks.waitingLocked()
+	out := make([]RequestInfo, len(waiting))
+	for i, p := range waiting {
+		out[i] = p.RequestInfo
+	}
+	return out
+}
+
+// RequestByCode is the machine asking with code, in either case.
+func (s *Server) RequestByCode(code string) (RequestInfo, error) {
+	code = strings.ToUpper(strings.TrimSpace(code))
+	for _, r := range s.Requests() {
+		if r.Code == code {
+			return r, nil
+		}
+	}
+	return RequestInfo{}, ErrNoSuchRequest
+}
+
+// waitingFor marks the request id as being answered, and returns it; nil
+// when it isn't waiting.
+func (s *Server) waitingFor(id string) *pending {
+	s.asks.mu.Lock()
+	defer s.asks.mu.Unlock()
+	p := s.asks.byID[id]
+	if p == nil || p.state != askWaiting {
+		return nil
+	}
+	p.state = askApproving
+	return p
+}
+
+// Approve approves the machine asking as request id: it is made a key of
+// its own, listed as a worker, and given the key when it next asks. It
+// returns the name it joins as: the one it asked for, unless a worker is
+// listed under it already, when a number is added.
+func (s *Server) Approve(ctx context.Context, id string) (string, error) {
+	p := s.waitingFor(id)
+	if p == nil {
+		return "", ErrNoSuchRequest
+	}
+	name, key, err := s.approve(ctx, p)
+	s.asks.mu.Lock()
+	if err != nil {
+		if p.state == askApproving {
+			p.state = askWaiting
+		}
+		s.asks.mu.Unlock()
+		return "", err
+	}
+	p.state, p.key, p.name = askApproved, key, name
+	close(p.answered)
+	s.asks.mu.Unlock()
+	s.log.Info("worker approved", "worker", name, "code", p.Code, "from", p.Address)
+	s.changed()
+	return name, nil
+}
+
+// approve makes the machine's key and its record.
+func (s *Server) approve(ctx context.Context, p *pending) (name, key string, err error) {
+	s.asks.names.Lock()
+	defer s.asks.names.Unlock()
+	if name, err = s.freeName(ctx, p.Name); err != nil {
+		return "", "", err
+	}
+	key, info, err := s.keys.MakeMachine(ctx, name)
+	if err != nil {
+		return "", "", err
+	}
+	system, _ := json.Marshal(p.System)
+	now := s.now()
+	if _, err := s.q.RecordWorkerApproved(ctx, db.RecordWorkerApprovedParams{Name: name, KeyID: &info.ID, Now: db.FormatTime(now), Version: s.version,
+		Install: p.Install, System: string(system)}); err != nil {
+		if _, rerr := s.keys.RevokeMachine(context.WithoutCancel(ctx), name); rerr != nil {
+			s.log.Warn("worker's key not revoked", "worker", name, "err", rerr)
+		}
+		return "", "", err
+	}
+	return name, key, nil
+}
+
+// freeName is name, or name with the first number from 2 that makes it
+// one no worker is listed or joined under.
+func (s *Server) freeName(ctx context.Context, name string) (string, error) {
+	rows, err := s.q.ListWorkers(ctx)
+	if err != nil {
+		return "", err
+	}
+	taken := map[string]bool{}
+	for _, r := range rows {
+		taken[strings.ToLower(r.Name)] = true
+	}
+	s.mu.Lock()
+	for _, wk := range s.workers {
+		taken[strings.ToLower(wk.Name())] = true
+	}
+	s.mu.Unlock()
+	if !taken[strings.ToLower(name)] {
+		return name, nil
+	}
+	for n := 2; ; n++ {
+		suffix := " " + strconv.Itoa(n)
+		base := []rune(name)
+		if len(base)+len(suffix) > config.MaxWorkerName {
+			base = base[:config.MaxWorkerName-len(suffix)]
+		}
+		if v := strings.TrimSpace(string(base)) + suffix; !taken[strings.ToLower(v)] {
+			return v, nil
+		}
+	}
+}
+
+// TurnAway turns away the machine asking as request id: it is told, and
+// its address may not ask again until askAgainAfter has passed.
+func (s *Server) TurnAway(id string) error {
+	p := s.waitingFor(id)
+	if p == nil {
+		return ErrNoSuchRequest
+	}
+	s.asks.mu.Lock()
+	if s.asks.cooling == nil {
+		s.asks.cooling = map[string]time.Time{}
+	}
+	now := s.now()
+	if len(s.asks.cooling) >= maxCooling {
+		for addr, until := range s.asks.cooling {
+			if !until.After(now) || len(s.asks.cooling) >= maxCooling {
+				delete(s.asks.cooling, addr)
+			}
+		}
+	}
+	s.asks.cooling[p.Address] = now.Add(askAgainAfter)
+	p.state = askTurnedAway
+	close(p.answered)
+	s.asks.mu.Unlock()
+	s.log.Info("worker turned away", "worker", p.Name, "code", p.Code, "from", p.Address)
+	s.changed()
+	return nil
 }

@@ -209,15 +209,17 @@ func (w Worker) check() error {
 }
 
 // CheckWorkerName refuses a name a worker can't go by: empty, longer than
-// MaxWorkerName, with characters that don't print or a slash, or "add".
-// A worker's page is at .../workers/<name> on the web, beside the flow
-// that adds one at .../workers/add.
+// MaxWorkerName, with characters that don't print or a slash, "add" or
+// "requests". A worker's page is at .../workers/<name> on the web, beside
+// the flow that adds one at .../workers/add, and its admin routes at
+// /api/settings/workers/<name>, beside the machines asking to join at
+// /api/settings/workers/requests.
 func CheckWorkerName(name string) error {
 	if name == "" || len([]rune(name)) > MaxWorkerName {
 		return fmt.Errorf("a worker's name is 1 to %d characters", MaxWorkerName)
 	}
-	if strings.EqualFold(name, "add") {
-		return errors.New(`a worker can't be named "add"`)
+	if strings.EqualFold(name, "add") || strings.EqualFold(name, "requests") {
+		return fmt.Errorf("a worker can't be named %q", name)
 	}
 	for _, r := range name {
 		if !unicode.IsPrint(r) {

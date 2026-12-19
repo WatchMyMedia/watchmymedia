@@ -124,6 +124,15 @@ func TestRoutesFollowKeys(t *testing.T) {
 	if status := join(); status != http.StatusNotFound {
 		t.Errorf("with no key: %d", status)
 	}
+	// Asking to join is how a server with no key gets its first worker.
+	res, err := http.Post(h.URL+askPath, "application/json", strings.NewReader(`{"name":"attic","version":"0.9"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusConflict {
+		t.Errorf("asking with no key: %d", res.StatusCode)
+	}
 	if _, _, err := k.Make(ctx, "cluster"); err != nil {
 		t.Fatal(err)
 	}

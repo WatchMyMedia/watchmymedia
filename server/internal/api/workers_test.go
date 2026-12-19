@@ -131,6 +131,10 @@ func TestWorkersRoutesRefuseMembers(t *testing.T) {
 		{"POST", "/settings/worker-keys", `{"name":"Den","how":"docker","gpu":"intel","server":"http://192.168.1.10:27587"}`},
 		{"POST", "/settings/worker-files", `{"key":"` + fictionalWorkersKey + `","how":"docker","gpu":"intel","server":"http://192.168.1.10:27587"}`},
 		{"DELETE", "/settings/worker-keys/1", ""},
+		{"GET", "/settings/workers/requests", ""},
+		{"GET", "/settings/workers/requests/by-code/K7PX", ""},
+		{"POST", "/settings/workers/requests/abc/approve", ""},
+		{"POST", "/settings/workers/requests/abc/turn-away", ""},
 	} {
 		r := doJSON(t, member, c.method, srv.URL+"/api"+c.path, c.body, nil)
 		if _, detail := problemOf(r); r.StatusCode != http.StatusForbidden || detail != "admin only" {
@@ -513,4 +517,103 @@ func BenchmarkWorkersWithoutAKey(b *testing.B) {
 			workersActivity(deps, &live)
 		}
 	})
+}
+
+// askToJoin has a machine called name ask to join the env's server, as
+// the worker program does, and returns its request's ID, code and secret.
+func askToJoin(t *testing.T, e *workersEnv, name string) (id, code, secret string) {
+	t.Helper()
+	body, _ := json.Marshal(map[string]any{"name": name, "version": "v3.3.0", "install": "deb", "system": map[string]string{"os": "linux", "arch": "amd64"}})
+	var made struct{ ID, Code, Secret string }
+	if r := doJSON(t, nil, http.MethodPost, e.join.URL+workers.Prefix+"/ask", string(body), &made); r.StatusCode != http.StatusOK {
+		t.Fatalf("ask: %d %s", r.StatusCode, r.Body)
+	}
+	return made.ID, made.Code, made.Secret
+}
+
+// Machines asking to join are listed on the hub and by code, approved
+// (asking for the password away from home) or turned away; an approved
+// worker is listed with a key of its own, which the hub's keys leave out,
+// is renamed, and removing it revokes the key.
+func TestWorkerRequests(t *testing.T) {
+	t.Parallel()
+	srv := newWorkersServer(t, "", "", remoteAdminDeps)
+	id, code, _ := askToJoin(t, srv, "cellar")
+	otherID, _, _ := askToJoin(t, srv, "garage")
+
+	var hub WorkersHub
+	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers", "", &hub); r.StatusCode != 200 {
+		t.Fatalf("%d %s", r.StatusCode, r.Body)
+	}
+	if len(hub.Requests) != 2 || hub.Requests[0].ID != id || hub.Requests[0].Code != code || hub.Requests[0].Install != "deb" ||
+		hub.Requests[0].System.OS != "linux" || hub.Requests[0].Address == "" || hub.HasKey {
+		t.Errorf("hub's requests: %+v", hub.Requests)
+	}
+	if hub.Commands == nil || hub.Commands.Linux != "curl -fsSL https://downloads.watchmy.media/worker | sh" ||
+		!strings.HasSuffix(hub.Commands.Docker, " ghcr.io/watchmymedia/watchmymedia:3.3.0 worker") || strings.Contains(hub.Commands.Docker, "KEY") {
+		t.Errorf("commands: %+v", hub.Commands)
+	}
+	var list struct{ Requests []WorkerRequest }
+	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers/requests", "", &list); r.StatusCode != 200 || len(list.Requests) != 2 {
+		t.Errorf("requests: %d %s", r.StatusCode, r.Body)
+	}
+	var one WorkerRequest
+	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers/requests/by-code/"+strings.ToLower(code), "", &one); r.StatusCode != 200 || one.ID != id {
+		t.Errorf("by code: %d %s", r.StatusCode, r.Body)
+	}
+	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers/requests/by-code/0O1I", "", nil); r.StatusCode != http.StatusNotFound {
+		t.Errorf("a code no machine shows: %d", r.StatusCode)
+	}
+
+	// Away from home, approving asks for the password; turning away doesn't.
+	approve := srv.URL + "/api/settings/workers/requests/" + id + "/approve"
+	if r := doJSON(t, srv.client, "POST", approve, "", nil, remoteHTTPS...); r.StatusCode != http.StatusForbidden {
+		t.Errorf("approving away: %d %s", r.StatusCode, r.Body)
+	} else if typ, _ := problemOf(r); typ != confirmPasswordType {
+		t.Errorf("approving away: %s", r.Body)
+	}
+	turnAway := srv.URL + "/api/settings/workers/requests/" + otherID + "/turn-away"
+	if r := doJSON(t, srv.client, "POST", turnAway, "", nil, remoteHTTPS...); r.StatusCode != http.StatusNoContent {
+		t.Errorf("turning away: %d %s", r.StatusCode, r.Body)
+	}
+	if r := doJSON(t, srv.client, "POST", turnAway, "", nil); r.StatusCode != http.StatusNotFound {
+		t.Errorf("turned away twice: %d", r.StatusCode)
+	}
+
+	var approved WorkerDetail
+	if r := doJSON(t, srv.client, "POST", approve, "", &approved); r.StatusCode != 200 {
+		t.Fatalf("approving: %d %s", r.StatusCode, r.Body)
+	}
+	if approved.Name != "cellar" || !approved.OwnKey || approved.Joined || approved.State != "not_answering" || approved.Install != "deb" ||
+		approved.System == nil || approved.System.Arch != "amd64" || approved.KeyName != "cellar" || !strings.Contains(approved.Reason, "approved") {
+		t.Errorf("approved: %+v", approved)
+	}
+	if r := doJSON(t, srv.client, "POST", approve, "", nil); r.StatusCode != http.StatusNotFound {
+		t.Errorf("approved twice: %d", r.StatusCode)
+	}
+	doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers", "", &hub)
+	if !hub.HasKey || len(hub.Keys) != 0 || len(hub.Workers) != 1 || !hub.Workers[0].OwnKey || len(hub.Requests) != 0 {
+		t.Errorf("hub once approved: keys %+v workers %+v requests %+v", hub.Keys, hub.Workers, hub.Requests)
+	}
+
+	// Renamed.
+	var renamed Worker
+	if r := doJSON(t, srv.client, "PATCH", workerURL(srv.testEnv, "cellar"), `{"name":"Basement"}`, &renamed); r.StatusCode != 200 || renamed.Name != "Basement" || !renamed.OwnKey {
+		t.Errorf("renaming: %d %s", r.StatusCode, r.Body)
+	}
+	if r := doJSON(t, srv.client, "GET", workerURL(srv.testEnv, "cellar"), "", nil); r.StatusCode != http.StatusNotFound {
+		t.Errorf("its old name: %d", r.StatusCode)
+	}
+	if r := doJSON(t, srv.client, "PATCH", workerURL(srv.testEnv, "Basement"), `{"name":"requests"}`, nil); r.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("a name a worker can't have: %d %s", r.StatusCode, r.Body)
+	}
+
+	// Removed: its key no longer joins.
+	if r := doJSON(t, srv.client, "DELETE", workerURL(srv.testEnv, "Basement"), "", nil); r.StatusCode != http.StatusNoContent {
+		t.Fatalf("removing: %d %s", r.StatusCode, r.Body)
+	}
+	doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers", "", &hub)
+	if hub.HasKey || len(hub.Workers) != 0 {
+		t.Errorf("hub once removed: %+v", hub)
+	}
 }

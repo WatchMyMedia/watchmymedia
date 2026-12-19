@@ -1340,6 +1340,8 @@ type Worker struct {
 	Paused        int64  `json:"paused"`
 	MaxPlays      *int64 `json:"max_plays"`
 	AllowSoftware int64  `json:"allow_software"`
+	Install       string `json:"install"`
+	System        string `json:"system"`
 }
 
 type WorkerKey struct {
@@ -1349,4 +1351,5 @@ type WorkerKey struct {
 	CreatedAt  string  `json:"created_at"`
 	LastUsedAt *string `json:"last_used_at"`
 	RevokedAt  *string `json:"revoked_at"`
+	Machine    *string `json:"machine"`
 }

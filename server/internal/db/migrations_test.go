@@ -1183,3 +1183,48 @@ func TestMigrationWorkers(t *testing.T) {
 		t.Fatalf("up again: %v", err)
 	}
 }
+
+// Machines' own keys: the keys and workers that were there stay as they
+// were, with no machine, install or system, and going down takes the
+// columns away again.
+func TestMigrationWorkerMachineKeys(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	p, q := migrateTo(t, 67)
+	exec := func(query string, args ...any) error {
+		_, err := q.db.ExecContext(ctx, query, args...)
+		return err
+	}
+	if err := exec(`INSERT INTO worker_keys (name, hash) VALUES ('cluster', x'01')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := exec(`INSERT INTO workers (name, key_id, first_seen, last_seen) VALUES ('node-a', 1, '2026-12-18T10:00:00.000Z', '2026-12-18T10:00:00.000Z')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 68); err != nil {
+		t.Fatal(err)
+	}
+	var machine *string
+	var install, system string
+	if err := q.db.QueryRowContext(ctx, `SELECT machine FROM worker_keys WHERE id = 1`).Scan(&machine); err != nil || machine != nil {
+		t.Errorf("a key made for files: machine %v, %v", machine, err)
+	}
+	if err := q.db.QueryRowContext(ctx, `SELECT install, system FROM workers WHERE name = 'node-a'`).Scan(&install, &system); err != nil || install != "" || system != "" {
+		t.Errorf("a worker that joined before: %q %q %v", install, system, err)
+	}
+	if err := exec(`INSERT INTO worker_keys (name, hash, machine) VALUES ('mini', x'02', 'mini')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.DownTo(ctx, 67); err != nil {
+		t.Fatal(err)
+	}
+	if err := exec(`SELECT machine FROM worker_keys`); err == nil {
+		t.Error("worker_keys.machine left after going down")
+	}
+	if err := exec(`SELECT install, system FROM workers`); err == nil {
+		t.Error("workers.install left after going down")
+	}
+	if _, err := p.UpTo(ctx, 68); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+}

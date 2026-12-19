@@ -23,6 +23,7 @@ import (
 
 	"watchmymedia/server/internal/config"
 	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/events"
 	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/settings"
@@ -56,6 +57,9 @@ type Options struct {
 	// Placement, when set, is the configuration's (workers.placement): it
 	// wins over the admin's, which SetPlacement then refuses to change.
 	Placement Placement
+	// Bus, when set, has ChangedEvent published on it when the machines
+	// asking to join change, or a worker joins or leaves.
+	Bus *events.Bus
 }
 
 // Server is the server's side of its workers: the workers that joined,
@@ -78,6 +82,9 @@ type Server struct {
 	wrong      wrongKeys
 	folders    func(context.Context) ([]string, error)
 	subtitles  *playback.Subtitles
+	bus        *events.Bus
+	// asks are the machines asking to join, in memory only.
+	asks asks
 
 	// roots are the libraries' folders, read at rootsAt.
 	rootsMu sync.Mutex
@@ -94,7 +101,7 @@ type Server struct {
 // Placement once, here.
 func NewServer(ctx context.Context, o Options) (*Server, error) {
 	s := &Server{keys: o.Keys, q: o.Queries, settings: o.Settings, version: o.Version, log: o.Log, local: o.Local, lostAfter: cmp.Or(o.LostAfter, lostAfter),
-		folders: o.Folders, subtitles: o.Subtitles, mux: http.NewServeMux(), now: time.Now, workers: map[string]*worker{}, jobs: map[string]*job{}}
+		folders: o.Folders, subtitles: o.Subtitles, bus: o.Bus, mux: http.NewServeMux(), now: time.Now, workers: map[string]*worker{}, jobs: map[string]*job{}}
 	if s.log == nil {
 		s.log = slog.New(slog.DiscardHandler)
 	}
@@ -117,6 +124,9 @@ func NewServer(ctx context.Context, o Options) (*Server, error) {
 	if s.local == nil {
 		s.local = func(r *http.Request) bool { return netguard.OnLocalNetwork(r.Context()) }
 	}
+	s.mux.HandleFunc("POST "+askPath, s.ask)
+	s.mux.HandleFunc("GET "+askPath+"/{id}", s.answer)
+	s.mux.HandleFunc("POST "+Prefix+"/settings", s.workerSettings)
 	s.mux.HandleFunc("POST "+Prefix+"/join", s.join)
 	s.mux.HandleFunc("GET "+Prefix+"/orders", s.orders)
 	s.mux.HandleFunc("POST "+Prefix+"/drain", s.drain)
@@ -135,11 +145,12 @@ func NewServer(ctx context.Context, o Options) (*Server, error) {
 
 // Front sends requests under Prefix to workers while the server has a
 // workers key (on), and every other request, and those while it has none,
-// to rest: a server without a key answers none of the workers' routes. on
-// is read from memory (Keyring.Any), never the database.
+// to rest: a server without a key answers none of the workers' routes but
+// asking to join (askPath), which is how a server gets its first. on is
+// read from memory (Keyring.Any), never the database.
 func Front(rest, workers http.Handler, on func() bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, Prefix+"/") && on() {
+		if p := r.URL.Path; strings.HasPrefix(p, Prefix+"/") && (on() || p == askPath || strings.HasPrefix(p, askPath+"/")) {
 			workers.ServeHTTP(w, r)
 			return
 		}
@@ -150,6 +161,10 @@ func Front(rest, workers http.Handler, on func() bool) http.Handler {
 // ServeHTTP answers the worker routes, from the local network only.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !s.local(r) {
+		if p := r.URL.Path; p == askPath || strings.HasPrefix(p, askPath+"/") {
+			refuseAsk(w, http.StatusForbidden, askRefusal{Error: refusedNotLocal, Message: "workers join from the local network only"})
+			return
+		}
 		http.Error(w, "workers join from the local network only", http.StatusForbidden)
 		return
 	}
@@ -237,7 +252,7 @@ func freerThan(a, b *worker) bool {
 	case a.free() != b.free():
 		return a.free() > b.free()
 	}
-	return a.name < b.name
+	return a.Name() < b.Name()
 }
 
 // holdLocked holds a place on wk for a play.
@@ -252,11 +267,15 @@ func (s *Server) holdLocked(wk *worker) *playback.Placement {
 
 // worker is a worker that joined: a playback.Machine.
 type worker struct {
-	s             *Server
-	token         string
-	name, version string
-	key           int64  // the key it joined with (ConfigKeyID: the configuration's)
-	addr          string // the address it joined from, for the admin
+	s       *Server
+	token   string
+	name    atomic.Pointer[string] // what it goes by: an admin may rename it while it is joined
+	version string
+	key     int64  // the key it joined with (ConfigKeyID: the configuration's)
+	addr    string // the address it joined from, for the admin
+	// ownKey is set when it joined with a key of its own, made when an
+	// admin approved it.
+	ownKey bool
 	// The rest is under s.mu: what it converts with and how many plays at
 	// once (its own Max, else what its speed gives, unless the admin set a
 	// limit), what the admin set for it, the places held on it and the runs
@@ -267,6 +286,10 @@ type worker struct {
 	ownMax   int
 	limit    int
 	settings workerSettings
+	// told are the settings an admin changed that the worker hasn't been
+	// sent yet: its own change to one of them, made at the same time, is
+	// not taken.
+	told unsent
 	// draining is set once it said it is stopping, testing while it tests
 	// what it converts with again.
 	draining, testing bool
@@ -290,7 +313,7 @@ type worker struct {
 // they are forgotten and learnt again from the next runs.
 const maxFolders = 256
 
-func (wk *worker) Name() string { return wk.name }
+func (wk *worker) Name() string { return *wk.name.Load() }
 
 // Leaving reports whether the plays on wk should move their next runs to
 // another machine, and whether they must: it is gone or stopping. One that
@@ -356,6 +379,7 @@ func (wk *worker) queueLocked(o orders) {
 	wk.pending.Start = append(wk.pending.Start, o.Start...)
 	wk.pending.Stop = append(wk.pending.Stop, o.Stop...)
 	wk.pending.Test = wk.pending.Test || o.Test
+	wk.pending.changed = wk.pending.changed || o.changed
 	close(wk.wake)
 	wk.wake = make(chan struct{})
 }
@@ -370,10 +394,11 @@ func (s *Server) dropLocked(wk *worker, why string) {
 	wk.lost.Stop()
 	close(wk.gone)
 	delete(s.workers, wk.token)
-	s.log.Info("worker left", "worker", wk.name, "reason", why)
+	s.log.Info("worker left", "worker", wk.Name(), "reason", why)
+	s.changed()
 	// Its record notes it was seen only every few minutes while joined; it
 	// says when it left, for the admin's "last heard".
-	name, at := wk.name, s.now()
+	name, at := wk.Name(), s.now()
 	go s.seen(context.Background(), name, at)
 }
 
@@ -390,6 +415,11 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 	}
 	name := strings.TrimSpace(req.Name)
 	keyID, ok := s.keys.Admit(req.Key)
+	if !ok && s.keys.Removed(req.Key) {
+		s.log.Info("worker refused: an admin removed it", "worker", name, "from", from)
+		http.Error(w, "an admin removed this machine: ask to join again", http.StatusGone)
+		return
+	}
 	if !ok {
 		s.wrong.add(from, s.now())
 		s.log.Warn("worker refused: not a key this server takes", "worker", name, "from", from)
@@ -397,6 +427,13 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.wrong.forget(from)
+	// A machine's own key joins as the worker it belongs to, which an
+	// admin may have renamed while the machine was away: the server's name
+	// wins, and the reply tells the machine.
+	machine := s.keys.Machine(keyID)
+	if machine != "" {
+		name = machine
+	}
 	if err := config.CheckWorkerName(name); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -409,19 +446,20 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 	// What the admin set for the worker is kept by its name, so a machine
 	// taking its place under the name (a replaced pod) keeps it.
 	now := s.now()
-	rec, err := s.record(r.Context(), name, keyID, req.Version, req.Capabilities, now)
+	rec, err := s.record(r.Context(), name, keyID, req, now)
 	if err != nil {
 		s.log.Error("worker's record not kept", "worker", name, "err", err)
 		http.Error(w, "the server could not keep the worker's record", http.StatusInternalServerError)
 		return
 	}
 	set := settingsOf(rec)
-	wk := &worker{s: s, token: newToken(), name: name, key: keyID, addr: from, version: req.Version, caps: caps, ownMax: req.Max,
+	wk := &worker{s: s, token: newToken(), key: keyID, ownKey: machine != "", addr: from, version: req.Version, caps: caps, ownMax: req.Max,
 		limit: limitFor(caps, req.Max, set.maxPlays), settings: set, seen: now, wake: make(chan struct{}), gone: make(chan struct{}),
 		reads: map[string]FolderRead{}, folders: map[string]string{}}
+	wk.name.Store(&name)
 	s.mu.Lock()
 	for _, old := range s.workers {
-		if old.name == name {
+		if old.Name() == name {
 			s.dropLocked(old, "it joined again")
 		}
 	}
@@ -433,14 +471,15 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 			s.dropLocked(wk, "it stopped asking for orders")
 		}
 	})
-	state := wk.state()
+	state, sent := wk.state(), wk.sentLocked()
 	s.mu.Unlock()
+	s.changed()
 	// A worker of another version joins and is listed, so the admin sees it
 	// needs updating, but takes no plays: a run's form may differ between
 	// versions.
 	s.log.Info("worker joined", "worker", name, "version", req.Version, "server_version", s.version, "encoder", caps.Encoder, "hwaccel", caps.HWAccel,
 		"plays", wk.limit, "state", state, "from", from)
-	_ = writeJSON(w, joinReply{Token: wk.token})
+	_ = writeJSON(w, joinReply{Token: wk.token, Settings: &sent})
 }
 
 // clientAddr is the address r came from, for counting wrong keys.
@@ -496,7 +535,7 @@ func (s *Server) orders(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 	}()
 	if note {
-		s.seen(r.Context(), wk.name, seen)
+		s.seen(r.Context(), wk.Name(), seen)
 	}
 	held := time.NewTimer(pollWait)
 	defer held.Stop()
@@ -507,11 +546,7 @@ func (s *Server) orders(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 		if !o.empty() {
 			s.offerDirect(r.Context(), wk, &o)
-			if err := writeJSON(w, o); err != nil {
-				s.mu.Lock()
-				wk.queueLocked(o) // for its next request
-				s.mu.Unlock()
-			}
+			s.send(w, wk, o)
 			return
 		}
 		select {
@@ -520,12 +555,29 @@ func (s *Server) orders(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "join again", http.StatusUnauthorized)
 			return
 		case <-held.C:
-			_ = writeJSON(w, orders{})
+			s.send(w, wk, orders{})
 			return
 		case <-r.Context().Done():
 			hungUp = true
 			return
 		}
+	}
+}
+
+// send answers a request for orders with o and what the server keeps for
+// the worker; orders the worker didn't get are kept for its next request.
+func (s *Server) send(w http.ResponseWriter, wk *worker, o orders) {
+	s.mu.Lock()
+	set, told := wk.sentLocked(), wk.told
+	wk.told = unsent{}
+	s.mu.Unlock()
+	o.Settings = &set
+	if err := writeJSON(w, o); err != nil {
+		s.mu.Lock()
+		o.changed = told != unsent{}
+		wk.queueLocked(o)
+		wk.told = wk.told.or(told)
+		s.mu.Unlock()
 	}
 }
 
@@ -542,7 +594,7 @@ func (s *Server) drain(w http.ResponseWriter, r *http.Request) {
 	wk.draining = true
 	runs := wk.runs
 	s.mu.Unlock()
-	s.log.Info("worker stopping", "worker", wk.name, "runs", runs)
+	s.log.Info("worker stopping", "worker", wk.Name(), "runs", runs)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -577,15 +629,15 @@ func (s *Server) tested(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.now()
-	if err := s.q.SetWorkerCapabilities(r.Context(), db.SetWorkerCapabilitiesParams{Capabilities: string(b), LastSeen: db.FormatTime(now), Name: wk.name}); err != nil {
-		s.log.Warn("worker's tests not kept", "worker", wk.name, "err", err)
+	if err := s.q.SetWorkerCapabilities(r.Context(), db.SetWorkerCapabilitiesParams{Capabilities: string(b), LastSeen: db.FormatTime(now), Name: wk.Name()}); err != nil {
+		s.log.Warn("worker's tests not kept", "worker", wk.Name(), "err", err)
 	}
 	s.mu.Lock()
 	wk.caps, wk.testing = caps, false
 	wk.limit = limitFor(caps, wk.ownMax, wk.settings.maxPlays)
 	state := wk.state()
 	s.mu.Unlock()
-	s.log.Info("worker tested again", "worker", wk.name, "encoder", caps.Encoder, "hwaccel", caps.HWAccel, "plays", wk.limit, "state", state)
+	s.log.Info("worker tested again", "worker", wk.Name(), "encoder", caps.Encoder, "hwaccel", caps.HWAccel, "plays", wk.limit, "state", state)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -606,7 +658,7 @@ func (wk *worker) Run(ctx context.Context, pj playback.Job) (playback.Process, e
 	defer s.mu.Unlock()
 	if wk.dropped {
 		j.cancel()
-		return nil, fmt.Errorf("%w: worker %s", playback.ErrMachineGone, wk.name)
+		return nil, fmt.Errorf("%w: worker %s", playback.ErrMachineGone, wk.Name())
 	}
 	s.jobs[j.id] = j
 	wk.runs++
@@ -647,10 +699,10 @@ func (j *job) Wait() error {
 	select {
 	case <-j.finished:
 		if j.report.Error != "" {
-			err = fmt.Errorf("on %s: %s", j.w.name, j.report.Error)
+			err = fmt.Errorf("on %s: %s", j.w.Name(), j.report.Error)
 		}
 	case <-j.w.gone:
-		err = fmt.Errorf("%w: worker %s", playback.ErrMachineGone, j.w.name)
+		err = fmt.Errorf("%w: worker %s", playback.ErrMachineGone, j.w.Name())
 	case <-j.runCtx.Done():
 		if j.stop() {
 			t := time.NewTimer(stopWait)
@@ -768,7 +820,7 @@ func (s *Server) burnIn(ctx context.Context, j *job) (string, error) {
 	}
 	path, err := s.subtitles.BurnIn(ctx, j.fileID, j.source, j.text)
 	if err != nil {
-		s.log.Info("worker reads a burned-in track from the file", "worker", j.w.name, "session", j.session, "err", err)
+		s.log.Info("worker reads a burned-in track from the file", "worker", j.w.Name(), "session", j.session, "err", err)
 	}
 	return path, err
 }
@@ -858,7 +910,7 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &tooBig):
 		http.Error(w, "too big", http.StatusRequestEntityTooLarge)
 	default:
-		s.log.Warn("worker's file not written", "worker", j.w.name, "file", name, "err", err)
+		s.log.Warn("worker's file not written", "worker", j.w.Name(), "file", name, "err", err)
 		http.Error(w, "not written", http.StatusInternalServerError)
 	}
 }
@@ -928,7 +980,7 @@ func (s *Server) runLog(w http.ResponseWriter, r *http.Request) {
 	}
 	j.mu.Unlock()
 	if log {
-		attrs := []any{"session", j.session, "worker", j.w.name, "run", j.name}
+		attrs := []any{"session", j.session, "worker", j.w.Name(), "run", j.name}
 		if rep.Err != "" {
 			attrs = append(attrs, "err", clipLine(rep.Err))
 		}
