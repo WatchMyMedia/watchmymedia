@@ -151,15 +151,7 @@ func (s *Service) Run(ctx context.Context) error {
 		s.startLocked()
 		s.mu.Unlock()
 	}
-	go func() {
-		for {
-			conn, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			go s.serve(conn)
-		}
-	}()
+	go acceptAll(ctx, ln, maxConns, s.serve, s.log)
 	wait := s.again
 	var again <-chan time.Time
 	for {
@@ -200,6 +192,49 @@ func (s *Service) Run(ctx context.Context) error {
 		case <-s.wake:
 			wait = s.again
 		}
+	}
+}
+
+// maxConns is how many connections the socket answers at once; more wait
+// to be taken. Each is answered within its five seconds, or a release's
+// drain.
+const maxConns = 16
+
+// acceptAll serves each connection ln takes with serve, at most most at
+// once, until ctx ends or ln is closed. An error taking one that isn't
+// the socket closing (too many open files, a connection gone before it
+// was taken) is tried again after a wait that doubles from 5 ms to a
+// second, as net/http's server does: before, the first such error left
+// the socket unanswered for as long as the daemon ran.
+func acceptAll(ctx context.Context, ln net.Listener, most int, serve func(net.Conn), log *slog.Logger) {
+	slots := make(chan struct{}, most)
+	var wait time.Duration
+	for {
+		select {
+		case slots <- struct{}{}:
+		case <-ctx.Done():
+			return
+		}
+		conn, err := ln.Accept()
+		if err != nil {
+			<-slots
+			if errors.Is(err, net.ErrClosed) || ctx.Err() != nil {
+				return
+			}
+			wait = min(max(2*wait, 5*time.Millisecond), time.Second)
+			log.Warn("the worker's claim socket can't take a connection: trying again", "after", wait, "err", err)
+			select {
+			case <-time.After(wait):
+			case <-ctx.Done():
+				return
+			}
+			continue
+		}
+		wait = 0
+		go func() {
+			defer func() { <-slots }()
+			serve(conn)
+		}()
 	}
 }
 

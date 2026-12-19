@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -14,7 +15,9 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -335,4 +338,81 @@ func TestRotatingLog(t *testing.T) {
 	if len(now) != 80 || len(old) != 80 || opened != 3 {
 		t.Errorf("worker.log has %d bytes, worker.1.log %d, opened %d times", len(now), len(old), opened)
 	}
+}
+
+// flakyListener fails its first errs Accepts as a system out of files
+// does, then takes the connections put on conns.
+type flakyListener struct {
+	errs   atomic.Int32
+	conns  chan net.Conn
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (l *flakyListener) Accept() (net.Conn, error) {
+	if l.errs.Add(-1) >= 0 {
+		return nil, &net.OpError{Op: "accept", Net: "unix", Err: syscall.EMFILE}
+	}
+	select {
+	case c := <-l.conns:
+		return c, nil
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l *flakyListener) Close() error {
+	l.once.Do(func() { close(l.closed) })
+	return nil
+}
+
+func (l *flakyListener) Addr() net.Addr { return &net.UnixAddr{Name: SocketName, Net: "unix"} }
+
+// The socket goes on taking connections after errors taking them, and
+// answers maxConns at once: the rest wait to be taken.
+func TestSocketKeepsTakingConnections(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const sent = maxConns + 4
+		ln := &flakyListener{conns: make(chan net.Conn, sent), closed: make(chan struct{})}
+		ln.errs.Store(3)
+		gate := make(chan struct{})
+		var serving, most, served atomic.Int32
+		serve := func(c net.Conn) {
+			n := serving.Add(1)
+			for m := most.Load(); n > m && !most.CompareAndSwap(m, n); m = most.Load() {
+			}
+			<-gate
+			serving.Add(-1)
+			served.Add(1)
+			_ = c.Close()
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			acceptAll(ctx, ln, maxConns, serve, slog.New(slog.DiscardHandler))
+			close(done)
+		}()
+		var ends []net.Conn
+		for range sent {
+			a, b := net.Pipe()
+			ends = append(ends, a)
+			ln.conns <- b
+		}
+		time.Sleep(time.Minute) // past the waits after each error
+		synctest.Wait()
+		if n := serving.Load(); n != maxConns || len(ln.conns) != sent-maxConns {
+			t.Errorf("after errors taking connections: %d answered at once, %d left to take", n, len(ln.conns))
+		}
+		close(gate)
+		synctest.Wait()
+		if n, m := served.Load(), most.Load(); n != sent || m != maxConns {
+			t.Errorf("%d answered, at most %d at once", n, m)
+		}
+		cancel()
+		_ = ln.Close()
+		<-done
+		for _, c := range ends {
+			_ = c.Close()
+		}
+	})
 }
