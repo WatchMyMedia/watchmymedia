@@ -12,7 +12,6 @@
 package service
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
@@ -21,7 +20,6 @@ import (
 	"strconv"
 	"strings"
 
-	"watchmymedia/windows/internal/files"
 	"watchmymedia/windows/internal/worker"
 )
 
@@ -44,11 +42,18 @@ type Options struct {
 	MigrateFrom string   // a per-user data folder to copy in on install
 	Paths       []string // the folders -service grant gives read access to
 	Write       []string // the folders -service grant gives read and write access to (recordings)
-	Prep        string   // a Prepare file, for switch; a WorkerPrep for worker-install
 	FromDesktop bool     // switch prepares as the desktop's user (the installer)
-	To          string   // the per-user data folder switch-back moves the data to; worker-remove's file for the key
-	Progress    string   // where switch and switch-back report their stages
 	RemoveData  bool     // remove also deletes the service's data folder
+	// Pipe names the pipe to the tray that asked for this step, which
+	// gives switch, prep and worker-install what they need and hears how
+	// the step goes and what it hands back: no step takes a path from the
+	// tray. Run connects it (Link).
+	Pipe string
+	Link *Link
+	// To is the asker's own data folder, which switch-back moves the data
+	// to: from their account, which Run reads from the pipe, never from a
+	// command line.
+	To string
 	// Do is what worker-control asks the worker service's program for
 	// (server, ask-again, join-new, leave), with Choice for server; worker-keep-awake
 	// takes on or off.
@@ -202,8 +207,7 @@ const (
 	StageStart   = "start"
 )
 
-// Progress is what Switch and SwitchBack report as they go, rewritten
-// whole into the file the tray reads.
+// Progress is what an elevated step reports to the tray as it goes.
 type Progress struct {
 	Stage    string   `json:"stage"`
 	Done     []string `json:"done,omitempty"`
@@ -221,28 +225,6 @@ type Progress struct {
 	// Status is what the worker service's program answered with
 	// (-service worker-control).
 	Status *worker.Status `json:"status,omitempty"`
-}
-
-// ReadProgress reads a progress file; a missing or half-written one is no
-// progress yet.
-func ReadProgress(path string) Progress {
-	var p Progress
-	if b, err := os.ReadFile(path); err == nil {
-		_ = json.Unmarshal(b, &p)
-	}
-	return p
-}
-
-// WriteProgress replaces the progress file.
-func WriteProgress(path string, p Progress) {
-	if path == "" {
-		return
-	}
-	b, err := json.Marshal(p)
-	if err != nil {
-		return
-	}
-	_ = files.Replace(path, b)
 }
 
 // DefaultDataDir is the machine's data folder for the service.

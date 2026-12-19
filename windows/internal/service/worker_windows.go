@@ -20,29 +20,32 @@ import (
 )
 
 // installWorker is -service worker-install: make the worker's service, or
-// bring it up to date, and its folder. From the tray (-prep) it also takes
-// the key and the server, and starts it; if any of that fails, everything
-// goes back as it was.
+// bring it up to date, and its folder. From the tray (-pipe) it also takes
+// the key and the server, which never touch a file outside that folder,
+// and starts it; if any of that fails, everything goes back as it was.
 func installWorker(o Options) error {
 	prog := Progress{Stage: StageMake}
-	WriteProgress(o.Progress, prog)
+	tell(o.Link, prog)
 	var prep WorkerPrep
-	if o.Prep != "" {
-		b, err := os.ReadFile(o.Prep)
+	if o.Link != nil {
+		m, err := o.Link.Receive()
+		if err == nil && m.Worker == nil {
+			err = errors.New("the tray sent nothing to set up")
+		}
 		if err == nil {
-			err = json.Unmarshal(b, &prep)
+			prep = *m.Worker
 		}
 		if err != nil {
-			return finish(o.Progress, prog, &failure{StageMake, "WatchMyMedia couldn't read what to set up.", err}, true)
+			return finish(o.Link, prog, &failure{StageMake, "WatchMyMedia couldn't read what to set up.", err}, true)
 		}
 	}
 	dir, err := WorkerDir()
 	if err != nil {
-		return finish(o.Progress, prog, err, true)
+		return finish(o.Link, prog, err, true)
 	}
 	st, err := QueryWorker()
 	if err != nil {
-		return finish(o.Progress, prog, &failure{StageMake, "Windows didn't say whether the worker service is there.", err}, true)
+		return finish(o.Link, prog, &failure{StageMake, "Windows didn't say whether the worker service is there.", err}, true)
 	}
 	undo := func() {
 		if !st.Installed {
@@ -57,21 +60,21 @@ func installWorker(o Options) error {
 	}
 	if err != nil {
 		undo()
-		return finish(o.Progress, prog, &failure{StageMake, "Windows didn't make the WatchMyMedia worker service.", err}, true)
+		return finish(o.Link, prog, &failure{StageMake, "Windows didn't make the WatchMyMedia worker service.", err}, true)
 	}
 	// Without it the service still converts, until its server updates; the
 	// installer adds it too.
 	_ = AddUpdateTask(o.Tray)
 	prog.Done, prog.Stage = append(prog.Done, StageMake), StageStart
-	WriteProgress(o.Progress, prog)
-	if o.Prep != "" {
+	tell(o.Link, prog)
+	if o.Link != nil {
 		if err = startService(WorkerName); err != nil {
 			undo()
-			return finish(o.Progress, prog, &failure{StageStart, "The worker service didn't start.", err}, true)
+			return finish(o.Link, prog, &failure{StageStart, "The worker service didn't start.", err}, true)
 		}
 	}
 	prog.Done = append(prog.Done, StageStart)
-	return finish(o.Progress, prog, nil, false)
+	return finish(o.Link, prog, nil, false)
 }
 
 // workerFolder makes the service's folder with its permissions, and puts
@@ -131,38 +134,48 @@ func workerFolders(dir string, account *windows.SID) error {
 }
 
 // removeWorker is -service worker-remove: stop and delete the service, and
-// its folder but its logs (all of it with -remove-data). With -to, a switch
-// to someone's own account, it hands the key and the server to that folder
-// first, for the tray to keep (worker.json, a WorkerPrep). Without, as
-// WatchMyMedia is uninstalled, it has the server forget the PC first.
+// its folder but its logs (all of it with -remove-data). From the tray
+// (-pipe), a switch to someone's own account, it hands the key and the
+// server back first, and waits for the tray to say it kept them. Without,
+// as WatchMyMedia is uninstalled, it has the server forget the PC first.
+// The service may already be gone, as on trying again.
 func removeWorker(o Options) error {
 	prog := Progress{Stage: StageStart}
-	WriteProgress(o.Progress, prog)
+	tell(o.Link, prog)
 	dir, err := WorkerDir()
 	if err != nil {
-		return finish(o.Progress, prog, err, false)
+		return finish(o.Link, prog, err, false)
 	}
 	if err = deleteNamed(WorkerName); err != nil {
 		_ = startService(WorkerName)
-		return finish(o.Progress, prog, &failure{StageStart, "Windows didn't remove the worker service.", err}, true)
+		return finish(o.Link, prog, &failure{StageStart, "Windows didn't remove the worker service.", err}, true)
 	}
 	// The update task stays: it updates a signed-in worker too, and goes as
 	// WatchMyMedia is uninstalled.
 	prog.Done, prog.Stage = append(prog.Done, StageStart), StageMake
-	WriteProgress(o.Progress, prog)
+	tell(o.Link, prog)
 	key, err := (worker.Sealed{Path: WorkerKeyFile(dir)}).Load()
-	if err != nil && o.To != "" {
-		return finish(o.Progress, prog, &failure{StageMake, "WatchMyMedia couldn't read the worker's key.", err}, false)
+	if err != nil && o.Link != nil {
+		return finish(o.Link, prog, &failure{StageMake, "WatchMyMedia couldn't read the worker's key.", err}, false)
 	}
-	if o.To != "" {
+	if o.Link != nil {
+		// The tray keeps the key before its folder here goes: until it says
+		// so, the key stays here, and the folder with it.
 		awake := WorkerKeepAwake()
 		prep := WorkerPrep{Key: key, KeepAwake: &awake, MachineID: worker.MachineID(dir)}
 		if b, err := os.ReadFile(filepath.Join(dir, worker.FollowedFile)); err == nil && json.Valid(b) {
 			prep.Server = b
 		}
-		b, _ := json.Marshal(prep)
-		if err = os.WriteFile(filepath.Join(o.To, WorkerHandBack), b, 0o600); err != nil {
-			return finish(o.Progress, prog, &failure{StageMake, "WatchMyMedia couldn't hand the worker's key back.", err}, false)
+		var m Message
+		if err = o.Link.Send(Message{Worker: &prep}); err == nil {
+			m, err = o.Link.Receive()
+		}
+		if err == nil && !m.Kept {
+			err = errors.New("the tray didn't keep it")
+		}
+		if err != nil {
+			return finish(o.Link, prog, &failure{StageMake, "The worker service is gone, but its key couldn't be moved to your account, so it stays in " +
+				filepath.Dir(WorkerKeyFile(dir)) + ". Try again to move it.", err}, false)
 		}
 	} else if key != "" && o.Server != "" {
 		// Best effort: a server that can't be reached keeps the PC on its
@@ -176,18 +189,15 @@ func removeWorker(o Options) error {
 		keep = ""
 	}
 	if err = forceRemoveAll(dir, keep); err != nil {
-		return finish(o.Progress, prog, &failure{StageMake, "The worker service is gone, but some of its files are left in " + dir + ".", err}, false)
+		return finish(o.Link, prog, &failure{StageMake, "The worker service is gone, but some of its files are left in " + dir + ".", err}, false)
 	}
 	prog.Done = append(prog.Done, StageMake)
-	return finish(o.Progress, prog, nil, false)
+	return finish(o.Link, prog, nil, false)
 }
-
-// WorkerHandBack is the file -service worker-remove -to writes.
-const WorkerHandBack = "worker.json"
 
 // workerControl is -service worker-control -do server|ask-again|leave, as
 // an administrator: what the service's program takes only through the file
-// only Administrators may read. It reports to -progress, with the status
+// only Administrators may read. It reports over -pipe, with the status
 // the program answered, for the tray. The key is forgotten as the app's
 // is: on leaving, and on asking again once the server no longer knows the
 // PC; another server approves the same key.
@@ -197,7 +207,7 @@ func workerControl(o Options) error {
 	if err == nil {
 		p.Status = &st
 	}
-	return finish(o.Progress, p, err, false)
+	return finish(o.Link, p, err, false)
 }
 
 func askWorker(o Options) (worker.Status, error) {
@@ -295,7 +305,7 @@ func workerKeepAwake(o Options) error {
 	if o.Do == "on" || o.Do == "off" {
 		err = setWorkerKeepAwake(o.Do == "on")
 	}
-	return finish(o.Progress, Progress{Stage: "control"}, err, false)
+	return finish(o.Link, Progress{Stage: "control"}, err, false)
 }
 
 // WorkerStatus is the worker's service as the tray sees it.

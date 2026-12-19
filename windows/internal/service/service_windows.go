@@ -28,6 +28,20 @@ func Run(action string, o Options) error {
 	if o.Out == nil {
 		o.Out = os.Stdout
 	}
+	if o.Pipe != "" {
+		link, asker, err := Dial(o.Pipe)
+		if err != nil {
+			return err
+		}
+		defer link.Close()
+		o.Link = link
+		if asker != 0 {
+			if local, err := asker.KnownFolderPath(windows.FOLDERID_LocalAppData, 0); err == nil {
+				o.To = filepath.Join(local, Name)
+			}
+			asker.Close()
+		}
+	}
 	switch action {
 	case "install":
 		return install(o)

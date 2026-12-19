@@ -110,13 +110,18 @@ again. Uninstalling removes the service and keeps its data in
 up. When another app has the service's port, the service keeps running and waits;
 **Use another port** moves it to a free one, which it keeps.
 
-The elevated steps, which the installer and the tray run and CI drives:
+The elevated steps, which the installer and the tray run and CI drives. A
+step the tray starts takes no path from it: `-pipe` names a pipe the tray made
+for that step, which only its account and administrators may open, and the
+step reads what to do from it and reports over it, one JSON message a line
+(`service.Message`). `switch-back` moves the data into the folder of the
+account at the pipe's other end. `service-smoke.ps1`'s `Step` plays the tray.
 
 ```powershell
 .\WatchMyMedia.exe -no-browser -service switch -from-desktop        # the installer's move
-.\WatchMyMedia.exe -no-browser -service prep -prep prep.json        # as the user, then:
-.\WatchMyMedia.exe -no-browser -service switch -prep prep.json -progress progress.json
-.\WatchMyMedia.exe -no-browser -service switch-back -to "$env:LOCALAPPDATA\WatchMyMedia"
+.\WatchMyMedia.exe -no-browser -service prep -pipe <pipe>           # as the user, then:
+.\WatchMyMedia.exe -no-browser -service switch -pipe <pipe>
+.\WatchMyMedia.exe -no-browser -service switch-back -pipe <pipe>
 .\WatchMyMedia.exe -no-browser -service grant -path "D:\Movies|D:\TV" -write D:\Recordings
 .\WatchMyMedia.exe -no-browser -service install|start|stop|status|other-port|remove [-remove-data]
 ```
@@ -200,26 +205,43 @@ and to change its Keep awake, which is the PC's. The old mode stops before the n
 one starts, as a server takes one worker a PC, and the key, the server and Keep
 awake go across, with the machine's id.
 
-The service can't ask for an administrator to update, so `worker-install` also
-registers the scheduled task `\WatchMyMedia\Worker update`, which runs
-`-service worker-update` as SYSTEM when the service writes that it needs a
-version (a Windows event from `WatchMyMedia worker`) and every 15 minutes. It
-installs the version the program's `update.json` names, with the checks above, at
-most once an hour, downloading into `%ProgramData%\WatchMyMedia Worker Update`,
-which only SYSTEM and Administrators may write, and logs to `Logs\update.log` in
-the service's folder. `worker-remove` and uninstalling delete it.
+A worker updates to its server's exact version with no one there, as the
+installer needs an administrator. The installer registers the scheduled task
+`\WatchMyMedia\Worker update` (`-service update-task`; the uninstaller's
+`update-task-remove` deletes it), which runs `-service worker-update` as SYSTEM
+when a worker writes that it needs a version (a Windows event from
+`WatchMyMedia worker`: the service's host, or a signed-in tray with Update
+automatically on) and once a day. It installs the version the program's
+`update.json` names, the service's or a signed-in worker's (read as that
+person), never one older than 3.3.0. It checks the installer's two signatures
+and that its version resource says that version, keeps a checked installer for
+the next try, waits for the installer and records each try, its exit code and
+why it failed in `HKLM\SOFTWARE\WatchMyMedia\Worker update`, where the tray
+reads it. After a failure it waits an hour, then twice as long each time, a day
+at most. Someone can also install it from the tray's menu, which runs the same
+step with `-update-to` after Windows asks for an administrator. It works in
+`%ProgramData%\WatchMyMedia Worker Update`, which only SYSTEM and Administrators
+may open, and logs to `update.log` there.
+
+The installer quits the trays in every signed-in session when SYSTEM runs it,
+checks that nothing else uses the files before it stops a service, renames the
+programs it replaces to `.old`, and, if it stops, puts back the files and
+starts again the services and trays it stopped. It closes the folder it installs
+in to the PC's users (`-secure-install-dir`), and SYSTEM refuses to run the app
+from a folder they can change.
 
 ```powershell
-.\WatchMyMedia.exe -no-browser -service worker-install -prep prep.json -progress progress.json
-.\WatchMyMedia.exe -no-browser -service worker-remove -to <folder> -progress progress.json
-.\WatchMyMedia.exe -no-browser -service worker-control -do server -server-address http://192.0.2.10:27587 -progress progress.json
-.\WatchMyMedia.exe -no-browser -service worker-control -do ask-again|join-new|leave -progress progress.json
-.\WatchMyMedia.exe -no-browser -service worker-keep-awake -do on|off -progress progress.json
+.\WatchMyMedia.exe -no-browser -service worker-install -pipe <pipe>   # the key comes over the pipe
+.\WatchMyMedia.exe -no-browser -service worker-remove -pipe <pipe>    # hands the key back; removes its folder once kept
+.\WatchMyMedia.exe -no-browser -service worker-control -do server -server-address http://192.0.2.10:27587 -pipe <pipe>
+.\WatchMyMedia.exe -no-browser -service worker-control -do ask-again|join-new|leave -pipe <pipe>
+.\WatchMyMedia.exe -no-browser -service worker-keep-awake -do on|off -pipe <pipe>
 .\WatchMyMedia.exe -no-browser -service worker-install|worker-start|worker-stop|worker-remove [-remove-data]
+.\WatchMyMedia.exe -no-browser -service worker-update [-update-to 3.3.1]
 ```
 
-`worker-remove` without `-to` has the server forget the PC first, as uninstalling
-does.
+`worker-remove` without `-pipe` has the server forget the PC first, as
+uninstalling does.
 
 Still to check on a real Windows 11 PC: setup, Settings and the menus as Windows
 draws them, at other DPIs and in dark mode; the UAC prompt for the service; finding

@@ -50,6 +50,29 @@ function Tray([string[]]$arguments) {
   if ($p.ExitCode -ne 0) { throw "WatchMyMedia.exe $($arguments -join ' ') exited $($p.ExitCode): $text" }
   return $text
 }
+# Step runs a -service step as the tray does: over a pipe made for it, with
+# $Ask (one JSON message) first, answering what it hands back. It returns
+# every line the step sent, raw, and throws if the step failed.
+function Step([string[]]$arguments, [string]$Ask) {
+  $pipeName = 'WatchMyMedia-' + [guid]::NewGuid().ToString('N')
+  $pipe = [System.IO.Pipes.NamedPipeServerStream]::new($pipeName, [System.IO.Pipes.PipeDirection]::InOut, 1)
+  try {
+    $p = Start-Process $tray -ArgumentList (@('-no-browser') + $arguments + @('-pipe', "\\.\pipe\$pipeName")) -PassThru -NoNewWindow
+    $connected = $pipe.WaitForConnectionAsync()
+    while (!$connected.Wait(200)) { if ($p.HasExited) { throw "WatchMyMedia.exe $($arguments -join ' ') ended without connecting: exit $($p.ExitCode)" } }
+    $writer = [System.IO.StreamWriter]::new($pipe); $writer.AutoFlush = $true
+    $reader = [System.IO.StreamReader]::new($pipe)
+    if ($Ask) { $writer.WriteLine($Ask) }
+    $lines = @()
+    while ($null -ne ($line = $reader.ReadLine())) {
+      $lines += $line
+      if (($line | ConvertFrom-Json).worker) { $writer.WriteLine('{"kept":true}') }
+    }
+    $p.WaitForExit()
+    if ($p.ExitCode -ne 0) { throw "WatchMyMedia.exe $($arguments -join ' ') exited $($p.ExitCode): $($lines -join ' ')" }
+    return $lines
+  } finally { $pipe.Dispose() }
+}
 function Wait-Server([int]$port, [int]$seconds) {
   $deadline = (Get-Date).AddSeconds($seconds)
   while ((Get-Date) -lt $deadline) {
@@ -354,8 +377,9 @@ try {
 
   # 8. Back to the per-user server and to the service again, as the tray
   # switches: switch-back, then prep as this account and switch.
-  $progress = Join-Path $evidence 'switch-back.json'
-  Tray @('-service', 'switch-back', '-to', ('"' + $perUser + '"'), '-progress', ('"' + $progress + '"')) | Out-Null
+  # The step moves the data into this account's own folder, $perUser, which
+  # it reads from the account at the pipe's other end: no -to.
+  Step @('-service', 'switch-back') | Set-Content (Join-Path $evidence 'switch-back.json')
   if (Get-Service $name -ErrorAction SilentlyContinue) { throw 'Switching back left the service' }
   if (!(Test-Path (Join-Path $perUser 'watchmymedia.db'))) { throw 'Switching back did not bring the data' }
   if (Test-Path (Join-Path $perUser 'share-sign-ins')) { throw 'Switching back copied the service-only sign-ins' }
@@ -372,9 +396,9 @@ try {
   if (!$perUserProc.WaitForExit(20000)) { throw 'The per-user server did not stop on stdin EOF' }
   if ($back.id -ne $before.id) { throw 'Switching back changed the server' }
   Note "Switched back: the per-user server on port $port1 is the same server; service, its data and its folder access are gone"
-  $prepFile = Join-Path $evidence 'prep.json'
-  Tray @('-service', 'prep', '-prep', ('"' + $prepFile + '"')) | Out-Null
-  Tray @('-service', 'switch', '-prep', ('"' + $prepFile + '"'), '-progress', ('"' + (Join-Path $evidence 'switch.json') + '"')) | Out-Null
+  $prep = Step @('-service', 'prep') | Where-Object { $_ -like '{"prep":*' } | Select-Object -First 1
+  if (!$prep) { throw '-service prep sent nothing to switch' }
+  Step @('-service', 'switch') $prep | Set-Content (Join-Path $evidence 'switch.json')
   Tray @('-service', 'cleanup', '-data-dir', ('"' + $perUser + '"')) | Out-Null
   $info = Wait-Server $port1 60
   if ($info.id -ne $before.id) { throw 'Switching again changed the server' }

@@ -1,6 +1,8 @@
 package service
 
 import (
+	"bytes"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -160,14 +162,53 @@ func TestMigrateBackLeavesTheServicesOwnFiles(t *testing.T) {
 	}
 }
 
-func TestProgressRoundTrip(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "progress.json")
-	if p := ReadProgress(path); p.Stage != "" || p.Finished {
-		t.Fatalf("no file: %+v", p)
+// A step and the tray talk over one pipe: the tray's request, then the
+// step's progress as it goes, what it hands back, and the tray's answer.
+func TestAStepAndTheTrayTalkOverTheirPipe(t *testing.T) {
+	trayEnd, stepEnd := net.Pipe()
+	tray, step := NewLink(trayEnd), NewLink(stepEnd)
+	go func() {
+		_ = tray.Send(Message{Worker: &WorkerPrep{Key: "wmmw_k", MachineID: "m"}})
+		for {
+			m, err := tray.Receive()
+			if err != nil {
+				return
+			}
+			if m.Worker != nil {
+				_ = tray.Send(Message{Kept: m.Worker.Key == "wmmw_back"})
+			}
+		}
+	}()
+	m, err := step.Receive()
+	if err != nil || m.Worker == nil || m.Worker.Key != "wmmw_k" {
+		t.Fatalf("the request: %+v %v", m, err)
 	}
-	WriteProgress(path, Progress{Stage: StageMove, Done: []string{StageStop, StageMake}, Bytes: 10, Total: 20})
-	if p := ReadProgress(path); p.Stage != StageMove || len(p.Done) != 2 || p.Bytes != 10 {
-		t.Fatalf("read %+v", p)
+	tell(step, Progress{Stage: StageMove, Done: []string{StageStop, StageMake}, Bytes: 10, Total: 20})
+	if err := step.Send(Message{Worker: &WorkerPrep{Key: "wmmw_back"}}); err != nil {
+		t.Fatal(err)
+	}
+	if m, err = step.Receive(); err != nil || !m.Kept {
+		t.Errorf("the tray's answer: %+v %v", m, err)
+	}
+	step.Close()
+
+	// A step with no tray tells no one, and nothing breaks.
+	tell(nil, Progress{Stage: StageMove})
+	if _, err := (*Link)(nil).Receive(); err == nil {
+		t.Error("a step with no tray received something")
+	}
+}
+
+// Neither end reads more from the other than a request can be.
+func TestALinkReadsNoMoreThanItsCap(t *testing.T) {
+	a, b := net.Pipe()
+	go func() {
+		_, _ = a.Write([]byte(`{"prep": {"port": 1, "x": "`))
+		_, _ = a.Write(bytes.Repeat([]byte("x"), maxLink+1))
+		a.Close()
+	}()
+	if _, err := NewLink(b).Receive(); err == nil {
+		t.Error("read past the cap")
 	}
 }
 

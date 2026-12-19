@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unsafe"
 
@@ -55,6 +56,76 @@ func elevate(args ...string) (windows.Handle, error) {
 		return 0, err
 	}
 	return runAs(exe, windows.ComposeCommandLine(args))
+}
+
+// A step is a -service step run as an administrator, which talks to this
+// tray over a pipe only this account and administrators may open, never
+// through files at paths this account chose.
+type step struct {
+	mu   sync.Mutex
+	last service.Progress
+	done chan uint32 // its exit code, once it ended and all it said is read
+}
+
+// runStep starts WatchMyMedia.exe with args as an administrator, after
+// Windows asks, sends it ask, and hands each Message it sends to got,
+// whose answer, when there is one, goes back to it.
+func runStep(ask *service.Message, got func(service.Message) *service.Message, args ...string) (*step, error) {
+	u, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return nil, err
+	}
+	l, err := service.Listen(u.User.Sid)
+	if err != nil {
+		return nil, err
+	}
+	proc, err := elevate(append(args, "-pipe", l.Name)...)
+	if err != nil {
+		l.Close()
+		return nil, err
+	}
+	s := &step{done: make(chan uint32, 1)}
+	ended := make(chan struct{})
+	var code uint32
+	go func() { code = exitCode(proc); close(ended) }()
+	go func() {
+		defer l.Close()
+		if link, err := l.Accept(ended); err == nil {
+			if ask != nil {
+				_ = link.Send(*ask)
+			}
+			for {
+				m, err := link.Receive()
+				if err != nil {
+					break
+				}
+				if m.Progress != nil {
+					s.mu.Lock()
+					s.last = *m.Progress
+					s.mu.Unlock()
+				}
+				if got != nil {
+					if answer := got(m); answer != nil {
+						_ = link.Send(*answer)
+					}
+				}
+			}
+			link.Close()
+		}
+		<-ended
+		s.done <- code
+	}()
+	return s, nil
+}
+
+// progress is what the step last said.
+func (s *step) progress() service.Progress { s.mu.Lock(); defer s.mu.Unlock(); return s.last }
+
+// wait waits for the step to end, for its exit code and its last word.
+func (s *step) wait() (uint32, service.Progress) {
+	code := <-s.done
+	s.done <- code
+	return code, s.progress()
 }
 
 // runAs runs a program with its command line as an administrator, after
@@ -176,22 +247,11 @@ func (a *app) switchToService() {
 		buttons: []dialogButton{{switchButton, "Switch to a service"}}, common: 0x8, defaultButton: switchButton, shield: switchButton}).show() != switchButton {
 		return
 	}
-	work, err := os.MkdirTemp("", "WatchMyMedia-switch-")
-	if err != nil {
-		Error(err)
-		return
-	}
-	defer os.RemoveAll(work)
-	prepFile, progressFile := filepath.Join(work, "prep.json"), filepath.Join(work, "progress.json")
-	if err := writeJSON(prepFile, prep); err != nil {
-		Error(err)
-		return
-	}
 	c.Hold()
 	for deadline := time.Now().Add(30 * time.Second); c.Snapshot().State != "stopped" && time.Now().Before(deadline); {
 		time.Sleep(100 * time.Millisecond)
 	}
-	proc, err := elevate("-service", "switch", "-prep", prepFile, "-progress", progressFile)
+	run, err := runStep(&service.Message{Prep: &prep}, nil, "-service", "switch")
 	if err != nil {
 		c.Release()
 		if errors.Is(err, errDeclined) {
@@ -201,8 +261,7 @@ func (a *app) switchToService() {
 		Error(err)
 		return
 	}
-	code := a.watchSwitch(proc, progressFile, "Switching to a service", toServiceStages(prep), prep.Bytes, serverStopped)
-	p := service.ReadProgress(progressFile)
+	code, p := a.watchSwitch(run, "Switching to a service", toServiceStages(prep), prep.Bytes, serverStopped)
 	if code == 0 && p.OK {
 		_ = service.Cleanup(c.DataDir())
 		port := p.Port
@@ -252,9 +311,9 @@ func (a *app) switchBack(login bool) {
 			go a.switchBack(login)
 		}
 	}()
-	base := os.Getenv("LOCALAPPDATA")
-	if base == "" {
-		Error(errors.New("Windows did not provide Local AppData"))
+	base, err := windows.KnownFolderPath(windows.FOLDERID_LocalAppData, 0)
+	if err != nil {
+		Error(err)
 		return
 	}
 	to := filepath.Join(base, "WatchMyMedia")
@@ -274,14 +333,9 @@ func (a *app) switchBack(login bool) {
 		buttons: []dialogButton{{backButton, button}}, common: 0x8, defaultButton: backButton, shield: backButton}).show() != backButton {
 		return
 	}
-	work, err := os.MkdirTemp("", "WatchMyMedia-switch-")
-	if err != nil {
-		Error(err)
-		return
-	}
-	defer os.RemoveAll(work)
-	progressFile := filepath.Join(work, "progress.json")
-	proc, err := elevate("-service", "switch-back", "-to", to, "-progress", progressFile)
+	// The step moves the data into this account's own folder, which it
+	// reads from this account, not from here.
+	run, err := runStep(nil, nil, "-service", "switch-back")
 	if err != nil {
 		if !errors.Is(err, errDeclined) {
 			Error(err)
@@ -290,8 +344,7 @@ func (a *app) switchBack(login bool) {
 		}
 		return
 	}
-	code := a.watchSwitch(proc, progressFile, "Switching back", backStages, 0, serverStopped)
-	p := service.ReadProgress(progressFile)
+	code, p := a.watchSwitch(run, "Switching back", backStages, 0, serverStopped)
 	if code == 0 && p.OK {
 		if err := setLogin(login); err != nil {
 			Error(err)
@@ -324,11 +377,10 @@ var backStages = []stage{{service.StageStart, "Stop the service"}, {service.Stag
 const serverStopped = "The server is stopped until this finishes. You can close this window; it carries on."
 
 // watchSwitch shows the elevated step's stages until it ends, and returns
-// its exit code. Closing the dialog leaves it running; the icon then says
-// "Switching…".
-func (a *app) watchSwitch(proc windows.Handle, progressFile, title string, stages []stage, total int64, note string) uint32 {
-	codeCh := make(chan uint32, 1)
-	go func() { codeCh <- exitCode(proc) }()
+// its exit code and last word. Closing the dialog leaves it running; the
+// icon then says "Switching…".
+func (a *app) watchSwitch(run *step, title string, stages []stage, total int64, note string) (uint32, service.Progress) {
+	codeCh := run.done
 	var code uint32
 	ended := false
 	d := &dialog{instruction: title, content: note, common: 0x20, progress: true}
@@ -341,7 +393,7 @@ func (a *app) watchSwitch(proc windows.Handle, progressFile, title string, stage
 			return
 		default:
 		}
-		p := service.ReadProgress(progressFile)
+		p := run.progress()
 		var lines []string
 		for _, s := range stages {
 			mark := "    "
@@ -371,7 +423,8 @@ func (a *app) watchSwitch(proc windows.Handle, progressFile, title string, stage
 	if !ended {
 		code = <-codeCh
 	}
-	return code
+	codeCh <- code
+	return run.wait()
 }
 
 // switchFailed says what went wrong and that everything went back, and

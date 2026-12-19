@@ -90,16 +90,17 @@ func mappedRemote(letter string) string {
 	return remote
 }
 
-// prepFile is -service prep: Prepare as this account into o.Prep.
+// prepFile is -service prep: Prepare as this account, for the
+// administrator's step that asked over its pipe.
 func prepFile(o Options) error {
-	if o.Prep == "" {
-		return errors.New("-service prep needs -prep")
+	if o.Link == nil {
+		return errors.New("-service prep needs -pipe")
 	}
 	from := o.MigrateFrom
 	if from == "" {
-		base := os.Getenv("LOCALAPPDATA")
-		if base == "" {
-			return errors.New("windows did not provide Local AppData")
+		base, err := windows.KnownFolderPath(windows.FOLDERID_LocalAppData, 0)
+		if err != nil {
+			return err
 		}
 		from = filepath.Join(base, Name)
 	}
@@ -107,11 +108,7 @@ func prepFile(o Options) error {
 	if err != nil {
 		return err
 	}
-	b, err := json.Marshal(p)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(o.Prep, b, 0o600)
+	return o.Link.Send(Message{Prep: &p})
 }
 
 // hasServer: a data folder holds a server's database.
@@ -139,22 +136,25 @@ func (f *failure) Unwrap() error { return f.err }
 func switchTo(o Options) error {
 	enablePrivileges("SeBackupPrivilege", "SeRestorePrivilege", "SeTakeOwnershipPrivilege")
 	prog := Progress{Stage: StageMake, Done: []string{StageStop}}
-	report := func() { WriteProgress(o.Progress, prog) }
+	report := func() { tell(o.Link, prog) }
 	var prep Prep
 	var err error
 	switch {
-	case o.Prep != "":
-		var b []byte
-		if b, err = os.ReadFile(o.Prep); err == nil {
-			err = json.Unmarshal(b, &prep)
-		}
 	case o.FromDesktop:
 		prep, err = prepareAsDesktopUser(o.Server)
+	case o.Link != nil:
+		var m Message
+		if m, err = o.Link.Receive(); err == nil && m.Prep == nil {
+			err = errors.New("the tray sent nothing to switch")
+		}
+		if err == nil {
+			prep = *m.Prep
+		}
 	default:
-		err = errors.New("-service switch needs -prep or -from-desktop")
+		err = errors.New("-service switch needs -pipe or -from-desktop")
 	}
 	if err != nil {
-		return finish(o.Progress, prog, &failure{StageMake, "Couldn't read what to switch.", err}, false)
+		return finish(o.Link, prog, &failure{StageMake, "Couldn't read what to switch.", err}, false)
 	}
 	if o.Port == 0 {
 		o.Port = prep.Port
@@ -162,7 +162,7 @@ func switchTo(o Options) error {
 	prog.Total, prog.Port = prep.Bytes, o.Port
 	report()
 	if prep.From != "" && hasServer(o.DataDir) {
-		return finish(o.Progress, prog, &failure{StageMake,
+		return finish(o.Link, prog, &failure{StageMake,
 			"The service's folder, " + o.DataDir + ", already holds a server's data from an earlier install. Two libraries are never merged: remove one before switching.",
 			errors.New("data in both places")}, false)
 	}
@@ -172,7 +172,7 @@ func switchTo(o Options) error {
 	}
 	if err := makeService(o.Server, o.DataDir, o.Port); err != nil {
 		undo.run()
-		return finish(o.Progress, prog, &failure{StageMake, "Windows refused to make the WatchMyMedia service. A policy on this PC may stop new services.", err}, true)
+		return finish(o.Link, prog, &failure{StageMake, "Windows refused to make the WatchMyMedia service. A policy on this PC may stop new services.", err}, true)
 	}
 	prog.Done, prog.Stage = append(prog.Done, StageMake), StageMove
 	report()
@@ -188,7 +188,7 @@ func switchTo(o Options) error {
 		})
 		if err != nil {
 			undo.run()
-			return finish(o.Progress, prog, &failure{StageMove, "Your library data couldn't be copied to " + o.DataDir + ".", &stepError{"CopyFile", err}}, true)
+			return finish(o.Link, prog, &failure{StageMove, "Your library data couldn't be copied to " + o.DataDir + ".", &stepError{"CopyFile", err}}, true)
 		}
 	}
 	prog.Done, prog.Stage = append(prog.Done, StageMove), StageFolders
@@ -200,7 +200,7 @@ func switchTo(o Options) error {
 		}
 		if err != nil {
 			undo.run()
-			return finish(o.Progress, prog, &failure{StageFolders, "Couldn't save which drive letters become network paths.", &stepError{"WriteFile", err}}, true)
+			return finish(o.Link, prog, &failure{StageFolders, "Couldn't save which drive letters become network paths.", &stepError{"WriteFile", err}}, true)
 		}
 	}
 	for _, f := range prep.Local() {
@@ -221,7 +221,7 @@ func switchTo(o Options) error {
 		if errors.Is(err, context.DeadlineExceeded) {
 			msg = "The service didn't answer within 2 minutes."
 		}
-		return finish(o.Progress, prog, &failure{StageStart, msg, err}, true)
+		return finish(o.Link, prog, &failure{StageStart, msg, err}, true)
 	}
 	prog.Done, prog.Stage = append(prog.Done, StageStart), ""
 	if st, err := Query(); err == nil && st.Port != 0 {
@@ -232,7 +232,7 @@ func switchTo(o Options) error {
 		// tray removes it after its own switch.
 		_ = runAsDesktopUser(o.Server, "-service", "cleanup", "-data-dir", prep.From)
 	}
-	return finish(o.Progress, prog, nil, false)
+	return finish(o.Link, prog, nil, false)
 }
 
 // startAndAnswer starts the service and waits for it to answer on its
@@ -292,7 +292,7 @@ func (r rollback) run() {
 
 // finish reports the end of a switch, and returns its error for the exit
 // code.
-func finish(path string, p Progress, err error, rolledBack bool) error {
+func finish(l *Link, p Progress, err error, rolledBack bool) error {
 	p.Finished, p.OK = true, err == nil
 	if err != nil {
 		var f *failure
@@ -309,7 +309,7 @@ func finish(path string, p Progress, err error, rolledBack bool) error {
 		p.Reference = strings.TrimPrefix(reference(err)+" · "+time.Now().Format("2 Jan 2006, 3:04 PM"), " · ")
 		p.RolledBack = rolledBack
 	}
-	WriteProgress(path, p)
+	tell(l, p)
 	return err
 }
 
@@ -320,18 +320,18 @@ func finish(path string, p Progress, err error, rolledBack bool) error {
 func switchBack(o Options) error {
 	enablePrivileges("SeBackupPrivilege", "SeRestorePrivilege", "SeTakeOwnershipPrivilege")
 	prog := Progress{Stage: StageStart}
-	report := func() { WriteProgress(o.Progress, prog) }
+	report := func() { tell(o.Link, prog) }
 	if o.To == "" {
-		return finish(o.Progress, prog, &failure{StageStart, "No folder to move the library to.", errors.New("-service switch-back needs -to")}, false)
+		return finish(o.Link, prog, &failure{StageStart, "No folder to move the library to.", errors.New("-service switch-back needs -pipe from the tray")}, false)
 	}
 	if hasServer(o.To) {
-		return finish(o.Progress, prog, &failure{StageStart,
+		return finish(o.Link, prog, &failure{StageStart,
 			o.To + " already holds a server's data. Two libraries are never merged: remove one before switching.",
 			errors.New("data in both places")}, false)
 	}
 	st, err := Query()
 	if err != nil || !st.Installed {
-		return finish(o.Progress, prog, &failure{StageStart, "The WatchMyMedia service isn't installed.", errors.Join(err, errors.New("no service"))}, false)
+		return finish(o.Link, prog, &failure{StageStart, "The WatchMyMedia service isn't installed.", errors.Join(err, errors.New("no service"))}, false)
 	}
 	port := st.Port
 	prog.Total, prog.Port = Size(o.DataDir), port
@@ -342,13 +342,13 @@ func switchBack(o Options) error {
 		folders = p.Folders
 	}
 	if err := Stop(); err != nil {
-		return finish(o.Progress, prog, &failure{StageStart, "Windows didn't stop the service.", &stepError{"ControlService", err}}, false)
+		return finish(o.Link, prog, &failure{StageStart, "Windows didn't stop the service.", &stepError{"ControlService", err}}, false)
 	}
 	prog.Done, prog.Stage = []string{StageStart}, StageMove
 	report()
 	if err := os.MkdirAll(o.To, 0o700); err != nil {
 		_ = Start()
-		return finish(o.Progress, prog, &failure{StageMove, "Couldn't make " + o.To + ".", &stepError{"CreateDirectory", err}}, true)
+		return finish(o.Link, prog, &failure{StageMove, "Couldn't make " + o.To + ".", &stepError{"CreateDirectory", err}}, true)
 	}
 	last := time.Now()
 	err = MigrateBack(o.DataDir, o.To, func(n int64) {
@@ -364,7 +364,7 @@ func switchBack(o Options) error {
 	if err != nil {
 		_ = removeServerData(o.To)
 		_ = Start()
-		return finish(o.Progress, prog, &failure{StageMove, "The library data couldn't be copied to " + o.To + ". The service is running again.", &stepError{"CopyFile", err}}, true)
+		return finish(o.Link, prog, &failure{StageMove, "The library data couldn't be copied to " + o.To + ". The service is running again.", &stepError{"CopyFile", err}}, true)
 	}
 	prog.Done, prog.Stage = append(prog.Done, StageMove), StageFolders
 	report()
@@ -376,12 +376,12 @@ func switchBack(o Options) error {
 	prog.Done, prog.Stage = append(prog.Done, StageFolders), StageMake
 	report()
 	if err := deleteService(); err != nil {
-		return finish(o.Progress, prog, &failure{StageMake, "Windows didn't remove the WatchMyMedia service.", &stepError{"DeleteService", err}}, false)
+		return finish(o.Link, prog, &failure{StageMake, "Windows didn't remove the WatchMyMedia service.", &stepError{"DeleteService", err}}, false)
 	}
 	// The copy is complete, so what the service kept goes, but its logs.
 	_ = forceRemoveAll(o.DataDir, "Logs")
 	prog.Done, prog.Stage = append(prog.Done, StageMake), ""
-	return finish(o.Progress, prog, nil, false)
+	return finish(o.Link, prog, nil, false)
 }
 
 // removeServerData removes what a copy put in a per-user folder.
@@ -455,8 +455,6 @@ func desktopToken() (windows.Token, bool) {
 // mapped drives an elevated process doesn't see; with no desktop, or when
 // this already is that user, it prepares here.
 func prepareAsDesktopUser(server string) (Prep, error) {
-	file := filepath.Join(os.TempDir(), "WatchMyMedia-prep-"+strconv.Itoa(os.Getpid())+".json")
-	defer os.Remove(file)
 	token, ok := desktopToken()
 	if ok {
 		defer token.Close()
@@ -465,21 +463,39 @@ func prepareAsDesktopUser(server string) (Prep, error) {
 			if err != nil {
 				return Prep{}, err
 			}
-			from := filepath.Join(local, Name)
-			if err := runAsDesktopUser(server, "-service", "prep", "-migrate-from", from, "-prep", file); err != nil {
+			user, err := token.GetTokenUser()
+			if err != nil {
 				return Prep{}, err
 			}
-			var p Prep
-			b, err := os.ReadFile(file)
-			if err == nil {
-				err = json.Unmarshal(b, &p)
+			l, err := Listen(user.User.Sid)
+			if err != nil {
+				return Prep{}, err
 			}
-			return p, err
+			defer l.Close()
+			ended, got := make(chan struct{}), make(chan Message, 1)
+			go func() {
+				var m Message
+				if link, err := l.Accept(ended); err == nil {
+					m, _ = link.Receive()
+					link.Close()
+				}
+				got <- m
+			}()
+			err = runAsDesktopUser(server, "-service", "prep", "-migrate-from", filepath.Join(local, Name), "-pipe", l.Name)
+			close(ended)
+			m := <-got
+			if err == nil && m.Prep == nil {
+				err = errors.New("the desktop's user sent nothing to switch")
+			}
+			if err != nil {
+				return Prep{}, err
+			}
+			return *m.Prep, nil
 		}
 	}
-	base := os.Getenv("LOCALAPPDATA")
-	if base == "" {
-		return Prep{}, errors.New("windows did not provide Local AppData")
+	base, err := windows.KnownFolderPath(windows.FOLDERID_LocalAppData, 0)
+	if err != nil {
+		return Prep{}, err
 	}
 	return Prepare(filepath.Join(base, Name), server)
 }

@@ -2,7 +2,6 @@ package winui
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -15,6 +14,7 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
+	"watchmymedia/windows/internal/files"
 	"watchmymedia/windows/internal/power"
 	"watchmymedia/windows/internal/release"
 	"watchmymedia/windows/internal/service"
@@ -123,21 +123,15 @@ func (w *workerUI) admin(_ context.Context, do string, choice worker.Choice) (wo
 // elevated runs one of the worker service's -service actions as an
 // administrator, and says what went wrong in it.
 func (w *workerUI) elevated(action, do string, choice worker.Choice) (service.Progress, error) {
-	work, err := os.MkdirTemp("", "WatchMyMedia-worker-")
-	if err != nil {
-		return service.Progress{}, err
-	}
-	defer os.RemoveAll(work)
-	progress := filepath.Join(work, "progress.json")
-	proc, err := elevate("-service", action, "-do", do, "-server-id", choice.ID, "-server-address", choice.Address, "-progress", progress)
+	run, err := runStep(nil, nil, "-service", action, "-do", do, "-server-id", choice.ID, "-server-address", choice.Address)
 	if errors.Is(err, errDeclined) {
 		return service.Progress{}, errQuiet
 	}
 	if err != nil {
 		return service.Progress{}, err
 	}
-	failed := exitCode(proc) != 0
-	p := service.ReadProgress(progress)
+	code, p := run.wait()
+	failed := code != 0
 	switch {
 	case failed && p.Message != "":
 		return p, errors.New(p.Message)
@@ -682,23 +676,14 @@ func (w *workerUI) installService(owner uintptr) bool {
 	if b, err := os.ReadFile(filepath.Join(w.dir(), worker.FollowedFile)); err == nil {
 		prep.Server = b
 	}
-	work, err := os.MkdirTemp("", "WatchMyMedia-worker-")
-	if err != nil {
-		Error(err)
-		return false
-	}
-	defer os.RemoveAll(work)
-	prepFile, progressFile := filepath.Join(work, "prep.json"), filepath.Join(work, "progress.json")
-	if err = writeJSON(prepFile, prep); err != nil {
-		Error(err)
-		return false
-	}
 	// Two programs with one key would take each other's plays.
 	w.c.Hold()
 	for deadline := time.Now().Add(20 * time.Second); w.c.View().Phase != worker.PhaseIdle && time.Now().Before(deadline); {
 		time.Sleep(100 * time.Millisecond)
 	}
-	proc, err := elevate("-service", "worker-install", "-prep", prepFile, "-progress", progressFile)
+	// The key goes over the step's pipe, never into a file outside the
+	// service's own folder.
+	run, err := runStep(&service.Message{Worker: &prep}, nil, "-service", "worker-install")
 	if err != nil {
 		w.c.Start()
 		if !errors.Is(err, errDeclined) {
@@ -706,9 +691,9 @@ func (w *workerUI) installService(owner uintptr) bool {
 		}
 		return false
 	}
-	code := w.app.watchSwitch(proc, progressFile, "Switching to a service", workerStages, 0,
+	code, p := w.app.watchSwitch(run, "Switching to a service", workerStages, 0,
 		"The worker is stopped until this finishes. You can close this window; it carries on.")
-	if p := service.ReadProgress(progressFile); code != 0 || !p.OK {
+	if code != 0 || !p.OK {
 		w.c.Start()
 		dir, _ := service.WorkerDir()
 		if w.app.switchFailed(p, "Couldn't switch to a service", "the worker runs from your account, as before", filepath.Join(dir, "Logs")) {
@@ -724,6 +709,39 @@ func (w *workerUI) installService(owner uintptr) bool {
 	return true
 }
 
+// keepFromService keeps what the worker service hands back as it goes: its
+// key, the server it follows, the machine's id and Keep awake, where the
+// program reads them. The key moves into the Credential Manager once the
+// program joins with it; an older copy there goes first, as it would be
+// read before the file.
+func (w *workerUI) keepFromService(back service.WorkerPrep) error {
+	if err := os.MkdirAll(w.dir(), 0o700); err != nil {
+		return err
+	}
+	if back.Key != "" {
+		if err := w.keys.Delete(); err != nil {
+			return err
+		}
+		if err := files.Replace(filepath.Join(w.dir(), worker.KeyFileName), []byte(back.Key+"\n")); err != nil {
+			return err
+		}
+	}
+	if len(back.Server) > 0 {
+		if err := files.Replace(filepath.Join(w.dir(), worker.FollowedFile), back.Server); err != nil {
+			return err
+		}
+	}
+	if back.MachineID != "" {
+		if err := files.Replace(filepath.Join(w.dir(), worker.MachineIDFile), []byte(back.MachineID)); err != nil {
+			return err
+		}
+	}
+	if back.KeepAwake != nil {
+		_ = setKeepAwake(*back.KeepAwake)
+	}
+	return nil
+}
+
 // removeService moves the worker back into the person's account, with the
 // service's key, the server it follows and Keep awake. The service stops
 // first, as the server takes one worker a PC.
@@ -733,57 +751,30 @@ func (w *workerUI) removeService(owner uintptr, title string) bool {
 		Error(err)
 		return false
 	}
-	work, err := os.MkdirTemp("", "WatchMyMedia-worker-")
-	if err != nil {
-		Error(err)
-		return false
-	}
-	defer os.RemoveAll(work)
-	progressFile := filepath.Join(work, "progress.json")
-	proc, err := elevate("-service", "worker-remove", "-to", work, "-progress", progressFile)
+	// The step hands back the service's key, its server and Keep awake,
+	// and removes the service's folder only once this account has kept
+	// them.
+	run, err := runStep(nil, func(m service.Message) *service.Message {
+		if m.Worker == nil {
+			return nil
+		}
+		err := w.keepFromService(*m.Worker)
+		if err != nil {
+			Error(err)
+		}
+		return &service.Message{Kept: err == nil}
+	}, "-service", "worker-remove")
 	if err != nil {
 		if !errors.Is(err, errDeclined) {
 			Error(err)
 		}
 		return false
 	}
-	code := w.app.watchSwitch(proc, progressFile, title, workerBackStages, 0,
+	code, p := w.app.watchSwitch(run, title, workerBackStages, 0,
 		"The worker is stopped until this finishes. You can close this window; it carries on.")
-	if p := service.ReadProgress(progressFile); code != 0 || !p.OK {
+	if code != 0 || !p.OK {
 		w.app.switchFailed(p, "Couldn't remove the worker service", "the worker service runs as before", filepath.Join(dir, "Logs"))
 		return false
-	}
-	var back service.WorkerPrep
-	if b, err := os.ReadFile(filepath.Join(work, service.WorkerHandBack)); err == nil {
-		_ = json.Unmarshal(b, &back)
-	}
-	// The service's key, its server and the machine's id go where the
-	// program reads them; the key moves into the Credential Manager once the
-	// program joins with it. An older copy there goes first, as it would
-	// be read before the file.
-	if err = os.MkdirAll(w.dir(), 0o700); err != nil {
-		Error(err)
-	}
-	if back.Key != "" {
-		if err = w.keys.Delete(); err == nil {
-			err = os.WriteFile(filepath.Join(w.dir(), worker.KeyFileName), []byte(back.Key+"\n"), 0o600)
-		}
-		if err != nil {
-			Error(err)
-		}
-	}
-	if len(back.Server) > 0 {
-		if err = os.WriteFile(filepath.Join(w.dir(), worker.FollowedFile), back.Server, 0o600); err != nil {
-			Error(err)
-		}
-	}
-	if back.MachineID != "" {
-		if err = os.WriteFile(filepath.Join(w.dir(), worker.MachineIDFile), []byte(back.MachineID), 0o600); err != nil {
-			Error(err)
-		}
-	}
-	if back.KeepAwake != nil {
-		_ = setKeepAwake(*back.KeepAwake)
 	}
 	w.save(func(s *worker.Saved) { s.Role, s.Done = worker.RoleWorker, true })
 	return true

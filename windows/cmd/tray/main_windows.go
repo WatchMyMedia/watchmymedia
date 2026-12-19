@@ -39,10 +39,8 @@ func main() {
 	servicePath := flag.String("path", "", "Folders -service grant gives the service read access to, separated by |")
 	serviceWrite := flag.String("write", "", "Folders -service grant gives the service read and write access to (recordings), separated by |")
 	migrateFrom := flag.String("migrate-from", "", "A per-user data folder -service install copies into the service's, or -service prep reads")
-	prep := flag.String("prep", "", "The file -service prep writes and -service switch reads")
+	pipe := flag.String("pipe", "", "-service switch, switch-back, prep and the worker's steps: the pipe to the process that asked, for what it asks and how the step goes")
 	fromDesktop := flag.Bool("from-desktop", false, "-service switch: move the signed-in desktop user's server (the installer)")
-	to := flag.String("to", "", "-service switch-back: the per-user data folder to move the service's data to; worker-remove: the folder its key, server and Keep awake go to (without it, the worker leaves its server)")
-	progress := flag.String("progress", "", "-service switch, switch-back, worker-control and worker-keep-awake: where to report their stages")
 	do := flag.String("do", "", "-service worker-control: server, ask-again, join-new or leave; worker-keep-awake: on or off")
 	serverID := flag.String("server-id", "", "-service worker-control -do server: the server's id, when it is known")
 	serverAddress := flag.String("server-address", "", "-service worker-control -do server: the server's address")
@@ -94,8 +92,8 @@ func main() {
 		return
 	}
 	if *serviceAction != "" {
-		o := service.Options{Paths: split(*servicePath), Write: split(*serviceWrite), MigrateFrom: *migrateFrom, Prep: *prep,
-			FromDesktop: *fromDesktop, To: *to, Progress: *progress, RemoveData: *removeData,
+		o := service.Options{Paths: split(*servicePath), Write: split(*serviceWrite), MigrateFrom: *migrateFrom, Pipe: *pipe,
+			FromDesktop: *fromDesktop, RemoveData: *removeData,
 			Do: *do, Choice: worker.Choice{ID: *serverID, Address: *serverAddress}, AppVersion: version, UpdateTo: *updateTo}
 		if e := serviceCommand(*serviceAction, *data, *port, o); e != nil {
 			report(e)
