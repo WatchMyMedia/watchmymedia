@@ -285,7 +285,7 @@ func TestDockerAndLinux(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.HasSuffix(f.Content, "\nWATCHMYMEDIA_WORKER_PATHS=/media=/srv/media\n") || f.Name != "worker.env" ||
-		f.Command != "sudo install -m 0640 -o root -g watchmymedia-worker worker.env /etc/watchmymedia/worker.env\nsudo systemctl enable --now watchmymedia-worker" {
+		f.Command != "sudo install -m 0640 -o root -g watchmymedia-worker worker.env /etc/watchmymedia-worker/worker.env\nsudo systemctl enable --now watchmymedia-worker" {
 		t.Errorf("linux: %q\n%s", f.Command, f.Content)
 	}
 	r.Library = false

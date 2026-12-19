@@ -165,7 +165,7 @@ func Write(r Request) (File, error) {
 			v.Paths = pairs(r.Paths)
 		}
 		v.CommandLines = []string{
-			"sudo install -m 0640 -o root -g watchmymedia-worker " + f.Name + " /etc/watchmymedia/worker.env",
+			"sudo install -m 0640 -o root -g watchmymedia-worker " + f.Name + " /etc/watchmymedia-worker/worker.env",
 			"sudo systemctl enable --now watchmymedia-worker",
 		}
 		f.Command = strings.Join(v.CommandLines, "\n")
