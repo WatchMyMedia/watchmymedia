@@ -50,6 +50,7 @@ $stdUser = 'wmmstandard'
 $findings = [System.Collections.Generic.List[string]]::new()
 function Note([string]$line) { $findings.Add($line); Write-Output $line }
 New-Item -ItemType Directory -Force $evidence | Out-Null
+$began = Get-Date
 
 if ($Prepare) {
   New-Item -ItemType Directory -Force $feedDir, $installers | Out-Null
@@ -104,6 +105,14 @@ function Wait-Running([string]$name, [int]$seconds = 60) {
   $deadline = (Get-Date).AddSeconds($seconds)
   while ((Get-Date) -lt $deadline) { if ((Get-Service $name -ErrorAction SilentlyContinue).Status -eq 'Running') { return }; Start-Sleep -Milliseconds 500 }
   throw "The $name service isn't running: $((Get-Service $name -ErrorAction SilentlyContinue).Status)"
+}
+# The worker's service, made and started as the installer does on an
+# update: -service worker-install starts it only for the tray, which hands
+# it the key and the server over its pipe.
+function Install-Worker([string]$app) {
+  Run $app @('-no-browser', '-service', 'worker-install') | Out-Null
+  Run $app @('-no-browser', '-service', 'worker-start') | Out-Null
+  Wait-Running 'WatchMyMediaWorker'
 }
 # Trays in signed-in sessions, from the app in dir.
 function Trays([string]$dir) {
@@ -207,8 +216,7 @@ try {
   if ($task.Principals.Principal.UserId -ne 'S-1-5-18' -or $task.Actions.Exec.Command -ne $tray -or
     $task.Actions.Exec.Arguments -ne '-no-browser -service worker-update' -or !$task.Triggers.CalendarTrigger -or
     $task.Triggers.EventTrigger.Subscription -notmatch 'WatchMyMedia worker') { throw "The update task isn't as written: $xml" }
-  Run $tray @('-no-browser', '-service', 'worker-install') | Out-Null
-  Wait-Running 'WatchMyMediaWorker'
+  Install-Worker $tray
   foreach ($svc in 'WatchMyMedia', 'WatchMyMediaWorker') {
     $privs = & sc.exe qprivs $svc | Out-String
     if ($privs -notmatch 'SeChangeNotifyPrivilege' -or $privs -notmatch 'SeCreateGlobalPrivilege' -or $privs -match 'SeDebugPrivilege|SeImpersonatePrivilege') {
@@ -276,8 +284,7 @@ try {
     go test -c -o (Join-Path $tests 'worker.test.exe') ./internal/worker; if ($LASTEXITCODE) { throw 'The worker tests did not build' }
   } finally { Pop-Location }
   Copy-Item $standin (Join-Path $custom 'watchmymedia-server.exe') -Force
-  Run $tray @('-no-browser', '-service', 'worker-install') | Out-Null
-  Wait-Running 'WatchMyMediaWorker'
+  Install-Worker (Join-Path $custom 'WatchMyMedia.exe')
   $deadline = (Get-Date).AddSeconds(30)
   while ((Get-Date) -lt $deadline -and !(Test-Path (Join-Path $workerDir 'control-admin.json'))) { Start-Sleep -Milliseconds 250 }
   $ctl = Get-Content -Raw (Join-Path $workerDir 'control-admin.json') | ConvertFrom-Json
@@ -322,6 +329,16 @@ try {
   Write-Output 'Update smoke passed'
 } finally {
   if ($lock) { $lock.Dispose() }
+  # What the services said, before uninstalling takes their folders.
+  foreach ($log in (Join-Path $workerDir 'Logs'), (Join-Path $updateDir 'update.log'), (Join-Path $env:ProgramData 'WatchMyMedia\Logs')) {
+    $to = Join-Path $evidence ('kept-' + ((Split-Path (Split-Path $log) -Leaf) -replace ' ', '-') + '-' + (Split-Path $log -Leaf))
+    Copy-Item $log $to -Recurse -Force -ErrorAction SilentlyContinue
+  }
+  foreach ($svc in 'WatchMyMedia', 'WatchMyMediaWorker') { & sc.exe queryex $svc *>> (Join-Path $evidence 'services.txt'); & sc.exe qc $svc *>> (Join-Path $evidence 'services.txt') }
+  Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Service Control Manager'; StartTime = $began } -ErrorAction SilentlyContinue |
+    Where-Object { $_.Message -match 'WatchMyMedia' } | Format-List TimeCreated, Id, Message | Out-File (Join-Path $evidence 'service-events.txt')
+  Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $began } -ErrorAction SilentlyContinue |
+    Where-Object { $_.ProviderName -match 'WatchMyMedia|Application Error|Windows Error Reporting' } | Format-List TimeCreated, ProviderName, Id, Message | Out-File (Join-Path $evidence 'application-events.txt')
   if ($serve -and !$serve.HasExited) { Stop-Process -Id $serve.Id -Force -ErrorAction SilentlyContinue }
   foreach ($dir in $custom, $defaultInstall) {
     if (Test-Path (Join-Path $dir 'uninstall.exe')) { Start-Process (Join-Path $dir 'uninstall.exe') -ArgumentList @('/S', ('_?=' + $dir)) -Wait -ErrorAction SilentlyContinue | Out-Null }
@@ -330,7 +347,6 @@ try {
   foreach ($store in 'Root', 'TrustedPublisher') {
     Get-ChildItem "Cert:\LocalMachine\$store" | Where-Object { $_.Subject -match [regex]::Escape($publisher) -or $_.Subject -eq 'CN=WatchMyMedia update test' } | Remove-Item -ErrorAction SilentlyContinue
   }
-  foreach ($log in (Join-Path $workerDir 'Logs'), (Join-Path $updateDir 'update.log')) { Copy-Item $log $evidence -Recurse -Force -ErrorAction SilentlyContinue }
   if ($env:GITHUB_STEP_SUMMARY) {
     @('### Worker update on hosted Windows', '') + ($findings | ForEach-Object { "- $_" }) | Add-Content $env:GITHUB_STEP_SUMMARY
   }
