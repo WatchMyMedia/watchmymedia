@@ -172,41 +172,78 @@ const WorkerHandBack = "worker.json"
 
 // workerControl is -service worker-control -do server|ask-again|leave, as
 // an administrator: what the service's program takes only through the file
-// only Administrators may read. Another server and leaving forget the key
-// the old server approved. It reports to -progress, for the tray to say
-// what went wrong.
+// only Administrators may read. It reports to -progress, with the status
+// the program answered, for the tray. The key is forgotten as the app's
+// is: on leaving, and on asking again once the server no longer knows the
+// PC; another server approves the same key.
 func workerControl(o Options) error {
-	return finish(o.Progress, Progress{Stage: "control"}, askWorker(o), false)
+	st, err := askWorker(o)
+	p := Progress{Stage: "control"}
+	if err == nil {
+		p.Status = &st
+	}
+	return finish(o.Progress, p, err, false)
 }
 
-func askWorker(o Options) error {
+func askWorker(o Options) (worker.Status, error) {
 	dir, err := WorkerDir()
 	if err != nil {
-		return err
+		return worker.Status{}, err
 	}
 	switch o.Do {
 	case worker.DoServer, worker.DoAskAgain, worker.DoLeave:
 	default:
-		return fmt.Errorf("-service worker-control -do takes server, ask-again or leave, not %q", o.Do)
+		return worker.Status{}, fmt.Errorf("-service worker-control -do takes server, ask-again or leave, not %q", o.Do)
 	}
-	ctl, err := worker.ReadAdminControl(dir)
-	if err != nil {
-		return fmt.Errorf("the worker service isn't answering: %w", err)
-	}
-	c, err := worker.NewClient(ctl)
-	if err != nil {
-		return err
-	}
-	defer c.Close()
+	keys := worker.Sealed{Path: WorkerKeyFile(dir)}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	if _, err = c.Do(ctx, o.Do, o.Choice); err != nil {
-		return err
+	var c *worker.Client
+	ctl, err := worker.ReadAdminControl(dir)
+	if err == nil {
+		c, err = worker.NewClient(ctl)
 	}
-	if o.Do == worker.DoServer || o.Do == worker.DoLeave {
-		return (worker.Sealed{Path: WorkerKeyFile(dir)}).Delete()
+	if err == nil {
+		defer c.Close()
 	}
-	return nil
+	var before, st worker.Status
+	if err == nil && o.Do == worker.DoAskAgain {
+		before, err = c.Status(ctx, "")
+	}
+	if err == nil {
+		st, err = c.Do(ctx, o.Do, o.Choice)
+	}
+	var h *worker.HTTPError
+	switch {
+	case err == nil:
+	case o.Do == worker.DoLeave && (!errors.As(err, &h) || h.Status == 404):
+		// Not answering, or too old to leave: the server can't be told.
+		return leaveOffline(dir, keys)
+	default:
+		return worker.Status{}, err
+	}
+	if o.Do == worker.DoLeave || o.Do == worker.DoAskAgain && before.Error == worker.ErrServerChanged {
+		return st, keys.Delete()
+	}
+	return st, nil
+}
+
+// leaveOffline leaves without telling the server: the service stops, its
+// key and server go, and it starts again, looking for the next server.
+func leaveOffline(dir string, keys worker.Sealed) (worker.Status, error) {
+	if err := stopNamed(WorkerName); err != nil {
+		return worker.Status{}, err
+	}
+	err := keys.Delete()
+	for _, name := range []string{worker.FollowedFile, worker.KeyFileName} {
+		if e := os.Remove(filepath.Join(dir, name)); e != nil && !errors.Is(e, os.ErrNotExist) && err == nil {
+			err = e
+		}
+	}
+	if e := startService(WorkerName); err == nil {
+		err = e
+	}
+	return worker.Status{State: worker.StateFinding, Error: worker.ErrLeftOffline}, err
 }
 
 // The worker service's Keep awake, for the PC rather than one person: on

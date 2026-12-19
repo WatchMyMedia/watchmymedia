@@ -54,7 +54,13 @@ func elevate(args ...string) (windows.Handle, error) {
 	if err != nil {
 		return 0, err
 	}
-	in := shellExecuteInfo{mask: 0x40 | 0x100, verb: u16("runas"), file: u16(exe), params: u16(windows.ComposeCommandLine(args)), dir: u16(filepath.Dir(exe))}
+	return runAs(exe, windows.ComposeCommandLine(args))
+}
+
+// runAs runs a program with its command line as an administrator, after
+// Windows asks, and returns its process.
+func runAs(exe, params string) (windows.Handle, error) {
+	in := shellExecuteInfo{mask: 0x40 | 0x100, verb: u16("runas"), file: u16(exe), params: u16(params), dir: u16(filepath.Dir(exe))}
 	in.size = uint32(unsafe.Sizeof(in))
 	if r, _, err := shellExecuteEx.Call(uintptr(unsafe.Pointer(&in))); r == 0 {
 		if errors.Is(err, windows.ERROR_CANCELLED) {

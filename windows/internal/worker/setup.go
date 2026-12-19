@@ -39,13 +39,25 @@ const (
 	FaultNotLocal Fault = "not_local"
 	FaultBusy     Fault = "busy"
 	FaultBehind   Fault = "behind"      // the server needs an update first
+	FaultAhead    Fault = "ahead"       // this PC needs the server's version, and isn't installing it
 	FaultExpired  Fault = "expired"     // nobody approved it in time
 	FaultTurned   Fault = "turned_away" // an admin turned it away
-	FaultRemoved  Fault = "removed"
-	FaultTwice    Fault = "duplicate" // it converts for the server already, from elsewhere on this PC
-	FaultStopped  Fault = "stopped"   // the worker program keeps stopping
-	FaultNoGPU    Fault = "no_gpu"    // the one fault that doesn't stop setup
+	FaultRemoved  Fault = "removed"     // an admin removed it
+	FaultGone     Fault = "gone"        // removed, for a reason this app doesn't know
+	FaultChanged  Fault = "server_changed"
+	FaultProxied  Fault = "proxied"
+	FaultTwice    Fault = "duplicate"    // another machine joined with this PC's key
+	FaultLeft     Fault = "left_offline" // the server it left wasn't told
+	FaultStopped  Fault = "stopped"      // the worker program keeps stopping
+	FaultNoGPU    Fault = "no_gpu"       // the one fault that doesn't stop setup
 )
+
+// Install is how updating this PC to its server's version goes: an
+// install runs only to the server's own version, from the update feed.
+type Install struct {
+	Running string // the version installing now
+	Missing string // a version the update feed has no Windows release of
+}
 
 // Setup is what the person has chosen so far. The rest comes from the
 // worker program's status.
@@ -64,6 +76,11 @@ type Setup struct {
 	// servers long enough to say none were found; Found is how many were.
 	Public, Looked bool
 	Found          int
+	// Install: updating this PC to the server's version.
+	Install Install
+	// Left is the server just left without telling it, which still
+	// lists this PC.
+	Left *Server
 }
 
 // Page is what setup shows now.
@@ -89,8 +106,11 @@ func (u Setup) Page(v View, now time.Time) Page {
 	}
 	if chosen == nil || u.At == StepServer {
 		p := Page{Step: StepServer}
-		if u.Public && u.Looked && u.Found == 0 {
+		switch {
+		case u.Public && u.Looked && u.Found == 0:
 			p.Fault = FaultPublic
+		case u.Left != nil:
+			p.Fault = FaultLeft
 		}
 		return p
 	}
@@ -120,11 +140,20 @@ func (u Setup) Page(v View, now time.Time) Page {
 		approve.Fault = FaultBusy
 		return approve
 	case ErrVersion:
-		if s.Update != nil {
-			approve.Updating = true
-		} else {
+		switch {
+		case s.Update == nil:
 			approve.Fault = FaultBehind
+		case u.Install.Running == s.Update.Version:
+			approve.Updating = true
+		default:
+			approve.Fault = FaultAhead
 		}
+		return approve
+	case ErrServerChanged:
+		approve.Fault = FaultChanged
+		return approve
+	case ErrProxied:
+		approve.Fault = FaultProxied
 		return approve
 	}
 	switch s.State {
@@ -138,6 +167,9 @@ func (u Setup) Page(v View, now time.Time) Page {
 		approve.Fault = FaultTurned
 	case StateRemoved:
 		approve.Fault = FaultRemoved
+		if s.Error != "" {
+			approve.Fault = FaultGone
+		}
 	case StateUnreachable:
 		if v.Reached.IsZero() {
 			approve.Fault = FaultNoAnswer

@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -44,8 +45,9 @@ type Config struct {
 	// Restart restarts a program the controller only watches.
 	Restart func() error
 	// Admin asks the service's program, as an administrator, for what its
-	// users may not ask: another server, a new request, leaving.
-	Admin func(ctx context.Context, do string, choice Choice) error
+	// users may not ask: another server, a new request, leaving. It answers
+	// with the program's status.
+	Admin func(ctx context.Context, do string, choice Choice) (Status, error)
 }
 
 // Phase is where the program itself is.
@@ -78,7 +80,12 @@ type Controller struct {
 	view   View
 	client *Client
 	// ready closes when the program next answers.
-	ready   chan struct{}
+	ready chan struct{}
+	// chosen is the id of the server chosen here, as far as it is known;
+	// else the one in the program's server.json. The key is kept once the
+	// program joins that one with it.
+	chosen  string
+	jobs    chan job
 	started atomic.Bool
 	wake    chan struct{}
 	restart chan struct{}
@@ -93,7 +100,53 @@ func New(cfg Config) *Controller {
 		// It hands its plays back to the server before it stops.
 		cfg.StopTimeout = 15 * time.Second
 	}
-	return &Controller{cfg: cfg, view: View{Phase: PhaseIdle}, ready: make(chan struct{}), wake: make(chan struct{}, 1), restart: make(chan struct{}, 1)}
+	return &Controller{cfg: cfg, view: View{Phase: PhaseIdle}, ready: make(chan struct{}),
+		jobs: make(chan job, 1), wake: make(chan struct{}, 1), restart: make(chan struct{}, 1)}
+}
+
+// FollowedID is the id of the server the program in dir follows, from its
+// server.json, or "".
+func FollowedID(dir string) string {
+	var s Server
+	if b, err := os.ReadFile(filepath.Join(dir, FollowedFile)); err == nil && json.Unmarshal(b, &s) == nil {
+		return s.ID
+	}
+	return ""
+}
+
+// A job runs while the program is stopped.
+type job struct {
+	fn   func() error
+	done chan error
+}
+
+// stopped stops the program, runs fn, and starts it again if it was
+// started, as leaving does to take its files away.
+func (c *Controller) stopped(ctx context.Context, fn func() error) error {
+	j := job{fn: fn, done: make(chan error, 1)}
+	select {
+	case c.jobs <- j:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	poke(c.restart)
+	select {
+	case err := <-j.done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (c *Controller) runJobs() {
+	for {
+		select {
+		case j := <-c.jobs:
+			j.done <- j.fn()
+		default:
+			return
+		}
+	}
 }
 
 // Dir is the program's working folder.
@@ -157,12 +210,15 @@ func (c *Controller) Run(ctx context.Context) {
 	}
 	delay := time.Second
 	for {
+		c.runJobs()
 		for !c.started.Load() {
 			c.setPhase(PhaseIdle, "")
 			select {
 			case <-ctx.Done():
 				return
 			case <-c.wake:
+			case j := <-c.jobs:
+				j.done <- j.fn()
 			}
 		}
 		err := c.once(ctx)
@@ -393,13 +449,18 @@ func (c *Controller) setStatus(s Status) {
 	case StateTesting, StateJoined, StatePaused, StateNeedsUpdate:
 		c.view.Reached = time.Now()
 	}
+	chosen := c.chosen
 	c.mu.Unlock()
+	if chosen == "" {
+		chosen = FollowedID(c.cfg.Dir)
+	}
 	switch {
-	case s.Approved():
+	case s.Proves(chosen):
 		_ = c.adoptKey()
-	case s.State == StateRemoved && c.cfg.Keys != nil:
-		// The server revoked it; joining again makes another.
-		_ = c.cfg.Keys.Delete()
+	case s.State == StateRemoved && s.Error == "":
+		// An admin removed it, revoking its key; joining again makes
+		// another. Another reason to be removed is no revoking.
+		_ = c.forgetKey()
 	}
 	if changed {
 		c.changed()
@@ -452,69 +513,98 @@ func (c *Controller) answered(st Status, err error) {
 
 // do asks the program for one of the changes Do names: the service's
 // program, through Admin, for all but a new test.
-func (c *Controller) do(ctx context.Context, do string, choice Choice) error {
+func (c *Controller) do(ctx context.Context, do string, choice Choice) (Status, error) {
 	if c.Watching() && do != DoRetest {
 		if c.cfg.Admin == nil {
-			return errors.New("only an administrator may change the worker service")
+			return Status{}, errors.New("only an administrator may change the worker service")
 		}
-		return c.cfg.Admin(ctx, do, choice)
+		st, err := c.cfg.Admin(ctx, do, choice)
+		c.answered(st, err)
+		return st, err
 	}
 	cl, err := c.current(ctx)
 	if err != nil {
-		return err
+		return Status{}, err
 	}
 	st, err := cl.Do(ctx, do, choice)
 	c.answered(st, err)
+	return st, err
+}
+
+// AskAgain asks to join again, with a new code. Asked when the server no
+// longer knows this PC, it asks afresh: the key the app kept goes.
+func (c *Controller) AskAgain(ctx context.Context) error {
+	changed := c.View().Status.Error == ErrServerChanged
+	if _, err := c.do(ctx, DoAskAgain, Choice{}); err != nil {
+		return err
+	}
+	if changed {
+		return c.forgetKey()
+	}
+	return nil
+}
+
+// Retest tests what it converts with again.
+func (c *Controller) Retest(ctx context.Context) error {
+	_, err := c.do(ctx, DoRetest, Choice{})
 	return err
 }
 
-// AskAgain asks to join again, with a new code.
-func (c *Controller) AskAgain(ctx context.Context) error { return c.do(ctx, DoAskAgain, Choice{}) }
-
-// Retest tests what it converts with again.
-func (c *Controller) Retest(ctx context.Context) error { return c.do(ctx, DoRetest, Choice{}) }
-
 // Follow points the program at a server, unless it follows that one
-// already: asking it again would ask to join again, and drop its key.
-// Another server forgets the key the old one approved.
+// already. The key stays: it is this PC's own, which another server
+// approves too.
 func (c *Controller) Follow(ctx context.Context, choice Choice) error {
 	if v := c.View(); v.Have && Follows(v.Status.Server, choice) {
 		return nil
 	}
-	if err := c.do(ctx, DoServer, choice); err != nil {
-		return err
-	}
-	return c.forgetKey()
+	c.mu.Lock()
+	c.chosen = choice.ID
+	c.mu.Unlock()
+	_, err := c.do(ctx, DoServer, choice)
+	return err
 }
 
-// Follows: the server is the one chosen.
-func Follows(s Server, choice Choice) bool {
-	if choice.ID != "" {
-		return s.ID == choice.ID
-	}
-	return choice.Address != "" && strings.EqualFold(s.Address, choice.Address)
-}
+// Follows: the program follows the server chosen. Servers are the same by
+// their ids alone: one typed in by its address may be another at it.
+func Follows(s Server, choice Choice) bool { return choice.ID != "" && s.ID == choice.ID }
 
-// Leave has the server forget this PC, and forgets its key. A program
-// that can't leave yet is started again without its key and its server.
-func (c *Controller) Leave(ctx context.Context) error {
-	err := c.do(ctx, DoLeave, Choice{})
+// leaveWait is how long Leave waits for the program to answer before it
+// leaves without telling the server.
+const leaveWait = 10 * time.Second
+
+// Leave has the server forget this PC, and forgets its key. Offline: the
+// server couldn't be told, and still lists the PC: the program said so,
+// couldn't leave yet, or didn't answer. The app's program then stops, loses
+// its key and server, and starts again, looking for the next server.
+func (c *Controller) Leave(ctx context.Context) (offline bool, err error) {
+	ask, cancel := context.WithTimeout(ctx, leaveWait)
+	st, err := c.do(ask, DoLeave, Choice{})
+	cancel()
 	var h *HTTPError
-	if errors.As(err, &h) && h.Status == 404 && !c.Watching() {
-		for _, name := range []string{FollowedFile, KeyFileName} {
-			if e := os.Remove(filepath.Join(c.cfg.Dir, name)); e != nil && !errors.Is(e, os.ErrNotExist) {
-				return e
+	answered := errors.As(err, &h)
+	switch {
+	case err == nil:
+		offline = st.Error == ErrLeftOffline
+	case c.Watching() || answered && h.Status != 404:
+		return false, err
+	default:
+		offline = true
+		err = c.stopped(ctx, func() error {
+			for _, name := range []string{FollowedFile, KeyFileName} {
+				if e := os.Remove(filepath.Join(c.cfg.Dir, name)); e != nil && !errors.Is(e, os.ErrNotExist) {
+					return e
+				}
 			}
-		}
-		if err = c.forgetKey(); err == nil {
-			c.Restart()
-		}
-		return err
+			return nil
+		})
 	}
-	if err != nil {
-		return err
+	c.mu.Lock()
+	c.chosen = ""
+	c.mu.Unlock()
+	if e := c.forgetKey(); err == nil {
+		err = e
 	}
-	return c.forgetKey()
+	return offline, err
 }
 
 func (c *Controller) forgetKey() error {

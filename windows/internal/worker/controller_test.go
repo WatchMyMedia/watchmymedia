@@ -22,7 +22,9 @@ import (
 // follows the server in server.json and asks it, writing the key it makes
 // to its folder; with no server it waits to be told one. It records the
 // environment it was given and how often it was told a server, and stops
-// when its standard input closes. Mode "old" has no leave route.
+// when its standard input closes. Mode "old" has no leave route; "offline"
+// leaves without reaching the server; "deaf" drops the connection when
+// asked to leave.
 func TestHelperWorker(t *testing.T) {
 	mode := os.Getenv("WMM_WORKER_TEST_HELPER")
 	if mode == "" {
@@ -127,20 +129,40 @@ func TestHelperWorker(t *testing.T) {
 			})
 			answer(w)
 		case "/api/control/leave":
-			if mode == "old" {
+			switch mode {
+			case "old":
 				w.WriteHeader(http.StatusNotFound)
+				return
+			case "deaf":
+				if c, _, err := http.NewResponseController(w).Hijack(); err == nil {
+					c.Close()
+				}
 				return
 			}
 			set(func() {
 				_ = os.Remove(filepath.Join(dir, KeyFileName))
 				_ = os.Remove(filepath.Join(dir, FollowedFile))
-				s.State, s.Code, s.Server = StateFinding, "", Server{}
+				s.State, s.Code, s.Server, s.Error = StateFinding, "", Server{}, ""
+				if mode == "offline" {
+					s.Error = ErrLeftOffline
+				}
 			})
 			answer(w)
+		case "/api/control/ask-again":
+			set(func() {
+				// Asked afresh, it makes a new key.
+				if s.Error == ErrServerChanged {
+					_ = os.WriteFile(filepath.Join(dir, KeyFileName), []byte("machine-key-2\n"), 0o600)
+				}
+				s.State, s.Code, s.Error = StateWaiting, "K2", ""
+			})
+			answer(w)
+		case "/testing":
+			set(func() { s.State, s.Code = StateTesting, "" })
 		case "/approve":
 			set(func() { s.State, s.Code = StateJoined, "" })
 		case "/remove":
-			set(func() { s.State = StateRemoved })
+			set(func() { s.State, s.Error = StateRemoved, r.URL.Query().Get("error") })
 		}
 	}))
 	ctl, _ := json.Marshal(Control{Address: l.Addr().String(), Token: token})
@@ -242,7 +264,7 @@ func TestTheControllerRunsTheWorkerAndKeepsItsKey(t *testing.T) {
 	c.Start()
 	// It runs with no server, and waits to be told one.
 	v := waitView(t, c, changed, "finding", func(v View) bool { return v.Have && v.Status.State == StateFinding })
-	if head, _ := Describe(v, ""); head != "Not set up yet" {
+	if head, _ := Describe(v, Install{}); head != "Not set up yet" {
 		t.Errorf("finding with no server: %q", head)
 	}
 	exe, _ := os.Executable()
@@ -277,7 +299,14 @@ func TestTheControllerRunsTheWorkerAndKeepsItsKey(t *testing.T) {
 		t.Errorf("a key nobody approved went in: %v", env)
 	}
 
-	// Approved, the app moves its key into the store.
+	// Approved and testing, it hasn't joined with its key yet: the app
+	// keeps it out of the store.
+	call(t, cfg.Dir, "/testing")
+	waitView(t, c, changed, "testing", func(v View) bool { return v.Status.State == StateTesting })
+	if k, _ := keys.Load(); k != "" {
+		t.Errorf("kept a key it hadn't joined with: %q", k)
+	}
+	// Joined, the app moves its key into the store.
 	call(t, cfg.Dir, "/approve")
 	waitView(t, c, changed, "joined", func(v View) bool { return v.Status.State == StateJoined })
 	if k, _ := keys.Load(); k != "machine-key" {
@@ -357,8 +386,8 @@ func TestLeavingForgetsTheKeyAndLooksForAServerAgain(t *testing.T) {
 	c := run(t, cfg)
 	c.Start()
 	waitView(t, c, changed, "joined", func(v View) bool { return v.Have && v.Status.State == StateJoined })
-	if err := c.Leave(context.Background()); err != nil {
-		t.Fatal(err)
+	if offline, err := c.Leave(context.Background()); err != nil || offline {
+		t.Fatal(offline, err)
 	}
 	// The answer is the status: no wait for the next one.
 	if v := c.View(); v.Status.State != StateFinding || v.Status.Server.Address != "" {
@@ -369,14 +398,97 @@ func TestLeavingForgetsTheKeyAndLooksForAServerAgain(t *testing.T) {
 	}
 }
 
+func TestLeavingAServerThatCantBeToldSaysSo(t *testing.T) {
+	for _, mode := range []string{"offline", "deaf"} {
+		t.Run(mode, func(t *testing.T) {
+			changed := make(chan struct{}, 1)
+			cfg := joinedConfig(t, mode, changed)
+			c := run(t, cfg)
+			c.Start()
+			waitView(t, c, changed, "joined", func(v View) bool { return v.Have && v.Status.State == StateJoined })
+			offline, err := c.Leave(context.Background())
+			if err != nil || !offline {
+				t.Fatal(offline, err)
+			}
+			if k, _ := cfg.Keys.Load(); k != "" {
+				t.Errorf("kept the key: %q", k)
+			}
+			// A program that didn't answer was stopped before its files
+			// went, and started again with none.
+			waitView(t, c, changed, "finding", func(v View) bool { return v.Have && v.Status.State == StateFinding })
+			if _, err := os.Stat(filepath.Join(cfg.Dir, FollowedFile)); !os.IsNotExist(err) {
+				t.Errorf("kept the server: %v", err)
+			}
+			if env := helperEnv(t, cfg.Dir); mode == "deaf" && env["WATCHMYMEDIA_WORKER_KEY"] != "" {
+				t.Errorf("started again with the key: %v", env)
+			}
+		})
+	}
+}
+
+func TestTheKeyIsForgottenOnlyWhenTheServerRevokedIt(t *testing.T) {
+	changed := make(chan struct{}, 1)
+	cfg := joinedConfig(t, "worker", changed)
+	c := run(t, cfg)
+	c.Start()
+	waitView(t, c, changed, "joined", func(v View) bool { return v.Have && v.Status.State == StateJoined })
+	// Removed for a reason this app doesn't know: no revoking.
+	call(t, cfg.Dir, "/remove?error=something_new")
+	waitView(t, c, changed, "removed", func(v View) bool { return v.Status.State == StateRemoved })
+	if k, _ := cfg.Keys.Load(); k != "machine-key" {
+		t.Errorf("forgot the key for an unknown reason: %q", k)
+	}
+	// The server doesn't know this PC: the key stays until the person asks
+	// again, which asks afresh.
+	call(t, cfg.Dir, "/remove?error="+ErrServerChanged)
+	waitView(t, c, changed, "changed", func(v View) bool { return v.Status.Error == ErrServerChanged })
+	if k, _ := cfg.Keys.Load(); k != "machine-key" {
+		t.Errorf("forgot the key before Ask again: %q", k)
+	}
+	if err := c.AskAgain(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if k, _ := cfg.Keys.Load(); k != "" {
+		t.Errorf("kept the key the server no longer knows: %q", k)
+	}
+	// The new key it made is kept once it joins.
+	call(t, cfg.Dir, "/approve")
+	waitView(t, c, changed, "joined again", func(v View) bool { return v.Status.State == StateJoined })
+	if k, _ := cfg.Keys.Load(); k != "machine-key-2" {
+		t.Errorf("kept %q", k)
+	}
+}
+
+func TestTheKeyIsKeptForTheServerChosenOnly(t *testing.T) {
+	robin := Status{State: StateJoined, Server: Server{ID: "srv-1"}}
+	for _, c := range []struct {
+		s    Status
+		id   string
+		want bool
+	}{
+		{robin, "srv-1", true},
+		{robin, "", true},
+		{robin, "srv-2", false},
+		{Status{State: StatePaused, Server: Server{ID: "srv-1"}}, "srv-1", true},
+		{Status{State: StateNeedsUpdate, Server: Server{ID: "srv-1"}}, "srv-1", true},
+		{Status{State: StateTesting, Server: Server{ID: "srv-1"}}, "srv-1", false},
+		{Status{State: StateJoined, Server: Server{Address: "http://192.0.2.10:27587"}}, "", false},
+		{Status{State: StateWaiting, Server: Server{ID: "srv-1"}}, "srv-1", false},
+	} {
+		if got := c.s.Proves(c.id); got != c.want {
+			t.Errorf("%s at %+v for %q: %v", c.s.State, c.s.Server, c.id, got)
+		}
+	}
+}
+
 func TestAProgramThatCantLeaveStartsAgainWithNoServer(t *testing.T) {
 	changed := make(chan struct{}, 1)
 	cfg := joinedConfig(t, "old", changed)
 	c := run(t, cfg)
 	c.Start()
 	waitView(t, c, changed, "joined", func(v View) bool { return v.Have && v.Status.State == StateJoined })
-	if err := c.Leave(context.Background()); err != nil {
-		t.Fatal(err)
+	if offline, err := c.Leave(context.Background()); err != nil || !offline {
+		t.Fatal(offline, err)
 	}
 	waitView(t, c, changed, "finding", func(v View) bool { return v.Have && v.Status.State == StateFinding })
 	if k, _ := cfg.Keys.Load(); k != "" {
@@ -387,7 +499,7 @@ func TestAProgramThatCantLeaveStartsAgainWithNoServer(t *testing.T) {
 	}
 }
 
-func TestAnotherServerForgetsTheKeyTheOldOneApproved(t *testing.T) {
+func TestAnotherServerKeepsThePCsKey(t *testing.T) {
 	changed := make(chan struct{}, 1)
 	cfg := joinedConfig(t, "worker", changed)
 	c := run(t, cfg)
@@ -399,8 +511,9 @@ func TestAnotherServerForgetsTheKeyTheOldOneApproved(t *testing.T) {
 	if v := c.View(); v.Status.State != StateWaiting || v.Status.Server.Address != "http://192.0.2.40:27587" {
 		t.Errorf("%+v", v.Status)
 	}
-	if k, _ := cfg.Keys.Load(); k != "" {
-		t.Errorf("kept the old server's key: %q", k)
+	// The key is this PC's own; the new server approves it too.
+	if k, _ := cfg.Keys.Load(); k != "machine-key" {
+		t.Errorf("forgot the PC's key: %q", k)
 	}
 }
 
@@ -416,9 +529,12 @@ func TestWatchingTheServiceReadsItsControlFile(t *testing.T) {
 		default:
 		}
 	}, Restart: func() error { restarted <- struct{}{}; return nil },
-		Admin: func(_ context.Context, do string, choice Choice) error {
+		Admin: func(_ context.Context, do string, choice Choice) (Status, error) {
 			asked = append(asked, do+" "+choice.ID)
-			return nil
+			if do == DoLeave {
+				return Status{Rev: "9", State: StateFinding, Error: ErrLeftOffline}, nil
+			}
+			return Status{}, nil
 		}})
 	if !c.Watching() {
 		t.Fatal("a controller with no program to run should watch")
@@ -439,9 +555,11 @@ func TestWatchingTheServiceReadsItsControlFile(t *testing.T) {
 	// What only an administrator may ask goes through Admin; a new test
 	// goes to the program, as its users may ask.
 	ctx2 := context.Background()
-	if c.AskAgain(ctx2) != nil || c.Follow(ctx2, Choice{ID: "srv-2"}) != nil || c.Follow(ctx2, Choice{ID: "srv-1"}) != nil ||
-		c.Leave(ctx2) != nil || c.Retest(ctx2) != nil {
+	if c.AskAgain(ctx2) != nil || c.Follow(ctx2, Choice{ID: "srv-2"}) != nil || c.Follow(ctx2, Choice{ID: "srv-1"}) != nil || c.Retest(ctx2) != nil {
 		t.Fatal("a change failed")
+	}
+	if offline, err := c.Leave(ctx2); err != nil || !offline {
+		t.Errorf("the service's leaving said %v %v", offline, err)
 	}
 	if strings.Join(asked, ",") != "ask-again ,server srv-2,leave " {
 		t.Errorf("asked as an administrator: %q", asked)

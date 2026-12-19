@@ -159,16 +159,19 @@ The tray runs `watchmymedia-server.exe worker` with
 `WATCHMYMEDIA_WORKER_INSTALL=windows-app` and its folder in
 `%LOCALAPPDATA%\WatchMyMedia\Worker` (logs in `Logs\worker.log`). The program
 keeps the server it follows in `server.json` there and is told a new one through
-its control address; the tray keeps the PC's key in the Credential Manager once an
-admin has approved it. Its icon's left click opens Settings: Take new plays, Plays
+its control address; the tray keeps the PC's key in the Credential Manager once the
+program has joined with it. Its icon's left click opens Settings: Take new plays, Plays
 at once, the server, the PC's name, when it starts, keeping the PC awake on mains
 power, Use as a server and Leave. It stays awake while it converts, on battery too.
 The right click opens the menu: what it is doing, Pause or Resume, Open the server,
 Settings and Quit, which asks first while plays convert. When the server runs a
-newer version, a release build installs that version without asking, once the
-update feed has it, and never a newer one. A server's menu has **Make this PC a
-worker…**; each way asks first. Uninstalling has the server forget the PC, when it
-can reach it.
+newer version, a release build installs exactly that version without asking, betas
+included, once the update feed has it: it checks the installer's signature with
+the feed's key, as WinSparkle does, and never takes a newer one. Until the feed has
+it, setup says so. A server's menu has **Make this PC a worker…**; each way asks
+first. Leave has the server forget the PC; when it can't be reached, the PC forgets
+its key anyway and setup says to remove it on the server's page. Uninstalling has
+the server forget the PC, when it can reach it.
 
 **Before anyone signs in** runs the worker as the Windows service
 `WatchMyMediaWorker`, under `NT SERVICE\WatchMyMediaWorker`, with its folder in

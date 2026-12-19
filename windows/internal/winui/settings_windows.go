@@ -120,7 +120,7 @@ func (s *settingsWindow) render() {
 	w := s.w
 	v := w.c.View()
 	st := v.Status
-	head, sub := worker.Describe(v, w.updatingTo())
+	head, sub := worker.Describe(v, w.installing())
 	s.setText(idSetHead, head)
 	s.setText(idSetSub, sub)
 	have := v.Have && st.Joined()

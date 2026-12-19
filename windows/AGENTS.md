@@ -65,13 +65,26 @@ This is a separate, pure-Go module. The server remains in `server/`.
     read both golden statuses in that package's testdata (every field, and only
     those every status has), fail without them, and refuse a field they don't
     know, so change both sides together.
-  - The program keeps the server it follows (`server.json`); the app never sets
-    `WATCHMYMEDIA_WORKER_SERVER` or `WATCHMYMEDIA_WORKER_KEY_FILE`, and tells it a
-    server with `POST /api/control/server` only when its status names another one:
-    asking again drops the key. The app takes the key the program wrote only once
-    it is approved (testing, joined, paused, needs update), forgets it when the PC
-    is removed or another server is chosen, and passes it as
-    `WATCHMYMEDIA_WORKER_KEY`.
+  - The program keeps the server it follows, the server's pinned key and the
+    machine's id (`server.json`); the app never sets `WATCHMYMEDIA_WORKER_SERVER`
+    or `WATCHMYMEDIA_WORKER_KEY_FILE`, and tells it a server with
+    `POST /api/control/server` unless its status names that server's id. Servers
+    are the same by id, never by address.
+  - The key is the PC's own, and another server approves it too. A copy of it
+    is dropped only once another has proved it: the program joined (joined,
+    paused or needs update, not testing) the chosen server's id with it
+    (`Status.Proves`). The app takes the file the program wrote then, and
+    passes it as `WATCHMYMEDIA_WORKER_KEY`. It forgets the key only when the
+    server revoked it (`removed` with no error), on Ask again after
+    `server_changed`, and on Leave. A Leave the program doesn't answer, or
+    answers with `left_offline`, still forgets it, stops the program before its
+    files go, and setup says to remove the PC on that server's page.
+  - Updates install exactly the server's version, betas included, from any
+    channel of the update feed (`worker.FindRelease`): the tray downloads it,
+    checks its Ed25519 signature with the feed's key as WinSparkle does, and
+    runs it silently. WinSparkle can only take the newest release. Setup says
+    Updating only while the installer runs, and says so when the feed has no
+    Windows release of that version.
   - Signed in, the key lives in the Credential Manager (`WatchMyMedia/worker`).
     The worker's service (`WatchMyMediaWorker`, `NT SERVICE\WatchMyMediaWorker`)
     is hosted by the tray app (`-service worker-run`) and seals its key with
@@ -81,8 +94,10 @@ This is a separate, pure-Go module. The server remains in `server/`.
     `control.json` (status, settings, a new test) and keep `control-admin.json`
     to Administrators. What needs that file goes through an elevated
     `-service worker-control`. Switching stops one mode before starting the
-    other (a server takes one worker a PC) and carries the key, the server and
-    Keep awake across.
+    other (a server takes one worker a PC) and carries the key, `server.json`
+    and Keep awake across. The copy left behind goes once the other side proves
+    the key: the Credential Manager's when the service joins; the service's key,
+    handed back, waits in the app's key file until the app's program joins.
   - Setup and Settings are dialogs from templates built in memory
     (`window_windows.go`), each on a thread of its own; status changes are posted
     to them. Their words come from `worker.Setup.Screen` and friends, which the Mac

@@ -39,9 +39,18 @@ const (
 	ErrVersion  = "version" // the server is on another version
 	ErrNoGPU    = "no_gpu"  // the graphics card couldn't be used
 	ErrExpired  = "expired" // nobody approved it in ten minutes
-	// ErrDuplicate: this PC converts for the server already, from another
-	// account or as the service; the server takes one worker a PC.
+	// ErrDuplicate: another machine joined with this PC's key: the service
+	// or another account on this PC, or a copy of its disk.
 	ErrDuplicate = "duplicate"
+	// ErrServerChanged: the server no longer knows this PC, or answers with
+	// another key than the one pinned; the state is removed.
+	ErrServerChanged = "server_changed"
+	// ErrProxied: it reached the server through a proxy on the server's
+	// own machine, which can't pass plays along.
+	ErrProxied = "proxied"
+	// ErrLeftOffline: Leave forgot the key here, but the server couldn't be
+	// told, and still lists this PC.
+	ErrLeftOffline = "left_offline"
 )
 
 // Status is what the worker program says about itself, on its control
@@ -109,11 +118,14 @@ func (s Status) Joined() bool {
 	return false
 }
 
-// Approved: an admin approved the key it has, so the app keeps it.
-func (s Status) Approved() bool {
+// Proves: the program joined the server with id with the key it has, so
+// that key works there: the app may keep it, and drop another copy.
+// Testing doesn't prove it, as the program says so before it has joined;
+// an empty id takes whichever server the status names, by its id.
+func (s Status) Proves(id string) bool {
 	switch s.State {
-	case StateTesting, StateJoined, StatePaused, StateNeedsUpdate:
-		return true
+	case StateJoined, StatePaused, StateNeedsUpdate:
+		return s.Server.ID != "" && (id == "" || s.Server.ID == id)
 	}
 	return false
 }

@@ -215,6 +215,9 @@ type Progress struct {
 	Port      int    `json:"port,omitempty"`
 	// RolledBack: everything went back as it was.
 	RolledBack bool `json:"rolledBack,omitempty"`
+	// Status is what the worker service's program answered with
+	// (-service worker-control).
+	Status *worker.Status `json:"status,omitempty"`
 }
 
 // ReadProgress reads a progress file; a missing or half-written one is no

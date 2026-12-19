@@ -10,20 +10,23 @@ import (
 type Action int
 
 const (
-	ActNone      Action = iota
-	ActServer           // the first question: run a media server
-	ActWorker           // the first question: help a server convert
-	ActContinue         // go on with the server chosen
-	ActApprove          // open the approval page in the browser
-	ActAskAgain         // ask to join again, with a new code
-	ActNetwork          // open Windows' network settings
-	ActTryAgain         // start the worker program again
-	ActShowLogs         // show the worker's log
-	ActTestAgain        // test the graphics card again
-	ActProcessor        // go on converting on the processor
-	ActSettings         // open Settings
-	ActDone             // close setup
-	ActAddress          // show the box for a server's address
+	ActNone       Action = iota
+	ActServer            // the first question: run a media server
+	ActWorker            // the first question: help a server convert
+	ActContinue          // go on with the server chosen
+	ActApprove           // open the approval page in the browser
+	ActAskAgain          // ask to join again, with a new code
+	ActNetwork           // open Windows' network settings
+	ActTryAgain          // start the worker program again
+	ActShowLogs          // show the worker's log
+	ActTestAgain         // test the graphics card again
+	ActProcessor         // go on converting on the processor
+	ActSettings          // open Settings
+	ActDone              // close setup
+	ActAddress           // show the box for a server's address
+	ActChoose            // choose the server again
+	ActOpenServer        // open the server in the browser
+	ActOpenLeft          // open the server just left, to remove this PC there
 )
 
 // Button is a button and its words; no Action is no button.
@@ -85,6 +88,11 @@ func (u Setup) screen(p Page, v View, d Details) Screen {
 	case StepServer:
 		sc := Screen{Step: "Step 1 of 3", Heading: "Which server will this PC help?", List: true,
 			Primary: Button{Act: ActContinue, Text: "Continue"}, Back: true, Other: Button{Act: ActAddress, Text: "Enter an address…"}}
+		if u.Left != nil {
+			left := u.Left.Label()
+			sc.Note = left + " wasn't told this PC left. Remove this PC on " + left + "'s Transcoding page, so it no longer lists it."
+			sc.Fix = Button{Act: ActOpenLeft, Text: "Open " + left}
+		}
 		switch {
 		case p.Fault == FaultPublic:
 			sc.Body = "Windows treats this network as public, so it hides this PC and the devices around it from each other. Make the network private to find the server, or enter its address."
@@ -138,6 +146,27 @@ func (u Setup) screen(p Page, v View, d Details) Screen {
 		sc.Heading = server + " needs an update first"
 		sc.Body = server + " runs WatchMyMedia " + s.Server.Version + ", older than this PC's " + d.AppVersion + ". Update the server, then try again."
 		sc.Primary = Button{Act: ActAskAgain, Text: "Try again"}
+	case FaultAhead:
+		version := s.Update.Version
+		sc.Heading = "This PC needs WatchMyMedia " + version
+		if u.Install.Missing == version {
+			sc.Body = server + " runs WatchMyMedia " + version + ", which isn't out for Windows yet. This PC updates to it once it is, then asks to join."
+		} else {
+			sc.Body = server + " runs WatchMyMedia " + version + ", and this PC " + d.AppVersion + ". Install WatchMyMedia " + version + " on this PC, then try again."
+		}
+		sc.Primary = Button{Act: ActAskAgain, Text: "Try again"}
+	case FaultChanged:
+		sc.Heading = server + " doesn't know this PC any more"
+		sc.Body = "It may have been set up again, or another machine answers at its address. Ask again to have an admin approve this PC."
+		sc.Primary = Button{Act: ActAskAgain, Text: "Ask again"}
+	case FaultProxied:
+		sc.Heading = server + " answered through a proxy"
+		sc.Body = "This PC reached it through a proxy on the server's own machine, which can't pass plays along. Choose the server again by its own address on your network."
+		sc.Primary = Button{Act: ActChoose, Text: "Choose again"}
+	case FaultGone:
+		sc.Heading = server + " no longer lets this PC in"
+		sc.Body = "To help again, ask to join, and have an admin approve it."
+		sc.Primary = Button{Act: ActAskAgain, Text: "Ask to join"}
 	case FaultExpired:
 		sc.Heading = "Nobody approved this PC in time"
 		sc.Body = "A code lasts ten minutes. Ask again for a new one, and approve it on " + server + "."
@@ -151,8 +180,9 @@ func (u Setup) screen(p Page, v View, d Details) Screen {
 		sc.Body = "An admin removed it, so it no longer converts for the server. To help again, ask to join, and have an admin approve it."
 		sc.Primary = Button{Act: ActAskAgain, Text: "Ask to join"}
 	case FaultTwice:
-		sc.Heading = "This PC already helps " + server
-		sc.Body = "WatchMyMedia converts for it from another account on this PC, or as its service, and a server takes one worker a PC. Quit it there, then try again."
+		sc.Heading = "Another machine is using this PC's key"
+		sc.Body = server + " sees this PC's key in use somewhere else too: WatchMyMedia's service or another account on this PC, or a copy of this PC's disk. Stop it there, or remove the other one on " + server + "'s Transcoding page, then try again."
+		sc.Fix = Button{Act: ActOpenServer, Text: "Open " + server}
 		sc.Primary = Button{Act: ActTryAgain, Text: "Try again"}
 	case FaultStopped:
 		sc.Heading = "The worker keeps stopping"

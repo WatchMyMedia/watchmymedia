@@ -1,6 +1,8 @@
 package worker
 
 import (
+	"crypto/ed25519"
+	"encoding/base64"
 	"net/netip"
 	"strings"
 	"testing"
@@ -43,13 +45,22 @@ func TestSetupGoesThroughItsThreeSteps(t *testing.T) {
 		{"ten minutes passed", worker, running(Status{State: StateWaiting, Code: "M3TA", ExpiresAt: now}), Page{Step: StepApprove, Asking: true, Fault: FaultExpired}},
 		{"nobody approved it", worker, running(Status{State: StateWaiting, Error: ErrExpired}), Page{Step: StepApprove, Asking: true, Fault: FaultExpired}},
 		{"turned away", worker, running(Status{State: StateTurnedAway}), Page{Step: StepApprove, Asking: true, Fault: FaultTurned}},
-		{"converting for it elsewhere on this PC", worker, running(Status{State: StateAsking, Error: ErrDuplicate}), Page{Step: StepApprove, Asking: true, Fault: FaultTwice}},
+		{"another machine uses its key", worker, running(Status{State: StateAsking, Error: ErrDuplicate}), Page{Step: StepApprove, Asking: true, Fault: FaultTwice}},
 		{"the chosen server by address, the program's by id", Setup{Role: RoleWorker, Server: &Server{Address: "http://192.0.2.40:27587"}}, running(Status{State: StateWaiting, Code: "M3TA"}), Page{Step: StepApprove, Asking: true}},
 		{"no answer", worker, running(Status{State: StateAsking, Error: ErrNoAnswer}), Page{Step: StepApprove, Asking: true, Fault: FaultNoAnswer}},
 		{"not on its network", worker, running(Status{State: StateAsking, Error: ErrNotLocal}), Page{Step: StepApprove, Asking: true, Fault: FaultNotLocal}},
 		{"five asking", worker, running(Status{State: StateAsking, Error: ErrBusy}), Page{Step: StepApprove, Asking: true, Fault: FaultBusy}},
 		{"the server is behind", worker, running(Status{State: StateAsking, Error: ErrVersion}), Page{Step: StepApprove, Asking: true, Fault: FaultBehind}},
-		{"the server is ahead", worker, running(Status{State: StateAsking, Error: ErrVersion, Update: &Update{Version: "3.3.1"}}), Page{Step: StepApprove, Asking: true, Updating: true}},
+		{"the server is ahead, and this PC installs its version", Setup{Role: RoleWorker, Server: robin, Install: Install{Running: "3.3.1-beta.1"}},
+			running(Status{State: StateAsking, Error: ErrVersion, Update: &Update{Version: "3.3.1-beta.1"}}), Page{Step: StepApprove, Asking: true, Updating: true}},
+		{"the server is ahead, and the install ended", worker, running(Status{State: StateAsking, Error: ErrVersion, Update: &Update{Version: "3.3.1-beta.1"}}), Page{Step: StepApprove, Asking: true, Fault: FaultAhead}},
+		{"installing another version", Setup{Role: RoleWorker, Server: robin, Install: Install{Running: "3.3.1"}},
+			running(Status{State: StateAsking, Error: ErrVersion, Update: &Update{Version: "3.3.1-beta.1"}}), Page{Step: StepApprove, Asking: true, Fault: FaultAhead}},
+		{"the server no longer knows it", worker, running(Status{State: StateRemoved, Error: ErrServerChanged}), Page{Step: StepApprove, Asking: true, Fault: FaultChanged}},
+		{"through a proxy", worker, running(Status{State: StateUnreachable, Error: ErrProxied}), Page{Step: StepApprove, Asking: true, Fault: FaultProxied}},
+		{"removed for a reason this app doesn't know", worker, running(Status{State: StateRemoved, Error: "something_new"}), Page{Step: StepApprove, Asking: true, Fault: FaultGone}},
+		{"an error this app doesn't know, joined", worker, running(Status{State: StateJoined, Error: "something_new"}), Page{Step: StepReady}},
+		{"left a server that wasn't told", Setup{Role: RoleWorker, Left: robin}, running(Status{State: StateFinding}), Page{Step: StepServer, Fault: FaultLeft}},
 		{"unreachable before it joined", worker, running(Status{State: StateUnreachable}), Page{Step: StepApprove, Asking: true, Fault: FaultNoAnswer}},
 		{"removed", worker, running(Status{State: StateRemoved}), Page{Step: StepApprove, Asking: true, Fault: FaultRemoved}},
 		{"testing", worker, running(Status{State: StateTesting}), Page{Step: StepTesting}},
@@ -223,31 +234,31 @@ func TestTheMenuInItsFourStates(t *testing.T) {
 		return strings.Join(out, " | ")
 	}
 	converting := running(Status{State: StateJoined, Plays: 2, MeasuredPlays: 6})
-	if got := texts(Menu(converting, "")); got != "Converting 2 plays | For Robin's server · up to 6 at once | Pause converting | Open Robin's server | Settings | Quit WatchMyMedia" {
+	if got := texts(Menu(converting, Install{})); got != "Converting 2 plays | For Robin's server · up to 6 at once | Pause converting | Open Robin's server | Settings | Quit WatchMyMedia" {
 		t.Error(got)
 	}
 	paused := running(Status{State: StatePaused, Paused: true, MeasuredPlays: 6})
-	if got := texts(Menu(paused, "")); got != "Paused | Robin's server sends it no new plays | Resume converting | Open Robin's server | Settings | Quit WatchMyMedia" {
+	if got := texts(Menu(paused, Install{})); got != "Paused | Robin's server sends it no new plays | Resume converting | Open Robin's server | Settings | Quit WatchMyMedia" {
 		t.Error(got)
 	}
-	if got := texts(Menu(converting, "3.3.1")); got != "Updating to 3.3.1 | Back in about a minute | Pause converting (off) | Open Robin's server | Settings | Quit WatchMyMedia" {
+	if got := texts(Menu(converting, Install{Running: "3.3.1"})); got != "Updating to 3.3.1 | Back in about a minute | Pause converting (off) | Open Robin's server | Settings | Quit WatchMyMedia" {
 		t.Error(got)
 	}
 	away := running(Status{State: StateUnreachable})
 	away.Reached = time.Date(2026, 12, 18, 20, 41, 0, 0, time.Local)
-	if got := texts(Menu(away, "")); got != "Can't reach Robin's server | Trying again · last reached 20:41 | Try now | Open Robin's server (off) | Settings | Quit WatchMyMedia" {
+	if got := texts(Menu(away, Install{})); got != "Can't reach Robin's server | Trying again · last reached 20:41 | Try now | Open Robin's server (off) | Settings | Quit WatchMyMedia" {
 		t.Error(got)
 	}
-	if got := texts(Menu(running(Status{State: StateWaiting, Code: "M3TA"}), "")); got != "Waiting for approval | Code M3TA on Robin's server | Continue setup… | Open Robin's server | Settings | Quit WatchMyMedia" {
+	if got := texts(Menu(running(Status{State: StateWaiting, Code: "M3TA"}), Install{})); got != "Waiting for approval | Code M3TA on Robin's server | Continue setup… | Open Robin's server | Settings | Quit WatchMyMedia" {
 		t.Error(got)
 	}
-	if got := texts(Menu(View{Phase: PhaseIdle}, "")); got != "Not set up yet | Choose the server this PC helps | Continue setup… | Open your server (off) | Settings | Quit WatchMyMedia" {
+	if got := texts(Menu(View{Phase: PhaseIdle}, Install{})); got != "Not set up yet | Choose the server this PC helps | Continue setup… | Open your server (off) | Settings | Quit WatchMyMedia" {
 		t.Error(got)
 	}
-	if got := texts(Menu(View{Phase: PhaseFailed, Error: "the worker service isn't answering"}, "")); got != "The worker stopped | Starting it again | Try now | Open your server (off) | Settings | Quit WatchMyMedia" {
+	if got := texts(Menu(View{Phase: PhaseFailed, Error: "the worker service isn't answering"}, Install{})); got != "The worker stopped | Starting it again | Try now | Open your server (off) | Settings | Quit WatchMyMedia" {
 		t.Error(got)
 	}
-	if m := Menu(running(Status{State: StateRemoved}), ""); m[2].ID != MenuSetup || m[2].Text != "Set up again…" {
+	if m := Menu(running(Status{State: StateRemoved}), Install{}); m[2].ID != MenuSetup || m[2].Text != "Set up again…" {
 		t.Errorf("%+v", m[2])
 	}
 	if s := running(Status{State: StateJoined, MaxPlays: 3, MeasuredPlays: 6}); s.Status.Limit() != 3 {
@@ -315,20 +326,55 @@ func TestAddressesAndVersions(t *testing.T) {
 	if Older("development", "3.3.0") || Older("3.3.0", "3.3.0") {
 		t.Error("an unknown or equal version came first")
 	}
+}
+
+func TestAWorkerInstallsExactlyItsServersVersion(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := base64.StdEncoding.EncodeToString(pub)
+	installer := []byte("an installer")
+	sig := base64.StdEncoding.EncodeToString(ed25519.Sign(priv, installer))
 	feed := []byte(`<?xml version='1.0' encoding='utf-8'?>
 <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>WatchMyMedia for Windows</title>
-<item><title>WatchMyMedia 3.3.1</title><sparkle:version>30300199</sparkle:version><sparkle:shortVersionString>3.3.1</sparkle:shortVersionString><enclosure url="https://downloads.watchmy.media/windows/WatchMyMedia-3.3.1-x64-setup.exe" sparkle:edSignature="x" /></item>
-<item><title>WatchMyMedia 3.3.0</title><sparkle:version>30300099</sparkle:version><sparkle:shortVersionString>3.3.0</sparkle:shortVersionString></item>
+<item><title>WatchMyMedia 3.4.0</title><sparkle:shortVersionString>3.4.0</sparkle:shortVersionString><enclosure url="https://downloads.example.com/WatchMyMedia-3.4.0-x64-setup.exe" sparkle:edSignature="` + sig + `" /></item>
+<item><title>WatchMyMedia 3.3.1-beta.1</title><sparkle:channel>beta</sparkle:channel><sparkle:shortVersionString>3.3.1-beta.1</sparkle:shortVersionString><enclosure url="https://downloads.example.com/WatchMyMedia-3.3.1-beta.1-x64-setup.exe" length="12" sparkle:os="windows-x64" sparkle:installerArguments="/S /START" sparkle:edSignature="` + sig + `" /></item>
+<item><title>WatchMyMedia 3.3.1</title><enclosure url="https://downloads.example.com/WatchMyMedia-3.3.1-x64-setup.exe" sparkle:shortVersionString="3.3.1" sparkle:edSignature="` + sig + `" /></item>
+<item><title>WatchMyMedia 3.3.0 for macOS</title><sparkle:shortVersionString>3.3.0</sparkle:shortVersionString><enclosure url="https://downloads.example.com/WatchMyMedia-3.3.0.dmg" sparkle:os="macos" sparkle:edSignature="` + sig + `" /></item>
 </channel></rss>`)
-	if v, err := NewestRelease(feed); err != nil || v != "3.3.1" {
-		t.Errorf("%q %v", v, err)
+	// A beta, from its own channel; not the newest, nor the release after it.
+	r, ok, err := FindRelease(feed, "3.3.1-beta.1")
+	if err != nil || !ok || r.URL != "https://downloads.example.com/WatchMyMedia-3.3.1-beta.1-x64-setup.exe" || r.Arguments != "/S /START" || r.Length != 12 {
+		t.Fatalf("%+v %v %v", r, ok, err)
 	}
-	if _, err := NewestRelease([]byte(`<rss><channel></channel></rss>`)); err == nil {
-		t.Error("an empty feed has a newest release")
+	if err := r.Check(installer, key); err != nil {
+		t.Errorf("a signed installer: %v", err)
+	}
+	if r.Check([]byte("another one!"), key) == nil || r.Check(installer[:5], key) == nil {
+		t.Error("took an installer its signature isn't for")
+	}
+	if other, _, _ := ed25519.GenerateKey(nil); r.Check(installer, base64.StdEncoding.EncodeToString(other)) == nil {
+		t.Error("took a signature by another key")
+	}
+	// The version as an attribute, and the arguments an installer is run
+	// with when the feed says none.
+	if r, ok, _ := FindRelease(feed, "v3.3.1"); !ok || r.Version != "3.3.1" || r.Arguments != "/S" {
+		t.Errorf("%+v %v", r, ok)
+	}
+	// 3.3.0 is out for the Mac only; a beta isn't its release; nothing is
+	// newer or older.
+	for _, v := range []string{"3.3.0", "3.4.0-beta.1", "3.3.1-beta", "", "development"} {
+		if r, ok, err := FindRelease(feed, v); ok || err != nil {
+			t.Errorf("%q: %+v %v", v, r, err)
+		}
+	}
+	if _, _, err := FindRelease([]byte("not a feed"), "3.3.0"); err == nil {
+		t.Error("read a feed from nothing")
 	}
 }
 
-func TestTheServerChosenIsOnlyToldOnce(t *testing.T) {
+func TestTheServerChosenIsOnlyToldOnceByItsID(t *testing.T) {
 	robin := Server{ID: "srv-1", Address: "http://192.0.2.10:27587"}
 	for _, c := range []struct {
 		choice Choice
@@ -336,7 +382,7 @@ func TestTheServerChosenIsOnlyToldOnce(t *testing.T) {
 	}{
 		{Choice{ID: "srv-1", Address: "http://192.0.2.11:27587"}, true}, // the same server, at a new address
 		{Choice{ID: "srv-2", Address: "http://192.0.2.10:27587"}, false},
-		{Choice{Address: "HTTP://192.0.2.10:27587"}, true},
+		{Choice{Address: "http://192.0.2.10:27587"}, false}, // by its address, it may be another server
 		{Choice{Address: "http://192.0.2.40:27587"}, false},
 		{Choice{}, false},
 	} {

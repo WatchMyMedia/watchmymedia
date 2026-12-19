@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 	"unsafe"
@@ -43,7 +45,6 @@ type WorkerOptions struct {
 // Messages the tray's window takes in worker mode.
 const (
 	statusMessage = 0x8006 // the worker's view changed
-	updateMessage = 0x8007 // install the update the server needs
 )
 
 type workerUI struct {
@@ -56,11 +57,18 @@ type workerUI struct {
 	saved    worker.Saved
 	setup    *setupWindow
 	settings *settingsWindow
-	// updating is the version being installed; tried, the one last looked
-	// for in the update feed, and when.
-	updating string
-	tried    string
-	triedAt  time.Time
+	// install is how updating to the server's version goes; tried, the
+	// version last looked for in the update feed, and when.
+	install worker.Install
+	tried   string
+	triedAt time.Time
+	// left is the server last left without telling it.
+	left *worker.Server
+	// copyFor: in the service, the Credential Manager still has the key
+	// from before the service took over, until the service's program
+	// joins this server with it.
+	copyFor  string
+	haveCopy bool
 }
 
 // RunWorker runs the tray for a worker until it quits.
@@ -78,6 +86,11 @@ func RunWorker(o WorkerOptions) error {
 		cfg.Executable, cfg.Dir, cfg.Install, cfg.Keys = o.Server, w.dir(), "windows-app", w.keys
 		// Within the ten seconds an update gives the tray to quit.
 		cfg.StopTimeout = 8 * time.Second
+	}
+	if o.Service {
+		if key, _ := w.keys.Load(); key != "" {
+			w.haveCopy, w.copyFor = true, worker.FollowedID(w.dir())
+		}
 	}
 	w.c = worker.New(cfg)
 	// It runs from the start: setup chooses the server through it.
@@ -100,33 +113,39 @@ func (w *workerUI) dir() string { return filepath.Join(w.opts.DataDir, "Worker")
 
 // admin asks the service's program, as an administrator, for what its users
 // may not ask, after Windows asks for one.
-func (w *workerUI) admin(_ context.Context, do string, choice worker.Choice) error {
-	return w.elevated("worker-control", do, choice)
+func (w *workerUI) admin(_ context.Context, do string, choice worker.Choice) (worker.Status, error) {
+	p, err := w.elevated("worker-control", do, choice)
+	if err != nil || p.Status == nil {
+		return worker.Status{}, err
+	}
+	return *p.Status, nil
 }
 
 // elevated runs one of the worker service's -service actions as an
 // administrator, and says what went wrong in it.
-func (w *workerUI) elevated(action, do string, choice worker.Choice) error {
+func (w *workerUI) elevated(action, do string, choice worker.Choice) (service.Progress, error) {
 	work, err := os.MkdirTemp("", "WatchMyMedia-worker-")
 	if err != nil {
-		return err
+		return service.Progress{}, err
 	}
 	defer os.RemoveAll(work)
 	progress := filepath.Join(work, "progress.json")
 	proc, err := elevate("-service", action, "-do", do, "-server-id", choice.ID, "-server-address", choice.Address, "-progress", progress)
 	if errors.Is(err, errDeclined) {
-		return errQuiet
+		return service.Progress{}, errQuiet
 	}
 	if err != nil {
-		return err
+		return service.Progress{}, err
 	}
-	if exitCode(proc) != 0 {
-		if p := service.ReadProgress(progress); p.Message != "" {
-			return errors.New(p.Message)
-		}
-		return errors.New("the worker service didn't take the change")
+	failed := exitCode(proc) != 0
+	p := service.ReadProgress(progress)
+	switch {
+	case failed && p.Message != "":
+		return p, errors.New(p.Message)
+	case failed:
+		return p, errors.New("the worker service didn't take the change")
 	}
-	return nil
+	return p, nil
 }
 
 // LeaveWorker has the server this account's worker joined forget it, as
@@ -195,11 +214,27 @@ func (w *workerUI) changed() {
 	}
 }
 
-func (w *workerUI) updatingTo() string { w.mu.Lock(); defer w.mu.Unlock(); return w.updating }
+// installing is how updating to the server's version goes.
+func (w *workerUI) installing() worker.Install { w.mu.Lock(); defer w.mu.Unlock(); return w.install }
+
+func (w *workerUI) setInstall(in worker.Install) {
+	w.mu.Lock()
+	w.install = in
+	w.mu.Unlock()
+	w.changed()
+}
+
+// lookAgain has the next status look in the update feed again.
+func (w *workerUI) lookAgain() { w.mu.Lock(); w.tried = ""; w.mu.Unlock() }
+
+// leftServer is the server last left without telling it, or nil.
+func (w *workerUI) leftServer() *worker.Server { w.mu.Lock(); defer w.mu.Unlock(); return w.left }
+
+func (w *workerUI) setLeft(s *worker.Server) { w.mu.Lock(); w.left = s; w.mu.Unlock() }
 
 // tip is the icon's tooltip: what the PC is doing.
 func (w *workerUI) tip() string {
-	head, _ := worker.Describe(w.c.View(), w.updatingTo())
+	head, _ := worker.Describe(w.c.View(), w.installing())
 	return head
 }
 
@@ -226,11 +261,6 @@ func (w *workerUI) message(msg uint32, wp, lp uintptr) (uintptr, bool) {
 	case 0x218: // WM_POWERBROADCAST: on mains power or battery
 		w.keepAwake()
 		return 1, true
-	case updateMessage:
-		if a.updater != nil {
-			a.updater.install()
-		}
-		return 0, true
 	}
 	return 0, false
 }
@@ -242,6 +272,16 @@ func (w *workerUI) statusChanged() {
 	if v.Have && v.Status.Update != nil {
 		w.update(v.Status.Update.Version)
 	}
+	// The service joined with the key it was given: the copy left in the
+	// Credential Manager goes.
+	w.mu.Lock()
+	have, id := w.haveCopy, w.copyFor
+	w.mu.Unlock()
+	if have && v.Have && v.Status.Proves(id) && w.keys.Delete() == nil {
+		w.mu.Lock()
+		w.haveCopy = false
+		w.mu.Unlock()
+	}
 }
 
 // keepAwake holds off sleep as worker.KeepAwake says. The service's host
@@ -252,36 +292,98 @@ func (w *workerUI) keepAwake() {
 }
 
 // update installs version, which the server runs, once the update feed
-// has it: a worker on another version takes no plays.
+// has a Windows release of exactly it, betas included: a worker on another
+// version takes no plays. Not through WinSparkle, which installs only the
+// newest release. Setup says Updating only while the installer runs.
 func (w *workerUI) update(version string) {
-	if w.app.updater == nil {
+	if updateFeedURL == "" || updatePublicKey == "" {
 		return // a development build: the person updates it
 	}
 	w.mu.Lock()
-	if w.updating != "" || (w.tried == version && time.Since(w.triedAt) < time.Hour) {
+	if w.install.Running != "" || (w.tried == version && time.Since(w.triedAt) < time.Hour) {
 		w.mu.Unlock()
 		return
 	}
 	w.tried, w.triedAt = version, time.Now()
 	w.mu.Unlock()
 	go func() {
-		feed, err := fetch(updateFeedURL)
+		feed, err := fetch(updateFeedURL, 4<<20, 30*time.Second)
 		if err != nil {
+			return // the next change looks again
+		}
+		release, ok, err := worker.FindRelease(feed, version)
+		switch {
+		case err != nil:
+			return
+		case !ok:
+			w.setInstall(worker.Install{Missing: version})
 			return
 		}
-		if newest, err := worker.NewestRelease(feed); err != nil || newest != version {
-			return // not released for Windows yet; the next change looks again
+		w.setInstall(worker.Install{Running: version})
+		err = installRelease(release)
+		// Back here, the installer didn't stop this app: it didn't run, or
+		// failed.
+		w.setInstall(worker.Install{})
+		if err != nil && !errors.Is(err, errDeclined) {
+			w.logLine("WatchMyMedia couldn't update to " + version + ": " + err.Error())
 		}
-		w.mu.Lock()
-		w.updating = version
-		w.mu.Unlock()
-		postMessage.Call(w.app.window, statusMessage, 0, 0)
-		postMessage.Call(w.app.window, updateMessage, 0, 0)
 	}()
 }
 
-func fetch(url string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+// installRelease downloads the installer, checks its signature against the
+// update feed's key, and runs it silently, starting the app again after.
+func installRelease(r worker.Release) error {
+	u, err := url.Parse(r.URL)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+		return errors.New("the update feed's installer isn't on HTTPS")
+	}
+	limit := int64(1 << 30)
+	if r.Length > 0 {
+		limit = r.Length
+	}
+	b, err := fetch(r.URL, limit, 30*time.Minute)
+	if err != nil {
+		return err
+	}
+	if err = r.Check(b, updatePublicKey); err != nil {
+		return err
+	}
+	dir, err := os.MkdirTemp("", "WatchMyMedia-update-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	file := filepath.Join(dir, "WatchMyMedia-setup.exe")
+	if err = os.WriteFile(file, b, 0o600); err != nil {
+		return err
+	}
+	args := r.Arguments
+	if !strings.Contains(strings.ToUpper(args), "/START") {
+		args += " /START"
+	}
+	proc, err := runAs(file, args)
+	if err != nil {
+		return err
+	}
+	if code := exitCode(proc); code != 0 {
+		return fmt.Errorf("the installer stopped with code %d", code)
+	}
+	return nil
+}
+
+// logLine adds a line to the worker's log, where its program writes.
+func (w *workerUI) logLine(line string) {
+	f, err := os.OpenFile(w.c.LogPath(), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "%s %s\n", time.Now().Format(time.RFC3339), line)
+}
+
+// fetch reads url, refusing more than limit bytes.
+func fetch(url string, limit int64, timeout time.Duration) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	r, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -295,7 +397,11 @@ func fetch(url string) ([]byte, error) {
 	if res.StatusCode != http.StatusOK {
 		return nil, errors.New(res.Status)
 	}
-	return io.ReadAll(io.LimitReader(res.Body, 4<<20))
+	b, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
+	if err == nil && int64(len(b)) > limit {
+		err = errors.New("the download is larger than it should be")
+	}
+	return b, err
 }
 
 // openMain is the icon's left click: Settings, or setup until it's done.
@@ -317,7 +423,7 @@ func (w *workerUI) menu() {
 	}
 	defer destroyMenu.Call(m)
 	v := w.c.View()
-	items := worker.Menu(v, w.updatingTo())
+	items := worker.Menu(v, w.installing())
 	for i, item := range items {
 		if i == 2 || i == len(items)-1 {
 			appendMenu.Call(m, 0x800, 0, 0) // a separator
@@ -434,7 +540,8 @@ func (w *workerUI) setKeepAwakeSetting(on bool) error {
 	if on {
 		do = "on"
 	}
-	return w.elevated("worker-keep-awake", do, worker.Choice{})
+	_, err := w.elevated("worker-keep-awake", do, worker.Choice{})
+	return err
 }
 
 func setKeepAwake(on bool) error {
@@ -594,9 +701,11 @@ func (w *workerUI) installService(owner uintptr) bool {
 		}
 		return false
 	}
-	// The service keeps them now.
-	_ = w.keys.Delete()
-	_ = os.Remove(filepath.Join(w.dir(), worker.FollowedFile))
+	// The Credential Manager's copy of the key stays until the service's
+	// program joins with its own; the server and the machine's id stay too.
+	w.mu.Lock()
+	w.haveCopy, w.copyFor = prep.Key != "", worker.FollowedID(w.dir())
+	w.mu.Unlock()
 	return true
 }
 
@@ -633,16 +742,23 @@ func (w *workerUI) removeService(owner uintptr, title string) bool {
 	if b, err := os.ReadFile(filepath.Join(work, service.WorkerHandBack)); err == nil {
 		_ = json.Unmarshal(b, &back)
 	}
+	// The service's key, its server and the machine's id go where the
+	// program reads them; the key moves into the Credential Manager once the
+	// program joins with it. An older copy there goes first, as it would
+	// be read before the file.
+	if err = os.MkdirAll(w.dir(), 0o700); err != nil {
+		Error(err)
+	}
 	if back.Key != "" {
-		if err = w.keys.Save(back.Key); err != nil {
+		if err = w.keys.Delete(); err == nil {
+			err = os.WriteFile(filepath.Join(w.dir(), worker.KeyFileName), []byte(back.Key+"\n"), 0o600)
+		}
+		if err != nil {
 			Error(err)
 		}
 	}
 	if len(back.Server) > 0 {
-		if err = os.MkdirAll(w.dir(), 0o700); err == nil {
-			err = os.WriteFile(filepath.Join(w.dir(), worker.FollowedFile), back.Server, 0o600)
-		}
-		if err != nil {
+		if err = os.WriteFile(filepath.Join(w.dir(), worker.FollowedFile), back.Server, 0o600); err != nil {
 			Error(err)
 		}
 	}
@@ -662,11 +778,24 @@ func (w *workerUI) leave(owner uintptr) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := w.c.Leave(ctx); err != nil {
+	old := v.Status.Server
+	offline, err := w.c.Leave(ctx)
+	if err != nil {
 		if !errors.Is(err, errQuiet) {
 			Error(err)
 		}
 		return
+	}
+	if w.opts.Service {
+		// A copy from before the service took over.
+		_ = w.keys.Delete()
+		w.mu.Lock()
+		w.haveCopy = false
+		w.mu.Unlock()
+	}
+	if offline && old.Address != "" {
+		// Setup says to remove the PC on the server that wasn't told.
+		w.setLeft(&old)
 	}
 	w.save(func(s *worker.Saved) { s.Done = false })
 	w.openSetup(worker.StepServer)

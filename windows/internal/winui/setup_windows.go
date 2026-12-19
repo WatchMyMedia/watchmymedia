@@ -135,6 +135,7 @@ func (s *setupWindow) front() {
 // render shows the page for the worker's latest view.
 func (s *setupWindow) render() {
 	v := s.w.c.View()
+	s.setup.Install, s.setup.Left = s.w.installing(), s.w.leftServer()
 	page := s.setup.Page(v, time.Now())
 	if page.Step == worker.StepReady && !s.w.kept().Done {
 		s.w.save(func(k *worker.Saved) { k.Done = true })
@@ -369,6 +370,7 @@ func (s *setupWindow) act(a worker.Action) {
 		chosen := *c
 		s.setup.Server, s.setup.At, s.setup.Processor = &chosen, 0, false
 		s.typing = false
+		w.setLeft(nil)
 		if !w.opts.Service {
 			w.save(func(k *worker.Saved) { k.Role, k.Done = worker.RoleWorker, false })
 		}
@@ -386,6 +388,7 @@ func (s *setupWindow) act(a worker.Action) {
 		go OpenURL(worker.ApproveURL(addr, v.Status.Code))
 		return
 	case worker.ActAskAgain:
+		w.lookAgain()
 		go w.do(func(ctx context.Context) error {
 			err := w.c.AskAgain(ctx)
 			if errors.Is(err, worker.ErrNotRunning) {
@@ -396,6 +399,18 @@ func (s *setupWindow) act(a worker.Action) {
 		})
 	case worker.ActNetwork:
 		go OpenURL("ms-settings:network-status")
+		return
+	case worker.ActChoose:
+		s.setup.At = worker.StepServer
+	case worker.ActOpenServer:
+		if a := v.Status.Server.Address; a != "" {
+			go OpenURL(a)
+		}
+		return
+	case worker.ActOpenLeft:
+		if left := w.leftServer(); left != nil {
+			go OpenURL(left.Address)
+		}
 		return
 	case worker.ActTryAgain:
 		w.c.Restart()
