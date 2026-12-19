@@ -82,6 +82,9 @@ func TestUpdateFloor(t *testing.T) {
 		{"one version, stamped on one side", "3.4.0", "v3.4.0", ""},
 		{"one version, stamped on the other", "v3.4.0", "3.4.0", ""},
 		{"stamped below the floor", "v3.4.0", "v3.2.2", ""},
+		{"a leading zero, signed", "3.4.0", "03.5.0", ""},
+		{"a leading zero in the minor number", "3.4.0", "3.05.0", ""},
+		{"a leading zero in the pre-release", "3.4.0", "3.5.0-beta.01", ""},
 	} {
 		t.Run(tc.what, func(t *testing.T) {
 			t.Parallel()
@@ -92,7 +95,10 @@ func TestUpdateFloor(t *testing.T) {
 			if got := statusUpdate(c); got != tc.want {
 				t.Errorf("the status's update is %q, want %q", got, tc.want)
 			}
-			below := !floor.Reached(floor.Bare(tc.server))
+			// A version that is no release's (a development build's, or
+			// one with a leading zero) is no error, and nothing to install.
+			bare := floor.Bare(tc.server)
+			below := floor.Release(bare) && !floor.Reached(bare)
 			if st := c.Status(); (st.Error == ErrVersion) != below || st.Server == nil || st.Server.Version != floor.Bare(tc.server) {
 				t.Errorf("the status: %+v", st)
 			}
