@@ -418,14 +418,18 @@ func (c *Controller) adoptKey() error {
 	return os.Remove(path)
 }
 
-// poll reads the control address and long-polls the status until ctx ends,
-// reading control.json again whenever the program stops answering.
+// poll reads the control address and long-polls the status until ctx ends.
+// When the program stops answering it waits for the control file to be
+// written again, as a program that starts writes it, and tries what's
+// there after a wait that grows to a minute while nothing answers.
 func (c *Controller) poll(ctx context.Context) {
 	delay := 100 * time.Millisecond
+	var tried time.Time // when the control file it last tried was written
 	for ctx.Err() == nil {
-		if waitFile(ctx, c.cfg.Dir, ControlFile) != nil {
+		if waitFile(ctx, c.cfg.Dir, ControlFile, tried, delay) != nil {
 			return
 		}
+		tried = written(filepath.Join(c.cfg.Dir, ControlFile))
 		// The program it runs is this account's, which may read the token
 		// for everything; one it only watches gives it the status's.
 		read := ReadAdminControl
@@ -456,10 +460,7 @@ func (c *Controller) poll(ctx context.Context) {
 			// Windows starts the service again; until then it's down.
 			c.setPhase(PhaseFailed, "the worker service isn't answering")
 		}
-		if !sleep(ctx, delay) {
-			return
-		}
-		delay = min(delay*2, 5*time.Second)
+		delay = min(delay*2, retryWait)
 	}
 }
 

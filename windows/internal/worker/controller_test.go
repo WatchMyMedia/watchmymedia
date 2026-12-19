@@ -681,8 +681,18 @@ func TestWatchingTheServiceReadsItsControlFile(t *testing.T) {
 	if strings.Join(asked, ",") != "ask-again ,server srv-2,leave " {
 		t.Errorf("asked as an administrator: %q", asked)
 	}
-	if f.calls[len(f.calls)-1] != "POST /api/control/retest" {
-		t.Errorf("the program was asked %v", f.calls)
+	// The status may be asked for again after the test (a long-poll the
+	// test's change ended), so only what changes anything is compared.
+	f.mu.Lock()
+	var posts []string
+	for _, call := range f.calls {
+		if !strings.HasPrefix(call, "GET ") {
+			posts = append(posts, call)
+		}
+	}
+	f.mu.Unlock()
+	if strings.Join(posts, ",") != "POST /api/control/retest" {
+		t.Errorf("the program was asked %v", posts)
 	}
 	c.Restart()
 	select {
