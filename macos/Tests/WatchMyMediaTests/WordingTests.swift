@@ -22,6 +22,13 @@ final class WordingTests: XCTestCase {
         XCTAssertTrue(try source("SettingsWindow.swift").contains(#"Toggle("Open at login""#))
     }
 
+    /// Starts' caption is the model's, which says it in both states.
+    func testTheStartsCaptionIsTheModels() throws {
+        let settings = try source("SettingsWindow.swift")
+        XCTAssertTrue(settings.contains("Text(model.startsCaption)"))
+        XCTAssertFalse(settings.contains("keeps it converting after a restart"))
+    }
+
     /// The app reads its own version in one place, Versions: as it runs,
     /// and as it is on disk once replaced.
     func testTheAppsVersionIsReadInOnePlace() throws {

@@ -327,10 +327,14 @@ final class StartsTests: XCTestCase {
         app.worker.choose(robin)
         await eventually(10, "joined here") { app.worker.status?.state == .joined }
 
+        XCTAssertEqual(app.startsCaption,
+                       "Before anyone logs in keeps it converting after a restart, with nobody logged in. macOS asks an administrator to allow it once.")
         await app.setStarts(.beforeLogin)
         XCTAssertEqual(items.calls, ["service on", "login items"])
         XCTAssertEqual(app.starts, .beforeLogin)
         XCTAssertTrue(app.serviceNeedsApproval)
+        // Waiting: the asking is the Waiting to be allowed row's.
+        XCTAssertEqual(app.startsCaption, "Before anyone logs in keeps it converting after a restart, with nobody logged in.")
         XCTAssertNil(app.startsFailed, "needing approval is not a failure")
         XCTAssertFalse(app.worker.runsAsService)
         XCTAssertEqual(app.worker.status?.state, .joined, "it converts here meanwhile")
@@ -340,6 +344,7 @@ final class StartsTests: XCTestCase {
         items.service = .enabled
         await app.refreshStarts()
         XCTAssertFalse(app.serviceNeedsApproval)
+        XCTAssertEqual(app.startsCaption, "Before anyone logs in keeps it converting after a restart, with nobody logged in.")
         XCTAssertEqual(harness.claims.requests, [.claim], "claimed once allowed")
         XCTAssertEqual(harness.service.ownerID(), getuid())
         XCTAssertTrue(app.worker.runsAsService)

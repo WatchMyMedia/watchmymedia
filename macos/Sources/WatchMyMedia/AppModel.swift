@@ -451,6 +451,16 @@ final class AppModel {
         }
     }
 
+    /// Under Starts: what Before anyone logs in does and, until it's
+    /// chosen, that macOS asks an administrator once. Once chosen, the
+    /// asking is the Waiting to be allowed row's, while it waits.
+    static func startsCaption(chosen: Bool) -> String {
+        let does = "Before anyone logs in keeps it converting after a restart, with nobody logged in."
+        return chosen ? does : does + " macOS asks an administrator to allow it once."
+    }
+
+    var startsCaption: String { Self.startsCaption(chosen: starts == .beforeLogin) }
+
     /// A line under Starts, with no button.
     struct StartsNote: Equatable {
         var title: String

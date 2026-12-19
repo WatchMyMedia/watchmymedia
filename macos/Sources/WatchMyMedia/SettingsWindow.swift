@@ -131,7 +131,7 @@ private struct WorkerSettings: View {
                     }
                 } label: {
                     Text("Starts")
-                    Text("Before anyone logs in keeps it converting after a restart, with nobody logged in.")
+                    Text(model.startsCaption)
                 }
                 if model.serviceNeedsApproval {
                     LabeledContent {
