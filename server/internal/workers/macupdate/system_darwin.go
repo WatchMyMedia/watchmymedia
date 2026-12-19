@@ -64,13 +64,6 @@ func run(ctx context.Context, limit time.Duration, tool string, args ...string) 
 	return out.Bytes(), nil
 }
 
-// clearACL takes any access list off the private folder, so nothing gives
-// another account a way in that its owner and mode don't.
-func clearACL(dir string) error {
-	_, err := run(context.Background(), time.Minute, chmod, "-N", dir)
-	return err
-}
-
 // Writable fails unless the installer, running as its own account, can
 // write app and the folder app is in, and its private folder dir is on
 // the same disk, where the staged copy can be swapped in. It never asks
