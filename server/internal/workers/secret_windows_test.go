@@ -4,6 +4,7 @@ package workers
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -68,5 +69,69 @@ func TestWorkerFolderOnWindows(t *testing.T) {
 	}
 	if err := MakeFolder(open); err == nil || !strings.Contains(err.Error(), "write there") {
 		t.Errorf("a folder every user may write to: %v", err)
+	}
+}
+
+// A folder owned by someone other than SYSTEM, Administrators or the
+// worker's account is refused, as its owner may change who can write
+// there, and so is a junction to a folder, whose target its maker chose,
+// even one that is the worker's own.
+func TestWorkerFolderOwnerAndLinks(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "Worker")
+	if err := MakeFolder(dir); err != nil {
+		t.Fatal(err)
+	}
+	made, err := windows.GetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dacl, _, err := made.DACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ownedBy := func(k windows.WELL_KNOWN_SID_TYPE) error {
+		t.Helper()
+		sid, err := windows.CreateWellKnownSid(k)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sd, err := windows.NewSecurityDescriptor()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := sd.SetOwner(sid, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := sd.SetDACL(dacl, true, false); err != nil {
+			t.Fatal(err)
+		}
+		return accessIsOwn(dir, sd)
+	}
+	for _, k := range []windows.WELL_KNOWN_SID_TYPE{windows.WinLocalSystemSid, windows.WinBuiltinAdministratorsSid} {
+		if err := ownedBy(k); err != nil {
+			t.Errorf("owned by %v: %v", k, err)
+		}
+	}
+	for _, k := range []windows.WELL_KNOWN_SID_TYPE{windows.WinBuiltinUsersSid, windows.WinAuthenticatedUserSid, windows.WinWorldSid} {
+		if err := ownedBy(k); err == nil || !strings.Contains(err.Error(), "is owned by") {
+			t.Errorf("owned by %v: %v", k, err)
+		}
+	}
+
+	// A junction needs no privilege to make, so any user can make one.
+	link := filepath.Join(t.TempDir(), "Linked")
+	if out, err := exec.CommandContext(t.Context(), "cmd", "/c", "mklink", "/J", link, dir).CombinedOutput(); err != nil { //nolint:gosec // G204: the test's own folders
+		t.Fatalf("mklink: %v %s", err, out)
+	}
+	if err := MakeFolder(link); err == nil || !strings.Contains(err.Error(), "link or junction") {
+		t.Errorf("a junction to the worker's folder: %v", err)
+	}
+	file := filepath.Join(t.TempDir(), "File")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := folderIsOwn(file); err == nil {
+		t.Error("a file taken as the folder")
 	}
 }

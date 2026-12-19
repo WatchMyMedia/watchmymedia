@@ -737,7 +737,9 @@ and retests, and `control-admin.json` the full one, for administrators and
 the account, set as each file is made (`createFile`). The worker's
 folder is made the same way (`MakeFolder`), with an access list its
 contents inherit, since one made in ProgramData lets every user add
-files; a folder that is there already and lets users write is refused.
+files; a folder that is there already is refused when it lets users
+write, is a link or junction, or is owned by anyone but SYSTEM,
+Administrators or the worker's account (`folderIsOwn`).
 Keeping the machine awake while it converts is
 the app's, or a Mac daemon's worker's (`caffeinate`, and `keepAwake` while
 idle on power).

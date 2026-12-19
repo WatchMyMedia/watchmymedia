@@ -49,9 +49,8 @@ func createFile(path string, readers bool) (*os.File, error) {
 // the plain way lets every user add files to it, and update.json there
 // would have the updater, run as SYSTEM, install what a user named.
 //
-// A folder that is there already is checked: one that lets every user,
-// or everyone signed in, add or change files is refused, and the worker
-// doesn't start.
+// A folder that is there already is checked (folderIsOwn), and one that
+// isn't the worker's own is refused, and the worker doesn't start.
 func MakeFolder(dir string) error {
 	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
 		return err
@@ -83,12 +82,55 @@ const (
 	fileDeleteChild     = 0x40
 )
 
-// folderIsOwn refuses dir when its access list lets every user of the
-// PC, or everyone signed in to it, write there.
+// folderIsOwn refuses dir unless it is the worker's own: a folder, not a
+// link or junction to one somewhere else, owned by SYSTEM, Administrators
+// or the account the worker runs as, and not letting every user of the PC,
+// or everyone signed in to it, write there. Whoever owns a folder may
+// change its access list, and a junction's target is whatever its maker
+// chose, so either would let a user put an update.json where the updater,
+// run as SYSTEM, reads it.
 func folderIsOwn(dir string) error {
-	sd, err := windows.GetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	name, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		return err
+	}
+	attrs, err := windows.GetFileAttributes(name)
+	switch {
+	case err != nil:
+		return &os.PathError{Op: "read the attributes of", Path: dir, Err: err}
+	case attrs&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0:
+		return fmt.Errorf("%s is a link or junction to another folder: make the worker's folder a folder of its own", dir)
+	case attrs&windows.FILE_ATTRIBUTE_DIRECTORY == 0:
+		return fmt.Errorf("%s is not a folder", dir)
+	}
+	sd, err := windows.GetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
 		return &os.PathError{Op: "read the access list of", Path: dir, Err: err}
+	}
+	return accessIsOwn(dir, sd)
+}
+
+// accessIsOwn is folderIsOwn's reading of the folder's owner and access
+// list.
+func accessIsOwn(dir string, sd *windows.SECURITY_DESCRIPTOR) error {
+	owner, _, err := sd.Owner()
+	if err != nil || owner == nil {
+		return fmt.Errorf("%s has no owner: give it to SYSTEM, Administrators or the worker's account", dir)
+	}
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return err
+	}
+	owners := []*windows.SID{user.User.Sid}
+	for _, k := range []windows.WELL_KNOWN_SID_TYPE{windows.WinLocalSystemSid, windows.WinBuiltinAdministratorsSid} {
+		sid, err := windows.CreateWellKnownSid(k)
+		if err != nil {
+			return err
+		}
+		owners = append(owners, sid)
+	}
+	if !slices.ContainsFunc(owners, owner.Equals) {
+		return fmt.Errorf("%s is owned by %s, who could let anyone write there: give it to SYSTEM, Administrators or the worker's account", dir, owner)
 	}
 	dacl, _, err := sd.DACL()
 	if err != nil || dacl == nil {
