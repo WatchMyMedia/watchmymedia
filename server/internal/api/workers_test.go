@@ -549,7 +549,7 @@ func TestWorkerRequests(t *testing.T) {
 		hub.Requests[0].System.OS != "linux" || hub.Requests[0].Address == "" || hub.HasKey {
 		t.Errorf("hub's requests: %+v", hub.Requests)
 	}
-	if hub.Commands == nil || hub.Commands.Linux != "curl -fsSL https://downloads.watchmy.media/worker | sh" ||
+	if hub.Commands == nil || hub.Commands.Linux != "curl -fsSL https://downloads.watchmy.media/worker | sudo sh" ||
 		!strings.HasSuffix(hub.Commands.Docker, " ghcr.io/watchmymedia/watchmymedia:3.3.0 worker") || strings.Contains(hub.Commands.Docker, "KEY") {
 		t.Errorf("commands: %+v", hub.Commands)
 	}

@@ -14,9 +14,13 @@ package discovery
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -139,4 +143,75 @@ type logWriter struct{ log *slog.Logger }
 func (w logWriter) Write(p []byte) (int, error) {
 	w.log.Debug("mdns", "msg", string(bytes.TrimSpace(p)))
 	return len(p), nil
+}
+
+// Found is a server announced on the local network.
+type Found struct {
+	ID, Name, Version string
+	// Address is where its API is, such as http://192.168.1.10:27587.
+	Address string
+}
+
+// Watch follows the servers announced on the local network until ctx
+// ends, calling found with all of them, by name, whenever one comes or
+// goes. An IPv4 address is preferred to an IPv6 one.
+func Watch(ctx context.Context, found func([]Found)) error {
+	var mu sync.Mutex
+	byInstance := map[string]Found{}
+	tell := func() {
+		seen := map[string]bool{}
+		list := make([]Found, 0, len(byInstance))
+		for _, f := range byInstance {
+			if !seen[f.ID] {
+				seen[f.ID] = true
+				list = append(list, f)
+			}
+		}
+		slices.SortFunc(list, func(a, b Found) int { return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.ID, b.ID)) })
+		found(list)
+	}
+	add := func(e dnssd.BrowseEntry) {
+		id, ip := e.Text["id"], pickIP(e.IPs)
+		if id == "" || ip == nil || e.Port == 0 {
+			return
+		}
+		addr := "http://" + net.JoinHostPort(ip.String(), strconv.Itoa(e.Port))
+		if p := strings.Trim(e.Text["path"], "/"); p != "" {
+			addr += "/" + p
+		}
+		f := Found{ID: id, Name: e.Name, Version: e.Text["version"], Address: addr}
+		mu.Lock()
+		defer mu.Unlock()
+		if byInstance[e.EscapedServiceInstanceName()] != f {
+			byInstance[e.EscapedServiceInstanceName()] = f
+			tell()
+		}
+	}
+	rmv := func(e dnssd.BrowseEntry) {
+		mu.Lock()
+		defer mu.Unlock()
+		if _, ok := byInstance[e.EscapedServiceInstanceName()]; ok {
+			delete(byInstance, e.EscapedServiceInstanceName())
+			tell()
+		}
+	}
+	if err := dnssd.LookupType(ctx, ServiceType+".local.", add, rmv); err != nil && ctx.Err() == nil {
+		return err
+	}
+	return nil
+}
+
+// pickIP is the first IPv4 address of ips, else the first other that
+// isn't link-local, nil for none.
+func pickIP(ips []net.IP) net.IP {
+	var other net.IP
+	for _, ip := range ips {
+		if ip.To4() != nil {
+			return ip
+		}
+		if other == nil && !ip.IsLinkLocalUnicast() {
+			other = ip
+		}
+	}
+	return other
 }

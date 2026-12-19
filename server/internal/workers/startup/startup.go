@@ -414,7 +414,7 @@ const JoinURL = "https://downloads.watchmy.media/worker"
 // approves it once it shows its code.
 type Commands struct {
 	// Linux adds the signed package list, installs the watchmymedia-worker
-	// package and starts it.
+	// package and starts it, as root.
 	Linux string
 	// Docker runs the worker's container on the host's network, where it
 	// finds the server, with its key kept in a volume.
@@ -427,7 +427,7 @@ func JoinCommands(version string) (Commands, error) {
 		return Commands{}, refuse("the server's version %q is not an image's tag", version)
 	}
 	return Commands{
-		Linux: "curl -fsSL " + JoinURL + " | sh",
+		Linux: "curl -fsSL " + JoinURL + " | sudo sh",
 		Docker: "docker run -d --name watchmymedia-worker --restart unless-stopped --network host -v watchmymedia-worker:/data " +
 			Image + ":" + strings.TrimPrefix(version, "v") + " worker",
 	}, nil

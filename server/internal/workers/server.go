@@ -131,6 +131,7 @@ func NewServer(ctx context.Context, o Options) (*Server, error) {
 	s.mux.HandleFunc("GET "+Prefix+"/orders", s.orders)
 	s.mux.HandleFunc("POST "+Prefix+"/drain", s.drain)
 	s.mux.HandleFunc("POST "+Prefix+"/leave", s.leave)
+	s.mux.HandleFunc("POST "+Prefix+"/remove", s.remove)
 	s.mux.HandleFunc("POST "+Prefix+"/capabilities", s.tested)
 	s.mux.HandleFunc("GET "+Prefix+"/jobs/{id}/source", s.input(func(_ context.Context, j *job) (string, error) { return j.source, nil }))
 	s.mux.HandleFunc("GET "+Prefix+"/jobs/{id}/sidecar", s.input(func(_ context.Context, j *job) (string, error) { return j.sidecar, nil }))
@@ -479,7 +480,7 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 	// versions.
 	s.log.Info("worker joined", "worker", name, "version", req.Version, "server_version", s.version, "encoder", caps.Encoder, "hwaccel", caps.HWAccel,
 		"plays", wk.limit, "state", state, "from", from)
-	_ = writeJSON(w, joinReply{Token: wk.token, Settings: &sent})
+	_ = writeJSON(w, joinReply{Token: wk.token, Settings: &sent, Version: s.version})
 }
 
 // clientAddr is the address r came from, for counting wrong keys.
@@ -608,6 +609,28 @@ func (s *Server) leave(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.dropLocked(wk, "it stopped")
 	s.mu.Unlock()
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// remove takes a worker off the list at its own asking (Leave in the Mac
+// and Windows apps): it is dropped, its key revoked when the key is its
+// own, and what the admin set for it forgotten, as when an admin removes
+// it.
+func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
+	wk := s.workerFor(r)
+	if wk == nil {
+		http.Error(w, "join first", http.StatusUnauthorized)
+		return
+	}
+	s.mu.Lock()
+	s.dropLocked(wk, "it left")
+	s.mu.Unlock()
+	if err := s.Forget(r.Context(), wk.Name()); err != nil {
+		s.log.Warn("worker left, but isn't forgotten", "worker", wk.Name(), "err", err)
+		http.Error(w, "not removed", http.StatusInternalServerError)
+		return
+	}
+	s.log.Info("worker left the server", "worker", wk.Name())
 	w.WriteHeader(http.StatusNoContent)
 }
 

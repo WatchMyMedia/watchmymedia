@@ -23,19 +23,37 @@ import (
 
 // ClientConfig is how a worker runs.
 type ClientConfig struct {
-	// Server is the server's address, such as http://192.168.1.10:27587.
-	Server  string
+	// Server is the server's address, such as http://192.168.1.10:27587;
+	// "" looks for it on the local network (Browse).
+	Server string
+	// Key is the key the worker joins with; "" asks to join, and keeps the
+	// key an admin's approval gives in KeyFile, readable only by its user.
 	Key     string
+	KeyFile string
 	Name    string
 	Version string
+	// Install is how the worker was installed (Installs), and System what
+	// it runs on, which the admin sees when it asks to join.
+	Install string
+	System  System
+	// Watch follows the servers announced on the local network until its
+	// context ends, calling found with all of them whenever one comes or
+	// goes (discovery.Watch).
+	Watch func(ctx context.Context, found func([]ServerRef)) error
 	// Dir is the worker's folder: each run converts in a folder of its own
 	// there, deleted once the run ends.
 	Dir    string
 	FFmpeg string
-	// Caps are what the worker converts with (playback.DetectMachine), and
-	// Max how many plays it converts at once (0: what its speed gives).
-	Caps playback.Capabilities
-	Max  int
+	// Caps are what the worker converts with (playback.DetectMachine), or
+	// Detect finds them as Run starts, while the worker finds its server
+	// and asks to join; Max is how many plays it converts at once (0: what
+	// its speed gives).
+	Caps   playback.Capabilities
+	Detect func(context.Context) playback.Capabilities
+	Max    int
+	// GPUName names the graphics card caps convert on (GPUName), "" for the
+	// processor; nil names it by its kind.
+	GPUName func(context.Context, playback.Capabilities) string
 	// Blocks are how runs read their library files through the server (a
 	// few MB at a time when zero).
 	Blocks Blocks
@@ -60,6 +78,7 @@ type Client struct {
 	// caps are what it converts with (ClientConfig.Caps until it tests
 	// again), and token its connection's while it is joined.
 	caps  atomic.Pointer[playback.Capabilities]
+	gpu   atomic.Pointer[string]
 	token atomic.Pointer[string]
 	// draining is set by Drain, and stopServing ends Run once the runs are
 	// over.
@@ -70,6 +89,28 @@ type Client struct {
 	mu   sync.Mutex
 	jobs map[string]context.CancelFunc
 	runs sync.WaitGroup
+
+	// restart ends what Run is doing for it to start again: asking again,
+	// or following another server. detectDone is closed once Detect is done.
+	restart    atomic.Pointer[context.CancelFunc]
+	runCtx     atomic.Pointer[context.Context]
+	detectDone chan struct{}
+
+	// Under stMu: the status the control address serves, with stChanged
+	// closed and made again at each change; the server the worker follows
+	// (fixed when given outright, so never looked for), its key, the
+	// settings the server keeps for it (known) and the machine's own
+	// changes not yet sent (pending).
+	stMu      sync.Mutex
+	st        ControlStatus
+	stChanged chan struct{}
+	server    ServerRef
+	fixed     bool
+	key       string
+	known     Settings
+	knownSet  bool
+	pending   SettingsChange
+	retesting bool
 
 	// onSource, in tests, sees each run's source once the run is over.
 	onSource func(*source)
@@ -95,69 +136,81 @@ func NewClient(cfg ClientConfig) *Client {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.Proxy = nil
 	t.MaxIdleConnsPerHost = 16
-	c := &Client{cfg: cfg, http: &http.Client{Transport: t}, log: log, jobs: map[string]context.CancelFunc{}}
+	c := &Client{cfg: cfg, http: &http.Client{Transport: t}, log: log, jobs: map[string]context.CancelFunc{},
+		detectDone: make(chan struct{}), stChanged: make(chan struct{}), key: strings.TrimSpace(cfg.Key)}
 	c.caps.Store(&cfg.Caps)
+	c.st.State = Finding
+	switch {
+	case cfg.Server != "":
+		c.server, c.fixed = ServerRef{Address: strings.TrimRight(cfg.Server, "/")}, true
+	case cfg.Dir != "":
+		c.server = loadServer(cfg.Dir)
+	}
+	if cfg.Detect == nil {
+		close(c.detectDone)
+	}
 	return c
 }
 
 // Joined reports whether the worker is joined to its server now.
 func (c *Client) Joined() bool { return c.joined.Load() }
 
-// Run joins the server and runs what it orders until ctx ends, joining
-// again whenever the server forgets the worker. It returns when ctx ends,
-// or when the server refuses the worker's key.
-func (c *Client) Run(ctx context.Context) error {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	// Drain ends serving this way once the runs are over: Run returns nil.
-	served := ctx
-	ctx, stopServing := context.WithCancel(ctx)
-	c.stopServing.Store(&stopServing)
+// joinAndServe joins the server with the key and runs what it orders
+// until ctx ends, joining again whenever the server forgets the worker. It
+// returns when ctx ends, when the server refuses the key, or when an
+// admin removed the machine (ErrRemoved).
+func (c *Client) joinAndServe(ctx context.Context) error {
 	defer c.stopAll()
-	wait := time.Second
+	wait, failures := time.Second, 0
 	for {
-		if c.draining.Load() {
-			return nil
+		if c.draining.Load() || ctx.Err() != nil {
+			return ctx.Err()
 		}
 		token, err := c.join(ctx)
 		switch {
-		case served.Err() != nil:
-			return served.Err()
 		case ctx.Err() != nil:
-			return nil // drained
-		case errors.Is(err, ErrRefused):
+			return ctx.Err()
+		case errors.Is(err, ErrRefused), errors.Is(err, ErrRemoved):
 			return err
 		case err != nil:
-			c.log.Warn("worker can't reach the server; trying again", "server", c.cfg.Server, "err", err, "in", wait)
+			c.unreachable()
+			c.log.Warn("worker can't reach the server; trying again", "server", c.serverRef().Address, "err", err, "in", wait)
+			if failures++; failures%3 == 0 {
+				// The router may have given the server another address.
+				c.refind(ctx)
+			}
 			if !sleep(ctx, wait) {
 				continue
 			}
 			wait = min(2*wait, 30*time.Second)
 			continue
 		}
-		wait = time.Second
+		wait, failures = time.Second, 0
 		c.token.Store(&token)
 		c.joined.Store(true)
+		c.joinedNow()
 		caps := c.caps.Load()
-		c.log.Info("worker joined", "server", c.cfg.Server, "name", c.cfg.Name, "encoder", caps.Encoder, "hwaccel", caps.HWAccel)
+		c.log.Info("worker joined", "server", c.serverRef().Address, "name", c.Name(), "encoder", caps.Encoder, "hwaccel", caps.HWAccel)
 		if c.draining.Load() {
 			c.say(ctx, "drain", nil)
 		}
+		if err := c.sendPending(ctx); err != nil {
+			c.log.Warn("the server didn't take the worker's settings", "err", err)
+		}
 		err = c.serve(ctx, token)
-		if served.Err() != nil {
-			// Stopped at once: the server moves the plays on it now, rather
-			// than once it misses the worker.
+		if ctx.Err() != nil && !c.draining.Load() {
+			// Stopped at once, or off to ask again or another server: the
+			// server moves the plays on it now, rather than once it misses
+			// the worker.
 			c.say(context.Background(), "leave", nil)
 		}
 		c.joined.Store(false)
 		// The server no longer knows this connection's runs.
 		c.stopAll()
-		switch {
-		case served.Err() != nil:
-			return served.Err()
-		case ctx.Err() != nil || c.draining.Load():
-			return nil
+		if ctx.Err() != nil || c.draining.Load() {
+			return ctx.Err()
 		}
+		c.unreachable()
 		c.log.Warn("worker lost the server; joining again", "err", err)
 		if !sleep(ctx, time.Second) {
 			return ctx.Err()
@@ -217,7 +270,7 @@ func (c *Client) say(ctx context.Context, route string, body []byte) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.cfg.Server+Prefix+"/"+route, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.serverRef().Address+Prefix+"/"+route, bytes.NewReader(body))
 	if err != nil {
 		return
 	}
@@ -239,7 +292,9 @@ func (c *Client) retest(ctx context.Context) {
 	caps := *c.caps.Load()
 	if c.cfg.Retest != nil {
 		c.log.Info("worker testing what it converts with again")
+		c.testing(true)
 		caps = c.cfg.Retest(ctx)
+		c.testing(false)
 	}
 	if ctx.Err() != nil {
 		return
@@ -249,7 +304,7 @@ func (c *Client) retest(ctx context.Context) {
 		c.log.Warn("worker's tests can't be sent", "err", err)
 		return
 	}
-	c.caps.Store(&caps)
+	c.found(ctx, caps)
 	c.say(ctx, "capabilities", b)
 }
 
@@ -258,13 +313,15 @@ func (c *Client) join(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	body, err := json.Marshal(joinRequest{Key: c.cfg.Key, Name: c.cfg.Name, Version: c.cfg.Version, Capabilities: caps, Max: c.cfg.Max})
+	sys := c.system()
+	body, err := json.Marshal(joinRequest{Key: c.currentKey(), Name: c.Name(), Version: c.cfg.Version, Capabilities: caps, Max: c.cfg.Max,
+		Install: c.cfg.Install, System: &sys})
 	if err != nil {
 		return "", err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.cfg.Server+Prefix+"/join", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.serverRef().Address+Prefix+"/join", bytes.NewReader(body))
 	if err != nil {
 		return "", err
 	}
@@ -278,6 +335,8 @@ func (c *Client) join(ctx context.Context) (string, error) {
 	case http.StatusOK:
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return "", fmt.Errorf("%w (%s)", ErrRefused, replyText(res))
+	case http.StatusGone:
+		return "", fmt.Errorf("%w (%s)", ErrRemoved, replyText(res))
 	case http.StatusNotFound:
 		return "", errors.New("the server takes no workers: give it a workers key")
 	default:
@@ -286,6 +345,14 @@ func (c *Client) join(ctx context.Context) (string, error) {
 	var reply joinReply
 	if err := json.NewDecoder(io.LimitReader(res.Body, maxReport)).Decode(&reply); err != nil || reply.Token == "" {
 		return "", fmt.Errorf("the server's answer to joining: %w", orElse(err, errors.New("no token")))
+	}
+	if reply.Version != "" {
+		c.stMu.Lock()
+		c.server.Version = reply.Version
+		c.stMu.Unlock()
+	}
+	if reply.Settings != nil {
+		c.adopt(*reply.Settings)
 	}
 	return reply.Token, nil
 }
@@ -317,6 +384,9 @@ func (c *Client) serve(ctx context.Context, token string) error {
 			continue
 		}
 		failures = 0
+		if o.Settings != nil {
+			c.adopt(*o.Settings)
+		}
 		for _, st := range o.Start {
 			c.start(ctx, st)
 		}
@@ -333,7 +403,7 @@ func (c *Client) serve(ctx context.Context, token string) error {
 func (c *Client) poll(ctx context.Context, token string) (orders, error) {
 	ctx, cancel := context.WithTimeout(ctx, pollWait+15*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.cfg.Server+Prefix+"/orders", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.serverRef().Address+Prefix+"/orders", nil)
 	if err != nil {
 		return orders{}, err
 	}
@@ -370,12 +440,14 @@ func (c *Client) start(ctx context.Context, o startOrder) {
 	c.jobs[o.Job] = cancel
 	c.runs.Add(1)
 	c.mu.Unlock()
+	c.touch()
 	go func() {
 		defer c.runs.Done()
 		defer func() {
 			c.mu.Lock()
 			delete(c.jobs, o.Job)
 			c.mu.Unlock()
+			c.touch()
 			cancel()
 		}()
 		tail, err := c.convert(ctx, o)
@@ -548,7 +620,7 @@ func (c *Client) note(ctx context.Context, o startOrder, level slog.Level, msg s
 
 // jobURL is one of a run's routes.
 func (c *Client) jobURL(o startOrder, route string) string {
-	return c.cfg.Server + Prefix + "/jobs/" + o.Job + "/" + route
+	return c.serverRef().Address + Prefix + "/jobs/" + o.Job + "/" + route
 }
 
 // call sends size bytes of body to one of a run's routes, and returns a

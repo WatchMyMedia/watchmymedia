@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"net/netip"
 	"net/url"
@@ -58,10 +59,18 @@ type Worker struct {
 	// Server is the server's address, such as http://192.168.1.10:27587
 	// (WATCHMYMEDIA_WORKER_SERVER).
 	Server string
-	// Key is the workers key the server was given
-	// (WATCHMYMEDIA_WORKER_KEY, or the file WATCHMYMEDIA_WORKER_KEY_FILE
-	// names).
+	// Key is the key it joins with: a workers key the server was given
+	// (WATCHMYMEDIA_WORKER_KEY), or what KeyFile holds; "" asks to join.
 	Key string
+	// KeyFile is where the key is kept, and where the worker writes the
+	// key an admin's approval gives it (WATCHMYMEDIA_WORKER_KEY_FILE; key
+	// in the worker's folder when unset). One that doesn't exist yet means
+	// no key yet.
+	KeyFile string
+	// Install is how the worker was installed, which the server's admin
+	// sees: WATCHMYMEDIA_WORKER_INSTALL, else the server's own
+	// WATCHMYMEDIA_INSTALL; archive when neither says.
+	Install string
 	// Name is what the server calls the worker (WATCHMYMEDIA_WORKER_NAME;
 	// the host's name when unset).
 	Name string
@@ -135,18 +144,17 @@ func LoadWorker() (Worker, error) {
 		Server: strings.TrimRight(strings.TrimSpace(os.Getenv(EnvPrefix+"WORKER_SERVER")), "/"),
 		Key:    os.Getenv(EnvPrefix + "WORKER_KEY"), Name: os.Getenv(EnvPrefix + "WORKER_NAME"), Dir: os.Getenv(EnvPrefix + "WORKER_DIR"),
 		Health: DefaultWorkerHealth}
-	if file := os.Getenv(EnvPrefix + "WORKER_KEY_FILE"); file != "" {
-		if w.Key != "" {
-			return Worker{}, fmt.Errorf("set %sWORKER_KEY or %sWORKER_KEY_FILE, not both", EnvPrefix, EnvPrefix)
-		}
-		// The operator's own file, named in the worker's environment.
-		b, err := os.ReadFile(file) //nolint:gosec // G703: not request input
-		if err != nil {
-			return Worker{}, fmt.Errorf("%sWORKER_KEY_FILE: %w", EnvPrefix, err)
-		}
-		w.Key = string(b)
+	w.KeyFile = os.Getenv(EnvPrefix + "WORKER_KEY_FILE")
+	if w.KeyFile != "" && w.Key != "" {
+		return Worker{}, fmt.Errorf("set %sWORKER_KEY or %sWORKER_KEY_FILE, not both", EnvPrefix, EnvPrefix)
 	}
-	w.Key = strings.TrimSpace(w.Key)
+	w.Install = strings.TrimSpace(os.Getenv(EnvPrefix + "WORKER_INSTALL"))
+	if w.Install == "" {
+		w.Install = strings.TrimSpace(os.Getenv(EnvPrefix + "INSTALL"))
+	}
+	if w.Install == "" || w.Install == "binary" {
+		w.Install = "archive"
+	}
 	if v, ok := os.LookupEnv(EnvPrefix + "WORKER_MAX"); ok {
 		n, err := strconv.Atoi(strings.TrimSpace(v))
 		if err != nil || n < 0 {
@@ -180,15 +188,42 @@ func LoadWorker() (Worker, error) {
 	if w.Dir, err = filepath.Abs(w.Dir); err != nil {
 		return Worker{}, err
 	}
+	if w.KeyFile == "" {
+		w.KeyFile = filepath.Join(w.Dir, "key")
+	}
+	if w.KeyFile, err = filepath.Abs(w.KeyFile); err != nil {
+		return Worker{}, err
+	}
+	if w.Key == "" {
+		// The operator's own file, named in the worker's environment, or
+		// the one the worker wrote when an admin approved it.
+		b, err := os.ReadFile(w.KeyFile) //nolint:gosec // G703: not request input
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+		case err != nil:
+			return Worker{}, fmt.Errorf("%sWORKER_KEY_FILE: %w", EnvPrefix, err)
+		default:
+			w.Key = string(b)
+		}
+	}
+	w.Key = strings.TrimSpace(w.Key)
 	return w, w.check()
 }
 
-func (w Worker) check() error {
-	if u, err := url.Parse(w.Server); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Path != "" || u.RawQuery != "" {
-		return fmt.Errorf("%sWORKER_SERVER %q must be the server's address, such as http://192.168.1.10:27587", EnvPrefix, w.Server)
+// CheckWorkerServer refuses an address for a worker's server that isn't
+// a server's address, such as http://192.168.1.10:27587.
+func CheckWorkerServer(addr string) error {
+	if u, err := url.Parse(addr); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Path != "" || u.RawQuery != "" {
+		return fmt.Errorf("%q must be the server's address, such as http://192.168.1.10:27587", addr)
 	}
-	if w.Key == "" {
-		return fmt.Errorf("%sWORKER_KEY or %sWORKER_KEY_FILE must give the server's workers key", EnvPrefix, EnvPrefix)
+	return nil
+}
+
+func (w Worker) check() error {
+	if w.Server != "" {
+		if err := CheckWorkerServer(w.Server); err != nil {
+			return fmt.Errorf("%sWORKER_SERVER %w", EnvPrefix, err)
+		}
 	}
 	if err := CheckWorkerName(w.Name); err != nil {
 		return fmt.Errorf("%sWORKER_NAME: %w", EnvPrefix, err)

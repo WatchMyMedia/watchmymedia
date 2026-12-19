@@ -63,7 +63,8 @@ func TestLoadWorker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w.Server != "http://192.168.1.10:27587" || w.Key != "correct-horse-battery-staple" || w.Name != "Attic PC" || w.Dir != filepath.Join(dir, "work") ||
+	if w.Server != "http://192.168.1.10:27587" || w.Key != "correct-horse-battery-staple" || w.KeyFile != keyFile || w.Install != "archive" ||
+		w.Name != "Attic PC" || w.Dir != filepath.Join(dir, "work") ||
 		w.Max != 3 || w.Health != DefaultWorkerHealth || w.HWAccel != "software" || w.FFmpeg == "" ||
 		!slices.Equal(w.Paths, []PathMap{{"/mnt/media", "/media"}, {`D:\Films`, "/films"}}) {
 		t.Errorf("worker %+v", w)
@@ -78,7 +79,6 @@ func TestLoadWorker(t *testing.T) {
 	}
 
 	for name, env := range map[string][2]string{
-		"no server":            {"WATCHMYMEDIA_WORKER_SERVER", ""},
 		"a server with a path": {"WATCHMYMEDIA_WORKER_SERVER", "http://192.168.1.10:27587/api"},
 		"both keys":            {"WATCHMYMEDIA_WORKER_KEY", "correct-horse-battery-staple"},
 		"a negative limit":     {"WATCHMYMEDIA_WORKER_MAX", "-1"},
@@ -97,8 +97,37 @@ func TestLoadWorker(t *testing.T) {
 			}
 		})
 	}
+
+	// With no server it looks for one, and with no key it asks to join,
+	// keeping the key it is given in its folder, or in the file named.
+	t.Setenv("WATCHMYMEDIA_WORKER_SERVER", "")
 	t.Setenv("WATCHMYMEDIA_WORKER_KEY_FILE", "")
-	if _, err := LoadWorker(); err == nil {
-		t.Error("a worker without a key was taken")
+	t.Setenv("WATCHMYMEDIA_WORKER_DIR", filepath.Join(dir, "work"))
+	if w, err = LoadWorker(); err != nil || w.Server != "" || w.Key != "" || w.KeyFile != filepath.Join(dir, "work", "key") {
+		t.Errorf("no server or key: %+v %v", w, err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "work"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "work", "key"), []byte("wmmw_approved\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if w, err = LoadWorker(); err != nil || w.Key != "wmmw_approved" {
+		t.Errorf("the key it kept: %q %v", w.Key, err)
+	}
+	t.Setenv("WATCHMYMEDIA_WORKER_KEY_FILE", filepath.Join(dir, "not-yet"))
+	if w, err = LoadWorker(); err != nil || w.Key != "" || w.KeyFile != filepath.Join(dir, "not-yet") {
+		t.Errorf("a key file that isn't there yet: %+v %v", w, err)
+	}
+
+	// How it was installed: its own variable, else the server's.
+	for _, c := range []struct{ worker, server, want string }{
+		{"", "", "archive"}, {"", "binary", "archive"}, {"", "docker", "docker"}, {"macos-app", "binary", "macos-app"},
+	} {
+		t.Setenv("WATCHMYMEDIA_WORKER_INSTALL", c.worker)
+		t.Setenv("WATCHMYMEDIA_INSTALL", c.server)
+		if w, err = LoadWorker(); err != nil || w.Install != c.want {
+			t.Errorf("installed %q, server %q: %q %v", c.worker, c.server, w.Install, err)
+		}
 	}
 }

@@ -1,6 +1,19 @@
 package workers
 
-import "time"
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"sync"
+	"time"
+)
 
 // The worker's control address: a loopback HTTP address the Mac and
 // Windows apps that start a worker read its status on and change it
@@ -11,8 +24,12 @@ import "time"
 //	POST /api/control/settings            {paused?, maxPlays?, name?}: change what the server keeps for it; answers the status
 //	POST /api/control/ask-again           forget the key or the request it has, and ask to join again; answers the status
 //	POST /api/control/server              {id?, address?}: follow another server, asking to join it; answers the status
+//	POST /api/control/leave               leave the server for good (it removes the worker), and look for one again; answers the status
+//	POST /api/control/retest              test what it converts with again; answers the status
 //
-// Every request carries Authorization: Bearer <token>.
+// Every request carries Authorization: Bearer <token>. A change that is
+// refused answers {error, message}: 409 name_taken for a name another
+// worker on the server has, 422 invalid for a value it doesn't take.
 const ControlPrefix = "/api/control"
 
 // ControlFile is the name of the file in the worker's folder that says
@@ -97,8 +114,11 @@ type ControlStatus struct {
 	// until the next.
 	Rev   uint64      `json:"rev"`
 	State WorkerState `json:"state"`
-	// Server is the server it joins or asks, once one is known.
-	Server *ServerRef `json:"server,omitempty"`
+	// Server is the server it joins or asks, once one is known, and
+	// Servers those announced on the local network, for an app to choose
+	// from.
+	Server  *ServerRef  `json:"server,omitempty"`
+	Servers []ServerRef `json:"servers,omitempty"`
 	// Code and ExpiresAt are its request's while it waits for an admin.
 	Code      string     `json:"code,omitempty"`
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
@@ -152,4 +172,130 @@ type SettingsChange struct {
 type ServerChoice struct {
 	ID      string `json:"id,omitempty"`
 	Address string `json:"address,omitempty"`
+}
+
+// controlBody is the most a request to the control address may send.
+const controlBody = 4 << 10
+
+// ServeControl answers the control address for c on a free loopback port
+// until ctx ends or stop is called, and writes where it is to ControlFile
+// in dir, which stop deletes.
+func ServeControl(ctx context.Context, c *Client, dir string, log *slog.Logger) (stop func(), err error) {
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, fmt.Errorf("worker's control address: %w", err)
+	}
+	token := newToken()
+	file := filepath.Join(dir, ControlFile)
+	b, _ := json.Marshal(ControlInfo{Address: "http://" + ln.Addr().String(), Token: token})
+	if err := writeSecret(file, string(b)); err != nil {
+		_ = ln.Close()
+		return nil, fmt.Errorf("worker's control address: %w", err)
+	}
+	srv := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: controlHandler(c, token),
+		BaseContext: func(net.Listener) context.Context { return ctx }}
+	var once sync.Once
+	stop = func() {
+		once.Do(func() {
+			_ = srv.Close()
+			_ = os.Remove(file)
+		})
+	}
+	go func() {
+		<-ctx.Done()
+		stop()
+	}()
+	go func() {
+		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Warn("worker's control address stopped", "err", err)
+		}
+	}()
+	return stop, nil
+}
+
+// controlHandler answers the control address's routes for c, to requests
+// that carry token.
+func controlHandler(c *Client, token string) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+ControlPrefix+"/status", func(w http.ResponseWriter, r *http.Request) {
+		after, err := strconv.ParseUint(r.URL.Query().Get("after"), 10, 64)
+		if err != nil {
+			writeStatus(w, c.Status())
+			return
+		}
+		writeStatus(w, c.StatusAfter(r.Context(), after, pollWait))
+	})
+	mux.HandleFunc("POST "+ControlPrefix+"/settings", func(w http.ResponseWriter, r *http.Request) {
+		var ch SettingsChange
+		if !readControl(w, r, &ch) {
+			return
+		}
+		st, err := c.ChangeSettings(r.Context(), ch)
+		switch {
+		case errors.Is(err, ErrNameTaken):
+			refuseControl(w, http.StatusConflict, "name_taken", err)
+		case errors.Is(err, ErrSetting):
+			refuseControl(w, http.StatusUnprocessableEntity, "invalid", err)
+		default:
+			// Not sent (the server didn't answer): sent when it next joins.
+			writeStatus(w, st)
+		}
+	})
+	mux.HandleFunc("POST "+ControlPrefix+"/ask-again", func(w http.ResponseWriter, r *http.Request) {
+		writeStatus(w, c.AskAgain())
+	})
+	mux.HandleFunc("POST "+ControlPrefix+"/server", func(w http.ResponseWriter, r *http.Request) {
+		var choice ServerChoice
+		if !readControl(w, r, &choice) {
+			return
+		}
+		st, err := c.Follow(choice)
+		if err != nil {
+			refuseControl(w, http.StatusUnprocessableEntity, "invalid", err)
+			return
+		}
+		writeStatus(w, st)
+	})
+	mux.HandleFunc("POST "+ControlPrefix+"/leave", func(w http.ResponseWriter, r *http.Request) {
+		writeStatus(w, c.Leave(r.Context()))
+	})
+	mux.HandleFunc("POST "+ControlPrefix+"/retest", func(w http.ResponseWriter, r *http.Request) {
+		writeStatus(w, c.Retest())
+	})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !sameKey(bearer(r), token) {
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			refuseControl(w, http.StatusUnauthorized, "unauthorized", errors.New("the token in control.json"))
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		mux.ServeHTTP(w, r)
+	})
+}
+
+// readControl reads a request's JSON body into v, or refuses it.
+func readControl(w http.ResponseWriter, r *http.Request, v any) bool {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, controlBody)).Decode(v); err != nil {
+		refuseControl(w, http.StatusBadRequest, "invalid", fmt.Errorf("the request's body: %w", err))
+		return false
+	}
+	return true
+}
+
+func writeStatus(w http.ResponseWriter, st ControlStatus) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(st)
+}
+
+// controlRefusal is a refused request to the control address.
+type controlRefusal struct {
+	Error   string `json:"error"`
+	Message string `json:"message"`
+}
+
+func refuseControl(w http.ResponseWriter, status int, code string, err error) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(controlRefusal{Error: code, Message: err.Error()})
 }

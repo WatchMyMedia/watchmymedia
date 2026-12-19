@@ -2,15 +2,30 @@ package workers
 
 import (
 	"bytes"
+	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 //go:embed testdata/control-status.json
 var goldenStatus []byte
+
+//go:embed testdata/control-status-minimal.json
+var minimalStatus []byte
 
 // TestControlStatusGolden decodes the status every field of which the
 // golden file fills, as the Mac and Windows apps' tests decode the same
@@ -37,6 +52,29 @@ func TestControlStatusGolden(t *testing.T) {
 	}
 }
 
+// TestControlStatusMinimal decodes the golden file's twin, which has only
+// the fields every status has: every other field is optional on each side.
+// A status with nothing optional set encodes as it.
+func TestControlStatusMinimal(t *testing.T) {
+	dec := json.NewDecoder(bytes.NewReader(minimalStatus))
+	dec.DisallowUnknownFields()
+	var st ControlStatus
+	if err := dec.Decode(&st); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	want := ControlStatus{Rev: 1, State: Finding, Name: "attic"}
+	if !reflect.DeepEqual(st, want) {
+		t.Errorf("decoded %+v", st)
+	}
+	out, err := json.MarshalIndent(want, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(append(out, '\n'), minimalStatus) {
+		t.Errorf("a status with nothing optional encodes as:\n%s", out)
+	}
+}
+
 // emptyFields names the fields of v left at their zero value, nested
 // structs' too.
 func emptyFields(v reflect.Value, path string) []string {
@@ -57,4 +95,143 @@ func emptyFields(v reflect.Value, path string) []string {
 		out = append(out, emptyFields(v.Field(i), path+"."+v.Type().Field(i).Name)...)
 	}
 	return out
+}
+
+// The control address answers only with its token, from control.json
+// readable by the worker's user alone: the status, held until it changes,
+// and each change an app makes, refused with a reason it can act on.
+func TestControlAddress(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	c := NewClient(ClientConfig{Name: "attic", Version: "test", Dir: dir, Caps: nvenc})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	stop, err := ServeControl(ctx, c, dir, testLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	file := filepath.Join(dir, ControlFile)
+	b, err := os.ReadFile(file) //nolint:gosec // G304: the test's own file
+	var info ControlInfo
+	if err != nil || json.Unmarshal(b, &info) != nil || !strings.HasPrefix(info.Address, "http://127.0.0.1:") || len(info.Token) < 32 {
+		t.Fatalf("control.json: %s %v", b, err)
+	}
+	if fi, _ := os.Stat(file); runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
+		t.Errorf("control.json is %v", fi.Mode())
+	}
+	call := func(method, path, token, body string) (int, []byte) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, method, info.Address+ControlPrefix+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = res.Body.Close() }()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, b
+	}
+	status := func(method, path, body string) ControlStatus {
+		t.Helper()
+		code, b := call(method, path, info.Token, body)
+		var st ControlStatus
+		if code != http.StatusOK || json.Unmarshal(b, &st) != nil {
+			t.Fatalf("%s %s: %d %s", method, path, code, b)
+		}
+		return st
+	}
+	refused := func(method, path, body string, want int, why string) {
+		t.Helper()
+		code, b := call(method, path, info.Token, body)
+		var r controlRefusal
+		if code != want || json.Unmarshal(b, &r) != nil || r.Error != why || r.Message == "" {
+			t.Errorf("%s %s %s: %d %s, want %d %s", method, path, body, code, b, want, why)
+		}
+	}
+
+	for _, token := range []string{"", "wrong"} {
+		if code, _ := call(http.MethodGet, "/status", token, ""); code != http.StatusUnauthorized {
+			t.Errorf("token %q: %d", token, code)
+		}
+	}
+	st := status(http.MethodGet, "/status", "")
+	if st.State != Finding || st.Name != "attic" || st.Server != nil {
+		t.Errorf("the status: %+v", st)
+	}
+
+	// A request for the status after its rev is held until it changes.
+	held := make(chan ControlStatus)
+	go func() { held <- status(http.MethodGet, "/status?after="+strconv.FormatUint(st.Rev, 10), "") }()
+	changed := status(http.MethodPost, "/settings", `{"paused":true,"maxPlays":3,"name":"Cellar"}`)
+	if !changed.Paused || changed.MaxPlays != 3 || changed.Name != "Cellar" || changed.Rev <= st.Rev {
+		t.Errorf("changed before it joins: %+v", changed)
+	}
+	if got := <-held; got.Rev <= st.Rev || got.Name != "Cellar" {
+		t.Errorf("held until: %+v", got)
+	}
+
+	refused(http.MethodPost, "/settings", `{"maxPlays":99}`, http.StatusUnprocessableEntity, "invalid")
+	refused(http.MethodPost, "/settings", `{"name":"requests"}`, http.StatusUnprocessableEntity, "invalid")
+	refused(http.MethodPost, "/settings", `{"name":`, http.StatusBadRequest, "invalid")
+	refused(http.MethodPost, "/server", `{}`, http.StatusUnprocessableEntity, "invalid")
+	refused(http.MethodPost, "/server", `{"address":"http://192.0.2.17:27587/api"}`, http.StatusUnprocessableEntity, "invalid")
+	if st := status(http.MethodPost, "/server", `{"address":"http://192.0.2.17:27587"}`); st.State != Finding || st.Server == nil || st.Server.Address != "http://192.0.2.17:27587" {
+		t.Errorf("following another server: %+v", st)
+	}
+	if st := status(http.MethodPost, "/ask-again", ""); st.State != Asking {
+		t.Errorf("asking again: %+v", st)
+	}
+	if st := status(http.MethodPost, "/retest", ""); st.State != Asking {
+		t.Errorf("testing again, not running: %+v", st)
+	}
+	if st := status(http.MethodPost, "/leave", ""); st.State != Finding || st.Server != nil {
+		t.Errorf("leaving: %+v", st)
+	}
+
+	cancel()
+	eventually(t, "control.json stayed once it stopped", func() bool {
+		_, err := os.Stat(file)
+		return errors.Is(err, os.ErrNotExist)
+	})
+}
+
+// A request for the status is held up to pollWait when nothing changes,
+// and answered at once when something does.
+func TestControlStatusHeld(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := NewClient(ClientConfig{Name: "attic", Version: "test", Caps: nvenc})
+		h := controlHandler(c, "token")
+		get := func(after uint64) (ControlStatus, time.Duration) {
+			req := httptest.NewRequest(http.MethodGet, ControlPrefix+"/status?after="+strconv.FormatUint(after, 10), nil)
+			req.Header.Set("Authorization", "Bearer token")
+			rec := httptest.NewRecorder()
+			start := time.Now()
+			h.ServeHTTP(rec, req)
+			var st ControlStatus
+			if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &st) != nil {
+				t.Fatalf("%d %s", rec.Code, rec.Body)
+			}
+			return st, time.Since(start)
+		}
+		rev := c.Status().Rev
+		if st, took := get(rev); took != pollWait || st.Rev != rev {
+			t.Errorf("unchanged: rev %d after %v", st.Rev, took)
+		}
+		go func() {
+			time.Sleep(time.Second)
+			c.set(func(st *ControlStatus) { st.State = Asking })
+		}()
+		if st, took := get(rev); took != time.Second || st.Rev != rev+1 || st.State != Asking {
+			t.Errorf("changed: %+v after %v", st, took)
+		}
+		if st, took := get(rev); took != 0 || st.Rev != rev+1 {
+			t.Errorf("already past: rev %d after %v", st.Rev, took)
+		}
+	})
 }
