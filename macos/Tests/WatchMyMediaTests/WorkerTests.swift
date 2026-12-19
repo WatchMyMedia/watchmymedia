@@ -61,6 +61,8 @@ final class WorkerTests: XCTestCase {
         XCTAssertNotEqual(status.update?.state, .unknown)
         XCTAssertNotNil(status.update?.error)
         XCTAssertNotEqual(status.update?.error, .unknown)
+        XCTAssertNotNil(status.update?.detail)
+        XCTAssertNotEqual(status.update?.detail, .unknown)
         XCTAssertNotNil(status.update?.retryAt)
         XCTAssertEqual(status.autoUpdate, false)
         XCTAssertFalse(status.updatesAutomatically)
