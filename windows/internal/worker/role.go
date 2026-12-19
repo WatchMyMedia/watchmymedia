@@ -90,3 +90,26 @@ func Decide(f Facts) Mode {
 	}
 	return ModeAsk
 }
+
+// Follow keeps the server the program joined, as the status names it: the
+// program follows it by its id, so a new address or name is kept for the
+// next start. It reports whether anything changed.
+func (s *Saved) Follow(st Status) bool {
+	if !st.Joined() || st.Server.Address == "" {
+		return false
+	}
+	now := Server{ID: st.Server.ID, Name: st.Server.Name, Address: st.Server.Address, Version: st.Server.Version}
+	if s.Server != nil && *s.Server == now {
+		return false
+	}
+	s.Server = &now
+	return true
+}
+
+// Address is the address of the server it follows, or "".
+func (s Saved) Address() string {
+	if s.Server == nil {
+		return ""
+	}
+	return s.Server.Address
+}

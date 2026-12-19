@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 	"unsafe"
 
@@ -50,8 +51,18 @@ func Run(action string, o Options) error {
 		return Cleanup(o.DataDir)
 	case "other-port":
 		return UseOtherPort()
+	case "worker-install":
+		return installWorker(o)
+	case "worker-remove":
+		return removeWorker(o)
+	case "worker-start":
+		return StartWorker()
+	case "worker-stop":
+		return StopWorker()
+	case "worker-run":
+		return runWorker(o)
 	}
-	return fmt.Errorf("unknown -service action %q (install, start, stop, status, grant, remove, prep, switch, switch-back, cleanup or other-port)", action)
+	return fmt.Errorf("unknown -service action %q (install, start, stop, status, grant, remove, prep, switch, switch-back, cleanup, other-port, or worker-install, worker-remove, worker-start, worker-stop)", action)
 }
 
 func install(o Options) error {
@@ -90,25 +101,52 @@ func makeService(server, dataDir string, port int) error {
 	if port < 1 || port > 65535 {
 		return errors.New("port must be between 1 and 65535")
 	}
+	err := ensureService(Name, mgr.Config{DisplayName: "WatchMyMedia server",
+		Description: "Serves your WatchMyMedia library before anyone signs in.", ServiceStartName: Account}, server)
+	if err != nil {
+		return err
+	}
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\`+Name, registry.SET_VALUE)
+	if err != nil {
+		return &stepError{"RegOpenKey", err}
+	}
+	err = k.SetStringsValue("Environment", Environment(dataDir, filepath.Dir(server), port))
+	k.Close()
+	if err != nil {
+		return &stepError{"RegSetValue", err}
+	}
+	if err = os.MkdirAll(dataDir, 0o700); err != nil {
+		return &stepError{"CreateDirectory", err}
+	}
+	// Before copying anything in, so the copies inherit it.
+	if err = protectDataDir(dataDir); err != nil {
+		return &stepError{"SetNamedSecurityInfo", fmt.Errorf("set the data folder's permissions: %w", err)}
+	}
+	return openLogs(dataDir)
+}
+
+// ensureService makes a service of WatchMyMedia's, or brings it up to
+// date: it starts automatically once the network is up, under its virtual
+// account, which the PC's users may start and stop (serviceSDDL), and
+// Windows restarts it after a failure.
+func ensureService(name string, cfg mgr.Config, exe string, args ...string) error {
 	m, err := mgr.Connect()
 	if err != nil {
 		return &stepError{"OpenSCManager", err}
 	}
 	defer m.Disconnect()
-	cfg := mgr.Config{
-		DisplayName:      "WatchMyMedia server",
-		Description:      "Serves your WatchMyMedia library before anyone signs in.",
-		StartType:        mgr.StartAutomatic,
-		DelayedAutoStart: true, // after the network and the other automatic services
-		ErrorControl:     mgr.ErrorNormal,
-		ServiceStartName: Account,
-		SidType:          windows.SERVICE_SID_TYPE_UNRESTRICTED,
-	}
-	s, err := m.OpenService(Name)
+	cfg.StartType = mgr.StartAutomatic
+	cfg.DelayedAutoStart = true // after the network and the other automatic services
+	cfg.ErrorControl = mgr.ErrorNormal
+	cfg.SidType = windows.SERVICE_SID_TYPE_UNRESTRICTED
+	s, err := m.OpenService(name)
 	if err == nil {
 		c, e := s.Config()
 		if e == nil {
-			cfg.BinaryPathName = syscallEscape(server)
+			cfg.BinaryPathName = syscallEscape(exe)
+			for _, a := range args {
+				cfg.BinaryPathName += " " + syscall.EscapeArg(a)
+			}
 			cfg.ServiceType = c.ServiceType
 			e = s.UpdateConfig(cfg)
 		}
@@ -116,7 +154,7 @@ func makeService(server, dataDir string, port int) error {
 			s.Close()
 			return &stepError{"ChangeServiceConfig", e}
 		}
-	} else if s, err = m.CreateService(Name, server, cfg); err != nil {
+	} else if s, err = m.CreateService(name, exe, cfg, args...); err != nil {
 		return &stepError{"CreateService", err}
 	}
 	defer s.Close()
@@ -144,29 +182,14 @@ func makeService(server, dataDir string, port int) error {
 	if err = s.SetRecoveryActionsOnNonCrashFailures(true); err != nil {
 		return &stepError{"ChangeServiceConfig2", err}
 	}
-	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\`+Name, registry.SET_VALUE)
-	if err != nil {
-		return &stepError{"RegOpenKey", err}
-	}
-	err = k.SetStringsValue("Environment", Environment(dataDir, filepath.Dir(server), port))
-	k.Close()
-	if err != nil {
-		return &stepError{"RegSetValue", err}
-	}
-	if err = os.MkdirAll(dataDir, 0o700); err != nil {
-		return &stepError{"CreateDirectory", err}
-	}
-	// Before copying anything in, so the copies inherit it.
-	if err = protectDataDir(dataDir); err != nil {
-		return &stepError{"SetNamedSecurityInfo", fmt.Errorf("set the data folder's permissions: %w", err)}
-	}
-	return openLogs(dataDir)
+	return nil
 }
 
 // openLogs lets the PC's users read the service's logs, which the tray's
 // Show logs opens, and nothing else in its data folder.
-func openLogs(dataDir string) error {
-	logs := filepath.Join(dataDir, "Logs")
+func openLogs(dataDir string) error { return readableLogs(filepath.Join(dataDir, "Logs")) }
+
+func readableLogs(logs string) error {
 	if err := os.MkdirAll(logs, 0o700); err != nil {
 		return err
 	}
@@ -212,10 +235,12 @@ func syscallEscape(p string) string {
 	return p
 }
 
-func accountSID() (*windows.SID, error) {
-	sid, _, _, err := windows.LookupSID("", Account)
+func accountSID() (*windows.SID, error) { return lookupAccount(Account) }
+
+func lookupAccount(account string) (*windows.SID, error) {
+	sid, _, _, err := windows.LookupSID("", account)
 	if err != nil {
-		return nil, fmt.Errorf("look up %s (is the service installed?): %w", Account, err)
+		return nil, fmt.Errorf("look up %s (is the service installed?): %w", account, err)
 	}
 	return sid, nil
 }
@@ -232,7 +257,13 @@ func protectDataDir(dir string) error {
 	if err != nil {
 		return err
 	}
-	sd, err := windows.SecurityDescriptorFromString("D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;" + sid.String() + ")")
+	return protect(dir, sid, "")
+}
+
+// protect gives a folder permissions of its own: full control for SYSTEM,
+// Administrators and the service's account, and more entries after them.
+func protect(dir string, sid *windows.SID, more string) error {
+	sd, err := windows.SecurityDescriptorFromString("D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;" + sid.String() + ")" + more)
 	if err != nil {
 		return err
 	}
@@ -319,24 +350,30 @@ func grantAll(read, write []string) error {
 	return errors.Join(errs...)
 }
 
-func open(access uint32) (*mgr.Mgr, *mgr.Service, error) {
+func open(access uint32) (*mgr.Mgr, *mgr.Service, error) { return openService(Name, access) }
+
+// openService opens a service with only the access asked for, which the
+// PC's users have for querying, starting and stopping WatchMyMedia's.
+func openService(service string, access uint32) (*mgr.Mgr, *mgr.Service, error) {
 	m, err := mgr.Connect()
 	if err != nil {
 		return nil, nil, err
 	}
-	name, _ := windows.UTF16PtrFromString(Name)
+	name, _ := windows.UTF16PtrFromString(service)
 	h, err := windows.OpenService(m.Handle, name, access)
 	if err != nil {
 		m.Disconnect()
 		return nil, nil, err
 	}
-	return m, &mgr.Service{Name: Name, Handle: h}, nil
+	return m, &mgr.Service{Name: service, Handle: h}, nil
 }
 
 // Start starts the service and waits for Windows to say it runs. The PC's
 // signed-in users may (serviceSDDL).
-func Start() error {
-	m, s, err := open(windows.SERVICE_START | windows.SERVICE_QUERY_STATUS)
+func Start() error { return startService(Name) }
+
+func startService(name string) error {
+	m, s, err := openService(name, windows.SERVICE_START|windows.SERVICE_QUERY_STATUS)
 	if err != nil {
 		return err
 	}
@@ -349,8 +386,10 @@ func Start() error {
 }
 
 // Stop stops the service and waits for it to end.
-func Stop() error {
-	m, s, err := open(windows.SERVICE_STOP | windows.SERVICE_QUERY_STATUS)
+func Stop() error { return stopNamed(Name) }
+
+func stopNamed(name string) error {
+	m, s, err := openService(name, windows.SERVICE_STOP|windows.SERVICE_QUERY_STATUS)
 	if err != nil {
 		return err
 	}
@@ -432,8 +471,10 @@ func remove(o Options) error {
 	return nil
 }
 
-func deleteService() error {
-	m, s, err := open(windows.SERVICE_STOP | windows.SERVICE_QUERY_STATUS | windows.DELETE)
+func deleteService() error { return deleteNamed(Name) }
+
+func deleteNamed(name string) error {
+	m, s, err := openService(name, windows.SERVICE_STOP|windows.SERVICE_QUERY_STATUS|windows.DELETE)
 	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		return nil
 	}
@@ -452,7 +493,7 @@ func deleteService() error {
 	}
 	// Deletion completes once every handle to the service is closed.
 	for range 120 {
-		h, e := m.OpenService(Name)
+		h, e := m.OpenService(name)
 		if e != nil {
 			return nil
 		}

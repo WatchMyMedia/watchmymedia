@@ -319,3 +319,28 @@ func TestAddressesAndVersions(t *testing.T) {
 		t.Error("an empty feed has a newest release")
 	}
 }
+
+func TestTheServerJoinedIsKeptForTheNextStart(t *testing.T) {
+	s := Saved{Role: RoleWorker, Server: &Server{ID: "srv-1", Address: "http://192.0.2.10:27587"}}
+	waiting := Status{State: StateWaiting, Server: ServerInfo{ID: "srv-1", Address: "http://192.0.2.11:27587"}}
+	if s.Follow(waiting) {
+		t.Error("kept a server it hasn't joined")
+	}
+	joined := Status{State: StateJoined, Server: ServerInfo{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.11:27587", Version: "3.3.1"}}
+	if !s.Follow(joined) || s.Address() != "http://192.0.2.11:27587" || s.Server.Name != "Robin's server" {
+		t.Errorf("%+v", s.Server)
+	}
+	if s.Follow(joined) {
+		t.Error("changed with nothing new")
+	}
+	if (Saved{}).Address() != "" {
+		t.Error("an address with no server")
+	}
+	dir := t.TempDir()
+	if err := s.Save(dir); err != nil {
+		t.Fatal(err)
+	}
+	if got := LoadSaved(dir); got.Address() != s.Address() || got.Role != RoleWorker {
+		t.Errorf("%+v", got)
+	}
+}

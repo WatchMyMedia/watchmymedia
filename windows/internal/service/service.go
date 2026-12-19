@@ -36,14 +36,15 @@ const (
 // Options are the -service flag's inputs.
 type Options struct {
 	Server      string // watchmymedia-server.exe, beside the tray app
+	Tray        string // the tray app, which hosts the worker's service
 	DataDir     string // the service's data folder; default %ProgramData%\WatchMyMedia
 	Port        int
 	MigrateFrom string   // a per-user data folder to copy in on install
 	Paths       []string // the folders -service grant gives read access to
 	Write       []string // the folders -service grant gives read and write access to (recordings)
-	Prep        string   // a Prepare file, for switch
+	Prep        string   // a Prepare file, for switch; a WorkerPrep for worker-install
 	FromDesktop bool     // switch prepares as the desktop's user (the installer)
-	To          string   // the per-user data folder switch-back moves the data to
+	To          string   // the per-user data folder switch-back moves the data to; worker-remove's file for the key
 	Progress    string   // where switch and switch-back report their stages
 	RemoveData  bool     // remove also deletes the service's data folder
 	Out         io.Writer
@@ -257,8 +258,9 @@ func Environment(dataDir, bin string, port int) []string {
 
 // skipped are what a per-user data folder holds that belongs to that
 // install, not to the server: its playback scratch space, logs, the tray's
-// own port and first-run markers.
-var skipped = map[string]bool{"transcode": true, "Logs": true, "processes": true, "tray-port": true, "setup-opened": true}
+// own port and first-run markers, what the PC does and its worker's folder.
+var skipped = map[string]bool{"transcode": true, "Logs": true, "processes": true, "tray-port": true, "setup-opened": true,
+	"role.json": true, "Worker": true}
 
 // Migrate copies a per-user server's data into the service's folder, which
 // must not hold a server of its own: two databases are never merged, and an

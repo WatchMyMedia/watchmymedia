@@ -27,6 +27,8 @@ func TestMigrateCopiesTheServerAndLeavesTheInstallsOwnFiles(t *testing.T) {
 	write(t, filepath.Join(from, "Logs", "server.log"), "log")
 	write(t, filepath.Join(from, "tray-port"), "27600\n")
 	write(t, filepath.Join(from, "setup-opened"), "1\n")
+	write(t, filepath.Join(from, "role.json"), `{"role":"server"}`)
+	write(t, filepath.Join(from, "Worker", "control.json"), "{}")
 	if err := Migrate(from, to); err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +37,7 @@ func TestMigrateCopiesTheServerAndLeavesTheInstallsOwnFiles(t *testing.T) {
 			t.Errorf("%s not copied: %v", kept, err)
 		}
 	}
-	for _, left := range []string{"transcode", "Logs", "tray-port", "setup-opened"} {
+	for _, left := range []string{"transcode", "Logs", "tray-port", "setup-opened", "role.json", "Worker"} {
 		if _, err := os.Stat(filepath.Join(to, left)); err == nil {
 			t.Errorf("%s copied; it belongs to the per-user install", left)
 		}
@@ -166,5 +168,24 @@ func TestProgressRoundTrip(t *testing.T) {
 	WriteProgress(path, Progress{Stage: StageMove, Done: []string{StageStop, StageMake}, Bytes: 10, Total: 20})
 	if p := ReadProgress(path); p.Stage != StageMove || len(p.Done) != 2 || p.Bytes != 10 {
 		t.Fatalf("read %+v", p)
+	}
+}
+
+func TestTheWorkerServiceKeepsItsKeyBelowWhatUsersMayRead(t *testing.T) {
+	t.Setenv("ProgramData", filepath.FromSlash("/ProgramData"))
+	dir, err := WorkerDir()
+	if err != nil || dir != filepath.Join(filepath.FromSlash("/ProgramData"), "WatchMyMedia Worker") {
+		t.Fatalf("%q %v", dir, err)
+	}
+	// The PC's users may read the files at the folder's top, not below.
+	if key := WorkerKeyFile(dir); filepath.Dir(filepath.Dir(key)) != dir || filepath.Base(key) != "key" {
+		t.Errorf("the key is at %s", key)
+	}
+	if strings.Join(WorkerArgs, " ") != "-service worker-run" {
+		t.Errorf("%v", WorkerArgs)
+	}
+	t.Setenv("ProgramData", "")
+	if _, err := WorkerDir(); err == nil {
+		t.Error("no ProgramData, but a folder")
 	}
 }
