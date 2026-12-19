@@ -5,6 +5,9 @@
 server/internal/workers/startup/templates/*.tmpl text eol=lf
 deploy/workers/* text eol=lf
 
-# The worker's status files, which the Mac and Windows apps decode too, are
-# compared byte for byte with what the server encodes, on Windows as well.
-server/internal/workers/testdata/*.json text eol=lf
+# The worker's test files, which the Mac and Windows apps read too (the
+# status files they decode, the update floor they hold their own to), are
+# compared byte for byte, on Windows as well: every file in the folder,
+# so a new one needs no rule of its own. worker-floor.txt was checked out
+# there with CRLF and its test failed (2026-12-19).
+server/internal/workers/testdata/* text eol=lf
