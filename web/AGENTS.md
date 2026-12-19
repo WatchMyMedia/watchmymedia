@@ -409,7 +409,12 @@ the user asks in this conversation; see Authority in the root file.
   all in `asking.ts`). Making and revoking a key, approving a machine
   and removing a worker are `guarded` and go through `withConfirm`. The Linux, Docker and update
   lines are the server's (`commands`, with each GPU's and `update`), shown
-  as given: the page builds none.
+  as given: the page builds none. What the machine prints while it asks
+  (`joinPrintout`) is the worker's three log lines, which the server's
+  `TestAskingLines` pins: change both together. Plays at once offers what
+  `limitChoices` gives, held to the server's
+  `server/internal/workers/testdata/plays-choices.json`, which every app's
+  tests read: a new rule changes that file, not one app.
 - **Libraries and their folders**: a library reads several folders, and every
   movie folder is meant for one Movies library and every TV folder for one TV
   Shows library, so Settings never makes a second library of a type: Add a

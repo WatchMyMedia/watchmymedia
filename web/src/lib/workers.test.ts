@@ -5,7 +5,7 @@ import { activityCapacity, kindsLine, nowSentence } from './activityWords'
 import {
   addStep, APP_ANSWER_MS, appDownload, approvedFor, approvedWords, grantKeptWords, grantReturn, grantStandsWords, requestOutcome, grantWords, notApprovedWords, signOutFailedWords, approveStepWords, approveWords, arrived, askedAgo, askedAtWords, askingFrom, askingTitle, capacity, checkDraft, chooseStart,
   codeFieldWords, dockerGpuOf, dockerLine, draftChanged, duplicateWords, joinsWithKey, encoderNameWords, fileRequest, freeKeyName, gpuFault, hubStatus, installWords, joinCode, joinedWords, joinPrintout, joinReadyWords,
-  joinStep, keyLine, limitChoices, limitLine, machineActivityLine, machineKind, makeKeyRefusal, noWorkersYet, placeOf, readyWords, removedWords, removeMachineWords, requestGoneWords,
+  joinStep, keyLine, limitChoices, limitLine, machineActivityLine, MOST_PLAYS, machineKind, makeKeyRefusal, noWorkersYet, placeOf, readyWords, removedWords, removeMachineWords, requestGoneWords,
   nameLikeWords, notSeenSince, renameRefusal, requestRefusalWords, revokeWords, sameResults, seenIn, settingsNote, startDraft, stepsFor, systemWords, turnedAwayWords, typedCode, waitedWords, wrongCodeWords, waitingFor, waitingReasons, workerChecks,
   versionWords, foldStopped, foldedWords, workerLede, workerLine, workerPagePoll, workerPill, workerProblemWords, keptJoin, takePlaysWords, playsForWords, askingSlots, askingSlotWords, holdFor, holdLine, holdsListed, untilWords,
 } from './workers'
@@ -14,6 +14,8 @@ import { APP_RETURN } from './joinCode'
 
 // The content policy the server sends with every page when no sign-in check, Cast or YouTube is on; the server's tests hold it to what it serves.
 const [servedPolicy = ''] = Object.values(import.meta.glob<string>('../../../server/internal/api/testdata/csp-default.txt', { query: '?raw', import: 'default', eager: true }))
+// The choices of plays at once every app lists, and the most the server takes; the server's tests hold it to what it takes.
+const [playsChoices = ''] = Object.values(import.meta.glob<string>('../../../server/internal/workers/testdata/plays-choices.json', { query: '?raw', import: 'default', eager: true }))
 
 describe('the machines', () => {
   it('counts only machines that take plays, and every play converting', () => {
@@ -113,16 +115,16 @@ describe('the machines', () => {
     expect(workerPagePoll(worker('node-a', { state: 'testing', joined: false }))).toBe(false)
   })
 
-  it('offers limits past what it does now, and says what Automatic is', () => {
-    const upTo16 = Array.from({ length: 16 }, (_, i) => String(i + 1))
-    const listed = (automatic: number, maxPlays: number) => limitChoices({ automatic, maxPlays }).map((c) => c.label)
-    // Automatic with what it measured, then 1 to 16, whatever it measured.
-    expect(listed(3, 0)).toEqual(['Automatic (3)', ...upTo16])
-    expect(listed(20, 16)).toEqual(['Automatic (20)', ...upTo16])
-    // Before it has measured, Automatic alone; a number set before it measures again stays, with 1 to 16.
-    expect(listed(0, 0)).toEqual(['Automatic'])
-    expect(listed(0, 5)).toEqual(['Automatic', ...upTo16])
-    expect(limitChoices({ automatic: 7, maxPlays: 3 }).map((c) => c.value)).toEqual([0, ...upTo16.map(Number)])
+  it('offers the plays at once every app offers, from the server’s cases, and says what Automatic is', () => {
+    const shared = JSON.parse(playsChoices) as { most: number; cases: { what: string; measured: number; current: number; choices: { value: number; label: string }[] }[] }
+    expect(shared.cases.length).toBeGreaterThanOrEqual(5)
+    expect(MOST_PLAYS).toBe(shared.most)
+    for (const c of shared.cases) {
+      const choices = limitChoices({ automatic: c.measured, maxPlays: c.current })
+      expect(choices, c.what).toEqual(c.choices)
+      // The current setting is always one of them, so the field shows it chosen.
+      expect(choices.some((x) => x.value === c.current), c.what).toBe(true)
+    }
     expect(limitLine({ automatic: 3, maxPlays: 0 })).toBe('Automatic: 3, from its speed test.')
     expect(limitLine({ automatic: 3, maxPlays: 2 })).toBe('Set to 2. Automatic would be 3, from its speed test.')
   })
