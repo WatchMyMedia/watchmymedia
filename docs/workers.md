@@ -385,10 +385,15 @@ turned away until a worker is on the server's version.
   logged in, the service before anyone is. It downloads that release from
   downloads.watchmy.media, checks the download's signature and the app's, waits for the
   worker's plays to finish or move to another machine, replaces the app and starts it again.
-  Plays still going after half an hour put the update off. A try that fails is tried again an
-  hour later, then two hours, doubling to once a day, and the worker's page says why. The app
-  must be one the account can replace (installed by that account), or the update fails
-  without asking for a password: install the new version by hand.
+  It checks the new app again just before it replaces the old one and once it is in place,
+  and puts the old one back if that check fails. Plays still going after half an hour put
+  the update off. A version that fails is tried again an hour later, then two hours,
+  doubling to once a day, and the worker's page says why; another version is tried at once.
+  A worker updated three times in an hour, or six in a day, waits before the next. The feed
+  keeps the ten newest releases of each channel, so a server on an older version is said to
+  be too old for the Mac's updates: update the server. The app must be one the account can
+  replace (installed by that account), or the update fails without asking for a password:
+  install the new version by hand.
 
 ## Troubleshooting
 
