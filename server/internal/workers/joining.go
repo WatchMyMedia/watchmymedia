@@ -130,7 +130,7 @@ func (c *Client) gone(ctx context.Context, err error) error {
 		c.forgetKey()
 		c.set(func(st *ControlStatus) { st.State, st.Error, st.Code, st.ExpiresAt = Removed, "", "", nil })
 	case errors.Is(err, ErrServerChanged):
-		c.log.Warn("the server no longer knows this machine, or isn't the one it joined: it asks to join again when told to")
+		c.log.Warn("the server no longer knows this machine, or isn't the one it joined: it asks to join again when told to, and `watchmymedia worker leave` forgets the server it followed")
 		c.set(func(st *ControlStatus) { st.State, st.Error, st.Code, st.ExpiresAt = Removed, ErrChanged, "", nil })
 	default:
 		return err

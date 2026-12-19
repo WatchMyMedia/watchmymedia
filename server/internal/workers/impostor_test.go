@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -234,5 +235,68 @@ func TestWorkerGivenTheServersKey(t *testing.T) {
 	}
 	if _, err := asks(""); err != nil {
 		t.Errorf("no key in the line: %v", err)
+	}
+}
+
+// A worker with a shared key keeps the server it pinned, or the one its
+// line names, as a worker with its own key does: the server keeps only
+// the shared key's public half, so nothing in a hello shows it knows the
+// key, and a machine at the server's address with another key is a
+// changed server, with nothing written for the updater. Leaving
+// (`watchmymedia worker leave`) is how a worker follows a server set up
+// again. Before, a shared key's worker pinned whatever key answered next
+// and wrote its version to update.json.
+func TestSharedKeyKeepsItsServer(t *testing.T) {
+	t.Parallel()
+	_, real := NewOwnKey()
+	_, other := NewOwnKey()
+	for _, given := range []bool{true, false} {
+		t.Run(map[bool]string{true: "its server's key given", false: "the first server pinned"}[given], func(t *testing.T) {
+			t.Parallel()
+			var answering atomic.Pointer[ed25519.PrivateKey]
+			answering.Store(&real)
+			addr := impostor(t, func(w http.ResponseWriter, req helloRequest) {
+				key := *answering.Load()
+				version := "3.3.0"
+				if !key.Equal(real) {
+					version = "3.4.0"
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(helloSigned(key, req, version, version))
+			})
+			dir := t.TempDir()
+			cfg := ClientConfig{Server: addr, ServerID: serverID, Key: testKey, Name: "attic", Version: "3.3.0", Install: InstallDeb, Dir: dir, Caps: nvenc}
+			if given {
+				cfg.ServerKey = encodeKey(publicOf(real))
+			}
+			c := NewClient(cfg)
+			pinned := func() ed25519.PublicKey {
+				c.stMu.Lock()
+				defer c.stMu.Unlock()
+				return c.pin
+			}
+			if !given {
+				if _, err := c.hello(context.Background()); err != nil || !pinned().Equal(publicOf(real)) {
+					t.Fatalf("the first server: %v, pinned %x", err, pinned())
+				}
+			}
+			answering.Store(&other)
+			if _, err := c.hello(context.Background()); !errors.Is(err, ErrServerChanged) {
+				t.Errorf("another key at the address: %v", err)
+			}
+			if !pinned().Equal(publicOf(real)) {
+				t.Error("pinned the other machine's key")
+			}
+			if _, err := os.Stat(filepath.Join(dir, updateFile)); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("update.json written for the other machine: %v", err)
+			}
+			if b, err := os.ReadFile(filepath.Join(dir, serverFile)); err == nil && strings.Contains(string(b), encodeKey(publicOf(other))) { //nolint:gosec // G304: the test's own file
+				t.Errorf("server.json names the other machine: %s", b)
+			}
+			answering.Store(&real)
+			if _, err := c.hello(context.Background()); err != nil {
+				t.Errorf("its own server again: %v", err)
+			}
+		})
 	}
 }

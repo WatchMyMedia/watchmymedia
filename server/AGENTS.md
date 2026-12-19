@@ -696,7 +696,10 @@ which backups keep), which the worker pins in `server.json` and checks on
 every join after, and the worker signs it back with its own key pair, or
 the one its shared key stands for (`proof.go`). A worker with a shared key
 and no key given for the server pins the first server it joins: the server
-holds nothing of a bound key to prove it knows it. A hello is used once, from the
+holds nothing of a bound key to prove it knows it. It keeps that pin, as a
+worker with its own key does: another key at the address is
+`server_changed`, never pinned in its place, and `watchmymedia worker
+leave` forgets it (`TestSharedKeyKeepsItsServer`). A hello is used once, from the
 address that asked, within 30 s. The server's half signs the outcome,
 its ID and its version over the worker's nonce (`serverSays`), and its
 refusals that the machine is removed or unknown are signed the same way

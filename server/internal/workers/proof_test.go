@@ -496,13 +496,13 @@ func TestWorkerIdentity(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, updateFile)); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("update.json once on the server's version: %v", err)
 	}
-	// A shared key's server proves it knows the key, so a new server key
-	// is taken.
+	// A shared key's server shows nothing of the key, so a new server key
+	// is a changed server for it too (TestSharedKeyKeepsItsServer).
 	s := NewClient(ClientConfig{Name: "attic", Key: testKey, Version: "3.3.0", Dir: t.TempDir(), Caps: nvenc})
 	s.stMu.Lock()
 	err1, err2 = s.pinLocked(publicOf(one)), s.pinLocked(publicOf(two))
 	s.stMu.Unlock()
-	if err1 != nil || err2 != nil {
+	if err1 != nil || !errors.Is(err2, ErrServerChanged) {
 		t.Errorf("a shared key's server: %v %v", err1, err2)
 	}
 }
