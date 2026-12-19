@@ -747,23 +747,6 @@ func (s *Server) Requests() []RequestInfo {
 	return out
 }
 
-// RequestByCode is the machine asking with code, in either case. Every
-// code is compared, each in constant time, so how long the answer takes
-// says nothing of how much of a code was right.
-func (s *Server) RequestByCode(code string) (RequestInfo, error) {
-	code = strings.ToUpper(strings.TrimSpace(code))
-	var found *RequestInfo
-	for _, r := range s.Requests() {
-		if subtle.ConstantTimeCompare([]byte(r.Code), []byte(code)) == 1 {
-			found = &r
-		}
-	}
-	if found == nil {
-		return RequestInfo{}, ErrNoSuchRequest
-	}
-	return *found, nil
-}
-
 // waitingFor marks the request id as being answered, and returns it; nil
 // when it isn't waiting. code, unless "", is the code the admin typed,
 // which must be the request's.
@@ -922,7 +905,7 @@ func (s *Server) approving(ctx context.Context, p *pending, by, what string) (st
 	p.state, p.name = askApproved, name
 	close(p.answered)
 	s.asks.mu.Unlock()
-	s.log.Info(what, "worker", name, "by", by, "code", p.Code, "from", p.Address)
+	s.log.Info(what, "worker", name, "by", by, "from", p.Address)
 	s.changed()
 	return name, nil
 }
@@ -1046,7 +1029,7 @@ func (s *Server) TurnAway(id string) error {
 	p.state = askTurnedAway
 	close(p.answered)
 	s.asks.mu.Unlock()
-	s.log.Info("worker turned away", "worker", p.Name, "code", p.Code, "from", p.Address)
+	s.log.Info("worker turned away", "worker", p.Name, "from", p.Address)
 	s.changed()
 	return nil
 }

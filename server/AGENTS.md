@@ -751,14 +751,18 @@ tries, and only its SHA-256 is kept, so it is in the reply that gives it
 and in no event, listing, error or log line; every refusal to redeem is
 one answer (`TestGrants`, `TestRedeemOnTheMachine`). Who approved and when
 is kept with the worker (`approvedBy`, `approvedAt`). The admin's routes
-are `getWorkerRequests`, `getWorkerRequestByCode`, `approveWorkerRequest`
-and `grantWorkerRequest` (password away from home),
-`cancelWorkerGrant`, `turnAwayWorkerRequest` and `liftWorkerHold`, which
-undoes it: the hub
-lists each hold (`turnedAway`, kept in memory with the ID of the request
-it was made on) until it passes, and a machine lifted before it heard is
-told it may ask at once (`TestHolds`). A change to the requests, the holds
-or the list publishes `workers.changed` to admins. Settings change on either side: `POST
+are `getWorkerRequests`, `approveWorkerRequest` and `grantWorkerRequest`
+(password away from home), `cancelWorkerGrant`, `turnAwayWorkerRequest`
+and `liftWorkerHold`, which undoes turning away: the hub lists each hold
+(`turnedAway`, kept in memory with the ID of the request it was made on)
+until it passes, and a machine lifted before it heard is told it may ask
+at once (`TestHolds`). A change to the requests, the holds or the list
+publishes `workers.changed` to admins. A page finds a request by its ID in
+the list, as an approval link names it; no route takes a code in its
+address, and the server's log and events never name one: a code goes to
+the machine that asks and comes back in the admin's approve call alone
+(`TestCodesStayWithTheMachine`), and an ID alone changes nothing
+(`TestARequestIDAloneApprovesNothing`). Settings change on either side: `POST
 /api/worker/settings` from the machine, the admin's page from the server,
 and every orders reply carries them; the server's value wins when both
 change before the machine hears (`worker.told`). The worker program

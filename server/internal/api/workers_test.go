@@ -7,12 +7,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/danielgtaylor/huma/v2"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -147,7 +149,6 @@ func TestWorkersRoutesRefuseMembers(t *testing.T) {
 		{"POST", "/settings/worker-files", `{"key":"` + fictionalWorkersKey + `","how":"docker","gpu":"intel","server":"http://192.168.1.10:27587"}`},
 		{"DELETE", "/settings/worker-keys/1", ""},
 		{"GET", "/settings/workers/requests", ""},
-		{"GET", "/settings/workers/requests/by-code/K7PX", ""},
 		{"POST", "/settings/workers/requests/abc/approve", `{"code":"K7PX"}`},
 		{"POST", "/settings/workers/requests/abc/turn-away", ""},
 		{"POST", "/settings/workers/requests/abc/grant", `{}`},
@@ -554,7 +555,49 @@ func askToJoin(t *testing.T, e *workersEnv, name string) (id, code, secret strin
 	return made.ID, made.Code, made.Secret
 }
 
-// Machines asking to join are listed on the hub and by code, approved
+// A request's ID, which an approval link carries, changes nothing by
+// itself: the machine's routes take the request's secret or its key's
+// signature as well, the admin's need an admin signed in, and approving
+// needs the code typed besides. A grant made with it approves nothing.
+func TestARequestIDAloneApprovesNothing(t *testing.T) {
+	t.Parallel()
+	srv := newWorkersServer(t, "", "", nil)
+	id, _, _ := askToJoin(t, srv, "cellar")
+	base := srv.URL + "/api/settings/workers/requests/" + id
+	for _, c := range []struct{ method, url, body string }{
+		{"POST", base + "/approve", `{}`},
+		{"POST", base + "/grant", `{}`},
+		{"DELETE", base + "/grant", ""},
+		{"POST", base + "/turn-away", ""},
+	} {
+		if r := doJSON(t, nil, c.method, c.url, c.body, nil); r.StatusCode != http.StatusUnauthorized {
+			t.Errorf("signed out, %s %s: %d %s", c.method, c.url, r.StatusCode, r.Body)
+		}
+	}
+	ask := srv.join.URL + workers.Prefix + "/ask/" + id
+	for _, c := range []struct{ method, url, body string }{
+		{"GET", ask, ""},
+		{"DELETE", ask, ""},
+		{"POST", ask + "/redeem", `{"grant":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","signature":""}`},
+	} {
+		if r := doJSON(t, nil, c.method, c.url, c.body, nil); r.StatusCode/100 != 4 {
+			t.Errorf("without its secret or key, %s %s: %d %s", c.method, c.url, r.StatusCode, r.Body)
+		}
+	}
+	if r := doJSON(t, srv.client, "POST", base+"/approve", `{}`, nil); r.StatusCode/100 != 4 {
+		t.Errorf("approving with no code: %d %s", r.StatusCode, r.Body)
+	}
+	if r := doJSON(t, srv.client, "POST", base+"/grant", `{}`, nil); r.StatusCode != http.StatusOK {
+		t.Errorf("granting: %d %s", r.StatusCode, r.Body)
+	}
+	var hub WorkersHub
+	doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers", "", &hub)
+	if len(hub.Requests) != 1 || hub.Requests[0].ID != id || len(hub.Workers) != 0 {
+		t.Errorf("after all that, requests %+v, workers %+v", hub.Requests, hub.Workers)
+	}
+}
+
+// Machines asking to join are listed on the hub, approved
 // (asking for the password away from home) or turned away; an approved
 // worker is listed with a key of its own, which the hub's keys leave out,
 // is renamed, and removing it revokes the key.
@@ -585,14 +628,25 @@ func TestWorkerRequests(t *testing.T) {
 	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers/requests", "", &list); r.StatusCode != 200 || len(list.Requests) != 1 {
 		t.Errorf("requests: %d %s", r.StatusCode, r.Body)
 	}
-	// By its code, wherever the page is: no address says the page is on
-	// the machine that asks.
-	var one WorkerRequest
-	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers/requests/by-code/"+strings.ToLower(code), "", &one); r.StatusCode != 200 || one.ID != id {
-		t.Errorf("by code: %d %s", r.StatusCode, r.Body)
+	// An approval link names the request by its ID, which the list gives
+	// wherever the page is: no address says the page is on the machine
+	// that asks. No route takes a code in its address, where the server's
+	// request log, a proxy's and the browser's history would keep it.
+	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers/requests", "", &list, remoteHTTPS...); r.StatusCode != 200 ||
+		len(list.Requests) != 1 || list.Requests[0].ID != id || strings.Contains(string(r.Body), "sameAddress") {
+		t.Errorf("requests, away: %d %s", r.StatusCode, r.Body)
 	}
-	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers/requests/by-code/"+code, "", nil, remoteHTTPS...); r.StatusCode != 200 || strings.Contains(string(r.Body), "sameAddress") {
-		t.Errorf("by code, away: %d %s", r.StatusCode, r.Body)
+	for path, item := range srv.api.OpenAPI().Paths {
+		for _, op := range []*huma.Operation{item.Get, item.Head, item.Post, item.Put, item.Patch, item.Delete} {
+			if op == nil || !strings.Contains(path, "/workers") {
+				continue
+			}
+			for _, param := range op.Parameters {
+				if strings.Contains(strings.ToLower(param.Name), "code") {
+					t.Errorf("%s takes a code in its address (%s)", op.OperationID, param.Name)
+				}
+			}
+		}
 	}
 
 	// A grant, for the machine to finish its approval itself: asked for
@@ -698,9 +752,6 @@ func TestWorkerRequests(t *testing.T) {
 	if r := doJSON(t, srv.client, "POST", grantURL, `{}`, &granted); r.StatusCode != 200 {
 		t.Errorf("granting after a cancel: %d %s", r.StatusCode, r.Body)
 	}
-	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers/requests/by-code/0O1I", "", nil); r.StatusCode != http.StatusNotFound {
-		t.Errorf("a code no machine shows: %d", r.StatusCode)
-	}
 
 	// Away from home, approving asks for the password; turning away doesn't.
 	approve := srv.URL + "/api/settings/workers/requests/" + id + "/approve"
@@ -775,6 +826,12 @@ func TestWorkerRequests(t *testing.T) {
 	doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers", "", &hub)
 	if !hub.HasKey || len(hub.Keys) != 0 || len(hub.Workers) != 1 || !hub.Workers[0].OwnKey || len(hub.Requests) != 0 {
 		t.Errorf("hub once approved: keys %+v workers %+v requests %+v", hub.Keys, hub.Workers, hub.Requests)
+	}
+
+	// The code went to the machine and came back in the approve call
+	// alone: the server's log never names it.
+	if named := regexp.MustCompile(`(^|[^A-Za-z0-9])` + code + `([^A-Za-z0-9]|$)`); named.MatchString(srv.log.String()) {
+		t.Errorf("the log names the code %s", code)
 	}
 
 	// Renamed.

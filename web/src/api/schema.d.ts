@@ -4836,26 +4836,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/settings/workers/requests/by-code/{code}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * The machine asking to join with a code (admin)
-         * @description For the page an app opens to approve the machine it runs on, which then grants it the approval to finish itself (grantWorkerRequest). 404 when no machine waiting shows the code.
-         */
-        get: operations["getWorkerRequestByCode"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/settings/workers/requests/{id}/approve": {
         parameters: {
             query?: never;
@@ -25756,38 +25736,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkerRequestsOutputBody"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    getWorkerRequestByCode: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The code the machine shows; lower case is taken as upper. */
-                code: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkerRequest"];
                 };
             };
             /** @description Error */

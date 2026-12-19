@@ -38813,52 +38813,6 @@
         ]
       }
     },
-    "/api/settings/workers/requests/by-code/{code}": {
-      "get": {
-        "description": "For the page an app opens to approve the machine it runs on, which then grants it the approval to finish itself (grantWorkerRequest). 404 when no machine waiting shows the code.",
-        "operationId": "getWorkerRequestByCode",
-        "parameters": [
-          {
-            "description": "The code the machine shows; lower case is taken as upper.",
-            "in": "path",
-            "name": "code",
-            "required": true,
-            "schema": {
-              "description": "The code the machine shows; lower case is taken as upper.",
-              "maxLength": 4,
-              "minLength": 4,
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkerRequest"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "The machine asking to join with a code (admin)",
-        "tags": [
-          "workers"
-        ]
-      }
-    },
     "/api/settings/workers/requests/{id}/approve": {
       "post": {
         "description": "With the code the machine shows, typed by the admin: a code that isn't the request's is refused with 422 and problem type wrong-code. Lists the machine as a worker with a key of its own; it joins and tests itself. Away from home it asks for the password first (problem type confirm-password). 404 once the request has been answered or has lapsed.",

@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -884,8 +886,7 @@ func TestAddressGroups(t *testing.T) {
 func TestGrants(t *testing.T) {
 	t.Parallel()
 	p := newServer(t, "ffmpeg", x264)
-	logs := &records{next: testLog.Handler()}
-	p.srv.log = slog.New(logs)
+	logs := p.logs
 	var grants []string // every grant given, to look for in the log
 	var clock sync.Mutex
 	at := time.Now()
@@ -1063,4 +1064,78 @@ func TestGrants(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A machine's code goes to the machine, and comes back only in the
+// admin's approve call: the server's log and its events never name it, as
+// a machine asks, is given a grant, is approved or is turned away. An
+// approval link names the request's ID instead.
+func TestCodesStayWithTheMachine(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	bus := events.NewBus()
+	p.srv.bus = bus
+	changes, stop := bus.Subscribe()
+	defer stop()
+
+	_, a, _ := p.ask(t, mac)
+	if _, _, err := p.srv.Grant(a.ID, "Robin"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.srv.CancelGrant(a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.srv.Approve(context.Background(), a.ID, a.Code, "Robin"); err != nil {
+		t.Fatal(err)
+	}
+	_, own := NewOwnKey()
+	den := askRequest{MachineID: "9e107d9d372bb6826bd81d3542a419d6", PublicKey: encodeKey(publicOf(own)), Name: "Den PC", Version: "test",
+		Install: InstallWindowsService, System: System{OS: "windows", Arch: "amd64"}}
+	_, b, _ := p.askFrom(t, den, "192.168.77.20")
+	if err := p.srv.TurnAway(b.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	var said []string
+	p.logs.mu.Lock()
+	for _, rec := range p.logs.all {
+		line := rec.Message
+		rec.Attrs(func(a slog.Attr) bool { line += " " + a.String(); return true })
+		said = append(said, line)
+	}
+	p.logs.mu.Unlock()
+	if len(said) < 4 {
+		t.Fatalf("only %d lines logged to look in", len(said))
+	}
+	for len(changes) > 0 {
+		e := <-changes
+		b, _ := json.Marshal(e)
+		said = append(said, string(b))
+	}
+	for _, code := range []string{a.Code, b.Code} {
+		named := regexp.MustCompile(`(^|[^A-Za-z0-9])` + code + `([^A-Za-z0-9]|$)`)
+		for _, line := range said {
+			if named.MatchString(line) {
+				t.Errorf("code %s named: %s", code, line)
+			}
+		}
+	}
+}
+
+// RequestByCode is the machine asking with code, in either case, as a
+// test reads the code off the machine. Nothing else finds a request by
+// its code: an approval link names the request's ID, and the admin's
+// approve call alone takes the code.
+func (s *Server) RequestByCode(code string) (RequestInfo, error) {
+	code = strings.ToUpper(strings.TrimSpace(code))
+	var found *RequestInfo
+	for _, r := range s.Requests() {
+		if subtle.ConstantTimeCompare([]byte(r.Code), []byte(code)) == 1 {
+			found = &r
+		}
+	}
+	if found == nil {
+		return RequestInfo{}, ErrNoSuchRequest
+	}
+	return *found, nil
 }

@@ -227,8 +227,6 @@ type WorkerRequestsOutput struct {
 	}
 }
 
-type WorkerRequestOutput struct{ Body WorkerRequest }
-
 type WorkerRequestIDInput struct {
 	ID string `path:"id" maxLength:"64"`
 }
@@ -266,10 +264,6 @@ type GrantWorkerRequestOutput struct {
 		Grant     string    `json:"grant" doc:"Redeemed once by the machine that asks, which signs it with its request's key; the page hands it to the app on that machine (watchmymedia-worker://approved?request=<id>&grant=<grant>). Shown in this reply alone."`
 		ExpiresAt time.Time `json:"expiresAt" doc:"When it lapses unredeemed: two minutes on, or sooner when the request does."`
 	}
-}
-
-type WorkerRequestCodeInput struct {
-	Code string `path:"code" minLength:"4" maxLength:"4" doc:"The code the machine shows; lower case is taken as upper."`
 }
 
 type WorkerPlacementBody struct {
@@ -331,20 +325,6 @@ func registerWorkers(h huma.API, deps Deps) {
 			out := &WorkerRequestsOutput{}
 			out.Body.Requests = requestViews(pool.Requests())
 			return out, nil
-		})
-
-	huma.Register(h, op("getWorkerRequestByCode", http.MethodGet, "/settings/workers/requests/by-code/{code}", "The machine asking to join with a code",
-		"For the page an app opens to approve the machine it runs on, which then grants it the approval to finish itself (grantWorkerRequest). 404 when no machine waiting shows the code."),
-		func(ctx context.Context, in *WorkerRequestCodeInput) (*WorkerRequestOutput, error) {
-			pool, err := workersOf(deps)
-			if err != nil {
-				return nil, err
-			}
-			r, err := pool.RequestByCode(in.Code)
-			if err != nil {
-				return nil, workerRequestError(err)
-			}
-			return &WorkerRequestOutput{Body: requestView(r)}, nil
 		})
 
 	huma.Register(h, op("approveWorkerRequest", http.MethodPost, "/settings/workers/requests/{id}/approve", "Approve a machine asking to join",
