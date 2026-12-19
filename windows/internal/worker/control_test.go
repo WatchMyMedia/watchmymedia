@@ -108,10 +108,11 @@ type fake struct {
 	bodies  map[string]string
 	refuse  map[string]int    // path → status to answer with
 	why     map[string]string // path → the refusal's code, not_local unless set
+	once    map[string]bool   // path → refused the next time only
 }
 
 func newFake(t *testing.T) *fake {
-	f := &fake{t: t, token: "secret-token", changed: make(chan struct{}), bodies: map[string]string{}, refuse: map[string]int{}, why: map[string]string{},
+	f := &fake{t: t, token: "secret-token", changed: make(chan struct{}), bodies: map[string]string{}, refuse: map[string]int{}, why: map[string]string{}, once: map[string]bool{},
 		status: Status{Rev: "1", State: StateWaiting, Code: "M3TA", Server: Server{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.10:27587", Version: "3.3.0"}}}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
@@ -142,6 +143,9 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 	f.calls = append(f.calls, r.Method+" "+r.URL.Path)
 	f.bodies[r.URL.Path] = string(b)
 	code, why := f.refuse[r.URL.Path], cmp.Or(f.why[r.URL.Path], "not_local")
+	if f.once[r.URL.Path] {
+		delete(f.refuse, r.URL.Path)
+	}
 	f.mu.Unlock()
 	if code != 0 {
 		w.WriteHeader(code)

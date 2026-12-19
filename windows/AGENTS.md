@@ -106,7 +106,10 @@ This is a separate, pure-Go module. The server remains in `server/`.
     own token, and for the service through `-service worker-control -do
     redeem`, which takes the grant over its pipe, when the limited token is
     refused. A grant for another request (`not_mine`) or one the server
-    refused changes nothing and says nothing: the PC waits with its code.
+    refused changes nothing and says nothing: the PC waits with its code. A
+    server the program couldn't reach (502 `unreachable`) is asked again on
+    the program's own route while the grant lasts, never through a second
+    administrator's step, which would bring a second UAC prompt.
   - A refusal while joining is a page of setup; a fault after joining (removed,
     `server_changed`, `duplicate`) is `worker.Setup.Notice`: the menu's first
     line, and the top of Settings with its fix as buttons. A busy server is

@@ -227,3 +227,79 @@ func TestAFailedChangeIsSaidInWords(t *testing.T) {
 		}
 	}
 }
+
+// A server the program couldn't reach with the grant is asked again while
+// the grant lasts; an administrator's step is asked once.
+func TestARedeemTheServerDidntAnswerIsAskedAgain(t *testing.T) {
+	was := redeemAgain
+	redeemAgain = 10 * time.Millisecond
+	defer func() { redeemAgain = was }()
+	g := Grant{Request: testRequest, Grant: testGrant}
+	start := func(t *testing.T, f *fake, admin func(context.Context, string, Choice) (Status, error)) (*Controller, chan struct{}) {
+		dir := t.TempDir()
+		changed := make(chan struct{}, 1)
+		c := New(Config{Dir: dir, Admin: admin, OnChange: func() {
+			select {
+			case changed <- struct{}{}:
+			default:
+			}
+		}})
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { c.Run(ctx); close(done) }()
+		t.Cleanup(func() { cancel(); <-done })
+		b, _ := json.Marshal(f.control())
+		if err := os.WriteFile(filepath.Join(dir, ControlFile), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		waitView(t, c, changed, "the code", func(v View) bool { return v.Have && v.Status.Code == "M3TA" })
+		return c, changed
+	}
+	redeems := func(f *fake) int {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		n := 0
+		for _, call := range f.calls {
+			if call == "POST /api/control/redeem" {
+				n++
+			}
+		}
+		return n
+	}
+	t.Run("once", func(t *testing.T) {
+		f := newFake(t)
+		f.refuse["/api/control/redeem"], f.why["/api/control/redeem"], f.once["/api/control/redeem"] = http.StatusBadGateway, ErrUnreachable, true
+		c, changed := start(t, f, nil)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := c.Redeem(ctx, g); err != nil || redeems(f) != 2 {
+			t.Fatalf("redeemed %d times: %v", redeems(f), err)
+		}
+		waitView(t, c, changed, "testing", func(v View) bool { return v.Status.State == StateTesting })
+	})
+	t.Run("until the grant lapses", func(t *testing.T) {
+		f := newFake(t)
+		f.refuse["/api/control/redeem"], f.why["/api/control/redeem"] = http.StatusBadGateway, ErrUnreachable
+		c, _ := start(t, f, nil)
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		defer cancel()
+		var h *HTTPError
+		if err := c.Redeem(ctx, g); !errors.As(err, &h) || h.Code != ErrUnreachable || redeems(f) < 2 {
+			t.Errorf("redeemed %d times: %v", redeems(f), err)
+		}
+	})
+	t.Run("an administrator's", func(t *testing.T) {
+		f := newFake(t)
+		f.refuse["/api/control/redeem"], f.why["/api/control/redeem"] = http.StatusForbidden, "forbidden"
+		asked := 0
+		c, _ := start(t, f, func(context.Context, string, Choice) (Status, error) {
+			asked++
+			return Status{}, errors.New("The server didn't answer.")
+		})
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		if err := c.Redeem(ctx, g); err == nil || asked != 1 {
+			t.Errorf("asked an administrator %d times: %v", asked, err)
+		}
+	})
+}

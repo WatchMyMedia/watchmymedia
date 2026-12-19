@@ -183,6 +183,14 @@ const (
 // server has.
 const ErrNameTaken = "name_taken"
 
+// ErrUnreachable: the program couldn't reach the server with a change
+// that must reach it, a redeem.
+const ErrUnreachable = "unreachable"
+
+// redeemAgain is how long a redeem waits to ask again when the server
+// didn't answer.
+var redeemAgain = 5 * time.Second
+
 // Choice is the server to follow, by the id it announces or its address.
 type Choice struct {
 	ID      string `json:"id,omitempty"`

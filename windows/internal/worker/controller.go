@@ -633,12 +633,26 @@ func (c *Controller) do(ctx context.Context, do string, choice Choice) (Status, 
 // leaves the PC waiting with its code: both are no error.
 func (c *Controller) Redeem(ctx context.Context, g Grant) error {
 	choice := Choice{Grant: &g}
-	cl, err := c.current(ctx)
 	var st Status
-	if err == nil {
-		st, err = cl.Do(ctx, DoRedeem, choice)
-	}
+	var err error
 	var h *HTTPError
+	// The server didn't answer the program: the grant lasts two minutes,
+	// so the program is asked again until ctx ends. An administrator's
+	// step is never asked twice, as Windows would ask twice too.
+	for {
+		var cl *Client
+		if cl, err = c.current(ctx); err == nil {
+			st, err = cl.Do(ctx, DoRedeem, choice)
+		}
+		if !errors.As(err, &h) || h.Code != ErrUnreachable {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(redeemAgain):
+		}
+	}
 	if c.Watching() && errors.As(err, &h) && h.Status == http.StatusForbidden && h.Code != ErrGrantRefused {
 		if c.cfg.Admin == nil {
 			return errors.New("only an administrator may change the worker service")
