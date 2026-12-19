@@ -96,6 +96,12 @@ func (s Status) AutoUpdates() bool { return s.AutoUpdate == nil || *s.AutoUpdate
 // Update is the version the server runs when this PC needs it.
 type Update struct {
 	Version string `json:"version"`
+	// State and Error say how a Mac's daemon is installing it (downloading,
+	// waiting, installing, failed, with a short code when failed). On
+	// Windows the update task records its own tries (service.LastUpdate),
+	// which the tray reads instead.
+	State string `json:"state,omitempty"`
+	Error string `json:"error,omitempty"`
 }
 
 // Rev names one status; the control address holds a request until the
