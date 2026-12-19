@@ -498,8 +498,8 @@ final class AppModel {
         guard let status, WorkerController.onProcessor(status) else { return nil }
         let title = "This Mac couldn't use its video encoder before anyone logged in"
         if status.error == .noGPU {
-            // Not on a board: the server takes no plays from it until an
-            // admin allows its processor.
+            // The server takes no plays from it until an admin allows its
+            // processor.
             return StartsNote(title: title,
                 detail: "So it would convert with its processor once an admin allows that on \(server)'s Transcoding page. It tests again when someone logs in.")
         }

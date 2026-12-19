@@ -129,7 +129,7 @@ struct WorkerMenu: View {
         if worker.chosen == nil || worker.status?.state == .turnedAway {
             Button("Set Up This Mac…") { model.changeServer() }
         } else {
-            // The state's dot, as the menu boards draw it.
+            // The state's dot: green working, grey idle, yellow waiting, red a problem.
             Label { Text(summary.title) } icon: { Image(nsImage: summary.mark.dot) }
         }
         Text(summary.detail)
