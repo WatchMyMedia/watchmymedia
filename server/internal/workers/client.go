@@ -95,6 +95,11 @@ type Client struct {
 	caps  atomic.Pointer[playback.Capabilities]
 	gpu   atomic.Pointer[string]
 	token atomic.Pointer[string]
+	// provenFolders are the server's folders the worker proved it has
+	// since it joined with provenFor, the token (readDirect).
+	provenMu      sync.Mutex
+	provenFor     string
+	provenFolders map[string]bool
 	// draining is set by Drain, and stopServing ends Run once the runs are
 	// over.
 	draining    atomic.Bool
