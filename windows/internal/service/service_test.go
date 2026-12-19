@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"watchmymedia/windows/internal/worker"
 )
 
 func write(t *testing.T, path, body string) {
@@ -235,5 +237,25 @@ func TestTheWorkerServiceKeepsItsKeyBelowWhatUsersMayRead(t *testing.T) {
 	t.Setenv("ProgramData", "")
 	if _, err := WorkerDir(); (err == nil) != (runtime.GOOS == "windows") {
 		t.Errorf("the folder followed the variable: %v", err)
+	}
+}
+
+// The worker program's key file and the service's sealed key folder are
+// in the same folder, so their names differ whatever their case: Windows
+// doesn't tell key from Key, and the program read the folder as its key.
+func TestTheProgramsKeyFileIsntTheServicesKeyFolder(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "WatchMyMedia Worker")
+	file := ""
+	for _, kv := range worker.Environment(nil, filepath.Join(dir, "watchmymedia-server.exe"), dir, "windows-service", false) {
+		if v, ok := strings.CutPrefix(kv, "WATCHMYMEDIA_WORKER_KEY_FILE="); ok {
+			file = v
+		}
+	}
+	if file == "" {
+		file = filepath.Join(dir, "key") // the program's own name for it
+	}
+	sealed := filepath.Dir(WorkerKeyFile(dir))
+	if f, k := strings.ToLower(file), strings.ToLower(sealed); f == k || strings.HasPrefix(f, k+string(filepath.Separator)) {
+		t.Fatalf("the program's key file %s is the service's key folder %s", file, sealed)
 	}
 }

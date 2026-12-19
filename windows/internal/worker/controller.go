@@ -336,7 +336,7 @@ func Environment(base []string, exe, dir, install string, key bool) []string {
 		"WATCHMYMEDIA_WORKER_KEY":       "",
 		"WATCHMYMEDIA_WORKER_KEY_FD":    "",
 		"WATCHMYMEDIA_WORKER_KEY_STDIN": stdin,
-		"WATCHMYMEDIA_WORKER_KEY_FILE":  "",
+		"WATCHMYMEDIA_WORKER_KEY_FILE":  filepath.Join(dir, KeyFileName),
 		"WATCHMYMEDIA_WORKER_SERVER":    "",
 		// The app reads the control address; a server on this PC may
 		// have the health check's port.
@@ -399,8 +399,12 @@ func (o *leaveOutput) said(answer string) bool {
 }
 
 // KeyFileName is the key file the program writes in its working folder as
-// it asks to join, when it was given no key.
-const KeyFileName = "key"
+// it asks to join, when it was given no key. The app names it
+// (WATCHMYMEDIA_WORKER_KEY_FILE) rather than take the program's own name,
+// key: in the service's folder that is the folder its sealed key is kept
+// in, Key, which Windows doesn't tell apart, so the program read the
+// folder as its key and stopped, and kept stopping until it had a key.
+const KeyFileName = "joining-key"
 
 // FollowedFile is where the program keeps the server it follows, in its
 // working folder: {id, name, address}.

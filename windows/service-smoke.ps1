@@ -510,6 +510,8 @@ try {
   Note 'Uninstalled: the service is gone, its data is kept'
   Write-Output 'Service smoke passed'
 } finally {
+  # The worker service's log goes with its folder as it is removed.
+  Copy-Item (Join-Path $env:ProgramData 'WatchMyMedia Worker\Logs') (Join-Path $evidence 'worker-logs') -Recurse -Force -ErrorAction SilentlyContinue
   if (Get-Service 'WatchMyMediaWorker' -ErrorAction SilentlyContinue) {
     try { Tray @('-service', 'worker-remove', '-remove-data') | Out-Null } catch { & sc.exe delete WatchMyMediaWorker | Out-Null }
   }

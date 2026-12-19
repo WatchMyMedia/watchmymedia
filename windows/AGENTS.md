@@ -156,7 +156,10 @@ This is a separate, pure-Go module. The server remains in `server/`.
     is hosted by the tray app (`-service worker-run`) and seals its key with
     DPAPI for the machine (`worker.Sealed`) in `%ProgramData%\WatchMyMedia
     Worker\Key`, which SYSTEM, Administrators and its account alone may open.
-    The PC's users may only list the folder, and the program refuses one they
+    Windows doesn't tell names apart by case, so nothing else in the worker's
+    folder may be called `key`: the app names the program's own key file
+    (`worker.KeyFileName`) rather than take the program's default, which was
+    that folder. The PC's users may only list the folder, and the program refuses one they
     may write in. ProgramData lets every user make folders, and the owner of
     one can change its permissions whenever they like, so every folder a
     service keeps there (the server's data folder, the worker's, its `Key`
@@ -201,7 +204,10 @@ CI downloads the web artifact from the same run and builds the full app;
 `make windows-app` always builds and embeds the web app.
 
 Keep the message loop on one OS thread and move blocking process/HTTP operations
-out of callbacks. Never inherit elevation for the normal tray/server. Suspend the
+out of callbacks. Never inherit elevation for the normal tray/server. Where a
+person's whole desktop runs elevated (UAC off, the built-in Administrator, CI's
+runner), a tray an install opens again starts as a standard user
+(`asUser`). Suspend the
 server before assigning its job; fail closed if job setup fails. Closing stdin
 is graceful shutdown; after five seconds terminate the job. Never poll an occupied
 port belonging to another user's server. Keep Windows CI GitHub-hosted.

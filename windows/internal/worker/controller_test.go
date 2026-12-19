@@ -322,7 +322,8 @@ func TestTheControllerRunsTheWorkerAndKeepsItsKey(t *testing.T) {
 	exe, _ := os.Executable()
 	env := helperEnv(t, cfg.Dir)
 	want := map[string]string{"WATCHMYMEDIA_WORKER_INSTALL": "windows-app", "WATCHMYMEDIA_WORKER_DIR": cfg.Dir, "WATCHMYMEDIA_EXIT_ON_STDIN_EOF": "1",
-		"WATCHMYMEDIA_FFMPEG_PATH": filepath.Join(filepath.Dir(exe), "ffmpeg.exe"), "WATCHMYMEDIA_WORKER_HEALTH": "off"}
+		"WATCHMYMEDIA_FFMPEG_PATH": filepath.Join(filepath.Dir(exe), "ffmpeg.exe"), "WATCHMYMEDIA_WORKER_HEALTH": "off",
+		"WATCHMYMEDIA_WORKER_KEY_FILE": filepath.Join(cfg.Dir, KeyFileName)}
 	if fmt.Sprint(env) != fmt.Sprint(want) {
 		t.Errorf("the program's environment before approval:\n got %v\nwant %v", env, want)
 	}
@@ -381,7 +382,7 @@ func TestTheControllerRunsTheWorkerAndKeepsItsKey(t *testing.T) {
 	c.Restart()
 	waitView(t, c, changed, "a new run", func(v View) bool { return v.Have && v.Status.State == StateJoined && !v.Status.Paused })
 	if env := helperEnv(t, cfg.Dir); env[stdinKey] != "machine-key" || env["WATCHMYMEDIA_WORKER_KEY_STDIN"] != "1" ||
-		env["WATCHMYMEDIA_WORKER_KEY"] != "" || env["WATCHMYMEDIA_WORKER_KEY_FILE"] != "" {
+		env["WATCHMYMEDIA_WORKER_KEY"] != "" || env["WATCHMYMEDIA_WORKER_KEY_FILE"] != filepath.Join(cfg.Dir, KeyFileName) {
 		t.Errorf("the second run's environment: %v", env)
 	}
 
