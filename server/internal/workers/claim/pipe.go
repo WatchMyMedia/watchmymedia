@@ -27,12 +27,14 @@ import (
 // Each line is at most maxLine bytes:
 //
 //	worker to service: "want <version>", or "want" for none
-//	service to worker: "state <version> <state> [<code> [<retry at>]]", or
-//	"state" for none; the time is RFC 3339, in UTC
+//	service to worker: "state <version> <state> [<code> [<retry at> [<detail>]]]",
+//	or "state" for none; the time is RFC 3339, in UTC, and "-" for none
+//	before a detail
 const PipeEnv = "WATCHMYMEDIA_WORKER_DAEMON_PIPE"
 
-// maxLine is the longest line either side reads.
-const maxLine = 128
+// maxLine is the longest line either side reads: a state line with a
+// long version and every code at its longest fits.
+const maxLine = 256
 
 // token is the form of a state and an error code on the pipe.
 var token = regexp.MustCompile(`^[a-z][a-z_]{0,31}$`)
@@ -102,18 +104,26 @@ func (s *Service) listen(conn net.Conn) {
 // Tell tells the worker how installing version goes, for its status's
 // update: state is one of those the worker knows (downloading,
 // waiting_for_plays, installing, failed), and with failed, code is a short
-// code for why and retryAt, when not zero, when it is tried again; an
-// empty state clears it. A worker started later is told too.
-func (s *Service) Tell(version, state, code string, retryAt time.Time) error {
+// code for why, detail one that says more of it, and retryAt, when not
+// zero, when it is tried again; an empty state clears it. A worker started
+// later is told too.
+func (s *Service) Tell(version, state, code, detail string, retryAt time.Time) error {
 	version = floor.Bare(version)
 	line := "state"
 	if state != "" {
-		if !floor.Reached(version) || !token.MatchString(state) || code != "" && !token.MatchString(code) || code == "" && !retryAt.IsZero() {
-			return fmt.Errorf("not a state the worker takes: %q %q %q", version, state, code)
+		if !floor.Reached(version) || !token.MatchString(state) || code != "" && !token.MatchString(code) ||
+			code == "" && (!retryAt.IsZero() || detail != "") || detail != "" && !token.MatchString(detail) {
+			return fmt.Errorf("not a state the worker takes: %q %q %q %q", version, state, code, detail)
 		}
 		line = strings.TrimSpace("state " + version + " " + state + " " + code)
-		if !retryAt.IsZero() {
+		switch {
+		case !retryAt.IsZero():
 			line += " " + retryAt.UTC().Format(time.RFC3339)
+		case detail != "":
+			line += " -"
+		}
+		if detail != "" {
+			line += " " + detail
 		}
 	}
 	s.tellMu.Lock()
@@ -224,7 +234,7 @@ func (p *Pipe) send() {
 // Run reads how installing goes, as the service says it, until the pipe
 // closes, and hands each to state: "" for none, and a zero retryAt for
 // none.
-func (p *Pipe) Run(state func(version, state, code string, retryAt time.Time)) {
+func (p *Pipe) Run(state func(version, state, code, detail string, retryAt time.Time)) {
 	var once sync.Once
 	defer once.Do(func() { _ = p.rw.Close() })
 	r := bufio.NewReaderSize(p.rw, maxLine)
@@ -237,16 +247,16 @@ func (p *Pipe) Run(state func(version, state, code string, retryAt time.Time)) {
 			return
 		}
 		f := strings.Fields(line)
-		if len(f) == 0 || f[0] != "state" || len(f) == 2 || len(f) > 5 {
+		if len(f) == 0 || f[0] != "state" || len(f) == 2 || len(f) > 6 {
 			continue
 		}
-		f = append(f, "", "", "", "")[:5]
+		f = append(f, "", "", "", "", "")[:6]
 		var at time.Time
-		if f[4] != "" {
+		if f[4] != "" && (f[4] != "-" || f[5] == "") {
 			if at, err = time.Parse(time.RFC3339, f[4]); err != nil {
 				continue
 			}
 		}
-		state(f[1], f[2], f[3], at)
+		state(f[1], f[2], f[3], f[5], at)
 	}
 }

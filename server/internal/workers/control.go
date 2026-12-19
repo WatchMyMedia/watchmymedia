@@ -224,8 +224,16 @@ type Update struct {
 	// app words. The Mac's updater says not_out (no such version in the
 	// feed), download, signature (the feed's), not_signed (the app inside),
 	// not_writable, plays (they didn't end in time), system (macOS too
-	// old), no_installer (a build that can't install updates) or failed.
+	// old), no_installer (a build that can't install updates), limit (as
+	// many installs as an hour or a day allows were made, and the next
+	// waits for RetryAt) or failed.
 	Error string `json:"error,omitempty"`
+	// Detail says more of Error, a short code in the same form, absent for
+	// nothing more. The Mac's updater says too_old with not_out: the
+	// version is older than every release of its channel the feed keeps,
+	// so it never comes; not_out alone is a version not out for the Mac
+	// yet.
+	Detail string `json:"detail,omitempty"`
 	// RetryAt is when it is tried again, with State failed.
 	RetryAt *time.Time `json:"retryAt,omitempty"`
 }
@@ -237,6 +245,7 @@ type UpdateReport struct {
 	Version string      `json:"version"`
 	State   UpdateState `json:"state,omitempty"`
 	Error   string      `json:"error,omitempty"`
+	Detail  string      `json:"detail,omitempty"`
 	RetryAt *time.Time  `json:"retryAt,omitempty"`
 }
 
@@ -407,7 +416,7 @@ func controlHandler(c *Client, token, user string) http.Handler {
 		if !readControl(w, r, &u) {
 			return
 		}
-		if err := c.SetUpdateState(u.Version, u.State, u.Error, u.RetryAt); err != nil {
+		if err := c.SetUpdateState(u.Version, u.State, u.Error, u.Detail, u.RetryAt); err != nil {
 			refuseControl(w, http.StatusUnprocessableEntity, "invalid", err)
 			return
 		}
