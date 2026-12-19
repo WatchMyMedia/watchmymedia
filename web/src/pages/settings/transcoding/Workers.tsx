@@ -70,15 +70,17 @@ export function WorkersBanner({ hub }: { hub: WorkersHub }) {
     onSettled: () => invalidateWorkers(qc),
   })
   const status = hubStatus(hub)
+  // The workers' names it gives are theirs: set apart.
+  const names = hub.workers.map((w) => w.name)
   if (status.tone === 'err') {
     return (
       <Message tone="err" title={status.title} actions={status.fix && <Button small busy={fix.isPending} onClick={() => fix.mutate()}>{status.fix}</Button>}>
-        {status.body}
+        <Stated text={status.body} stated={names} />
         {fix.isError && <span className="mt-1.5 block text-red-200">{errorText(fix.error)}</span>}
       </Message>
     )
   }
-  return <Message tone={status.tone} title={status.title}>{status.body}</Message>
+  return <Message tone={status.tone} title={status.title}><Stated text={status.body} stated={names} /></Message>
 }
 
 /** This server and each worker: its state, what it converts with and its share in use. */
@@ -218,7 +220,8 @@ export function RevokeKeyDialog({ k, hub, onClose }: { k: WorkerKey; hub: Pick<W
 
 /** A page's own sentence with what a machine stated in it set apart (lib/stated.ts). */
 export function Stated({ text, stated }: { text: string; stated: readonly (string | null | undefined)[] }) {
-  return statedParts(text, stated).map((p, i) => (p.stated ? <bdi key={i}>{p.text}</bdi> : <Fragment key={i}>{p.text}</Fragment>))
+  // Set apart, and broken anywhere: a long name with no spaces wraps rather than widen the page.
+  return statedParts(text, stated).map((p, i) => (p.stated ? <bdi key={i} className="[overflow-wrap:anywhere]">{p.text}</bdi> : <Fragment key={i}>{p.text}</Fragment>))
 }
 
 /** A machine's name where it stands alone: set apart, and two lines at most, with the whole of it on hover. */

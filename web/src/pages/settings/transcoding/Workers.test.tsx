@@ -57,7 +57,7 @@ async function draw(node: ReactNode, { admin = true, away = false, path = '/sett
 }
 
 // What a machine stated is set apart in <bdi> inside a sentence, so it adds no space.
-const text = (html: string) => html.replace(/<\/?bdi>/g, '').replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, '\'').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim()
+const text = (html: string) => html.replace(/<\/?bdi[^>]*>/g, '').replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, '\'').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim()
 
 async function hubPage(h: WorkersHub, away = false) {
   qc.setQueryData(workersHubQuery.queryKey, h)
@@ -81,6 +81,8 @@ describe('the Transcoding page', () => {
     const { html, words } = await hubPage(hub({ workers: [worker('node-a', { used: 1 }), worker('node-b'), noGpu('node-c')] }))
     expect(words).toContain('This server and 2 workers can convert 8 plays at once')
     expect(words).toContain('2 are converting now. node-c can’t use its GPU yet.')
+    // The names the banner gives are the workers' own: set apart.
+    expect(html).toContain('2 are converting now. <bdi class="[overflow-wrap:anywhere]">node-c</bdi> can’t use its GPU yet.')
     expect(words).toContain('Where video is converted')
     expect(words).toContain('This server')
     for (const name of ['node-a', 'node-b', 'node-c']) expect(html).toContain(`href="/settings/transcoding/workers/${name}"`)

@@ -14,7 +14,7 @@ import { CommandLine } from '../../../components/CommandLine'
 import { MachineLoad } from '../../../components/MachineLoad'
 import { RenameForm } from '../../../components/settings/RenameForm'
 import { noteRemoved, noteRenamed, useRenamedFrom } from './handedOn'
-import { MachineName } from './Workers'
+import { MachineName, Stated } from './Workers'
 import { useNow } from '../../../components/useNow'
 import { plural } from '../../../lib/format'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
@@ -45,7 +45,7 @@ export function WorkerPage({ name }: { name: string }) {
     return (
       <HubPage crumbs={crumbs} title={name}>
         {query.isError ? (
-          <Message tone={gone ? 'info' : 'err'} title={gone ? `No worker called ${name}` : 'Couldn’t load this worker'} actions={!gone && <Button small onClick={() => void query.refetch()}>Try again</Button>}>
+          <Message tone={gone ? 'info' : 'err'} title={gone ? <Stated text={`No worker called ${name}`} stated={[name]} /> : 'Couldn’t load this worker'} actions={!gone && <Button small onClick={() => void query.refetch()}>Try again</Button>}>
             {gone ? <>It may have been removed, or been on a shared key and gone for 7 days, which leaves the list. <HrefLink href={hubHref} className="underline">Back to Transcoding</HrefLink></> : errorText(query.error)}
           </Message>
         ) : <LoadingRows rows={4} />}
@@ -62,7 +62,9 @@ function WorkerSections({ w, serverVersion }: { w: WorkerDetail; serverVersion: 
   const pill = workerPill(w, now)
   // Remove asks in a dialog, opened from its row or from a banner that says to remove it.
   const [removing, setRemoving] = useState(false)
-  const removeNow = <Button small variant="danger" onClick={() => setRemoving(true)}>Remove…</Button>
+  // It asks for the password away from home, as the Remove it opens does.
+  const removeNow = <Button small variant="danger" guarded onClick={() => setRemoving(true)}>Remove…</Button>
+  const named = (text: string) => <Stated text={text} stated={[w.name]} />
   const twice = duplicateWords(w)
   const since = notSeenSince(w, now)
   const put = (x: WorkerDetail | Omit<WorkerDetail, 'plays' | 'keyName'>) => {
@@ -81,7 +83,7 @@ function WorkerSections({ w, serverVersion }: { w: WorkerDetail; serverVersion: 
   )
   let banner = null
   if (twice) {
-    banner = <Message tone="warn" title={twice.title} actions={removeNow}>{twice.body}</Message>
+    banner = <Message tone="warn" title={named(twice.title)} actions={removeNow}>{named(twice.body)}</Message>
   } else if (w.state === 'no_gpu') {
     banner = (
       <Message tone="warn" title="Its GPU can’t be used" actions={<>
@@ -93,17 +95,17 @@ function WorkerSections({ w, serverVersion }: { w: WorkerDetail; serverVersion: 
       </Message>
     )
   } else if (w.state === 'needs_update') {
-    banner = <Message tone="warn" title={`${w.name} needs an update`}>{workerLine(w, serverVersion, now)}</Message>
+    banner = <Message tone="warn" title={named(`${w.name} needs an update`)}>{workerLine(w, serverVersion, now)}</Message>
   } else if (w.state === 'not_answering') {
     banner = (
-      <Message tone="info" title={waitingToJoin(w) ? `${w.name} hasn’t joined yet` : since ? `${w.name} hasn’t been seen since ${since}` : `${w.name} isn’t connected`} actions={since ? removeNow : undefined}>
+      <Message tone="info" title={named(waitingToJoin(w) ? `${w.name} hasn’t joined yet` : since ? `${w.name} hasn’t been seen since ${since}` : `${w.name} isn’t connected`)} actions={since ? removeNow : undefined}>
         {workerLine(w, serverVersion, now)}
       </Message>
     )
   } else if ((w.state === 'paused' || w.state === 'draining') && w.joined) {
     banner = w.safeToStop
-      ? <Message tone="ok" title={`It’s safe to stop ${w.name} now`}>It has nothing left to convert, so stopping its machine stops no play.</Message>
-      : <Message tone="info" title={`${w.name} is finishing ${plural(w.used, 'play')}`}>No new plays start on it. This page says when it is safe to stop.</Message>
+      ? <Message tone="ok" title={named(`It’s safe to stop ${w.name} now`)}>It has nothing left to convert, so stopping its machine stops no play.</Message>
+      : <Message tone="info" title={named(`${w.name} is finishing ${plural(w.used, 'play')}`)}>No new plays start on it. This page says when it is safe to stop.</Message>
   }
   return (
     <HubPage crumbs={crumbs} title={<MachineName as="span" name={w.name} />} pill={{ tone: pill.tone, label: <>{pill.busy && <Spinner />}{pill.label}</> }} lede={lede} banner={banner}>
@@ -240,7 +242,7 @@ function NameRow({ w }: { w: WorkerDetail }) {
   })
   if (renaming) {
     return (
-      <RenameForm label={`Rename ${w.name}`} initial={w.name} hint="Up to 64 characters. Its settings and its key stay as they are." busy={rename.isPending}
+      <RenameForm label={<Stated text={`Rename ${w.name}`} stated={[w.name]} />} initial={w.name} hint="Up to 64 characters. Its settings and its key stay as they are." busy={rename.isPending}
         error={rename.isError && renameRefusal(rename.error instanceof ApiError ? rename.error.status : undefined, rename.variables ?? '', errorText(rename.error, ''))}
         onSave={(name) => rename.mutate(name)} onCancel={() => { rename.reset(); setRenaming(false); back() }} />
     )
@@ -296,22 +298,23 @@ function RemoveWorker({ w, asking, onAsking: setAsking }: { w: WorkerDetail; ask
   })
   const key = w.keyName ? `the key ${w.keyName}` : 'its key'
   const own = w.ownKey ? removeMachineWords(w) : null
+  const named = (text: string) => <Stated text={text} stated={[w.name, w.keyName]} />
   return (
     <RemoveSection>
       <ItemRow
-        title={`Remove ${w.name}${own ? '' : ' from this list'}`}
-        detail={own ? own.detail : w.joined
-          ? <>{w.name} is running, so it would join again with its key. Stop it first. To cut off every machine that uses {key}, <HrefLink href={`${hubHref}#worker-keys`} className="text-neutral-200 underline">revoke the key</HrefLink>.</>
-          : `${w.name} isn’t connected. Removing it forgets its settings here. If it starts again with ${key}, it joins again as new.`}
+        title={named(`Remove ${w.name}${own ? '' : ' from this list'}`)}
+        detail={own ? named(own.detail) : w.joined
+          ? <><bdi className="[overflow-wrap:anywhere]">{w.name}</bdi> is running, so it would join again with its key. Stop it first. To cut off every machine that uses {named(key)}, <HrefLink href={`${hubHref}#worker-keys`} className="text-neutral-200 underline">revoke the key</HrefLink>.</>
+          : named(`${w.name} isn’t connected. Removing it forgets its settings here. If it starts again with ${key}, it joins again as new.`)}
         control={<Button small variant="danger" guarded disabled={!own && w.joined} onClick={() => { remove.reset(); setAsking(true) }}>Remove…</Button>}
       />
       {asking && (
         <ConfirmDialog
-          title={`Remove ${w.name}?`}
+          title={named(`Remove ${w.name}?`)}
           lede={own ? own.lede : `It leaves this list now, not after 7 days away.`}
           stops={own?.stops}
           deleted={own ? own.deleted : ['Its settings here: Take new plays, its limit, and whether it converts without a GPU.']}
-          stays={own ? own.stays : [`${w.keyName ? `The key ${w.keyName}` : 'Its key'}: if ${w.name} starts again with it, it joins again as new.`, 'The other workers.']}
+          stays={(own ? own.stays : [`${w.keyName ? `The key ${w.keyName}` : 'Its key'}: if ${w.name} starts again with it, it joins again as new.`, 'The other workers.']).map(named)}
           confirmLabel="Remove"
           guarded
           busy={remove.isPending}
