@@ -114,7 +114,15 @@ describe('the machines', () => {
   })
 
   it('offers limits past what it does now, and says what Automatic is', () => {
-    expect(limitChoices({ automatic: 3, maxPlays: 0 })).toEqual([1, 2, 3, 4, 5, 6])
+    const upTo16 = Array.from({ length: 16 }, (_, i) => String(i + 1))
+    const listed = (automatic: number, maxPlays: number) => limitChoices({ automatic, maxPlays }).map((c) => c.label)
+    // Automatic with what it measured, then 1 to 16, whatever it measured.
+    expect(listed(3, 0)).toEqual(['Automatic (3)', ...upTo16])
+    expect(listed(20, 16)).toEqual(['Automatic (20)', ...upTo16])
+    // Before it has measured, Automatic alone; a number set before it measures again stays, with 1 to 16.
+    expect(listed(0, 0)).toEqual(['Automatic'])
+    expect(listed(0, 5)).toEqual(['Automatic', ...upTo16])
+    expect(limitChoices({ automatic: 7, maxPlays: 3 }).map((c) => c.value)).toEqual([0, ...upTo16.map(Number)])
     expect(limitLine({ automatic: 3, maxPlays: 0 })).toBe('Automatic: 3, from its speed test.')
     expect(limitLine({ automatic: 3, maxPlays: 2 })).toBe('Set to 2. Automatic would be 3, from its speed test.')
   })

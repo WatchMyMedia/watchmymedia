@@ -195,9 +195,8 @@ function SettingsSection({ w, onSaved }: { w: WorkerDetail; onSaved: (x: Omit<Wo
             <label>
               <span className="sr-only">Plays at once</span>
               <select className={`${fieldInput} w-auto pr-8`} value={w.maxPlays} disabled={limit.state.status === 'saving'}
-                onChange={(e) => { const n = Number(e.target.value); void limit.run(save({ maxPlays: n }), n === 0 ? `Automatic: ${w.automatic} at once.` : `${n} at once.`) }}>
-                <option value={0}>Automatic ({w.automatic})</option>
-                {limitChoices(w).map((n) => <option key={n} value={n}>{n}</option>)}
+                onChange={(e) => { const n = Number(e.target.value); void limit.run(save({ maxPlays: n }), n > 0 ? `${n} at once.` : w.automatic > 0 ? `Automatic: ${w.automatic} at once.` : 'Automatic.') }}>
+                {limitChoices(w).map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
               </select>
             </label>
           )}

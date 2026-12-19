@@ -684,10 +684,19 @@ export function workerPagePoll(w: Pick<Worker, 'state' | 'joined' | 'safeToStop'
   return false
 }
 
-/** The choices of plays at once: Automatic, then 1 up to a few past what it does now. */
-export function limitChoices(w: Pick<Worker, 'automatic' | 'maxPlays'>): number[] {
-  const top = Math.min(16, Math.max(4, w.automatic * 2, w.maxPlays))
-  return Array.from({ length: top }, (_, i) => i + 1)
+/** The most plays at once a machine can be set to; the server refuses more. */
+export const MOST_PLAYS = 16
+
+/**
+ * The choices of plays at once, as every app and the server list them:
+ * "Automatic (7)" with the number the machine measured, then 1 to 16.
+ * Before it has measured, Automatic alone, unless a number was set
+ * before (it measures again after an update), which stays chosen.
+ */
+export function limitChoices(w: Pick<Worker, 'automatic' | 'maxPlays'>): { value: number; label: string }[] {
+  const automatic = { value: 0, label: w.automatic > 0 ? `Automatic (${w.automatic})` : 'Automatic' }
+  if (w.automatic <= 0 && w.maxPlays <= 0) return [automatic]
+  return [automatic, ...Array.from({ length: MOST_PLAYS }, (_, i) => ({ value: i + 1, label: String(i + 1) }))]
 }
 
 /** The Plays at once row's line. */

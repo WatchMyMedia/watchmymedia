@@ -77,6 +77,16 @@ describe('what it can do', () => {
     expect(tested?.nextElementSibling?.textContent).toBe('today 20:17')
     expect(d.words()).not.toContain('8:17 PM')
   })
+
+  it('offers Automatic with what it measured, then 1 to 16, as every app does', async () => {
+    server.on('GET', '/api/settings/workers/{name}', () => ({ status: 200, body: detail('Robin’s Mac mini', macWorker({ maxPlays: 3 })) }))
+    server.on('GET', '/api/server', () => ({ status: 200, body: { name: 'Lantern House', version: VERSION } }))
+    await draw(<WorkerPage name="Robin’s Mac mini" />, { path: settingsHref('transcoding', 'workers', 'Robin’s Mac mini') })
+    await settle()
+    const select = document.querySelector<HTMLSelectElement>('select')!
+    expect([...select.options].map((o) => o.textContent)).toEqual(['Automatic (7)', ...Array.from({ length: 16 }, (_, i) => String(i + 1))])
+    expect(select.value).toBe('3')
+  })
 })
 
 describe('renaming a worker', () => {
