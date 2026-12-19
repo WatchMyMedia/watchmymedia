@@ -125,6 +125,11 @@ final class WorkerTests: XCTestCase {
         let limit = try update(#""error":"limit""#)
         XCTAssertEqual(limit?.error, .limit)
         XCTAssertNotNil(limit?.retryAt)
+        // A release whose service plist the updater refused: not signed as
+        // WatchMyMedia's, whatever the detail.
+        let unguarded = try update(#""error":"not_signed","detail":"launch_constraint""#)
+        XCTAssertEqual(unguarded?.error, .notSigned)
+        XCTAssertEqual(UpdateHold(unguarded?.error, detail: unguarded?.detail), .untrusted)
     }
 
     /// A release build says its version as its tag does, v3.3.1: the app

@@ -81,6 +81,8 @@ final class SetupTests: XCTestCase {
         }
         XCTAssertEqual(UpdateHold(.signature), .untrusted)
         XCTAssertEqual(UpdateHold(.notSigned), .untrusted)
+        XCTAssertEqual(UpdateHold(.notSigned, detail: .unknown), .untrusted,
+                       "launch_constraint: a release whose service the updater found not held to WatchMyMedia's helper")
         XCTAssertEqual(UpdateHold(nil), .failed)
         // Too old for the feed, though not below the floor: not_out with
         // its detail.
