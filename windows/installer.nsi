@@ -44,19 +44,16 @@ InstallDir "$PROGRAMFILES64\WatchMyMedia"
 InstallDirRegKey HKLM "Software\WatchMyMedia" "InstallLocation"
 ShowInstDetails show
 ShowUninstDetails show
-Var StartAtLogin
-Var StartCheck
-; StartMode: 0 only when the app is opened, 1 at sign-in (the default), 2 as
-; the Windows service before anyone signs in (/SERVICE, or kept on update).
+; StartMode: 1 at sign-in, 2 as the server's Windows service before anyone
+; signs in (/SERVICE, or kept on update). The installer asks nothing: the
+; app's first launch asks what the PC does, and its Settings how it starts.
 Var StartMode
+; Updating: the app was installed before, and its choices stay.
+Var Updating
 Var ServiceInstalled
 ; The worker's service: a PC that converts for a server elsewhere, before
 ; anyone signs in. It runs this app and the worker from these files.
 Var WorkerInstalled
-Var RadioLogin
-Var RadioService
-Var RadioOpen
-Var ServiceNote
 Var WelcomeText
 Var FinishText
 Var UninstallText
@@ -69,7 +66,6 @@ Var DeleteCheck
 !define MUI_FINISHPAGE_TEXT "$FinishText"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
-Page custom StartupPage StartupLeave
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_TEXT "Open WatchMyMedia"
@@ -103,12 +99,11 @@ Function .onInit
  ${EndIf}
  SetRegView 64
  SetShellVarContext all
- StrCpy $StartAtLogin 1
  StrCpy $StartMode 1
- StrCpy $WelcomeText "WatchMyMedia runs your media server from the notification area.$\r$\n$\r$\nAn update stops playback while files are replaced. Your library and settings stay in your Windows user account."
+ StrCpy $WelcomeText "WatchMyMedia runs your media server, or converts video for one, from the notification area.$\r$\n$\r$\nAn update stops playback while files are replaced. Your library and settings stay in your Windows user account."
  StrCpy $FinishText "WatchMyMedia has been installed on this PC."
  ; An installed service keeps its choice: an update stops it, replaces the
- ; files and starts it again, with no Startup page.
+ ; files and starts it again.
  StrCpy $WorkerInstalled 0
  ReadRegStr $0 HKLM "SYSTEM\CurrentControlSet\Services\WatchMyMediaWorker" "ImagePath"
  ${If} $0 != ""
@@ -130,61 +125,6 @@ Function .onInit
   ${EndIf}
  ${EndIf}
 FunctionEnd
-Function StartupPage
- ${If} $ServiceInstalled == 1
-  Abort
- ${EndIf}
- nsDialogs::Create 1018
- Pop $0
- ${NSD_CreateLabel} 0 0 100% 12u "When should the server start?"
- Pop $0
- ${NSD_CreateFirstRadioButton} 0 16u 100% 10u "When I sign in"
- Pop $RadioLogin
- ${NSD_CreateLabel} 12u 27u 95% 10u "The server runs while you're signed in to this PC. This is how it works today."
- Pop $0
- ${NSD_CreateRadioButton} 0 41u 100% 10u "Before anyone signs in"
- Pop $RadioService
- ${NSD_CreateLabel} 12u 52u 95% 18u "Windows runs the server as a service, so it's up after a restart or an update even when nobody signs in."
- Pop $0
- ${NSD_CreateRadioButton} 0 73u 100% 10u "Only when I open WatchMyMedia"
- Pop $RadioOpen
- ${NSD_CreateLabel} 12u 84u 95% 10u "Nothing starts by itself."
- Pop $0
- ${NSD_CreateLabel} 12u 98u 95% 42u "Windows makes an account for it, WatchMyMedia, that nobody signs in to. It can read only the folders it's given. Your library and settings move from your Windows account to C:\ProgramData\WatchMyMedia. Folders on another computer or a NAS need their \\computer\share path and a sign-in for that share: drive letters like Z: aren't seen by a service."
- Pop $ServiceNote
- ${NSD_OnClick} $RadioLogin StartupChoice
- ${NSD_OnClick} $RadioService StartupChoice
- ${NSD_OnClick} $RadioOpen StartupChoice
- ${If} $StartMode == 2
-  ${NSD_Check} $RadioService
- ${ElseIf} $StartMode == 0
-  ${NSD_Check} $RadioOpen
- ${Else}
-  ${NSD_Check} $RadioLogin
- ${EndIf}
- Call StartupChoice
- nsDialogs::Show
-FunctionEnd
-Function StartupChoice
- Pop $0 ; the radio clicked, when called from a click
- ${NSD_GetState} $RadioService $1
- ${If} $1 == ${BST_CHECKED}
-  ShowWindow $ServiceNote ${SW_SHOW}
- ${Else}
-  ShowWindow $ServiceNote ${SW_HIDE}
- ${EndIf}
-FunctionEnd
-Function StartupLeave
- ${NSD_GetState} $RadioService $0
- ${NSD_GetState} $RadioOpen $1
- ${If} $0 == ${BST_CHECKED}
-  StrCpy $StartMode 2
- ${ElseIf} $1 == ${BST_CHECKED}
-  StrCpy $StartMode 0
- ${Else}
-  StrCpy $StartMode 1
- ${EndIf}
-FunctionEnd
 Function StartApp
  ExecWait '"$INSTDIR\WatchMyMedia.exe" -desktop-action start' $1
  ${If} $1 != 0
@@ -194,7 +134,9 @@ FunctionEnd
 Section "WatchMyMedia" Main
  SetRegView 64
  SetShellVarContext all
+ StrCpy $Updating 0
  IfFileExists "$INSTDIR\WatchMyMedia.exe" 0 stopped
+  StrCpy $Updating 1
   ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -desktop-action stop' $0
   ${If} $0 != 0
    MessageBox MB_ICONSTOP "Could not stop WatchMyMedia. Quit the app in each signed-in user's notification area, then run the installer again." /SD IDOK
@@ -296,20 +238,15 @@ Section "WatchMyMedia" Main
    MessageBox MB_ICONEXCLAMATION "The files were updated, but the WatchMyMedia worker service didn't start again. Choose Try now in the app's menu, or see the logs in C:\ProgramData\WatchMyMedia Worker\Logs." /SD IDOK
   ${EndIf}
  ${EndIf}
- ; Save the choice in the desktop user's registry even if Finish does not
- ; launch the app. With the service, the icon still starts at sign-in for
- ; the person who chose it.
- ${If} $StartMode == 0
-  StrCpy $StartAtLogin 0
- ${Else}
-  StrCpy $StartAtLogin 1
+ ; A new install starts at sign-in for the desktop user, even if Finish
+ ; does not launch the app; an update keeps the choice made in Settings.
+ ; With the service, the icon still starts at sign-in for the person who
+ ; chose it.
+ ${If} $Updating == 1
+  Goto startupDone
  ${EndIf}
  IfSilent startupDone
- StrCpy $0 ""
- ${If} $StartAtLogin == 1
-  StrCpy $0 "-enable-login"
- ${EndIf}
- ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -desktop-action startup $0' $1
+ ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -desktop-action startup -enable-login' $1
  ${If} $1 != 0
   MessageBox MB_ICONEXCLAMATION "Windows could not save the startup choice. You can change Start at sign-in from the app's menu." /SD IDOK
  ${EndIf}
