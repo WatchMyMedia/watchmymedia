@@ -44,7 +44,7 @@ struct WorkerSummary: Equatable {
     }
 
     static func of(_ status: WorkerStatus?, server: String, running: Bool, update: UpdateProgress?,
-                   lastReached: Date?, setUp: Bool) -> WorkerSummary {
+                   lastReached: Date?, setUp: Bool, app: String = Versions.app) -> WorkerSummary {
         // Updating only while Sparkle installs it.
         if case .installing(let installing) = update {
             return WorkerSummary(mark: .busy, title: "Updating to \(installing)", detail: "Back in about a minute", action: .pauseUnavailable)
@@ -56,18 +56,14 @@ struct WorkerSummary: Equatable {
             return WorkerSummary(mark: .idle, title: "Starting", detail: "For \(server)", action: nil)
         }
         let limit = status.limit > 0 ? " · up to \(status.limit) at once" : ""
-        switch status.error {
-        case .noGPU:
+        // A fault is worded as setup's page for it says it, in one place.
+        if case .fault(let fault) = SetupContext(step: .joining, appVersion: app, update: update).page(for: status),
+           let line = fault.inMenu {
+            return WorkerSummary(mark: line.mark, title: FaultCard.words(fault, server: server, code: nil).title,
+                                 detail: line.detail, action: nil)
+        }
+        if status.error == .noGPU {
             return WorkerSummary(mark: .busy, title: "Waiting for an admin to allow its processor", detail: "On \(server)'s page", action: nil)
-        // The fix is a button in Settings.
-        case .serverChanged:
-            return WorkerSummary(mark: .problem, title: "\(server) doesn't know this Mac any more", detail: "Ask again in Settings", action: nil)
-        case .duplicate:
-            return WorkerSummary(mark: .problem, title: "This Mac's approval is in use on another machine", detail: "Join as a new machine in Settings", action: nil)
-        case .proxied:
-            return WorkerSummary(mark: .problem, title: "\(server) is reached through a proxy", detail: "Choose its own address in Settings", action: nil)
-        default:
-            break
         }
         switch status.state {
         case .joined:
@@ -80,41 +76,20 @@ struct WorkerSummary: Equatable {
         case .testing:
             return WorkerSummary(mark: .busy, title: "Testing its video engine", detail: "About a minute", action: nil)
         case .needsUpdate:
-            // The program names a release only when the server runs a newer one.
-            if let newer = status.update?.version {
-                let title = "\(server) is on \(newer)"
-                switch update ?? .held(newer, .unavailable) {
-                case .installing, .looking:
-                    return WorkerSummary(mark: .busy, title: "Getting \(newer)", detail: "\(server) moved to a new release", action: nil)
-                case .held(_, .notOut):
-                    return WorkerSummary(mark: .busy, title: title, detail: "\(newer) isn't out for Mac yet · looking again", action: nil)
-                case .held(_, .failed):
-                    return WorkerSummary(mark: .problem, title: title, detail: "Couldn't get \(newer) · trying again", action: nil)
-                case .held(_, .turnedOff):
-                    return WorkerSummary(mark: .problem, title: title, detail: "Update automatically is off", action: nil)
-                case .held(_, .unavailable):
-                    return WorkerSummary(mark: .problem, title: title, detail: "This Mac can't get \(newer) by itself", action: nil)
-                }
-            }
-            let version = status.server?.version ?? "an older release"
-            return WorkerSummary(mark: .problem, title: "\(server) needs an update",
-                detail: "It's on \(version), this Mac on \(Versions.app)", action: nil)
+            // Looking for the release; one held back is a fault above.
+            let newer = status.update?.version ?? status.server?.version ?? "a new release"
+            return WorkerSummary(mark: .busy, title: "Getting \(newer)", detail: "\(server) moved to a new release", action: nil)
         case .unreachable:
             let when = lastReached.map { " · last reached \($0.formatted(date: .omitted, time: .shortened))" } ?? ""
             return WorkerSummary(mark: .problem, title: "Can't reach \(server)", detail: "Trying again\(when)", action: .tryNow)
-        case .removed where status.error == nil:
-            return WorkerSummary(mark: .problem, title: "\(server) removed this Mac", detail: "Ask again in Settings", action: nil)
-        case .removed:
-            return WorkerSummary(mark: .problem, title: "\(server) no longer lets this Mac in", detail: "Ask again in Settings", action: nil)
         case .waiting:
             let code = status.code.map { "Code \($0)" } ?? "Waiting"
             return WorkerSummary(mark: .busy, title: "Waiting for an admin to approve it", detail: code, action: nil)
         case .turnedAway:
             // Set Up This Mac… opens setup, where Ask Again is.
             return WorkerSummary(mark: .problem, title: "\(server) turned this Mac away", detail: "Set it up again to ask again", action: nil)
-        case .finding where !status.twins.isEmpty:
-            return WorkerSummary(mark: .problem, title: "Two machines answer as \(server)", detail: "Choose yours in Settings", action: nil)
-        case .finding, .asking, .stopping, .unknown:
+        // A removal is always a fault above.
+        case .removed, .finding, .asking, .stopping, .unknown:
             return WorkerSummary(mark: .busy, title: "Asking \(server)", detail: "Just a moment", action: nil)
         }
     }
@@ -124,8 +99,8 @@ extension WorkerSummary {
     /// The same, as the top of Settings says it: what it converts for
     /// whom, then how many it's ready for.
     static func inSettings(_ status: WorkerStatus?, server: String, running: Bool, update: UpdateProgress?,
-                           lastReached: Date?, setUp: Bool) -> WorkerSummary {
-        var summary = of(status, server: server, running: running, update: update, lastReached: lastReached, setUp: setUp)
+                           lastReached: Date?, setUp: Bool, app: String = Versions.app) -> WorkerSummary {
+        var summary = of(status, server: server, running: running, update: update, lastReached: lastReached, setUp: setUp, app: app)
         guard let status, summary.action == .pause || summary.action == .resume else { return summary }
         if status.state == .paused {
             summary.detail = "\(server) sends it no new plays until Take new plays is on again"

@@ -22,6 +22,14 @@ final class WordingTests: XCTestCase {
         XCTAssertTrue(try source("SettingsWindow.swift").contains(#"Toggle("Open at login""#))
     }
 
+    /// The app reads its own version in one place, Versions.app.
+    func testTheAppsVersionIsReadInOnePlace() throws {
+        for name in try FileManager.default.contentsOfDirectory(atPath: sources.path) where name.hasSuffix(".swift") {
+            let reads = try source(name).components(separatedBy: "CFBundleShortVersionString").count - 1
+            XCTAssertEqual(reads, name == "ServerBrowser.swift" ? 1 : 0, name)
+        }
+    }
+
     /// The modifiers chained under the line at `index`.
     private func chain(_ lines: [Substring], from index: Int) -> [Substring] {
         var chained: [Substring] = [lines[index]]

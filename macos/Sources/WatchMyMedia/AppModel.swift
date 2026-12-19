@@ -305,6 +305,12 @@ final class AppModel {
         showSetup()
     }
 
+    /// Enter an Address…, from a proxied server's box in Settings.
+    func enterAddress() {
+        setup.enterAddress()
+        showSetup()
+    }
+
     private func become(_ new: AppRole) {
         role = new
         roles.save(new)

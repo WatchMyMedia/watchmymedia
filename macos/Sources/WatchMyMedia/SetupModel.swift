@@ -85,18 +85,39 @@ struct LeftOffline: Equatable {
 }
 
 extension SetupFault {
-    /// What the menu's first line and the top of Settings say after it
-    /// joined, with the fix as a button in Settings.
-    static func afterJoining(_ status: WorkerStatus?) -> SetupFault? {
-        guard let status else { return nil }
-        if let twins = twoServers(status) { return twins }
-        switch status.error {
-        case .serverChanged: return .serverChanged(host: status.serverURL?.host)
-        case .duplicate: return .duplicate(from: status.duplicateFrom)
-        default: break
+    /// A fault that outlasts setup: one an admin or another machine causes
+    /// after this Mac joined. The top of Settings shows it with its fix as
+    /// a button, and the menu points there.
+    var outlastsSetup: Bool {
+        switch self {
+        case .serverChanged, .duplicate, .proxied, .removed, .refused, .twoServers: return true
+        default: return false
         }
-        guard status.state == .removed else { return nil }
-        return status.error == nil ? .removed : .refused
+    }
+
+    /// The fault the top of Settings shows for `status`: setup's own page
+    /// for it, when that is one that outlasts setup.
+    static func afterJoining(_ status: WorkerStatus?) -> SetupFault? {
+        guard let status, case .fault(let fault) = SetupContext(step: .joining).page(for: status),
+              fault.outlastsSetup else { return nil }
+        return fault
+    }
+
+    /// The menu's line under the fault's own title, and its dot, for the
+    /// faults the menu names; nil for those it words by the state.
+    var inMenu: (mark: WorkerSummary.Mark, detail: String)? {
+        switch self {
+        case .serverChanged, .removed, .refused: return (.problem, "Ask again in Settings")
+        case .duplicate: return (.problem, "Join as a new machine in Settings")
+        case .proxied: return (.problem, "Choose its own address in Settings")
+        case .twoServers: return (.problem, "Choose yours in Settings")
+        case .serverBehind(let server, let mac): return (.problem, "It's on \(server), this Mac on \(mac)")
+        case .cantUpdate(let version, .notOut): return (.busy, "\(version) isn't out for Mac yet · looking again")
+        case .cantUpdate(let version, .failed): return (.problem, "Couldn't get \(version) · trying again")
+        case .cantUpdate(_, .turnedOff): return (.problem, "Update automatically is off")
+        case .cantUpdate(let version, .unavailable): return (.problem, "This Mac can't get \(version) by itself")
+        default: return nil
+        }
     }
 
     static func twoServers(_ status: WorkerStatus) -> SetupFault? {

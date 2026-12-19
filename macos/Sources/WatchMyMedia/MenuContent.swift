@@ -8,7 +8,7 @@ struct MenuContent: View {
     private var updater: Updater { Updater.shared }
 
     var body: some View {
-        Text("WatchMyMedia \(appVersion)")
+        Text("WatchMyMedia \(Versions.app)")
         Text(statusLine)
         if server.setupRequired {
             Button("Finish setup…") { server.openInBrowser(path: "setup") }
@@ -65,12 +65,6 @@ struct MenuContent: View {
         }
     }
 
-    /// The release this app is, which build-app.sh writes into Info.plist
-    /// from the tag; "dev" when run outside a bundle.
-    private var appVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
-    }
-
     private var statusLine: String {
         switch server.state {
         case .stopped: return "Server stopped"
@@ -81,7 +75,7 @@ struct MenuContent: View {
             if recordingCount > 0 { return "Recording · \(recordingCount) \(recordingCount == 1 ? "programme" : "programmes") · port \(server.port)" }
             // The server is built with the app, so its version (with the
             // tag's "v") shows only when the two differ.
-            if version.trimmingPrefix("v") == appVersion {
+            if Versions.same(version, Versions.app) {
                 return "Server running · port \(server.port)"
             }
             return "Server running · \(version) · port \(server.port)"

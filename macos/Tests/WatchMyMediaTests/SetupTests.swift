@@ -205,6 +205,43 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(joined.twins, [], "joined: it proved which one has its key")
     }
 
+    /// Each status is worded in one place, setup's page for it: wherever
+    /// the menu or the top of Settings names a fault, it is that page's,
+    /// by its title, for every state, fault and update there is.
+    func testTheMenuAndSettingsWordAStatusAsSetupDoes() {
+        let progress: [UpdateProgress?] = [nil, .looking("3.3.1"), .held("3.3.1", .notOut), .held("3.3.1", .failed),
+                                           .held("3.3.1", .turnedOff), .held("3.3.1", .unavailable)]
+        var named = Set<String>()
+        for state in WorkerStatus.State.allCases {
+            for error in [nil] + WorkerStatus.Fault.allCases {
+                for update in progress {
+                    for twins in [false, true] {
+                        var status = self.status(state, error: error, update: "3.3.1")
+                        if twins {
+                            var copy = status.server!
+                            copy.address = "http://192.0.2.11:27587"
+                            status.servers = [status.server!, copy]
+                        }
+                        let page = SetupContext(step: .joining, appVersion: "3.3.0", update: update).page(for: status)
+                        let summary = WorkerSummary.of(status, server: "Robin's server", running: true, update: update,
+                                                       lastReached: nil, setUp: true, app: "3.3.0")
+                        let fault: SetupFault? = if case .fault(let fault) = page { fault } else { nil }
+                        let what = "\(state) \(String(describing: error)) \(String(describing: update)) twins \(twins)"
+                        if let fault, let line = fault.inMenu {
+                            XCTAssertEqual(summary.title, FaultCard.words(fault, server: "Robin's server", code: nil).title, what)
+                            XCTAssertEqual(summary.detail, line.detail, what)
+                            named.insert(summary.title)
+                        }
+                        XCTAssertEqual(SetupFault.afterJoining(status), fault.flatMap { $0.outlastsSetup ? $0 : nil }, what)
+                    }
+                }
+            }
+        }
+        XCTAssertTrue(named.contains("Robin's server is reached through a proxy"))
+        XCTAssertTrue(named.contains("Two machines answer as Robin's server"))
+        XCTAssertTrue(named.contains("Robin's server no longer lets this Mac in"))
+    }
+
     /// Each page's heading, said in one place; the pages the program's
     /// status brings by itself are announced with it, the approval with
     /// its code letter by letter.
@@ -495,7 +532,9 @@ final class WorkerSummaryTests: XCTestCase {
             code: "4F7K", expiresAt: nil, plays: plays, maxPlays: 0, measuredPlays: 7, paused: state == .paused,
             name: "Robin's Mac mini", encoder: "h264_videotoolbox", gpu: nil, error: error,
             update: update.map { WorkerStatus.Update(version: $0) })
-        return (inSettings ? WorkerSummary.inSettings : WorkerSummary.of)(status, "Robin's server", true, progress, nil, true)
+        return inSettings
+            ? WorkerSummary.inSettings(status, server: "Robin's server", running: true, update: progress, lastReached: nil, setUp: true, app: "3.3.0")
+            : WorkerSummary.of(status, server: "Robin's server", running: true, update: progress, lastReached: nil, setUp: true, app: "3.3.0")
     }
 
     func testMenuErrors() {

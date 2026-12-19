@@ -66,6 +66,7 @@ private struct WorkerSettings: View {
                             switch fix {
                             case .askAgain: Task { await worker.askAgain() }
                             case .chooseAnother: model.changeServer()
+                            case .enterAddress: model.enterAddress()
                             case .newMachine: Task { await worker.joinAsNewMachine() }
                             default: break
                             }

@@ -89,7 +89,9 @@ enum Versions {
         return (numbers, rest.split(separator: ".").map(String.init))
     }
 
-    /// The release this app is, which build-app.sh writes into Info.plist.
+    /// The release this app is, which build-app.sh writes into Info.plist
+    /// from the tag; "dev" when run outside a bundle. The one place the app
+    /// reads its version.
     static var app: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
     }
