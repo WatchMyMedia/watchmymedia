@@ -445,10 +445,13 @@ func registerWorkers(h huma.API, deps Deps) {
 
 	huma.Register(h, func() huma.Operation {
 		o := op("removeWorker", http.MethodDelete, "/settings/workers/{name}", "Remove a worker that is gone",
-			"Forgets it and what was set for it. A worker with a key of its own (ownKey) has the key revoked, and is cut off at once if it is connected: it asks again to come back. Another worker that is connected is refused with problem type worker-joined: it would join again with its key.")
+			"Forgets it and what was set for it. A worker with a key of its own (ownKey) has the key revoked, and is cut off at once if it is connected: it asks again to come back. Another worker that is connected is refused with problem type worker-joined: it would join again with its key. Away from home it asks for the password first (problem type confirm-password), as revoking a key does.")
 		o.DefaultStatus = http.StatusNoContent
 		return o
 	}(), func(ctx context.Context, in *WorkerNameInput) (*struct{}, error) {
+		if err := requireConfirmed(ctx, deps, "removeWorker", in.Name); err != nil {
+			return nil, err
+		}
 		pool, err := workersOf(deps)
 		if err != nil {
 			return nil, err

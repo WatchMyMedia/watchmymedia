@@ -774,9 +774,10 @@ automatic limit) comes from memory, and a server that never had a key
 `/api/settings/worker-files`: `getWorkers` gives the whole Transcoding page
 in one reply, from memory alone on a server that never had a key (it then
 leaves out even this server's name, a settings read); making a key
-(`makeWorkerKey`, which also writes the file that starts a worker with it)
-and revoking one ask for the password again away from home
-(`requireConfirmed`), and the address given for the server is checked
+(`makeWorkerKey`, which also writes the file that starts a worker with it),
+revoking one and removing a worker, which revokes its own key, ask for the
+password again away from home (`requireConfirmed`), as the server's other
+removes do, and the address given for the server is checked
 before any key is made. The key is in that one reply and the file, never in
 a URL, a log or the database. For admins, `getActivity` names the worker
 converting each play and how it reads the file, from the session

@@ -682,7 +682,13 @@ func TestWorkerRequests(t *testing.T) {
 		t.Errorf("a name a worker can't have: %d %s", r.StatusCode, r.Body)
 	}
 
-	// Removed: its key no longer joins.
+	// Removed: its key no longer joins. It revokes a key, so away from
+	// home it asks for the password.
+	if r := doJSON(t, srv.client, "DELETE", workerURL(srv.testEnv, "Basement"), "", nil, remoteHTTPS...); r.StatusCode != http.StatusForbidden {
+		t.Errorf("removing away: %d %s", r.StatusCode, r.Body)
+	} else if typ, _ := problemOf(r); typ != confirmPasswordType {
+		t.Errorf("removing away: %s", r.Body)
+	}
 	if r := doJSON(t, srv.client, "DELETE", workerURL(srv.testEnv, "Basement"), "", nil); r.StatusCode != http.StatusNoContent {
 		t.Fatalf("removing: %d %s", r.StatusCode, r.Body)
 	}

@@ -4912,7 +4912,7 @@ export interface paths {
         post?: never;
         /**
          * Remove a worker that is gone (admin)
-         * @description Forgets it and what was set for it. A worker with a key of its own (ownKey) has the key revoked, and is cut off at once if it is connected: it asks again to come back. Another worker that is connected is refused with problem type worker-joined: it would join again with its key.
+         * @description Forgets it and what was set for it. A worker with a key of its own (ownKey) has the key revoked, and is cut off at once if it is connected: it asks again to come back. Another worker that is connected is refused with problem type worker-joined: it would join again with its key. Away from home it asks for the password first (problem type confirm-password), as revoking a key does.
          */
         delete: operations["removeWorker"];
         options?: never;
