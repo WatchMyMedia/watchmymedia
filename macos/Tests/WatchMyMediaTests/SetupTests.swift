@@ -329,6 +329,7 @@ final class VersionTests: XCTestCase {
         XCTAssertEqual(WorkerController.workerName("a/b\\c"), "a-b-c")
         XCTAssertEqual(WorkerController.workerName(String(repeating: "x", count: 80)).count, 64)
         XCTAssertEqual(WorkerController.workerName("add"), "Mac")
+        XCTAssertEqual(WorkerController.workerName("Requests"), "Mac")
         XCTAssertEqual(WorkerController.workerName("  "), "Mac")
     }
 

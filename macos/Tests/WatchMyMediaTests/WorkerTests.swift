@@ -56,6 +56,9 @@ final class WorkerTests: XCTestCase {
         XCTAssertNotEqual(status.error, .unknown)
         XCTAssertNotNil(status.update)
         XCTAssertFalse(status.name.isEmpty)
+        XCTAssertNotNil(status.retryAt)
+        XCTAssertNotNil(status.duplicateFrom)
+        XCTAssertNotNil(status.keepAwake)
     }
 
     func testMinimalGoldenStatusDecodes() throws {
@@ -67,6 +70,9 @@ final class WorkerTests: XCTestCase {
         XCTAssertNil(status.gpu)
         XCTAssertNil(status.error)
         XCTAssertNil(status.update)
+        XCTAssertNil(status.retryAt)
+        XCTAssertNil(status.duplicateFrom)
+        XCTAssertNil(status.keepAwake)
     }
 
     /// What the program doesn't know yet it leaves out.
@@ -375,6 +381,25 @@ final class WorkerTests: XCTestCase {
         XCTAssertEqual(worker.status?.limit, 3)
         worker.rename("Studio/Mini")
         await eventually(5, "the name") { worker.status?.name == "Studio-Mini" }
+        await withCheckedContinuation { done in worker.stop { done.resume() } }
+    }
+
+    /// A name another machine on the server has is refused, and says so:
+    /// trying again wouldn't help.
+    func testANameAnotherMachineHas() async throws {
+        var joined = FakeStatus()
+        joined.state = "joined"
+        joined.server = FakeStatus.Server()
+        let server = try await fake(joined)
+        server.takenNames = ["Studio"]
+        try harness.writeProgram(control: server)
+        let worker = harness.controller()
+        worker.start()
+        await eventually(10, "joined") { worker.status?.state == .joined }
+        worker.rename("Studio")
+        await eventually(5, "the refusal") { worker.actionFailed != nil }
+        XCTAssertEqual(worker.actionFailed, "Another machine on Robin's server has that name. Choose another.")
+        XCTAssertEqual(worker.status?.name, "Robin's Mac mini")
         await withCheckedContinuation { done in worker.stop { done.resume() } }
     }
 }

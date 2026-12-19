@@ -111,6 +111,14 @@ final class FakeControlServer: @unchecked Sendable {
     }
     private var leaveErrorOnQueue: String?
 
+    /// Names another machine on the server has: a rename to one is
+    /// refused, as the program refuses it (409 name_taken).
+    var takenNames: Set<String> {
+        get { queue.sync { takenNamesOnQueue } }
+        set { queue.sync { takenNamesOnQueue = newValue } }
+    }
+    private var takenNamesOnQueue: Set<String> = []
+
     /// The requests so far, as "METHOD /path body".
     var requests: [String] {
         queue.sync { log.map { "\($0.method) \($0.path)\($0.body.isEmpty ? "" : " " + $0.body)" } }
@@ -204,6 +212,11 @@ final class FakeControlServer: @unchecked Sendable {
                 reply(connection, 200, statusBody())
             }
         case ("POST", "/api/control/settings"):
+            if let change = try? JSONSerialization.jsonObject(with: request.body) as? [String: Any],
+               let name = change["name"] as? String, takenNamesOnQueue.contains(name) {
+                reply(connection, 409, Data(#"{"error":"name_taken"}"#.utf8))
+                return
+            }
             changed(connection) { status in
                 guard let change = try? JSONSerialization.jsonObject(with: request.body) as? [String: Any] else { return }
                 if let paused = change["paused"] as? Bool { status.paused = paused; status.state = paused ? "paused" : "joined" }

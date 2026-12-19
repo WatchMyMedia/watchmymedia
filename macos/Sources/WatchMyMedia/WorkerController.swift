@@ -544,6 +544,8 @@ final class WorkerController {
             do {
                 let new = try await control.change(settings)
                 if new.rev >= (status?.rev ?? 0) { apply(new) }
+            } catch WorkerControl.Failure.status(409) where settings.name != nil {
+                actionFailed = "Another machine on \(serverName) has that name. Choose another."
             } catch {
                 actionFailed = "Couldn't save that. Try again in a moment."
             }
@@ -612,7 +614,8 @@ final class WorkerController {
         (SCDynamicStoreCopyComputerName(nil, nil) as String?) ?? ProcessInfo.processInfo.hostName
     }
 
-    /// A name the server takes: printable, no slashes, 64 characters at most.
+    /// A name the server takes: printable, no slashes, 64 characters at
+    /// most, and none of the words its pages use in their addresses.
     nonisolated static func workerName(_ name: String) -> String {
         let cleaned = name
             .replacingOccurrences(of: "/", with: "-")
@@ -620,6 +623,6 @@ final class WorkerController {
             .filter { !$0.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) } }
             .trimmingCharacters(in: .whitespaces)
         let short = String(cleaned.prefix(64))
-        return short.isEmpty || short.lowercased() == "add" ? "Mac" : short
+        return short.isEmpty || ["add", "requests"].contains(short.lowercased()) ? "Mac" : short
     }
 }
