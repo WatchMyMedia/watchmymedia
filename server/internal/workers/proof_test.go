@@ -366,7 +366,7 @@ func TestJoinDuplicatesAndNames(t *testing.T) {
 func TestWorkerRoutesRefuse(t *testing.T) {
 	t.Parallel()
 	p := newServer(t, "ffmpeg", x264)
-	body := must(json.Marshal(mac))
+	body := must(json.Marshal(signAsk(mac)))
 	status, _ := p.call(t, http.MethodPost, askPath, "", bytes.NewReader(body), "Origin", "http://192.168.77.5:27587")
 	if status != http.StatusForbidden {
 		t.Errorf("from a web page: %d", status)

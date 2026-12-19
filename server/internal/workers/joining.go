@@ -461,8 +461,10 @@ func (c *Client) request(ctx context.Context) (askReply, *askRefusal, error) {
 		return askReply{}, nil, errUnknown
 	}
 	var made askReply
-	status, why, err := c.post(ctx, askPath, askRequest{MachineID: c.askingMachine(), PublicKey: encodeKey(publicOf(own)), Name: c.Name(), Version: c.cfg.Version,
-		Install: c.cfg.Install, System: c.system()}, &made)
+	ask := askRequest{MachineID: c.askingMachine(), PublicKey: encodeKey(publicOf(own)), Name: c.Name(), Version: c.cfg.Version,
+		Install: c.cfg.Install, System: c.system()}
+	ask.Proof = encodeBytes(ed25519.Sign(own, askMessage(ask)))
+	status, why, err := c.post(ctx, askPath, ask, &made)
 	switch {
 	case err != nil:
 		return askReply{}, nil, err

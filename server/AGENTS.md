@@ -683,10 +683,22 @@ is refused on a rename and made the fallback (`Worker`, numbered) on
 asking. No code is in what a waiting machine states: a code is drawn
 again while one is, and a machine asking with a waiting code in what it
 states goes by the fallback without its model and GPU
-(`TestCodesStayOutOfStatedText`). Requests live in memory for ten
-minutes, five at most and two from one address (an app beside its service, a container on the host's network),
-from the local network only; an IPv6 address counts, and is turned away,
-by its /64 (`addrGroup`), as wrong keys are. Codes are compared in
+(`TestCodesStayOutOfStatedText`). An ask is signed with the key it
+names (`askMessage`), so no one else takes the place of a machine's
+request with its public key. Requests live in memory for ten minutes,
+five at most, from the local network only. An address asks five times a
+minute (`asksPerAddress`), then is told `busy` until the minute has
+passed. The machine asking again from where it asked keeps its request
+and code, and nothing is published; with its key from elsewhere, or with
+its machine ID and a new key from where it asked, it replaces it, and a
+machine ID from elsewhere asks beside it (`pending.replaces`). Machines
+asking from one address (an app beside its service, containers on the
+host's network) never take each other's places; once all five are held,
+an ask takes the oldest place of the address with two more than its own
+(`roomFor`), so one address can't keep the others out
+(`TestAsksFromOneAddress`, `TestAsksShareThePlaces`). An IPv6 address
+counts, and is turned away, by its /64 (`addrGroup`), as wrong keys are.
+Codes are compared in
 constant time. Approving records the public half against the machine's
 worker by name (`worker_keys.machine`, `public_key`, `machine_id`); the
 secret never leaves the machine. Every join starts with `POST

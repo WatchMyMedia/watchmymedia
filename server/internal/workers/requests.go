@@ -99,8 +99,10 @@ const (
 	askFor        = 10 * time.Minute
 	maxAsks       = 5
 	askAgainAfter = 24 * time.Hour
-	// asksFromOneAddress is how many machines may ask from one address.
-	asksFromOneAddress = 2
+	// asksPerAddress asks from one address group are taken in askWindow;
+	// more are refused as busy until it has passed.
+	asksPerAddress = 5
+	askWindow      = time.Minute
 	// CodeAlphabet is what a code is made of: no 0 and O, no 1 and I.
 	CodeAlphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 	codeLength   = 4
@@ -124,6 +126,17 @@ type askRequest struct {
 	Version   string `json:"version"`
 	Install   string `json:"install"`
 	System    System `json:"system"`
+	// Proof is the Ed25519 signature of askMessage by the key PublicKey
+	// names: only the machine that holds the key asks with it, so no one
+	// else takes the place of its request.
+	Proof string `json:"proof"`
+}
+
+// askMessage is what a machine signs to ask with its key: what it says of
+// itself, under a label of its own.
+func askMessage(req askRequest) []byte {
+	return transcript(sideAsk, nil, nil, nil, nil, req.PublicKey, req.MachineID, req.Name, req.Version, req.Install,
+		req.System.OS, req.System.Arch, req.System.Model, req.System.GPU)
 }
 
 // askReply is a request made: the code to show, the secret its answer is
@@ -435,10 +448,18 @@ func refuseAsk(w http.ResponseWriter, status int, why askRefusal) {
 // seconds is d in whole seconds, at least one.
 func seconds(d time.Duration) int { return max(int((d+time.Second-1)/time.Second), 1) }
 
-// ask makes a request for a machine with no key. One from the same
-// address under the same name replaces the one it made before, as a
-// machine asking again does.
+// ask makes a request for a machine with no key. An address group asks
+// at most asksPerAddress times in askWindow. The machine asking again
+// from where it asked keeps its request and code; from elsewhere, or with
+// its key and machine ID anew from where it asked, it replaces the one it
+// made (pending.replaces).
 func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
+	from, now := clientAddr(r), s.now()
+	if wait := s.asked.wait(from, now); wait > 0 {
+		refuseAsk(w, http.StatusTooManyRequests, askRefusal{Error: refusedBusy, RetryAfter: seconds(wait), Message: "this address asked to join too often: it may ask again in a moment"})
+		return
+	}
+	s.asked.add(from, now)
 	var req askRequest
 	if !readJSON(w, r, maxReport, &req) {
 		return
@@ -468,6 +489,10 @@ func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
 		refuseAsk(w, http.StatusBadRequest, askRefusal{Error: refusedInvalid, Message: "a machine asks with the public half of its key"})
 		return
 	}
+	if proof, err := decodeBytes(req.Proof, ed25519.SignatureSize); err != nil || !ed25519.Verify(public, askMessage(req), proof) {
+		refuseAsk(w, http.StatusBadRequest, askRefusal{Error: refusedInvalid, Message: "a machine signs its ask with the key it asks with"})
+		return
+	}
 	// A key approved already joins; one removed asks with a new key.
 	if _, _, ok := s.keys.Own(public); ok || s.keys.Removed(public) {
 		refuseAsk(w, http.StatusConflict, askRefusal{Error: refusedInvalid, Message: "this key was approved before: join with it, or make a new one to ask"})
@@ -479,8 +504,13 @@ func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the server's key can't be read", http.StatusInternalServerError)
 		return
 	}
+	if old := s.asks.again(public, from); old != nil {
+		// Asked again from where it asked, within its ten minutes: the
+		// request and code stay, and the admin's list doesn't change.
+		_ = writeJSON(w, askReply{ID: old.ID, Code: old.Code, Secret: old.secret, Name: old.Name, ExpiresAt: old.ExpiresAt, Server: s.info(key)})
+		return
+	}
 	s.noteName(r.Context())
-	from, now := clientAddr(r), s.now()
 	p := &pending{ID: newToken()[:16], MachineID: machine, Name: name, Install: installKind(req.Install), System: req.System.clean(),
 		Address: from, AskedAt: now, ExpiresAt: now.Add(askFor), secret: newToken(), public: public, answered: make(chan struct{}), gone: make(chan struct{})}
 	if why, status, err := s.addAsk(r.Context(), p, now); err != nil {
@@ -543,9 +573,22 @@ func (s *Server) addAsk(ctx context.Context, p *pending, now time.Time) (askRefu
 	return why, status, nil
 }
 
+// again is the request waiting for the machine with public, when it
+// asked from from's address group: that machine asking again.
+func (a *asks) again(public ed25519.PublicKey, from string) *pending {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, old := range a.waitingLocked() {
+		if old.state == askWaiting && bytes.Equal(old.public, public) && addrGroup(old.Address) == addrGroup(from) {
+			return old
+		}
+	}
+	return nil
+}
+
 // add keeps p and gives it a code, or says why it can't (a status that
-// isn't 0). lapse is called when p lapses. A request waiting from the same
-// machine, or the same address, is replaced: the machine asked again.
+// isn't 0). lapse is called when p lapses. A request p replaces
+// (pending.replaces) is forgotten: the machine asked again.
 func (a *asks) add(p *pending, now time.Time, lapse func()) (askRefusal, int) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -559,29 +602,21 @@ func (a *asks) add(p *pending, now time.Time, lapse func()) (askRefusal, int) {
 		}
 		a.dropLocked(h)
 	}
-	waiting := a.waitingLocked()
-	for _, old := range waiting {
-		if p.replaces(old) && old.state == askWaiting {
+	waiting := slices.DeleteFunc(a.waitingLocked(), func(old *pending) bool {
+		if old.state == askWaiting && p.replaces(old) {
 			a.forgetLocked(old)
-			waiting = slices.DeleteFunc(waiting, func(x *pending) bool { return x == old })
+			return true
 		}
-	}
-	// One address may have two machines asking (an app beside its
-	// service, a container on the host's network), not all the places:
-	// a third replaces the oldest.
-	var from []*pending
-	for _, old := range waiting {
-		if addrGroup(old.Address) == addrGroup(p.Address) && old.state == askWaiting {
-			from = append(from, old)
-		}
-	}
-	if len(from) >= asksFromOneAddress {
-		a.forgetLocked(from[0])
-		waiting = slices.DeleteFunc(waiting, func(x *pending) bool { return x == from[0] })
-	}
+		return false
+	})
 	if len(waiting) >= maxAsks {
-		return askRefusal{Error: refusedBusy, RetryAfter: seconds(waiting[0].ExpiresAt.Sub(now)),
-			Message: fmt.Sprintf("%d machines are already asking to join: it may ask again once one is answered", maxAsks)}, http.StatusTooManyRequests
+		old := roomFor(waiting, addrGroup(p.Address))
+		if old == nil {
+			return askRefusal{Error: refusedBusy, RetryAfter: seconds(waiting[0].ExpiresAt.Sub(now)),
+				Message: fmt.Sprintf("%d machines are already asking to join: it may ask again once one is answered", maxAsks)}, http.StatusTooManyRequests
+		}
+		a.forgetLocked(old)
+		waiting = slices.DeleteFunc(waiting, func(x *pending) bool { return x == old })
 	}
 	// A code is new, and in nothing a machine waiting states about itself,
 	// this one included, so no row shows another's code.
@@ -600,6 +635,36 @@ func (a *asks) add(p *pending, now time.Time, lapse func()) (askRefusal, int) {
 	a.byID[p.ID] = p
 	p.expiry = time.AfterFunc(p.ExpiresAt.Sub(now), lapse)
 	return askRefusal{}, 0
+}
+
+// roomFor is the request whose place an ask from group takes when every
+// place is held, or nil for none: the oldest waiting from the address
+// group with the most, when that holds at least two more than group. So
+// machines asking from one address (an app beside its service, containers
+// on the host's network) never take each other's places, and one address,
+// or a few, asking many times can't keep a machine from elsewhere out.
+func roomFor(waiting []*pending, group string) *pending {
+	count := map[string]int{}
+	var most string
+	for _, x := range waiting {
+		if x.state != askWaiting {
+			continue
+		}
+		g := addrGroup(x.Address)
+		count[g]++
+		if count[g] > count[most] {
+			most = g
+		}
+	}
+	if most == "" || count[most] < count[group]+2 {
+		return nil
+	}
+	for _, x := range waiting {
+		if x.state == askWaiting && addrGroup(x.Address) == most {
+			return x
+		}
+	}
+	return nil
 }
 
 // expire forgets p once its time is up, answered or not.
@@ -1018,18 +1083,24 @@ func (s *Server) takenNames(ctx context.Context, p *pending) (map[string]bool, e
 }
 
 // replaces reports whether p, asked anew, takes the place of old: the same
-// machine, by its key or its ID, or the same address when either gave no
-// ID.
+// machine by its key, which signed the ask, from anywhere; by its machine
+// ID from the same address group; or the same address group when either
+// gave no ID.
 func (p *pending) replaces(old *pending) bool {
+	here := addrGroup(old.Address) == addrGroup(p.Address)
 	switch {
 	case p.public != nil && bytes.Equal(old.public, p.public):
+		// Its key signed the ask: the machine asked again, from wherever
+		// it is now.
 		return true
 	case p.MachineID != "" && old.MachineID != "":
 		// Two programs on one host (an app and its service, a container
-		// on the host's network) ask from one address as two machines.
-		return old.MachineID == p.MachineID
+		// on the host's network) ask from one address as two machines;
+		// a machine's ID, which isn't secret, replaces only from where it
+		// asked.
+		return here && old.MachineID == p.MachineID
 	}
-	return addrGroup(old.Address) == addrGroup(p.Address)
+	return here
 }
 
 // freeName is name, or name with the first number from 2 that makes it
