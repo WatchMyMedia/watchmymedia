@@ -47,6 +47,10 @@ final class WorkerTests: XCTestCase {
         XCTAssertNotNil(status.server?.version)
         XCTAssertNotNil(status.code)
         XCTAssertNotNil(status.expiresAt)
+        // The waiting request's id, which Sign In and Approve… links by.
+        let request = try XCTUnwrap(status.request)
+        XCTAssertNotNil(request.wholeMatch(of: ApprovalGrant.requestID))
+        XCTAssertNotNil(SetupModel.approvalURL(server: URL(string: "http://192.0.2.10:27587")!, request: request))
         XCTAssertNotNil(status.encoder)
         XCTAssertNotNil(status.gpu)
         XCTAssertNotNil(status.error)
@@ -80,6 +84,7 @@ final class WorkerTests: XCTestCase {
         XCTAssertNotEqual(status.state, .unknown)
         XCTAssertNil(status.code)
         XCTAssertNil(status.expiresAt)
+        XCTAssertNil(status.request)
         XCTAssertNil(status.encoder)
         XCTAssertNil(status.gpu)
         XCTAssertNil(status.error)
