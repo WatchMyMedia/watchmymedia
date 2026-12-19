@@ -38,7 +38,7 @@ struct MenuContent: View {
             }
         }
         Divider()
-        Toggle("Launch at Login", isOn: Binding(
+        Toggle("Open at Login", isOn: Binding(
             get: { model.openAtLogin },
             set: { model.setOpenAtLogin($0) }))
         Button("Show Logs") { server.showLogs() }
