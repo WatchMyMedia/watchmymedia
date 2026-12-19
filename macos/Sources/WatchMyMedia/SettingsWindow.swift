@@ -47,6 +47,7 @@ private struct WorkerSettings: View {
     let worker: WorkerController
     @State private var name = ""
     @FocusState private var naming: Bool
+    private let person = WorkerStart.person
 
     var body: some View {
         let status = worker.status
@@ -109,9 +110,24 @@ private struct WorkerSettings: View {
                     Text("Keep awake while plugged in")
                     Text("So \(worker.serverName) can reach it. Converting keeps it awake on battery too. The display still sleeps.")
                 }
-                Toggle(isOn: Binding(get: { model.openAtLogin }, set: { model.setOpenAtLogin($0) })) {
-                    Text("Open at login")
-                    Text("This Mac converts while someone is logged in.")
+                Picker(selection: Binding(get: { model.starts }, set: { new in Task { await model.setStarts(new) } })) {
+                    ForEach(WorkerStart.allCases, id: \.self) { start in
+                        Text(start.title(person: person)).tag(start)
+                    }
+                } label: {
+                    Text("Starts")
+                    Text("Before anyone logs in keeps it converting after a restart, with nobody logged in. macOS asks an administrator to allow it once.")
+                }
+                if model.serviceNeedsApproval {
+                    LabeledContent {
+                        Button("Open Login Items…") { model.openLoginItems() }
+                    } label: {
+                        Text("Waiting to be allowed")
+                        Text("Turn on WatchMyMedia in Login Items, with an administrator's password. Until then it converts while WatchMyMedia is open.")
+                    }
+                }
+                if let failed = model.startsFailed {
+                    Text(failed).font(.callout).foregroundStyle(.red)
                 }
                 Toggle(isOn: Binding(get: { worker.updatesAutomatically }, set: { model.setUpdatesAutomatically($0) })) {
                     Text("Update automatically")

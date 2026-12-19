@@ -100,6 +100,25 @@ struct WorkerSettingsChange: Encodable, Equatable, Sendable {
     var paused: Bool?
     var maxPlays: Int?
     var name: String?
+
+    /// What `status` says, for a program that takes over from another.
+    init(keeping status: WorkerStatus) {
+        self.init(paused: status.paused, maxPlays: status.maxPlays, name: status.name)
+    }
+
+    init(paused: Bool? = nil, maxPlays: Int? = nil, name: String? = nil) {
+        self.paused = paused
+        self.maxPlays = maxPlays
+        self.name = name
+    }
+
+    /// Only what `status` doesn't say already; nil when that is nothing.
+    func differing(from status: WorkerStatus) -> WorkerSettingsChange? {
+        let change = WorkerSettingsChange(paused: paused == status.paused ? nil : paused,
+                                          maxPlays: maxPlays == status.maxPlays ? nil : maxPlays,
+                                          name: name == status.name ? nil : name)
+        return change == WorkerSettingsChange() ? nil : change
+    }
 }
 
 /// Where the program's control address is, from `<worker dir>/control.json`.

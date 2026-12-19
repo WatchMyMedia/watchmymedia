@@ -30,6 +30,11 @@ struct ChosenServer: Codable, Equatable, Sendable {
 /// Runs this Mac as a worker: `watchmymedia worker` from the bundle, its
 /// key in the Keychain, and what it says about itself, followed with one
 /// long poll of its control address. It never starts a server.
+///
+/// Started before anyone logs in, the program runs as a system service
+/// instead (`SMAppService.daemon`), as the user who chose it, with its
+/// folder and key file in /Library. The app then only follows it, through
+/// the same control address, and quitting the app leaves it converting.
 @MainActor
 @Observable
 final class WorkerController {
@@ -46,6 +51,8 @@ final class WorkerController {
     private(set) var hasKey = false
     /// What a control request last failed with, for Settings to show.
     private(set) var actionFailed: String?
+    /// Whether the system service runs the program, rather than the app.
+    private(set) var runsAsService: Bool
 
     var keepAwake: Bool {
         didSet { defaults.set(keepAwake, forKey: Keys.keepAwake); updateAwake() }
@@ -58,7 +65,10 @@ final class WorkerController {
     /// the updater to install it.
     @ObservationIgnored var updateAvailable: (@MainActor (String) -> Void)?
 
-    let folder: URL
+    /// The program's folder here, and the service's.
+    let appFolder: URL
+    let serviceFolder: URL
+    @ObservationIgnored private let serviceLog: URL
     @ObservationIgnored private let runner: ProcessRunner
     @ObservationIgnored private let keys: WorkerKeyStore
     @ObservationIgnored private let defaults: UserDefaults
@@ -68,19 +78,26 @@ final class WorkerController {
     @ObservationIgnored private var stopping = false
     @ObservationIgnored private let awake = SleepGuard(reason: "WatchMyMedia converts video for its server")
     @ObservationIgnored private let power = PowerSource()
+    /// The settings the program had where it ran before, for the one that
+    /// takes over.
+    @ObservationIgnored private var carried: WorkerSettingsChange?
 
     private enum Keys {
         static let chosen = "workerServer"
         static let keepAwake = "workerKeepAwake"
         static let updates = "workerUpdatesAutomatically"
         static let name = "workerName"
+        static let service = "workerRunsAsService"
     }
 
     init(folder: URL = AppPaths.workerData, helpers: URL = AppPaths.helpers,
          logURL: URL = AppPaths.logs.appendingPathComponent("worker.log"),
+         serviceFolder: URL = AppPaths.serviceWorkerData, serviceLog: URL = AppPaths.serviceWorkerLog,
          keys: WorkerKeyStore = KeychainWorkerKeys(), defaults: UserDefaults = .standard,
          session: URLSession = .shared) {
-        self.folder = folder
+        appFolder = folder
+        self.serviceFolder = serviceFolder
+        self.serviceLog = serviceLog
         self.keys = keys
         self.defaults = defaults
         self.session = session
@@ -88,10 +105,15 @@ final class WorkerController {
         keepAwake = defaults.object(forKey: Keys.keepAwake) as? Bool ?? true
         updatesAutomatically = defaults.object(forKey: Keys.updates) as? Bool ?? true
         chosen = defaults.data(forKey: Keys.chosen).flatMap { try? JSONDecoder().decode(ChosenServer.self, from: $0) }
+        runsAsService = defaults.bool(forKey: Keys.service)
         hasKey = (try? keys.read()) != nil
+            || FileManager.default.fileExists(atPath: WorkerKeyHandoff.keyFile(in: serviceFolder).path)
     }
 
-    var logURL: URL { runner.logURL }
+    /// The folder of the program that runs now.
+    var folder: URL { runsAsService ? serviceFolder : appFolder }
+
+    var logURL: URL { runsAsService ? serviceLog : runner.logURL }
 
     /// The name the server lists this Mac as: what it last said, else the
     /// computer's own name.
@@ -108,8 +130,17 @@ final class WorkerController {
 
     // MARK: Running
 
-    /// Starts the program, if it isn't running, and follows its status.
+    /// Starts the program, if it isn't running, and follows its status. The
+    /// service's program launchd starts: the app only follows it.
     func start() {
+        if runsAsService {
+            guard followTask == nil else { return }
+            stopping = false
+            running = true
+            followStatus()
+            power.watch { [weak self] in self?.updateAwake() }
+            return
+        }
         guard !runner.isRunning else { return }
         stopping = false
         do {
@@ -138,6 +169,7 @@ final class WorkerController {
 
     /// Stops the program. Its first signal drains it: it tells the server,
     /// whose plays move to another machine; the second stops it at once.
+    /// The service's program keeps running: the app stops following it.
     func stop(then done: @escaping @MainActor () -> Void = {}) {
         stopping = true
         followTask?.cancel()
@@ -145,6 +177,13 @@ final class WorkerController {
         control = nil
         power.stop()
         awake.hold(false)
+        if runsAsService {
+            running = false
+            answering = false
+            status = nil
+            done()
+            return
+        }
         runner.stop([(SIGTERM, .seconds(3)), (SIGTERM, .seconds(3))]) { [weak self] in
             self?.running = false
             self?.answering = false
@@ -227,9 +266,18 @@ final class WorkerController {
         }
         switch new.state {
         case .testing, .joined, .paused, .needsUpdate:
-            // Approved: the key the program made when it asked now lets it
-            // in, and from here on lives in the Keychain.
-            adoptKey()
+            if runsAsService {
+                // The service's program proved its key: the copy in the
+                // Keychain, from before it took over, goes.
+                if FileManager.default.fileExists(atPath: WorkerKeyHandoff.keyFile(in: serviceFolder).path) {
+                    try? keys.delete()
+                    hasKey = true
+                }
+            } else {
+                // Approved: the key the program made when it asked now
+                // lets it in, and from here on lives in the Keychain.
+                adoptKey()
+            }
         case .removed:
             // The server revoked its key: to come back it asks again.
             forgetKey()
@@ -239,8 +287,57 @@ final class WorkerController {
         if let version = new.update?.version, version != previous?.update?.version {
             updateAvailable?(version)
         }
+        handKeyToService()
+        if let carried {
+            self.carried = nil
+            if let change = carried.differing(from: new) { self.change(change) }
+        }
         sendChosenServer()
         updateAwake()
+    }
+
+    /// The key in the Keychain goes to the service's folder, once its
+    /// program has made it, for that program to prove on the server the
+    /// app then sends it.
+    private func handKeyToService() {
+        guard runsAsService else { return }
+        let file = WorkerKeyHandoff.keyFile(in: serviceFolder)
+        guard !FileManager.default.fileExists(atPath: file.path),
+              FileManager.default.isWritableFile(atPath: serviceFolder.path),
+              let key = try? keys.read() else { return }
+        do {
+            try WorkerKeyHandoff.write(key, to: serviceFolder)
+            hasKey = true
+        } catch {
+            NSLog("worker key: %@", error.localizedDescription)
+        }
+    }
+
+    /// Moves the program between the app and the system service, keeping
+    /// its approval and its settings. Its key goes where it runs: the
+    /// Keychain here, a file only this user reads in the service's folder.
+    /// The folder it leaves forgets the server, so the program that takes
+    /// over starts finding, with the key, and proves it on the server the
+    /// app sends it. A program that was running runs in its new place.
+    func runAsService(_ service: Bool) async {
+        guard service != runsAsService else { return }
+        let wasRunning = running
+        if let status { carried = WorkerSettingsChange(keeping: status) }
+        await withCheckedContinuation { done in stop { done.resume() } }
+        let leaving = folder
+        if !service {
+            do {
+                if try WorkerKeyHandoff.adopt(from: serviceFolder, into: keys) { hasKey = true }
+            } catch {
+                NSLog("worker key: %@", error.localizedDescription)
+            }
+        }
+        try? FileManager.default.removeItem(at: leaving.appendingPathComponent("server.json"))
+        runsAsService = service
+        defaults.set(service, forKey: Keys.service)
+        followSent = nil
+        handKeyToService()
+        if wasRunning { start() }
     }
 
     private func forgetKey() {
@@ -350,18 +447,26 @@ final class WorkerController {
 
     /// Leaves the server: it forgets this Mac and revokes its key, and the
     /// program, back to finding, is stopped until another server is chosen.
-    /// The key goes from the Keychain either way, for a server too old to
-    /// be asked.
+    /// The service's program keeps running, finding, for the next one. The
+    /// key goes either way, for a server too old to be asked.
     func leave() async {
+        var left = false
         if let control {
-            try? await control.leave()
+            left = (try? await control.leave()) != nil
         }
-        await withCheckedContinuation { continuation in
-            stop { continuation.resume() }
+        if runsAsService {
+            if !left {
+                try? FileManager.default.removeItem(at: WorkerKeyHandoff.keyFile(in: serviceFolder))
+                try? FileManager.default.removeItem(at: serviceFolder.appendingPathComponent("server.json"))
+            }
+        } else {
+            await withCheckedContinuation { continuation in
+                stop { continuation.resume() }
+            }
+            try? FileManager.default.removeItem(at: WorkerKeyHandoff.keyFile(in: folder))
+            status = nil
         }
         forgetKey()
-        try? FileManager.default.removeItem(at: WorkerKeyHandoff.keyFile(in: folder))
-        status = nil
         chosen = nil
         followSent = nil
         defaults.removeObject(forKey: Keys.chosen)

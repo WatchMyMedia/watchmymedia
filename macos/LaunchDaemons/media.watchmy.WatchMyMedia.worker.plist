@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The worker as a system service, for Settings › Starts › Before anyone logs
+  in: the app registers it with SMAppService.daemon, macOS asks an
+  administrator to allow it once in Login Items, and launchd starts it at
+  startup. launchd runs it as root; WATCHMYMEDIA_WORKER_RUN_AS=owner has the
+  program switch to the user who owns its folder before anything else. The
+  app follows it through control.json in that folder. AppPaths names the
+  folder and the log too.
+-->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>media.watchmy.WatchMyMedia.worker</string>
+	<key>BundleProgram</key>
+	<string>Contents/Helpers/watchmymedia</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>watchmymedia</string>
+		<string>worker</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>WATCHMYMEDIA_INSTALL</key>
+		<string>macos-app</string>
+		<key>WATCHMYMEDIA_WORKER_INSTALL</key>
+		<string>macos-app</string>
+		<key>WATCHMYMEDIA_WORKER_DIR</key>
+		<string>/Library/Application Support/WatchMyMedia Worker</string>
+		<key>WATCHMYMEDIA_WORKER_RUN_AS</key>
+		<string>owner</string>
+	</dict>
+	<key>AssociatedBundleIdentifiers</key>
+	<array>
+		<string>media.watchmy.WatchMyMedia</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>ProcessType</key>
+	<string>Standard</string>
+	<key>StandardOutPath</key>
+	<string>/Library/Logs/WatchMyMedia Worker.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Library/Logs/WatchMyMedia Worker.log</string>
+</dict>
+</plist>

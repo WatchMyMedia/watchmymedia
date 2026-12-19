@@ -289,18 +289,10 @@ final class AppModelTests: XCTestCase {
     }
 
     private func model(role: AppRole?, control: FakeControlServer?) throws -> AppModel {
-        try harness.writeProgram(control: control)
-        let roles = RoleStore(defaults: harness.defaults, serverData: harness.root.appendingPathComponent("server-data"))
-        if let role { roles.save(role) }
-        let port = try ServerStartup.unusedPort()
-        let server = ServerController(port: port, dataDir: harness.root.appendingPathComponent("server-data"),
-            logURL: harness.root.appendingPathComponent("logs/server.log"), helpers: harness.root,
-            defaults: harness.defaults, session: session, openURL: { _ in true })
-        return AppModel(server: server, worker: harness.controller(), browser: ServerBrowser(), updater: nil,
-                        roles: roles, confirm: { [unowned self] question in
-                            asked.append(question)
-                            return answer
-                        })
+        try harness.app(role: role, control: control, items: FakeItems()) { [unowned self] question in
+            asked.append(question)
+            return answer
+        }
     }
 
     func testQuitAsksOnlyWhileConverting() {
@@ -309,6 +301,8 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(QuitRule.asks(role: .server, converting: 2, updating: false, loggingOut: false))
         XCTAssertFalse(QuitRule.asks(role: .worker, converting: 2, updating: true, loggingOut: false))
         XCTAssertFalse(QuitRule.asks(role: .worker, converting: 2, updating: false, loggingOut: true))
+        XCTAssertFalse(QuitRule.asks(role: .worker, converting: 2, updating: false, loggingOut: false, service: true),
+                       "the system service goes on converting")
         XCTAssertEqual(Confirmation.quit(plays: 2), Confirmation(title: "Quit while converting 2 plays?",
             message: "They move to another machine. People watching may see a short pause.", confirm: "Quit"))
     }

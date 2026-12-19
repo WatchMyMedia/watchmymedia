@@ -1,7 +1,6 @@
 import AppKit
 import Foundation
 import Observation
-import ServiceManagement
 
 /// What this Mac does.
 enum AppRole: String, Equatable, Sendable {
@@ -74,6 +73,13 @@ struct Confirmation: Equatable {
             confirm: "Leave")
     }
 
+    /// Settings › Starts › Before anyone logs in.
+    static let beforeLogin = Confirmation(title: "Run it before anyone logs in?",
+        message: "It runs in the background as a system service, so it converts after a restart even when nobody logs in.\n\n"
+            + "macOS then asks you to allow it in Login Items, with an administrator's password.\n\n"
+            + "After a power cut, a Mac with FileVault still waits for its password at startup.",
+        confirm: "Continue")
+
     /// Quit, only while plays are converting here.
     static func quit(plays: Int) -> Confirmation {
         Confirmation(title: plays == 1 ? "Quit while converting 1 play?" : "Quit while converting \(plays) plays?",
@@ -85,10 +91,12 @@ struct Confirmation: Equatable {
 
 /// Quitting asks first only while plays are converting here: they move to
 /// another machine, and people watching may see a pause. Quitting when idle,
-/// while installing an update, or as the Mac shuts down asks nothing.
+/// while installing an update, or as the Mac shuts down asks nothing, and
+/// neither does quitting while the system service converts, which goes on.
 enum QuitRule {
-    static func asks(role: AppRole?, converting plays: Int, updating: Bool, loggingOut: Bool) -> Bool {
-        role == .worker && plays > 0 && !updating && !loggingOut
+    static func asks(role: AppRole?, converting plays: Int, updating: Bool, loggingOut: Bool,
+                     service: Bool = false) -> Bool {
+        role == .worker && plays > 0 && !updating && !loggingOut && !service
     }
 }
 
@@ -108,6 +116,7 @@ final class AppModel {
     let browser: ServerBrowser
     let setup: SetupModel
     @ObservationIgnored let updater: Updater?
+    @ObservationIgnored private let items: BackgroundItems
     @ObservationIgnored private let roles: RoleStore
     @ObservationIgnored private let confirm: @MainActor (Confirmation) -> Bool
     @ObservationIgnored private var loggingOut = false
@@ -115,23 +124,34 @@ final class AppModel {
     @ObservationIgnored var openSetupWindow: (@MainActor () -> Void)?
 
     init(server: ServerController, worker: WorkerController, browser: ServerBrowser,
-         updater: Updater?, roles: RoleStore = RoleStore(),
+         updater: Updater?, roles: RoleStore = RoleStore(), items: BackgroundItems,
          confirm: @escaping @MainActor (Confirmation) -> Bool = AppModel.ask) {
         self.server = server
         self.worker = worker
         self.browser = browser
         self.updater = updater
+        self.items = items
         self.roles = roles
         self.confirm = confirm
         setup = SetupModel(worker: worker, browser: browser)
         role = roles.load()
+        readStarts()
         worker.updateAvailable = { [weak updater] version in updater?.serverRuns(version) }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willPowerOffNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.loggingOut = true }
         }
+        // Back from Login Items, where the service may have been allowed or
+        // turned off.
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                Task { await self.refreshStarts() }
+            }
+        }
     }
 
-    static let shared = AppModel(server: .shared, worker: WorkerController(), browser: ServerBrowser(), updater: .shared)
+    static let shared = AppModel(server: .shared, worker: WorkerController(), browser: ServerBrowser(), updater: .shared,
+                                 items: SystemBackgroundItems())
 
     /// Starts what this Mac does, or asks on the first launch.
     func launched() {
@@ -141,8 +161,12 @@ final class AppModel {
             server.start()
         case .worker:
             if worker.chosen != nil {
-                worker.start()
+                Task {
+                    await refreshStarts()
+                    worker.start()
+                }
             } else {
+                Task { await refreshStarts() }
                 setup.chooseServer()
                 showSetup()
             }
@@ -183,10 +207,10 @@ final class AppModel {
         if setup.step != .joining { browser.stop() }
     }
 
-    /// Setup finished: the app opens at login unless that was turned off.
+    /// Setup finished: the app opens at login unless Starts was changed.
     func setupDone() {
         browser.stop()
-        if !UserDefaults.standard.bool(forKey: "loginItemChosen") {
+        if !UserDefaults.standard.bool(forKey: "loginItemChosen"), starts == .whenOpened {
             setOpenAtLogin(true)
         }
     }
@@ -207,13 +231,20 @@ final class AppModel {
     }
 
     /// Use as a Server…: the worker stops, its plays move, and the server
-    /// starts with whatever data it had.
+    /// starts with whatever data it had. A server isn't a system service:
+    /// the worker's service goes, and its key comes back to the Keychain
+    /// for when this Mac helps again.
     func useAsServer() {
         guard confirm(.useAsServer(server: worker.serverName, plays: worker.plays)) else { return }
         worker.stop { [weak self] in
             guard let self else { return }
-            become(.server)
-            server.start()
+            Task {
+                await self.removeService()
+                await self.worker.runAsService(false)
+                self.readStarts()
+                self.become(.server)
+                self.server.start()
+            }
         }
     }
 
@@ -239,22 +270,85 @@ final class AppModel {
         updater?.configure(worker: new == .worker, automatic: worker.updatesAutomatically)
     }
 
-    // MARK: Settings shared by both
+    // MARK: Starts
 
-    private(set) var openAtLogin = SMAppService.mainApp.status == .enabled
+    /// When the worker starts, as macOS has registered it.
+    private(set) var starts: WorkerStart = .whenOpened
+    /// Before anyone logs in was chosen, and waits for an administrator to
+    /// allow it in Login Items; the worker runs in the app meanwhile.
+    private(set) var serviceNeedsApproval = false
+    /// The server's menu offers this alone.
+    private(set) var openAtLogin = false
+    /// What changing Starts last failed with, for Settings to show.
+    private(set) var startsFailed: String?
+
+    private func readStarts() {
+        let service = items.service
+        openAtLogin = items.app == .enabled
+        serviceNeedsApproval = service == .requiresApproval
+        starts = WorkerStart.from(app: items.app, service: service)
+    }
+
+    /// Follows what macOS has registered: a worker runs as the service once
+    /// it's allowed, and in the app otherwise, as when it was turned off in
+    /// Login Items.
+    func refreshStarts() async {
+        readStarts()
+        if starts == .beforeLogin, !serviceNeedsApproval { startsFailed = nil }
+        guard role == .worker else { return }
+        await worker.runAsService(items.service == .enabled)
+    }
+
+    /// Settings › Starts. Before anyone logs in asks first, and then macOS
+    /// asks an administrator to allow it, in Login Items, which opens.
+    func setStarts(_ new: WorkerStart) async {
+        if new == .beforeLogin, starts != .beforeLogin {
+            guard confirm(.beforeLogin) else { return }
+        }
+        UserDefaults.standard.set(true, forKey: "loginItemChosen")
+        startsFailed = nil
+        var failure: Error?
+        if new.runsAsService {
+            if items.service != .enabled, items.service != .requiresApproval {
+                // Throws as well when it needs allowing, which the status says.
+                do { try items.registerService() } catch { failure = error }
+            }
+        } else {
+            await removeService()
+        }
+        if new.opensAtLogin != (items.app == .enabled) {
+            do { try items.setApp(new.opensAtLogin) } catch { failure = failure ?? error }
+        }
+        await refreshStarts()
+        if starts != new, let failure {
+            NSLog("starts: %@", failure.localizedDescription)
+            startsFailed = "Couldn't change when it starts: \(failure.localizedDescription)"
+        }
+        if serviceNeedsApproval { items.openLoginItems() }
+    }
+
+    func openLoginItems() { items.openLoginItems() }
+
+    /// launchd stops the service's program, which drains first.
+    private func removeService() async {
+        guard items.service == .enabled || items.service == .requiresApproval else { return }
+        do {
+            try await items.unregisterService()
+        } catch {
+            NSLog("starts: %@", error.localizedDescription)
+        }
+    }
+
+    // MARK: Settings shared by both
 
     func setOpenAtLogin(_ on: Bool) {
         UserDefaults.standard.set(true, forKey: "loginItemChosen")
         do {
-            if on {
-                try SMAppService.mainApp.register()
-            } else {
-                try SMAppService.mainApp.unregister()
-            }
+            try items.setApp(on)
         } catch {
             NSLog("open at login: %@", error.localizedDescription)
         }
-        openAtLogin = SMAppService.mainApp.status == .enabled
+        readStarts()
     }
 
     func setUpdatesAutomatically(_ on: Bool) {
@@ -265,7 +359,8 @@ final class AppModel {
     // MARK: Quitting
 
     func shouldTerminate() -> NSApplication.TerminateReply {
-        if QuitRule.asks(role: role, converting: worker.plays, updating: updater?.installing != nil, loggingOut: loggingOut),
+        if QuitRule.asks(role: role, converting: worker.plays, updating: updater?.installing != nil, loggingOut: loggingOut,
+                         service: worker.runsAsService),
            !confirm(.quit(plays: worker.plays)) {
             return .terminateCancel
         }

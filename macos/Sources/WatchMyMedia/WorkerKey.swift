@@ -54,13 +54,30 @@ struct KeychainWorkerKeys: WorkerKeyStore {
     }
 }
 
-/// The worker program writes the key it was given on approval to
-/// `<worker dir>/key` (mode 0600). The app moves it to the Keychain and
-/// deletes the file, and gives the key back to the program in
-/// WATCHMYMEDIA_WORKER_KEY on later starts.
+/// The worker program makes its key when it asks to join, in
+/// `<worker dir>/key` (mode 0600). Once approved, the app moves it to the
+/// Keychain and deletes the file, and gives the key back to the program in
+/// WATCHMYMEDIA_WORKER_KEY on later starts. A worker run as the system
+/// service keeps it in that file instead, since the login Keychain is
+/// locked before anyone logs in.
 enum WorkerKeyHandoff {
     static func keyFile(in folder: URL) -> URL {
         folder.appendingPathComponent("key")
+    }
+
+    /// Writes the key for a program that reads it from its folder: only
+    /// this user reads it, from the moment it exists.
+    static func write(_ key: String, to folder: URL) throws {
+        let file = keyFile(in: folder)
+        let descriptor = open(file.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else { throw CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: file.path]) }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        do {
+            try handle.write(contentsOf: Data(key.utf8))
+        } catch {
+            try? FileManager.default.removeItem(at: file)
+            throw error
+        }
     }
 
     /// Moves a key file into the store. True when there was one. The file

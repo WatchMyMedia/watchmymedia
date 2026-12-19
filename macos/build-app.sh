@@ -65,11 +65,15 @@ sparkle=$(find "$root/macos/.build/artifacts" -type d -name Sparkle.framework -p
 
 # --- layout ---
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources" "$app/Contents/Frameworks"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources" "$app/Contents/Frameworks" \
+  "$app/Contents/Library/LaunchDaemons"
 cp "$bin" "$app/Contents/MacOS/WatchMyMedia"
 cp -R "$sparkle" "$app/Contents/Frameworks/"
 cp "$root"/macos/Resources/* "$app/Contents/Resources/"
 cp "$server" "$app/Contents/Helpers/"
+# The worker's system service, for Starts › Before anyone logs in, where
+# SMAppService.daemon looks for it.
+cp "$root"/macos/LaunchDaemons/*.plist "$app/Contents/Library/LaunchDaemons/"
 if [ "$arches" = "$goarch" ]; then
   cp "$root/build/ffmpeg/darwin-$goarch/ffmpeg" "$root/build/ffmpeg/darwin-$goarch/ffprobe" "$app/Contents/Helpers/"
 else

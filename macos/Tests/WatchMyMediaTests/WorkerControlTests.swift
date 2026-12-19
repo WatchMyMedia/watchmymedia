@@ -156,6 +156,8 @@ final class WorkerControlTests: XCTestCase {
 final class WorkerHarness {
     let root: URL
     let folder: URL
+    /// The system service's folder, which its program makes.
+    let serviceFolder: URL
     let keys = MemoryKeys()
     let defaults: UserDefaults
     private let suite = "media.watchmy.tests.\(UUID().uuidString)"
@@ -164,6 +166,7 @@ final class WorkerHarness {
     init(session: URLSession) throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         folder = root.appendingPathComponent("worker")
+        serviceFolder = root.appendingPathComponent("service")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defaults = UserDefaults(suiteName: suite)!
         self.session = session
@@ -189,7 +192,30 @@ final class WorkerHarness {
 
     func controller() -> WorkerController {
         WorkerController(folder: folder, helpers: root, logURL: root.appendingPathComponent("logs/worker.log"),
+                         serviceFolder: serviceFolder, serviceLog: root.appendingPathComponent("service.log"),
                          keys: keys, defaults: defaults, session: session)
+    }
+
+    /// The service's program, as launchd would start it: its folder, and
+    /// control.json for `control`.
+    func runService(_ control: FakeControlServer) throws {
+        try FileManager.default.createDirectory(at: serviceFolder, withIntermediateDirectories: true)
+        try Data(#"{"address":"127.0.0.1:\#(control.port)","token":"\#(control.token)"}"#.utf8)
+            .write(to: serviceFolder.appendingPathComponent("control.json"))
+    }
+
+    /// The app, with `role` and a program for `control`.
+    @MainActor
+    func app(role: AppRole?, control: FakeControlServer?, items: BackgroundItems,
+             confirm: @escaping @MainActor (Confirmation) -> Bool) throws -> AppModel {
+        try writeProgram(control: control)
+        let roles = RoleStore(defaults: defaults, serverData: root.appendingPathComponent("server-data"))
+        if let role { roles.save(role) }
+        let server = ServerController(port: try ServerStartup.unusedPort(), dataDir: root.appendingPathComponent("server-data"),
+            logURL: root.appendingPathComponent("logs/server.log"), helpers: root,
+            defaults: defaults, session: session, openURL: { _ in true })
+        return AppModel(server: server, worker: controller(), browser: ServerBrowser(), updater: nil,
+                        roles: roles, items: items, confirm: confirm)
     }
 
     /// The environment the program was last started with.

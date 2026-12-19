@@ -405,7 +405,7 @@ private struct ReadyPage: View {
             .foregroundStyle(Color.brand)
             .padding(.bottom, 12)
         Heading(title: "This Mac now helps \(server)",
-                lead: "\(server) sends it plays to convert by itself, while someone is logged in. WatchMyMedia stays in the menu bar and opens when you log in.")
+                lead: "\(server) sends it plays to convert by itself. WatchMyMedia stays in the menu bar and starts when you log in; to keep it converting with nobody logged in, choose Before anyone logs in in Settings.")
         Form {
             LabeledContent("Name on \(server)", value: name)
             LabeledContent("Plays at once", value: limit > 0 ? "Up to \(limit), as tested" : "As tested")
