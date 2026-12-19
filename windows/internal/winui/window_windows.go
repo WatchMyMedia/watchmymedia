@@ -436,6 +436,13 @@ var (
 
 const swpNoSize, swpNoMove, swpNoZOrder, swpNoActivate = 0x1, 0x2, 0x4, 0x10
 
+// place puts a control at x, y, cx wide and cy high, in dialog units.
+func (w *window) place(id uint16, x, y, cx, cy int16) {
+	r := windows.Rect{Left: int32(x), Top: int32(y), Right: int32(x + cx), Bottom: int32(y + cy)}
+	mapDialogRect.Call(w.hwnd, uintptr(unsafe.Pointer(&r)))
+	setWindowPos.Call(w.item(id), 0, uintptr(r.Left), uintptr(r.Top), uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), swpNoZOrder|swpNoActivate)
+}
+
 // shift moves the controls down by dy dialog units, or up when it is
 // negative, and the window's bottom edge with them.
 func (w *window) shift(dy int16, ids ...uint16) {

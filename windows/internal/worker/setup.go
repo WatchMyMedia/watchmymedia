@@ -56,14 +56,22 @@ const (
 // Install is how updating this PC to its server's version goes: an
 // install runs only to the server's own version, from the update feed.
 type Install struct {
-	Running string // the version installing now
+	Running string // the version whose installer runs now
+	Getting string // the version being downloaded and checked
 	Missing string // a version the update feed has no Windows release of
 	// Problem is why the last try at installing the server's version
-	// failed; it is then installed from the menu. Blocked is the folder
-	// the update task works in when someone else made it first, which an
-	// administrator deletes before any try can work.
-	Problem string
-	Blocked string
+	// failed; it is then installed from the menu. Unsigned: what it
+	// downloaded wasn't signed by WatchMyMedia. Blocked is the folder the
+	// update task works in when someone else made it first, which an
+	// administrator deletes before any try can work. NoTask: the task
+	// that installs updates isn't on this PC.
+	Problem  string
+	Unsigned bool
+	Blocked  string
+	Refused  string // why the folder was refused, and the fix, in words
+	NoTask   bool
+	// Installed is this PC's own version.
+	Installed string
 }
 
 // Setup is what the person has chosen so far. The rest comes from the
@@ -161,14 +169,12 @@ func (u Setup) Page(v View, now time.Time) Page {
 		approve.Fault = FaultBusy
 		return approve
 	case ErrVersion:
-		switch {
+		// Updating shows from the moment the update starts; anything
+		// else that holds it has a card of its own (UpdateHold).
+		switch hold := UpdateHold(s, u.Install); {
 		case chosen.Behind() || s.Server.Behind():
 			approve.Fault = FaultBehind
-		case s.Update == nil:
-			// A version that isn't a release, such as a development
-			// build's: none can be installed.
-			approve.Fault = FaultAhead
-		case u.Install.Running == s.Update.Version:
+		case hold == HoldGetting || hold == HoldInstalling:
 			approve.Updating = true
 		default:
 			approve.Fault = FaultAhead

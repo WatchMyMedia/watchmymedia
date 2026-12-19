@@ -112,12 +112,16 @@ func New(cfg Config) *Controller {
 
 // FollowedID is the id of the server the program in dir follows, from its
 // server.json, or "".
-func FollowedID(dir string) string {
+func FollowedID(dir string) string { return Followed(dir).ID }
+
+// Followed is the server the program in dir follows, from its
+// server.json: none when it follows none.
+func Followed(dir string) Server {
 	var s Server
-	if b, err := os.ReadFile(filepath.Join(dir, FollowedFile)); err == nil && json.Unmarshal(b, &s) == nil {
-		return s.ID
+	if b, err := os.ReadFile(filepath.Join(dir, FollowedFile)); err == nil && len(b) < 64<<10 && json.Unmarshal(b, &s) == nil {
+		return s
 	}
-	return ""
+	return Server{}
 }
 
 // A job runs while the program is stopped.

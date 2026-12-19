@@ -17,6 +17,7 @@ import (
 	"unicode/utf16"
 
 	"watchmymedia/windows/internal/release"
+	"watchmymedia/windows/internal/worker"
 )
 
 // memory keeps the last Attempt, as the registry does on Windows.
@@ -33,7 +34,8 @@ type updateBench struct {
 	signer    string // who signed what the download site serves
 	code      int    // what the installer exits with
 	ran       []string
-	said      string // why the installer says it stopped
+	during    Attempt // the record while the installer ran
+	said      string  // why the installer says it stopped
 	logged    []string
 	fetched   int
 	now       time.Time
@@ -86,6 +88,7 @@ func newUpdateBench(t *testing.T) *updateBench {
 				_ = os.WriteFile(said, append([]byte{0xff, 0xfe}, utf16le(b.said)...), 0o600)
 			}
 			b.ran = append(b.ran, filepath.Base(file)+" "+args+" "+string(got))
+			b.during = b.rec.a
 			if said != filepath.Join(b.u.Work, InstallerSaid) {
 				b.ran = append(b.ran, "no reason file: "+said)
 			}
@@ -116,8 +119,13 @@ func TestTheVersionTheWorkerAsksForIsInstalledAndWaitedFor(t *testing.T) {
 	if len(b.ran) != 1 || b.ran[0] != "WatchMyMedia-3.3.1-x64-setup.exe /S /START WatchMyMedia 3.3.1's installer" {
 		t.Errorf("ran %q", b.ran)
 	}
-	if a := b.rec.a; a.Version != "3.3.1" || a.Running || a.Problem != "" || a.Failures != 0 {
+	if a := b.rec.a; a.Version != "3.3.1" || a.Running || a.Installing || a.Problem != "" || a.Failures != 0 {
 		t.Errorf("kept %+v", a)
+	}
+	// While the installer ran, the tray read that it was installing, not
+	// still getting it: setup's second page.
+	if a := b.during; a.Version != "3.3.1" || !a.Running || !a.Installing {
+		t.Errorf("while it ran: %+v", a)
 	}
 	if len(b.left(t)) != 0 {
 		t.Errorf("left %v", b.left(t))
@@ -168,10 +176,16 @@ func TestNothingIsInstalledThatCantBeTrusted(t *testing.T) {
 			if a := b.rec.a; !strings.Contains(a.Problem, c.says) || a.NotReleased == c.released {
 				t.Errorf("kept %+v", a)
 			}
-			// And which folder is in the way, when one is: trying again
-			// from the menu won't help until it goes.
-			if a := b.rec.a; (a.Blocked == blocking) != strings.Contains(c.name, "folder") {
-				t.Errorf("in the way: %q", a.Blocked)
+			// And which folder is in the way, when one is, in the
+			// refusal's own words: trying again from the menu won't help
+			// until it goes.
+			if a := b.rec.a; (a.Blocked == blocking) != strings.Contains(c.name, "folder") || (a.Refused != "") != (a.Blocked != "") ||
+				a.Blocked != "" && !strings.HasPrefix(a.Refused, blocking+" was made by another account, so WatchMyMedia won't keep its files there.") {
+				t.Errorf("in the way: %q %q", a.Blocked, a.Refused)
+			}
+			// A download that didn't check out has a card of its own.
+			if a := b.rec.a; a.Unsigned != (c.name == "wrong signer" || c.name == "another installer") {
+				t.Errorf("unsigned: %v", a.Unsigned)
 			}
 		})
 	}
@@ -297,6 +311,34 @@ func TestTheUpdateTaskRunsAsSystemWhenAskedAndOnceADay(t *testing.T) {
 	}
 	if !strings.Contains(task.Subscription, `Provider[@Name='WatchMyMedia worker'] and EventID=100`) {
 		t.Errorf("subscription %q", task.Subscription)
+	}
+}
+
+// The tray reads each kind of try from the record as setup and the menu
+// tell them apart: getting it, its installer running, not out, a download
+// that didn't check out, the folder refused, and a try that failed.
+func TestTheTrayTellsEachTryApart(t *testing.T) {
+	refused := blocking + " was made by another account, so WatchMyMedia won't keep its files there. Delete it."
+	for _, c := range []struct {
+		name string
+		a    Attempt
+		want worker.Install
+	}{
+		{"nothing tried yet", Attempt{}, worker.Install{Installed: "3.3.0"}},
+		{"another version tried", Attempt{Version: "3.3.2", Problem: "x"}, worker.Install{Installed: "3.3.0"}},
+		{"getting it", Attempt{Version: "3.3.1", Running: true}, worker.Install{Getting: "3.3.1", Installed: "3.3.0"}},
+		{"its installer runs", Attempt{Version: "3.3.1", Running: true, Installing: true}, worker.Install{Running: "3.3.1", Installed: "3.3.0"}},
+		{"not out for Windows", Attempt{Version: "3.3.1", Problem: "not released", NotReleased: true}, worker.Install{Missing: "3.3.1", Installed: "3.3.0"}},
+		{"not signed", Attempt{Version: "3.3.1", Problem: "x", Unsigned: true}, worker.Install{Problem: "x", Unsigned: true, Installed: "3.3.0"}},
+		{"the folder refused", Attempt{Version: "3.3.1", Problem: "x", Blocked: blocking, Refused: refused}, worker.Install{Problem: "x", Blocked: blocking, Refused: refused, Installed: "3.3.0"}},
+		{"failed", Attempt{Version: "3.3.1", Problem: "code 1603"}, worker.Install{Problem: "code 1603", Installed: "3.3.0"}},
+	} {
+		if got := c.a.Install("v3.3.1", "3.3.0", false); got != c.want {
+			t.Errorf("%s: %+v, not %+v", c.name, got, c.want)
+		}
+	}
+	if got := (Attempt{}).Install("3.3.1", "3.3.0", true); !got.NoTask {
+		t.Errorf("no task: %+v", got)
 	}
 }
 

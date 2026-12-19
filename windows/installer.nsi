@@ -77,6 +77,9 @@ Var FinishText
 Var UninstallText
 Var DeleteData
 Var DeleteCheck
+; NoLibrary: this PC never ran a server, so its uninstall has no library to
+; keep or box to delete one.
+Var NoLibrary
 !define MUI_ABORTWARNING
 !define MUI_ICON "../brand/export/windows/watchmymedia.ico"
 !define MUI_UNICON "../brand/export/windows/watchmymedia.ico"
@@ -406,19 +409,40 @@ Function un.onInit
   StrCpy $WorkerInstalled 1
   StrCpy $UninstallText "$UninstallText The WatchMyMedia worker service is removed too."
  ${EndIf}
+ ; A PC that never ran a server: the app's own words, which say what goes
+ ; and the server it stops converting for (-uninstall-words, exit 3).
+ StrCpy $NoLibrary 0
+ InitPluginsDir
+ ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -uninstall-words "$PLUGINSDIR\uninstall-words.txt"' $0
+ ${If} $0 == 3
+  ClearErrors
+  FileOpen $9 "$PLUGINSDIR\uninstall-words.txt" r
+  ${IfNot} ${Errors}
+   FileReadUTF16LE $9 $1
+   FileClose $9
+   ${If} $1 != ""
+    StrCpy $UninstallText $1
+    StrCpy $NoLibrary 1
+   ${EndIf}
+  ${EndIf}
+ ${EndIf}
 FunctionEnd
 Function un.DataPage
  nsDialogs::Create 1018
  Pop $0
  ${NSD_CreateLabel} 0 0 100% 35u "$UninstallText"
  Pop $0
- ${NSD_CreateCheckbox} 0 45u 100% 25u "Delete my library data and settings (cannot be undone)"
- Pop $DeleteCheck
- ${NSD_SetState} $DeleteCheck 0
+ ${If} $NoLibrary == 0
+  ${NSD_CreateCheckbox} 0 45u 100% 25u "Delete my library data and settings (cannot be undone)"
+  Pop $DeleteCheck
+  ${NSD_SetState} $DeleteCheck 0
+ ${EndIf}
  nsDialogs::Show
 FunctionEnd
 Function un.DataLeave
- ${NSD_GetState} $DeleteCheck $DeleteData
+ ${If} $NoLibrary == 0
+  ${NSD_GetState} $DeleteCheck $DeleteData
+ ${EndIf}
 FunctionEnd
 Section "Uninstall"
  SetRegView 64

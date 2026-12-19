@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"watchmymedia/windows/internal/worker"
 )
@@ -216,15 +217,33 @@ type Progress struct {
 	Finished bool     `json:"finished,omitempty"`
 	OK       bool     `json:"ok,omitempty"`
 	// Message says what went wrong, for people; Reference names the step
-	// and Windows' error for whoever reads the logs.
-	Message   string `json:"message,omitempty"`
-	Reference string `json:"reference,omitempty"`
-	Port      int    `json:"port,omitempty"`
+	// and Windows' error for whoever reads the logs, and At is when, which
+	// the tray words in the PC's own format (ReferenceLine).
+	Message   string    `json:"message,omitempty"`
+	Reference string    `json:"reference,omitempty"`
+	At        time.Time `json:"at,omitzero"`
+	Port      int       `json:"port,omitempty"`
 	// RolledBack: everything went back as it was.
 	RolledBack bool `json:"rolledBack,omitempty"`
 	// Status is what the worker service's program answered with
 	// (-service worker-control).
 	Status *worker.Status `json:"status,omitempty"`
+}
+
+// ReferenceLine is the failure window's last line: the step and Windows'
+// error, if any, and when, as the PC words a date and a time.
+func (p Progress) ReferenceLine(when func(time.Time) string) string {
+	parts := []string{}
+	if p.Reference != "" {
+		parts = append(parts, p.Reference)
+	}
+	if !p.At.IsZero() {
+		parts = append(parts, when(p.At))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "Reference: " + strings.Join(parts, " · ")
 }
 
 // DefaultDataDir is the machine's data folder for the service.

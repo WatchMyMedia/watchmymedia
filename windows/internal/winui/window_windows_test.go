@@ -71,7 +71,7 @@ func TestSetupAndSettingsOpen(t *testing.T) {
 	}
 	s.stopBrowsing()
 
-	set := &settingsWindow{w: w, plays: -1, starts: -1}
+	set := &settingsWindow{w: w, starts: -1}
 	set.window = &window{tmpl: settingsTemplate(), init: set.init, command: set.command, message: set.message}
 	sh := set.open()
 	if sh == 0 {

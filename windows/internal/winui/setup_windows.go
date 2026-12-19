@@ -20,6 +20,7 @@ import (
 // Setup's controls.
 const (
 	idStep = 1001 + iota
+	idMark
 	idHeading
 	idBody
 	idChoiceServer
@@ -91,8 +92,19 @@ func (w *workerUI) openSetup(step worker.Step) {
 	}()
 }
 
+// markIcons are the signs a fault's heading has, Windows' own error,
+// warning and information icons (SIID_ERROR, SIID_WARNING, SIID_INFO), by
+// worker.Mark, made once.
+var markIcons = sync.OnceValue(func() map[worker.Mark]uintptr {
+	return map[worker.Mark]uintptr{worker.MarkError: stockIcon(80), worker.MarkWarning: stockIcon(78), worker.MarkInfo: stockIcon(79)}
+})
+
+// Where setup's words go, in dialog units: a fault's heading and words
+// stand beside its mark.
+const setupLeft, setupWidth, markWidth = 14, 272, 14
+
 func setupTemplate() []byte {
-	const left, width = 14, 272
+	const left, width = setupLeft, setupWidth
 	button := func(id uint16, x, cx int16) control {
 		return control{id: id, class: classButton, style: wsTabStop | bsPushButton, x: x, y: 190, cx: cx, cy: 14}
 	}
@@ -101,6 +113,7 @@ func setupTemplate() []byte {
 	}
 	return template("WatchMyMedia", 300, 212, []control{
 		{id: idStep, class: classStatic, style: ssLeft | ssNoPrefix, x: left, y: 10, cx: width, cy: 9},
+		{id: idMark, class: classStatic, style: ssIcon, x: left, y: 23, cx: 10, cy: 10},
 		{id: idHeading, class: classStatic, style: ssLeft | ssNoPrefix, x: left, y: 21, cx: width, cy: 18},
 		{id: idBody, class: classStatic, style: ssLeft | ssNoPrefix, x: left, y: 42, cx: width, cy: 32},
 		// The first question's two choices, each with a line under it. The
@@ -178,11 +191,25 @@ func (s *setupWindow) render() {
 		s.dueAt = at
 		s.due = time.AfterFunc(time.Until(at), func() { s.post(msgRefresh, 0) })
 	}
-	sc := s.setup.Screen(page, v, worker.Details{Person: displayName(), Starts: s.w.starts(), AppVersion: s.w.app.version, Service: s.w.opts.Service, Now: time.Now()})
+	sc := s.setup.Screen(page, v, worker.Details{Person: displayName(), Starts: s.w.starts(), AppVersion: s.w.app.version, Service: s.w.opts.Service,
+		Now: time.Now(), Clock: localTime})
 	s.screen = sc
 	s.setText(idStep, sc.Step)
 	s.setText(idHeading, sc.Heading)
 	s.setText(idBody, sc.Body)
+	// A fault's mark, Windows' own, with its words beside it; a page of
+	// words alone lets them run down to the buttons.
+	indent, tall := int16(0), int16(32)
+	if icon := markIcons()[sc.Mark]; icon != 0 {
+		s.send(idMark, stmSetIcon, icon, 0)
+		indent = markWidth
+	}
+	if !sc.List && sc.Code == "" && sc.Note == "" && len(sc.Rows) == 0 && len(sc.Options) == 0 && !sc.Busy && sc.Hint == "" {
+		tall = 112 // to just above the buttons under it
+	}
+	s.show(indent != 0, idMark)
+	s.place(idHeading, setupLeft+indent, 21, setupWidth-indent, 18)
+	s.place(idBody, setupLeft+indent, 42, setupWidth-indent, tall)
 	choices := len(sc.Options) == 2
 	if choices {
 		s.setText(idChoiceServer, sc.Options[0].Title)
@@ -508,6 +535,18 @@ func (s *setupWindow) act(a worker.Action) {
 		})
 	case worker.ActProcessor:
 		s.setup.Processor = true
+	case worker.ActAutoUpdate:
+		on := true
+		go func() {
+			w.do(notSaved, func(ctx context.Context) error { return w.c.Change(ctx, worker.Settings{AutoUpdate: &on}) })
+			s.post(msgRefresh, 0)
+		}()
+	case worker.ActInstall:
+		// Windows asks for an administrator, who runs the update task's
+		// own install.
+		if u := v.Status.Update; u != nil {
+			go w.installNow(u.Version)
+		}
 	case worker.ActSettings:
 		s.close(idOK)
 		w.openSettings()

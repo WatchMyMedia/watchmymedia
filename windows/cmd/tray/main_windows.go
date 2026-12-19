@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 	"watchmymedia/windows/internal/platform"
 	"watchmymedia/windows/internal/server"
 	"watchmymedia/windows/internal/service"
@@ -33,6 +34,7 @@ func main() {
 	configureOnly := flag.Bool("configure-login", false, "Save the startup preference and exit")
 	checkIdle := flag.Bool("check-install-idle", false, "Check that no other process uses this installation")
 	secureInstall := flag.String("secure-install-dir", "", "The installer: close the folder it installs in to the PC's users")
+	uninstallWords := flag.String("uninstall-words", "", "The uninstaller: write its words to this file, for a PC that never ran a server")
 	checkPlatform := flag.Bool("check-platform", false, "Check desktop requirements without starting or showing a dialog")
 	platformReport := flag.String("platform-report", "", "Write a local desktop-platform JSON report and exit")
 	serviceAction := flag.String("service", "", "install, start, stop, status, grant, remove, prep, switch, switch-back or cleanup the server's Windows service (elevated, except status, prep and cleanup); worker-install, worker-start, worker-stop, worker-remove, worker-control or worker-keep-awake the worker's, and worker-update, which its scheduled task runs as SYSTEM")
@@ -86,6 +88,9 @@ func main() {
 			os.Exit(platform.UnsupportedExit)
 		}
 		return
+	}
+	if *uninstallWords != "" {
+		os.Exit(writeUninstallWords(*uninstallWords))
 	}
 	if *secureInstall != "" {
 		if e := service.SecureInstallDir(*secureInstall); e != nil {
@@ -232,6 +237,45 @@ func decide(ownData, noBrowser bool, data string) worker.Mode {
 	_, err := os.Stat(filepath.Join(data, "watchmymedia.db"))
 	facts.ServerData = err == nil
 	return worker.Decide(facts)
+}
+
+// writeUninstallWords answers the uninstaller: 3, with its words in file,
+// for a PC that never ran a server, whose uninstall has no library to keep
+// or box to delete it; 0, saying nothing, for one that did, or when it
+// can't tell, so the uninstaller keeps its own words and box.
+func writeUninstallWords(file string) int {
+	server, _ := service.Query()
+	if server.Installed {
+		return 0
+	}
+	// A library, the service's or this account's, is kept unless asked.
+	machine, err := service.DefaultDataDir()
+	local := os.Getenv("LOCALAPPDATA")
+	if err != nil || local == "" {
+		return 0
+	}
+	for _, d := range []string{machine, filepath.Join(local, "WatchMyMedia")} {
+		if _, err := os.Stat(filepath.Join(d, "watchmymedia.db")); !errors.Is(err, os.ErrNotExist) {
+			return 0
+		}
+	}
+	st, _ := service.QueryWorker()
+	followed := worker.Followed(filepath.Join(local, "WatchMyMedia", "Worker"))
+	if st.Installed {
+		if dir, err := service.WorkerDir(); err == nil {
+			followed = worker.Followed(dir)
+		}
+	}
+	// UTF-16, as the uninstaller reads it (FileReadUTF16LE), on one line.
+	words := utf16.Encode([]rune(strings.Join(strings.Fields(worker.UninstallWords(st.Installed, followed.Name)), " ")))
+	b := make([]byte, 0, 2*len(words))
+	for _, w := range words {
+		b = append(b, byte(w), byte(w>>8))
+	}
+	if os.WriteFile(file, b, 0o600) != nil {
+		return 0
+	}
+	return 3
 }
 
 // relaunch starts the tray again after a switch to or from the service, in

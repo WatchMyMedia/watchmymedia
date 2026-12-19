@@ -57,9 +57,13 @@ type workerUI struct {
 	settings *settingsWindow
 	// install is how updating to the server's version goes, as the update
 	// task last recorded it; tried, the version the task was last asked
-	// to install.
+	// to install; noTask, the version it found no task to ask for; byHand,
+	// the version someone is installing from the menu, until the
+	// installer ends.
 	install worker.Install
 	tried   string
+	noTask  string
+	byHand  string
 	// left is the server last left without telling it.
 	left *worker.Server
 	// copyFor: in the service, the Credential Manager still has the key
@@ -338,35 +342,33 @@ func (w *workerUI) keepAwake() {
 // the tray says; watchUpdates refreshes it when that changes. Otherwise
 // someone installs it from the menu (installNow).
 func (w *workerUI) update(v worker.View) {
-	if feed, _ := release.Feed(); feed == "" || !v.Have || v.Status.Update == nil {
-		return // a development build: the person updates it
-	}
-	version := release.Bare(v.Status.Update.Version)
-	last := service.LastUpdate()
-	var in worker.Install
-	switch {
-	case last.Version != version:
-	case last.Running:
-		in.Running = version
-	case last.NotReleased:
-		in.Missing = version
-	case last.Failed(version):
-		in.Problem, in.Blocked = last.Problem, last.Blocked
+	in := worker.Install{Installed: w.app.version}
+	// A development build has no feed: the person updates it.
+	if feed, _ := release.Feed(); feed != "" && v.Have && v.Status.Update != nil {
+		version := release.Bare(v.Status.Update.Version)
+		w.mu.Lock()
+		ask := !w.opts.Service && v.Status.AutoUpdates() && w.tried != version
+		if ask {
+			w.tried = version
+		}
+		w.mu.Unlock()
+		if ask && service.AskForUpdate(version) != nil {
+			// No task to ask, as before WatchMyMedia was installed with
+			// it: someone installs it from the menu.
+			w.mu.Lock()
+			w.noTask = version
+			w.mu.Unlock()
+		}
+		w.mu.Lock()
+		noTask, byHand := w.noTask == version, w.byHand == version
+		w.mu.Unlock()
+		in = service.LastUpdate().Install(version, w.app.version, noTask)
+		if byHand && in.Running == "" {
+			in = worker.Install{Getting: version, Installed: w.app.version}
+		}
 	}
 	if in != w.installing() {
 		w.setInstall(in)
-	}
-	if w.opts.Service || !v.Status.AutoUpdates() {
-		return
-	}
-	w.mu.Lock()
-	asked := w.tried == version
-	w.tried = version
-	w.mu.Unlock()
-	if !asked && service.AskForUpdate(version) != nil {
-		// No task to ask, as before WatchMyMedia was installed with it:
-		// someone installs it from the menu.
-		w.setInstall(worker.Install{Problem: "WatchMyMedia's update task isn't installed"})
 	}
 }
 
@@ -390,8 +392,14 @@ func (w *workerUI) installNow(version string) {
 	if err != nil {
 		return
 	}
-	w.setInstall(worker.Install{Running: version})
+	w.mu.Lock()
+	w.byHand = version
+	w.mu.Unlock()
+	postMessage.Call(w.app.window, statusMessage, 0, 0)
 	_ = exitCode(proc) // waits, and closes proc
+	w.mu.Lock()
+	w.byHand = ""
+	w.mu.Unlock()
 	postMessage.Call(w.app.window, statusMessage, 0, 0)
 }
 
@@ -434,6 +442,9 @@ func (w *workerUI) menu() {
 			flags = 2 // MF_GRAYED
 		}
 		appendMenu.Call(m, flags, uintptr(item.ID), uintptr(unsafe.Pointer(u16(menuText(item.Text)))))
+		if item.Shield {
+			shieldItem(m, uintptr(item.ID))
+		}
 	}
 	var p point
 	getCursor.Call(uintptr(unsafe.Pointer(&p)))

@@ -239,7 +239,7 @@ func TestAnInstallerIsFetchedOnlyWhenBothSignaturesAreRight(t *testing.T) {
 		return errors.New("its signature isn't WatchMyMedia's: subject is CN=Someone Else")
 	}
 	dir = t.TempDir()
-	if _, _, err := wrong.Get(ctx, "3.3.1-beta.1", dir); err == nil || !strings.Contains(err.Error(), "Someone Else") {
+	if _, _, err := wrong.Get(ctx, "3.3.1-beta.1", dir); !errors.Is(err, ErrUnsigned) || !strings.Contains(err.Error(), "Someone Else") {
 		t.Errorf("took another signer's installer: %v", err)
 	}
 	empty(t, dir)
@@ -248,8 +248,8 @@ func TestAnInstallerIsFetchedOnlyWhenBothSignaturesAreRight(t *testing.T) {
 	// signature for that version refuses it before anything is written.
 	s.installer = []byte("WatchMyMedia 3.2.0's installer")
 	dir = t.TempDir()
-	if _, _, err := s.fetcher.Get(ctx, "3.3.1-beta.1", dir); err == nil {
-		t.Error("took an installer the feed didn't sign for that version")
+	if _, _, err := s.fetcher.Get(ctx, "3.3.1-beta.1", dir); !errors.Is(err, ErrUnsigned) {
+		t.Errorf("took an installer the feed didn't sign for that version: %v", err)
 	}
 	empty(t, dir)
 	s.installer = []byte("WatchMyMedia 3.3.1-beta.1's installer")
@@ -259,8 +259,8 @@ func TestAnInstallerIsFetchedOnlyWhenBothSignaturesAreRight(t *testing.T) {
 	if _, _, err := s.fetcher.Get(ctx, "3.3.2", t.TempDir()); !errors.Is(err, ErrNotReleased) {
 		t.Errorf("a version not out: %v", err)
 	}
-	if _, _, err := s.fetcher.Get(ctx, "3.3.1", t.TempDir()); err == nil {
-		t.Error("took an installer that isn't there")
+	if _, _, err := s.fetcher.Get(ctx, "3.3.1", t.TempDir()); err == nil || errors.Is(err, ErrUnsigned) {
+		t.Errorf("took an installer that isn't there, or called it unsigned: %v", err)
 	}
 
 	// Not HTTPS, and nothing that names a release.

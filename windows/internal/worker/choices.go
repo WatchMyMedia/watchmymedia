@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"strconv"
+	"time"
 )
 
 // Starts is when the worker runs: the three choices the server's tray has
@@ -66,6 +67,20 @@ func KeepAwake(v View, onPower, keepAwake bool) bool {
 		return false
 	}
 	return v.Status.Plays > 0 || onPower && keepAwake
+}
+
+// UninstallWords are the uninstaller's for a PC that never ran a server:
+// nothing of a library to keep, so no box. They name the worker service
+// when there is one, and the server it converts for, which it leaves.
+func UninstallWords(workerService bool, server string) string {
+	s := "The app, its shortcuts, its update task and the firewall rule will be removed."
+	if workerService {
+		s = "The app, the WatchMyMedia worker service, its shortcuts, its update task and the firewall rule will be removed."
+	}
+	if server != "" {
+		s += " This PC stops converting for " + server + ", which forgets it."
+	}
+	return s
 }
 
 // QuitAsks: Quit asks first only while plays are converting here, and only
@@ -138,12 +153,12 @@ func StartsAsk(from, to Starts, person string) (Ask, bool) {
 			Content: "It runs as a Windows service, so it converts after a restart even when nobody signs in.\n\nWindows asks for an administrator once.",
 			Button:  "Run as a service", Shield: true}, true
 	case c.Remove:
-		instruction, button := "Start it when "+person+" signs in instead?", "Start when "+person+" signs in"
+		instruction, button, while := "Start it when "+person+" signs in instead?", "Start when "+person+" signs in", person+" is signed in"
 		if to == StartsWhenOpened {
-			instruction, button = "Start it only when "+person+" opens WatchMyMedia?", "Start when "+person+" opens it"
+			instruction, button, while = "Start it only when "+person+" opens WatchMyMedia?", "Start when "+person+" opens it", "WatchMyMedia is open"
 		}
 		return Ask{Instruction: instruction,
-			Content: "The WatchMyMedia worker service is removed, and this PC converts only while " + person + " is signed in.\n\nWindows asks for an administrator once.",
+			Content: "The WatchMyMedia worker service is removed, and this PC converts only while " + while + ".\n\nWindows asks for an administrator once.",
 			Button:  button, Shield: true}, true
 	}
 	return Ask{}, false
@@ -165,6 +180,15 @@ func Failed(err error, server, otherwise string) string {
 		return "This PC's worker isn't answering. Try again in a moment."
 	}
 	return err.Error()
+}
+
+// behind is the server's version beside this PC's, in the menu's second
+// line, when the server needs an update first.
+func behind(server, this string) string {
+	if this == "" {
+		return "It's on " + server
+	}
+	return "It's on " + server + ", this PC on " + this
 }
 
 func count(n int, one, many string) string {
@@ -192,6 +216,7 @@ type MenuItem struct {
 	ID       int
 	Text     string
 	Disabled bool
+	Shield   bool // Windows asks for an administrator first
 }
 
 // Menu is the five items a worker's icon has: what it is doing, a pause,
@@ -203,10 +228,11 @@ func Menu(v View, in Install) []MenuItem {
 	head, sub := Describe(v, in)
 	items := []MenuItem{{Text: head}, {Text: sub}}
 	pause := MenuItem{ID: MenuPause, Text: "Pause converting"}
+	hold := UpdateHold(s, in)
 	switch {
-	case byHand(s, in):
-		pause = MenuItem{ID: MenuUpdate, Text: "Install WatchMyMedia " + s.Update.Version + "…"}
-	case in.Running != "" || updating(s, in):
+	case hold.ByHand():
+		pause = MenuItem{ID: MenuUpdate, Text: "Install WatchMyMedia " + s.Update.Version + "…", Shield: true}
+	case in.Running != "" || hold == HoldGetting:
 		pause.Disabled = true
 	case v.Phase == PhaseFailed:
 		pause = MenuItem{ID: MenuTryNow, Text: "Try now"}
@@ -223,19 +249,64 @@ func Menu(v View, in Install) []MenuItem {
 	return append(items, pause, open, MenuItem{ID: MenuSettings, Text: "Settings"}, MenuItem{ID: MenuQuit, Text: "Quit WatchMyMedia"})
 }
 
-// updating: the server is on a release this PC is moving to by itself.
-func updating(s Status, in Install) bool {
-	return s.Error == ErrVersion && s.Update != nil && in.Missing != s.Update.Version && s.AutoUpdates() && in.Problem == ""
+// Hold is why this PC isn't yet on the release its server runs. Each has
+// a card of its own in setup, under the server's version, and its own
+// lines in the menu.
+type Hold int
+
+const (
+	HoldNone       Hold = iota
+	HoldGetting         // Update automatically is on: the update task gets it
+	HoldInstalling      // its installer runs
+	HoldNotOut          // not out for Windows yet: a wait, not a fault
+	HoldOff             // Update automatically is off
+	HoldFolder          // another account made the folder updates wait in
+	HoldNoTask          // the task that installs updates isn't on this PC
+	HoldUnsigned        // what it downloaded wasn't signed by WatchMyMedia
+	HoldFailed          // the last try failed
+	HoldNotRelease      // the server's version isn't a release
+)
+
+// UpdateHold is why this PC isn't on its server's release, or HoldNone. A
+// server older than the floor is the server's to update (Behind).
+func UpdateHold(s Status, in Install) Hold {
+	switch {
+	case s.Error != ErrVersion || s.Server.Behind():
+		return HoldNone
+	case s.Update == nil:
+		return HoldNotRelease
+	}
+	switch v := s.Update.Version; {
+	case in.Running == v:
+		return HoldInstalling
+	case in.Getting == v:
+		return HoldGetting
+	case in.Missing == v:
+		return HoldNotOut
+	case !s.AutoUpdates():
+		return HoldOff
+	case in.Blocked != "":
+		return HoldFolder
+	case in.NoTask:
+		return HoldNoTask
+	case in.Unsigned:
+		return HoldUnsigned
+	case in.Problem != "":
+		return HoldFailed
+	}
+	return HoldGetting
 }
 
-// byHand: the server's release is out for Windows, and only someone can
-// install it here: Update automatically is off, or the last try failed.
-// The menu's item says which version; Windows then asks for an
-// administrator.
-func byHand(s Status, in Install) bool {
-	return s.Error == ErrVersion && s.Update != nil && in.Missing != s.Update.Version && in.Running == "" &&
-		(!s.AutoUpdates() || in.Problem != "")
+// ByHand: someone may install the server's release now, from the menu or
+// setup, which Windows asks an administrator for.
+func (h Hold) ByHand() bool {
+	return h == HoldOff || h == HoldFolder || h == HoldNoTask || h == HoldUnsigned || h == HoldFailed
 }
+
+// UpdateHour is when the update task looks again each day: at 03:00, by
+// up to UpdateWithin later, so that a server's workers don't all fetch at
+// once.
+const UpdateHour, UpdateWithin = 3, time.Hour
 
 // SettingsStatus is the top of Settings: what the PC is doing, in two
 // lines, as Describe says it but for converting and paused.
@@ -317,15 +388,19 @@ func Describe(v View, in Install) (string, string) {
 	if n := s.Limit(); n > 0 {
 		limit = " · up to " + strconv.Itoa(n) + " at once"
 	}
+	on := ""
+	if s.Update != nil {
+		on = server + " is on " + s.Update.Version
+	}
 	switch {
 	case in.Running != "":
-		return "Updating to " + in.Running, "Back in about a minute"
+		return "Installing " + in.Running, "Opens again by itself"
 	case v.Phase == PhaseIdle && !v.Have:
-		return "Not set up yet", "Choose the server this PC helps"
+		return "Not set up yet", "Choose a server to help"
 	case v.Phase == PhaseFailed:
 		return "The worker stopped", "Starting it again"
 	case !v.Have:
-		return "Starting…", "For " + server
+		return "Starting", "For " + server
 	case s.Error == ErrDuplicate:
 		return "This PC's approval is in use on another machine", "Join as a new machine in Settings"
 	case s.Error == ErrServerChanged:
@@ -336,19 +411,27 @@ func Describe(v View, in Install) (string, string) {
 		return "Five machines are already waiting at " + server, "This PC asks again by itself"
 	case s.Twins() != nil:
 		return "Two machines answer as " + server, "Choose yours in Settings"
-	case updating(s, in):
-		// The update task installs it by itself.
-		return "Updating to " + s.Update.Version, "Back in about a minute"
-	case byHand(s, in) && in.Blocked != "":
-		return "Couldn't update to " + s.Update.Version, "Delete " + in.Blocked + " first"
-	case byHand(s, in) && in.Problem != "":
-		return "Couldn't update to " + s.Update.Version, "Install it from this menu"
-	case s.Error == ErrVersion && s.Update != nil:
-		if in.Missing == s.Update.Version {
-			return "Needs WatchMyMedia " + s.Update.Version, "Waits until it's out for Windows"
-		}
-		// Update automatically is off: only the person updates it.
-		return "Needs WatchMyMedia " + s.Update.Version, "Install it to help " + server
+	}
+	switch UpdateHold(s, in) {
+	case HoldGetting:
+		return "Getting " + s.Update.Version, server + " runs " + s.Update.Version
+	case HoldNotOut:
+		return on, s.Update.Version + " isn't out for Windows yet · looking again"
+	case HoldOff:
+		return on, "Update automatically is off"
+	case HoldFolder:
+		return on, "Delete " + in.Blocked + " first"
+	case HoldNoTask:
+		return on, "This PC can't get " + s.Update.Version + " by itself"
+	case HoldUnsigned:
+		return on, "The download didn't check out · trying again"
+	case HoldFailed:
+		return on, "Couldn't install " + s.Update.Version + " · trying again"
+	case HoldNotRelease:
+		return server + " is on " + s.Server.Version, "This PC can't get it by itself"
+	}
+	if s.Error == ErrVersion || s.State == StateNeedsUpdate {
+		return server + " needs an update first", behind(s.Server.Version, in.Installed)
 	}
 	switch s.State {
 	case StateFinding:
@@ -357,20 +440,18 @@ func Describe(v View, in Install) (string, string) {
 		}
 		return "Looking for " + server, "On this network"
 	case StateAsking:
-		return "Asking " + server, "To let this PC in"
+		return "Asking " + server, "Just a moment"
 	case StateWaiting:
-		return "Waiting for approval", "Code " + s.Code + " on " + server
+		return "Waiting for an admin to approve it", "Code " + s.Code
 	case StateTurnedAway:
-		return server + " turned this PC away", "It won't ask again by itself"
+		return server + " turned this PC away", "Set it up again to ask again"
 	case StateTesting:
-		return "Testing this PC", "To know what it can convert"
+		return "Testing its graphics card", "About a minute"
 	case StateRemoved:
 		if s.Error != "" {
 			return server + " no longer lets this PC in", "Ask again in Settings"
 		}
 		return server + " removed this PC", "Ask again in Settings"
-	case StateNeedsUpdate:
-		return "Needs an update", server + " is on " + s.Server.Version
 	case StateStopping:
 		return "Stopping", "Its plays move to another machine"
 	case StateUnreachable:

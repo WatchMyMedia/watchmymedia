@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -54,12 +55,17 @@ func TestSetupGoesThroughItsThreeSteps(t *testing.T) {
 		{"a server below the floor is never asked", Setup{Role: RoleWorker, Server: &Server{ID: "srv-1", Address: "http://192.0.2.10:27587", Version: "3.2.3"}}, View{}, Page{Step: StepApprove, Fault: FaultBehind}},
 		{"the program says its server is below the floor", worker, running(Status{State: StateAsking, Error: ErrVersion, Server: Server{ID: robin.ID, Address: robin.Address, Version: "3.2.3"}}), Page{Step: StepApprove, Asking: true, Fault: FaultBehind}},
 		{"its server runs a version that isn't a release", worker, running(Status{State: StateAsking, Error: ErrVersion}), Page{Step: StepApprove, Asking: true, Fault: FaultAhead}},
-		{"a server at the floor, older than this PC, is followed down", worker, running(Status{State: StateAsking, Error: ErrVersion, Server: Server{ID: robin.ID, Address: robin.Address, Version: Floor}, Update: &Update{Version: Floor}}), Page{Step: StepApprove, Asking: true, Fault: FaultAhead}},
+		{"a server at the floor, older than this PC, is followed down", worker, running(Status{State: StateAsking, Error: ErrVersion, Server: Server{ID: robin.ID, Address: robin.Address, Version: Floor}, Update: &Update{Version: Floor}}), Page{Step: StepApprove, Asking: true, Updating: true}},
 		{"the server is ahead, and this PC installs its version", Setup{Role: RoleWorker, Server: robin, Install: Install{Running: "3.3.1-beta.1"}},
 			running(Status{State: StateAsking, Error: ErrVersion, Update: &Update{Version: "3.3.1-beta.1"}}), Page{Step: StepApprove, Asking: true, Updating: true}},
-		{"the server is ahead, and the install ended", worker, running(Status{State: StateAsking, Error: ErrVersion, Update: &Update{Version: "3.3.1-beta.1"}}), Page{Step: StepApprove, Asking: true, Fault: FaultAhead}},
-		{"installing another version", Setup{Role: RoleWorker, Server: robin, Install: Install{Running: "3.3.1"}},
-			running(Status{State: StateAsking, Error: ErrVersion, Update: &Update{Version: "3.3.1-beta.1"}}), Page{Step: StepApprove, Asking: true, Fault: FaultAhead}},
+		// Updating shows from the moment the update starts, before any
+		// installer runs; each reason it can't is a card of its own.
+		{"the server is ahead, and the update task gets its version", worker, running(Status{State: StateAsking, Error: ErrVersion, Update: &Update{Version: "3.3.1-beta.1"}}), Page{Step: StepApprove, Asking: true, Updating: true}},
+		{"the server is ahead, with Update automatically off", worker, running(Status{State: StateAsking, Error: ErrVersion, Update: &Update{Version: "3.3.1"}, AutoUpdate: new(false)}), Page{Step: StepApprove, Asking: true, Fault: FaultAhead}},
+		{"the server is ahead, on a release not out for Windows", Setup{Role: RoleWorker, Server: robin, Install: Install{Missing: "3.3.1"}},
+			running(Status{State: StateAsking, Error: ErrVersion, Update: &Update{Version: "3.3.1"}}), Page{Step: StepApprove, Asking: true, Fault: FaultAhead}},
+		{"the server is ahead, and the last try failed", Setup{Role: RoleWorker, Server: robin, Install: Install{Problem: "the installer stopped"}},
+			running(Status{State: StateAsking, Error: ErrVersion, Update: &Update{Version: "3.3.1"}}), Page{Step: StepApprove, Asking: true, Fault: FaultAhead}},
 		{"the server no longer knows it", worker, running(Status{State: StateRemoved, Error: ErrServerChanged}), Page{Step: StepApprove, Asking: true, Fault: FaultChanged}},
 		{"through a proxy", worker, running(Status{State: StateUnreachable, Error: ErrProxied}), Page{Step: StepApprove, Asking: true, Fault: FaultProxied}},
 		{"removed for a reason this app doesn't know", worker, running(Status{State: StateRemoved, Error: "something_new"}), Page{Step: StepApprove, Asking: true, Fault: FaultGone}},
@@ -157,8 +163,32 @@ func TestStartsHasTodaysThreeChoices(t *testing.T) {
 		t.Errorf("%+v", a)
 	}
 	a, asks = StartsAsk(StartsAsService, StartsWhenOpened, "Jo")
-	if !asks || !a.Shield || a.Instruction != "Start it only when Jo opens WatchMyMedia?" {
+	if !asks || !a.Shield || a.Instruction != "Start it only when Jo opens WatchMyMedia?" || a.Button != "Start when Jo opens it" ||
+		a.Content != "The WatchMyMedia worker service is removed, and this PC converts only while WatchMyMedia is open.\n\nWindows asks for an administrator once." {
 		t.Errorf("%+v", a)
+	}
+	a, asks = StartsAsk(StartsAsService, StartsAtSignIn, "Jo")
+	if !asks || !a.Shield || a.Instruction != "Start it when Jo signs in instead?" || a.Button != "Start when Jo signs in" ||
+		a.Content != "The WatchMyMedia worker service is removed, and this PC converts only while Jo is signed in.\n\nWindows asks for an administrator once." {
+		t.Errorf("%+v", a)
+	}
+}
+
+// Let go for a reason this app doesn't know: the same words and fixes in
+// setup and at the top of Settings.
+func TestNoLongerLetInSaysItsKeyNoLongerWorks(t *testing.T) {
+	v := running(Status{State: StateRemoved, Error: "revoked"})
+	n, ok := (Setup{}).Notice(v, Details{})
+	if !ok || n.Heading != "Robin's server no longer lets this PC in" || n.Body != "Its key no longer works there. Ask again to have an admin approve it." ||
+		n.Primary != (Button{Act: ActAskAgain, Text: "Ask again"}) || n.Other != (Button{Act: ActChoose, Text: "Choose another server"}) {
+		t.Errorf("%+v", n)
+	}
+	u := Setup{Role: RoleWorker, Server: robin}
+	if s := u.Screen(u.Page(v, time.Now()), v, Details{}); s.Heading != n.Heading || s.Body != n.Body || s.Mark != MarkWarning {
+		t.Errorf("setup: %+v", s)
+	}
+	if head, sub := Describe(v, Install{}); head != n.Heading || sub != "Ask again in Settings" {
+		t.Errorf("menu: %q %q", head, sub)
 	}
 }
 
@@ -233,6 +263,9 @@ func TestTheMenuInItsFourStates(t *testing.T) {
 			if it.Disabled {
 				s += " (off)"
 			}
+			if it.Shield {
+				s = "[shield] " + s
+			}
 			out = append(out, s)
 		}
 		return strings.Join(out, " | ")
@@ -245,34 +278,43 @@ func TestTheMenuInItsFourStates(t *testing.T) {
 	if got := texts(Menu(paused, Install{})); got != "Paused | Robin's server sends it no new plays | Resume converting | Open Robin's server | Settings | Quit WatchMyMedia" {
 		t.Error(got)
 	}
-	if got := texts(Menu(converting, Install{Running: "3.3.1"})); got != "Updating to 3.3.1 | Back in about a minute | Pause converting (off) | Open Robin's server | Settings | Quit WatchMyMedia" {
-		t.Error(got)
-	}
-	// The server moved to a release: the app, or the service's task,
-	// updates this PC by itself, so the menu never asks the person to.
+	// The menu's first two lines and what stands in Pause's place, in each
+	// state, as the menu's design lists them.
 	ahead := running(Status{State: StateNeedsUpdate, Error: ErrVersion, Update: &Update{Version: "3.3.1"}})
-	if got := texts(Menu(ahead, Install{})); got != "Updating to 3.3.1 | Back in about a minute | Pause converting (off) | Open Robin's server | Settings | Quit WatchMyMedia" {
-		t.Error(got)
-	}
-	if got := texts(Menu(ahead, Install{Missing: "3.3.1"})); got != "Needs WatchMyMedia 3.3.1 | Waits until it's out for Windows | Pause converting | Open Robin's server | Settings | Quit WatchMyMedia" {
-		t.Error(got)
-	}
 	manual := running(Status{State: StateNeedsUpdate, Error: ErrVersion, Update: &Update{Version: "3.3.1"}, AutoUpdate: new(false)})
-	// Only someone can install it: the menu says which version, and
-	// Windows asks for an administrator after the click, never before.
-	if got := texts(Menu(manual, Install{})); got != "Needs WatchMyMedia 3.3.1 | Install it to help Robin's server | Install WatchMyMedia 3.3.1… | Open Robin's server | Settings | Quit WatchMyMedia" {
-		t.Error(got)
-	}
-	if got := texts(Menu(ahead, Install{Problem: "the installer for WatchMyMedia 3.3.1 stopped with code 1"})); got != "Couldn't update to 3.3.1 | Install it from this menu | Install WatchMyMedia 3.3.1… | Open Robin's server | Settings | Quit WatchMyMedia" {
-		t.Error(got)
-	}
-	// A folder someone else made where the update task works stops every
-	// try, from the menu too: the menu says to delete it.
 	blocked := Install{Problem: "…, so WatchMyMedia won't keep its files there.", Blocked: `C:\ProgramData\WatchMyMedia Worker Update`}
-	if got := texts(Menu(ahead, blocked)); got != `Couldn't update to 3.3.1 | Delete C:\ProgramData\WatchMyMedia Worker Update first | Install WatchMyMedia 3.3.1… | Open Robin's server | Settings | Quit WatchMyMedia` {
-		t.Error(got)
+	tail := " | Open Robin's server | Settings | Quit WatchMyMedia"
+	for _, c := range []struct {
+		name string
+		v    View
+		in   Install
+		want string
+	}{
+		{"while its installer runs", converting, Install{Running: "3.3.1"}, "Installing 3.3.1 | Opens again by itself | Pause converting (off)" + tail},
+		// Update automatically: the task gets it, with nobody asked.
+		{"getting the server's release", ahead, Install{}, "Getting 3.3.1 | Robin's server runs 3.3.1 | Pause converting (off)" + tail},
+		{"not out for Windows yet", ahead, Install{Missing: "3.3.1"}, "Robin's server is on 3.3.1 | 3.3.1 isn't out for Windows yet · looking again | Pause converting" + tail},
+		// Only someone can install it: the item says which version, and
+		// Windows asks for an administrator after the click.
+		{"Update automatically off", manual, Install{}, "Robin's server is on 3.3.1 | Update automatically is off | [shield] Install WatchMyMedia 3.3.1…" + tail},
+		{"the last try failed", ahead, Install{Problem: "the installer for WatchMyMedia 3.3.1 stopped with code 1"}, "Robin's server is on 3.3.1 | Couldn't install 3.3.1 · trying again | [shield] Install WatchMyMedia 3.3.1…" + tail},
+		{"a download WatchMyMedia didn't sign", ahead, Install{Problem: "not signed", Unsigned: true}, "Robin's server is on 3.3.1 | The download didn't check out · trying again | [shield] Install WatchMyMedia 3.3.1…" + tail},
+		{"no update task", ahead, Install{NoTask: true}, "Robin's server is on 3.3.1 | This PC can't get 3.3.1 by itself | [shield] Install WatchMyMedia 3.3.1…" + tail},
+		{"the update folder refused", ahead, blocked, `Robin's server is on 3.3.1 | Delete C:\ProgramData\WatchMyMedia Worker Update first | [shield] Install WatchMyMedia 3.3.1…` + tail},
+		{"a server not on a release", running(Status{State: StateNeedsUpdate, Error: ErrVersion, Server: Server{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.10:27587", Version: "dev"}}), Install{}, "Robin's server is on dev | This PC can't get it by itself | Pause converting" + tail},
+		{"a server older than the floor", running(Status{State: StateNeedsUpdate, Error: ErrVersion, Server: Server{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.10:27587", Version: "3.2.3"}}), Install{Installed: "3.3.0"}, "Robin's server needs an update first | It's on 3.2.3, this PC on 3.3.0 | Pause converting" + tail},
+		{"waiting for an admin", running(Status{State: StateWaiting, Code: "M3TA"}), Install{}, "Waiting for an admin to approve it | Code M3TA | Continue setup…" + tail},
+		{"asking", running(Status{State: StateAsking}), Install{}, "Asking Robin's server | Just a moment | Continue setup…" + tail},
+		{"testing", running(Status{State: StateTesting}), Install{}, "Testing its graphics card | About a minute | Pause converting" + tail},
+		{"turned away", running(Status{State: StateTurnedAway}), Install{}, "Robin's server turned this PC away | Set it up again to ask again | Continue setup…" + tail},
+		{"starting", View{Phase: PhaseRunning}, Install{}, "Starting | For your server | Continue setup… | Open your server (off) | Settings | Quit WatchMyMedia"},
+		{"not set up", View{Phase: PhaseIdle}, Install{}, "Not set up yet | Choose a server to help | Continue setup… | Open your server (off) | Settings | Quit WatchMyMedia"},
+	} {
+		if got := texts(Menu(c.v, c.in)); got != c.want {
+			t.Errorf("%s:\n got %s\nwant %s", c.name, got, c.want)
+		}
 	}
-	if top, sub := SettingsStatus(ahead, blocked); top != "Couldn't update to 3.3.1" || !strings.Contains(sub, "WatchMyMedia Worker Update") {
+	if top, sub := SettingsStatus(ahead, blocked); top != "Robin's server is on 3.3.1" || !strings.Contains(sub, "WatchMyMedia Worker Update") {
 		t.Errorf("Settings says %q, %q", top, sub)
 	}
 	if got := texts(Menu(manual, Install{Missing: "3.3.1"})); strings.Contains(got, "Install WatchMyMedia") {
@@ -281,12 +323,6 @@ func TestTheMenuInItsFourStates(t *testing.T) {
 	away := running(Status{State: StateUnreachable})
 	away.Reached = time.Date(2026, 12, 18, 20, 41, 0, 0, time.Local)
 	if got := texts(Menu(away, Install{})); got != "Can't reach Robin's server | Trying again · last reached 20:41 | Try now | Open Robin's server (off) | Settings | Quit WatchMyMedia" {
-		t.Error(got)
-	}
-	if got := texts(Menu(running(Status{State: StateWaiting, Code: "M3TA"}), Install{})); got != "Waiting for approval | Code M3TA on Robin's server | Continue setup… | Open Robin's server | Settings | Quit WatchMyMedia" {
-		t.Error(got)
-	}
-	if got := texts(Menu(View{Phase: PhaseIdle}, Install{})); got != "Not set up yet | Choose the server this PC helps | Continue setup… | Open your server (off) | Settings | Quit WatchMyMedia" {
 		t.Error(got)
 	}
 	if got := texts(Menu(View{Phase: PhaseFailed, Error: "the worker service isn't answering"}, Install{})); got != "The worker stopped | Starting it again | Try now | Open your server (off) | Settings | Quit WatchMyMedia" {
@@ -470,7 +506,9 @@ func TestSetupSaysWhatToDoAtEachStep(t *testing.T) {
 		{"typing an address on a public network", Setup{Role: RoleWorker, Looked: true, Public: true, Typing: true}, View{}, func(s Screen) bool {
 			return s.List && s.Under.Act == ActNone && s.Heading == "Which server will this PC help?"
 		}},
-		{"asking", worker, View{Phase: PhaseStarting}, func(s Screen) bool { return s.Busy && s.Heading == "Asking Robin's server to let this PC in" }},
+		{"asking", worker, View{Phase: PhaseStarting}, func(s Screen) bool {
+			return s.Busy && s.Heading == "Asking Robin's server" && s.Body == "This PC asks to help. In a moment it shows a code for an admin to approve."
+		}},
 		{"keeps stopping", worker, View{Phase: PhaseFailed, Error: "the worker stopped: exit status 1"}, func(s Screen) bool {
 			return s.Fix.Act == ActShowLogs && s.Primary.Act == ActTryAgain && strings.HasPrefix(s.Body, "the worker stopped")
 		}},
@@ -666,7 +704,7 @@ func TestSettingsSaysWhatWasApproved(t *testing.T) {
 	if head, sub := SettingsStatus(paused, Install{}); head != "Paused" || sub != "Robin's server sends it no new plays until Take new plays is on again" {
 		t.Errorf("paused: %q %q", head, sub)
 	}
-	if head, _ := SettingsStatus(going, Install{Running: "3.3.1"}); head != "Updating to 3.3.1" {
+	if head, _ := SettingsStatus(going, Install{Running: "3.3.1"}); head != "Installing 3.3.1" {
 		t.Errorf("updating: %q", head)
 	}
 	if h, _ := SettingsStatus(running(Status{State: StateUnreachable, Server: server}), Install{}); h != "Can't reach Robin's server" {
@@ -719,13 +757,6 @@ func TestEachRefusalSaysWhenAndOffersAnotherServer(t *testing.T) {
 		s.Primary.Act != ActAddress || s.Other.Act != ActChoose {
 		t.Errorf("proxied: %+v", s)
 	}
-	// A server on a version that isn't out for Windows yet.
-	ahead := Setup{Role: RoleWorker, Server: robin, Install: Install{Missing: "3.3.1"}}
-	v := running(Status{State: StateNeedsUpdate, Error: ErrVersion, Update: &Update{Version: "3.3.1"}})
-	s = ahead.Screen(ahead.Page(v, now), v, d)
-	if s.Body != "Robin's server is on 3.3.1, which isn't out for Windows yet. This PC waits and updates by itself when it is." {
-		t.Errorf("not out for Windows: %+v", s)
-	}
 	// Left without telling it: above the servers, with no button.
 	left := Setup{Role: RoleWorker, Left: robin, Looked: true, Found: 1}
 	s = left.Screen(left.Page(running(Status{State: StateFinding}), now), running(Status{State: StateFinding}), d)
@@ -773,12 +804,28 @@ func TestAFaultAfterJoiningIsShownWithItsFixInSettings(t *testing.T) {
 }
 
 func TestPlaysAtOnce(t *testing.T) {
-	c := PlaysChoices(6)
-	if len(c) != MostPlays+1 || c[0] != "Automatic (6)" || c[4] != "4" {
-		t.Errorf("%v", c)
+	numbers := func(first string) string {
+		out := []string{first}
+		for n := 1; n <= 16; n++ {
+			out = append(out, strconv.Itoa(n))
+		}
+		return strings.Join(out, ",")
 	}
-	if PlaysChoices(0)[0] != "Automatic" {
-		t.Error(PlaysChoices(0)[0])
+	// Automatic (N), then 1 to 16; before it has measured, Automatic
+	// alone, unless a number is set from before a test again.
+	for _, c := range []struct {
+		measured, current, chosen int
+		want                      string
+	}{
+		{0, 0, 0, "Automatic"},
+		{6, 0, 0, numbers("Automatic (6)")},
+		{7, 3, 3, numbers("Automatic (7)")},
+		{20, 16, 16, numbers("Automatic (20)")},
+		{0, 5, 5, numbers("Automatic")},
+	} {
+		if got := strings.Join(PlaysChoices(c.measured, c.current), ","); got != c.want || PlaysIndex(c.current) != c.chosen {
+			t.Errorf("measured %d, set to %d: %s, choice %d", c.measured, c.current, got, PlaysIndex(c.current))
+		}
 	}
 	for _, n := range []int{0, 1, 4, MostPlays} {
 		if PlaysAt(PlaysIndex(n)) != n {
@@ -787,5 +834,104 @@ func TestPlaysAtOnce(t *testing.T) {
 	}
 	if PlaysIndex(40) != MostPlays || PlaysAt(-1) != 0 {
 		t.Error("out of range")
+	}
+}
+
+// Updating shows from the moment the update starts, with a second page
+// while its installer runs, and each reason it can't update is a card of
+// its own under the server's version, with its mark and its fix.
+func TestEachReasonItCantUpdateIsACardOfItsOwn(t *testing.T) {
+	now := time.Date(2026, 12, 18, 21, 0, 0, 0, time.Local)
+	twelve := func(t time.Time) string { return t.Format("3:04 PM") }
+	install := Button{Act: ActInstall, Text: "Install WatchMyMedia 3.3.1…", Shield: true}
+	ahead := Status{State: StateNeedsUpdate, Error: ErrVersion, Update: &Update{Version: "3.3.1"}}
+	off := ahead
+	off.AutoUpdate = new(false)
+	folder := `C:\ProgramData\WatchMyMedia Worker Update`
+	refused := folder + " was made by another account, which could still change who may open it, so WatchMyMedia won't keep its files there. As an administrator, make Administrators its owner in its Properties › Security › Advanced, or delete it, then try again."
+	for _, c := range []struct {
+		name           string
+		in             Install
+		s              Status
+		clock          func(time.Time) string
+		mark           Mark
+		heading, body  string
+		primary, other Button
+		updating, busy bool
+	}{
+		{name: "getting it", s: ahead, updating: true, busy: true, heading: "Updating this PC",
+			body: "Robin's server runs 3.3.1. This PC installs it, opens again and asks to join by itself."},
+		{name: "while its installer runs", in: Install{Running: "3.3.1"}, s: ahead, updating: true, busy: true, heading: "Updating this PC",
+			body: "Installing 3.3.1. WatchMyMedia opens again by itself in a moment."},
+		{name: "Update automatically off", s: off, mark: MarkWarning, heading: "Robin's server is on 3.3.1",
+			body:    "Update automatically is off, so this PC doesn't install 3.3.1 by itself. Turn it on, or install 3.3.1 on this PC yourself, and it joins.",
+			primary: Button{Act: ActAutoUpdate, Text: "Turn on Update automatically"}, other: install},
+		{name: "not out for Windows yet", in: Install{Missing: "3.3.1"}, s: ahead, mark: MarkInfo, heading: "Robin's server is on 3.3.1",
+			body: "3.3.1 isn't out for Windows yet. This PC looks for it again by itself between 03:00 and 04:00, installs it, and joins."},
+		{name: "not out, on a 12-hour clock", in: Install{Missing: "3.3.1"}, s: ahead, clock: twelve, mark: MarkInfo, heading: "Robin's server is on 3.3.1",
+			body: "3.3.1 isn't out for Windows yet. This PC looks for it again by itself between 3:00 AM and 4:00 AM, installs it, and joins."},
+		{name: "the last try failed", in: Install{Problem: "the installer stopped with code 1"}, s: ahead, mark: MarkError, heading: "Robin's server is on 3.3.1",
+			body:    "This PC couldn't install 3.3.1. It tries again by itself between 03:00 and 04:00, or install 3.3.1 on this PC yourself, and it joins.",
+			primary: install},
+		{name: "a download WatchMyMedia didn't sign", in: Install{Problem: "not signed", Unsigned: true}, s: ahead, mark: MarkError, heading: "Robin's server is on 3.3.1",
+			body: "The copy of 3.3.1 this PC downloaded wasn't signed by WatchMyMedia, so it wasn't installed. It tries again by itself between 03:00 and 04:00."},
+		{name: "no update task", in: Install{NoTask: true}, s: ahead, mark: MarkWarning, heading: "Robin's server is on 3.3.1",
+			body:    "This copy of WatchMyMedia can't update itself. Install 3.3.1 on this PC, and it joins by itself.",
+			primary: install},
+		{name: "the update folder refused", in: Install{Problem: "…", Blocked: folder, Refused: refused}, s: ahead, mark: MarkError, heading: "Robin's server is on 3.3.1",
+			body:    "This PC can't install 3.3.1: " + refused,
+			primary: Button{Act: ActInstall, Text: "Try again", Shield: true}},
+		{name: "a server not on a release", s: Status{State: StateNeedsUpdate, Error: ErrVersion, Server: Server{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.10:27587", Version: "dev"}},
+			mark: MarkWarning, heading: "Robin's server is on dev",
+			body:    "That isn't a release, so this PC can't get it by itself. Install the same build of WatchMyMedia on this PC, and it joins.",
+			primary: Button{Act: ActAskAgain, Text: "Try again"}},
+	} {
+		u := Setup{Role: RoleWorker, Server: robin, Install: c.in}
+		v := running(c.s)
+		p := u.Page(v, now)
+		s := u.Screen(p, v, Details{Now: now, AppVersion: "3.3.0", Clock: c.clock})
+		if p.Updating != c.updating || s.Mark != c.mark || s.Heading != c.heading || s.Body != c.body || s.Busy != c.busy ||
+			s.Primary != c.primary || s.Other != c.other || s.Step != "Step 2 of 3" || !s.Back {
+			t.Errorf("%s:\n got %+v\nwant %v %q %q %+v %+v", c.name, s, c.mark, c.heading, c.body, c.primary, c.other)
+		}
+	}
+}
+
+// Each fault has the mark its card is drawn with: an error, or a warning.
+func TestEachFaultHasItsMark(t *testing.T) {
+	for f, want := range map[Fault]Mark{FaultNoAnswer: MarkError, FaultNotLocal: MarkError, FaultTwins: MarkError, FaultStopped: MarkError,
+		FaultExpired: MarkWarning, FaultBehind: MarkWarning, FaultGone: MarkWarning, FaultTurned: MarkWarning, FaultBusy: MarkWarning} {
+		if got := (Setup{Role: RoleWorker, Server: robin}).Screen(Page{Step: StepApprove, Fault: f}, running(Status{}), Details{}).Mark; got != want {
+			t.Errorf("%s: mark %d, not %d", f, got, want)
+		}
+	}
+	if m := (Setup{Role: RoleWorker, Server: robin}).Screen(Page{Step: StepApprove, Code: "M3TA", Request: "4be0a3c19d2f7e65"}, running(Status{State: StateWaiting}), Details{}).Mark; m != MarkNone {
+		t.Errorf("the code has a mark: %d", m)
+	}
+}
+
+// A PC that never ran a server uninstalls without a word of a library, and
+// says what goes and which server it stops converting for.
+func TestUninstallingAPCThatNeverRanAServer(t *testing.T) {
+	for _, c := range []struct {
+		service bool
+		server  string
+		want    string
+	}{
+		{true, "Robin's server", "The app, the WatchMyMedia worker service, its shortcuts, its update task and the firewall rule will be removed. This PC stops converting for Robin's server, which forgets it."},
+		{false, "Robin's server", "The app, its shortcuts, its update task and the firewall rule will be removed. This PC stops converting for Robin's server, which forgets it."},
+		{false, "", "The app, its shortcuts, its update task and the firewall rule will be removed."},
+	} {
+		if got := UninstallWords(c.service, c.server); got != c.want || strings.Contains(got, "library") {
+			t.Errorf("%q", got)
+		}
+	}
+	dir := t.TempDir()
+	if s := Followed(dir); s != (Server{}) {
+		t.Errorf("followed %+v with no file", s)
+	}
+	_ = os.WriteFile(filepath.Join(dir, FollowedFile), []byte(`{"id":"srv-1","name":"Robin's server","address":"http://192.0.2.10:27587"}`), 0o600)
+	if s := Followed(dir); s.Name != "Robin's server" || FollowedID(dir) != "srv-1" {
+		t.Errorf("%+v", s)
 	}
 }

@@ -306,7 +306,7 @@ func finish(l *Link, p Progress, err error, rolledBack bool) error {
 		if errors.As(err, &n) {
 			p.Message = n.Error()
 		}
-		p.Reference = strings.TrimPrefix(reference(err)+" · "+time.Now().Format("2 Jan 2006, 3:04 PM"), " · ")
+		p.Reference, p.At = reference(err), time.Now()
 		p.RolledBack = rolledBack
 	}
 	tell(l, p)

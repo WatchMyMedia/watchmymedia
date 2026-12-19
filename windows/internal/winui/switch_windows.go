@@ -443,10 +443,7 @@ func (a *app) switchFailed(p service.Progress, heading, asBefore, logs string) b
 	case p.RolledBack:
 		content += " Nothing was lost: " + asBefore + "."
 	}
-	footer := ""
-	if p.Reference != "" {
-		footer = "Reference: " + p.Reference
-	}
+	footer := p.ReferenceLine(localDateTime)
 	const showLogs, tryAgain = 101, 102
 	switch (&dialog{icon: tdErrorIcon, instruction: instruction, content: content, footer: footer,
 		buttons: []dialogButton{{showLogs, "Show logs"}, {tryAgain, "Try again"}}, common: 0x20, defaultButton: showLogs}).show() {

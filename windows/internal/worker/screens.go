@@ -33,7 +33,29 @@ const (
 	ActRole              // the first question's Continue: the choice picked
 	ActQuit              // close setup on the first launch, and the app with it
 	ActOpenServer        // open the server's page in the browser
+	ActAutoUpdate        // turn on Update automatically
+	ActInstall           // install the server's release, as an administrator
 )
+
+// Mark is the sign beside a fault's heading, Windows' own: an error, a
+// warning, or information for a wait that isn't a fault.
+type Mark int
+
+const (
+	MarkNone Mark = iota
+	MarkError
+	MarkWarning
+	MarkInfo
+)
+
+// marks are each fault's sign; FaultAhead's depends on why it can't
+// update.
+var marks = map[Fault]Mark{
+	FaultPublic: MarkError, FaultNoAnswer: MarkError, FaultNotLocal: MarkError, FaultProxied: MarkError,
+	FaultChanged: MarkError, FaultTwice: MarkError, FaultTwins: MarkError, FaultStopped: MarkError,
+	FaultBusy: MarkWarning, FaultBehind: MarkWarning, FaultExpired: MarkWarning, FaultTurned: MarkWarning,
+	FaultRemoved: MarkWarning, FaultGone: MarkWarning, FaultLeft: MarkWarning, FaultNoGPU: MarkWarning,
+}
 
 // Button is a button and its words; no Action is no button.
 type Button struct {
@@ -61,6 +83,7 @@ func (a Action) Admin() bool { return a == ActContinue || a == ActAskAgain || a 
 // Screen is the words and buttons of setup's page.
 type Screen struct {
 	Step    string // Step 1 of 3, or none on the first question
+	Mark    Mark   // beside the heading, for a fault
 	Heading string
 	Body    string
 	Options []Option // the first question's two choices
@@ -89,13 +112,27 @@ type Details struct {
 	Service    bool // the worker runs as the service
 	// Now words when it may ask again.
 	Now time.Time
+	// Clock is a time of day in the PC's own format; 24 hours without it.
+	Clock func(time.Time) string
+}
+
+// at is the hour h today, in the PC's own format.
+func (d Details) at(h int) string {
+	t := time.Date(2000, 1, 1, h, 0, 0, 0, time.Local)
+	if d.Clock != nil {
+		return d.Clock(t)
+	}
+	return t.Format("15:04")
 }
 
 // Screen is setup's page in words.
 func (u Setup) Screen(p Page, v View, d Details) Screen {
 	sc := u.screen(p, v, d)
 	for _, b := range []*Button{&sc.Fix, &sc.Primary, &sc.Other} {
-		b.Shield = d.Service && b.Act.Admin()
+		b.Shield = d.Service && b.Act.Admin() || b.Act == ActInstall
+	}
+	if sc.Mark == MarkNone {
+		sc.Mark = marks[p.Fault]
 	}
 	return sc
 }
@@ -200,19 +237,43 @@ func (u Setup) screen(p Page, v View, d Details) Screen {
 		sc.Body = "It's on " + version + " and this PC on " + d.AppVersion + ". Update " + server + ", and this PC joins by itself."
 		sc.Primary = Button{Act: ActOpenServer, Text: "Open " + server}
 	case FaultAhead:
-		// No update: the server's version isn't a release, which never is
-		// out for Windows.
+		// Each reason it can't update, under the server's version.
 		version := s.Server.Version
 		if s.Update != nil {
 			version = s.Update.Version
 		}
-		sc.Heading = "This PC needs WatchMyMedia " + version
-		if s.Update == nil || u.Install.Missing == version {
-			sc.Body = server + " is on " + version + ", which isn't out for Windows yet. This PC waits and updates by itself when it is."
-		} else {
-			sc.Body = server + " runs WatchMyMedia " + version + ", and this PC " + d.AppVersion + ". Install WatchMyMedia " + version + " on this PC, then try again."
+		sc.Heading = server + " is on " + version
+		install := Button{Act: ActInstall, Text: "Install WatchMyMedia " + version + "…"}
+		daily := "between " + d.at(UpdateHour) + " and " + d.at(UpdateHour+int(UpdateWithin/time.Hour))
+		switch UpdateHold(s, u.Install) {
+		case HoldNotOut:
+			sc.Mark = MarkInfo
+			sc.Body = version + " isn't out for Windows yet. This PC looks for it again by itself " + daily + ", installs it, and joins."
+		case HoldOff:
+			sc.Mark = MarkWarning
+			sc.Body = "Update automatically is off, so this PC doesn't install " + version + " by itself. Turn it on, or install " + version + " on this PC yourself, and it joins."
+			sc.Primary, sc.Other = Button{Act: ActAutoUpdate, Text: "Turn on Update automatically"}, install
+		case HoldFailed:
+			sc.Mark = MarkError
+			sc.Body = "This PC couldn't install " + version + ". It tries again by itself " + daily + ", or install " + version + " on this PC yourself, and it joins."
+			sc.Primary = install
+		case HoldUnsigned:
+			sc.Mark = MarkError
+			sc.Body = "The copy of " + version + " this PC downloaded wasn't signed by WatchMyMedia, so it wasn't installed. It tries again by itself " + daily + "."
+		case HoldNoTask:
+			sc.Mark = MarkWarning
+			sc.Body = "This copy of WatchMyMedia can't update itself. Install " + version + " on this PC, and it joins by itself."
+			sc.Primary = install
+		case HoldFolder:
+			sc.Mark = MarkError
+			sc.Body = "This PC can't install " + version + ": " + cmp.Or(u.Install.Refused, u.Install.Blocked+" was made by another account.")
+			sc.Primary = Button{Act: ActInstall, Text: "Try again"}
+		default:
+			// Not a release, such as a build of its own: none is out.
+			sc.Mark = MarkWarning
+			sc.Body = "That isn't a release, so this PC can't get it by itself. Install the same build of WatchMyMedia on this PC, and it joins."
+			sc.Primary = Button{Act: ActAskAgain, Text: "Try again"}
 		}
-		sc.Primary = Button{Act: ActAskAgain, Text: "Try again"}
 	case FaultProxied:
 		sc.Heading = server + " is reached through a proxy"
 		sc.Body = "From there it can't tell that this PC is on its network, so it lets no machine ask that way. Choose the server by its own address"
@@ -254,12 +315,16 @@ func (u Setup) screen(p Page, v View, d Details) Screen {
 	default:
 		switch {
 		case p.Updating:
-			sc.Heading = "Updating this PC first"
-			sc.Body = server + " runs a newer WatchMyMedia, " + s.Update.Version + ". This PC updates to it, then asks to join."
-			sc.Busy = true
+			// From the moment the update starts, then while its
+			// installer runs, which closes WatchMyMedia.
+			sc.Heading, sc.Busy = "Updating this PC", true
+			sc.Body = server + " runs " + s.Update.Version + ". This PC installs it, opens again and asks to join by itself."
+			if in := u.Install.Running; in != "" {
+				sc.Body = "Installing " + in + ". WatchMyMedia opens again by itself in a moment."
+			}
 		case p.Asking:
-			sc.Heading = "Asking " + server + " to let this PC in"
-			sc.Body = "It shows a code for an admin to approve."
+			sc.Heading = "Asking " + server
+			sc.Body = "This PC asks to help. In a moment it shows a code for an admin to approve."
 			sc.Busy = true
 		default:
 			sc.Heading = "Approve this PC"
@@ -306,12 +371,17 @@ func ApproveLink(v View, chosen *Server) (string, bool) {
 // MostPlays is the most plays Settings offers at once.
 const MostPlays = 16
 
-// PlaysChoices are Settings' Plays at once: automatic first, as many as
-// the PC measured, then a number.
-func PlaysChoices(measured int) []string {
+// PlaysChoices are Settings' Plays at once: "Automatic (N)", N the plays
+// this PC measured, then 1 to MostPlays, the rule every app follows.
+// Before it has measured, Automatic alone, unless a number is set from
+// before a test again: then Automatic, without a number, and the numbers,
+// so that the one set is still shown.
+func PlaysChoices(measured, current int) []string {
 	out := []string{"Automatic"}
 	if measured > 0 {
 		out[0] = "Automatic (" + strconv.Itoa(measured) + ")"
+	} else if current <= 0 {
+		return out
 	}
 	for n := 1; n <= MostPlays; n++ {
 		out = append(out, strconv.Itoa(n))
@@ -373,7 +443,6 @@ func (u Setup) notice(f Fault, s Status, server string) Notice {
 			Body:    "Something at " + at + " answers as " + server + ", but not with the key this PC trusts. If " + server + " was reinstalled or restored from a backup, ask to join it again. If not, leave this PC as it is.",
 			Primary: Button{Act: ActAskAgain, Text: "Ask again"}}
 	case FaultTwins:
-		// No board draws it yet; the Mac's words.
 		var at []string
 		for _, o := range s.Twins() {
 			at = append(at, cmp.Or(hostname(o.Address), o.Address))
@@ -390,9 +459,9 @@ func (u Setup) notice(f Fault, s Status, server string) Notice {
 			Body:    server + " also sees it from " + from + ", and lets in only one. That's usually a copy of this PC's disk. Join this PC as a new machine, then remove the copy on the server's page.",
 			Primary: Button{Act: ActJoinNew, Text: "Join as a new machine"}}
 	}
-	// Removed for a reason this app doesn't know: no board draws it.
+	// Removed for a reason this app doesn't know.
 	return Notice{Heading: server + " no longer lets this PC in",
-		Body:    "To help again, ask to join; an admin approves it once more.",
+		Body:    "Its key no longer works there. Ask again to have an admin approve it.",
 		Primary: Button{Act: ActAskAgain, Text: "Ask again"}, Other: Button{Act: ActChoose, Text: "Choose another server"}}
 }
 

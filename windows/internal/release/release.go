@@ -138,6 +138,11 @@ func Bare(v string) string { return strings.TrimPrefix(strings.TrimSpace(v), "v"
 // ErrNotReleased: the feed has no Windows installer of that version yet.
 var ErrNotReleased = errors.New("not released for Windows yet")
 
+// ErrUnsigned: what was downloaded didn't check out as WatchMyMedia's
+// release, by the release list's signature, size and hash, its Windows
+// signature or the version it says it installs. Get wraps it.
+var ErrUnsigned = errors.New("what it downloaded wasn't signed by WatchMyMedia")
+
 // A Fetcher gets the installer of exactly one version, as the release list
 // gives it, and checks it twice: against the list's Ed25519 signature for
 // that version, as WinSparkle checks an update, and by its own Authenticode
@@ -193,10 +198,12 @@ func (f Fetcher) Get(ctx context.Context, v, dir string) (Release, string, error
 		return r, "", fmt.Errorf("the installer: %w", err)
 	}
 	if err = r.Check(b, f.Key); err != nil {
-		return r, "", err
+		return r, "", fmt.Errorf("%w: %w", ErrUnsigned, err)
 	}
 	if err = files.Replace(file, b); err == nil {
-		err = f.verify(r, file, b)
+		if err = f.verify(r, file, b); err != nil {
+			err = fmt.Errorf("%w: %w", ErrUnsigned, err)
+		}
 	}
 	if err != nil {
 		_ = os.Remove(file)

@@ -90,6 +90,14 @@ func TestTheInstallerChecksBeforeItStopsAndPutsBackWhenItFails(t *testing.T) {
 		!strings.Contains(nsi, `${GetOptions} $0 "/REASON=" $ReasonFile`) || !strings.Contains(nsi, `FileWriteUTF16LE /BOM $9 "$0"`) {
 		t.Error("an install that stops doesn't say why to the update task")
 	}
+	// A PC that never ran a server uninstalls with the app's words, which
+	// say nothing of a library, and no box to delete one.
+	page := nsi[strings.Index(nsi, "Function un.DataPage"):]
+	page = page[:strings.Index(page, "FunctionEnd")]
+	if !strings.Contains(nsi, `-uninstall-words "$PLUGINSDIR\uninstall-words.txt"' $0`) || !strings.Contains(nsi, "StrCpy $NoLibrary 1") ||
+		!strings.Contains(page, "${If} $NoLibrary == 0\n  ${NSD_CreateCheckbox}") {
+		t.Error("the uninstaller offers to delete a library a PC never had")
+	}
 	failed := nsi[strings.Index(nsi, "Function .onInstFailed"):]
 	failed = failed[:strings.Index(failed, "FunctionEnd")]
 	for _, undo := range []string{`PutBack "WatchMyMedia.exe"`, "-service start", "-service worker-start", "-desktop-action reopen"} {

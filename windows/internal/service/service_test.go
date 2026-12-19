@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"watchmymedia/windows/internal/worker"
 )
@@ -257,5 +258,25 @@ func TestTheProgramsKeyFileIsntTheServicesKeyFolder(t *testing.T) {
 	sealed := filepath.Dir(WorkerKeyFile(dir))
 	if f, k := strings.ToLower(file), strings.ToLower(sealed); f == k || strings.HasPrefix(f, k+string(filepath.Separator)) {
 		t.Fatalf("the program's key file %s is the service's key folder %s", file, sealed)
+	}
+}
+
+// A step that failed says when in the PC's own words for a date and a
+// time, which only the tray knows: the step sends the time itself.
+func TestTheReferenceLineSaysWhenAsThePCWordsIt(t *testing.T) {
+	at := time.Date(2026, 12, 18, 20, 16, 0, 0, time.Local)
+	pc := func(t time.Time) string { return t.Format("02/01/2006 15:04") }
+	for _, c := range []struct {
+		p    Progress
+		want string
+	}{
+		{Progress{Reference: "StartService, error 1053", At: at}, "Reference: StartService, error 1053 · 18/12/2026 20:16"},
+		{Progress{At: at}, "Reference: 18/12/2026 20:16"},
+		{Progress{Reference: "error 1072"}, "Reference: error 1072"},
+		{Progress{}, ""},
+	} {
+		if got := c.p.ReferenceLine(pc); got != c.want {
+			t.Errorf("%q, not %q", got, c.want)
+		}
 	}
 }

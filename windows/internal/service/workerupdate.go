@@ -60,13 +60,39 @@ type Attempt struct {
 	Problem     string `json:"problem,omitempty"`
 	NotReleased bool   `json:"notReleased,omitempty"`
 	// Blocked is the folder it updates from when someone else made it
-	// first: no try succeeds until an administrator deletes it.
+	// first: no try succeeds until an administrator deletes it. Refused
+	// says why, and the fix, in words.
 	Blocked string `json:"blocked,omitempty"`
+	Refused string `json:"refused,omitempty"`
+	// Unsigned: what it downloaded wasn't signed by WatchMyMedia.
+	Unsigned bool `json:"unsigned,omitempty"`
+	// Installing: the installer runs, got and checked. Running without
+	// it, the task is getting it.
+	Installing bool `json:"installing,omitempty"`
 }
 
 // Failed: the last try of v didn't install it.
 func (a Attempt) Failed(v string) bool {
 	return a.Version == release.Bare(v) && !a.Running && a.Problem != ""
+}
+
+// Install is what the tray says of updating to version, the server's,
+// from this record of the last try: installed is the tray's own version,
+// and noTask that it found no update task to ask.
+func (a Attempt) Install(version, installed string, noTask bool) worker.Install {
+	in := worker.Install{Installed: installed, NoTask: noTask}
+	switch {
+	case a.Version != release.Bare(version):
+	case a.Running && a.Installing:
+		in.Running = a.Version
+	case a.Running:
+		in.Getting = a.Version
+	case a.NotReleased:
+		in.Missing = a.Version
+	case a.Failed(version):
+		in.Problem, in.Unsigned, in.Blocked, in.Refused = a.Problem, a.Unsigned, a.Blocked, a.Refused
+	}
+	return in
 }
 
 // wanted is the version to ask the update task for: the one the worker's
@@ -168,9 +194,9 @@ func (u Updater) Install(ctx context.Context, v string, asked bool) error {
 	fail := func(code int, err error) error {
 		u.Log(err.Error())
 		a := Attempt{Version: v, At: u.Now(), Failures: failures + 1, Code: code, Problem: err.Error(),
-			NotReleased: errors.Is(err, release.ErrNotReleased)}
+			NotReleased: errors.Is(err, release.ErrNotReleased), Unsigned: errors.Is(err, release.ErrUnsigned)}
 		if no := (*NotOursError)(nil); errors.As(err, &no) {
-			a.Blocked = no.Dir
+			a.Blocked, a.Refused = no.Dir, no.Error()
 		}
 		_ = u.Records.Save(a)
 		return err
@@ -193,6 +219,7 @@ func (u Updater) Install(ctx context.Context, v string, asked bool) error {
 		return fail(-1, fmt.Errorf("WatchMyMedia %s, which the worker's server runs, isn't installed: %w", v, err))
 	}
 	u.Log("Installing WatchMyMedia " + v + ", which the worker's server runs, in place of " + cmp.Or(u.Installed, "this version"))
+	_ = u.Records.Save(Attempt{Version: v, At: u.Now(), Failures: failures, Running: true, Installing: true})
 	// A silent installer says why it stopped only in this file.
 	said := filepath.Join(u.Work, InstallerSaid)
 	_ = os.Remove(said)
@@ -308,8 +335,9 @@ func UpdateTaskXML(exe string) []byte {
 	t.Registration.URI = UpdateTask
 	t.Triggers.Event.Enabled = true
 	t.Triggers.Event.Subscription = fmt.Sprintf(`<QueryList><Query Id="0" Path="Application"><Select Path="Application">*[System[Provider[@Name='%s'] and EventID=%d]]</Select></Query></QueryList>`, UpdateSource, UpdateEvent)
-	t.Triggers.Daily.StartBoundary = "2026-01-01T03:00:00"
-	t.Triggers.Daily.RandomDelay = "PT1H"
+	// The hours setup names: it looks again between them.
+	t.Triggers.Daily.StartBoundary = fmt.Sprintf("2026-01-01T%02d:00:00", worker.UpdateHour)
+	t.Triggers.Daily.RandomDelay = fmt.Sprintf("PT%dH", int(worker.UpdateWithin/time.Hour))
 	t.Triggers.Daily.Enabled = true
 	t.Triggers.Daily.Days = 1
 	t.Principal.ID, t.Principal.UserID, t.Principal.RunLevel = "System", "S-1-5-18", "HighestAvailable"

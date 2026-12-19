@@ -650,11 +650,7 @@ func (a *app) startsMenu(m uintptr, asService bool) {
 	}{{itemWhenOpened, "When I open WatchMyMedia"}, {itemAtSignIn, "When I sign in"}, {itemAsService, "Before anyone signs in"}} {
 		appendMenu.Call(sub, flags, item.id, uintptr(unsafe.Pointer(u16(item.text))))
 	}
-	if bmp := shieldBitmap(); bmp != 0 {
-		info := menuItemInfo{mask: 0x80, bitmap: bmp} // MIIM_BITMAP
-		info.size = uint32(unsafe.Sizeof(info))
-		setMenuItemInfo.Call(sub, itemAsService, 0, uintptr(unsafe.Pointer(&info)))
-	}
+	shieldItem(sub, itemAsService)
 	checked := uintptr(itemWhenOpened)
 	switch {
 	case asService:
@@ -683,25 +679,39 @@ type menuItemInfo struct {
 }
 
 var setMenuItemInfo = user32.NewProc("SetMenuItemInfoW")
+
+// shieldItem puts Windows' shield beside a menu item that Windows asks an
+// administrator for.
+func shieldItem(menu, id uintptr) {
+	if bmp := shieldBitmap(); bmp != 0 {
+		info := menuItemInfo{mask: 0x80, bitmap: bmp} // MIIM_BITMAP
+		info.size = uint32(unsafe.Sizeof(info))
+		setMenuItemInfo.Call(menu, id, 0, uintptr(unsafe.Pointer(&info)))
+	}
+}
+
 var checkMenuRadioItem = user32.NewProc("CheckMenuRadioItem")
 
-// shieldIcon is Windows' shield at the small icon size, a new icon each
-// time: SHGetStockIconInfo(SIID_SHIELD, SHGSI_ICON | SHGSI_SMALLICON).
-func shieldIcon() uintptr {
-	type stockIcon struct {
+// stockIcon is one of Windows' own icons at the small icon size, a new
+// icon each time: SHGetStockIconInfo(id, SHGSI_ICON | SHGSI_SMALLICON).
+func stockIcon(id uintptr) uintptr {
+	type info struct {
 		size        uint32
 		icon        uintptr
 		systemImage int32
 		index       int32
 		path        [260]uint16
 	}
-	si := stockIcon{}
+	si := info{}
 	si.size = uint32(unsafe.Sizeof(si))
-	if r, _, _ := shell32.NewProc("SHGetStockIconInfo").Call(77, 0x100|0x1, uintptr(unsafe.Pointer(&si))); r != 0 {
+	if r, _, _ := shell32.NewProc("SHGetStockIconInfo").Call(id, 0x100|0x1, uintptr(unsafe.Pointer(&si))); r != 0 {
 		return 0
 	}
 	return si.icon
 }
+
+// shieldIcon is Windows' shield (SIID_SHIELD).
+func shieldIcon() uintptr { return stockIcon(77) }
 
 // smallShield is one shield icon, kept for the windows that show it.
 var smallShield = sync.OnceValue(shieldIcon)

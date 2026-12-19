@@ -48,10 +48,10 @@ func TestTheProgramsVersionsAreShownAndComparedBare(t *testing.T) {
 	}
 	f.mu.Unlock()
 	// The update task records 3.3.1 as it installs it.
-	if head, sub := Describe(v, Install{Missing: "3.3.1"}); head != "Needs WatchMyMedia 3.3.1" || sub != "Waits until it's out for Windows" {
+	if head, sub := Describe(v, Install{Missing: "3.3.1"}); head != "Robin's server is on 3.3.1" || sub != "3.3.1 isn't out for Windows yet · looking again" {
 		t.Errorf("not out for Windows: %q, %q", head, sub)
 	}
-	if head, _ := Describe(v, Install{Running: "3.3.1"}); head != "Updating to 3.3.1" {
+	if head, _ := Describe(v, Install{Running: "3.3.1"}); head != "Installing 3.3.1" {
 		t.Errorf("installing: %q", head)
 	}
 	items := Menu(v, Install{Problem: "it stopped with code 1"})

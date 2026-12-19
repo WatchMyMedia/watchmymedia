@@ -75,7 +75,7 @@ type settingsWindow struct {
 	w *workerUI
 	// The window thread's own: what the controls show, so a change made
 	// here isn't sent back, and a name being typed isn't replaced.
-	plays  int
+	plays  string // the plays list as shown
 	starts worker.Starts
 	// notice is the fault shown at the top, if any; noticed, whether the
 	// controls under it have moved down for it.
@@ -92,7 +92,7 @@ func (w *workerUI) openSettings() {
 		setForeground.Call(s.hwnd)
 		return
 	}
-	s := &settingsWindow{w: w, plays: -1, starts: -1}
+	s := &settingsWindow{w: w, starts: -1}
 	s.window = &window{tmpl: settingsTemplate(), init: s.init, command: s.command, message: s.message}
 	w.settings = s
 	w.mu.Unlock()
@@ -235,10 +235,11 @@ func (s *settingsWindow) render() {
 	s.enable(web && st.State != worker.StateUnreachable, idOpen)
 	have := v.Have && st.Joined()
 	s.toggle(idTake, have && !st.Paused && st.State != worker.StatePaused)
-	if st.MeasuredPlays != s.plays || s.send(idPlays, cbGetCurSel, 0, 0) != uintptr(worker.PlaysIndex(st.MaxPlays)) {
-		s.plays = st.MeasuredPlays
+	choices := worker.PlaysChoices(st.MeasuredPlays, st.MaxPlays)
+	if list := strings.Join(choices, "\n"); list != s.plays || s.send(idPlays, cbGetCurSel, 0, 0) != uintptr(worker.PlaysIndex(st.MaxPlays)) {
+		s.plays = list
 		s.send(idPlays, cbReset, 0, 0)
-		for _, c := range worker.PlaysChoices(st.MeasuredPlays) {
+		for _, c := range choices {
 			s.send(idPlays, cbAddString, 0, uintptr(unsafe.Pointer(u16(c))))
 		}
 		s.send(idPlays, cbSetCurSel, uintptr(worker.PlaysIndex(st.MaxPlays)), 0)
