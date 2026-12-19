@@ -527,7 +527,7 @@ struct FaultCard: View {
                 text: "An admin has to approve or turn some away first. This Mac asks again by itself \(when).",
                 warning: true, fixes: [Labelled(label: "Choose Another Server", fix: .chooseAnother)])
         case .noGPU(let plays, let canContinue):
-            // The Windows board's card, worded for a Mac.
+            // As the Windows app says it of a graphics card, for a Mac's encoder.
             let count = plays > 0 ? ": up to \(plays == 1 ? "1 play" : "\(plays) plays") at once" : ""
             let text = canContinue
                 ? "macOS didn't let it use the encoder, so this Mac converts with its processor\(count). Update macOS, then test again."
@@ -553,12 +553,10 @@ struct FaultCard: View {
                 text: "From there it can't tell that this Mac is on its network, so it lets no machine ask that way. Choose the server by its own address\(address).",
                 warning: false, fixes: [Labelled(label: "Enter an Address…", fix: .enterAddress), Labelled(label: "Choose Another Server", fix: .chooseAnother)])
         case .cantUpdate(let version):
-            // Not on a board yet.
             return Words(title: "\(server) is on \(version)",
                 text: "This Mac can't get \(version) by itself. Install \(version) on this Mac, or turn on Update automatically in Settings, and it joins by itself.",
                 warning: true, fixes: [Labelled(label: "Open \(server)", fix: .openServer)])
         case .refused:
-            // Not on a board yet.
             return Words(title: "\(server) no longer lets this Mac in",
                 text: "Its key no longer works there. Ask again to have an admin approve it.",
                 warning: true, fixes: [Labelled(label: "Ask Again", fix: .askAgain), Labelled(label: "Choose Another Server", fix: .chooseAnother)])

@@ -55,7 +55,6 @@ struct WorkerSummary: Equatable {
         case .needsUpdate:
             // The program names a release only when the server runs a newer one.
             if let newer = status.update?.version {
-                // Not on a board yet, but for Updating.
                 if case .looking = update {
                     return WorkerSummary(mark: .busy, title: "Getting \(newer)", detail: "\(server) moved to a new release", action: nil)
                 }

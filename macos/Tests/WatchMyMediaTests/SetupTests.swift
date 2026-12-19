@@ -187,8 +187,8 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(FaultCard.words(.localNetwork, server: "Robin's server", code: nil).fixes.first?.fix, .openPrivacy)
     }
 
-    /// The refusals and faults as their board words them, with its buttons.
-    func testTheFaultBoardsWords() throws {
+    /// The refusals' and faults' words and buttons, word for word.
+    func testTheFaultsWords() throws {
         func words(_ fault: SetupFault, now: Date = Date()) -> FaultCard.Words {
             FaultCard.words(fault, server: "Robin's server", code: nil, now: now)
         }
@@ -238,7 +238,7 @@ final class SetupTests: XCTestCase {
                        "only where the server allows it")
     }
 
-    /// Starts' notes, as the board words them.
+    /// Starts' notes, word for word.
     func testStartsNotes() {
         XCTAssertEqual(AppModel.note(.notAdmin, person: "Sam"), AppModel.StartsNote(
             title: "Only an administrator of this Mac can run it before anyone logs in",

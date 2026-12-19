@@ -335,7 +335,6 @@ final class AppModel {
             return StartsNote(title: "\(name ?? "Another user") already runs it before anyone logs in",
                 detail: "One person on this Mac can. It keeps converting for \(name.map { "\($0)'s" } ?? "their") choice of server.")
         case .notRunning:
-            // Not on a board yet.
             return StartsNote(title: "The background service didn't start",
                 detail: "So it keeps converting while \(person) is logged in.")
         }
