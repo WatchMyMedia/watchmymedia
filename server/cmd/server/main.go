@@ -485,7 +485,8 @@ func serve(parent context.Context) error {
 		if err != nil {
 			return fmt.Errorf("server id: %w", err)
 		}
-		advertiser, err = discovery.New(discovery.Info{ID: id, Name: store.ServerName(ctx), Version: version, APILevel: api.APILevel, Port: cfg.Port}, log)
+		advertiser, err = discovery.New(discovery.Info{ID: id, Name: store.ServerName(ctx), Version: version, APILevel: api.APILevel, Port: cfg.Port,
+			Model: workers.ThisSystem(ctx).Model}, log)
 		if err != nil {
 			log.Warn("local network announcement unavailable", "err", err)
 		} else {

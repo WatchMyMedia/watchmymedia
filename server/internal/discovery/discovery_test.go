@@ -7,6 +7,7 @@ import (
 	"net"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/brutella/dnssd"
 )
@@ -78,6 +79,25 @@ func TestRename(t *testing.T) {
 	only("Den local")
 	if a.info.Name != "Den.local" {
 		t.Errorf("info name %q", a.info.Name)
+	}
+}
+
+// The machine's model is announced for apps to show beside the address:
+// left out when the system names none, and cut short, whole characters
+// only, to fit a TXT string.
+func TestModel(t *testing.T) {
+	for _, c := range []struct{ model, want string }{
+		{"Mac Studio", "Mac Studio"},
+		{"  ", ""},
+		{"", ""},
+		{strings.Repeat("é", 40), strings.Repeat("é", 32)},
+		{strings.Repeat("a", 63) + "é", strings.Repeat("a", 63)},
+	} {
+		a := &Advertiser{info: Info{ID: "0123456789abcdef", Model: c.model}}
+		got, ok := a.text()["model"]
+		if got != c.want || ok != (c.want != "") || !utf8.ValidString(got) || len(got) > maxModel {
+			t.Errorf("model %q announced as %q (%v), want %q", c.model, got, ok, c.want)
+		}
 	}
 }
 
