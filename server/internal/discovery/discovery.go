@@ -7,6 +7,8 @@
 //	version  the server version
 //	api      the API level clients check against
 //	path     "/" (the API lives under <path>api/)
+//	model    what the machine is, as its system names it ("Mac Studio"),
+//	         left out when it names none; at most 64 bytes
 //
 // It only works where the server shares the LAN's multicast domain: a native
 // install, or Docker with network_mode: host.
@@ -38,7 +40,14 @@ type Info struct {
 	Version  string
 	APILevel int
 	Port     int
+	// Model is what the machine is (workers.ThisSystem), for apps to show
+	// beside the address; "" for none.
+	Model string
 }
+
+// maxModel is the most of a model announced, in bytes: a TXT string holds
+// 255 with its key.
+const maxModel = 64
 
 // Advertiser keeps the service announced until its context ends.
 type Advertiser struct {
@@ -73,18 +82,32 @@ func (a *Advertiser) add() error {
 		// (which mDNSResponder or Avahi already answers) is left alone.
 		Host: "watchmymedia-" + shortID(a.info.ID),
 		Port: a.info.Port,
-		Text: map[string]string{
-			"id":      a.info.ID,
-			"version": a.info.Version,
-			"api":     fmt.Sprint(a.info.APILevel),
-			"path":    "/",
-		},
+		Text: a.text(),
 	})
 	if err != nil {
 		return err
 	}
 	a.hdl, err = a.rp.Add(sv)
 	return err
+}
+
+// text is the announcement's TXT records.
+func (a *Advertiser) text() map[string]string {
+	text := map[string]string{
+		"id":      a.info.ID,
+		"version": a.info.Version,
+		"api":     fmt.Sprint(a.info.APILevel),
+		"path":    "/",
+	}
+	model := strings.TrimSpace(strings.ToValidUTF8(a.info.Model, ""))
+	for len(model) > maxModel {
+		_, size := utf8.DecodeLastRuneInString(model)
+		model = model[:len(model)-size]
+	}
+	if model = strings.TrimSpace(model); model != "" {
+		text["model"] = model
+	}
+	return text
 }
 
 // Run announces the service and answers queries until ctx ends, then says
