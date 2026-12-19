@@ -8,7 +8,8 @@ import Foundation
 /// - its output goes to a log in ~/Library/Logs/WatchMyMedia, which keeps
 ///   one previous file once it passes 20 MB;
 /// - a pipe on its stdin, with WATCHMYMEDIA_EXIT_ON_STDIN_EOF=1, makes it
-///   exit if the app dies without stopping it;
+///   exit if the app dies without stopping it; its first line can carry
+///   what the environment mustn't, since `ps eww` shows the environment;
 /// - `stop` sends each signal it is given and waits for the child to exit,
 ///   then kills it;
 /// - when it exits on its own, the owner is told and may start it again
@@ -31,9 +32,10 @@ final class ProcessRunner {
     var isRunning: Bool { child != nil }
 
     /// Starts the program with `arguments` and the app's environment plus
-    /// `environment`. `exited` is called with its status when it exits on
-    /// its own, never after `stop`.
-    func start(arguments: [String], environment: [String: String],
+    /// `environment`, and `firstLine` as its stdin's first line. `exited`
+    /// is called with its status when it exits on its own, never after
+    /// `stop`.
+    func start(arguments: [String], environment: [String: String], firstLine: String? = nil,
                exited: @escaping @MainActor (Int32) -> Void) throws {
         guard child == nil else { return }
         restartTask?.cancel()
@@ -55,6 +57,8 @@ final class ProcessRunner {
         // links to the DMG, and the server words a worker's updates by it.
         env["WATCHMYMEDIA_INSTALL"] = "macos-app"
         env.merge(environment) { _, new in new }
+        // A key never goes in the environment, where `ps eww` shows it.
+        env.removeValue(forKey: "WATCHMYMEDIA_WORKER_KEY")
         p.environment = env
         let stdin = Pipe()
         p.standardInput = stdin
@@ -75,6 +79,9 @@ final class ProcessRunner {
         }
         try p.run()
         child = started
+        if let firstLine {
+            try stdin.fileHandleForWriting.write(contentsOf: Data((firstLine + "\n").utf8))
+        }
     }
 
     /// Stops the child, if one runs, and calls `done` once it has exited.

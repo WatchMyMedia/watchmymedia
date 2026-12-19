@@ -104,7 +104,8 @@ struct KeychainWorkerKeys: WorkerKeyStore {
 /// The worker program makes its key when it asks to join, its own Ed25519
 /// private key (`wmo_…`), in `<worker dir>/key` (mode 0600). Once approved,
 /// the app moves it to the Keychain and deletes the file, and gives the key
-/// back to the program in WATCHMYMEDIA_WORKER_KEY on later starts. A worker
+/// back to the program as its stdin's first line on later starts
+/// (WATCHMYMEDIA_WORKER_KEY_STDIN), never in its environment. A worker
 /// run as the system service keeps it in that file instead, since the login
 /// Keychain is locked before anyone logs in.
 enum WorkerKeyHandoff {

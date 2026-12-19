@@ -167,6 +167,9 @@ final class WorkerTests: XCTestCase {
         XCTAssertEqual(env["WATCHMYMEDIA_WORKER_DIR"], harness.folder.path)
         XCTAssertEqual(env["WATCHMYMEDIA_EXIT_ON_STDIN_EOF"], "1")
         XCTAssertNil(env["WATCHMYMEDIA_WORKER_KEY"])
+        XCTAssertEqual(env["WATCHMYMEDIA_WORKER_KEY_STDIN"], "1")
+        await eventually(10, "the program read its stdin") { FileManager.default.fileExists(atPath: self.harness.stdinKeyFile.path) }
+        XCTAssertNil(harness.keyGiven(), "no key yet: an empty first line")
         XCTAssertNil(env["WATCHMYMEDIA_WORKER_SERVER"], "a server found on the network is followed by its id")
         // Already following the chosen server: no request to follow it again.
         XCTAssertFalse(server.requests.contains { $0.hasPrefix("POST /api/control/server") })
@@ -196,7 +199,8 @@ final class WorkerTests: XCTestCase {
         server.update { $0.state = "joined" }
         worker.start()
         await eventually(10, "the program to start again") { worker.status?.state == .joined }
-        XCTAssertEqual(harness.environment()["WATCHMYMEDIA_WORKER_KEY"], "wmmk_machine")
+        await eventually(10, "the key on stdin") { self.harness.keyGiven() == "wmmk_machine" }
+        XCTAssertNil(harness.environment()["WATCHMYMEDIA_WORKER_KEY"], "never in the environment, which ps eww shows")
         XCTAssertEqual(follows(), before, "asking again would forget the key")
         await withCheckedContinuation { done in worker.stop { done.resume() } }
     }

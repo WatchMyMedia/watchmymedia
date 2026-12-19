@@ -178,6 +178,12 @@ final class WorkerHarness {
     }
 
     var environmentFile: URL { root.appendingPathComponent("env.txt") }
+    var stdinKeyFile: URL { root.appendingPathComponent("stdin-key.txt") }
+
+    /// The key the program was last given on stdin, nil when none.
+    func keyGiven() -> String? {
+        (try? String(contentsOf: stdinKeyFile, encoding: .utf8)).flatMap { $0.isEmpty ? nil : $0 }
+    }
 
     /// `watchmymedia`: as `worker`, it writes control.json for `control`
     /// and its environment to env.txt, then runs until its stdin closes;
@@ -186,6 +192,7 @@ final class WorkerHarness {
         var script = "#!/bin/sh\n"
         script += "if [ \"$1\" = worker ]; then\n"
         script += "  env > '\(environmentFile.path)'\n"
+        script += "  if [ \"$WATCHMYMEDIA_WORKER_KEY_STDIN\" = 1 ]; then IFS= read -r key; printf '%s' \"$key\" > '\(stdinKeyFile.path)'; fi\n"
         if let control {
             script += "  printf '%s' '{\"address\":\"127.0.0.1:\(control.port)\",\"token\":\"\(control.token)\"}' > \"$WATCHMYMEDIA_WORKER_DIR/control.json\"\n"
         }

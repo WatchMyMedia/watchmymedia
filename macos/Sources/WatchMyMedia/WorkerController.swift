@@ -200,17 +200,18 @@ final class WorkerController {
         stopping = false
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            var env = [
+            let env = [
                 "WATCHMYMEDIA_WORKER_INSTALL": "macos-app",
                 "WATCHMYMEDIA_WORKER_DIR": folder.path,
                 "WATCHMYMEDIA_WORKER_NAME": Self.workerName(name),
+                // The key, if any, is stdin's first line: never in the
+                // environment, where `ps eww` shows it.
+                "WATCHMYMEDIA_WORKER_KEY_STDIN": "1",
             ]
-            if let key = try keys.read() {
-                env["WATCHMYMEDIA_WORKER_KEY"] = key
-            }
+            let key = try keys.read() ?? ""
             // The program's last control.json is no longer true.
             try? FileManager.default.removeItem(at: folder.appendingPathComponent("control.json"))
-            try runner.start(arguments: ["worker"], environment: env) { [weak self] status in
+            try runner.start(arguments: ["worker"], environment: env, firstLine: key) { [weak self] status in
                 self?.exited(status)
             }
             running = true

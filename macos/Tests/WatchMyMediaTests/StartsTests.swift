@@ -280,7 +280,7 @@ final class StartsTests: XCTestCase {
         await eventually(10, "the app's program to follow Robin's server") {
             here.requests.contains(#"POST /api/control/server {"address":"http://192.0.2.10:27587","id":"srv-robin"}"#)
         }
-        XCTAssertEqual(harness.environment()["WATCHMYMEDIA_WORKER_KEY"], "wmo_machine")
+        await eventually(10, "the key on stdin") { self.harness.keyGiven() == "wmo_machine" }
         XCTAssertEqual(harness.environment()["WATCHMYMEDIA_WORKER_NAME"], "Studio")
         await eventually(10, "the settings the service's program had") {
             here.requests.contains(#"POST /api/control/settings {"maxPlays":2,"name":"Studio"}"#)
@@ -344,7 +344,7 @@ final class StartsTests: XCTestCase {
         XCTAssertEqual(harness.keys.key, "wmo_machine", "the key came home")
         XCTAssertFalse(FileManager.default.fileExists(atPath: WorkerKeyHandoff.keyFile(in: harness.serviceFolder).path),
                        "the stopped service can't run on it too")
-        XCTAssertEqual(harness.environment()["WATCHMYMEDIA_WORKER_KEY"], "wmo_machine")
+        await eventually(10, "the key on stdin") { self.harness.keyGiven() == "wmo_machine" }
         let tries = harness.claims.requests.count
         await eventually(10, "tried again") { self.harness.claims.requests.count > tries }
         XCTAssertFalse(app.worker.runsAsService, "still down: it stays here")
@@ -383,7 +383,7 @@ final class StartsTests: XCTestCase {
         XCTAssertEqual(harness.keys.key, "wmo_machine")
         XCTAssertFalse(FileManager.default.fileExists(atPath: WorkerKeyHandoff.keyFile(in: harness.serviceFolder).path),
                        "two programs never run on one key")
-        await eventually(10, "the app's program") { harness.environment()["WATCHMYMEDIA_WORKER_KEY"] == "wmo_machine" }
+        await eventually(10, "the app's program") { self.harness.keyGiven() == "wmo_machine" }
         await withCheckedContinuation { done in app.worker.stop { done.resume() } }
     }
 
