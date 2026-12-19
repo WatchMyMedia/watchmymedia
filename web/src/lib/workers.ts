@@ -677,8 +677,24 @@ export function limitChoices(w: Pick<Worker, 'automatic' | 'maxPlays'>): number[
 }
 
 /** The Plays at once row's line. */
-export function limitLine(w: Pick<Worker, 'automatic' | 'maxPlays'>): string {
-  return w.maxPlays === 0 ? `Automatic: ${w.automatic}, from its speed test.` : `Set to ${w.maxPlays}. Automatic would be ${w.automatic}, from its speed test.`
+export function limitLine(w: Pick<Worker, 'automatic' | 'maxPlays'> & { install?: string }): string {
+  const test = isApp(w.install) ? 'its own test' : 'its speed test'
+  return w.maxPlays === 0 ? `Automatic: ${w.automatic}, from ${test}.` : `Set to ${w.maxPlays}. Automatic would be ${w.automatic}, from ${test}.`
+}
+
+/** Take new plays, as a worker's page says it: briefly for the app on a Mac or PC, which pauses in its own Settings too. */
+export function takePlaysWords(install?: string): string {
+  return isApp(install)
+    ? 'Turn off to pause it. Plays already there finish first.'
+    : 'Turn this off before you shut the machine down. The plays it is converting finish here, no new ones start, and this page says when it is safe to stop.'
+}
+
+/** The app's page's one line for what it converts: "2 plays", "For Sam on Living room TV, and Jo on iPad." */
+export function playsForWords(plays: readonly { user: { name: string }; device: { name?: string } }[]): { title: string; detail: string } | null {
+  if (!plays.length) return null
+  const who = plays.map((p) => `${p.user.name} on ${p.device.name || 'a device'}`)
+  const said = who.length < 2 ? who[0] : `${who.slice(0, -1).join(', ')}, and ${who[who.length - 1]}`
+  return { title: plural(plays.length, 'play'), detail: `For ${said}.` }
 }
 
 /** A folder's row on a worker's page. */

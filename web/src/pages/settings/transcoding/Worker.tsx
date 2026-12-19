@@ -19,7 +19,7 @@ import { plural } from '../../../lib/format'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { testedAt } from '../../../lib/transcodingSettings'
 import {
-  canDoRows, conversionWords, folderLine, installWords, limitChoices, limitLine, removedWords, removeMachineWords, renameRefusal, settingsNote, speedWords, workerLede, workerLine, workerPagePoll, workerPill,
+  canDoRows, conversionWords, folderLine, installWords, limitChoices, limitLine, isApp, playsForWords, removedWords, removeMachineWords, renameRefusal, takePlaysWords, settingsNote, speedWords, workerLede, workerLine, workerPagePoll, workerPill,
   dockerGpuOf, duplicateWords, notSeenSince, waitingToJoin, workerProblemWords, type Doing,
 } from '../../../lib/workers'
 
@@ -146,6 +146,15 @@ function WorkerSections({ w, serverVersion }: { w: WorkerDetail; serverVersion: 
 
 /** The plays it is converting now, and its share in use. */
 function ConvertingSection({ w }: { w: WorkerDetail }) {
+  // The app on a Mac or a PC: one line for whom it converts, as its own Settings says it.
+  if (isApp(w.install)) {
+    const plays = playsForWords(w.plays)
+    return (
+      <Section title="Converting now">
+        <Card>{plays ? <ItemRow title={plays.title} detail={plays.detail} /> : <p className="px-5 py-3.5 text-sm text-neutral-400">Nothing right now.</p>}</Card>
+      </Section>
+    )
+  }
   return (
     <Section title="Converting now" aside={<MachineLoad used={w.used} limit={w.limit} className="w-36 sm:w-44" />}>
       <Card>
@@ -171,7 +180,7 @@ function SettingsSection({ w, onSaved }: { w: WorkerDetail; onSaved: (x: Omit<Wo
       <Card>
         <ItemRow
           title="Take new plays"
-          detail="Turn this off before you shut the machine down. The plays it is converting finish here, no new ones start, and this page says when it is safe to stop."
+          detail={takePlaysWords(w.install)}
           control={<Switch label={`${w.name} takes new plays`} checked={!w.paused} disabled={taking.state.status === 'saving'} onChange={(on) => void taking.run(save({ paused: !on }), on ? `${w.name} takes new plays again.` : 'No new plays start on it.')} />}
         >
           <div className="mt-1"><SaveNote state={taking.state} /></div>

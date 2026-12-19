@@ -131,6 +131,14 @@ describe('a request that goes', () => {
     expect(d.words()).toContain('1 machine is asking to help')
     expect(listed().indexOf('nas-box is approved')).toBeLessThan(listed().indexOf('garage-pc'))
   })
+
+  it('draws the code as large as the machine shows it: bold, centred, four characters wide', async () => {
+    server([request()])
+    const d = await draw(<Asking />)
+    await press(d.button('Approve…'))
+    const look = d.input(/^Code nas-box shows/).className.split(' ')
+    expect(look).toEqual(expect.arrayContaining(['text-[22px]', 'font-bold', 'text-center', 'w-[8.5rem]', 'tracking-[0.3em]', 'uppercase', 'font-mono']))
+  })
 })
 
 describe('the keyboard and a screen reader on Transcoding', () => {

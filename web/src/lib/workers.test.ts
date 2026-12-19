@@ -7,7 +7,7 @@ import {
   codeFieldWords, dockerGpuOf, dockerLine, draftChanged, duplicateWords, joinsWithKey, encoderNameWords, fileRequest, freeKeyName, gpuFault, hubStatus, installWords, joinCode, joinedWords, joinPrintout, joinReadyWords,
   joinStep, keyLine, limitChoices, limitLine, machineActivityLine, machineKind, makeKeyRefusal, noWorkersYet, placeOf, readyWords, removedWords, removeMachineWords, requestGoneWords,
   nameLike, nameLikeWords, skeleton, notSeenSince, renameRefusal, requestRefusalWords, revokeWords, sameResults, seenIn, settingsNote, startDraft, stepsFor, systemWords, turnedAwayWords, typedCode, waitedWords, wrongCodeWords, waitingFor, waitingReasons, workerChecks,
-  versionWords, workerLede, workerLine, workerPagePoll, workerPill, workerProblemWords, keptJoin, askingSlots, askingSlotWords, holdFor, holdLine, holdsListed, untilWords,
+  versionWords, workerLede, workerLine, workerPagePoll, workerPill, workerProblemWords, keptJoin, takePlaysWords, playsForWords, askingSlots, askingSlotWords, holdFor, holdLine, holdsListed, untilWords,
 } from './workers'
 import { caps, COMMANDS, emptyHub, hub, key, macRequest, macWorker, noGpu, NOW, RELEASE, request, VERSION, worker } from './workersStandIns'
 
@@ -657,5 +657,25 @@ describe('what Add a worker keeps for a reload', () => {
     expect(keptJoin(JSON.stringify({ place: 'moon', seen: { requests: [1], keys: ['x'] }, approved: 3, dockerGpu: 'tpu' }))).toEqual({ place: null, seen: null, approved: null, dockerGpu: 'dri' })
     // A key is never among what is kept.
     expect(keptJoin(JSON.stringify({ ...k, key: 'wmw_x' }))).not.toHaveProperty('key')
+  })
+})
+
+describe('the app’s worker page, as its own Settings says it', () => {
+  it('says Take new plays briefly for the app, and fully for a service', () => {
+    expect(takePlaysWords('macos-app')).toBe('Turn off to pause it. Plays already there finish first.')
+    expect(takePlaysWords('deb')).toMatch(/^Turn this off before you shut the machine down\./)
+  })
+
+  it('says whom it converts for in one line', () => {
+    const p = (user: string, device: string) => ({ user: { name: user }, device: { name: device } })
+    expect(playsForWords([])).toBeNull()
+    expect(playsForWords([p('Sam', 'the living room TV')])).toEqual({ title: '1 play', detail: 'For Sam on the living room TV.' })
+    expect(playsForWords([p('Sam', 'the living room TV'), p('Jo', 'an iPad')])).toEqual({ title: '2 plays', detail: 'For Sam on the living room TV, and Jo on an iPad.' })
+    expect(playsForWords([p('Sam', 'TV'), p('Jo', 'iPad'), p('Kit', '')])!.detail).toBe('For Sam on TV, Jo on iPad, and Kit on a device.')
+  })
+
+  it('names the app’s own test for its automatic limit', () => {
+    expect(limitLine({ automatic: 7, maxPlays: 0, install: 'macos-app' })).toBe('Automatic: 7, from its own test.')
+    expect(limitLine({ automatic: 3, maxPlays: 0, install: 'deb' })).toBe('Automatic: 3, from its speed test.')
   })
 })

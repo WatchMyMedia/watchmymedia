@@ -4,7 +4,7 @@ import { problemOf } from '../../../api/problems'
 import { visibleConfirmationError } from '../../../api/withConfirm'
 import { invalidateWorkers, letAskAgain, revokeWorkerKey, setWorkerPlacement, type JoinRequest, type Placement, type TurnedAway, type Worker, type WorkerKey, type WorkersHub } from '../../../api/workers'
 import { ConfirmDialog } from '../../../components/settings/Dialogs'
-import { Button, Card, Choice, Field, fieldInput, HrefLink, ItemRow, Message, Pill, SaveNote, Section, Spinner } from '../../../components/settings/Frame'
+import { Button, Card, Choice, Field, HrefLink, ItemRow, Message, Pill, SaveNote, Section, Spinner } from '../../../components/settings/Frame'
 import { errorText, useFocusBack, useGo, useInstantSave } from '../../../components/settings/hooks'
 import { Icon, OpensElsewhere } from '../../../components/Icon'
 import { MachineIcon, MachineLoad } from '../../../components/MachineLoad'
@@ -235,6 +235,9 @@ export function MachineName({ name, as: Tag = 'h4', className = '', id }: { name
  * flow's own form alike, so it is never a form of its own; `beside` (the
  * row's Approve and Cancel) sits by the box.
  */
+// The code as the machine shows it: large, bold and centred, four characters wide.
+const codeInput = 'min-h-[44px] w-[8.5rem] min-w-0 rounded-md border border-line-2 bg-ground px-3 text-center font-mono text-[22px] leading-none font-bold tracking-[0.3em] text-neutral-100 uppercase aria-[invalid=true]:border-red-700'
+
 export function CodeField({ request, value, onChange, onEnter, error, errorAt, autoFocus, beside }: {
   request: JoinRequest
   value: string
@@ -258,7 +261,7 @@ export function CodeField({ request, value, onChange, onEnter, error, errorAt, a
           <input {...field} ref={input} value={value} onChange={(e) => onChange(e.target.value.toUpperCase().replace(/[\s-]/g, '').slice(0, 4))} autoFocus={autoFocus}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onEnter() } }}
             autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} enterKeyHint="go" inputMode="text"
-            className={`${fieldInput} max-w-[6.5rem] font-mono tracking-[0.35em] uppercase`} />
+            className={codeInput} />
           {beside && <div className="flex gap-2">{beside}</div>}
         </div>
       )}
