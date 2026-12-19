@@ -12,7 +12,7 @@ import { machineRow } from '../../../components/machineRow'
 import { useNow } from '../../../components/useNow'
 import { sentence } from '../../../lib/format'
 import { statedParts } from '../../../lib/stated'
-import { forgetTypedCode, useAskingSlots, useKeepBelowStill, useTypedCode } from './asking'
+import { forgetTypedCode, tookFocus, useAskingSlots, useFocusGoing, useKeepBelowStill, useTypedCode } from './asking'
 import { useAnswerRequest } from './useAnswerRequest'
 import { settingsHref } from '../../../lib/settingsRoutes'
 import {
@@ -284,8 +284,9 @@ export function NameLikeNote({ request: r, workers }: { request: JoinRequest; wo
 export function AskingMachine({ request: r, asked, actions, aside, children }: { request: JoinRequest; asked: string; actions?: ReactNode; aside?: ReactNode; children?: ReactNode }) {
   const what = systemWords(r.system, r.install)
   const when = askedFromWords(asked, !!what)
+  const going = useFocusGoing<HTMLDivElement>(r.id)
   return (
-    <div className="flex items-start gap-3.5 px-4 py-3.5 sm:px-5">
+    <div ref={going} className="flex items-start gap-3.5 px-4 py-3.5 sm:px-5">
       <MachineIcon worker computer={isApp(r.install)} />
       <div className="min-w-0 flex-1">
         <MachineName name={r.name} className="font-semibold" />
@@ -366,7 +367,9 @@ export function AskingLine({ slot, onLetAsk }: { slot: Exclude<AskingSlot, { sta
   const letAsk = useMutation({ mutationFn: () => letAskAgain(slot.request.id), onSuccess: onLetAsk, onSettled: () => invalidateWorkers(qc) })
   useEffect(() => {
     forgetTypedCode(slot.request.id)
-    if (!document.activeElement || document.activeElement === document.body) ref.current?.focus()
+    // Only the line of a row that held focus takes it, where the row was, so nothing scrolls.
+    const now = document.activeElement
+    if (tookFocus(slot.request.id) && (!now || now === document.body || !now.isConnected)) ref.current?.focus({ preventScroll: true })
   }, [slot.request.id])
   const stated = [slot.request.name, slot.state === 'approved' ? slot.worker : null]
   return (

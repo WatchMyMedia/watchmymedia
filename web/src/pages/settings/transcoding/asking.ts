@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState, type RefObject } from 'react'
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import type { JoinRequest, TurnedAway, Worker } from '../../../api/workers'
 import { askingSlots, type AskingAnswer } from '../../../lib/workers'
 import { stillBy } from '../../../lib/stillBy'
@@ -32,8 +32,10 @@ const typedCodes = new Map<string, string>()
 
 /** A request that ended takes what was typed for it along; and every one, between tests. */
 export function forgetTypedCode(id?: string) {
-  if (id === undefined) typedCodes.clear()
-  else typedCodes.delete(id)
+  if (id === undefined) {
+    typedCodes.clear()
+    wentWithFocus.clear()
+  } else typedCodes.delete(id)
 }
 
 export function useTypedCode(id: string): [string | null, (typed: string | null) => void] {
@@ -43,6 +45,31 @@ export function useTypedCode(id: string): [string | null, (typed: string | null)
     else typedCodes.set(id, t)
     setTyped(t)
   }]
+}
+
+// The requests whose row held focus as it went: its line takes focus, so
+// a keyboard and a screen reader hear what happened, and no other line does.
+const wentWithFocus = new Set<string>()
+
+/**
+ * For a machine's row: notes, as the row goes, whether focus was in it.
+ * Read before the row leaves the page, as focus goes with it.
+ */
+export function useFocusGoing<T extends HTMLElement>(id: string): RefObject<T | null> {
+  const ref = useRef<T>(null)
+  useLayoutEffect(() => {
+    const node = ref.current
+    wentWithFocus.delete(id)
+    return () => {
+      if (node?.contains(document.activeElement)) wentWithFocus.add(id)
+    }
+  }, [id])
+  return ref
+}
+
+/** Whether this request's row held focus as it went; once. */
+export function tookFocus(id: string): boolean {
+  return wentWithFocus.delete(id)
 }
 
 /**

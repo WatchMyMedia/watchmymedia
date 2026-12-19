@@ -2,7 +2,7 @@
 // @vitest-environment-options {"url":"http://wmm.test/"}
 import { useQuery } from '@tanstack/react-query'
 import { act } from 'react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { workersHubQuery, type JoinRequest, type TurnedAway, type Worker } from '../../../api/workers'
 import { hub, request, worker } from '../../../lib/workersStandIns'
 import { registerPasswordPrompt } from '../../../api/withConfirm'
@@ -59,13 +59,20 @@ async function changed(d: Drawn) {
 afterEach(() => {
   document.body.innerHTML = ''
   forgetTypedCode()
+  vi.restoreAllMocks()
 })
+
+/** Pressed from the keyboard: focus is on the control first, as a click alone doesn't give it here. */
+async function pressFocused(el: Element) {
+  act(() => (el as HTMLElement).focus())
+  await press(el)
+}
 
 describe('turning a machine away on Transcoding', () => {
   it('says so where its row was, that its address can’t ask until the hold ends, and Undo lets it ask again', async () => {
     const s = server([request()])
     const d = await draw(<Asking />)
-    await press(d.button('Turn away'))
+    await pressFocused(d.button('Turn away'))
     expect(s.to('POST', '/api/settings/workers/requests/r1/turn-away')).toHaveLength(1)
     expect(d.words()).toContain('nas-box was turned away')
     expect(d.words()).toMatch(/Nothing was made for it\. No machine at 192\.0\.2\.31 can ask to help until (tomorrow at )?\d/)
@@ -208,5 +215,38 @@ describe('approving away from home', () => {
     const d = await draw(<Asking />)
     await press(d.button(/^Approve…/))
     expect(d.button(/^Approve$/).textContent).toBe('Approve')
+  })
+})
+
+describe('focus as a machine’s row goes', () => {
+  it('a row that goes while focus is elsewhere leaves focus where it was, and nothing scrolls', async () => {
+    const s = server([request(), request({ id: 'r2', name: 'garage-box' }), request({ id: 'r3', name: 'attic-box' })])
+    const d = await draw(<Asking />)
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    // Nothing has focus: the page is being read, not pressed.
+    expect(document.activeElement).toBe(document.body)
+    s.state.requests = s.state.requests.filter((r) => r.id !== 'r1')
+    await changed(d)
+    expect(d.words()).toContain('nas-box stopped asking')
+    expect(document.activeElement).toBe(document.body)
+    expect(focus).not.toHaveBeenCalled()
+    // Focus in another machine's row stays there as this one goes.
+    const other = document.querySelectorAll('button')[0]
+    expect(other.textContent).toBe('Approve…')
+    act(() => other.focus())
+    s.state.requests = s.state.requests.filter((r) => r.id !== 'r3')
+    await changed(d)
+    expect(d.words()).toContain('attic-box stopped asking')
+    expect(document.activeElement).toBe(other)
+    expect(focus).toHaveBeenCalledTimes(1)
+  })
+
+  it('the line of the row that held focus takes it, without scrolling', async () => {
+    server([request(), request({ id: 'r2', name: 'garage-box' })])
+    const d = await draw(<Asking />)
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    await pressFocused(d.button('Turn away'))
+    expect(document.activeElement?.textContent).toBe('nas-box was turned away')
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true })
   })
 })
