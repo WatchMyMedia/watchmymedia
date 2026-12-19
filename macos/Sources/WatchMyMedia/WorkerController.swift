@@ -1,0 +1,358 @@
+import AppKit
+import Foundation
+import Observation
+import SystemConfiguration
+
+/// A server chosen to help: one found on the network, by its id, or an
+/// address typed in.
+struct ChosenServer: Codable, Equatable, Sendable {
+    var id: String?
+    var name: String
+    var address: String?
+
+    /// Whether the program follows this server: by its id, or for an
+    /// address typed in (or a server that hasn't said its id), by its host
+    /// and port.
+    func matches(_ server: WorkerStatus.Server) -> Bool {
+        if let id, !server.id.isEmpty { return id == server.id }
+        guard let mine = address.flatMap(WorkerStatus.url(for:)),
+              let theirs = WorkerStatus.url(for: server.address),
+              mine.host?.lowercased() == theirs.host?.lowercased() else { return false }
+        return mine.port == nil || theirs.port == nil || mine.port == theirs.port
+    }
+}
+
+/// Runs this Mac as a worker: `watchmymedia worker` from the bundle, its
+/// key in the Keychain, and what it says about itself, followed with one
+/// long poll of its control address. It never starts a server.
+@MainActor
+@Observable
+final class WorkerController {
+    /// The program's last status; nil until it first answers.
+    private(set) var status: WorkerStatus?
+    /// Whether the program runs, and whether its control address answers.
+    private(set) var running = false
+    private(set) var answering = false
+    /// When the server last answered, for "Can't reach … · last reached".
+    private(set) var lastReached: Date?
+    /// The server this Mac helps, as setup chose it.
+    private(set) var chosen: ChosenServer?
+    /// Whether a key from an approval is kept.
+    private(set) var hasKey = false
+    /// What a control request last failed with, for Settings to show.
+    private(set) var actionFailed: String?
+
+    var keepAwake: Bool {
+        didSet { defaults.set(keepAwake, forKey: Keys.keepAwake); updateAwake() }
+    }
+    var updatesAutomatically: Bool {
+        didSet { defaults.set(updatesAutomatically, forKey: Keys.updates) }
+    }
+
+    /// Called with the server's version when it runs a newer release, for
+    /// the updater to install it.
+    @ObservationIgnored var updateAvailable: (@MainActor (String) -> Void)?
+
+    let folder: URL
+    @ObservationIgnored private let runner: ProcessRunner
+    @ObservationIgnored private let keys: WorkerKeyStore
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let session: URLSession
+    @ObservationIgnored private var followTask: Task<Void, Never>?
+    @ObservationIgnored private var control: WorkerControl?
+    @ObservationIgnored private var stopping = false
+    @ObservationIgnored private let awake = SleepGuard(reason: "WatchMyMedia is converting video")
+    @ObservationIgnored private let power = PowerSource()
+
+    private enum Keys {
+        static let chosen = "workerServer"
+        static let keepAwake = "workerKeepAwake"
+        static let updates = "workerUpdatesAutomatically"
+        static let name = "workerName"
+    }
+
+    init(folder: URL = AppPaths.workerData, helpers: URL = AppPaths.helpers,
+         logURL: URL = AppPaths.logs.appendingPathComponent("worker.log"),
+         keys: WorkerKeyStore = KeychainWorkerKeys(), defaults: UserDefaults = .standard,
+         session: URLSession = .shared) {
+        self.folder = folder
+        self.keys = keys
+        self.defaults = defaults
+        self.session = session
+        runner = ProcessRunner(executable: helpers.appendingPathComponent("watchmymedia"), logURL: logURL)
+        keepAwake = defaults.object(forKey: Keys.keepAwake) as? Bool ?? true
+        updatesAutomatically = defaults.object(forKey: Keys.updates) as? Bool ?? true
+        chosen = defaults.data(forKey: Keys.chosen).flatMap { try? JSONDecoder().decode(ChosenServer.self, from: $0) }
+        hasKey = (try? keys.read()) != nil
+    }
+
+    var logURL: URL { runner.logURL }
+
+    /// The name the server lists this Mac as: what it last said, else the
+    /// computer's own name.
+    var name: String {
+        status?.name ?? defaults.string(forKey: Keys.name) ?? Self.computerName
+    }
+
+    /// The server's name for the words, while the program has none to say.
+    var serverName: String {
+        status?.server?.name ?? chosen?.name ?? "the server"
+    }
+
+    var plays: Int { status?.plays ?? 0 }
+
+    // MARK: Running
+
+    /// Starts the program, if it isn't running, and follows its status.
+    func start() {
+        guard !runner.isRunning else { return }
+        stopping = false
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            adoptKey()
+            var env = [
+                "WATCHMYMEDIA_WORKER_INSTALL": "macos-app",
+                "WATCHMYMEDIA_WORKER_DIR": folder.path,
+                "WATCHMYMEDIA_WORKER_NAME": Self.workerName(name),
+            ]
+            if let key = try keys.read() {
+                env["WATCHMYMEDIA_WORKER_KEY"] = key
+            }
+            // The program's last control.json is no longer true.
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent("control.json"))
+            try runner.start(arguments: ["worker"], environment: env) { [weak self] status in
+                self?.exited(status)
+            }
+            running = true
+            followStatus()
+            power.watch { [weak self] in self?.updateAwake() }
+        } catch {
+            NSLog("worker: %@", error.localizedDescription)
+            runner.scheduleRestart { [weak self] in self?.start() }
+        }
+    }
+
+    /// Stops the program. Its first signal drains it: it tells the server,
+    /// whose plays move to another machine; the second stops it at once.
+    func stop(then done: @escaping @MainActor () -> Void = {}) {
+        stopping = true
+        followTask?.cancel()
+        followTask = nil
+        control = nil
+        power.stop()
+        awake.hold(false)
+        runner.stop([(SIGTERM, .seconds(3)), (SIGTERM, .seconds(3))]) { [weak self] in
+            self?.running = false
+            self?.answering = false
+            self?.status = nil
+            done()
+        }
+    }
+
+    /// Starts the program again now, as Try Now asks.
+    func restart() {
+        stop { [weak self] in
+            self?.runner.succeeded()
+            self?.start()
+        }
+    }
+
+    private func exited(_ code: Int32) {
+        followTask?.cancel()
+        followTask = nil
+        control = nil
+        running = false
+        answering = false
+        awake.hold(false)
+        guard !stopping else { return }
+        NSLog("worker exited with status %d", code)
+        runner.scheduleRestart { [weak self] in self?.start() }
+    }
+
+    // MARK: Following the status
+
+    /// One task, cancelled on stop: read control.json, then long-poll the
+    /// status, reading control.json again whenever the address stops
+    /// answering (the program restarted, with a new address and token).
+    private func followStatus() {
+        followTask?.cancel()
+        followTask = Task { [weak self, folder] in
+            let watch = FolderWatch(folder)
+            defer { watch.cancel() }
+            var rev: UInt64?
+            var delay: Duration = .milliseconds(100)
+            while !Task.isCancelled {
+                guard let self else { return }
+                guard let file = WorkerControl.read(from: folder),
+                      let control = try? WorkerControl(file: file, session: self.session) else {
+                    await watch.next(orAfter: delay)
+                    delay = min(delay * 2, .seconds(2))
+                    continue
+                }
+                do {
+                    let status = try await control.status(after: rev)
+                    guard !Task.isCancelled else { return }
+                    rev = status.rev
+                    delay = .milliseconds(100)
+                    self.control = control
+                    self.apply(status)
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    rev = nil
+                    self.answering = false
+                    self.control = nil
+                    await watch.next(orAfter: delay)
+                    delay = min(delay * 2, .seconds(2))
+                }
+            }
+        }
+    }
+
+    private func apply(_ new: WorkerStatus) {
+        let previous = status
+        status = new
+        answering = true
+        runner.succeeded()
+        if new.state != .unreachable, new.server != nil {
+            lastReached = Date()
+        }
+        defaults.set(new.name, forKey: Keys.name)
+        if let server = new.server, chosen.map({ $0.matches(server) }) ?? true {
+            remember(ChosenServer(id: server.id, name: server.name, address: server.address))
+        }
+        switch new.state {
+        case .testing, .joined, .paused, .needsUpdate:
+            adoptKey()
+        case .removed:
+            // The server revoked its key: to come back it asks again.
+            try? keys.delete()
+            hasKey = false
+        default:
+            break
+        }
+        if let version = new.update?.version, version != previous?.update?.version {
+            updateAvailable?(version)
+        }
+        sendChosenServer()
+        updateAwake()
+    }
+
+    /// Moves a key the program wrote on approval into the Keychain.
+    private func adoptKey() {
+        do {
+            if try WorkerKeyHandoff.adopt(from: folder, into: keys) {
+                hasKey = true
+            }
+        } catch {
+            NSLog("worker key: %@", error.localizedDescription)
+        }
+    }
+
+    /// Plugged in and converting: the Mac stays awake, the display may not.
+    private func updateAwake() {
+        awake.hold(keepAwake && running && plays > 0 && PowerSource.onAdapter)
+    }
+
+    // MARK: Actions
+
+    /// Helps `server` from now on: the program follows it and asks to join.
+    func choose(_ server: ChosenServer) {
+        remember(server)
+        followSent = nil
+        start()
+        sendChosenServer()
+    }
+
+    @ObservationIgnored private var followSent: ChosenServer?
+
+    /// Tells the program which server to follow, once it answers, unless it
+    /// already follows it. The program keeps the server it follows, so a
+    /// later start with the key joins it again by itself.
+    private func sendChosenServer() {
+        guard let chosen, let control, followSent != chosen else { return }
+        if let server = status?.server, chosen.matches(server) { return }
+        followSent = chosen
+        Task {
+            do {
+                try await control.follow(id: chosen.id, address: chosen.address)
+            } catch {
+                followSent = nil
+                actionFailed = "Couldn't change the server."
+            }
+        }
+    }
+
+    private func remember(_ server: ChosenServer) {
+        guard chosen != server else { return }
+        chosen = server
+        defaults.set(try? JSONEncoder().encode(server), forKey: Keys.chosen)
+    }
+
+    func setPaused(_ paused: Bool) { change(WorkerSettingsChange(paused: paused)) }
+
+    func setMaxPlays(_ max: Int) { change(WorkerSettingsChange(maxPlays: max)) }
+
+    func rename(_ name: String) {
+        let clean = Self.workerName(name)
+        guard clean != status?.name else { return }
+        change(WorkerSettingsChange(name: clean))
+    }
+
+    private func change(_ settings: WorkerSettingsChange) {
+        guard let control else {
+            actionFailed = "This Mac's worker isn't answering. Try again in a moment."
+            return
+        }
+        actionFailed = nil
+        Task {
+            do {
+                let new = try await control.change(settings)
+                if new.rev >= (status?.rev ?? 0) { apply(new) }
+            } catch {
+                actionFailed = "Couldn't save that. Try again in a moment."
+            }
+        }
+    }
+
+    /// Turns the request away and asks again, for a new code.
+    func askAgain() async {
+        guard let control else { return }
+        try? await control.askAgain()
+    }
+
+    /// Leaves the server: it forgets this Mac and revokes its key, and the
+    /// program stops. The key goes from the Keychain either way.
+    func leave() async {
+        if let control {
+            try? await control.leave()
+        }
+        await withCheckedContinuation { continuation in
+            stop { continuation.resume() }
+        }
+        try? keys.delete()
+        try? FileManager.default.removeItem(at: WorkerKeyHandoff.keyFile(in: folder))
+        hasKey = false
+        status = nil
+        chosen = nil
+        followSent = nil
+        defaults.removeObject(forKey: Keys.chosen)
+    }
+
+    // MARK: Names
+
+    /// The name in Sharing settings, such as "Robin's Mac mini".
+    static var computerName: String {
+        (SCDynamicStoreCopyComputerName(nil, nil) as String?) ?? ProcessInfo.processInfo.hostName
+    }
+
+    /// A name the server takes: printable, no slashes, 64 characters at most.
+    nonisolated static func workerName(_ name: String) -> String {
+        let cleaned = name
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: "\\", with: "-")
+            .filter { !$0.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) } }
+            .trimmingCharacters(in: .whitespaces)
+        let short = String(cleaned.prefix(64))
+        return short.isEmpty || short.lowercased() == "add" ? "Mac" : short
+    }
+}

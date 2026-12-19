@@ -1,0 +1,353 @@
+import AppKit
+import Foundation
+import Security
+import XCTest
+@testable import WatchMyMedia
+
+/// The status every side decodes, and the key's way into the Keychain.
+@MainActor
+final class WorkerTests: XCTestCase {
+    private var session: URLSession!
+    private var servers: [FakeControlServer] = []
+    private var harness: WorkerHarness!
+
+    override func setUp() async throws {
+        session = URLSession(configuration: .ephemeral)
+        harness = try WorkerHarness(session: session)
+    }
+
+    override func tearDown() async throws {
+        session.invalidateAndCancel()
+        for server in servers { server.stop() }
+        harness.remove()
+    }
+
+    private func fake(_ status: FakeStatus) async throws -> FakeControlServer {
+        let server = try FakeControlServer(status: status)
+        try await server.start()
+        servers.append(server)
+        return server
+    }
+
+    // MARK: The status
+
+    /// The golden file the server's tests write and the Windows app's
+    /// decode too, read from the repository rather than copied.
+    func testGoldenStatusDecodes() throws {
+        let golden = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("server/internal/workers/testdata/control-status.json")
+        guard let data = try? Data(contentsOf: golden) else {
+            throw XCTSkip("\(golden.path) isn't in this checkout yet")
+        }
+        let status = try JSONDecoder.watchMyMedia.decode(WorkerStatus.self, from: data)
+        // It holds a status in every field.
+        XCTAssertNotEqual(status.state, .unknown)
+        XCTAssertNotNil(status.server)
+        XCTAssertNotNil(status.code)
+        XCTAssertNotNil(status.expiresAt)
+        XCTAssertNotNil(status.gpu)
+        XCTAssertNotNil(status.error)
+        XCTAssertNotEqual(status.error, .unknown)
+        XCTAssertNotNil(status.update)
+        XCTAssertFalse(status.name.isEmpty)
+        XCTAssertFalse(status.encoder.isEmpty)
+    }
+
+    /// What the program doesn't know yet it leaves out.
+    func testStatusWithFieldsLeftOutDecodes() throws {
+        let json = #"{"rev":1,"state":"asking","server":{"address":"http://192.0.2.10:27587"},"plays":0,"maxPlays":0,"measuredPlays":0,"paused":false,"name":"m"}"#
+        let status = try JSONDecoder.watchMyMedia.decode(WorkerStatus.self, from: Data(json.utf8))
+        XCTAssertEqual(status.encoder, "")
+        XCTAssertEqual(status.server, WorkerStatus.Server(id: "", name: "", address: "http://192.0.2.10:27587", version: ""))
+        XCTAssertNil(status.gpu)
+        XCTAssertNil(status.error)
+        // A server picked from the network is still known by its address
+        // until the program has heard its id.
+        XCTAssertTrue(ChosenServer(id: "srv-robin", name: "Robin's server", address: "http://192.0.2.10:27587")
+            .matches(try XCTUnwrap(status.server)))
+    }
+
+    func testStatusFromANewerProgramStillDecodes() throws {
+        let json = #"{"rev":9,"state":"dreaming","plays":0,"maxPlays":0,"measuredPlays":3,"paused":false,"name":"m","encoder":"libx264","error":"cosmic_rays","extra":true}"#
+        let status = try JSONDecoder.watchMyMedia.decode(WorkerStatus.self, from: Data(json.utf8))
+        XCTAssertEqual(status.state, .unknown)
+        XCTAssertEqual(status.error, .unknown)
+        XCTAssertNil(status.server)
+        XCTAssertEqual(status.limit, 3)
+    }
+
+    // MARK: The key
+
+    func testKeyFileMovesIntoTheStore() throws {
+        try FileManager.default.createDirectory(at: harness.folder, withIntermediateDirectories: true)
+        let file = WorkerKeyHandoff.keyFile(in: harness.folder)
+        try Data("wmmk_machine\n".utf8).write(to: file)
+        XCTAssertTrue(try WorkerKeyHandoff.adopt(from: harness.folder, into: harness.keys))
+        XCTAssertEqual(harness.keys.key, "wmmk_machine")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        // Nothing to move the second time.
+        XCTAssertFalse(try WorkerKeyHandoff.adopt(from: harness.folder, into: harness.keys))
+    }
+
+    func testKeyFileStaysWhenTheStoreRefuses() throws {
+        try FileManager.default.createDirectory(at: harness.folder, withIntermediateDirectories: true)
+        let file = WorkerKeyHandoff.keyFile(in: harness.folder)
+        try Data("wmmk_machine".utf8).write(to: file)
+        harness.keys.failSave = true
+        XCTAssertThrowsError(try WorkerKeyHandoff.adopt(from: harness.folder, into: harness.keys))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "the key would be lost")
+    }
+
+    /// The real Keychain, under a service of the test's own.
+    func testKeychainRoundTrip() throws {
+        let keys = KeychainWorkerKeys(service: "media.watchmy.WatchMyMedia.tests.\(UUID().uuidString)")
+        do {
+            try keys.save("first")
+        } catch let failure as KeychainWorkerKeys.Failure where failure.status == errSecInteractionNotAllowed || failure.status == errSecNotAvailable {
+            throw XCTSkip("no Keychain to write to here (\(failure.status))")
+        }
+        defer { try? keys.delete() }
+        XCTAssertEqual(try keys.read(), "first")
+        try keys.save("second")
+        XCTAssertEqual(try keys.read(), "second")
+        try keys.delete()
+        XCTAssertNil(try keys.read())
+        try keys.delete()
+    }
+
+    /// Approved: the program writes its key file, the app moves it to the
+    /// Keychain, and the next start passes it back in the environment.
+    func testApprovedKeyIsHandedBackOnTheNextStart() async throws {
+        var waiting = FakeStatus()
+        waiting.state = "waiting"
+        waiting.code = "4F7K"
+        waiting.server = FakeStatus.Server()
+        let server = try await fake(waiting)
+        try harness.writeProgram(control: server)
+        let worker = harness.controller()
+        worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: "http://192.0.2.10:27587"))
+        await eventually(10, "the waiting status") { worker.status?.code == "4F7K" }
+
+        let env = harness.environment()
+        XCTAssertEqual(env["WATCHMYMEDIA_WORKER_INSTALL"], "macos-app")
+        XCTAssertEqual(env["WATCHMYMEDIA_WORKER_DIR"], harness.folder.path)
+        XCTAssertEqual(env["WATCHMYMEDIA_EXIT_ON_STDIN_EOF"], "1")
+        XCTAssertNil(env["WATCHMYMEDIA_WORKER_KEY"])
+        XCTAssertNil(env["WATCHMYMEDIA_WORKER_SERVER"], "a server found on the network is followed by its id")
+        // Already following the chosen server: no request to follow it again.
+        XCTAssertFalse(server.requests.contains { $0.hasPrefix("POST /api/control/server") })
+
+        try Data("wmmk_machine".utf8).write(to: WorkerKeyHandoff.keyFile(in: harness.folder))
+        server.update { $0.state = "testing"; $0.code = nil }
+        await eventually(10, "the key to move") { harness.keys.key == "wmmk_machine" }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: WorkerKeyHandoff.keyFile(in: harness.folder).path))
+        XCTAssertTrue(worker.hasKey)
+
+        await withCheckedContinuation { done in worker.stop { done.resume() } }
+        try FileManager.default.removeItem(at: harness.environmentFile)
+        worker.start()
+        await eventually(10, "the program to start again") { FileManager.default.fileExists(atPath: harness.environmentFile.path) }
+        XCTAssertEqual(harness.environment()["WATCHMYMEDIA_WORKER_KEY"], "wmmk_machine")
+        await withCheckedContinuation { done in worker.stop { done.resume() } }
+    }
+
+    /// A program following another server is told which one to follow.
+    func testChosenServerIsSentToTheProgram() async throws {
+        var finding = FakeStatus()
+        finding.state = "finding"
+        let server = try await fake(finding)
+        try harness.writeProgram(control: server)
+        let worker = harness.controller()
+        worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: "http://192.0.2.10:27587"))
+        await eventually(10, "the follow request") {
+            server.requests.contains(#"POST /api/control/server {"address":"http://192.0.2.10:27587","id":"srv-robin"}"#)
+        }
+        await withCheckedContinuation { done in worker.stop { done.resume() } }
+    }
+
+    func testRemovedForgetsTheKey() async throws {
+        var joined = FakeStatus()
+        joined.state = "joined"
+        joined.server = FakeStatus.Server()
+        let server = try await fake(joined)
+        try harness.writeProgram(control: server)
+        harness.keys.key = "wmmk_machine"
+        let worker = harness.controller()
+        worker.start()
+        await eventually(10, "joined") { worker.status?.state == .joined }
+        server.update { $0.state = "removed" }
+        await eventually(10, "the key to go") { harness.keys.key == nil }
+        XCTAssertFalse(worker.hasKey)
+        await withCheckedContinuation { done in worker.stop { done.resume() } }
+    }
+
+    func testSettingsChangeAtOnce() async throws {
+        var joined = FakeStatus()
+        joined.state = "joined"
+        joined.server = FakeStatus.Server()
+        let server = try await fake(joined)
+        try harness.writeProgram(control: server)
+        let worker = harness.controller()
+        worker.start()
+        await eventually(10, "joined") { worker.status?.state == .joined }
+        worker.setPaused(true)
+        await eventually(5, "paused") { worker.status?.paused == true }
+        worker.setMaxPlays(3)
+        await eventually(5, "the limit") { worker.status?.maxPlays == 3 }
+        XCTAssertEqual(worker.status?.limit, 3)
+        worker.rename("Studio/Mini")
+        await eventually(5, "the name") { worker.status?.name == "Studio-Mini" }
+        await withCheckedContinuation { done in worker.stop { done.resume() } }
+    }
+}
+
+/// Quitting, and changing what the Mac does both ways.
+@MainActor
+final class AppModelTests: XCTestCase {
+    private var session: URLSession!
+    private var harness: WorkerHarness!
+    private var servers: [FakeControlServer] = []
+    private var asked: [Confirmation] = []
+    private var answer = true
+
+    override func setUp() async throws {
+        _ = NSApplication.shared
+        session = URLSession(configuration: .ephemeral)
+        harness = try WorkerHarness(session: session)
+        asked = []
+        answer = true
+    }
+
+    override func tearDown() async throws {
+        session.invalidateAndCancel()
+        for server in servers { server.stop() }
+        harness.remove()
+    }
+
+    private func model(role: AppRole?, control: FakeControlServer?) throws -> AppModel {
+        try harness.writeProgram(control: control)
+        let roles = RoleStore(defaults: harness.defaults, serverData: harness.root.appendingPathComponent("server-data"))
+        if let role { roles.save(role) }
+        let port = try ServerStartup.unusedPort()
+        let server = ServerController(port: port, dataDir: harness.root.appendingPathComponent("server-data"),
+            logURL: harness.root.appendingPathComponent("logs/server.log"), helpers: harness.root,
+            defaults: harness.defaults, session: session, openURL: { _ in true })
+        return AppModel(server: server, worker: harness.controller(), browser: ServerBrowser(), updater: nil,
+                        roles: roles, confirm: { [unowned self] question in
+                            asked.append(question)
+                            return answer
+                        })
+    }
+
+    func testQuitAsksOnlyWhileConverting() {
+        XCTAssertTrue(QuitRule.asks(role: .worker, converting: 2, updating: false, loggingOut: false))
+        XCTAssertFalse(QuitRule.asks(role: .worker, converting: 0, updating: false, loggingOut: false))
+        XCTAssertFalse(QuitRule.asks(role: .server, converting: 2, updating: false, loggingOut: false))
+        XCTAssertFalse(QuitRule.asks(role: .worker, converting: 2, updating: true, loggingOut: false))
+        XCTAssertFalse(QuitRule.asks(role: .worker, converting: 2, updating: false, loggingOut: true))
+        XCTAssertEqual(Confirmation.quit(plays: 2), Confirmation(title: "Quit while converting 2 plays?",
+            message: "They move to another machine. People watching may see a short pause.", confirm: "Quit"))
+    }
+
+    func testQuitWhileConvertingCanBeCancelled() async throws {
+        var converting = FakeStatus()
+        converting.state = "joined"
+        converting.plays = 2
+        converting.server = FakeStatus.Server()
+        let control = try FakeControlServer(status: converting)
+        try await control.start()
+        servers.append(control)
+        let app = try model(role: .worker, control: control)
+        app.worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: nil))
+        await eventually(10, "converting") { app.worker.plays == 2 }
+        answer = false
+        XCTAssertEqual(app.shouldTerminate(), .terminateCancel)
+        XCTAssertEqual(asked.map(\.title), ["Quit while converting 2 plays?"])
+        XCTAssertTrue(app.worker.running, "Cancel leaves it converting")
+        await withCheckedContinuation { done in app.worker.stop { done.resume() } }
+    }
+
+    func testInstallsFromBeforeTheQuestionStayServers() throws {
+        let roles = RoleStore(defaults: harness.defaults, serverData: harness.root)
+        XCTAssertNil(roles.load())
+        try Data().write(to: harness.root.appendingPathComponent("watchmymedia.db"))
+        XCTAssertEqual(roles.load(), .server)
+        roles.save(.worker)
+        XCTAssertEqual(roles.load(), .worker)
+    }
+
+    func testServerBecomesAWorkerAndBackKeepingItsData() async throws {
+        var joined = FakeStatus()
+        joined.state = "joined"
+        joined.plays = 1
+        joined.server = FakeStatus.Server()
+        let control = try FakeControlServer(status: joined)
+        try await control.start()
+        servers.append(control)
+        let app = try model(role: .server, control: control)
+        app.launched()
+        XCTAssertEqual(app.server.state, .starting)
+        let data = app.server.dataDir
+        try Data("library".utf8).write(to: data.appendingPathComponent("watchmymedia.db"))
+
+        // Cancel changes nothing.
+        answer = false
+        app.makeThisMacAWorker()
+        XCTAssertEqual(app.role, .server)
+        XCTAssertEqual(app.server.state, .starting)
+
+        answer = true
+        app.makeThisMacAWorker()
+        XCTAssertEqual(asked.last, .makeWorker(watching: 0, recording: 0))
+        await eventually(10, "the server to stop") { app.role == .worker }
+        XCTAssertEqual(app.server.state, .stopped)
+        XCTAssertEqual(RoleStore(defaults: harness.defaults).load(), .worker)
+        XCTAssertEqual(app.setup.step, .chooseServer)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: data.appendingPathComponent("watchmymedia.db").path), "its data stays")
+        XCTAssertFalse(app.worker.running, "nothing runs until a server is chosen")
+
+        app.setup.join(ChosenServer(id: "srv-robin", name: "Robin's server", address: nil))
+        await eventually(10, "the worker's status") { app.worker.status?.state == .joined }
+        XCTAssertEqual(app.setup.page, .ready)
+
+        app.useAsServer()
+        XCTAssertEqual(asked.last, .useAsServer(server: "Robin's server", plays: 1))
+        XCTAssertEqual(asked.last?.message, "It stops helping Robin's server. Its play moves to another machine.\n\nThen you set up the server in your browser.")
+        await eventually(10, "the server to start") { app.role == .server }
+        XCTAssertFalse(app.worker.running)
+        XCTAssertEqual(app.server.state, .starting)
+        XCTAssertEqual(RoleStore(defaults: harness.defaults).load(), .server)
+        XCTAssertEqual(try String(contentsOf: data.appendingPathComponent("watchmymedia.db"), encoding: .utf8), "library")
+        await withCheckedContinuation { done in app.server.shutdown { done.resume() } }
+    }
+
+    func testLeavingForgetsTheServerAndStartsSetupAgain() async throws {
+        var joined = FakeStatus()
+        joined.state = "joined"
+        joined.server = FakeStatus.Server()
+        let control = try FakeControlServer(status: joined)
+        try await control.start()
+        servers.append(control)
+        let app = try model(role: .worker, control: control)
+        harness.keys.key = "wmmk_machine"
+        app.worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: nil))
+        await eventually(10, "joined") { app.worker.status?.state == .joined }
+        app.leaveServer()
+        XCTAssertEqual(asked.last, .leave(server: "Robin's server"))
+        await eventually(10, "left") { app.setup.step == .chooseServer && !app.worker.running }
+        XCTAssertTrue(control.requests.contains("POST /api/control/leave {}"))
+        XCTAssertNil(harness.keys.key)
+        XCTAssertNil(app.worker.chosen)
+        XCTAssertEqual(app.role, .worker)
+    }
+
+    func testSwitchWords() {
+        XCTAssertEqual(Confirmation.makeWorker(watching: 1, recording: 0).message,
+            "Its server stops, and 1 person watching from it now loses their place.\n\nIts library and accounts stay on this Mac, and come back if you make it a server again.")
+        XCTAssertEqual(Confirmation.makeWorker(watching: 2, recording: 1).message.components(separatedBy: "\n").first,
+            "Its server stops, and 2 people watching from it now lose their place. 1 recording stops.")
+        XCTAssertEqual(Confirmation.leave(server: "Robin's server").message,
+            "This Mac stops converting for it, and Robin's server forgets it.\n\nTo help again, set it up and have an admin approve it.")
+    }
+}

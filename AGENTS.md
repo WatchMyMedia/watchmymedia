@@ -38,7 +38,8 @@ and streams to:
 - the web app, and the Cast receiver built from the same folder (`web/`);
 - one Android APK for phones, tablets and Android TV / Google TV (`android/`);
 - the iPhone, iPad and Apple TV apps on a shared Swift package (`apple/`);
-- the macOS menu bar app that runs the server (`macos/`).
+- the macOS menu bar app (`macos/`), which runs the server or makes the Mac
+  a transcoding worker for one.
 
 Releases ship the server for macOS, Linux, Windows and Docker, its Debian,
 Ubuntu and Fedora packages, the Mac app, the APK and bundle (Play), and the
@@ -57,7 +58,7 @@ who work on the code.
 | `android/` | Android app; modules and conventions in [android/README.md](android/README.md) |
 | `apple/` | iPhone, iPad and Apple TV apps and the `Kit` package; layout and conventions in [apple/README.md](apple/README.md) |
 | `windows/` | Native Go/Win32 tray app; built by `make windows-app` (development installer; signing pending) |
-| `macos/` | The menu bar app (SwiftPM, Sparkle); built by `macos/build-app.sh` |
+| `macos/` | The menu bar app (SwiftPM, Sparkle): a server, or a transcoding worker that joins one; built by `macos/build-app.sh` |
 | `deploy/` | Dockerfile and compose files, the Unraid template, the Debian, Ubuntu and Fedora packages (`deploy/linux/`), the fixture library, CI support |
 | `brand/export/` | The icons and logos the Mac, Windows, Samsung and LG builds read. Generated; don't edit |
 | `docs/` | The reference for people: install, the library, the apps, playback, Live TV, integrations, remote access, accounts and security, development and releasing. Step-by-step setup is on watchmy.media's guide, which the root README and these pages link to. `docs/screenshots/` holds the root README's pictures of the web app, the same four as watchmy.media's home page |
@@ -203,7 +204,8 @@ the `samsung` and `lg` jobs' for that app (`web/tv/`, its Vite configs,
 `deploy/samsung/` and `deploy/lg/`) and what it shares with the web app (`web/src/lib/`,
 `web/src/api/`, the dependencies and configs), Android's for `android/` and
 `api/`, each Apple app's for its own folders and the Kit, the Linux package
-jobs for `deploy/linux/` and the server's start-up and configuration. Four
+jobs for `deploy/linux/` and the server's start-up and configuration, the
+`macos-app` job for `macos/`. Four
 rules keep long jobs from running for nothing (45% of the job time in the
 60 runs of 17 to 19 November 2026 went to them):
 
@@ -268,6 +270,7 @@ is encrypted with `GRADLE_ENCRYPTION_KEY`, the only secret `ci.yml` may read
 | Apple Kit | `make apple-test` |
 | iPhone or iPad app, or UIKit | `make apple-test-sim` |
 | Apple TV app | `make apple-tv-test-sim` |
+| Mac menu bar app (`macos/`) | `cd macos && swift build && swift test --disable-keychain`, then `macos/build-app.sh` for the app bundle (needs `make build` and the pinned ffmpeg) |
 | Release scripts or `release.yml` | `python3 -I -m unittest discover -s deploy/release -p '*_test.py'` and `python3 -I -m unittest discover -s deploy/ci -p '*_test.py'` |
 | `AGENTS.md`, `CLAUDE.md`, or paths and targets they name | `make agents-check` |
 | Dockerfile | `make docker` |

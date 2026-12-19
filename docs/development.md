@@ -119,7 +119,12 @@ http to other host names.
 `make macos-app` builds the app for this Mac from the Swift package in `macos/`;
 `make macos-dmg` builds the universal DMG the release job ships.
 `swift test --disable-keychain --package-path macos` checks the startup supervisor with
-disposable data; it does not launch the installed app or open a browser.
+disposable data, and the worker side against scripts that stand in for the bundled
+program and a loopback fake of its control server; it does not launch the installed
+app, open a browser or join a real server. A worker built this way keeps its folder in
+`~/Library/Application Support/WatchMyMedia Worker` and its key in the login
+Keychain (`media.watchmy.WatchMyMedia.worker`); delete both to set it up again from
+the start.
 
 ### Windows app
 

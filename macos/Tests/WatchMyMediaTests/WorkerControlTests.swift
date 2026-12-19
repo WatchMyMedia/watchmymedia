@@ -1,0 +1,222 @@
+import Foundation
+import XCTest
+@testable import WatchMyMedia
+
+/// Waits for `condition`, looking every 20 ms, up to `timeout`.
+@MainActor
+func eventually(_ timeout: TimeInterval = 10, _ what: String = "condition",
+                file: StaticString = #filePath, line: UInt = #line, _ condition: () -> Bool) async {
+    let deadline = Date().addingTimeInterval(timeout)
+    while !condition() {
+        if Date() > deadline {
+            XCTFail("timed out waiting for \(what)", file: file, line: line)
+            return
+        }
+        try? await Task.sleep(for: .milliseconds(20))
+    }
+}
+
+/// The control client: a long poll held until something changes, a poll
+/// cancelled, and the address followed again when the program restarts.
+@MainActor
+final class WorkerControlTests: XCTestCase {
+    private var session: URLSession!
+    private var servers: [FakeControlServer] = []
+
+    override func setUp() async throws {
+        session = URLSession(configuration: .ephemeral)
+    }
+
+    override func tearDown() async throws {
+        session.invalidateAndCancel()
+        for server in servers { server.stop() }
+    }
+
+    private func fake(_ status: FakeStatus = FakeStatus()) async throws -> FakeControlServer {
+        let server = try FakeControlServer(status: status)
+        try await server.start()
+        servers.append(server)
+        return server
+    }
+
+    func testStatusIsHeldUntilItChanges() async throws {
+        var joined = FakeStatus()
+        joined.state = "joined"
+        joined.server = FakeStatus.Server()
+        let server = try await fake(joined)
+        let control = try WorkerControl(file: server.file, session: session)
+
+        let first = try await control.status(after: nil)
+        XCTAssertEqual(first.rev, 1)
+        XCTAssertEqual(first.state, .joined)
+
+        let held = Task { try await control.status(after: first.rev) }
+        await eventually(5, "a held request") { server.heldCount == 1 }
+        server.update { $0.plays = 2 }
+        let next = try await held.value
+        XCTAssertEqual(next.rev, 2)
+        XCTAssertEqual(next.plays, 2)
+        XCTAssertEqual(server.requests, ["GET /api/control/status", "GET /api/control/status"])
+    }
+
+    func testCancelledPollLetsGoOfTheRequest() async throws {
+        let server = try await fake()
+        let control = try WorkerControl(file: server.file, session: session)
+        let held = Task { try await control.status(after: 1) }
+        await eventually(5, "a held request") { server.heldCount == 1 }
+        held.cancel()
+        do {
+            _ = try await held.value
+            XCTFail("a cancelled poll returned a status")
+        } catch {
+            XCTAssertEqual((error as? URLError)?.code, .cancelled)
+        }
+        // The connection closes, so the program isn't left holding it.
+        await eventually(5, "the held request to go") { server.heldCount == 0 }
+    }
+
+    func testWrongTokenIsRefused() async throws {
+        let server = try await fake()
+        let control = try WorkerControl(file: WorkerControlFile(address: "127.0.0.1:\(server.port)", token: "wrong"), session: session)
+        do {
+            _ = try await control.status(after: nil)
+            XCTFail("a wrong token was answered")
+        } catch {
+            XCTAssertEqual(error as? WorkerControl.Failure, .status(401))
+        }
+    }
+
+    func testSettingsAndActionsAreSentAsTheProgramTakesThem() async throws {
+        let server = try await fake()
+        let control = try WorkerControl(file: server.file, session: session)
+        let paused = try await control.change(WorkerSettingsChange(paused: true))
+        XCTAssertTrue(paused.paused)
+        _ = try await control.change(WorkerSettingsChange(maxPlays: 0, name: "Studio"))
+        try await control.askAgain()
+        try await control.follow(id: "srv-robin", address: "http://192.0.2.10:27587")
+        try await control.leave()
+        XCTAssertEqual(server.requests, [
+            #"POST /api/control/settings {"paused":true}"#,
+            #"POST /api/control/settings {"maxPlays":0,"name":"Studio"}"#,
+            "POST /api/control/ask-again {}",
+            #"POST /api/control/server {"address":"http://192.0.2.10:27587","id":"srv-robin"}"#,
+            "POST /api/control/leave {}",
+        ])
+    }
+
+    func testAddressWithOrWithoutScheme() {
+        XCTAssertEqual(WorkerControlFile(address: "127.0.0.1:4100", token: "t").baseURL?.absoluteString, "http://127.0.0.1:4100")
+        XCTAssertEqual(WorkerControlFile(address: "http://127.0.0.1:4100", token: "t").baseURL?.absoluteString, "http://127.0.0.1:4100")
+        XCTAssertNil(WorkerControlFile(address: " ", token: "t").baseURL)
+    }
+
+    /// The controller follows one long poll, and when the program restarts
+    /// with a new address and token it reads control.json again.
+    func testControllerReconnectsWhenControlFileChanges() async throws {
+        var first = FakeStatus()
+        first.state = "joined"
+        first.server = FakeStatus.Server()
+        let a = try await fake(first)
+        let harness = try WorkerHarness(session: session)
+        defer { harness.remove() }
+        try harness.writeProgram(control: a)
+        let worker = harness.controller()
+        worker.start()
+        await eventually(10, "the first status") { worker.status?.state == .joined }
+        XCTAssertTrue(worker.answering)
+
+        a.update { $0.plays = 3 }
+        await eventually(5, "the next status") { worker.status?.plays == 3 }
+
+        // The program restarts on another port with another token.
+        var second = FakeStatus()
+        second.state = "paused"
+        second.paused = true
+        second.name = "Studio"
+        second.server = FakeStatus.Server()
+        let b = try await fake(second)
+        a.stop()
+        try b.writeControlFile(into: harness.folder)
+        await eventually(10, "the new program's status") { worker.status?.name == "Studio" }
+        XCTAssertEqual(worker.status?.state, .paused)
+        XCTAssertTrue(worker.answering)
+
+        await withCheckedContinuation { done in worker.stop { done.resume() } }
+        XCTAssertFalse(worker.running)
+        XCTAssertNil(worker.status)
+    }
+}
+
+/// A worker folder, a stand-in `watchmymedia` that writes control.json and
+/// records how it was started, and a key store in memory.
+@MainActor
+final class WorkerHarness {
+    let root: URL
+    let folder: URL
+    let keys = MemoryKeys()
+    let defaults: UserDefaults
+    private let suite = "media.watchmy.tests.\(UUID().uuidString)"
+    private let session: URLSession
+
+    init(session: URLSession) throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        folder = root.appendingPathComponent("worker")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defaults = UserDefaults(suiteName: suite)!
+        self.session = session
+    }
+
+    var environmentFile: URL { root.appendingPathComponent("env.txt") }
+
+    /// `watchmymedia`: as `worker`, it writes control.json for `control`
+    /// and its environment to env.txt, then runs until its stdin closes;
+    /// as `serve`, it only runs until then.
+    func writeProgram(control: FakeControlServer?) throws {
+        var script = "#!/bin/sh\n"
+        script += "if [ \"$1\" = worker ]; then\n"
+        script += "  env > '\(environmentFile.path)'\n"
+        if let control {
+            script += "  printf '%s' '{\"address\":\"127.0.0.1:\(control.port)\",\"token\":\"\(control.token)\"}' > \"$WATCHMYMEDIA_WORKER_DIR/control.json\"\n"
+        }
+        script += "fi\nexec /bin/cat >/dev/null\n"
+        let program = root.appendingPathComponent("watchmymedia")
+        try Data(script.utf8).write(to: program)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: program.path)
+    }
+
+    func controller() -> WorkerController {
+        WorkerController(folder: folder, helpers: root, logURL: root.appendingPathComponent("logs/worker.log"),
+                         keys: keys, defaults: defaults, session: session)
+    }
+
+    /// The environment the program was last started with.
+    func environment() -> [String: String] {
+        let text = (try? String(contentsOf: environmentFile, encoding: .utf8)) ?? ""
+        var env: [String: String] = [:]
+        for line in text.split(separator: "\n") {
+            let parts = line.split(separator: "=", maxSplits: 1)
+            if parts.count == 2 { env[String(parts[0])] = String(parts[1]) }
+        }
+        return env
+    }
+
+    func remove() {
+        defaults.removePersistentDomain(forName: suite)
+        try? FileManager.default.removeItem(at: root)
+    }
+}
+
+/// A key store in memory, for the handoff's tests.
+final class MemoryKeys: WorkerKeyStore {
+    var key: String?
+    var failSave = false
+
+    func read() throws -> String? { key }
+
+    func save(_ key: String) throws {
+        if failSave { throw KeychainWorkerKeys.Failure(status: errSecNotAvailable) }
+        self.key = key
+    }
+
+    func delete() throws { key = nil }
+}

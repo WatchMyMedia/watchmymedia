@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// The menu under the menu bar icon. Plain `Text` rows render as disabled
-/// items, which is how menus show status.
+/// A server's menu under the menu bar icon. Plain `Text` rows render as
+/// disabled items, which is how menus show status.
 struct MenuContent: View {
+    let model: AppModel
     @ObservedObject var server: ServerController
-    @ObservedObject private var updater = Updater.shared
+    private var updater: Updater { Updater.shared }
 
     var body: some View {
         Text("WatchMyMedia \(appVersion)")
@@ -38,8 +39,8 @@ struct MenuContent: View {
         }
         Divider()
         Toggle("Launch at Login", isOn: Binding(
-            get: { server.launchAtLogin },
-            set: { server.setLaunchAtLogin($0) }))
+            get: { model.openAtLogin },
+            set: { model.setOpenAtLogin($0) }))
         Button("Show Logs") { server.showLogs() }
         Button("Restart Server") { server.restart() }
         if updater.isAvailable {
@@ -47,6 +48,8 @@ struct MenuContent: View {
                 .disabled(!updater.canCheck)
         }
         Divider()
+        // Stops the server, keeps its data, then asks which server to help.
+        Button("Make This Mac a Worker…") { model.makeThisMacAWorker() }
         Button("Quit WatchMyMedia") { server.quit() }
             .keyboardShortcut("q")
     }

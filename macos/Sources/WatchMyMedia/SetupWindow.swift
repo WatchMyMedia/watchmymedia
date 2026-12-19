@@ -1,0 +1,529 @@
+import AppKit
+import SwiftUI
+
+/// The setup window: one question a screen, centred, with dots for the
+/// step. The worker's status moves it on by itself, whether the Mac was
+/// approved in the sheet or on the server's page.
+struct SetupWindow: View {
+    static let id = "setup"
+
+    let model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openSettings) private var openSettings
+
+    var body: some View {
+        let setup = model.setup
+        let page = setup.page
+        VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                if let step = page.step {
+                    StepDots(step: step)
+                        .padding(.bottom, 18)
+                }
+                content(page)
+            }
+            .padding(.horizontal, 44)
+            .padding(.top, 28)
+            .padding(.bottom, 26)
+            .frame(maxWidth: .infinity)
+            Divider()
+            footer(page)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 14)
+        }
+        .frame(width: 560)
+        .fixedSize(horizontal: false, vertical: true)
+        .tint(.brand)
+        .navigationTitle(page == .role ? "Welcome to WatchMyMedia" : "Help a server convert video")
+        .background(WindowReader { setup.window = $0 })
+        .onAppear {
+            // One the system restored at launch, unasked, closes again.
+            if !model.setupWanted { dismiss() }
+        }
+        .onDisappear { model.setupClosed() }
+        .onChange(of: model.browser.servers) { _, servers in setup.found(servers) }
+        .onChange(of: model.worker.status) { _, _ in setup.statusChanged() }
+    }
+
+    @ViewBuilder
+    private func content(_ page: SetupPage) -> some View {
+        let setup = model.setup
+        let worker = model.worker
+        switch page {
+        case .role:
+            RolePage(helps: Bindable(setup).helps, found: model.browser.servers.first?.name)
+        case .chooseServer:
+            ChooseServerPage(servers: model.browser.servers, selected: Bindable(setup).selected,
+                             other: { setup.join($0) })
+        case .asking:
+            Heading(icon: true, title: "Asking \(worker.serverName)",
+                    lead: "This Mac asks to help. In a moment it shows a code for an admin to approve.")
+            ProgressView().controlSize(.small).padding(.top, 18)
+        case .approve(let code):
+            Heading(title: "Approve this Mac",
+                    lead: "\(worker.serverName) lets a machine in once an admin approves it. Sign in to approve it here, or approve this code on \(worker.serverName) from any device.")
+            Text(code)
+                .font(.system(size: 46, weight: .semibold, design: .monospaced))
+                .tracking(10)
+                .textSelection(.enabled)
+                .padding(.top, 20)
+                .accessibilityLabel("Code \(code.map(String.init).joined(separator: " "))")
+            Label { Text("Waiting for an admin to approve it") } icon: { ProgressView().controlSize(.small) }
+                .foregroundStyle(.secondary)
+                .padding(.top, 10)
+        case .testing:
+            Heading(icon: true, title: "Setting up this Mac",
+                    lead: "Testing its video engine, to know how many plays it can take. About a minute.")
+            ProgressView().progressViewStyle(.linear).padding(.top, 20).frame(maxWidth: 320)
+        case .ready:
+            ReadyPage(server: worker.serverName, name: worker.name, limit: worker.status?.limit ?? 0,
+                      keepAwake: worker.keepAwake, automatic: worker.updatesAutomatically)
+        case .updating(let version):
+            Heading(icon: true, title: "Updating this Mac",
+                    lead: "\(worker.serverName) runs \(version). This Mac installs it, opens again and asks to join by itself.")
+            ProgressView().controlSize(.small).padding(.top, 18)
+        case .fault(let fault):
+            FaultCard(fault: fault, server: worker.serverName, code: worker.status?.code,
+                      act: { act($0) })
+        }
+    }
+
+    @ViewBuilder
+    private func footer(_ page: SetupPage) -> some View {
+        let setup = model.setup
+        HStack {
+            switch page {
+            case .role:
+                Button("Quit") { NSApp.terminate(nil) }
+                Spacer()
+                Button("Continue") {
+                    if setup.helps { model.chooseHelping() } else {
+                        model.chooseServerRole()
+                        dismiss()
+                    }
+                }
+                .keyboardShortcut(.defaultAction)
+            case .chooseServer, .fault(.localNetwork):
+                if setup.offersRole {
+                    Button("Back") { setup.step = .role }
+                }
+                Spacer()
+                Button("Continue") {
+                    if let server = model.browser.servers.first(where: { $0.id == setup.selected }) {
+                        setup.join(server.chosen)
+                    }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(setup.selected == nil || page != .chooseServer)
+            case .asking, .approve, .updating, .fault:
+                Button("Back") { setup.chooseServer() }
+                Spacer()
+                if case .approve = page {
+                    Button("Sign In and Approve…") { setup.approve() }
+                        .keyboardShortcut(.defaultAction)
+                }
+            case .testing:
+                Spacer()
+                Button("Done") {}.disabled(true)
+            case .ready:
+                Button("Open Settings…") {
+                    model.setupDone()
+                    dismiss()
+                    openSettings()
+                }
+                Spacer()
+                Button("Done") {
+                    model.setupDone()
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+    }
+
+    private func act(_ fix: FaultCard.Fix) {
+        let setup = model.setup
+        switch fix {
+        case .openPrivacy:
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork")!)
+        case .lookAgain:
+            model.browser.restart()
+        case .tryAgain:
+            model.worker.restart()
+        case .chooseAnother:
+            setup.chooseServer()
+        case .askAgain:
+            setup.askAgain()
+        case .signInAsSomeoneElse:
+            setup.signInAsSomeoneElse()
+        case .openServer:
+            if let url = model.worker.status?.serverURL { NSWorkspace.shared.open(url) }
+        }
+    }
+}
+
+// MARK: Pages
+
+/// The three dots of the worker's setup.
+private struct StepDots: View {
+    let step: Int
+
+    var body: some View {
+        HStack(spacing: 7) {
+            ForEach(1...3, id: \.self) { dot in
+                Circle()
+                    .fill(dot == step ? Color.brand : Color.secondary.opacity(0.35))
+                    .frame(width: 7, height: 7)
+            }
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Step \(step) of 3")
+    }
+}
+
+private struct Heading: View {
+    var icon = false
+    let title: String
+    let lead: String
+
+    var body: some View {
+        if icon {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 64, height: 64)
+                .padding(.bottom, 12)
+        }
+        Text(title)
+            .font(.title2.weight(.semibold))
+            .multilineTextAlignment(.center)
+        Text(lead)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 6)
+    }
+}
+
+/// The first launch: Be my media server, or Help my server convert video.
+private struct RolePage: View {
+    @Binding var helps: Bool
+    let found: String?
+
+    var body: some View {
+        Heading(icon: true, title: "What will this Mac do?", lead: "You can change this later in Settings.")
+        HStack(alignment: .top, spacing: 14) {
+            RoleTile(symbol: "server.rack", title: "Be my media server",
+                     text: "Keep your movies, shows and Live TV here, and play them on your TVs, phones and computers.",
+                     on: !helps) { helps = false }
+            RoleTile(symbol: "arrow.left.arrow.right", title: "Help my server convert video",
+                     text: "Take on the work of converting files a TV or phone can't play as they are. Nothing else is set up on this Mac.",
+                     on: helps) { helps = true }
+        }
+        .padding(.top, 22)
+        if let found {
+            Label("\(found) is on this network.", systemImage: "circle.fill")
+                .labelStyle(DotLabel())
+                .foregroundStyle(.secondary)
+                .padding(.top, 14)
+        }
+    }
+}
+
+private struct DotLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(.green).frame(width: 7, height: 7)
+            configuration.title
+        }
+    }
+}
+
+private struct RoleTile: View {
+    let symbol: String
+    let title: String
+    let text: String
+    let on: Bool
+    let pick: () -> Void
+
+    var body: some View {
+        Button(action: pick) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Image(systemName: symbol)
+                        .font(.title3)
+                        .frame(width: 34, height: 34)
+                        .foregroundStyle(on ? Color.white : Color.primary)
+                        .background(on ? Color.brand : Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
+                    Spacer()
+                    Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(on ? Color.brand : Color.secondary)
+                }
+                Text(title).font(.headline)
+                Text(text)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(on ? Color.brand.opacity(0.12) : Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(on ? Color.brand : Color.secondary.opacity(0.25), lineWidth: on ? 2 : 1))
+            .contentShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? [.isSelected] : [])
+    }
+}
+
+/// Setup 1: the servers on the network, as a list like Wi-Fi's. One on an
+/// older release is listed and can't be picked, with the reason on its
+/// right. Other Server… takes an address.
+private struct ChooseServerPage: View {
+    let servers: [FoundServer]
+    @Binding var selected: FoundServer.ID?
+    let other: (ChosenServer) -> Void
+    @State private var typing = false
+    @State private var address = ""
+
+    var body: some View {
+        Heading(title: "Which server will this Mac help?", lead: "These are the WatchMyMedia servers on your network.")
+        VStack(spacing: 0) {
+            if servers.isEmpty {
+                Label { Text("Looking for servers…") } icon: { ProgressView().controlSize(.small) }
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 56)
+            }
+            ForEach(servers) { server in
+                ServerRow(name: server.name, address: server.shownAddress,
+                          behind: Versions.serverIsBehind(server.version), on: selected == server.id) {
+                    selected = server.id
+                }
+                if server.id != servers.last?.id { Divider().padding(.leading, 48) }
+            }
+        }
+        .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.25)))
+        .padding(.top, 18)
+        HStack(spacing: 10) {
+            Button("Other Server…") { typing = true }
+                .controlSize(.small)
+            Text("For one on another part of your network.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            Spacer()
+        }
+        .padding(.top, 10)
+        .sheet(isPresented: $typing) {
+            OtherServerSheet(address: $address) { typed in
+                typing = false
+                if let typed { other(ChosenServer(id: nil, name: typed, address: typed)) }
+            }
+        }
+    }
+}
+
+private struct ServerRow: View {
+    let name: String
+    let address: String
+    let behind: Bool
+    let on: Bool
+    let pick: () -> Void
+
+    var body: some View {
+        Button(action: pick) {
+            HStack(spacing: 12) {
+                Image(systemName: "server.rack")
+                    .frame(width: 24)
+                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(name).fontWeight(.medium)
+                    Text(address).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if behind {
+                    Text("Needs an update first").font(.caption).foregroundStyle(.secondary)
+                } else if on {
+                    Image(systemName: "checkmark").foregroundStyle(Color.brand).fontWeight(.bold)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(on ? Color.brand.opacity(0.15) : .clear)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(behind)
+        .opacity(behind ? 0.55 : 1)
+        .accessibilityAddTraits(on ? [.isSelected] : [])
+    }
+}
+
+private struct OtherServerSheet: View {
+    @Binding var address: String
+    let done: (String?) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Enter the server's address").font(.headline)
+            Text("The address you open WatchMyMedia at, such as http://192.168.1.10:27587.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            TextField("Address", text: $address)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit { submit() }
+            HStack {
+                Spacer()
+                Button("Cancel") { done(nil) }
+                    .keyboardShortcut(.cancelAction)
+                Button("Continue") { submit() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(WorkerStatus.url(for: address)?.host == nil)
+            }
+        }
+        .padding(20)
+        .frame(width: 380)
+    }
+
+    private func submit() {
+        guard WorkerStatus.url(for: address)?.host != nil else { return }
+        done(address.trimmingCharacters(in: .whitespaces))
+    }
+}
+
+/// Setup 3: what changed, and the defaults it took.
+private struct ReadyPage: View {
+    let server: String
+    let name: String
+    let limit: Int
+    let keepAwake: Bool
+    let automatic: Bool
+
+    var body: some View {
+        Image(systemName: "checkmark.circle.fill")
+            .font(.system(size: 52))
+            .foregroundStyle(Color.brand)
+            .padding(.bottom, 12)
+        Heading(title: "This Mac now helps \(server)",
+                lead: "\(server) sends it plays to convert by itself. WatchMyMedia stays in the menu bar and opens when you log in.")
+        Form {
+            LabeledContent("Name on \(server)", value: name)
+            LabeledContent("Plays at once", value: limit > 0 ? "Up to \(limit), as tested" : "As tested")
+            LabeledContent("Keep this Mac awake", value: keepAwake ? "While plugged in" : "Off")
+            LabeledContent("Updates", value: automatic ? "Automatic, with \(server)" : "Off")
+        }
+        .formStyle(.grouped)
+        .scrollDisabled(true)
+        .frame(height: 176)
+        .padding(.top, 6)
+        Text("Change any of these in Settings, now or later.")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+    }
+}
+
+/// Setup when it can't go on: why, in place of the step, with the fix as a
+/// button.
+struct FaultCard: View {
+    enum Fix: Equatable {
+        case openPrivacy, lookAgain, tryAgain, chooseAnother, askAgain, signInAsSomeoneElse, openServer
+    }
+
+    let fault: SetupFault
+    let server: String
+    let code: String?
+    let act: (Fix) -> Void
+
+    var body: some View {
+        let words = Self.words(fault, server: server, code: code)
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: words.warning ? "exclamationmark.triangle.fill" : "xmark.octagon.fill")
+                .font(.title2)
+                .foregroundStyle(words.warning ? Color.orange : Color.red)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(words.title).font(.headline)
+                Text(words.text)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    ForEach(words.fixes, id: \.label) { fix in
+                        Button(fix.label) { act(fix.fix) }
+                    }
+                }
+                .padding(.top, 6)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    struct Words: Equatable {
+        var title: String
+        var text: String
+        var warning: Bool
+        var fixes: [Labelled]
+    }
+
+    struct Labelled: Equatable {
+        var label: String
+        var fix: Fix
+    }
+
+    static func words(_ fault: SetupFault, server: String, code: String?) -> Words {
+        switch fault {
+        case .localNetwork:
+            return Words(title: "WatchMyMedia can't look on your network",
+                text: "macOS asked the first time, and the answer was Don't Allow. Turn on WatchMyMedia in Privacy & Security › Local Network.",
+                warning: false, fixes: [Labelled(label: "Open Privacy & Security", fix: .openPrivacy), Labelled(label: "Try Again", fix: .lookAgain)])
+        case .noAnswer:
+            return Words(title: "\(server) didn't answer",
+                text: "Check that it's on and that this Mac is on the same network. This Mac keeps trying.",
+                warning: false, fixes: [Labelled(label: "Try Again", fix: .tryAgain), Labelled(label: "Choose Another Server", fix: .chooseAnother)])
+        case .notLocal:
+            return Words(title: "\(server) only lets in machines on its own network",
+                text: "This Mac reaches it from outside, such as through a VPN. Join the network the server is on, then try again.",
+                warning: false, fixes: [Labelled(label: "Try Again", fix: .tryAgain)])
+        case .notApproved:
+            return Words(title: "Nobody approved this Mac",
+                text: "The sign-in was closed, or 10 minutes passed. Ask again for a new code.",
+                warning: true, fixes: [Labelled(label: "Ask Again", fix: .askAgain)])
+        case .notAdmin(let name):
+            let who = name.map { "You signed in as \($0), who isn't an admin of \(server)." }
+                ?? "The account you signed in with isn't an admin of \(server)."
+            let approve = code.map { "ask one to approve code \($0) on the server" } ?? "ask one to approve this Mac on the server"
+            return Words(title: "Only an admin can approve this Mac",
+                text: "\(who) Sign in as an admin, or \(approve). This Mac keeps waiting.",
+                warning: true, fixes: [Labelled(label: "Sign In as Someone Else…", fix: .signInAsSomeoneElse)])
+        case .serverBehind(let theirs, let mine):
+            return Words(title: "\(server) needs an update first",
+                text: "It's on \(theirs) and this Mac on \(mine). Update \(server), and this Mac joins by itself.",
+                warning: true, fixes: [Labelled(label: "Open \(server)", fix: .openServer)])
+        case .busy:
+            return Words(title: "\(server) has five machines waiting already",
+                text: "It lets five ask at once. Approve or turn one away on the server, then ask again.",
+                warning: true, fixes: [Labelled(label: "Ask Again", fix: .askAgain)])
+        case .noGPU:
+            return Words(title: "This Mac's video engine couldn't be used",
+                text: "The test of its video engine failed. Try again, and if it fails again, the log says why.",
+                warning: false, fixes: [Labelled(label: "Try Again", fix: .tryAgain)])
+        case .removed:
+            return Words(title: "\(server) removed this Mac",
+                text: "An admin removed it, and its key no longer works. Ask again to have it approved.",
+                warning: true, fixes: [Labelled(label: "Ask Again", fix: .askAgain), Labelled(label: "Choose Another Server", fix: .chooseAnother)])
+        }
+    }
+}
+
+/// Hands the hosting window to the model, for the approval sheet.
+private struct WindowReader: NSViewRepresentable {
+    let found: (NSWindow?) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async { [weak view] in found(view?.window) }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
+}

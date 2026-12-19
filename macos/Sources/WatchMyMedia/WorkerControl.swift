@@ -1,0 +1,172 @@
+import Foundation
+
+/// The worker program's control address, which only this Mac reaches: the
+/// program writes it to `<worker dir>/control.json` with a token, and
+/// answers on loopback with `Authorization: Bearer <token>`.
+struct WorkerControl: Sendable {
+    let file: WorkerControlFile
+    let base: URL
+    let session: URLSession
+
+    enum Failure: Error, Equatable {
+        case badAddress
+        /// The address answered with this status.
+        case status(Int)
+    }
+
+    init(file: WorkerControlFile, session: URLSession) throws {
+        guard let base = file.baseURL else { throw Failure.badAddress }
+        self.file = file
+        self.base = base
+        self.session = session
+    }
+
+    /// The status, once its `rev` differs from `rev`: the program holds the
+    /// request up to 25 s until something changes. With no `rev` it
+    /// answers at once.
+    func status(after rev: UInt64?) async throws -> WorkerStatus {
+        var components = URLComponents(url: base.appendingPathComponent("api/control/status"), resolvingAgainstBaseURL: false)!
+        if let rev {
+            components.queryItems = [URLQueryItem(name: "after", value: String(rev))]
+        }
+        var request = URLRequest(url: components.url!)
+        request.timeoutInterval = 40
+        return try await send(request)
+    }
+
+    /// Changes what the server keeps for this machine, as the server's page
+    /// does; the reply is the status after it.
+    func change(_ settings: WorkerSettingsChange) async throws -> WorkerStatus {
+        try await send(post("api/control/settings", settings))
+    }
+
+    /// Turns the request away and asks again, for a new code.
+    func askAgain() async throws {
+        try await sendIgnoringReply(post("api/control/ask-again", Empty()))
+    }
+
+    /// Follows another server, by its id from the network or an address
+    /// typed; it asks to join again.
+    func follow(id: String?, address: String?) async throws {
+        try await sendIgnoringReply(post("api/control/server", Follow(id: id, address: address)))
+    }
+
+    /// Leaves the server: it forgets this machine and revokes its key.
+    func leave() async throws {
+        try await sendIgnoringReply(post("api/control/leave", Empty()))
+    }
+
+    private struct Empty: Encodable {}
+
+    private struct Follow: Encodable {
+        var id: String?
+        var address: String?
+    }
+
+    private func post(_ path: String, _ body: some Encodable) throws -> URLRequest {
+        var request = URLRequest(url: base.appendingPathComponent(path))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        request.httpBody = try encoder.encode(body)
+        request.timeoutInterval = 15
+        return request
+    }
+
+    private func send(_ request: URLRequest) async throws -> WorkerStatus {
+        let data = try await sendIgnoringReply(request)
+        return try JSONDecoder.watchMyMedia.decode(WorkerStatus.self, from: data)
+    }
+
+    @discardableResult
+    private func sendIgnoringReply(_ request: URLRequest) async throws -> Data {
+        var request = request
+        request.setValue("Bearer \(file.token)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await session.data(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(code) else { throw Failure.status(code) }
+        return data
+    }
+
+    /// Reads control.json; nil while it is missing or half written.
+    static func read(from folder: URL) -> WorkerControlFile? {
+        guard let data = try? Data(contentsOf: folder.appendingPathComponent("control.json")) else { return nil }
+        return try? JSONDecoder().decode(WorkerControlFile.self, from: data)
+    }
+}
+
+/// Wakes whoever waits on it, or the next to wait when nobody does yet.
+@MainActor
+final class Wakeup {
+    private var fired = false
+    private var waiters: [UUID: CheckedContinuation<Bool, Never>] = [:]
+
+    func fire() {
+        guard !waiters.isEmpty else {
+            fired = true
+            return
+        }
+        let waiting = waiters.values
+        waiters.removeAll()
+        for waiter in waiting { waiter.resume(returning: true) }
+    }
+
+    /// True when woken within `time`, false when the time ran out or the
+    /// task was cancelled.
+    func wait(upTo time: Duration) async -> Bool {
+        if fired {
+            fired = false
+            return true
+        }
+        let id = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                waiters[id] = continuation
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: time)
+                    self?.end(id)
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.end(id) }
+        }
+    }
+
+    private func end(_ id: UUID) {
+        waiters.removeValue(forKey: id)?.resume(returning: false)
+    }
+}
+
+/// Wakes on every change to a folder's entries, as when the worker program
+/// writes control.json, from the file system's own events.
+@MainActor
+final class FolderWatch {
+    private let source: DispatchSourceFileSystemObject?
+    private let wakeup = Wakeup()
+
+    init(_ folder: URL) {
+        let descriptor = open(folder.path, O_EVTONLY)
+        guard descriptor >= 0 else {
+            source = nil
+            return
+        }
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor, eventMask: [.write, .rename, .delete], queue: .main)
+        source.setCancelHandler { close(descriptor) }
+        self.source = source
+        source.setEventHandler { [weak self] in
+            MainActor.assumeIsolated { self?.wakeup.fire() }
+        }
+        source.resume()
+    }
+
+    /// Waits for the folder to change, or `time` at most: a file written in
+    /// place, not renamed into it, may change nothing the folder sees.
+    func next(orAfter time: Duration) async {
+        _ = await wakeup.wait(upTo: time)
+    }
+
+    func cancel() {
+        source?.cancel()
+    }
+}
