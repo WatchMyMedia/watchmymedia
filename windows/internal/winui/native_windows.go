@@ -234,7 +234,7 @@ func (a *app) run(work func(ctx context.Context)) error {
 	if e := windows.GetModuleHandleEx(0, nil, &instance); e != nil {
 		return e
 	}
-	wc := windowClass{Instance: uintptr(instance), Proc: syscall.NewCallback(windowProc), Name: u16("WatchMyMedia.Tray")}
+	wc := windowClass{Instance: uintptr(instance), Proc: syscall.NewCallback(windowProc), Name: u16(trayClass)}
 	wc.Size = uint32(unsafe.Sizeof(wc))
 	if r, _, e := registerClass.Call(uintptr(unsafe.Pointer(&wc))); r == 0 {
 		return fmt.Errorf("register tray window: %w", e)

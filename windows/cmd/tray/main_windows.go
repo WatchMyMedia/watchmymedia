@@ -47,14 +47,21 @@ func main() {
 	updateTo := flag.String("update-to", "", "-service worker-update: the version someone chose to install from the tray")
 	link := flag.String(worker.LinkFlag, "", "The approval page's "+worker.LinkScheme+": address, which the browser hands over: bring setup forward")
 	flag.Parse()
+	var grant *worker.Grant
 	if *link != "" {
 		// Any page can send a browser to the address: only the page's own,
-		// passed alone, opens the app, as a second launch does.
+		// passed alone, is taken. This account's running tray takes it;
+		// with none, this copy starts as the tray and finishes it.
 		var set []string
 		flag.Visit(func(f *flag.Flag) { set = append(set, f.Name) })
-		if _, ok := worker.ParseLink(*link); !ok || !worker.LinkOnly(set, flag.NArg()) {
+		l, ok := worker.ParseLink(*link)
+		if !ok || !worker.LinkOnly(set, flag.NArg()) {
 			os.Exit(2)
 		}
+		if winui.HandLink(*link) {
+			return
+		}
+		grant = l.Grant
 	}
 	report = func(e error) {
 		if *noBrowser {
@@ -191,7 +198,7 @@ func main() {
 	serverExe := filepath.Join(filepath.Dir(exe), "watchmymedia-server.exe")
 	switch mode := decide(ownData, *noBrowser, *data); mode {
 	case worker.ModeAsk, worker.ModeWorker, worker.ModeWorkerService:
-		e = winui.RunWorker(winui.WorkerOptions{Version: version, DataDir: *data, Server: serverExe, Service: mode == worker.ModeWorkerService})
+		e = winui.RunWorker(winui.WorkerOptions{Version: version, DataDir: *data, Server: serverExe, Service: mode == worker.ModeWorkerService, Grant: grant})
 	case worker.ModeServerService:
 		e = winui.Run(service.NewWatcher(), version)
 	default:

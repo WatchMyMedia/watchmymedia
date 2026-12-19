@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+
+	"watchmymedia/windows/internal/worker"
 )
 
 // A Message passes between the tray and an elevated step it started, over
@@ -16,6 +18,9 @@ type Message struct {
 	Worker   *WorkerPrep `json:"worker,omitempty"`
 	Progress *Progress   `json:"progress,omitempty"`
 	Kept     bool        `json:"kept,omitempty"`
+	// Grant: the approval the page handed back, for worker-control -do
+	// redeem, which never takes it on its command line.
+	Grant *worker.Grant `json:"grant,omitempty"`
 }
 
 // maxLink caps what one end reads from the other.

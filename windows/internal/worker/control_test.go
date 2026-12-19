@@ -2,6 +2,7 @@ package worker
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -105,11 +106,12 @@ type fake struct {
 	changed chan struct{}
 	calls   []string
 	bodies  map[string]string
-	refuse  map[string]int // path → status to answer with
+	refuse  map[string]int    // path → status to answer with
+	why     map[string]string // path → the refusal's code, not_local unless set
 }
 
 func newFake(t *testing.T) *fake {
-	f := &fake{t: t, token: "secret-token", changed: make(chan struct{}), bodies: map[string]string{}, refuse: map[string]int{},
+	f := &fake{t: t, token: "secret-token", changed: make(chan struct{}), bodies: map[string]string{}, refuse: map[string]int{}, why: map[string]string{},
 		status: Status{Rev: "1", State: StateWaiting, Code: "M3TA", Server: Server{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.10:27587", Version: "3.3.0"}}}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
@@ -139,11 +141,11 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.calls = append(f.calls, r.Method+" "+r.URL.Path)
 	f.bodies[r.URL.Path] = string(b)
-	code := f.refuse[r.URL.Path]
+	code, why := f.refuse[r.URL.Path], cmp.Or(f.why[r.URL.Path], "not_local")
 	f.mu.Unlock()
 	if code != 0 {
 		w.WriteHeader(code)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "not_local"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": why})
 		return
 	}
 	switch r.URL.Path {
@@ -176,6 +178,11 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 				s.Name = *in.Name
 			}
 		})
+		f.mu.Lock()
+		_ = json.NewEncoder(w).Encode(f.status)
+		f.mu.Unlock()
+	case "/api/control/redeem":
+		f.set(func(s *Status) { s.State, s.Code = StateTesting, "" })
 		f.mu.Lock()
 		_ = json.NewEncoder(w).Encode(f.status)
 		f.mu.Unlock()

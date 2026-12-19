@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -619,6 +620,35 @@ func (c *Controller) do(ctx context.Context, do string, choice Choice) (Status, 
 	st, err := cl.Do(ctx, do, choice)
 	c.answered(st, err)
 	return st, err
+}
+
+// Redeem finishes an approval an admin made on the page this PC opened:
+// the program signs the page's grant with its request's key and sends it to
+// the server, and setup moves on from the status, as for a typed code. It
+// waits for the program, as the browser may come back while it starts. The
+// service's program takes it from whoever may ask to join: the account's
+// own token if it allows, else an administrator (Admin). A grant for a
+// request this PC isn't waiting on is ignored, and one the server refuses
+// leaves the PC waiting with its code: both are no error.
+func (c *Controller) Redeem(ctx context.Context, g Grant) error {
+	choice := Choice{Grant: &g}
+	cl, err := c.current(ctx)
+	var st Status
+	if err == nil {
+		st, err = cl.Do(ctx, DoRedeem, choice)
+	}
+	var h *HTTPError
+	if c.Watching() && errors.As(err, &h) && h.Status == http.StatusForbidden && h.Code != ErrGrantRefused {
+		if c.cfg.Admin == nil {
+			return errors.New("only an administrator may change the worker service")
+		}
+		st, err = c.cfg.Admin(ctx, DoRedeem, choice)
+	}
+	if errors.As(err, &h) && (h.Code == ErrNotMine || h.Code == ErrGrantRefused) {
+		return nil
+	}
+	c.answered(st, err)
+	return err
 }
 
 // AskAgain asks to join again, with a new code. Asked when the server no

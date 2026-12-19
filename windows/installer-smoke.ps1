@@ -45,7 +45,9 @@ try {
   if ($null -eq (Get-ItemProperty $scheme).'URL Protocol' -or $command -ne ('"' + $app + '" -link "%1"')) { throw "The worker's approval address isn't registered: $command" }
   $link = Start-Process $app -ArgumentList @('-link', 'watchmymedia-worker://approved') -PassThru
   if (!$link.WaitForExit(10000) -or $link.ExitCode -ne 0 -or $tray.HasExited) { throw 'The approval address did not hand off to the running tray' }
-  foreach ($bad in @(@('-link', 'watchmymedia-worker://elsewhere'), @('-link', 'watchmymedia-worker://approved', '-quit'))) {
+  foreach ($bad in @(@('-link', 'watchmymedia-worker://elsewhere'), @('-link', 'watchmymedia-worker://approved', '-quit'),
+      @('-link', 'watchmymedia-worker://approved?request=0123456789abcdef&grant=short'),
+      @('-link', '"watchmymedia-worker://approved?request=0123456789abcdef&grant=AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCd\" -quit"'))) {
     $p = Start-Process $app -ArgumentList $bad -Wait -PassThru
     if ($p.ExitCode -ne 2 -or $tray.HasExited) { throw "WatchMyMedia took $($bad -join ' '): exit $($p.ExitCode)" }
   }

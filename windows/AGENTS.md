@@ -93,12 +93,20 @@ This is a separate, pure-Go module. The server remains in `server/`.
     A Leave the program doesn't answer, or answers with `left_offline`, still
     forgets it, stops the program before its files go, and setup says to remove
     the PC on that server's page.
-  - The approval page sends the browser to `watchmymedia-worker://approved` or
-    `closed`, which the installer registers as `WatchMyMedia.exe -link "%1"`.
-    Any page can send a browser there, so the tray takes only those two
-    addresses (`worker.ParseLink`), passed with no other flag
-    (`worker.LinkOnly`), and does no more than a second launch: it brings
-    setup forward.
+  - The approval page sends the browser to
+    `watchmymedia-worker://approved?request=<id>&grant=<grant>` (an older
+    page: no query; Not now: `closed`), which the installer registers as
+    `WatchMyMedia.exe -link "%1"`. Any page can send a browser there, so the
+    tray takes only those addresses, with a request id of 16 hex digits and
+    a grant of 43 base64url characters (`worker.ParseLink`), passed with no
+    other flag (`worker.LinkOnly`). The copy the browser starts hands it to
+    this account's running tray in `WM_COPYDATA` (`HandLink`), which reads
+    it again, brings setup forward and redeems the grant
+    (`POST /api/control/redeem`, `Controller.Redeem`): with the account's
+    own token, and for the service through `-service worker-control -do
+    redeem`, which takes the grant over its pipe, when the limited token is
+    refused. A grant for another request (`not_mine`) or one the server
+    refused changes nothing and says nothing: the PC waits with its code.
   - A refusal while joining is a page of setup; a fault after joining (removed,
     `server_changed`, `duplicate`) is `worker.Setup.Notice`: the menu's first
     line, and the top of Settings with its fix as buttons. A busy server is

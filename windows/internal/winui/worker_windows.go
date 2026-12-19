@@ -37,6 +37,8 @@ type WorkerOptions struct {
 	Server string
 	// Service: the worker runs as the Windows service; the tray watches it.
 	Service bool
+	// Grant: the approval page handed one back as this tray started.
+	Grant *worker.Grant
 }
 
 // Messages the tray's window takes in worker mode.
@@ -102,6 +104,9 @@ func RunWorker(o WorkerOptions) error {
 			w.openSetup(0)
 		}
 		go w.watchUpdates(ctx)
+		if o.Grant != nil {
+			go w.redeem(*o.Grant)
+		}
 		w.c.Run(ctx)
 	})
 }
@@ -122,7 +127,12 @@ func (w *workerUI) admin(_ context.Context, do string, choice worker.Choice) (wo
 // elevated runs one of the worker service's -service actions as an
 // administrator, and says what went wrong in it.
 func (w *workerUI) elevated(action, do string, choice worker.Choice) (service.Progress, error) {
-	run, err := runStep(nil, nil, "-service", action, "-do", do, "-server-id", choice.ID, "-server-address", choice.Address)
+	// A grant goes over the step's pipe, never its command line.
+	var ask *service.Message
+	if choice.Grant != nil {
+		ask = &service.Message{Grant: choice.Grant}
+	}
+	run, err := runStep(ask, nil, "-service", action, "-do", do, "-server-id", choice.ID, "-server-address", choice.Address)
 	if errors.Is(err, errDeclined) {
 		return service.Progress{}, errQuiet
 	}
@@ -278,6 +288,13 @@ func (w *workerUI) message(msg uint32, wp, lp uintptr) (uintptr, bool) {
 	case 0x8003: // opened again
 		w.openMain()
 		return 0, true
+	case wmCopyData: // the approval page's address, from a second copy
+		l, ok := takeLink(lp)
+		if !ok {
+			return 0, true
+		}
+		w.link(l)
+		return 1, true
 	case statusMessage:
 		a.refreshIcon(1)
 		w.statusChanged()

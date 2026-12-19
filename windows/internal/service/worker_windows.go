@@ -216,8 +216,18 @@ func askWorker(o Options) (worker.Status, error) {
 	}
 	switch o.Do {
 	case worker.DoServer, worker.DoAskAgain, worker.DoJoinNew, worker.DoLeave:
+	case worker.DoRedeem:
+		// The grant comes over the pipe, and only in the server's form.
+		var m Message
+		if o.Link != nil {
+			m, err = o.Link.Receive()
+		}
+		if o.Link == nil || err != nil || m.Grant == nil || !m.Grant.Valid() {
+			return worker.Status{}, &failure{"control", "WatchMyMedia couldn't read the approval to finish.", err}
+		}
+		o.Choice = worker.Choice{Grant: m.Grant}
 	default:
-		return worker.Status{}, fmt.Errorf("-service worker-control -do takes server, ask-again, join-new or leave, not %q", o.Do)
+		return worker.Status{}, fmt.Errorf("-service worker-control -do takes server, ask-again, join-new, leave or redeem, not %q", o.Do)
 	}
 	keys := worker.Sealed{Path: WorkerKeyFile(dir)}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -240,6 +250,10 @@ func askWorker(o Options) (worker.Status, error) {
 	var h *worker.HTTPError
 	switch {
 	case err == nil:
+	case o.Do == worker.DoRedeem && errors.As(err, &h) && (h.Code == worker.ErrNotMine || h.Code == worker.ErrGrantRefused):
+		// Another request's grant, or one the server refused: the PC goes
+		// on waiting with its code, which is no failure.
+		return c.Status(ctx, "")
 	case o.Do == worker.DoLeave && (!errors.As(err, &h) || h.Status == 404):
 		// Not answering, or too old to leave: the server can't be told.
 		return leaveOffline(dir, keys)

@@ -166,12 +166,25 @@ const (
 	// DoJoinNew asks again as a new machine, with a new key and machine id:
 	// ask-again with {"newMachine": true}.
 	DoJoinNew = "join-new"
+	// DoRedeem finishes an approval made on the page this PC opened, with
+	// the grant the page handed back (Choice.Grant).
+	DoRedeem = "redeem"
+)
+
+// What the program answers a redeem it doesn't take: a grant for a request
+// this PC isn't waiting on, which it sends nowhere, and one the server
+// refused (wrong, spent, replaced or lapsed).
+const (
+	ErrNotMine      = "not_mine"
+	ErrGrantRefused = "grant_refused"
 )
 
 // Choice is the server to follow, by the id it announces or its address.
 type Choice struct {
 	ID      string `json:"id,omitempty"`
 	Address string `json:"address,omitempty"`
+	// Grant goes with DoRedeem, never with a server.
+	Grant *Grant `json:"-"`
 }
 
 // Do asks for one of the changes above; choice goes with DoServer.
@@ -185,6 +198,11 @@ func (c *Client) Do(ctx context.Context, do string, choice Choice) (Status, erro
 		route, body = DoAskAgain, struct {
 			NewMachine bool `json:"newMachine"`
 		}{true}
+	case DoRedeem:
+		if choice.Grant == nil || !choice.Grant.Valid() {
+			return Status{}, errors.New("not an approval this PC can finish")
+		}
+		body = *choice.Grant
 	}
 	var out Status
 	return out, c.do(ctx, http.MethodPost, "/api/control/"+route, body, &out)
