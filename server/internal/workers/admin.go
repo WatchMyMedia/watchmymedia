@@ -415,7 +415,7 @@ func (s *Server) Ever() bool { return s.keys.Ever() }
 
 // Admits reports whether key is one a worker may join with now.
 func (s *Server) Admits(key string) bool {
-	_, ok := s.keys.Admit(key)
+	_, _, ok := s.keys.Admit(key)
 	return ok
 }
 

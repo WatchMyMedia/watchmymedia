@@ -9,9 +9,37 @@ import (
 	"context"
 )
 
+const bindWorkerKey = `-- name: BindWorkerKey :execrows
+UPDATE worker_keys SET public_key = ?, hash = ?, shared_id = ?
+WHERE id = ? AND machine IS NULL AND public_key IS NULL AND revoked_at IS NULL
+`
+
+type BindWorkerKeyParams struct {
+	PublicKey []byte  `json:"public_key"`
+	Hash      []byte  `json:"hash"`
+	SharedID  *string `json:"shared_id"`
+	ID        int64   `json:"id"`
+}
+
+// Binds a key made before to its public key, replacing the key's SHA-256
+// with the public key's. The first bind wins: once bound, or revoked, the
+// key binds nothing more.
+func (q *Queries) BindWorkerKey(ctx context.Context, arg BindWorkerKeyParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, bindWorkerKey,
+		arg.PublicKey,
+		arg.Hash,
+		arg.SharedID,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const createMachineKey = `-- name: CreateMachineKey :one
 INSERT INTO worker_keys (name, hash, machine, public_key, machine_id) VALUES (?, ?, ?, ?, ?)
-RETURNING id, name, hash, created_at, last_used_at, revoked_at, machine, public_key, machine_id
+RETURNING id, name, hash, created_at, last_used_at, revoked_at, machine, public_key, machine_id, shared_id, bind_by
 `
 
 type CreateMachineKeyParams struct {
@@ -43,25 +71,36 @@ func (q *Queries) CreateMachineKey(ctx context.Context, arg CreateMachineKeyPara
 		&i.Machine,
 		&i.PublicKey,
 		&i.MachineID,
+		&i.SharedID,
+		&i.BindBy,
 	)
 	return i, err
 }
 
 const createWorkerKey = `-- name: CreateWorkerKey :one
 
-INSERT INTO worker_keys (name, hash) VALUES (?, ?)
-RETURNING id, name, hash, created_at, last_used_at, revoked_at, machine, public_key, machine_id
+INSERT INTO worker_keys (name, hash, public_key, shared_id) VALUES (?, ?, ?, ?)
+RETURNING id, name, hash, created_at, last_used_at, revoked_at, machine, public_key, machine_id, shared_id, bind_by
 `
 
 type CreateWorkerKeyParams struct {
-	Name string `json:"name"`
-	Hash []byte `json:"hash"`
+	Name      string  `json:"name"`
+	Hash      []byte  `json:"hash"`
+	PublicKey []byte  `json:"public_key"`
+	SharedID  *string `json:"shared_id"`
 }
 
 // Workers, the machines converting this server's plays, and the keys they
 // join with (00067_workers.sql).
+// A key for start-up files, kept as the public key of the key pair it
+// stands for: hash is the public key's SHA-256 (00068).
 func (q *Queries) CreateWorkerKey(ctx context.Context, arg CreateWorkerKeyParams) (WorkerKey, error) {
-	row := q.db.QueryRowContext(ctx, createWorkerKey, arg.Name, arg.Hash)
+	row := q.db.QueryRowContext(ctx, createWorkerKey,
+		arg.Name,
+		arg.Hash,
+		arg.PublicKey,
+		arg.SharedID,
+	)
 	var i WorkerKey
 	err := row.Scan(
 		&i.ID,
@@ -73,6 +112,8 @@ func (q *Queries) CreateWorkerKey(ctx context.Context, arg CreateWorkerKeyParams
 		&i.Machine,
 		&i.PublicKey,
 		&i.MachineID,
+		&i.SharedID,
+		&i.BindBy,
 	)
 	return i, err
 }
@@ -131,7 +172,7 @@ func (q *Queries) GetWorker(ctx context.Context, name string) (Worker, error) {
 }
 
 const listWorkerKeys = `-- name: ListWorkerKeys :many
-SELECT id, name, hash, created_at, last_used_at, revoked_at, machine, public_key, machine_id FROM worker_keys ORDER BY id
+SELECT id, name, hash, created_at, last_used_at, revoked_at, machine, public_key, machine_id, shared_id, bind_by FROM worker_keys ORDER BY id
 `
 
 // Every key, revoked ones too: the server keeps in memory the hashes of
@@ -155,6 +196,8 @@ func (q *Queries) ListWorkerKeys(ctx context.Context) ([]WorkerKey, error) {
 			&i.Machine,
 			&i.PublicKey,
 			&i.MachineID,
+			&i.SharedID,
+			&i.BindBy,
 		); err != nil {
 			return nil, err
 		}

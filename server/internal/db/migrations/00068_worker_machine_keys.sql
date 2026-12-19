@@ -13,6 +13,25 @@ ALTER TABLE worker_keys ADD COLUMN machine TEXT;
 ALTER TABLE worker_keys ADD COLUMN public_key BLOB;
 ALTER TABLE worker_keys ADD COLUMN machine_id TEXT;
 
+-- A key an admin makes for start-up files stands for an Ed25519 key pair,
+-- which a worker draws from the key itself (HKDF-SHA-256) and joins by
+-- signing with: the server keeps only its public key, and hash becomes the
+-- public key's, so nothing kept here proves a join. shared_id is what a
+-- worker names the key by in its hello, made one way from the key's
+-- SHA-256 with a label of its own; it proves nothing either. A key made
+-- before has only the SHA-256 of the key until it is bound to its public
+-- key: by a worker of an older version, which sends the key itself, or by
+-- one of this version proving it knows that SHA-256 over its hello and the
+-- public key it binds. The first bind wins, and the SHA-256 is then
+-- replaced. bind_by ends binding by proof 30 days after this migration, so
+-- a key nobody joins with by then can't be bound by whoever has a copy of
+-- the database; such a key binds only when an older worker sends it, or is
+-- made again.
+ALTER TABLE worker_keys ADD COLUMN shared_id TEXT;
+ALTER TABLE worker_keys ADD COLUMN bind_by TEXT;
+UPDATE worker_keys SET bind_by = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+30 days')
+WHERE machine IS NULL AND public_key IS NULL;
+
 -- How each worker was installed (macos-app, windows-app, windows-service,
 -- deb, rpm, docker, archive; '' when it didn't say), what its machine runs
 -- on (JSON: os, arch, model, gpu), as it last said, so the server words
@@ -23,6 +42,8 @@ ALTER TABLE workers ADD COLUMN system TEXT NOT NULL DEFAULT '';
 ALTER TABLE workers ADD COLUMN machine_id TEXT NOT NULL DEFAULT '';
 
 -- +goose Down
+ALTER TABLE worker_keys DROP COLUMN bind_by;
+ALTER TABLE worker_keys DROP COLUMN shared_id;
 ALTER TABLE workers DROP COLUMN machine_id;
 ALTER TABLE workers DROP COLUMN system;
 ALTER TABLE workers DROP COLUMN install;

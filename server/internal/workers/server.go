@@ -482,7 +482,7 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		keyID = h.keyID
-		if h.public != nil {
+		if h.own {
 			// An admin may rename or remove the machine between its hello
 			// and its join: its name is read as it joins, with renaming
 			// held off until it is listed under that name.
@@ -499,11 +499,16 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 		// A worker from before joins proved both ways sends a shared key
 		// itself. It is listed, so the admin sees it needs updating, but
 		// as a worker of another version it takes no plays.
-		id, ok := s.keys.Admit(req.Key)
+		id, bind, ok := s.keys.Admit(req.Key)
 		if !ok {
 			s.wrong.add(from, s.now())
 			s.log.Warn("worker refused: not a key this server takes", "worker", name, "from", from)
 			http.Error(w, "not a key this server takes", http.StatusUnauthorized)
+			return
+		}
+		// A key made before keys stood for key pairs is bound, by whoever
+		// holds it, to the key pair it stands for, whenever it comes.
+		if bind != nil && !s.bind(r.Context(), w, id, s.keys.Name(id), bind, from) {
 			return
 		}
 		keyID = id
@@ -566,7 +571,7 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 	// worker is dropped once listed.
 	if !s.keys.Live(keyID) {
 		s.mu.Unlock()
-		if h != nil && h.public != nil {
+		if h != nil && h.own {
 			s.refuseRemoved(r.Context(), w, h)
 		} else {
 			http.Error(w, "not a key this server takes", http.StatusUnauthorized)
@@ -816,7 +821,7 @@ func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
 		if h == nil {
 			return
 		}
-		if h.public == nil {
+		if !h.own {
 			http.Error(w, "a worker with a shared key leaves by stopping", http.StatusConflict)
 			return
 		}

@@ -55,12 +55,15 @@ func (p *pool) proveVia(t *testing.T, path string, req joinRequest, send sender)
 		return status, b
 	}
 	req.Hello, req.Proof = reply.Nonce, encodeBytes(h.proof(t, key, reply))
+	if reply.Bind {
+		req.BindProof = encodeBytes(h.bindProof(t, key, reply))
+	}
 	body, _ := json.Marshal(req)
 	return send(path, body)
 }
 
-// helloSaid is a worker's half of a hello: its nonce, and its public key
-// when it has its own.
+// helloSaid is a worker's half of a hello: its nonce, and the public key
+// of its key pair: its own, or the one its shared key stands for.
 type helloSaid struct {
 	nonce []byte
 	mine  ed25519.PublicKey
@@ -73,10 +76,11 @@ func sayHello(t *testing.T, key string, send sender) (helloSaid, helloReply, int
 	req := helloRequest{Nonce: encodeBytes(h.nonce)}
 	if own, ok := ParseOwnKey(key); ok {
 		h.mine = publicOf(own)
-		req.PublicKey = encodeKey(h.mine)
 	} else {
+		h.mine = publicOf(sharedPair(key))
 		req.SharedKey = sharedKeyID(sharedHash(key))
 	}
+	req.PublicKey = encodeKey(h.mine)
 	body, _ := json.Marshal(req)
 	status, b := send(helloPath, body)
 	var reply helloReply
@@ -103,7 +107,23 @@ func (h helloSaid) proof(t *testing.T, key string, reply helloReply) []byte {
 	if own, ok := ParseOwnKey(key); ok {
 		return ed25519.Sign(own, msg)
 	}
-	return sharedProof(sharedHash(key), msg)
+	return ed25519.Sign(sharedPair(key), msg)
+}
+
+// bindProof is the worker's proof, over the hello reply answered, that it
+// knows the SHA-256 of key, a shared key made before keys stood for key
+// pairs.
+func (h helloSaid) bindProof(t *testing.T, key string, reply helloReply) []byte {
+	t.Helper()
+	nonceS, err := decodeBytes(reply.Nonce, nonceSize)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := decodeKey(reply.Server.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bindProof(sharedHash(key), h.nonce, nonceS, server, h.mine)
 }
 
 // signedRefusal reports whether the refusal b is signed by server over
@@ -127,10 +147,9 @@ func refusalOf(b []byte) string {
 }
 
 // A hello proves the server to a machine: signed with the key the server
-// keeps, which stays the same, for the machine's own key or the shared key
-// it names, and with a proof that the server knows a shared key. A key it
-// doesn't know is unknown (own) or wrong (shared), and one revoked is
-// removed.
+// keeps, which stays the same, over the public key of the machine's own
+// key pair or of the one its shared key stands for. A key it doesn't know
+// is unknown (own) or wrong (shared), and one revoked is removed.
 func TestHello(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -147,18 +166,19 @@ func TestHello(t *testing.T) {
 	}
 	nonceS, _ := decodeBytes(reply.Nonce, nonceSize)
 	proof, _ := decodeBytes(reply.Proof, 0)
-	if !ed25519.Verify(server, serverSays(h.nonce, nonceS, server, nil, outcomeHello, reply.Server), proof) {
-		t.Error("the server's proof doesn't hold")
+	if !ed25519.Verify(server, serverSays(h.nonce, nonceS, server, h.mine, outcomeHello, reply.Server), proof) || reply.Bind {
+		t.Errorf("the server's proof doesn't hold: %s", b)
 	}
 	// What it signs is the server it says it is, and its version.
 	forged := reply.Server
 	forged.Version = "3.0.0"
-	if ed25519.Verify(server, serverSays(h.nonce, nonceS, server, nil, outcomeHello, forged), proof) {
+	if ed25519.Verify(server, serverSays(h.nonce, nonceS, server, h.mine, outcomeHello, forged), proof) {
 		t.Error("the server's proof holds for another version")
 	}
-	keyProof, _ := decodeBytes(reply.KeyProof, 0)
-	if !bytes.Equal(keyProof, sharedProof(sharedHash(testKey), transcript(sideServer, h.nonce, nonceS, server, nil))) {
-		t.Error("the server doesn't prove it knows the shared key")
+	// The configuration's key named with another key pair than its own.
+	req, _ := json.Marshal(helloRequest{Nonce: encodeBytes(newNonce()), SharedKey: sharedKeyID(sharedHash(testKey)), PublicKey: mac.PublicKey})
+	if status, b := send(helloPath, req); status != http.StatusUnauthorized {
+		t.Errorf("a shared key's ID with another key pair: %d %s", status, b)
 	}
 	again, err := p.srv.identity(ctx)
 	if err != nil || !publicOf(again).Equal(server) {
@@ -181,7 +201,7 @@ func TestHello(t *testing.T) {
 	own, _ := ParseOwnKey(key)
 	nonceS, _ = decodeBytes(reply.Nonce, nonceSize)
 	proof, _ = decodeBytes(reply.Proof, 0)
-	if status != http.StatusOK || reply.KeyProof != "" || !ed25519.Verify(server, serverSays(h.nonce, nonceS, server, publicOf(own), outcomeHello, reply.Server), proof) {
+	if status != http.StatusOK || reply.Bind || !ed25519.Verify(server, serverSays(h.nonce, nonceS, server, publicOf(own), outcomeHello, reply.Server), proof) {
 		t.Errorf("a machine's own key: %d %s", status, b)
 	}
 	if err := p.srv.Forget(ctx, mac.Name); err != nil {
@@ -192,10 +212,10 @@ func TestHello(t *testing.T) {
 	}
 
 	for what, body := range map[string]string{
-		"no nonce":  `{"sharedKey":"x"}`,
-		"no key":    `{"nonce":"` + encodeBytes(newNonce()) + `"}`,
-		"two keys":  `{"nonce":"` + encodeBytes(newNonce()) + `","sharedKey":"x","publicKey":"` + mac.PublicKey + `"}`,
-		"short key": `{"nonce":"` + encodeBytes(newNonce()) + `","publicKey":"AAAA"}`,
+		"no nonce":                `{"publicKey":"` + mac.PublicKey + `"}`,
+		"no key":                  `{"nonce":"` + encodeBytes(newNonce()) + `"}`,
+		"a shared key's ID alone": `{"nonce":"` + encodeBytes(newNonce()) + `","sharedKey":"x"}`,
+		"short key":               `{"nonce":"` + encodeBytes(newNonce()) + `","publicKey":"AAAA"}`,
 	} {
 		if status, b := send(helloPath, []byte(body)); status != http.StatusBadRequest {
 			t.Errorf("%s: %d %s", what, status, b)

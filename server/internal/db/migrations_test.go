@@ -1235,3 +1235,39 @@ func TestMigrationWorkerMachineKeys(t *testing.T) {
 		t.Fatalf("up again: %v", err)
 	}
 }
+
+// Migration 68 gives the workers keys made before it 30 days to be bound
+// to the key pairs they stand for by a worker's proof: it stamps them, and
+// no other row, with when that ends. They keep their SHA-256 until bound.
+func TestMigrationWorkerKeysBindBy(t *testing.T) {
+	t.Parallel()
+	provider, q := migrateTo(t, 67)
+	ctx := t.Context()
+	hash := []byte("0123456789abcdef0123456789abcdef")
+	if _, err := q.db.ExecContext(ctx, `INSERT INTO worker_keys (name, hash) VALUES ('cluster', ?)`, hash); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 68); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.db.ExecContext(ctx, `INSERT INTO worker_keys (name, hash, machine, public_key) VALUES ('Mac mini', ?, 'Mac mini', ?)`, []byte("machine's hash, 32 bytes long..."), hash); err != nil {
+		t.Fatal(err)
+	}
+	var kept []byte
+	var public []byte
+	var sharedID, bindBy *string
+	err := q.db.QueryRowContext(ctx, `SELECT hash, public_key, shared_id, bind_by FROM worker_keys WHERE name = 'cluster'`).Scan(&kept, &public, &sharedID, &bindBy)
+	if err != nil || string(kept) != string(hash) || public != nil || sharedID != nil || bindBy == nil {
+		t.Fatalf("a key made before: hash %q public %x named %v bind by %v, %v", kept, public, sharedID, bindBy, err)
+	}
+	if until := time.Until(ParseTime(*bindBy)); until < 29*24*time.Hour || until > 31*24*time.Hour {
+		t.Errorf("bound by %s, %v from now", *bindBy, until)
+	}
+	var stamped int
+	if err := q.db.QueryRowContext(ctx, `SELECT count(*) FROM worker_keys WHERE bind_by IS NOT NULL`).Scan(&stamped); err != nil || stamped != 1 {
+		t.Errorf("%d keys stamped, %v", stamped, err)
+	}
+	if _, err := provider.DownTo(ctx, 67); err != nil {
+		t.Fatal(err)
+	}
+}

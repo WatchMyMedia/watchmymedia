@@ -84,10 +84,13 @@ const (
 
 type joinRequest struct {
 	// Hello is the server's nonce from the hello this join completes
-	// (hello.go), and Proof the worker's proof over it: its own key's
-	// signature, or its shared key's HMAC.
-	Hello string `json:"hello,omitempty"`
-	Proof string `json:"proof,omitempty"`
+	// (hello.go), and Proof the worker's proof over it: the signature of
+	// its own key pair, or of the one its shared key stands for. BindProof
+	// is sent when the hello asked for it (helloReply.Bind): the proof
+	// that binds a shared key made before to that key pair.
+	Hello     string `json:"hello,omitempty"`
+	Proof     string `json:"proof,omitempty"`
+	BindProof string `json:"bindProof,omitempty"`
 	// Key is a shared key itself, as workers sent it before joins were
 	// proved both ways; taken only from a worker of another version, which
 	// is listed and takes no plays.
