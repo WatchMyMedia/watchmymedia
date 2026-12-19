@@ -207,7 +207,11 @@ Keep the message loop on one OS thread and move blocking process/HTTP operations
 out of callbacks. Never inherit elevation for the normal tray/server. Where a
 person's whole desktop runs elevated (UAC off, the built-in Administrator, CI's
 runner), a tray an install opens again starts as a standard user
-(`asUser`). Suspend the
+(`asUser`), made as UAC makes one: Safer's normal-user level left a token
+Windows still counted as elevated. Every stop in `installer.nsi`'s install
+goes through its `Stop` macro: the update task runs the installer silently
+and learns why it stopped only from the `/REASON=` file Stop writes.
+Suspend the
 server before assigning its job; fail closed if job setup fails. Closing stdin
 is graceful shutdown; after five seconds terminate the job. Never poll an occupied
 port belonging to another user's server. Keep Windows CI GitHub-hosted.
