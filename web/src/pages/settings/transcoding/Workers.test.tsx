@@ -394,7 +394,8 @@ describe('Add a worker', () => {
     // The server's line exactly, which names this server.
     expect(linux).toContain('curl -fsSL https://downloads.watchmy.media/worker | sudo sh -s -- --server lantern-7f3c,http://192.0.2.10:27587')
     expect(linux).toContain('It installs the worker and starts it, and it asks Lantern House to join.')
-    expect(linux).toContain('in Settings › Transcoding on Lantern House (http://192.0.2.10:27587) within ten minutes.')
+    // The three lines the machine prints, its name and code left to it.
+    expect(linux).toContain('Found Lantern House at 192.0.2.10:27587 Asking to join as &lt;its name&gt;. Code: &lt;four characters&gt; Approve it on Lantern House, in Settings &gt; Transcoding')
     expect(linux).toContain('Waiting for a machine to ask')
     const docker = text(await draw(<JoinStartStep place="docker" hub={h} waiting={[]} dockerGpu="nvidia" onDockerGpu={noop} onPlace={noop} />, { path: `${base}/start` }))
     expect(docker).toContain('Intel or AMD')
