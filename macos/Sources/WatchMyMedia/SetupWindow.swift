@@ -415,7 +415,7 @@ private struct ReadyPage: View {
         Form {
             LabeledContent("Name on \(server)", value: name)
             LabeledContent("Plays at once", value: limit > 0 ? "Up to \(limit), as tested" : "As tested")
-            LabeledContent("Keep this Mac awake", value: keepAwake ? "While plugged in or converting" : "While converting")
+            LabeledContent("Keep this Mac awake", value: keepAwake ? "While plugged in" : "While converting")
             LabeledContent("Updates", value: automatic ? "Automatic, with \(server)" : "Off")
         }
         .formStyle(.grouped)
@@ -527,6 +527,16 @@ struct FaultCard: View {
             return Words(title: "\(server) answered through a proxy",
                 text: "This Mac reached it through a proxy on the server's own machine, which can't pass plays along. Choose the server again by its own address on your network, under Other Server.",
                 warning: false, fixes: [Labelled(label: "Choose Another Server", fix: .chooseAnother)])
+        case .cantUpdate(let version):
+            // Not on a board yet.
+            return Words(title: "\(server) is on \(version)",
+                text: "This Mac can't get \(version) by itself. Install \(version) on this Mac, or turn on Update automatically in Settings, and it joins by itself.",
+                warning: true, fixes: [Labelled(label: "Open \(server)", fix: .openServer)])
+        case .refused:
+            // Not on a board yet.
+            return Words(title: "\(server) no longer lets this Mac in",
+                text: "Its key no longer works there. Ask again to have an admin approve it.",
+                warning: true, fixes: [Labelled(label: "Ask Again", fix: .askAgain), Labelled(label: "Choose Another Server", fix: .chooseAnother)])
         case .leftOffline:
             return Words(title: "\(server) wasn't told this Mac left",
                 text: "This Mac forgot its key, but \(server) didn't answer. Remove this Mac on \(server)'s Transcoding page, so it no longer lists it.",

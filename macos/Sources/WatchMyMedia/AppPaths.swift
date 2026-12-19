@@ -5,7 +5,7 @@ import Foundation
 /// and keeps the worker's own (its working files, control.json, its
 /// detection) beside it, in Application Support/WatchMyMedia Worker. A
 /// worker that starts before anyone logs in runs as a system service, with
-/// its folder in /Library instead, owned by the user who chose it.
+/// its folder in /Library instead (ServicePaths).
 enum AppPaths {
     static var helpers: URL {
         Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers", isDirectory: true)
@@ -18,11 +18,6 @@ enum AppPaths {
     static var workerData: URL {
         applicationSupport.appendingPathComponent("WatchMyMedia Worker", isDirectory: true)
     }
-
-    /// macos/LaunchDaemons/media.watchmy.WatchMyMedia.worker.plist names
-    /// these two as well.
-    static let serviceWorkerData = URL(fileURLWithPath: "/Library/Application Support/WatchMyMedia Worker", isDirectory: true)
-    static let serviceWorkerLog = URL(fileURLWithPath: "/Library/Logs/WatchMyMedia Worker.log")
 
     static var logs: URL {
         FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]

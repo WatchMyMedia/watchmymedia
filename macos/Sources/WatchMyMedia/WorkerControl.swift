@@ -151,15 +151,22 @@ final class Wakeup {
 /// writes control.json, from the file system's own events.
 @MainActor
 final class FolderWatch {
-    private let source: DispatchSourceFileSystemObject?
+    private let folder: URL
+    private var source: DispatchSourceFileSystemObject?
+    private var cancelled = false
     private let wakeup = Wakeup()
 
     init(_ folder: URL) {
-        let descriptor = open(folder.path, O_EVTONLY)
-        guard descriptor >= 0 else {
-            source = nil
-            return
-        }
+        self.folder = folder
+        open()
+    }
+
+    /// Watches the folder once it exists: one made after the watch began,
+    /// as the service's is, is watched from then on.
+    private func open() {
+        guard source == nil, !cancelled else { return }
+        let descriptor = Darwin.open(folder.path, O_EVTONLY)
+        guard descriptor >= 0 else { return }
         let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor, eventMask: [.write, .rename, .delete], queue: .main)
         source.setCancelHandler { close(descriptor) }
         self.source = source
@@ -172,10 +179,12 @@ final class FolderWatch {
     /// Waits for the folder to change, or `time` at most: a file written in
     /// place, not renamed into it, may change nothing the folder sees.
     func next(orAfter time: Duration) async {
+        open()
         _ = await wakeup.wait(upTo: time)
     }
 
     func cancel() {
+        cancelled = true
         source?.cancel()
     }
 }

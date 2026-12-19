@@ -16,9 +16,10 @@ struct WorkerSummary: Equatable {
         case pauseUnavailable
     }
 
-    static func of(_ status: WorkerStatus?, server: String, running: Bool, installing: String?,
+    static func of(_ status: WorkerStatus?, server: String, running: Bool, update: UpdateProgress?,
                    lastReached: Date?, setUp: Bool) -> WorkerSummary {
-        if let installing {
+        // Updating only while Sparkle installs it.
+        if case .installing(let installing) = update {
             return WorkerSummary(mark: .busy, title: "Updating to \(installing)", detail: "Back in about a minute", action: .pauseUnavailable)
         }
         guard setUp else {
@@ -51,8 +52,14 @@ struct WorkerSummary: Equatable {
         case .testing:
             return WorkerSummary(mark: .busy, title: "Testing its video engine", detail: "About a minute", action: nil)
         case .needsUpdate:
-            if let update = status.update?.version, !Versions.serverIsBehind(update) {
-                return WorkerSummary(mark: .busy, title: "Updating to \(update)", detail: "Back in about a minute", action: .pauseUnavailable)
+            // The program names a release only when the server runs a newer one.
+            if let newer = status.update?.version {
+                // Not on a board yet, but for Updating.
+                if case .looking = update {
+                    return WorkerSummary(mark: .busy, title: "Getting \(newer)", detail: "\(server) moved to a new release", action: nil)
+                }
+                return WorkerSummary(mark: .problem, title: "\(server) is on \(newer)",
+                    detail: "This Mac can't get \(newer) by itself", action: nil)
             }
             let version = status.server?.version ?? "an older release"
             return WorkerSummary(mark: .problem, title: "\(server) needs an update",
@@ -60,16 +67,37 @@ struct WorkerSummary: Equatable {
         case .unreachable:
             let when = lastReached.map { " · last reached \($0.formatted(date: .omitted, time: .shortened))" } ?? ""
             return WorkerSummary(mark: .problem, title: "Can't reach \(server)", detail: "Trying again\(when)", action: .tryNow)
-        case .removed:
+        case .removed where status.error == nil:
             return WorkerSummary(mark: .problem, title: "\(server) removed this Mac", detail: "Set it up again to help", action: nil)
+        case .removed:
+            return WorkerSummary(mark: .problem, title: "\(server) no longer lets this Mac in", detail: "Set it up again to help", action: nil)
         case .waiting:
             let code = status.code.map { "Code \($0)" } ?? "Waiting"
             return WorkerSummary(mark: .busy, title: "Waiting for an admin to approve it", detail: code, action: nil)
         case .turnedAway:
-            return WorkerSummary(mark: .problem, title: "\(server) turned this Mac away", detail: "Ask again in Settings", action: nil)
+            // Set Up This Mac… opens setup, where Ask Again is.
+            return WorkerSummary(mark: .problem, title: "\(server) turned this Mac away", detail: "Set it up again to ask again", action: nil)
         case .finding, .asking, .stopping, .unknown:
             return WorkerSummary(mark: .busy, title: "Asking \(server)", detail: "Just a moment", action: nil)
         }
+    }
+}
+
+extension WorkerSummary {
+    /// The same, as the top of Settings says it: what it converts for
+    /// whom, then how many it's ready for.
+    static func inSettings(_ status: WorkerStatus?, server: String, running: Bool, update: UpdateProgress?,
+                           lastReached: Date?, setUp: Bool) -> WorkerSummary {
+        var summary = of(status, server: server, running: running, update: update, lastReached: lastReached, setUp: setUp)
+        guard let status, summary.action == .pause || summary.action == .resume else { return summary }
+        if status.state == .paused {
+            summary.detail = "\(server) sends it no new plays until Take new plays is on again"
+        } else {
+            summary.title = status.plays == 0 ? "Ready to convert for \(server)"
+                : status.plays == 1 ? "Converting 1 play for \(server)" : "Converting \(status.plays) plays for \(server)"
+            summary.detail = status.limit > 0 ? "Ready for up to \(status.limit) at once" : "Ready for more"
+        }
+        return summary
     }
 }
 
@@ -82,8 +110,8 @@ struct WorkerMenu: View {
     var body: some View {
         let worker = model.worker
         let summary = WorkerSummary.of(worker.status, server: worker.serverName, running: worker.running,
-            installing: model.updater?.installing, lastReached: worker.lastReached, setUp: worker.chosen != nil)
-        if worker.chosen == nil || worker.status?.state == .removed {
+            update: model.updateProgress, lastReached: worker.lastReached, setUp: worker.chosen != nil)
+        if worker.chosen == nil || worker.status?.state == .removed || worker.status?.state == .turnedAway {
             Button("Set Up This Mac…") { model.changeServer() }
         } else {
             Text(summary.title)

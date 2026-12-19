@@ -27,24 +27,57 @@ struct FoundServer: Identifiable, Equatable, Sendable {
 
 /// Versions, compared as the releases number them ("v3.2.3", "3.3.0").
 enum Versions {
-    /// -1, 0 or 1 as `a` is older, the same or newer; nil when either isn't
-    /// a release's number (a development build).
+    /// -1, 0 or 1 as `a` is older, the same or newer, in semantic version
+    /// order: a pre-release comes before its release, so 3.3.0-beta.1 is
+    /// older than 3.3.0. Nil when either isn't a release's number (a
+    /// development build).
     static func compare(_ a: String, _ b: String) -> Int? {
-        guard let x = parts(a), let y = parts(b) else { return nil }
-        for i in 0..<max(x.count, y.count) {
-            let l = i < x.count ? x[i] : 0, r = i < y.count ? y[i] : 0
+        guard let x = parse(a), let y = parse(b) else { return nil }
+        for i in 0..<max(x.numbers.count, y.numbers.count) {
+            let l = i < x.numbers.count ? x.numbers[i] : 0, r = i < y.numbers.count ? y.numbers[i] : 0
             if l != r { return l < r ? -1 : 1 }
         }
-        return 0
+        switch (x.pre.isEmpty, y.pre.isEmpty) {
+        case (true, true): return 0
+        case (true, false): return 1
+        case (false, true): return -1
+        case (false, false): break
+        }
+        for (l, r) in zip(x.pre, y.pre) where l != r {
+            switch (Int(l), Int(r)) {
+            case let (m?, n?): return m < n ? -1 : 1
+            // Numbers come before words.
+            case (_?, nil): return -1
+            case (nil, _?): return 1
+            case (nil, nil): return l < r ? -1 : 1
+            }
+        }
+        return x.pre.count == y.pre.count ? 0 : x.pre.count < y.pre.count ? -1 : 1
     }
 
-    private static func parts(_ version: String) -> [Int]? {
+    /// The very same release, its pre-release included: 3.3.0-beta.1 isn't
+    /// 3.3.0.
+    static func same(_ a: String, _ b: String) -> Bool {
+        compare(a, b) == 0
+    }
+
+    /// Whether `version` is a pre-release, such as 3.3.0-beta.1, which
+    /// Sparkle offers on its beta channel.
+    static func isPreRelease(_ version: String) -> Bool {
+        parse(version).map { !$0.pre.isEmpty } ?? false
+    }
+
+    private static func parse(_ version: String) -> (numbers: [Int], pre: [String])? {
         var v = version.trimmingCharacters(in: .whitespaces)
         if v.hasPrefix("v") { v.removeFirst() }
-        // A pre-release's own suffix doesn't count.
-        v = String(v.prefix { $0.isNumber || $0 == "." })
-        let parts = v.split(separator: ".").compactMap { Int($0) }
-        return parts.isEmpty ? nil : parts
+        // Build metadata, after +, doesn't count.
+        if let plus = v.firstIndex(of: "+") { v = String(v[..<plus]) }
+        let core = v.prefix { $0.isNumber || $0 == "." }
+        let numbers = core.split(separator: ".").compactMap { Int($0) }
+        guard !numbers.isEmpty else { return nil }
+        var rest = v.dropFirst(core.count)
+        if rest.first == "-" { rest = rest.dropFirst() }
+        return (numbers, rest.split(separator: ".").map(String.init))
     }
 
     /// The release this app is, which build-app.sh writes into Info.plist.
@@ -63,6 +96,9 @@ enum Versions {
 /// Finds servers with Bonjour, as the iPhone and Apple TV apps do: browses
 /// `_watchmymedia._tcp`, resolves each service to an address with a
 /// short-lived connection, and reads its TXT record (`id`, `version`).
+/// It isn't apple/Kit's ServerDiscovery: that one is internal to WMMData,
+/// which brings the generated API client and its packages, and the Kit
+/// needs macOS 15 where this app runs on 14.
 @MainActor
 @Observable
 final class ServerBrowser {

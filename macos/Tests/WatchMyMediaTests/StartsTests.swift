@@ -173,10 +173,12 @@ final class StartsTests: XCTestCase {
         XCTAssertEqual(app.worker.status?.state, .joined, "it converts here meanwhile")
 
         let service = try await fake(finding(name: "Mac"))
-        try harness.runService(service)
+        harness.claims.program = service
         items.service = .enabled
         await app.refreshStarts()
         XCTAssertFalse(app.serviceNeedsApproval)
+        XCTAssertEqual(harness.claims.requests, [.claim], "claimed once allowed")
+        XCTAssertEqual(harness.service.ownerID(), getuid())
         XCTAssertTrue(app.worker.runsAsService)
         await eventually(10, "the service's program to follow Robin's server") {
             service.requests.contains(#"POST /api/control/server {"address":"http://192.0.2.10:27587","id":"srv-robin"}"#)
@@ -199,12 +201,13 @@ final class StartsTests: XCTestCase {
         try Data("machine-1".utf8).write(to: harness.folder.appendingPathComponent("machine-id"))
 
         let service = try await fake(finding(name: "Mac"))
-        try harness.runService(service)
+        harness.claims.program = service
         await app.setStarts(.beforeLogin)
         XCTAssertEqual(items.calls, ["service on"])
+        XCTAssertEqual(harness.claims.requests, [.claim])
         XCTAssertTrue(app.worker.runsAsService)
-        XCTAssertEqual(app.worker.folder, harness.serviceFolder)
-        XCTAssertEqual(app.worker.logURL, harness.root.appendingPathComponent("service.log"))
+        XCTAssertEqual(app.worker.folder, harness.service.data)
+        XCTAssertEqual(app.worker.logURL, harness.service.data.appendingPathComponent("worker.log"))
 
         let keyFile = WorkerKeyHandoff.keyFile(in: harness.serviceFolder)
         await eventually(10, "the key and the server to reach the service") {
@@ -258,6 +261,8 @@ final class StartsTests: XCTestCase {
 
         await app.setStarts(.atLogin)
         XCTAssertEqual(items.calls, ["service off"])
+        XCTAssertEqual(harness.claims.requests, [.release], "released before it's removed")
+        XCTAssertNil(harness.service.ownerID())
         XCTAssertFalse(app.worker.runsAsService)
         XCTAssertEqual(harness.keys.key, "wmo_machine")
         XCTAssertFalse(FileManager.default.fileExists(atPath: WorkerKeyHandoff.keyFile(in: harness.serviceFolder).path))
@@ -277,7 +282,8 @@ final class StartsTests: XCTestCase {
     }
 
     /// Turned off in Login Items, the service stops; the app notices when
-    /// it's next active and converts itself, with the key.
+    /// it's next active and converts itself, with the key. The stopped
+    /// service can't be asked to forget it, so its key file goes here.
     func testTurnedOffInLoginItemsItConvertsHere() async throws {
         let here = try await fake(finding(name: "Mac"))
         let service = try await fake(joined(name: "Studio"))
@@ -290,17 +296,21 @@ final class StartsTests: XCTestCase {
         await eventually(10, "the service's status") { app.worker.status?.state == .joined }
 
         items.service = .requiresApproval
+        harness.claims.down = true
         await app.refreshStarts()
         XCTAssertEqual(app.starts, .beforeLogin)
         XCTAssertTrue(app.serviceNeedsApproval)
         XCTAssertFalse(app.worker.runsAsService)
         XCTAssertEqual(harness.keys.key, "wmo_machine")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: WorkerKeyHandoff.keyFile(in: harness.serviceFolder).path),
+                       "two programs never run on one key")
         await eventually(10, "the app's program") { harness.environment()["WATCHMYMEDIA_WORKER_KEY"] == "wmo_machine" }
         await withCheckedContinuation { done in app.worker.stop { done.resume() } }
     }
 
-    /// Leaving while the service runs leaves it running, finding, for the
-    /// next server; Use as a Server removes it and keeps the key.
+    /// Leaving with the service releases it, which removes its folder and
+    /// key; the next server claims it again. Use as a Server brings the key
+    /// home, releases the service and removes it.
     func testLeavingAndUsingAsAServerWithTheService() async throws {
         let service = try await fake(joined(name: "Studio"))
         items.set(.beforeLogin)
@@ -313,16 +323,21 @@ final class StartsTests: XCTestCase {
 
         await app.worker.leave()
         XCTAssertTrue(service.requests.contains("POST /api/control/leave {}"))
-        XCTAssertTrue(app.worker.running, "the service goes on, finding")
-        XCTAssertEqual(items.calls, [])
-        await eventually(10, "finding") { app.worker.status?.state == .finding }
+        XCTAssertEqual(harness.claims.requests, [.release])
+        XCTAssertNil(harness.service.ownerID())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: harness.serviceFolder.path), "its folder and key go")
+        XCTAssertEqual(items.calls, [], "it stays, for the next server")
+        XCTAssertNil(app.worker.chosen)
 
-        try? FileManager.default.removeItem(at: WorkerKeyHandoff.keyFile(in: harness.serviceFolder))
+        app.worker.choose(robin)
+        await eventually(10, "claimed again") { harness.claims.requests == [.release, .claim] }
+        await eventually(10, "the service's status") { app.worker.status != nil }
         try WorkerKeyHandoff.write("wmo_other", to: harness.serviceFolder)
         app.useAsServer()
         XCTAssertEqual(asked.last?.title, "Use this Mac as a server?")
         await eventually(10, "the server") { app.role == .server }
         XCTAssertEqual(items.calls, ["service off"])
+        XCTAssertEqual(harness.claims.requests, [.release, .claim, .release])
         XCTAssertFalse(app.worker.runsAsService)
         XCTAssertEqual(app.starts, .atLogin, "the server opens at login")
         XCTAssertEqual(harness.keys.key, "wmo_other", "kept for when this Mac helps again")
@@ -356,6 +371,69 @@ final class StartsTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "wmo_machine")
     }
 
+    /// Only an administrator may claim the service: it's removed again, and
+    /// the worker goes on here.
+    func testOnlyAnAdministratorClaimsTheService() async throws {
+        let here = try await fake(joined(name: "Studio"))
+        items.set(.atLogin)
+        harness.claims.refuse = .notAdmin
+        let app = try model(control: here)
+        app.worker.choose(robin)
+        await eventually(10, "joined here") { app.worker.status?.state == .joined }
+
+        await app.setStarts(.beforeLogin)
+        XCTAssertEqual(items.calls, ["service on", "service off"])
+        XCTAssertEqual(harness.claims.requests, [.claim])
+        XCTAssertFalse(app.worker.runsAsService)
+        XCTAssertEqual(app.starts, .atLogin)
+        XCTAssertEqual(app.startsFailed, "Only an administrator of this Mac can have it run before anyone logs in.")
+        XCTAssertEqual(app.worker.status?.state, .joined)
+        await withCheckedContinuation { done in app.worker.stop { done.resume() } }
+    }
+
+    /// A service another user of this Mac claimed is theirs: this user's
+    /// worker runs here, and Starts says whose it is.
+    func testAServiceAnotherUserClaimedIsTheirs() async throws {
+        let here = try await fake(joined(name: "Studio"))
+        items.set(.beforeLogin)
+        let stranger = uid_t(4_000_000)
+        XCTAssertNil(getpwuid(stranger))
+        try Data("\(stranger)\n".utf8).write(to: harness.service.owner)
+        let app = try model(control: here)
+        app.worker.choose(robin)
+        await app.refreshStarts()
+        XCTAssertEqual(app.starts, .atLogin, "their service isn't this user's choice")
+        XCTAssertEqual(app.worker.serviceProblem, .taken("Another user"))
+        XCTAssertEqual(app.startsFailed, "Another user already has it run before anyone logs in on this Mac, for their account.")
+        XCTAssertEqual(harness.claims.requests, [], "nothing to ask: it's theirs")
+        XCTAssertFalse(app.worker.runsAsService)
+
+        await app.setStarts(.atLogin)
+        XCTAssertFalse(items.calls.contains("service off"), "never removed from under them")
+        await withCheckedContinuation { done in app.worker.stop { done.resume() } }
+    }
+
+    /// The real socket: a line each way, waited for until it appears.
+    func testTheClaimSocket() async throws {
+        let socket = harness.root.appendingPathComponent("c.sock")
+        let claims = SocketClaims(socket: socket, startWait: .seconds(10))
+        Task.detached {
+            try? await Task.sleep(for: .milliseconds(300))
+            OneAnswerSocket.serve(at: socket.path, answer: "claimed")
+        }
+        let answer = try await claims.send(.claim)
+        XCTAssertEqual(answer, .claimed)
+        XCTAssertEqual(OneAnswerSocket.heard, "claim")
+
+        let missing = SocketClaims(socket: harness.root.appendingPathComponent("none.sock"), startWait: .milliseconds(200))
+        do {
+            _ = try await missing.send(.release)
+            XCTFail("no service, no answer")
+        } catch {
+            XCTAssertEqual(error as? SocketClaims.Failure, .notRunning)
+        }
+    }
+
     /// The plist launchd runs, which names what the app follows.
     func testTheServicePlist() throws {
         let macos = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -365,14 +443,46 @@ final class StartsTests: XCTestCase {
         XCTAssertEqual(plist["BundleProgram"] as? String, "Contents/Helpers/watchmymedia")
         XCTAssertEqual(plist["ProgramArguments"] as? [String], ["watchmymedia", "worker"])
         let env = try XCTUnwrap(plist["EnvironmentVariables"] as? [String: String])
-        XCTAssertEqual(env["WATCHMYMEDIA_WORKER_DIR"], AppPaths.serviceWorkerData.path)
+        XCTAssertEqual(env["WATCHMYMEDIA_WORKER_DIR"], ServicePaths.system.root.path)
         XCTAssertEqual(env["WATCHMYMEDIA_WORKER_RUN_AS"], "owner", "never converts as root")
         XCTAssertEqual(env["WATCHMYMEDIA_WORKER_INSTALL"], "macos-app")
         XCTAssertNil(env["WATCHMYMEDIA_EXIT_ON_STDIN_EOF"], "launchd's stdin is /dev/null")
-        XCTAssertEqual(plist["StandardOutPath"] as? String, AppPaths.serviceWorkerLog.path)
-        XCTAssertEqual(plist["StandardErrorPath"] as? String, AppPaths.serviceWorkerLog.path)
+        // Restarted after a failure only, a minute apart at most often.
+        XCTAssertEqual(plist["KeepAlive"] as? [String: Bool], ["SuccessfulExit": false])
+        XCTAssertEqual(plist["ThrottleInterval"] as? Int, 60)
+        // Its log is in data/, which the program writes and rotates.
+        XCTAssertNil(plist["StandardOutPath"])
+        XCTAssertNil(plist["StandardErrorPath"])
+        XCTAssertEqual(ServicePaths.system.data.path, "/Library/Application Support/WatchMyMedia Worker/data")
+        XCTAssertEqual(ServicePaths.system.log.path, "/Library/Application Support/WatchMyMedia Worker/data/worker.log")
         let info = try XCTUnwrap(try PropertyListSerialization.propertyList(
             from: Data(contentsOf: macos.appendingPathComponent("Info.plist")), format: nil) as? [String: Any])
         XCTAssertEqual(plist["AssociatedBundleIdentifiers"] as? [String], [try XCTUnwrap(info["CFBundleIdentifier"] as? String)])
+    }
+}
+
+/// A UNIX socket that takes one line and answers one, as the service does.
+enum OneAnswerSocket {
+    nonisolated(unsafe) static var heard: String?
+
+    static func serve(at path: String, answer: String) {
+        let listener = socket(AF_UNIX, SOCK_STREAM, 0)
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: Array(path.utf8)) }
+        _ = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(listener, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        listen(listener, 1)
+        let connection = accept(listener, nil, nil)
+        var line: [UInt8] = []
+        var byte: UInt8 = 0
+        while read(connection, &byte, 1) == 1, byte != UInt8(ascii: "\n") { line.append(byte) }
+        heard = String(decoding: line, as: UTF8.self)
+        let reply = Array((answer + "\n").utf8)
+        _ = write(connection, reply, reply.count)
+        close(connection)
+        close(listener)
+        unlink(path)
     }
 }

@@ -158,8 +158,10 @@ final class WorkerControlTests: XCTestCase {
 final class WorkerHarness {
     let root: URL
     let folder: URL
-    /// The system service's folder, which its program makes.
-    let serviceFolder: URL
+    /// The system service's folders, and its socket's stand-in.
+    let service: ServicePaths
+    let claims: FakeClaims
+    var serviceFolder: URL { service.data }
     let keys = MemoryKeys()
     let defaults: UserDefaults
     private let suite = "media.watchmy.tests.\(UUID().uuidString)"
@@ -168,8 +170,9 @@ final class WorkerHarness {
     init(session: URLSession) throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         folder = root.appendingPathComponent("worker")
-        serviceFolder = root.appendingPathComponent("service")
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        service = ServicePaths(root: root.appendingPathComponent("service", isDirectory: true))
+        claims = FakeClaims(service: service)
+        try FileManager.default.createDirectory(at: service.root, withIntermediateDirectories: true)
         defaults = UserDefaults(suiteName: suite)!
         self.session = session
     }
@@ -194,16 +197,15 @@ final class WorkerHarness {
 
     func controller() -> WorkerController {
         WorkerController(folder: folder, helpers: root, logURL: root.appendingPathComponent("logs/worker.log"),
-                         serviceFolder: serviceFolder, serviceLog: root.appendingPathComponent("service.log"),
+                         service: service, claims: claims,
                          keys: keys, defaults: defaults, session: session)
     }
 
-    /// The service's program, as launchd would start it: its folder, and
-    /// control.json for `control`.
+    /// The service's program for `control`, claimed for this user: its
+    /// folder, and control.json, as it writes it once claimed.
     func runService(_ control: FakeControlServer) throws {
-        try FileManager.default.createDirectory(at: serviceFolder, withIntermediateDirectories: true)
-        try Data(#"{"address":"127.0.0.1:\#(control.port)","token":"\#(control.token)"}"#.utf8)
-            .write(to: serviceFolder.appendingPathComponent("control.json"))
+        claims.program = control
+        try claims.claim()
     }
 
     /// The app, with `role` and a program for `control`.
@@ -234,6 +236,45 @@ final class WorkerHarness {
     func remove() {
         defaults.removePersistentDomain(forName: suite)
         try? FileManager.default.removeItem(at: root)
+    }
+}
+
+/// The service's claim socket: claimed, it writes `owner` and makes
+/// `data/` with control.json for `program`; released, it removes both.
+@MainActor
+final class FakeClaims: ServiceClaims {
+    let service: ServicePaths
+    var program: FakeControlServer?
+    /// What a claim answers, when not `claimed`.
+    var refuse: ClaimAnswer?
+    /// The service isn't running: nothing answers.
+    var down = false
+    private(set) var requests: [ClaimRequest] = []
+
+    init(service: ServicePaths) { self.service = service }
+
+    func send(_ request: ClaimRequest) async throws -> ClaimAnswer {
+        requests.append(request)
+        if down { throw SocketClaims.Failure.notRunning }
+        switch request {
+        case .claim:
+            if let refuse { return refuse }
+            try claim()
+            return .claimed
+        case .release:
+            try? FileManager.default.removeItem(at: service.owner)
+            try? FileManager.default.removeItem(at: service.data)
+            return .released
+        }
+    }
+
+    func claim() throws {
+        try Data("\(getuid())\n".utf8).write(to: service.owner)
+        try FileManager.default.createDirectory(at: service.data, withIntermediateDirectories: true)
+        if let program {
+            try Data(#"{"address":"127.0.0.1:\#(program.port)","token":"\#(program.token)"}"#.utf8)
+                .write(to: service.data.appendingPathComponent("control.json"))
+        }
     }
 }
 

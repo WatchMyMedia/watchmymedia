@@ -80,3 +80,128 @@ final class SystemBackgroundItems: BackgroundItems {
 
     func openLoginItems() { SMAppService.openSystemSettingsLoginItems() }
 }
+
+/// Where the system service keeps the worker, all named here. launchd runs
+/// it as root: the root folder stays root's (0755), `owner` (root's, 0644)
+/// holds the uid of the user who claimed it, and `data/` (0700, that
+/// user's) is the program's own folder, with its key, the server's pinned
+/// key, the machine's ID, control.json and its log. Until someone claims
+/// it, the service only listens on `claim.sock`.
+struct ServicePaths: Equatable, Sendable {
+    var root: URL
+
+    static let system = ServicePaths(root: URL(fileURLWithPath: "/Library/Application Support/WatchMyMedia Worker", isDirectory: true))
+
+    var data: URL { root.appendingPathComponent("data", isDirectory: true) }
+    var owner: URL { root.appendingPathComponent("owner") }
+    var socket: URL { root.appendingPathComponent("claim.sock") }
+    /// The program writes and rotates it, as the app does its own.
+    var log: URL { data.appendingPathComponent("worker.log") }
+
+    /// Who claimed the service; nil while nobody has.
+    func ownerID() -> uid_t? {
+        guard let text = try? String(contentsOf: owner, encoding: .utf8) else { return nil }
+        return uid_t(text.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+}
+
+/// What the app asks the service over `claim.sock`, a line each way.
+enum ClaimRequest: String, Sendable {
+    /// Run as the user asking. The service reads who asks from the socket
+    /// and takes only an administrator of this Mac.
+    case claim
+    /// Stop converting and forget this user: only the owner may ask. It
+    /// removes `owner` and `data/`, and waits to be claimed again.
+    case release
+}
+
+enum ClaimAnswer: String, Sendable {
+    case claimed, released
+    /// The user asking isn't an administrator of this Mac.
+    case notAdmin = "not_admin"
+    /// Another user claimed it first.
+    case taken
+    /// Release, from someone other than the owner.
+    case notOwner = "not_owner"
+    case unknown
+}
+
+/// Talks to the service's `claim.sock`; a fake stands in for it in the tests.
+protocol ServiceClaims: Sendable {
+    func send(_ request: ClaimRequest) async throws -> ClaimAnswer
+}
+
+struct SocketClaims: ServiceClaims {
+    var socket: URL
+    /// How long the service may take to start after it's allowed.
+    var startWait: Duration = .seconds(30)
+
+    enum Failure: Error, Equatable {
+        /// claim.sock never appeared: the service isn't running.
+        case notRunning
+        case socket(Int32)
+    }
+
+    func send(_ request: ClaimRequest) async throws -> ClaimAnswer {
+        try await Self.waitForSocket(socket, upTo: startWait)
+        let path = socket.path
+        let line = request.rawValue
+        return try await Task.detached { try Self.exchange(line, at: path) }.value
+    }
+
+    /// Waits for the service to listen, watching its folder rather than
+    /// polling the socket.
+    @MainActor
+    private static func waitForSocket(_ socket: URL, upTo wait: Duration) async throws {
+        let watch = FolderWatch(socket.deletingLastPathComponent())
+        defer { watch.cancel() }
+        let deadline = ContinuousClock.now + wait
+        while !FileManager.default.fileExists(atPath: socket.path) {
+            guard ContinuousClock.now < deadline else { throw Failure.notRunning }
+            await watch.next(orAfter: .seconds(1))
+        }
+    }
+
+    /// One request and its answer, blocking: run off the main actor.
+    static func exchange(_ line: String, at path: String) throws -> ClaimAnswer {
+        let descriptor = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        guard descriptor >= 0 else { throw Failure.socket(errno) }
+        defer { close(descriptor) }
+        // Release waits for the plays here to move to another machine.
+        var timeout = timeval(tv_sec: 60, tv_usec: 0)
+        setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        let bytes = Array(path.utf8)
+        guard bytes.count < MemoryLayout.size(ofValue: address.sun_path) else { throw Failure.socket(ENAMETOOLONG) }
+        withUnsafeMutableBytes(of: &address.sun_path) { buffer in
+            buffer.copyBytes(from: bytes)
+        }
+        let connected = withUnsafePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                connect(descriptor, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        guard connected == 0 else { throw Failure.socket(errno) }
+        let request = Array((line + "\n").utf8)
+        guard write(descriptor, request, request.count) == request.count else { throw Failure.socket(errno) }
+        var answer: [UInt8] = []
+        var byte: UInt8 = 0
+        while answer.count < 256 {
+            let n = read(descriptor, &byte, 1)
+            if n < 0 { throw Failure.socket(errno) }
+            if n == 0 || byte == UInt8(ascii: "\n") { break }
+            answer.append(byte)
+        }
+        let text = String(decoding: answer, as: UTF8.self).trimmingCharacters(in: .whitespaces)
+        return ClaimAnswer(rawValue: text) ?? .unknown
+    }
+}
+
+/// A user's name for the words, such as "Sam Rivera".
+func userName(_ uid: uid_t) -> String {
+    guard let entry = getpwuid(uid) else { return "Another user" }
+    let full = String(cString: entry.pointee.pw_gecos)
+    return full.isEmpty ? String(cString: entry.pointee.pw_name) : full
+}

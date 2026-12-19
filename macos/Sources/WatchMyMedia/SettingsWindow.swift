@@ -51,8 +51,8 @@ private struct WorkerSettings: View {
 
     var body: some View {
         let status = worker.status
-        let summary = WorkerSummary.of(status, server: worker.serverName, running: worker.running,
-            installing: model.updater?.installing, lastReached: worker.lastReached, setUp: worker.chosen != nil)
+        let summary = WorkerSummary.inSettings(status, server: worker.serverName, running: worker.running,
+            update: model.updateProgress, lastReached: worker.lastReached, setUp: worker.chosen != nil)
         Form {
             Section {
                 HStack(spacing: 12) {
@@ -108,7 +108,7 @@ private struct WorkerSettings: View {
                 .disabled(status == nil)
                 Toggle(isOn: Bindable(worker).keepAwake) {
                     Text("Keep awake while plugged in")
-                    Text("So \(worker.serverName) can reach it. Converting keeps it awake on battery too. The display still sleeps.")
+                    Text("The display still sleeps.")
                 }
                 Picker(selection: Binding(get: { model.starts }, set: { new in Task { await model.setStarts(new) } })) {
                     ForEach(WorkerStart.allCases, id: \.self) { start in

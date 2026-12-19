@@ -4,12 +4,12 @@ import Sparkle
 
 /// When a worker installs a release by itself.
 enum UpdatePolicy {
-    /// Only the release its server runs, and only with Update automatically
-    /// on: a newer one would put it ahead of a server not yet updated, and
-    /// leave it taking no plays.
+    /// Only the very release its server runs, a beta's included, and only
+    /// with Update automatically on: a newer one would put it ahead of a
+    /// server not yet updated, and leave it taking no plays.
     static func workerInstalls(_ release: String, serverVersion: String?, automatic: Bool) -> Bool {
         guard automatic, let serverVersion else { return false }
-        return Versions.compare(release, serverVersion) == 0
+        return Versions.same(release, serverVersion)
     }
 
     /// Which of the releases offered a worker installs: its server's, when
@@ -19,6 +19,24 @@ enum UpdatePolicy {
         guard let serverVersion, Versions.compare(serverVersion, app) == 1 else { return nil }
         return offered.firstIndex { workerInstalls($0, serverVersion: serverVersion, automatic: automatic) }
     }
+
+    /// The appcast's channels a worker looks in: a server on a beta has it
+    /// look among the betas too.
+    static func channels(serverVersion: String?) -> Set<String> {
+        serverVersion.map(Versions.isPreRelease) == true ? ["beta"] : []
+    }
+}
+
+/// Where a worker is with the release its server runs, for the menu and
+/// setup to say.
+enum UpdateProgress: Equatable {
+    /// Sparkle is getting and installing it.
+    case installing(String)
+    /// Sparkle is looking for it in the appcast.
+    case looking(String)
+    /// This Mac can't get it by itself: no appcast offers it, Update
+    /// automatically is off, or the build has no appcast.
+    case unavailable(String)
 }
 
 /// Sparkle, switched on only when the bundle carries a feed URL and public
@@ -39,6 +57,8 @@ final class Updater: NSObject, SPUUpdaterDelegate {
     private(set) var canCheck = false
     /// The release a worker is installing.
     private(set) var installing: String?
+    /// The server's release, when the appcast last offered no item of it.
+    private(set) var missing: String?
 
     @ObservationIgnored private var controller: SPUStandardUpdaterController?
     @ObservationIgnored private var observation: NSKeyValueObservation?
@@ -102,9 +122,17 @@ final class Updater: NSObject, SPUUpdaterDelegate {
     /// The worker's server runs `version`: install that release, if Update
     /// automatically is on.
     func serverRuns(_ version: String) {
+        if version != serverVersion { missing = nil }
         serverVersion = version
         guard worker, automatic, installing == nil, let updater = controller?.updater, !updater.sessionInProgress else { return }
         updater.checkForUpdatesInBackground()
+    }
+
+    /// Where this Mac is with `version`, the release its server runs.
+    func progress(toward version: String) -> UpdateProgress {
+        if let installing { return .installing(installing) }
+        guard worker, automatic, controller != nil, missing != version else { return .unavailable(version) }
+        return .looking(version)
     }
 
     // MARK: SPUUpdaterDelegate (Sparkle calls these on the main thread)
@@ -121,8 +149,18 @@ final class Updater: NSObject, SPUUpdaterDelegate {
         switch pick {
         case .none: return nil
         case .some(let index?): return items[index]
-        case .some(nil): return SUAppcastItem.empty()
+        case .some(nil):
+            MainActor.assumeIsolated {
+                if let serverVersion, Versions.compare(serverVersion, Versions.app) == 1 { missing = serverVersion }
+            }
+            return SUAppcastItem.empty()
         }
+    }
+
+    /// A worker whose server runs a beta looks among the betas too, for
+    /// that very beta; otherwise only the default channel's releases.
+    nonisolated func allowedChannels(for updater: SPUUpdater) -> Set<String> {
+        MainActor.assumeIsolated { worker ? UpdatePolicy.channels(serverVersion: serverVersion) : [] }
     }
 
     nonisolated func updater(_ updater: SPUUpdater, shouldProceedWithUpdate updateItem: SUAppcastItem,

@@ -32,9 +32,10 @@ struct ChosenServer: Codable, Equatable, Sendable {
 /// long poll of its control address. It never starts a server.
 ///
 /// Started before anyone logs in, the program runs as a system service
-/// instead (`SMAppService.daemon`), as the user who chose it, with its
-/// folder and key file in /Library. The app then only follows it, through
-/// the same control address, and quitting the app leaves it converting.
+/// instead (`SMAppService.daemon`). The app claims it over its socket, and
+/// it runs as the user who claimed it, with its folder and key file in
+/// /Library (ServicePaths). The app then only follows it, through the same
+/// control address, and quitting the app leaves it converting.
 @MainActor
 @Observable
 final class WorkerController {
@@ -53,6 +54,18 @@ final class WorkerController {
     private(set) var actionFailed: String?
     /// Whether the system service runs the program, rather than the app.
     private(set) var runsAsService: Bool
+    /// Why the system service can't run the program for this user; it runs
+    /// in the app meanwhile.
+    private(set) var serviceProblem: ServiceProblem?
+
+    enum ServiceProblem: Equatable {
+        /// Only an administrator of this Mac may claim it.
+        case notAdmin
+        /// Another user of this Mac claimed it, named here.
+        case taken(String)
+        /// Its socket never appeared, or it didn't answer.
+        case notRunning
+    }
 
     var keepAwake: Bool {
         didSet { defaults.set(keepAwake, forKey: Keys.keepAwake); updateAwake() }
@@ -67,8 +80,8 @@ final class WorkerController {
 
     /// The program's folder here, and the service's.
     let appFolder: URL
-    let serviceFolder: URL
-    @ObservationIgnored private let serviceLog: URL
+    let service: ServicePaths
+    @ObservationIgnored private let claims: ServiceClaims
     @ObservationIgnored private let runner: ProcessRunner
     @ObservationIgnored private let keys: WorkerKeyStore
     @ObservationIgnored private let defaults: UserDefaults
@@ -92,12 +105,12 @@ final class WorkerController {
 
     init(folder: URL = AppPaths.workerData, helpers: URL = AppPaths.helpers,
          logURL: URL = AppPaths.logs.appendingPathComponent("worker.log"),
-         serviceFolder: URL = AppPaths.serviceWorkerData, serviceLog: URL = AppPaths.serviceWorkerLog,
+         service: ServicePaths = .system, claims: ServiceClaims? = nil,
          keys: WorkerKeyStore = KeychainWorkerKeys(), defaults: UserDefaults = .standard,
          session: URLSession = .shared) {
         appFolder = folder
-        self.serviceFolder = serviceFolder
-        self.serviceLog = serviceLog
+        self.service = service
+        self.claims = claims ?? SocketClaims(socket: service.socket)
         self.keys = keys
         self.defaults = defaults
         self.session = session
@@ -110,10 +123,12 @@ final class WorkerController {
             || FileManager.default.fileExists(atPath: WorkerKeyHandoff.keyFile(in: serviceFolder).path)
     }
 
+    var serviceFolder: URL { service.data }
+
     /// The folder of the program that runs now.
     var folder: URL { runsAsService ? serviceFolder : appFolder }
 
-    var logURL: URL { runsAsService ? serviceLog : runner.logURL }
+    var logURL: URL { runsAsService ? service.log : runner.logURL }
 
     /// The name the server lists this Mac as: what it last said, else the
     /// computer's own name.
@@ -137,8 +152,18 @@ final class WorkerController {
             guard followTask == nil else { return }
             stopping = false
             running = true
-            followStatus()
             power.watch { [weak self] in self?.updateAwake() }
+            followTask = Task { [weak self] in
+                // Once left, the service waits to be claimed again.
+                guard let self, await self.claimService() else {
+                    // It runs in the app meanwhile.
+                    self?.followTask = nil
+                    await self?.runAsService(false)
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                self.followStatus()
+            }
             return
         }
         guard !runner.isRunning else { return }
@@ -264,11 +289,10 @@ final class WorkerController {
             remember(ChosenServer(id: server.id ?? chosen?.id, name: server.name ?? chosen?.name ?? server.address,
                                   address: server.address))
         }
-        switch new.state {
-        case .testing, .joined, .paused, .needsUpdate:
+        if Self.provesKey(new, chosen: chosen) {
             if runsAsService {
-                // The service's program proved its key: the copy in the
-                // Keychain, from before it took over, goes.
+                // The service's program joined with its key: the copy in
+                // the Keychain, from before it took over, goes.
                 if FileManager.default.fileExists(atPath: WorkerKeyHandoff.keyFile(in: serviceFolder).path) {
                     try? keys.delete()
                     hasKey = true
@@ -278,11 +302,10 @@ final class WorkerController {
                 // lets it in, and from here on lives in the Keychain.
                 adoptKey()
             }
-        case .removed:
+        }
+        if new.state == .removed, new.error == nil {
             // The server revoked its key: to come back it asks again.
             forgetKey()
-        default:
-            break
         }
         if let version = new.update?.version, version != previous?.update?.version {
             updateAvailable?(version)
@@ -294,6 +317,15 @@ final class WorkerController {
         }
         sendChosenServer()
         updateAwake()
+    }
+
+    /// Only joining the chosen server proves a key: testing comes before
+    /// the server has taken it, and a status still about the server
+    /// followed before proves nothing about the one chosen since.
+    nonisolated static func provesKey(_ status: WorkerStatus, chosen: ChosenServer?) -> Bool {
+        guard [.joined, .paused, .needsUpdate].contains(status.state),
+              let id = status.server?.id, let chosen = chosen?.id else { return false }
+        return id == chosen
     }
 
     /// The key in the Keychain goes to the service's folder, once its
@@ -323,12 +355,16 @@ final class WorkerController {
     /// the other had. A program that was running runs in its new place.
     func runAsService(_ service: Bool) async {
         guard service != runsAsService else { return }
+        // The service runs only for the user who claimed it.
+        if service, !(await claimService()) { return }
         let wasRunning = running
         if let status { carried = WorkerSettingsChange(keeping: status) }
         await withCheckedContinuation { done in stop { done.resume() } }
         if !service {
             do {
-                if try WorkerKeyHandoff.adopt(from: serviceFolder, into: keys) {
+                // Copied, not moved: the service's program still runs on
+                // them until it's released.
+                if try WorkerKeyHandoff.adopt(from: serviceFolder, into: keys, removing: false) {
                     hasKey = true
                     try FileManager.default.createDirectory(at: appFolder, withIntermediateDirectories: true)
                     try WorkerKeyHandoff.copyIdentity(from: serviceFolder, to: appFolder)
@@ -336,12 +372,62 @@ final class WorkerController {
             } catch {
                 NSLog("worker key: %@", error.localizedDescription)
             }
+            // The two must never run on one key at once.
+            await releaseService()
         }
         runsAsService = service
         defaults.set(service, forKey: Keys.service)
         followSent = nil
         handKeyToService()
         if wasRunning { start() }
+    }
+
+    /// Claims the system service for this user, unless it's theirs
+    /// already. True once it runs as them; else `serviceProblem` says why.
+    func claimService() async -> Bool {
+        switch service.ownerID() {
+        case getuid():
+            serviceProblem = nil
+            return true
+        case let other?:
+            serviceProblem = .taken(userName(other))
+            return false
+        case nil:
+            break
+        }
+        do {
+            switch try await claims.send(.claim) {
+            case .claimed:
+                serviceProblem = nil
+                return true
+            case .notAdmin:
+                serviceProblem = .notAdmin
+            case .taken:
+                serviceProblem = .taken(userName(service.ownerID() ?? uid_t.max))
+            case .released, .notOwner, .unknown:
+                serviceProblem = .notRunning
+            }
+        } catch {
+            NSLog("worker service: %@", String(describing: error))
+            serviceProblem = .notRunning
+        }
+        return false
+    }
+
+    /// Has the service stop its program and forget this user, which
+    /// removes its folder, key and all; it then waits to be claimed. One
+    /// that isn't running can't be asked: the key that would rejoin it goes
+    /// here, as the service would.
+    func releaseService() async {
+        guard service.ownerID() == getuid() else { return }
+        do {
+            if try await claims.send(.release) == .released { return }
+        } catch {
+            NSLog("worker service: %@", String(describing: error))
+        }
+        for name in ["key"] + WorkerKeyHandoff.identityFiles {
+            try? FileManager.default.removeItem(at: serviceFolder.appendingPathComponent(name))
+        }
     }
 
     private func forgetKey() {
@@ -377,7 +463,9 @@ final class WorkerController {
     /// It leaves the server it followed first, whose key then no longer
     /// works, so the Keychain's goes too.
     func choose(_ server: ChosenServer) {
-        if let followed = status?.server ?? chosen?.reference, !server.matches(followed) {
+        // Another server, by its id: an address alone may be the same one,
+        // which the program finds out, and its key is kept until then.
+        if let new = server.id, let old = status?.server?.id ?? chosen?.id, new != old {
             forgetKey()
         }
         remember(server)
@@ -443,41 +531,38 @@ final class WorkerController {
         if let new = try? await control.retest(), new.rev >= (status?.rev ?? 0) { apply(new) }
     }
 
-    /// Turns the request away and asks again, for a new code.
+    /// Turns the request away and asks again, for a new code. A server
+    /// that changed never knew the key: asking it again, the key goes.
     func askAgain() async {
         guard let control else { return }
+        if status?.state == .removed, status?.error == .serverChanged { forgetKey() }
         try? await control.askAgain()
     }
 
     /// Leaves the server: it forgets this Mac and revokes its key, and the
     /// program, back to finding, is stopped until another server is chosen.
-    /// The service's program keeps running, finding, for the next one. The
-    /// key goes either way, for a server too old to be asked. False when the
-    /// server couldn't be told, and still lists this Mac.
+    /// The service is released, which removes its folder; the next server
+    /// claims it again. The key goes either way, for a server too old to be
+    /// asked. False when the server couldn't be told, and still lists this
+    /// Mac.
     @discardableResult
     func leave() async -> Bool {
-        var left = false
         var told = false
         if let control {
             do {
                 let reply = try await control.leave()
-                left = true
                 told = reply?.error != .leftOffline
             } catch {
                 NSLog("worker leave: %@", error.localizedDescription)
             }
         }
+        await withCheckedContinuation { continuation in
+            stop { continuation.resume() }
+        }
         if runsAsService {
-            if !left {
-                try? FileManager.default.removeItem(at: WorkerKeyHandoff.keyFile(in: serviceFolder))
-                try? FileManager.default.removeItem(at: serviceFolder.appendingPathComponent("server.json"))
-            }
+            await releaseService()
         } else {
-            await withCheckedContinuation { continuation in
-                stop { continuation.resume() }
-            }
             try? FileManager.default.removeItem(at: WorkerKeyHandoff.keyFile(in: folder))
-            status = nil
         }
         forgetKey()
         chosen = nil

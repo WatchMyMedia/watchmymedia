@@ -123,14 +123,21 @@ disposable data, and the worker side against scripts that stand in for the bundl
 program and a loopback fake of its control server; it does not launch the installed
 app, open a browser, register a login item or service, or join a real server. A
 worker built this way keeps its folder in
-`~/Library/Application Support/WatchMyMedia Worker` and its key in the login
-Keychain (`media.watchmy.WatchMyMedia.worker`); delete both to set it up again from
-the start. Started before anyone logs in, it runs as the launch daemon in
-`macos/LaunchDaemons/` instead, which `build-app.sh` puts in the bundle's
-`Contents/Library/LaunchDaemons` for `SMAppService.daemon`: its folder and key file are
-in `/Library/Application Support/WatchMyMedia Worker`, owned by the user who chose it,
-and its log is `/Library/Logs/WatchMyMedia Worker.log`. `launchctl print
-system/media.watchmy.WatchMyMedia.worker` shows whether launchd runs it.
+`~/Library/Application Support/WatchMyMedia Worker` and its key in the Keychain
+(`media.watchmy.WatchMyMedia.worker`); delete both to set it up again from the start.
+The key goes in the data protection keychain only when the app is signed with a
+provisioning profile that names a keychain access group (a Developer ID build with
+just an app group is refused, `errSecMissingEntitlement`); until then, and in
+`swift run` builds, it stays in the login keychain. Started before anyone logs in,
+it runs as the launch daemon in `macos/LaunchDaemons/` instead, which `build-app.sh`
+puts in the bundle's `Contents/Library/LaunchDaemons` for `SMAppService.daemon`.
+launchd runs it as root in `/Library/Application Support/WatchMyMedia Worker`, which
+stays root's: the app claims it over `claim.sock` there for the user running the app,
+who must be an administrator of the Mac, and the program then runs as that user in
+`data/`, with its key file, `control.json` and its log, `data/worker.log`. `owner`
+names that user. Release, which the app sends on Leave, Use as a Server and a change
+of Starts, removes both. `launchctl print system/media.watchmy.WatchMyMedia.worker`
+shows whether launchd runs it.
 
 ### Windows app
 

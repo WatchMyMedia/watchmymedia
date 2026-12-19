@@ -4,10 +4,15 @@
   The worker as a system service, for Settings › Starts › Before anyone logs
   in: the app registers it with SMAppService.daemon, macOS asks an
   administrator to allow it once in Login Items, and launchd starts it at
-  startup. launchd runs it as root; WATCHMYMEDIA_WORKER_RUN_AS=owner has the
-  program switch to the user who owns its folder before anything else. The
-  app follows it through control.json in that folder. AppPaths names the
-  folder and the log too.
+  startup, as root. With WATCHMYMEDIA_WORKER_RUN_AS=owner the program keeps
+  its folder root's and waits on claim.sock in it: the app claims it for the
+  user running the app (an administrator of this Mac), and it writes that
+  user to `owner` and runs as them in `data/`, which holds the key,
+  control.json and its log, rotated as the app rotates its own. Release
+  removes both. ServicePaths in the app names these paths.
+
+  It exits 0 only when it means to stop; launchd starts it again after
+  anything else, no sooner than a minute after the last start.
 -->
 <plist version="1.0">
 <dict>
@@ -38,12 +43,13 @@
 	<key>RunAtLoad</key>
 	<true/>
 	<key>KeepAlive</key>
-	<true/>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>ThrottleInterval</key>
+	<integer>60</integer>
 	<key>ProcessType</key>
 	<string>Standard</string>
-	<key>StandardOutPath</key>
-	<string>/Library/Logs/WatchMyMedia Worker.log</string>
-	<key>StandardErrorPath</key>
-	<string>/Library/Logs/WatchMyMedia Worker.log</string>
 </dict>
 </plist>

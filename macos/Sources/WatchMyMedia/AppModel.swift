@@ -134,6 +134,7 @@ final class AppModel {
         self.roles = roles
         self.confirm = confirm
         setup = SetupModel(worker: worker, browser: browser)
+        setup.update = { [weak self] in self?.updateProgress }
         role = roles.load()
         readStarts()
         worker.updateAvailable = { [weak updater] version in updater?.serverRuns(version) }
@@ -240,7 +241,6 @@ final class AppModel {
             guard let self else { return }
             Task {
                 await self.removeService()
-                await self.worker.runAsService(false)
                 self.readStarts()
                 self.become(.server)
                 self.server.start()
@@ -274,6 +274,15 @@ final class AppModel {
         updater?.configure(worker: new == .worker, automatic: worker.updatesAutomatically)
     }
 
+    /// Where the worker is with the release its server runs, when it runs
+    /// a newer one or Sparkle installs one.
+    var updateProgress: UpdateProgress? {
+        if let installing = updater?.installing { return .installing(installing) }
+        guard let status = worker.status, status.state == .needsUpdate || status.update != nil,
+              let version = status.update?.version ?? status.server?.version else { return nil }
+        return updater?.progress(toward: version) ?? .unavailable(version)
+    }
+
     // MARK: Starts
 
     /// When the worker starts, as macOS has registered it.
@@ -287,20 +296,38 @@ final class AppModel {
     private(set) var startsFailed: String?
 
     private func readStarts() {
-        let service = items.service
+        // A service another user of this Mac claimed is theirs, not this
+        // user's choice.
+        let theirs = worker.service.ownerID().map { $0 != getuid() } ?? false
+        let service = theirs ? .notRegistered : items.service
         openAtLogin = items.app == .enabled
         serviceNeedsApproval = service == .requiresApproval
         starts = WorkerStart.from(app: items.app, service: service)
     }
 
     /// Follows what macOS has registered: a worker runs as the service once
-    /// it's allowed, and in the app otherwise, as when it was turned off in
-    /// Login Items.
+    /// it's allowed and claimed for this user, and in the app otherwise, as
+    /// when it was turned off in Login Items.
     func refreshStarts() async {
         readStarts()
         if starts == .beforeLogin, !serviceNeedsApproval { startsFailed = nil }
         guard role == .worker else { return }
         await worker.runAsService(items.service == .enabled)
+        if items.service == .enabled, let problem = worker.serviceProblem {
+            startsFailed = Self.words(problem)
+        }
+    }
+
+    /// Why the service can't run this user's worker. Not on a board yet.
+    nonisolated static func words(_ problem: WorkerController.ServiceProblem) -> String {
+        switch problem {
+        case .notAdmin:
+            return "Only an administrator of this Mac can have it run before anyone logs in."
+        case .taken(let name):
+            return "\(name) already has it run before anyone logs in on this Mac, for their account."
+        case .notRunning:
+            return "The background service didn't start, so it runs while you're logged in."
+        }
     }
 
     /// Settings › Starts. Before anyone logs in asks first, and then macOS
@@ -328,14 +355,25 @@ final class AppModel {
             NSLog("starts: %@", failure.localizedDescription)
             startsFailed = "Couldn't change when it starts: \(failure.localizedDescription)"
         }
+        if new.runsAsService, worker.serviceProblem == .notAdmin {
+            // Nobody may claim it, so it isn't left running for nothing.
+            let problem = startsFailed
+            await removeService()
+            readStarts()
+            startsFailed = problem
+        }
         if serviceNeedsApproval { items.openLoginItems() }
     }
 
     func openLoginItems() { items.openLoginItems() }
 
-    /// launchd stops the service's program, which drains first.
+    /// The key comes home and the service forgets this user, which stops
+    /// its program; then launchd lets it go. One another user claimed stays.
     private func removeService() async {
-        guard items.service == .enabled || items.service == .requiresApproval else { return }
+        await worker.runAsService(false)
+        await worker.releaseService()
+        guard items.service == .enabled || items.service == .requiresApproval,
+              worker.service.ownerID().map({ $0 == getuid() }) ?? true else { return }
         do {
             try await items.unregisterService()
         } catch {

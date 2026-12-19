@@ -63,6 +63,11 @@ enum SetupFault: Equatable {
     case proxied
     /// The server this Mac left wasn't told.
     case leftOffline
+    /// The server runs a newer release that this Mac can't get by itself.
+    case cantUpdate(version: String)
+    /// The server no longer takes this Mac's key, for a reason this app
+    /// doesn't know.
+    case refused
 }
 
 /// A server this Mac left without telling it, for setup to say so.
@@ -81,6 +86,8 @@ struct SetupContext: Equatable {
     var localNetworkDenied = false
     var appVersion = Versions.app
     var now = Date()
+    /// Where this Mac is with its server's newer release.
+    var update: UpdateProgress?
 
     /// The page for the program's status. Every state and fault the
     /// program reports lands on one page.
@@ -117,7 +124,8 @@ struct SetupContext: Equatable {
         case .unreachable:
             return .fault(.noAnswer)
         case .removed:
-            return .fault(.removed)
+            // Only a removal the program explains as such says an admin did it.
+            return status.error == nil ? .fault(.removed) : .fault(.refused)
         }
     }
 
@@ -144,7 +152,13 @@ struct SetupContext: Equatable {
         if Versions.serverIsBehind(server, app: appVersion) {
             return .fault(.serverBehind(server: server, mac: appVersion))
         }
-        return .updating(version: status.update?.version ?? server)
+        let version = status.update?.version ?? server
+        // Updating only while Sparkle installs it.
+        switch update ?? .unavailable(version) {
+        case .installing(let installing): return .updating(version: installing)
+        case .looking: return .asking
+        case .unavailable(let missing): return .fault(.cantUpdate(version: missing))
+        }
     }
 }
 
@@ -169,13 +183,16 @@ final class SetupModel {
     let worker: WorkerController
     let browser: ServerBrowser
 
+    /// Where this Mac is with its server's newer release, from the updater.
+    @ObservationIgnored var update: @MainActor () -> UpdateProgress? = { nil }
+
     init(worker: WorkerController, browser: ServerBrowser) {
         self.worker = worker
         self.browser = browser
     }
 
     var page: SetupPage {
-        SetupContext(step: step, localNetworkDenied: browser.denied).page(for: worker.status)
+        SetupContext(step: step, localNetworkDenied: browser.denied, update: update()).page(for: worker.status)
     }
 
     /// The first launch: asks what this Mac does, picking Help when a
@@ -230,7 +247,8 @@ final class SetupModel {
     /// `<server>/settings/transcoding/approve?code=XXXX`, the web's page.
     nonisolated static func approvalURL(server: URL, code: String) -> URL? {
         var components = URLComponents(url: server.appendingPathComponent("settings/transcoding/approve"), resolvingAgainstBaseURL: false)
-        components?.queryItems = [URLQueryItem(name: "code", value: code)]
+        // from=app: the page closes into the app's callback once approved.
+        components?.queryItems = [URLQueryItem(name: "code", value: code), URLQueryItem(name: "from", value: "app")]
         return components?.url
     }
 

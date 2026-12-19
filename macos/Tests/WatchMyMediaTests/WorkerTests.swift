@@ -131,9 +131,10 @@ final class WorkerTests: XCTestCase {
         try keys.delete()
     }
 
-    /// The program makes its key when it asks. Once approved, the app
-    /// moves it to the Keychain and passes it back on the next start, and
-    /// that start doesn't ask the server it already follows again.
+    /// The program makes its key when it asks. Once it joins the chosen
+    /// server, not while it tests, the app moves the key to the Keychain
+    /// and passes it back on the next start, and that start doesn't ask the
+    /// server it already follows again.
     func testApprovedKeyIsHandedBackOnTheNextStart() async throws {
         var waiting = FakeStatus()
         waiting.state = "waiting"
@@ -161,18 +162,29 @@ final class WorkerTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: keyFile.path))
 
         server.update { $0.state = "testing"; $0.code = nil }
+        await eventually(10, "testing") { worker.status?.state == .testing }
+        XCTAssertNil(harness.keys.key, "testing proves nothing yet")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: keyFile.path))
+
+        // Joined, but still to the server followed before: not proof.
+        server.update { $0.state = "joined"; $0.server?.id = "srv-old" }
+        await eventually(10, "the old server's status") { worker.status?.server?.id == "srv-old" }
+        XCTAssertNil(harness.keys.key)
+
+        server.update { $0.state = "joined"; $0.server?.id = "srv-robin" }
         await eventually(10, "the key to move") { harness.keys.key == "wmmk_machine" }
         XCTAssertFalse(FileManager.default.fileExists(atPath: keyFile.path))
         XCTAssertTrue(worker.hasKey)
 
         await withCheckedContinuation { done in worker.stop { done.resume() } }
         try FileManager.default.removeItem(at: harness.environmentFile)
+        let follows = { server.requests.filter { $0.hasPrefix("POST /api/control/server") }.count }
+        let before = follows()
         server.update { $0.state = "joined" }
         worker.start()
         await eventually(10, "the program to start again") { worker.status?.state == .joined }
         XCTAssertEqual(harness.environment()["WATCHMYMEDIA_WORKER_KEY"], "wmmk_machine")
-        XCTAssertFalse(server.requests.contains { $0.hasPrefix("POST /api/control/server") },
-                       "asking again would forget the key")
+        XCTAssertEqual(follows(), before, "asking again would forget the key")
         await withCheckedContinuation { done in worker.stop { done.resume() } }
     }
 
@@ -197,6 +209,85 @@ final class WorkerTests: XCTestCase {
         XCTAssertFalse(worker.hasKey)
         XCTAssertEqual(worker.chosen?.id, "srv-sam")
         await withCheckedContinuation { done in worker.stop { done.resume() } }
+    }
+
+    /// Servers are told apart by their id: an address alone may be the same
+    /// server, and the key is kept until the program finds out.
+    func testOnlyAnotherIdForgetsTheKey() async throws {
+        var joined = FakeStatus()
+        joined.state = "joined"
+        joined.server = FakeStatus.Server()
+        let server = try await fake(joined)
+        try harness.writeProgram(control: server)
+        harness.keys.key = "wmo_machine"
+        let worker = harness.controller()
+        worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: "http://192.0.2.10:27587"))
+        await eventually(10, "joined") { worker.status?.state == .joined }
+        worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: "http://robin.local:27587"))
+        XCTAssertEqual(harness.keys.key, "wmo_machine", "the same id at another address")
+        worker.choose(ChosenServer(id: nil, name: "192.0.2.30", address: "http://192.0.2.30:27587"))
+        XCTAssertEqual(harness.keys.key, "wmo_machine", "an address alone")
+        await withCheckedContinuation { done in worker.stop { done.resume() } }
+    }
+
+    /// Only a revoked key is forgotten: a removal with no error, or, from a
+    /// server that changed, once the person asks it again.
+    func testOnlyARevokedKeyIsForgotten() async throws {
+        var removed = FakeStatus()
+        removed.state = "removed"
+        removed.error = "server_changed"
+        removed.server = FakeStatus.Server()
+        let server = try await fake(removed)
+        try harness.writeProgram(control: server)
+        harness.keys.key = "wmo_machine"
+        let worker = harness.controller()
+        worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: nil))
+        await eventually(10, "the fault") { worker.status?.error == .serverChanged }
+        XCTAssertEqual(harness.keys.key, "wmo_machine", "kept until asked again")
+        await worker.askAgain()
+        XCTAssertNil(harness.keys.key)
+        XCTAssertTrue(server.requests.contains("POST /api/control/ask-again {}"))
+
+        harness.keys.key = "wmo_machine"
+        server.update { $0.state = "removed"; $0.error = "from_a_newer_program" }
+        await eventually(10, "the unknown fault") { worker.status?.error == .unknown }
+        XCTAssertEqual(harness.keys.key, "wmo_machine", "a reason this app doesn't know revokes nothing")
+        server.update { $0.state = "removed"; $0.error = nil }
+        await eventually(10, "revoked") { harness.keys.key == nil }
+        await withCheckedContinuation { done in worker.stop { done.resume() } }
+    }
+
+    /// Joined, paused or needing an update, with the chosen server's id.
+    func testWhatProvesAKey() {
+        let robin = ChosenServer(id: "srv-robin", name: "Robin's server", address: nil)
+        func status(_ state: WorkerStatus.State, id: String?) -> WorkerStatus {
+            WorkerStatus(rev: 1, state: state, server: WorkerStatus.Server(id: id, name: nil, address: "http://192.0.2.10:27587", version: nil),
+                         code: nil, expiresAt: nil, plays: 0, maxPlays: 0, measuredPlays: 0, paused: false,
+                         name: "Mac", encoder: nil, gpu: nil, error: nil, update: nil)
+        }
+        for state in [WorkerStatus.State.joined, .paused, .needsUpdate] {
+            XCTAssertTrue(WorkerController.provesKey(status(state, id: "srv-robin"), chosen: robin), "\(state)")
+        }
+        XCTAssertFalse(WorkerController.provesKey(status(.testing, id: "srv-robin"), chosen: robin))
+        XCTAssertFalse(WorkerController.provesKey(status(.waiting, id: "srv-robin"), chosen: robin))
+        XCTAssertFalse(WorkerController.provesKey(status(.joined, id: "srv-old"), chosen: robin))
+        XCTAssertFalse(WorkerController.provesKey(status(.joined, id: nil), chosen: robin))
+        XCTAssertFalse(WorkerController.provesKey(status(.joined, id: "srv-robin"), chosen: nil))
+    }
+
+    /// A folder made after the watch began is watched from then on.
+    @MainActor
+    func testFolderWatchOpensTheFolderOnceItExists() async throws {
+        let folder = harness.root.appendingPathComponent("later")
+        let watch = FolderWatch(folder)
+        defer { watch.cancel() }
+        await watch.next(orAfter: .milliseconds(1))
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        await watch.next(orAfter: .milliseconds(1))
+        let began = ContinuousClock.now
+        try Data("{}".utf8).write(to: folder.appendingPathComponent("control.json"))
+        await watch.next(orAfter: .seconds(20))
+        XCTAssertLessThan(ContinuousClock.now - began, .seconds(10), "woken by the folder, not the time")
     }
 
     func testTestAgainAfterAGraphicsCardItCouldntUse() async throws {

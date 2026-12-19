@@ -163,7 +163,8 @@ converts at once, and the rest. **Starts** in Settings says when it converts: wh
 open WatchMyMedia, when you log in (the default), or **Before anyone logs in**. That
 one runs it as a system service, so it converts after a restart with nobody logged
 in; macOS asks an administrator to allow it once, in System Settings → General →
-Login Items & Extensions, and quitting WatchMyMedia then leaves it converting. After a
+Login Items & Extensions, and quitting WatchMyMedia then leaves it converting. It
+runs for the administrator who chose it, one person on the Mac at a time. After a
 power cut, a Mac with FileVault still waits for its password at startup. A Mac
 that already runs a server can become a worker with **Make This Mac a Worker…**,
 which stops the server and keeps its library for when you choose **Use as a

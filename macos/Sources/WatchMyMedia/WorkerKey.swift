@@ -8,7 +8,13 @@ protocol WorkerKeyStore {
     func delete() throws
 }
 
-/// The key in the login Keychain, as a generic password only this app reads.
+/// The key in the Keychain, as a generic password only this app reads: in
+/// the data protection keychain, where a build can reach it. That needs the
+/// app signed with a provisioning profile naming its keychain access group:
+/// a Developer ID build with only an app group gets errSecMissingEntitlement
+/// (checked on macOS 27.3). A build without one keeps the key in the login
+/// keychain; one with one moves a key kept there over the first time it
+/// reads it.
 struct KeychainWorkerKeys: WorkerKeyStore {
     var service = "media.watchmy.WatchMyMedia.worker"
     var account = "key"
@@ -17,14 +23,54 @@ struct KeychainWorkerKeys: WorkerKeyStore {
         let status: OSStatus
     }
 
-    private var query: [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: service,
-         kSecAttrAccount as String: account]
+    private func query(protected: Bool) -> [String: Any] {
+        var q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                kSecAttrService as String: service,
+                                kSecAttrAccount as String: account]
+        if protected { q[kSecUseDataProtectionKeychain as String] = true }
+        return q
+    }
+
+    /// Without the entitlement, the data protection keychain isn't there.
+    private static func unavailable(_ status: OSStatus) -> Bool {
+        status == errSecMissingEntitlement
     }
 
     func read() throws -> String? {
-        var q = query
+        do {
+            if let key = try read(protected: true) { return key }
+        } catch let failure as Failure where Self.unavailable(failure.status) {
+            return try read(protected: false)
+        }
+        // Once: from the login keychain, where releases before kept it.
+        guard let key = try read(protected: false) else { return nil }
+        do {
+            try save(key, protected: true)
+        } catch let failure as Failure where Self.unavailable(failure.status) {
+            // Reading finds nothing there without the entitlement; writing says why.
+            return key
+        }
+        try? delete(protected: false)
+        return key
+    }
+
+    func save(_ key: String) throws {
+        do {
+            try save(key, protected: true)
+        } catch let failure as Failure where Self.unavailable(failure.status) {
+            try save(key, protected: false)
+        }
+    }
+
+    func delete() throws {
+        do {
+            try delete(protected: true)
+        } catch let failure as Failure where Self.unavailable(failure.status) {}
+        try delete(protected: false)
+    }
+
+    private func read(protected: Bool) throws -> String? {
+        var q = query(protected: protected)
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
@@ -34,8 +80,9 @@ struct KeychainWorkerKeys: WorkerKeyStore {
         return String(data: data, encoding: .utf8)
     }
 
-    func save(_ key: String) throws {
+    private func save(_ key: String, protected: Bool) throws {
         let data = Data(key.utf8)
+        let query = query(protected: protected)
         let updated = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
         if updated == errSecSuccess { return }
         guard updated == errSecItemNotFound else { throw Failure(status: updated) }
@@ -48,8 +95,8 @@ struct KeychainWorkerKeys: WorkerKeyStore {
         guard status == errSecSuccess else { throw Failure(status: status) }
     }
 
-    func delete() throws {
-        let status = SecItemDelete(query as CFDictionary)
+    private func delete(protected: Bool) throws {
+        let status = SecItemDelete(query(protected: protected) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure(status: status) }
     }
 }
@@ -103,10 +150,11 @@ enum WorkerKeyHandoff {
         }
     }
 
-    /// Moves a key file into the store. True when there was one. The file
-    /// goes only once the store holds the same key.
+    /// Moves a key file into the store, or copies it when not `removing`.
+    /// True when there was one. The file goes only once the store holds the
+    /// same key.
     @discardableResult
-    static func adopt(from folder: URL, into store: WorkerKeyStore) throws -> Bool {
+    static func adopt(from folder: URL, into store: WorkerKeyStore, removing: Bool = true) throws -> Bool {
         let file = keyFile(in: folder)
         guard let data = try? Data(contentsOf: file) else { return false }
         let key = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -114,7 +162,7 @@ enum WorkerKeyHandoff {
             try store.save(key)
             guard try store.read() == key else { throw KeychainWorkerKeys.Failure(status: errSecDecode) }
         }
-        try FileManager.default.removeItem(at: file)
+        if removing { try FileManager.default.removeItem(at: file) }
         return !key.isEmpty
     }
 }
