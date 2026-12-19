@@ -180,10 +180,15 @@ export function filmSpeed(fps: number): string {
   return (fps / 24).toFixed(1)
 }
 
-/** A worker's row on the Transcoding page: what it converts with, or why it takes no plays. */
-export function workerLine(w: Pick<Worker, 'state' | 'reason' | 'version' | 'capabilities' | 'folders' | 'safeToStop' | 'used' | 'lastSeen' | 'install' | 'ownKey'>, serverVersion: string, now = Date.now()): string {
+/**
+ * A worker's row on the Transcoding page: what it converts with, on which
+ * GPU as this server's row says it ("VideoToolbox on Apple M4"), or why
+ * it takes no plays.
+ */
+export function workerLine(w: Pick<Worker, 'state' | 'reason' | 'version' | 'capabilities' | 'folders' | 'safeToStop' | 'used' | 'lastSeen' | 'install' | 'ownKey' | 'system'>, serverVersion: string, now = Date.now()): string {
   if (waitingToJoin(w)) return 'Approved, and it hasn’t joined yet. It joins by itself once it’s running, and tests what it converts with.'
-  const what = [convertsWith(w.capabilities), canDoShort(w.capabilities)].filter(Boolean)
+  const gpu = w.capabilities && w.capabilities.hwaccel !== 'software' && w.system?.gpu ? ` on ${w.system.gpu}` : ''
+  const what = [convertsWith(w.capabilities) + gpu, canDoShort(w.capabilities)].filter(Boolean)
   switch (w.state) {
     case 'ready':
       return [...what, readsLine(w.folders), isApp(w.install) ? 'the WatchMyMedia app' : ''].filter(Boolean).join(' · ')

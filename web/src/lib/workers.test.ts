@@ -89,6 +89,10 @@ describe('the machines', () => {
   it('gives each worker its own line', () => {
     const now = NOW.getTime()
     expect(workerLine(worker('node-a'), VERSION, now)).toBe('Quick Sync · 4K, HEVC, HDR')
+    // Its GPU, as this server's row names its own; none for its processor.
+    expect(workerLine(macWorker({ system: { os: 'darwin', arch: 'arm64', gpu: 'Apple M4' } }), VERSION, now)).toBe('VideoToolbox on Apple M4 · 4K, HEVC, HDR · the WatchMyMedia app')
+    expect(workerLine(noGpu('node-c', { state: 'ready', system: { os: 'linux', arch: 'amd64', gpu: 'Intel N100' } }), VERSION, now)).toBe('Software encoder · 1080p, HDR')
+    expect(workerLine(worker('node-a', { state: 'paused', used: 2, system: { os: 'linux', arch: 'amd64', gpu: 'Intel N100' } }), VERSION, now)).toMatch(/^Quick Sync on Intel N100 · 4K, HEVC, HDR · Take new plays is off/)
     expect(workerLine(worker('node-a', { state: 'needs_update', version: '3.2.2' }), VERSION, now)).toBe('It runs 3.2.2 and this server runs 3.3.0. Update it to 3.3.0 and it takes plays again.')
     expect(workerLine(worker('node-a', { state: 'paused', used: 2 }), VERSION, now)).toContain('it finishes its 2 plays')
     expect(workerLine(worker('node-a', { state: 'not_answering', joined: false, lastSeen: '2026-12-18T19:00:00Z' }), VERSION, now)).toContain('If you stopped it yourself, there is nothing to fix.')
