@@ -83,8 +83,24 @@ struct WorkerStatus: Decodable, Equatable, Sendable {
         var state: Step?
         /// With failed: why.
         var error: Failure?
+        /// More on why, for some errors: not_out's too_old.
+        var detail: Detail? = nil
         /// With failed: when the installer tries again by itself.
         var retryAt: Date?
+
+        enum Detail: String, Decodable, Equatable, Sendable, CaseIterable {
+            /// With not_out: older than every release of its channel the
+            /// update feed keeps for Mac (the newest ten), so it's never
+            /// fetched.
+            case tooOld = "too_old"
+            /// A detail from a newer program than this app knows.
+            case unknown
+
+            init(from decoder: Decoder) throws {
+                let raw = try decoder.singleValueContainer().decode(String.self)
+                self = Detail(rawValue: raw) ?? .unknown
+            }
+        }
 
         enum Step: String, Decodable, Equatable, Sendable, CaseIterable {
             case downloading
@@ -101,14 +117,12 @@ struct WorkerStatus: Decodable, Equatable, Sendable {
         }
 
         enum Failure: String, Decodable, Equatable, Sendable, CaseIterable {
-            /// The update feed doesn't list the version for Mac yet.
+            /// The update feed doesn't list the version for Mac: not yet, or
+            /// pulled; with the detail too_old, never.
             case notOut = "not_out"
-            /// The version is older than the releases the update feed keeps
-            /// for Mac (the newest ten of its channel), so it can't be got.
-            case notKept = "not_kept"
             /// Installed too often lately (three in an hour, six in a day):
             /// it waits until retryAt before the next.
-            case tooOften = "too_often"
+            case limit
             case download
             /// The download isn't the release the feed signed, or the app in
             /// it isn't signed by WatchMyMedia.
@@ -279,13 +293,14 @@ extension WorkerStatus.Server {
 }
 
 extension WorkerStatus.Update {
-    private enum Keys: String, CodingKey { case version, state, error, retryAt }
+    private enum Keys: String, CodingKey { case version, state, error, detail, retryAt }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         self.init(version: Versions.bare(try c.decode(String.self, forKey: .version)),
                   state: try c.decodeIfPresent(Step.self, forKey: .state),
                   error: try c.decodeIfPresent(Failure.self, forKey: .error),
+                  detail: try c.decodeIfPresent(Detail.self, forKey: .detail),
                   retryAt: try c.decodeIfPresent(Date.self, forKey: .retryAt))
     }
 }

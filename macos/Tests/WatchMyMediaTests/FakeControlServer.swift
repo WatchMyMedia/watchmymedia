@@ -16,6 +16,7 @@ struct FakeStatus: Encodable {
         var version: String
         var state: String?
         var error: String?
+        var detail: String?
         var retryAt: String?
     }
 

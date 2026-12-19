@@ -82,6 +82,11 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(UpdateHold(.signature), .untrusted)
         XCTAssertEqual(UpdateHold(.notSigned), .untrusted)
         XCTAssertEqual(UpdateHold(nil), .failed)
+        // Too old for the feed, though not below the floor: not_out with
+        // its detail.
+        var old = status(.needsUpdate, server: "3.3.1", update: "3.3.1", step: .failed, failure: .notOut, retry: at)
+        old.update?.detail = .tooOld
+        XCTAssertEqual(joining.page(for: old), .fault(.cantUpdate(version: "3.3.1", why: .tooOld, retry: at)))
         // Off: the version is still named, and this Mac says it's behind.
         for step in [nil, WorkerStatus.Update.Step.failed] {
             XCTAssertEqual(joining.page(for: status(.needsUpdate, server: "3.3.1", update: "3.3.1", step: step, failure: .download, autoUpdate: false)),
@@ -386,14 +391,17 @@ final class SetupTests: XCTestCase {
         // Waits, not problems: a version older than the feed keeps, as
         // against one not out yet, and too many installs lately, which says
         // when it tries again.
-        XCTAssertEqual(UpdateHold(.notKept), .notKept)
-        XCTAssertEqual(UpdateHold(.tooOften), .tooOften)
-        XCTAssertNotEqual(words(.notKept).text, words(.notOut).text)
-        XCTAssertTrue(words(.tooOften).text.contains("by itself at \(clock)"), words(.tooOften).text)
-        for why in [UpdateHold.notOut, .notKept, .tooOften, .plays] {
+        XCTAssertEqual(UpdateHold(.notOut, detail: .tooOld), .tooOld)
+        XCTAssertEqual(UpdateHold(.notOut), .notOut, "not out yet, or pulled")
+        XCTAssertEqual(UpdateHold(.notOut, detail: .unknown), .notOut, "a detail this app doesn't know")
+        XCTAssertEqual(UpdateHold(.download, detail: .tooOld), .download, "too_old goes with not_out alone")
+        XCTAssertEqual(UpdateHold(.limit), .limit)
+        XCTAssertTrue(words(.tooOld).text.hasPrefix("3.3.1 is too old to download for this Mac."), words(.tooOld).text)
+        XCTAssertTrue(words(.limit).text.contains("by itself at \(clock)"), words(.limit).text)
+        for why in [UpdateHold.notOut, .tooOld, .limit, .plays] {
             XCTAssertFalse(words(why).warning, "a wait: \(why)")
         }
-        for why in [UpdateHold.notOut, .notKept, .tooOften, .download, .untrusted, .plays, .system, .failed] {
+        for why in [UpdateHold.notOut, .tooOld, .limit, .download, .untrusted, .plays, .system, .failed] {
             XCTAssertEqual(words(why).title, "Robin's server is on 3.3.1")
             XCTAssertEqual(words(why).fixes, [], "it tries again by itself: \(why)")
         }
@@ -615,13 +623,13 @@ final class VersionTests: XCTestCase {
 /// What the menu says in each state.
 final class WorkerSummaryTests: XCTestCase {
     private func summary(_ state: WorkerStatus.State, plays: Int = 0, update: String? = nil, step: WorkerStatus.Update.Step? = nil,
-                         failure: WorkerStatus.Update.Failure? = nil, autoUpdate: Bool? = nil,
+                         failure: WorkerStatus.Update.Failure? = nil, detail: WorkerStatus.Update.Detail? = nil, autoUpdate: Bool? = nil,
                          error: WorkerStatus.Fault? = nil, inSettings: Bool = false) -> WorkerSummary {
         let status = WorkerStatus(rev: 1, state: state,
             server: WorkerStatus.Server(id: "srv", name: "Robin's server", address: "http://192.0.2.10:27587", version: update ?? "3.3.0"),
             code: "4F7K", expiresAt: nil, plays: plays, maxPlays: 0, measuredPlays: 7, paused: state == .paused,
             name: "Robin's Mac mini", encoder: "h264_videotoolbox", gpu: nil, error: error,
-            update: update.map { WorkerStatus.Update(version: $0, state: step, error: failure) }, autoUpdate: autoUpdate)
+            update: update.map { WorkerStatus.Update(version: $0, state: step, error: failure, detail: detail) }, autoUpdate: autoUpdate)
         return inSettings
             ? WorkerSummary.inSettings(status, server: "Robin's server", running: true, lastReached: nil, setUp: true, app: "3.3.0")
             : WorkerSummary.of(status, server: "Robin's server", running: true, lastReached: nil, setUp: true, app: "3.3.0")
@@ -661,8 +669,7 @@ final class WorkerSummaryTests: XCTestCase {
         XCTAssertEqual(summary(.needsUpdate, update: "3.3.0"), summary(.needsUpdate, update: "3.3.0", step: .downloading))
         let held: [(WorkerStatus.Update.Failure?, Bool?, String)] = [
             (.notOut, nil, "3.3.1 isn't out for Mac yet · looking again"),
-            (.notKept, nil, "3.3.1 is no longer kept for Mac"),
-            (.tooOften, nil, "Installed several versions lately · waiting"),
+            (.limit, nil, "Installed several versions lately · waiting"),
             (.download, nil, "Couldn't download 3.3.1 · trying again"),
             (.signature, nil, "The download didn't check out · trying again"),
             (.notSigned, nil, "The download didn't check out · trying again"),
@@ -678,9 +685,12 @@ final class WorkerSummaryTests: XCTestCase {
             XCTAssertEqual(line.title, "Robin's server is on 3.3.1")
             XCTAssertEqual(line.detail, detail, "\(String(describing: failure)) \(String(describing: auto))")
         }
-        for wait in [WorkerStatus.Update.Failure.notOut, .notKept, .tooOften, .plays] {
+        for wait in [WorkerStatus.Update.Failure.notOut, .limit, .plays] {
             XCTAssertEqual(summary(.needsUpdate, update: "3.3.1", step: .failed, failure: wait).mark, .busy, wait.rawValue)
         }
+        // Too old for the feed: a wait as well, said as such.
+        XCTAssertEqual(summary(.needsUpdate, update: "3.3.1", step: .failed, failure: .notOut, detail: .tooOld),
+            WorkerSummary(mark: .busy, title: "Robin's server is on 3.3.1", detail: "3.3.1 is too old to download for Mac", action: nil))
         XCTAssertEqual(summary(.needsUpdate, update: "3.3.1", step: .failed, failure: .download).mark, .problem)
     }
 

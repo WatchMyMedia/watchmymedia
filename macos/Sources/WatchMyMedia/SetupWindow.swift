@@ -614,11 +614,11 @@ struct FaultCard: View {
                     text: "\(version) isn't out for Mac yet. This Mac looks for it again by itself\(when), installs it, and joins.",
                     warning: false, fixes: [])
             // Provisional sentences, until the updating boards' are approved.
-            case .notKept:
+            case .tooOld:
                 return Words(title: title,
-                    text: "\(version) is older than the Mac releases kept for download, so this Mac can't get it. It joins once \(server) is on a newer release, or install \(version) on this Mac yourself.",
+                    text: "\(version) is too old to download for this Mac. It joins once \(server) is on a newer release, or install \(version) on this Mac yourself.",
                     warning: false, fixes: [])
-            case .tooOften:
+            case .limit:
                 return Words(title: title,
                     text: "This Mac has installed several versions in a short time, so it waits before the next. It installs \(version) by itself\(when), and joins.",
                     warning: false, fixes: [])

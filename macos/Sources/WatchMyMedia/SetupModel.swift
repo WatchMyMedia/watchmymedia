@@ -97,10 +97,10 @@ enum UpdateHold: Equatable {
     case turnedOff
     /// The update feed doesn't list it for Mac yet.
     case notOut
-    /// Older than the releases the update feed keeps for Mac.
-    case notKept
+    /// Older than every release the update feed keeps for Mac.
+    case tooOld
     /// Installed too often lately: it waits a while before the next.
-    case tooOften
+    case limit
     case download
     /// The download wasn't the signed release.
     case untrusted
@@ -113,11 +113,10 @@ enum UpdateHold: Equatable {
     case noInstaller
     case failed
 
-    init(_ failure: WorkerStatus.Update.Failure?) {
+    init(_ failure: WorkerStatus.Update.Failure?, detail: WorkerStatus.Update.Detail? = nil) {
         switch failure {
-        case .notOut: self = .notOut
-        case .notKept: self = .notKept
-        case .tooOften: self = .tooOften
+        case .notOut: self = detail == .tooOld ? .tooOld : .notOut
+        case .limit: self = .limit
         case .download: self = .download
         case .signature, .notSigned: self = .untrusted
         case .notWritable: self = .notWritable
@@ -167,8 +166,8 @@ extension SetupFault {
             case .turnedOff: return (.problem, "Update automatically is off")
             case .notOut: return (.busy, "\(version) isn't out for Mac yet · looking again")
             // Waits too, as notOut: nothing here went wrong.
-            case .notKept: return (.busy, "\(version) is no longer kept for Mac")
-            case .tooOften: return (.busy, "Installed several versions lately · waiting")
+            case .tooOld: return (.busy, "\(version) is too old to download for Mac")
+            case .limit: return (.busy, "Installed several versions lately · waiting")
             case .download: return (.problem, "Couldn't download \(version) · trying again")
             case .untrusted: return (.problem, "The download didn't check out · trying again")
             case .notWritable: return (.problem, "Install \(version) by hand")
@@ -315,7 +314,7 @@ struct SetupContext: Equatable {
             return .fault(.cantUpdate(version: update.version, why: .turnedOff, retry: nil))
         }
         switch update.state {
-        case .failed: return .fault(.cantUpdate(version: update.version, why: UpdateHold(update.error), retry: update.retryAt))
+        case .failed: return .fault(.cantUpdate(version: update.version, why: UpdateHold(update.error, detail: update.detail), retry: update.retryAt))
         case .waitingForPlays: return .updating(version: update.version, step: .waitingForPlays)
         case .installing: return .updating(version: update.version, step: .installing)
         case .downloading, .unknown, nil: return .updating(version: update.version, step: .getting)
