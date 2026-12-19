@@ -4,9 +4,14 @@ package macupdate
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -37,6 +42,11 @@ func TestRootTriesAgainOnlyWhenTheRecordLets(t *testing.T) {
 			mu.Unlock()
 			return nil
 		}
+		count := func() int {
+			mu.Lock()
+			defer mu.Unlock()
+			return len(told)
+		}
 		last := func() string {
 			mu.Lock()
 			defer mu.Unlock()
@@ -65,13 +75,19 @@ func TestRootTriesAgainOnlyWhenTheRecordLets(t *testing.T) {
 		if n := feeds(); n != 1 || !strings.HasPrefix(last(), "3.3.1 failed signature 2000-01-01T01:00:00Z") {
 			t.Fatalf("first try: %d reads, told %s", n, last())
 		}
-		// Asked again, in the other form, it tries no sooner.
+		// Asked again, in the other form, it tries no sooner; and it
+		// doesn't try while the clock says it isn't time, though it wakes
+		// every ten minutes to read it.
+		heard := count()
 		r.Want("3.3.1")
 		synctest.Wait()
 		time.Sleep(59 * time.Minute)
 		synctest.Wait()
 		if n := feeds(); n != 1 {
 			t.Fatalf("read the feed %d times within the hour", n)
+		}
+		if n := count() - heard; n != 0 {
+			t.Fatalf("tried %d times within the hour", n)
 		}
 		time.Sleep(2 * time.Minute)
 		synctest.Wait()
@@ -112,3 +128,151 @@ func TestRootTriesAgainOnlyWhenTheRecordLets(t *testing.T) {
 		}
 	})
 }
+
+// tells records what the daemon tells its worker.
+type tells struct {
+	mu   sync.Mutex
+	told []string
+}
+
+func (tl *tells) tell(version, state, code string, _ time.Time) error {
+	tl.mu.Lock()
+	defer tl.mu.Unlock()
+	tl.told = append(tl.told, strings.TrimSpace(version+" "+state+" "+code))
+	return nil
+}
+
+func (tl *tells) list() []string {
+	tl.mu.Lock()
+	defer tl.mu.Unlock()
+	return append([]string(nil), tl.told...)
+}
+
+// A version the worker stops asking for while its plays are waited for
+// isn't swapped in, and isn't recorded: the daemon goes on with what it
+// asks for now.
+func TestRootDropsAVersionNoLongerWanted(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.in.Now = nil
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	ti.fs.add(release{version: "3.3.2", body: image("3.3.2")})
+	ti.in.Fetch.Client.Transport.(*http.Transport).DisableKeepAlives = true
+	synctest.Test(t, func(t *testing.T) {
+		var tl tells
+		gate := make(chan struct{})
+		waits := 0
+		quiesce := func(ctx context.Context) (func(), error) {
+			waits++
+			if waits == 1 {
+				select {
+				case <-gate:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			}
+			return func() {}, nil
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		r := NewRoot(ti.in, ti.in.Log, tl.tell, quiesce)
+		done := make(chan error, 1)
+		go func() { done <- r.Run(ctx) }()
+		r.Want("3.3.1")
+		synctest.Wait()
+		if got := tl.list(); got[len(got)-1] != "3.3.1 waiting_for_plays" {
+			t.Fatalf("told %v", got)
+		}
+		r.Want("") // the server went back to this Mac's version
+		close(gate)
+		synctest.Wait()
+		select {
+		case err := <-done:
+			t.Fatalf("stopped (%v), with %s installed", err, ti.installed())
+		default:
+		}
+		if ti.installed() != "3.3.0" || slices.Contains(ti.mac.did(), "swap") {
+			t.Fatalf("installed %s: %v", ti.installed(), ti.mac.did())
+		}
+		dir, _ := filepath.EvalSymlinks(ti.in.Dir)
+		if r := loadRecord(dir); len(r.Tries) != 0 {
+			t.Errorf("recorded %+v", r.Tries)
+		}
+		// Then another version: installed at once, nothing held against it.
+		r.Want("3.3.2")
+		synctest.Wait()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+		default:
+			t.Fatalf("3.3.2 not installed: told %v", tl.list())
+		}
+		if ti.installed() != "3.3.2" {
+			t.Errorf("installed %s", ti.installed())
+		}
+	})
+}
+
+// A failure that couldn't be recorded (the folder can't be made) is tried
+// again an hour on, not at once; and a version it will never install is
+// dropped, not tried again.
+func TestRootNeverTriesInATightLoop(t *testing.T) {
+	// Made outside the bubbles: their feed servers wait on the network.
+	ti, ti2 := newTestInstall(t), newTestInstall(t)
+	synctest.Test(t, func(t *testing.T) {
+		ti.in.Now = nil
+		// The private folder's parent is a file: nothing is recorded.
+		file := filepath.Join(t.TempDir(), "file")
+		if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		ti.in.Dir = filepath.Join(file, "update")
+		var logged atomic.Int32
+		ti.in.Log = slog.New(countHandler{&logged})
+		var tl tells
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		r := NewRoot(ti.in, ti.in.Log, tl.tell, ti.quiesce)
+		go func() { _ = r.Run(ctx) }()
+		r.Want("3.3.1")
+		synctest.Wait()
+		time.Sleep(59 * time.Minute)
+		synctest.Wait()
+		if n := logged.Load(); n != 1 {
+			t.Errorf("tried %d times within the hour", n)
+		}
+		time.Sleep(2 * time.Minute)
+		synctest.Wait()
+		if n := logged.Load(); n != 2 {
+			t.Errorf("an hour on, tried %d times", n)
+		}
+		cancel()
+	})
+	synctest.Test(t, func(t *testing.T) {
+		ti := ti2
+		ti.in.Now = nil
+		ti.in.Trust = Trust{} // a build without the installer
+		var tl tells
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		r := NewRoot(ti.in, ti.in.Log, tl.tell, ti.quiesce)
+		go func() { _ = r.Run(ctx) }()
+		r.Want("3.3.1")
+		synctest.Wait()
+		time.Sleep(3 * 24 * time.Hour)
+		synctest.Wait()
+		if got := tl.list(); !slices.Equal(got, []string{"3.3.1 failed no_installer"}) {
+			t.Errorf("told %v", got)
+		}
+		cancel()
+	})
+}
+
+// countHandler counts the warnings logged.
+type countHandler struct{ n *atomic.Int32 }
+
+func (h countHandler) Enabled(_ context.Context, l slog.Level) bool { return l >= slog.LevelWarn }
+func (h countHandler) Handle(context.Context, slog.Record) error    { h.n.Add(1); return nil }
+func (h countHandler) WithAttrs([]slog.Attr) slog.Handler           { return h }
+func (h countHandler) WithGroup(string) slog.Handler                { return h }

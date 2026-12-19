@@ -1,15 +1,18 @@
 package macupdate
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"watchmymedia/server/internal/workers"
 )
@@ -59,47 +62,140 @@ func TestCheckRefusesWhatIsNoRelease(t *testing.T) {
 func TestFailureBacksOffAnHourDoublingToADay(t *testing.T) {
 	var r Record
 	now := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
-	if !r.Due(now) {
+	if !r.NextTry("3.3.1", now).IsZero() {
 		t.Fatal("a new record isn't due")
 	}
 	want := []time.Duration{time.Hour, 2 * time.Hour, 4 * time.Hour, 8 * time.Hour, 16 * time.Hour, 24 * time.Hour, 24 * time.Hour}
 	for i, wait := range want {
-		r.Failed("3.3.1", CodeDownload, "x", now)
-		if got := r.NextTry.Sub(now); got != wait {
+		r.Failed("3.3.1", CodeDownload, "", "x", now)
+		if got := r.NextTry("3.3.1", now).Sub(now); got != wait {
 			t.Errorf("after %d failures the next try is in %s, want %s", i+1, got, wait)
-		}
-		if r.Due(now.Add(wait - time.Second)) {
-			t.Errorf("after %d failures it may try again before %s", i+1, wait)
-		}
-		if !r.Due(now.Add(wait)) {
-			t.Errorf("after %d failures it may not try again at %s", i+1, wait)
 		}
 		now = now.Add(wait)
 	}
-	p := r.Progress("3.3.1")
-	if p.State != StateFailed || p.Error != CodeDownload || p.RetryAt == nil || !p.RetryAt.Equal(r.NextTry) {
+	p := r.Progress("3.3.1", now)
+	if p.State != StateFailed || p.Error != CodeDownload || p.RetryAt == nil || !p.RetryAt.Equal(r.NextTry("3.3.1", now)) {
 		t.Errorf("progress after failures: %+v", p)
 	}
+	if p := r.Progress("3.3.2", now); p.State != "" || p.Error != "" || p.RetryAt != nil {
+		t.Errorf("another version is told 3.3.1's failure: %+v", p)
+	}
 	r.Succeeded("3.3.1", now)
-	if r.Tries != 0 || !r.Due(now) || r.LastError != "" {
+	if len(r.Tries) != 0 || !r.NextTry("3.3.1", now.Add(time.Hour)).IsZero() {
 		t.Errorf("a success keeps the failures: %+v", r)
+	}
+}
+
+// Each version backs off on its own, and only the newest few are kept.
+func TestEachVersionBacksOffOnItsOwn(t *testing.T) {
+	var r Record
+	now := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	r.Failed("3.3.1", CodeDownload, "", "x", now)
+	r.Failed("3.3.1", CodeDownload, "", "x", now.Add(time.Hour))
+	r.Failed("3.3.2", CodeNotOut, DetailTooOld, "y", now.Add(time.Hour))
+	if got := r.NextTry("3.3.1", now); !got.Equal(now.Add(3 * time.Hour)) {
+		t.Errorf("3.3.1 at %s", got)
+	}
+	if got := r.NextTry("3.3.2", now); !got.Equal(now.Add(2 * time.Hour)) {
+		t.Errorf("3.3.2 at %s", got)
+	}
+	if p := r.Progress("3.3.2", now); p.Error != CodeNotOut || p.Detail != DetailTooOld {
+		t.Errorf("3.3.2 told %+v", p)
+	}
+	for i := range 6 {
+		r.Failed(fmt.Sprintf("3.4.%d", i), CodeFailed, "", "z", now.Add(time.Duration(2+i)*time.Hour))
+	}
+	if len(r.Tries) != keepTries || r.try("3.4.5") == nil || r.try("3.3.1") != nil {
+		t.Errorf("kept %+v", r.Tries)
+	}
+}
+
+// A time to try again more than a day ahead, written while the clock was
+// wrong, holds nothing up.
+func TestAFarNextTryIsNoWait(t *testing.T) {
+	now := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	r := Record{Tries: []Try{{Version: "3.3.1", Tries: 1, Code: CodeDownload, NextTry: now.Add(mostWait + time.Second)}}}
+	if got := r.NextTry("3.3.1", now); !got.IsZero() {
+		t.Errorf("a day and a second ahead waits until %s", got)
+	}
+	r.Tries[0].NextTry = now.Add(mostWait)
+	if got := r.NextTry("3.3.1", now); !got.Equal(now.Add(mostWait)) {
+		t.Errorf("a day ahead waits until %s", got)
+	}
+	if p := (&Record{Tries: []Try{{Version: "3.3.1", Code: CodeDownload, NextTry: now.Add(10 * 365 * mostWait)}}}).Progress("3.3.1", now); p.RetryAt == nil || !p.RetryAt.Equal(now) {
+		t.Errorf("told %+v", p)
+	}
+}
+
+// Installs that succeed: three in an hour, six in a day.
+func TestInstallsAreLimited(t *testing.T) {
+	at := func(h, m int) time.Time { return time.Date(2026, 12, 19, h, m, 0, 0, time.UTC) }
+	var r Record
+	for _, m := range []int{0, 10, 20} {
+		if got := r.NextTry("3.3.1", at(10, m)); !got.IsZero() {
+			t.Fatalf("an install at 10:%02d waits until %s", m, got)
+		}
+		r.Succeeded("3.3.1", at(10, m))
+	}
+	if got := r.NextTry("3.3.2", at(10, 20)); !got.Equal(at(11, 0)) {
+		t.Errorf("a fourth within the hour waits until %s", got)
+	}
+	if p := r.Progress("3.3.2", at(10, 20)); p.State != StateFailed || p.Error != CodeLimit || p.RetryAt == nil || !p.RetryAt.Equal(at(11, 0)) {
+		t.Errorf("told %+v", p)
+	}
+	for _, m := range []int{0, 10, 20} {
+		if got := r.NextTry("3.3.2", at(11, m)); !got.IsZero() {
+			t.Fatalf("an install at 11:%02d waits until %s", m, got)
+		}
+		r.Succeeded("3.3.2", at(11, m))
+	}
+	// Six since 10:00: the seventh waits a day from the first.
+	if got := r.NextTry("3.3.3", at(13, 0)); !got.Equal(at(10, 0).Add(mostWait)) {
+		t.Errorf("a seventh within the day waits until %s", got)
+	}
+	// An install dated more than a day ahead counts for nothing.
+	ahead := at(10, 0).Add(48 * time.Hour)
+	far := Record{Installed: []Install{{Version: "3.3.1", At: ahead}, {Version: "3.3.1", At: ahead}, {Version: "3.3.1", At: ahead}}}
+	if got := far.NextTry("3.3.1", at(10, 0)); !got.IsZero() {
+		t.Errorf("installs dated ahead wait until %s", got)
 	}
 }
 
 func TestRecordIsKept(t *testing.T) {
 	dir := t.TempDir()
-	if r := loadRecord(dir); r.Tries != 0 || r.Verified != nil {
+	if r := loadRecord(dir); len(r.Tries) != 0 || r.Verified != nil {
 		t.Fatalf("no record: %+v", r)
 	}
 	now := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
 	r := Record{Verified: &Verified{Version: "3.3.1", File: "WatchMyMedia-3.3.1.dmg", Length: 12, Signature: []byte{1, 2}}}
-	r.Failed("3.3.1", CodePlays, "plays", now)
+	r.Failed("3.3.1", CodePlays, "", "plays", now)
 	if err := r.save(dir); err != nil {
 		t.Fatal(err)
 	}
 	got := loadRecord(dir)
-	if got.Tries != 1 || got.LastError != CodePlays || !got.NextTry.Equal(now.Add(time.Hour)) || got.Verified == nil || got.Verified.Length != 12 {
+	if len(got.Tries) != 1 || got.Tries[0].Code != CodePlays || !got.NextTry("3.3.1", now).Equal(now.Add(time.Hour)) || got.Verified == nil || got.Verified.Length != 12 {
 		t.Errorf("kept %+v", got)
+	}
+}
+
+// A failure's words are kept short: the record is read to 64 KiB.
+func TestAFailuresWordsAreKeptShort(t *testing.T) {
+	var r Record
+	now := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	long := "the feed: https://downloads.watchmy.media/" + strings.Repeat("é", 70000)
+	for i := range keepTries {
+		r.Failed(fmt.Sprintf("3.3.%d", i+1), CodeDownload, "", long, now)
+	}
+	dir := t.TempDir()
+	if err := r.save(dir); err != nil {
+		t.Fatal(err)
+	}
+	got := loadRecord(dir)
+	if len(got.Tries) != keepTries {
+		t.Fatalf("the record wasn't read back: %+v", got.Tries)
+	}
+	if m := got.Tries[0].Message; len(m) > maxMessage+len("…") || !utf8.ValidString(m) {
+		t.Errorf("kept %d bytes", len(m))
 	}
 }
 
@@ -168,5 +264,25 @@ func TestBundleOf(t *testing.T) {
 		if got := BundleOf(exe); got != want {
 			t.Errorf("BundleOf(%q) = %q, want %q", exe, got, want)
 		}
+	}
+}
+
+// The requirements are the team's Developer ID, for the app with its
+// identifier, and for the helper the launch daemon runs as root too.
+func TestTheRequirementsNameTheTeam(t *testing.T) {
+	pub, _, _ := ed25519.GenerateKey(rand.Reader)
+	trust, err := trustFor(base64.StdEncoding.EncodeToString(pub), "6R8GZD78G3", "media.watchmy.WatchMyMedia")
+	if err != nil {
+		t.Fatal(err)
+	}
+	developerID := `anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = "6R8GZD78G3"`
+	if trust.Helper != developerID {
+		t.Errorf("the helper's requirement is %q", trust.Helper)
+	}
+	if trust.App != `identifier "media.watchmy.WatchMyMedia" and `+developerID {
+		t.Errorf("the app's requirement is %q", trust.App)
+	}
+	if !trust.Assess || trust.Identifier != "media.watchmy.WatchMyMedia" || !bytes.Equal(trust.Key, pub) {
+		t.Errorf("%+v", trust)
 	}
 }

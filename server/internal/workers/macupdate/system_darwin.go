@@ -24,6 +24,7 @@ import (
 // may take.
 const (
 	hdiutil  = "/usr/bin/hdiutil"
+	diskutil = "/usr/sbin/diskutil"
 	ditto    = "/usr/bin/ditto"
 	codesign = "/usr/bin/codesign"
 	spctl    = "/usr/sbin/spctl"
@@ -39,6 +40,10 @@ const (
 // Mac is the System of this Mac.
 type Mac struct{}
 
+// toolEnv is the whole of the tools' environment: nothing of the
+// installer's, which a launch daemon's plist or the person's shell set.
+var toolEnv = []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin", "LANG=C", "LC_ALL=C"}
+
 // run runs tool with args in a clean environment, from /, with nothing on
 // its input, and fails with what it said when it fails or takes longer
 // than limit.
@@ -46,10 +51,13 @@ func run(ctx context.Context, limit time.Duration, tool string, args ...string) 
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, tool, args...) //nolint:gosec // G204: the system's own tools, by absolute path
-	cmd.Env = []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin", "LANG=C", "LC_ALL=C"}
+	cmd.Env = toolEnv
 	cmd.Dir = "/"
 	var out, errs bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errs
+	// What it starts goes with it: hdiutil's helpers outlive hdiutil.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 10 * time.Second
 	if err := cmd.Run(); err != nil {
 		said := strings.TrimSpace(errs.String())
@@ -104,15 +112,22 @@ func (Mac) Stage(ctx context.Context, dmg, mnt, dest string) (err error) {
 	if err := os.Mkdir(mnt, 0o700); err != nil {
 		return fail(CodeFailed, "the mount point: %w", err)
 	}
-	if _, err := run(ctx, attachTime, hdiutil, "attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", mnt, dmg); err != nil {
-		_ = os.Remove(mnt)
-		return fail(CodeFailed, "mounting %s: %w", filepath.Base(dmg), err)
-	}
+	tool, args := attachCommand(Mac{}.OS(), mnt, dmg)
+	_, err = run(ctx, attachTime, tool, args...)
+	// Detached on every way out: an attach stopped part way (its time ran
+	// out, or the install was stopped) may have mounted the image all the
+	// same. One mounted after this is freed by the next run.
 	defer func() {
 		if derr := detach(mnt); derr != nil {
 			err = errors.Join(err, fail(CodeFailed, "detaching %s: %w", filepath.Base(dmg), derr))
 		}
 	}()
+	if err != nil {
+		return fail(CodeFailed, "mounting %s: %w", filepath.Base(dmg), err)
+	}
+	if afterAttach != nil {
+		afterAttach(mnt)
+	}
 	if !mounted(mnt) {
 		return fail(CodeFailed, "%s didn't mount at %s", filepath.Base(dmg), mnt)
 	}
@@ -126,7 +141,63 @@ func (Mac) Stage(ctx context.Context, dmg, mnt, dest string) (err error) {
 	if _, err := run(ctx, copyTime, ditto, "--noacl", "--noqtn", src, dest); err != nil {
 		return fail(CodeFailed, "copying the app out: %w", err)
 	}
+	// On macOS 27.3 ditto keeps a quarantined file's quarantine whatever it
+	// is told (--noqtn, --noextattr): it is taken off here.
+	if err := unquarantine(dest); err != nil {
+		return fail(CodeFailed, "the copy's quarantine: %w", err)
+	}
 	return nil
+}
+
+// unquarantine takes the quarantine off everything at path, links
+// themselves included.
+func unquarantine(path string) error {
+	return filepath.WalkDir(path, func(p string, _ fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if err := unix.Lremovexattr(p, "com.apple.quarantine"); err != nil && !errors.Is(err, unix.ENOATTR) {
+			return err
+		}
+		return nil
+	})
+}
+
+// afterAttach, when tests set it, is called with the mount point once an
+// image is attached, to look at it.
+var afterAttach func(mnt string)
+
+// diskutilImages reports whether a Mac of macOS osVersion attaches images
+// with diskutil image: macOS 26 and later, where hdiutil's attach and
+// detach are deprecated in its favour. Before, diskutil has no image verb.
+func diskutilImages(osVersion string) bool {
+	return osVersion != "" && !olderSystem(osVersion, "26")
+}
+
+// attachCommand attaches dmg read-only at mnt, where the Finder doesn't
+// show it and nothing opens it. hdiutil says so with -readonly, -nobrowse
+// and -noautoopen. diskutil image attach has --readOnly and --nobrowse but
+// no option of its own for opening: a disk image's volume is opened by the
+// Finder, which doesn't see a volume attached with --nobrowse.
+func attachCommand(osVersion, mnt, dmg string) (string, []string) {
+	if diskutilImages(osVersion) {
+		return diskutil, []string{"image", "attach", "--readOnly", "--nobrowse", "--mountPoint", mnt, dmg}
+	}
+	return hdiutil, []string{"attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", mnt, dmg}
+}
+
+// detachCommand detaches the image mounted at mnt, forcing it when force.
+func detachCommand(osVersion, mnt string, force bool) (string, []string) {
+	if diskutilImages(osVersion) {
+		if force {
+			return diskutil, []string{"eject", "force", mnt}
+		}
+		return diskutil, []string{"eject", mnt}
+	}
+	if force {
+		return hdiutil, []string{"detach", "-force", mnt}
+	}
+	return hdiutil, []string{"detach", mnt}
 }
 
 // mounted reports whether a volume is mounted at mnt: it is on another disk
@@ -141,8 +212,11 @@ func mounted(mnt string) bool {
 func detach(mnt string) error {
 	ctx := context.Background()
 	if mounted(mnt) {
-		if _, err := run(ctx, detachTime, hdiutil, "detach", mnt); err != nil {
-			if _, ferr := run(ctx, detachTime, hdiutil, "detach", "-force", mnt); ferr != nil {
+		osVersion := Mac{}.OS()
+		tool, args := detachCommand(osVersion, mnt, false)
+		if _, err := run(ctx, detachTime, tool, args...); err != nil {
+			tool, args = detachCommand(osVersion, mnt, true)
+			if _, ferr := run(ctx, detachTime, tool, args...); ferr != nil {
 				return errors.Join(err, ferr)
 			}
 		}
@@ -171,23 +245,84 @@ func freeMountPoint(_ context.Context, mnt string) error {
 
 // Own gives everything at path, which the installer just made from a
 // checked image, the owner and group of the installed app, following no
-// link: a link is given the owner itself.
+// link (a link is given them itself), and takes write away from its group
+// and others: no account but the owner can change the helper the launch
+// daemon runs as root. What has them already is left as it is. As the
+// person logged in, a group they aren't in can't be given, as for an app
+// in /Users/Shared: the copy keeps theirs, its owner being what Writable
+// checked.
 func (Mac) Own(path, app string) error {
 	var st unix.Stat_t
 	if err := unix.Lstat(app, &st); err != nil {
 		return fail(CodeNotWritable, "the installed app: %w", err)
 	}
-	uid, gid := int(st.Uid), int(st.Gid)
+	uid, gid := st.Uid, st.Gid
+	root := os.Geteuid() == 0
 	err := filepath.WalkDir(path, func(p string, _ fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		return unix.Lchown(p, uid, gid)
+		var cur unix.Stat_t
+		if err := unix.Lstat(p, &cur); err != nil {
+			return err
+		}
+		if cur.Uid != uid || cur.Gid != gid {
+			if err := unix.Lchown(p, int(uid), int(gid)); err != nil {
+				if root || !errors.Is(err, unix.EPERM) || cur.Uid != uid {
+					return err
+				}
+			}
+		}
+		if cur.Mode&syscall.S_IFMT != syscall.S_IFLNK && cur.Mode&0o022 != 0 {
+			return unix.Fchmodat(unix.AT_FDCWD, p, uint32(cur.Mode&0o7777&^0o022), unix.AT_SYMLINK_NOFOLLOW)
+		}
+		return nil
 	})
 	if err != nil {
 		return fail(CodeNotWritable, "giving the new app the installed one's owner (%d:%d): %w", uid, gid, err)
 	}
 	return nil
+}
+
+// Sync writes every file and folder at path to the disk, without following
+// a link, and then has the disk write out what it holds in its cache: power
+// lost after the swap can't leave the new app's files short.
+func (Mac) Sync(path string) error {
+	err := filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			return nil
+		}
+		return syncFile(p)
+	})
+	if err != nil {
+		return err
+	}
+	return fullSync(path)
+}
+
+// syncFile writes the file or folder at p, not a link, to the disk.
+func syncFile(p string) error {
+	fd, err := unix.Open(p, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = unix.Close(fd) }()
+	return unix.Fsync(fd)
+}
+
+// fullSync has the disk p is on write out its cache: fsync on macOS leaves
+// what it wrote in the drive's (F_FULLFSYNC).
+func fullSync(p string) error {
+	fd, err := unix.Open(p, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = unix.Close(fd) }()
+	_, err = unix.FcntlInt(uintptr(fd), unix.F_FULLFSYNC, 0)
+	return err
 }
 
 // Check refuses the staged app unless it is the release asked for, signed
@@ -228,14 +363,11 @@ func (Mac) Check(ctx context.Context, path string, trust Trust, version string) 
 	return nil
 }
 
-// Swap exchanges staged and app in one step, through the folders they are
-// in, opened once: neither name is followed if it is a link.
-func (Mac) Swap(staged, app string) error {
-	from, err := unix.Open(filepath.Dir(staged), unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-	if err != nil {
-		return fail(CodeFailed, "the staging folder: %w", err)
-	}
-	defer func() { _ = unix.Close(from) }()
+// Swap exchanges the entry name of the held folder dir with app in one
+// step, through dir and the folder app is in, opened once: neither name is
+// followed if it is a link. Both folders are then written to the disk.
+func (Mac) Swap(dir *os.File, name, app string) error {
+	from := int(dir.Fd())
 	to, err := unix.Open(filepath.Dir(app), unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return fail(CodeNotWritable, "the installed app's folder: %w", err)
@@ -245,11 +377,17 @@ func (Mac) Swap(staged, app string) error {
 	if err := unix.Fstatat(to, filepath.Base(app), &st, unix.AT_SYMLINK_NOFOLLOW); err != nil || st.Mode&syscall.S_IFMT != syscall.S_IFDIR {
 		return fail(CodeFailed, "%s isn't the installed app's folder", app)
 	}
-	if err := unix.RenameatxNp(from, filepath.Base(staged), to, filepath.Base(app), unix.RENAME_SWAP); err != nil {
+	if err := unix.RenameatxNp(from, name, to, filepath.Base(app), unix.RENAME_SWAP); err != nil {
 		if errors.Is(err, unix.EACCES) || errors.Is(err, unix.EPERM) || errors.Is(err, unix.EXDEV) {
 			return fail(CodeNotWritable, "swapping in the new app: %w", err)
 		}
 		return fail(CodeFailed, "swapping in the new app: %w", err)
+	}
+	if err := errors.Join(unix.Fsync(from), unix.Fsync(to)); err != nil {
+		return fail(CodeFailed, "writing the swap to the disk: %w", err)
+	}
+	if _, err := unix.FcntlInt(uintptr(to), unix.F_FULLFSYNC, 0); err != nil {
+		return fail(CodeFailed, "writing the swap to the disk: %w", err)
 	}
 	return nil
 }

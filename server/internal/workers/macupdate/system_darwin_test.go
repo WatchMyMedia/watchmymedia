@@ -317,7 +317,12 @@ func TestTheInstalledAppMustBeAFolderItCanWrite(t *testing.T) {
 	if err := os.MkdirAll(staged, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := (Mac{}).Swap(staged, link); err == nil {
+	held, err := holdDir(filepath.Dir(staged))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = held.Close() }()
+	if err := (Mac{}).Swap(held, AppName, link); err == nil {
 		t.Error("swapped with a link")
 	}
 	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
@@ -347,6 +352,20 @@ func TestPlistStrings(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(info) != 2 || info["A"] != "a" || info["C"] != "c" {
+		t.Errorf("%v", info)
+	}
+	// A nested dict naming the top's keys changes nothing, before or after
+	// them.
+	info, err = plistStrings([]byte(`<?xml version="1.0"?><plist version="1.0"><dict>
+<key>Early</key><dict><key>CFBundleShortVersionString</key><string>9.9.9</string><key>CFBundleIdentifier</key><string>evil</string></dict>
+<key>CFBundleShortVersionString</key><string>3.3.1</string>
+<key>Late</key><array><dict><key>CFBundleShortVersionString</key><string>9.9.8</string></dict><string>9.9.7</string></array>
+<key>Last</key><dict><key>CFBundleShortVersionString</key><string>9.9.6</string></dict>
+</dict></plist>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(info) != 1 || info["CFBundleShortVersionString"] != "3.3.1" {
 		t.Errorf("%v", info)
 	}
 }

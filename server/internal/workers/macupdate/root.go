@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync"
 	"time"
 
 	"watchmymedia/server/internal/workers/floor"
@@ -26,7 +27,9 @@ type Root struct {
 	Tell    func(version, state, code string, retryAt time.Time) error
 	Quiesce Quiesce
 
-	wants chan string
+	wants  chan string
+	mu     sync.Mutex
+	latest string
 }
 
 // NewRoot is the daemon's installer.
@@ -37,6 +40,9 @@ func NewRoot(in *Installer, log *slog.Logger, tell func(version, state, code str
 // Want hands on the version the worker needs, "" for none. It never waits:
 // a version Run hasn't taken yet is replaced by the next.
 func (r *Root) Want(version string) {
+	r.mu.Lock()
+	r.latest = version
+	r.mu.Unlock()
 	select {
 	case <-r.wants:
 	default:
@@ -44,12 +50,22 @@ func (r *Root) Want(version string) {
 	r.wants <- version
 }
 
+// wanted reports whether the worker's latest want is version: one it
+// stopped asking for while its plays were waited for isn't swapped in.
+func (r *Root) wanted(version string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.latest != "" && floor.Same(r.latest, version)
+}
+
 // Run installs each version wanted until ctx ends, and returns nil once one
 // is in place: the daemon then stops, for launchd to start the new
 // program. A failure is tried again only when the record lets it
 // (Record.NextTry), and a refusal that isn't recorded waits an hour, so
-// nothing is tried again in a tight loop.
+// nothing is tried again in a tight loop. A version the worker stops
+// asking for is never swapped in.
 func (r *Root) Run(ctx context.Context) error {
+	r.In.Wanted = r.wanted
 	r.In.Progress = func(p Progress) {
 		var at time.Time
 		if p.RetryAt != nil {
@@ -87,15 +103,17 @@ func (r *Root) Run(ctx context.Context) error {
 			return nil
 		case ctx.Err() != nil:
 			return ctx.Err()
+		case errors.Is(err, ErrNotWanted):
+			continue // the worker's newer want is waiting
 		case errors.Is(err, ErrSame), errors.Is(err, ErrNotRelease), errors.Is(err, ErrBelowFloor), errors.Is(err, ErrNoInstaller):
-			// Never this version, or never on this build.
+			// Never this version, or never on this build: with no wake set,
+			// nothing is tried until the worker asks again.
 			if !errors.Is(err, ErrSame) {
 				r.Log.Warn("the worker's update isn't installed", "version", want, "err", err)
 			}
-			want = ""
 			continue
 		}
-		next = r.In.NextTry()
+		next = r.In.NextTry(want)
 		if !next.After(time.Now()) {
 			// Not recorded (the folder or the lock): an hour, all the same.
 			r.Log.Warn("the worker's update can't start", "version", want, "err", err)
