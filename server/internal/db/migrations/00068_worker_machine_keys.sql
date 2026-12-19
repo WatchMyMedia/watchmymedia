@@ -41,7 +41,15 @@ ALTER TABLE workers ADD COLUMN install TEXT NOT NULL DEFAULT '';
 ALTER TABLE workers ADD COLUMN system TEXT NOT NULL DEFAULT '';
 ALTER TABLE workers ADD COLUMN machine_id TEXT NOT NULL DEFAULT '';
 
+-- Who approved a machine that asked to join, by the name the admin had
+-- then, and when, whether the admin typed its code or the machine finished
+-- the approval itself; '' for a worker that joined with a shared key.
+ALTER TABLE workers ADD COLUMN approved_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE workers ADD COLUMN approved_at TEXT NOT NULL DEFAULT '';
+
 -- +goose Down
+ALTER TABLE workers DROP COLUMN approved_at;
+ALTER TABLE workers DROP COLUMN approved_by;
 ALTER TABLE worker_keys DROP COLUMN bind_by;
 ALTER TABLE worker_keys DROP COLUMN shared_id;
 ALTER TABLE workers DROP COLUMN machine_id;

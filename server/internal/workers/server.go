@@ -156,6 +156,7 @@ func NewServer(ctx context.Context, o Options) (*Server, error) {
 	s.mux.HandleFunc("POST "+askPath, s.ask)
 	s.mux.HandleFunc("GET "+askPath+"/{id}", s.answer)
 	s.mux.HandleFunc("DELETE "+askPath+"/{id}", s.withdraw)
+	s.mux.HandleFunc("POST "+askPath+"/{id}/redeem", s.redeem)
 	s.mux.HandleFunc("POST "+helloPath, s.sayHello)
 	s.mux.HandleFunc("POST "+Prefix+"/settings", s.workerSettings)
 	s.mux.HandleFunc("POST "+Prefix+"/join", s.join)

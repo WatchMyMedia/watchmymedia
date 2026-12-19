@@ -6,13 +6,13 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math/big"
 	"net/http"
-	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -166,6 +166,8 @@ const (
 	refusedTurnedAway = "turned_away"
 	refusedInvalid    = "invalid"
 	refusedExpired    = "expired"
+	// refusedGrant is every refusal to redeem a grant, whatever was wrong.
+	refusedGrant = "grant_refused"
 )
 
 // askAnswer is the answer to a request: waiting, approved (with the name
@@ -209,6 +211,45 @@ type pending struct {
 	// seq orders requests as they came: two can come in one tick of the
 	// clock, as on Windows.
 	seq uint64
+	// grant is the approval an admin granted it to finish on the machine
+	// itself, nil for none (Grant).
+	grant *grant
+}
+
+// grant is an admin's approval of a request, given to the machine that
+// asks to finish: it approves the request once that machine signs it with
+// the request's own key (redeem). Only its SHA-256 is kept.
+type grant struct {
+	hash  [sha256.Size]byte
+	by    string
+	until time.Time
+	// tries is how many wrong tries it has had.
+	tries int
+}
+
+// Approving on the machine that asks: an app's page on it is given a grant
+// for its request, which the machine redeems with its request's key.
+const (
+	// grantFor is how long a grant lasts, at most: it ends with its
+	// request too.
+	grantFor = 2 * time.Minute
+	// grantTries is how many wrong tries end a grant.
+	grantTries = 5
+	// grantLabel begins what the machine signs to redeem a grant, with
+	// its request's ID and the grant on the lines after.
+	grantLabel = "watchmymedia worker grant v1\n"
+)
+
+// grantMessage is what the machine asking as request id signs to redeem
+// grant.
+func grantMessage(id, grant string) []byte { return []byte(grantLabel + id + "\n" + grant) }
+
+// redeemRequest is POST /api/worker/ask/{id}/redeem's body.
+type redeemRequest struct {
+	Grant string `json:"grant"`
+	// Signature is the request's own key's Ed25519 signature of
+	// grantMessage.
+	Signature string `json:"signature"`
 }
 
 // asks are the machines asking to join, and the addresses of those turned
@@ -576,44 +617,39 @@ func (s *Server) RequestByCode(code string) (RequestInfo, error) {
 	return *found, nil
 }
 
-// SameAddress reports whether caller, the address of a page asking for a
-// request by its code, is the one the request came from: the page then
-// runs on the machine that asks, and may fill the code in itself. Two
-// loopback addresses are one machine, the server's. IPv6 addresses are
-// compared whole, not by /64, which every machine on a home network
-// shares.
-func SameAddress(request, caller string) bool {
-	a, errA := netip.ParseAddr(request)
-	b, errB := netip.ParseAddr(caller)
-	if errA != nil || errB != nil {
-		return false
-	}
-	a, b = a.Unmap().WithZone(""), b.Unmap().WithZone("")
-	return a == b || (a.IsLoopback() && b.IsLoopback())
-}
-
 // waitingFor marks the request id as being answered, and returns it; nil
 // when it isn't waiting. code, unless "", is the code the admin typed,
 // which must be the request's.
 func (s *Server) waitingFor(id, code string) (*pending, error) {
 	s.asks.mu.Lock()
 	defer s.asks.mu.Unlock()
-	p := s.asks.byID[id]
+	p, err := s.asks.requestLocked(id, code)
+	if err != nil {
+		return nil, err
+	}
+	p.state = askApproving
+	return p, nil
+}
+
+// requestLocked is the request id while it waits for an answer, when code
+// (unless "") is the one it shows. Under a.mu.
+func (a *asks) requestLocked(id, code string) (*pending, error) {
+	p := a.byID[id]
 	if p == nil || p.state != askWaiting {
 		return nil, ErrNoSuchRequest
 	}
 	if code != "" && subtle.ConstantTimeCompare([]byte(strings.ToUpper(strings.TrimSpace(code))), []byte(p.Code)) != 1 {
 		return nil, ErrWrongCode
 	}
-	p.state = askApproving
 	return p, nil
 }
 
 // Approve approves the machine asking as request id, when code is the one
-// it shows: it is made a key of its own, listed as a worker, and given the
-// key when it next asks. It returns the name it joins as: the one it asked
-// for, unless a worker is listed under it already, when a number is added.
-func (s *Server) Approve(ctx context.Context, id, code string) (string, error) {
+// it shows, as the admin named by: its public key is kept as its own, it is
+// listed as a worker, and it is told when it next asks. It returns the name
+// it joins as: the one it asked for, unless a worker is listed under it
+// already, when a number is added.
+func (s *Server) Approve(ctx context.Context, id, code, by string) (string, error) {
 	if strings.TrimSpace(code) == "" {
 		return "", ErrWrongCode
 	}
@@ -621,7 +657,94 @@ func (s *Server) Approve(ctx context.Context, id, code string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	name, err := s.approve(ctx, p)
+	return s.approving(ctx, p, by, "worker approved")
+}
+
+// Grant gives the machine asking as request id an admin's approval to
+// finish itself, when code is the one it shows: a grant that approves the
+// request, as approved by by, once the machine signs it with the request's
+// own key (redeem), within grantFor and before the request ends. It
+// approves nothing until then, and a new one replaces the last. The grant
+// is in the reply alone: only its SHA-256 is kept.
+func (s *Server) Grant(id, code, by string) (string, time.Time, error) {
+	if strings.TrimSpace(code) == "" {
+		return "", time.Time{}, ErrWrongCode
+	}
+	s.asks.mu.Lock()
+	defer s.asks.mu.Unlock()
+	p, err := s.asks.requestLocked(id, code)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	raw := make([]byte, 32)
+	_, _ = rand.Read(raw)
+	text := encodeBytes(raw)
+	until := s.now().Add(grantFor)
+	if p.ExpiresAt.Before(until) {
+		until = p.ExpiresAt
+	}
+	p.grant = &grant{hash: sha256.Sum256([]byte(text)), by: by, until: until}
+	s.log.Info("worker request granted to finish on its machine", "worker", p.Name, "by", by, "from", p.Address)
+	return text, until, nil
+}
+
+// redeem approves a request with a grant an admin gave it (Grant), signed
+// with the request's own key, so only the machine that asked finishes an
+// approval made on a page. Every refusal is the same answer.
+func (s *Server) redeem(w http.ResponseWriter, r *http.Request) {
+	var req redeemRequest
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req)
+	p, by := (*pending)(nil), ""
+	if err == nil {
+		p, by = s.spend(r.PathValue("id"), req)
+	}
+	if p == nil {
+		refuseAsk(w, http.StatusForbidden, askRefusal{Error: refusedGrant, Message: "no grant to approve this request was redeemed"})
+		return
+	}
+	if _, err := s.approving(r.Context(), p, by, "worker approved on its own machine"); err != nil {
+		s.log.Error("workers: a machine's approval can't be kept", "err", err)
+		http.Error(w, "the server could not keep the approval", http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// spend takes the grant of request id when req redeems it: the grant
+// itself, unspent and in time, signed with the request's own key. It then
+// marks the request as being approved and returns it, with the admin who
+// granted it; nil when req doesn't redeem it. A wrong try counts against
+// the request's grant, and the grantTries-th ends it.
+func (s *Server) spend(id string, req redeemRequest) (*pending, string) {
+	s.asks.mu.Lock()
+	defer s.asks.mu.Unlock()
+	p := s.asks.byID[id]
+	if p == nil || p.state != askWaiting || p.grant == nil {
+		return nil, ""
+	}
+	g := p.grant
+	if !s.now().Before(g.until) {
+		p.grant = nil
+		return nil, ""
+	}
+	given := sha256.Sum256([]byte(req.Grant))
+	same := subtle.ConstantTimeCompare(given[:], g.hash[:]) == 1
+	sig, err := decodeBytes(req.Signature, ed25519.SignatureSize)
+	signed := err == nil && ed25519.Verify(p.public, grantMessage(p.ID, req.Grant), sig)
+	if !same || !signed {
+		if g.tries++; g.tries >= grantTries {
+			p.grant = nil
+		}
+		return nil, ""
+	}
+	p.grant, p.state = nil, askApproving
+	return p, g.by
+}
+
+// approving approves p, which waitingFor or spend marked as being
+// approved, as the admin named by, and logs what with its name.
+func (s *Server) approving(ctx context.Context, p *pending, by, what string) (string, error) {
+	name, err := s.approve(ctx, p, by)
 	s.asks.mu.Lock()
 	if err != nil {
 		if p.state == askApproving {
@@ -633,7 +756,7 @@ func (s *Server) Approve(ctx context.Context, id, code string) (string, error) {
 	p.state, p.name = askApproved, name
 	close(p.answered)
 	s.asks.mu.Unlock()
-	s.log.Info("worker approved", "worker", name, "code", p.Code, "from", p.Address)
+	s.log.Info(what, "worker", name, "by", by, "code", p.Code, "from", p.Address)
 	s.changed()
 	return name, nil
 }
@@ -641,7 +764,7 @@ func (s *Server) Approve(ctx context.Context, id, code string) (string, error) {
 // approve keeps the machine's public key and its record, under the name
 // it was given when it asked: still free, unless a worker with a shared
 // key joined under it since, when it takes the next free one.
-func (s *Server) approve(ctx context.Context, p *pending) (string, error) {
+func (s *Server) approve(ctx context.Context, p *pending, by string) (string, error) {
 	s.asks.names.Lock()
 	defer s.asks.names.Unlock()
 	taken, err := s.takenNames(ctx, p)
@@ -656,7 +779,7 @@ func (s *Server) approve(ctx context.Context, p *pending) (string, error) {
 	system, _ := json.Marshal(p.System)
 	now := s.now()
 	if _, err := s.q.RecordWorkerApproved(ctx, db.RecordWorkerApprovedParams{Name: name, KeyID: &info.ID, Now: db.FormatTime(now), Version: s.version,
-		Install: p.Install, System: string(system), MachineID: p.MachineID}); err != nil {
+		Install: p.Install, System: string(system), MachineID: p.MachineID, ApprovedBy: by}); err != nil {
 		if _, rerr := s.keys.RevokeMachine(context.WithoutCancel(ctx), name); rerr != nil {
 			s.log.Warn("worker's key not revoked", "worker", name, "err", rerr)
 		}

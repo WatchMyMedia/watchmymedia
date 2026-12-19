@@ -720,12 +720,21 @@ worker leave`, which tells the server with its token, or with a hello's
 proof when it has none, and prints `left` or `left_offline`. The machine
 ID is made only when the machine first asks, and outlasts leaving; a key
 the app hands over with no `server.json` is tried on the server the app
-names, and the machine asks only when that server doesn't know it. The
-by-code reply says `sameAddress` when the page asking is at the address
-the machine asked from (two loopback addresses are one machine), the only
-case its page fills in the code. The
-admin's routes are `getWorkerRequests`, `getWorkerRequestByCode`,
-`approveWorkerRequest` (password away from home) and
+names, and the machine asks only when that server doesn't know it. No
+address tells a page it runs on the machine that asks, so an approval
+made on the machine's own page finishes there: with the code, the page
+is given a grant (`grantWorkerRequest`, which approves nothing), hands it
+to the app (`watchmymedia-worker://approved?request=<id>&grant=<grant>`),
+and the app's `POST /api/control/redeem` signs it with the request's key
+and sends it to `POST /api/worker/ask/{id}/redeem`, which approves as a
+typed code does; a request that isn't the machine's own is `not_mine`,
+with nothing sent. A grant lasts two minutes at most, never past its
+request, is used once, is replaced by the next and ended by five wrong
+tries, and only its SHA-256 is kept; every refusal to redeem is one
+answer (`TestGrants`, `TestRedeemOnTheMachine`). Who approved and when
+is kept with the worker (`approvedBy`, `approvedAt`). The admin's routes
+are `getWorkerRequests`, `getWorkerRequestByCode`, `approveWorkerRequest`
+and `grantWorkerRequest` (password away from home) and
 `turnAwayWorkerRequest`; a change to the requests or the list publishes
 `workers.changed` to admins. Settings change on either side: `POST
 /api/worker/settings` from the machine, the admin's page from the server,
@@ -734,7 +743,7 @@ change before the machine hears (`worker.told`). The worker program
 answers its app on a loopback control address it writes to `control.json`
 with a token (`ServeControl`): the status, held until its `rev` changes,
 and settings, ask-again (`newMachine` makes a new key and machine ID),
-server, leave, retest and update (how installing an update goes, from
+server, leave, redeem, retest and update (how installing an update goes, from
 what installs it, with the full token). On Windows `control.json` holds a token
 everyone signed in may read, which only reads the status, changes settings
 and retests, and `control-admin.json` the full one, for administrators and

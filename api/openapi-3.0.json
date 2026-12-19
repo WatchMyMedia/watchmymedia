@@ -5364,6 +5364,25 @@
         ],
         "type": "object"
       },
+      "GrantWorkerRequestOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "expiresAt": {
+            "description": "When it lapses unredeemed: two minutes on, or sooner when the request does.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "grant": {
+            "description": "Redeemed once by the machine that asks, which signs it with its request's key; the page hands it to the app on that machine (watchmymedia-worker://approved?request=\u003cid\u003e\u0026grant=\u003cgrant\u003e). Shown in this reply alone.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "grant",
+          "expiresAt"
+        ],
+        "type": "object"
+      },
       "GroupOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -22364,6 +22383,15 @@
             "description": "An admin lets it take plays on its processor all the same.",
             "type": "boolean"
           },
+          "approvedAt": {
+            "description": "When it was approved.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "approvedBy": {
+            "description": "The admin who approved the machine when it asked to join, by the name they had then, whether they typed its code or the machine finished the approval; absent for a worker that joins with a shared key.",
+            "type": "string"
+          },
           "automatic": {
             "description": "Its limit when automatic: its own setting (WATCHMYMEDIA_WORKER_MAX), else what its speed test gives.",
             "format": "int64",
@@ -22528,6 +22556,15 @@
           "allowSoftware": {
             "description": "An admin lets it take plays on its processor all the same.",
             "type": "boolean"
+          },
+          "approvedAt": {
+            "description": "When it was approved.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "approvedBy": {
+            "description": "The admin who approved the machine when it asked to join, by the name they had then, whether they typed its code or the machine finished the approval; absent for a worker that joins with a shared key.",
+            "type": "string"
           },
           "automatic": {
             "description": "Its limit when automatic: its own setting (WATCHMYMEDIA_WORKER_MAX), else what its speed test gives.",
@@ -22913,10 +22950,6 @@
           "name": {
             "description": "The name it goes by once approved: the one it asked for, with a number added when another machine has it.",
             "type": "string"
-          },
-          "sameAddress": {
-            "description": "Only in getWorkerRequestByCode's reply: true when the page asking is at the address the machine asked from, so it runs on that machine and may fill in the code itself. Absent otherwise, when the admin types the code the machine shows.",
-            "type": "boolean"
           },
           "system": {
             "$ref": "#/components/schemas/WorkerSystem"
@@ -38391,7 +38424,7 @@
     },
     "/api/settings/workers/requests/by-code/{code}": {
       "get": {
-        "description": "For the page an app opens to approve the machine it runs on. 404 when no machine waiting shows the code.",
+        "description": "For the page an app opens to approve the machine it runs on, which then grants it the approval to finish itself (grantWorkerRequest). 404 when no machine waiting shows the code.",
         "operationId": "getWorkerRequestByCode",
         "parameters": [
           {
@@ -38483,6 +38516,59 @@
           }
         },
         "summary": "Approve a machine asking to join (admin)",
+        "tags": [
+          "workers"
+        ]
+      }
+    },
+    "/api/settings/workers/requests/{id}/grant": {
+      "post": {
+        "description": "For an app's page on the machine that asks: with the code the machine shows, checked as approveWorkerRequest checks it, a grant that approves the request once that machine redeems it, signing it with its request's key, within two minutes and while the request waits. It approves nothing itself, a machine elsewhere can't redeem it, and a new grant replaces the last. Away from home it asks for the password first (problem type confirm-password). 404 once the request has been answered or has lapsed.",
+        "operationId": "grantWorkerRequest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveWorkerRequestInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantWorkerRequestOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Let a machine asking to join finish its own approval (admin)",
         "tags": [
           "workers"
         ]

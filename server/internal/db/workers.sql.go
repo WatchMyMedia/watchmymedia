@@ -148,7 +148,7 @@ func (q *Queries) DeleteWorkersSeenBefore(ctx context.Context, lastSeen string) 
 }
 
 const getWorker = `-- name: GetWorker :one
-SELECT name, key_id, first_seen, last_seen, version, capabilities, paused, max_plays, allow_software, install, system, machine_id FROM workers WHERE name = ?
+SELECT name, key_id, first_seen, last_seen, version, capabilities, paused, max_plays, allow_software, install, system, machine_id, approved_by, approved_at FROM workers WHERE name = ?
 `
 
 func (q *Queries) GetWorker(ctx context.Context, name string) (Worker, error) {
@@ -167,6 +167,8 @@ func (q *Queries) GetWorker(ctx context.Context, name string) (Worker, error) {
 		&i.Install,
 		&i.System,
 		&i.MachineID,
+		&i.ApprovedBy,
+		&i.ApprovedAt,
 	)
 	return i, err
 }
@@ -213,7 +215,7 @@ func (q *Queries) ListWorkerKeys(ctx context.Context) ([]WorkerKey, error) {
 }
 
 const listWorkers = `-- name: ListWorkers :many
-SELECT name, key_id, first_seen, last_seen, version, capabilities, paused, max_plays, allow_software, install, system, machine_id FROM workers ORDER BY name
+SELECT name, key_id, first_seen, last_seen, version, capabilities, paused, max_plays, allow_software, install, system, machine_id, approved_by, approved_at FROM workers ORDER BY name
 `
 
 func (q *Queries) ListWorkers(ctx context.Context) ([]Worker, error) {
@@ -238,6 +240,8 @@ func (q *Queries) ListWorkers(ctx context.Context) ([]Worker, error) {
 			&i.Install,
 			&i.System,
 			&i.MachineID,
+			&i.ApprovedBy,
+			&i.ApprovedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -253,21 +257,24 @@ func (q *Queries) ListWorkers(ctx context.Context) ([]Worker, error) {
 }
 
 const recordWorkerApproved = `-- name: RecordWorkerApproved :one
-INSERT INTO workers (name, key_id, first_seen, last_seen, version, install, system, machine_id)
-VALUES (?1, ?2, ?3, ?3, ?4, ?5, ?6, ?7)
+INSERT INTO workers (name, key_id, first_seen, last_seen, version, install, system, machine_id, approved_by, approved_at)
+VALUES (?1, ?2, ?3, ?3, ?4, ?5, ?6, ?7,
+    ?8, ?3)
 ON CONFLICT (name) DO UPDATE SET key_id = excluded.key_id, last_seen = excluded.last_seen,
-    version = excluded.version, install = excluded.install, system = excluded.system, machine_id = excluded.machine_id
-RETURNING name, key_id, first_seen, last_seen, version, capabilities, paused, max_plays, allow_software, install, system, machine_id
+    version = excluded.version, install = excluded.install, system = excluded.system, machine_id = excluded.machine_id,
+    approved_by = excluded.approved_by, approved_at = excluded.approved_at
+RETURNING name, key_id, first_seen, last_seen, version, capabilities, paused, max_plays, allow_software, install, system, machine_id, approved_by, approved_at
 `
 
 type RecordWorkerApprovedParams struct {
-	Name      string `json:"name"`
-	KeyID     *int64 `json:"key_id"`
-	Now       string `json:"now"`
-	Version   string `json:"version"`
-	Install   string `json:"install"`
-	System    string `json:"system"`
-	MachineID string `json:"machine_id"`
+	Name       string `json:"name"`
+	KeyID      *int64 `json:"key_id"`
+	Now        string `json:"now"`
+	Version    string `json:"version"`
+	Install    string `json:"install"`
+	System     string `json:"system"`
+	MachineID  string `json:"machine_id"`
+	ApprovedBy string `json:"approved_by"`
 }
 
 // A machine an admin approved, before it joins: listed with its key, and
@@ -282,6 +289,7 @@ func (q *Queries) RecordWorkerApproved(ctx context.Context, arg RecordWorkerAppr
 		arg.Install,
 		arg.System,
 		arg.MachineID,
+		arg.ApprovedBy,
 	)
 	var i Worker
 	err := row.Scan(
@@ -297,6 +305,8 @@ func (q *Queries) RecordWorkerApproved(ctx context.Context, arg RecordWorkerAppr
 		&i.Install,
 		&i.System,
 		&i.MachineID,
+		&i.ApprovedBy,
+		&i.ApprovedAt,
 	)
 	return i, err
 }
@@ -307,7 +317,7 @@ VALUES (?1, ?2, ?3, ?3, ?4, ?5, ?6, ?7, ?8)
 ON CONFLICT (name) DO UPDATE SET key_id = excluded.key_id, last_seen = excluded.last_seen,
     version = excluded.version, capabilities = excluded.capabilities, install = excluded.install, system = excluded.system,
     machine_id = excluded.machine_id
-RETURNING name, key_id, first_seen, last_seen, version, capabilities, paused, max_plays, allow_software, install, system, machine_id
+RETURNING name, key_id, first_seen, last_seen, version, capabilities, paused, max_plays, allow_software, install, system, machine_id, approved_by, approved_at
 `
 
 type RecordWorkerJoinParams struct {
@@ -348,6 +358,8 @@ func (q *Queries) RecordWorkerJoin(ctx context.Context, arg RecordWorkerJoinPara
 		&i.Install,
 		&i.System,
 		&i.MachineID,
+		&i.ApprovedBy,
+		&i.ApprovedAt,
 	)
 	return i, err
 }

@@ -3,6 +3,7 @@ package workers
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -147,7 +148,7 @@ func TestAskApproveJoin(t *testing.T) {
 	var answered askAnswer
 	var answerStatus int
 	wg.Go(func() { answerStatus, answered = p.answerTo(t, made.ID, made.Secret) })
-	name, err := p.srv.Approve(ctx, made.ID, made.Code)
+	name, err := p.srv.Approve(ctx, made.ID, made.Code, "admin")
 	if err != nil || name != mac.Name {
 		t.Fatalf("approving: %q %v", name, err)
 	}
@@ -161,7 +162,7 @@ func TestAskApproveJoin(t *testing.T) {
 	if status, _ := p.answerTo(t, made.ID, made.Secret); status != http.StatusNotFound {
 		t.Errorf("the key given twice: %d", status)
 	}
-	if _, err := p.srv.Approve(ctx, made.ID, made.Code); !errors.Is(err, ErrNoSuchRequest) {
+	if _, err := p.srv.Approve(ctx, made.ID, made.Code, "admin"); !errors.Is(err, ErrNoSuchRequest) {
 		t.Errorf("approved twice: %v", err)
 	}
 	if len(p.srv.Requests()) != 0 {
@@ -326,7 +327,7 @@ func TestAskRefusals(t *testing.T) {
 	if err := p.srv.TurnAway(again.ID); !errors.Is(err, ErrNoSuchRequest) {
 		t.Errorf("turned away twice: %v", err)
 	}
-	if _, err := p.srv.Approve(context.Background(), again.ID, again.Code); !errors.Is(err, ErrNoSuchRequest) {
+	if _, err := p.srv.Approve(context.Background(), again.ID, again.Code, "admin"); !errors.Is(err, ErrNoSuchRequest) {
 		t.Errorf("approved once turned away: %v", err)
 	}
 	if status, _, why := p.ask(t, sixth); status != http.StatusTooManyRequests || why.Error != refusedTurnedAway {
@@ -432,7 +433,7 @@ func (p *pool) approved(t *testing.T, req askRequest) string {
 	if status != http.StatusOK {
 		t.Fatalf("asking: %d %+v", status, why)
 	}
-	if _, err := p.srv.Approve(context.Background(), made.ID, made.Code); err != nil {
+	if _, err := p.srv.Approve(context.Background(), made.ID, made.Code, "admin"); err != nil {
 		t.Fatal(err)
 	}
 	status, a := p.answerTo(t, made.ID, made.Secret)
@@ -450,7 +451,7 @@ func TestApproveGivesAFreeName(t *testing.T) {
 		t.Fatal(status)
 	}
 	_, made, _ := p.ask(t, mac)
-	name, err := p.srv.Approve(context.Background(), made.ID, made.Code)
+	name, err := p.srv.Approve(context.Background(), made.ID, made.Code, "admin")
 	if err != nil || name != mac.Name+" 2" {
 		t.Errorf("approved as %q: %v", name, err)
 	}
@@ -668,26 +669,145 @@ func TestAddressGroups(t *testing.T) {
 	}
 }
 
-// A page is on the machine that asks only at its very address: two
-// loopback addresses are the server's own machine, and an IPv6 address in
-// the same /64, which every machine at home shares, is another machine.
-func TestSameAddress(t *testing.T) {
+// An approval made on a page finishes on the machine that asks: the admin's
+// grant approves the request only once that machine signs it with the
+// request's own key, unspent, in time, and the latest given. A grant never
+// redeemed approves nothing, and every refusal is the same answer. Five
+// wrong tries end a grant; four don't.
+func TestGrants(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		request, caller string
-		want            bool
-	}{
-		{"192.168.77.10", "192.168.77.10", true},
-		{"192.168.77.10", "::ffff:192.168.77.10", true},
-		{"127.0.0.1", "::1", true},
-		{"fe80::1%en0", "fe80::1", true},
-		{"192.168.77.10", "192.168.77.11", false},
-		{"2001:db8:1:2::10", "2001:db8:1:2::11", false},
-		{"192.168.77.10", "", false},
-		{"", "", false},
-	} {
-		if got := SameAddress(tc.request, tc.caller); got != tc.want {
-			t.Errorf("%q and %q: %v", tc.request, tc.caller, got)
+	p := newServer(t, "ffmpeg", x264)
+	var clock sync.Mutex
+	at := time.Now()
+	p.srv.now = func() time.Time {
+		clock.Lock()
+		defer clock.Unlock()
+		return at
+	}
+	later := func(d time.Duration) {
+		clock.Lock()
+		at = at.Add(d)
+		clock.Unlock()
+	}
+	redeem := func(id, grant string, key ed25519.PrivateKey, over string) (int, string) {
+		t.Helper()
+		body, _ := json.Marshal(redeemRequest{Grant: grant, Signature: encodeBytes(ed25519.Sign(key, grantMessage(over, grant)))})
+		status, b := p.call(t, http.MethodPost, askPath+"/"+id+"/redeem", "", bytes.NewReader(body))
+		return status, string(b)
+	}
+	_, made, _ := p.ask(t, mac)
+	refusal := func(what string, status int, body string) {
+		t.Helper()
+		var why askRefusal
+		if err := json.Unmarshal([]byte(body), &why); status != http.StatusForbidden || err != nil || why.Error != refusedGrant {
+			t.Errorf("%s: %d %s", what, status, body)
 		}
+	}
+	waiting := func(id string) bool {
+		return slices.ContainsFunc(p.srv.Requests(), func(r RequestInfo) bool { return r.ID == id })
+	}
+
+	// Nothing granted yet.
+	status, none := redeem(made.ID, "anything", macOwn, made.ID)
+	refusal("with nothing granted", status, none)
+	if _, _, err := p.srv.Grant(made.ID, "", "admin"); !errors.Is(err, ErrWrongCode) {
+		t.Errorf("granted with no code: %v", err)
+	}
+	if _, _, err := p.srv.Grant(made.ID, "0O1I", "admin"); !errors.Is(err, ErrWrongCode) {
+		t.Errorf("granted with another code: %v", err)
+	}
+	if _, _, err := p.srv.Grant("no-such", made.Code, "admin"); !errors.Is(err, ErrNoSuchRequest) {
+		t.Errorf("granted for no request: %v", err)
+	}
+
+	// Granted: approves nothing until redeemed. A newer grant replaces it.
+	first, until, err := p.srv.Grant(made.ID, strings.ToLower(made.Code), "admin")
+	if err != nil || len(first) != 43 || until.Sub(at) != grantFor {
+		t.Fatalf("granting: %q %v %v", first, until, err)
+	}
+	second, _, _ := p.srv.Grant(made.ID, made.Code, "Robin")
+	if !waiting(made.ID) {
+		t.Fatal("a grant approved the request")
+	}
+	status, body := redeem(made.ID, first, macOwn, made.ID)
+	refusal("a grant replaced", status, body)
+	if body != none {
+		t.Errorf("refusals differ: %s and %s", none, body)
+	}
+
+	// Wrong tries: the grant replaced, another machine's key, signed over
+	// another request, a grant not given. Four of them leave the grant.
+	_, otherOwn := NewOwnKey()
+	for _, try := range []struct {
+		what, grant, over string
+		key               ed25519.PrivateKey
+	}{
+		{"another machine's key", second, made.ID, otherOwn},
+		{"signed over another request", second, "another", macOwn},
+		{"a grant not given", strings.ToUpper(second), made.ID, macOwn},
+	} {
+		status, body := redeem(made.ID, try.grant, try.key, try.over)
+		refusal(try.what, status, body)
+		if body != none {
+			t.Errorf("%s: refusals differ: %s and %s", try.what, none, body)
+		}
+	}
+	if !waiting(made.ID) {
+		t.Fatal("a wrong try approved the request")
+	}
+	// The machine itself, after four wrong tries.
+	if status, body := redeem(made.ID, second, macOwn, made.ID); status != http.StatusNoContent {
+		t.Fatalf("redeemed: %d %s", status, body)
+	}
+	if status, a := p.answerTo(t, made.ID, made.Secret); status != http.StatusOK || a.State != answerApproved || a.Name != "Robin's Mac mini" {
+		t.Errorf("answered: %d %+v", status, a)
+	}
+	if w, err := p.srv.Worker(context.Background(), "Robin's Mac mini"); err != nil || !w.OwnKey || w.ApprovedBy != "Robin" || w.ApprovedAt.Sub(at).Abs() > time.Second {
+		t.Errorf("approved: %+v %v", w, err)
+	}
+	status, body = redeem(made.ID, second, macOwn, made.ID)
+	refusal("spent", status, body)
+
+	// The fifth wrong try ends the grant.
+	_, ownB := NewOwnKey()
+	b2 := askRequest{MachineID: "9e107d9d372bb6826bd81d3542a419d6", PublicKey: encodeKey(publicOf(ownB)), Name: "Den PC", Version: "test", Install: InstallWindowsService, System: System{OS: "windows", Arch: "amd64"}}
+	_, madeB, _ := p.askFrom(t, b2, "192.168.77.20")
+	grantB, _, err := p.srv.Grant(madeB.ID, madeB.Code, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range grantTries - 1 {
+		status, body := redeem(madeB.ID, grantB, otherOwn, madeB.ID)
+		refusal("a wrong key", status, body)
+	}
+	status, b := p.call(t, http.MethodPost, askPath+"/"+madeB.ID+"/redeem", "", strings.NewReader(`{"grant":"`+grantB+`"}`))
+	refusal("no signature", status, string(b))
+	status, body = redeem(madeB.ID, grantB, ownB, madeB.ID)
+	refusal("after five wrong tries", status, body)
+
+	// One request's grant at another: refused, by either machine's key.
+	_, ownC := NewOwnKey()
+	c3 := b2
+	c3.MachineID, c3.PublicKey, c3.Name = "1f3870be274f6c49b3e31a0c6728957f", encodeKey(publicOf(ownC)), "Attic"
+	_, madeC, _ := p.askFrom(t, c3, "192.168.77.30")
+	grantC, _, _ := p.srv.Grant(madeC.ID, madeC.Code, "admin")
+	status, body = redeem(madeB.ID, grantC, ownB, madeB.ID)
+	refusal("another request's grant, by its own key", status, body)
+	status, body = redeem(madeB.ID, grantC, ownC, madeB.ID)
+	refusal("another request's grant, by that request's key", status, body)
+	if !waiting(madeB.ID) || !waiting(madeC.ID) {
+		t.Fatal("another request's grant approved one")
+	}
+
+	// In time only: two minutes, never past its request.
+	later(grantFor)
+	status, body = redeem(madeC.ID, grantC, ownC, madeC.ID)
+	refusal("expired", status, body)
+	if !waiting(madeC.ID) {
+		t.Fatal("an expired grant approved its request")
+	}
+	later(askFor - 2*grantFor + time.Minute)
+	if _, until, err := p.srv.Grant(madeC.ID, madeC.Code, "admin"); err != nil || !until.Equal(madeC.ExpiresAt) {
+		t.Errorf("a grant near the request's end lasts until %v, the request until %v: %v", until, madeC.ExpiresAt, err)
 	}
 }

@@ -159,7 +159,7 @@ export const ASKS_PASSWORD_AWAY: readonly { words: string; operations: readonly 
   { words: 'The remote upload limit', operations: ['updateSettings'] },
   { words: 'Backing up now, or downloading a backup', operations: ['createBackup', 'prepareBackupDownload', 'downloadBackup'] },
   { words: 'Turning AI features on, and adding, replacing or removing the server’s AI key', operations: ['turnOnAI', 'saveServerAIKey', 'removeServerAIKey'] },
-  { words: 'Making a key for transcoding workers, approving a machine that asks to join as one, or revoking a key', operations: ['makeWorkerKey', 'approveWorkerRequest', 'revokeWorkerKey'] },
+  { words: 'Making a key for transcoding workers, approving a machine that asks to join as one, or revoking a key', operations: ['makeWorkerKey', 'approveWorkerRequest', 'grantWorkerRequest', 'revokeWorkerKey'] },
 ]
 
 /** The remote admin switch was refused. */

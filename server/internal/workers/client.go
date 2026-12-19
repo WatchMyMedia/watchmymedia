@@ -185,6 +185,8 @@ type Client struct {
 	retryAt       time.Time
 	duplicateFrom string
 	keepAwake     bool
+	// asking is the request it waits for an answer to now, nil for none.
+	asking *askReply
 
 	// onSource, in tests, sees each run's source once the run is over.
 	onSource func(*source)

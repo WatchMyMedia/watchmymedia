@@ -409,7 +409,7 @@ func TestWithdraw(t *testing.T) {
 	// A key approved already can't ask again: it joins.
 	_, req := withNewKey(mac)
 	_, made, _ = p.ask(t, req)
-	if _, err := p.srv.Approve(context.Background(), made.ID, made.Code); err != nil {
+	if _, err := p.srv.Approve(context.Background(), made.ID, made.Code, "admin"); err != nil {
 		t.Fatal(err)
 	}
 	if status, _, why := p.ask(t, req); status != http.StatusConflict || why.Error != refusedInvalid {

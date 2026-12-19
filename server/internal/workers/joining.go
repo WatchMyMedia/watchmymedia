@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -537,7 +538,13 @@ func (c *Client) refused(why askRefusal) time.Duration {
 // again or follow another server) is withdrawn.
 func (c *Client) await(ctx context.Context, made askReply) (approved bool, again time.Duration) {
 	answered := false
+	c.stMu.Lock()
+	c.asking = &made
+	c.stMu.Unlock()
 	defer func() {
+		c.stMu.Lock()
+		c.asking = nil
+		c.stMu.Unlock()
 		if !answered {
 			c.withdraw(made)
 		}
@@ -630,6 +637,40 @@ func (c *Client) withdraw(made askReply) {
 	if res, err := c.http.Do(req); err == nil {
 		_ = res.Body.Close()
 	}
+}
+
+// ErrNotMine is the refusal to redeem a grant for a request that isn't the
+// one this machine waits for an answer to.
+var ErrNotMine = errors.New("this machine isn't waiting for an answer to that request")
+
+// ErrGrantRefused is the server's refusal to approve with a grant: wrong,
+// spent, replaced or lapsed, which it doesn't tell apart.
+var ErrGrantRefused = errors.New("the server refused the grant")
+
+// Redeem finishes an approval an admin made on a page on this machine: it
+// signs the grant the page was given for request, which must be the one
+// this machine waits for an answer to, with that request's key, and sends
+// it to the server. The machine hears it is approved as it would from a
+// typed code. It sends nothing for another request (ErrNotMine).
+func (c *Client) Redeem(ctx context.Context, request, grant string) error {
+	c.stMu.Lock()
+	asking, own := c.asking, c.own
+	c.stMu.Unlock()
+	if asking == nil || own == nil || request == "" || asking.ID != request {
+		return ErrNotMine
+	}
+	sig := ed25519.Sign(own, grantMessage(asking.ID, grant))
+	status, why, err := c.post(ctx, askPath+"/"+asking.ID+"/redeem", redeemRequest{Grant: grant, Signature: encodeBytes(sig)}, nil)
+	switch {
+	case err != nil:
+		return err
+	case why != nil && why.Error == refusedGrant:
+		return ErrGrantRefused
+	case why != nil:
+		return fmt.Errorf("the server refused the grant: %d %s %s", status, why.Error, why.Message)
+	}
+	c.log.Info("this machine finished an approval made on its own page", "request", asking.ID)
+	return nil
 }
 
 // approvedNow notes that an admin approved this machine, and the name it
