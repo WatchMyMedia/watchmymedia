@@ -157,27 +157,42 @@ server; setup then offers Windows' network settings.
 
 The tray runs `watchmymedia-server.exe worker` with
 `WATCHMYMEDIA_WORKER_INSTALL=windows-app` and its folder in
-`%LOCALAPPDATA%\WatchMyMedia\Worker` (logs in `Logs\worker.log`), and keeps the
-key the server made for the PC in the Credential Manager. Its icon's left click
-opens Settings: Take new plays, Plays at once, the server, the PC's name, when it
-starts, keeping the PC awake while it converts on mains power, Use as a server and
-Leave. The right click opens the menu: what it is doing, Pause or Resume, Open the
-server, Settings and Quit, which asks first while plays convert. When the server
-runs a newer version, a release build installs it without asking, once the update
-feed has it. A server's menu has **Make this PC a worker…**; each way asks first.
+`%LOCALAPPDATA%\WatchMyMedia\Worker` (logs in `Logs\worker.log`). The program
+keeps the server it follows in `server.json` there and is told a new one through
+its control address; the tray keeps the PC's key in the Credential Manager once an
+admin has approved it. Its icon's left click opens Settings: Take new plays, Plays
+at once, the server, the PC's name, when it starts, keeping the PC awake on mains
+power, Use as a server and Leave. It stays awake while it converts, on battery too.
+The right click opens the menu: what it is doing, Pause or Resume, Open the server,
+Settings and Quit, which asks first while plays convert. When the server runs a
+newer version, a release build installs that version without asking, once the
+update feed has it, and never a newer one. A server's menu has **Make this PC a
+worker…**; each way asks first. Uninstalling has the server forget the PC, when it
+can reach it.
 
 **Before anyone signs in** runs the worker as the Windows service
 `WatchMyMediaWorker`, under `NT SERVICE\WatchMyMediaWorker`, with its folder in
-`%ProgramData%\WatchMyMedia Worker` and its key in a folder below it that only the
-service, SYSTEM and Administrators may open. The tray app hosts it
-(`-service worker-run`); every account's tray shows it. Windows asks for an
-administrator to switch either way, and the key and the server go across.
+`%ProgramData%\WatchMyMedia Worker`. Its key is sealed for the PC with Windows'
+data protection, in a folder below that only the service, SYSTEM and
+Administrators may open; the PC's users may only list the folder and read the
+status file the program gives them. The tray app hosts it (`-service worker-run`)
+and keeps the PC awake for it; every account's tray shows it. Windows asks for an
+administrator to switch either way, to choose another server, ask again or leave,
+and to change its Keep awake, which is the PC's. The old mode stops before the new
+one starts, as a server takes one worker a PC, and the key, the server and Keep
+awake go across.
 
 ```powershell
 .\WatchMyMedia.exe -no-browser -service worker-install -prep prep.json -progress progress.json
-.\WatchMyMedia.exe -no-browser -service worker-remove -to key -progress progress.json
+.\WatchMyMedia.exe -no-browser -service worker-remove -to <folder> -progress progress.json
+.\WatchMyMedia.exe -no-browser -service worker-control -do server -server-address http://192.0.2.10:27587 -progress progress.json
+.\WatchMyMedia.exe -no-browser -service worker-control -do ask-again|leave -progress progress.json
+.\WatchMyMedia.exe -no-browser -service worker-keep-awake -do on|off -progress progress.json
 .\WatchMyMedia.exe -no-browser -service worker-install|worker-start|worker-stop|worker-remove [-remove-data]
 ```
+
+`worker-remove` without `-to` has the server forget the PC first, as uninstalling
+does.
 
 Still to check on a real Windows 11 PC: setup, Settings and the menus as Windows
 draws them, at other DPIs and in dark mode; the UAC prompt for the service; finding
@@ -251,8 +266,10 @@ Upgrades ask the running app to quit and wait for its instance handle to disappe
 before replacing files. Quit the app in other signed-in sessions too; a locked
 executable stops installation rather than deleting another user's processes.
 The silent installer accepts `/S` and an optional `/START`; a silent update keeps
-the previous sign-in choice. Interactive installation offers the sign-in choice
-and an Open WatchMyMedia finish checkbox. Uninstall retains data by default;
+the previous sign-in choice. Interactive installation asks nothing about how
+WatchMyMedia starts: a new install starts at sign-in, an update keeps the choice
+made in Settings, and first launch asks what the PC does. It offers an Open
+WatchMyMedia finish checkbox. Uninstall retains data by default;
 interactive uninstall can explicitly delete the desktop user's default data.
 Data belonging to other Windows users is never removed.
 

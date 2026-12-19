@@ -61,17 +61,28 @@ This is a separate, pure-Go module. The server remains in `server/`.
   goroutine; no timer. What the PC does is `role.json` in the per-user data
   folder, and `worker.Decide` picks the tray's mode from it and the installed
   services. Rules:
-  - The worker's status is the server's `workers.ControlStatus`; the decode test
-    reads the golden status in that package's testdata (it skips until the file
-    is in the checkout) and refuses a field it doesn't know, so change both sides
-    together.
-  - Signed in, the key lives in the Credential Manager (`WatchMyMedia/worker`):
-    the app moves the file the program writes on approval there and deletes it.
+  - The worker's status is the server's `workers.ControlStatus`; the decode tests
+    read both golden statuses in that package's testdata (every field, and only
+    those every status has), fail without them, and refuse a field they don't
+    know, so change both sides together.
+  - The program keeps the server it follows (`server.json`); the app never sets
+    `WATCHMYMEDIA_WORKER_SERVER` or `WATCHMYMEDIA_WORKER_KEY_FILE`, and tells it a
+    server with `POST /api/control/server` only when its status names another one:
+    asking again drops the key. The app takes the key the program wrote only once
+    it is approved (testing, joined, paused, needs update), forgets it when the PC
+    is removed or another server is chosen, and passes it as
+    `WATCHMYMEDIA_WORKER_KEY`.
+  - Signed in, the key lives in the Credential Manager (`WatchMyMedia/worker`).
     The worker's service (`WatchMyMediaWorker`, `NT SERVICE\WatchMyMediaWorker`)
-    is hosted by the tray app (`-service worker-run`), keeps its key in
-    `%ProgramData%\WatchMyMedia Worker\Key`, readable by SYSTEM, Administrators
-    and its account only, and lets the PC's users read only the files at its
-    folder's top. Switching between them carries the key and the server across.
+    is hosted by the tray app (`-service worker-run`) and seals its key with
+    DPAPI for the machine (`worker.Sealed`) in `%ProgramData%\WatchMyMedia
+    Worker\Key`, which SYSTEM, Administrators and its account alone may open.
+    The PC's users may only list the folder; the program must give them read on
+    `control.json` (status, settings, a new test) and keep `control-admin.json`
+    to Administrators. What needs that file goes through an elevated
+    `-service worker-control`. Switching stops one mode before starting the
+    other (a server takes one worker a PC) and carries the key, the server and
+    Keep awake across.
   - Setup and Settings are dialogs from templates built in memory
     (`window_windows.go`), each on a thread of its own; status changes are posted
     to them. Their words come from `worker.Setup.Screen` and friends, which the Mac
