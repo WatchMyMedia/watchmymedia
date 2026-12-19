@@ -188,6 +188,50 @@ describe('Approve on the page the Mac’s own app opened', () => {
     expect(d.button('Approve')).toBeTruthy()
   })
 
+  it('asks for the grant with an empty JSON object, as every changing call is sent, and once however fast Approve is pressed', async () => {
+    const { server } = asking()
+    let release = () => {}
+    server.on('POST', GRANT, () => new Promise((r) => { release = () => r({ status: 200, body: { grant: 'g1', expiresAt: new Date(Date.now() + 120_000).toISOString() } }) }))
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    await press(d.button('Approve'))
+    await press(d.button(/^Approv/))
+    await act(async () => release())
+    await settle()
+    const sent = server.to('POST', GRANT)
+    expect(sent).toHaveLength(1)
+    expect(sent[0].body).toEqual({})
+    expect(sent[0].type).toMatch(/^application\/json\b/)
+    expect(assign).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the grant in memory and the app’s address: never the page’s address, history, storage, the console or its words', async () => {
+    const SECRET = 'grant-7d1e-not-for-anywhere-else'
+    const { server } = asking()
+    server.on('POST', GRANT, () => ({ status: 200, body: { grant: SECRET, expiresAt: new Date(Date.now() + 120_000).toISOString() } }))
+    server.on('DELETE', GRANT, () => ({ status: 503, body: { title: 'Service Unavailable', status: 503, detail: 'The server is busy' } }))
+    const logged = (['log', 'info', 'warn', 'error', 'debug'] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => {}))
+    const shown = (x: unknown) => { try { return typeof x === 'string' ? x : `${String(x)} ${JSON.stringify(x)}` } catch { return String(x) } }
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    fakeTimers()
+    const nowhere = () => {
+      const kept = [...Array(sessionStorage.length).keys()].map((i) => `${sessionStorage.key(i)}=${sessionStorage.getItem(sessionStorage.key(i)!)}`)
+        .concat([...Array(localStorage.length).keys()].map((i) => `${localStorage.key(i)}=${localStorage.getItem(localStorage.key(i)!)}`))
+      const places = [window.location.href, JSON.stringify(window.history.state), d.router.state.location.href, JSON.stringify(d.router.history.location.state),
+        document.title, document.documentElement.outerHTML, ...kept, ...logged.flatMap((l) => l.mock.calls.map((c) => c.map(shown).join(' ')))]
+      for (const place of places) expect(place).not.toContain(SECRET)
+    }
+    await press(d.button('Approve'))
+    expect(assign).toHaveBeenCalledWith(`watchmymedia-worker://approved?request=${ID}&grant=${SECRET}`)
+    nowhere()
+    await wait(APP_ANSWER_MS)
+    expect(d.words()).toContain('Still waiting for the WatchMyMedia app on this Mac')
+    nowhere()
+    // Leaving when it can't be taken back: said, with no grant in the words.
+    await press(d.button(/^Exit/))
+    expect(d.words()).toContain('Robin’s Mac mini may still be approved')
+    nowhere()
+  })
+
   it('names only the worker the request became: not another machine approved meanwhile, nor an older one of its name', async () => {
     const older = macWorker({ approvedAt: '2026-12-01T10:00:00Z', keyId: 4 })
     const { lapsed, with: add } = asking([MAC], [worker('node-a'), older])
