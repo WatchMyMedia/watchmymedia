@@ -6,12 +6,11 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { removeWorker, testWorker, updateWorker, workerQuery } from '../../../api/workers'
 import { HrefLink } from '../../../components/settings/Frame'
 import { parseSettingsPath, settingsHref } from '../../../lib/settingsRoutes'
-import { detail, macWorker, VERSION } from '../../../lib/workersStandIns'
+import { detail, hub, macWorker, VERSION, worker } from '../../../lib/workersStandIns'
 import { registerPasswordPrompt } from '../../../api/withConfirm'
 import { draw, fakeServer, key, person, press, settle, type } from '../../../testing/press'
-import { useRemoved } from './handedOn'
 import { WorkerPage } from './Worker'
-import { RemovedNote } from './Workers'
+import { TranscodingHub } from './Hub'
 
 // A worker's page pressed, against a stand-in server.
 
@@ -109,18 +108,16 @@ describe('removing a worker', () => {
   function Pages() {
     const path = useRouterState({ select: (s) => s.location.pathname })
     const page = parseSettingsPath(path)
-    return page?.params?.name ? <WorkerPage name={page.params.name} /> : <Landing />
-  }
-  /** Transcoding's part that says what was removed. */
-  function Landing() {
-    const removed = useRemoved()
-    return removed ? <RemovedNote said={removed} /> : <p>Transcoding</p>
+    return page?.params?.name ? <WorkerPage name={page.params.name} /> : <TranscodingHub />
   }
 
   it('says how to bring it back apart from what stays, and Transcoding says what was removed', async () => {
     server.on('GET', '/api/settings/workers/{name}', () => ({ status: 200, body: detail('Robin’s Mac mini', macWorker({ used: 0 })) }))
     server.on('DELETE', '/api/settings/workers/{name}', () => ({ status: 204 }))
     server.on('GET', '/api/server', () => ({ status: 200, body: { name: 'Lantern House', version: VERSION } }))
+    // Transcoding itself, as it is once the worker has gone.
+    server.on('GET', '/api/settings', () => ({ status: 200, body: { hwaccel: 'auto', capabilities: hub().server.capabilities, hardwareDiagnostics: [] } }))
+    server.on('GET', '/api/settings/workers', () => ({ status: 200, body: hub({ workers: [worker('node-a')] }) }))
     const d = await draw(<Pages />, { path: settingsHref('transcoding', 'workers', 'Robin’s Mac mini') })
     await press(d.button('Remove…'))
     const dialog = document.querySelector('[role=dialog]')!

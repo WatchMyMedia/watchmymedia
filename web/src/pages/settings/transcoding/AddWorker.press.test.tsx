@@ -5,9 +5,9 @@ import { useRouterState } from '@tanstack/react-router'
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { serverQuery } from '../../../api/queries'
-import { workersHubQuery, type JoinRequest, type Worker } from '../../../api/workers'
+import { WORKERS_LOOK_EVERY_MS, workersHubQuery, type JoinRequest, type Worker } from '../../../api/workers'
 import { draw, fakeServer, press, settle, type, type Drawn } from '../../../testing/press'
-import { hub, RELEASE, request, VERSION, worker } from '../../../lib/workersStandIns'
+import { detail, hub, RELEASE, request, VERSION, worker } from '../../../lib/workersStandIns'
 import { AddWorkerFlow, JoinStartStep } from './AddWorker'
 import { forgetTypedCode } from './asking'
 
@@ -272,6 +272,53 @@ describe('Add a worker’s state', () => {
       expect(linux.words()).toContain('Choose where it runs.')
     } finally {
       ua(was)
+    }
+  })
+
+  it('with the server’s events heard, Start it and Ready wait for them and never look by themselves', async () => {
+    const s = joining()
+    s.on('GET', '/api/settings/workers/{name}', ({ params }) => ({ status: 200, body: detail(params.name, { joined: false, state: 'not_answering', ownKey: true }) }))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'], shouldAdvanceTime: true })
+    try {
+      const d = await toStart()
+      const reads = (path: string) => s.to('GET', path).length
+      const hubReads = reads('/api/settings/workers')
+      await act(async () => { await vi.advanceTimersByTimeAsync(WORKERS_LOOK_EVERY_MS * 3) })
+      expect(reads('/api/settings/workers')).toBe(hubReads)
+      s.state.requests = [request()]
+      await changed(d)
+      await type(d.input(/^Code nas-box shows/), '7KQ2')
+      await press(d.button(/^Approve nas-box/))
+      expect(d.path()).toBe('/settings/transcoding/workers/add/ready')
+      const workerReads = reads('/api/settings/workers/nas-box')
+      await act(async () => { await vi.advanceTimersByTimeAsync(WORKERS_LOOK_EVERY_MS * 3) })
+      expect(reads('/api/settings/workers/nas-box')).toBe(workerReads)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('with the server’s events out of reach, Start it and Ready look every few seconds by themselves', async () => {
+    const s = joining()
+    s.on('GET', '/api/settings/workers/{name}', ({ params }) => ({ status: 200, body: detail(params.name, { joined: false, state: 'not_answering', ownKey: true }) }))
+    events.down = true
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'], shouldAdvanceTime: true })
+    try {
+      const d = await toStart()
+      // The machine asks, and no event says so: the page finds it within a look.
+      s.state.requests = [request()]
+      await act(async () => { await vi.advanceTimersByTimeAsync(WORKERS_LOOK_EVERY_MS) })
+      await settle()
+      expect(d.path()).toBe('/settings/transcoding/workers/add/approve')
+      await type(d.input(/^Code nas-box shows/), '7KQ2')
+      await press(d.button(/^Approve nas-box/))
+      expect(d.path()).toBe('/settings/transcoding/workers/add/ready')
+      expect(d.words()).toContain('This page can’t hear from the server just now, so it looks every few seconds.')
+      const workerReads = s.to('GET', '/api/settings/workers/nas-box').length
+      await act(async () => { await vi.advanceTimersByTimeAsync(WORKERS_LOOK_EVERY_MS) })
+      expect(s.to('GET', '/api/settings/workers/nas-box').length).toBe(workerReads + 1)
+    } finally {
+      vi.useRealTimers()
     }
   })
 
