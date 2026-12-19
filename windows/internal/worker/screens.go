@@ -196,7 +196,7 @@ func (u Setup) screen(p Page, v View, d Details) Screen {
 			version = u.Server.Version
 		}
 		sc.Heading = server + " needs an update first"
-		sc.Body = "It's on " + version + " and this PC on " + d.AppVersion + ". Update " + server + ", and this PC joins by itself. (When the server is ahead, this PC updates itself without asking.)"
+		sc.Body = "It's on " + version + " and this PC on " + d.AppVersion + ". Update " + server + ", and this PC joins by itself."
 		sc.Primary = Button{Act: ActOpenServer, Text: "Open " + server}
 	case FaultAhead:
 		// No update: the server's version isn't a release, which never is
@@ -222,8 +222,12 @@ func (u Setup) screen(p Page, v View, d Details) Screen {
 		sc.Primary = Button{Act: ActAddress, Text: "Enter an address…"}
 		sc.Other = Button{Act: ActChoose, Text: "Choose another server"}
 	case FaultExpired:
-		sc.Heading = "Nobody approved this PC"
-		sc.Body = "The browser was closed, or 10 minutes passed. Ask again for a new code."
+		// Only the 10 minutes end a request: closing the browser doesn't.
+		sc.Heading = "Nobody approved this PC in time"
+		sc.Body = "The code ran out after 10 minutes. Ask again for a new one, and approve it on " + server + "."
+		if s.Code != "" {
+			sc.Body = "Code " + s.Code + " ran out after 10 minutes. Ask again for a new one, and approve it on " + server + "."
+		}
 		sc.Primary = Button{Act: ActAskAgain, Text: "Ask again"}
 	case FaultTurned:
 		sc.Heading = server + " turned this PC away"

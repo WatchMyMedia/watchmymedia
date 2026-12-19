@@ -567,13 +567,16 @@ func TestSetupsPagesSayWhatWasApproved(t *testing.T) {
 			"Robin's server only lets in machines on its own network", "This PC reaches it from outside, such as through a VPN. Join the network the server is on, then try again.",
 			b{Act: ActAskAgain, Text: "Try again"}, b{}},
 		{"nobody approved it", worker, Status{State: StateWaiting, Error: ErrExpired},
-			"Nobody approved this PC", "The browser was closed, or 10 minutes passed. Ask again for a new code.",
+			"Nobody approved this PC in time", "The code ran out after 10 minutes. Ask again for a new one, and approve it on Robin's server.",
+			b{Act: ActAskAgain, Text: "Ask again"}, b{}},
+		{"its code ran out", worker, Status{State: StateWaiting, Code: "M3TA", ExpiresAt: now.Add(-time.Second), Server: Server{ID: "srv-1", Name: "Robin's server"}},
+			"Nobody approved this PC in time", "Code M3TA ran out after 10 minutes. Ask again for a new one, and approve it on Robin's server.",
 			b{Act: ActAskAgain, Text: "Ask again"}, b{}},
 		{"the server needs an update", Setup{Role: RoleWorker, Server: &Server{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.10:27587", Version: "3.2.3"}}, Status{},
-			"Robin's server needs an update first", "It's on 3.2.3 and this PC on 3.3.0. Update Robin's server, and this PC joins by itself. (When the server is ahead, this PC updates itself without asking.)",
+			"Robin's server needs an update first", "It's on 3.2.3 and this PC on 3.3.0. Update Robin's server, and this PC joins by itself.",
 			b{Act: ActOpenServer, Text: "Open Robin's server"}, b{}},
 		{"the program says the server needs an update", worker, Status{State: StateAsking, Error: ErrVersion, Server: Server{ID: "srv-1", Name: "Robin's server", Address: robin.Address, Version: "3.2.3"}},
-			"Robin's server needs an update first", "It's on 3.2.3 and this PC on 3.3.0. Update Robin's server, and this PC joins by itself. (When the server is ahead, this PC updates itself without asking.)",
+			"Robin's server needs an update first", "It's on 3.2.3 and this PC on 3.3.0. Update Robin's server, and this PC joins by itself.",
 			b{Act: ActOpenServer, Text: "Open Robin's server"}, b{}},
 	} {
 		v := running(c.st)
@@ -583,6 +586,15 @@ func TestSetupsPagesSayWhatWasApproved(t *testing.T) {
 		s := page(c.u, v)
 		if s.Heading != c.heading || s.Body != c.body || s.Primary != c.primary || s.Other != c.other {
 			t.Errorf("%s: %+v", c.name, s)
+		}
+	}
+
+	// From the floor up the PC moves to its server's version by itself, up
+	// or down, and never says the server needs an update.
+	for _, ver := range []string{"3.3.0", "v3.3.0", "3.3.1", "v3.4.0-beta.1", "development"} {
+		st := Status{State: StateAsking, Error: ErrVersion, Server: Server{ID: "srv-1", Name: "Robin's server", Address: robin.Address, Version: ver}}
+		if s := page(worker, running(st)); strings.Contains(s.Heading, "needs an update first") || s.Primary.Act == ActOpenServer {
+			t.Errorf("a server on %s: %+v", ver, s)
 		}
 	}
 
