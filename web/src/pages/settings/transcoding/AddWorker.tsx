@@ -11,7 +11,6 @@ import { errorText, useGo } from '../../../components/settings/hooks'
 import { DoneTick, Icon, OpensElsewhere } from '../../../components/Icon'
 import { useNow } from '../../../components/useNow'
 import { plural } from '../../../lib/format'
-import { computerOf } from '../../../lib/getApp'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import {
   ADD_STEPS, addStep, appDownload, approvedWords, approveStepWords, arrived, askedAtWords, askingFrom, checkDraft, chooseStart, DOCKER_GPUS, dockerLine, draftChanged, fileRequest, GPU_CHOICES,
@@ -21,6 +20,7 @@ import {
 } from '../../../lib/workers'
 import { useAnswerRequest } from './useAnswerRequest'
 import { useEventsDown } from '../../../api/events'
+import { thisComputer } from '../../../lib/getApp'
 import { useAskingSlots, useTypedCode } from './asking'
 import { AskingList, AskingMachine, CodeField, MachineName, NameLikeNote, nameClamp, Stated } from './Workers'
 import { useSettingsAccess } from '../shared'
@@ -81,6 +81,10 @@ function AddWorkerSteps({ step }: { step?: string }) {
   // kept for the tab, never a key. Opened afresh (no step), it starts afresh.
   const [kept] = useState(() => (step && typeof sessionStorage !== 'undefined' ? keptJoin(sessionStorage.getItem(KEPT_JOIN)) : null))
   const [place, setPlace] = useState<JoinPlace | null>(kept?.place ?? null)
+  // Opened afresh on a Mac or a PC, that is the likeliest machine to add,
+  // so Where it runs shows it chosen, and going on chooses it; anywhere
+  // else nothing is, and Next says to choose.
+  const [guess] = useState(thisComputer)
   const [first, setFirst] = useState<AddDraft | null>(null)
   const [draft, setDraft] = useState<AddDraft | null>(null)
   const [held, setHeld] = useState<HeldKey | null>(null)
@@ -182,13 +186,14 @@ function AddWorkerSteps({ step }: { step?: string }) {
     }
   }
   return (
-    <WhereStep hub={hub} place={place} draft={draft} first={first} folders={folders} held={held}
+    <WhereStep hub={hub} place={place ?? guess} draft={draft} first={first} folders={folders} held={held}
       onPlace={(p) => {
         setPlace(p)
         if (p === 'kubernetes') setDraft((d) => (d ? { ...chooseStart(d, 'kubernetes', hub.keys), compose: false } : d))
         if (p === 'compose') setDraft((d) => (d ? { ...chooseStart(d, 'docker', hub.keys), compose: true } : d))
       }}
       onStart={() => {
+        if (!place) setPlace(guess)
         setSeen(seenIn(hub))
         go(href('start'))
       }}
@@ -547,7 +552,7 @@ export function JoinStartStep({ place, hub, waiting, dockerGpu, onDockerGpu, onP
   looking?: Looking
 }) {
   const go = useGo()
-  const [computer] = useState(() => (typeof navigator === 'undefined' ? null : computerOf(navigator.userAgent, navigator.maxTouchPoints ?? 0)))
+  const [computer] = useState(thisComputer)
   const server = useQuery(serverQuery)
   const serverName = server.data?.name?.trim() || 'this server'
   const address = hub.addresses[0] ?? ''

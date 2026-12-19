@@ -35,6 +35,11 @@ export function computerOf(userAgent: string, touchPoints: number): 'mac' | 'win
   return null
 }
 
+/** `computerOf` for this browser; null where there is none (a test's or the server's rendering). */
+export function thisComputer(): 'mac' | 'windows' | null {
+  return typeof navigator === 'undefined' ? null : computerOf(navigator.userAgent, navigator.maxTouchPoints ?? 0)
+}
+
 /**
  * Whether the bar shows Get the app: on computers, not on phones and
  * tablets, which are offered their own app instead. That also keeps it out

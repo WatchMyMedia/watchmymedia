@@ -211,6 +211,28 @@ describe('Add a worker’s state', () => {
     expect((afresh.input(/^Linux ?One command/)).checked).toBe(false)
   })
 
+  it('opened afresh on a Mac, A Mac starts chosen; on Linux, nothing is', async () => {
+    joining()
+    const was = navigator.userAgent
+    const ua = (value: string) => Object.defineProperty(navigator, 'userAgent', { value, configurable: true })
+    try {
+      ua('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15')
+      const mac = await draw(<Flow />, { path: '/settings/transcoding/workers/add' })
+      expect(mac.path()).toBe('/settings/transcoding/workers/add/where')
+      expect(mac.input(/^A Mac/).checked).toBe(true)
+      await press(mac.button(/^Show how to start it/))
+      expect(mac.path()).toBe('/settings/transcoding/workers/add/start')
+      expect(mac.words()).toContain('Start it on the Mac')
+      sessionStorage.clear()
+      ua('Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0')
+      const linux = await draw(<Flow />, { path: '/settings/transcoding/workers/add' })
+      expect([...document.querySelectorAll<HTMLInputElement>('input[name=worker-place]')].some((i) => i.checked)).toBe(false)
+      expect(linux.words()).toContain('Choose where it runs.')
+    } finally {
+      ua(was)
+    }
+  })
+
   it('with the server’s events out of reach, Start it says it looks for itself, and Look again looks now', async () => {
     const s = joining()
     events.down = true
