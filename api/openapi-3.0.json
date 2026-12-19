@@ -22504,7 +22504,7 @@
             "description": "The docker line with each GPU given to the container."
           },
           "linux": {
-            "description": "Adds the signed package list, installs the watchmymedia-worker package and starts it, asking this server (--server \u003cid\u003e,\u003caddress\u003e); run on the machine that converts.",
+            "description": "Adds the signed package list, installs the watchmymedia-worker package and starts it, asking this server (--server \u003cid\u003e,\u003caddress\u003e,\u003ckey\u003e, where the key is this server's public key, which the worker pins); run on the machine that converts.",
             "type": "string"
           },
           "update": {

@@ -15096,7 +15096,7 @@ export interface components {
             docker: string;
             /** @description The docker line with each GPU given to the container. */
             dockerGpu?: components["schemas"]["WorkerDockerGPU"];
-            /** @description Adds the signed package list, installs the watchmymedia-worker package and starts it, asking this server (--server <id>,<address>); run on the machine that converts. */
+            /** @description Adds the signed package list, installs the watchmymedia-worker package and starts it, asking this server (--server <id>,<address>,<key>, where the key is this server's public key, which the worker pins); run on the machine that converts. */
             linux: string;
             /** @description What moves a worker to this server's exact version, by how it was installed (a worker's install). */
             update?: components["schemas"]["WorkerUpdateCommand"];

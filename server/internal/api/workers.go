@@ -48,7 +48,7 @@ type WorkersHub struct {
 
 // WorkerCommands start a worker that asks to join, each in one line.
 type WorkerCommands struct {
-	Linux     string               `json:"linux" doc:"Adds the signed package list, installs the watchmymedia-worker package and starts it, asking this server (--server <id>,<address>); run on the machine that converts."`
+	Linux     string               `json:"linux" doc:"Adds the signed package list, installs the watchmymedia-worker package and starts it, asking this server (--server <id>,<address>,<key>, where the key is this server's public key, which the worker pins); run on the machine that converts."`
 	Docker    string               `json:"docker" doc:"docker run on the host's network, asking this server (WATCHMYMEDIA_WORKER_SERVER), with the worker's key kept in a volume; it converts on the processor."`
 	DockerGPU *WorkerDockerGPU     `json:"dockerGpu,omitempty" required:"false" doc:"The docker line with each GPU given to the container."`
 	Update    *WorkerUpdateCommand `json:"update,omitempty" required:"false" doc:"What moves a worker to this server's exact version, by how it was installed (a worker's install)."`
