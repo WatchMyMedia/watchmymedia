@@ -2,6 +2,7 @@ package winui
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"unsafe"
 
@@ -29,6 +30,7 @@ const (
 	idStarts
 	idShield
 	idAwake
+	idAwakeShield
 	idLogs
 	idUseServer
 	idLeave
@@ -84,7 +86,9 @@ func settingsTemplate() []byte {
 		label(idStartsLabel, 122, "Starts"),
 		{id: idStarts, class: classComboBox, style: wsTabStop | wsVScroll | cbsDropList, x: field, y: 121, cx: width - field - 14, cy: 60},
 		{id: idShield, class: classStatic, style: ssIcon, x: width - 10, y: 122, cx: 10, cy: 10},
-		{id: idAwake, class: classButton, text: "Keep this PC awake while it converts on power", style: wsTabStop | bsAutoCheck, x: left, y: 142, cx: width - left, cy: 12},
+		// It stays awake while it converts, whatever this says.
+		{id: idAwake, class: classButton, text: "Keep this PC awake on power, ready to convert", style: wsTabStop | bsAutoCheck, x: left, y: 142, cx: width - left - 14, cy: 12},
+		{id: idAwakeShield, class: classStatic, style: ssIcon, x: width - 10, y: 143, cx: 10, cy: 10},
 		{id: idLogs, class: classButton, text: "Show logs", style: wsTabStop | bsPushButton, x: left, y: 164, cx: 70, cy: 14},
 		{id: idUseServer, class: classButton, text: "Use as a server…", style: wsTabStop | bsPushButton, x: left + 74, y: 164, cx: 84, cy: 14},
 		{id: idLeave, class: classButton, style: wsTabStop | bsPushButton, x: left + 162, y: 164, cx: width - left - 162, cy: 14},
@@ -103,7 +107,10 @@ func (s *settingsWindow) init(*window) {
 	// Windows' shield beside Starts: the service needs an administrator.
 	if icon := smallShield(); icon != 0 {
 		s.send(idShield, stmSetIcon, icon, 0)
+		s.send(idAwakeShield, stmSetIcon, icon, 0)
 	}
+	// The service's Keep awake is the PC's, and needs one too.
+	s.show(s.w.opts.Service, idAwakeShield)
 	s.setText(idVersion, "WatchMyMedia "+s.w.app.version)
 	s.render()
 	setForeground.Call(s.hwnd)
@@ -139,10 +146,9 @@ func (s *settingsWindow) render() {
 		s.starts = starts
 		s.send(idStarts, cbSetCurSel, uintptr(starts), 0)
 	}
-	s.check(idAwake, w.opts.Service || keepAwakeOn())
-	// The service keeps the PC awake itself.
-	s.enable(!w.opts.Service, idAwake)
+	s.check(idAwake, w.keepAwakeSetting())
 	s.setText(idLeave, "Leave "+st.ServerName()+"…")
+	s.shield(idLeave, w.opts.Service)
 	s.enable(have, idLeave)
 }
 
@@ -184,10 +190,15 @@ func (s *settingsWindow) command(_ *window, id, code uint16) bool {
 	case id == idChange:
 		w.openSetup(worker.StepServer)
 	case id == idAwake:
-		if err := setKeepAwake(s.checked(idAwake)); err != nil {
-			Error(err)
-		}
-		postMessage.Call(w.app.window, statusMessage, 0, 0)
+		on := s.checked(idAwake)
+		go func() {
+			if err := w.setKeepAwakeSetting(on); err != nil && !errors.Is(err, errQuiet) {
+				Error(err)
+			}
+			// It shows what was kept, which a declined change isn't.
+			s.post(msgRefresh, 0)
+			postMessage.Call(w.app.window, statusMessage, 0, 0)
+		}()
 	case id == idLogs:
 		w.showLogs()
 	case id == idUseServer:

@@ -2,7 +2,9 @@ package winui
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -71,15 +73,15 @@ func RunWorker(o WorkerOptions) error {
 		if err != nil {
 			return err
 		}
-		cfg.Dir, cfg.Restart = dir, service.RestartWorker
+		cfg.Dir, cfg.Restart, cfg.Admin = dir, service.RestartWorker, w.admin
 	} else {
-		cfg.Executable, cfg.Dir, cfg.Install, cfg.Keys = o.Server, filepath.Join(o.DataDir, "Worker"), "windows-app", w.keys
+		cfg.Executable, cfg.Dir, cfg.Install, cfg.Keys = o.Server, w.dir(), "windows-app", w.keys
 		// Within the ten seconds an update gives the tray to quit.
 		cfg.StopTimeout = 8 * time.Second
-		cfg.Server = func() string { return w.kept().Address() }
 	}
 	w.c = worker.New(cfg)
-	if !o.Service && w.saved.Role == worker.RoleWorker && w.saved.Server != nil {
+	// It runs from the start: setup chooses the server through it.
+	if !o.Service && w.saved.Role == worker.RoleWorker {
 		w.c.Start()
 	}
 	a := &app{version: o.Version, worker: w, notified: map[string]bool{}}
@@ -92,6 +94,74 @@ func RunWorker(o WorkerOptions) error {
 		w.c.Run(ctx)
 	})
 }
+
+// dir is the worker's folder in this account.
+func (w *workerUI) dir() string { return filepath.Join(w.opts.DataDir, "Worker") }
+
+// admin asks the service's program, as an administrator, for what its users
+// may not ask, after Windows asks for one.
+func (w *workerUI) admin(_ context.Context, do string, choice worker.Choice) error {
+	return w.elevated("worker-control", do, choice)
+}
+
+// elevated runs one of the worker service's -service actions as an
+// administrator, and says what went wrong in it.
+func (w *workerUI) elevated(action, do string, choice worker.Choice) error {
+	work, err := os.MkdirTemp("", "WatchMyMedia-worker-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(work)
+	progress := filepath.Join(work, "progress.json")
+	proc, err := elevate("-service", action, "-do", do, "-server-id", choice.ID, "-server-address", choice.Address, "-progress", progress)
+	if errors.Is(err, errDeclined) {
+		return errQuiet
+	}
+	if err != nil {
+		return err
+	}
+	if exitCode(proc) != 0 {
+		if p := service.ReadProgress(progress); p.Message != "" {
+			return errors.New(p.Message)
+		}
+		return errors.New("the worker service didn't take the change")
+	}
+	return nil
+}
+
+// LeaveWorker has the server this account's worker joined forget it, as
+// WatchMyMedia is uninstalled, and forgets its key and server. The tray has
+// quit by then: the server takes one worker a PC. A server it can't reach
+// is left as it is, and so are the key and server, for a new install.
+func LeaveWorker(dataDir string) error {
+	dir := filepath.Join(dataDir, "Worker")
+	if _, err := os.Stat(filepath.Join(dir, worker.FollowedFile)); err != nil {
+		return nil // never told a server
+	}
+	keys := worker.Credentials{Target: worker.KeyTarget}
+	key, err := keys.Load()
+	if err != nil {
+		return err
+	}
+	_ = os.MkdirAll(filepath.Join(dir, "Logs"), 0o700)
+	log, err := os.OpenFile(filepath.Join(dir, "Logs", "worker.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	defer log.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := worker.LeaveNow(ctx, serverExe(), dir, "windows-app", key, log); err != nil {
+		fmt.Fprintf(log, "WatchMyMedia couldn't leave its server as it was uninstalled: %v\n", err)
+		return nil
+	}
+	_ = os.Remove(filepath.Join(dir, worker.FollowedFile))
+	_ = os.Remove(filepath.Join(dir, worker.KeyFileName))
+	return keys.Delete()
+}
+
+// errQuiet: the person said no to Windows' question; nothing to say.
+var errQuiet = errors.New("declined")
 
 // kept is what the tray keeps about the PC.
 func (w *workerUI) kept() worker.Saved { w.mu.Lock(); defer w.mu.Unlock(); return w.saved }
@@ -169,25 +239,16 @@ func (w *workerUI) message(msg uint32, wp, lp uintptr) (uintptr, bool) {
 func (w *workerUI) statusChanged() {
 	v := w.c.View()
 	w.keepAwake()
-	if !w.opts.Service && v.Have {
-		w.mu.Lock()
-		changed := w.saved.Follow(v.Status)
-		w.mu.Unlock()
-		if changed {
-			w.save(func(*worker.Saved) {})
-		}
-	}
 	if v.Have && v.Status.Update != nil {
 		w.update(v.Status.Update.Version)
 	}
 }
 
-// keepAwake keeps the PC from sleeping while it converts on mains power,
-// unless Settings says not to. The service keeps it awake itself.
+// keepAwake holds off sleep as worker.KeepAwake says. The service's host
+// does it for the service, not the tray.
 func (w *workerUI) keepAwake() {
-	v := w.c.View()
-	on := !w.opts.Service && keepAwakeOn() && v.Have && v.Status.Plays > 0 && power.OnPower()
-	w.app.awake.Set(on, "WatchMyMedia is converting video")
+	on := !w.opts.Service && worker.KeepAwake(w.c.View(), power.OnPower(), keepAwakeOn())
+	w.app.awake.Set(on, "WatchMyMedia converts video for its server")
 }
 
 // update installs version, which the server runs, once the update feed
@@ -304,7 +365,7 @@ func (w *workerUI) quit() {
 func (w *workerUI) do(action func(ctx context.Context) error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	if err := action(ctx); err != nil {
+	if err := action(ctx); err != nil && !errors.Is(err, errQuiet) {
 		if errors.Is(err, worker.ErrNotRunning) {
 			err = errors.New("The worker isn't running yet. Try again in a moment.")
 		}
@@ -343,8 +404,8 @@ func (w *workerUI) starts() worker.Starts {
 	return worker.StartsWhenOpened
 }
 
-// keepAwakeOn is Settings' "Keep this PC awake while it converts", on
-// unless turned off.
+// keepAwakeOn is Settings' Keep awake in this account, on unless turned
+// off; the service has its own (service.WorkerKeepAwake).
 func keepAwakeOn() bool {
 	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\WatchMyMedia`, registry.QUERY_VALUE)
 	if err != nil {
@@ -353,6 +414,27 @@ func keepAwakeOn() bool {
 	defer k.Close()
 	v, _, err := k.GetIntegerValue("KeepAwake")
 	return err != nil || v != 0
+}
+
+// keepAwakeSetting is the Keep awake Settings shows: the service's, or
+// this account's.
+func (w *workerUI) keepAwakeSetting() bool {
+	if w.opts.Service {
+		return service.WorkerKeepAwake()
+	}
+	return keepAwakeOn()
+}
+
+// setKeepAwakeSetting changes it; the service's, as an administrator.
+func (w *workerUI) setKeepAwakeSetting(on bool) error {
+	if !w.opts.Service {
+		return setKeepAwake(on)
+	}
+	do := "off"
+	if on {
+		do = "on"
+	}
+	return w.elevated("worker-keep-awake", do, worker.Choice{})
 }
 
 func setKeepAwake(on bool) error {
@@ -465,12 +547,18 @@ var workerStages = []stage{{service.StageMake, "Make the WatchMyMedia worker ser
 var workerBackStages = []stage{{service.StageStart, "Stop the worker service"}, {service.StageMake, "Remove it"}}
 
 // installService moves the worker into the service: the app's worker
-// stops, and the service takes its key and server.
+// stops first, as the server takes one worker a PC, and the service takes
+// its key, its server and Keep awake.
 func (w *workerUI) installService(owner uintptr) bool {
 	key, err := w.keys.Load()
 	if err != nil {
 		Error(err)
 		return false
+	}
+	awake := keepAwakeOn()
+	prep := service.WorkerPrep{Key: key, KeepAwake: &awake}
+	if b, err := os.ReadFile(filepath.Join(w.dir(), worker.FollowedFile)); err == nil {
+		prep.Server = b
 	}
 	work, err := os.MkdirTemp("", "WatchMyMedia-worker-")
 	if err != nil {
@@ -479,7 +567,7 @@ func (w *workerUI) installService(owner uintptr) bool {
 	}
 	defer os.RemoveAll(work)
 	prepFile, progressFile := filepath.Join(work, "prep.json"), filepath.Join(work, "progress.json")
-	if err = writeJSON(prepFile, service.WorkerPrep{Key: key, Saved: w.kept()}); err != nil {
+	if err = writeJSON(prepFile, prep); err != nil {
 		Error(err)
 		return false
 	}
@@ -506,28 +594,29 @@ func (w *workerUI) installService(owner uintptr) bool {
 		}
 		return false
 	}
-	// The service keeps the key now.
+	// The service keeps them now.
 	_ = w.keys.Delete()
+	_ = os.Remove(filepath.Join(w.dir(), worker.FollowedFile))
 	return true
 }
 
 // removeService moves the worker back into the person's account, with the
-// service's key and the server it follows.
+// service's key, the server it follows and Keep awake. The service stops
+// first, as the server takes one worker a PC.
 func (w *workerUI) removeService(owner uintptr, title string) bool {
 	dir, err := service.WorkerDir()
 	if err != nil {
 		Error(err)
 		return false
 	}
-	follows := worker.LoadSaved(dir)
 	work, err := os.MkdirTemp("", "WatchMyMedia-worker-")
 	if err != nil {
 		Error(err)
 		return false
 	}
 	defer os.RemoveAll(work)
-	keyFile, progressFile := filepath.Join(work, "key"), filepath.Join(work, "progress.json")
-	proc, err := elevate("-service", "worker-remove", "-to", keyFile, "-progress", progressFile)
+	progressFile := filepath.Join(work, "progress.json")
+	proc, err := elevate("-service", "worker-remove", "-to", work, "-progress", progressFile)
 	if err != nil {
 		if !errors.Is(err, errDeclined) {
 			Error(err)
@@ -540,33 +629,45 @@ func (w *workerUI) removeService(owner uintptr, title string) bool {
 		w.app.switchFailed(p, "Couldn't remove the worker service", "the worker service runs as before", filepath.Join(dir, "Logs"))
 		return false
 	}
-	if b, err := os.ReadFile(keyFile); err == nil && len(b) > 0 {
-		if err = w.keys.Save(string(b)); err != nil {
+	var back service.WorkerPrep
+	if b, err := os.ReadFile(filepath.Join(work, service.WorkerHandBack)); err == nil {
+		_ = json.Unmarshal(b, &back)
+	}
+	if back.Key != "" {
+		if err = w.keys.Save(back.Key); err != nil {
 			Error(err)
 		}
 	}
-	w.save(func(s *worker.Saved) {
-		s.Role, s.Done = worker.RoleWorker, true
-		if follows.Server != nil {
-			s.Server = follows.Server
+	if len(back.Server) > 0 {
+		if err = os.MkdirAll(w.dir(), 0o700); err == nil {
+			err = os.WriteFile(filepath.Join(w.dir(), worker.FollowedFile), back.Server, 0o600)
 		}
-	})
+		if err != nil {
+			Error(err)
+		}
+	}
+	if back.KeepAwake != nil {
+		_ = setKeepAwake(*back.KeepAwake)
+	}
+	w.save(func(s *worker.Saved) { s.Role, s.Done = worker.RoleWorker, true })
 	return true
 }
 
 // leave is Settings' "Leave …": the server forgets this PC, and setup
-// opens to choose another.
+// opens to choose another. The service's needs an administrator.
 func (w *workerUI) leave(owner uintptr) {
 	v := w.c.View()
-	if !ask(owner, worker.LeaveAsk(v.Status.ServerName())) {
+	if !ask(owner, worker.LeaveAsk(v.Status.ServerName(), w.opts.Service)) {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := w.c.Leave(ctx); err != nil {
-		Error(err)
+		if !errors.Is(err, errQuiet) {
+			Error(err)
+		}
 		return
 	}
-	w.save(func(s *worker.Saved) { s.Server, s.Done = nil, false })
+	w.save(func(s *worker.Saved) { s.Done = false })
 	w.openSetup(worker.StepServer)
 }

@@ -36,9 +36,9 @@ func DesktopAction(action string, startAtLogin bool) error {
 	case "stop":
 		args = append(args, "-quit")
 	case "uninstall":
-		args = append(args, "-disable-login", "-quit")
+		args = append(args, "-disable-login", "-quit", "-leave")
 	case "remove-data":
-		args = append(args, "-disable-login", "-quit", "-remove-data")
+		args = append(args, "-disable-login", "-quit", "-leave", "-remove-data")
 	default:
 		return fmt.Errorf("unknown desktop action %q", action)
 	}

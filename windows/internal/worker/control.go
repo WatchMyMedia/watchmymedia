@@ -18,8 +18,13 @@ import (
 )
 
 // ControlFile is where the worker program writes its control address and
-// token, in its working folder, each time it starts.
-const ControlFile = "control.json"
+// token, in its working folder, each time it starts. The service's program
+// lets the PC's users read it, and its token takes the status, settings and
+// a new test only; AdminFile's, for Administrators, takes everything.
+const (
+	ControlFile = "control.json"
+	AdminFile   = "control-admin.json"
+)
 
 // Control is control.json: the loopback address the program answers on,
 // and the token it wants.
@@ -29,17 +34,29 @@ type Control struct {
 }
 
 // ReadControl reads a working folder's control.json.
-func ReadControl(dir string) (Control, error) {
+func ReadControl(dir string) (Control, error) { return readControl(dir, ControlFile) }
+
+// ReadAdminControl reads the service's control-admin.json, as an
+// administrator, or its control.json from a program that writes only one.
+func ReadAdminControl(dir string) (Control, error) {
+	c, err := readControl(dir, AdminFile)
+	if errors.Is(err, os.ErrNotExist) {
+		return ReadControl(dir)
+	}
+	return c, err
+}
+
+func readControl(dir, name string) (Control, error) {
 	var c Control
-	b, err := os.ReadFile(filepath.Join(dir, ControlFile))
+	b, err := os.ReadFile(filepath.Join(dir, name))
 	if err != nil {
 		return c, err
 	}
 	if err = json.Unmarshal(b, &c); err != nil {
-		return c, fmt.Errorf("%s: %w", ControlFile, err)
+		return c, fmt.Errorf("%s: %w", name, err)
 	}
 	if c.Token == "" {
-		return c, fmt.Errorf("%s has no token", ControlFile)
+		return c, fmt.Errorf("%s has no token", name)
 	}
 	if _, err = controlURL(c.Address); err != nil {
 		return c, err
@@ -137,29 +154,28 @@ func (c *Client) Change(ctx context.Context, s Settings) (Status, error) {
 	return out, c.do(ctx, http.MethodPost, "/api/control/settings", s, &out)
 }
 
-// AskAgain makes a new request, with a new code.
-func (c *Client) AskAgain(ctx context.Context) error {
-	return c.do(ctx, http.MethodPost, "/api/control/ask-again", struct{}{}, nil)
+// The routes that change what the program does; each answers the status.
+const (
+	DoAskAgain = "ask-again" // a new request, with a new code
+	DoServer   = "server"    // follow another server, leaving the old one
+	DoLeave    = "leave"     // the server forgets this PC; it looks for one again
+	DoRetest   = "retest"    // test what it converts with again
+)
+
+// Choice is the server to follow, by the id it announces or its address.
+type Choice struct {
+	ID      string `json:"id,omitempty"`
+	Address string `json:"address,omitempty"`
 }
 
-// Follow points the program at another server, which it asks to join.
-func (c *Client) Follow(ctx context.Context, id, address string) error {
-	body := struct {
-		ID      string `json:"id,omitempty"`
-		Address string `json:"address,omitempty"`
-	}{id, address}
-	return c.do(ctx, http.MethodPost, "/api/control/server", body, nil)
-}
-
-// Leave has the server forget this PC and revoke its key.
-func (c *Client) Leave(ctx context.Context) error {
-	return c.do(ctx, http.MethodPost, "/api/control/leave", struct{}{}, nil)
-}
-
-// Retest tests what the PC converts with again, as for a graphics card
-// whose driver was just updated.
-func (c *Client) Retest(ctx context.Context) error {
-	return c.do(ctx, http.MethodPost, "/api/control/retest", struct{}{}, nil)
+// Do asks for one of the changes above; choice goes with DoServer.
+func (c *Client) Do(ctx context.Context, do string, choice Choice) (Status, error) {
+	var body any = struct{}{}
+	if do == DoServer {
+		body = choice
+	}
+	var out Status
+	return out, c.do(ctx, http.MethodPost, "/api/control/"+do, body, &out)
 }
 
 func (c *Client) do(ctx context.Context, method, path string, in, out any) error {

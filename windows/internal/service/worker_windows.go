@@ -4,10 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 
@@ -68,7 +72,7 @@ func installWorker(o Options) error {
 }
 
 // workerFolder makes the service's folder with its permissions, and puts
-// the key and the server in it.
+// the key, sealed, the server and Keep awake in it.
 func workerFolder(dir string, prep WorkerPrep) error {
 	sid, err := lookupAccount(WorkerAccount)
 	if err != nil {
@@ -80,9 +84,10 @@ func workerFolder(dir string, prep WorkerPrep) error {
 			return &stepError{"CreateDirectory", err}
 		}
 	}
-	// The PC's users may list the folder and read the files directly in
-	// it (OI, NP: not in the folders below), which the tray reads.
-	if err = protect(dir, sid, "(A;OINP;FR;;;BU)"); err != nil {
+	// The PC's users may list the folder (this folder only: list, read
+	// attributes, synchronize), to watch for the control file the program
+	// lets them read; nothing in it is theirs otherwise.
+	if err = protect(dir, sid, "(A;;0x100081;;;BU)"); err != nil {
 		return &stepError{"SetNamedSecurityInfo", err}
 	}
 	if err = protect(keys, sid, ""); err != nil {
@@ -92,22 +97,31 @@ func workerFolder(dir string, prep WorkerPrep) error {
 		return &stepError{"SetNamedSecurityInfo", err}
 	}
 	if prep.Key != "" {
-		if err = os.WriteFile(WorkerKeyFile(dir), []byte(prep.Key), 0o600); err != nil {
+		if err = (worker.Sealed{Path: WorkerKeyFile(dir)}).Save(prep.Key); err != nil {
+			return &stepError{"CryptProtectData", err}
+		}
+	}
+	if len(prep.Server) > 0 {
+		if !json.Valid(prep.Server) {
+			return &stepError{"WriteFile", errors.New("the server to follow isn't JSON")}
+		}
+		if err = os.WriteFile(filepath.Join(dir, worker.FollowedFile), prep.Server, 0o600); err != nil {
 			return &stepError{"WriteFile", err}
 		}
 	}
-	if prep.Saved.Server != nil {
-		prep.Saved.Role = worker.RoleWorker
-		if err = prep.Saved.Save(dir); err != nil {
-			return &stepError{"WriteFile", err}
+	if prep.KeepAwake != nil {
+		if err = setWorkerKeepAwake(*prep.KeepAwake); err != nil {
+			return &stepError{"RegSetValueEx", err}
 		}
 	}
 	return nil
 }
 
 // removeWorker is -service worker-remove: stop and delete the service, and
-// its folder but its logs (all of it with -remove-data). With -to, the key
-// goes to that file first, for the tray to keep in the Credential Manager.
+// its folder but its logs (all of it with -remove-data). With -to, a switch
+// to someone's own account, it hands the key and the server to that folder
+// first, for the tray to keep (worker.json, a WorkerPrep). Without, as
+// WatchMyMedia is uninstalled, it has the server forget the PC first.
 func removeWorker(o Options) error {
 	prog := Progress{Stage: StageStart}
 	WriteProgress(o.Progress, prog)
@@ -121,14 +135,26 @@ func removeWorker(o Options) error {
 	}
 	prog.Done, prog.Stage = append(prog.Done, StageStart), StageMake
 	WriteProgress(o.Progress, prog)
+	key, err := (worker.Sealed{Path: WorkerKeyFile(dir)}).Load()
+	if err != nil && o.To != "" {
+		return finish(o.Progress, prog, &failure{StageMake, "WatchMyMedia couldn't read the worker's key.", err}, false)
+	}
 	if o.To != "" {
-		b, err := os.ReadFile(WorkerKeyFile(dir))
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return finish(o.Progress, prog, &failure{StageMake, "WatchMyMedia couldn't read the worker's key.", err}, false)
+		awake := WorkerKeepAwake()
+		prep := WorkerPrep{Key: key, KeepAwake: &awake}
+		if b, err := os.ReadFile(filepath.Join(dir, worker.FollowedFile)); err == nil && json.Valid(b) {
+			prep.Server = b
 		}
-		if err = os.WriteFile(o.To, b, 0o600); err != nil {
+		b, _ := json.Marshal(prep)
+		if err = os.WriteFile(filepath.Join(o.To, WorkerHandBack), b, 0o600); err != nil {
 			return finish(o.Progress, prog, &failure{StageMake, "WatchMyMedia couldn't hand the worker's key back.", err}, false)
 		}
+	} else if key != "" && o.Server != "" {
+		// Best effort: a server that can't be reached keeps the PC on its
+		// list until an admin removes it.
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		_ = worker.LeaveNow(ctx, o.Server, dir, "windows-service", key, io.Discard)
+		cancel()
 	}
 	keep := "Logs"
 	if o.RemoveData {
@@ -139,6 +165,85 @@ func removeWorker(o Options) error {
 	}
 	prog.Done = append(prog.Done, StageMake)
 	return finish(o.Progress, prog, nil, false)
+}
+
+// WorkerHandBack is the file -service worker-remove -to writes.
+const WorkerHandBack = "worker.json"
+
+// workerControl is -service worker-control -do server|ask-again|leave, as
+// an administrator: what the service's program takes only through the file
+// only Administrators may read. Another server and leaving forget the key
+// the old server approved. It reports to -progress, for the tray to say
+// what went wrong.
+func workerControl(o Options) error {
+	return finish(o.Progress, Progress{Stage: "control"}, askWorker(o), false)
+}
+
+func askWorker(o Options) error {
+	dir, err := WorkerDir()
+	if err != nil {
+		return err
+	}
+	switch o.Do {
+	case worker.DoServer, worker.DoAskAgain, worker.DoLeave:
+	default:
+		return fmt.Errorf("-service worker-control -do takes server, ask-again or leave, not %q", o.Do)
+	}
+	ctl, err := worker.ReadAdminControl(dir)
+	if err != nil {
+		return fmt.Errorf("the worker service isn't answering: %w", err)
+	}
+	c, err := worker.NewClient(ctl)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if _, err = c.Do(ctx, o.Do, o.Choice); err != nil {
+		return err
+	}
+	if o.Do == worker.DoServer || o.Do == worker.DoLeave {
+		return (worker.Sealed{Path: WorkerKeyFile(dir)}).Delete()
+	}
+	return nil
+}
+
+// The worker service's Keep awake, for the PC rather than one person: on
+// unless turned off. Its users may read it; an administrator changes it
+// (-service worker-keep-awake -do on|off).
+const keepAwakeKey, keepAwakeValue = `SOFTWARE\WatchMyMedia`, "WorkerKeepAwake"
+
+// WorkerKeepAwake is the worker service's Keep awake.
+func WorkerKeepAwake() bool {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, keepAwakeKey, registry.QUERY_VALUE|registry.WOW64_64KEY)
+	if err != nil {
+		return true
+	}
+	defer k.Close()
+	v, _, err := k.GetIntegerValue(keepAwakeValue)
+	return err != nil || v != 0
+}
+
+func setWorkerKeepAwake(on bool) error {
+	k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, keepAwakeKey, registry.SET_VALUE|registry.WOW64_64KEY)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	v := uint32(0)
+	if on {
+		v = 1
+	}
+	return k.SetDWordValue(keepAwakeValue, v)
+}
+
+func workerKeepAwake(o Options) error {
+	err := fmt.Errorf("-service worker-keep-awake -do takes on or off, not %q", o.Do)
+	if o.Do == "on" || o.Do == "off" {
+		err = setWorkerKeepAwake(o.Do == "on")
+	}
+	return finish(o.Progress, Progress{Stage: "control"}, err, false)
 }
 
 // WorkerStatus is the worker's service as the tray sees it.
@@ -181,9 +286,9 @@ func RestartWorker() error {
 func runWorker(o Options) error { return svc.Run(WorkerName, &workerHost{server: o.Server}) }
 
 // workerHost runs the worker program for the service, as the tray does in
-// someone's own account: it starts it again when it stops, keeps the server
-// it joins for the next start, and keeps the PC awake while it converts on
-// mains power.
+// someone's own account: it starts it again when it stops, keeps its key
+// sealed, and holds off sleep as worker.KeepAwake says. The tray in each
+// account only watches.
 type workerHost struct{ server string }
 
 func (h *workerHost) Execute(_ []string, requests <-chan svc.ChangeRequest, status chan<- svc.Status) (bool, uint32) {
@@ -193,8 +298,7 @@ func (h *workerHost) Execute(_ []string, requests <-chan svc.ChangeRequest, stat
 		return true, 1
 	}
 	changed := make(chan struct{}, 1)
-	c := worker.New(worker.Config{Executable: h.server, Dir: dir, Install: "windows-service", KeyFile: WorkerKeyFile(dir),
-		Server: func() string { return worker.LoadSaved(dir).Address() },
+	c := worker.New(worker.Config{Executable: h.server, Dir: dir, Install: "windows-service", Keys: worker.Sealed{Path: WorkerKeyFile(dir)},
 		OnChange: func() {
 			select {
 			case changed <- struct{}{}:
@@ -209,8 +313,7 @@ func (h *workerHost) Execute(_ []string, requests <-chan svc.ChangeRequest, stat
 	var awake power.Request
 	defer awake.Release()
 	keepAwake := func() {
-		v := c.View()
-		awake.Set(v.Have && v.Status.Plays > 0 && power.OnPower(), "WatchMyMedia is converting video")
+		awake.Set(worker.KeepAwake(c.View(), power.OnPower(), WorkerKeepAwake()), "WatchMyMedia converts video for its server")
 	}
 	for {
 		select {
@@ -229,10 +332,6 @@ func (h *workerHost) Execute(_ []string, requests <-chan svc.ChangeRequest, stat
 			}
 		case <-changed:
 			keepAwake()
-			saved := worker.LoadSaved(dir)
-			if saved.Follow(c.View().Status) {
-				_ = saved.Save(dir)
-			}
 		}
 	}
 }

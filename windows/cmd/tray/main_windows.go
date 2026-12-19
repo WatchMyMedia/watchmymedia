@@ -29,18 +29,22 @@ func main() {
 	enableLogin := flag.Bool("enable-login", false, "Enable sign-in startup for this user")
 	disableLogin := flag.Bool("disable-login", false, "Disable sign-in startup for this user")
 	removeData := flag.Bool("remove-data", false, "Remove this user's default data after quitting")
+	leave := flag.Bool("leave", false, "With -quit: have the server this user's worker joined forget it (uninstall)")
 	configureOnly := flag.Bool("configure-login", false, "Save the startup preference and exit")
 	checkIdle := flag.Bool("check-install-idle", false, "Check that no other process uses this installation")
 	checkPlatform := flag.Bool("check-platform", false, "Check desktop requirements without starting or showing a dialog")
 	platformReport := flag.String("platform-report", "", "Write a local desktop-platform JSON report and exit")
-	serviceAction := flag.String("service", "", "install, start, stop, status, grant, remove, prep, switch, switch-back or cleanup the server's Windows service (elevated, except status, prep and cleanup); worker-install, worker-start, worker-stop or worker-remove the worker's")
+	serviceAction := flag.String("service", "", "install, start, stop, status, grant, remove, prep, switch, switch-back or cleanup the server's Windows service (elevated, except status, prep and cleanup); worker-install, worker-start, worker-stop, worker-remove, worker-control or worker-keep-awake the worker's")
 	servicePath := flag.String("path", "", "Folders -service grant gives the service read access to, separated by |")
 	serviceWrite := flag.String("write", "", "Folders -service grant gives the service read and write access to (recordings), separated by |")
 	migrateFrom := flag.String("migrate-from", "", "A per-user data folder -service install copies into the service's, or -service prep reads")
 	prep := flag.String("prep", "", "The file -service prep writes and -service switch reads")
 	fromDesktop := flag.Bool("from-desktop", false, "-service switch: move the signed-in desktop user's server (the installer)")
-	to := flag.String("to", "", "-service switch-back: the per-user data folder to move the service's data to; worker-remove: the file its key goes to")
-	progress := flag.String("progress", "", "-service switch and switch-back: where to report their stages")
+	to := flag.String("to", "", "-service switch-back: the per-user data folder to move the service's data to; worker-remove: the folder its key, server and Keep awake go to (without it, the worker leaves its server)")
+	progress := flag.String("progress", "", "-service switch, switch-back, worker-control and worker-keep-awake: where to report their stages")
+	do := flag.String("do", "", "-service worker-control: server, ask-again or leave; worker-keep-awake: on or off")
+	serverID := flag.String("server-id", "", "-service worker-control -do server: the server's id, when it is known")
+	serverAddress := flag.String("server-address", "", "-service worker-control -do server: the server's address")
 	flag.Parse()
 	report = func(e error) {
 		if *noBrowser {
@@ -82,7 +86,8 @@ func main() {
 	}
 	if *serviceAction != "" {
 		o := service.Options{Paths: split(*servicePath), Write: split(*serviceWrite), MigrateFrom: *migrateFrom, Prep: *prep,
-			FromDesktop: *fromDesktop, To: *to, Progress: *progress, RemoveData: *removeData}
+			FromDesktop: *fromDesktop, To: *to, Progress: *progress, RemoveData: *removeData,
+			Do: *do, Choice: worker.Choice{ID: *serverID, Address: *serverAddress}}
 		if e := serviceCommand(*serviceAction, *data, *port, o); e != nil {
 			report(e)
 			os.Exit(1)
@@ -111,12 +116,17 @@ func main() {
 			report(e)
 			os.Exit(1)
 		}
-		if *removeData {
-			base := os.Getenv("LOCALAPPDATA")
-			if base == "" {
-				report(fmt.Errorf("Windows did not provide Local AppData"))
-				os.Exit(1)
+		base := os.Getenv("LOCALAPPDATA")
+		if (*leave || *removeData) && base == "" {
+			report(fmt.Errorf("Windows did not provide Local AppData"))
+			os.Exit(1)
+		}
+		if *leave {
+			if e := winui.LeaveWorker(filepath.Join(base, "WatchMyMedia")); e != nil {
+				report(e)
 			}
+		}
+		if *removeData {
 			if e := os.RemoveAll(filepath.Join(base, "WatchMyMedia")); e != nil {
 				report(e)
 				os.Exit(1)

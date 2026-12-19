@@ -16,28 +16,56 @@ import (
 	"time"
 )
 
-// golden is the status in every field the server's repository keeps for
-// the Go, Swift and Windows sides to decode.
-const golden = "../../../server/internal/workers/testdata/control-status.json"
+// The statuses the server's repository keeps for the Go, Swift and Windows
+// sides to decode: one with every field, and one with only those every
+// status has, so the app takes every other field as optional.
+const (
+	golden        = "../../../server/internal/workers/testdata/control-status.json"
+	goldenMinimal = "../../../server/internal/workers/testdata/control-status-minimal.json"
+)
 
-func TestTheServersStatusDecodesInEveryField(t *testing.T) {
-	b, err := os.ReadFile(golden)
-	if errors.Is(err, os.ErrNotExist) {
-		t.Skip("the server's control status isn't in this checkout yet")
-	}
+// decodeGolden decodes one of them, refusing a field the app doesn't know:
+// that is drift. Without the file the test fails: the two sides must not
+// part.
+func decodeGolden(t *testing.T, path string) Status {
+	t.Helper()
+	b, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("the server's control status: %v", err)
 	}
 	d := json.NewDecoder(bytes.NewReader(b))
-	d.DisallowUnknownFields() // a field the app doesn't know is drift
+	d.DisallowUnknownFields()
 	var s Status
 	if err := d.Decode(&s); err != nil {
 		t.Fatalf("the Windows app can't read the server's status: %v", err)
 	}
+	return s
+}
+
+func TestTheServersStatusWithOnlyWhatEveryStatusHas(t *testing.T) {
+	s := decodeGolden(t, goldenMinimal)
+	if s.Rev == "" || s.State == "" || s.Name == "" || s.Server.Address != "" || s.Servers != nil || s.Update != nil {
+		t.Errorf("%+v", s)
+	}
+	// Nothing optional is there, and every screen still has words.
+	v := View{Phase: PhaseRunning, Status: s, Have: true}
+	if head, sub := Describe(v, ""); head == "" || sub == "" {
+		t.Errorf("%q %q", head, sub)
+	}
+	if p := (Setup{Role: RoleWorker}).Page(v, time.Now()); p.Step != StepServer {
+		t.Errorf("%+v", p)
+	}
+	if s.Limit() != 0 || s.ConvertsWith() != "The processor" || s.ServerName() != "your server" {
+		t.Errorf("%d %q %q", s.Limit(), s.ConvertsWith(), s.ServerName())
+	}
+}
+
+func TestTheServersStatusDecodesInEveryField(t *testing.T) {
+	s := decodeGolden(t, golden)
 	// Every field is set in it, so each must have come through.
 	if s.Rev == "" || s.State == "" || s.Server.ID == "" || s.Server.Name == "" || s.Server.Address == "" || s.Server.Version == "" ||
-		s.Code == "" || s.ExpiresAt.IsZero() || s.MaxPlays == 0 || s.MeasuredPlays == 0 || s.Name == "" || s.Encoder == "" ||
-		s.GPU == "" || s.Error == "" || s.Update == nil || s.Update.Version == "" {
+		len(s.Servers) == 0 || s.Servers[0].Address == "" || s.Code == "" || s.ExpiresAt.IsZero() || s.MaxPlays == 0 || s.MeasuredPlays == 0 ||
+		s.Name == "" || s.Encoder == "" || s.GPU == "" || s.Error == "" || s.Update == nil || s.Update.Version == "" {
 		t.Errorf("a field didn't decode: %+v", s)
 	}
 	known := map[string]bool{StateFinding: true, StateAsking: true, StateWaiting: true, StateTurnedAway: true, StateTesting: true,
@@ -45,7 +73,7 @@ func TestTheServersStatusDecodesInEveryField(t *testing.T) {
 	if !known[s.State] {
 		t.Errorf("state %q isn't one the app knows", s.State)
 	}
-	if e := map[string]bool{ErrNotLocal: true, ErrNoAnswer: true, ErrBusy: true, ErrVersion: true, ErrNoGPU: true, ErrExpired: true}; !e[s.Error] {
+	if e := map[string]bool{ErrNotLocal: true, ErrNoAnswer: true, ErrBusy: true, ErrVersion: true, ErrNoGPU: true, ErrExpired: true, ErrDuplicate: true}; !e[s.Error] {
 		t.Errorf("error %q isn't one the app knows", s.Error)
 	}
 }
@@ -78,7 +106,7 @@ type fake struct {
 
 func newFake(t *testing.T) *fake {
 	f := &fake{t: t, token: "secret-token", changed: make(chan struct{}), bodies: map[string]string{}, refuse: map[string]int{},
-		status: Status{Rev: "1", State: StateWaiting, Code: "M3TA", Server: ServerInfo{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.10:27587", Version: "3.3.0"}}}
+		status: Status{Rev: "1", State: StateWaiting, Code: "M3TA", Server: Server{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.10:27587", Version: "3.3.0"}}}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
 	return f
@@ -147,10 +175,20 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		_ = json.NewEncoder(w).Encode(f.status)
 		f.mu.Unlock()
-	case "/api/control/ask-again", "/api/control/server", "/api/control/retest":
+	case "/api/control/ask-again", "/api/control/server", "/api/control/retest", "/api/control/leave":
+		var in Choice
+		_ = json.Unmarshal(b, &in)
+		f.set(func(s *Status) {
+			switch r.URL.Path {
+			case "/api/control/server":
+				s.State, s.Code, s.Server = StateAsking, "", Server{ID: in.ID, Address: in.Address}
+			case "/api/control/leave":
+				s.State, s.Code, s.Server = StateFinding, "", Server{}
+			}
+		})
+		f.mu.Lock()
 		_ = json.NewEncoder(w).Encode(f.status)
-	case "/api/control/leave":
-		w.WriteHeader(http.StatusNoContent)
+		f.mu.Unlock()
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}
@@ -212,12 +250,13 @@ func TestTheClientsRoutesAndRefusals(t *testing.T) {
 	if _, err := c.Change(ctx, Settings{Name: &name}); err != nil || strings.Contains(f.bodies["/api/control/settings"], "paused") {
 		t.Errorf("unchanged settings sent: %s %v", f.bodies["/api/control/settings"], err)
 	}
-	if err := c.Follow(ctx, "srv-2", "http://192.0.2.31:27587"); err != nil || f.bodies["/api/control/server"] != `{"id":"srv-2","address":"http://192.0.2.31:27587"}` {
+	if _, err := c.Do(ctx, DoServer, Choice{ID: "srv-2", Address: "http://192.0.2.31:27587"}); err != nil || f.bodies["/api/control/server"] != `{"id":"srv-2","address":"http://192.0.2.31:27587"}` {
 		t.Errorf("follow sent %s: %v", f.bodies["/api/control/server"], err)
 	}
-	for _, call := range []func(context.Context) error{c.AskAgain, c.Leave, c.Retest} {
-		if err := call(ctx); err != nil {
-			t.Error(err)
+	// Each answers the status.
+	for _, do := range []string{DoAskAgain, DoLeave, DoRetest} {
+		if s, err := c.Do(ctx, do, Choice{}); err != nil || s.State == "" {
+			t.Errorf("%s: %+v %v", do, s, err)
 		}
 	}
 	want := []string{"POST /api/control/settings", "POST /api/control/settings", "POST /api/control/server", "POST /api/control/ask-again", "POST /api/control/leave", "POST /api/control/retest"}
@@ -226,7 +265,7 @@ func TestTheClientsRoutesAndRefusals(t *testing.T) {
 	}
 	f.refuse["/api/control/ask-again"] = http.StatusForbidden
 	var he *HTTPError
-	if err := c.AskAgain(ctx); !errors.As(err, &he) || he.Status != 403 || he.Code != "not_local" {
+	if _, err := c.Do(ctx, DoAskAgain, Choice{}); !errors.As(err, &he) || he.Status != 403 || he.Code != "not_local" {
 		t.Errorf("refusal: %v", err)
 	}
 	stale, _ := NewClient(Control{Address: f.control().Address, Token: "old"})
@@ -261,5 +300,17 @@ func TestControlIsOnlyThisPCs(t *testing.T) {
 	}
 	if _, err := ReadControl(dir); err == nil {
 		t.Error("took a half-written file")
+	}
+	// The service's administrators read their own file, when there is one.
+	write(Control{Address: "127.0.0.1:41000", Token: "users"})
+	if c, err := ReadAdminControl(dir); err != nil || c.Token != "users" {
+		t.Errorf("without an admin file: %+v %v", c, err)
+	}
+	b, _ := json.Marshal(Control{Address: "127.0.0.1:41001", Token: "admins"})
+	if err := os.WriteFile(filepath.Join(dir, AdminFile), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := ReadAdminControl(dir); err != nil || c.Token != "admins" {
+		t.Errorf("with one: %+v %v", c, err)
 	}
 }

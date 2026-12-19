@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"cmp"
 	"net"
 	"net/netip"
 	"net/url"
@@ -18,6 +19,28 @@ type Server struct {
 	Name    string `json:"name,omitempty"`
 	Address string `json:"address"` // http://host:port
 	Version string `json:"version,omitempty"`
+}
+
+// Merge is the servers in lists, each address once: setup's own browse and
+// those the program found. Two servers that announce one id at different
+// addresses are both listed, as the program lists them.
+func Merge(lists ...[]Server) []Server {
+	var out []Server
+	at := map[string]int{}
+	for _, list := range lists {
+		for _, s := range list {
+			key := strings.ToLower(s.Address)
+			i, ok := at[key]
+			if !ok {
+				at[key] = len(out)
+				out = append(out, s)
+				continue
+			}
+			o := &out[i]
+			o.ID, o.Name, o.Version = cmp.Or(o.ID, s.ID), cmp.Or(o.Name, s.Name), cmp.Or(o.Version, s.Version)
+		}
+	}
+	return out
 }
 
 // Label is how the server list shows it: its name, or its address.

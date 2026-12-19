@@ -56,6 +56,16 @@ func ChangeStarts(from, to Starts) StartsChange {
 	return StartsChange{SetLogin: true, Login: to == StartsAtSignIn}
 }
 
+// KeepAwake: the PC holds off sleep while the program converts, on battery
+// too, and while it runs on mains power with Keep awake on, so it answers
+// its server when idle. The display still sleeps.
+func KeepAwake(v View, onPower, keepAwake bool) bool {
+	if !v.Have {
+		return false
+	}
+	return v.Status.Plays > 0 || onPower && keepAwake
+}
+
 // QuitAsks: Quit asks first only while plays are converting here, and only
 // when quitting stops them; a service goes on converting.
 func QuitAsks(v View, watching bool) bool {
@@ -109,11 +119,11 @@ func ToServerAsk(server string, plays int, service bool) Ask {
 		Button: "Use as a server", Shield: service}
 }
 
-// LeaveAsk is Leave …'s server.
-func LeaveAsk(server string) Ask {
+// LeaveAsk is Leave …'s server; the service's asks for an administrator.
+func LeaveAsk(server string, service bool) Ask {
 	return Ask{Instruction: "Leave " + server + "?",
 		Content: "This PC stops converting for it, and " + server + " forgets it.\n\nTo help again, set it up and have an admin approve it.",
-		Button:  "Leave"}
+		Button:  "Leave", Shield: service}
 }
 
 // StartsAsk is the question before a change of Starts that needs an
@@ -208,16 +218,21 @@ func Describe(v View, updating string) (string, string) {
 		return "The worker stopped", "Starting it again"
 	case !v.Have:
 		return "Starting…", "For " + server
+	case s.Error == ErrDuplicate:
+		return "Converting elsewhere on this PC", "From another account, or the service"
 	}
 	switch s.State {
 	case StateFinding:
+		if s.Server.Address == "" {
+			return "Not set up yet", "Choose the server this PC helps"
+		}
 		return "Looking for " + server, "On this network"
 	case StateAsking:
 		return "Asking " + server, "To let this PC in"
 	case StateWaiting:
 		return "Waiting for approval", "Code " + s.Code + " on " + server
 	case StateTurnedAway:
-		return "Not approved", "Ask " + server + " again from setup"
+		return "Turned away by " + server, "Ask again from setup"
 	case StateTesting:
 		return "Testing this PC", "To know what it can convert"
 	case StateRemoved:

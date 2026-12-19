@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -17,8 +18,11 @@ import (
 
 // TestHelperWorker stands in for `watchmymedia worker`: it writes
 // control.json and answers the control routes as the program does, with
-// two of its own for the tests, /approve and /remove. It records the
-// environment it was given, and stops when its standard input closes.
+// two of its own for the tests, /approve and /remove. Without a key it
+// follows the server in server.json and asks it, writing the key it makes
+// to its folder; with no server it waits to be told one. It records the
+// environment it was given and how often it was told a server, and stops
+// when its standard input closes. Mode "old" has no leave route.
 func TestHelperWorker(t *testing.T) {
 	mode := os.Getenv("WMM_WORKER_TEST_HELPER")
 	if mode == "" {
@@ -38,10 +42,21 @@ func TestHelperWorker(t *testing.T) {
 		os.Exit(3)
 	}
 	var mu sync.Mutex
-	rev, changed := 1, make(chan struct{})
-	s := Status{State: StateWaiting, Code: "M3TA", MeasuredPlays: 6, Name: "Jo's PC", Server: ServerInfo{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.10:27587"}}
-	if os.Getenv("WATCHMYMEDIA_WORKER_KEY") != "" {
-		s.State, s.Code = StateJoined, ""
+	rev, changed, posts := 1, make(chan struct{}), 0
+	s := Status{State: StateFinding, MeasuredPlays: 6, Name: "Jo's PC"}
+	ask := func() {
+		s.State, s.Code = StateWaiting, "K"+strconv.Itoa(os.Getpid())
+		if _, err := os.Stat(filepath.Join(dir, KeyFileName)); err != nil {
+			_ = os.WriteFile(filepath.Join(dir, KeyFileName), []byte("machine-key\n"), 0o600)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, FollowedFile)); err == nil {
+		_ = json.Unmarshal(b, &s.Server)
+		if os.Getenv("WATCHMYMEDIA_WORKER_KEY") != "" {
+			s.State = StateJoined
+		} else {
+			ask()
+		}
 	}
 	set := func(f func()) {
 		mu.Lock()
@@ -50,6 +65,13 @@ func TestHelperWorker(t *testing.T) {
 		close(changed)
 		changed = make(chan struct{})
 		mu.Unlock()
+	}
+	answer := func(w http.ResponseWriter) {
+		mu.Lock()
+		cur := s
+		cur.Rev = Rev(strconv.Itoa(rev))
+		mu.Unlock()
+		_ = json.NewEncoder(w).Encode(cur)
 	}
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -89,9 +111,33 @@ func TestHelperWorker(t *testing.T) {
 					}
 				}
 			})
-			w.WriteHeader(http.StatusNoContent)
+			w.WriteHeader(http.StatusNoContent) // an answer with no status
+		case "/api/control/server":
+			var in Choice
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			set(func() {
+				posts++
+				_ = os.WriteFile(filepath.Join(dir, "posts"), []byte(strconv.Itoa(posts)), 0o600)
+				// It leaves the old server first, forgetting its key.
+				_ = os.Remove(filepath.Join(dir, KeyFileName))
+				s.Server = Server{ID: in.ID, Name: "Robin's server", Address: in.Address}
+				b, _ := json.Marshal(s.Server)
+				_ = os.WriteFile(filepath.Join(dir, FollowedFile), b, 0o600)
+				ask()
+			})
+			answer(w)
+		case "/api/control/leave":
+			if mode == "old" {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			set(func() {
+				_ = os.Remove(filepath.Join(dir, KeyFileName))
+				_ = os.Remove(filepath.Join(dir, FollowedFile))
+				s.State, s.Code, s.Server = StateFinding, "", Server{}
+			})
+			answer(w)
 		case "/approve":
-			_ = os.WriteFile(filepath.Join(dir, KeyFileName), []byte("machine-key\n"), 0o600)
 			set(func() { s.State, s.Code = StateJoined, "" })
 		case "/remove":
 			set(func() { s.State = StateRemoved })
@@ -121,7 +167,6 @@ func helperConfig(t *testing.T, mode string, changed chan struct{}) Config {
 	}
 	return Config{Executable: exe, Args: []string{"-test.run=^TestHelperWorker$"}, Env: append(os.Environ(), "WMM_WORKER_TEST_HELPER="+mode),
 		Dir: t.TempDir(), Install: "windows-app", Keys: &memKeys{}, StopTimeout: 5 * time.Second,
-		Server: func() string { return "http://192.0.2.10:27587" },
 		OnChange: func() {
 			select {
 			case changed <- struct{}{}:
@@ -160,17 +205,33 @@ func helperEnv(t *testing.T, dir string) map[string]string {
 	return env
 }
 
-func TestTheControllerRunsTheWorkerAndKeepsItsKey(t *testing.T) {
-	changed := make(chan struct{}, 1)
-	cfg := helperConfig(t, "worker", changed)
-	keys := cfg.Keys.(*memKeys)
+var robinChoice = Choice{ID: "srv-1", Address: "http://192.0.2.10:27587"}
+
+// run runs a controller until the test ends.
+func run(t *testing.T, cfg Config) *Controller {
+	t.Helper()
 	c := New(cfg)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { c.Run(ctx); close(done) }()
-	defer func() { cancel(); <-done }()
+	t.Cleanup(func() { cancel(); <-done })
+	return c
+}
 
-	// Nothing runs until setup has a server for it.
+func posts(t *testing.T, dir string) string {
+	t.Helper()
+	b, _ := os.ReadFile(filepath.Join(dir, "posts"))
+	return string(b)
+}
+
+func TestTheControllerRunsTheWorkerAndKeepsItsKey(t *testing.T) {
+	changed := make(chan struct{}, 1)
+	cfg := helperConfig(t, "worker", changed)
+	keys := cfg.Keys.(*memKeys)
+	c := run(t, cfg)
+	ctx := context.Background()
+
+	// Nothing runs until the PC is a worker.
 	time.Sleep(50 * time.Millisecond)
 	if v := c.View(); v.Phase != PhaseIdle {
 		t.Fatalf("started by itself: %+v", v)
@@ -179,20 +240,44 @@ func TestTheControllerRunsTheWorkerAndKeepsItsKey(t *testing.T) {
 		t.Fatal("the program ran before Start")
 	}
 	c.Start()
-	v := waitView(t, c, changed, "the code", func(v View) bool { return v.Have && v.Status.Code == "M3TA" })
-	if v.Phase != PhaseRunning || v.Status.Server.Name != "Robin's server" {
-		t.Fatalf("%+v", v)
+	// It runs with no server, and waits to be told one.
+	v := waitView(t, c, changed, "finding", func(v View) bool { return v.Have && v.Status.State == StateFinding })
+	if head, _ := Describe(v, ""); head != "Not set up yet" {
+		t.Errorf("finding with no server: %q", head)
 	}
 	exe, _ := os.Executable()
 	env := helperEnv(t, cfg.Dir)
 	want := map[string]string{"WATCHMYMEDIA_WORKER_INSTALL": "windows-app", "WATCHMYMEDIA_WORKER_DIR": cfg.Dir, "WATCHMYMEDIA_EXIT_ON_STDIN_EOF": "1",
-		"WATCHMYMEDIA_FFMPEG_PATH": filepath.Join(filepath.Dir(exe), "ffmpeg.exe"), "WATCHMYMEDIA_WORKER_SERVER": "http://192.0.2.10:27587",
-		"WATCHMYMEDIA_WORKER_HEALTH": "off"}
+		"WATCHMYMEDIA_FFMPEG_PATH": filepath.Join(filepath.Dir(exe), "ffmpeg.exe"), "WATCHMYMEDIA_WORKER_HEALTH": "off"}
 	if fmt.Sprint(env) != fmt.Sprint(want) {
 		t.Errorf("the program's environment before approval:\n got %v\nwant %v", env, want)
 	}
 
-	// Approved, the program writes its key; the app moves it to the store.
+	// Setup chooses the server; the program asks it, with a key of its
+	// own that the app doesn't keep until it is approved.
+	if err := c.Follow(ctx, robinChoice); err != nil {
+		t.Fatal(err)
+	}
+	v = waitView(t, c, changed, "the code", func(v View) bool { return v.Status.State == StateWaiting })
+	if v.Status.Code == "" || v.Status.Server.ID != "srv-1" || posts(t, cfg.Dir) != "1" {
+		t.Fatalf("%+v, told %s times", v, posts(t, cfg.Dir))
+	}
+	// Choosing it again asks nothing: that would ask to join again.
+	if err := c.Follow(ctx, robinChoice); err != nil || posts(t, cfg.Dir) != "1" {
+		t.Errorf("told the server again: %s %v", posts(t, cfg.Dir), err)
+	}
+	if k, _ := keys.Load(); k != "" {
+		t.Errorf("kept a key nobody approved: %q", k)
+	}
+	// A new run while it waits asks with the key it made, from its file.
+	code := v.Status.Code
+	c.Restart()
+	v = waitView(t, c, changed, "waiting again", func(v View) bool { return v.Have && v.Status.State == StateWaiting && v.Status.Code != code })
+	if env := helperEnv(t, cfg.Dir); env["WATCHMYMEDIA_WORKER_KEY"] != "" {
+		t.Errorf("a key nobody approved went in: %v", env)
+	}
+
+	// Approved, the app moves its key into the store.
 	call(t, cfg.Dir, "/approve")
 	waitView(t, c, changed, "joined", func(v View) bool { return v.Status.State == StateJoined })
 	if k, _ := keys.Load(); k != "machine-key" {
@@ -211,7 +296,7 @@ func TestTheControllerRunsTheWorkerAndKeepsItsKey(t *testing.T) {
 	}
 	waitView(t, c, changed, "paused", func(v View) bool { return v.Status.Paused })
 
-	// A new run is given the key from the store, not the file.
+	// A new run is given the key from the store, and joins.
 	c.Restart()
 	waitView(t, c, changed, "a new run", func(v View) bool { return v.Have && v.Status.State == StateJoined && !v.Status.Paused })
 	if env := helperEnv(t, cfg.Dir); env["WATCHMYMEDIA_WORKER_KEY"] != "machine-key" || env["WATCHMYMEDIA_WORKER_KEY_FILE"] != "" {
@@ -227,7 +312,9 @@ func TestTheControllerRunsTheWorkerAndKeepsItsKey(t *testing.T) {
 
 	c.Hold()
 	waitView(t, c, changed, "held", func(v View) bool { return v.Phase == PhaseIdle && !v.Have })
-	if err := c.Change(ctx, Settings{Paused: &paused}); err != ErrNotRunning {
+	short, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel()
+	if err := c.Change(short, Settings{Paused: &paused}); err != ErrNotRunning {
 		t.Errorf("a held worker took a change: %v", err)
 	}
 }
@@ -252,43 +339,68 @@ func TestAWorkerThatStopsIsStartedAgain(t *testing.T) {
 	}
 }
 
-func TestAKeyLeftFromAnEarlierRunIsKeptBeforeStarting(t *testing.T) {
-	changed := make(chan struct{}, 1)
-	cfg := helperConfig(t, "worker", changed)
-	if err := os.WriteFile(filepath.Join(cfg.Dir, KeyFileName), []byte("left-key"), 0o600); err != nil {
+// joinedConfig is a worker approved by Robin's server before.
+func joinedConfig(t *testing.T, mode string, changed chan struct{}) Config {
+	t.Helper()
+	cfg := helperConfig(t, mode, changed)
+	b, _ := json.Marshal(Server{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.10:27587"})
+	if err := os.WriteFile(filepath.Join(cfg.Dir, FollowedFile), b, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	c := New(cfg)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { c.Run(ctx); close(done) }()
-	defer func() { cancel(); <-done }()
+	_ = cfg.Keys.Save("machine-key")
+	return cfg
+}
+
+func TestLeavingForgetsTheKeyAndLooksForAServerAgain(t *testing.T) {
+	changed := make(chan struct{}, 1)
+	cfg := joinedConfig(t, "worker", changed)
+	c := run(t, cfg)
 	c.Start()
-	waitView(t, c, changed, "joined with it", func(v View) bool { return v.Have && v.Status.State == StateJoined })
-	if env := helperEnv(t, cfg.Dir); env["WATCHMYMEDIA_WORKER_KEY"] != "left-key" {
-		t.Errorf("started with %v", env)
+	waitView(t, c, changed, "joined", func(v View) bool { return v.Have && v.Status.State == StateJoined })
+	if err := c.Leave(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// The answer is the status: no wait for the next one.
+	if v := c.View(); v.Status.State != StateFinding || v.Status.Server.Address != "" {
+		t.Errorf("after leaving: %+v", v.Status)
+	}
+	if k, _ := cfg.Keys.Load(); k != "" {
+		t.Errorf("kept the key: %q", k)
 	}
 }
 
-func TestAServiceKeepsItsKeyFile(t *testing.T) {
+func TestAProgramThatCantLeaveStartsAgainWithNoServer(t *testing.T) {
 	changed := make(chan struct{}, 1)
-	cfg := helperConfig(t, "worker", changed)
-	cfg.Keys, cfg.Install, cfg.KeyFile = nil, "windows-service", filepath.Join(t.TempDir(), "Key", "key")
-	c := New(cfg)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { c.Run(ctx); close(done) }()
-	defer func() { cancel(); <-done }()
+	cfg := joinedConfig(t, "old", changed)
+	c := run(t, cfg)
 	c.Start()
-	waitView(t, c, changed, "the code", func(v View) bool { return v.Have })
-	env := helperEnv(t, cfg.Dir)
-	if env["WATCHMYMEDIA_WORKER_INSTALL"] != "windows-service" || env["WATCHMYMEDIA_WORKER_KEY_FILE"] != cfg.KeyFile || env["WATCHMYMEDIA_WORKER_KEY"] != "" {
-		t.Errorf("the service's environment: %v", env)
+	waitView(t, c, changed, "joined", func(v View) bool { return v.Have && v.Status.State == StateJoined })
+	if err := c.Leave(context.Background()); err != nil {
+		t.Fatal(err)
 	}
-	call(t, cfg.Dir, "/approve")
-	waitView(t, c, changed, "joined", func(v View) bool { return v.Status.State == StateJoined })
-	if _, err := os.Stat(filepath.Join(cfg.Dir, KeyFileName)); err != nil {
-		t.Errorf("a service's key file was taken: %v", err)
+	waitView(t, c, changed, "finding", func(v View) bool { return v.Have && v.Status.State == StateFinding })
+	if k, _ := cfg.Keys.Load(); k != "" {
+		t.Errorf("kept the key: %q", k)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.Dir, FollowedFile)); !os.IsNotExist(err) {
+		t.Errorf("kept the server: %v", err)
+	}
+}
+
+func TestAnotherServerForgetsTheKeyTheOldOneApproved(t *testing.T) {
+	changed := make(chan struct{}, 1)
+	cfg := joinedConfig(t, "worker", changed)
+	c := run(t, cfg)
+	c.Start()
+	waitView(t, c, changed, "joined", func(v View) bool { return v.Have && v.Status.State == StateJoined })
+	if err := c.Follow(context.Background(), Choice{Address: "http://192.0.2.40:27587"}); err != nil {
+		t.Fatal(err)
+	}
+	if v := c.View(); v.Status.State != StateWaiting || v.Status.Server.Address != "http://192.0.2.40:27587" {
+		t.Errorf("%+v", v.Status)
+	}
+	if k, _ := cfg.Keys.Load(); k != "" {
+		t.Errorf("kept the old server's key: %q", k)
 	}
 }
 
@@ -297,12 +409,17 @@ func TestWatchingTheServiceReadsItsControlFile(t *testing.T) {
 	dir := t.TempDir()
 	changed := make(chan struct{}, 1)
 	restarted := make(chan struct{}, 1)
+	var asked []string
 	c := New(Config{Dir: dir, OnChange: func() {
 		select {
 		case changed <- struct{}{}:
 		default:
 		}
-	}, Restart: func() error { restarted <- struct{}{}; return nil }})
+	}, Restart: func() error { restarted <- struct{}{}; return nil },
+		Admin: func(_ context.Context, do string, choice Choice) error {
+			asked = append(asked, do+" "+choice.ID)
+			return nil
+		}})
 	if !c.Watching() {
 		t.Fatal("a controller with no program to run should watch")
 	}
@@ -319,6 +436,19 @@ func TestWatchingTheServiceReadsItsControlFile(t *testing.T) {
 	waitView(t, c, changed, "the service's code", func(v View) bool { return v.Have && v.Status.Code == "M3TA" })
 	f.set(func(s *Status) { s.State, s.Code, s.Plays = StateJoined, "", 2 })
 	waitView(t, c, changed, "two plays", func(v View) bool { return v.Status.Plays == 2 })
+	// What only an administrator may ask goes through Admin; a new test
+	// goes to the program, as its users may ask.
+	ctx2 := context.Background()
+	if c.AskAgain(ctx2) != nil || c.Follow(ctx2, Choice{ID: "srv-2"}) != nil || c.Follow(ctx2, Choice{ID: "srv-1"}) != nil ||
+		c.Leave(ctx2) != nil || c.Retest(ctx2) != nil {
+		t.Fatal("a change failed")
+	}
+	if strings.Join(asked, ",") != "ask-again ,server srv-2,leave " {
+		t.Errorf("asked as an administrator: %q", asked)
+	}
+	if f.calls[len(f.calls)-1] != "POST /api/control/retest" {
+		t.Errorf("the program was asked %v", f.calls)
+	}
 	c.Restart()
 	select {
 	case <-restarted:

@@ -1,11 +1,10 @@
 package service
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
-
-	"watchmymedia/windows/internal/worker"
 )
 
 // The worker's service: a PC that converts video for a server elsewhere,
@@ -22,9 +21,10 @@ const (
 // -no-browser keeps its errors from opening message boxes no one sees.
 var WorkerArgs = []string{"-no-browser", "-service", "worker-run"}
 
-// WorkerDir is the worker service's folder. The PC's users may read the
-// files at its top, which the tray reads (the control address and the
-// server it follows), and its logs; nothing below.
+// WorkerDir is the worker service's folder, which only the service, SYSTEM
+// and Administrators may open. The PC's users may list it, read the control
+// file the program makes readable for them, and read its logs. The key the
+// program writes there as it asks stays out of their reach.
 func WorkerDir() (string, error) {
 	pd := os.Getenv("ProgramData")
 	if pd == "" {
@@ -33,14 +33,16 @@ func WorkerDir() (string, error) {
 	return filepath.Join(pd, "WatchMyMedia Worker"), nil
 }
 
-// WorkerKeyFile is where the service's program keeps the key its server
-// made for the PC, in a folder only the service, SYSTEM and Administrators
-// may open.
-func WorkerKeyFile(dir string) string { return filepath.Join(dir, "Key", worker.KeyFileName) }
+// WorkerKeyFile is where the service keeps the key an admin approved,
+// sealed (worker.Sealed), in a folder of its own.
+func WorkerKeyFile(dir string) string { return filepath.Join(dir, "Key", "key") }
 
-// WorkerPrep is what the tray hands -service worker-install: the key its
-// own worker kept in the Credential Manager, and the server it follows.
+// WorkerPrep is what the tray hands -service worker-install, and
+// -service worker-remove hands back in its -to folder: the key the person's
+// own worker kept in the Credential Manager, the server it follows (the
+// program's server.json), and Keep awake.
 type WorkerPrep struct {
-	Key   string       `json:"key,omitempty"`
-	Saved worker.Saved `json:"saved"`
+	Key       string          `json:"key,omitempty"`
+	Server    json.RawMessage `json:"server,omitempty"`
+	KeepAwake *bool           `json:"keepAwake,omitempty"`
 }

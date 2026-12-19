@@ -21,6 +21,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"watchmymedia/windows/internal/worker"
 )
 
 const (
@@ -47,7 +49,12 @@ type Options struct {
 	To          string   // the per-user data folder switch-back moves the data to; worker-remove's file for the key
 	Progress    string   // where switch and switch-back report their stages
 	RemoveData  bool     // remove also deletes the service's data folder
-	Out         io.Writer
+	// Do is what worker-control asks the worker service's program for
+	// (server, ask-again, leave), with Choice for server; worker-keep-awake
+	// takes on or off.
+	Do     string
+	Choice worker.Choice
+	Out    io.Writer
 }
 
 // Folder is one of a library's folders as the server lists it

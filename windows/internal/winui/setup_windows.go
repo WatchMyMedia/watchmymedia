@@ -3,6 +3,7 @@ package winui
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -68,14 +69,13 @@ func (w *workerUI) openSetup(step worker.Step) {
 		s.front()
 		return
 	}
-	saved := w.saved
+	role := w.saved.Role
 	if w.opts.Service {
-		// The service keeps the server it follows in its own folder.
-		saved = worker.LoadSaved(w.c.Dir())
-		saved.Role = worker.RoleWorker
+		role = worker.RoleWorker
 	}
+	// The server it follows is the program's, in its status.
 	s := &setupWindow{w: w}
-	s.setup = worker.Setup{Role: saved.Role, Server: saved.Server, At: step}
+	s.setup = worker.Setup{Role: role, At: step}
 	s.window = &window{tmpl: setupTemplate(), init: s.init, command: s.command, message: s.message, closed: s.closed}
 	w.setup = s
 	w.mu.Unlock()
@@ -139,7 +139,7 @@ func (s *setupWindow) render() {
 	if page.Step == worker.StepReady && !s.w.kept().Done {
 		s.w.save(func(k *worker.Saved) { k.Done = true })
 	}
-	sc := s.setup.Screen(page, v, worker.Details{Person: displayName(), Starts: s.w.starts(), AppVersion: s.w.app.version})
+	sc := s.setup.Screen(page, v, worker.Details{Person: displayName(), Starts: s.w.starts(), AppVersion: s.w.app.version, Service: s.w.opts.Service})
 	s.screen = sc
 	s.setText(idStep, sc.Step)
 	s.setText(idHeading, sc.Heading)
@@ -165,10 +165,12 @@ func (s *setupWindow) render() {
 	}
 	for id, b := range map[uint16]worker.Button{idFix: sc.Fix, idOther: other, idPrimary: sc.Primary} {
 		s.setText(id, b.Text)
+		s.shield(id, b.Shield)
 		s.show(b.Act != worker.ActNone, id)
 	}
 	s.show(sc.Back, idBack)
 	if sc.List {
+		s.listServers()
 		s.startBrowsing()
 		s.enable(s.chosen() != nil, idPrimary)
 	} else {
@@ -232,11 +234,15 @@ func (s *setupWindow) stopBrowsing() {
 	}
 }
 
-// listServers shows the servers found, keeping the one picked.
+// listServers shows the servers Windows found and those the program found,
+// keeping the one picked.
 func (s *setupWindow) listServers() {
 	s.browsed.Lock()
-	found := s.found
+	found := worker.Merge(s.found, s.w.c.View().Status.Servers)
 	s.browsed.Unlock()
+	if s.listed != nil && slices.Equal(found, s.listed) {
+		return
+	}
 	picked := s.chosen()
 	s.send(idList, lbReset, 0, 0)
 	s.listed = found
@@ -364,9 +370,14 @@ func (s *setupWindow) act(a worker.Action) {
 		s.setup.Server, s.setup.At, s.setup.Processor = &chosen, 0, false
 		s.typing = false
 		if !w.opts.Service {
-			w.save(func(k *worker.Saved) { k.Role, k.Server, k.Done = worker.RoleWorker, &chosen, false })
+			w.save(func(k *worker.Saved) { k.Role, k.Done = worker.RoleWorker, false })
 		}
-		go w.follow(chosen)
+		go func() {
+			if err := w.follow(chosen); err != nil {
+				// Not told, it is still on this step.
+				s.post(msgGo, uintptr(worker.StepServer))
+			}
+		}()
 	case worker.ActApprove:
 		addr := v.Status.Server.Address
 		if addr == "" && s.setup.Server != nil {
@@ -415,23 +426,19 @@ func (s *setupWindow) act(a worker.Action) {
 	s.render()
 }
 
-// follow starts the worker program for the server chosen, or points the
-// running one at it.
-func (w *workerUI) follow(s worker.Server) {
-	if !w.opts.Service && w.c.View().Phase == worker.PhaseIdle {
+// follow tells the worker program the server chosen, starting it first
+// if it isn't running. The program keeps the server, and asks it.
+func (w *workerUI) follow(s worker.Server) error {
+	if !w.opts.Service {
 		w.c.Start()
-		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := w.c.Follow(ctx, s.ID, s.Address); err != nil {
-		if errors.Is(err, worker.ErrNotRunning) && !w.opts.Service {
-			// The next start reads the server from what the tray keeps.
-			w.c.Restart()
-			return
-		}
+	err := w.c.Follow(ctx, worker.Choice{ID: s.ID, Address: s.Address})
+	if err != nil && !errors.Is(err, errQuiet) {
 		Error(err)
 	}
+	return err
 }
 
 func (s *setupWindow) closed(*window) {

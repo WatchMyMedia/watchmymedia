@@ -11,7 +11,7 @@ var robin = &Server{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.
 
 func running(s Status) View {
 	if s.Server.ID == "" {
-		s.Server = ServerInfo{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.10:27587"}
+		s.Server = Server{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.10:27587"}
 	}
 	return View{Phase: PhaseRunning, Have: true, Status: s}
 }
@@ -28,18 +28,23 @@ func TestSetupGoesThroughItsThreeSteps(t *testing.T) {
 		{"first launch", Setup{}, View{}, Page{Step: StepRole}},
 		{"back to the first question", Setup{Role: RoleWorker, Server: robin, At: StepRole}, running(Status{State: StateWaiting}), Page{Step: StepRole}},
 		{"which server", Setup{Role: RoleWorker}, View{}, Page{Step: StepServer}},
+		{"the program waits to be told one", Setup{Role: RoleWorker}, View{Phase: PhaseRunning, Have: true, Status: Status{State: StateFinding}}, Page{Step: StepServer}},
+		{"the program follows one from before", Setup{Role: RoleWorker}, running(Status{State: StateWaiting, Code: "M3TA"}), Page{Step: StepApprove, Code: "M3TA"}},
+		{"it looks for the one it follows", Setup{Role: RoleWorker}, running(Status{State: StateFinding}), Page{Step: StepServer}},
 		{"change the server", Setup{Role: RoleWorker, Server: robin, At: StepServer}, running(Status{State: StateJoined}), Page{Step: StepServer}},
 		{"none found on a public network", Setup{Role: RoleWorker, Public: true, Looked: true}, View{}, Page{Step: StepServer, Fault: FaultPublic}},
 		{"still looking on a public network", Setup{Role: RoleWorker, Public: true}, View{}, Page{Step: StepServer}},
 		{"found one on a public network", Setup{Role: RoleWorker, Public: true, Looked: true, Found: 1}, View{}, Page{Step: StepServer}},
 		{"the program is starting", worker, View{Phase: PhaseStarting}, Page{Step: StepApprove, Asking: true}},
 		{"the program keeps stopping", worker, View{Phase: PhaseFailed}, Page{Step: StepApprove, Asking: true, Fault: FaultStopped}},
-		{"still about another server", worker, running(Status{State: StateWaiting, Code: "7KQ2", Server: ServerInfo{ID: "srv-2"}}), Page{Step: StepApprove, Asking: true}},
+		{"still about another server", worker, running(Status{State: StateWaiting, Code: "7KQ2", Server: Server{ID: "srv-2"}}), Page{Step: StepApprove, Asking: true}},
 		{"asking", worker, running(Status{State: StateAsking}), Page{Step: StepApprove, Asking: true}},
 		{"the code", worker, running(Status{State: StateWaiting, Code: "M3TA", ExpiresAt: now.Add(9 * time.Minute)}), Page{Step: StepApprove, Code: "M3TA"}},
-		{"ten minutes passed", worker, running(Status{State: StateWaiting, Code: "M3TA", ExpiresAt: now}), Page{Step: StepApprove, Asking: true, Fault: FaultNobody}},
-		{"nobody approved it", worker, running(Status{State: StateWaiting, Error: ErrExpired}), Page{Step: StepApprove, Asking: true, Fault: FaultNobody}},
-		{"turned away", worker, running(Status{State: StateTurnedAway}), Page{Step: StepApprove, Asking: true, Fault: FaultNobody}},
+		{"ten minutes passed", worker, running(Status{State: StateWaiting, Code: "M3TA", ExpiresAt: now}), Page{Step: StepApprove, Asking: true, Fault: FaultExpired}},
+		{"nobody approved it", worker, running(Status{State: StateWaiting, Error: ErrExpired}), Page{Step: StepApprove, Asking: true, Fault: FaultExpired}},
+		{"turned away", worker, running(Status{State: StateTurnedAway}), Page{Step: StepApprove, Asking: true, Fault: FaultTurned}},
+		{"converting for it elsewhere on this PC", worker, running(Status{State: StateAsking, Error: ErrDuplicate}), Page{Step: StepApprove, Asking: true, Fault: FaultTwice}},
+		{"the chosen server by address, the program's by id", Setup{Role: RoleWorker, Server: &Server{Address: "http://192.0.2.40:27587"}}, running(Status{State: StateWaiting, Code: "M3TA"}), Page{Step: StepApprove, Asking: true}},
 		{"no answer", worker, running(Status{State: StateAsking, Error: ErrNoAnswer}), Page{Step: StepApprove, Asking: true, Fault: FaultNoAnswer}},
 		{"not on its network", worker, running(Status{State: StateAsking, Error: ErrNotLocal}), Page{Step: StepApprove, Asking: true, Fault: FaultNotLocal}},
 		{"five asking", worker, running(Status{State: StateAsking, Error: ErrBusy}), Page{Step: StepApprove, Asking: true, Fault: FaultBusy}},
@@ -52,7 +57,7 @@ func TestSetupGoesThroughItsThreeSteps(t *testing.T) {
 		{"ready, paused on the server", worker, running(Status{State: StatePaused}), Page{Step: StepReady}},
 		{"a card it can't use", worker, running(Status{State: StateJoined, Error: ErrNoGPU}), Page{Step: StepReady, Fault: FaultNoGPU}},
 		{"continued with the processor", Setup{Role: RoleWorker, Server: robin, Processor: true}, running(Status{State: StateJoined, Error: ErrNoGPU}), Page{Step: StepReady}},
-		{"an address with no id", Setup{Role: RoleWorker, Server: &Server{Address: "http://192.0.2.31:27587"}}, running(Status{State: StateWaiting, Code: "4F7K"}), Page{Step: StepApprove, Code: "4F7K"}},
+		{"an address with no id", Setup{Role: RoleWorker, Server: &Server{Address: "http://192.0.2.31:27587"}}, running(Status{State: StateWaiting, Code: "4F7K", Server: Server{ID: "srv-9", Address: "http://192.0.2.31:27587"}}), Page{Step: StepApprove, Code: "4F7K"}},
 	}
 	for _, c := range cases {
 		if got := c.u.Page(c.v, now); got != c.want {
@@ -99,10 +104,10 @@ func TestEveryNewInstallAsksWhatThePCDoes(t *testing.T) {
 	if s := LoadSaved(dir); s.Role != "" {
 		t.Fatalf("a role with no file: %+v", s)
 	}
-	if err := (Saved{Role: RoleWorker, Server: robin, Done: true}).Save(dir); err != nil {
+	if err := (Saved{Role: RoleWorker, Done: true}).Save(dir); err != nil {
 		t.Fatal(err)
 	}
-	if s := LoadSaved(dir); s.Role != RoleWorker || s.Server == nil || s.Server.ID != "srv-1" || !s.Done {
+	if s := LoadSaved(dir); s.Role != RoleWorker || !s.Done {
 		t.Errorf("saved %+v", s)
 	}
 }
@@ -186,7 +191,7 @@ func TestBothSwitchesSayWhatStopsAndWhatStays(t *testing.T) {
 	if a := ToServerAsk("Robin's server", 0, true); !a.Shield || !strings.HasPrefix(a.Content, "It stops helping Robin's server.\n") {
 		t.Errorf("from the service: %+v", a)
 	}
-	if a := LeaveAsk("Robin's server"); a.Instruction != "Leave Robin's server?" || !strings.Contains(a.Content, "Robin's server forgets it") {
+	if a := LeaveAsk("Robin's server", false); a.Instruction != "Leave Robin's server?" || !strings.Contains(a.Content, "Robin's server forgets it") {
 		t.Errorf("%+v", a)
 	}
 	// A switch is a saved role and a launch in the other mode.
@@ -323,28 +328,57 @@ func TestAddressesAndVersions(t *testing.T) {
 	}
 }
 
-func TestTheServerJoinedIsKeptForTheNextStart(t *testing.T) {
-	s := Saved{Role: RoleWorker, Server: &Server{ID: "srv-1", Address: "http://192.0.2.10:27587"}}
-	waiting := Status{State: StateWaiting, Server: ServerInfo{ID: "srv-1", Address: "http://192.0.2.11:27587"}}
-	if s.Follow(waiting) {
-		t.Error("kept a server it hasn't joined")
+func TestTheServerChosenIsOnlyToldOnce(t *testing.T) {
+	robin := Server{ID: "srv-1", Address: "http://192.0.2.10:27587"}
+	for _, c := range []struct {
+		choice Choice
+		want   bool
+	}{
+		{Choice{ID: "srv-1", Address: "http://192.0.2.11:27587"}, true}, // the same server, at a new address
+		{Choice{ID: "srv-2", Address: "http://192.0.2.10:27587"}, false},
+		{Choice{Address: "HTTP://192.0.2.10:27587"}, true},
+		{Choice{Address: "http://192.0.2.40:27587"}, false},
+		{Choice{}, false},
+	} {
+		if got := Follows(robin, c.choice); got != c.want {
+			t.Errorf("%+v: %v", c.choice, got)
+		}
 	}
-	joined := Status{State: StateJoined, Server: ServerInfo{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.11:27587", Version: "3.3.1"}}
-	if !s.Follow(joined) || s.Address() != "http://192.0.2.11:27587" || s.Server.Name != "Robin's server" {
-		t.Errorf("%+v", s.Server)
+}
+
+func TestSetupListsWhatItFoundAndWhatTheProgramFound(t *testing.T) {
+	browsed := []Server{{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.10:27587"}}
+	program := []Server{
+		{ID: "srv-1", Address: "http://192.0.2.10:27587", Version: "3.3.1"},
+		{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.11:27587"}, // one id announced twice
+		{ID: "srv-2", Name: "Cellar", Address: "http://192.0.2.40:27587"},
 	}
-	if s.Follow(joined) {
-		t.Error("changed with nothing new")
-	}
-	if (Saved{}).Address() != "" {
-		t.Error("an address with no server")
-	}
-	dir := t.TempDir()
-	if err := s.Save(dir); err != nil {
-		t.Fatal(err)
-	}
-	if got := LoadSaved(dir); got.Address() != s.Address() || got.Role != RoleWorker {
+	got := Merge(browsed, program)
+	if len(got) != 3 || got[0] != (Server{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.10:27587", Version: "3.3.1"}) ||
+		got[1].Address != "http://192.0.2.11:27587" || got[2].Name != "Cellar" {
 		t.Errorf("%+v", got)
+	}
+	if Merge(nil, nil) != nil {
+		t.Error("something from nothing")
+	}
+}
+
+func TestThePCStaysAwakeWhileItConvertsOrWaitsOnPower(t *testing.T) {
+	idle, converting := running(Status{State: StateJoined}), running(Status{State: StateJoined, Plays: 1})
+	for _, c := range []struct {
+		v                View
+		onPower, setting bool
+		want             bool
+	}{
+		{converting, false, false, true}, // on battery, with Keep awake off
+		{idle, true, true, true},
+		{idle, true, false, false},
+		{idle, false, true, false},
+		{View{Phase: PhaseFailed}, true, true, false},
+	} {
+		if got := KeepAwake(c.v, c.onPower, c.setting); got != c.want {
+			t.Errorf("plays %d, on power %v, Keep awake %v: %v", c.v.Status.Plays, c.onPower, c.setting, got)
+		}
 	}
 }
 
@@ -352,7 +386,7 @@ func TestSetupSaysWhatToDoAtEachStep(t *testing.T) {
 	robin := &Server{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.10:27587"}
 	d := Details{Person: "Jo", Starts: StartsAtSignIn, AppVersion: "3.3.0"}
 	joined := running(Status{State: StateJoined, Name: "Jo's PC", GPU: "NVIDIA GeForce RTX 4060", MeasuredPlays: 6,
-		Server: ServerInfo{ID: "srv-1", Name: "Robin's server", Address: robin.Address}})
+		Server: Server{ID: "srv-1", Name: "Robin's server", Address: robin.Address}})
 	worker := Setup{Role: RoleWorker, Server: robin}
 	for _, c := range []struct {
 		name  string
@@ -365,7 +399,7 @@ func TestSetupSaysWhatToDoAtEachStep(t *testing.T) {
 		{"none found", Setup{Role: RoleWorker, Looked: true}, View{}, func(s Screen) bool { return !s.Busy && strings.Contains(s.Body, "enter its address") }},
 		{"public network", Setup{Role: RoleWorker, Looked: true, Public: true}, View{}, func(s Screen) bool { return s.Fix.Act == ActNetwork }},
 		{"asking", worker, View{Phase: PhaseStarting}, func(s Screen) bool { return s.Busy && s.Heading == "Asking Robin's server to let this PC in" }},
-		{"the code", worker, running(Status{State: StateWaiting, Code: "K7PX", Server: ServerInfo{ID: "srv-1", Name: "Robin's server"}}),
+		{"the code", worker, running(Status{State: StateWaiting, Code: "K7PX", Server: Server{ID: "srv-1", Name: "Robin's server"}}),
 			func(s Screen) bool { return s.Code == "K7PX" && s.Primary.Act == ActApprove && s.Step == "Step 2 of 3" }},
 		{"no answer", worker, running(Status{State: StateFinding, Error: ErrNoAnswer}), func(s Screen) bool {
 			return s.Heading == "Robin's server isn't answering" && strings.Contains(s.Body, "at 192.0.2.10") && s.Primary.Act == ActAskAgain
@@ -390,7 +424,7 @@ func TestSetupSaysWhatToDoAtEachStep(t *testing.T) {
 		!strings.Contains(s.Body, "up to 6 plays at once") || s.Other.Act != ActTestAgain {
 		t.Errorf("no graphics card: %+v", s)
 	}
-	if u := ApproveURL("http://192.0.2.10:27587/", "K7PX"); u != "http://192.0.2.10:27587/settings/transcoding/approve?code=K7PX" {
+	if u := ApproveURL("http://192.0.2.10:27587/", "K7PX"); u != "http://192.0.2.10:27587/settings/transcoding/approve?code=K7PX&from=app" {
 		t.Error(u)
 	}
 }

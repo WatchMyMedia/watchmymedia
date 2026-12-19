@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"net/url"
 	"strconv"
 	"strings"
 )
@@ -29,7 +30,14 @@ const (
 type Button struct {
 	Act  Action
 	Text string
+	// Shield: Windows asks for an administrator first, as the service's
+	// program takes a server, a new request or leaving only from one.
+	Shield bool
 }
+
+// Admin: the action asks the service's program for what only an
+// administrator may.
+func (a Action) Admin() bool { return a == ActContinue || a == ActAskAgain }
 
 // Screen is the words and buttons of setup's page.
 type Screen struct {
@@ -53,10 +61,19 @@ type Details struct {
 	Person     string // the person signed in, for Starts
 	Starts     Starts
 	AppVersion string
+	Service    bool // the worker runs as the service
 }
 
 // Screen is setup's page in words.
 func (u Setup) Screen(p Page, v View, d Details) Screen {
+	sc := u.screen(p, v, d)
+	for _, b := range []*Button{&sc.Fix, &sc.Primary, &sc.Other} {
+		b.Shield = d.Service && b.Act.Admin()
+	}
+	return sc
+}
+
+func (u Setup) screen(p Page, v View, d Details) Screen {
 	s := v.Status
 	server := s.ServerName()
 	if u.Server != nil && (s.Server.Name == "" || u.Server.ID != "" && s.Server.ID != u.Server.ID) {
@@ -67,11 +84,11 @@ func (u Setup) Screen(p Page, v View, d Details) Screen {
 		return Screen{Heading: "What will this PC do?", Body: "You can change this later from the icon's menu.", Choices: true}
 	case StepServer:
 		sc := Screen{Step: "Step 1 of 3", Heading: "Which server will this PC help?", List: true,
-			Primary: Button{ActContinue, "Continue"}, Back: true, Other: Button{ActAddress, "Enter an address…"}}
+			Primary: Button{Act: ActContinue, Text: "Continue"}, Back: true, Other: Button{Act: ActAddress, Text: "Enter an address…"}}
 		switch {
 		case p.Fault == FaultPublic:
 			sc.Body = "Windows treats this network as public, so it hides this PC and the devices around it from each other. Make the network private to find the server, or enter its address."
-			sc.Fix = Button{ActNetwork, "Open network settings"}
+			sc.Fix = Button{Act: ActNetwork, Text: "Open network settings"}
 		case !u.Looked:
 			sc.Body, sc.Busy = "Looking for WatchMyMedia servers on this network…", true
 		case u.Found == 0:
@@ -92,19 +109,19 @@ func (u Setup) Screen(p Page, v View, d Details) Screen {
 			}
 			return Screen{Step: "Step 3 of 3", Heading: "This PC converts on its processor",
 				Body:    "Windows couldn't use " + card + " to convert video, so this PC converts on its processor instead: " + strings.ToLower(limit[:1]) + limit[1:] + ". Updating the graphics driver may let it use the card.",
-				Primary: Button{ActProcessor, "Continue with the processor"}, Other: Button{ActTestAgain, "Test again"}}
+				Primary: Button{Act: ActProcessor, Text: "Continue with the processor"}, Other: Button{Act: ActTestAgain, Text: "Test again"}}
 		}
 		return Screen{Step: "Step 3 of 3", Heading: "This PC is ready",
 			Body:    "It converts video for " + server + " whenever the server needs a hand. You can change these in Settings.",
 			Rows:    [][2]string{{"Converts with", s.ConvertsWith()}, {"Plays", limit}, {"Starts", d.Starts.Label(d.Person)}, {"Name", s.Name}},
-			Primary: Button{ActDone, "Done"}, Other: Button{ActSettings, "Open Settings"}}
+			Primary: Button{Act: ActDone, Text: "Done"}, Other: Button{Act: ActSettings, Text: "Open Settings"}}
 	}
 	sc := Screen{Step: "Step 2 of 3", Back: true}
 	switch p.Fault {
 	case FaultNotLocal:
 		sc.Heading = server + " is on another network"
 		sc.Body = server + " lets in only PCs on its own network. Connect this PC to the server's network, or choose another server."
-		sc.Primary = Button{ActAskAgain, "Try again"}
+		sc.Primary = Button{Act: ActAskAgain, Text: "Try again"}
 	case FaultNoAnswer:
 		sc.Heading = server + " isn't answering"
 		sc.Body = "Check that it's on, and that this PC can reach it"
@@ -112,7 +129,7 @@ func (u Setup) Screen(p Page, v View, d Details) Screen {
 			sc.Body += " at " + u.Server.Host()
 		}
 		sc.Body += "."
-		sc.Primary = Button{ActAskAgain, "Try again"}
+		sc.Primary = Button{Act: ActAskAgain, Text: "Try again"}
 	case FaultBusy:
 		sc.Heading = server + " is busy"
 		sc.Body = "Five machines are asking to join it already. This PC asks again as soon as one of them is answered."
@@ -120,23 +137,31 @@ func (u Setup) Screen(p Page, v View, d Details) Screen {
 	case FaultBehind:
 		sc.Heading = server + " needs an update first"
 		sc.Body = server + " runs WatchMyMedia " + s.Server.Version + ", older than this PC's " + d.AppVersion + ". Update the server, then try again."
-		sc.Primary = Button{ActAskAgain, "Try again"}
-	case FaultNobody:
-		sc.Heading = "This PC wasn't approved"
-		sc.Body = "Nobody approved it in time, or an admin turned it away. Ask again for a new code."
-		sc.Primary = Button{ActAskAgain, "Ask again"}
+		sc.Primary = Button{Act: ActAskAgain, Text: "Try again"}
+	case FaultExpired:
+		sc.Heading = "Nobody approved this PC in time"
+		sc.Body = "A code lasts ten minutes. Ask again for a new one, and approve it on " + server + "."
+		sc.Primary = Button{Act: ActAskAgain, Text: "Ask again"}
+	case FaultTurned:
+		sc.Heading = server + " turned this PC away"
+		sc.Body = "An admin chose not to let it in. If that was a mistake, ask again, and have them approve the new code."
+		sc.Primary = Button{Act: ActAskAgain, Text: "Ask again"}
 	case FaultRemoved:
 		sc.Heading = server + " removed this PC"
-		sc.Body = "To help it again, ask to join, and have an admin approve it."
-		sc.Primary = Button{ActAskAgain, "Ask to join"}
+		sc.Body = "An admin removed it, so it no longer converts for the server. To help again, ask to join, and have an admin approve it."
+		sc.Primary = Button{Act: ActAskAgain, Text: "Ask to join"}
+	case FaultTwice:
+		sc.Heading = "This PC already helps " + server
+		sc.Body = "WatchMyMedia converts for it from another account on this PC, or as its service, and a server takes one worker a PC. Quit it there, then try again."
+		sc.Primary = Button{Act: ActTryAgain, Text: "Try again"}
 	case FaultStopped:
 		sc.Heading = "The worker keeps stopping"
 		sc.Body = "WatchMyMedia starts it again by itself. Its log says why it stopped."
 		if v.Error != "" {
 			sc.Body = v.Error + ".\n\n" + sc.Body
 		}
-		sc.Fix = Button{ActShowLogs, "Show logs"}
-		sc.Primary = Button{ActTryAgain, "Try again"}
+		sc.Fix = Button{Act: ActShowLogs, Text: "Show logs"}
+		sc.Primary = Button{Act: ActTryAgain, Text: "Try again"}
 	default:
 		switch {
 		case p.Updating:
@@ -152,15 +177,17 @@ func (u Setup) Screen(p Page, v View, d Details) Screen {
 			sc.Body = "Sign in to " + server + " as an admin, and check that it shows this code:"
 			sc.Code = p.Code
 			sc.Note = "Or approve it on " + server + "'s Transcoding page. This window moves on by itself once it's approved."
-			sc.Primary = Button{ActApprove, "Sign in and approve"}
+			sc.Primary = Button{Act: ActApprove, Text: "Sign in and approve"}
 		}
 	}
 	return sc
 }
 
-// ApproveURL is the page where an admin approves this PC by its code.
+// ApproveURL is the page where an admin approves this PC by its code. The
+// page ends its own sign-in and says the tab can close; setup moves on from
+// the status, not from the browser.
 func ApproveURL(server, code string) string {
-	return strings.TrimRight(server, "/") + "/settings/transcoding/approve?code=" + code
+	return strings.TrimRight(server, "/") + "/settings/transcoding/approve?code=" + url.QueryEscape(code) + "&from=app"
 }
 
 // MostPlays is the most plays Settings offers at once.

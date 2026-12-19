@@ -177,7 +177,7 @@ func TestTheWorkerServiceKeepsItsKeyBelowWhatUsersMayRead(t *testing.T) {
 	if err != nil || dir != filepath.Join(filepath.FromSlash("/ProgramData"), "WatchMyMedia Worker") {
 		t.Fatalf("%q %v", dir, err)
 	}
-	// The PC's users may read the files at the folder's top, not below.
+	// The key has a folder of its own, below the worker's.
 	if key := WorkerKeyFile(dir); filepath.Dir(filepath.Dir(key)) != dir || filepath.Base(key) != "key" {
 		t.Errorf("the key is at %s", key)
 	}

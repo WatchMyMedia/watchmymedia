@@ -39,34 +39,35 @@ const (
 	ErrVersion  = "version" // the server is on another version
 	ErrNoGPU    = "no_gpu"  // the graphics card couldn't be used
 	ErrExpired  = "expired" // nobody approved it in ten minutes
+	// ErrDuplicate: this PC converts for the server already, from another
+	// account or as the service; the server takes one worker a PC.
+	ErrDuplicate = "duplicate"
 )
 
 // Status is what the worker program says about itself, on its control
-// address. The server's repository holds one in every field, which the
-// tests decode, so the two sides can't drift apart.
+// address. The server's repository holds one with every field and one with
+// only those every status has, which the tests decode, so the two sides
+// can't drift apart: all the others may be missing.
 type Status struct {
-	Rev           Rev        `json:"rev"`
-	State         string     `json:"state"`
-	Server        ServerInfo `json:"server"`
-	Code          string     `json:"code,omitempty"`
-	ExpiresAt     time.Time  `json:"expiresAt,omitzero"`
-	Plays         int        `json:"plays"`
-	MaxPlays      int        `json:"maxPlays"` // 0: as many as it measured
-	MeasuredPlays int        `json:"measuredPlays"`
-	Paused        bool       `json:"paused"`
-	Name          string     `json:"name"`
-	Encoder       string     `json:"encoder"`
-	GPU           string     `json:"gpu,omitempty"`
-	Error         string     `json:"error,omitempty"`
-	Update        *Update    `json:"update,omitempty"`
-}
-
-// ServerInfo is the server the worker program follows.
-type ServerInfo struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Address string `json:"address"`
-	Version string `json:"version"`
+	Rev   Rev    `json:"rev"`
+	State string `json:"state"`
+	// Server is the one it follows, once there is one; Servers are those
+	// it found on the network itself.
+	Server        Server    `json:"server,omitzero"`
+	Servers       []Server  `json:"servers,omitempty"`
+	Code          string    `json:"code,omitempty"`
+	ExpiresAt     time.Time `json:"expiresAt,omitzero"`
+	Plays         int       `json:"plays"`
+	MaxPlays      int       `json:"maxPlays"` // 0: automatic, as many as it measured
+	MeasuredPlays int       `json:"measuredPlays"`
+	Paused        bool      `json:"paused"`
+	Name          string    `json:"name"`
+	// Encoder is ffmpeg's name for it, not for showing; GPU is the card's
+	// name as Windows gives it, absent on the processor.
+	Encoder string  `json:"encoder,omitempty"`
+	GPU     string  `json:"gpu,omitempty"`
+	Error   string  `json:"error,omitempty"`
+	Update  *Update `json:"update,omitempty"`
 }
 
 // Update is the version the server runs when this PC needs it.
@@ -103,6 +104,15 @@ func (r *Rev) UnmarshalJSON(b []byte) error {
 func (s Status) Joined() bool {
 	switch s.State {
 	case StateTesting, StateJoined, StatePaused, StateNeedsUpdate, StateUnreachable, StateStopping:
+		return true
+	}
+	return false
+}
+
+// Approved: an admin approved the key it has, so the app keeps it.
+func (s Status) Approved() bool {
+	switch s.State {
+	case StateTesting, StateJoined, StatePaused, StateNeedsUpdate:
 		return true
 	}
 	return false

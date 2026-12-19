@@ -1,6 +1,9 @@
 package worker
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // Step is a page of setup. It asks three things: what the PC does, which
 // server, and approval; then it says the PC is ready.
@@ -35,18 +38,22 @@ const (
 	FaultNoAnswer Fault = "no_answer"
 	FaultNotLocal Fault = "not_local"
 	FaultBusy     Fault = "busy"
-	FaultBehind   Fault = "behind" // the server needs an update first
-	FaultNobody   Fault = "nobody" // nobody approved it in time, or it was turned away
+	FaultBehind   Fault = "behind"      // the server needs an update first
+	FaultExpired  Fault = "expired"     // nobody approved it in time
+	FaultTurned   Fault = "turned_away" // an admin turned it away
 	FaultRemoved  Fault = "removed"
-	FaultStopped  Fault = "stopped" // the worker program keeps stopping
-	FaultNoGPU    Fault = "no_gpu"  // the one fault that doesn't stop setup
+	FaultTwice    Fault = "duplicate" // it converts for the server already, from elsewhere on this PC
+	FaultStopped  Fault = "stopped"   // the worker program keeps stopping
+	FaultNoGPU    Fault = "no_gpu"    // the one fault that doesn't stop setup
 )
 
 // Setup is what the person has chosen so far. The rest comes from the
 // worker program's status.
 type Setup struct {
-	Role   Role    // chosen on the first page
-	Server *Server // chosen on the second
+	Role Role // chosen on the first page
+	// Server is chosen on the second; until then, the one the program
+	// follows already, if any.
+	Server *Server
 	// At is a page asked for by Back or Change; StepRole and StepServer
 	// hold setup there. Unset, setup follows the status.
 	At Step
@@ -75,7 +82,12 @@ func (u Setup) Page(v View, now time.Time) Page {
 	if u.Role != RoleWorker || u.At == StepRole {
 		return Page{Step: StepRole}
 	}
-	if u.Server == nil || u.At == StepServer {
+	s := v.Status
+	chosen := u.Server
+	if chosen == nil && v.Have && s.State != StateFinding && s.Server.Address != "" {
+		chosen = &s.Server
+	}
+	if chosen == nil || u.At == StepServer {
 		p := Page{Step: StepServer}
 		if u.Public && u.Looked && u.Found == 0 {
 			p.Fault = FaultPublic
@@ -83,10 +95,9 @@ func (u Setup) Page(v View, now time.Time) Page {
 		return p
 	}
 	approve := Page{Step: StepApprove, Asking: true}
-	s := v.Status
 	// Until the program follows the chosen server, what it says is about
 	// another, or about none.
-	if !v.Have || (u.Server.ID != "" && s.Server.ID != "" && s.Server.ID != u.Server.ID) {
+	if !v.Have || other(*chosen, s.Server) {
 		if v.Phase == PhaseFailed {
 			approve.Fault = FaultStopped
 		}
@@ -94,7 +105,10 @@ func (u Setup) Page(v View, now time.Time) Page {
 	}
 	switch s.Error {
 	case ErrExpired:
-		approve.Fault = FaultNobody
+		approve.Fault = FaultExpired
+		return approve
+	case ErrDuplicate:
+		approve.Fault = FaultTwice
 		return approve
 	case ErrNotLocal:
 		approve.Fault = FaultNotLocal
@@ -116,12 +130,12 @@ func (u Setup) Page(v View, now time.Time) Page {
 	switch s.State {
 	case StateWaiting:
 		if expired(s.ExpiresAt, now) {
-			approve.Fault = FaultNobody
+			approve.Fault = FaultExpired
 		} else if s.Code != "" {
 			approve.Asking, approve.Code = false, s.Code
 		}
 	case StateTurnedAway:
-		approve.Fault = FaultNobody
+		approve.Fault = FaultTurned
 	case StateRemoved:
 		approve.Fault = FaultRemoved
 	case StateUnreachable:
@@ -139,6 +153,15 @@ func (u Setup) Page(v View, now time.Time) Page {
 		return Page{Step: StepReady}
 	}
 	return approve
+}
+
+// other: the program's server isn't the one chosen. Either may not know
+// the other's id yet, nor the program its address.
+func other(chosen, s Server) bool {
+	if chosen.ID != "" && s.ID != "" {
+		return chosen.ID != s.ID
+	}
+	return chosen.Address != "" && s.Address != "" && !strings.EqualFold(chosen.Address, s.Address)
 }
 
 // expired: a code given until at has run out.

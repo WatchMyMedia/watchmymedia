@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -15,9 +16,11 @@ import (
 	"watchmymedia/windows/internal/server"
 )
 
-// KeyStore keeps the key the server made for this PC, when the program runs
-// in someone's own account: the Credential Manager on Windows. A service
-// keeps its key in its file instead.
+// KeyStore keeps the key the program made for this PC once an admin has
+// approved it: the Credential Manager in someone's own account, a file
+// sealed with DPAPI for the service. The program writes it to the file
+// KeyFileName in its folder; the controller moves it into the store and
+// hands it back at each start.
 type KeyStore interface {
 	Load() (string, error) // "", nil when there is none
 	Save(key string) error
@@ -33,19 +36,16 @@ type Config struct {
 	Env        []string // the base environment; nil is the tray's own
 	Dir        string   // the program's working folder
 	Install    string   // windows-app or windows-service
-	// KeyFile is where a service's program keeps its key; Keys is where the
-	// app keeps it instead, moving it there from the file the program writes
-	// when it's approved.
-	KeyFile     string
-	Keys        KeyStore
+	Keys       KeyStore
+	// StopTimeout is how long it has to hand its plays back and stop.
 	StopTimeout time.Duration
 	// OnChange is called, from any goroutine, after the view changes.
 	OnChange func()
 	// Restart restarts a program the controller only watches.
 	Restart func() error
-	// Server is the address of the server setup chose, read as the
-	// program starts; the program follows it by its id from then on.
-	Server func() string
+	// Admin asks the service's program, as an administrator, for what its
+	// users may not ask: another server, a new request, leaving.
+	Admin func(ctx context.Context, do string, choice Choice) error
 }
 
 // Phase is where the program itself is.
@@ -73,10 +73,12 @@ type View struct {
 // its status: one goroutine long-polls the control address, holding each
 // request until the status changes, and stops when its context ends.
 type Controller struct {
-	cfg     Config
-	mu      sync.Mutex
-	view    View
-	client  *Client
+	cfg    Config
+	mu     sync.Mutex
+	view   View
+	client *Client
+	// ready closes when the program next answers.
+	ready   chan struct{}
 	started atomic.Bool
 	wake    chan struct{}
 	restart chan struct{}
@@ -91,7 +93,7 @@ func New(cfg Config) *Controller {
 		// It hands its plays back to the server before it stops.
 		cfg.StopTimeout = 15 * time.Second
 	}
-	return &Controller{cfg: cfg, view: View{Phase: PhaseIdle}, wake: make(chan struct{}, 1), restart: make(chan struct{}, 1)}
+	return &Controller{cfg: cfg, view: View{Phase: PhaseIdle}, ready: make(chan struct{}), wake: make(chan struct{}, 1), restart: make(chan struct{}, 1)}
 }
 
 // Dir is the program's working folder.
@@ -190,14 +192,13 @@ func (c *Controller) once(ctx context.Context) error {
 	if err := os.MkdirAll(filepath.Dir(c.LogPath()), 0o700); err != nil {
 		return err
 	}
-	if err := c.adoptKey(); err != nil {
-		return fmt.Errorf("keep the key in the Credential Manager: %w", err)
-	}
+	// The key it was approved with; without one it reads the file it
+	// wrote as it asked, or asks.
 	key := ""
 	if c.cfg.Keys != nil {
 		var err error
 		if key, err = c.cfg.Keys.Load(); err != nil {
-			return fmt.Errorf("read the key from the Credential Manager: %w", err)
+			return fmt.Errorf("read the worker's key: %w", err)
 		}
 	}
 	// The program writes a new one with a new token as it starts.
@@ -209,7 +210,7 @@ func (c *Controller) once(ctx context.Context) error {
 		return err
 	}
 	defer log.Close()
-	child, err := server.Start(c.cfg.Executable, c.cfg.Args, c.environment(key), c.cfg.Dir, log)
+	child, err := server.Start(c.cfg.Executable, c.cfg.Args, Environment(c.cfg.Env, c.cfg.Executable, c.cfg.Dir, c.cfg.Install, key), c.cfg.Dir, log)
 	if err != nil {
 		return err
 	}
@@ -239,20 +240,19 @@ func (c *Controller) once(ctx context.Context) error {
 	}
 }
 
-// environment is the program's: what it does and where, its key when the
-// app keeps it, and to stop when the app does (its standard input closes).
-func (c *Controller) environment(key string) []string {
-	bin := filepath.Dir(c.cfg.Executable)
-	address := ""
-	if c.cfg.Server != nil {
-		address = c.cfg.Server()
-	}
-	return server.Env(c.cfg.Env, map[string]string{
-		"WATCHMYMEDIA_WORKER_INSTALL":  c.cfg.Install,
-		"WATCHMYMEDIA_WORKER_DIR":      c.cfg.Dir,
+// Environment is the program's, added to base (nil: the tray's own): what
+// it does and where, its key when the app keeps one, and to stop when the
+// app does (its standard input closes). No server: it follows the one in
+// its folder's server.json, and the app chooses one through its control
+// address.
+func Environment(base []string, exe, dir, install, key string) []string {
+	bin := filepath.Dir(exe)
+	return server.Env(base, map[string]string{
+		"WATCHMYMEDIA_WORKER_INSTALL":  install,
+		"WATCHMYMEDIA_WORKER_DIR":      dir,
 		"WATCHMYMEDIA_WORKER_KEY":      key,
-		"WATCHMYMEDIA_WORKER_KEY_FILE": c.cfg.KeyFile,
-		"WATCHMYMEDIA_WORKER_SERVER":   address,
+		"WATCHMYMEDIA_WORKER_KEY_FILE": "",
+		"WATCHMYMEDIA_WORKER_SERVER":   "",
 		// The app reads the control address; a server on this PC may
 		// have the health check's port.
 		"WATCHMYMEDIA_WORKER_HEALTH":     "off",
@@ -262,12 +262,34 @@ func (c *Controller) environment(key string) []string {
 	})
 }
 
-// KeyFileName is the key file the program writes in its working folder
-// when an admin approves it and it was given no other.
+// LeaveNow has the server forget this PC and revoke its key, with the
+// program run once for it (`watchmymedia worker leave`), as WatchMyMedia is
+// uninstalled. It does nothing when the server can't be reached.
+func LeaveNow(ctx context.Context, exe, dir, install, key string, log io.Writer) error {
+	child, err := server.Start(exe, []string{"worker", "leave"}, Environment(nil, exe, dir, install, key), dir, log)
+	if err != nil {
+		return err
+	}
+	defer child.Close()
+	select {
+	case err = <-child.Done():
+		return err
+	case <-ctx.Done():
+		child.Stop(time.Second)
+		return ctx.Err()
+	}
+}
+
+// KeyFileName is the key file the program writes in its working folder as
+// it asks to join, when it was given no key.
 const KeyFileName = "key"
 
-// adoptKey moves the key the program wrote on approval into the key store
-// and deletes the file, so the key lives only in the Credential Manager.
+// FollowedFile is where the program keeps the server it follows, in its
+// working folder: {id, name, address}.
+const FollowedFile = "server.json"
+
+// adoptKey moves the key the program wrote into the key store once an admin
+// has approved it, and deletes the file, so the key lives only there.
 func (c *Controller) adoptKey() error {
 	if c.cfg.Keys == nil {
 		return nil
@@ -339,7 +361,16 @@ func sleep(ctx context.Context, d time.Duration) bool {
 	}
 }
 
-func (c *Controller) setClient(cl *Client) { c.mu.Lock(); c.client = cl; c.mu.Unlock() }
+func (c *Controller) setClient(cl *Client) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.client = cl
+	if cl != nil {
+		close(c.ready)
+	} else {
+		c.ready = make(chan struct{})
+	}
+}
 
 func (c *Controller) setPhase(p Phase, err string) {
 	c.mu.Lock()
@@ -364,7 +395,7 @@ func (c *Controller) setStatus(s Status) {
 	}
 	c.mu.Unlock()
 	switch {
-	case s.Joined():
+	case s.Approved():
 		_ = c.adoptKey()
 	case s.State == StateRemoved && c.cfg.Keys != nil:
 		// The server revoked it; joining again makes another.
@@ -381,69 +412,114 @@ func (c *Controller) changed() {
 	}
 }
 
-// ErrNotRunning: the program isn't answering yet.
+// ErrNotRunning: the program didn't answer in time.
 var ErrNotRunning = errors.New("the worker isn't running yet")
 
-func (c *Controller) current() (*Client, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.client == nil {
-		return nil, ErrNotRunning
+// current is the program's client, waiting for it to answer until ctx
+// ends: it may be starting.
+func (c *Controller) current(ctx context.Context) (*Client, error) {
+	for {
+		c.mu.Lock()
+		cl, ready := c.client, c.ready
+		c.mu.Unlock()
+		if cl != nil {
+			return cl, nil
+		}
+		select {
+		case <-ready:
+		case <-ctx.Done():
+			return nil, ErrNotRunning
+		}
 	}
-	return c.client, nil
 }
 
 // Change changes the settings the server keeps for this PC.
 func (c *Controller) Change(ctx context.Context, s Settings) error {
-	cl, err := c.current()
+	cl, err := c.current(ctx)
 	if err != nil {
 		return err
 	}
 	st, err := cl.Change(ctx, s)
+	c.answered(st, err)
+	return err
+}
+
+func (c *Controller) answered(st Status, err error) {
 	if err == nil && st.State != "" {
 		c.setStatus(st)
 	}
+}
+
+// do asks the program for one of the changes Do names: the service's
+// program, through Admin, for all but a new test.
+func (c *Controller) do(ctx context.Context, do string, choice Choice) error {
+	if c.Watching() && do != DoRetest {
+		if c.cfg.Admin == nil {
+			return errors.New("only an administrator may change the worker service")
+		}
+		return c.cfg.Admin(ctx, do, choice)
+	}
+	cl, err := c.current(ctx)
+	if err != nil {
+		return err
+	}
+	st, err := cl.Do(ctx, do, choice)
+	c.answered(st, err)
 	return err
 }
 
 // AskAgain asks to join again, with a new code.
-func (c *Controller) AskAgain(ctx context.Context) error {
-	cl, err := c.current()
-	if err != nil {
+func (c *Controller) AskAgain(ctx context.Context) error { return c.do(ctx, DoAskAgain, Choice{}) }
+
+// Retest tests what it converts with again.
+func (c *Controller) Retest(ctx context.Context) error { return c.do(ctx, DoRetest, Choice{}) }
+
+// Follow points the program at a server, unless it follows that one
+// already: asking it again would ask to join again, and drop its key.
+// Another server forgets the key the old one approved.
+func (c *Controller) Follow(ctx context.Context, choice Choice) error {
+	if v := c.View(); v.Have && Follows(v.Status.Server, choice) {
+		return nil
+	}
+	if err := c.do(ctx, DoServer, choice); err != nil {
 		return err
 	}
-	return cl.AskAgain(ctx)
+	return c.forgetKey()
 }
 
-// Follow points the program at a server.
-func (c *Controller) Follow(ctx context.Context, id, address string) error {
-	cl, err := c.current()
-	if err != nil {
-		return err
+// Follows: the server is the one chosen.
+func Follows(s Server, choice Choice) bool {
+	if choice.ID != "" {
+		return s.ID == choice.ID
 	}
-	return cl.Follow(ctx, id, address)
+	return choice.Address != "" && strings.EqualFold(s.Address, choice.Address)
 }
 
-// Retest tests the graphics card again.
-func (c *Controller) Retest(ctx context.Context) error {
-	cl, err := c.current()
-	if err != nil {
-		return err
-	}
-	return cl.Retest(ctx)
-}
-
-// Leave has the server forget this PC, and forgets its key.
+// Leave has the server forget this PC, and forgets its key. A program
+// that can't leave yet is started again without its key and its server.
 func (c *Controller) Leave(ctx context.Context) error {
-	cl, err := c.current()
+	err := c.do(ctx, DoLeave, Choice{})
+	var h *HTTPError
+	if errors.As(err, &h) && h.Status == 404 && !c.Watching() {
+		for _, name := range []string{FollowedFile, KeyFileName} {
+			if e := os.Remove(filepath.Join(c.cfg.Dir, name)); e != nil && !errors.Is(e, os.ErrNotExist) {
+				return e
+			}
+		}
+		if err = c.forgetKey(); err == nil {
+			c.Restart()
+		}
+		return err
+	}
 	if err != nil {
 		return err
 	}
-	if err = cl.Leave(ctx); err != nil {
-		return err
+	return c.forgetKey()
+}
+
+func (c *Controller) forgetKey() error {
+	if c.cfg.Keys == nil {
+		return nil
 	}
-	if c.cfg.Keys != nil {
-		return c.cfg.Keys.Delete()
-	}
-	return nil
+	return c.cfg.Keys.Delete()
 }
