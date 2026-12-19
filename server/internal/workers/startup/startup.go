@@ -406,3 +406,29 @@ func namespaceOf(server string) string {
 	}
 	return ""
 }
+
+// JoinURL is where the script that installs a Linux worker is served.
+const JoinURL = "https://downloads.watchmy.media/worker"
+
+// Commands start a worker that asks to join, with no key: an admin
+// approves it once it shows its code.
+type Commands struct {
+	// Linux adds the signed package list, installs the watchmymedia-worker
+	// package and starts it.
+	Linux string
+	// Docker runs the worker's container on the host's network, where it
+	// finds the server, with its key kept in a volume.
+	Docker string
+}
+
+// JoinCommands are the commands for a server of version.
+func JoinCommands(version string) (Commands, error) {
+	if version == "" || strings.ContainsFunc(version, func(c rune) bool { return !versionRune(c) }) {
+		return Commands{}, refuse("the server's version %q is not an image's tag", version)
+	}
+	return Commands{
+		Linux: "curl -fsSL " + JoinURL + " | sh",
+		Docker: "docker run -d --name watchmymedia-worker --restart unless-stopped --network host -v watchmymedia-worker:/data " +
+			Image + ":" + strings.TrimPrefix(version, "v") + " worker",
+	}, nil
+}

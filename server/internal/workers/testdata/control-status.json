@@ -1,0 +1,23 @@
+{
+  "rev": 42,
+  "state": "waiting",
+  "server": {
+    "id": "5f0c2a9e-3b7d-4e61-9a8f-2c4d6e8f0a1b",
+    "name": "Robin's Server",
+    "address": "http://192.0.2.17:27587",
+    "version": "3.3.1"
+  },
+  "code": "K7PX",
+  "expiresAt": "2026-12-19T20:10:00Z",
+  "plays": 2,
+  "maxPlays": 4,
+  "measuredPlays": 7,
+  "paused": true,
+  "name": "Robin's Mac mini",
+  "encoder": "h264_videotoolbox",
+  "gpu": "Apple M4",
+  "error": "no_answer",
+  "update": {
+    "version": "3.3.1"
+  }
+}
