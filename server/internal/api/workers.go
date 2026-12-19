@@ -215,7 +215,7 @@ type UpdateWorkerInput struct {
 	Name string `path:"name" maxLength:"256"`
 	Body struct {
 		Paused        *bool   `json:"paused,omitempty" required:"false" doc:"Take new plays off (true) or on (false)."`
-		MaxPlays      *int    `json:"maxPlays,omitempty" required:"false" minimum:"0" maximum:"64" doc:"Plays it converts at once; 0 is automatic."`
+		MaxPlays      *int    `json:"maxPlays,omitempty" required:"false" minimum:"0" maximum:"16" doc:"Plays it converts at once; 0 is automatic."`
 		AllowSoftware *bool   `json:"allowSoftware,omitempty" required:"false" doc:"Let a worker with no GPU it can use take plays on its processor."`
 		Name          *string `json:"name,omitempty" required:"false" minLength:"1" maxLength:"64" doc:"A new name for it, kept with what is set for it; a worker joined now goes by it from its next order. Refused with 409 when another worker has it."`
 	}

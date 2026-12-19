@@ -339,8 +339,12 @@ func TestNoSuchWorker(t *testing.T) {
 			t.Errorf("%s %s: %d %s", c.method, c.rest, r.StatusCode, r.Body)
 		}
 	}
-	if r := doJSON(t, srv.client, "PATCH", workerURL(srv.testEnv, "attic"), `{"maxPlays":65}`, nil); r.StatusCode != http.StatusUnprocessableEntity {
-		t.Errorf("a limit of 65: %d", r.StatusCode)
+	// Plays at once is 0 (Automatic) to 16, as every app offers it.
+	if r := doJSON(t, srv.client, "PATCH", workerURL(srv.testEnv, "attic"), `{"maxPlays":17}`, nil); r.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("a limit of 17: %d", r.StatusCode)
+	}
+	if r := doJSON(t, srv.client, "PATCH", workerURL(srv.testEnv, "attic"), `{"maxPlays":16}`, nil); r.StatusCode == http.StatusUnprocessableEntity {
+		t.Errorf("a limit of 16 refused: %s", r.Body)
 	}
 }
 

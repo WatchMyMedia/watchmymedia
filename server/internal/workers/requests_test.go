@@ -1266,20 +1266,23 @@ func TestSignInsEndWithTheirRequest(t *testing.T) {
 			}
 			until, _ := srv.WaitingUntil(made.ID)
 			start := time.Now()
-			ended := false
-			if err := srv.ForApproval(made.ID, func() { ended = true }); err != nil {
+			// The sign-in ends on a goroutine of its own: what it says
+			// comes back over a channel, which the race detector sees.
+			ended := make(chan struct{}, 2)
+			if err := srv.ForApproval(made.ID, func() { ended <- struct{}{} }); err != nil {
 				t.Fatal(err)
 			}
 			time.Sleep(askFor - time.Second)
 			synctest.Wait()
-			if ended {
+			if len(ended) != 0 {
 				t.Fatal("ended before the request ran out")
 			}
 			time.Sleep(time.Second)
 			synctest.Wait()
-			if !ended || !until.Equal(start.Add(askFor)) {
-				t.Errorf("ended %v at %v, the request until %v", ended, time.Since(start), until.Sub(start))
+			if len(ended) != 1 || !until.Equal(start.Add(askFor)) {
+				t.Errorf("ended %d times at %v, the request until %v", len(ended), time.Since(start), until.Sub(start))
 			}
+			<-ended
 		})
 	})
 	t.Run("unknown", func(t *testing.T) {
