@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { workersHubLookingQuery, WORKERS_LOOK_EVERY_MS } from '../api/workers'
 import { activityCapacity, kindsLine, nowSentence } from './activityWords'
 import {
-  addStep, appDownload, approvedWords, notApprovedWords, approveStepWords, approveWords, arrived, askedAgo, askedAtWords, askingFrom, askingTitle, capacity, checkDraft, chooseStart,
+  addStep, appDownload, approvedWords, awayCodeWords, codeFromLink, notApprovedWords, approveStepWords, approveWords, arrived, askedAgo, askedAtWords, askingFrom, askingTitle, capacity, checkDraft, chooseStart,
   codeFieldWords, dockerGpuOf, dockerLine, draftChanged, duplicateWords, joinsWithKey, encoderNameWords, fileRequest, freeKeyName, gpuFault, hubStatus, installWords, joinCode, joinedWords, joinPrintout, joinReadyWords,
   joinStep, keyLine, limitChoices, limitLine, machineActivityLine, machineKind, makeKeyRefusal, noWorkersYet, placeOf, readyWords, removeMachineWords, requestGoneWords,
   nameLike, nameLikeWords, notSeenSince, renameRefusal, requestRefusalWords, revokeWords, sameResults, seenIn, settingsNote, startDraft, stepsFor, systemWords, turnedAwayWords, typedCode, waitedWords, wrongCodeWords, waitingFor, waitingReasons, workerChecks,
@@ -381,6 +381,16 @@ describe('joining by approval', () => {
     expect(approvedWords(request()).title).toBe('nas-box is approved')
     expect(approvedWords(request()).lede).toContain('Its page says how the test went.')
     expect(turnedAwayWords(request()).lede).toBe('It can’t ask again for a day. Nothing was made for it.')
+  })
+
+  it('approves with the link’s code only on the asking machine’s own address; anywhere else it is typed', () => {
+    expect(codeFromLink({ sameAddress: true }, '4F7K')).toBe('4F7K')
+    // A link sent from another machine finds the request, and approves nothing by itself.
+    expect(codeFromLink({ sameAddress: false }, '4F7K')).toBeNull()
+    // A server that doesn't say: typed.
+    expect(codeFromLink({}, '4F7K')).toBeNull()
+    expect(awayCodeWords(macRequest())).toBe('You opened this away from the Mac, so type the code it shows. The link alone can’t approve it.')
+    expect(awayCodeWords(request())).toBe('You opened this away from nas-box, so type the code it shows. The link alone can’t approve it.')
   })
 
   it('says, once Not now hands back to the app, that the request can still be approved on Transcoding', () => {

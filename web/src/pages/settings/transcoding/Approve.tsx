@@ -10,9 +10,9 @@ import { Button, Card, HrefLink, LoadingRows, Message } from '../../../component
 import { errorText, useGo } from '../../../components/settings/hooks'
 import { forgetSignedInForApp, noteAnsweredForApp, signedInForApp, signsOutAfterApproval } from '../../../lib/appLink'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
-import { APP_RETURN, approvedWords, approveSearch, approveWords, askedAtWords, notApprovedWords, requestGoneWords } from '../../../lib/workers'
+import { APP_RETURN, approvedWords, approveSearch, approveWords, askedAtWords, awayCodeWords, codeFromLink, notApprovedWords, requestGoneWords } from '../../../lib/workers'
 import { useAnswerRequest } from './useAnswerRequest'
-import { AskingMachine, NameLikeNote } from './Workers'
+import { AskingMachine, CodeField, NameLikeNote } from './Workers'
 
 const hubHref = settingsHref('transcoding')
 const crumbs = settingsCrumbs('transcoding', { label: 'Approve a worker' })
@@ -120,7 +120,11 @@ function Asking({ code, fromApp, onApproved }: Props) {
   return <Question request={r} code={code} fromApp={fromApp} workers={hub.data?.workers} serverName={server.data?.name} admin={auth.user?.name} onApproved={onApproved} />
 }
 
-/** Approve, with the code the machine put in the address, or Not now. */
+/**
+ * Approve, or Not now. On the asking machine itself the code in the address
+ * is the machine's, so nothing is typed; anywhere else it only found the
+ * request, and the admin types the code the machine shows (codeFromLink).
+ */
 function Question({ request: r, code, fromApp, workers, serverName, admin, onApproved }: Props & {
   request: JoinRequest
   workers?: readonly Worker[]
@@ -136,6 +140,11 @@ function Question({ request: r, code, fromApp, workers, serverName, admin, onApp
     // The server may number the name, so it is the worker's.
     approved: (w) => (app.endsSignIn() ? app.back('approved', approvedWords({ ...r, name: w.name }, true)) : onApproved(r, w)),
   })
+  const filled = codeFromLink(r, code)
+  const [typed, setTyped] = useState('')
+  const approve = () => answer.approveWith(filled ?? typed)
+  // A typed code's refusal is said under its field; the address's, here.
+  const problem = (filled !== null && answer.codeError) || answer.error
   return (
     <FlowFrame
       {...frame}
@@ -143,14 +152,21 @@ function Question({ request: r, code, fromApp, workers, serverName, admin, onApp
       title={words.title}
       lede={words.lede}
       back={notNow(fromApp, app.back, notApprovedWords(r))}
-      next={{ label: 'Approve', guarded: true, busy: answer.approve.isPending || leaving, busyLabel: 'Approving…', disabled: answer.busy || leaving, onClick: () => answer.approveWith(code) }}
+      next={{ label: 'Approve', guarded: true, busy: answer.approve.isPending || leaving, busyLabel: 'Approving…', disabled: answer.busy || leaving, onClick: approve }}
     >
       <div className="max-w-2xl space-y-3">
         <Card>
-          <AskingMachine request={r} asked={askedAtWords(r.askedAt)} />
+          <AskingMachine request={r} asked={askedAtWords(r.askedAt)}>
+            {filled === null && (
+              <div className="mt-3">
+                <p className="mb-3 text-[13.5px] text-neutral-300">{awayCodeWords(r)}</p>
+                <CodeField request={r} value={typed} onChange={setTyped} onEnter={approve} error={answer.codeError} autoFocus />
+              </div>
+            )}
+          </AskingMachine>
         </Card>
         <NameLikeNote request={r} workers={workers} />
-        {(answer.codeError || answer.error) && <Message tone="err" focus>{answer.codeError ?? answer.error}</Message>}
+        {problem && <Message tone="err" focus>{problem}</Message>}
         <p className="text-[13px] text-neutral-400">{words.fine}</p>
       </div>
     </FlowFrame>

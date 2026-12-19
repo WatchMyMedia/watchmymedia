@@ -338,9 +338,13 @@ the user asks in this conversation; see Authority in the root file.
   the code the machine shows, and the server checks it (problem type
   `wrong-code`, said under the field): requests carry no code, so a hurried
   click can't approve a machine nobody started. The Mac and Windows apps
-  open the approval page with the code in its address and `from=app`;
-  nothing is typed there, Turn away is on Transcoding only, and approving
-  or Not now hands back to the app (`APP_RETURN`). A signed-out person
+  open the approval page with the code in its address and `from=app`. That
+  code approves by itself only when the server says the browser is on the
+  asking machine's own address (`sameAddress`, read by `codeFromLink`);
+  anywhere else it only finds the request and the code is typed, so a link
+  someone sends with a code filled in can't approve their machine. Turn
+  away is on Transcoding only, and approving or Not now hands back to the
+  app (`APP_RETURN`). A signed-out person
   reaches it through the sign-in in place, and a sign-in made there for it
   ends when the page hands back to the app, approved or not
   (`src/lib/appLink.ts`); only that session ends, so a browser that arrived

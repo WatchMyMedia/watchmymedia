@@ -165,8 +165,8 @@ describe('machines asking to join', () => {
 describe('the approval page', () => {
   const at = (code: string) => `/settings/transcoding/approve?code=${code}`
 
-  it('asks whether to let the machine convert, and who is approving; the code is the machine’s, so nothing is typed and Turn away is on Transcoding', async () => {
-    qc.setQueryData(joinRequestQuery('4F7K').queryKey, macRequest())
+  it('on the asking machine itself, asks whether to let it convert, and who is approving; the code is the machine’s, so nothing is typed and Turn away is on Transcoding', async () => {
+    qc.setQueryData(joinRequestQuery('4F7K').queryKey, macRequest({ sameAddress: true }))
     const html = await draw(<ApproveWorkerPage />, { path: `${at('4f7k')}&from=app` })
     const words = text(html)
     expect(words).toContain('Let this Mac convert for Lantern House?')
@@ -176,6 +176,21 @@ describe('the approval page', () => {
     expect(words).not.toContain('Turn it away')
     expect(words).toContain('Signed in as Robin, an admin. The Mac gets a key of its own; your password stays with the server.')
     expect(words).toContain('Not now')
+    expect(words).toContain('Approve')
+  })
+
+  it('opened anywhere else, the link’s code only finds the machine: its code is typed, from an empty field', async () => {
+    qc.setQueryData(joinRequestQuery('4F7K').queryKey, macRequest())
+    const html = await draw(<ApproveWorkerPage />, { path: `${at('4F7K')}&from=app` })
+    const words = text(html)
+    expect(words).toContain('Let this Mac convert for Lantern House?')
+    expect(words).toContain('Robin’s Mac mini Mac mini with M4 · 192.0.2.23 · asked at')
+    expect(words).toContain('You opened this away from the Mac, so type the code it shows. The link alone can’t approve it.')
+    expect(words).toContain('Code Robin’s Mac mini shows')
+    expect(words).toContain('In the WatchMyMedia app on that Mac.')
+    expect(html).toMatch(/<input[^>]*value=""/)
+    expect(html).not.toContain('4F7K')
+    expect(words).not.toContain('Turn it away')
     expect(words).toContain('Approve')
   })
 

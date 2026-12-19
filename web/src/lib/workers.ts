@@ -808,6 +808,24 @@ export function approveWords(r: Named, serverName: string | undefined, admin: st
 }
 
 /**
+ * The code the approval page approves with by itself: the one in its
+ * address, only when the server says this browser is on the asking
+ * machine's own address, as the Mac's and the PC's app sheet is. Anywhere
+ * else the address's code only finds the request and the admin types the
+ * code the machine shows, so a link that arrives with a code filled in
+ * can't approve a machine nobody here started. Without `sameAddress` (an
+ * older server, or one that didn't set it) the code is typed.
+ */
+export function codeFromLink(r: { sameAddress?: boolean }, code: string): string | null {
+  return r.sameAddress === true ? code : null
+}
+
+/** Why the approval page asks for the code: it was opened away from the machine. */
+export function awayCodeWords(r: Named): string {
+  return `You opened this away from ${theMachine(r).the}, so type the code it shows. The link alone can’t approve it.`
+}
+
+/**
  * The field an admin types the machine's code in, so a hurried click can't
  * approve a machine nobody started: its label, and where that machine shows
  * the code.
