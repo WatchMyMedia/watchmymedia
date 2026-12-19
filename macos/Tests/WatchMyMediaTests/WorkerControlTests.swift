@@ -96,7 +96,9 @@ final class WorkerControlTests: XCTestCase {
         try await control.follow(id: "srv-robin", address: "http://192.0.2.10:27587")
         let retested = try await control.retest()
         XCTAssertEqual(retested.state, .testing)
-        try await control.leave()
+        let left = try await control.leave()
+        XCTAssertEqual(left?.state, .finding, "it answers with its status, back to finding")
+        XCTAssertNil(left?.server)
         XCTAssertEqual(server.requests, [
             #"POST /api/control/settings {"paused":true}"#,
             #"POST /api/control/settings {"maxPlays":0,"name":"Studio"}"#,

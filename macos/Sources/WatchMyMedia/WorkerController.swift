@@ -297,8 +297,9 @@ final class WorkerController {
     }
 
     /// The key in the Keychain goes to the service's folder, once its
-    /// program has made it, for that program to prove on the server the
-    /// app then sends it.
+    /// program has made it, with the server's pinned key and the machine's
+    /// ID from the app's: the service's program reads them when the app
+    /// sends it the server, and joins as the same machine, approved.
     private func handKeyToService() {
         guard runsAsService else { return }
         let file = WorkerKeyHandoff.keyFile(in: serviceFolder)
@@ -306,6 +307,7 @@ final class WorkerController {
               FileManager.default.isWritableFile(atPath: serviceFolder.path),
               let key = try? keys.read() else { return }
         do {
+            try WorkerKeyHandoff.copyIdentity(from: appFolder, to: serviceFolder)
             try WorkerKeyHandoff.write(key, to: serviceFolder)
             hasKey = true
         } catch {
@@ -315,24 +317,26 @@ final class WorkerController {
 
     /// Moves the program between the app and the system service, keeping
     /// its approval and its settings. Its key goes where it runs: the
-    /// Keychain here, a file only this user reads in the service's folder.
-    /// The folder it leaves forgets the server, so the program that takes
-    /// over starts finding, with the key, and proves it on the server the
-    /// app sends it. A program that was running runs in its new place.
+    /// Keychain here, a file only this user reads in the service's folder;
+    /// the server's pinned key and the machine's ID go with it. The app
+    /// then sends the program that takes over the server, and the settings
+    /// the other had. A program that was running runs in its new place.
     func runAsService(_ service: Bool) async {
         guard service != runsAsService else { return }
         let wasRunning = running
         if let status { carried = WorkerSettingsChange(keeping: status) }
         await withCheckedContinuation { done in stop { done.resume() } }
-        let leaving = folder
         if !service {
             do {
-                if try WorkerKeyHandoff.adopt(from: serviceFolder, into: keys) { hasKey = true }
+                if try WorkerKeyHandoff.adopt(from: serviceFolder, into: keys) {
+                    hasKey = true
+                    try FileManager.default.createDirectory(at: appFolder, withIntermediateDirectories: true)
+                    try WorkerKeyHandoff.copyIdentity(from: serviceFolder, to: appFolder)
+                }
             } catch {
                 NSLog("worker key: %@", error.localizedDescription)
             }
         }
-        try? FileManager.default.removeItem(at: leaving.appendingPathComponent("server.json"))
         runsAsService = service
         defaults.set(service, forKey: Keys.service)
         followSent = nil
@@ -448,11 +452,20 @@ final class WorkerController {
     /// Leaves the server: it forgets this Mac and revokes its key, and the
     /// program, back to finding, is stopped until another server is chosen.
     /// The service's program keeps running, finding, for the next one. The
-    /// key goes either way, for a server too old to be asked.
-    func leave() async {
+    /// key goes either way, for a server too old to be asked. False when the
+    /// server couldn't be told, and still lists this Mac.
+    @discardableResult
+    func leave() async -> Bool {
         var left = false
+        var told = false
         if let control {
-            left = (try? await control.leave()) != nil
+            do {
+                let reply = try await control.leave()
+                left = true
+                told = reply?.error != .leftOffline
+            } catch {
+                NSLog("worker leave: %@", error.localizedDescription)
+            }
         }
         if runsAsService {
             if !left {
@@ -470,6 +483,7 @@ final class WorkerController {
         chosen = nil
         followSent = nil
         defaults.removeObject(forKey: Keys.chosen)
+        return told
     }
 
     // MARK: Names

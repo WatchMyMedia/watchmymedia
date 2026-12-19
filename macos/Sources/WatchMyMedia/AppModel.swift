@@ -248,11 +248,15 @@ final class AppModel {
         }
     }
 
-    /// Leave <server>…: it forgets this Mac, and setup starts again.
+    /// Leave <server>…: it forgets this Mac, and setup starts again, saying
+    /// so if the server couldn't be told.
     func leaveServer() {
-        guard confirm(.leave(server: worker.serverName)) else { return }
+        let server = worker.serverName
+        guard confirm(.leave(server: server)) else { return }
+        let url = worker.status?.serverURL ?? worker.chosen?.address.flatMap(WorkerStatus.url(for:))
         Task {
-            await worker.leave()
+            let told = await worker.leave()
+            setup.leftOffline = told ? nil : LeftOffline(server: server, url: url)
             setup.chooseServer()
             showSetup()
         }

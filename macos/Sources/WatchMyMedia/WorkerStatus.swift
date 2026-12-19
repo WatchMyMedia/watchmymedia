@@ -68,10 +68,20 @@ struct WorkerStatus: Decodable, Equatable, Sendable {
         case busy
         /// The server runs another version.
         case version
-        /// The machine's graphics card can't be used; Test Again retests.
+        /// It would convert on its processor, which the server holds until an
+        /// admin allows it; Test Again retests the graphics card.
         case noGPU = "no_gpu"
         /// Nobody approved it within ten minutes; asking again gets a new code.
         case expired
+        /// The server no longer knows this machine, or answers with another
+        /// key: the state is removed, and asking again asks afresh.
+        case serverChanged = "server_changed"
+        /// Another copy of this machine's key has joined, from another address.
+        case duplicate
+        /// It reached the server through a proxy on the server's own machine.
+        case proxied
+        /// Leaving forgot the key here, but the server couldn't be told.
+        case leftOffline = "left_offline"
         case unknown
 
         init(from decoder: Decoder) throws {

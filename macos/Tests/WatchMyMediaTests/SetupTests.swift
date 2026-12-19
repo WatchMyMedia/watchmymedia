@@ -46,6 +46,11 @@ final class SetupTests: XCTestCase {
             .noGPU: .fault(.noGPU),
             // Nobody approved it in time: Ask Again gets a new code.
             .expired: .fault(.expired),
+            .serverChanged: .fault(.serverChanged),
+            .duplicate: .fault(.duplicate),
+            .proxied: .fault(.proxied),
+            // Said after Leave, on the page that chooses the next server.
+            .leftOffline: .asking,
             // A fault from a newer program than this app falls back to the state.
             .unknown: .asking,
         ]
@@ -112,7 +117,8 @@ final class SetupTests: XCTestCase {
 
     func testEveryFaultIsWordedWithAFix() {
         let faults: [SetupFault] = [.localNetwork, .noAnswer, .notLocal, .turnedAway, .expired,
-                                    .serverBehind(server: "3.2.3", mac: "3.3.0"), .busy, .noGPU, .removed]
+                                    .serverBehind(server: "3.2.3", mac: "3.3.0"), .busy, .noGPU, .removed,
+                                    .serverChanged, .duplicate, .proxied, .leftOffline]
         for fault in faults {
             let words = FaultCard.words(fault, server: "Robin's server", code: "4F7K")
             XCTAssertFalse(words.fixes.isEmpty, "\(fault)")
@@ -120,7 +126,12 @@ final class SetupTests: XCTestCase {
         }
         XCTAssertEqual(FaultCard.words(.expired, server: "Robin's server", code: "4F7K").text,
             "Code 4F7K ran out after 10 minutes. Ask again for a new one, and approve it on Robin's server.")
-        XCTAssertEqual(FaultCard.words(.noGPU, server: "Robin's server", code: nil).fixes.map(\.fix), [.retest])
+        XCTAssertEqual(FaultCard.words(.noGPU, server: "Robin's server", code: nil).fixes.map(\.fix), [.openServer, .retest],
+                       "the server holds it until an admin allows the processor")
+        XCTAssertEqual(FaultCard.words(.serverChanged, server: "Robin's server", code: nil).fixes.first?.fix, .askAgain)
+        XCTAssertEqual(FaultCard.words(.proxied, server: "Robin's server", code: nil).fixes.map(\.fix), [.chooseAnother])
+        XCTAssertEqual(FaultCard.words(.leftOffline, server: "Robin's server", code: nil).text,
+            "This Mac forgot its key, but Robin's server didn't answer. Remove this Mac on Robin's server's Transcoding page, so it no longer lists it.")
         XCTAssertEqual(FaultCard.words(.localNetwork, server: "Robin's server", code: nil).fixes.first?.fix, .openPrivacy)
     }
 }
@@ -204,13 +215,23 @@ final class VersionTests: XCTestCase {
 
 /// What the menu says in each state.
 final class WorkerSummaryTests: XCTestCase {
-    private func summary(_ state: WorkerStatus.State, plays: Int = 0, installing: String? = nil, update: String? = nil) -> WorkerSummary {
+    private func summary(_ state: WorkerStatus.State, plays: Int = 0, installing: String? = nil, update: String? = nil,
+                         error: WorkerStatus.Fault? = nil) -> WorkerSummary {
         let status = WorkerStatus(rev: 1, state: state,
             server: WorkerStatus.Server(id: "srv", name: "Robin's server", address: "http://192.0.2.10:27587", version: "3.3.0"),
             code: "4F7K", expiresAt: nil, plays: plays, maxPlays: 0, measuredPlays: 7, paused: state == .paused,
-            name: "Robin's Mac mini", encoder: "h264_videotoolbox", gpu: nil, error: nil,
+            name: "Robin's Mac mini", encoder: "h264_videotoolbox", gpu: nil, error: error,
             update: update.map { WorkerStatus.Update(version: $0) })
         return WorkerSummary.of(status, server: "Robin's server", running: true, installing: installing, lastReached: nil, setUp: true)
+    }
+
+    func testMenuErrors() {
+        XCTAssertEqual(summary(.testing, error: .noGPU), WorkerSummary(mark: .busy, title: "Waiting for an admin to allow its processor",
+            detail: "On Robin's server's page", action: nil))
+        XCTAssertEqual(summary(.removed, error: .serverChanged).title, "Robin's server doesn't know this Mac any more")
+        XCTAssertEqual(summary(.unreachable, error: .duplicate).mark, .problem)
+        XCTAssertEqual(summary(.unreachable, error: .proxied).detail, "Choose its own address in Settings")
+        XCTAssertEqual(summary(.joined, plays: 1, error: .expired).title, "Converting 1 play", "the rest go by the state")
     }
 
     func testMenuStates() {

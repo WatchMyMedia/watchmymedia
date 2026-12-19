@@ -51,10 +51,24 @@ enum SetupFault: Equatable {
     case serverBehind(server: String, mac: String)
     /// Five machines already wait to be approved.
     case busy
-    /// The Mac's video engine can't be used.
+    /// It would convert on its processor, until an admin allows that.
     case noGPU
     /// The server removed this Mac.
     case removed
+    /// The server no longer knows this Mac.
+    case serverChanged
+    /// Another machine joined with this Mac's key.
+    case duplicate
+    /// The server was reached through a proxy on its own machine.
+    case proxied
+    /// The server this Mac left wasn't told.
+    case leftOffline
+}
+
+/// A server this Mac left without telling it, for setup to say so.
+struct LeftOffline: Equatable {
+    var server: String
+    var url: URL?
 }
 
 /// Where setup is, apart from what the program says.
@@ -115,7 +129,11 @@ struct SetupContext: Equatable {
         case .version: return versionPage(status)
         case .noGPU: return .fault(.noGPU)
         case .expired: return .fault(.expired)
-        case .unknown: return nil
+        case .serverChanged: return .fault(.serverChanged)
+        case .duplicate: return .fault(.duplicate)
+        case .proxied: return .fault(.proxied)
+        // Said after Leave, on the page that chooses the next server.
+        case .leftOffline, .unknown: return nil
         }
     }
 
@@ -136,6 +154,8 @@ struct SetupContext: Equatable {
 @Observable
 final class SetupModel {
     var step: SetupContext.Step = .role
+    /// The server Leave couldn't tell, until another is chosen.
+    var leftOffline: LeftOffline?
     /// The first launch's choice: true to help a server.
     var helps = false
     var selected: FoundServer.ID?
@@ -182,6 +202,7 @@ final class SetupModel {
     }
 
     func join(_ server: ChosenServer) {
+        leftOffline = nil
         step = .joining
         worker.choose(server)
     }

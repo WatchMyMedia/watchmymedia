@@ -100,6 +100,14 @@ final class FakeControlServer: @unchecked Sendable {
 
     var current: FakeStatus { queue.sync { status } }
 
+    /// The error Leave answers with, such as left_offline when the server
+    /// couldn't be told.
+    var leaveError: String? {
+        get { queue.sync { leaveErrorOnQueue } }
+        set { queue.sync { leaveErrorOnQueue = newValue } }
+    }
+    private var leaveErrorOnQueue: String?
+
     /// The requests so far, as "METHOD /path body".
     var requests: [String] {
         queue.sync { log.map { "\($0.method) \($0.path)\($0.body.isEmpty ? "" : " " + $0.body)" } }
@@ -205,7 +213,8 @@ final class FakeControlServer: @unchecked Sendable {
             changed(connection) { $0.state = "testing"; $0.error = nil }
         case ("POST", "/api/control/leave"):
             // It forgets the server and its key, and looks for another.
-            changed(connection) { $0.state = "finding"; $0.server = nil; $0.code = nil; $0.plays = 0 }
+            let error = leaveErrorOnQueue
+            changed(connection) { $0.state = "finding"; $0.server = nil; $0.code = nil; $0.plays = 0; $0.error = error }
         default:
             reply(connection, 404, Data())
         }

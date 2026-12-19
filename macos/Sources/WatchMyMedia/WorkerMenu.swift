@@ -28,6 +28,18 @@ struct WorkerSummary: Equatable {
             return WorkerSummary(mark: .idle, title: "Starting", detail: "For \(server)", action: nil)
         }
         let limit = status.limit > 0 ? " · up to \(status.limit) at once" : ""
+        switch status.error {
+        case .noGPU:
+            return WorkerSummary(mark: .busy, title: "Waiting for an admin to allow its processor", detail: "On \(server)'s page", action: nil)
+        case .serverChanged:
+            return WorkerSummary(mark: .problem, title: "\(server) doesn't know this Mac any more", detail: "Set it up again to help", action: nil)
+        case .duplicate:
+            return WorkerSummary(mark: .problem, title: "Another machine is using this Mac's key", detail: "Remove it on \(server)'s page", action: nil)
+        case .proxied:
+            return WorkerSummary(mark: .problem, title: "\(server) answered through a proxy", detail: "Choose its own address in Settings", action: nil)
+        default:
+            break
+        }
         switch status.state {
         case .joined:
             let title = status.plays == 0 ? "Ready to convert"

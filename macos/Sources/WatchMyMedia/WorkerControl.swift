@@ -58,8 +58,11 @@ struct WorkerControl: Sendable {
 
     /// Leaves the server: it forgets this machine and revokes its key, and
     /// the program goes back to finding one.
-    func leave() async throws {
-        try await sendIgnoringReply(post("api/control/leave", Empty()))
+    /// The status it answers with, back to finding; nil from a program
+    /// that answers with none.
+    func leave() async throws -> WorkerStatus? {
+        let data = try await sendIgnoringReply(post("api/control/leave", Empty()))
+        return try? JSONDecoder.watchMyMedia.decode(WorkerStatus.self, from: data)
     }
 
     private struct Empty: Encodable {}

@@ -53,6 +53,12 @@ struct SetupWindow: View {
         case .role:
             RolePage(helps: Bindable(setup).helps, found: model.browser.servers.first?.name)
         case .chooseServer:
+            if let left = setup.leftOffline {
+                FaultCard(fault: .leftOffline, server: left.server, code: nil) { fix in
+                    if fix == .openServer, let url = left.url { NSWorkspace.shared.open(url) }
+                }
+                .padding(.bottom, 12)
+            }
             ChooseServerPage(servers: model.browser.servers, selected: Bindable(setup).selected,
                              other: { setup.join($0) })
         case .asking:
@@ -502,13 +508,29 @@ struct FaultCard: View {
                 text: "It lets five ask at once. Approve or turn one away on the server, then ask again.",
                 warning: true, fixes: [Labelled(label: "Ask Again", fix: .askAgain)])
         case .noGPU:
-            return Words(title: "This Mac's video engine couldn't be used",
-                text: "The test of its video engine failed. Test again, and if it fails again, the log says why.",
-                warning: false, fixes: [Labelled(label: "Test Again", fix: .retest)])
+            return Words(title: "Waiting for an admin to allow its processor",
+                text: "\(server) can't use this Mac's graphics card, so it would convert on the processor, which is slower. An admin allows that on this Mac's page on \(server), and then it joins by itself. If the graphics card should work, test again; the log says why it failed.",
+                warning: true, fixes: [Labelled(label: "Open \(server)", fix: .openServer), Labelled(label: "Test Again", fix: .retest)])
         case .removed:
             return Words(title: "\(server) removed this Mac",
                 text: "An admin removed it, and its key no longer works. Ask again to have it approved.",
                 warning: true, fixes: [Labelled(label: "Ask Again", fix: .askAgain), Labelled(label: "Choose Another Server", fix: .chooseAnother)])
+        case .serverChanged:
+            return Words(title: "\(server) doesn't know this Mac any more",
+                text: "It may have been set up again, or another machine answers at its address. Ask again to have an admin approve this Mac.",
+                warning: true, fixes: [Labelled(label: "Ask Again", fix: .askAgain), Labelled(label: "Choose Another Server", fix: .chooseAnother)])
+        case .duplicate:
+            return Words(title: "Another machine is using this Mac's key",
+                text: "\(server) sees this Mac joined from another address too, such as a copy of this Mac's disk. Remove the other one on \(server)'s Transcoding page, then try again.",
+                warning: false, fixes: [Labelled(label: "Open \(server)", fix: .openServer), Labelled(label: "Try Again", fix: .tryAgain)])
+        case .proxied:
+            return Words(title: "\(server) answered through a proxy",
+                text: "This Mac reached it through a proxy on the server's own machine, which can't pass plays along. Choose the server again by its own address on your network, under Other Server.",
+                warning: false, fixes: [Labelled(label: "Choose Another Server", fix: .chooseAnother)])
+        case .leftOffline:
+            return Words(title: "\(server) wasn't told this Mac left",
+                text: "This Mac forgot its key, but \(server) didn't answer. Remove this Mac on \(server)'s Transcoding page, so it no longer lists it.",
+                warning: true, fixes: [Labelled(label: "Open \(server)", fix: .openServer)])
         }
     }
 }

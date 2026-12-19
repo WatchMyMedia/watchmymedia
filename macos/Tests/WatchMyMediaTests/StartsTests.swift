@@ -160,7 +160,7 @@ final class StartsTests: XCTestCase {
         items.set(.atLogin)
         items.allowed = false
         let app = try model(control: here)
-        harness.keys.key = "wmmk_machine"
+        harness.keys.key = "wmo_machine"
         app.worker.choose(robin)
         await eventually(10, "joined here") { app.worker.status?.state == .joined }
 
@@ -184,17 +184,19 @@ final class StartsTests: XCTestCase {
         await withCheckedContinuation { done in app.worker.stop { done.resume() } }
     }
 
-    /// The service takes over with the key and settings the app's program
-    /// had: the key in a file only this user reads, the server sent once
-    /// it answers, and the Keychain's copy gone once the key is proved.
+    /// The service takes over with the key, the identity and the settings
+    /// the app's program had: in files only this user reads, the server
+    /// sent once it answers, and the Keychain's copy gone once the key is
+    /// proved.
     func testTheServiceTakesOverWithTheKeyAndSettings() async throws {
         let here = try await fake(joined(name: "Studio", maxPlays: 3))
         items.set(.atLogin)
         let app = try model(control: here)
-        harness.keys.key = "wmmk_machine"
+        harness.keys.key = "wmo_machine"
         app.worker.choose(robin)
         await eventually(10, "joined here") { app.worker.status?.name == "Studio" }
-        try Data("{}".utf8).write(to: harness.folder.appendingPathComponent("server.json"))
+        try Data(#"{"id":"srv-robin","key":"pinned"}"#.utf8).write(to: harness.folder.appendingPathComponent("server.json"))
+        try Data("machine-1".utf8).write(to: harness.folder.appendingPathComponent("machine-id"))
 
         let service = try await fake(finding(name: "Mac"))
         try harness.runService(service)
@@ -203,19 +205,23 @@ final class StartsTests: XCTestCase {
         XCTAssertTrue(app.worker.runsAsService)
         XCTAssertEqual(app.worker.folder, harness.serviceFolder)
         XCTAssertEqual(app.worker.logURL, harness.root.appendingPathComponent("service.log"))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: harness.folder.appendingPathComponent("server.json").path),
-                       "the folder it left forgets the server")
 
         let keyFile = WorkerKeyHandoff.keyFile(in: harness.serviceFolder)
         await eventually(10, "the key and the server to reach the service") {
             service.requests.contains(#"POST /api/control/server {"address":"http://192.0.2.10:27587","id":"srv-robin"}"#)
         }
-        XCTAssertEqual(try String(contentsOf: keyFile, encoding: .utf8), "wmmk_machine")
-        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: keyFile.path)[.posixPermissions] as? Int, 0o600)
+        XCTAssertEqual(try String(contentsOf: keyFile, encoding: .utf8), "wmo_machine")
+        // The server's pinned key and the machine's ID go with it, so it
+        // joins as the same machine, approved.
+        for (name, content) in [("key", "wmo_machine"), ("server.json", #"{"id":"srv-robin","key":"pinned"}"#), ("machine-id", "machine-1")] {
+            let file = harness.serviceFolder.appendingPathComponent(name)
+            XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), content, name)
+            XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int, 0o600, name)
+        }
         await eventually(10, "the settings the app's program had") {
             service.requests.contains(#"POST /api/control/settings {"maxPlays":3,"name":"Studio"}"#)
         }
-        XCTAssertEqual(harness.keys.key, "wmmk_machine", "kept until the service proves it")
+        XCTAssertEqual(harness.keys.key, "wmo_machine", "kept until the service proves it")
 
         service.update { $0.state = "joined"; $0.server = FakeStatus.Server() }
         await eventually(10, "the Keychain's copy to go") { harness.keys.key == nil }
@@ -229,17 +235,20 @@ final class StartsTests: XCTestCase {
         XCTAssertEqual(items.service, .enabled)
     }
 
-    /// Back from the service, the key comes home to the Keychain, the
-    /// service's folder forgets it and the server, and the app's program
-    /// starts with it and the settings the service's had.
+    /// Back from the service, the key comes home to the Keychain with the
+    /// server's pinned key and the machine's ID, and the app's program
+    /// starts with them and the settings the service's had.
     func testBackFromTheServiceBringsTheKeyHome() async throws {
         let here = try await fake(finding(name: "Mac"))
         let service = try await fake(joined(name: "Studio", maxPlays: 2))
         items.set(.beforeLogin)
         harness.defaults.set(true, forKey: "workerRunsAsService")
         try harness.runService(service)
-        try WorkerKeyHandoff.write("wmmk_machine", to: harness.serviceFolder)
-        try Data("{}".utf8).write(to: harness.serviceFolder.appendingPathComponent("server.json"))
+        try WorkerKeyHandoff.write("wmo_machine", to: harness.serviceFolder)
+        try Data(#"{"id":"srv-robin","key":"pinned"}"#.utf8).write(to: harness.serviceFolder.appendingPathComponent("server.json"))
+        try Data("machine-1".utf8).write(to: harness.serviceFolder.appendingPathComponent("machine-id"))
+        try FileManager.default.createDirectory(at: harness.folder, withIntermediateDirectories: true)
+        try Data(#"{"id":"srv-old"}"#.utf8).write(to: harness.folder.appendingPathComponent("server.json"))
         let app = try model(control: here)
         XCTAssertTrue(app.worker.runsAsService)
         XCTAssertTrue(app.worker.hasKey)
@@ -250,13 +259,16 @@ final class StartsTests: XCTestCase {
         await app.setStarts(.atLogin)
         XCTAssertEqual(items.calls, ["service off"])
         XCTAssertFalse(app.worker.runsAsService)
-        XCTAssertEqual(harness.keys.key, "wmmk_machine")
+        XCTAssertEqual(harness.keys.key, "wmo_machine")
         XCTAssertFalse(FileManager.default.fileExists(atPath: WorkerKeyHandoff.keyFile(in: harness.serviceFolder).path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: harness.serviceFolder.appendingPathComponent("server.json").path))
+        for (name, content) in [("server.json", #"{"id":"srv-robin","key":"pinned"}"#), ("machine-id", "machine-1")] {
+            XCTAssertEqual(try String(contentsOf: harness.folder.appendingPathComponent(name), encoding: .utf8), content,
+                           "\(name) comes home too, over the one from before")
+        }
         await eventually(10, "the app's program to follow Robin's server") {
             here.requests.contains(#"POST /api/control/server {"address":"http://192.0.2.10:27587","id":"srv-robin"}"#)
         }
-        XCTAssertEqual(harness.environment()["WATCHMYMEDIA_WORKER_KEY"], "wmmk_machine")
+        XCTAssertEqual(harness.environment()["WATCHMYMEDIA_WORKER_KEY"], "wmo_machine")
         XCTAssertEqual(harness.environment()["WATCHMYMEDIA_WORKER_NAME"], "Studio")
         await eventually(10, "the settings the service's program had") {
             here.requests.contains(#"POST /api/control/settings {"maxPlays":2,"name":"Studio"}"#)
@@ -272,7 +284,7 @@ final class StartsTests: XCTestCase {
         items.set(.beforeLogin)
         harness.defaults.set(true, forKey: "workerRunsAsService")
         try harness.runService(service)
-        try WorkerKeyHandoff.write("wmmk_machine", to: harness.serviceFolder)
+        try WorkerKeyHandoff.write("wmo_machine", to: harness.serviceFolder)
         let app = try model(control: here)
         app.worker.choose(robin)
         await eventually(10, "the service's status") { app.worker.status?.state == .joined }
@@ -282,8 +294,8 @@ final class StartsTests: XCTestCase {
         XCTAssertEqual(app.starts, .beforeLogin)
         XCTAssertTrue(app.serviceNeedsApproval)
         XCTAssertFalse(app.worker.runsAsService)
-        XCTAssertEqual(harness.keys.key, "wmmk_machine")
-        await eventually(10, "the app's program") { harness.environment()["WATCHMYMEDIA_WORKER_KEY"] == "wmmk_machine" }
+        XCTAssertEqual(harness.keys.key, "wmo_machine")
+        await eventually(10, "the app's program") { harness.environment()["WATCHMYMEDIA_WORKER_KEY"] == "wmo_machine" }
         await withCheckedContinuation { done in app.worker.stop { done.resume() } }
     }
 
@@ -294,7 +306,7 @@ final class StartsTests: XCTestCase {
         items.set(.beforeLogin)
         harness.defaults.set(true, forKey: "workerRunsAsService")
         try harness.runService(service)
-        try WorkerKeyHandoff.write("wmmk_machine", to: harness.serviceFolder)
+        try WorkerKeyHandoff.write("wmo_machine", to: harness.serviceFolder)
         let app = try model()
         app.worker.choose(robin)
         await eventually(10, "the service's status") { app.worker.status?.state == .joined }
@@ -306,25 +318,42 @@ final class StartsTests: XCTestCase {
         await eventually(10, "finding") { app.worker.status?.state == .finding }
 
         try? FileManager.default.removeItem(at: WorkerKeyHandoff.keyFile(in: harness.serviceFolder))
-        try WorkerKeyHandoff.write("wmmk_other", to: harness.serviceFolder)
+        try WorkerKeyHandoff.write("wmo_other", to: harness.serviceFolder)
         app.useAsServer()
         XCTAssertEqual(asked.last?.title, "Use this Mac as a server?")
         await eventually(10, "the server") { app.role == .server }
         XCTAssertEqual(items.calls, ["service off"])
         XCTAssertFalse(app.worker.runsAsService)
         XCTAssertEqual(app.starts, .atLogin, "the server opens at login")
-        XCTAssertEqual(harness.keys.key, "wmmk_other", "kept for when this Mac helps again")
+        XCTAssertEqual(harness.keys.key, "wmo_other", "kept for when this Mac helps again")
         await withCheckedContinuation { done in app.server.shutdown { done.resume() } }
+    }
+
+    /// Leave that couldn't tell the server says so on the next page.
+    func testLeavingOfflineSaysSo() async throws {
+        var joinedHere = joined(name: "Studio")
+        joinedHere.state = "joined"
+        let here = try await fake(joinedHere)
+        here.leaveError = "left_offline"
+        let app = try model(control: here)
+        app.worker.choose(robin)
+        await eventually(10, "joined") { app.worker.status?.state == .joined }
+        app.leaveServer()
+        await eventually(10, "the next server's page") { app.setup.step == .chooseServer }
+        XCTAssertEqual(app.setup.leftOffline, LeftOffline(server: "Robin's server", url: URL(string: "http://192.0.2.10:27587")))
+        app.setup.join(robin)
+        XCTAssertNil(app.setup.leftOffline)
+        await withCheckedContinuation { done in app.worker.stop { done.resume() } }
     }
 
     func testTheKeyFileIsOnlyThisUsers() throws {
         let folder = harness.root.appendingPathComponent("keys")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try WorkerKeyHandoff.write("wmmk_machine", to: folder)
+        try WorkerKeyHandoff.write("wmo_machine", to: folder)
         let file = WorkerKeyHandoff.keyFile(in: folder)
         XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int, 0o600)
-        XCTAssertThrowsError(try WorkerKeyHandoff.write("wmmk_other", to: folder), "it never writes over a key")
-        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "wmmk_machine")
+        XCTAssertThrowsError(try WorkerKeyHandoff.write("wmo_other", to: folder), "it never writes over a key")
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "wmo_machine")
     }
 
     /// The plist launchd runs, which names what the app follows.
