@@ -15,8 +15,10 @@ import (
 // Where releases come from. Nothing at run time changes these: no
 // environment variable, flag or file. Tests give an Installer their own.
 const (
-	// FeedURL is the Mac update feed, which lists every release with its
-	// download, length and signature.
+	// FeedURL is the Mac update feed. It lists the newest ten releases of
+	// each channel (stable and beta), as the Linux package repositories
+	// keep ten, each with its download, length and signature: a version
+	// older than those can't be fetched (DetailTooOld).
 	FeedURL = "https://downloads.watchmy.media/mac/appcast.xml"
 	// Host is the only host the installer fetches anything from.
 	Host = "downloads.watchmy.media"
@@ -81,8 +83,9 @@ const (
 // Why an install failed, for the worker's status (its update's error): a
 // short code the apps word.
 const (
-	// CodeNotOut: the feed has no item of that version (not out for the
-	// Mac yet, or taken down).
+	// CodeNotOut: the feed has no item of that version: not out for the
+	// Mac yet, or taken down, or, with DetailTooOld, older than every
+	// release of its channel the feed keeps.
 	CodeNotOut = "not_out"
 	// CodeDownload: the feed or the file couldn't be fetched, or the file
 	// wasn't the length the feed gives.
@@ -104,29 +107,48 @@ const (
 	// CodeNoInstaller: this build has no installer (no feed key or signing
 	// team compiled in); it never tries.
 	CodeNoInstaller = "no_installer"
+	// CodeLimit: the worker was updated hourInstalls times in the last
+	// hour or dayInstalls in the last day; the next install waits until
+	// Progress.RetryAt. Nothing failed.
+	CodeLimit = "limit"
 	// CodeFailed: anything else (mounting, copying, the swap).
 	CodeFailed = "failed"
+)
+
+// Details, which refine an error code for the worker's status (its
+// update's detail).
+const (
+	// DetailTooOld, with CodeNotOut: the version is older than every
+	// release of its channel in the feed, which keeps the newest ten of
+	// each; it will never be fetched, unlike one that isn't out yet.
+	DetailTooOld = "too_old"
 )
 
 // States and Codes are every state and code, for tests and callers that
 // check what they are told.
 var (
 	States = []string{StateDownloading, StateWaiting, StateInstalling, StateFailed}
-	Codes  = []string{CodeNotOut, CodeDownload, CodeSignature, CodeNotSigned, CodeNotWritable, CodePlays, CodeSystem, CodeNoInstaller, CodeFailed}
+	Codes  = []string{CodeNotOut, CodeDownload, CodeSignature, CodeNotSigned, CodeNotWritable, CodePlays, CodeSystem, CodeNoInstaller, CodeLimit, CodeFailed}
+	// Details is every detail.
+	Details = []string{DetailTooOld}
 )
 
 // Progress is where an install is, as the worker's status shows it.
 type Progress struct {
-	Version string     `json:"version"`
-	State   string     `json:"state,omitempty"`
-	Error   string     `json:"error,omitempty"`
+	Version string `json:"version"`
+	State   string `json:"state,omitempty"`
+	Error   string `json:"error,omitempty"`
+	// Detail refines Error: DetailTooOld.
+	Detail  string     `json:"detail,omitempty"`
 	RetryAt *time.Time `json:"retryAt,omitempty"`
 }
 
-// Error is a failed install: Code is one of the Code constants.
+// Error is a failed install: Code is one of the Code constants, and Detail
+// one of the Detail ones or "".
 type Error struct {
-	Code string
-	Err  error
+	Code   string
+	Detail string
+	Err    error
 }
 
 func (e *Error) Error() string { return e.Code + ": " + e.Err.Error() }
@@ -144,6 +166,14 @@ func CodeOf(err error) string {
 	return CodeFailed
 }
 
+// DetailOf is err's detail, "" for one without.
+func DetailOf(err error) string {
+	if e, ok := errors.AsType[*Error](err); ok {
+		return e.Detail
+	}
+	return ""
+}
+
 // Refusals before anything is tried; none is recorded as a failure.
 var (
 	// ErrNotRelease: the version isn't a release's.
@@ -154,9 +184,12 @@ var (
 	// release whose workers join by approval: one before it has no worker
 	// program to run.
 	ErrBelowFloor = errors.New("before the first release whose workers join by approval")
-	// ErrNotYet: a failure was too recent; the record says when it tries
-	// again.
-	ErrNotYet = errors.New("the last try failed too recently")
+	// ErrNotYet: the version's last try failed too recently, or the limit
+	// on installs was reached; the record says when it tries again.
+	ErrNotYet = errors.New("not yet: the last try failed too recently, or the worker was updated too often")
+	// ErrNotWanted: the worker stopped asking for the version while its
+	// plays were waited for; nothing was swapped, and the worker goes on.
+	ErrNotWanted = errors.New("the worker no longer asks for this version")
 	// ErrBusy: another install runs from the same folder.
 	ErrBusy = errors.New("another install is running")
 	// ErrNoInstaller: this build has no installer.

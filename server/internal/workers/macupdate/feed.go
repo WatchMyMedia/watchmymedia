@@ -14,8 +14,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
+
+	"watchmymedia/server/internal/workers/floor"
 )
 
 // sparkleNS is the feed's namespace for Sparkle's own elements.
@@ -48,6 +52,9 @@ type feedXML struct {
 }
 
 type itemXML struct {
+	// Channel is the item's Sparkle channel: "" for stable, beta for
+	// pre-releases.
+	Channel       string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle channel"`
 	ShortVersion  string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle shortVersionString"`
 	MinimumSystem string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle minimumSystemVersion"`
 	Enclosure     struct {
@@ -58,20 +65,27 @@ type itemXML struct {
 	} `xml:"enclosure"`
 }
 
-// FindItem is version's item in feed, in any channel. Its download must be
-// https on host, as must anything it redirects to (Fetcher). An item that
-// names another version is never taken for it: the version is compared
-// exactly, betas too.
+// FindItem is version's item in feed, in any channel, older or newer than
+// the one running. Its download must be https on host, as must anything it
+// redirects to (Fetcher). An item that names another version is never taken
+// for it: the version is compared exactly, betas too. A version the feed
+// doesn't list is CodeNotOut, with DetailTooOld when it is older than every
+// release the feed lists in its channel (pre-releases are beta's, the rest
+// stable's): the feed keeps the newest ten of each.
 func FindItem(feed []byte, version, host string) (Item, error) {
 	var f feedXML
 	if err := xml.Unmarshal(feed, &f); err != nil {
 		return Item{}, fail(CodeDownload, "the feed can't be read: %w", err)
 	}
+	oldest := ""
 	for _, it := range f.Items {
 		v := it.ShortVersion
 		if v == "" {
 			// Older Sparkle feeds put it on the enclosure.
 			v = it.Enclosure.ShortVersion
+		}
+		if floor.Release(v) && channelOf(v) == it.Channel && (oldest == "" || order(v, oldest) < 0) && channelOf(v) == channelOf(version) {
+			oldest = v
 		}
 		if v != version {
 			continue
@@ -92,7 +106,44 @@ func FindItem(feed []byte, version, host string) (Item, error) {
 		item.Signature = sig
 		return item, nil
 	}
+	if oldest != "" && floor.Release(version) && order(version, oldest) < 0 {
+		return Item{}, &Error{Code: CodeNotOut, Detail: DetailTooOld,
+			Err: fmt.Errorf("%s is older than %s, the oldest release of its channel the Mac feed keeps", version, oldest)}
+	}
 	return Item{}, fail(CodeNotOut, "the feed has no release %s for the Mac", version)
+}
+
+// channelOf is the feed's channel for a release version: beta for a
+// pre-release, "" (stable) for the rest.
+func channelOf(v string) string {
+	if strings.Contains(v, "-") {
+		return "beta"
+	}
+	return ""
+}
+
+// preKinds orders the kinds of pre-release.
+var preKinds = []string{"alpha", "beta", "rc"}
+
+// order compares the release versions a and b (floor.Release): by major,
+// minor and patch, then a pre-release before its release, then by the
+// pre-release's kind and number.
+func order(a, b string) int {
+	parse := func(v string) []int {
+		core, pre, isPre := strings.Cut(v, "-")
+		var n []int
+		for part := range strings.SplitSeq(core, ".") {
+			i, _ := strconv.Atoi(part)
+			n = append(n, i)
+		}
+		if !isPre {
+			return append(n, len(preKinds), 0)
+		}
+		kind, num, _ := strings.Cut(pre, ".")
+		i, _ := strconv.Atoi(num)
+		return append(n, slices.Index(preKinds, kind), i)
+	}
+	return slices.Compare(parse(a), parse(b))
 }
 
 // onHost refuses an address that isn't https on host, with no user or

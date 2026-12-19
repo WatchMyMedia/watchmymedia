@@ -15,7 +15,9 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // release is a release a test's feed lists.
@@ -26,6 +28,7 @@ type release struct {
 	length  int64  // what the feed says (len(body) when 0)
 	sig     []byte // what the feed says (the key's signature over body when nil)
 	host    string // the download's host (the feed's when "")
+	minOS   string // the macOS it needs (14.0 when "")
 }
 
 // feedServer is downloads.watchmy.media for a test, over TLS.
@@ -117,12 +120,16 @@ func (fs *feedServer) feed(rels []release) string {
 		if host == "" {
 			host = fs.host()
 		}
+		minOS := r.minOS
+		if minOS == "" {
+			minOS = "14.0"
+		}
 		channel := ""
 		if strings.Contains(r.version, "-") {
 			channel = "<sparkle:channel>beta</sparkle:channel>"
 		}
-		fmt.Fprintf(&b, `<item><title>%[1]s</title>%[2]s<sparkle:version>1</sparkle:version><sparkle:shortVersionString>%[1]s</sparkle:shortVersionString><sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion><enclosure url="https://%[3]s%[4]s" length="%[5]d" type="application/octet-stream" sparkle:edSignature="%[6]s"/></item>`,
-			r.version, channel, host, r.path, length, base64.StdEncoding.EncodeToString(sig))
+		fmt.Fprintf(&b, `<item><title>%[1]s</title>%[2]s<sparkle:version>1</sparkle:version><sparkle:shortVersionString>%[1]s</sparkle:shortVersionString><sparkle:minimumSystemVersion>%[7]s</sparkle:minimumSystemVersion><enclosure url="https://%[3]s%[4]s" length="%[5]d" type="application/octet-stream" sparkle:edSignature="%[6]s"/></item>`,
+			r.version, channel, host, r.path, length, base64.StdEncoding.EncodeToString(sig), minOS)
 	}
 	b.WriteString(`</channel></rss>`)
 	return b.String()
@@ -304,5 +311,92 @@ func TestVerifyRefusesAnotherSignature(t *testing.T) {
 	}
 	if err := Verify(path, int64(len(body)), sig, nil); err == nil {
 		t.Error("no key")
+	}
+}
+
+// Redirects on the host are followed a few times, never without end.
+func TestRedirectsAreFew(t *testing.T) {
+	fs := newFeedServer(t)
+	fs.mu.Lock()
+	fs.handler["/mac/loop.dmg"] = func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/mac/loop.dmg?again", http.StatusFound)
+	}
+	fs.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	err := fs.fetcher().Download(ctx, Item{URL: fs.URL + "/mac/loop.dmg", Length: 1}, filepath.Join(t.TempDir(), "x"))
+	if CodeOf(err) != CodeDownload || !strings.Contains(err.Error(), "too many redirects") {
+		t.Errorf("%v", err)
+	}
+	if n := fs.count("/mac/loop.dmg"); n > 6 {
+		t.Errorf("followed %d times", n)
+	}
+}
+
+// Nothing in the environment routes the installer's requests: no proxy.
+func TestNoProxy(t *testing.T) {
+	for _, f := range []*Fetcher{NewFetcher(), newFeedServer(t).fetcher()} {
+		tr, ok := f.Client.Transport.(*http.Transport)
+		if !ok || tr.Proxy != nil {
+			t.Errorf("the transport %T takes a proxy", f.Client.Transport)
+		}
+	}
+}
+
+// Only a 200 is the feed or the image, whatever the body.
+func TestOnlyAnOKIsTaken(t *testing.T) {
+	fs := newFeedServer(t)
+	body := []byte("an image")
+	fs.add(release{version: "3.3.1", body: body})
+	feed := fs.feed(fs.releases)
+	fs.mu.Lock()
+	fs.handler["/mac/appcast.xml"] = func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(feed))
+	}
+	fs.handler["/mac/WatchMyMedia-3.3.1.dmg"] = func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write(body)
+	}
+	fs.mu.Unlock()
+	f := fs.fetcher()
+	ctx := context.Background()
+	if _, err := f.Feed(ctx); CodeOf(err) != CodeDownload {
+		t.Errorf("a feed answered 404: %v", err)
+	}
+	path := filepath.Join(t.TempDir(), "x.dmg")
+	if err := f.Download(ctx, Item{URL: fs.URL + "/mac/WatchMyMedia-3.3.1.dmg", Length: int64(len(body))}, path); CodeOf(err) != CodeDownload {
+		t.Errorf("an image answered 500: %v", err)
+	}
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Errorf("the file stays: %v", err)
+	}
+}
+
+// A download that goes on past the feed's length is stopped there, not
+// read to its end.
+func TestAnEndlessDownloadIsCut(t *testing.T) {
+	fs := newFeedServer(t)
+	var sent atomic.Int64
+	chunk := make([]byte, 64<<10)
+	fs.mu.Lock()
+	fs.handler["/mac/endless.dmg"] = func(w http.ResponseWriter, _ *http.Request) {
+		w.(http.Flusher).Flush()
+		for sent.Load() < 256<<20 {
+			n, err := w.Write(chunk)
+			sent.Add(int64(n))
+			if err != nil {
+				return
+			}
+		}
+	}
+	fs.mu.Unlock()
+	path := filepath.Join(t.TempDir(), "x.dmg")
+	err := fs.fetcher().Download(context.Background(), Item{URL: fs.URL + "/mac/endless.dmg", Length: 1 << 20}, path)
+	if CodeOf(err) != CodeDownload || !strings.Contains(err.Error(), "longer than") {
+		t.Errorf("%v", err)
+	}
+	if n := sent.Load(); n > 64<<20 {
+		t.Errorf("read %d bytes of a download the feed says is 1 MiB", n)
 	}
 }
