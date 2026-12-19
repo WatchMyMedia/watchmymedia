@@ -31,7 +31,7 @@ class FloorTest(unittest.TestCase):
                 self.assertIn("before the workers' floor, 3.3.0", err)
 
     def test_a_floor_that_is_not_one_version_fails(self):
-        for given in ["", "3.3\n", "3.3.0-rc.1\n", "v3.3.0\n", "3.3.0\n3.4.0\n", "three\n"]:
+        for given in ["", "3.3\n", "3.3.0-rc.1\n", "v3.3.0\n", "3.3.0\n3.4.0\n", "three\n", "03.3.0\n", "3.03.0\n", "3.3.00\n"]:
             with self.subTest(given=given):
                 status, err = floor("v3.4.0", given)
                 self.assertEqual(1, status)
@@ -40,6 +40,15 @@ class FloorTest(unittest.TestCase):
     def test_a_tag_that_is_not_a_version_fails(self):
         self.assertEqual(1, floor("v3.4")[0])
         self.assertEqual(1, floor("latest")[0])
+        # A number with a leading zero is no release's, as floor.Release
+        # holds; a zero alone is a number.
+        for tag in ["v03.4.0", "v3.04.0", "v3.4.00", "v00.4.0"]:
+            with self.subTest(tag=tag):
+                status, err = floor(tag)
+                self.assertEqual(1, status)
+                self.assertIn("not a release's version", err)
+        self.assertEqual((0, ""), floor("v3.4.0", "0.1.0\n"))
+        self.assertEqual((0, ""), floor("v10.0.0"))
 
     def test_the_committed_floor_is_read_by_default(self):
         self.assertEqual("3.3.0\n", FILE.read_text())

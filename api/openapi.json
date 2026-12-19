@@ -4101,6 +4101,11 @@
             "$ref": "#/components/schemas/Client",
             "description": "Native apps: sign in as this device and receive a bearer token instead of a cookie."
           },
+          "forApproval": {
+            "description": "Sign in only to approve this machine's request to join (its id, as an approval link names it): the sign-in is a browser's, with an admin's authority, and ends when the request does (approved by anyone, turned away, its grant cancelled, withdrawn or run out), ten minutes at most, however it is used. Its cookie has no Max-Age, so it ends with the browser too. 404 or 409 (approval-ended) when the request isn't waiting, and 403 (approval-needs-admin) for an account that isn't an admin's; either way nobody is signed in.",
+            "pattern": "^[0-9a-f]{16}$",
+            "type": "string"
+          },
           "name": {
             "maxLength": 64,
             "minLength": 1,
@@ -5458,6 +5463,10 @@
           "tmdbId",
           "following"
         ],
+        "type": "object"
+      },
+      "GrantWorkerRequestInputBody": {
+        "additionalProperties": false,
         "type": "object"
       },
       "GrantWorkerRequestOutputBody": {
@@ -13431,6 +13440,30 @@
             "additionalProperties": {},
             "description": "The browser's PublicKeyCredential, as its toJSON() gives it.",
             "type": "object"
+          }
+        },
+        "required": [
+          "ceremony",
+          "credential"
+        ],
+        "type": "object"
+      },
+      "PasskeySignIn": {
+        "additionalProperties": false,
+        "properties": {
+          "ceremony": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "credential": {
+            "additionalProperties": {},
+            "description": "The browser's PublicKeyCredential, as its toJSON() gives it.",
+            "type": "object"
+          },
+          "forApproval": {
+            "description": "Sign in only to approve this machine's request to join, as login's forApproval does.",
+            "pattern": "^[0-9a-f]{16}$",
+            "type": "string"
           }
         },
         "required": [
@@ -23985,7 +24018,7 @@
     },
     "/api/auth/login": {
       "post": {
-        "description": "401 for a wrong name or password alike; 429 with Retry-After after repeated failures for a name or from an address. While sign-in protection is on (/auth/status has a challenge: Cloudflare Turnstile or Google reCAPTCHA) every password sign-in needs challengeToken (or turnstileToken): 403 when it does not pass, 503 when the check's provider cannot be reached or, for reCAPTCHA, Google's free checks for the month are used up. Native apps cannot show the widget, so they sign in by pairing then (/auth/pair, opening linkPath in a browser on a phone).",
+        "description": "401 for a wrong name or password alike; 429 with Retry-After after repeated failures for a name or from an address. While sign-in protection is on (/auth/status has a challenge: Cloudflare Turnstile or Google reCAPTCHA) every password sign-in needs challengeToken (or turnstileToken): 403 when it does not pass, 503 when the check's provider cannot be reached or, for reCAPTCHA, Google's free checks for the month are used up. Native apps cannot show the widget, so they sign in by pairing then (/auth/pair, opening linkPath in a browser on a phone). forApproval signs a browser in only to approve a machine asking to join, until the request ends.",
         "operationId": "login",
         "parameters": [
           {
@@ -24327,7 +24360,7 @@
     },
     "/api/auth/passkey/login": {
       "post": {
-        "description": "Signs the browser in as login does, with a cookie. 401 for a passkey this server doesn't know at this address or a reply that doesn't check out; 409 when the options ran out or were used. The sign-in protection check is for passwords only.",
+        "description": "Signs the browser in as login does, with a cookie. 401 for a passkey this server doesn't know at this address or a reply that doesn't check out; 409 when the options ran out or were used. The sign-in protection check is for passwords only. forApproval signs in only to approve a machine asking to join, as login's does.",
         "operationId": "finishPasskeySignIn",
         "parameters": [
           {
@@ -24342,7 +24375,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PasskeyReply"
+                "$ref": "#/components/schemas/PasskeySignIn"
               }
             }
           },
@@ -38809,52 +38842,6 @@
         ]
       }
     },
-    "/api/settings/workers/requests/by-code/{code}": {
-      "get": {
-        "description": "For the page an app opens to approve the machine it runs on, which then grants it the approval to finish itself (grantWorkerRequest). 404 when no machine waiting shows the code.",
-        "operationId": "getWorkerRequestByCode",
-        "parameters": [
-          {
-            "description": "The code the machine shows; lower case is taken as upper.",
-            "in": "path",
-            "name": "code",
-            "required": true,
-            "schema": {
-              "description": "The code the machine shows; lower case is taken as upper.",
-              "maxLength": 4,
-              "minLength": 4,
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkerRequest"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "The machine asking to join with a code (admin)",
-        "tags": [
-          "workers"
-        ]
-      }
-    },
     "/api/settings/workers/requests/{id}/approve": {
       "post": {
         "description": "With the code the machine shows, typed by the admin: a code that isn't the request's is refused with 422 and problem type wrong-code. Lists the machine as a worker with a key of its own; it joins and tests itself. Away from home it asks for the password first (problem type confirm-password). 404 once the request has been answered or has lapsed.",
@@ -38909,8 +38896,42 @@
       }
     },
     "/api/settings/workers/requests/{id}/grant": {
+      "delete": {
+        "description": "For the page that made the grant, when the admin leaves it without the machine having redeemed it (Not now, Close, Exit): the grant then redeems to the answer every refusal gets, and the request goes on waiting as it was. No password, as it only takes something away. 204 once no grant is out, whether one was cancelled or there was none; 404 once the request has gone (answered, redeemed, withdrawn or lapsed), when getWorkers says how it ended.",
+        "operationId": "cancelWorkerGrant",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Take back a machine's grant to finish its own approval (admin)",
+        "tags": [
+          "workers"
+        ]
+      },
       "post": {
-        "description": "For an app's page on the machine that asks: with the code the machine shows, checked as approveWorkerRequest checks it, a grant that approves the request once that machine redeems it, signing it with its request's key, within two minutes and while the request waits. It approves nothing itself, a machine elsewhere can't redeem it, and a new grant replaces the last. Away from home it asks for the password first (problem type confirm-password). 404 once the request has been answered or has lapsed.",
+        "description": "For an app's page on the machine that asks, which an approval link names by the request's ID: a grant that approves the request once that machine redeems it, signing it with its request's key, within two minutes and while the request waits. Takes an empty JSON object ({}) sent as application/json: no body is refused with 400, another content type (a form, text, none) with 415, and a code or anything else in the object with 422. No code is asked for, since redeeming with the request's own key proves more than a code would. It approves nothing itself, a machine elsewhere can't redeem it, a new grant replaces the last, and cancelWorkerGrant takes it back. The grant is in this reply alone. Away from home it asks for the password first (problem type confirm-password). 404 once the request has been answered or has lapsed.",
         "operationId": "grantWorkerRequest",
         "parameters": [
           {
@@ -38927,7 +38948,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ApproveWorkerRequestInputBody"
+                "$ref": "#/components/schemas/GrantWorkerRequestInputBody"
               }
             }
           },

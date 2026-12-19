@@ -229,7 +229,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in
-         * @description 401 for a wrong name or password alike; 429 with Retry-After after repeated failures for a name or from an address. While sign-in protection is on (/auth/status has a challenge: Cloudflare Turnstile or Google reCAPTCHA) every password sign-in needs challengeToken (or turnstileToken): 403 when it does not pass, 503 when the check's provider cannot be reached or, for reCAPTCHA, Google's free checks for the month are used up. Native apps cannot show the widget, so they sign in by pairing then (/auth/pair, opening linkPath in a browser on a phone).
+         * @description 401 for a wrong name or password alike; 429 with Retry-After after repeated failures for a name or from an address. While sign-in protection is on (/auth/status has a challenge: Cloudflare Turnstile or Google reCAPTCHA) every password sign-in needs challengeToken (or turnstileToken): 403 when it does not pass, 503 when the check's provider cannot be reached or, for reCAPTCHA, Google's free checks for the month are used up. Native apps cannot show the widget, so they sign in by pairing then (/auth/pair, opening linkPath in a browser on a phone). forApproval signs a browser in only to approve a machine asking to join, until the request ends.
          */
         post: operations["login"];
         delete?: never;
@@ -383,7 +383,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in with a passkey
-         * @description Signs the browser in as login does, with a cookie. 401 for a passkey this server doesn't know at this address or a reply that doesn't check out; 409 when the options ran out or were used. The sign-in protection check is for passwords only.
+         * @description Signs the browser in as login does, with a cookie. 401 for a passkey this server doesn't know at this address or a reply that doesn't check out; 409 when the options ran out or were used. The sign-in protection check is for passwords only. forApproval signs in only to approve a machine asking to join, as login's does.
          */
         post: operations["finishPasskeySignIn"];
         delete?: never;
@@ -4836,26 +4836,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/settings/workers/requests/by-code/{code}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * The machine asking to join with a code (admin)
-         * @description For the page an app opens to approve the machine it runs on, which then grants it the approval to finish itself (grantWorkerRequest). 404 when no machine waiting shows the code.
-         */
-        get: operations["getWorkerRequestByCode"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/settings/workers/requests/{id}/approve": {
         parameters: {
             query?: never;
@@ -4887,10 +4867,14 @@ export interface paths {
         put?: never;
         /**
          * Let a machine asking to join finish its own approval (admin)
-         * @description For an app's page on the machine that asks: with the code the machine shows, checked as approveWorkerRequest checks it, a grant that approves the request once that machine redeems it, signing it with its request's key, within two minutes and while the request waits. It approves nothing itself, a machine elsewhere can't redeem it, and a new grant replaces the last. Away from home it asks for the password first (problem type confirm-password). 404 once the request has been answered or has lapsed.
+         * @description For an app's page on the machine that asks, which an approval link names by the request's ID: a grant that approves the request once that machine redeems it, signing it with its request's key, within two minutes and while the request waits. Takes an empty JSON object ({}) sent as application/json: no body is refused with 400, another content type (a form, text, none) with 415, and a code or anything else in the object with 422. No code is asked for, since redeeming with the request's own key proves more than a code would. It approves nothing itself, a machine elsewhere can't redeem it, a new grant replaces the last, and cancelWorkerGrant takes it back. The grant is in this reply alone. Away from home it asks for the password first (problem type confirm-password). 404 once the request has been answered or has lapsed.
          */
         post: operations["grantWorkerRequest"];
-        delete?: never;
+        /**
+         * Take back a machine's grant to finish its own approval (admin)
+         * @description For the page that made the grant, when the admin leaves it without the machine having redeemed it (Not now, Close, Exit): the grant then redeems to the answer every refusal gets, and the request goes on waiting as it was. No password, as it only takes something away. 204 once no grant is out, whether one was cancelled or there was none; 404 once the request has gone (answered, redeemed, withdrawn or lapsed), when getWorkers says how it ended.
+         */
+        delete: operations["cancelWorkerGrant"];
         options?: never;
         head?: never;
         patch?: never;
@@ -7463,6 +7447,8 @@ export interface components {
             challengeToken?: string;
             /** @description Native apps: sign in as this device and receive a bearer token instead of a cookie. */
             client?: components["schemas"]["Client"];
+            /** @description Sign in only to approve this machine's request to join (its id, as an approval link names it): the sign-in is a browser's, with an admin's authority, and ends when the request does (approved by anyone, turned away, its grant cancelled, withdrawn or run out), ten minutes at most, however it is used. Its cookie has no Max-Age, so it ends with the browser too. 404 or 409 (approval-ended) when the request isn't waiting, and 403 (approval-needs-admin) for an account that isn't an admin's; either way nobody is signed in. */
+            forApproval?: string;
             name: string;
             password: string;
             /** @description The sign-in check's token, required while /auth/status reports a challenge (or a turnstileSiteKey); challengeToken is the same, and takes longer tokens. Single use: get a new one for every attempt. */
@@ -8035,6 +8021,7 @@ export interface components {
              */
             tmdbId: number;
         };
+        GrantWorkerRequestInputBody: Record<string, never>;
         GrantWorkerRequestOutputBody: {
             /**
              * Format: date-time
@@ -11283,6 +11270,15 @@ export interface components {
             credential: {
                 [key: string]: unknown;
             };
+        };
+        PasskeySignIn: {
+            ceremony: string;
+            /** @description The browser's PublicKeyCredential, as its toJSON() gives it. */
+            credential: {
+                [key: string]: unknown;
+            };
+            /** @description Sign in only to approve this machine's request to join, as login's forApproval does. */
+            forApproval?: string;
         };
         PathCheck: {
             /** @description The Windows account the server runs as when it is a Windows service (NT SERVICE\WatchMyMedia): a folder it can't read needs read access for that account. Absent otherwise. */
@@ -16054,7 +16050,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["PasskeyReply"];
+                "application/json": components["schemas"]["PasskeySignIn"];
             };
         };
         responses: {
@@ -25764,38 +25760,6 @@ export interface operations {
             };
         };
     };
-    getWorkerRequestByCode: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The code the machine shows; lower case is taken as upper. */
-                code: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkerRequest"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
     approveWorkerRequest: {
         parameters: {
             query?: never;
@@ -25842,7 +25806,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ApproveWorkerRequestInputBody"];
+                "application/json": components["schemas"]["GrantWorkerRequestInputBody"];
             };
         };
         responses: {
@@ -25854,6 +25818,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["GrantWorkerRequestOutputBody"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    cancelWorkerGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

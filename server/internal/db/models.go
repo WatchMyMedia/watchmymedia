@@ -1100,21 +1100,22 @@ type SegmentAnalysis struct {
 }
 
 type Session struct {
-	TokenHash  string `json:"token_hash"`
-	UserID     int64  `json:"user_id"`
-	UserAgent  string `json:"user_agent"`
-	CreatedAt  string `json:"created_at"`
-	LastSeenAt string `json:"last_seen_at"`
-	ExpiresAt  string `json:"expires_at"`
-	PublicID   string `json:"public_id"`
-	Kind       string `json:"kind"`
-	DeviceKey  string `json:"device_key"`
-	Name       string `json:"name"`
-	Product    string `json:"product"`
-	Platform   string `json:"platform"`
-	Version    string `json:"version"`
-	LastIp     string `json:"last_ip"`
-	Model      string `json:"model"`
+	TokenHash   string `json:"token_hash"`
+	UserID      int64  `json:"user_id"`
+	UserAgent   string `json:"user_agent"`
+	CreatedAt   string `json:"created_at"`
+	LastSeenAt  string `json:"last_seen_at"`
+	ExpiresAt   string `json:"expires_at"`
+	PublicID    string `json:"public_id"`
+	Kind        string `json:"kind"`
+	DeviceKey   string `json:"device_key"`
+	Name        string `json:"name"`
+	Product     string `json:"product"`
+	Platform    string `json:"platform"`
+	Version     string `json:"version"`
+	LastIp      string `json:"last_ip"`
+	Model       string `json:"model"`
+	ForApproval string `json:"for_approval"`
 }
 
 type Setting struct {

@@ -19,8 +19,11 @@ import (
 // before it.
 const Version = "3.3.0"
 
-// release is a version a release has, in its bare form.
-var release = regexp.MustCompile(`^\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?$`)
+// release is a version a release has, in its bare form. No number has a
+// leading zero: 03.3.0 is no release's, and an updater that took it would
+// name a version no feed or package has. deploy/release/floor.sh holds a
+// tag to the same.
+var release = regexp.MustCompile(`^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(alpha|beta|rc)\.(0|[1-9]\d*))?$`)
 
 // Bare is v without the v a release build is stamped with: the release
 // workflow builds with its tag's name (v3.3.0) and a development build has
@@ -31,7 +34,7 @@ func Bare(v string) string { return strings.TrimPrefix(v, "v") }
 
 // Release reports whether v is a version a release has, in its bare form
 // (take it through Bare first), as in 3.3.0 or 3.4.0-beta.1, and nothing
-// else: no v, no build suffix, no spaces.
+// else: no v, no build suffix, no spaces, no number with a leading zero.
 func Release(v string) bool { return release.MatchString(v) }
 
 // Reached reports whether v, bare, is a release's version at Version or

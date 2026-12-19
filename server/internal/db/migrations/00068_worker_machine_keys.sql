@@ -47,7 +47,15 @@ ALTER TABLE workers ADD COLUMN machine_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE workers ADD COLUMN approved_by TEXT NOT NULL DEFAULT '';
 ALTER TABLE workers ADD COLUMN approved_at TEXT NOT NULL DEFAULT '';
 
+-- A sign-in made to approve a machine asking to join (forApproval on
+-- sign-in) ends with the request: for_approval is the request's ID, ''
+-- for every other sign-in. Its expiry never slides, and as requests are
+-- kept in memory only, the server signs every such sign-in out as it
+-- starts.
+ALTER TABLE sessions ADD COLUMN for_approval TEXT NOT NULL DEFAULT '';
+
 -- +goose Down
+ALTER TABLE sessions DROP COLUMN for_approval;
 ALTER TABLE workers DROP COLUMN approved_at;
 ALTER TABLE workers DROP COLUMN approved_by;
 ALTER TABLE worker_keys DROP COLUMN bind_by;

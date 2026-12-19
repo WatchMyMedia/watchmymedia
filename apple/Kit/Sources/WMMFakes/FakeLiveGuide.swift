@@ -2,10 +2,13 @@ import Foundation
 import WMMModel
 
 /// The guide boards' fictional listings, for `-fakesLiveGuide`. The boards
-/// stop the clock at 8:12 PM, in their 8:00 half hour. Here the half hour now
-/// is in plays the boards' 8:00, so what is on now is what the boards show at
-/// any minute; only how far in it is differs (0–29 minutes, where the boards
-/// are 12). Each channel's evening repeats until listings end two days later.
+/// stop the clock at 8:12 PM, in their 8:00 half hour. Here the half hour the
+/// guide is made in (the app's launch) plays the boards' 8:00, so what is on
+/// now is what the boards show at any minute of it; only how far in it is
+/// differs (0–29 minutes, where the boards are 12). When that half hour ends,
+/// the guide moves on to the boards' 8:30, so a UI test that names what is on
+/// now launches with room left in it (`launchInOneHalfHour`). Each channel's
+/// evening repeats until listings end two days later.
 public struct FakeLiveGuide: Sendable {
     /// The boards' `listings` and `picture` Tweaks.
     public enum Pictures: Sendable { case series, tmdb, missing }

@@ -20,7 +20,9 @@ import (
 // go to its provider (check, empty while none is); while casting is on, the
 // Google Cast sender SDK's scripts come from gstatic; while YouTube trailers
 // are on, YouTube's player may be framed (a plain iframe: no YouTube script
-// runs in the page).
+// runs in the page). The Mac and Windows apps' link (workerAppScheme) may
+// always be framed. The policy served with none of those on is
+// testdata/csp-default.txt, which the web's tests read too.
 func contentSecurityPolicy(check challenge.Sources, withCast, withYouTube bool) string {
 	sources := func(list []string) string {
 		if len(list) == 0 {
@@ -32,10 +34,7 @@ func contentSecurityPolicy(check challenge.Sources, withCast, withYouTube bool) 
 	if withYouTube {
 		frames += " " + youTubeEmbedOrigin
 	}
-	frame := ""
-	if frames != "" {
-		frame = "frame-src" + frames + "; "
-	}
+	frame := "frame-src" + frames + " " + workerAppScheme + "; "
 	if withCast {
 		script += " " + castSenderOrigin
 	}
@@ -56,6 +55,14 @@ func contentSecurityPolicy(check challenge.Sources, withCast, withYouTube bool) 
 // context, where casting works) they come over plain HTTP: no scheme here
 // allows both.
 const castSenderOrigin = "www.gstatic.com"
+
+// workerAppScheme is the scheme of the link a page that approves a machine
+// asking to join opens to hand the Mac or Windows app on that machine its
+// grant (watchmymedia-worker://approved?request=<id>&grant=<grant>). The
+// page opens it in a frame so that it stays on screen, and that needs no
+// setting to be on, so the scheme is in every policy. The scheme alone:
+// it runs nothing in the page, and only an app that registered it opens.
+const workerAppScheme = "watchmymedia-worker:"
 
 // youTubeEmbedOrigin serves YouTube's player in its privacy-enhanced mode,
 // which the web app's trailer page frames.

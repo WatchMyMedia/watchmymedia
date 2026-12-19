@@ -335,7 +335,7 @@ func TestContentSecurityPolicyChecks(t *testing.T) {
 	google := recaptcha.New(nil).Sources()
 	cloudflare := turnstile.New().Sources()
 	if got := contentSecurityPolicy(google, true, true); !strings.Contains(got, "script-src 'self' 'wasm-unsafe-eval' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ www.gstatic.com;") ||
-		!strings.Contains(got, "frame-src https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/ https://www.youtube-nocookie.com;") {
+		!strings.Contains(got, "frame-src https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/ https://www.youtube-nocookie.com watchmymedia-worker:;") {
 		t.Errorf("reCAPTCHA with casting and YouTube: %q", got)
 	}
 	if got := contentSecurityPolicy(cloudflare, false, false); strings.Count(got, "frame-src") != 1 || !strings.Contains(got, "connect-src 'self';") {

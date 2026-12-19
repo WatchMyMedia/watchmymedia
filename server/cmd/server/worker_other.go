@@ -21,7 +21,7 @@ func workerLog(config.Worker) io.Writer { return os.Stdout }
 
 // daemonPipe: only a Mac's launch daemon installs updates for its worker
 // over a pipe; elsewhere what installs them reads update.json.
-func daemonPipe(*slog.Logger) (want func(string), run func(func(version, state, code string, retryAt time.Time))) {
+func daemonPipe(*slog.Logger) (want func(string), run func(func(version, state, code, detail string, retryAt time.Time))) {
 	return nil, nil
 }
 
