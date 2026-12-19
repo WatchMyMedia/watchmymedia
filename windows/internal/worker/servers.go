@@ -63,11 +63,18 @@ func (s Server) Host() string {
 	return u.Host
 }
 
-// Behind: the server runs an older version than this PC, so it must be
-// updated before this PC can help it. A server ahead is fine: this PC
-// updates itself.
-func (s Server) Behind(appVersion string) bool {
-	return s.Version != "" && Older(s.Version, appVersion)
+// Floor is the first release with a worker. Nothing older is ever
+// installed: it has no worker, so the service and the update task would
+// break for good. From the floor up, a worker runs its server's exact
+// version, older or newer than its own. The server keeps the same number
+// in a file its tests share with these.
+const Floor = "3.3.0"
+
+// Behind: the server runs a release older than the floor, so it must be
+// updated before this PC can help it. Any other version is one this PC
+// moves to by itself.
+func (s Server) Behind() bool {
+	return s.Version != "" && Older(s.Version, Floor)
 }
 
 // Record is one DNS record of a server's announcement, in the parts the

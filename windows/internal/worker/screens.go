@@ -151,9 +151,14 @@ func (u Setup) screen(p Page, v View, d Details) Screen {
 		sc.Body = server + " runs WatchMyMedia " + s.Server.Version + ", older than this PC's " + d.AppVersion + ". Update the server, then try again."
 		sc.Primary = Button{Act: ActAskAgain, Text: "Try again"}
 	case FaultAhead:
-		version := s.Update.Version
+		// No update: the server's version isn't a release, which never is
+		// out for Windows.
+		version := s.Server.Version
+		if s.Update != nil {
+			version = s.Update.Version
+		}
 		sc.Heading = "This PC needs WatchMyMedia " + version
-		if u.Install.Missing == version {
+		if s.Update == nil || u.Install.Missing == version {
 			sc.Body = server + " is on " + version + ", which isn't out for Windows yet. This PC waits and updates by itself when it is."
 		} else {
 			sc.Body = server + " runs WatchMyMedia " + version + ", and this PC " + d.AppVersion + ". Install WatchMyMedia " + version + " on this PC, then try again."

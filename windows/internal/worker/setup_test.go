@@ -2,6 +2,8 @@ package worker
 
 import (
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -48,7 +50,10 @@ func TestSetupGoesThroughItsThreeSteps(t *testing.T) {
 		{"no answer", worker, running(Status{State: StateAsking, Error: ErrNoAnswer}), Page{Step: StepApprove, Asking: true, Fault: FaultNoAnswer}},
 		{"not on its network", worker, running(Status{State: StateAsking, Error: ErrNotLocal}), Page{Step: StepApprove, Asking: true, Fault: FaultNotLocal}},
 		{"five asking", worker, running(Status{State: StateAsking, Error: ErrBusy}), Page{Step: StepApprove, Asking: true, Fault: FaultBusy}},
-		{"the server is behind", worker, running(Status{State: StateAsking, Error: ErrVersion}), Page{Step: StepApprove, Asking: true, Fault: FaultBehind}},
+		{"a server below the floor is never asked", Setup{Role: RoleWorker, Server: &Server{ID: "srv-1", Address: "http://192.0.2.10:27587", Version: "3.2.3"}}, View{}, Page{Step: StepApprove, Fault: FaultBehind}},
+		{"the program says its server is below the floor", worker, running(Status{State: StateAsking, Error: ErrVersion, Server: Server{ID: robin.ID, Address: robin.Address, Version: "3.2.3"}}), Page{Step: StepApprove, Asking: true, Fault: FaultBehind}},
+		{"its server runs a version that isn't a release", worker, running(Status{State: StateAsking, Error: ErrVersion}), Page{Step: StepApprove, Asking: true, Fault: FaultAhead}},
+		{"a server at the floor, older than this PC, is followed down", worker, running(Status{State: StateAsking, Error: ErrVersion, Server: Server{ID: robin.ID, Address: robin.Address, Version: Floor}, Update: &Update{Version: Floor}}), Page{Step: StepApprove, Asking: true, Fault: FaultAhead}},
 		{"the server is ahead, and this PC installs its version", Setup{Role: RoleWorker, Server: robin, Install: Install{Running: "3.3.1-beta.1"}},
 			running(Status{State: StateAsking, Error: ErrVersion, Update: &Update{Version: "3.3.1-beta.1"}}), Page{Step: StepApprove, Asking: true, Updating: true}},
 		{"the server is ahead, and the install ended", worker, running(Status{State: StateAsking, Error: ErrVersion, Update: &Update{Version: "3.3.1-beta.1"}}), Page{Step: StepApprove, Asking: true, Fault: FaultAhead}},
@@ -296,11 +301,25 @@ func TestServersAreGatheredFromTheirAnnouncements(t *testing.T) {
 	if got[1].Name != "Jo’s laptop" || got[1].Address != "http://192.0.2.40:27600" || got[1].Host() != "192.0.2.40:27600" || got[0].Host() != "192.0.2.10" {
 		t.Errorf("%+v", got[1])
 	}
-	if !got[1].Behind("3.3.0") || got[0].Behind("3.3.0") || got[0].Behind("development") {
+	if !got[1].Behind() || got[0].Behind() {
 		t.Error("which server needs an update first")
 	}
 	if len(f.Unresolved()) != 0 {
 		t.Errorf("unresolved %v", f.Unresolved())
+	}
+}
+
+// The floor is the server's: the file its tests read holds the same.
+func TestTheFloorIsTheServers(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "server", "internal", "workers", "testdata", "worker-floor.txt"))
+	if err != nil {
+		t.Fatalf("the server's floor: %v", err)
+	}
+	if got := strings.TrimSpace(string(b)); got != Floor {
+		t.Errorf("the server's floor is %s and this app's %s", got, Floor)
+	}
+	if !(Server{Version: "3.2.3"}).Behind() || (Server{Version: Floor}).Behind() || (Server{Version: "development"}).Behind() || (Server{}).Behind() {
+		t.Error("which servers are below the floor")
 	}
 }
 

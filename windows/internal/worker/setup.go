@@ -115,6 +115,10 @@ func (u Setup) Page(v View, now time.Time) Page {
 		return p
 	}
 	approve := Page{Step: StepApprove, Asking: true}
+	// A server below the floor has no worker to ask.
+	if chosen.Behind() {
+		return Page{Step: StepApprove, Fault: FaultBehind}
+	}
 	// Until the program follows the chosen server, what it says is about
 	// another, or about none.
 	if !v.Have || other(*chosen, s.Server) {
@@ -141,8 +145,12 @@ func (u Setup) Page(v View, now time.Time) Page {
 		return approve
 	case ErrVersion:
 		switch {
-		case s.Update == nil:
+		case chosen.Behind() || s.Server.Behind():
 			approve.Fault = FaultBehind
+		case s.Update == nil:
+			// A version that isn't a release, such as a development
+			// build's: none can be installed.
+			approve.Fault = FaultAhead
 		case u.Install.Running == s.Update.Version:
 			approve.Updating = true
 		default:
