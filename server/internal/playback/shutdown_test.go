@@ -100,7 +100,12 @@ func TestSubtitlesCloseStopsExtractions(t *testing.T) {
 	subs := NewSubtitles(bin, filepath.Join(t.TempDir(), "subs"))
 	subs.PrepareDelay = time.Hour
 	subs.Prepare(1, video, []Track{{2, "webvtt"}})
-	running := subs.start(video, "", []output{{embeddedKey(2, 2, "webvtt"), "0:2", "webvtt"}}, 0, true, false)
+	// At normal priority (low false), as what is tested here doesn't depend
+	// on priority. Under the background policy a real extraction runs
+	// with, a process gets almost no CPU while every core is busy: on
+	// GitHub's macOS runner, with the other packages' tests beside this
+	// one, the stand-in hadn't started after 30 s (2026-12-19).
+	running := subs.start(video, "", []output{{embeddedKey(2, 2, "webvtt"), "0:2", "webvtt"}}, 0, false, false)
 	for deadline := time.Now().Add(eventuallyLimit); countRuns(t, runs) == 0; {
 		if time.Now().After(deadline) {
 			t.Fatal("the extraction did not start")
