@@ -36,7 +36,7 @@ func TestWorkerKeyCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id, ok := keys.Admit(key); !ok || id != workers.ConfigKeyID {
+	if id, _, ok := keys.Admit(key); !ok || id != workers.ConfigKeyID {
 		t.Error("the configuration's key does not admit it")
 	}
 	if list, err := keys.List(t.Context()); err != nil || len(list) != 1 || !list[0].Configured {
@@ -52,5 +52,15 @@ func TestExitStatus(t *testing.T) {
 	}
 	if got := exitStatus(errors.New("no ffmpeg")); got != 1 {
 		t.Errorf("other failure exits %d, want 1", got)
+	}
+}
+
+// worker leave ends well and says a word even when the worker's settings
+// can't be read: installers run it as they remove the worker, and go on.
+func TestWorkerLeaveWithBadSettings(t *testing.T) {
+	t.Setenv("WATCHMYMEDIA_WORKER_MAX", "lots")
+	var out, says strings.Builder
+	if err := workerLeaveCommand(&out, &says); err != nil || out.String() != "left_offline\n" || says.Len() == 0 {
+		t.Errorf("worker leave: %v %q %q", err, out.String(), says.String())
 	}
 }

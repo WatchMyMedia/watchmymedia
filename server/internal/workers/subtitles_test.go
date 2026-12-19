@@ -36,11 +36,15 @@ func TestBurnedInTrackReadOnce(t *testing.T) {
 	if err := os.WriteFile(subs, []byte(srt.String()), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// A minute of 360p, of tens of megabytes so that a second read shows:
+	// at 720p each of the test's three conversions took ten seconds of
+	// processor time, and the test ran past its wait on CI's three-core
+	// macOS runner, beside the other packages' conversions.
 	src := filepath.Join(dir, "film.mkv")
 	cmd := exec.Command(ffmpeg, "-v", "error", "-y",
-		"-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=24:duration=60",
+		"-f", "lavfi", "-i", "testsrc2=size=640x360:rate=24:duration=60",
 		"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=60", "-i", subs,
-		"-map", "0:v", "-map", "1:a", "-map", "2:s", "-c:v", "mpeg4", "-q:v", "3", "-g", "48", "-c:a", "aac", "-c:s", "srt", src)
+		"-map", "0:v", "-map", "1:a", "-map", "2:s", "-c:v", "mpeg4", "-q:v", "1", "-g", "48", "-c:a", "aac", "-c:s", "srt", src)
 	if b, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("ffmpeg: %v\n%s", err, b)
 	}

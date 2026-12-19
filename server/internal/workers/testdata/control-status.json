@@ -1,0 +1,44 @@
+{
+  "rev": 42,
+  "state": "waiting",
+  "server": {
+    "id": "5f0c2a9e-3b7d-4e61-9a8f-2c4d6e8f0a1b",
+    "name": "Robin's Server",
+    "address": "http://192.0.2.17:27587",
+    "version": "3.3.1"
+  },
+  "servers": [
+    {
+      "id": "5f0c2a9e-3b7d-4e61-9a8f-2c4d6e8f0a1b",
+      "name": "Robin's Server",
+      "address": "http://192.0.2.17:27587",
+      "version": "3.3.1"
+    },
+    {
+      "id": "9a1e7c42-0d6b-4f38-b2e5-71c3a8d40f96",
+      "name": "Cellar",
+      "address": "http://192.0.2.40:27587",
+      "version": "3.3.0"
+    }
+  ],
+  "code": "K7PX",
+  "expiresAt": "2026-12-19T20:10:00Z",
+  "plays": 2,
+  "maxPlays": 4,
+  "measuredPlays": 7,
+  "paused": true,
+  "name": "Robin's Mac mini",
+  "encoder": "h264_videotoolbox",
+  "gpu": "Apple M4",
+  "error": "no_answer",
+  "update": {
+    "version": "3.3.1",
+    "state": "failed",
+    "error": "signature",
+    "retryAt": "2026-12-19T21:20:00Z"
+  },
+  "retryAt": "2026-12-19T20:20:00Z",
+  "duplicateFrom": "192.0.2.51",
+  "keepAwake": true,
+  "autoUpdate": false
+}

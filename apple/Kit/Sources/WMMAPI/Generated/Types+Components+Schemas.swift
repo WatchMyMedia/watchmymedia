@@ -3150,6 +3150,21 @@ extension Components {
                 case new
             }
         }
+        /// - Remark: Generated from `#/components/schemas/Changed`.
+        public struct Changed: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/Changed/requests`.
+            public var requests: Swift.Int64
+            /// Creates a new `Changed`.
+            ///
+            /// - Parameters:
+            ///   - requests:
+            public init(requests: Swift.Int64) {
+                self.requests = requests
+            }
+            public enum CodingKeys: String, CodingKey {
+                case requests
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/Chapter`.
         public struct Chapter: Codable, Hashable, Sendable {
             /// The chapter's name, when the file gives it one. Absent when the file names it only by its number or its time (Chapter 03, 00:12:30.000): show a mark without a name.

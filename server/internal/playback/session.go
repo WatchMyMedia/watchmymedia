@@ -476,8 +476,13 @@ type Manager struct {
 	retiring map[string]*Session
 	// removing counts, by folder name, the stopped sessions whose folder is
 	// to be deleted once their ffmpeg has exited: the storage watchdog
-	// counts those bytes as on their way out.
-	removing map[string]int
+	// counts those bytes as on their way out. allRemoved, when StopAll
+	// waits, is closed once removing is empty.
+	removing   map[string]int
+	allRemoved chan struct{}
+	// removeOnce deletes a stopped session's folder once (RemoveOutputDir
+	// when nil); tests make it fail as Windows does while a file is open.
+	removeOnce func(dir string) error
 }
 
 // NewManager makes a manager whose sessions write under dir (transcode.dir),
@@ -722,7 +727,13 @@ func (m *Manager) ReleasePlay(playID string, userID int64) {
 const stopWait = 10 * time.Second
 
 // StopAll stops every session and waits, up to stopWait, for their ffmpeg
-// to exit.
+// to exit and their folders, and those of the sessions stopped before, to
+// be deleted: a session's runs, here or on a worker, write into its folder
+// until they have stopped, and the folder is deleted after that, tried
+// again while Windows refuses it. Whoever then deletes the folder the
+// manager writes under (the transcode folder, a test's own) deletes it
+// alone. Stop itself doesn't wait: a play's start stops its earlier
+// session, and would wait for a worker to stop its run.
 func (m *Manager) StopAll() {
 	m.mu.Lock()
 	done := make([]<-chan struct{}, 0, len(m.sessions)+len(m.retiring))
@@ -741,7 +752,18 @@ func (m *Manager) StopAll() {
 	m.mu.Unlock()
 	timeout := time.NewTimer(stopWait)
 	defer timeout.Stop()
-	for _, d := range done {
+	m.mu.Lock()
+	removed := m.allRemoved
+	switch {
+	case len(m.removing) == 0:
+		removed = make(chan struct{})
+		close(removed)
+	case removed == nil:
+		removed = make(chan struct{})
+		m.allRemoved = removed
+	}
+	m.mu.Unlock()
+	for _, d := range append(done, removed) {
 		select {
 		case <-d:
 		case <-timeout.C:
@@ -795,6 +817,10 @@ func (m *Manager) stopOneLocked(id string) {
 		if m.removing[name]--; m.removing[name] <= 0 {
 			delete(m.removing, name)
 		}
+		if len(m.removing) == 0 && m.allRemoved != nil {
+			close(m.allRemoved)
+			m.allRemoved = nil
+		}
 		m.mu.Unlock()
 	}()
 }
@@ -818,8 +844,12 @@ func (m *Manager) ownedSessionsLocked() iter.Seq[*Session] {
 // deleted while a response is still sending one of its files, so a failure
 // is retried for a while rather than leaving the folder behind.
 func (m *Manager) removeDir(dir string) {
+	remove := m.RemoveOutputDir
+	if m.removeOnce != nil {
+		remove = m.removeOnce
+	}
 	for range 5 {
-		if m.RemoveOutputDir(dir) == nil {
+		if remove(dir) == nil {
 			return
 		}
 		time.Sleep(2 * time.Second)
