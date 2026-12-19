@@ -667,8 +667,15 @@ choose for theirs), makes a key pair of its own (`wmo_` and the Ed25519
 seed, in its key file) and a machine ID (`machine-id`), asks with `POST
 /api/worker/ask` and the public half, logs its four-character code in one
 line, and holds `GET /api/worker/ask/{id}`; `DELETE` withdraws it.
-Requests live in memory for ten minutes, five at most and two from one
-address (an app beside its service, a container on the host's network),
+What a machine states about itself (name, model, GPU, system) keeps only
+what prints (`statedText`), so no control or direction character turns
+it around on a page; a name of dots alone, which a page's URL would lose,
+is refused on a rename and made the fallback (`Worker`, numbered) on
+asking. No code is in what a waiting machine states: a code is drawn
+again while one is, and a machine asking with a waiting code in what it
+states goes by the fallback without its model and GPU
+(`TestCodesStayOutOfStatedText`). Requests live in memory for ten
+minutes, five at most and two from one address (an app beside its service, a container on the host's network),
 from the local network only; an IPv6 address counts, and is turned away,
 by its /64 (`addrGroup`), as wrong keys are. Codes are compared in
 constant time. Approving records the public half against the machine's

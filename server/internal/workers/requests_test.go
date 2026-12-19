@@ -17,6 +17,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"watchmymedia/server/internal/config"
 	"watchmymedia/server/internal/events"
 	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/playback"
@@ -515,6 +516,137 @@ func (p *pool) approved(t *testing.T, req askRequest) string {
 		t.Fatalf("the answer: %d %+v", status, a)
 	}
 	return key
+}
+
+// What a machine states about itself is shown on an admin's page without
+// control characters or the characters that turn text around, and a name
+// of dots alone, which a page's URL would lose, is the fallback, numbered
+// when it is taken. The machine renaming itself is cleaned alike, and a
+// rename to dots alone refused, from the machine as from an admin.
+func TestStatedText(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	if err := config.CheckWorkerName("..."); !errors.Is(err, config.ErrWorkerNameDots) {
+		t.Errorf("dots alone: %v", err)
+	}
+	for _, ok := range []string{"a.b", ".hidden", "v3.3"} {
+		if err := config.CheckWorkerName(ok); err != nil {
+			t.Errorf("%q: %v", ok, err)
+		}
+	}
+	p := newServer(t, "ffmpeg", x264)
+	_, dots := withNewKey(mac)
+	dots.Name, dots.MachineID = "..", "9e107d9d372bb6826bd81d3542a419d6"
+	if status, made, why := p.askFrom(t, dots, "192.168.77.10"); status != http.StatusOK || made.Name != fallbackName {
+		t.Errorf("a name of dots: %d %+v %+v", status, made, why)
+	}
+	dots.Name, dots.MachineID = ".", "1f3870be274f6c49b3e31a0c6728957f"
+	dots.PublicKey = encodeKey(publicOf(mustOwn(t)))
+	if status, made, why := p.askFrom(t, dots, "192.168.77.20"); status != http.StatusOK || made.Name != fallbackName+" 2" {
+		t.Errorf("a second name of dots: %d %+v %+v", status, made, why)
+	}
+
+	// Every control character and direction control is dropped.
+	turned := "\u202eDen\u0007 PC\u200f\u061c\u200e\u202a\u202b\u202c\u202d\u2066\u2067\u2068\u2069\u0000\u001b\u007f\u0085"
+	_, odd := withNewKey(mac)
+	odd.Name, odd.MachineID = turned, "45c48cce2e2d7fbdea1afc51c7c6ad26"
+	odd.System = System{OS: "\u2066windows\u2069", Arch: "amd64\u0000", Model: "\u200eOptiPlex\u202e 7090", GPU: "NVIDIA\u2067 RTX\n"}
+	status, made, why := p.askFrom(t, odd, "192.168.77.30")
+	if status != http.StatusOK || made.Name != "Den PC" {
+		t.Fatalf("a name turned around: %d %+v %+v", status, made, why)
+	}
+	r, _ := p.srv.RequestByCode(made.Code)
+	if r.Name != "Den PC" || r.System != (System{OS: "windows", Arch: "amd64", Model: "OptiPlex 7090", GPU: "NVIDIA RTX"}) {
+		t.Errorf("what it said: %q %+v", r.Name, r.System)
+	}
+
+	// Renamed by the machine itself: cleaned; dots alone refused.
+	key := p.approved(t, mac)
+	status, reply := p.joinWith(t, joinRequest{Key: key, Name: mac.Name, Version: "test"})
+	if status != http.StatusOK {
+		t.Fatalf("joining: %d", status)
+	}
+	if status, set := p.changeSettings(t, reply.Token, SettingsChange{Name: new("\u202eStudio\u0007 mini")}); status != http.StatusOK || set.Name != "Studio mini" {
+		t.Errorf("renamed on the machine: %d %+v", status, set)
+	}
+	if status, _ := p.changeSettings(t, reply.Token, SettingsChange{Name: new("..")}); status != http.StatusUnprocessableEntity {
+		t.Errorf("renamed to dots on the machine: %d", status)
+	}
+	if err := p.srv.Rename(ctx, "Studio mini", "."); !errors.Is(err, ErrSetting) || !errors.Is(err, config.ErrWorkerNameDots) {
+		t.Errorf("renamed to dots by an admin: %v", err)
+	}
+}
+
+// mustOwn is a new key pair of a machine's own.
+func mustOwn(t *testing.T) ed25519.PrivateKey {
+	t.Helper()
+	_, own := NewOwnKey()
+	return own
+}
+
+// No machine's code is in what a machine waiting states about itself: a
+// code is drawn again while one is, and a machine that asks with a code
+// waiting in its name, model, GPU or system goes by the fallback, without
+// the text that held it.
+func TestCodesStayOutOfStatedText(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	var drawn []string
+	var mu sync.Mutex
+	p.srv.asks.draw = func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		c := drawn[0]
+		drawn = drawn[1:]
+		return c
+	}
+	draws := func(codes ...string) {
+		mu.Lock()
+		drawn = codes
+		mu.Unlock()
+	}
+	asker := func(name, machine string, sys System) askRequest {
+		_, req := withNewKey(mac)
+		req.Name, req.MachineID, req.System = name, machine, sys
+		return req
+	}
+
+	// A drawn code in its own name, then in another's model, is drawn
+	// again; in either case.
+	draws("DENP", "K7PX")
+	_, a, _ := p.askFrom(t, asker("Denpc", "9e107d9d372bb6826bd81d3542a419d6", System{OS: "linux", Arch: "amd64", Model: "Box q8rs"}), "192.168.77.10")
+	if a.Code != "K7PX" {
+		t.Errorf("a code in its own name: %q", a.Code)
+	}
+	draws("Q8RS", "AMD6", "M3QR")
+	_, b, _ := p.askFrom(t, asker("Attic", "1f3870be274f6c49b3e31a0c6728957f", System{OS: "linux", Arch: "arm64"}), "192.168.77.20")
+	if b.Code != "M3QR" {
+		t.Errorf("a code in another's model or system: %q", b.Code)
+	}
+
+	// Asking with a waiting code in its name, model and GPU: the fallback,
+	// with no model or GPU; its system is kept when it holds no code.
+	draws("W2XY")
+	status, c, why := p.askFrom(t, asker("approve k7px", "45c48cce2e2d7fbdea1afc51c7c6ad26", System{OS: "darwin", Arch: "arm64", Model: "K7PX Pro", GPU: "Apple M3QR"}), "192.168.77.30")
+	if status != http.StatusOK || c.Name != fallbackName || c.Code != "W2XY" {
+		t.Fatalf("a code in its name: %d %+v %+v", status, c, why)
+	}
+	r, _ := p.srv.RequestByCode(c.Code)
+	if r.Name != fallbackName || r.System != (System{OS: "darwin", Arch: "arm64"}) {
+		t.Errorf("a code in its name: %q %+v", r.Name, r.System)
+	}
+	// In its model alone, or its system: so too, and the system goes.
+	draws("Z9ZZ")
+	_, d, _ := p.askFrom(t, asker("Garage", "c81e728d9d4c2f636f067f89cc14862c", System{OS: "w2xyos", Arch: "amd64", Model: "Rack"}), "192.168.77.40")
+	if r, _ := p.srv.RequestByCode(d.Code); d.Name != fallbackName+" 2" || r.System != (System{}) {
+		t.Errorf("a code in its system: %q %+v", d.Name, r.System)
+	}
+	// A code no longer waiting is a name like another.
+	p.call(t, http.MethodDelete, askPath+"/"+a.ID, a.Secret, nil)
+	draws("Y8YY")
+	if _, e, _ := p.askFrom(t, asker("K7PX", "eccbc87e4b5ce2fe28308fd9f2a7baf3", System{OS: "linux", Arch: "amd64"}), "192.168.77.50"); e.Name != "K7PX" {
+		t.Errorf("a code no longer waiting: %q", e.Name)
+	}
 }
 
 // A second machine asking under a name a worker has joins under another.

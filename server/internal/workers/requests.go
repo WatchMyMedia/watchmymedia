@@ -261,6 +261,8 @@ type asks struct {
 	// cooling is each hold by what it holds back (coolingKeys).
 	cooling map[string]*hold
 	seq     uint64
+	// draw draws a code, newCode unless a test says.
+	draw func() string
 	// names serialises approving and renaming, which choose names.
 	names sync.Mutex
 }
@@ -406,8 +408,13 @@ func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, maxReport, &req) {
 		return
 	}
-	name := strings.TrimSpace(req.Name)
-	if err := config.CheckWorkerName(name); err != nil {
+	// A name of dots alone would be lost from the URL of the worker's page
+	// (. and ..): the machine is named the fallback instead, as one whose
+	// name holds a code is (addAsk).
+	name := statedText(req.Name)
+	if err := config.CheckWorkerName(name); errors.Is(err, config.ErrWorkerNameDots) {
+		name = fallbackName
+	} else if err != nil {
 		refuseAsk(w, http.StatusBadRequest, askRefusal{Error: refusedInvalid, Message: err.Error()})
 		return
 	}
@@ -476,6 +483,22 @@ func (s *Server) addAsk(ctx context.Context, p *pending, now time.Time) (askRefu
 	if err != nil {
 		return askRefusal{}, 0, err
 	}
+	// Codes are drawn only in add, under names: none is drawn before p is
+	// kept.
+	s.asks.mu.Lock()
+	for _, other := range s.asks.waitingLocked() {
+		if p.statesCode(other.Code) {
+			// A machine showing another's code beside its own row could be
+			// approved for it: it goes by the fallback, without the text
+			// that held the code.
+			s.log.Warn("a machine asks to join with another machine's code in what it says of itself: it is named "+fallbackName, "from", p.Address)
+			p.Name, p.System.Model, p.System.GPU = fallbackName, "", ""
+			if p.statesCode(other.Code) {
+				p.System.OS, p.System.Arch = "", ""
+			}
+		}
+	}
+	s.asks.mu.Unlock()
 	if former := s.keys.FormerName(p.MachineID); former != "" && !taken[strings.ToLower(former)] {
 		p.Name = former
 	} else {
@@ -525,8 +548,14 @@ func (a *asks) add(p *pending, now time.Time, lapse func()) (askRefusal, int) {
 		return askRefusal{Error: refusedBusy, RetryAfter: seconds(waiting[0].ExpiresAt.Sub(now)),
 			Message: fmt.Sprintf("%d machines are already asking to join: it may ask again once one is answered", maxAsks)}, http.StatusTooManyRequests
 	}
-	for p.Code == "" || slices.ContainsFunc(waiting, func(x *pending) bool { return x.Code == p.Code }) {
-		p.Code = newCode()
+	// A code is new, and in nothing a machine waiting states about itself,
+	// this one included, so no row shows another's code.
+	draw := a.draw
+	if draw == nil {
+		draw = newCode
+	}
+	for p.Code == "" || p.statesCode(p.Code) || slices.ContainsFunc(waiting, func(x *pending) bool { return x.Code == p.Code || x.statesCode(p.Code) }) {
+		p.Code = draw()
 	}
 	if a.byID == nil {
 		a.byID = map[string]*pending{}
@@ -565,22 +594,47 @@ func installKind(v string) string {
 	return v
 }
 
-// clean is what a machine said it runs on, each part cut short and
-// stripped of what doesn't print.
+// clean is what a machine said it runs on, each part as statedText and
+// cut short.
 func (sys System) clean() System {
 	clip := func(v string) string {
-		v = strings.TrimSpace(strings.Map(func(r rune) rune {
-			if !unicode.IsPrint(r) {
-				return -1
-			}
-			return r
-		}, strings.ToValidUTF8(v, "")))
-		if utf8.RuneCountInString(v) > maxSystemField {
+		if v = statedText(v); utf8.RuneCountInString(v) > maxSystemField {
 			v = string([]rune(v)[:maxSystemField])
 		}
 		return v
 	}
 	return System{OS: clip(sys.OS), Arch: clip(sys.Arch), Model: clip(sys.Model), GPU: clip(sys.GPU)}
+}
+
+// statedText is text a machine states about itself (its name, its model,
+// its GPU, its system) as an admin's page shows it: valid UTF-8, trimmed,
+// and only what prints. That leaves out control characters and format
+// characters, among them those that change the direction text runs in
+// (U+061C, U+200E and U+200F, U+202A to U+202E, U+2066 to U+2069), which
+// could make it read as something else (TestStatedText).
+func statedText(v string) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(v, "")))
+}
+
+// fallbackName is the name a machine is given that asked with a name it
+// can't go by (dots alone), or whose name holds another machine's code;
+// with a number when it is taken.
+const fallbackName = "Worker"
+
+// statesCode reports whether what p states about itself holds code, in
+// either case: a page that shows it would show the code beside it.
+func (p *pending) statesCode(code string) bool {
+	for _, v := range []string{p.Name, p.System.Model, p.System.GPU, p.System.OS, p.System.Arch} {
+		if strings.Contains(strings.ToUpper(v), code) {
+			return true
+		}
+	}
+	return false
 }
 
 // answer holds a machine's request for its answer up to pollWait: the key

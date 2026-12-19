@@ -701,8 +701,10 @@ func TestWorkerRequests(t *testing.T) {
 	if r := doJSON(t, srv.client, "GET", workerURL(srv.testEnv, "cellar"), "", nil); r.StatusCode != http.StatusNotFound {
 		t.Errorf("its old name: %d", r.StatusCode)
 	}
-	if r := doJSON(t, srv.client, "PATCH", workerURL(srv.testEnv, "Basement"), `{"name":"requests"}`, nil); r.StatusCode != http.StatusUnprocessableEntity {
-		t.Errorf("a name a worker can't have: %d %s", r.StatusCode, r.Body)
+	for _, bad := range []string{"requests", "..", "."} {
+		if r := doJSON(t, srv.client, "PATCH", workerURL(srv.testEnv, "Basement"), `{"name":"`+bad+`"}`, nil); r.StatusCode != http.StatusUnprocessableEntity {
+			t.Errorf("%q, a name a worker can't have: %d %s", bad, r.StatusCode, r.Body)
+		}
 	}
 
 	// Removed: its key no longer joins. It revokes a key, so away from

@@ -76,7 +76,7 @@ func (s *Server) workerSettings(w http.ResponseWriter, r *http.Request) {
 		err = s.setLimit(ctx, name, limitSetting(*ch.MaxPlays), false)
 	}
 	if ch.Name != nil && !told.name && err == nil {
-		err = s.rename(ctx, name, *ch.Name, false)
+		err = s.rename(ctx, name, statedText(*ch.Name), false)
 	}
 	switch {
 	case errors.Is(err, ErrNameTaken):
