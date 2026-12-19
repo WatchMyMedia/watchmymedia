@@ -233,8 +233,8 @@ export function CodeField({ request, value, onChange, onEnter, error, autoFocus,
           <input {...field} value={value} onChange={(e) => onChange(e.target.value.toUpperCase().replace(/[\s-]/g, '').slice(0, 4))} autoFocus={autoFocus}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onEnter() } }}
             autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} enterKeyHint="go" inputMode="text"
-            className={`${fieldInput} max-w-[8.5rem] font-mono tracking-[0.35em] uppercase`} />
-          {beside}
+            className={`${fieldInput} max-w-[6.5rem] font-mono tracking-[0.35em] uppercase`} />
+          {beside && <div className="flex gap-2">{beside}</div>}
         </div>
       )}
     </Field>
@@ -244,7 +244,7 @@ export function CodeField({ request, value, onChange, onEnter, error, autoFocus,
 /** A caution under a machine asking whose name is like a worker's: it may be that machine set up again. */
 export function NameLikeNote({ request: r, workers }: { request: JoinRequest; workers: readonly Worker[] | undefined }) {
   const like = workers && nameLike(r.name, workers)
-  return like ? <Message tone="warn" className="mt-3">{nameLikeWords(r.name, like)}</Message> : null
+  return like ? <Message tone="warn" className="mt-3">{nameLikeWords(like)}</Message> : null
 }
 
 /** A machine asking: what it is, where from and when, and what can be done with it. */
@@ -315,8 +315,8 @@ export function AskingRow({ request: r, now, workers, onApproved, onTurnedAway }
       {typed !== null && (
         <div className="mt-3" onKeyDown={(e) => { if (e.key === 'Escape' && !answer.busy) { e.preventDefault(); cancel() } }}>
           <CodeField request={r} value={typed} onChange={setTyped} onEnter={() => answer.approveWith(typed)} error={answer.codeError} autoFocus beside={<>
-            <Button variant="primary" guarded busy={answer.approve.isPending} busyLabel="Approving…" disabled={answer.busy} onClick={() => answer.approveWith(typed)}>Approve</Button>
-            <Button disabled={answer.busy} onClick={cancel}>Cancel</Button>
+            <Button small variant="primary" guarded busy={answer.approve.isPending} busyLabel="Approving…" disabled={answer.busy} onClick={() => answer.approveWith(typed)}>Approve</Button>
+            <Button small disabled={answer.busy} onClick={cancel}>Cancel</Button>
           </>} />
         </div>
       )}

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { problemOf } from '../../../api/problems'
 import { librariesQuery, serverQuery } from '../../../api/queries'
@@ -371,6 +371,16 @@ function marked(content: string, marks: readonly string[]): ReactNode[] {
   return content.split(new RegExp(`(${found.join('|')})`, 'g')).map((part, i) => (i % 2 ? <b key={i} className="font-medium text-accent">{part}</b> : part))
 }
 
+/**
+ * A one-line command that wraps between its words: a browser would break
+ * `--network` after its dashes. Each word is a box no wider than the line,
+ * so only a word longer than the line (the image's name on a phone) breaks.
+ * The text is the server's, so selecting it copies the line as it is.
+ */
+function WholeWords({ text }: { text: string }) {
+  return text.split(' ').map((word, i) => <Fragment key={i}>{i > 0 && ' '}<span className="inline-block max-w-full [overflow-wrap:anywhere]">{word}</span></Fragment>)
+}
+
 const codeBox = 'mt-3 min-w-0 overflow-hidden rounded-[10px] border border-line bg-ground'
 const codeHead = 'flex flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b border-line py-1.5 pr-2 pl-3.5 text-[13px] text-neutral-400'
 const codePre = 'overflow-x-auto p-3.5 font-mono text-[12.5px] leading-relaxed whitespace-pre text-neutral-300'
@@ -608,7 +618,7 @@ export function JoinStartStep({ place, hub, waiting, dockerGpu, onDockerGpu, onP
             <span className="min-w-32 flex-1">{docker ? 'On the machine with Docker' : 'Debian, Ubuntu or Fedora'}</span>
             <CopyButton text={command} />
           </div>
-          <pre tabIndex={0} aria-label="The command to run" className={`${codePre} whitespace-pre-wrap [overflow-wrap:anywhere]`}>{command}</pre>
+          <pre tabIndex={0} aria-label="The command to run" className={`${codePre} whitespace-pre-wrap`}><WholeWords text={command} /></pre>
         </div>
       )}
       {!docker && <p className="mt-2.5 text-[13.5px] text-neutral-400">It adds WatchMyMedia’s signed package list, installs watchmymedia-worker and starts it. Updates come with the system’s.</p>}
@@ -617,7 +627,7 @@ export function JoinStartStep({ place, hub, waiting, dockerGpu, onDockerGpu, onP
           <span className="min-w-32 flex-1">What the machine shows</span>
           <span>{docker ? 'In its log: docker logs -f watchmymedia-worker' : 'In the terminal, and in its log'}</span>
         </div>
-        <pre className={codePre}>{joinPrintout(serverName, address).join('\n')}</pre>
+        <pre className={`${codePre} whitespace-pre-wrap`}>{joinPrintout(serverName, address).join('\n')}</pre>
       </div>
       <Waiting place={place} />
     </FlowFrame>

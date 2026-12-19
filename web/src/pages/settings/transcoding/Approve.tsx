@@ -112,7 +112,8 @@ function Question({ request: r, code, fromApp, workers, serverName, admin, onApp
       if (!signsOutAfterApproval({ fromApp, code, signedInFor: signedInForApp() })) return onApproved(r, w)
       // Signed in here only for this: end it, and let the sign-in card say what was approved.
       setLeaving(true)
-      noteApprovedForApp(approvedWords(r, true))
+      // The server may number the name, so it is the worker's.
+      noteApprovedForApp(approvedWords({ ...r, name: w.name }, true))
       forgetSignedInForApp()
       void auth.logout().catch(() => undefined).finally(() => toApp('approved'))
     },
@@ -144,7 +145,7 @@ function ApprovedPage({ request: r, worker, fromApp }: { request: JoinRequest; w
   useEffect(() => {
     if (fromApp) toApp('approved')
   }, [fromApp])
-  const words = approvedWords(r, fromApp)
+  const words = approvedWords({ ...r, name: worker.name }, fromApp)
   const page = settingsHref('transcoding', 'workers', worker.name)
   return (
     <FlowFrame {...frame} finished="ok" title={words.title} lede={words.lede}

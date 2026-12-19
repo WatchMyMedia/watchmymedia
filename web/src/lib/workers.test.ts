@@ -322,7 +322,7 @@ describe('joining by approval', () => {
     expect(nameLike('Den PC Two', workers)).toBeUndefined()
     expect(nameLike('Den PCs', workers)).toBeUndefined()
     expect(nameLike('nas-box', workers)).toBeUndefined()
-    expect(nameLikeWords('Den PC 2', 'Den PC')).toBe('A worker is already called Den PC. If Den PC 2 is that machine set up again, remove Den PC once this one joins; if not, check it’s one you started.')
+    expect(nameLikeWords('Den PC')).toBe('A worker is already called Den PC. If this is that machine set up again, remove the old one once this one joins; if not, check it’s one you started.')
   })
 
   it('checks a typed code before anything is sent', () => {
@@ -500,6 +500,9 @@ describe('joining by approval', () => {
   it('opens a worker’s page with what it is, when it joined and its version', () => {
     expect(workerLede(macWorker({ firstSeen: '2026-12-18T20:16:00Z' }), VERSION, NOW.getTime())).toBe(`The WatchMyMedia app on a Mac · approved on 18 December · version ${VERSION}, the same as this server`)
     expect(workerLede({ ...worker('node-a'), keyName: 'Cluster' }, VERSION, NOW.getTime())).toMatch(/^Worker · joined .* with the key Cluster · version /)
+    // One that isn't answering isn't marked as behind, so the versions decide.
+    expect(workerLede(macWorker({ state: 'not_answering', version: '3.2.0' }), `v${VERSION}`, NOW.getTime())).toMatch(/version 3\.2\.0, and this server runs v3\.3\.0$/)
+    expect(workerLede(macWorker({ version: `v${VERSION}` }), VERSION, NOW.getTime())).toMatch(/, the same as this server$/)
   })
 
   it('says removing a machine revokes its own key, and how to bring it back', () => {

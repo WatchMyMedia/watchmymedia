@@ -142,7 +142,7 @@ describe('machines asking to join', () => {
 
   it('warns when a machine asks under a worker’s name, as one set up again does', async () => {
     const { words } = await hubPage(hub({ workers: [worker('nas-box'), worker('node-b')], requests: [request({ name: 'nas-box 2' })] }))
-    expect(words).toContain('A worker is already called nas-box. If nas-box 2 is that machine set up again, remove nas-box once this one joins')
+    expect(words).toContain('A worker is already called nas-box. If this is that machine set up again, remove the old one once this one joins')
     expect((await hubPage(hub({ requests: [request()] }))).words).not.toContain('A worker is already called')
   })
 

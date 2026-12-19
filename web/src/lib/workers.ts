@@ -854,9 +854,9 @@ export function nameLike(asked: string, workers: readonly Pick<Worker, 'name'>[]
   })?.name
 }
 
-/** The warning beside a request whose name is like a worker's. */
-export function nameLikeWords(asked: string, like: string): string {
-  return `A worker is already called ${like}. If ${asked} is that machine set up again, remove ${like} once this one joins; if not, check it’s one you started.`
+/** The warning beside a request whose name is like a worker's: the same name, or the server's number after it. */
+export function nameLikeWords(like: string): string {
+  return `A worker is already called ${like}. If this is that machine set up again, remove the old one once this one joins; if not, check it’s one you started.`
 }
 
 /** Once approved: what happens now, said where it was approved. */
@@ -1111,7 +1111,9 @@ export function workerLede(w: Pick<Worker, 'joined' | 'firstSeen' | 'lastSeen' |
   const what = isApp(w.install) ? `The WatchMyMedia app on a ${kind === 'mac' ? 'Mac' : 'PC'}` : 'Worker'
   const key = w.keyName ? `the key ${w.keyName}` : 'its key'
   const when = !w.joined ? `last heard from ${relativeTime(w.lastSeen, now)}` : w.ownKey ? `approved on ${dayWords(w.firstSeen, new Date(now))}` : `joined ${dayWords(w.firstSeen, new Date(now))} with ${key}`
-  const same = w.state !== 'needs_update'
+  // A worker that isn't answering may be on another version without the
+  // server having said so, so the versions themselves decide.
+  const same = w.state !== 'needs_update' && (!serverVersion || w.version.replace(/^v/, '') === serverVersion.replace(/^v/, ''))
   return [what, when, `version ${w.version}${same ? ', the same as this server' : serverVersion ? `, and this server runs ${serverVersion}` : ''}`].join(' · ')
 }
 
