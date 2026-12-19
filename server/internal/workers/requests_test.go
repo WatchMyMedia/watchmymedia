@@ -218,6 +218,25 @@ func TestAskRefusals(t *testing.T) {
 	if status, _, why := p.ask(t, old); status != http.StatusConflict || why.Error != refusedVersion || why.ServerVersion != "test" {
 		t.Errorf("another version: %d %+v", status, why)
 	}
+	// A release build is stamped with its tag: the same version either way.
+	p.srv.version = "v3.4.0"
+	stamped := mac
+	stamped.Version = "3.4.0"
+	if status, made, why := p.ask(t, stamped); status != http.StatusOK {
+		t.Errorf("a version stamped on one side: %d %+v", status, why)
+	} else {
+		p.call(t, http.MethodDelete, askPath+"/"+made.ID, made.Secret, nil)
+	}
+	stamped.Version = "v3.3.0"
+	if status, _, why := p.ask(t, stamped); status != http.StatusConflict || why.Error != refusedVersion {
+		t.Errorf("another version, stamped: %d %+v", status, why)
+	}
+	p.srv.version = "test"
+	if wk := (&worker{s: &Server{version: "v3.4.0"}, version: "3.4.0", caps: x264}); wk.state() == StateNeedsUpdate {
+		t.Error("a joined worker of the same version stamped on one side needs updating")
+	} else if wk.version = "3.3.0"; wk.state() != StateNeedsUpdate {
+		t.Error("a joined worker of another version doesn't need updating")
+	}
 	bad := mac
 	bad.Name = "requests"
 	if status, _, why := p.ask(t, bad); status != http.StatusBadRequest || why.Error != refusedInvalid {

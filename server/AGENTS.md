@@ -695,7 +695,10 @@ on the control address answered; never a version before `UpdateFloor`
 (3.3.0, the first whose workers join by approval, kept equal to
 `internal/workers/testdata/worker-floor.txt`, which the apps' tests and
 `deploy/release/floor.sh` read), for which the status says `version`
-instead (`TestUpdateFloor`, `TestUpdateOnlyFromTheServersWord`). With
+instead (`TestUpdateFloor`, `TestUpdateOnlyFromTheServersWord`). A
+release build is stamped with its tag (`v3.3.0`), a development build
+not: versions are compared on both sides, and written for updaters and
+apps, in their bare form (`floor.Bare`, `floor.Same`). With
 `autoUpdate` off (`no-auto-update` in its folder) it writes no
 `update.json` and takes back one it wrote, and still names the version.
 Told to ask again after its server changed, it keeps the old pin until

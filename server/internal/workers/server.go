@@ -30,6 +30,7 @@ import (
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/replace"
 	"watchmymedia/server/internal/settings"
+	"watchmymedia/server/internal/workers/floor"
 )
 
 // Options are a Server's.
@@ -409,7 +410,7 @@ func (wk *worker) state() State {
 		return StateNotAnswering
 	case wk.draining:
 		return StateDraining
-	case wk.version != wk.s.version:
+	case !floor.Same(wk.version, wk.s.version):
 		return StateNeedsUpdate
 	case wk.testing:
 		return StateTesting
@@ -495,7 +496,7 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 			}
 			machine, machineID = now, s.keys.MachineID(keyID)
 		}
-	case req.Key != "" && req.Version != s.version:
+	case req.Key != "" && !floor.Same(req.Version, s.version):
 		// A worker from before joins proved both ways sends a shared key
 		// itself. It is listed, so the admin sees it needs updating, but
 		// as a worker of another version it takes no plays.

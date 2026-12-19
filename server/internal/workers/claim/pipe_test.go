@@ -93,13 +93,31 @@ func TestDaemonPipe(t *testing.T) {
 	}
 	pipe.Want("3.3.1")
 	nothing(t, wants, "the same version again")
-	for _, line := range []string{"want 3.2.2", "want 3.3.1; rm -rf /", "want v3.4.0", "want 3.4.0 3.5.0", "install 3.4.0", "want ../3.4.0",
+	for _, line := range []string{"want 3.2.2", "want v3.2.2", "want vv3.4.0", "want 3.3.1; rm -rf /", "want 3.4.0 3.5.0", "install 3.4.0", "want ../3.4.0",
 		"want " + strings.Repeat("9", maxLine)} {
 		if _, err := io.WriteString(w.worker, line+"\n"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	nothing(t, wants, "a version root doesn't install")
+	// A release build's stamped version (v3.4.0, its tag) is handed on
+	// bare, and is told back bare.
+	if _, err := io.WriteString(w.worker, "want v3.4.0\n"); err != nil {
+		t.Fatal(err)
+	}
+	if v := next(t, wants, "a stamped version"); v != "3.4.0" {
+		t.Errorf("wanted %q", v)
+	}
+	if err := h.s.Tell("v3.4.0", "downloading", "", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if s := next(t, heard, "a stamped state"); s.version != "3.4.0" {
+		t.Errorf("heard %+v", s)
+	}
+	pipe.Want("3.3.1")
+	if v := next(t, wants, "version"); v != "3.3.1" {
+		t.Errorf("wanted %q", v)
+	}
 
 	if err := h.s.Tell("3.3.1", "downloading", "", time.Time{}); err != nil {
 		t.Fatal(err)

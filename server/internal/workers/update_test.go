@@ -74,6 +74,14 @@ func TestUpdateFloor(t *testing.T) {
 		{"a pre-release of the floor", "3.4.0", "3.3.0-beta.1", "3.3.0-beta.1"},
 		{"a server above the worker", "3.3.0", "3.5.0", "3.5.0"},
 		{"a server on the worker's version", "3.3.0", "3.3.0", ""},
+		// A release build is stamped with its tag: compared and written
+		// bare, whichever side is.
+		{"both stamped", "v3.3.0", "v3.4.0", "3.4.0"},
+		{"a stamped worker, a bare server", "v3.4.0", "3.3.0", "3.3.0"},
+		{"a bare worker, a stamped server", "3.3.0", "v3.4.0", "3.4.0"},
+		{"one version, stamped on one side", "3.4.0", "v3.4.0", ""},
+		{"one version, stamped on the other", "v3.4.0", "3.4.0", ""},
+		{"stamped below the floor", "v3.4.0", "v3.2.2", ""},
 	} {
 		t.Run(tc.what, func(t *testing.T) {
 			t.Parallel()
@@ -84,8 +92,8 @@ func TestUpdateFloor(t *testing.T) {
 			if got := statusUpdate(c); got != tc.want {
 				t.Errorf("the status's update is %q, want %q", got, tc.want)
 			}
-			below := !floor.Reached(tc.server)
-			if st := c.Status(); (st.Error == ErrVersion) != below || st.Server == nil || st.Server.Version != tc.server {
+			below := !floor.Reached(floor.Bare(tc.server))
+			if st := c.Status(); (st.Error == ErrVersion) != below || st.Server == nil || st.Server.Version != floor.Bare(tc.server) {
 				t.Errorf("the status: %+v", st)
 			}
 		})
@@ -101,6 +109,10 @@ func TestUpdateFloor(t *testing.T) {
 	c.follow(ServerRef{ID: serverID, Address: "http://192.0.2.17:27587", Version: "3.2.2"})
 	if st := c.Status(); st.Error != ErrVersion || st.Update != nil || updateIn(t, dir) != "" {
 		t.Errorf("announced below the floor: %+v", st)
+	}
+	c.follow(ServerRef{ID: serverID, Address: "http://192.0.2.17:27587", Version: "v3.2.1"})
+	if st := c.Status(); st.Error != ErrVersion || st.Server == nil || st.Server.Version != "3.2.1" {
+		t.Errorf("announced stamped: %+v", st)
 	}
 
 	// Said below the floor in refusing the ask of a machine in setup, to
@@ -275,7 +287,8 @@ func TestUpdateState(t *testing.T) {
 		{Version: "3.3.1", State: UpdateFailed, Error: "Not A Code"},
 		{Version: "3.3.1", State: UpdateDownloading, Error: "download"},
 		{Version: "3.3.1", State: UpdateInstalling, RetryAt: &at},
-		{Version: "v3.3.1", State: UpdateInstalling},
+		{Version: "vv3.3.1", State: UpdateInstalling},
+		{Version: "3.3", State: UpdateInstalling},
 	} {
 		if err := c.SetUpdateState(bad.Version, bad.State, bad.Error, bad.RetryAt); !errors.Is(err, ErrSetting) {
 			t.Errorf("%+v taken: %v", bad, err)
@@ -283,6 +296,10 @@ func TestUpdateState(t *testing.T) {
 	}
 	if u := c.Status().Update; u.State != UpdateFailed || u.Error != "signature" {
 		t.Errorf("after refusals: %+v", u)
+	}
+	// The version a release build is stamped with is the same one.
+	if err := c.SetUpdateState("v3.3.1", UpdateInstalling, "", nil); err != nil || c.Status().Update.State != UpdateInstalling {
+		t.Errorf("stamped: %v %+v", err, c.Status().Update)
 	}
 	// About another version than the one the status names: not shown.
 	_ = c.SetUpdateState("3.3.2", UpdateInstalling, "", nil)

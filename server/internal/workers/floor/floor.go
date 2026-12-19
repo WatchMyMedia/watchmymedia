@@ -19,19 +19,30 @@ import (
 // before it.
 const Version = "3.3.0"
 
-// release is a version a release has.
+// release is a version a release has, in its bare form.
 var release = regexp.MustCompile(`^\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?$`)
 
-// Release reports whether v is a version a release has, as in 3.3.0 or
-// 3.4.0-beta.1, and nothing else: no v, no build suffix, no spaces.
+// Bare is v without the v a release build is stamped with: the release
+// workflow builds with its tag's name (v3.3.0) and a development build has
+// none (3.3.0). One leading v is dropped. Versions are compared in this
+// form, the server's and the worker's alike, and written in it for what
+// installs an update and for the apps.
+func Bare(v string) string { return strings.TrimPrefix(v, "v") }
+
+// Release reports whether v is a version a release has, in its bare form
+// (take it through Bare first), as in 3.3.0 or 3.4.0-beta.1, and nothing
+// else: no v, no build suffix, no spaces.
 func Release(v string) bool { return release.MatchString(v) }
 
-// Reached reports whether v is a release's version at Version or later, by
-// its numbers alone: a pre-release of the floor's own version counts,
-// since every one was made with workers joining by approval.
+// Reached reports whether v, bare, is a release's version at Version or
+// later, by its numbers alone: a pre-release of the floor's own version
+// counts, since every one was made with workers joining by approval.
 func Reached(v string) bool {
 	return Release(v) && slices.Compare(numbers(v), numbers(Version)) >= 0
 }
+
+// Same reports whether a and b are one version, stamped or not.
+func Same(a, b string) bool { return Bare(a) == Bare(b) }
 
 // numbers is the major, minor and patch numbers of the release version v.
 func numbers(v string) []int {

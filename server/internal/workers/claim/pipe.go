@@ -83,6 +83,7 @@ func (s *Service) listen(conn net.Conn) {
 			return
 		}
 		word, v, _ := strings.Cut(line, " ")
+		v = floor.Bare(v)
 		if word != "want" || v != "" && !floor.Reached(v) {
 			s.log.Warn("the worker asked for a version that isn't installed: not a release's at "+floor.Version+" or later", "line", line)
 			continue
@@ -104,6 +105,7 @@ func (s *Service) listen(conn net.Conn) {
 // code for why and retryAt, when not zero, when it is tried again; an
 // empty state clears it. A worker started later is told too.
 func (s *Service) Tell(version, state, code string, retryAt time.Time) error {
+	version = floor.Bare(version)
 	line := "state"
 	if state != "" {
 		if !floor.Reached(version) || !token.MatchString(state) || code != "" && !token.MatchString(code) || code == "" && !retryAt.IsZero() {

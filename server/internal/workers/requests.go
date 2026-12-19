@@ -25,6 +25,7 @@ import (
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/events"
 	"watchmymedia/server/internal/updates"
+	"watchmymedia/server/internal/workers/floor"
 )
 
 // How a worker program was installed, which it says when it asks to join
@@ -298,7 +299,7 @@ func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
 		refuseAsk(w, http.StatusBadRequest, askRefusal{Error: refusedInvalid, Message: err.Error()})
 		return
 	}
-	if req.Version != s.version {
+	if !floor.Same(req.Version, s.version) {
 		refuseAsk(w, http.StatusConflict, askRefusal{Error: refusedVersion, ServerVersion: s.version,
 			Message: fmt.Sprintf("this server runs %s and the machine %s: a worker joins only on the same version", s.version, req.Version)})
 		return

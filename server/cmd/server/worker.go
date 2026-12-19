@@ -19,6 +19,7 @@ import (
 	"watchmymedia/server/internal/ffexec"
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/workers"
+	"watchmymedia/server/internal/workers/floor"
 )
 
 // workerCommand runs this machine as a worker: it converts plays for its
@@ -179,7 +180,7 @@ func watchServers(ctx context.Context, found func([]workers.ServerRef)) error {
 	return discovery.Watch(ctx, func(list []discovery.Found) {
 		refs := make([]workers.ServerRef, len(list))
 		for i, f := range list {
-			refs[i] = workers.ServerRef{ID: f.ID, Name: f.Name, Address: f.Address, Version: f.Version}
+			refs[i] = workers.ServerRef{ID: f.ID, Name: f.Name, Address: f.Address, Version: floor.Bare(f.Version)}
 		}
 		found(refs)
 	})
