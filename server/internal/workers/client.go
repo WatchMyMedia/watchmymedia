@@ -21,6 +21,7 @@ import (
 	"watchmymedia/server/internal/config"
 	"watchmymedia/server/internal/ffexec"
 	"watchmymedia/server/internal/playback"
+	"watchmymedia/server/internal/workers/floor"
 )
 
 // ClientConfig is how a worker runs.
@@ -184,6 +185,8 @@ type Client struct {
 	retryAt       time.Time
 	duplicateFrom string
 	keepAwake     bool
+	// asking is the request it waits for an answer to now, nil for none.
+	asking *askReply
 
 	// onSource, in tests, sees each run's source once the run is over.
 	onSource func(*source)
@@ -194,6 +197,9 @@ const sendEvery = 50 * time.Millisecond
 
 // NewClient makes a worker.
 func NewClient(cfg ClientConfig) *Client {
+	// A release build is stamped with its tag (v3.3.0): the worker says,
+	// compares and writes versions bare.
+	cfg.Version = floor.Bare(cfg.Version)
 	if cfg.Blocks == (Blocks{}) {
 		cfg.Blocks = defaultBlocks
 	}

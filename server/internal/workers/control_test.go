@@ -45,6 +45,16 @@ func TestUpdateFloorFile(t *testing.T) {
 			t.Errorf("floor.Reached(%q) = %v", v, !at)
 		}
 	}
+	// A release build is stamped with its tag: bare, it is the release's
+	// version, and a v is dropped once only.
+	for v, bare := range map[string]string{"v3.3.0": "3.3.0", "3.3.0": "3.3.0", "vv3.3.0": "v3.3.0", "": "", "v": ""} {
+		if got := floor.Bare(v); got != bare {
+			t.Errorf("floor.Bare(%q) = %q, want %q", v, got, bare)
+		}
+	}
+	if !floor.Reached(floor.Bare("v3.3.0")) || floor.Reached(floor.Bare("vv3.3.0")) || !floor.Same("v3.4.0", "3.4.0") || floor.Same("v3.4.0", "3.4.1") {
+		t.Error("stamped versions compare unlike bare ones")
+	}
 }
 
 // TestControlStatusGolden decodes the status every field of which the
@@ -299,7 +309,7 @@ func TestControlUserToken(t *testing.T) {
 	if status := call(http.MethodGet, "/status", "user"); status != http.StatusOK {
 		t.Errorf("the status with the user's token: %d", status)
 	}
-	for _, path := range []string{"/ask-again", "/server", "/leave", "/update"} {
+	for _, path := range []string{"/ask-again", "/server", "/leave", "/update", "/redeem"} {
 		if status := call(http.MethodPost, path, "user"); status != http.StatusForbidden {
 			t.Errorf("%s with the user's token: %d", path, status)
 		}

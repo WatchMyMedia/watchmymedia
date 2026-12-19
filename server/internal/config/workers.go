@@ -406,9 +406,13 @@ func (w Worker) check() error {
 	return nil
 }
 
+// ErrWorkerNameDots is a worker's name of dots alone, which a path in a
+// URL reads as the folder it is in or the one above (. and ..).
+var ErrWorkerNameDots = errors.New("a worker's name can't be dots alone")
+
 // CheckWorkerName refuses a name a worker can't go by: empty, longer than
-// MaxWorkerName, with characters that don't print or a slash, "add" or
-// "requests". A worker's page is at .../workers/<name> on the web, beside
+// MaxWorkerName, with characters that don't print or a slash, dots alone
+// (ErrWorkerNameDots), "add" or "requests". A worker's page is at .../workers/<name> on the web, beside
 // the flow that adds one at .../workers/add, and its admin routes at
 // /api/settings/workers/<name>, beside the machines asking to join at
 // /api/settings/workers/requests.
@@ -418,6 +422,9 @@ func CheckWorkerName(name string) error {
 	}
 	if strings.EqualFold(name, "add") || strings.EqualFold(name, "requests") {
 		return fmt.Errorf("a worker can't be named %q", name)
+	}
+	if strings.Trim(name, ".") == "" {
+		return ErrWorkerNameDots
 	}
 	for _, r := range name {
 		if !unicode.IsPrint(r) {

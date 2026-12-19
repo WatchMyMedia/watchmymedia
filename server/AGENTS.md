@@ -667,8 +667,15 @@ choose for theirs), makes a key pair of its own (`wmo_` and the Ed25519
 seed, in its key file) and a machine ID (`machine-id`), asks with `POST
 /api/worker/ask` and the public half, logs its four-character code in one
 line, and holds `GET /api/worker/ask/{id}`; `DELETE` withdraws it.
-Requests live in memory for ten minutes, five at most and two from one
-address (an app beside its service, a container on the host's network),
+What a machine states about itself (name, model, GPU, system) keeps only
+what prints (`statedText`), so no control or direction character turns
+it around on a page; a name of dots alone, which a page's URL would lose,
+is refused on a rename and made the fallback (`Worker`, numbered) on
+asking. No code is in what a waiting machine states: a code is drawn
+again while one is, and a machine asking with a waiting code in what it
+states goes by the fallback without its model and GPU
+(`TestCodesStayOutOfStatedText`). Requests live in memory for ten
+minutes, five at most and two from one address (an app beside its service, a container on the host's network),
 from the local network only; an IPv6 address counts, and is turned away,
 by its /64 (`addrGroup`), as wrong keys are. Codes are compared in
 constant time. Approving records the public half against the machine's
@@ -695,7 +702,10 @@ on the control address answered; never a version before `UpdateFloor`
 (3.3.0, the first whose workers join by approval, kept equal to
 `internal/workers/testdata/worker-floor.txt`, which the apps' tests and
 `deploy/release/floor.sh` read), for which the status says `version`
-instead (`TestUpdateFloor`, `TestUpdateOnlyFromTheServersWord`). With
+instead (`TestUpdateFloor`, `TestUpdateOnlyFromTheServersWord`). A
+release build is stamped with its tag (`v3.3.0`), a development build
+not: versions are compared on both sides, and written for updaters and
+apps, in their bare form (`floor.Bare`, `floor.Same`). With
 `autoUpdate` off (`no-auto-update` in its folder) it writes no
 `update.json` and takes back one it wrote, and still names the version.
 Told to ask again after its server changed, it keeps the old pin until
@@ -717,21 +727,33 @@ worker leave`, which tells the server with its token, or with a hello's
 proof when it has none, and prints `left` or `left_offline`. The machine
 ID is made only when the machine first asks, and outlasts leaving; a key
 the app hands over with no `server.json` is tried on the server the app
-names, and the machine asks only when that server doesn't know it. The
-by-code reply says `sameAddress` when the page asking is at the address
-the machine asked from (two loopback addresses are one machine), the only
-case its page fills in the code. The
-admin's routes are `getWorkerRequests`, `getWorkerRequestByCode`,
-`approveWorkerRequest` (password away from home) and
-`turnAwayWorkerRequest`; a change to the requests or the list publishes
-`workers.changed` to admins. Settings change on either side: `POST
+names, and the machine asks only when that server doesn't know it. No
+address tells a page it runs on the machine that asks, so an approval
+made on the machine's own page finishes there: with the code, the page
+is given a grant (`grantWorkerRequest`, which approves nothing), hands it
+to the app (`watchmymedia-worker://approved?request=<id>&grant=<grant>`),
+and the app's `POST /api/control/redeem` signs it with the request's key
+and sends it to `POST /api/worker/ask/{id}/redeem`, which approves as a
+typed code does; a request that isn't the machine's own is `not_mine`,
+with nothing sent. A grant lasts two minutes at most, never past its
+request, is used once, is replaced by the next and ended by five wrong
+tries, and only its SHA-256 is kept; every refusal to redeem is one
+answer (`TestGrants`, `TestRedeemOnTheMachine`). Who approved and when
+is kept with the worker (`approvedBy`, `approvedAt`). The admin's routes
+are `getWorkerRequests`, `getWorkerRequestByCode`, `approveWorkerRequest`
+and `grantWorkerRequest` (password away from home),
+`turnAwayWorkerRequest` and `liftWorkerHold`, which undoes it: the hub
+lists each hold (`turnedAway`, kept in memory with the ID of the request
+it was made on) until it passes, and a machine lifted before it heard is
+told it may ask at once (`TestHolds`). A change to the requests, the holds
+or the list publishes `workers.changed` to admins. Settings change on either side: `POST
 /api/worker/settings` from the machine, the admin's page from the server,
 and every orders reply carries them; the server's value wins when both
 change before the machine hears (`worker.told`). The worker program
 answers its app on a loopback control address it writes to `control.json`
 with a token (`ServeControl`): the status, held until its `rev` changes,
 and settings, ask-again (`newMachine` makes a new key and machine ID),
-server, leave, retest and update (how installing an update goes, from
+server, leave, redeem, retest and update (how installing an update goes, from
 what installs it, with the full token). On Windows `control.json` holds a token
 everyone signed in may read, which only reads the status, changes settings
 and retests, and `control-admin.json` the full one, for administrators and
@@ -762,9 +784,10 @@ automatic limit) comes from memory, and a server that never had a key
 `/api/settings/worker-files`: `getWorkers` gives the whole Transcoding page
 in one reply, from memory alone on a server that never had a key (it then
 leaves out even this server's name, a settings read); making a key
-(`makeWorkerKey`, which also writes the file that starts a worker with it)
-and revoking one ask for the password again away from home
-(`requireConfirmed`), and the address given for the server is checked
+(`makeWorkerKey`, which also writes the file that starts a worker with it),
+revoking one and removing a worker, which revokes its own key, ask for the
+password again away from home (`requireConfirmed`), as the server's other
+removes do, and the address given for the server is checked
 before any key is made. The key is in that one reply and the file, never in
 a URL, a log or the database. For admins, `getActivity` names the worker
 converting each play and how it reads the file, from the session

@@ -409,7 +409,7 @@ func TestWithdraw(t *testing.T) {
 	// A key approved already can't ask again: it joins.
 	_, req := withNewKey(mac)
 	_, made, _ = p.ask(t, req)
-	if _, err := p.srv.Approve(context.Background(), made.ID, made.Code); err != nil {
+	if _, err := p.srv.Approve(context.Background(), made.ID, made.Code, "admin"); err != nil {
 		t.Fatal(err)
 	}
 	if status, _, why := p.ask(t, req); status != http.StatusConflict || why.Error != refusedInvalid {
@@ -474,7 +474,7 @@ func TestWorkerIdentity(t *testing.T) {
 	// Only a release's version is written, whoever signed it, and a
 	// server that runs another takes back the one before: the worker
 	// installs no version its server doesn't run.
-	for _, v := range []string{"3.3.0-5-gabc1234", "v3.3.1", "3.3.1\n", "3.3.1-beta.1; rm"} {
+	for _, v := range []string{"3.3.0-5-gabc1234", "vv3.3.1", "3.3.1\n", "3.3.1-beta.1; rm"} {
 		c.stMu.Lock()
 		c.provedVersionLocked("3.3.1")
 		c.provedVersionLocked(v)
@@ -482,6 +482,13 @@ func TestWorkerIdentity(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(dir, updateFile)); !errors.Is(err, os.ErrNotExist) || c.Status().Update != nil {
 			t.Errorf("update.json for %q: %v", v, err)
 		}
+	}
+	// A release build is stamped with its tag: written bare.
+	c.stMu.Lock()
+	c.provedVersionLocked("v3.3.1")
+	c.stMu.Unlock()
+	if b, err := os.ReadFile(filepath.Join(dir, updateFile)); err != nil || !strings.Contains(string(b), `"3.3.1"`) || strings.Contains(string(b), `"v3.3.1"`) { //nolint:gosec // G304: the test's own file
+		t.Errorf("update.json for a stamped release: %s %v", b, err)
 	}
 	c.stMu.Lock()
 	c.provedVersionLocked("3.3.0")

@@ -268,6 +268,14 @@ type AskAgainRequest struct {
 	NewMachine bool `json:"newMachine,omitempty"`
 }
 
+// RedeemRequest is what POST /api/control/redeem takes: the grant a page
+// on this machine was given to approve request, the one the machine waits
+// for an answer to (watchmymedia-worker://approved?request=<id>&grant=<grant>).
+type RedeemRequest struct {
+	Request string `json:"request"`
+	Grant   string `json:"grant"`
+}
+
 // ServerChoice is what POST /api/control/server takes: the server to
 // follow, by its ID as announced on the network, or by its address.
 type ServerChoice struct {
@@ -392,6 +400,22 @@ func controlHandler(c *Client, token, user string) http.Handler {
 			return
 		}
 		writeStatus(w, c.Status())
+	})
+	mux.HandleFunc("POST "+ControlPrefix+"/redeem", func(w http.ResponseWriter, r *http.Request) {
+		var g RedeemRequest
+		if !readControl(w, r, &g) {
+			return
+		}
+		switch err := c.Redeem(r.Context(), g.Request, g.Grant); {
+		case errors.Is(err, ErrNotMine):
+			refuseControl(w, http.StatusConflict, "not_mine", err)
+		case errors.Is(err, ErrGrantRefused):
+			refuseControl(w, http.StatusForbidden, "grant_refused", err)
+		case err != nil:
+			refuseControl(w, http.StatusBadGateway, "unreachable", err)
+		default:
+			writeStatus(w, c.Status())
+		}
 	})
 	mux.HandleFunc("POST "+ControlPrefix+"/retest", func(w http.ResponseWriter, r *http.Request) {
 		writeStatus(w, c.Retest())

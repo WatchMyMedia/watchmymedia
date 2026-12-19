@@ -1343,6 +1343,8 @@ type Worker struct {
 	Install       string `json:"install"`
 	System        string `json:"system"`
 	MachineID     string `json:"machine_id"`
+	ApprovedBy    string `json:"approved_by"`
+	ApprovedAt    string `json:"approved_at"`
 }
 
 type WorkerKey struct {

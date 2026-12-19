@@ -4796,6 +4796,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/workers/holds/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Let a machine turned away ask again (admin)
+         * @description Undoes Turn away: the machine and its address may ask to join again at once, and one still waiting to be told is told it may. No password, as turning away asks none. 404 once the hold was lifted or has passed.
+         */
+        delete: operations["liftWorkerHold"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/workers/requests": {
         parameters: {
             query?: never;
@@ -4825,7 +4845,7 @@ export interface paths {
         };
         /**
          * The machine asking to join with a code (admin)
-         * @description For the page an app opens to approve the machine it runs on. 404 when no machine waiting shows the code.
+         * @description For the page an app opens to approve the machine it runs on, which then grants it the approval to finish itself (grantWorkerRequest). 404 when no machine waiting shows the code.
          */
         get: operations["getWorkerRequestByCode"];
         put?: never;
@@ -4850,6 +4870,26 @@ export interface paths {
          * @description With the code the machine shows, typed by the admin: a code that isn't the request's is refused with 422 and problem type wrong-code. Lists the machine as a worker with a key of its own; it joins and tests itself. Away from home it asks for the password first (problem type confirm-password). 404 once the request has been answered or has lapsed.
          */
         post: operations["approveWorkerRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/workers/requests/{id}/grant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let a machine asking to join finish its own approval (admin)
+         * @description For an app's page on the machine that asks: with the code the machine shows, checked as approveWorkerRequest checks it, a grant that approves the request once that machine redeems it, signing it with its request's key, within two minutes and while the request waits. It approves nothing itself, a machine elsewhere can't redeem it, and a new grant replaces the last. Away from home it asks for the password first (problem type confirm-password). 404 once the request has been answered or has lapsed.
+         */
+        post: operations["grantWorkerRequest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4892,7 +4932,7 @@ export interface paths {
         post?: never;
         /**
          * Remove a worker that is gone (admin)
-         * @description Forgets it and what was set for it. A worker with a key of its own (ownKey) has the key revoked, and is cut off at once if it is connected: it asks again to come back. Another worker that is connected is refused with problem type worker-joined: it would join again with its key.
+         * @description Forgets it and what was set for it. A worker with a key of its own (ownKey) has the key revoked, and is cut off at once if it is connected: it asks again to come back. Another worker that is connected is refused with problem type worker-joined: it would join again with its key. Away from home it asks for the password first (problem type confirm-password), as revoking a key does.
          */
         delete: operations["removeWorker"];
         options?: never;
@@ -7994,6 +8034,15 @@ export interface components {
              * @description The show's TMDB id, as in listFollows.
              */
             tmdbId: number;
+        };
+        GrantWorkerRequestOutputBody: {
+            /**
+             * Format: date-time
+             * @description When it lapses unredeemed: two minutes on, or sooner when the request does.
+             */
+            expiresAt: string;
+            /** @description Redeemed once by the machine that asks, which signs it with its request's key; the page hands it to the app on that machine (watchmymedia-worker://approved?request=<id>&grant=<grant>). Shown in this reply alone. */
+            grant: string;
         };
         GroupOutputBody: {
             items: components["schemas"]["ActivityHistoryRow"][];
@@ -15031,6 +15080,13 @@ export interface components {
             /** @description An admin lets it take plays on its processor all the same. */
             allowSoftware: boolean;
             /**
+             * Format: date-time
+             * @description When it was approved.
+             */
+            approvedAt?: string;
+            /** @description The admin who approved the machine when it asked to join, by the name they had then, whether they typed its code or the machine finished the approval; absent for a worker that joins with a shared key. */
+            approvedBy?: string;
+            /**
              * Format: int64
              * @description Its limit when automatic: its own setting (WATCHMYMEDIA_WORKER_MAX), else what its speed test gives.
              */
@@ -15106,6 +15162,13 @@ export interface components {
             address?: string;
             /** @description An admin lets it take plays on its processor all the same. */
             allowSoftware: boolean;
+            /**
+             * Format: date-time
+             * @description When it was approved.
+             */
+            approvedAt?: string;
+            /** @description The admin who approved the machine when it asked to join, by the name they had then, whether they typed its code or the machine finished the approval; absent for a worker that joins with a shared key. */
+            approvedBy?: string;
             /**
              * Format: int64
              * @description Its limit when automatic: its own setting (WATCHMYMEDIA_WORKER_MAX), else what its speed test gives.
@@ -15201,6 +15264,21 @@ export interface components {
             /** @description Why it reads them through this server, such as it has no such file. */
             why?: string;
         };
+        WorkerHold: {
+            /** @description The address it asked from. That address (its /64, for IPv6) and the machine are held back. */
+            address: string;
+            /** @description The ID of the request it was turned away on, which liftWorkerHold takes. */
+            id: string;
+            /** @description What it is, as it said when it asked, in the shape of a request's system. */
+            machine: components["schemas"]["WorkerSystem"];
+            /** @description The name it asked with. */
+            name: string;
+            /**
+             * Format: date-time
+             * @description When it may ask again by itself.
+             */
+            until: string;
+        };
         WorkerKey: {
             /** @description Set in the server's configuration (WATCHMYMEDIA_WORKERS_KEY): only the configuration changes it. */
             configured: boolean;
@@ -15285,8 +15363,6 @@ export interface components {
             install: string;
             /** @description The name it goes by once approved: the one it asked for, with a number added when another machine has it. */
             name: string;
-            /** @description Only in getWorkerRequestByCode's reply: true when the page asking is at the address the machine asked from, so it runs on that machine and may fill in the code itself. Absent otherwise, when the admin types the code the machine shows. */
-            sameAddress?: boolean;
             system: components["schemas"]["WorkerSystem"];
         };
         WorkerRequestsOutputBody: {
@@ -15333,6 +15409,8 @@ export interface components {
             /** @description Machines asking to join as workers now, oldest first; getWorkerRequests gives the same. Absent from servers before joining by approval. */
             requests?: components["schemas"]["WorkerRequest"][];
             server: components["schemas"]["ServerMachine"];
+            /** @description Machines turned away and held back now, from asking again until their time: liftWorkerHold lets one ask again at once. From memory. Absent from servers before holds could be lifted. */
+            turnedAway?: components["schemas"]["WorkerHold"][];
             /** @description This server's version. A worker of another version is listed and takes no plays. */
             version: string;
             /** @description Workers joined now, and those seen in the last week, by name. */
@@ -25628,6 +25706,35 @@ export interface operations {
             };
         };
     };
+    liftWorkerHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     getWorkerRequests: {
         parameters: {
             query?: never;
@@ -25711,6 +25818,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkerDetail"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    grantWorkerRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveWorkerRequestInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrantWorkerRequestOutputBody"];
                 };
             };
             /** @description Error */

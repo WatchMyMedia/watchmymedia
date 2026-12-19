@@ -51,10 +51,12 @@ RETURNING *;
 -- what it said when it asked. A record of the name it takes over keeps
 -- what the admin set for it.
 -- name: RecordWorkerApproved :one
-INSERT INTO workers (name, key_id, first_seen, last_seen, version, install, system, machine_id)
-VALUES (sqlc.arg(name), sqlc.arg(key_id), sqlc.arg(now), sqlc.arg(now), sqlc.arg(version), sqlc.arg(install), sqlc.arg(system), sqlc.arg(machine_id))
+INSERT INTO workers (name, key_id, first_seen, last_seen, version, install, system, machine_id, approved_by, approved_at)
+VALUES (sqlc.arg(name), sqlc.arg(key_id), sqlc.arg(now), sqlc.arg(now), sqlc.arg(version), sqlc.arg(install), sqlc.arg(system), sqlc.arg(machine_id),
+    sqlc.arg(approved_by), sqlc.arg(now))
 ON CONFLICT (name) DO UPDATE SET key_id = excluded.key_id, last_seen = excluded.last_seen,
-    version = excluded.version, install = excluded.install, system = excluded.system, machine_id = excluded.machine_id
+    version = excluded.version, install = excluded.install, system = excluded.system, machine_id = excluded.machine_id,
+    approved_by = excluded.approved_by, approved_at = excluded.approved_at
 RETURNING *;
 
 -- name: RenameWorker :execrows

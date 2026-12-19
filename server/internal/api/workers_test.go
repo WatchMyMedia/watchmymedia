@@ -149,6 +149,8 @@ func TestWorkersRoutesRefuseMembers(t *testing.T) {
 		{"GET", "/settings/workers/requests/by-code/K7PX", ""},
 		{"POST", "/settings/workers/requests/abc/approve", `{"code":"K7PX"}`},
 		{"POST", "/settings/workers/requests/abc/turn-away", ""},
+		{"POST", "/settings/workers/requests/abc/grant", `{"code":"K7PX"}`},
+		{"DELETE", "/settings/workers/holds/abc", ""},
 	} {
 		r := doJSON(t, member, c.method, srv.URL+"/api"+c.path, c.body, nil)
 		if _, detail := problemOf(r); r.StatusCode != http.StatusForbidden || detail != "admin only" {
@@ -581,14 +583,43 @@ func TestWorkerRequests(t *testing.T) {
 	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers/requests", "", &list); r.StatusCode != 200 || len(list.Requests) != 1 {
 		t.Errorf("requests: %d %s", r.StatusCode, r.Body)
 	}
-	// A page on the machine that asks may fill in the code itself; any
-	// other is told nothing of it, and the admin types the code.
+	// By its code, wherever the page is: no address says the page is on
+	// the machine that asks.
 	var one WorkerRequest
-	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers/requests/by-code/"+strings.ToLower(code), "", &one); r.StatusCode != 200 || one.ID != id || !one.SameAddress {
-		t.Errorf("by code, from the machine that asks: %d %s", r.StatusCode, r.Body)
+	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers/requests/by-code/"+strings.ToLower(code), "", &one); r.StatusCode != 200 || one.ID != id {
+		t.Errorf("by code: %d %s", r.StatusCode, r.Body)
 	}
 	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers/requests/by-code/"+code, "", nil, remoteHTTPS...); r.StatusCode != 200 || strings.Contains(string(r.Body), "sameAddress") {
-		t.Errorf("by code, from elsewhere: %d %s", r.StatusCode, r.Body)
+		t.Errorf("by code, away: %d %s", r.StatusCode, r.Body)
+	}
+
+	// A grant, for the machine to finish its approval itself: with the
+	// code, the password away from home, and nothing approved by it.
+	grantURL := srv.URL + "/api/settings/workers/requests/" + id + "/grant"
+	if r := doJSON(t, srv.client, "POST", grantURL, `{"code":"`+code+`"}`, nil, remoteHTTPS...); r.StatusCode != http.StatusForbidden {
+		t.Errorf("granting away: %d %s", r.StatusCode, r.Body)
+	} else if typ, _ := problemOf(r); typ != confirmPasswordType {
+		t.Errorf("granting away: %s", r.Body)
+	}
+	other := "2222"
+	if code == other {
+		other = "3333"
+	}
+	if r := doJSON(t, srv.client, "POST", grantURL, `{"code":"`+other+`"}`, nil); r.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("granting with another code: %d %s", r.StatusCode, r.Body)
+	} else if typ, _ := problemOf(r); typ != wrongCodeType {
+		t.Errorf("granting with another code: %s", r.Body)
+	}
+	var granted struct {
+		Grant     string
+		ExpiresAt time.Time
+	}
+	if r := doJSON(t, srv.client, "POST", grantURL, `{"code":"`+strings.ToLower(code)+`"}`, &granted); r.StatusCode != 200 || len(granted.Grant) != 43 ||
+		time.Until(granted.ExpiresAt) > 2*time.Minute || time.Until(granted.ExpiresAt) < time.Minute {
+		t.Errorf("granting: %d %s", r.StatusCode, r.Body)
+	}
+	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers/requests", "", &list); len(list.Requests) != 1 || strings.Contains(string(r.Body), granted.Grant) {
+		t.Errorf("a grant approved the request, or is listed: %s", r.Body)
 	}
 	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers/requests/by-code/0O1I", "", nil); r.StatusCode != http.StatusNotFound {
 		t.Errorf("a code no machine shows: %d", r.StatusCode)
@@ -620,7 +651,8 @@ func TestWorkerRequests(t *testing.T) {
 		t.Fatalf("approving: %d %s", r.StatusCode, r.Body)
 	}
 	if approved.Name != "cellar" || !approved.OwnKey || approved.Joined || approved.State != "not_answering" || approved.Install != "deb" ||
-		approved.System == nil || approved.System.Arch != "amd64" || approved.KeyName != "cellar" || !strings.Contains(approved.Reason, "approved") {
+		approved.System == nil || approved.System.Arch != "amd64" || approved.KeyName != "cellar" || !strings.Contains(approved.Reason, "approved") ||
+		approved.ApprovedBy != "admin" || approved.ApprovedAt == nil || time.Since(*approved.ApprovedAt) > time.Minute {
 		t.Errorf("approved: %+v", approved)
 	}
 	if r := doJSON(t, srv.client, "POST", approve, typed, nil); r.StatusCode != http.StatusNotFound {
@@ -633,6 +665,28 @@ func TestWorkerRequests(t *testing.T) {
 	}
 	if r := doJSON(t, srv.client, "POST", turnAway, "", nil); r.StatusCode != http.StatusNotFound {
 		t.Errorf("turned away twice: %d", r.StatusCode)
+	}
+	// Listed, and lifted with no password away from home, as turning away
+	// asks none: the machine may ask again at once.
+	doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers", "", &hub)
+	if len(hub.TurnedAway) != 1 || hub.TurnedAway[0].ID != otherID || hub.TurnedAway[0].Name != "garage" || hub.TurnedAway[0].Machine.Arch != "amd64" ||
+		hub.TurnedAway[0].Address == "" || time.Until(hub.TurnedAway[0].Until) < 23*time.Hour {
+		t.Errorf("held: %+v", hub.TurnedAway)
+	}
+	lift := srv.URL + "/api/settings/workers/holds/" + otherID
+	if r := doJSON(t, srv.client, "DELETE", lift, "", nil, remoteHTTPS...); r.StatusCode != http.StatusNoContent {
+		t.Errorf("lifting away: %d %s", r.StatusCode, r.Body)
+	}
+	if r := doJSON(t, srv.client, "DELETE", lift, "", nil); r.StatusCode != http.StatusNotFound {
+		t.Errorf("lifted twice: %d", r.StatusCode)
+	}
+	doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers", "", &hub)
+	if len(hub.TurnedAway) != 0 {
+		t.Errorf("held once lifted: %+v", hub.TurnedAway)
+	}
+	againID, _, _ := askToJoin(t, srv, "garage")
+	if r := doJSON(t, srv.client, "POST", srv.URL+"/api/settings/workers/requests/"+againID+"/turn-away", "", nil); r.StatusCode != http.StatusNoContent {
+		t.Errorf("turning away once more: %d %s", r.StatusCode, r.Body)
 	}
 	doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers", "", &hub)
 	if !hub.HasKey || len(hub.Keys) != 0 || len(hub.Workers) != 1 || !hub.Workers[0].OwnKey || len(hub.Requests) != 0 {
@@ -647,11 +701,19 @@ func TestWorkerRequests(t *testing.T) {
 	if r := doJSON(t, srv.client, "GET", workerURL(srv.testEnv, "cellar"), "", nil); r.StatusCode != http.StatusNotFound {
 		t.Errorf("its old name: %d", r.StatusCode)
 	}
-	if r := doJSON(t, srv.client, "PATCH", workerURL(srv.testEnv, "Basement"), `{"name":"requests"}`, nil); r.StatusCode != http.StatusUnprocessableEntity {
-		t.Errorf("a name a worker can't have: %d %s", r.StatusCode, r.Body)
+	for _, bad := range []string{"requests", "..", "."} {
+		if r := doJSON(t, srv.client, "PATCH", workerURL(srv.testEnv, "Basement"), `{"name":"`+bad+`"}`, nil); r.StatusCode != http.StatusUnprocessableEntity {
+			t.Errorf("%q, a name a worker can't have: %d %s", bad, r.StatusCode, r.Body)
+		}
 	}
 
-	// Removed: its key no longer joins.
+	// Removed: its key no longer joins. It revokes a key, so away from
+	// home it asks for the password.
+	if r := doJSON(t, srv.client, "DELETE", workerURL(srv.testEnv, "Basement"), "", nil, remoteHTTPS...); r.StatusCode != http.StatusForbidden {
+		t.Errorf("removing away: %d %s", r.StatusCode, r.Body)
+	} else if typ, _ := problemOf(r); typ != confirmPasswordType {
+		t.Errorf("removing away: %s", r.Body)
+	}
 	if r := doJSON(t, srv.client, "DELETE", workerURL(srv.testEnv, "Basement"), "", nil); r.StatusCode != http.StatusNoContent {
 		t.Fatalf("removing: %d %s", r.StatusCode, r.Body)
 	}

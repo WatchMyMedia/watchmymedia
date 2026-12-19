@@ -16,6 +16,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"watchmymedia/server/internal/activity"
+	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/config"
 	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/playback"
@@ -43,6 +44,7 @@ type WorkersHub struct {
 	Image               string          `json:"image" doc:"The container image a worker runs: this server's version's."`
 	Addresses           []string        `json:"addresses" nullable:"false" doc:"This server's own addresses on the local network, suggested as the one workers reach it at."`
 	Requests            []WorkerRequest `json:"requests" required:"false" nullable:"false" doc:"Machines asking to join as workers now, oldest first; getWorkerRequests gives the same. Absent from servers before joining by approval."`
+	TurnedAway          []WorkerHold    `json:"turnedAway" required:"false" nullable:"false" doc:"Machines turned away and held back now, from asking again until their time: liftWorkerHold lets one ask again at once. From memory. Absent from servers before holds could be lifted."`
 	Commands            *WorkerCommands `json:"commands,omitempty" required:"false" doc:"What starts a worker on Linux and in Docker, which then asks to join this server: no key in either."`
 }
 
@@ -77,6 +79,15 @@ type WorkerSystem struct {
 	GPU   string `json:"gpu,omitempty" required:"false" doc:"What it converts on, such as Apple M4 or NVIDIA; absent for its processor."`
 }
 
+// WorkerHold is a machine turned away, held back from asking again.
+type WorkerHold struct {
+	ID      string       `json:"id" doc:"The ID of the request it was turned away on, which liftWorkerHold takes."`
+	Name    string       `json:"name" doc:"The name it asked with."`
+	Machine WorkerSystem `json:"machine" doc:"What it is, as it said when it asked, in the shape of a request's system."`
+	Address string       `json:"address" doc:"The address it asked from. That address (its /64, for IPv6) and the machine are held back."`
+	Until   time.Time    `json:"until" doc:"When it may ask again by itself."`
+}
+
 // WorkerRequest is a machine asking to join as a worker, until an admin
 // approves it or turns it away, or ten minutes pass.
 type WorkerRequest struct {
@@ -87,8 +98,6 @@ type WorkerRequest struct {
 	Address   string       `json:"address" doc:"The address it asked from."`
 	AskedAt   time.Time    `json:"askedAt"`
 	ExpiresAt time.Time    `json:"expiresAt" doc:"When the request lapses if nobody answers it."`
-	// Set only by getWorkerRequestByCode.
-	SameAddress bool `json:"sameAddress,omitempty" required:"false" doc:"Only in getWorkerRequestByCode's reply: true when the page asking is at the address the machine asked from, so it runs on that machine and may fill in the code itself. Absent otherwise, when the admin types the code the machine shows."`
 }
 
 // ServerMachine is this server as one of the machines that convert.
@@ -127,6 +136,8 @@ type Worker struct {
 	System        *WorkerSystem                 `json:"system,omitempty" required:"false" doc:"What its machine runs on, as it said."`
 	OwnKey        bool                          `json:"ownKey,omitempty" required:"false" doc:"It joins with a key of its own, made when an admin approved it, which removeWorker revokes. Such keys are not among getWorkers' keys."`
 	DuplicateFrom string                        `json:"duplicateFrom,omitempty" required:"false" doc:"The address of a second machine joining with this worker's own key while it is connected, which is refused (a copied Keychain, a PC run as an app and a service at once). Remove offers to start again from one machine."`
+	ApprovedBy    string                        `json:"approvedBy,omitempty" required:"false" doc:"The admin who approved the machine when it asked to join, by the name they had then, whether they typed its code or the machine finished the approval; absent for a worker that joins with a shared key."`
+	ApprovedAt    *time.Time                    `json:"approvedAt,omitempty" required:"false" doc:"When it was approved."`
 }
 
 // WorkerFolder is how a worker reads a library folder's files.
@@ -228,6 +239,13 @@ type ApproveWorkerRequestInput struct {
 	}
 }
 
+type GrantWorkerRequestOutput struct {
+	Body struct {
+		Grant     string    `json:"grant" doc:"Redeemed once by the machine that asks, which signs it with its request's key; the page hands it to the app on that machine (watchmymedia-worker://approved?request=<id>&grant=<grant>). Shown in this reply alone."`
+		ExpiresAt time.Time `json:"expiresAt" doc:"When it lapses unredeemed: two minutes on, or sooner when the request does."`
+	}
+}
+
 type WorkerRequestCodeInput struct {
 	Code string `path:"code" minLength:"4" maxLength:"4" doc:"The code the machine shows; lower case is taken as upper."`
 }
@@ -294,7 +312,7 @@ func registerWorkers(h huma.API, deps Deps) {
 		})
 
 	huma.Register(h, op("getWorkerRequestByCode", http.MethodGet, "/settings/workers/requests/by-code/{code}", "The machine asking to join with a code",
-		"For the page an app opens to approve the machine it runs on. 404 when no machine waiting shows the code."),
+		"For the page an app opens to approve the machine it runs on, which then grants it the approval to finish itself (grantWorkerRequest). 404 when no machine waiting shows the code."),
 		func(ctx context.Context, in *WorkerRequestCodeInput) (*WorkerRequestOutput, error) {
 			pool, err := workersOf(deps)
 			if err != nil {
@@ -304,9 +322,7 @@ func registerWorkers(h huma.API, deps Deps) {
 			if err != nil {
 				return nil, workerRequestError(err)
 			}
-			view := requestView(r)
-			view.SameAddress = workers.SameAddress(r.Address, netguard.ClientIP(ctx))
-			return &WorkerRequestOutput{Body: view}, nil
+			return &WorkerRequestOutput{Body: requestView(r)}, nil
 		})
 
 	huma.Register(h, op("approveWorkerRequest", http.MethodPost, "/settings/workers/requests/{id}/approve", "Approve a machine asking to join",
@@ -319,7 +335,7 @@ func registerWorkers(h huma.API, deps Deps) {
 			if err != nil {
 				return nil, err
 			}
-			name, err := pool.Approve(ctx, in.ID, in.Body.Code)
+			name, err := pool.Approve(ctx, in.ID, in.Body.Code, adminName(ctx))
 			if err != nil {
 				return nil, workerRequestError(err)
 			}
@@ -328,6 +344,25 @@ func registerWorkers(h huma.API, deps Deps) {
 				return nil, err
 			}
 			return &WorkerDetailOutput{Body: d}, nil
+		})
+
+	huma.Register(h, op("grantWorkerRequest", http.MethodPost, "/settings/workers/requests/{id}/grant", "Let a machine asking to join finish its own approval",
+		"For an app's page on the machine that asks: with the code the machine shows, checked as approveWorkerRequest checks it, a grant that approves the request once that machine redeems it, signing it with its request's key, within two minutes and while the request waits. It approves nothing itself, a machine elsewhere can't redeem it, and a new grant replaces the last. Away from home it asks for the password first (problem type confirm-password). 404 once the request has been answered or has lapsed."),
+		func(ctx context.Context, in *ApproveWorkerRequestInput) (*GrantWorkerRequestOutput, error) {
+			if err := requireConfirmed(ctx, deps, "grantWorkerRequest", in.ID); err != nil {
+				return nil, err
+			}
+			pool, err := workersOf(deps)
+			if err != nil {
+				return nil, err
+			}
+			grant, until, err := pool.Grant(in.ID, in.Body.Code, adminName(ctx))
+			if err != nil {
+				return nil, workerRequestError(err)
+			}
+			out := &GrantWorkerRequestOutput{}
+			out.Body.Grant, out.Body.ExpiresAt = grant, until
+			return out, nil
 		})
 
 	huma.Register(h, func() huma.Operation {
@@ -341,6 +376,25 @@ func registerWorkers(h huma.API, deps Deps) {
 			return nil, err
 		}
 		return nil, workerRequestError(pool.TurnAway(in.ID))
+	})
+
+	huma.Register(h, func() huma.Operation {
+		o := op("liftWorkerHold", http.MethodDelete, "/settings/workers/holds/{id}", "Let a machine turned away ask again",
+			"Undoes Turn away: the machine and its address may ask to join again at once, and one still waiting to be told is told it may. No password, as turning away asks none. 404 once the hold was lifted or has passed.")
+		o.DefaultStatus = http.StatusNoContent
+		return o
+	}(), func(ctx context.Context, in *WorkerRequestIDInput) (*struct{}, error) {
+		pool, err := workersOf(deps)
+		if err != nil {
+			return nil, err
+		}
+		if err := pool.Lift(in.ID); err != nil {
+			if errors.Is(err, workers.ErrNoSuchHold) {
+				return nil, huma.Error404NotFound(err.Error())
+			}
+			return nil, err
+		}
+		return nil, nil
 	})
 
 	huma.Register(h, op("getWorker", http.MethodGet, "/settings/workers/{name}", "A transcoding worker",
@@ -420,10 +474,13 @@ func registerWorkers(h huma.API, deps Deps) {
 
 	huma.Register(h, func() huma.Operation {
 		o := op("removeWorker", http.MethodDelete, "/settings/workers/{name}", "Remove a worker that is gone",
-			"Forgets it and what was set for it. A worker with a key of its own (ownKey) has the key revoked, and is cut off at once if it is connected: it asks again to come back. Another worker that is connected is refused with problem type worker-joined: it would join again with its key.")
+			"Forgets it and what was set for it. A worker with a key of its own (ownKey) has the key revoked, and is cut off at once if it is connected: it asks again to come back. Another worker that is connected is refused with problem type worker-joined: it would join again with its key. Away from home it asks for the password first (problem type confirm-password), as revoking a key does.")
 		o.DefaultStatus = http.StatusNoContent
 		return o
 	}(), func(ctx context.Context, in *WorkerNameInput) (*struct{}, error) {
+		if err := requireConfirmed(ctx, deps, "removeWorker", in.Name); err != nil {
+			return nil, err
+		}
 		pool, err := workersOf(deps)
 		if err != nil {
 			return nil, err
@@ -573,9 +630,24 @@ func workerRequestError(err error) error {
 	return err
 }
 
+// adminName is the name of the admin making the request, which an
+// approval is recorded under.
+func adminName(ctx context.Context) string {
+	u, _ := auth.UserFrom(ctx)
+	return u.Name
+}
+
 func requestView(r workers.RequestInfo) WorkerRequest {
 	return WorkerRequest{ID: r.ID, Name: r.Name, Install: r.Install, System: systemView(r.System), Address: r.Address,
 		AskedAt: r.AskedAt, ExpiresAt: r.ExpiresAt}
+}
+
+func holdViews(list []workers.HoldInfo) []WorkerHold {
+	out := make([]WorkerHold, len(list))
+	for i, h := range list {
+		out[i] = WorkerHold{ID: h.ID, Name: h.Name, Machine: systemView(h.System), Address: h.Address, Until: h.Until}
+	}
+	return out
 }
 
 func requestViews(list []workers.RequestInfo) []WorkerRequest {
@@ -622,7 +694,7 @@ func workerDetail(ctx context.Context, deps Deps, pool *workers.Server, name str
 // workersHub is the Transcoding page's reply. With no worker joined and no
 // key ever, it reads nothing but memory.
 func workersHub(ctx context.Context, deps Deps) (WorkersHub, error) {
-	hub := WorkersHub{Workers: []Worker{}, Keys: []WorkerKey{}, Placement: string(workers.WorkersFirst), Version: deps.Version,
+	hub := WorkersHub{Workers: []Worker{}, Keys: []WorkerKey{}, Requests: []WorkerRequest{}, TurnedAway: []WorkerHold{}, Placement: string(workers.WorkersFirst), Version: deps.Version,
 		Image: startup.Image + ":" + strings.TrimPrefix(deps.Version, "v"), Addresses: workerAddresses(requestFrom(ctx), deps)}
 	hub.Server.Converts = true
 	to := startup.Target{}
@@ -649,6 +721,7 @@ func workersHub(ctx context.Context, deps Deps) (WorkersHub, error) {
 		return hub, nil
 	}
 	hub.Requests = requestViews(pool.Requests())
+	hub.TurnedAway = holdViews(pool.Holds())
 	hub.Placement, hub.PlacementFromConfig, hub.HasKey = string(pool.Placement()), pool.PlacementConfigured(), pool.HasKey()
 	hub.Server.Converts = !hub.HasKey || pool.Placement() != workers.WorkersOnly
 	if !pool.Ever() {
@@ -712,7 +785,11 @@ func workerView(w workers.WorkerInfo, version string) Worker {
 	v := Worker{Name: w.Name, State: string(w.State), Reason: workerReason(w, version), Joined: w.Joined, SafeToStop: w.SafeToStop, Version: w.Version,
 		KeyID: keyIDOf(w), Address: w.Address, Software: w.Software, AllowSoftware: w.AllowSoftware, Paused: w.Paused,
 		Automatic: w.Automatic, Limit: w.Limit, Used: w.Used, Folders: make([]WorkerFolder, 0, len(w.Folders)), FirstSeen: w.FirstSeen, LastSeen: w.LastSeen,
-		Install: w.Install, OwnKey: w.OwnKey, DuplicateFrom: w.DuplicateFrom}
+		Install: w.Install, OwnKey: w.OwnKey, DuplicateFrom: w.DuplicateFrom, ApprovedBy: w.ApprovedBy}
+	if !w.ApprovedAt.IsZero() {
+		at := w.ApprovedAt
+		v.ApprovedAt = &at
+	}
 	if w.System != nil {
 		sys := systemView(*w.System)
 		v.System = &sys

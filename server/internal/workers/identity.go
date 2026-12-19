@@ -316,7 +316,7 @@ func (c *Client) pinLocked(server ed25519.PublicKey) error {
 // verified hello signed (provedVersionLocked), or in setup from the answer
 // of the server the person chose (offeredVersionLocked).
 func (c *Client) noteVersionLocked(v string) {
-	if v != "" && v != c.server.Version {
+	if v = floor.Bare(v); v != "" && v != c.server.Version {
 		c.server.Version = v
 	}
 }
@@ -334,6 +334,7 @@ const UpdateFloor = floor.Version
 // anyone at the server's address could otherwise have it install an old
 // release.
 func (c *Client) provedVersionLocked(v string) {
+	v = floor.Bare(v)
 	c.noteVersionLocked(v)
 	if v == "" {
 		return
@@ -356,6 +357,7 @@ func (c *Client) provedVersionLocked(v string) {
 // no key, for a server the person chose on the control address, as a new
 // app has to match its server before it can ask.
 func (c *Client) offeredVersionLocked(v string) {
+	v = floor.Bare(v)
 	c.noteVersionLocked(v)
 	if v == "" {
 		return
@@ -432,6 +434,7 @@ var updateError = regexp.MustCompile(`^[a-z][a-z_]{0,31}$`)
 // version. An empty state clears it. An error code, in its short form, and
 // when to try again go with failed alone.
 func (c *Client) SetUpdateState(version string, state UpdateState, code string, retryAt *time.Time) error {
+	version = floor.Bare(version)
 	switch {
 	case state == "":
 		version, code, retryAt = "", "", nil

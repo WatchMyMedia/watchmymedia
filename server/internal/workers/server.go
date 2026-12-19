@@ -30,6 +30,7 @@ import (
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/replace"
 	"watchmymedia/server/internal/settings"
+	"watchmymedia/server/internal/workers/floor"
 )
 
 // Options are a Server's.
@@ -155,6 +156,7 @@ func NewServer(ctx context.Context, o Options) (*Server, error) {
 	s.mux.HandleFunc("POST "+askPath, s.ask)
 	s.mux.HandleFunc("GET "+askPath+"/{id}", s.answer)
 	s.mux.HandleFunc("DELETE "+askPath+"/{id}", s.withdraw)
+	s.mux.HandleFunc("POST "+askPath+"/{id}/redeem", s.redeem)
 	s.mux.HandleFunc("POST "+helloPath, s.sayHello)
 	s.mux.HandleFunc("POST "+Prefix+"/settings", s.workerSettings)
 	s.mux.HandleFunc("POST "+Prefix+"/join", s.join)
@@ -409,7 +411,7 @@ func (wk *worker) state() State {
 		return StateNotAnswering
 	case wk.draining:
 		return StateDraining
-	case wk.version != wk.s.version:
+	case !floor.Same(wk.version, wk.s.version):
 		return StateNeedsUpdate
 	case wk.testing:
 		return StateTesting
@@ -495,7 +497,7 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 			}
 			machine, machineID = now, s.keys.MachineID(keyID)
 		}
-	case req.Key != "" && req.Version != s.version:
+	case req.Key != "" && !floor.Same(req.Version, s.version):
 		// A worker from before joins proved both ways sends a shared key
 		// itself. It is listed, so the admin sees it needs updating, but
 		// as a worker of another version it takes no plays.
