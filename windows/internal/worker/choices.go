@@ -1,0 +1,263 @@
+package worker
+
+import (
+	"encoding/xml"
+	"fmt"
+	"strconv"
+)
+
+// Starts is when the worker runs: the three choices the server's tray has
+// for "When the server starts", worded for the person signed in.
+type Starts int
+
+const (
+	StartsWhenOpened Starts = iota // while WatchMyMedia is open
+	StartsAtSignIn                 // from when the person signs in
+	StartsAsService                // a Windows service, before anyone signs in
+)
+
+// Label is the choice as Settings and Ready word it.
+func (s Starts) Label(person string) string {
+	switch s {
+	case StartsAtSignIn:
+		return "When " + person + " signs in"
+	case StartsAsService:
+		return "Before anyone signs in"
+	}
+	return "When " + person + " opens WatchMyMedia"
+}
+
+// StartsChoices are the three, in Settings' order.
+func StartsChoices(person string) []string {
+	return []string{StartsWhenOpened.Label(person), StartsAtSignIn.Label(person), StartsAsService.Label(person)}
+}
+
+// StartsChange is what going from one choice to another does.
+type StartsChange struct {
+	// Login is whether the app then opens at sign-in; SetLogin, whether to
+	// change it.
+	SetLogin, Login bool
+	// Install makes the worker's service; Remove removes it. Both need an
+	// administrator, so they ask first, with Windows' shield.
+	Install, Remove bool
+}
+
+// ChangeStarts is what going from one choice to another does. With the
+// service, the icon still opens at sign-in, as the installer leaves it.
+func ChangeStarts(from, to Starts) StartsChange {
+	switch {
+	case from == to:
+		return StartsChange{}
+	case to == StartsAsService:
+		return StartsChange{SetLogin: true, Login: true, Install: true}
+	case from == StartsAsService:
+		return StartsChange{SetLogin: true, Login: to == StartsAtSignIn, Remove: true}
+	}
+	return StartsChange{SetLogin: true, Login: to == StartsAtSignIn}
+}
+
+// QuitAsks: Quit asks first only while plays are converting here, and only
+// when quitting stops them; a service goes on converting.
+func QuitAsks(v View, watching bool) bool {
+	return !watching && v.Have && v.Status.Plays > 0
+}
+
+// Ask is one of the questions the app asks before it changes what the PC
+// does.
+type Ask struct {
+	Instruction string
+	Content     string
+	Button      string
+	// Shield: the button asks for an administrator.
+	Shield bool
+}
+
+// QuitAsk is Quit while plays convert here.
+func QuitAsk(plays int) Ask {
+	return Ask{Instruction: "Quit while converting " + count(plays, "play", "plays") + "?",
+		Content: "They move to another machine. People watching may see a short pause.", Button: "Quit"}
+}
+
+// ToWorkerAsk is a server's Make this PC a worker…, with how many people
+// are watching from it.
+func ToWorkerAsk(watching int) Ask {
+	stops := "Its server stops."
+	switch watching {
+	case 0:
+	case 1:
+		stops = "Its server stops, and 1 person watching from it now loses their place."
+	default:
+		stops = fmt.Sprintf("Its server stops, and %d people watching from it now lose their place.", watching)
+	}
+	return Ask{Instruction: "Make this PC a worker?",
+		Content: stops + "\n\nIts library and accounts stay on this PC, and come back if you make it a server again.",
+		Button:  "Stop server and continue"}
+}
+
+// ToServerAsk is a worker's Use as a server…; from the service it removes
+// the service first, as an administrator.
+func ToServerAsk(server string, plays int, service bool) Ask {
+	stops := "It stops helping " + server + "."
+	switch plays {
+	case 0:
+	case 1:
+		stops += " Its play moves to another machine."
+	default:
+		stops += " Its " + strconv.Itoa(plays) + " plays move to another machine."
+	}
+	return Ask{Instruction: "Use this PC as a server?", Content: stops + "\n\nThen you set up the server in your browser.",
+		Button: "Use as a server", Shield: service}
+}
+
+// LeaveAsk is Leave …'s server.
+func LeaveAsk(server string) Ask {
+	return Ask{Instruction: "Leave " + server + "?",
+		Content: "This PC stops converting for it, and " + server + " forgets it.\n\nTo help again, set it up and have an admin approve it.",
+		Button:  "Leave"}
+}
+
+// StartsAsk is the question before a change of Starts that needs an
+// administrator, or none.
+func StartsAsk(from, to Starts, person string) (Ask, bool) {
+	c := ChangeStarts(from, to)
+	switch {
+	case c.Install:
+		return Ask{Instruction: "Run it before anyone signs in?",
+			Content: "It runs as a Windows service, so it converts after a restart even when nobody signs in.\n\nWindows asks for an administrator once.",
+			Button:  "Run as a service", Shield: true}, true
+	case c.Remove:
+		instruction, button := "Start it when "+person+" signs in instead?", "Start when "+person+" signs in"
+		if to == StartsWhenOpened {
+			instruction, button = "Start it only when "+person+" opens WatchMyMedia?", "Start when "+person+" opens it"
+		}
+		return Ask{Instruction: instruction,
+			Content: "The WatchMyMedia worker service is removed, and this PC converts only while " + person + " is signed in.\n\nWindows asks for an administrator once.",
+			Button:  button, Shield: true}, true
+	}
+	return Ask{}, false
+}
+
+func count(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return strconv.Itoa(n) + " " + many
+}
+
+// Menu items for a worker's icon.
+const (
+	MenuPause = iota + 100
+	MenuResume
+	MenuTryNow
+	MenuSetup
+	MenuOpenServer
+	MenuSettings
+	MenuQuit
+)
+
+// MenuItem is one row of the icon's menu; one with no ID says what the PC
+// is doing.
+type MenuItem struct {
+	ID       int
+	Text     string
+	Disabled bool
+}
+
+// Menu is the five items a worker's icon has: what it is doing, a pause,
+// the server, Settings and Quit. updating is the version it is updating
+// to, when it is.
+func Menu(v View, updating string) []MenuItem {
+	s := v.Status
+	server := s.ServerName()
+	head, sub := Describe(v, updating)
+	items := []MenuItem{{Text: head}, {Text: sub}}
+	pause := MenuItem{ID: MenuPause, Text: "Pause converting"}
+	switch {
+	case updating != "":
+		pause.Disabled = true
+	case !v.Have || !s.Joined() && s.State != StateRemoved:
+		pause = MenuItem{ID: MenuSetup, Text: "Continue setup…"}
+	case s.State == StateRemoved:
+		pause = MenuItem{ID: MenuSetup, Text: "Set up again…"}
+	case s.State == StateUnreachable:
+		pause = MenuItem{ID: MenuTryNow, Text: "Try now"}
+	case s.Paused || s.State == StatePaused:
+		pause = MenuItem{ID: MenuResume, Text: "Resume converting"}
+	}
+	open := MenuItem{ID: MenuOpenServer, Text: "Open " + server, Disabled: s.Server.Address == "" || s.State == StateUnreachable}
+	return append(items, pause, open, MenuItem{ID: MenuSettings, Text: "Settings"}, MenuItem{ID: MenuQuit, Text: "Quit WatchMyMedia"})
+}
+
+// Describe is what the PC is doing, in two lines: the menu's first rows,
+// Settings' heading and, the first, the icon's tooltip.
+func Describe(v View, updating string) (string, string) {
+	s := v.Status
+	server := s.ServerName()
+	limit := ""
+	if n := s.Limit(); n > 0 {
+		limit = " · up to " + strconv.Itoa(n) + " at once"
+	}
+	switch {
+	case updating != "":
+		return "Updating to " + updating, "Back in about a minute"
+	case v.Phase == PhaseIdle && !v.Have:
+		return "Not set up yet", "Choose the server this PC helps"
+	case v.Phase == PhaseFailed:
+		return "The worker stopped", "Starting it again"
+	case !v.Have:
+		return "Starting…", "For " + server
+	}
+	switch s.State {
+	case StateFinding:
+		return "Looking for " + server, "On this network"
+	case StateAsking:
+		return "Asking " + server, "To let this PC in"
+	case StateWaiting:
+		return "Waiting for approval", "Code " + s.Code + " on " + server
+	case StateTurnedAway:
+		return "Not approved", "Ask " + server + " again from setup"
+	case StateTesting:
+		return "Testing this PC", "To know what it can convert"
+	case StateRemoved:
+		return "Removed from " + server, "Set it up again to help"
+	case StateNeedsUpdate:
+		return "Needs an update", server + " is on " + s.Server.Version
+	case StateStopping:
+		return "Stopping", "Its plays move to another machine"
+	case StateUnreachable:
+		last := "Trying again"
+		if !v.Reached.IsZero() {
+			last += " · last reached " + v.Reached.Format("15:04")
+		}
+		return "Can't reach " + server, last
+	}
+	if s.Paused || s.State == StatePaused {
+		return "Paused", server + " sends it no new plays"
+	}
+	if s.Plays > 0 {
+		return "Converting " + count(s.Plays, "play", "plays"), "For " + server + limit
+	}
+	return "Ready to convert", "For " + server + limit
+}
+
+// NewestRelease is the newest version in the Windows update feed.
+func NewestRelease(feed []byte) (string, error) {
+	var rss struct {
+		Items []struct {
+			Short string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle shortVersionString"`
+		} `xml:"channel>item"`
+	}
+	if err := xml.Unmarshal(feed, &rss); err != nil {
+		return "", err
+	}
+	newest := ""
+	for _, it := range rss.Items {
+		if _, ok := parseVersion(it.Short); ok && (newest == "" || Older(newest, it.Short)) {
+			newest = it.Short
+		}
+	}
+	if newest == "" {
+		return "", fmt.Errorf("the update feed lists no release")
+	}
+	return newest, nil
+}

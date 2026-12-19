@@ -1,0 +1,320 @@
+package worker
+
+import (
+	"net/netip"
+	"strings"
+	"testing"
+	"time"
+)
+
+var robin = &Server{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.10:27587", Version: "3.3.0"}
+
+func running(s Status) View {
+	if s.Server.ID == "" {
+		s.Server = ServerInfo{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.10:27587"}
+	}
+	return View{Phase: PhaseRunning, Have: true, Status: s}
+}
+
+func TestSetupGoesThroughItsThreeSteps(t *testing.T) {
+	now := time.Date(2026, 12, 18, 20, 16, 0, 0, time.UTC)
+	worker := Setup{Role: RoleWorker, Server: robin}
+	cases := []struct {
+		name string
+		u    Setup
+		v    View
+		want Page
+	}{
+		{"first launch", Setup{}, View{}, Page{Step: StepRole}},
+		{"back to the first question", Setup{Role: RoleWorker, Server: robin, At: StepRole}, running(Status{State: StateWaiting}), Page{Step: StepRole}},
+		{"which server", Setup{Role: RoleWorker}, View{}, Page{Step: StepServer}},
+		{"change the server", Setup{Role: RoleWorker, Server: robin, At: StepServer}, running(Status{State: StateJoined}), Page{Step: StepServer}},
+		{"none found on a public network", Setup{Role: RoleWorker, Public: true, Looked: true}, View{}, Page{Step: StepServer, Fault: FaultPublic}},
+		{"still looking on a public network", Setup{Role: RoleWorker, Public: true}, View{}, Page{Step: StepServer}},
+		{"found one on a public network", Setup{Role: RoleWorker, Public: true, Looked: true, Found: 1}, View{}, Page{Step: StepServer}},
+		{"the program is starting", worker, View{Phase: PhaseStarting}, Page{Step: StepApprove, Asking: true}},
+		{"the program keeps stopping", worker, View{Phase: PhaseFailed}, Page{Step: StepApprove, Asking: true, Fault: FaultStopped}},
+		{"still about another server", worker, running(Status{State: StateWaiting, Code: "7KQ2", Server: ServerInfo{ID: "srv-2"}}), Page{Step: StepApprove, Asking: true}},
+		{"asking", worker, running(Status{State: StateAsking}), Page{Step: StepApprove, Asking: true}},
+		{"the code", worker, running(Status{State: StateWaiting, Code: "M3TA", ExpiresAt: now.Add(9 * time.Minute)}), Page{Step: StepApprove, Code: "M3TA"}},
+		{"ten minutes passed", worker, running(Status{State: StateWaiting, Code: "M3TA", ExpiresAt: now}), Page{Step: StepApprove, Asking: true, Fault: FaultNobody}},
+		{"turned away", worker, running(Status{State: StateTurnedAway}), Page{Step: StepApprove, Asking: true, Fault: FaultNobody}},
+		{"no answer", worker, running(Status{State: StateAsking, Error: ErrNoAnswer}), Page{Step: StepApprove, Asking: true, Fault: FaultNoAnswer}},
+		{"not on its network", worker, running(Status{State: StateAsking, Error: ErrNotLocal}), Page{Step: StepApprove, Asking: true, Fault: FaultNotLocal}},
+		{"five asking", worker, running(Status{State: StateAsking, Error: ErrBusy}), Page{Step: StepApprove, Asking: true, Fault: FaultBusy}},
+		{"the server is behind", worker, running(Status{State: StateAsking, Error: ErrVersion}), Page{Step: StepApprove, Asking: true, Fault: FaultBehind}},
+		{"the server is ahead", worker, running(Status{State: StateAsking, Error: ErrVersion, Update: &Update{Version: "3.3.1"}}), Page{Step: StepApprove, Asking: true, Updating: true}},
+		{"unreachable before it joined", worker, running(Status{State: StateUnreachable}), Page{Step: StepApprove, Asking: true, Fault: FaultNoAnswer}},
+		{"removed", worker, running(Status{State: StateRemoved}), Page{Step: StepApprove, Asking: true, Fault: FaultRemoved}},
+		{"testing", worker, running(Status{State: StateTesting}), Page{Step: StepTesting}},
+		{"ready", worker, running(Status{State: StateJoined, GPU: "NVIDIA GeForce RTX 4060"}), Page{Step: StepReady}},
+		{"ready, paused on the server", worker, running(Status{State: StatePaused}), Page{Step: StepReady}},
+		{"a card it can't use", worker, running(Status{State: StateJoined, Error: ErrNoGPU}), Page{Step: StepReady, Fault: FaultNoGPU}},
+		{"continued with the processor", Setup{Role: RoleWorker, Server: robin, Processor: true}, running(Status{State: StateJoined, Error: ErrNoGPU}), Page{Step: StepReady}},
+		{"an address with no id", Setup{Role: RoleWorker, Server: &Server{Address: "http://192.0.2.31:27587"}}, running(Status{State: StateWaiting, Code: "4F7K"}), Page{Step: StepApprove, Code: "4F7K"}},
+	}
+	for _, c := range cases {
+		if got := c.u.Page(c.v, now); got != c.want {
+			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
+		}
+	}
+	reached := running(Status{State: StateUnreachable})
+	reached.Reached = now.Add(-time.Minute)
+	if p := worker.Page(reached, now); p.Step != StepReady || p.Fault != "" {
+		t.Errorf("unreachable once it had joined: %+v", p)
+	}
+	for step, n := range map[Step]int{StepRole: 0, StepServer: 1, StepApprove: 2, StepTesting: 3, StepReady: 3} {
+		if step.Number() != n {
+			t.Errorf("step %d is numbered %d", step, step.Number())
+		}
+	}
+}
+
+func TestEveryNewInstallAsksWhatThePCDoes(t *testing.T) {
+	cases := []struct {
+		name string
+		f    Facts
+		want Mode
+	}{
+		{"a new install", Facts{}, ModeAsk},
+		{"a server from before workers", Facts{ServerData: true}, ModeServer},
+		{"chose the server", Facts{Saved: Saved{Role: RoleServer}}, ModeServer},
+		{"chose to help", Facts{Saved: Saved{Role: RoleWorker}}, ModeWorker},
+		{"a worker whose server data stays", Facts{ServerData: true, Saved: Saved{Role: RoleWorker}}, ModeWorker},
+		{"a test's own data folder", Facts{DataDirGiven: true, Saved: Saved{Role: RoleWorker}}, ModeServer},
+		{"a test environment", Facts{NoBrowser: true}, ModeServer},
+		{"the server's service", Facts{ServerService: true}, ModeServerService},
+		{"the server's service, and a server of this account's", Facts{ServerService: true, ServerData: true}, ModeServer},
+		{"the worker's service", Facts{WorkerService: true}, ModeWorkerService},
+		{"the worker's service, someone else's choice", Facts{WorkerService: true, Saved: Saved{Role: RoleWorker}}, ModeWorkerService},
+		{"the worker's service, and this account's server", Facts{WorkerService: true, ServerData: true, Saved: Saved{Role: RoleServer}}, ModeServer},
+	}
+	for _, c := range cases {
+		if got := Decide(c.f); got != c.want {
+			t.Errorf("%s: mode %d, want %d", c.name, got, c.want)
+		}
+	}
+	dir := t.TempDir()
+	if s := LoadSaved(dir); s.Role != "" {
+		t.Fatalf("a role with no file: %+v", s)
+	}
+	if err := (Saved{Role: RoleWorker, Server: robin, Done: true}).Save(dir); err != nil {
+		t.Fatal(err)
+	}
+	if s := LoadSaved(dir); s.Role != RoleWorker || s.Server == nil || s.Server.ID != "srv-1" || !s.Done {
+		t.Errorf("saved %+v", s)
+	}
+}
+
+func TestStartsHasTodaysThreeChoices(t *testing.T) {
+	if got := strings.Join(StartsChoices("Jo"), " | "); got != "When Jo opens WatchMyMedia | When Jo signs in | Before anyone signs in" {
+		t.Error(got)
+	}
+	cases := []struct {
+		from, to Starts
+		want     StartsChange
+	}{
+		{StartsAtSignIn, StartsAtSignIn, StartsChange{}},
+		{StartsWhenOpened, StartsAtSignIn, StartsChange{SetLogin: true, Login: true}},
+		{StartsAtSignIn, StartsWhenOpened, StartsChange{SetLogin: true}},
+		{StartsAtSignIn, StartsAsService, StartsChange{SetLogin: true, Login: true, Install: true}},
+		{StartsWhenOpened, StartsAsService, StartsChange{SetLogin: true, Login: true, Install: true}},
+		{StartsAsService, StartsAtSignIn, StartsChange{SetLogin: true, Login: true, Remove: true}},
+		{StartsAsService, StartsWhenOpened, StartsChange{SetLogin: true, Remove: true}},
+	}
+	for _, c := range cases {
+		if got := ChangeStarts(c.from, c.to); got != c.want {
+			t.Errorf("%d to %d: %+v, want %+v", c.from, c.to, got, c.want)
+		}
+	}
+	// Only the changes an administrator makes ask, with the shield.
+	if _, asks := StartsAsk(StartsWhenOpened, StartsAtSignIn, "Jo"); asks {
+		t.Error("asked to start at sign-in")
+	}
+	a, asks := StartsAsk(StartsAtSignIn, StartsAsService, "Jo")
+	if !asks || !a.Shield || a.Instruction != "Run it before anyone signs in?" || a.Button != "Run as a service" {
+		t.Errorf("%+v", a)
+	}
+	a, asks = StartsAsk(StartsAsService, StartsWhenOpened, "Jo")
+	if !asks || !a.Shield || a.Instruction != "Start it only when Jo opens WatchMyMedia?" {
+		t.Errorf("%+v", a)
+	}
+}
+
+func TestQuitAsksOnlyWhilePlaysConvertHere(t *testing.T) {
+	converting := running(Status{State: StateJoined, Plays: 2})
+	if !QuitAsks(converting, false) {
+		t.Error("quit while converting without asking")
+	}
+	if QuitAsks(converting, true) {
+		t.Error("asked to close the icon of a service that goes on converting")
+	}
+	if QuitAsks(running(Status{State: StateJoined}), false) {
+		t.Error("asked when idle")
+	}
+	if QuitAsks(View{Phase: PhaseFailed, Status: Status{Plays: 2}}, false) {
+		t.Error("asked about the plays of a run that has stopped")
+	}
+	if a := QuitAsk(2); a.Instruction != "Quit while converting 2 plays?" || a.Button != "Quit" || !strings.Contains(a.Content, "move to another machine") {
+		t.Errorf("%+v", a)
+	}
+	if a := QuitAsk(1); a.Instruction != "Quit while converting 1 play?" {
+		t.Error(a.Instruction)
+	}
+}
+
+func TestBothSwitchesSayWhatStopsAndWhatStays(t *testing.T) {
+	a := ToWorkerAsk(1)
+	if a.Instruction != "Make this PC a worker?" || a.Button != "Stop server and continue" || a.Shield ||
+		!strings.HasPrefix(a.Content, "Its server stops, and 1 person watching from it now loses their place.") ||
+		!strings.Contains(a.Content, "Its library and accounts stay on this PC") {
+		t.Errorf("%+v", a)
+	}
+	if a := ToWorkerAsk(3); !strings.HasPrefix(a.Content, "Its server stops, and 3 people watching from it now lose their place.") {
+		t.Error(a.Content)
+	}
+	if a := ToWorkerAsk(0); !strings.HasPrefix(a.Content, "Its server stops.\n") {
+		t.Error(a.Content)
+	}
+	a = ToServerAsk("Robin's server", 2, false)
+	if a.Instruction != "Use this PC as a server?" || a.Button != "Use as a server" || a.Shield ||
+		!strings.HasPrefix(a.Content, "It stops helping Robin's server. Its 2 plays move to another machine.") ||
+		!strings.HasSuffix(a.Content, "Then you set up the server in your browser.") {
+		t.Errorf("%+v", a)
+	}
+	if a := ToServerAsk("Robin's server", 0, true); !a.Shield || !strings.HasPrefix(a.Content, "It stops helping Robin's server.\n") {
+		t.Errorf("from the service: %+v", a)
+	}
+	if a := LeaveAsk("Robin's server"); a.Instruction != "Leave Robin's server?" || !strings.Contains(a.Content, "Robin's server forgets it") {
+		t.Errorf("%+v", a)
+	}
+	// A switch is a saved role and a launch in the other mode.
+	dir := t.TempDir()
+	if err := (Saved{Role: RoleWorker}).Save(dir); err != nil {
+		t.Fatal(err)
+	}
+	if m := Decide(Facts{ServerData: true, Saved: LoadSaved(dir)}); m != ModeWorker {
+		t.Errorf("a server made a worker starts as %d", m)
+	}
+	if err := (Saved{Role: RoleServer}).Save(dir); err != nil {
+		t.Fatal(err)
+	}
+	if m := Decide(Facts{Saved: LoadSaved(dir)}); m != ModeServer {
+		t.Errorf("a worker made a server starts as %d", m)
+	}
+}
+
+func TestTheMenuInItsFourStates(t *testing.T) {
+	texts := func(items []MenuItem) string {
+		var out []string
+		for _, it := range items {
+			s := it.Text
+			if it.Disabled {
+				s += " (off)"
+			}
+			out = append(out, s)
+		}
+		return strings.Join(out, " | ")
+	}
+	converting := running(Status{State: StateJoined, Plays: 2, MeasuredPlays: 6})
+	if got := texts(Menu(converting, "")); got != "Converting 2 plays | For Robin's server · up to 6 at once | Pause converting | Open Robin's server | Settings | Quit WatchMyMedia" {
+		t.Error(got)
+	}
+	paused := running(Status{State: StatePaused, Paused: true, MeasuredPlays: 6})
+	if got := texts(Menu(paused, "")); got != "Paused | Robin's server sends it no new plays | Resume converting | Open Robin's server | Settings | Quit WatchMyMedia" {
+		t.Error(got)
+	}
+	if got := texts(Menu(converting, "3.3.1")); got != "Updating to 3.3.1 | Back in about a minute | Pause converting (off) | Open Robin's server | Settings | Quit WatchMyMedia" {
+		t.Error(got)
+	}
+	away := running(Status{State: StateUnreachable})
+	away.Reached = time.Date(2026, 12, 18, 20, 41, 0, 0, time.Local)
+	if got := texts(Menu(away, "")); got != "Can't reach Robin's server | Trying again · last reached 20:41 | Try now | Open Robin's server (off) | Settings | Quit WatchMyMedia" {
+		t.Error(got)
+	}
+	if got := texts(Menu(running(Status{State: StateWaiting, Code: "M3TA"}), "")); got != "Waiting for approval | Code M3TA on Robin's server | Continue setup… | Open Robin's server | Settings | Quit WatchMyMedia" {
+		t.Error(got)
+	}
+	if got := texts(Menu(View{Phase: PhaseIdle}, "")); got != "Not set up yet | Choose the server this PC helps | Continue setup… | Open your server (off) | Settings | Quit WatchMyMedia" {
+		t.Error(got)
+	}
+	if m := Menu(running(Status{State: StateRemoved}), ""); m[2].ID != MenuSetup || m[2].Text != "Set up again…" {
+		t.Errorf("%+v", m[2])
+	}
+	if s := running(Status{State: StateJoined, MaxPlays: 3, MeasuredPlays: 6}); s.Status.Limit() != 3 {
+		t.Error("a limit set on the server didn't win")
+	}
+}
+
+func TestServersAreGatheredFromTheirAnnouncements(t *testing.T) {
+	var f Found
+	if f.Add([]Record{{Name: "_watchmymedia._tcp.local", Type: TypePTR, Target: `Robin\'s server._watchmymedia._tcp.local`}}); len(f.Servers()) != 0 {
+		t.Fatal("listed a server before its address came")
+	}
+	if got := f.Unresolved(); len(got) != 1 {
+		t.Fatalf("unresolved %v", got)
+	}
+	f.Add([]Record{
+		{Name: `Robin\'s server._watchmymedia._tcp.local`, Type: TypeSRV, Target: "watchmymedia-ab12.local", Port: 27587},
+		{Name: `Robin\'s server._watchmymedia._tcp.local`, Type: TypeTXT, Text: []string{"id=srv-1", "version=3.3.0", "api=48", "path=/"}},
+		{Name: "watchmymedia-ab12.local", Type: TypeAAAA, Addr: netip.MustParseAddr("fe80::1")},
+		{Name: "watchmymedia-ab12.local", Type: TypeA, Addr: netip.MustParseAddr("192.0.2.10")},
+		{Name: "_watchmymedia._tcp.local.", Type: TypePTR, Target: `Jo\226\128\153s laptop._watchmymedia._tcp.local`},
+		{Name: `Jo\226\128\153s laptop._watchmymedia._tcp.local`, Type: TypeSRV, Target: "watchmymedia-cd34.local", Port: 27600},
+		{Name: `Jo\226\128\153s laptop._watchmymedia._tcp.local`, Type: TypeTXT, Text: []string{"id=srv-2", "version=3.2.3"}},
+		{Name: "watchmymedia-cd34.local", Type: TypeA, Addr: netip.MustParseAddr("192.0.2.40")},
+		// The same server again, on another interface.
+		{Name: "_watchmymedia._tcp.local", Type: TypePTR, Target: `Robin\'s server (2)._watchmymedia._tcp.local`},
+		{Name: `Robin\'s server (2)._watchmymedia._tcp.local`, Type: TypeSRV, Target: "watchmymedia-ab12.local", Port: 27587},
+		{Name: `Robin\'s server (2)._watchmymedia._tcp.local`, Type: TypeTXT, Text: []string{"id=srv-1"}},
+	})
+	got := f.Servers()
+	if len(got) != 2 {
+		t.Fatalf("%+v", got)
+	}
+	if got[0] != (Server{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.10:27587", Version: "3.3.0"}) {
+		t.Errorf("%+v", got[0])
+	}
+	if got[1].Name != "Jo’s laptop" || got[1].Address != "http://192.0.2.40:27600" || got[1].Host() != "192.0.2.40:27600" || got[0].Host() != "192.0.2.10" {
+		t.Errorf("%+v", got[1])
+	}
+	if !got[1].Behind("3.3.0") || got[0].Behind("3.3.0") || got[0].Behind("development") {
+		t.Error("which server needs an update first")
+	}
+	if len(f.Unresolved()) != 0 {
+		t.Errorf("unresolved %v", f.Unresolved())
+	}
+}
+
+func TestAddressesAndVersions(t *testing.T) {
+	for in, want := range map[string]string{"192.0.2.10": "http://192.0.2.10:27587", "nas-box:27600": "http://nas-box:27600",
+		" http://192.0.2.10:27587/ ": "http://192.0.2.10:27587", "https://media.example.com": "https://media.example.com:443", "[2001:db8::1]": "http://[2001:db8::1]:27587"} {
+		if got, ok := ParseAddress(in); !ok || got != want {
+			t.Errorf("%q: %q %v", in, got, ok)
+		}
+	}
+	for _, bad := range []string{"", "ftp://192.0.2.10", "http://192.0.2.10/web", "http://u:p@192.0.2.10", "http://192.0.2.10?x=1"} {
+		if got, ok := ParseAddress(bad); ok {
+			t.Errorf("took %q as %q", bad, got)
+		}
+	}
+	for _, c := range [][2]string{{"3.2.3", "3.3.0"}, {"v3.3.0-rc.1", "3.3.0"}, {"3.3.0-alpha.2", "3.3.0-beta.1"}, {"3.9.9", "3.10.0"}} {
+		if !Older(c[0], c[1]) || Older(c[1], c[0]) {
+			t.Errorf("%s before %s", c[0], c[1])
+		}
+	}
+	if Older("development", "3.3.0") || Older("3.3.0", "3.3.0") {
+		t.Error("an unknown or equal version came first")
+	}
+	feed := []byte(`<?xml version='1.0' encoding='utf-8'?>
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>WatchMyMedia for Windows</title>
+<item><title>WatchMyMedia 3.3.1</title><sparkle:version>30300199</sparkle:version><sparkle:shortVersionString>3.3.1</sparkle:shortVersionString><enclosure url="https://downloads.watchmy.media/windows/WatchMyMedia-3.3.1-x64-setup.exe" sparkle:edSignature="x" /></item>
+<item><title>WatchMyMedia 3.3.0</title><sparkle:version>30300099</sparkle:version><sparkle:shortVersionString>3.3.0</sparkle:shortVersionString></item>
+</channel></rss>`)
+	if v, err := NewestRelease(feed); err != nil || v != "3.3.1" {
+		t.Errorf("%q %v", v, err)
+	}
+	if _, err := NewestRelease([]byte(`<rss><channel></channel></rss>`)); err == nil {
+		t.Error("an empty feed has a newest release")
+	}
+}

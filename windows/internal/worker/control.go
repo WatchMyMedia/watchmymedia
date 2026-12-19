@@ -1,0 +1,211 @@
+package worker
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// ControlFile is where the worker program writes its control address and
+// token, in its working folder, each time it starts.
+const ControlFile = "control.json"
+
+// Control is control.json: the loopback address the program answers on,
+// and the token it wants.
+type Control struct {
+	Address string `json:"address"`
+	Token   string `json:"token"`
+}
+
+// ReadControl reads a working folder's control.json.
+func ReadControl(dir string) (Control, error) {
+	var c Control
+	b, err := os.ReadFile(filepath.Join(dir, ControlFile))
+	if err != nil {
+		return c, err
+	}
+	if err = json.Unmarshal(b, &c); err != nil {
+		return c, fmt.Errorf("%s: %w", ControlFile, err)
+	}
+	if c.Token == "" {
+		return c, fmt.Errorf("%s has no token", ControlFile)
+	}
+	if _, err = controlURL(c.Address); err != nil {
+		return c, err
+	}
+	return c, nil
+}
+
+// controlURL is the control address as a URL. Only the loopback interface
+// is accepted: the token goes with every request.
+func controlURL(address string) (string, error) {
+	a := strings.TrimRight(strings.TrimSpace(address), "/")
+	if !strings.Contains(a, "://") {
+		a = "http://" + a
+	}
+	u, err := url.Parse(a)
+	if err != nil || u.Scheme != "http" || u.Host == "" || u.Path != "" {
+		return "", fmt.Errorf("control address %q is not host:port", address)
+	}
+	host, _, err := net.SplitHostPort(u.Host)
+	if err != nil {
+		return "", fmt.Errorf("control address %q has no port", address)
+	}
+	if ip, err := netip.ParseAddr(host); (err != nil || !ip.IsLoopback()) && !strings.EqualFold(host, "localhost") {
+		return "", fmt.Errorf("control address %q is not on this PC's loopback interface", address)
+	}
+	return a, nil
+}
+
+// hold is how long the program holds a status request; the client waits
+// a little longer before it gives up on one.
+const hold = 25 * time.Second
+
+// Client talks to one run of the worker program.
+type Client struct {
+	base, token string
+	http        *http.Client
+}
+
+// NewClient is a client for the address and token in c.
+func NewClient(c Control) (*Client, error) {
+	base, err := controlURL(c.Address)
+	if err != nil {
+		return nil, err
+	}
+	// No proxy, no redirects: the address is this PC's own.
+	h := &http.Client{Transport: &http.Transport{Proxy: nil}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return &Client{base: base, token: c.Token, http: h}, nil
+}
+
+// Close lets go of the client's connections.
+func (c *Client) Close() { c.http.CloseIdleConnections() }
+
+// HTTPError is a reply the program refused, with its error, such as
+// not_local.
+type HTTPError struct {
+	Status int
+	Code   string
+}
+
+func (e *HTTPError) Error() string {
+	if e.Code != "" {
+		return fmt.Sprintf("the worker answered %d: %s", e.Status, e.Code)
+	}
+	return fmt.Sprintf("the worker answered %d", e.Status)
+}
+
+// ErrToken: the program no longer takes this token; it has started again
+// with another, so read control.json again.
+var ErrToken = errors.New("the worker's control token changed")
+
+// Status returns the program's status once it is no longer after, or at
+// once when after is empty; the program holds the request up to 25 seconds
+// and then answers with the same status.
+func (c *Client) Status(ctx context.Context, after Rev) (Status, error) {
+	ctx, cancel := context.WithTimeout(ctx, hold+15*time.Second)
+	defer cancel()
+	path := "/api/control/status"
+	if after != "" {
+		path += "?after=" + url.QueryEscape(string(after))
+	}
+	var s Status
+	return s, c.do(ctx, http.MethodGet, path, nil, &s)
+}
+
+// Settings changes what the server keeps for this PC; nil fields stay.
+type Settings struct {
+	Paused   *bool   `json:"paused,omitempty"`
+	MaxPlays *int    `json:"maxPlays,omitempty"` // 0: as many as it measured
+	Name     *string `json:"name,omitempty"`
+}
+
+// Change sends new settings and returns the status with them.
+func (c *Client) Change(ctx context.Context, s Settings) (Status, error) {
+	var out Status
+	return out, c.do(ctx, http.MethodPost, "/api/control/settings", s, &out)
+}
+
+// AskAgain makes a new request, with a new code.
+func (c *Client) AskAgain(ctx context.Context) error {
+	return c.do(ctx, http.MethodPost, "/api/control/ask-again", struct{}{}, nil)
+}
+
+// Follow points the program at another server, which it asks to join.
+func (c *Client) Follow(ctx context.Context, id, address string) error {
+	body := struct {
+		ID      string `json:"id,omitempty"`
+		Address string `json:"address,omitempty"`
+	}{id, address}
+	return c.do(ctx, http.MethodPost, "/api/control/server", body, nil)
+}
+
+// Leave has the server forget this PC and revoke its key.
+func (c *Client) Leave(ctx context.Context) error {
+	return c.do(ctx, http.MethodPost, "/api/control/leave", struct{}{}, nil)
+}
+
+// Retest tests what the PC converts with again, as for a graphics card
+// whose driver was just updated.
+func (c *Client) Retest(ctx context.Context) error {
+	return c.do(ctx, http.MethodPost, "/api/control/retest", struct{}{}, nil)
+}
+
+func (c *Client) do(ctx context.Context, method, path string, in, out any) error {
+	// Only status requests are held; any other answers at once.
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+	}
+	var body io.Reader
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(b)
+	}
+	r, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
+	if err != nil {
+		return err
+	}
+	r.Header.Set("Authorization", "Bearer "+c.token)
+	if in != nil {
+		r.Header.Set("Content-Type", "application/json")
+	}
+	res, err := c.http.Do(r)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if err != nil {
+		return err
+	}
+	if res.StatusCode == http.StatusUnauthorized {
+		return ErrToken
+	}
+	if res.StatusCode/100 != 2 {
+		var e struct {
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(b, &e)
+		return &HTTPError{Status: res.StatusCode, Code: e.Error}
+	}
+	if out == nil || len(bytes.TrimSpace(b)) == 0 {
+		return nil
+	}
+	return json.Unmarshal(b, out)
+}
