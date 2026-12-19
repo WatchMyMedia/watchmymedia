@@ -413,9 +413,11 @@ func TestStatusUpdate(t *testing.T) {
 	if st := c.Status(); st.State != NeedsUpdate || st.Update == nil || st.Update.Version != "3.3.1" {
 		t.Errorf("an older worker: %+v", st)
 	}
-	c.follow(ServerRef{ID: serverID, Address: "http://192.0.2.17:27587", Version: "3.2.9"})
-	signed(c, "3.2.9")
-	if st := c.Status(); st.State != NeedsUpdate || st.Update == nil || st.Update.Version != "3.2.9" {
+	c = NewClient(ClientConfig{Name: "attic", Version: "3.4.0", Caps: nvenc})
+	c.follow(ServerRef{ID: serverID, Address: "http://192.0.2.17:27587", Version: "3.3.1"})
+	c.joinedNow()
+	signed(c, "3.3.1")
+	if st := c.Status(); st.State != NeedsUpdate || st.Update == nil || st.Update.Version != "3.3.1" {
 		t.Errorf("a newer worker: %+v", st)
 	}
 	c = NewClient(ClientConfig{Name: "attic", Version: "3.3.0", Caps: x264})

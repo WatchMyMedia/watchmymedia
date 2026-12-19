@@ -27,6 +27,24 @@ var goldenStatus []byte
 //go:embed testdata/control-status-minimal.json
 var minimalStatus []byte
 
+//go:embed testdata/worker-floor.txt
+var floorFile string
+
+// The floor is one release version and a newline, in the file the Mac and
+// Windows apps' tests and the release workflow read, and the program's
+// constant is the same.
+func TestUpdateFloorFile(t *testing.T) {
+	if floorFile != UpdateFloor+"\n" || !releaseVersion.MatchString(UpdateFloor) || strings.Contains(UpdateFloor, "-") {
+		t.Errorf("testdata/worker-floor.txt holds %q, the program %q: one release version, no pre-release, and a newline", floorFile, UpdateFloor)
+	}
+	for v, at := range map[string]bool{"3.3.0": true, "3.3.0-beta.1": true, "3.3.1": true, "3.10.0": true, "4.0.0": true, "10.0.0": true,
+		"3.2.3": false, "3.2.99": false, "2.9.9": false, "3.2.3-rc.1": false, "v3.3.0": false, "3.3": false, "": false} {
+		if atFloor(v) != at {
+			t.Errorf("atFloor(%q) = %v", v, !at)
+		}
+	}
+}
+
 // TestControlStatusGolden decodes the status every field of which the
 // golden file fills, as the Mac and Windows apps' tests decode the same
 // file, and writes it back the same: the three sides can't drift.
@@ -82,7 +100,9 @@ func emptyFields(v reflect.Value, path string) []string {
 		if v.IsNil() {
 			return []string{path}
 		}
-		v = v.Elem()
+		if v = v.Elem(); v.Kind() == reflect.Bool {
+			return nil // present, as false says something too (autoUpdate)
+		}
 	}
 	if v.Kind() != reflect.Struct || v.Type().PkgPath() == "time" {
 		if v.IsZero() {

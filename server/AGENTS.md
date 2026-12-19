@@ -688,6 +688,16 @@ refusals that the machine is removed or unknown are signed the same way
 `update.json` (the version an app or updater installs, as root or SYSTEM)
 only on the word of the server it pinned, and takes anything else at the
 address as a server it can't reach (`TestImpostorAtTheServersAddress`).
+The version it updates to, in `update.json` and the status's `update`
+alike, is its server's exact one, older or newer, as a verified hello
+signed it, or in setup, with no key yet, as the server the person chose
+on the control address answered; never a version before `UpdateFloor`
+(3.3.0, the first whose workers join by approval, kept equal to
+`internal/workers/testdata/worker-floor.txt`, which the apps' tests and
+`deploy/release/floor.sh` read), for which the status says `version`
+instead (`TestUpdateFloor`, `TestUpdateOnlyFromTheServersWord`). With
+`autoUpdate` off (`no-auto-update` in its folder) it writes no
+`update.json` and takes back one it wrote, and still names the version.
 Told to ask again after its server changed, it keeps the old pin until
 another server approves it (`candidate`). The machine's name and whether
 its key is live are read again as it joins, under the lock renaming

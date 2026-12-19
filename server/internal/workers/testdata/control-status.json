@@ -36,5 +36,6 @@
   },
   "retryAt": "2026-12-19T20:20:00Z",
   "duplicateFrom": "192.0.2.51",
-  "keepAwake": true
+  "keepAwake": true,
+  "autoUpdate": false
 }

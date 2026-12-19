@@ -161,9 +161,14 @@ type ControlStatus struct {
 	GPU     string `json:"gpu,omitempty"`
 	// Error is why it can't go on joining, absent when it can.
 	Error SetupError `json:"error,omitempty"`
-	// Update is the server's version when the server runs another one than
-	// this worker, older or newer: the app installs that version. The
-	// program also writes it to update.json in its folder.
+	// Update is the version the worker updates to, older or newer than its
+	// own: its server's, as a verified hello from the server it pinned
+	// signed it, or in setup, with no key yet, as the server the person
+	// chose on the control address answered. Never a version before
+	// UpdateFloor, and never one an announcement alone or an unsigned
+	// answer said once there is a key. The app installs it; the program
+	// also writes it to update.json in its folder unless AutoUpdate is
+	// off.
 	Update *Update `json:"update,omitempty"`
 	// RetryAt is when it asks again, turned away (when it may, once told
 	// to ask again) or with too many wrong keys from its address (by
@@ -177,6 +182,11 @@ type ControlStatus struct {
 	// program acts on it only where it keeps the machine awake itself (a
 	// Mac's launch daemon), and the app or service host elsewhere.
 	KeepAwake *bool `json:"keepAwake,omitempty"`
+	// AutoUpdate is false when the worker writes no update.json, so
+	// nothing installs a version by itself, absent when it does (on, as it
+	// starts). Update still names the version the server needs, for an app
+	// to offer by hand.
+	AutoUpdate *bool `json:"autoUpdate,omitempty"`
 }
 
 // ServerRef is the server a worker joins.
@@ -202,9 +212,11 @@ type SettingsChange struct {
 	Paused   *bool   `json:"paused,omitempty"`
 	MaxPlays *int    `json:"maxPlays,omitempty"`
 	Name     *string `json:"name,omitempty"`
-	// KeepAwake is the machine's own (ControlStatus.KeepAwake), taken on
-	// the control address only.
-	KeepAwake *bool `json:"keepAwake,omitempty"`
+	// KeepAwake and AutoUpdate are the machine's own
+	// (ControlStatus.KeepAwake, AutoUpdate), taken on the control address
+	// only.
+	KeepAwake  *bool `json:"keepAwake,omitempty"`
+	AutoUpdate *bool `json:"autoUpdate,omitempty"`
 }
 
 // AskAgainRequest is what POST /api/control/ask-again may take.

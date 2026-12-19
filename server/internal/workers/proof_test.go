@@ -465,19 +465,22 @@ func TestWorkerIdentity(t *testing.T) {
 		t.Errorf("update.json from a version said, not signed: %v %+v", err, c.Status().Update)
 	}
 	c.stMu.Lock()
-	c.provedVersionLocked("3.2.9")
+	c.provedVersionLocked("3.3.1")
 	c.stMu.Unlock()
 	b, err := os.ReadFile(filepath.Join(dir, updateFile)) //nolint:gosec // G304: the test's own file
-	if err != nil || !strings.Contains(string(b), `"3.2.9"`) {
+	if err != nil || !strings.Contains(string(b), `"3.3.1"`) {
 		t.Errorf("update.json: %s %v", b, err)
 	}
-	// Only a release's version is written, whoever signed it.
+	// Only a release's version is written, whoever signed it, and a
+	// server that runs another takes back the one before: the worker
+	// installs no version its server doesn't run.
 	for _, v := range []string{"3.3.0-5-gabc1234", "v3.3.1", "3.3.1\n", "3.3.1-beta.1; rm"} {
 		c.stMu.Lock()
+		c.provedVersionLocked("3.3.1")
 		c.provedVersionLocked(v)
 		c.stMu.Unlock()
-		if b, _ := os.ReadFile(filepath.Join(dir, updateFile)); !strings.Contains(string(b), `"3.2.9"`) { //nolint:gosec // G304: the test's own file
-			t.Errorf("update.json for %q: %s", v, b)
+		if _, err := os.Stat(filepath.Join(dir, updateFile)); !errors.Is(err, os.ErrNotExist) || c.Status().Update != nil {
+			t.Errorf("update.json for %q: %v", v, err)
 		}
 	}
 	c.stMu.Lock()

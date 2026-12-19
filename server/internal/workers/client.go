@@ -73,6 +73,12 @@ type ClientConfig struct {
 	// Retest tests what the worker converts with again, when the server
 	// asks; nil sends Caps again.
 	Retest func(context.Context) playback.Capabilities
+	// WantUpdate is told the version the worker should update to whenever
+	// it changes, "" for none, as updateFile says it: a Mac's launch
+	// daemon hands it to the root process that installs it. It is called
+	// with the status's lock held, so it must not call back into the
+	// worker.
+	WantUpdate func(version string)
 	// KeepAwake holds off the machine's sleep while it is idle on power,
 	// when the program does that itself (a Mac's launch daemon, before
 	// anyone logs in); nil when its app or service host does. The setting
@@ -144,8 +150,16 @@ type Client struct {
 	candidate  ed25519.PublicKey
 	askingAnew bool
 	// proven is the server's version as a verified hello last signed it,
-	// which alone decides updateFile.
+	// which decides the version the worker updates to (updateToLocked);
+	// offered the version the server said in refusing to let the machine
+	// ask, which decides it in setup, for a server chosen on the control
+	// address (chosen). wrote is the version updateFile names, and
+	// autoUpdate whether it is written at all.
 	proven        string
+	offered       string
+	chosen        bool
+	wrote         string
+	autoUpdate    bool
 	approved      bool
 	keyText       string
 	own           ed25519.PrivateKey
@@ -217,6 +231,9 @@ func NewClient(cfg ClientConfig) *Client {
 	if cfg.KeepAwake != nil {
 		cfg.KeepAwake(c.keepAwake)
 	}
+	c.wrote, c.autoUpdate = loadUpdate(cfg.Dir), loadAutoUpdate(cfg.Dir)
+	// With updating automatically off, a file left from before goes.
+	c.syncUpdateLocked()
 	return c
 }
 
