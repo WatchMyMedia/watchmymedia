@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -532,6 +533,27 @@ func (c *Client) refused(why askRefusal) time.Duration {
 	return wait
 }
 
+// askingLines are the three lines a machine asking to join logs, which
+// are what its terminal and Docker's log show: the server it found and
+// where, the name it asks as and its code, and where an admin approves it
+// (TestAskingLines). The address is without its scheme; a server that
+// hasn't said its name is "the server".
+func askingLines(server ServerRef, name, code string) [3]string {
+	where := server.Address
+	if u, err := url.Parse(server.Address); err == nil && u.Host != "" {
+		where = u.Host
+	}
+	called := server.Name
+	if called == "" {
+		called = "the server"
+	}
+	return [3]string{
+		"Found " + called + " at " + where,
+		"Asking to join as " + name + ". Code: " + code,
+		"Approve it on " + called + ", in Settings > Transcoding",
+	}
+}
+
 // await holds requests for the answer to made: approved, or how long to
 // wait before asking again (again) once turned away or left unanswered. A
 // request still waiting when ctx ends (the program stops, or is told to ask
@@ -549,15 +571,13 @@ func (c *Client) await(ctx context.Context, made askReply) (approved bool, again
 			c.withdraw(made)
 		}
 	}()
-	server := c.serverRef()
-	where := server.Address
-	if server.Name != "" {
-		where = server.Name + " (" + server.Address + ")"
+	name := made.Name
+	if name == "" {
+		name = c.Name()
 	}
-	// The one line that carries the code: the Linux install script reads
-	// it from the journal (TestCodeLogLine).
-	c.log.Info(fmt.Sprintf("To let this machine convert video, type the code %s in Settings › Transcoding on %s within ten minutes.", made.Code, where),
-		"code", made.Code, "name", made.Name)
+	for _, line := range askingLines(c.serverRef(), name, made.Code) {
+		c.log.Info(line)
+	}
 	c.set(func(st *ControlStatus) {
 		st.State, st.Error, st.Code, st.Request = Waiting, "", made.Code, made.ID
 		exp := made.ExpiresAt

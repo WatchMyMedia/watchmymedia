@@ -671,8 +671,11 @@ address then by ID through `discovery.Watch`, or the only one announced;
 it follows none of two that announce one ID; the Mac and Windows apps
 choose for theirs), makes a key pair of its own (`wmo_` and the Ed25519
 seed, in its key file) and a machine ID (`machine-id`), asks with `POST
-/api/worker/ask` and the public half, logs its four-character code in one
-line, and holds `GET /api/worker/ask/{id}`; `DELETE` withdraws it.
+/api/worker/ask` and the public half, logs three lines, which its terminal
+and Docker's log show (the server it found and its address, the name it
+asks as with its four-character code, and where an admin approves it;
+`askingLines`, `TestAskingLines`), and holds `GET /api/worker/ask/{id}`;
+`DELETE` withdraws it.
 What a machine states about itself (name, model, GPU, system) keeps only
 what prints (`statedText`), so no control or direction character turns
 it around on a page; a name of dots alone, which a page's URL would lose,
@@ -797,6 +800,11 @@ idle on power).
 `internal/workers/testdata/control-status.json` fills every field of the
 status, and the Mac and Windows apps' tests decode it too: change it with
 the type.
+`internal/workers/testdata/plays-choices.json` lists the choices of Plays
+at once every app offers (Automatic, with the number the machine measured,
+then 1 to `MaxPlaysSetting`, 16), which the apps' tests compare their own
+lists with (`TestPlaysChoices`): change it with `MaxPlaysSetting`, and copy
+its bytes to them.
 
 Which machine takes a play is the admin's `workers.Placement` (workers
 first, this server first, workers only), read from settings once at start

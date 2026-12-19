@@ -1,0 +1,109 @@
+{
+  "most": 16,
+  "cases": [
+    {
+      "what": "not measured yet, Automatic",
+      "measured": 0,
+      "current": 0,
+      "choices": [
+        {"value": 0, "label": "Automatic"}
+      ]
+    },
+    {
+      "what": "measured, Automatic",
+      "measured": 6,
+      "current": 0,
+      "choices": [
+        {"value": 0, "label": "Automatic (6)"},
+        {"value": 1, "label": "1"},
+        {"value": 2, "label": "2"},
+        {"value": 3, "label": "3"},
+        {"value": 4, "label": "4"},
+        {"value": 5, "label": "5"},
+        {"value": 6, "label": "6"},
+        {"value": 7, "label": "7"},
+        {"value": 8, "label": "8"},
+        {"value": 9, "label": "9"},
+        {"value": 10, "label": "10"},
+        {"value": 11, "label": "11"},
+        {"value": 12, "label": "12"},
+        {"value": 13, "label": "13"},
+        {"value": 14, "label": "14"},
+        {"value": 15, "label": "15"},
+        {"value": 16, "label": "16"}
+      ]
+    },
+    {
+      "what": "measured, set to a number",
+      "measured": 7,
+      "current": 3,
+      "choices": [
+        {"value": 0, "label": "Automatic (7)"},
+        {"value": 1, "label": "1"},
+        {"value": 2, "label": "2"},
+        {"value": 3, "label": "3"},
+        {"value": 4, "label": "4"},
+        {"value": 5, "label": "5"},
+        {"value": 6, "label": "6"},
+        {"value": 7, "label": "7"},
+        {"value": 8, "label": "8"},
+        {"value": 9, "label": "9"},
+        {"value": 10, "label": "10"},
+        {"value": 11, "label": "11"},
+        {"value": 12, "label": "12"},
+        {"value": 13, "label": "13"},
+        {"value": 14, "label": "14"},
+        {"value": 15, "label": "15"},
+        {"value": 16, "label": "16"}
+      ]
+    },
+    {
+      "what": "measured more than 16, set to 16",
+      "measured": 20,
+      "current": 16,
+      "choices": [
+        {"value": 0, "label": "Automatic (20)"},
+        {"value": 1, "label": "1"},
+        {"value": 2, "label": "2"},
+        {"value": 3, "label": "3"},
+        {"value": 4, "label": "4"},
+        {"value": 5, "label": "5"},
+        {"value": 6, "label": "6"},
+        {"value": 7, "label": "7"},
+        {"value": 8, "label": "8"},
+        {"value": 9, "label": "9"},
+        {"value": 10, "label": "10"},
+        {"value": 11, "label": "11"},
+        {"value": 12, "label": "12"},
+        {"value": 13, "label": "13"},
+        {"value": 14, "label": "14"},
+        {"value": 15, "label": "15"},
+        {"value": 16, "label": "16"}
+      ]
+    },
+    {
+      "what": "a number kept from before measuring again",
+      "measured": 0,
+      "current": 5,
+      "choices": [
+        {"value": 0, "label": "Automatic"},
+        {"value": 1, "label": "1"},
+        {"value": 2, "label": "2"},
+        {"value": 3, "label": "3"},
+        {"value": 4, "label": "4"},
+        {"value": 5, "label": "5"},
+        {"value": 6, "label": "6"},
+        {"value": 7, "label": "7"},
+        {"value": 8, "label": "8"},
+        {"value": 9, "label": "9"},
+        {"value": 10, "label": "10"},
+        {"value": 11, "label": "11"},
+        {"value": 12, "label": "12"},
+        {"value": 13, "label": "13"},
+        {"value": 14, "label": "14"},
+        {"value": 15, "label": "15"},
+        {"value": 16, "label": "16"}
+      ]
+    }
+  ]
+}

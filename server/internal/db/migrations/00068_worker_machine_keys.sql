@@ -47,6 +47,12 @@ ALTER TABLE workers ADD COLUMN machine_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE workers ADD COLUMN approved_by TEXT NOT NULL DEFAULT '';
 ALTER TABLE workers ADD COLUMN approved_at TEXT NOT NULL DEFAULT '';
 
+-- Plays at once is 0 (automatic) to 16 on every app from this version, and
+-- the server takes no more; an earlier one took up to 64. A limit kept
+-- above 16 becomes 16, the most an app offers, so the number an admin and
+-- the machine see is one they can choose. Going down leaves it at 16.
+UPDATE workers SET max_plays = 16 WHERE max_plays > 16;
+
 -- A sign-in made to approve a machine asking to join (forApproval on
 -- sign-in) ends with the request: for_approval is the request's ID, ''
 -- for every other sign-in. Its expiry never slides, and as requests are

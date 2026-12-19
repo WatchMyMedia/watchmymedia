@@ -19,8 +19,10 @@ import (
 // /api/worker/settings. When both change one at the same time (before
 // the worker was sent the admin's), the admin's stays.
 
-// MaxPlaysSetting is the most plays at once an admin or the machine sets.
-const MaxPlaysSetting = 64
+// MaxPlaysSetting is the most plays at once an admin or the machine sets,
+// as every app offers it: Automatic, then 1 to 16. A worker's own speed
+// test may give it more (Automatic); a number is set for fewer.
+const MaxPlaysSetting = 16
 
 // unsent are the settings an admin changed that a joined worker hasn't
 // been sent yet.
