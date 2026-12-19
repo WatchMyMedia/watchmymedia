@@ -1,11 +1,12 @@
 package worker
 
 import (
+	"bytes"
+	"encoding/json"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -803,28 +804,43 @@ func TestAFaultAfterJoiningIsShownWithItsFixInSettings(t *testing.T) {
 	}
 }
 
+// Plays at once offers what every app offers, as the server lists it:
+// "Automatic (N)", N the plays this PC measured, then 1 to 16; before it
+// has measured, Automatic alone, unless a number is already set.
 func TestPlaysAtOnce(t *testing.T) {
-	numbers := func(first string) string {
-		out := []string{first}
-		for n := 1; n <= 16; n++ {
-			out = append(out, strconv.Itoa(n))
-		}
-		return strings.Join(out, ",")
+	b, err := os.ReadFile("../../../server/internal/workers/testdata/plays-choices.json")
+	if err != nil {
+		t.Fatalf("the choices every app offers: %v", err)
 	}
-	// Automatic (N), then 1 to 16; before it has measured, Automatic
-	// alone, unless a number is set from before a test again.
-	for _, c := range []struct {
-		measured, current, chosen int
-		want                      string
-	}{
-		{0, 0, 0, "Automatic"},
-		{6, 0, 0, numbers("Automatic (6)")},
-		{7, 3, 3, numbers("Automatic (7)")},
-		{20, 16, 16, numbers("Automatic (20)")},
-		{0, 5, 5, numbers("Automatic")},
-	} {
-		if got := strings.Join(PlaysChoices(c.measured, c.current), ","); got != c.want || PlaysIndex(c.current) != c.chosen {
-			t.Errorf("measured %d, set to %d: %s, choice %d", c.measured, c.current, got, PlaysIndex(c.current))
+	var all struct {
+		Most  int `json:"most"`
+		Cases []struct {
+			What              string `json:"what"`
+			Measured, Current int
+			Choices           []struct {
+				Value int    `json:"value"`
+				Label string `json:"label"`
+			} `json:"choices"`
+		} `json:"cases"`
+	}
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&all); err != nil || all.Most != MostPlays || len(all.Cases) == 0 {
+		t.Fatalf("%v, most %d", err, all.Most)
+	}
+	for _, c := range all.Cases {
+		got := PlaysChoices(c.Measured, c.Current)
+		if len(got) != len(c.Choices) {
+			t.Errorf("%s: %q", c.What, got)
+			continue
+		}
+		for i, want := range c.Choices {
+			if got[i] != want.Label || PlaysAt(i) != want.Value {
+				t.Errorf("%s: choice %d is %q (%d), not %q (%d)", c.What, i, got[i], PlaysAt(i), want.Label, want.Value)
+			}
+		}
+		if i := PlaysIndex(c.Current); i >= len(got) || PlaysAt(i) != c.Current {
+			t.Errorf("%s: %d isn't chosen", c.What, c.Current)
 		}
 	}
 	for _, n := range []int{0, 1, 4, MostPlays} {
