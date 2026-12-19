@@ -5,7 +5,7 @@ import { activityCapacity, kindsLine, nowSentence } from './activityWords'
 import {
   addStep, APP_ANSWER_MS, appDownload, approvedWords, codeMatchWords, grantOutcome, grantReturn, grantWords, notApprovedWords, signOutFailedWords, approveStepWords, approveWords, arrived, askedAgo, askedAtWords, askingFrom, askingTitle, capacity, checkDraft, chooseStart,
   codeFieldWords, dockerGpuOf, dockerLine, draftChanged, duplicateWords, joinsWithKey, encoderNameWords, fileRequest, freeKeyName, gpuFault, hubStatus, installWords, joinCode, joinedWords, joinPrintout, joinReadyWords,
-  joinStep, keyLine, limitChoices, limitLine, machineActivityLine, machineKind, makeKeyRefusal, noWorkersYet, placeOf, readyWords, removeMachineWords, requestGoneWords,
+  joinStep, keyLine, limitChoices, limitLine, machineActivityLine, machineKind, makeKeyRefusal, noWorkersYet, placeOf, readyWords, removedWords, removeMachineWords, requestGoneWords,
   nameLike, nameLikeWords, skeleton, notSeenSince, renameRefusal, requestRefusalWords, revokeWords, sameResults, seenIn, settingsNote, startDraft, stepsFor, systemWords, turnedAwayWords, typedCode, waitedWords, wrongCodeWords, waitingFor, waitingReasons, workerChecks,
   versionWords, workerLede, workerLine, workerPagePoll, workerPill, workerProblemWords, keptJoin, askingSlots, askingSlotWords, holdFor, holdLine, holdsListed, untilWords,
 } from './workers'
@@ -579,6 +579,14 @@ describe('joining by approval', () => {
     expect(w.lede).toBe('Its key is revoked at once, so it stops converting for this server.')
     const idle = removeMachineWords(worker('nas-box', { install: 'deb', ownKey: true, joined: false, state: 'not_answering' }))
     expect(idle.detail).toBe('Nothing is converting on it now. To bring it back, start it again and approve it when it asks.')
+    // How to bring it back is said on its own, not filed under what stays.
+    expect(w.stays).toEqual(['The other workers.'])
+    expect(w.back).toBe('To bring it back, set it up on the Mac and approve it again.')
+  })
+
+  it('says on Transcoding what a removal did', () => {
+    expect(removedWords(macWorker())).toEqual({ title: 'Robin’s Mac mini was removed', body: 'Its key is revoked, so it no longer converts for this server. To bring it back, set it up on the Mac and approve it again.' })
+    expect(removedWords({ ...worker('node-a'), keyName: 'Cluster' })).toEqual({ title: 'node-a was removed', body: 'It left this list. If it starts again with the key Cluster, it joins again as new.' })
   })
 })
 

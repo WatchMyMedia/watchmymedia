@@ -36,6 +36,11 @@ async function inWords<T>(call: () => Promise<T>, name?: string): Promise<T> {
   }
 }
 
+/** On Transcoding after a worker's page removed it: what went and how to bring it back. Focus comes to it. */
+export function RemovedNote({ said }: { said: { name: string; title: string; body: string } }) {
+  return <Message tone="ok" focus title={<Stated text={said.title} stated={[said.name]} />}>{said.body}</Message>
+}
+
 /** Before any worker: a sentence and Add a worker. */
 export function NoWorkersSection() {
   const go = useGo()

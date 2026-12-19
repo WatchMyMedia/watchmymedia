@@ -1367,7 +1367,7 @@ export function duplicateWords(w: Pick<Worker, 'name' | 'duplicateFrom'>): { tit
 }
 
 /** What removing a machine with a key of its own does: the key goes at once. */
-export function removeMachineWords(w: Pick<Worker, 'name' | 'used' | 'joined' | 'install' | 'system'>): { detail: string; lede: string; stops: string[]; deleted: string[]; stays: string[] } {
+export function removeMachineWords(w: Pick<Worker, 'name' | 'used' | 'joined' | 'install' | 'system'>): { detail: string; lede: string; stops: string[]; deleted: string[]; stays: string[]; back: string } {
   const m = theMachine(w)
   const app = m.the.startsWith('the ')
   const plays = w.used ? `Its ${plural(w.used, 'play')} move to another machine` : 'Nothing is converting on it now'
@@ -1377,6 +1377,16 @@ export function removeMachineWords(w: Pick<Worker, 'name' | 'used' | 'joined' | 
     lede: `Its key is revoked at once${w.joined ? ', so it stops converting for this server' : ''}.`,
     stops: [w.used ? `${w.name}’s ${plural(w.used, 'play')}: each moves to another machine if one can take it, and stops if none can.` : `${w.name} converting for this server.`],
     deleted: ['Its key, and its settings here: Take new plays, Plays at once and its name.'],
-    stays: [back, 'The other workers.'],
+    stays: ['The other workers.'],
+    back,
   }
+}
+
+/** What the Transcoding page says once a worker's page removed it: what went, and how to bring it back. */
+export function removedWords(w: Pick<Worker, 'name' | 'ownKey' | 'install' | 'system' | 'used' | 'joined'> & { keyName?: string }): { title: string; body: string } {
+  if (w.ownKey) {
+    const words = removeMachineWords(w)
+    return { title: `${w.name} was removed`, body: `Its key is revoked, so it no longer converts for this server. ${words.back}` }
+  }
+  return { title: `${w.name} was removed`, body: `It left this list. If it starts again with ${w.keyName ? `the key ${w.keyName}` : 'its key'}, it joins again as new.` }
 }

@@ -8,7 +8,9 @@ import { HrefLink } from '../../../components/settings/Frame'
 import { parseSettingsPath, settingsHref } from '../../../lib/settingsRoutes'
 import { detail, macWorker, VERSION } from '../../../lib/workersStandIns'
 import { draw, fakeServer, key, press, settle, type } from '../../../testing/press'
+import { useRemoved } from './handedOn'
 import { WorkerPage } from './Worker'
+import { RemovedNote } from './Workers'
 
 // A worker's page pressed, against a stand-in server.
 
@@ -99,5 +101,37 @@ describe('renaming a worker', () => {
     expect(parseSettingsPath(d.path())?.params).toEqual({ name: 'Study Mac' })
     expect(document.querySelector('[role=status]')?.textContent).toBe('Renamed from Robin’s Mac mini. It goes by this name from now on.')
     expect(document.activeElement).toBe(d.button('Rename'))
+  })
+})
+
+describe('removing a worker', () => {
+  function Pages() {
+    const path = useRouterState({ select: (s) => s.location.pathname })
+    const page = parseSettingsPath(path)
+    return page?.params?.name ? <WorkerPage name={page.params.name} /> : <Landing />
+  }
+  /** Transcoding's part that says what was removed. */
+  function Landing() {
+    const removed = useRemoved()
+    return removed ? <RemovedNote said={removed} /> : <p>Transcoding</p>
+  }
+
+  it('says how to bring it back apart from what stays, and Transcoding says what was removed', async () => {
+    server.on('GET', '/api/settings/workers/{name}', () => ({ status: 200, body: detail('Robin’s Mac mini', macWorker({ used: 0 })) }))
+    server.on('DELETE', '/api/settings/workers/{name}', () => ({ status: 204 }))
+    server.on('GET', '/api/server', () => ({ status: 200, body: { name: 'Lantern House', version: VERSION } }))
+    const d = await draw(<Pages />, { path: settingsHref('transcoding', 'workers', 'Robin’s Mac mini') })
+    await press(d.button('Remove…'))
+    const dialog = document.querySelector('[role=dialog]')!
+    // Under Stays, only what stays; how to bring it back is said on its own.
+    const kept = [...dialog.querySelectorAll('div')].find((x) => x.firstElementChild?.textContent === 'Stays')!
+    expect([...kept.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['The other workers.'])
+    expect(dialog.textContent).toContain('To bring it back, set it up on the Mac and approve it again.')
+    await press(d.button('Remove'))
+    expect(server.to('DELETE', `/api/settings/workers/${encodeURIComponent('Robin’s Mac mini')}`)).toHaveLength(1)
+    expect(d.path()).toBe('/settings/transcoding')
+    expect(d.words()).toContain('Robin’s Mac mini was removed')
+    expect(d.words()).toContain('Its key is revoked, so it no longer converts for this server. To bring it back, set it up on the Mac and approve it again.')
+    expect(document.activeElement?.textContent).toContain('Robin’s Mac mini was removed')
   })
 })

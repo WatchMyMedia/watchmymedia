@@ -12,13 +12,14 @@ import { errorText, useFocusBack, useGo, useInstantSave } from '../../../compone
 import { CommandLine } from '../../../components/CommandLine'
 import { MachineLoad } from '../../../components/MachineLoad'
 import { RenameForm } from '../../../components/settings/RenameForm'
+import { noteRemoved, noteRenamed, useRenamedFrom } from './handedOn'
 import { MachineName } from './Workers'
 import { useNow } from '../../../components/useNow'
 import { plural } from '../../../lib/format'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { testedAt } from '../../../lib/transcodingSettings'
 import {
-  canDoRows, conversionWords, folderLine, installWords, limitChoices, limitLine, removeMachineWords, renameRefusal, settingsNote, speedWords, workerLede, workerLine, workerPagePoll, workerPill,
+  canDoRows, conversionWords, folderLine, installWords, limitChoices, limitLine, removedWords, removeMachineWords, renameRefusal, settingsNote, speedWords, workerLede, workerLine, workerPagePoll, workerPill,
   dockerGpuOf, duplicateWords, notSeenSince, waitingToJoin, workerProblemWords, type Doing,
 } from '../../../lib/workers'
 
@@ -214,15 +215,11 @@ function NameRow({ w }: { w: WorkerDetail }) {
   const go = useGo()
   const [renaming, setRenaming] = useState(false)
   // Renamed here: the page at its new address says so, and Rename has focus again.
-  const [said] = useState(() => renamedFrom(w.name))
+  const said = useRenamedFrom(w.name)
   const { ref: opener, back } = useFocusBack<HTMLButtonElement>()
   useEffect(() => {
-    if (!said) return
-    forgetRenamed()
-    back()
-    // Once, when the row at the new name first shows.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [said])
+    if (said) back()
+  }, [said, back])
   const rename = useMutation({
     mutationFn: (name: string) => updateWorker(w.name, { name }),
     onSuccess: async (x) => {
@@ -242,19 +239,6 @@ function NameRow({ w }: { w: WorkerDetail }) {
     <ItemRow title="Name" detail={<><bdi>{w.name}</bdi>{said && <span role="status" className="mt-0.5 block text-[13px] text-neutral-400">Renamed from <bdi>{said}</bdi>. It goes by this name from now on.</span>}</>}
       control={<Button ref={opener} small onClick={() => setRenaming(true)}>Rename</Button>} />
   )
-}
-
-// A rename moves the page to the new name's address, where a new page is
-// drawn: the old name waits here for it, so it can say what changed.
-let renamed: { from: string; to: string } | null = null
-function noteRenamed(from: string, to: string) {
-  renamed = { from, to }
-}
-function renamedFrom(name: string): string | null {
-  return renamed?.to === name ? renamed.from : null
-}
-function forgetRenamed() {
-  renamed = null
 }
 
 /** How that kind of install updates and how to stop it, with the commands to run on its machine. */
@@ -295,6 +279,7 @@ function RemoveWorker({ w, asking, onAsking: setAsking }: { w: WorkerDetail; ask
   const remove = useMutation({
     mutationFn: () => removeWorker(w.name),
     onSuccess: async () => {
+      noteRemoved({ name: w.name, ...removedWords(w) })
       await qc.invalidateQueries({ queryKey: WORKERS_KEY, refetchType: 'none' })
       go(hubHref)
     },
@@ -322,7 +307,9 @@ function RemoveWorker({ w, asking, onAsking: setAsking }: { w: WorkerDetail; ask
           error={remove.isError ? workerProblemWords(problemOf(remove.error), w.name) ?? errorText(remove.error) : undefined}
           onConfirm={() => remove.mutate()}
           onClose={() => { remove.reset(); setAsking(false) }}
-        />
+        >
+          {own && <p className="mt-4 text-sm text-neutral-400">{own.back}</p>}
+        </ConfirmDialog>
       )}
     </RemoveSection>
   )

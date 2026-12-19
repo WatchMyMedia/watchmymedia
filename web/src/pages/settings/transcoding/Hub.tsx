@@ -19,7 +19,8 @@ import { currentTitle, filesLine, percentDone, pollInterval, thumbnailCopy, thum
 import { hubStatus, noWorkersYet, serverLine } from '../../../lib/workers'
 import { hardwarePoll } from './shared'
 import { DoneTick } from '../../../components/Icon'
-import { AskingSection, KeysSection, NoWorkersSection, PlacementSection, WhereConvertedSection, WorkersBanner } from './Workers'
+import { useRemoved } from './handedOn'
+import { AskingSection, KeysSection, NoWorkersSection, PlacementSection, RemovedNote, WhereConvertedSection, WorkersBanner } from './Workers'
 
 type Settings = components['schemas']['Settings']
 
@@ -33,6 +34,8 @@ export function TranscodingHub() {
   // Workers, their keys and which machine takes a play: one request, read
   // again when something here changes them or the window comes back.
   const workers = useQuery(workersHubQuery)
+  // A worker's page that removed it opened this page: it says so here.
+  const removed = useRemoved()
   const update = useUpdateSettings()
   const go = useGo()
   const s = settings.data
@@ -70,7 +73,7 @@ export function TranscodingHub() {
   })()
   const testing = update.isPending || test === 'testing'
   const testError = update.isError && visibleConfirmationError(update.error) ? errorText(update.error) : undefined
-  const banners = [machines && <WorkersBanner key="workers" hub={machines} />, banner && <div key="encoder">{banner}</div>].filter(Boolean)
+  const banners = [removed && <RemovedNote key="removed" said={removed} />, machines && <WorkersBanner key="workers" hub={machines} />, banner && <div key="encoder">{banner}</div>].filter(Boolean)
   return (
     <HubPage crumbs={crumbs} title="Transcoding" lede={machines ? LEDE_WORKERS : LEDE} banner={banners.length ? banners : undefined}>
       {hub && <AskingSection requests={hub.requests ?? []} workers={hub.workers} turnedAway={hub.turnedAway} />}
