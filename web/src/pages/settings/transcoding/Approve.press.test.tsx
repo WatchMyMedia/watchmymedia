@@ -174,6 +174,20 @@ describe('Approve on the page the Mac’s own app opened', () => {
     expect(said()).toBe('Robin’s Mac mini is approved')
   })
 
+  it('offers nothing to press, and says nothing of the request, until the Transcoding list has loaded', async () => {
+    const { server } = asking()
+    let release = () => {}
+    const held = new Promise<void>((r) => { release = r })
+    server.on('GET', '/api/settings/workers', async () => { await held; return { status: 200, body: hub({ requests: [MAC], workers: [worker('node-a')] }) } })
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    expect(d.maybeButton(/^Approve/)).toBeUndefined()
+    expect(d.maybeButton('Not now')).toBeUndefined()
+    expect(d.words()).not.toMatch(/no longer asking|names no machine/)
+    await act(async () => release())
+    await settle()
+    expect(d.button('Approve')).toBeTruthy()
+  })
+
   it('names only the worker the request became: not another machine approved meanwhile, nor an older one of its name', async () => {
     const older = macWorker({ approvedAt: '2026-12-01T10:00:00Z', keyId: 4 })
     const { lapsed, with: add } = asking([MAC], [worker('node-a'), older])
