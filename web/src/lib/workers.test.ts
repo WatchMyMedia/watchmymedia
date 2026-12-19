@@ -410,13 +410,12 @@ describe('joining by approval', () => {
     ].join('\n'))
     expect(dockerJoinCommand(server, 'nvidia')).toContain('  --gpus all \\\n')
     expect(dockerJoinCommand(server, 'none')).not.toMatch(/--gpus|--device/)
+    // The line the worker program logs with its code, as it words it.
     expect(joinPrintout('Lantern House', 'http://192.0.2.10:27587/')).toEqual([
-      'Found Lantern House at 192.0.2.10:27587',
-      'Asking to join as <its name>. Code: <four characters>',
-      'Approve it on Lantern House, in Settings › Transcoding',
+      'To let this machine convert video, approve the code <four characters> in Settings › Transcoding on Lantern House (http://192.0.2.10:27587) within ten minutes.',
     ])
     // A server that knows no address of its own on the network says only its name.
-    expect(joinPrintout('Lantern House', '')[0]).toBe('Found Lantern House')
+    expect(joinPrintout('Lantern House', '')[0]).toContain('on Lantern House within ten minutes.')
     expect(waitingFor('mac')).toBe('Waiting for a Mac to ask')
     expect(waitingFor('docker')).toBe('Waiting for a machine to ask')
   })

@@ -968,12 +968,9 @@ export function dockerJoinCommand(line: string, gpu: DockerGpu): string {
 
 /** What the Linux or Docker machine prints, as step 2 shows it: its own name and code go where the angle brackets are. */
 export function joinPrintout(serverName: string, address: string): string[] {
-  const at = address.replace(/^https?:\/\//, '').replace(/\/$/, '')
-  return [
-    at ? `Found ${serverName} at ${at}` : `Found ${serverName}`,
-    'Asking to join as <its name>. Code: <four characters>',
-    `Approve it on ${serverName}, in Settings › Transcoding`,
-  ]
+  const at = address.replace(/\/$/, '')
+  const where = at ? `${serverName} (${at})` : serverName
+  return [`To let this machine convert video, approve the code <four characters> in Settings › Transcoding on ${where} within ten minutes.`]
 }
 
 /** The waiting line on step 2, by where it runs. */

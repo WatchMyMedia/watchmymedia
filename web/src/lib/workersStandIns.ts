@@ -45,7 +45,7 @@ export function hub(over: Partial<WorkersHub> = {}): WorkersHub {
     placement: 'workers_first', placementFromConfig: false, hasKey: true, version: VERSION, image: `ghcr.io/watchmymedia/watchmymedia:${VERSION}`,
     addresses: ['http://192.0.2.10:27587'],
     commands: {
-      linux: 'curl -fsSL https://downloads.watchmy.media/worker | sh',
+      linux: 'curl -fsSL https://downloads.watchmy.media/worker | sudo sh',
       docker: `docker run -d --name watchmymedia-worker --restart unless-stopped --network host -v watchmymedia-worker:/data ghcr.io/watchmymedia/watchmymedia:${VERSION} worker`,
     },
     ...over,

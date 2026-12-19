@@ -349,8 +349,8 @@ describe('Add a worker', () => {
 
   it('step 2 on Linux and in Docker: the server’s command, what the machine prints, and the container’s GPU', async () => {
     const linux = text(await draw(<JoinStartStep place="linux" hub={h} waiting={[]} dockerGpu="dri" onDockerGpu={noop} />, { path: `${base}/start` }))
-    expect(linux).toContain('curl -fsSL https://downloads.watchmy.media/worker | sh')
-    expect(linux).toContain('Found Lantern House at 192.0.2.10:27587')
+    expect(linux).toContain('curl -fsSL https://downloads.watchmy.media/worker | sudo sh')
+    expect(linux).toContain('in Settings › Transcoding on Lantern House (http://192.0.2.10:27587) within ten minutes.')
     expect(linux).toContain('Waiting for a machine to ask')
     const docker = text(await draw(<JoinStartStep place="docker" hub={h} waiting={[]} dockerGpu="nvidia" onDockerGpu={noop} />, { path: `${base}/start` }))
     expect(docker).toContain('Intel or AMD')
