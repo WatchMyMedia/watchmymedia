@@ -218,11 +218,15 @@ joined. Run with another server, the worker first leaves the one it joined, whic
 this machine, then asks the new one. If the worker hasn't asked within ten minutes, it stops waiting; the worker goes on
 trying, and running the command again shows the code once it has.
 
-- It runs as its own `watchmymedia-worker` user, in the `render` and `video` groups. Its
-  settings are in `/etc/watchmymedia-worker/worker.env`, which only root and the worker can
-  read; its key, the server it follows and each play's files are in
-  `/var/lib/watchmymedia-worker`, which only the worker can read. It answers no health
-  checks: systemd watches it.
+- It runs as its own `watchmymedia-worker` user, in the `render` group. Its settings are in
+  `/etc/watchmymedia-worker/worker.env`, which only root and the worker can read; its key,
+  the server it follows and each play's files are in `/var/lib/watchmymedia-worker`, which
+  only the worker can read. It answers no health checks: systemd watches it.
+- It runs what its server sends it, so its service keeps it in a sandbox: it writes only its
+  own folder, holds no privileges, and opens no device but the GPU's: Intel's and AMD's
+  under `/dev/dri`, and NVIDIA's `/dev/nvidia*`. `/home` is hidden from it, so a library
+  there is sent by the server file by file. See
+  [The Linux package's sandbox](#the-linux-packages-sandbox) to loosen it.
 - It stays on its server's version. When the server runs another one, the worker writes
   `update.json` in its folder, and the package's `watchmymedia-worker-update.path` installs
   that version with apt or dnf, older or newer. WatchMyMedia's repositories hold the last
@@ -489,6 +493,47 @@ server's. In a container the GPU has to be given to it:
   mounted from the node opens only in a privileged container with the node's render group:
   use the `/dev/dri` form.
 - The Linux package: the distribution's driver ([GPUs](install.md#debian-ubuntu-and-fedora)).
+  Its sandbox opens only the GPU's devices; one it refuses says `operation not permitted`.
+
+### The Linux package's sandbox
+
+The worker's service lets it open the devices of an Intel, AMD or NVIDIA GPU and no others,
+by their kind in `/proc/devices` (`drm`, and `nvidia*`). To check it on a machine with
+one of those GPUs, after the worker has joined:
+
+```bash
+grep -E ' (drm|nvidia.*)$' /proc/devices
+systemctl show watchmymedia-worker -p DevicePolicy -p DeviceAllow
+journalctl -u watchmymedia-worker -b | grep -iE 'gpu|not permitted'
+```
+
+The first lists the GPU's kinds of device, and the second what the worker may open; the
+worker's page on the server then shows its GPU's encoders, and its test passes. A
+`not permitted` in the log is the sandbox refusing a device, or a call the GPU's driver
+makes.
+
+To loosen it, `sudo systemctl edit watchmymedia-worker` and add lines under `[Service]`,
+then `sudo systemctl restart watchmymedia-worker`. For a Rockchip board's encoder, whose
+devices are in the `video` group:
+
+```ini
+[Service]
+SupplementaryGroups=video
+DeviceAllow=/dev/mpp_service rw
+DeviceAllow=/dev/rga rw
+DeviceAllow=/dev/mali0 rw
+DeviceAllow=char-dma_heap rw
+```
+
+For a library under `/home`, `ProtectHome=read-only`. To lift the device and system call
+limits altogether, to see whether they are what stops a GPU:
+
+```ini
+[Service]
+DevicePolicy=auto
+DeviceAllow=
+SystemCallFilter=
+```
 
 **Plays don't go to workers.** Activity says which machine converts each play. A play stays
 on the server when it needs no converting, when it is one a worker doesn't convert yet (Live

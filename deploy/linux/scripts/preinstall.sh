@@ -15,7 +15,9 @@ sysusers() {
   systemd-sysusers --replace=/usr/lib/sysusers.d/@PACKAGE@.conf - <<'EOF'
 u @PACKAGE@ - "@ACCOUNT@" /var/lib/@PACKAGE@
 m @PACKAGE@ render
+# server: begin
 m @PACKAGE@ video
+# server: end
 EOF
 }
 
@@ -24,7 +26,11 @@ by_hand() {
   getent passwd "$user" >/dev/null || useradd --system --gid "$user" \
     --home-dir "/var/lib/$user" --no-create-home --shell /usr/sbin/nologin \
     --comment "@ACCOUNT@" "$user"
-  for group in render video; do
+  groups=render
+  # server: begin
+  groups='render video'
+  # server: end
+  for group in $groups; do
     getent group "$group" >/dev/null || groupadd --system "$group"
     usermod --append --groups "$group" "$user"
   done

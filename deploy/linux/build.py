@@ -55,6 +55,7 @@ BLOCK = r'(?ms)^ *# {0}: begin\n.*?^ *# {0}: end\n'
 # A template's line that says what build.py fills in: left out of what it writes.
 NOTE = re.compile(r'(?m)^# build\.py writes .*\n')
 PLACEHOLDER = re.compile(r'@[A-Z]+@')
+MARK = re.compile(r'(?m)^ *# (?:server|worker): (?:begin|end)\n')
 CONFIG_HEADER = '''\
 # WatchMyMedia's settings file. The server reads it when it starts:
 #   sudo systemctl restart watchmymedia
@@ -200,6 +201,12 @@ def fill(text, package, kind=None, name='a template'):
     """A template with the package's name, its account and, for a format,
     deb or rpm in place of @PACKAGE@, @ACCOUNT@ and @INSTALL@."""
     text = NOTE.sub('', text).replace('@PACKAGE@', package).replace('@ACCOUNT@', PACKAGES[package][1])
+    # Lines for one package alone, between "# server: begin" and "# server:
+    # end" or the worker's: the other package's go, and the marks with them.
+    for other, (block, _) in PACKAGES.items():
+        if other != package:
+            text = re.sub(BLOCK.format(block), '', text)
+    text = MARK.sub('', text)
     if kind:
         text = text.replace('@INSTALL@', kind)
     if left := PLACEHOLDER.findall(text):

@@ -21,3 +21,18 @@ StateDirectoryMode=0700
 # apt waits up to ten minutes for the system's own updates to let go of
 # its locks, then downloads the package; nothing holds the unit longer.
 TimeoutStartSec=30min
+# It installs a package, so it writes the system and can't be read-only,
+# and keeps root's privileges: rpm's scriptlets change SELinux domains,
+# which NoNewPrivileges stops. What it can do without:
+PrivateTmp=yes
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native

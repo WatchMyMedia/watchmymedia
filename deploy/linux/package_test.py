@@ -666,8 +666,10 @@ class SourceFilesTest(unittest.TestCase):
         # exists. Each package has an account of its own name.
         accounts = {SERVER: ['u watchmymedia - "WatchMyMedia server" /var/lib/watchmymedia',
                              'm watchmymedia render', 'm watchmymedia video'],
+                    # The worker's own is in render alone: its service opens
+                    # the GPU's render nodes and nothing else.
                     WORKER: ['u watchmymedia-worker - "WatchMyMedia transcoding worker" /var/lib/watchmymedia-worker',
-                             'm watchmymedia-worker render', 'm watchmymedia-worker video']}
+                             'm watchmymedia-worker render']}
         for package, expected in accounts.items():
             with self.subTest(package=package):
                 lines = [line for line in filled('sysusers.conf', package).splitlines() if line and not line.startswith('#')]
@@ -691,10 +693,14 @@ class SourceFilesTest(unittest.TestCase):
             self.assertNotRegex(config, r'@[A-Z]+@')
             self.assertIn(f'\nname: {package}\n', config)
             self.assertIn('preinstall: /stage/scripts/preinstall.sh\n', config)
-            # Each keeps its own blocks and drops the other's.
-            own, other = ('server', 'worker') if package == SERVER else ('worker', 'server')
-            self.assertRegex(config, rf'(?m)^ *# {own}: begin$')
-            self.assertNotRegex(config, rf'(?m)^ *# {other}: begin$')
+            # Each keeps its own blocks' lines and drops the other's, and the
+            # marks go.
+            own, other = ('/usr/bin/watchmymedia', '/usr/lib/watchmymedia/update-worker')
+            if package == WORKER:
+                own, other = other, own
+            self.assertIn(f'dst: {own}\n', config)
+            self.assertNotIn(f'dst: {other}\n', config)
+            self.assertNotRegex(config, r'(?m)^ *# (server|worker): (begin|end)$')
             # Only the notes in templates go: nfpm.yaml's own comments stay whole.
             self.assertIn('# For each package, build.py fills this file in', config)
         self.assertNotRegex(build.nfpm_config(SERVER, False, '/stage/scripts'), r'(?m)^ *# repository: begin$')
@@ -754,12 +760,13 @@ class SourceFilesTest(unittest.TestCase):
         self.assertIn('const exitRefused = 78\n', main)
         self.assertIn('RestartPreventExitStatus=78\n', (HERE / 'watchmymedia-worker.service').read_text())
 
-    def test_the_worker_service_is_hardened_as_the_servers(self):
+    def test_the_worker_service_runs_in_a_sandbox(self):
         server = (HERE / 'watchmymedia.service').read_text()
         for package in build.PACKAGES:
             unit = filled('watchmymedia-worker.service', package, 'rpm')
+            settings = [line for line in unit.splitlines() if line and not line.startswith('#')]
             for line in (f'User={package}', f'Group={package}', 'ExecStart=/usr/lib/watchmymedia/watchmymedia worker',
-                         'SupplementaryGroups=render video', f'EnvironmentFile=/etc/{package}/worker.env',
+                         f'EnvironmentFile=/etc/{package}/worker.env',
                          'Environment=WATCHMYMEDIA_INSTALL=rpm',
                          # Its folder holds the key the server makes for the
                          # machine, by default: its account's alone.
@@ -770,17 +777,43 @@ class SourceFilesTest(unittest.TestCase):
                          # A refused key exits 78 (cmd/server's exitRefused): no restart loop.
                          'RestartPreventExitStatus=78',
                          'After=network-online.target remote-fs.target', 'WantedBy=multi-user.target'):
-                self.assertIn(line + '\n', unit)
-            for setting in ('NoNewPrivileges', 'PrivateTmp', 'ProtectSystem', 'ProtectKernelTunables',
-                            'ProtectControlGroups', 'RestrictSUIDSGID', 'LockPersonality'):
+                self.assertIn(line, settings)
+            # At least as hardened as the server's service.
+            for setting in ('NoNewPrivileges', 'PrivateTmp', 'ProtectKernelTunables', 'ProtectControlGroups',
+                            'RestrictSUIDSGID', 'LockPersonality'):
                 line = next(line for line in server.splitlines() if line.startswith(setting + '='))
-                self.assertIn(line + '\n', unit)
-            for setting in ('ProtectHome', 'ProtectSystem=strict', 'PrivateDevices', 'DeviceAllow', 'ReadOnlyPaths', 'UMask',
+                self.assertIn(line, settings)
+            # It runs what a server sends it: it writes only its own folder,
+            # holds no capability, and opens the GPU's devices alone, by
+            # their kind in /proc/devices.
+            for line in ('ProtectSystem=strict', 'ProtectHome=yes', 'CapabilityBoundingSet=', 'UMask=0077',
+                         'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK', 'SystemCallFilter=@system-service',
+                         'SystemCallErrorNumber=EPERM', 'SystemCallArchitectures=native', 'RestrictNamespaces=yes',
+                         'ProtectKernelModules=yes', 'ProtectKernelLogs=yes', 'ProtectClock=yes', 'ProtectHostname=yes',
+                         'ProtectProc=invisible', 'RestrictRealtime=yes', 'RemoveIPC=yes',
+                         'DevicePolicy=closed', 'DeviceAllow=char-drm rw', 'DeviceAllow=char-nvidia* rw',
+                         'SupplementaryGroups=render'):
+                self.assertIn(line, settings)
+            self.assertEqual(['char-drm rw', 'char-nvidia* rw'],
+                             [line.split('=', 1)[1] for line in settings if line.startswith('DeviceAllow=')])
+            # Nothing writable beside its folder, and no second key setting.
+            for setting in ('ReadWritePaths', 'PrivateDevices', 'video', 'AmbientCapabilities',
                             # A key in /var/cache could be cleared. The key file is
                             # the folder's own, so a workers key in worker.env
                             # never meets a second key setting.
                             'KEY_FILE', 'CacheDirectory', '/var/cache'):
-                self.assertNotIn(setting, '\n'.join(line for line in unit.splitlines() if not line.startswith('#')))
+                self.assertNotIn(setting, '\n'.join(settings))
+        # The update unit, as root, takes what installing a package allows.
+        update = [line for line in (HERE / 'watchmymedia-worker-update.service').read_text().splitlines()
+                  if line and not line.startswith('#')]
+        for line in ('TimeoutStartSec=30min', 'PrivateTmp=yes', 'ProtectHome=read-only', 'ProtectKernelModules=yes',
+                     'ProtectKernelTunables=yes', 'ProtectControlGroups=yes',
+                     'ProtectKernelLogs=yes', 'ProtectClock=yes', 'ProtectHostname=yes', 'RestrictRealtime=yes',
+                     'LockPersonality=yes', 'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK',
+                     'SystemCallArchitectures=native'):
+            self.assertIn(line, update)
+        # Not NoNewPrivileges: rpm's scriptlets change SELinux domains.
+        self.assertFalse([line for line in update if line.startswith(('NoNewPrivileges', 'ProtectSystem'))], update)
         # Every setting in its file is commented out: it does nothing until filled in.
         settings = [line for line in (HERE / 'worker.env').read_text().splitlines() if line.strip()]
         self.assertTrue(all(line.startswith('#') for line in settings), settings)

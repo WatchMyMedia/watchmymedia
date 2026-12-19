@@ -178,7 +178,7 @@ is 1.9.(P + 1), and from `v1.7.0` `v1.M.P` is 1.(M + 3).P (`v1.8.0` is 1.11.0).
   - The account is written twice, in `linux/sysusers.conf` and in
     `linux/scripts/preinstall.sh`, which runs before the package unpacks.
     Change both. Each is a template, and each package makes its own
-    account (`@PACKAGE@`, in `render` and `video`).
+    account (`@PACKAGE@`, in `render`, and the server's in `video` too).
   - The service closes `/var/lib/watchmymedia` and
     `/var/cache/watchmymedia` to other local users (mode 750): the database
     holds password hashes and the cache what people are watching. It sets
@@ -192,8 +192,24 @@ is 1.9.(P + 1), and from `v1.7.0` `v1.M.P` is 1.(M + 3).P (`v1.8.0` is 1.11.0).
     there enables or starts it. An update restarts it only if it was
     running (`try-restart`), since a worker takes plays only on its
     server's exact version, and a removal stops and disables it with the
-    server. It is hardened as the server's service is, in `render` and
-    `video` for `/dev/dri`, reads its server and any key from `worker.env`
+    server. It runs what a server on the network sends it, so it is
+    sandboxed beyond the server's service: `ProtectSystem=strict` (its
+    folder alone writable), `ProtectHome=yes`, no capabilities,
+    `RestrictAddressFamilies` (netlink lists interfaces for discovery),
+    `SystemCallFilter=@system-service`, `UMask=0077`, and
+    `DevicePolicy=closed` with the GPU's devices allowed by their kind in
+    `/proc/devices` (`char-drm`, `char-nvidia*`, a pattern systemd
+    matches, which the smoke test checks against `/dev/null`'s kind). It
+    is in `render` alone; the worker's package's account is too (the
+    server's account stays in `video`, a `# server:` block in the
+    account's templates, which `build.py` strips for the other package as
+    it does in `nfpm.yaml`). The smoke test runs `systemd-analyze verify`
+    and `security` on the worker's units and runs ffmpeg in a copy of the
+    worker's unit. No GPU has been through it: `docs/workers.md` has the
+    check for one and the drop-in that loosens it (a Rockchip board's
+    devices aren't allowed). The update service runs as root and can't
+    take most of it (it installs a package, and `NoNewPrivileges` stops
+    rpm's scriptlets changing SELinux domains). The worker's service reads its server and any key from `worker.env`
     (a config file, 0640 root and the package's account, kept on update),
     answers no health checks (systemd watches it, and a server on the same
     machine keeps its port), and is stopped with `KillMode=mixed` so its

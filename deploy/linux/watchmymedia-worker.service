@@ -19,8 +19,8 @@ Wants=network-online.target
 [Service]
 User=@PACKAGE@
 Group=@PACKAGE@
-# render and video own the GPU's devices under /dev/dri.
-SupplementaryGroups=render video
+# render owns the GPU's render nodes under /dev/dri.
+SupplementaryGroups=render
 EnvironmentFile=/etc/@PACKAGE@/worker.env
 # How it was installed, which the server words updating and stopping by.
 Environment=WATCHMYMEDIA_INSTALL=@INSTALL@
@@ -49,13 +49,43 @@ RestartSec=5
 # the server's local network: starting again changes nothing, so it waits
 # for worker.env to change or to be started again.
 RestartPreventExitStatus=78
+
+# The worker runs what a server on the network sends it, through ffmpeg,
+# so it gets what converting needs and no more. It reads the library where
+# worker.env's WATCHMYMEDIA_WORKER_PATHS points, writes only its folder,
+# and opens the GPU's devices alone. A library under /home is hidden: the
+# server sends those files instead. docs/workers.md has the drop-in that
+# loosens it, for another GPU (a Rockchip board's) or a library in /home.
 NoNewPrivileges=yes
+CapabilityBoundingSet=
 PrivateTmp=yes
-ProtectSystem=full
+ProtectSystem=strict
+ProtectHome=yes
 ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
 ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
 RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
 LockPersonality=yes
+RemoveIPC=yes
+UMask=0077
+# Netlink lists the network's interfaces, to find the server.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+# The GPU's devices by their kind, as /proc/devices names them: drm for
+# Intel's and AMD's (and NVIDIA's display), nvidia* for NVIDIA's own
+# (nvidiactl, nvidia0 and on, nvidia-uvm, nvidia-caps). closed keeps
+# /dev/null, /dev/urandom and the like.
+DevicePolicy=closed
+DeviceAllow=char-drm rw
+DeviceAllow=char-nvidia* rw
 
 [Install]
 WantedBy=multi-user.target

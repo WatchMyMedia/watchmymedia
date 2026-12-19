@@ -279,7 +279,11 @@ if [ "$plain" = yes ]; then
   check "the worker's service is enabled for the next boot" test -L "/etc/systemd/system/multi-user.target.wants/$worker"
   check "and so is its update path unit" test -L "/etc/systemd/system/multi-user.target.wants/$updates.path"
   refute "the server's is not there" test -e /usr/lib/systemd/system/$unit
-  in_groups watchmymedia-worker watchmymedia-worker render video
+  in_groups watchmymedia-worker watchmymedia-worker render
+  case " $(id -nG watchmymedia-worker) " in
+    *" video "*) fail "watchmymedia-worker is in video" ;;
+    *) pass "and not in video" ;;
+  esac
   [ "$(stat -c '%a %U %G' "$worker_settings")" = '640 root watchmymedia-worker' ] && pass "only root and the worker read $worker_settings" \
     || fail "worker.env is $(stat -c '%a %U %G' "$worker_settings")"
   remove watchmymedia-worker >/dev/null 2>&1 || fail "the worker's removal failed without systemd"
@@ -601,17 +605,60 @@ worker_pid=$(systemctl show -p MainPID --value "$worker")
 [ "$(stat -c %U "/proc/$worker_pid")" = watchmymedia-worker ] && pass "the worker runs as watchmymedia-worker" \
   || fail "the worker runs as $(stat -c %U "/proc/$worker_pid")"
 groups=" $(sed -n 's/^Groups:[[:space:]]*//p' "/proc/$worker_pid/status") "
-for group in render video; do
-  gid=$(getent group "$group" | cut -d: -f3)
-  case "$groups" in
-    *" $gid "*) pass "the worker is in $group" ;;
-    *) fail "the worker is not in $group (groups:$groups)" ;;
-  esac
-done
+gid=$(getent group render | cut -d: -f3)
+case "$groups" in
+  *" $gid "*) pass "the worker is in render" ;;
+  *) fail "the worker is not in render (groups:$groups)" ;;
+esac
+gid=$(getent group video | cut -d: -f3)
+case "$groups" in
+  *" $gid "*) fail "the worker is in video (groups:$groups)" ;;
+  *) pass "and not in video, which owns cameras and displays" ;;
+esac
 [ "$(readlink "/proc/$worker_pid/exe")" = /usr/lib/watchmymedia/watchmymedia ] && pass "it is the packaged program" \
   || fail "it runs $(readlink "/proc/$worker_pid/exe")"
 tr '\0' '\n' < "/proc/$worker_pid/environ" | grep -qx "WATCHMYMEDIA_INSTALL=$kind" && pass "WATCHMYMEDIA_INSTALL=$kind" \
   || fail "the worker lacks WATCHMYMEDIA_INSTALL=$kind"
+
+step "The worker's sandbox"
+# It joined above inside it. systemd itself finds nothing wrong in the
+# units, and says how exposed each is (lower is better, out of 10).
+said=$(systemd-analyze verify "/usr/lib/systemd/system/$worker" "/usr/lib/systemd/system/$updates.service" \
+  "/usr/lib/systemd/system/$updates.path" 2>&1)
+if echo "$said" | grep -q 'watchmymedia'; then
+  echo "$said"
+  fail "systemd-analyze verify found something in the worker's units"
+fi
+pass "systemd-analyze verify finds nothing in the worker's units"
+for name in "$worker" "$updates.service"; do
+  exposure=$(systemd-analyze security --no-pager "$name" 2>/dev/null | sed -n 's/^.*Overall exposure level for [^:]*: //p')
+  [ -n "$exposure" ] || fail "systemd-analyze security said nothing of $name"
+  echo "systemd-analyze security $name: $exposure"
+done
+exposure=$(systemd-analyze security --no-pager "$worker" | sed -n 's/^.*Overall exposure level for [^:]*: \([0-9]*\)\..*/\1/p')
+[ "$exposure" -lt 3 ] && pass "the worker's exposure is under 3" || fail "the worker's exposure is $exposure or more"
+# The GPU's devices are allowed by kind, char-nvidia* a pattern, which
+# systemd matches against /proc/devices: here with /dev/null's kind, mem,
+# as no GPU is here. A pattern for another kind doesn't open it, so the
+# policy is enforced in this container and the first proves something.
+systemd-run --quiet --wait --collect -p DevicePolicy=strict -p 'DeviceAllow=char-me* rw' sh -c 'echo > /dev/null' \
+  && pass "a pattern of kinds allows a device of that kind" || fail "DeviceAllow=char-me* did not allow /dev/null"
+systemd-run --quiet --wait --collect -p DevicePolicy=strict -p 'DeviceAllow=char-nvidia* rw' sh -c 'echo > /dev/null' \
+  2>/dev/null && fail "the device policy isn't enforced here" || pass "and not one of another kind"
+# ffmpeg converts in it: the worker's own unit, with ffmpeg in place of the
+# worker, once.
+sed -e 's|^ExecStart=.*|ExecStart=/usr/lib/watchmymedia/ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=1280x720:rate=30:duration=2 -c:v libx264 -preset veryfast -f null -|' \
+  -e 's|^Restart=.*|Type=oneshot|' -e '/^RestartSec=/d' -e '/^RestartPreventExitStatus=/d' -e '/^\[Install\]/,$d' \
+  "/usr/lib/systemd/system/$worker" > /run/systemd/system/wmm-sandbox-check.service
+systemctl daemon-reload
+if systemctl start wmm-sandbox-check.service; then
+  pass "ffmpeg converts as the worker, in its sandbox"
+else
+  journalctl -u wmm-sandbox-check --no-pager | tail -n 20
+  fail "ffmpeg failed in the worker's sandbox"
+fi
+rm -f /run/systemd/system/wmm-sandbox-check.service
+systemctl daemon-reload
 
 # The worker writes update.json when its server runs another version; here
 # it is written as the worker would, with the worker stopped, so that it
