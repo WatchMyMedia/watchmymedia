@@ -66,7 +66,20 @@ type Attempt struct {
 
 // Failed: the last try of v didn't install it.
 func (a Attempt) Failed(v string) bool {
-	return a.Version == strings.TrimPrefix(v, "v") && !a.Running && a.Problem != ""
+	return a.Version == release.Bare(v) && !a.Running && a.Problem != ""
+}
+
+// wanted is the version to ask the update task for: the one the worker's
+// server runs, when it isn't the one installed here or just asked for.
+func wanted(v worker.View, installed, asked string) string {
+	if !v.Have || v.Status.Update == nil {
+		return ""
+	}
+	want := release.Bare(v.Status.Update.Version)
+	if want == "" || want == asked || want == release.Bare(installed) {
+		return ""
+	}
+	return want
 }
 
 // Retry is how long a version whose last n tries failed waits for the
@@ -83,13 +96,13 @@ func Retry(n int) time.Duration {
 // why is the reason it never will, "" when it simply needn't or must wait.
 // A person who asked skips the wait after a failure, nothing else.
 func Decide(v, installed string, last Attempt, now time.Time, asked bool) (try bool, why string) {
-	v = strings.TrimPrefix(strings.TrimSpace(v), "v")
+	v = release.Bare(v)
 	switch {
 	case !release.Valid(v):
 		return false, fmt.Sprintf("The worker asked for %q, which isn't a version.", v)
 	case worker.Older(v, worker.Floor):
 		return false, "WatchMyMedia " + v + " is older than " + worker.Floor + ", the first release with a worker, so it is never installed."
-	case v == strings.TrimPrefix(strings.TrimSpace(installed), "v"):
+	case v == release.Bare(installed):
 		return false, ""
 	case last.Version == v && last.Running && now.Sub(last.At) < runLimit:
 		return false, "" // another try is installing it

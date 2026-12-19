@@ -53,6 +53,41 @@ class WindowsPlatformBuildTest(unittest.TestCase):
                 self.assertNotIn('minimum-os', server['RT_MANIFEST']['#1']['0409'])
             self.assertEqual(descriptions, ['WatchMyMedia', 'WatchMyMedia (CI host validation only)'])
 
+    def test_the_apps_version_is_bare_whichever_form_the_tag_has(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for given in ('v3.3.0', '3.3.0'):
+                out = pathlib.Path(tmp) / given
+                subprocess.run([sys.executable, '-I', str(ROOT / 'windows/resources.py'), str(out), given, 'false'], check=True)
+                for name in ('tray', 'server'):
+                    with self.subTest(given=given, name=name):
+                        v = json.loads((out / (name + '.json')).read_text())['RT_VERSION']['#1']['0000']
+                        self.assertEqual(v['info']['0409']['ProductVersion'], '3.3.0')
+                        self.assertEqual(v['info']['0409']['FileVersion'], '3.3.0')
+                        self.assertEqual(v['fixed']['product_version'], '3.3.0.99')
+
+    def test_the_installer_says_its_version_bare_whichever_form_the_tag_has(self):
+        # A copy of installer.sh in a folder of its own, with a makensis
+        # that only writes down what it was given.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / 'windows').mkdir()
+            (root / 'bin').mkdir()
+            (root / 'windows' / 'installer.sh').write_text((ROOT / 'windows' / 'installer.sh').read_text())
+            stub = root / 'bin' / 'makensis'
+            stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$MAKENSIS_ARGS"\n')
+            stub.chmod(0o755)
+            for given in ('v3.3.0', '3.3.0'):
+                with self.subTest(given=given):
+                    args = root / ('args-' + given)
+                    env = dict(os.environ, VERSION=given, MAKENSIS_ARGS=str(args), PATH=str(root / 'bin') + os.pathsep + os.environ['PATH'])
+                    for key in ('GITHUB_ACTIONS', 'WINDOWS_UPDATE_TEST'):
+                        env.pop(key, None)
+                    subprocess.run(['bash', str(root / 'windows' / 'installer.sh')], env=env, check=True, capture_output=True, timeout=10)
+                    got = args.read_text().splitlines()
+                    self.assertIn('-DVERSION=3.3.0', got)
+                    self.assertIn('-DVERSION_NUMERIC=3.3.0.0', got)
+                    self.assertTrue(any(a.startswith('-DOUTPUT=') and a.endswith('/WatchMyMedia-3.3.0-x64-setup-unsigned.exe') for a in got), got)
+
 
 if __name__ == '__main__':
     unittest.main()

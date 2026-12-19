@@ -271,14 +271,7 @@ func schtasks(args ...string) error {
 // askForUpdate writes the event that starts the update task, once for each
 // version the worker's server runs that isn't installed here.
 func askForUpdate(v worker.View, installed string, asked *string) {
-	if !v.Have || v.Status.Update == nil {
-		return
-	}
-	want := strings.TrimPrefix(v.Status.Update.Version, "v")
-	if want == "" || want == *asked || want == strings.TrimPrefix(installed, "v") {
-		return
-	}
-	if AskForUpdate(want) == nil {
+	if want := wanted(v, installed, *asked); want != "" && AskForUpdate(want) == nil {
 		*asked = want // the task also looks once a day
 	}
 }

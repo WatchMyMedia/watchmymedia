@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"watchmymedia/windows/internal/release"
 )
 
 // ServiceType is what servers announce themselves as on the network.
@@ -220,7 +222,7 @@ func (f *Found) Servers() []Server {
 				break
 			}
 		}
-		s := Server{ID: in.text["id"], Name: name, Version: in.text["version"], Model: in.text["model"],
+		s := Server{ID: in.text["id"], Name: name, Version: release.Bare(in.text["version"]), Model: in.text["model"],
 			Address: "http://" + net.JoinHostPort(addr.String(), strconv.Itoa(int(in.port)))}
 		if slices.ContainsFunc(out, func(o Server) bool { return o.ID == s.ID && strings.EqualFold(o.Address, s.Address) }) {
 			continue
@@ -311,7 +313,7 @@ func Older(a, b string) bool {
 }
 
 func parseVersion(v string) ([]int, bool) {
-	v = strings.TrimPrefix(strings.TrimSpace(v), "v")
+	v = release.Bare(v)
 	core, pre, hasPre := strings.Cut(v, "-")
 	parts := strings.Split(core, ".")
 	if len(parts) != 3 {

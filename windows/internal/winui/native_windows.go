@@ -19,6 +19,8 @@ import (
 	"watchmymedia/windows/internal/power"
 	"watchmymedia/windows/internal/server"
 	"watchmymedia/windows/internal/service"
+
+	"watchmymedia/windows/internal/release"
 )
 
 var user32 = windows.NewLazySystemDLL("user32.dll")
@@ -118,6 +120,12 @@ type app struct {
 	taskbar   uint32
 }
 
+// newApp is a tray app of version, which it shows as 3.3.0 whether the
+// build was stamped with the release's tag (v3.3.0) or not.
+func newApp(version string) *app {
+	return &app{version: release.Bare(version), notified: map[string]bool{}}
+}
+
 var active *app // only accessed on the pinned message-loop thread
 func u16(s string) *uint16 {
 	p, _ := windows.UTF16PtrFromString(strings.ReplaceAll(s, "\x00", ""))
@@ -195,7 +203,8 @@ func (a *app) showBalloon(b *balloon) {
 // Run runs the tray for this account's server, or the server's service,
 // until it quits.
 func Run(c Backend, version string) error {
-	a := &app{controller: c, version: version, notified: map[string]bool{}}
+	a := newApp(version)
+	a.controller = c
 	return a.run(c.Run)
 }
 

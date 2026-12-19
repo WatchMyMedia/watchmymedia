@@ -525,6 +525,7 @@ func (c *Controller) setPhase(p Phase, err string) {
 }
 
 func (c *Controller) setStatus(s Status) {
+	s = s.bare()
 	c.mu.Lock()
 	chosen := c.chosen
 	c.mu.Unlock()

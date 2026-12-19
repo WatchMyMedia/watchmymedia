@@ -134,6 +134,13 @@ This is a separate, pure-Go module. The server remains in `server/`.
     installer closes the trays in every session and reopens them, and on a
     failure puts every file back and starts the services again
     (`.onInstFailed`). WinSparkle can only take the newest release.
+  - A release is stamped with its tag, `v3.3.0`, and a server, the feed or
+    a record may write either form. The app shows and compares versions
+    bare (`release.Bare`): the status is made bare as it comes in
+    (`Status.bare`), and so are the network's announcements, the tray's own
+    version (`newApp`), its version resources (`resources.py`) and the
+    installer's (`installer.sh`). `release.Valid` stays strict: a version
+    with anything around it names no file.
   - Signed in, the key lives in the Credential Manager (`WatchMyMedia/worker`).
     The worker's service (`WatchMyMediaWorker`, `NT SERVICE\WatchMyMediaWorker`)
     is hosted by the tray app (`-service worker-run`) and seals its key with

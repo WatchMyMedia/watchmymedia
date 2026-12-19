@@ -92,3 +92,15 @@ func TestSetupAndSettingsOpen(t *testing.T) {
 		t.Errorf("%d starts choices", n)
 	}
 }
+
+// A release is stamped with its tag, v3.3.0; the tray shows 3.3.0.
+func TestTheTrayShowsItsVersionBare(t *testing.T) {
+	for _, v := range []string{"v3.3.0", "3.3.0", " v3.3.0 "} {
+		if got := newApp(v).version; got != "3.3.0" {
+			t.Errorf("%q shows as %q", v, got)
+		}
+	}
+	if got := newApp("development").version; got != "development" {
+		t.Errorf("a development build shows as %q", got)
+	}
+}

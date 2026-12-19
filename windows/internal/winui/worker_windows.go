@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 	"unsafe"
@@ -96,7 +95,8 @@ func RunWorker(o WorkerOptions) error {
 	if !o.Service && w.saved.Role == worker.RoleWorker {
 		w.c.Start()
 	}
-	a := &app{version: o.Version, worker: w, notified: map[string]bool{}}
+	a := newApp(o.Version)
+	a.worker = w
 	w.app = a
 	return a.run(func(ctx context.Context) {
 		// Setup opens by itself until it's done.
@@ -341,7 +341,7 @@ func (w *workerUI) update(v worker.View) {
 	if feed, _ := release.Feed(); feed == "" || !v.Have || v.Status.Update == nil {
 		return // a development build: the person updates it
 	}
-	version := strings.TrimPrefix(v.Status.Update.Version, "v")
+	version := release.Bare(v.Status.Update.Version)
 	last := service.LastUpdate()
 	var in worker.Install
 	switch {

@@ -77,10 +77,10 @@ func Find(list []byte, version string) (Release, bool, error) {
 	if err := json.Unmarshal(list, &m); err != nil {
 		return Release{}, false, err
 	}
-	want := strings.TrimPrefix(strings.TrimSpace(version), "v")
+	want := Bare(version)
 	for _, r := range m.Releases {
 		a, ok := r.Assets["windows-app-amd64"]
-		if want == "" || strings.TrimPrefix(r.Version, "v") != want || !ok || a.URL == "" || a.Signature == "" {
+		if want == "" || Bare(r.Version) != want || !ok || a.URL == "" || a.Signature == "" {
 			continue
 		}
 		return Release{Version: want, URL: a.URL, Signature: a.Signature, Length: a.Size, SHA256: a.SHA256, Arguments: "/S"}, true, nil
@@ -128,6 +128,10 @@ var version = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-
 // Valid: v names a release, as 3.3.0 or 3.3.0-beta.1 (a leading v aside),
 // and nothing a file name or an address could be made to say more with.
 func Valid(v string) bool { return version.MatchString(strings.TrimPrefix(v, "v")) }
+
+// Bare is v as WatchMyMedia shows and compares it, 3.3.0, whether it came
+// as the release's tag (v3.3.0) or not.
+func Bare(v string) string { return strings.TrimPrefix(strings.TrimSpace(v), "v") }
 
 // ErrNotReleased: the feed has no Windows installer of that version yet.
 var ErrNotReleased = errors.New("not released for Windows yet")
@@ -219,7 +223,7 @@ func SaysVersion(file, v string, read func(string) (string, error)) error {
 	if err != nil {
 		return fmt.Errorf("the installer doesn't say which version it installs: %w", err)
 	}
-	if strings.TrimPrefix(strings.TrimSpace(got), "v") != strings.TrimPrefix(v, "v") {
+	if Bare(got) != Bare(v) {
 		return fmt.Errorf("the installer is WatchMyMedia %s, not %s", got, v)
 	}
 	return nil

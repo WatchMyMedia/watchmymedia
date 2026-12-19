@@ -12,8 +12,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"time"
+
+	"watchmymedia/windows/internal/release"
 )
 
 // The worker program's states, as its control address reports them.
@@ -88,6 +91,24 @@ type Status struct {
 	// AutoUpdate: Settings' Update automatically, which keeps this PC on
 	// its server's version by itself. Missing is on.
 	AutoUpdate *bool `json:"autoUpdate,omitempty"`
+}
+
+// bare is s with its versions as the app shows and compares them, 3.3.0,
+// however the program wrote them (a release's tag is v3.3.0).
+func (s Status) bare() Status {
+	s.Server.Version = release.Bare(s.Server.Version)
+	if s.Servers != nil {
+		s.Servers = slices.Clone(s.Servers)
+		for i := range s.Servers {
+			s.Servers[i].Version = release.Bare(s.Servers[i].Version)
+		}
+	}
+	if s.Update != nil {
+		u := *s.Update
+		u.Version = release.Bare(u.Version)
+		s.Update = &u
+	}
+	return s
 }
 
 // AutoUpdates: this PC moves to its server's version by itself.
