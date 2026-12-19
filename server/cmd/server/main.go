@@ -141,7 +141,7 @@ func run(args []string) error {
 		return foldersCommand(context.Background(), os.Stdout)
 	case "worker":
 		if len(args) > 1 && args[1] == "leave" {
-			return workerLeaveCommand(os.Stdout)
+			return workerLeaveCommand(os.Stdout, os.Stderr)
 		}
 		return workerCommand()
 	case "worker-key":

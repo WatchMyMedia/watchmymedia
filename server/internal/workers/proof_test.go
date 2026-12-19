@@ -503,7 +503,7 @@ func TestWorkerStatusExtras(t *testing.T) {
 	dir := t.TempDir()
 	var awake []bool
 	c := NewClient(ClientConfig{Name: "attic", Version: "test", Dir: dir, Caps: nvenc, KeepAwake: func(on bool) { awake = append(awake, on) }})
-	if st := c.Status(); st.KeepAwake == nil || *st.KeepAwake {
+	if st := c.Status(); st.KeepAwake != nil {
 		t.Errorf("keep awake at first: %+v", st.KeepAwake)
 	}
 	if st, err := c.ChangeSettings(context.Background(), SettingsChange{KeepAwake: new(true)}); err != nil || st.KeepAwake == nil || !*st.KeepAwake {
@@ -515,9 +515,14 @@ func TestWorkerStatusExtras(t *testing.T) {
 	if len(awake) != 3 || awake[0] || !awake[1] || !awake[2] {
 		t.Errorf("told %v", awake)
 	}
-	plain := NewClient(ClientConfig{Name: "attic", Version: "test", Caps: nvenc})
-	if _, err := plain.ChangeSettings(context.Background(), SettingsChange{KeepAwake: new(true)}); !errors.Is(err, ErrSetting) || plain.Status().KeepAwake != nil {
-		t.Errorf("a worker whose app keeps it awake: %v", err)
+	// A worker whose app keeps the machine awake keeps the setting too.
+	plainDir := t.TempDir()
+	plain := NewClient(ClientConfig{Name: "attic", Version: "test", Dir: plainDir, Caps: nvenc})
+	if st, err := plain.ChangeSettings(context.Background(), SettingsChange{KeepAwake: new(true)}); err != nil || st.KeepAwake == nil || !*st.KeepAwake {
+		t.Errorf("a worker whose app keeps it awake: %+v %v", st.KeepAwake, err)
+	}
+	if st, _ := NewClient(ClientConfig{Name: "attic", Version: "test", Dir: plainDir, Caps: nvenc}).ChangeSettings(context.Background(), SettingsChange{KeepAwake: new(false)}); st.KeepAwake != nil {
+		t.Errorf("turned off: %+v", st.KeepAwake)
 	}
 
 	before := time.Now()

@@ -49,24 +49,48 @@ type savedServer struct {
 // machineID is the machine's ID from dir, made and kept there the first
 // time; one for this run alone without a folder, or when it can't be kept.
 func machineID(dir string) string {
-	if dir != "" {
-		b, err := os.ReadFile(filepath.Join(dir, machineFile)) //nolint:gosec // G304: the worker's own folder
-		if id := strings.TrimSpace(string(b)); err == nil && len(id) == 32 && cleanMachineID(id) == id {
-			return id
-		}
+	if id := readMachineID(dir); id != "" {
+		return id
 	}
 	return newMachineID(dir)
 }
 
-// newMachineID makes the machine a new ID, kept in dir.
+// readMachineID is the machine's ID kept in dir, "" when there is none. It
+// is made only when the machine asks to join: a worker that waits for its
+// app makes nothing, and the app may copy one in first.
+func readMachineID(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	b, err := os.ReadFile(filepath.Join(dir, machineFile)) //nolint:gosec // G304: the worker's own folder
+	if id := strings.TrimSpace(string(b)); err == nil && len(id) == 32 && cleanMachineID(id) == id {
+		return id
+	}
+	return ""
+}
+
+// newMachineID makes the machine a new ID, kept in dir as its key is. It
+// outlasts leaving and changing servers, so a machine that asks again gets
+// its name back; only asking as a new machine replaces it.
 func newMachineID(dir string) string {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)
 	id := hex.EncodeToString(b)
 	if dir != "" {
-		_ = writeFile(filepath.Join(dir, machineFile), id, true)
+		_ = writeFile(filepath.Join(dir, machineFile), id, false)
 	}
 	return id
+}
+
+// askingMachine is the machine's ID, made now when it has none: it asks
+// with it.
+func (c *Client) askingMachine() string {
+	c.stMu.Lock()
+	defer c.stMu.Unlock()
+	if c.machine == "" {
+		c.machine = machineID(c.cfg.Dir)
+	}
+	return c.machine
 }
 
 // keepAwakeFile, in the worker's folder, says the machine stays awake
@@ -217,11 +241,12 @@ func (c *Client) forgetServer() {
 	}
 }
 
-// reload reads the key file and serverFile again, as another program (the
+// reload reads the key file, machineFile and serverFile again, as another program (the
 // Mac app, handing its worker to the one that runs before login) may have
 // written them, unless the worker's configuration gives a key.
 func (c *Client) reload() {
 	saved := loadServer(c.cfg.Dir)
+	machine := readMachineID(c.cfg.Dir)
 	var key string
 	if c.cfg.KeyFile != "" && strings.TrimSpace(c.cfg.Key) == "" {
 		b, err := os.ReadFile(c.cfg.KeyFile)
@@ -237,6 +262,9 @@ func (c *Client) reload() {
 	defer c.stMu.Unlock()
 	if strings.TrimSpace(c.cfg.Key) == "" {
 		c.takeKeyLocked(key)
+	}
+	if machine != "" {
+		c.machine = machine
 	}
 	if saved.Address != "" && !c.fixed {
 		c.server = saved.ServerRef

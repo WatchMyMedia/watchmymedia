@@ -126,8 +126,9 @@ func workerCommand() error {
 // in its app does, with the configuration a run has: the server removes its
 // worker and revokes its own key, and it forgets both here. Packages and
 // installers run it as they remove the worker, so it tries for 15 seconds
-// and succeeds whether or not the server could be told, which it says.
-func workerLeaveCommand(w io.Writer) error {
+// and succeeds whether or not the server could be told, which it says:
+// left or left_offline.
+func workerLeaveCommand(out, says io.Writer) error {
 	cfg, err := config.LoadWorker()
 	if err != nil {
 		return err
@@ -136,17 +137,19 @@ func workerLeaveCommand(w io.Writer) error {
 	defer cancel()
 	c := workers.NewClient(workers.ClientConfig{Server: cfg.Server, ServerID: cfg.ServerID, Key: cfg.Key, KeyFile: cfg.KeyFile, Name: cfg.Name, Version: version,
 		Install: cfg.Install, Dir: cfg.Dir, Log: newLogger(cfg.Log)})
-	server := c.Status().Server
-	if server == nil {
-		_, err := fmt.Fprintln(w, "This machine follows no server: nothing to leave.")
-		return err
+	// One word on standard output for the apps and scripts that run it,
+	// left or left_offline, and a sentence for people on standard error.
+	word, sentence := "left", "This machine follows no server: nothing to leave."
+	if server := c.Status().Server; server != nil {
+		where := cmp.Or(server.Name, server.Address)
+		sentence = fmt.Sprintf("This machine left %s.", where)
+		if st := c.Leave(ctx); st.Error == workers.ErrLeftOffline {
+			word = string(workers.ErrLeftOffline)
+			sentence = fmt.Sprintf("This machine forgot %s, which couldn't be told: remove it on %s's Transcoding page.", where, where)
+		}
 	}
-	where := cmp.Or(server.Name, server.Address)
-	if st := c.Leave(ctx); st.Error == workers.ErrLeftOffline {
-		_, err = fmt.Fprintf(w, "This machine forgot %s, which couldn't be told: remove it on %s's Transcoding page.\n", where, where)
-		return err
-	}
-	_, err = fmt.Fprintf(w, "This machine left %s.\n", where)
+	_, _ = fmt.Fprintln(says, sentence)
+	_, err = fmt.Fprintln(out, word)
 	return err
 }
 
