@@ -18,7 +18,7 @@ final class LiveGuideTests: XCTestCase {
     func testTheHeroFollowsFocusAndSelectWatches() {
         let app = XCUIApplication()
         app.launchArguments = ["-fakes", "-fakesLiveGuide", "-tab", "liveTV"]
-        app.launch()
+        app.launchInOneHalfHour()
         let first = app.buttons["live-cell-2.1-Quiz Parlor"]
         let sleuth = app.buttons["live-cell-4.1-The Sleuth Files"]
         XCTAssertTrue(first.waitUntilExists(timeout: 15))
@@ -44,7 +44,7 @@ final class LiveGuideTests: XCTestCase {
     func testSelectOnALaterProgrammeOpensItsSheet() {
         let app = XCUIApplication()
         app.launchArguments = ["-fakes", "-fakesLiveGuide", "-tab", "liveTV"]
-        app.launch()
+        app.launchInOneHalfHour()
         let first = app.buttons["live-cell-2.1-Quiz Parlor"]
         XCTAssertTrue(first.waitUntilExists(timeout: 15))
         for _ in 0..<4 where !first.hasFocus { remote.press(.down) }
