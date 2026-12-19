@@ -49,6 +49,9 @@ the user asks in this conversation; see Authority in the root file.
   browser-only (no router, Tailwind, `EventSource` or `window` at load).
   What each server event refetches is one table both apps dispatch through,
   `src/api/eventInvalidation.ts`: a new event that changes cached data goes there.
+  The web's stream (`useServerEvents` in `src/api/events.ts`) is opened for
+  each sign-in and closed on signing out: an EventSource the server refuses
+  with a 401 never tries again.
 - **Logic in `src/lib`**, tested with Vitest; components render. A rule that
   decides something (which quality, which episode, whether a sign-in may
   continue) belongs in a tested function, not inline in JSX.
@@ -327,7 +330,7 @@ the user asks in this conversation; see Authority in the root file.
   sections (`src/pages/settings/transcoding/Workers.tsx`), Add a worker at
   `transcoding/workers/add/<step>` (`AddWorker.tsx`), a worker's page at
   `transcoding/workers/<name>` (`Worker.tsx`) and the approval page at
-  `transcoding/approve?code=XXXX` (`Approve.tsx`), the last three loaded only
+  `transcoding/approve?request=<id>` (`Approve.tsx`), the last three loaded only
   when opened; their words and rules are `src/lib/workers.ts`, and Activity's
   machines card and "Converting on" come from what `/api/activity` already
   sends. From API level 48 a machine of its own (a Mac, a PC, Linux, Docker)
@@ -337,47 +340,66 @@ the user asks in this conversation; see Authority in the root file.
   and it stays listed, not seen since a day, until removed. The admin types
   the code the machine shows, and the server checks it (problem type
   `wrong-code`, said under the field): requests carry no code, so a hurried
-  click can't approve a machine nobody started. The Mac and Windows apps
-  open the approval page with the code in its address and `from=app`: the
-  page shows the machine and its code to compare, and Approve asks the
-  server for a grant (`grantJoinRequest`), which approves nothing by
-  itself, and hands it to the app on the asking machine
-  (`watchmymedia-worker://approved?request=…&grant=…`, `grantReturn`), which
-  redeems it. The page watches the hub for the worker and, if the app
-  hasn't finished within `APP_ANSWER_MS`, asks for the code the machine
-  shows. Any other link only finds the request and the code is typed, so
-  a link someone sends with a code filled in can't approve their machine;
+  click can't approve a machine nobody started. No link carries a code:
+  an approval link names the request by its ID (`?request=<id>`), the page
+  finds it in `workersHubQuery`, and a `code` an older link carries is
+  taken out of the address as the page opens and never drawn, filled in or
+  sent (`approveSearch` and `withoutCode` in `src/lib/joinCode.ts`, read
+  from `searchStr`, since the router's parsing turns an ID of digits into a
+  number). The Mac and Windows apps add `from=app`: the page says
+  approving there lets in that machine alone, and Approve asks the server
+  for a grant (`grantJoinRequest`, an empty body), which approves nothing
+  by itself, and hands it to the app on the asking machine
+  (`watchmymedia-worker://approved?request=…&grant=…`, `grantReturn`),
+  which redeems it. While the grant lasts the page looks every few seconds,
+  reads the list again at `APP_ANSWER_MS` before saying anything, then
+  offers the code the machine shows, typed into an empty field; the worker
+  the request became is the one `approvedFor` finds (its name, approved
+  since it asked). Leaving while the app holds a grant takes it back first
+  (`cancelWorkerGrant`), and says the machine wasn't approved only once it
+  is; when that fails it says the machine may still be approved and keeps
+  watching. Any other link only finds the request and the code is typed;
   "this Mac" and "this PC" are said only on `from=app` pages. Turn away is
   on Transcoding only. A hand-back goes through `handBack`, after the page
   says what happened, since a browser without the app does nothing with
-  the address. A signed-out person reaches the page through the sign-in in
-  place, and a sign-in made there for it ends at every ending (approved,
-  Not now, Close, Exit and the breadcrumb, through `FlowFrame`'s
-  `leaving`), with a failed sign-out said on the page
-  (`src/lib/appLink.ts`); only that session ends, so a browser that arrived
-  signed in stays so, and the sign-in card then says how it was answered. Read the code from `searchStr`
-  (`approveSearch` in `src/lib/joinCode.ts`), since the router's parsing
-  turns a code like `2E99` into a number. A cluster and Docker Compose
+  the address; Firefox's frame stays until the approval is confirmed or
+  the page goes, and the server's content policy frames the scheme
+  (`server/internal/api/testdata/csp-default.txt`, which
+  `src/lib/workers.test.ts` reads). A signed-out person reaches the page
+  through the sign-in in place, which notes the request in sessionStorage
+  (`src/lib/appLink.ts`); every ending (approved, Not now, Close, Exit,
+  the breadcrumb, Open Transcoding, through `FlowFrame`'s `leaving`) signs
+  that sign-in out before handing back, and keeps the note until signing
+  out worked, saying a failure with Try signing out again. Only that
+  session ends, so a browser that arrived signed in stays so, and the
+  sign-in card then says how it was answered. Each change of state is said
+  in a polite live region. A cluster and Docker Compose
   still join with a key in their file (Kubernetes and Docker Compose in Add
   a worker). The hub reads `workersHubQuery` with no
   interval, and the `workers.changed` event reads it again when a machine
   asks, is answered or lapses, or a worker joins or leaves, which is how Add
   a worker's Start it step moves on by itself. Only the check step for a
-  key in a file (Kubernetes, Docker Compose) asks on a timer (`workersHubLookingQuery`, while it is on screen), and a
-  worker's page and Add a worker's Ready only while its test runs or its
+  key in a file (Kubernetes, Docker Compose) asks on a timer (`workersHubLookingQuery`, while it is on screen), the
+  approval page while a grant it handed out lasts, and a worker's page and Add a worker's Ready only while its test runs or its
   last plays finish (`workerPagePoll`); when the events have been out of
   reach for a few seconds (`useEventsDown`), Start it and Ready look every
   few seconds too, say so, and offer Look again. A new key is shown once: Add a
   worker holds it in component state, so Back shows it again and leaving
   the flow drops it; where it runs and what it saw are kept for the tab
-  (`keptJoin`), so a reload stays on its step. A request named like a worker
+  (`keptJoin`), so a reload stays on its step, and dropped on Done and
+  Exit; Ready for a worker removed or renamed since goes back to Start it
+  and says so. A request named like a worker
   (the same name set up again, or one made to pass for it) says so; names
   are compared as they look, by `src/lib/lookAlike.ts`, from Unicode's
   confusables data, which `pnpm gen:confusables` writes to
   `src/lib/confusables.ts` at the version `scripts/confusables.mjs` names.
   A machine answered, turned
-  away or gone keeps a line where its row was, and a typed code is kept by
-  request id (`asking.ts`). Making and revoking a key, approving a machine
+  away or gone keeps a line where its row was, the newest five, with older
+  ones folded into one (`foldStopped`); focus moves to a line only from the
+  row that held it, without scrolling; a hold lifted elsewhere or lapsed
+  says the address can ask again; a typed code is kept by request id; and
+  what is below the section stays still as it grows (`useKeepBelowStill`,
+  all in `asking.ts`). Making and revoking a key, approving a machine
   and removing a worker are `guarded` and go through `withConfirm`. The Linux, Docker and update
   lines are the server's (`commands`, with each GPU's and `update`), shown
   as given: the page builds none.
