@@ -366,13 +366,20 @@ the user asks in this conversation; see Authority in the root file.
   the page goes, and the server's content policy frames the scheme
   (`server/internal/api/testdata/csp-default.txt`, which
   `src/lib/workers.test.ts` reads). A signed-out person reaches the page
-  through the sign-in in place, which notes the request in sessionStorage
-  (`src/lib/appLink.ts`); every ending (approved, Not now, Close, Exit,
-  the breadcrumb, Open Transcoding, through `FlowFrame`'s `leaving`) signs
-  that sign-in out before handing back, and keeps the note until signing
-  out worked, saying a failure with Try signing out again. Only that
-  session ends, so a browser that arrived signed in stays so, and the
-  sign-in card then says how it was answered. Each change of state is said
+  through the sign-in in place, which names the request to the server
+  (`forApproval`, by password or passkey) and notes it in sessionStorage
+  (`src/lib/appLink.ts`). The server ends that sign-in when the request
+  ends, ten minutes at most, and refuses it for a request no longer
+  waiting (`approval-ended`) or an account that isn't an admin's
+  (`approval-needs-admin`), signing nobody in. Every ending (approved, Not
+  now, Close, Exit, the breadcrumb, Open Transcoding, through
+  `FlowFrame`'s `leaving`) signs it out too before handing back, counting
+  the 401 for a sign-in the server ended first as signed out, and keeps
+  the note until signing out worked, saying a failure with Try signing out
+  again. Only that session ends, so a browser that arrived signed in stays
+  so. The sign-in card then says how it was answered, or, when a call
+  found the sign-in ended before the page could say, that it has ended,
+  after a reload too. Each change of state is said
   in a polite live region. A cluster and Docker Compose
   still join with a key in their file (Kubernetes and Docker Compose in Add
   a worker). The hub reads `workersHubQuery` with no

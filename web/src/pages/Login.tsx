@@ -1,6 +1,7 @@
 import { useCallback, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useRouterState } from '@tanstack/react-router'
+import { Link, useRouterState } from '@tanstack/react-router'
+import { problemOf } from '../api/problems'
 import { serverQuery } from '../api/queries'
 import { useAuth, type User } from '../authContext'
 import { BrandLockup } from '../components/BrandMark'
@@ -9,7 +10,10 @@ import { usePasskeySupport } from '../components/passkeys'
 import { SignInCheck } from '../components/SignInCheck'
 import { usePasskeySignIn } from '../components/usePasskeySignIn'
 import { useApprovalLink } from '../components/approvalLink'
-import { approvalAnsweredHere, appLinkCode, forgetSignedInForApp, forgetSignedInToApprove, linkSearch, noteSignedInForApp, noteSignedInToApprove } from '../lib/appLink'
+import {
+  APPROVAL_SIGN_IN_ENDED, approvalAnsweredHere, approvalRefusalWords, appLinkCode, forgetSignedInForApp, forgetSignedInToApprove, linkSearch, noteSignedInForApp, noteSignedInToApprove,
+  signedInToApprove,
+} from '../lib/appLink'
 import { gaveToken, tokenToSend, type CheckToken } from '../lib/checkToken'
 import { parseSettingsPath } from '../lib/settingsRoutes'
 
@@ -51,17 +55,32 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
     if (forApproval) noteSignedInToApprove(forApproval)
     await passkeySignedIn(user)
   }, [forApp, forApproval, passkeySignedIn])
-  const passkey = usePasskeySignIn(passkeys, signedIn)
+  const passkey = usePasskeySignIn(passkeys, signedIn, forApproval)
 
   const server = useQuery(serverQuery)
   const serverName = server.data?.name
 
   // Answered on the approval page, which ended the sign-in made for it: say so, with nothing to sign in to.
   const answeredHere = approving ? approvalAnsweredHere() : null
+  // The server ended the sign-in made here for the approval, with its
+  // request, before the page could say how: as this card appears, the
+  // tab's note of it is still there with no answer. Read once, as signing
+  // in here notes it too. The note stays, so a reload says the same, and
+  // the page's own ending, if it is still on its way, finds it and says
+  // how it was answered, which this card then shows instead.
+  const [endedHere] = useState(() => !!forApproval && signedInToApprove(forApproval) && !approvalAnsweredHere())
   if (answeredHere) {
     return (
       <Card serverName={serverName} title={answeredHere.title} sub={answeredHere.lede}>
         <p className="text-[13px] text-neutral-400">This browser is signed out again: you signed in only to approve it.</p>
+      </Card>
+    )
+  }
+
+  if (endedHere && approving) {
+    return (
+      <Card serverName={serverName} title={APPROVAL_SIGN_IN_ENDED.title} sub={APPROVAL_SIGN_IN_ENDED.lede}>
+        <Link to="/settings/transcoding" className="btn btn-primary btn-lg w-full">Sign in to Transcoding</Link>
       </Card>
     )
   }
@@ -110,12 +129,14 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
             else {
               if (forApp) noteSignedInForApp(forApp)
               if (forApproval) noteSignedInToApprove(forApproval)
-              await auth.login(name, password, token ?? undefined)
+              await auth.login(name, password, token ?? undefined, forApproval ?? undefined)
             }
           } catch (err) {
             if (forApp) forgetSignedInForApp()
             if (forApproval) forgetSignedInToApprove(forApproval)
-            setError(err instanceof Error ? err.message : String(err))
+            const problem = problemOf(err)
+            const refused = problem === 'approval-ended' || problem === 'approval-needs-admin' ? approvalRefusalWords(problem) : null
+            setError(refused ? `${refused.title}. ${refused.body}` : err instanceof Error ? err.message : String(err))
             setHeld(null)
             setWidget((n) => n + 1)
             // Protection may have been turned on or off since this page

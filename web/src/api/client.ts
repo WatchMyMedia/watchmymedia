@@ -1,4 +1,4 @@
-import createClient, { type Client } from 'openapi-fetch'
+import createClient, { type Client, type Middleware } from 'openapi-fetch'
 import type { paths } from './schema'
 import { SEE_AS_READ_ONLY, seeAsRequest } from '../lib/seeAs'
 
@@ -36,13 +36,18 @@ pageClient.use({
     request.headers.set('X-View-As', String(viewAs))
     return request
   },
+})
+
+/** Fires UNAUTHORIZED_EVENT for a 401 outside the auth routes: the session has ended. The tests' stand-in server uses it too. */
+export const signedOutWatch: Middleware = {
   onResponse({ response }) {
     if (response.status === 401 && !response.url.includes('/api/auth/') && !response.url.includes('/api/setup')) {
       window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
     }
     return response
   },
-})
+}
+pageClient.use(signedOutWatch)
 
 /**
  * The client every query and mutation here calls. The web app and the Cast

@@ -9,14 +9,14 @@ import type { PasskeySignIn, SignInView } from '../lib/passkeySignIn'
 const loadSignIn = lazyLoad(() => import('../lib/passkeySignIn'))
 
 /** One sign-in page's passkeys, while they are offered: made once their code has loaded. */
-type Card = { view: SignInView<User>; controller: PasskeySignIn<User> | null; gone: boolean }
+type Card = { view: SignInView<User>; controller: PasskeySignIn<User> | null; gone: boolean; forApproval: () => string | null }
 
 /** The card's sign-in, made and listening once its code is here; null when the page has gone meanwhile. */
 async function ready(card: Card): Promise<PasskeySignIn<User> | null> {
   const { passkeySignIn } = await loadSignIn()
   if (card.gone) return null
   if (!card.controller) {
-    card.controller = passkeySignIn<User>(card.view)
+    card.controller = passkeySignIn<User>(card.view, card.forApproval)
     card.controller.visibility(document.visibilityState === 'visible')
     void card.controller.listen()
   }
@@ -30,16 +30,18 @@ async function ready(card: Card): Promise<PasskeySignIn<User> | null> {
  * code doesn't load, the list stays empty and the button says the server
  * couldn't be reached, then tries again when it is pressed again.
  */
-export function usePasskeySignIn(enabled: boolean, signedIn: (user: User) => Promise<void>) {
+export function usePasskeySignIn(enabled: boolean, signedIn: (user: User) => Promise<void>, forApproval: string | null = null) {
   const [waiting, setWaiting] = useState(false)
   const [problem, setProblem] = useState<PasskeyMessage | null>(null)
   const card = useRef<Card | null>(null)
   const onSignedIn = useRef(signedIn)
   useEffect(() => { onSignedIn.current = signedIn }, [signedIn])
+  const approval = useRef(forApproval)
+  useEffect(() => { approval.current = forApproval }, [forApproval])
 
   useEffect(() => {
     if (!enabled) return
-    const mine: Card = { view: { waiting: setWaiting, problem: setProblem, signedIn: (user) => onSignedIn.current(user) }, controller: null, gone: false }
+    const mine: Card = { view: { waiting: setWaiting, problem: setProblem, signedIn: (user) => onSignedIn.current(user) }, controller: null, gone: false, forApproval: () => approval.current }
     card.current = mine
     // Only coming back to the page fetches options again, never a timer:
     // the person may be in the browser's window when one would fire.

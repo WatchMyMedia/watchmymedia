@@ -15,6 +15,13 @@ import { ApproveWorkerPage } from './Approve'
 
 // The approval page pressed, as a person uses it, against a stand-in server.
 
+// What the sign-in card hands its passkeys, with the real hook behind it.
+const passkeyCards = vi.hoisted(() => [] as unknown[][])
+vi.mock('../../../components/usePasskeySignIn', async (real) => {
+  const m = await real<typeof import('../../../components/usePasskeySignIn')>()
+  return { usePasskeySignIn: (...a: Parameters<typeof m.usePasskeySignIn>) => { passkeyCards.push(a); return m.usePasskeySignIn(...a) } }
+})
+
 const ID = '0a1b2c3d4e5f6789'
 const at = (query: string) => `/settings/transcoding/approve?${query}`
 const forApp = at(`request=${ID}&from=app`)
@@ -404,14 +411,25 @@ describe('the sign-in made for the approval', () => {
     return null
   }
 
-  /** A server where Robin is signed out, signs in, and signs out with the reply `out` gives. */
+  /** What the server answers a call made with a session that has ended. */
+  const SIGNED_OUT = { status: 401, body: { title: 'Unauthorized', status: 401, detail: 'sign in required' } }
+
+  /**
+   * A server where Robin is signed out, signs in, and signs out with the
+   * reply `out` gives. `ended` ends the sign-in as the server does when
+   * the request does: every call after it, signing out too, finds it gone.
+   */
   function signedOut(out: () => { status: number; body?: unknown } = () => ({ status: 204 })) {
     const s = asking()
     let user: { id: number; name: string; isAdmin: boolean } | null = null
     s.server.on('GET', '/api/auth/status', () => ({ status: 200, body: { setupRequired: false, adminAllowed: true, onAdminNetwork: true, user } }))
     s.server.on('POST', '/api/auth/login', () => { user = { id: 1, name: 'Robin', isAdmin: true }; return { status: 200, body: user } })
-    s.server.on('POST', '/api/auth/logout', () => { const a = out(); if (a.status < 300) user = null; return a })
-    return s
+    s.server.on('POST', '/api/auth/logout', () => { if (!user) return SIGNED_OUT; const a = out(); if (a.status < 300) user = null; return a })
+    const ended = () => {
+      user = null
+      for (const [method, path] of [['GET', '/api/settings/workers'], ['GET', '/api/server'], ['POST', GRANT], ['DELETE', GRANT], ['POST', APPROVE]]) s.server.on(method, path, () => SIGNED_OUT)
+    }
+    return { ...s, ended }
   }
 
   async function signIn(path = forApp) {
@@ -529,6 +547,99 @@ describe('the sign-in made for the approval', () => {
     expect(approvalAnsweredHere()).toBeNull()
     // The app is handed back to all the same.
     expect(assign).toHaveBeenCalledWith(APP_RETURN.closed)
+  })
+
+  it('names the request in the sign-in, so the server ends it with the request', async () => {
+    const { server } = signedOut()
+    await signIn()
+    expect(server.to('POST', '/api/auth/login').map((s) => s.body)).toEqual([{ name: 'Robin', password: 'stand-in-password', forApproval: ID }])
+    // And a passkey's sign-in would name it too.
+    expect(passkeyCards.at(-1)?.[2]).toBe(ID)
+  })
+
+  it('approved with the code typed, as the server ends the sign-in: the sign-out finds it ended, and the card says it is approved', async () => {
+    const { server, ended } = signedOut()
+    server.on('POST', APPROVE, () => { ended(); return { status: 200, body: JOINED } })
+    const d = await signIn(at(`request=${ID}`))
+    await type(d.input(/^Code Robin’s Mac mini shows/), '4f7k')
+    await press(d.button(/^Approve/))
+    await settle()
+    expect(server.to('POST', '/api/auth/logout')).toHaveLength(1)
+    expect(d.words()).toContain('Robin’s Mac mini is approved')
+    expect(d.words()).toContain('This browser is signed out again: you signed in only to approve it.')
+    expect(d.words()).not.toContain('still signed in')
+    expect(signedInToApprove(ID)).toBe(false)
+  })
+
+  it('Not now with a grant out: taking it back ends the sign-in on the server, and the card says the Mac wasn’t approved', async () => {
+    const { server, ended } = signedOut()
+    server.on('DELETE', GRANT, () => { ended(); return { status: 204 } })
+    const d = await signIn()
+    await press(d.button('Approve'))
+    await press(d.button('Not now'))
+    await settle()
+    expect(server.to('DELETE', GRANT)).toHaveLength(1)
+    expect(assign).toHaveBeenLastCalledWith(APP_RETURN.closed)
+    expect(d.words()).toContain('Robin’s Mac mini wasn’t approved')
+    expect(d.words()).toContain('This browser is signed out again')
+    expect(d.words()).not.toContain('still signed in')
+  })
+
+  it('when a read finds the sign-in ended while Not now takes the grant back, the card that appeared then says how it was answered', async () => {
+    const { server, ended } = signedOut()
+    let answer = () => {}
+    const answered = new Promise<void>((r) => { answer = r })
+    server.on('DELETE', GRANT, async () => { ended(); await answered; return { status: 204 } })
+    const d = await signIn()
+    await press(d.button('Approve'))
+    await press(d.button('Not now'))
+    // The page reads the list meanwhile, and finds the sign-in gone before the take-back's answer comes.
+    await heard(d)
+    expect(d.words()).toContain('This sign-in has ended')
+    answer()
+    await settle()
+    expect(server.to('DELETE', GRANT)).toHaveLength(1)
+    expect(d.words()).toContain('Robin’s Mac mini wasn’t approved')
+    expect(d.words()).not.toContain('This sign-in has ended')
+    expect(assign).toHaveBeenLastCalledWith(APP_RETURN.closed)
+  })
+
+  it('ended by the server before the page could say how, as when the app redeems the grant: the card says the sign-in has ended, and a reload says the same', async () => {
+    const { server, joined, ended } = signedOut()
+    let d = await signIn()
+    await press(d.button('Approve'))
+    joined()
+    ended()
+    await heard(d)
+    expect(d.words()).toContain('This sign-in has ended')
+    expect(d.words()).toContain('It was only for approving a machine, so it ended when the machine’s request did. Transcoding says how it went.')
+    expect(d.maybeButton('Sign in')).toBeUndefined()
+    // Nothing more is asked of the server, and the app was handed its grant once.
+    expect(server.to('POST', '/api/auth/logout')).toEqual([])
+    expect(assign).toHaveBeenCalledTimes(1)
+    d = await draw(() => <AuthProvider><Gate /></AuthProvider>, { path: forApp })
+    await settle()
+    expect(d.words()).toContain('This sign-in has ended')
+    await press(document.querySelector<HTMLAnchorElement>('a[href="/settings/transcoding"]')!)
+    expect(d.path()).toBe('/settings/transcoding')
+  })
+
+  it('a sign-in for a request that has ended, or with an account that isn’t an admin’s, is refused and says why', async () => {
+    const { server } = signedOut()
+    const refuse = (status: number, type: string) => server.on('POST', '/api/auth/login', () => ({ status, body: { type: `https://watchmy.media/problems/${type}`, title: 'Refused', status, detail: 'the server’s words' } }))
+    refuse(404, 'approval-ended')
+    const d = await draw(() => <AuthProvider><Gate /></AuthProvider>, { path: forApp })
+    await type(d.input('Name'), 'Robin')
+    await type(d.input('Password'), 'stand-in-password')
+    await press(d.button('Sign in'))
+    await settle()
+    expect(d.words()).toContain('That machine is no longer asking. Its request was answered or ran out, so this browser wasn’t signed in.')
+    expect(signedInToApprove(ID)).toBe(false)
+    refuse(403, 'approval-needs-admin')
+    await press(d.button('Sign in'))
+    await settle()
+    expect(d.words()).toContain('Only an admin can approve a worker. That account isn’t an admin’s, so this browser wasn’t signed in.')
+    expect(d.words()).toContain('Sign in to approve a worker')
   })
 
   it('a browser that arrived signed in stays signed in', async () => {

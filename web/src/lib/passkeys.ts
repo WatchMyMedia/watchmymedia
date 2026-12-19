@@ -119,6 +119,9 @@ export type PasskeyFailure =
   | 'unreachable'
   /** The browser refused for a reason of its own. */
   | 'browser'
+  /** A sign-in only to approve a machine: its request isn't waiting, or the account isn't an admin's. */
+  | 'approval-ended'
+  | 'approval-needs-admin'
   | 'other'
 
 const closedNames = new Set(['NotAllowedError', 'AbortError', 'TimeoutError'])
@@ -139,6 +142,8 @@ const BY_PROBLEM: Partial<Record<Problem, PasskeyFailure>> = {
   'passkey-address': 'address',
   'passkey-browser-only': 'other',
   'confirm-password': 'confirm',
+  'approval-ended': 'approval-ended',
+  'approval-needs-admin': 'approval-needs-admin',
 }
 
 /**

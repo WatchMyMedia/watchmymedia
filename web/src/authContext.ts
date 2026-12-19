@@ -25,7 +25,8 @@ export type AuthState = {
 
 export type AuthContextValue = AuthState & {
   refresh: () => Promise<void>
-  login: (name: string, password: string, challengeToken?: string) => Promise<void>
+  /** With `forApproval`, a sign-in only to approve that machine's request, which ends with it. */
+  login: (name: string, password: string, challengeToken?: string, forApproval?: string) => Promise<void>
   setup: (name: string, password: string, challengeToken?: string) => Promise<void>
   /** After a passkey sign-in, which the server answers as a password sign-in. */
   signedIn: (user: User) => Promise<void>

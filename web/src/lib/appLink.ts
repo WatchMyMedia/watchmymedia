@@ -64,14 +64,15 @@ export function forgetSignedInForApp() {
 
 // The approval page (/settings/transcoding/approve?request=…, with
 // from=app when the machine's own app opened it) works otherwise. A
-// sign-in made on it is for that approval alone: the sign-in card notes
-// the request it was made for, and the server ends that session with the
-// request, ten minutes at most, so a tab closed or a window left open
-// leaves nothing behind. The page also signs out at every ending it can
-// (approved, Not now, Close, Exit, the breadcrumb, Open Transcoding), and
-// the note is kept for the tab, so a reload still knows. Only that
-// session ends: a browser that arrived signed in stays signed in. The
-// sign-in card then shows how the approval was answered.
+// sign-in made on it is for that approval alone: the sign-in card sends
+// the request's ID (forApproval) and notes it for the tab, so a reload
+// still knows, and the server ends that session when the request ends,
+// ten minutes at most, so a tab closed or a window left open leaves
+// nothing behind. The page also signs out at every ending it can
+// (approved, Not now, Close, Exit, the breadcrumb, Open Transcoding). Only
+// that session ends: a browser that arrived signed in stays signed in.
+// The sign-in card then shows how the approval was answered, or, when the
+// server ended the session before the page could say, that it has ended.
 
 const APPROVAL_SIGN_IN = 'wmm.signedInToApprove.'
 
@@ -104,7 +105,11 @@ export function forgetSignedInToApprove(request: string) {
 
 let answered: { title: string; lede: string } | null = null
 
-/** How the approval page answered before ending the sign-in made for it, for the sign-in card to say. */
+/**
+ * How the approval page answered before ending the sign-in made for it,
+ * for the sign-in card to say. The card may be up already, when a call
+ * found that sign-in ended by the server: signing out draws it again.
+ */
 export function noteApprovalAnswered(words: { title: string; lede: string }) {
   answered = words
 }
@@ -117,6 +122,24 @@ export function approvalAnsweredHere(): { title: string; lede: string } | null {
 /** Signing out after answering didn't work, so there is no answer to show on a sign-in card. */
 export function forgetApprovalAnswered() {
   answered = null
+}
+
+/**
+ * The sign-in card on the approval page, once the server ended the sign-in
+ * made there before the page could say how: the request ended (approved,
+ * turned away, its grant taken back, or run out), and only the machine,
+ * or Transcoding, can say which.
+ */
+export const APPROVAL_SIGN_IN_ENDED = {
+  title: 'This sign-in has ended',
+  lede: 'It was only for approving a machine, so it ended when the machine’s request did. Transcoding says how it went.',
+}
+
+/** A sign-in only for an approval that the server refused, as the sign-in card says it: nobody was signed in. */
+export function approvalRefusalWords(problem: 'approval-ended' | 'approval-needs-admin'): { title: string; body: string } {
+  return problem === 'approval-ended'
+    ? { title: 'That machine is no longer asking', body: 'Its request was answered or ran out, so this browser wasn’t signed in.' }
+    : { title: 'Only an admin can approve a worker', body: 'That account isn’t an admin’s, so this browser wasn’t signed in.' }
 }
 
 const frames = new Set<HTMLIFrameElement>()

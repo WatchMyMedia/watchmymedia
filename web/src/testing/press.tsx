@@ -9,7 +9,7 @@ import createClient from 'openapi-fetch'
 import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { vi } from 'vitest'
-import { setApiClient } from '../api/client'
+import { setApiClient, signedOutWatch } from '../api/client'
 import type { paths } from '../api/schema'
 import { AuthContext, type AuthContextValue } from '../authContext'
 
@@ -46,7 +46,10 @@ export function fakeServer() {
     }
     return json(404, { title: 'Not Found', status: 404, detail: `No stand-in for ${input.method} ${url.pathname}` })
   }
-  setApiClient(createClient<paths>({ baseUrl: 'http://wmm.test', fetch }))
+  // A 401 outside the auth routes says the session ended, as the page's own client does.
+  const client = createClient<paths>({ baseUrl: 'http://wmm.test', fetch })
+  client.use(signedOutWatch)
+  setApiClient(client)
   return {
     sent,
     on(method: string, path: string, handler: Handler) {

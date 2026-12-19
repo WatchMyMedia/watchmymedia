@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api/client'
 import { CONFIRM_PASSWORD_TYPE } from '../api/withConfirm'
+import { approvalRefusalWords } from './appLink'
 import { passkeyMessage } from './passkeyMessages'
-import { PasskeyCeremonyError } from './passkeys'
+import { forgetAfterSignIn, PasskeyCeremonyError } from './passkeys'
 
 const problem = (name: string) => `https://watchmy.media/problems/${name}`
 const refusal = (status: number, detail: string, extra: { type?: string; retryAfter?: number } = {}) =>
@@ -16,6 +17,13 @@ describe('the words for a failed ceremony', () => {
     expect(passkeyMessage(closed, 'add')?.title).toBe('No passkey was made')
     expect(passkeyMessage(closed, 'confirm')?.body).toMatch(/use your password\.$/)
     expect(passkeyMessage(closed, 'password')?.body).toMatch(/enter your current password\.$/)
+  })
+  it('a sign-in only to approve a machine says why nobody was signed in, as the password’s does, and keeps the passkey', () => {
+    for (const [status, name] of [[404, 'approval-ended'], [409, 'approval-ended'], [403, 'approval-needs-admin']] as const) {
+      const e = new PasskeyCeremonyError('finish', refusal(status, 'the server’s words', { type: problem(name) }), 'cred')
+      expect(passkeyMessage(e, 'sign-in')).toMatchObject({ failure: name, ...approvalRefusalWords(name) })
+      expect(forgetAfterSignIn(e)).toBeUndefined()
+    }
   })
   it('words an unknown passkey for each place', () => {
     const unknown = new PasskeyCeremonyError('finish', refusal(401, 'that passkey didn\'t work here'), 'cred')
