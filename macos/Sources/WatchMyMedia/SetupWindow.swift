@@ -504,9 +504,9 @@ struct FaultCard: View {
     var body: some View {
         let words = Self.words(fault, server: server, code: code)
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: words.warning ? "exclamationmark.triangle.fill" : "xmark.octagon.fill")
+            Image(systemName: words.mark.symbol)
                 .font(.title2)
-                .foregroundStyle(words.warning ? Color.orange : Color.red)
+                .foregroundStyle(words.mark.color)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {
                 Text(words.title).font(.headline).accessibilityAddTraits(.isHeader)
@@ -530,8 +530,31 @@ struct FaultCard: View {
     struct Words: Equatable {
         var title: String
         var text: String
-        var warning: Bool
+        var mark: Mark
         var fixes: [Labelled]
+    }
+
+    /// What a card is: a problem, something to see to, or a wait that
+    /// passes by itself, marked in the yellow of the menu's dot for the
+    /// same state.
+    enum Mark: Equatable {
+        case problem, warning, wait
+
+        var symbol: String {
+            switch self {
+            case .problem: return "xmark.octagon.fill"
+            case .warning: return "exclamationmark.triangle.fill"
+            case .wait: return "clock.fill"
+            }
+        }
+
+        var color: Color {
+            switch self {
+            case .problem: return .red
+            case .warning: return .orange
+            case .wait: return Color(nsColor: WorkerSummary.Mark.busy.color)
+            }
+        }
     }
 
     struct Labelled: Equatable {
@@ -544,35 +567,35 @@ struct FaultCard: View {
         case .localNetwork:
             return Words(title: "WatchMyMedia can't look on your network",
                 text: "macOS asked the first time, and the answer was Don't Allow. Turn on WatchMyMedia in Privacy & Security › Local Network.",
-                warning: false, fixes: [Labelled(label: "Open Privacy & Security", fix: .openPrivacy), Labelled(label: "Try Again", fix: .lookAgain)])
+                mark: .problem, fixes: [Labelled(label: "Open Privacy & Security", fix: .openPrivacy), Labelled(label: "Try Again", fix: .lookAgain)])
         case .noAnswer:
             return Words(title: "\(server) didn't answer",
                 text: "Check that it's on and that this Mac is on the same network. This Mac keeps trying.",
-                warning: false, fixes: [Labelled(label: "Try Again", fix: .tryAgain), Labelled(label: "Choose Another Server", fix: .chooseAnother)])
+                mark: .problem, fixes: [Labelled(label: "Try Again", fix: .tryAgain), Labelled(label: "Choose Another Server", fix: .chooseAnother)])
         case .notLocal:
             return Words(title: "\(server) only lets in machines on its own network",
                 text: "This Mac reaches it from outside, such as through a VPN. Join the network the server is on, then try again.",
-                warning: false, fixes: [Labelled(label: "Try Again", fix: .tryAgain)])
+                mark: .problem, fixes: [Labelled(label: "Try Again", fix: .tryAgain)])
         case .turnedAway(let after):
             let when = after.map { "This Mac can ask again after \(Self.time($0, now: now)); it won't ask by itself." }
                 ?? "This Mac won't ask again by itself."
             return Words(title: "\(server) turned this Mac away",
                 text: "An admin chose Turn Away. \(when)",
-                warning: true, fixes: [Labelled(label: "Choose Another Server", fix: .chooseAnother)])
+                mark: .warning, fixes: [Labelled(label: "Choose Another Server", fix: .chooseAnother)])
         case .expired:
             let ran = code.map { "Code \($0) ran out" } ?? "The code ran out"
             return Words(title: "Nobody approved this Mac in time",
                 text: "\(ran) after 10 minutes. Ask again for a new one, and approve it on \(server).",
-                warning: true, fixes: [Labelled(label: "Ask Again", fix: .askAgain)])
+                mark: .warning, fixes: [Labelled(label: "Ask Again", fix: .askAgain)])
         case .serverBehind(let theirs, let mine):
             return Words(title: "\(server) needs an update first",
                 text: "It's on \(theirs) and this Mac on \(mine). Update \(server), and this Mac joins by itself.",
-                warning: true, fixes: [Labelled(label: "Open \(server)", fix: .openServer)])
+                mark: .warning, fixes: [Labelled(label: "Open \(server)", fix: .openServer)])
         case .busy(let retry):
             let when = retry.map { RelativeDateTimeFormatter.full.localizedString(for: max($0, now), relativeTo: now) } ?? "in a moment"
             return Words(title: "Five machines are already waiting at \(server)",
                 text: "An admin has to approve or turn some away first. This Mac asks again by itself \(when).",
-                warning: true, fixes: [Labelled(label: "Choose Another Server", fix: .chooseAnother)])
+                mark: .warning, fixes: [Labelled(label: "Choose Another Server", fix: .chooseAnother)])
         case .noGPU(let plays, let canContinue):
             // As the Windows app says it of a graphics card, for a Mac's encoder.
             let count = plays > 0 ? ": up to \(plays == 1 ? "1 play" : "\(plays) plays") at once" : ""
@@ -581,24 +604,24 @@ struct FaultCard: View {
                 : "macOS didn't let it use the encoder, so this Mac would convert with its processor\(count), once an admin allows that on \(server)'s Transcoding page. Update macOS, then test again."
             var fixes = [Labelled(label: "Test Again", fix: .retest)]
             if canContinue { fixes.append(Labelled(label: "Continue with the Processor", fix: .continueOnProcessor)) }
-            return Words(title: "This Mac couldn't use its video encoder", text: text, warning: true, fixes: fixes)
+            return Words(title: "This Mac couldn't use its video encoder", text: text, mark: .warning, fixes: fixes)
         case .removed:
             return Words(title: "\(server) removed this Mac",
                 text: "An admin removed it on the server's page, so it no longer converts there. To help again, ask to join; an admin approves it once more.",
-                warning: true, fixes: [Labelled(label: "Ask Again", fix: .askAgain), Labelled(label: "Choose Another Server", fix: .chooseAnother)])
+                mark: .warning, fixes: [Labelled(label: "Ask Again", fix: .askAgain), Labelled(label: "Choose Another Server", fix: .chooseAnother)])
         case .serverChanged(let host):
             return Words(title: "\(server) doesn't know this Mac any more",
                 text: "Something at \(host ?? "its address") answers as \(server), but not with the key this Mac trusts. If \(server) was reinstalled or restored from a backup, ask to join it again. If not, leave this Mac as it is.",
-                warning: true, fixes: [Labelled(label: "Ask Again", fix: .askAgain)])
+                mark: .warning, fixes: [Labelled(label: "Ask Again", fix: .askAgain)])
         case .duplicate(let from):
             return Words(title: "This Mac's approval is in use on another machine",
                 text: "\(server) also sees it from \(from ?? "another address"), and lets in only one. That's usually a Mac restored from this one's backup. Join this Mac as a new machine, then remove the copy on the server's page.",
-                warning: true, fixes: [Labelled(label: "Join as a New Machine", fix: .newMachine)])
+                mark: .warning, fixes: [Labelled(label: "Join as a New Machine", fix: .newMachine)])
         case .proxied(let example):
             let address = example.map { ", such as \($0)" } ?? ""
             return Words(title: "\(server) is reached through a proxy",
                 text: "From there it can't tell that this Mac is on its network, so it lets no machine ask that way. Choose the server by its own address\(address).",
-                warning: false, fixes: [Labelled(label: "Enter an Address…", fix: .enterAddress), Labelled(label: "Choose Another Server", fix: .chooseAnother)])
+                mark: .problem, fixes: [Labelled(label: "Enter an Address…", fix: .enterAddress), Labelled(label: "Choose Another Server", fix: .chooseAnother)])
         case .cantUpdate(let version, let why, let retry):
             let title = "\(server) is on \(version)"
             // The installer waits longer after each failure, and says when.
@@ -608,62 +631,61 @@ struct FaultCard: View {
             case .turnedOff:
                 return Words(title: title,
                     text: "Update automatically is off, so this Mac doesn't install \(version) by itself. Turn it on, or install \(version) on this Mac yourself, and it joins.",
-                    warning: true, fixes: [Labelled(label: "Turn On Update Automatically", fix: .turnOnUpdates)])
+                    mark: .warning, fixes: [Labelled(label: "Turn On Update Automatically", fix: .turnOnUpdates)])
             case .notOut:
                 return Words(title: title,
                     text: "\(version) isn't out for Mac yet. This Mac looks for it again by itself\(when), installs it, and joins.",
-                    warning: false, fixes: [])
-            // Provisional sentences, until the updating boards' are approved.
+                    mark: .wait, fixes: [])
             case .tooOld:
                 return Words(title: title,
                     text: "\(version) is too old to download for this Mac. It joins once \(server) is on a newer release, or install \(version) on this Mac yourself.",
-                    warning: false, fixes: [])
+                    mark: .wait, fixes: [])
             case .limit:
                 return Words(title: title,
                     text: "This Mac has installed several versions in a short time, so it waits before the next. It installs \(version) by itself\(when), and joins.",
-                    warning: false, fixes: [])
+                    mark: .wait, fixes: [])
             case .download:
                 return Words(title: title,
                     text: "This Mac couldn't download \(version). It tries again by itself\(when), or install \(version) on this Mac yourself, and it joins.",
-                    warning: true, fixes: [])
+                    mark: .warning, fixes: [])
             case .untrusted:
                 return Words(title: title,
                     text: "The copy of \(version) this Mac downloaded wasn't signed by WatchMyMedia, so it wasn't installed. It tries again by itself\(when).",
-                    warning: true, fixes: [])
+                    mark: .warning, fixes: [])
             case .notWritable:
                 return Words(title: title,
                     text: "Install the new version by hand. This account can't replace WatchMyMedia: another account installed it, or it's on another disk. Once this Mac has \(version), it joins by itself.",
-                    warning: true, fixes: [byHand])
+                    mark: .warning, fixes: [byHand])
             case .plays:
                 return Words(title: title,
                     text: "The plays converting here didn't move to another machine within 30 minutes, so this Mac kept converting them. It tries again by itself\(when).",
-                    warning: false, fixes: [])
+                    mark: .wait, fixes: [])
             case .system:
                 return Words(title: title,
                     text: "macOS didn't let this Mac install \(version). It tries again by itself\(when), or install \(version) on this Mac yourself, and it joins.",
-                    warning: true, fixes: [])
+                    mark: .warning, fixes: [])
             case .noInstaller:
                 return Words(title: title,
                     text: "This copy of WatchMyMedia can't update itself. Install \(version) on this Mac, and it joins by itself.",
-                    warning: true, fixes: [byHand])
+                    mark: .warning, fixes: [byHand])
             case .failed:
                 return Words(title: title,
                     text: "This Mac couldn't install \(version). It tries again by itself\(when), or install \(version) on this Mac yourself, and it joins.",
-                    warning: true, fixes: [])
+                    mark: .warning, fixes: [])
             }
         case .refused:
             return Words(title: "\(server) no longer lets this Mac in",
                 text: "Its key no longer works there. Ask again to have an admin approve it.",
-                warning: true, fixes: [Labelled(label: "Ask Again", fix: .askAgain), Labelled(label: "Choose Another Server", fix: .chooseAnother)])
+                mark: .warning, fixes: [Labelled(label: "Ask Again", fix: .askAgain), Labelled(label: "Choose Another Server", fix: .chooseAnother)])
         case .twoServers(let addresses):
             return Words(title: "Two machines answer as \(server)",
                 text: "Machines at \(addresses.formatted(.list(type: .and))) both announce \(server), so this Mac joins neither. One may be a copy of the server. Choose the one that's yours.",
-                warning: true, fixes: [Labelled(label: "Choose Server…", fix: .chooseAnother)])
+                mark: .warning, fixes: [Labelled(label: "Choose Server…", fix: .chooseAnother)])
         case .leftOffline:
             // No button: the server that didn't answer wouldn't open either.
             return Words(title: "Left \(server)",
                 text: "\(server) didn't answer, so it still lists this Mac. Remove it on the server's Transcoding page when it's back.",
-                warning: true, fixes: [])
+                mark: .warning, fixes: [])
         }
     }
 }

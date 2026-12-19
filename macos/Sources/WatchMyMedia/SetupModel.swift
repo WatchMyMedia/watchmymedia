@@ -93,7 +93,7 @@ enum UpdateStep: Equatable {
 
 /// Why this Mac doesn't have its server's release: Update automatically
 /// is off, or the installer's last try failed.
-enum UpdateHold: Equatable {
+enum UpdateHold: Equatable, Hashable, CaseIterable {
     case turnedOff
     /// The update feed doesn't list it for Mac yet.
     case notOut

@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import SwiftUI
 import XCTest
 @testable import WatchMyMedia
 
@@ -265,7 +266,7 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(FaultCard.words(fault, server: "Robin's server", code: nil), FaultCard.Words(
             title: "Two machines answer as Robin's server",
             text: "Machines at 192.0.2.10 and 192.0.2.11 both announce Robin's server, so this Mac joins neither. One may be a copy of the server. Choose the one that's yours.",
-            warning: true, fixes: [FaultCard.Labelled(label: "Choose Server…", fix: .chooseAnother)]))
+            mark: .warning, fixes: [FaultCard.Labelled(label: "Choose Server…", fix: .chooseAnother)]))
         let summary = WorkerSummary.of(finding, server: "Robin's server", running: true, lastReached: nil, setUp: true)
         XCTAssertEqual(summary, WorkerSummary(mark: .problem, title: "Two machines answer as Robin's server",
                                               detail: "Choose yours in Settings", action: nil))
@@ -400,9 +401,18 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(UpdateHold(.limit), .limit)
         XCTAssertTrue(words(.tooOld).text.hasPrefix("3.3.1 is too old to download for this Mac."), words(.tooOld).text)
         XCTAssertTrue(words(.limit).text.contains("by itself at \(clock)"), words(.limit).text)
-        for why in [UpdateHold.notOut, .tooOld, .limit, .plays] {
-            XCTAssertFalse(words(why).warning, "a wait: \(why)")
+        // Waits, not faults: marked in the yellow of the menu's dot for the
+        // same state, and every other reason as something to see to.
+        for why in UpdateHold.allCases {
+            let wait: Set<UpdateHold> = [.notOut, .tooOld, .limit, .plays]
+            XCTAssertEqual(words(why).mark, wait.contains(why) ? .wait : .warning, "\(why)")
+            let menu = try XCTUnwrap(SetupFault.cantUpdate(version: "3.3.1", why: why, retry: at).inMenu)
+            XCTAssertEqual(words(why).mark == .wait, menu.mark == .busy, "the card and the menu agree: \(why)")
         }
+        XCTAssertEqual(FaultCard.Mark.wait.symbol, "clock.fill")
+        XCTAssertEqual(FaultCard.Mark.wait.color, Color(nsColor: WorkerSummary.Mark.busy.color))
+        XCTAssertEqual(FaultCard.Mark.warning.color, .orange)
+        XCTAssertEqual(FaultCard.Mark.problem.color, .red)
         for why in [UpdateHold.notOut, .tooOld, .limit, .download, .untrusted, .plays, .system, .failed] {
             XCTAssertEqual(words(why).title, "Robin's server is on 3.3.1")
             XCTAssertEqual(words(why).fixes, [], "it tries again by itself: \(why)")
@@ -410,7 +420,7 @@ final class SetupTests: XCTestCase {
         // Installed by hand: never a password, only the way to get it.
         XCTAssertEqual(words(.notWritable), FaultCard.Words(title: "Robin's server is on 3.3.1",
             text: "Install the new version by hand. This account can't replace WatchMyMedia: another account installed it, or it's on another disk. Once this Mac has 3.3.1, it joins by itself.",
-            warning: true, fixes: [FaultCard.Labelled(label: "Open Robin's server", fix: .openServer)]))
+            mark: .warning, fixes: [FaultCard.Labelled(label: "Open Robin's server", fix: .openServer)]))
         XCTAssertEqual(words(.noInstaller).fixes, [FaultCard.Labelled(label: "Open Robin's server", fix: .openServer)])
         XCTAssertEqual(words(.turnedOff, retry: nil).fixes, [FaultCard.Labelled(label: "Turn On Update Automatically", fix: .turnOnUpdates)])
 
