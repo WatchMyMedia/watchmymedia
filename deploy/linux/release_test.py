@@ -4,10 +4,10 @@ Drives release.sh as release.yml's packages job does, from stand-in archives
 and a throwaway key shaped like the real one, and reads what comes out: the
 eight packages (the server's and the worker's), who signed the .rpm files,
 the apt and dnf repositories' lists (repository.sh), down to every hash they
-name, and the worker's install script.
+name, the apt entry beside them, and the worker's install script.
 
 The script is for Linux: it needs rpmkeys (the rpm package), apt-ftparchive
-(apt-utils), createrepo_c and gpg. Without them these tests are skipped,
+(apt-utils), createrepo_c, dpkg-deb and gpg. Without them these tests are skipped,
 unless WMM_LINUX_RELEASE is set, as CI's job sets it after installing them:
 then a missing tool fails.
 
@@ -30,9 +30,10 @@ import package_test
 import signer
 
 HERE = pathlib.Path(__file__).resolve().parent
-TOOLS = ('rpmkeys', 'apt-ftparchive', 'createrepo_c', 'gpg')
+TOOLS = ('rpmkeys', 'apt-ftparchive', 'createrepo_c', 'dpkg-deb', 'gpg')
 ARCHES = {'amd64': 'x86_64', 'arm64': 'aarch64'}
 PACKAGES = ('watchmymedia', 'watchmymedia-worker')
+ENTRY = '/etc/apt/sources.list.d/watchmymedia.sources'
 REPO = '{http://linux.duke.edu/metadata/repo}'
 COMMON = '{http://linux.duke.edu/metadata/common}'
 
@@ -51,7 +52,7 @@ class ReleaseTest(unittest.TestCase):
             raise unittest.SkipTest('release.sh needs ' + ', '.join(missing))
         cls.tmp = tempfile.TemporaryDirectory()
         cls.dir = pathlib.Path(cls.tmp.name)
-        binaries, ffmpeg = package_test.stand_ins(cls.dir)
+        binaries, ffmpeg = cls.binaries, cls.ffmpeg = package_test.stand_ins(cls.dir)
         # The archives as `make release` packs them: the server under the
         # archive's own name, then ffmpeg, ffprobe, VERSION and the licence.
         cls.archives = cls.dir / 'archives'
@@ -67,6 +68,7 @@ class ReleaseTest(unittest.TestCase):
         cls.key = cls.dir / 'key'
         subprocess.run([str(HERE / 'throwaway-key.sh'), str(cls.key)], check=True, capture_output=True)
         cls.signer = (cls.key / 'signing-key-id').read_text().strip()
+        cls.debs = None
 
     @classmethod
     def tearDownClass(cls):
@@ -117,16 +119,18 @@ class ReleaseTest(unittest.TestCase):
 
     def check_lists(self, archive, packages, names):
         with tarfile.open(archive) as tar:
-            self.assertTrue(all(member.isfile() or member.isdir() for member in tar))
-            files = {member.name: tar.extractfile(member).read() for member in tar if member.isfile()}
+            members = tar.getmembers()
+            self.assertTrue(all(member.isfile() or member.isdir() for member in members))
+            files = {member.name: tar.extractfile(member).read() for member in members if member.isfile()}
+        self.check_entry(members, files, names)
         # Laid out as downloads.watchmy.media serves them, with nothing signed
         # and no package: the maintainers sign Release and repomd.xml.
-        shapes = [r'apt/dists/stable/Release',
+        shapes = [r'watchmymedia\.sources', r'apt/dists/stable/Release',
                   r'apt/dists/stable/main/binary-(amd64|arm64)/(Packages|Packages\.gz|by-hash/SHA256/[0-9a-f]{64})',
                   r'rpm/(x86_64|aarch64)/repodata/(repomd\.xml|[0-9a-f]{64}-(primary|filelists|other)\.xml\.gz)']
         for name in files:
             self.assertTrue(any(re.fullmatch(shape, name) for shape in shapes), name)
-        self.assertEqual(1 + 2 * 4 + 2 * 4, len(files))
+        self.assertEqual(1 + 1 + 2 * 4 + 2 * 4, len(files))
 
         release = files['apt/dists/stable/Release'].decode()
         fields = dict(re.findall(r'(?m)^([A-Z][\w-]*): (.*)$', release))
@@ -189,6 +193,100 @@ class ReleaseTest(unittest.TestCase):
                     self.assertEqual(names[name, f'rpm-{arch}'], item.find(f'{COMMON}location').get('href'))
                     self.assertEqual(sha256(rpm), item.find(f'{COMMON}checksum').text)
                     self.assertEqual(str(len(rpm)), item.find(f'{COMMON}size').get('package'))
+
+    def check_entry(self, members, files, names):
+        """The apt entry downloads.watchmy.media hosts for the newest release
+        it holds: at the top, beside apt/ and rpm/, one regular file, and the
+        bytes inside the release's packages. A hosted entry that differs from
+        the packages' makes dpkg ask about its config file, and an install
+        with no terminal to answer then fails."""
+        found = [member for member in members if member.name in ('watchmymedia.sources', './watchmymedia.sources')]
+        self.assertEqual(1, len(found), [member.name for member in found])
+        member = found[0]
+        self.assertTrue(member.isreg() and not member.issym() and not member.islnk(), member.type)
+        self.assertLess(member.size, 16 << 20)
+        entry = files[member.name]
+        # The bytes build.py writes into every .deb, the server's and the
+        # worker's alike. install_worker_test holds install-worker.sh to the
+        # same build.apt_entry, for the real key.
+        keyring = package_test.build.dearmor((self.key / 'public.asc').read_text())
+        self.assertEqual(package_test.build.apt_entry(keyring).encode(), entry)
+        for package in PACKAGES:
+            for arch in ARCHES:
+                built = package_test.Package(self.dir / 'release' / names[package, f'deb-{arch}'])
+                self.assertEqual(entry, built.heads[ENTRY], (package, arch))
+        # What publishing asks of it: the downloads site, and the key that
+        # signs the lists, named by its fingerprints.
+        text = entry.decode()
+        self.assertIn('\nURIs: https://downloads.watchmy.media/apt\n', text)
+        self.assertIn('\nSigned-By: /usr/share/keyrings/watchmymedia-archive-keyring.gpg '
+                      + ' '.join(package_test.build.fingerprints(keyring)) + '\n', text)
+
+    def built_packages(self):
+        """The eight packages, built once with the throwaway key's public half
+        and not signed, which the lists don't look at."""
+        if ReleaseTest.debs is None:
+            ReleaseTest.debs = [pathlib.Path(path) for path in package_test.build.build(
+                'v1.7.0', self.binaries, self.ffmpeg, self.dir / 'unsigned', repository_key=self.key / 'public.asc')]
+        return ReleaseTest.debs
+
+    def lists_from(self, out, change, which):
+        """repository.sh's run over the packages, with change(entry) made to
+        the entry in the .deb files which() picks, each unpacked and built
+        again. change returns the new entry, or None to leave it out."""
+        folder = self.dir / out / 'packages'
+        folder.mkdir(parents=True)
+        for deb in self.built_packages():
+            if deb.suffix != '.deb' or not which(deb.name):
+                shutil.copy(deb, folder)
+                continue
+            unpacked = self.dir / out / 'unpacked' / deb.name
+            unpacked.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run(['dpkg-deb', '-R', str(deb), str(unpacked)], check=True)
+            path = unpacked / ENTRY.lstrip('/')
+            entry = change(path.read_text())
+            if entry is None:
+                path.unlink()
+                conffiles = unpacked / 'DEBIAN/conffiles'
+                kept = [line for line in conffiles.read_text().splitlines() if line != ENTRY]
+                if kept:
+                    conffiles.write_text(''.join(line + '\n' for line in kept))
+                else:
+                    conffiles.unlink()
+            else:
+                path.write_text(entry)
+            subprocess.run(['dpkg-deb', '--root-owner-group', '-b', str(unpacked), str(folder / deb.name)],
+                           check=True, capture_output=True)
+        lists = self.dir / out / 'lists'
+        result = subprocess.run([str(HERE / 'repository.sh'), str(folder), str(lists)], capture_output=True, text=True)
+        return result, lists
+
+    def test_the_lists_take_the_entry_only_when_every_package_carries_the_same_one(self):
+        worker_arm64 = lambda name: name.startswith('watchmymedia-worker_') and 'arm64' in name
+        cases = {
+            # One package of the four built from another entry.
+            'another': (lambda entry: entry + 'Enabled: no\n', worker_arm64, 'carries another apt entry'),
+            # One built with none.
+            'none': (lambda entry: None, worker_arm64, 'carries no apt entry'),
+            # All four naming another place, or the key by its path alone.
+            'elsewhere': (lambda entry: entry.replace('https://downloads.watchmy.media/apt', 'https://downloads.example/apt'),
+                          lambda name: True, "doesn't name downloads.watchmy.media"),
+            'no fingerprint': (lambda entry: re.sub(r'(?m)^(Signed-By: \S+) .*$', r'\1', entry),
+                               lambda name: True, "doesn't name downloads.watchmy.media"),
+        }
+        for case, (change, which, said) in cases.items():
+            with self.subTest(case):
+                result, lists = self.lists_from(f'entries-{case.replace(" ", "-")}', change, which)
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(said, result.stderr)
+                self.assertFalse((lists / 'watchmymedia.sources').exists())
+        # The same packages built again with the entry as it was: taken.
+        result, lists = self.lists_from('entries-same', lambda entry: entry, lambda name: True)
+        self.assertEqual(0, result.returncode, result.stderr)
+        debs = [path for path in self.built_packages() if path.suffix == '.deb']
+        self.assertEqual(4, len(debs))
+        self.assertEqual(package_test.Package(debs[0]).heads[ENTRY],
+                         (lists / 'watchmymedia.sources').read_bytes())
 
     def test_a_pre_release_attaches_packages_under_names_github_keeps_and_no_lists(self):
         result = self.release('v1.7.0-rc.1', 'pre-release')

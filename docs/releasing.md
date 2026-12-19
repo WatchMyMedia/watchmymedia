@@ -78,6 +78,10 @@ beside it.
   downloads.watchmy.media serves them (`apt/dists/stable/…`, `rpm/<arch>/repodata/…`). They
   are not signed. The maintainers sign `Release` and `repomd.xml` when they publish, with
   the key's other subkey, which is never in this repository. Each list names both packages.
+  Beside `apt/` and `rpm/` is `watchmymedia.sources`, the apt entry the release's packages
+  carry, byte for byte, which downloads.watchmy.media hosts for the newest release it holds.
+  An entry that differs from a package's makes dpkg ask what to do with the file, and an
+  install with no one to answer fails, so it is taken from the packages, never kept apart.
 - **The worker's install script.** A release also gets `install-worker.sh`
   ([deploy/linux/install-worker.sh](../deploy/linux/install-worker.sh)), which
   downloads.watchmy.media serves at `/worker`: piped into `sudo sh`, it adds the repository,

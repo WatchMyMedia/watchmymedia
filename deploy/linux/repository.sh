@@ -9,8 +9,10 @@
 #   PACKAGES  the folder with one release's eight packages: the server's
 #             (watchmymedia) and the worker's (watchmymedia-worker), each a
 #             .deb and an .rpm for amd64 and arm64
-#   OUT       gets the lists, laid out as downloads.watchmy.media serves them:
+#   OUT       gets the lists, laid out as downloads.watchmy.media serves them,
+#             and the apt repository's entry the packages carry:
 #
+#     watchmymedia.sources
 #     apt/dists/stable/Release
 #     apt/dists/stable/main/binary-{amd64,arm64}/Packages, Packages.gz
 #     apt/dists/stable/main/binary-{amd64,arm64}/by-hash/SHA256/<hash>
@@ -20,6 +22,14 @@
 # apt/pool/<file> and rpm/<arch>/<file>, where they are published. Each
 # list names both packages of its architecture.
 #
+# The entry is the one inside the packages, byte for byte, which
+# downloads.watchmy.media hosts for the newest release it holds. dpkg asks
+# what to do with a config file that differs from the one a package
+# brings, and an install with no terminal to answer fails; so the hosted
+# entry is taken from the release's own packages, never kept apart from
+# them. Every .deb of the release carries the same one, or nothing is
+# written.
+#
 # apt fetches the lists by hash, so a list always matches the signed file
 # that named it. Only SHA-256 is written: apt asks for by-hash/<its strongest
 # hash>/, and one hash keeps that to the one folder there is.
@@ -27,7 +37,7 @@ set -eu
 
 packages=${1:?usage: repository.sh PACKAGES OUT}
 out=${2:?usage: repository.sh PACKAGES OUT}
-for tool in apt-ftparchive createrepo_c gzip sha256sum; do
+for tool in apt-ftparchive createrepo_c dpkg-deb gzip sha256sum tar; do
   command -v "$tool" >/dev/null 2>&1 || { echo "repository.sh: $tool is missing (apt-utils and createrepo-c have the two list tools)" >&2; exit 2; }
 done
 packages=$(cd "$packages" && pwd)
@@ -55,6 +65,29 @@ for arch in amd64 arm64; do
     cp "$(one "${name}_*_$arch.deb")" "$work/apt/pool/"
   done
 done
+# The packages' apt entry, from each .deb: the same in all four.
+for deb in "$work"/apt/pool/*.deb; do
+  if ! dpkg-deb --fsys-tarfile "$deb" > "$work/data.tar" \
+    || ! tar -xOf "$work/data.tar" ./etc/apt/sources.list.d/watchmymedia.sources > "$work/entry" 2>/dev/null; then
+    echo "repository.sh: $(basename "$deb") carries no apt entry: build it with the repository's key" >&2
+    exit 1
+  fi
+  rm -f "$work/data.tar"
+  if [ -e "$work/watchmymedia.sources" ]; then
+    cmp -s "$work/entry" "$work/watchmymedia.sources" \
+      || { echo "repository.sh: $(basename "$deb") carries another apt entry than the release's other packages" >&2; exit 1; }
+  else
+    mv "$work/entry" "$work/watchmymedia.sources"
+  fi
+done
+# What downloads.watchmy.media hosts: its own address, and the key that
+# signs the lists named by fingerprint.
+if ! grep -qx 'URIs: https://downloads.watchmy.media/apt' "$work/watchmymedia.sources" \
+  || ! grep -Eqx 'Signed-By: /usr/share/keyrings/watchmymedia-archive-keyring\.gpg( [0-9A-F]{40})+' \
+    "$work/watchmymedia.sources"; then
+  echo "repository.sh: the packages' apt entry doesn't name downloads.watchmy.media and its key" >&2
+  exit 1
+fi
 (
   cd "$work/apt"
   for arch in amd64 arm64; do
@@ -86,6 +119,8 @@ done
 mkdir -p "$out/apt"
 rm -rf "$out/apt/dists"
 cp -R "$work/apt/dists" "$out/apt/dists"
+cp "$work/watchmymedia.sources" "$out/watchmymedia.sources"
+chmod 0644 "$out/watchmymedia.sources"
 
 # dnf. One repository for each architecture, which is what $basearch in the
 # repository entry picks. gzip, so every dnf reads the lists and the names

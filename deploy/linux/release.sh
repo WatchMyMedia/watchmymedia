@@ -3,8 +3,8 @@
 # packages job): the eight packages, the server's and the worker's, built as
 # `make linux-packages` builds them and holding the server and ffmpeg of the
 # release's own Linux archives, and, for a release that is not a
-# pre-release, the apt and dnf repositories' lists for these packages and
-# install-worker.sh, the script that adds the repository and installs the
+# pre-release, the apt and dnf repositories' lists for these packages, with
+# the apt entry the packages carry, and install-worker.sh, the script that adds the repository and installs the
 # worker's package, which downloads.watchmy.media serves at /worker.
 #
 #   deploy/linux/release.sh TAG ARCHIVES OUT
@@ -106,7 +106,8 @@ case $tag in
     ;;
   *)
     "$here/repository.sh" "$work/packages" "$work/lists"
-    tar -czf "$work/watchmymedia-linux-repositories-$version.tar.gz" -C "$work/lists" apt rpm
+    # The packages' apt entry at the top, beside the lists: one regular file.
+    tar -czf "$work/watchmymedia-linux-repositories-$version.tar.gz" -C "$work/lists" watchmymedia.sources apt rpm
     cp "$here/install-worker.sh" "$work/install-worker.sh"
     mv "$work"/packages/* "$work/watchmymedia-linux-repositories-$version.tar.gz" "$work/install-worker.sh" "$out/"
     ;;
