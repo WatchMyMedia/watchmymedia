@@ -114,6 +114,12 @@ type Service struct {
 	told   string
 	log    *slog.Logger
 	wake   chan struct{}
+	// While holding, an update has the worker (held) drain for the swap
+	// (Quiesce), and no worker starts. stopping is a worker already told to
+	// stop for one: a second SIGTERM would stop it at once, plays and all.
+	holding  bool
+	held     Child
+	stopping Child
 }
 
 // Run runs the service until ctx ends (launchd stops it: the worker drains
@@ -180,9 +186,12 @@ func (s *Service) Run(ctx context.Context) error {
 			return ErrUpdated
 		case <-done:
 			s.mu.Lock()
-			by := s.child == child // not stopped by a release
+			by := s.child == child // not stopped by a release or for an update
 			if by {
 				s.child, s.pipe = nil, nil
+			}
+			if s.stopping == child {
+				s.stopping = nil
 			}
 			s.mu.Unlock()
 			if by {
@@ -292,6 +301,9 @@ func (s *Service) release(who Owner) string {
 		return NotOwner
 	}
 	child := s.child
+	if child == nil {
+		child = s.held // draining for an update
+	}
 	s.owner, s.child, s.pipe = nil, nil, nil
 	changed := s.wanted != ""
 	s.wanted = ""
@@ -328,8 +340,11 @@ func (s *Service) ownLocked(o Owner) {
 	s.owner = &o
 }
 
-// startLocked starts the worker as the owner.
+// startLocked starts the worker as the owner, unless an update holds it.
 func (s *Service) startLocked() {
+	if s.holding {
+		return
+	}
 	child, err := s.Start(*s.owner, filepath.Join(s.Root, DataName))
 	if err != nil {
 		s.log.Error("the worker can't start", "err", err)
@@ -347,18 +362,26 @@ func (s *Service) startLocked() {
 func (s *Service) stop() {
 	s.mu.Lock()
 	child := s.child
+	if child == nil {
+		child = s.held // draining for an update
+	}
 	s.child, s.pipe = nil, nil
 	s.mu.Unlock()
 	s.drainStop(child)
 }
 
 // drainStop drains child, and stops it at once when its runs take longer
-// than s.drain.
+// than s.drain. A worker an update told to stop isn't told again.
 func (s *Service) drainStop(child Child) {
 	if child == nil {
 		return
 	}
-	child.Stop()
+	s.mu.Lock()
+	told := s.stopping == child
+	s.mu.Unlock()
+	if !told {
+		child.Stop()
+	}
 	t := time.NewTimer(s.drain)
 	defer t.Stop()
 	select {

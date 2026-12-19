@@ -1,0 +1,1076 @@
+//go:build unix
+
+package macupdate
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// fakeMac stands in for the Mac: it "mounts" an image by reading the app's
+// version from it, and records each step.
+type fakeMac struct {
+	mu    sync.Mutex
+	steps []string
+	// fail makes the step of that name fail with that code; failAt only
+	// its n'th time, counted from 1.
+	fail   map[string]string
+	failAt map[string]int
+	// detail is the detail of the step's failure.
+	detail map[string]string
+	app    string // the installed app, whose check is "check-app"
+}
+
+func (m *fakeMac) step(name string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.steps = append(m.steps, name)
+	if code := m.fail[name]; code != "" {
+		if n := m.failAt[name]; n == 0 || n == m.count(name) {
+			return &Error{Code: code, Detail: m.detail[name], Err: fmt.Errorf("%s failed", name)}
+		}
+	}
+	return nil
+}
+
+// count is how many times name was done; m.mu is held.
+func (m *fakeMac) count(name string) int {
+	n := 0
+	for _, s := range m.steps {
+		if s == name {
+			n++
+		}
+	}
+	return n
+}
+
+func (m *fakeMac) did() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]string(nil), m.steps...)
+}
+
+func (m *fakeMac) Writable(app, dir string) error { return m.step("writable") }
+
+func (m *fakeMac) Stage(_ context.Context, dmg, mnt, dest string) error {
+	if err := m.step("stage"); err != nil {
+		return err
+	}
+	b, err := os.ReadFile(dmg)
+	if err != nil {
+		return err
+	}
+	// The image's "app" says its version.
+	if err := os.MkdirAll(filepath.Join(dest, "Contents"), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dest, "Contents", "version"), b[:strings.IndexByte(string(b), '\n')], 0o600)
+}
+
+func (m *fakeMac) Own(path, app string) error { return m.step("own") }
+
+func (m *fakeMac) Check(_ context.Context, path string, _ Trust, version string) error {
+	name := "check"
+	if path == m.app {
+		name = "check-app"
+	}
+	if err := m.step(name); err != nil {
+		return err
+	}
+	b, err := os.ReadFile(filepath.Join(path, "Contents", "version"))
+	if err != nil || string(b) != version {
+		return fail(CodeNotSigned, "the app is %q, not %s", b, version)
+	}
+	return nil
+}
+
+func (m *fakeMac) Sync(string) error { return m.step("sync") }
+
+func (m *fakeMac) Swap(dir *os.File, name, app string) error {
+	if err := m.step("swap"); err != nil {
+		return err
+	}
+	staged := filepath.Join(dir.Name(), name)
+	tmp := app + ".swap"
+	return errors.Join(os.Rename(app, tmp), os.Rename(staged, app), os.Rename(tmp, staged))
+}
+
+func (m *fakeMac) OS() string { return "27.3" }
+
+// testInstall is an installer of fs's releases into a throwaway app,
+// on a clock the test moves.
+type testInstall struct {
+	in    *Installer
+	mac   *fakeMac
+	fs    *feedServer
+	now   time.Time
+	told  []Progress
+	mu    sync.Mutex
+	app   string
+	plays chan struct{} // closed once the worker's plays are over
+}
+
+func newTestInstall(t *testing.T) *testInstall {
+	t.Helper()
+	fs := newFeedServer(t)
+	root := t.TempDir()
+	app := filepath.Join(root, "Applications", "WatchMyMedia.app")
+	if err := os.MkdirAll(filepath.Join(app, "Contents"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(app, "Contents", "version"), []byte("3.3.0"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ti := &testInstall{mac: &fakeMac{fail: map[string]string{}, failAt: map[string]int{}, detail: map[string]string{}, app: app}, fs: fs, app: app,
+		now: time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC), plays: make(chan struct{})}
+	close(ti.plays)
+	ti.in = &Installer{App: app, Dir: filepath.Join(root, "update"), Running: "3.3.0",
+		Trust: Trust{Key: fs.public(), Identifier: "media.watchmy.WatchMyMedia", App: "x", Helper: "y"},
+		Fetch: fs.fetcher(), Sys: ti.mac, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Now:      func() time.Time { ti.mu.Lock(); defer ti.mu.Unlock(); return ti.now },
+		Progress: func(p Progress) { ti.mu.Lock(); ti.told = append(ti.told, p); ti.mu.Unlock() }}
+	return ti
+}
+
+// image is a release's image: its app's version, then noise.
+func image(version string) []byte {
+	b := make([]byte, 4096)
+	_, _ = rand.Read(b)
+	return append([]byte(version+"\n"), b...)
+}
+
+func (ti *testInstall) later(d time.Duration) {
+	ti.mu.Lock()
+	ti.now = ti.now.Add(d)
+	ti.mu.Unlock()
+}
+
+func (ti *testInstall) states() []string {
+	ti.mu.Lock()
+	defer ti.mu.Unlock()
+	var s []string
+	for _, p := range ti.told {
+		s = append(s, p.State+":"+p.Error)
+	}
+	return s
+}
+
+func (ti *testInstall) installed() string {
+	b, _ := os.ReadFile(filepath.Join(ti.app, "Contents", "version"))
+	return string(b)
+}
+
+// quiesce waits for the worker's plays, as the daemon's does.
+func (ti *testInstall) quiesce(ctx context.Context) (func(), error) {
+	select {
+	case <-ti.plays:
+		return func() {}, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func TestInstallChecksBeforeItSwaps(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	if err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce); err != nil {
+		t.Fatal(err)
+	}
+	// Checked once staged, again after the wait, and once in place.
+	if got := ti.mac.did(); !slices.Equal(got, []string{"writable", "stage", "own", "check", "check", "sync", "swap", "check-app"}) {
+		t.Errorf("steps %v", got)
+	}
+	if ti.installed() != "3.3.1" {
+		t.Errorf("installed %q", ti.installed())
+	}
+	want := []string{"downloading:", "installing:", "waiting_for_plays:", "installing:"}
+	if got := ti.states(); !slices.Equal(got, want) {
+		t.Errorf("told %v, want %v", got, want)
+	}
+	// The old app, the staged copy and the download are gone.
+	dir, _ := filepath.EvalSymlinks(ti.in.Dir)
+	for _, name := range []string{"stage", "mount", "WatchMyMedia-3.3.1.dmg", "WatchMyMedia-3.3.1.dmg.part"} {
+		if _, err := os.Lstat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Errorf("%s left: %v", name, err)
+		}
+	}
+	if r := loadRecord(dir); len(r.Tries) != 0 || r.Verified != nil || len(r.Installed) != 1 || r.Installed[0].Version != "3.3.1" {
+		t.Errorf("record after a success: %+v", r)
+	}
+	// And down again, to a server that went back.
+	ti.in.Running = "3.3.1"
+	ti.fs.add(release{version: "3.3.0", body: image("3.3.0")})
+	if err := ti.in.Install(context.Background(), "3.3.0", ti.quiesce); err != nil {
+		t.Fatal(err)
+	}
+	if ti.installed() != "3.3.0" {
+		t.Errorf("installed %q after going down", ti.installed())
+	}
+}
+
+// Asked for, or running, in a release's tag form (v3.3.1) or the bare one,
+// the installer finds the bare version in the feed and the app, keeps it,
+// and tells it bare.
+func TestEitherFormOfAVersion(t *testing.T) {
+	for _, tc := range []struct{ asked, running string }{
+		{"v3.3.1", "v3.3.0"}, {"v3.3.1", "3.3.0"}, {"3.3.1", "v3.3.0"},
+	} {
+		ti := newTestInstall(t)
+		ti.in.Running = tc.running
+		ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+		if err := ti.in.Install(context.Background(), tc.asked, ti.quiesce); err != nil {
+			t.Fatalf("%s running %s: %v", tc.asked, tc.running, err)
+		}
+		if ti.installed() != "3.3.1" {
+			t.Errorf("%s running %s: installed %q", tc.asked, tc.running, ti.installed())
+		}
+		for _, p := range ti.told {
+			if p.Version != "3.3.1" {
+				t.Errorf("%s running %s: told %+v", tc.asked, tc.running, p)
+			}
+		}
+	}
+	// The version running, in the other form, is no update.
+	for _, tc := range []struct{ asked, running string }{{"v3.3.0", "3.3.0"}, {"3.3.0", "v3.3.0"}} {
+		ti := newTestInstall(t)
+		ti.in.Running = tc.running
+		if err := ti.in.Install(context.Background(), tc.asked, ti.quiesce); !errors.Is(err, ErrSame) {
+			t.Errorf("%s running %s: %v", tc.asked, tc.running, err)
+		}
+		if n := ti.fs.count("/mac/appcast.xml"); n != 0 {
+			t.Errorf("%s running %s: the feed was fetched", tc.asked, tc.running)
+		}
+	}
+	// A download checked when asked for bare is used again when asked for
+	// with a v.
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	ti.mac.fail["swap"] = CodeFailed
+	if err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce); err == nil {
+		t.Fatal("the swap was to fail")
+	}
+	delete(ti.mac.fail, "swap")
+	ti.later(time.Hour + time.Minute)
+	if err := ti.in.Install(context.Background(), "v3.3.1", ti.quiesce); err != nil {
+		t.Fatal(err)
+	}
+	if n := ti.fs.count("/mac/WatchMyMedia-3.3.1.dmg"); n != 1 {
+		t.Errorf("the image was fetched %d times", n)
+	}
+}
+
+func TestRefusedBeforeAnythingIsFetched(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.2.9", body: image("3.2.9")})
+	for _, v := range []string{"3.2.9", "3.3.0", "latest", "3.3.1;rm"} {
+		if err := ti.in.Install(context.Background(), v, ti.quiesce); err == nil {
+			t.Errorf("%s installed", v)
+		}
+	}
+	if n := ti.fs.count("/mac/appcast.xml"); n != 0 {
+		t.Errorf("the feed was fetched %d times", n)
+	}
+	ti.in.Trust = Trust{}
+	if err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce); !errors.Is(err, ErrNoInstaller) {
+		t.Errorf("without a key: %v", err)
+	}
+	if got := ti.states(); !slices.Equal(got, []string{"failed:no_installer"}) {
+		t.Errorf("told %v", got)
+	}
+}
+
+// A failure puts that version off, an hour doubling to a day; another
+// version, never tried, is tried at once, and each is told its own.
+func TestAWrongSignatureIsRefusedAndBacksOff(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1"), sig: make([]byte, 64)})
+	ctx := context.Background()
+	start := ti.now
+	if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); CodeOf(err) != CodeSignature {
+		t.Fatalf("a wrong signature: %v", err)
+	}
+	if got := ti.mac.did(); slices.Contains(got, "stage") {
+		t.Errorf("an image with a wrong signature was mounted: %v", got)
+	}
+	dir, _ := filepath.EvalSymlinks(ti.in.Dir)
+	if entries, _ := os.ReadDir(dir); slices.ContainsFunc(entries, func(e os.DirEntry) bool { return strings.Contains(e.Name(), ".dmg") }) {
+		t.Errorf("the refused download stays: %v", entries)
+	}
+	// Tried again at once: refused without fetching anything.
+	feeds := ti.fs.count("/mac/appcast.xml")
+	if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); !errors.Is(err, ErrNotYet) {
+		t.Fatalf("at once: %v", err)
+	}
+	if n := ti.fs.count("/mac/appcast.xml"); n != feeds {
+		t.Errorf("the feed was fetched %d more times while backing off", n-feeds)
+	}
+	if got := ti.told[len(ti.told)-1]; got.Version != "3.3.1" || got.State != StateFailed || got.Error != CodeSignature || got.RetryAt == nil || !got.RetryAt.Equal(start.Add(time.Hour)) {
+		t.Errorf("told %+v", got)
+	}
+	// Another version, never tried, is tried at once, and fails on its own.
+	ti.later(59 * time.Minute)
+	if err := ti.in.Install(ctx, "3.3.2", ti.quiesce); CodeOf(err) != CodeNotOut {
+		t.Fatalf("another version, before the hour: %v", err)
+	}
+	if got := ti.told[len(ti.told)-1]; got.Version != "3.3.2" || got.Error != CodeNotOut || !got.RetryAt.Equal(ti.now.Add(time.Hour)) {
+		t.Errorf("3.3.2 told %+v", got)
+	}
+	if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); !errors.Is(err, ErrNotYet) {
+		t.Fatalf("3.3.1 before its hour: %v", err)
+	}
+	if got := ti.told[len(ti.told)-1]; got.Version != "3.3.1" || got.Error != CodeSignature || !got.RetryAt.Equal(start.Add(time.Hour)) {
+		t.Errorf("3.3.1 told %+v, its own failure", got)
+	}
+	ti.later(time.Minute)
+	feeds = ti.fs.count("/mac/appcast.xml")
+	if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); CodeOf(err) != CodeSignature {
+		t.Fatalf("after an hour: %v", err)
+	}
+	if n := ti.fs.count("/mac/appcast.xml"); n != feeds+1 {
+		t.Errorf("after an hour the feed was fetched %d times, want once", n-feeds)
+	}
+	if next := ti.in.NextTry("3.3.1"); !next.Equal(ti.now.Add(2 * time.Hour)) {
+		t.Errorf("after two failures the next try is at %s, want two hours on", next)
+	}
+	if next := ti.in.NextTry("3.3.2"); !next.Equal(start.Add(59*time.Minute + time.Hour)) {
+		t.Errorf("3.3.2's next try moved to %s", next)
+	}
+	if next := ti.in.NextTry("3.3.3"); !next.IsZero() {
+		t.Errorf("3.3.3, never tried, waits until %s", next)
+	}
+	if ti.installed() != "3.3.0" {
+		t.Errorf("installed %q", ti.installed())
+	}
+}
+
+func TestAVerifiedDownloadIsUsedAgain(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	ti.mac.fail["swap"] = CodeFailed
+	ctx := context.Background()
+	if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); CodeOf(err) != CodeFailed {
+		t.Fatalf("first try: %v", err)
+	}
+	ti.later(time.Hour)
+	delete(ti.mac.fail, "swap")
+	if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); err != nil {
+		t.Fatalf("second try: %v", err)
+	}
+	if n := ti.fs.count("/mac/WatchMyMedia-3.3.1.dmg"); n != 1 {
+		t.Errorf("the image was fetched %d times", n)
+	}
+	// The feed is read each time: it must still list what was kept.
+	if n := ti.fs.count("/mac/appcast.xml"); n != 2 {
+		t.Errorf("the feed was fetched %d times", n)
+	}
+	if ti.installed() != "3.3.1" {
+		t.Errorf("installed %q", ti.installed())
+	}
+}
+
+func TestADownloadChangedSinceItWasCheckedIsFetchedAgain(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	ti.mac.fail["swap"] = CodeFailed
+	ctx := context.Background()
+	_ = ti.in.Install(ctx, "3.3.1", ti.quiesce)
+	dir, _ := filepath.EvalSymlinks(ti.in.Dir)
+	path := dmgPath(dir, "3.3.1")
+	b, _ := os.ReadFile(path)
+	b[len(b)-1] ^= 1
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ti.later(time.Hour)
+	delete(ti.mac.fail, "swap")
+	if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); err != nil {
+		t.Fatal(err)
+	}
+	if n := ti.fs.count("/mac/WatchMyMedia-3.3.1.dmg"); n != 2 {
+		t.Errorf("the image was fetched %d times, want twice", n)
+	}
+}
+
+func TestAnAppOfAnotherVersionIsRefused(t *testing.T) {
+	ti := newTestInstall(t)
+	// The feed's 3.3.1 is a genuine, signed image of 3.3.5.
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.5")})
+	if err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce); CodeOf(err) != CodeNotSigned {
+		t.Fatalf("%v", err)
+	}
+	if slices.Contains(ti.mac.did(), "swap") || ti.installed() != "3.3.0" {
+		t.Errorf("swapped in: %v %s", ti.mac.did(), ti.installed())
+	}
+}
+
+func TestAPlayRunningAtSwapTimePutsTheInstallOff(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	ti.plays = make(chan struct{}) // a play that doesn't end
+	ctx := t.Context()
+	// Ceiling is half an hour: a quiesce that ends early stands in for it.
+	quiesce := func(ctx context.Context) (func(), error) {
+		if dl, ok := ctx.Deadline(); !ok || time.Until(dl) < Ceiling-time.Minute {
+			t.Errorf("the drain may take %v, want the ceiling", time.Until(dl))
+		}
+		return nil, context.DeadlineExceeded
+	}
+	if err := ti.in.Install(ctx, "3.3.1", quiesce); CodeOf(err) != CodePlays {
+		t.Fatalf("%v", err)
+	}
+	if slices.Contains(ti.mac.did(), "swap") || ti.installed() != "3.3.0" {
+		t.Errorf("swapped in with a play running: %v %s", ti.mac.did(), ti.installed())
+	}
+	dir, _ := filepath.EvalSymlinks(ti.in.Dir)
+	if _, err := os.Lstat(filepath.Join(dir, "stage")); !os.IsNotExist(err) {
+		t.Errorf("the staged copy stays: %v", err)
+	}
+	if got := ti.states(); got[len(got)-1] != "failed:plays" || !slices.Contains(got, "waiting_for_plays:") {
+		t.Errorf("told %v", got)
+	}
+	// The download is kept for the next try.
+	if r := loadRecord(dir); r.Verified == nil {
+		t.Error("the checked download was forgotten")
+	}
+}
+
+func TestASwapThatFailsStartsTheWorkerAgain(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	ti.mac.fail["swap"] = CodeNotWritable
+	resumed := false
+	quiesce := func(context.Context) (func(), error) { return func() { resumed = true }, nil }
+	if err := ti.in.Install(context.Background(), "3.3.1", quiesce); CodeOf(err) != CodeNotWritable {
+		t.Fatalf("%v", err)
+	}
+	if !resumed {
+		t.Error("the worker was left stopped")
+	}
+}
+
+func TestAFolderOthersCouldWriteIsNotUsed(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	// The private folder, left open to everyone, with what another
+	// account put there: a record that says not to try for a week, and a
+	// "checked" download.
+	if err := os.Mkdir(ti.in.Dir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(ti.in.Dir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	planted := Record{Tries: []Try{{Version: "3.3.1", Tries: 9, Code: CodeFailed, NextTry: ti.now.Add(23 * time.Hour)}},
+		Verified: &Verified{Version: "3.3.1", Length: 5}}
+	if err := planted.save(ti.in.Dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dmgPath(ti.in.Dir, "3.3.1"), []byte("evil!"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(ti.in.Dir)
+	if err != nil || fi.Mode().Perm() != 0o700 {
+		t.Errorf("the folder is %v, %v", fi.Mode(), err)
+	}
+	if n := ti.fs.count("/mac/WatchMyMedia-3.3.1.dmg"); n != 1 {
+		t.Errorf("the image was fetched %d times", n)
+	}
+
+	// A folder above it that others can write is refused outright.
+	open := filepath.Join(t.TempDir(), "open")
+	if err := os.Mkdir(open, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(open, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	ti.in.Dir = filepath.Join(open, "update")
+	if err := ti.in.Install(context.Background(), "3.3.2", ti.quiesce); err == nil || !strings.Contains(err.Error(), "lets others write") {
+		t.Errorf("under a folder others can write: %v", err)
+	}
+	// The sticky bit keeps others to their own entries, as in /tmp.
+	if err := os.Chmod(open, 0o777|os.ModeSticky); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Private(ti.in.Dir); err != nil {
+		t.Errorf("under a sticky folder: %v", err)
+	}
+}
+
+func TestLinksPlantedWhereItWritesAreNotFollowed(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	dir, err := Private(ti.in.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	victim := filepath.Join(t.TempDir(), "victim")
+	if err := os.MkdirAll(filepath.Join(victim, "WatchMyMedia.app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(victim, "file")
+	if err := os.WriteFile(target, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"stage", "mount", "WatchMyMedia-3.3.1.dmg", "WatchMyMedia-3.3.1.dmg.part", "record.json.tmp"} {
+		to := victim
+		if strings.Contains(name, ".") {
+			to = target
+		}
+		if err := os.Symlink(to, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(target); err != nil || string(b) != "keep" {
+		t.Errorf("the link's target was written: %q %v", b, err)
+	}
+	if _, err := os.Stat(filepath.Join(victim, "WatchMyMedia.app")); err != nil {
+		t.Errorf("the link's folder was emptied: %v", err)
+	}
+	if ti.installed() != "3.3.1" {
+		t.Errorf("installed %q", ti.installed())
+	}
+}
+
+func TestOneInstallAtATime(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	ti.plays = make(chan struct{})
+	ctx := t.Context()
+	done := make(chan error, 1)
+	go func() { done <- ti.in.Install(ctx, "3.3.1", ti.quiesce) }()
+	for !slices.Contains(ti.states(), "waiting_for_plays:") {
+		select {
+		case err := <-done:
+			t.Fatalf("finished before waiting for the plays: %v %v", err, ti.states())
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); !errors.Is(err, ErrBusy) {
+		t.Errorf("a second install at once: %v", err)
+	}
+	close(ti.plays)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The staged copy waits up to Ceiling for the plays. What happens to it
+// meanwhile (another copy put in its place, or its files changed) is
+// found by looking again before the swap, and nothing is swapped in.
+func TestTheStagedCopyIsCheckedAgainAfterTheWait(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(t *testing.T, stage string)
+	}{
+		{"another copy in its place", func(t *testing.T, stage string) {
+			if err := os.Rename(filepath.Join(stage, AppName), filepath.Join(filepath.Dir(stage), "aside")); err != nil {
+				t.Fatal(err)
+			}
+			writeVersion(t, filepath.Join(stage, AppName), "3.3.1")
+		}},
+		{"another staging folder", func(t *testing.T, stage string) {
+			if err := os.Rename(stage, stage+"-aside"); err != nil {
+				t.Fatal(err)
+			}
+			writeVersion(t, filepath.Join(stage, AppName), "3.3.1")
+		}},
+		{"its files changed", func(t *testing.T, stage string) {
+			writeVersion(t, filepath.Join(stage, AppName), "3.3.9")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ti := newTestInstall(t)
+			ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+			resumed := false
+			quiesce := func(context.Context) (func(), error) {
+				dir, _ := filepath.EvalSymlinks(ti.in.Dir)
+				tc.change(t, filepath.Join(dir, stageName))
+				return func() { resumed = true }, nil
+			}
+			if err := ti.in.Install(context.Background(), "3.3.1", quiesce); CodeOf(err) != CodeNotSigned {
+				t.Fatalf("%v", err)
+			}
+			if slices.Contains(ti.mac.did(), "swap") || ti.installed() != "3.3.0" {
+				t.Errorf("swapped in: %v %s", ti.mac.did(), ti.installed())
+			}
+			if !resumed {
+				t.Error("the worker was left stopped")
+			}
+		})
+	}
+}
+
+func writeVersion(t *testing.T, app, version string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(app, "Contents"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(app, "Contents", "version"), []byte(version), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The new app is checked once in place too; when that fails, the old one
+// is put back, and when it can't be, the old app is kept in the staging
+// folder rather than removed.
+func TestTheNewAppIsCheckedInPlace(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	ti.mac.fail["check-app"] = CodeNotSigned
+	ti.mac.detail["check-app"] = DetailLaunchConstraint
+	ctx := context.Background()
+	if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); CodeOf(err) != CodeNotSigned || DetailOf(err) != DetailLaunchConstraint {
+		t.Fatalf("%v (detail %q)", err, DetailOf(err))
+	}
+	if got := ti.mac.did(); !slices.Equal(got[len(got)-3:], []string{"swap", "check-app", "swap"}) {
+		t.Errorf("steps %v", got)
+	}
+	if ti.installed() != "3.3.0" {
+		t.Errorf("installed %q: the old app wasn't put back", ti.installed())
+	}
+	dir, _ := filepath.EvalSymlinks(ti.in.Dir)
+	if _, err := os.Lstat(filepath.Join(dir, stageName)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the new app that was put back out stays: %v", err)
+	}
+
+	// The swap back fails too: the old app stays where it is.
+	ti = newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	ti.mac.fail["check-app"] = CodeNotSigned
+	ti.mac.detail["check-app"] = DetailLaunchConstraint
+	ti.mac.fail["swap"] = CodeFailed
+	ti.mac.failAt["swap"] = 2
+	err := ti.in.Install(ctx, "3.3.1", ti.quiesce)
+	if CodeOf(err) != CodeNotSigned || DetailOf(err) != DetailLaunchConstraint || !errors.Is(err, errStuck) {
+		t.Fatalf("%v (detail %q)", err, DetailOf(err))
+	}
+	dir, _ = filepath.EvalSymlinks(ti.in.Dir)
+	if b, err := os.ReadFile(filepath.Join(dir, stageName, AppName, "Contents", "version")); err != nil || string(b) != "3.3.0" {
+		t.Errorf("the old app: %q %v", b, err)
+	}
+}
+
+// Everything is written to the disk before the swap.
+func TestTheNewAppIsWrittenOutBeforeTheSwap(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	ti.mac.fail["sync"] = CodeFailed
+	if err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce); CodeOf(err) != CodeFailed {
+		t.Fatalf("%v", err)
+	}
+	if slices.Contains(ti.mac.did(), "swap") {
+		t.Errorf("swapped though it couldn't be written out: %v", ti.mac.did())
+	}
+}
+
+// The feed lists the newest ten releases of each channel. A version older
+// than all of its channel's is told as not out, too old; one among them is
+// installed, up or down, a beta from the beta channel.
+func TestTheFeedHoldsTheNewestTenOfEachChannel(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.in.Running = "3.4.9"
+	for i := range 10 {
+		ti.fs.add(release{version: fmt.Sprintf("3.4.%d", i), body: image(fmt.Sprintf("3.4.%d", i))})
+		ti.fs.add(release{version: fmt.Sprintf("3.5.0-beta.%d", i+1), body: image(fmt.Sprintf("3.5.0-beta.%d", i+1))})
+	}
+	ctx := context.Background()
+	for _, tc := range []struct {
+		version, code, detail string
+	}{
+		{"3.3.9", CodeNotOut, DetailTooOld},
+		{"3.3.0", CodeNotOut, DetailTooOld},
+		{"3.5.0-alpha.3", CodeNotOut, DetailTooOld},
+		{"3.4.10", CodeNotOut, ""},
+		{"3.5.0-beta.11", CodeNotOut, ""},
+		{"3.4.5", "", ""},
+		{"3.5.0-beta.3", "", ""},
+		{"3.4.0", "", ""},
+	} {
+		ti.later(25 * time.Hour) // the limit on installs apart
+		err := ti.in.Install(ctx, tc.version, ti.quiesce)
+		if (tc.code == "") != (err == nil) || err != nil && (CodeOf(err) != tc.code || DetailOf(err) != tc.detail) {
+			t.Errorf("%s: %v (%s, %s)", tc.version, err, CodeOf(err), DetailOf(err))
+			continue
+		}
+		last := ti.told[len(ti.told)-1]
+		if tc.code != "" && (last.Error != tc.code || last.Detail != tc.detail) {
+			t.Errorf("%s told %+v", tc.version, last)
+		}
+		if tc.code == "" {
+			if ti.installed() != tc.version {
+				t.Errorf("%s: installed %s", tc.version, ti.installed())
+			}
+			ti.in.Running = tc.version
+		}
+	}
+}
+
+// A download checked before is used again only while the feed lists the
+// same release: one taken down isn't installed, and one published again
+// is fetched again. An image whose app can't be installed is fetched
+// again at the next try.
+func TestAKeptDownloadFollowsTheFeed(t *testing.T) {
+	ctx := context.Background()
+	t.Run("taken down", func(t *testing.T) {
+		ti := newTestInstall(t)
+		ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+		ti.mac.fail["swap"] = CodeFailed
+		if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); CodeOf(err) != CodeFailed {
+			t.Fatal(err)
+		}
+		delete(ti.mac.fail, "swap")
+		ti.fs.mu.Lock()
+		ti.fs.releases = nil
+		ti.fs.mu.Unlock()
+		ti.later(2 * time.Hour)
+		if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); CodeOf(err) != CodeNotOut {
+			t.Errorf("%v (installed %s)", err, ti.installed())
+		}
+		dir, _ := filepath.EvalSymlinks(ti.in.Dir)
+		if _, err := os.Lstat(dmgPath(dir, "3.3.1")); err != nil {
+			t.Logf("kept until another is downloaded: %v", err)
+		}
+	})
+	t.Run("published again", func(t *testing.T) {
+		ti := newTestInstall(t)
+		ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+		ti.mac.fail["swap"] = CodeFailed
+		if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); CodeOf(err) != CodeFailed {
+			t.Fatal(err)
+		}
+		delete(ti.mac.fail, "swap")
+		ti.fs.mu.Lock()
+		ti.fs.releases = nil
+		ti.fs.mu.Unlock()
+		ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+		ti.later(2 * time.Hour)
+		if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); err != nil {
+			t.Fatal(err)
+		}
+		if n := ti.fs.count("/mac/WatchMyMedia-3.3.1.dmg"); n != 2 {
+			t.Errorf("fetched %d times", n)
+		}
+	})
+	t.Run("its app can't be installed", func(t *testing.T) {
+		ti := newTestInstall(t)
+		// Genuine and signed, and holding 3.3.5's app.
+		ti.fs.add(release{version: "3.3.1", body: image("3.3.5")})
+		if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); CodeOf(err) != CodeNotSigned {
+			t.Fatal(err)
+		}
+		dir, _ := filepath.EvalSymlinks(ti.in.Dir)
+		if r := loadRecord(dir); r.Verified != nil {
+			t.Errorf("kept: %+v", r.Verified)
+		}
+		if _, err := os.Lstat(dmgPath(dir, "3.3.1")); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the image stays: %v", err)
+		}
+		ti.fs.mu.Lock()
+		ti.fs.releases = nil
+		ti.fs.mu.Unlock()
+		ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+		ti.later(time.Hour)
+		if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+// Only one download is kept: another version's goes when one is fetched.
+func TestOnlyOneDownloadIsKept(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	ti.fs.add(release{version: "3.3.2", body: image("3.3.2")})
+	ti.mac.fail["swap"] = CodeFailed
+	ctx := context.Background()
+	if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); CodeOf(err) != CodeFailed {
+		t.Fatal(err)
+	}
+	if err := ti.in.Install(ctx, "3.3.2", ti.quiesce); CodeOf(err) != CodeFailed {
+		t.Fatal(err)
+	}
+	dir, _ := filepath.EvalSymlinks(ti.in.Dir)
+	if _, err := os.Lstat(dmgPath(dir, "3.3.1")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("3.3.1's image stays beside 3.3.2's: %v", err)
+	}
+	if r := loadRecord(dir); r.Verified == nil || r.Verified.Version != "3.3.2" {
+		t.Errorf("kept %+v", r.Verified)
+	}
+}
+
+// A release that needs a newer macOS than this Mac's isn't downloaded.
+func TestAReleaseForANewerSystemIsNotFetched(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1"), minOS: "27.4"})
+	if err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce); CodeOf(err) != CodeSystem {
+		t.Fatalf("%v", err)
+	}
+	if n := ti.fs.count("/mac/WatchMyMedia-3.3.1.dmg"); n != 0 {
+		t.Errorf("fetched %d times", n)
+	}
+	ti = newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1"), minOS: "27.3"})
+	if err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce); err != nil {
+		t.Errorf("for this Mac's own macOS: %v", err)
+	}
+}
+
+// A build without everything it checks against installs nothing.
+func TestAnInstallerWithoutItsTrustInstallsNothing(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		breakIt func(in *Installer)
+	}{
+		{"no app", func(in *Installer) { in.App = "" }},
+		{"no key", func(in *Installer) { in.Trust.Key = nil }},
+		{"no app requirement", func(in *Installer) { in.Trust.App = "" }},
+		{"no helper requirement", func(in *Installer) { in.Trust.Helper = "" }},
+		{"no identifier", func(in *Installer) { in.Trust.Identifier = "" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ti := newTestInstall(t)
+			ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+			tc.breakIt(ti.in)
+			if err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce); !errors.Is(err, ErrNoInstaller) {
+				t.Fatalf("%v", err)
+			}
+			if ti.fs.count("/mac/appcast.xml") != 0 || len(ti.mac.did()) != 0 {
+				t.Errorf("went on: %v", ti.mac.did())
+			}
+			if got := ti.states(); !slices.Equal(got, []string{"failed:" + CodeNoInstaller}) {
+				t.Errorf("told %v", got)
+			}
+		})
+	}
+}
+
+// Stopped while it waits for the plays or stages the copy, nothing is
+// recorded, the download is kept, and the next start tries at once.
+func TestAStoppedInstallIsNoFailure(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	ti.plays = make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- ti.in.Install(ctx, "3.3.1", ti.quiesce) }()
+	for !slices.Contains(ti.states(), "waiting_for_plays:") {
+		select {
+		case err := <-done:
+			t.Fatalf("finished before waiting for the plays: %v", err)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("%v", err)
+	}
+	dir, _ := filepath.EvalSymlinks(ti.in.Dir)
+	r := loadRecord(dir)
+	if len(r.Tries) != 0 || r.Verified == nil {
+		t.Errorf("record %+v", r)
+	}
+	if !ti.in.NextTry("3.3.1").IsZero() {
+		t.Error("a stopped install puts the next off")
+	}
+	if got := ti.states(); slices.ContainsFunc(got, func(s string) bool { return strings.HasPrefix(s, "failed") }) {
+		t.Errorf("told %v", got)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, stageName)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the staged copy stays: %v", err)
+	}
+	close(ti.plays)
+	if err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce); err != nil {
+		t.Fatal(err)
+	}
+	if n := ti.fs.count("/mac/WatchMyMedia-3.3.1.dmg"); n != 1 {
+		t.Errorf("fetched %d times", n)
+	}
+}
+
+// What earlier runs left in the folder (a staging folder, one renamed
+// aside, a part of a download) doesn't stop the next.
+func TestWhatEarlierRunsLeftIsCleared(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	dir, err := Private(ti.in.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeVersion(t, filepath.Join(dir, stageName, AppName), "3.3.9")
+	writeVersion(t, filepath.Join(dir, leftoverPrefix+"0123456789abcdef", AppName), "3.3.0")
+	if err := os.WriteFile(dmgPath(dir, "3.3.0")+".part", []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce); err != nil {
+		t.Fatal(err)
+	}
+	if names := entryNames(t, dir); !slices.Equal(names, []string{"lock", recordName}) {
+		t.Errorf("the folder holds %v", names)
+	}
+}
+
+// A staging folder that won't go is renamed out of the way, and the next
+// install goes ahead.
+func TestAStagingFolderThatWontGoIsMovedAside(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	ti.fs.add(release{version: "3.3.2", body: image("3.3.2")})
+	// The old app holds a folder this account can't empty.
+	locked := filepath.Join(ti.app, "Contents", "locked")
+	if err := os.MkdirAll(locked, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(locked, "f"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		dir, _ := filepath.EvalSymlinks(ti.in.Dir)
+		_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+			if err == nil && d.IsDir() {
+				_ = os.Chmod(p, 0o700)
+			}
+			return nil
+		})
+	})
+	ctx := context.Background()
+	if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); err != nil {
+		t.Fatal(err)
+	}
+	dir, _ := filepath.EvalSymlinks(ti.in.Dir)
+	if _, err := os.Lstat(filepath.Join(dir, stageName)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the staging folder stays: %v", err)
+	}
+	if !slices.ContainsFunc(entryNames(t, dir), func(n string) bool { return strings.HasPrefix(n, leftoverPrefix) }) {
+		t.Errorf("not moved aside: %v", entryNames(t, dir))
+	}
+	ti.in.Running = "3.3.1"
+	ti.later(25 * time.Hour)
+	if err := ti.in.Install(ctx, "3.3.2", ti.quiesce); err != nil {
+		t.Errorf("the next install: %v", err)
+	}
+}
+
+// The record of an install is saved before the old app goes: removing it
+// removes the program a launch daemon runs from, which then stops.
+func TestTheRecordIsSavedBeforeTheOldAppGoes(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	var saw []Record
+	ti.in.clearAway = func(dir, name string) error {
+		saw = append(saw, loadRecord(dir))
+		return clearAway(dir, name)
+	}
+	if err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce); err != nil {
+		t.Fatal(err)
+	}
+	last := saw[len(saw)-1]
+	if len(last.Installed) != 1 || last.Installed[0].Version != "3.3.1" || last.Verified != nil {
+		t.Errorf("when the old app went, the record was %+v", last)
+	}
+}
+
+// After an install the program that starts must say it runs the version
+// asked for: one that doesn't is that version's failure, put off as any
+// other. Its next install is checked the same way.
+func TestAnInstalledAppThatRunsAnotherVersionIsAFailure(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	ctx := context.Background()
+	if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); err != nil {
+		t.Fatal(err)
+	}
+	// The new app's program still says 3.3.0, and its worker asks for 3.3.1.
+	ti.later(time.Minute)
+	if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); CodeOf(err) != CodeNotSigned {
+		t.Fatalf("%v", err)
+	}
+	if n := ti.fs.count("/mac/WatchMyMedia-3.3.1.dmg"); n != 1 {
+		t.Errorf("fetched again at once: %d", n)
+	}
+	if next := ti.in.NextTry("3.3.1"); !next.Equal(ti.now.Add(time.Hour)) {
+		t.Errorf("tries again at %s", next)
+	}
+	// Running what it was asked for, the record is left checked.
+	ti.in.Running = "3.3.1"
+	ti.fs.add(release{version: "3.3.2", body: image("3.3.2")})
+	ti.later(time.Hour)
+	if err := ti.in.Install(ctx, "3.3.2", ti.quiesce); err != nil {
+		t.Fatal(err)
+	}
+	ti.in.Running = "3.3.2"
+	ti.fs.add(release{version: "3.3.3", body: image("3.3.3")})
+	ti.later(time.Hour)
+	if err := ti.in.Install(ctx, "3.3.3", ti.quiesce); err != nil {
+		t.Errorf("after an install that runs what it was asked: %v", err)
+	}
+}
+
+// Installs that succeed are limited: a server that keeps changing its
+// version, or one release that keeps installing, has the Mac swap its app
+// three times in an hour at most, and it says why it waits.
+func TestInstallsThatSucceedAreLimited(t *testing.T) {
+	ti := newTestInstall(t)
+	ctx := context.Background()
+	versions := []string{"3.3.1", "3.3.0", "3.3.1", "3.3.0"}
+	ti.fs.add(release{version: "3.3.0", body: image("3.3.0")})
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	ti.in.Running = "3.3.0"
+	for i, v := range versions {
+		ti.later(time.Minute)
+		err := ti.in.Install(ctx, v, ti.quiesce)
+		if i < 3 {
+			if err != nil {
+				t.Fatalf("install %d: %v", i+1, err)
+			}
+			ti.in.Running = v
+			continue
+		}
+		if !errors.Is(err, ErrNotYet) {
+			t.Fatalf("a fourth install within the hour: %v", err)
+		}
+		last := ti.told[len(ti.told)-1]
+		if last.Version != v || last.State != StateFailed || last.Error != CodeLimit || last.RetryAt == nil || !last.RetryAt.Equal(ti.now.Add(time.Hour-3*time.Minute)) {
+			t.Errorf("told %+v", last)
+		}
+	}
+}
+
+// A NextTry written while the clock was wrong, a year ahead, doesn't hold
+// the install up.
+func TestARecordFromAWrongClockHoldsNothingUp(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	dir, err := Private(ti.in.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := Record{Tries: []Try{{Version: "3.3.1", Tries: 1, Code: CodeDownload, NextTry: ti.now.Add(365 * 24 * time.Hour)}},
+		Installed: []Install{{Version: "3.3.0", At: ti.now.Add(365 * 24 * time.Hour), Checked: true}}}
+	if err := r.save(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce); err != nil {
+		t.Errorf("%v", err)
+	}
+}

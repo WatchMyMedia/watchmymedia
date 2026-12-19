@@ -34,7 +34,18 @@ func workerAsOwner(ctx context.Context, cfg config.Worker, log *slog.Logger) (ha
 	if os.Geteuid() != 0 {
 		return true, errors.New("WATCHMYMEDIA_WORKER_RUN_AS=owner is for the worker's launch daemon, which runs as root")
 	}
-	return true, claim.New(ctx, cfg.Dir, daemonLog(), log).Run(ctx)
+	svc, wait := daemonService(ctx, cfg.Dir, daemonLog(), log)
+	err = svc.Run(ctx)
+	wait()
+	return true, err
+}
+
+// daemonService is the launch daemon's service for its folder dir, with
+// the installer that moves its worker to its server's version; wait waits
+// for the installer.
+func daemonService(ctx context.Context, dir string, stderr io.Writer, log *slog.Logger) (svc *claim.Service, wait func()) {
+	svc = claim.New(ctx, dir, stderr, log)
+	return svc, installForDaemon(ctx, svc, dir, log)
 }
 
 // daemonLog is where the launch daemon logs: its standard error, which
