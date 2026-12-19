@@ -316,6 +316,10 @@ func (c *Controller) poll(ctx context.Context) {
 			c.setClient(nil)
 			client.Close()
 		}
+		if c.Watching() && ctx.Err() == nil {
+			// Windows starts the service again; until then it's down.
+			c.setPhase(PhaseFailed, "the worker service isn't answering")
+		}
 		if !sleep(ctx, delay) {
 			return
 		}

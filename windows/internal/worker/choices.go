@@ -175,6 +175,8 @@ func Menu(v View, updating string) []MenuItem {
 	switch {
 	case updating != "":
 		pause.Disabled = true
+	case v.Phase == PhaseFailed:
+		pause = MenuItem{ID: MenuTryNow, Text: "Try now"}
 	case !v.Have || !s.Joined() && s.State != StateRemoved:
 		pause = MenuItem{ID: MenuSetup, Text: "Continue setup…"}
 	case s.State == StateRemoved:

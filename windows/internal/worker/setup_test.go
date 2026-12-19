@@ -239,6 +239,9 @@ func TestTheMenuInItsFourStates(t *testing.T) {
 	if got := texts(Menu(View{Phase: PhaseIdle}, "")); got != "Not set up yet | Choose the server this PC helps | Continue setup… | Open your server (off) | Settings | Quit WatchMyMedia" {
 		t.Error(got)
 	}
+	if got := texts(Menu(View{Phase: PhaseFailed, Error: "the worker service isn't answering"}, "")); got != "The worker stopped | Starting it again | Try now | Open your server (off) | Settings | Quit WatchMyMedia" {
+		t.Error(got)
+	}
 	if m := Menu(running(Status{State: StateRemoved}), ""); m[2].ID != MenuSetup || m[2].Text != "Set up again…" {
 		t.Errorf("%+v", m[2])
 	}
@@ -342,5 +345,70 @@ func TestTheServerJoinedIsKeptForTheNextStart(t *testing.T) {
 	}
 	if got := LoadSaved(dir); got.Address() != s.Address() || got.Role != RoleWorker {
 		t.Errorf("%+v", got)
+	}
+}
+
+func TestSetupSaysWhatToDoAtEachStep(t *testing.T) {
+	robin := &Server{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.10:27587"}
+	d := Details{Person: "Jo", Starts: StartsAtSignIn, AppVersion: "3.3.0"}
+	joined := running(Status{State: StateJoined, Name: "Jo's PC", GPU: "NVIDIA GeForce RTX 4060", MeasuredPlays: 6,
+		Server: ServerInfo{ID: "srv-1", Name: "Robin's server", Address: robin.Address}})
+	worker := Setup{Role: RoleWorker, Server: robin}
+	for _, c := range []struct {
+		name  string
+		setup Setup
+		v     View
+		check func(Screen) bool
+	}{
+		{"the first question", Setup{}, View{}, func(s Screen) bool { return s.Choices && s.Step == "" && s.Primary.Act == ActNone }},
+		{"looking", Setup{Role: RoleWorker}, View{}, func(s Screen) bool { return s.List && s.Busy && s.Step == "Step 1 of 3" }},
+		{"none found", Setup{Role: RoleWorker, Looked: true}, View{}, func(s Screen) bool { return !s.Busy && strings.Contains(s.Body, "enter its address") }},
+		{"public network", Setup{Role: RoleWorker, Looked: true, Public: true}, View{}, func(s Screen) bool { return s.Fix.Act == ActNetwork }},
+		{"asking", worker, View{Phase: PhaseStarting}, func(s Screen) bool { return s.Busy && s.Heading == "Asking Robin's server to let this PC in" }},
+		{"the code", worker, running(Status{State: StateWaiting, Code: "K7PX", Server: ServerInfo{ID: "srv-1", Name: "Robin's server"}}),
+			func(s Screen) bool { return s.Code == "K7PX" && s.Primary.Act == ActApprove && s.Step == "Step 2 of 3" }},
+		{"no answer", worker, running(Status{State: StateFinding, Error: ErrNoAnswer}), func(s Screen) bool {
+			return s.Heading == "Robin's server isn't answering" && strings.Contains(s.Body, "at 192.0.2.10") && s.Primary.Act == ActAskAgain
+		}},
+		{"keeps stopping", worker, View{Phase: PhaseFailed, Error: "the worker stopped: exit status 1"}, func(s Screen) bool {
+			return s.Fix.Act == ActShowLogs && s.Primary.Act == ActTryAgain && strings.HasPrefix(s.Body, "the worker stopped")
+		}},
+		{"ready", worker, joined, func(s Screen) bool {
+			return s.Heading == "This PC is ready" && s.Rows[0][1] == "NVIDIA GeForce RTX 4060" && s.Rows[1][1] == "Up to 6 plays at once" &&
+				s.Rows[2][1] == "When Jo signs in" && s.Rows[3][1] == "Jo's PC" && s.Primary.Act == ActDone && s.Other.Act == ActSettings
+		}},
+	} {
+		s := c.setup.Screen(c.setup.Page(c.v, time.Now()), c.v, d)
+		if !c.check(s) {
+			t.Errorf("%s: %+v", c.name, s)
+		}
+	}
+	noGPU := joined
+	noGPU.Status.Error = ErrNoGPU
+	s := worker.Screen(worker.Page(noGPU, time.Now()), noGPU, d)
+	if s.Heading != "This PC converts on its processor" || !strings.Contains(s.Body, "NVIDIA GeForce RTX 4060") ||
+		!strings.Contains(s.Body, "up to 6 plays at once") || s.Other.Act != ActTestAgain {
+		t.Errorf("no graphics card: %+v", s)
+	}
+	if u := ApproveURL("http://192.0.2.10:27587/", "K7PX"); u != "http://192.0.2.10:27587/settings/transcoding/approve?code=K7PX" {
+		t.Error(u)
+	}
+}
+
+func TestPlaysAtOnce(t *testing.T) {
+	c := PlaysChoices(6)
+	if len(c) != MostPlays+1 || c[0] != "Automatic (6)" || c[4] != "4" {
+		t.Errorf("%v", c)
+	}
+	if PlaysChoices(0)[0] != "Automatic" {
+		t.Error(PlaysChoices(0)[0])
+	}
+	for _, n := range []int{0, 1, 4, MostPlays} {
+		if PlaysAt(PlaysIndex(n)) != n {
+			t.Errorf("%d", n)
+		}
+	}
+	if PlaysIndex(40) != MostPlays || PlaysAt(-1) != 0 {
+		t.Error("out of range")
 	}
 }
