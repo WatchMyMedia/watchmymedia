@@ -186,3 +186,51 @@ func (c *countingChild) stopped() int {
 	defer c.mu.Unlock()
 	return c.stops
 }
+
+// While an update holds the worker no worker starts by any way the service
+// has: not again after one stopped by itself, nor on a claim.
+func TestNothingStartsWhileHeld(t *testing.T) {
+	t.Parallel()
+	t.Run("again after stopping by itself", func(t *testing.T) {
+		t.Parallel()
+		h, started := claimedHarness(t, t.Context())
+		w := next(t, started, "worker")
+		w.Kill()
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			h.s.mu.Lock()
+			gone := h.s.child == nil
+			h.s.mu.Unlock()
+			if gone {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the service never saw the worker stop")
+			}
+			time.Sleep(time.Millisecond)
+		}
+		// Its start again is due in 50 ms.
+		resume, err := h.s.Quiesce(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		nothing(t, started, "a worker started while held")
+		resume()
+		next(t, started, "worker once resumed")
+	})
+	t.Run("claimed", func(t *testing.T) {
+		t.Parallel()
+		h, started, _ := pipedHarness(t)
+		h.run(t.Context())
+		resume, err := h.s.Quiesce(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a := h.say("claim", robin, true); a != Claimed {
+			t.Fatal(a)
+		}
+		nothing(t, started, "a worker started while held")
+		resume()
+		next(t, started, "worker once resumed")
+	})
+}
