@@ -55,6 +55,12 @@ function Flow() {
   return <AddWorkerFlow step={path.split('/')[5]} />
 }
 
+/** The flow inside Settings: Transcoding's hub is another page, so leaving the flow ends it. */
+function App() {
+  const path = useRouterState({ select: (s) => s.location.pathname })
+  return path.startsWith('/settings/transcoding/workers/add') ? <Flow /> : <p>Transcoding</p>
+}
+
 /** A stand-in server for joining by approval; `state` changes as the real one's does, and `changed` is its event. */
 function joining() {
   const s = fakeServer()
@@ -210,6 +216,41 @@ describe('Add a worker’s state', () => {
     const afresh = await draw(<Flow />, { path: '/settings/transcoding/workers/add' })
     expect(afresh.path()).toBe('/settings/transcoding/workers/add/where')
     expect((afresh.input(/^Linux ?One command/)).checked).toBe(false)
+  })
+
+  it('leaving keeps nothing: Exit, and Exit and check later once approved', async () => {
+    const s = joining()
+    const d = await draw(<App />, { path: '/settings/transcoding/workers/add/where' })
+    await press(d.input(/^Linux ?One command/))
+    await press(d.button('Show how to start it'))
+    expect(sessionStorage.getItem('wmm.addWorker')).not.toBeNull()
+    await press(d.button(/^Exit/))
+    expect(d.path()).toBe('/settings/transcoding')
+    expect(sessionStorage.getItem('wmm.addWorker')).toBeNull()
+
+    const again = await draw(<App />, { path: '/settings/transcoding/workers/add/where' })
+    await press(again.input(/^Linux ?One command/))
+    await press(again.button('Show how to start it'))
+    s.state.requests = [request()]
+    await changed(again)
+    await type(again.input(/^Code nas-box shows/), '7KQ2')
+    await press(again.button(/^Approve nas-box/))
+    expect(again.path()).toBe('/settings/transcoding/workers/add/ready')
+    expect(JSON.parse(sessionStorage.getItem('wmm.addWorker')!)).toMatchObject({ approved: 'nas-box' })
+    await press(again.button('Exit and check later'))
+    expect(again.path()).toBe('/settings/transcoding')
+    expect(sessionStorage.getItem('wmm.addWorker')).toBeNull()
+  })
+
+  it('Ready opened again for a worker removed or renamed since goes back to Start it, and says so', async () => {
+    const s = joining()
+    s.on('GET', '/api/settings/workers/{name}', () => ({ status: 404, body: { title: 'Not Found', status: 404 } }))
+    sessionStorage.setItem('wmm.addWorker', JSON.stringify({ place: 'linux', seen: { requests: [], keys: [] }, approved: 'nas-box', dockerGpu: 'dri' }))
+    const d = await draw(<Flow />, { path: '/settings/transcoding/workers/add/ready' })
+    expect(d.path()).toBe('/settings/transcoding/workers/add/start')
+    expect(d.words()).toContain('nas-box isn’t on this server now')
+    expect(d.words()).toContain('It was removed or renamed since it was approved. To add a machine, start it again.')
+    expect(JSON.parse(sessionStorage.getItem('wmm.addWorker')!)).toMatchObject({ approved: null })
   })
 
   it('opened afresh on a Mac, A Mac starts chosen; on Linux, nothing is', async () => {

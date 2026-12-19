@@ -579,6 +579,15 @@ function placementLine(p: Placement): string {
   return 'This server never converts video: its workers take every play that needs converting.'
 }
 
+/**
+ * Ready, opened again (a reload) for a worker this server no longer has
+ * by that name: removed or renamed since. Said on Start it, where the flow
+ * goes back to.
+ */
+export function readyGoneWords(name: string): { title: string; body: string } {
+  return { title: `${name} isn’t on this server now`, body: 'It was removed or renamed since it was approved. To add a machine, start it again.' }
+}
+
 /** The finished screen for a machine joined by approval: what changed and what happens next. */
 export function joinReadyWords(w: Pick<Worker, 'name' | 'install' | 'system'>, hub: Pick<WorkersHub, 'server' | 'workers' | 'placement'>): { title: string; lede: string; changed: string[]; next: string[] } {
   const where = theMachine(w)

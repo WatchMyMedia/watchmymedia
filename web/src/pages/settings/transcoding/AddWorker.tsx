@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useId, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { ApiError } from '../../../api/client'
 import { problemOf } from '../../../api/problems'
 import { librariesQuery, serverQuery } from '../../../api/queries'
 import { visibleConfirmationError } from '../../../api/withConfirm'
@@ -15,7 +16,7 @@ import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import {
   ADD_STEPS, addStep, appDownload, approvedWords, approveStepWords, arrived, askedAtWords, askingFrom, checkDraft, chooseStart, DOCKER_GPUS, dockerLine, draftChanged, fileRequest, GPU_CHOICES,
   gpuFault, gpuHint, JOIN_PLACES, JOIN_STEPS, joinedWords, joinPrintout, joinsWithKey, joinReadyWords, joinStep, listed, makeKeyRefusal, placeGpuHint, readyWords, sameRequest, sameResults, seenIn,
-  keptJoin, LOOKING_WORDS, placeOf, startDraft, versionWords, WORKERS_GUIDE, startWords, takesPlays, WAIT_BEFORE_REASONS_MS, waitedWords, waitingFor, waitingReasons, waitingWhy, workerChecks, workerPagePoll, workerPill,
+  keptJoin, LOOKING_WORDS, placeOf, readyGoneWords, startDraft, versionWords, WORKERS_GUIDE, startWords, takesPlays, WAIT_BEFORE_REASONS_MS, waitedWords, waitingFor, waitingReasons, waitingWhy, workerChecks, workerPagePoll, workerPill,
   type AddDraft, type AskingAnswer, type KeptJoin, type AskingSlot, type Check, type DockerGpu, type DraftErrors, type HeldKey, type JoinPlace, type Seen,
 } from '../../../lib/workers'
 import { useAnswerRequest } from './useAnswerRequest'
@@ -98,6 +99,13 @@ function AddWorkerSteps({ step }: { step?: string }) {
     const k: KeptJoin = { place, seen, approved, dockerGpu }
     try { sessionStorage.setItem(KEPT_JOIN, JSON.stringify(k)) } catch { /* private mode: a reload starts afresh */ }
   }, [place, seen, approved, dockerGpu])
+  // Left (Done, Exit, the breadcrumb, Finish later): nothing is kept. A
+  // reload never gets here, so it stays on its step.
+  useEffect(() => () => {
+    try { sessionStorage.removeItem(KEPT_JOIN) } catch { /* nothing kept */ }
+  }, [])
+  // Ready, opened again for a worker removed or renamed since: back to Start it, which says so.
+  const [goneName, setGoneName] = useState<string | null>(null)
   if (hub && !draft) {
     const d = startDraft(hub)
     setFirst(d)
@@ -147,7 +155,7 @@ function AddWorkerSteps({ step }: { step?: string }) {
   if (!kube && place) {
     switch (current.key) {
       case 'start':
-        return <JoinStartStep place={place} hub={hub} waiting={asking} dockerGpu={dockerGpu} onDockerGpu={setDockerGpu} looking={down ? { busy: hubQuery.isFetching, again: () => void hubQuery.refetch() } : undefined}
+        return <JoinStartStep place={place} hub={hub} waiting={asking} dockerGpu={dockerGpu} onDockerGpu={setDockerGpu} looking={down ? { busy: hubQuery.isFetching, again: () => void hubQuery.refetch() } : undefined} gone={goneName}
           onPlace={(p) => {
             setPlace(p)
             setSeen(seenIn(hub))
@@ -162,7 +170,13 @@ function AddWorkerSteps({ step }: { step?: string }) {
             }
           }} />
       case 'ready':
-        return <JoinReadyStep name={approved ?? arrivedWorker!} place={place} hub={hub} down={down} />
+        return <JoinReadyStep name={approved ?? arrivedWorker!} place={place} hub={hub} down={down}
+          onGone={(name) => {
+            setGoneName(name)
+            setApproved(null)
+            setSeen(seenIn(hub))
+            go(href('start'), { replace: true })
+          }} />
     }
   }
   if (kube) {
@@ -540,7 +554,7 @@ function Waiting({ place, looking }: { place: JoinPlace; looking?: Looking }) {
  * command, in Docker one line. Then it waits for the machine to ask, and
  * moves on by itself when the server's event says one did.
  */
-export function JoinStartStep({ place, hub, waiting, dockerGpu, onDockerGpu, onPlace, looking }: {
+export function JoinStartStep({ place, hub, waiting, dockerGpu, onDockerGpu, onPlace, looking, gone }: {
   place: Exclude<JoinPlace, 'compose' | 'kubernetes'>
   hub: WorkersHub
   /** Machines of this kind that were asking already when the step opened. */
@@ -550,18 +564,24 @@ export function JoinStartStep({ place, hub, waiting, dockerGpu, onDockerGpu, onP
   /** Another place, chosen here: the app, for someone setting up the Mac or PC they're on. */
   onPlace: (place: 'mac' | 'windows') => void
   looking?: Looking
+  /** The worker Ready was opened again for, no longer on this server by that name. */
+  gone?: string | null
 }) {
   const go = useGo()
   const [computer] = useState(thisComputer)
   const server = useQuery(serverQuery)
   const serverName = server.data?.name?.trim() || 'this server'
   const address = hub.addresses[0] ?? ''
-  const already = waiting.length > 0 && (
+  const goneWords = gone ? readyGoneWords(gone) : null
+  const already = <>
+    {goneWords && <Message tone="info" className="mb-5" title={<Stated text={goneWords.title} stated={[gone!]} />}>{goneWords.body}</Message>}
+    {waiting.length > 0 && (
     <Message tone="info" className="mb-5" title={waiting.length === 1 ? <Stated text={`${waiting[0].name} is asking already`} stated={[waiting[0].name]} /> : `${waiting.length} machines like it are asking already`}
       actions={<Button small onClick={() => go(href('approve'))}>{waiting.length === 1 ? <span className={`${nameClamp} text-left`}>Approve <bdi>{waiting[0].name}</bdi></span> : 'Approve one'}</Button>}>
       If it’s the one you started, approve it now.
     </Message>
-  )
+  )}
+  </>
   const footer = { back: { label: 'Back', href: href('where') }, next: { label: 'Finish later', href: hubHref, variant: 'secondary' as const } }
   if (place === 'mac' || place === 'windows') {
     const app = APP_START[place]
@@ -737,10 +757,15 @@ function ApproveOne({ request: r, words, help, workers, onAnswered }: { request:
  * Ready: the approved machine's test, read again only while it runs, as on
  * its page; then what changed and what happens next.
  */
-export function JoinReadyStep({ name, place, hub, down }: { name: string; place: JoinPlace; hub: WorkersHub; down?: boolean }) {
+export function JoinReadyStep({ name, place, hub, down, onGone }: { name: string; place: JoinPlace; hub: WorkersHub; down?: boolean; onGone?: (name: string) => void }) {
   const go = useGo()
   const query = useQuery({ ...workerQuery(name), refetchInterval: (q) => (down && !q.state.data?.joined ? WORKERS_LOOK_EVERY_MS : workerPagePoll(q.state.data)) })
   const w = query.data ?? hub.workers.find((x) => x.name === name)
+  // No worker by that name, here or on the server: removed or renamed since (a reload kept the name).
+  const gone = !w && query.error instanceof ApiError && query.error.status === 404
+  useEffect(() => {
+    if (gone) onGone?.(name)
+  }, [gone, name, onGone])
   if (!w) return <FlowFrame {...joinFrame('ready')} title="Add a worker"><LoadingRows rows={3} /></FlowFrame>
   // Approved, and not joined yet: the machine collects its key and joins within moments, which the server's event says.
   if (!w.joined && !takesPlays(w)) {
