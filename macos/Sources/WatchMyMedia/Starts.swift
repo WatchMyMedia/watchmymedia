@@ -32,6 +32,15 @@ enum WorkerStart: String, CaseIterable, Sendable {
         }
     }
 
+    /// What it does, after "so it still": "starts when Robin logs in".
+    func still(person: String) -> String {
+        switch self {
+        case .whenOpened: return "starts when you open WatchMyMedia"
+        case .atLogin: return "starts when \(person) logs in"
+        case .beforeLogin: return "starts before anyone logs in"
+        }
+    }
+
     /// Before anyone logs in runs the helper in the app's bundle as root, so
     /// it is offered only to an app in /Applications, which only an
     /// administrator can change: not one on its disk image, in Downloads,

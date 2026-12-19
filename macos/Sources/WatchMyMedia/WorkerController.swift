@@ -678,9 +678,16 @@ final class WorkerController {
                 try await control.follow(id: chosen.id, address: chosen.address)
             } catch {
                 followSent = nil
-                actionFailed = "Couldn't change the server."
+                actionFailed = Self.serverNotChanged(still: status?.server?.name)
             }
         }
+    }
+
+    /// A change of server the program didn't take: the server it still
+    /// helps, when it has one.
+    nonisolated static func serverNotChanged(still server: String?) -> String {
+        server.map { "Couldn't change the server, so this Mac still helps \($0). Try again in a moment." }
+            ?? "Couldn't change the server. Try again in a moment."
     }
 
     private func remember(_ server: ChosenServer) {

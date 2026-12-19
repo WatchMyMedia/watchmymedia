@@ -318,6 +318,26 @@ final class WorkerTests: XCTestCase {
         await withCheckedContinuation { done in worker.stop { done.resume() } }
     }
 
+    /// A change of server the program didn't take says which server this
+    /// Mac still helps.
+    func testAServerChangeThatFailedSaysWhatWasKept() async throws {
+        var joined = FakeStatus()
+        joined.state = "joined"
+        joined.server = FakeStatus.Server()
+        let server = try await fake(joined)
+        try harness.writeProgram(control: server)
+        harness.keys.key = "wmo_machine"
+        let worker = harness.controller()
+        worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: nil))
+        await eventually(10, "joined") { worker.status?.state == .joined }
+        server.refuseServer = true
+        worker.choose(ChosenServer(id: "srv-sam", name: "Sam's server", address: "http://192.0.2.20:27587"))
+        await eventually(10, "the failure") { worker.actionFailed != nil }
+        XCTAssertEqual(worker.actionFailed, "Couldn't change the server, so this Mac still helps Robin's server. Try again in a moment.")
+        XCTAssertEqual(WorkerController.serverNotChanged(still: nil), "Couldn't change the server. Try again in a moment.")
+        await withCheckedContinuation { done in worker.stop { done.resume() } }
+    }
+
     /// Servers are told apart by their id: an address alone may be the same
     /// server, and the key is kept until the program finds out.
     func testOnlyAnotherIdForgetsTheKey() async throws {

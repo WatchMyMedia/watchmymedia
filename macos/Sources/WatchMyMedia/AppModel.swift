@@ -552,12 +552,19 @@ final class AppModel {
         await refreshStarts()
         if starts != new, let failure {
             NSLog("starts: %@", failure.localizedDescription)
-            startsFailed = "Couldn't change when it starts: \(failure.localizedDescription)"
+            startsFailed = Self.startsFailed(kept: starts, person: WorkerStart.person, macOS: failure.localizedDescription)
         }
         if serviceNeedsApproval { items.openLoginItems() }
     }
 
     func openLoginItems() { items.openLoginItems() }
+
+    /// Under Starts when macOS didn't take a change: what it still does,
+    /// then macOS's own reason.
+    nonisolated static func startsFailed(kept: WorkerStart, person: String, macOS reason: String) -> String {
+        let said = reason.last.map { ".!?".contains($0) } == true ? reason : reason + "."
+        return "Couldn't change when it starts, so it still \(kept.still(person: person)). macOS said: \(said)"
+    }
 
     /// The key comes home and the service forgets this user, which stops
     /// its program; then launchd lets it go. One another user claimed

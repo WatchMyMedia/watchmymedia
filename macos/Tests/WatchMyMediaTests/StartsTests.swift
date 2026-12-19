@@ -13,9 +13,12 @@ final class FakeItems: BackgroundItems {
     /// as soon as it's registered.
     var allowed = true
     private(set) var calls: [String] = []
+    /// What macOS says when it doesn't take the app's login item.
+    var appRefused: Error?
 
     func setApp(_ on: Bool) throws {
         calls.append(on ? "app on" : "app off")
+        if let appRefused { throw appRefused }
         app = on ? .enabled : .notRegistered
     }
 
@@ -143,6 +146,24 @@ final class StartsTests: XCTestCase {
             XCTAssertEqual(asked, to == .beforeLogin ? [.beforeLogin] : [], "\(from) to \(to)")
             XCTAssertNil(app.startsFailed)
         }
+    }
+
+    /// A change macOS didn't take says what it still does, and macOS's
+    /// reason.
+    func testAChangeMacOSRefusedSaysWhatWasKept() async throws {
+        struct Refused: LocalizedError { var errorDescription: String? { "Operation not permitted" } }
+        items.set(.atLogin)
+        items.appRefused = Refused()
+        let app = try model()
+        await app.refreshStarts()
+        await app.setStarts(.whenOpened)
+        XCTAssertEqual(app.starts, .atLogin)
+        XCTAssertEqual(app.startsFailed,
+            "Couldn't change when it starts, so it still starts when \(WorkerStart.person) logs in. macOS said: Operation not permitted.")
+        XCTAssertEqual(AppModel.startsFailed(kept: .whenOpened, person: "Robin", macOS: "Not allowed."),
+            "Couldn't change when it starts, so it still starts when you open WatchMyMedia. macOS said: Not allowed.")
+        XCTAssertEqual(AppModel.startsFailed(kept: .beforeLogin, person: "Robin", macOS: "Not allowed"),
+            "Couldn't change when it starts, so it still starts before anyone logs in. macOS said: Not allowed.")
     }
 
     /// Moving the program while it converts asks first, as Quit does, and

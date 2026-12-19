@@ -120,6 +120,13 @@ final class FakeControlServer: @unchecked Sendable {
     }
     private var leaveErrorOnQueue: String?
 
+    /// Refuses a change of server, as a program that couldn't take it.
+    var refuseServer: Bool {
+        get { queue.sync { refuseServerOnQueue } }
+        set { queue.sync { refuseServerOnQueue = newValue } }
+    }
+    private var refuseServerOnQueue = false
+
     /// Leave answers 200 with no body, as no program should.
     var leaveSaysNothing: Bool {
         get { queue.sync { leaveSaysNothingOnQueue } }
@@ -293,6 +300,8 @@ final class FakeControlServer: @unchecked Sendable {
             } else {
                 reply(connection, 409, Data(#"{"error":"not_mine"}"#.utf8))
             }
+        case ("POST", "/api/control/server") where refuseServerOnQueue:
+            reply(connection, 500, Data(#"{"error":"failed"}"#.utf8))
         case ("POST", "/api/control/server"), ("POST", "/api/control/ask-again"):
             reply(connection, 200, statusBody())
         case ("POST", "/api/control/retest"):
