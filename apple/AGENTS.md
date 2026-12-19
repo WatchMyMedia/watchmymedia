@@ -811,6 +811,14 @@ didn't start.
   go with a Darwin notification the app listens for, which presses nothing
   and moves no focus (`-fakesLateContinue`, `LateContinue` in
   `TV/Shell/ServicesFactory.swift`).
+- The fakes' Live TV guide puts the boards' 8:00 PM half hour (Quiz Parlor
+  on 2.1) in the half hour the app is launched in, and the guide moves on
+  when that half hour ends. So a UI test on `-fakesLiveGuide` launches with
+  `launchInOneHalfHour()` (`TVUITests/FakeGuideLaunch.swift`, and the same
+  in `UITests/`), which waits for the next half hour when less than two
+  minutes are left. Launched at 07:29:58 UTC on CI (2026-12-19), the app's
+  guide opened at 07:30 without Quiz Parlor, and `PlayPauseCardTests`
+  looked for its cell for 27 s.
 - XCUITest's Siri Remote sends a press and its release 4 ms apart, and the
   focus engine repeats an arrow still held after half a second (again at
   0.7 s and 0.86 s, then every 0.1 s). The release waits its turn on the

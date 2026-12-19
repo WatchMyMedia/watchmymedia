@@ -747,23 +747,6 @@ func (s *Server) Requests() []RequestInfo {
 	return out
 }
 
-// RequestByCode is the machine asking with code, in either case. Every
-// code is compared, each in constant time, so how long the answer takes
-// says nothing of how much of a code was right.
-func (s *Server) RequestByCode(code string) (RequestInfo, error) {
-	code = strings.ToUpper(strings.TrimSpace(code))
-	var found *RequestInfo
-	for _, r := range s.Requests() {
-		if subtle.ConstantTimeCompare([]byte(r.Code), []byte(code)) == 1 {
-			found = &r
-		}
-	}
-	if found == nil {
-		return RequestInfo{}, ErrNoSuchRequest
-	}
-	return *found, nil
-}
-
 // waitingFor marks the request id as being answered, and returns it; nil
 // when it isn't waiting. code, unless "", is the code the admin typed,
 // which must be the request's.
@@ -808,18 +791,18 @@ func (s *Server) Approve(ctx context.Context, id, code, by string) (string, erro
 }
 
 // Grant gives the machine asking as request id an admin's approval to
-// finish itself, when code is the one it shows: a grant that approves the
-// request, as approved by by, once the machine signs it with the request's
-// own key (redeem), within grantFor and before the request ends. It
-// approves nothing until then, and a new one replaces the last. The grant
-// is in the reply alone: only its SHA-256 is kept.
-func (s *Server) Grant(id, code, by string) (string, time.Time, error) {
-	if strings.TrimSpace(code) == "" {
-		return "", time.Time{}, ErrWrongCode
-	}
+// finish itself: a grant that approves the request, as approved by by,
+// once the machine signs it with the request's own key (redeem), within
+// grantFor and before the request ends. It approves nothing until then, a
+// new one replaces the last, and CancelGrant takes it back. It takes no
+// code: an approval link names the request alone, and a code would prove
+// no more than that the page's machine is one that asks, which redeeming
+// with the request's own key proves already. The grant is in the reply
+// alone: only its SHA-256 is kept.
+func (s *Server) Grant(id, by string) (string, time.Time, error) {
 	s.asks.mu.Lock()
 	defer s.asks.mu.Unlock()
-	p, err := s.asks.requestLocked(id, code)
+	p, err := s.asks.requestLocked(id, "")
 	if err != nil {
 		return "", time.Time{}, err
 	}
@@ -833,6 +816,25 @@ func (s *Server) Grant(id, code, by string) (string, time.Time, error) {
 	p.grant = &grant{hash: sha256.Sum256([]byte(text)), by: by, until: until}
 	s.log.Info("worker request granted to finish on its machine", "worker", p.Name, "by", by, "from", p.Address)
 	return text, until, nil
+}
+
+// CancelGrant takes back the grant out for request id, if there is one:
+// it then redeems to the answer every refusal gets, and the request goes
+// on waiting as it was. ErrNoSuchRequest once the request isn't waiting
+// (answered, being approved by a redeem, withdrawn or lapsed).
+func (s *Server) CancelGrant(id string) error {
+	s.asks.mu.Lock()
+	p, err := s.asks.requestLocked(id, "")
+	if err == nil && p.grant != nil {
+		p.grant = nil
+		s.log.Info("worker request's grant taken back", "worker", p.Name, "from", p.Address)
+	}
+	s.asks.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	s.changed()
+	return nil
 }
 
 // redeem approves a request with a grant an admin gave it (Grant), signed
@@ -903,7 +905,7 @@ func (s *Server) approving(ctx context.Context, p *pending, by, what string) (st
 	p.state, p.name = askApproved, name
 	close(p.answered)
 	s.asks.mu.Unlock()
-	s.log.Info(what, "worker", name, "by", by, "code", p.Code, "from", p.Address)
+	s.log.Info(what, "worker", name, "by", by, "from", p.Address)
 	s.changed()
 	return name, nil
 }
@@ -1027,7 +1029,7 @@ func (s *Server) TurnAway(id string) error {
 	p.state = askTurnedAway
 	close(p.answered)
 	s.asks.mu.Unlock()
-	s.log.Info("worker turned away", "worker", p.Name, "code", p.Code, "from", p.Address)
+	s.log.Info("worker turned away", "worker", p.Name, "from", p.Address)
 	s.changed()
 	return nil
 }

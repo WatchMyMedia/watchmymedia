@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -883,6 +886,8 @@ func TestAddressGroups(t *testing.T) {
 func TestGrants(t *testing.T) {
 	t.Parallel()
 	p := newServer(t, "ffmpeg", x264)
+	logs := p.logs
+	var grants []string // every grant given, to look for in the log
 	var clock sync.Mutex
 	at := time.Now()
 	p.srv.now = func() time.Time {
@@ -916,22 +921,24 @@ func TestGrants(t *testing.T) {
 	// Nothing granted yet.
 	status, none := redeem(made.ID, "anything", macOwn, made.ID)
 	refusal("with nothing granted", status, none)
-	if _, _, err := p.srv.Grant(made.ID, "", "admin"); !errors.Is(err, ErrWrongCode) {
-		t.Errorf("granted with no code: %v", err)
-	}
-	if _, _, err := p.srv.Grant(made.ID, "0O1I", "admin"); !errors.Is(err, ErrWrongCode) {
-		t.Errorf("granted with another code: %v", err)
-	}
-	if _, _, err := p.srv.Grant("no-such", made.Code, "admin"); !errors.Is(err, ErrNoSuchRequest) {
+	if _, _, err := p.srv.Grant("no-such", "admin"); !errors.Is(err, ErrNoSuchRequest) {
 		t.Errorf("granted for no request: %v", err)
 	}
+	if err := p.srv.CancelGrant("no-such"); !errors.Is(err, ErrNoSuchRequest) {
+		t.Errorf("cancelled a grant for no request: %v", err)
+	}
+	if err := p.srv.CancelGrant(made.ID); err != nil {
+		t.Errorf("cancelling with no grant out: %v", err)
+	}
 
-	// Granted: approves nothing until redeemed. A newer grant replaces it.
-	first, until, err := p.srv.Grant(made.ID, strings.ToLower(made.Code), "admin")
+	// Granted, with no code: approves nothing until redeemed. A newer
+	// grant replaces it.
+	first, until, err := p.srv.Grant(made.ID, "admin")
 	if err != nil || len(first) != 43 || until.Sub(at) != grantFor {
 		t.Fatalf("granting: %q %v %v", first, until, err)
 	}
-	second, _, _ := p.srv.Grant(made.ID, made.Code, "Robin")
+	second, _, _ := p.srv.Grant(made.ID, "Robin")
+	grants = append(grants, first, second)
 	if !waiting(made.ID) {
 		t.Fatal("a grant approved the request")
 	}
@@ -940,6 +947,24 @@ func TestGrants(t *testing.T) {
 	if body != none {
 		t.Errorf("refusals differ: %s and %s", none, body)
 	}
+
+	// Cancelled: it redeems as every refusal does, and the request waits
+	// as it was. A grant made after it works.
+	cancelled, _, _ := p.srv.Grant(made.ID, "Robin")
+	grants = append(grants, cancelled)
+	if err := p.srv.CancelGrant(made.ID); err != nil {
+		t.Fatalf("cancelling: %v", err)
+	}
+	status, body = redeem(made.ID, cancelled, macOwn, made.ID)
+	refusal("a grant cancelled", status, body)
+	if body != none {
+		t.Errorf("refusals differ: %s and %s", none, body)
+	}
+	if r, err := p.srv.RequestByCode(made.Code); err != nil || r.ID != made.ID || !r.ExpiresAt.Equal(made.ExpiresAt) {
+		t.Errorf("after the grant was cancelled the request is %+v %v", r, err)
+	}
+	second, _, _ = p.srv.Grant(made.ID, "Robin")
+	grants = append(grants, second)
 
 	// Wrong tries: the grant replaced, another machine's key, signed over
 	// another request, a grant not given. Four of them leave the grant.
@@ -973,15 +998,19 @@ func TestGrants(t *testing.T) {
 	}
 	status, body = redeem(made.ID, second, macOwn, made.ID)
 	refusal("spent", status, body)
+	if err := p.srv.CancelGrant(made.ID); !errors.Is(err, ErrNoSuchRequest) {
+		t.Errorf("cancelled a grant for a request approved: %v", err)
+	}
 
 	// The fifth wrong try ends the grant.
 	_, ownB := NewOwnKey()
 	b2 := askRequest{MachineID: "9e107d9d372bb6826bd81d3542a419d6", PublicKey: encodeKey(publicOf(ownB)), Name: "Den PC", Version: "test", Install: InstallWindowsService, System: System{OS: "windows", Arch: "amd64"}}
 	_, madeB, _ := p.askFrom(t, b2, "192.168.77.20")
-	grantB, _, err := p.srv.Grant(madeB.ID, madeB.Code, "admin")
+	grantB, _, err := p.srv.Grant(madeB.ID, "admin")
 	if err != nil {
 		t.Fatal(err)
 	}
+	grants = append(grants, grantB)
 	for range grantTries - 1 {
 		status, body := redeem(madeB.ID, grantB, otherOwn, madeB.ID)
 		refusal("a wrong key", status, body)
@@ -996,7 +1025,8 @@ func TestGrants(t *testing.T) {
 	c3 := b2
 	c3.MachineID, c3.PublicKey, c3.Name = "1f3870be274f6c49b3e31a0c6728957f", encodeKey(publicOf(ownC)), "Attic"
 	_, madeC, _ := p.askFrom(t, c3, "192.168.77.30")
-	grantC, _, _ := p.srv.Grant(madeC.ID, madeC.Code, "admin")
+	grantC, _, _ := p.srv.Grant(madeC.ID, "admin")
+	grants = append(grants, grantC)
 	status, body = redeem(madeB.ID, grantC, ownB, madeB.ID)
 	refusal("another request's grant, by its own key", status, body)
 	status, body = redeem(madeB.ID, grantC, ownC, madeB.ID)
@@ -1013,7 +1043,99 @@ func TestGrants(t *testing.T) {
 		t.Fatal("an expired grant approved its request")
 	}
 	later(askFor - 2*grantFor + time.Minute)
-	if _, until, err := p.srv.Grant(madeC.ID, madeC.Code, "admin"); err != nil || !until.Equal(madeC.ExpiresAt) {
+	last, until, err := p.srv.Grant(madeC.ID, "admin")
+	if err != nil || !until.Equal(madeC.ExpiresAt) {
 		t.Errorf("a grant near the request's end lasts until %v, the request until %v: %v", until, madeC.ExpiresAt, err)
 	}
+	grants = append(grants, last)
+
+	// No grant is ever logged: it is in the reply that gives it alone.
+	logs.mu.Lock()
+	defer logs.mu.Unlock()
+	if len(logs.all) == 0 {
+		t.Fatal("nothing was logged to look in")
+	}
+	for _, rec := range logs.all {
+		line := rec.Message
+		rec.Attrs(func(a slog.Attr) bool { line += " " + a.String(); return true })
+		for _, g := range grants {
+			if strings.Contains(line, g) {
+				t.Errorf("a grant was logged: %s", line)
+			}
+		}
+	}
+}
+
+// A machine's code goes to the machine, and comes back only in the
+// admin's approve call: the server's log and its events never name it, as
+// a machine asks, is given a grant, is approved or is turned away. An
+// approval link names the request's ID instead.
+func TestCodesStayWithTheMachine(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	bus := events.NewBus()
+	p.srv.bus = bus
+	changes, stop := bus.Subscribe()
+	defer stop()
+
+	_, a, _ := p.ask(t, mac)
+	if _, _, err := p.srv.Grant(a.ID, "Robin"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.srv.CancelGrant(a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.srv.Approve(context.Background(), a.ID, a.Code, "Robin"); err != nil {
+		t.Fatal(err)
+	}
+	_, own := NewOwnKey()
+	den := askRequest{MachineID: "9e107d9d372bb6826bd81d3542a419d6", PublicKey: encodeKey(publicOf(own)), Name: "Den PC", Version: "test",
+		Install: InstallWindowsService, System: System{OS: "windows", Arch: "amd64"}}
+	_, b, _ := p.askFrom(t, den, "192.168.77.20")
+	if err := p.srv.TurnAway(b.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	var said []string
+	p.logs.mu.Lock()
+	for _, rec := range p.logs.all {
+		line := rec.Message
+		rec.Attrs(func(a slog.Attr) bool { line += " " + a.String(); return true })
+		said = append(said, line)
+	}
+	p.logs.mu.Unlock()
+	if len(said) < 4 {
+		t.Fatalf("only %d lines logged to look in", len(said))
+	}
+	for len(changes) > 0 {
+		e := <-changes
+		b, _ := json.Marshal(e)
+		said = append(said, string(b))
+	}
+	for _, code := range []string{a.Code, b.Code} {
+		named := regexp.MustCompile(`(^|[^A-Za-z0-9])` + code + `([^A-Za-z0-9]|$)`)
+		for _, line := range said {
+			if named.MatchString(line) {
+				t.Errorf("code %s named: %s", code, line)
+			}
+		}
+	}
+}
+
+// RequestByCode is the machine asking with code, in either case, as a
+// test reads the code off the machine. Nothing else finds a request by
+// its code: an approval link names the request's ID, and the admin's
+// approve call alone takes the code.
+func (s *Server) RequestByCode(code string) (RequestInfo, error) {
+	code = strings.ToUpper(strings.TrimSpace(code))
+	var found *RequestInfo
+	for _, r := range s.Requests() {
+		if subtle.ConstantTimeCompare([]byte(r.Code), []byte(code)) == 1 {
+			found = &r
+		}
+	}
+	if found == nil {
+		return RequestInfo{}, ErrNoSuchRequest
+	}
+	return *found, nil
 }

@@ -111,7 +111,7 @@ final class PlayPauseCardTests: XCTestCase {
     func testPlayPauseOnAGuideCellOnNowTunesItsChannel() {
         let app = XCUIApplication()
         app.launchArguments = ["-fakes", "-fakesLiveGuide", "-tab", "liveTV"]
-        app.launch()
+        app.launchInOneHalfHour()
         let onNow = app.buttons["live-cell-2.1-Quiz Parlor"]
         XCTAssertTrue(onNow.waitUntilExists(timeout: 20))
         for _ in 0..<5 where !onNow.hasFocus { app.press(.down, thenWaitForFocusToMove: 3) }

@@ -345,7 +345,10 @@ Junk sent in place of a token could spend those checks too, so the server guards
   for scripts, `https://www.google.com/recaptcha/` and
   `https://recaptcha.google.com/recaptcha/` for frames, and
   `https://www.google.com/recaptcha/` for requests). The script loads only on the pages
-  that show the check.
+  that show the check. Whatever is on, the policy also lets a page open the link of
+  the Mac and Windows worker apps (`watchmymedia-worker:`) in a frame, which the page
+  that approves a machine asking to join uses to hand the app on that machine its
+  approval; a proxy that sets a policy of its own needs to allow it too.
 - **The client's address.** The server sends the check's company each client's real
   address, never a proxy's.
 - **If Cloudflare or Google is unreachable**, sign-in and setup fail with a 503 until

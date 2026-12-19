@@ -13,7 +13,7 @@ final class LiveSubtitlesTests: XCTestCase {
     private func play(_ number: String, _ arguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-fakes", "-fakesLiveGuide", "-open", "watchmymedia://live-tv/ch-\(number)"] + arguments
-        app.launch()
+        app.launchInOneHalfHour()
         return app
     }
 
