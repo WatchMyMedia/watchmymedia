@@ -103,8 +103,10 @@ func TestTheListGivesExactlyTheVersionAsked(t *testing.T) {
 }
 
 func TestOnlyAVersionMakesAFileName(t *testing.T) {
-	for v, want := range map[string]bool{"3.3.0": true, "v3.3.0": true, "3.3.0-beta.1": true, "10.0.12-rc2": true,
-		"": false, "3.3": false, "development": false, "3.3.0/../../x": false, "3.3.0-": false, "3.3.0-beta..1": false, "3.3.0 ": false} {
+	for v, want := range map[string]bool{"3.3.0": true, "v3.3.0": true, "3.3.0-beta.1": true, "10.0.12-rc.2": true, "3.4.0-alpha.0": true, "0.5.9": true,
+		"": false, "3.3": false, "development": false, "3.3.0/../../x": false, "3.3.0-": false, "3.3.0-beta..1": false, "3.3.0 ": false,
+		// As the worker program holds a server's version, and the tag script a release's.
+		"03.3.0": false, "3.03.0": false, "3.3.00": false, "10.0.12-rc2": false, "3.3.0-dev.1": false, "3.3.0-beta.01": false, "3.3.0-beta": false} {
 		if Valid(v) != want {
 			t.Errorf("%q: %v", v, !want)
 		}

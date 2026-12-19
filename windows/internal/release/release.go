@@ -122,8 +122,10 @@ func (r Release) Check(installer []byte, publicKey string) error {
 	return nil
 }
 
-// version is a release's version as the feed and the file names write it.
-var version = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$`)
+// version is a release's version as the feed and the file names write it,
+// the form the release's tag takes and the worker program holds a server's
+// version to: no leading zeros, and only alpha, beta and rc pre-releases.
+var version = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.(0|[1-9][0-9]*))?$`)
 
 // Valid: v names a release, as 3.3.0 or 3.3.0-beta.1 (a leading v aside),
 // and nothing a file name or an address could be made to say more with.
