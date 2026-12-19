@@ -1,28 +1,38 @@
 #!/bin/sh
-# Before the package unpacks, on an install and on an update: the
-# watchmymedia user and group, which the config file's group and the service
-# need. systemd-sysusers makes them from the lines the package also installs
-# as /usr/lib/sysusers.d/watchmymedia.conf (keep the two the same); where it
-# is missing or fails, as in a minimal container, useradd does.
+# Before the package unpacks, on an install and on an update: the package's
+# user and group, which its files and its service need (watchmymedia for the
+# server, watchmymedia-worker for the worker on its own). systemd-sysusers
+# makes them from the lines the package also installs in
+# /usr/lib/sysusers.d (keep the two the same); where it is missing or fails,
+# as in a minimal container, useradd does.
+# build.py writes the package's name for @PACKAGE@ and what its account is for @ACCOUNT@.
 set -e
+
+user=@PACKAGE@
 
 sysusers() {
   command -v systemd-sysusers >/dev/null 2>&1 || return 1
-  systemd-sysusers --replace=/usr/lib/sysusers.d/watchmymedia.conf - <<'EOF'
-u watchmymedia - "WatchMyMedia server" /var/lib/watchmymedia
-m watchmymedia render
-m watchmymedia video
+  systemd-sysusers --replace=/usr/lib/sysusers.d/@PACKAGE@.conf - <<'EOF'
+u @PACKAGE@ - "@ACCOUNT@" /var/lib/@PACKAGE@
+m @PACKAGE@ render
+# server: begin
+m @PACKAGE@ video
+# server: end
 EOF
 }
 
 by_hand() {
-  getent group watchmymedia >/dev/null || groupadd --system watchmymedia
-  getent passwd watchmymedia >/dev/null || useradd --system --gid watchmymedia \
-    --home-dir /var/lib/watchmymedia --no-create-home --shell /usr/sbin/nologin \
-    --comment "WatchMyMedia server" watchmymedia
-  for group in render video; do
+  getent group "$user" >/dev/null || groupadd --system "$user"
+  getent passwd "$user" >/dev/null || useradd --system --gid "$user" \
+    --home-dir "/var/lib/$user" --no-create-home --shell /usr/sbin/nologin \
+    --comment "@ACCOUNT@" "$user"
+  groups=render
+  # server: begin
+  groups='render video'
+  # server: end
+  for group in $groups; do
     getent group "$group" >/dev/null || groupadd --system "$group"
-    usermod --append --groups "$group" watchmymedia
+    usermod --append --groups "$group" "$user"
   done
 }
 
@@ -33,7 +43,7 @@ sysusers 2>/dev/null || by_hand
 # last two apart, so leave it a note. rpm passes 1 and 2 to both scripts.
 # touch, not a redirection: where /run cannot be written (a chroot), dash
 # stops the whole script at a failed redirection, and the install with it.
-note=/run/watchmymedia.install
+note=/run/@PACKAGE@.install
 case "$1" in
   install) touch "$note" 2>/dev/null || true ;;
   upgrade) rm -f "$note" 2>/dev/null || true ;;

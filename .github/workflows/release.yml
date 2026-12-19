@@ -95,8 +95,9 @@ jobs:
           retention-days: 1
           compression-level: 0
 
-  # The server's Debian, Ubuntu and Fedora packages: a .deb and an .rpm for
-  # amd64 and arm64, built as `make linux-packages` builds them
+  # The Debian, Ubuntu and Fedora packages, the server's and the transcoding
+  # worker's: a .deb and an .rpm for amd64 and arm64, built as
+  # `make linux-packages` builds them
   # (deploy/linux/release.sh) from the Linux archives the binaries job packed,
   # so a package holds the same server and ffmpeg as the archive beside it.
   # The .rpm files are signed with the packages' own subkey, and each
@@ -104,8 +105,10 @@ jobs:
   # (deploy/linux/repository-key.asc) before anything is attached. A release
   # also gets the apt and dnf repositories' lists for its packages
   # (deploy/linux/repository.sh), unsigned: the maintainers sign them when
-  # they publish, with a key this repository never holds. A pre-release
-  # (v1.2.3-rc.1) gets the packages and no lists: its packages stay on the
+  # they publish, with a key this repository never holds, and the worker's
+  # install script (deploy/linux/install-worker.sh), which
+  # downloads.watchmy.media serves at /worker. A pre-release (v1.2.3-rc.1)
+  # gets the packages and no lists or script: its packages stay on the
   # GitHub release.
   packages:
     needs: [check, binaries]

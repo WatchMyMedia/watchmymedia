@@ -1,13 +1,26 @@
-# The WatchMyMedia server as a .deb (Debian, Ubuntu) and an .rpm (Fedora), for
-# amd64 and arm64, all four from this file. build.py runs nfpm in this folder
-# once per package with these set:
+# The WatchMyMedia server, and its transcoding worker on its own, each as a
+# .deb (Debian, Ubuntu) and an .rpm (Fedora) for amd64 and arm64: all eight
+# from this file. The two packages conflict, so a machine has one: a server
+# converts its own plays already, and a machine that only converts never
+# starts a server.
+#
+# For each package, build.py fills this file in: its name (watchmymedia or
+# watchmymedia-worker, which is also the name of its account) for @PACKAGE@,
+# the folder with its scripts for @SCRIPTS@, and the blocks marked for the
+# other package left out. The lines from "# server: begin" to "# server: end"
+# are the server's alone, and from "# worker: begin" to "# worker: end" the
+# worker's. It then runs nfpm in this folder once per format and
+# architecture, with these set:
 #
 #   WMM_VERSION      the package's version, from the release tag
 #   WMM_ARCH         amd64 or arm64 (nfpm writes x86_64 and aarch64 in an .rpm)
 #   WMM_SERVER       the server binary for that architecture
 #   WMM_FFMPEG       the folder with the pinned ffmpeg, ffprobe and VERSION
 #   WMM_STAGE        the files build.py writes for this package: the wrapper
-#                    with deb or rpm in it, config.yaml, the repository's key
+#                    and the worker's service with deb or rpm in them, the
+#                    account's sysusers lines, config.yaml, the repository's
+#                    key and the apt entry that names it by its fingerprint,
+#                    and the worker's apt pin on its own version
 #   WMM_SIGNING_KEY  the OpenPGP secret key that signs the .rpm; empty leaves
 #                    it unsigned
 #   WMM_SIGNING_KEY_ID  the id of the subkey to sign with. The key has two
@@ -15,7 +28,7 @@
 #                    repositories' lists, and without an id nfpm takes the last
 #
 # nfpm writes v1.7.0 as 1.7.0 and v1.7.0-rc.1 as 1.7.0~rc.1 in both formats.
-name: watchmymedia
+name: @PACKAGE@
 arch: ${WMM_ARCH}
 platform: linux
 version: ${WMM_VERSION}
@@ -25,25 +38,42 @@ maintainer: Eldwick Software <eldwicksoftware@gmail.com>
 vendor: Eldwick Software
 homepage: https://watchmy.media
 license: AGPL-3.0-only
+# server: begin
 description: |-
   Media server for your movies, TV shows, live TV and recordings
   WatchMyMedia scans Movies and TV folders, matches them on TMDB and streams
   them to browsers, phones, tablets and TVs. With an HDHomeRun tuner it also
   plays and records live TV. This package runs the server as a systemd
   service and includes the ffmpeg it uses.
+conflicts:
+  - watchmymedia-worker
+# server: end
+# worker: begin
+description: |-
+  Transcoding worker for a WatchMyMedia server on another machine
+  It converts video for a WatchMyMedia server on your network, with this
+  machine's GPU or its processor, and runs no server of its own. It finds
+  the server and asks to join with a short code, which an admin approves
+  once on the server. This package runs the worker as a systemd service and
+  includes the ffmpeg it uses.
+conflicts:
+  - watchmymedia
+# worker: end
 
+# One set of scripts for both packages, with the package's name in them.
 scripts:
-  preinstall: scripts/preinstall.sh
-  postinstall: scripts/postinstall.sh
-  preremove: scripts/preremove.sh
-  postremove: scripts/postremove.sh
+  preinstall: @SCRIPTS@/preinstall.sh
+  postinstall: @SCRIPTS@/postinstall.sh
+  preremove: @SCRIPTS@/preremove.sh
+  postremove: @SCRIPTS@/postremove.sh
 
 overrides:
   deb:
     # The bundled ffmpeg is built for glibc 2.28 or later. It loads the GPU
     # libraries from the system when it runs, so they are only recommended.
     # acl has setfacl, which the web gives as the command that lets the
-    # service's user read a library folder; it is not on every install.
+    # service's user read a library folder, as a worker's user needs too to
+    # read the library itself; it is not on every install.
     depends:
       - libc6 (>= 2.28)
     recommends:
@@ -67,7 +97,12 @@ deb:
   compression: zstd:19
 
 rpm:
+  # server: begin
   summary: Media server for your movies, TV shows, live TV and recordings
+  # server: end
+  # worker: begin
+  summary: Transcoding worker for a WatchMyMedia server on another machine
+  # worker: end
   group: Applications/Multimedia
   compression: zstd:19
   signature:
@@ -102,8 +137,10 @@ contents:
     file_info:
       mode: 0644
 
+  # server: begin
   # A few lines of shell that set the folders below and which package this
-  # is, then run the server.
+  # is, then run the server. The worker's package has none: run at a prompt,
+  # it would start a server.
   - src: ${WMM_STAGE}/watchmymedia
     dst: /usr/bin/watchmymedia
     expand: true
@@ -114,23 +151,72 @@ contents:
     dst: /usr/lib/systemd/system/watchmymedia.service
     file_info:
       mode: 0644
-  # The transcoding worker, for a machine that converts for a server on
-  # another: off until it is turned on, which no script here does.
-  - src: watchmymedia-worker.service
+  # server: end
+  # The transcoding worker, which converts for a server on another machine.
+  # In the server's package it is off until it is turned on, which no script
+  # here does; the worker's package turns it on when it installs.
+  - src: ${WMM_STAGE}/watchmymedia-worker.service
     dst: /usr/lib/systemd/system/watchmymedia-worker.service
+    expand: true
     file_info:
       mode: 0644
-  - src: sysusers.conf
-    dst: /usr/lib/sysusers.d/watchmymedia.conf
+  - src: ${WMM_STAGE}/sysusers.conf
+    dst: /usr/lib/sysusers.d/@PACKAGE@.conf
+    expand: true
     file_info:
       mode: 0644
+  # worker: begin
+  # How a worker keeps to its server's version: when the server runs another
+  # version, the worker writes it into update.json in its folder, and this
+  # path unit has update-worker install that version, as root, with apt or
+  # dnf. A server's package updates as the server does.
+  - src: watchmymedia-worker-update.path
+    dst: /usr/lib/systemd/system/watchmymedia-worker-update.path
+    file_info:
+      mode: 0644
+  - src: watchmymedia-worker-update.service
+    dst: /usr/lib/systemd/system/watchmymedia-worker-update.service
+    file_info:
+      mode: 0644
+  - src: update-worker.sh
+    dst: /usr/lib/watchmymedia/update-worker
+    file_info:
+      mode: 0755
+  # Has the worker leave its server: the removal runs it, and the install
+  # command before it names another server.
+  - src: leave-worker.sh
+    dst: /usr/lib/watchmymedia/leave-worker
+    file_info:
+      mode: 0755
+  # And only that unit moves it: with several releases in the repository,
+  # the system's own upgrades would take the worker past its server. apt's
+  # pin names the package's own version, which build.py writes; dnf's
+  # override hides the repository's versions of it from all but update-worker.
+  # Neither is a config file: each version replaces its own, and the
+  # removal takes it.
+  - src: ${WMM_STAGE}/watchmymedia-worker.pref
+    dst: /etc/apt/preferences.d/watchmymedia-worker.pref
+    packager: deb
+    expand: true
+    file_info:
+      mode: 0644
+  - src: watchmymedia-worker-override.repo
+    dst: /etc/dnf/repos.override.d/50-watchmymedia-worker.repo
+    packager: rpm
+    file_info:
+      mode: 0644
+  # worker: end
 
-  # deploy/config.example.yaml with every option commented out. It can hold
-  # keys, so only root and the service read it. An update keeps it.
-  - dst: /etc/watchmymedia
+  # Each package's settings are in a folder of its own, /etc/watchmymedia or
+  # /etc/watchmymedia-worker, so the two share no config file: one left by
+  # a removal never becomes the other's.
+  - dst: /etc/@PACKAGE@
     type: dir
     file_info:
       mode: 0755
+  # server: begin
+  # deploy/config.example.yaml with every option commented out. It can hold
+  # keys, so only root and the service read it. An update keeps it.
   - src: ${WMM_STAGE}/config.yaml
     dst: /etc/watchmymedia/config.yaml
     type: config|noreplace
@@ -138,17 +224,20 @@ contents:
     file_info:
       mode: 0640
       group: watchmymedia
-  # The worker's server and key, with each line commented out. It holds a
-  # key, so it is read as config.yaml is, and an update keeps it.
+  # server: end
+  # The worker's settings, with each line commented out. It can hold a key,
+  # so only root and the package's account read it, and an update keeps it.
   - src: worker.env
-    dst: /etc/watchmymedia/worker.env
+    dst: /etc/@PACKAGE@/worker.env
     type: config|noreplace
     file_info:
       mode: 0640
-      group: watchmymedia
+      group: @PACKAGE@
 
+  # server: begin
   # Neither firewall is changed: these only name the port, for
   # `firewall-cmd --add-service=watchmymedia` and `ufw allow WatchMyMedia`.
+  # A worker listens on no port, and has neither.
   - src: firewalld.xml
     dst: /usr/lib/firewalld/services/watchmymedia.xml
     file_info:
@@ -159,29 +248,33 @@ contents:
     packager: deb
     file_info:
       mode: 0644
+  # server: end
 
-  - dst: /usr/share/doc/watchmymedia
+  - dst: /usr/share/doc/@PACKAGE@
     type: dir
     file_info:
       mode: 0755
   # Plain files: nfpm 2.49 leaves a `type: license` file out of a .deb.
   - src: ../../LICENSE
-    dst: /usr/share/doc/watchmymedia/LICENSE
+    dst: /usr/share/doc/@PACKAGE@/LICENSE
     file_info:
       mode: 0644
   - src: ../macos/FFMPEG-LICENSE.md
-    dst: /usr/share/doc/watchmymedia/FFMPEG-LICENSE.md
+    dst: /usr/share/doc/@PACKAGE@/FFMPEG-LICENSE.md
     file_info:
       mode: 0644
 
   # repository: begin
   # The package's own repository entry and the key that signs the
   # repository, so that installing one file also sets up updates. build.py
-  # leaves this block out of a build that is given no key.
-  - src: watchmymedia.sources
+  # leaves this block out of a build that is given no key. Both packages
+  # carry the same entry, which install-worker.sh also writes: either one
+  # installed keeps the machine updated, and only one is installed at a time.
+  - src: ${WMM_STAGE}/watchmymedia.sources
     dst: /etc/apt/sources.list.d/watchmymedia.sources
     type: config|noreplace
     packager: deb
+    expand: true
     file_info:
       mode: 0644
   - src: ${WMM_STAGE}/watchmymedia-archive-keyring.gpg

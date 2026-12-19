@@ -30,35 +30,71 @@ _spec = importlib.util.spec_from_file_location('linux_build', HERE / 'build.py')
 build = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(build)
 
-# Not a key: the packages only carry these bytes, and nothing here verifies with them.
-STAND_IN_KEY = ('-----BEGIN PGP PUBLIC KEY BLOCK-----\n'
-                'Comment: a stand-in for tests\n'
-                '\n'
-                + base64.b64encode(b'stand-in public key for the package tests').decode() + '\n'
-                '=AAAA\n'
-                '-----END PGP PUBLIC KEY BLOCK-----\n')
 
-# path: (mode, owner, group), in both packages.
+
+def stand_in_key(text):
+    """An armored file of one key packet, version 4, holding text: not a key
+    anything verifies with, but one whose fingerprint can be read."""
+    body = b'\x04' + text
+    packet = b'\x99' + len(body).to_bytes(2, 'big') + body
+    return ('-----BEGIN PGP PUBLIC KEY BLOCK-----\n'
+            'Comment: a stand-in for tests\n'
+            '\n'
+            + base64.b64encode(packet).decode() + '\n'
+            '=AAAA\n'
+            '-----END PGP PUBLIC KEY BLOCK-----\n')
+
+
+STAND_IN_KEY = stand_in_key(b'stand-in public key for the package tests')
+
+SERVER, WORKER = 'watchmymedia', 'watchmymedia-worker'
+# path: (mode, owner, group), in both formats. The worker's package holds the
+# program, its ffmpeg and the worker's service, and nothing that starts or
+# names a server.
 FILES = {
-    '/usr/lib/watchmymedia/watchmymedia': (0o755, 'root', 'root'),
-    '/usr/lib/watchmymedia/ffmpeg': (0o755, 'root', 'root'),
-    '/usr/lib/watchmymedia/ffprobe': (0o755, 'root', 'root'),
-    '/usr/lib/watchmymedia/VERSION': (0o644, 'root', 'root'),
-    '/usr/bin/watchmymedia': (0o755, 'root', 'root'),
-    '/usr/lib/systemd/system/watchmymedia.service': (0o644, 'root', 'root'),
-    '/usr/lib/systemd/system/watchmymedia-worker.service': (0o644, 'root', 'root'),
-    '/usr/lib/sysusers.d/watchmymedia.conf': (0o644, 'root', 'root'),
-    # It can hold keys: root writes it, the service reads it, nobody else does.
-    '/etc/watchmymedia/config.yaml': (0o640, 'root', 'watchmymedia'),
-    # The worker's settings hold a workers key, so they are read alike.
-    '/etc/watchmymedia/worker.env': (0o640, 'root', 'watchmymedia'),
-    '/usr/lib/firewalld/services/watchmymedia.xml': (0o644, 'root', 'root'),
-    '/usr/share/doc/watchmymedia/LICENSE': (0o644, 'root', 'root'),
-    '/usr/share/doc/watchmymedia/FFMPEG-LICENSE.md': (0o644, 'root', 'root'),
+    SERVER: {
+        '/usr/lib/watchmymedia/watchmymedia': (0o755, 'root', 'root'),
+        '/usr/lib/watchmymedia/ffmpeg': (0o755, 'root', 'root'),
+        '/usr/lib/watchmymedia/ffprobe': (0o755, 'root', 'root'),
+        '/usr/lib/watchmymedia/VERSION': (0o644, 'root', 'root'),
+        '/usr/bin/watchmymedia': (0o755, 'root', 'root'),
+        '/usr/lib/systemd/system/watchmymedia.service': (0o644, 'root', 'root'),
+        '/usr/lib/systemd/system/watchmymedia-worker.service': (0o644, 'root', 'root'),
+        '/usr/lib/sysusers.d/watchmymedia.conf': (0o644, 'root', 'root'),
+        # It can hold keys: root writes it, the service reads it, nobody else does.
+        '/etc/watchmymedia/config.yaml': (0o640, 'root', 'watchmymedia'),
+        # The worker's settings can hold a workers key, so they are read alike.
+        '/etc/watchmymedia/worker.env': (0o640, 'root', 'watchmymedia'),
+        '/usr/lib/firewalld/services/watchmymedia.xml': (0o644, 'root', 'root'),
+        '/usr/share/doc/watchmymedia/LICENSE': (0o644, 'root', 'root'),
+        '/usr/share/doc/watchmymedia/FFMPEG-LICENSE.md': (0o644, 'root', 'root'),
+    },
+    WORKER: {
+        '/usr/lib/watchmymedia/watchmymedia': (0o755, 'root', 'root'),
+        '/usr/lib/watchmymedia/ffmpeg': (0o755, 'root', 'root'),
+        '/usr/lib/watchmymedia/ffprobe': (0o755, 'root', 'root'),
+        '/usr/lib/watchmymedia/VERSION': (0o644, 'root', 'root'),
+        '/usr/lib/systemd/system/watchmymedia-worker.service': (0o644, 'root', 'root'),
+        # What keeps the worker at its server's version.
+        '/usr/lib/systemd/system/watchmymedia-worker-update.path': (0o644, 'root', 'root'),
+        '/usr/lib/systemd/system/watchmymedia-worker-update.service': (0o644, 'root', 'root'),
+        '/usr/lib/watchmymedia/update-worker': (0o755, 'root', 'root'),
+        # What has it leave its server.
+        '/usr/lib/watchmymedia/leave-worker': (0o755, 'root', 'root'),
+        '/usr/lib/sysusers.d/watchmymedia-worker.conf': (0o644, 'root', 'root'),
+        # In a folder of its own, so the two packages share no config file.
+        '/etc/watchmymedia-worker/worker.env': (0o640, 'root', 'watchmymedia-worker'),
+        '/usr/share/doc/watchmymedia-worker/LICENSE': (0o644, 'root', 'root'),
+        '/usr/share/doc/watchmymedia-worker/FFMPEG-LICENSE.md': (0o644, 'root', 'root'),
+    },
 }
 ONLY = {
-    'deb': {'/etc/ufw/applications.d/watchmymedia': (0o644, 'root', 'root')},
-    'rpm': {},
+    (SERVER, 'deb'): {'/etc/ufw/applications.d/watchmymedia': (0o644, 'root', 'root')},
+    (SERVER, 'rpm'): {},
+    # What keeps the system's own upgrades off the worker: only its update
+    # unit moves it. Not config files, so each version brings its own.
+    (WORKER, 'deb'): {'/etc/apt/preferences.d/watchmymedia-worker.pref': (0o644, 'root', 'root')},
+    (WORKER, 'rpm'): {'/etc/dnf/repos.override.d/50-watchmymedia-worker.repo': (0o644, 'root', 'root')},
 }
 REPOSITORY = {
     'deb': {'/etc/apt/sources.list.d/watchmymedia.sources': (0o644, 'root', 'root'),
@@ -68,9 +104,18 @@ REPOSITORY = {
 }
 # Marked as config, so an update keeps a person's changes.
 CONFIG = {
-    'deb': {'/etc/watchmymedia/config.yaml', '/etc/watchmymedia/worker.env', '/etc/ufw/applications.d/watchmymedia'},
-    'rpm': {'/etc/watchmymedia/config.yaml', '/etc/watchmymedia/worker.env'},
+    (SERVER, 'deb'): {'/etc/watchmymedia/config.yaml', '/etc/watchmymedia/worker.env', '/etc/ufw/applications.d/watchmymedia'},
+    (SERVER, 'rpm'): {'/etc/watchmymedia/config.yaml', '/etc/watchmymedia/worker.env'},
+    (WORKER, 'deb'): {'/etc/watchmymedia-worker/worker.env'},
+    (WORKER, 'rpm'): {'/etc/watchmymedia-worker/worker.env'},
 }
+# The folders an .rpm owns, which rpm removes with it: only its own.
+FOLDERS = {
+    SERVER: {'/usr/lib/watchmymedia', '/etc/watchmymedia', '/usr/share/doc/watchmymedia'},
+    WORKER: {'/usr/lib/watchmymedia', '/etc/watchmymedia-worker', '/usr/share/doc/watchmymedia-worker'},
+}
+# What each package conflicts with: the other, so a machine has one of them.
+CONFLICTS = {SERVER: [WORKER], WORKER: [SERVER]}
 REPOSITORY_CONFIG = {
     'deb': {'/etc/apt/sources.list.d/watchmymedia.sources'},
     'rpm': {'/etc/yum.repos.d/watchmymedia.repo'},
@@ -101,36 +146,8 @@ def unzstd(data):
     return subprocess.run(['zstd', '-dc'], input=data, capture_output=True, check=True).stdout
 
 
-def openpgp_packets(data):
-    """(tag, body) for each packet of binary OpenPGP data: a key, or a signature."""
-    at = 0
-    while at < len(data):
-        first = data[at]
-        at += 1
-        if first & 0x40:  # the newer header: the tag, then a length of one, two or five bytes
-            tag, length = first & 0x3f, data[at]
-            at += 1
-            if 192 <= length < 224:
-                length = ((length - 192) << 8) + data[at] + 192
-                at += 1
-            elif length == 255:
-                length = int.from_bytes(data[at:at + 4], 'big')
-                at += 4
-            elif length >= 224:
-                raise ValueError('a packet in pieces, which a key or a signature is not')
-        else:
-            tag, size = (first & 0x3c) >> 2, (1, 2, 4)[first & 3]
-            length = int.from_bytes(data[at:at + size], 'big')
-            at += size
-        yield tag, data[at:at + length]
-        at += length
-
-
-def openpgp_fingerprint(body):
-    """The fingerprint of a version 4 public key or subkey packet."""
-    if body[0] != 4:
-        raise ValueError(f'a version {body[0]} key, not 4')
-    return hashlib.sha1(b'\x99' + len(body).to_bytes(2, 'big') + body).hexdigest().upper()
+openpgp_packets = build.openpgp_packets
+openpgp_fingerprint = build.openpgp_fingerprint
 
 
 def openpgp_subpackets(body):
@@ -202,6 +219,7 @@ class Package:
         self.scripts = {name: control[deb] for name, (deb, _) in SCRIPTS.items() if deb in control}
         self.recommends = [item.strip() for item in self.fields.get('Recommends', '').split(',') if item.strip()]
         self.depends = [item.strip() for item in self.fields.get('Depends', '').split(',') if item.strip()]
+        self.conflicts = [item.strip() for item in self.fields.get('Conflicts', '').split(',') if item.strip()]
         self.signed = any(name.startswith('_gpg') for name in members)
         with tarfile.open(fileobj=io.BytesIO(unzstd(members['data.tar.zst']))) as tar:
             for member in tar:
@@ -211,7 +229,8 @@ class Package:
                 elif member.isfile():
                     self.files[path] = (member.mode, member.uname, member.gname)
                     self.sizes[path] = member.size
-                    self.heads[path] = tar.extractfile(member).read(8192)
+                    # Whole for the scripts, the start of the programs.
+                    self.heads[path] = tar.extractfile(member).read(32768)
                 else:
                     raise ValueError(f'{path} is neither a file nor a folder')
 
@@ -232,6 +251,7 @@ class Package:
                        'Packager': header.get(1015, ''), 'Homepage': header.get(1020, ''),
                        'Summary': header.get(1004, ''), 'Compressor': header.get(1125, '')}
         self.recommends = list(header.get(5046, []))
+        self.conflicts = list(header.get(1054, []))
         self.depends = [f'{name} {version}'.strip() for name, version in
                         zip(header.get(1049, []), header.get(1050, []))]
         self.scripts = {name: header[tag] for name, (_, tag) in SCRIPTS.items() if tag in header}
@@ -291,28 +311,43 @@ def stand_ins(folder):
     return folder / 'binaries', folder / 'ffmpeg'
 
 
+def read_packages(paths):
+    """Packages by (name, kind, arch), read from their files."""
+    found = {}
+    for path in paths:
+        package = Package(path)
+        arch = next(arch for arch, rpm in build.ARCHES.items() if package.arch in (arch, rpm))
+        found[package.name, package.kind, arch] = package
+    return found
+
+
+def filled(name, package, kind=None):
+    """A file build.py fills in, as it is in the package."""
+    return build.fill((HERE / name).read_text(), package, kind, name)
+
+
 class Checks:
     """Checks shared by the stand-in packages and the ones built for the smoke test."""
 
-    def check_package(self, package, kind, arch, repository, armored=None):
+    def check_package(self, package, name, kind, arch, repository, armored=None):
         with self.subTest(package=package.path.name):
-            self.assertEqual('watchmymedia', package.name)
+            self.assertEqual(name, package.name)
             self.assertEqual(arch if kind == 'deb' else build.ARCHES[arch], package.arch)
+            # Each conflicts with the other, both ways and in both formats.
+            self.assertEqual(CONFLICTS[name], package.conflicts)
 
-            expected = dict(FILES, **ONLY[kind], **(REPOSITORY[kind] if repository else {}))
+            expected = dict(FILES[name], **ONLY[name, kind], **(REPOSITORY[kind] if repository else {}))
             self.assertEqual(expected, package.files)
             # The package owns neither the data nor the cache, so removing it leaves them.
             for path in list(package.files) + list(package.folders):
                 self.assertFalse(path.startswith('/var'), path)
             if kind == 'rpm':
                 # Only folders of its own: rpm removes the folders a package owns.
-                self.assertEqual({'/usr/lib/watchmymedia', '/etc/watchmymedia', '/usr/share/doc/watchmymedia'},
-                                 package.folders)
-            self.assertEqual(CONFIG[kind] | (REPOSITORY_CONFIG[kind] if repository else set()), package.config)
+                self.assertEqual(FOLDERS[name], package.folders)
+            self.assertEqual(CONFIG[name, kind] | (REPOSITORY_CONFIG[kind] if repository else set()), package.config)
 
-            for name in SCRIPTS:
-                self.assertEqual((HERE / 'scripts' / f'{name}.sh').read_text().strip(),
-                                 package.scripts[name].strip(), name)
+            for script in SCRIPTS:
+                self.assertEqual(filled(f'scripts/{script}.sh', name).strip(), package.scripts[script].strip(), script)
             if kind == 'deb':
                 self.assertEqual(['libva2', 'libva-drm2', 'libdrm2', 'acl'], package.recommends)
                 self.assertEqual(['libc6 (>= 2.28)'], package.depends)
@@ -321,7 +356,7 @@ class Checks:
                 self.assertEqual(['debian-binary', 'control.tar.gz', 'data.tar.zst'], package.members)
                 # apt trusts the repository's signed list, not a signature in the file.
                 self.assertFalse(package.signed)
-                self.check_deb_files(package, kind, repository, armored)
+                self.check_deb_files(package, name, kind, repository, armored)
             else:
                 self.assertEqual(['libva', 'libdrm', 'acl'], package.recommends)
                 self.assertIn('glibc 2.28', package.depends)
@@ -329,28 +364,59 @@ class Checks:
                 self.assertEqual('AGPL-3.0-only', package.fields['License'])
                 self.assertEqual('zstd', package.fields['Compressor'])
                 self.assertEqual('1', package.release)
+                summary = {SERVER: 'Media server for your movies, TV shows, live TV and recordings',
+                           WORKER: 'Transcoding worker for a WatchMyMedia server on another machine'}
+                self.assertEqual(summary[name], package.fields['Summary'])
 
-    def check_deb_files(self, package, kind, repository, armored):
+    def check_deb_files(self, package, name, kind, repository, armored):
         text = {path: head.decode(errors='replace') for path, head in package.heads.items()}
-        wrapper = text['/usr/bin/watchmymedia']
-        self.assertTrue(wrapper.startswith('#!/bin/sh\n'))
-        self.assertIn(f': "${{WATCHMYMEDIA_INSTALL:={kind}}}"', wrapper)
-        self.assertNotIn('@INSTALL@', wrapper)
-        self.assertTrue(text['/etc/watchmymedia/config.yaml'].startswith(build.CONFIG_HEADER[:200]))
-        self.assertEqual((HERE / 'watchmymedia.service').read_text(),
-                         text['/usr/lib/systemd/system/watchmymedia.service'])
-        self.assertEqual((HERE / 'watchmymedia-worker.service').read_text(),
-                         text['/usr/lib/systemd/system/watchmymedia-worker.service'])
-        self.assertEqual((HERE / 'worker.env').read_text(), text['/etc/watchmymedia/worker.env'])
+        if name == SERVER:
+            wrapper = text['/usr/bin/watchmymedia']
+            self.assertTrue(wrapper.startswith('#!/bin/sh\n'))
+            self.assertIn(f': "${{WATCHMYMEDIA_INSTALL:={kind}}}"', wrapper)
+            self.assertNotIn('@INSTALL@', wrapper)
+            self.assertNotIn('build.py', wrapper)
+            self.assertTrue(text['/etc/watchmymedia/config.yaml'].startswith(build.CONFIG_HEADER[:200]))
+            self.assertEqual((HERE / 'watchmymedia.service').read_text(),
+                             text['/usr/lib/systemd/system/watchmymedia.service'])
+        unit = text['/usr/lib/systemd/system/watchmymedia-worker.service']
+        self.assertEqual(filled('watchmymedia-worker.service', name, kind), unit)
+        # The package's own account, and how it was installed.
+        self.assertIn(f'\nUser={name}\nGroup={name}\n', unit)
+        self.assertIn(f'\nEnvironment=WATCHMYMEDIA_INSTALL={kind}\n', unit)
+        self.assertNotIn('build.py', unit)
+        account = text[f'/usr/lib/sysusers.d/{name}.conf']
+        self.assertEqual(filled('sysusers.conf', name), account)
+        self.assertIn(f'\nu {name} - "', account)
+        self.assertEqual((HERE / 'worker.env').read_text(), text[f'/etc/{name}/worker.env'])
+        if name == WORKER:
+            for unit in ('watchmymedia-worker-update.path', 'watchmymedia-worker-update.service'):
+                self.assertEqual((HERE / unit).read_text(), text[f'/usr/lib/systemd/system/{unit}'])
+            self.assertEqual((HERE / 'update-worker.sh').read_text(), text['/usr/lib/watchmymedia/update-worker'])
+            self.assertEqual((HERE / 'leave-worker.sh').read_text(), text['/usr/lib/watchmymedia/leave-worker'])
+            # apt keeps it on the version it is: the one dpkg has for the package.
+            pin = text['/etc/apt/preferences.d/watchmymedia-worker.pref']
+            self.assertTrue(pin.endswith(f'\nPackage: watchmymedia-worker\nPin: version {package.version}\n'
+                                         'Pin-Priority: 1001\n'), pin)
+            self.assertFalse([line for line in pin.splitlines() if not line.startswith(
+                ('Explanation: ', 'Package: ', 'Pin: ', 'Pin-Priority: '))], pin)
         if repository and armored:
-            self.assertEqual(build.dearmor(armored), package.heads['/usr/share/keyrings/watchmymedia-archive-keyring.gpg'])
+            keyring = build.dearmor(armored)
+            self.assertEqual(keyring, package.heads['/usr/share/keyrings/watchmymedia-archive-keyring.gpg'])
+            # apt trusts the keys for this repository alone, named by their fingerprints.
+            entry = text['/etc/apt/sources.list.d/watchmymedia.sources']
+            self.assertEqual(build.apt_entry(keyring), entry)
+            self.assertIn('\nSigned-By: /usr/share/keyrings/watchmymedia-archive-keyring.gpg '
+                          + ' '.join(build.fingerprints(keyring)) + '\n', entry)
 
     def check_same_files(self, deb, rpm):
         """The .rpm's payload is not read here, so its files have to be the size of the .deb's.
 
-        (The wrapper differs in one word, deb or rpm, of the same length.)
+        (The wrapper and the worker's service differ in one word, deb or rpm,
+        of the same length.)
         """
-        for path in FILES:
+        self.assertEqual(deb.name, rpm.name)
+        for path in FILES[deb.name]:
             self.assertEqual(deb.sizes[path], rpm.sizes[path], path)
 
 
@@ -367,34 +433,73 @@ class PackageContentsTest(Checks, unittest.TestCase):
 
     def build(self, version, out, **options):
         paths = build.build(version, self.binaries, self.ffmpeg, self.dir / out, **options)
-        return {(path.suffix[1:], next(arch for arch, rpm in build.ARCHES.items()
-                                       if arch in path.name or rpm in path.name)): Package(path) for path in paths}
+        return read_packages(paths)
 
     def test_a_release_build_has_everything_in_its_place(self):
         # With the repositories' key, as `make linux-packages` builds.
         armored = REPOSITORY_KEY.read_text()
         packages = self.build('v1.7.0', 'release', repository_key=REPOSITORY_KEY)
         self.assertEqual({'watchmymedia_1.7.0_amd64.deb', 'watchmymedia_1.7.0_arm64.deb',
-                          'watchmymedia-1.7.0-1.x86_64.rpm', 'watchmymedia-1.7.0-1.aarch64.rpm'},
+                          'watchmymedia-1.7.0-1.x86_64.rpm', 'watchmymedia-1.7.0-1.aarch64.rpm',
+                          'watchmymedia-worker_1.7.0_amd64.deb', 'watchmymedia-worker_1.7.0_arm64.deb',
+                          'watchmymedia-worker-1.7.0-1.x86_64.rpm', 'watchmymedia-worker-1.7.0-1.aarch64.rpm'},
                          {package.path.name for package in packages.values()})
-        for (kind, arch), package in packages.items():
+        for (name, kind, arch), package in packages.items():
             self.assertEqual('1.7.0', package.version)
-            self.check_package(package, kind, arch, repository=True, armored=armored)
-        for arch in build.ARCHES:
-            self.check_same_files(packages['deb', arch], packages['rpm', arch])
-            # Each package holds its own architecture's files.
+            self.check_package(package, name, kind, arch, repository=True, armored=armored)
+        for name, arch in ((name, arch) for name in FILES for arch in build.ARCHES):
+            self.check_same_files(packages[name, 'deb', arch], packages[name, 'rpm', arch])
+            # Each package holds its own architecture's files, the same program in both.
             self.assertEqual(f'stand-in server for {arch}\n'.encode(),
-                             packages['deb', arch].heads['/usr/lib/watchmymedia/watchmymedia'])
+                             packages[name, 'deb', arch].heads['/usr/lib/watchmymedia/watchmymedia'])
             self.assertEqual(f'jellyfin-ffmpeg stand-in (linux-{arch})\n'.encode(),
-                             packages['deb', arch].heads['/usr/lib/watchmymedia/VERSION'])
+                             packages[name, 'deb', arch].heads['/usr/lib/watchmymedia/VERSION'])
 
     def test_a_build_without_the_key_has_no_repository_entry(self):
         packages = self.build('v1.7.0', 'plain')
-        for (kind, arch), package in packages.items():
-            self.check_package(package, kind, arch, repository=False)
+        self.assertEqual(8, len(packages))
+        for (name, kind, arch), package in packages.items():
+            self.check_package(package, name, kind, arch, repository=False)
             for path in REPOSITORY[kind]:
                 self.assertNotIn(path, package.files)
             self.assertFalse(package.signed)
+
+    def test_the_worker_package_starts_no_server(self):
+        # The program, its ffmpeg and the worker's service: nothing that
+        # starts the server, holds its settings or opens its port.
+        packages = self.build('v1.7.0', 'worker', packages=(WORKER,), arches=('amd64',),
+                              repository_key=REPOSITORY_KEY)
+        self.assertEqual({(WORKER, 'deb', 'amd64'), (WORKER, 'rpm', 'amd64')}, set(packages))
+        for package in packages.values():
+            for path in ('/usr/bin/watchmymedia', '/usr/lib/systemd/system/watchmymedia.service',
+                         '/etc/watchmymedia/config.yaml', '/usr/lib/firewalld/services/watchmymedia.xml',
+                         '/etc/ufw/applications.d/watchmymedia', '/usr/lib/sysusers.d/watchmymedia.conf'):
+                self.assertNotIn(path, package.files)
+            self.assertEqual([SERVER], package.conflicts)
+        deb = packages[WORKER, 'deb', 'amd64']
+        self.assertFalse([path for path in deb.files if path.startswith('/etc/watchmymedia/')])
+        unit = deb.heads['/usr/lib/systemd/system/watchmymedia-worker.service'].decode()
+        self.assertIn('\nEnvironmentFile=/etc/watchmymedia-worker/worker.env\n', unit)
+        self.assertIn('\nExecStart=/usr/lib/watchmymedia/watchmymedia worker\n', unit)
+        self.assertIn('\nUser=watchmymedia-worker\n', unit)
+        # The key is its own, kept where only its account reads it.
+        self.assertIn('\nEnvironment=WATCHMYMEDIA_WORKER_DIR=/var/lib/watchmymedia-worker\n', unit)
+        self.assertIn('\nStateDirectory=watchmymedia-worker\nStateDirectoryMode=0700\n', unit)
+        # Its scripts are the shared ones, for the worker's package: what they
+        # do for it is in test_the_workers_package_turns_the_worker_on_and_touches_no_server.
+        for script in ('postinstall', 'preremove', 'postremove'):
+            self.assertIn('\npackage=watchmymedia-worker\n', deb.scripts[script])
+
+    def test_one_package_can_be_built_alone_and_leaves_the_others_in_the_folder(self):
+        both = self.build('v1.7.0', 'alone', arches=('amd64',))
+        again = self.build('v1.7.1', 'alone', arches=('amd64',), packages=(WORKER,))
+        self.assertEqual({(WORKER, 'deb', 'amd64'), (WORKER, 'rpm', 'amd64')}, set(again))
+        left = {path.name for path in (self.dir / 'alone').iterdir()}
+        # The server's 1.7.0 stays; the worker's 1.7.0 gave way to 1.7.1.
+        self.assertEqual({both[SERVER, 'deb', 'amd64'].path.name, both[SERVER, 'rpm', 'amd64'].path.name,
+                          'watchmymedia-worker_1.7.1_amd64.deb', 'watchmymedia-worker-1.7.1-1.x86_64.rpm'}, left)
+        with self.assertRaises(ValueError):
+            self.build('v1.7.0', 'unknown', arches=('amd64',), packages=('watchmymedia-server',))
 
     def test_versions_sort_as_releases_do(self):
         # What nfpm is given, and what it writes in each format.
@@ -416,11 +521,16 @@ class PackageContentsTest(Checks, unittest.TestCase):
             with self.subTest(tag=tag):
                 self.assertEqual(given, build.package_version(tag))
                 packages = self.build(tag, 'versions-' + tag, arches=('amd64',))
-                deb, rpm = packages['deb', 'amd64'], packages['rpm', 'amd64']
-                self.assertEqual(written, deb.version)
-                self.assertEqual(f'watchmymedia_{written}_amd64.deb', deb.path.name)
-                self.assertEqual((written, '1'), (rpm.version, rpm.release))
-                self.assertEqual(f'watchmymedia-{written}-1.x86_64.rpm', rpm.path.name)
+                self.assertEqual(written, build.deb_version(tag))
+                for name in FILES:
+                    deb, rpm = packages[name, 'deb', 'amd64'], packages[name, 'rpm', 'amd64']
+                    self.assertEqual(written, deb.version)
+                    if name == WORKER:
+                        self.assertIn(f'\nPin: version {written}\n',
+                                      deb.heads['/etc/apt/preferences.d/watchmymedia-worker.pref'].decode())
+                    self.assertEqual(f'{name}_{written}_amd64.deb', deb.path.name)
+                    self.assertEqual((written, '1'), (rpm.version, rpm.release))
+                    self.assertEqual(f'{name}-{written}-1.x86_64.rpm', rpm.path.name)
 
     def test_the_rpm_is_signed_by_the_subkey_that_is_named(self):
         if not shutil.which('gpg'):
@@ -442,13 +552,14 @@ class PackageContentsTest(Checks, unittest.TestCase):
 
         packages = self.build('v1.7.0', 'signed', arches=('amd64',), repository_key=REPOSITORY_KEY,
                               signing_key=key / 'secret.asc', signing_key_id=first[-16:])
-        rpm, deb = packages['rpm', 'amd64'], packages['deb', 'amd64']
-        self.assertTrue(rpm.signed)
-        # nfpm takes the key's last signing subkey unless it is told which.
-        self.assertEqual(first[-16:], rpm.signer)
-        self.assertNotIn(rpm.signer, (second[-16:], primary[-16:]))
-        self.assertFalse(deb.signed)
-        self.check_package(deb, 'deb', 'amd64', repository=True, armored=REPOSITORY_KEY.read_text())
+        for name in FILES:
+            rpm, deb = packages[name, 'rpm', 'amd64'], packages[name, 'deb', 'amd64']
+            self.assertTrue(rpm.signed)
+            # nfpm takes the key's last signing subkey unless it is told which.
+            self.assertEqual(first[-16:], rpm.signer)
+            self.assertNotIn(rpm.signer, (second[-16:], primary[-16:]))
+            self.assertFalse(deb.signed)
+            self.check_package(deb, name, 'deb', 'amd64', repository=True, armored=REPOSITORY_KEY.read_text())
         # A key without the subkey's id, or an id without a key, is refused before anything is built.
         for options in ({'signing_key': key / 'secret.asc'}, {'signing_key_id': first[-16:]},
                         {'signing_key': key / 'secret.asc', 'signing_key_id': first}):
@@ -466,21 +577,28 @@ class PackageContentsTest(Checks, unittest.TestCase):
             with self.subTest(text=text[:30]):
                 with self.assertRaises(ValueError):
                     build.dearmor(text)
-        self.assertEqual(b'stand-in public key for the package tests', build.dearmor(STAND_IN_KEY))
+        self.assertEqual(b'\x99\x00\x2a\x04stand-in public key for the package tests', build.dearmor(STAND_IN_KEY))
+        # A key packet with nothing after its header, or no key at all, has no
+        # fingerprint to name in the apt entry.
+        for keyring in (b'\x99\x00\x10\x04short', b'\xb4\x00\x02ab'):
+            with self.subTest(keyring=keyring):
+                with self.assertRaises(ValueError):
+                    build.fingerprints(keyring)
 
     def test_the_key_file_can_hold_more_than_one_key(self):
         # dnf never refreshes a key it already holds for a repository, so a
         # replacement for the lists' signer is a second key in the file. Both
         # packages then carry both: the apt keyring is one key after the other.
-        second = STAND_IN_KEY.replace(base64.b64encode(b'stand-in public key for the package tests').decode(),
-                                      base64.b64encode(b'a second stand-in key').decode())
+        second = stand_in_key(b'a second stand-in key')
         both = STAND_IN_KEY + '\n' + second
-        self.assertEqual(b'stand-in public key for the package tests' + b'a second stand-in key', build.dearmor(both))
+        self.assertEqual(build.dearmor(STAND_IN_KEY) + build.dearmor(second), build.dearmor(both))
+        # apt's entry names both, so either may sign the lists.
+        self.assertEqual(2, len(set(build.fingerprints(build.dearmor(both)))))
         key = self.dir / 'two-keys.asc'
         key.write_text(both)
         packages = self.build('v1.7.0', 'two-keys', arches=('amd64',), repository_key=key)
-        self.check_package(packages['deb', 'amd64'], 'deb', 'amd64', repository=True, armored=both)
-        self.check_package(packages['rpm', 'amd64'], 'rpm', 'amd64', repository=True, armored=both)
+        for (name, kind, arch), package in packages.items():
+            self.check_package(package, name, kind, arch, repository=True, armored=both)
         if shutil.which('gpg'):
             # gpg reads two real keys from one file the same way.
             for name in ('one', 'two'):
@@ -544,12 +662,51 @@ class SourceFilesTest(unittest.TestCase):
             build.commented_config('port: 27587\n')
 
     def test_the_account_is_the_same_before_and_after_unpacking(self):
-        # preinstall.sh makes the account before the package's sysusers file exists.
-        lines = [line for line in (HERE / 'sysusers.conf').read_text().splitlines()
-                 if line and not line.startswith('#')]
-        self.assertEqual(['u watchmymedia - "WatchMyMedia server" /var/lib/watchmymedia',
-                          'm watchmymedia render', 'm watchmymedia video'], lines)
-        self.assertIn("<<'EOF'\n" + '\n'.join(lines) + '\nEOF\n', (HERE / 'scripts/preinstall.sh').read_text())
+        # preinstall.sh makes the account before the package's sysusers file
+        # exists. Each package has an account of its own name.
+        accounts = {SERVER: ['u watchmymedia - "WatchMyMedia server" /var/lib/watchmymedia',
+                             'm watchmymedia render', 'm watchmymedia video'],
+                    # The worker's own is in render alone: its service opens
+                    # the GPU's render nodes and nothing else.
+                    WORKER: ['u watchmymedia-worker - "WatchMyMedia transcoding worker" /var/lib/watchmymedia-worker',
+                             'm watchmymedia-worker render']}
+        for package, expected in accounts.items():
+            with self.subTest(package=package):
+                lines = [line for line in filled('sysusers.conf', package).splitlines() if line and not line.startswith('#')]
+                self.assertEqual(expected, lines)
+                script = filled('scripts/preinstall.sh', package)
+                self.assertIn(f"/usr/lib/sysusers.d/{package}.conf - <<'EOF'\n" + '\n'.join(lines) + '\nEOF\n', script)
+                self.assertIn(f'\nuser={package}\n', script)
+                comment = re.search(r'"([^"]+)"', lines[0]).group(1)
+                self.assertIn(f'--comment "{comment}" "$user"', script)
+
+    def test_every_template_is_filled_in_for_each_package(self):
+        for name in build.TEMPLATES:
+            for package in build.PACKAGES:
+                with self.subTest(template=name, package=package):
+                    text = filled(name, package, 'deb')
+                    self.assertNotRegex(text, r'@[A-Z]+@')
+                    # The line that says what build.py fills in stays behind.
+                    self.assertNotIn('build.py writes', text)
+        for package in build.PACKAGES:
+            config = build.nfpm_config(package, True, '/stage/scripts')
+            self.assertNotRegex(config, r'@[A-Z]+@')
+            self.assertIn(f'\nname: {package}\n', config)
+            self.assertIn('preinstall: /stage/scripts/preinstall.sh\n', config)
+            # Each keeps its own blocks' lines and drops the other's, and the
+            # marks go.
+            own, other = ('/usr/bin/watchmymedia', '/usr/lib/watchmymedia/update-worker')
+            if package == WORKER:
+                own, other = other, own
+            self.assertIn(f'dst: {own}\n', config)
+            self.assertNotIn(f'dst: {other}\n', config)
+            self.assertNotRegex(config, r'(?m)^ *# (server|worker): (begin|end)$')
+            # Only the notes in templates go: nfpm.yaml's own comments stay whole.
+            self.assertIn('# For each package, build.py fills this file in', config)
+        self.assertNotRegex(build.nfpm_config(SERVER, False, '/stage/scripts'), r'(?m)^ *# repository: begin$')
+        # A template that names something build.py doesn't fill in is refused.
+        with self.assertRaises(ValueError):
+            build.fill('User=@USER@\n', SERVER)
 
     def test_the_scripts_survive_a_system_they_cannot_write_to(self):
         # dpkg runs them with dash, which stops a script at a failed
@@ -563,20 +720,22 @@ class SourceFilesTest(unittest.TestCase):
                 code = '\n'.join(line for line in text.splitlines() if not line.lstrip().startswith('#'))
                 self.assertNotRegex(code, r'(?m)(^|[;&|]\s*|\)\s*):\s*>')
         # Before unpacking, with nowhere to leave its note: the script still succeeds.
-        script = (HERE / 'scripts/preinstall.sh').read_text()
-        with tempfile.TemporaryDirectory() as tmp:
-            stubs = pathlib.Path(tmp) / 'bin'
-            stubs.mkdir()
-            for name in ('systemd-sysusers', 'getent', 'groupadd', 'useradd', 'usermod'):
-                (stubs / name).write_text('#!/bin/sh\ncat >/dev/null 2>&1 </dev/null; exit 0\n')
-                (stubs / name).chmod(0o755)
-            copy = pathlib.Path(tmp) / 'preinstall.sh'
-            copy.write_text(script.replace('/run/watchmymedia.install', f'{tmp}/no-such-folder/note'))
-            for argument in ('install', 'upgrade', '1', '2'):
-                with self.subTest(argument=argument):
-                    result = subprocess.run(['sh', str(copy), argument], capture_output=True, text=True,
-                                            env={'PATH': f'{stubs}{os.pathsep}{os.environ["PATH"]}'})
-                    self.assertEqual(0, result.returncode, result.stderr)
+        for package in build.PACKAGES:
+            script = filled('scripts/preinstall.sh', package)
+            with tempfile.TemporaryDirectory() as tmp:
+                stubs = pathlib.Path(tmp) / 'bin'
+                stubs.mkdir()
+                for name in ('systemd-sysusers', 'getent', 'groupadd', 'useradd', 'usermod'):
+                    (stubs / name).write_text('#!/bin/sh\ncat >/dev/null 2>&1 </dev/null; exit 0\n')
+                    (stubs / name).chmod(0o755)
+                copy = pathlib.Path(tmp) / 'preinstall.sh'
+                self.assertIn(f'/run/{package}.install', script)
+                copy.write_text(script.replace(f'/run/{package}.install', f'{tmp}/no-such-folder/note'))
+                for argument in ('install', 'upgrade', '1', '2'):
+                    with self.subTest(package=package, argument=argument):
+                        result = subprocess.run(['sh', str(copy), argument], capture_output=True, text=True,
+                                                env={'PATH': f'{stubs}{os.pathsep}{os.environ["PATH"]}'})
+                        self.assertEqual(0, result.returncode, result.stderr)
 
     def test_the_service_is_the_one_the_plan_gives(self):
         unit = (HERE / 'watchmymedia.service').read_text()
@@ -601,72 +760,283 @@ class SourceFilesTest(unittest.TestCase):
         self.assertIn('const exitRefused = 78\n', main)
         self.assertIn('RestartPreventExitStatus=78\n', (HERE / 'watchmymedia-worker.service').read_text())
 
-    def test_the_worker_service_is_hardened_as_the_servers(self):
-        unit = (HERE / 'watchmymedia-worker.service').read_text()
+    def test_the_worker_service_runs_in_a_sandbox(self):
         server = (HERE / 'watchmymedia.service').read_text()
-        for line in ('User=watchmymedia', 'Group=watchmymedia', 'ExecStart=/usr/bin/watchmymedia worker',
-                     'SupplementaryGroups=render video', 'EnvironmentFile=/etc/watchmymedia/worker.env',
-                     'Environment=WATCHMYMEDIA_WORKER_DIR=/var/cache/watchmymedia-worker',
-                     'CacheDirectory=watchmymedia-worker', 'CacheDirectoryMode=0750',
-                     # A stop drains it: SIGTERM to the worker alone, then a minute.
-                     'KillMode=mixed', 'TimeoutStopSec=60', 'Restart=on-failure',
-                     # A refused key exits 78 (cmd/server's exitRefused): no restart loop.
-                     'RestartPreventExitStatus=78',
-                     'After=network-online.target remote-fs.target', 'WantedBy=multi-user.target'):
-            self.assertIn(line + '\n', unit)
-        for setting in ('NoNewPrivileges', 'PrivateTmp', 'ProtectSystem', 'ProtectKernelTunables',
-                        'ProtectControlGroups', 'RestrictSUIDSGID', 'LockPersonality'):
-            line = next(line for line in server.splitlines() if line.startswith(setting + '='))
-            self.assertIn(line + '\n', unit)
-        for setting in ('ProtectHome', 'ProtectSystem=strict', 'PrivateDevices', 'DeviceAllow', 'ReadOnlyPaths', 'UMask'):
-            self.assertNotIn(setting, unit)
+        for package in build.PACKAGES:
+            unit = filled('watchmymedia-worker.service', package, 'rpm')
+            settings = [line for line in unit.splitlines() if line and not line.startswith('#')]
+            for line in (f'User={package}', f'Group={package}', 'ExecStart=/usr/lib/watchmymedia/watchmymedia worker',
+                         f'EnvironmentFile=/etc/{package}/worker.env',
+                         'Environment=WATCHMYMEDIA_INSTALL=rpm',
+                         # Its folder holds the key the server makes for the
+                         # machine, by default: its account's alone.
+                         'Environment=WATCHMYMEDIA_WORKER_DIR=/var/lib/watchmymedia-worker',
+                         'StateDirectory=watchmymedia-worker', 'StateDirectoryMode=0700',
+                         # A stop drains it: SIGTERM to the worker alone, then a minute.
+                         'KillMode=mixed', 'TimeoutStopSec=60', 'Restart=on-failure',
+                         # A refused key exits 78 (cmd/server's exitRefused): no restart loop.
+                         'RestartPreventExitStatus=78',
+                         'After=network-online.target remote-fs.target', 'WantedBy=multi-user.target'):
+                self.assertIn(line, settings)
+            # At least as hardened as the server's service.
+            for setting in ('NoNewPrivileges', 'PrivateTmp', 'ProtectKernelTunables', 'ProtectControlGroups',
+                            'RestrictSUIDSGID', 'LockPersonality'):
+                line = next(line for line in server.splitlines() if line.startswith(setting + '='))
+                self.assertIn(line, settings)
+            # It runs what a server sends it: it writes only its own folder,
+            # holds no capability, and opens the GPU's devices alone, by
+            # their kind in /proc/devices.
+            for line in ('ProtectSystem=strict', 'ProtectHome=yes', 'CapabilityBoundingSet=', 'UMask=0077',
+                         'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK', 'SystemCallFilter=@system-service',
+                         'SystemCallErrorNumber=EPERM', 'SystemCallArchitectures=native', 'RestrictNamespaces=yes',
+                         'ProtectKernelModules=yes', 'ProtectKernelLogs=yes', 'ProtectClock=yes', 'ProtectHostname=yes',
+                         'ProtectProc=invisible', 'RestrictRealtime=yes', 'RemoveIPC=yes',
+                         'DevicePolicy=closed', 'DeviceAllow=char-drm rw', 'DeviceAllow=char-nvidia* rw',
+                         'SupplementaryGroups=render'):
+                self.assertIn(line, settings)
+            self.assertEqual(['char-drm rw', 'char-nvidia* rw'],
+                             [line.split('=', 1)[1] for line in settings if line.startswith('DeviceAllow=')])
+            # Nothing writable beside its folder, and no second key setting.
+            for setting in ('ReadWritePaths', 'PrivateDevices', 'video', 'AmbientCapabilities',
+                            # A key in /var/cache could be cleared. The key file is
+                            # the folder's own, so a workers key in worker.env
+                            # never meets a second key setting.
+                            'KEY_FILE', 'CacheDirectory', '/var/cache'):
+                self.assertNotIn(setting, '\n'.join(settings))
+        # The update unit, as root, takes what installing a package allows.
+        update = [line for line in (HERE / 'watchmymedia-worker-update.service').read_text().splitlines()
+                  if line and not line.startswith('#')]
+        for line in ('TimeoutStartSec=30min', 'PrivateTmp=yes', 'ProtectHome=read-only', 'ProtectKernelModules=yes',
+                     'ProtectKernelTunables=yes', 'ProtectControlGroups=yes',
+                     'ProtectKernelLogs=yes', 'ProtectClock=yes', 'ProtectHostname=yes', 'RestrictRealtime=yes',
+                     'LockPersonality=yes', 'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK',
+                     'SystemCallArchitectures=native'):
+            self.assertIn(line, update)
+        # Not NoNewPrivileges: rpm's scriptlets change SELinux domains.
+        self.assertFalse([line for line in update if line.startswith(('NoNewPrivileges', 'ProtectSystem'))], update)
         # Every setting in its file is commented out: it does nothing until filled in.
         settings = [line for line in (HERE / 'worker.env').read_text().splitlines() if line.strip()]
         self.assertTrue(all(line.startswith('#') for line in settings), settings)
         for name in ('SERVER', 'KEY', 'PATHS'):
             self.assertIn(f'# WATCHMYMEDIA_WORKER_{name}=', '\n'.join(settings))
 
-    def test_no_script_turns_the_worker_on(self):
-        # The worker is off until someone turns it on: an install enables and
+    def calls(self, script, package, *arguments, systemd=True, files=(), failing=()):
+        """What a package's script runs, with systemd running and nothing
+        outside a temporary folder touched: the systemctl and systemd-run
+        calls, what it printed, and which of the paths in files are left.
+        The stand-ins named in failing fail."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            stubs = tmp / 'bin'
+            stubs.mkdir()
+            log = tmp / 'calls'
+            for name in ('systemctl', 'systemd-run', 'hostname', 'chgrp'):
+                (stubs / name).write_text(f'#!/bin/sh\necho "{name} $*" >> "{log}"\nexit {int(name in failing)}\n')
+                (stubs / name).chmod(0o755)
+            # The worker's package's leave-worker, as the removal finds it.
+            helper = tmp / 'usr/lib/watchmymedia/leave-worker'
+            helper.parent.mkdir(parents=True)
+            helper.write_text(f'#!/bin/sh\necho leave-worker >> "{log}"\nexit {int("leave-worker" in failing)}\n')
+            helper.chmod(0o755)
+            text = filled(f'scripts/{script}', package)
+            text = text.replace('[ -d /run/systemd/system ]', 'true' if systemd else 'false')
+            text = text.replace('[ ! -d /run/systemd/system ]', 'false' if systemd else 'true')
+            text = text.replace(f'/run/{package}.install', str(tmp / 'note'))
+            text = re.sub(r'/(etc|var|usr)/', str(tmp) + r'/\1/', text)
+            for path in files:
+                (tmp / path.lstrip('/')).parent.mkdir(parents=True, exist_ok=True)
+                (tmp / path.lstrip('/')).write_text('stand-in\n')
+            copy = tmp / script
+            copy.write_text(text)
+            result = subprocess.run(['sh', str(copy), *arguments], capture_output=True, text=True,
+                                    env={'PATH': f'{stubs}{os.pathsep}{os.environ["PATH"]}'})
+            self.assertEqual(0, result.returncode, result.stderr)
+            made = log.read_text().replace(str(tmp), '').splitlines() if log.exists() else []
+            return made, result.stdout, {path for path in files if (tmp / path.lstrip('/')).exists()}
+
+    def test_the_servers_package_never_turns_the_worker_on(self):
+        # Its worker is off until someone turns it on: an install enables and
         # starts the server alone, an update restarts the worker only if it
         # runs, and a removal stops and disables both.
-        def calls(script, *arguments):
-            with tempfile.TemporaryDirectory() as tmp:
-                tmp = pathlib.Path(tmp)
-                stubs = tmp / 'bin'
-                stubs.mkdir()
-                log = tmp / 'calls'
-                for name in ('systemctl', 'hostname'):
-                    (stubs / name).write_text(f'#!/bin/sh\necho "{name} $*" >> "{log}"\n')
-                    (stubs / name).chmod(0o755)
-                text = (HERE / 'scripts' / script).read_text()
-                # Systemd is running, and nothing outside the folder is touched.
-                text = text.replace('[ -d /run/systemd/system ]', 'true').replace('[ ! -d /run/systemd/system ]', 'false')
-                text = text.replace('/run/watchmymedia.install', str(tmp / 'note'))
-                text = re.sub(r'/(etc|var)/', str(tmp) + r'/\1/', text)
-                copy = tmp / script
-                copy.write_text(text)
-                result = subprocess.run(['sh', str(copy), *arguments], capture_output=True, text=True,
-                                        env={'PATH': f'{stubs}{os.pathsep}{os.environ["PATH"]}'})
-                self.assertEqual(0, result.returncode, result.stderr)
-                return log.read_text().splitlines() if log.exists() else []
-
         for arguments in (('configure', ''), ('1',)):
             with self.subTest(install=arguments):
-                made = calls('postinstall.sh', *arguments)
+                made, said, _ = self.calls('postinstall.sh', SERVER, *arguments)
                 self.assertIn('systemctl enable watchmymedia.service', made)
                 self.assertIn('systemctl start watchmymedia.service', made)
                 self.assertFalse([call for call in made if 'worker' in call], made)
+                self.assertIn('To set it up, open http://localhost:27587', said)
         for arguments in (('configure', '1.6.0'), ('2',)):
             with self.subTest(update=arguments):
-                made = calls('postinstall.sh', *arguments)
+                made, _, _ = self.calls('postinstall.sh', SERVER, *arguments)
+                self.assertIn('systemctl try-restart watchmymedia.service', made)
                 self.assertIn('systemctl try-restart watchmymedia-worker.service', made)
                 self.assertFalse([call for call in made if 'worker' in call and 'try-restart' not in call], made)
         for arguments in (('remove',), ('0',)):
             with self.subTest(removal=arguments):
-                made = calls('preremove.sh', *arguments)
-                for action in ('stop', 'disable'):
-                    self.assertIn(f'systemctl {action} watchmymedia-worker.service', made)
+                made, _, _ = self.calls('preremove.sh', SERVER, *arguments)
+                for unit in ('watchmymedia.service', 'watchmymedia-worker.service'):
+                    for action in ('stop', 'disable'):
+                        self.assertIn(f'systemctl {action} {unit}', made)
+
+    def test_the_workers_package_turns_the_worker_on_and_touches_no_server(self):
+        # The worker, and the path unit that keeps it at its server's version.
+        for arguments in (('configure', ''), ('1',)):
+            with self.subTest(install=arguments):
+                made, said, _ = self.calls('postinstall.sh', WORKER, *arguments)
+                for unit in ('watchmymedia-worker.service', 'watchmymedia-worker-update.path'):
+                    for action in ('enable', 'start'):
+                        self.assertIn(f'systemctl {action} {unit}', made)
+                self.assertFalse([call for call in made if 'watchmymedia.service' in call], made)
+                self.assertIn('journalctl -u watchmymedia-worker', said)
+                self.assertNotIn('localhost', said)
+        with self.subTest('without systemd'):
+            made, said, _ = self.calls('postinstall.sh', WORKER, '1', systemd=False)
+            self.assertEqual(['systemctl enable watchmymedia-worker.service',
+                              'systemctl enable watchmymedia-worker-update.path'], made)
+            self.assertIn('systemd is not running here, so the worker was not started', said)
+        # An update keeps a path unit someone turned off, off.
+        for arguments in (('configure', '1.6.0'), ('2',)):
+            with self.subTest(update=arguments):
+                made, _, _ = self.calls('postinstall.sh', WORKER, *arguments)
+                self.assertEqual(['systemctl daemon-reload', 'systemctl try-restart watchmymedia-worker.service'], made)
+        # A removal stops a later try at an update, the path unit and an
+        # update waiting for the removal's lock first, so no update starts
+        # while the package goes, or installs it again after.
+        stopped = ['systemctl stop watchmymedia-worker-update-retry.timer',
+                   'systemctl stop watchmymedia-worker-update.path', 'systemctl disable watchmymedia-worker-update.path',
+                   'systemctl stop watchmymedia-worker-update.service',
+                   'systemctl disable watchmymedia-worker-update.service',
+                   'systemctl stop watchmymedia-worker.service', 'systemctl disable watchmymedia-worker.service']
+        for arguments in (('remove',), ('0',)):
+            with self.subTest(removal=arguments):
+                made, _, _ = self.calls('preremove.sh', WORKER, *arguments)
+                self.assertEqual(stopped, made)
+        for arguments in (('upgrade', '1.7.0'), ('1',)):
+            with self.subTest(update=arguments):
+                made, _, _ = self.calls('preremove.sh', WORKER, *arguments,
+                                        files=('/var/lib/watchmymedia-worker/key',))
+                self.assertEqual([], made)
+
+    def test_a_removed_worker_leaves_its_server(self):
+        # Once stopped, the worker leaves its server, which revokes this
+        # machine's key, by leave-worker; the removal goes on if it can't.
+        key = '/var/lib/watchmymedia-worker/key'
+        for arguments in (('remove',), ('0',)):
+            with self.subTest(removal=arguments):
+                made, said, left = self.calls('preremove.sh', WORKER, *arguments, files=(key,))
+                self.assertEqual('leave-worker', made[-1])
+                self.assertEqual('systemctl disable watchmymedia-worker.service', made[-2])
+                made, said, _ = self.calls('preremove.sh', WORKER, *arguments, files=(key,), failing=('leave-worker',))
+                self.assertEqual('leave-worker', made[-1])
+        # Nothing to leave without a key of its own, or where systemd can't
+        # run it; and the server's package has no worker of its own to leave.
+        for package, systemd, files in ((WORKER, True, ()), (WORKER, False, (key,)), (SERVER, True, (key,))):
+            with self.subTest(package=package, systemd=systemd, files=files):
+                made, _, _ = self.calls('preremove.sh', package, 'remove', systemd=systemd, files=files)
+                self.assertFalse([call for call in made if call.startswith(('systemd-run', 'leave-worker'))], made)
+
+    def test_leave_worker_runs_leave_as_the_worker_and_says_how_it_went(self):
+        # As the worker, with its settings, for half a minute at most.
+        leave = ('systemd-run --quiet --wait --pipe --collect -p User=watchmymedia-worker -p Group=watchmymedia-worker '
+                 '-p EnvironmentFile=-/etc/watchmymedia-worker/worker.env '
+                 '-p Environment=WATCHMYMEDIA_WORKER_DIR=/var/lib/watchmymedia-worker -p RuntimeMaxSec=30 '
+                 '/usr/lib/watchmymedia/watchmymedia worker leave')
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            log = tmp / 'calls'
+            stub = tmp / 'systemd-run'
+            for failing in (False, True):
+                with self.subTest(failing=failing):
+                    # The program's word on standard output, and its sentence,
+                    # naming the server as the server named itself, on
+                    # standard error.
+                    stub.write_text(f'#!/bin/sh\necho "systemd-run $*" > "{log}"\necho left\n'
+                                    "printf 'This machine left Den\\033]0;x\\007 \\302\\233.\\n' >&2\n"
+                                    f'exit {int(failing)}\n')
+                    stub.chmod(0o755)
+                    result = subprocess.run(['sh', str(HERE / 'leave-worker.sh')], capture_output=True, text=True,
+                                            env={'PATH': f'{tmp}{os.pathsep}{os.environ["PATH"]}'})
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    self.assertEqual(leave, log.read_text().strip())
+                    lines = result.stdout.splitlines()
+                    self.assertEqual('This machine left Den]0;x .', lines[0])
+                    self.assertEqual(['The worker could not tell its server it is leaving. Remove it on the server, '
+                                      'in Settings > Transcoding.'] if failing else [], lines[1:])
+                    self.assertEqual('', result.stderr)
+
+    def test_a_removal_keeps_what_the_other_package_uses(self):
+        key, cache = '/var/lib/watchmymedia-worker/key', '/var/lib/watchmymedia-worker/jobs/run/0.ts'
+        earlier = '/var/cache/watchmymedia-worker/jobs/run/0.ts'
+        server_cache, data = '/var/cache/watchmymedia/run', '/var/lib/watchmymedia/watchmymedia.db'
+        unit = '/usr/lib/systemd/system/watchmymedia-worker.service'
+        files = (key, cache, earlier, server_cache, data)
+        # Alone, a purge takes the worker's key and folder, and the server's cache.
+        _, said, left = self.calls('postremove.sh', WORKER, 'purge', files=files)
+        self.assertEqual({server_cache, data}, left)
+        self.assertIn('Remove the worker on its server too', said)
+        _, said, left = self.calls('postremove.sh', SERVER, 'purge', files=files)
+        self.assertEqual({data}, left)
+        self.assertIn("Your library's database, artwork and backups are still in", said)
+        # With the other package installed in its place, which has the
+        # worker's service, the worker's files stay.
+        _, said, left = self.calls('postremove.sh', SERVER, 'purge', files=files + (unit,))
+        self.assertEqual({key, cache, earlier, data, unit}, left)
+        self.assertNotIn('Remove the worker', said)
+        _, _, left = self.calls('postremove.sh', WORKER, 'purge', files=files + (unit,))
+        self.assertEqual(set(files) | {unit}, left)
+        # A removal takes the worker's folder on both families alike, rpm
+        # having no purge: its key, the server it followed and its plays'
+        # files, and the update unit's own folder, and says so where the
+        # key was still there.
+        server_json, updates = '/var/lib/watchmymedia-worker/server.json', '/var/lib/watchmymedia-worker-update/moved'
+        for removal in ('0', 'remove'):
+            with self.subTest(removal=removal):
+                _, said, left = self.calls('postremove.sh', WORKER, removal, files=files + (server_json, updates))
+                self.assertEqual({server_cache, data}, left)
+                self.assertIn('Remove the worker on its server too', said)
+                _, said, left = self.calls('postremove.sh', WORKER, removal, files=(server_json, updates))
+                self.assertEqual(set(), left)
+                self.assertEqual('', said)
+                # The server's package in its place keeps the worker's.
+                _, _, left = self.calls('postremove.sh', WORKER, removal, files=(key, server_json, updates, unit))
+                self.assertEqual({key, server_json, unit}, left)
+        # The server's removal keeps its cache on Debian, as before.
+        _, _, left = self.calls('postremove.sh', SERVER, 'remove', files=(server_cache, data))
+        self.assertEqual({server_cache, data}, left)
+        _, _, left = self.calls('postremove.sh', SERVER, '0', files=(server_cache, data, updates))
+        self.assertEqual({data, updates}, left)
+
+    def test_settings_rpm_kept_come_back_to_their_own_package_alone(self):
+        # dnf saved changed settings as .rpmsave when a package went. Each
+        # package's are in its own folder, so the server's never become the
+        # worker's, nor the worker's the server's; the repository's entry is
+        # the one file both have.
+        entry = '/etc/yum.repos.d/watchmymedia.repo'
+        for package in build.PACKAGES:
+            other = WORKER if package == SERVER else SERVER
+            own, others = f'/etc/{package}/worker.env', f'/etc/{other}/worker.env'
+            with self.subTest(package=package):
+                files = (own, own + '.rpmsave', others + '.rpmsave', entry, entry + '.rpmsave')
+                made, said, left = self.calls('postinstall.sh', package, '1', files=files)
+                self.assertEqual({own, others + '.rpmsave', entry}, left)
+                self.assertIn('Kept your earlier ', said)
+                self.assertIn(f'{own}.\n', said)
+                self.assertFalse([call for call in made if call.startswith('chgrp ')], made)
+
+    def test_a_package_installed_in_the_others_place_takes_back_the_set_aside_entry(self):
+        # apt removes one package to install the other, and the removal sets
+        # the repository entry aside; the new package's own entry is then in
+        # place too. The set-aside one, which may say Enabled: no, wins.
+        entry = '/etc/apt/sources.list.d/watchmymedia.sources'
+        keyring = '/usr/share/keyrings/watchmymedia-archive-keyring.gpg'
+        for package in build.PACKAGES:
+            with self.subTest(package=package):
+                _, _, left = self.calls('postinstall.sh', package, 'configure', '',
+                                        files=(entry, entry + '.dpkg-remove', keyring))
+                self.assertEqual({entry, keyring}, left)
+                # Without the key there is no entry to put back.
+                _, _, left = self.calls('postinstall.sh', package, 'configure', '', files=(entry + '.dpkg-remove',))
+                self.assertEqual({entry + '.dpkg-remove'}, left)
 
     def test_the_wrapper_fills_in_only_what_is_unset(self):
         wrapper = (HERE / 'watchmymedia.sh').read_text().replace('@INSTALL@', 'deb')
@@ -692,11 +1062,15 @@ class SourceFilesTest(unittest.TestCase):
         self.assertIn('exec /usr/lib/watchmymedia/watchmymedia "$@"\n', wrapper)
 
     def test_the_repository_entries_point_at_the_signed_repositories(self):
-        sources = dict(re.findall(r'(?m)^([\w-]+): (.*)$', (HERE / 'watchmymedia.sources').read_text()))
+        # apt trusts the repository's key for this repository alone, named by
+        # its fingerprint, which build.py writes from the key it is given.
+        entry = build.apt_entry(build.dearmor(REPOSITORY_KEY.read_text()))
+        sources = dict(re.findall(r'(?m)^([\w-]+): (.*)$', entry))
         self.assertEqual({'Types': 'deb', 'URIs': 'https://downloads.watchmy.media/apt', 'Suites': 'stable',
                           'Components': 'main', 'Architectures': 'amd64 arm64',
-                          'Signed-By': '/usr/share/keyrings/watchmymedia-archive-keyring.gpg'}, sources)
-        self.assertIn(sources['Signed-By'], REPOSITORY['deb'])
+                          'Signed-By': f'/usr/share/keyrings/watchmymedia-archive-keyring.gpg {KEY_FINGERPRINT}'}, sources)
+        self.assertIn(sources['Signed-By'].split()[0], REPOSITORY['deb'])
+        self.assertNotIn('build.py', entry)
         repo = (HERE / 'watchmymedia.repo').read_text()
         self.assertIn('[watchmymedia]\n', repo)
         settings = dict(re.findall(r'(?m)^(\w+)=(.*)$', repo))
@@ -754,12 +1128,9 @@ class BuiltPackagesTest(Checks, unittest.TestCase):
     """The packages the smoke test installs: the real server and ffmpeg."""
 
     def packages(self, name):
-        folder = pathlib.Path(os.environ['WMM_LINUX_SMOKE']) / name
-        found = {}
-        for path in sorted(folder.iterdir()):
-            arch = next(arch for arch, rpm in build.ARCHES.items() if f'_{arch}.' in path.name or f'.{rpm}.' in path.name)
-            found[path.suffix[1:], arch] = Package(path)
-        self.assertEqual({(kind, arch) for kind in build.FORMATS for arch in build.ARCHES}, set(found))
+        found = read_packages(sorted((pathlib.Path(os.environ['WMM_LINUX_SMOKE']) / name).iterdir()))
+        self.assertEqual({(package, kind, arch) for package in FILES for kind in build.FORMATS for arch in build.ARCHES},
+                         set(found))
         return found
 
     def test_both_builds_are_made_as_a_release_is_but_for_the_signing_key(self):
@@ -769,21 +1140,24 @@ class BuiltPackagesTest(Checks, unittest.TestCase):
         signer = (folder / 'key/signing-key-id').read_text().strip()
         older, current = self.packages('older'), self.packages('current')
         for packages in (older, current):
-            for (kind, arch), package in packages.items():
-                self.check_package(package, kind, arch, repository=True, armored=armored)
+            for (name, kind, arch), package in packages.items():
+                self.check_package(package, name, kind, arch, repository=True, armored=armored)
                 self.assertEqual(kind == 'rpm', package.signed, package.path.name)
                 if kind == 'rpm':
                     self.assertEqual(signer, package.signer, package.path.name)
         for key, package in current.items():
             self.assertNotEqual(older[key].version, package.version)
-        for arch, machine in ELF_MACHINE.items():
-            deb = current['deb', arch]
-            self.check_same_files(deb, current['rpm', arch])
-            for name in ('watchmymedia', 'ffmpeg', 'ffprobe'):
-                with self.subTest(arch=arch, file=name):
-                    head = deb.heads[f'/usr/lib/watchmymedia/{name}']
+        for name, (arch, machine) in ((name, item) for name in FILES for item in ELF_MACHINE.items()):
+            deb = current[name, 'deb', arch]
+            self.check_same_files(deb, current[name, 'rpm', arch])
+            for tool in ('watchmymedia', 'ffmpeg', 'ffprobe'):
+                with self.subTest(package=name, arch=arch, file=tool):
+                    head = deb.heads[f'/usr/lib/watchmymedia/{tool}']
                     self.assertEqual(b'\x7fELF', head[:4])
                     self.assertEqual(machine, struct.unpack('<H', head[18:20])[0])
+                    # The worker's package holds the server's own program and ffmpeg.
+                    self.assertEqual(current[SERVER, 'deb', arch].sizes[f'/usr/lib/watchmymedia/{tool}'],
+                                     deb.sizes[f'/usr/lib/watchmymedia/{tool}'])
             # The pinned ffmpeg, not a stand-in: tens of megabytes each.
             self.assertGreater(deb.sizes['/usr/lib/watchmymedia/ffmpeg'], 50_000_000)
             pinned = re.search(r'(?m)^VERSION=(\S+)$', (ROOT / 'deploy/macos/fetch-ffmpeg.sh').read_text()).group(1)

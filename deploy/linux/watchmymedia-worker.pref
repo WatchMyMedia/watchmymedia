@@ -1,0 +1,8 @@
+# build.py writes the package's version, as dpkg has it, for @VERSION@.
+Explanation: The WatchMyMedia worker stays on its server's version: only its update
+Explanation: unit (watchmymedia-worker-update) installs another, by its exact version,
+Explanation: and the system's upgrades leave it where it is. Each version of the
+Explanation: package carries this file with its own version, and its removal takes it.
+Package: watchmymedia-worker
+Pin: version @VERSION@
+Pin-Priority: 1001

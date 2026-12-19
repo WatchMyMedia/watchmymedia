@@ -188,11 +188,81 @@ The image's health check reports the worker healthy once it has joined its serve
 
 ## The Linux package
 
-The Debian, Ubuntu and Fedora packages ([install](install.md#debian-ubuntu-and-fedora))
-carry a second service, `watchmymedia-worker`, which is off until you turn it on. Its
-settings are in `/etc/watchmymedia/worker.env`, every line commented out, which only root and
-the service can read. Put the `worker.env` Add a worker wrote in its place, or fill in the
-server's address and key, then start it:
+On Debian 12 and 13, Ubuntu 24.04 and 26.04, and Fedora 44 and 45, for amd64 and arm64, a
+machine that only converts plays takes the `watchmymedia-worker` package. The command refuses
+other releases, derivatives such as Linux Mint included, before it changes anything: run the
+worker in Docker there. Add a worker gives the command, which names your server
+by its ID, address and public key:
+
+```bash
+curl --proto '=https' -fsSL https://downloads.watchmy.media/worker | sudo sh -s -- --server ID,ADDRESS,KEY
+```
+
+It adds WatchMyMedia's apt or dnf repository, checking that its key is WatchMyMedia's,
+installs the package, writes the server into the worker's settings and starts it. Where the
+server runs another version, the worker first moves to it. Then the command shows what to
+approve:
+
+```text
+Found Den at http://192.168.1.10:27587.
+Asking to join as nas-box. Code: 7KQ2
+Approve it on Den, in Settings > Transcoding.
+```
+
+An admin types that code on the server, in Settings › Transcoding. The command reads it from
+the worker itself, not from its log, which shows whatever answers at the server's address.
+With the server's public key, the worker knows it is asking that server before it first
+asks. Without `--server` the worker asks the server it finds on the network. Run again, it
+changes nothing that is already in place, and shows the code again, or that the worker has
+joined. Run with another server, the worker first leaves the one it joined, which forgets
+this machine, then asks the new one. If the worker hasn't asked within ten minutes, it stops waiting; the worker goes on
+trying, and running the command again shows the code once it has.
+
+- It runs as its own `watchmymedia-worker` user, in the `render` group. Its settings are in
+  `/etc/watchmymedia-worker/worker.env`, which only root and the worker can read; its key,
+  the server it follows and each play's files are in `/var/lib/watchmymedia-worker`, which
+  only the worker can read. It answers no health checks: systemd watches it.
+- It runs what its server sends it, so its service keeps it in a sandbox: it writes only its
+  own folder, holds no privileges, and opens no device but the GPU's: Intel's and AMD's
+  under `/dev/dri`, and NVIDIA's `/dev/nvidia*`. `/home` is hidden from it, so a library
+  there is sent by the server file by file. See
+  [The Linux package's sandbox](#the-linux-packages-sandbox) to loosen it.
+- It stays on its server's version. When the server runs another one, the worker writes
+  `update.json` in its folder, and the package's `watchmymedia-worker-update.path` installs
+  that version with apt or dnf, older or newer. WatchMyMedia's repositories hold the last
+  ten releases and no pre-releases, so a worker can't follow a server on a beta, or on a
+  release older than those ten: it stays where it is until its server is on one it can
+  follow, and `journalctl -u watchmymedia-worker-update` says why. A release that isn't
+  in the repositories yet is tried again after 5 minutes, then less often, up to every
+  6 hours. The worker never moves to a version from before workers joined by approval
+  (3.3.0), nor more than once in 15 minutes.
+- The system's own updates (`apt upgrade`, `dnf upgrade`) leave the worker alone, so they
+  never take it past its server: the package pins its own version for apt, and hides the
+  repository's other versions from dnf. Only its update unit moves it.
+- To stop the worker updating by itself, create an empty file named `no-auto-update` in
+  its folder and restart it:
+  `sudo touch /var/lib/watchmymedia-worker/no-auto-update` and
+  `sudo systemctl restart watchmymedia-worker`. The server's page then shows its updates
+  as off. Delete the file and restart it to turn them back on. While they are off, choose
+  the version by naming it:
+  `sudo apt-get install --allow-downgrades watchmymedia-worker=3.3.0`, or
+  `sudo dnf install --setopt=watchmymedia.excludepkgs= watchmymedia-worker-3.3.0`.
+- Removing the package tells the server the worker has left, when the server can be
+  reached (if it can't, remove the worker there, in Settings › Transcoding), and removes its
+  folder, with the machine's key and the server it followed, on Debian, Ubuntu and Fedora
+  alike. `worker.env` stays: `sudo apt-get purge watchmymedia-worker` removes it and the
+  repository's entry on Debian and Ubuntu; on Fedora dnf keeps it as `worker.env.rpmsave`
+  if you changed it, and the repository's key stays in rpm's keyring, as every
+  repository's does: `sudo rm -r /etc/watchmymedia-worker` and
+  `sudo rpmkeys --delete 3C3CE93DA59EBE83C4B3ED24CB959CFB56BCDBB9` remove those. A worker
+  the server removed waits rather than exiting.
+- It can't be installed beside the server's package, and the script refuses a machine that
+  has the server.
+
+The server's own package carries the worker's service too, off until you turn it on, for a
+machine that runs both. Its settings are in `/etc/watchmymedia/worker.env`. Put the
+`worker.env` Add a worker wrote in its place, or fill in the server's address and key, then
+start it:
 
 ```bash
 sudo install -m 0640 -o root -g watchmymedia worker.env /etc/watchmymedia/worker.env
@@ -200,18 +270,10 @@ sudo systemctl enable --now watchmymedia-worker
 journalctl -u watchmymedia-worker
 ```
 
-- It runs as the `watchmymedia` user, in the `render` and `video` groups, with its working
-  folder in `/var/cache/watchmymedia-worker`. It answers no health checks: systemd watches
-  it.
-- Installing the package also starts the server. On a machine that is only a worker, turn
-  the server off with `sudo systemctl disable --now watchmymedia`; updates leave it off.
-- An update restarts the worker only if it was running, and the worker then takes plays
-  again once the server is on the same version. Removing the package stops and disables it
-  with the server, and keeps `worker.env` as it keeps `config.yaml`; purging removes its
-  folder.
-- When the server refuses its key, the worker stops and is not started again, since the
-  same key would be refused again. Fix `worker.env`, then
-  `sudo systemctl restart watchmymedia-worker`.
+It runs as the `watchmymedia` user. An update restarts it only if it was running; removing
+the package stops and disables it with the server. When the server refuses its key, the
+worker stops and is not started again, since the same key would be refused again. Fix
+`worker.env`, then `sudo systemctl restart watchmymedia-worker`.
 
 ## macOS and Windows
 
@@ -379,7 +441,8 @@ turned away until a worker is on the server's version.
 - **Docker**: `docker stop watchmymedia-worker`, `docker rm watchmymedia-worker`, then the
   same `docker run` with the new tag.
 - **Compose**: the tag in the file, then `docker compose -f watchmymedia-worker.yaml up -d`.
-- **The Linux package**: it updates with the system's other updates.
+- **The Linux package**: the worker's package installs its server's version itself; the
+  server's package updates with the system's other updates.
 
 ## Troubleshooting
 
@@ -409,15 +472,19 @@ and over: give each its own `WATCHMYMEDIA_WORKER_NAME`.
 from that address refused, even with the right key, until the five minutes have passed. The
 worker waits and tries again by itself.
 
-**Needs update.** The worker's page names both versions. `watchmymedia version` prints a
-worker's (`docker exec watchmymedia-worker watchmymedia version` in Docker).
+**Needs update.** The worker's page names both versions. On the worker's machine,
+`/usr/lib/watchmymedia/watchmymedia version` prints its version with the Linux packages
+(`watchmymedia version` with the server's), and
+`docker exec watchmymedia-worker watchmymedia version` in Docker.
 
 **No GPU.** The worker's page says what failed, such as `/dev/dri/renderD128: permission
 denied`. Fix it and press Test again, or let it convert on its processor. To see every test,
 run `watchmymedia probe-transcoder` on the machine as the worker runs:
 `docker run --rm --device /dev/dri ghcr.io/watchmymedia/watchmymedia:X.Y.Z probe-transcoder`
-with Docker (or `--gpus all`), `sudo -u watchmymedia watchmymedia probe-transcoder` with the
-Linux package. In a container the GPU has to be given to it:
+with Docker (or `--gpus all`),
+`sudo -u watchmymedia-worker /usr/lib/watchmymedia/watchmymedia probe-transcoder` with the
+worker's Linux package, and `sudo -u watchmymedia watchmymedia probe-transcoder` with the
+server's. In a container the GPU has to be given to it:
 
 - Intel and AMD in Docker: `--device /dev/dri`. The image puts the worker in the group that
   owns the device, whatever the host calls it.
@@ -426,6 +493,47 @@ Linux package. In a container the GPU has to be given to it:
   mounted from the node opens only in a privileged container with the node's render group:
   use the `/dev/dri` form.
 - The Linux package: the distribution's driver ([GPUs](install.md#debian-ubuntu-and-fedora)).
+  Its sandbox opens only the GPU's devices; one it refuses says `operation not permitted`.
+
+### The Linux package's sandbox
+
+The worker's service lets it open the devices of an Intel, AMD or NVIDIA GPU and no others,
+by their kind in `/proc/devices` (`drm`, and `nvidia*`). To check it on a machine with
+one of those GPUs, after the worker has joined:
+
+```bash
+grep -E ' (drm|nvidia.*)$' /proc/devices
+systemctl show watchmymedia-worker -p DevicePolicy -p DeviceAllow
+journalctl -u watchmymedia-worker -b | grep -iE 'gpu|not permitted'
+```
+
+The first lists the GPU's kinds of device, and the second what the worker may open; the
+worker's page on the server then shows its GPU's encoders, and its test passes. A
+`not permitted` in the log is the sandbox refusing a device, or a call the GPU's driver
+makes.
+
+To loosen it, `sudo systemctl edit watchmymedia-worker` and add lines under `[Service]`,
+then `sudo systemctl restart watchmymedia-worker`. For a Rockchip board's encoder, whose
+devices are in the `video` group:
+
+```ini
+[Service]
+SupplementaryGroups=video
+DeviceAllow=/dev/mpp_service rw
+DeviceAllow=/dev/rga rw
+DeviceAllow=/dev/mali0 rw
+DeviceAllow=char-dma_heap rw
+```
+
+For a library under `/home`, `ProtectHome=read-only`. To lift the device and system call
+limits altogether, to see whether they are what stops a GPU:
+
+```ini
+[Service]
+DevicePolicy=auto
+DeviceAllow=
+SystemCallFilter=
+```
 
 **Plays don't go to workers.** Activity says which machine converts each play. A play stays
 on the server when it needs no converting, when it is one a worker doesn't convert yet (Live
