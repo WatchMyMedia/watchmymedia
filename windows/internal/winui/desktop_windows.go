@@ -247,25 +247,25 @@ func quitEverySession(exe string, args []string) error {
 }
 
 // reopenSessions opens the trays an install quit again, as their users,
-// in sessions they are still signed in to. A tray that would run elevated
-// isn't opened, as the shell's path refuses it too.
+// in sessions they are still signed in to, and never elevated (asUser).
 func reopenSessions(exe string) error {
 	want := reopening()
 	_ = setReopen(nil)
-	return eachSession(func(session uint32, user string, token windows.Token) error {
+	return eachSession(func(session uint32, user string, theirs windows.Token) error {
 		if !slices.Contains(want, fmt.Sprintf("%d %s", session, user)) {
 			return nil
 		}
-		if token.IsElevated() {
-			service.UpdateLog(fmt.Sprintf("Left WatchMyMedia closed in session %d, whose Windows token is elevated: it opens at the next sign-in", session))
-			return nil
+		token, how, err := asUser(theirs)
+		if err != nil {
+			service.UpdateLog(fmt.Sprintf("Couldn't open WatchMyMedia again in session %d: %v", session, err))
+			return err
 		}
+		defer token.Close()
 		// Not ended with the update task: away from its job, where Windows
 		// allows.
-		how := ""
 		p, err := startAs(token, exe, []string{exe}, windows.CREATE_BREAKAWAY_FROM_JOB)
 		if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
-			how = ", in the update task's job, which Windows wouldn't let it leave"
+			how += ", in the update task's job, which Windows wouldn't let it leave"
 			p, err = startAs(token, exe, []string{exe}, 0)
 		}
 		if err != nil {
@@ -276,6 +276,45 @@ func reopenSessions(exe string) error {
 		service.UpdateLog(fmt.Sprintf("Opened WatchMyMedia again in session %d%s", session, how))
 		return nil
 	})
+}
+
+// asUser is the token a tray opens with in a session: a copy of the
+// session's own, which the caller closes. Where the person's whole desktop
+// runs elevated, as with UAC off or as the built-in Administrator, the
+// session's token is an administrator's, and the app never runs as one: the
+// copy is then a standard user's, as Windows makes for a person with UAC
+// on: the same person, with Administrators only to deny access, without an
+// administrator's privileges and at medium integrity. Skipping such a
+// session instead left its icon gone after every update until the person
+// signed in again (run 50498063443). how says which it was, for the log.
+func asUser(session windows.Token) (token windows.Token, how string, err error) {
+	if !session.IsElevated() {
+		err = windows.DuplicateTokenEx(session, windows.MAXIMUM_ALLOWED, nil, windows.SecurityImpersonation, windows.TokenPrimary, &token)
+		return token, "", err
+	}
+	advapi32 := windows.NewLazySystemDLL("advapi32.dll")
+	const scopeUser, normalUser, open = 2, 0x20000, 1 // SAFER_SCOPEID_USER, SAFER_LEVELID_NORMALUSER, SAFER_LEVEL_OPEN
+	var level uintptr
+	if r, _, e := advapi32.NewProc("SaferCreateLevel").Call(scopeUser, normalUser, open, uintptr(unsafe.Pointer(&level)), 0); r == 0 {
+		return 0, "", fmt.Errorf("a standard user's token: %w", e)
+	}
+	defer advapi32.NewProc("SaferCloseLevel").Call(level)
+	if r, _, e := advapi32.NewProc("SaferComputeTokenFromLevel").Call(level, uintptr(session), uintptr(unsafe.Pointer(&token)), 0, 0); r == 0 {
+		return 0, "", fmt.Errorf("a standard user's token: %w", e)
+	}
+	medium, err := windows.CreateWellKnownSid(windows.WinMediumLabelSid)
+	if err == nil {
+		label := windows.Tokenmandatorylabel{Label: windows.SIDAndAttributes{Sid: medium, Attributes: windows.SE_GROUP_INTEGRITY}}
+		err = windows.SetTokenInformation(token, windows.TokenIntegrityLevel, (*byte)(unsafe.Pointer(&label)), label.Size())
+	}
+	if err == nil && token.IsElevated() {
+		err = errors.New("Windows left it elevated")
+	}
+	if err != nil {
+		token.Close()
+		return 0, "", fmt.Errorf("a standard user's token: %w", err)
+	}
+	return token, " as a standard user, since its desktop runs elevated", nil
 }
 
 // eachSession calls f for each signed-in session, with its user's token,
