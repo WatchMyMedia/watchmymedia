@@ -639,6 +639,7 @@ func (c *Controller) Redeem(ctx context.Context, g Grant) error {
 	// The server didn't answer the program: the grant lasts two minutes,
 	// so the program is asked again until ctx ends. An administrator's
 	// step is never asked twice, as Windows would ask twice too.
+	var unreachable error
 	for {
 		var cl *Client
 		if cl, err = c.current(ctx); err == nil {
@@ -647,11 +648,16 @@ func (c *Controller) Redeem(ctx context.Context, g Grant) error {
 		if !errors.As(err, &h) || h.Code != ErrUnreachable {
 			break
 		}
+		unreachable = err
 		select {
 		case <-ctx.Done():
 			return err
 		case <-time.After(redeemAgain):
 		}
+	}
+	if unreachable != nil && ctx.Err() != nil {
+		// The time ran out while asking again: why it never went through.
+		return unreachable
 	}
 	if c.Watching() && errors.As(err, &h) && h.Status == http.StatusForbidden && h.Code != ErrGrantRefused {
 		if c.cfg.Admin == nil {
