@@ -197,13 +197,23 @@ curl -fsSL https://downloads.watchmy.media/worker | sudo sh -s -- --server ID,AD
 ```
 
 It adds WatchMyMedia's apt or dnf repository, checking that its key is WatchMyMedia's,
-installs the package, writes the server into the worker's settings and starts it, then
-shows the code the worker asks to join with, for an admin to approve in Settings ›
-Transcoding. With the server's public key, the worker knows it is asking that server before
-it first asks. Without `--server` the worker asks the server it finds on the network. Run
-again, it changes nothing that is already in place. If the worker hasn't asked within ten
-minutes, it stops waiting; the worker goes on trying, and
-`journalctl -u watchmymedia-worker -f` shows the code when it asks.
+installs the package, writes the server into the worker's settings and starts it. Where the
+server runs another version, the worker first moves to it. Then the command shows what to
+approve:
+
+```text
+Found Den at http://192.168.1.10:27587.
+Asking to join as nas-box. Code: 7KQ2
+Approve it on Den, in Settings > Transcoding.
+```
+
+An admin types that code on the server, in Settings › Transcoding. The command reads it from
+the worker itself, not from its log, which shows whatever answers at the server's address.
+With the server's public key, the worker knows it is asking that server before it first
+asks. Without `--server` the worker asks the server it finds on the network. Run again, it
+changes nothing that is already in place, and shows the code again, or that the worker has
+joined. If the worker hasn't asked within ten minutes, it stops waiting; the worker goes on
+trying, and running the command again shows the code once it has.
 
 - It runs as its own `watchmymedia-worker` user, in the `render` and `video` groups. Its
   settings are in `/etc/watchmymedia-worker/worker.env`, which only root and the worker can

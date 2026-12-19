@@ -2,8 +2,9 @@
 
 downloads.watchmy.media serves the script at /worker, and people pipe it into
 `sudo sh`. Here it runs the same way, piped into sh, with stand-ins for apt,
-dnf, systemd, the journal and curl, which serves the repositories' real key,
-and the files it writes under a folder of its own. The smoke test
+dnf, systemd, the journal and curl, which serves the repositories' real key
+and the worker's status on its control address, and the files it writes
+under a folder of its own. The smoke test
 (smoke-check.sh) runs it for real, against a stand-in repository in a
 container of each supported release.
 
@@ -11,6 +12,7 @@ container of each supported release.
 """
 import base64
 import importlib.util
+import json
 import os
 import pathlib
 import re
@@ -32,13 +34,30 @@ SERVER_ID = '0123456789abcdef0123456789abcdef'
 # A server's public key as the server's lines give it: an Ed25519 key's 32
 # bytes in base64url without padding.
 SERVER_KEY = base64.urlsafe_b64encode(bytes(range(200, 232))).decode().rstrip('=')
-# The line with the code, as the worker writes it in slog's text form, its
-# JSON form, and the line once it has joined.
-ASKED = ('time=2026-12-19T10:00:00Z level=INFO msg="To let this machine convert video, approve the code 7KQ2 in '
-         'Settings › Transcoding on Den (http://192.0.2.10:27587) within ten minutes." code=7KQ2 name=nas-box\n')
-ASKED_JSON = ('{"time":"2026-12-19T10:00:00Z","level":"INFO","msg":"To let this machine convert video, approve the '
-              'code H4WZ in Settings › Transcoding on Den within ten minutes.","code":"H4WZ","name":"nas-box"}\n')
-JOINED = 'time=2026-12-19T10:01:00Z level=INFO msg="worker joined" server=http://192.0.2.10:27587 name=nas-box\n'
+# Where the worker's control address is, as the worker writes it in its
+# folder, and the token it takes.
+TOKEN = '5f' * 32
+CONTROL = json.dumps({'address': 'http://127.0.0.1:41234', 'token': TOKEN})
+
+
+def status(state='waiting', code='7KQ2', name='nas-box', server='Den', address='http://192.0.2.10:27587', **more):
+    """The worker's status, as GET /api/control/status gives it."""
+    st = {'rev': 4, 'state': state, 'server': {'id': 's1', 'name': server, 'address': address, 'version': '3.3.1'},
+          'plays': 0, 'maxPlays': 0, 'measuredPlays': 3, 'paused': False, 'name': name}
+    if code:
+        st['code'] = code
+    if 'update' in more:
+        st['update'] = {'version': more.pop('update')}
+    st.update(more)
+    return json.dumps(st, separators=(',', ':'))
+
+
+WAITING = status()
+JOINED = status('joined', code=None)
+# What anyone answering at the server's address can have the worker log.
+FORGED = ('time=2026-12-19T10:00:00Z level=WARN msg="worker can\'t reach the server" err="500 x code=EVLL y"\n'
+          'time=2026-12-19T10:00:01Z level=INFO msg="worker joined" server=http://192.0.2.10:27587 name=x\n'
+          '{"level":"INFO","msg":"worker joined","code":"EVLL"}\n')
 
 # The stand-ins log each call to calls, one line each, and read how the
 # machine is from the files in state/.
@@ -63,24 +82,34 @@ touch "$STATE/installed-watchmymedia-worker"
     'curl': '''log "curl $*"
 eval "url=\\${$#}"
 case "$url" in *missing*) exit 22 ;; esac
+# The worker's status: STATE/statuses, one a line, the last one for good.
+case "$url" in http://127.0.0.1:41234/api/control/status) [ -e "$STATE/statuses" ] && next statuses; exit ;; esac
 while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done
 case "$url" in
   */apt/watchmymedia-archive-keyring.gpg) cp "$STATE/served.gpg" "$out" ;;
   */rpm/RPM-GPG-KEY-watchmymedia) cp "$STATE/served.asc" "$out" ;;
   *) echo "nothing at $url" > "$out" ;;
 esac''',
+    # The update service's states one call at a time, from STATE/updating.
     'systemctl': '''log "systemctl $*"
 case "$*" in
-  *InvocationID*) echo invocation-1 ;;
+  *"ActiveState --value watchmymedia-worker-update.service") next updating 2>/dev/null || echo inactive ;;
   *ActiveState*) cat "$STATE/active-state" 2>/dev/null || echo active ;;
+  "is-active --quiet watchmymedia-worker-update-retry.timer") [ -e "$STATE/retry-waiting" ] ;;
 esac''',
     'journalctl': 'log "journalctl $*"; cat "$STATE/journal" 2>/dev/null || true',
     'sleep': ':',
 }
+# next NAME: the first line of STATE/NAME, which goes once another follows.
+NEXT = '''next() {
+  [ -e "$STATE/$1" ] || return 1
+  head -n 1 "$STATE/$1"
+  if [ "$(wc -l < "$STATE/$1")" -gt 1 ]; then tail -n +2 "$STATE/$1" > "$STATE/$1.next"; mv "$STATE/$1.next" "$STATE/$1"; fi
+}'''
 # Real tools the script uses, linked into a folder of their own so that the
 # PATH holds nothing else: no apt-get, dnf or sudo but the stand-ins.
 TOOLS = ('sh', 'grep', 'awk', 'sed', 'cat', 'mktemp', 'rm', 'install', 'tail', 'head', 'touch', 'cp', 'mkdir', 'tr',
-         'env', 'od', 'base64', 'sha1sum', 'cut')
+         'env', 'od', 'base64', 'sha1sum', 'cut', 'wc', 'mv')
 
 
 class InstallWorkerTest(unittest.TestCase):
@@ -89,7 +118,7 @@ class InstallWorkerTest(unittest.TestCase):
         tmp = pathlib.Path(self.tmp.name)
         self.root, self.state, self.calls = tmp / 'root', tmp / 'state', tmp / 'calls'
         for folder in ('etc/apt/sources.list.d', 'etc/yum.repos.d', 'etc/watchmymedia-worker', 'usr/share/keyrings',
-                       'run/systemd/system'):
+                       'run/systemd/system', 'var/lib/watchmymedia-worker'):
             (self.root / folder).mkdir(parents=True)
         self.state.mkdir()
         self.serve(ARMORED)
@@ -100,7 +129,7 @@ class InstallWorkerTest(unittest.TestCase):
             (self.bin / name).symlink_to(shutil.which(name))
         # The script with every path it writes moved under root.
         text = SCRIPT.read_text()
-        for path in ('/etc/', '/usr/share/keyrings/', '/run/systemd/'):
+        for path in ('/etc/', '/usr/share/keyrings/', '/run/systemd/', '/var/lib/watchmymedia-worker'):
             text = text.replace(path, f'{self.root}{path}')
         self.script = text
 
@@ -118,13 +147,25 @@ class InstallWorkerTest(unittest.TestCase):
             if name in leave_out:
                 stub.unlink(missing_ok=True)
             else:
-                stub.write_text(f'#!/bin/sh\nlog() {{ echo "$*" >> "{self.calls}"; }}\n{body}\n')
+                stub.write_text(f'#!/bin/sh\nlog() {{ echo "$*" >> "{self.calls}"; }}\n{NEXT}\n{body}\n')
                 stub.chmod(0o755)
 
-    def run_script(self, *arguments, kind='deb', journal=ASKED, shell='sh', without=(), **env):
-        """Pipes the script into sh, as `curl ... | sudo sh -s -- ARGUMENTS` does."""
-        if journal is not None:
-            (self.state / 'journal').write_text(journal)
+    def run_script(self, *arguments, kind='deb', status=WAITING, updating=(), control=CONTROL, journal=FORGED,
+                   shell='sh', without=(), **env):
+        """Pipes the script into sh, as `curl ... | sudo sh -s -- ARGUMENTS`
+        does. status is the worker's status, or a list of them one request
+        at a time, None for none; updating the update service's states;
+        control what control.json holds, None for no file."""
+        (self.state / 'journal').write_text(journal)
+        for name, lines in (('statuses', [status] if isinstance(status, str) else status), ('updating', updating)):
+            if lines:
+                (self.state / name).write_text(''.join(line + '\n' for line in lines))
+            else:
+                (self.state / name).unlink(missing_ok=True)
+        if control is None:
+            (self.root / 'var/lib/watchmymedia-worker/control.json').unlink(missing_ok=True)
+        else:
+            (self.root / 'var/lib/watchmymedia-worker/control.json').write_text(control + '\n')
         # Only the package manager of the kind of system it is, or neither.
         self.stubs(leave_out={'deb': ('dnf',), 'rpm': ('apt-get',)}.get(kind, ('apt-get', 'dnf')) + tuple(without))
         settings = {'PATH': str(self.bin), 'STATE': str(self.state), 'ROOT': str(self.root),
@@ -150,7 +191,7 @@ class InstallWorkerTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         # Only the key is fetched: the entry is written here.
         self.assertEqual([f'curl -fsSL -o {made[0].split()[3]} {BASE}/apt/watchmymedia-archive-keyring.gpg'],
-                         [call for call in made if call.startswith('curl')])
+                         [call for call in made if call.startswith('curl') and 'api/control' not in call])
         for path in ('etc/apt/sources.list.d/watchmymedia.sources', 'usr/share/keyrings/watchmymedia-archive-keyring.gpg'):
             self.assertEqual(0o644, stat.S_IMODE((self.root / path).stat().st_mode), path)
         self.assertEqual(build.dearmor(ARMORED),
@@ -166,10 +207,17 @@ class InstallWorkerTest(unittest.TestCase):
         self.assertIn('systemctl enable watchmymedia-worker.service', made)
         self.assertIn('systemctl start watchmymedia-worker.service', made)
         self.assertNotIn('systemctl restart watchmymedia-worker.service', made)
-        # It reads only the worker's own lines since it last started.
-        self.assertIn('journalctl -q --no-pager -o cat _SYSTEMD_INVOCATION_ID=invocation-1', made)
-        self.assertIn('This machine asked to join. Its code is 7KQ2.', result.stdout)
-        self.assertIn('Settings > Transcoding', result.stdout)
+        # It asks the worker, with its token, which no other user sees: never
+        # by a proxy, and nothing from its log.
+        asked = [call for call in made if 'api/control' in call]
+        self.assertTrue(asked)
+        for call in asked:
+            self.assertRegex(call, r"^curl -fsS --noproxy \* --proto =http -m 5 --max-filesize 65536 -H @/\S+/header "
+                                   r"http://127\.0\.0\.1:41234/api/control/status$")
+        self.assertFalse([call for call in made if TOKEN in call or call.startswith('journalctl')], made)
+        self.assertIn('\nFound Den at http://192.0.2.10:27587.\n'
+                      'Asking to join as nas-box. Code: 7KQ2\n'
+                      'Approve it on Den, in Settings > Transcoding.\n', result.stdout)
         # Without --server, the worker finds its server itself.
         self.assertEqual((HERE / 'worker.env').read_text(), self.settings())
 
@@ -177,14 +225,14 @@ class InstallWorkerTest(unittest.TestCase):
         result, made = self.run_script(kind='rpm')
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual([f'{BASE}/rpm/RPM-GPG-KEY-watchmymedia'],
-                         [call.split()[-1] for call in made if call.startswith('curl')])
+                         [call.split()[-1] for call in made if call.startswith('curl') and 'api/control' not in call])
         self.assertEqual(ARMORED, (self.root / 'etc/pki/rpm-gpg/RPM-GPG-KEY-watchmymedia').read_text())
         entry = self.written('etc/yum.repos.d/watchmymedia.repo')
         self.assertIn(f'\nbaseurl={BASE}/rpm/$basearch\n', entry)
         self.assertIn('\ngpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-watchmymedia\n', entry)
         self.assertIn('dnf install -y watchmymedia-worker', made)
         self.assertFalse([call for call in made if call.startswith('apt-get')])
-        self.assertIn('Its code is 7KQ2.', result.stdout)
+        self.assertIn('Code: 7KQ2\n', result.stdout)
 
     def test_the_entries_it_writes_are_the_packages_own(self):
         # So that dpkg and rpm find the file they install already there, as
@@ -241,10 +289,10 @@ class InstallWorkerTest(unittest.TestCase):
         entry = (self.root / 'etc/apt/sources.list.d/watchmymedia.sources').read_text()
         result, made = self.run_script()
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertFalse([call for call in made if call.startswith(('curl', 'apt-get'))], made)
+        self.assertFalse([call for call in made if call.startswith(('curl', 'apt-get')) and 'api/control' not in call], made)
         self.assertIn('installed already', result.stdout)
         self.assertNotIn('systemctl restart watchmymedia-worker.service', made)
-        self.assertIn('Its code is 7KQ2.', result.stdout)
+        self.assertIn('Code: 7KQ2\n', result.stdout)
         self.assertEqual(entry, (self.root / 'etc/apt/sources.list.d/watchmymedia.sources').read_text())
 
     def test_a_list_already_in_place_is_kept(self):
@@ -254,7 +302,7 @@ class InstallWorkerTest(unittest.TestCase):
         (self.root / 'usr/share/keyrings/watchmymedia-archive-keyring.gpg').write_text('key\n')
         result, made = self.run_script()
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertFalse([call for call in made if call.startswith('curl')], made)
+        self.assertFalse([call for call in made if call.startswith('curl') and 'api/control' not in call], made)
         self.assertEqual('Enabled: yes\n', entry.read_text())
 
     def test_the_server_it_names_goes_into_the_workers_settings(self):
@@ -370,43 +418,141 @@ class InstallWorkerTest(unittest.TestCase):
                 self.assertIn("this machine has WatchMyMedia's server", result.stderr)
                 self.assertEqual([], made)
 
-    def test_it_reads_the_line_with_the_code_and_the_one_that_says_it_joined(self):
-        result, _ = self.run_script(journal=ASKED + JOINED)
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertIn('has joined its server', result.stdout)
-        self.assertNotIn('7KQ2', result.stdout)
-        # A code after it joined: it was removed on the server, and asks again.
-        result, _ = self.run_script(journal=ASKED + JOINED + ASKED.replace('7KQ2', 'M3XP'))
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertIn('Its code is M3XP.', result.stdout)
-        # The newest code is the one that counts.
-        result, _ = self.run_script(journal=ASKED + ASKED.replace('7KQ2', 'M3XP'))
-        self.assertIn('Its code is M3XP.', result.stdout)
-        # The worker's log in JSON.
-        result, _ = self.run_script(journal=ASKED_JSON)
-        self.assertIn('Its code is H4WZ.', result.stdout)
-        result, _ = self.run_script(journal=ASKED_JSON + '{"level":"INFO","msg":"worker joined","name":"nas-box"}\n')
-        self.assertIn('has joined its server', result.stdout)
-        # Only the code= field counts, not a code in the words of a message
-        # or inside another field.
-        result, _ = self.run_script(journal='level=INFO msg="approve the code 7KQ2" name="the code=7KQ2"\n')
+    def test_it_shows_the_code_from_the_workers_status_and_never_from_its_log(self):
+        # The worker logs what answers at the server's address, which
+        # anyone on the network could: a code or a "worker joined" there
+        # shows nothing. Only the status says what the worker was given.
+        result, made = self.run_script(status=status('asking', code=None))
         self.assertNotEqual(0, result.returncode)
-        self.assertNotIn('Its code is', result.stdout)
+        self.assertNotIn('EVLL', result.stdout)
+        self.assertNotIn('joined', result.stdout)
+        self.assertNotIn('Code:', result.stdout)
+        self.assertFalse([call for call in made if call.startswith('journalctl')], made)
+        # Joined, it says so, with the server's name and its own.
+        result, _ = self.run_script(status=JOINED)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn('This machine is a WatchMyMedia worker, and has joined Den as nas-box.', result.stdout)
+        self.assertNotIn('Code:', result.stdout)
+        for state in ('paused', 'testing'):
+            result, _ = self.run_script(status=status(state, code=None))
+            self.assertIn('has joined Den', result.stdout)
+        # The newest status counts: one asking, then one waiting with a code.
+        result, _ = self.run_script(status=[status('finding', code=None), status('asking', code=None),
+                                            status(code='M3XP')], WMM_INSTALL_WAIT='10')
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn('Code: M3XP\n', result.stdout)
+        # A code that isn't one is no code.
+        for code in ('EVL1', '7KQ2X', 'k7px', '7KQ 2'):
+            with self.subTest(code=code):
+                result, _ = self.run_script(status=status(code=code))
+                self.assertNotEqual(0, result.returncode)
+                self.assertNotIn('Code:', result.stdout)
+
+    def test_what_a_server_said_reaches_the_terminal_without_control_characters(self):
+        # The server's name is a server's to choose, and may be anyone's at
+        # its address: no escape sequence of its gets through.
+        result, _ = self.run_script(status=status(server='Den\x1b]0;owned\x07\x1b[2J \u009b31m', name='nas\nbox'))
+        self.assertEqual(0, result.returncode, result.stderr)
+        for character in ('\x1b', '\x07', '\u009b', '\x9b'):
+            self.assertNotIn(character, result.stdout)
+        self.assertIn('Found Den]0;owned[2J 31m at http://192.0.2.10:27587.', result.stdout)
+        self.assertIn('Asking to join as nasbox. Code: 7KQ2', result.stdout)
+        # A status that isn't JSON, or holds more than words where a
+        # string should be, is none.
+        for text in ('{"state":"waiting","code":7KQ2$(reboot)}', '{"state":"waiting","code":"7KQ2"', 'Code: 7KQ2',
+                     '[' * 20 + ']' * 20):
+            with self.subTest(text=text):
+                result, _ = self.run_script(status=text)
+                self.assertNotEqual(0, result.returncode)
+                self.assertNotIn('Code:', result.stdout)
+        # An address it doesn't take is shown as the one it was given.
+        result, _ = self.run_script('--server', '192.168.1.10:27587',
+                                    status=status(address='http://192.0.2.10:27587/x y'))
+        self.assertIn('Found Den at http://192.168.1.10:27587.', result.stdout)
+
+    def test_it_asks_the_worker_only_at_its_own_address_on_this_machine(self):
+        # control.json is the worker's to write: an address elsewhere, a
+        # token that would add a line to the request, or a link in its
+        # place, and nothing is asked.
+        for control in (json.dumps({'address': 'http://192.0.2.1:80', 'token': TOKEN}),
+                        json.dumps({'address': 'file:///etc/shadow', 'token': TOKEN}),
+                        json.dumps({'address': 'http://127.0.0.1:41234@192.0.2.1', 'token': TOKEN}),
+                        json.dumps({'address': 'http://127.0.0.1:41234', 'token': TOKEN + '\nX-Other: y'}),
+                        json.dumps({'address': 'http://127.0.0.1:41234', 'token': 'short'}),
+                        'not json', None):
+            with self.subTest(control=control):
+                result, made = self.run_script(control=control)
+                self.assertNotEqual(0, result.returncode)
+                self.assertFalse([call for call in made if call.startswith('curl') and 'api/control' in call], made)
+                self.assertNotIn('Code:', result.stdout)
+        target = pathlib.Path(self.tmp.name) / 'elsewhere.json'
+        target.write_text(CONTROL)
+        link = self.root / 'var/lib/watchmymedia-worker/control.json'
+        result, made = self.run_script(control=None)
+        link.symlink_to(target)
+        result, made = self.run_script(control=None)
+        self.assertNotEqual(0, result.returncode)
+        self.assertFalse([call for call in made if 'api/control' in call], made)
+
+    def test_it_shows_only_the_code_of_the_worker_that_stays(self):
+        # On another version than its server's, the worker first moves to
+        # the server's, which restarts it, and it asks again with a new
+        # code: the code before that is never shown.
+        result, made = self.run_script(
+            status=[status('asking', code=None, error='version', update='3.3.1'), status(code='AAAA', update='3.3.1'),
+                    status(code='AAAA', update='3.3.1'), '', status('asking', code=None), status(code='BBBB')],
+            updating=('inactive', 'activating', 'activating', 'inactive'), WMM_INSTALL_WAIT='30')
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn('The worker is moving to 3.3.1...', result.stdout)
+        self.assertNotIn('AAAA', result.stdout)
+        self.assertIn('Code: BBBB\n', result.stdout)
+        # Where the update unit has had its try and the worker still names
+        # the version, it says so, and whether a later try is waiting.
+        result, _ = self.run_script(status=status('asking', code=None, update='3.3.1'), WMM_INSTALL_WAIT='60')
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("The worker has to move to 3.3.1, the version Den runs, and can't.", result.stdout)
+        self.assertIn('Why: journalctl -u watchmymedia-worker-update', result.stdout)
+        (self.state / 'retry-waiting').touch()
+        result, _ = self.run_script(status=status('asking', code=None, update='3.3.1'), WMM_INSTALL_WAIT='60')
+        self.assertIn("and couldn't yet.\nIt tries again by itself", result.stdout)
+        # With updates turned off, nothing moves it: the code is the one.
+        result, _ = self.run_script(status=status(code='CCCC', update='3.3.1', autoUpdate=False))
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn('Code: CCCC\n', result.stdout)
+        result, _ = self.run_script(status=status('needs_update', code=None, update='3.3.1', autoUpdate=False))
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn('It takes no plays until it runs 3.3.1', result.stdout)
+
+    def test_a_worker_turned_away_or_removed_says_so(self):
+        result, _ = self.run_script(status=status('turned_away', code=None))
+        self.assertEqual(1, result.returncode)
+        self.assertIn('An admin on Den turned this machine away.', result.stdout)
+        result, _ = self.run_script(status=status('removed', code=None, error='server_changed'))
+        self.assertEqual(1, result.returncode)
+        self.assertIn('Den no longer knows this machine', result.stdout)
+        self.assertIn('Den removed this worker.', result.stdout)
 
     def test_a_worker_that_stops_or_says_nothing_is_reported(self):
         (self.state / 'active-state').write_text('failed\n')
-        result, made = self.run_script(journal='')
+        result, made = self.run_script(status=None)
         self.assertNotEqual(0, result.returncode)
         self.assertIn('the worker stopped before it asked to join', result.stderr)
         self.assertIn('systemctl status --no-pager --lines=10 watchmymedia-worker.service', made)
-        # Still trying when the wait is over: it says how to see the code later.
+        # Still trying when the wait is over: it says why, and how to see
+        # the code later.
         (self.state / 'active-state').write_text('activating\n')
-        result, made = self.run_script(journal='level=WARN msg="worker can\'t find a server"\n')
+        result, made = self.run_script(status=status('asking', code=None, error='no_answer'))
         self.assertNotEqual(0, result.returncode)
-        self.assertIn("can't find a server", result.stdout)
-        self.assertIn('To see its code when it asks: journalctl -u watchmymedia-worker -f', result.stdout)
+        self.assertIn('No server answered at http://192.0.2.10:27587.', result.stdout)
+        self.assertIn('To see its code, run this again.', result.stdout)
         self.assertIn('Add a worker gives, which names the server', result.stdout)
-        result, made = self.run_script('--server', f'{SERVER_ID},http://192.168.1.10:27587', journal='')
+        for error, words in (('not_local', "this machine isn't on it"), ('busy', 'Five machines are asking Den'),
+                             ('version', 'Den runs a version'), ('proxied', 'through a proxy'),
+                             ('duplicate', "with this machine's key")):
+            with self.subTest(error=error):
+                result, _ = self.run_script(status=status('asking', code=None, error=error))
+                self.assertIn(words, result.stdout)
+        result, made = self.run_script('--server', f'{SERVER_ID},http://192.168.1.10:27587', status=None)
         self.assertNotEqual(0, result.returncode)
         self.assertNotIn('Add a worker gives', result.stdout)
 
@@ -427,16 +573,19 @@ class InstallWorkerTest(unittest.TestCase):
         # Everything runs from the last line, once sh has read the whole script.
         self.assertTrue(text.endswith('\nmain "$@"\n'))
         code = '\n'.join(line for line in text.splitlines() if not line.lstrip().startswith('#'))
+        # An awk program is awk, not sh: its functions and == are its own.
+        sh_code = re.sub(r"\bawk([^'\n]*)'[^']*'", r"awk\1''", code)
+        self.assertNotIn('function text(', sh_code)
         for bashism in (r'\[\[ ', r'\bfunction ', r'\blocal ', r'\$\(<', '<<<', r'\bsource ', r'\$\{!', 'pipefail', ' == ',
                         r'echo -e', r'\$RANDOM', r'\bdeclare\b'):
-            self.assertNotRegex(code, bashism)
+            self.assertNotRegex(sh_code, bashism)
         # It runs nothing by sudo: it is run as root, and names sudo only to
         # say so.
         self.assertEqual({'sudo sh', 'sudo:'}, set(re.findall(r'\bsudo(?::| \w+)', code)))
         # No key and no secret: the worker makes its own key. The key that
         # signs the repository is named by its public fingerprint alone.
         self.assertNotIn('WATCHMYMEDIA_WORKER_KEY', text)
-        self.assertNotIn('/var/lib/watchmymedia-worker', text)
+        self.assertNotIn('/var/lib/watchmymedia-worker/key', text)
         self.assertNotRegex(code.replace(FINGERPRINT, ''), r'[A-Za-z0-9+/]{40,}')
         # Every command that could read standard input reads nothing: the
         # script itself may be what is on it.
@@ -453,7 +602,7 @@ class InstallWorkerTest(unittest.TestCase):
                 result, made = self.run_script('--server', f'{SERVER_ID},http://192.168.1.10:27587', kind=kind,
                                                shell=shutil.which('dash'))
                 self.assertEqual(0, result.returncode, result.stderr)
-                self.assertIn('Its code is 7KQ2.', result.stdout)
+                self.assertIn('Code: 7KQ2\n', result.stdout)
                 self.assertIn(f'WATCHMYMEDIA_WORKER_SERVER={SERVER_ID},http://192.168.1.10:27587',
                               self.settings().splitlines())
 

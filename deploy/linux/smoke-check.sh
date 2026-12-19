@@ -561,15 +561,18 @@ check "its update path unit is enabled" systemctl is-enabled --quiet "$updates.p
 check "and watching" systemctl is-active --quiet "$updates.path"
 if [ "$asks" = yes ]; then
   [ "$ran" = yes ] || fail "install-worker.sh failed"
-  code=$(echo "$said" | sed -n 's/^This machine asked to join. Its code is \([2-9A-Z]\{4\}\)\.$/\1/p')
+  code=$(echo "$said" | sed -n 's/^Asking to join as .*\. Code: \([2-9A-Z]\{4\}\)$/\1/p')
   [ -n "$code" ] && pass "it showed the code the worker was given: $code" || fail "it showed no code"
+  echo "$said" | grep -qx 'Approve it on .*, in Settings > Transcoding\.' && pass "and where to approve it" \
+    || fail "it did not say where to approve the code"
   # The worker made the machine's own key to ask with.
   [ "$(stat -c '%a %U' "$worker_dir/key")" = '600 watchmymedia-worker' ] && pass "the machine's key is the worker's alone (600)" \
     || fail "the machine's key is $(stat -c '%a %U' "$worker_dir/key" 2>&1)"
 else
   # This build's worker can't ask yet: it stops for want of a key, which is
-  # given below.
-  echo "skip: this build's worker needs a key to start, so no code is shown"
+  # given below. Nor has it a control address to say how it is, so the
+  # script, which reads only that, says nothing of it.
+  echo "skip: this build's worker needs a key to start and has no status to read, so no code is shown"
   [ "$ran" = no ] && pass "install-worker.sh said the worker had not asked" || fail "install-worker.sh said it worked"
 fi
 [ "$(stat -c '%a %U %G' "$worker_dir")" = '700 watchmymedia-worker watchmymedia-worker' ] \
@@ -581,11 +584,16 @@ printf 'WATCHMYMEDIA_WORKER_KEY=%s\n' "$workers_key" >> "$worker_settings"
 since=$(date '+%Y-%m-%d %H:%M:%S')
 systemctl restart "$worker"
 said=$(WMM_DOWNLOADS=http://127.0.0.1:27599 WMM_KEY_FINGERPRINT="$fingerprint" WMM_INSTALL_WAIT=60 sh /smoke/install-worker.sh 2>&1) \
-  || { echo "$said"; fail "install-worker.sh failed the second time"; }
+  && ran=yes || ran=no
 echo "$said" | tail -n 3
 echo "$said" | grep -q 'installed already' && pass "it found the worker installed" || fail "it installed the worker again"
 echo "$said" | grep -q "Added WatchMyMedia's" && fail "it added the entry again" || pass "it left the entry alone"
-echo "$said" | grep -q 'has joined its server' && pass "it said the worker has joined" || fail "it did not say the worker joined"
+if [ "$asks" = yes ]; then
+  [ "$ran" = yes ] || { echo "$said"; fail "install-worker.sh failed the second time"; }
+  echo "$said" | grep -q 'has joined ' && pass "it said the worker has joined" || fail "it did not say the worker joined"
+else
+  echo "skip: this build's worker has no status to read, so the script can't say it joined"
+fi
 journalctl -u wmm-throwaway --since "$since" --no-pager 2>/dev/null | grep -q 'worker joined' \
   && pass "the throwaway server says the worker joined" || fail "the throwaway server saw no worker join"
 worker_pid=$(systemctl show -p MainPID --value "$worker")

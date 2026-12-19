@@ -16,10 +16,15 @@
 # and apt trusts that key for that repository alone. It installs the
 # watchmymedia-worker package, names the server in the worker's settings
 # and turns the worker on. The worker asks the server to join, and this
-# waits for the code it shows: an admin approves that code once on the
-# server, in Settings > Transcoding. Nothing secret is in here: the worker
-# makes its own key, and the server accepts it once the code is approved.
-# The worker then keeps to its server's version by itself.
+# waits for the code it was given, which an admin types once on the
+# server, in Settings > Transcoding. It reads the code, and what the worker
+# is doing, from the worker's own status on its control address, never
+# from its log: the worker logs what answers at the server's address,
+# which anyone on the network could. Where the worker first has to move to
+# its server's version, this waits for that, so the code shown is the one
+# of the worker that stays. Nothing secret is in here: the worker makes its
+# own key, and the server accepts it once the code is approved. The worker
+# then keeps to its server's version by itself.
 #
 # Run again, it leaves what is in place alone and shows the code again, or
 # says the worker has joined. It refuses a machine with the server's
@@ -46,14 +51,12 @@ dnf_key=/etc/pki/rpm-gpg/RPM-GPG-KEY-watchmymedia
 # fingerprint of its primary key, which is public.
 fingerprint=${WMM_KEY_FINGERPRINT:-3C3CE93DA59EBE83C4B3ED24CB959CFB56BCDBB9}
 base=${WMM_DOWNLOADS:-https://downloads.watchmy.media}
-# The code's alphabet: no 0 and O, no 1 and I.
-code_pattern='[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}'
-# The worker's lines that say what it is doing, in slog's text form or its
-# JSON: the one with the code it was given (code=K7PX), and the one that
-# says it has joined.
-code_line="(^|[[:space:]])code=$code_pattern([[:space:]]|\$)|\"code\":\"$code_pattern\""
-joined_line='msg="worker joined"|"msg":"worker joined"'
+# The worker's folder, where it says where its control address is
+# (control.json, root's and the worker's alone).
+worker_dir=/var/lib/watchmymedia-worker
+updates=watchmymedia-worker-update
 join_url=https://downloads.watchmy.media/worker
+tab=$(printf '\t')
 
 say() { printf '%s\n' "$*"; }
 fail() {
@@ -226,7 +229,6 @@ installed() {
 # The repository's entry and the key that signs it, where either is missing.
 # Both packages install the same two files, and an update leaves them alone.
 add_repository() {
-  work=$(mktemp -d)
   case $kind in
     deb)
       if [ ! -e "$apt_key" ]; then
@@ -255,7 +257,6 @@ add_repository() {
       fi
       ;;
   esac
-  rm -rf "$work"
 }
 
 # An entry already in place is kept: it is the package's own, or a
@@ -296,42 +297,218 @@ set_server() {
   say "The worker will ask the server at $server_address."
 }
 
-# The worker's own lines since it last started, newest last.
-worker_log() {
-  id=$(systemctl show -p InvocationID --value "$unit" 2>/dev/null) || id=
-  [ -n "$id" ] || return 0
-  journalctl -q --no-pager -o cat "_SYSTEMD_INVOCATION_ID=$id" 2>/dev/null || true
+# flatten: the JSON document on its input as lines of a path, a tab and a
+# value, one for each string, number, true or false in it (server.name,
+# servers.0.address). The worker's status holds what a server said, so a
+# string loses every control character, C1's too, and a value that isn't a
+# string is letters, digits, dots, + and - alone, or the whole is refused.
+# Nothing in it reaches the terminal otherwise.
+flatten() {
+  LC_ALL=C awk '
+    BEGIN { for (k = 1; k < 256; k++) ord[sprintf("%c", k)] = k }
+    { s = s $0 "\n" }
+    END {
+      n = length(s); i = 1; bad = 0
+      value("", 0)
+      skip()
+      if (i <= n) bad = 1
+      exit bad
+    }
+    function skip() { while (i <= n && index(" \t\r\n", substr(s, i, 1))) i++ }
+    function hex(h,   k, d, v) {
+      v = 0
+      for (k = 1; k <= 4; k++) {
+        d = index("0123456789abcdef", tolower(substr(h, k, 1)))
+        if (!d) { bad = 1; return -1 }
+        v = v * 16 + d - 1
+      }
+      return v
+    }
+    function text(   c, b, out, v) {
+      i++; out = ""
+      while (i <= n) {
+        c = substr(s, i, 1)
+        if (c == "\"") { i++; return out }
+        if (c == "\\") {
+          c = substr(s, i + 1, 1); i += 2
+          if (c == "u") { v = hex(substr(s, i, 4)); i += 4; if (v >= 32 && v < 127) out = out sprintf("%c", v) }
+          else if (c == "\"" || c == "\\" || c == "/") out = out c
+          continue
+        }
+        b = ord[c]
+        if (b < 32 || b == 127) { i++; continue }
+        if (b == 194 && ord[substr(s, i + 1, 1)] >= 128 && ord[substr(s, i + 1, 1)] < 160) { i += 2; continue }
+        out = out c; i++
+      }
+      bad = 1
+      return out
+    }
+    function value(path, depth,   c, key, at, start, word) {
+      if (depth > 8 || bad) { bad = 1; return }
+      skip(); c = substr(s, i, 1)
+      if (c == "{" || c == "[") {
+        i++; skip(); at = 0
+        if (substr(s, i, 1) == (c == "{" ? "}" : "]")) { i++; return }
+        while (i <= n && !bad) {
+          if (c == "{") {
+            skip()
+            if (substr(s, i, 1) != "\"") { bad = 1; return }
+            key = text(); skip()
+            if (substr(s, i, 1) != ":") { bad = 1; return }
+            i++
+          } else {
+            key = at++
+          }
+          value(path == "" ? key : path "." key, depth + 1)
+          skip(); word = substr(s, i, 1); i++
+          if (word == (c == "{" ? "}" : "]")) return
+          if (word != ",") { bad = 1; return }
+        }
+        bad = 1
+        return
+      }
+      if (c == "\"") { print path "\t" text(); return }
+      start = i
+      while (i <= n && !index(",}] \t\r\n", substr(s, i, 1))) i++
+      word = substr(s, start, i - start)
+      if (word !~ /^[-+.0-9A-Za-z]+$/) { bad = 1; return }
+      print path "\t" word
+    }'
 }
 
-# Waits for the worker to say what it is doing, then says it here: the code
-# to approve, that it has joined, or what is in the way. The worker's last
-# word decides: a code it was given after it joined means it was removed and
-# asks again.
-show_code() {
+# field PATH: the value at PATH in the status read_status read.
+field() { say "$status" | awk -F "$tab" -v path="$1" '$1 == path { print $2; exit }'; }
+
+# get URL: a request to the worker's control address, with the token in
+# $work/header for curl and $work/wgetrc for wget, so that no other user of
+# the machine sees it in the list of processes. Never through a proxy.
+get() {
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsS --noproxy '*' --proto =http -m 5 --max-filesize 65536 -H "@$work/header" "$1" 2>/dev/null
+  else
+    wget -q -O - --no-proxy -T 5 --config="$work/wgetrc" "$1" 2>/dev/null
+  fi | head -c 65536
+}
+
+# read_status: the worker's status from its control address, in status
+# (as flatten has it); empty while the worker isn't running, or hasn't said
+# where its control address is. control.json is the worker's to write, so
+# it has to name a port on this machine and a token of plain characters.
+read_status() {
+  status=
+  [ -f "$worker_dir/control.json" ] && [ ! -L "$worker_dir/control.json" ] || return 0
+  control=$(head -c 1024 "$worker_dir/control.json" 2>/dev/null | tr -d '\n' | flatten 2>/dev/null) || return 0
+  address=$(status=$control field address)
+  token=$(status=$control field token)
+  say "$address" | grep -Eqx 'http://127\.0\.0\.1:[0-9]{1,5}' || return 0
+  say "$token" | grep -Eqx '[0-9A-Za-z_-]{16,128}' || return 0
+  printf 'Authorization: Bearer %s\n' "$token" > "$work/header"
+  printf 'header = Authorization: Bearer %s\n' "$token" > "$work/wgetrc"
+  status=$(get "$address/api/control/status" | flatten 2>/dev/null) || status=
+}
+
+# How the worker is, from its status: the server's name, or what to call
+# it; its address; and the version the worker moves to, a release's.
+server_name() {
+  name=$(field server.name)
+  say "${name:-the server}"
+}
+server_at() {
+  at=$(field server.address)
+  if say "$at" | grep -Eqx 'https?://([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]{1,5})?'; then say "$at"; else say "${server_address:-its address}"; fi
+}
+moves_to() {
+  [ "$(field autoUpdate)" != false ] || return 0
+  version=$(field update.version)
+  say "$version" | grep -Eqx 'v?[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(-[a-z]+\.[0-9]{1,4})?' && say "$version"
+  return 0
+}
+
+# Why the worker can't go on joining, in words, from its status.
+why() {
+  case $(field error) in
+    not_local) say "Its server takes workers from its own network only, and this machine isn't on it." ;;
+    no_answer) say "No server answered at $(server_at)." ;;
+    busy) say "Five machines are asking $(server_name) to join already. This one asks again when one is answered." ;;
+    version) say "$(server_name) runs a version this machine's worker can't move to: update the server." ;;
+    proxied) say "$(server_at) reaches the server through a proxy on its machine. Use the server's own address on the network." ;;
+    duplicate) say "Another machine has joined $(server_name) with this machine's key." ;;
+    server_changed) say "$(server_name) no longer knows this machine, or answers with another key than the one it was given." ;;
+    no_gpu) say "It found no GPU to convert with, and converts on its processor once an admin lets it." ;;
+  esac
+}
+
+# Waits for the worker to say where it is, then says it here: the code to
+# approve, that it has joined, or what is in the way. Only the code of the
+# worker that stays: while it moves to its server's version, which
+# restarts it with a new code, this waits.
+show_state() {
   limit=${WMM_INSTALL_WAIT:-600}
-  waited=0
+  waited=0 idle=0 told=
   say "Waiting for the worker to ask its server to join..."
   while :; do
-    log=$(worker_log)
-    last=$(say "$log" | grep -E "$joined_line|$code_line" | tail -n 1) || last=
-    case $last in
-      *'worker joined'*)
+    read_status
+    code=$(field code)
+    say "$code" | grep -Eqx '[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}' || code=
+    version=$(moves_to)
+    if [ "$(systemctl show -p ActiveState --value "$updates.service" 2>/dev/null)" = activating ]; then
+      # Installing the server's version, which restarts the worker.
+      idle=0
+      if [ -z "$told" ]; then
+        say "The worker is moving to ${version:-the version its server runs}..."
+        told=yes
+      fi
+    elif [ -n "$version" ]; then
+      # The path unit starts the update at once; one that has stayed idle
+      # this long has had its try.
+      idle=$((idle + 2))
+      if [ "$idle" -gt 20 ]; then
         say ""
-        say "This machine is a WatchMyMedia worker, and has joined its server."
-        say "Its log: journalctl -u watchmymedia-worker"
-        return 0
-        ;;
-      ?*)
-        code=$(say "$last" | grep -Eo "code=$code_pattern|\"code\":\"$code_pattern" | grep -Eo "$code_pattern\$" | tail -n 1)
-        say ""
-        say "This machine asked to join. Its code is $code."
-        say ""
-        say "Approve it on the server, in Settings > Transcoding, where the machine asking"
-        say "is listed with its code. A code lasts 10 minutes; the worker then asks again"
-        say "with a new one. To follow it: journalctl -u watchmymedia-worker -f"
-        return 0
-        ;;
-    esac
+        if systemctl is-active --quiet "$updates-retry.timer" 2>/dev/null; then
+          say "The worker has to move to $version, the version $(server_name) runs, and couldn't yet."
+          say "It tries again by itself; run this again then to see its code."
+        else
+          say "The worker has to move to $version, the version $(server_name) runs, and can't."
+        fi
+        say "Why: journalctl -u $updates"
+        exit 1
+      fi
+    else
+      idle=0
+      case $(field state) in
+        waiting)
+          if [ -n "$code" ]; then
+            say ""
+            say "Found $(server_name) at $(server_at)."
+            say "Asking to join as $(field name). Code: $code"
+            say "Approve it on $(server_name), in Settings > Transcoding."
+            say "The code changes if no one approves it within 10 minutes: run this again to see the new one."
+            return 0
+          fi
+          ;;
+        joined | paused | testing | needs_update)
+          say ""
+          say "This machine is a WatchMyMedia worker, and has joined $(server_name) as $(field name)."
+          if [ "$(field state)" = needs_update ]; then
+            say "It takes no plays until it runs $(field update.version), the version its server runs, and moving"
+            say "to it by itself is turned off (no-auto-update in $worker_dir)."
+          fi
+          say "Its log: journalctl -u watchmymedia-worker"
+          return 0
+          ;;
+        turned_away)
+          say ""
+          say "An admin on $(server_name) turned this machine away. It asks again later by itself."
+          exit 1
+          ;;
+        removed)
+          say ""
+          why
+          say "$(server_name) removed this worker. Its log says how to join again: journalctl -u watchmymedia-worker"
+          exit 1
+          ;;
+      esac
+    fi
     # Between a failure and its restart the service is activating; failed
     # or inactive, it has stopped for good.
     case $(systemctl show -p ActiveState --value "$unit" 2>/dev/null) in
@@ -341,10 +518,10 @@ show_code() {
         ;;
     esac
     if [ "$waited" -ge "$limit" ]; then
-      say "$log" | tail -n 5
       say ""
+      why
       say "The worker is installed and running, but hasn't asked a server to join yet."
-      say "It goes on trying. To see its code when it asks: journalctl -u watchmymedia-worker -f"
+      say "It goes on trying. To see its code, run this again."
       if [ -z "$server" ]; then
         say "If it doesn't find your server, run this again with the line the server's"
         say "Settings > Transcoding > Add a worker gives, which names the server."
@@ -357,7 +534,9 @@ show_code() {
 }
 
 main() {
-  server=
+  server='' server_address=''
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
   while [ $# -gt 0 ]; do
     case $1 in
       -h | --help) usage; exit 0 ;;
@@ -410,7 +589,7 @@ main() {
   else
     systemctl start "$unit"
   fi
-  show_code
+  show_state
 }
 
 main "$@"
