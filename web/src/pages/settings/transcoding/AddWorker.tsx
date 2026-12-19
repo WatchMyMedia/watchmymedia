@@ -13,13 +13,13 @@ import { useNow } from '../../../components/useNow'
 import { plural } from '../../../lib/format'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import {
-  ADD_STEPS, addStep, appDownload, approveStepWords, arrived, askedAtWords, askingFrom, checkDraft, chooseStart, DOCKER_GPUS, dockerJoinCommand, draftChanged, fileRequest, GPU_CHOICES,
+  ADD_STEPS, addStep, appDownload, approvedWords, approveStepWords, arrived, askedAtWords, askingFrom, checkDraft, chooseStart, DOCKER_GPUS, dockerJoinCommand, draftChanged, fileRequest, GPU_CHOICES,
   gpuFault, gpuHint, JOIN_PLACES, JOIN_STEPS, joinedWords, joinPrintout, joinReadyWords, joinStep, listed, makeKeyRefusal, placeGpuHint, readyWords, sameRequest, sameResults, seenIn,
   startDraft, WORKERS_GUIDE, startWords, takesPlays, WAIT_BEFORE_REASONS_MS, waitedWords, waitingFor, waitingReasons, waitingWhy, workerChecks, workerPagePoll, workerPill,
   type AddDraft, type Check, type DockerGpu, type DraftErrors, type HeldKey, type JoinPlace, type Seen,
 } from '../../../lib/workers'
 import { useAnswerRequest } from './useAnswerRequest'
-import { AskingMachine, AskingRow } from './Workers'
+import { AskingMachine, AskingRow, CodeField } from './Workers'
 import { useSettingsAccess } from '../shared'
 
 const hubHref = settingsHref('transcoding')
@@ -616,9 +616,9 @@ export function ApproveStep({ place, asking, onApproved }: { place: JoinPlace; a
   const help = (
     <>
       <h4>Why a code</h4>
-      <p>Any machine on this network can ask. The code shows it’s the one you started.</p>
+      <p>Any machine on this network can ask, under any name. Typing the code it shows proves it’s the one you started.</p>
       <h4>What it gets</h4>
-      <p>A key of its own, kept on that machine. It receives files to convert and sends back video. It can’t see accounts or change settings.</p>
+      <p>A key of its own, made and kept on that machine. It receives files to convert and sends back video. It can’t see accounts or change settings.</p>
       <h4>Next</h4>
       <p>It tests {place === 'mac' ? 'what it converts with' : 'its GPU'}, about a minute, then takes plays.</p>
     </>
@@ -636,12 +636,17 @@ export function ApproveStep({ place, asking, onApproved }: { place: JoinPlace; a
 
 function ApproveOne({ request: r, words, help, onApproved }: { request: JoinRequest; words: { title: string; lede: string }; help: ReactNode; onApproved: (w: Worker) => void }) {
   const answer = useAnswerRequest(r, { approved: onApproved })
+  const [typed, setTyped] = useState('')
   return (
     <FlowFrame {...joinFrame('approve')} title={words.title} lede={words.lede} help={help}
       back={{ label: 'Back', href: href('start') }}
-      next={{ label: `Approve ${r.name}`, guarded: true, busy: answer.approve.isPending, busyLabel: 'Approving…', disabled: answer.busy, onClick: () => answer.approve.mutate() }}>
+      next={{ label: `Approve ${r.name}`, guarded: true, busy: answer.approve.isPending, busyLabel: 'Approving…', disabled: answer.busy, onClick: () => answer.approveWith(typed) }}>
       <Card>
-        <AskingMachine request={r} asked={askedAtWords(r.askedAt)} />
+        <AskingMachine request={r} asked={askedAtWords(r.askedAt)}>
+          <div className="mt-3">
+            <CodeField request={r} value={typed} onChange={setTyped} onEnter={() => answer.approveWith(typed)} error={answer.codeError} autoFocus />
+          </div>
+        </AskingMachine>
       </Card>
       <p className="mt-3 text-sm text-neutral-400">
         Not the machine you started? Choose{' '}
@@ -664,6 +669,18 @@ export function JoinReadyStep({ name, place, hub }: { name: string; place: JoinP
   const query = useQuery({ ...workerQuery(name), refetchInterval: (q) => workerPagePoll(q.state.data) })
   const w = query.data ?? hub.workers.find((x) => x.name === name)
   if (!w) return <FlowFrame {...joinFrame('ready')} title="Add a worker"><LoadingRows rows={3} /></FlowFrame>
+  // Approved, and not joined yet: the machine collects its key and joins within moments, which the server's event says.
+  if (!w.joined && !takesPlays(w)) {
+    const words = approvedWords(w)
+    return (
+      <FlowFrame {...joinFrame('ready')} title={words.title} lede={words.lede}
+        next={{ label: 'Exit and check later', href: hubHref, variant: 'secondary' }}>
+        <Card>
+          <CheckRow check={{ state: 'run', title: `Waiting for ${w.name} to join`, text: 'It hears it was approved and joins by itself, usually within a few seconds. This page shows its test when it does.' }} />
+        </Card>
+      </FlowFrame>
+    )
+  }
   if (!takesPlays(w)) {
     const words = joinedWords([w])
     return (

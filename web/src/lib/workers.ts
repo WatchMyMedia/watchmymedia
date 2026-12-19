@@ -55,13 +55,15 @@ export function capacity(hub: Pick<WorkersHub, 'server' | 'workers'>): { limit: 
 const FAULTS: readonly WorkerState[] = ['needs_update', 'no_gpu', 'not_answering']
 
 /** How the workers that take no plays stand, a sentence for each kind. */
-function standing(workers: readonly Pick<Worker, 'name' | 'state'>[]): string[] {
-  const names = (state: WorkerState) => workers.filter((w) => w.state === state).map((w) => w.name)
+function standing(workers: readonly Pick<Worker, 'name' | 'state' | 'ownKey' | 'capabilities'>[]): string[] {
+  const joining = workers.filter(waitingToJoin).map((w) => w.name)
+  const names = (state: WorkerState) => workers.filter((w) => w.state === state && !waitingToJoin(w)).map((w) => w.name)
   const say = (state: WorkerState, one: string, many: string) => {
     const n = names(state)
     return n.length ? `${listed(n)} ${n.length === 1 ? one : many}` : ''
   }
   return [
+    joining.length ? `${listed(joining)} ${joining.length === 1 ? 'is approved and hasn’t joined yet.' : 'are approved and haven’t joined yet.'}` : '',
     say('paused', 'is paused and takes none.', 'are paused and take none.'),
     say('draining', 'is finishing its plays and takes no new ones.', 'are finishing their plays and take no new ones.'),
     say('testing', 'is testing itself.', 'are testing themselves.'),
@@ -99,14 +101,23 @@ export function hubStatus(hub: Pick<WorkersHub, 'server' | 'workers' | 'placemen
   const others = standing(hub.workers.filter((w) => !takesPlays(w)))
   const leaves = !hub.server.converts ? ['This server leaves converting to them.'] : []
   return {
-    tone: hub.workers.some((w) => FAULTS.includes(w.state)) ? 'warn' : 'ok',
+    tone: hub.workers.some((w) => FAULTS.includes(w.state) && !waitingToJoin(w)) ? 'warn' : 'ok',
     title: `${who} can convert ${plural(c.limit, 'play')} at once`,
     body: [now, ...leaves, ...others].join(' '),
   }
 }
 
+/**
+ * Approved and never joined: a machine of its own that hasn't tested yet. It
+ * joins by itself once it runs, so it isn't a fault.
+ */
+export function waitingToJoin(w: Pick<Worker, 'state' | 'ownKey' | 'capabilities'>): boolean {
+  return w.state === 'not_answering' && !!w.ownKey && !w.capabilities
+}
+
 /** A machine's state as a pill. */
-export function workerPill(w: { state: WorkerState; safeToStop?: boolean }): { tone: Tone; label: string; busy?: boolean } {
+export function workerPill(w: Pick<Worker, 'state' | 'ownKey' | 'capabilities'> & { safeToStop?: boolean }): { tone: Tone; label: string; busy?: boolean } {
+  if (waitingToJoin(w)) return { tone: 'off', label: 'Not joined yet' }
   switch (w.state) {
     case 'ready': return { tone: 'ok', label: 'Ready' }
     case 'testing': return { tone: 'off', label: 'Testing', busy: true }
@@ -155,7 +166,8 @@ export function filmSpeed(fps: number): string {
 }
 
 /** A worker's row on the Transcoding page: what it converts with, or why it takes no plays. */
-export function workerLine(w: Pick<Worker, 'state' | 'reason' | 'version' | 'capabilities' | 'folders' | 'safeToStop' | 'used' | 'lastSeen' | 'install'>, serverVersion: string, now = Date.now()): string {
+export function workerLine(w: Pick<Worker, 'state' | 'reason' | 'version' | 'capabilities' | 'folders' | 'safeToStop' | 'used' | 'lastSeen' | 'install' | 'ownKey'>, serverVersion: string, now = Date.now()): string {
+  if (waitingToJoin(w)) return 'Approved, and it hasn’t joined yet. It joins by itself once it’s running, and tests what it converts with.'
   const what = [convertsWith(w.capabilities), canDoShort(w.capabilities)].filter(Boolean)
   switch (w.state) {
     case 'ready':
@@ -693,6 +705,9 @@ export function joinCode(raw: string | null | undefined): string | null {
   return c.length === 4 && [...c].every((ch) => CODE_ALPHABET.includes(ch)) ? c : null
 }
 
+/** What a code is made of, said under the field it is typed in. */
+export const CODE_MAKEUP = 'Letters and numbers, no 0, 1, I or O.'
+
 /** A code read out a character at a time: "Code 7 K Q 2". */
 export function codeLabel(code: string): string {
   return `Code ${[...code].join(' ')}`
@@ -756,7 +771,7 @@ export function askingTitle(n: number): string {
   return n === 1 ? '1 machine is asking to help' : `${n} machines are asking to help`
 }
 
-export const ASKING_NOTE = 'Approve one if it shows the same code. Requests come only from this network, and go away after 10 minutes.'
+export const ASKING_NOTE = 'Approve asks for the code the machine shows, so only one you started can join. Requests come only from this network, and go away after 10 minutes.'
 
 /** A machine asking or joined, as the words name it. */
 type Named = { name: string; install?: string; system?: Pick<WorkerSystem, 'os'> }
@@ -769,7 +784,7 @@ function theMachine(r: Named): { the: string; this: string } {
   return { the: r.name, this: r.name }
 }
 
-/** The approval page's words: the question, what it gets, the code to compare, and who is approving. */
+/** The approval page's words: the question, what it gets, and who is approving. */
 export function approveWords(r: Named, serverName: string | undefined, admin: string | undefined) {
   const m = theMachine(r)
   const server = serverName?.trim() || 'this server'
@@ -777,9 +792,36 @@ export function approveWords(r: Named, serverName: string | undefined, admin: st
   return {
     title: `Let ${m.this} convert for ${server}?`,
     lede: 'It gets files that need converting, and sends the video back. It can’t see accounts or change settings.',
-    compare: m.the.startsWith('the ') ? `Check it matches the code on ${m.the}.` : `Check it matches the code ${r.name} shows.`,
     fine: `${admin ? `Signed in as ${admin}, an admin. ` : ''}${The} gets a key of its own; your password stays with the server.`,
   }
+}
+
+/**
+ * The field an admin types the machine's code in, so a hurried click can't
+ * approve a machine nobody started: its label, and where that machine shows
+ * the code.
+ */
+export function codeFieldWords(r: Named): { label: string; hint: string } {
+  const app = isApp(r.install) && theMachine(r).the
+  const where = app
+    ? `In the WatchMyMedia app on ${app.replace('the ', 'that ')}.`
+    : r.install === 'docker'
+      ? 'In the container’s log: docker logs watchmymedia-worker.'
+      : 'In the terminal where you ran the command, or in its log.'
+  return { label: `Code ${r.name} shows`, hint: `${where} ${CODE_MAKEUP}` }
+}
+
+/**
+ * What was typed in the code field, checked before anything is sent: the
+ * code as the server reads it, or why it can't be. `shown` is the code the
+ * request carries, where the reply has it; the server checks it either way.
+ */
+export function typedCode(typed: string, r: Named & { code?: string }): { code: string } | { error: string } {
+  if (!typed.trim()) return { error: `Type the code ${r.name} shows.` }
+  const code = joinCode(typed)
+  if (!code) return { error: `A code is four characters. ${CODE_MAKEUP}` }
+  if (r.code && code !== r.code) return { error: `That isn’t the code ${r.name} shows. Check it there; if you didn’t start it, turn it away.` }
+  return { code }
 }
 
 /** Once approved: what happens now, said where it was approved. */
@@ -804,7 +846,7 @@ export function requestGoneWords(code: string | null): { title: string; body: st
   if (!code) {
     return {
       title: 'This link has no machine’s code',
-      body: 'The app that opened it gives one. The machines asking now are on the Transcoding page, each with its code.',
+      body: 'The app that opened it gives one. The machines asking now are on the Transcoding page.',
     }
   }
   return {
@@ -926,8 +968,9 @@ export function dockerJoinCommand(line: string, gpu: DockerGpu): string {
 
 /** What the Linux or Docker machine prints, as step 2 shows it: its own name and code go where the angle brackets are. */
 export function joinPrintout(serverName: string, address: string): string[] {
+  const at = address.replace(/^https?:\/\//, '').replace(/\/$/, '')
   return [
-    `Found ${serverName} at ${address.replace(/^https?:\/\//, '').replace(/\/$/, '')}`,
+    at ? `Found ${serverName} at ${at}` : `Found ${serverName}`,
     'Asking to join as <its name>. Code: <four characters>',
     `Approve it on ${serverName}, in Settings › Transcoding`,
   ]
@@ -940,8 +983,8 @@ export function waitingFor(place: JoinPlace): string {
 
 /** Step 3's title and why, for one machine or several. */
 export function approveStepWords(asking: readonly Pick<JoinRequest, 'name'>[]): { title: string; lede: string } {
-  if (asking.length === 1) return { title: `Approve ${asking[0].name}`, lede: 'A machine asked to help convert for this server. Check it shows the same code.' }
-  return { title: `${asking.length} machines asked`, lede: 'Approve the one you started: check it shows the same code. The others stay on the Transcoding page.' }
+  if (asking.length === 1) return { title: `Approve ${asking[0].name}`, lede: 'A machine asked to help convert for this server. Type the code it shows to approve it.' }
+  return { title: `${asking.length} machines asked`, lede: 'Approve the one you started: type the code it shows. The others stay on the Transcoding page.' }
 }
 
 // ---- a worker's page, by how it was installed

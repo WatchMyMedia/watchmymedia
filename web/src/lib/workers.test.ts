@@ -4,9 +4,9 @@ import { workersHubLookingQuery, WORKERS_LOOK_EVERY_MS } from '../api/workers'
 import { activityCapacity, kindsLine, nowSentence } from './activityWords'
 import {
   addStep, appDownload, approvedWords, approveStepWords, approveWords, arrived, askedAgo, askedAtWords, askingFrom, askingTitle, capacity, checkDraft, chooseStart,
-  codeLabel, dockerGpuOf, dockerJoinCommand, draftChanged, encoderNameWords, fileRequest, freeKeyName, gpuFault, hubStatus, installWords, joinCode, joinedWords, joinPrintout, joinReadyWords,
+  codeFieldWords, dockerGpuOf, dockerJoinCommand, draftChanged, encoderNameWords, fileRequest, freeKeyName, gpuFault, hubStatus, installWords, joinCode, joinedWords, joinPrintout, joinReadyWords,
   joinStep, keyLine, limitChoices, limitLine, machineActivityLine, machineKind, makeKeyRefusal, noWorkersYet, placeOf, readyWords, removeMachineWords, requestGoneWords,
-  renameRefusal, requestRefusalWords, revokeWords, sameResults, seenIn, settingsNote, startDraft, stepsFor, systemWords, turnedAwayWords, waitedWords, waitingFor, waitingReasons, workerChecks,
+  renameRefusal, requestRefusalWords, revokeWords, sameResults, seenIn, settingsNote, startDraft, stepsFor, systemWords, turnedAwayWords, typedCode, waitedWords, waitingFor, waitingReasons, workerChecks,
   workerLede, workerLine, workerPagePoll, workerPill, workerProblemWords,
 } from './workers'
 import { caps, emptyHub, hub, key, macRequest, macWorker, noGpu, NOW, request, VERSION, worker } from './workersStandIns'
@@ -30,6 +30,11 @@ describe('the machines', () => {
     expect(s.title).toBe('This server and 1 worker can convert 5 plays at once')
     expect(s.body).toBe('2 are converting now. node-b is paused and takes none. node-c can’t use its GPU yet.')
     expect(hubStatus(hub()).tone).toBe('ok')
+    // A machine approved and not joined yet is waiting, not a fault.
+    const joining = hubStatus(hub({ workers: [worker('node-a'), worker('nas-box', { state: 'not_answering', joined: false, ownKey: true, capabilities: undefined })] }))
+    expect(joining.tone).toBe('ok')
+    expect(joining.body).toContain('nas-box is approved and hasn’t joined yet.')
+    expect(joining.body).not.toContain('answering')
   })
 
   it('with nothing able to convert, says what still works and offers the fix', () => {
@@ -50,6 +55,9 @@ describe('the machines', () => {
     expect(workerPill({ state: 'paused', safeToStop: true }).label).toBe('Paused · safe to stop')
     expect(workerPill({ state: 'draining', safeToStop: true })).toEqual({ tone: 'ok', label: 'Safe to stop' })
     expect(workerPill({ state: 'not_answering' }).tone).toBe('warn')
+    // Approved and never joined is waiting, not a fault.
+    expect(workerPill({ state: 'not_answering', ownKey: true })).toEqual({ tone: 'off', label: 'Not joined yet' })
+    expect(workerPill({ state: 'not_answering', ownKey: true, capabilities: caps() }).label).toBe('Not answering')
   })
 
   it('gives each worker its own line', () => {
@@ -58,6 +66,7 @@ describe('the machines', () => {
     expect(workerLine(worker('node-a', { state: 'needs_update', version: '3.2.2' }), VERSION, now)).toBe('It runs 3.2.2 and this server runs 3.3.0. Update it to 3.3.0 and it takes plays again.')
     expect(workerLine(worker('node-a', { state: 'paused', used: 2 }), VERSION, now)).toContain('it finishes its 2 plays')
     expect(workerLine(worker('node-a', { state: 'not_answering', joined: false, lastSeen: '2026-12-18T19:00:00Z' }), VERSION, now)).toContain('If you stopped it yourself, there is nothing to fix.')
+    expect(workerLine(worker('nas-box', { state: 'not_answering', joined: false, ownKey: true, capabilities: undefined }), VERSION, now)).toBe('Approved, and it hasn’t joined yet. It joins by itself once it’s running, and tests what it converts with.')
   })
 
   it('reads the failed hardware step, not the software one', () => {
@@ -275,7 +284,24 @@ describe('joining by approval', () => {
     expect(joinCode('2e99')).toBe('2E99')
     // 0, O, 1 and I are never in a code.
     for (const bad of ['7KQO', '7KQ0', '1KQ2', 'IKQ2', '7KQ', '7KQ22', '', undefined, null]) expect(joinCode(bad)).toBeNull()
-    expect(codeLabel('7KQ2')).toBe('Code 7 K Q 2')
+  })
+
+  it('asks for the code where each kind of machine shows it', () => {
+    expect(codeFieldWords(request())).toEqual({ label: 'Code nas-box shows', hint: 'In the terminal where you ran the command, or in its log. Letters and numbers, no 0, 1, I or O.' })
+    expect(codeFieldWords(macRequest())).toEqual({ label: 'Code Robin’s Mac mini shows', hint: 'In the WatchMyMedia app on that Mac. Letters and numbers, no 0, 1, I or O.' })
+    expect(codeFieldWords(macRequest({ name: 'Jo’s PC', install: 'windows-service', system: { os: 'windows', arch: 'amd64' } })).hint).toMatch(/^In the WatchMyMedia app on that PC\./)
+    expect(codeFieldWords(request({ install: 'docker' })).hint).toBe('In the container’s log: docker logs watchmymedia-worker. Letters and numbers, no 0, 1, I or O.')
+  })
+
+  it('checks a typed code before anything is sent', () => {
+    expect(typedCode(' 7kq-2 ', request())).toEqual({ code: '7KQ2' })
+    expect(typedCode('', request())).toEqual({ error: 'Type the code nas-box shows.' })
+    expect(typedCode('7KQ', request())).toEqual({ error: 'A code is four characters. Letters and numbers, no 0, 1, I or O.' })
+    expect(typedCode('7KQO', request())).toEqual({ error: 'A code is four characters. Letters and numbers, no 0, 1, I or O.' })
+    expect(typedCode('7KQ3', request())).toEqual({ error: 'That isn’t the code nas-box shows. Check it there; if you didn’t start it, turn it away.' })
+    expect(typedCode('4F7J', macRequest())).toEqual({ error: 'That isn’t the code Robin’s Mac mini shows. Check it there; if you didn’t start it, turn it away.' })
+    // A reply without the code leaves the check to the server.
+    expect(typedCode('7KQ3', { ...request(), code: undefined })).toEqual({ code: '7KQ3' })
   })
 
   it('tells each kind of machine apart, by how it was installed and else its system', () => {
@@ -312,14 +338,12 @@ describe('joining by approval', () => {
   it('words the approval for the app on the machine, and for a machine started elsewhere', () => {
     const mac = approveWords(macRequest(), 'Lantern House', 'Robin')
     expect(mac.title).toBe('Let this Mac convert for Lantern House?')
-    expect(mac.compare).toBe('Check it matches the code on the Mac.')
     expect(mac.fine).toBe('Signed in as Robin, an admin. The Mac gets a key of its own; your password stays with the server.')
     const pc = approveWords(macRequest({ install: 'windows-app', system: { os: 'windows', arch: 'amd64' } }), undefined, undefined)
     expect(pc.title).toBe('Let this PC convert for this server?')
     expect(pc.fine).toBe('The PC gets a key of its own; your password stays with the server.')
     const linux = approveWords(request(), 'Lantern House', 'Robin')
     expect(linux.title).toBe('Let nas-box convert for Lantern House?')
-    expect(linux.compare).toBe('Check it matches the code nas-box shows.')
     expect(approvedWords(macRequest()).lede).toBe('The Mac moves on by itself. It tests what it converts with, about a minute, then takes plays. You can close this page.')
     expect(approvedWords(request()).title).toBe('nas-box is approved')
     expect(approvedWords(request()).lede).toContain('Its page says how the test went.')
@@ -391,6 +415,8 @@ describe('joining by approval', () => {
       'Asking to join as <its name>. Code: <four characters>',
       'Approve it on Lantern House, in Settings › Transcoding',
     ])
+    // A server that knows no address of its own on the network says only its name.
+    expect(joinPrintout('Lantern House', '')[0]).toBe('Found Lantern House')
     expect(waitingFor('mac')).toBe('Waiting for a Mac to ask')
     expect(waitingFor('docker')).toBe('Waiting for a machine to ask')
   })

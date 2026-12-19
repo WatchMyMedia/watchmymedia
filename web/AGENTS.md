@@ -332,11 +332,14 @@ the user asks in this conversation; see Authority in the root file.
   machines card and "Converting on" come from what `/api/activity` already
   sends. From API level 48 a machine of its own (a Mac, a PC, Linux, Docker)
   joins by asking: it shows a four-character code, the hub lists the
-  requests with Approve and Turn away, and approving makes it a key of its
-  own (`ownKey`), so Remove revokes it. The Mac and Windows apps open the
-  approval page, which a signed-out person reaches through the sign-in in
-  place; read the code from `searchStr`, since the router's parsing turns a
-  code like `2E99` into a number. A cluster still joins with a key in its
+  requests with Approve… and Turn away, and approving makes it a key of its
+  own (`ownKey`), so Remove revokes it, and only such a worker can be
+  renamed. The admin types the code the machine shows (`typedCode`): the
+  hub and Add a worker never draw it, so a hurried click can't approve a
+  machine nobody started. The Mac and Windows apps open the approval page
+  with the code filled in; a signed-out person reaches it through the
+  sign-in in place. Read the code from `searchStr`, since the router's
+  parsing turns a code like `2E99` into a number. A cluster still joins with a key in its
   file (Kubernetes in Add a worker). The hub reads `workersHubQuery` with no
   interval, and the `workers.changed` event reads it again when a machine
   asks, is answered or lapses, or a worker joins or leaves, which is how Add

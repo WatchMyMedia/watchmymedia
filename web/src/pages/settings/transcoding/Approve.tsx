@@ -11,7 +11,7 @@ import { errorText, useGo } from '../../../components/settings/hooks'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { approvedWords, approveWords, askedAtWords, joinCode, requestGoneWords, turnedAwayWords } from '../../../lib/workers'
 import { useAnswerRequest } from './useAnswerRequest'
-import { AskingMachine } from './Workers'
+import { AskingMachine, CodeField } from './Workers'
 
 const hubHref = settingsHref('transcoding')
 const crumbs = settingsCrumbs('transcoding', { label: 'Approve a worker' })
@@ -73,11 +73,13 @@ function Asking({ code, onAnswered }: { code: string; onAnswered: (a: Answered) 
     )
   }
   if (!r) return <FlowFrame {...frame} forMembers={forMembers} title="Approve a worker"><LoadingRows rows={2} /></FlowFrame>
-  return <Question request={r} serverName={server.data?.name} admin={auth.user?.name} onAnswered={onAnswered} />
+  return <Question request={r} code={code} serverName={server.data?.name} admin={auth.user?.name} onAnswered={onAnswered} />
 }
 
-function Question({ request: r, serverName, admin, onAnswered }: {
+/** Approve or turn away; the code comes filled in from the machine that opened the page, and is checked like a typed one. */
+function Question({ request: r, code, serverName, admin, onAnswered }: {
   request: JoinRequest
+  code: string
   serverName?: string
   admin?: string
   onAnswered: (a: Answered) => void
@@ -88,6 +90,7 @@ function Question({ request: r, serverName, admin, onAnswered }: {
     approved: (w) => onAnswered({ request: r, approved: w }),
     turnedAway: () => onAnswered({ request: r }),
   })
+  const [typed, setTyped] = useState(code)
   return (
     <FlowFrame
       {...frame}
@@ -96,13 +99,13 @@ function Question({ request: r, serverName, admin, onAnswered }: {
       lede={words.lede}
       back={{ label: 'Not now', href: hubHref }}
       extra={<Button busy={answer.turnAway.isPending} disabled={answer.busy} onClick={() => answer.turnAway.mutate()} className="flex-1 sm:flex-none">Turn it away</Button>}
-      next={{ label: 'Approve', guarded: true, busy: answer.approve.isPending, busyLabel: 'Approving…', disabled: answer.busy, onClick: () => answer.approve.mutate() }}
+      next={{ label: 'Approve', guarded: true, busy: answer.approve.isPending, busyLabel: 'Approving…', disabled: answer.busy, onClick: () => answer.approveWith(typed) }}
     >
       <div className="max-w-2xl space-y-3">
         <Card>
           <AskingMachine request={r} asked={askedAtWords(r.askedAt)} />
         </Card>
-        <p className="text-sm text-neutral-300">{words.compare}</p>
+        <CodeField request={r} value={typed} onChange={setTyped} onEnter={() => answer.approveWith(typed)} error={answer.codeError} />
         {answer.error && <Message tone="err" focus>{answer.error}</Message>}
         <p className="text-[13px] text-neutral-400">{words.fine}</p>
       </div>

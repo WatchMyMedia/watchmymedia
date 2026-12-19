@@ -4,7 +4,7 @@ import { problemOf } from '../../../api/problems'
 import { visibleConfirmationError } from '../../../api/withConfirm'
 import { invalidateWorkers, revokeWorkerKey, setWorkerPlacement, type JoinRequest, type Placement, type Worker, type WorkerKey, type WorkersHub } from '../../../api/workers'
 import { ConfirmDialog } from '../../../components/settings/Dialogs'
-import { Button, Card, Choice, HrefLink, ItemRow, Message, Pill, SaveNote, Section, Spinner } from '../../../components/settings/Frame'
+import { Button, Card, Choice, Field, fieldInput, HrefLink, ItemRow, Message, Pill, SaveNote, Section, Spinner } from '../../../components/settings/Frame'
 import { errorText, useGo, useInstantSave } from '../../../components/settings/hooks'
 import { Icon, OpensElsewhere } from '../../../components/Icon'
 import { MachineIcon, MachineLoad } from '../../../components/MachineLoad'
@@ -13,7 +13,7 @@ import { useNow } from '../../../components/useNow'
 import { useAnswerRequest } from './useAnswerRequest'
 import { settingsHref } from '../../../lib/settingsRoutes'
 import {
-  ASKING_NOTE, askedAgo, askingTitle, codeLabel, CONFIGURED_KEY, hubStatus, isApp, keyLine, PLACEMENT_CONFIGURED, PLACEMENTS, placementSaved, revokeWords, systemWords,
+  ASKING_NOTE, askedAgo, askingTitle, codeFieldWords, CONFIGURED_KEY, hubStatus, isApp, keyLine, PLACEMENT_CONFIGURED, PLACEMENTS, placementSaved, revokeWords, systemWords,
   turnedAwayWords, WORKERS_GUIDE, workerLine, workerPill, workerProblemWords,
 } from '../../../lib/workers'
 
@@ -208,19 +208,34 @@ export function RevokeKeyDialog({ k, hub, onClose }: { k: WorkerKey; hub: Pick<W
 
 // ---------------------------------------------------------------- machines asking to join
 
-const codeLook = 'shrink-0 font-mono text-[22px] leading-none font-bold tracking-[0.22em] text-neutral-100'
-
-/** A machine's code, large, to compare with the one it shows; read out a character at a time. */
-export function JoinCodeMark({ code }: { code: string }) {
+/**
+ * The field an admin types a machine's code in, read off the machine: it
+ * isn't shown here, so a hurried click can't approve a machine nobody
+ * started. Enter approves, here and inside a flow's own form alike, so it
+ * is never a form of its own.
+ */
+export function CodeField({ request, value, onChange, onEnter, error, autoFocus }: {
+  request: JoinRequest
+  value: string
+  onChange: (typed: string) => void
+  onEnter: () => void
+  error?: string
+  autoFocus?: boolean
+}) {
+  const words = codeFieldWords(request)
   return (
-    <span className={codeLook}>
-      <span aria-hidden="true">{code}</span>
-      <span className="sr-only">{codeLabel(code)}</span>
-    </span>
+    <Field label={words.label} hint={words.hint} error={error}>
+      {(field) => (
+        <input {...field} value={value} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onEnter() } }}
+          autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} maxLength={9} enterKeyHint="go"
+          className={`${fieldInput} max-w-[11rem] font-mono tracking-[0.3em] uppercase`} />
+      )}
+    </Field>
   )
 }
 
-/** A machine asking: what it is, where from and when, its code, and what can be done with it. */
+/** A machine asking: what it is, where from and when, and what can be done with it. */
 export function AskingMachine({ request: r, asked, actions, children }: { request: JoinRequest; asked: string; actions?: ReactNode; children?: ReactNode }) {
   const what = systemWords(r.system, r.install)
   return (
@@ -236,7 +251,6 @@ export function AskingMachine({ request: r, asked, actions, children }: { reques
         {actions && <div className="mt-2.5 flex flex-wrap items-center gap-2">{actions}</div>}
         {children}
       </div>
-      <JoinCodeMark code={r.code} />
     </div>
   )
 }
@@ -271,18 +285,29 @@ export function AskingSection({ requests }: { requests: readonly JoinRequest[] }
   )
 }
 
-/** One machine asking, with Approve and Turn away. */
+/** One machine asking: Approve… asks for its code in the row, or Turn away. */
 export function AskingRow({ request: r, now, onApproved, onTurnedAway }: { request: JoinRequest; now: number; onApproved: (w: Worker) => void; onTurnedAway: () => void }) {
   const answer = useAnswerRequest(r, { approved: onApproved, turnedAway: onTurnedAway })
+  const [typed, setTyped] = useState<string | null>(null)
+  const cancel = () => { setTyped(null); answer.clearCodeError() }
   return (
     <AskingMachine
       request={r}
       asked={askedAgo(r.askedAt, now)}
-      actions={<>
-        <Button small variant="primary" guarded busy={answer.approve.isPending} busyLabel="Approving…" disabled={answer.busy} onClick={() => answer.approve.mutate()}>Approve</Button>
+      actions={typed === null && <>
+        <Button small variant="primary" disabled={answer.busy} onClick={() => setTyped('')}>Approve…</Button>
         <Button small busy={answer.turnAway.isPending} disabled={answer.busy} onClick={() => answer.turnAway.mutate()}>Turn away</Button>
       </>}
     >
+      {typed !== null && (
+        <div className="mt-3" onKeyDown={(e) => { if (e.key === 'Escape' && !answer.busy) { e.preventDefault(); cancel() } }}>
+          <CodeField request={r} value={typed} onChange={setTyped} onEnter={() => answer.approveWith(typed)} error={answer.codeError} autoFocus />
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            <Button small variant="primary" guarded busy={answer.approve.isPending} busyLabel="Approving…" disabled={answer.busy} onClick={() => answer.approveWith(typed)}>Approve</Button>
+            <Button small disabled={answer.busy} onClick={cancel}>Cancel</Button>
+          </div>
+        </div>
+      )}
       {answer.error && <p role="alert" className="mt-2 text-sm text-red-300">{answer.error}</p>}
     </AskingMachine>
   )

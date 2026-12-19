@@ -125,16 +125,17 @@ describe('the Transcoding page', () => {
 })
 
 describe('machines asking to join', () => {
-  it('each with its code, name, system and address, Approve and Turn away, and the note', async () => {
+  it('each with its name, system and address, Approve… and Turn away, and the note; never its code', async () => {
     const { html, words } = await hubPage(hub({ requests: [request({ askedAt: '2026-12-18T19:58:00Z' }), macRequest({ askedAt: '2026-12-18T20:00:00Z' })] }))
     expect(words).toContain('2 machines are asking to help')
     expect(words).toContain('nas-box Linux · Intel N100 · 192.0.2.31 · asked 2 minutes ago')
     expect(words).toContain('Robin’s Mac mini Mac mini with M4 · 192.0.2.23 · asked just now')
-    expect(words).toContain('Code 7 K Q 2')
-    expect(html).toContain('>7KQ2<')
-    expect(words.match(/Approve/g)?.length).toBeGreaterThanOrEqual(2)
+    // The admin types the code from the machine, so the page never shows it.
+    expect(html).not.toContain('7KQ2')
+    expect(html).not.toContain('4F7K')
+    expect(words.match(/Approve…/g)?.length).toBe(2)
     expect(words).toContain('Turn away')
-    expect(words).toContain('Approve one if it shows the same code. Requests come only from this network, and go away after 10 minutes.')
+    expect(words).toContain('Approve asks for the code the machine shows, so only one you started can join. Requests come only from this network, and go away after 10 minutes.')
     // Above the machines that convert.
     expect(words.indexOf('machines are asking')).toBeLessThan(words.indexOf('Where video is converted'))
   })
@@ -144,9 +145,9 @@ describe('machines asking to join', () => {
     expect((await hubPage(hub())).words).not.toContain('asking to help')
   })
 
-  it('away from home: Approve is marked as asking for the password, Turn away isn’t', async () => {
+  it('away from home, neither Approve… nor Turn away asks yet: the Approve beside the code does', async () => {
     const { html } = await hubPage(hub({ requests: [request()] }), true)
-    expect(html).toMatch(/Approve<span class="sr-only"> \(asks for your password\)<\/span>/)
+    expect(html).not.toMatch(/Approve…<span class="sr-only">/)
     expect(html).not.toMatch(/Turn away<span class="sr-only">/)
   })
 
@@ -158,14 +159,15 @@ describe('machines asking to join', () => {
 describe('the approval page', () => {
   const at = (code: string) => `/settings/transcoding/approve?code=${code}`
 
-  it('asks whether to let the machine convert, with its code to compare, and who is approving', async () => {
+  it('asks whether to let the machine convert, with the code it opened the page with filled in, and who is approving', async () => {
     qc.setQueryData(joinRequestQuery('4F7K').queryKey, macRequest())
-    const words = text(await draw(<ApproveWorkerPage />, { path: at('4f7k') }))
+    const html = await draw(<ApproveWorkerPage />, { path: at('4f7k') })
+    const words = text(html)
     expect(words).toContain('Let this Mac convert for Lantern House?')
     expect(words).toContain('It can’t see accounts or change settings.')
     expect(words).toContain('Robin’s Mac mini Mac mini with M4 · 192.0.2.23 · asked at')
-    expect(words).toContain('Code 4 F 7 K')
-    expect(words).toContain('Check it matches the code on the Mac.')
+    expect(words).toContain('Code Robin’s Mac mini shows In the WatchMyMedia app on that Mac. Letters and numbers, no 0, 1, I or O.')
+    expect(html).toMatch(/<input[^>]*value="4F7K"/)
     expect(words).toContain('Signed in as Robin, an admin. The Mac gets a key of its own; your password stays with the server.')
     expect(words).toContain('Not now')
     expect(words).toContain('Turn it away')
@@ -176,7 +178,7 @@ describe('the approval page', () => {
     qc.setQueryData(joinRequestQuery('7KQ2').queryKey, request())
     const words = text(await draw(<ApproveWorkerPage />, { path: at('7KQ2'), away: true }))
     expect(words).toContain('Let nas-box convert for Lantern House?')
-    expect(words).toContain('Check it matches the code nas-box shows.')
+    expect(words).toContain('Code nas-box shows')
     expect(words).toContain('Away from home, this asks for your password.')
   })
 
@@ -363,18 +365,30 @@ describe('Add a worker', () => {
     expect(words).toContain('Approve nas-box')
   })
 
-  it('step 3: the machine, its code, Turn it away, and Approve marked away from home', async () => {
-    const words = text(await draw(<ApproveStep place="linux" asking={[request()]} onApproved={noop} />, { path: `${base}/approve`, away: true }))
+  it('step 3: the machine, a field for its code, Turn it away, and Approve marked away from home', async () => {
+    const html = await draw(<ApproveStep place="linux" asking={[request()]} onApproved={noop} />, { path: `${base}/approve`, away: true })
+    const words = text(html)
     expect(words).toContain('Approve nas-box')
-    expect(words).toContain('A machine asked to help convert for this server. Check it shows the same code.')
+    expect(words).toContain('A machine asked to help convert for this server. Type the code it shows to approve it.')
     expect(words).toContain('Linux · Intel N100 · 192.0.2.31 · asked at')
-    expect(words).toContain('Code 7 K Q 2')
+    expect(words).toContain('Code nas-box shows In the terminal where you ran the command, or in its log.')
+    expect(html).not.toContain('7KQ2')
+    expect(html).toMatch(/<input[^>]*value=""/)
     expect(words).toContain('Not the machine you started? Choose Turn it away ; it can ask again later.')
     expect(words).toContain('Away from home, this asks for your password.')
     const two = text(await draw(<ApproveStep place="linux" asking={[request(), request({ id: 'r3', code: 'M3TA', name: 'garage-pc' })]} onApproved={noop} />, { path: `${base}/approve` }))
     expect(two).toContain('2 machines asked')
     expect(two).toContain('garage-pc')
     expect(two).toContain('Turn away')
+  })
+
+  it('step 4 before the machine has joined: waiting for it, not checks it hasn’t run', async () => {
+    const approved = worker('nas-box', { install: 'deb', ownKey: true, joined: false, state: 'not_answering', capabilities: undefined })
+    qc.setQueryData(workerQuery('nas-box').queryKey, { ...approved, plays: [] })
+    const words = text(await draw(<JoinReadyStep name="nas-box" place="linux" hub={hub({ workers: [approved] })} />, { path: `${base}/ready` }))
+    expect(words).toContain('nas-box is approved')
+    expect(words).toContain('Waiting for nas-box to join')
+    expect(words).not.toContain('Joined with')
   })
 
   it('step 4 while it tests, then what changed', async () => {
@@ -427,6 +441,10 @@ describe('a worker’s page', () => {
     expect(words).toContain('Reads it itself')
     expect(words).toContain('Through this server')
     expect(words).toContain('It isn’t at /media/shows on node-a. So this server sends it each file as it converts.')
+  })
+
+  it('a worker on a shared key can’t be renamed: its name is in its configuration', async () => {
+    expect((await page(detail('node-a'))).words).not.toContain('Rename')
   })
 
   it('Remove is off while the worker is connected, with its reason', async () => {

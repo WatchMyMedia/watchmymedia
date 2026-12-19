@@ -18,7 +18,7 @@ import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { testedAt } from '../../../lib/transcodingSettings'
 import {
   canDoRows, conversionWords, folderLine, installWords, limitChoices, limitLine, removeMachineWords, renameRefusal, settingsNote, speedWords, workerLede, workerLine, workerPagePoll, workerPill,
-  workerProblemWords, type Doing,
+  waitingToJoin, workerProblemWords, type Doing,
 } from '../../../lib/workers'
 
 const hubHref = settingsHref('transcoding')
@@ -85,7 +85,7 @@ function WorkerSections({ w, serverVersion }: { w: WorkerDetail; serverVersion: 
   } else if (w.state === 'needs_update') {
     banner = <Message tone="warn" title={`${w.name} needs an update`}>{workerLine(w, serverVersion, now)}</Message>
   } else if (w.state === 'not_answering') {
-    banner = <Message tone="info" title={`${w.name} isn’t connected`}>{workerLine(w, serverVersion, now)}</Message>
+    banner = <Message tone="info" title={waitingToJoin(w) ? `${w.name} hasn’t joined yet` : `${w.name} isn’t connected`}>{workerLine(w, serverVersion, now)}</Message>
   } else if ((w.state === 'paused' || w.state === 'draining') && w.joined) {
     banner = w.safeToStop
       ? <Message tone="ok" title={`It’s safe to stop ${w.name} now`}>It has nothing left to convert, so stopping its machine stops no play.</Message>
@@ -188,7 +188,8 @@ function SettingsSection({ w, onSaved }: { w: WorkerDetail; onSaved: (x: Omit<Wo
             <div className="mt-1"><SaveNote state={software.state} /></div>
           </ItemRow>
         )}
-        <NameRow w={w} />
+        {/* A worker on a shared key goes by the name in its configuration, so only one with a key of its own can be renamed. */}
+        {w.ownKey && <NameRow w={w} />}
       </Card>
       <p className="mt-2.5 text-[13px] text-neutral-400">{settingsNote(w.install)}</p>
     </Section>
