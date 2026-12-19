@@ -145,7 +145,7 @@ func (w *workerUI) elevated(action, do string, choice worker.Choice) (service.Pr
 	case failed && p.Message != "":
 		return p, errors.New(p.Message)
 	case failed:
-		return p, errors.New("the worker service didn't take the change")
+		return p, errors.New("The worker service didn't take the change.")
 	}
 	return p, nil
 }
