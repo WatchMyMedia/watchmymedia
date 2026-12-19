@@ -3150,6 +3150,21 @@ extension Components {
                 case new
             }
         }
+        /// - Remark: Generated from `#/components/schemas/Changed`.
+        public struct Changed: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/Changed/requests`.
+            public var requests: Swift.Int64
+            /// Creates a new `Changed`.
+            ///
+            /// - Parameters:
+            ///   - requests:
+            public init(requests: Swift.Int64) {
+                self.requests = requests
+            }
+            public enum CodingKeys: String, CodingKey {
+                case requests
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/Chapter`.
         public struct Chapter: Codable, Hashable, Sendable {
             /// The chapter's name, when the file gives it one. Absent when the file names it only by its number or its time (Chapter 03, 00:12:30.000): show a mark without a name.
@@ -3574,6 +3589,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/CredentialsInputBody/client`.
             public var client: Components.Schemas.Client?
+            /// Sign in only to approve this machine's request to join (its id, as an approval link names it): the sign-in is a browser's, with an admin's authority, and ends when the request does (approved by anyone, turned away, its grant cancelled, withdrawn or run out), ten minutes at most, however it is used. Its cookie has no Max-Age, so it ends with the browser too. 404 or 409 (approval-ended) when the request isn't waiting, and 403 (approval-needs-admin) for an account that isn't an admin's; either way nobody is signed in.
+            ///
+            /// - Remark: Generated from `#/components/schemas/CredentialsInputBody/forApproval`.
+            public var forApproval: Swift.String?
             /// - Remark: Generated from `#/components/schemas/CredentialsInputBody/name`.
             public var name: Swift.String
             /// - Remark: Generated from `#/components/schemas/CredentialsInputBody/password`.
@@ -3587,18 +3606,21 @@ extension Components {
             /// - Parameters:
             ///   - challengeToken: The token of the check /auth/status reports in challenge (Cloudflare Turnstile or Google reCAPTCHA), required while it reports one. Single use: get a new one for every attempt.
             ///   - client: Native apps: sign in as this device and receive a bearer token instead of a cookie.
+            ///   - forApproval: Sign in only to approve this machine's request to join (its id, as an approval link names it): the sign-in is a browser's, with an admin's authority, and ends when the request does (approved by anyone, turned away, its grant cancelled, withdrawn or run out), ten minutes at most, however it is used. Its cookie has no Max-Age, so it ends with the browser too. 404 or 409 (approval-ended) when the request isn't waiting, and 403 (approval-needs-admin) for an account that isn't an admin's; either way nobody is signed in.
             ///   - name:
             ///   - password:
             ///   - turnstileToken: The sign-in check's token, required while /auth/status reports a challenge (or a turnstileSiteKey); challengeToken is the same, and takes longer tokens. Single use: get a new one for every attempt.
             public init(
                 challengeToken: Swift.String? = nil,
                 client: Components.Schemas.Client? = nil,
+                forApproval: Swift.String? = nil,
                 name: Swift.String,
                 password: Swift.String,
                 turnstileToken: Swift.String? = nil
             ) {
                 self.challengeToken = challengeToken
                 self.client = client
+                self.forApproval = forApproval
                 self.name = name
                 self.password = password
                 self.turnstileToken = turnstileToken
@@ -3606,6 +3628,7 @@ extension Components {
             public enum CodingKeys: String, CodingKey {
                 case challengeToken
                 case client
+                case forApproval
                 case name
                 case password
                 case turnstileToken

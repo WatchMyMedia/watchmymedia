@@ -2,10 +2,12 @@ package playback
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -198,5 +200,91 @@ func TestRunReapsOnItsTicker(t *testing.T) {
 			t.Error("Run returned before the session stopped")
 		}
 		waitRemoved(m)
+	})
+}
+
+// StopAll returns once the folders of the sessions it stopped, and of
+// those stopped before, are deleted, a deletion Windows refused at first
+// included: whoever deletes the transcode folder after it then deletes it
+// alone. Before, it returned once their ffmpeg had exited, and a test's
+// folder was deleted while a session's deletion was under way, which
+// Windows refuses ("The directory is not empty").
+func TestStopAllWaitsForFolders(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := NewManager("ffmpeg", t.TempDir(), Capabilities{}, time.Minute, 8, slog.New(slog.DiscardHandler))
+		earlier := fakeSession(t, m, "earlier", false, time.Now())
+		open := fakeSession(t, m, "open", true, time.Now())
+		var tries atomic.Int32
+		m.removeOnce = func(dir string) error {
+			if tries.Add(1) <= 2 {
+				return errors.New("a file in it is open") // as Windows refuses
+			}
+			return m.RemoveOutputDir(dir)
+		}
+		m.Stop(earlier.ID)
+		m.StopAll()
+		for _, s := range []*Session{earlier, open} {
+			if _, err := os.Stat(s.Dir); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("%s's folder is there once StopAll returned: %v", s.ID, err)
+			}
+		}
+		if tries.Load() != 4 {
+			t.Errorf("deleted in %d tries, want 4", tries.Load())
+		}
+	})
+}
+
+// heldMachine runs nothing: each run's Wait returns once stop is closed,
+// as a run on a worker that is slow to stop does.
+type heldMachine struct{ stop chan struct{} }
+
+func (h *heldMachine) Name() string { return "held" }
+func (h *heldMachine) Run(context.Context, Job) (Process, error) {
+	return heldRun{h.stop}, nil
+}
+
+type heldRun struct{ stop chan struct{} }
+
+func (r heldRun) Wait() error { <-r.stop; return nil }
+func (heldRun) Tail() string  { return "" }
+
+// A session ends, and its folder is deleted, only once every run it
+// launched has stopped writing there, one stopped before for an idle
+// player included. It used to wait for its current run alone, and with
+// none (paused) its folder was deleted while the stopped run still wrote.
+func TestSessionEndWaitsForStoppedRuns(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := NewManager("ffmpeg", t.TempDir(), Capabilities{}, time.Minute, 8, slog.New(slog.DiscardHandler))
+		s := fakeSession(t, m, "s", true, time.Now())
+		machine := &heldMachine{stop: make(chan struct{})}
+		v := s.vod
+		v.mu.Lock()
+		v.machine = machine
+		r := &vodRun{n: 1, done: make(chan struct{})}
+		if err := v.launchLocked(r, v.spec, func() {}); err != nil {
+			v.mu.Unlock()
+			t.Fatal(err)
+		}
+		v.run = r
+		v.suspendLocked() // paused for an idle player: it has no run now
+		v.mu.Unlock()
+		ended := make(chan struct{})
+		go func() {
+			v.waitStopped()
+			close(ended)
+		}()
+		synctest.Wait()
+		select {
+		case <-ended:
+			t.Fatal("the session ended while a run it stopped could still write into its folder")
+		default:
+		}
+		close(machine.stop)
+		synctest.Wait()
+		select {
+		case <-ended:
+		default:
+			t.Fatal("the session didn't end once its run had stopped")
+		}
 	})
 }

@@ -140,6 +140,9 @@ func run(args []string) error {
 	case "folders":
 		return foldersCommand(context.Background(), os.Stdout)
 	case "worker":
+		if len(args) > 1 && args[1] == "leave" {
+			return workerLeaveCommand(os.Stdout, os.Stderr)
+		}
 		return workerCommand()
 	case "worker-key":
 		return workerKeyCommand(os.Stdout)
@@ -423,6 +426,11 @@ func serve(parent context.Context) error {
 	authSvc := auth.New(queries, cfg.Auth.SessionTTL, cfg.Auth.SecureCookies)
 	authSvc.SetDeviceTTL(cfg.Auth.DeviceSessionTTL)
 	authSvc.SetPasskeysOff(cfg.Auth.Passkeys.Disabled)
+	// Machines' requests to join are kept in memory, so the sign-ins made
+	// to approve one ended with the server that held it.
+	if err := authSvc.EndEveryApproval(ctx); err != nil {
+		log.Warn("could not sign out the sign-ins made to approve machines asking to join; they end within ten minutes", "err", err)
+	}
 	// Restore keys sign in past sign-in protection, so an admin's "off"
 	// that can't be read counts as off until the switch is saved again.
 	if v, err := store.Get(ctx, settings.KeyRestoreKeys, "1"); err != nil || v == "0" {
@@ -480,7 +488,8 @@ func serve(parent context.Context) error {
 		if err != nil {
 			return fmt.Errorf("server id: %w", err)
 		}
-		advertiser, err = discovery.New(discovery.Info{ID: id, Name: store.ServerName(ctx), Version: version, APILevel: api.APILevel, Port: cfg.Port}, log)
+		advertiser, err = discovery.New(discovery.Info{ID: id, Name: store.ServerName(ctx), Version: version, APILevel: api.APILevel, Port: cfg.Port,
+			Model: workers.ThisSystem(ctx).Model}, log)
 		if err != nil {
 			log.Warn("local network announcement unavailable", "err", err)
 		} else {
@@ -582,6 +591,7 @@ func serve(parent context.Context) error {
 	if err != nil {
 		return fmt.Errorf("workers' keys: %w", err)
 	}
+	workerKeys.InTransactions(conn)
 	libraryFolders := func(ctx context.Context) ([]string, error) {
 		rows, err := queries.ListFolders(ctx)
 		paths := make([]string, len(rows))
@@ -591,7 +601,7 @@ func serve(parent context.Context) error {
 		return paths, err
 	}
 	pool, err := workers.NewServer(ctx, workers.Options{Keys: workerKeys, Queries: queries, Settings: store, Version: version, Log: log, Folders: libraryFolders, Subtitles: subtitles,
-		Placement: workers.Placement(cfg.Workers.Placement)})
+		Placement: workers.Placement(cfg.Workers.Placement), Bus: bus})
 	if err != nil {
 		return fmt.Errorf("workers: %w", err)
 	}
@@ -756,7 +766,9 @@ func discoveryDep(a *discovery.Advertiser) interface{ Rename(string) } {
 	return a
 }
 
-func newLogger(cfg config.LogConfig) *slog.Logger {
+func newLogger(cfg config.LogConfig) *slog.Logger { return newLoggerTo(os.Stdout, cfg) }
+
+func newLoggerTo(out io.Writer, cfg config.LogConfig) *slog.Logger {
 	var level slog.Level
 	if err := level.UnmarshalText([]byte(cfg.Level)); err != nil {
 		level = slog.LevelInfo
@@ -764,9 +776,9 @@ func newLogger(cfg config.LogConfig) *slog.Logger {
 	opts := &slog.HandlerOptions{Level: level}
 	var h slog.Handler
 	if cfg.Format == "json" {
-		h = slog.NewJSONHandler(os.Stdout, opts)
+		h = slog.NewJSONHandler(out, opts)
 	} else {
-		h = slog.NewTextHandler(os.Stdout, opts)
+		h = slog.NewTextHandler(out, opts)
 	}
 	return slog.New(h)
 }

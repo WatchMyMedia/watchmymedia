@@ -7,6 +7,8 @@
 //	version  the server version
 //	api      the API level clients check against
 //	path     "/" (the API lives under <path>api/)
+//	model    what the machine is, as its system names it ("Mac Studio"),
+//	         left out when it names none; at most 64 bytes
 //
 // It only works where the server shares the LAN's multicast domain: a native
 // install, or Docker with network_mode: host.
@@ -14,9 +16,13 @@ package discovery
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -34,7 +40,14 @@ type Info struct {
 	Version  string
 	APILevel int
 	Port     int
+	// Model is what the machine is (workers.ThisSystem), for apps to show
+	// beside the address; "" for none.
+	Model string
 }
+
+// maxModel is the most of a model announced, in bytes: a TXT string holds
+// 255 with its key.
+const maxModel = 64
 
 // Advertiser keeps the service announced until its context ends.
 type Advertiser struct {
@@ -69,18 +82,32 @@ func (a *Advertiser) add() error {
 		// (which mDNSResponder or Avahi already answers) is left alone.
 		Host: "watchmymedia-" + shortID(a.info.ID),
 		Port: a.info.Port,
-		Text: map[string]string{
-			"id":      a.info.ID,
-			"version": a.info.Version,
-			"api":     fmt.Sprint(a.info.APILevel),
-			"path":    "/",
-		},
+		Text: a.text(),
 	})
 	if err != nil {
 		return err
 	}
 	a.hdl, err = a.rp.Add(sv)
 	return err
+}
+
+// text is the announcement's TXT records.
+func (a *Advertiser) text() map[string]string {
+	text := map[string]string{
+		"id":      a.info.ID,
+		"version": a.info.Version,
+		"api":     fmt.Sprint(a.info.APILevel),
+		"path":    "/",
+	}
+	model := strings.TrimSpace(strings.ToValidUTF8(a.info.Model, ""))
+	for len(model) > maxModel {
+		_, size := utf8.DecodeLastRuneInString(model)
+		model = model[:len(model)-size]
+	}
+	if model = strings.TrimSpace(model); model != "" {
+		text["model"] = model
+	}
+	return text
 }
 
 // Run announces the service and answers queries until ctx ends, then says
@@ -139,4 +166,91 @@ type logWriter struct{ log *slog.Logger }
 func (w logWriter) Write(p []byte) (int, error) {
 	w.log.Debug("mdns", "msg", string(bytes.TrimSpace(p)))
 	return len(p), nil
+}
+
+// Found is a server announced on the local network.
+type Found struct {
+	ID, Name, Version string
+	// Address is where its API is, such as http://192.168.1.10:27587.
+	Address string
+}
+
+// Watch follows the servers announced on the local network until ctx
+// ends, calling found with all of them, by name, whenever one comes or
+// goes. An IPv4 address is preferred to an IPv6 one (pickIP). Two
+// announcements of one ID at different addresses are both listed: a
+// machine may be posing as a server, and a worker doesn't choose between
+// them.
+func Watch(ctx context.Context, found func([]Found)) error {
+	var mu sync.Mutex
+	byInstance := map[string]Found{}
+	tell := func() {
+		seen := map[[2]string]bool{}
+		list := make([]Found, 0, len(byInstance))
+		for _, f := range byInstance {
+			if key := [2]string{f.ID, f.Address}; !seen[key] {
+				seen[key] = true
+				list = append(list, f)
+			}
+		}
+		slices.SortFunc(list, func(a, b Found) int {
+			return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.ID, b.ID), strings.Compare(a.Address, b.Address))
+		})
+		found(list)
+	}
+	add := func(e dnssd.BrowseEntry) {
+		id, ip := e.Text["id"], pickIP(e.IPs)
+		if id == "" || ip == nil || e.Port == 0 {
+			return
+		}
+		host := ip.String()
+		if ip.IsLinkLocalUnicast() && e.IfaceName != "" {
+			host += "%" + e.IfaceName
+		}
+		addr := "http://" + net.JoinHostPort(host, strconv.Itoa(e.Port))
+		if p := strings.Trim(e.Text["path"], "/"); p != "" {
+			addr += "/" + p
+		}
+		f := Found{ID: id, Name: e.Name, Version: e.Text["version"], Address: addr}
+		mu.Lock()
+		defer mu.Unlock()
+		if byInstance[e.EscapedServiceInstanceName()] != f {
+			byInstance[e.EscapedServiceInstanceName()] = f
+			tell()
+		}
+	}
+	rmv := func(e dnssd.BrowseEntry) {
+		mu.Lock()
+		defer mu.Unlock()
+		if _, ok := byInstance[e.EscapedServiceInstanceName()]; ok {
+			delete(byInstance, e.EscapedServiceInstanceName())
+			tell()
+		}
+	}
+	if err := dnssd.LookupType(ctx, ServiceType+".local.", add, rmv); err != nil && ctx.Err() == nil {
+		return err
+	}
+	return nil
+}
+
+// pickIP is the first IPv4 address of ips, else the first unique local
+// IPv6 one (fc00::/7), else the first link-local one; nil for none. Never
+// an IPv6 address on the internet: a server reached there would see its
+// worker as away from home, and workers join from the local network only.
+func pickIP(ips []net.IP) net.IP {
+	var unique, link net.IP
+	for _, ip := range ips {
+		switch {
+		case ip.To4() != nil:
+			return ip
+		case unique == nil && ip.IsPrivate():
+			unique = ip
+		case link == nil && ip.IsLinkLocalUnicast():
+			link = ip
+		}
+	}
+	if unique != nil {
+		return unique
+	}
+	return link
 }

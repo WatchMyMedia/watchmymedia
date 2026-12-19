@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1181,5 +1182,112 @@ func TestMigrationWorkers(t *testing.T) {
 	}
 	if _, err := p.UpTo(ctx, 67); err != nil {
 		t.Fatalf("up again: %v", err)
+	}
+}
+
+// Machines' own keys: the keys and workers that were there stay as they
+// were, with no machine, public key, machine ID, install or system, and
+// going down takes the columns away again.
+func TestMigrationWorkerMachineKeys(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	p, q := migrateTo(t, 67)
+	exec := func(query string, args ...any) error {
+		_, err := q.db.ExecContext(ctx, query, args...)
+		return err
+	}
+	if err := exec(`INSERT INTO worker_keys (name, hash) VALUES ('cluster', x'01')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := exec(`INSERT INTO workers (name, key_id, first_seen, last_seen) VALUES ('node-a', 1, '2026-12-18T10:00:00.000Z', '2026-12-18T10:00:00.000Z')`); err != nil {
+		t.Fatal(err)
+	}
+	// Limits of plays at once an earlier server took, up to 64.
+	for name, plays := range map[string]int{"many": 64, "most": 16, "few": 5} {
+		if err := exec(`INSERT INTO workers (name, key_id, first_seen, last_seen, max_plays) VALUES (?, 1, '2026-12-18T10:00:00.000Z', '2026-12-18T10:00:00.000Z', ?)`, name, plays); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := p.UpTo(ctx, 68); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]*int64{"many": new(int64(16)), "most": new(int64(16)), "few": new(int64(5)), "node-a": nil} {
+		var plays *int64
+		if err := q.db.QueryRowContext(ctx, `SELECT max_plays FROM workers WHERE name = ?`, name).Scan(&plays); err != nil ||
+			(plays == nil) != (want == nil) || plays != nil && *plays != *want {
+			show := func(n *int64) string {
+				if n == nil {
+					return "NULL"
+				}
+				return strconv.FormatInt(*n, 10)
+			}
+			t.Errorf("%s's plays at once: %s, want %s, %v", name, show(plays), show(want), err)
+		}
+	}
+	var machine, machineID *string
+	var public []byte
+	var install, system, workerMachine string
+	if err := q.db.QueryRowContext(ctx, `SELECT machine, public_key, machine_id FROM worker_keys WHERE id = 1`).Scan(&machine, &public, &machineID); err != nil ||
+		machine != nil || public != nil || machineID != nil {
+		t.Errorf("a key made for files: machine %v, public key %x, machine ID %v, %v", machine, public, machineID, err)
+	}
+	if err := q.db.QueryRowContext(ctx, `SELECT install, system, machine_id FROM workers WHERE name = 'node-a'`).Scan(&install, &system, &workerMachine); err != nil ||
+		install != "" || system != "" || workerMachine != "" {
+		t.Errorf("a worker that joined before: %q %q %q %v", install, system, workerMachine, err)
+	}
+	if err := exec(`INSERT INTO worker_keys (name, hash, machine, public_key, machine_id) VALUES ('mini', x'02', 'mini', x'03', 'm1')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.DownTo(ctx, 67); err != nil {
+		t.Fatal(err)
+	}
+	for _, column := range []string{"machine", "public_key", "machine_id"} {
+		if err := exec(`SELECT ` + column + ` FROM worker_keys`); err == nil {
+			t.Errorf("worker_keys.%s left after going down", column)
+		}
+	}
+	for _, column := range []string{"install", "system", "machine_id"} {
+		if err := exec(`SELECT ` + column + ` FROM workers`); err == nil {
+			t.Errorf("workers.%s left after going down", column)
+		}
+	}
+	if _, err := p.UpTo(ctx, 68); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+}
+
+// Migration 68 gives the workers keys made before it 30 days to be bound
+// to the key pairs they stand for by a worker's proof: it stamps them, and
+// no other row, with when that ends. They keep their SHA-256 until bound.
+func TestMigrationWorkerKeysBindBy(t *testing.T) {
+	t.Parallel()
+	provider, q := migrateTo(t, 67)
+	ctx := t.Context()
+	hash := []byte("0123456789abcdef0123456789abcdef")
+	if _, err := q.db.ExecContext(ctx, `INSERT INTO worker_keys (name, hash) VALUES ('cluster', ?)`, hash); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 68); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.db.ExecContext(ctx, `INSERT INTO worker_keys (name, hash, machine, public_key) VALUES ('Mac mini', ?, 'Mac mini', ?)`, []byte("machine's hash, 32 bytes long..."), hash); err != nil {
+		t.Fatal(err)
+	}
+	var kept []byte
+	var public []byte
+	var sharedID, bindBy *string
+	err := q.db.QueryRowContext(ctx, `SELECT hash, public_key, shared_id, bind_by FROM worker_keys WHERE name = 'cluster'`).Scan(&kept, &public, &sharedID, &bindBy)
+	if err != nil || string(kept) != string(hash) || public != nil || sharedID != nil || bindBy == nil {
+		t.Fatalf("a key made before: hash %q public %x named %v bind by %v, %v", kept, public, sharedID, bindBy, err)
+	}
+	if until := time.Until(ParseTime(*bindBy)); until < 29*24*time.Hour || until > 31*24*time.Hour {
+		t.Errorf("bound by %s, %v from now", *bindBy, until)
+	}
+	var stamped int
+	if err := q.db.QueryRowContext(ctx, `SELECT count(*) FROM worker_keys WHERE bind_by IS NOT NULL`).Scan(&stamped); err != nil || stamped != 1 {
+		t.Errorf("%d keys stamped, %v", stamped, err)
+	}
+	if _, err := provider.DownTo(ctx, 67); err != nil {
+		t.Fatal(err)
 	}
 }

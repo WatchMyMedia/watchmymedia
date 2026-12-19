@@ -97,6 +97,30 @@ func TestJoiningRules(t *testing.T) {
 	if w := p.worker(t, "attic"); w.State != StateReady || w.Limit != 2 || w.MaxPlays != nil {
 		t.Errorf("back to its own limit: %+v", w)
 	}
+	// Plays at once is 0 (Automatic) to 16, as every app offers it.
+	for _, n := range []int{16, 0} {
+		if err := p.srv.SetLimit(ctx, "attic", &n); err != nil {
+			t.Errorf("a limit of %d: %v", n, err)
+		}
+	}
+	for _, n := range []int{17, 64, -1} {
+		if err := p.srv.SetLimit(ctx, "attic", &n); !errors.Is(err, ErrSetting) {
+			t.Errorf("a limit of %d taken: %v", n, err)
+		}
+	}
+	// A limit above 16 that an earlier server kept reads as 16.
+	if _, err := p.conn.ExecContext(ctx, `UPDATE workers SET max_plays = 64 WHERE name = 'attic'`); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := p.joinAs(t, joinRequest{Key: testKey, Name: "attic", Version: "test", Max: 2}, x264); status != http.StatusOK {
+		t.Fatalf("joining again: %d", status)
+	}
+	if w := p.worker(t, "attic"); w.MaxPlays == nil || *w.MaxPlays != MaxPlaysSetting || w.Limit != MaxPlaysSetting {
+		t.Errorf("a limit of 64 kept from before: %+v", w)
+	}
+	if err := p.srv.SetLimit(ctx, "attic", nil); err != nil {
+		t.Fatal(err)
+	}
 	if err := p.srv.SetPaused(ctx, "nobody", true); !errors.Is(err, ErrNoSuchWorker) {
 		t.Errorf("pausing no one: %v", err)
 	}

@@ -3,6 +3,7 @@ package workers
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -167,6 +168,7 @@ type pool struct {
 	dir  string // the sessions' folders are in it
 	srv  *Server
 	q    *db.Queries
+	conn *sql.DB
 	http *httptest.Server
 	logs *records // what srv logged
 	// holdPuts, while set, keeps the worker's files from arriving: the run
@@ -184,10 +186,18 @@ func newServer(t *testing.T, ffmpeg string, caps playback.Capabilities) *pool {
 	dir := filepath.Join(t.TempDir(), "transcode")
 	p := &pool{m: playback.NewManager(ffmpeg, dir, caps, time.Minute, 2, testLog), dir: dir}
 	t.Cleanup(p.m.StopAll)
-	_, p.q = dbtest.Open(t)
+	conn, q := dbtest.Open(t)
+	p.q, p.conn = q, conn
 	keys, err := NewKeyring(context.Background(), p.q, testKey)
 	if err != nil {
 		t.Fatal(err)
+	}
+	keys.InTransactions(conn)
+	// The server says who it is in hellos as in GET /api/server (front).
+	for k, v := range map[string]string{settings.KeyServerID: serverID, settings.KeyServerName: "Robin's Server"} {
+		if err := q.AddSetting(context.Background(), db.AddSettingParams{Key: k, Value: v}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	subs := playback.NewSubtitles(ffmpeg, filepath.Join(t.TempDir(), "subtitles"))
 	t.Cleanup(subs.Close)

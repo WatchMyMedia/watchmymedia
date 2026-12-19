@@ -1,0 +1,115 @@
+//go:build darwin
+
+package main
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"os"
+	"os/exec"
+	"strconv"
+	"sync"
+	"time"
+
+	"watchmymedia/server/internal/config"
+	"watchmymedia/server/internal/workers/claim"
+
+	"golang.org/x/sys/unix"
+)
+
+// workerAsOwner runs the Mac's worker as a launch daemon (RUN_AS=owner):
+// root keeps the folder, and the worker runs as the administrator whose
+// app claims it (internal/workers/claim). Without it a Mac's worker never
+// runs as root: nothing it does needs root, and a key and control token
+// made by root would be root's.
+func workerAsOwner(ctx context.Context, cfg config.Worker, log *slog.Logger) (handled bool, err error) {
+	if cfg.RunAs != "owner" {
+		if os.Geteuid() == 0 {
+			return true, errors.New("a Mac's worker doesn't run as root: run it as the Mac's administrator, or as its launch daemon with WATCHMYMEDIA_WORKER_RUN_AS=owner")
+		}
+		return false, nil
+	}
+	if os.Geteuid() != 0 {
+		return true, errors.New("WATCHMYMEDIA_WORKER_RUN_AS=owner is for the worker's launch daemon, which runs as root")
+	}
+	return true, claim.New(ctx, cfg.Dir, daemonLog(), log).Run(ctx)
+}
+
+// daemonLog is where the launch daemon logs: its standard error, which
+// launchd keeps in claim.DaemonLog, kept to a size.
+var daemonLog = sync.OnceValue(func() io.Writer { return claim.KeptLog(os.Stderr, claim.DaemonLog) })
+
+// workerLog is where the worker logs: for one the launch daemon started,
+// the log it keeps in its own folder as its owner (the daemon, which runs
+// as root, opens nothing there), with standard error on the same file for
+// what the runtime writes; for the launch daemon itself, daemonLog;
+// otherwise standard output.
+func workerLog(cfg config.Worker) io.Writer {
+	switch {
+	case cfg.RunAs == "owner" && os.Geteuid() == 0:
+		return daemonLog()
+	case os.Getenv(claim.ChildEnv) != "1":
+		return os.Stdout
+	}
+	return claim.OpenLog(cfg.Dir, func(f *os.File) { _ = unix.Dup2(int(f.Fd()), int(os.Stderr.Fd())) })
+}
+
+// daemonPipe, for a worker the launch daemon started, is its pipe to the
+// daemon: want tells it the version to install, and run, until the pipe
+// closes, hands on how installing goes. Both are nil for a worker an app
+// started, which reads update.json instead.
+func daemonPipe(log *slog.Logger) (want func(version string), run func(state func(version, state, code, detail string, retryAt time.Time))) {
+	pipe, err := claim.ChildPipe()
+	if err != nil {
+		log.Warn("worker has no pipe to its launch daemon: it can't ask for updates", "err", err)
+	}
+	if pipe == nil {
+		return nil, nil
+	}
+	return pipe.Want, pipe.Run
+}
+
+// holdSleep, for a worker the launch daemon started, holds off the Mac's
+// sleep: while it converts, on battery too, and with keep awake on while
+// it is idle on power (decisions the app makes when someone is logged in;
+// before anyone is there is no app to). caffeinate holds each, and lets go
+// if this program dies. Both are nil for a worker an app started.
+func holdSleep(log *slog.Logger) (converting, keepAwake func(bool)) {
+	if os.Getenv(claim.ChildEnv) != "1" {
+		return nil, nil
+	}
+	// -i: no idle sleep, on any power; -s: no sleep, and only on power.
+	return caffeinate(log, "-i", "while it converts"), caffeinate(log, "-s", "while it is idle on power")
+}
+
+// caffeinate holds a caffeinate with flag while the latest call says on.
+func caffeinate(log *slog.Logger, flag, why string) func(bool) {
+	want := make(chan bool, 1)
+	go func() {
+		var held *exec.Cmd
+		for on := range want {
+			switch {
+			case on && held == nil:
+				held = exec.CommandContext(context.Background(), "/usr/bin/caffeinate", flag, "-w", strconv.Itoa(os.Getpid())) //nolint:gosec // G204: the system's own tool
+				if err := held.Start(); err != nil {
+					log.Warn("worker can't keep the Mac awake "+why, "err", err)
+					held = nil
+				}
+			case !on && held != nil:
+				_ = held.Process.Kill()
+				_ = held.Wait()
+				held = nil
+			}
+		}
+	}()
+	return func(on bool) {
+		// The latest wins: a change not yet acted on is replaced.
+		select {
+		case <-want:
+		default:
+		}
+		want <- on
+	}
+}

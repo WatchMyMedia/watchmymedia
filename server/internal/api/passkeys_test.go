@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -172,12 +173,20 @@ func (e *pkEnv) add(t *testing.T, c *http.Client, a *passkeytest.Authenticator, 
 // signIn signs a new browser in with a passkey from a, returning the reply.
 func (e *pkEnv) signIn(t *testing.T, c *http.Client, a *passkeytest.Authenticator) reply {
 	t.Helper()
+	return e.signInWith(t, c, a, nil)
+}
+
+// signInWith signs in as signIn does, with fields added to the body.
+func (e *pkEnv) signInWith(t *testing.T, c *http.Client, a *passkeytest.Authenticator, fields map[string]any) reply {
+	t.Helper()
 	opts := e.want(t, e.call(t, c, http.MethodPost, "/api/auth/passkey/options", nil, a.Origin), http.StatusOK)
 	cred, err := a.Get(opts["publicKey"].(map[string]any))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return e.call(t, c, http.MethodPost, "/api/auth/passkey/login", map[string]any{"ceremony": opts["ceremony"], "credential": cred}, a.Origin)
+	body := map[string]any{"ceremony": opts["ceremony"], "credential": cred}
+	maps.Copy(body, fields)
+	return e.call(t, c, http.MethodPost, "/api/auth/passkey/login", body, a.Origin)
 }
 
 func newAuthenticator() *passkeytest.Authenticator {

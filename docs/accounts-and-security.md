@@ -247,6 +247,12 @@ Mac app.
 - **Cookies** are HttpOnly and SameSite=Lax. They are also Secure with
   `auth.secure_cookies` or whenever the request came over HTTPS (directly, or through a
   trusted proxy's `X-Forwarded-Proto`). Each sign-in gets a new session token.
+- **Signing in to approve a machine.** A browser opened from a worker app's approval
+  link can sign in for that approval alone. Only an admin's account can, and while it
+  lasts it has an admin's access. Its cookie lasts until the browser closes. It is
+  signed out when the machine's request ends: approved by anyone, turned away,
+  withdrawn, given up on the page, or ten minutes after the machine asked. Using it
+  never makes it last longer, and restarting the server signs it out.
 - **Revocation.** Pending device approvals require a still-valid approving
   session. Changing a password cancels all pending approvals for that account,
   including ones approved from the session that stays signed in. Event streams
@@ -345,7 +351,10 @@ Junk sent in place of a token could spend those checks too, so the server guards
   for scripts, `https://www.google.com/recaptcha/` and
   `https://recaptcha.google.com/recaptcha/` for frames, and
   `https://www.google.com/recaptcha/` for requests). The script loads only on the pages
-  that show the check.
+  that show the check. Whatever is on, the policy also lets a page open the link of
+  the Mac and Windows worker apps (`watchmymedia-worker:`) in a frame, which the page
+  that approves a machine asking to join uses to hand the app on that machine its
+  approval; a proxy that sets a policy of its own needs to allow it too.
 - **The client's address.** The server sends the check's company each client's real
   address, never a proxy's.
 - **If Cloudflare or Google is unreachable**, sign-in and setup fail with a 503 until
