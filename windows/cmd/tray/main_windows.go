@@ -45,7 +45,17 @@ func main() {
 	serverID := flag.String("server-id", "", "-service worker-control -do server: the server's id, when it is known")
 	serverAddress := flag.String("server-address", "", "-service worker-control -do server: the server's address")
 	updateTo := flag.String("update-to", "", "-service worker-update: the version someone chose to install from the tray")
+	link := flag.String(worker.LinkFlag, "", "The approval page's "+worker.LinkScheme+": address, which the browser hands over: bring setup forward")
 	flag.Parse()
+	if *link != "" {
+		// Any page can send a browser to the address: only the page's own,
+		// passed alone, opens the app, as a second launch does.
+		var set []string
+		flag.Visit(func(f *flag.Flag) { set = append(set, f.Name) })
+		if _, ok := worker.ParseLink(*link); !ok || !worker.LinkOnly(set, flag.NArg()) {
+			os.Exit(2)
+		}
+	}
 	report = func(e error) {
 		if *noBrowser {
 			fmt.Fprintln(os.Stderr, e)

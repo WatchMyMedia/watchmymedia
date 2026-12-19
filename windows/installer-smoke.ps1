@@ -38,6 +38,17 @@ try {
   if (!$ready) { throw 'Installed server did not answer with fresh setup' }
   $setup=Invoke-WebRequest "http://127.0.0.1:$port/setup" -TimeoutSec 5
   if ($setup.StatusCode -ne 200 -or !$setup.Content.Contains('<div id="root">')) { throw 'Installed web setup app is missing' }
+  # Where the approval page sends the browser: the app, which brings its
+  # window forward as a second launch does, and nothing else any page sends.
+  $scheme = 'HKLM:\SOFTWARE\Classes\watchmymedia-worker'
+  $command = (Get-ItemProperty "$scheme\shell\open\command").'(default)'
+  if ($null -eq (Get-ItemProperty $scheme).'URL Protocol' -or $command -ne ('"' + $app + '" -link "%1"')) { throw "The worker's approval address isn't registered: $command" }
+  $link = Start-Process $app -ArgumentList @('-link', 'watchmymedia-worker://approved') -PassThru
+  if (!$link.WaitForExit(10000) -or $link.ExitCode -ne 0 -or $tray.HasExited) { throw 'The approval address did not hand off to the running tray' }
+  foreach ($bad in @(@('-link', 'watchmymedia-worker://elsewhere'), @('-link', 'watchmymedia-worker://approved', '-quit'))) {
+    $p = Start-Process $app -ArgumentList $bad -Wait -PassThru
+    if ($p.ExitCode -ne 2 -or $tray.HasExited) { throw "WatchMyMedia took $($bad -join ' '): exit $($p.ExitCode)" }
+  }
   # Upgrade must stop the running tray before replacing its executable.
   Install-App
   if (!$tray.WaitForExit(15000)) { throw 'Upgrade left the old tray running' }
@@ -48,8 +59,9 @@ try {
   if($p.ExitCode -ne 0) { throw "Uninstall exit $($p.ExitCode)" }
   if (Test-Path $app) { throw 'Uninstall left the tray executable' }
   if (Get-NetFirewallRule -DisplayName 'WatchMyMedia server' -ErrorAction SilentlyContinue) { throw 'Uninstall left its firewall rule' }
+  if (Test-Path 'HKLM:\SOFTWARE\Classes\watchmymedia-worker') { throw "Uninstall left the worker's approval address" }
   if (!(Test-Path (Join-Path $data 'keep-data.txt'))) { throw 'Uninstall lost data' }
-  Write-Output 'Installer smoke passed: install, program-scoped firewall, launch, running upgrade, uninstall, data retained'
+  Write-Output 'Installer smoke passed: install, program-scoped firewall, launch, the approval address, running upgrade, uninstall, data retained'
 } finally {
   if ($tray -and !$tray.HasExited) { Stop-Process -Id $tray.Id -Force }
   $logs=Join-Path $root 'build/windows-smoke/installed/Logs'

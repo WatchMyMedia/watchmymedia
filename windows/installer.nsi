@@ -297,6 +297,12 @@ Section "WatchMyMedia" Main
  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\WatchMyMedia" "DisplayIcon" "$INSTDIR\WatchMyMedia.exe"
  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\WatchMyMedia" "NoModify" 1
  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\WatchMyMedia" "NoRepair" 1
+ ; Where the approval page sends the browser once a worker is approved:
+ ; WatchMyMedia, which brings setup forward (worker.ParseLink).
+ WriteRegStr HKLM "Software\Classes\watchmymedia-worker" "" "URL:WatchMyMedia worker"
+ WriteRegStr HKLM "Software\Classes\watchmymedia-worker" "URL Protocol" ""
+ WriteRegStr HKLM "Software\Classes\watchmymedia-worker\DefaultIcon" "" '"$INSTDIR\WatchMyMedia.exe",0'
+ WriteRegStr HKLM "Software\Classes\watchmymedia-worker\shell\open\command" "" '"$INSTDIR\WatchMyMedia.exe" -link "%1"'
  CreateDirectory "$SMPROGRAMS\WatchMyMedia"
  CreateShortcut "$SMPROGRAMS\WatchMyMedia\WatchMyMedia.lnk" "$INSTDIR\WatchMyMedia.exe"
  CreateShortcut "$SMPROGRAMS\WatchMyMedia\Uninstall WatchMyMedia.lnk" "$INSTDIR\uninstall.exe"
@@ -455,6 +461,7 @@ Section "Uninstall"
  RMDir "$SMPROGRAMS\WatchMyMedia"
  DeleteRegKey HKLM "Software\WatchMyMedia"
  DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\WatchMyMedia"
+ DeleteRegKey HKLM "Software\Classes\watchmymedia-worker"
  Delete "$INSTDIR\WatchMyMedia.exe"
  Delete "$INSTDIR\watchmymedia-server.exe"
  Delete "$INSTDIR\ffmpeg.exe"

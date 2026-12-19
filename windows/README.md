@@ -155,7 +155,9 @@ A PC can convert video for a WatchMyMedia server elsewhere on its network, so th
 server streams to more people at once. Setup asks three things: which server (the
 ones on the network, found with Windows' own DNS-SD, or an address), an admin's
 approval of the code it shows (on the server's Transcoding page, or with **Sign in
-and approve**, which opens the approval page in the browser), and then it says the
+and approve**, which opens the approval page in the browser; once approved, the
+page sends the browser to `watchmymedia-worker://approved`, which the installer
+registers, and setup comes forward), and then it says the
 PC is ready, naming the graphics card it converts with, or that it converts on its
 processor and how many plays at once. A network Windows treats as public hides the
 server; setup then offers Windows' network settings. A server on a release older
