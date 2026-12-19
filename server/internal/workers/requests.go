@@ -808,18 +808,18 @@ func (s *Server) Approve(ctx context.Context, id, code, by string) (string, erro
 }
 
 // Grant gives the machine asking as request id an admin's approval to
-// finish itself, when code is the one it shows: a grant that approves the
-// request, as approved by by, once the machine signs it with the request's
-// own key (redeem), within grantFor and before the request ends. It
-// approves nothing until then, and a new one replaces the last. The grant
-// is in the reply alone: only its SHA-256 is kept.
-func (s *Server) Grant(id, code, by string) (string, time.Time, error) {
-	if strings.TrimSpace(code) == "" {
-		return "", time.Time{}, ErrWrongCode
-	}
+// finish itself: a grant that approves the request, as approved by by,
+// once the machine signs it with the request's own key (redeem), within
+// grantFor and before the request ends. It approves nothing until then, a
+// new one replaces the last, and CancelGrant takes it back. It takes no
+// code: an approval link names the request alone, and a code would prove
+// no more than that the page's machine is one that asks, which redeeming
+// with the request's own key proves already. The grant is in the reply
+// alone: only its SHA-256 is kept.
+func (s *Server) Grant(id, by string) (string, time.Time, error) {
 	s.asks.mu.Lock()
 	defer s.asks.mu.Unlock()
-	p, err := s.asks.requestLocked(id, code)
+	p, err := s.asks.requestLocked(id, "")
 	if err != nil {
 		return "", time.Time{}, err
 	}
@@ -833,6 +833,25 @@ func (s *Server) Grant(id, code, by string) (string, time.Time, error) {
 	p.grant = &grant{hash: sha256.Sum256([]byte(text)), by: by, until: until}
 	s.log.Info("worker request granted to finish on its machine", "worker", p.Name, "by", by, "from", p.Address)
 	return text, until, nil
+}
+
+// CancelGrant takes back the grant out for request id, if there is one:
+// it then redeems to the answer every refusal gets, and the request goes
+// on waiting as it was. ErrNoSuchRequest once the request isn't waiting
+// (answered, being approved by a redeem, withdrawn or lapsed).
+func (s *Server) CancelGrant(id string) error {
+	s.asks.mu.Lock()
+	p, err := s.asks.requestLocked(id, "")
+	if err == nil && p.grant != nil {
+		p.grant = nil
+		s.log.Info("worker request's grant taken back", "worker", p.Name, "from", p.Address)
+	}
+	s.asks.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	s.changed()
+	return nil
 }
 
 // redeem approves a request with a grant an admin gave it (Grant), signed

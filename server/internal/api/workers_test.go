@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -50,7 +51,7 @@ func newWorkersServer(t *testing.T, configKey string, placement workers.Placemen
 			t.Fatal(err)
 		}
 		env.pool, err = workers.NewServer(t.Context(), workers.Options{Keys: keys, Queries: d.Queries, Settings: d.Settings, Version: d.Version, Log: log,
-			Local: func(*http.Request) bool { return true }, Placement: placement})
+			Local: func(*http.Request) bool { return true }, Placement: placement, Bus: d.Bus})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -149,7 +150,8 @@ func TestWorkersRoutesRefuseMembers(t *testing.T) {
 		{"GET", "/settings/workers/requests/by-code/K7PX", ""},
 		{"POST", "/settings/workers/requests/abc/approve", `{"code":"K7PX"}`},
 		{"POST", "/settings/workers/requests/abc/turn-away", ""},
-		{"POST", "/settings/workers/requests/abc/grant", `{"code":"K7PX"}`},
+		{"POST", "/settings/workers/requests/abc/grant", `{}`},
+		{"DELETE", "/settings/workers/requests/abc/grant", ""},
 		{"DELETE", "/settings/workers/holds/abc", ""},
 	} {
 		r := doJSON(t, member, c.method, srv.URL+"/api"+c.path, c.body, nil)
@@ -593,33 +595,108 @@ func TestWorkerRequests(t *testing.T) {
 		t.Errorf("by code, away: %d %s", r.StatusCode, r.Body)
 	}
 
-	// A grant, for the machine to finish its approval itself: with the
-	// code, the password away from home, and nothing approved by it.
+	// A grant, for the machine to finish its approval itself: asked for
+	// with an empty JSON object, since an approval link names the request
+	// alone; the password away from home, and nothing approved by it.
 	grantURL := srv.URL + "/api/settings/workers/requests/" + id + "/grant"
-	if r := doJSON(t, srv.client, "POST", grantURL, `{"code":"`+code+`"}`, nil, remoteHTTPS...); r.StatusCode != http.StatusForbidden {
+	if r := doJSON(t, srv.client, "POST", grantURL, `{}`, nil, remoteHTTPS...); r.StatusCode != http.StatusForbidden {
 		t.Errorf("granting away: %d %s", r.StatusCode, r.Body)
 	} else if typ, _ := problemOf(r); typ != confirmPasswordType {
 		t.Errorf("granting away: %s", r.Body)
 	}
-	other := "2222"
-	if code == other {
-		other = "3333"
+	// Only a JSON object, sent as JSON: never with no body or as a form
+	// or text, which another site's page sends with no preflight, and no
+	// longer with a code.
+	var said []string // every body the routes answered, to look for grants in
+	for _, c := range []struct{ what, body, contentType string }{
+		{"with no body", "", ""},
+		{"with no body, as JSON", "", "application/json"},
+		{"as a form", "code=" + code, "application/x-www-form-urlencoded"},
+		{"as text", "{}", "text/plain"},
+		{"with no content type", "{}", ""},
+		{"with a code", `{"code":"` + code + `"}`, "application/json"},
+		{"with a list", `[]`, "application/json"},
+	} {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, grantURL, strings.NewReader(c.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.contentType != "" {
+			req.Header.Set("Content-Type", c.contentType)
+		}
+		res, err := srv.client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(res.Body)
+		_ = res.Body.Close()
+		said = append(said, string(b))
+		if res.StatusCode/100 != 4 {
+			t.Errorf("granting %s: %d %s", c.what, res.StatusCode, b)
+		}
 	}
-	if r := doJSON(t, srv.client, "POST", grantURL, `{"code":"`+other+`"}`, nil); r.StatusCode != http.StatusUnprocessableEntity {
-		t.Errorf("granting with another code: %d %s", r.StatusCode, r.Body)
-	} else if typ, _ := problemOf(r); typ != wrongCodeType {
-		t.Errorf("granting with another code: %s", r.Body)
-	}
-	var granted struct {
+	changes, stop := srv.bus.Subscribe()
+	defer stop()
+	type grantReply struct {
 		Grant     string
 		ExpiresAt time.Time
 	}
-	if r := doJSON(t, srv.client, "POST", grantURL, `{"code":"`+strings.ToLower(code)+`"}`, &granted); r.StatusCode != 200 || len(granted.Grant) != 43 ||
-		time.Until(granted.ExpiresAt) > 2*time.Minute || time.Until(granted.ExpiresAt) < time.Minute {
+	var granted, replaced grantReply
+	if r := doJSON(t, srv.client, "POST", grantURL, `{}`, &replaced); r.StatusCode != 200 || len(replaced.Grant) != 43 ||
+		time.Until(replaced.ExpiresAt) > 2*time.Minute || time.Until(replaced.ExpiresAt) < time.Minute {
 		t.Errorf("granting: %d %s", r.StatusCode, r.Body)
 	}
-	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers/requests", "", &list); len(list.Requests) != 1 || strings.Contains(string(r.Body), granted.Grant) {
-		t.Errorf("a grant approved the request, or is listed: %s", r.Body)
+	// One live grant a request: a second call replaces the first.
+	if r := doJSON(t, srv.client, "POST", grantURL, `{}`, &granted); r.StatusCode != 200 || len(granted.Grant) != 43 || granted.Grant == replaced.Grant {
+		t.Errorf("granting again: %d %s", r.StatusCode, r.Body)
+	}
+	grants := []string{replaced.Grant, granted.Grant}
+	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers/requests", "", &list); len(list.Requests) != 1 || list.Requests[0].ID != id {
+		t.Errorf("a grant approved the request: %s", r.Body)
+	}
+
+	// Taken back: with no password away from home, as it only takes
+	// something away; 204 whether a grant was out or not, and the request
+	// waits as it was. Admins' pages are told.
+	if r := doJSON(t, srv.client, "DELETE", grantURL, "", nil, remoteHTTPS...); r.StatusCode != http.StatusNoContent {
+		t.Errorf("cancelling the grant away: %d %s", r.StatusCode, r.Body)
+	}
+	if r := doJSON(t, srv.client, "DELETE", grantURL, "", nil); r.StatusCode != http.StatusNoContent {
+		t.Errorf("cancelling with no grant out: %d %s", r.StatusCode, r.Body)
+	}
+	if r := doJSON(t, srv.client, "DELETE", srv.URL+"/api/settings/workers/requests/0123456789abcdef/grant", "", nil); r.StatusCode != http.StatusNotFound {
+		t.Errorf("cancelling for no request: %d %s", r.StatusCode, r.Body)
+	} else {
+		said = append(said, string(r.Body))
+	}
+	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers/requests", "", &list); len(list.Requests) != 1 || list.Requests[0].ID != id ||
+		!list.Requests[0].ExpiresAt.Equal(hub.Requests[0].ExpiresAt) {
+		t.Errorf("after the grant was cancelled: %s", r.Body)
+	}
+	var told int
+	for len(changes) > 0 {
+		e := <-changes
+		b, _ := json.Marshal(e)
+		said = append(said, string(b))
+		if e.Type == workers.ChangedEvent {
+			told++
+		}
+	}
+	if told < 2 {
+		t.Errorf("cancelling a grant told admins' pages %d times", told)
+	}
+	// A grant is in the reply that gives it and nowhere else: no event,
+	// listing, refusal or log line.
+	said = append(said, string(doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers", "", nil).Body), srv.log.String())
+	for _, g := range grants {
+		for _, s := range said {
+			if strings.Contains(s, g) {
+				t.Errorf("a grant was given out again: %s", s)
+			}
+		}
+	}
+	if r := doJSON(t, srv.client, "POST", grantURL, `{}`, &granted); r.StatusCode != 200 {
+		t.Errorf("granting after a cancel: %d %s", r.StatusCode, r.Body)
 	}
 	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers/requests/by-code/0O1I", "", nil); r.StatusCode != http.StatusNotFound {
 		t.Errorf("a code no machine shows: %d", r.StatusCode)
@@ -657,6 +734,13 @@ func TestWorkerRequests(t *testing.T) {
 	}
 	if r := doJSON(t, srv.client, "POST", approve, typed, nil); r.StatusCode != http.StatusNotFound {
 		t.Errorf("approved twice: %d", r.StatusCode)
+	}
+	// The request has gone: there is no grant to cancel, or to make.
+	if r := doJSON(t, srv.client, "DELETE", grantURL, "", nil); r.StatusCode != http.StatusNotFound {
+		t.Errorf("cancelling the grant of a request approved: %d %s", r.StatusCode, r.Body)
+	}
+	if r := doJSON(t, srv.client, "POST", grantURL, `{}`, nil); r.StatusCode != http.StatusNotFound {
+		t.Errorf("granting for a request approved: %d %s", r.StatusCode, r.Body)
 	}
 	otherID, _, _ := askToJoin(t, srv, "garage")
 	turnAway := srv.URL + "/api/settings/workers/requests/" + otherID + "/turn-away"

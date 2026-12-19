@@ -4887,10 +4887,14 @@ export interface paths {
         put?: never;
         /**
          * Let a machine asking to join finish its own approval (admin)
-         * @description For an app's page on the machine that asks: with the code the machine shows, checked as approveWorkerRequest checks it, a grant that approves the request once that machine redeems it, signing it with its request's key, within two minutes and while the request waits. It approves nothing itself, a machine elsewhere can't redeem it, and a new grant replaces the last. Away from home it asks for the password first (problem type confirm-password). 404 once the request has been answered or has lapsed.
+         * @description For an app's page on the machine that asks, which an approval link names by the request's ID: a grant that approves the request once that machine redeems it, signing it with its request's key, within two minutes and while the request waits. Takes an empty JSON object ({}) sent as application/json: no body is refused with 400, another content type (a form, text, none) with 415, and a code or anything else in the object with 422. No code is asked for, since redeeming with the request's own key proves more than a code would. It approves nothing itself, a machine elsewhere can't redeem it, a new grant replaces the last, and cancelWorkerGrant takes it back. The grant is in this reply alone. Away from home it asks for the password first (problem type confirm-password). 404 once the request has been answered or has lapsed.
          */
         post: operations["grantWorkerRequest"];
-        delete?: never;
+        /**
+         * Take back a machine's grant to finish its own approval (admin)
+         * @description For the page that made the grant, when the admin leaves it without the machine having redeemed it (Not now, Close, Exit): the grant then redeems to the answer every refusal gets, and the request goes on waiting as it was. No password, as it only takes something away. 204 once no grant is out, whether one was cancelled or there was none; 404 once the request has gone (answered, redeemed, withdrawn or lapsed), when getWorkers says how it ended.
+         */
+        delete: operations["cancelWorkerGrant"];
         options?: never;
         head?: never;
         patch?: never;
@@ -8035,6 +8039,7 @@ export interface components {
              */
             tmdbId: number;
         };
+        GrantWorkerRequestInputBody: Record<string, never>;
         GrantWorkerRequestOutputBody: {
             /**
              * Format: date-time
@@ -25842,7 +25847,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ApproveWorkerRequestInputBody"];
+                "application/json": components["schemas"]["GrantWorkerRequestInputBody"];
             };
         };
         responses: {
@@ -25854,6 +25859,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["GrantWorkerRequestOutputBody"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    cancelWorkerGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
