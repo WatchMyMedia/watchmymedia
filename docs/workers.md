@@ -219,9 +219,13 @@ minutes, it stops waiting; the worker goes on trying, and
   in the repositories yet is tried again each hour.
 - The system's own updates (`apt upgrade`, `dnf upgrade`) leave the worker alone, so they
   never take it past its server: the package pins its own version for apt, and hides the
-  repository's other versions from dnf. Only its update unit moves it. To choose the
-  version by hand instead, turn the unit off with
-  `sudo systemctl disable --now watchmymedia-worker-update.path` and name the version:
+  repository's other versions from dnf. Only its update unit moves it.
+- To stop the worker updating by itself, create an empty file named `no-auto-update` in
+  its folder and restart it:
+  `sudo touch /var/lib/watchmymedia-worker/no-auto-update` and
+  `sudo systemctl restart watchmymedia-worker`. The server's page then shows its updates
+  as off. Delete the file and restart it to turn them back on. While they are off, choose
+  the version by naming it:
   `sudo apt-get install --allow-downgrades watchmymedia-worker=3.3.0`, or
   `sudo dnf install --setopt=watchmymedia.excludepkgs= watchmymedia-worker-3.3.0`.
 - Removing the package tells the server the worker has left, when the server can be
