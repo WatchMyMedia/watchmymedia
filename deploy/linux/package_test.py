@@ -931,7 +931,7 @@ class SourceFilesTest(unittest.TestCase):
                                       'in Settings > Transcoding.'] if failing else [], lines[1:])
                     self.assertEqual('', result.stderr)
 
-    def test_a_purge_keeps_what_the_other_package_uses(self):
+    def test_a_removal_keeps_what_the_other_package_uses(self):
         key, cache = '/var/lib/watchmymedia-worker/key', '/var/lib/watchmymedia-worker/jobs/run/0.ts'
         earlier = '/var/cache/watchmymedia-worker/jobs/run/0.ts'
         server_cache, data = '/var/cache/watchmymedia/run', '/var/lib/watchmymedia/watchmymedia.db'
@@ -951,11 +951,27 @@ class SourceFilesTest(unittest.TestCase):
         self.assertNotIn('Remove the worker', said)
         _, _, left = self.calls('postremove.sh', WORKER, 'purge', files=files + (unit,))
         self.assertEqual(set(files) | {unit}, left)
-        # A removal keeps the key; rpm's also clears the plays' files, as it has no purge.
-        _, _, left = self.calls('postremove.sh', WORKER, '0', files=files)
-        self.assertEqual({key, server_cache, data}, left)
-        _, _, left = self.calls('postremove.sh', WORKER, 'remove', files=files)
-        self.assertEqual(set(files), left)
+        # A removal takes the worker's folder on both families alike, rpm
+        # having no purge: its key, the server it followed and its plays'
+        # files, and the update unit's own folder, and says so where the
+        # key was still there.
+        server_json, updates = '/var/lib/watchmymedia-worker/server.json', '/var/lib/watchmymedia-worker-update/moved'
+        for removal in ('0', 'remove'):
+            with self.subTest(removal=removal):
+                _, said, left = self.calls('postremove.sh', WORKER, removal, files=files + (server_json, updates))
+                self.assertEqual({server_cache, data}, left)
+                self.assertIn('Remove the worker on its server too', said)
+                _, said, left = self.calls('postremove.sh', WORKER, removal, files=(server_json, updates))
+                self.assertEqual(set(), left)
+                self.assertEqual('', said)
+                # The server's package in its place keeps the worker's.
+                _, _, left = self.calls('postremove.sh', WORKER, removal, files=(key, server_json, updates, unit))
+                self.assertEqual({key, server_json, unit}, left)
+        # The server's removal keeps its cache on Debian, as before.
+        _, _, left = self.calls('postremove.sh', SERVER, 'remove', files=(server_cache, data))
+        self.assertEqual({server_cache, data}, left)
+        _, _, left = self.calls('postremove.sh', SERVER, '0', files=(server_cache, data, updates))
+        self.assertEqual({data, updates}, left)
 
     def test_settings_rpm_kept_come_back_to_their_own_package_alone(self):
         # dnf saved changed settings as .rpmsave when a package went. Each

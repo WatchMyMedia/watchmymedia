@@ -9,13 +9,14 @@
 #   dnf remove   keeps a changed config as config.yaml.rpmsave (rpm removes an
 #                unchanged one) and clears the cache, since rpm has no purge
 # The transcoding worker's worker.env is a config file, kept as config.yaml
-# is, and so is its folder, /var/lib/watchmymedia-worker, with the machine's
-# key when it did not leave its server: only a purge removes it. Its plays'
-# files there are a cache, and go with the server's (as does
-# /var/cache/watchmymedia-worker, where earlier packages kept them). The
-# worker's package does the same with the worker's files alone. They stay
-# while the other package of the two, installed in this one's place, has
-# the worker's service.
+# is. Its folder, /var/lib/watchmymedia-worker, goes with any removal, on
+# both families alike, since rpm has no purge: the machine's key (gone
+# already where the worker left its server), the server it followed, and
+# its plays' files (as does /var/cache/watchmymedia-worker, where earlier
+# packages kept them). It stays while the other package of the two,
+# installed in this one's place, has the worker's service. The worker's
+# package also takes its update unit's own folder,
+# /var/lib/watchmymedia-worker-update.
 # dpkg passes "remove", "purge" or "upgrade"; rpm passes 0 for a removal and
 # 1 for an update.
 # build.py writes the package's name for @PACKAGE@.
@@ -25,6 +26,7 @@ package=@PACKAGE@
 cache=/var/cache/watchmymedia
 worker=/var/lib/watchmymedia-worker
 earlier=/var/cache/watchmymedia-worker
+updates=/var/lib/watchmymedia-worker-update
 entry=/etc/apt/sources.list.d/watchmymedia.sources
 
 reload() {
@@ -32,19 +34,17 @@ reload() {
     systemctl daemon-reload || true
   fi
 }
-# The folders the package's services used: the server's cache only from the
-# server's package, and the worker's only once no package has its service.
-folders() {
-  if [ "$package" = watchmymedia ]; then
-    echo "$cache"
-  fi
+# The worker's folders, once no package has its service. A key still there
+# is one the server wasn't told of.
+forget_worker() {
   if [ ! -e /usr/lib/systemd/system/watchmymedia-worker.service ]; then
-    echo "$earlier"
-    if [ "$1" = purge ]; then
-      echo "$worker"
-    else
-      echo "$worker/jobs"
+    if [ -e "$worker/key" ]; then
+      echo "This machine's worker key is removed. Remove the worker on its server too, in Settings > Transcoding."
     fi
+    rm -rf "$worker" "$earlier"
+  fi
+  if [ "$package" = watchmymedia-worker ]; then
+    rm -rf "$updates"
   fi
 }
 
@@ -56,14 +56,13 @@ case "$1" in
     if [ -e "$entry" ]; then
       mv -f "$entry" "$entry.dpkg-remove"
     fi
+    forget_worker
     ;;
   purge)
-    if [ -e "$worker/key" ] && [ ! -e /usr/lib/systemd/system/watchmymedia-worker.service ]; then
-      echo "This machine's worker key is removed. Remove the worker on its server too, in Settings > Transcoding."
+    if [ "$package" = watchmymedia ]; then
+      rm -rf "$cache"
     fi
-    for folder in $(folders purge); do
-      rm -rf "$folder"
-    done
+    forget_worker
     rm -f "$entry.dpkg-remove"
     rmdir "/etc/$package" 2>/dev/null || true
     if [ "$package" = watchmymedia ] && [ -d /var/lib/watchmymedia ]; then
@@ -74,8 +73,9 @@ case "$1" in
     ;;
   0)
     reload
-    for folder in $(folders remove); do
-      rm -rf "$folder"
-    done
+    if [ "$package" = watchmymedia ]; then
+      rm -rf "$cache"
+    fi
+    forget_worker
     ;;
 esac

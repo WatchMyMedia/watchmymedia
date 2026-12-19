@@ -244,8 +244,14 @@ trying, and running the command again shows the code once it has.
   `sudo apt-get install --allow-downgrades watchmymedia-worker=3.3.0`, or
   `sudo dnf install --setopt=watchmymedia.excludepkgs= watchmymedia-worker-3.3.0`.
 - Removing the package tells the server the worker has left, when the server can be
-  reached, and keeps `worker.env`; purging removes its folder and settings. A worker the
-  server removed waits rather than exiting.
+  reached (if it can't, remove the worker there, in Settings › Transcoding), and removes its
+  folder, with the machine's key and the server it followed, on Debian, Ubuntu and Fedora
+  alike. `worker.env` stays: `sudo apt-get purge watchmymedia-worker` removes it and the
+  repository's entry on Debian and Ubuntu; on Fedora dnf keeps it as `worker.env.rpmsave`
+  if you changed it, and the repository's key stays in rpm's keyring, as every
+  repository's does: `sudo rm -r /etc/watchmymedia-worker` and
+  `sudo rpmkeys --delete 3C3CE93DA59EBE83C4B3ED24CB959CFB56BCDBB9` remove those. A worker
+  the server removed waits rather than exiting.
 - It can't be installed beside the server's package, and the script refuses a machine that
   has the server.
 

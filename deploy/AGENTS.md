@@ -146,7 +146,10 @@ is 1.9.(P + 1), and from `v1.7.0` `v1.M.P` is 1.(M + 3).P (`v1.8.0` is 1.11.0).
     packages, branching on `package=`. A removal of one keeps what the
     other, installed in its place, uses: the worker's folder while a
     worker's service is installed, and the apt entry it set aside, which
-    the next install of either takes back.
+    the next install of either takes back. Otherwise any removal, dpkg's or
+    rpm's, takes the worker's folder (its key, `server.json`, its plays'
+    files), and the worker's package its update unit's folder too: rpm has
+    no purge, so the two families behave alike.
   - Each package's settings are in its own folder, `/etc/watchmymedia` or
     `/etc/watchmymedia-worker`, so the two share no config file and dnf's
     `.rpmsave` of one never becomes the other's. The repository's entry

@@ -513,8 +513,9 @@ refute "no repository entry is left from the server's package" \
   test -e "$apt_entry" -o -e "$apt_key" -o -e "$dnf_entry" -o -e "$dnf_key"
 # What the server's package left in /etc/watchmymedia (on Fedora its changed
 # worker.env, with a workers key, as .rpmsave) stays the server's: the
-# worker's package has settings of its own. The worker's folder stays, to
-# see it pass to the worker's account.
+# worker's package has settings of its own. The worker's folder went with
+# the server's package, on both families.
+refute "the worker's folder went with the server's package" test -e "$worker_dir"
 
 step "install-worker.sh runs as root, and says so to anyone else"
 useradd --create-home wmm-admin
@@ -782,14 +783,14 @@ if [ "$kind" = deb ]; then
 else
   check "its changed settings were kept as worker.env.rpmsave" grep -qx "WATCHMYMEDIA_WORKER_KEY=$workers_key" "$worker_settings.rpmsave"
 fi
-check "and its folder" test -d "$worker_dir"
+# On both families alike: its key, the server it followed and its plays'
+# files go with it, and the update unit's own folder.
+refute "its folder is gone" test -e "$worker_dir"
+refute "and the update unit's" test -e /var/lib/watchmymedia-worker-update
 if [ "$asks" = yes ]; then
-  # Stopped, it left its server and forgot it. Its own key stays here: it
-  # joined with the workers key in worker.env, which comes first, so the
-  # server holds nothing of the machine's own to revoke.
+  # Stopped, it left its server, as the worker's account.
   echo "$said" | grep -q '^This machine left ' && pass "the removal had the worker leave its server" \
     || fail "the worker did not leave its server as it was removed"
-  refute "and it forgot the server" test -e "$worker_dir/server.json"
 fi
 if [ "$kind" = deb ]; then
   step "Purge the worker"
