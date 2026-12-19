@@ -356,14 +356,15 @@ func TestServersAreGatheredFromTheirAnnouncements(t *testing.T) {
 	}
 }
 
-// The floor is the server's: the file its tests read holds the same.
+// The floor is the server's: the file its tests read holds the same, in
+// the server's form, one line ending in LF on Windows checkouts too.
 func TestTheFloorIsTheServers(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join("..", "..", "..", "server", "internal", "workers", "testdata", "worker-floor.txt"))
 	if err != nil {
 		t.Fatalf("the server's floor: %v", err)
 	}
-	if got := strings.TrimSpace(string(b)); got != Floor {
-		t.Errorf("the server's floor is %s and this app's %s", got, Floor)
+	if string(b) != Floor+"\n" {
+		t.Errorf("the server's floor is %q and this app's %q", b, Floor+"\n")
 	}
 	if !(Server{Version: "3.2.3"}).Behind() || (Server{Version: Floor}).Behind() || (Server{Version: "development"}).Behind() || (Server{}).Behind() {
 		t.Error("which servers are below the floor")

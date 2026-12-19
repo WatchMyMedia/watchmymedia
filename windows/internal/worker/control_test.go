@@ -56,8 +56,11 @@ func TestTheServersStatusWithOnlyWhatEveryStatusHas(t *testing.T) {
 	if p := (Setup{Role: RoleWorker}).Page(v, time.Now()); p.Step != StepServer {
 		t.Errorf("%+v", p)
 	}
-	if !s.RetryAt.IsZero() || s.DuplicateFrom != "" || s.KeepAwake != nil {
+	if !s.RetryAt.IsZero() || s.DuplicateFrom != "" || s.KeepAwake != nil || s.Code != "" || s.Request != "" {
 		t.Errorf("an optional field is there: %+v", s)
+	}
+	if u, ok := ApproveLink(v, nil); ok || u != "" {
+		t.Errorf("an approval link with no request: %q", u)
 	}
 	if s.Limit() != 0 || s.ConvertsWith() != "The processor" || s.ServerName() != "your server" {
 		t.Errorf("%d %q %q", s.Limit(), s.ConvertsWith(), s.ServerName())
@@ -70,8 +73,14 @@ func TestTheServersStatusDecodesInEveryField(t *testing.T) {
 	if s.Rev == "" || s.State == "" || s.Server.ID == "" || s.Server.Name == "" || s.Server.Address == "" || s.Server.Version == "" ||
 		len(s.Servers) == 0 || s.Servers[0].Address == "" || s.Code == "" || s.ExpiresAt.IsZero() || s.MaxPlays == 0 || s.MeasuredPlays == 0 ||
 		s.Name == "" || s.Encoder == "" || s.GPU == "" || s.Error == "" || s.Update == nil || s.Update.Version == "" || s.Update.State == "" || s.Update.Error == "" || s.Update.RetryAt.IsZero() ||
-		s.RetryAt.IsZero() || s.DuplicateFrom == "" || s.KeepAwake == nil {
+		s.RetryAt.IsZero() || s.DuplicateFrom == "" || s.KeepAwake == nil || s.Request == "" {
 		t.Errorf("a field didn't decode: %+v", s)
+	}
+	// The request the server names, in the form the link takes, and the
+	// link names it and not the code.
+	u, ok := ApproveLink(View{Have: true, Status: s}, nil)
+	if !ok || !strings.HasSuffix(u, "/settings/transcoding/approve?request="+s.Request+"&from=app") || strings.Contains(u, s.Code) {
+		t.Errorf("the approval link for request %q, code %q: %q %v", s.Request, s.Code, u, ok)
 	}
 	known := map[string]bool{StateFinding: true, StateAsking: true, StateWaiting: true, StateTurnedAway: true, StateTesting: true,
 		StateJoined: true, StatePaused: true, StateNeedsUpdate: true, StateUnreachable: true, StateRemoved: true, StateStopping: true}
