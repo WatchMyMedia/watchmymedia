@@ -26,7 +26,7 @@ struct FakeStatus: Encodable {
     var measuredPlays = 7
     var paused = false
     var name = "Robin's Mac mini"
-    var encoder = "h264_videotoolbox"
+    var encoder: String? = "h264_videotoolbox"
     var gpu: String?
     var error: String?
     var update: Update?
@@ -95,13 +95,7 @@ final class FakeControlServer: @unchecked Sendable {
 
     /// Changes the status: its rev goes up and held requests are answered.
     func update(_ change: (inout FakeStatus) -> Void) {
-        queue.sync {
-            change(&status)
-            status.rev += 1
-            let waiting = held
-            held.removeAll()
-            for request in waiting { reply(request.connection, 200, statusBody()) }
-        }
+        queue.sync { apply(change) }
     }
 
     var current: FakeStatus { queue.sync { status } }
@@ -199,21 +193,37 @@ final class FakeControlServer: @unchecked Sendable {
                 reply(connection, 200, statusBody())
             }
         case ("POST", "/api/control/settings"):
-            if let change = try? JSONSerialization.jsonObject(with: request.body) as? [String: Any] {
+            changed(connection) { status in
+                guard let change = try? JSONSerialization.jsonObject(with: request.body) as? [String: Any] else { return }
                 if let paused = change["paused"] as? Bool { status.paused = paused; status.state = paused ? "paused" : "joined" }
                 if let max = change["maxPlays"] as? Int { status.maxPlays = max }
                 if let name = change["name"] as? String { status.name = name }
-                status.rev += 1
             }
-            let waiting = held
-            held.removeAll()
-            for other in waiting { reply(other.connection, 200, statusBody()) }
+        case ("POST", "/api/control/server"), ("POST", "/api/control/ask-again"):
             reply(connection, 200, statusBody())
-        case ("POST", "/api/control/server"), ("POST", "/api/control/ask-again"), ("POST", "/api/control/leave"):
-            reply(connection, 204, Data())
+        case ("POST", "/api/control/retest"):
+            changed(connection) { $0.state = "testing"; $0.error = nil }
+        case ("POST", "/api/control/leave"):
+            // It forgets the server and its key, and looks for another.
+            changed(connection) { $0.state = "finding"; $0.server = nil; $0.code = nil; $0.plays = 0 }
         default:
             reply(connection, 404, Data())
         }
+    }
+
+    /// Changes the status, on `queue`, and answers the held polls with it.
+    private func apply(_ change: (inout FakeStatus) -> Void) {
+        change(&status)
+        status.rev += 1
+        let waiting = held
+        held.removeAll()
+        for request in waiting { reply(request.connection, 200, statusBody()) }
+    }
+
+    /// A request that changes the status, answered with it as the program does.
+    private func changed(_ connection: NWConnection, _ change: (inout FakeStatus) -> Void) {
+        apply(change)
+        reply(connection, 200, statusBody())
     }
 
     private func statusBody() -> Data {

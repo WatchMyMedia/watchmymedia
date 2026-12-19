@@ -42,7 +42,7 @@ struct SetupWindow: View {
         }
         .onDisappear { model.setupClosed() }
         .onChange(of: model.browser.servers) { _, servers in setup.found(servers) }
-        .onChange(of: model.worker.status) { _, _ in setup.statusChanged() }
+        .onChange(of: model.worker.status) { old, new in setup.statusChanged(from: old, to: new) }
     }
 
     @ViewBuilder
@@ -154,8 +154,8 @@ struct SetupWindow: View {
             setup.chooseServer()
         case .askAgain:
             setup.askAgain()
-        case .signInAsSomeoneElse:
-            setup.signInAsSomeoneElse()
+        case .retest:
+            Task { await model.worker.retest() }
         case .openServer:
             if let url = model.worker.status?.serverURL { NSWorkspace.shared.open(url) }
         }
@@ -405,11 +405,11 @@ private struct ReadyPage: View {
             .foregroundStyle(Color.brand)
             .padding(.bottom, 12)
         Heading(title: "This Mac now helps \(server)",
-                lead: "\(server) sends it plays to convert by itself. WatchMyMedia stays in the menu bar and opens when you log in.")
+                lead: "\(server) sends it plays to convert by itself, while someone is logged in. WatchMyMedia stays in the menu bar and opens when you log in.")
         Form {
             LabeledContent("Name on \(server)", value: name)
             LabeledContent("Plays at once", value: limit > 0 ? "Up to \(limit), as tested" : "As tested")
-            LabeledContent("Keep this Mac awake", value: keepAwake ? "While plugged in" : "Off")
+            LabeledContent("Keep this Mac awake", value: keepAwake ? "While plugged in or converting" : "While converting")
             LabeledContent("Updates", value: automatic ? "Automatic, with \(server)" : "Off")
         }
         .formStyle(.grouped)
@@ -426,7 +426,7 @@ private struct ReadyPage: View {
 /// button.
 struct FaultCard: View {
     enum Fix: Equatable {
-        case openPrivacy, lookAgain, tryAgain, chooseAnother, askAgain, signInAsSomeoneElse, openServer
+        case openPrivacy, lookAgain, tryAgain, chooseAnother, askAgain, retest, openServer
     }
 
     let fault: SetupFault
@@ -484,17 +484,15 @@ struct FaultCard: View {
             return Words(title: "\(server) only lets in machines on its own network",
                 text: "This Mac reaches it from outside, such as through a VPN. Join the network the server is on, then try again.",
                 warning: false, fixes: [Labelled(label: "Try Again", fix: .tryAgain)])
-        case .notApproved:
-            return Words(title: "Nobody approved this Mac",
-                text: "The sign-in was closed, or 10 minutes passed. Ask again for a new code.",
+        case .turnedAway:
+            return Words(title: "An admin turned this Mac away",
+                text: "\(server) won't send it plays. If that was a mistake, ask again and have an admin approve the new code.",
+                warning: true, fixes: [Labelled(label: "Ask Again", fix: .askAgain), Labelled(label: "Choose Another Server", fix: .chooseAnother)])
+        case .expired:
+            let ran = code.map { "Code \($0) ran out" } ?? "The code ran out"
+            return Words(title: "Nobody approved this Mac in time",
+                text: "\(ran) after 10 minutes. Ask again for a new one, and approve it on \(server).",
                 warning: true, fixes: [Labelled(label: "Ask Again", fix: .askAgain)])
-        case .notAdmin(let name):
-            let who = name.map { "You signed in as \($0), who isn't an admin of \(server)." }
-                ?? "The account you signed in with isn't an admin of \(server)."
-            let approve = code.map { "ask one to approve code \($0) on the server" } ?? "ask one to approve this Mac on the server"
-            return Words(title: "Only an admin can approve this Mac",
-                text: "\(who) Sign in as an admin, or \(approve). This Mac keeps waiting.",
-                warning: true, fixes: [Labelled(label: "Sign In as Someone Else…", fix: .signInAsSomeoneElse)])
         case .serverBehind(let theirs, let mine):
             return Words(title: "\(server) needs an update first",
                 text: "It's on \(theirs) and this Mac on \(mine). Update \(server), and this Mac joins by itself.",
@@ -505,8 +503,8 @@ struct FaultCard: View {
                 warning: true, fixes: [Labelled(label: "Ask Again", fix: .askAgain)])
         case .noGPU:
             return Words(title: "This Mac's video engine couldn't be used",
-                text: "The test of its video engine failed. Try again, and if it fails again, the log says why.",
-                warning: false, fixes: [Labelled(label: "Try Again", fix: .tryAgain)])
+                text: "The test of its video engine failed. Test again, and if it fails again, the log says why.",
+                warning: false, fixes: [Labelled(label: "Test Again", fix: .retest)])
         case .removed:
             return Words(title: "\(server) removed this Mac",
                 text: "An admin removed it, and its key no longer works. Ask again to have it approved.",

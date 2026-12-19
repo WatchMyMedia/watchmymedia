@@ -43,10 +43,10 @@ enum SetupFault: Equatable {
     case noAnswer
     /// The Mac reaches the server from outside its network.
     case notLocal
-    /// The sign-in was closed, the code ran out or was turned away.
-    case notApproved
-    /// Someone who isn't an admin signed in; their name when the page said.
-    case notAdmin(name: String?)
+    /// An admin turned the request away.
+    case turnedAway
+    /// Nobody approved it within ten minutes.
+    case expired
     /// The server runs an older release than this Mac.
     case serverBehind(server: String, mac: String)
     /// Five machines already wait to be approved.
@@ -65,10 +65,6 @@ struct SetupContext: Equatable {
 
     var step: Step
     var localNetworkDenied = false
-    /// The approval sheet was closed before the Mac was approved.
-    var signInClosed = false
-    /// The approval page said the person signed in isn't an admin.
-    var notAdmin: String??
     var appVersion = Versions.app
     var now = Date()
 
@@ -92,12 +88,12 @@ struct SetupContext: Equatable {
             return .asking
         case .waiting:
             guard let code = status.code, !code.isEmpty else { return .asking }
-            if let expires = status.expiresAt, expires <= now { return .fault(.notApproved) }
-            if let name = notAdmin { return .fault(.notAdmin(name: name)) }
-            if signInClosed { return .fault(.notApproved) }
+            // Closing the sign-in isn't a no: the request still waits on
+            // the server's Transcoding page, so the code stays up.
+            if let expires = status.expiresAt, expires <= now { return .fault(.expired) }
             return .approve(code: code)
         case .turnedAway:
-            return .fault(.notApproved)
+            return .fault(.turnedAway)
         case .testing:
             return .testing
         case .joined, .paused:
@@ -118,7 +114,7 @@ struct SetupContext: Equatable {
         case .busy: return .fault(.busy)
         case .version: return versionPage(status)
         case .noGPU: return .fault(.noGPU)
-        case .expired: return .fault(.notApproved)
+        case .expired: return .fault(.expired)
         case .unknown: return nil
         }
     }
@@ -145,8 +141,6 @@ final class SetupModel {
     var selected: FoundServer.ID?
     /// Whether Back from which server goes to the first launch's question.
     private(set) var offersRole = false
-    private(set) var signInClosed = false
-    private(set) var notAdmin: String??
 
     /// The setup window, for the approval sheet to sit on.
     @ObservationIgnored weak var window: NSWindow?
@@ -161,8 +155,7 @@ final class SetupModel {
     }
 
     var page: SetupPage {
-        SetupContext(step: step, localNetworkDenied: browser.denied, signInClosed: signInClosed, notAdmin: notAdmin)
-            .page(for: worker.status)
+        SetupContext(step: step, localNetworkDenied: browser.denied).page(for: worker.status)
     }
 
     /// The first launch: asks what this Mac does, picking Help when a
@@ -189,37 +182,28 @@ final class SetupModel {
     }
 
     func join(_ server: ChosenServer) {
-        signInClosed = false
-        notAdmin = nil
         step = .joining
         worker.choose(server)
     }
 
     func askAgain() {
-        signInClosed = false
-        notAdmin = nil
         Task { await worker.askAgain() }
-    }
-
-    func signInAsSomeoneElse() {
-        notAdmin = nil
-        approve(ephemeral: true)
     }
 
     // MARK: Approval
 
     /// Opens the server's own approval page in a sheet over the window. The
     /// window moves on by itself once the status says approved.
-    func approve(ephemeral: Bool = false) {
+    func approve() {
         guard case .approve(let code) = page, let base = worker.status?.serverURL,
               let url = Self.approvalURL(server: base, code: code) else { return }
-        signInClosed = false
         approval?.cancel()
-        let sheet = ApprovalSheet(window: window) { [weak self] result in
-            self?.approvalEnded(result)
+        let sheet = ApprovalSheet(window: window) { [weak self] _ in
+            // Approved or not, the status says what comes next.
+            self?.approval = nil
         }
         approval = sheet
-        sheet.open(url, ephemeral: ephemeral)
+        sheet.open(url)
     }
 
     /// `<server>/settings/transcoding/approve?code=XXXX`, the web's page.
@@ -229,45 +213,37 @@ final class SetupModel {
         return components?.url
     }
 
-    /// The program moved past waiting: the sheet's work is done.
-    func statusChanged() {
-        switch worker.status?.state {
-        case .testing, .joined, .paused:
-            approval?.cancel()
-            approval = nil
-            signInClosed = false
-            notAdmin = nil
-        default:
-            break
-        }
+    /// Approved, from anywhere: the sheet's work is done.
+    func statusChanged(from old: WorkerStatus?, to new: WorkerStatus?) {
+        guard Self.approvalIsOver(from: old?.state, to: new?.state) else { return }
+        approval?.cancel()
+        approval = nil
     }
 
-    private func approvalEnded(_ result: ApprovalSheet.Result) {
-        approval = nil
-        switch result {
-        case .notAdmin(let name):
-            notAdmin = .some(name)
-        case .closed:
-            if case .approve = page { signInClosed = true }
-        case .approved:
-            break
+    /// The program tests only once approved, so testing straight after
+    /// waiting is the approval; joined is in any case.
+    nonisolated static func approvalIsOver(from old: WorkerStatus.State?, to new: WorkerStatus.State?) -> Bool {
+        switch new {
+        case .joined, .paused: return true
+        case .testing: return old == .waiting
+        default: return false
         }
     }
 }
 
-/// The server's approval page in ASWebAuthenticationSession, which shares
-/// Safari's sign-in: a passkey or the password is asked only when the
-/// admin isn't signed in already. The admin's sign-in stays in the page;
-/// the app never holds it. The page may end it by sending the browser to
-/// `watchmymedia-worker://approve?result=approved|not_admin&name=…`.
+/// The server's approval page in an ephemeral ASWebAuthenticationSession:
+/// the admin signs in for this approval alone, so no admin stays signed in
+/// on this Mac, and macOS asks nothing first. The app never holds the
+/// sign-in. The page ends it at `watchmymedia-worker://approved`, or
+/// `watchmymedia-worker://closed` for Not Now, which leaves the request
+/// waiting.
 @MainActor
 final class ApprovalSheet: NSObject, ASWebAuthenticationPresentationContextProviding {
     enum Result: Equatable {
         case approved, closed
-        case notAdmin(String?)
     }
 
-    static let callbackScheme = "watchmymedia-worker"
+    nonisolated static let callbackScheme = "watchmymedia-worker"
 
     private weak var window: NSWindow?
     private let ended: @MainActor (Result) -> Void
@@ -279,7 +255,7 @@ final class ApprovalSheet: NSObject, ASWebAuthenticationPresentationContextProvi
         self.ended = ended
     }
 
-    func open(_ url: URL, ephemeral: Bool) {
+    func open(_ url: URL) {
         let session = ASWebAuthenticationSession(url: url, callbackURLScheme: Self.callbackScheme) { [weak self] callback, _ in
             MainActor.assumeIsolated {
                 guard let self, !self.cancelled else { return }
@@ -287,8 +263,7 @@ final class ApprovalSheet: NSObject, ASWebAuthenticationPresentationContextProvi
             }
         }
         session.presentationContextProvider = self
-        // Ephemeral for Sign In as Someone Else…, so Safari's sign-in isn't used.
-        session.prefersEphemeralWebBrowserSession = ephemeral
+        session.prefersEphemeralWebBrowserSession = true
         self.session = session
         session.start()
     }
@@ -300,13 +275,7 @@ final class ApprovalSheet: NSObject, ASWebAuthenticationPresentationContextProvi
     }
 
     nonisolated static func result(from url: URL) -> Result {
-        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        let value = { (name: String) in items.first { $0.name == name }?.value }
-        switch value("result") {
-        case "not_admin": return .notAdmin(value("name").flatMap { $0.isEmpty ? nil : $0 })
-        case "approved": return .approved
-        default: return .closed
-        }
+        url.scheme == callbackScheme && url.host?.lowercased() == "approved" ? .approved : .closed
     }
 
     nonisolated func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {

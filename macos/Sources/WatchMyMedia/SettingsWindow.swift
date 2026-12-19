@@ -107,12 +107,15 @@ private struct WorkerSettings: View {
                 .disabled(status == nil)
                 Toggle(isOn: Bindable(worker).keepAwake) {
                     Text("Keep awake while plugged in")
-                    Text("The display still sleeps.")
+                    Text("So \(worker.serverName) can reach it. Converting keeps it awake on battery too. The display still sleeps.")
                 }
-                Toggle("Open at login", isOn: Binding(get: { model.openAtLogin }, set: { model.setOpenAtLogin($0) }))
+                Toggle(isOn: Binding(get: { model.openAtLogin }, set: { model.setOpenAtLogin($0) })) {
+                    Text("Open at login")
+                    Text("This Mac converts while someone is logged in.")
+                }
                 Toggle(isOn: Binding(get: { worker.updatesAutomatically }, set: { model.setUpdatesAutomatically($0) })) {
                     Text("Update automatically")
-                    Text(status?.server.map { "Keeps it on \(worker.serverName)'s version, \($0.version) now." }
+                    Text(status?.server?.version.map { "Keeps it on \(worker.serverName)'s version, \($0) now." }
                          ?? "Keeps it on \(worker.serverName)'s version.")
                 }
             }

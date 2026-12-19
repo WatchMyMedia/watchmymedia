@@ -46,12 +46,18 @@ struct WorkerControl: Sendable {
     }
 
     /// Follows another server, by its id from the network or an address
-    /// typed; it asks to join again.
+    /// typed: it leaves the one it followed, then asks this one to join.
     func follow(id: String?, address: String?) async throws {
         try await sendIgnoringReply(post("api/control/server", Follow(id: id, address: address)))
     }
 
-    /// Leaves the server: it forgets this machine and revokes its key.
+    /// Tests the video engine again, as Test Again asks.
+    func retest() async throws -> WorkerStatus {
+        try await send(post("api/control/retest", Empty()))
+    }
+
+    /// Leaves the server: it forgets this machine and revokes its key, and
+    /// the program goes back to finding one.
     func leave() async throws {
         try await sendIgnoringReply(post("api/control/leave", Empty()))
     }

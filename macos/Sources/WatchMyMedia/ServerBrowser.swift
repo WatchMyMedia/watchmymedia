@@ -4,8 +4,12 @@ import Observation
 
 /// A WatchMyMedia server announcing itself on the network.
 struct FoundServer: Identifiable, Equatable, Sendable {
+    /// The announcement's own name, which no other on the network has. Two
+    /// servers may announce one id (a copied database): both are listed,
+    /// told apart by their addresses.
+    var id: String { name }
     /// The server's stable id, from its TXT record.
-    var id: String
+    var serverID: String
     /// Its name, which is the service's.
     var name: String
     var address: URL
@@ -18,7 +22,7 @@ struct FoundServer: Identifiable, Equatable, Sendable {
         return address.port.map { $0 == 27587 ? host : "\(host):\($0)" } ?? host
     }
 
-    var chosen: ChosenServer { ChosenServer(id: id, name: name, address: address.absoluteString) }
+    var chosen: ChosenServer { ChosenServer(id: serverID, name: name, address: address.absoluteString) }
 }
 
 /// Versions, compared as the releases number them ("v3.2.3", "3.3.0").
@@ -183,6 +187,6 @@ final class ServerBrowser {
         }
         guard let url = URL(string: "http://\(shown):\(port)") else { return nil }
         let id = txt["id"].flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } ?? name
-        return FoundServer(id: id, name: name, address: url, version: txt["version"] ?? "")
+        return FoundServer(serverID: id, name: name, address: url, version: txt["version"] ?? "")
     }
 }

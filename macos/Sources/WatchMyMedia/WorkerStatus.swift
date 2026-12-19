@@ -1,9 +1,9 @@
 import Foundation
 
 /// What `watchmymedia worker` says about itself on its control address
-/// (`GET /api/control/status`). The Go, Swift and Windows sides decode one
-/// golden file, server/internal/workers/testdata/control-status.json, so
-/// they can't drift apart.
+/// (`GET /api/control/status`). The Go, Swift and Windows sides decode the
+/// same golden files in server/internal/workers/testdata (one with every
+/// field, one with only those always sent), so they can't drift apart.
 struct WorkerStatus: Decodable, Equatable, Sendable {
     /// Goes up each time anything here changes; a long poll waits for it.
     var rev: UInt64
@@ -19,10 +19,12 @@ struct WorkerStatus: Decodable, Equatable, Sendable {
     var paused: Bool
     /// What the server lists the machine as.
     var name: String
-    /// The H.264 encoder it converts with, such as h264_videotoolbox;
-    /// empty until it has tested them.
-    var encoder: String
-    /// What it converts on; nil for its processor.
+    /// ffmpeg's id for the H.264 encoder it converts with, such as
+    /// h264_videotoolbox: for the log, not for display. Nil until it has
+    /// tested.
+    var encoder: String?
+    /// The graphics card's name as the system reports it; nil when it
+    /// converts on its processor.
     var gpu: String?
     var error: Fault?
     /// The server's version, when it runs a newer release than this one.
@@ -31,27 +33,10 @@ struct WorkerStatus: Decodable, Equatable, Sendable {
     /// The server it joins or asks. The program leaves out what it
     /// doesn't know yet, such as the id of a server named by its address.
     struct Server: Decodable, Equatable, Sendable {
-        var id: String
-        var name: String
+        var id: String?
+        var name: String?
         var address: String
-        var version: String
-
-        init(id: String, name: String, address: String, version: String) {
-            self.id = id
-            self.name = name
-            self.address = address
-            self.version = version
-        }
-
-        init(from decoder: Decoder) throws {
-            let c = try decoder.container(keyedBy: CodingKeys.self)
-            id = try c.decodeIfPresent(String.self, forKey: .id) ?? ""
-            name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
-            address = try c.decode(String.self, forKey: .address)
-            version = try c.decodeIfPresent(String.self, forKey: .version) ?? ""
-        }
-
-        private enum CodingKeys: String, CodingKey { case id, name, address, version }
+        var version: String?
     }
 
     struct Update: Decodable, Equatable, Sendable {
@@ -83,7 +68,7 @@ struct WorkerStatus: Decodable, Equatable, Sendable {
         case busy
         /// The server runs another version.
         case version
-        /// The machine's GPU can't be used.
+        /// The machine's graphics card can't be used; Test Again retests.
         case noGPU = "no_gpu"
         /// Nobody approved it within ten minutes; asking again gets a new code.
         case expired
@@ -93,46 +78,6 @@ struct WorkerStatus: Decodable, Equatable, Sendable {
             let raw = try decoder.singleValueContainer().decode(String.self)
             self = Fault(rawValue: raw) ?? .unknown
         }
-    }
-
-    init(rev: UInt64, state: State, server: Server?, code: String?, expiresAt: Date?, plays: Int, maxPlays: Int,
-         measuredPlays: Int, paused: Bool, name: String, encoder: String, gpu: String?, error: Fault?, update: Update?) {
-        self.rev = rev
-        self.state = state
-        self.server = server
-        self.code = code
-        self.expiresAt = expiresAt
-        self.plays = plays
-        self.maxPlays = maxPlays
-        self.measuredPlays = measuredPlays
-        self.paused = paused
-        self.name = name
-        self.encoder = encoder
-        self.gpu = gpu
-        self.error = error
-        self.update = update
-    }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(rev: try c.decode(UInt64.self, forKey: .rev),
-                  state: try c.decode(State.self, forKey: .state),
-                  server: try c.decodeIfPresent(Server.self, forKey: .server),
-                  code: try c.decodeIfPresent(String.self, forKey: .code),
-                  expiresAt: try c.decodeIfPresent(Date.self, forKey: .expiresAt),
-                  plays: try c.decode(Int.self, forKey: .plays),
-                  maxPlays: try c.decode(Int.self, forKey: .maxPlays),
-                  measuredPlays: try c.decode(Int.self, forKey: .measuredPlays),
-                  paused: try c.decode(Bool.self, forKey: .paused),
-                  name: try c.decode(String.self, forKey: .name),
-                  encoder: try c.decodeIfPresent(String.self, forKey: .encoder) ?? "",
-                  gpu: try c.decodeIfPresent(String.self, forKey: .gpu),
-                  error: try c.decodeIfPresent(Fault.self, forKey: .error),
-                  update: try c.decodeIfPresent(Update.self, forKey: .update))
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case rev, state, server, code, expiresAt, plays, maxPlays, measuredPlays, paused, name, encoder, gpu, error, update
     }
 
     /// How many plays it takes at once: the limit set, else what it measured.

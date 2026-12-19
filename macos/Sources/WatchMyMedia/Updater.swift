@@ -11,6 +11,14 @@ enum UpdatePolicy {
         guard automatic, let serverVersion else { return false }
         return Versions.compare(release, serverVersion) == 0
     }
+
+    /// Which of the releases offered a worker installs: its server's, when
+    /// that is newer than this app. Sparkle would pick the newest.
+    static func release(among offered: [String], serverVersion: String?, automatic: Bool,
+                        app: String = Versions.app) -> Int? {
+        guard let serverVersion, Versions.compare(serverVersion, app) == 1 else { return nil }
+        return offered.firstIndex { workerInstalls($0, serverVersion: serverVersion, automatic: automatic) }
+    }
 }
 
 /// Sparkle, switched on only when the bundle carries a feed URL and public
@@ -18,10 +26,11 @@ enum UpdatePolicy {
 /// SPARKLE_FEED_URL and SPARKLE_PUBLIC_KEY. Without them the menu shows no
 /// update item and nothing phones home.
 ///
-/// A server checks on Sparkle's schedule and asks before installing. A
-/// worker doesn't check by itself: when its server runs a newer release,
-/// it looks, and installs that release in the background without asking
-/// when it is the newest one.
+/// A server checks and installs as its person chose: by default it checks
+/// on Sparkle's schedule and asks before installing. A worker with Update
+/// automatically on checks, and when its server runs a newer release,
+/// installs exactly that one in the background without asking, never a
+/// newer one.
 @MainActor
 @Observable
 final class Updater: NSObject, SPUUpdaterDelegate {
@@ -55,6 +64,14 @@ final class Updater: NSObject, SPUUpdaterDelegate {
         controller?.updater.checkForUpdates()
     }
 
+    private enum Kept {
+        static let checks = "serverChecksForUpdates"
+        static let installs = "serverInstallsUpdates"
+        /// Sparkle's own key for automatic installs, which the bundle turns
+        /// on by default for workers.
+        static let sparkleInstalls = "SUAutomaticallyUpdate"
+    }
+
     /// A worker's updates follow its server; a server's are Sparkle's own,
     /// as the person chose them, which a worker keeps for when the Mac is a
     /// server again.
@@ -62,21 +79,28 @@ final class Updater: NSObject, SPUUpdaterDelegate {
         self.worker = worker
         self.automatic = automatic
         guard let updater = controller?.updater else { return }
-        let kept = "serverChecksForUpdates"
         if worker {
-            // Only a server's choice is ever on here: a worker turns it off.
-            if updater.automaticallyChecksForUpdates { defaults.set(true, forKey: kept) }
-            updater.automaticallyChecksForUpdates = false
+            if defaults.object(forKey: Kept.checks) == nil {
+                defaults.set(updater.automaticallyChecksForUpdates, forKey: Kept.checks)
+                defaults.set(defaults.object(forKey: Kept.sparkleInstalls) as? Bool ?? false, forKey: Kept.installs)
+            }
+            updater.automaticallyChecksForUpdates = automatic
             updater.automaticallyDownloadsUpdates = automatic
-        } else if defaults.object(forKey: kept) != nil {
-            updater.automaticallyChecksForUpdates = defaults.bool(forKey: kept)
-            updater.automaticallyDownloadsUpdates = false
-            defaults.removeObject(forKey: kept)
+        } else {
+            if let checks = defaults.object(forKey: Kept.checks) as? Bool {
+                updater.automaticallyChecksForUpdates = checks
+            }
+            // A server asks before installing unless its person chose
+            // otherwise in Sparkle's own alert.
+            updater.automaticallyDownloadsUpdates = defaults.object(forKey: Kept.installs) as? Bool
+                ?? defaults.object(forKey: Kept.sparkleInstalls) as? Bool ?? false
+            defaults.removeObject(forKey: Kept.checks)
+            defaults.removeObject(forKey: Kept.installs)
         }
     }
 
-    /// The worker's server runs `version`: install it, if it is the newest
-    /// release and Update automatically is on.
+    /// The worker's server runs `version`: install that release, if Update
+    /// automatically is on.
     func serverRuns(_ version: String) {
         serverVersion = version
         guard worker, automatic, installing == nil, let updater = controller?.updater, !updater.sessionInProgress else { return }
@@ -84,6 +108,22 @@ final class Updater: NSObject, SPUUpdaterDelegate {
     }
 
     // MARK: SPUUpdaterDelegate (Sparkle calls these on the main thread)
+
+    /// A worker takes its server's release from the appcast, older than the
+    /// newest or not, and nothing else; a server leaves the pick to Sparkle.
+    nonisolated func bestValidUpdate(in appcast: SUAppcast, for updater: SPUUpdater) -> SUAppcastItem? {
+        let items = appcast.items
+        let offered = items.map(\.displayVersionString)
+        let pick: Int?? = MainActor.assumeIsolated {
+            guard worker else { return .none }
+            return .some(UpdatePolicy.release(among: offered, serverVersion: serverVersion, automatic: automatic))
+        }
+        switch pick {
+        case .none: return nil
+        case .some(let index?): return items[index]
+        case .some(nil): return SUAppcastItem.empty()
+        }
+    }
 
     nonisolated func updater(_ updater: SPUUpdater, shouldProceedWithUpdate updateItem: SUAppcastItem,
                              updateCheck: SPUUpdateCheck) throws {

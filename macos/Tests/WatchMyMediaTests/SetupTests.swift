@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import XCTest
 @testable import WatchMyMedia
 
@@ -20,7 +21,7 @@ final class SetupTests: XCTestCase {
             .finding: .asking,
             .asking: .asking,
             .waiting: .approve(code: "4F7K"),
-            .turnedAway: .fault(.notApproved),
+            .turnedAway: .fault(.turnedAway),
             .testing: .testing,
             .joined: .ready,
             .paused: .ready,
@@ -44,7 +45,7 @@ final class SetupTests: XCTestCase {
             .version: .fault(.serverBehind(server: "3.2.3", mac: "3.3.0")),
             .noGPU: .fault(.noGPU),
             // Nobody approved it in time: Ask Again gets a new code.
-            .expired: .fault(.notApproved),
+            .expired: .fault(.expired),
             // A fault from a newer program than this app falls back to the state.
             .unknown: .asking,
         ]
@@ -69,24 +70,23 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(SetupContext(step: .chooseServer, localNetworkDenied: true).page(for: nil), .fault(.localNetwork))
     }
 
-    func testApprovalSheetOutcomes() {
-        let waiting = status(.waiting, code: "4F7K", expires: Date().addingTimeInterval(600))
-        var context = joining
-        context.signInClosed = true
-        XCTAssertEqual(context.page(for: waiting), .fault(.notApproved))
-        context.signInClosed = false
-        context.notAdmin = .some("Sam")
-        XCTAssertEqual(context.page(for: waiting), .fault(.notAdmin(name: "Sam")))
-        context.notAdmin = .some(nil)
-        XCTAssertEqual(context.page(for: waiting), .fault(.notAdmin(name: nil)))
-        // Approved on the server's page all the same: the window moves on.
-        XCTAssertEqual(context.page(for: status(.testing)), .testing)
+    /// The sheet closes on approval, from here or the server's page, and
+    /// not on a testing that isn't one.
+    func testTheSheetClosesOnApproval() {
+        XCTAssertTrue(SetupModel.approvalIsOver(from: .waiting, to: .testing))
+        XCTAssertTrue(SetupModel.approvalIsOver(from: .waiting, to: .joined))
+        XCTAssertTrue(SetupModel.approvalIsOver(from: .testing, to: .joined))
+        XCTAssertTrue(SetupModel.approvalIsOver(from: nil, to: .paused))
+        XCTAssertFalse(SetupModel.approvalIsOver(from: .asking, to: .testing))
+        XCTAssertFalse(SetupModel.approvalIsOver(from: nil, to: .testing))
+        XCTAssertFalse(SetupModel.approvalIsOver(from: .waiting, to: .waiting))
+        XCTAssertFalse(SetupModel.approvalIsOver(from: .waiting, to: .turnedAway))
     }
 
     func testCodeRunsOutAfterTenMinutes() {
         var context = joining
         context.now = Date()
-        XCTAssertEqual(context.page(for: status(.waiting, code: "4F7K", expires: context.now.addingTimeInterval(-1))), .fault(.notApproved))
+        XCTAssertEqual(context.page(for: status(.waiting, code: "4F7K", expires: context.now.addingTimeInterval(-1))), .fault(.expired))
         XCTAssertEqual(context.page(for: status(.waiting, code: "4F7K", expires: context.now.addingTimeInterval(60))), .approve(code: "4F7K"))
     }
 
@@ -103,23 +103,25 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(url?.absoluteString, "http://192.0.2.10:27587/settings/transcoding/approve?code=4F7K")
     }
 
-    func testApprovalPageMayEndTheSheet() {
-        XCTAssertEqual(ApprovalSheet.result(from: URL(string: "watchmymedia-worker://approve?result=approved")!), .approved)
-        XCTAssertEqual(ApprovalSheet.result(from: URL(string: "watchmymedia-worker://approve?result=not_admin&name=Sam")!), .notAdmin("Sam"))
-        XCTAssertEqual(ApprovalSheet.result(from: URL(string: "watchmymedia-worker://approve?result=not_admin")!), .notAdmin(nil))
-        XCTAssertEqual(ApprovalSheet.result(from: URL(string: "watchmymedia-worker://approve")!), .closed)
+    func testApprovalPageEndsTheSheet() {
+        XCTAssertEqual(ApprovalSheet.result(from: URL(string: "watchmymedia-worker://approved")!), .approved)
+        // Not Now: the request still waits on the server.
+        XCTAssertEqual(ApprovalSheet.result(from: URL(string: "watchmymedia-worker://closed")!), .closed)
+        XCTAssertEqual(ApprovalSheet.result(from: URL(string: "https://approved")!), .closed)
     }
 
     func testEveryFaultIsWordedWithAFix() {
-        let faults: [SetupFault] = [.localNetwork, .noAnswer, .notLocal, .notApproved, .notAdmin(name: "Sam"),
+        let faults: [SetupFault] = [.localNetwork, .noAnswer, .notLocal, .turnedAway, .expired,
                                     .serverBehind(server: "3.2.3", mac: "3.3.0"), .busy, .noGPU, .removed]
         for fault in faults {
             let words = FaultCard.words(fault, server: "Robin's server", code: "4F7K")
             XCTAssertFalse(words.fixes.isEmpty, "\(fault)")
             XCTAssertTrue(words.text.hasSuffix("."), "\(fault)")
         }
-        XCTAssertEqual(FaultCard.words(.notAdmin(name: "Sam"), server: "Robin's server", code: "4F7K").text,
-            "You signed in as Sam, who isn't an admin of Robin's server. Sign in as an admin, or ask one to approve code 4F7K on the server. This Mac keeps waiting.")
+        XCTAssertEqual(FaultCard.words(.expired, server: "Robin's server", code: "4F7K").text,
+            "Code 4F7K ran out after 10 minutes. Ask again for a new one, and approve it on Robin's server.")
+        XCTAssertEqual(FaultCard.words(.noGPU, server: "Robin's server", code: nil).fixes.map(\.fix), [.retest])
+        XCTAssertEqual(FaultCard.words(.localNetwork, server: "Robin's server", code: nil).fixes.first?.fix, .openPrivacy)
     }
 }
 
@@ -148,6 +150,28 @@ final class VersionTests: XCTestCase {
         XCTAssertFalse(UpdatePolicy.workerInstalls("3.3.1", serverVersion: nil, automatic: true))
     }
 
+    /// From an appcast newest first: the server's release, not the newest.
+    func testAWorkerPicksItsServersReleaseFromTheAppcast() {
+        let offered = ["3.4.0", "3.3.2", "3.3.1", "3.3.0"]
+        XCTAssertEqual(UpdatePolicy.release(among: offered, serverVersion: "3.3.1", automatic: true, app: "3.3.0"), 2)
+        XCTAssertNil(UpdatePolicy.release(among: offered, serverVersion: "3.3.1", automatic: false, app: "3.3.0"))
+        XCTAssertNil(UpdatePolicy.release(among: offered, serverVersion: "3.5.0", automatic: true, app: "3.3.0"))
+        // Never back to an older release, nor the one it runs.
+        XCTAssertNil(UpdatePolicy.release(among: offered, serverVersion: "3.3.0", automatic: true, app: "3.3.0"))
+        XCTAssertNil(UpdatePolicy.release(among: offered, serverVersion: "3.3.0", automatic: true, app: "3.3.1"))
+        XCTAssertNil(UpdatePolicy.release(among: offered, serverVersion: nil, automatic: true, app: "3.3.0"))
+    }
+
+    /// Converting keeps it awake on battery too; idle, only on power with
+    /// Keep awake on.
+    func testWhenTheMacStaysAwake() {
+        XCTAssertTrue(WorkerController.staysAwake(running: true, converting: 1, keepAwake: false, onPower: false))
+        XCTAssertTrue(WorkerController.staysAwake(running: true, converting: 0, keepAwake: true, onPower: true))
+        XCTAssertFalse(WorkerController.staysAwake(running: true, converting: 0, keepAwake: true, onPower: false))
+        XCTAssertFalse(WorkerController.staysAwake(running: true, converting: 0, keepAwake: false, onPower: true))
+        XCTAssertFalse(WorkerController.staysAwake(running: false, converting: 0, keepAwake: true, onPower: true))
+    }
+
     func testWorkerNames() {
         XCTAssertEqual(WorkerController.workerName("Robin's Mac mini"), "Robin's Mac mini")
         XCTAssertEqual(WorkerController.workerName("a/b\\c"), "a-b-c")
@@ -163,6 +187,18 @@ final class VersionTests: XCTestCase {
         XCTAssertTrue(ChosenServer(id: nil, name: "x", address: "192.0.2.10").matches(server))
         XCTAssertTrue(ChosenServer(id: nil, name: "x", address: "http://192.0.2.10:27587").matches(server))
         XCTAssertFalse(ChosenServer(id: nil, name: "x", address: "192.0.2.10:9999").matches(server))
+        // A server named by its address hasn't said its id yet.
+        let typed = WorkerStatus.Server(id: nil, name: nil, address: "http://192.0.2.10:27587", version: nil)
+        XCTAssertTrue(ChosenServer(id: "srv", name: "x", address: "http://192.0.2.10:27587").matches(typed))
+    }
+
+    /// Two servers announcing one id (a copied database) are both listed.
+    func testAnnouncementsWithOneIdAreListedApart() throws {
+        let a = try XCTUnwrap(ServerBrowser.server(name: "Robin's Server", host: .ipv4(.loopback), port: 27587, txt: ["id": "srv"]))
+        let b = try XCTUnwrap(ServerBrowser.server(name: "Robin's Server (2)", host: .ipv4(.loopback), port: 27600, txt: ["id": "srv"]))
+        XCTAssertNotEqual(a.id, b.id)
+        XCTAssertEqual(a.chosen.id, "srv")
+        XCTAssertEqual(b.shownAddress, "127.0.0.1:27600")
     }
 }
 

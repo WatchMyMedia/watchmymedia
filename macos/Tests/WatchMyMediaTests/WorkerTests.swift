@@ -31,35 +31,50 @@ final class WorkerTests: XCTestCase {
 
     // MARK: The status
 
-    /// The golden file the server's tests write and the Windows app's
-    /// decode too, read from the repository rather than copied.
-    func testGoldenStatusDecodes() throws {
-        let golden = URL(fileURLWithPath: #filePath)
+    /// The golden files the server's tests write and the Windows app
+    /// decodes too, read from the repository rather than copied: one with
+    /// every field, one with only those the program always sends.
+    private func golden(_ name: String) throws -> WorkerStatus {
+        let file = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("server/internal/workers/testdata/control-status.json")
-        guard let data = try? Data(contentsOf: golden) else {
-            throw XCTSkip("\(golden.path) isn't in this checkout yet")
-        }
-        let status = try JSONDecoder.watchMyMedia.decode(WorkerStatus.self, from: data)
-        // It holds a status in every field.
+            .appendingPathComponent("server/internal/workers/testdata/\(name)")
+        let data = try XCTUnwrap(try? Data(contentsOf: file), "\(file.path) is missing")
+        return try JSONDecoder.watchMyMedia.decode(WorkerStatus.self, from: data)
+    }
+
+    func testGoldenStatusDecodes() throws {
+        let status = try golden("control-status.json")
         XCTAssertNotEqual(status.state, .unknown)
-        XCTAssertNotNil(status.server)
+        XCTAssertNotNil(status.server?.id)
+        XCTAssertNotNil(status.server?.name)
+        XCTAssertNotNil(status.server?.version)
         XCTAssertNotNil(status.code)
         XCTAssertNotNil(status.expiresAt)
+        XCTAssertNotNil(status.encoder)
         XCTAssertNotNil(status.gpu)
         XCTAssertNotNil(status.error)
         XCTAssertNotEqual(status.error, .unknown)
         XCTAssertNotNil(status.update)
         XCTAssertFalse(status.name.isEmpty)
-        XCTAssertFalse(status.encoder.isEmpty)
+    }
+
+    func testMinimalGoldenStatusDecodes() throws {
+        let status = try golden("control-status-minimal.json")
+        XCTAssertNotEqual(status.state, .unknown)
+        XCTAssertNil(status.code)
+        XCTAssertNil(status.expiresAt)
+        XCTAssertNil(status.encoder)
+        XCTAssertNil(status.gpu)
+        XCTAssertNil(status.error)
+        XCTAssertNil(status.update)
     }
 
     /// What the program doesn't know yet it leaves out.
     func testStatusWithFieldsLeftOutDecodes() throws {
         let json = #"{"rev":1,"state":"asking","server":{"address":"http://192.0.2.10:27587"},"plays":0,"maxPlays":0,"measuredPlays":0,"paused":false,"name":"m"}"#
         let status = try JSONDecoder.watchMyMedia.decode(WorkerStatus.self, from: Data(json.utf8))
-        XCTAssertEqual(status.encoder, "")
-        XCTAssertEqual(status.server, WorkerStatus.Server(id: "", name: "", address: "http://192.0.2.10:27587", version: ""))
+        XCTAssertNil(status.encoder)
+        XCTAssertEqual(status.server, WorkerStatus.Server(id: nil, name: nil, address: "http://192.0.2.10:27587", version: nil))
         XCTAssertNil(status.gpu)
         XCTAssertNil(status.error)
         // A server picked from the network is still known by its address
@@ -116,8 +131,9 @@ final class WorkerTests: XCTestCase {
         try keys.delete()
     }
 
-    /// Approved: the program writes its key file, the app moves it to the
-    /// Keychain, and the next start passes it back in the environment.
+    /// The program makes its key when it asks. Once approved, the app
+    /// moves it to the Keychain and passes it back on the next start, and
+    /// that start doesn't ask the server it already follows again.
     func testApprovedKeyIsHandedBackOnTheNextStart() async throws {
         var waiting = FakeStatus()
         waiting.state = "waiting"
@@ -125,6 +141,9 @@ final class WorkerTests: XCTestCase {
         waiting.server = FakeStatus.Server()
         let server = try await fake(waiting)
         try harness.writeProgram(control: server)
+        try FileManager.default.createDirectory(at: harness.folder, withIntermediateDirectories: true)
+        let keyFile = WorkerKeyHandoff.keyFile(in: harness.folder)
+        try Data("wmmk_machine".utf8).write(to: keyFile)
         let worker = harness.controller()
         worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: "http://192.0.2.10:27587"))
         await eventually(10, "the waiting status") { worker.status?.code == "4F7K" }
@@ -137,18 +156,62 @@ final class WorkerTests: XCTestCase {
         XCTAssertNil(env["WATCHMYMEDIA_WORKER_SERVER"], "a server found on the network is followed by its id")
         // Already following the chosen server: no request to follow it again.
         XCTAssertFalse(server.requests.contains { $0.hasPrefix("POST /api/control/server") })
+        // Not approved yet: the key stays the program's.
+        XCTAssertNil(harness.keys.key)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: keyFile.path))
 
-        try Data("wmmk_machine".utf8).write(to: WorkerKeyHandoff.keyFile(in: harness.folder))
         server.update { $0.state = "testing"; $0.code = nil }
         await eventually(10, "the key to move") { harness.keys.key == "wmmk_machine" }
-        XCTAssertFalse(FileManager.default.fileExists(atPath: WorkerKeyHandoff.keyFile(in: harness.folder).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: keyFile.path))
         XCTAssertTrue(worker.hasKey)
 
         await withCheckedContinuation { done in worker.stop { done.resume() } }
         try FileManager.default.removeItem(at: harness.environmentFile)
+        server.update { $0.state = "joined" }
         worker.start()
-        await eventually(10, "the program to start again") { FileManager.default.fileExists(atPath: harness.environmentFile.path) }
+        await eventually(10, "the program to start again") { worker.status?.state == .joined }
         XCTAssertEqual(harness.environment()["WATCHMYMEDIA_WORKER_KEY"], "wmmk_machine")
+        XCTAssertFalse(server.requests.contains { $0.hasPrefix("POST /api/control/server") },
+                       "asking again would forget the key")
+        await withCheckedContinuation { done in worker.stop { done.resume() } }
+    }
+
+    /// Choosing another server leaves the one it followed, whose key then
+    /// no longer works.
+    func testAnotherServerForgetsTheKey() async throws {
+        var joined = FakeStatus()
+        joined.state = "joined"
+        joined.server = FakeStatus.Server()
+        let server = try await fake(joined)
+        try harness.writeProgram(control: server)
+        harness.keys.key = "wmmk_machine"
+        let worker = harness.controller()
+        worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: nil))
+        await eventually(10, "joined") { worker.status?.state == .joined }
+        XCTAssertEqual(harness.keys.key, "wmmk_machine", "the same server keeps it")
+        worker.choose(ChosenServer(id: "srv-sam", name: "Sam's server", address: "http://192.0.2.20:27587"))
+        await eventually(10, "the follow request") {
+            server.requests.contains(#"POST /api/control/server {"address":"http://192.0.2.20:27587","id":"srv-sam"}"#)
+        }
+        XCTAssertNil(harness.keys.key)
+        XCTAssertFalse(worker.hasKey)
+        XCTAssertEqual(worker.chosen?.id, "srv-sam")
+        await withCheckedContinuation { done in worker.stop { done.resume() } }
+    }
+
+    func testTestAgainAfterAGraphicsCardItCouldntUse() async throws {
+        var failed = FakeStatus()
+        failed.state = "testing"
+        failed.error = "no_gpu"
+        failed.server = FakeStatus.Server()
+        let server = try await fake(failed)
+        try harness.writeProgram(control: server)
+        let worker = harness.controller()
+        worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: nil))
+        await eventually(10, "the fault") { worker.status?.error == .noGPU }
+        await worker.retest()
+        XCTAssertNil(worker.status?.error)
+        XCTAssertTrue(server.requests.contains("POST /api/control/retest {}"))
         await withCheckedContinuation { done in worker.stop { done.resume() } }
     }
 

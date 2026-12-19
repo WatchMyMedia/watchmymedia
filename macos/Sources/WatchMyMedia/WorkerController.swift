@@ -14,11 +14,16 @@ struct ChosenServer: Codable, Equatable, Sendable {
     /// address typed in (or a server that hasn't said its id), by its host
     /// and port.
     func matches(_ server: WorkerStatus.Server) -> Bool {
-        if let id, !server.id.isEmpty { return id == server.id }
+        if let id, let theirs = server.id { return id == theirs }
         guard let mine = address.flatMap(WorkerStatus.url(for:)),
               let theirs = WorkerStatus.url(for: server.address),
               mine.host?.lowercased() == theirs.host?.lowercased() else { return false }
         return mine.port == nil || theirs.port == nil || mine.port == theirs.port
+    }
+
+    /// As the status names a server, to compare with another choice.
+    var reference: WorkerStatus.Server {
+        WorkerStatus.Server(id: id, name: name, address: address ?? "")
     }
 }
 
@@ -61,7 +66,7 @@ final class WorkerController {
     @ObservationIgnored private var followTask: Task<Void, Never>?
     @ObservationIgnored private var control: WorkerControl?
     @ObservationIgnored private var stopping = false
-    @ObservationIgnored private let awake = SleepGuard(reason: "WatchMyMedia is converting video")
+    @ObservationIgnored private let awake = SleepGuard(reason: "WatchMyMedia converts video for its server")
     @ObservationIgnored private let power = PowerSource()
 
     private enum Keys {
@@ -109,7 +114,6 @@ final class WorkerController {
         stopping = false
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            adoptKey()
             var env = [
                 "WATCHMYMEDIA_WORKER_INSTALL": "macos-app",
                 "WATCHMYMEDIA_WORKER_DIR": folder.path,
@@ -218,15 +222,17 @@ final class WorkerController {
         }
         defaults.set(new.name, forKey: Keys.name)
         if let server = new.server, chosen.map({ $0.matches(server) }) ?? true {
-            remember(ChosenServer(id: server.id, name: server.name, address: server.address))
+            remember(ChosenServer(id: server.id ?? chosen?.id, name: server.name ?? chosen?.name ?? server.address,
+                                  address: server.address))
         }
         switch new.state {
         case .testing, .joined, .paused, .needsUpdate:
+            // Approved: the key the program made when it asked now lets it
+            // in, and from here on lives in the Keychain.
             adoptKey()
         case .removed:
             // The server revoked its key: to come back it asks again.
-            try? keys.delete()
-            hasKey = false
+            forgetKey()
         default:
             break
         }
@@ -237,7 +243,12 @@ final class WorkerController {
         updateAwake()
     }
 
-    /// Moves a key the program wrote on approval into the Keychain.
+    private func forgetKey() {
+        try? keys.delete()
+        hasKey = false
+    }
+
+    /// Moves the program's key file into the Keychain, once approved.
     private func adoptKey() {
         do {
             if try WorkerKeyHandoff.adopt(from: folder, into: keys) {
@@ -248,15 +259,26 @@ final class WorkerController {
         }
     }
 
-    /// Plugged in and converting: the Mac stays awake, the display may not.
+    /// The Mac stays awake while it converts, on battery too, so no play
+    /// breaks; and idle on power with Keep awake on, so the server can
+    /// reach it. The display may sleep.
     private func updateAwake() {
-        awake.hold(keepAwake && running && plays > 0 && PowerSource.onAdapter)
+        awake.hold(Self.staysAwake(running: running, converting: plays, keepAwake: keepAwake, onPower: PowerSource.onAdapter))
+    }
+
+    nonisolated static func staysAwake(running: Bool, converting: Int, keepAwake: Bool, onPower: Bool) -> Bool {
+        running && (converting > 0 || (keepAwake && onPower))
     }
 
     // MARK: Actions
 
     /// Helps `server` from now on: the program follows it and asks to join.
+    /// It leaves the server it followed first, whose key then no longer
+    /// works, so the Keychain's goes too.
     func choose(_ server: ChosenServer) {
+        if let followed = status?.server ?? chosen?.reference, !server.matches(followed) {
+            forgetKey()
+        }
         remember(server)
         followSent = nil
         start()
@@ -314,6 +336,12 @@ final class WorkerController {
         }
     }
 
+    /// Tests the video engine again, after one it couldn't use.
+    func retest() async {
+        guard let control else { return }
+        if let new = try? await control.retest(), new.rev >= (status?.rev ?? 0) { apply(new) }
+    }
+
     /// Turns the request away and asks again, for a new code.
     func askAgain() async {
         guard let control else { return }
@@ -321,7 +349,9 @@ final class WorkerController {
     }
 
     /// Leaves the server: it forgets this Mac and revokes its key, and the
-    /// program stops. The key goes from the Keychain either way.
+    /// program, back to finding, is stopped until another server is chosen.
+    /// The key goes from the Keychain either way, for a server too old to
+    /// be asked.
     func leave() async {
         if let control {
             try? await control.leave()
@@ -329,9 +359,8 @@ final class WorkerController {
         await withCheckedContinuation { continuation in
             stop { continuation.resume() }
         }
-        try? keys.delete()
+        forgetKey()
         try? FileManager.default.removeItem(at: WorkerKeyHandoff.keyFile(in: folder))
-        hasKey = false
         status = nil
         chosen = nil
         followSent = nil
