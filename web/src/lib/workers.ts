@@ -1020,7 +1020,7 @@ export function dockerLine(lines: Pick<WorkerCommands, 'docker' | 'dockerGpu'>, 
 export function joinPrintout(serverName: string, address: string): string[] {
   const at = address.replace(/\/$/, '')
   const where = at ? `${serverName} (${at})` : serverName
-  return [`To let this machine convert video, approve the code <four characters> in Settings › Transcoding on ${where} within ten minutes.`]
+  return [`To let this machine convert video, type the code <four characters> in Settings › Transcoding on ${where} within ten minutes.`]
 }
 
 /** The waiting line on step 2, by where it runs. */
