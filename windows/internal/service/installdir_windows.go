@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"unsafe"
@@ -44,7 +45,7 @@ func inheritBelow(dir string) error {
 	if err != nil {
 		return err
 	}
-	empty, err := windows.ACLFromEntries(nil, nil)
+	empty, err := emptyACL()
 	if err != nil {
 		return err
 	}
@@ -68,7 +69,26 @@ func inheritBelow(dir string) error {
 	return nil
 }
 
+// emptyACL is a DACL with no entries of its own. Windows' SetEntriesInAcl
+// (ACLFromEntries) makes none from no entries: it answers a NULL ACL,
+// which SetSecurityInfo would take as everyone may do anything.
+func emptyACL() (*windows.ACL, error) {
+	sd, err := windows.SecurityDescriptorFromString("D:")
+	if err != nil {
+		return nil, err
+	}
+	acl, _, err := sd.DACL()
+	if err == nil && acl == nil {
+		err = errors.New("windows made no empty DACL")
+	}
+	return acl, err
+}
+
 func inheritOne(h windows.Handle, p string, empty *windows.ACL) error {
+	if empty == nil {
+		// Never a NULL DACL, which lets everyone in.
+		return errors.New("no empty DACL to give " + p)
+	}
 	var info windows.ByHandleFileInformation
 	if err := windows.GetFileInformationByHandle(h, &info); err != nil {
 		return err

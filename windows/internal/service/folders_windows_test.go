@@ -192,6 +192,48 @@ func TestRemovingAFolderLeavesWhatItsLinksPointTo(t *testing.T) {
 
 // A folder WatchMyMedia is installed in elsewhere than Program Files takes
 // C:\'s grant to every user to change it: the installer closes it, and
+// inheritedOnly: path's DACL is there, not NULL, and has only what its
+// folder passes down.
+func inheritedOnly(t *testing.T, path string) {
+	t.Helper()
+	got := dacl(t, path)
+	_, aces, ok := strings.Cut(got, "(")
+	if !strings.HasPrefix(got, "D:") || strings.Contains(got, "NO_ACCESS_CONTROL") || !ok {
+		t.Fatalf("%s has the DACL %s", path, got)
+	}
+	for ace := range strings.SplitSeq(strings.TrimSuffix(aces, ")"), ")(") {
+		if f := strings.Split(ace, ";"); len(f) < 2 || !strings.Contains(f[1], "ID") {
+			t.Errorf("%s has an entry of its own: %s, in %s", path, ace, got)
+		}
+	}
+}
+
+// Windows makes no ACL from no entries (SetEntriesInAcl answers a NULL
+// one, which ACLFromEntries then reads), and a NULL DACL lets everyone in:
+// the empty DACL is made from SDDL, and nothing is given a nil one.
+func TestAFileIsNeverGivenANullDACL(t *testing.T) {
+	empty, err := emptyACL()
+	if err != nil || empty == nil || empty.AceCount != 0 {
+		t.Fatalf("the empty DACL: %v %v", empty, err)
+	}
+	p := filepath.Join(t.TempDir(), "WatchMyMedia.exe")
+	if err := os.WriteFile(p, []byte("the app"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before := dacl(t, p)
+	h, err := openNoFollow(p, windows.READ_CONTROL|windows.WRITE_DAC|windows.WRITE_OWNER)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(h)
+	if inheritOne(h, p, nil) == nil {
+		t.Error("gave a file a nil DACL")
+	}
+	if after := dacl(t, p); after != before {
+		t.Errorf("the file's DACL changed: %s, was %s", after, before)
+	}
+}
+
 // SYSTEM won't run the app from one still open.
 func TestAnInstallFolderIsClosedToThePCsUsers(t *testing.T) {
 	elevated(t)
@@ -230,6 +272,7 @@ func TestAnInstallFolderIsClosedToThePCsUsers(t *testing.T) {
 	if err := installDirClosed(exe); err != nil {
 		t.Errorf("still open: %v; %s, %s", err, dacl(t, dir), dacl(t, exe))
 	}
+	inheritedOnly(t, exe)
 
 	// A link in it, or a file another account made, is refused and kept.
 	elsewhere := t.TempDir()
