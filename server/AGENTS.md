@@ -735,24 +735,44 @@ ID is made only when the machine first asks, and outlasts leaving; a key
 the app hands over with no `server.json` is tried on the server the app
 names, and the machine asks only when that server doesn't know it. No
 address tells a page it runs on the machine that asks, so an approval
-made on the machine's own page finishes there: with the code, the page
-is given a grant (`grantWorkerRequest`, which approves nothing), hands it
+made on the machine's own page finishes there: the page, which the app's
+approval link names by the request's ID, is given a grant
+(`grantWorkerRequest`, which takes `{}` sent as JSON and no code, since
+redeeming with the request's own key proves more than a code, and
+approves nothing; `cancelWorkerGrant` takes it back when the page is
+left), hands it
 to the app (`watchmymedia-worker://approved?request=<id>&grant=<grant>`),
 and the app's `POST /api/control/redeem` signs it with the request's key
 and sends it to `POST /api/worker/ask/{id}/redeem`, which approves as a
 typed code does; a request that isn't the machine's own is `not_mine`,
 with nothing sent. A grant lasts two minutes at most, never past its
 request, is used once, is replaced by the next and ended by five wrong
-tries, and only its SHA-256 is kept; every refusal to redeem is one
-answer (`TestGrants`, `TestRedeemOnTheMachine`). Who approved and when
+tries, and only its SHA-256 is kept, so it is in the reply that gives it
+and in no event, listing, error or log line; every refusal to redeem is
+one answer (`TestGrants`, `TestRedeemOnTheMachine`). A browser that opens an
+approval link signed out signs in for that approval alone (`forApproval`
+on `login` and `finishPasskeySignIn`): only with an admin's account
+(`approval-needs-admin`), and never for a request that isn't waiting
+(`approval-ended`). Its cookie has no Max-Age, and its expiry is the
+request's, ten minutes at most, which use never slides
+(`sessions.for_approval`). The request ending in any way (approved,
+turned away, its grant cancelled, withdrawn, asked again, run out) signs
+it out through `Server.ForApproval`, and the server's start signs out
+every one (`TestApprovalSignIns`, `TestSignInsEndWithTheirRequest`,
+`TestApprovalSignIn`). Who approved and when
 is kept with the worker (`approvedBy`, `approvedAt`). The admin's routes
-are `getWorkerRequests`, `getWorkerRequestByCode`, `approveWorkerRequest`
-and `grantWorkerRequest` (password away from home),
-`turnAwayWorkerRequest` and `liftWorkerHold`, which undoes it: the hub
-lists each hold (`turnedAway`, kept in memory with the ID of the request
-it was made on) until it passes, and a machine lifted before it heard is
-told it may ask at once (`TestHolds`). A change to the requests, the holds
-or the list publishes `workers.changed` to admins. Settings change on either side: `POST
+are `getWorkerRequests`, `approveWorkerRequest` and `grantWorkerRequest`
+(password away from home), `cancelWorkerGrant`, `turnAwayWorkerRequest`
+and `liftWorkerHold`, which undoes turning away: the hub lists each hold
+(`turnedAway`, kept in memory with the ID of the request it was made on)
+until it passes, and a machine lifted before it heard is told it may ask
+at once (`TestHolds`). A change to the requests, the holds or the list
+publishes `workers.changed` to admins. A page finds a request by its ID in
+the list, as an approval link names it; no route takes a code in its
+address, and the server's log and events never name one: a code goes to
+the machine that asks and comes back in the admin's approve call alone
+(`TestCodesStayWithTheMachine`), and an ID alone changes nothing
+(`TestARequestIDAloneApprovesNothing`). Settings change on either side: `POST
 /api/worker/settings` from the machine, the admin's page from the server,
 and every orders reply carries them; the server's value wins when both
 change before the machine hears (`worker.told`). The worker program

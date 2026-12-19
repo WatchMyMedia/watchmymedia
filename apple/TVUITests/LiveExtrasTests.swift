@@ -11,7 +11,7 @@ final class LiveExtrasTests: XCTestCase {
     private func launch(_ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-fakes", "-fakesLiveGuide"] + extra
-        app.launch()
+        app.launchInOneHalfHour()
         return app
     }
 

@@ -428,6 +428,11 @@ func serve(parent context.Context) error {
 	authSvc := auth.New(queries, cfg.Auth.SessionTTL, cfg.Auth.SecureCookies)
 	authSvc.SetDeviceTTL(cfg.Auth.DeviceSessionTTL)
 	authSvc.SetPasskeysOff(cfg.Auth.Passkeys.Disabled)
+	// Machines' requests to join are kept in memory, so the sign-ins made
+	// to approve one ended with the server that held it.
+	if err := authSvc.EndEveryApproval(ctx); err != nil {
+		log.Warn("could not sign out the sign-ins made to approve machines asking to join; they end within ten minutes", "err", err)
+	}
 	// Restore keys sign in past sign-in protection, so an admin's "off"
 	// that can't be read counts as off until the switch is saved again.
 	if v, err := store.Get(ctx, settings.KeyRestoreKeys, "1"); err != nil || v == "0" {

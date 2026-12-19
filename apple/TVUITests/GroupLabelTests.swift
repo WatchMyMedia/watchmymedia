@@ -11,7 +11,7 @@ final class GroupLabelTests: XCTestCase {
     func testSkippingAndRemindMeRowsReadTheirNameAndChoice() {
         let app = XCUIApplication()
         app.launchArguments = ["-fakes", "-fakesLiveGuide", "-tab", "settings", "-settingsGroup", "playback"]
-        app.launch()
+        app.launchInOneHalfHour()
         let lead = app.descendants(matching: .any)["settings-row-lead"]
         XCTAssertTrue(lead.waitUntilExists(timeout: 20), "Playback has Remind me")
         XCTAssertEqual(lead.label, "Remind me")

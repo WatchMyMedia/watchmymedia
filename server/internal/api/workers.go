@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"mime"
 	"net"
 	"net/http"
 	"net/netip"
@@ -226,8 +227,6 @@ type WorkerRequestsOutput struct {
 	}
 }
 
-type WorkerRequestOutput struct{ Body WorkerRequest }
-
 type WorkerRequestIDInput struct {
 	ID string `path:"id" maxLength:"64"`
 }
@@ -239,15 +238,32 @@ type ApproveWorkerRequestInput struct {
 	}
 }
 
+// GrantWorkerRequestInput takes an empty JSON object: the request is
+// named in the path, and no code is asked for. The object is still
+// required, sent as JSON (Resolve).
+type GrantWorkerRequestInput struct {
+	ID   string `path:"id" maxLength:"64"`
+	Body struct{}
+}
+
+// Resolve refuses a grant asked for in anything but JSON, a body with no
+// Content-Type included, which huma would read as JSON. Another site's
+// page sends a form, text or no type without asking the browser first,
+// and JSON only after a preflight that CORS refuses, so the grant, which
+// hands out an approval, is never made for a request that could come
+// from one, whatever else stops it.
+func (in *GrantWorkerRequestInput) Resolve(ctx huma.Context) []error {
+	if t, _, err := mime.ParseMediaType(ctx.Header("Content-Type")); err != nil || t != "application/json" {
+		return []error{huma.Error415UnsupportedMediaType("send an empty JSON object, {}, as application/json")}
+	}
+	return nil
+}
+
 type GrantWorkerRequestOutput struct {
 	Body struct {
 		Grant     string    `json:"grant" doc:"Redeemed once by the machine that asks, which signs it with its request's key; the page hands it to the app on that machine (watchmymedia-worker://approved?request=<id>&grant=<grant>). Shown in this reply alone."`
 		ExpiresAt time.Time `json:"expiresAt" doc:"When it lapses unredeemed: two minutes on, or sooner when the request does."`
 	}
-}
-
-type WorkerRequestCodeInput struct {
-	Code string `path:"code" minLength:"4" maxLength:"4" doc:"The code the machine shows; lower case is taken as upper."`
 }
 
 type WorkerPlacementBody struct {
@@ -311,20 +327,6 @@ func registerWorkers(h huma.API, deps Deps) {
 			return out, nil
 		})
 
-	huma.Register(h, op("getWorkerRequestByCode", http.MethodGet, "/settings/workers/requests/by-code/{code}", "The machine asking to join with a code",
-		"For the page an app opens to approve the machine it runs on, which then grants it the approval to finish itself (grantWorkerRequest). 404 when no machine waiting shows the code."),
-		func(ctx context.Context, in *WorkerRequestCodeInput) (*WorkerRequestOutput, error) {
-			pool, err := workersOf(deps)
-			if err != nil {
-				return nil, err
-			}
-			r, err := pool.RequestByCode(in.Code)
-			if err != nil {
-				return nil, workerRequestError(err)
-			}
-			return &WorkerRequestOutput{Body: requestView(r)}, nil
-		})
-
 	huma.Register(h, op("approveWorkerRequest", http.MethodPost, "/settings/workers/requests/{id}/approve", "Approve a machine asking to join",
 		"With the code the machine shows, typed by the admin: a code that isn't the request's is refused with 422 and problem type wrong-code. Lists the machine as a worker with a key of its own; it joins and tests itself. Away from home it asks for the password first (problem type confirm-password). 404 once the request has been answered or has lapsed."),
 		func(ctx context.Context, in *ApproveWorkerRequestInput) (*WorkerDetailOutput, error) {
@@ -347,8 +349,8 @@ func registerWorkers(h huma.API, deps Deps) {
 		})
 
 	huma.Register(h, op("grantWorkerRequest", http.MethodPost, "/settings/workers/requests/{id}/grant", "Let a machine asking to join finish its own approval",
-		"For an app's page on the machine that asks: with the code the machine shows, checked as approveWorkerRequest checks it, a grant that approves the request once that machine redeems it, signing it with its request's key, within two minutes and while the request waits. It approves nothing itself, a machine elsewhere can't redeem it, and a new grant replaces the last. Away from home it asks for the password first (problem type confirm-password). 404 once the request has been answered or has lapsed."),
-		func(ctx context.Context, in *ApproveWorkerRequestInput) (*GrantWorkerRequestOutput, error) {
+		"For an app's page on the machine that asks, which an approval link names by the request's ID: a grant that approves the request once that machine redeems it, signing it with its request's key, within two minutes and while the request waits. Takes an empty JSON object ({}) sent as application/json: no body is refused with 400, another content type (a form, text, none) with 415, and a code or anything else in the object with 422. No code is asked for, since redeeming with the request's own key proves more than a code would. It approves nothing itself, a machine elsewhere can't redeem it, a new grant replaces the last, and cancelWorkerGrant takes it back. The grant is in this reply alone. Away from home it asks for the password first (problem type confirm-password). 404 once the request has been answered or has lapsed."),
+		func(ctx context.Context, in *GrantWorkerRequestInput) (*GrantWorkerRequestOutput, error) {
 			if err := requireConfirmed(ctx, deps, "grantWorkerRequest", in.ID); err != nil {
 				return nil, err
 			}
@@ -356,7 +358,7 @@ func registerWorkers(h huma.API, deps Deps) {
 			if err != nil {
 				return nil, err
 			}
-			grant, until, err := pool.Grant(in.ID, in.Body.Code, adminName(ctx))
+			grant, until, err := pool.Grant(in.ID, adminName(ctx))
 			if err != nil {
 				return nil, workerRequestError(err)
 			}
@@ -364,6 +366,19 @@ func registerWorkers(h huma.API, deps Deps) {
 			out.Body.Grant, out.Body.ExpiresAt = grant, until
 			return out, nil
 		})
+
+	huma.Register(h, func() huma.Operation {
+		o := op("cancelWorkerGrant", http.MethodDelete, "/settings/workers/requests/{id}/grant", "Take back a machine's grant to finish its own approval",
+			"For the page that made the grant, when the admin leaves it without the machine having redeemed it (Not now, Close, Exit): the grant then redeems to the answer every refusal gets, and the request goes on waiting as it was. No password, as it only takes something away. 204 once no grant is out, whether one was cancelled or there was none; 404 once the request has gone (answered, redeemed, withdrawn or lapsed), when getWorkers says how it ended.")
+		o.DefaultStatus = http.StatusNoContent
+		return o
+	}(), func(ctx context.Context, in *WorkerRequestIDInput) (*struct{}, error) {
+		pool, err := workersOf(deps)
+		if err != nil {
+			return nil, err
+		}
+		return nil, workerRequestError(pool.CancelGrant(in.ID))
+	})
 
 	huma.Register(h, func() huma.Operation {
 		o := op("turnAwayWorkerRequest", http.MethodPost, "/settings/workers/requests/{id}/turn-away", "Turn away a machine asking to join",

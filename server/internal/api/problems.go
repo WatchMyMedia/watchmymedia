@@ -102,6 +102,16 @@ const (
 	// join is not the one it shows.
 	wrongCodeType = problemBase + "wrong-code"
 
+	// approvalEndedType: 404 or 409, a sign-in for an approval
+	// (forApproval) names a machine's request that isn't waiting: it was
+	// approved, turned away, withdrawn or ran out, or never was. Nobody
+	// was signed in.
+	approvalEndedType = problemBase + "approval-ended"
+	// approvalNeedsAdminType: 403, a sign-in for an approval with an
+	// account that isn't an admin's, which approves nothing. Nobody was
+	// signed in.
+	approvalNeedsAdminType = problemBase + "approval-needs-admin"
+
 	// workerJoinedType: 409, the worker is connected, so it can't be
 	// removed: it would join again. Stop it, or revoke its key.
 	workerJoinedType = problemBase + "worker-joined"
