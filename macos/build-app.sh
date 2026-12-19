@@ -88,12 +88,11 @@ cp "$root/deploy/macos/FFMPEG-LICENSE.md" "$app/Contents/Resources/"
 cp "$root/brand/export/macos/AppIcon.icns" "$app/Contents/Resources/"
 plist=$app/Contents/Info.plist
 sed -e "s/__VERSION__/${version#v}/" -e "s/__BUILD__/$build/" "$root/macos/Info.plist" > "$plist"
-# Checking and installing in the background are the defaults, so a worker
-# (often a Mac nobody sits at) is never asked first. The app keeps a
-# server's own choices, and installs on a worker only its server's release.
+# No defaults for checking or installing: a server keeps Sparkle's own
+# question and its person's answer. The app turns both on for a worker
+# alone (UpdateChoices), which installs only its server's release.
 if [ -n "${SPARKLE_FEED_URL:-}" ] && [ -n "${SPARKLE_PUBLIC_KEY:-}" ]; then
-  /usr/libexec/PlistBuddy -c "Add :SUFeedURL string $SPARKLE_FEED_URL" -c "Add :SUPublicEDKey string $SPARKLE_PUBLIC_KEY" \
-    -c "Add :SUEnableAutomaticChecks bool true" -c "Add :SUAutomaticallyUpdate bool true" "$plist"
+  /usr/libexec/PlistBuddy -c "Add :SUFeedURL string $SPARKLE_FEED_URL" -c "Add :SUPublicEDKey string $SPARKLE_PUBLIC_KEY" "$plist"
 fi
 printf 'APPL????' > "$app/Contents/PkgInfo"
 

@@ -27,6 +27,38 @@ enum UpdatePolicy {
     }
 }
 
+/// Sparkle's two choices, check and install in the background, which the
+/// bundle leaves unset: a server keeps Sparkle's own question and its
+/// person's answer. A worker has both follow Update automatically, and its
+/// server's choices are kept, absent ones included, for when it is a
+/// server again.
+struct UpdateChoices {
+    static let checks = "SUEnableAutomaticChecks"
+    static let installs = "SUAutomaticallyUpdate"
+    private static let kept = "serverUpdateChoices"
+    let defaults: UserDefaults
+
+    func worker(automatic: Bool) {
+        if defaults.object(forKey: Self.kept) == nil {
+            var kept: [String: Bool] = [:]
+            for key in [Self.checks, Self.installs] {
+                if let choice = defaults.object(forKey: key) as? Bool { kept[key] = choice }
+            }
+            defaults.set(kept, forKey: Self.kept)
+        }
+        defaults.set(automatic, forKey: Self.checks)
+        defaults.set(automatic, forKey: Self.installs)
+    }
+
+    func server() {
+        guard let kept = defaults.dictionary(forKey: Self.kept) as? [String: Bool] else { return }
+        for key in [Self.checks, Self.installs] {
+            if let choice = kept[key] { defaults.set(choice, forKey: key) } else { defaults.removeObject(forKey: key) }
+        }
+        defaults.removeObject(forKey: Self.kept)
+    }
+}
+
 /// Where a worker is with the release its server runs, for the menu and
 /// setup to say.
 enum UpdateProgress: Equatable {
@@ -84,14 +116,6 @@ final class Updater: NSObject, SPUUpdaterDelegate {
         controller?.updater.checkForUpdates()
     }
 
-    private enum Kept {
-        static let checks = "serverChecksForUpdates"
-        static let installs = "serverInstallsUpdates"
-        /// Sparkle's own key for automatic installs, which the bundle turns
-        /// on by default for workers.
-        static let sparkleInstalls = "SUAutomaticallyUpdate"
-    }
-
     /// A worker's updates follow its server; a server's are Sparkle's own,
     /// as the person chose them, which a worker keeps for when the Mac is a
     /// server again.
@@ -99,24 +123,10 @@ final class Updater: NSObject, SPUUpdaterDelegate {
         self.worker = worker
         self.automatic = automatic
         guard let updater = controller?.updater else { return }
-        if worker {
-            if defaults.object(forKey: Kept.checks) == nil {
-                defaults.set(updater.automaticallyChecksForUpdates, forKey: Kept.checks)
-                defaults.set(defaults.object(forKey: Kept.sparkleInstalls) as? Bool ?? false, forKey: Kept.installs)
-            }
-            updater.automaticallyChecksForUpdates = automatic
-            updater.automaticallyDownloadsUpdates = automatic
-        } else {
-            if let checks = defaults.object(forKey: Kept.checks) as? Bool {
-                updater.automaticallyChecksForUpdates = checks
-            }
-            // A server asks before installing unless its person chose
-            // otherwise in Sparkle's own alert.
-            updater.automaticallyDownloadsUpdates = defaults.object(forKey: Kept.installs) as? Bool
-                ?? defaults.object(forKey: Kept.sparkleInstalls) as? Bool ?? false
-            defaults.removeObject(forKey: Kept.checks)
-            defaults.removeObject(forKey: Kept.installs)
-        }
+        let choices = UpdateChoices(defaults: defaults)
+        if worker { choices.worker(automatic: automatic) } else { choices.server() }
+        // Sparkle reads both from the defaults; its schedule starts again.
+        updater.resetUpdateCycleAfterShortDelay()
     }
 
     /// The worker's server runs `version`: install that release, if Update

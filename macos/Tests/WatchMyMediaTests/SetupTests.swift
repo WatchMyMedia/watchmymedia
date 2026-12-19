@@ -300,6 +300,49 @@ final class VersionTests: XCTestCase {
         XCTAssertFalse(Versions.installable("dev"))
     }
 
+    /// A server keeps Sparkle's own question and its person's answer; only
+    /// a worker checks and installs by itself, and the server's choices,
+    /// unset ones included, come back when it is a server again.
+    func testUpdateChoicesChangeOnlyForAWorker() throws {
+        let suite = "media.watchmy.tests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let choices = UpdateChoices(defaults: defaults)
+        choices.server()
+        XCTAssertNil(defaults.object(forKey: UpdateChoices.checks), "never chosen: Sparkle asks")
+        choices.worker(automatic: true)
+        XCTAssertEqual(defaults.object(forKey: UpdateChoices.checks) as? Bool, true)
+        XCTAssertEqual(defaults.object(forKey: UpdateChoices.installs) as? Bool, true)
+        choices.worker(automatic: false)
+        XCTAssertEqual(defaults.object(forKey: UpdateChoices.installs) as? Bool, false)
+        choices.server()
+        XCTAssertNil(defaults.object(forKey: UpdateChoices.checks))
+        XCTAssertNil(defaults.object(forKey: UpdateChoices.installs))
+
+        defaults.set(true, forKey: UpdateChoices.checks)
+        defaults.set(false, forKey: UpdateChoices.installs)
+        choices.worker(automatic: true)
+        choices.server()
+        XCTAssertEqual(defaults.object(forKey: UpdateChoices.checks) as? Bool, true)
+        XCTAssertEqual(defaults.object(forKey: UpdateChoices.installs) as? Bool, false, "it still asks before installing")
+    }
+
+    /// What the bundle says about updates and its helpers: no background
+    /// checks or installs for every install, updates verified before
+    /// they're unpacked, and each helper signed with a fixed identifier.
+    func testTheBundlesUpdateAndSigningSettings() throws {
+        let macos = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let info = try XCTUnwrap(try PropertyListSerialization.propertyList(
+            from: Data(contentsOf: macos.appendingPathComponent("Info.plist")), format: nil) as? [String: Any])
+        XCTAssertEqual(info["SUVerifyUpdateBeforeExtraction"] as? Bool, true)
+        XCTAssertNil(info[UpdateChoices.checks])
+        XCTAssertNil(info[UpdateChoices.installs])
+        let script = try String(contentsOf: macos.appendingPathComponent("build-app.sh"), encoding: .utf8)
+        XCTAssertFalse(script.contains(UpdateChoices.checks))
+        XCTAssertFalse(script.contains(UpdateChoices.installs))
+        XCTAssertTrue(script.contains(#"sign --identifier "media.watchmy.WatchMyMedia.$tool" "$app/Contents/Helpers/$tool""#))
+    }
+
     func testAWorkerInstallsOnlyItsServersRelease() {
         XCTAssertTrue(UpdatePolicy.workerInstalls("3.3.1", serverVersion: "v3.3.1", automatic: true))
         XCTAssertFalse(UpdatePolicy.workerInstalls("3.3.2", serverVersion: "3.3.1", automatic: true))

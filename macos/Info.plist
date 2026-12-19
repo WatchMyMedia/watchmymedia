@@ -38,5 +38,7 @@
 	<string>© Eldwick.software</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
 </dict>
 </plist>
