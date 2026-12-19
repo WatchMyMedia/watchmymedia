@@ -330,6 +330,8 @@ type fakeServer struct {
 	refuse *askRefusal
 	// request is the ID its requests are given, fakeRequestID when "".
 	request string
+	// expires is how long its requests wait, askFor when 0.
+	expires time.Duration
 }
 
 // fakeRequestID is a request's ID as the server makes them.
@@ -365,7 +367,7 @@ func newFakeServer(t *testing.T, id string) *fakeServer {
 			return
 		}
 		id := cmp.Or(f.request, fakeRequestID)
-		_ = json.NewEncoder(w).Encode(askReply{ID: id, Code: "K7PX", Secret: "s", ExpiresAt: time.Now().Add(askFor),
+		_ = json.NewEncoder(w).Encode(askReply{ID: id, Code: "K7PX", Secret: "s", ExpiresAt: time.Now().Add(cmp.Or(f.expires, askFor)),
 			Server: serverInfo{ID: f.id, Name: "Server " + f.id, Version: "test", PublicKey: encodeKey(publicOf(f.key))}})
 	})
 	mux.HandleFunc("GET "+askPath+"/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -550,6 +552,38 @@ func TestWorkerAskRefused(t *testing.T) {
 		if st := o.c.Status(); st.State == Waiting || st.Request != "" || st.Code != "" {
 			t.Errorf("given request %q: %+v", o.srv.request, st)
 		}
+	}
+}
+
+// However a wait ends, the status names its request and code no more:
+// stopping, and its time running out while the server can't be reached.
+// Before, both left the code, the request and a time already past.
+func TestWaitEndsWithItsRequest(t *testing.T) {
+	t.Parallel()
+	ended := func(st ControlStatus) bool { return st.Code == "" && st.Request == "" && st.ExpiresAt == nil }
+
+	f := newFakeServer(t, "stopped")
+	c := NewClient(ClientConfig{Server: f.url, Name: "attic", Version: "test", Install: InstallWindowsApp, Dir: t.TempDir(), Caps: nvenc, Log: testLog})
+	ctx, cancel := context.WithCancel(t.Context())
+	stopped := make(chan struct{})
+	go func() {
+		_ = c.Run(ctx)
+		close(stopped)
+	}()
+	waitStatus(t, c, "waiting", inState(Waiting))
+	cancel()
+	<-stopped
+	if st := c.Status(); st.State != Stopping || !ended(st) {
+		t.Errorf("stopped while waiting: %+v", st)
+	}
+
+	gone := newFakeServer(t, "gone")
+	gone.expires = 2 * time.Second
+	gone.answer = func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "no answer", http.StatusBadGateway) }
+	c = runWorker(t, ClientConfig{Server: gone.url, Name: "attic", Install: InstallWindowsApp, Dir: t.TempDir(), Caps: nvenc})
+	waitStatus(t, c, "waiting", inState(Waiting))
+	if st := waitStatus(t, c, "run out", func(st ControlStatus) bool { return st.State != Waiting }); st.State != Asking || st.Error != ErrExpired || !ended(st) {
+		t.Errorf("run out while the server didn't answer: %+v", st)
 	}
 }
 

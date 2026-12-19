@@ -562,12 +562,21 @@ func askingLines(server ServerRef, name, code string) [3]string {
 // again or follow another server) is withdrawn.
 func (c *Client) await(ctx context.Context, made askReply) (approved bool, again time.Duration) {
 	answered := false
+	if made.ExpiresAt.IsZero() {
+		made.ExpiresAt = time.Now().Add(askFor)
+	}
 	c.stMu.Lock()
 	c.asking = &made
 	c.stMu.Unlock()
 	defer func() {
+		// However the wait ends (stopping, told to ask again or to follow
+		// another server), the status names the request no more.
 		c.stMu.Lock()
 		c.asking = nil
+		if c.st.Request == made.ID {
+			c.st.Code, c.st.Request, c.st.ExpiresAt = "", "", nil
+			c.bumpLocked()
+		}
 		c.stMu.Unlock()
 		if !answered {
 			c.withdraw(made)
@@ -586,13 +595,23 @@ func (c *Client) await(ctx context.Context, made askReply) (approved bool, again
 		st.ExpiresAt = &exp
 	})
 	for ctx.Err() == nil {
-		a, status, err := c.answer(ctx, made)
+		// Held no later than the request's time is up.
+		held, cancel := context.WithDeadline(ctx, made.ExpiresAt)
+		a, status, err := c.answer(held, made)
+		cancel()
 		switch {
 		case ctx.Err() != nil:
 			return false, 0
+		case err != nil && !time.Now().Before(made.ExpiresAt):
+			// Its time is up: the server has forgotten it, whether or not
+			// it can say so.
+			answered = true
+			c.log.Info("this machine's request is no longer waiting")
+			c.set(func(st *ControlStatus) { st.State, st.Error, st.Code, st.ExpiresAt = Asking, ErrExpired, "", nil })
+			return false, time.Second
 		case err != nil:
 			c.log.Warn("worker can't hear whether it was approved; asking again", "err", err)
-			if !sleep(ctx, 5*time.Second) {
+			if !sleep(ctx, min(5*time.Second, time.Until(made.ExpiresAt))) {
 				return false, 0
 			}
 		case status == http.StatusNotFound:
