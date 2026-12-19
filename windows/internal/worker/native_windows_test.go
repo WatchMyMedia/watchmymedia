@@ -1,10 +1,13 @@
 package worker
 
 import (
+	"errors"
 	"strconv"
 	"testing"
 	"time"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 func TestWin32Layouts(t *testing.T) {
@@ -36,7 +39,9 @@ func TestTheKeyIsKeptInTheCredentialManager(t *testing.T) {
 	if k, err := c.Load(); err != nil || k != "" {
 		t.Fatalf("a key before one was kept: %q %v", k, err)
 	}
-	if err := c.Save("wmmw_machine-key"); err != nil {
+	if err := c.Save("wmmw_machine-key"); errors.Is(err, windows.ERROR_NO_SUCH_LOGON_SESSION) {
+		t.Skip("this account has no logon session to keep credentials in")
+	} else if err != nil {
 		t.Fatal(err)
 	}
 	if k, err := c.Load(); err != nil || k != "wmmw_machine-key" {

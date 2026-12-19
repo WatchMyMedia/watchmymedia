@@ -17,9 +17,11 @@ FFmpeg, FFprobe and its version/licence files. The desktop app requires **Window
 25H2 or later on a native x64 PC** (build 26200+, Intel/AMD). Windows 10, older Windows 11,
 Windows Server and ARM64 emulation are outside the desktop policy. The portable server
 keeps its separate platform support. Copy that folder to a supported PC and open
-`WatchMyMedia.exe`. The tray icon opens the browser with a left
-click; right click or keyboard activation opens the native menu. First launch
-opens setup once. All library and transcoding settings stay in the web app.
+`WatchMyMedia.exe`. First launch asks what the PC does: run a media server, or
+help a server elsewhere convert video (A worker, below). For a server, the tray
+icon opens the browser with a left click; right click or keyboard activation opens
+the native menu, and its first launch opens setup once. All library and
+transcoding settings stay in the web app. A PC that already has a server stays one.
 
 Data and logs live in `%LOCALAPPDATA%\WatchMyMedia`, with `Logs\server.log` and
 one rotated `.1` file. When the server starts is a choice of three, in the
@@ -141,6 +143,46 @@ Only real hardware can settle:
   administrator's password.
 - The tray's dialogs, menus and notifications as Windows draws them: CI drives the
   elevated steps, not the menus.
+
+## A worker for another server
+
+A PC can convert video for a WatchMyMedia server elsewhere on its network, so the
+server streams to more people at once. Setup asks three things: which server (the
+ones on the network, found with Windows' own DNS-SD, or an address), an admin's
+approval of the code it shows (on the server's Transcoding page, or with **Sign in
+and approve**, which opens the approval page in the browser), and then it says the
+PC is ready, naming the graphics card it converts with, or that it converts on its
+processor and how many plays at once. A network Windows treats as public hides the
+server; setup then offers Windows' network settings.
+
+The tray runs `watchmymedia-server.exe worker` with
+`WATCHMYMEDIA_WORKER_INSTALL=windows-app` and its folder in
+`%LOCALAPPDATA%\WatchMyMedia\Worker` (logs in `Logs\worker.log`), and keeps the
+key the server made for the PC in the Credential Manager. Its icon's left click
+opens Settings: Take new plays, Plays at once, the server, the PC's name, when it
+starts, keeping the PC awake while it converts on mains power, Use as a server and
+Leave. The right click opens the menu: what it is doing, Pause or Resume, Open the
+server, Settings and Quit, which asks first while plays convert. When the server
+runs a newer version, a release build installs it without asking, once the update
+feed has it. A server's menu has **Make this PC a worker…**; each way asks first.
+
+**Before anyone signs in** runs the worker as the Windows service
+`WatchMyMediaWorker`, under `NT SERVICE\WatchMyMediaWorker`, with its folder in
+`%ProgramData%\WatchMyMedia Worker` and its key in a folder below it that only the
+service, SYSTEM and Administrators may open. The tray app hosts it
+(`-service worker-run`); every account's tray shows it. Windows asks for an
+administrator to switch either way, and the key and the server go across.
+
+```powershell
+.\WatchMyMedia.exe -no-browser -service worker-install -prep prep.json -progress progress.json
+.\WatchMyMedia.exe -no-browser -service worker-remove -to key -progress progress.json
+.\WatchMyMedia.exe -no-browser -service worker-install|worker-start|worker-stop|worker-remove [-remove-data]
+```
+
+Still to check on a real Windows 11 PC: setup, Settings and the menus as Windows
+draws them, at other DPIs and in dark mode; the UAC prompt for the service; finding
+servers on a real network; the graphics card from the service, in session 0; and an
+update between two signed releases while converting.
 
 ## Collect hardware test evidence
 

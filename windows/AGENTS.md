@@ -4,7 +4,8 @@ Read the root [AGENTS.md](../AGENTS.md).
 This is a separate, pure-Go module. The server remains in `server/`.
 
 - `cmd/tray/`: Windows GUI entry point; `internal/winui/`: native message loop,
-  menu, startup registry value, power request and per-user launch/quit events.
+  menu, startup registry value and per-user launch/quit events, and the worker's
+  setup and Settings windows; `internal/power/`: the keep-awake power request.
 - `internal/server/`: supervisor, status polling, bounded logs and child/job lifecycle.
   Its process tests run on the Mac too; Windows runs the suspended/job path.
 - `build.sh` and `resources.py`: package the tray, server and pinned FFmpeg under
@@ -54,6 +55,30 @@ This is a separate, pure-Go module. The server remains in `server/`.
     in Windows' headers: `dialog_windows.go` writes them by offset.
   - `service-smoke.ps1` runs the whole feature on disposable hosted Windows
     only. What only real hardware can settle is in the README.
+- `internal/worker/`: a PC that converts for a server elsewhere. The tray runs
+  `watchmymedia-server.exe worker` (`worker.Controller`) and follows its control
+  address (`control.json` in its folder, a Bearer token) with one long-poll
+  goroutine; no timer. What the PC does is `role.json` in the per-user data
+  folder, and `worker.Decide` picks the tray's mode from it and the installed
+  services. Rules:
+  - The worker's status is the server's `workers.ControlStatus`; the decode test
+    reads the golden status in that package's testdata (it skips until the file
+    is in the checkout) and refuses a field it doesn't know, so change both sides
+    together.
+  - Signed in, the key lives in the Credential Manager (`WatchMyMedia/worker`):
+    the app moves the file the program writes on approval there and deletes it.
+    The worker's service (`WatchMyMediaWorker`, `NT SERVICE\WatchMyMediaWorker`)
+    is hosted by the tray app (`-service worker-run`), keeps its key in
+    `%ProgramData%\WatchMyMedia Worker\Key`, readable by SYSTEM, Administrators
+    and its account only, and lets the PC's users read only the files at its
+    folder's top. Switching between them carries the key and the server across.
+  - Setup and Settings are dialogs from templates built in memory
+    (`window_windows.go`), each on a thread of its own; status changes are posted
+    to them. Their words come from `worker.Setup.Screen` and friends, which the Mac
+    tests, so keep wording out of the Windows files.
+  - Servers are found with Windows' DNS-SD (`DnsServiceBrowse`); a network
+    Windows treats as public hides them, which setup asks the Network List
+    Manager about.
 Commands from the repository root: `make windows-app`, `make windows-installer`,
 `make windows-test`.
 On Windows: `cd windows && go vet ./... && go test ./...`; after fetching the
