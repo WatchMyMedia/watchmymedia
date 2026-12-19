@@ -78,7 +78,9 @@ func TestLoadWorker(t *testing.T) {
 		t.Errorf("defaults: %+v %v", w, err)
 	}
 	t.Setenv("WATCHMYMEDIA_INSTALL", "docker")
-	if w, err = LoadWorker(); err != nil || w.Dir != "/data" {
+	// The container's folder, as a Windows test machine reads the path.
+	data, _ := filepath.Abs("/data")
+	if w, err = LoadWorker(); err != nil || w.Dir != data {
 		t.Errorf("a container's folder: %q %v", w.Dir, err)
 	}
 	t.Setenv("WATCHMYMEDIA_INSTALL", "")
