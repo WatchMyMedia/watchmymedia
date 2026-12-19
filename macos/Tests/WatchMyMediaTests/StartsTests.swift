@@ -221,6 +221,27 @@ final class StartsTests: XCTestCase {
         await withCheckedContinuation { done in app.worker.stop { done.resume() } }
     }
 
+    /// Choosing one of two machines that announce the server this Mac
+    /// follows sends its address, though its id is the one followed.
+    func testChoosingOneOfTwoMachinesSendsItsAddress() async throws {
+        var twins = joined(name: "Studio")
+        twins.state = "finding"
+        var copy = FakeStatus.Server()
+        copy.address = "http://192.0.2.11:27587"
+        twins.servers = [FakeStatus.Server(), copy]
+        let here = try await fake(twins)
+        let app = try model(control: here)
+        app.worker.choose(robin)
+        await eventually(10, "the two") { app.worker.status?.twins.count == 2 }
+        let follows = { here.requests.filter { $0.hasPrefix("POST /api/control/server") } }
+        app.worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server (2)", address: "http://192.0.2.11:27587"))
+        await eventually(10, "the one chosen") {
+            follows().last == #"POST /api/control/server {"address":"http://192.0.2.11:27587","id":"srv-robin"}"#
+        }
+        XCTAssertNil(harness.keys.key)
+        await withCheckedContinuation { done in app.worker.stop { done.resume() } }
+    }
+
     /// Leave counts as told only when the program says so.
     func testALeaveReplyWithNothingIsNotTold() async throws {
         let here = try await fake(joined(name: "Studio"))

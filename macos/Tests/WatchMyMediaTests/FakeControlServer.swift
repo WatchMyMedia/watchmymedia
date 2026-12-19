@@ -33,6 +33,7 @@ struct FakeStatus: Encodable {
     var keepAwake: Bool?
     var error: String?
     var update: Update?
+    var servers: [Server]?
 }
 
 /// A stand-in for the worker program's control address on loopback: it

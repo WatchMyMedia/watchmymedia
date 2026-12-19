@@ -625,7 +625,9 @@ final class WorkerController {
     /// later start with the key joins it again by itself.
     private func sendChosenServer() {
         guard let chosen, let control, followSent != chosen else { return }
-        if let server = status?.server, chosen.matches(server) { return }
+        // Already following it, unless two machines announce it: then the
+        // address chosen says which.
+        if let status, let server = status.server, chosen.matches(server), status.twins.isEmpty { return }
         followSent = chosen
         Task {
             do {

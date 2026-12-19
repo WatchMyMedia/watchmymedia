@@ -85,6 +85,8 @@ struct WorkerSummary: Equatable {
         case .turnedAway:
             // Set Up This Mac… opens setup, where Ask Again is.
             return WorkerSummary(mark: .problem, title: "\(server) turned this Mac away", detail: "Set it up again to ask again", action: nil)
+        case .finding where !status.twins.isEmpty:
+            return WorkerSummary(mark: .problem, title: "Two machines answer as \(server)", detail: "Choose yours in Settings", action: nil)
         case .finding, .asking, .stopping, .unknown:
             return WorkerSummary(mark: .busy, title: "Asking \(server)", detail: "Just a moment", action: nil)
         }

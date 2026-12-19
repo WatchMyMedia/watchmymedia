@@ -304,7 +304,7 @@ private struct ChooseServerPage: View {
                     .frame(maxWidth: .infinity, minHeight: 56)
             }
             ForEach(servers) { server in
-                ServerRow(name: server.name, address: server.shownAddress,
+                ServerRow(name: server.name, address: server.detail,
                           behind: Versions.serverIsBehind(server.version), on: selected == server.id) {
                     selected = server.id
                 }
@@ -577,6 +577,10 @@ struct FaultCard: View {
             return Words(title: "\(server) no longer lets this Mac in",
                 text: "Its key no longer works there. Ask again to have an admin approve it.",
                 warning: true, fixes: [Labelled(label: "Ask Again", fix: .askAgain), Labelled(label: "Choose Another Server", fix: .chooseAnother)])
+        case .twoServers(let addresses):
+            return Words(title: "Two machines answer as \(server)",
+                text: "Machines at \(addresses.formatted(.list(type: .and))) both announce \(server), so this Mac joins neither. One may be a copy of the server. Choose the one that's yours.",
+                warning: true, fixes: [Labelled(label: "Choose Server…", fix: .chooseAnother)])
         case .leftOffline:
             // No button: the server that didn't answer wouldn't open either.
             return Words(title: "Left \(server)",

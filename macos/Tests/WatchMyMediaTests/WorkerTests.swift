@@ -59,6 +59,8 @@ final class WorkerTests: XCTestCase {
         XCTAssertNotNil(status.retryAt)
         XCTAssertNotNil(status.duplicateFrom)
         XCTAssertNotNil(status.keepAwake)
+        XCTAssertEqual(status.servers?.count, 2)
+        XCTAssertNotNil(status.servers?.first?.id)
     }
 
     /// The program leaves keepAwake out when it's off: that agrees with off.

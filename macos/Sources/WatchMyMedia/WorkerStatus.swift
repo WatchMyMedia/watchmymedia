@@ -39,6 +39,17 @@ struct WorkerStatus: Decodable, Equatable, Sendable {
     /// absent when off. Only the program run before anyone logs in acts
     /// on it; the app holds the Mac awake for its own.
     var keepAwake: Bool?
+    /// The servers announced on the network, as the program last saw them.
+    var servers: [Server]?
+
+    /// While it looks for the server it follows by id, the announcements of
+    /// that id when there are two or more: another machine may pose as the
+    /// server, so the program joins none of them until it's told which.
+    var twins: [Server] {
+        guard state == .finding, let id = server?.id, !id.isEmpty else { return [] }
+        let same = (servers ?? []).filter { $0.id == id }
+        return same.count > 1 ? same : []
+    }
 
     /// The server it joins or asks. The program leaves out what it
     /// doesn't know yet, such as the id of a server named by its address.

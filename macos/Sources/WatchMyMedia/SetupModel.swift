@@ -74,6 +74,9 @@ enum SetupFault: Equatable {
     /// The server no longer takes this Mac's key, for a reason this app
     /// doesn't know.
     case refused
+    /// Two or more machines, at `addresses`, announce the server this Mac
+    /// follows; it joins none until it's told which.
+    case twoServers(addresses: [String])
 }
 
 /// A server this Mac left without telling it, for setup to say so.
@@ -86,6 +89,7 @@ extension SetupFault {
     /// joined, with the fix as a button in Settings.
     static func afterJoining(_ status: WorkerStatus?) -> SetupFault? {
         guard let status else { return nil }
+        if let twins = twoServers(status) { return twins }
         switch status.error {
         case .serverChanged: return .serverChanged(host: status.serverURL?.host)
         case .duplicate: return .duplicate(from: status.duplicateFrom)
@@ -93,6 +97,12 @@ extension SetupFault {
         }
         guard status.state == .removed else { return nil }
         return status.error == nil ? .removed : .refused
+    }
+
+    static func twoServers(_ status: WorkerStatus) -> SetupFault? {
+        let twins = status.twins
+        guard !twins.isEmpty else { return nil }
+        return .twoServers(addresses: twins.map { WorkerStatus.url(for: $0.address)?.host ?? $0.address })
     }
 }
 
@@ -128,6 +138,7 @@ struct SetupContext: Equatable {
         if let fault = status.error, let page = page(for: fault, status) {
             return page
         }
+        if let twins = SetupFault.twoServers(status) { return .fault(twins) }
         switch status.state {
         case .finding, .asking, .stopping, .unknown:
             return .asking

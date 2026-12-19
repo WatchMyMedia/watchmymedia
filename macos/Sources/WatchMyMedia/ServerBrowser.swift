@@ -14,12 +14,21 @@ struct FoundServer: Identifiable, Equatable, Sendable {
     var name: String
     var address: URL
     var version: String
+    /// What the server runs on, such as Mac Studio, from its TXT `model`;
+    /// empty from a server that doesn't say.
+    var model: String = ""
 
     /// The address as a list shows it: the host alone, with the port when
     /// it isn't the default.
     var shownAddress: String {
         guard let host = address.host else { return address.absoluteString }
         return address.port.map { $0 == 27587 ? host : "\(host):\($0)" } ?? host
+    }
+
+    /// The line under its name: what it runs on and where, as Wi-Fi's list
+    /// would say it.
+    var detail: String {
+        model.isEmpty ? shownAddress : "\(model) · \(shownAddress)"
     }
 
     var chosen: ChosenServer { ChosenServer(id: serverID, name: name, address: address.absoluteString) }
@@ -106,7 +115,8 @@ enum Versions {
 
 /// Finds servers with Bonjour, as the iPhone and Apple TV apps do: browses
 /// `_watchmymedia._tcp`, resolves each service to an address with a
-/// short-lived connection, and reads its TXT record (`id`, `version`).
+/// short-lived connection, and reads its TXT record (`id`, `version`,
+/// `model`).
 /// It isn't apple/Kit's ServerDiscovery: that one is internal to WMMData,
 /// which brings the generated API client and its packages, and the Kit
 /// needs macOS 15 where this app runs on 14.
@@ -241,6 +251,8 @@ final class ServerBrowser {
         }
         guard let url = URL(string: "http://\(shown):\(port)") else { return nil }
         let id = txt["id"].flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } ?? name
-        return FoundServer(serverID: id, name: name, address: url, version: txt["version"] ?? "")
+        // A model is shown as given, kept to a line's worth.
+        let model = String((txt["model"] ?? "").filter { !$0.isNewline }.trimmingCharacters(in: .whitespaces).prefix(40))
+        return FoundServer(serverID: id, name: name, address: url, version: txt["version"] ?? "", model: model)
     }
 }

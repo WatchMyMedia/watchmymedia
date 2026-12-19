@@ -174,6 +174,37 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(ApprovalSheet.result(from: URL(string: "https://approved")!), .closed)
     }
 
+    /// Two machines announcing the server this Mac follows: the program
+    /// joins neither, and setup, Settings and the menu say so and name
+    /// both, with Choose Server….
+    func testTwoMachinesAnsweringAsTheServerAreBothNamed() {
+        var finding = status(.finding)
+        let robin = WorkerStatus.Server(id: "srv", name: "Robin's server", address: "http://192.0.2.10:27587", version: "3.3.0")
+        var copy = robin
+        copy.address = "http://192.0.2.11:27587"
+        let cellar = WorkerStatus.Server(id: "cellar", name: "Cellar", address: "http://192.0.2.40:27587", version: "3.3.0")
+        finding.servers = [robin, cellar]
+        XCTAssertEqual(finding.twins, [], "one announcement: the program joins it")
+        XCTAssertEqual(joining.page(for: finding), .asking)
+
+        finding.servers = [robin, cellar, copy]
+        XCTAssertEqual(finding.twins, [robin, copy])
+        let fault = SetupFault.twoServers(addresses: ["192.0.2.10", "192.0.2.11"])
+        XCTAssertEqual(joining.page(for: finding), .fault(fault))
+        XCTAssertEqual(SetupFault.afterJoining(finding), fault)
+        XCTAssertEqual(FaultCard.words(fault, server: "Robin's server", code: nil), FaultCard.Words(
+            title: "Two machines answer as Robin's server",
+            text: "Machines at 192.0.2.10 and 192.0.2.11 both announce Robin's server, so this Mac joins neither. One may be a copy of the server. Choose the one that's yours.",
+            warning: true, fixes: [FaultCard.Labelled(label: "Choose Server…", fix: .chooseAnother)]))
+        let summary = WorkerSummary.of(finding, server: "Robin's server", running: true, update: nil, lastReached: nil, setUp: true)
+        XCTAssertEqual(summary, WorkerSummary(mark: .problem, title: "Two machines answer as Robin's server",
+                                              detail: "Choose yours in Settings", action: nil))
+
+        var joined = finding
+        joined.state = .joined
+        XCTAssertEqual(joined.twins, [], "joined: it proved which one has its key")
+    }
+
     func testEveryFaultIsWordedWithAFix() {
         let faults: [SetupFault] = [.localNetwork, .noAnswer, .notLocal, .turnedAway(after: nil), .expired,
                                     .serverBehind(server: "3.2.3", mac: "3.3.0"), .busy(retry: nil),
@@ -181,7 +212,7 @@ final class SetupTests: XCTestCase {
                                     .serverChanged(host: nil), .duplicate(from: nil), .proxied(example: nil),
                                     .cantUpdate(version: "3.4.0", why: .notOut), .cantUpdate(version: "3.4.0", why: .failed),
                                     .cantUpdate(version: "3.4.0", why: .turnedOff), .cantUpdate(version: "3.4.0", why: .unavailable),
-                                    .refused]
+                                    .refused, .twoServers(addresses: ["192.0.2.10", "192.0.2.11"])]
         for fault in faults {
             let words = FaultCard.words(fault, server: "Robin's server", code: "4F7K")
             XCTAssertFalse(words.fixes.isEmpty, "\(fault)")
@@ -396,6 +427,22 @@ final class VersionTests: XCTestCase {
         // A server named by its address hasn't said its id yet.
         let typed = WorkerStatus.Server(id: nil, name: nil, address: "http://192.0.2.10:27587", version: nil)
         XCTAssertTrue(ChosenServer(id: "srv", name: "x", address: "http://192.0.2.10:27587").matches(typed))
+    }
+
+    /// The line under a server's name says what it runs on, as its TXT
+    /// `model` gives it, and where; a server that doesn't say shows its
+    /// address alone.
+    func testAServerRowShowsItsModel() throws {
+        let studio = try XCTUnwrap(ServerBrowser.server(name: "Robin's Server", host: .ipv4(IPv4Address("192.0.2.10")!), port: 27587,
+                                                        txt: ["id": "srv", "model": " Mac Studio "]))
+        XCTAssertEqual(studio.model, "Mac Studio")
+        XCTAssertEqual(studio.detail, "Mac Studio · 192.0.2.10")
+        let older = try XCTUnwrap(ServerBrowser.server(name: "Cellar", host: .ipv4(IPv4Address("192.0.2.40")!), port: 27600, txt: ["id": "c"]))
+        XCTAssertEqual(older.detail, "192.0.2.40:27600")
+        let long = try XCTUnwrap(ServerBrowser.server(name: "Long", host: .ipv4(.loopback), port: 27587,
+                                                      txt: ["model": String(repeating: "x", count: 100) + "\nmore"]))
+        XCTAssertEqual(long.model.count, 40)
+        XCTAssertFalse(long.model.contains("\n"))
     }
 
     /// Two servers announcing one id (a copied database) are both listed.
