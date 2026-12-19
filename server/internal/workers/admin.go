@@ -106,7 +106,10 @@ type workerSettings struct {
 func settingsOf(w db.Worker) workerSettings {
 	s := workerSettings{paused: w.Paused != 0, allowSoftware: w.AllowSoftware != 0}
 	if w.MaxPlays != nil {
-		n := int(*w.MaxPlays)
+		// An earlier server took up to 64; migration 00068 lowered what
+		// it kept, and a row written since by such a server reads as the
+		// most an app offers too.
+		n := min(int(*w.MaxPlays), MaxPlaysSetting)
 		s.maxPlays = &n
 	}
 	return s

@@ -21980,7 +21980,7 @@
           "maxPlays": {
             "description": "Plays it converts at once; 0 is automatic.",
             "format": "int64",
-            "maximum": 64,
+            "maximum": 16,
             "minimum": 0,
             "type": "integer"
           },

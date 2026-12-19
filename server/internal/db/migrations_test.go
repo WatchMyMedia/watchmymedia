@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1201,8 +1202,27 @@ func TestMigrationWorkerMachineKeys(t *testing.T) {
 	if err := exec(`INSERT INTO workers (name, key_id, first_seen, last_seen) VALUES ('node-a', 1, '2026-12-18T10:00:00.000Z', '2026-12-18T10:00:00.000Z')`); err != nil {
 		t.Fatal(err)
 	}
+	// Limits of plays at once an earlier server took, up to 64.
+	for name, plays := range map[string]int{"many": 64, "most": 16, "few": 5} {
+		if err := exec(`INSERT INTO workers (name, key_id, first_seen, last_seen, max_plays) VALUES (?, 1, '2026-12-18T10:00:00.000Z', '2026-12-18T10:00:00.000Z', ?)`, name, plays); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := p.UpTo(ctx, 68); err != nil {
 		t.Fatal(err)
+	}
+	for name, want := range map[string]*int64{"many": new(int64(16)), "most": new(int64(16)), "few": new(int64(5)), "node-a": nil} {
+		var plays *int64
+		if err := q.db.QueryRowContext(ctx, `SELECT max_plays FROM workers WHERE name = ?`, name).Scan(&plays); err != nil ||
+			(plays == nil) != (want == nil) || plays != nil && *plays != *want {
+			show := func(n *int64) string {
+				if n == nil {
+					return "NULL"
+				}
+				return strconv.FormatInt(*n, 10)
+			}
+			t.Errorf("%s's plays at once: %s, want %s, %v", name, show(plays), show(want), err)
+		}
 	}
 	var machine, machineID *string
 	var public []byte
