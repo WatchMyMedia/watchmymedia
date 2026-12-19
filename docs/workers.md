@@ -188,8 +188,10 @@ The image's health check reports the worker healthy once it has joined its serve
 
 ## The Linux package
 
-On Debian, Ubuntu and Fedora, for amd64 and arm64, a machine that only converts plays takes
-the `watchmymedia-worker` package. Add a worker gives the command, which names your server
+On Debian 12 and 13, Ubuntu 24.04 and 26.04, and Fedora 44 and 45, for amd64 and arm64, a
+machine that only converts plays takes the `watchmymedia-worker` package. The command refuses
+other releases, derivatives such as Linux Mint included, before it changes anything: run the
+worker in Docker there. Add a worker gives the command, which names your server
 by its ID, address and public key:
 
 ```bash

@@ -89,9 +89,12 @@ class WorkflowIsolationTest(unittest.TestCase):
         self.assertIn("          name: linux-packages-${{ startsWith(matrix.image, 'fedora') && 'rpm' || 'deb' }}-${{ matrix.arch }}\n"
                       "          path: build/linux-smoke\n", install)
         self.assertIn('        run: deploy/linux/smoke.sh "${{ matrix.image }}"\n', install)
-        # The same six releases the smoke script and the make target name.
+        # The same six releases the smoke script and the make target name,
+        # and the only ones the worker's install command takes.
         for path in ('deploy/linux/smoke.sh', 'deploy/linux/packages.mk'):
             self.assertIn('debian:12, debian:13, ubuntu:24.04, ubuntu:26.04, fedora:44', (ROOT / path).read_text(), path)
+        self.assertIn("\nsupported='debian:12 debian:13 ubuntu:24.04 ubuntu:26.04 fedora:44 fedora:45'\n",
+                      (ROOT / 'deploy/linux/install-worker.sh').read_text())
         self.assertIn('deploy/linux', jobs['scripts'])
 
     def test_linux_package_jobs_run_only_for_what_the_packages_are_built_from(self):

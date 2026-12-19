@@ -205,8 +205,10 @@ is 1.9.(P + 1), and from `v1.7.0` `v1.M.P` is 1.(M + 3).P (`v1.8.0` is 1.11.0).
     a `setfacl` command and `setfacl` is not on every install. The smoke
     test runs that command.
   - The supported releases are named in `ci.yml`'s matrix,
-    `linux/smoke.sh` and the `Makefile`; add or drop one in all three
-    (`ci/security_test.py` checks).
+    `linux/smoke.sh`, the `Makefile` and `supported=` in
+    `linux/install-worker.sh`, which refuses any other release by
+    os-release's `ID` and `VERSION_ID` before it changes anything; add or
+    drop one in all four (`ci/security_test.py` checks).
   - The nfpm pin: bump `VERSION` and every checksum in
     `linux/fetch-nfpm.sh` together, from the digests GitHub lists for the release's files.
   - CI's two Linux package jobs are thirteen jobs, so the path list that

@@ -158,12 +158,20 @@ class InstallWorkerTest(unittest.TestCase):
                 stub.chmod(0o755)
 
     def run_script(self, *arguments, kind='deb', status=WAITING, updating=(), control=CONTROL, journal=FORGED,
-                   shell='sh', without=(), **env):
+                   release=None, shell='sh', without=(), **env):
         """Pipes the script into sh, as `curl ... | sudo sh -s -- ARGUMENTS`
         does. status is the worker's status, or a list of them one request
         at a time, None for none; updating the update service's states;
         control what control.json holds, None for no file."""
         (self.state / 'journal').write_text(journal)
+        # The release, as os-release names it: Fedora's for dnf, else Debian's.
+        if release is None:
+            release = 'NAME="Fedora Linux"\nID=fedora\nVERSION_ID=44\n' if kind == 'rpm' else \
+                'PRETTY_NAME="Debian GNU/Linux 13 (trixie)"\nID=debian\nVERSION_ID="13"\n'
+        if release is False:
+            (self.root / 'etc/os-release').unlink(missing_ok=True)
+        else:
+            (self.root / 'etc/os-release').write_text(release)
         for name, lines in (('statuses', [status] if isinstance(status, str) else status), ('updating', updating)):
             if lines:
                 (self.state / name).write_text(''.join(line + '\n' for line in lines))
@@ -520,6 +528,30 @@ class InstallWorkerTest(unittest.TestCase):
         self.assertNotEqual(0, result.returncode)
         self.assertIn("systemd isn't running here", result.stderr)
         self.assertEqual([], made)
+
+    def test_it_takes_only_the_releases_the_packages_are_for(self):
+        for release in ('ID=debian\nVERSION_ID="12"\n', 'ID=ubuntu\nVERSION_ID="24.04"\n',
+                        "ID='ubuntu'\nVERSION_ID='26.04'\nID_LIKE=debian\n", 'ID=fedora\nVERSION_ID=45\n'):
+            with self.subTest(release=release):
+                result, _ = self.run_script(release=release, kind='rpm' if 'fedora' in release else 'deb')
+                self.assertEqual(0, result.returncode, result.stderr)
+        # Another release, a derivative, Debian's testing (no VERSION_ID),
+        # or none named: refused before anything is fetched or changed.
+        (self.root / 'etc/apt/sources.list.d/watchmymedia.sources').unlink()
+        (self.state / 'installed-watchmymedia-worker').unlink()
+        for release in ('ID=debian\nVERSION_ID="11"\n', 'ID=ubuntu\nVERSION_ID="22.04"\n', 'ID=fedora\nVERSION_ID=43\n',
+                        'ID=linuxmint\nID_LIKE="ubuntu debian"\nVERSION_ID="22.1"\n', 'ID=debian\n',
+                        'ID=rocky\nID_LIKE="rhel centos fedora"\nVERSION_ID="10.1"\n',
+                        'ID=debian\nVERSION_ID="13 debian:13"\n', False):
+            with self.subTest(release=release):
+                result, made = self.run_script(release=release)
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn('this is for Debian 12 or 13, Ubuntu 24.04 or 26.04, or Fedora 44 or 45', result.stderr)
+                self.assertIn('run the worker in Docker', result.stderr)
+                self.assertEqual([], made)
+                self.assertFalse((self.root / 'etc/apt/sources.list.d/watchmymedia.sources').exists())
+        result, _ = self.run_script(release='ID=ubuntu\nVERSION_ID="22.04"\n')
+        self.assertIn('and this machine runs ubuntu:22.04.', result.stderr)
 
     def test_it_refuses_a_machine_with_the_server(self):
         # A server converts its own plays already, and the two packages

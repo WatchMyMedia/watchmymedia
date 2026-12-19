@@ -61,8 +61,28 @@ worker_dir=/var/lib/watchmymedia-worker
 updates=watchmymedia-worker-update
 join="curl --proto '=https' -fsSL https://downloads.watchmy.media/worker | sudo sh"
 tab=$(printf '\t')
+# The releases the packages are built and tested for, as CI names them.
+supported='debian:12 debian:13 ubuntu:24.04 ubuntu:26.04 fedora:44 fedora:45'
 
 say() { printf '%s\n' "$*"; }
+
+# os_value NAME: NAME's value in os-release, unquoted, in plain characters.
+os_value() {
+  release_file=/etc/os-release
+  [ -e "$release_file" ] || release_file=/usr/lib/os-release
+  sed -n "s/^$1=//p" "$release_file" 2>/dev/null | tail -n 1 | tr -cd '0-9A-Za-z._-'
+}
+
+# A release the packages aren't tested on may lack what they need, and
+# isn't one the repositories promise to keep: refused before anything
+# changes, with the way that runs anywhere.
+check_release() {
+  release="$(os_value ID):$(os_value VERSION_ID)"
+  case " $supported " in
+    *" $release "*) ;;
+    *) fail "this is for Debian 12 or 13, Ubuntu 24.04 or 26.04, or Fedora 44 or 45, and this machine runs ${release%:}. Elsewhere, run the worker in Docker: https://watchmy.media/download" ;;
+  esac
+}
 fail() {
   printf 'install-worker: %s\n' "$*" >&2
   exit 1
@@ -659,6 +679,7 @@ main() {
 
   [ "$(uname -s)" = Linux ] || fail "this is for Linux. On a Mac or a Windows PC, the WatchMyMedia app becomes a worker: https://watchmy.media/download"
   [ "$(id -u)" = 0 ] || fail "run it as root, with sudo: $(again)"
+  check_release
   if command -v apt-get >/dev/null 2>&1 && command -v dpkg >/dev/null 2>&1; then
     kind=deb
     arch=$(dpkg --print-architecture)
