@@ -392,13 +392,18 @@ func TestAddressesAndVersions(t *testing.T) {
 	}
 }
 
-func TestTheServerChosenIsOnlyToldOnceByItsID(t *testing.T) {
+func TestTheServerChosenIsOnlyToldOnceByItsIDAndAddress(t *testing.T) {
 	robin := Server{ID: "srv-1", Address: "http://192.0.2.10:27587"}
 	for _, c := range []struct {
 		choice Choice
 		want   bool
 	}{
-		{Choice{ID: "srv-1", Address: "http://192.0.2.11:27587"}, true}, // the same server, at a new address
+		{Choice{ID: "srv-1", Address: "http://192.0.2.10:27587"}, true},
+		{Choice{ID: "srv-1", Address: "HTTP://192.0.2.10:27587/"}, true},
+		{Choice{ID: "srv-1"}, true},
+		// The same id at another address: a second machine announcing it,
+		// which the program follows only once told.
+		{Choice{ID: "srv-1", Address: "http://192.0.2.11:27587"}, false},
 		{Choice{ID: "srv-2", Address: "http://192.0.2.10:27587"}, false},
 		{Choice{Address: "http://192.0.2.10:27587"}, false}, // by its address, it may be another server
 		{Choice{Address: "http://192.0.2.40:27587"}, false},

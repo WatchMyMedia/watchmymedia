@@ -727,9 +727,15 @@ func (c *Controller) Follow(ctx context.Context, choice Choice) error {
 	return err
 }
 
-// Follows: the program follows the server chosen. Servers are the same by
-// their ids alone: one typed in by its address may be another at it.
-func Follows(s Server, choice Choice) bool { return choice.ID != "" && s.ID == choice.ID }
+// Follows: the program follows the server chosen, where it was chosen.
+// Servers are the same by their ids: one typed in by its address may be
+// another at it. Two machines may announce one id, and the program then
+// follows neither until told which, so a choice at another address is
+// told; the program keeps its key for the same id.
+func Follows(s Server, choice Choice) bool {
+	return choice.ID != "" && s.ID == choice.ID &&
+		(choice.Address == "" || strings.EqualFold(strings.TrimRight(choice.Address, "/"), strings.TrimRight(s.Address, "/")))
+}
 
 // leaveWait is how long Leave waits for the program to answer before it
 // leaves without telling the server.

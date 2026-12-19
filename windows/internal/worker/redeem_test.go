@@ -92,3 +92,53 @@ func TestAnApprovalMadeOnThePageIsFinishedByTheProgram(t *testing.T) {
 		t.Error("a malformed grant was sent")
 	}
 }
+
+// Two machines announce one id: the program keeps the id and follows
+// neither, and the one picked in setup is told by its address. The
+// service's program is told by an administrator (-service worker-control
+// -do server), with the id and address picked.
+func TestPickingOneOfTwoMachinesWithOneIDTellsTheProgramWhich(t *testing.T) {
+	f := newFake(t)
+	f.set(func(s *Status) {
+		s.Servers = []Server{{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.10:27587"}, {ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.11:27587"}}
+	})
+	var told []Choice
+	dir := t.TempDir()
+	changed := make(chan struct{}, 1)
+	c := New(Config{Dir: dir, OnChange: func() {
+		select {
+		case changed <- struct{}{}:
+		default:
+		}
+	}, Admin: func(_ context.Context, do string, choice Choice) (Status, error) {
+		if do != DoServer {
+			t.Errorf("asked an administrator to %s", do)
+		}
+		told = append(told, choice)
+		f.set(func(s *Status) { s.Server.ID, s.Server.Address = choice.ID, choice.Address })
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.status, nil
+	}})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { c.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	b, _ := json.Marshal(f.control())
+	if err := os.WriteFile(filepath.Join(dir, ControlFile), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	waitView(t, c, changed, "two machines", func(v View) bool { return len(v.Status.Servers) == 2 })
+	second := Choice{ID: "srv-1", Address: "http://192.0.2.11:27587"}
+	if err := c.Follow(context.Background(), second); err != nil {
+		t.Fatal(err)
+	}
+	if len(told) != 1 || told[0] != second {
+		t.Fatalf("the program was told %+v", told)
+	}
+	waitView(t, c, changed, "the one picked", func(v View) bool { return v.Status.Server.Address == second.Address })
+	// Picked again where it now is, it isn't told twice.
+	if err := c.Follow(context.Background(), second); err != nil || len(told) != 1 {
+		t.Errorf("told the program again: %v %+v", err, told)
+	}
+}
