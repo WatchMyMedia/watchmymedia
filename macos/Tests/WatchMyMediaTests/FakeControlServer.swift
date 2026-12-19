@@ -150,6 +150,18 @@ final class FakeControlServer: @unchecked Sendable {
     }
     private var takenNamesOnQueue: Set<String> = []
 
+    /// How long a settings change waits to be answered, as a program on a
+    /// busy Mac might: the change itself is made at once.
+    var settingsReplyDelay: TimeInterval {
+        get { queue.sync { settingsReplyDelayOnQueue } }
+        set { queue.sync { settingsReplyDelayOnQueue = newValue } }
+    }
+    private var settingsReplyDelayOnQueue: TimeInterval = 0
+
+    /// Settings changes answered so far.
+    var settingsAnswered: Int { queue.sync { settingsAnsweredOnQueue } }
+    private var settingsAnsweredOnQueue = 0
+
     /// The requests so far, as "METHOD /path body".
     var requests: [String] {
         queue.sync { log.map { "\($0.method) \($0.path)\($0.body.isEmpty ? "" : " " + $0.body)" } }
@@ -252,7 +264,7 @@ final class FakeControlServer: @unchecked Sendable {
                 reply(connection, 409, Data(#"{"error":"name_taken"}"#.utf8))
                 return
             }
-            changed(connection) { status in
+            apply { status in
                 guard let change = try? JSONSerialization.jsonObject(with: request.body) as? [String: Any] else { return }
                 if let paused = change["paused"] as? Bool { status.paused = paused; status.state = paused ? "paused" : "joined" }
                 if let max = change["maxPlays"] as? Int { status.maxPlays = max }
@@ -261,6 +273,16 @@ final class FakeControlServer: @unchecked Sendable {
                 if let awake = change["keepAwake"] as? Bool { status.keepAwake = awake ? true : nil }
                 // False, or left out when on.
                 if let auto = change["autoUpdate"] as? Bool { status.autoUpdate = auto ? nil : false }
+            }
+            let body = statusBody()
+            let answer = { [self] in
+                reply(connection, 200, body)
+                settingsAnsweredOnQueue += 1
+            }
+            if settingsReplyDelayOnQueue > 0 {
+                queue.asyncAfter(deadline: .now() + settingsReplyDelayOnQueue, execute: answer)
+            } else {
+                answer()
             }
         case ("POST", "/api/control/redeem"):
             // Its own request's grant joins it; another's is not_mine.

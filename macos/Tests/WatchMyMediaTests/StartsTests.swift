@@ -412,6 +412,38 @@ final class StartsTests: XCTestCase {
         XCTAssertEqual(items.service, .enabled)
     }
 
+    /// A reply from the service's program that comes after the app has
+    /// moved the worker home (here, to Keep awake, which the app sends on
+    /// its first status) is the service's, not the program's that now
+    /// runs: it neither takes the settings the app carries home, which
+    /// then never reach its own program, nor shows as this Mac's status.
+    func testALateReplyFromTheServiceIsLeftBehind() async throws {
+        let here = try await fake(finding(name: "Mac"))
+        let service = try await fake(joined(name: "Studio", maxPlays: 2))
+        service.settingsReplyDelay = 1
+        items.set(.beforeLogin)
+        harness.defaults.set(true, forKey: "workerRunsAsService")
+        try harness.runService(service)
+        try WorkerKeyHandoff.write("wmo_machine", to: harness.serviceFolder)
+        let app = try model(control: here)
+        app.worker.choose(robin)
+        await eventually(10, "the service's status") { app.worker.status?.name == "Studio" }
+        await eventually(10, "Keep awake sent to the service") {
+            service.requests.contains(#"POST /api/control/settings {"keepAwake":true}"#)
+        }
+        XCTAssertEqual(service.settingsAnswered, 0, "its answer still to come")
+
+        await app.setStarts(.atLogin)
+        XCTAssertFalse(app.worker.runsAsService)
+        await eventually(10, "the settings the service's program had, sent to the app's") {
+            here.requests.contains(#"POST /api/control/settings {"maxPlays":2,"name":"Studio"}"#)
+        }
+        await eventually(10, "the service's late answer") { service.settingsAnswered == 1 }
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(app.worker.status?.state, .finding, "the app's own program's status, not the service's")
+        await withCheckedContinuation { done in app.worker.stop { done.resume() } }
+    }
+
     /// Back from the service, the key comes home to the Keychain with the
     /// server's pinned key and the machine's ID, and the app's program
     /// starts with them and the settings the service's had.

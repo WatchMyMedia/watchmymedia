@@ -705,8 +705,7 @@ final class WorkerController {
         actionFailed = nil
         Task {
             do {
-                let new = try await control.change(settings)
-                if new.rev >= (status?.rev ?? 0) { apply(new) }
+                applyAnswer(try await control.change(settings), from: control)
             } catch WorkerControl.Failure.status(409) where settings.name != nil {
                 actionFailed = "Another machine on \(serverName) has that name. Choose another."
             } catch {
@@ -718,7 +717,17 @@ final class WorkerController {
     /// Tests the video engine again, after one it couldn't use.
     func retest() async {
         guard let control else { return }
-        if let new = try? await control.retest(), new.rev >= (status?.rev ?? 0) { apply(new) }
+        if let new = try? await control.retest() { applyAnswer(new, from: control) }
+    }
+
+    /// A status a request was answered with, if it's from the program the
+    /// app still follows and no older than what it has. An answer from a
+    /// program left behind (the service's, after the worker came home, or
+    /// one that restarted) would show its status as this Mac's, and use up
+    /// the settings carried to the program that now runs.
+    private func applyAnswer(_ new: WorkerStatus, from control: WorkerControl) {
+        guard self.control?.file == control.file, new.rev >= (status?.rev ?? 0) else { return }
+        apply(new)
     }
 
     /// Turns the request away and asks again, for a new code. After a
