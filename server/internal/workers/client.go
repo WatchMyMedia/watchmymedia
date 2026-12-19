@@ -167,6 +167,7 @@ type Client struct {
 		version string
 		state   UpdateState
 		err     string
+		detail  string
 		retryAt *time.Time
 	}
 	approved      bool

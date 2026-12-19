@@ -85,7 +85,7 @@ func TestRedeemOnTheMachine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	grant, _, err := p.srv.Grant(r.ID, r.Code, "Robin")
+	grant, _, err := p.srv.Grant(r.ID, "Robin")
 	if err != nil {
 		t.Fatal(err)
 	}

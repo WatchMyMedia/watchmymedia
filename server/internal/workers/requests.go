@@ -230,6 +230,9 @@ type pending struct {
 	// grant is the approval an admin granted it to finish on the machine
 	// itself, nil for none (Grant).
 	grant *grant
+	// signIns end the sign-ins made to approve it (ForApproval), run once
+	// it ends or its grant is cancelled.
+	signIns []func()
 }
 
 // grant is an admin's approval of a request, given to the machine that
@@ -386,6 +389,22 @@ func (a *asks) forgetLocked(p *pending) {
 	delete(a.byID, p.ID)
 	p.expiry.Stop()
 	close(p.gone)
+	p.endSignInsLocked()
+}
+
+// endSignInsLocked ends the sign-ins made to approve p, off the lock:
+// ending one writes to the database.
+func (p *pending) endSignInsLocked() {
+	if len(p.signIns) == 0 {
+		return
+	}
+	end := p.signIns
+	p.signIns = nil
+	go func() {
+		for _, f := range end {
+			f()
+		}
+	}()
 }
 
 // waiting is how many requests wait for an answer.
@@ -747,23 +766,6 @@ func (s *Server) Requests() []RequestInfo {
 	return out
 }
 
-// RequestByCode is the machine asking with code, in either case. Every
-// code is compared, each in constant time, so how long the answer takes
-// says nothing of how much of a code was right.
-func (s *Server) RequestByCode(code string) (RequestInfo, error) {
-	code = strings.ToUpper(strings.TrimSpace(code))
-	var found *RequestInfo
-	for _, r := range s.Requests() {
-		if subtle.ConstantTimeCompare([]byte(r.Code), []byte(code)) == 1 {
-			found = &r
-		}
-	}
-	if found == nil {
-		return RequestInfo{}, ErrNoSuchRequest
-	}
-	return *found, nil
-}
-
 // waitingFor marks the request id as being answered, and returns it; nil
 // when it isn't waiting. code, unless "", is the code the admin typed,
 // which must be the request's.
@@ -808,18 +810,18 @@ func (s *Server) Approve(ctx context.Context, id, code, by string) (string, erro
 }
 
 // Grant gives the machine asking as request id an admin's approval to
-// finish itself, when code is the one it shows: a grant that approves the
-// request, as approved by by, once the machine signs it with the request's
-// own key (redeem), within grantFor and before the request ends. It
-// approves nothing until then, and a new one replaces the last. The grant
-// is in the reply alone: only its SHA-256 is kept.
-func (s *Server) Grant(id, code, by string) (string, time.Time, error) {
-	if strings.TrimSpace(code) == "" {
-		return "", time.Time{}, ErrWrongCode
-	}
+// finish itself: a grant that approves the request, as approved by by,
+// once the machine signs it with the request's own key (redeem), within
+// grantFor and before the request ends. It approves nothing until then, a
+// new one replaces the last, and CancelGrant takes it back. It takes no
+// code: an approval link names the request alone, and a code would prove
+// no more than that the page's machine is one that asks, which redeeming
+// with the request's own key proves already. The grant is in the reply
+// alone: only its SHA-256 is kept.
+func (s *Server) Grant(id, by string) (string, time.Time, error) {
 	s.asks.mu.Lock()
 	defer s.asks.mu.Unlock()
-	p, err := s.asks.requestLocked(id, code)
+	p, err := s.asks.requestLocked(id, "")
 	if err != nil {
 		return "", time.Time{}, err
 	}
@@ -833,6 +835,57 @@ func (s *Server) Grant(id, code, by string) (string, time.Time, error) {
 	p.grant = &grant{hash: sha256.Sum256([]byte(text)), by: by, until: until}
 	s.log.Info("worker request granted to finish on its machine", "worker", p.Name, "by", by, "from", p.Address)
 	return text, until, nil
+}
+
+// CancelGrant takes back the grant out for request id, if there is one:
+// it then redeems to the answer every refusal gets, and the request goes
+// on waiting as it was. The sign-ins made to approve it end. ErrNoSuchRequest once the request isn't waiting
+// (answered, being approved by a redeem, withdrawn or lapsed).
+func (s *Server) CancelGrant(id string) error {
+	s.asks.mu.Lock()
+	p, err := s.asks.requestLocked(id, "")
+	if err == nil {
+		if p.grant != nil {
+			p.grant = nil
+			s.log.Info("worker request's grant taken back", "worker", p.Name, "from", p.Address)
+		}
+		// The page that asked has given up approving: so has its sign-in.
+		p.endSignInsLocked()
+	}
+	s.asks.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	s.changed()
+	return nil
+}
+
+// WaitingUntil is when request id runs out, and ErrNoSuchRequest when it
+// isn't waiting: what a sign-in for its approval is checked against.
+func (s *Server) WaitingUntil(id string) (time.Time, error) {
+	s.asks.mu.Lock()
+	defer s.asks.mu.Unlock()
+	p, err := s.asks.requestLocked(id, "")
+	if err != nil {
+		return time.Time{}, err
+	}
+	return p.ExpiresAt, nil
+}
+
+// ForApproval runs end once request id ends: approved by anyone, turned
+// away, withdrawn or replaced by its machine, or run out; or once its
+// grant is cancelled (CancelGrant). A sign-in made to approve the request
+// ends with it so. ErrNoSuchRequest, and end never runs, when the request
+// isn't waiting.
+func (s *Server) ForApproval(id string, end func()) error {
+	s.asks.mu.Lock()
+	defer s.asks.mu.Unlock()
+	p, err := s.asks.requestLocked(id, "")
+	if err != nil {
+		return err
+	}
+	p.signIns = append(p.signIns, end)
+	return nil
 }
 
 // redeem approves a request with a grant an admin gave it (Grant), signed
@@ -902,8 +955,9 @@ func (s *Server) approving(ctx context.Context, p *pending, by, what string) (st
 	}
 	p.state, p.name = askApproved, name
 	close(p.answered)
+	p.endSignInsLocked()
 	s.asks.mu.Unlock()
-	s.log.Info(what, "worker", name, "by", by, "code", p.Code, "from", p.Address)
+	s.log.Info(what, "worker", name, "by", by, "from", p.Address)
 	s.changed()
 	return name, nil
 }
@@ -1026,8 +1080,9 @@ func (s *Server) TurnAway(id string) error {
 	}
 	p.state = askTurnedAway
 	close(p.answered)
+	p.endSignInsLocked()
 	s.asks.mu.Unlock()
-	s.log.Info("worker turned away", "worker", p.Name, "code", p.Code, "from", p.Address)
+	s.log.Info("worker turned away", "worker", p.Name, "from", p.Address)
 	s.changed()
 	return nil
 }

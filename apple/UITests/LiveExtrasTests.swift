@@ -11,7 +11,7 @@ final class LiveExtrasTests: XCTestCase {
         XCUIDevice.shared.orientation = orientation
         let app = XCUIApplication()
         app.launchArguments = ["-fakes", "-fakesLiveGuide", "-tab", "liveTV"] + extra
-        app.launch()
+        app.launchInOneHalfHour()
         return app
     }
 
@@ -170,7 +170,7 @@ final class LiveExtrasTests: XCTestCase {
         // did that on every iPhone (an iPhone 18 Pro kept it up, 2026-11-13).
         app.terminate()
         app.launchArguments = ["-fakes", "-fakesLiveGuide", "-tab", "search"]
-        app.launch()
+        app.launchInOneHalfHour()
         let searchTab = app.tabBars.buttons["Search"]
         XCTAssertTrue(searchTab.waitForExistence(timeout: 20))
         XCTAssertTrue(becomes(searchTab, "isSelected == true"), "the Search tab is chosen")
@@ -193,7 +193,7 @@ final class LiveExtrasTests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         let app = XCUIApplication()
         app.launchArguments = ["-fakes", "-fakesLiveGuide", "-tab", "liveTV", "-fakesLiveReminder", "gone"]
-        app.launch()
+        app.launchInOneHalfHour()
         defer { app.terminate(); XCUIDevice.shared.orientation = .portrait }
         XCTAssertTrue(app.buttons["live-guide-reminders"].waitForExistence(timeout: 20))
         snap("pad-guide")

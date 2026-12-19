@@ -79,12 +79,8 @@ func TestDaemonPipe(t *testing.T) {
 	}
 	w := next(t, started, "worker")
 	pipe := NewPipe(w.worker)
-	type said struct {
-		version, state, code string
-		retryAt              time.Time
-	}
 	heard := make(chan said, 8)
-	hear := func(v, s, c string, at time.Time) { heard <- said{v, s, c, at} }
+	hear := func(v, s, c, d string, at time.Time) { heard <- said{v, s, c, d, at} }
 	go pipe.Run(hear)
 
 	pipe.Want("3.3.1")
@@ -108,7 +104,7 @@ func TestDaemonPipe(t *testing.T) {
 	if v := next(t, wants, "a stamped version"); v != "3.4.0" {
 		t.Errorf("wanted %q", v)
 	}
-	if err := h.s.Tell("v3.4.0", "downloading", "", time.Time{}); err != nil {
+	if err := h.s.Tell("v3.4.0", "downloading", "", "", time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	if s := next(t, heard, "a stamped state"); s.version != "3.4.0" {
@@ -119,22 +115,45 @@ func TestDaemonPipe(t *testing.T) {
 		t.Errorf("wanted %q", v)
 	}
 
-	if err := h.s.Tell("3.3.1", "downloading", "", time.Time{}); err != nil {
+	if err := h.s.Tell("3.3.1", "downloading", "", "", time.Time{}); err != nil {
 		t.Fatal(err)
 	}
-	if s := next(t, heard, "state"); s != (said{"3.3.1", "downloading", "", time.Time{}}) {
+	if s := next(t, heard, "state"); s != (said{"3.3.1", "downloading", "", "", time.Time{}}) {
 		t.Errorf("heard %+v", s)
 	}
 	at := time.Date(2026, 12, 19, 21, 20, 0, 0, time.UTC)
-	if err := h.s.Tell("3.3.1", "failed", "signature", at.In(time.FixedZone("EST", -5*3600))); err != nil {
+	// A detail says more of the code, with a time to try again or
+	// without one.
+	if err := h.s.Tell("3.3.1", "failed", "not_out", "too_old", at); err != nil {
 		t.Fatal(err)
 	}
-	if s := next(t, heard, "state"); s.version != "3.3.1" || s.state != "failed" || s.code != "signature" || !s.retryAt.Equal(at) {
+	if s := next(t, heard, "a detail"); s != (said{"3.3.1", "failed", "not_out", "too_old", at}) {
 		t.Errorf("heard %+v", s)
 	}
-	for _, bad := range []said{{"3.2.2", "failed", "", time.Time{}}, {"3.3.1", "Failed", "", time.Time{}}, {"3.3.1", "failed", "two words", time.Time{}},
-		{"3.3.1", "failed\nstate", "", time.Time{}}, {"3.3.1", "failed", "", at}} {
-		if err := h.s.Tell(bad.version, bad.state, bad.code, bad.retryAt); err == nil {
+	if err := h.s.Tell("3.3.1", "failed", "not_out", "too_old", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if s := next(t, heard, "a detail and no time"); s != (said{"3.3.1", "failed", "not_out", "too_old", time.Time{}}) {
+		t.Errorf("heard %+v", s)
+	}
+	// The longest line Tell makes is read whole.
+	long, code := "100000.100000.100000-alpha.100000", "a"+strings.Repeat("b", 31)
+	if err := h.s.Tell(long, code, code, code, at); err != nil {
+		t.Fatal(err)
+	}
+	if s := next(t, heard, "the longest line"); s != (said{long, code, code, code, at}) {
+		t.Errorf("heard %+v", s)
+	}
+	if err := h.s.Tell("3.3.1", "failed", "signature", "", at.In(time.FixedZone("EST", -5*3600))); err != nil {
+		t.Fatal(err)
+	}
+	if s := next(t, heard, "state"); s != (said{"3.3.1", "failed", "signature", "", at}) {
+		t.Errorf("heard %+v", s)
+	}
+	for _, bad := range []said{{"3.2.2", "failed", "", "", time.Time{}}, {"3.3.1", "Failed", "", "", time.Time{}}, {"3.3.1", "failed", "two words", "", time.Time{}},
+		{"3.3.1", "failed\nstate", "", "", time.Time{}}, {"3.3.1", "failed", "", "", at}, {"03.3.1", "failed", "", "", time.Time{}},
+		{"3.3.1", "failed", "", "too_old", time.Time{}}, {"3.3.1", "failed", "not_out", "Too Old", time.Time{}}, {"3.3.1", "failed", "not_out", "too old", at}} {
+		if err := h.s.Tell(bad.version, bad.state, bad.code, bad.detail, bad.retryAt); err == nil {
 			t.Errorf("told %+v", bad)
 		}
 	}
@@ -150,7 +169,7 @@ func TestDaemonPipe(t *testing.T) {
 	}
 	again.Want("3.3.1")
 	nothing(t, wants, "the version it wanted before")
-	if err := h.s.Tell("", "", "", time.Time{}); err != nil {
+	if err := h.s.Tell("", "", "", "", time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	if s := next(t, heard, "state cleared"); s != (said{}) {
@@ -162,6 +181,63 @@ func TestDaemonPipe(t *testing.T) {
 	}
 	if v := next(t, wants, "version taken back"); v != "" {
 		t.Errorf("released: wanted %q", v)
+	}
+}
+
+// said is a state line as the worker's end of the pipe hands it on.
+type said struct {
+	version, state, code, detail string
+	retryAt                      time.Time
+}
+
+// The worker's end reads each state line, a detail with or without a time
+// to try again, and skips a line it can't read whole.
+func TestPipeStateLines(t *testing.T) {
+	worker, service, err := socketPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = service.Close() }()
+	heard := make(chan said, 16)
+	go NewPipe(worker).Run(func(v, s, c, d string, at time.Time) { heard <- said{v, s, c, d, at} })
+	at := time.Date(2026, 12, 19, 21, 20, 0, 0, time.UTC)
+	for _, c := range []struct {
+		line string
+		want *said
+	}{
+		{"state", &said{}},
+		{"state 3.3.1 downloading", &said{"3.3.1", "downloading", "", "", time.Time{}}},
+		{"state 3.3.1 failed signature", &said{"3.3.1", "failed", "signature", "", time.Time{}}},
+		{"state 3.3.1 failed signature 2026-12-19T21:20:00Z", &said{"3.3.1", "failed", "signature", "", at}},
+		{"state 3.3.1 failed not_out 2026-12-19T21:20:00Z too_old", &said{"3.3.1", "failed", "not_out", "too_old", at}},
+		{"state 3.3.1 failed not_out - too_old", &said{"3.3.1", "failed", "not_out", "too_old", time.Time{}}},
+		{"state 3.3.1 failed not_out -", nil},
+		{"state 3.3.1 failed not_out soon too_old", nil},
+		{"state 3.3.1 failed not_out - too_old more", nil},
+		{"state 3.3.1", nil},
+		{"want 3.3.1", nil},
+	} {
+		if _, err := io.WriteString(service, c.line+"\n"); err != nil {
+			t.Fatal(err)
+		}
+		if c.want == nil {
+			continue
+		}
+		select {
+		case s := <-heard:
+			if s != *c.want {
+				t.Errorf("%q: heard %+v", c.line, s)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%q: heard nothing", c.line)
+		}
+	}
+	// The lines it skipped handed nothing on.
+	if _, err := io.WriteString(service, "state\n"); err != nil {
+		t.Fatal(err)
+	}
+	if s := <-heard; s != (said{}) {
+		t.Errorf("a skipped line was handed on: %+v", s)
 	}
 }
 

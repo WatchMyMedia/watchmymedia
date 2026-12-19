@@ -10,7 +10,7 @@ final class LiveGuideTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launchArguments = ["-fakes", "-fakesLiveGuide", "-tab", "liveTV", "-playerKeepControls"]
-        app.launch()
+        app.launchInOneHalfHour()
         defer { app.terminate() }
         let cell = app.buttons["live-cell-4.1-The Sleuth Files"]
         XCTAssertTrue(cell.waitForExistence(timeout: 20), "The guide lists the boards' programmes")
