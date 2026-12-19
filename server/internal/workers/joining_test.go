@@ -342,6 +342,37 @@ func TestWorkerFindsItsServer(t *testing.T) {
 			t.Errorf("following no server's address: %v", err)
 		}
 	})
+	t.Run("two of one ID", func(t *testing.T) {
+		// Another machine posing as the server: the worker follows
+		// neither, lists both, and follows the one the person chooses,
+		// which later announcements don't move it from.
+		t.Parallel()
+		real, posing := newFakeServer(t, "e"), newFakeServer(t, "e")
+		dir := t.TempDir()
+		gone := httptest.NewServer(http.NotFoundHandler())
+		gone.Close()
+		if err := writeSecret(filepath.Join(dir, serverFile), `{"id":"e","address":"`+gone.URL+`"}`); err != nil {
+			t.Fatal(err)
+		}
+		logs := &records{next: testLog.Handler()}
+		c := runWorker(t, ClientConfig{Name: "attic", Install: InstallMacApp, Dir: dir, Caps: nvenc, Watch: announced(posing, real), Log: slog.New(logs)})
+		eventually(t, "nothing says two machines are the server", func() bool {
+			return logs.find("two machines announce themselves as the worker's server: it follows neither", nil) != nil
+		})
+		if st := c.Status(); st.State != Unreachable || len(st.Servers) != 2 || st.Server.Address != gone.URL || real.asks.Load()+posing.asks.Load() != 0 {
+			t.Errorf("with two: %+v, asked %d and %d", st, real.asks.Load(), posing.asks.Load())
+		}
+		if _, err := c.Follow(ServerChoice{ID: "e", Address: real.url}); err != nil {
+			t.Fatal(err)
+		}
+		st := waitStatus(t, c, "asking the one chosen", inState(Waiting))
+		if st.Server.Address != real.url || posing.asks.Load() != 0 {
+			t.Errorf("chosen: %+v, the other asked %d times", st.Server, posing.asks.Load())
+		}
+		if saved := loadServer(dir); saved.Address != real.url {
+			t.Errorf("kept: %+v", saved)
+		}
+	})
 	t.Run("moved", func(t *testing.T) {
 		t.Parallel()
 		f := newFakeServer(t, "d")
