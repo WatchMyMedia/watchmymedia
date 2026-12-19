@@ -161,6 +161,9 @@ func TestBundleOf(t *testing.T) {
 		"/Applications/WatchMyMedia.app/Contents/MacOS/watchmymedia":    "",
 		"/opt/x/Contents/Helpers/watchmymedia":                          "",
 		"WatchMyMedia.app/Contents/Helpers/watchmymedia":                "",
+		// Not a Mac's path, wherever the test runs.
+		`C:\Program Files\W.app\Contents\Helpers\watchmymedia`: "",
+		`\Applications\W.app\Contents\Helpers\watchmymedia`:    "",
 	} {
 		if got := BundleOf(exe); got != want {
 			t.Errorf("BundleOf(%q) = %q, want %q", exe, got, want)

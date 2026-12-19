@@ -5,7 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"path/filepath"
+	"path"
 	"regexp"
 	"time"
 
@@ -52,12 +52,14 @@ const AppName = "WatchMyMedia.app"
 
 // BundleOf is the app whose helper program exe is (<x>.app for
 // <x>.app/Contents/Helpers/watchmymedia), "" when exe isn't in an app:
-// such a program has no installer.
+// such a program has no installer. exe is a macOS path, so it is read with
+// path, whose separator is the Mac's on every system the rule is tested on,
+// and not filepath, which splits on \ on Windows.
 func BundleOf(exe string) string {
-	helpers := filepath.Dir(exe)
-	contents := filepath.Dir(helpers)
-	app := filepath.Dir(contents)
-	if !filepath.IsAbs(exe) || filepath.Base(helpers) != "Helpers" || filepath.Base(contents) != "Contents" || filepath.Ext(app) != ".app" {
+	helpers := path.Dir(exe)
+	contents := path.Dir(helpers)
+	app := path.Dir(contents)
+	if !path.IsAbs(exe) || path.Base(helpers) != "Helpers" || path.Base(contents) != "Contents" || path.Ext(app) != ".app" {
 		return ""
 	}
 	return app
