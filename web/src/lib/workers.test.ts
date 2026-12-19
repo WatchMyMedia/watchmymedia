@@ -6,7 +6,7 @@ import {
   addStep, appDownload, approvedWords, awayCodeWords, codeFromLink, notApprovedWords, approveStepWords, approveWords, arrived, askedAgo, askedAtWords, askingFrom, askingTitle, capacity, checkDraft, chooseStart,
   codeFieldWords, dockerGpuOf, dockerLine, draftChanged, duplicateWords, joinsWithKey, encoderNameWords, fileRequest, freeKeyName, gpuFault, hubStatus, installWords, joinCode, joinedWords, joinPrintout, joinReadyWords,
   joinStep, keyLine, limitChoices, limitLine, machineActivityLine, machineKind, makeKeyRefusal, noWorkersYet, placeOf, readyWords, removeMachineWords, requestGoneWords,
-  nameLike, nameLikeWords, notSeenSince, renameRefusal, requestRefusalWords, revokeWords, sameResults, seenIn, settingsNote, startDraft, stepsFor, systemWords, turnedAwayWords, typedCode, waitedWords, wrongCodeWords, waitingFor, waitingReasons, workerChecks,
+  nameLike, nameLikeWords, skeleton, notSeenSince, renameRefusal, requestRefusalWords, revokeWords, sameResults, seenIn, settingsNote, startDraft, stepsFor, systemWords, turnedAwayWords, typedCode, waitedWords, wrongCodeWords, waitingFor, waitingReasons, workerChecks,
   versionWords, workerLede, workerLine, workerPagePoll, workerPill, workerProblemWords,
 } from './workers'
 import { caps, COMMANDS, emptyHub, hub, key, macRequest, macWorker, noGpu, NOW, RELEASE, request, VERSION, worker } from './workersStandIns'
@@ -322,6 +322,20 @@ describe('joining by approval', () => {
     expect(nameLike('Den PC Two', workers)).toBeUndefined()
     expect(nameLike('Den PCs', workers)).toBeUndefined()
     expect(nameLike('nas-box', workers)).toBeUndefined()
+    // Names that look the same, spelled otherwise: Cyrillic Р and С, a dash for a space, full-width letters, I for l, 0 for O, rn for m, a mark.
+    expect(nameLike('Den \u0420\u0421', workers)).toBe('Den PC')
+    expect(nameLike('den-pc', workers)).toBe('Den PC')
+    expect(nameLike('Ｄｅｎ ＰＣ', workers)).toBe('Den PC')
+    expect(nameLike('De\u200bn PC', workers)).toBe('Den PC')
+    expect(nameLike('Dén PC', workers)).toBe('Den PC')
+    const more = [worker('Robin’s Mac mini'), worker('office')]
+    expect(nameLike('Robin\'s Mac mlni', more)).toBe('Robin’s Mac mini')
+    expect(nameLike('Robin’s Mac rnini', more)).toBe('Robin’s Mac mini')
+    expect(nameLike('0ffice', more)).toBe('office')
+    expect(nameLike('Robin’s Mac mini 2', more)).toBe('Robin’s Mac mini')
+    expect(nameLike('Robin’s MacBook', more)).toBeUndefined()
+    expect(skeleton('Ⅿac')).toBe(skeleton('Mac'))
+    expect(skeleton('nas-box')).not.toBe(skeleton('nas-bot'))
     expect(nameLikeWords('Den PC')).toBe('A worker is already called Den PC. If this is that machine set up again, remove the old one once this one joins; if not, check it’s one you started.')
   })
 

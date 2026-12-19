@@ -12,7 +12,7 @@ import { forgetSignedInForApp, noteAnsweredForApp, signedInForApp, signsOutAfter
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { APP_RETURN, approvedWords, approveSearch, approveWords, askedAtWords, awayCodeWords, codeFromLink, notApprovedWords, requestGoneWords } from '../../../lib/workers'
 import { useAnswerRequest } from './useAnswerRequest'
-import { AskingMachine, CodeField, NameLikeNote } from './Workers'
+import { AskingMachine, CodeField, NameLikeNote, Stated } from './Workers'
 
 const hubHref = settingsHref('transcoding')
 const crumbs = settingsCrumbs('transcoding', { label: 'Approve a worker' })
@@ -150,7 +150,7 @@ function Question({ request: r, code, fromApp, workers, serverName, admin, onApp
     <FlowFrame
       {...frame}
       forMembers={forMembers}
-      title={words.title}
+      title={<Stated text={words.title} stated={[r.name]} />}
       lede={words.lede}
       back={notNow(fromApp, app.back, notApprovedWords(r))}
       next={{ label: 'Approve', guarded: true, busy: answer.approve.isPending || leaving, busyLabel: 'Approving…', disabled: answer.busy || leaving, onClick: approve }}
@@ -183,7 +183,7 @@ function ApprovedPage({ request: r, worker, fromApp }: { request: JoinRequest; w
   const words = approvedWords({ ...r, name: worker.name }, fromApp)
   const page = settingsHref('transcoding', 'workers', worker.name)
   return (
-    <FlowFrame {...frame} finished="ok" title={words.title} lede={words.lede}
+    <FlowFrame {...frame} finished="ok" title={<Stated text={words.title} stated={[worker.name]} />} lede={words.lede}
       extra={<Button onClick={() => go(page)} className="flex-1 sm:flex-none">Open its page</Button>}
       next={{ label: 'Done', href: hubHref }}>
       <p className="text-sm text-neutral-400">It is listed on the <HrefLink href={hubHref} className="text-neutral-100 underline">Transcoding page</HrefLink> with the other machines that convert.</p>

@@ -20,7 +20,7 @@ import {
   type AddDraft, type Check, type DockerGpu, type DraftErrors, type HeldKey, type JoinPlace, type Seen,
 } from '../../../lib/workers'
 import { useAnswerRequest } from './useAnswerRequest'
-import { AskingMachine, AskingRow, CodeField, NameLikeNote } from './Workers'
+import { AskingMachine, AskingRow, CodeField, MachineName, NameLikeNote, nameClamp, Stated } from './Workers'
 import { useSettingsAccess } from '../shared'
 
 const hubHref = settingsHref('transcoding')
@@ -521,8 +521,8 @@ export function JoinStartStep({ place, hub, waiting, dockerGpu, onDockerGpu, onP
   const serverName = server.data?.name?.trim() || 'this server'
   const address = hub.addresses[0] ?? ''
   const already = waiting.length > 0 && (
-    <Message tone="info" className="mb-5" title={waiting.length === 1 ? `${waiting[0].name} is asking already` : `${waiting.length} machines like it are asking already`}
-      actions={<Button small onClick={() => go(href('approve'))}>{waiting.length === 1 ? `Approve ${waiting[0].name}` : 'Approve one'}</Button>}>
+    <Message tone="info" className="mb-5" title={waiting.length === 1 ? <Stated text={`${waiting[0].name} is asking already`} stated={[waiting[0].name]} /> : `${waiting.length} machines like it are asking already`}
+      actions={<Button small onClick={() => go(href('approve'))}>{waiting.length === 1 ? <span className={`${nameClamp} text-left`}>Approve <bdi>{waiting[0].name}</bdi></span> : 'Approve one'}</Button>}>
       If it’s the one you started, approve it now.
     </Message>
   )
@@ -666,9 +666,9 @@ function ApproveOne({ request: r, words, help, workers, onApproved }: { request:
   const answer = useAnswerRequest(r, { approved: onApproved })
   const [typed, setTyped] = useState('')
   return (
-    <FlowFrame {...joinFrame('approve')} title={words.title} lede={words.lede} help={help}
+    <FlowFrame {...joinFrame('approve')} title={<Stated text={words.title} stated={[r.name]} />} lede={words.lede} help={help}
       back={{ label: 'Back', href: href('start') }}
-      next={{ label: `Approve ${r.name}`, guarded: true, busy: answer.approve.isPending, busyLabel: 'Approving…', disabled: answer.busy, onClick: () => answer.approveWith(typed) }}>
+      next={{ label: <span className={`${nameClamp} text-left`}>Approve <bdi>{r.name}</bdi></span>, guarded: true, busy: answer.approve.isPending, busyLabel: 'Approving…', disabled: answer.busy, onClick: () => answer.approveWith(typed) }}>
       <Card>
         <AskingMachine request={r} asked={askedAtWords(r.askedAt)}>
           <div className="mt-3">
@@ -702,10 +702,10 @@ export function JoinReadyStep({ name, place, hub }: { name: string; place: JoinP
   if (!w.joined && !takesPlays(w)) {
     const words = approvedWords(w)
     return (
-      <FlowFrame {...joinFrame('ready')} title={words.title} lede={words.lede}
+      <FlowFrame {...joinFrame('ready')} title={<Stated text={words.title} stated={[w.name]} />} lede={words.lede}
         next={{ label: 'Exit and check later', href: hubHref, variant: 'secondary' }}>
         <Card>
-          <CheckRow check={{ state: 'run', title: `Waiting for ${w.name} to join`, text: 'It hears it was approved and joins by itself, usually within a few seconds. This page shows its test when it does.' }} />
+          <CheckRow check={{ state: 'run', title: <Stated text={`Waiting for ${w.name} to join`} stated={[w.name]} />, text: 'It hears it was approved and joins by itself, usually within a few seconds. This page shows its test when it does.' }} />
         </Card>
       </FlowFrame>
     )
@@ -722,7 +722,7 @@ export function JoinReadyStep({ name, place, hub }: { name: string; place: JoinP
   }
   const words = joinReadyWords(w, hub)
   return (
-    <FlowFrame {...joinFrame('ready')} finished="ok" title={words.title} lede={words.lede}
+    <FlowFrame {...joinFrame('ready')} finished="ok" title={<Stated text={words.title} stated={[w.name]} />} lede={<Stated text={words.lede} stated={[w.name]} />}
       extra={<Button onClick={() => go('/activity')} className="flex-1 sm:flex-none">Open Activity</Button>}
       next={{ label: 'Done', href: hubHref }}>
       <Outcome changed={words.changed} next={words.next} />
@@ -740,7 +740,7 @@ const checkLook: Record<Check['state'], string> = {
 }
 const checkSaid: Record<Check['state'], string> = { ok: 'Passed: ', warn: 'Needs a fix: ', run: 'Running: ', wait: 'Waits: ' }
 
-function CheckRow({ check, children }: { check: Check; children?: ReactNode }) {
+function CheckRow({ check, children }: { check: Omit<Check, 'title'> & { title: ReactNode }; children?: ReactNode }) {
   return (
     <div className="flex items-start gap-3 px-4 py-3 sm:px-5">
       <span aria-hidden="true" className={`mt-px grid size-[22px] shrink-0 place-items-center rounded-full text-xs font-bold ${checkLook[check.state]}`}>
@@ -843,7 +843,7 @@ function JoinedWorker({ worker: w, keyName, hint, version, same }: { worker: Wor
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-5">
           <div className="min-w-0 flex-1 basis-48">
             <div className="flex flex-wrap items-center gap-2">
-              <h4 id={id} className="font-semibold break-words">{w.name}</h4>
+              <MachineName id={id} name={w.name} className="font-semibold" />
               <Pill tone={pill.tone}>{pill.busy && <Spinner />}{pill.label}</Pill>
             </div>
             {folded && <p className="mt-0.5 text-sm text-neutral-400">All {checks.length} checks passed, with the same results as {same}.</p>}

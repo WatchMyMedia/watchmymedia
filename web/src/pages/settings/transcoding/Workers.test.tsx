@@ -56,7 +56,8 @@ async function draw(node: ReactNode, { admin = true, away = false, path = '/sett
   )
 }
 
-const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, '\'').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim()
+// What a machine stated is set apart in <bdi> inside a sentence, so it adds no space.
+const text = (html: string) => html.replace(/<\/?bdi>/g, '').replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, '\'').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim()
 
 async function hubPage(h: WorkersHub, away = false) {
   qc.setQueryData(workersHubQuery.queryKey, h)
@@ -128,8 +129,11 @@ describe('machines asking to join', () => {
   it('each with its name, system and address, Approve… and Turn away, and the note; never its code', async () => {
     const { html, words } = await hubPage(hub({ requests: [request({ askedAt: '2026-12-18T19:58:00Z' }), macRequest({ askedAt: '2026-12-18T20:00:00Z' })] }))
     expect(words).toContain('2 machines are asking to help')
-    expect(words).toContain('nas-box Linux · Intel N100 · 192.0.2.31 · asked 2 minutes ago')
-    expect(words).toContain('Robin’s Mac mini Mac mini with M4 · 192.0.2.23 · asked just now')
+    // What the machine states, then when it asked and, after the page's own word, the address the server saw.
+    expect(words).toContain('nas-box Linux · Intel N100 · asked 2 minutes ago from 192.0.2.31')
+    expect(words).toContain('Robin’s Mac mini Mac mini with M4 · asked just now from 192.0.2.23')
+    expect(html).toContain('<bdi>Linux · Intel N100</bdi>')
+    expect(html).toMatch(/title="nas-box" class="line-clamp-2[^"]*"><bdi>nas-box<\/bdi>/)
     // The admin types the code from the machine, so the page never shows it.
     expect(html).not.toContain('7KQ2')
     expect(html).not.toContain('4F7K')
@@ -171,7 +175,7 @@ describe('the approval page', () => {
     const words = text(html)
     expect(words).toContain('Let this Mac convert for Lantern House?')
     expect(words).toContain('It can’t see accounts or change settings.')
-    expect(words).toContain('Robin’s Mac mini Mac mini with M4 · 192.0.2.23 · asked at')
+    expect(words).toMatch(/Robin’s Mac mini Mac mini with M4 · asked at \d{1,2}:00( [AP]M)? from 192\.0\.2\.23/)
     expect(html).not.toContain('<input')
     expect(words).not.toContain('Turn it away')
     expect(words).toContain('Signed in as Robin, an admin. The Mac gets a key of its own; your password stays with the server.')
@@ -184,7 +188,7 @@ describe('the approval page', () => {
     const html = await draw(<ApproveWorkerPage />, { path: `${at('4F7K')}&from=app` })
     const words = text(html)
     expect(words).toContain('Let this Mac convert for Lantern House?')
-    expect(words).toContain('Robin’s Mac mini Mac mini with M4 · 192.0.2.23 · asked at')
+    expect(words).toMatch(/Robin’s Mac mini Mac mini with M4 · asked at \d{1,2}:00( [AP]M)? from 192\.0\.2\.23/)
     expect(words).toContain('You opened this away from the Mac, so type the code it shows. The link alone can’t approve it.')
     expect(words).toContain('Code Robin’s Mac mini shows')
     expect(words).toContain('In the WatchMyMedia app on that Mac.')
@@ -419,8 +423,10 @@ describe('Add a worker', () => {
     const html = await draw(<ApproveStep place="linux" asking={[request()]} onApproved={noop} />, { path: `${base}/approve`, away: true })
     const words = text(html)
     expect(words).toContain('Approve nas-box')
+    // The name in the button is set apart and held to two lines, however long it is.
+    expect(html).toMatch(/<span class="line-clamp-2[^"]*">Approve <bdi>nas-box<\/bdi><\/span>/)
     expect(words).toContain('A machine asked to help convert for this server. Type the code it shows to approve it.')
-    expect(words).toContain('Linux · Intel N100 · 192.0.2.31 · asked at')
+    expect(words).toMatch(/Linux · Intel N100 · asked at \d{1,2}:58( [AP]M)? from 192\.0\.2\.31/)
     expect(words).toContain('Code nas-box shows In the terminal where you ran the command, or in its log.')
     expect(html).not.toContain('7KQ2')
     expect(html).toMatch(/<input[^>]*value=""/)

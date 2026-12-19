@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { problemOf } from '../../../api/problems'
 import { visibleConfirmationError } from '../../../api/withConfirm'
@@ -10,10 +10,11 @@ import { Icon, OpensElsewhere } from '../../../components/Icon'
 import { MachineIcon, MachineLoad } from '../../../components/MachineLoad'
 import { machineRow } from '../../../components/machineRow'
 import { useNow } from '../../../components/useNow'
+import { statedParts } from '../../../lib/stated'
 import { useAnswerRequest } from './useAnswerRequest'
 import { settingsHref } from '../../../lib/settingsRoutes'
 import {
-  ASKING_NOTE, askedAgo, askingTitle, codeFieldWords, CONFIGURED_KEY, hubStatus, isApp, keyLine, PLACEMENT_CONFIGURED, PLACEMENTS, placementSaved, revokeWords, systemWords,
+  ASKING_NOTE, askedAgo, askedFromWords, askingTitle, codeFieldWords, CONFIGURED_KEY, hubStatus, isApp, keyLine, PLACEMENT_CONFIGURED, PLACEMENTS, placementSaved, revokeWords, systemWords,
   nameLike, nameLikeWords, turnedAwayWords, WORKERS_GUIDE, workerLine, workerPill, workerProblemWords,
 } from '../../../lib/workers'
 
@@ -93,7 +94,7 @@ export function WhereConvertedSection({ hub, server, problem }: { hub: WorkersHu
               <MachineIcon worker computer={isApp(w.install)} />
               <div className={machineRow.words}>
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                  <h4 className="min-w-0 font-medium break-words">{w.name}</h4>
+                  <MachineName name={w.name} className="min-w-0 font-medium" />
                   <Pill tone={pill.tone}>{pill.busy && <Spinner />}{pill.label}</Pill>
                 </div>
                 <p className="mt-0.5 text-sm break-words text-neutral-400">{workerLine(w, hub.version, now)}</p>
@@ -208,6 +209,17 @@ export function RevokeKeyDialog({ k, hub, onClose }: { k: WorkerKey; hub: Pick<W
 
 // ---------------------------------------------------------------- machines asking to join
 
+/** A page's own sentence with what a machine stated in it set apart (lib/stated.ts). */
+export function Stated({ text, stated }: { text: string; stated: readonly (string | null | undefined)[] }) {
+  return statedParts(text, stated).map((p, i) => (p.stated ? <bdi key={i}>{p.text}</bdi> : <Fragment key={i}>{p.text}</Fragment>))
+}
+
+/** A machine's name where it stands alone: set apart, and two lines at most, with the whole of it on hover. */
+export const nameClamp = 'line-clamp-2 [overflow-wrap:anywhere]'
+export function MachineName({ name, as: Tag = 'h4', className = '', id }: { name: string; as?: 'h4' | 'h3' | 'span'; className?: string; id?: string }) {
+  return <Tag id={id} title={name} className={`${nameClamp} ${className}`}><bdi>{name}</bdi></Tag>
+}
+
 /**
  * The field an admin types a machine's code in, read off the machine: it
  * isn't shown here, so a hurried click can't approve a machine nobody
@@ -227,7 +239,7 @@ export function CodeField({ request, value, onChange, onEnter, error, autoFocus,
 }) {
   const words = codeFieldWords(request)
   return (
-    <Field label={words.label} hint={words.hint} error={error}>
+    <Field label={<Stated text={words.label} stated={[request.name]} />} hint={words.hint} error={error && <Stated text={error} stated={[request.name]} />}>
       {(field) => (
         <div className="flex flex-wrap items-center gap-2">
           <input {...field} value={value} onChange={(e) => onChange(e.target.value.toUpperCase().replace(/[\s-]/g, '').slice(0, 4))} autoFocus={autoFocus}
@@ -244,21 +256,26 @@ export function CodeField({ request, value, onChange, onEnter, error, autoFocus,
 /** A caution under a machine asking whose name is like a worker's: it may be that machine set up again. */
 export function NameLikeNote({ request: r, workers }: { request: JoinRequest; workers: readonly Worker[] | undefined }) {
   const like = workers && nameLike(r.name, workers)
-  return like ? <Message tone="warn" className="mt-3">{nameLikeWords(like)}</Message> : null
+  return like ? <Message tone="warn" className="mt-3"><Stated text={nameLikeWords(like)} stated={[like]} /></Message> : null
 }
 
-/** A machine asking: what it is, where from and when, and what can be done with it. */
+/**
+ * A machine asking: what it is, when and where from, and what can be done
+ * with it. What it says it is, it states itself, so it is set apart; the
+ * address is the server's, after the page's own "from", never joined to
+ * what the machine stated.
+ */
 export function AskingMachine({ request: r, asked, actions, children }: { request: JoinRequest; asked: string; actions?: ReactNode; children?: ReactNode }) {
   const what = systemWords(r.system, r.install)
+  const when = askedFromWords(asked, !!what)
   return (
     <div className="flex items-start gap-3.5 px-4 py-3.5 sm:px-5">
       <MachineIcon worker computer={isApp(r.install)} />
       <div className="min-w-0 flex-1">
-        <h4 className="font-semibold break-words">{r.name}</h4>
+        <MachineName name={r.name} className="font-semibold" />
         <p className="mt-0.5 text-sm break-words text-neutral-400">
-          {what && `${what} · `}
-          <span className="font-mono text-[0.95em]">{r.address}</span>
-          {asked && ` · ${asked}`}
+          {what && <><bdi>{what}</bdi> · </>}
+          {when} <span className="font-mono text-[0.95em]">{r.address}</span>
         </p>
         {actions && <div className="mt-2.5 flex flex-wrap items-center gap-2">{actions}</div>}
         {children}
@@ -270,7 +287,7 @@ export function AskingMachine({ request: r, asked, actions, children }: { reques
 /** Transcoding's list of machines asking, above the machines that convert; what was just answered stays said here. */
 export function AskingSection({ requests, workers }: { requests: readonly JoinRequest[]; workers: readonly Worker[] }) {
   const now = useNow(30_000)
-  const [said, setSaid] = useState<{ tone: 'ok' | 'info'; title: string; body: ReactNode } | null>(null)
+  const [said, setSaid] = useState<{ tone: 'ok' | 'info'; title: ReactNode; body: ReactNode } | null>(null)
   if (!requests.length && !said) return null
   return (
     <Section title={requests.length ? askingTitle(requests.length) : 'Machines asking to help'}>
@@ -281,12 +298,12 @@ export function AskingSection({ requests, workers }: { requests: readonly JoinRe
             {requests.map((r) => (
               <AskingRow key={r.id} request={r} now={now} workers={workers}
                 onApproved={(w) => setSaid({
-                  tone: 'ok', title: `${w.name} is approved`,
+                  tone: 'ok', title: <Stated text={`${w.name} is approved`} stated={[w.name]} />,
                   body: <>It tests what it converts with, about a minute, then takes plays. <HrefLink href={settingsHref('transcoding', 'workers', w.name)} className="text-neutral-100 underline">Open its page</HrefLink></>,
                 })}
                 onTurnedAway={() => {
                   const words = turnedAwayWords(r)
-                  setSaid({ tone: 'info', title: words.title, body: words.lede })
+                  setSaid({ tone: 'info', title: <Stated text={words.title} stated={[r.name]} />, body: words.lede })
                 }} />
             ))}
           </Card>

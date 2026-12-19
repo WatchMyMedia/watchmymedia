@@ -771,6 +771,15 @@ export function askedAgo(askedAt: string, now = Date.now()): string {
   return m < 60 ? `asked ${plural(m, 'minute')} ago` : `asked at ${timeOfDay(Date.parse(askedAt))}`
 }
 
+/**
+ * When and where from, before the address the server saw it at: "asked 2
+ * minutes ago from", or "Asked just now from" leading the line.
+ */
+export function askedFromWords(asked: string, after: boolean): string {
+  if (!asked) return after ? 'from' : 'From'
+  return `${after ? asked : asked.charAt(0).toUpperCase() + asked.slice(1)} from`
+}
+
 /** When it asked, where the time is compared with the machine's: "asked at 20:42". */
 export function askedAtWords(askedAt: string, locale?: string): string {
   const at = Date.parse(askedAt)
@@ -859,16 +868,40 @@ export function wrongCodeWords(r: Pick<Named, 'name'>): string {
 
 export { APP_RETURN, approveSearch } from './joinCode'
 
+// Letters from other scripts and signs that are drawn like a Latin
+// letter, and Latin letters drawn alike, each as the one it is read as.
+const LOOKS_LIKE: Record<string, string> = {
+  а: 'a', в: 'b', е: 'e', ё: 'e', к: 'k', м: 'm', н: 'h', о: 'o', р: 'p', с: 'c', т: 't', у: 'y', х: 'x', і: 'l', ї: 'l', ј: 'j', ѕ: 's', ԁ: 'd', ԛ: 'q', ԝ: 'w', һ: 'h', ӏ: 'l', ɡ: 'g', ı: 'l',
+  α: 'a', β: 'b', ε: 'e', η: 'n', ι: 'l', κ: 'k', μ: 'u', ν: 'v', ο: 'o', ρ: 'p', τ: 't', υ: 'u', χ: 'x', ϲ: 'c', ω: 'w',
+  0: 'o', 1: 'l', i: 'l', '|': 'l', '!': 'l', '5': 's', ß: 'ss',
+}
+
 /**
- * The worker a machine asking may be set up again as: one called what it
- * asks to be, or what the server numbered it after ("Den PC 2" beside
- * "Den PC").
+ * A name as it looks rather than as it is spelled, for telling look-alikes
+ * apart: compatibility forms folded (full-width letters, ligatures), case
+ * and accents gone, letters of other scripts drawn like a Latin one read as
+ * it, letters drawn alike (I, l, 1; O, 0; rn and m) as one, and spaces,
+ * invisible characters and joining punctuation left out.
+ */
+export function skeleton(name: string): string {
+  const folded = name.normalize('NFKC').toLocaleLowerCase('en').normalize('NFD').replace(/\p{M}/gu, '')
+  return [...folded].map((c) => LOOKS_LIKE[c] ?? c).join('')
+    .replace(/[\s\p{Cf}_.,'’‘ʼ`´\-‐‑‒–—−]+/gu, '')
+    .replace(/rn/g, 'm').replace(/vv/g, 'w').replace(/cl/g, 'd')
+}
+
+/**
+ * The worker a machine asking may be, or pass for: one whose name looks
+ * the same (by its skeleton, so "Den РС" in Cyrillic and "den-pc" are
+ * "Den PC"), or what the server numbered it after ("Den PC 2" beside "Den
+ * PC").
  */
 export function nameLike(asked: string, workers: readonly Pick<Worker, 'name'>[]): string | undefined {
-  const a = asked.trim().toLocaleLowerCase()
+  const a = skeleton(asked)
+  const unnumbered = skeleton(asked.trim().replace(/\s+\d+$/, ''))
   return workers.find((w) => {
-    const n = w.name.trim().toLocaleLowerCase()
-    return a === n || (a.startsWith(`${n} `) && /^\d+$/.test(a.slice(n.length + 1)))
+    const n = skeleton(w.name)
+    return a === n || unnumbered === n
   })?.name
 }
 

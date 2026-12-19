@@ -12,6 +12,7 @@ import { errorText, useGo, useInstantSave } from '../../../components/settings/h
 import { CommandLine } from '../../../components/CommandLine'
 import { MachineLoad } from '../../../components/MachineLoad'
 import { RenameForm } from '../../../components/settings/RenameForm'
+import { MachineName } from './Workers'
 import { useNow } from '../../../components/useNow'
 import { plural } from '../../../lib/format'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
@@ -103,7 +104,7 @@ function WorkerSections({ w, serverVersion }: { w: WorkerDetail; serverVersion: 
       : <Message tone="info" title={`${w.name} is finishing ${plural(w.used, 'play')}`}>No new plays start on it. This page says when it is safe to stop.</Message>
   }
   return (
-    <HubPage crumbs={crumbs} title={w.name} pill={{ tone: pill.tone, label: <>{pill.busy && <Spinner />}{pill.label}</> }} lede={lede} banner={banner}>
+    <HubPage crumbs={crumbs} title={<MachineName as="span" name={w.name} />} pill={{ tone: pill.tone, label: <>{pill.busy && <Spinner />}{pill.label}</> }} lede={lede} banner={banner}>
       <ConvertingSection w={w} />
       <SettingsSection w={w} onSaved={put} />
       <Section title="What it can do">
