@@ -8,9 +8,9 @@ import { Icon } from '../components/Icon'
 import { usePasskeySupport } from '../components/passkeys'
 import { SignInCheck } from '../components/SignInCheck'
 import { usePasskeySignIn } from '../components/usePasskeySignIn'
-import { answeredForAppHere, appLinkCode, forgetSignedInForApp, linkSearch, noteSignedInForApp } from '../lib/appLink'
+import { useApprovalLink } from '../components/approvalLink'
+import { approvalAnsweredHere, appLinkCode, forgetSignedInForApp, forgetSignedInToApprove, linkSearch, noteSignedInForApp, noteSignedInToApprove } from '../lib/appLink'
 import { gaveToken, tokenToSend, type CheckToken } from '../lib/checkToken'
-import { approveSearch } from '../lib/joinCode'
 import { parseSettingsPath } from '../lib/settingsRoutes'
 
 /** Sign-in, or first-run admin creation when no account exists yet. */
@@ -32,14 +32,15 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
   // Reached from a TV's QR code or the app's link page: say why a sign-in comes first.
   const path = useRouterState({ select: (s) => s.location.pathname })
   const linking = path === '/link'
-  // The Mac and Windows apps open the approval page for the machine they run on.
+  // The approval page, which the Mac and Windows apps open for the machine they run on.
   const approving = parseSettingsPath(path)?.task === 'approve-worker'
-  // An app's link for its own sign-in, or for approving the machine it runs
-  // on: remember that this page signed in here for that code (lib/appLink.ts).
+  // An app's link for its own sign-in: remember that this page signed in
+  // here for that code. A sign-in on the approval page is for the request
+  // it names alone, and is noted for the tab (lib/appLink.ts).
   const appCode = useRouterState({ select: (s) => appLinkCode(linkSearch(s.location.search)) })
-  const searchStr = useRouterState({ select: (s) => s.location.searchStr })
-  const approval = approving ? approveSearch(searchStr) : null
-  const forApp = linking ? appCode : approval?.fromApp ? approval.code : null
+  const approval = useApprovalLink(approving)
+  const forApp = linking ? appCode : null
+  const forApproval = approving ? approval.request : null
   // Passkeys show once someone has made one at this address, in a browser
   // that can use them here. The passkey path doesn't wait for the check.
   const { support } = usePasskeySupport()
@@ -47,15 +48,16 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
   const { signedIn: passkeySignedIn } = auth
   const signedIn = useCallback(async (user: User) => {
     if (forApp) noteSignedInForApp(forApp)
+    if (forApproval) noteSignedInToApprove(forApproval)
     await passkeySignedIn(user)
-  }, [forApp, passkeySignedIn])
+  }, [forApp, forApproval, passkeySignedIn])
   const passkey = usePasskeySignIn(passkeys, signedIn)
 
   const server = useQuery(serverQuery)
   const serverName = server.data?.name
 
-  // Approved for an app, which ended the sign-in made for it: say so, with nothing to sign in to.
-  const answeredHere = approving ? answeredForAppHere() : null
+  // Answered on the approval page, which ended the sign-in made for it: say so, with nothing to sign in to.
+  const answeredHere = approving ? approvalAnsweredHere() : null
   if (answeredHere) {
     return (
       <Card serverName={serverName} title={answeredHere.title} sub={answeredHere.lede}>
@@ -107,10 +109,12 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
             if (setup) await auth.setup(name, password, token ?? undefined)
             else {
               if (forApp) noteSignedInForApp(forApp)
+              if (forApproval) noteSignedInToApprove(forApproval)
               await auth.login(name, password, token ?? undefined)
             }
           } catch (err) {
             if (forApp) forgetSignedInForApp()
+            if (forApproval) forgetSignedInToApprove(forApproval)
             setError(err instanceof Error ? err.message : String(err))
             setHeld(null)
             setWidget((n) => n + 1)

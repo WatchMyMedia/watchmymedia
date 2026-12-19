@@ -3,13 +3,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { workersHubLookingQuery, WORKERS_LOOK_EVERY_MS } from '../api/workers'
 import { activityCapacity, kindsLine, nowSentence } from './activityWords'
 import {
-  addStep, APP_ANSWER_MS, appDownload, approvedWords, codeMatchWords, grantOutcome, grantReturn, grantWords, notApprovedWords, signOutFailedWords, approveStepWords, approveWords, arrived, askedAgo, askedAtWords, askingFrom, askingTitle, capacity, checkDraft, chooseStart,
+  addStep, APP_ANSWER_MS, appDownload, approvedFor, approvedWords, grantKeptWords, grantReturn, grantStandsWords, requestOutcome, grantWords, notApprovedWords, signOutFailedWords, approveStepWords, approveWords, arrived, askedAgo, askedAtWords, askingFrom, askingTitle, capacity, checkDraft, chooseStart,
   codeFieldWords, dockerGpuOf, dockerLine, draftChanged, duplicateWords, joinsWithKey, encoderNameWords, fileRequest, freeKeyName, gpuFault, hubStatus, installWords, joinCode, joinedWords, joinPrintout, joinReadyWords,
   joinStep, keyLine, limitChoices, limitLine, machineActivityLine, machineKind, makeKeyRefusal, noWorkersYet, placeOf, readyWords, removedWords, removeMachineWords, requestGoneWords,
   nameLikeWords, notSeenSince, renameRefusal, requestRefusalWords, revokeWords, sameResults, seenIn, settingsNote, startDraft, stepsFor, systemWords, turnedAwayWords, typedCode, waitedWords, wrongCodeWords, waitingFor, waitingReasons, workerChecks,
   versionWords, foldStopped, foldedWords, workerLede, workerLine, workerPagePoll, workerPill, workerProblemWords, keptJoin, takePlaysWords, playsForWords, askingSlots, askingSlotWords, holdFor, holdLine, holdsListed, untilWords,
 } from './workers'
 import { caps, COMMANDS, emptyHub, hub, key, macRequest, macWorker, noGpu, NOW, RELEASE, request, VERSION, worker } from './workersStandIns'
+import { APP_RETURN } from './joinCode'
+
+// The content policy the server sends with every page when no sign-in check, Cast or YouTube is on; the server's tests hold it to what it serves.
+const [servedPolicy = ''] = Object.values(import.meta.glob<string>('../../../server/internal/api/testdata/csp-default.txt', { query: '?raw', import: 'default', eager: true }))
 
 describe('the machines', () => {
   it('counts only machines that take plays, and every play converting', () => {
@@ -377,32 +381,63 @@ describe('joining by approval', () => {
     expect(turnedAwayWords(request()).lede).toBe('It can’t ask again for a day. Nothing was made for it.')
   })
 
-  it('hands the machine’s own app a grant to finish with, and watches the request', () => {
+  it('hands the machine’s own app a grant to finish with, and finds the worker the request became', () => {
     expect(grantReturn('r2', 'g-1/2+3')).toBe('watchmymedia-worker://approved?request=r2&grant=g-1%2F2%2B3')
-    const before = hub({ workers: [worker('node-a')], requests: [macRequest()] })
-    const keys = before.workers.filter((w) => w.ownKey).map((w) => w.keyId)
-    expect(grantOutcome('r2', before, keys)).toEqual({ state: 'asking' })
-    const joined = macWorker({ keyId: 9 })
-    expect(grantOutcome('r2', hub({ workers: [worker('node-a'), joined], requests: [] }), keys)).toEqual({ state: 'approved', worker: joined })
-    // A worker with its own key that was there already isn't this one.
-    expect(grantOutcome('r2', hub({ workers: [worker('node-a'), joined], requests: [] }), [...keys, 9])).toEqual({ state: 'gone' })
-    expect(grantOutcome('r2', undefined, keys)).toEqual({ state: 'asking' })
+    // Firefox opens it in a frame, which the page's content policy has to allow.
+    expect(servedPolicy).toContain('default-src')
+    const frameSrc = servedPolicy.split(';').map((d) => d.trim().split(/\s+/)).find(([name]) => name === 'frame-src')?.slice(1) ?? []
+    for (const url of [grantReturn('r2', 'g'), ...Object.values(APP_RETURN)]) expect(frameSrc).toContain(new URL(url).protocol)
+    const mac = macRequest()
+    expect(requestOutcome(mac, hub({ workers: [worker('node-a')], requests: [mac] }))).toEqual({ state: 'asking' })
+    const joined = macWorker({ approvedAt: '2026-12-18T20:01:00Z' })
+    expect(requestOutcome(mac, hub({ workers: [worker('node-a'), joined], requests: [] }))).toEqual({ state: 'approved', worker: joined })
+    // Still listed while its worker is being made: asking, not gone.
+    expect(requestOutcome(mac, hub({ workers: [worker('node-a'), joined], requests: [mac] }))).toEqual({ state: 'asking' })
+    // An older worker of its name, or another machine approved meanwhile, isn't it.
+    expect(requestOutcome(mac, hub({ workers: [macWorker({ approvedAt: '2026-12-01T10:00:00Z' })], requests: [] }))).toEqual({ state: 'gone' })
+    expect(requestOutcome(mac, hub({ workers: [worker('Den PC', { ownKey: true, approvedAt: '2026-12-18T20:01:00Z' })], requests: [] }))).toEqual({ state: 'gone' })
+    expect(approvedFor(mac, [macWorker({ approvedAt: '2026-12-01T10:00:00Z' }), joined])).toBe(joined)
+    expect(approvedFor(mac, undefined)).toBeUndefined()
     expect(APP_ANSWER_MS).toBe(10_000)
+  })
+
+  it('waits for the machine’s own app without blaming the browser or the app', () => {
     const mac = grantWords(macRequest())
     expect(mac.finishing).toEqual({ title: 'Finishing on this Mac', lede: 'The WatchMyMedia app on this Mac finishes approving it. This page says when it has.', wait: 'Waiting for the WatchMyMedia app on this Mac' })
     // Where the person is, it never says.
-    expect(mac.silent).toEqual({ title: 'The WatchMyMedia app on this Mac didn’t answer', lede: 'Nothing is approved yet. Type the code the Mac shows to approve it here.' })
-    expect(grantWords(macRequest({ install: 'windows-app', system: { os: 'windows', arch: 'amd64' } })).silent.lede).toBe('Nothing is approved yet. Type the code the PC shows to approve it here.')
-    expect(codeMatchWords(macRequest())).toBe('The code matches the one on the Mac.')
-    expect(codeMatchWords(macRequest({ install: 'windows-app', system: { os: 'windows', arch: 'amd64' } }))).toBe('The code matches the one on the PC.')
-    expect(signOutFailedWords('Robin', 'the server didn’t answer')).toEqual({ title: 'This browser is still signed in as Robin', body: 'The server didn’t answer. Sign out from your account menu, or close this window.' })
+    expect(mac.silent).toEqual({ title: 'Still waiting for the WatchMyMedia app on this Mac', lede: 'If your browser asked to open WatchMyMedia, allow it. Or type the code the Mac shows to approve it here.' })
+    const pc = grantWords(macRequest({ install: 'windows-app', system: { os: 'windows', arch: 'amd64' } }))
+    expect(pc.silent).toEqual({ title: 'Still waiting for the WatchMyMedia app on this PC', lede: 'If your browser asked to open WatchMyMedia, allow it. Or type the code the PC shows to approve it here.' })
+  })
+
+  it('leaving while a grant is out: says it may still be approved when taking it back failed, then how it stands', () => {
+    expect(grantKeptWords(macRequest(), 'The server is busy.')).toEqual({
+      title: 'Robin’s Mac mini may still be approved',
+      lede: 'Taking back the approval didn’t work: the server is busy. The WatchMyMedia app on this Mac can still finish it within two minutes.',
+    })
+    expect(grantKeptWords(macRequest({ install: 'windows-app', system: { os: 'windows', arch: 'amd64' } }), 'WatchMyMedia stopped').lede).toContain('didn’t work: WatchMyMedia stopped. The WatchMyMedia app on this PC')
+    expect(grantStandsWords('asking', macRequest())).toBe('Robin’s Mac mini is still asking: not approved yet.')
+    expect(grantStandsWords('gone', macRequest())).toBe('Robin’s Mac mini is no longer asking, and wasn’t approved.')
+  })
+
+  it('says a failed sign-out, why, and that the sign-in ends by itself', () => {
+    expect(signOutFailedWords('Robin', 'The server didn’t answer.')).toEqual({
+      title: 'This browser is still signed in as Robin',
+      body: 'Signing out didn’t work: the server didn’t answer. This sign-in ends by itself within 10 minutes.',
+    })
+    expect(signOutFailedWords(undefined, 'I/O error').title).toBe('This browser is still signed in')
+    expect(signOutFailedWords(undefined, 'I/O error').body).toContain('didn’t work: I/O error.')
   })
 
   it('says “this Mac” only on the page the Mac’s own app opened; anywhere else it names the machine', () => {
-    expect(approveWords(macRequest(), 'Lantern House', 'Robin', true)).toMatchObject({ title: 'Let this Mac convert for Lantern House?', fine: 'Signed in as Robin, an admin. The Mac gets its own key; your password stays with the server.', typed: '' })
+    expect(approveWords(macRequest(), 'Lantern House', 'Robin', true)).toMatchObject({
+      title: 'Let this Mac convert for Lantern House?', fine: 'Signed in as Robin, an admin. The Mac gets its own key; your password stays with the server.', typed: '',
+      only: 'Approving here lets in this Mac and no other: the WatchMyMedia app on it finishes the approval.',
+    })
+    expect(approveWords(macRequest({ install: 'windows-app', system: { os: 'windows', arch: 'amd64' } }), 'Lantern House', 'Robin', true).only).toBe('Approving here lets in this PC and no other: the WatchMyMedia app on it finishes the approval.')
     expect(approveWords(macRequest(), 'Lantern House', 'Robin')).toMatchObject({
       title: 'Let Robin’s Mac mini convert for Lantern House?', fine: 'Signed in as Robin, an admin. Robin’s Mac mini gets its own key; your password stays with the server.',
-      typed: 'Type the code Robin’s Mac mini shows to approve it. A link alone can’t approve a machine.',
+      typed: 'Type the code Robin’s Mac mini shows to approve it. A link alone can’t approve a machine.', only: '',
     })
   })
 
@@ -415,8 +450,8 @@ describe('joining by approval', () => {
   })
 
   it('says why a request can’t be answered', () => {
-    expect(requestGoneWords('7KQ2').title).toBe('No machine is asking with 7KQ2')
-    expect(requestGoneWords(null).title).toBe('This link has no machine’s code')
+    expect(requestGoneWords(true).title).toBe('That machine is no longer asking')
+    expect(requestGoneWords(false)).toEqual({ title: 'This link names no machine', body: 'The app that opened it names one. The machines asking now are on the Transcoding page.' })
     expect(requestRefusalWords(404, 'not found')).toContain('That request has gone')
     expect(requestRefusalWords(409, 'a worker called nas-box is already listed')).toBe('A worker called nas-box is already listed.')
     expect(requestRefusalWords(500, '')).toBe('Something went wrong, and nothing was changed. Try again.')

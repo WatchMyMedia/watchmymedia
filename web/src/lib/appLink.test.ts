@@ -1,8 +1,11 @@
-import { afterEach, describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+// @vitest-environment-options {"url":"http://wmm.test/"}
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  answeredForAppHere, appLinkCode, forgetSignedInForApp, linkSearch, noteAnsweredForApp, noteSignedInForApp, signedInForApp, signsOutAfterApproval,
+  appLinkCode, approvalAnsweredHere, dropHandBacks, forgetApprovalAnswered, forgetSignedInForApp, forgetSignedInToApprove, handBack, linkSearch, noteApprovalAnswered,
+  noteSignedInForApp, noteSignedInToApprove, signedInForApp, signedInToApprove, signsOutAfterApproval,
 } from './appLink'
-import { approveSearch } from './joinCode'
+import { approveSearch, requestIdOf, withoutCode } from './joinCode'
 
 afterEach(() => {
   forgetSignedInForApp()
@@ -49,24 +52,72 @@ describe('ending the session after approving an app', () => {
   })
 })
 
-describe('the approval page the Mac and Windows apps open', () => {
-  it('reads the machine’s code as typed, and whether an app opened it', () => {
-    expect(approveSearch('?code=4f7k&from=app')).toEqual({ code: '4F7K', fromApp: true })
-    // The router's own parsing would make this a number.
-    expect(approveSearch('?code=2E99')).toEqual({ code: '2E99', fromApp: false })
-    expect(approveSearch('?code=7KQO&from=app')).toEqual({ code: null, fromApp: true })
-    expect(approveSearch('')).toEqual({ code: null, fromApp: false })
+describe('the approval page’s address', () => {
+  const ID = '0a1b2c3d4e5f6789'
+
+  it('names the request by its ID, and whether the machine’s own app opened it', () => {
+    expect(approveSearch(`?request=${ID}&from=app`)).toEqual({ request: ID, fromApp: true, code: false })
+    expect(approveSearch(`?request=${ID}`)).toEqual({ request: ID, fromApp: false, code: false })
+    // The router's own parsing would make an ID of digits alone a number.
+    expect(approveSearch('?request=0123456789012345')).toEqual({ request: '0123456789012345', fromApp: false, code: false })
+    expect(approveSearch('')).toEqual({ request: null, fromApp: false, code: false })
   })
 
-  it('ends a sign-in made there for that code, like an app’s own link', () => {
-    noteSignedInForApp('4f7k')
-    expect(signsOutAfterApproval({ fromApp: true, code: '4F7K', signedInFor: signedInForApp() })).toBe(true)
-    expect(signsOutAfterApproval({ fromApp: false, code: '4F7K', signedInFor: signedInForApp() })).toBe(false)
+  it('takes nothing but an ID the server could have made', () => {
+    for (const bad of ['0A1B2C3D4E5F6789', '0a1b2c3d4e5f678', '0a1b2c3d4e5f67890', '../workers', 'r2']) {
+      expect(requestIdOf(bad)).toBeNull()
+      expect(approveSearch(`?request=${encodeURIComponent(bad)}`).request).toBeNull()
+    }
+    expect(requestIdOf(null)).toBeNull()
   })
 
-  it('keeps what it approved for the sign-in card to say once signed out', () => {
-    expect(answeredForAppHere()).toBeNull()
-    noteAnsweredForApp({ title: 'Robin’s Mac mini is approved', lede: 'You can close this tab.' })
-    expect(answeredForAppHere()?.title).toBe('Robin’s Mac mini is approved')
+  it('marks an older link’s code, which it never reads, and takes it out of the address', () => {
+    expect(approveSearch(`?request=${ID}&code=4F7K&from=app`)).toEqual({ request: ID, fromApp: true, code: true })
+    expect(approveSearch('?code=4F7K')).toEqual({ request: null, fromApp: false, code: true })
+    expect(withoutCode(`?request=${ID}&code=4F7K&from=app`)).toBe(`?request=${ID}&from=app`)
+    expect(withoutCode('?code=4F7K')).toBe('')
+    expect(withoutCode(`?code=4F7K&code=2E99&request=${ID}`)).toBe(`?request=${ID}`)
+  })
+})
+
+describe('a sign-in made for an approval', () => {
+  it('is kept for the tab, by request, until signing out has worked', () => {
+    expect(signedInToApprove('0a1b2c3d4e5f6789')).toBe(false)
+    noteSignedInToApprove('0a1b2c3d4e5f6789')
+    expect(signedInToApprove('0a1b2c3d4e5f6789')).toBe(true)
+    expect(signedInToApprove('ffffffffffffffff')).toBe(false)
+    expect(sessionStorage.getItem('wmm.signedInToApprove.0a1b2c3d4e5f6789')).toBe('1')
+    forgetSignedInToApprove('0a1b2c3d4e5f6789')
+    expect(signedInToApprove('0a1b2c3d4e5f6789')).toBe(false)
+  })
+
+  it('keeps how it was answered for the sign-in card, until a failed sign-out takes it back', () => {
+    expect(approvalAnsweredHere()).toBeNull()
+    noteApprovalAnswered({ title: 'Robin’s Mac mini is approved', lede: 'You can close this tab.' })
+    expect(approvalAnsweredHere()?.title).toBe('Robin’s Mac mini is approved')
+    forgetApprovalAnswered()
+    expect(approvalAnsweredHere()).toBeNull()
+  })
+})
+
+describe('handing back to the app', () => {
+  it('goes to the app’s address in most browsers', () => {
+    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {})
+    handBack('watchmymedia-worker://closed', false)
+    expect(assign).toHaveBeenCalledWith('watchmymedia-worker://closed')
+    expect(document.querySelector('iframe')).toBeNull()
+    assign.mockRestore()
+  })
+
+  it('in Firefox goes through a frame, which stays until it is dropped', () => {
+    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {})
+    handBack('watchmymedia-worker://closed', true)
+    handBack('watchmymedia-worker://approved?request=0a1b2c3d4e5f6789&grant=g', true)
+    expect(assign).not.toHaveBeenCalled()
+    const frames = [...document.querySelectorAll('iframe')]
+    expect(frames.map((f) => [f.hidden, f.getAttribute('src')])).toEqual([[true, 'watchmymedia-worker://closed'], [true, 'watchmymedia-worker://approved?request=0a1b2c3d4e5f6789&grant=g']])
+    dropHandBacks()
+    expect(document.querySelector('iframe')).toBeNull()
+    assign.mockRestore()
   })
 })

@@ -35,7 +35,7 @@ export function useAnswerRequest(r: JoinRequest, done?: { approved?: (w: Worker)
   })
   // For the page the machine's own app opened: a grant that app redeems. Nothing changes here until it does.
   const grant = useMutation({
-    mutationFn: (code: string) => grantJoinRequest(r.id, code),
+    mutationFn: () => grantJoinRequest(r.id),
     onSuccess: (g) => done?.granted?.(g),
   })
   const turnAway = useMutation({
@@ -51,7 +51,7 @@ export function useAnswerRequest(r: JoinRequest, done?: { approved?: (w: Worker)
   }
   const busy = approve.isPending || grant.isPending || turnAway.isPending
   const error = approve.isError && visibleConfirmationError(approve.error) && problemOf(approve.error) !== 'wrong-code' ? refusal(approve.error)
-    : grant.isError && visibleConfirmationError(grant.error) ? (problemOf(grant.error) === 'wrong-code' ? wrongCodeWords(r) : refusal(grant.error))
+    : grant.isError && visibleConfirmationError(grant.error) ? refusal(grant.error)
       : turnAway.isError ? refusal(turnAway.error) : undefined
   return { approve, approveWith, grant, codeError: codeError?.text, codeErrorAt: codeError?.at, clearCodeError: () => setCodeError(undefined), turnAway, busy, error }
 }

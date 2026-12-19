@@ -62,30 +62,64 @@ export function forgetSignedInForApp() {
   signedInFor = null
 }
 
-// The approval page the Mac and Windows apps open for the machine they run
-// on (/settings/transcoding/approve?code=…&from=app) works the same way, by
-// the same rule. A sign-in made there only for the machine ends when the
-// page hands back to the app, approved or not, since nothing claims
-// anything with it afterwards; only that session ends, so a browser that
-// arrived signed in stays signed in. The sign-in card then shows how it was
-// answered, which this keeps, in memory only.
+// The approval page (/settings/transcoding/approve?request=…, with
+// from=app when the machine's own app opened it) works otherwise. A
+// sign-in made on it is for that approval alone: the sign-in card notes
+// the request it was made for, and the server ends that session with the
+// request, ten minutes at most, so a tab closed or a window left open
+// leaves nothing behind. The page also signs out at every ending it can
+// (approved, Not now, Close, Exit, the breadcrumb, Open Transcoding), and
+// the note is kept for the tab, so a reload still knows. Only that
+// session ends: a browser that arrived signed in stays signed in. The
+// sign-in card then shows how the approval was answered.
 
-let answeredForApp: { title: string; lede: string } | null = null
+const APPROVAL_SIGN_IN = 'wmm.signedInToApprove.'
 
-/** How this page answered for an app before ending the sign-in it made for it. */
-export function noteAnsweredForApp(words: { title: string; lede: string }) {
-  answeredForApp = words
+/** This tab signed in on the approval page for this request: kept until signing out has worked. */
+export function noteSignedInToApprove(request: string) {
+  try {
+    sessionStorage.setItem(APPROVAL_SIGN_IN + request, '1')
+  } catch {
+    // Storage refused (a private window's quota): the server still ends the sign-in with the request.
+  }
 }
 
-/** How this page answered for an app and then signed out, if it did. */
-export function answeredForAppHere(): { title: string; lede: string } | null {
-  return answeredForApp
+/** Whether this tab signed in on the approval page for this request, and hasn't signed out since. */
+export function signedInToApprove(request: string): boolean {
+  try {
+    return sessionStorage.getItem(APPROVAL_SIGN_IN + request) === '1'
+  } catch {
+    return false
+  }
 }
 
-/** The sign-out after answering didn't work, so there is no answer to show on a sign-in card. */
-export function forgetAnsweredForApp() {
-  answeredForApp = null
+/** Signing out worked, or the sign-in for this request didn't happen. */
+export function forgetSignedInToApprove(request: string) {
+  try {
+    sessionStorage.removeItem(APPROVAL_SIGN_IN + request)
+  } catch {
+    // Nothing kept.
+  }
 }
+
+let answered: { title: string; lede: string } | null = null
+
+/** How the approval page answered before ending the sign-in made for it, for the sign-in card to say. */
+export function noteApprovalAnswered(words: { title: string; lede: string }) {
+  answered = words
+}
+
+/** How the approval page answered and then signed out, if it did. */
+export function approvalAnsweredHere(): { title: string; lede: string } | null {
+  return answered
+}
+
+/** Signing out after answering didn't work, so there is no answer to show on a sign-in card. */
+export function forgetApprovalAnswered() {
+  answered = null
+}
+
+const frames = new Set<HTMLIFrameElement>()
 
 /**
  * Hands back to the app that opened the page, at its own address
@@ -93,7 +127,9 @@ export function forgetAnsweredForApp() {
  * browser without the app, where nothing comes of it, still shows that.
  * The Mac's sheet catches the page's own navigation. Firefox shows an
  * error page in the tab for an address no app takes, so there it goes
- * through a frame of its own, which Firefox hands to an app that takes it.
+ * through a frame of its own, which Firefox hands to an app that takes
+ * it; the frame stays while Firefox may still be asking whether to open
+ * the app, until `dropHandBacks`.
  */
 export function handBack(url: string, firefox = typeof navigator !== 'undefined' && /\bFirefox\//.test(navigator.userAgent)) {
   if (!firefox) {
@@ -103,6 +139,12 @@ export function handBack(url: string, firefox = typeof navigator !== 'undefined'
   const frame = document.createElement('iframe')
   frame.hidden = true
   frame.src = url
+  frames.add(frame)
   document.body.append(frame)
-  setTimeout(() => frame.remove(), 5000)
+}
+
+/** Takes away the frames `handBack` left: the page ended, or the app's approval is confirmed. */
+export function dropHandBacks() {
+  frames.forEach((f) => f.remove())
+  frames.clear()
 }

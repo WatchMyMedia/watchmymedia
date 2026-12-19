@@ -744,11 +744,6 @@ export { CODE_ALPHABET, joinCode } from './joinCode'
 /** What a code is made of, said under the field it is typed in. */
 export const CODE_MAKEUP = 'Letters and numbers, no 0, 1, I or O.'
 
-/** A code read out a character at a time: "Code 7 K Q 2". */
-export function codeLabel(code: string): string {
-  return `Code ${[...code].join(' ')}`
-}
-
 /** What kind of machine asked, from how it was installed, else its system. */
 export type MachineKind = 'mac' | 'pc' | 'linux' | 'docker' | 'other'
 
@@ -872,11 +867,20 @@ export function askingSlots(
     const hold = listed && !(Date.parse(listed.until) <= now) ? listed : undefined
     if (!hold && (listed || held.includes(request.id))) return { request, state: 'let-ask' }
     if (a?.kind === 'turned-away' || hold) return { request, state: 'turned-away', hold, here: a?.kind === 'turned-away' }
-    const asked = Date.parse(request.askedAt)
-    const w = hub?.workers?.find((x) => x.ownKey && x.name === request.name && Date.parse(x.approvedAt ?? x.firstSeen) >= asked)
+    const w = approvedFor(request, hub?.workers)
     if (w) return { request, state: 'approved', worker: w.name, by: w.approvedBy, here: false }
     return { request, state: 'gone' }
   })
+}
+
+/**
+ * The worker a request became once approved, here or anywhere: one with a
+ * key of its own, of the request's name, approved since it asked. Another
+ * machine approved meanwhile, or an older worker of that name, isn't it.
+ */
+export function approvedFor(r: Pick<JoinRequest, 'name' | 'askedAt'>, workers: readonly Worker[] | undefined): Worker | undefined {
+  const asked = Date.parse(r.askedAt)
+  return workers?.find((x) => x.ownKey && x.name === r.name && Date.parse(x.approvedAt ?? x.firstSeen) >= asked)
 }
 
 /** A list's entry: a machine's row or line, or the older ones that stopped asking, folded into one. */
@@ -955,7 +959,9 @@ function theMachine(r: Named): { the: string; this: string } {
 /**
  * The approval page's words: the question, what it gets, and who is
  * approving. "This Mac" and "this PC" only where the machine's own app
- * opened the page (`fromApp`); anywhere else the machine is named.
+ * opened the page (`fromApp`), which says too that approving there lets in
+ * that machine alone, in place of any code; anywhere else the machine is
+ * named, and its code is typed.
  */
 export function approveWords(r: Named, serverName: string | undefined, admin: string | undefined, fromApp = false) {
   const m = fromApp ? theMachine(r) : { the: r.name, this: r.name }
@@ -966,13 +972,8 @@ export function approveWords(r: Named, serverName: string | undefined, admin: st
     lede: 'It gets files that need converting, and sends the video back. It can’t see accounts or change settings.',
     fine: `${admin ? `Signed in as ${admin}, an admin. ` : ''}${The} gets its own key; your password stays with the server.`,
     typed: fromApp ? '' : `Type the code ${r.name} shows to approve it. A link alone can’t approve a machine.`,
+    only: fromApp ? `Approving here lets in ${m.this} and no other: the WatchMyMedia app on it finishes the approval.` : '',
   }
-}
-
-/** Under the code an app's page shows beside the machine, to compare with the one on it. */
-export function codeMatchWords(r: Named): string {
-  const m = theMachine(r)
-  return m.the.startsWith('the ') ? `The code matches the one on ${m.the}.` : `The code matches the one ${r.name} shows.`
 }
 
 /** How long an app's page waits for the machine's own app to finish an approval handed to it. */
@@ -983,7 +984,11 @@ export function grantReturn(requestId: string, grant: string): string {
   return `${APP_RETURN.approved}?${new URLSearchParams({ request: requestId, grant })}`
 }
 
-/** The words while the machine's own app finishes, and when it didn't answer. Never where the person is. */
+/**
+ * The words while the machine's own app finishes, and once it hasn't in
+ * time: the browser may still be asking whether to open the app, so
+ * neither blames the app.
+ */
 export function grantWords(r: Named): { finishing: { title: string; lede: string; wait: string }; silent: { title: string; lede: string } } {
   const m = theMachine(r)
   const app = m.this.startsWith('this ') ? `the WatchMyMedia app on ${m.this}` : `the WatchMyMedia app on ${r.name}`
@@ -995,31 +1000,55 @@ export function grantWords(r: Named): { finishing: { title: string; lede: string
       wait: `Waiting for ${app}`,
     },
     silent: {
-      title: `${App} didn’t answer`,
-      lede: `Nothing is approved yet. Type the code ${m.the.startsWith('the ') ? m.the : r.name} shows to approve it here.`,
+      title: `Still waiting for ${app}`,
+      lede: `If your browser asked to open WatchMyMedia, allow it. Or type the code ${m.the.startsWith('the ') ? m.the : r.name} shows to approve it here.`,
     },
   }
 }
 
 /**
- * What became of a request whose grant went to the machine's app: still
- * asking; approved, as a worker with a key of its own that wasn't there
- * when Approve was pressed; or gone without one (it ran out, or someone
- * turned it away).
+ * What became of a request the approval page shows, as the hub now has
+ * it: still asking; approved, as the worker it became (`approvedFor`); or
+ * gone without one (it ran out, or someone turned it away).
  */
-export function grantOutcome(requestId: string, hub: Pick<WorkersHub, 'requests' | 'workers'> | undefined, keysBefore: readonly number[]):
+export function requestOutcome(r: Pick<JoinRequest, 'id' | 'name' | 'askedAt'>, hub: Pick<WorkersHub, 'requests' | 'workers'>):
   { state: 'asking' } | { state: 'approved'; worker: Worker } | { state: 'gone' } {
-  if (!hub || (hub.requests ?? []).some((q) => q.id === requestId)) return { state: 'asking' }
-  const worker = hub.workers.find((w) => w.ownKey && !keysBefore.includes(w.keyId))
+  if ((hub.requests ?? []).some((q) => q.id === r.id)) return { state: 'asking' }
+  const worker = approvedFor(r, hub.workers)
   return worker ? { state: 'approved', worker } : { state: 'gone' }
 }
 
-/** Signing out after answering for an app didn't work: said, never swallowed. */
+/**
+ * Leaving the page while the machine's app holds a grant, when taking it
+ * back failed: the app can still finish the approval until the grant runs
+ * out, so the page doesn't say it wasn't approved, and goes on showing how
+ * it stands.
+ */
+export function grantKeptWords(r: Named, why: string): { title: string; lede: string } {
+  const m = theMachine(r)
+  return {
+    title: `${r.name} may still be approved`,
+    lede: `Taking back the approval didn’t work: ${clause(why)}. The WatchMyMedia app on ${m.this} can still finish it within two minutes.`,
+  }
+}
+
+/** How a request stands while the page waits to see whether a grant it couldn't take back is used. */
+export function grantStandsWords(state: 'asking' | 'gone', r: Pick<Named, 'name'>): string {
+  return state === 'asking' ? `${r.name} is still asking: not approved yet.` : `${r.name} is no longer asking, and wasn’t approved.`
+}
+
+/** Signing out after an approval didn't work: said, never swallowed, with how long the sign-in lasts by itself. */
 export function signOutFailedWords(admin: string | undefined, why: string): { title: string; body: string } {
   return {
     title: `This browser is still signed in${admin ? ` as ${admin}` : ''}`,
-    body: `${sentence(why)} Sign out from your account menu, or close this window.`,
+    body: `Signing out didn’t work: ${clause(why)}. This sign-in ends by itself within 10 minutes.`,
   }
+}
+
+/** A reason as the middle of a sentence: no full stop, and lower case unless it starts with a name or a capital word. */
+function clause(why: string): string {
+  const t = why.trim().replace(/[.!]+$/, '')
+  return /^[A-Z][a-z’']/.test(t) && !/^(I|WatchMyMedia)\b/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t
 }
 
 /**
@@ -1088,16 +1117,16 @@ export function turnedAwayWords(r: Pick<JoinRequest, 'name'>): { title: string; 
   return { title: `${r.name} was turned away`, lede: 'It can’t ask again for a day. Nothing was made for it.' }
 }
 
-/** A request that isn't there any more: it ran out, or someone answered it. Without a code, the link was cut short. */
-export function requestGoneWords(code: string | null): { title: string; body: string } {
-  if (!code) {
+/** A request that isn't there any more: it ran out, or someone answered it. A link that names none was cut short. */
+export function requestGoneWords(named: boolean): { title: string; body: string } {
+  if (!named) {
     return {
-      title: 'This link has no machine’s code',
-      body: 'The app that opened it gives one. The machines asking now are on the Transcoding page.',
+      title: 'This link names no machine',
+      body: 'The app that opened it names one. The machines asking now are on the Transcoding page.',
     }
   }
   return {
-    title: `No machine is asking with ${code}`,
+    title: 'That machine is no longer asking',
     body: 'A request goes away after 10 minutes, or once someone approves it or turns it away. If the machine still shows a code, it has asked again: approve that one on the Transcoding page.',
   }
 }

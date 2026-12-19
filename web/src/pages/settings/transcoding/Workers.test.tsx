@@ -6,8 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { liveActivityQuery } from '../../../api/activity'
 import { librariesQuery, liveTVCapabilitiesQuery, serverQuery } from '../../../api/queries'
 import { settingsQuery, trickplayQuery } from '../../../api/settings'
-import { ApiError } from '../../../api/client'
-import { joinRequestQuery, workerQuery, workersHubQuery, type WorkersHub } from '../../../api/workers'
+import { workerQuery, workersHubQuery, type WorkersHub } from '../../../api/workers'
 import { AuthContext, type AuthContextValue } from '../../../authContext'
 import { shouldAskToLeave } from '../../../lib/drafts'
 import { draftChanged, fileRequest, startDraft, type HeldKey } from '../../../lib/workers'
@@ -169,17 +168,20 @@ describe('machines asking to join', () => {
 })
 
 describe('the approval page', () => {
-  const at = (code: string) => `/settings/transcoding/approve?code=${code}`
+  const ID = '0a1b2c3d4e5f6789'
+  const at = (query = '') => `/settings/transcoding/approve?request=${ID}${query}`
+  const asking = (r = macRequest({ id: ID }), workers = [worker('node-a')]) => qc.setQueryData(workersHubQuery.queryKey, hub({ requests: [r], workers }))
 
-  it('from the machine’s own app: this Mac, its code to compare, Approve and Not now; nothing typed, and Turn away is on Transcoding', async () => {
-    qc.setQueryData(joinRequestQuery('4F7K').queryKey, macRequest())
-    const html = await draw(<ApproveWorkerPage />, { path: `${at('4f7k')}&from=app` })
+  it('from the machine’s own app: this Mac, that approving lets in this Mac alone, Approve and Not now; no code shown or typed, and Turn away is on Transcoding', async () => {
+    asking()
+    const html = await draw(<ApproveWorkerPage />, { path: at('&from=app') })
     const words = text(html)
     expect(words).toContain('Let this Mac convert for Lantern House?')
     expect(words).toContain('It can’t see accounts or change settings.')
-    expect(words).toMatch(/Robin’s Mac mini Mac mini with M4 · asked at \d{1,2}:00( [AP]M)? from 192\.0\.2\.23 4F7K/)
-    expect(html).toContain('aria-label="Code 4 F 7 K"')
-    expect(words).toContain('The code matches the one on the Mac.')
+    expect(words).toMatch(/Robin’s Mac mini Mac mini with M4 · asked at \d{1,2}:00( [AP]M)? from 192\.0\.2\.23/)
+    expect(words).toContain('Approving here lets in this Mac and no other: the WatchMyMedia app on it finishes the approval.')
+    expect(html).not.toContain('aria-label="Code')
+    expect(words).not.toMatch(/code matches/i)
     expect(html).not.toContain('<input')
     expect(words).not.toContain('Turn it away')
     expect(words).toContain('Signed in as Robin, an admin. The Mac gets its own key; your password stays with the server.')
@@ -187,9 +189,9 @@ describe('the approval page', () => {
     expect(words).toContain('Approve')
   })
 
-  it('any other link: the machine named, never “this Mac”; the code only found it, so it is typed from an empty field', async () => {
-    qc.setQueryData(joinRequestQuery('4F7K').queryKey, macRequest())
-    const html = await draw(<ApproveWorkerPage />, { path: at('4F7K') })
+  it('any other link: the machine named, never “this Mac”, and its code typed from an empty field', async () => {
+    asking()
+    const html = await draw(<ApproveWorkerPage />, { path: at() })
     const words = text(html)
     expect(words).toContain('Let Robin’s Mac mini convert for Lantern House?')
     expect(words).not.toMatch(/this Mac|this PC/)
@@ -198,43 +200,39 @@ describe('the approval page', () => {
     expect(words).toContain('Code Robin’s Mac mini shows')
     expect(words).toContain('In the WatchMyMedia app on that Mac.')
     expect(html).toMatch(/<input[^>]*value=""/)
-    expect(html).not.toContain('4F7K')
     expect(words).toContain('Robin’s Mac mini gets its own key; your password stays with the server.')
     expect(words).not.toContain('Turn it away')
   })
 
   it('warns when the machine asks under a worker’s name', async () => {
-    qc.setQueryData(joinRequestQuery('4F7K').queryKey, macRequest({ name: 'Robin’s Mac mini 2' }))
-    qc.setQueryData(workersHubQuery.queryKey, hub({ workers: [macWorker()] }))
-    expect(text(await draw(<ApproveWorkerPage />, { path: at('4F7K') }))).toContain('A worker is already called Robin’s Mac mini.')
+    asking(macRequest({ id: ID, name: 'Robin’s Mac mini 2' }), [macWorker()])
+    expect(text(await draw(<ApproveWorkerPage />, { path: at() }))).toContain('A worker is already called Robin’s Mac mini.')
   })
 
   it('away from home, Approve says it asks for the password', async () => {
-    qc.setQueryData(joinRequestQuery('7KQ2').queryKey, request())
-    const words = text(await draw(<ApproveWorkerPage />, { path: at('7KQ2'), away: true }))
+    asking(request({ id: ID }))
+    const words = text(await draw(<ApproveWorkerPage />, { path: at(), away: true }))
     expect(words).toContain('Let nas-box convert for Lantern House?')
     expect(words).toContain('Away from home, this asks for your password.')
   })
 
-  it('a code no machine shows any more, and a link without one, send to Transcoding', async () => {
-    // As the server answered it: no retry when the page opens.
-    qc.setQueryDefaults(joinRequestQuery('7KQ2').queryKey, { retryOnMount: false })
-    qc.getQueryCache().build(qc, { queryKey: joinRequestQuery('7KQ2').queryKey }).setState({ status: 'error', error: new ApiError(new Response(null, { status: 404 }), null) })
-    const gone = text(await draw(<ApproveWorkerPage />, { path: at('7KQ2') }))
-    expect(gone).toContain('No machine is asking with 7KQ2')
+  it('a request no longer asking, and a link that names none, send to Transcoding', async () => {
+    qc.setQueryData(workersHubQuery.queryKey, hub({ requests: [macRequest({ id: 'ffffffffffffffff' })] }))
+    const gone = text(await draw(<ApproveWorkerPage />, { path: at() }))
+    expect(gone).toContain('That machine is no longer asking')
     expect(gone).toContain('A request goes away after 10 minutes')
     expect(gone).toContain('Open Transcoding')
-    for (const path of ['/settings/transcoding/approve', at('7KQO')]) {
-      expect(text(await draw(<ApproveWorkerPage />, { path }))).toContain('This link has no machine’s code')
+    for (const path of ['/settings/transcoding/approve', '/settings/transcoding/approve?request=r2']) {
+      expect(text(await draw(<ApproveWorkerPage />, { path }))).toContain('This link names no machine')
     }
   })
 
   it('someone who isn’t an admin is offered a sign-in as someone else, and nothing is asked', async () => {
-    const words = text(await draw(<ApproveWorkerPage />, { admin: false, path: at('7KQ2') }))
+    const words = text(await draw(<ApproveWorkerPage />, { admin: false, path: at() }))
     expect(words).toContain('Only an admin can approve a worker')
     expect(words).toContain('You’re signed in as Sam.')
     expect(words).toContain('Sign in as someone else')
-    expect(qc.getQueryState(joinRequestQuery('7KQ2').queryKey)).toBeUndefined()
+    expect(qc.getQueryState(workersHubQuery.queryKey)).toBeUndefined()
   })
 })
 

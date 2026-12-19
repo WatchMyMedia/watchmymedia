@@ -100,14 +100,6 @@ export function revokeWorkerKey(id: number) {
 // own. A request lasts 10 minutes. The hub's reply lists the waiting ones,
 // so the Transcoding page still needs one request.
 
-/** One machine asking, for the approval page the apps open: 404 once it has gone or been answered. */
-export const joinRequestQuery = (code: string) =>
-  queryOptions({
-    queryKey: ['workers', 'request', code],
-    queryFn: async () => unwrap(await api.GET('/api/settings/workers/requests/by-code/{code}', { params: { path: { code } } })),
-    retry: false,
-  })
-
 /**
  * Lets the machine in with the code typed from it: it gets a key of its
  * own, kept on it, and tests itself. The server refuses another code
@@ -120,11 +112,24 @@ export function approveJoinRequest(id: string, code: string) {
 /**
  * For the page an app opened: a grant the asking machine's own app
  * redeems to finish the approval. It approves nothing here, so a link sent
- * from another machine approves nothing either. The same password step as
- * approving.
+ * from another machine approves nothing either, and it takes no code: the
+ * machine proves itself by redeeming it with its own key. The same
+ * password step as approving.
  */
-export function grantJoinRequest(id: string, code: string) {
-  return withConfirm(async () => unwrap(await api.POST('/api/settings/workers/requests/{id}/grant', { params: { path: { id } }, body: { code } })), 'approve a worker')
+export function grantJoinRequest(id: string) {
+  return withConfirm(async () => unwrap(await api.POST('/api/settings/workers/requests/{id}/grant', { params: { path: { id } }, body: {} })), 'approve a worker')
+}
+
+/**
+ * Takes back a grant the machine's app hasn't redeemed, for a page left
+ * without it: `cancelled` once none is out (the request waits on as it
+ * was), `gone` once the request has (the hub says how it ended).
+ */
+export async function cancelWorkerGrant(id: string): Promise<'cancelled' | 'gone'> {
+  const res = await api.DELETE('/api/settings/workers/requests/{id}/grant', { params: { path: { id } } })
+  if (res.response.status === 404) return 'gone'
+  unwrap(res)
+  return 'cancelled'
 }
 
 /** Says no: the request goes, and neither the machine nor its address may ask again for a day. */

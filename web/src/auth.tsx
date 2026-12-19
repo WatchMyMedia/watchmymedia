@@ -68,11 +68,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [enter],
   )
   const signedIn = useCallback((user: User) => enter(user, 'passkey'), [enter])
+  // Signed out only once the server says so: a refusal (a proxy's error
+  // page, a dropped connection) leaves this browser signed in, and throws.
   const logout = useCallback(async () => {
     changeAuthScope()
     forgetGrant()
     forgetOnSignOut()
-    await api.POST('/api/auth/logout')
+    unwrap(await api.POST('/api/auth/logout'))
     qc.clear()
     setState((s) => ({ ...s, status: 'login', user: null, signedInWith: undefined }))
     await refresh()
