@@ -154,10 +154,24 @@ function connect(qc: QueryClient) {
   }
 }
 
-/** Mount once near the root: keeps the event stream open for the app's lifetime. */
+/** The stream's end, with its sign-in: one refused after it (a 401) never opens again by itself. */
+function disconnect() {
+  source?.close()
+  source = null
+  set({ connected: false })
+}
+
+/**
+ * Mount once, in what only a signed-in person sees: keeps the event stream
+ * open for that sign-in. Each sign-in opens a stream of its own, and
+ * signing out closes it. A stream left from before, refused once that
+ * sign-in ended, would never open again: an EventSource doesn't retry
+ * after a 401.
+ */
 export function useServerEvents() {
   const qc = useQueryClient()
   useEffect(() => {
     connect(qc)
+    return disconnect
   }, [qc])
 }
