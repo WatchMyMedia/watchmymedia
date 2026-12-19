@@ -39,6 +39,8 @@ struct FakeStatus: Encodable {
     var servers: [Server]?
     /// False, or left out when on.
     var autoUpdate: Bool?
+    /// The waiting request's id.
+    var request: String?
 }
 
 /// A stand-in for the worker program's control address on loopback: it

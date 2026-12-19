@@ -395,8 +395,7 @@ final class SetupModel {
     /// Opens the server's own approval page in a sheet over the window. The
     /// window moves on by itself once the status says approved.
     func approve() {
-        guard case .approve(let code) = page, let base = worker.status?.serverURL,
-              let url = Self.approvalURL(server: base, code: code) else { return }
+        guard let url = approvalLink else { return }
         approval?.cancel()
         let sheet = ApprovalSheet(window: window) { [weak self] result in
             self?.approval = nil
@@ -414,11 +413,23 @@ final class SetupModel {
         Task { await worker.redeem(grant) }
     }
 
-    /// `<server>/settings/transcoding/approve?code=XXXX`, the web's page.
-    nonisolated static func approvalURL(server: URL, code: String) -> URL? {
+    /// Sign In and Approve…'s link, while the program waits with a
+    /// request whose id it says; nil otherwise, and the window then offers
+    /// only the code, to approve on the server's page.
+    var approvalLink: URL? {
+        guard case .approve = page, let base = worker.status?.serverURL, let request = worker.status?.request else { return nil }
+        return Self.approvalURL(server: base, request: request)
+    }
+
+    /// `<server>/settings/transcoding/approve?request=<id>&from=app`, the
+    /// web's page for this request. By its id, never its code: a link that
+    /// carried the code would let a machine that only sent an admin a link
+    /// be approved by the admin typing that code back.
+    nonisolated static func approvalURL(server: URL, request: String) -> URL? {
+        guard request.wholeMatch(of: ApprovalGrant.requestID) != nil else { return nil }
         var components = URLComponents(url: server.appendingPathComponent("settings/transcoding/approve"), resolvingAgainstBaseURL: false)
         // from=app: the page closes into the app's callback once approved.
-        components?.queryItems = [URLQueryItem(name: "code", value: code), URLQueryItem(name: "from", value: "app")]
+        components?.queryItems = [URLQueryItem(name: "request", value: request), URLQueryItem(name: "from", value: "app")]
         return components?.url
     }
 
@@ -448,7 +459,7 @@ struct ApprovalGrant: Encodable, Equatable, Sendable {
 
     /// A request id is 16 lowercase hex characters; a grant, 32 random
     /// bytes in unpadded base64url, 43 characters.
-    private static let requestID = #/^[0-9a-f]{16}$/#
+    static let requestID = #/^[0-9a-f]{16}$/#
     private static let grantText = #/^[A-Za-z0-9_-]{43}$/#
 
     init?(request: String, grant: String) {

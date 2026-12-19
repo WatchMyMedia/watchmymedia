@@ -9,7 +9,10 @@ struct WorkerStatus: Decodable, Equatable, Sendable {
     var rev: UInt64
     var state: State
     var server: Server?
-    /// The code an admin approves, while the program waits for one.
+    /// The code an admin approves, while the program waits for one. It
+    /// is shown on this Mac's screen only, to be typed on the server's
+    /// page from another device: never in a link, an address the app
+    /// builds, the pasteboard or a log.
     var code: String?
     var expiresAt: Date?
     var plays: Int
@@ -45,6 +48,9 @@ struct WorkerStatus: Decodable, Equatable, Sendable {
     /// Update automatically, which the program keeps: false, or absent
     /// when on.
     var autoUpdate: Bool?
+    /// The waiting request's id (16 lowercase hex characters), for the
+    /// link to the server's approval page; left out otherwise.
+    var request: String? = nil
 
     /// Whether this Mac moves to its server's version by itself.
     var updatesAutomatically: Bool { autoUpdate ?? true }

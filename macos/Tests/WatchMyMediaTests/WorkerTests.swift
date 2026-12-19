@@ -702,6 +702,36 @@ final class WorkerTests: XCTestCase {
         await eventually(10, "opened once it quit") { (try? String(contentsOf: opened, encoding: .utf8)) == app.path }
     }
 
+    /// Sign In and Approve… opens the page for the program's request, by
+    /// its id; the code goes in no address the app builds or sends. With
+    /// no id from the program, there's no link, only the code.
+    func testTheApprovalLinkHoldsTheRequestNeverTheCode() async throws {
+        var waiting = FakeStatus()
+        waiting.state = "waiting"
+        waiting.code = "4F7K"
+        waiting.request = "0123456789abcdef"
+        waiting.server = FakeStatus.Server()
+        let server = try await fake(waiting)
+        let app = try harness.app(role: .worker, control: server, items: FakeItems()) { _ in true }
+        app.setup.step = .joining
+        app.worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: "http://192.0.2.10:27587"))
+        await eventually(10, "waiting") { app.setup.page == .approve(code: "4F7K") }
+        let link = try XCTUnwrap(app.setup.approvalLink)
+        XCTAssertEqual(link, URL(string: "http://192.0.2.10:27587/settings/transcoding/approve?request=0123456789abcdef&from=app"))
+
+        // Every address the app built or sent while waiting.
+        let built = [link.absoluteString, app.worker.status?.serverURL?.absoluteString ?? ""] + server.requests
+        for address in built {
+            XCTAssertFalse(address.localizedCaseInsensitiveContains("4F7K"), address)
+        }
+
+        server.update { $0.request = nil }
+        await eventually(10, "no request id") { app.worker.status?.request == nil && app.worker.status != nil }
+        XCTAssertEqual(app.setup.page, .approve(code: "4F7K"), "the code still shows")
+        XCTAssertNil(app.setup.approvalLink)
+        await withCheckedContinuation { done in app.worker.stop { done.resume() } }
+    }
+
     /// The approval page's grant reaches the program, which joins at once;
     /// another request's grant is refused and changes nothing; an address
     /// that isn't the page's sends nothing.

@@ -187,9 +187,22 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(SetupPage.ready.step, 3)
     }
 
-    func testApprovalPageAddress() {
-        let url = SetupModel.approvalURL(server: URL(string: "http://192.0.2.10:27587")!, code: "4F7K")
-        XCTAssertEqual(url?.absoluteString, "http://192.0.2.10:27587/settings/transcoding/approve?code=4F7K&from=app")
+    /// The approval page's link names the request by its id and that it
+    /// comes from the app, and nothing else: never the code.
+    func testApprovalPageAddress() throws {
+        let server = URL(string: "http://192.0.2.10:27587")!
+        let url = try XCTUnwrap(SetupModel.approvalURL(server: server, request: "0123456789abcdef"))
+        XCTAssertEqual(url.absoluteString, "http://192.0.2.10:27587/settings/transcoding/approve?request=0123456789abcdef&from=app")
+        let parts = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        XCTAssertEqual(parts.queryItems, [URLQueryItem(name: "request", value: "0123456789abcdef"), URLQueryItem(name: "from", value: "app")])
+        XCTAssertNil(parts.fragment)
+        // Only a request's id: a code, or anything else, builds no link.
+        for odd in ["4F7K", "0123456789ABCDEF", "0123456789abcde", "0123456789abcdef0", "0123456789abcdef&code=4F7K", ""] {
+            XCTAssertNil(SetupModel.approvalURL(server: server, request: odd), odd)
+        }
+        XCTAssertEqual(SetupWindow.approveLead(server: "Robin's server", signIn: false),
+                       "Robin's server lets a machine in once an admin approves it. Approve this code on Robin's server from any device.")
+        XCTAssertTrue(SetupWindow.approveLead(server: "Robin's server", signIn: true).contains("Sign in to approve it here"))
     }
 
     /// The page's two addresses, read exactly: the grant with its request,

@@ -72,11 +72,12 @@ struct SetupWindow: View {
             ProgressView().controlSize(.small).padding(.top, 18)
         case .approve(let code):
             Heading(title: page.title(server: worker.serverName, code: code),
-                    lead: "\(worker.serverName) lets a machine in once an admin approves it. Sign in to approve it here, or approve this code on \(worker.serverName) from any device.")
+                    lead: Self.approveLead(server: worker.serverName, signIn: setup.approvalLink != nil))
+            // Read off this screen and typed: not selectable, so it goes
+            // on no pasteboard.
             Text(code)
                 .font(.system(size: 46, weight: .semibold, design: .monospaced))
                 .tracking(10)
-                .textSelection(.enabled)
                 .padding(.top, 20)
                 .accessibilityLabel("Code \(code.map(String.init).joined(separator: " "))")
             Label { Text("Waiting for an admin to approve it") } icon: { ProgressView().controlSize(.small) }
@@ -97,6 +98,14 @@ struct SetupWindow: View {
             FaultCard(fault: fault, server: worker.serverName, code: worker.status?.code, primary: true,
                       act: { act($0) })
         }
+    }
+
+    /// Approve this Mac's lead: with Sign In and Approve… when the program
+    /// said its request's id, else only the code to type on the server.
+    static func approveLead(server: String, signIn: Bool) -> String {
+        signIn
+            ? "\(server) lets a machine in once an admin approves it. Sign in to approve it here, or approve this code on \(server) from any device."
+            : "\(server) lets a machine in once an admin approves it. Approve this code on \(server) from any device."
     }
 
     /// What Updating this Mac says at each step of the installer.
@@ -144,7 +153,7 @@ struct SetupWindow: View {
                 Button("Back") { setup.chooseServer() }
                     .keyboardShortcut(.cancelAction)
                 Spacer()
-                if case .approve = page {
+                if setup.approvalLink != nil {
                     Button("Sign In and Approve…") { setup.approve() }
                         .keyboardShortcut(.defaultAction)
                 }

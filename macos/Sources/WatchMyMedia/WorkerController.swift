@@ -275,7 +275,7 @@ final class WorkerController {
         }
     }
 
-    private func exited(_ code: Int32) {
+    private func exited(_ exitCode: Int32) {
         followTask?.cancel()
         followTask = nil
         control = nil
@@ -293,7 +293,7 @@ final class WorkerController {
             }
             drainingForUpdate = false
         }
-        NSLog("worker exited with status %d", code)
+        NSLog("worker exited with status %d", exitCode)
         runner.scheduleRestart { [weak self] in self?.start() }
     }
 

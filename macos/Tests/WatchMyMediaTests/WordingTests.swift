@@ -22,6 +22,25 @@ final class WordingTests: XCTestCase {
         XCTAssertTrue(try source("SettingsWindow.swift").contains(#"Toggle("Open at login""#))
     }
 
+    /// The code an admin approves is only read off this Mac's screen: no
+    /// source puts it in a query, on the pasteboard or in a log, and the
+    /// setup window doesn't let it be selected and copied.
+    func testTheCodeGoesInNoLinkPasteboardOrLog() throws {
+        for name in try FileManager.default.contentsOfDirectory(atPath: sources.path) where name.hasSuffix(".swift") {
+            let text = try source(name)
+            XCTAssertFalse(text.contains(#"URLQueryItem(name: "code""#), name)
+            XCTAssertFalse(text.contains("code="), name)
+            XCTAssertFalse(text.contains("NSPasteboard"), name)
+            for line in text.split(separator: "\n") where line.contains("NSLog") || line.contains("Logger") || line.contains("print(") {
+                XCTAssertNil(line.firstMatch(of: #/\bcode\b/#), "\(name): \(line)")
+            }
+        }
+        let setup = try source("SetupWindow.swift")
+        XCTAssertFalse(setup.contains(".textSelection(.enabled)"), "the code isn't selectable")
+        XCTAssertTrue(setup.contains("if setup.approvalLink != nil {"), "Sign In and Approve… only with a link")
+        XCTAssertTrue(setup.contains("signIn: setup.approvalLink != nil"), "and the lead says so")
+    }
+
     /// Starts' caption is the model's, which says it in both states.
     func testTheStartsCaptionIsTheModels() throws {
         let settings = try source("SettingsWindow.swift")
