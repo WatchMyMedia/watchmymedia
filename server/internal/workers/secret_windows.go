@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -109,11 +110,10 @@ func folderIsOwn(dir string) error {
 		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE || ace.Header.AceFlags&windows.INHERIT_ONLY_ACE != 0 || ace.Mask&writes == 0 {
 			continue
 		}
-		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
-		for _, e := range everyone {
-			if sid.Equals(e) {
-				return fmt.Errorf("%s lets %s write there, so anyone signed in to the PC could change what the worker reads and installs: let only SYSTEM, Administrators and the worker's account write", dir, sid)
-			}
+		// The entry's SID begins at SidStart, as Windows lays an entry out.
+		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart)) //nolint:gosec // G103: reading the SID inside the entry GetAce returned
+		if slices.ContainsFunc(everyone, sid.Equals) {
+			return fmt.Errorf("%s lets %s write there, so anyone signed in to the PC could change what the worker reads and installs: let only SYSTEM, Administrators and the worker's account write", dir, sid)
 		}
 	}
 	return nil
