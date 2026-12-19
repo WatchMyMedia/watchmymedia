@@ -592,7 +592,7 @@ describe('joining by approval', () => {
 
 describe('machines that asked, each kept in its place', () => {
   const at = new Date('2026-12-18T20:05:00')
-  const hold = { id: 'h1', name: 'nas-box', machine: 'Linux · Intel N100', address: '192.0.2.31', until: '2026-12-19T19:58:00' }
+  const hold = { id: 'r1', name: 'nas-box', machine: { os: 'linux', arch: 'amd64', model: 'Intel N100' }, address: '192.0.2.31', until: '2026-12-19T19:58:00' }
 
   it('keeps every machine seen in its place: asking, answered here, answered elsewhere, or gone', () => {
     const seen = [request(), macRequest(), request({ id: 'r3', name: 'garage-box', address: '192.0.2.40' }), request({ id: 'r4', name: 'den-box' })]
@@ -609,10 +609,10 @@ describe('machines that asked, each kept in its place', () => {
     expect(askingSlots([request()], [], { r1: { kind: 'approved', worker: 'nas-box 2' } })[0]).toMatchObject({ state: 'approved', worker: 'nas-box 2', here: true })
   })
 
-  it('finds a hold by its id, else by the name and address it asked under', () => {
-    expect(holdFor(request({ id: 'h1' }), [hold])).toBe(hold)
+  it('finds a hold by its request’s id', () => {
     expect(holdFor(request(), [hold])).toBe(hold)
-    expect(holdFor(request({ address: '192.0.2.99' }), [hold])).toBeUndefined()
+    // Another request from the same machine and address left no hold of its own.
+    expect(holdFor(request({ id: 'r9' }), [hold])).toBeUndefined()
   })
 
   it('says what became of each, with the address held and until when', () => {

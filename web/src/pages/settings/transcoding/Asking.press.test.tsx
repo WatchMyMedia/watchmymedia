@@ -5,7 +5,8 @@ import { act } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { workersHubQuery, type JoinRequest, type TurnedAway, type Worker } from '../../../api/workers'
 import { hub, request, worker } from '../../../lib/workersStandIns'
-import { draw, fakeServer, key, press, settle, type, type Drawn } from '../../../testing/press'
+import { registerPasswordPrompt } from '../../../api/withConfirm'
+import { draw, fakeServer, key, person, press, settle, type, type Drawn } from '../../../testing/press'
 import { forgetTypedCode } from './asking'
 import { AskingSection } from './Workers'
 
@@ -33,8 +34,8 @@ function server(requests: JoinRequest[], turnedAway: TurnedAway[] = []) {
     const r = state.requests.find((q) => q.id === params.id)
     if (!r) return { status: 404, body: GONE }
     state.requests = state.requests.filter((q) => q !== r)
-    // A hold has an id of its own: the page finds it by name and address.
-    state.turnedAway = [...state.turnedAway, { id: `h-${r.id}`, name: r.name, machine: 'Linux · Intel N100', address: r.address, until: HOLD_UNTIL }]
+    // A hold's id is the request's it was turned away on.
+    state.turnedAway = [...state.turnedAway, { id: r.id, name: r.name, machine: r.system, address: r.address, until: HOLD_UNTIL }]
     return { status: 204 }
   })
   s.on('DELETE', '/api/settings/workers/holds/{id}', ({ params }) => {
@@ -73,16 +74,16 @@ describe('turning a machine away on Transcoding', () => {
     // Said once: not again in the list of holds.
     expect(d.words()).not.toContain('Let it ask again')
     await press(d.button('Undo'))
-    expect(s.to('DELETE', '/api/settings/workers/holds/h-r1')).toHaveLength(1)
+    expect(s.to('DELETE', '/api/settings/workers/holds/r1')).toHaveLength(1)
     expect(d.words()).toContain('nas-box can ask again')
     expect(d.words()).toContain('Machines at 192.0.2.31 can ask to help again. If it doesn’t ask by itself, start it again.')
   })
 
   it('lists the machines still turned away, with Let it ask again', async () => {
-    const s = server([], [{ id: 'h9', name: 'garage-pc', machine: 'Windows · Intel Arc', address: '192.0.2.40', until: HOLD_UNTIL }])
+    const s = server([], [{ id: 'h9', name: 'garage-pc', machine: { os: 'windows', arch: 'amd64', gpu: 'Intel Arc A380' }, address: '192.0.2.40', until: HOLD_UNTIL }])
     const d = await draw(<Asking />)
     expect(d.words()).toContain('Turned away')
-    expect(d.words()).toMatch(/garage-pc ?Windows · Intel Arc · from 192\.0\.2\.40 · Can’t ask until/)
+    expect(d.words()).toMatch(/garage-pc ?Windows · Intel Arc A380 · from 192\.0\.2\.40 · Can’t ask until/)
     expect(d.words()).toContain('A machine turned away, and any machine at its address, can’t ask to help until its time is up.')
     await press(d.button('Let it ask again'))
     expect(s.to('DELETE', '/api/settings/workers/holds/h9')).toHaveLength(1)
@@ -168,5 +169,44 @@ describe('the keyboard and a screen reader on Transcoding', () => {
     await press(d.button('Approve…'))
     await key(d.input(/^Code nas-box shows/), 'Escape')
     expect(document.activeElement).toBe(d.button('Approve…'))
+  })
+})
+
+describe('approving away from home', () => {
+  const CONFIRM = { type: 'https://watchmy.media/problems/confirm-password', title: 'Forbidden', status: 403 }
+
+  it('the Approve beside the code carries the lock, and the password step comes before the approval', async () => {
+    const s = server([request()])
+    let confirmed = false
+    s.on('POST', '/api/settings/workers/requests/{id}/approve', ({ params }) => {
+      if (!confirmed) return { status: 403, body: CONFIRM }
+      s.state.requests = s.state.requests.filter((q) => q.id !== params.id)
+      const w = worker('nas-box', { ownKey: true, keyId: 20 })
+      s.state.workers = [...s.state.workers, w]
+      return { status: 200, body: w }
+    })
+    const asked: string[] = []
+    const stop = registerPasswordPrompt(async (action) => { asked.push(action); confirmed = true })
+    try {
+      const d = await draw(<Asking />, { auth: person(true, { onAdminNetwork: false }) })
+      // Approve… only opens the field: it asks nothing yet.
+      expect(d.button(/^Approve…/).textContent).toBe('Approve…')
+      await press(d.button(/^Approve…/))
+      await type(d.input(/^Code nas-box shows/), '7KQ2')
+      expect(d.button(/^Approve \(/).textContent).toBe('Approve (asks for your password)')
+      await press(d.button(/^Approve \(/))
+      expect(asked).toEqual(['approve a worker'])
+      expect(s.to('POST', '/api/settings/workers/requests/r1/approve')).toHaveLength(2)
+      expect(d.words()).toContain('nas-box is approved')
+    } finally {
+      stop()
+    }
+  })
+
+  it('at home, the Approve beside the code carries no lock', async () => {
+    server([request()])
+    const d = await draw(<Asking />)
+    await press(d.button(/^Approve…/))
+    expect(d.button(/^Approve$/).textContent).toBe('Approve')
   })
 })

@@ -363,8 +363,7 @@ export function AskingLine({ slot, onLetAsk }: { slot: Exclude<AskingSlot, { sta
   const qc = useQueryClient()
   const ref = useRef<HTMLHeadingElement>(null)
   const words = askingSlotWords(slot)
-  const holdId = slot.state === 'turned-away' ? (slot.hold?.id ?? slot.request.id) : null
-  const letAsk = useMutation({ mutationFn: () => letAskAgain(holdId!), onSuccess: onLetAsk, onSettled: () => invalidateWorkers(qc) })
+  const letAsk = useMutation({ mutationFn: () => letAskAgain(slot.request.id), onSuccess: onLetAsk, onSettled: () => invalidateWorkers(qc) })
   useEffect(() => {
     forgetTypedCode(slot.request.id)
     if (!document.activeElement || document.activeElement === document.body) ref.current?.focus()
@@ -381,7 +380,7 @@ export function AskingLine({ slot, onLetAsk }: { slot: Exclude<AskingSlot, { sta
           {words.body}
           {slot.state === 'approved' && <> <HrefLink href={settingsHref('transcoding', 'workers', slot.worker)} className="text-neutral-100 underline">Open its page</HrefLink></>}
         </p>
-        {holdId && (
+        {slot.state === 'turned-away' && (
           <div className="mt-2.5">
             <Button small busy={letAsk.isPending} onClick={() => letAsk.mutate()}>{slot.state === 'turned-away' && slot.here ? 'Undo' : 'Let it ask again'}</Button>
           </div>

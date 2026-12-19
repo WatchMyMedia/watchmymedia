@@ -838,9 +838,9 @@ export type AskingSlot = { request: JoinRequest } & (
   | { state: 'gone' }
 )
 
-/** The hold a turned-away request left, by its id, else by the name and address it asked under. */
-export function holdFor(r: Pick<JoinRequest, 'id' | 'name' | 'address'>, holds: readonly TurnedAway[] | undefined): TurnedAway | undefined {
-  return holds?.find((h) => h.id === r.id) ?? holds?.find((h) => h.name === r.name && h.address === r.address)
+/** The hold a turned-away request left: a hold's id is its request's. */
+export function holdFor(r: Pick<JoinRequest, 'id'>, holds: readonly TurnedAway[] | undefined): TurnedAway | undefined {
+  return holds?.find((h) => h.id === r.id)
 }
 
 /**
@@ -897,7 +897,7 @@ export function holdsListed(holds: readonly TurnedAway[] | undefined, slots: rea
 
 /** A hold's line on Transcoding: what the machine said it is, where from, and until when. */
 export function holdLine(h: TurnedAway, now = new Date(), locale?: string): { what: string; until: string } {
-  return { what: h.machine ?? '', until: `Can’t ask ${untilWords(h.until, now, locale)}` }
+  return { what: systemWords(h.machine), until: `Can’t ask ${untilWords(h.until, now, locale)}` }
 }
 
 export const HOLDS_NOTE = 'A machine turned away, and any machine at its address, can’t ask to help until its time is up. Let it ask again ends that now.'

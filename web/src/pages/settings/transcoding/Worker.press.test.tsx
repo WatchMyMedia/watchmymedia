@@ -7,7 +7,8 @@ import { removeWorker, testWorker, updateWorker, workerQuery } from '../../../ap
 import { HrefLink } from '../../../components/settings/Frame'
 import { parseSettingsPath, settingsHref } from '../../../lib/settingsRoutes'
 import { detail, macWorker, VERSION } from '../../../lib/workersStandIns'
-import { draw, fakeServer, key, press, settle, type } from '../../../testing/press'
+import { registerPasswordPrompt } from '../../../api/withConfirm'
+import { draw, fakeServer, key, person, press, settle, type } from '../../../testing/press'
 import { useRemoved } from './handedOn'
 import { WorkerPage } from './Worker'
 import { RemovedNote } from './Workers'
@@ -133,5 +134,29 @@ describe('removing a worker', () => {
     expect(d.words()).toContain('Robin’s Mac mini was removed')
     expect(d.words()).toContain('Its key is revoked, so it no longer converts for this server. To bring it back, set it up on the Mac and approve it again.')
     expect(document.activeElement?.textContent).toContain('Robin’s Mac mini was removed')
+  })
+})
+
+describe('removing a worker away from home', () => {
+  it('Remove carries the lock, and the password step comes before the removal', async () => {
+    let confirmed = false
+    server.on('GET', '/api/settings/workers/{name}', () => ({ status: 200, body: detail('Robin’s Mac mini', macWorker({ used: 0 })) }))
+    server.on('DELETE', '/api/settings/workers/{name}', () => (confirmed ? { status: 204 } : { status: 403, body: { type: 'https://watchmy.media/problems/confirm-password', title: 'Forbidden', status: 403 } }))
+    server.on('GET', '/api/server', () => ({ status: 200, body: { name: 'Lantern House', version: VERSION } }))
+    const asked: string[] = []
+    const stop = registerPasswordPrompt(async (action) => { asked.push(action); confirmed = true })
+    try {
+      const d = await draw(<WorkerPage name="Robin’s Mac mini" />, { auth: person(true, { onAdminNetwork: false }), path: settingsHref('transcoding', 'workers', 'Robin’s Mac mini') })
+      expect(d.button(/^Remove…/).textContent).toBe('Remove… (asks for your password)')
+      await press(d.button(/^Remove…/))
+      const remove = [...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent?.startsWith('Remove ('))
+      expect(remove?.textContent).toBe('Remove (asks for your password)')
+      await press(remove as HTMLButtonElement)
+      expect(asked).toEqual(['remove a worker'])
+      expect(server.to('DELETE', `/api/settings/workers/${encodeURIComponent('Robin’s Mac mini')}`)).toHaveLength(2)
+      expect(d.path()).toBe('/settings/transcoding')
+    } finally {
+      stop()
+    }
   })
 })

@@ -5,6 +5,7 @@ import { itemTitle } from '../../../api/activity'
 import { ApiError } from '../../../api/client'
 import { problemOf } from '../../../api/problems'
 import { serverQuery } from '../../../api/queries'
+import { visibleConfirmationError } from '../../../api/withConfirm'
 import { invalidateWorkers, removeWorker, testWorker, updateWorker, WORKERS_KEY, workerQuery, workersHubQuery, type WorkerChange, type WorkerDetail } from '../../../api/workers'
 import { ConfirmDialog } from '../../../components/settings/Dialogs'
 import { Button, Card, fieldInput, HrefLink, HubPage, ItemRow, LoadingRows, Message, Pill, RemoveSection, SaveNote, Section, Spinner, Switch } from '../../../components/settings/Frame'
@@ -302,7 +303,7 @@ function RemoveWorker({ w, asking, onAsking: setAsking }: { w: WorkerDetail; ask
         detail={own ? own.detail : w.joined
           ? <>{w.name} is running, so it would join again with its key. Stop it first. To cut off every machine that uses {key}, <HrefLink href={`${hubHref}#worker-keys`} className="text-neutral-200 underline">revoke the key</HrefLink>.</>
           : `${w.name} isn’t connected. Removing it forgets its settings here. If it starts again with ${key}, it joins again as new.`}
-        control={<Button small variant="danger" disabled={!own && w.joined} onClick={() => { remove.reset(); setAsking(true) }}>Remove…</Button>}
+        control={<Button small variant="danger" guarded disabled={!own && w.joined} onClick={() => { remove.reset(); setAsking(true) }}>Remove…</Button>}
       />
       {asking && (
         <ConfirmDialog
@@ -312,8 +313,9 @@ function RemoveWorker({ w, asking, onAsking: setAsking }: { w: WorkerDetail; ask
           deleted={own ? own.deleted : ['Its settings here: Take new plays, its limit, and whether it converts without a GPU.']}
           stays={own ? own.stays : [`${w.keyName ? `The key ${w.keyName}` : 'Its key'}: if ${w.name} starts again with it, it joins again as new.`, 'The other workers.']}
           confirmLabel="Remove"
+          guarded
           busy={remove.isPending}
-          error={remove.isError ? workerProblemWords(problemOf(remove.error), w.name) ?? errorText(remove.error) : undefined}
+          error={remove.isError && visibleConfirmationError(remove.error) ? workerProblemWords(problemOf(remove.error), w.name) ?? errorText(remove.error) : undefined}
           onConfirm={() => remove.mutate()}
           onClose={() => { remove.reset(); setAsking(false) }}
         >
