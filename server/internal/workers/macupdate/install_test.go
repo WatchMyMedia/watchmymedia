@@ -509,7 +509,11 @@ func TestOneInstallAtATime(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- ti.in.Install(ctx, "3.3.1", ti.quiesce) }()
 	for !slices.Contains(ti.states(), "waiting_for_plays:") {
-		time.Sleep(10 * time.Millisecond)
+		select {
+		case err := <-done:
+			t.Fatalf("finished before waiting for the plays: %v %v", err, ti.states())
+		case <-time.After(10 * time.Millisecond):
+		}
 	}
 	if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); !errors.Is(err, ErrBusy) {
 		t.Errorf("a second install at once: %v", err)

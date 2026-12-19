@@ -13,7 +13,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 const testID = "media.watchmy.test"
@@ -86,11 +88,45 @@ func makeImage(t *testing.T, id, version string) []byte {
 	return b
 }
 
+// toolTime bounds each system tool a test runs itself. Disk images can
+// stall while other images are made or attached beside them, as by
+// another run of these tests: an hdiutil create once kept this package
+// waiting out go test's ten minutes, and went on running, its image
+// attached, after the test binary was killed. Past toolTime the tool and
+// what it started are killed and the test fails saying so.
+const toolTime = 3 * time.Minute
+
 func sh(t *testing.T, name string, args ...string) {
 	t.Helper()
-	if out, err := exec.CommandContext(context.Background(), name, args...).CombinedOutput(); err != nil {
+	if out, err := tool(name, args...); err != nil {
 		t.Fatalf("%s %v: %v\n%s", name, args, err, out)
 	}
+}
+
+// tool runs name in a process group of its own, killed whole past
+// toolTime, and gives what it wrote.
+func tool(name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), toolTime)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 5 * time.Second
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		return out, fmt.Errorf("did not finish in %s; a disk image may be stuck (hdiutil info lists them)", toolTime)
+	}
+	return out, err
+}
+
+// attached is what hdiutil info says is attached.
+func attached(t *testing.T) string {
+	t.Helper()
+	out, err := tool("hdiutil", "info")
+	if err != nil {
+		t.Fatalf("hdiutil info: %v\n%s", err, out)
+	}
+	return string(out)
 }
 
 func versionOf(t *testing.T, app string) string {
@@ -143,7 +179,7 @@ func TestWholePathUpAndDown(t *testing.T) {
 			t.Errorf("%s left behind: %v", left, err)
 		}
 	}
-	if out, _ := exec.CommandContext(ctx, "hdiutil", "info").Output(); strings.Contains(string(out), dir) {
+	if out := attached(t); strings.Contains(out, dir) {
 		t.Errorf("an image is still attached:\n%s", out)
 	}
 
@@ -255,7 +291,7 @@ func TestAnImageWithoutTheAppIsDetached(t *testing.T) {
 	if _, err := os.Lstat(mnt); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the mount point stays: %v", err)
 	}
-	if out, _ := exec.CommandContext(context.Background(), "hdiutil", "info").Output(); strings.Contains(string(out), mnt) {
+	if out := attached(t); strings.Contains(out, mnt) {
 		t.Errorf("still attached:\n%s", out)
 	}
 }
