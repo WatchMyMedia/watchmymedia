@@ -103,8 +103,11 @@ for nested in "$fw"/Versions/B/XPCServices/*.xpc "$fw/Versions/B/Autoupdate" "$f
   [ -e "$nested" ] && sign --preserve-metadata=entitlements "$nested"
 done
 sign "$fw"
+# Each helper has an identifier of its own that never changes: the worker's
+# system service (Starts › Before anyone logs in) is the helper launchd
+# runs, and a registered service is tied to it. See docs/development.md.
 for tool in ffmpeg ffprobe watchmymedia; do
-  sign "$app/Contents/Helpers/$tool"
+  sign --identifier "media.watchmy.WatchMyMedia.$tool" "$app/Contents/Helpers/$tool"
 done
 sign "$app"
 codesign --verify --deep --strict "$app"

@@ -32,6 +32,9 @@ final class FakeItems: BackgroundItems {
 
     func openLoginItems() { calls.append("login items") }
 
+    var bundle = URL(fileURLWithPath: "/Applications/WatchMyMedia.app")
+    var serviceDefinition: Data? = Data("first".utf8)
+
     func set(_ start: WorkerStart) {
         app = start.opensAtLogin ? .enabled : .notRegistered
         service = start.runsAsService ? .enabled : .notRegistered
@@ -475,6 +478,70 @@ final class StartsTests: XCTestCase {
         await app.setStarts(.atLogin)
         XCTAssertFalse(items.calls.contains("service off"), "never removed from under them")
         await withCheckedContinuation { done in app.worker.stop { done.resume() } }
+    }
+
+    /// Before anyone logs in runs the bundle's helper as root, so only an
+    /// app in /Applications offers it: not one on its disk image, in
+    /// Downloads, or translocated.
+    func testOnlyAnAppInApplicationsRunsBeforeLogin() async throws {
+        XCTAssertTrue(WorkerStart.runsFromApplications(URL(fileURLWithPath: "/Applications/WatchMyMedia.app")))
+        for elsewhere in ["/Volumes/WatchMyMedia/WatchMyMedia.app", "/Users/robin/Downloads/WatchMyMedia.app",
+                          "/Users/robin/Applications/WatchMyMedia.app", "/Applications/Utilities/WatchMyMedia.app",
+                          "/private/var/folders/x1/abc/T/AppTranslocation/1F2E/d/WatchMyMedia.app"] {
+            XCTAssertFalse(WorkerStart.runsFromApplications(URL(fileURLWithPath: elsewhere)), elsewhere)
+        }
+        items.set(.atLogin)
+        items.bundle = URL(fileURLWithPath: "/Volumes/WatchMyMedia/WatchMyMedia.app")
+        let app = try model()
+        XCTAssertFalse(app.canRunBeforeLogin)
+        XCTAssertEqual(app.applicationsNote?.title, "Move WatchMyMedia to Applications to run it before anyone logs in")
+        await app.setStarts(.beforeLogin)
+        XCTAssertEqual(asked, [])
+        XCTAssertEqual(items.calls, [])
+        XCTAssertEqual(app.starts, .atLogin)
+
+        items.bundle = URL(fileURLWithPath: "/Applications/WatchMyMedia.app")
+        XCTAssertNil(app.applicationsNote)
+    }
+
+    /// An update that changes the service's definition has it registered
+    /// again, by the user who registered it, and only once.
+    func testAnUpdatedDefinitionIsRegisteredAgain() async throws {
+        items.set(.atLogin)
+        let app = try model()
+        await app.setStarts(.beforeLogin)
+        XCTAssertEqual(items.calls, ["service on"])
+        await app.renewService()
+        XCTAssertEqual(items.calls, ["service on"], "the same definition")
+
+        items.serviceDefinition = Data("second".utf8)
+        await app.renewService()
+        XCTAssertEqual(items.calls, ["service on", "service off", "service on"])
+        await app.renewService()
+        XCTAssertEqual(items.calls.count, 3, "once")
+        XCTAssertEqual(items.service, .enabled)
+        await withCheckedContinuation { done in app.worker.stop { done.resume() } }
+    }
+
+    /// An unclaimed service another user registered stays when this user
+    /// changes Starts or uses the Mac as a server; this user's goes.
+    func testOnlyTheUserWhoRegisteredAnUnclaimedServiceRemovesIt() async throws {
+        items.set(.beforeLogin)
+        harness.claims.down = true
+        let app = try model()
+        await app.setStarts(.atLogin)
+        XCTAssertFalse(items.calls.contains("service off"), "registered by someone else")
+        await app.renewService()
+        XCTAssertEqual(items.calls, [], "nor registered again")
+
+        items = FakeItems()
+        items.set(.atLogin)
+        harness.claims.down = true
+        let mine = try model()
+        await mine.setStarts(.beforeLogin)
+        XCTAssertEqual(items.calls, ["service on"])
+        await mine.setStarts(.atLogin)
+        XCTAssertEqual(items.calls, ["service on", "service off"])
     }
 
     /// The real socket: a line each way, waited for until it appears.

@@ -125,6 +125,7 @@ private struct WorkerSettings: View {
                 Picker(selection: Binding(get: { model.starts }, set: { new in Task { await model.setStarts(new) } })) {
                     ForEach(WorkerStart.allCases, id: \.self) { start in
                         Text(start.title(person: person)).tag(start)
+                            .disabled(start == .beforeLogin && !model.canRunBeforeLogin)
                     }
                 } label: {
                     Text("Starts")
@@ -146,7 +147,7 @@ private struct WorkerSettings: View {
                         Text(note.detail)
                     }
                 }
-                if let note = model.serviceNote {
+                if let note = model.applicationsNote ?? model.serviceNote {
                     LabeledContent {
                         EmptyView()
                     } label: {

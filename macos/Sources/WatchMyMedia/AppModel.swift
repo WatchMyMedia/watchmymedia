@@ -163,6 +163,7 @@ final class AppModel {
         case .worker:
             if worker.chosen != nil {
                 Task {
+                    await renewService()
                     await refreshStarts()
                     worker.start()
                 }
@@ -294,6 +295,48 @@ final class AppModel {
     /// What changing Starts last failed with, for Settings to show.
     private(set) var startsFailed: String?
 
+    /// Before anyone logs in is offered only to the app in /Applications.
+    var canRunBeforeLogin: Bool { WorkerStart.runsFromApplications(items.bundle) }
+
+    /// Why Before anyone logs in isn't offered here, under Starts.
+    var applicationsNote: StartsNote? {
+        guard !canRunBeforeLogin, starts != .beforeLogin else { return nil }
+        return StartsNote(title: "Move WatchMyMedia to Applications to run it before anyone logs in",
+            detail: "The background service runs only from the Applications folder. Quit WatchMyMedia, drag it there, and open it again.")
+    }
+
+    /// The digest of the service definition this user registered: kept
+    /// only by the user who registered it, which also says so.
+    private static let registeredKey = "serviceRegistered"
+    private var registeredHere: Bool { roles.defaults.string(forKey: Self.registeredKey) != nil }
+
+    /// Registers the service, and remembers which definition this user
+    /// registered. It throws as well when it needs allowing, which the
+    /// status says: registered all the same.
+    private func registerService() throws {
+        defer {
+            if items.service == .enabled || items.service == .requiresApproval {
+                roles.defaults.set(items.serviceDigest ?? "", forKey: Self.registeredKey)
+            }
+        }
+        try items.registerService()
+    }
+
+    /// After an update that changed the service's definition, launchd still
+    /// has the old one: registering it again has launchd take the new. The
+    /// claim stays, so the program comes back for the same user.
+    func renewService() async {
+        guard items.service == .enabled || items.service == .requiresApproval,
+              registeredHere || worker.service.ownerID() == getuid(),
+              let digest = items.serviceDigest, roles.defaults.string(forKey: Self.registeredKey) != digest else { return }
+        do {
+            try await items.unregisterService()
+            try registerService()
+        } catch {
+            NSLog("starts: registering the service again: %@", error.localizedDescription)
+        }
+    }
+
     private func readStarts() {
         // A service another user of this Mac claimed is theirs, not this
         // user's choice.
@@ -360,7 +403,7 @@ final class AppModel {
     /// asks an administrator to allow it, in Login Items, which opens.
     func setStarts(_ new: WorkerStart) async {
         if new == .beforeLogin, starts != .beforeLogin {
-            guard confirm(.beforeLogin) else { return }
+            guard canRunBeforeLogin, confirm(.beforeLogin) else { return }
         }
         UserDefaults.standard.set(true, forKey: "loginItemChosen")
         startsFailed = nil
@@ -368,7 +411,7 @@ final class AppModel {
         if new.runsAsService {
             if items.service != .enabled, items.service != .requiresApproval {
                 // Throws as well when it needs allowing, which the status says.
-                do { try items.registerService() } catch { failure = error }
+                do { try registerService() } catch { failure = error }
             }
         } else {
             await removeService()
@@ -392,14 +435,17 @@ final class AppModel {
     func openLoginItems() { items.openLoginItems() }
 
     /// The key comes home and the service forgets this user, which stops
-    /// its program; then launchd lets it go. One another user claimed stays.
+    /// its program; then launchd lets it go. One another user claimed
+    /// stays, and so does an unclaimed one another user registered.
     private func removeService() async {
+        // Whose it is, before releasing it forgets.
+        let mine = worker.service.ownerID().map { $0 == getuid() } ?? registeredHere
         await worker.runAsService(false)
         await worker.releaseService()
-        guard items.service == .enabled || items.service == .requiresApproval,
-              worker.service.ownerID().map({ $0 == getuid() }) ?? true else { return }
+        guard mine, items.service == .enabled || items.service == .requiresApproval else { return }
         do {
             try await items.unregisterService()
+            roles.defaults.removeObject(forKey: Self.registeredKey)
         } catch {
             NSLog("starts: %@", error.localizedDescription)
         }

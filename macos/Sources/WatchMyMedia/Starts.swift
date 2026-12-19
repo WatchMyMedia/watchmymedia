@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import ServiceManagement
 
@@ -31,6 +32,14 @@ enum WorkerStart: String, CaseIterable, Sendable {
         }
     }
 
+    /// Before anyone logs in runs the helper in the app's bundle as root, so
+    /// it is offered only to an app in /Applications, which only an
+    /// administrator can change: not one on its disk image, in Downloads,
+    /// or opened where macOS translocated it.
+    static func runsFromApplications(_ bundle: URL) -> Bool {
+        bundle.resolvingSymlinksInPath().deletingLastPathComponent().path == "/Applications"
+    }
+
     /// The first name of whoever is logged in, as the Starts menu names them.
     static var person: String {
         let name = givenName(NSFullUserName())
@@ -52,6 +61,19 @@ protocol BackgroundItems: AnyObject {
     /// launchd stops it: its first signal drains it, as Quit does.
     func unregisterService() async throws
     func openLoginItems()
+    /// The app's bundle, where the service's program lives.
+    var bundle: URL { get }
+    /// The service's launchd definition in the bundle, which an update can
+    /// change; launchd keeps the one registered until it is registered
+    /// again.
+    var serviceDefinition: Data? { get }
+}
+
+extension BackgroundItems {
+    /// A digest of the service's definition, kept by whoever registered it.
+    var serviceDigest: String? {
+        serviceDefinition.map { SHA256.hash(data: $0).map { String(format: "%02x", $0) }.joined() }
+    }
 }
 
 @MainActor
@@ -78,6 +100,12 @@ final class SystemBackgroundItems: BackgroundItems {
     func unregisterService() async throws { try await daemon.unregister() }
 
     func openLoginItems() { SMAppService.openSystemSettingsLoginItems() }
+
+    var bundle: URL { Bundle.main.bundleURL }
+
+    var serviceDefinition: Data? {
+        try? Data(contentsOf: bundle.appendingPathComponent("Contents/Library/LaunchDaemons/\(Self.servicePlist)"))
+    }
 }
 
 /// Where the system service keeps the worker, all named here. launchd runs
