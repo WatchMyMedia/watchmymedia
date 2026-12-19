@@ -13,9 +13,9 @@ export async function startPasskeySignIn() {
   return unwrap(await api.POST('/api/auth/passkey/options'))
 }
 
-/** Signs this browser in, as a password sign-in does. */
-export async function finishPasskeySignIn(reply: PasskeyReply) {
-  return unwrap(await api.POST('/api/auth/passkey/login', { body: reply }))
+/** Signs this browser in, as a password sign-in does; with `forApproval`, only to approve that machine's request, until it ends. */
+export async function finishPasskeySignIn(reply: PasskeyReply, forApproval?: string | null) {
+  return unwrap(await api.POST('/api/auth/passkey/login', { body: forApproval ? { ...reply, forApproval } : reply }))
 }
 
 /** Options for adding one; refused with the confirm-password problem without a confirmation in the last ten minutes. */

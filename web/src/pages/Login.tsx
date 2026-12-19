@@ -1,6 +1,7 @@
 import { useCallback, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useRouterState } from '@tanstack/react-router'
+import { Link, useRouterState } from '@tanstack/react-router'
+import { problemOf } from '../api/problems'
 import { serverQuery } from '../api/queries'
 import { useAuth, type User } from '../authContext'
 import { BrandLockup } from '../components/BrandMark'
@@ -8,8 +9,13 @@ import { Icon } from '../components/Icon'
 import { usePasskeySupport } from '../components/passkeys'
 import { SignInCheck } from '../components/SignInCheck'
 import { usePasskeySignIn } from '../components/usePasskeySignIn'
-import { appLinkCode, forgetSignedInForApp, linkSearch, noteSignedInForApp } from '../lib/appLink'
+import { useApprovalLink } from '../components/approvalLink'
+import {
+  APPROVAL_SIGN_IN_ENDED, approvalAnsweredHere, approvalRefusalWords, appLinkCode, forgetSignedInForApp, forgetSignedInToApprove, linkSearch, noteSignedInForApp, noteSignedInToApprove,
+  signedInToApprove,
+} from '../lib/appLink'
 import { gaveToken, tokenToSend, type CheckToken } from '../lib/checkToken'
+import { parseSettingsPath } from '../lib/settingsRoutes'
 
 /** Sign-in, or first-run admin creation when no account exists yet. */
 export function Login({ mode }: { mode: 'login' | 'setup' }) {
@@ -28,11 +34,17 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
   const token = tokenToSend(held, check)
   const setup = mode === 'setup'
   // Reached from a TV's QR code or the app's link page: say why a sign-in comes first.
-  const linking = useRouterState({ select: (s) => s.location.pathname }) === '/link'
+  const path = useRouterState({ select: (s) => s.location.pathname })
+  const linking = path === '/link'
+  // The approval page, which the Mac and Windows apps open for the machine they run on.
+  const approving = parseSettingsPath(path)?.task === 'approve-worker'
   // An app's link for its own sign-in: remember that this page signed in
-  // here for that code (lib/appLink.ts).
+  // here for that code. A sign-in on the approval page is for the request
+  // it names alone, and is noted for the tab (lib/appLink.ts).
   const appCode = useRouterState({ select: (s) => appLinkCode(linkSearch(s.location.search)) })
+  const approval = useApprovalLink(approving)
   const forApp = linking ? appCode : null
+  const forApproval = approving ? approval.request : null
   // Passkeys show once someone has made one at this address, in a browser
   // that can use them here. The passkey path doesn't wait for the check.
   const { support } = usePasskeySupport()
@@ -40,12 +52,38 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
   const { signedIn: passkeySignedIn } = auth
   const signedIn = useCallback(async (user: User) => {
     if (forApp) noteSignedInForApp(forApp)
+    if (forApproval) noteSignedInToApprove(forApproval)
     await passkeySignedIn(user)
-  }, [forApp, passkeySignedIn])
-  const passkey = usePasskeySignIn(passkeys, signedIn)
+  }, [forApp, forApproval, passkeySignedIn])
+  const passkey = usePasskeySignIn(passkeys, signedIn, forApproval)
 
   const server = useQuery(serverQuery)
   const serverName = server.data?.name
+
+  // Answered on the approval page, which ended the sign-in made for it: say so, with nothing to sign in to.
+  const answeredHere = approving ? approvalAnsweredHere() : null
+  // The server ended the sign-in made here for the approval, with its
+  // request, before the page could say how: as this card appears, the
+  // tab's note of it is still there with no answer. Read once, as signing
+  // in here notes it too. The note stays, so a reload says the same, and
+  // the page's own ending, if it is still on its way, finds it and says
+  // how it was answered, which this card then shows instead.
+  const [endedHere] = useState(() => !!forApproval && signedInToApprove(forApproval) && !approvalAnsweredHere())
+  if (answeredHere) {
+    return (
+      <Card serverName={serverName} title={answeredHere.title} sub={answeredHere.lede}>
+        <p className="text-[13px] text-neutral-400">This browser is signed out again: you signed in only to approve it.</p>
+      </Card>
+    )
+  }
+
+  if (endedHere && approving) {
+    return (
+      <Card serverName={serverName} title={APPROVAL_SIGN_IN_ENDED.title} sub={APPROVAL_SIGN_IN_ENDED.lede}>
+        <Link to="/settings/transcoding" className="btn btn-primary btn-lg w-full">Sign in to Transcoding</Link>
+      </Card>
+    )
+  }
 
   if (setup && !auth.adminAllowed) {
     return (
@@ -55,12 +93,14 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
     )
   }
 
-  const title = setup ? 'Create the first admin' : linking ? 'Sign in to link a device' : 'Sign in'
+  const title = setup ? 'Create the first admin' : linking ? 'Sign in to link a device' : approving ? 'Sign in to approve a worker' : 'Sign in'
   const sub = setup
     ? 'This server is new. The first account runs it and adds everyone else.'
     : linking
       ? 'Your TV or the WatchMyMedia app is showing a code. Sign in, then check it matches before you approve it.'
-      : 'Your movies, shows and live TV, on this server.'
+      : approving
+        ? 'A machine is asking to convert video for this server. Sign in as an admin to approve it.'
+        : 'Your movies, shows and live TV, on this server.'
   const foot = setup
     ? 'Next: choose your Movies and TV folders.'
     : passkeys
@@ -88,11 +128,15 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
             if (setup) await auth.setup(name, password, token ?? undefined)
             else {
               if (forApp) noteSignedInForApp(forApp)
-              await auth.login(name, password, token ?? undefined)
+              if (forApproval) noteSignedInToApprove(forApproval)
+              await auth.login(name, password, token ?? undefined, forApproval ?? undefined)
             }
           } catch (err) {
             if (forApp) forgetSignedInForApp()
-            setError(err instanceof Error ? err.message : String(err))
+            if (forApproval) forgetSignedInToApprove(forApproval)
+            const problem = problemOf(err)
+            const refused = problem === 'approval-ended' || problem === 'approval-needs-admin' ? approvalRefusalWords(problem) : null
+            setError(refused ? `${refused.title}. ${refused.body}` : err instanceof Error ? err.message : String(err))
             setHeld(null)
             setWidget((n) => n + 1)
             // Protection may have been turned on or off since this page

@@ -56,8 +56,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [qc, refresh],
   )
   const login = useCallback(
-    async (name: string, password: string, challengeToken?: string) => {
-      await enter(unwrap(await api.POST('/api/auth/login', { body: { name, password, challengeToken } })), 'password')
+    async (name: string, password: string, challengeToken?: string, forApproval?: string) => {
+      await enter(unwrap(await api.POST('/api/auth/login', { body: { name, password, challengeToken, ...(forApproval ? { forApproval } : {}) } })), 'password')
     },
     [enter],
   )
@@ -68,11 +68,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [enter],
   )
   const signedIn = useCallback((user: User) => enter(user, 'passkey'), [enter])
+  // Signed out only once the server says so: a refusal (a proxy's error
+  // page, a dropped connection) leaves this browser signed in, and throws.
   const logout = useCallback(async () => {
     changeAuthScope()
     forgetGrant()
     forgetOnSignOut()
-    await api.POST('/api/auth/logout')
+    const out = await api.POST('/api/auth/logout')
+    // A session the server has ended already is signed out, and it then
+    // answers 401: a sign-in made only to approve a machine ends with the
+    // machine's request, often before its page signs out.
+    if (out.response.status !== 401) unwrap(out)
     qc.clear()
     setState((s) => ({ ...s, status: 'login', user: null, signedInWith: undefined }))
     await refresh()

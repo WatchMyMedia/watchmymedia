@@ -48,11 +48,18 @@ export type Problem =
   | 'worker-key-configured'
   /** 409: the configuration sets which machine takes a play. */
   | 'placement-configured'
+  /** 422: the code typed to approve a machine isn't the one it shows. */
+  | 'wrong-code'
+  /** 404 or 409: a sign-in only to approve a machine, whose request isn't waiting (or ended during the sign-in). Nobody was signed in. */
+  | 'approval-ended'
+  /** 403: a sign-in only to approve a machine, with an account that isn't an admin's. Nobody was signed in. */
+  | 'approval-needs-admin'
 
 const KNOWN: ReadonlySet<string> = new Set<Problem>([
   'passkey-unknown', 'passkey-refused', 'passkey-ceremony-gone', 'passkeys-off', 'passkey-limit', 'passkey-taken', 'passkey-not-verified',
   'passkey-address', 'passkey-browser-only', 'sign-in-check-failed', 'sign-in-check-unavailable', 'sign-in-check-over-quota', 'confirm-password',
   'limits-changed', 'push-endpoint', 'push-limit', 'worker-address', 'worker-joined', 'worker-key-configured', 'placement-configured',
+  'wrong-code', 'approval-ended', 'approval-needs-admin',
 ])
 
 /** The problem a refusal names, or undefined for none, another error, or a type this page doesn't know. */

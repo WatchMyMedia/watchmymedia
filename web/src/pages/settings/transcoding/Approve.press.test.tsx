@@ -1,0 +1,683 @@
+// @vitest-environment happy-dom
+// @vitest-environment-options {"url":"http://wmm.test/"}
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act } from 'react'
+import { WORKERS_LOOK_EVERY_MS, type JoinRequest, type Worker } from '../../../api/workers'
+import { registerPasswordPrompt } from '../../../api/withConfirm'
+import { AuthProvider } from '../../../auth'
+import { useAuth } from '../../../authContext'
+import { approvalAnsweredHere, forgetApprovalAnswered, noteSignedInToApprove, signedInToApprove } from '../../../lib/appLink'
+import { APP_ANSWER_MS, APP_RETURN } from '../../../lib/workers'
+import { hub, macRequest, macWorker, worker } from '../../../lib/workersStandIns'
+import { draw, fakeServer, person, press, settle, type, type Drawn } from '../../../testing/press'
+import { Login } from '../../Login'
+import { ApproveWorkerPage } from './Approve'
+
+// The approval page pressed, as a person uses it, against a stand-in server.
+
+// What the sign-in card hands its passkeys, with the real hook behind it.
+const passkeyCards = vi.hoisted(() => [] as unknown[][])
+vi.mock('../../../components/usePasskeySignIn', async (real) => {
+  const m = await real<typeof import('../../../components/usePasskeySignIn')>()
+  return { usePasskeySignIn: (...a: Parameters<typeof m.usePasskeySignIn>) => { passkeyCards.push(a); return m.usePasskeySignIn(...a) } }
+})
+
+const ID = '0a1b2c3d4e5f6789'
+const at = (query: string) => `/settings/transcoding/approve?${query}`
+const forApp = at(`request=${ID}&from=app`)
+const MAC = macRequest({ id: ID })
+/** The Mac as the worker it becomes, approved after it asked. */
+const JOINED = macWorker({ approvedAt: '2026-12-18T20:01:00Z' })
+const WRONG = { type: 'https://watchmy.media/problems/wrong-code', title: 'Unprocessable Entity', status: 422, detail: 'That’s not the code.' }
+const CONFIRM = { type: 'https://watchmy.media/problems/confirm-password', title: 'Forbidden', status: 403 }
+const GRANT = `/api/settings/workers/requests/${ID}/grant`
+const APPROVE = `/api/settings/workers/requests/${ID}/approve`
+
+let assign: ReturnType<typeof vi.fn<(url: string | URL) => void>>
+beforeEach(() => {
+  fakeServer()
+  sessionStorage.clear()
+  forgetApprovalAnswered()
+  assign = vi.fn<(url: string | URL) => void>()
+  vi.spyOn(window.location, 'assign').mockImplementation(assign)
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+/**
+ * A server with Robin's Mac mini asking. `joined` turns it into a worker,
+ * as the app redeeming its grant does, without an event: a test says when
+ * the page hears.
+ */
+function asking(requests: JoinRequest[] = [MAC], workers: Worker[] = [worker('node-a')]) {
+  const server = fakeServer()
+  let state = { requests, workers }
+  const joined = () => { state = { requests: [], workers: [...state.workers, JOINED] } }
+  server.on('GET', '/api/settings/workers', () => ({ status: 200, body: hub(state) }))
+  server.on('GET', '/api/server', () => ({ status: 200, body: { name: 'Lantern House' } }))
+  server.on('POST', GRANT, () => ({ status: 200, body: { grant: 'g/1', expiresAt: new Date(Date.now() + 120_000).toISOString() } }))
+  server.on('DELETE', GRANT, () => ({ status: 204 }))
+  server.on('POST', APPROVE, ({ body }) => ((body as { code: string }).code === '4F7K' ? (joined(), { status: 200, body: JOINED }) : { status: 422, body: WRONG }))
+  return {
+    server,
+    joined,
+    lapsed: () => { state = { ...state, requests: [] } },
+    with: (w: Worker) => { state = { ...state, workers: [...state.workers, w] } },
+  }
+}
+
+/** The server's event: the page reads the hub again. */
+async function heard(d: Drawn) {
+  await act(async () => { await d.qc.invalidateQueries() })
+  await settle()
+}
+
+/** What the page last said to a screen reader. */
+const said = () => document.querySelector('[aria-live=polite]')?.textContent
+
+/** Lets the timers run on, by `ms`. */
+async function wait(ms: number) {
+  await act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+  await settle()
+}
+
+const fakeTimers = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'], shouldAdvanceTime: true })
+
+describe('the approval page’s frame', () => {
+  it('a member’s Sign in as someone else signs them out, and doesn’t open Transcoding', async () => {
+    asking()
+    const auth = person(false)
+    const page = await draw(<ApproveWorkerPage />, { path: forApp, auth })
+    expect(page.words()).toContain('Only an admin can approve a worker')
+    await press(page.button('Sign in as someone else'))
+    expect(auth.logout).toHaveBeenCalledTimes(1)
+    expect(page.path()).toBe('/settings/transcoding/approve')
+  })
+
+  it('an admin the gate shuts out on the app’s page gets Close, which hands back to the app', async () => {
+    asking()
+    const page = await draw(<ApproveWorkerPage />, { path: forApp, auth: person(true, { adminAllowed: false }) })
+    expect(page.maybeButton('Back to Settings')).toBeUndefined()
+    await press(page.button('Close'))
+    expect(assign).toHaveBeenCalledWith(APP_RETURN.closed)
+  })
+
+  it('without from=app the shut-out admin is sent back to Settings, as on any flow', async () => {
+    asking()
+    const page = await draw(<ApproveWorkerPage />, { path: at(`request=${ID}`), auth: person(true, { adminAllowed: false }) })
+    await press(page.button('Back to Settings'))
+    expect(page.path()).toBe('/settings')
+  })
+})
+
+describe('the address names the request, never a code', () => {
+  it('finds the request by its ID in the Transcoding page’s own reply', async () => {
+    const { server } = asking([macRequest({ id: 'ffffffffffffffff', name: 'Den PC' }), MAC])
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    expect(d.words()).toContain('Let this Mac convert for Lantern House?')
+    expect(d.words()).toContain('Robin’s Mac mini')
+    expect(d.words()).not.toContain('Den PC')
+    expect(server.sent.map((s) => s.path)).not.toContainEqual(expect.stringContaining('by-code'))
+  })
+
+  it('an older link’s code is never drawn, filled in or sent, and leaves the address as the page opens', async () => {
+    const { server } = asking()
+    const d = await draw(<ApproveWorkerPage />, { path: at(`request=${ID}&code=4F7K&from=app`) })
+    expect(d.router.state.location.searchStr).toBe(`?request=${ID}&from=app`)
+    expect(d.words()).not.toContain('4F7K')
+    expect(d.words()).not.toMatch(/code matches/i)
+    expect(d.words()).toContain('Approving here lets in this Mac and no other: the WatchMyMedia app on it finishes the approval.')
+    fakeTimers()
+    await press(d.button('Approve'))
+    expect(server.to('POST', GRANT).map((s) => s.body)).toEqual([{}])
+    await wait(APP_ANSWER_MS)
+    // At the fallback the field starts empty, and nothing sent so far held the code.
+    expect(d.input(/^Code Robin’s Mac mini shows/).value).toBe('')
+    expect(JSON.stringify(server.sent)).not.toContain('4F7K')
+  })
+
+  it('on any other link the code is typed: the address’s isn’t filled in', async () => {
+    const { server } = asking()
+    const d = await draw(<ApproveWorkerPage />, { path: at(`code=4F7K&request=${ID}`) })
+    expect(d.router.state.location.searchStr).toBe(`?request=${ID}`)
+    expect(d.words()).toContain('Let Robin’s Mac mini convert for Lantern House?')
+    expect(d.input(/^Code Robin’s Mac mini shows/).value).toBe('')
+    await press(d.button('Approve'))
+    expect(server.to('POST', APPROVE)).toEqual([])
+  })
+
+  it('a link with a code and no request names no machine', async () => {
+    asking()
+    const d = await draw(<ApproveWorkerPage />, { path: at('code=4F7K&from=app') })
+    expect(d.router.state.location.searchStr).toBe('?from=app')
+    expect(d.words()).toContain('This link names no machine')
+    expect(d.words()).toContain('The app that opened it names one. The machines asking now are on the Transcoding page.')
+    expect(d.words()).not.toContain('4F7K')
+  })
+
+  it('a request that has gone says the machine is no longer asking', async () => {
+    asking([])
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    expect(d.words()).toContain('That machine is no longer asking')
+    await press(d.button('Open Transcoding'))
+    expect(d.path()).toBe('/settings/transcoding')
+  })
+})
+
+describe('Approve on the page the Mac’s own app opened', () => {
+  it('asks for a grant, hands it to the app, says it is finishing there, and approved once the app has; approving nothing itself', async () => {
+    const { server, joined } = asking()
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    await press(d.button('Approve'))
+    expect(server.to('POST', APPROVE)).toEqual([])
+    expect(assign).toHaveBeenCalledWith(`watchmymedia-worker://approved?request=${ID}&grant=g%2F1`)
+    expect(d.words()).toContain('Finishing on this Mac')
+    expect(said()).toBe('Finishing on this Mac')
+    joined()
+    await heard(d)
+    expect(d.words()).toContain('Robin’s Mac mini is approved')
+    expect(said()).toBe('Robin’s Mac mini is approved')
+  })
+
+  it('offers nothing to press, and says nothing of the request, until the Transcoding list has loaded', async () => {
+    const { server } = asking()
+    let release = () => {}
+    const held = new Promise<void>((r) => { release = r })
+    server.on('GET', '/api/settings/workers', async () => { await held; return { status: 200, body: hub({ requests: [MAC], workers: [worker('node-a')] }) } })
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    expect(d.maybeButton(/^Approve/)).toBeUndefined()
+    expect(d.maybeButton('Not now')).toBeUndefined()
+    expect(d.words()).not.toMatch(/no longer asking|names no machine/)
+    await act(async () => release())
+    await settle()
+    expect(d.button('Approve')).toBeTruthy()
+  })
+
+  it('asks for the grant with an empty JSON object, as every changing call is sent, and once however fast Approve is pressed', async () => {
+    const { server } = asking()
+    let release = () => {}
+    server.on('POST', GRANT, () => new Promise((r) => { release = () => r({ status: 200, body: { grant: 'g1', expiresAt: new Date(Date.now() + 120_000).toISOString() } }) }))
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    await press(d.button('Approve'))
+    await press(d.button(/^Approv/))
+    await act(async () => release())
+    await settle()
+    const sent = server.to('POST', GRANT)
+    expect(sent).toHaveLength(1)
+    expect(sent[0].body).toEqual({})
+    expect(sent[0].type).toMatch(/^application\/json\b/)
+    expect(assign).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the grant in memory and the app’s address: never the page’s address, history, storage, the console or its words', async () => {
+    const SECRET = 'grant-7d1e-not-for-anywhere-else'
+    const { server } = asking()
+    server.on('POST', GRANT, () => ({ status: 200, body: { grant: SECRET, expiresAt: new Date(Date.now() + 120_000).toISOString() } }))
+    server.on('DELETE', GRANT, () => ({ status: 503, body: { title: 'Service Unavailable', status: 503, detail: 'The server is busy' } }))
+    const logged = (['log', 'info', 'warn', 'error', 'debug'] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => {}))
+    const shown = (x: unknown) => { try { return typeof x === 'string' ? x : `${String(x)} ${JSON.stringify(x)}` } catch { return String(x) } }
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    fakeTimers()
+    const nowhere = () => {
+      const kept = [...Array(sessionStorage.length).keys()].map((i) => `${sessionStorage.key(i)}=${sessionStorage.getItem(sessionStorage.key(i)!)}`)
+        .concat([...Array(localStorage.length).keys()].map((i) => `${localStorage.key(i)}=${localStorage.getItem(localStorage.key(i)!)}`))
+      const places = [window.location.href, JSON.stringify(window.history.state), d.router.state.location.href, JSON.stringify(d.router.history.location.state),
+        document.title, document.documentElement.outerHTML, ...kept, ...logged.flatMap((l) => l.mock.calls.map((c) => c.map(shown).join(' ')))]
+      for (const place of places) expect(place).not.toContain(SECRET)
+    }
+    await press(d.button('Approve'))
+    expect(assign).toHaveBeenCalledWith(`watchmymedia-worker://approved?request=${ID}&grant=${SECRET}`)
+    nowhere()
+    await wait(APP_ANSWER_MS)
+    expect(d.words()).toContain('Still waiting for the WatchMyMedia app on this Mac')
+    nowhere()
+    // Leaving when it can't be taken back: said, with no grant in the words.
+    await press(d.button(/^Exit/))
+    expect(d.words()).toContain('Robin’s Mac mini may still be approved')
+    nowhere()
+  })
+
+  it('names only the worker the request became: not another machine approved meanwhile, nor an older one of its name', async () => {
+    const older = macWorker({ approvedAt: '2026-12-01T10:00:00Z', keyId: 4 })
+    const { lapsed, with: add } = asking([MAC], [worker('node-a'), older])
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    await press(d.button('Approve'))
+    add(worker('Den PC', { ownKey: true, keyId: 12, approvedAt: '2026-12-18T20:01:00Z' }))
+    lapsed()
+    await heard(d)
+    expect(d.words()).not.toContain('is approved')
+    expect(d.words()).toContain('That machine is no longer asking')
+  })
+
+  it('at the deadline it looks before saying anything, and an app that finished without an event is approved', async () => {
+    const { joined } = asking()
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    fakeTimers()
+    await press(d.button('Approve'))
+    // The app finishes after the last look before the deadline, and no event comes.
+    await wait(APP_ANSWER_MS - WORKERS_LOOK_EVERY_MS / 3)
+    expect(d.words()).toContain('Finishing on this Mac')
+    joined()
+    await wait(WORKERS_LOOK_EVERY_MS / 3)
+    expect(d.words()).toContain('Robin’s Mac mini is approved')
+    expect(d.words()).not.toContain('Still waiting')
+    expect(said()).toBe('Robin’s Mac mini is approved')
+  })
+
+  it('waits for the browser and the app without blaming either, then takes the code the Mac shows; a redeem after that still approves', async () => {
+    const { server, joined } = asking()
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    fakeTimers()
+    await press(d.button('Approve'))
+    await wait(APP_ANSWER_MS)
+    expect(d.words()).toContain('Still waiting for the WatchMyMedia app on this Mac')
+    expect(d.words()).toContain('If your browser asked to open WatchMyMedia, allow it. Or type the code the Mac shows to approve it here.')
+    expect(said()).toBe('Still waiting for the WatchMyMedia app on this Mac')
+    expect(d.words()).not.toMatch(/away from|didn’t answer/i)
+    // Nothing heard: it looks every few seconds while the grant lasts.
+    const reads = server.to('GET', '/api/settings/workers').length
+    joined()
+    await wait(WORKERS_LOOK_EVERY_MS)
+    expect(server.to('GET', '/api/settings/workers').length).toBeGreaterThan(reads)
+    expect(d.words()).toContain('Robin’s Mac mini is approved')
+  })
+
+  it('the fallback approves only with the code typed after it appeared', async () => {
+    const { server } = asking()
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    fakeTimers()
+    await press(d.button('Approve'))
+    await wait(APP_ANSWER_MS)
+    const field = d.input(/^Code Robin’s Mac mini shows/)
+    expect(field.value).toBe('')
+    await press(d.button(/^Approve/))
+    expect(server.to('POST', APPROVE)).toEqual([])
+    await type(field, 'k7q2')
+    await press(d.button(/^Approve/))
+    expect(d.words()).toContain('That’s not the code Robin’s Mac mini shows.')
+    await type(field, '4f7k')
+    await press(d.button(/^Approve/))
+    expect(server.to('POST', APPROVE).map((s) => s.body)).toEqual([{ code: 'K7Q2' }, { code: '4F7K' }])
+    expect(d.words()).toContain('Robin’s Mac mini is approved')
+  })
+
+  it('a refused grant is said beside the machine, which stays to answer', async () => {
+    const { server } = asking()
+    server.on('POST', GRANT, () => ({ status: 404, body: { title: 'Not Found', status: 404 } }))
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    await press(d.button('Approve'))
+    expect(d.words()).toContain('That request has gone: it ran out after 10 minutes, or someone answered it.')
+    expect(assign).not.toHaveBeenCalled()
+    expect(d.maybeButton(/^Approve/)).toBeTruthy()
+  })
+
+  it('away from home, Approve asks for the password, then asks for the grant', async () => {
+    const { server } = asking()
+    let confirmed = false
+    server.on('POST', GRANT, () => (confirmed ? { status: 200, body: { grant: 'g1', expiresAt: new Date(Date.now() + 120_000).toISOString() } } : { status: 403, body: CONFIRM }))
+    const asked: string[] = []
+    const stop = registerPasswordPrompt(async (action) => { asked.push(action); confirmed = true })
+    try {
+      const d = await draw(<ApproveWorkerPage />, { path: forApp, auth: person(true, { onAdminNetwork: false }) })
+      expect(d.button(/^Approve/).textContent).toBe('Approve (asks for your password)')
+      await press(d.button(/^Approve/))
+      expect(asked).toEqual(['approve a worker'])
+      expect(server.to('POST', GRANT)).toHaveLength(2)
+      expect(assign).toHaveBeenCalledWith(`watchmymedia-worker://approved?request=${ID}&grant=g1`)
+    } finally {
+      stop()
+    }
+  })
+
+  it('a request that went while the app was finishing says so, and offers Transcoding', async () => {
+    const { lapsed } = asking()
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    await press(d.button('Approve'))
+    lapsed()
+    await heard(d)
+    expect(d.words()).toContain('That machine is no longer asking')
+    expect(said()).toBe('That machine is no longer asking')
+    expect(d.button('Open Transcoding')).toBeTruthy()
+  })
+})
+
+describe('leaving once the app holds a grant', () => {
+  it('Not now takes the grant back before saying anything, then hands back', async () => {
+    const { server } = asking()
+    let release = () => {}
+    server.on('DELETE', GRANT, () => new Promise((r) => { release = () => r({ status: 204 }) }))
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    await press(d.button('Approve'))
+    assign.mockClear()
+    await press(d.button('Not now'))
+    expect(server.to('DELETE', GRANT)).toHaveLength(1)
+    expect(d.words()).not.toContain('wasn’t approved')
+    expect(assign).not.toHaveBeenCalled()
+    await act(async () => release())
+    await settle()
+    expect(d.words()).toContain('Robin’s Mac mini wasn’t approved')
+    expect(said()).toBe('Robin’s Mac mini wasn’t approved')
+    expect(assign).toHaveBeenCalledWith(APP_RETURN.closed)
+  })
+
+  it('when taking it back fails, says the Mac may still finish, shows how it stands, and moves on if it does', async () => {
+    const { server, joined } = asking()
+    server.on('DELETE', GRANT, () => ({ status: 503, body: { title: 'Service Unavailable', status: 503, detail: 'The server is busy' } }))
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    fakeTimers()
+    await press(d.button('Approve'))
+    await press(d.button('Not now'))
+    expect(d.words()).toContain('Robin’s Mac mini may still be approved')
+    expect(said()).toBe('Robin’s Mac mini may still be approved')
+    expect(d.words()).toContain('Taking back the approval didn’t work: the server is busy. The WatchMyMedia app on this Mac can still finish it within two minutes.')
+    expect(d.words()).not.toContain('wasn’t approved')
+    expect(d.words()).toContain('Robin’s Mac mini is still asking: not approved yet.')
+    joined()
+    await wait(WORKERS_LOOK_EVERY_MS)
+    expect(d.words()).toContain('Robin’s Mac mini is approved')
+  })
+
+  it('a grant used before it was taken back ends on approved', async () => {
+    const { server, joined } = asking()
+    server.on('DELETE', GRANT, () => { joined(); return { status: 404, body: { title: 'Not Found', status: 404 } } })
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    await press(d.button('Approve'))
+    assign.mockClear()
+    await press(d.button('Not now'))
+    expect(d.words()).toContain('Robin’s Mac mini is approved')
+    expect(assign).not.toHaveBeenCalled()
+  })
+
+  it('Exit and the breadcrumb take it back before leaving', async () => {
+    for (const link of [/^Exit/, 'Transcoding']) {
+      const { server } = asking()
+      const d = await draw(<ApproveWorkerPage />, { path: forApp })
+      await press(d.button('Approve'))
+      await press(d.button(link))
+      expect(server.to('DELETE', GRANT)).toHaveLength(1)
+      expect(d.path()).toBe('/settings/transcoding')
+    }
+  })
+})
+
+describe('the sign-in made for the approval', () => {
+  /** The layout's choice between the sign-in card and the page, with the real sign-in and sign-out. */
+  function Gate() {
+    const auth = useAuth()
+    if (auth.status === 'login') return <Login mode="login" />
+    if (auth.status === 'ready') return <ApproveWorkerPage />
+    return null
+  }
+
+  /** What the server answers a call made with a session that has ended. */
+  const SIGNED_OUT = { status: 401, body: { title: 'Unauthorized', status: 401, detail: 'sign in required' } }
+
+  /**
+   * A server where Robin is signed out, signs in, and signs out with the
+   * reply `out` gives. `ended` ends the sign-in as the server does when
+   * the request does: every call after it, signing out too, finds it gone.
+   */
+  function signedOut(out: () => { status: number; body?: unknown } = () => ({ status: 204 })) {
+    const s = asking()
+    let user: { id: number; name: string; isAdmin: boolean } | null = null
+    s.server.on('GET', '/api/auth/status', () => ({ status: 200, body: { setupRequired: false, adminAllowed: true, onAdminNetwork: true, user } }))
+    s.server.on('POST', '/api/auth/login', () => { user = { id: 1, name: 'Robin', isAdmin: true }; return { status: 200, body: user } })
+    s.server.on('POST', '/api/auth/logout', () => { if (!user) return SIGNED_OUT; const a = out(); if (a.status < 300) user = null; return a })
+    const ended = () => {
+      user = null
+      for (const [method, path] of [['GET', '/api/settings/workers'], ['GET', '/api/server'], ['POST', GRANT], ['DELETE', GRANT], ['POST', APPROVE]]) s.server.on(method, path, () => SIGNED_OUT)
+    }
+    return { ...s, ended }
+  }
+
+  async function signIn(path = forApp) {
+    const d = await draw(() => <AuthProvider><Gate /></AuthProvider>, { path })
+    expect(d.words()).toContain('Sign in to approve a worker')
+    await type(d.input('Name'), 'Robin')
+    await type(d.input('Password'), 'stand-in-password')
+    await press(d.button('Sign in'))
+    await settle()
+    return d
+  }
+
+  it('from the sign-in card to Not now: signs out, then hands back, and the card says how it was answered', async () => {
+    const { server } = signedOut()
+    const d = await signIn()
+    expect(signedInToApprove(ID)).toBe(true)
+    expect(d.words()).toContain('Let this Mac convert for Lantern House?')
+    let handedBackAfterSignOut = false
+    assign.mockImplementation(() => { handedBackAfterSignOut = server.to('POST', '/api/auth/logout').length === 1 })
+    await press(d.button('Not now'))
+    await settle()
+    expect(handedBackAfterSignOut).toBe(true)
+    expect(assign).toHaveBeenCalledWith(APP_RETURN.closed)
+    expect(signedInToApprove(ID)).toBe(false)
+    expect(d.words()).toContain('Robin’s Mac mini wasn’t approved')
+    expect(d.words()).toContain('This browser is signed out again: you signed in only to approve it.')
+  })
+
+  it('from the sign-in card to approved by the app: signs out, and the card says it is approved', async () => {
+    const { server, joined } = signedOut()
+    const d = await signIn()
+    await press(d.button('Approve'))
+    joined()
+    await heard(d)
+    expect(server.to('POST', '/api/auth/logout')).toHaveLength(1)
+    expect(approvalAnsweredHere()?.title).toBe('Robin’s Mac mini is approved')
+    expect(d.words()).toContain('Robin’s Mac mini is approved')
+    expect(d.words()).toContain('This browser is signed out again')
+  })
+
+  it('a sign-in on a link the app didn’t open is for the approval too', async () => {
+    const { server } = signedOut()
+    const d = await signIn(at(`request=${ID}`))
+    expect(signedInToApprove(ID)).toBe(true)
+    await press(d.button(/^Exit/))
+    await settle()
+    expect(server.to('POST', '/api/auth/logout')).toHaveLength(1)
+    expect(d.path()).toBe('/settings/transcoding')
+  })
+
+  it('is kept for the tab: after a reload, Exit still signs out', async () => {
+    noteSignedInToApprove(ID)
+    asking()
+    const auth = person(true)
+    const d = await draw(<ApproveWorkerPage />, { path: forApp, auth })
+    await press(d.button(/^Exit/))
+    expect(auth.logout).toHaveBeenCalledTimes(1)
+    expect(d.path()).toBe('/settings/transcoding')
+  })
+
+  it('both Open Transcoding buttons sign out first', async () => {
+    // The request gone as the page opens.
+    noteSignedInToApprove(ID)
+    asking([])
+    let auth = person(true)
+    let d = await draw(<ApproveWorkerPage />, { path: forApp, auth })
+    await press(d.button('Open Transcoding'))
+    expect(auth.logout).toHaveBeenCalledTimes(1)
+    expect(d.path()).toBe('/settings/transcoding')
+    // And gone while the app was finishing.
+    noteSignedInToApprove(ID)
+    const { lapsed } = asking()
+    auth = person(true)
+    d = await draw(<ApproveWorkerPage />, { path: forApp, auth })
+    await press(d.button('Approve'))
+    lapsed()
+    await heard(d)
+    await press(d.button('Open Transcoding'))
+    expect(auth.logout).toHaveBeenCalledTimes(1)
+    expect(d.path()).toBe('/settings/transcoding')
+  })
+
+  it('a sign-out the server refuses is said, kept to try again, and Try signing out again goes on', async () => {
+    let refuse = true
+    const { server } = signedOut(() => (refuse ? { status: 502, body: { title: 'Bad Gateway', status: 502, detail: 'The proxy lost the server' } } : { status: 204 }))
+    const d = await signIn()
+    await press(d.button(/^Exit/))
+    await settle()
+    expect(d.words()).toContain('This browser is still signed in as Robin')
+    expect(d.words()).toContain('Signing out didn’t work: the proxy lost the server. This sign-in ends by itself within 10 minutes.')
+    expect(d.path()).toBe('/settings/transcoding/approve')
+    expect(signedInToApprove(ID)).toBe(true)
+    // Exit again tries again, and stays while it fails.
+    await press(d.button(/^Exit/))
+    await settle()
+    expect(server.to('POST', '/api/auth/logout')).toHaveLength(2)
+    expect(d.path()).toBe('/settings/transcoding/approve')
+    refuse = false
+    await press(d.button('Try signing out again'))
+    await settle()
+    expect(server.to('POST', '/api/auth/logout')).toHaveLength(3)
+    expect(signedInToApprove(ID)).toBe(false)
+    expect(d.path()).toBe('/settings/transcoding')
+  })
+
+  it('a sign-out that fails after an answer is said on the ended page, and the card has no answer to show', async () => {
+    noteSignedInToApprove(ID)
+    asking()
+    const auth = person(true, { logout: vi.fn(async () => { throw new TypeError('Failed to fetch') }) })
+    const d = await draw(<ApproveWorkerPage />, { path: forApp, auth })
+    await press(d.button('Not now'))
+    expect(d.words()).toContain('Robin’s Mac mini wasn’t approved')
+    expect(d.words()).toContain('This browser is still signed in as Robin')
+    expect(d.words()).toContain('Signing out didn’t work: the server didn’t answer. This sign-in ends by itself within 10 minutes.')
+    expect(approvalAnsweredHere()).toBeNull()
+    // The app is handed back to all the same.
+    expect(assign).toHaveBeenCalledWith(APP_RETURN.closed)
+  })
+
+  it('names the request in the sign-in, so the server ends it with the request', async () => {
+    const { server } = signedOut()
+    await signIn()
+    expect(server.to('POST', '/api/auth/login').map((s) => s.body)).toEqual([{ name: 'Robin', password: 'stand-in-password', forApproval: ID }])
+    // And a passkey's sign-in would name it too.
+    expect(passkeyCards.at(-1)?.[2]).toBe(ID)
+  })
+
+  it('approved with the code typed, as the server ends the sign-in: the sign-out finds it ended, and the card says it is approved', async () => {
+    const { server, ended } = signedOut()
+    server.on('POST', APPROVE, () => { ended(); return { status: 200, body: JOINED } })
+    const d = await signIn(at(`request=${ID}`))
+    await type(d.input(/^Code Robin’s Mac mini shows/), '4f7k')
+    await press(d.button(/^Approve/))
+    await settle()
+    expect(server.to('POST', '/api/auth/logout')).toHaveLength(1)
+    expect(d.words()).toContain('Robin’s Mac mini is approved')
+    expect(d.words()).toContain('This browser is signed out again: you signed in only to approve it.')
+    expect(d.words()).not.toContain('still signed in')
+    expect(signedInToApprove(ID)).toBe(false)
+  })
+
+  it('Not now with a grant out: taking it back ends the sign-in on the server, and the card says the Mac wasn’t approved', async () => {
+    const { server, ended } = signedOut()
+    server.on('DELETE', GRANT, () => { ended(); return { status: 204 } })
+    const d = await signIn()
+    await press(d.button('Approve'))
+    await press(d.button('Not now'))
+    await settle()
+    expect(server.to('DELETE', GRANT)).toHaveLength(1)
+    expect(assign).toHaveBeenLastCalledWith(APP_RETURN.closed)
+    expect(d.words()).toContain('Robin’s Mac mini wasn’t approved')
+    expect(d.words()).toContain('This browser is signed out again')
+    expect(d.words()).not.toContain('still signed in')
+  })
+
+  it('when a read finds the sign-in ended while Not now takes the grant back, the card that appeared then says how it was answered', async () => {
+    const { server, ended } = signedOut()
+    let answer = () => {}
+    const answered = new Promise<void>((r) => { answer = r })
+    server.on('DELETE', GRANT, async () => { ended(); await answered; return { status: 204 } })
+    const d = await signIn()
+    await press(d.button('Approve'))
+    await press(d.button('Not now'))
+    // The page reads the list meanwhile, and finds the sign-in gone before the take-back's answer comes.
+    await heard(d)
+    expect(d.words()).toContain('This sign-in has ended')
+    answer()
+    await settle()
+    expect(server.to('DELETE', GRANT)).toHaveLength(1)
+    expect(d.words()).toContain('Robin’s Mac mini wasn’t approved')
+    expect(d.words()).not.toContain('This sign-in has ended')
+    expect(assign).toHaveBeenLastCalledWith(APP_RETURN.closed)
+  })
+
+  it('ended by the server before the page could say how, as when the app redeems the grant: the card says the sign-in has ended, and a reload says the same', async () => {
+    const { server, joined, ended } = signedOut()
+    let d = await signIn()
+    await press(d.button('Approve'))
+    joined()
+    ended()
+    await heard(d)
+    expect(d.words()).toContain('This sign-in has ended')
+    expect(d.words()).toContain('It was only for approving a machine, so it ended when the machine’s request did. Transcoding says how it went.')
+    expect(d.maybeButton('Sign in')).toBeUndefined()
+    // Nothing more is asked of the server, and the app was handed its grant once.
+    expect(server.to('POST', '/api/auth/logout')).toEqual([])
+    expect(assign).toHaveBeenCalledTimes(1)
+    d = await draw(() => <AuthProvider><Gate /></AuthProvider>, { path: forApp })
+    await settle()
+    expect(d.words()).toContain('This sign-in has ended')
+    await press(document.querySelector<HTMLAnchorElement>('a[href="/settings/transcoding"]')!)
+    expect(d.path()).toBe('/settings/transcoding')
+  })
+
+  it('a sign-in for a request that has ended, or with an account that isn’t an admin’s, is refused and says why', async () => {
+    const { server } = signedOut()
+    const refuse = (status: number, type: string) => server.on('POST', '/api/auth/login', () => ({ status, body: { type: `https://watchmy.media/problems/${type}`, title: 'Refused', status, detail: 'the server’s words' } }))
+    refuse(404, 'approval-ended')
+    const d = await draw(() => <AuthProvider><Gate /></AuthProvider>, { path: forApp })
+    await type(d.input('Name'), 'Robin')
+    await type(d.input('Password'), 'stand-in-password')
+    await press(d.button('Sign in'))
+    await settle()
+    expect(d.words()).toContain('That machine is no longer asking. Its request was answered or ran out, so this browser wasn’t signed in.')
+    expect(signedInToApprove(ID)).toBe(false)
+    refuse(403, 'approval-needs-admin')
+    await press(d.button('Sign in'))
+    await settle()
+    expect(d.words()).toContain('Only an admin can approve a worker. That account isn’t an admin’s, so this browser wasn’t signed in.')
+    expect(d.words()).toContain('Sign in to approve a worker')
+  })
+
+  it('a browser that arrived signed in stays signed in', async () => {
+    asking()
+    const auth = person(true)
+    const d = await draw(<ApproveWorkerPage />, { path: forApp, auth })
+    await press(d.button('Not now'))
+    await press(d.button(/^Exit/))
+    expect(auth.logout).not.toHaveBeenCalled()
+    expect(assign).toHaveBeenCalledWith(APP_RETURN.closed)
+  })
+})
+
+describe('the hand-back in Firefox', () => {
+  it('goes through a frame that stays while the browser may still ask, and goes once the approval is confirmed', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X 15.0; rv:140.0) Gecko/20100101 Firefox/140.0')
+    const { joined } = asking()
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    fakeTimers()
+    await press(d.button('Approve'))
+    expect(assign).not.toHaveBeenCalled()
+    const frame = () => document.querySelector<HTMLIFrameElement>('iframe[hidden]')
+    expect(frame()?.getAttribute('src')).toBe(`watchmymedia-worker://approved?request=${ID}&grant=g%2F1`)
+    await wait(APP_ANSWER_MS)
+    expect(frame()).not.toBeNull()
+    joined()
+    await heard(d)
+    expect(d.words()).toContain('Robin’s Mac mini is approved')
+    expect(frame()).toBeNull()
+  })
+
+  it('and the frame goes with the page, however it is left', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0')
+    asking()
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    await press(d.button('Approve'))
+    expect(document.querySelector('iframe[hidden]')).not.toBeNull()
+    act(() => d.root.unmount())
+    expect(document.querySelector('iframe')).toBeNull()
+  })
+})

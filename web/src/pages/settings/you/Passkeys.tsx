@@ -1,11 +1,12 @@
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { passkeysQuery } from '../../../api/queries'
 import { removePasskey, renamePasskey } from '../../../api/passkeys'
 import { useAuth } from '../../../authContext'
 import { loadCeremony, usePasskeySupport } from '../../../components/passkeys'
 import { ConfirmDialog } from '../../../components/settings/Dialogs'
-import { Button, Card, ItemRow, LoadingRows, Message, Pill, Section, fieldInput } from '../../../components/settings/Frame'
+import { Button, Card, ItemRow, LoadingRows, Message, Pill, Section } from '../../../components/settings/Frame'
+import { RenameForm } from '../../../components/settings/RenameForm'
 import { useGo } from '../../../components/settings/hooks'
 import { relativeTime } from '../../../lib/format'
 import type { Passkey } from '../../../lib/passkeys'
@@ -96,31 +97,14 @@ function PasskeyRow({ passkey: p, usable, onRename, onRemove }: { passkey: Passk
 
 /** Renaming happens in the row: Enter saves, Escape puts it back. */
 function RenameRow({ passkey: p, onDone }: { passkey: Passkey; onDone: () => void }) {
-  const id = useId()
   const qc = useQueryClient()
-  const [name, setName] = useState(p.name)
   const rename = useMutation({
-    mutationFn: () => renamePasskey(p.id, name.trim()),
+    mutationFn: (name: string) => renamePasskey(p.id, name),
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ['passkeys'] }); onDone() },
   })
-  const save = () => {
-    if (!name.trim() || name.trim() === p.name) return onDone()
-    rename.mutate()
-  }
   return (
-    <form className="px-5 py-3.5" onSubmit={(e) => { e.preventDefault(); save() }} onKeyDown={(e) => { if (e.key === 'Escape' && !rename.isPending) { e.preventDefault(); onDone() } }}>
-      <label htmlFor={id} className="block font-medium">Rename {p.name}</label>
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        <input id={id} value={name} onChange={(e) => setName(e.target.value)} maxLength={64} autoFocus autoComplete="off" spellCheck={false} disabled={rename.isPending}
-          aria-describedby={`${id}-hint`} className={`${fieldInput} min-w-0 flex-1 basis-56`} />
-        <span className="flex gap-2">
-          <Button small onClick={onDone} disabled={rename.isPending}>Cancel</Button>
-          <Button small type="submit" variant="primary" busy={rename.isPending}>Save</Button>
-        </span>
-      </div>
-      <p id={`${id}-hint`} className="mt-1.5 text-sm text-neutral-400">Up to 64 characters. Only you see it.</p>
-      {rename.isError && <Message tone="err" title="Couldn’t rename it" className="mt-3" focus>The name is as it was. Check your connection and try again.</Message>}
-    </form>
+    <RenameForm label={`Rename ${p.name}`} initial={p.name} hint="Up to 64 characters. Only you see it." busy={rename.isPending}
+      error={rename.isError && 'The name is as it was. Check your connection and try again.'} onSave={(name) => rename.mutate(name)} onCancel={onDone} />
   )
 }
 

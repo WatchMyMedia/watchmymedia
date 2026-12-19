@@ -24,6 +24,14 @@ export type FooterAction = {
   onward?: boolean
 }
 
+// A flow whose steps each draw a frame of their own mounts a new frame at
+// each step, and a new frame's first render can't see the last one's step.
+// Each frame says here which step of which flow it shows; the next frame
+// reads it while it renders, before the last one's cleanup clears it, so
+// the step still slides the way it went and focus still moves to its
+// heading. Leaving the flow clears it, so coming back moves nothing.
+let shown: { flow: string; index: number } | null = null
+
 /**
  * A focused task: the bar with Exit, the
  * breadcrumb and the away chips; the stepper (a progress line on phones);
@@ -34,7 +42,7 @@ export type FooterAction = {
  * The page's Settings sidebar and app bar are not drawn while it is open.
  */
 export function FlowFrame({
-  tab, crumbs, steps, current, stepHref, title, lede, finished, help, back, skip, next, extra, children, wide, keptOut,
+  tab, crumbs, steps, current, stepHref, title, lede, finished, help, back, skip, next, extra, children, wide, keptOut, forMembers, whenClosed, leaving,
 }: {
   tab: SettingsTab
   crumbs: Crumb[]
@@ -56,6 +64,12 @@ export function FlowFrame({
   wide?: boolean
   /** What was kept when the gate closes in the middle. */
   keptOut?: { kept: ReactNode[]; carryOn: ReactNode[] }
+  /** What someone who isn't an admin sees, for a page opened from elsewhere that an admin must answer. */
+  forMembers?: { body: ReactNode; next: FooterAction }
+  /** The footer's action for an admin the gate shuts out, in place of Back to Settings: a page an app opened offers Close. */
+  whenClosed?: FooterAction
+  /** Exit and the breadcrumb's links go through this instead, for a page that must end something first. */
+  leaving?: (href: string) => void
 }) {
   const auth = useAuth()
   const go = useGo()
@@ -68,26 +82,49 @@ export function FlowFrame({
   const heading = useRef<HTMLHeadingElement>(null)
   const reduced = usePrefersReducedMotion()
   const index = steps && current ? steps.findIndex((s) => s.key === current) : -1
-  // Steps slide in the direction of travel; focus moves to the new step's heading.
-  const [travel, setTravel] = useState({ index, direction: '' })
-  if (travel.index !== index) setTravel({ index, direction: index > travel.index ? 'settings-step-forward' : 'settings-step-back' })
+  const flow = [tab, ...crumbs.map((c) => c.label)].join('\n')
+  // Steps slide in the direction of travel; focus moves to the new step's
+  // heading, from this frame's last step or the frame before it.
+  const [travel, setTravel] = useState(() => {
+    const from = shown?.flow === flow && index >= 0 && shown.index !== index ? shown.index : null
+    return { index, direction: from === null ? '' : index > from ? 'settings-step-forward' : 'settings-step-back', moved: from !== null }
+  })
+  if (travel.index !== index) setTravel({ index, direction: index > travel.index ? 'settings-step-forward' : 'settings-step-back', moved: true })
   const direction = travel.direction
-  const firstRender = useRef(true)
+  // The step whose heading has had focus: none yet when this frame was handed a step.
+  const focusedFor = useRef(travel.moved ? null : index)
+  // The step's own part of the page, drawn afresh for each step.
+  const stepBody = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (firstRender.current) { firstRender.current = false; return }
+    if (focusedFor.current === index) return
+    focusedFor.current = index
+    // A step whose field took focus as it was drawn (autoFocus) keeps it:
+    // the field is where its typing goes. Only a step without one gets its heading.
+    const now = document.activeElement
+    if (now && now !== heading.current && stepBody.current?.contains(now)) return
     heading.current?.focus()
   }, [index])
+  useEffect(() => {
+    const mine = { flow, index }
+    shown = mine
+    return () => {
+      if (shown === mine) shown = null
+    }
+  }, [flow, index])
 
+  // The footer's filled button is the one Enter and a press run: a member's
+  // and a shut-out admin's are the frame's own, never the page's step.
+  const footerNext: FooterAction | undefined = member && forMembers ? forMembers.next : member || closed ? (closed && whenClosed) || { label: 'Back to Settings', href: '/settings' } : next
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (!next || next.disabled || next.busy) return
-    if (next.href) go(next.href)
-    else next.onClick?.()
+    if (!footerNext || footerNext.disabled || footerNext.busy) return
+    if (footerNext.href) go(footerNext.href)
+    else footerNext.onClick?.()
   }
 
   let body: ReactNode
   if (member) {
-    body = <p className="rounded-xl border border-line bg-surface p-5">Only admins can change the server’s settings.</p>
+    body = forMembers?.body ?? <p className="rounded-xl border border-line bg-surface p-5">Only admins can change the server’s settings.</p>
   } else if (closed) {
     const words = adminAwayWording(auth.adminLimit ?? 'network')
     body = (
@@ -102,7 +139,7 @@ export function FlowFrame({
     )
   } else {
     body = (
-      <div key={current} className={reduced ? '' : direction}>
+      <div key={current} ref={stepBody} className={reduced ? '' : direction}>
         {finished ? (
           <FinishedHead tone={finished} title={title} lede={lede} headingRef={heading} />
         ) : (
@@ -123,17 +160,16 @@ export function FlowFrame({
     )
   }
 
-  const footerNext: FooterAction | undefined = member || closed ? { label: 'Back to Settings', href: '/settings' } : next
   return (
     <div className="flex min-h-screen flex-col bg-ground">
       <header className="sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-2.5 md:px-7">
-          <HrefLink href={exit.href ?? '/settings'} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-md pr-2 text-sm text-neutral-300 hover:text-neutral-100">
+          <HrefLink href={exit.href ?? '/settings'} onClick={leaving && ((e) => { e.preventDefault(); leaving(exit.href ?? '/settings') })} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-md pr-2 text-sm text-neutral-300 hover:text-neutral-100">
             <Icon name="close" size={16} />
             <span className="sm:hidden">Exit</span>
             <span className="hidden sm:inline">Exit to {exit.label}</span>
           </HrefLink>
-          <Breadcrumb crumbs={crumbs} className="order-3 basis-full sm:order-none sm:basis-auto sm:flex-1" />
+          <Breadcrumb crumbs={crumbs} onFollow={leaving} className="order-3 basis-full sm:order-none sm:basis-auto sm:flex-1" />
           <span className="ml-auto sm:ml-0"><AwayChips /></span>
         </div>
       </header>

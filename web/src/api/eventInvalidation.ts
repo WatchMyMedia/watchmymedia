@@ -7,6 +7,7 @@ import { invalidatePersonalLiveTV, invalidateRecordings, invalidateRowsAndLists 
 import { invalidateFollows } from './follows'
 import { invalidateWatchlists } from './watchlists'
 import { invalidateAI, invalidateMatchRun, invalidateRecap, invalidateTonight } from './ai'
+import { invalidateWorkers } from './workers'
 
 /** A server event's name and what it refetches, given the event's parsed data. */
 export type EventInvalidations = Readonly<Record<string, (data: unknown) => void>>
@@ -124,6 +125,10 @@ export function eventInvalidations(qc: QueryClient): EventInvalidations {
     'recap.changed': (e) => invalidateRecap(qc, (e as { showId?: number }).showId ?? 0),
     // This person's picks for tonight came, or Tonight was turned on or off.
     'tonight.changed': () => invalidateTonight(qc),
+    // A machine asked to join as a worker, was answered or lapsed, or a
+    // worker joined or left (sent to admins, API level 48): Transcoding and
+    // Add a worker learn of it here, with nothing asked on a timer.
+    'workers.changed': () => void invalidateWorkers(qc),
   }
 }
 
