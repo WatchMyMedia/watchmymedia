@@ -130,7 +130,7 @@ class InstallWorkerTest(unittest.TestCase):
         # The script with every path it writes moved under root.
         text = SCRIPT.read_text()
         for path in ('/etc/', '/usr/share/keyrings/', '/run/systemd/', '/var/lib/watchmymedia-worker',
-                     '/usr/lib/watchmymedia/'):
+                     '/usr/lib/watchmymedia/', '/usr/lib/os-release'):
             text = text.replace(path, f'{self.root}{path}')
         self.script = text
         # The package's leave-worker, which logs the server worker.env
@@ -553,6 +553,13 @@ class InstallWorkerTest(unittest.TestCase):
                 self.assertFalse((self.root / 'etc/apt/sources.list.d/watchmymedia.sources').exists())
         result, _ = self.run_script(release='ID=ubuntu\nVERSION_ID="22.04"\n')
         self.assertIn('and this machine runs ubuntu:22.04.', result.stderr)
+        # Without /etc/os-release, the one in /usr/lib counts.
+        (self.root / 'usr/lib/os-release').write_text('ID=fedora\nVERSION_ID=45\n')
+        result, _ = self.run_script(release=False, kind='rpm')
+        self.assertEqual(0, result.returncode, result.stderr)
+        (self.root / 'usr/lib/os-release').write_text('ID=fedora\nVERSION_ID=43\n')
+        result, _ = self.run_script(release=False, kind='rpm')
+        self.assertIn('and this machine runs fedora:43.', result.stderr)
 
     def test_it_refuses_a_machine_with_the_server(self):
         # A server converts its own plays already, and the two packages
