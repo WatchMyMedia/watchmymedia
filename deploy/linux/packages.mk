@@ -1,11 +1,13 @@
-# The make targets for the server's Debian, Ubuntu and Fedora packages. The
+# The make targets for the Debian, Ubuntu and Fedora packages. The
 # root Makefile includes this file, so they run from the repository's root as
 # `make linux-packages` does. They are here, not there, so that CI's Linux
 # package jobs can run for a change to them without running for every other
 # change to the Makefile (deploy/AGENTS.md, Linux packages).
 #
 # The packages are the Linux binaries with the pinned ffmpeg, a systemd service
-# and its user, as a .deb and an .rpm for each of amd64 and arm64.
+# and its user, as a .deb and an .rpm for each of amd64 and arm64: the
+# server's (watchmymedia), and the transcoding worker's on its own
+# (watchmymedia-worker), which conflict.
 #
 # LINUX_REPOSITORY_KEY  the armored public key of the apt and dnf repositories,
 #                       which the packages carry beside their repository entry.
@@ -29,7 +31,7 @@ ffmpeg-linux: ## Download the pinned ffmpeg build for Linux into build/ffmpeg/li
 	deploy/macos/fetch-ffmpeg.sh linux-amd64
 	deploy/macos/fetch-ffmpeg.sh linux-arm64
 
-linux-packages: web ffmpeg-linux ## Build the server's .deb and .rpm for amd64 and arm64 -> build/linux-packages
+linux-packages: web ffmpeg-linux ## Build the server's and the worker's .deb and .rpm for amd64 and arm64 -> build/linux-packages
 	@for arch in amd64 arm64; do \
 	  echo "building build/linux/$$arch/watchmymedia"; \
 	  (cd server && CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build -trimpath -ldflags="$(LDFLAGS)" -o ../build/linux/$$arch/watchmymedia ./cmd/server) || exit 1; \

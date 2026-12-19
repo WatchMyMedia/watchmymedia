@@ -1,9 +1,10 @@
 #!/bin/sh
-# Before the files go: a removal stops and disables the service, and the
-# transcoding worker's. An update leaves them running until postinstall.sh
-# restarts them.
+# Before the files go: a removal stops and disables the package's services,
+# the server's and the transcoding worker's, or the worker's alone. An
+# update leaves them running until postinstall.sh restarts them.
 # dpkg passes "remove" (or "upgrade"); rpm passes 0 for a removal, 1 for an
 # update.
+# build.py writes the package's name for @PACKAGE@.
 set -e
 
 case "$1" in
@@ -11,7 +12,13 @@ case "$1" in
   *) exit 0 ;;
 esac
 
-for unit in watchmymedia.service watchmymedia-worker.service; do
+package=@PACKAGE@
+if [ "$package" = watchmymedia ]; then
+  units="watchmymedia.service watchmymedia-worker.service"
+else
+  units=watchmymedia-worker.service
+fi
+for unit in $units; do
   if [ -d /run/systemd/system ]; then
     systemctl stop "$unit" || true
   fi

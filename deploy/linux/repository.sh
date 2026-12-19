@@ -6,7 +6,9 @@
 # publish, with a key this repository never holds.
 #
 #   deploy/linux/repository.sh PACKAGES OUT
-#   PACKAGES  the folder with one release's four packages
+#   PACKAGES  the folder with one release's eight packages: the server's
+#             (watchmymedia) and the worker's (watchmymedia-worker), each a
+#             .deb and an .rpm for amd64 and arm64
 #   OUT       gets the lists, laid out as downloads.watchmy.media serves them:
 #
 #     apt/dists/stable/Release
@@ -15,7 +17,8 @@
 #     rpm/{x86_64,aarch64}/repodata/repomd.xml, <hash>-primary.xml.gz, ...
 #
 # The packages themselves are not copied: the lists name them at
-# apt/pool/<file> and rpm/<arch>/<file>, where they are published.
+# apt/pool/<file> and rpm/<arch>/<file>, where they are published. Each
+# list names both packages of its architecture.
 #
 # apt fetches the lists by hash, so a list always matches the signed file
 # that named it. Only SHA-256 is written: apt asks for by-hash/<its strongest
@@ -33,6 +36,10 @@ out=$(cd "$out" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
+# Both packages. A version starts with a digit, so watchmymedia-[0-9]* is the
+# server's .rpm and never the worker's.
+names="watchmymedia watchmymedia-worker"
+
 # one PATTERN: the one file in PACKAGES that matches, or an error.
 one() {
   set -- "$packages"/$1
@@ -44,7 +51,9 @@ one() {
 # in, so it runs where apt/ will be served from, with the packages in pool/.
 mkdir -p "$work/apt/pool"
 for arch in amd64 arm64; do
-  cp "$(one "watchmymedia_*_$arch.deb")" "$work/apt/pool/"
+  for name in $names; do
+    cp "$(one "${name}_*_$arch.deb")" "$work/apt/pool/"
+  done
 done
 (
   cd "$work/apt"
@@ -52,7 +61,9 @@ done
     dir=dists/stable/main/binary-$arch
     mkdir -p "$dir/by-hash/SHA256"
     apt-ftparchive --arch "$arch" --no-md5 --no-sha1 --no-sha512 packages pool > "$dir/Packages"
-    grep -q '^Package: watchmymedia$' "$dir/Packages" || { echo "repository.sh: apt-ftparchive listed no package for $arch" >&2; exit 1; }
+    for name in $names; do
+      grep -qx "Package: $name" "$dir/Packages" || { echo "repository.sh: apt-ftparchive did not list $name for $arch" >&2; exit 1; }
+    done
     # -n leaves the time out, so the same list always packs to the same file.
     gzip -9n -c "$dir/Packages" > "$dir/Packages.gz"
     for list in Packages Packages.gz; do
@@ -81,7 +92,9 @@ cp -R "$work/apt/dists" "$out/apt/dists"
 # are the ones the plan gives; the hash in each name is createrepo_c's own.
 for arch in x86_64 aarch64; do
   mkdir -p "$work/rpm/$arch"
-  cp "$(one "watchmymedia-*.$arch.rpm")" "$work/rpm/$arch/"
+  for name in $names; do
+    cp "$(one "$name-[0-9]*.$arch.rpm")" "$work/rpm/$arch/"
+  done
   createrepo_c --quiet --checksum sha256 --general-compress-type gz --unique-md-filenames --no-database \
     "$work/rpm/$arch"
   mkdir -p "$out/rpm/$arch"

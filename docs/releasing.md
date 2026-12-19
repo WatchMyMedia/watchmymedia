@@ -57,9 +57,11 @@ and `NOTARY_KEY_PATH` are set, or `NOTARY_KEYCHAIN_PROFILE` names a profile save
 ## Releasing the Linux packages
 
 The `packages` job in `.github/workflows/release.yml` builds the `.deb` and the `.rpm`, for
-amd64 and arm64, on every `v*` tag. It runs [deploy/linux/release.sh](../deploy/linux/release.sh),
-which packs the server and the FFmpeg from the release's own Linux archives, so a package
-holds the same files as the archive beside it.
+amd64 and arm64, of the server (`watchmymedia`) and of the transcoding worker on its own
+(`watchmymedia-worker`), on every `v*` tag. It runs
+[deploy/linux/release.sh](../deploy/linux/release.sh), which packs the server and the FFmpeg
+from the release's own Linux archives, so a package holds the same files as the archive
+beside it.
 
 - **Signing.** The `.rpm` files are signed with the `release` environment secret
   `LINUX_PACKAGE_SIGNING_KEY`: the packages' signing subkey of the key whose public half is
@@ -75,9 +77,14 @@ holds the same files as the archive beside it.
   ([deploy/linux/repository.sh](../deploy/linux/repository.sh)) and laid out as
   downloads.watchmy.media serves them (`apt/dists/stable/…`, `rpm/<arch>/repodata/…`). They
   are not signed. The maintainers sign `Release` and `repomd.xml` when they publish, with
-  the key's other subkey, which is never in this repository.
-- **Pre-releases.** A `-rc.N` tag gets the four packages and no lists, and they stay on the
-  GitHub release. Their version is `1.2.3~rc.1`, which sorts before `1.2.3`; the files are
+  the key's other subkey, which is never in this repository. Each list names both packages.
+- **The worker's install script.** A release also gets `install-worker.sh`
+  ([deploy/linux/install-worker.sh](../deploy/linux/install-worker.sh)), which
+  downloads.watchmy.media serves at `/worker`: piped into `sh`, it adds the repository,
+  installs `watchmymedia-worker` and shows the code the worker asks to join with. It holds
+  no key and nothing of the release but its own text.
+- **Pre-releases.** A `-rc.N` tag gets the eight packages and no lists or script, and they
+  stay on the GitHub release. Their version is `1.2.3~rc.1`, which sorts before `1.2.3`; the files are
   named `watchmymedia_1.2.3.rc.1_<arch>.deb` and `watchmymedia-1.2.3.rc.1-1.<arch>.rpm`,
   because GitHub replaces `~` in a file's name.
 

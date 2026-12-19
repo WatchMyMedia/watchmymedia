@@ -129,10 +129,14 @@ sudo dnf install ./watchmymedia.rpm
   have them. All of this is read from the packages: nothing has run on a GPU on Linux yet.
   Without a driver that works, the server transcodes in software, and Settings › Transcoding
   shows which encoder it found.
-- **A transcoding worker.** The packages also install `watchmymedia-worker`, a service that
-  converts plays for a server on another machine. It is off until you put the server's
-  address and a workers key in `/etc/watchmymedia/worker.env` and run
-  `sudo systemctl enable --now watchmymedia-worker`
+- **A transcoding worker.** A machine that only converts plays for a server on another
+  machine takes the `watchmymedia-worker` package instead, from the same repository, for
+  amd64 and arm64: `curl -fsSL https://downloads.watchmy.media/worker | sh` adds the
+  repository, installs it, starts it and shows the code it asks to join with, which an admin
+  approves on the server, in Settings › Transcoding. It runs as a `watchmymedia-worker` user
+  and keeps the key its server makes for it in `/var/lib/watchmymedia-worker`. The two
+  packages can't be installed together. The server's package has the worker's service too,
+  off until you turn it on with `sudo systemctl enable --now watchmymedia-worker`
   ([Transcoding workers](workers.md#the-linux-package)).
 
 ## Mac app

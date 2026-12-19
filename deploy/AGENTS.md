@@ -30,12 +30,13 @@ it covers releases, the downloads Worker and the CI runners.
 | `arr/seerr.compose.yaml`, `arr/seerr-setup.sh` | A throwaway Seerr and the Jellyfin it needs, pinned, and the script that finishes their setup and prints Seerr's API key; `go test ./internal/integrations/seerr -run Live` runs against it |
 | `windows/fetch-winsparkle.sh` | The pinned official Windows updater DLL and licence files |
 | `macos/fetch-ffmpeg.sh` | The pinned jellyfin-ffmpeg builds the releases and CI use, with checksums |
-| `linux/nfpm.yaml`, `linux/build.py`, `linux/fetch-nfpm.sh`, `linux/packages.mk` | The Debian, Ubuntu and Fedora packages (`make linux-packages`): one nfpm file for the `.deb` and the `.rpm`, amd64 and arm64; `build.py` writes what differs per package (the `/usr/bin` wrapper's `deb` or `rpm`, the commented-out `config.yaml`, the repository's key) and runs the nfpm that `fetch-nfpm.sh` pins by version and checksum; `packages.mk` holds the make targets, which the root `Makefile` includes |
+| `linux/nfpm.yaml`, `linux/build.py`, `linux/fetch-nfpm.sh`, `linux/packages.mk` | The Debian, Ubuntu and Fedora packages (`make linux-packages`): the server's (`watchmymedia`) and the transcoding worker's on its own (`watchmymedia-worker`), from one nfpm file for both packages, the `.deb` and the `.rpm`, amd64 and arm64; `build.py` writes what differs per package (its name and account for `@PACKAGE@`, the blocks marked for the other package left out, the `/usr/bin` wrapper's `deb` or `rpm`, the commented-out `config.yaml`, the repository's key; `--package` builds one) and runs the nfpm that `fetch-nfpm.sh` pins by version and checksum; `packages.mk` holds the make targets, which the root `Makefile` includes |
 | `linux/repository-key.asc` | The public half of the OpenPGP key that signs the `.rpm` files and the apt and dnf repositories. Every package carries it. Its secret parts are the user's and are never in the repository |
-| `linux/watchmymedia.service`, `linux/watchmymedia-worker.service`, `linux/worker.env`, `linux/watchmymedia.sh`, `linux/sysusers.conf`, `linux/scripts/`, `linux/firewalld.xml`, `linux/ufw.profile`, `linux/watchmymedia.sources`, `linux/watchmymedia.repo` | What the packages install: the systemd service, the transcoding worker's service and its settings file (`/etc/watchmymedia/worker.env`, every line commented out), the wrapper that sets the folders, the `watchmymedia` user, the install, update and remove scripts (one set for dpkg and rpm), the firewall definitions, and the apt and dnf repository entries |
+| `linux/watchmymedia.service`, `linux/watchmymedia-worker.service`, `linux/worker.env`, `linux/watchmymedia.sh`, `linux/sysusers.conf`, `linux/scripts/`, `linux/firewalld.xml`, `linux/ufw.profile`, `linux/watchmymedia.sources`, `linux/watchmymedia.repo` | What the packages install: the systemd service, the transcoding worker's service and its settings file (`/etc/watchmymedia/worker.env`, every line commented out), the wrapper that sets the folders, the package's user, the install, update and remove scripts (one set for dpkg and rpm, and for both packages), the firewall definitions, and the apt and dnf repository entries. The worker's service, `sysusers.conf` and the scripts are templates `build.py` fills in for each package |
+| `linux/install-worker.sh`, `linux/install_worker_test.py` | The one command that makes a Linux machine a worker, which downloads.watchmy.media serves at `/worker` and the server's Add a worker gives (`curl -fsSL https://downloads.watchmy.media/worker \| sh`). POSIX sh, all in functions run by its last line, since it is read from a pipe; as another user than root it runs what needs root by `sudo`. It adds the repository's entry and key from the downloads site where they are missing, installs the package with apt or dnf, names the server in `worker.env` when given an address, starts the worker and shows the code from the worker's journal. It refuses a machine with the server's package, and holds no key. The test runs it piped into `sh` and `dash` against stand-ins; the smoke test runs it for real |
 | `linux/package_test.py` | Builds packages from stand-in files and reads them without dpkg or rpm: paths, modes, config files, scripts, the repository entry, versions. With `WMM_LINUX_SMOKE` set it also reads the packages `make linux-smoke-packages` built |
-| `linux/smoke.sh`, `linux/smoke-check.sh`, `linux/throwaway-key.sh` | `make linux-packages-smoke`: installs, updates, removes and purges the packages in a container of one release that runs systemd; the key script makes the throwaway key the test packages are signed with |
-| `linux/release.sh`, `linux/signer.py`, `linux/repository.sh`, `linux/release_test.py` | What a release attaches (`release.yml`'s `packages` job): `release.sh` builds the four packages from the release's Linux archives, checks each `.rpm`'s signature against `repository-key.asc` and reads which subkey made it (`signer.py`), and for a release that is not a pre-release runs `repository.sh`, which writes the apt and dnf repositories' lists for those packages, unsigned; the test drives them from stand-in archives with a throwaway key. Linux only |
+| `linux/smoke.sh`, `linux/smoke-check.sh`, `linux/throwaway-key.sh` | `make linux-packages-smoke`: installs, updates, removes and purges the packages in a container of one release that runs systemd, then checks the two packages refuse each other and runs `install-worker.sh` against a stand-in signed repository and a throwaway server; the key script makes the throwaway key the test packages are signed with |
+| `linux/release.sh`, `linux/signer.py`, `linux/repository.sh`, `linux/release_test.py` | What a release attaches (`release.yml`'s `packages` job): `release.sh` builds the eight packages from the release's Linux archives, checks each `.rpm`'s signature against `repository-key.asc` and reads which subkey made it (`signer.py`), and for a release that is not a pre-release runs `repository.sh`, which writes the apt and dnf repositories' lists for those packages, unsigned, and attaches `install-worker.sh`; the test drives them from stand-in archives with a throwaway key. Linux only |
 
 ## Checks
 
@@ -125,9 +126,25 @@ is 1.9.(P + 1), and from `v1.7.0` `v1.M.P` is 1.(M + 3).P (`v1.8.0` is 1.11.0).
   been tagged since that job was added, and nothing is published: the apt
   and dnf repositories are the maintainers' to sign and publish. What to
   keep:
-  - One `linux/nfpm.yaml` for both formats and both architectures. A file for one
-    format takes `packager: deb` or `rpm`. nfpm 2.49 leaves a
-    `type: license` file out of a `.deb`, so the licences are plain files.
+  - One `linux/nfpm.yaml` for both formats, both architectures and both
+    packages. A file for one format takes `packager: deb` or `rpm`; one for
+    one package goes between `# server: begin` and `# server: end`, or the
+    worker's, which `build.py` leaves out of the other package. A shared
+    file's package name is `@PACKAGE@`, which `build.py` fills in: nfpm
+    2.49 expands `${...}` in names and paths but not in `scripts:` or a
+    file's `group`. nfpm 2.49 leaves a `type: license` file out of a
+    `.deb`, so the licences are plain files.
+  - **The worker's package**, `watchmymedia-worker`, is the same program
+    and ffmpeg in `/usr/lib/watchmymedia` with the worker's service and
+    `worker.env`, and no server: no wrapper, server service, `config.yaml`
+    or firewall files. It has an account of its own, `watchmymedia-worker`,
+    and conflicts with `watchmymedia`, which conflicts with it, since both
+    install those files. Its install enables and starts the worker, which
+    asks its server to join; the server's package never turns the worker
+    on. One set of scripts serves both packages, branching on `package=`.
+    A removal of one keeps what the other, installed in its place, uses:
+    the worker's folder while a worker's service is installed, and the apt
+    entry it set aside, which the next install of either takes back.
   - The four scripts run under dpkg and rpm, which pass different words:
     `install`, `upgrade`, `configure`, `remove` and `purge` from dpkg, and a
     count from rpm (1 install, 2 update; 0 removal, 1 update). A new branch
@@ -144,7 +161,8 @@ is 1.9.(P + 1), and from `v1.7.0` `v1.M.P` is 1.(M + 3).P (`v1.8.0` is 1.11.0).
     these.
   - The account is written twice, in `linux/sysusers.conf` and in
     `linux/scripts/preinstall.sh`, which runs before the package unpacks.
-    Change both.
+    Change both. Each is a template, and each package makes its own
+    account (`@PACKAGE@`, in `render` and `video`).
   - The service closes `/var/lib/watchmymedia` and
     `/var/cache/watchmymedia` to other local users (mode 750): the database
     holds password hashes and the cache what people are watching. It sets
@@ -153,16 +171,21 @@ is 1.9.(P + 1), and from `v1.7.0` `v1.M.P` is 1.(M + 3).P (`v1.8.0` is 1.11.0).
     shares those folders. systemd applies the mode each time the service
     starts, so an update closes folders an earlier package left open; the
     smoke test opens them before the update to see that.
-  - The transcoding worker's service (`watchmymedia-worker.service`) is off
-    until someone turns it on: no script enables or starts it. An update
-    restarts it only if it was running (`try-restart`), since a worker
-    takes plays only on its server's exact version, and a removal stops and
-    disables it with the server. It is hardened as the server's service
-    is, in `render` and `video` for `/dev/dri`, reads its server and key
-    from `worker.env` (a config file, 0640 root:watchmymedia, kept on
-    update), answers no health checks (systemd watches it, and a server on
-    the same machine keeps its port), and is stopped with `KillMode=mixed`
-    so its SIGTERM drains it without killing its ffmpeg first.
+  - The transcoding worker's service (`watchmymedia-worker.service`) is,
+    in the server's package, off until someone turns it on: no script
+    there enables or starts it. An update restarts it only if it was
+    running (`try-restart`), since a worker takes plays only on its
+    server's exact version, and a removal stops and disables it with the
+    server. It is hardened as the server's service is, in `render` and
+    `video` for `/dev/dri`, reads its server and any key from `worker.env`
+    (a config file, 0640 root and the package's account, kept on update),
+    answers no health checks (systemd watches it, and a server on the same
+    machine keeps its port), and is stopped with `KillMode=mixed` so its
+    SIGTERM drains it without killing its ffmpeg first. Its folder is
+    `/var/lib/watchmymedia-worker` (`StateDirectory`, mode 700), which holds
+    the key its server makes for the machine and each play's files: the
+    key would be lost from `/var/cache`, and a key file named apart from
+    the folder would clash with a key given in `worker.env`.
   - Both packages recommend `acl`, because the web's folder message gives
     a `setfacl` command and `setfacl` is not on every install. The smoke
     test runs that command.
@@ -226,6 +249,7 @@ is 1.9.(P + 1), and from `v1.7.0` `v1.M.P` is 1.(M + 3).P (`v1.8.0` is 1.11.0).
     its default becomes. Nothing here signs a list, and the lists' key
     (`LINUX_REPO_SIGNING_KEY`) is never named in a workflow of this
     repository.
-  - **Pre-releases** get packages and no lists. nfpm writes `1.7.0~rc.1`
+  - **Pre-releases** get packages, and no lists or `install-worker.sh`,
+    which installs from the repositories. nfpm writes `1.7.0~rc.1`
     and GitHub replaces `~` in a file's name with `.`, so `release.sh`
     names them that way itself; the version inside is unchanged.

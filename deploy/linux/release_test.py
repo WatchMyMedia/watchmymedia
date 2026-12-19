@@ -2,8 +2,9 @@
 
 Drives release.sh as release.yml's packages job does, from stand-in archives
 and a throwaway key shaped like the real one, and reads what comes out: the
-four packages, who signed the .rpm files, and the apt and dnf repositories'
-lists (repository.sh), down to every hash they name.
+eight packages (the server's and the worker's), who signed the .rpm files,
+the apt and dnf repositories' lists (repository.sh), down to every hash they
+name, and the worker's install script.
 
 The script is for Linux: it needs rpmkeys (the rpm package), apt-ftparchive
 (apt-utils), createrepo_c and gpg. Without them these tests are skipped,
@@ -31,6 +32,7 @@ import signer
 HERE = pathlib.Path(__file__).resolve().parent
 TOOLS = ('rpmkeys', 'apt-ftparchive', 'createrepo_c', 'gpg')
 ARCHES = {'amd64': 'x86_64', 'arm64': 'aarch64'}
+PACKAGES = ('watchmymedia', 'watchmymedia-worker')
 REPO = '{http://linux.duke.edu/metadata/repo}'
 COMMON = '{http://linux.duke.edu/metadata/common}'
 
@@ -79,29 +81,38 @@ class ReleaseTest(unittest.TestCase):
         return subprocess.run([str(HERE / 'release.sh'), tag, str(self.archives), str(self.dir / out)],
                               env=settings, capture_output=True, text=True)
 
-    def test_a_release_attaches_four_packages_and_their_lists(self):
+    def test_a_release_attaches_eight_packages_their_lists_and_the_install_script(self):
         result = self.release('v1.7.0', 'release')
         self.assertEqual(0, result.returncode, result.stderr)
         out = self.dir / 'release'
-        names = {'deb-amd64': 'watchmymedia_1.7.0_amd64.deb', 'deb-arm64': 'watchmymedia_1.7.0_arm64.deb',
-                 'rpm-amd64': 'watchmymedia-1.7.0-1.x86_64.rpm', 'rpm-arm64': 'watchmymedia-1.7.0-1.aarch64.rpm'}
+        names = {}
+        for package in PACKAGES:
+            for arch, rpm_arch in ARCHES.items():
+                names[package, f'deb-{arch}'] = f'{package}_1.7.0_{arch}.deb'
+                names[package, f'rpm-{arch}'] = f'{package}-1.7.0-1.{rpm_arch}.rpm'
         lists = 'watchmymedia-linux-repositories-1.7.0.tar.gz'
-        self.assertEqual(set(names.values()) | {lists}, {path.name for path in out.iterdir()})
+        self.assertEqual(set(names.values()) | {lists, 'install-worker.sh'}, {path.name for path in out.iterdir()})
+        # The script downloads.watchmy.media serves at /worker, as it is here.
+        self.assertEqual((HERE / 'install-worker.sh').read_bytes(), (out / 'install-worker.sh').read_bytes())
         # The server in each package is the one in that architecture's archive.
-        for arch, rpm_arch in ARCHES.items():
-            deb = package_test.Package(out / names[f'deb-{arch}'])
-            rpm = package_test.Package(out / names[f'rpm-{arch}'])
+        for (package, asset), name in names.items():
+            built = package_test.Package(out / name)
+            self.assertEqual(package, built.name)
+            self.assertEqual('1.7.0', built.version)
+        for package, (arch, rpm_arch) in ((package, item) for package in PACKAGES for item in ARCHES.items()):
+            deb = package_test.Package(out / names[package, f'deb-{arch}'])
+            rpm = package_test.Package(out / names[package, f'rpm-{arch}'])
             self.assertEqual(f'stand-in server for {arch}\n'.encode(), deb.heads['/usr/lib/watchmymedia/watchmymedia'])
             self.assertEqual(f'stand-in ffmpeg for {arch}\n'.encode(), deb.heads['/usr/lib/watchmymedia/ffmpeg'])
             self.assertEqual(('1.7.0', '1.7.0', rpm_arch), (deb.version, rpm.version, rpm.arch))
             # Signed by the subkey that was named, and carrying the key it was checked against.
             self.assertEqual(self.signer, rpm.signer)
             # What release.sh reads the signer with agrees with the package test's own reader.
-            self.assertEqual(self.signer, signer.signer(out / names[f'rpm-{arch}']))
+            self.assertEqual(self.signer, signer.signer(out / names[package, f'rpm-{arch}']))
             self.assertFalse(deb.signed)
             self.assertEqual(package_test.build.dearmor((self.key / 'public.asc').read_text()),
                              deb.heads['/usr/share/keyrings/watchmymedia-archive-keyring.gpg'])
-            self.assertIn(f'{names[f"rpm-{arch}"]}: signed by {self.signer}', result.stdout)
+            self.assertIn(f'{names[package, f"rpm-{arch}"]}: signed by {self.signer}', result.stdout)
         self.check_lists(out / lists, {key: (out / name).read_bytes() for key, name in names.items()}, names)
 
     def check_lists(self, archive, packages, names):
@@ -136,16 +147,23 @@ class ReleaseTest(unittest.TestCase):
 
         for arch, rpm_arch in ARCHES.items():
             with self.subTest(arch=arch):
-                deb, rpm = packages[f'deb-{arch}'], packages[f'rpm-{arch}']
                 index = files[f'apt/dists/stable/main/binary-{arch}/Packages']
                 self.assertEqual(index, gzip.decompress(files[f'apt/dists/stable/main/binary-{arch}/Packages.gz']))
-                self.assertEqual(1, index.count(b'Package: '))
-                stanza = dict(re.findall(r'(?m)^([A-Z][\w-]*): (.*)$', index.decode()))
-                # The file at the address the package is published at.
-                self.assertEqual({'Package': 'watchmymedia', 'Version': '1.7.0', 'Architecture': arch,
-                                  'Filename': f'pool/{names[f"deb-{arch}"]}', 'Size': str(len(deb)), 'SHA256': sha256(deb)},
-                                 {name: stanza[name] for name in ('Package', 'Version', 'Architecture', 'Filename', 'Size', 'SHA256')})
-                self.assertFalse({'MD5sum', 'SHA1', 'SHA512'} & set(stanza))
+                # Both packages of the architecture, each at the address it is published at.
+                stanzas = {}
+                for text in index.decode().strip().split('\n\n'):
+                    stanza = dict(re.findall(r'(?m)^([A-Z][\w-]*): (.*)$', text))
+                    stanzas[stanza['Package']] = stanza
+                self.assertEqual(set(PACKAGES), set(stanzas))
+                for package, stanza in stanzas.items():
+                    deb = packages[package, f'deb-{arch}']
+                    self.assertEqual({'Package': package, 'Version': '1.7.0', 'Architecture': arch,
+                                      'Filename': f'pool/{names[package, f"deb-{arch}"]}', 'Size': str(len(deb)),
+                                      'SHA256': sha256(deb)},
+                                     {name: stanza[name] for name in ('Package', 'Version', 'Architecture', 'Filename', 'Size', 'SHA256')})
+                    self.assertFalse({'MD5sum', 'SHA1', 'SHA512'} & set(stanza))
+                    self.assertEqual({'watchmymedia': 'watchmymedia-worker', 'watchmymedia-worker': 'watchmymedia'}[package],
+                                     stanza['Conflicts'])
 
                 repomd = ET.fromstring(files[f'rpm/{rpm_arch}/repodata/repomd.xml'])
                 data = {item.get('type'): item for item in repomd.findall(f'{REPO}data')}
@@ -160,23 +178,26 @@ class ReleaseTest(unittest.TestCase):
                     self.assertEqual(str(len(packed)), item.find(f'{REPO}size').text, href)
                 primary = ET.fromstring(gzip.decompress(
                     files[f'rpm/{rpm_arch}/' + data['primary'].find(f'{REPO}location').get('href')]))
-                (package,) = primary.findall(f'{COMMON}package')
-                version = package.find(f'{COMMON}version')
-                self.assertEqual(('watchmymedia', rpm_arch, '1.7.0', '1'),
-                                 (package.find(f'{COMMON}name').text, package.find(f'{COMMON}arch').text,
-                                  version.get('ver'), version.get('rel')))
-                # Beside the lists, where the package is published.
-                self.assertEqual(names[f'rpm-{arch}'], package.find(f'{COMMON}location').get('href'))
-                self.assertEqual(sha256(rpm), package.find(f'{COMMON}checksum').text)
-                self.assertEqual(str(len(rpm)), package.find(f'{COMMON}size').get('package'))
+                listed = {item.find(f'{COMMON}name').text: item for item in primary.findall(f'{COMMON}package')}
+                self.assertEqual(set(PACKAGES), set(listed))
+                for name, item in listed.items():
+                    rpm = packages[name, f'rpm-{arch}']
+                    version = item.find(f'{COMMON}version')
+                    self.assertEqual((rpm_arch, '1.7.0', '1'),
+                                     (item.find(f'{COMMON}arch').text, version.get('ver'), version.get('rel')))
+                    # Beside the lists, where the package is published.
+                    self.assertEqual(names[name, f'rpm-{arch}'], item.find(f'{COMMON}location').get('href'))
+                    self.assertEqual(sha256(rpm), item.find(f'{COMMON}checksum').text)
+                    self.assertEqual(str(len(rpm)), item.find(f'{COMMON}size').get('package'))
 
     def test_a_pre_release_attaches_packages_under_names_github_keeps_and_no_lists(self):
         result = self.release('v1.7.0-rc.1', 'pre-release')
         self.assertEqual(0, result.returncode, result.stderr)
         out = self.dir / 'pre-release'
         # nfpm names them 1.7.0~rc.1, and GitHub would turn the "~" into ".".
-        self.assertEqual({'watchmymedia_1.7.0.rc.1_amd64.deb', 'watchmymedia_1.7.0.rc.1_arm64.deb',
-                          'watchmymedia-1.7.0.rc.1-1.x86_64.rpm', 'watchmymedia-1.7.0.rc.1-1.aarch64.rpm'},
+        # No install script either: it installs from the repositories.
+        self.assertEqual({f'{package}_1.7.0.rc.1_{arch}.deb' for package in PACKAGES for arch in ARCHES}
+                         | {f'{package}-1.7.0.rc.1-1.{rpm_arch}.rpm' for package in PACKAGES for rpm_arch in ARCHES.values()},
                          {path.name for path in out.iterdir()})
         for path in out.iterdir():
             package = package_test.Package(path)
@@ -200,10 +221,11 @@ class ReleaseTest(unittest.TestCase):
         built = self.dir / 'signers'
         build = package_test.build.build
         binaries, ffmpeg = self.dir / 'binaries', self.dir / 'ffmpeg'
-        (signed,) = build('v1.7.0', binaries, ffmpeg, built / 'signed', arches=('amd64',), formats=('rpm',),
-                          signing_key=self.key / 'secret.asc', signing_key_id=self.signer)
-        (unsigned,) = build('v1.7.0', binaries, ffmpeg, built / 'unsigned', arches=('amd64',), formats=('rpm',))
-        (deb,) = build('v1.7.0', binaries, ffmpeg, built / 'deb', arches=('amd64',), formats=('deb',))
+        one = {'arches': ('amd64',), 'packages': ('watchmymedia',)}
+        (signed,) = build('v1.7.0', binaries, ffmpeg, built / 'signed', formats=('rpm',),
+                          signing_key=self.key / 'secret.asc', signing_key_id=self.signer, **one)
+        (unsigned,) = build('v1.7.0', binaries, ffmpeg, built / 'unsigned', formats=('rpm',), **one)
+        (deb,) = build('v1.7.0', binaries, ffmpeg, built / 'deb', formats=('deb',), **one)
         self.assertEqual(self.signer, signer.signer(signed))
         self.assertIsNone(signer.signer(unsigned))
         run = lambda path: subprocess.run(['python3', '-I', str(HERE / 'signer.py'), str(path)], capture_output=True, text=True)
