@@ -4,6 +4,7 @@ package macupdate
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -276,3 +277,28 @@ func (h countHandler) Enabled(_ context.Context, l slog.Level) bool { return l >
 func (h countHandler) Handle(context.Context, slog.Record) error    { h.n.Add(1); return nil }
 func (h countHandler) WithAttrs([]slog.Attr) slog.Handler           { return h }
 func (h countHandler) WithGroup(string) slog.Handler                { return h }
+
+// The daemon tells the worker an error's detail with its code: a version
+// older than every release the feed keeps is not out, too old.
+func TestRootTellsTheDetail(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.in.Now = nil
+	ti.in.Running = "3.4.9"
+	for i := range 10 {
+		ti.fs.add(release{version: fmt.Sprintf("3.4.%d", i), body: image(fmt.Sprintf("3.4.%d", i))})
+	}
+	ti.in.Fetch.Client.Transport.(*http.Transport).DisableKeepAlives = true
+	synctest.Test(t, func(t *testing.T) {
+		var tl tells
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		r := NewRoot(ti.in, ti.in.Log, tl.tell, ti.quiesce)
+		go func() { _ = r.Run(ctx) }()
+		r.Want("3.3.9")
+		synctest.Wait()
+		if got := tl.list(); !slices.Contains(got, "3.3.9 failed not_out too_old") {
+			t.Errorf("told %v", got)
+		}
+		cancel()
+	})
+}

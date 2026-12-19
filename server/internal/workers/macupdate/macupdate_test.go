@@ -45,6 +45,11 @@ func TestCheckRefusesWhatIsNoRelease(t *testing.T) {
 		{"V3.3.1", "3.3.0", ErrNotRelease},
 		{"v", "3.3.0", ErrNotRelease},
 		{"v 3.3.1", "3.3.0", ErrNotRelease},
+		// No release has a number with a leading zero.
+		{"03.3.1", "3.3.0", ErrNotRelease},
+		{"3.03.1", "3.3.0", ErrNotRelease},
+		{"3.3.01", "3.3.0", ErrNotRelease},
+		{"3.4.0-beta.01", "3.3.0", ErrNotRelease},
 		{"3.3.1-dev.1", "3.3.0", ErrNotRelease},
 		{"3.3.1 ", "3.3.0", ErrNotRelease},
 		{"3.3.1\n", "3.3.0", ErrNotRelease},
