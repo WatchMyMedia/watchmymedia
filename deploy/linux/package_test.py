@@ -227,7 +227,8 @@ class Package:
                 elif member.isfile():
                     self.files[path] = (member.mode, member.uname, member.gname)
                     self.sizes[path] = member.size
-                    self.heads[path] = tar.extractfile(member).read(8192)
+                    # Whole for the scripts, the start of the programs.
+                    self.heads[path] = tar.extractfile(member).read(32768)
                 else:
                     raise ValueError(f'{path} is neither a file nor a folder')
 

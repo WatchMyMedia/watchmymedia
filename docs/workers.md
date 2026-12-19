@@ -216,7 +216,9 @@ minutes, it stops waiting; the worker goes on trying, and
   ten releases and no pre-releases, so a worker can't follow a server on a beta, or on a
   release older than those ten: it stays where it is until its server is on one it can
   follow, and `journalctl -u watchmymedia-worker-update` says why. A release that isn't
-  in the repositories yet is tried again each hour.
+  in the repositories yet is tried again after 5 minutes, then less often, up to every
+  6 hours. The worker never moves to a version from before workers joined by approval
+  (3.3.0), nor more than once in 15 minutes.
 - The system's own updates (`apt upgrade`, `dnf upgrade`) leave the worker alone, so they
   never take it past its server: the package pins its own version for apt, and hides the
   repository's other versions from dnf. Only its update unit moves it.

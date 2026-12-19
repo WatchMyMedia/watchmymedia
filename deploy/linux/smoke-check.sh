@@ -637,6 +637,9 @@ ask() {
     sleep 1
   done
 }
+# later: as if fifteen minutes had passed since the update unit last moved
+# the worker, which it does no more often.
+later() { rm -f /var/lib/watchmymedia-worker-update/moved; }
 # at VERSION WHAT: the worker's package is at VERSION.
 at() {
   [ "$(installed_version watchmymedia-worker)" = "$1" ] && pass "$2" \
@@ -672,8 +675,21 @@ else
   said=$(dnf install -y --disablerepo='*' --enablerepo=watchmymedia watchmymedia-worker 2>&1) || { echo "$said"; fail "dnf install"; }
 fi
 at "$older_worker" "and installing the worker by name moves it neither"
+[ "$(stat -c '%a %U' /var/lib/watchmymedia-worker-update)" = '700 root' ] \
+  && pass "what the update unit keeps is root's alone" || fail "/var/lib/watchmymedia-worker-update is $(stat -c '%a %U' /var/lib/watchmymedia-worker-update)"
+ask "v$current_worker"
+at "$older_worker" "a second move within fifteen minutes waits"
+journalctl -u "$updates.service" --no-pager | grep -q "version $current_worker is installed in 15 minutes" \
+  && pass "and the unit says when" || fail "the update unit did not say when it moves the worker"
+check "and sets up that try" systemctl is-active --quiet "$updates-retry.timer"
+later
 ask "v$current_worker"
 at "$current_worker" "and back up to $current_worker"
+refute "which the later try isn't needed for" systemctl is-active --quiet "$updates-retry.timer"
+ask v3.2.3
+at "$current_worker" "a version from before the floor installs nothing"
+journalctl -u "$updates.service" --no-pager | grep -q "older than any version this machine's worker moves to (3.3.0 and later)" \
+  && pass "and the unit says why" || fail "the update unit did not refuse a version before the floor"
 ask "v$current_worker"
 journalctl -u "$updates.service" --no-pager | grep -q "at its server's version, $current_worker" \
   && pass "the version installed already installs nothing" || fail "the update unit did not say the worker is at its version"
@@ -681,8 +697,10 @@ ask v99.0.0
 check "a version the repository hasn't got fails" systemctl is-failed --quiet "$updates.service"
 at "$current_worker" "and changes nothing"
 # The worker asks only when its server's version changes, so the update
-# unit sets up a try an hour later. Its service is what the timer starts.
-check "and is tried again in an hour" systemctl is-active --quiet "$updates-retry.timer"
+# unit sets up a later try. Its service is what the timer starts.
+check "and is tried again in 5 minutes" systemctl is-active --quiet "$updates-retry.timer"
+journalctl -u "$updates.service" --no-pager | grep -q "This is tried again in 5 minutes" \
+  && pass "and says so" || fail "the update unit did not say when it tries again"
 before=$(updated)
 systemctl start "$updates-retry.service"
 tries=0
@@ -693,6 +711,8 @@ until [ "$(updated)" -gt "$before" ] && idle; do
 done
 check "which runs the update unit again" systemctl is-failed --quiet "$updates.service"
 check "and keeps the one later try" systemctl is-active --quiet "$updates-retry.timer"
+journalctl -u "$updates.service" --no-pager | grep -q "This is tried again in 10 minutes" \
+  && pass "twice as long after" || fail "the update unit did not wait longer after a second failure"
 ask "v$current_worker; touch /tmp/wmm-update-ran"
 refute "what isn't a release's version runs nothing" test -e /tmp/wmm-update-ran
 journalctl -u "$updates.service" --no-pager | grep -q "names no release's version" \
@@ -709,8 +729,10 @@ if [ "$asks" = yes ]; then
   # This build's worker writes update.json itself: started on the older
   # version, it asks for its server's, and the update restarts it.
   step "The worker on an older version brings itself up to its server's"
+  later
   ask "v$older_worker"
   at "$older_worker" "the worker is at $older_worker"
+  later
   systemctl start "$worker"
   tries=0
   until [ "$(installed_version watchmymedia-worker)" = "$current_worker" ] && idle; do

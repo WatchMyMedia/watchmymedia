@@ -7,6 +7,7 @@ Here it runs with stand-ins for apt, dnf, dpkg-query and rpm; the smoke test
 
   python3 -I -m unittest discover -s deploy/linux -p '*_test.py'
 """
+import os
 import pathlib
 import re
 import shutil
@@ -19,31 +20,52 @@ SCRIPT = HERE / 'update-worker.sh'
 
 # Stand-ins for the package managers. One that installs writes the version
 # it was given into STATE/installed, unless STATE/inert says it does
-# nothing (and succeeds) or STATE/fails says it fails. rpm --eval is the
-# real rpm's where there is one (REAL_RPM), else the answer in STATE/order.
+# nothing (and succeeds) or STATE/fails says it fails. As it installs, it
+# writes STATE/then into update.json, as a worker would, or with
+# STATE/gone takes the file away.
 INSTALLS = ('last=; for each; do last=$each; done; [ -e "$STATE/fails" ] && exit 1; [ -e "$STATE/inert" ] && exit 0; '
-            'printf %s "${last#watchmymedia-worker[-=]}" > "$STATE/installed"')
+            'printf %s "${last#watchmymedia-worker[-=]}" > "$STATE/installed"; '
+            '[ -e "$STATE/then" ] && mv "$STATE/then" "$UPDATE_JSON"; [ -e "$STATE/gone" ] && rm "$UPDATE_JSON"; exit 0')
 STUBS = {
-    'dpkg-query': '[ -e "$STATE/installed" ] && cat "$STATE/installed"',
-    'rpm': ('if [ "$1" = --eval ]; then [ -n "$REAL_RPM" ] && exec "$REAL_RPM" "$@"; cat "$STATE/order"; exit; fi\n'
-            '[ -e "$STATE/installed" ] && cat "$STATE/installed"'),
-    'apt-get': f'log "apt-get $*"; cat >/dev/null; [ "$1" = update ] && exit 0; {INSTALLS}',
+    # STATE/status is dpkg's word for the package, "installed" if none.
+    'dpkg-query': ('[ -e "$STATE/installed" ] && '
+                   'echo "install ok $(cat "$STATE/status" 2>/dev/null || echo installed) $(cat "$STATE/installed")"'),
+    # STATE/audit: what dpkg --audit finds, an install it didn't finish.
+    'dpkg': ('case "$1" in --audit) cat "$STATE/audit" 2>/dev/null; exit 0 ;; esac\n'
+             'log "dpkg $*"; [ -e "$STATE/configure-fails" ] && exit 1; rm -f "$STATE/audit" "$STATE/status"'),
+    'rpm': '[ -e "$STATE/installed" ] && cat "$STATE/installed"',
+    # STATE/update-fails: apt's lists can't be read, or their lock is held.
+    'apt-get': f'log "apt-get $*"; cat >/dev/null; [ "$1" = update ] && {{ [ ! -e "$STATE/update-fails" ]; exit; }}; {INSTALLS}',
     'dnf': f'log "dnf $*"; cat >/dev/null; {INSTALLS}',
-    # A later try: STATE/waiting is a timer waiting, STATE/run-fails a
-    # name systemd hasn't let go of yet.
-    'systemctl': 'log "systemctl $*"; [ "$1" = is-active ] && [ -e "$STATE/waiting" ]',
+    # STATE/run-fails: a timer's name systemd hasn't let go of yet.
+    'systemctl': 'log "systemctl $*"',
     'systemd-run': 'log "systemd-run $*"; [ ! -e "$STATE/run-fails" ]',
     'sleep': 'log "sleep $*"',
+    # The time, in seconds since 1970, from STATE/now.
+    'date': 'cat "$STATE/now" 2>/dev/null || echo 1000000000',
+    'timeout': 'shift; exec "$@"',
 }
-TOOLS = ('sh', 'head', 'tr', 'sed', 'grep', 'printf', 'env', 'cat')
+TOOLS = ('sh', 'head', 'tr', 'sed', 'grep', 'printf', 'env', 'cat', 'mkdir', 'mv', 'rm')
 SYSTEMD = ('systemctl', 'systemd-run', 'sleep')
-WAITING = 'systemctl is-active --quiet watchmymedia-worker-update-retry.timer'
-RETRY = ('systemd-run --quiet --unit=watchmymedia-worker-update-retry --on-active=1h '
-         "--timer-property=RemainAfterElapse=no --description=Try the WatchMyMedia worker's update again "
-         'systemctl --no-block start watchmymedia-worker-update.service')
-APT_INSTALL = ('apt-get install -y -q --allow-downgrades -o DPkg::Lock::Timeout=600 '
+STOP = 'systemctl stop watchmymedia-worker-update-retry.timer'
+
+
+def retry(seconds):
+    """The later try update-worker sets up, in SECONDS."""
+    return (f'systemd-run --quiet --collect --unit=watchmymedia-worker-update-retry --on-active={seconds}s '
+            "--timer-property=RemainAfterElapse=no --description=Try the WatchMyMedia worker's update again "
+            'systemctl --no-block start watchmymedia-worker-update.service')
+
+
+RETRY = retry(300)
+APT_UPDATE = ('apt-get update -q -o Dir::Etc::SourceList=sources.list.d/watchmymedia.sources -o Dir::Etc::SourceParts=- '
+              '-o APT::Get::List-Cleanup=0 -o DPkg::Lock::Timeout=600')
+APT_INSTALL = ('apt-get install -y -q --allow-downgrades --no-remove -o DPkg::Lock::Timeout=600 '
                '-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold watchmymedia-worker=')
 DNF = '-y -q --setopt=watchmymedia.metadata_expire=0 --setopt=watchmymedia.excludepkgs= watchmymedia-worker-'
+# The oldest version any transcoding worker moves to, which the worker
+# program and the apps read too.
+SHARED_FLOOR = HERE.parents[1] / 'server/internal/workers/testdata/worker-floor.txt'
 
 
 class UpdateWorkerTest(unittest.TestCase):
@@ -51,6 +73,8 @@ class UpdateWorkerTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         tmp = pathlib.Path(self.tmp.name)
         self.state, self.calls, self.file = tmp / 'state', tmp / 'calls', tmp / 'update.json'
+        # What root keeps, out of the worker's reach.
+        self.kept = tmp / 'kept'
         self.state.mkdir()
         self.bin = tmp / 'bin'
         self.bin.mkdir()
@@ -61,34 +85,35 @@ class UpdateWorkerTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_update(self, update, installed='3.2.3', kind='deb', order=None, manager=None, retry=None, systemd=True):
+    def run_update(self, update, installed='3.3.0', kind='deb', manager=None, systemd=True, fresh=True, **state):
         """Runs update-worker with update.json holding update (None: no
-        file). order is what rpm's comparison of the two versions gives, for
-        a stand-in rpm; manager makes the package manager 'inert' or 'fails';
-        retry is 'waiting' or 'run-fails' for a later try; systemd False
-        leaves systemd-run out."""
+        file). manager makes the package manager 'inert' or 'fails';
+        systemd False leaves systemd-run out; fresh starts with nothing
+        kept from an earlier run; state names more files for STATE."""
         if update is None:
             self.file.unlink(missing_ok=True)
-        else:
+        elif isinstance(update, str):
             self.file.write_text(update)
-        for name in ('installed', 'order', 'inert', 'fails', 'waiting', 'run-fails'):
-            (self.state / name).unlink(missing_ok=True)
+        for each in self.state.iterdir():
+            each.unlink()
         (self.state / 'installed').write_text(installed)
-        if order is not None:
-            (self.state / 'order').write_text(f'{order}\n')
-        for name in (manager, retry):
-            if name:
-                (self.state / name).touch()
+        if manager:
+            (self.state / manager).touch()
+        for name, text in state.items():
+            (self.state / name.replace('_', '-')).write_text(text)
+        if fresh:
+            shutil.rmtree(self.kept, ignore_errors=True)
         for name, body in STUBS.items():
             stub = self.bin / name
             stub.unlink(missing_ok=True)
-            if name in {'deb': ('dpkg-query', 'apt-get'), 'rpm': ('rpm', 'dnf')}[kind] or (systemd and name in SYSTEMD):
+            if (name in {'deb': ('dpkg-query', 'dpkg', 'apt-get'), 'rpm': ('rpm', 'dnf')}[kind]
+                    or (systemd and name in SYSTEMD) or name in ('date', 'timeout')):
                 stub.write_text(f'#!/bin/sh\nlog() {{ echo "$*" >> "{self.calls}"; }}\n{body}\n')
                 stub.chmod(0o755)
         self.calls.unlink(missing_ok=True)
-        real = shutil.which('rpm') if order is None else None
         result = subprocess.run(['sh', str(SCRIPT), str(self.file)], capture_output=True, text=True, timeout=30,
-                                env={'PATH': str(self.bin), 'STATE': str(self.state), 'REAL_RPM': real or ''})
+                                env={'PATH': str(self.bin), 'STATE': str(self.state), 'UPDATE_JSON': str(self.file),
+                                     'WMM_UPDATE_STATE': str(self.kept)})
         made = self.calls.read_text().splitlines() if self.calls.exists() else []
         return result, made
 
@@ -96,43 +121,50 @@ class UpdateWorkerTest(unittest.TestCase):
         return (self.state / 'installed').read_text()
 
     def test_it_installs_the_servers_version_with_apt(self):
-        result, made = self.run_update('{"version": "v3.3.0"}\n')
+        result, made = self.run_update('{"version": "v3.4.0"}\n')
         self.assertEqual(0, result.returncode, result.stderr)
         # Only WatchMyMedia's list is read again, and the others are kept.
-        self.assertEqual(['apt-get update -q -o Dir::Etc::SourceList=sources.list.d/watchmymedia.sources '
-                          '-o Dir::Etc::SourceParts=- -o APT::Get::List-Cleanup=0',
-                          APT_INSTALL + '3.3.0'], made)
-        self.assertIn('Installing version 3.3.0 of the worker', result.stdout)
-        self.assertIn("The worker is at its server's version, 3.3.0.", result.stdout)
-        self.assertEqual('3.3.0', self.installed())
+        self.assertEqual([APT_UPDATE, APT_INSTALL + '3.4.0', STOP], made)
+        self.assertIn('Installing version 3.4.0 of the worker', result.stdout)
+        self.assertIn("The worker is at its server's version, 3.4.0.", result.stdout)
+        self.assertEqual('3.4.0', self.installed())
 
     def test_apt_follows_its_server_down_as_well_as_up(self):
-        # The system's own updates may have gone past the server: apt
-        # installs an older version only when allowed to.
-        for installed, wanted in (('3.4.0', '3.3.0'), ('3.2.3', '3.3.0'), ('3.3.0~rc.1', '3.3.0')):
+        # A version named installs, older or newer: apt installs an older
+        # one only when allowed to.
+        for installed, wanted in (('3.4.0', '3.3.0'), ('3.3.0', '3.4.0'), ('3.4.0~rc.1', '3.4.0')):
             with self.subTest(installed=installed, wanted=wanted):
                 result, made = self.run_update(f'{{"version":"{wanted}"}}', installed=installed)
                 self.assertEqual(0, result.returncode, result.stderr)
-                self.assertEqual(APT_INSTALL + wanted, made[-1])
+                self.assertEqual(APT_INSTALL + wanted, made[-2])
                 self.assertEqual(wanted, self.installed())
 
     def test_dnf_downgrades_to_an_older_version_and_installs_a_newer(self):
         # dnf downgrade toward a newer version succeeds and does nothing, so
-        # the direction is rpm's comparison: with the real rpm where there is
-        # one, else the answer it would give.
-        for installed, wanted, order, verb in (('3.4.0', '3.3.0', -1, 'downgrade'), ('3.2.3', '3.3.0', 1, 'install'),
-                                               ('3.3.0~rc.1', '3.3.0', 1, 'install'), ('3.3.1', '3.3.0', -1, 'downgrade'),
-                                               ('10.0.0', '9.0.0', -1, 'downgrade')):
-            for real in ((True, False) if shutil.which('rpm') else (False,)):
-                with self.subTest(installed=installed, wanted=wanted, real_rpm=real):
-                    result, made = self.run_update(f'{{"version":"v{wanted}"}}', installed=installed, kind='rpm',
-                                                   order=None if real else order)
-                    self.assertEqual(0, result.returncode, result.stderr)
-                    self.assertEqual([f'dnf {verb} {DNF}{wanted}'], made)
-                    self.assertEqual(wanted, self.installed())
-        # Where rpm can't compare, dnf install, which moves either way.
-        result, made = self.run_update('{"version":"3.3.0"}', installed='3.4.0', kind='rpm', order='')
-        self.assertEqual([f'dnf install {DNF}3.3.0'], made)
+        # the direction is the versions' order, which sh works out from
+        # their numbers. Where rpm is here, its own comparison agrees.
+        rpm = shutil.which('rpm')
+        for installed, wanted, verb in (('3.4.0', '3.3.0', 'downgrade'), ('3.3.0', '3.4.0', 'install'),
+                                        ('3.4.0~rc.1', '3.4.0', 'install'), ('3.3.1', '3.3.0', 'downgrade'),
+                                        ('10.0.0', '9.0.0', 'downgrade'), ('3.9.0', '3.10.0', 'install'),
+                                        ('3.10.0', '3.9.0', 'downgrade'), ('3.4.0+27.g9430ce5.dirty', '3.4.0', 'downgrade'),
+                                        ('3.3.0+27.g9430ce5', '3.4.0', 'install'), ('', '3.4.0', 'install')):
+            with self.subTest(installed=installed, wanted=wanted):
+                result, made = self.run_update(f'{{"version":"v{wanted}"}}', installed=installed, kind='rpm')
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual(f'dnf {verb} {DNF}{wanted}', made[0])
+                self.assertEqual(wanted, self.installed())
+                if rpm and installed:
+                    order = subprocess.run([rpm, '--eval', f"%{{lua: print(rpm.vercmp('{installed}', '{wanted}'))}}"],
+                                           capture_output=True, text=True).stdout.strip()
+                    self.assertEqual('downgrade' if order == '1' else 'install', verb, order)
+
+    def test_nothing_in_the_file_is_read_as_code(self):
+        # The worker's account writes update.json; the versions' order is
+        # sh's arithmetic, never rpm's Lua or anything else that runs text.
+        code = '\n'.join(line for line in SCRIPT.read_text().splitlines() if not line.lstrip().startswith('#'))
+        for word in ('--eval', 'lua', 'eval ', 'vercmp'):
+            self.assertNotIn(word, code)
 
     def test_a_version_that_does_not_install_fails_the_unit(self):
         # A release older than the repositories' last ten, or one not in
@@ -140,35 +172,140 @@ class UpdateWorkerTest(unittest.TestCase):
         for kind in ('deb', 'rpm'):
             for manager in ('fails', 'inert'):
                 with self.subTest(kind=kind, manager=manager):
-                    result, made = self.run_update('{"version":"3.0.0"}', installed='3.3.0', kind=kind, order=-1,
-                                                   manager=manager)
+                    result, made = self.run_update('{"version":"3.3.1"}', installed='3.4.0', kind=kind, manager=manager)
                     self.assertEqual(1, result.returncode)
-                    self.assertIn('version 3.0.0 could not be installed, so the worker stays at 3.3.0.', result.stderr)
-                    self.assertIn('last ten releases. This is tried again in an hour.', result.stderr)
+                    self.assertIn('version 3.3.1 could not be installed, so the worker stays at 3.4.0.', result.stderr)
+                    self.assertIn('last ten releases.', result.stderr)
+                    self.assertIn('This is tried again in 5 minutes.', result.stderr)
                     self.assertNotIn("at its server's version", result.stdout)
-                    self.assertEqual([WAITING, RETRY], made[-2:])
+                    self.assertEqual([STOP, RETRY], made[-2:])
 
-    def test_a_failed_update_is_tried_again_in_an_hour(self):
+    def test_failed_tries_come_less_and_less_often(self):
         # The worker writes update.json only when its server's version
         # changes, so a release not in the repository yet would otherwise
-        # never be tried again. One later try at a time.
-        result, made = self.run_update('{"version":"3.4.0"}', installed='3.3.0', manager='fails')
+        # never be tried again: after 5 minutes, then twice as long each
+        # time, up to 6 hours. One later try at a time.
+        waits = []
+        for _ in range(9):
+            result, made = self.run_update('{"version":"3.4.0"}', manager='fails', fresh=False)
+            self.assertEqual(1, result.returncode)
+            self.assertEqual(STOP, made[-2])
+            waits.append(int(re.search(r'--on-active=(\d+)s', made[-1]).group(1)))
+        self.assertEqual([300, 600, 1200, 2400, 4800, 9600, 19200, 21600, 21600], waits)
+        self.assertIn('This is tried again in 6 hours.', result.stderr)
+        # Another version starts again from 5 minutes, and a version that
+        # installs forgets the failures.
+        result, made = self.run_update('{"version":"3.4.1"}', manager='fails', fresh=False)
+        self.assertEqual(RETRY, made[-1])
+        result, made = self.run_update('{"version":"3.4.1"}', fresh=False)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertFalse((self.kept / 'failed').exists())
+
+    def test_a_held_lock_or_unreadable_lists_are_tried_again_soon(self):
+        # The system's own updates hold apt's lists for a while: no install
+        # is tried, and the next try is in 5 minutes, not an hour.
+        result, made = self.run_update('{"version":"3.4.0"}', update_fails='')
         self.assertEqual(1, result.returncode)
-        self.assertEqual([WAITING, RETRY], made[-2:])
-        result, made = self.run_update('{"version":"3.4.0"}', installed='3.3.0', manager='fails', retry='waiting')
-        self.assertEqual(1, result.returncode)
-        self.assertEqual(WAITING, made[-1])
-        self.assertNotIn(RETRY, made)
+        self.assertEqual([APT_UPDATE, STOP, RETRY], made)
+        self.assertEqual('3.3.0', self.installed())
+
+    def test_no_later_try_without_systemd_run_still_fails_and_says_so(self):
         # A timer that fired a moment ago may hold its name for a moment.
-        result, made = self.run_update('{"version":"3.4.0"}', installed='3.3.0', manager='fails', retry='run-fails')
+        result, made = self.run_update('{"version":"3.4.0"}', manager='fails', run_fails='')
         self.assertEqual(1, result.returncode)
         self.assertEqual(5, made.count(RETRY), made)
         self.assertIn('no later try could be set up', result.stderr)
-        # Without systemd-run, the unit still fails, and says so.
-        result, made = self.run_update('{"version":"3.4.0"}', installed='3.3.0', manager='fails', systemd=False)
+        result, made = self.run_update('{"version":"3.4.0"}', manager='fails', systemd=False)
         self.assertEqual(1, result.returncode)
         self.assertFalse([call for call in made if 'systemd' in call or 'systemctl' in call], made)
         self.assertIn('could not be installed', result.stderr)
+
+    def test_an_install_dpkg_did_not_finish_is_finished_first(self):
+        # A package left unpacked is not done, even at the version wanted,
+        # and apt does nothing until dpkg finishes what it was doing.
+        result, made = self.run_update('{"version":"3.4.0"}', installed='3.4.0', status='unpacked',
+                                       audit='watchmymedia-worker   (no description available)\n')
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(['dpkg --configure -a --force-confdef --force-confold', APT_UPDATE, APT_INSTALL + '3.4.0', STOP],
+                         made)
+        self.assertIn('dpkg was interrupted', result.stdout)
+        # Where dpkg can't finish, nothing more is tried until later.
+        result, made = self.run_update('{"version":"3.4.0"}', audit='x\n', configure_fails='')
+        self.assertEqual(1, result.returncode)
+        self.assertEqual(['dpkg --configure -a --force-confdef --force-confold', STOP, RETRY], made)
+
+    def test_never_a_version_before_the_floor(self):
+        # Before the floor no worker joins by approval: the worker's account
+        # can't have root install one, however it asks.
+        for kind in ('deb', 'rpm'):
+            for wanted in ('3.2.3', 'v3.2.9', '2.9.1', '3.2.99-rc.1'):
+                with self.subTest(kind=kind, wanted=wanted):
+                    result, made = self.run_update(f'{{"version":"{wanted}"}}', installed='3.4.0', kind=kind)
+                    self.assertEqual(1, result.returncode)
+                    self.assertIn(f"the worker's server is on {wanted}, older than any version this machine's worker "
+                                  'moves to (3.3.0 and later), so nothing is installed. Update the server.',
+                                  result.stderr)
+                    self.assertEqual([], made)
+                    self.assertEqual('3.4.0', self.installed())
+
+    def test_the_floor_is_the_workers_own(self):
+        # The same as the worker program's, which the apps' tests read too;
+        # a release may raise it, never lower it.
+        floor = re.search(r'(?m)^floor=(\S+)$', SCRIPT.read_text()).group(1)
+        if not SHARED_FLOOR.exists():
+            self.skipTest(f'{SHARED_FLOOR.relative_to(HERE.parents[1])} is not in this checkout')
+        shared = SHARED_FLOOR.read_text().strip()
+        self.assertGreaterEqual(tuple(map(int, floor.split('.'))), tuple(map(int, shared.split('.'))))
+
+    def test_a_floor_once_kept_stays_however_old_a_version_is_installed(self):
+        # The floor root keeps is the highest any version had here: an older
+        # release, with a lower floor of its own, doesn't lower it, and the
+        # worker's account can't write it.
+        self.kept.mkdir()
+        (self.kept / 'floor').write_text('3.5.0\n')
+        result, made = self.run_update('{"version":"3.4.0"}', installed='3.5.0', fresh=False)
+        self.assertEqual(1, result.returncode)
+        self.assertIn('(3.5.0 and later)', result.stderr)
+        self.assertEqual([], made)
+        self.assertEqual('3.5.0\n', (self.kept / 'floor').read_text())
+        # One lower than the script's, or not a version, is the script's.
+        for kept in ('3.2.0\n', 'garbage\n', ''):
+            with self.subTest(kept=kept):
+                (self.kept / 'floor').write_text(kept)
+                result, made = self.run_update('{"version":"3.4.0"}', fresh=False)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual('3.3.0\n', (self.kept / 'floor').read_text())
+                (self.kept / 'moved').unlink()
+
+    def test_two_moves_are_fifteen_minutes_apart(self):
+        # However often the worker's account rewrites update.json.
+        result, made = self.run_update('{"version":"3.4.0"}', now='1000000000')
+        self.assertEqual(0, result.returncode, result.stderr)
+        result, made = self.run_update('{"version":"3.3.0"}', installed='3.4.0', now='1000000060', fresh=False)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn('version 3.3.0 is installed in 14 minutes.', result.stdout)
+        self.assertEqual([STOP, retry(840)], made)
+        self.assertEqual('3.4.0', self.installed())
+        result, made = self.run_update('{"version":"3.3.0"}', installed='3.4.0', now='1000000900', fresh=False)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual('3.3.0', self.installed())
+        # A clock set back doesn't hold it up for good.
+        result, made = self.run_update('{"version":"3.4.0"}', now='999990000', fresh=False)
+        self.assertEqual('3.4.0', self.installed())
+
+    def test_a_version_written_while_it_runs_is_followed_too(self):
+        # The path unit doesn't see a write while its service runs: the
+        # file is read again at the end, and the next version waits its
+        # fifteen minutes.
+        result, made = self.run_update('{"version":"3.4.0"}', then='{"version":"3.4.1"}')
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual('3.4.0', self.installed())
+        self.assertIn('version 3.4.1 is installed in 15 minutes.', result.stdout)
+        self.assertEqual([STOP, retry(900)], made[-2:])
+        # Taken away meanwhile, nothing more happens.
+        result, made = self.run_update('{"version":"3.4.0"}', gone='')
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual([APT_UPDATE, APT_INSTALL + '3.4.0', STOP], made)
 
     def test_a_server_on_a_pre_release_is_not_followed(self):
         # The repositories hold no pre-releases: the worker says so and
@@ -176,8 +313,7 @@ class UpdateWorkerTest(unittest.TestCase):
         for kind in ('deb', 'rpm'):
             for wanted in ('v3.4.0-beta.2', '3.4.0-rc.1', '3.4.0-alpha.1'):
                 with self.subTest(kind=kind, wanted=wanted):
-                    result, made = self.run_update(f'{{\n  "version": "{wanted}"\n}}\n', installed='3.3.0', kind=kind,
-                                                   order=1)
+                    result, made = self.run_update(f'{{\n  "version": "{wanted}"\n}}\n', kind=kind)
                     self.assertEqual(0, result.returncode, result.stderr)
                     self.assertEqual([], made)
                     self.assertIn(f"The worker's server is on {wanted}, a pre-release, which isn't out for Linux",
@@ -189,7 +325,7 @@ class UpdateWorkerTest(unittest.TestCase):
         for update, installed in (('{"version":"v3.3.0"}', '3.3.0'), ('{"version":"3.4.0-beta.1"}', '3.4.0~beta.1')):
             for kind in ('deb', 'rpm'):
                 with self.subTest(update=update, kind=kind):
-                    result, made = self.run_update(update, installed=installed, kind=kind, order=0)
+                    result, made = self.run_update(update, installed=installed, kind=kind)
                     self.assertEqual(0, result.returncode, result.stderr)
                     self.assertEqual([], made)
                     self.assertIn("at its server's version", result.stdout)
@@ -214,11 +350,45 @@ class UpdateWorkerTest(unittest.TestCase):
                     self.assertIn("names no release's version", result.stderr)
                     self.assertEqual([], made)
 
+    def test_a_file_of_several_lines_is_read_whole(self):
+        # As the worker writes JSON on one line or several, the version on
+        # the line after its name; root reads the file whole.
+        result, made = self.run_update('{\n  "version":\n    "3.4.0"\n}\n')
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual('3.4.0', self.installed())
+        # A second line can't carry anything past the check: the version is
+        # one line, a release's, or nothing is installed. For dnf this was
+        # once handed to rpm's Lua.
+        for update in ('{"version":"3.4.0"}\n{"version":"3.4.0\'); os.execute(\'touch /tmp/x\'); print(\'"}\n',
+                       '{"version":"3.4.0\n3.4.1"}\n', '{"version":"3.4.0"}\n"version":"--allow-unauthenticated"\n'):
+            for kind in ('deb', 'rpm'):
+                with self.subTest(update=update, kind=kind):
+                    result, made = self.run_update(update, kind=kind)
+                    self.assertEqual(1, result.returncode, result.stdout)
+                    self.assertIn("names no release's version", result.stderr)
+                    self.assertEqual([], made)
+
+    def test_a_link_or_a_pipe_in_its_place_is_not_read(self):
+        # The worker's account owns the folder: a link could point anywhere,
+        # and a pipe would hold the unit up for good.
+        target = pathlib.Path(self.tmp.name) / 'elsewhere.json'
+        target.write_text('{"version":"3.4.0"}')
+        self.file.symlink_to(target)
+        result, made = self.run_update(False)
+        self.assertEqual(1, result.returncode)
+        self.assertEqual([], made)
+        self.file.unlink()
+        os.mkfifo(self.file)
+        result, made = self.run_update(False)
+        self.assertEqual(1, result.returncode)
+        self.assertIn("names no release's version", result.stderr)
+
     def test_apt_and_dnf_read_nothing_from_its_input(self):
         code = SCRIPT.read_text().replace('\\\n', ' ')
         commands = [line for line in code.splitlines() if not line.lstrip().startswith('#')
-                    and any(word in line for word in ('apt-get update', 'apt-get install', 'dnf "$verb"'))]
-        self.assertEqual(3, len(commands), commands)
+                    and any(word in line for word in ('apt-get update', 'apt-get install', 'dnf "$verb"',
+                                                      'dpkg --configure'))]
+        self.assertEqual(4, len(commands), commands)
         for line in commands:
             self.assertRegex(line, r'</dev/null( \|\| status=\$\?)?$', line)
 
@@ -258,6 +428,11 @@ class UpdateWorkerTest(unittest.TestCase):
         # The path unit would stop watching once the service hit a start limit.
         unit_section = service.split('[Service]')[0]
         self.assertIn('\nStartLimitIntervalSec=0\n', unit_section)
+        # What root keeps is root's alone, and a held lock or a slow
+        # download can't hold the unit for good.
+        self.assertIn('\nStateDirectory=watchmymedia-worker-update\nStateDirectoryMode=0700\n', service)
+        self.assertIn('\nTimeoutStartSec=30min\n', service)
+        self.assertIn('state=${WMM_UPDATE_STATE:-/var/lib/watchmymedia-worker-update}\n', SCRIPT.read_text())
         # The folder is the one the worker's service keeps.
         worker = (HERE / 'watchmymedia-worker.service').read_text()
         self.assertIn('\nEnvironment=WATCHMYMEDIA_WORKER_DIR=/var/lib/watchmymedia-worker\n', worker)
