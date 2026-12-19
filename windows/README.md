@@ -17,9 +17,11 @@ FFmpeg, FFprobe and its version/licence files. The desktop app requires **Window
 25H2 or later on a native x64 PC** (build 26200+, Intel/AMD). Windows 10, older Windows 11,
 Windows Server and ARM64 emulation are outside the desktop policy. The portable server
 keeps its separate platform support. Copy that folder to a supported PC and open
-`WatchMyMedia.exe`. The tray icon opens the browser with a left
-click; right click or keyboard activation opens the native menu. First launch
-opens setup once. All library and transcoding settings stay in the web app.
+`WatchMyMedia.exe`. First launch asks what the PC does: run a media server, or
+help a server elsewhere convert video (A worker, below). For a server, the tray
+icon opens the browser with a left click; right click or keyboard activation opens
+the native menu, and its first launch opens setup once. All library and
+transcoding settings stay in the web app. A PC that already has a server stays one.
 
 Data and logs live in `%LOCALAPPDATA%\WatchMyMedia`, with `Logs\server.log` and
 one rotated `.1` file. When the server starts is a choice of three, in the
@@ -108,13 +110,18 @@ again. Uninstalling removes the service and keeps its data in
 up. When another app has the service's port, the service keeps running and waits;
 **Use another port** moves it to a free one, which it keeps.
 
-The elevated steps, which the installer and the tray run and CI drives:
+The elevated steps, which the installer and the tray run and CI drives. A
+step the tray starts takes no path from it: `-pipe` names a pipe the tray made
+for that step, which only its account and administrators may open, and the
+step reads what to do from it and reports over it, one JSON message a line
+(`service.Message`). `switch-back` moves the data into the folder of the
+account at the pipe's other end. `service-smoke.ps1`'s `Step` plays the tray.
 
 ```powershell
 .\WatchMyMedia.exe -no-browser -service switch -from-desktop        # the installer's move
-.\WatchMyMedia.exe -no-browser -service prep -prep prep.json        # as the user, then:
-.\WatchMyMedia.exe -no-browser -service switch -prep prep.json -progress progress.json
-.\WatchMyMedia.exe -no-browser -service switch-back -to "$env:LOCALAPPDATA\WatchMyMedia"
+.\WatchMyMedia.exe -no-browser -service prep -pipe <pipe>           # as the user, then:
+.\WatchMyMedia.exe -no-browser -service switch -pipe <pipe>
+.\WatchMyMedia.exe -no-browser -service switch-back -pipe <pipe>
 .\WatchMyMedia.exe -no-browser -service grant -path "D:\Movies|D:\TV" -write D:\Recordings
 .\WatchMyMedia.exe -no-browser -service install|start|stop|status|other-port|remove [-remove-data]
 ```
@@ -141,6 +148,135 @@ Only real hardware can settle:
   administrator's password.
 - The tray's dialogs, menus and notifications as Windows draws them: CI drives the
   elevated steps, not the menus.
+
+## A worker for another server
+
+A PC can convert video for a WatchMyMedia server elsewhere on its network, so the
+server streams to more people at once. Setup asks three things: which server (the
+ones on the network, found with Windows' own DNS-SD, or an address), an admin's
+approval of the code it shows (on the server's Transcoding page, or with **Sign in
+and approve**, which opens the approval page in the browser; once approved, the
+page sends the browser to `watchmymedia-worker://approved`, which the installer
+registers: setup comes forward and the PC finishes the approval with what the
+page handed back), and then it says the
+PC is ready, naming the graphics card it converts with, or that it converts on its
+processor and how many plays at once. A network Windows treats as public hides the
+server; setup then offers Windows' network settings. A server on a release older
+than the first with a worker is listed as **Needs an update first** and can't be
+chosen.
+
+The tray runs `watchmymedia-server.exe worker` with
+`WATCHMYMEDIA_WORKER_INSTALL=windows-app` and its folder in
+`%LOCALAPPDATA%\WatchMyMedia\Worker` (logs in `Logs\worker.log`). The program
+keeps the server it follows in `server.json` there, and the machine's id in
+`machine-id`, which only joining as a new machine changes, and is told a new one through
+its control address; the tray keeps the PC's key in the Credential Manager once the
+program has joined with it, and hands it to the program on its standard input, never
+in its environment. Its icon's left click opens Settings: Open server, Take new
+plays, Plays at once, the server, the PC's name, when it starts, keeping the PC awake
+while plugged in, Update automatically, Use as a server and Leave. Each applies as
+soon as it changes. It stays awake while it converts, on battery too.
+The right click opens the menu: what it is doing, Pause or Resume, Open the server,
+Settings and Quit, which asks first while plays convert. When the server runs
+another version, the PC updates to exactly that version, betas included and older
+ones too, but never one older than 3.3.0, the first with a worker; a server
+older than that needs an update first. With Update automatically on, the tray
+asks the update task, which installs it as SYSTEM with no one there (below);
+with it off, or after a try failed, the menu offers **Install WatchMyMedia
+X…**, and Windows asks for an administrator only after that click. Either way
+the version comes from `releases.json` on the download site. The installer's
+size, SHA-256 and update signature must match the list, as WinSparkle checks,
+its Authenticode signature must be the publisher's in `signing-identity.json`,
+and its version resource must say the version asked for; nothing that fails is
+installed. Until the list has it, setup says so. The menu says when a try
+failed, and when a folder someone else made is in the update's way, which to
+delete. A server's menu has **Make this PC a worker…**; each way asks
+first. Leave has the server forget the PC; when it can't be reached, the PC forgets
+its key anyway and setup says to remove it on the server's page. Uninstalling has
+the server forget the PC; when it can't reach it, the worker's log says to remove
+it on the server's page. Neither forgets the machine's id.
+
+When the server turns the PC away, setup says when it may ask again and never asks
+by itself; when five machines are already waiting, it asks again by itself when the
+server says it may; and through a proxy it asks for the server's own address. Each
+offers another server. Once joined, the menu's first line and the top of Settings
+say when the server removed the PC (Ask again), no longer knows its key (Ask
+again, kept until then), or sees its approval on another machine as well (Join as
+a new machine, with a new key and machine id).
+
+**Before anyone signs in** runs the worker as the Windows service
+`WatchMyMediaWorker`, under `NT SERVICE\WatchMyMediaWorker`, with its folder in
+`%ProgramData%\WatchMyMedia Worker`. Its key is sealed for the PC with Windows'
+data protection, in a folder below that only the service, SYSTEM and
+Administrators may open; the PC's users may only list the folder and read the
+status file the program gives them. The tray app hosts it (`-service worker-run`)
+and keeps the PC awake for it; every account's tray shows it. Windows asks for an
+administrator to switch either way, to choose another server, ask again or leave,
+and to change its Keep awake, which is the PC's. The old mode stops before the new
+one starts, as a server takes one worker a PC, and the key, the server and Keep
+awake go across, with the machine's id.
+
+A worker updates to its server's exact version with no one there, as the
+installer needs an administrator. The installer registers the scheduled task
+`\WatchMyMedia\Worker update` (`-service update-task`; the uninstaller's
+`update-task-remove` deletes it), which runs `-service worker-update` as SYSTEM
+when a worker writes that it needs a version (a Windows event from
+`WatchMyMedia worker`: the service's host, or a signed-in tray with Update
+automatically on) and once a day. It installs the version the program's
+`update.json` names, the service's or a signed-in worker's (read as that
+person), never one older than 3.3.0. It checks the installer's two signatures
+and that its version resource says that version, keeps a checked installer for
+the next try, waits for the installer and records each try, its exit code and
+why it failed in `HKLM\SOFTWARE\WatchMyMedia\Worker update`, where the tray
+reads it. After a failure it waits an hour, then twice as long each time, a day
+at most. Someone can also install it from the tray's menu, which runs the same
+step with `-update-to` after Windows asks for an administrator. It works in
+`%ProgramData%\WatchMyMedia Worker Update`, which only SYSTEM and Administrators
+may open, and logs to `update.log` there.
+
+The installer quits the trays in every signed-in session when SYSTEM runs it,
+checks that nothing else uses the files before it stops a service, renames the
+programs it replaces to `.old`, and, if it stops, puts back the files and
+starts again the services and trays it stopped. It closes the folder it installs
+in to the PC's users (`-secure-install-dir`), and SYSTEM refuses to run the app
+from a folder they can change.
+
+```powershell
+.\WatchMyMedia.exe -no-browser -service worker-install -pipe <pipe>   # the key comes over the pipe
+.\WatchMyMedia.exe -no-browser -service worker-remove -pipe <pipe>    # hands the key back; removes its folder once kept
+.\WatchMyMedia.exe -no-browser -service worker-control -do server -server-address http://192.0.2.10:27587 -pipe <pipe>
+.\WatchMyMedia.exe -no-browser -service worker-control -do ask-again|join-new|leave -pipe <pipe>
+.\WatchMyMedia.exe -no-browser -service worker-keep-awake -do on|off -pipe <pipe>
+.\WatchMyMedia.exe -no-browser -service worker-install|worker-start|worker-stop|worker-remove [-remove-data]
+.\WatchMyMedia.exe -no-browser -service worker-update [-update-to 3.3.1]
+```
+
+`worker-remove` without `-pipe` has the server forget the PC first, as
+uninstalling does.
+
+Hosted Windows CI runs the update task as SYSTEM end to end (`update-smoke.ps1`,
+below), with a failed install, a custom install folder, a standard user's tray
+in service mode and a restart while converting. Still to check on a real Windows
+11 PC, each as a step:
+
+1. Setup, Settings and the menus as Windows draws them, at 100%, 150% and 200%
+   scale and in dark mode, and with Narrator reading setup's server list.
+2. **Before anyone signs in** from the tray: the UAC prompt names WatchMyMedia,
+   and saying no changes nothing and leaves the menu item there to try again.
+3. Finding a server on the home network, on a network Windows calls private and
+   on one it calls public.
+4. The graphics card from the service, in session 0: join with the service, play
+   something that converts, and check the server's Transcoding page names the
+   card (NVIDIA, Intel and AMD where there are PCs with them).
+5. Sleep: with the lid closed on mains power and Keep awake on, the PC stays
+   awake; on battery it sleeps unless converting; on a Modern Standby laptop,
+   that a play converting holds it awake and that it joins again after waking.
+6. An update between two signed releases while converting, by the task (Update
+   automatically on) and from the menu, with a tray open in two signed-in
+   sessions: both trays close and come back, and the play moves to another
+   machine and back.
+7. WinVerifyTrust finding the timestamp on a real signed release
+   (`update-smoke.ps1` signs without one, which only CI-only builds accept).
 
 ## Collect hardware test evidence
 
@@ -209,8 +345,10 @@ Upgrades ask the running app to quit and wait for its instance handle to disappe
 before replacing files. Quit the app in other signed-in sessions too; a locked
 executable stops installation rather than deleting another user's processes.
 The silent installer accepts `/S` and an optional `/START`; a silent update keeps
-the previous sign-in choice. Interactive installation offers the sign-in choice
-and an Open WatchMyMedia finish checkbox. Uninstall retains data by default;
+the previous sign-in choice. Interactive installation asks nothing about how
+WatchMyMedia starts: a new install starts at sign-in, an update keeps the choice
+made in Settings, and first launch asks what the PC does. It offers an Open
+WatchMyMedia finish checkbox. Uninstall retains data by default;
 interactive uninstall can explicitly delete the desktop user's default data.
 Data belonging to other Windows users is never removed.
 
@@ -226,6 +364,12 @@ It loads the DLL by its full installed path with dependency lookup restricted to
 that directory and System32. The integration is inactive unless a release build
 sets both `WINDOWS_UPDATE_FEED_URL` (HTTPS) and `SPARKLE_PUBLIC_KEY` (base64 Ed25519
 public key). These are build inputs, not runtime environment overrides.
+
+A worker matches its server's version instead, which may be a beta or older, so
+it reads `releases.json` beside the feed for that version's installer and checks
+the same key, and the installer's Authenticode signature as well (A worker for
+another server, above). The feed's address and the key are compiled into
+`internal/release`, which both use.
 
 Configured releases use the tray's **Check for updates** action to open WinSparkle;
 automatic background checks are disabled. WinSparkle verifies the installer's
@@ -329,5 +473,14 @@ They are not the normal manual-testing installer. The usual private
 `windows-development-installer` artifact retains the Windows 11 requirement.
 `platform-smoke.ps1 -CIHost` verifies exception boundaries and promotion rejection;
 `smoke.ps1 -CIHost` and `installer-smoke.ps1 -CIHost` exercise the separate CI build.
+
+CI's `windows-update` job builds CI-only 3.3.0 and 3.3.1 installers for
+`update-smoke.ps1`, the one place a CI-only build carries a version
+(`WINDOWS_UPDATE_TEST`). `update-smoke.ps1 -Prepare` makes, for that runner
+only, a release list's key and TLS certificate (`cmd/updatefeed`) and a code
+signing certificate, which those builds take as their signer
+(`WINDOWS_CI_SIGNER`, `release.ciSigner`) in place of WatchMyMedia's; it signs
+nothing else and is never WatchMyMedia's. `cmd/workerstandin` stands in for the
+worker program converting a play, where no server sends one.
 Platform reports are private CI artifacts retained for seven days. This is software
 coverage on Windows Server; real Windows 11 desktop acceptance is still required.

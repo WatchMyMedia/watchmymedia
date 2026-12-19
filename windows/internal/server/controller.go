@@ -342,21 +342,7 @@ func SavePort(dir string, p int) error {
 	return os.WriteFile(filepath.Join(dir, "tray-port"), []byte(strconv.Itoa(p)+"\n"), 0600)
 }
 func Environment(base []string, dir string, port int, bin string) []string {
-	if base == nil {
-		base = os.Environ()
-	}
 	// WATCHMYMEDIA_INSTALL makes Settings' Check for updates offer this app's
 	// installer rather than the portable server archive.
-	set := map[string]string{"WATCHMYMEDIA_DATA_DIR": dir, "WATCHMYMEDIA_PORT": strconv.Itoa(port), "WATCHMYMEDIA_EXIT_ON_STDIN_EOF": "1", "WATCHMYMEDIA_FFMPEG_PATH": filepath.Join(bin, "ffmpeg.exe"), "WATCHMYMEDIA_FFPROBE_PATH": filepath.Join(bin, "ffprobe.exe"), "WATCHMYMEDIA_INSTALL": "windows-app"}
-	var out []string
-	for _, v := range base {
-		k, _, _ := strings.Cut(v, "=")
-		if _, ok := set[strings.ToUpper(k)]; !ok {
-			out = append(out, v)
-		}
-	}
-	for k, v := range set {
-		out = append(out, k+"="+v)
-	}
-	return out
+	return Env(base, map[string]string{"WATCHMYMEDIA_DATA_DIR": dir, "WATCHMYMEDIA_PORT": strconv.Itoa(port), "WATCHMYMEDIA_EXIT_ON_STDIN_EOF": "1", "WATCHMYMEDIA_FFMPEG_PATH": filepath.Join(bin, "ffmpeg.exe"), "WATCHMYMEDIA_FFPROBE_PATH": filepath.Join(bin, "ffprobe.exe"), "WATCHMYMEDIA_INSTALL": "windows-app"})
 }

@@ -4,7 +4,8 @@ Read the root [AGENTS.md](../AGENTS.md).
 This is a separate, pure-Go module. The server remains in `server/`.
 
 - `cmd/tray/`: Windows GUI entry point; `internal/winui/`: native message loop,
-  menu, startup registry value, power request and per-user launch/quit events.
+  menu, startup registry value and per-user launch/quit events, and the worker's
+  setup and Settings windows; `internal/power/`: the keep-awake power request.
 - `internal/server/`: supervisor, status polling, bounded logs and child/job lifecycle.
   Its process tests run on the Mac too; Windows runs the suspended/job path.
 - `build.sh` and `resources.py`: package the tray, server and pinned FFmpeg under
@@ -28,15 +29,22 @@ This is a separate, pure-Go module. The server remains in `server/`.
     of the PC.
   - What only the user's own account can see (its data folder, its libraries'
     folders, its mapped drive letters) is read as that user (`service.Prepare`)
-    and handed to the elevated step in a file: an elevated process, or another
+    and handed to the elevated step over a pipe the tray makes for it
+    (`service.Listen`, `-pipe`): an elevated process, or another
     administrator's, sees neither the same mapped drives nor the same
-    `%LOCALAPPDATA%`. The installer does the same through the desktop's token
-    (`-from-desktop`).
+    `%LOCALAPPDATA%`. Never hand an elevated step a path the tray chose: the
+    pipe takes only the asker's account and the step's own process, and a
+    step derives where things go (switch-back's `To`) from the asker's token.
+    The installer does the same through the desktop's token (`-from-desktop`).
   - A switch puts everything back when a stage fails (`rollback`) and reports
-    its stages in a progress file the tray reads; keep both when adding a stage.
+    its stages over the same pipe; keep both when adding a stage. A step that
+    hands something back (the worker's key, on `worker-remove`) removes
+    nothing until the tray says it kept it (`Message.Kept`).
   - The server keeps the Plex grants, AI keys and share sign-ins in folders only
     its own account may open, so the elevated steps enable the backup, restore
-    and take-ownership privileges to copy and remove them (`forceRemoveAll`).
+    and take-ownership privileges to copy and remove them (`forceRemoveAll`,
+    which looks at each file through a handle that doesn't follow links and
+    removes a link itself, never what it points to).
     The account needs full control of its data folder, not modify: the server
     sets those folders' permissions itself, and folders copied in by an
     administrator aren't the account's (`plex: Access is denied.` at every
@@ -53,7 +61,139 @@ This is a separate, pure-Go module. The server remains in `server/`.
   - The task dialogs' `TASKDIALOGCONFIG` and `TASKDIALOG_BUTTON` are byte-packed
     in Windows' headers: `dialog_windows.go` writes them by offset.
   - `service-smoke.ps1` runs the whole feature on disposable hosted Windows
-    only. What only real hardware can settle is in the README.
+    only, and `update-smoke.ps1` a worker's update as SYSTEM (CI's
+    `windows-update` job). What only real hardware can settle is in the
+    README, as steps.
+- `internal/worker/`: a PC that converts for a server elsewhere. The tray runs
+  `watchmymedia-server.exe worker` (`worker.Controller`) and follows its control
+  address (`control.json` in its folder, a Bearer token) with one long-poll
+  goroutine; no timer. What the PC does is `role.json` in the per-user data
+  folder, and `worker.Decide` picks the tray's mode from it and the installed
+  services. Rules:
+  - The worker's status is the server's `workers.ControlStatus`; the decode tests
+    read both golden statuses in that package's testdata (every field, and only
+    those every status has), fail without them, and refuse a field they don't
+    know, so change both sides together.
+  - The program keeps the server it follows and the server's pinned key
+    (`server.json`), and the machine's id in `machine-id` beside it, which
+    outlives Leave and other servers: only Join as a new machine replaces it,
+    and the app never removes it. The app never sets `WATCHMYMEDIA_WORKER_SERVER`
+    or `WATCHMYMEDIA_WORKER_KEY_FILE`, and tells it a server with
+    `POST /api/control/server` unless its status names that server's id. Servers
+    are the same by id, never by address.
+  - The key is the PC's own, and another server approves it too. A copy of it
+    is dropped only once another has proved it: the program joined (joined,
+    paused or needs update, not testing) the chosen server's id with it
+    (`Status.Proves`). The app takes the file the program wrote then, and
+    hands it back as the first line of the program's standard input
+    (`WATCHMYMEDIA_WORKER_KEY_STDIN=1`), never in its environment, which
+    other programs of the same account can read. It forgets the key only when the
+    server revoked it (`removed` with no error), on Ask again after
+    `server_changed`, on Join as a new machine after `duplicate`, and on Leave.
+    A Leave the program doesn't answer, or answers with `left_offline`, still
+    forgets it, stops the program before its files go, and setup says to remove
+    the PC on that server's page.
+  - The code is for this PC's window alone: never in a link, an address the
+    app builds, the clipboard, a command line or a log line. Sign in and
+    approve opens `<server>/settings/transcoding/approve?request=<id>&from=app`
+    (`worker.ApproveURL`), from the status's `request`; a status without one
+    gets no button, only the code to type. A link can be passed on, and a
+    code read off one and typed at the page's fallback would let in
+    whichever machine asked with it.
+  - The approval page sends the browser to
+    `watchmymedia-worker://approved?request=<id>&grant=<grant>` (an older
+    page: no query; Not now: `closed`), which the installer registers as
+    `WatchMyMedia.exe -link "%1"`. Any page can send a browser there, so the
+    tray takes only those addresses, with a request id of 16 hex digits and
+    a grant of 43 base64url characters (`worker.ParseLink`), passed with no
+    other flag (`worker.LinkOnly`). The copy the browser starts hands it to
+    this account's running tray in `WM_COPYDATA` (`HandLink`), which reads
+    it again, brings setup forward and redeems the grant
+    (`POST /api/control/redeem`, `Controller.Redeem`): with the account's
+    own token, and for the service through `-service worker-control -do
+    redeem`, which takes the grant over its pipe, when the limited token is
+    refused. A grant for another request (`not_mine`) or one the server
+    refused changes nothing and says nothing: the PC waits with its code. A
+    server the program couldn't reach (502 `unreachable`) is asked again on
+    the program's own route while the grant lasts, never through a second
+    administrator's step, which would bring a second UAC prompt.
+  - A refusal while joining is a page of setup; a fault after joining (removed,
+    `server_changed`, `duplicate`) is `worker.Setup.Notice`: the menu's first
+    line, and the top of Settings with its fix as buttons. A busy server is
+    asked again by itself at its `retryAt` by whichever controller runs the
+    program, never by a tray that only watches the service.
+  - Updates install exactly the server's version, betas included, from
+    `releases.json` beside the feed (`internal/release`), never the feed
+    itself, which holds stable releases only. A download is taken only when its
+    size, SHA-256 and Ed25519 signature (the feed's key, as WinSparkle checks)
+    match the list's entry, and its Authenticode signature is the publisher's
+    by the identity `signing-identity.json` names (`release.Authenticode`,
+    WinVerifyTrust, in Go: `signing-lib.ps1` needs PowerShell 7), and its
+    version resource says the version asked for. Never older than the floor,
+    3.3.0, the first release with a worker. No one need be there: the
+    program writes a Windows event, and the scheduled task
+    `\WatchMyMedia\Worker update`, which the installer registers and only the
+    uninstaller deletes, runs as SYSTEM on that event and daily
+    (`-service worker-update`). It installs the version the program's
+    `update.json` names, signed in or as the service, from a folder only
+    SYSTEM and Administrators may write (`-update-to` names one by hand), and
+    keeps its record in `HKLM\SOFTWARE\WatchMyMedia\Worker update` (`Last`):
+    a failed version waits an hour, then longer each time (`Retry`). With
+    Update automatically off, or after a failure, the menu offers the install,
+    and Windows asks for an administrator only after that click. The
+    installer closes the trays in every session and reopens them, and on a
+    failure puts every file back and starts the services again
+    (`.onInstFailed`). WinSparkle can only take the newest release.
+  - A release is stamped with its tag, `v3.3.0`, and a server, the feed or
+    a record may write either form. The app shows and compares versions
+    bare (`release.Bare`): the status is made bare as it comes in
+    (`Status.bare`), and so are the network's announcements, the tray's own
+    version (`newApp`), its version resources (`resources.py`) and the
+    installer's (`installer.sh`). `release.Valid` stays strict: a version
+    with anything around it names no file.
+  - Signed in, the key lives in the Credential Manager (`WatchMyMedia/worker`).
+    The worker's service (`WatchMyMediaWorker`, `NT SERVICE\WatchMyMediaWorker`)
+    is hosted by the tray app (`-service worker-run`) and seals its key with
+    DPAPI for the machine (`worker.Sealed`) in `%ProgramData%\WatchMyMedia
+    Worker\Key`, which SYSTEM, Administrators and its account alone may open.
+    Windows doesn't tell names apart by case, so nothing else in the worker's
+    folder may be called `key`: the app names the program's own key file
+    (`worker.KeyFileName`) rather than take the program's default, which was
+    that folder. The PC's users may only list the folder, and the program refuses one they
+    may write in. ProgramData lets every user make folders, and the owner of
+    one can change its permissions whenever they like, so every folder a
+    service keeps there (the server's data folder, the worker's, its `Key`
+    and `Logs`, the update task's) is made by `secureDir`: owner and
+    permissions in the `CreateDirectory` call, and permissions set on a
+    handle that doesn't follow links. One already there must be a plain
+    folder owned by SYSTEM, Administrators or the service's account (the
+    worker's program makes its folder when it is missing); anything else is
+    refused with a message naming the folder and the fix (`NotOursError`).
+    Files are written whole through `files.Replace`, which makes its file
+    new rather than writing into one left in the way. On Windows the program always
+    writes two control files: `control.json`, whose token only reads the
+    status, changes settings and tests again (anything else is 403), which the
+    PC's users may read, and `control-admin.json`, with the token for
+    everything, which only Administrators, SYSTEM and its own account read.
+    A controller that runs the program reads `control-admin.json`
+    (`ReadAdminControl`), in the person's folder too; a tray that watches the
+    service reads `control.json`, and what needs more goes through an
+    elevated `-service worker-control`. The stand-in program in the tests
+    writes both, so a change sent with the wrong token fails there. Switching stops one mode before starting the
+    other (a server takes one worker a PC) and carries the key, `server.json`,
+    `machine-id` and Keep awake across; in the service's folder they take its
+    permissions, as the key's folder has. The copy left behind goes once the other side proves
+    the key: the Credential Manager's when the service joins; the service's key,
+    handed back, waits in the app's key file until the app's program joins.
+  - Setup and Settings are dialogs from templates built in memory
+    (`window_windows.go`), each on a thread of its own; status changes are posted
+    to them. Their words come from `worker.Setup.Screen`, `worker.SettingsWords`
+    and friends, which the Mac tests word for word, so keep wording out of the
+    Windows files. Setup's server list draws its own rows (`list_windows.go`);
+    each row's string, which a screen reader says, has the row's every word.
+  - Servers are found with Windows' DNS-SD (`DnsServiceBrowse`); a network
+    Windows treats as public hides them, which setup asks the Network List
+    Manager about.
 Commands from the repository root: `make windows-app`, `make windows-installer`,
 `make windows-test`.
 On Windows: `cd windows && go vet ./... && go test ./...`; after fetching the
@@ -64,7 +204,14 @@ CI downloads the web artifact from the same run and builds the full app;
 `make windows-app` always builds and embeds the web app.
 
 Keep the message loop on one OS thread and move blocking process/HTTP operations
-out of callbacks. Never inherit elevation for the normal tray/server. Suspend the
+out of callbacks. Never inherit elevation for the normal tray/server. Where a
+person's whole desktop runs elevated (UAC off, the built-in Administrator, CI's
+runner), a tray an install opens again starts as a standard user
+(`asUser`), made as UAC makes one: Safer's normal-user level left a token
+Windows still counted as elevated. Every stop in `installer.nsi`'s install
+goes through its `Stop` macro: the update task runs the installer silently
+and learns why it stopped only from the `/REASON=` file Stop writes.
+Suspend the
 server before assigning its job; fail closed if job setup fails. Closing stdin
 is graceful shutdown; after five seconds terminate the job. Never poll an occupied
 port belonging to another user's server. Keep Windows CI GitHub-hosted.
@@ -88,7 +235,11 @@ signs the uninstaller through `!uninstfinalize` and then the installer;
 `signing-identity.json`: the leaf certificate changes daily, so never pin a
 thumbprint, and keep the timestamp, EKU and root checks. Run
 `pwsh -NoProfile -File windows/signing-test.ps1` after changing them;
-`signing-smoke.ps1` is for disposable hosted Windows. Never sign CI-only builds.
+`signing-smoke.ps1` is for disposable hosted Windows. Never sign CI-only builds as
+WatchMyMedia. `update-smoke.ps1` signs its CI-only installers with a certificate
+the run makes and throws away, which only CI-only builds accept
+(`release.ciSigner`); `cmd/updatefeed` serves them from a release list on the
+runner, and `cmd/workerstandin` stands in for the worker program there.
 
 `deploy/windows/fetch-winsparkle.sh` pins the official updater DLL and licences.
 It and `deploy/macos/fetch-ffmpeg.sh` unpack zip archives with `unzip` where
