@@ -28,9 +28,9 @@ struct WatchMyMediaApp: App {
     }
 }
 
-/// The brand mark in the menu bar. It is also the first view made at
-/// launch, so it is where the app starts what this Mac does and opens
-/// setup when it asks.
+/// The brand mark in the menu bar. It is the first view made at launch,
+/// so it gives the app a way to open setup, which opens then if launching
+/// already asked for it.
 private struct MenuBarLabel: View {
     let model: AppModel
     @Environment(\.openWindow) private var openWindow
@@ -39,7 +39,6 @@ private struct MenuBarLabel: View {
         Image(nsImage: Self.menuIcon)
             .task {
                 model.openSetupWindow = { openWindow(id: SetupWindow.id) }
-                model.launched()
             }
     }
 
@@ -77,9 +76,14 @@ private struct AppMenu: View {
     }
 }
 
-/// Stops what runs before the app quits, however the quit was asked for
-/// (menu, Cmd-Q, log out), asking first only while plays convert here.
+/// Starts what this Mac does once the app has launched, and stops it
+/// before the app quits, however the quit was asked for (menu, Cmd-Q, log
+/// out), asking first only while plays convert here.
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        MainActor.assumeIsolated { AppModel.shared.launched() }
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         MainActor.assumeIsolated { AppModel.shared.shouldTerminate() }
     }

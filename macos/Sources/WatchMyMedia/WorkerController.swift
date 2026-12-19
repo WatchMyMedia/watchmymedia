@@ -85,6 +85,9 @@ final class WorkerController {
     /// Called with the server's version when it runs a newer release, for
     /// the updater to install it.
     @ObservationIgnored var updateAvailable: (@MainActor (String) -> Void)?
+    /// Called when the program joins its server with its key, as when it
+    /// was first approved.
+    @ObservationIgnored var joined: (@MainActor () -> Void)?
 
     /// The program's folder here, and the service's.
     let appFolder: URL
@@ -310,6 +313,7 @@ final class WorkerController {
             Task { await retest() }
         }
         if Self.provesKey(new, chosen: chosen) {
+            if !(previous.map { Self.provesKey($0, chosen: chosen) } ?? false) { joined?() }
             if runsAsService {
                 // The service's program joined with its key: the copy in
                 // the Keychain, from before it took over, goes.

@@ -210,6 +210,10 @@ final class WorkerHarness {
 
     /// The app, with `role` and a program for `control`.
     @MainActor
+    /// Whether the user is an administrator, and how often the app quit.
+    var admin = true
+    var quits = 0
+
     func app(role: AppRole?, control: FakeControlServer?, items: BackgroundItems,
              confirm: @escaping @MainActor (Confirmation) -> Bool) throws -> AppModel {
         try writeProgram(control: control)
@@ -218,8 +222,9 @@ final class WorkerHarness {
         let server = ServerController(port: try ServerStartup.unusedPort(), dataDir: root.appendingPathComponent("server-data"),
             logURL: root.appendingPathComponent("logs/server.log"), helpers: root,
             defaults: defaults, session: session, openURL: { _ in true })
-        return AppModel(server: server, worker: controller(), browser: ServerBrowser(), updater: nil,
-                        roles: roles, items: items, confirm: confirm)
+        return AppModel(server: server, worker: controller(), browser: ServerBrowser { _ in }, updater: nil,
+                        roles: roles, items: items, confirm: confirm,
+                        isAdmin: { [unowned self] in admin }, quit: { [unowned self] in quits += 1 })
     }
 
     /// The environment the program was last started with.

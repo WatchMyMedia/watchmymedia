@@ -123,6 +123,13 @@ final class ServerBrowser {
     @ObservationIgnored private var resolved: [String: FoundServer] = [:]
     @ObservationIgnored private var resolving: [String: NWConnection] = [:]
 
+    /// Starts a browse; the tests' never touches the network.
+    @ObservationIgnored private let begin: (NWBrowser) -> Void
+
+    init(begin: @escaping (NWBrowser) -> Void = { $0.start(queue: .main) }) {
+        self.begin = begin
+    }
+
     var isBrowsing: Bool { browser != nil }
 
     func start() {
@@ -135,7 +142,7 @@ final class ServerBrowser {
             MainActor.assumeIsolated { self?.changed(results) }
         }
         self.browser = browser
-        browser.start(queue: .main)
+        begin(browser)
     }
 
     func stop() {

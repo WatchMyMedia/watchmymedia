@@ -110,6 +110,9 @@ final class AppModel {
     /// Whether the setup window was asked for; one restored by the system
     /// at launch closes itself.
     var setupWanted = false
+    /// Whether this user is an administrator of the Mac, who alone may run
+    /// the worker before anyone logs in.
+    private(set) var isAdmin = false
 
     @ObservationIgnored let server: ServerController
     let worker: WorkerController
@@ -119,13 +122,24 @@ final class AppModel {
     @ObservationIgnored private let items: BackgroundItems
     @ObservationIgnored private let roles: RoleStore
     @ObservationIgnored private let confirm: @MainActor (Confirmation) -> Bool
+    @ObservationIgnored private let checkAdmin: @MainActor () -> Bool
+    @ObservationIgnored private let quit: @MainActor () -> Void
     @ObservationIgnored private var loggingOut = false
-    /// Set by a view that can open windows.
-    @ObservationIgnored var openSetupWindow: (@MainActor () -> Void)?
+    /// Set by a view that can open windows, which opens setup if it was
+    /// asked for before there was one.
+    @ObservationIgnored var openSetupWindow: (@MainActor () -> Void)? {
+        didSet { if setupWanted { openSetupWindow?() } }
+    }
+
+    /// Set once Open at login or Starts was chosen, by the person or when
+    /// the Mac first joined; never chosen again for them.
+    private static let loginItemChosen = "loginItemChosen"
 
     init(server: ServerController, worker: WorkerController, browser: ServerBrowser,
          updater: Updater?, roles: RoleStore = RoleStore(), items: BackgroundItems,
-         confirm: @escaping @MainActor (Confirmation) -> Bool = AppModel.ask) {
+         confirm: @escaping @MainActor (Confirmation) -> Bool = AppModel.ask,
+         isAdmin: @escaping @MainActor () -> Bool = { isAdministrator() },
+         quit: @escaping @MainActor () -> Void = { NSApp.terminate(nil) }) {
         self.server = server
         self.worker = worker
         self.browser = browser
@@ -133,11 +147,14 @@ final class AppModel {
         self.items = items
         self.roles = roles
         self.confirm = confirm
+        checkAdmin = isAdmin
+        self.quit = quit
         setup = SetupModel(worker: worker, browser: browser)
         setup.update = { [weak self] in self?.updateProgress }
         role = roles.load()
         readStarts()
         worker.updateAvailable = { [weak updater] version in updater?.serverRuns(version) }
+        worker.joined = { [weak self] in self?.firstJoined() }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willPowerOffNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.loggingOut = true }
         }
@@ -199,22 +216,20 @@ final class AppModel {
     }
 
     /// The setup window closed: with no choice made on the first launch,
-    /// the app quits and asks again next time.
+    /// the app quits and asks again next time. One the system restored,
+    /// which closed itself unasked, changes nothing.
     func setupClosed() {
+        guard setupWanted else { return }
         setupWanted = false
-        if role == nil {
-            NSApp.terminate(nil)
-            return
-        }
-        if setup.step != .joining { browser.stop() }
+        browser.stop()
+        if role == nil { quit() }
     }
 
-    /// Setup finished: the app opens at login unless Starts was changed.
-    func setupDone() {
-        browser.stop()
-        if !UserDefaults.standard.bool(forKey: "loginItemChosen"), starts == .whenOpened {
-            setOpenAtLogin(true)
-        }
+    /// The Mac joined its server: from the first time, the app opens at
+    /// login, unless Open at login or Starts was already chosen.
+    private func firstJoined() {
+        guard !roles.defaults.bool(forKey: Self.loginItemChosen), starts == .whenOpened else { return }
+        setOpenAtLogin(true)
     }
 
     // MARK: Changing what this Mac does
@@ -295,14 +310,18 @@ final class AppModel {
     /// What changing Starts last failed with, for Settings to show.
     private(set) var startsFailed: String?
 
-    /// Before anyone logs in is offered only to the app in /Applications.
-    var canRunBeforeLogin: Bool { WorkerStart.runsFromApplications(items.bundle) }
+    /// Before anyone logs in is offered only to an administrator, and to
+    /// the app in /Applications.
+    var canRunBeforeLogin: Bool { isAdmin && WorkerStart.runsFromApplications(items.bundle) }
 
     /// Why Before anyone logs in isn't offered here, under Starts.
-    var applicationsNote: StartsNote? {
+    var beforeLoginNote: StartsNote? {
         guard !canRunBeforeLogin, starts != .beforeLogin else { return nil }
-        return StartsNote(title: "Move WatchMyMedia to Applications to run it before anyone logs in",
-            detail: "The background service runs only from the Applications folder. Quit WatchMyMedia, drag it there, and open it again.")
+        guard WorkerStart.runsFromApplications(items.bundle) else {
+            return StartsNote(title: "Move WatchMyMedia to Applications to run it before anyone logs in",
+                detail: "The background service runs only from the Applications folder. Quit WatchMyMedia, drag it there, and open it again.")
+        }
+        return Self.note(.notAdmin, person: WorkerStart.person)
     }
 
     /// The digest of the service definition this user registered: kept
@@ -338,6 +357,7 @@ final class AppModel {
     }
 
     private func readStarts() {
+        isAdmin = checkAdmin()
         // A service another user of this Mac claimed is theirs, not this
         // user's choice.
         let theirs = worker.service.ownerID().map { $0 != getuid() } ?? false
@@ -355,6 +375,12 @@ final class AppModel {
         if starts == .beforeLogin, !serviceNeedsApproval { startsFailed = nil }
         guard role == .worker else { return }
         await worker.runAsService(items.service == .enabled)
+        if worker.serviceProblem == .notAdmin {
+            // Nobody here may claim it: one this user registered isn't
+            // left running as root for nothing.
+            await removeService()
+            readStarts()
+        }
     }
 
     /// A line under Starts, with no button.
@@ -405,7 +431,7 @@ final class AppModel {
         if new == .beforeLogin, starts != .beforeLogin {
             guard canRunBeforeLogin, confirm(.beforeLogin) else { return }
         }
-        UserDefaults.standard.set(true, forKey: "loginItemChosen")
+        roles.defaults.set(true, forKey: Self.loginItemChosen)
         startsFailed = nil
         var failure: Error?
         if new.runsAsService {
@@ -423,11 +449,6 @@ final class AppModel {
         if starts != new, let failure {
             NSLog("starts: %@", failure.localizedDescription)
             startsFailed = "Couldn't change when it starts: \(failure.localizedDescription)"
-        }
-        if new.runsAsService, worker.serviceProblem == .notAdmin {
-            // Nobody may claim it, so it isn't left running for nothing.
-            await removeService()
-            readStarts()
         }
         if serviceNeedsApproval { items.openLoginItems() }
     }
@@ -454,7 +475,7 @@ final class AppModel {
     // MARK: Settings shared by both
 
     func setOpenAtLogin(_ on: Bool) {
-        UserDefaults.standard.set(true, forKey: "loginItemChosen")
+        roles.defaults.set(true, forKey: Self.loginItemChosen)
         do {
             try items.setApp(on)
         } catch {

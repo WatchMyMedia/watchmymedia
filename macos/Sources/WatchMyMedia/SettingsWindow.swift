@@ -147,7 +147,7 @@ private struct WorkerSettings: View {
                         Text(note.detail)
                     }
                 }
-                if let note = model.applicationsNote ?? model.serviceNote {
+                if let note = model.beforeLoginNote ?? model.serviceNote {
                     LabeledContent {
                         EmptyView()
                     } label: {

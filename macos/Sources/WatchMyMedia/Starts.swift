@@ -231,6 +231,25 @@ struct SocketClaims: ServiceClaims {
     }
 }
 
+/// Whether a user is an administrator of this Mac, a member of the admin
+/// group, as the service checks whoever claims it.
+func isAdministrator(_ uid: uid_t = getuid()) -> Bool {
+    guard let admin = getgrnam("admin")?.pointee.gr_gid, let entry = getpwuid(uid) else { return false }
+    let name = entry.pointee.pw_name, primary = entry.pointee.pw_gid
+    if primary == admin { return true }
+    var count: Int32 = 64
+    while true {
+        var groups = [Int32](repeating: 0, count: Int(count))
+        let wanted = count
+        if getgrouplist(name, Int32(bitPattern: primary), &groups, &count) != -1 {
+            return groups.prefix(Int(count)).contains(Int32(bitPattern: admin))
+        }
+        // Too few places: try again with room for every group.
+        guard count > wanted || wanted < 4096 else { return false }
+        count = max(count, wanted * 2)
+    }
+}
+
 /// The first name in a full name, such as "Robin" in "Robin Park"; the
 /// name itself when it has none.
 func givenName(_ full: String) -> String {

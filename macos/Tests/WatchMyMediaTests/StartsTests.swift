@@ -494,14 +494,14 @@ final class StartsTests: XCTestCase {
         items.bundle = URL(fileURLWithPath: "/Volumes/WatchMyMedia/WatchMyMedia.app")
         let app = try model()
         XCTAssertFalse(app.canRunBeforeLogin)
-        XCTAssertEqual(app.applicationsNote?.title, "Move WatchMyMedia to Applications to run it before anyone logs in")
+        XCTAssertEqual(app.beforeLoginNote?.title, "Move WatchMyMedia to Applications to run it before anyone logs in")
         await app.setStarts(.beforeLogin)
         XCTAssertEqual(asked, [])
         XCTAssertEqual(items.calls, [])
         XCTAssertEqual(app.starts, .atLogin)
 
         items.bundle = URL(fileURLWithPath: "/Applications/WatchMyMedia.app")
-        XCTAssertNil(app.applicationsNote)
+        XCTAssertNil(app.beforeLoginNote)
     }
 
     /// An update that changes the service's definition has it registered
@@ -542,6 +542,83 @@ final class StartsTests: XCTestCase {
         XCTAssertEqual(items.calls, ["service on"])
         await mine.setStarts(.atLogin)
         XCTAssertEqual(items.calls, ["service on", "service off"])
+    }
+
+    /// Only an administrator is offered Before anyone logs in: anyone else
+    /// isn't asked for an administrator's password only to be turned away.
+    func testOnlyAnAdministratorIsOfferedTheService() async throws {
+        XCTAssertTrue(isAdministrator(0), "root is in the admin group")
+        XCTAssertFalse(isAdministrator(4_000_000), "nobody this Mac knows")
+        XCTAssertFalse(isAdministrator(uid_t(bitPattern: -2)), "nobody")
+
+        items.set(.atLogin)
+        harness.admin = false
+        let app = try model()
+        XCTAssertFalse(app.canRunBeforeLogin)
+        XCTAssertEqual(app.beforeLoginNote?.title, "Only an administrator of this Mac can run it before anyone logs in")
+        await app.setStarts(.beforeLogin)
+        XCTAssertEqual(asked, [])
+        XCTAssertEqual(items.calls, [])
+        XCTAssertEqual(app.starts, .atLogin)
+    }
+
+    /// A service this user registered that refuses them (they're no longer
+    /// an administrator) is removed when the app next reads Starts, not
+    /// left running as root, unclaimed.
+    func testNotAdminWhenReadingStartsRemovesTheService() async throws {
+        items.set(.beforeLogin)
+        harness.defaults.set("registered", forKey: "serviceRegistered")
+        harness.claims.refuse = .notAdmin
+        let app = try model()
+        await app.refreshStarts()
+        XCTAssertEqual(items.calls, ["service off"])
+        XCTAssertEqual(app.starts, .atLogin)
+        XCTAssertEqual(app.serviceNote?.title, "Only an administrator of this Mac can run it before anyone logs in")
+        XCTAssertFalse(app.worker.runsAsService)
+    }
+
+    /// The first time the Mac joins, the app opens at login, unless Starts
+    /// or Open at login was chosen already; never again after that.
+    func testJoiningOpensAtLoginOnce() async throws {
+        let here = try await fake(joined(name: "Studio"))
+        let app = try model(control: here)
+        app.worker.choose(robin)
+        await eventually(10, "opens at login") { self.items.calls == ["app on"] }
+        XCTAssertEqual(app.starts, .atLogin)
+        await withCheckedContinuation { done in app.worker.stop { done.resume() } }
+
+        items = FakeItems()
+        let again = try model(control: here)
+        again.worker.start()
+        await eventually(10, "joined") { again.worker.status?.state == .joined }
+        XCTAssertEqual(items.calls, [], "chosen once already")
+        await withCheckedContinuation { done in again.worker.stop { done.resume() } }
+    }
+
+    /// The setup window quits the app only when it was asked for on the
+    /// first launch: one the system restored, closing itself, doesn't.
+    /// Closed, it stops looking for servers.
+    func testSetupClosedQuitsOnlyWhenItWasWanted() async throws {
+        harness.remove()
+        harness = try WorkerHarness(session: session)
+        let app = try harness.app(role: nil, control: nil, items: items) { _ in true }
+        app.setupClosed()
+        XCTAssertEqual(harness.quits, 0, "restored, and closed unasked")
+        var opened = 0
+        app.showSetup()
+        app.openSetupWindow = { opened += 1 }
+        XCTAssertEqual(opened, 1, "asked for before there was a way to open it")
+        app.setupClosed()
+        XCTAssertEqual(harness.quits, 1)
+        XCTAssertFalse(app.setupWanted)
+
+        let worker = try model()
+        worker.browser.start()
+        XCTAssertTrue(worker.browser.isBrowsing)
+        worker.showSetup()
+        worker.setupClosed()
+        XCTAssertEqual(harness.quits, 1, "a worker stays")
+        XCTAssertFalse(worker.browser.isBrowsing)
     }
 
     /// The real socket: a line each way, waited for until it appears.

@@ -131,15 +131,11 @@ struct SetupWindow: View {
                 Button("Done") {}.disabled(true)
             case .ready:
                 Button("Open Settings…") {
-                    model.setupDone()
                     dismiss()
                     openSettings()
                 }
                 Spacer()
-                Button("Done") {
-                    model.setupDone()
-                    dismiss()
-                }
+                Button("Done") { dismiss() }
                 .keyboardShortcut(.defaultAction)
             }
         }
