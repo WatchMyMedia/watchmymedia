@@ -19,7 +19,8 @@
 #   WMM_STAGE        the files build.py writes for this package: the wrapper
 #                    and the worker's service with deb or rpm in them, the
 #                    account's sysusers lines, config.yaml, the repository's
-#                    key and the apt entry that names it by its fingerprint
+#                    key and the apt entry that names it by its fingerprint,
+#                    and the worker's apt pin on its own version
 #   WMM_SIGNING_KEY  the OpenPGP secret key that signs the .rpm; empty leaves
 #                    it unsigned
 #   WMM_SIGNING_KEY_ID  the id of the subkey to sign with. The key has two
@@ -181,6 +182,23 @@ contents:
     dst: /usr/lib/watchmymedia/update-worker
     file_info:
       mode: 0755
+  # And only that unit moves it: with several releases in the repository,
+  # the system's own upgrades would take the worker past its server. apt's
+  # pin names the package's own version, which build.py writes; dnf's
+  # override hides the repository's versions of it from all but update-worker.
+  # Neither is a config file: each version replaces its own, and the
+  # removal takes it.
+  - src: ${WMM_STAGE}/watchmymedia-worker.pref
+    dst: /etc/apt/preferences.d/watchmymedia-worker.pref
+    packager: deb
+    expand: true
+    file_info:
+      mode: 0644
+  - src: watchmymedia-worker-override.repo
+    dst: /etc/dnf/repos.override.d/50-watchmymedia-worker.repo
+    packager: rpm
+    file_info:
+      mode: 0644
   # worker: end
 
   # Each package's settings are in a folder of its own, /etc/watchmymedia or

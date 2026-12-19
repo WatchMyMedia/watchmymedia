@@ -83,7 +83,9 @@ status=0
 case $kind in
   deb)
     # Only WatchMyMedia's list is read again; the others are left as they
-    # are. The system's own updates may hold apt's lock for a while.
+    # are. The system's own updates may hold apt's lock for a while. A
+    # version named overrides the package's pin, which keeps the system's
+    # own upgrades off it.
     apt-get update -q -o Dir::Etc::SourceList=sources.list.d/watchmymedia.sources -o Dir::Etc::SourceParts=- \
       -o APT::Get::List-Cleanup=0 </dev/null || status=$?
     [ "$status" != 0 ] || env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --allow-downgrades \
@@ -98,7 +100,10 @@ case $kind in
     # before 3.3.0.
     order=$(rpm --eval "%{lua: print(rpm.vercmp('$version', '$installed'))}" 2>/dev/null) || order=
     if [ "$order" = -1 ]; then verb=downgrade; else verb=install; fi
-    dnf "$verb" -y -q --setopt=watchmymedia.metadata_expire=0 "$package-$version" </dev/null || status=$?
+    # The package's override hides the repository's versions of the worker
+    # from dnf's own upgrades; this command alone sees them.
+    dnf "$verb" -y -q --setopt=watchmymedia.metadata_expire=0 --setopt=watchmymedia.excludepkgs= \
+      "$package-$version" </dev/null || status=$?
     ;;
 esac
 

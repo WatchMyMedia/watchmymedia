@@ -216,8 +216,14 @@ minutes, it stops waiting; the worker goes on trying, and
   ten releases and no pre-releases, so a worker can't follow a server on a beta, or on a
   release older than those ten: it stays where it is until its server is on one it can
   follow, and `journalctl -u watchmymedia-worker-update` says why. A release that isn't
-  in the repositories yet is tried again each hour. To update by hand instead,
-  `sudo systemctl disable --now watchmymedia-worker-update.path`.
+  in the repositories yet is tried again each hour.
+- The system's own updates (`apt upgrade`, `dnf upgrade`) leave the worker alone, so they
+  never take it past its server: the package pins its own version for apt, and hides the
+  repository's other versions from dnf. Only its update unit moves it. To choose the
+  version by hand instead, turn the unit off with
+  `sudo systemctl disable --now watchmymedia-worker-update.path` and name the version:
+  `sudo apt-get install --allow-downgrades watchmymedia-worker=3.3.0`, or
+  `sudo dnf install --setopt=watchmymedia.excludepkgs= watchmymedia-worker-3.3.0`.
 - Removing the package tells the server the worker has left, when the server can be
   reached, and keeps `worker.env`; purging removes its folder and settings. A worker the
   server removed waits rather than exiting.

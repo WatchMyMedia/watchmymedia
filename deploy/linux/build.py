@@ -181,6 +181,21 @@ def apt_entry(keyring):
     return text.replace('@FINGERPRINTS@', ' '.join(fingerprints(keyring)))
 
 
+def deb_version(version):
+    """The version dpkg gives a package nfpm built from package_version's:
+    a pre-release's - becomes ~, so 1.7.0~rc.1 sorts before 1.7.0."""
+    return package_version(version).replace('-', '~', 1)
+
+
+def apt_pin(version):
+    """The worker's apt pin on its own version, so that only its update
+    unit, which names a version, moves it."""
+    text = NOTE.sub('', (HERE / 'watchmymedia-worker.pref').read_text())
+    if text.count('@VERSION@') != 1:
+        raise ValueError('watchmymedia-worker.pref has lost its @VERSION@')
+    return text.replace('@VERSION@', deb_version(version))
+
+
 def fill(text, package, kind=None, name='a template'):
     """A template with the package's name, its account and, for a format,
     deb or rpm in place of @PACKAGE@, @ACCOUNT@ and @INSTALL@."""
@@ -265,6 +280,8 @@ def build(version, binaries, ffmpeg, out, repository_key=None, signing_key=None,
                 for name in ('watchmymedia.sh', 'watchmymedia-worker.service', 'sysusers.conf'):
                     (stage / name.removesuffix('.sh')).write_text(fill(templates[name], package, kind, name))
                 (stage / 'config.yaml').write_text(config)
+                if package == 'watchmymedia-worker':
+                    (stage / 'watchmymedia-worker.pref').write_text(apt_pin(version))
                 if armored:
                     (stage / 'watchmymedia-archive-keyring.gpg').write_bytes(keyring)
                     (stage / 'watchmymedia.sources').write_text(entry)

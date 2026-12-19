@@ -75,7 +75,8 @@ class WorkflowIsolationTest(unittest.TestCase):
                           'linux-packages-rpm-amd64', 'linux-packages-rpm-arm64'], [name for name, _ in uploads])
         for name, paths in uploads:
             with self.subTest(artifact=name):
-                self.assertEqual(['build/linux-smoke/older/', 'build/linux-smoke/current/', 'build/linux-smoke/key/public.asc'],
+                self.assertEqual(['build/linux-smoke/older/', 'build/linux-smoke/current/', 'build/linux-smoke/key/public.asc',
+                                  'build/linux-smoke/other/'],
                                  [re.sub(r'\*.*$', '', path.strip()) for path in paths.splitlines()])
         for job in (build, install):
             for marker in ('secret.asc', 'environment:', 'gh release', 'action-gh-release', 'wrangler', 'id-token'):

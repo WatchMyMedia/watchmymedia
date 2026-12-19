@@ -620,6 +620,7 @@ jobs:
             build/linux-smoke/older/*_amd64.deb
             build/linux-smoke/current/*_amd64.deb
             build/linux-smoke/key/public.asc
+            build/linux-smoke/other/*.deb
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
@@ -630,6 +631,7 @@ jobs:
             build/linux-smoke/older/*_arm64.deb
             build/linux-smoke/current/*_arm64.deb
             build/linux-smoke/key/public.asc
+            build/linux-smoke/other/*.deb
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
@@ -640,6 +642,7 @@ jobs:
             build/linux-smoke/older/*.x86_64.rpm
             build/linux-smoke/current/*.x86_64.rpm
             build/linux-smoke/key/public.asc
+            build/linux-smoke/other/*.rpm
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
@@ -650,6 +653,7 @@ jobs:
             build/linux-smoke/older/*.aarch64.rpm
             build/linux-smoke/current/*.aarch64.rpm
             build/linux-smoke/key/public.asc
+            build/linux-smoke/other/*.rpm
           if-no-files-found: error
           retention-days: 1
           compression-level: 0

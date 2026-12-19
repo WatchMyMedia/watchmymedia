@@ -89,8 +89,10 @@ FILES = {
 ONLY = {
     (SERVER, 'deb'): {'/etc/ufw/applications.d/watchmymedia': (0o644, 'root', 'root')},
     (SERVER, 'rpm'): {},
-    (WORKER, 'deb'): {},
-    (WORKER, 'rpm'): {},
+    # What keeps the system's own upgrades off the worker: only its update
+    # unit moves it. Not config files, so each version brings its own.
+    (WORKER, 'deb'): {'/etc/apt/preferences.d/watchmymedia-worker.pref': (0o644, 'root', 'root')},
+    (WORKER, 'rpm'): {'/etc/dnf/repos.override.d/50-watchmymedia-worker.repo': (0o644, 'root', 'root')},
 }
 REPOSITORY = {
     'deb': {'/etc/apt/sources.list.d/watchmymedia.sources': (0o644, 'root', 'root'),
@@ -388,6 +390,12 @@ class Checks:
             for unit in ('watchmymedia-worker-update.path', 'watchmymedia-worker-update.service'):
                 self.assertEqual((HERE / unit).read_text(), text[f'/usr/lib/systemd/system/{unit}'])
             self.assertEqual((HERE / 'update-worker.sh').read_text(), text['/usr/lib/watchmymedia/update-worker'])
+            # apt keeps it on the version it is: the one dpkg has for the package.
+            pin = text['/etc/apt/preferences.d/watchmymedia-worker.pref']
+            self.assertTrue(pin.endswith(f'\nPackage: watchmymedia-worker\nPin: version {package.version}\n'
+                                         'Pin-Priority: 1001\n'), pin)
+            self.assertFalse([line for line in pin.splitlines() if not line.startswith(
+                ('Explanation: ', 'Package: ', 'Pin: ', 'Pin-Priority: '))], pin)
         if repository and armored:
             keyring = build.dearmor(armored)
             self.assertEqual(keyring, package.heads['/usr/share/keyrings/watchmymedia-archive-keyring.gpg'])
@@ -509,9 +517,13 @@ class PackageContentsTest(Checks, unittest.TestCase):
             with self.subTest(tag=tag):
                 self.assertEqual(given, build.package_version(tag))
                 packages = self.build(tag, 'versions-' + tag, arches=('amd64',))
+                self.assertEqual(written, build.deb_version(tag))
                 for name in FILES:
                     deb, rpm = packages[name, 'deb', 'amd64'], packages[name, 'rpm', 'amd64']
                     self.assertEqual(written, deb.version)
+                    if name == WORKER:
+                        self.assertIn(f'\nPin: version {written}\n',
+                                      deb.heads['/etc/apt/preferences.d/watchmymedia-worker.pref'].decode())
                     self.assertEqual(f'{name}_{written}_amd64.deb', deb.path.name)
                     self.assertEqual((written, '1'), (rpm.version, rpm.release))
                     self.assertEqual(f'{name}-{written}-1.x86_64.rpm', rpm.path.name)

@@ -8,6 +8,7 @@ Here it runs with stand-ins for apt, dnf, dpkg-query and rpm; the smoke test
   python3 -I -m unittest discover -s deploy/linux -p '*_test.py'
 """
 import pathlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -42,7 +43,7 @@ RETRY = ('systemd-run --quiet --unit=watchmymedia-worker-update-retry --on-activ
          'systemctl --no-block start watchmymedia-worker-update.service')
 APT_INSTALL = ('apt-get install -y -q --allow-downgrades -o DPkg::Lock::Timeout=600 '
                '-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold watchmymedia-worker=')
-DNF = '-y -q --setopt=watchmymedia.metadata_expire=0 watchmymedia-worker-'
+DNF = '-y -q --setopt=watchmymedia.metadata_expire=0 --setopt=watchmymedia.excludepkgs= watchmymedia-worker-'
 
 
 class UpdateWorkerTest(unittest.TestCase):
@@ -220,6 +221,28 @@ class UpdateWorkerTest(unittest.TestCase):
         self.assertEqual(3, len(commands), commands)
         for line in commands:
             self.assertRegex(line, r'</dev/null( \|\| status=\$\?)?$', line)
+
+    def test_only_the_unit_moves_the_worker(self):
+        # The repositories hold several releases, so the system's own
+        # upgrades would take the worker past its server. dnf: the package's
+        # override hides the repository's versions of it, and update-worker
+        # alone clears that, for WatchMyMedia's repository.
+        repository = (HERE / 'watchmymedia.repo').read_text()
+        override = (HERE / 'watchmymedia-worker-override.repo').read_text()
+        (section,) = re.findall(r'(?m)^\[([^]]+)\]$', repository)
+        self.assertEqual([f'[{section}]', 'excludepkgs=watchmymedia-worker'],
+                         [line for line in override.splitlines() if line and not line.startswith('#')])
+        self.assertIn(f'--setopt={section}.excludepkgs= ', SCRIPT.read_text().replace('\\\n', ' '))
+        # Read before dnf config-manager's own file, so a person's setting wins.
+        nfpm = (HERE / 'nfpm.yaml').read_text()
+        self.assertIn('  - src: watchmymedia-worker-override.repo\n'
+                      '    dst: /etc/dnf/repos.override.d/50-watchmymedia-worker.repo\n'
+                      '    packager: rpm\n', nfpm)
+        self.assertLess('50-watchmymedia-worker.repo', '99-config_manager.repo')
+        # apt: the package pins its own version, which only a version named
+        # overrides (package_test.py reads the pin in each package).
+        self.assertIn('    dst: /etc/apt/preferences.d/watchmymedia-worker.pref\n    packager: deb\n', nfpm)
+        self.assertIn('"$package=$version"', SCRIPT.read_text())
 
     def test_the_units_run_it_on_the_workers_file(self):
         path = (HERE / 'watchmymedia-worker-update.path').read_text()

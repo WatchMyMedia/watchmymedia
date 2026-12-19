@@ -1,0 +1,8 @@
+# The WatchMyMedia worker stays on its server's version: only its update unit
+# (watchmymedia-worker-update) installs another, by its exact version, with
+# --setopt=watchmymedia.excludepkgs= , and dnf's own upgrades leave it where
+# it is. This file comes with the package and goes with it. A setting of
+# your own for the repository, such as dnf config-manager writes in
+# 99-config_manager.repo, is read after this one and wins.
+[watchmymedia]
+excludepkgs=watchmymedia-worker

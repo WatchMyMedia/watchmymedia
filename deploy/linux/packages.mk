@@ -42,15 +42,24 @@ linux-packages: web ffmpeg-linux ## Build the server's and the worker's .deb and
 
 # What linux-packages-smoke installs: an older build to update from and a
 # current one, both made as a release will be: with the repository entry and
-# its key, and the .rpm signed by a signing subkey. The subkey is a throwaway
-# key's, made here, since the real one is only in the release. Nothing here is
-# published.
+# its key, and the .rpm signed by a signing subkey; and two versions of a
+# stand-in for the machine's other packages (smoke-other.yaml), which a
+# system upgrade has to move while it leaves the worker. The subkey is a
+# throwaway key's, made here, since the real one is only in the release.
+# Nothing here is published.
 linux-smoke-packages: web ffmpeg-linux ## Build an older and a current set of Linux packages, signed with a throwaway key -> build/linux-smoke
 	deploy/linux/throwaway-key.sh build/linux-smoke/key
 	$(MAKE) -o web -o ffmpeg-linux linux-packages VERSION=v0.0.1 LINUX_PACKAGES_OUT=build/linux-smoke/older \
 	  LINUX_SIGNING_KEY=build/linux-smoke/key/secret.asc LINUX_SIGNING_KEY_ID=$$(cat build/linux-smoke/key/signing-key-id)
 	$(MAKE) -o web -o ffmpeg-linux linux-packages VERSION=v0.0.2 LINUX_PACKAGES_OUT=build/linux-smoke/current \
 	  LINUX_SIGNING_KEY=build/linux-smoke/key/secret.asc LINUX_SIGNING_KEY_ID=$$(cat build/linux-smoke/key/signing-key-id)
+	mkdir -p build/linux-smoke/other
+	nfpm=$$(deploy/linux/fetch-nfpm.sh) && for version in 1.0.0 2.0.0; do for kind in deb rpm; do \
+	  (cd deploy/linux && WMM_VERSION=$$version WMM_SIGNING_KEY=$(CURDIR)/build/linux-smoke/key/secret.asc \
+	    WMM_SIGNING_KEY_ID=$$(tr A-F a-f < $(CURDIR)/build/linux-smoke/key/signing-key-id) \
+	    "$$nfpm" package --config smoke-other.yaml --packager $$kind --target $(CURDIR)/build/linux-smoke/other/ \
+	    >/dev/null) || exit 1; \
+	done; done
 
 # IMAGE is one of debian:12, debian:13, ubuntu:24.04, ubuntu:26.04, fedora:44
 # and fedora:45; the container is this machine's architecture.

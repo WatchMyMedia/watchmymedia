@@ -476,8 +476,11 @@ wait_healthy
 # repositories' key, and install-worker.sh is told its fingerprint; the
 # worker's .rpm files are signed by the packages' throwaway key, which rpm
 # was given above, as a release's are by the real one. It has both
-# versions of the worker, for the update unit to move between.
+# versions of the worker, for the update unit to move between, and the
+# newer of two versions of a stand-in for the machine's other packages.
 repo=/srv/wmm-repo
+other_older=$(ls /smoke/other/wmm-smoke-other[-_]1.0.0[-_]*."$kind")
+other_newer=$(ls /smoke/other/wmm-smoke-other[-_]2.0.0[-_]*."$kind")
 gnupg=$(mktemp -d)
 sign() { gpg --homedir "$gnupg" --batch --quiet --pinentry-mode loopback --passphrase '' "$@"; }
 sign --quick-generate-key 'WatchMyMedia stand-in repository <repository@example.invalid>' ed25519 sign never
@@ -485,7 +488,7 @@ fingerprint=$(sign --list-keys --with-colons | awk -F: '$1 == "fpr" { print $10;
 if [ "$kind" = deb ]; then
   arch=$(dpkg --print-architecture)
   mkdir -p "$repo/apt/pool" "$repo/apt/dists/stable/main/binary-$arch"
-  cp "$worker_package" "$older_worker_package" "$repo/apt/pool/"
+  cp "$worker_package" "$older_worker_package" "$other_newer" "$repo/apt/pool/"
   (cd "$repo/apt" && apt-ftparchive packages pool > "dists/stable/main/binary-$arch/Packages")
   apt-ftparchive -o APT::FTPArchive::Release::Suite=stable -o APT::FTPArchive::Release::Components=main \
     -o APT::FTPArchive::Release::Architectures="$arch" release "$repo/apt/dists/stable" > "$repo/apt/Release"
@@ -495,7 +498,7 @@ if [ "$kind" = deb ]; then
 else
   arch=$(uname -m)
   mkdir -p "$repo/rpm/$arch"
-  cp "$worker_package" "$older_worker_package" "$repo/rpm/$arch/"
+  cp "$worker_package" "$older_worker_package" "$other_newer" "$repo/rpm/$arch/"
   createrepo_c --quiet "$repo/rpm/$arch"
   sign --detach-sign --armor "$repo/rpm/$arch/repodata/repomd.xml"
   sign --export --armor > "$repo/rpm/RPM-GPG-KEY-watchmymedia"
@@ -643,6 +646,32 @@ systemctl stop "$worker"
 ask "v$older_worker"
 at "$older_worker" "update.json asked for $older_worker, which is installed"
 refute "the update left the stopped worker stopped" systemctl is-active --quiet "$worker"
+# The repository holds several releases, so the system's own upgrades
+# would take the worker past its server: the package's apt pin or dnf
+# override leaves it to the update unit. WatchMyMedia's repository alone,
+# so the test waits on no mirror; neither depends on which are read.
+case "$kind" in
+  deb) dpkg -i "$other_older" >/dev/null ;;
+  rpm) rpm -i "$other_older" ;;
+esac || fail "the stand-in for the machine's other packages did not install"
+if [ "$kind" = deb ]; then
+  said=$(env DEBIAN_FRONTEND=noninteractive apt-get upgrade -y -o Dir::Etc::SourceList=sources.list.d/watchmymedia.sources \
+    -o Dir::Etc::SourceParts=- 2>&1) || { echo "$said"; fail "apt-get upgrade"; }
+  check "the worker's package pins its own version" grep -qx "Pin: version $older_worker" /etc/apt/preferences.d/watchmymedia-worker.pref
+else
+  said=$(dnf upgrade -y --disablerepo='*' --enablerepo=watchmymedia 2>&1) || { echo "$said"; fail "dnf upgrade"; }
+  check "the worker's package hides the repository's versions of it from dnf" \
+    grep -qx 'excludepkgs=watchmymedia-worker' /etc/dnf/repos.override.d/50-watchmymedia-worker.repo
+fi
+at "$older_worker" "a system upgrade leaves the worker at $older_worker"
+[ "$(installed_version wmm-smoke-other)" = 2.0.0 ] && pass "and upgrades the machine's other packages" \
+  || { echo "$said"; fail "the system upgrade left the stand-in at $(installed_version wmm-smoke-other)"; }
+if [ "$kind" = deb ]; then
+  said=$(env DEBIAN_FRONTEND=noninteractive apt-get install -y watchmymedia-worker 2>&1) || { echo "$said"; fail "apt-get install"; }
+else
+  said=$(dnf install -y --disablerepo='*' --enablerepo=watchmymedia watchmymedia-worker 2>&1) || { echo "$said"; fail "dnf install"; }
+fi
+at "$older_worker" "and installing the worker by name moves it neither"
 ask "v$current_worker"
 at "$current_worker" "and back up to $current_worker"
 ask "v$current_worker"
@@ -716,6 +745,8 @@ refute "nothing of it is running" server_running
 refute "its update path unit is stopped" systemctl is-active --quiet "$updates.path"
 refute "and not enabled" test -e "/etc/systemd/system/multi-user.target.wants/$updates.path"
 refute "and the later try at an update is gone" systemctl is-active --quiet "$updates-retry.timer"
+refute "and what kept the system's upgrades off it" \
+  test -e /etc/apt/preferences.d/watchmymedia-worker.pref -o -e /etc/dnf/repos.override.d/50-watchmymedia-worker.repo
 if [ "$kind" = deb ]; then
   check "its settings were kept" grep -qx "WATCHMYMEDIA_WORKER_KEY=$workers_key" "$worker_settings"
 else

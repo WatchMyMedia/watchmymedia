@@ -111,6 +111,8 @@ docker cp "$key" "$name:/smoke/public.asc"
 docker cp "$root/deploy/linux/repository-key.asc" "$name:/smoke/repository-key.asc"
 docker cp "$root/deploy/linux/smoke-check.sh" "$name:/smoke/smoke-check.sh"
 docker cp "$root/deploy/linux/install-worker.sh" "$name:/smoke/install-worker.sh"
+# A stand-in for the machine's other packages, which a system upgrade moves.
+docker cp "$dir/other" "$name:/smoke/other"
 
 if docker exec "$name" sh /smoke/smoke-check.sh "$kind" "/smoke/older.$kind" "/smoke/current.$kind" \
   /smoke/public.asc /smoke/repository-key.asc "/smoke/worker.$kind" "/smoke/older-worker.$kind"; then
