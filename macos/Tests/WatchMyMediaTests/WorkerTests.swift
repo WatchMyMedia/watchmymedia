@@ -436,6 +436,34 @@ final class WorkerTests: XCTestCase {
         await withCheckedContinuation { done in worker.stop { done.resume() } }
     }
 
+    /// The server's newer release is offered whatever state brings it, as
+    /// the program names it only once the server has proved itself, and
+    /// once a release: a status that names it again isn't a new offer.
+    func testAnUpdateIsOfferedInEveryState() async throws {
+        var joined = FakeStatus()
+        joined.state = "joined"
+        joined.server = FakeStatus.Server()
+        let server = try await fake(joined)
+        try harness.writeProgram(control: server)
+        let worker = harness.controller()
+        var offered: [String] = []
+        worker.updateAvailable = { offered.append($0) }
+        worker.start()
+        await eventually(10, "joined") { worker.status?.state == .joined }
+        XCTAssertEqual(offered, [], "no release named, none offered")
+        let states = WorkerStatus.State.allCases.filter { $0 != .unknown }
+        for (index, state) in states.enumerated() {
+            let version = "3.3.\(index + 1)"
+            server.update { $0.state = state.rawValue; $0.update = FakeStatus.Update(version: version) }
+            await eventually(10, state.rawValue) { offered.last == version }
+            server.update { $0.measuredPlays = index + 10 }
+            await eventually(10, "\(state.rawValue) again") { worker.status?.measuredPlays == index + 10 }
+            XCTAssertEqual(offered.count, index + 1, "\(state.rawValue): once a release")
+        }
+        XCTAssertEqual(offered.count, states.count)
+        await withCheckedContinuation { done in worker.stop { done.resume() } }
+    }
+
     /// The server's newer release installs only from the floor up: below
     /// it, the server needs an update first.
     func testNoUpdateBelowTheFloor() async throws {
