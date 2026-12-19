@@ -97,6 +97,20 @@ func TestJoiningRules(t *testing.T) {
 	if w := p.worker(t, "attic"); w.State != StateReady || w.Limit != 2 || w.MaxPlays != nil {
 		t.Errorf("back to its own limit: %+v", w)
 	}
+	// Plays at once is 0 (Automatic) to 16, as every app offers it.
+	for _, n := range []int{16, 0} {
+		if err := p.srv.SetLimit(ctx, "attic", &n); err != nil {
+			t.Errorf("a limit of %d: %v", n, err)
+		}
+	}
+	for _, n := range []int{17, 64, -1} {
+		if err := p.srv.SetLimit(ctx, "attic", &n); !errors.Is(err, ErrSetting) {
+			t.Errorf("a limit of %d taken: %v", n, err)
+		}
+	}
+	if err := p.srv.SetLimit(ctx, "attic", nil); err != nil {
+		t.Fatal(err)
+	}
 	if err := p.srv.SetPaused(ctx, "nobody", true); !errors.Is(err, ErrNoSuchWorker) {
 		t.Errorf("pausing no one: %v", err)
 	}
