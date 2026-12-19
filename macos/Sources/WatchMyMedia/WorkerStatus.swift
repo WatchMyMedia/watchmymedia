@@ -64,12 +64,14 @@ struct WorkerStatus: Decodable, Equatable, Sendable {
         var id: String?
         var name: String?
         var address: String
+        /// Bare: a release build says its tag's v3.3.1, the app 3.3.1.
         var version: String?
     }
 
     /// The version the installer moves this Mac to, up or down, and how
     /// that goes, as the installer last reported it on the control address.
     struct Update: Decodable, Equatable, Sendable {
+        /// Bare, as the server's is.
         var version: String
         /// Nil before the installer has said anything.
         var state: Step?
@@ -246,5 +248,32 @@ struct WorkerControlFile: Decodable, Equatable, Sendable {
         var v6 = in6_addr()
         guard inet_pton(AF_INET6, host, &v6) == 1 else { return false }
         return withUnsafeBytes(of: &v6) { Array($0) } == Array(repeating: 0, count: 15) + [1]
+    }
+}
+
+// A release build stamps its version with its tag's v, v3.3.1, where the
+// feed and the app say 3.3.1: the status's versions are kept bare, so each
+// is compared, shown and handed to the installer one way.
+extension WorkerStatus.Server {
+    private enum Keys: String, CodingKey { case id, name, address, version }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        self.init(id: try c.decodeIfPresent(String.self, forKey: .id),
+                  name: try c.decodeIfPresent(String.self, forKey: .name),
+                  address: try c.decode(String.self, forKey: .address),
+                  version: try c.decodeIfPresent(String.self, forKey: .version).map(Versions.bare))
+    }
+}
+
+extension WorkerStatus.Update {
+    private enum Keys: String, CodingKey { case version, state, error, retryAt }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        self.init(version: Versions.bare(try c.decode(String.self, forKey: .version)),
+                  state: try c.decodeIfPresent(Step.self, forKey: .state),
+                  error: try c.decodeIfPresent(Failure.self, forKey: .error),
+                  retryAt: try c.decodeIfPresent(Date.self, forKey: .retryAt))
     }
 }

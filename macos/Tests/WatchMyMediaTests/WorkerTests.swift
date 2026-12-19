@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import Network
 import Security
 import XCTest
 @testable import WatchMyMedia
@@ -106,6 +107,22 @@ final class WorkerTests: XCTestCase {
         XCTAssertNil(WorkerSettingsChange(autoUpdate: true).differing(from: status))
         XCTAssertEqual(WorkerSettingsChange(autoUpdate: false).differing(from: status), WorkerSettingsChange(autoUpdate: false))
         XCTAssertEqual(WorkerSettingsChange(keeping: status).autoUpdate, true)
+    }
+
+    /// A release build says its version as its tag does, v3.3.1: the app
+    /// keeps it bare, so it shows, compares and installs 3.3.1.
+    func testATagsVersionIsKeptBare() throws {
+        let json = #"{"rev":1,"state":"needs_update","plays":0,"maxPlays":0,"measuredPlays":0,"paused":false,"name":"Mac","server":{"id":"srv","name":"Robin's server","address":"http://192.0.2.10:27587","version":"v3.3.1"},"servers":[{"address":"http://192.0.2.10:27587","version":"v3.3.1"}],"update":{"version":"v3.3.1"}}"#
+        let status = try JSONDecoder.watchMyMedia.decode(WorkerStatus.self, from: Data(json.utf8))
+        XCTAssertEqual(status.server?.version, "3.3.1")
+        XCTAssertEqual(status.servers?.first?.version, "3.3.1")
+        XCTAssertEqual(status.update?.version, "3.3.1")
+        XCTAssertEqual(WorkerInstaller.version(toInstall: status), "3.3.1")
+        XCTAssertEqual(SetupContext(step: .joining, appVersion: "3.3.0").page(for: status), .updating(version: "3.3.1", step: .getting))
+        let found = try XCTUnwrap(ServerBrowser.server(name: "Robin's Server", host: .ipv4(.loopback), port: 27587,
+                                                       txt: ["id": "srv", "version": "v3.3.1"]))
+        XCTAssertEqual(found.version, "3.3.1")
+        XCTAssertEqual(Versions.compare("v3.3.1", "3.3.0"), 1)
     }
 
     /// What the program doesn't know yet it leaves out.

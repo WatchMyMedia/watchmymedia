@@ -464,10 +464,19 @@ final class VersionTests: XCTestCase {
         XCTAssertFalse(Versions.installable("3.2.9"))
         XCTAssertFalse(Versions.installable("3.2.9-rc.1"))
         XCTAssertFalse(Versions.installable("dev"))
-        // Only what a release's version looks like, as the root service checks it.
-        for odd in ["v3.3.1", "3.3.1+build", " 3.3.1", "3.3", "3.3.1-nightly.1", "3.3.1-beta"] {
+        // A release's tag form too, as the installer takes it.
+        XCTAssertTrue(Versions.installable("v3.3.1"))
+        XCTAssertTrue(Versions.installable("v3.4.0-beta.1"))
+        XCTAssertFalse(Versions.installable("v3.2.9"))
+        XCTAssertTrue(Versions.serverIsBehind("v3.2.9"))
+        XCTAssertFalse(Versions.serverIsBehind("v3.3.0"))
+        // Only what a release's version looks like, as the installer checks it.
+        for odd in ["vv3.3.1", "V3.3.1", "3.3.1+build", " 3.3.1", "3.3", "3.3.1-nightly.1", "3.3.1-beta", "v"] {
             XCTAssertFalse(Versions.installable(odd), odd)
         }
+        XCTAssertEqual(Versions.bare("v3.3.1"), "3.3.1")
+        XCTAssertEqual(Versions.bare("3.3.1"), "3.3.1")
+        XCTAssertEqual(Versions.bare("vv3.3.1"), "v3.3.1", "one v only")
     }
 
     /// The floor is the server's: its tests' copy for the apps says the

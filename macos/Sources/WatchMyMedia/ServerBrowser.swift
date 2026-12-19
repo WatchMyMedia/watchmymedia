@@ -83,6 +83,13 @@ enum Versions {
         return (numbers, rest.split(separator: ".").map(String.init))
     }
 
+    /// `version` without the v a release's tag has: v3.3.0 is 3.3.0. One
+    /// v only, as the installer takes it: vv3.3.0 and V3.3.0 are no
+    /// release's version.
+    static func bare(_ version: String) -> String {
+        version.hasPrefix("v") ? String(version.dropFirst()) : version
+    }
+
     /// The release this app is, which build-app.sh writes into Info.plist
     /// from the tag; "dev" when run outside a bundle. The one place the app
     /// reads its version.
@@ -105,7 +112,7 @@ enum Versions {
     static let floor = "3.3.0"
 
     /// A version a release has, as the server's floor package reads one:
-    /// 3.3.0 or 3.4.0-beta.1, with no v, build suffix or spaces.
+    /// 3.3.0 or 3.4.0-beta.1, bare, with no build suffix or spaces.
     private static let release = #/^\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?$/#
 
     /// Whether `version` is at the floor or later by its numbers alone, as
@@ -121,7 +128,7 @@ enum Versions {
     /// background service checks again as root: a release's version, at
     /// the floor or later.
     static func installable(_ version: String) -> Bool {
-        version.wholeMatch(of: release) != nil && reachesFloor(version) == true
+        bare(version).wholeMatch(of: release) != nil && reachesFloor(version) == true
     }
 
     /// Whether a server on `version` is below the floor, and can't be
@@ -272,6 +279,6 @@ final class ServerBrowser {
         let id = txt["id"].flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } ?? name
         // A model is shown as given, kept to a line's worth.
         let model = String((txt["model"] ?? "").filter { !$0.isNewline }.trimmingCharacters(in: .whitespaces).prefix(40))
-        return FoundServer(serverID: id, name: name, address: url, version: txt["version"] ?? "", model: model)
+        return FoundServer(serverID: id, name: name, address: url, version: Versions.bare(txt["version"] ?? ""), model: model)
     }
 }
