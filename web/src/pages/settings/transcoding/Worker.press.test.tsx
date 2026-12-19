@@ -64,6 +64,21 @@ describe('a worker’s name in its address', () => {
   })
 })
 
+describe('what it can do', () => {
+  it('says when it was tested on the 24-hour clock, as the rest of the page says times', async () => {
+    const at = new Date()
+    at.setHours(20, 17, 0, 0)
+    const w = macWorker({ capabilities: { ...macWorker().capabilities!, detected: at.toISOString() } })
+    server.on('GET', '/api/settings/workers/{name}', () => ({ status: 200, body: detail('Robin’s Mac mini', w) }))
+    server.on('GET', '/api/server', () => ({ status: 200, body: { name: 'Lantern House', version: VERSION } }))
+    const d = await draw(<WorkerPage name="Robin’s Mac mini" />, { path: settingsHref('transcoding', 'workers', 'Robin’s Mac mini') })
+    await settle()
+    const tested = [...document.querySelectorAll('dt')].find((x) => x.textContent === 'Tested')
+    expect(tested?.nextElementSibling?.textContent).toBe('today 20:17')
+    expect(d.words()).not.toContain('8:17 PM')
+  })
+})
+
 describe('renaming a worker', () => {
   function named() {
     let name = 'Robin’s Mac mini'

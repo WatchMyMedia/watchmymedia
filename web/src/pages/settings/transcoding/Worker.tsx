@@ -115,7 +115,7 @@ function WorkerSections({ w, serverVersion }: { w: WorkerDetail; serverVersion: 
         <Card padded>
           {w.capabilities ? (
             <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[8.5rem_minmax(0,1fr)] sm:gap-y-2.5">
-              {[...canDoRows(w.capabilities), ...(install?.installedAs ? [['Installed as', install.installedAs] as [string, string]] : []), ['Tested', testedAt(w.capabilities.detected)] as [string, string]].map(([k, v]) => (
+              {[...canDoRows(w.capabilities), ...(install?.installedAs ? [['Installed as', install.installedAs] as [string, string]] : []), ['Tested', testedAt(w.capabilities.detected, new Date(now), 24)] as [string, string]].map(([k, v]) => (
                 <div key={k} className="contents">
                   <dt className="text-neutral-400">{k}</dt>
                   <dd className="mb-2 text-neutral-200 sm:mb-0 [overflow-wrap:anywhere]">{v}</dd>
