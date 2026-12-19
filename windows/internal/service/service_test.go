@@ -181,7 +181,7 @@ func TestTheWorkerServiceKeepsItsKeyBelowWhatUsersMayRead(t *testing.T) {
 	if key := WorkerKeyFile(dir); filepath.Dir(filepath.Dir(key)) != dir || filepath.Base(key) != "key" {
 		t.Errorf("the key is at %s", key)
 	}
-	if strings.Join(WorkerArgs, " ") != "-service worker-run" {
+	if strings.Join(WorkerArgs, " ") != "-no-browser -service worker-run" {
 		t.Errorf("%v", WorkerArgs)
 	}
 	t.Setenv("ProgramData", "")

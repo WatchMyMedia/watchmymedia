@@ -14,6 +14,7 @@ import (
 	"watchmymedia/windows/internal/server"
 	"watchmymedia/windows/internal/service"
 	"watchmymedia/windows/internal/winui"
+	"watchmymedia/windows/internal/worker"
 )
 
 var version = "development"
@@ -32,13 +33,13 @@ func main() {
 	checkIdle := flag.Bool("check-install-idle", false, "Check that no other process uses this installation")
 	checkPlatform := flag.Bool("check-platform", false, "Check desktop requirements without starting or showing a dialog")
 	platformReport := flag.String("platform-report", "", "Write a local desktop-platform JSON report and exit")
-	serviceAction := flag.String("service", "", "install, start, stop, status, grant, remove, prep, switch, switch-back or cleanup the server's Windows service (elevated, except status, prep and cleanup)")
+	serviceAction := flag.String("service", "", "install, start, stop, status, grant, remove, prep, switch, switch-back or cleanup the server's Windows service (elevated, except status, prep and cleanup); worker-install, worker-start, worker-stop or worker-remove the worker's")
 	servicePath := flag.String("path", "", "Folders -service grant gives the service read access to, separated by |")
 	serviceWrite := flag.String("write", "", "Folders -service grant gives the service read and write access to (recordings), separated by |")
 	migrateFrom := flag.String("migrate-from", "", "A per-user data folder -service install copies into the service's, or -service prep reads")
 	prep := flag.String("prep", "", "The file -service prep writes and -service switch reads")
 	fromDesktop := flag.Bool("from-desktop", false, "-service switch: move the signed-in desktop user's server (the installer)")
-	to := flag.String("to", "", "-service switch-back: the per-user data folder to move the service's data to")
+	to := flag.String("to", "", "-service switch-back: the per-user data folder to move the service's data to; worker-remove: the file its key goes to")
 	progress := flag.String("progress", "", "-service switch and switch-back: where to report their stages")
 	flag.Parse()
 	report = func(e error) {
@@ -120,6 +121,10 @@ func main() {
 				report(e)
 				os.Exit(1)
 			}
+			if e := (worker.Credentials{Target: worker.KeyTarget}).Delete(); e != nil {
+				report(e)
+				os.Exit(1)
+			}
 		}
 		return
 	}
@@ -156,28 +161,43 @@ func main() {
 		report(e)
 		os.Exit(1)
 	}
-	// With the server running as the Windows service, the tray controls it,
-	// unless this account still has a server of its own: another account
-	// of the PC may have switched, and this one's keeps running as before.
-	if st, err := service.Query(); ownData && err == nil && st.Installed {
-		if _, err := os.Stat(filepath.Join(*data, "watchmymedia.db")); err != nil {
-			if e = winui.Run(service.NewWatcher(), version); e != nil {
-				report(e)
-				os.Exit(1)
-			}
-			relaunch(exe)
-			return
+	serverExe := filepath.Join(filepath.Dir(exe), "watchmymedia-server.exe")
+	switch mode := decide(ownData, *noBrowser, *data); mode {
+	case worker.ModeAsk, worker.ModeWorker, worker.ModeWorkerService:
+		e = winui.RunWorker(winui.WorkerOptions{Version: version, DataDir: *data, Server: serverExe, Service: mode == worker.ModeWorkerService})
+	case worker.ModeServerService:
+		e = winui.Run(service.NewWatcher(), version)
+	default:
+		cfg := server.Config{Executable: serverExe, DataDir: *data, Port: *port}
+		if !*noBrowser {
+			cfg.OpenSetup = winui.OpenURL
 		}
+		e = winui.Run(server.New(cfg), version)
 	}
-	cfg := server.Config{Executable: filepath.Join(filepath.Dir(exe), "watchmymedia-server.exe"), DataDir: *data, Port: *port}
-	if !*noBrowser {
-		cfg.OpenSetup = winui.OpenURL
-	}
-	if e = winui.Run(server.New(cfg), version); e != nil {
+	if e != nil {
 		report(e)
 		os.Exit(1)
 	}
 	relaunch(exe)
+}
+
+// decide is what the tray runs as. A first launch asks what the PC does;
+// a PC with a server from before stays one. With the server running as
+// the Windows service, the tray controls it, unless this account still has
+// a server of its own: another account of the PC may have switched, and
+// this one's keeps running as before. With the worker's service, every
+// account's tray shows it, but one that chose to be a server.
+func decide(ownData, noBrowser bool, data string) worker.Mode {
+	facts := worker.Facts{DataDirGiven: !ownData, NoBrowser: noBrowser, Saved: worker.LoadSaved(data)}
+	if st, err := service.Query(); err == nil {
+		facts.ServerService = st.Installed
+	}
+	if st, err := service.QueryWorker(); err == nil {
+		facts.WorkerService = st.Installed
+	}
+	_, err := os.Stat(filepath.Join(data, "watchmymedia.db"))
+	facts.ServerData = err == nil
+	return worker.Decide(facts)
 }
 
 // relaunch starts the tray again after a switch to or from the service, in
@@ -203,7 +223,7 @@ func split(paths string) []string {
 // starting need a supported PC, as the tray does; stopping, removing and
 // status don't, so an installation can always be cleaned up.
 func serviceCommand(action, data string, port int, o service.Options) error {
-	if action == "install" || action == "start" || action == "switch" {
+	if action == "install" || action == "start" || action == "switch" || action == "worker-install" || action == "worker-start" {
 		if r := platform.Inspect(); !r.Allowed {
 			return errors.New(r.Reason)
 		}
@@ -222,7 +242,7 @@ func serviceCommand(action, data string, port int, o service.Options) error {
 			return e
 		}
 	}
-	o.Server = filepath.Join(filepath.Dir(exe), "watchmymedia-server.exe")
+	o.Server, o.Tray = filepath.Join(filepath.Dir(exe), "watchmymedia-server.exe"), exe
 	o.DataDir, o.Port = data, port
 	return service.Run(action, o)
 }

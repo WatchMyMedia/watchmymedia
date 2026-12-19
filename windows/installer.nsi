@@ -50,6 +50,9 @@ Var StartCheck
 ; the Windows service before anyone signs in (/SERVICE, or kept on update).
 Var StartMode
 Var ServiceInstalled
+; The worker's service: a PC that converts for a server elsewhere, before
+; anyone signs in. It runs this app and the worker from these files.
+Var WorkerInstalled
 Var RadioLogin
 Var RadioService
 Var RadioOpen
@@ -106,6 +109,12 @@ Function .onInit
  StrCpy $FinishText "WatchMyMedia has been installed on this PC."
  ; An installed service keeps its choice: an update stops it, replaces the
  ; files and starts it again, with no Startup page.
+ StrCpy $WorkerInstalled 0
+ ReadRegStr $0 HKLM "SYSTEM\CurrentControlSet\Services\WatchMyMediaWorker" "ImagePath"
+ ${If} $0 != ""
+  StrCpy $WorkerInstalled 1
+  StrCpy $WelcomeText "WatchMyMedia converts video for your server as a Windows service.$\r$\n$\r$\nThe worker will stop while the files are updated and start again by itself. Its plays move to another machine meanwhile."
+ ${EndIf}
  StrCpy $ServiceInstalled 0
  ReadRegStr $0 HKLM "SYSTEM\CurrentControlSet\Services\WatchMyMedia" "ImagePath"
  ${If} $0 != ""
@@ -201,6 +210,14 @@ Section "WatchMyMedia" Main
     Abort
    ${EndIf}
   ${EndIf}
+  ${If} $WorkerInstalled == 1
+   ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -service worker-stop' $0
+   ${If} $0 != 0
+    MessageBox MB_ICONSTOP "Could not stop the WatchMyMedia worker service. Stop it in Services, then run the installer again." /SD IDOK
+    SetErrorLevel 1
+    Abort
+   ${EndIf}
+  ${EndIf}
   ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -check-install-idle' $0
   ${If} $0 != 0
    MessageBox MB_ICONSTOP "WatchMyMedia is still running in another Windows session. Quit it there before updating." /SD IDOK
@@ -269,6 +286,16 @@ Section "WatchMyMedia" Main
    StrCpy $StartMode 1
   ${EndIf}
  ${EndIf}
+ ; The worker's service: brought up to date and started again.
+ ${If} $WorkerInstalled == 1
+  ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -service worker-install' $0
+  ${If} $0 == 0
+   ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -service worker-start' $0
+  ${EndIf}
+  ${If} $0 != 0
+   MessageBox MB_ICONEXCLAMATION "The files were updated, but the WatchMyMedia worker service didn't start again. Choose Try now in the app's menu, or see the logs in C:\ProgramData\WatchMyMedia Worker\Logs." /SD IDOK
+  ${EndIf}
+ ${EndIf}
  ; Save the choice in the desktop user's registry even if Finish does not
  ; launch the app. With the service, the icon still starts at sign-in for
  ; the person who chose it.
@@ -305,6 +332,12 @@ Function un.onInit
   StrCpy $ServiceInstalled 1
   StrCpy $UninstallText "The app, the WatchMyMedia service and its account (NT SERVICE\WatchMyMedia), shortcuts and firewall rule will be removed. Your library data in C:\ProgramData\WatchMyMedia is kept unless you choose to delete it below; a later install picks it up."
  ${EndIf}
+ StrCpy $WorkerInstalled 0
+ ReadRegStr $0 HKLM "SYSTEM\CurrentControlSet\Services\WatchMyMediaWorker" "ImagePath"
+ ${If} $0 != ""
+  StrCpy $WorkerInstalled 1
+  StrCpy $UninstallText "$UninstallText The WatchMyMedia worker service is removed too."
+ ${EndIf}
 FunctionEnd
 Function un.DataPage
  nsDialogs::Create 1018
@@ -337,6 +370,15 @@ Section "Uninstall"
   ${EndIf}
   ${If} $1 != 0
    MessageBox MB_ICONSTOP "Could not remove the WatchMyMedia service. Stop it in Services and try uninstalling again. Your data has been kept." /SD IDOK
+   SetErrorLevel 1
+   Abort
+  ${EndIf}
+ ${EndIf}
+ ; The worker's service keeps nothing worth keeping: its key goes with it.
+ ${If} $WorkerInstalled == 1
+  ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -service worker-remove -remove-data' $1
+  ${If} $1 != 0
+   MessageBox MB_ICONSTOP "Could not remove the WatchMyMedia worker service. Stop it in Services and try uninstalling again. Your data has been kept." /SD IDOK
    SetErrorLevel 1
    Abort
   ${EndIf}

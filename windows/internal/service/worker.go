@@ -18,8 +18,9 @@ const (
 	WorkerAccount = `NT SERVICE\` + WorkerName
 )
 
-// WorkerArgs follow the tray app's path in the service's command line.
-var WorkerArgs = []string{"-service", "worker-run"}
+// WorkerArgs follow the tray app's path in the service's command line;
+// -no-browser keeps its errors from opening message boxes no one sees.
+var WorkerArgs = []string{"-no-browser", "-service", "worker-run"}
 
 // WorkerDir is the worker service's folder. The PC's users may read the
 // files at its top, which the tray reads (the control address and the

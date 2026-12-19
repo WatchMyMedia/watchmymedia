@@ -195,7 +195,7 @@ func (a *app) switchToService() {
 		Error(err)
 		return
 	}
-	code := a.watchSwitch(proc, progressFile, "Switching to a service", toServiceStages(prep), prep.Bytes)
+	code := a.watchSwitch(proc, progressFile, "Switching to a service", toServiceStages(prep), prep.Bytes, serverStopped)
 	p := service.ReadProgress(progressFile)
 	if code == 0 && p.OK {
 		_ = service.Cleanup(c.DataDir())
@@ -230,7 +230,7 @@ func (a *app) switchToService() {
 		return
 	}
 	c.Release()
-	retry = a.switchFailed(p, "Couldn't switch to a service", "the server is running from your account and "+startsWhen()+", as before")
+	retry = a.switchFailed(p, "Couldn't switch to a service", "the server is running from your account and "+startsWhen()+", as before", serviceLogs())
 }
 
 // switchBack is "When I sign in" or "When I open WatchMyMedia" while the
@@ -284,7 +284,7 @@ func (a *app) switchBack(login bool) {
 		}
 		return
 	}
-	code := a.watchSwitch(proc, progressFile, "Switching back", backStages, 0)
+	code := a.watchSwitch(proc, progressFile, "Switching back", backStages, 0, serverStopped)
 	p := service.ReadProgress(progressFile)
 	if code == 0 && p.OK {
 		if err := setLogin(login); err != nil {
@@ -297,7 +297,7 @@ func (a *app) switchBack(login bool) {
 		postMessage.Call(a.window, closeMessage, 0, 0)
 		return
 	}
-	retry = a.switchFailed(p, "Couldn't switch back", "the service is running as before")
+	retry = a.switchFailed(p, "Couldn't switch back", "the service is running as before", serviceLogs())
 }
 
 type stage struct{ id, words string }
@@ -314,16 +314,18 @@ func toServiceStages(p service.Prep) []stage {
 var backStages = []stage{{service.StageStart, "Stop the service"}, {service.StageMove, "Move your library data"},
 	{service.StageFolders, "Take back the folders' access"}, {service.StageMake, "Remove the service and its account"}}
 
+// serverStopped is what a switch of the server's says while it runs.
+const serverStopped = "The server is stopped until this finishes. You can close this window; it carries on."
+
 // watchSwitch shows the elevated step's stages until it ends, and returns
 // its exit code. Closing the dialog leaves it running; the icon then says
 // "Switching…".
-func (a *app) watchSwitch(proc windows.Handle, progressFile, title string, stages []stage, total int64) uint32 {
+func (a *app) watchSwitch(proc windows.Handle, progressFile, title string, stages []stage, total int64, note string) uint32 {
 	codeCh := make(chan uint32, 1)
 	go func() { codeCh <- exitCode(proc) }()
 	var code uint32
 	ended := false
-	d := &dialog{instruction: title, content: "The server is stopped until this finishes. You can close this window; it carries on.",
-		common: 0x20, progress: true}
+	d := &dialog{instruction: title, content: note, common: 0x20, progress: true}
 	last := ""
 	d.timer = func(d *dialog) {
 		select {
@@ -348,7 +350,7 @@ func (a *app) watchSwitch(proc windows.Handle, progressFile, title string, stage
 			}
 			lines = append(lines, mark+words)
 		}
-		text := "The server is stopped until this finishes. You can close this window; it carries on.\n\n" + strings.Join(lines, "\n")
+		text := note + "\n\n" + strings.Join(lines, "\n")
 		if text != last {
 			last = text
 			d.set(tdeContent, text)
@@ -368,7 +370,7 @@ func (a *app) watchSwitch(proc windows.Handle, progressFile, title string, stage
 
 // switchFailed says what went wrong and that everything went back, and
 // whether to try again.
-func (a *app) switchFailed(p service.Progress, heading, asBefore string) bool {
+func (a *app) switchFailed(p service.Progress, heading, asBefore, logs string) bool {
 	instruction, content := heading, p.Message
 	if content == "" {
 		content = "Windows stopped the switch before it finished."
@@ -390,8 +392,7 @@ func (a *app) switchFailed(p service.Progress, heading, asBefore string) bool {
 	switch (&dialog{icon: tdErrorIcon, instruction: instruction, content: content, footer: footer,
 		buttons: []dialogButton{{showLogs, "Show logs"}, {tryAgain, "Try again"}}, common: 0x20, defaultButton: showLogs}).show() {
 	case showLogs:
-		dir, _ := service.DefaultDataDir()
-		openFolder(filepath.Join(dir, "Logs"))
+		openFolder(logs)
 	case tryAgain:
 		return true
 	}
@@ -429,6 +430,12 @@ func (a *app) giveAccess(folders []server.Folder) {
 		return
 	}
 	a.notify("Access given", "The server checks the folder again within a minute.")
+}
+
+// serviceLogs is the server service's log folder.
+func serviceLogs() string {
+	dir, _ := service.DefaultDataDir()
+	return filepath.Join(dir, "Logs")
 }
 
 func openFolder(dir string) {

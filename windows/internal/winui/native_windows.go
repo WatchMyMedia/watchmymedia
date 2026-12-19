@@ -16,13 +16,13 @@ import (
 	"sync/atomic"
 	"syscall"
 	"unsafe"
+	"watchmymedia/windows/internal/power"
 	"watchmymedia/windows/internal/server"
 	"watchmymedia/windows/internal/service"
 )
 
 var user32 = windows.NewLazySystemDLL("user32.dll")
 var shell32 = windows.NewLazySystemDLL("shell32.dll")
-var kernel32 = windows.NewLazySystemDLL("kernel32.dll")
 var registerClass = user32.NewProc("RegisterClassExW")
 var createWindow = user32.NewProc("CreateWindowExW")
 var defWindow = user32.NewProc("DefWindowProcW")
@@ -45,9 +45,6 @@ var destroyWindow = user32.NewProc("DestroyWindow")
 var loadImage = user32.NewProc("LoadImageW")
 var destroyIcon = user32.NewProc("DestroyIcon")
 var messageBox = user32.NewProc("MessageBoxW")
-var powerCreate = kernel32.NewProc("PowerCreateRequest")
-var powerSet = kernel32.NewProc("PowerSetRequest")
-var powerClear = kernel32.NewProc("PowerClearRequest")
 
 const callbackMessage = 0x8001
 const closeMessage = 0x8002
@@ -106,7 +103,8 @@ type app struct {
 	window     uintptr
 	icon       iconData
 	icons      [2]uintptr
-	controller Backend
+	controller Backend   // a server's
+	worker     *workerUI // a worker's, in place of controller
 	// switching: a switch to or from the service is under way, on its
 	// own thread. notified: unreadable folders already told about.
 	switching atomic.Bool
@@ -116,7 +114,7 @@ type app struct {
 	cancel    context.CancelFunc
 	done      chan struct{}
 	closing   bool
-	power     windows.Handle
+	awake     power.Request
 	taskbar   uint32
 }
 
@@ -194,7 +192,16 @@ func (a *app) showBalloon(b *balloon) {
 	a.icon.Flags &^= 0x10
 }
 
+// Run runs the tray for this account's server, or the server's service,
+// until it quits.
 func Run(c Backend, version string) error {
+	a := &app{controller: c, version: version, notified: map[string]bool{}}
+	return a.run(c.Run)
+}
+
+// run shows the icon and runs the message loop, with work running until
+// the tray closes.
+func (a *app) run(work func(ctx context.Context)) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	name, e := objectName("instance")
@@ -220,7 +227,7 @@ func Run(c Backend, version string) error {
 	defer windows.CloseHandle(mutex)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	a := &app{controller: c, version: version, cancel: cancel, done: make(chan struct{}), notified: map[string]bool{}, balloons: make(chan balloon, 4)}
+	a.cancel, a.done, a.balloons = cancel, make(chan struct{}), make(chan balloon, 4)
 	active = a
 	defer func() { active = nil }()
 	var instance windows.Handle
@@ -252,13 +259,16 @@ func Run(c Backend, version string) error {
 		return fmt.Errorf("Windows could not add the notification-area icon")
 	}
 	defer notifyIcon.Call(2, uintptr(unsafe.Pointer(&a.icon)))
-	a.updater, e = newUpdater(version, func() { postMessage.Call(h, closeMessage, 0, 0) })
+	a.updater, e = newUpdater(a.version, func() { postMessage.Call(h, closeMessage, 0, 0) })
 	if e != nil {
 		return fmt.Errorf("initialise Windows updates: %w", e)
 	}
 	defer a.updater.close()
-	setTimer.Call(h, 1, 1000, 0)
-	defer killTimer.Call(h, 1)
+	// A server's tray reads its status every second; a worker's is told.
+	if a.worker == nil {
+		setTimer.Call(h, 1, 1000, 0)
+		defer killTimer.Call(h, 1)
+	}
 	// Installer and second-launch events are per user, not per data directory:
 	// one app per user, with an explicit port conflict for other users.
 	for _, kind := range []string{"quit", "open"} {
@@ -292,8 +302,8 @@ func Run(c Backend, version string) error {
 			}
 		}(kind, event)
 	}
-	go func() { c.Run(ctx); close(a.done) }()
-	defer func() { cancel(); <-a.done; a.sleep(false) }()
+	go func() { work(ctx); close(a.done) }()
+	defer func() { cancel(); <-a.done; a.awake.Release() }()
 	var m msg
 	for {
 		r, _, e := getMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
@@ -312,6 +322,11 @@ func windowProc(hwnd uintptr, message uint32, w, l uintptr) uintptr {
 	a := active
 	if a == nil {
 		return call(defWindow, hwnd, uintptr(message), w, l)
+	}
+	if a.worker != nil {
+		if r, ok := a.worker.message(message, w, l); ok {
+			return r
+		}
 	}
 	switch message {
 	case callbackMessage:
@@ -341,7 +356,7 @@ func windowProc(hwnd uintptr, message uint32, w, l uintptr) uintptr {
 	case 0x113:
 		a.refreshIcon(1)
 		s := a.snapshot()
-		a.sleep(s.Playing() && !s.Service)
+		a.awake.Set(s.Playing() && !s.Service, "WatchMyMedia is streaming")
 		a.tellUnreadable(s)
 		return 0
 	case 0x1a:
@@ -419,7 +434,13 @@ func (a *app) refreshIcon(action uintptr) bool {
 	}
 	a.icon.Icon = a.icons[index]
 	a.icon.Tip = [128]uint16{}
-	tip, _ := windows.UTF16FromString("WatchMyMedia · " + a.snapshot().Label())
+	label := ""
+	if a.worker != nil {
+		label = a.worker.tip()
+	} else {
+		label = a.snapshot().Label()
+	}
+	tip, _ := windows.UTF16FromString("WatchMyMedia · " + label)
 	if len(tip) > 128 {
 		tip = append(tip[:127], 0)
 	}
@@ -448,6 +469,7 @@ const (
 	itemStop
 	itemStart
 	itemAccess
+	itemToWorker
 	itemWhenOpened = 20
 	itemAtSignIn   = 21
 	itemAsService  = 22
@@ -511,6 +533,10 @@ func (a *app) menu() {
 	sep()
 	if s.State != "conflict" && !(s.Service && s.State == "failed") {
 		a.startsMenu(m, s.Service)
+	}
+	own, _ := a.controller.(*server.Controller)
+	if own != nil && s.State != "conflict" && !a.switching.Load() {
+		add(itemToWorker, "Make this PC a worker…", 0)
 	}
 	add(itemLogs, "Show logs", 0)
 	switch {
@@ -588,6 +614,10 @@ func (a *app) menu() {
 		}
 	case itemOtherPort:
 		a.controller.Restart(true)
+	case itemToWorker:
+		if own != nil {
+			go a.toWorker(own.DataDir())
+		}
 	case itemClose:
 		a.beginClose()
 	}
@@ -646,9 +676,9 @@ type menuItemInfo struct {
 var setMenuItemInfo = user32.NewProc("SetMenuItemInfoW")
 var checkMenuRadioItem = user32.NewProc("CheckMenuRadioItem")
 
-// shieldBitmap is Windows' shield, drawn once into a bitmap with alpha for
-// the menu.
-var shieldBitmap = sync.OnceValue(func() uintptr {
+// shieldIcon is Windows' shield at the small icon size, a new icon each
+// time: SHGetStockIconInfo(SIID_SHIELD, SHGSI_ICON | SHGSI_SMALLICON).
+func shieldIcon() uintptr {
 	type stockIcon struct {
 		size        uint32
 		icon        uintptr
@@ -658,10 +688,23 @@ var shieldBitmap = sync.OnceValue(func() uintptr {
 	}
 	si := stockIcon{}
 	si.size = uint32(unsafe.Sizeof(si))
-	if r, _, _ := shell32.NewProc("SHGetStockIconInfo").Call(77, 0x100|0x1, uintptr(unsafe.Pointer(&si))); r != 0 || si.icon == 0 {
+	if r, _, _ := shell32.NewProc("SHGetStockIconInfo").Call(77, 0x100|0x1, uintptr(unsafe.Pointer(&si))); r != 0 {
 		return 0
 	}
-	defer destroyIcon.Call(si.icon)
+	return si.icon
+}
+
+// smallShield is one shield icon, kept for the windows that show it.
+var smallShield = sync.OnceValue(shieldIcon)
+
+// shieldBitmap is Windows' shield, drawn once into a bitmap with alpha for
+// the menu.
+var shieldBitmap = sync.OnceValue(func() uintptr {
+	icon := shieldIcon()
+	if icon == 0 {
+		return 0
+	}
+	defer destroyIcon.Call(icon)
 	gdi32 := windows.NewLazySystemDLL("gdi32.dll")
 	cx := call(user32.NewProc("GetSystemMetrics"), 49) // SM_CXSMICON
 	dc := call(gdi32.NewProc("CreateCompatibleDC"), 0)
@@ -684,7 +727,7 @@ var shieldBitmap = sync.OnceValue(func() uintptr {
 		return 0
 	}
 	old := call(gdi32.NewProc("SelectObject"), dc, bmp)
-	user32.NewProc("DrawIconEx").Call(dc, 0, 0, si.icon, cx, cx, 0, 0, 3) // DI_NORMAL
+	user32.NewProc("DrawIconEx").Call(dc, 0, 0, icon, cx, cx, 0, 0, 3) // DI_NORMAL
 	gdi32.NewProc("SelectObject").Call(dc, old)
 	return bmp
 })
@@ -728,32 +771,4 @@ func setLogin(on bool) error {
 		return e
 	}
 	return k.SetStringValue("WatchMyMedia", `"`+exe+`"`)
-}
-func (a *app) sleep(on bool) {
-	if !on {
-		if a.power != 0 {
-			powerClear.Call(uintptr(a.power), 1)
-			windows.CloseHandle(a.power)
-			a.power = 0
-		}
-		return
-	}
-	if a.power != 0 {
-		return
-	}
-	type reason struct {
-		Version, Flags uint32
-		Text           *uint16
-		Reserved       [2]uintptr
-	}
-	r := reason{Flags: 1, Text: u16("WatchMyMedia is streaming")}
-	h, _, _ := powerCreate.Call(uintptr(unsafe.Pointer(&r)))
-	if h == 0 || h == ^uintptr(0) {
-		return
-	}
-	if call(powerSet, h, 1) == 0 {
-		windows.CloseHandle(windows.Handle(h))
-		return
-	}
-	a.power = windows.Handle(h)
 }

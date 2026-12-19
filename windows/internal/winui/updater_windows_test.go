@@ -48,7 +48,7 @@ func TestPinnedUpdaterDLL(t *testing.T) {
 	}
 	d := &windows.DLL{Name: path, Handle: h}
 	defer d.Release()
-	for _, name := range []string{"win_sparkle_set_eddsa_public_key", "win_sparkle_set_appcast_url", "win_sparkle_set_app_details", "win_sparkle_set_app_build_version", "win_sparkle_set_automatic_check_for_updates", "win_sparkle_set_shutdown_request_callback", "win_sparkle_init", "win_sparkle_cleanup", "win_sparkle_check_update_with_ui"} {
+	for _, name := range []string{"win_sparkle_set_eddsa_public_key", "win_sparkle_set_appcast_url", "win_sparkle_set_app_details", "win_sparkle_set_app_build_version", "win_sparkle_set_automatic_check_for_updates", "win_sparkle_set_shutdown_request_callback", "win_sparkle_init", "win_sparkle_cleanup", "win_sparkle_check_update_with_ui", "win_sparkle_check_update_with_ui_and_install"} {
 		if _, e := d.FindProc(name); e != nil {
 			t.Fatal(e)
 		}

@@ -94,6 +94,20 @@ func (u *updater) check() {
 		u.dll.MustFindProc("win_sparkle_check_update_with_ui").Call()
 	}
 }
+
+// install checks for an update and installs it without asking first, for
+// a worker whose server already runs it. WinSparkle still shows its
+// progress, and checks the installer's signature before running it.
+func (u *updater) install() {
+	if u == nil {
+		return
+	}
+	if p, err := u.dll.FindProc("win_sparkle_check_update_with_ui_and_install"); err == nil {
+		p.Call()
+		return
+	}
+	u.check()
+}
 func (u *updater) close() {
 	if u != nil {
 		u.dll.MustFindProc("win_sparkle_cleanup").Call()
