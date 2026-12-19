@@ -49,6 +49,7 @@ const (
 	FaultTwice    Fault = "duplicate"    // another machine joined with this PC's key
 	FaultLeft     Fault = "left_offline" // the server it left wasn't told
 	FaultStopped  Fault = "stopped"      // the worker program keeps stopping
+	FaultTwins    Fault = "two_servers"  // two machines announce the server, and it follows neither
 	FaultNoGPU    Fault = "no_gpu"       // the one fault that doesn't stop setup
 )
 
@@ -176,6 +177,10 @@ func (u Setup) Page(v View, now time.Time) Page {
 		return approve
 	case ErrProxied:
 		approve.Fault = FaultProxied
+		return approve
+	}
+	if s.Twins() != nil {
+		approve.Fault = FaultTwins
 		return approve
 	}
 	switch s.State {

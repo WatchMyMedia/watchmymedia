@@ -111,6 +111,26 @@ func (s Status) bare() Status {
 	return s
 }
 
+// Twins are the machines that announce the server the program follows,
+// when more than one does: it then follows neither (a copy of a server's
+// data announces its id too), until told which by its address. Once it
+// has joined, it proved which one has its key.
+func (s Status) Twins() []Server {
+	if s.State != StateFinding || s.Server.ID == "" {
+		return nil
+	}
+	var same []Server
+	for _, o := range s.Servers {
+		if o.ID == s.Server.ID {
+			same = append(same, o)
+		}
+	}
+	if len(same) < 2 {
+		return nil
+	}
+	return same
+}
+
 // AutoUpdates: this PC moves to its server's version by itself.
 func (s Status) AutoUpdates() bool { return s.AutoUpdate == nil || *s.AutoUpdate }
 

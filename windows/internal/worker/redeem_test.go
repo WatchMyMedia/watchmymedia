@@ -142,3 +142,49 @@ func TestPickingOneOfTwoMachinesWithOneIDTellsTheProgramWhich(t *testing.T) {
 		t.Errorf("told the program again: %v %+v", err, told)
 	}
 }
+
+// While two machines announce the server it follows, setup, Settings and
+// the menu say so and name both, with the way to choose; once it has
+// joined one, it proved which has its key.
+func TestTwoMachinesAnsweringAsTheServerAreBothNamed(t *testing.T) {
+	robin := &Server{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.10:27587", Version: "3.3.0"}
+	copied := *robin
+	copied.Address = "http://192.0.2.11:27587"
+	cellar := Server{ID: "cellar", Name: "Cellar", Address: "http://192.0.2.40:27587"}
+	s := Status{Rev: "1", State: StateFinding, Server: *robin, Servers: []Server{*robin, cellar}}
+	v := View{Have: true, Phase: PhaseRunning, Status: s}
+	u := Setup{Role: RoleWorker, Server: robin}
+	if s.Twins() != nil || u.Page(v, time.Now()).Fault != "" {
+		t.Errorf("one announcement: %+v", u.Page(v, time.Now()))
+	}
+	v.Status.Servers = append(v.Status.Servers, copied)
+	if got := v.Status.Twins(); len(got) != 2 || got[1] != copied {
+		t.Fatalf("twins %+v", got)
+	}
+	p := u.Page(v, time.Now())
+	if p.Fault != FaultTwins {
+		t.Fatalf("page %+v", p)
+	}
+	sc := u.Screen(p, v, Details{Service: true})
+	const body = "Machines at 192.0.2.10 and 192.0.2.11 both announce Robin's server, so this PC joins neither. One may be a copy of the server. Choose the one that's yours."
+	if sc.Heading != "Two machines answer as Robin's server" || sc.Body != body || sc.Primary.Act != ActChoose || sc.Primary.Text != "Choose server…" || sc.Primary.Shield {
+		t.Errorf("setup says %+v", sc)
+	}
+	n, ok := u.Notice(v, Details{})
+	if !ok || n.Heading != sc.Heading || n.Body != body || n.Primary.Act != ActChoose {
+		t.Errorf("Settings says %+v %v", n, ok)
+	}
+	if head, sub := Describe(v, Install{}); head != sc.Heading || sub != "Choose yours in Settings" {
+		t.Errorf("the menu says %q, %q", head, sub)
+	}
+	if got := listed([]string{"a", "b", "c"}); got != "a, b and c" {
+		t.Errorf("listed %q", got)
+	}
+	v.Status.State = StateJoined
+	if v.Status.Twins() != nil {
+		t.Error("joined, it still follows neither")
+	}
+	if _, ok := u.Notice(v, Details{}); ok {
+		t.Error("joined, Settings has a notice")
+	}
+}

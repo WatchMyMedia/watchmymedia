@@ -313,6 +313,8 @@ func Describe(v View, in Install) (string, string) {
 		return server + " is reached through a proxy", "Choose its own address in setup"
 	case s.Error == ErrBusy:
 		return "Five machines are already waiting at " + server, "This PC asks again by itself"
+	case s.Twins() != nil:
+		return "Two machines answer as " + server, "Choose yours in Settings"
 	case updating(s, in):
 		// The update task installs it by itself.
 		return "Updating to " + s.Update.Version, "Back in about a minute"

@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"cmp"
 	"math"
 	"net"
 	"net/url"
@@ -239,7 +240,7 @@ func (u Setup) screen(p Page, v View, d Details) Screen {
 		}
 		sc.Body = "An admin chose Turn Away. This PC can ask again " + after(s.RetryAt, d.Now) + "; it won't ask by itself."
 		sc.Primary = Button{Act: ActChoose, Text: "Choose another server"}
-	case FaultRemoved, FaultChanged, FaultTwice, FaultGone:
+	case FaultRemoved, FaultChanged, FaultTwice, FaultGone, FaultTwins:
 		n := u.notice(p.Fault, s, server)
 		sc.Heading, sc.Body, sc.Primary, sc.Other = n.Heading, n.Body, n.Primary, n.Other
 	case FaultStopped:
@@ -316,6 +317,8 @@ func (u Setup) Notice(v View, d Details) (Notice, bool) {
 		f = FaultTwice
 	case s.Error == ErrServerChanged:
 		f = FaultChanged
+	case s.Twins() != nil:
+		f = FaultTwins
 	case s.State == StateRemoved && s.Error == "":
 		f = FaultRemoved
 	case s.State == StateRemoved:
@@ -345,6 +348,15 @@ func (u Setup) notice(f Fault, s Status, server string) Notice {
 		return Notice{Heading: server + " doesn't know this PC any more",
 			Body:    "Something at " + at + " answers as " + server + ", but not with the key this PC trusts. If " + server + " was reinstalled or restored from a backup, ask to join it again. If not, leave this PC as it is.",
 			Primary: Button{Act: ActAskAgain, Text: "Ask again"}}
+	case FaultTwins:
+		// No board draws it yet; the Mac's words.
+		var at []string
+		for _, o := range s.Twins() {
+			at = append(at, cmp.Or(hostname(o.Address), o.Address))
+		}
+		return Notice{Heading: "Two machines answer as " + server,
+			Body:    "Machines at " + listed(at) + " both announce " + server + ", so this PC joins neither. One may be a copy of the server. Choose the one that's yours.",
+			Primary: Button{Act: ActChoose, Text: "Choose server…"}}
 	case FaultTwice:
 		from := "another machine"
 		if h := hostname(s.DuplicateFrom); h != "" {
@@ -358,6 +370,14 @@ func (u Setup) notice(f Fault, s Status, server string) Notice {
 	return Notice{Heading: server + " no longer lets this PC in",
 		Body:    "To help again, ask to join; an admin approves it once more.",
 		Primary: Button{Act: ActAskAgain, Text: "Ask again"}, Other: Button{Act: ActChoose, Text: "Choose another server"}}
+}
+
+// listed is a list in words: "a, b and c".
+func listed(items []string) string {
+	if len(items) < 2 {
+		return strings.Join(items, "")
+	}
+	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
 }
 
 // within is when it asks again: "in 2 minutes".
