@@ -342,11 +342,13 @@ the user asks in this conversation; see Authority in the root file.
   `wrong-code`, said under the field): requests carry no code, so a hurried
   click can't approve a machine nobody started. No link carries a code:
   an approval link names the request by its ID (`?request=<id>`), the page
-  finds it in `workersHubQuery`, and a `code` an older link carries is
-  taken out of the address as the page opens and never drawn, filled in or
-  sent (`approveSearch` and `withoutCode` in `src/lib/joinCode.ts`, read
-  from `searchStr`, since the router's parsing turns an ID of digits into a
-  number). The Mac and Windows apps add `from=app`: the page says
+  finds it in `workersHubQuery`, and anything else in the address (a `code`
+  an older link carries, any other parameter, a fragment) is taken out as
+  the page opens and never drawn, filled in or sent (`approveSearch` and
+  `approvalSearch` in `src/lib/joinCode.ts`). The address is read as typed
+  from the router's history and written back there, since the router's
+  parsing turns an ID of digits into a number and loses digits. The Mac
+  and Windows apps add `from=app`: the page says
   approving there lets in that machine alone, and Approve asks the server
   for a grant (`grantJoinRequest`, an empty body), which approves nothing
   by itself, and hands it to the app on the asking machine

@@ -122,10 +122,37 @@ describe('the address names the request, never a code', () => {
     expect(server.sent.map((s) => s.path)).not.toContainEqual(expect.stringContaining('by-code'))
   })
 
+  it('finds a request whose ID the router reads as a number, as typed, and keeps it so in the address', async () => {
+    for (const id of ['9999999999999999', '12345e6789012345', '0e12345678901234']) {
+      const s = fakeServer()
+      s.on('GET', '/api/settings/workers', () => ({ status: 200, body: hub({ requests: [macRequest({ id })], workers: [worker('node-a')] }) }))
+      s.on('GET', '/api/server', () => ({ status: 200, body: { name: 'Lantern House' } }))
+      const d = await draw(<ApproveWorkerPage />, { path: at(`request=${id}&code=4F7K&from=app`) })
+      await settle()
+      expect(d.words(), id).toContain('Let this Mac convert for Lantern House?')
+      expect(d.router.history.location.search, id).toBe(`?request=${id}&from=app`)
+    }
+  })
+
+  it('takes everything but the request and from=app out of the address, on the page and on its sign-in card', async () => {
+    asking()
+    const d = await draw(<ApproveWorkerPage />, { path: `${at(`request=${ID}&from=app&Code=7KQ2&c=7KQ2&type-this=7KQ2`)}#7KQ2` })
+    await settle()
+    expect(d.router.history.location.href).toBe(forApp)
+    // A fragment alone goes too.
+    const tagged = await draw(<ApproveWorkerPage />, { path: `${forApp}#7KQ2` })
+    await settle()
+    expect(tagged.router.history.location.href).toBe(forApp)
+    const card = await draw(<Login mode="login" />, { path: `${at(`request=${ID}&code=4F7K&from=app`)}#code-7KQ2`, auth: person(true, { user: undefined, status: 'login' }) })
+    await settle()
+    expect(card.router.history.location.href).toBe(forApp)
+    expect(card.words()).not.toContain('4F7K')
+  })
+
   it('an older link’s code is never drawn, filled in or sent, and leaves the address as the page opens', async () => {
     const { server } = asking()
     const d = await draw(<ApproveWorkerPage />, { path: at(`request=${ID}&code=4F7K&from=app`) })
-    expect(d.router.state.location.searchStr).toBe(`?request=${ID}&from=app`)
+    expect(d.router.history.location.search).toBe(`?request=${ID}&from=app`)
     expect(d.words()).not.toContain('4F7K')
     expect(d.words()).not.toMatch(/code matches/i)
     expect(d.words()).toContain('Approving here lets in this Mac and no other: the WatchMyMedia app on it finishes the approval.')

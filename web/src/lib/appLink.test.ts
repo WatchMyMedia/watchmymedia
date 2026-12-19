@@ -5,7 +5,7 @@ import {
   appLinkCode, approvalAnsweredHere, dropHandBacks, forgetApprovalAnswered, forgetSignedInForApp, forgetSignedInToApprove, handBack, linkSearch, noteApprovalAnswered,
   noteSignedInForApp, noteSignedInToApprove, signedInForApp, signedInToApprove, signsOutAfterApproval,
 } from './appLink'
-import { approveSearch, requestIdOf, withoutCode } from './joinCode'
+import { approvalSearch, approveSearch, requestIdOf } from './joinCode'
 
 afterEach(() => {
   forgetSignedInForApp()
@@ -56,11 +56,13 @@ describe('the approval page’s address', () => {
   const ID = '0a1b2c3d4e5f6789'
 
   it('names the request by its ID, and whether the machine’s own app opened it', () => {
-    expect(approveSearch(`?request=${ID}&from=app`)).toEqual({ request: ID, fromApp: true, code: false })
-    expect(approveSearch(`?request=${ID}`)).toEqual({ request: ID, fromApp: false, code: false })
-    // The router's own parsing would make an ID of digits alone a number.
-    expect(approveSearch('?request=0123456789012345')).toEqual({ request: '0123456789012345', fromApp: false, code: false })
-    expect(approveSearch('')).toEqual({ request: null, fromApp: false, code: false })
+    expect(approveSearch(`?request=${ID}&from=app`)).toEqual({ request: ID, fromApp: true })
+    expect(approveSearch(`?request=${ID}`)).toEqual({ request: ID, fromApp: false })
+    // The router's own parsing would make an ID of digits a number.
+    expect(approveSearch('?request=0123456789012345')).toEqual({ request: '0123456789012345', fromApp: false })
+    expect(approveSearch('')).toEqual({ request: null, fromApp: false })
+    // Only from=app, exactly, is the app's.
+    for (const from of ['App', 'x', '', 'app2']) expect(approveSearch(`?request=${ID}&from=${from}`).fromApp).toBe(false)
   })
 
   it('takes nothing but an ID the server could have made', () => {
@@ -71,12 +73,13 @@ describe('the approval page’s address', () => {
     expect(requestIdOf(null)).toBeNull()
   })
 
-  it('marks an older link’s code, which it never reads, and takes it out of the address', () => {
-    expect(approveSearch(`?request=${ID}&code=4F7K&from=app`)).toEqual({ request: ID, fromApp: true, code: true })
-    expect(approveSearch('?code=4F7K')).toEqual({ request: null, fromApp: false, code: true })
-    expect(withoutCode(`?request=${ID}&code=4F7K&from=app`)).toBe(`?request=${ID}&from=app`)
-    expect(withoutCode('?code=4F7K')).toBe('')
-    expect(withoutCode(`?code=4F7K&code=2E99&request=${ID}`)).toBe(`?request=${ID}`)
+  it('reads as the request and from=app alone: an older link’s code, and anything else, goes', () => {
+    const tidy = (q: string) => approvalSearch(approveSearch(q))
+    expect(tidy(`?request=${ID}&code=4F7K&from=app`)).toBe(`?request=${ID}&from=app`)
+    expect(tidy(`?from=app&request=${ID}&Code=7KQ2&c=7KQ2&type-this=7KQ2`)).toBe(`?request=${ID}&from=app`)
+    expect(tidy('?code=4F7K')).toBe('')
+    expect(tidy(`?code=4F7K&code=2E99&request=${ID}`)).toBe(`?request=${ID}`)
+    expect(tidy('?from=app&request=nope')).toBe('?from=app')
   })
 })
 

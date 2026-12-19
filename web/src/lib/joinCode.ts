@@ -19,22 +19,28 @@ export function requestIdOf(raw: string | null | undefined): string | null {
 
 /**
  * The approval page's address: the request it names, by its ID, and
- * whether the machine's own app opened it (`from=app`), as the Mac and
- * Windows apps do. No link carries a machine's code, so a link someone
- * sends can't put one in front of an admin: `code` marks an older link,
- * whose code the page neither shows, fills in nor sends, and takes out of
- * the address (`withoutCode`). Read from the address as typed: the
- * router's own parsing turns an ID of digits alone into a number.
+ * whether the machine's own app opened it (`from=app`, exactly), as the
+ * Mac and Windows apps do. No link carries a machine's code, so a link
+ * someone sends can't put one in front of an admin. Read from the address
+ * as typed (the router's history): the router's own parsing turns an ID of
+ * digits into a number and loses digits ("9999999999999999" becomes
+ * 10000000000000000, "0e12345678901234" becomes 0).
  */
-export function approveSearch(searchStr: string): { request: string | null; fromApp: boolean; code: boolean } {
+export function approveSearch(searchStr: string): { request: string | null; fromApp: boolean } {
   const p = new URLSearchParams(searchStr)
-  return { request: requestIdOf(p.get('request')), fromApp: p.get('from') === 'app', code: p.has('code') }
+  return { request: requestIdOf(p.get('request')), fromApp: p.get('from') === 'app' }
 }
 
-/** The approval page's address with any code taken out, as `?…` or empty. */
-export function withoutCode(searchStr: string): string {
-  const p = new URLSearchParams(searchStr)
-  p.delete('code')
+/**
+ * The approval page's address as it should read, `?…` or empty: the
+ * request and `from=app`, and nothing else a link put there (an older
+ * link's code, or anything else), so none of it is on screen to be typed
+ * back into the page.
+ */
+export function approvalSearch(link: { request: string | null; fromApp: boolean }): string {
+  const p = new URLSearchParams()
+  if (link.request) p.set('request', link.request)
+  if (link.fromApp) p.set('from', 'app')
   const rest = p.toString()
   return rest ? `?${rest}` : ''
 }
