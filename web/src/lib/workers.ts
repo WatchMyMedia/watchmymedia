@@ -1145,11 +1145,37 @@ export function askingFrom(place: JoinPlace, requests: readonly JoinRequest[] | 
   return (requests ?? []).filter((r) => placeOf(r.install, r.system?.os) === place).sort((a, b) => Date.parse(b.askedAt) - Date.parse(a.askedAt))
 }
 
-/** What the start step found when it opened, so it moves on only for what arrives after. */
-export type Seen = { requests: string[]; workers: string[] }
+/** What Add a worker keeps for a reload of the tab: where it runs and what it saw, never a key. */
+export type KeptJoin = { place: JoinPlace | null; seen: Seen | null; approved: string | null; dockerGpu: DockerGpu }
+
+/** What a reload finds kept, if it is whole; anything else starts afresh. */
+export function keptJoin(raw: string | null): KeptJoin | null {
+  try {
+    const k = JSON.parse(raw ?? 'null') as Partial<KeptJoin> | null
+    if (!k || typeof k !== 'object') return null
+    const place = JOIN_PLACES.some((p) => p.value === k.place) ? (k.place as JoinPlace) : null
+    const seen = k.seen && Array.isArray(k.seen.requests) && Array.isArray(k.seen.keys)
+      && k.seen.requests.every((x) => typeof x === 'string') && k.seen.keys.every((x) => typeof x === 'number') ? k.seen : null
+    const approved = typeof k.approved === 'string' ? k.approved : null
+    const dockerGpu = DOCKER_GPUS.some((g) => g.value === k.dockerGpu) ? (k.dockerGpu as DockerGpu) : 'dri'
+    return { place, seen, approved, dockerGpu }
+  } catch {
+    return null
+  }
+}
+
+/** The waiting row's words while the server's events are out of reach: it looks for itself. */
+export const LOOKING_WORDS = 'This page can’t hear from the server just now, so it looks every few seconds.'
+
+/**
+ * What the start step found when it opened, so it moves on only for what
+ * arrives after: requests by id, and machines with keys of their own by
+ * key, so one renamed meanwhile isn't taken for a new one.
+ */
+export type Seen = { requests: string[]; keys: number[] }
 
 export function seenIn(hub: Pick<WorkersHub, 'workers' | 'requests'>): Seen {
-  return { requests: (hub.requests ?? []).map((r) => r.id), workers: hub.workers.map((w) => w.name) }
+  return { requests: (hub.requests ?? []).map((r) => r.id), keys: hub.workers.filter((w) => w.ownKey).map((w) => w.keyId) }
 }
 
 /**
@@ -1158,7 +1184,7 @@ export function seenIn(hub: Pick<WorkersHub, 'workers' | 'requests'>): Seen {
  * approve step before the page gets there.
  */
 export function arrived(place: JoinPlace, hub: Pick<WorkersHub, 'workers' | 'requests'>, seen: Seen): { request?: JoinRequest; worker?: Worker } {
-  const worker = hub.workers.find((w) => w.ownKey && !seen.workers.includes(w.name) && placeOf(w.install, w.system?.os) === place)
+  const worker = hub.workers.find((w) => w.ownKey && !seen.keys.includes(w.keyId) && placeOf(w.install, w.system?.os) === place)
   if (worker) return { worker }
   const request = askingFrom(place, hub.requests).find((r) => !seen.requests.includes(r.id))
   return request ? { request } : {}

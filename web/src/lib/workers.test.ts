@@ -7,7 +7,7 @@ import {
   codeFieldWords, dockerGpuOf, dockerLine, draftChanged, duplicateWords, joinsWithKey, encoderNameWords, fileRequest, freeKeyName, gpuFault, hubStatus, installWords, joinCode, joinedWords, joinPrintout, joinReadyWords,
   joinStep, keyLine, limitChoices, limitLine, machineActivityLine, machineKind, makeKeyRefusal, noWorkersYet, placeOf, readyWords, removeMachineWords, requestGoneWords,
   nameLike, nameLikeWords, skeleton, notSeenSince, renameRefusal, requestRefusalWords, revokeWords, sameResults, seenIn, settingsNote, startDraft, stepsFor, systemWords, turnedAwayWords, typedCode, waitedWords, wrongCodeWords, waitingFor, waitingReasons, workerChecks,
-  versionWords, workerLede, workerLine, workerPagePoll, workerPill, workerProblemWords, askingSlots, askingSlotWords, holdFor, holdLine, holdsListed, untilWords,
+  versionWords, workerLede, workerLine, workerPagePoll, workerPill, workerProblemWords, keptJoin, askingSlots, askingSlotWords, holdFor, holdLine, holdsListed, untilWords,
 } from './workers'
 import { caps, COMMANDS, emptyHub, hub, key, macRequest, macWorker, noGpu, NOW, RELEASE, request, VERSION, worker } from './workersStandIns'
 
@@ -476,6 +476,9 @@ describe('joining by approval', () => {
     // A Mac approved on the Mac joins without a request ever showing here.
     const joined = hub({ requests: [request()], workers: [...before.workers, macWorker()] })
     expect(arrived('mac', joined, seen).worker?.name).toBe('Robin’s Mac mini')
+    // Renamed while the step was open: the same machine, not a new one.
+    expect(arrived('mac', hub({ workers: [...before.workers, macWorker()] }), seenIn(joined))).toEqual({})
+    expect(arrived('mac', hub({ workers: [...before.workers, macWorker({ name: 'Study Mac' })] }), seenIn(joined))).toEqual({})
     // A worker that joined with a cluster's key isn't one approved on its machine.
     expect(arrived('linux', hub({ workers: [...before.workers, worker('node-z', { install: 'deb', system: { os: 'linux', arch: 'amd64' } })] }), seen)).toEqual({})
     expect(askingFrom('linux', [request({ id: 'a', askedAt: '2026-12-18T19:50:00Z' }), request({ id: 'b' })]).map((r) => r.id)).toEqual(['b', 'a'])
@@ -634,5 +637,17 @@ describe('machines that asked, each kept in its place', () => {
     const slots = askingSlots([request()], [], { r1: { kind: 'turned-away' } }, { turnedAway: [hold] })
     expect(holdsListed([hold, other, over], slots, at.getTime())).toEqual([other])
     expect(holdLine(other, at, 'en-GB')).toEqual({ what: 'Linux · Intel N100', until: 'Can’t ask until tomorrow at 19:58' })
+  })
+})
+
+describe('what Add a worker keeps for a reload', () => {
+  it('keeps where it runs and what it saw, and starts afresh from anything else', () => {
+    const k = { place: 'linux', seen: { requests: ['r1'], keys: [9] }, approved: null, dockerGpu: 'nvidia' }
+    expect(keptJoin(JSON.stringify(k))).toEqual(k)
+    expect(keptJoin(null)).toBeNull()
+    expect(keptJoin('not json')).toBeNull()
+    expect(keptJoin(JSON.stringify({ place: 'moon', seen: { requests: [1], keys: ['x'] }, approved: 3, dockerGpu: 'tpu' }))).toEqual({ place: null, seen: null, approved: null, dockerGpu: 'dri' })
+    // A key is never among what is kept.
+    expect(keptJoin(JSON.stringify({ ...k, key: 'wmw_x' }))).not.toHaveProperty('key')
   })
 })

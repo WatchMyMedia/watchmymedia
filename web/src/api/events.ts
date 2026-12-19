@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import type { components } from './schema'
 import { eventInvalidations, invalidateAfterReconnect } from './eventInvalidation'
@@ -38,10 +38,29 @@ function subscribe(l: () => void) {
 }
 
 export function useEventState(): State {
-  return useSyncExternalStore(subscribe, () => state)
+  return useSyncExternalStore(subscribe, () => state, () => state)
 }
 
 let source: EventSource | null = null
+
+/**
+ * Whether the server's events have been out of reach for a while (a few
+ * seconds, so a page opening or a moment's drop doesn't count): a page
+ * that waits on them looks for itself meanwhile.
+ */
+export function useEventsDown(afterMs = 5000): boolean {
+  const { connected } = useEventState()
+  const [down, setDown] = useState(false)
+  useEffect(() => {
+    if (connected) return
+    const t = setTimeout(() => setDown(true), afterMs)
+    return () => {
+      clearTimeout(t)
+      setDown(false)
+    }
+  }, [connected, afterMs])
+  return !connected && down
+}
 
 const stopListeners = new Set<(e: ActivityStopped) => void>()
 

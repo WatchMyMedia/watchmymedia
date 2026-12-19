@@ -3,7 +3,7 @@
 import { QueryClient } from '@tanstack/react-query'
 import { useRouterState } from '@tanstack/react-router'
 import { act } from 'react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { serverQuery } from '../../../api/queries'
 import { workersHubQuery, type JoinRequest, type Worker } from '../../../api/workers'
 import { draw, fakeServer, press, settle, type, type Drawn } from '../../../testing/press'
@@ -12,6 +12,10 @@ import { AddWorkerFlow, JoinStartStep } from './AddWorker'
 import { forgetTypedCode } from './asking'
 
 // Add a worker pressed, against a stand-in server.
+
+// Whether the server's events are out of reach, as each test sets it.
+const events = vi.hoisted(() => ({ down: false }))
+vi.mock('../../../api/events', async (actual) => ({ ...(await actual<typeof import('../../../api/events')>()), useEventsDown: () => events.down }))
 
 let qc: QueryClient
 beforeEach(() => {
@@ -87,7 +91,10 @@ async function toStart(): Promise<Drawn> {
 }
 
 describe('Add a worker, joined by approval', () => {
-  afterEach(() => forgetTypedCode())
+  afterEach(() => {
+    forgetTypedCode()
+    sessionStorage.clear()
+  })
 
   it('moves on to Approve it when the machine asks, and approves it with the code typed from it', async () => {
     const s = joining()
@@ -145,7 +152,10 @@ describe('Add a worker, joined by approval', () => {
 })
 
 describe('Add a worker, for the keyboard and a screen reader', () => {
-  afterEach(() => forgetTypedCode())
+  afterEach(() => {
+    forgetTypedCode()
+    sessionStorage.clear()
+  })
 
   it('each step’s heading has focus when the step changes, though each step draws a frame of its own', async () => {
     const s = joining()
@@ -179,5 +189,37 @@ describe('Add a worker, for the keyboard and a screen reader', () => {
     await changed(d)
     const section = document.querySelector('section[aria-labelledby]')!
     expect(document.getElementById(section.getAttribute('aria-labelledby')!)?.textContent).toBe('Study nas box')
+  })
+})
+
+describe('Add a worker’s state', () => {
+  afterEach(() => {
+    forgetTypedCode()
+    sessionStorage.clear()
+    events.down = false
+  })
+
+  it('a reload of the tab stays on its step; opened afresh, it starts afresh', async () => {
+    joining()
+    await toStart()
+    // The tab is reloaded: a new page, the same address and the same tab.
+    const again = await draw(<Flow />, { path: '/settings/transcoding/workers/add/start' })
+    expect(again.path()).toBe('/settings/transcoding/workers/add/start')
+    expect(again.words()).toContain('Start it on the Linux machine')
+    const afresh = await draw(<Flow />, { path: '/settings/transcoding/workers/add' })
+    expect(afresh.path()).toBe('/settings/transcoding/workers/add/where')
+    expect((afresh.input(/^Linux ?One command/)).checked).toBe(false)
+  })
+
+  it('with the server’s events out of reach, Start it says it looks for itself, and Look again looks now', async () => {
+    const s = joining()
+    events.down = true
+    const d = await toStart()
+    expect(d.words()).toContain('This page can’t hear from the server just now, so it looks every few seconds.')
+    s.state.requests = [request()]
+    const before = s.to('GET', '/api/settings/workers').length
+    await press(d.button('Look again'))
+    expect(s.to('GET', '/api/settings/workers').length).toBeGreaterThan(before)
+    expect(d.path()).toBe('/settings/transcoding/workers/add/approve')
   })
 })

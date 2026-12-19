@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import { problemOf } from '../../../api/problems'
 import { librariesQuery, serverQuery } from '../../../api/queries'
 import { visibleConfirmationError } from '../../../api/withConfirm'
-import { makeWorkerKey, testWorker, updateWorker, WORKERS_KEY, workerQuery, workersHubLookingQuery, workersHubQuery, writeWorkerFile, type JoinRequest, type Worker, type WorkerFileRequest, type WorkersHub } from '../../../api/workers'
+import { makeWorkerKey, testWorker, updateWorker, WORKERS_KEY, WORKERS_LOOK_EVERY_MS, workerQuery, workersHubLookingQuery, workersHubQuery, writeWorkerFile, type JoinRequest, type Worker, type WorkerFileRequest, type WorkersHub } from '../../../api/workers'
 import { LeaveCheck } from '../../../components/settings/Dialogs'
 import { FlowFrame } from '../../../components/settings/Flow'
 import { Button, Card, Choice, Field, fieldInput, HrefLink, LoadingRows, Message, Outcome, Pill, Spinner } from '../../../components/settings/Frame'
@@ -16,15 +16,17 @@ import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import {
   ADD_STEPS, addStep, appDownload, approvedWords, approveStepWords, arrived, askedAtWords, askingFrom, checkDraft, chooseStart, DOCKER_GPUS, dockerLine, draftChanged, fileRequest, GPU_CHOICES,
   gpuFault, gpuHint, JOIN_PLACES, JOIN_STEPS, joinedWords, joinPrintout, joinsWithKey, joinReadyWords, joinStep, listed, makeKeyRefusal, placeGpuHint, readyWords, sameRequest, sameResults, seenIn,
-  placeOf, startDraft, versionWords, WORKERS_GUIDE, startWords, takesPlays, WAIT_BEFORE_REASONS_MS, waitedWords, waitingFor, waitingReasons, waitingWhy, workerChecks, workerPagePoll, workerPill,
-  type AddDraft, type AskingAnswer, type AskingSlot, type Check, type DockerGpu, type DraftErrors, type HeldKey, type JoinPlace, type Seen,
+  keptJoin, LOOKING_WORDS, placeOf, startDraft, versionWords, WORKERS_GUIDE, startWords, takesPlays, WAIT_BEFORE_REASONS_MS, waitedWords, waitingFor, waitingReasons, waitingWhy, workerChecks, workerPagePoll, workerPill,
+  type AddDraft, type AskingAnswer, type KeptJoin, type AskingSlot, type Check, type DockerGpu, type DraftErrors, type HeldKey, type JoinPlace, type Seen,
 } from '../../../lib/workers'
 import { useAnswerRequest } from './useAnswerRequest'
+import { useEventsDown } from '../../../api/events'
 import { useAskingSlots, useTypedCode } from './asking'
 import { AskingList, AskingMachine, CodeField, MachineName, NameLikeNote, nameClamp, Stated } from './Workers'
 import { useSettingsAccess } from '../shared'
 
 const hubHref = settingsHref('transcoding')
+const KEPT_JOIN = 'wmm.addWorker'
 const base = settingsHref('transcoding', 'workers', 'add')
 const href = (step: string) => settingsHref('transcoding', 'workers', 'add', step)
 const crumbs = settingsCrumbs('transcoding', { label: 'Add a worker' })
@@ -70,19 +72,28 @@ function AddWorkerSteps({ step }: { step?: string }) {
   const go = useGo()
   // What the Transcoding page already read: no new request when the flow is
   // opened from there. A workers.changed event reads it again while it shows.
-  const hubQuery = useQuery({ ...workersHubQuery, staleTime: Infinity })
+  // While the server's events are out of reach, Start it and Ready look for themselves.
+  const down = useEventsDown()
+  const hubQuery = useQuery({ ...workersHubQuery, staleTime: Infinity, refetchInterval: down && (step === 'start' || step === 'ready') ? WORKERS_LOOK_EVERY_MS : false })
   const libraries = useQuery({ ...librariesQuery, staleTime: Infinity })
   const hub = hubQuery.data
-  const [place, setPlace] = useState<JoinPlace | null>(null)
+  // A reload of the tab stays on its step: where it runs and what it saw are
+  // kept for the tab, never a key. Opened afresh (no step), it starts afresh.
+  const [kept] = useState(() => (step && typeof sessionStorage !== 'undefined' ? keptJoin(sessionStorage.getItem(KEPT_JOIN)) : null))
+  const [place, setPlace] = useState<JoinPlace | null>(kept?.place ?? null)
   const [first, setFirst] = useState<AddDraft | null>(null)
   const [draft, setDraft] = useState<AddDraft | null>(null)
   const [held, setHeld] = useState<HeldKey | null>(null)
   const [lookingSince, setLookingSince] = useState<number | null>(null)
   const [finished, setFinished] = useState<Finished | null>(null)
   // The machines and requests there when Start it opened: it moves on only for what comes after.
-  const [seen, setSeen] = useState<Seen | null>(null)
-  const [approved, setApproved] = useState<string | null>(null)
-  const [dockerGpu, setDockerGpu] = useState<DockerGpu>('dri')
+  const [seen, setSeen] = useState<Seen | null>(kept?.seen ?? null)
+  const [approved, setApproved] = useState<string | null>(kept?.approved ?? null)
+  const [dockerGpu, setDockerGpu] = useState<DockerGpu>(kept?.dockerGpu ?? 'dri')
+  useEffect(() => {
+    const k: KeptJoin = { place, seen, approved, dockerGpu }
+    try { sessionStorage.setItem(KEPT_JOIN, JSON.stringify(k)) } catch { /* private mode: a reload starts afresh */ }
+  }, [place, seen, approved, dockerGpu])
   if (hub && !draft) {
     const d = startDraft(hub)
     setFirst(d)
@@ -132,7 +143,7 @@ function AddWorkerSteps({ step }: { step?: string }) {
   if (!kube && place) {
     switch (current.key) {
       case 'start':
-        return <JoinStartStep place={place} hub={hub} waiting={asking} dockerGpu={dockerGpu} onDockerGpu={setDockerGpu}
+        return <JoinStartStep place={place} hub={hub} waiting={asking} dockerGpu={dockerGpu} onDockerGpu={setDockerGpu} looking={down ? { busy: hubQuery.isFetching, again: () => void hubQuery.refetch() } : undefined}
           onPlace={(p) => {
             setPlace(p)
             setSeen(seenIn(hub))
@@ -147,7 +158,7 @@ function AddWorkerSteps({ step }: { step?: string }) {
             }
           }} />
       case 'ready':
-        return <JoinReadyStep name={approved ?? arrivedWorker!} place={place} hub={hub} />
+        return <JoinReadyStep name={approved ?? arrivedWorker!} place={place} hub={hub} down={down} />
     }
   }
   if (kube) {
@@ -504,11 +515,16 @@ function Numbered({ n, title, children }: { n: number; title: ReactNode; childre
 }
 
 /** The step's wait: the page moves on by itself when the machine asks. */
-function Waiting({ place }: { place: JoinPlace }) {
+/** While the server's events are out of reach: the page looks every few seconds, and Look again looks now. */
+type Looking = { busy: boolean; again: () => void }
+
+function Waiting({ place, looking }: { place: JoinPlace; looking?: Looking }) {
   return (
     <Card className="mt-5">
       <div role="status">
-        <CheckRow check={{ state: 'run', title: waitingFor(place), text: 'This page shows it here when it does. You can leave: the request also shows on Transcoding.' }} />
+        <CheckRow check={{ state: 'run', title: waitingFor(place), text: `${looking ? `${LOOKING_WORDS} ` : 'This page shows it here when it does. '}You can leave: the request also shows on Transcoding.` }}>
+          {looking && <Button small busy={looking.busy} onClick={looking.again} className="mt-2">Look again</Button>}
+        </CheckRow>
       </div>
     </Card>
   )
@@ -519,7 +535,7 @@ function Waiting({ place }: { place: JoinPlace }) {
  * command, in Docker one line. Then it waits for the machine to ask, and
  * moves on by itself when the server's event says one did.
  */
-export function JoinStartStep({ place, hub, waiting, dockerGpu, onDockerGpu, onPlace }: {
+export function JoinStartStep({ place, hub, waiting, dockerGpu, onDockerGpu, onPlace, looking }: {
   place: Exclude<JoinPlace, 'compose' | 'kubernetes'>
   hub: WorkersHub
   /** Machines of this kind that were asking already when the step opened. */
@@ -528,6 +544,7 @@ export function JoinStartStep({ place, hub, waiting, dockerGpu, onDockerGpu, onP
   onDockerGpu: (gpu: DockerGpu) => void
   /** Another place, chosen here: the app, for someone setting up the Mac or PC they're on. */
   onPlace: (place: 'mac' | 'windows') => void
+  looking?: Looking
 }) {
   const go = useGo()
   const [computer] = useState(() => (typeof navigator === 'undefined' ? null : computerOf(navigator.userAgent, navigator.maxTouchPoints ?? 0)))
@@ -582,7 +599,7 @@ export function JoinStartStep({ place, hub, waiting, dockerGpu, onDockerGpu, onP
             </Numbered>
           </ol>
         </Card>
-        <Waiting place={place} />
+        <Waiting place={place} looking={looking} />
         {address && <p className="mt-4 text-[13.5px] text-neutral-400">{app.unlisted} <span className="font-mono text-neutral-200">{address}</span>.</p>}
       </FlowFrame>
     )
@@ -644,7 +661,7 @@ export function JoinStartStep({ place, hub, waiting, dockerGpu, onDockerGpu, onP
         </div>
         <pre className={`${codePre} whitespace-pre-wrap`}>{joinPrintout(serverName, address).join('\n')}</pre>
       </div>
-      <Waiting place={place} />
+      <Waiting place={place} looking={looking} />
     </FlowFrame>
   )
 }
@@ -715,9 +732,9 @@ function ApproveOne({ request: r, words, help, workers, onAnswered }: { request:
  * Ready: the approved machine's test, read again only while it runs, as on
  * its page; then what changed and what happens next.
  */
-export function JoinReadyStep({ name, place, hub }: { name: string; place: JoinPlace; hub: WorkersHub }) {
+export function JoinReadyStep({ name, place, hub, down }: { name: string; place: JoinPlace; hub: WorkersHub; down?: boolean }) {
   const go = useGo()
-  const query = useQuery({ ...workerQuery(name), refetchInterval: (q) => workerPagePoll(q.state.data) })
+  const query = useQuery({ ...workerQuery(name), refetchInterval: (q) => (down && !q.state.data?.joined ? WORKERS_LOOK_EVERY_MS : workerPagePoll(q.state.data)) })
   const w = query.data ?? hub.workers.find((x) => x.name === name)
   if (!w) return <FlowFrame {...joinFrame('ready')} title="Add a worker"><LoadingRows rows={3} /></FlowFrame>
   // Approved, and not joined yet: the machine collects its key and joins within moments, which the server's event says.
@@ -727,7 +744,11 @@ export function JoinReadyStep({ name, place, hub }: { name: string; place: JoinP
       <FlowFrame {...joinFrame('ready')} title={<Stated text={words.title} stated={[w.name]} />} lede={words.lede}
         next={{ label: 'Exit and check later', href: hubHref, variant: 'secondary' }}>
         <Card>
-          <CheckRow check={{ state: 'run', title: <Stated text={`Waiting for ${w.name} to join`} stated={[w.name]} />, text: 'It hears it was approved and joins by itself, usually within a few seconds. This page shows its test when it does.' }} />
+          <div role="status">
+            <CheckRow check={{ state: 'run', title: <Stated text={`Waiting for ${w.name} to join`} stated={[w.name]} />, text: `It hears it was approved and joins by itself, usually within a few seconds. ${down ? LOOKING_WORDS : 'This page shows its test when it does.'}` }}>
+              {down && <Button small busy={query.isFetching} onClick={() => void query.refetch()} className="mt-2">Look again</Button>}
+            </CheckRow>
+          </div>
         </Card>
       </FlowFrame>
     )
