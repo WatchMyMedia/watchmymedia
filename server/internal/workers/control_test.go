@@ -24,6 +24,9 @@ import (
 //go:embed testdata/control-status.json
 var goldenStatus []byte
 
+//go:embed testdata/control-status-minimal.json
+var minimalStatus []byte
+
 // TestControlStatusGolden decodes the status every field of which the
 // golden file fills, as the Mac and Windows apps' tests decode the same
 // file, and writes it back the same: the three sides can't drift.
@@ -46,6 +49,29 @@ func TestControlStatusGolden(t *testing.T) {
 	}
 	if !bytes.Equal(append(out, '\n'), goldenStatus) {
 		t.Errorf("the status doesn't encode as the golden file has it:\n%s", out)
+	}
+}
+
+// TestControlStatusMinimal decodes the golden file's twin, which has only
+// the fields every status has: every other field is optional on each side.
+// A status with nothing optional set encodes as it.
+func TestControlStatusMinimal(t *testing.T) {
+	dec := json.NewDecoder(bytes.NewReader(minimalStatus))
+	dec.DisallowUnknownFields()
+	var st ControlStatus
+	if err := dec.Decode(&st); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	want := ControlStatus{Rev: 1, State: Finding, Name: "attic"}
+	if !reflect.DeepEqual(st, want) {
+		t.Errorf("decoded %+v", st)
+	}
+	out, err := json.MarshalIndent(want, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(append(out, '\n'), minimalStatus) {
+		t.Errorf("a status with nothing optional encodes as:\n%s", out)
 	}
 }
 
