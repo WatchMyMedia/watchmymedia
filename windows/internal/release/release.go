@@ -50,7 +50,6 @@ func Feed() (address, key string) { return feedURL, publicKey }
 // Release is a Windows installer in the release list.
 type Release struct {
 	Version   string // as the server says its version
-	Channel   string // stable or beta, as the list says
 	URL       string
 	Signature string // the installer's Ed25519 signature, base64
 	Length    int64
@@ -68,7 +67,6 @@ func Find(list []byte, version string) (Release, bool, error) {
 	var m struct {
 		Releases []struct {
 			Version string `json:"version"`
-			Channel string `json:"channel"`
 			Yanked  bool   `json:"yanked"`
 			Assets  map[string]struct {
 				URL       string `json:"url"`
@@ -87,7 +85,7 @@ func Find(list []byte, version string) (Release, bool, error) {
 		if want == "" || Bare(r.Version) != want || r.Yanked || !ok || a.URL == "" || a.Signature == "" {
 			continue
 		}
-		return Release{Version: want, Channel: r.Channel, URL: a.URL, Signature: a.Signature, Length: a.Size, SHA256: a.SHA256, Arguments: "/S"}, true, nil
+		return Release{Version: want, URL: a.URL, Signature: a.Signature, Length: a.Size, SHA256: a.SHA256, Arguments: "/S"}, true, nil
 	}
 	return Release{}, false, nil
 }

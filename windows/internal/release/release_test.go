@@ -103,9 +103,6 @@ func TestTheListGivesExactlyTheVersionAsked(t *testing.T) {
 	if r, ok, err := Find([]byte(yanked), "3.3.1"); ok || err != nil {
 		t.Errorf("found a withdrawn release: %+v %v", r, err)
 	}
-	if r, _, _ := Find(l, "3.3.1"); r.Channel != "stable" {
-		t.Errorf("channel %q", r.Channel)
-	}
 	// The list's size and hash are checked too, apart from the signature.
 	if r, _, _ := Find(l, "3.3.1"); r.Check(installer, key) != nil {
 		t.Fatal("the release itself")

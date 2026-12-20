@@ -77,7 +77,7 @@ This is a separate, pure-Go module. The server remains in `server/`.
   - The program keeps the server it follows and the server's pinned key
     (`server.json`), and the machine's id in `machine-id` beside it, which
     outlives Leave and other servers: only Join as a new machine replaces it,
-    and the app never removes it. The app never sets `WATCHMYMEDIA_WORKER_SERVER`
+    and only an uninstall from an account with no library removes it. The app never sets `WATCHMYMEDIA_WORKER_SERVER`
     or `WATCHMYMEDIA_WORKER_KEY_FILE`, and tells it a server with
     `POST /api/control/server` unless its status names that server's id. Servers
     are the same by id, never by address.
