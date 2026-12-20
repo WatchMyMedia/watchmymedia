@@ -86,20 +86,34 @@ func holdDir(path string) (*os.File, error) {
 	return os.NewFile(uintptr(fd), path), nil
 }
 
-// entry is a file's identity: its disk and inode.
-type entry struct{ dev, ino uint64 }
-
 // entryOf is the identity of the folder name in the held folder dir, not a
 // link.
 func entryOf(dir *os.File, name string) (entry, error) {
-	var st unix.Stat_t
-	if err := unix.Fstatat(int(dir.Fd()), name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-		return entry{}, err
-	}
-	if st.Mode&syscall.S_IFMT != syscall.S_IFDIR {
+	e, folder, err := identity(dir, name)
+	if err == nil && !folder {
 		return entry{}, fmt.Errorf("%s isn't a folder", name)
 	}
-	return entry{uint64(st.Dev), uint64(st.Ino)}, nil //nolint:gosec,unconvert // G115: identities, compared alone
+	return e, err
+}
+
+// identity is the identity of whatever name is in the held folder dir, a
+// link itself rather than what it leads to, and whether it is a folder.
+func identity(dir *os.File, name string) (e entry, folder bool, err error) {
+	var st unix.Stat_t
+	if err := unix.Fstatat(int(dir.Fd()), name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return entry{}, false, err
+	}
+	return entry{uint64(st.Dev), uint64(st.Ino)}, st.Mode&syscall.S_IFMT == syscall.S_IFDIR, nil //nolint:gosec,unconvert // G115: identities, compared alone
+}
+
+// syncDir writes the folder at path's names to the disk: on macOS through
+// to the disk's own cache, as File.Sync does.
+func syncDir(path string) error {
+	f, err := holdDir(path)
+	if err != nil {
+		return err
+	}
+	return errors.Join(f.Sync(), f.Close())
 }
 
 // sameEntry fails unless path still names the held folder dir, and its

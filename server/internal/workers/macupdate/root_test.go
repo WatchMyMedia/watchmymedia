@@ -415,3 +415,34 @@ func (h triesHandler) Handle(_ context.Context, r slog.Record) error {
 }
 func (h triesHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
 func (h triesHandler) WithGroup(string) slog.Handler      { return h }
+
+// When the old app can't be put back, the daemon's loop tries again when
+// the put back may, a minute on and doubling, not when the version wanted
+// may.
+func TestRootWaitsForAHeldPutBack(t *testing.T) {
+	ti := newTestInstall(t)
+	installKept(t, ti)
+	ti.mac.fail["check-app"] = CodeNotSigned
+	sys := &failBackSwap{fakeMac: ti.mac}
+	synctest.Test(t, func(t *testing.T) {
+		ti.in.Now = nil
+		ti.in.Sys = sys
+		var tl tells
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		r := NewRoot(ti.in, ti.in.Log, tl.tell, ti.quiesce)
+		go func() { _ = r.Run(ctx) }()
+		r.Want("3.3.2")
+		for _, step := range []struct {
+			wait  time.Duration
+			swaps int
+		}{{0, 1}, {59 * time.Second, 1}, {2 * time.Second, 2}, {2 * time.Minute, 3}} {
+			time.Sleep(step.wait)
+			synctest.Wait()
+			if sys.swaps != step.swaps {
+				t.Errorf("%s on: %d put backs tried, not %d", step.wait, sys.swaps, step.swaps)
+			}
+		}
+		cancel()
+	})
+}

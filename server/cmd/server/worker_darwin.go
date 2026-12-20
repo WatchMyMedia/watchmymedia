@@ -76,19 +76,48 @@ var confirmApp = func(dir string, log *slog.Logger) func(context.Context) error 
 }
 
 // confirmed runs confirm (macupdate.Installer.Confirm) and fails only when
-// the app it checked failed (macupdate.ErrUnconfirmed): anything else that
-// kept it from checking is logged, and the program goes on, for the next
-// start to check.
+// the app it checked failed and the old one is back
+// (macupdate.ErrUnconfirmed), or ctx ends. When the old one can't be put
+// back (macupdate.HeldError) nothing may run from the app in place, and
+// stopping would only have the same program started again: the start
+// holds, and runs confirm again at the time it gives, reading the clock at
+// least once a minute, since a timer stops while the Mac sleeps. Anything
+// else that kept it from checking is logged, and the program goes on, for
+// the next start to check.
 func confirmed(ctx context.Context, confirm func(context.Context) error, log *slog.Logger) error {
-	err := confirm(ctx)
-	if errors.Is(err, macupdate.ErrUnconfirmed) {
-		return err
+	var told time.Time
+	for {
+		err := confirm(ctx)
+		held, ok := errors.AsType[*macupdate.HeldError](err)
+		if !ok {
+			if errors.Is(err, macupdate.ErrUnconfirmed) {
+				return err
+			}
+			if err != nil {
+				log.Warn("can't check the app the last update put in place: the next start checks it", "err", err)
+			}
+			return nil
+		}
+		if !held.RetryAt.Equal(told) {
+			told = held.RetryAt
+			log.Error("the app the last update put in place failed its check, and the old one can't be put back yet: nothing runs until it is", "version", held.Version, "back", held.From, "retry", held.RetryAt, "err", held.Err)
+		}
+		t := time.NewTimer(min(max(time.Until(held.RetryAt), heldLeast), heldMost))
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return ctx.Err()
+		case <-t.C:
+		}
 	}
-	if err != nil {
-		log.Warn("can't check the app the last update put in place: the next start checks it", "err", err)
-	}
-	return nil
 }
+
+// A start held by a put back that failed (confirmed) waits at least
+// heldLeast and at most heldMost before it asks again.
+const (
+	heldLeast = time.Second
+	heldMost  = time.Minute
+)
 
 // daemonService is the launch daemon's service for its folder dir, with
 // the installer that moves its worker to its server's version; wait waits

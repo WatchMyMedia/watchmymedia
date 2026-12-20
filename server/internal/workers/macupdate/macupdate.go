@@ -207,9 +207,28 @@ var (
 	// check at a start of the program (Installer.Confirm), which runs from
 	// it: the program stops, for the app now in place to be started.
 	ErrUnconfirmed = errors.New("the app the last update put in place failed its check at its first start")
+	// ErrHeld: the app the last install put in place failed its check,
+	// and the app it swapped out couldn't be put back (HeldError).
+	ErrHeld = errors.New("the app the last update put in place failed its check, and the old one can't be put back yet")
 	// ErrNoInstaller: this build has no installer.
 	ErrNoInstaller = &Error{Code: CodeNoInstaller, Err: errors.New("this build has no installer: it was built without the feed's key or the signing team")}
 )
+
+// HeldError is ErrHeld for Version, the app in place, and From, the app
+// kept: nothing may run from the app in place, and the put back is tried
+// again at RetryAt. A program it is told to holds until then rather than
+// stopping, which would only start the app that failed again.
+type HeldError struct {
+	Version, From string
+	RetryAt       time.Time
+	Err           error
+}
+
+func (e *HeldError) Error() string {
+	return fmt.Sprintf("%s: %s failed its check, and %s can't be put back until %s: %v", ErrHeld, e.Version, e.From, e.RetryAt.UTC().Truncate(time.Second).Format(time.RFC3339), e.Err)
+}
+
+func (e *HeldError) Unwrap() []error { return []error{ErrHeld, e.Err} }
 
 // Check refuses version unless it is a release's, at the workers' floor or
 // later (internal/workers/floor), and not running's. Either may come as a

@@ -385,6 +385,32 @@ func TestTheDaemonChecksTheLastUpdateFirst(t *testing.T) {
 			t.Errorf("confirm %v: %v", tc.confirm, err)
 		}
 	}
+	// The old app can't be put back yet: nothing starts, and the check
+	// runs again at the time it gives, until it settles or the daemon
+	// stops.
+	held := &macupdate.HeldError{Version: "3.3.1", From: "3.3.0", RetryAt: time.Now(), Err: errors.New("the swap failed")}
+	did = nil
+	n := 0
+	settles := func(context.Context) error {
+		did = append(did, "confirm")
+		if n++; n < 3 {
+			return fmt.Errorf("start: %w", held)
+		}
+		return nil
+	}
+	if err := runDaemon(t.Context(), settles, start, log); err == nil || err.Error() != "stopped" || strings.Join(did, " ") != "confirm confirm confirm start run wait" {
+		t.Errorf("held twice: %v, did %v", err, did)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	did = nil
+	holds := func(context.Context) error {
+		did = append(did, "confirm")
+		cancel()
+		return held
+	}
+	if err := runDaemon(ctx, holds, start, log); !errors.Is(err, context.Canceled) || strings.Join(did, " ") != "confirm" {
+		t.Errorf("held, then stopped: %v, did %v", err, did)
+	}
 }
 
 // A worker the app started checks the app the last update put in place

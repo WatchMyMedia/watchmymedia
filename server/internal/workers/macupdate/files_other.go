@@ -40,3 +40,5 @@ func mapFile(path string, length int64) ([]byte, func(), error) {
 	}
 	return b, func() {}, nil
 }
+
+func syncDir(string) error { return nil }

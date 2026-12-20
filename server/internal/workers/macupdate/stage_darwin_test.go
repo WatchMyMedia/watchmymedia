@@ -684,13 +684,7 @@ type linkAtSwap struct {
 
 func (l *linkAtSwap) Swap(from *os.File, name string, to *os.File, toName string) error {
 	if l.n++; l.n == 1 {
-		staged := filepath.Join(from.Name(), name)
-		if err := os.Rename(staged, staged+".aside"); err != nil {
-			l.t.Fatal(err)
-		}
-		if err := os.Symlink(l.other, staged); err != nil {
-			l.t.Fatal(err)
-		}
+		linkInstead(l.t, from, name, l.other)
 	}
 	return l.Mac.Swap(from, name, to, toName)
 }

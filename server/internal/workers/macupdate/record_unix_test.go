@@ -90,3 +90,24 @@ func entryNames(t *testing.T, dir string) []string {
 	}
 	return names
 }
+
+// A record saved is on the disk, its folder's names included, before
+// save returns: the record saved before a swap is there whatever becomes
+// of the swap.
+func TestSaveWritesTheFolderToTheDisk(t *testing.T) {
+	was := syncFolder
+	t.Cleanup(func() { syncFolder = was })
+	dir := t.TempDir()
+	var synced []string
+	syncFolder = func(path string) error {
+		if _, err := os.Stat(filepath.Join(path, recordName)); err != nil {
+			t.Errorf("the folder was written before the record was in it: %v", err)
+		}
+		synced = append(synced, path)
+		return was(path)
+	}
+	r := Record{Kept: &Kept{Version: "3.3.1", Swapping: true}}
+	if err := r.save(dir); err != nil || !slices.Equal(synced, []string{dir}) {
+		t.Errorf("save: %v; synced %v", err, synced)
+	}
+}

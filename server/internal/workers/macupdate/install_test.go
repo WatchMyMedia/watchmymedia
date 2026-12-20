@@ -16,6 +16,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // fakeMac stands in for the Mac: it "mounts" an image by reading the app's
@@ -104,13 +106,15 @@ func (m *fakeMac) Check(_ context.Context, path string, _ Trust, version string)
 
 func (m *fakeMac) Sync(string) error { return m.step("sync") }
 
+// Swap swaps through the folders held, as RENAME_SWAP does: the staging
+// folder is renamed to the kept one before the swap.
 func (m *fakeMac) Swap(from *os.File, name string, to *os.File, toName string) error {
 	if err := m.step("swap"); err != nil {
 		return err
 	}
-	staged, app := filepath.Join(from.Name(), name), filepath.Join(to.Name(), toName)
-	tmp := app + ".swap"
-	return errors.Join(os.Rename(app, tmp), os.Rename(staged, app), os.Rename(tmp, staged))
+	f, a := int(from.Fd()), int(to.Fd())
+	tmp := toName + ".swap"
+	return errors.Join(unix.Renameat(a, toName, a, tmp), unix.Renameat(f, name, a, toName), unix.Renameat(a, tmp, f, name))
 }
 
 func (m *fakeMac) OS() string { return "27.3" }
@@ -1290,15 +1294,21 @@ type linkAtFakeSwap struct {
 
 func (l *linkAtFakeSwap) Swap(from *os.File, name string, to *os.File, toName string) error {
 	if l.n++; l.n == 1 {
-		staged := filepath.Join(from.Name(), name)
-		if err := os.Rename(staged, staged+".aside"); err != nil {
-			l.t.Fatal(err)
-		}
-		if err := os.Symlink(l.other, staged); err != nil {
-			l.t.Fatal(err)
-		}
+		linkInstead(l.t, from, name, l.other)
 	}
 	return l.fakeMac.Swap(from, name, to, toName)
+}
+
+// linkInstead moves name in the held folder dir aside and puts a link to
+// other in its place.
+func linkInstead(t *testing.T, dir *os.File, name, other string) {
+	t.Helper()
+	if err := unix.Renameat(int(dir.Fd()), name, int(dir.Fd()), name+".aside"); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Symlinkat(other, int(dir.Fd()), name); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // A link swapped in for the checked copy, though it leads to an app that
@@ -1413,14 +1423,16 @@ func TestTheNextStartRemovesTheOldApp(t *testing.T) {
 	}
 }
 
-// A program that isn't the version installed runs from an app put in
-// place since (by hand, or the old one back): that isn't the install's to
-// undo. The kept app goes, and nothing is checked or swapped.
+// An app put in place since (by hand, or the old one back) isn't the
+// install's to undo, whatever program runs: the kept app goes, and nothing
+// is checked or swapped.
 func TestAnAppPutInPlaceSinceIsLeftAlone(t *testing.T) {
 	ti := newTestInstall(t)
 	dir := installKept(t, ti)
+	if err := os.Rename(ti.app, ti.app+".aside"); err != nil {
+		t.Fatal(err)
+	}
 	writeVersion(t, ti.app, "3.3.2")
-	ti.in.Running = "3.3.2"
 	before := len(ti.mac.did())
 	if err := ti.in.Confirm(context.Background()); err != nil {
 		t.Fatal(err)
@@ -1482,24 +1494,54 @@ func (f *failBackSwap) Swap(from *os.File, name string, to *os.File, toName stri
 	return f.fakeMac.Swap(from, name, to, toName)
 }
 
-// When the old app can't be put back the program still stops, the
-// version's failure is recorded once, and the old app stays kept for the
-// next start, which puts it back.
+// When the old app can't be put back the program holds (a *HeldError, not
+// ErrUnconfirmed, which would only have the app that failed started
+// again), the version's failure is recorded once, and the old app stays
+// kept. The put back is tried again from a minute on, doubling to an hour,
+// with no check of the app in between, and puts it back once it can.
 func TestAnOldAppThatCantBePutBackStaysKept(t *testing.T) {
 	ti := newTestInstall(t)
 	dir := installKept(t, ti)
 	ti.mac.fail["check-app"] = CodeNotSigned
-	ti.in.Sys = &failBackSwap{fakeMac: ti.mac}
-	if err := ti.in.Confirm(context.Background()); !errors.Is(err, ErrUnconfirmed) {
-		t.Fatalf("%v", err)
+	sys := &failBackSwap{fakeMac: ti.mac}
+	ti.in.Sys = sys
+	checks := ti.mac.times("check-app")
+	held := func(after time.Duration) {
+		t.Helper()
+		err := ti.in.Confirm(context.Background())
+		var h *HeldError
+		if !errors.As(err, &h) || !errors.Is(err, ErrHeld) || errors.Is(err, ErrUnconfirmed) || !h.RetryAt.Equal(ti.now.Add(after)) || h.Version != "3.3.1" || h.From != "3.3.0" {
+			t.Fatalf("held for %s: %v", after, err)
+		}
 	}
+	held(time.Minute)
 	r := loadRecord(dir)
-	if r.Kept == nil || !r.Kept.Failed || r.try("3.3.1") == nil || r.try("3.3.1").Tries != 1 {
+	if r.Kept == nil || !r.Kept.Failed || r.Kept.BackTries != 1 || r.try("3.3.1") == nil || r.try("3.3.1").Tries != 1 {
 		t.Errorf("record %+v (kept %+v)", r, r.Kept)
 	}
 	if ti.installed() != "3.3.1" {
 		t.Errorf("installed %q", ti.installed())
 	}
+	// Before the next try: nothing is checked or swapped.
+	ti.later(30 * time.Second)
+	before := len(ti.mac.did())
+	if err := ti.in.Confirm(context.Background()); !errors.Is(err, ErrHeld) || sys.swaps != 1 || len(ti.mac.did()) != before {
+		t.Errorf("a start before the next try: %v, %d swaps, steps %v", err, sys.swaps, ti.mac.did()[before:])
+	}
+	ti.later(30 * time.Second)
+	held(2 * time.Minute)
+	ti.later(2 * time.Minute)
+	held(4 * time.Minute)
+	if n := ti.mac.times("check-app") - checks; n != 1 {
+		t.Errorf("the app was checked %d times", n)
+	}
+	for range 10 {
+		ti.later(time.Hour)
+		_ = ti.in.Confirm(context.Background())
+	}
+	ti.later(time.Hour)
+	held(time.Hour)
+	ti.later(time.Hour)
 	ti.in.Sys = ti.mac
 	if err := ti.in.Confirm(context.Background()); !errors.Is(err, ErrUnconfirmed) {
 		t.Fatalf("the next start: %v", err)
@@ -1607,8 +1649,9 @@ func TestAStartWaitsForTheLock(t *testing.T) {
 	}
 }
 
-// otherAtPutBack puts another folder at the app's name just after the swap
-// that was to put the old app back.
+// otherAtPutBack puts another folder at the app's name just before the
+// swap that was to put the old app back, after the look that found the
+// copy there, as an account that can write the app's folder could.
 type otherAtPutBack struct {
 	*fakeMac
 	t     *testing.T
@@ -1616,9 +1659,6 @@ type otherAtPutBack struct {
 }
 
 func (o *otherAtPutBack) Swap(from *os.File, name string, to *os.File, toName string) error {
-	if err := o.fakeMac.Swap(from, name, to, toName); err != nil {
-		return err
-	}
 	if o.swaps++; o.swaps == 1 {
 		app := filepath.Join(to.Name(), toName)
 		if err := os.Rename(app, app+".aside"); err != nil {
@@ -1626,19 +1666,27 @@ func (o *otherAtPutBack) Swap(from *os.File, name string, to *os.File, toName st
 		}
 		writeVersion(o.t, app, "3.3.9")
 	}
-	return nil
+	return o.fakeMac.Swap(from, name, to, toName)
 }
 
-// The old app counts as back only when the app's name holds it after the
-// swap: otherwise it is still kept, for the next start.
+// A put back whose swap took out another folder than the copy (what the
+// kept folder holds after says what went out) swaps again: that folder is
+// back at the app's name, the old app still kept, and the start holds.
 func TestThePutBackAppMustBeTheKeptOne(t *testing.T) {
 	ti := newTestInstall(t)
 	dir := installKept(t, ti)
 	ti.mac.fail["check-app"] = CodeNotSigned
-	ti.in.Sys = &otherAtPutBack{fakeMac: ti.mac, t: t}
+	sys := &otherAtPutBack{fakeMac: ti.mac, t: t}
+	ti.in.Sys = sys
 	err := ti.in.Confirm(context.Background())
-	if !errors.Is(err, ErrUnconfirmed) || !strings.Contains(err.Error(), "can't be put back") {
-		t.Errorf("%v", err)
+	if !errors.Is(err, ErrHeld) || !strings.Contains(err.Error(), "swapped again") || sys.swaps != 2 {
+		t.Errorf("%v (%d swaps)", err, sys.swaps)
+	}
+	if ti.installed() != "3.3.9" {
+		t.Errorf("the app's name holds %q, not the folder put there", ti.installed())
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, keptName, AppName, "Contents", "version")); err != nil || string(b) != "3.3.0" {
+		t.Errorf("kept %q (%v)", b, err)
 	}
 	if r := loadRecord(dir); r.Kept == nil || !r.Kept.Failed {
 		t.Errorf("record %+v", r)

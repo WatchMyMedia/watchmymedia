@@ -464,8 +464,8 @@ func syncs(t *testing.T) *[]string {
 	return &did
 }
 
-// identity is what syncs names path as, not following a link.
-func identity(t *testing.T, path string) string {
+// syncID is what syncs name path as, not following a link.
+func syncID(t *testing.T, path string) string {
 	t.Helper()
 	var st unix.Stat_t
 	if err := unix.Lstat(path, &st); err != nil {
@@ -499,9 +499,9 @@ func TestSyncWritesEveryFileThenTheDisk(t *testing.T) {
 	}
 	var want []string
 	for _, f := range files {
-		want = append(want, "fsync "+identity(t, f))
+		want = append(want, "fsync "+syncID(t, f))
 	}
-	want = append(want, "full "+identity(t, app))
+	want = append(want, "full "+syncID(t, app))
 	if !slices.Equal(*did, want) {
 		t.Errorf("wrote %v, want %v", *did, want)
 	}
@@ -531,7 +531,7 @@ func TestSwapWritesBothFoldersThenTheDisk(t *testing.T) {
 	if err := (Mac{}).Swap(ha, "x", hb, "y"); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"fsync " + identity(t, a), "fsync " + identity(t, b), "full " + identity(t, b)}
+	want := []string{"fsync " + syncID(t, a), "fsync " + syncID(t, b), "full " + syncID(t, b)}
 	if !slices.Equal(*did, want) {
 		t.Errorf("wrote %v, want %v", *did, want)
 	}

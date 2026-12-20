@@ -118,6 +118,10 @@ func (r *Root) Run(ctx context.Context) error {
 			continue
 		}
 		next = r.In.NextTry(want)
+		if held, ok := errors.AsType[*HeldError](err); ok {
+			// Nothing is installed until the old app is put back.
+			next = held.RetryAt
+		}
 		if !next.After(r.now()) {
 			// Not recorded (the folder or the lock): an hour, all the same.
 			r.Log.Warn("the worker's update can't start", "version", want, "err", err)

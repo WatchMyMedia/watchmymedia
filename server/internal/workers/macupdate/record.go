@@ -49,14 +49,49 @@ type Record struct {
 
 // Kept is an app swapped out and kept: Version is the version put in its
 // place, which Confirm checks the installed app as, and From the kept
-// app's. Failed says the install's failure is recorded already: the app
-// put in place failed its check there, and the kept one couldn't be put
-// back then.
+// app's. It is saved just before the swap (Swapping), so an installer
+// stopped at any point after leaves the next start what to settle. App is
+// the installed app's path, In the identity of the copy swapped in there,
+// and Out that of the app swapped out into keptName: the next start checks
+// the app's name only while it holds In, and puts back only Out. Failed
+// says the version's failure is recorded already: the app put in place
+// failed its check, and the kept one couldn't be put back then. A put back
+// that fails is tried again from a minute on, doubling to an hour
+// (BackTries, NextBack).
 type Kept struct {
-	Version string    `json:"version"`
-	From    string    `json:"from"`
-	At      time.Time `json:"at"`
-	Failed  bool      `json:"failed,omitempty"`
+	Version   string    `json:"version"`
+	From      string    `json:"from"`
+	At        time.Time `json:"at"`
+	App       string    `json:"app"`
+	In        entry     `json:"in"`
+	Out       entry     `json:"out"`
+	Swapping  bool      `json:"swapping,omitempty"`
+	Failed    bool      `json:"failed,omitempty"`
+	BackTries int       `json:"backTries,omitempty"`
+	NextBack  time.Time `json:"nextBack,omitzero"`
+}
+
+// entry is a file's identity: its disk and inode, which a rename or a swap
+// keeps.
+type entry struct {
+	Dev uint64 `json:"dev"`
+	Ino uint64 `json:"ino"`
+}
+
+// Put backs that fail are tried again after a minute, doubling to an hour.
+const (
+	firstBack = time.Minute
+	mostBack  = time.Hour
+)
+
+// backAfter is how long to wait after the tries'th failed put back in a
+// row.
+func backAfter(tries int) time.Duration {
+	wait := firstBack
+	for i := 1; i < tries && wait < mostBack; i++ {
+		wait *= 2
+	}
+	return min(wait, mostBack)
 }
 
 // Try is a version's failures in a row: the last one's code and words, and
@@ -238,8 +273,14 @@ func loadRecord(dir string) Record {
 	return r
 }
 
+// syncFolder writes a folder's names to the disk (syncDir); tests stand
+// in.
+var syncFolder = syncDir
+
 // save writes the record whole, through a file made new beside it, which
-// goes whether or not the record could be written.
+// goes whether or not the record could be written, and writes the folder's
+// names to the disk after: a record saved before a swap is on the disk
+// before the swap is.
 func (r *Record) save(dir string) error {
 	b, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
@@ -258,10 +299,11 @@ func (r *Record) save(dir string) error {
 	if err == nil {
 		err = os.Rename(tmp, filepath.Join(dir, recordName))
 	}
-	if err != nil {
-		if rmErr := os.Remove(tmp); rmErr != nil && !errors.Is(rmErr, fs.ErrNotExist) {
-			err = errors.Join(err, rmErr)
-		}
+	if err == nil {
+		return syncFolder(dir)
+	}
+	if rmErr := os.Remove(tmp); rmErr != nil && !errors.Is(rmErr, fs.ErrNotExist) {
+		err = errors.Join(err, rmErr)
 	}
 	return err
 }
