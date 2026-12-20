@@ -276,13 +276,15 @@ final class WorkerController {
     /// The bundle's program failed its check: what runs from the bundle
     /// stops and nothing more starts from it, and the app the installer
     /// kept, if one passes the same check, is put back, which quits this
-    /// app as an update does.
+    /// app as an update does. Only while the app runs the program: the
+    /// service's runs on as launchd started it, and putting back would
+    /// wait for it to end.
     private func refuseProgram() {
         guard !programRefused else { return }
         programRefused = true
         installer.cancel()
         stop()
-        if installer.putBack(Versions.app, folder: appFolder) {
+        if !runsAsService, installer.putBack(Versions.app, folder: appFolder) {
             puttingBack = true
             quitForUpdate?()
         }

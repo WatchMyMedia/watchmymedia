@@ -899,12 +899,17 @@ final class StartsTests: XCTestCase {
         XCTAssertEqual(items.service, .enabled)
 
         // An update whose program fails its check: the definition isn't
-        // taken, and the card says why.
+        // taken, and the card says why. The service's program runs on, so
+        // the app the installer kept isn't put back, and the app stays.
+        try harness.writeKeptProgram()
         harness.check.refuse(harness.root.appendingPathComponent("watchmymedia"))
         items.serviceDefinition = Data("third".utf8)
+        XCTAssertTrue(app.worker.runsAsService)
         await app.renewService()
         XCTAssertEqual(items.calls.count, 3, "\(items.calls)")
         XCTAssertEqual(app.worker.programFault, .notOurs(puttingBack: false))
+        XCTAssertFalse(app.worker.puttingBack)
+        XCTAssertEqual(harness.quits, 0)
         await withCheckedContinuation { done in app.worker.stop { done.resume() } }
     }
 

@@ -137,9 +137,11 @@ that signed the app itself (`HelperCheck`; an ad hoc build, whose signature has 
 team, checks the identifier alone), and once it runs, the process by its pid, before it
 tells it anything. A program that fails either is stopped with its process group, so
 with anything it started before the check, nothing more starts from
-the bundle, and the menu, Settings and setup say so. When the installer kept the app
-it replaced, that app's own program, once it passes the same checks, puts it back
-(`worker-update --put-back <version>`), and the app quits as for an update. The tests'
+the bundle, and the menu, Settings and setup say so. When the app runs the worker
+itself and the installer kept the app it replaced, that app's own program, once it
+passes the same checks, puts it back (`worker-update --put-back <version>`), and the
+app quits as for an update. The service's program runs on as launchd started it, so
+then nothing is put back. The tests'
 scripts pass a stand-in (`StandInCheck`); `HelperCheckTests` compile small programs
 with `cc` and sign them ad hoc to check the real one. Started before anyone logs in,
 it runs as the launch daemon in `macos/LaunchDaemons/` instead, which `build-app.sh`
