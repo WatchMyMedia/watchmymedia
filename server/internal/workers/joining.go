@@ -430,7 +430,11 @@ func (c *Client) ask(ctx context.Context) error {
 		case errors.As(err, &refused):
 			wait = c.refused(refused.why)
 		case errors.Is(err, errUnknown):
-			wait, err = c.askOnce(ctx)
+			// The ask names the hello just said: none when the machine has
+			// no key to say one with.
+			var fresh *unknownHere
+			errors.As(err, &fresh)
+			wait, err = c.askOnce(ctx, fresh)
 			if err != nil {
 				return err
 			}
@@ -450,11 +454,12 @@ func (c *Client) ask(ctx context.Context) error {
 	return ctx.Err()
 }
 
-// askOnce makes a request to join and waits for its answer: 0 once the
-// machine is approved, else how long to wait before asking again.
-func (c *Client) askOnce(ctx context.Context) (time.Duration, error) {
+// askOnce makes a request to join, naming the hello fresh, and waits for
+// its answer: 0 once the machine is approved, else how long to wait
+// before asking again.
+func (c *Client) askOnce(ctx context.Context, fresh *unknownHere) (time.Duration, error) {
 	c.set(func(st *ControlStatus) { st.State, st.Error, st.Code, st.ExpiresAt = Asking, "", "", nil })
-	made, why, err := c.request(ctx)
+	made, why, err := c.request(ctx, fresh)
 	switch {
 	case ctx.Err() != nil:
 		return 0, ctx.Err()
@@ -483,19 +488,20 @@ func (c *Client) askOnce(ctx context.Context) (time.Duration, error) {
 }
 
 // request makes a request to join, with the machine's ID and the public
-// half of its key: what the server made, or why it refused. The server's
-// public key, in the reply, is pinned the first time.
-func (c *Client) request(ctx context.Context) (askReply, *askRefusal, error) {
+// half of its key, signed over fresh, the hello the server just answered:
+// what the server made, or why it refused. The server's public key, in the
+// reply, is pinned the first time.
+func (c *Client) request(ctx context.Context, fresh *unknownHere) (askReply, *askRefusal, error) {
 	c.stMu.Lock()
 	own := c.own
 	c.stMu.Unlock()
-	if own == nil {
+	if own == nil || fresh == nil {
 		return askReply{}, nil, errUnknown
 	}
 	var made askReply
 	ask := askRequest{MachineID: c.askingMachine(), PublicKey: encodeKey(publicOf(own)), Name: c.Name(), Version: c.cfg.Version,
 		Install: c.cfg.Install, System: c.system()}
-	ask.sign(own)
+	ask.sign(own, fresh.nonceW, fresh.nonceS)
 	status, why, err := c.post(ctx, askPath, ask, &made)
 	switch {
 	case err != nil:
@@ -508,6 +514,8 @@ func (c *Client) request(ctx context.Context) (askReply, *askRefusal, error) {
 	case !requestID(made.ID):
 		return askReply{}, nil, errors.New("the server's answer to asking has no request")
 	}
+	// Counted on this machine's clock, which may differ from the server's.
+	made.until = time.Now().Add(time.Duration(cmp.Or(made.ExpiresIn, seconds(askFor))) * time.Second)
 	server, err := decodeKey(made.Server.PublicKey)
 	if err != nil {
 		return askReply{}, nil, errors.New("the server's answer to asking has no key")
@@ -594,8 +602,8 @@ func askingLines(server ServerRef, name, code string) [3]string {
 // again or follow another server) is withdrawn.
 func (c *Client) await(ctx context.Context, made askReply) (approved bool, again time.Duration) {
 	answered := false
-	if made.ExpiresAt.IsZero() {
-		made.ExpiresAt = time.Now().Add(askFor)
+	if made.until.IsZero() {
+		made.until = time.Now().Add(askFor)
 	}
 	c.stMu.Lock()
 	c.asking = &made
@@ -623,18 +631,19 @@ func (c *Client) await(ctx context.Context, made askReply) (approved bool, again
 	}
 	c.set(func(st *ControlStatus) {
 		st.State, st.Error, st.Code, st.Request = Waiting, "", made.Code, made.ID
-		exp := made.ExpiresAt
+		// The machine's apps read it on the machine's clock.
+		exp := made.until
 		st.ExpiresAt = &exp
 	})
 	for ctx.Err() == nil {
 		// Held no later than the request's time is up.
-		held, cancel := context.WithDeadline(ctx, made.ExpiresAt)
+		held, cancel := context.WithDeadline(ctx, made.until)
 		a, status, err := c.answer(held, made)
 		cancel()
 		switch {
 		case ctx.Err() != nil:
 			return false, 0
-		case err != nil && !time.Now().Before(made.ExpiresAt):
+		case err != nil && !time.Now().Before(made.until):
 			// Its time is up: the server has forgotten it, whether or not
 			// it can say so.
 			answered = true
@@ -643,7 +652,7 @@ func (c *Client) await(ctx context.Context, made askReply) (approved bool, again
 			return false, time.Second
 		case err != nil:
 			c.log.Warn("worker can't hear whether it was approved; asking again", "err", err)
-			if !sleep(ctx, min(5*time.Second, time.Until(made.ExpiresAt))) {
+			if !sleep(ctx, min(5*time.Second, time.Until(made.until))) {
 				return false, 0
 			}
 		case status == http.StatusNotFound:

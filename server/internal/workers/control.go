@@ -155,7 +155,7 @@ type ControlStatus struct {
 	// admin, and left out otherwise: the code the admin types, the
 	// request's ID (16 lowercase hex digits, as the server's admins list
 	// it, an approval link names it and redeem takes it) and when it runs
-	// out.
+	// out, by this machine's clock.
 	Code      string     `json:"code,omitempty"`
 	Request   string     `json:"request,omitempty"`
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
