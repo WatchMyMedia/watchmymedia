@@ -102,6 +102,22 @@ final class SetupTests: XCTestCase {
                        "the program names the version once the server proved it")
     }
 
+    /// Setup's last page says how the Mac runs from now on, as Starts has
+    /// it: not "when you log in" when Open at Login is off, or when it runs
+    /// before anyone logs in.
+    func testTheReadyPageSaysWhenItStarts() throws {
+        XCTAssertEqual(ReadyPage.lead(server: "Robin's server", starts: .atLogin),
+            "Robin's server sends it plays to convert by itself. WatchMyMedia stays in the menu bar and starts when you log in; to keep it converting with nobody logged in, choose Before anyone logs in in Settings.")
+        XCTAssertEqual(ReadyPage.lead(server: "Robin's server", starts: .whenOpened),
+            "Robin's server sends it plays to convert by itself. WatchMyMedia stays in the menu bar and converts while it's open; to start it when you log in, or with nobody logged in, choose under Starts in Settings.")
+        XCTAssertEqual(ReadyPage.lead(server: "Robin's server", starts: .beforeLogin),
+            "Robin's server sends it plays to convert by itself. It keeps converting with nobody logged in, and WatchMyMedia stays in the menu bar to show how it's doing.")
+        let setup = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Sources/WatchMyMedia/SetupWindow.swift"), encoding: .utf8)
+        XCTAssertTrue(setup.contains("automatic: worker.updatesAutomatically, starts: model.starts)"))
+        XCTAssertTrue(setup.contains("Heading(title: title, lead: Self.lead(server: server, starts: starts))"))
+    }
+
     /// A server on a development build: the program names no update for a
     /// version no feed lists, so this Mac says how to get it rather than
     /// Updating for ever.

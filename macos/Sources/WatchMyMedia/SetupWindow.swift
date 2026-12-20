@@ -89,7 +89,7 @@ struct SetupWindow: View {
             ProgressView().progressViewStyle(.linear).padding(.top, 20).frame(maxWidth: 320)
         case .ready:
             ReadyPage(title: page.title(server: worker.serverName, code: nil), server: worker.serverName, name: worker.name, limit: worker.status?.limit ?? 0,
-                      keepAwake: worker.keepAwake, automatic: worker.updatesAutomatically)
+                      keepAwake: worker.keepAwake, automatic: worker.updatesAutomatically, starts: model.starts)
         case .updating(let version, let step):
             Heading(icon: true, title: page.title(server: worker.serverName, code: nil),
                     lead: Self.updating(version, step: step, server: worker.serverName))
@@ -447,13 +447,27 @@ private struct OtherServerSheet: View {
 }
 
 /// Setup 3: what changed, and the defaults it took.
-private struct ReadyPage: View {
+struct ReadyPage: View {
     let title: String
     let server: String
     let name: String
     let limit: Int
     let keepAwake: Bool
     let automatic: Bool
+    let starts: WorkerStart
+
+    /// What the Mac does from now on, as Starts has it.
+    static func lead(server: String, starts: WorkerStart) -> String {
+        let sends = "\(server) sends it plays to convert by itself."
+        switch starts {
+        case .atLogin:
+            return "\(sends) WatchMyMedia stays in the menu bar and starts when you log in; to keep it converting with nobody logged in, choose Before anyone logs in in Settings."
+        case .whenOpened:
+            return "\(sends) WatchMyMedia stays in the menu bar and converts while it's open; to start it when you log in, or with nobody logged in, choose under Starts in Settings."
+        case .beforeLogin:
+            return "\(sends) It keeps converting with nobody logged in, and WatchMyMedia stays in the menu bar to show how it's doing."
+        }
+    }
 
     var body: some View {
         Image(systemName: "checkmark.circle.fill")
@@ -461,8 +475,7 @@ private struct ReadyPage: View {
             .foregroundStyle(Color.brand)
             .padding(.bottom, 12)
             .accessibilityHidden(true)
-        Heading(title: title,
-                lead: "\(server) sends it plays to convert by itself. WatchMyMedia stays in the menu bar and starts when you log in; to keep it converting with nobody logged in, choose Before anyone logs in in Settings.")
+        Heading(title: title, lead: Self.lead(server: server, starts: starts))
         Form {
             LabeledContent("Name on \(server)", value: name)
             LabeledContent("Plays at once", value: limit > 0 ? "Up to \(limit), as tested" : "As tested")
