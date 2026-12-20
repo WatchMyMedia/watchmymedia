@@ -277,6 +277,8 @@ type pending struct {
 // to the database. A grant cancelled and then the request approved are
 // told in that order, so the approval is what is kept.
 type telling struct {
+	// bg runs the telling: the server's, which Close waits for.
+	bg    *background
 	mu    sync.Mutex
 	queue []func()
 	busy  bool
@@ -288,8 +290,9 @@ func (t *telling) add(f func()) {
 	defer t.mu.Unlock()
 	t.queue = append(t.queue, f)
 	if !t.busy {
-		t.busy = true
-		go t.run()
+		// A server that has stopped tells no one: its next start signs
+		// out every sign-in made for an approval.
+		t.busy = t.bg.do(t.run)
 	}
 }
 
@@ -717,7 +720,8 @@ func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
 	}
 	s.noteName(r.Context())
 	p := &pending{ID: newToken()[:16], MachineID: machine, Name: name, Install: installKind(req.Install), System: req.System.clean(),
-		Address: from, AskedAt: now, ExpiresAt: now.Add(askFor), secret: newToken(), public: public, answered: make(chan struct{}), gone: make(chan struct{})}
+		Address: from, AskedAt: now, ExpiresAt: now.Add(askFor), secret: newToken(), public: public, answered: make(chan struct{}), gone: make(chan struct{}),
+		telling: telling{bg: &s.bg}}
 	if why, status, err := s.addAsk(r.Context(), p, now); err != nil {
 		s.log.Error("workers: a request can't be named", "err", err)
 		http.Error(w, "the server could not read its workers", http.StatusInternalServerError)
