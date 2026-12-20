@@ -6781,6 +6781,32 @@ export interface components {
             /** @description Apply a proposal that needs a look. Without it only a ready one is applied. */
             anyway?: boolean;
         };
+        ApprovalEnded: {
+            detail: string;
+            /** @description How the request this sign-in was made to approve ended. Absent while the server can't yet say (the request was being approved as the sign-in ended), and on servers that don't tell. */
+            outcome?: components["schemas"]["ApprovalOutcome"];
+            /** Format: int64 */
+            status: number;
+            title: string;
+            /** @description Always the approval-ended problem type. */
+            type: string;
+        };
+        ApprovalOutcome: {
+            /**
+             * Format: int64
+             * @description approved: the ID of the worker's own key, its keyId on getWorkers.
+             */
+            keyId?: number;
+            /** @description The ID of the request the sign-in was made to approve. */
+            request: string;
+            /**
+             * @description approved: by anyone; turned-away; gone: withdrawn or replaced by its machine, or run out; waiting: the request still waits and only the sign-in ended (its grant was cancelled as the page was left, or it was signed out), so the page may sign in for it again.
+             * @enum {string}
+             */
+            state: "approved" | "turned-away" | "gone" | "waiting";
+            /** @description approved: the worker it made, by name, as getWorker takes it; getWorkers names its request too. */
+            worker?: string;
+        };
         ApproveWorkerRequestInputBody: {
             /** @description The four characters the machine shows, typed by the admin; lower case is taken as upper. */
             code: string;
@@ -7012,6 +7038,8 @@ export interface components {
              * @enum {string}
              */
             confirmedWith?: "password" | "passkey";
+            /** @description The ID of the machine's request this sign-in was made only to approve (login's forApproval): it ends with the request. Absent for any other sign-in, while signed out, and on servers below API level 48. Once it ends, a route that needs a sign-in answers 401 approval-ended with how the request ended (ApprovalEnded). */
+            forApproval?: string;
             onAdminNetwork?: boolean;
             /** @description Someone has a passkey for the address this request came to, so the sign-in page offers passkeys. Absent on older servers and while passkeys are off. */
             passkeys?: boolean;
@@ -15128,6 +15156,8 @@ export interface components {
             paused: boolean;
             /** @description Why it is in its state, in a sentence; absent while it is ready. */
             reason?: string;
+            /** @description The ID of the request to join it was approved from, as an approval link names it, so a page approving that request finds the worker it made. Kept in memory until that request's ten minutes would have run out, and a minute after: absent then, after the server restarts, and for a worker that joins with a shared key. */
+            request?: string;
             /** @description Paused or stopping with nothing left to convert: stopping its machine now stops no play. */
             safeToStop: boolean;
             /** @description It converts on its processor: it found no GPU it can use. */
@@ -15215,6 +15245,8 @@ export interface components {
             plays: components["schemas"]["ActivityLivePlay"][];
             /** @description Why it is in its state, in a sentence; absent while it is ready. */
             reason?: string;
+            /** @description The ID of the request to join it was approved from, as an approval link names it, so a page approving that request finds the worker it made. Kept in memory until that request's ten minutes would have run out, and a minute after: absent then, after the server restarts, and for a worker that joins with a shared key. */
+            request?: string;
             /** @description Paused or stopping with nothing left to convert: stopping its machine now stops no play. */
             safeToStop: boolean;
             /** @description It converts on its processor: it found no GPU it can use. */
@@ -25691,6 +25723,15 @@ export interface operations {
                     "application/json": components["schemas"]["WorkersHub"];
                 };
             };
+            /** @description Not signed in. For the cookie of a sign-in made to approve a machine's request that has ended, the approval-ended problem, with how the request ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApprovalEnded"];
+                };
+            };
             /** @description Error */
             default: {
                 headers: {
@@ -25747,6 +25788,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkerRequestsOutputBody"];
+                };
+            };
+            /** @description Not signed in. For the cookie of a sign-in made to approve a machine's request that has ended, the approval-ended problem, with how the request ended. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApprovalEnded"];
                 };
             };
             /** @description Error */

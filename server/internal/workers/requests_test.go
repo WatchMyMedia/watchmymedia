@@ -1391,29 +1391,32 @@ func (s *Server) RequestByCode(code string) (RequestInfo, error) {
 	return *found, nil
 }
 
-// A sign-in made to approve a request ends with it: its end runs once
-// when the request is approved, by its code or by redeeming a grant, is
-// turned away, has its grant cancelled, is withdrawn or replaced by its
-// machine, or runs out; and a request that isn't waiting takes none.
+// A sign-in made to approve a request ends with it, told how: its end
+// runs once when the request is approved, by its code or by redeeming a
+// grant (with the worker made and its key), is turned away, has its
+// grant cancelled (still waiting), is withdrawn or replaced by its
+// machine, or runs out (gone); and a request that isn't waiting takes
+// none. The worker approved names its request.
 func TestSignInsEndWithTheirRequest(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	tied := func(t *testing.T, srv *Server, id string) <-chan struct{} {
+	tied := func(t *testing.T, srv *Server, id string) <-chan Ended {
 		t.Helper()
 		until, err := srv.WaitingUntil(id)
 		if err != nil || until.IsZero() {
 			t.Fatalf("waiting until %v, %v", until, err)
 		}
-		ended := make(chan struct{}, 4)
-		if err := srv.ForApproval(id, func() { ended <- struct{}{} }); err != nil {
+		ended := make(chan Ended, 4)
+		if err := srv.ForApproval(id, func(how Ended) { ended <- how }); err != nil {
 			t.Fatal(err)
 		}
 		return ended
 	}
-	endsOnce := func(t *testing.T, ended <-chan struct{}, then func()) {
+	endsOnce := func(t *testing.T, ended <-chan Ended, then func()) Ended {
 		t.Helper()
+		var how Ended
 		select {
-		case <-ended:
+		case how = <-ended:
 		case <-time.After(10 * time.Second):
 			t.Fatal("the sign-in didn't end")
 		}
@@ -1425,18 +1428,21 @@ func TestSignInsEndWithTheirRequest(t *testing.T) {
 			t.Error("the sign-in ended twice")
 		case <-time.After(50 * time.Millisecond):
 		}
+		return how
 	}
 	for _, c := range []struct {
 		what string
 		end  func(t *testing.T, p *pool, made askReply)
 		// waits is that the request goes on waiting.
 		waits bool
+		// how is how the sign-in is told it ended.
+		how string
 	}{
 		{"approved with its code", func(t *testing.T, p *pool, made askReply) {
 			if _, err := p.srv.Approve(ctx, made.ID, made.Code, "admin"); err != nil {
 				t.Fatal(err)
 			}
-		}, false},
+		}, false, EndedApproved},
 		{"approved on the machine with a grant", func(t *testing.T, p *pool, made askReply) {
 			grant, _, err := p.srv.Grant(made.ID, "admin")
 			if err != nil {
@@ -1446,12 +1452,12 @@ func TestSignInsEndWithTheirRequest(t *testing.T) {
 			if status, b := p.call(t, http.MethodPost, askPath+"/"+made.ID+"/redeem", "", bytes.NewReader(body)); status != http.StatusNoContent {
 				t.Fatalf("redeeming: %d %s", status, b)
 			}
-		}, false},
+		}, false, EndedApproved},
 		{"turned away", func(t *testing.T, p *pool, made askReply) {
 			if err := p.srv.TurnAway(made.ID); err != nil {
 				t.Fatal(err)
 			}
-		}, false},
+		}, false, EndedTurnedAway},
 		{"its grant cancelled", func(t *testing.T, p *pool, made askReply) {
 			if _, _, err := p.srv.Grant(made.ID, "admin"); err != nil {
 				t.Fatal(err)
@@ -1462,17 +1468,17 @@ func TestSignInsEndWithTheirRequest(t *testing.T) {
 			if !slices.ContainsFunc(p.srv.Requests(), func(r RequestInfo) bool { return r.ID == made.ID }) {
 				t.Error("cancelling the grant ended the request")
 			}
-		}, true},
+		}, true, EndedWaiting},
 		{"withdrawn", func(t *testing.T, p *pool, made askReply) {
 			if status, b := p.call(t, http.MethodDelete, askPath+"/"+made.ID, made.Secret, nil); status != http.StatusNoContent {
 				t.Fatalf("withdrawing: %d %s", status, b)
 			}
-		}, false},
+		}, false, EndedGone},
 		{"replaced by its machine asking again", func(t *testing.T, p *pool, made askReply) {
 			if status, again, why := p.askFrom(t, mac, "192.168.77.30"); status != http.StatusOK || again.ID == made.ID {
 				t.Fatalf("asking again: %d %+v %+v", status, again, why)
 			}
-		}, false},
+		}, false, EndedGone},
 	} {
 		t.Run(c.what, func(t *testing.T) {
 			t.Parallel()
@@ -1482,20 +1488,31 @@ func TestSignInsEndWithTheirRequest(t *testing.T) {
 			c.end(t, p, made)
 			if c.waits {
 				// A sign-in made after it ends when the request does.
-				endsOnce(t, ended, nil)
+				if how := endsOnce(t, ended, nil); how != (Ended{How: c.how}) {
+					t.Errorf("told %+v", how)
+				}
 				again := tied(t, p.srv, made.ID)
 				if err := p.srv.TurnAway(made.ID); err != nil {
 					t.Fatal(err)
 				}
-				endsOnce(t, again, nil)
+				if how := endsOnce(t, again, nil); how != (Ended{How: EndedTurnedAway}) {
+					t.Errorf("then told %+v", how)
+				}
 				return
 			}
 			// The machine hearing its answer forgets the request too.
-			endsOnce(t, ended, func() { p.answerTo(t, made.ID, made.Secret) })
+			how := endsOnce(t, ended, func() { p.answerTo(t, made.ID, made.Secret) })
+			if c.how != EndedApproved {
+				if how != (Ended{How: c.how}) {
+					t.Errorf("told %+v", how)
+				}
+			} else if list, err := p.srv.Workers(ctx); err != nil || len(list) != 1 || how != (Ended{How: c.how, Worker: list[0].Name, KeyID: *list[0].KeyID}) || list[0].Request != made.ID {
+				t.Errorf("told %+v of %+v, %v", how, list, err)
+			}
 			if _, err := p.srv.WaitingUntil(made.ID); !errors.Is(err, ErrNoSuchRequest) {
 				t.Errorf("waiting once ended: %v", err)
 			}
-			if err := p.srv.ForApproval(made.ID, func() { t.Error("tied to a request that ended") }); !errors.Is(err, ErrNoSuchRequest) {
+			if err := p.srv.ForApproval(made.ID, func(Ended) { t.Error("tied to a request that ended") }); !errors.Is(err, ErrNoSuchRequest) {
 				t.Errorf("tied to a request that ended: %v", err)
 			}
 		})
@@ -1519,8 +1536,8 @@ func TestSignInsEndWithTheirRequest(t *testing.T) {
 			start := time.Now()
 			// The sign-in ends on a goroutine of its own: what it says
 			// comes back over a channel, which the race detector sees.
-			ended := make(chan struct{}, 2)
-			if err := srv.ForApproval(made.ID, func() { ended <- struct{}{} }); err != nil {
+			ended := make(chan Ended, 2)
+			if err := srv.ForApproval(made.ID, func(how Ended) { ended <- how }); err != nil {
 				t.Fatal(err)
 			}
 			time.Sleep(askFor - time.Second)
@@ -1533,7 +1550,9 @@ func TestSignInsEndWithTheirRequest(t *testing.T) {
 			if len(ended) != 1 || !until.Equal(start.Add(askFor)) {
 				t.Errorf("ended %d times at %v, the request until %v", len(ended), time.Since(start), until.Sub(start))
 			}
-			<-ended
+			if how := <-ended; how != (Ended{How: EndedGone}) {
+				t.Errorf("told %+v", how)
+			}
 		})
 	})
 	t.Run("unknown", func(t *testing.T) {
@@ -1542,7 +1561,7 @@ func TestSignInsEndWithTheirRequest(t *testing.T) {
 		if _, err := p.srv.WaitingUntil("4be0a3c19d2f7e65"); !errors.Is(err, ErrNoSuchRequest) {
 			t.Errorf("waiting until: %v", err)
 		}
-		if err := p.srv.ForApproval("4be0a3c19d2f7e65", func() {}); !errors.Is(err, ErrNoSuchRequest) {
+		if err := p.srv.ForApproval("4be0a3c19d2f7e65", func(Ended) {}); !errors.Is(err, ErrNoSuchRequest) {
 			t.Errorf("tied to no request: %v", err)
 		}
 	})
@@ -1591,5 +1610,28 @@ func TestApproveNeedsACode(t *testing.T) {
 	}
 	if _, err := p.srv.Approve(t.Context(), made.ID, made.Code, "admin"); err != nil {
 		t.Errorf("approving with its code: %v", err)
+	}
+}
+
+// The request a worker was approved from is kept until its request's ten
+// minutes would have run out, and EndedKept after; a later approval
+// forgets those past their time.
+func TestApprovedFromIsKeptForItsTime(t *testing.T) {
+	t.Parallel()
+	start := time.Now()
+	a := &asks{}
+	first := &pending{ID: "4be0a3c19d2f7e65", ExpiresAt: start.Add(askFor)}
+	a.approvedLocked(7, first, start)
+	end := start.Add(askFor + EndedKept)
+	if got := a.requestsOf(end.Add(-time.Second)); got[7] != first.ID {
+		t.Errorf("just before its time: %v", got)
+	}
+	if got := a.requestsOf(end); len(got) != 0 {
+		t.Errorf("at its time: %v", got)
+	}
+	second := &pending{ID: "9c1e5a0b7d3f2468", ExpiresAt: end.Add(askFor)}
+	a.approvedLocked(8, second, end)
+	if len(a.from) != 1 || a.from[8].request != second.ID {
+		t.Errorf("kept %v", a.from)
 	}
 }

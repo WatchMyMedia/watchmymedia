@@ -779,7 +779,15 @@ request's, ten minutes at most, which use never slides
 turned away, its grant cancelled, withdrawn, asked again, run out) signs
 it out through `Server.ForApproval`, and the server's start signs out
 every one (`startAuth`; `TestApprovalSignIns`, `TestSignInsEndWithTheirRequest`,
-`TestApprovalSignIn`, `TestStartEndsApprovals`). Who approved and when
+`TestApprovalSignIn`, `TestStartEndsApprovals`). The auth status names
+such a sign-in's request (`forApproval`). Once it ends, its cookie, and
+no other, gets a 401 `approval-ended` from the routes that need a sign-in,
+with how the request ended (`outcome`: approved, with the worker made and
+its key; turned away; gone; or waiting, when only the sign-in ended),
+kept in memory by the token's SHA-256 until the request's ten minutes
+and `workers.EndedKept` have passed (`approvalSignIns`,
+`TestApprovalEndedToItsBrowserAlone`); for as long, a worker approved
+from a request names it to admins (`request`). Who approved and when
 is kept with the worker (`approvedBy`, `approvedAt`). The admin's routes
 are `getWorkerRequests`, `approveWorkerRequest` and `grantWorkerRequest`
 (password away from home), `cancelWorkerGrant`, `turnAwayWorkerRequest`

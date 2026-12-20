@@ -192,6 +192,10 @@ type WorkerInfo struct {
 	// worker that joined with a shared key.
 	ApprovedBy string
 	ApprovedAt time.Time
+	// Request is the ID of the request it was approved from, kept in
+	// memory as long as how that request ended (EndedKept): "" after, after
+	// a restart and for a worker that joined with a shared key.
+	Request string
 	// DuplicateFrom is the address of another copy of its own key that
 	// the server refused while it was joined, in the last duplicateFor.
 	DuplicateFrom string
@@ -216,6 +220,7 @@ func (s *Server) Workers(ctx context.Context) ([]WorkerInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	from := s.asks.requestsOf(now)
 	s.mu.Lock()
 	joined := map[string]*worker{}
 	for _, wk := range s.workers {
@@ -233,6 +238,9 @@ func (s *Server) Workers(ctx context.Context) ([]WorkerInfo, error) {
 			FirstSeen: db.ParseTime(r.FirstSeen), LastSeen: db.ParseTime(r.LastSeen), Install: r.Install, ApprovedBy: r.ApprovedBy}
 		if r.ApprovedAt != "" {
 			info.ApprovedAt = db.ParseTime(r.ApprovedAt)
+		}
+		if r.KeyID != nil {
+			info.Request = from[*r.KeyID]
 		}
 		if r.System != "" {
 			var sys System

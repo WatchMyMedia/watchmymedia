@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math/big"
 	"net/http"
 	"slices"
@@ -263,7 +264,43 @@ type pending struct {
 	grant *grant
 	// signIns end the sign-ins made to approve it (ForApproval), run once
 	// it ends or its grant is cancelled.
-	signIns []func()
+	signIns []func(Ended)
+}
+
+// Ended is how a machine's request ended, as the sign-ins made to approve
+// it are told (ForApproval).
+type Ended struct {
+	// How is EndedApproved, EndedTurnedAway, EndedGone, or EndedWaiting.
+	How string
+	// Worker is the worker approving made, by name, and KeyID the ID of
+	// its own key: set when approved.
+	Worker string
+	KeyID  int64
+}
+
+// How a request ended (Ended.How).
+const (
+	EndedApproved   = "approved"
+	EndedTurnedAway = "turned-away"
+	// EndedGone: withdrawn or replaced by its machine, its place taken
+	// by another's, or run out.
+	EndedGone = "gone"
+	// EndedWaiting: the request still waits, and only the sign-ins made
+	// to approve it ended, as its grant was cancelled.
+	EndedWaiting = "waiting"
+)
+
+// EndedKept is how long past its request's ten minutes the server keeps
+// how a request ended: for an approval sign-in's browser (approval-ended)
+// and the worker approving made (WorkerInfo.Request).
+const EndedKept = time.Minute
+
+// approvedFrom is the request a worker was approved from, kept by its own
+// key's ID until its request's ten minutes would have run out, and
+// EndedKept after.
+type approvedFrom struct {
+	request string
+	until   time.Time
 }
 
 // grant is an admin's approval of a request, given to the machine that
@@ -315,6 +352,33 @@ type asks struct {
 	draw func() string
 	// names serialises approving and renaming, which choose names.
 	names sync.Mutex
+	// from is each worker approved by its own key's ID, with the request
+	// it was approved from (approvedFrom).
+	from map[int64]approvedFrom
+}
+
+// approvedLocked keeps that the worker of key keyID was approved from p,
+// and forgets those kept past their time.
+func (a *asks) approvedLocked(keyID int64, p *pending, now time.Time) {
+	maps.DeleteFunc(a.from, func(_ int64, f approvedFrom) bool { return !now.Before(f.until) })
+	if a.from == nil {
+		a.from = map[int64]approvedFrom{}
+	}
+	a.from[keyID] = approvedFrom{request: p.ID, until: p.ExpiresAt.Add(EndedKept)}
+}
+
+// requestsOf is the request each worker approved lately was approved
+// from, by its own key's ID.
+func (a *asks) requestsOf(now time.Time) map[int64]string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := map[int64]string{}
+	for id, f := range a.from {
+		if now.Before(f.until) {
+			out[id] = f.request
+		}
+	}
+	return out
 }
 
 // maxMachineID is the longest machine ID kept: the program makes 32 hex
@@ -485,12 +549,13 @@ func (a *asks) forgetLocked(p *pending) {
 	delete(a.byID, p.ID)
 	p.expiry.Stop()
 	close(p.gone)
-	p.endSignInsLocked()
+	// Answered, its sign-ins ended with the answer.
+	p.endSignInsLocked(Ended{How: EndedGone})
 }
 
 // endSignInsLocked ends the sign-ins made to approve p, off the lock:
-// ending one writes to the database.
-func (p *pending) endSignInsLocked() {
+// ending one writes to the database. They are told how p ended.
+func (p *pending) endSignInsLocked(how Ended) {
 	if len(p.signIns) == 0 {
 		return
 	}
@@ -498,7 +563,7 @@ func (p *pending) endSignInsLocked() {
 	p.signIns = nil
 	go func() {
 		for _, f := range end {
-			f()
+			f(how)
 		}
 	}()
 }
@@ -998,7 +1063,7 @@ func (s *Server) CancelGrant(id string) error {
 			s.log.Info("worker request's grant taken back", "worker", p.Name, "from", p.Address)
 		}
 		// The page that asked has given up approving: so has its sign-in.
-		p.endSignInsLocked()
+		p.endSignInsLocked(Ended{How: EndedWaiting})
 	}
 	s.asks.mu.Unlock()
 	if err != nil {
@@ -1022,10 +1087,10 @@ func (s *Server) WaitingUntil(id string) (time.Time, error) {
 
 // ForApproval runs end once request id ends: approved by anyone, turned
 // away, withdrawn or replaced by its machine, or run out; or once its
-// grant is cancelled (CancelGrant). A sign-in made to approve the request
-// ends with it so. ErrNoSuchRequest, and end never runs, when the request
-// isn't waiting.
-func (s *Server) ForApproval(id string, end func()) error {
+// grant is cancelled (CancelGrant). end is told how. A sign-in made to
+// approve the request ends with it so. ErrNoSuchRequest, and end never
+// runs, when the request isn't waiting.
+func (s *Server) ForApproval(id string, end func(Ended)) error {
 	s.asks.mu.Lock()
 	defer s.asks.mu.Unlock()
 	p, err := s.asks.requestLocked(id, "")
@@ -1092,7 +1157,7 @@ func (s *Server) spend(id string, req redeemRequest) (*pending, string) {
 // approving approves p, which waitingFor or spend marked as being
 // approved, as the admin named by, and logs what with its name.
 func (s *Server) approving(ctx context.Context, p *pending, by, what string) (string, error) {
-	name, err := s.approve(ctx, p, by)
+	name, keyID, err := s.approve(ctx, p, by)
 	s.asks.mu.Lock()
 	if err != nil {
 		if p.state == askApproving {
@@ -1103,7 +1168,8 @@ func (s *Server) approving(ctx context.Context, p *pending, by, what string) (st
 	}
 	p.state, p.name = askApproved, name
 	close(p.answered)
-	p.endSignInsLocked()
+	s.asks.approvedLocked(keyID, p, s.now())
+	p.endSignInsLocked(Ended{How: EndedApproved, Worker: name, KeyID: keyID})
 	s.asks.mu.Unlock()
 	s.log.Info(what, "worker", name, "by", by, "from", p.Address)
 	s.changed()
@@ -1112,18 +1178,19 @@ func (s *Server) approving(ctx context.Context, p *pending, by, what string) (st
 
 // approve keeps the machine's public key and its record, under the name
 // it was given when it asked: still free, unless a worker with a shared
-// key joined under it since, when it takes the next free one.
-func (s *Server) approve(ctx context.Context, p *pending, by string) (string, error) {
+// key joined under it since, when it takes the next free one. It returns
+// the name and the ID of the key made.
+func (s *Server) approve(ctx context.Context, p *pending, by string) (string, int64, error) {
 	s.asks.names.Lock()
 	defer s.asks.names.Unlock()
 	taken, err := s.takenNames(ctx, p)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	name := freeName(p.Name, taken)
 	info, err := s.keys.MakeMachine(ctx, name, p.public, p.MachineID)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	system, _ := json.Marshal(p.System)
 	now := s.now()
@@ -1132,9 +1199,9 @@ func (s *Server) approve(ctx context.Context, p *pending, by string) (string, er
 		if _, rerr := s.keys.RevokeMachine(context.WithoutCancel(ctx), name); rerr != nil {
 			s.log.Warn("worker's key not revoked", "worker", name, "err", rerr)
 		}
-		return "", err
+		return "", 0, err
 	}
-	return name, nil
+	return name, info.ID, nil
 }
 
 // takenNames are the names, lower case, of the workers listed and joined
@@ -1234,7 +1301,7 @@ func (s *Server) TurnAway(id string) error {
 	}
 	p.state = askTurnedAway
 	close(p.answered)
-	p.endSignInsLocked()
+	p.endSignInsLocked(Ended{How: EndedTurnedAway})
 	s.asks.mu.Unlock()
 	s.log.Info("worker turned away", "worker", p.Name, "from", p.Address)
 	s.saveHolds()

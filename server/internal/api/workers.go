@@ -139,6 +139,7 @@ type Worker struct {
 	DuplicateFrom string                        `json:"duplicateFrom,omitempty" required:"false" doc:"The address of a second machine joining with this worker's own key while it is connected, which is refused (a copied Keychain, a PC run as an app and a service at once). Remove offers to start again from one machine."`
 	ApprovedBy    string                        `json:"approvedBy,omitempty" required:"false" doc:"The admin who approved the machine when it asked to join, by the name they had then, whether they typed its code or the machine finished the approval; absent for a worker that joins with a shared key."`
 	ApprovedAt    *time.Time                    `json:"approvedAt,omitempty" required:"false" doc:"When it was approved."`
+	Request       string                        `json:"request,omitempty" required:"false" doc:"The ID of the request to join it was approved from, as an approval link names it, so a page approving that request finds the worker it made. Kept in memory until that request's ten minutes would have run out, and a minute after: absent then, after the server restarts, and for a worker that joins with a shared key."`
 }
 
 // WorkerFolder is how a worker reads a library folder's files.
@@ -305,8 +306,8 @@ func registerWorkers(h huma.API, deps Deps) {
 		return adminOp(h, huma.Operation{OperationID: id, Method: method, Path: Prefix + path, Summary: summary + " (admin)", Description: description, Tags: []string{workersTag}})
 	}
 
-	huma.Register(h, op("getWorkers", http.MethodGet, "/settings/workers", "Where video is converted",
-		"This server and its transcoding workers, the keys they join with and which machine takes a play: all the Transcoding page shows of them. From memory, but for the list of workers and keys, which a server that never had a workers key doesn't read."),
+	huma.Register(h, withApprovalEnded(h, op("getWorkers", http.MethodGet, "/settings/workers", "Where video is converted",
+		"This server and its transcoding workers, the keys they join with and which machine takes a play: all the Transcoding page shows of them. From memory, but for the list of workers and keys, which a server that never had a workers key doesn't read.")),
 		func(ctx context.Context, _ *struct{}) (*WorkersHubOutput, error) {
 			hub, err := workersHub(ctx, deps)
 			if err != nil {
@@ -315,8 +316,8 @@ func registerWorkers(h huma.API, deps Deps) {
 			return &WorkersHubOutput{Body: hub}, nil
 		})
 
-	huma.Register(h, op("getWorkerRequests", http.MethodGet, "/settings/workers/requests", "Machines asking to join as workers",
-		"Each machine that asked to join from the local network and is waiting for an answer, oldest first: at most five, each for ten minutes. From memory."),
+	huma.Register(h, withApprovalEnded(h, op("getWorkerRequests", http.MethodGet, "/settings/workers/requests", "Machines asking to join as workers",
+		"Each machine that asked to join from the local network and is waiting for an answer, oldest first: at most five, each for ten minutes. From memory.")),
 		func(ctx context.Context, _ *struct{}) (*WorkerRequestsOutput, error) {
 			pool, err := workersOf(deps)
 			if err != nil {
@@ -800,7 +801,7 @@ func workerView(w workers.WorkerInfo, version string) Worker {
 	v := Worker{Name: w.Name, State: string(w.State), Reason: workerReason(w, version), Joined: w.Joined, SafeToStop: w.SafeToStop, Version: w.Version,
 		KeyID: keyIDOf(w), Address: w.Address, Software: w.Software, AllowSoftware: w.AllowSoftware, Paused: w.Paused,
 		Automatic: w.Automatic, Limit: w.Limit, Used: w.Used, Folders: make([]WorkerFolder, 0, len(w.Folders)), FirstSeen: w.FirstSeen, LastSeen: w.LastSeen,
-		Install: w.Install, OwnKey: w.OwnKey, DuplicateFrom: w.DuplicateFrom, ApprovedBy: w.ApprovedBy}
+		Install: w.Install, OwnKey: w.OwnKey, DuplicateFrom: w.DuplicateFrom, ApprovedBy: w.ApprovedBy, Request: w.Request}
 	if !w.ApprovedAt.IsZero() {
 		at := w.ApprovedAt
 		v.ApprovedAt = &at
