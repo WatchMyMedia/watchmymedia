@@ -442,8 +442,10 @@ if kill -0 "$pid" 2>/dev/null; then echo "may signal $pid"; found=3; fi
 exit "$found"
 EOF
 chmod 644 /run/wmm-proc-probe.sh
+# set -e holds in a command substitution too: a probe that finds something
+# fails its start, which mustn't end the script before its status is read.
 probed() {
-  systemctl start "wmm-proc-$1.service" >/dev/null 2>&1
+  systemctl start "wmm-proc-$1.service" >/dev/null 2>&1 || true
   systemctl show --value -p ExecMainStatus "wmm-proc-$1.service"
 }
 server_pid=$(main_pid)
