@@ -113,8 +113,9 @@ enum Versions {
 
     /// A version a release has, as the server's floor package reads one:
     /// 3.3.0 or 3.4.0-beta.1, bare, with no build suffix or spaces, and no
-    /// number with a leading zero (03.3.0 is no release's, 0 alone is).
-    private static let release = #/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(alpha|beta|rc)\.(0|[1-9]\d*))?$/#
+    /// number with a leading zero (03.3.0 is no release's, 0 alone is) or
+    /// of more than nine digits.
+    private static let release = #/^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})(-(alpha|beta|rc)\.(0|[1-9]\d{0,8}))?$/#
 
     /// Whether `version`, with or without its tag's v, is a release's, as
     /// the server's floor package reads one. Anything else is a development

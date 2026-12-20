@@ -655,12 +655,16 @@ final class VersionTests: XCTestCase {
         // A release's tag form too, as the installer takes it.
         XCTAssertTrue(Versions.installable("v3.3.1"))
         XCTAssertTrue(Versions.installable("v3.4.0-beta.1"))
+        XCTAssertTrue(Versions.installable("3.3.123456789"), "nine digits")
+        XCTAssertTrue(Versions.isRelease("3.4.0-rc.123456789"))
         XCTAssertFalse(Versions.installable("v3.2.9"))
         XCTAssertTrue(Versions.serverIsBehind("v3.2.9"))
         XCTAssertFalse(Versions.serverIsBehind("v3.3.0"))
         // Only what a release's version looks like, as the installer checks it.
         for odd in ["vv3.3.1", "V3.3.1", "3.3.1+build", " 3.3.1", "3.3", "3.3.1-nightly.1", "3.3.1-beta", "v",
-                    "03.3.0", "3.03.0", "3.3.00", "3.3.0-beta.01", "v03.3.1"] {
+                    "03.3.0", "3.03.0", "3.3.00", "3.3.0-beta.01", "v03.3.1",
+                    // Past nine digits, which the server's floor package takes for no release's.
+                    "3.3.1234567890", "1234567890.3.0", "3.1234567890.0", "3.4.0-beta.1234567890"] {
             XCTAssertFalse(Versions.installable(odd), odd)
             XCTAssertFalse(Versions.isRelease(odd), odd)
         }
