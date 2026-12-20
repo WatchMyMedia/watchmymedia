@@ -552,8 +552,8 @@ func (in *Installer) swapIn(ctx context.Context, sw swap, version string) (swapp
 // became of the install's context, which the check in place ignores.
 var errInPlace = errors.New("the new app failed once in place")
 
-// errStuck marks a failure that left the old app in the staging folder,
-// which is then kept.
+// errStuck marks a failure that left the old app out of place: it is kept
+// (keptName) for the next try or start to put back.
 var errStuck = errors.New("the old app is left out of place")
 
 // dmgPath is where version's image is kept in dir.

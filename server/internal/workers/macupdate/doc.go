@@ -29,8 +29,11 @@
 //     Host, and no redirect off it;
 //  3. downloads it into the private folder, created exclusively and cut off
 //     at the stated length, and checks the signature with the feed's public
-//     key, compiled in at build time. A download it checked is kept and used
-//     again, never fetched twice;
+//     key, compiled in at build time. A download it checked is kept for the
+//     next try, which checks it again and uses it only while the feed lists
+//     it with the same length and signature; one installed, one whose app
+//     fails its checks, another version's and any the record doesn't name
+//     are removed;
 //  4. mounts it read-only and out of sight at a private mount point, copies
 //     the app out with ditto into a staging folder on the installed app's
 //     disk, and detaches it whatever happens;
