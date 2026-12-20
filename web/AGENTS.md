@@ -370,7 +370,10 @@ the user asks in this conversation; see Authority in the root file.
   machine may still be approved and keeps watching, and the sign-in made
   there and the hand-back wait until the watch ends: on approved, on the
   request gone, or on a read once the grant has run out that finds it
-  still asking. The page going any
+  still asking. When the server ends that sign-in first, as the request
+  is turned away or goes, the page gives way to the sign-in card, and the
+  refusal that says so hands back Not now's or Close's `closed` in its
+  place, once (`noteClosedOwed` in `src/lib/appLink.ts`). The page going any
   other way (Back, a link, the app closing its window on the hand-back)
   leaves a grant already handed back to the app, whose redeem it could
   otherwise beat; one that arrives as the page goes is taken back,

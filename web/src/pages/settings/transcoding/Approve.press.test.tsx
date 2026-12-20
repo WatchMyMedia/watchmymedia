@@ -1204,6 +1204,131 @@ describe('the sign-in made for the approval', () => {
     expect(d.words()).toContain('This browser is signed out again')
   })
 
+  describe('a grant it couldn’t take back, when the server ends the sign-in first', () => {
+    /** Signed in here, Approve, then `way` with the take-back refused: the page watches the grant. */
+    async function watching(way: RegExp | string = 'Not now', signedIn = () => {}) {
+      const s = signedOut()
+      s.server.on('DELETE', GRANT, () => ({ status: 503, body: { title: 'Service Unavailable', status: 503, detail: 'The server is busy' } }))
+      const d = await signIn()
+      signedIn()
+      fakeTimers()
+      await press(d.button('Approve'))
+      assign.mockClear()
+      await press(d.button(way))
+      expect(d.words()).toContain('may still be approved')
+      expect(assign).not.toHaveBeenCalled()
+      return { ...s, d }
+    }
+
+    it.each([
+      { state: 'turned-away', lapses: true, says: 'Robin’s Mac mini was turned away' },
+      { state: 'gone', lapses: true, says: 'That machine is no longer asking' },
+      // Its grant was taken back after all, and the request still waits.
+      { state: 'waiting', lapses: false, says: 'Robin’s Mac mini is still asking' },
+    ] as const)('$state: the refusal that says so hands Not now’s closed back, once, as the card replaces the page', async ({ state, lapses, says }) => {
+      const { d, lapsed, ended } = await watching()
+      if (lapses) lapsed()
+      ended({ state, request: ID })
+      await wait(WORKERS_LOOK_EVERY_MS)
+      expect(d.words()).toContain(says)
+      expect(assign.mock.calls).toEqual([[APP_RETURN.closed]])
+      // Every call refused after that hands nothing more back.
+      await act(async () => { await api.GET('/api/server') })
+      await wait(3 * 60_000)
+      expect(assign.mock.calls).toEqual([[APP_RETURN.closed]])
+    })
+
+    it('approved: the app used the grant, and nothing is handed back', async () => {
+      const { d, joined, ended } = await watching()
+      joined()
+      ended({ state: 'approved', request: ID, worker: 'Robin’s Mac mini' })
+      await wait(WORKERS_LOOK_EVERY_MS)
+      expect(d.words()).toContain('Robin’s Mac mini is approved')
+      await act(async () => { await api.GET('/api/server') })
+      await wait(3 * 60_000)
+      expect(assign).not.toHaveBeenCalled()
+    })
+
+    it('a refusal that doesn’t say how leaves it owed, and the next that says it wasn’t approved hands it back', async () => {
+      const { d, lapsed, ended } = await watching()
+      lapsed()
+      // The request has ended, and the server's record doesn't say how yet.
+      ended()
+      await wait(WORKERS_LOOK_EVERY_MS)
+      expect(d.words()).toContain('This sign-in has ended')
+      expect(assign).not.toHaveBeenCalled()
+      ended({ state: 'turned-away', request: ID })
+      await act(async () => { await api.GET('/api/server') })
+      await act(async () => { await api.GET('/api/server') })
+      expect(assign.mock.calls).toEqual([[APP_RETURN.closed]])
+    })
+
+    it('a watch that ended by itself owes nothing more, though signing out failed and the server ends the sign-in later', async () => {
+      const s = signedOut(() => ({ status: 503, body: { title: 'Service Unavailable', status: 503 } }))
+      s.server.on('POST', GRANT, () => ({ status: 200, body: { grant: 'g/1', expiresAt: new Date(Date.now() + 2 * WORKERS_LOOK_EVERY_MS).toISOString() } }))
+      s.server.on('DELETE', GRANT, () => ({ status: 503, body: { title: 'Service Unavailable', status: 503, detail: 'The server is busy' } }))
+      const d = await signIn()
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true })
+      await press(d.button('Approve'))
+      assign.mockClear()
+      await press(d.button('Not now'))
+      await wait(3 * WORKERS_LOOK_EVERY_MS)
+      expect(d.words()).toContain('Robin’s Mac mini wasn’t approved')
+      expect(d.words()).toContain('Try signing out again')
+      expect(assign.mock.calls).toEqual([[APP_RETURN.closed]])
+      s.lapsed()
+      s.ended({ state: 'turned-away', request: ID })
+      await act(async () => { await api.GET('/api/server') })
+      expect(assign.mock.calls).toEqual([[APP_RETURN.closed]])
+    })
+
+    it.each([
+      { state: 'turned-away', says: 'Robin’s Mac mini was turned away', back: [[APP_RETURN.closed]] },
+      { state: 'approved', says: 'Robin’s Mac mini is approved', back: [] },
+    ] as const)('a refusal that said $state while the take-back was on its way: the page hands back as the watch would begin, once, unless approved', async ({ state, says, back }) => {
+      const { server, lapsed, ended } = signedOut()
+      let release = () => {}
+      server.on('DELETE', GRANT, () => new Promise((r) => { release = () => r({ status: 503, body: { title: 'Service Unavailable', status: 503, detail: 'The server is busy' } }) }))
+      const d = await signIn()
+      await press(d.button('Approve'))
+      assign.mockClear()
+      await press(d.button('Not now'))
+      lapsed()
+      ended({ state, request: ID, ...(state === 'approved' ? { worker: 'Robin’s Mac mini' } : {}) })
+      await act(async () => { await api.GET('/api/server') })
+      await settle()
+      expect(d.words()).toContain(says)
+      expect(assign).not.toHaveBeenCalled()
+      await act(async () => release())
+      await settle()
+      expect(assign.mock.calls).toEqual(back)
+      await act(async () => { await api.GET('/api/server') })
+      expect(assign.mock.calls).toEqual(back)
+    })
+
+    it('a sign-in for the request made in another tab, which this one has no record of: owed all the same', async () => {
+      const { d, lapsed, ended } = await watching(undefined, () => sessionStorage.clear())
+      lapsed()
+      ended({ state: 'gone', request: ID })
+      await wait(WORKERS_LOOK_EVERY_MS)
+      expect(d.words()).toContain('That machine is no longer asking')
+      expect(assign.mock.calls).toEqual([[APP_RETURN.closed]])
+    })
+
+    it('begun by Exit or the breadcrumb, nothing is owed: the refusal hands nothing back', async () => {
+      for (const way of [/^Exit/, 'Transcoding']) {
+        sessionStorage.clear()
+        const { d, lapsed, ended } = await watching(way)
+        lapsed()
+        ended({ state: 'turned-away', request: ID })
+        await wait(WORKERS_LOOK_EVERY_MS)
+        expect(d.words()).toContain('Robin’s Mac mini was turned away')
+        expect(assign).not.toHaveBeenCalled()
+        vi.useRealTimers()
+      }
+    })
+  })
+
   it('Not now with a grant out: taking it back ends the sign-in on the server, and the card says the Mac wasn’t approved', async () => {
     const { server, ended } = signedOut()
     server.on('DELETE', GRANT, () => { ended(); return { status: 204 } })

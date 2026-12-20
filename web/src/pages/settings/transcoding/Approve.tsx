@@ -9,7 +9,7 @@ import { useApprovalLink } from '../../../components/approvalLink'
 import { FlowFrame, type FooterAction } from '../../../components/settings/Flow'
 import { Button, Card, HrefLink, LoadingRows, Message, Spinner } from '../../../components/settings/Frame'
 import { errorText, useGo } from '../../../components/settings/hooks'
-import { dropHandBacks, forgetApprovalAnswered, handBack, noteApprovalAnswered, noteApprovingMachine } from '../../../lib/appLink'
+import { dropHandBacks, forgetApprovalAnswered, forgetClosedOwed, handBack, noteApprovalAnswered, noteApprovingMachine, noteClosedOwed } from '../../../lib/appLink'
 import { approvalEndedWords } from '../../../lib/approvalWords'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { whyNot } from '../../../lib/signOut'
@@ -265,7 +265,11 @@ export function ApproveWorkerPage() {
       setSaid(e.words.title)
     }
     // A grant it couldn't take back may still be used: the sign-in made here and the hand-back wait until the page knows how it ended.
-    if (e.watch) return
+    if (e.watch) {
+      // The server may end that sign-in first, as the request ends: then the refusal that says so hands back, or has said so already.
+      if (way.back && noteClosedOwed(e.watch.request.id)) handBack(APP_RETURN.closed)
+      return
+    }
     await end(e, way.back && e.tone !== 'ok' ? 'closed' : undefined, goes ? way.href : undefined)
   }
 
@@ -275,6 +279,7 @@ export function ApproveWorkerPage() {
    * Called once: the watch ends with it.
    */
   const onNotApproved = (e: Ended) => {
+    if (e.watch) forgetClosedOwed(e.watch.request.id)
     const done: Ended = { tone: 'partial', words: e.words }
     setEnded(done)
     setSaid(done.words.title)
