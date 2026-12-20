@@ -486,6 +486,36 @@ final class WorkerTests: XCTestCase {
         }
     }
 
+    /// Leave tells the program nothing after it: not the server it left,
+    /// though the program says it has left before it answers, whether the
+    /// app told it the server this time or it already followed it.
+    func testLeaveTellsTheProgramNoServerAfter() async throws {
+        for toldThisRun in [true, false] {
+            var status = FakeStatus()
+            if !toldThisRun {
+                status.state = "joined"
+                status.server = FakeStatus.Server()
+            }
+            let server = try await fake(status)
+            try harness.writeProgram(control: server)
+            harness.keys.key = "wmo_machine"
+            let worker = harness.controller()
+            worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: "http://192.0.2.10:27587"))
+            if toldThisRun {
+                await eventually(10, "told") { server.requests.contains { $0.hasPrefix("POST /api/control/server") } }
+                server.update { $0.state = "joined"; $0.server = FakeStatus.Server() }
+            }
+            await eventually(10, "joined") { worker.status?.state == .joined }
+            server.leaveAnswersAfter = 0.5
+            _ = await worker.leave()
+            let log = server.requests
+            let leftAt = try XCTUnwrap(log.firstIndex { $0.hasPrefix("POST /api/control/leave") })
+            XCTAssertEqual(log[(leftAt + 1)...].filter { $0.hasPrefix("POST /api/control/server") }, [],
+                           "told this run: \(toldThisRun)")
+            server.stop()
+        }
+    }
+
     /// Ask Again and Join as a New Machine change the program's key: the
     /// Keychain's goes only once the program took the request, and one it
     /// didn't take says so.

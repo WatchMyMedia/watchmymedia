@@ -885,6 +885,10 @@ final class WorkerController {
     @discardableResult
     func leave() async -> Bool {
         var told = false
+        // The program says it has left before it answers: followed, that
+        // status would have it told to follow the server again.
+        followTask?.cancel()
+        followTask = nil
         if let control {
             do {
                 // A reply that says nothing isn't the server told.

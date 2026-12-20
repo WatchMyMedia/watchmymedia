@@ -130,6 +130,14 @@ final class FakeControlServer: @unchecked Sendable {
     /// Takes a change of server and closes the connection without an
     /// answer, as one the app stopped waiting for: with `takes`, the
     /// status then follows that server, as the program that took it.
+    /// Leave's status goes out this long before its answer, as the real
+    /// program's can.
+    var leaveAnswersAfter: Double {
+        get { queue.sync { leaveAnswersAfterOnQueue } }
+        set { queue.sync { leaveAnswersAfterOnQueue = newValue } }
+    }
+    private var leaveAnswersAfterOnQueue = 0.0
+
     var loseServerAnswer: (takes: Bool, server: FakeStatus.Server)? {
         get { queue.sync { loseServerAnswerOnQueue } }
         set { queue.sync { loseServerAnswerOnQueue = newValue } }
@@ -332,7 +340,9 @@ final class FakeControlServer: @unchecked Sendable {
                 reply(connection, 200, Data())
                 return
             }
-            changed(connection) { $0.state = "finding"; $0.server = nil; $0.code = nil; $0.plays = 0; $0.error = error }
+            apply { $0.state = "finding"; $0.server = nil; $0.code = nil; $0.plays = 0; $0.error = error }
+            let body = statusBody()
+            queue.asyncAfter(deadline: .now() + leaveAnswersAfterOnQueue) { self.reply(connection, 200, body) }
         default:
             reply(connection, 404, Data())
         }
