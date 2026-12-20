@@ -29,30 +29,39 @@ function drawnAs(s: string): string {
  * apart: each character as the one Unicode says it is drawn like (a
  * Cyrillic а as a, 0 as O, 1 and I as l, and the full-width letters,
  * ligatures and Roman numerals, which the data holds too, so nothing is
- * folded first, as UTS #39 says), case and accents gone, and
- * spaces, invisible characters and joining punctuation left out. Unicode's
- * data holds single characters only, so the Latin pairs drawn as one letter
- * (rn and m, vv and w, cl and d) are read as that letter here.
+ * folded first, as UTS #39 says), case and accents gone, and spaces,
+ * invisible characters and punctuation left out. Unicode's data reads m
+ * as rn, in either case; the other Latin pairs drawn as one letter (vv and
+ * w, cl and d) are read as that letter here, in the case they are drawn
+ * alike in: "Clare" isn't "Dare". And i is read as l, which it
+ * passes for in a name read in passing ("offlce", "Mac Studlo").
  */
 export function skeleton(name: string): string {
-  // As drawn first, so a capital I is l before case goes; then again, for what the lower case is drawn like.
-  return drawnAs(drawnAs(name).toLocaleLowerCase('en'))
+  // As drawn first, so a capital I is l before case goes.
+  const drawn = drawnAs(name)
+    .replace(/\p{Cf}/gu, '')
+    .replace(/vv/g, 'w').replace(/VV/g, 'W').replace(/cl/g, 'd')
+  // Then again, for what the lower case is drawn like.
+  return drawnAs(drawn.toLocaleLowerCase('en'))
     .replace(/\p{M}/gu, '')
-    .replace(/[\s\p{Cf}_.,'’‘ʼ`´\-‐‑‒–—−]+/gu, '')
-    .replace(/rn/g, 'm').replace(/vv/g, 'w').replace(/cl/g, 'd')
+    .replace(/[\s\p{P}]+/gu, '')
+    .replace(/i/g, 'l')
 }
 
 /**
  * The worker a machine asking may be, or pass for: one whose name looks
- * the same (by its skeleton, so "Den РС" in Cyrillic and "den-pc" are
- * "Den PC"), or what the server numbered it after ("Den PC 2" beside "Den
- * PC").
+ * the same (by its skeleton, so "Den РС" in Cyrillic, "den-pc" and "Den/PC"
+ * are "Den PC"), or what the server, or someone, numbered it after ("Den
+ * PC 2", "Den PC (2)" or "Den PC #2" beside "Den PC"). A name of
+ * punctuation alone has no skeleton, so it is like only the same name.
  */
 export function nameLike(asked: string, workers: readonly { name: string }[]): string | undefined {
   const a = skeleton(asked)
-  const unnumbered = skeleton(asked.trim().replace(/\s+\d+$/, ''))
+  const unnumbered = skeleton(asked.trim().replace(/[\s\p{P}]*\d+\p{P}*$/u, ''))
+  const same = (n: string) => n.trim().toLocaleLowerCase('en')
   return workers.find((w) => {
     const n = skeleton(w.name)
+    if (!a || !n) return same(asked) === same(w.name)
     return a === n || unnumbered === n
   })?.name
 }

@@ -19,6 +19,7 @@ describe('names that look alike', () => {
     expect(nameLike('Den PC 2', workers)).toBe('Den PC')
     expect(nameLike('den pc', workers)).toBe('Den PC')
     expect(nameLike('den-pc', workers)).toBe('Den PC')
+    for (const name of ['Den PC!', 'Den/PC', 'Den:PC', 'Den·PC', 'Den PC (2)', 'Den PC #2', 'Den PC-2']) expect(nameLike(name, workers), name).toBe('Den PC')
     expect(nameLike('Den PC Two', workers)).toBeUndefined()
     expect(nameLike('Den PCs', workers)).toBeUndefined()
     expect(nameLike('nas-box', workers)).toBeUndefined()
@@ -50,6 +51,8 @@ describe('names that look alike', () => {
       ['oﬀice', 'a ligature'],
       ['𝐌𝐢𝐧𝐢', 'mathematical bold'],
       ['Robin’s Mac rnini', 'rn for m'],
+      ['offlce', 'l for i'],
+      ['Robin’s Mac mlnl', 'l for i, twice'],
     ]
     for (const [name, what] of cases) expect(nameLike(name, workers), `${name}: ${what}`).toBeDefined()
     expect(skeleton('Garage PC')).toBe(skeleton('gаrаgе-рс'))
@@ -64,5 +67,20 @@ describe('names that look alike', () => {
     expect(skeleton('п')).toBe(skeleton('π'))
     expect(nameLike('Dеп PC', workers)).toBeUndefined()
     expect(nameLike('Laь', workers)).toBeUndefined()
+  })
+
+  it('reads the pairs drawn as one letter only in the case they look alike in', () => {
+    expect(nameLike('Clare', named('Dare'))).toBeUndefined()
+    expect(nameLike('Dare', named('Clare'))).toBeUndefined()
+    expect(nameLike('clare', named('dare'))).toBe('dare')
+    expect(nameLike('cIare', named('dare'))).toBe('dare')
+    expect(nameLike('VVorkshop', named('Workshop'))).toBe('Workshop')
+  })
+
+  it('finds a name of punctuation alone only as itself', () => {
+    expect(nameLike('???', named('!!!'))).toBeUndefined()
+    expect(nameLike('!!!', named('!!!'))).toBe('!!!')
+    expect(nameLike('Den PC', named('!!!'))).toBeUndefined()
+    expect(nameLike('!!!', named('Den PC'))).toBeUndefined()
   })
 })
