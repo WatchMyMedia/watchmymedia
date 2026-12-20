@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -89,25 +90,102 @@ func TestWorkerUpdateRefusesRoot(t *testing.T) {
 }
 
 // worker-update leaves the app's session: it is the leader of one of its
-// own, which hangs up nothing it started.
+// own, which hangs up nothing it started, and a hang-up doesn't stop it.
+// The command itself does it, before anything else can fail.
 func TestWorkerUpdateDetaches(t *testing.T) {
 	if os.Getenv("WMM_TEST_DETACH") == "1" {
-		detach()
-		fmt.Printf("sid=%d pid=%d\n", must(syscall.Getsid(0)), os.Getpid())
+		daemonFolder = t.TempDir()
+		err := workerUpdateCommand([]string{"3.3.1"})
+		fmt.Printf("sid=%d pid=%d hup=%v named=%v\n", must(syscall.Getsid(0)), os.Getpid(), signal.Ignored(syscall.SIGHUP), errors.Is(err, errNotNamed))
 		return
 	}
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestWorkerUpdateDetaches$")
-	cmd.Env = append(os.Environ(), "WMM_TEST_DETACH=1")
+	cmd.Env = append(os.Environ(), "WMM_TEST_DETACH=1", "WATCHMYMEDIA_WORKER_DIR="+t.TempDir())
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatal(err)
 	}
 	var sid, pid int
-	if _, err := fmt.Sscanf(strings.SplitN(string(out), "\n", 2)[0], "sid=%d pid=%d", &sid, &pid); err != nil {
+	var hup, named bool
+	if _, err := fmt.Sscanf(strings.SplitN(string(out), "\n", 2)[0], "sid=%d pid=%d hup=%t named=%t", &sid, &pid, &hup, &named); err != nil {
 		t.Fatalf("%q: %v", out, err)
 	}
-	if sid != pid {
-		t.Errorf("in session %d, not its own (%d)", sid, pid)
+	if sid != pid || !hup {
+		t.Errorf("in session %d, not its own (%d), or hangs up (ignored %v)", sid, pid, hup)
+	}
+	if !named {
+		t.Errorf("worker-update didn't get as far as update.json: %q", out)
+	}
+}
+
+// worker-update's installer keeps to the worker's folder and swaps in a
+// version only while update.json names it, read again each time: the
+// person may turn updates off, or the server change version, while the
+// app's plays are waited for.
+func TestTheAppsInstallerAsksUpdateJSONEachTime(t *testing.T) {
+	dir := t.TempDir()
+	in := appInstaller(dir, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if in.Dir != filepath.Join(dir, updateFolder) {
+		t.Errorf("its folder is %s", in.Dir)
+	}
+	for _, tc := range []struct {
+		json string
+		ok   bool
+	}{
+		{`{"version":"3.3.1"}`, true},
+		{`{"version":"v3.3.1"}`, true},
+		{`{"version":"3.3.2"}`, false},
+		{"", false},
+	} {
+		path := filepath.Join(dir, "update.json")
+		if tc.json == "" {
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := os.WriteFile(path, []byte(tc.json), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if in.Wanted == nil || in.Wanted("3.3.1") != tc.ok {
+			t.Errorf("update.json %s: wanted %v", tc.json, !tc.ok)
+		}
+	}
+}
+
+// The app is found from the program's real path: started through a link
+// (as a terminal's PATH may), the installer still replaces the app the
+// program is in, not nothing.
+func TestTheInstallersAppIsTheProgramsOwn(t *testing.T) {
+	if os.Getenv("WMM_TEST_APP") == "1" {
+		fmt.Printf("app=%s\n", macInstaller(t.TempDir(), slog.New(slog.NewTextHandler(io.Discard, nil))).App)
+		return
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := filepath.Join(root, "WatchMyMedia.app")
+	helpers := filepath.Join(app, "Contents", "Helpers")
+	if err := os.MkdirAll(helpers, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(helpers, "watchmymedia")
+	if err := os.Link(os.Args[0], exe); err != nil {
+		t.Skipf("the test program can't be linked into an app: %v", err)
+	}
+	link := filepath.Join(root, "watchmymedia")
+	if err := os.Symlink(exe, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, run := range []string{exe, link} {
+		cmd := exec.CommandContext(t.Context(), run, "-test.run=^TestTheInstallersAppIsTheProgramsOwn$")
+		cmd.Env = append(os.Environ(), "WMM_TEST_APP=1")
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0]); got != "app="+app {
+			t.Errorf("run as %s: %q", run, got)
+		}
 	}
 }
 

@@ -175,7 +175,14 @@ func workerUpdate(ctx context.Context, dir, v string, log *slog.Logger) error {
 	if want := workers.UpdateTo(dir); !namesUpdate(want, v) {
 		return fmt.Errorf("%w %q (it names %q, or updates automatically off)", errNotNamed, v, want)
 	}
+	return macupdate.NewApp(appInstaller(dir, log), dir, log).Install(ctx, v)
+}
+
+// appInstaller is worker-update's installer for the worker in dir, whose
+// private folder is in dir: it swaps in only a version update.json still
+// names, read again each time it asks.
+func appInstaller(dir string, log *slog.Logger) *macupdate.Installer {
 	in := macInstaller(filepath.Join(dir, updateFolder), log)
 	in.Wanted = func(v string) bool { return namesUpdate(workers.UpdateTo(dir), v) }
-	return macupdate.NewApp(in, dir, log).Install(ctx, v)
+	return in
 }
