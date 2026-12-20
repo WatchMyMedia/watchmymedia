@@ -265,9 +265,47 @@ type pending struct {
 	// grant is the approval an admin granted it to finish on the machine
 	// itself, nil for none (Grant).
 	grant *grant
-	// signIns end the sign-ins made to approve it (ForApproval), run once
-	// it ends or its grant is cancelled.
+	// signIns end the sign-ins made to approve it (ForApproval): each is
+	// told when its grant is cancelled, and once more as it ends, when they
+	// are dropped. telling tells them in that order.
 	signIns []func(Ended)
+	telling telling
+}
+
+// telling runs what a request's sign-ins are told, one after another in
+// the order it was given, off the requests' lock: ending a sign-in writes
+// to the database. A grant cancelled and then the request approved are
+// told in that order, so the approval is what is kept.
+type telling struct {
+	mu    sync.Mutex
+	queue []func()
+	busy  bool
+}
+
+// add runs f after what was added before it.
+func (t *telling) add(f func()) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.queue = append(t.queue, f)
+	if !t.busy {
+		t.busy = true
+		go t.run()
+	}
+}
+
+func (t *telling) run() {
+	for {
+		t.mu.Lock()
+		if len(t.queue) == 0 {
+			t.busy = false
+			t.mu.Unlock()
+			return
+		}
+		f := t.queue[0]
+		t.queue = t.queue[1:]
+		t.mu.Unlock()
+		f()
+	}
 }
 
 // Ended is how a machine's request ended, as the sign-ins made to approve
@@ -556,19 +594,22 @@ func (a *asks) forgetLocked(p *pending) {
 	p.endSignInsLocked(Ended{How: EndedGone})
 }
 
-// endSignInsLocked ends the sign-ins made to approve p, off the lock:
-// ending one writes to the database. They are told how p ended.
+// endSignInsLocked ends the sign-ins made to approve p, off the lock and
+// in order (telling), and tells them how p ended. Told that it still waits
+// (its grant cancelled), they stay tied to p, to be told how it ends.
 func (p *pending) endSignInsLocked(how Ended) {
 	if len(p.signIns) == 0 {
 		return
 	}
-	end := p.signIns
-	p.signIns = nil
-	go func() {
+	end := slices.Clone(p.signIns)
+	if how.How != EndedWaiting {
+		p.signIns = nil
+	}
+	p.telling.add(func() {
 		for _, f := range end {
 			f(how)
 		}
-	}()
+	})
 }
 
 // waiting is how many requests wait for an answer.
@@ -1123,8 +1164,9 @@ func (s *Server) WaitingUntil(id string) (time.Time, error) {
 }
 
 // ForApproval runs end once request id ends: approved by anyone, turned
-// away, withdrawn or replaced by its machine, or run out; or once its
-// grant is cancelled (CancelGrant). end is told how. A sign-in made to
+// away, withdrawn or replaced by its machine, or run out; and before
+// that each time its grant is cancelled (CancelGrant, EndedWaiting).
+// end is told how, in the order those happened. A sign-in made to
 // approve the request ends with it so. ErrNoSuchRequest, and end never
 // runs, when the request isn't waiting.
 func (s *Server) ForApproval(id string, end func(Ended)) error {

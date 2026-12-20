@@ -790,7 +790,10 @@ request's, ten minutes at most, which use never slides
 turned away, its grant cancelled, withdrawn, asked again, run out) signs
 it out through `Server.ForApproval`, and the server's start signs out
 every one (`startAuth`; `TestApprovalSignIns`, `TestSignInsEndWithTheirRequest`,
-`TestApprovalSignIn`, `TestStartEndsApprovals`). The auth status names
+`TestApprovalSignIn`, `TestStartEndsApprovals`). A cancelled grant leaves it
+tied to the request, and is told before what comes after, so an approval
+right after reaches its browser (`TestSignInsToldInOrder`,
+`TestApprovalToldAfterACancelledGrant`). The auth status names
 such a sign-in's request (`forApproval`). Once it ends, its cookie, and
 no other, gets a 401 `approval-ended` from the routes that need a sign-in,
 with how the request ended (`outcome`: approved, with the worker made and
