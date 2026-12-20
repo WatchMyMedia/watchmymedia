@@ -736,7 +736,10 @@ class SourceFilesTest(unittest.TestCase):
                 copy = pathlib.Path(tmp) / 'preinstall.sh'
                 copy.write_text(filled('scripts/preinstall.sh', package).replace(f'/run/{package}.install',
                                                                                  f'{tmp}/note'))
+                # The stand-ins read their input, as systemd-sysusers reads its
+                # lines: given none, they don't wait on the test's own.
                 result = subprocess.run(['sh', str(copy), 'install'], capture_output=True, text=True,
+                                        stdin=subprocess.DEVNULL,
                                         env={'PATH': f'{stubs}{os.pathsep}{os.environ["PATH"]}'})
                 self.assertEqual(0, result.returncode, result.stderr)
                 made = log.read_text().splitlines()
