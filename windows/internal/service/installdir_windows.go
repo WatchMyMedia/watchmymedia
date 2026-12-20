@@ -137,7 +137,7 @@ func installDirClosed(exe string) error {
 		if err != nil {
 			return err
 		}
-		if open, err := lets(sd); err != nil || open {
+		if open, err := lets(sd, trustedInstaller); err != nil || open {
 			if err == nil {
 				err = &NotOursError{p, "lets the PC's users change it", fixInstall}
 			}
@@ -147,14 +147,18 @@ func installDirClosed(exe string) error {
 	return nil
 }
 
-// lets: sd lets an account other than SYSTEM, Administrators or Windows
-// change what it guards, or one of them isn't its owner.
-func lets(sd *windows.SECURITY_DESCRIPTOR) (bool, error) {
+// lets: sd lets an account other than SYSTEM, Administrators or owners
+// change what it guards, its permissions or its owner, or add to it or
+// delete in it, or none of them owns it. A grant for what a folder holds
+// later (inherit only) isn't for it, and a denial takes nothing away; a
+// grant of any other kind, by object or condition, counts as letting, as
+// none of WatchMyMedia's has one.
+func lets(sd *windows.SECURITY_DESCRIPTOR, owners ...*windows.SID) (bool, error) {
 	owner, _, err := sd.Owner()
 	if err != nil {
 		return false, err
 	}
-	if !trustedOwner(owner, []*windows.SID{trustedInstaller}) {
+	if !trustedOwner(owner, owners) {
 		return true, nil
 	}
 	acl, _, err := sd.DACL()
@@ -169,10 +173,12 @@ func lets(sd *windows.SECURITY_DESCRIPTOR) (bool, error) {
 		if err := windows.GetAce(acl, i, &ace); err != nil {
 			return false, err
 		}
-		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE || ace.Header.AceFlags&windows.INHERIT_ONLY_ACE != 0 || ace.Mask&changes == 0 {
-			continue
-		}
-		if sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart)); !trustedOwner(sid, []*windows.SID{trustedInstaller}) {
+		switch t := ace.Header.AceType; {
+		case ace.Header.AceFlags&windows.INHERIT_ONLY_ACE != 0:
+		case t == windows.ACCESS_DENIED_ACE_TYPE, t == 0x6, t == 0xa, t == 0xc: // denials, by object or condition too
+		case t != windows.ACCESS_ALLOWED_ACE_TYPE:
+			return true, nil
+		case ace.Mask&changes != 0 && !trustedOwner((*windows.SID)(unsafe.Pointer(&ace.SidStart)), owners):
 			return true, nil
 		}
 	}

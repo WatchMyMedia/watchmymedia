@@ -97,18 +97,10 @@ func trustedOwner(owner *windows.SID, owners []*windows.SID) bool {
 	return false
 }
 
-// changers are the rights that change a file or a folder, who may open it
-// or its owner, or, in a folder, what it holds (0x40 is FILE_DELETE_CHILD).
-const changers = windows.FILE_WRITE_DATA | windows.FILE_APPEND_DATA | windows.FILE_WRITE_EA | 0x40 |
-	windows.FILE_WRITE_ATTRIBUTES | windows.DELETE | windows.WRITE_DAC | windows.WRITE_OWNER |
-	windows.GENERIC_WRITE | windows.GENERIC_ALL
-
 // onlyOurs: nobody but SYSTEM, Administrators and owners can have changed
-// the open file or folder h at path. It isn't a link, one of them owns it,
-// and its permissions let nobody else write it, change them or its owner,
-// or add to it or delete in it. A grant for what a folder holds later
-// (inherit only) isn't for it, and a denial takes nothing away from them;
-// any other kind of grant is refused, as none of WatchMyMedia's has one.
+// the open file or folder h at path. It isn't a link, and lets says no
+// one else owns it or may change it. What SYSTEM reads from it is then
+// theirs.
 func onlyOurs(h windows.Handle, path string, owners ...*windows.SID) error {
 	a, err := attributes(h)
 	if err != nil {
@@ -121,31 +113,11 @@ func onlyOurs(h windows.Handle, path string, owners ...*windows.SID) error {
 	if err != nil {
 		return err
 	}
-	owner, _, err := sd.Owner()
-	if err != nil {
+	if open, err := lets(sd, owners...); err != nil || open {
+		if err == nil {
+			err = &NotOursError{path, "may be changed by accounts other than SYSTEM and Administrators", fixOwner}
+		}
 		return err
-	}
-	if !trustedOwner(owner, owners) {
-		return &NotOursError{path, "was made by another account, which could still change who may open it", fixOwner}
-	}
-	others := &NotOursError{path, "may be changed by accounts other than SYSTEM and Administrators", fixOwner}
-	dacl, _, err := sd.DACL()
-	if err != nil || dacl == nil {
-		return others // none, or one that lets everyone in
-	}
-	for i := range uint32(dacl.AceCount) {
-		var ace *windows.ACCESS_ALLOWED_ACE
-		if err := windows.GetAce(dacl, i, &ace); err != nil {
-			return err
-		}
-		switch t := ace.Header.AceType; {
-		case ace.Header.AceFlags&windows.INHERIT_ONLY_ACE != 0:
-		case t == windows.ACCESS_DENIED_ACE_TYPE, t == 0x6, t == 0xa, t == 0xc: // denials, by object or condition too
-		case t != windows.ACCESS_ALLOWED_ACE_TYPE:
-			return others
-		case uint32(ace.Mask)&changers != 0 && !trustedOwner((*windows.SID)(unsafe.Pointer(&ace.SidStart)), owners):
-			return others
-		}
 	}
 	return nil
 }
