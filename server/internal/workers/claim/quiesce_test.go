@@ -234,3 +234,49 @@ func TestNothingStartsWhileHeld(t *testing.T) {
 		next(t, started, "worker once resumed")
 	})
 }
+
+// The service's loop, woken while the update holds the worker, watches no
+// worker then. Plays that go on past the ceiling hand the worker back to
+// it, and it watches that one again: once its plays end and it stops, it
+// starts again.
+func TestQuiescePastTheCeilingWakesTheLoop(t *testing.T) {
+	t.Parallel()
+	h, started := claimedHarness(t, t.Context())
+	w := next(t, started, "worker")
+	w.drains.Store(true)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	failed := make(chan error, 1)
+	go func() {
+		_, err := h.s.Quiesce(ctx)
+		failed <- err
+	}()
+	for {
+		h.s.mu.Lock()
+		held := h.s.holding
+		h.s.mu.Unlock()
+		if held {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	// Twice taken, the loop has gone round once with no worker to watch.
+	for range 2 {
+		h.s.poke()
+		deadline := time.Now().Add(10 * time.Second)
+		for len(h.s.wake) != 0 {
+			if time.Now().After(deadline) {
+				t.Fatal("the loop never woke")
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	cancel()
+	if err := next(t, failed, "quiesce"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("quiesce: %v", err)
+	}
+	w.Kill()
+	if w := next(t, started, "worker"); w.owner.UID != robin.UID {
+		t.Errorf("started again as %+v", w.owner)
+	}
+}
