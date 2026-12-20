@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -654,4 +655,41 @@ func TestControlRefusalClosesItsConnection(t *testing.T) {
 			})
 		})
 	}
+}
+
+// Of the connections that sent nothing, the oldest is the one closed to
+// take the next.
+func TestControlClosesTheOldestSilentFirst(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := NewClient(ClientConfig{Name: "attic", Version: "test", Caps: nvenc})
+		ln := &pipeListener{conns: make(chan net.Conn, controlShared+2), closed: make(chan struct{})}
+		srv := controlServer(t.Context(), controlHandler(c, "token", "user"))
+		served := make(chan struct{})
+		go func() {
+			_ = serveControl(srv, ln)
+			close(served)
+		}()
+		var silent []net.Conn
+		for range controlShared + 1 {
+			silent = append(silent, ln.dial())
+		}
+		closed := make([]atomic.Bool, len(silent))
+		for i, s := range silent {
+			go func() {
+				_, _ = io.Copy(io.Discard, s)
+				closed[i].Store(true)
+			}()
+		}
+		synctest.Wait()
+		for i := range closed {
+			if closed[i].Load() != (i == 0) {
+				t.Errorf("connection %d of %d closed: %v", i, len(silent), closed[i].Load())
+			}
+		}
+		_ = srv.Close()
+		<-served
+		for _, s := range silent {
+			_ = s.Close()
+		}
+	})
 }
