@@ -79,6 +79,11 @@ class RulesTest(unittest.TestCase):
                 (['apple/scripts/simulator.sh'], {'apple', 'apple-tv'}),
                 (['deploy/linux/nfpm.yaml'], {'linux-packages'}),
                 (['macos/Sources/WatchMyMedia/WorkerController.swift', 'macos/Package.resolved'], {'macos-app'}),
+                # The server's files the Mac app's tests read run them too.
+                (['server/internal/workers/testdata/plays-choices.json'], {'server', 'race', 'contract', 'docker', 'windows', 'web', 'macos-app'}),
+                (['server/internal/workers/macupdate/testdata/service-constraint.json'],
+                 {'server', 'race', 'contract', 'docker', 'windows', 'web', 'macos-app'}),
+                (['server/internal/workers/claim/claim.go'], {'server', 'race', 'contract', 'docker', 'windows', 'web'}),
                 (['deploy/ci/baseline_profile.py'], {'android'}),
                 (['deploy/ci/docker-smoke.sh'], {'docker'}),
                 (['brand/export/windows/tray-light.ico'], {'windows', 'web'}),

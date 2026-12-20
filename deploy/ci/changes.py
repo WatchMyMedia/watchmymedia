@@ -109,8 +109,10 @@ AREAS = {
     'windows': ['windows/', 'deploy/windows/', 'brand/export/windows/', 'Makefile', 'server/',
                 'deploy/macos/fetch-ffmpeg.sh'],
     # macos-app: the menu bar app's Swift package. Its tests stand in for
-    # the server and the worker, so nothing else they read is built here.
-    'macos-app': ['macos/'],
+    # the server and the worker, and read the server's files of what the
+    # program says (the sample statuses, the floor, Plays at once's
+    # choices) and of what its service runs (the launch constraint).
+    'macos-app': ['macos/', 'server/internal/workers/testdata/', 'server/internal/workers/macupdate/testdata/'],
 }
 
 # What an area's folders hold that its job neither builds nor tests.
