@@ -48,11 +48,13 @@ func HoldStarts(dir string) error {
 			return err
 		}
 	}
-	held, _, err := registry.CreateKey(registry.LOCAL_MACHINE, heldStarts, registry.SET_VALUE|registry.WOW64_64KEY)
-	if err != nil {
-		return err
-	}
-	defer held.Close()
+	// Made only once there is an entry to keep.
+	var held registry.Key
+	defer func() {
+		if held != 0 {
+			held.Close()
+		}
+	}()
 	return eachAccount(func(sid string, user registry.Key) error {
 		run, err := registry.OpenKey(user, runKey, registry.QUERY_VALUE|registry.SET_VALUE)
 		if err != nil {
@@ -62,6 +64,11 @@ func HoldStarts(dir string) error {
 		v, _, err := run.GetStringValue(runValue)
 		if err != nil || !runsFrom(v, dir) {
 			return nil
+		}
+		if held == 0 {
+			if held, _, err = registry.CreateKey(registry.LOCAL_MACHINE, heldStarts, registry.SET_VALUE|registry.WOW64_64KEY); err != nil {
+				return err
+			}
 		}
 		if err := held.SetStringValue(sid, v); err != nil {
 			return err
@@ -118,6 +125,12 @@ func ReleaseStarts(dir, was string) error {
 	for _, sid := range kept {
 		if err == nil && !slices.ContainsFunc(seen, func(s string) bool { return strings.EqualFold(s, sid) }) && !accountHere(sid) {
 			_ = held.DeleteValue(sid)
+		}
+	}
+	// Nothing kept any more: the key goes too.
+	if len(kept) > 0 {
+		if left, _ := held.ReadValueNames(0); len(left) == 0 {
+			_ = registry.DeleteKey(registry.LOCAL_MACHINE, heldStarts)
 		}
 	}
 	return err

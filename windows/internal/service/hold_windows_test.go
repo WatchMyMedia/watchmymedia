@@ -134,11 +134,22 @@ func TestNothingInAFolderBeingReplacedStartsByItself(t *testing.T) {
 	name, sid := wintest.AddAccount(t, "Sam Example")
 	wintest.AddProfile(t, name, sid)
 	away := sid.String()
+	// The keys this makes go when it ends, as later steps on the runner
+	// check that nothing of WatchMyMedia's is installed.
+	ours, err := registry.OpenKey(registry.LOCAL_MACHINE, `Software\WatchMyMedia`, registry.QUERY_VALUE|registry.WOW64_64KEY)
+	installed := err == nil
+	if installed {
+		ours.Close()
+	}
 	t.Cleanup(func() {
 		if k, err := registry.OpenKey(registry.LOCAL_MACHINE, heldStarts, registry.SET_VALUE|registry.WOW64_64KEY); err == nil {
 			_ = k.DeleteValue(signedIn)
 			_ = k.DeleteValue(away)
 			k.Close()
+		}
+		_ = registry.DeleteKey(registry.LOCAL_MACHINE, heldStarts)
+		if !installed {
+			_ = registry.DeleteKey(registry.LOCAL_MACHINE, `Software\WatchMyMedia`)
 		}
 	})
 	for _, a := range []string{signedIn, away} {
@@ -200,5 +211,10 @@ func TestNothingInAFolderBeingReplacedStartsByItself(t *testing.T) {
 	}
 	if got := runEntry(t, away); got != in(other) {
 		t.Errorf("an entry for a program elsewhere was changed: %q", got)
+	}
+	// Nothing kept: no key left for it.
+	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, heldStarts, registry.QUERY_VALUE|registry.WOW64_64KEY); err == nil {
+		k.Close()
+		t.Error("the key for entries kept stayed once none was")
 	}
 }
