@@ -656,6 +656,8 @@ func (c *Client) await(ctx context.Context, made askReply) (approved bool, again
 			// asks again, which moves its request to where it is now.
 			answered = true
 			c.log.Info("this machine's address changed while it waited; asking again")
+			// Not waiting with a code until it asks again, for a second.
+			c.set(func(st *ControlStatus) { st.State, st.Error, st.Code, st.ExpiresAt = Asking, "", "", nil })
 			return false, time.Second
 		case err != nil:
 			c.log.Warn("worker can't hear whether it was approved; asking again", "err", err)
