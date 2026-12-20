@@ -94,6 +94,18 @@ func TestTheListGivesExactlyTheVersionAsked(t *testing.T) {
 			t.Errorf("%q: %+v %v", v, r, err)
 		}
 	}
+	// One its publisher withdrew stays in the list, marked, and is never
+	// installed.
+	yanked := strings.Replace(string(l), `"version":"3.3.1","channel":"stable"`, `"version":"3.3.1","channel":"stable","yanked":true`, 1)
+	if yanked == string(l) {
+		t.Fatal("the test list isn't written as expected")
+	}
+	if r, ok, err := Find([]byte(yanked), "3.3.1"); ok || err != nil {
+		t.Errorf("found a withdrawn release: %+v %v", r, err)
+	}
+	if r, _, _ := Find(l, "3.3.1"); r.Channel != "stable" {
+		t.Errorf("channel %q", r.Channel)
+	}
 	if _, _, err := Find([]byte("not a list"), "3.3.0"); err == nil {
 		t.Error("read a list from nothing")
 	}
