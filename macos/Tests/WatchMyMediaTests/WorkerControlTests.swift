@@ -389,7 +389,7 @@ final class WorkerHarness {
         if let role { roles.save(role) }
         let server = ServerController(port: try ServerStartup.unusedPort(), dataDir: root.appendingPathComponent("server-data"),
             logURL: root.appendingPathComponent("logs/server.log"), helpers: root,
-            defaults: defaults, session: session, openURL: { _ in true })
+            defaults: defaults, session: session, openURL: { _ in true }, check: check)
         return AppModel(server: server, worker: controller(), browser: ServerBrowser(begin: { _ in }, connect: { _ in }), updater: nil,
                         roles: roles, items: items, confirm: confirm,
                         isAdmin: { [unowned self] in admin }, quit: { [unowned self] in quits += 1 },

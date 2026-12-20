@@ -289,7 +289,9 @@ final class AppModel {
     /// the worker's service goes, and its key comes back to the Keychain
     /// for when this Mac helps again.
     func useAsServer() {
-        guard confirm(.useAsServer(server: worker.serverName, plays: worker.plays)) else { return }
+        // The server runs the same program: refused, the card stays.
+        guard worker.programFault == nil,
+              confirm(.useAsServer(server: worker.serverName, plays: worker.plays)) else { return }
         worker.stop { [weak self] in
             guard let self else { return }
             Task {

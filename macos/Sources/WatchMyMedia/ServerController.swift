@@ -68,11 +68,16 @@ final class ServerController: ObservableObject {
     private let defaults: UserDefaults
     private let session: URLSession
     private let openURL: (URL) -> Bool
+    private let check: ProgramCheck
+
+    /// Why the server doesn't start: the program failed its check.
+    static let refused = "its program wasn't signed by WatchMyMedia. Download WatchMyMedia again from watchmy.media."
 
     init(port configuredPort: Int? = nil, dataDir configuredDataDir: URL? = nil,
          logURL configuredLogURL: URL? = nil, helpers: URL? = nil,
          defaults: UserDefaults = .standard, session: URLSession = .shared,
-         openURL: @escaping (URL) -> Bool = { NSWorkspace.shared.open($0) }) {
+         openURL: @escaping (URL) -> Bool = { NSWorkspace.shared.open($0) },
+         check: ProgramCheck = HelperCheck.own) {
         // WATCHMYMEDIA_PORT in the environment (development), else the
         // `port` default (`defaults write media.watchmy.WatchMyMedia port`).
         let fromEnv = ProcessInfo.processInfo.environment["WATCHMYMEDIA_PORT"].flatMap(Int.init).flatMap(ServerStartup.validPort)
@@ -81,6 +86,7 @@ final class ServerController: ObservableObject {
         self.defaults = defaults
         self.session = session
         self.openURL = openURL
+        self.check = check
         dataDir = configuredDataDir ?? AppPaths.serverData
         runner = ProcessRunner(executable: (helpers ?? AppPaths.helpers).appendingPathComponent("watchmymedia"),
                                logURL: configuredLogURL ?? AppPaths.logs.appendingPathComponent("server.log"))
@@ -106,14 +112,24 @@ final class ServerController: ObservableObject {
             state = .portInUse(port)
             return
         }
+        // The program is checked as the worker's is, before it runs and
+        // once it has started; one that fails isn't started again.
+        guard check.file(runner.executable) else {
+            NSLog("server: %@ isn't WatchMyMedia's program; not starting it", runner.executable.path)
+            state = .failed(Self.refused)
+            return
+        }
         do {
             try FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
             try runner.start(arguments: ["serve"], environment: [
                 "WATCHMYMEDIA_DATA_DIR": dataDir.path,
                 "WATCHMYMEDIA_PORT": String(port),
-            ]) { [weak self] status in self?.exited(status: status) }
+            ], trusted: { [check] in check.process($0) }) { [weak self] status in self?.exited(status: status) }
             state = .starting
             startPolling()
+        } catch is ProcessRunner.Refused {
+            NSLog("server: the process started from %@ isn't WatchMyMedia's program; stopped it", runner.executable.path)
+            state = .failed(Self.refused)
         } catch {
             state = .failed(error.localizedDescription)
             runner.scheduleRestart { [weak self] in self?.start() }

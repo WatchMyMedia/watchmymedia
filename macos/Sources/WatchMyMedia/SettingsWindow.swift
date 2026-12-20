@@ -179,6 +179,7 @@ private struct WorkerSettings: View {
                 Button("Show Logs") { NSWorkspace.shared.activateFileViewerSelecting([worker.logURL]) }.fixedSize()
                 Spacer()
                 Button("Use as a Server…") { model.useAsServer() }.fixedSize()
+                    .disabled(worker.programFault != nil)
                 if worker.chosen != nil {
                     // Its name already shortened; past that, the middle goes.
                     // VoiceOver reads it whole.

@@ -109,6 +109,10 @@ final class WordingTests: XCTestCase {
         // the rows under Starts take Return only while there is none.
         XCTAssertTrue(settings.contains("FaultCard(fault: fault, server: worker.serverName, code: nil, primary: true)"))
         XCTAssertFalse(settings.contains("FaultRow"))
+        // The refused program's card and line, at the top of Settings.
+        XCTAssertTrue(settings.contains("lastReached: worker.lastReached, setUp: worker.chosen != nil, program: worker.programFault)"))
+        XCTAssertTrue(settings.contains("if let fault = SetupFault.afterJoining(status, program: worker.programFault) {"))
+        XCTAssertTrue(settings.contains("Button(\"Use as a Server…\") { model.useAsServer() }.fixedSize()\n                    .disabled(worker.programFault != nil)"))
         XCTAssertTrue(settings.contains("FixButtons(fixes: note.fixes.map { fix in (fix.label, { startsFix(fix) }) },\n                                   primary: SetupFault.afterJoining(status, program: worker.programFault) == nil)"))
     }
 

@@ -1424,6 +1424,27 @@ final class AppModelTests: XCTestCase {
         await withCheckedContinuation { done in app.server.shutdown { done.resume() } }
     }
 
+    /// A refused program is the server's program too: Use as a Server…
+    /// asks nothing and starts nothing, and setup keeps the card.
+    func testARefusedProgramDoesntBecomeAServer() async throws {
+        var joined = FakeStatus()
+        joined.state = "joined"
+        joined.server = FakeStatus.Server()
+        let control = try FakeControlServer(status: joined)
+        try await control.start()
+        servers.append(control)
+        let app = try model(role: .worker, control: control)
+        harness.check.refuse(harness.root.appendingPathComponent("watchmymedia"))
+        app.setup.join(ChosenServer(id: "srv-robin", name: "Robin's server", address: nil))
+        XCTAssertEqual(app.setup.page, .fault(.notOurs(puttingBack: false)), "setup says why")
+        app.useAsServer()
+        XCTAssertEqual(asked, [])
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(app.role, .worker)
+        XCTAssertEqual(app.server.state, .stopped)
+        XCTAssertEqual(app.setup.page, .fault(.notOurs(puttingBack: false)))
+    }
+
     func testLeavingForgetsTheServerAndStartsSetupAgain() async throws {
         var joined = FakeStatus()
         joined.state = "joined"
