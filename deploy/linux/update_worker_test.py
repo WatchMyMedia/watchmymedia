@@ -12,6 +12,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -43,9 +44,60 @@ STUBS = {
     'sleep': 'log "sleep $*"',
     # The time, in seconds since 1970, from STATE/now.
     'date': 'cat "$STATE/now" 2>/dev/null || echo 1000000000',
-    'timeout': 'shift; exec "$@"',
 }
 TOOLS = ('sh', 'head', 'tr', 'sed', 'grep', 'printf', 'env', 'cat', 'mkdir', 'mv', 'rm')
+
+# dd as GNU's and uutils' read a file: once, with the open's flags iflag
+# names. The scripts' reads of what the worker's account writes rely on
+# nofollow and nonblock, which macOS's dd doesn't have.
+NOFOLLOW_DD = f'''#!{sys.executable} -I
+import os, sys
+operands = dict(operand.split('=', 1) for operand in sys.argv[1:])
+flags = os.O_RDONLY
+for flag in filter(None, operands.get('iflag', '').split(',')):
+    flags |= {{'nofollow': os.O_NOFOLLOW, 'nonblock': os.O_NONBLOCK}}[flag]
+try:
+    descriptor = os.open(operands['if'], flags)
+    size, count = int(operands.get('bs', 512)), int(operands.get('count', -1))
+    while count:
+        data = os.read(descriptor, size)
+        if not data:
+            break
+        sys.stdout.buffer.write(data)
+        count -= 1
+except OSError as error:
+    sys.exit(f'dd: {{error}}')
+'''
+
+
+def install_dd(folder):
+    """Puts a dd in FOLDER that has iflag=nofollow,nonblock: the system's
+    where it has them, else NOFOLLOW_DD."""
+    system = shutil.which('dd')
+    probe = subprocess.run([system, 'if=/dev/null', 'iflag=nofollow,nonblock', 'count=0', 'status=none'],
+                           capture_output=True) if system else None
+    if probe and probe.returncode == 0:
+        (folder / 'dd').symlink_to(system)
+    else:
+        (folder / 'dd').write_text(NOFOLLOW_DD)
+        (folder / 'dd').chmod(0o755)
+
+
+def swap_before_open(folder, path, target):
+    """Wraps FOLDER's dd and head so that the first of them to be given PATH
+    puts a link to TARGET in its place first, as the worker's account could
+    between a script's check of a file and its read."""
+    for name in ('dd', 'head'):
+        tool = folder / name
+        if not tool.exists():
+            continue
+        real = folder / f'real-{name}'
+        tool.rename(real)
+        tool.write_text(f'#!/bin/sh\ncase "$*" in *{path}*)\n'
+                        f'  [ -e "{path}.swapped" ] || {{ : > "{path}.swapped"; {shutil.which("ln")} -sf "{target}" '
+                        f'"{path}.link"; {shutil.which("mv")} -f "{path}.link" "{path}"; }} ;;\nesac\n'
+                        f'exec "{real}" "$@"\n')
+        tool.chmod(0o755)
 SYSTEMD = ('systemctl', 'systemd-run', 'sleep')
 STOP = 'systemctl stop watchmymedia-worker-update-retry.timer'
 
@@ -85,6 +137,7 @@ class UpdateWorkerTest(unittest.TestCase):
         for name in TOOLS:
             if shutil.which(name):
                 (self.bin / name).symlink_to(shutil.which(name))
+        install_dd(self.bin)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -111,7 +164,7 @@ class UpdateWorkerTest(unittest.TestCase):
             stub = self.bin / name
             stub.unlink(missing_ok=True)
             if (name in {'deb': ('dpkg-query', 'dpkg', 'apt-get'), 'rpm': ('rpm', 'dnf')}[kind]
-                    or (systemd and name in SYSTEMD) or name in ('date', 'timeout')):
+                    or (systemd and name in SYSTEMD) or name == 'date'):
                 stub.write_text(f'#!/bin/sh\nlog() {{ echo "$*" >> "{self.calls}"; }}\n{body}\n')
                 stub.chmod(0o755)
         self.calls.unlink(missing_ok=True)
@@ -419,6 +472,28 @@ class UpdateWorkerTest(unittest.TestCase):
         result, made = self.run_update(False)
         self.assertEqual(1, result.returncode)
         self.assertIn("names no release's version", result.stderr)
+        # A pipe something holds open, which a read would wait on for good.
+        held = os.open(self.file, os.O_RDWR)
+        try:
+            result, made = self.run_update(False)
+        finally:
+            os.close(held)
+        self.assertEqual(1, result.returncode)
+        self.assertIn("names no release's version", result.stderr)
+        self.assertEqual([], made)
+
+    def test_a_link_put_in_its_place_after_a_check_is_not_read(self):
+        # The account can swap the file for a link at any moment: a check
+        # before the read proves nothing, so the read itself refuses one.
+        target = pathlib.Path(self.tmp.name) / 'elsewhere.json'
+        target.write_text('{"version":"3.9.0"}')
+        swap_before_open(self.bin, self.file, target)
+        result, made = self.run_update('{"version":"3.4.0"}')
+        self.assertTrue(self.file.is_symlink(), 'the file was never read')
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn("names no release's version", result.stderr)
+        self.assertEqual([], made)
+        self.assertEqual('3.3.0', self.installed())
 
     def test_apt_and_dnf_read_nothing_from_its_input(self):
         code = SCRIPT.read_text().replace('\\\n', ' ')

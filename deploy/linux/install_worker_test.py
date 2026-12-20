@@ -23,11 +23,17 @@ import tempfile
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
+# control.json as a pipe something holds open, which a read would wait on.
+PIPE = object()
 SCRIPT = HERE / 'install-worker.sh'
 BASE = 'https://downloads.example'
 _spec = importlib.util.spec_from_file_location('linux_build', HERE / 'build.py')
 build = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(build)
+# The dd that reads as Linux's does, and the swap of a file for a link.
+_spec = importlib.util.spec_from_file_location('linux_update_worker_test', HERE / 'update_worker_test.py')
+update_worker_test = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(update_worker_test)
 ARMORED = (HERE / 'repository-key.asc').read_text()
 FINGERPRINT = build.fingerprints(build.dearmor(ARMORED))[0]
 SERVER_ID = '0123456789abcdef0123456789abcdef'
@@ -127,6 +133,7 @@ class InstallWorkerTest(unittest.TestCase):
         self.stubs()
         for name in TOOLS:
             (self.bin / name).symlink_to(shutil.which(name))
+        update_worker_test.install_dd(self.bin)
         # The script with every path it writes moved under root.
         text = SCRIPT.read_text()
         for path in ('/etc/', '/usr/share/keyrings/', '/run/systemd/', '/var/lib/watchmymedia-worker',
@@ -162,7 +169,8 @@ class InstallWorkerTest(unittest.TestCase):
         """Pipes the script into sh, as `curl ... | sudo sh -s -- ARGUMENTS`
         does. status is the worker's status, or a list of them one request
         at a time, None for none; updating the update service's states;
-        control what control.json holds, None for no file."""
+        control what control.json holds, None for no file, a path for a
+        link to that, PIPE for a pipe held open."""
         (self.state / 'journal').write_text(journal)
         # The release, as os-release names it: Fedora's for dnf, else Debian's.
         if release is None:
@@ -177,9 +185,14 @@ class InstallWorkerTest(unittest.TestCase):
                 (self.state / name).write_text(''.join(line + '\n' for line in lines))
             else:
                 (self.state / name).unlink(missing_ok=True)
-        if control is None:
-            (self.root / 'var/lib/watchmymedia-worker/control.json').unlink(missing_ok=True)
-        else:
+        (self.root / 'var/lib/watchmymedia-worker/control.json').unlink(missing_ok=True)
+        held = None
+        if control is PIPE:
+            os.mkfifo(self.root / 'var/lib/watchmymedia-worker/control.json')
+            held = os.open(self.root / 'var/lib/watchmymedia-worker/control.json', os.O_RDWR)
+        elif isinstance(control, pathlib.Path):
+            (self.root / 'var/lib/watchmymedia-worker/control.json').symlink_to(control)
+        elif control is not None:
             (self.root / 'var/lib/watchmymedia-worker/control.json').write_text(control + '\n')
         # Only the package manager of the kind of system it is, or neither.
         self.stubs(leave_out={'deb': ('dnf',), 'rpm': ('apt-get',)}.get(kind, ('apt-get', 'dnf')) + tuple(without))
@@ -189,8 +202,12 @@ class InstallWorkerTest(unittest.TestCase):
         settings = {name: value for name, value in settings.items() if value is not None}
         if self.calls.exists():
             self.calls.unlink()
-        result = subprocess.run([shell, '-s', '--', *arguments], input=self.script, capture_output=True,
-                                text=True, env=settings, timeout=60)
+        try:
+            result = subprocess.run([shell, '-s', '--', *arguments], input=self.script, capture_output=True,
+                                    text=True, env=settings, timeout=60)
+        finally:
+            if held is not None:
+                os.close(held)
         made = self.calls.read_text().splitlines() if self.calls.exists() else []
         return result, made
 
@@ -463,12 +480,22 @@ class InstallWorkerTest(unittest.TestCase):
                 self.assertIn('systemctl restart watchmymedia-worker.service', made)
                 self.assertFalse([call for call in made if call.startswith('leave-worker')], made)
         # Without the server it keeps, the one its settings name counts; a
-        # link in its place is no server.
+        # link in its place is no server, though it names the one given.
+        elsewhere = pathlib.Path(self.tmp.name) / 'elsewhere.json'
+        elsewhere.write_text('{"id":"x","address":"http://192.168.1.13:27587"}')
         (folder / 'server.json').unlink()
-        (folder / 'server.json').symlink_to(pathlib.Path(self.tmp.name) / 'elsewhere.json')
-        (pathlib.Path(self.tmp.name) / 'elsewhere.json').write_text('{"id":"x","address":"http://192.0.2.1:1"}')
+        (folder / 'server.json').symlink_to(elsewhere)
         self.run_script('--server', f'{SERVER_ID},http://192.168.1.10:27587')
         result, made = self.run_script('--server', 'http://192.168.1.13:27587')
+        self.assertTrue((folder / 'server.json').is_symlink())
+        self.assertIn(f'leave-worker {old}', made)
+        # Nor one put in its place between a check and the read.
+        (folder / 'server.json').unlink()
+        (folder / 'server.json').write_text('{"id":"y","address":"http://192.168.1.20:27587"}')
+        self.run_script('--server', f'{SERVER_ID},http://192.168.1.10:27587')
+        update_worker_test.swap_before_open(self.bin, folder / 'server.json', elsewhere)
+        result, made = self.run_script('--server', 'http://192.168.1.13:27587')
+        self.assertTrue((folder / 'server.json').is_symlink(), 'never read')
         self.assertIn(f'leave-worker {old}', made)
         # Without a key of its own it has nothing to leave.
         (folder / 'key').unlink()
@@ -639,12 +666,22 @@ class InstallWorkerTest(unittest.TestCase):
                 self.assertNotEqual(0, result.returncode)
                 self.assertFalse([call for call in made if call.startswith('curl') and 'api/control' in call], made)
                 self.assertNotIn('Code:', result.stdout)
+        # A link in its place, to a file that would do, is not read.
         target = pathlib.Path(self.tmp.name) / 'elsewhere.json'
         target.write_text(CONTROL)
-        link = self.root / 'var/lib/watchmymedia-worker/control.json'
-        result, made = self.run_script(control=None)
-        link.symlink_to(target)
-        result, made = self.run_script(control=None)
+        result, made = self.run_script(control=target)
+        self.assertTrue((self.root / 'var/lib/watchmymedia-worker/control.json').is_symlink())
+        self.assertNotEqual(0, result.returncode)
+        self.assertFalse([call for call in made if 'api/control' in call], made)
+        # A pipe isn't waited on.
+        result, made = self.run_script(control=PIPE)
+        self.assertNotEqual(0, result.returncode)
+        self.assertFalse([call for call in made if 'api/control' in call], made)
+        self.assertIn("hasn't asked a server to join yet", result.stdout)
+        # Nor is a link put in its place between a check and the read.
+        update_worker_test.swap_before_open(self.bin, self.root / 'var/lib/watchmymedia-worker/control.json', target)
+        result, made = self.run_script(control=json.dumps({'address': 'http://192.0.2.1:80', 'token': TOKEN}))
+        self.assertTrue((self.root / 'var/lib/watchmymedia-worker/control.json').is_symlink(), 'never read')
         self.assertNotEqual(0, result.returncode)
         self.assertFalse([call for call in made if 'api/control' in call], made)
 

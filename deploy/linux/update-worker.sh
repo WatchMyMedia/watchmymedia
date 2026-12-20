@@ -43,12 +43,12 @@ dnf_entry=${WMM_DNF_ENTRY:-/etc/yum.repos.d/watchmymedia.repo}
 say() { printf '%s\n' "$*"; }
 warn() { printf 'update-worker: %s\n' "$*" >&2; }
 
-# read_wanted: the version update.json names, or nothing. A regular file
-# only, read for 5 seconds at most: the worker's account could put a link
-# or a pipe in its place.
+# read_wanted: the version update.json names, or nothing. The worker's
+# account could put a link or a pipe in its place at any moment, between a
+# check and a read too, so the file is opened once, refusing a link and
+# without waiting on a pipe, and read once: 4096 bytes at most.
 read_wanted() {
-  [ -f "$file" ] && [ ! -L "$file" ] || return 0
-  timeout 5 head -c 4096 -- "$file" 2>/dev/null | tr -d '\n' \
+  dd if="$file" iflag=nofollow,nonblock bs=4096 count=1 status=none 2>/dev/null | tr -d '\n' \
     | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' || true
 }
 

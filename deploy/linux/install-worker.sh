@@ -364,13 +364,18 @@ install_package() {
 # named one, or the commented-out line, and says whether that changed
 # anything. The file is written over, not replaced, so it keeps its owner
 # and mode: only root and the worker read it.
+# read_own FILE BYTES: at most BYTES of FILE, in the worker's folder, which
+# its account writes. It could put a link or a pipe in the file's place at
+# any moment, between a check and a read too, so the file is opened once,
+# refusing a link and without waiting on a pipe, and read once.
+read_own() {
+  dd if="$1" iflag=nofollow,nonblock bs="$2" count=1 status=none 2>/dev/null
+}
+
 # The server the worker follows now, as "ID<tab>ADDRESS": the one it keeps
 # in its folder, else the one its settings name; nothing for none.
 following() {
-  saved=
-  if [ -f "$worker_dir/server.json" ] && [ ! -L "$worker_dir/server.json" ]; then
-    saved=$(head -c 4096 "$worker_dir/server.json" 2>/dev/null | tr -d '\n' | flatten 2>/dev/null) || saved=
-  fi
+  saved=$(read_own "$worker_dir/server.json" 4096 | tr -d '\n' | flatten 2>/dev/null) || saved=
   if [ -n "$(status=$saved field address)" ]; then
     printf '%s\t%s\n' "$(status=$saved field id)" "$(status=$saved field address)"
     return
@@ -525,8 +530,7 @@ get() {
 # it has to name a port on this machine and a token of plain characters.
 read_status() {
   status=
-  [ -f "$worker_dir/control.json" ] && [ ! -L "$worker_dir/control.json" ] || return 0
-  control=$(head -c 1024 "$worker_dir/control.json" 2>/dev/null | tr -d '\n' | flatten 2>/dev/null) || return 0
+  control=$(read_own "$worker_dir/control.json" 1024 | tr -d '\n' | flatten 2>/dev/null) || return 0
   address=$(status=$control field address)
   token=$(status=$control field token)
   say "$address" | grep -Eqx 'http://127\.0\.0\.1:[0-9]{1,5}' || return 0
