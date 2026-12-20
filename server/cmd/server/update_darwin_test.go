@@ -430,7 +430,8 @@ func TestTheDaemonChecksTheLastUpdateFirst(t *testing.T) {
 
 // A worker the app started checks the app the last update put in place
 // before anything runs, from its folder's installer, and stops when it
-// failed; one the launch daemon started leaves that to the daemon.
+// failed; one the launch daemon started checks the app's install from its
+// account's own worker folder, the daemon having checked its own.
 func TestAnAppsWorkerChecksTheLastUpdateFirst(t *testing.T) {
 	was := confirmApp
 	t.Cleanup(func() { confirmApp = was })
@@ -448,8 +449,13 @@ func TestAnAppsWorkerChecksTheLastUpdateFirst(t *testing.T) {
 	if len(asked) != 1 || asked[0] != filepath.Join(cfg.Dir, updateFolder) {
 		t.Errorf("checked from %v", asked)
 	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	t.Setenv(claim.ChildEnv, "1")
-	if err := confirmUpdate(t.Context(), cfg, log); err != nil || len(asked) != 1 {
-		t.Errorf("the daemon's worker: %v, checked from %v", err, asked)
+	if err := confirmUpdate(t.Context(), config.Worker{Dir: filepath.Join(t.TempDir(), "data")}, log); !errors.Is(err, macupdate.ErrUnconfirmed) {
+		t.Errorf("the daemon's worker: %v", err)
+	}
+	if want := filepath.Join(home, "Library", "Application Support", "WatchMyMedia Worker", updateFolder); len(asked) != 2 || asked[1] != want {
+		t.Errorf("the daemon's worker checked from %v, not %s", asked, want)
 	}
 }

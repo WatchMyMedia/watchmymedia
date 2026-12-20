@@ -57,16 +57,21 @@ func runDaemon(ctx context.Context, confirm func(context.Context) error, start f
 	return err
 }
 
-// confirmUpdate, for a worker the app started, checks the app the last
-// update put in place before anything runs from it: one that fails has the
-// old app put back, and the worker stops, for the app to start it from
-// there. A worker the launch daemon started has nothing to check: the
-// daemon checked its own before it started it.
+// confirmUpdate, at a worker's start, checks the app the last update the
+// app's way (worker-update) put in place, from that installer's folder in
+// the worker's: one that fails has the old app put back, and the worker
+// stops, for the app to start it from there. The launch daemon checked its
+// own install before it started its worker, which as the account that
+// claimed the Mac checks one the app's way made before the daemon ran it,
+// from that account's own worker folder: the daemon, as root, opens
+// nothing there. Its put back replaces the daemon's program, which then
+// stops for launchd to start the one put back.
 func confirmUpdate(ctx context.Context, cfg config.Worker, log *slog.Logger) error {
+	dir := cfg.Dir
 	if os.Getenv(claim.ChildEnv) == "1" {
-		return nil
+		dir = config.DefaultWorkerDir(cfg.Install)
 	}
-	return confirmed(ctx, confirmApp(filepath.Join(cfg.Dir, updateFolder), log), log)
+	return confirmed(ctx, confirmApp(filepath.Join(dir, updateFolder), log), log)
 }
 
 // confirmApp is the check of the app's installer, keeping its record in
