@@ -652,7 +652,13 @@ minutes have its joins refused with 429 until they have passed (in memory,
 bounded). A worker not seen for a week leaves the list when a worker joins
 or the list is read: nothing runs in the background for workers, and a
 server whose workers never joined starts no goroutine or timer
-(`TestNewServerStartsNothing`); `BenchmarkFront` and `BenchmarkPlace`
+(`TestNewServerStartsNothing`). What it does off a request's path (a
+left worker's record, a request's sign-ins told how it ended) runs through
+`Server.bg`, which `Close` waits for and then starts nothing more, so
+nothing touches the database once `Close` has returned, and `serve` closes
+the database after it (`TestCloseWaitsForWhatTouchesTheDatabase`; Windows
+refused to remove a test's database while a left worker's record was
+still being written). `BenchmarkFront` and `BenchmarkPlace`
 measure what workers cost a request and a play's start, with no key and
 with workers. Revoking a key forgets at once the workers
 joined with it. A worker's first SIGTERM drains it (`Client.Drain`): it
@@ -680,7 +686,8 @@ asks as with its four-character code, and where an admin approves it;
 `DELETE` withdraws it. Both take the request's secret, and only from the
 address it was made from, which a waiting request follows when its
 machine asks again from another in its /64 (`TestAskAgainFromANewAddress`,
-`TestWithdrawOnlyFromItsAddress`).
+`TestWithdrawOnlyFromItsAddress`); a worker whose answer is refused at a
+new address asks again (`TestWorkerAsksAgainOnceItsAddressMoves`).
 What a machine states about itself (name, model, GPU, system) keeps only
 what prints (`statedText`), so no control or direction character turns
 it around on a page; a name of dots alone, which a page's URL would lose,
@@ -725,7 +732,9 @@ holds nothing of a bound key to prove it knows it. It keeps that pin, as a
 worker with its own key does: another key at the address is
 `server_changed`, never pinned in its place, and `watchmymedia worker
 leave` forgets it (`TestSharedKeyKeepsItsServer`). A hello is used once, from the
-address that asked, within 30 s. The server's half signs the outcome,
+address that asked, within 30 s, and an address group holds 16 joins' hellos
+at most, dropping its own oldest, so no address pushes out another's
+(`joinHellosPerAddress`, `TestJoinHellosKeptPerAddress`). The server's half signs the outcome,
 its ID and its version over the worker's nonce (`serverSays`), and its
 refusals that the machine is removed or unknown are signed the same way
 (`refuseSigned`): a worker forgets its key, asks again or writes
@@ -828,12 +837,24 @@ what installs it, with the full token). On Windows `control.json` holds a token
 everyone signed in may read, which only reads the status, changes settings
 and retests, and `control-admin.json` the full one, for administrators and
 the account, set as each file is made (`createFile`). Any account can
-connect to a loopback port, and nothing in a TCP connection says whose it
-is (no system offers the account behind a source port to a program in
-one call), so of its 32 connections those that haven't shown the full
-token hold 16 at most, the oldest closed to take the next, and one that
-showed it is never closed to make room (`controlListener`,
-`TestControlKeepsAPlaceForTheApp`). The worker's
+connect to a loopback port. Linux says whose a connection is in one call
+(sock_diag, `/proc/net/tcp`), but the apps are on Macs and PCs: macOS says
+it through no public call, and on Windows the worker service's own
+account (`NT SERVICE\...`) may not open another account's process or its
+token, nor list other sessions' processes with their users, so it can't
+tell (from Windows' access rules; not tried on a PC). So of its 32
+connections, those that haven't shown the full token hold 16 at most, and
+one that showed it is never closed to make room; past the 16 the oldest
+that sent nothing (or only a refused request) is closed to take the next,
+and one that showed the users' token only when all 16 have
+(`controlListener`, `TestControlKeepsAPlaceForTheApp`,
+`TestControlKeepsTheUsersHeldStatus`). The tray of a PC's worker service,
+which holds only the users' token, has no place kept beyond that: 16
+connections showing the users' token, which every account of the PC may
+read, can still close its held status. A new connection has shown
+nothing yet, so a flood of thousands of connections a second can close
+one before its request is read (2 of 3000 requests, with 32 threads
+opening 23,000 a second); the apps read the status again. The worker's
 folder is made the same way (`MakeFolder`), with an access list its
 contents inherit, since one made in ProgramData lets every user add
 files; a folder that is there already is refused when it lets users

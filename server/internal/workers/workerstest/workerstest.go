@@ -30,6 +30,13 @@ type Asked struct{ ID, Code, Secret string }
 // worker routes are at base to join, with a key pair made for it.
 func Ask(t testing.TB, base, name, version string) Asked {
 	t.Helper()
+	made, _ := ask(t, base, name, version)
+	return made
+}
+
+// ask is Ask, which also gives the ask it sent.
+func ask(t testing.TB, base, name, version string) (Asked, map[string]any) {
+	t.Helper()
 	public, private, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +62,7 @@ func Ask(t testing.TB, base, name, version string) Asked {
 	if err := json.Unmarshal(b, &made); status != http.StatusOK || err != nil || made.ID == "" {
 		t.Fatalf("ask: %d %s", status, b)
 	}
-	return made
+	return made, ask
 }
 
 // transcript is what a machine signs, as package workers lays it out: a

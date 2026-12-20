@@ -722,3 +722,26 @@ func TestJoinAfterChangesSinceHello(t *testing.T) {
 		t.Errorf("listed once removed: %+v", w)
 	}
 }
+
+// One address saying hello over and over with an approved machine's
+// public key, which every hello carries in the clear, drops its own
+// oldest hellos, not the machine's own from another address, whose join
+// then lands (joinHellosPerAddress).
+func TestJoinHellosKeptPerAddress(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	key := p.approved(t, mac)
+	home, other := p.from(t, "192.168.77.10"), p.from(t, "192.168.77.66")
+	join := withCaps(t, joinRequest{Name: mac.Name, Version: "test"}, nvenc)
+	h, reply, _, _ := sayHello(t, key, home)
+	for range maxHellos {
+		body := must(json.Marshal(helloRequest{Nonce: encodeBytes(newNonce()), PublicKey: encodeKey(h.mine)}))
+		if status, b := other(helloPath, body); status != http.StatusOK {
+			t.Fatalf("another address's hello: %d %s", status, b)
+		}
+	}
+	join.Hello, join.Proof = reply.Nonce, encodeBytes(h.proof(t, key, reply))
+	if status, b := home(Prefix+"/join", must(json.Marshal(join))); status != http.StatusOK {
+		t.Errorf("the machine's join after another address said %d hellos with its public key: %d %s", maxHellos, status, b)
+	}
+}
