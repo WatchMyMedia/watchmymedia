@@ -9,7 +9,7 @@ struct MenuContent: View {
 
     var body: some View {
         Text("WatchMyMedia \(Versions.app)")
-        Text(statusLine)
+        StatusRow(title: statusLine)
         if server.setupRequired {
             Button("Finish setup…") { server.openInBrowser(path: "setup") }
                 .disabled(!server.canOpenInBrowser)
@@ -49,7 +49,7 @@ struct MenuContent: View {
         }
         Divider()
         // Stops the server, keeps its data, then asks which server to help.
-        Button("Make This Mac a Worker…") { model.makeThisMacAWorker() }
+        MakeWorkerItem(isNew: model.workerItemIsNew) { model.makeThisMacAWorker() }
         Button("Quit WatchMyMedia") { server.quit() }
             .keyboardShortcut("q")
     }

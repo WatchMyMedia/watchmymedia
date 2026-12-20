@@ -134,6 +134,8 @@ final class AppModel {
     /// Whether this user is an administrator of the Mac, who alone may run
     /// the worker before anyone logs in.
     private(set) var isAdmin = false
+    /// Make This Mac a Worker… is new to a server's menu until first chosen.
+    private(set) var workerItemIsNew: Bool
 
     @ObservationIgnored let server: ServerController
     let worker: WorkerController
@@ -159,6 +161,7 @@ final class AppModel {
     /// Set once Open at login or Starts was chosen, by the person or when
     /// the Mac first joined; never chosen again for them.
     private static let loginItemChosen = "loginItemChosen"
+    static let workerItemUsed = "workerItemUsed"
 
     init(server: ServerController, worker: WorkerController, browser: ServerBrowser,
          updater: Updater?, roles: RoleStore = RoleStore(), items: BackgroundItems,
@@ -179,6 +182,7 @@ final class AppModel {
         self.replacement = replacement
         self.reopen = reopen
         setup = SetupModel(worker: worker, browser: browser)
+        workerItemIsNew = !roles.defaults.bool(forKey: Self.workerItemUsed)
         role = roles.load()
         readStarts()
         worker.quitForUpdate = { [weak self] in self?.quit() }
@@ -265,6 +269,10 @@ final class AppModel {
 
     /// Make This Mac a Worker…: the server stops and its data stays.
     func makeThisMacAWorker() {
+        if workerItemIsNew {
+            workerItemIsNew = false
+            roles.defaults.set(true, forKey: Self.workerItemUsed)
+        }
         let watching = Set(server.plays.filter { $0.mode != "recording" }.map(\.user)).count
         let recording = server.plays.filter { $0.mode == "recording" }.count
         guard confirm(.makeWorker(watching: watching, recording: recording)) else { return }

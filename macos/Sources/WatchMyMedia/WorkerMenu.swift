@@ -130,7 +130,7 @@ struct WorkerMenu: View {
             Button("Set Up This Mac…") { model.changeServer() }
         } else {
             // The state's dot: green working, grey idle, yellow waiting, red a problem.
-            Label { Text(summary.title) } icon: { Image(nsImage: summary.mark.dot) }
+            StatusRow(title: summary.title, dot: summary.mark.dot)
         }
         Text(summary.detail)
         Divider()
