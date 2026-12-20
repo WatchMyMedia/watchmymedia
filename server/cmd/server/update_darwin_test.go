@@ -96,11 +96,12 @@ func TestWorkerUpdateDetaches(t *testing.T) {
 	if os.Getenv("WMM_TEST_DETACH") == "1" {
 		daemonFolder = t.TempDir()
 		err := workerUpdateCommand([]string{"3.3.1"})
-		fmt.Printf("sid=%d pid=%d hup=%v named=%v\n", must(syscall.Getsid(0)), os.Getpid(), signal.Ignored(syscall.SIGHUP), errors.Is(err, errNotNamed))
+		fmt.Printf("sid=%d pid=%d hup=%v named=%v\n%v\n", must(syscall.Getsid(0)), os.Getpid(), signal.Ignored(syscall.SIGHUP), errors.Is(err, errNotNamed), err)
 		return
 	}
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestWorkerUpdateDetaches$")
-	cmd.Env = append(os.Environ(), "WMM_TEST_DETACH=1", "WATCHMYMEDIA_WORKER_DIR="+t.TempDir())
+	// Named: a host's name (a CI runner's) isn't always a worker's.
+	cmd.Env = append(os.Environ(), "WMM_TEST_DETACH=1", "WATCHMYMEDIA_WORKER_DIR="+t.TempDir(), "WATCHMYMEDIA_WORKER_NAME=Test Mac")
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatal(err)
