@@ -548,6 +548,45 @@ final class SetupTests: XCTestCase {
     /// This copy's worker program failed its check: the card says so in
     /// setup and at the top of Settings, with no button, and the menu's
     /// line says what happens next.
+    /// The version installed failed its first start's check and the one
+    /// before couldn't be put back: the program holds, still finding or
+    /// waiting, and says so in its update. Setup, the top of Settings and
+    /// the menu show that, not the state.
+    func testAHeldPutBackShowsWhateverTheState() throws {
+        let at = Date(timeIntervalSinceReferenceDate: 820_000_000)
+        let now = at.addingTimeInterval(-600)
+        let clock = FaultCard.time(at, now: now)
+        for state in [WorkerStatus.State.finding, .waiting, .joined, .needsUpdate] {
+            var held = status(state, code: "4F7K", update: "3.3.2", step: .failed, failure: .notSigned, retry: at)
+            held.update?.detail = .putBack
+            XCTAssertEqual(joining.page(for: held), .fault(.cantPutBack(version: "3.3.2", retry: at)), "\(state)")
+            XCTAssertEqual(SetupFault.afterJoining(held), .cantPutBack(version: "3.3.2", retry: at), "\(state)")
+            let menu = WorkerSummary.of(held, server: "Robin's server", running: true, lastReached: nil, setUp: true, app: "3.3.0")
+            XCTAssertEqual(menu, WorkerSummary(mark: .problem, title: "WatchMyMedia 3.3.2 can't convert",
+                                               detail: "Couldn't put back the version before · trying again", action: nil), "\(state)")
+        }
+        // Only with not_signed, failed and put_back.
+        var other = status(.finding, update: "3.3.2", step: .failed, failure: .notSigned, retry: at)
+        other.update?.detail = .helper
+        XCTAssertEqual(joining.page(for: other), .asking)
+        other.update?.detail = .putBack
+        other.update?.state = .downloading
+        XCTAssertEqual(joining.page(for: other), .asking)
+        other.update?.state = .failed
+        other.update?.error = .download
+        XCTAssertEqual(joining.page(for: other), .asking)
+
+        let words = FaultCard.words(.cantPutBack(version: "3.3.2", retry: at), server: "Robin's server", code: nil, now: now)
+        XCTAssertEqual(words, FaultCard.Words(title: "WatchMyMedia 3.3.2 can't convert",
+            text: "The copy of 3.3.2 this Mac installed didn't check out when it first started, and this Mac couldn't put back the version it had yet, so it doesn't convert. It tries again by itself at \(clock), or download WatchMyMedia again from watchmy.media, and replace this copy with it.",
+            mark: .warning, fixes: []))
+        XCTAssertTrue(FaultCard.words(.cantPutBack(version: "3.3.2", retry: nil), server: "Robin's server", code: nil, now: now).text
+            .contains("It tries again by itself, or download"))
+        // The program's own words for it.
+        let update = try JSONDecoder().decode(WorkerStatus.Update.self, from: Data(#"{"version":"3.3.2","state":"failed","error":"not_signed","detail":"put_back"}"#.utf8))
+        XCTAssertEqual(update.detail, .putBack)
+    }
+
     func testARefusedProgramsWords() {
         let back = FaultCard.words(.notOurs(puttingBack: true), server: "Robin's server", code: nil)
         XCTAssertEqual(back, FaultCard.Words(title: "This copy of WatchMyMedia can't convert",

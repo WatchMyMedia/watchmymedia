@@ -83,7 +83,8 @@ struct WorkerStatus: Decodable, Equatable, Sendable {
         var state: Step?
         /// With failed: why.
         var error: Failure?
-        /// More on why, for some errors: not_out's too_old.
+        /// More on why, for some errors: not_out's too_old, not_signed's
+        /// helper and put_back.
         var detail: Detail? = nil
         /// With failed: when the installer tries again by itself.
         var retryAt: Date?
@@ -96,6 +97,10 @@ struct WorkerStatus: Decodable, Equatable, Sendable {
             /// With not_signed: the worker program in what was installed
             /// failed the app's check, and the app it replaced was put back.
             case helper
+            /// With not_signed: the version installed failed its check at
+            /// its first start, and the app it replaced couldn't be put back
+            /// yet. The program holds, joining nothing, and tries again.
+            case putBack = "put_back"
             /// A detail from a newer program than this app knows.
             case unknown
 

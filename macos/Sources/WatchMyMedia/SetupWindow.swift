@@ -758,6 +758,12 @@ struct FaultCard: View {
                     ? "Its worker program wasn't signed by WatchMyMedia, so this Mac didn't run it. WatchMyMedia puts back the version it had before, and opens again by itself."
                     : "Its worker program wasn't signed by WatchMyMedia, so this Mac doesn't run it. Download WatchMyMedia again from watchmy.media, and replace this copy with it.",
                 mark: puttingBack ? .wait : .problem, fixes: [])
+        case .cantPutBack(let version, let retry):
+            // Not about any server either: this Mac's own copy.
+            let when = retry.map { " at \(Self.time($0, now: now))" } ?? ""
+            return Words(title: "WatchMyMedia \(version) can't convert",
+                text: "The copy of \(version) this Mac installed didn't check out when it first started, and this Mac couldn't put back the version it had yet, so it doesn't convert. It tries again by itself\(when), or download WatchMyMedia again from watchmy.media, and replace this copy with it.",
+                mark: .warning, fixes: [])
         case .leftOffline:
             // No button: the server that didn't answer wouldn't open either.
             return Words(title: "Left \(server)",

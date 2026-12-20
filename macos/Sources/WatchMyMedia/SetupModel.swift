@@ -83,6 +83,10 @@ enum SetupFault: Equatable {
     /// signature, so the app doesn't run it; the app it replaced is being
     /// put back, when the installer kept one.
     case notOurs(puttingBack: Bool)
+    /// The `version` installed failed its check when it first started, and
+    /// the app it replaced couldn't be put back yet: the program holds,
+    /// joining nothing, and tries again at `retry`.
+    case cantPutBack(version: String, retry: Date?)
 }
 
 /// How far the installer is with the server's release.
@@ -185,7 +189,7 @@ extension SetupFault {
     /// a button, and the menu points there.
     var outlastsSetup: Bool {
         switch self {
-        case .serverChanged, .duplicate, .proxied, .removed, .refused, .twoServers, .notOurs: return true
+        case .serverChanged, .duplicate, .proxied, .removed, .refused, .twoServers, .notOurs, .cantPutBack: return true
         default: return false
         }
     }
@@ -209,6 +213,7 @@ extension SetupFault {
         case .twoServers: return (.problem, "Choose yours in Settings")
         case .notOurs(let puttingBack):
             return puttingBack ? (.busy, "Putting back the version before") : (.problem, "Download WatchMyMedia again")
+        case .cantPutBack: return (.problem, "Couldn't put back the version before · trying again")
         case .serverBehind(let server, let mac): return (.problem, "It's on \(server), this Mac on \(mac)")
         case .cantUpdate(let version, let why, _):
             switch why {
@@ -296,6 +301,10 @@ struct SetupContext: Equatable {
         }
         if let program { return .fault(program) }
         guard let status else { return .asking }
+        // Held, it says so whatever its state, which it no longer moves on.
+        if let update = status.update, update.state == .failed, update.error == .notSigned, update.detail == .putBack {
+            return .fault(.cantPutBack(version: update.version, retry: update.retryAt))
+        }
         if let fault = status.error, let page = page(for: fault, status) {
             return page
         }
