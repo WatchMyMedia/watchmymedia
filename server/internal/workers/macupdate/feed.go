@@ -65,8 +65,9 @@ type itemXML struct {
 	} `xml:"enclosure"`
 }
 
-// FindItem is version's item in feed, in any channel, older or newer than
-// the one running. Its download must be https on host, as must anything it
+// FindItem is version's item in feed, in the version's own channel (beta
+// for a pre-release, stable for the rest), older or newer than the one
+// running: a stable version in the beta channel is never taken. Its download must be https on host, as must anything it
 // redirects to (Fetcher). An item that names another version is never taken
 // for it: the version is compared exactly, betas too. A version the feed
 // doesn't list is CodeNotOut, with DetailTooOld when it is older than every
@@ -87,7 +88,7 @@ func FindItem(feed []byte, version, host string) (Item, error) {
 		if floor.Release(v) && channelOf(v) == it.Channel && (oldest == "" || order(v, oldest) < 0) && channelOf(v) == channelOf(version) {
 			oldest = v
 		}
-		if v != version {
+		if v != version || it.Channel != channelOf(version) {
 			continue
 		}
 		item := Item{Version: v, URL: it.Enclosure.URL, MinimumSystem: it.MinimumSystem}

@@ -400,3 +400,34 @@ func TestAnEndlessDownloadIsCut(t *testing.T) {
 		t.Errorf("read %d bytes of a download the feed says is 1 MiB", n)
 	}
 }
+
+// A version is taken only from its own channel: a stable one never from
+// the beta channel, a beta never from the stable one, as Sparkle offers
+// each to the apps that follow its channel.
+func TestFindItemTakesAVersionFromItsOwnChannel(t *testing.T) {
+	sig := base64.StdEncoding.EncodeToString(make([]byte, ed25519.SignatureSize))
+	feed := func(version, channel string) []byte {
+		if channel != "" {
+			channel = "<sparkle:channel>" + channel + "</sparkle:channel>"
+		}
+		return fmt.Appendf(nil, `<?xml version="1.0"?><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel>
+<item>%s<sparkle:shortVersionString>%s</sparkle:shortVersionString>
+<enclosure url="https://downloads.watchmy.media/mac/WatchMyMedia-%[2]s.dmg" length="10" sparkle:edSignature="%s"/></item>
+</channel></rss>`, channel, version, sig)
+	}
+	for _, tc := range []struct {
+		version, channel string
+		ok               bool
+	}{
+		{"3.3.1", "", true},
+		{"3.3.1", "beta", false},
+		{"3.3.1", "nightly", false},
+		{"3.3.1-beta.1", "beta", true},
+		{"3.3.1-beta.1", "", false},
+	} {
+		_, err := FindItem(feed(tc.version, tc.channel), tc.version, Host)
+		if ok := err == nil; ok != tc.ok || !ok && CodeOf(err) != CodeNotOut {
+			t.Errorf("%s in channel %q: %v", tc.version, tc.channel, err)
+		}
+	}
+}

@@ -23,9 +23,10 @@
 //
 //  1. refuses unless it is a release's, at the floor or later, and not the
 //     running one (Check);
-//  2. finds that version's item in the Mac update feed (FeedURL), in any
-//     channel: its download address, length and Ed25519 signature. Only
-//     https, only Host, and no redirect off it;
+//  2. finds that version's item in the Mac update feed (FeedURL), in its
+//     own channel (beta for a pre-release, stable for the rest): its
+//     download address, length and Ed25519 signature. Only https, only
+//     Host, and no redirect off it;
 //  3. downloads it into the private folder, created exclusively and cut off
 //     at the stated length, and checks the signature with the feed's public
 //     key, compiled in at build time. A download it checked is kept and used
