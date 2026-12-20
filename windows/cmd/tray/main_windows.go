@@ -34,6 +34,7 @@ func main() {
 	configureOnly := flag.Bool("configure-login", false, "Save the startup preference and exit")
 	checkIdle := flag.Bool("check-install-idle", false, "Check that no other process uses this installation")
 	secureInstall := flag.String("secure-install-dir", "", "The installer: close the folder it installs in to the PC's users")
+	checkReason := flag.String("check-reason", "", "The installer: check that its /REASON= file is the update task's before writing there")
 	uninstallWords := flag.String("uninstall-words", "", "The uninstaller: write its words to this file, for a PC that never ran a server")
 	checkPlatform := flag.Bool("check-platform", false, "Check desktop requirements without starting or showing a dialog")
 	platformReport := flag.String("platform-report", "", "Write a local desktop-platform JSON report and exit")
@@ -94,6 +95,13 @@ func main() {
 	}
 	if *secureInstall != "" {
 		if e := service.SecureInstallDir(*secureInstall); e != nil {
+			report(e)
+			os.Exit(1)
+		}
+		return
+	}
+	if *checkReason != "" {
+		if e := service.CheckReasonFile(*checkReason); e != nil {
 			report(e)
 			os.Exit(1)
 		}

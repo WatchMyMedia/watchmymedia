@@ -53,6 +53,46 @@ func updateWorker(o Options) error {
 	return u.Install(ctx, v, by)
 }
 
+// CheckReasonFile is -check-reason, which the installer runs on its
+// /REASON= file before it may write there. The installer runs as SYSTEM or
+// an administrator and empties the file it writes, so it takes only the
+// update task's: installer-said.txt in the update folder, once that folder
+// is SYSTEM's and Administrators' alone, where no one else can have put a
+// link to another file.
+func CheckReasonFile(path string) error {
+	work, err := updateWorkDir()
+	if err != nil {
+		return err
+	}
+	return reasonFileIn(work, path)
+}
+
+func reasonFileIn(work, path string) error {
+	if !strings.EqualFold(filepath.Clean(path), filepath.Join(work, InstallerSaid)) {
+		return fmt.Errorf("%s isn't %s in %s, where the update task reads why an install stopped", path, InstallerSaid, work)
+	}
+	h, err := openNoFollow(work, windows.READ_CONTROL)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(h)
+	if err := plainFolder(h, work); err != nil {
+		return err
+	}
+	if err := onlyOurs(h, work); err != nil {
+		return err
+	}
+	f, err := openNoFollow(path, windows.READ_CONTROL)
+	if gone(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(f)
+	return onlyOurs(f, path)
+}
+
 // updateWorkDir is where updates wait, checked, to run: a folder only
 // SYSTEM and Administrators may open, beside the worker's.
 func updateWorkDir() (string, error) {

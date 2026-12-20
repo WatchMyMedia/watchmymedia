@@ -529,3 +529,49 @@ func TestAnInstallFolderIsCheckedWholeBeforeItIsClosed(t *testing.T) {
 		}
 	})
 }
+
+// The installer, as SYSTEM or an administrator, empties the /REASON= file
+// it writes: it takes only installer-said.txt in the update folder, and
+// only while that folder, and the file if it is there, are SYSTEM's and
+// Administrators' alone.
+func TestTheInstallerSaysWhyOnlyInTheUpdateFolder(t *testing.T) {
+	elevated(t)
+	work := filepath.Join(t.TempDir(), "WatchMyMedia Worker Update")
+	if err := secureDir(work, updateDirSDDL); err != nil {
+		t.Fatal(err)
+	}
+	said := filepath.Join(work, InstallerSaid)
+	if err := reasonFileIn(work, said); err != nil {
+		t.Fatalf("the update folder's: %v", err)
+	}
+	if err := reasonFileIn(work, strings.ToUpper(said)); err != nil {
+		t.Errorf("in capitals: %v", err)
+	}
+	for _, p := range []string{filepath.Join(work, "other.txt"), filepath.Join(work, "..", InstallerSaid),
+		filepath.Join(os.Getenv("SystemRoot"), "win.ini"), filepath.Join(t.TempDir(), InstallerSaid)} {
+		if reasonFileIn(work, p) == nil {
+			t.Errorf("took %s", p)
+		}
+	}
+	// A link where the file goes is refused, as is a folder the PC's users
+	// may change.
+	elsewhere := t.TempDir()
+	junction(t, said, elsewhere)
+	if reasonFileIn(work, said) == nil {
+		t.Error("took a link in the file's place")
+	}
+	if err := os.Remove(said); err != nil {
+		t.Fatal(err)
+	}
+	sd, err := windows.SecurityDescriptorFromString("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;BU)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	open, _, _ := sd.DACL()
+	if err := windows.SetNamedSecurityInfo(work, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, open, nil); err != nil {
+		t.Fatal(err)
+	}
+	if reasonFileIn(work, said) == nil {
+		t.Error("took a folder the PC's users may change")
+	}
+}

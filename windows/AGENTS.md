@@ -223,7 +223,11 @@ Administrator, CI's runner). Don't make a standard user's token from it there:
 Windows refuses that program's notification-area icon, and a tray stopped on
 that error has no quit event, so the next install stops for it. Every stop in `installer.nsi`'s install
 goes through its `Stop` macro: the update task runs the installer silently
-and learns why it stopped only from the `/REASON=` file Stop writes.
+and learns why it stopped only from the `/REASON=` file Stop writes. The
+installer, as SYSTEM or an administrator, empties that file: `.onInit` drops
+any path that `-check-reason` (`CheckReasonFile`) doesn't find to be
+`installer-said.txt` in the update folder, SYSTEM's and Administrators' alone,
+and no `Stop` in `.onInit` may come before that check.
 Suspend the
 server before assigning its job; fail closed if job setup fails. Closing stdin
 is graceful shutdown; after five seconds terminate the job. Never poll an occupied

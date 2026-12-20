@@ -119,6 +119,23 @@ class WindowsPlatformBuildTest(unittest.TestCase):
                 self.assertTrue(text[start - 1:end].endswith(want), f'{script.name}: {text[start:end]}')
         self.assertGreater(pipes, 0)
 
+    def test_the_installer_writes_its_reason_only_where_the_update_task_reads_it(self):
+        # It runs as SYSTEM or an administrator and empties the /REASON=
+        # file it writes: the tray checks the path (-check-reason) before
+        # anything could write there, and the installer drops it when the
+        # check fails.
+        nsi = (ROOT / 'windows/installer.nsi').read_text()
+        read = nsi.index('${GetOptions} $0 "/REASON=" $ReasonFile')
+        check = nsi.index('-check-reason "$ReasonFile"', read)
+        failed = nsi.index('${If} $0 != 0', check)
+        self.assertEqual(nsi[failed:nsi.index('${EndIf}', failed)].split('\n')[1].strip(), 'StrCpy $ReasonFile ""')
+        on_init = nsi.index('Function .onInit')
+        self.assertNotIn('!insertmacro Stop', nsi[on_init:check], 'a Stop in .onInit before the check writes an unchecked path')
+        self.assertEqual(nsi.count('"$ReasonFile" w'), 1, 'only Said writes the reason')
+        tray = (ROOT / 'windows/cmd/tray/main_windows.go').read_text()
+        self.assertIn('flag.String("check-reason"', tray)
+        self.assertIn('service.CheckReasonFile(*checkReason)', tray)
+
 
 if __name__ == '__main__':
     unittest.main()

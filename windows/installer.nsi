@@ -199,6 +199,17 @@ Function .onInit
  ${If} ${Errors}
   StrCpy $ReasonFile ""
  ${EndIf}
+ ; This installer runs as SYSTEM or an administrator and empties the file it
+ ; writes: it writes only the update task's, in a folder only SYSTEM and
+ ; Administrators may change, and nowhere else anyone names.
+ ${If} $ReasonFile != ""
+  nsExec::ExecToStack '"$PLUGINSDIR\platform-check.exe" -no-browser -check-reason "$ReasonFile"'
+  Pop $0
+  Pop $1
+  ${If} $0 != 0
+   StrCpy $ReasonFile ""
+  ${EndIf}
+ ${EndIf}
  StrCpy $StoppedDesktop 0
  StrCpy $StoppedServer 0
  StrCpy $StoppedWorker 0
