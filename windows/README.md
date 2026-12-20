@@ -234,7 +234,12 @@ folder and the file are known to be only SYSTEM's, Administrators' and the
 service's. A signed-in worker's is read as that person, who may write it, so
 from it the task installs only a newer release of the kind installed (a beta
 only over a beta); anything else waits for an administrator, who installs it
-from the tray. It checks the installer's two signatures
+from the tray. It follows only the worker the PC runs: while the worker service
+is installed, the service's alone, since each tray then watches it rather than
+running its own, and a tray that starts watching it deletes its account's own
+`update.json`; while it isn't, the signed-in workers'. Following both would
+install one release and then the other whenever their servers were on
+different releases. It checks the installer's two signatures
 and that its version resource says that version, keeps a checked installer for
 the next try, waits for the installer and records each try, its exit code and
 why it failed in `HKLM\SOFTWARE\WatchMyMedia\Worker update`, where the tray

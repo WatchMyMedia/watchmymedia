@@ -75,26 +75,10 @@ type workerUI struct {
 
 // RunWorker runs the tray for a worker until it quits.
 func RunWorker(o WorkerOptions) error {
-	w := &workerUI{opts: o, keys: worker.Credentials{Target: worker.KeyTarget}}
-	w.saved = worker.LoadSaved(o.DataDir)
-	cfg := worker.Config{OnChange: w.changed}
-	if o.Service {
-		dir, err := service.WorkerDir()
-		if err != nil {
-			return err
-		}
-		cfg.Dir, cfg.Restart, cfg.Admin = dir, service.RestartWorker, w.admin
-	} else {
-		cfg.Executable, cfg.Dir, cfg.Install, cfg.Keys = o.Server, w.dir(), "windows-app", w.keys
-		// Within the ten seconds an update gives the tray to quit.
-		cfg.StopTimeout = 8 * time.Second
+	w, err := newWorkerUI(o)
+	if err != nil {
+		return err
 	}
-	if o.Service {
-		if key, _ := w.keys.Load(); key != "" {
-			w.haveCopy, w.copyFor = true, worker.FollowedID(w.dir())
-		}
-	}
-	w.c = worker.New(cfg)
 	// It runs from the start: setup chooses the server through it.
 	if !o.Service && w.saved.Role == worker.RoleWorker {
 		w.c.Start()
@@ -113,6 +97,37 @@ func RunWorker(o WorkerOptions) error {
 		}
 		w.c.Run(ctx)
 	})
+}
+
+// newWorkerUI is the tray for a worker, before it runs. One that watches
+// the service takes back the version this account's own worker last asked
+// to update to (service.UpdateFile): that worker no longer runs, and the
+// update task follows the service's ask alone while the service is
+// installed, so the file would ask for its old server's release again
+// once the service is gone.
+func newWorkerUI(o WorkerOptions) (*workerUI, error) {
+	w := &workerUI{opts: o, keys: worker.Credentials{Target: worker.KeyTarget}}
+	w.saved = worker.LoadSaved(o.DataDir)
+	cfg := worker.Config{OnChange: w.changed}
+	if o.Service {
+		dir, err := service.WorkerDir()
+		if err != nil {
+			return nil, err
+		}
+		cfg.Dir, cfg.Restart, cfg.Admin = dir, service.RestartWorker, w.admin
+		// Left, the file is never read while the service is installed,
+		// and this account's worker writes it again when it next runs.
+		_ = os.Remove(filepath.Join(w.dir(), service.UpdateFile))
+		if key, _ := w.keys.Load(); key != "" {
+			w.haveCopy, w.copyFor = true, worker.FollowedID(w.dir())
+		}
+	} else {
+		cfg.Executable, cfg.Dir, cfg.Install, cfg.Keys = o.Server, w.dir(), "windows-app", w.keys
+		// Within the ten seconds an update gives the tray to quit.
+		cfg.StopTimeout = 8 * time.Second
+	}
+	w.c = worker.New(cfg)
+	return w, nil
 }
 
 // dir is the worker's folder in this account.

@@ -1,6 +1,10 @@
 package winui
 
 import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"watchmymedia/windows/internal/service"
@@ -41,5 +45,34 @@ func TestTryAgainAfterAFailedMoveRunsItAgain(t *testing.T) {
 				t.Errorf("%s, Try again %v: done %v after %d steps, told %d times", move.name, again, done, steps, told)
 			}
 		}
+	}
+}
+
+// A tray that starts watching the service, as one does after moving its
+// account's worker into it, takes back the version that worker last asked
+// to update to: the worker no longer runs, and its old server's release
+// would be asked for again once the service is gone. A tray that runs its
+// account's own worker leaves the file to that worker.
+func TestATrayWatchingTheServiceTakesBackItsOwnAsk(t *testing.T) {
+	for _, watching := range []bool{true, false} {
+		data := t.TempDir()
+		asked := filepath.Join(data, "Worker", service.UpdateFile)
+		if err := os.MkdirAll(filepath.Dir(asked), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(asked, []byte(`{"version": "3.3.1"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := newWorkerUI(WorkerOptions{Version: "3.3.0", DataDir: data, Server: "watchmymedia-server.exe", Service: watching}); err != nil {
+			t.Fatal(err)
+		}
+		_, err := os.Stat(asked)
+		if gone := errors.Is(err, fs.ErrNotExist); gone != watching {
+			t.Errorf("watching the service %v: its own ask gone %v (%v)", watching, gone, err)
+		}
+	}
+	// None to take back is nothing to say.
+	if _, err := newWorkerUI(WorkerOptions{Version: "3.3.0", DataDir: t.TempDir(), Service: true}); err != nil {
+		t.Error(err)
 	}
 }

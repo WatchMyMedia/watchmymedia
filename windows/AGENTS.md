@@ -151,7 +151,13 @@ This is a separate, pure-Go module. The server remains in `server/`.
     `Decide` takes only a newer release of the kind installed (`ByWorker`)
     and leaves the rest to an administrator at the tray (`-update-to`).
     Keep that split: SYSTEM never installs an older release or a beta on a
-    standard user's word. It keeps its record in
+    standard user's word. It reads only the asks of the worker the PC runs
+    (`whoseAsks`): the service's while it is installed, the signed-in
+    workers' while it isn't, none when Windows can't say. A tray that starts
+    watching the service deletes its account's own `update.json`
+    (`newWorkerUI`). Reading both installed the person's newer release and
+    then the service's again whenever their servers were on different
+    releases. It keeps its record in
     `HKLM\SOFTWARE\WatchMyMedia\Worker update` (`Last`): after a failure
     every version the same asker asks for waits an hour, then longer each
     time (`Retry`), so asking for versions in turn doesn't skip the wait.
