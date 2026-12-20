@@ -231,6 +231,9 @@ final class ServerBrowser {
         }
     }
 
+    /// The announcements whose address is being found.
+    var finding: Set<String> { Set(resolving.keys) }
+
     /// The services a browse found, by their announced name.
     nonisolated static func seen(_ results: Set<NWBrowser.Result>) -> [String: Announcement] {
         var seen: [String: Announcement] = [:]
