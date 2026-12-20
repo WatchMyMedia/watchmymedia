@@ -175,6 +175,9 @@ type Client struct {
 		detail  string
 		retryAt *time.Time
 	}
+	// held has the status show updating whatever version the worker
+	// updates to (Hold).
+	held          bool
 	approved      bool
 	keyText       string
 	own           ed25519.PrivateKey

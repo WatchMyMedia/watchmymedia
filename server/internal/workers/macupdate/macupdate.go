@@ -138,6 +138,11 @@ const (
 	// before it ran it or once it had started, and had the old app put
 	// back (Installer.PutBack).
 	DetailHelper = "helper"
+	// DetailPutBack, with CodeNotSigned: the app installed failed its
+	// check at the first start, and the old one can't be put back yet
+	// (HeldError): the program neither joins nor converts, and tries again
+	// at its RetryAt.
+	DetailPutBack = "put_back"
 )
 
 // States and Codes are every state and code, for tests and callers that
@@ -146,7 +151,7 @@ var (
 	States = []string{StateDownloading, StateWaiting, StateInstalling, StateFailed}
 	Codes  = []string{CodeNotOut, CodeDownload, CodeSignature, CodeNotSigned, CodeNotWritable, CodePlays, CodeSystem, CodeNoInstaller, CodeLimit, CodeFailed}
 	// Details is every detail.
-	Details = []string{DetailTooOld, DetailLaunchConstraint, DetailHelper}
+	Details = []string{DetailTooOld, DetailLaunchConstraint, DetailHelper, DetailPutBack}
 )
 
 // Progress is where an install is, as the worker's status shows it.

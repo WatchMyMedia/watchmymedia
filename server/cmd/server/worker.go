@@ -74,6 +74,11 @@ func workerCommand() error {
 		return err
 	}
 	if err := confirmUpdate(ctx, cfg, log); err != nil {
+		if ctx.Err() != nil {
+			// Stopped while held (confirmUpdate), as any worker is.
+			log.Info("worker stopped")
+			return nil
+		}
 		return err
 	}
 	if err := workers.MakeFolder(cfg.Dir); err != nil {

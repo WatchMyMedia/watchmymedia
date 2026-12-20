@@ -386,24 +386,25 @@ turned away until a worker is on the server's version.
   downloads.watchmy.media, checks the download's signature and the app's, waits for the
   worker's plays to finish or move to another machine, replaces the app and starts it again.
   It installs only an app whose service runs WatchMyMedia's own helper alone (the launch
-  constraint in its service's settings), checks the new app again just before it replaces
-  the old one and once it is in place, and puts the old one back if that check fails. It
-  keeps the old app until the new one has passed a last check at its first start, and puts
-  the old one back then too if it fails. The app also checks its worker program's signature
-  before it runs it and once it has started, and refuses one WatchMyMedia didn't sign: it
-  puts the old app back, and the worker's page says why. When the old app can't be put back,
-  the worker doesn't start, and tries again after a minute, doubling to once an hour. Where
-  the service runs the worker, only the service installs updates. When the app does it,
-  another program running as the same account could change the new app's files after they
-  are checked; the checks above refuse a worker program changed that way, and anything else
-  such a program could do, it could already do as that account. Plays still going after half
-  an hour put the update off. A version that fails is tried again an hour later, then two
-  hours, doubling to once a day, and the worker's page says why; another version is tried at
-  once. A worker updated three times in an hour, or six in a day, waits before the next. The
-  feed keeps the ten newest releases of each channel, so a server on an older version is
-  said to be too old for the Mac's updates: update the server. The app must be one the
-  account can replace (installed by that account), or the update fails without asking for a
-  password: install the new version by hand.
+  constraint in its service's settings), checks the new app again just before it replaces the
+  old one and once it is in place, and puts the old one back if that check fails. It keeps
+  the old app until the new one has passed a last check at its first start, and puts the old
+  one back then too if it fails. The app also checks its worker program's signature before it
+  runs it and once it has started, and refuses one WatchMyMedia didn't sign: it puts the old
+  app back, and the worker's page says why. When the old app can't be put back, the worker
+  neither joins its server nor converts, and its page says so; it tries again after a minute,
+  doubling to once an hour, and the page says when. Where the service runs the worker, only
+  the service installs updates. When the app does it, another program running as the same
+  account could change the new app's files after they are checked; the checks above refuse a
+  worker program changed that way, and anything else such a program could do, it could
+  already do as that account. Plays still going after half an hour put the update off. A
+  version that fails is tried again an hour later, then two hours, doubling to once a day,
+  and the worker's page says why; another version is tried at once. A worker updated three
+  times in an hour, or six in a day, waits before the next. The feed keeps the ten newest
+  releases of each channel, so a server on an older version is said to be too old for the
+  Mac's updates: update the server. The app must be one the account can replace (installed by
+  that account), or the update fails without asking for a password: install the new version
+  by hand.
 
 ## Troubleshooting
 

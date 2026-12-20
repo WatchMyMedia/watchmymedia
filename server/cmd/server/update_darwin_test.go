@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -384,6 +386,12 @@ func TestTheDaemonChecksTheLastUpdateFirst(t *testing.T) {
 	confirm := func(err error) func(context.Context) error {
 		return func(context.Context) error { did = append(did, "confirm"); return err }
 	}
+	// The held service, which says each next try.
+	hold := func() (func(*macupdate.HeldError), func()) {
+		did = append(did, "hold")
+		return func(h *macupdate.HeldError) { did = append(did, "tell "+h.Version+" "+h.RetryAt.Format(time.RFC3339)) },
+			func() { did = append(did, "unhold") }
+	}
 	for _, tc := range []struct {
 		confirm error
 		want    string
@@ -394,7 +402,7 @@ func TestTheDaemonChecksTheLastUpdateFirst(t *testing.T) {
 		{fmt.Errorf("%w: 3.3.1, and 3.3.0 is back", macupdate.ErrUnconfirmed), "confirm", true},
 	} {
 		did = nil
-		err := runDaemon(t.Context(), confirm(tc.confirm), start, log)
+		err := runDaemon(t.Context(), confirm(tc.confirm), hold, start, log)
 		if got := strings.Join(did, " "); strings.ReplaceAll(got, "start ", "") != tc.want {
 			t.Errorf("confirm %v: did %s", tc.confirm, got)
 		}
@@ -402,21 +410,38 @@ func TestTheDaemonChecksTheLastUpdateFirst(t *testing.T) {
 			t.Errorf("confirm %v: %v", tc.confirm, err)
 		}
 	}
-	// The old app can't be put back yet: nothing starts, and the check
-	// runs again at the time it gives, until it settles or the daemon
-	// stops.
-	held := &macupdate.HeldError{Version: "3.3.1", From: "3.3.0", RetryAt: time.Now(), Err: errors.New("the swap failed")}
+	// The old app can't be put back yet: only the held service starts,
+	// told each next try, and the check runs again at the time it gives,
+	// until it settles or the daemon stops; the held service stops first.
+	first := time.Now().Truncate(time.Second)
+	held := &macupdate.HeldError{Version: "3.3.1", From: "3.3.0", RetryAt: first, Err: errors.New("the swap failed")}
 	did = nil
 	n := 0
 	settles := func(context.Context) error {
 		did = append(did, "confirm")
-		if n++; n < 3 {
+		if n++; n < 4 {
+			if n == 3 {
+				held.RetryAt = first.Add(time.Second)
+			}
 			return fmt.Errorf("start: %w", held)
 		}
 		return nil
 	}
-	if err := runDaemon(t.Context(), settles, start, log); err == nil || err.Error() != "stopped" || strings.Join(did, " ") != "confirm confirm confirm start run wait" {
-		t.Errorf("held twice: %v, did %v", err, did)
+	want := "confirm hold tell 3.3.1 " + first.Format(time.RFC3339) + " confirm confirm tell 3.3.1 " + first.Add(time.Second).Format(time.RFC3339) + " confirm unhold start run wait"
+	if err := runDaemon(t.Context(), settles, hold, start, log); err == nil || err.Error() != "stopped" || strings.Join(did, " ") != want {
+		t.Errorf("held three times: %v, did %v", err, did)
+	}
+	did = nil
+	n = 0
+	putBack := func(context.Context) error {
+		did = append(did, "confirm")
+		if n++; n < 2 {
+			return held
+		}
+		return fmt.Errorf("%w: 3.3.1, and 3.3.0 is back", macupdate.ErrUnconfirmed)
+	}
+	if err := runDaemon(t.Context(), putBack, hold, start, log); !errors.Is(err, macupdate.ErrUnconfirmed) || strings.Join(did, " ") != "confirm hold tell 3.3.1 "+held.RetryAt.Format(time.RFC3339)+" confirm unhold" {
+		t.Errorf("held, then put back: %v, did %v", err, did)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	did = nil
@@ -425,7 +450,7 @@ func TestTheDaemonChecksTheLastUpdateFirst(t *testing.T) {
 		cancel()
 		return held
 	}
-	if err := runDaemon(ctx, holds, start, log); !errors.Is(err, context.Canceled) || strings.Join(did, " ") != "confirm" {
+	if err := runDaemon(ctx, holds, hold, start, log); !errors.Is(err, context.Canceled) || strings.Join(did, " ") != "confirm hold tell 3.3.1 "+held.RetryAt.Format(time.RFC3339)+" unhold" {
 		t.Errorf("held, then stopped: %v, did %v", err, did)
 	}
 }
@@ -470,7 +495,9 @@ func TestTheWorkerCommandChecksTheLastUpdateFirst(t *testing.T) {
 	var asked []string
 	confirmApp = func(dir string, _ *slog.Logger) func(context.Context) error {
 		asked = append(asked, dir)
-		return func(context.Context) error { return fmt.Errorf("%w: 3.3.1, and 3.3.0 is back", macupdate.ErrUnconfirmed) }
+		return func(context.Context) error {
+			return fmt.Errorf("%w: 3.3.1, and 3.3.0 is back", macupdate.ErrUnconfirmed)
+		}
 	}
 	// Its processes' folder is a file, so a worker that went on without
 	// the check fails at once rather than running.
@@ -525,5 +552,113 @@ func TestWorkerUpdatePutsBackTheKeptApp(t *testing.T) {
 	}
 	if want := filepath.Join(dir, updateFolder) + " v3.3.1\n"; !strings.HasPrefix(string(out), want) {
 		t.Errorf("put back %q, want %q", out, want)
+	}
+}
+
+// controlStatus is the status the worker in dir answers on its control
+// address, as its app reads it.
+func controlStatus(ctx context.Context, dir string) (workers.ControlStatus, error) {
+	var info workers.ControlInfo
+	var st workers.ControlStatus
+	b, err := os.ReadFile(filepath.Join(dir, workers.ControlFile))
+	if err != nil {
+		return st, err
+	}
+	if err := json.Unmarshal(b, &info); err != nil {
+		return st, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, info.Address+workers.ControlPrefix+"/status", nil)
+	if err != nil {
+		return st, err
+	}
+	req.Header.Set("Authorization", "Bearer "+info.Token)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return st, err
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		return st, fmt.Errorf("status: %s", res.Status)
+	}
+	return st, json.NewDecoder(res.Body).Decode(&st)
+}
+
+// While the old app can't be put back, a worker's start neither joins nor
+// converts, but answers its control address: the status's update says
+// failed, not_signed, put_back and the next try, though update.json names
+// nothing. Once the start settles, the control address goes.
+func TestAHeldStartSaysSoOnItsControlAddress(t *testing.T) {
+	was := confirmApp
+	t.Cleanup(func() { confirmApp = was })
+	t.Setenv(claim.ChildEnv, "")
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cfg := config.Worker{Dir: t.TempDir(), Name: "attic", Install: workers.InstallMacApp}
+	next := time.Now().Add(-time.Second).UTC().Truncate(time.Second)
+	var seen workers.ControlStatus
+	var seenErr error
+	n := 0
+	confirmApp = func(string, *slog.Logger) func(context.Context) error {
+		return func(ctx context.Context) error {
+			if n++; n == 1 {
+				return &macupdate.HeldError{Version: "3.3.2", From: "3.3.1", RetryAt: next, Err: errors.New("the swap failed")}
+			}
+			seen, seenErr = controlStatus(ctx, cfg.Dir)
+			return fmt.Errorf("%w: 3.3.2, and 3.3.1 is back", macupdate.ErrUnconfirmed)
+		}
+	}
+	if err := confirmUpdate(t.Context(), cfg, log); !errors.Is(err, macupdate.ErrUnconfirmed) {
+		t.Fatalf("confirmUpdate: %v", err)
+	}
+	u := seen.Update
+	if seenErr != nil || u == nil || u.Version != "3.3.2" || u.State != workers.UpdateFailed || u.Error != macupdate.CodeNotSigned || u.Detail != macupdate.DetailPutBack ||
+		u.RetryAt == nil || !u.RetryAt.Equal(next) {
+		t.Errorf("held: %v, update %+v", seenErr, u)
+	}
+	if seen.State == workers.Joined || seen.Plays != 0 {
+		t.Errorf("held, the worker is %s with %d plays", seen.State, seen.Plays)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.Dir, workers.ControlFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the held control address outlives the hold: %v", err)
+	}
+}
+
+// A worker the held launch daemon starts checks nothing and joins
+// nothing: it answers its control address until it is stopped.
+func TestTheHeldDaemonsWorkerOnlyAnswers(t *testing.T) {
+	was := confirmApp
+	t.Cleanup(func() { confirmApp = was })
+	confirmApp = func(string, *slog.Logger) func(context.Context) error {
+		t.Error("the held daemon's worker checked an app")
+		return func(context.Context) error { return nil }
+	}
+	t.Setenv(claim.ChildEnv, "1")
+	t.Setenv(heldEnv, "1")
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cfg := config.Worker{Dir: t.TempDir(), Name: "attic", Install: workers.InstallMacApp}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- confirmUpdate(ctx, cfg, log) }()
+	var st workers.ControlStatus
+	var err error
+	for range 200 {
+		if st, err = controlStatus(ctx, cfg.Dir); err == nil {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if err != nil || st.State == workers.Joined {
+		t.Errorf("the held daemon's worker: %v, %s", err, st.State)
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("returned before it was stopped: %v", err)
+	default:
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Errorf("stopped: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.Dir, workers.ControlFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the control address outlives the worker: %v", err)
 	}
 }

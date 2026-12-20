@@ -74,7 +74,10 @@
 //     swap leaves the same to that start. A put back that fails holds the
 //     start (HeldError): nothing runs from the app in place, and the put
 //     back is tried again after a minute, doubling to an hour, with no
-//     check in between.
+//     check in between. The held worker neither joins nor converts, and
+//     answers only its control address, whose status's update says
+//     not_signed with DetailPutBack and the next try; a held daemon
+//     starts its worker that way.
 //
 // What the checks leave: in the app's way the staging folder is the
 // person's, so a process of the same account that opened a file of the
