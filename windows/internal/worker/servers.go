@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"watchmymedia/windows/internal/release"
 )
@@ -50,10 +52,37 @@ func Merge(lists ...[]Server) []Server {
 
 // Label is how the server list shows it: its name, or its address.
 func (s Server) Label() string {
-	if s.Name != "" {
-		return s.Name
+	if n := Shown(s.Name); n != "" {
+		return n
 	}
 	return s.Host()
+}
+
+// shownMost is how many characters of a name a server announces, or its
+// status gives, are shown: the rest becomes "…", so that a long one stays
+// on its line in setup's list, a heading or a question.
+const shownMost = 32
+
+// Shown is a name a server gave, as WatchMyMedia shows it: only what
+// prints, so that no control character or direction mark turns around
+// the words beside it, every kind of space a plain one and runs of them
+// one, and at most shownMost characters.
+func Shown(name string) string {
+	name = strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsSpace(r):
+			return ' '
+		case !unicode.IsPrint(r):
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(name, ""))
+	name = strings.Join(strings.Fields(name), " ")
+	if utf8.RuneCountInString(name) <= shownMost {
+		return name
+	}
+	r := []rune(name)[:shownMost-1]
+	return strings.TrimRight(string(r), " ") + "…"
 }
 
 // Entry is the server's row in setup's list: its name, the line under
@@ -68,8 +97,8 @@ func (s Server) Entry() (name, detail, note string) {
 // Detail is the line under its name in the list: the machine and its
 // address, or the address alone.
 func (s Server) Detail() string {
-	if s.Model != "" {
-		return s.Model + " · " + s.Host()
+	if m := Shown(s.Model); m != "" {
+		return m + " · " + s.Host()
 	}
 	return s.Host()
 }

@@ -207,10 +207,11 @@ func (s Status) Limit() int {
 	return s.MeasuredPlays
 }
 
-// ServerName is the server's name, or "your server" before it has one.
+// ServerName is the server's name as it is shown (Shown), or "your
+// server" before it has one.
 func (s Status) ServerName() string {
-	if s.Server.Name != "" {
-		return s.Server.Name
+	if n := Shown(s.Server.Name); n != "" {
+		return n
 	}
 	return "your server"
 }

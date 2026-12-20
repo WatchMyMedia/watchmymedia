@@ -979,3 +979,30 @@ func TestUninstallingAPCThatNeverRanAServer(t *testing.T) {
 		t.Errorf("%+v", s)
 	}
 }
+
+// A server names itself, in its announcement and its status: what
+// WatchMyMedia shows of the name is only what prints, so no direction
+// mark turns the sentence it is in around, and a long name is cut short.
+func TestAServersNameIsShownAsItPrints(t *testing.T) {
+	for _, c := range []struct{ name, shown string }{
+		{"Robin's server", "Robin's server"},
+		{"Robin\u202e's revres", "Robin's revres"},
+		{"\u2067Robin\u2069 \u200e\u200fserver", "Robin server"},
+		{"Robin's\tserver\r\n\u00a0 two", "Robin's server two"},
+		{"Robin's\x00 server\x1b[2J", "Robin's server[2J"},
+		{"   ", ""},
+		{"The very long name of a server in the house upstairs", "The very long name of a server…"},
+		{strings.Repeat("é", 40), strings.Repeat("é", 31) + "…"},
+	} {
+		if got := Shown(c.name); got != c.shown {
+			t.Errorf("%q is shown %q, not %q", c.name, got, c.shown)
+		}
+	}
+	s := Status{Server: Server{Name: "\u202eRobin's server", Model: "Mac\u202e mini", Address: "http://192.0.2.10:27587"}}
+	if s.ServerName() != "Robin's server" || s.Server.Label() != "Robin's server" || s.Server.Detail() != "Mac mini · 192.0.2.10" {
+		t.Errorf("%q %q %q", s.ServerName(), s.Server.Label(), s.Server.Detail())
+	}
+	if (Status{Server: Server{Name: "\u202e"}}).ServerName() != "your server" || (Server{Name: "\u200f", Address: "http://192.0.2.10:27587"}).Label() != "192.0.2.10" {
+		t.Error("a name with nothing that prints wasn't taken for none")
+	}
+}
