@@ -7,7 +7,9 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -429,6 +431,49 @@ func TestFindItemTakesAVersionFromItsOwnChannel(t *testing.T) {
 		_, err := FindItem(feed(tc.version, tc.channel), tc.version, Host)
 		if ok := err == nil; ok != tc.ok || !ok && CodeOf(err) != CodeNotOut {
 			t.Errorf("%s in channel %q: %v", tc.version, tc.channel, err)
+		}
+	}
+}
+
+// The feed's server must show a certificate the system trusts (or, in
+// tests, the one given): one it doesn't is refused before anything is read.
+func TestTheFeedsCertificateIsChecked(t *testing.T) {
+	fs := newFeedServer(t)
+	fs.add(release{version: "3.3.1", body: []byte("x")})
+	// (Every httptest server shows the same certificate: none is trusted.)
+	for name, roots := range map[string]*tls.Config{"the system's": nil, "no": {RootCAs: x509.NewCertPool()}} {
+		f := newFetcher(fs.URL+"/mac/appcast.xml", fs.host(), roots)
+		var unknown x509.UnknownAuthorityError
+		var verify *tls.CertificateVerificationError
+		if _, err := f.Feed(t.Context()); CodeOf(err) != CodeDownload || !errors.As(err, &unknown) && !errors.As(err, &verify) {
+			t.Errorf("trusting %s certificates: %v", name, err)
+		}
+	}
+	if n := fs.count("/mac/appcast.xml"); n != 0 {
+		t.Errorf("the feed was served %d times", n)
+	}
+	if _, err := fs.fetcher().Feed(t.Context()); err != nil {
+		t.Errorf("trusting its own: %v", err)
+	}
+}
+
+// A feed longer than maxFeed is refused, not cut and read.
+func TestALongFeedIsRefused(t *testing.T) {
+	fs := newFeedServer(t)
+	fs.add(release{version: "3.3.1", body: []byte("x")})
+	feed := fs.feed(fs.releases)
+	for _, n := range []int{maxFeed, maxFeed + 1} {
+		fs.mu.Lock()
+		fs.handler["/mac/appcast.xml"] = func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, feed+strings.Repeat(" ", n-len(feed)))
+		}
+		fs.mu.Unlock()
+		b, err := fs.fetcher().Feed(t.Context())
+		switch {
+		case n == maxFeed && (err != nil || len(b) != maxFeed):
+			t.Errorf("a feed of %d bytes: %d, %v", n, len(b), err)
+		case n > maxFeed && (CodeOf(err) != CodeDownload || !strings.Contains(err.Error(), "longer than")):
+			t.Errorf("a feed of %d bytes: %v", n, err)
 		}
 	}
 }

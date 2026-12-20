@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -328,5 +330,58 @@ func TestTheReleasesLaunchConstraintIsTheAppsOwn(t *testing.T) {
 	}
 	if got := ServicePlist(id); got != "Contents/Library/LaunchDaemons/media.watchmy.WatchMyMedia.worker.plist" {
 		t.Errorf("the service's plist is %s", got)
+	}
+}
+
+// A record file longer than maxRecord is read as none: what is past it is
+// never read, and the rest isn't whole.
+func TestALongRecordIsReadAsNone(t *testing.T) {
+	dir := t.TempDir()
+	r := Record{Tries: []Try{{Version: "3.3.1", Tries: 3}}}
+	if err := r.save(dir); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadRecord(dir); len(got.Tries) != 1 {
+		t.Fatalf("the record as saved: %+v", got)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, recordName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Spaces inside it, before its last brace: whole, it still reads.
+	long := append(append(b[:len(b)-1:len(b)-1], bytes.Repeat([]byte(" "), maxRecord)...), '}')
+	if err := os.WriteFile(filepath.Join(dir, recordName), long, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadRecord(dir); len(got.Tries) != 0 {
+		t.Errorf("a record of %d bytes was read: %+v", len(long), got)
+	}
+}
+
+// The installs a record keeps are those of the last day, and none dated
+// more than a day ahead (a clock that was wrong): it never grows.
+func TestTheRecordKeepsADaysInstalls(t *testing.T) {
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	r := Record{Installed: []Install{
+		{Version: "3.3.0", At: now.Add(-25 * time.Hour)},
+		{Version: "3.3.1", At: now.Add(-24 * time.Hour)},
+		{Version: "3.3.2", At: now.Add(-23 * time.Hour)},
+		{Version: "3.3.3", At: now.Add(25 * time.Hour)},
+	}}
+	r.Succeeded("3.3.4", now)
+	var got []string
+	for _, i := range r.Installed {
+		got = append(got, i.Version)
+	}
+	if !slices.Equal(got, []string{"3.3.2", "3.3.4"}) {
+		t.Errorf("kept %v", got)
+	}
+}
+
+// A worker's plays have half an hour to finish or move off before an
+// update waits for another try.
+func TestPlaysHaveHalfAnHour(t *testing.T) {
+	if Ceiling != 30*time.Minute {
+		t.Errorf("Ceiling is %s", Ceiling)
 	}
 }

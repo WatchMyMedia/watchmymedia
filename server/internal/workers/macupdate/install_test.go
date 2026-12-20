@@ -1802,3 +1802,30 @@ func TestADownloadNoRecordNamesGoes(t *testing.T) {
 		t.Errorf("fetched %d times", n)
 	}
 }
+
+// checkHonoursStops is fakeMac stopping its check as soon as its context
+// ends, as codesign and spctl are killed when theirs does.
+type checkHonoursStops struct{ *cancelAtSwap }
+
+func (c checkHonoursStops) Check(ctx context.Context, path string, trust Trust, version string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return c.cancelAtSwap.Check(ctx, path, trust, version)
+}
+
+// The check of the app in place runs to its end though the install is
+// stopped as it swaps (the daemon told to stop): stopped part way, it
+// would undo an install that is good.
+func TestTheCheckInPlaceOutlivesAStop(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	ctx, cancel := context.WithCancel(context.Background())
+	ti.in.Sys = checkHonoursStops{&cancelAtSwap{fakeMac: ti.mac, cancel: cancel}}
+	if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); err != nil {
+		t.Errorf("%v", err)
+	}
+	if ti.installed() != "3.3.1" || !slices.Contains(ti.mac.did(), "check-app") {
+		t.Errorf("installed %q, steps %v", ti.installed(), ti.mac.did())
+	}
+}
