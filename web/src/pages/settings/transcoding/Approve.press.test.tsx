@@ -1053,6 +1053,35 @@ describe('the sign-in made for the approval', () => {
     expect(d.words()).toContain('Let Robin’s Mac mini convert for Lantern House?')
   })
 
+  it('is one made for the approval from the moment it is made, by password or passkey: Not now before the status has answered signs it out', async () => {
+    for (const way of ['password', 'passkey'] as const) {
+      const { server } = signedOut()
+      const d = await draw(() => <AuthProvider><Gate /></AuthProvider>, { path: forApp })
+      await settle()
+      // The status read after signing in hasn't answered yet.
+      let answer = () => {}
+      server.on('GET', '/api/auth/status', () => new Promise((r) => {
+        answer = () => r({ status: 200, body: { setupRequired: false, adminAllowed: true, onAdminNetwork: true, user: { id: 1, name: 'Robin', isAdmin: true }, forApproval: ID } })
+      }))
+      server.on('POST', '/api/auth/logout', () => ({ status: 204 }))
+      if (way === 'password') {
+        await type(d.input('Name'), 'Robin')
+        await type(d.input('Password'), 'stand-in-password')
+        await press(d.button('Sign in'))
+      } else {
+        // As the passkey's ceremony does once the server signs Robin in.
+        const signedIn = passkeyCards.at(-1)?.[1] as (u: { id: number; name: string; isAdmin: boolean }) => Promise<void>
+        act(() => { void signedIn({ id: 1, name: 'Robin', isAdmin: true }) })
+      }
+      await settle()
+      expect(d.words()).toContain('Let Robin’s Mac mini convert for Lantern House?')
+      await press(d.button('Not now'))
+      await settle()
+      expect(server.to('POST', '/api/auth/logout')).toHaveLength(1)
+      await act(async () => answer())
+    }
+  })
+
   it('approved with the code typed, as the server ends the sign-in: the sign-out finds it ended, and the card says it is approved', async () => {
     const { server, ended } = signedOut()
     server.on('POST', APPROVE, () => { ended(); return { status: 200, body: JOINED } })
