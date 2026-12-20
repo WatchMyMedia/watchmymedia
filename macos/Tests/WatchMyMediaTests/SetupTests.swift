@@ -83,6 +83,8 @@ final class SetupTests: XCTestCase {
         }
         XCTAssertEqual(UpdateHold(.signature), .untrusted)
         XCTAssertEqual(UpdateHold(.notSigned), .untrusted)
+        XCTAssertEqual(UpdateHold(.notSigned, detail: .helper), .helper)
+        XCTAssertEqual(UpdateHold(.signature, detail: .helper), .untrusted, "helper only with not_signed")
         XCTAssertEqual(UpdateHold(.notSigned, detail: .unknown), .untrusted,
                        "launch_constraint: a release whose service the updater found not held to WatchMyMedia's helper")
         XCTAssertEqual(UpdateHold(nil), .failed)
@@ -485,6 +487,11 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(words(.notOut).text, "3.3.1 isn't out for Mac yet. This Mac looks for it again by itself at \(clock), installs it, and joins.")
         XCTAssertEqual(words(.download).text, "This Mac couldn't download 3.3.1. It tries again by itself at \(clock), or install 3.3.1 on this Mac yourself, and it joins.")
         XCTAssertEqual(words(.untrusted).text, "The copy of 3.3.1 this Mac downloaded wasn't signed by WatchMyMedia, so it wasn't installed. It tries again by itself at \(clock).")
+        // The app refused the worker program in what it installed, and the
+        // version before was put back.
+        XCTAssertEqual(words(.helper).text, "The worker program in the copy of 3.3.1 this Mac installed wasn't signed by WatchMyMedia, so this Mac didn't run it and put back the version it had. It tries again by itself at \(clock).")
+        XCTAssertEqual(SetupFault.cantUpdate(version: "3.3.1", why: .helper, retry: at).inMenu?.detail,
+                       "The new version's worker program didn't check out · trying again")
         XCTAssertEqual(words(.plays).text, "The plays converting here didn't move to another machine within 30 minutes, so this Mac kept converting them. It tries again by itself at \(clock).")
         XCTAssertEqual(words(.system).text, "macOS didn't let this Mac install 3.3.1. It tries again by itself at \(clock), or install 3.3.1 on this Mac yourself, and it joins.")
         XCTAssertEqual(words(.failed, retry: nil).text, "This Mac couldn't install 3.3.1. It tries again by itself, or install 3.3.1 on this Mac yourself, and it joins.")
@@ -518,7 +525,7 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(FaultCard.Mark.wait.color, Color(nsColor: WorkerSummary.Mark.busy.color))
         XCTAssertEqual(FaultCard.Mark.warning.color, .orange)
         XCTAssertEqual(FaultCard.Mark.problem.color, .red)
-        for why in [UpdateHold.notOut, .tooOld, .limit, .download, .untrusted, .wrongVersion, .plays, .system, .failed] {
+        for why in [UpdateHold.notOut, .tooOld, .limit, .download, .untrusted, .wrongVersion, .helper, .plays, .system, .failed] {
             XCTAssertEqual(words(why).title, "Robin's server is on 3.3.1")
             XCTAssertEqual(words(why).fixes, [], "it tries again by itself: \(why)")
         }
@@ -538,6 +545,34 @@ final class SetupTests: XCTestCase {
     }
 
     /// The refusals' and faults' words and buttons, word for word.
+    /// This copy's worker program failed its check: the card says so in
+    /// setup and at the top of Settings, with no button, and the menu's
+    /// line says what happens next.
+    func testARefusedProgramsWords() {
+        let back = FaultCard.words(.notOurs(puttingBack: true), server: "Robin's server", code: nil)
+        XCTAssertEqual(back, FaultCard.Words(title: "This copy of WatchMyMedia can't convert",
+            text: "Its worker program wasn't signed by WatchMyMedia, so this Mac didn't run it. WatchMyMedia puts back the version it had before, and opens again by itself.",
+            mark: .wait, fixes: []))
+        let none = FaultCard.words(.notOurs(puttingBack: false), server: "Robin's server", code: nil)
+        XCTAssertEqual(none, FaultCard.Words(title: "This copy of WatchMyMedia can't convert",
+            text: "Its worker program wasn't signed by WatchMyMedia, so this Mac doesn't run it. Download WatchMyMedia again from watchmy.media, and replace this copy with it.",
+            mark: .problem, fixes: []))
+        XCTAssertTrue(SetupFault.notOurs(puttingBack: false).outlastsSetup)
+        XCTAssertEqual(SetupFault.notOurs(puttingBack: true).inMenu?.mark, .busy)
+        XCTAssertEqual(SetupFault.notOurs(puttingBack: true).inMenu?.detail, "Putting back the version before")
+        XCTAssertEqual(SetupFault.notOurs(puttingBack: false).inMenu?.mark, .problem)
+        XCTAssertEqual(SetupFault.notOurs(puttingBack: false).inMenu?.detail, "Download WatchMyMedia again")
+        // Over whatever the program last said, everywhere it shows.
+        let joined = status(.joined)
+        XCTAssertEqual(SetupContext(step: .joining, program: .notOurs(puttingBack: false)).page(for: joined), .fault(.notOurs(puttingBack: false)))
+        XCTAssertEqual(SetupFault.afterJoining(joined, program: .notOurs(puttingBack: true)), .notOurs(puttingBack: true))
+        XCTAssertNil(SetupFault.afterJoining(joined))
+        let summary = WorkerSummary.inSettings(joined, server: "Robin's server", running: true, lastReached: nil, setUp: true,
+                                               program: .notOurs(puttingBack: true))
+        XCTAssertEqual(summary, WorkerSummary(mark: .busy, title: "This copy of WatchMyMedia can't convert",
+                                              detail: "Putting back the version before", action: nil))
+    }
+
     func testTheFaultsWords() throws {
         func words(_ fault: SetupFault, now: Date = Date()) -> FaultCard.Words {
             FaultCard.words(fault, server: "Robin's server", code: nil, now: now)

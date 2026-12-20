@@ -130,7 +130,17 @@ asking; the data protection keychain would need a provisioning profile that name
 keychain access group, which a Developer ID build doesn't have
 (`errSecMissingEntitlement`). The app hands the program its key as the first line of
 its standard input (`WATCHMYMEDIA_WORKER_KEY_STDIN=1`), never in its environment, and
-talks to its control address only on loopback, through no proxy. Started before anyone logs in,
+talks to its control address only on loopback, through no proxy. Before it runs the
+program, `worker-update` or the put back below, the app checks the file's signature
+strictly and for every architecture, against the program's identifier and the team
+that signed the app itself (`HelperCheck`; an ad hoc build, whose signature has no
+team, checks the identifier alone), and once it runs, the process by its pid, before it
+tells it anything. A program that fails either is stopped, nothing more starts from
+the bundle, and the menu, Settings and setup say so. When the installer kept the app
+it replaced, that app's own program, once it passes the same checks, puts it back
+(`worker-update --put-back <version>`), and the app quits as for an update. The tests'
+scripts pass a stand-in (`StandInCheck`); `HelperCheckTests` compile small programs
+with `cc` and sign them ad hoc to check the real one. Started before anyone logs in,
 it runs as the launch daemon in `macos/LaunchDaemons/` instead, which `build-app.sh`
 puts in the bundle's `Contents/Library/LaunchDaemons` for `SMAppService.daemon`.
 Settings offers it only to an app in `/Applications`, not one on its disk image, in

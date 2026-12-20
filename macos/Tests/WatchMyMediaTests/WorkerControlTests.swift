@@ -254,6 +254,8 @@ final class WorkerHarness {
     let claims: FakeClaims
     var serviceFolder: URL { service.data }
     let keys = MemoryKeys()
+    /// Stands in for the signature check, which the tests' scripts fail.
+    let check = StandInCheck()
     let defaults: UserDefaults
     private let suite = "media.watchmy.tests.\(UUID().uuidString)"
     private let session: URLSession
@@ -324,7 +326,20 @@ final class WorkerHarness {
                          service: service, claims: claims,
                          keys: keys, defaults: defaults, session: session,
                          serviceGrace: serviceGrace, serviceRetry: serviceRetry, installAgainAfter: installAgain,
-                         answers: { [answers] in answers($0) })
+                         answers: { [answers] in answers($0) }, check: check)
+    }
+
+    /// The program of the app the installer kept: it records how it was
+    /// started, a line of arguments and its environment, and ends.
+    var putBackFile: URL { root.appendingPathComponent("put-back.txt") }
+    var putBackEnvironmentFile: URL { root.appendingPathComponent("put-back-env.txt") }
+
+    func writeKeptProgram() throws {
+        let kept = KeptApp.program(in: folder)
+        try FileManager.default.createDirectory(at: kept.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let script = "#!/bin/sh\nenv > '\(putBackEnvironmentFile.path)'\nprintf '%s\\n' \"$*\" >> '\(putBackFile.path)'\n"
+        try Data(script.utf8).write(to: kept)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: kept.path)
     }
 
     /// Whether the program answers on a control file's address. The fake
@@ -381,6 +396,28 @@ final class WorkerHarness {
 
 /// The service's claim socket: claimed, it writes `owner` and makes
 /// `data/` with control.json for `program`; released, it removes both.
+/// The signature check's stand-in: every program passes but the files in
+/// `refused`, and the processes `process` refuses, by the order they were
+/// started in. It keeps what it checked.
+final class StandInCheck: ProgramCheck {
+    var refused: Set<String> = []
+    var processPasses: (Int) -> Bool = { _ in true }
+    private(set) var files: [String] = []
+    private(set) var processes: [pid_t] = []
+
+    func refuse(_ program: URL) { refused.insert(program.path) }
+
+    func file(_ program: URL) -> Bool {
+        files.append(program.path)
+        return !refused.contains(program.path)
+    }
+
+    func process(_ pid: pid_t) -> Bool {
+        processes.append(pid)
+        return processPasses(processes.count - 1)
+    }
+}
+
 @MainActor
 final class FakeClaims: ServiceClaims {
     let service: ServicePaths

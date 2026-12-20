@@ -707,6 +707,10 @@ struct FaultCard: View {
                 return Words(title: title,
                     text: "The copy of \(version) this Mac installed reports itself as another version, so it can't join \(server) with it. It tries again by itself\(when).",
                     mark: .warning, fixes: [])
+            case .helper:
+                return Words(title: title,
+                    text: "The worker program in the copy of \(version) this Mac installed wasn't signed by WatchMyMedia, so this Mac didn't run it and put back the version it had. It tries again by itself\(when).",
+                    mark: .warning, fixes: [])
             case .notWritable:
                 return Words(title: title,
                     text: "Install the new version by hand. This account can't replace WatchMyMedia: another account installed it, or it's on another disk. Once this Mac has \(version), it joins by itself.",
@@ -747,6 +751,13 @@ struct FaultCard: View {
             return Words(title: "\(Self.count(addresses.count)) machines answer as \(server)",
                 text: "Machines at \(list) all announce \(server), so this Mac joins none of them. Some may be copies of the server. Choose the one that's yours.",
                 mark: .warning, fixes: choose, code: addresses)
+        case .notOurs(let puttingBack):
+            // Not about any server: macOS's check of this copy.
+            return Words(title: "This copy of WatchMyMedia can't convert",
+                text: puttingBack
+                    ? "Its worker program wasn't signed by WatchMyMedia, so this Mac didn't run it. WatchMyMedia puts back the version it had before, and opens again by itself."
+                    : "Its worker program wasn't signed by WatchMyMedia, so this Mac doesn't run it. Download WatchMyMedia again from watchmy.media, and replace this copy with it.",
+                mark: puttingBack ? .wait : .problem, fixes: [])
         case .leftOffline:
             // No button: the server that didn't answer wouldn't open either.
             return Words(title: "Left \(server)",

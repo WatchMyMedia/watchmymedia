@@ -31,11 +31,16 @@ final class ProcessRunner {
 
     var isRunning: Bool { child != nil }
 
+    /// The process started was refused, and killed.
+    struct Refused: Error {}
+
     /// Starts the program with `arguments` and the app's environment plus
     /// `environment`, and `firstLine` as its stdin's first line. `exited`
     /// is called with its status when it exits on its own, never after
-    /// `stop`.
+    /// `stop`. A process `trusted` refuses is killed before it's told
+    /// anything, and `start` throws `Refused`.
     func start(arguments: [String], environment: [String: String], firstLine: String? = nil,
+               trusted: (pid_t) -> Bool = { _ in true },
                exited: @escaping @MainActor (Int32) -> Void) throws {
         guard child == nil else { return }
         restartTask?.cancel()
@@ -72,6 +77,10 @@ final class ProcessRunner {
             }
         }
         try p.run()
+        guard trusted(p.processIdentifier) else {
+            started.signal(SIGKILL)
+            throw Refused()
+        }
         child = started
         if let firstLine {
             try stdin.fileHandleForWriting.write(contentsOf: Data((firstLine + "\n").utf8))

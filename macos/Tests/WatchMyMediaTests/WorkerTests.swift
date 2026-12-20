@@ -516,6 +516,144 @@ final class WorkerTests: XCTestCase {
         }
     }
 
+    // MARK: The program's check
+
+    var program: URL { harness.root.appendingPathComponent("watchmymedia") }
+
+    /// A program that fails its check before it runs never runs, and
+    /// nothing else starts from the bundle: not again, not Try Now, not
+    /// the service. The menu, the top of Settings and setup say why.
+    func testAProgramThatFailsItsCheckNeverRuns() async throws {
+        let server = try await fake(FakeStatus())
+        try harness.writeProgram(control: server)
+        harness.keys.key = "wmo_machine"
+        harness.check.refuse(program)
+        let worker = harness.controller()
+        var quits = 0
+        worker.quitForUpdate = { quits += 1 }
+        worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: nil))
+        worker.start()
+        XCTAssertFalse(worker.running)
+        XCTAssertEqual(worker.programFault, .notOurs(puttingBack: false))
+        worker.start()
+        worker.restart()
+        await worker.runAsService(true)
+        XCTAssertFalse(worker.runsAsService)
+        XCTAssertFalse(worker.checkProgram())
+        XCTAssertEqual(harness.check.files, [program.path], "checked once, then refused without looking")
+        XCTAssertEqual(harness.check.processes, [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: harness.environmentFile.path), "it never ran")
+        XCTAssertEqual(quits, 0, "nothing kept to put back")
+
+        let menu = WorkerSummary.of(worker.status, server: worker.serverName, running: worker.running,
+                                    lastReached: nil, setUp: true, program: worker.programFault)
+        XCTAssertEqual(menu, WorkerSummary(mark: .problem, title: "This copy of WatchMyMedia can't convert",
+                                           detail: "Download WatchMyMedia again", action: nil))
+        XCTAssertEqual(SetupFault.afterJoining(nil, program: worker.programFault), .notOurs(puttingBack: false))
+        XCTAssertEqual(SetupContext(step: .joining, program: worker.programFault).page(for: nil), .fault(.notOurs(puttingBack: false)))
+    }
+
+    /// A program that passed its check but whose process fails the second
+    /// is stopped before it's given the key, and isn't started again.
+    func testAProcessThatFailsItsCheckIsStoppedBeforeItHearsTheKey() async throws {
+        let server = try await fake(FakeStatus())
+        try harness.writeProgram(control: server)
+        harness.keys.key = "wmo_machine"
+        harness.check.processPasses = { _ in false }
+        let worker = harness.controller()
+        worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: nil))
+        worker.start()
+        XCTAssertEqual(worker.programFault, .notOurs(puttingBack: false))
+        let pid = try XCTUnwrap(harness.check.processes.first)
+        await eventually(10, "stopped") { kill(pid, 0) != 0 }
+        XCTAssertNil(harness.keyGiven(), "never told the key")
+        XCTAssertFalse(worker.running)
+        worker.start()
+        XCTAssertEqual(harness.check.processes, [pid], "nothing started again")
+    }
+
+    /// A refused program has the app the installer kept put back, by that
+    /// app's own program once it passes the same checks, with this app's
+    /// version, as the installer is started: then the app quits, as for an
+    /// update, without asking. A kept program that fails either check is
+    /// stopped, and nothing is put back.
+    func testARefusedProgramPutsBackTheKeptApp() async throws {
+        let server = try await fake(FakeStatus())
+        try harness.writeProgram(control: server)
+        try harness.writeKeptProgram()
+        let kept = KeptApp.program(in: harness.folder)
+        XCTAssertEqual(kept.path, harness.folder.path + "/update/kept/WatchMyMedia.app/Contents/Helpers/watchmymedia")
+        for way in ["passes", "its file fails", "its process fails"] {
+            try? FileManager.default.removeItem(at: harness.putBackFile)
+            let check = harness.check
+            check.refused = [program.path]
+            if way == "its file fails" { check.refuse(kept) }
+            check.processPasses = { _ in way != "its process fails" }
+            let worker = harness.controller()
+            var quits = 0
+            worker.quitForUpdate = { quits += 1 }
+            worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: nil))
+            worker.start()
+            XCTAssertTrue(check.files.last == kept.path, way)
+            if way == "passes" {
+                XCTAssertEqual(quits, 1)
+                XCTAssertTrue(worker.puttingBack)
+                XCTAssertEqual(worker.programFault, .notOurs(puttingBack: true))
+                await eventually(10, "put back") { FileManager.default.fileExists(atPath: harness.putBackFile.path) }
+                XCTAssertEqual(try String(contentsOf: harness.putBackFile, encoding: .utf8), "worker-update --put-back \(Versions.app)\n")
+                let env = try String(contentsOf: harness.putBackEnvironmentFile, encoding: .utf8)
+                XCTAssertTrue(env.contains("WATCHMYMEDIA_WORKER_DIR=\(harness.folder.path)\n"))
+                XCTAssertTrue(env.contains("WATCHMYMEDIA_WORKER_INSTALL=macos-app\n"))
+                XCTAssertFalse(env.contains("WATCHMYMEDIA_WORKER_KEY"))
+                XCTAssertTrue(worker.quitsForUpdate, "Quit doesn't ask")
+            } else {
+                XCTAssertEqual(quits, 0, way)
+                XCTAssertFalse(worker.puttingBack, way)
+                XCTAssertFalse(worker.quitsForUpdate, way)
+                XCTAssertEqual(worker.programFault, .notOurs(puttingBack: false), way)
+                if way == "its process fails" {
+                    let pid = try XCTUnwrap(check.processes.last)
+                    await eventually(10, "stopped") { kill(pid, 0) != 0 }
+                }
+            }
+        }
+    }
+
+    /// The installer's program is checked as the worker's is: one whose
+    /// file changed after the worker started, or whose process fails, is
+    /// refused, and the worker running stops.
+    func testTheInstallersProgramIsCheckedToo() async throws {
+        for way in ["file", "process"] {
+            var joined = FakeStatus()
+            joined.state = "joined"
+            joined.server = FakeStatus.Server()
+            let server = try await fake(joined)
+            try harness.writeProgram(control: server)
+            try? FileManager.default.removeItem(at: harness.updatesFile)
+            let check = harness.check
+            check.refused = []
+            check.processPasses = { _ in true }
+            let worker = harness.controller()
+            worker.start()
+            await eventually(10, "joined: \(way)") { worker.status?.state == .joined }
+            let started = check.processes.count
+            if way == "file" { check.refuse(program) } else { check.processPasses = { $0 < started } }
+            server.update { $0.state = "needs_update"; $0.update = FakeStatus.Update(version: "3.3.1") }
+            await eventually(10, "refused: \(way)") { worker.programFault != nil }
+            XCTAssertEqual(worker.programFault, .notOurs(puttingBack: false), way)
+            await eventually(10, "stopped: \(way)") { !worker.running }
+            if way == "file" {
+                XCTAssertEqual(harness.updatesStarted(), [], "never ran")
+                XCTAssertEqual(check.processes.count, started)
+            } else {
+                let pid = try XCTUnwrap(check.processes.last)
+                XCTAssertEqual(check.processes.count, started + 1)
+                await eventually(10, "stopped") { kill(pid, 0) != 0 }
+            }
+            server.stop()
+        }
+    }
+
     /// Ask Again and Join as a New Machine change the program's key: the
     /// Keychain's goes only once the program took the request, and one it
     /// didn't take says so.
@@ -1120,7 +1258,8 @@ final class WorkerTests: XCTestCase {
         try harness.writeProgram(control: server)
         let worker = WorkerController(folder: harness.folder, helpers: harness.root,
                                       logURL: harness.root.appendingPathComponent("logs/worker.log"), service: harness.service,
-                                      claims: harness.claims, keys: harness.keys, defaults: harness.defaults, session: session)
+                                      claims: harness.claims, keys: harness.keys, defaults: harness.defaults, session: session,
+                                      check: harness.check)
         worker.start()
         await eventually(10, "control.json") { FileManager.default.fileExists(atPath: harness.folder.appendingPathComponent("control.json").path) }
         try await Task.sleep(for: .milliseconds(800))

@@ -93,6 +93,9 @@ struct WorkerStatus: Decodable, Equatable, Sendable {
             /// update feed keeps for Mac (the newest ten), so it's never
             /// fetched.
             case tooOld = "too_old"
+            /// With not_signed: the worker program in what was installed
+            /// failed the app's check, and the app it replaced was put back.
+            case helper
             /// A detail from a newer program than this app knows.
             case unknown
 

@@ -56,10 +56,10 @@ private struct WorkerSettings: View {
     var body: some View {
         let status = worker.status
         let summary = WorkerSummary.inSettings(status, server: worker.serverName, running: worker.running,
-            lastReached: worker.lastReached, setUp: worker.chosen != nil)
+            lastReached: worker.lastReached, setUp: worker.chosen != nil, program: worker.programFault)
         Form {
             Section {
-                if let fault = SetupFault.afterJoining(status) {
+                if let fault = SetupFault.afterJoining(status, program: worker.programFault) {
                     // Setup's own card for it, with its mark, and its fix
                     // as the default button.
                     FaultCard(fault: fault, server: worker.serverName, code: nil, primary: true) { fix in
@@ -158,7 +158,7 @@ private struct WorkerSettings: View {
                     LabeledContent {
                         // Return is the card's at the top, while there is one.
                         FixButtons(fixes: note.fixes.map { fix in (fix.label, { startsFix(fix) }) },
-                                   primary: SetupFault.afterJoining(status) == nil)
+                                   primary: SetupFault.afterJoining(status, program: worker.programFault) == nil)
                     } label: {
                         Text(note.title)
                         Text(note.detail)

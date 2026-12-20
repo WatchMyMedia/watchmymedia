@@ -87,6 +87,24 @@ final class WorkerController {
     /// Quits the app, once the worker has drained for its update. The
     /// installer opens the new app, or the old one after a failed swap.
     @ObservationIgnored var quitForUpdate: (@MainActor () -> Void)?
+
+    /// The worker program in this app's bundle failed its check: the app
+    /// runs nothing from the bundle until it opens again.
+    private(set) var programRefused = false
+    /// The app the installer kept is being put back in its place.
+    private(set) var puttingBack = false
+
+    /// The app quits for its replacement: Quit doesn't ask, whatever the
+    /// status last said of plays, since they move or stop either way.
+    var quitsForUpdate: Bool { drainingForUpdate || puttingBack }
+
+    /// The fault for a refused program, which outlasts setup.
+    var programFault: SetupFault? {
+        programRefused ? .notOurs(puttingBack: puttingBack) : nil
+    }
+
+    @ObservationIgnored private let program: URL
+    @ObservationIgnored private let check: ProgramCheck
     /// Called when the program joins its server with its key, as when it
     /// was first approved.
     @ObservationIgnored var joined: (@MainActor () -> Void)?
@@ -137,9 +155,12 @@ final class WorkerController {
          service: ServicePaths = .system, claims: ServiceClaims? = nil,
          keys: WorkerKeyStore = KeychainWorkerKeys(), defaults: UserDefaults = .standard,
          session: URLSession = WorkerControl.session, serviceGrace: Duration = .seconds(60), serviceRetry: Duration = .seconds(60),
-         installAgainAfter: Duration = .seconds(3600), answers: ((WorkerControlFile) -> Bool)? = nil) {
+         installAgainAfter: Duration = .seconds(3600), answers: ((WorkerControlFile) -> Bool)? = nil,
+         check: ProgramCheck = HelperCheck.own) {
         appFolder = folder
         let program = helpers.appendingPathComponent("watchmymedia")
+        self.program = program
+        self.check = check
         self.answers = answers ?? { ControlListener.answers($0, program: program) }
         self.serviceGrace = serviceGrace
         firstServiceRetry = serviceRetry
@@ -149,15 +170,16 @@ final class WorkerController {
         self.keys = keys
         self.defaults = defaults
         self.session = session
-        runner = ProcessRunner(executable: helpers.appendingPathComponent("watchmymedia"), logURL: logURL)
-        installer = WorkerInstaller(program: helpers.appendingPathComponent("watchmymedia"),
+        runner = ProcessRunner(executable: program, logURL: logURL)
+        installer = WorkerInstaller(program: program,
                                     logURL: logURL.deletingLastPathComponent().appendingPathComponent("worker-update.log"),
-                                    every: installAgainAfter)
+                                    every: installAgainAfter, check: check)
         keepAwake = defaults.object(forKey: Keys.keepAwake) as? Bool ?? true
         chosen = defaults.data(forKey: Keys.chosen).flatMap { try? JSONDecoder().decode(ChosenServer.self, from: $0) }
         runsAsService = defaults.bool(forKey: Keys.service)
         hasKey = (try? keys.read()) != nil
             || FileManager.default.fileExists(atPath: WorkerKeyHandoff.keyFile(in: serviceFolder).path)
+        installer.refused = { [weak self] in self?.refuseProgram() }
     }
 
     var serviceFolder: URL { service.data }
@@ -207,7 +229,7 @@ final class WorkerController {
             }
             return
         }
-        guard !runner.isRunning else { return }
+        guard !runner.isRunning, checkProgram() else { return }
         stopping = false
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -222,15 +244,47 @@ final class WorkerController {
             let key = try keys.read() ?? ""
             // The program's last control.json is no longer true.
             try? FileManager.default.removeItem(at: folder.appendingPathComponent("control.json"))
-            try runner.start(arguments: ["worker"], environment: env, firstLine: key) { [weak self] status in
+            try runner.start(arguments: ["worker"], environment: env, firstLine: key,
+                             trusted: { [check] in check.process($0) }) { [weak self] status in
                 self?.exited(status)
             }
             running = true
             followStatus()
             power.watch { [weak self] in self?.updateAwake() }
+        } catch is ProcessRunner.Refused {
+            NSLog("worker: the process started from %@ isn't WatchMyMedia's worker program; stopped it", program.path)
+            refuseProgram()
         } catch {
             NSLog("worker: %@", error.localizedDescription)
             runner.scheduleRestart { [weak self] in self?.start() }
+        }
+    }
+
+    /// Whether the bundle's worker program passes its check, as before the
+    /// app runs it or has the service run it; once it fails, never again
+    /// until the app opens again.
+    func checkProgram() -> Bool {
+        guard !programRefused else { return false }
+        guard check.file(program) else {
+            NSLog("worker: %@ isn't WatchMyMedia's worker program; not running it", program.path)
+            refuseProgram()
+            return false
+        }
+        return true
+    }
+
+    /// The bundle's program failed its check: what runs from the bundle
+    /// stops and nothing more starts from it, and the app the installer
+    /// kept, if one passes the same check, is put back, which quits this
+    /// app as an update does.
+    private func refuseProgram() {
+        guard !programRefused else { return }
+        programRefused = true
+        installer.cancel()
+        stop()
+        if installer.putBack(Versions.app, folder: appFolder) {
+            puttingBack = true
+            quitForUpdate?()
         }
     }
 
@@ -521,6 +575,8 @@ final class WorkerController {
     /// the other had. A program that was running runs in its new place.
     func runAsService(_ service: Bool) async {
         guard service != runsAsService else { return }
+        // The service runs the bundle's program too.
+        if service, !checkProgram() { return }
         // The service runs only for the user who claimed it.
         if service, !(await claimService()) { return }
         let wasRunning = running

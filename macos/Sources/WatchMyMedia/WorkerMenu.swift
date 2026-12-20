@@ -44,9 +44,14 @@ struct WorkerSummary: Equatable {
     }
 
     static func of(_ status: WorkerStatus?, server: String, running: Bool,
-                   lastReached: Date?, setUp: Bool, app: String = Versions.app) -> WorkerSummary {
+                   lastReached: Date?, setUp: Bool, app: String = Versions.app, program: SetupFault? = nil) -> WorkerSummary {
         guard setUp else {
             return WorkerSummary(mark: .idle, title: "Not set up yet", detail: "Choose a server to help", action: nil)
+        }
+        // This app's program refused: it runs nothing, whatever it last said.
+        if let program, let line = program.inMenu {
+            return WorkerSummary(mark: line.mark, title: FaultCard.words(program, server: server, code: nil).title,
+                                 detail: line.detail, action: nil)
         }
         guard let status, running else {
             return WorkerSummary(mark: .idle, title: "Starting", detail: "For \(server)", action: nil)
@@ -103,8 +108,8 @@ extension WorkerSummary {
     /// The same, as the top of Settings says it: what it converts for
     /// whom, then how many it's ready for.
     static func inSettings(_ status: WorkerStatus?, server: String, running: Bool,
-                           lastReached: Date?, setUp: Bool, app: String = Versions.app) -> WorkerSummary {
-        var summary = of(status, server: server, running: running, lastReached: lastReached, setUp: setUp, app: app)
+                           lastReached: Date?, setUp: Bool, app: String = Versions.app, program: SetupFault? = nil) -> WorkerSummary {
+        var summary = of(status, server: server, running: running, lastReached: lastReached, setUp: setUp, app: app, program: program)
         guard let status, summary.action == .pause || summary.action == .resume else { return summary }
         if status.state == .paused {
             summary.detail = "\(server) sends it no new plays until Take new plays is on again"

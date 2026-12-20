@@ -219,6 +219,27 @@ final class StartsTests: XCTestCase {
         await withCheckedContinuation { done in app.worker.stop { done.resume() } }
     }
 
+    /// The service would run the bundle's program before anyone logs in:
+    /// one that fails its check is never registered, asked about or
+    /// claimed, and its card says why.
+    func testARefusedProgramIsNeverRegisteredAsTheService() async throws {
+        items.set(.whenOpened)
+        let here = try await fake(joined(name: "Mac"))
+        let app = try model(control: here)
+        app.worker.choose(robin)
+        await eventually(10, "joined") { app.worker.status?.state == .joined }
+        harness.check.refuse(harness.root.appendingPathComponent("watchmymedia"))
+        await app.setStarts(.beforeLogin)
+        XCTAssertEqual(asked, [])
+        XCTAssertFalse(items.calls.contains("service on"), "\(items.calls)")
+        XCTAssertEqual(harness.claims.requests, [])
+        XCTAssertFalse(app.worker.runsAsService)
+        XCTAssertNil(app.startsFailed, "the card says why, not Starts")
+        XCTAssertEqual(app.worker.programFault, .notOurs(puttingBack: false))
+        XCTAssertEqual(app.workerSummary.title, "This copy of WatchMyMedia can't convert", "the menu")
+        await eventually(10, "stopped") { !app.worker.running }
+    }
+
     /// Try Now with the service: the app can't start its program, so it
     /// asks it to follow its server again, which an unjoined program
     /// takes as trying now. The app's own program doesn't start.
@@ -876,6 +897,14 @@ final class StartsTests: XCTestCase {
         await app.renewService()
         XCTAssertEqual(items.calls.count, 3, "once")
         XCTAssertEqual(items.service, .enabled)
+
+        // An update whose program fails its check: the definition isn't
+        // taken, and the card says why.
+        harness.check.refuse(harness.root.appendingPathComponent("watchmymedia"))
+        items.serviceDefinition = Data("third".utf8)
+        await app.renewService()
+        XCTAssertEqual(items.calls.count, 3, "\(items.calls)")
+        XCTAssertEqual(app.worker.programFault, .notOurs(puttingBack: false))
         await withCheckedContinuation { done in app.worker.stop { done.resume() } }
     }
 

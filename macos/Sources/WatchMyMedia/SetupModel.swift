@@ -79,6 +79,10 @@ enum SetupFault: Equatable {
     /// Two or more machines, at `addresses`, announce the server this Mac
     /// follows; it joins none until it's told which.
     case twoServers(addresses: [String])
+    /// The worker program in this app failed macOS's check of its
+    /// signature, so the app doesn't run it; the app it replaced is being
+    /// put back, when the installer kept one.
+    case notOurs(puttingBack: Bool)
 }
 
 /// How far the installer is with the server's release.
@@ -139,6 +143,9 @@ enum UpdateHold: Equatable, Hashable, CaseIterable {
     case untrusted
     /// What it installed started as another version.
     case wrongVersion
+    /// The worker program in what it installed failed the app's check, and
+    /// the app it replaced was put back.
+    case helper
     /// This account can't replace the app: it is installed by hand.
     case notWritable
     /// The plays didn't move off in time.
@@ -155,6 +162,7 @@ enum UpdateHold: Equatable, Hashable, CaseIterable {
         case .notOut: self = detail == .tooOld ? .tooOld : .notOut
         case .limit: self = .limit
         case .download: self = .download
+        case .notSigned where detail == .helper: self = .helper
         case .signature, .notSigned: self = .untrusted
         case .wrongVersion: self = .wrongVersion
         case .notWritable: self = .notWritable
@@ -177,14 +185,15 @@ extension SetupFault {
     /// a button, and the menu points there.
     var outlastsSetup: Bool {
         switch self {
-        case .serverChanged, .duplicate, .proxied, .removed, .refused, .twoServers: return true
+        case .serverChanged, .duplicate, .proxied, .removed, .refused, .twoServers, .notOurs: return true
         default: return false
         }
     }
 
     /// The fault the top of Settings shows for `status`: setup's own page
     /// for it, when that is one that outlasts setup.
-    static func afterJoining(_ status: WorkerStatus?) -> SetupFault? {
+    static func afterJoining(_ status: WorkerStatus?, program: SetupFault? = nil) -> SetupFault? {
+        if let program { return program }
         guard let status, case .fault(let fault) = SetupContext(step: .joining).page(for: status),
               fault.outlastsSetup else { return nil }
         return fault
@@ -198,6 +207,8 @@ extension SetupFault {
         case .duplicate: return (.problem, "Join as a new machine in Settings")
         case .proxied: return (.problem, "Choose its own address in Settings")
         case .twoServers: return (.problem, "Choose yours in Settings")
+        case .notOurs(let puttingBack):
+            return puttingBack ? (.busy, "Putting back the version before") : (.problem, "Download WatchMyMedia again")
         case .serverBehind(let server, let mac): return (.problem, "It's on \(server), this Mac on \(mac)")
         case .cantUpdate(let version, let why, _):
             switch why {
@@ -209,6 +220,7 @@ extension SetupFault {
             case .download: return (.problem, "Couldn't download \(version) · trying again")
             case .untrusted: return (.problem, "The download didn't check out · trying again")
             case .wrongVersion: return (.problem, "The new version reports itself as another · trying again")
+            case .helper: return (.problem, "The new version's worker program didn't check out · trying again")
             case .notWritable: return (.problem, "Install \(version) by hand")
             case .plays: return (.busy, "Its plays didn't move in time · trying again")
             case .system: return (.problem, "macOS didn't let it install · trying again")
@@ -268,6 +280,8 @@ struct SetupContext: Equatable {
     var continuedOnProcessor = false
     /// The chosen server's own addresses on the network, for a proxied one.
     var found: [FoundServer] = []
+    /// The fault for this app's worker program, when it failed its check.
+    var program: SetupFault?
 
     /// The page for the program's status. Every state and fault the
     /// program reports lands on one page.
@@ -280,6 +294,7 @@ struct SetupContext: Equatable {
         case .joining:
             break
         }
+        if let program { return .fault(program) }
         guard let status else { return .asking }
         if let fault = status.error, let page = page(for: fault, status) {
             return page
@@ -401,7 +416,8 @@ final class SetupModel {
 
     var page: SetupPage {
         SetupContext(step: step, localNetworkDenied: browser.denied,
-                     continuedOnProcessor: continuedOnProcessor, found: browser.servers).page(for: worker.status)
+                     continuedOnProcessor: continuedOnProcessor, found: browser.servers,
+                     program: worker.programFault).page(for: worker.status)
     }
 
     /// Enter an Address…, for a server reached through a proxy.

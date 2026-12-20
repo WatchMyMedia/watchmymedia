@@ -109,7 +109,7 @@ final class WordingTests: XCTestCase {
         // the rows under Starts take Return only while there is none.
         XCTAssertTrue(settings.contains("FaultCard(fault: fault, server: worker.serverName, code: nil, primary: true)"))
         XCTAssertFalse(settings.contains("FaultRow"))
-        XCTAssertTrue(settings.contains("FixButtons(fixes: note.fixes.map { fix in (fix.label, { startsFix(fix) }) },\n                                   primary: SetupFault.afterJoining(status) == nil)"))
+        XCTAssertTrue(settings.contains("FixButtons(fixes: note.fixes.map { fix in (fix.label, { startsFix(fix) }) },\n                                   primary: SetupFault.afterJoining(status, program: worker.programFault) == nil)"))
     }
 
     /// The spinners and the groups of choices are named, as VoiceOver

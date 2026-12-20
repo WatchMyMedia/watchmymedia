@@ -22,9 +22,12 @@ final class WorkerInstaller {
     let program: URL
     let logURL: URL
     let every: Duration
+    let check: ProgramCheck
     /// Called once `every` has passed since the last start, for the owner
     /// to consider the latest status again.
     var due: (@MainActor () -> Void)?
+    /// Called when the bundle's program fails its check: nothing started.
+    var refused: (@MainActor () -> Void)?
 
     private let clock = ContinuousClock()
     private var last: (version: String, at: ContinuousClock.Instant)?
@@ -32,10 +35,11 @@ final class WorkerInstaller {
     /// Those started and still running, held only until they end.
     private var running: [Process] = []
 
-    init(program: URL, logURL: URL, every: Duration) {
+    init(program: URL, logURL: URL, every: Duration, check: ProgramCheck) {
         self.program = program
         self.logURL = logURL
         self.every = every
+        self.check = check
     }
 
     /// The version the installer is for, from `status`: its server's
@@ -84,9 +88,36 @@ final class WorkerInstaller {
     }
 
     private func start(_ version: String, folder: URL) {
+        switch launch(program, ["worker-update", version], folder: folder) {
+        case .started: last = (version, clock.now)
+        case .refused: refused?()
+        case .failed: break
+        }
+    }
+
+    /// Has the app the installer kept put back in place of this one, whose
+    /// program failed its check, by the kept app's own program: `version`
+    /// is this app's. False when there is none, it fails the same check,
+    /// or it didn't start. It puts the app back once the app has quit, and
+    /// opens it.
+    func putBack(_ version: String, folder: URL) -> Bool {
+        let kept = KeptApp.program(in: folder)
+        guard FileManager.default.isExecutableFile(atPath: kept.path) else { return false }
+        return launch(kept, ["worker-update", "--put-back", version], folder: folder) == .started
+    }
+
+    private enum Launch { case started, refused, failed }
+
+    /// Runs `program` apart from the app, once it passes its check before
+    /// and after it starts; a process refused is killed.
+    private func launch(_ program: URL, _ arguments: [String], folder: URL) -> Launch {
+        guard check.file(program) else {
+            NSLog("worker update: %@ isn't WatchMyMedia's worker program; not running it", program.path)
+            return .refused
+        }
         let p = Process()
         p.executableURL = program
-        p.arguments = ["worker-update", version]
+        p.arguments = arguments
         // What finds the worker's folder and its control address: never a
         // key, and nothing that makes it exit with the app.
         var env = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("WATCHMYMEDIA_") }
@@ -104,10 +135,16 @@ final class WorkerInstaller {
                 Task { @MainActor in self?.running.removeAll { $0 === ended } }
             }
             try p.run()
+            guard check.process(p.processIdentifier) else {
+                kill(p.processIdentifier, SIGKILL)
+                NSLog("worker update: the process started from %@ isn't WatchMyMedia's worker program; stopped it", program.path)
+                return .refused
+            }
             running.append(p)
-            last = (version, clock.now)
+            return .started
         } catch {
             NSLog("worker update: %@", error.localizedDescription)
+            return .failed
         }
     }
 }

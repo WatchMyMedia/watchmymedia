@@ -365,7 +365,7 @@ final class AppModel {
     /// The worker's state as the menu says it.
     var workerSummary: WorkerSummary {
         WorkerSummary.of(worker.status, server: worker.serverName, running: worker.running,
-                         lastReached: worker.lastReached, setUp: worker.chosen != nil)
+                         lastReached: worker.lastReached, setUp: worker.chosen != nil, program: worker.programFault)
     }
 
     /// What VoiceOver says for the menu bar icon: the app, and a worker's
@@ -424,6 +424,9 @@ final class AppModel {
         guard items.service == .enabled || items.service == .requiresApproval,
               registeredHere || worker.service.ownerID() == getuid(),
               let digest = items.serviceDigest, roles.defaults.string(forKey: Self.registeredKey) != digest else { return }
+        // The new definition would run this bundle's program: one that
+        // fails its check is never registered, and the old stays.
+        guard worker.checkProgram() else { return }
         do {
             try await items.unregisterService()
             try registerService()
@@ -543,6 +546,8 @@ final class AppModel {
     /// Settings › Starts. Before anyone logs in asks first, and then macOS
     /// asks an administrator to allow it, in Login Items, which opens.
     func setStarts(_ new: WorkerStart) async {
+        // A program that failed its check runs nowhere: its card says so.
+        if new.runsAsService, !worker.checkProgram() { return }
         // Moving the program stops the one converting: it asks first, as
         // Quit does.
         let converting = new.runsAsService != worker.runsAsService ? worker.plays : 0
@@ -619,7 +624,7 @@ final class AppModel {
     // MARK: Quitting
 
     func shouldTerminate() -> NSApplication.TerminateReply {
-        if QuitRule.asks(role: role, converting: worker.plays, updating: worker.drainingForUpdate, loggingOut: loggingOut,
+        if QuitRule.asks(role: role, converting: worker.plays, updating: worker.quitsForUpdate, loggingOut: loggingOut,
                          service: worker.runsAsService),
            !confirm(.quit(plays: worker.plays)) {
             return .terminateCancel
