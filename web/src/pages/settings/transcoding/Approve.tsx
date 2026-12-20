@@ -11,7 +11,7 @@ import { dropHandBacks, forgetApprovalAnswered, forgetSignedInToApprove, handBac
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { whyNot } from '../../../lib/signOut'
 import {
-  APP_ANSWER_MS, APP_RETURN, approvedWords, approveWords, askedAtWords, GRANT_MS, grantKeptWords, grantReturn, grantStandsWords, grantWords, notApprovedWords,
+  APP_ANSWER_MS, APP_RETURN, approvedWords, approveWords, askedAtWords, GRANT_MS, grantInUseWords, grantKeptWords, grantReturn, grantStandsWords, grantWords, notApprovedWords,
   requestGoneWords, requestOutcome, signOutFailedWords,
 } from '../../../lib/workers'
 import { useAnswerRequest } from './useAnswerRequest'
@@ -202,10 +202,15 @@ export function ApproveWorkerPage() {
       setGranted(null)
     }
     if (res === 'cancelled') return { tone: 'partial', words: notApprovedWords(r) }
+    // None was out: the app used it, is using it, or the request has ended. The list says which.
     const outcome = await qc.fetchQuery({ ...workersHubQuery, staleTime: 0 }).then((hub) => requestOutcome(r, hub), () => null)
     if (outcome?.state === 'approved') return { tone: 'ok', words: approvedWords({ ...r, name: outcome.worker.name }, fromApp) }
-    const gone = requestGoneWords(true)
-    return { tone: 'partial', words: { title: gone.title, lede: gone.body } }
+    if (outcome?.state === 'gone') {
+      const gone = requestGoneWords(true)
+      return { tone: 'partial', words: { title: gone.title, lede: gone.body } }
+    }
+    // Still listed, as while the app's approval is being finished, or the list unread: watched until it ends.
+    return { tone: 'partial', words: grantInUseWords(r), watch: g }
   }
 
   /**

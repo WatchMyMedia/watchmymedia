@@ -473,6 +473,34 @@ describe('leaving once the app holds a grant', () => {
     expect(assign).not.toHaveBeenCalled()
   })
 
+  it('none out to take back while the request is still listed, as while the app finishes: never “no longer asking”; watches, and ends on approved', async () => {
+    const { server, joined } = asking()
+    server.on('DELETE', GRANT, () => ({ status: 404, body: { title: 'Not Found', status: 404 } }))
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    fakeTimers()
+    await press(d.button('Approve'))
+    assign.mockClear()
+    await press(d.button('Not now'))
+    expect(d.words()).toContain('Robin’s Mac mini may still be approved')
+    expect(d.words()).toContain('The WatchMyMedia app on the Mac may be finishing it, so it couldn’t be taken back. This page says how it ends.')
+    expect(d.words()).not.toContain('no longer asking')
+    joined()
+    await wait(WORKERS_LOOK_EVERY_MS)
+    expect(d.words()).toContain('Robin’s Mac mini is approved')
+  })
+
+  it('none out to take back, and the list can’t be read: never “no longer asking”', async () => {
+    const { server } = asking()
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    await press(d.button('Approve'))
+    server.on('DELETE', GRANT, () => ({ status: 404, body: { title: 'Not Found', status: 404 } }))
+    server.on('GET', '/api/settings/workers', () => ({ status: 503, body: { title: 'Service Unavailable', status: 503 } }))
+    await press(d.button('Not now'))
+    await settle()
+    expect(d.words()).toContain('Robin’s Mac mini may still be approved')
+    expect(d.words()).not.toContain('no longer asking')
+  })
+
   it('Exit and the breadcrumb take it back before leaving', async () => {
     for (const link of [/^Exit/, 'Transcoding']) {
       const { server } = asking()

@@ -1055,6 +1055,19 @@ export function grantKeptWords(r: Named, why: string): { title: string; lede: st
   }
 }
 
+/**
+ * Taking the grant back found none out, while the request is still listed
+ * or the list can't be read: the app may be finishing the approval with it
+ * this moment, so the page doesn't say it wasn't approved, and goes on
+ * showing how it stands.
+ */
+export function grantInUseWords(r: Named): { title: string; lede: string } {
+  return {
+    title: `${r.name} may still be approved`,
+    lede: `The WatchMyMedia app on ${theMachine(r)} may be finishing it, so it couldn’t be taken back. This page says how it ends.`,
+  }
+}
+
 /** How a request stands while the page waits to see whether a grant it couldn't take back is used. */
 export function grantStandsWords(state: 'asking' | 'gone', r: Pick<Named, 'name'>): string {
   return state === 'asking' ? `${r.name} is still asking: not approved yet.` : `${r.name} is no longer asking, and wasn’t approved.`

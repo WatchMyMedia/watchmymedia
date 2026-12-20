@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { workersHubLookingQuery, WORKERS_LOOK_EVERY_MS } from '../api/workers'
 import { activityCapacity, kindsLine, nowSentence } from './activityWords'
 import {
-  addStep, APP_ANSWER_MS, appDownload, approvedFor, approvedWords, grantKeptWords, grantReturn, grantStandsWords, requestOutcome, grantWords, notApprovedWords, signOutFailedWords, approveStepWords, approveWords, arrived, askedAgo, askedAtWords, askingFrom, askingTitle, capacity, checkDraft, chooseStart,
+  addStep, APP_ANSWER_MS, appDownload, approvedFor, approvedWords, grantInUseWords, grantKeptWords, grantReturn, grantStandsWords, requestOutcome, grantWords, notApprovedWords, signOutFailedWords, approveStepWords, approveWords, arrived, askedAgo, askedAtWords, askingFrom, askingTitle, capacity, checkDraft, chooseStart,
   codeFieldWords, dockerGpuOf, dockerLine, draftChanged, duplicateWords, joinsWithKey, encoderNameWords, fileRequest, freeKeyName, gpuFault, hubStatus, installWords, joinCode, joinedWords, joinPrintout, joinReadyWords,
   joinStep, keyLine, limitChoices, limitLine, machineActivityLine, MOST_PLAYS, machineKind, makeKeyRefusal, noWorkersYet, placeOf, readyWords, removedWords, removeMachineWords, requestGoneWords,
   nameLikeWords, notSeenSince, renameRefusal, requestRefusalWords, revokeWords, sameResults, seenIn, settingsNote, startDraft, stepsFor, systemWords, turnedAwayWords, typedCode, waitedWords, wrongCodeWords, waitingFor, waitingReasons, workerChecks,
@@ -424,6 +424,14 @@ describe('joining by approval', () => {
     expect(mac.silent).toEqual({ title: 'Still waiting for the WatchMyMedia app on the Mac', lede: 'If your browser asked to open WatchMyMedia, allow it. Or type the code the Mac shows to approve it here.' })
     const pc = grantWords(macRequest({ install: 'windows-app', system: { os: 'windows', arch: 'amd64' } }))
     expect(pc.silent).toEqual({ title: 'Still waiting for the WatchMyMedia app on the PC', lede: 'If your browser asked to open WatchMyMedia, allow it. Or type the code the PC shows to approve it here.' })
+  })
+
+  it('none to take back while the app may be finishing: may still be approved, the app named by its machine', () => {
+    expect(grantInUseWords(macRequest())).toEqual({
+      title: 'Robin’s Mac mini may still be approved',
+      lede: 'The WatchMyMedia app on the Mac may be finishing it, so it couldn’t be taken back. This page says how it ends.',
+    })
+    expect(grantInUseWords(macRequest({ install: 'windows-app', system: { os: 'windows', arch: 'amd64' } })).lede).toContain('app on the PC may be finishing')
   })
 
   it('leaving while a grant is out: says it may still be approved when taking it back failed, then how it stands', () => {
