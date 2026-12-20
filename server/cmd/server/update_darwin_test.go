@@ -286,6 +286,21 @@ func TestTheDaemonWaitsForItsInstaller(t *testing.T) {
 			t.Error("stopped while the installer was still running")
 		}
 	})
+	t.Run("put back", func(t *testing.T) {
+		// The last install's app failed its check and the old one is
+		// back: the daemon, from the app that failed, stops for launchd.
+		svc := &claim.Service{}
+		root := newFakeRoot()
+		wait := wireDaemon(t.Context(), svc, root)
+		defer wait()
+		<-root.started
+		root.finish <- fmt.Errorf("%w: 3.3.1, and 3.3.0 is back", macupdate.ErrUnconfirmed)
+		select {
+		case <-svc.Updated:
+		case <-time.After(10 * time.Second):
+			t.Fatal("still running once the old app was put back")
+		}
+	})
 	t.Run("failed", func(t *testing.T) {
 		svc := &claim.Service{}
 		root := newFakeRoot()

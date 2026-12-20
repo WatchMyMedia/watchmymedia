@@ -4,6 +4,7 @@ package macupdate
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -415,6 +416,27 @@ func (h triesHandler) Handle(_ context.Context, r slog.Record) error {
 }
 func (h triesHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
 func (h triesHandler) WithGroup(string) slog.Handler      { return h }
+
+// When the app the last install put in place fails its check at the next
+// install, and the old one is put back, the daemon's loop returns
+// ErrUnconfirmed: the daemon runs the version that failed, and stops for
+// launchd to start the one put back.
+func TestRootStopsOnceTheOldAppIsBack(t *testing.T) {
+	ti := newTestInstall(t)
+	installKept(t, ti)
+	ti.mac.fail["check-app"] = CodeNotSigned
+	ti.fs.add(release{version: "3.3.2", body: image("3.3.2")})
+	var tl tells
+	r := NewRoot(ti.in, ti.in.Log, tl.tell, ti.quiesce)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- r.Run(ctx) }()
+	r.Want("3.3.2")
+	if err := <-done; !errors.Is(err, ErrUnconfirmed) || ti.installed() != "3.3.0" {
+		t.Errorf("Run: %v; installed %q", err, ti.installed())
+	}
+}
 
 // When the old app can't be put back, the daemon's loop tries again when
 // the put back may, a minute on and doubling, not when the version wanted

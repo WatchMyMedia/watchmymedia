@@ -62,9 +62,11 @@ func (r *Root) wanted(version string) bool {
 }
 
 // Run installs each version wanted until ctx ends, and returns nil once one
-// is in place: the daemon then stops, for launchd to start the new
-// program. A failure is tried again only when the record lets it
-// (Record.NextTry), and a refusal that isn't recorded waits an hour, so
+// is in place, or ErrUnconfirmed once the last install's app failed its
+// check and the old one is back: either way the daemon then stops, for
+// launchd to start the program now in place. A failure is tried again only
+// when the record lets it (Record.NextTry), a put back that failed at its
+// RetryAt (HeldError), and a refusal that isn't recorded waits an hour, so
 // nothing is tried again in a tight loop. A version the worker stops
 // asking for is never swapped in.
 func (r *Root) Run(ctx context.Context) error {
@@ -107,6 +109,11 @@ func (r *Root) Run(ctx context.Context) error {
 			return nil
 		case ctx.Err() != nil:
 			return ctx.Err()
+		case errors.Is(err, ErrUnconfirmed):
+			// The last install's app failed its check, and the old one is
+			// back in its place: this program, the version that failed,
+			// stops for launchd to start the one put back.
+			return err
 		case errors.Is(err, ErrNotWanted):
 			continue // the worker's newer want is waiting
 		case errors.Is(err, ErrSame), errors.Is(err, ErrNotRelease), errors.Is(err, ErrBelowFloor), errors.Is(err, ErrNoInstaller):

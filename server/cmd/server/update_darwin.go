@@ -65,9 +65,11 @@ type daemonRoot interface {
 
 // wireDaemon hands the worker's wants to root and runs it until ctx ends.
 // The service stops (svc.Updated) once root has installed a version and
-// saved its record, or once the program is replaced otherwise, root
-// stopped first: when its own swap replaced it, the record of the install
-// is being saved, and a play's wait or a mounted image must not be left.
+// saved its record, or put the old app back in place of one that failed
+// its check (macupdate.ErrUnconfirmed), or once the program is replaced
+// otherwise, root stopped first: when its own swap replaced it, the record
+// of the install is being saved, and a play's wait or a mounted image must
+// not be left.
 // wait stops root and waits for it, which the daemon does on its way out.
 func wireDaemon(ctx context.Context, svc *claim.Service, root daemonRoot) (wait func()) {
 	svc.Want = root.Want
@@ -75,7 +77,7 @@ func wireDaemon(ctx context.Context, svc *claim.Service, root daemonRoot) (wait 
 	ran, installed := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(ran)
-		if err := root.Run(rctx); err == nil {
+		if err := root.Run(rctx); err == nil || errors.Is(err, macupdate.ErrUnconfirmed) {
 			close(installed)
 		}
 	}()
