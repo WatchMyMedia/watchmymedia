@@ -360,8 +360,10 @@ the user asks in this conversation; see Authority in the root file.
   since it asked). Leaving while the app holds a grant takes it back first
   (`cancelWorkerGrant`), and says the machine wasn't approved only once it
   is; when that fails it says the machine may still be approved and keeps
-  watching. Any other link only finds the request and the code is typed;
-  "this Mac" and "this PC" are said only on `from=app` pages. Turn away is
+  watching. Any other link only finds the request and the code is typed. No
+  page says "this Mac" or "this PC", since a `from=app` link can be opened
+  on another machine: the machine is named, and an app's page calls it the
+  Mac or the PC. Turn away is
   on Transcoding only. A hand-back goes through `handBack`, after the page
   says what happened, since a browser without the app does nothing with
   the address; Firefox's frame stays until the approval is confirmed or

@@ -380,10 +380,10 @@ describe('joining by approval', () => {
 
   it('words the approval for the app on the machine, and for a machine started elsewhere', () => {
     const mac = approveWords(macRequest(), 'Lantern House', 'Robin', true)
-    expect(mac.title).toBe('Let this Mac convert for Lantern House?')
+    expect(mac.title).toBe('Let Robin’s Mac mini convert for Lantern House?')
     expect(mac.fine).toBe('Signed in as Robin, an admin. The Mac gets its own key; your password stays with the server.')
     const pc = approveWords(macRequest({ install: 'windows-app', system: { os: 'windows', arch: 'amd64' } }), undefined, undefined, true)
-    expect(pc.title).toBe('Let this PC convert for this server?')
+    expect(pc.title).toBe('Let Robin’s Mac mini convert for this server?')
     expect(pc.fine).toBe('The PC gets its own key; your password stays with the server.')
     const linux = approveWords(request(), 'Lantern House', 'Robin')
     expect(linux.title).toBe('Let nas-box convert for Lantern House?')
@@ -419,19 +419,19 @@ describe('joining by approval', () => {
 
   it('waits for the machine’s own app without blaming the browser or the app', () => {
     const mac = grantWords(macRequest())
-    expect(mac.finishing).toEqual({ title: 'Finishing on this Mac', lede: 'The WatchMyMedia app on this Mac finishes approving it. This page says when it has.', wait: 'Waiting for the WatchMyMedia app on this Mac' })
+    expect(mac.finishing).toEqual({ title: 'Finishing on the Mac', lede: 'The WatchMyMedia app on the Mac finishes approving it. This page says when it has.', wait: 'Waiting for the WatchMyMedia app on the Mac' })
     // Where the person is, it never says.
-    expect(mac.silent).toEqual({ title: 'Still waiting for the WatchMyMedia app on this Mac', lede: 'If your browser asked to open WatchMyMedia, allow it. Or type the code the Mac shows to approve it here.' })
+    expect(mac.silent).toEqual({ title: 'Still waiting for the WatchMyMedia app on the Mac', lede: 'If your browser asked to open WatchMyMedia, allow it. Or type the code the Mac shows to approve it here.' })
     const pc = grantWords(macRequest({ install: 'windows-app', system: { os: 'windows', arch: 'amd64' } }))
-    expect(pc.silent).toEqual({ title: 'Still waiting for the WatchMyMedia app on this PC', lede: 'If your browser asked to open WatchMyMedia, allow it. Or type the code the PC shows to approve it here.' })
+    expect(pc.silent).toEqual({ title: 'Still waiting for the WatchMyMedia app on the PC', lede: 'If your browser asked to open WatchMyMedia, allow it. Or type the code the PC shows to approve it here.' })
   })
 
   it('leaving while a grant is out: says it may still be approved when taking it back failed, then how it stands', () => {
     expect(grantKeptWords(macRequest(), 'The server is busy.')).toEqual({
       title: 'Robin’s Mac mini may still be approved',
-      lede: 'Taking back the approval didn’t work: the server is busy. The WatchMyMedia app on this Mac can still finish it within two minutes.',
+      lede: 'Taking back the approval didn’t work: the server is busy. The WatchMyMedia app on the Mac can still finish it within two minutes.',
     })
-    expect(grantKeptWords(macRequest({ install: 'windows-app', system: { os: 'windows', arch: 'amd64' } }), 'WatchMyMedia stopped').lede).toContain('didn’t work: WatchMyMedia stopped. The WatchMyMedia app on this PC')
+    expect(grantKeptWords(macRequest({ install: 'windows-app', system: { os: 'windows', arch: 'amd64' } }), 'WatchMyMedia stopped').lede).toContain('didn’t work: WatchMyMedia stopped. The WatchMyMedia app on the PC')
     expect(grantStandsWords('asking', macRequest())).toBe('Robin’s Mac mini is still asking: not approved yet.')
     expect(grantStandsWords('gone', macRequest())).toBe('Robin’s Mac mini is no longer asking, and wasn’t approved.')
   })
@@ -447,12 +447,12 @@ describe('joining by approval', () => {
     expect(signOutFailedWords('Sam', 'the server didn’t answer', false).body).toBe('Signing out didn’t work: the server didn’t answer.')
   })
 
-  it('says “this Mac” only on the page the Mac’s own app opened; anywhere else it names the machine', () => {
+  it('never says “this Mac”, as the link may be opened anywhere: names the machine, and on the page its own app opened calls it the Mac', () => {
     expect(approveWords(macRequest(), 'Lantern House', 'Robin', true)).toMatchObject({
-      title: 'Let this Mac convert for Lantern House?', fine: 'Signed in as Robin, an admin. The Mac gets its own key; your password stays with the server.', typed: '',
-      only: 'Approving here lets in this Mac and no other: the WatchMyMedia app on it finishes the approval.',
+      title: 'Let Robin’s Mac mini convert for Lantern House?', fine: 'Signed in as Robin, an admin. The Mac gets its own key; your password stays with the server.', typed: '',
+      only: 'Approving here lets in Robin’s Mac mini and no other: the WatchMyMedia app on it finishes the approval.',
     })
-    expect(approveWords(macRequest({ install: 'windows-app', system: { os: 'windows', arch: 'amd64' } }), 'Lantern House', 'Robin', true).only).toBe('Approving here lets in this PC and no other: the WatchMyMedia app on it finishes the approval.')
+    expect(approveWords(macRequest({ install: 'windows-app', system: { os: 'windows', arch: 'amd64' } }), 'Lantern House', 'Robin', true).only).toBe('Approving here lets in Robin’s Mac mini and no other: the WatchMyMedia app on it finishes the approval.')
     expect(approveWords(macRequest(), 'Lantern House', 'Robin')).toMatchObject({
       title: 'Let Robin’s Mac mini convert for Lantern House?', fine: 'Signed in as Robin, an admin. Robin’s Mac mini gets its own key; your password stays with the server.',
       typed: 'Type the code Robin’s Mac mini shows to approve it. A link alone can’t approve a machine.', only: '',

@@ -596,14 +596,14 @@ export function readyGoneWords(name: string): { title: string; body: string } {
 /** The finished screen for a machine joined by approval: what changed and what happens next. */
 export function joinReadyWords(w: Pick<Worker, 'name' | 'install' | 'system'>, hub: Pick<WorkersHub, 'server' | 'workers' | 'placement'>): { title: string; lede: string; changed: string[]; next: string[] } {
   const where = theMachine(w)
-  const app = where.the.startsWith('the ')
+  const app = where.startsWith('the ')
   return {
     title: `${w.name} is converting for this server`,
     lede: 'The next play that needs converting can go to it.',
     changed: [
       convertingNow(hub, [w.name]),
       placementLine(hub.placement),
-      `${w.name} has a key of its own, kept on ${app ? where.the : 'it'}. Removing it on its page revokes the key.`,
+      `${w.name} has a key of its own, kept on ${app ? where : 'it'}. Removing it on its page revokes the key.`,
       'Nothing changed for people watching: they still connect only to this server.',
     ],
     next: [
@@ -965,31 +965,35 @@ export const HOLDS_NOTE = 'A machine turned away, and any machine at its address
 /** A machine asking or joined, as the words name it. */
 type Named = { name: string; install?: string; system?: Pick<WorkerSystem, 'os'> }
 
-/** "the Mac", "the PC", "nas-box": what the approval's words call the machine. */
-function theMachine(r: Named): { the: string; this: string } {
+/**
+ * "the Mac", "the PC", "nas-box": what the approval's words call the
+ * machine, on a page its own app opened. Never "this Mac": the app opens
+ * the page on the machine asking, but its link can be opened anywhere.
+ */
+function theMachine(r: Named): string {
   const kind = machineKind(r.install, r.system?.os)
-  if (isApp(r.install) && kind === 'mac') return { the: 'the Mac', this: 'this Mac' }
-  if (isApp(r.install) && kind === 'pc') return { the: 'the PC', this: 'this PC' }
-  return { the: r.name, this: r.name }
+  if (isApp(r.install) && kind === 'mac') return 'the Mac'
+  if (isApp(r.install) && kind === 'pc') return 'the PC'
+  return r.name
 }
+
+/** A machine's words at the start of a sentence: "The Mac", or its name as it is. */
+const sentenceStart = (m: string) => (m.startsWith('the ') ? `The ${m.slice(4)}` : m)
 
 /**
  * The approval page's words: the question, what it gets, and who is
- * approving. "This Mac" and "this PC" only where the machine's own app
- * opened the page (`fromApp`), which says too that approving there lets in
- * that machine alone, in place of any code; anywhere else the machine is
- * named, and its code is typed.
+ * approving. Where the machine's own app opened the page (`fromApp`) they
+ * say too that approving there lets in that machine alone, in place of any
+ * code; anywhere else its code is typed.
  */
 export function approveWords(r: Named, serverName: string | undefined, admin: string | undefined, fromApp = false) {
-  const m = fromApp ? theMachine(r) : { the: r.name, this: r.name }
   const server = serverName?.trim() || 'this server'
-  const The = m.the.startsWith('the ') ? `The ${m.the.slice(4)}` : m.the
   return {
-    title: `Let ${m.this} convert for ${server}?`,
+    title: `Let ${r.name} convert for ${server}?`,
     lede: 'It gets files that need converting, and sends the video back. It can’t see accounts or change settings.',
-    fine: `${admin ? `Signed in as ${admin}, an admin. ` : ''}${The} gets its own key; your password stays with the server.`,
+    fine: `${admin ? `Signed in as ${admin}, an admin. ` : ''}${sentenceStart(fromApp ? theMachine(r) : r.name)} gets its own key; your password stays with the server.`,
     typed: fromApp ? '' : `Type the code ${r.name} shows to approve it. A link alone can’t approve a machine.`,
-    only: fromApp ? `Approving here lets in ${m.this} and no other: the WatchMyMedia app on it finishes the approval.` : '',
+    only: fromApp ? `Approving here lets in ${r.name} and no other: the WatchMyMedia app on it finishes the approval.` : '',
   }
 }
 
@@ -1011,17 +1015,16 @@ export function grantReturn(requestId: string, grant: string): string {
  */
 export function grantWords(r: Named): { finishing: { title: string; lede: string; wait: string }; silent: { title: string; lede: string } } {
   const m = theMachine(r)
-  const app = m.this.startsWith('this ') ? `the WatchMyMedia app on ${m.this}` : `the WatchMyMedia app on ${r.name}`
-  const App = app.charAt(0).toUpperCase() + app.slice(1)
+  const app = `the WatchMyMedia app on ${m}`
   return {
     finishing: {
-      title: `Finishing on ${m.this}`,
-      lede: `${App} finishes approving it. This page says when it has.`,
+      title: `Finishing on ${m}`,
+      lede: `${sentenceStart(app)} finishes approving it. This page says when it has.`,
       wait: `Waiting for ${app}`,
     },
     silent: {
       title: `Still waiting for ${app}`,
-      lede: `If your browser asked to open WatchMyMedia, allow it. Or type the code ${m.the.startsWith('the ') ? m.the : r.name} shows to approve it here.`,
+      lede: `If your browser asked to open WatchMyMedia, allow it. Or type the code ${m} shows to approve it here.`,
     },
   }
 }
@@ -1048,7 +1051,7 @@ export function grantKeptWords(r: Named, why: string): { title: string; lede: st
   const m = theMachine(r)
   return {
     title: `${r.name} may still be approved`,
-    lede: `Taking back the approval didn’t work: ${clause(why)}. The WatchMyMedia app on ${m.this} can still finish it within two minutes.`,
+    lede: `Taking back the approval didn’t work: ${clause(why)}. The WatchMyMedia app on ${m} can still finish it within two minutes.`,
   }
 }
 
@@ -1080,7 +1083,7 @@ function clause(why: string): string {
  * the code.
  */
 export function codeFieldWords(r: Named): { label: string; hint: string } {
-  const app = isApp(r.install) && theMachine(r).the
+  const app = isApp(r.install) && theMachine(r)
   const where = app
     ? `In the WatchMyMedia app on ${app.replace('the ', 'that ')}.`
     : r.install === 'docker'
@@ -1116,11 +1119,11 @@ export function nameLikeWords(like: string): string {
 /** Once approved: what happens now, said where it was approved. */
 export function approvedWords(r: Named, fromApp = false): { title: string; lede: string } {
   const m = theMachine(r)
-  const app = m.the.startsWith('the ')
+  const app = m.startsWith('the ')
   const tests = 'It tests what it converts with, about a minute, then takes plays.'
   return {
     title: `${r.name} is approved`,
-    lede: [app ? `The ${m.the.slice(4)} moves on by itself.` : '', tests, fromApp ? 'You can close this tab.' : app ? '' : 'Its page says how the test went.'].filter(Boolean).join(' '),
+    lede: [app ? `The ${m.slice(4)} moves on by itself.` : '', tests, fromApp ? 'You can close this tab.' : app ? '' : 'Its page says how the test went.'].filter(Boolean).join(' '),
   }
 }
 
@@ -1448,11 +1451,11 @@ export function duplicateWords(w: Pick<Worker, 'name' | 'duplicateFrom'>): { tit
 /** What removing a machine with a key of its own does: the key goes at once. */
 export function removeMachineWords(w: Pick<Worker, 'name' | 'used' | 'joined' | 'install' | 'system'>): { detail: string; lede: string; stops: string[]; deleted: string[]; stays: string[]; back: string } {
   const m = theMachine(w)
-  const app = m.the.startsWith('the ')
+  const app = m.startsWith('the ')
   const plays = w.used ? `Its ${plural(w.used, 'play')} move to another machine` : 'Nothing is converting on it now'
-  const back = app ? `To bring it back, set it up on ${m.the} and approve it again.` : `To bring it back, start it again and approve it when it asks.`
+  const back = app ? `To bring it back, set it up on ${m} and approve it again.` : `To bring it back, start it again and approve it when it asks.`
   return {
-    detail: `${plays}${w.joined ? `${w.used ? '' : ','} and it stops at once` : ''}.${app && w.joined ? ` ${m.the.replace(/^the/, 'The')} says it was removed.` : ''} ${app ? 'To bring it back, set it up there and approve it again.' : back}`,
+    detail: `${plays}${w.joined ? `${w.used ? '' : ','} and it stops at once` : ''}.${app && w.joined ? ` ${sentenceStart(m)} says it was removed.` : ''} ${app ? 'To bring it back, set it up there and approve it again.' : back}`,
     lede: `Its key is revoked at once${w.joined ? ', so it stops converting for this server' : ''}.`,
     stops: [w.used ? `${w.name}’s ${plural(w.used, 'play')}: each moves to another machine if one can take it, and stops if none can.` : `${w.name} converting for this server.`],
     deleted: ['Its key, and its settings here: Take new plays, Plays at once and its name.'],

@@ -178,19 +178,21 @@ describe('the approval page', () => {
   const at = (query = '') => `/settings/transcoding/approve?request=${ID}${query}`
   const asking = (r = macRequest({ id: ID }), workers = [worker('node-a')]) => qc.setQueryData(workersHubQuery.queryKey, hub({ requests: [r], workers }))
 
-  it('from the machine’s own app: this Mac, that approving lets in this Mac alone, Approve and Not now; no code shown or typed, and Turn away is on Transcoding', async () => {
+  it('from the machine’s own app: the machine named, never “this Mac”, that approving lets it in alone, Approve and Not now; no code shown or typed, and Turn away is on Transcoding', async () => {
     asking()
     const html = await draw(<ApproveWorkerPage />, { path: at('&from=app') })
     const words = text(html)
-    expect(words).toContain('Let this Mac convert for Lantern House?')
+    expect(words).toContain('Let Robin’s Mac mini convert for Lantern House?')
     expect(words).toContain('It can’t see accounts or change settings.')
     expect(words).toMatch(/Robin’s Mac mini Mac mini with M4 · asked at \d{1,2}:00( [AP]M)? from 192\.0\.2\.23/)
-    expect(words).toContain('Approving here lets in this Mac and no other: the WatchMyMedia app on it finishes the approval.')
+    expect(words).toContain('Approving here lets in Robin’s Mac mini and no other: the WatchMyMedia app on it finishes the approval.')
     expect(html).not.toContain('aria-label="Code')
     expect(words).not.toMatch(/code matches/i)
     expect(html).not.toContain('<input')
     expect(words).not.toContain('Turn it away')
     expect(words).toContain('Signed in as Robin, an admin. The Mac gets its own key; your password stays with the server.')
+    // The link can be opened on another machine: nothing says "this Mac".
+    expect(words).not.toMatch(/this Mac|this PC/)
     expect(words).toContain('Not now')
     expect(words).toContain('Approve')
   })
