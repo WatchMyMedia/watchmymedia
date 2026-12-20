@@ -135,6 +135,8 @@ enum UpdateHold: Equatable, Hashable, CaseIterable {
     case download
     /// The download wasn't the signed release.
     case untrusted
+    /// What it installed started as another version.
+    case wrongVersion
     /// This account can't replace the app: it is installed by hand.
     case notWritable
     /// The plays didn't move off in time.
@@ -152,6 +154,7 @@ enum UpdateHold: Equatable, Hashable, CaseIterable {
         case .limit: self = .limit
         case .download: self = .download
         case .signature, .notSigned: self = .untrusted
+        case .wrongVersion: self = .wrongVersion
         case .notWritable: self = .notWritable
         case .plays: self = .plays
         case .system: self = .system
@@ -203,6 +206,7 @@ extension SetupFault {
             case .limit: return (.busy, "Installed several versions lately · waiting")
             case .download: return (.problem, "Couldn't download \(version) · trying again")
             case .untrusted: return (.problem, "The download didn't check out · trying again")
+            case .wrongVersion: return (.problem, "The new version reports itself as another · trying again")
             case .notWritable: return (.problem, "Install \(version) by hand")
             case .plays: return (.busy, "Its plays didn't move in time · trying again")
             case .system: return (.problem, "macOS didn't let it install · trying again")

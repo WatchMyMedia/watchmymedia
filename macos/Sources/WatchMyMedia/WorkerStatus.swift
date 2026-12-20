@@ -128,6 +128,10 @@ struct WorkerStatus: Decodable, Equatable, Sendable {
             /// it isn't signed by WatchMyMedia.
             case signature
             case notSigned = "not_signed"
+            /// The app it installed started as another version than the
+            /// one it was installed as (a release built wrong, or an app put
+            /// back by hand): it tries again at retryAt.
+            case wrongVersion = "wrong_version"
             /// This account can't replace the app: another installed it, or
             /// it's on another disk.
             case notWritable = "not_writable"

@@ -489,6 +489,14 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(UpdateHold(.notOut, detail: .unknown), .notOut, "a detail this app doesn't know")
         XCTAssertEqual(UpdateHold(.download, detail: .tooOld), .download, "too_old goes with not_out alone")
         XCTAssertEqual(UpdateHold(.limit), .limit)
+        // An install whose app started as another version: its own words,
+        // not the generic failure's.
+        XCTAssertEqual(WorkerStatus.Update.Failure(rawValue: "wrong_version"), .wrongVersion)
+        XCTAssertEqual(UpdateHold(.wrongVersion), .wrongVersion)
+        XCTAssertEqual(words(.wrongVersion).text,
+                       "The copy of 3.3.1 this Mac installed reports itself as another version, so it can't join Robin's server with it. It tries again by itself at \(clock).")
+        XCTAssertEqual(SetupFault.cantUpdate(version: "3.3.1", why: .wrongVersion, retry: at).inMenu?.detail,
+                       "The new version reports itself as another · trying again")
         XCTAssertTrue(words(.tooOld).text.hasPrefix("3.3.1 is too old to download for this Mac."), words(.tooOld).text)
         XCTAssertTrue(words(.limit).text.contains("by itself at \(clock)"), words(.limit).text)
         // Waits, not faults: marked in the yellow of the menu's dot for the
@@ -503,7 +511,7 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(FaultCard.Mark.wait.color, Color(nsColor: WorkerSummary.Mark.busy.color))
         XCTAssertEqual(FaultCard.Mark.warning.color, .orange)
         XCTAssertEqual(FaultCard.Mark.problem.color, .red)
-        for why in [UpdateHold.notOut, .tooOld, .limit, .download, .untrusted, .plays, .system, .failed] {
+        for why in [UpdateHold.notOut, .tooOld, .limit, .download, .untrusted, .wrongVersion, .plays, .system, .failed] {
             XCTAssertEqual(words(why).title, "Robin's server is on 3.3.1")
             XCTAssertEqual(words(why).fixes, [], "it tries again by itself: \(why)")
         }

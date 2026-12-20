@@ -693,6 +693,10 @@ struct FaultCard: View {
                 return Words(title: title,
                     text: "The copy of \(version) this Mac downloaded wasn't signed by WatchMyMedia, so it wasn't installed. It tries again by itself\(when).",
                     mark: .warning, fixes: [])
+            case .wrongVersion:
+                return Words(title: title,
+                    text: "The copy of \(version) this Mac installed reports itself as another version, so it can't join \(server) with it. It tries again by itself\(when).",
+                    mark: .warning, fixes: [])
             case .notWritable:
                 return Words(title: title,
                     text: "Install the new version by hand. This account can't replace WatchMyMedia: another account installed it, or it's on another disk. Once this Mac has \(version), it joins by itself.",
