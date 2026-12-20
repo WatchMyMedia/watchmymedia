@@ -181,10 +181,12 @@ private struct WorkerSettings: View {
                 Button("Use as a Server…") { model.useAsServer() }.fixedSize()
                 if worker.chosen != nil {
                     // Its name already shortened; past that, the middle goes.
+                    // VoiceOver reads it whole.
                     Button(role: .destructive) { model.leaveServer() } label: {
-                        Text("Leave \(TitleCase.of(worker.serverName))…").lineLimit(1).truncationMode(.middle)
+                        Text("Leave \(TitleCase.short(worker.serverName))…").lineLimit(1).truncationMode(.middle)
                     }
                     .help("Leave \(worker.serverName)")
+                    .accessibilityLabel("Leave \(TitleCase.of(worker.serverName))…")
                 }
             }
         }

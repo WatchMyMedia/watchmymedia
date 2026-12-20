@@ -406,17 +406,23 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(TitleCase.of("studio 2"), "Studio 2")
         XCTAssertEqual(TitleCase.of("macOS server"), "macOS Server")
 
-        // A long name keeps its start and end, and Settings' footer, as
-        // SwiftUI lays it out in the grouped form, fits its 520 points.
+        // A long name is whole on every button but Settings' Leave, which
+        // keeps its start and end, so the footer, as SwiftUI lays it out in
+        // the grouped form, fits its 520 points.
         let long = "the robinson family's media server in the upstairs study"
-        XCTAssertEqual(TitleCase.of(long), "the Robinso…tairs Study")
-        XCTAssertEqual(TitleCase.of(String(repeating: "w", count: 64)).count, TitleCase.longest)
-        XCTAssertEqual(TitleCase.of("media server on the nas"), "Media Server on the Nas", "as long as it gets whole")
+        XCTAssertEqual(TitleCase.of(long), "the Robinson Family's Media Server in the Upstairs Study")
+        XCTAssertEqual(TitleCase.of(String(repeating: "w", count: 64)).count, 64)
+        XCTAssertEqual(TitleCase.short(long), "the Robinso…tairs Study")
+        XCTAssertEqual(TitleCase.short(String(repeating: "w", count: 64)).count, TitleCase.longest)
+        XCTAssertEqual(TitleCase.short("media server on the nas"), "Media Server on the Nas", "as long as it gets whole")
+        XCTAssertEqual(TitleCase.short("robin's server"), "Robin's Server")
+        XCTAssertEqual(FaultCard.words(.serverBehind(server: "3.2.3", mac: "3.3.0"), server: long, code: nil).fixes.map(\.label),
+                       ["Open the Robinson Family's Media Server in the Upstairs Study"])
         let footer = HStack {
             Button("Show Logs") {}.fixedSize()
             Spacer()
             Button("Use as a Server…") {}.fixedSize()
-            Button(role: .destructive) {} label: { Text("Leave \(TitleCase.of(long))…") }.fixedSize()
+            Button(role: .destructive) {} label: { Text("Leave \(TitleCase.short(long))…") }.fixedSize()
         }
         let width = NSHostingView(rootView: Form { footer }.formStyle(.grouped)).fittingSize.width
         XCTAssertLessThanOrEqual(width, 520, "\(width)")
@@ -428,8 +434,9 @@ final class SetupTests: XCTestCase {
         let menu = try String(contentsOf: Self.sources.appendingPathComponent("WorkerMenu.swift"), encoding: .utf8)
         XCTAssertTrue(menu.contains(#"Button("Open \(TitleCase.of(worker.serverName))…")"#))
         let settings = try String(contentsOf: Self.sources.appendingPathComponent("SettingsWindow.swift"), encoding: .utf8)
-        XCTAssertTrue(settings.contains(#"Text("Leave \(TitleCase.of(worker.serverName))…").lineLimit(1).truncationMode(.middle)"#),
+        XCTAssertTrue(settings.contains(#"Text("Leave \(TitleCase.short(worker.serverName))…").lineLimit(1).truncationMode(.middle)"#),
                       "a wider name still loses its middle, not its end")
+        XCTAssertTrue(settings.contains(#".accessibilityLabel("Leave \(TitleCase.of(worker.serverName))…")"#), "VoiceOver reads it whole")
     }
 
     private static let sources = URL(fileURLWithPath: #filePath)

@@ -95,9 +95,7 @@ enum UpdateStep: Equatable {
 /// "Open Robin's Server". A word of lowercase letters alone starts with a
 /// capital, but the short words title case keeps small; a word with a
 /// capital, a digit, a dot or a hyphen already ("macOS", "nas-box") is a
-/// name as typed, and stays. A name longer than `longest` is shortened in
-/// the middle, so its start and end show and "Leave …" fits beside
-/// Settings' other buttons.
+/// name as typed, and stays. Only Settings' footer shortens it (`short`).
 enum TitleCase {
     static let longest = 23
 
@@ -105,15 +103,19 @@ enum TitleCase {
                                              "or", "the", "to", "up", "via"]
 
     static func of(_ name: String) -> String {
-        let titled = name.split(separator: " ", omittingEmptySubsequences: false).map { word in
+        name.split(separator: " ", omittingEmptySubsequences: false).map { word in
             guard !small.contains(String(word)), let first = word.first, first.isLowercase,
                   word.allSatisfy({ $0.isLowercase || $0 == "'" || $0 == "\u{2019}" }) else { return String(word) }
             return first.uppercased() + word.dropFirst()
         }.joined(separator: " ")
-        return Self.shortened(titled)
     }
 
-    private static func shortened(_ name: String) -> String {
+    /// The name, past `longest` letters shortened in the middle, so its
+    /// start and end show and "Leave …" fits beside Settings' other
+    /// buttons. A button that shows it names the server whole to
+    /// VoiceOver.
+    static func short(_ name: String) -> String {
+        let name = of(name)
         guard name.count > longest else { return name }
         let head = name.prefix(longest / 2).trimmingCharacters(in: .whitespaces)
         let tail = name.suffix(longest - 1 - longest / 2).trimmingCharacters(in: .whitespaces)
