@@ -643,6 +643,15 @@ func (w *workerUI) changeStarts(owner uintptr, to worker.Starts) {
 var workerStages = []stage{{service.StageMake, "Make the WatchMyMedia worker service"}, {service.StageStart, "Start it"}}
 var workerBackStages = []stage{{service.StageStart, "Stop the worker service"}, {service.StageMake, "Remove it"}}
 
+// A move into or out of the worker service: its elevated step, the window
+// that follows it, and the one that says it failed and asks whether to try
+// again. A test stands in for them.
+var (
+	moveStep   = runStep
+	followMove = (*app).watchSwitch
+	moveFailed = (*app).switchFailed
+)
+
 // installService moves the worker into the service: the app's worker
 // stops first, as the server takes one worker a PC, and the service takes
 // its key, its server and Keep awake. Try again, after it fails, tries
@@ -669,7 +678,7 @@ func (w *workerUI) installServiceOnce() (done, again bool) {
 	}
 	// The key goes over the step's pipe, never into a file outside the
 	// service's own folder.
-	run, err := runStep(&service.Message{Worker: &prep}, nil, "-service", "worker-install")
+	run, err := moveStep(&service.Message{Worker: &prep}, nil, "-service", "worker-install")
 	if err != nil {
 		w.c.Start()
 		if !errors.Is(err, errDeclined) {
@@ -677,12 +686,12 @@ func (w *workerUI) installServiceOnce() (done, again bool) {
 		}
 		return false, false
 	}
-	code, p := w.app.watchSwitch(run, "Switching to a service", workerStages, 0,
+	code, p := followMove(w.app, run, "Switching to a service", workerStages, 0,
 		"The worker is stopped until this finishes. You can close this window; it carries on.")
 	if code != 0 || !p.OK {
 		w.c.Start()
 		dir, _ := service.WorkerDir()
-		return false, w.app.switchFailed(p, "Couldn't switch to a service", "the worker runs from your account, as before", filepath.Join(dir, "Logs"))
+		return false, moveFailed(w.app, p, "Couldn't switch to a service", "the worker runs from your account, as before", filepath.Join(dir, "Logs"))
 	}
 	// The Credential Manager's copy of the key stays until the service's
 	// program joins with its own; the server and the machine's id stay too.
@@ -742,7 +751,7 @@ func (w *workerUI) removeServiceOnce(title string) (done, again bool) {
 	// The step hands back the service's key, its server and Keep awake,
 	// and removes the service's folder only once this account has kept
 	// them.
-	run, err := runStep(nil, func(m service.Message) *service.Message {
+	run, err := moveStep(nil, func(m service.Message) *service.Message {
 		if m.Worker == nil {
 			return nil
 		}
@@ -758,10 +767,10 @@ func (w *workerUI) removeServiceOnce(title string) (done, again bool) {
 		}
 		return false, false
 	}
-	code, p := w.app.watchSwitch(run, title, workerBackStages, 0,
+	code, p := followMove(w.app, run, title, workerBackStages, 0,
 		"The worker is stopped until this finishes. You can close this window; it carries on.")
 	if code != 0 || !p.OK {
-		return false, w.app.switchFailed(p, "Couldn't remove the worker service", "the worker service runs as before", filepath.Join(dir, "Logs"))
+		return false, moveFailed(w.app, p, "Couldn't remove the worker service", "the worker service runs as before", filepath.Join(dir, "Logs"))
 	}
 	w.save(func(s *worker.Saved) { s.Role, s.Done = worker.RoleWorker, true })
 	return true, false
