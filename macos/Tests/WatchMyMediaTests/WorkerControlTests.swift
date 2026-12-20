@@ -296,7 +296,8 @@ final class WorkerHarness {
     func writeProgram(control: FakeControlServer?) throws {
         var script = "#!/bin/sh\n"
         script += "if [ \"$1\" = worker-update ]; then\n"
-        script += "  printf '%s\\n' \"$2\" >> '\(updatesFile.path)'; env > '\(updateEnvironmentFile.path)'; exit 0\n"
+        // Its environment first: a test that sees the version reads it next.
+        script += "  env > '\(updateEnvironmentFile.path)'; printf '%s\\n' \"$2\" >> '\(updatesFile.path)'; exit 0\n"
         script += "fi\n"
         script += "if [ \"$1\" = worker ]; then\n"
         script += "  env > '\(environmentFile.path)'\n"
