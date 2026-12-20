@@ -34,12 +34,14 @@ type Page = {
   notice: ReactNode
   /** Says a change of screen to a screen reader. */
   say: (text: string) => void
+  /** The title of the screen that replaced another last: its heading takes focus. */
+  arrived: string
   /** Signs out for someone else to sign in, from the page for members: says so if it didn't work. */
   switchAccount: () => void
   /** Signing out is on its way. */
   signingOut: boolean
 }
-const PageContext = createContext<Page>({ notice: null, say: () => {}, switchAccount: () => {}, signingOut: false })
+const PageContext = createContext<Page>({ notice: null, say: () => {}, arrived: '', switchAccount: () => {}, signingOut: false })
 
 /** The flow's frame, with what the page shares: the sign-in card's words, the ways out, and a failed sign-out above its own. */
 function Frame({ children, ...props }: Omit<ComponentProps<typeof FlowFrame>, 'tab' | 'crumbs' | 'forMembers' | 'leaving'>) {
@@ -57,7 +59,7 @@ function Frame({ children, ...props }: Omit<ComponentProps<typeof FlowFrame>, 't
     next: { label: 'Sign in as someone else', busy: page.signingOut, onClick: page.switchAccount },
   }
   return (
-    <FlowFrame tab="transcoding" crumbs={crumbs} forMembers={forMembers} leaving={page.leaving} {...props}>
+    <FlowFrame tab="transcoding" crumbs={crumbs} forMembers={forMembers} leaving={page.leaving} arrived={page.arrived} {...props}>
       {page.notice && <div className="mb-4 max-w-2xl">{page.notice}</div>}
       {children}
     </FlowFrame>
@@ -261,6 +263,7 @@ export function ApproveWorkerPage() {
     leaving: takesBack || granted || signIn.made ? (href) => void finish(granted?.request ?? shown.current ?? undefined, { href }) : undefined,
     notice: signIn.notice,
     say: setSaid,
+    arrived: said,
     switchAccount: signIn.switchAccount,
     signingOut: signIn.trying,
   }

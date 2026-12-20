@@ -499,6 +499,50 @@ describe('the look at the deadline', () => {
   })
 })
 
+describe('where focus goes as the page changes', () => {
+  const focused = () => (document.activeElement?.tagName === 'H2' ? document.activeElement.textContent : `${document.activeElement?.tagName}: ${document.activeElement?.textContent}`)
+
+  it('to the heading of each new card: finishing, approved, wasn’t approved, no longer asking', async () => {
+    const { joined } = asking()
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    // The page as it opens takes nothing.
+    expect(document.activeElement).toBe(document.body)
+    const approve = d.button('Approve')
+    approve.focus()
+    await press(approve)
+    expect(focused()).toBe('Finishing on this Mac')
+    joined()
+    await heard(d)
+    expect(focused()).toBe('Robin’s Mac mini is approved')
+  })
+
+  it('to the heading after Not now, and after the request lapses', async () => {
+    asking()
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    const notNow = d.button('Not now')
+    notNow.focus()
+    await press(notNow)
+    await settle()
+    expect(focused()).toBe('Robin’s Mac mini wasn’t approved')
+    const { lapsed } = asking()
+    const again = await draw(<ApproveWorkerPage />, { path: forApp })
+    d.button('Approve')
+    lapsed()
+    await heard(again)
+    expect(focused()).toBe('That machine is no longer asking')
+  })
+
+  it('leaves focus where it is while that is still on the page', async () => {
+    asking()
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    const notNow = d.button('Not now')
+    notNow.focus()
+    await press(d.button('Approve'))
+    expect(d.words()).toContain('Finishing on this Mac')
+    expect(document.activeElement).toBe(notNow)
+  })
+})
+
 describe('looking while a grant lasts', () => {
   it('looks every few seconds while the grant lasts, and stops once it has run out', async () => {
     const { server } = asking()

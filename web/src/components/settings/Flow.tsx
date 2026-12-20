@@ -42,7 +42,7 @@ let shown: { flow: string; index: number } | null = null
  * The page's Settings sidebar and app bar are not drawn while it is open.
  */
 export function FlowFrame({
-  tab, crumbs, steps, current, stepHref, title, lede, finished, help, back, skip, next, extra, children, wide, keptOut, forMembers, whenClosed, leaving,
+  tab, crumbs, steps, current, stepHref, title, lede, finished, help, back, skip, next, extra, children, wide, keptOut, forMembers, whenClosed, leaving, arrived,
 }: {
   tab: SettingsTab
   crumbs: Crumb[]
@@ -70,6 +70,12 @@ export function FlowFrame({
   whenClosed?: FooterAction
   /** Exit and the breadcrumb's links go through this instead, for a page that must end something first. */
   leaving?: (href: string) => void
+  /**
+   * For a task without steps whose screen changes by itself: set as a new
+   * screen replaces another, and its heading then takes focus, unless focus
+   * is on something still on the page.
+   */
+  arrived?: string
 }) {
   const auth = useAuth()
   const go = useGo()
@@ -104,6 +110,12 @@ export function FlowFrame({
     if (now && now !== heading.current && stepBody.current?.contains(now)) return
     heading.current?.focus()
   }, [index])
+  useEffect(() => {
+    if (!arrived) return
+    const now = document.activeElement
+    if (now && now !== document.body && now.isConnected) return
+    heading.current?.focus()
+  }, [arrived])
   useEffect(() => {
     const mine = { flow, index }
     shown = mine

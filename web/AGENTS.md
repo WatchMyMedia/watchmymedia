@@ -382,7 +382,8 @@ the user asks in this conversation; see Authority in the root file.
   so. The sign-in card then says how it was answered, or, when a call
   found the sign-in ended before the page could say, that it has ended,
   after a reload too. Each change of state is said
-  in a polite live region. A cluster and Docker Compose
+  in a polite live region, and the new card's heading takes focus unless
+  focus is on something still on the page (`FlowFrame`'s `arrived`). A cluster and Docker Compose
   still join with a key in their file (Kubernetes and Docker Compose in Add
   a worker). The hub reads `workersHubQuery` with no
   interval, and the `workers.changed` event reads it again when a machine
