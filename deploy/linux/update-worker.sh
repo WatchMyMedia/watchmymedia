@@ -36,6 +36,9 @@ floor=3.3.0
 state=${WMM_UPDATE_STATE:-/var/lib/watchmymedia-worker-update}
 # The least time between two moves, in seconds.
 spacing=900
+# WatchMyMedia's repository entries, which the packages carry.
+apt_entry=${WMM_APT_ENTRY:-/etc/apt/sources.list.d/watchmymedia.sources}
+dnf_entry=${WMM_DNF_ENTRY:-/etc/yum.repos.d/watchmymedia.repo}
 
 say() { printf '%s\n' "$*"; }
 warn() { printf 'update-worker: %s\n' "$*" >&2; }
@@ -210,6 +213,25 @@ follow() {
     say "The worker moved to another version a moment ago: version $version is installed in $(minutes "$wait")."
     again "$wait"
     return 0
+  fi
+
+  # The repository's entry has to be there, and on: someone may have
+  # turned it off, and a package's removal may have set it aside.
+  case $kind in
+    deb) entry=$apt_entry off='Enabled: no' ;;
+    rpm) entry=$dnf_entry off='enabled=0' ;;
+  esac
+  if [ ! -f "$entry" ]; then
+    warn "WatchMyMedia's repository entry, $entry, is missing, so version $version can't be installed."
+    warn "Running the command from the server's Add a worker again puts it back."
+    failed
+    return 1
+  fi
+  if grep -Eiq '^[[:space:]]*enabled[[:space:]]*[:=][[:space:]]*(0|no|false|off)[[:space:]]*$' "$entry"; then
+    warn "WatchMyMedia's repository is turned off in $entry ($off), so version $version can't be installed."
+    warn "Remove that line to let the worker follow its server."
+    failed
+    return 1
   fi
 
   say "Installing version $version of the worker, the version its server runs, in place of ${installed:-none}."

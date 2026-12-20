@@ -76,6 +76,10 @@ class UpdateWorkerTest(unittest.TestCase):
         # What root keeps, out of the worker's reach.
         self.kept = tmp / 'kept'
         self.state.mkdir()
+        # WatchMyMedia's repository entries, as the packages carry them.
+        self.entries = {'deb': tmp / 'watchmymedia.sources', 'rpm': tmp / 'watchmymedia.repo'}
+        self.entries['deb'].write_text('Types: deb\nURIs: https://downloads.watchmy.media/apt\n')
+        self.entries['rpm'].write_text('[watchmymedia]\nenabled=1\n')
         self.bin = tmp / 'bin'
         self.bin.mkdir()
         for name in TOOLS:
@@ -113,7 +117,8 @@ class UpdateWorkerTest(unittest.TestCase):
         self.calls.unlink(missing_ok=True)
         result = subprocess.run(['sh', str(SCRIPT), str(self.file)], capture_output=True, text=True, timeout=30,
                                 env={'PATH': str(self.bin), 'STATE': str(self.state), 'UPDATE_JSON': str(self.file),
-                                     'WMM_UPDATE_STATE': str(self.kept)})
+                                     'WMM_UPDATE_STATE': str(self.kept), 'WMM_APT_ENTRY': str(self.entries['deb']),
+                                     'WMM_DNF_ENTRY': str(self.entries['rpm'])})
         made = self.calls.read_text().splitlines() if self.calls.exists() else []
         return result, made
 
@@ -200,6 +205,38 @@ class UpdateWorkerTest(unittest.TestCase):
         result, made = self.run_update('{"version":"3.4.1"}', fresh=False)
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertFalse((self.kept / 'failed').exists())
+
+    def test_a_repository_entry_missing_or_turned_off_is_said(self):
+        # A removal of the other package may have set the apt entry aside,
+        # and someone may have turned the repository off: it says which, and
+        # tries again later, installing nothing.
+        for kind, off in (('deb', 'Enabled: no'), ('deb', '  enabled: NO  '), ('deb', 'Enabled: false'),
+                          ('rpm', 'enabled=0'), ('rpm', 'enabled = false'), ('rpm', 'enabled=off')):
+            with self.subTest(kind=kind, off=off):
+                entry = self.entries[kind]
+                kept = entry.read_text()
+                entry.write_text(kept + off + '\n')
+                result, made = self.run_update('{"version":"3.4.0"}', kind=kind)
+                entry.write_text(kept)
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(f"WatchMyMedia's repository is turned off in {entry}", result.stderr)
+                self.assertEqual([RETRY], [call for call in made if not call.startswith('systemctl')])
+                self.assertEqual('3.3.0', self.installed())
+        for kind in ('deb', 'rpm'):
+            with self.subTest(kind=kind, entry='missing'):
+                entry = self.entries[kind]
+                kept = entry.read_text()
+                entry.unlink()
+                result, made = self.run_update('{"version":"3.4.0"}', kind=kind)
+                entry.write_text(kept)
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(f"WatchMyMedia's repository entry, {entry}, is missing", result.stderr)
+                self.assertIn("Add a worker again puts it back", result.stderr)
+                self.assertEqual([RETRY], [call for call in made if not call.startswith('systemctl')])
+        # A line that only mentions it, or a repository on, installs.
+        self.entries['deb'].write_text(self.entries['deb'].read_text() + '# Enabled: no turns it off\n')
+        result, _ = self.run_update('{"version":"3.4.0"}')
+        self.assertEqual(0, result.returncode, result.stderr)
 
     def test_a_held_lock_or_unreadable_lists_are_tried_again_soon(self):
         # The system's own updates hold apt's lists for a while: no install

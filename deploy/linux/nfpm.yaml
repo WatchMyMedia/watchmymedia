@@ -277,6 +277,14 @@ contents:
     expand: true
     file_info:
       mode: 0644
+  # A copy outside /etc, which the install puts back where dpkg won't
+  # (scripts/postinstall.sh).
+  - src: ${WMM_STAGE}/watchmymedia.sources
+    dst: /usr/share/watchmymedia/watchmymedia.sources
+    packager: deb
+    expand: true
+    file_info:
+      mode: 0644
   - src: ${WMM_STAGE}/watchmymedia-archive-keyring.gpg
     dst: /usr/share/keyrings/watchmymedia-archive-keyring.gpg
     packager: deb

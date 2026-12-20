@@ -34,6 +34,37 @@ case "$1" in
   *) exit 0 ;;
 esac
 
+# The apt repository's entry, which both packages carry (a build without
+# the key has neither it nor the key). What a removal set aside comes back,
+# which the other package of the two, removed to make way for this one, may
+# have done, and which may say Enabled: no; but not an older package's
+# entry as it came, which named the key by its path alone, where this
+# package's names it by fingerprint too. dpkg doesn't put back a config
+# file it installed once and finds gone, as after one package's leftovers
+# were purged while the other's were removed: the package's own copy, kept
+# outside /etc, fills it in.
+entry=/etc/apt/sources.list.d/watchmymedia.sources
+stock=/usr/share/watchmymedia/watchmymedia.sources
+# The SHA-256 of the entry the packages carried before it named the key's
+# fingerprints, unchanged.
+older=32fe07fa5e12197d09a68df15c8dfd52978c8cf81470a75652bb830ac7782869
+if [ -e /usr/share/keyrings/watchmymedia-archive-keyring.gpg ]; then
+  if [ -e "$entry.dpkg-remove" ]; then
+    if [ -e "$stock" ] && [ "$(sha256sum < "$entry.dpkg-remove" | cut -d' ' -f1)" = "$older" ]; then
+      rm -f "$entry.dpkg-remove"
+    else
+      mv -f "$entry.dpkg-remove" "$entry"
+    fi
+  fi
+  if [ ! -e "$entry" ] && [ -e "$stock" ]; then
+    if cp "$stock" "$entry.new" && chmod 0644 "$entry.new" && mv -f "$entry.new" "$entry"; then
+      echo "Added WatchMyMedia's apt repository again: $entry"
+    else
+      rm -f "$entry.new"
+    fi
+  fi
+fi
+
 if [ "$action" = update ]; then
   if [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true
@@ -45,22 +76,15 @@ if [ "$action" = update ]; then
 fi
 
 # What a removal kept comes back: rpm saved a changed config.yaml,
-# worker.env and repository entry as .rpmsave, and postremove.sh set the
-# apt entry aside, which the other package of the two, removed to make way
-# for this one, may have done. Each package's settings are in its own
-# folder, /etc/watchmymedia or /etc/watchmymedia-worker; only the
-# repository's entry is the same file in both. It returns only to a package
-# that has its key (a build without the key has neither).
+# worker.env and repository entry as .rpmsave. Each package's settings are
+# in its own folder, /etc/watchmymedia or /etc/watchmymedia-worker; only the
+# repository's entry is the same file in both.
 for file in "/etc/$package/config.yaml" "/etc/$package/worker.env" /etc/yum.repos.d/watchmymedia.repo; do
   if [ -e "$file" ] && [ -e "$file.rpmsave" ]; then
     mv -f "$file.rpmsave" "$file"
     echo "Kept your earlier $file."
   fi
 done
-entry=/etc/apt/sources.list.d/watchmymedia.sources
-if [ -e "$entry.dpkg-remove" ] && [ -e /usr/share/keyrings/watchmymedia-archive-keyring.gpg ]; then
-  mv -f "$entry.dpkg-remove" "$entry"
-fi
 
 if command -v systemctl >/dev/null 2>&1; then
   for each in $unit $also; do

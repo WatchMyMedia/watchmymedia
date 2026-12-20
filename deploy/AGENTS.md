@@ -146,7 +146,14 @@ is 1.9.(P + 1), and from `v1.7.0` `v1.M.P` is 1.(M + 3).P (`v1.8.0` is 1.11.0).
     packages, branching on `package=`. A removal of one keeps what the
     other, installed in its place, uses: the worker's folder while a
     worker's service is installed, and the apt entry it set aside, which
-    the next install of either takes back. Otherwise any removal, dpkg's or
+    the next install of either takes back (a purge keeps it while the
+    other's settings are there; an older package's entry as it came, which
+    named the key by its path alone, is dropped for the new one's). dpkg
+    never puts back a config file it installed once and finds gone, so
+    each `.deb` also carries the entry at
+    `/usr/share/watchmymedia/watchmymedia.sources`, which an install or an
+    update copies into place when it is missing. `update-worker` says when
+    the entry is missing or turned off. Otherwise any removal, dpkg's or
     rpm's, takes the worker's folder (its key, `server.json`, its plays'
     files), and the worker's package its update unit's folder too: rpm has
     no purge, so the two families behave alike.

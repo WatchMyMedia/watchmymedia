@@ -490,6 +490,52 @@ else
   rpm -e watchmymedia
 fi
 
+if [ "$kind" = deb ]; then
+  # Both packages carry the apt entry, a config file dpkg puts back only on
+  # a first install. Removed, each sets it aside, and the other installed
+  # in its place takes it back. One purged while the other's settings are
+  # still there must leave it for that one, and an install that finds it
+  # gone puts its own copy there.
+  step "The apt entry outlives each package being removed and purged in turn"
+  stock=/usr/share/watchmymedia/watchmymedia.sources
+  dpkg_quiet() { dpkg "$@" </dev/null >/tmp/wmm-dpkg.log 2>&1 || { cat /tmp/wmm-dpkg.log; fail "dpkg $*"; }; }
+  dpkg_quiet -i "$worker_package"
+  dpkg_quiet -r watchmymedia-worker
+  check "the worker's removal set the entry aside" test -e "$apt_entry.dpkg-remove"
+  refute "and took it out of apt's lists" test -e "$apt_entry"
+  dpkg_quiet -i "$current"
+  check "the server, installed in its place, took it back" cmp -s "$stock" "$apt_entry"
+  dpkg_quiet -r watchmymedia
+  # As the packages before this one brought it, which named the key by its
+  # path alone: set aside as it came, the package's own takes its place.
+  printf '%s\n' "# WatchMyMedia's apt repository, added by the watchmymedia package so that" \
+    "# updates arrive with the system's other updates." \
+    '# To stop using it, add a line "Enabled: no" below; updates keep the change.' \
+    'Types: deb' 'URIs: https://downloads.watchmy.media/apt' 'Suites: stable' 'Components: main' \
+    'Architectures: amd64 arm64' 'Signed-By: /usr/share/keyrings/watchmymedia-archive-keyring.gpg' > "$apt_entry.dpkg-remove"
+  dpkg_quiet --purge watchmymedia-worker
+  check "purging the worker's leftovers kept the entry the server's will take back" test -e "$apt_entry.dpkg-remove"
+  dpkg_quiet -i "$current"
+  check "the server installed again has the entry, its own and not an older one" cmp -s "$stock" "$apt_entry"
+  check "which names the key by its fingerprint" grep -Eq '^Signed-By: [^ ]+ [0-9A-F]{40}' "$apt_entry"
+  refute "with nothing set beside it" test -e "$apt_entry.dpkg-remove" -o -e "$apt_entry.dpkg-dist" -o -e "$apt_entry.dpkg-new"
+  # The other way round, and with the set-aside entry gone, as the packages
+  # before this one purged it: dpkg won't put the entry back, its copy does.
+  dpkg_quiet -r watchmymedia
+  dpkg_quiet -i "$worker_package"
+  dpkg_quiet -r watchmymedia-worker
+  dpkg_quiet --purge watchmymedia
+  check "purging the server's leftovers kept the entry the worker's will take back" test -e "$apt_entry.dpkg-remove"
+  rm -f "$apt_entry.dpkg-remove"
+  dpkg_quiet -i "$worker_package"
+  grep -q "Added WatchMyMedia's apt repository again" /tmp/wmm-dpkg.log && pass "the worker put its own copy back, and said so" \
+    || { cat /tmp/wmm-dpkg.log; fail "the worker's install did not put the entry back"; }
+  check "the worker installed again has the entry" cmp -s "$stock" "$apt_entry"
+  dpkg_quiet --purge watchmymedia-worker
+  refute "purged with no package left, the entry is gone" test -e "$apt_entry" -o -e "$apt_entry.dpkg-remove"
+  refute "and the key" test -e "$apt_key"
+fi
+
 step "A throwaway server for the worker to ask, and a stand-in of the signed repository"
 throwaway=/srv/wmm-throwaway
 throwaway_port=27591

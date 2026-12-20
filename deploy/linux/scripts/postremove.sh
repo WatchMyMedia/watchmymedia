@@ -5,7 +5,8 @@
 #                is set aside so apt stops reading it, and comes back with the
 #                next install
 #   apt purge    also removes the config and the cache, and says the data is
-#                still there
+#                still there; the entry set aside goes too, unless the other
+#                package's settings are still there
 #   dnf remove   keeps a changed config as config.yaml.rpmsave (rpm removes an
 #                unchanged one) and clears the cache, since rpm has no purge
 # The transcoding worker's worker.env is a config file, kept as config.yaml
@@ -63,7 +64,15 @@ case "$1" in
       rm -rf "$cache"
     fi
     forget_worker
-    rm -f "$entry.dpkg-remove"
+    # The entry set aside stays while the other package of the two, removed
+    # with its settings kept, may be installed again: dpkg doesn't put back
+    # a config file it installed once and finds gone, so that package takes
+    # this one back.
+    if [ "$package" = watchmymedia ]; then other=watchmymedia-worker; else other=watchmymedia; fi
+    # shellcheck disable=SC2016 # dpkg-query's own field
+    case $(dpkg-query -W -f='${db:Status-Status}' "$other" 2>/dev/null) in
+      '' | not-installed) rm -f "$entry.dpkg-remove" ;;
+    esac
     rmdir "/etc/$package" 2>/dev/null || true
     if [ "$package" = watchmymedia ] && [ -d /var/lib/watchmymedia ]; then
       echo "WatchMyMedia's settings file and playback cache are removed."

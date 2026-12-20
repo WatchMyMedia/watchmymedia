@@ -98,6 +98,8 @@ ONLY = {
 }
 REPOSITORY = {
     'deb': {'/etc/apt/sources.list.d/watchmymedia.sources': (0o644, 'root', 'root'),
+            # A copy outside /etc, which the install puts back where dpkg won't.
+            '/usr/share/watchmymedia/watchmymedia.sources': (0o644, 'root', 'root'),
             '/usr/share/keyrings/watchmymedia-archive-keyring.gpg': (0o644, 'root', 'root')},
     'rpm': {'/etc/yum.repos.d/watchmymedia.repo': (0o644, 'root', 'root'),
             '/etc/pki/rpm-gpg/RPM-GPG-KEY-watchmymedia': (0o644, 'root', 'root')},
@@ -120,6 +122,18 @@ REPOSITORY_CONFIG = {
     'deb': {'/etc/apt/sources.list.d/watchmymedia.sources'},
     'rpm': {'/etc/yum.repos.d/watchmymedia.repo'},
 }
+# The apt entry the packages carried before it named the key by its
+# fingerprints, as every release from v1.7.0 brought it.
+OLDER_ENTRY = """# WatchMyMedia's apt repository, added by the watchmymedia package so that
+# updates arrive with the system's other updates.
+# To stop using it, add a line "Enabled: no" below; updates keep the change.
+Types: deb
+URIs: https://downloads.watchmy.media/apt
+Suites: stable
+Components: main
+Architectures: amd64 arm64
+Signed-By: /usr/share/keyrings/watchmymedia-archive-keyring.gpg
+"""
 SCRIPTS = {'preinstall': ('preinst', 1023), 'postinstall': ('postinst', 1024),
            'preremove': ('prerm', 1025), 'postremove': ('postrm', 1026)}
 ELF_MACHINE = {'amd64': 62, 'arm64': 183}
@@ -406,6 +420,7 @@ class Checks:
             # apt trusts the keys for this repository alone, named by their fingerprints.
             entry = text['/etc/apt/sources.list.d/watchmymedia.sources']
             self.assertEqual(build.apt_entry(keyring), entry)
+            self.assertEqual(entry, text['/usr/share/watchmymedia/watchmymedia.sources'])
             self.assertIn('\nSigned-By: /usr/share/keyrings/watchmymedia-archive-keyring.gpg '
                           + ' '.join(build.fingerprints(keyring)) + '\n', entry)
 
@@ -827,11 +842,15 @@ class SourceFilesTest(unittest.TestCase):
         for name in ('SERVER', 'KEY', 'PATHS'):
             self.assertIn(f'# WATCHMYMEDIA_WORKER_{name}=', '\n'.join(settings))
 
-    def calls(self, script, package, *arguments, systemd=True, files=(), failing=()):
+    def calls(self, script, package, *arguments, systemd=True, files=(), failing=(), contents=None, statuses=None,
+              look=()):
         """What a package's script runs, with systemd running and nothing
         outside a temporary folder touched: the systemctl and systemd-run
-        calls, what it printed, and which of the paths in files are left.
-        The stand-ins named in failing fail."""
+        calls, what it printed, and which of the paths in files are left,
+        whose text is then in self.texts, with those of look that the
+        script made. contents gives some of files a
+        text of their own; statuses dpkg's word for a package
+        (config-files, installed). The stand-ins named in failing fail."""
         with tempfile.TemporaryDirectory() as tmp:
             tmp = pathlib.Path(tmp)
             stubs = tmp / 'bin'
@@ -840,6 +859,12 @@ class SourceFilesTest(unittest.TestCase):
             for name in ('systemctl', 'systemd-run', 'hostname', 'chgrp'):
                 (stubs / name).write_text(f'#!/bin/sh\necho "{name} $*" >> "{log}"\nexit {int(name in failing)}\n')
                 (stubs / name).chmod(0o755)
+            # dpkg-query -W -f=... PACKAGE: the status statuses names, or none.
+            (stubs / 'dpkg-query').write_text('#!/bin/sh\neval "package=\\${$#}"\ncase $package in\n'
+                                              + ''.join(f'  {name}) printf %s {word} ;;\n'
+                                                        for name, word in (statuses or {}).items())
+                                              + '  *) echo "dpkg-query: no packages found matching $package" >&2; exit 1 ;;\nesac\n')
+            (stubs / 'dpkg-query').chmod(0o755)
             # The worker's package's leave-worker, as the removal finds it.
             helper = tmp / 'usr/lib/watchmymedia/leave-worker'
             helper.parent.mkdir(parents=True)
@@ -850,16 +875,20 @@ class SourceFilesTest(unittest.TestCase):
             text = text.replace('[ ! -d /run/systemd/system ]', 'false' if systemd else 'true')
             text = text.replace(f'/run/{package}.install', str(tmp / 'note'))
             text = re.sub(r'/(etc|var|usr)/', str(tmp) + r'/\1/', text)
+            for path in look:
+                (tmp / path.lstrip('/')).parent.mkdir(parents=True, exist_ok=True)
             for path in files:
                 (tmp / path.lstrip('/')).parent.mkdir(parents=True, exist_ok=True)
-                (tmp / path.lstrip('/')).write_text('stand-in\n')
+                (tmp / path.lstrip('/')).write_text((contents or {}).get(path, 'stand-in\n'))
             copy = tmp / script
             copy.write_text(text)
             result = subprocess.run(['sh', str(copy), *arguments], capture_output=True, text=True,
                                     env={'PATH': f'{stubs}{os.pathsep}{os.environ["PATH"]}'})
             self.assertEqual(0, result.returncode, result.stderr)
             made = log.read_text().replace(str(tmp), '').splitlines() if log.exists() else []
-            return made, result.stdout, {path for path in files if (tmp / path.lstrip('/')).exists()}
+            left = {path for path in tuple(files) + tuple(look) if (tmp / path.lstrip('/')).exists()}
+            self.texts = {path: (tmp / path.lstrip('/')).read_text() for path in left}
+            return made, result.stdout.replace(str(tmp), ''), left
 
     def test_the_servers_package_never_turns_the_worker_on(self):
         # Its worker is off until someone turns it on: an install enables and
@@ -1029,6 +1058,71 @@ class SourceFilesTest(unittest.TestCase):
                 self.assertIn('Kept your earlier ', said)
                 self.assertIn(f'{own}.\n', said)
                 self.assertFalse([call for call in made if call.startswith('chgrp ')], made)
+
+    def test_a_removal_sets_the_apt_entry_aside_and_a_purge_keeps_it_for_the_other_package(self):
+        # dpkg keeps config files on a removal, and the entry would go on
+        # asking for updates with the key gone: it is set aside.
+        entry = '/etc/apt/sources.list.d/watchmymedia.sources'
+        for package in build.PACKAGES:
+            other = WORKER if package == SERVER else SERVER
+            with self.subTest(package=package):
+                _, _, left = self.calls('postremove.sh', package, 'remove', files=(entry,))
+                self.assertEqual(set(), left)
+                _, _, left = self.calls('postremove.sh', package, 'remove', files=(entry, entry + '.dpkg-remove'))
+                self.assertEqual({entry + '.dpkg-remove'}, left)
+                self.assertEqual('stand-in\n', self.texts[entry + '.dpkg-remove'])
+                # Purged, it goes, unless the other package was removed with
+                # its settings kept: dpkg doesn't bring back a config file it
+                # finds gone, so that one takes this back when it returns.
+                for status, kept in (('config-files', True), ('not-installed', False), (None, False)):
+                    _, _, left = self.calls('postremove.sh', package, 'purge', files=(entry + '.dpkg-remove',),
+                                            statuses={other: status} if status else {})
+                    self.assertEqual({entry + '.dpkg-remove'} if kept else set(), left, status)
+
+    def test_an_install_puts_the_apt_entry_back_from_its_own_copy(self):
+        # Where dpkg finds the entry it installed once gone, as after the
+        # other package's leftovers were purged, it doesn't bring it back:
+        # the package's copy outside /etc does, on an install or an update.
+        entry, stock = '/etc/apt/sources.list.d/watchmymedia.sources', '/usr/share/watchmymedia/watchmymedia.sources'
+        keyring = '/usr/share/keyrings/watchmymedia-archive-keyring.gpg'
+        for package in build.PACKAGES:
+            for arguments in (('configure', ''), ('configure', '3.3.0')):
+                with self.subTest(package=package, arguments=arguments):
+                    _, said, left = self.calls('postinstall.sh', package, *arguments, files=(stock, keyring),
+                                               contents={stock: 'the package\'s entry\n'}, look=(entry,))
+                    self.assertEqual({entry, stock, keyring}, left)
+                    self.assertEqual("the package's entry\n", self.texts[entry])
+                    self.assertIn(f"Added WatchMyMedia's apt repository again: {entry}\n", said)
+                    # One in place stays as it is.
+                    _, said, left = self.calls('postinstall.sh', package, *arguments, files=(entry, stock, keyring),
+                                               contents={entry: 'Enabled: no\n'})
+                    self.assertEqual('Enabled: no\n', self.texts[entry])
+                    self.assertNotIn('Added', said)
+            # Without the key, nor on Fedora, where the package has no copy.
+            _, said, left = self.calls('postinstall.sh', package, 'configure', '', files=(stock,), look=(entry,))
+            self.assertEqual({stock}, left)
+            _, said, left = self.calls('postinstall.sh', package, '1', files=(keyring,), look=(entry,))
+            self.assertEqual({keyring}, left)
+            self.assertNotIn('Added', said)
+
+    def test_an_older_packages_entry_as_it_came_does_not_replace_this_ones(self):
+        # The packages before this one named the key by its path alone. Set
+        # aside as it came, it is dropped for the package's own; changed, as
+        # with Enabled: no, it is someone's, and comes back.
+        entry, stock = '/etc/apt/sources.list.d/watchmymedia.sources', '/usr/share/watchmymedia/watchmymedia.sources'
+        keyring = '/usr/share/keyrings/watchmymedia-archive-keyring.gpg'
+        files = (entry, entry + '.dpkg-remove', stock, keyring)
+        for package in build.PACKAGES:
+            with self.subTest(package=package):
+                _, _, left = self.calls('postinstall.sh', package, 'configure', '', files=files,
+                                        contents={entry: 'new\n', entry + '.dpkg-remove': OLDER_ENTRY})
+                self.assertEqual({entry, stock, keyring}, left)
+                self.assertEqual('new\n', self.texts[entry])
+                changed = OLDER_ENTRY + 'Enabled: no\n'
+                _, _, left = self.calls('postinstall.sh', package, 'configure', '', files=files,
+                                        contents={entry: 'new\n', entry + '.dpkg-remove': changed})
+                self.assertEqual({entry, stock, keyring}, left)
+                self.assertEqual(changed, self.texts[entry])
 
     def test_a_package_installed_in_the_others_place_takes_back_the_set_aside_entry(self):
         # apt removes one package to install the other, and the removal sets
