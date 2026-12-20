@@ -58,6 +58,9 @@ func TestSearchListings(t *testing.T) {
 	e.refresh(e.start)
 	ids := e.channelIDs()
 
+	// Measured against the clock before the search: one read after it
+	// would count a hit that ended in between, as at a half hour.
+	before := time.Now()
 	hits, err := e.g.Search(e.ctx, ids, "sleuth low", 50)
 	if err != nil {
 		t.Fatal(err)
@@ -69,7 +72,7 @@ func TestSearchListings(t *testing.T) {
 		if h.Programme.Title != "The Sleuth Files" || !strings.Contains(h.Programme.EpisodeTitle, "Low") {
 			t.Errorf("hit %d: %q %q", i, h.Programme.Title, h.Programme.EpisodeTitle)
 		}
-		if !h.Programme.End.After(time.Now()) {
+		if !h.Programme.End.After(before) {
 			t.Errorf("hit %d already ended", i)
 		}
 		if i > 0 && h.Programme.Start.Before(hits[i-1].Programme.Start) {
@@ -231,13 +234,18 @@ func TestReminders(t *testing.T) {
 func TestReminderLimit(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, httptest.NewServer)
+	// The service's clock stands at the feed's start, so what is still to
+	// come is what it was when the programmes were picked: on the real
+	// clock, a run that crossed a half hour, where programmes start, had
+	// one of them start before its reminder was set.
+	e.g.now = func() time.Time { return e.start }
 	e.on()
 	e.refresh(e.start)
 	ann := e.user("Ann")
 	var later []livetv.Programme
 	for _, number := range []string{"7.1", "12.2", "22.1", "42.3"} {
 		for _, p := range e.programmes(number) {
-			if p.Start.After(time.Now()) {
+			if p.Start.After(e.start) {
 				later = append(later, p)
 			}
 		}

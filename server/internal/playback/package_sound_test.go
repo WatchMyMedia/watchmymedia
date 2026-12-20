@@ -3,6 +3,7 @@ package playback
 import (
 	"context"
 	"fmt"
+	"math"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -196,4 +197,60 @@ func soundTimes(t *testing.T, audio uint32, segs [][]byte) [][]string {
 		out[s.segment] = append(out[s.segment], fmt.Sprintf("%d:%d+%d", s.fragment, s.dts, s.dur))
 	}
 	return out
+}
+
+// A request that takes the session's lock after its sound run's ffmpeg has
+// exited, before the session has read what the run made last, takes its
+// sound from that run and starts no other. Before, the run then neither
+// made sound nor had its last pieces, nor was known to have made the
+// sound to the end, and a Windows runner started a second run for a
+// segment of a converted play (TestPackagedPlaysMatchFFmpeg's "mkv late
+// sound to eac3", 2026-12-20).
+func TestSoundFromARunJustEnded(t *testing.T) {
+	t.Parallel()
+	ffmpeg := needFFmpeg(t)
+	src := sampleFile(t, ffmpeg, "src.mkv", 20, "0,4,7.5,13,16", "aac", []string{"-itsoffset", "0.7"})
+	spec := Spec{FileID: 1, PlayID: "p1", UserID: 1, Path: src, Mode: ModeRemux, BurnIn: -1,
+		Video: VideoPlan{Codec: "h264", Copy: true, Width: 320, Height: 180},
+		Audio: AudioPlan{Index: 1, Codec: "eac3", Channels: 2, Bitrate: 128_000, sourceRate: 48_000},
+		VOD:   &VODOptions{DurationMs: 20000, Keyframes: fileKeyframes(t, ffmpeg, src), FrameRate: 24, VideoRange: "SDR", Bandwidth: 2_000_000, Codecs: "avc1.640015,ec-3"}}
+	m := testManager(t, ffmpeg, "software")
+	s, err := m.Start(context.Background(), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { m.Stop(s.ID) })
+	v := s.vod
+	if v.packaging() == nil {
+		t.Fatal("the packager did not take the play")
+	}
+	// The start's sound run converts the whole file, and the session reads
+	// all it made.
+	v.mu.Lock()
+	ran := v.soundRun
+	v.mu.Unlock()
+	eventually(t, "the sound run read to its end", func() bool {
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		return ran.finished() && ran.sound.finished
+	})
+	// The same run as a request finds it when it takes the lock first: its
+	// ffmpeg has exited, and nothing has read what it made.
+	v.mu.Lock()
+	ended := &vodRun{n: ran.n, seg: ran.seg, startUs: ran.startUs, done: make(chan struct{}), sound: &soundIndex{from: ran.sound.from}}
+	close(ended.done)
+	v.soundRuns, v.soundRun = []*vodRun{ended}, ended
+	got := v.soundServingLocked(0, math.MaxInt64)
+	v.mu.Unlock()
+	if got != ended {
+		t.Errorf("the sound to the end, asked for once its run had ended: served by %v, want run %d", got, ended.n)
+	}
+	order := make([]int, v.Segments())
+	for i := range order {
+		order[i] = i
+	}
+	fetchAll(t, s, order)
+	if v.runs != 1 {
+		t.Errorf("%d ffmpeg runs, want 1", v.runs)
+	}
 }
