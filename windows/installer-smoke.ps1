@@ -5,7 +5,9 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
 $root = Split-Path $PSScriptRoot -Parent
 $installerDir = if ($CIHost) { 'build/windows-ci-installer' } else { 'build/windows-installer' }
 $installer = Join-Path $root "$installerDir/WatchMyMedia-development-x64-setup-unsigned.exe"
-$install = Join-Path $root 'build/windows-installed'
+# In Program Files: the installer refuses a folder under one the PC's users
+# could rename, as the runner's own folders are to it.
+$install = Join-Path $env:ProgramFiles 'WatchMyMedia Installer Smoke'
 $data = Join-Path $env:LOCALAPPDATA 'WatchMyMedia'
 if (Test-Path $data) { throw 'Expected a fresh hosted user profile' }
 New-Item -ItemType Directory -Force $data | Out-Null

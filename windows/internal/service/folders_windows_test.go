@@ -31,6 +31,42 @@ func elevated(t *testing.T) {
 	}
 }
 
+// closedBase is a folder at the top of the system drive that only SYSTEM
+// and Administrators may change, as every folder above an install folder
+// must be (aboveClosed). A test's own temporary folder is in the runner's
+// profile, which the runner's account owns.
+func closedBase(t *testing.T) string {
+	t.Helper()
+	base, err := os.MkdirTemp(os.Getenv("SystemDrive")+`\`, "WatchMyMedia test ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(base) })
+	protect(t, base, "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)")
+	return base
+}
+
+// protect gives p sddl's owner, when it names one, and its DACL alone.
+func protect(t *testing.T, p, sddl string) {
+	t.Helper()
+	sd, err := windows.SecurityDescriptorFromString(sddl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, _, _ := sd.Owner()
+	acl, _, err := sd.DACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := windows.SECURITY_INFORMATION(windows.DACL_SECURITY_INFORMATION | windows.PROTECTED_DACL_SECURITY_INFORMATION)
+	if owner != nil {
+		info |= windows.OWNER_SECURITY_INFORMATION
+	}
+	if err := windows.SetNamedSecurityInfo(p, windows.SE_FILE_OBJECT, info, owner, nil, acl, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func junction(t *testing.T, link, target string) {
 	t.Helper()
 	if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
@@ -332,7 +368,7 @@ func TestAFileIsNeverGivenANullDACL(t *testing.T) {
 // SYSTEM won't run the app from one still open.
 func TestAnInstallFolderIsClosedToThePCsUsers(t *testing.T) {
 	elevated(t)
-	dir := filepath.Join(t.TempDir(), "WatchMyMedia")
+	dir := filepath.Join(closedBase(t), "WatchMyMedia")
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -392,6 +428,68 @@ func TestAnInstallFolderIsClosedToThePCsUsers(t *testing.T) {
 	notOurs(t, SecureInstallDir(dir), exe, fixInstall)
 }
 
+// The folders above an install folder, up to its drive, are closed too:
+// a standard user who could rename one could put a folder of their own in
+// its place, with their program where WatchMyMedia's was.
+func TestTheFoldersAboveAnInstallFolderAreClosedToo(t *testing.T) {
+	elevated(t)
+	base := closedBase(t)
+	apps := filepath.Join(base, "Apps")
+	if err := os.Mkdir(apps, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	closed := "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"
+	protect(t, apps, closed)
+	dir := filepath.Join(apps, "WatchMyMedia")
+	if err := SecureInstallDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(dir, "WatchMyMedia.exe")
+	if err := os.WriteFile(exe, []byte("the app"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := installDirClosed(exe); err != nil {
+		t.Fatal(err)
+	}
+	// As a folder made at the top of a drive gets: Authenticated Users may
+	// change it, and so rename it.
+	protect(t, apps, "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;AU)")
+	notOurs(t, installDirClosed(exe), apps, fixInstall)
+	notOurs(t, SecureInstallDir(dir), apps, fixInstall)
+	notOurs(t, SecureInstallDir(filepath.Join(apps, "New")), apps, fixInstall)
+	if _, err := os.Stat(filepath.Join(apps, "New")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("made a folder under one the PC's users may rename: %v", err)
+	}
+	// A grant to make folders in it, as a drive's top gives, renames nothing.
+	protect(t, apps, "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x4;;;AU)(A;OICIIO;0x1301bf;;;AU)")
+	if err := installDirClosed(exe); err != nil {
+		t.Errorf("a grant to make folders: %v", err)
+	}
+	protect(t, apps, closed)
+	// Deleting what is in the folder above renames this one.
+	protect(t, base, "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x40;;;AU)")
+	notOurs(t, installDirClosed(exe), base, fixInstall)
+	protect(t, base, closed)
+	// One another account owns, though it grants nothing.
+	users, err := windows.CreateWellKnownSid(windows.WinBuiltinUsersSid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enablePrivileges("SeRestorePrivilege")
+	if err := windows.SetNamedSecurityInfo(apps, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, users, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	notOurs(t, installDirClosed(exe), apps, fixInstall)
+	protect(t, apps, closed)
+	// A link above it.
+	linked := filepath.Join(base, "Linked")
+	junction(t, linked, apps)
+	notOurs(t, installDirClosed(filepath.Join(linked, "WatchMyMedia", "WatchMyMedia.exe")), linked, fixInstall)
+	if err := installDirClosed(exe); err != nil {
+		t.Error(err)
+	}
+}
+
 // A whole drive and Windows' own folders are never closed: their
 // permissions are what everything else on the PC goes by. Only checked,
 // never handed to SecureInstallDir, which would change them if it were
@@ -446,7 +544,7 @@ func TestAnInstallFolderIsCheckedWholeBeforeItIsClosed(t *testing.T) {
 	// each the installer's unless named in theirs.
 	folder := func(t *testing.T, names []string, theirs ...string) string {
 		t.Helper()
-		dir := filepath.Join(t.TempDir(), "WatchMyMedia")
+		dir := filepath.Join(closedBase(t), "WatchMyMedia")
 		if err := os.Mkdir(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}

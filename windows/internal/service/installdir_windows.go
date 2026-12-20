@@ -19,6 +19,8 @@ import (
 // put their own program in WatchMyMedia's place. The installer has
 // SecureInstallDir close it before it copies a file, and the services and
 // the update task refuse a folder that is still open (installDirClosed).
+// Both refuse a folder under one the PC's users could rename, since they
+// could then put a folder of their own in its place (aboveClosed).
 const installSDDL = "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"
 
 // trustedInstaller owns Program Files.
@@ -26,7 +28,7 @@ var trustedInstaller, _ = serviceSID("TrustedInstaller")
 
 // fixInstall is what to do about an install folder WatchMyMedia won't run
 // from.
-const fixInstall = "Install WatchMyMedia in Program Files, or in a new folder, then try again."
+const fixInstall = "Install WatchMyMedia in Program Files, or in a new folder at the top of a drive, then try again."
 
 // installFiles are the names the installer puts in its folder, each also
 // as the NAME.old its MoveAside keeps: the only things SecureInstallDir
@@ -50,6 +52,9 @@ func SecureInstallDir(dir string) error {
 	dir = filepath.Clean(dir)
 	if why := systemFolder(dir); why != "" {
 		return &NotOursError{dir, why, fixInstall}
+	}
+	if err := aboveClosed(dir); err != nil {
+		return err
 	}
 	// Held without sharing delete, the folder can't be renamed or swapped
 	// for another while it is looked at and closed (openHeld).
@@ -149,6 +154,54 @@ func openHeld(path string, access uint32) (windows.Handle, error) {
 	}
 	return windows.CreateFile(p, access, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil,
 		windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+}
+
+// aboveClosed refuses a folder below one that anyone but SYSTEM,
+// Administrators or Windows made, or may rename or delete (DELETE on it,
+// FILE_DELETE_CHILD on the one above, or the right to change either's
+// permissions), or that is a link, up to the top of its drive: whoever
+// could would put a folder of their own in its place, with their program
+// where WatchMyMedia's was. A drive's grant to every user to make a folder
+// at its top is no such right.
+func aboveClosed(dir string) error {
+	for p := filepath.Dir(dir); ; p = filepath.Dir(p) {
+		h, err := openNoFollow(p, windows.READ_CONTROL)
+		if err != nil {
+			return err
+		}
+		err = holdsUp(h, p)
+		windows.CloseHandle(h)
+		if err != nil || filepath.Dir(p) == p {
+			return err
+		}
+	}
+}
+
+// renames are the rights that let an account rename or delete a folder,
+// or what is in it, or give itself those rights.
+const renames = windows.DELETE | fileDeleteChild | windows.WRITE_DAC | windows.WRITE_OWNER | windows.GENERIC_ALL
+
+// holdsUp: the open folder p above an install folder is no link, and only
+// SYSTEM, Administrators or Windows made it or may rename what is in it.
+func holdsUp(h windows.Handle, p string) error {
+	a, err := attributes(h)
+	if err != nil {
+		return err
+	}
+	if a&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		return &NotOursError{p, "is a link to another place", fixInstall}
+	}
+	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return err
+	}
+	if open, err := letsDo(sd, renames, trustedInstaller); err != nil || open {
+		if err == nil {
+			err = &NotOursError{p, "lets the PC's users rename it, or the folders in it", fixInstall}
+		}
+		return err
+	}
+	return nil
 }
 
 // inheritOne has the open file take its folder's permissions alone: an
@@ -282,6 +335,9 @@ const changes = windows.FILE_WRITE_DATA | windows.FILE_APPEND_DATA | windows.FIL
 // the installer puts there, each one theirs alone too.
 func installDirClosed(exe string) error {
 	dir := filepath.Dir(exe)
+	if err := aboveClosed(dir); err != nil {
+		return err
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return err
@@ -338,6 +394,12 @@ func closedTo(h windows.Handle, p string, file bool) error {
 // grant of any other kind, by object or condition, counts as letting, as
 // none of WatchMyMedia's has one.
 func lets(sd *windows.SECURITY_DESCRIPTOR, owners ...*windows.SID) (bool, error) {
+	return letsDo(sd, changes, owners...)
+}
+
+// letsDo: sd lets an account other than SYSTEM, Administrators or owners
+// do any of mask to what it guards, or none of them owns it, as lets says.
+func letsDo(sd *windows.SECURITY_DESCRIPTOR, mask windows.ACCESS_MASK, owners ...*windows.SID) (bool, error) {
 	owner, _, err := sd.Owner()
 	if err != nil {
 		return false, err
@@ -362,7 +424,7 @@ func lets(sd *windows.SECURITY_DESCRIPTOR, owners ...*windows.SID) (bool, error)
 		case t == windows.ACCESS_DENIED_ACE_TYPE, t == 0x6, t == 0xa, t == 0xc: // denials, by object or condition too
 		case t != windows.ACCESS_ALLOWED_ACE_TYPE:
 			return true, nil
-		case ace.Mask&changes != 0 && !trustedOwner((*windows.SID)(unsafe.Pointer(&ace.SidStart)), owners):
+		case ace.Mask&mask != 0 && !trustedOwner((*windows.SID)(unsafe.Pointer(&ace.SidStart)), owners):
 			return true, nil
 		}
 	}
