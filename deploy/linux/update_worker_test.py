@@ -304,6 +304,14 @@ class UpdateWorkerTest(unittest.TestCase):
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn(f"WatchMyMedia's repository entry, {entry}, is missing", result.stderr)
                 self.assertIn("Add a worker again puts it back", result.stderr)
+                # apt reads no list beside a person's own entry for the
+                # repository, so the command puts none back there.
+                hint = (f"Not where another entry in /etc/apt names the repository: the worker's updates read "
+                        f"{entry} alone.")
+                if kind == 'deb':
+                    self.assertIn(hint, result.stderr)
+                else:
+                    self.assertNotIn('/etc/apt', result.stderr)
                 self.assertEqual([RETRY], [call for call in made if not call.startswith('systemctl')])
         # Turned off the dnf5 way, in config-manager's own file, which the
         # entry doesn't show: --repo would turn it on for the update alone.
