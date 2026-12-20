@@ -380,7 +380,10 @@ func namesIn(h windows.Handle) ([]string, error) {
 	// FILE_FULL_DIR_INFO: NextEntryOffset at 0, FileNameLength at 60, and
 	// the name, unterminated, from 68.
 	const next, length, name = 0, 60, 68
-	buf := make([]byte, 64<<10)
+	// Windows wants it 8-byte aligned, which a byte slice Go may keep on
+	// the stack isn't sure to be.
+	words := make([]uint64, 8<<10)
+	buf := unsafe.Slice((*byte)(unsafe.Pointer(&words[0])), len(words)*8)
 	var names []string
 	for class := uint32(windows.FileFullDirectoryRestartInfo); ; class = windows.FileFullDirectoryInfo {
 		err := windows.GetFileInformationByHandleEx(h, class, &buf[0], uint32(len(buf)))

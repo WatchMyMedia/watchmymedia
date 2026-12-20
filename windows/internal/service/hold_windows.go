@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+	"golang.org/x/sys/windows/svc/mgr"
 )
 
 // While the installer replaces an install folder the PC's users could
@@ -125,40 +127,28 @@ func ReleaseStarts(dir, was string) error {
 // starts with Windows, start only when asked. Not installed is nothing to
 // do.
 func startOnDemand(name, dir string) error {
-	m, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
+	m, err := mgr.Connect()
 	if err != nil {
 		return &stepError{"OpenSCManager", err}
 	}
-	defer windows.CloseServiceHandle(m)
-	n, err := windows.UTF16PtrFromString(name)
-	if err != nil {
-		return err
-	}
-	s, err := windows.OpenService(m, n, windows.SERVICE_QUERY_CONFIG|windows.SERVICE_CHANGE_CONFIG)
-	if err == windows.ERROR_SERVICE_DOES_NOT_EXIST {
+	defer m.Disconnect()
+	s, err := m.OpenService(name)
+	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		return nil
 	}
 	if err != nil {
 		return &stepError{"OpenService", err}
 	}
-	defer windows.CloseServiceHandle(s)
-	var need uint32
-	buf := make([]byte, 8<<10)
-	for {
-		err = windows.QueryServiceConfig(s, (*windows.QUERY_SERVICE_CONFIG)(unsafe.Pointer(&buf[0])), uint32(len(buf)), &need)
-		if err != windows.ERROR_INSUFFICIENT_BUFFER {
-			break
-		}
-		buf = make([]byte, need)
-	}
+	defer s.Close()
+	c, err := s.Config()
 	if err != nil {
 		return &stepError{"QueryServiceConfig", err}
 	}
-	c := (*windows.QUERY_SERVICE_CONFIG)(unsafe.Pointer(&buf[0]))
-	if c.StartType != windows.SERVICE_AUTO_START || !runsFrom(windows.UTF16PtrToString(c.BinaryPathName), dir) {
+	if c.StartType != mgr.StartAutomatic || !runsFrom(c.BinaryPathName, dir) {
 		return nil
 	}
-	if err := windows.ChangeServiceConfig(s, windows.SERVICE_NO_CHANGE, windows.SERVICE_DEMAND_START, windows.SERVICE_NO_CHANGE,
+	// Only the start type: what else the service is stays as it was.
+	if err := windows.ChangeServiceConfig(s.Handle, windows.SERVICE_NO_CHANGE, windows.SERVICE_DEMAND_START, windows.SERVICE_NO_CHANGE,
 		nil, nil, nil, nil, nil, nil, nil); err != nil {
 		return &stepError{"ChangeServiceConfig", err}
 	}
