@@ -175,18 +175,28 @@ func TestLoadWorker(t *testing.T) {
 // still works, but not with it.
 func TestWorkerKeyFD(t *testing.T) {
 	t.Setenv("WATCHMYMEDIA_WORKER_DIR", t.TempDir())
+	// pipe is a descriptor holding key that only ReadKeyFD closes, as an
+	// inherited one is: a copy of the pipe's read end, whose own the test
+	// closes at once. Given the read end itself, which the test also
+	// closed as it ended, a descriptor was closed twice, the second time
+	// when its number could be another's: on Windows a runtime thread's
+	// event, and the test binary crashed in the scheduler
+	// (runtime.wirep(0x0)). Every close the test makes is checked.
 	pipe := func(t *testing.T, key string) string {
 		t.Helper()
 		r, w, err := os.Pipe()
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = r.Close() })
+		fd := dupFD(t, r)
+		if err := r.Close(); err != nil {
+			t.Fatal(err)
+		}
 		go func() {
 			_, _ = w.WriteString(key)
 			_ = w.Close()
 		}()
-		return strconv.FormatUint(uint64(r.Fd()), 10)
+		return strconv.FormatUint(uint64(fd), 10)
 	}
 	t.Setenv("WATCHMYMEDIA_WORKER_KEY_FD", pipe(t, "wmw_correct-horse-battery-staple-0123456789ab\n"))
 	w, err := LoadWorker()
@@ -212,9 +222,15 @@ func TestWorkerKeyFD(t *testing.T) {
 		})
 	}
 	t.Setenv("WATCHMYMEDIA_WORKER_KEY", "wmw_correct-horse-battery-staple-0123456789ab")
-	t.Setenv("WATCHMYMEDIA_WORKER_KEY_FD", pipe(t, "wmw_another-key"))
+	both := pipe(t, "wmw_another-key")
+	t.Setenv("WATCHMYMEDIA_WORKER_KEY_FD", both)
 	if _, err := LoadWorker(); err == nil || !strings.Contains(err.Error(), "not both") {
 		t.Errorf("both: %v", err)
+	}
+	// Refused before it was read, so it is still the test's to close.
+	n, _ := strconv.ParseUint(both, 10, 64)
+	if err := os.NewFile(uintptr(n), "worker key").Close(); err != nil {
+		t.Errorf("the descriptor LoadWorker refused: %v", err)
 	}
 }
 

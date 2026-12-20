@@ -1402,6 +1402,13 @@ waits on timers runs in a synctest bubble on an in-memory server
   (`WMM_UPDATE_GOLDEN=1`) still writes them to `testdata/` for the next
   build to embed; files in `t.TempDir()` are outside the module and don't
   count.
+- A test that hands code a descriptor the code closes, as `ReadKeyFD`
+  closes the one it inherits, hands it a copy (`dupFD` in
+  `internal/config`) and never closes it too. Closed twice, the second
+  close finds the number reused: on Windows a runtime thread's event
+  was closed, and `internal/config`'s test binary crashed in the
+  scheduler (`fatal error: unexpected signal during runtime execution`
+  at `runtime.wirep(0x0)`, 2026-12-20). Check the test's own closes.
 - Write a script that stands in for ffmpeg or ffprobe with
   `ffexectest.WriteScript` (`internal/ffexec/ffexectest`), not `os.WriteFile`.
   Linux refuses to run a file a process still has open for writing, and a
