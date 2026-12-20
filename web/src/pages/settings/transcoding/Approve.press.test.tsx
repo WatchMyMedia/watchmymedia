@@ -90,7 +90,8 @@ async function wait(ms: number) {
   await settle()
 }
 
-const fakeTimers = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'], shouldAdvanceTime: true })
+/** The page's timers, and the clock it compares a grant's end with. */
+const fakeTimers = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true })
 
 describe('the approval page’s frame', () => {
   it('a member’s Sign in as someone else signs them out, and doesn’t open Transcoding', async () => {
@@ -558,7 +559,7 @@ describe('leaving once the app holds a grant', () => {
       server.on('POST', GRANT, () => ({ status: 200, body: { grant: 'g/1', expiresAt: new Date(Date.now() + 4 * WORKERS_LOOK_EVERY_MS).toISOString() } }))
       server.on('DELETE', GRANT, () => ({ status: 503, body: { title: 'Service Unavailable', status: 503, detail: 'The server is busy' } }))
       const d = await draw(<ApproveWorkerPage />, { path: forApp })
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true })
+      fakeTimers()
       await press(d.button('Approve'))
       assign.mockClear()
       await press(d.button('Not now'))
@@ -591,7 +592,7 @@ describe('leaving once the app holds a grant', () => {
       server.on('POST', GRANT, () => ({ status: 200, body: { grant: 'g/1', expiresAt: new Date(Date.now() + 2 * WORKERS_LOOK_EVERY_MS).toISOString() } }))
       server.on('DELETE', GRANT, () => ({ status: 503, body: { title: 'Service Unavailable', status: 503, detail: 'The server is busy' } }))
       const d = await draw(<ApproveWorkerPage />, { path: forApp })
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true })
+      fakeTimers()
       await press(d.button('Approve'))
       assign.mockClear()
       await press(d.button('Not now'))
@@ -602,12 +603,51 @@ describe('leaving once the app holds a grant', () => {
       expect(assign).not.toHaveBeenCalled()
     })
 
+    it.each([
+      { why: 'no grant was out to take back', del: { status: 404, body: { title: 'Not Found', status: 404 } } },
+      { why: 'the take-back failed again', del: { status: 503, body: { title: 'Service Unavailable', status: 503, detail: 'The server is busy' } } },
+    ])('Exit once the grant has run out, the list unread then and read now: $why, and the request still asks, so it wasn’t approved, and the page goes', async ({ del }) => {
+      const { server, hubNow } = asking()
+      server.on('DELETE', GRANT, () => ({ status: 503, body: { title: 'Service Unavailable', status: 503, detail: 'The server is busy' } }))
+      const d = await draw(<ApproveWorkerPage />, { path: forApp })
+      fakeTimers()
+      await press(d.button('Approve'))
+      await press(d.button('Not now'))
+      server.on('GET', '/api/settings/workers', () => ({ status: 503, body: { title: 'Service Unavailable', status: 503 } }))
+      await wait(GRANT_MS + 60_000)
+      expect(d.words()).toContain('may still be approved')
+      server.on('GET', '/api/settings/workers', () => ({ status: 200, body: hubNow() }))
+      server.on('DELETE', GRANT, () => del)
+      await press(d.button(/^Exit/))
+      await wait(5000)
+      expect(d.path()).toBe('/settings/transcoding')
+    })
+
+    it('an ending once the grant has run out that can’t read the list either watches on, and reads it again at once', async () => {
+      const { server, hubNow } = asking()
+      server.on('DELETE', GRANT, () => ({ status: 503, body: { title: 'Service Unavailable', status: 503, detail: 'The server is busy' } }))
+      const d = await draw(<ApproveWorkerPage />, { path: forApp })
+      fakeTimers()
+      await press(d.button('Approve'))
+      await press(d.button('Not now'))
+      server.on('GET', '/api/settings/workers', () => ({ status: 503, body: { title: 'Service Unavailable', status: 503 } }))
+      await wait(GRANT_MS + 60_000)
+      // The take-back's own read fails; the next is answered.
+      let fails = 1
+      server.on('GET', '/api/settings/workers', () => (fails-- > 0 ? { status: 503, body: { title: 'Service Unavailable', status: 503 } } : { status: 200, body: hubNow() }))
+      server.on('DELETE', GRANT, () => ({ status: 404, body: { title: 'Not Found', status: 404 } }))
+      await press(d.button(/^Exit/))
+      await wait(5000)
+      expect(server.to('GET', '/api/settings/workers').length).toBeGreaterThanOrEqual(2)
+      expect(d.words()).toContain('Robin’s Mac mini wasn’t approved')
+    })
+
     it('the read once the grant has run out asks the server, though the last look is still fresh: used after that look, it was approved, and nothing is handed back', async () => {
       const { server, joined } = asking()
       server.on('POST', GRANT, () => ({ status: 200, body: { grant: 'g/1', expiresAt: new Date(Date.now() + 2 * WORKERS_LOOK_EVERY_MS + 500).toISOString() } }))
       server.on('DELETE', GRANT, () => ({ status: 503, body: { title: 'Service Unavailable', status: 503, detail: 'The server is busy' } }))
       const d = await draw(<ApproveWorkerPage />, { path: forApp })
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true })
+      fakeTimers()
       await press(d.button('Approve'))
       assign.mockClear()
       await press(d.button('Not now'))
@@ -626,7 +666,7 @@ describe('leaving once the app holds a grant', () => {
       server.on('DELETE', GRANT, () => ({ status: 503, body: { title: 'Service Unavailable', status: 503, detail: 'The server is busy' } }))
       const logout = vi.fn(async () => {})
       const d = await draw(<ApproveWorkerPage />, { path: forApp, auth: person(true, { forApproval: ID, logout }) })
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true })
+      fakeTimers()
       await press(d.button('Approve'))
       assign.mockClear()
       await press(d.button('Not now'))
@@ -757,7 +797,7 @@ describe('looking while a grant lasts', () => {
     server.on('POST', GRANT, () => ({ status: 200, body: { grant: 'g/1', expiresAt: new Date(Date.now() + 4 * WORKERS_LOOK_EVERY_MS).toISOString() } }))
     const d = await draw(<ApproveWorkerPage />, { path: forApp })
     // The clock too, so the grant runs out as the timers run.
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true })
+    fakeTimers()
     await press(d.button('Approve'))
     const looks = () => server.to('GET', '/api/settings/workers').length
     const before = looks()
@@ -774,7 +814,7 @@ describe('looking while a grant lasts', () => {
     server.on('POST', GRANT, () => ({ status: 200, body: { grant: 'g/1', expiresAt: new Date(Date.now() + 4 * WORKERS_LOOK_EVERY_MS).toISOString() } }))
     server.on('DELETE', GRANT, () => ({ status: 503, body: { title: 'Service Unavailable', status: 503, detail: 'The server is busy' } }))
     const d = await draw(<ApproveWorkerPage />, { path: forApp })
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true })
+    fakeTimers()
     await press(d.button('Approve'))
     await press(d.button('Not now'))
     expect(d.words()).toContain('may still')
@@ -1222,7 +1262,7 @@ describe('the sign-in made for the approval', () => {
     server.on('POST', GRANT, () => ({ status: 200, body: { grant: 'g/1', expiresAt: new Date(Date.now() + 2 * WORKERS_LOOK_EVERY_MS).toISOString() } }))
     server.on('DELETE', GRANT, () => ({ status: 503, body: { title: 'Service Unavailable', status: 503, detail: 'The server is busy' } }))
     const d = await signIn()
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true })
+    fakeTimers()
     await press(d.button('Approve'))
     assign.mockClear()
     let handedBackAfterSignOut = false
@@ -1330,7 +1370,7 @@ describe('the sign-in made for the approval', () => {
       s.server.on('POST', GRANT, () => ({ status: 200, body: { grant: 'g/1', expiresAt: new Date(Date.now() + 2 * WORKERS_LOOK_EVERY_MS).toISOString() } }))
       s.server.on('DELETE', GRANT, () => ({ status: 503, body: { title: 'Service Unavailable', status: 503, detail: 'The server is busy' } }))
       const d = await signIn()
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true })
+      fakeTimers()
       await press(d.button('Approve'))
       assign.mockClear()
       await press(d.button('Not now'))

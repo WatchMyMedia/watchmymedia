@@ -214,7 +214,9 @@ export function ApproveWorkerPage() {
       // The sign-in made here ended with the request, so no grant is out: the server says how it ended.
       const ended = approvalEndedBy(e)
       if (ended) return endedBy(ended, r)
-      return { tone: 'partial', words: grantKeptWords(r, whyNot(e)), watch: g }
+      // Until it runs out the grant may still be used, so it is watched; after, it can't be, and the list says how the request stands.
+      if (Date.now() < g.until) return { tone: 'partial', words: grantKeptWords(r, whyNot(e)), watch: g }
+      res = 'gone'
     } finally {
       setGranted(null)
     }
@@ -231,6 +233,8 @@ export function ApproveWorkerPage() {
       const gone = requestGoneWords(true)
       return { tone: 'partial', words: { title: gone.title, lede: gone.body } }
     }
+    // Still asking once the grant has run out: the app didn't use it in time.
+    if (outcome?.state === 'asking' && Date.now() >= g.until) return { tone: 'partial', words: notApprovedWords(r) }
     // Still listed, as while the app's approval is being finished, or the list unread: watched until it ends.
     return { tone: 'partial', words: grantInUseWords(r), watch: g }
   }
@@ -562,9 +566,9 @@ function EndedPage({ ended, onApproved, onNotApproved }: { ended: Ended; onAppro
       clearTimeout(t)
       release()
     }
-    // The grant watched, which a new ending replaces.
+    // Each ending, which may watch the same grant again: an ending after the grant has run out reads the list again at once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [g])
+  }, [ended])
   return (
     <Frame finished={ended.tone} title={ended.words.title} lede={ended.words.lede}>
       {g && outcome?.state === 'asking' && <p role="status" className="text-sm text-neutral-300"><Stated text={grantStandsWords(g.request)} stated={[g.request.name]} /></p>}
