@@ -162,7 +162,10 @@ failed() {
   # shellcheck disable=SC2046 # the count and the version, as two words
   set -- $(kept failed)
   if [ "${2:-}" = "$version" ] && [ "${1:-0}" -ge 1 ] 2>/dev/null; then count=$(($1 + 1)); else count=1; fi
-  keep failed "$count $version"
+  # A count that can't be written, as on a full disk, leaves the one
+  # before; the later try is set up all the same, even from the trap,
+  # where set -e would otherwise stop here.
+  keep failed "$count $version" || true
   wait=300
   while [ "$count" -gt 1 ] && [ "$wait" -lt 21600 ]; do
     wait=$((wait * 2))
