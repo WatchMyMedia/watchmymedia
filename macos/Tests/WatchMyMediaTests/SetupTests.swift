@@ -878,6 +878,58 @@ final class VersionTests: XCTestCase {
         XCTAssertEqual(ServerBrowser.moved([(.hostPort(host: "192.0.2.1", port: 27587), .metadataChanged)]), [])
     }
 
+    /// A change to an announcement's TXT record reaches the browse as a
+    /// change it reads, over Bonjour itself: a listener announces a
+    /// service of the test's own type, on this Mac alone, and changes its
+    /// record. Skipped only where this Mac can't announce or see one.
+    @MainActor func testTheBrowseSeesATXTRecordChange() async throws {
+        let type = "_wmm-test._tcp"
+        let name = "WatchMyMedia test \(UUID().uuidString.prefix(8))"
+        func service(_ version: String) -> NWListener.Service {
+            NWListener.Service(name: name, type: type, domain: "local.", txtRecord: NWTXTRecord(["version": version]))
+        }
+        let local = NWParameters.tcp
+        local.requiredInterfaceType = .loopback
+        let listener = try NWListener(using: local)
+        listener.service = service("3.3.0")
+        listener.newConnectionHandler = { $0.cancel() }
+        let announced = expectation(description: "announced")
+        announced.assertForOverFulfill = false
+        listener.serviceRegistrationUpdateHandler = { if case .add = $0 { announced.fulfill() } }
+        listener.start(queue: .main)
+        defer { listener.cancel() }
+        guard await XCTWaiter().fulfillment(of: [announced], timeout: 10) == .completed else {
+            throw XCTSkip("This Mac didn't announce a service over Bonjour")
+        }
+
+        let seen = expectation(description: "seen")
+        seen.assertForOverFulfill = false
+        let moved = expectation(description: "changed")
+        moved.assertForOverFulfill = false
+        final class Seen { var txt: [String: String]? }
+        let record = Seen()
+        let browser = NWBrowser(for: .bonjourWithTXTRecord(type: type, domain: nil), using: local)
+        browser.browseResultsChangedHandler = { results, changes in
+            MainActor.assumeIsolated {
+                record.txt = ServerBrowser.seen(results.map { ($0.endpoint, $0.metadata) })[name]?.txt
+                if record.txt != nil { seen.fulfill() }
+                if ServerBrowser.moved(changes.compactMap(\.changedService)).contains(name) { moved.fulfill() }
+            }
+        }
+        browser.start(queue: .main)
+        defer { browser.cancel() }
+        guard await XCTWaiter().fulfillment(of: [seen], timeout: 10) == .completed else {
+            throw XCTSkip("This Mac didn't see its own Bonjour announcement")
+        }
+        let first = record.txt
+        XCTAssertEqual(first, ["version": "3.3.0"])
+
+        listener.service = service("3.4.0")
+        await fulfillment(of: [moved], timeout: 10)
+        let changed = record.txt
+        XCTAssertEqual(changed, ["version": "3.4.0"])
+    }
+
     /// Two servers announcing one id (a copied database) are both listed.
     func testAnnouncementsWithOneIdAreListedApart() throws {
         let a = try XCTUnwrap(ServerBrowser.server(name: "Robin's Server", host: .ipv4(.loopback), port: 27587, txt: ["id": "srv"]))
