@@ -83,7 +83,7 @@ Change the source, run the generator, commit both. A hook in
 | `android/gradle/verification-metadata.xml` | the libraries and plugins the Android build downloads | `make android-verify-metadata` | `android` job: a library missing from it fails the build |
 | `apple/WatchMyMedia.xcodeproj`, `apple/App/Info.plist`, `apple/TV/Info.plist` (not committed) | `apple/project.yml` | `make apple-gen` | built by the `apple` jobs |
 | `server/internal/webui/dist/` (not committed) | `web/` | `make web` | — |
-| `web/src/lib/confusables.ts` | Unicode's confusables data, at the version `web/scripts/confusables.mjs` names | `cd web && pnpm gen:confusables` | `web` job: `web/src/lib/lookAlike.test.ts` checks the version |
+| `web/src/lib/confusables.ts` | Unicode's confusables data, at the version `web/scripts/confusables.mjs` names | `cd web && pnpm gen:confusables` | `web` job: `web/src/lib/lookAlike.test.ts` checks that the version and the source's SHA-256 are the ones the script names, and works out the table's own SHA-256 again |
 
 Two hand-kept mirrors must change together:
 

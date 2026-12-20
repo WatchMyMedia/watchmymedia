@@ -6,8 +6,8 @@
 // Data © Unicode, Inc., under the Unicode License:
 // https://www.unicode.org/license.txt
 
-/** Where the table comes from. */
-export const CONFUSABLES_SOURCE = { version: '18.0.0', url: 'https://www.unicode.org/Public/18.0.0/security/confusables.txt', sha256: '6ed3ee967c9dfdf6677d563c9985182fbc50a2efb7d6059cd57b2e2ce18f5b92' } as const
+/** Where the table comes from, and the SHA-256 of the table itself (CONFUSABLES, as written). */
+export const CONFUSABLES_SOURCE = { version: '18.0.0', url: 'https://www.unicode.org/Public/18.0.0/security/confusables.txt', sha256: '6ed3ee967c9dfdf6677d563c9985182fbc50a2efb7d6059cd57b2e2ce18f5b92', table: 'ed747abfe607a6298b17ca11ef26277f7eb01c662a5e9df849d5a8d6e3fb8c3b' } as const
 
 /**
  * 6712 entries, each a character and the one it is drawn like

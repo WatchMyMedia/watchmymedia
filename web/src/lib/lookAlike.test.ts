@@ -3,14 +3,17 @@ import { CONFUSABLES, CONFUSABLES_SOURCE } from './confusables'
 import { nameLike, skeleton } from './lookAlike'
 
 const named = (...names: string[]) => names.map((name) => ({ name }))
+// The generator, which names the version and the source's SHA-256.
+const [generator = ''] = Object.values(import.meta.glob<string>('../../scripts/confusables.mjs', { query: '?raw', import: 'default', eager: true }))
+const sha256 = async (s: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('')
 
 describe('names that look alike', () => {
-  it('comes from Unicode’s confusables data, at the version it names', () => {
-    expect(CONFUSABLES_SOURCE).toEqual({
-      version: '18.0.0',
-      url: 'https://www.unicode.org/Public/18.0.0/security/confusables.txt',
-      sha256: '6ed3ee967c9dfdf6677d563c9985182fbc50a2efb7d6059cd57b2e2ce18f5b92',
-    })
+  it('is the table the generator wrote, from Unicode’s confusables data at the version the generator names', async () => {
+    expect(generator).toContain(`const VERSION = '${CONFUSABLES_SOURCE.version}'`)
+    expect(generator).toContain(`const SHA256 = '${CONFUSABLES_SOURCE.sha256}'`)
+    expect(CONFUSABLES_SOURCE.url).toBe(`https://www.unicode.org/Public/${CONFUSABLES_SOURCE.version}/security/confusables.txt`)
+    // Every entry as written: one changed by hand, or the table cut short, fails here.
+    expect(await sha256(CONFUSABLES)).toBe(CONFUSABLES_SOURCE.table)
     expect(CONFUSABLES.split(',')).toHaveLength(6712)
   })
 
