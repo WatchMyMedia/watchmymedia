@@ -701,6 +701,19 @@ class SourceFilesTest(unittest.TestCase):
                 comment = re.search(r'"([^"]+)"', lines[0]).group(1)
                 self.assertIn(f'--comment "{comment}" "$user"', script)
 
+    def test_the_guide_says_what_the_worker_service_sets_and_runs_as(self):
+        guide = (HERE.parents[1] / 'docs/workers.md').read_text()
+        said = re.search(r"The Linux package's service sets (.+?);", guide.replace('\n', ' ')).group(1)
+        settings = re.findall(r'`(WATCHMYMEDIA_[A-Z_]+=[^`]+)`', said)
+        self.assertTrue(settings, said)
+        for package in build.PACKAGES:
+            unit = filled('watchmymedia-worker.service', package, 'deb')
+            for setting in settings:
+                self.assertIn(f'\nEnvironment={setting}\n', unit)
+            # Each package's worker reads the library as its own account.
+            user = re.search(r'(?m)^User=(.+)$', unit).group(1)
+            self.assertIn(f'`{user}` with the {"worker" if package == WORKER else "server"}\'s', guide.replace('\n', ' '))
+
     def test_an_account_made_by_hand_has_the_same_groups(self):
         # Where systemd-sysusers is missing or fails, as in a minimal
         # container, useradd makes the account, in the same groups: the

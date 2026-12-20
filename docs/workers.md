@@ -326,8 +326,9 @@ path is absolute, as each machine sees it, a Windows server's included; a file u
 goes by the longest. Told that the worker will have the library folders, Add a worker writes
 a read-only mount for each into the file, at the server's path, with a note on where to point
 it. The worker reads them as its own user: `PUID` (1000 unless set) in Docker and on
-Kubernetes, `watchmymedia` with the Linux package, which has to be let in as the server's
-user is ([install](install.md#debian-ubuntu-and-fedora)). A text subtitle track inside a file
+Kubernetes, `watchmymedia-worker` with the worker's Linux package, and `watchmymedia` with
+the server's, which has to be let in as the server's user is
+([install](install.md#debian-ubuntu-and-fedora)): `sudo setfacl -R -m u:watchmymedia-worker:rX <folder>`. A text subtitle track inside a file
 that has to be burned in is usually sent by the server as a small file of its own, so the
 worker doesn't read the whole file twice.
 
@@ -570,7 +571,7 @@ A worker takes its settings from its environment only; it reads no `config.yaml`
 | `WATCHMYMEDIA_TRANSCODE_HWACCEL`, `WATCHMYMEDIA_TRANSCODE_DEVICE`, `WATCHMYMEDIA_FFMPEG_PATH` | as for the server | What it converts with ([GPUs](playback.md#gpus)); ffmpeg is looked for beside the program, then on `PATH` |
 | `WATCHMYMEDIA_LOG_LEVEL`, `WATCHMYMEDIA_LOG_FORMAT` | `info`, `text` (`json` in the image) | Its log, as the server's |
 
-The Linux package's service sets `WATCHMYMEDIA_WORKER_DIR=/var/cache/watchmymedia-worker` and
+The Linux package's service sets `WATCHMYMEDIA_WORKER_DIR=/var/lib/watchmymedia-worker` and
 `WATCHMYMEDIA_WORKER_HEALTH=off`; the Kubernetes files set the folder to `/work` and the name
 to the node's.
 
