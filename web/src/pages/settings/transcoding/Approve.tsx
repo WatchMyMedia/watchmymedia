@@ -24,8 +24,13 @@ const hubHref = settingsHref('transcoding')
 const crumbs = settingsCrumbs('transcoding', { label: 'Approve a worker' })
 
 type Answer = { title: string; lede: string }
-/** How the page ended, said here too for a browser where the hand-back came to nothing; `watch` while a grant it couldn't take back may still be used. */
-type Ended = { tone: 'ok' | 'partial'; words: Answer; watch?: Granted }
+/**
+ * How the page ended, said here too for a browser where the hand-back came
+ * to nothing; `watch` while a grant it couldn't take back may still be
+ * used, and `back` when the app is handed back to once that has ended
+ * without an approval, as Not now and Close do.
+ */
+type Ended = { tone: 'ok' | 'partial'; words: Answer; watch?: Granted; back?: boolean }
 /** The grant the machine's app holds for a request, until it is used, taken back or runs out. */
 type Granted = { request: JoinRequest; until: number }
 
@@ -256,10 +261,24 @@ export function ApproveWorkerPage() {
     const e: Ended = held ? await takeBack(held) : { tone: 'partial', words: notApprovedWords(r) }
     const goes = !!way.href && !e.watch
     if (!goes) {
-      setEnded(e)
+      setEnded(e.watch ? { ...e, back: way.back } : e)
       setSaid(e.words.title)
     }
+    // A grant it couldn't take back may still be used: the sign-in made here and the hand-back wait until the page knows how it ended.
+    if (e.watch) return
     await end(e, way.back && e.tone !== 'ok' ? 'closed' : undefined, goes ? way.href : undefined)
+  }
+
+  /**
+   * A grant the page couldn't take back ran out, or its request ended,
+   * without an approval: said, then the ending goes on as it would have.
+   * Called once: the watch ends with it.
+   */
+  const onNotApproved = (e: Ended) => {
+    const done: Ended = { tone: 'partial', words: e.words }
+    setEnded(done)
+    setSaid(done.words.title)
+    void end(done, e.back ? 'closed' : undefined)
   }
 
   /** Approved here, by the machine's app, or by someone else: the sign-in made for it ends, and the card says so. */
@@ -292,7 +311,7 @@ export function ApproveWorkerPage() {
   }
   let screen: ReactNode
   if (approved) screen = <ApprovedPage request={approved.request} worker={approved.worker} fromApp={fromApp} />
-  else if (ended) screen = <EndedPage ended={ended} onApproved={onApproved} />
+  else if (ended) screen = <EndedPage ended={ended} onApproved={onApproved} onNotApproved={onNotApproved} />
   else if (!id || !auth.user?.isAdmin || !auth.adminAllowed) screen = <Gone named={false} fromApp={fromApp} onClose={() => void finish(undefined, { back: true })} />
   else {
     screen = (
@@ -496,10 +515,14 @@ function AppQuestion(props: QuestionProps & { granted: Granted | null; approving
  * How the page ended, after handing back to the app, for a browser where
  * nothing came of that. When the grant couldn't be taken back, it goes on
  * showing how the request stands until the grant runs out, and moves on
- * if the app finishes after all.
+ * if the app finishes after all: to approved, or, once the request has
+ * gone or the grant has run out with the request still asking, to not
+ * approved. A list it can't read then leaves it saying the machine may
+ * still be approved.
  */
-function EndedPage({ ended, onApproved }: { ended: Ended; onApproved: (r: JoinRequest, w: Worker) => void }) {
+function EndedPage({ ended, onApproved, onNotApproved }: { ended: Ended; onApproved: (r: JoinRequest, w: Worker) => void; onNotApproved: (e: Ended) => void }) {
   const g = ended.watch
+  const qc = useQueryClient()
   const hub = useQuery({ ...workersHubQuery, enabled: !!g, refetchInterval: g ? () => (Date.now() < g.until ? WORKERS_LOOK_EVERY_MS : false) : false })
   const outcome = g && hub.data ? requestOutcome(g.request, hub.data) : null
   const approvedAs = outcome?.state === 'approved' ? outcome.worker : null
@@ -508,6 +531,30 @@ function EndedPage({ ended, onApproved }: { ended: Ended; onApproved: (r: JoinRe
     // Only when it turns: the page moves on from here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [approvedAs])
+  const gone = outcome?.state === 'gone'
+  useEffect(() => {
+    if (!g || !gone) return
+    const words = requestGoneWords(true)
+    onNotApproved({ ...ended, words: { title: words.title, lede: words.body } })
+    // Only when it turns, as above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gone])
+  // Once the grant has run out, the list read then says whether the app used it in time.
+  useEffect(() => {
+    if (!g) return
+    let left = false
+    const t = setTimeout(() => {
+      void qc.fetchQuery({ ...workersHubQuery, staleTime: 0 }).then((h) => {
+        if (!left && requestOutcome(g.request, h).state === 'asking') onNotApproved({ ...ended, words: notApprovedWords(g.request) })
+      }, () => {})
+    }, Math.max(0, g.until - Date.now()))
+    return () => {
+      left = true
+      clearTimeout(t)
+    }
+    // The grant watched, which a new ending replaces.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [g])
   return (
     <Frame finished={ended.tone} title={ended.words.title} lede={ended.words.lede}>
       {g && outcome && outcome.state !== 'approved' && <p role="status" className="text-sm text-neutral-300"><Stated text={grantStandsWords(outcome.state, g.request)} stated={[g.request.name]} /></p>}
