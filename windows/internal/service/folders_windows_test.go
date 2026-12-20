@@ -499,6 +499,36 @@ func TestTheFoldersAboveAnInstallFolderAreClosedToo(t *testing.T) {
 	}
 }
 
+// What a folder above an install folder may grant, by its permissions:
+// nothing that renames it or what is in it. A drive's top can't be renamed or deleted, so there DELETE is no
+// such right, as Windows 11 grants it to every signed-in user (Modify) on
+// every drive it formats; deleting what is in the top still is.
+func TestWhatAFolderAboveAnInstallFolderMayGrant(t *testing.T) {
+	const closed = "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"
+	const formatted = "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;AU)(A;OICI;0x1200a9;;;BU)"
+	const renameIt, renameIn = "lets the PC's users rename it, or the folders in it", "lets the PC's users rename the folders in it"
+	for _, c := range []struct {
+		sddl string
+		top  bool
+		why  string
+	}{
+		{closed, false, ""},
+		{closed, true, ""},
+		{formatted, true, ""},
+		{formatted, false, renameIt},
+		{closed + "(A;;0x40;;;AU)", true, renameIn},
+		{closed + "(A;;0x40;;;AU)", false, renameIt},
+	} {
+		sd, err := windows.SecurityDescriptorFromString(c.sddl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if why, err := aboveWhy(sd, c.top); err != nil || why != c.why {
+			t.Errorf("%s (top %v): %q, %v; want %q", c.sddl, c.top, why, err, c.why)
+		}
+	}
+}
+
 // A whole drive and Windows' own folders are never closed: their
 // permissions are what everything else on the PC goes by. Only checked,
 // never handed to SecureInstallDir, which would change them if it were

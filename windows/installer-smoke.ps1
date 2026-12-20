@@ -45,6 +45,42 @@ try {
 if ($p.ExitCode -ne 1) { throw "The installer took a folder with another program's file in it: exit $($p.ExitCode)" }
 if (Test-Path $mark) { throw "The installer ran the program planted in the folder it refused: $(Get-Content $mark)" }
 Remove-Item $planted, $source -Recurse -Force
+# A drive Windows 11 formats lets every signed-in user modify its top, and
+# so delete it, which no one can: a new folder there is taken, as the
+# installer's refusals advise, and so is the update task it adds to run
+# from it as SYSTEM. The runner's Windows formats a drive's top otherwise,
+# so it is given Windows 11's permissions after it is logged.
+$letter = 'WVUTSRQPONMLKJIH'.ToCharArray() | Where-Object { !(Test-Path "$($_):\") } | Select-Object -First 1
+if (!$letter) { throw 'No drive letter is free for the formatted drive' }
+$vhd = Join-Path $env:RUNNER_TEMP 'WatchMyMedia smoke drive.vhdx'
+$steps = Join-Path $env:RUNNER_TEMP 'WatchMyMedia smoke drive.txt'
+@"
+create vdisk file="$vhd" maximum=64 type=expandable
+select vdisk file="$vhd"
+attach vdisk
+create partition primary
+format fs=ntfs quick label=WMMSmoke
+assign letter=$letter
+"@ | Set-Content -Encoding ascii $steps
+& diskpart.exe /s $steps | Out-Host
+if ($LASTEXITCODE) { throw "diskpart exit $LASTEXITCODE" }
+$top = "$($letter):\"
+Write-Output "The formatted drive's top, owned by $((Get-Acl $top).Owner):"
+& icacls.exe $top | Out-Host
+$acl = Get-Acl $top
+$acl.SetSecurityDescriptorSddlForm('D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;AU)(A;OICI;0x1200a9;;;BU)', 'Access')
+Set-Acl $top $acl
+& icacls.exe $top | Out-Host
+$onDrive = Join-Path $top 'WatchMyMedia'
+$p = Start-Process $installer -ArgumentList @('/S', ('/D=' + $onDrive)) -Wait -PassThru
+if ($p.ExitCode -ne 0) { throw "The installer refused a new folder at the top of a formatted drive: exit $($p.ExitCode)" }
+$task = Get-ScheduledTask -TaskPath '\WatchMyMedia\' -TaskName 'Worker update' -ErrorAction SilentlyContinue
+if (!$task -or $task.Actions[0].Execute -ne (Join-Path $onDrive 'WatchMyMedia.exe')) { throw "The update task wasn't added to run from $onDrive" }
+$p = Start-Process (Join-Path $onDrive 'uninstall.exe') -ArgumentList @('/S', ('_?=' + $onDrive)) -Wait -PassThru
+if ($p.ExitCode -ne 0) { throw "Uninstall from the formatted drive exit $($p.ExitCode)" }
+"select vdisk file=`"$vhd`"`ndetach vdisk" | Set-Content -Encoding ascii $steps
+& diskpart.exe /s $steps | Out-Host
+Remove-Item $vhd, $steps -Force
 Install-App
 try {
   $rule = Get-NetFirewallRule -DisplayName 'WatchMyMedia server'
@@ -93,7 +129,7 @@ try {
   if (Get-NetFirewallRule -DisplayName 'WatchMyMedia server' -ErrorAction SilentlyContinue) { throw 'Uninstall left its firewall rule' }
   if (Test-Path 'HKLM:\SOFTWARE\Classes\watchmymedia-worker') { throw "Uninstall left the worker's approval address" }
   if (!(Test-Path (Join-Path $data 'keep-data.txt'))) { throw 'Uninstall lost data' }
-  Write-Output 'Installer smoke passed: a refused folder whose program never ran, install, program-scoped firewall, launch, the approval address, running upgrade, uninstall, data retained'
+  Write-Output 'Installer smoke passed: a refused folder whose program never ran, a new folder at the top of a formatted drive, install, program-scoped firewall, launch, the approval address, running upgrade, uninstall, data retained'
 } finally {
   if ($tray -and !$tray.HasExited) { Stop-Process -Id $tray.Id -Force }
   $logs=Join-Path $root 'build/windows-smoke/installed/Logs'

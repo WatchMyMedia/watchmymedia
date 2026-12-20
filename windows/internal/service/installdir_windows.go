@@ -167,12 +167,13 @@ func openHeld(path string, access, share uint32) (windows.Handle, error) {
 }
 
 // aboveClosed refuses a folder below one that anyone but SYSTEM,
-// Administrators or Windows made, or may rename or delete (DELETE on it,
+// Administrators or Windows owns, or may rename or delete (DELETE on it,
 // FILE_DELETE_CHILD on the one above, or the right to change either's
 // permissions), or that is a link, up to the top of its drive: whoever
 // could would put a folder of their own in its place, with their program
 // where WatchMyMedia's was. A drive's grant to every user to make a folder
-// at its top is no such right.
+// at its top is no such right, and nor is DELETE on the top itself
+// (aboveWhy).
 func aboveClosed(dir string) error {
 	for p := filepath.Dir(dir); ; p = filepath.Dir(p) {
 		h, err := openNoFollow(p, windows.READ_CONTROL)
@@ -205,13 +206,28 @@ func holdsUp(h windows.Handle, p string) error {
 	if err != nil {
 		return err
 	}
-	if open, err := letsDo(sd, renames, trustedInstaller); err != nil || open {
-		if err == nil {
-			err = &NotOursError{p, "lets the PC's users rename it, or the folders in it", fixInstall}
-		}
-		return err
+	why, err := aboveWhy(sd, filepath.Dir(p) == p)
+	if err == nil && why != "" {
+		err = &NotOursError{p, why, fixInstall}
 	}
-	return nil
+	return err
+}
+
+// aboveWhy is why a folder with sd can't be above an install folder:
+// another account owns it, or it lets anyone but SYSTEM, Administrators or
+// Windows rename it or what is in it. "" when it can. A drive's top can't
+// be renamed or deleted, so DELETE on it is nothing to refuse: a drive
+// Windows formats lets every signed-in user modify its top, and so delete
+// it.
+func aboveWhy(sd *windows.SECURITY_DESCRIPTOR, top bool) (string, error) {
+	mask, why := windows.ACCESS_MASK(renames), "lets the PC's users rename it, or the folders in it"
+	if top {
+		mask, why = renames&^windows.DELETE, "lets the PC's users rename the folders in it"
+	}
+	if open, err := letsDo(sd, mask, trustedInstaller); err != nil || !open {
+		return "", err
+	}
+	return why, nil
 }
 
 // inheritOne has the open file take its folder's permissions alone: an
