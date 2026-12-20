@@ -579,13 +579,14 @@ jobs:
             ${{ steps.go-cache.outputs.modules }}
           key: ${{ steps.go-cache.outputs.key }}
 
-  # The server's packages for Debian, Ubuntu and Fedora (deploy/linux): a
-  # .deb and an .rpm for amd64 and arm64, built as `make linux-packages`
-  # builds them, twice: an older set to update from and a current one. Each
-  # is made as a release will be, with the repositories' public key and its
-  # repository entry, and the .rpm signed by a signing subkey: here a
-  # throwaway key's, made in this job, since the real one is only in a
-  # release. The test of their contents then reads all eight. Nothing is
+  # The packages for Debian, Ubuntu and Fedora (deploy/linux), the server's
+  # and the transcoding worker's: a .deb and an .rpm for amd64 and arm64,
+  # built as `make linux-packages` builds them, twice: an older set to
+  # update from and a current one. Each is made as a release will be, with
+  # the repositories' public key and its repository entry, and the .rpm
+  # signed by a signing subkey: here a throwaway key's, made in this job,
+  # since the real one is only in a release. The test of their contents
+  # then reads all sixteen. Nothing is
   # published; the packages are kept a day for the installs below. On
   # GitHub's Linux runners only: the installs need a Linux Docker host that
   # runs privileged containers.
@@ -614,11 +615,13 @@ jobs:
         run: make linux-smoke-packages PATH="$PATH"
       # What a release's packages job needs beside this job's tools: rpm's
       # own tool to check a signature, and the two that write the apt and dnf
-      # repositories' lists.
+      # repositories' lists. Then shellcheck, which the tests run on every
+      # script the packages hold.
       - name: Install the package and repository tools
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends rpm apt-utils createrepo-c
+          sudo apt-get install -y --no-install-recommends shellcheck
       # WMM_LINUX_RELEASE: the release script's tests run here, and fail
       # rather than skip if one of those tools is missing.
       - name: Check what is in the packages, and what a release attaches
@@ -627,7 +630,7 @@ jobs:
           WMM_LINUX_RELEASE: required
         run: python3 -I -m unittest discover -s deploy/linux -p '*_test.py' -v
       # One artifact for each format and architecture, so an install job
-      # downloads only its own three files. The throwaway key's public half
+      # downloads only the files it installs. The throwaway key's public half
       # goes with them; its other half stays on this machine.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -636,6 +639,7 @@ jobs:
             build/linux-smoke/older/*_amd64.deb
             build/linux-smoke/current/*_amd64.deb
             build/linux-smoke/key/public.asc
+            build/linux-smoke/other/*.deb
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
@@ -646,6 +650,7 @@ jobs:
             build/linux-smoke/older/*_arm64.deb
             build/linux-smoke/current/*_arm64.deb
             build/linux-smoke/key/public.asc
+            build/linux-smoke/other/*.deb
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
@@ -656,6 +661,7 @@ jobs:
             build/linux-smoke/older/*.x86_64.rpm
             build/linux-smoke/current/*.x86_64.rpm
             build/linux-smoke/key/public.asc
+            build/linux-smoke/other/*.rpm
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
@@ -666,6 +672,7 @@ jobs:
             build/linux-smoke/older/*.aarch64.rpm
             build/linux-smoke/current/*.aarch64.rpm
             build/linux-smoke/key/public.asc
+            build/linux-smoke/other/*.rpm
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
@@ -675,8 +682,11 @@ jobs:
   # package, update to the current one, remove it, install it again and
   # purge it, checking the service, its user and groups, the bundled ffmpeg
   # and that the data and the config are kept; on Fedora also that rpm
-  # accepts the signature once the key is imported. A container shows
-  # nothing of SELinux, a firewall, discovery on a network or a GPU.
+  # accepts the signature once the key is imported. Then the worker's
+  # package: that it and the server's can't be installed together, and that
+  # install-worker.sh installs it from a stand-in repository and shows what
+  # the worker says to a throwaway server. A container shows nothing of
+  # SELinux, a firewall, discovery on a network or a GPU.
   linux-packages-install:
     needs: [changes, linux-packages]
     if: needs.changes.outputs.linux-packages == 'true'

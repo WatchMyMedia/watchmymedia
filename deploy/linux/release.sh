@@ -1,9 +1,11 @@
 #!/bin/sh
 # What a release attaches for Debian, Ubuntu and Fedora (release.yml's
-# packages job): the four packages, built as `make linux-packages` builds
-# them and holding the server and ffmpeg of the release's own Linux archives,
-# and, for a release that is not a pre-release, the apt and dnf repositories'
-# lists for these packages.
+# packages job): the eight packages, the server's and the worker's, built as
+# `make linux-packages` builds them and holding the server and ffmpeg of the
+# release's own Linux archives, and, for a release that is not a
+# pre-release, the apt and dnf repositories' lists for these packages, with
+# the apt entry the packages carry, and install-worker.sh, the script that adds the repository and installs the
+# worker's package, which downloads.watchmy.media serves at /worker.
 #
 #   deploy/linux/release.sh TAG ARCHIVES OUT
 #   TAG       the release's tag, v1.7.0 or v1.7.0-rc.1
@@ -28,7 +30,7 @@
 # A pre-release's packages are for the GitHub release only. nfpm writes their
 # version as 1.7.0~rc.1, and GitHub replaces "~" in a file's name with ".",
 # so they are named that way here; no lists are written for them, since the
-# repositories hold releases only.
+# repositories hold releases only, and no script, which installs from them.
 #
 # Needs python3, tar, rpmkeys (the rpm package) and, for the lists,
 # apt-ftparchive (apt-utils) and createrepo_c: Linux, as the release job is.
@@ -104,8 +106,10 @@ case $tag in
     ;;
   *)
     "$here/repository.sh" "$work/packages" "$work/lists"
-    tar -czf "$work/watchmymedia-linux-repositories-$version.tar.gz" -C "$work/lists" apt rpm
-    mv "$work"/packages/* "$work/watchmymedia-linux-repositories-$version.tar.gz" "$out/"
+    # The packages' apt entry at the top, beside the lists: one regular file.
+    tar -czf "$work/watchmymedia-linux-repositories-$version.tar.gz" -C "$work/lists" watchmymedia.sources apt rpm
+    cp "$here/install-worker.sh" "$work/install-worker.sh"
+    mv "$work"/packages/* "$work/watchmymedia-linux-repositories-$version.tar.gz" "$work/install-worker.sh" "$out/"
     ;;
 esac
 ls -l "$out"

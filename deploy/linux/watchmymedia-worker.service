@@ -3,23 +3,42 @@ Description=WatchMyMedia transcoding worker
 After=network-online.target remote-fs.target
 Wants=network-online.target
 
-# Off until it is turned on: a worker converts plays for a WatchMyMedia
-# server on another machine. Put the server's address and a workers key in
-# /etc/watchmymedia/worker.env (Settings > Transcoding > Add a worker on
-# the server writes it), then: sudo systemctl enable --now watchmymedia-worker
+# The worker converts plays for a WatchMyMedia server on another machine.
+# It asks the server named in its settings, or the one it finds on the
+# network, to join, and logs a code that an admin approves once, in
+# Settings > Transcoding on the server (journalctl -u watchmymedia-worker
+# shows it). The machine's own key, which the server then accepts, is kept
+# in its folder, as /var/lib/watchmymedia-worker/key. worker.env, in
+# /etc/watchmymedia-worker or, in the server's package, /etc/watchmymedia,
+# can name the server, or give a workers key instead.
+# The watchmymedia-worker package turns it on when it installs. In the
+# server's package it is off until it is turned on:
+#   sudo systemctl enable --now watchmymedia-worker
+# build.py writes the package's settings folder for @PACKAGE@ and deb or rpm
+# for @INSTALL@.
 [Service]
-User=watchmymedia
-Group=watchmymedia
-# render and video own the GPU's devices under /dev/dri.
-SupplementaryGroups=render video
-EnvironmentFile=/etc/watchmymedia/worker.env
-Environment=WATCHMYMEDIA_WORKER_DIR=/var/cache/watchmymedia-worker
+# Its own account in both packages: as the server's, it could read the
+# server's files through /proc/<the server's pid>/root and /fd, whatever
+# this unit hides.
+User=watchmymedia-worker
+Group=watchmymedia-worker
+# render owns the GPU's render nodes under /dev/dri.
+SupplementaryGroups=render
+EnvironmentFile=/etc/@PACKAGE@/worker.env
+# How it was installed, which the server words updating and stopping by.
+Environment=WATCHMYMEDIA_INSTALL=@INSTALL@
+# Its folder: the machine's key (the folder's key file), the server it
+# follows, update.json when that server runs another version, and each
+# play's files while it converts, which it clears when it starts. The key
+# would be lost in /var/cache.
+Environment=WATCHMYMEDIA_WORKER_DIR=/var/lib/watchmymedia-worker
 # systemd watches the worker, so it answers no health checks, and a server
 # on the same machine keeps its port.
 Environment=WATCHMYMEDIA_WORKER_HEALTH=off
-ExecStart=/usr/bin/watchmymedia worker
-CacheDirectory=watchmymedia-worker
-CacheDirectoryMode=0750
+ExecStart=/usr/lib/watchmymedia/watchmymedia worker
+# The key is the machine's alone: only the worker's account reads it.
+StateDirectory=watchmymedia-worker
+StateDirectoryMode=0700
 # Told to stop, the worker finishes the plays it is converting and leaves:
 # the stop goes to it alone, not its ffmpeg, which is stopped only if it is
 # still running when the time is up.
@@ -27,17 +46,58 @@ KillMode=mixed
 TimeoutStopSec=60
 Restart=on-failure
 RestartSec=5
-# 78 is a server refusing the worker: its key is wrong or revoked, or it is
-# not on the server's local network. Starting again changes nothing, so it
-# waits for worker.env to change.
+# A crash starts it again; a worker its server removed, or a server that
+# no longer knows it, waits and says how to join again rather than exiting.
+# 78 is a server refusing a workers key from worker.env, or a worker not on
+# the server's local network: starting again changes nothing, so it waits
+# for worker.env to change or to be started again.
 RestartPreventExitStatus=78
+
+# The worker runs what a server on the network sends it, through ffmpeg,
+# so it gets what converting needs and no more. It reads the library where
+# worker.env's WATCHMYMEDIA_WORKER_PATHS points, writes only its folder,
+# and opens the GPU's devices alone. A library under /home is hidden: the
+# server sends those files instead. docs/workers.md has the drop-in that
+# loosens it, for another GPU (a Rockchip board's) or a library in /home.
 NoNewPrivileges=yes
+CapabilityBoundingSet=
 PrivateTmp=yes
-ProtectSystem=full
+ProtectSystem=strict
+ProtectHome=yes
 ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
 ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
 RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
 LockPersonality=yes
+RemoveIPC=yes
+UMask=0077
+# Netlink lists the network's interfaces, to find the server.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+# The GPU's devices by their kind, as /proc/devices names them: drm for
+# Intel's and AMD's (and NVIDIA's display), nvidia* for NVIDIA's own
+# (nvidiactl, nvidia0 and on, nvidia-uvm, nvidia-caps). closed keeps
+# /dev/null, /dev/urandom and the like.
+DevicePolicy=closed
+DeviceAllow=char-drm rw
+DeviceAllow=char-nvidia* rw
+# server: begin
+# In the server's package the server's database, keys and backups, its
+# settings and its cache sit beside the worker. They are closed to the
+# worker's account, and hidden from it as well, should one be opened up:
+# plays from a server elsewhere must not reach them. worker.env is read
+# before they are hidden. A server whose folders are moved elsewhere in
+# config.yaml needs a drop-in that hides those too (docs/workers.md).
+InaccessiblePaths=-/var/lib/watchmymedia -/var/cache/watchmymedia -/etc/watchmymedia
+# server: end
 
 [Install]
 WantedBy=multi-user.target
