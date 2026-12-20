@@ -177,6 +177,9 @@ func openHeld(path string, access, share uint32) (windows.Handle, error) {
 func aboveClosed(dir string) error {
 	for p := filepath.Dir(dir); ; p = filepath.Dir(p) {
 		h, err := openNoFollow(p, windows.READ_CONTROL)
+		if gone(err) {
+			return &NotOursError{p, "doesn't exist", fixInstall}
+		}
 		if err != nil {
 			return err
 		}
@@ -213,13 +216,20 @@ func holdsUp(h windows.Handle, p string) error {
 	return err
 }
 
-// aboveWhy is why a folder with sd can't be above an install folder:
-// another account owns it, or it lets anyone but SYSTEM, Administrators or
+// aboveWhy is why a folder with sd can't be above an install folder: it
+// is another account's, or it lets anyone but SYSTEM, Administrators or
 // Windows rename it or what is in it. "" when it can. A drive's top can't
 // be renamed or deleted, so DELETE on it is nothing to refuse: a drive
 // Windows formats lets every signed-in user modify its top, and so delete
 // it.
 func aboveWhy(sd *windows.SECURITY_DESCRIPTOR, top bool) (string, error) {
+	owner, _, err := sd.Owner()
+	if err != nil {
+		return "", err
+	}
+	if !trustedOwner(owner, []*windows.SID{trustedInstaller}) {
+		return "is another account's, which could rename the folders in it", nil
+	}
 	mask, why := windows.ACCESS_MASK(renames), "lets the PC's users rename it, or the folders in it"
 	if top {
 		mask, why = renames&^windows.DELETE, "lets the PC's users rename the folders in it"

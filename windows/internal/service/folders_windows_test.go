@@ -488,8 +488,12 @@ func TestTheFoldersAboveAnInstallFolderAreClosedToo(t *testing.T) {
 	if err := windows.SetNamedSecurityInfo(apps, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, users, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	notOurs(t, installDirClosed(exe), apps, fixInstall)
+	refusedFor(t, installDirClosed(exe), apps, "is another account's, which could rename the folders in it")
 	protect(t, apps, closed)
+	// A folder that isn't there is named, with what to do.
+	missing := filepath.Join(base, "Missing")
+	notOurs(t, SecureInstallDir(filepath.Join(missing, "WatchMyMedia")), missing, fixInstall)
+	refusedFor(t, SecureInstallDir(filepath.Join(missing, "WatchMyMedia")), missing, "doesn't exist")
 	// A link above it.
 	linked := filepath.Join(base, "Linked")
 	junction(t, linked, apps)
@@ -525,6 +529,7 @@ func TestWhatAFolderAboveAnInstallFolderMayGrant(t *testing.T) {
 		{closed + "(A;;WD;;;AU)", false, renameIt},
 		{closed + "(A;;WO;;;AU)", false, renameIt},
 		{closed + "(A;;GA;;;AU)", false, renameIt},
+		{"O:BU" + closed[len("O:BA"):], true, "is another account's, which could rename the folders in it"},
 	} {
 		sd, err := windows.SecurityDescriptorFromString(c.sddl)
 		if err != nil {
