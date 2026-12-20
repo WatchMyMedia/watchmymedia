@@ -1112,7 +1112,9 @@ func TestAnInstalledAppThatRunsAnotherVersionIsAFailure(t *testing.T) {
 	if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); CodeOf(err) != CodeWrongVersion {
 		t.Fatalf("%v", err)
 	}
-	if last := ti.told[len(ti.told)-1]; last.State != StateFailed || last.Error != CodeWrongVersion || last.RetryAt == nil || !last.RetryAt.Equal(ti.now.Add(time.Hour)) {
+	// Told as the version it was installed as, with no detail: the Mac app
+	// words it from the status's update.version alone.
+	if last := ti.told[len(ti.told)-1]; last.Version != "3.3.1" || last.State != StateFailed || last.Error != CodeWrongVersion || last.Detail != "" || last.RetryAt == nil || !last.RetryAt.Equal(ti.now.Add(time.Hour)) {
 		t.Errorf("told %+v", last)
 	}
 	if n := ti.fs.count("/mac/WatchMyMedia-3.3.1.dmg"); n != 1 {
