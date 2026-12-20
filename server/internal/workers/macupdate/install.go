@@ -155,7 +155,7 @@ func (in *Installer) Install(ctx context.Context, version string, quiesce Quiesc
 			// program says another version than its app, or an app put
 			// back. Installing it again won't change that, but may: it
 			// is that version's failure, with its back-off.
-			err := fail(CodeNotSigned, "the app installed as %s runs %s", version, floor.Bare(in.Running))
+			err := fail(CodeWrongVersion, "the app installed as %s runs %s", version, floor.Bare(in.Running))
 			return in.failed(dir, &rec, version, err)
 		}
 		in.save(dir, &rec)

@@ -111,6 +111,11 @@ const (
 	// hour or dayInstalls in the last day; the next install waits until
 	// Progress.RetryAt. Nothing failed.
 	CodeLimit = "limit"
+	// CodeWrongVersion: the app the last install put in place starts a
+	// program that says another version than it was installed as (a
+	// release built wrong, or an app put back by hand); tried again after
+	// the version's back-off.
+	CodeWrongVersion = "wrong_version"
 	// CodeFailed: anything else (mounting, copying, the swap).
 	CodeFailed = "failed"
 )

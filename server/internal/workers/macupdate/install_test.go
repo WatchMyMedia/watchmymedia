@@ -1097,8 +1097,9 @@ func TestTheRecordNamesTheKeptAppWhileItIsThere(t *testing.T) {
 }
 
 // After an install the program that starts must say it runs the version
-// asked for: one that doesn't is that version's failure, put off as any
-// other. Its next install is checked the same way.
+// asked for: one that doesn't is that version's failure, wrong_version,
+// put off as any other and found once, so the next try after its
+// back-off installs it again. Its next install is checked the same way.
 func TestAnInstalledAppThatRunsAnotherVersionIsAFailure(t *testing.T) {
 	ti := newTestInstall(t)
 	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
@@ -1108,14 +1109,31 @@ func TestAnInstalledAppThatRunsAnotherVersionIsAFailure(t *testing.T) {
 	}
 	// The new app's program still says 3.3.0, and its worker asks for 3.3.1.
 	ti.later(time.Minute)
-	if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); CodeOf(err) != CodeNotSigned {
+	if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); CodeOf(err) != CodeWrongVersion {
 		t.Fatalf("%v", err)
+	}
+	if last := ti.told[len(ti.told)-1]; last.State != StateFailed || last.Error != CodeWrongVersion || last.RetryAt == nil || !last.RetryAt.Equal(ti.now.Add(time.Hour)) {
+		t.Errorf("told %+v", last)
 	}
 	if n := ti.fs.count("/mac/WatchMyMedia-3.3.1.dmg"); n != 1 {
 		t.Errorf("fetched again at once: %d", n)
 	}
-	if next := ti.in.NextTry("3.3.1"); !next.Equal(ti.now.Add(time.Hour)) {
+	// Asked again within the hour, it waits, and the failure isn't
+	// counted twice.
+	ti.later(time.Minute)
+	if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); !errors.Is(err, ErrNotYet) {
+		t.Errorf("asked again: %v", err)
+	}
+	if next := ti.in.NextTry("3.3.1"); !next.Equal(ti.now.Add(time.Hour - time.Minute)) {
 		t.Errorf("tries again at %s", next)
+	}
+	// After the hour, still running 3.3.0, it installs 3.3.1 again.
+	ti.later(time.Hour)
+	if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); err != nil {
+		t.Errorf("after the back-off: %v", err)
+	}
+	if n := ti.fs.count("/mac/WatchMyMedia-3.3.1.dmg"); n != 2 {
+		t.Errorf("fetched %d times", n)
 	}
 	// Running what it was asked for, the record is left checked.
 	ti.in.Running = "3.3.1"

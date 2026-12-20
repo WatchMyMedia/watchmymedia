@@ -228,7 +228,8 @@ type Update struct {
 	// not_writable, plays (they didn't end in time), system (macOS too
 	// old), no_installer (a build that can't install updates), limit (as
 	// many installs as an hour or a day allows were made, and the next
-	// waits for RetryAt) or failed.
+	// waits for RetryAt), wrong_version (the app it installed starts as
+	// another version, tried again at RetryAt) or failed.
 	Error string `json:"error,omitempty"`
 	// Detail says more of Error, a short code in the same form, absent for
 	// nothing more. The Mac's updater says too_old with not_out: the
