@@ -52,6 +52,11 @@ the user asks in this conversation; see Authority in the root file.
   The web's stream (`useServerEvents` in `src/api/events.ts`) is opened for
   each sign-in and closed on signing out: an EventSource the server refuses
   with a 401 never tries again.
+- **Pressing tests** (`*.press.test.tsx`) draw a page with `draw` from
+  `src/testing/press.tsx` against a stand-in server (`fakeServer`). Its
+  queries stay fresh as long as the app's (`src/api/queryDefaults.ts`),
+  so a read that must reach the server, though the last is fresh, says
+  `staleTime: 0`, and a test sees it when it doesn't.
 - **Logic in `src/lib`**, tested with Vitest; components render. A rule that
   decides something (which quality, which episode, whether a sign-in may
   continue) belongs in a tested function, not inline in JSX.

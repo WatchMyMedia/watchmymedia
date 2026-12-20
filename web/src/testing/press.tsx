@@ -10,6 +10,7 @@ import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, vi } from 'vitest'
 import { setApiClient, signedOutWatch } from '../api/client'
+import { QUERY_DEFAULTS } from '../api/queryDefaults'
 import type { paths } from '../api/schema'
 import { AuthContext, type AuthContextValue } from '../authContext'
 
@@ -101,10 +102,12 @@ afterEach(takeAway)
 
 /**
  * Draws a page at an address, signed in as `auth`, with replies already in
- * `qc` where a test put them. `reload` draws it as the tab reloaded: the
+ * `qc` where a test put them. Its queries are fresh as long as the app's
+ * (`QUERY_DEFAULTS`), and a failed read isn't tried again, so a test sees
+ * each failure at once. `reload` draws it as the tab reloaded: the
  * page before goes without its cleanups running, as a browser unloading it.
  */
-export async function draw(node: ReactNode | (() => ReactNode), { path = '/', auth = person(true), qc = new QueryClient({ defaultOptions: { queries: { retry: false } } }), reload = false } = {}): Promise<Drawn> {
+export async function draw(node: ReactNode | (() => ReactNode), { path = '/', auth = person(true), qc = new QueryClient({ defaultOptions: { queries: { ...QUERY_DEFAULTS.queries, retry: false } } }), reload = false } = {}): Promise<Drawn> {
   if (!reload) takeAway()
   document.body.innerHTML = ''
   const host = document.createElement('div')

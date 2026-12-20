@@ -588,6 +588,64 @@ describe('leaving once the app holds a grant', () => {
       expect(d.words()).not.toContain('wasn’t approved')
       expect(assign).not.toHaveBeenCalled()
     })
+
+    it('the read once the grant has run out asks the server, though the last look is still fresh: used after that look, it was approved, and nothing is handed back', async () => {
+      const { server, joined } = asking()
+      server.on('POST', GRANT, () => ({ status: 200, body: { grant: 'g/1', expiresAt: new Date(Date.now() + 2 * WORKERS_LOOK_EVERY_MS + 500).toISOString() } }))
+      server.on('DELETE', GRANT, () => ({ status: 503, body: { title: 'Service Unavailable', status: 503, detail: 'The server is busy' } }))
+      const d = await draw(<ApproveWorkerPage />, { path: forApp })
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true })
+      await press(d.button('Approve'))
+      assign.mockClear()
+      await press(d.button('Not now'))
+      await wait(2 * WORKERS_LOOK_EVERY_MS + 100)
+      // The app redeems it after the last look, with no event, before the grant runs out.
+      joined()
+      await wait(1000)
+      expect(d.words()).toContain('Robin’s Mac mini is approved')
+      expect(d.words()).not.toContain('wasn’t approved')
+      expect(assign).not.toHaveBeenCalled()
+    })
+
+    it('a read still on its way as the page goes hands nothing back when it comes', async () => {
+      const { server, hubNow } = asking()
+      server.on('POST', GRANT, () => ({ status: 200, body: { grant: 'g/1', expiresAt: new Date(Date.now() + 2 * WORKERS_LOOK_EVERY_MS + 500).toISOString() } }))
+      server.on('DELETE', GRANT, () => ({ status: 503, body: { title: 'Service Unavailable', status: 503, detail: 'The server is busy' } }))
+      const d = await draw(<ApproveWorkerPage />, { path: forApp })
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true })
+      await press(d.button('Approve'))
+      assign.mockClear()
+      await press(d.button('Not now'))
+      await wait(2 * WORKERS_LOOK_EVERY_MS + 100)
+      let release = () => {}
+      server.on('GET', '/api/settings/workers', () => new Promise((r) => { release = () => r({ status: 200, body: hubNow() }) }))
+      await wait(1000)
+      expect(server.to('GET', '/api/settings/workers').length).toBeGreaterThan(0)
+      // The app closes its window as the grant runs out, with the read on its way; it then says the request is still asking.
+      act(() => d.root.unmount())
+      await act(async () => release())
+      await settle()
+      expect(assign).not.toHaveBeenCalled()
+    })
+
+    it('one begun by Exit or the breadcrumb hands nothing back as it ends: only Not now and Close hand back', async () => {
+      for (const link of [/^Exit/, 'Transcoding']) {
+        const { server, lapsed } = asking()
+        server.on('DELETE', GRANT, () => ({ status: 503, body: { title: 'Service Unavailable', status: 503, detail: 'The server is busy' } }))
+        const d = await draw(<ApproveWorkerPage />, { path: forApp })
+        fakeTimers()
+        await press(d.button('Approve'))
+        assign.mockClear()
+        await press(d.button(link))
+        expect(d.words()).toContain('may still be approved')
+        lapsed()
+        await wait(WORKERS_LOOK_EVERY_MS)
+        expect(d.words()).toContain('That machine is no longer asking')
+        await wait(3 * 60_000)
+        expect(assign).not.toHaveBeenCalled()
+        vi.useRealTimers()
+      }
+    })
   })
 
   it('Exit and the breadcrumb take it back before leaving', async () => {
@@ -804,6 +862,17 @@ describe('a grant this page doesn’t hold, and one out as the page goes', () =>
     await settle()
     expect(server.to('DELETE', GRANT).map((x) => x.keepalive)).toEqual([true])
     expect(assign.mock.calls.some(([url]) => String(url).includes('grant='))).toBe(false)
+  })
+
+  it('back from the back/forward cache, the page is drawn again: Approve hands its grant to the app', async () => {
+    const { server } = asking()
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    act(() => { window.dispatchEvent(new Event('pagehide')) })
+    act(() => { window.dispatchEvent(new Event('pageshow')) })
+    await settle()
+    await press(d.button('Approve'))
+    expect(assign.mock.calls.filter(([url]) => String(url).includes('grant='))).toHaveLength(1)
+    expect(server.to('DELETE', GRANT)).toEqual([])
   })
 
   it('a grant taken back already, or used, isn’t taken back again as the page goes', async () => {
