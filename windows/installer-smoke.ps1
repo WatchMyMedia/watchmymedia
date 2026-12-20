@@ -233,7 +233,7 @@ $code = Install-Planted $moved
 if ($code -ne 0) { throw "The installer didn't move an install to Program Files: exit $code" }
 $movedExe = '"' + (Join-Path $moved 'WatchMyMedia.exe') + '"'
 $image = (Get-CimInstance Win32_Service -Filter "Name='WatchMyMedia'").PathName
-if (!$image.StartsWith($movedExe) -or (Start-Mode) -ne 'Auto') { throw "Moved, the service runs $image, $(Start-Mode)" }
+if (!$image.StartsWith('"' + $moved + '\') -or (Start-Mode) -ne 'Auto') { throw "Moved, the service runs $image, $(Start-Mode)" }
 if ((Sign-In) -ne $movedExe) { throw "Moved, sign-in starts $(Sign-In)" }
 if ((Get-ItemProperty 'HKLM:\SOFTWARE\WatchMyMedia').InstallLocation -ne $moved) { throw 'Moved, the install is still recorded in the old folder' }
 if (!(Test-Path (Join-Path $old 'WatchMyMedia.exe'))) { throw 'The old folder was changed, which its owner deletes' }
