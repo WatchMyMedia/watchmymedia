@@ -830,12 +830,21 @@ what installs it, with the full token). On Windows `control.json` holds a token
 everyone signed in may read, which only reads the status, changes settings
 and retests, and `control-admin.json` the full one, for administrators and
 the account, set as each file is made (`createFile`). Any account can
-connect to a loopback port, and nothing in a TCP connection says whose it
-is (no system offers the account behind a source port to a program in
-one call), so of its 32 connections those that haven't shown the full
-token hold 16 at most, the oldest closed to take the next, and one that
-showed it is never closed to make room (`controlListener`,
-`TestControlKeepsAPlaceForTheApp`). The worker's
+connect to a loopback port. Linux says whose a connection is in one call
+(sock_diag, `/proc/net/tcp`), but the apps are on Macs and PCs: macOS says
+it through no public call, and on Windows the worker service's own
+account (`NT SERVICE\...`) may not open another account's process or its
+token, nor list other sessions' processes with their users, so it can't
+tell (from Windows' access rules; not tried on a PC). So of its 32
+connections, those that haven't shown the full token hold 16 at most, and
+one that showed it is never closed to make room; past the 16 the oldest
+that sent nothing (or only a refused request) is closed to take the next,
+and one that showed the users' token only when all 16 have
+(`controlListener`, `TestControlKeepsAPlaceForTheApp`,
+`TestControlKeepsTheUsersHeldStatus`). The tray of a PC's worker service,
+which holds only the users' token, has no place kept beyond that: 16
+connections showing the users' token, which every account of the PC may
+read, can still close its held status. The worker's
 folder is made the same way (`MakeFolder`), with an access list its
 contents inherit, since one made in ProgramData lets every user add
 files; a folder that is there already is refused when it lets users

@@ -8,17 +8,23 @@ import (
 )
 
 // The control address's connections. Any account on the machine can
-// connect to a loopback port, and nothing in a TCP connection says whose
-// it is: the account behind a source port takes a search of the kernel's
-// table of connections, done differently on each system, which Windows
-// answers with a process and macOS through no public call. So they are
-// told apart by what they send. One whose request carried the full token
-// is the admin's app's, or an updater's, and is never closed to make
-// room. The others (no request yet, or only the users' token or none)
-// hold controlShared of the controlConns places at most, and past that
-// the oldest of them is closed to take the next: connections held open
-// without the token keep neither the app's open connections out nor its
-// next one.
+// connect to a loopback port. Linux would say whose a connection is in
+// one call (sock_diag, or /proc/net/tcp), but the apps that use the
+// address are on Macs and Windows PCs: macOS says it through no public
+// call, and Windows names only the process, which the worker service's
+// own account (NT SERVICE\...) may not open when it is another account's,
+// nor its token, nor list other sessions' processes with their users. So
+// connections are told apart by what they send. One whose request
+// carried the full token is the admin's app's, or an updater's, and is
+// never closed to make room. The others hold controlShared of the
+// controlConns places at most, and past that one of them is closed to
+// take the next: the oldest that has sent nothing, or only a refused
+// request, and only when every one has shown the users' token, the oldest
+// of those. So connections held open without a token keep out neither
+// the app's open connections, nor its next one, nor a held status of the
+// users' token (the tray of a Windows PC's worker service, which reads no
+// other); connections that show the users' token, which every account of
+// such a PC may read, still can.
 
 // controlShared is how many of the control address's connections those
 // that haven't shown the full token hold at most.
@@ -56,15 +62,16 @@ func (l *controlListener) Accept() (net.Conn, error) {
 	}
 	cc := &controlConn{Conn: c, l: l}
 	l.mu.Lock()
-	var oldest *controlConn
+	var out *controlConn
 	if len(l.shared) >= controlShared {
-		oldest = l.shared[0]
-		l.shared = l.shared[1:]
+		i := max(slices.IndexFunc(l.shared, func(s *controlConn) bool { return !s.users }), 0)
+		out = l.shared[i]
+		l.shared = slices.Delete(l.shared, i, i+1)
 	}
 	l.shared = append(l.shared, cc)
 	l.mu.Unlock()
-	if oldest != nil {
-		_ = oldest.Close()
+	if out != nil {
+		_ = out.Close()
 	}
 	return cc, nil
 }
@@ -79,6 +86,8 @@ type controlConn struct {
 	net.Conn
 	l      *controlListener
 	closed sync.Once
+	// users is that a request on it carried the users' token. Under l.mu.
+	users bool
 }
 
 // unshare takes c out of the connections that haven't shown the full
@@ -111,5 +120,16 @@ func withControlConn(ctx context.Context, c net.Conn) context.Context {
 func showedToken(ctx context.Context) {
 	if c, ok := ctx.Value(controlConnKey{}).(*controlConn); ok {
 		c.unshare()
+	}
+}
+
+// showedUsersToken marks the connection of a request that carried the
+// users' token as one closed to make room only after those that showed
+// nothing.
+func showedUsersToken(ctx context.Context) {
+	if c, ok := ctx.Value(controlConnKey{}).(*controlConn); ok {
+		c.l.mu.Lock()
+		c.users = true
+		c.l.mu.Unlock()
 	}
 }

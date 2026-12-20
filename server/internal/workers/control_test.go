@@ -524,3 +524,77 @@ func TestControlKeepsAPlaceForTheApp(t *testing.T) {
 		}
 	})
 }
+
+// A held status on the users' token, as the tray of a Windows PC's
+// worker service holds it, is not cut by connections that send nothing:
+// those are closed to make room first, the oldest first. Before, the
+// tray's was the oldest of the connections without the full token, and
+// controlShared connections opened by any process cut it.
+func TestControlKeepsTheUsersHeldStatus(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := NewClient(ClientConfig{Name: "attic", Version: "test", Caps: nvenc})
+		ln := &pipeListener{conns: make(chan net.Conn, controlShared+2), closed: make(chan struct{})}
+		srv := controlServer(t.Context(), controlHandler(c, "token", "user"))
+		served := make(chan struct{})
+		go func() {
+			_ = serveControl(srv, ln)
+			close(served)
+		}()
+		tray := ln.dial()
+		r := bufio.NewReader(tray)
+		status := func(after string) <-chan int {
+			got := make(chan int, 1)
+			go func() {
+				_, _ = io.WriteString(tray, "GET "+ControlPrefix+"/status"+after+" HTTP/1.1\r\nHost: worker\r\nAuthorization: Bearer user\r\n\r\n")
+				res, err := http.ReadResponse(r, nil)
+				if err != nil {
+					got <- 0
+					return
+				}
+				_, _ = io.Copy(io.Discard, res.Body)
+				_ = res.Body.Close()
+				got <- res.StatusCode
+			}()
+			return got
+		}
+		synctest.Wait()
+		if s := <-status(""); s != http.StatusOK {
+			t.Fatalf("the status: %d", s)
+		}
+		held := status("?after=" + strconv.FormatUint(c.Status().Rev, 10))
+		var silent []net.Conn
+		for range controlShared {
+			silent = append(silent, ln.dial())
+		}
+		closed := make(chan struct{}, len(silent))
+		for _, s := range silent {
+			go func() {
+				_, _ = io.Copy(io.Discard, s)
+				closed <- struct{}{}
+			}()
+		}
+		synctest.Wait()
+		cut := false
+		select {
+		case s := <-held:
+			t.Errorf("the held status ended as %d connections sending nothing came: %d", len(silent), s)
+			cut = true
+		default:
+		}
+		if n := len(closed); n != 1 {
+			t.Errorf("%d of the connections sending nothing closed, not the oldest alone", n)
+		}
+		if !cut {
+			c.set(func(st *ControlStatus) { st.State = Asking })
+			synctest.Wait()
+			if s := <-held; s != http.StatusOK {
+				t.Errorf("the held status once it changed: %d", s)
+			}
+		}
+		_ = srv.Close()
+		<-served
+		for _, s := range append(silent, tray) {
+			_ = s.Close()
+		}
+	})
+}
