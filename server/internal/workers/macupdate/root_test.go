@@ -302,3 +302,36 @@ func TestRootTellsTheDetail(t *testing.T) {
 		cancel()
 	})
 }
+
+// Wants come from the worker's pipe as they come, two at once among them:
+// none waits for Run, and the newest replaces one Run hasn't taken.
+func TestWantsNeverWait(t *testing.T) {
+	for try := range 2000 {
+		r := NewRoot(&Installer{}, nil, nil, nil)
+		start := make(chan struct{})
+		done := make(chan struct{}, 2)
+		for _, v := range []string{"3.3.1", ""} {
+			go func() { <-start; r.Want(v); done <- struct{}{} }()
+		}
+		close(start)
+		for range 2 {
+			select {
+			case <-done:
+			case <-time.After(time.Minute):
+				t.Fatalf("try %d: a Want waited a minute with %d queued", try, len(r.wants))
+			}
+		}
+		if len(r.wants) != 1 {
+			t.Fatalf("try %d: %d queued", try, len(r.wants))
+		}
+	}
+	r := NewRoot(&Installer{}, nil, nil, nil)
+	r.Want("3.3.1")
+	r.Want("3.3.2")
+	if got := <-r.wants; got != "3.3.2" || len(r.wants) != 0 {
+		t.Errorf("Run takes %q with %d more", got, len(r.wants))
+	}
+	if !r.wanted("3.3.2") || r.wanted("3.3.1") {
+		t.Error("the latest want isn't 3.3.2")
+	}
+}

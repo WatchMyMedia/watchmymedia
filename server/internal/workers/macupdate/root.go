@@ -39,11 +39,13 @@ func NewRoot(in *Installer, log *slog.Logger, tell func(version, state, code, de
 }
 
 // Want hands on the version the worker needs, "" for none. It never waits:
-// a version Run hasn't taken yet is replaced by the next.
+// a version Run hasn't taken yet is replaced by the next. Only Want puts a
+// version in, one at a time under r.mu, so once the one there is taken
+// out the room it leaves is this one's.
 func (r *Root) Want(version string) {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.latest = version
-	r.mu.Unlock()
 	select {
 	case <-r.wants:
 	default:
