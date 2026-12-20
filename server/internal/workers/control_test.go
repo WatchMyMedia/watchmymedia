@@ -1,6 +1,7 @@
 package workers
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	_ "embed"
@@ -361,7 +362,9 @@ func (l *pipeListener) dial() net.Conn {
 func TestControlServerLimits(t *testing.T) {
 	serve := func(t *testing.T, conns int) (*pipeListener, func()) {
 		ln := &pipeListener{conns: make(chan net.Conn, conns), closed: make(chan struct{})}
+		// Every request counts as having shown the full token.
 		srv := controlServer(t.Context(), http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			showedToken(r.Context())
 			_, _ = io.Copy(io.Discard, r.Body)
 		}))
 		served := make(chan struct{})
@@ -385,8 +388,16 @@ func TestControlServerLimits(t *testing.T) {
 	t.Run("connections", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			ln, stop := serve(t, controlConns+4)
+			// Each shows the token, one after another, and stays open.
 			var ends []net.Conn
-			for range controlConns + 4 {
+			for range controlConns {
+				c := ln.dial()
+				ends = append(ends, c)
+				read(c)
+				_, _ = io.WriteString(c, "GET / HTTP/1.1\r\nHost: worker\r\n\r\n")
+				synctest.Wait()
+			}
+			for range 4 {
 				ends = append(ends, ln.dial())
 			}
 			synctest.Wait()
@@ -424,5 +435,92 @@ func TestControlServerLimits(t *testing.T) {
 			stop()
 			_, _ = idle.Close(), slow.Close()
 		})
+	})
+}
+
+// Connections that haven't shown the full token hold controlShared of the
+// control address's places at most: past that, the oldest of them is
+// closed to take the next. One that showed it stays, and the app's next
+// connection is answered, however many are held open without it. Before,
+// controlConns connections held open by any account on the machine kept
+// the app out.
+func TestControlKeepsAPlaceForTheApp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := NewClient(ClientConfig{Name: "attic", Version: "test", Caps: nvenc})
+		ln := &pipeListener{conns: make(chan net.Conn, controlConns+1), closed: make(chan struct{})}
+		srv := controlServer(t.Context(), controlHandler(c, "token", "user"))
+		served := make(chan struct{})
+		go func() {
+			_ = serveControl(srv, ln)
+			close(served)
+		}()
+		// ask sends a request for the status with token on conn, and gives
+		// the reply's status, or 0 when none came.
+		type peer struct {
+			conn net.Conn
+			r    *bufio.Reader
+		}
+		dial := func() peer {
+			conn := ln.dial()
+			return peer{conn, bufio.NewReader(conn)}
+		}
+		ask := func(p peer, token string) <-chan int {
+			got := make(chan int, 1)
+			go func() {
+				if _, err := io.WriteString(p.conn, "GET "+ControlPrefix+"/status HTTP/1.1\r\nHost: worker\r\nAuthorization: Bearer "+token+"\r\n\r\n"); err != nil {
+					got <- 0
+					return
+				}
+				res, err := http.ReadResponse(p.r, nil)
+				if err != nil {
+					got <- 0
+					return
+				}
+				_, _ = io.Copy(io.Discard, res.Body)
+				_ = res.Body.Close()
+				got <- res.StatusCode
+			}()
+			return got
+		}
+		answered := func(what string, got <-chan int, want int) {
+			t.Helper()
+			synctest.Wait()
+			select {
+			case status := <-got:
+				if status != want {
+					t.Errorf("%s: %d", what, status)
+				}
+			default:
+				t.Errorf("%s: not answered", what)
+			}
+		}
+		app := dial()
+		answered("the app", ask(app, "token"), http.StatusOK)
+		// The rest of the places, held open: one with the users' token, which
+		// any account of a Windows PC reads, the others with nothing sent.
+		held := []peer{dial()}
+		answered("the users' token", ask(held[0], "user"), http.StatusOK)
+		for range controlConns - 2 {
+			held = append(held, dial())
+		}
+		synctest.Wait()
+		closed := make(chan struct{}, len(held))
+		for _, p := range held {
+			go func() {
+				_, _ = io.Copy(io.Discard, p.r)
+				closed <- struct{}{}
+			}()
+		}
+		next := dial()
+		answered("the app's next connection", ask(next, "token"), http.StatusOK)
+		answered("the app's first connection, again", ask(app, "token"), http.StatusOK)
+		if n := len(closed); n != len(held)-(controlShared-1) {
+			t.Errorf("%d of %d held open without the token closed", n, len(held))
+		}
+		_ = srv.Close()
+		<-served
+		for _, p := range append(held, app, next) {
+			_ = p.conn.Close()
+		}
 	})
 }

@@ -67,6 +67,11 @@ func newHarness(t *testing.T, root string) *harness {
 			defer h.mu.Unlock()
 			return h.next, h.admin, nil
 		},
+		PeerUID: func(net.Conn) (int, error) {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			return h.next.UID, nil
+		},
 		Lookup: func(uid int) (Owner, bool, error) {
 			if o, ok := accounts[uid]; ok {
 				return o, uid != 503, nil
@@ -391,8 +396,11 @@ func TestSocketKeepsTakingConnections(t *testing.T) {
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
+		// Each from an account of its own.
+		var uids atomic.Int32
+		uid := func(net.Conn) (int, error) { return int(uids.Add(1)), nil }
 		go func() {
-			acceptAll(ctx, ln, maxConns, serve, slog.New(slog.DiscardHandler))
+			acceptAll(ctx, ln, maxConns, perAccount, uid, serve, slog.New(slog.DiscardHandler))
 			close(done)
 		}()
 		var ends []net.Conn
@@ -492,4 +500,62 @@ func TestFolderIsRoots(t *testing.T) {
 			}
 		})
 	}
+}
+
+// One account holds perAccount of the socket's connections at most: one
+// more from it is closed at once, and another account's is answered
+// beside them. Before, one account's connections held open took every
+// place, and an administrator's claim waited for them.
+func TestSocketSharedBetweenAccounts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ln := &flakyListener{conns: make(chan net.Conn, maxConns+1), closed: make(chan struct{})}
+		var mu sync.Mutex
+		uids := map[net.Conn]int{}
+		uid := func(c net.Conn) (int, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			return uids[c], nil
+		}
+		gate := make(chan struct{})
+		var serving atomic.Int32
+		serve := func(c net.Conn) {
+			serving.Add(1)
+			<-gate
+			_ = c.Close()
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			acceptAll(ctx, ln, maxConns, perAccount, uid, serve, slog.New(slog.DiscardHandler))
+			close(done)
+		}()
+		var ends []net.Conn
+		send := func(id int) {
+			a, b := net.Pipe()
+			mu.Lock()
+			uids[b] = id
+			mu.Unlock()
+			ends = append(ends, a)
+			ln.conns <- b
+		}
+		for range maxConns {
+			send(501)
+		}
+		synctest.Wait()
+		if n, left := serving.Load(), len(ln.conns); n != perAccount || left != 0 {
+			t.Errorf("one account's %d connections: %d answered, %d waiting", maxConns, n, left)
+		}
+		send(502)
+		synctest.Wait()
+		if n := serving.Load(); n != perAccount+1 {
+			t.Errorf("another account's connection beside them: %d answered", n)
+		}
+		close(gate)
+		cancel()
+		_ = ln.Close()
+		<-done
+		for _, c := range ends {
+			_ = c.Close()
+		}
+	})
 }

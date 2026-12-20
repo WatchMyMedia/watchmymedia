@@ -330,8 +330,9 @@ type fakeServer struct {
 	refuse *askRefusal
 	// request is the ID its requests are given, fakeRequestID when "".
 	request string
-	// expires is how long its requests wait, askFor when 0.
-	expires time.Duration
+	// expires is how long its requests wait, askFor when 0, and skew how
+	// far its clock is from the worker's.
+	expires, skew time.Duration
 }
 
 // fakeRequestID is a request's ID as the server makes them.
@@ -367,7 +368,8 @@ func newFakeServer(t *testing.T, id string) *fakeServer {
 			return
 		}
 		id := cmp.Or(f.request, fakeRequestID)
-		_ = json.NewEncoder(w).Encode(askReply{ID: id, Code: "K7PX", Secret: "s", ExpiresAt: time.Now().Add(cmp.Or(f.expires, askFor)),
+		wait := cmp.Or(f.expires, askFor)
+		_ = json.NewEncoder(w).Encode(askReply{ID: id, Code: "K7PX", Secret: "s", ExpiresAt: time.Now().Add(f.skew + wait), ExpiresIn: seconds(wait),
 			Server: serverInfo{ID: f.id, Name: "Server " + f.id, Version: "test", PublicKey: encodeKey(publicOf(f.key))}})
 	})
 	mux.HandleFunc("GET "+askPath+"/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -662,5 +664,47 @@ func TestWorkerGivenAKey(t *testing.T) {
 	c = start(unknown)
 	if st := waitStatus(t, c, "asking", inState(Waiting)); len(st.Code) != codeLength {
 		t.Errorf("asking: %+v", st)
+	}
+}
+
+// A worker counts its request's ten minutes on its own clock, from the
+// time the server says is left: a server whose clock is eleven minutes
+// behind (its request ends, by its clock, a minute before the worker's
+// now) still has the worker hold for the answer, and show the code until
+// the ten minutes are up by the worker's clock.
+func TestRequestTimedOnTheWorkersClock(t *testing.T) {
+	t.Parallel()
+	f := newFakeServer(t, "behind")
+	f.skew = -11 * time.Minute
+	held := make(chan struct{}, 1)
+	f.answer = func(_ http.ResponseWriter, r *http.Request) {
+		select {
+		case held <- struct{}{}:
+		default:
+		}
+		<-r.Context().Done()
+	}
+	c := runWorker(t, ClientConfig{Server: f.url, Name: "attic", Install: InstallWindowsApp, Dir: t.TempDir(), Caps: nvenc})
+	st := waitStatus(t, c, "waiting", inState(Waiting))
+	if st.ExpiresAt == nil || st.ExpiresAt.Before(time.Now().Add(askFor-time.Minute)) {
+		t.Errorf("the request runs out at %v, by the worker's clock", st.ExpiresAt)
+	}
+	// Followed as an app does, until the test ends.
+	ctx := t.Context()
+	ran := make(chan ControlStatus, 1)
+	go func() {
+		st := c.Status()
+		for st.State == Waiting && ctx.Err() == nil {
+			st = c.StatusAfter(ctx, st.Rev, time.Minute)
+		}
+		ran <- st
+	}()
+	select {
+	case <-held:
+	case st := <-ran:
+		t.Fatalf("a request the server still holds ran out on the worker: %+v, asked %d times", st, f.asks.Load())
+	}
+	if n := f.asks.Load(); n != 1 {
+		t.Errorf("asked %d times", n)
 	}
 }

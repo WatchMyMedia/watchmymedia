@@ -189,8 +189,6 @@ func backupCommand(args []string) error {
 	return f.Close()
 }
 
-// serve runs the server until parent ends (a Windows service's Stop), it is
-// interrupted or, when asked to, its standard input closes.
 // startAuth is the sign-ins as the server starts. Machines' requests to
 // join are kept in memory, so the sign-ins made to approve one ended with
 // the server that held it: they are signed out (TestStartEndsApprovals).
@@ -204,6 +202,8 @@ func startAuth(ctx context.Context, q *db.Queries, cfg config.AuthConfig, log *s
 	return s
 }
 
+// serve runs the server until parent ends (a Windows service's Stop), it is
+// interrupted or, when asked to, its standard input closes.
 func serve(parent context.Context) error {
 	cfg, err := config.Load()
 	if err != nil {
