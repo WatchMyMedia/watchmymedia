@@ -46,7 +46,9 @@ esac
 # copy, kept outside /etc, fills it in. Neither comes back where another
 # apt source names the repository, as one a person wrote: apt refuses two
 # entries for one repository whose Signed-By differ, and would read no
-# list at all.
+# list at all. For the same reason the entry dpkg itself unpacks, as on
+# any first install, is set aside where it is the package's own, unchanged,
+# as a removal sets it aside; one already set aside stays as it is.
 entry=/etc/apt/sources.list.d/watchmymedia.sources
 stock=/usr/share/watchmymedia/watchmymedia.sources
 # The SHA-256 of the entry the packages carried before it named the key's
@@ -79,6 +81,13 @@ if [ "$action" = install ] && [ -e /usr/share/keyrings/watchmymedia-archive-keyr
     else
       rm -f "$entry.new"
     fi
+  elif [ -n "$elsewhere" ] && [ -e "$stock" ] && [ "$(sha256sum < "$entry")" = "$(sha256sum < "$stock")" ]; then
+    if [ -e "$entry.dpkg-remove" ]; then
+      rm -f "$entry"
+    else
+      mv -f "$entry" "$entry.dpkg-remove"
+    fi
+    echo "WatchMyMedia's apt repository is in $elsewhere, so $entry is set aside as $entry.dpkg-remove."
   fi
 fi
 

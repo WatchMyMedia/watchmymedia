@@ -1210,6 +1210,40 @@ if [ "$kind" = deb ]; then
   refute "its folder is gone" test -e "$worker_dir"
   refute "and its settings" test -e /etc/watchmymedia-worker
   refute "and the repository entry" test -e "$apt_entry" -o -e "$apt_entry.dpkg-remove"
+
+  # dpkg unpacks the entry, a config file, on any first install, as here
+  # after the purge. Beside a person's own entry for the repository, whose
+  # Signed-By differs, apt would read no list at all: the install sets the
+  # package's own aside. The steps above install again after a removal,
+  # when dpkg unpacks nothing.
+  step "A first install beside a person's own entry for the repository leaves apt reading its lists"
+  theirs=/etc/apt/sources.list.d/theirs.list
+  printf 'deb [signed-by=/etc/apt/keyrings/theirs.gpg] https://downloads.watchmy.media/apt stable main\n' > "$theirs"
+  sources_read() {
+    apt-get --print-uris update >/tmp/wmm-apt.log 2>&1 && pass "$1" || { cat /tmp/wmm-apt.log; fail "$1: apt read no list"; }
+  }
+  dpkg_quiet -i "$worker_package"
+  sources_read "installed with dpkg, apt reads its sources"
+  refute "the package's entry is out of them" test -e "$apt_entry"
+  check "set aside as it came" cmp -s "$stock" "$apt_entry.dpkg-remove"
+  grep -q "is in $theirs, so $apt_entry is set aside as $apt_entry.dpkg-remove" /tmp/wmm-dpkg.log \
+    && pass "and it said so" || { cat /tmp/wmm-dpkg.log; fail "the install did not say it set the entry aside"; }
+  dpkg_quiet --purge watchmymedia-worker
+  refute "purged, the entry set aside is gone" test -e "$apt_entry" -o -e "$apt_entry.dpkg-remove"
+  # The same through install-worker.sh, which installs from the stand-in:
+  # the person's own source names it too, so the script adds no entry.
+  mkdir -p /etc/apt/keyrings
+  sign --export > /etc/apt/keyrings/wmm-stand-in.gpg
+  printf 'deb [signed-by=/etc/apt/keyrings/wmm-stand-in.gpg] http://127.0.0.1:27599/apt stable main\n' >> "$theirs"
+  said=$(WMM_DOWNLOADS=http://127.0.0.1:27599 WMM_KEY_FINGERPRINT="$fingerprint" WMM_INSTALL_WAIT=2 \
+    sh /smoke/install-worker.sh 2>&1) || true
+  check "install-worker.sh installed the worker beside it" installed watchmymedia-worker
+  echo "$said" | grep -q "is in $theirs, so $apt_entry isn't added" && pass "it said it adds no entry" \
+    || { echo "$said"; fail "install-worker.sh did not say why it added no entry"; }
+  sources_read "and apt reads its sources"
+  refute "with the package's entry set aside" test -e "$apt_entry"
+  dpkg_quiet --purge watchmymedia-worker
+  rm -f "$theirs" /etc/apt/keyrings/wmm-stand-in.gpg
 fi
 
 echo
