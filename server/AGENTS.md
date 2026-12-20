@@ -687,7 +687,15 @@ again while one is, and a machine asking with a waiting code in what it
 states goes by the fallback without its model and GPU
 (`TestCodesStayOutOfStatedText`). An ask is signed with the key it
 names (`askMessage`), so no one else takes the place of a machine's
-request with its public key. Requests live in memory for ten minutes,
+request with its public key, and over the hello the machine said with
+that key just before, which the server answered as unknown: it names
+the hello (`askRequest.Hello`), which is taken once, from the address
+that said it, within 30 s, so no one who saw an ask sends it again
+(`TestAnAskSentAgainIsRefused`). Those hellos are kept apart from
+joins', five an address group at most (`hellos.perGroup`). Tests outside
+the package ask with `internal/workers/workerstest`, written apart
+from the worker program; nothing the server ships signs an ask.
+Requests live in memory for ten minutes,
 five at most, from the local network only. An address asks five times a
 minute (`asksPerAddress`), then is told `busy` until the minute has
 passed. The machine asking again from where it asked keeps its request
