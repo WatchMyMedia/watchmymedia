@@ -344,6 +344,32 @@ func TestThePersonsNameIsTheFirstThereIs(t *testing.T) {
 	}
 }
 
+// The full name is looked up only for one of this PC's own accounts: a
+// domain's account away from its domain may share its name with one of
+// the PC's, whose full name is someone else's.
+func TestAFullNameIsOnlyThisPCsAccounts(t *testing.T) {
+	was := [3]any{samName, computerName, fullNameOf}
+	defer func() {
+		samName, computerName, fullNameOf = was[0].(func() string), was[1].(func() string), was[2].(func(string) string)
+	}()
+	for _, c := range []struct{ sam, computer, asked string }{
+		{`PC-ROBIN\robin`, "PC-ROBIN", "robin"},
+		{`pc-robin\robin`, "PC-ROBIN", "robin"},
+		{`EXAMPLE\robin`, "PC-ROBIN", ""},
+		{`robin`, "PC-ROBIN", ""},
+		{`PC-ROBIN\robin`, "", ""},
+	} {
+		var asked string
+		samName = func() string { return c.sam }
+		computerName = func() string { return c.computer }
+		fullNameOf = func(account string) string { asked = account; return "Robin Example" }
+		got := fullName()
+		if asked != c.asked || (got != "") != (c.asked != "") {
+			t.Errorf("%s on %s: asked for %q, got %q", c.sam, c.computer, asked, got)
+		}
+	}
+}
+
 // fullNameOf reads the full name Windows keeps for one of this PC's
 // accounts: a throwaway one, made with a full name and deleted after.
 func TestAnAccountsFullNameIsReadFromThisPC(t *testing.T) {
@@ -362,6 +388,9 @@ func TestAnAccountsFullNameIsReadFromThisPC(t *testing.T) {
 	}
 	if got := fullNameOf(name + "x"); got != "" {
 		t.Errorf("an account that isn't there: %q", got)
+	}
+	if pc := computerName(); pc == "" || localAccount(samName(), pc) == "" {
+		t.Errorf("this runner's own account, %q on %q, isn't the PC's", samName(), pc)
 	}
 }
 

@@ -185,20 +185,29 @@ var (
 		}
 		return windows.UTF16ToString(buf[:n])
 	}
-	// fullName is the full name this PC keeps for its account.
+	// fullName is the full name this PC keeps for its account, when it
+	// is one of this PC's own (localAccount).
 	fullName = func() string {
-		if _, account, ok := strings.Cut(samName(), `\`); ok {
+		if account := localAccount(samName(), computerName()); account != "" {
 			return fullNameOf(account)
 		}
 		return ""
 	}
 	accountName = func() string { return os.Getenv("USERNAME") }
 	// samName is this account as DOMAIN\account, DOMAIN being this PC for
-	// one of its own.
+	// one of its own; computerName is this PC's name.
 	samName = func() string {
 		var buf [256]uint16
 		n := uint32(len(buf))
 		if windows.GetUserNameEx(windows.NameSamCompatible, &buf[0], &n) != nil {
+			return ""
+		}
+		return windows.UTF16ToString(buf[:n])
+	}
+	computerName = func() string {
+		var buf [windows.MAX_COMPUTERNAME_LENGTH + 1]uint16
+		n := uint32(len(buf))
+		if windows.GetComputerName(&buf[0], &n) != nil {
 			return ""
 		}
 		return windows.UTF16ToString(buf[:n])
@@ -215,6 +224,17 @@ var (
 		return windows.UTF16PtrToString((*windows.UserInfo10)(unsafe.Pointer(info)).FullName)
 	}
 )
+
+// localAccount is the account in sam, DOMAIN\account, when DOMAIN is this
+// PC (computer): a domain's account, away from its domain, may share its
+// name with one of this PC's, whose full name is someone else's.
+func localAccount(sam, computer string) string {
+	domain, account, ok := strings.Cut(sam, `\`)
+	if !ok || computer == "" || !strings.EqualFold(domain, computer) {
+		return ""
+	}
+	return account
+}
 
 // switchToService is the choice "Before anyone signs in" while the tray
 // runs this account's own server.
