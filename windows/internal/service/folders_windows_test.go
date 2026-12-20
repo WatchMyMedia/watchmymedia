@@ -93,6 +93,19 @@ func dacl(t *testing.T, path string) string {
 	return sd.String()
 }
 
+// toldToMove: err refuses p, above dir, where WatchMyMedia is installed,
+// and says how to move it.
+func toldToMove(t *testing.T, err error, p, dir string) {
+	t.Helper()
+	var n *NotOursError
+	if !errors.As(err, &n) || !strings.EqualFold(n.Dir, p) || n.Fix != fixMove(dir) {
+		t.Fatalf("want %s refused, with how to move %s, got %v", p, dir, err)
+	}
+	if !strings.HasSuffix(n.Error(), " so WatchMyMedia won't keep its files there. Install WatchMyMedia in Program Files, or in a new folder at the top of a drive, then delete "+dir+".") {
+		t.Errorf("the message doesn't say how to move the install: %s", n.Error())
+	}
+}
+
 func notOurs(t *testing.T, err error, dir, fix string) {
 	t.Helper()
 	var n *NotOursError
@@ -668,8 +681,8 @@ func TestTheFoldersAboveAnInstallFolderAreClosedToo(t *testing.T) {
 	// As a folder made at the top of a drive gets: Authenticated Users may
 	// change it, and so rename it.
 	protect(t, apps, "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;AU)")
-	notOurs(t, installDirClosed(exe), apps, fixInstall)
-	notOurs(t, SecureInstallDir(dir), apps, fixInstall)
+	toldToMove(t, installDirClosed(exe), apps, dir)
+	toldToMove(t, SecureInstallDir(dir), apps, dir)
 	notOurs(t, SecureInstallDir(filepath.Join(apps, "New")), apps, fixInstall)
 	if _, err := os.Stat(filepath.Join(apps, "New")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("made a folder under one the PC's users may rename: %v", err)
@@ -682,7 +695,7 @@ func TestTheFoldersAboveAnInstallFolderAreClosedToo(t *testing.T) {
 	protect(t, apps, closed)
 	// Deleting what is in the folder above renames this one.
 	protect(t, base, "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x40;;;AU)")
-	notOurs(t, installDirClosed(exe), base, fixInstall)
+	toldToMove(t, installDirClosed(exe), base, dir)
 	protect(t, base, closed)
 	// One another account owns, though it grants nothing.
 	users, err := windows.CreateWellKnownSid(windows.WinBuiltinUsersSid)
@@ -702,7 +715,7 @@ func TestTheFoldersAboveAnInstallFolderAreClosedToo(t *testing.T) {
 	// A link above it.
 	linked := filepath.Join(base, "Linked")
 	junction(t, linked, apps)
-	notOurs(t, installDirClosed(filepath.Join(linked, "WatchMyMedia", "WatchMyMedia.exe")), linked, fixInstall)
+	toldToMove(t, installDirClosed(filepath.Join(linked, "WatchMyMedia", "WatchMyMedia.exe")), linked, filepath.Join(linked, "WatchMyMedia"))
 	if err := installDirClosed(exe); err != nil {
 		t.Error(err)
 	}
