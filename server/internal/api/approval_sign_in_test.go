@@ -306,6 +306,7 @@ func TestApprovalSignInWithAPasskey(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(pool.Close)
 		d.Workers = pool
 	})
 	join := httptest.NewServer(pool)

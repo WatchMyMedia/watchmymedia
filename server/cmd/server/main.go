@@ -633,7 +633,9 @@ func serve(parent context.Context) error {
 	sessions.SetPlacer(pool)
 	handler := workers.Front(router, guard.Middleware(pool), workerKeys.Any)
 	// Stopping, the server forgets its workers first, so its plays' runs
-	// on them end at once.
+	// on them end at once; and the database closes only once what that
+	// writes (each worker's record saying when it left) is written.
+	defer pool.Close()
 	defer context.AfterFunc(ctx, pool.Close)()
 	log.Info("workers", "key", workerKeys.Any(), "key_in_config", cfg.Workers.Key != "", "placement", pool.Placement(), "placement_in_config", pool.PlacementConfigured())
 

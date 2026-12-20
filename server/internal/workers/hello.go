@@ -26,6 +26,14 @@ const (
 	// how many wait at once, the oldest dropped for a new one.
 	helloFor  = 30 * time.Second
 	maxHellos = 64
+	// joinHellosPerAddress is how many joins' hellos one address group
+	// holds at most: its next drops its own oldest, so no address pushes
+	// another's out, as one saying hello over and over with a machine's
+	// public key (which a hello carries in the clear) would push out the
+	// machine's own before its join lands. Workers behind one address
+	// (containers on a host's network) join together as the server
+	// starts, so it is more than an address's asks.
+	joinHellosPerAddress = 16
 	// maxHello is the most a hello's body may be.
 	maxHello = 1 << 10
 )
