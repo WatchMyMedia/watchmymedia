@@ -3,7 +3,6 @@ package winui
 import (
 	"os"
 	"os/exec"
-	"strings"
 	"syscall"
 	"testing"
 	"unsafe"
@@ -63,15 +62,31 @@ func TestATrayOpensAsAStandardUserFromAnElevatedDesktop(t *testing.T) {
 	if label := (*windows.Tokenmandatorylabel)(unsafe.Pointer(&buf[0])); !label.Label.Sid.Equals(medium) {
 		t.Fatalf("integrity %s, not medium", label.Label.Sid)
 	}
-	// Windows runs a program with it, which sees itself as a standard user.
-	cmd := exec.Command(`C:\Windows\System32\whoami.exe`, "/groups")
+	// Windows starts a program with it, and the program's own token is a
+	// standard user's at medium integrity, as the tray's will be.
+	cmd := exec.Command(`C:\Windows\System32\ping.exe`, "-n", "30", "127.0.0.1")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Token: syscall.Token(token)}
-	out, err := cmd.Output()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	p, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(cmd.Process.Pid))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(out), "S-1-16-8192") {
-		t.Fatalf("whoami doesn't run at medium integrity:\n%s", out)
+	defer windows.CloseHandle(p)
+	var started windows.Token
+	if err := windows.OpenProcessToken(p, windows.TOKEN_QUERY, &started); err != nil {
+		t.Fatal(err)
+	}
+	defer started.Close()
+	_ = windows.GetTokenInformation(started, windows.TokenIntegrityLevel, nil, 0, &n)
+	buf = make([]byte, n)
+	if err := windows.GetTokenInformation(started, windows.TokenIntegrityLevel, &buf[0], n, &n); err != nil {
+		t.Fatal(err)
+	}
+	if label := (*windows.Tokenmandatorylabel)(unsafe.Pointer(&buf[0])); started.IsElevated() || !label.Label.Sid.Equals(medium) {
+		t.Fatalf("the program started with it is elevated %v, at %s", started.IsElevated(), label.Label.Sid)
 	}
 }
 
