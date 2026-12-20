@@ -405,12 +405,16 @@ final class WorkerTests: XCTestCase {
         server.update { $0.state = "removed" }
         await eventually(10, "removed") { worker.status?.state == .removed }
         XCTAssertNil(worker.actionFailed, "the removal's page")
+        XCTAssertEqual(worker.rename("..."), "...")
+        server.update { $0.error = "server_changed" }
+        await eventually(10, "another fault") { worker.status?.error == .serverChanged }
+        XCTAssertNil(worker.actionFailed, "the same state, another fault's page")
 
         XCTAssertEqual(worker.rename("..."), "...")
         worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: "http://robin.local:27587"))
         XCTAssertNil(worker.actionFailed, "a server chosen")
 
-        server.update { $0.state = "joined" }
+        server.update { $0.state = "joined"; $0.error = nil }
         await eventually(10, "joined") { worker.status?.state == .joined }
         server.refuseServer = true
         worker.choose(ChosenServer(id: nil, name: "192.0.2.30", address: "http://192.0.2.30:27587"))
