@@ -127,9 +127,6 @@ final class FakeControlServer: @unchecked Sendable {
     }
     private var refuseServerOnQueue = false
 
-    /// Takes a change of server and closes the connection without an
-    /// answer, as one the app stopped waiting for: with `takes`, the
-    /// status then follows that server, as the program that took it.
     /// Leave's status goes out this long before its answer, as the real
     /// program's can.
     var leaveAnswersAfter: Double {
@@ -138,6 +135,9 @@ final class FakeControlServer: @unchecked Sendable {
     }
     private var leaveAnswersAfterOnQueue = 0.0
 
+    /// Takes a change of server and closes the connection without an
+    /// answer, as one the app stopped waiting for: with `takes`, the
+    /// status then follows that server, as the program that took it.
     var loseServerAnswer: (takes: Bool, server: FakeStatus.Server)? {
         get { queue.sync { loseServerAnswerOnQueue } }
         set { queue.sync { loseServerAnswerOnQueue = newValue } }
