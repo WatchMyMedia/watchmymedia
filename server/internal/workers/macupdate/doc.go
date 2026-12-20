@@ -50,29 +50,52 @@
 //  6. has the worker stop taking plays and its plays finish or move off
 //     (the program's drain), waiting up to Ceiling; past it the install is
 //     put off, never forced;
-//  7. checks the copy again, exchanges it and the installed app in one step
-//     (RENAME_SWAP) through both folders, held since they were checked, and
-//     undoes the swap unless the app's name then holds the checked copy and
-//     the staging folder the app the install started from; checks the app
-//     again where it now is, and puts the old one back if that fails;
-//  8. keeps the old app (Record.Kept) until the new program's first start,
-//     which checks the app again before anything runs from it
-//     (Installer.Confirm): once it passes, the old app goes; when it fails,
-//     the old app is put back, the version is recorded as failed, and the
-//     program stops, for the old one to start.
+//  7. checks the copy again; gives the staging folder the kept folder's
+//     name and saves a record naming the swap (Record.Kept, Swapping), on
+//     the disk with its folder, before it exchanges the copy and the
+//     installed app in one step (RENAME_SWAP) through both folders, held
+//     since they were checked. Only the swap changes the kept folder, so
+//     what that holds after says whether the swap happened, whatever the
+//     swap said. The swap is undone unless the app's name then holds the
+//     checked copy and the kept folder the app the install started from;
+//     the app is checked again where it now is, and the old one put back
+//     if that fails. A put back swaps out only that copy (or a link or
+//     file in its place), and swaps again what else it took out;
+//  8. keeps the old app until the new program's first start
+//     (Installer.Confirm, from the daemon and from an app's worker, which
+//     the daemon's worker also runs for what the app's way left in its
+//     account's folder), which settles it by what the app's name holds:
+//     the copy the install put there is checked again, and once it passes
+//     the old app goes; when it fails, the old app is put back, the
+//     version is recorded as failed, and the program stops, for the old
+//     one to start. Nothing at the name leaves the old app kept, the only
+//     one left; anything else is an app put there since, which stays, and
+//     the old app goes. An installer stopped after the record named its
+//     swap leaves the same to that start. A put back that fails holds the
+//     start (HeldError): nothing runs from the app in place, and the put
+//     back is tried again after a minute, doubling to an hour, with no
+//     check in between.
 //
 // What the checks leave: in the app's way the staging folder is the
-// person's, so another process of that account can open a file of the
-// copy before its last check and write through it after the swap. Nothing
-// before the swap sees that, and the check at the first start is what
-// finds it; a program the person's own account changed runs as that
-// account. A hard link made before the last check is refused by it, and
-// one made after is found at the first start. Where the launch daemon runs
-// the worker it alone installs (worker-update stands aside), from root's
-// folder, which no other account can write.
+// person's, so a process of the same account that opened a file of the
+// copy while it was staged can change it after the checks, and nothing
+// before the swap sees that. The first start's check runs inside the
+// program it checks, so it can't vouch for that program. The kernel
+// refuses changed pages of signed code, and the Mac app refuses a worker
+// program that isn't signed as the release is, before it runs it and once
+// it has started; it then runs the kept app's own program as
+// `worker-update --put-back <version>` (Installer.PutBack), which puts the
+// old app back and records the version as failed, not_signed with
+// DetailHelper. What such a process can still do is what it could already
+// do as that account. A hard link made before the last check is refused by
+// it, and one made after is found at the first start. Where the launch
+// daemon runs the worker it alone installs (worker-update stands aside),
+// from root's folder, which no other account can write, and launchd runs
+// the daemon's helper only if it meets the service's launch constraint.
 //
 // It keeps a record of its tries in the private folder (Record), backs a
-// version off from an hour, doubling to a day, after it fails, and lets
+// version off from an hour, doubling to a day, after it fails, keeping the
+// count across an install until that version is seen running, and lets
 // three installs succeed in an hour and six in a day.
 //
 // A build without the feed's key or the signing team (a local build) has no
