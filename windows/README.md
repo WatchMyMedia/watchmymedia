@@ -238,8 +238,11 @@ from the tray. It checks the installer's two signatures
 and that its version resource says that version, keeps a checked installer for
 the next try, waits for the installer and records each try, its exit code and
 why it failed in `HKLM\SOFTWARE\WatchMyMedia\Worker update`, where the tray
-reads it. After a failure it waits an hour before it tries any version, then
-twice as long each time, a day at most. Someone can also install it from the tray's menu, which runs the same
+reads it. After a failure it waits an hour before it tries any version for the
+same asker, then twice as long each time, a day at most. The service and the
+workers of people signed in keep their waits apart, and a version it won't
+install, because it isn't released or isn't newer, isn't a failure: it tries
+the next one asked for. Someone can also install it from the tray's menu, which runs the same
 step with `-update-to` after Windows asks for an administrator. It works in
 `%ProgramData%\WatchMyMedia Worker Update`, which only SYSTEM and Administrators
 may open, and logs to `update.log` there.

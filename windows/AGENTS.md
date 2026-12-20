@@ -153,8 +153,12 @@ This is a separate, pure-Go module. The server remains in `server/`.
     Keep that split: SYSTEM never installs an older release or a beta on a
     standard user's word. It keeps its record in
     `HKLM\SOFTWARE\WatchMyMedia\Worker update` (`Last`): after a failure
-    every version waits an hour, then longer each time (`Retry`), so asking
-    for versions in turn doesn't skip the wait. With
+    every version the same asker asks for waits an hour, then longer each
+    time (`Retry`), so asking for versions in turn doesn't skip the wait.
+    The service and the signed-in workers keep separate waits (`Waits`), so
+    a standard user's failed asks never hold back the service's, and an ask
+    refused before any install (not released, not newer, the wrong kind)
+    counts toward neither: the step tries the next ask instead (`First`). With
     Update automatically off, or after a failure, the menu offers the install,
     and Windows asks for an administrator only after that click. The
     installer closes the trays in every session and reopens them, and on a

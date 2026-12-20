@@ -119,7 +119,7 @@ func TestTheVersionTheWorkerAsksForIsInstalledAndWaitedFor(t *testing.T) {
 	if len(b.ran) != 1 || b.ran[0] != "WatchMyMedia-3.3.1-x64-setup.exe /S /START WatchMyMedia 3.3.1's installer" {
 		t.Errorf("ran %q", b.ran)
 	}
-	if a := b.rec.a; a.Version != "3.3.1" || a.Running || a.Installing || a.Problem != "" || a.Failures != 0 {
+	if a := b.rec.a; a.Version != "3.3.1" || a.Running || a.Installing || a.Problem != "" || a.Service.Failures != 0 {
 		t.Errorf("kept %+v", a)
 	}
 	// While the installer ran, the tray read that it was installing, not
@@ -243,7 +243,7 @@ func TestAFailedInstallWaitsLongerEachTime(t *testing.T) {
 	if want := "the installer for WatchMyMedia 3.3.1 stopped with code 1, and changed nothing: C:\\Program Files\\WatchMyMedia\\x was made by another account, so WatchMyMedia won't keep its files there."; err == nil || err.Error() != want {
 		t.Fatalf("a failed install: %v", err)
 	}
-	if a := b.rec.a; a.Failures != 1 || a.Code != 1 || a.Running || !strings.HasSuffix(a.Problem, "won't keep its files there.") {
+	if a := b.rec.a; a.Service.Failures != 1 || a.Code != 1 || a.Running || !strings.HasSuffix(a.Problem, "won't keep its files there.") {
 		t.Errorf("kept %+v", a)
 	}
 	if _, err := os.Stat(filepath.Join(b.u.Work, InstallerSaid)); !os.IsNotExist(err) {
@@ -257,7 +257,7 @@ func TestAFailedInstallWaitsLongerEachTime(t *testing.T) {
 	}
 	b.now = b.now.Add(2 * time.Minute)
 	_ = b.u.Install(ctx, "3.3.1", ByService)
-	if len(b.ran) != 2 || b.rec.a.Failures != 2 {
+	if len(b.ran) != 2 || b.rec.a.Service.Failures != 2 {
 		t.Fatalf("didn't try after the hour: %v %+v", b.ran, b.rec.a)
 	}
 	b.now = b.now.Add(90 * time.Minute)
@@ -353,18 +353,124 @@ func TestFailuresWaitWhicheverVersionIsAsked(t *testing.T) {
 			t.Fatalf("look %d, for %s, ran %q (fetched %d) within the hour of a failure", i, v, b.ran, b.fetched)
 		}
 	}
-	if a := b.rec.a; a.Failures != 1 {
+	if a := b.rec.a; a.Service.Failures != 1 {
 		t.Errorf("kept %+v", a)
 	}
 	b.now = b.now.Add(30 * time.Minute)
 	_ = b.u.Install(ctx, "3.3.1", ByService)
-	if len(b.ran) != 2 || b.rec.a.Failures != 2 {
+	if len(b.ran) != 2 || b.rec.a.Service.Failures != 2 {
 		t.Fatalf("after the hour: ran %q, kept %+v", b.ran, b.rec.a)
 	}
 	// One try at a time, of any version.
 	b.rec.a = Attempt{Version: "3.3.1", At: b.now, Running: true}
 	if try, _, _ := Decide("3.3.2", "3.3.0", b.rec.a, b.now.Add(time.Minute), ByAdmin); try {
 		t.Error("started 3.3.2 while 3.3.1 installs")
+	}
+}
+
+// The service's asks and signed-in workers' wait apart: a person, who may
+// write their own ask, can't make the service's wait by failing, and the
+// service's failures don't hold back a worker's.
+func TestEachAskerWaitsOnlyAfterItsOwnFailures(t *testing.T) {
+	ctx := context.Background()
+	b := newUpdateBench(t)
+	b.code = 1
+	_ = b.u.Install(ctx, "3.3.1", ByWorker)
+	b.now = b.now.Add(10 * time.Minute)
+	_ = b.u.Install(ctx, "3.3.1", ByService)
+	if len(b.ran) != 2 {
+		t.Fatalf("a worker's failure made the service wait: ran %q", b.ran)
+	}
+	if a := b.rec.a; a.Worker.Failures != 1 || a.Service.Failures != 1 || !a.Service.FailedAt.Equal(b.now) {
+		t.Errorf("kept %+v", a)
+	}
+	b.now = b.now.Add(10 * time.Minute)
+	_ = b.u.Install(ctx, "3.3.1", ByWorker)
+	_ = b.u.Install(ctx, "3.3.1", ByService)
+	if len(b.ran) != 2 {
+		t.Errorf("tried again within each one's hour: ran %q", b.ran)
+	}
+	// Someone at the tray waits for neither and adds to neither.
+	_ = b.u.Install(ctx, "3.3.1", ByAdmin)
+	if a := b.rec.a; len(b.ran) != 3 || a.Worker.Failures != 1 || a.Service.Failures != 1 {
+		t.Errorf("at the tray: ran %q, kept %+v", b.ran, a)
+	}
+	// A success clears only the asker's own failures.
+	b.code = 0
+	b.now = b.now.Add(time.Hour)
+	_ = b.u.Install(ctx, "3.3.1", ByService)
+	if a := b.rec.a; len(b.ran) != 4 || a.Service.Failures != 0 || a.Worker.Failures != 1 {
+		t.Errorf("after the service's success: ran %q, kept %+v", b.ran, a)
+	}
+}
+
+// An ask refused before any install (not out for Windows, left to an
+// administrator, never installed) is no failure: nobody waits after it,
+// and it keeps the failures before it, in its record and in the record
+// while an installer runs.
+func TestAnAskRefusedBeforeAnyInstallCountsForNothing(t *testing.T) {
+	ctx := context.Background()
+	b := newUpdateBench(t)
+	for _, v := range []string{"99.0.0", "3.3.2"} {
+		_ = b.u.Install(ctx, v, ByWorker)
+	}
+	if a := b.rec.a; len(b.ran) != 0 || !a.NotReleased || a.Worker.Failures != 0 || a.Service.Failures != 0 {
+		t.Fatalf("ran %q, kept %+v", b.ran, a)
+	}
+	if err := b.u.Install(ctx, "3.3.1", ByWorker); err != nil || len(b.ran) != 1 {
+		t.Fatalf("waited after a version not out for Windows: %v %q", err, b.ran)
+	}
+
+	b = newUpdateBench(t)
+	b.code = 1
+	_ = b.u.Install(ctx, "3.3.1", ByService)
+	_ = b.u.Install(ctx, "3.3.1", ByWorker)
+	for _, ask := range []Ask{{"3.4.0-beta.1", ByWorker}, {"3.2.3", ByWorker}, {"3.3.9", ByService}, {"x", ByService}} {
+		b.now = b.now.Add(5 * time.Minute)
+		_ = b.u.Install(ctx, ask.Version, ask.By)
+		if a := b.rec.a; a.Service.Failures != 1 || a.Worker.Failures != 1 || a.Problem == "" {
+			t.Fatalf("after %+v, kept %+v", ask, a)
+		}
+	}
+	_ = b.u.Install(ctx, "3.3.1", ByService)
+	_ = b.u.Install(ctx, "3.3.1", ByWorker)
+	if len(b.ran) != 2 {
+		t.Fatalf("a refusal ended the wait: ran %q", b.ran)
+	}
+	b.now = b.now.Add(time.Hour)
+	_ = b.u.Install(ctx, "3.3.1", ByService)
+	if len(b.ran) != 3 || b.during.Service.Failures != 1 || b.during.Worker.Failures != 1 || !b.during.Running {
+		t.Errorf("while installing, kept %+v", b.during)
+	}
+	if a := b.rec.a; a.Service.Failures != 2 || a.Worker.Failures != 1 {
+		t.Errorf("kept %+v", a)
+	}
+}
+
+// The task tries each worker's ask in turn, the service's first, and
+// installs the first worth a try: one person's ask that is refused, not
+// out for Windows, or waiting doesn't hold back the next.
+func TestTheFirstAskWorthATryIsInstalled(t *testing.T) {
+	ctx := context.Background()
+	b := newUpdateBench(t)
+	err := b.u.First(ctx, []Ask{{"3.4.0-beta.1", ByWorker}, {"3.3.2", ByWorker}, {"3.2.3", ByService}, {"3.3.1", ByWorker}, {"3.3.1", ByService}})
+	if err != nil || len(b.ran) != 1 || b.rec.a.Version != "3.3.1" {
+		t.Fatalf("%v: ran %q, kept %+v", err, b.ran, b.rec.a)
+	}
+	// One install a look: a try that fails ends it.
+	b = newUpdateBench(t)
+	b.code = 1
+	if err := b.u.First(ctx, []Ask{{"3.3.1", ByService}, {"3.3.1", ByWorker}}); err == nil || len(b.ran) != 1 {
+		t.Fatalf("%v: ran %q", err, b.ran)
+	}
+	// The service waits after it; a signed-in worker's ask doesn't.
+	b.now = b.now.Add(10 * time.Minute)
+	_ = b.u.First(ctx, []Ask{{"3.3.1", ByService}, {"3.3.1", ByWorker}})
+	if len(b.ran) != 2 || b.rec.a.Worker.Failures != 1 {
+		t.Errorf("ran %q, kept %+v", b.ran, b.rec.a)
+	}
+	if err := b.u.First(ctx, nil); err != nil {
+		t.Error(err)
 	}
 }
 

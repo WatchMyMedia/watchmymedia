@@ -21,7 +21,7 @@ func TestTheUpdateTaskTakesBothFormsOfAVersion(t *testing.T) {
 			t.Errorf("%s over %s wasn't installed", c.v, c.installed)
 		}
 	}
-	failed := Attempt{Version: "3.3.1", At: now, Problem: "it stopped with code 1", Failures: 1, FailedAt: now}
+	failed := Attempt{Version: "3.3.1", At: now, Problem: "it stopped with code 1", Service: Waits{Failures: 1, FailedAt: now}}
 	if !failed.Failed("v3.3.1") || !failed.Failed("3.3.1") || failed.Failed("3.3.2") {
 		t.Error("a failed try isn't the version's whichever its form")
 	}

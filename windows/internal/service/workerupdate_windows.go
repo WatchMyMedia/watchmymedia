@@ -46,11 +46,7 @@ func updateWorker(o Options) error {
 	if o.UpdateTo != "" {
 		return u.Install(ctx, o.UpdateTo, ByAdmin)
 	}
-	v, by, err := askedVersion(l.line)
-	if err != nil || v == "" {
-		return err
-	}
-	return u.Install(ctx, v, by)
+	return u.First(ctx, asks(l.line))
 }
 
 // CheckReasonFile is -check-reason, which the installer runs on its
@@ -128,18 +124,20 @@ func UpdateLog(line string) {
 	l.line(line)
 }
 
-// askedVersion is the version a worker on this PC asks for, and who asks:
-// the service's, from its folder once that and its update.json are only
-// SYSTEM's, Administrators' and the service's (serviceAsk), or else a
-// signed-in person's worker's, read as that person, so that nothing they
-// point their file at is read for them.
-func askedVersion(log func(string)) (string, Asker, error) {
+// asks are the versions workers on this PC ask for, and who asks, in the
+// order the task tries them (Updater.First): the service's, from its
+// folder once that and its update.json are only SYSTEM's, Administrators'
+// and the service's (serviceAsk), then each signed-in person's worker's,
+// read as that person, so that nothing they point their file at is read
+// for them.
+func asks(log func(string)) []Ask {
+	var all []Ask
 	if dir, err := WorkerDir(); err == nil {
 		account, _ := lookupAccount(WorkerAccount)
 		v, err := serviceAsk(dir, account)
 		switch {
 		case err == nil:
-			return v, ByService, nil
+			all = append(all, Ask{v, ByService})
 		case !gone(err):
 			log("The service's " + UpdateFile + " wasn't read: " + err.Error())
 		}
@@ -147,15 +145,15 @@ func askedVersion(log func(string)) (string, Asker, error) {
 	var sessions *windows.WTS_SESSION_INFO
 	var count uint32
 	if err := windows.WTSEnumerateSessions(0, 0, 1, &sessions, &count); err != nil {
-		return "", ByWorker, nil
+		return all
 	}
 	defer windows.WTSFreeMemory(uintptr(unsafe.Pointer(sessions)))
 	for _, s := range unsafe.Slice(sessions, count) {
 		if v := askedIn(s.SessionID); v != "" {
-			return v, ByWorker, nil
+			all = append(all, Ask{v, ByWorker})
 		}
 	}
-	return "", ByWorker, nil
+	return all
 }
 
 // serviceAsk reads the service's update.json in dir, when nobody but
