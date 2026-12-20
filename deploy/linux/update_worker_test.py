@@ -469,6 +469,22 @@ class UpdateWorkerTest(unittest.TestCase):
         return subprocess.run(['sh', '-c', f'{prelude}\n{call}', 'update-worker', str(self.file)], capture_output=True,
                               text=True, timeout=30, env={'PATH': str(self.bin), **env})
 
+    def test_what_root_keeps_is_written_whole_or_not_at_all(self):
+        # A write that fails, as on a full disk, leaves what was kept:
+        # follow runs where set -e doesn't stop at a failed command.
+        self.kept.mkdir()
+        for name in ('failed', 'floor', 'moved'):
+            with self.subTest(name=name):
+                (self.kept / name).write_text('3 3.4.0\n')
+                result = self.functions(f'printf() {{ return 1; }}\nif keep {name} "4 3.4.0"; then exit 0; else exit 1; fi',
+                                        WMM_UPDATE_STATE=str(self.kept))
+                self.assertEqual(1, result.returncode, result.stderr)
+                self.assertEqual('3 3.4.0\n', (self.kept / name).read_text())
+                self.assertFalse((self.kept / f'{name}.new').exists())
+                result = self.functions(f'keep {name} "4 3.4.0"', WMM_UPDATE_STATE=str(self.kept))
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual('4 3.4.0\n', (self.kept / name).read_text())
+
     def test_a_releases_version_is_one_line_of_its_own_characters(self):
         # grep matches each line alone, so a second line, or a character
         # grep's pattern would never see, has to be refused before it.

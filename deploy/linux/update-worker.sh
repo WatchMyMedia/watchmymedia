@@ -116,10 +116,13 @@ installed_version() {
 }
 
 # keep NAME TEXT: writes TEXT to the state file NAME, whole or not at all.
+# follow runs where set -e doesn't stop at a failed command, so a write
+# that fails, as on a full disk, must not go on to the move: an empty
+# failed would start the tries' spacing over, and an empty floor or moved
+# would lift their limits.
 keep() {
-  mkdir -p "$state"
-  printf '%s\n' "$2" > "$state/$1.new"
-  mv -f "$state/$1.new" "$state/$1"
+  mkdir -p "$state" && printf '%s\n' "$2" > "$state/$1.new" && mv -f "$state/$1.new" "$state/$1" \
+    || { rm -f "$state/$1.new"; return 1; }
 }
 kept() { head -n 1 "$state/$1" 2>/dev/null || true; }
 
