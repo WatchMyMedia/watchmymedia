@@ -626,6 +626,27 @@ final class WorkerTests: XCTestCase {
         }
     }
 
+    /// The put back as the app starts it, run by the real program (set
+    /// WATCHMYMEDIA_MAC_TEST_SERVER to a built `watchmymedia`): it takes
+    /// the app's arguments and environment, finds the worker's folder, and,
+    /// with nothing kept there, refuses in the worker's log.
+    func testThePutBackRunsTheRealCommand() async throws {
+        guard let binary = ProcessInfo.processInfo.environment["WATCHMYMEDIA_MAC_TEST_SERVER"] else {
+            throw XCTSkip("set WATCHMYMEDIA_MAC_TEST_SERVER to a built server for the real put back")
+        }
+        let kept = KeptApp.program(in: harness.folder)
+        try FileManager.default.createDirectory(at: kept.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: binary), to: kept)
+        let log = harness.root.appendingPathComponent("logs/worker.log")
+        let installer = WorkerInstaller(program: harness.root.appendingPathComponent("watchmymedia"), logURL: log,
+                                        every: .seconds(60), check: StandInCheck())
+        XCTAssertTrue(installer.putBack("3.3.2", folder: harness.folder))
+        await eventually(30, "its answer in the log") {
+            ((try? String(contentsOf: log, encoding: .utf8)) ?? "").contains("the installer keeps no app to put back for that version")
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: harness.folder.appendingPathComponent("update/lock").path), "it took the installer's lock")
+    }
+
     /// A put back that failed leaves this app as it was, and the next time
     /// it opens it isn't tried again for the same version: the card says
     /// to download it again. Once the program passes, it's forgotten.
