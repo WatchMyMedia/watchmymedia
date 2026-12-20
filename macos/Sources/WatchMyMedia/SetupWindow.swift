@@ -676,6 +676,10 @@ struct FaultCard: View {
                 return Words(title: title,
                     text: "This Mac couldn't install \(version). It tries again by itself\(when), or install \(version) on this Mac yourself, and it joins.",
                     mark: .warning, fixes: [])
+            case .development:
+                return Words(title: title,
+                    text: "\(version) is a development build, which this Mac can't download. Install the same build on this Mac, or a release on \(server), and it joins by itself.",
+                    mark: .warning, fixes: [byHand])
             }
         case .refused:
             return Words(title: "\(server) no longer lets this Mac in",

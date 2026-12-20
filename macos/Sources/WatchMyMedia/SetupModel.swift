@@ -130,6 +130,8 @@ enum UpdateHold: Equatable, Hashable, CaseIterable {
     /// This copy can't update itself, such as a development build.
     case noInstaller
     case failed
+    /// The server runs a development build, which no update feed lists.
+    case development
 
     init(_ failure: WorkerStatus.Update.Failure?, detail: WorkerStatus.Update.Detail? = nil) {
         switch failure {
@@ -193,6 +195,7 @@ extension SetupFault {
             case .system: return (.problem, "macOS didn't let it install · trying again")
             case .noInstaller: return (.problem, "This Mac can't get \(version) by itself")
             case .failed: return (.problem, "Couldn't install \(version) · trying again")
+            case .development: return (.problem, "A development build · install it by hand")
             }
         default: return nil
         }
@@ -326,8 +329,14 @@ struct SetupContext: Equatable {
         if Versions.serverIsBehind(server) {
             return .fault(.serverBehind(server: server, mac: appVersion))
         }
-        // The program names the version once the server has proved it.
-        guard let update = status.update else { return .updating(version: server, step: .getting) }
+        // The program names the version once the server has proved it, and
+        // never one that isn't a release's.
+        guard let update = status.update else {
+            if !server.isEmpty, !Versions.isRelease(server) {
+                return .fault(.cantUpdate(version: server, why: .development, retry: nil))
+            }
+            return .updating(version: server, step: .getting)
+        }
         guard status.updatesAutomatically else {
             return .fault(.cantUpdate(version: update.version, why: .turnedOff, retry: nil))
         }

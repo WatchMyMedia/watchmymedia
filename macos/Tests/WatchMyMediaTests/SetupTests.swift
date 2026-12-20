@@ -102,6 +102,29 @@ final class SetupTests: XCTestCase {
                        "the program names the version once the server proved it")
     }
 
+    /// A server on a development build: the program names no update for a
+    /// version no feed lists, so this Mac says how to get it rather than
+    /// Updating for ever.
+    func testADevelopmentServerSaysToInstallByHand() throws {
+        let json = #"{"rev":1,"state":"needs_update","server":{"id":"s","name":"Robin's server","address":"http://192.0.2.10:27587","version":"v3.3.0-87-gabcdef"},"plays":0,"maxPlays":0,"measuredPlays":7,"paused":false,"name":"Mac"}"#
+        let development = try JSONDecoder.watchMyMedia.decode(WorkerStatus.self, from: Data(json.utf8))
+        let fault = SetupFault.cantUpdate(version: "3.3.0-87-gabcdef", why: .development, retry: nil)
+        XCTAssertEqual(joining.page(for: development), .fault(fault))
+        XCTAssertEqual(SetupContext(step: .joining, appVersion: "3.3.0").page(for: development), .fault(fault))
+        let words = FaultCard.words(fault, server: "Robin's server", code: nil)
+        XCTAssertEqual(words.title, "Robin's server is on 3.3.0-87-gabcdef")
+        XCTAssertEqual(words.text, "3.3.0-87-gabcdef is a development build, which this Mac can't download. Install the same build on this Mac, or a release on Robin's server, and it joins by itself.")
+        XCTAssertEqual(words.mark, .warning)
+        XCTAssertEqual(words.fixes.map(\.fix), [.openServer])
+        let menu = WorkerSummary.of(development, server: "Robin's server", running: true, lastReached: nil, setUp: true, app: "3.3.0")
+        XCTAssertEqual(menu.title, "Robin's server is on 3.3.0-87-gabcdef")
+        XCTAssertEqual(menu.detail, "A development build · install it by hand")
+        XCTAssertEqual(menu.mark, .problem)
+        // A release, and a version not known yet, are still being got.
+        XCTAssertEqual(joining.page(for: status(.needsUpdate, server: "3.4.0-rc.1")), .updating(version: "3.4.0-rc.1", step: .getting))
+        XCTAssertEqual(joining.page(for: status(.needsUpdate, server: "")), .updating(version: "", step: .getting))
+    }
+
     /// From the floor up, a server older than this Mac is followed down;
     /// only one below the floor needs an update first.
     func testAnOlderServerFromTheFloorUpIsFollowedDown() {
