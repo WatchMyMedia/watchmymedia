@@ -158,12 +158,19 @@ func (req *askRequest) sign(key ed25519.PrivateKey, nonceW, nonceS []byte) {
 // asked for (and the request withdrawn) with, the name the machine will
 // join as, and the server with its public key, which the machine pins.
 type askReply struct {
-	ID        string     `json:"id"`
-	Code      string     `json:"code"`
-	Secret    string     `json:"secret"`
-	Name      string     `json:"name"`
+	ID     string `json:"id"`
+	Code   string `json:"code"`
+	Secret string `json:"secret"`
+	Name   string `json:"name"`
+	// ExpiresAt is when the server forgets the request, by the server's
+	// clock; ExpiresIn the seconds left as it answered, which the machine
+	// counts on its own clock (until), since the two clocks can differ.
 	ExpiresAt time.Time  `json:"expiresAt"`
+	ExpiresIn int        `json:"expiresIn,omitempty"`
 	Server    serverInfo `json:"server"`
+	// until is when the request runs out by the machine's own clock:
+	// ExpiresIn from when the answer came.
+	until time.Time
 }
 
 // requestID is whether id is a request's ID as the server makes them
@@ -660,7 +667,7 @@ func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
 	if old := s.asks.again(public, from); old != nil {
 		// Asked again from where it asked, within its ten minutes: the
 		// request and code stay, and the admin's list doesn't change.
-		_ = writeJSON(w, askReply{ID: old.ID, Code: old.Code, Secret: old.secret, Name: old.Name, ExpiresAt: old.ExpiresAt, Server: s.info(key)})
+		_ = writeJSON(w, askReply{ID: old.ID, Code: old.Code, Secret: old.secret, Name: old.Name, ExpiresAt: old.ExpiresAt, ExpiresIn: seconds(old.ExpiresAt.Sub(now)), Server: s.info(key)})
 		return
 	}
 	s.noteName(r.Context())
@@ -678,7 +685,7 @@ func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
 	// screen or log, which proves it is the machine they mean.
 	s.log.Info("a machine asks to join as a worker: approve it in Settings › Transcoding with the code it shows", "worker", p.Name, "install", p.Install, "from", from)
 	s.changed()
-	_ = writeJSON(w, askReply{ID: p.ID, Code: p.Code, Secret: p.secret, Name: p.Name, ExpiresAt: p.ExpiresAt, Server: s.info(key)})
+	_ = writeJSON(w, askReply{ID: p.ID, Code: p.Code, Secret: p.secret, Name: p.Name, ExpiresAt: p.ExpiresAt, ExpiresIn: seconds(askFor), Server: s.info(key)})
 }
 
 // cleanMachineID is v when it is a machine's ID as one is kept (up to
