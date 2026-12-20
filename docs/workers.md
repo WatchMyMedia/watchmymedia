@@ -237,7 +237,9 @@ trying, and running the command again shows the code once it has.
   6 hours. The worker never moves to a version from before workers joined by approval
   (3.3.0), nor more than once in 15 minutes.
 - The system's own updates (`apt upgrade`, `dnf upgrade`) leave the worker alone, so they
-  never take it past its server: the package pins its own version for apt, and for dnf
+  never take it past its server: the package pins its own version for apt
+  (`/etc/apt/preferences.d/watchmymedia-worker.pref`; a pin of yours on the whole
+  repository doesn't change that, one of yours for `watchmymedia-worker` does), and for dnf
   hides every repository's versions of the worker, WatchMyMedia's and any other
   (`/etc/dnf/repos.override.d/50-watchmymedia-worker.repo`). Only its update unit moves
   it, reading WatchMyMedia's repository alone, so another repository that is down doesn't

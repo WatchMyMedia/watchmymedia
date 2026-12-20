@@ -410,10 +410,16 @@ class Checks:
             self.assertEqual((HERE / 'leave-worker.sh').read_text(), text['/usr/lib/watchmymedia/leave-worker'])
             # apt keeps it on the version it is: the one dpkg has for the package.
             pin = text['/etc/apt/preferences.d/watchmymedia-worker.pref']
-            self.assertTrue(pin.endswith(f'\nPackage: watchmymedia-worker\nPin: version {package.version}\n'
-                                         'Pin-Priority: 1001\n'), pin)
-            self.assertFalse([line for line in pin.splitlines() if not line.startswith(
+            # Its own version first, then every other, so that an admin's
+            # pin on the whole repository never reaches the worker.
+            records = [[line for line in record.splitlines() if not line.startswith('Explanation: ')]
+                       for record in pin.strip().split('\n\n')]
+            self.assertEqual([['Package: watchmymedia-worker', f'Pin: version {package.version}', 'Pin-Priority: 1001'],
+                              ['Package: watchmymedia-worker', 'Pin: version *', 'Pin-Priority: 100']], records)
+            # Nothing but pin records, one blank line between two.
+            self.assertFalse([line for line in pin.splitlines() if line and not line.startswith(
                 ('Explanation: ', 'Package: ', 'Pin: ', 'Pin-Priority: '))], pin)
+            self.assertNotIn('\n\n\n', pin)
         if repository and armored:
             keyring = build.dearmor(armored)
             self.assertEqual(keyring, package.heads['/usr/share/keyrings/watchmymedia-archive-keyring.gpg'])

@@ -867,6 +867,17 @@ case "$kind" in
   rpm) rpm -i "$other_older" ;;
 esac || fail "the stand-in for the machine's other packages did not install"
 if [ "$kind" = deb ]; then
+  # An admin's pin on the whole repository, at any priority, doesn't reach
+  # the worker: its own records come first.
+  for priority in 1001 1100 32767; do
+    printf '%s\n' 'Package: *' 'Pin: release o=WatchMyMedia' "Pin-Priority: $priority" > /etc/apt/preferences.d/00-wmm-admin
+    said=$(env DEBIAN_FRONTEND=noninteractive apt-get dist-upgrade -y \
+      -o Dir::Etc::SourceList=sources.list.d/watchmymedia.sources -o Dir::Etc::SourceParts=- 2>&1) \
+      || { echo "$said"; fail "apt-get dist-upgrade"; }
+    at "$older_worker" "with an admin's pin on the repository at $priority, apt-get dist-upgrade leaves the worker"
+  done
+  rm -f /etc/apt/preferences.d/00-wmm-admin
+  dpkg -i "$other_older" >/dev/null || fail "the stand-in for the machine's other packages did not install again"
   said=$(env DEBIAN_FRONTEND=noninteractive apt-get upgrade -y -o Dir::Etc::SourceList=sources.list.d/watchmymedia.sources \
     -o Dir::Etc::SourceParts=- 2>&1) || { echo "$said"; fail "apt-get upgrade"; }
   check "the worker's package pins its own version" grep -qx "Pin: version $older_worker" /etc/apt/preferences.d/watchmymedia-worker.pref

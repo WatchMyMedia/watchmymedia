@@ -6,3 +6,12 @@ Explanation: package carries this file with its own version, and its removal tak
 Package: watchmymedia-worker
 Pin: version @VERSION@
 Pin-Priority: 1001
+
+Explanation: Every other version of the worker, from any repository. apt matches
+Explanation: a package's own records before those for all packages, so a pin of
+Explanation: yours on a whole repository, whatever its priority, doesn't move the
+Explanation: worker; one of yours for watchmymedia-worker, in a file read before
+Explanation: this one, does.
+Package: watchmymedia-worker
+Pin: version *
+Pin-Priority: 100
