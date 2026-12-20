@@ -175,6 +175,19 @@ func TestStartsHasTodaysThreeChoices(t *testing.T) {
 	}
 }
 
+// Moving out of the service, the window says how the worker starts next.
+func TestSwitchingOutOfTheServiceSaysHowItStarts(t *testing.T) {
+	for to, want := range map[Starts]string{
+		StartsAtSignIn:   "Switching to start when Jo signs in",
+		StartsWhenOpened: "Switching to start when Jo opens WatchMyMedia",
+		StartsAsService:  "Switching to a service",
+	} {
+		if got := SwitchingTo(to, "Jo"); got != want {
+			t.Errorf("%q, not %q", got, want)
+		}
+	}
+}
+
 // Let go for a reason this app doesn't know: the same words and fixes in
 // setup and at the top of Settings.
 func TestNoLongerLetInSaysItsKeyNoLongerWorks(t *testing.T) {

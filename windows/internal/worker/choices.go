@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -28,6 +29,16 @@ func (s Starts) Label(person string) string {
 		return "Before anyone signs in"
 	}
 	return "When " + person + " opens WatchMyMedia"
+}
+
+// SwitchingTo is the title of the window that moves the worker out of the
+// service, to start as to says: "Switching to start when Jo signs in".
+func SwitchingTo(to Starts, person string) string {
+	if to == StartsAsService {
+		return "Switching to a service"
+	}
+	label := to.Label(person)
+	return "Switching to start " + strings.ToLower(label[:1]) + label[1:]
 }
 
 // StartsChoices are the three, in Settings' order.

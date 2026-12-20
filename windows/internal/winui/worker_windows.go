@@ -631,7 +631,7 @@ func (w *workerUI) changeStarts(owner uintptr, to worker.Starts) {
 	}
 	switch {
 	case change.Install && w.installService(owner):
-	case change.Remove && w.removeService(owner, "Switching to "+to.Label(displayName())):
+	case change.Remove && w.removeService(owner, worker.SwitchingTo(to, displayName())):
 	default:
 		return
 	}
