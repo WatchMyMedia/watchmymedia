@@ -241,9 +241,13 @@ if (!$image.StartsWith('"' + $moved + '\') -or (Start-Mode) -ne 'Auto') { throw 
 if ((Sign-In) -ne $movedExe) { throw "Moved, sign-in starts $(Sign-In)" }
 if ((Get-ItemProperty 'HKLM:\SOFTWARE\WatchMyMedia').InstallLocation -ne $moved) { throw 'Moved, the install is still recorded in the old folder' }
 if (!(Test-Path (Join-Path $old 'WatchMyMedia.exe'))) { throw 'The old folder was changed, which its owner deletes' }
+# The service goes with its library, as the uninstaller's box to delete it
+# does; a silent uninstall keeps it.
+$p = Start-Process (Join-Path $moved 'WatchMyMedia.exe') -ArgumentList @('-no-browser', '-service', 'remove', '-remove-data') -Wait -PassThru
+if ($p.ExitCode -ne 0 -or (Test-Path $serviceData)) { throw "The service and its library weren't removed: exit $($p.ExitCode)" }
 $p = Start-Process (Join-Path $moved 'uninstall.exe') -ArgumentList @('/S', ('_?=' + $moved)) -Wait -PassThru
 if ($p.ExitCode -ne 0) { throw "Uninstall exit $($p.ExitCode)" }
-Get-Item $moved, $tools, $serviceData -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
+Get-Item $moved, $tools -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
 Remove-ItemProperty $run WatchMyMedia -ErrorAction SilentlyContinue
 Install-App
 try {
