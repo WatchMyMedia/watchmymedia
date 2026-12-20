@@ -130,7 +130,8 @@ final class WordingTests: XCTestCase {
     func testChangesAreSpoken() throws {
         XCTAssertTrue(try source("SetupWindow.swift").contains("AccessibilityNotification.Announcement(text).post()"))
         XCTAssertTrue(try source("App.swift").contains(".accessibilityLabel(model.menuBarLabel)"))
-        XCTAssertTrue(try source("WorkerMenu.swift").contains("Image(nsImage: summary.mark.dot)"))
+        XCTAssertTrue(try source("WorkerMenu.swift").contains("StatusRow(title: summary.title, dot: summary.mark.dot)"))
+        XCTAssertTrue(try source("MenuRows.swift").contains("Label { text } icon: { Image(nsImage: dot) }"))
     }
 }
 
