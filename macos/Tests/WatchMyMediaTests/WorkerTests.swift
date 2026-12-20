@@ -312,7 +312,7 @@ final class WorkerTests: XCTestCase {
         await eventually(10, "the follow request") {
             server.requests.contains(#"POST /api/control/server {"address":"http://192.0.2.20:27587","id":"srv-sam"}"#)
         }
-        XCTAssertNil(harness.keys.key)
+        await eventually(10, "the key to go once the program took it") { harness.keys.key == nil }
         XCTAssertFalse(worker.hasKey)
         XCTAssertEqual(worker.chosen?.id, "srv-sam")
         await withCheckedContinuation { done in worker.stop { done.resume() } }
@@ -335,6 +335,11 @@ final class WorkerTests: XCTestCase {
         await eventually(10, "the failure") { worker.actionFailed != nil }
         XCTAssertEqual(worker.actionFailed, "Couldn't change the server, so this Mac still helps Robin's server. Try again in a moment.")
         XCTAssertEqual(WorkerController.serverNotChanged(still: nil), "Couldn't change the server. Try again in a moment.")
+        // What it says is so: the server it still helps, and its key.
+        XCTAssertEqual(harness.keys.key, "wmo_machine")
+        XCTAssertTrue(worker.hasKey)
+        XCTAssertEqual(worker.chosen?.id, "srv-robin")
+        XCTAssertEqual(harness.controller().chosen?.id, "srv-robin", "kept for the next start too")
         await withCheckedContinuation { done in worker.stop { done.resume() } }
     }
 

@@ -649,12 +649,15 @@ final class WorkerController {
 
     /// Helps `server` from now on: the program follows it and asks to join.
     /// It leaves the server it followed first, whose key then no longer
-    /// works, so the Keychain's goes too.
+    /// works, so once the program has taken the change the Keychain's goes
+    /// too. A change it didn't take keeps the server and its key.
     func choose(_ server: ChosenServer) {
         // Another server, by its id: an address alone may be the same one,
         // which the program finds out, and its key is kept until then.
         if let new = server.id, let old = status?.server?.id ?? chosen?.id, new != old {
-            forgetKey()
+            switching = Switch(from: chosen, to: server)
+        } else {
+            switching = nil
         }
         remember(server)
         followSent = nil
@@ -663,6 +666,15 @@ final class WorkerController {
     }
 
     @ObservationIgnored private var followSent: ChosenServer?
+
+    /// A change to another server the program hasn't taken yet: the server
+    /// chosen before, kept if it refuses.
+    private struct Switch {
+        var from: ChosenServer?
+        var to: ChosenServer
+    }
+
+    @ObservationIgnored private var switching: Switch?
 
     /// Tells the program which server to follow, once it answers, unless it
     /// already follows it. The program keeps the server it follows, so a
@@ -676,8 +688,16 @@ final class WorkerController {
         Task {
             do {
                 try await control.follow(id: chosen.id, address: chosen.address)
+                if switching?.to == chosen {
+                    switching = nil
+                    forgetKey()
+                }
             } catch {
                 followSent = nil
+                if let switching, switching.to == chosen, self.chosen == chosen {
+                    self.switching = nil
+                    if let from = switching.from { remember(from) }
+                }
                 actionFailed = Self.serverNotChanged(still: status?.server?.name)
             }
         }
