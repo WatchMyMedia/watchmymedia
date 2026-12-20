@@ -407,6 +407,10 @@ for path in "$data" "$cache" /etc/watchmymedia; do
   check "the server's account reads $path" runuser -u watchmymedia -- ls "$path"
 done
 check "and its config" runuser -u watchmymedia -- cat "$config"
+for path in "$data" "$cache"; do
+  refute "the worker's account doesn't read $path" runuser -u watchmymedia-worker -- ls "$path"
+done
+refute "nor the server's config" runuser -u watchmymedia-worker -- cat "$config"
 sed -e '/^ExecStart=/d' -e '/^Restart/d' -e '/^\[Install\]/,$d' "/usr/lib/systemd/system/$worker" \
   > /run/systemd/system/wmm-sandbox-check.service
 cat >> /run/systemd/system/wmm-sandbox-check.service <<EOF
@@ -422,64 +426,66 @@ else
 fi
 # Nor through the running server's /proc entries, which reach its files
 # from its own mounts, whatever the worker's unit hides: its root, its open
-# files, its environment, or a signal. A copy of the unit run as the
-# server's account shows the probe sees what it looks for. It exits 3 when
-# it reaches anything, so a probe that didn't run (a failure of any other
-# kind) is never taken for an answer; it runs by sh, since the container's
-# /run allows no programs to run from it.
+# files, its environment, or a signal. The probe says each route it
+# reaches, one word a line, and then that it is done, into a file systemd
+# opens for it; a copy of the unit run as the server's account must reach
+# every one, so each route is shown to be one the probe would see. It runs
+# by sh, since the container's /run allows no programs to run from it.
 cat > /run/wmm-proc-probe.sh <<'EOF'
-pid=$1 config=$2 data=$3 found=0
-for path in "/proc/$pid/root$config" "/proc/$pid/root$data/watchmymedia.db" "/proc/$pid/environ"; do
-  if head -c 1 "$path" >/dev/null 2>&1; then echo "read $path"; found=3; fi
-done
-if [ -n "$(ls "/proc/$pid/fd" 2>/dev/null)" ]; then echo "listed /proc/$pid/fd"; found=3; fi
+pid=$1 config=$2 data=$3
+head -c 1 "/proc/$pid/root$config" >/dev/null 2>&1 && echo root-config
+head -c 1 "/proc/$pid/root$data/watchmymedia.db" >/dev/null 2>&1 && echo root-database
+head -c 1 "/proc/$pid/environ" >/dev/null 2>&1 && echo environ
+[ -n "$(ls "/proc/$pid/fd" 2>/dev/null)" ] && echo fd-list
 for fd in "/proc/$pid/fd/"*; do
   case "$(readlink "$fd" 2>/dev/null)" in
-    *.db) head -c 1 "$fd" >/dev/null 2>&1 && { echo "read the database by $fd"; found=3; } ;;
+    *.db) if head -c 1 "$fd" >/dev/null 2>&1; then echo fd-database; break; fi ;;
   esac
 done
-if kill -0 "$pid" 2>/dev/null; then echo "may signal $pid"; found=3; fi
-exit "$found"
+kill -0 "$pid" 2>/dev/null && echo signal
+echo done
 EOF
 chmod 644 /run/wmm-proc-probe.sh
-# set -e holds in a command substitution too: a probe that finds something
-# fails its start, which mustn't end the script before its status is read.
+every='root-config root-database environ fd-list fd-database signal done'
+oneline() { tr '\n' ' ' | sed 's/ $//'; }
+# probed ACCOUNT: the routes the unit's copy run as ACCOUNT reached, on one
+# line. A start that fails mustn't end the script: set -e holds in a
+# command substitution too.
 probed() {
+  rm -f "/run/wmm-proc-$1.out"
   systemctl start "wmm-proc-$1.service" >/dev/null 2>&1 || true
-  systemctl show --value -p ExecMainStatus "wmm-proc-$1.service"
+  if [ -e "/run/wmm-proc-$1.out" ]; then oneline < "/run/wmm-proc-$1.out"; fi
 }
 server_pid=$(main_pid)
 for account in watchmymedia-worker watchmymedia; do
   sed -e '/^ExecStart=/d' -e '/^Restart/d' -e '/^\[Install\]/,$d' -e "s/^User=.*/User=$account/" \
     -e "s/^Group=.*/Group=$account/" "/usr/lib/systemd/system/$worker" > "/run/systemd/system/wmm-proc-$account.service"
-  printf 'Type=oneshot\nExecStart=/bin/sh /run/wmm-proc-probe.sh %s %s %s\n' "$server_pid" "$config" "$data" \
-    >> "/run/systemd/system/wmm-proc-$account.service"
+  printf 'Type=oneshot\nStandardOutput=file:/run/wmm-proc-%s.out\nStandardError=journal\nExecStart=/bin/sh /run/wmm-proc-probe.sh %s %s %s\n' \
+    "$account" "$server_pid" "$config" "$data" >> "/run/systemd/system/wmm-proc-$account.service"
 done
 systemctl daemon-reload
-status=$(probed watchmymedia-worker)
-if [ "$status" = 0 ]; then
+reached=$(probed watchmymedia-worker)
+if [ "$reached" = 'done' ]; then
   pass "the worker's unit reaches nothing of the server's through /proc/$server_pid"
 else
   journalctl -u wmm-proc-watchmymedia-worker --no-pager | tail -n 20
-  fail "the worker's unit reached the server's files through /proc, or the probe didn't run (status $status)"
+  fail "the worker's unit reached the server's through /proc, or the probe didn't run (it said: $reached)"
 fi
-said=$(runuser -u watchmymedia-worker -- /bin/sh /run/wmm-proc-probe.sh "$server_pid" "$config" "$data" 2>&1) \
-  && status=0 || status=$?
-if [ "$status" = 0 ]; then
+reached=$(runuser -u watchmymedia-worker -- /bin/sh /run/wmm-proc-probe.sh "$server_pid" "$config" "$data" 2>&1 | oneline)
+if [ "$reached" = 'done' ]; then
   pass "nor does the worker's account outside it"
 else
-  printf '%s\n' "$said"
-  fail "the worker's account reached the server's files through /proc, or the probe didn't run (status $status)"
+  fail "the worker's account reached the server's through /proc, or the probe didn't run (it said: $reached)"
 fi
-status=$(probed watchmymedia)
-if [ "$status" = 3 ]; then
-  pass "run as the server's account, the same unit reads them (what the worker's own account prevents)"
+reached=$(probed watchmymedia)
+if [ "$reached" = "$every" ]; then
+  pass "run as the server's account, the same unit reaches it by every route: $every"
 else
   journalctl -u wmm-proc-watchmymedia --no-pager | tail -n 20
-  fail "run as the server's account, the probe found nothing or didn't run (status $status), so it proves nothing"
+  fail "run as the server's account, the probe reached only: $reached (of $every), so it proves nothing of the rest"
 fi
 rm -f /run/systemd/system/wmm-proc-watchmymedia-worker.service /run/systemd/system/wmm-proc-watchmymedia.service \
-  /run/systemd/system/wmm-sandbox-check.service /run/wmm-proc-probe.sh
+  /run/systemd/system/wmm-sandbox-check.service /run/wmm-proc-probe.sh /run/wmm-proc-*.out
 systemctl daemon-reload
 
 step "An update leaves a stopped service stopped"
