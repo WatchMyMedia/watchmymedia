@@ -90,6 +90,15 @@ class WindowsPlatformBuildTest(unittest.TestCase):
                     self.assertTrue(any(a.startswith('-DOUTPUT=') and a.endswith('/WatchMyMedia-3.3.0-x64-setup-unsigned.exe') for a in got), got)
 
 
+    def test_no_smoke_reads_a_registry_value_that_may_be_missing_with_a_throw(self):
+        # Get-ItemPropertyValue throws for a value that isn't there whatever
+        # -ErrorAction says: the update smoke stopped reading a record the
+        # task hadn't written yet (run 50504446451). Read the key whole.
+        for script in sorted((ROOT / 'windows').glob('*.ps1')):
+            for n, line in enumerate(script.read_text().splitlines(), 1):
+                code = line.split('#', 1)[0]
+                self.assertNotIn('Get-ItemPropertyValue', code, f'{script.name}:{n}')
+
     def test_a_smoke_tests_pipe_holds_what_the_trays_does(self):
         # A step says where it is before it reads what to do; with no buffer
         # (.NET's default), its first line and the request each waited for

@@ -96,8 +96,10 @@ function Install([string]$v, [string[]]$more) {
 }
 function Installed { return (Get-ItemProperty $uninstallKey -ErrorAction SilentlyContinue).DisplayVersion }
 function Install-Dir { return (Get-ItemProperty $uninstallKey).InstallLocation }
+# None until the task records a try: Get-ItemPropertyValue would throw for
+# the missing value whatever -ErrorAction says, so the key is read whole.
 function Record {
-  $s = Get-ItemPropertyValue $recordKey 'Last' -ErrorAction SilentlyContinue
+  $s = (Get-ItemProperty $recordKey -ErrorAction SilentlyContinue).Last
   if ($s) { return $s | ConvertFrom-Json }
 }
 function Service-PID([string]$name) { return [int](Get-CimInstance Win32_Service -Filter "Name='$name'").ProcessId }
@@ -139,7 +141,7 @@ function Run-Task([string]$v) {
     }
     Start-Sleep -Seconds 1
   }
-  throw "The update task didn't finish installing $v`: $(Get-ItemPropertyValue $recordKey 'Last' -ErrorAction SilentlyContinue)"
+  throw "The update task didn't finish installing $v`: $((Get-ItemProperty $recordKey -ErrorAction SilentlyContinue).Last)"
 }
 # Which of WatchMyMedia's processes started, with what token, and how each
 # ended: Windows records it only when its audit policy asks.
