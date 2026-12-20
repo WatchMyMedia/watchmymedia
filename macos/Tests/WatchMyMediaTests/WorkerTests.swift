@@ -422,6 +422,66 @@ final class WorkerTests: XCTestCase {
         await withCheckedContinuation { done in worker.stop { done.resume() } }
     }
 
+    /// A program that comes back following no server, as the real one
+    /// does when it started again after it forgot the old server and before
+    /// the new one answered, is told the chosen server again: after a
+    /// change it answered, after one whose answer was lost, after Try Now,
+    /// and when it comes back following the old one. Once, not at every
+    /// status after.
+    func testAProgramThatComesBackWithoutItsServerIsToldAgain() async throws {
+        var sam = FakeStatus.Server()
+        sam.id = "srv-sam"
+        sam.name = "Sam's server"
+        sam.address = "http://192.0.2.20:27587"
+        let toSam = ChosenServer(id: "srv-sam", name: "Sam's server", address: sam.address)
+        func follows(_ server: FakeControlServer) -> Int {
+            server.requests.filter { $0.hasPrefix("POST /api/control/server") && $0.contains("srv-sam") }.count
+        }
+        for way in ["answered", "lost", "try now", "old server"] {
+            var joined = FakeStatus()
+            joined.state = "joined"
+            joined.server = FakeStatus.Server()
+            let server = try await fake(joined)
+            try harness.writeProgram(control: server)
+            harness.keys.key = "wmo_machine"
+            let worker = harness.controller()
+            worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: nil))
+            await eventually(10, "joined") { worker.status?.state == .joined }
+            if way == "lost" { server.loseServerAnswer = (false, sam) }
+            worker.choose(toSam)
+            await eventually(10, "sent: \(way)") { follows(server) == 1 }
+            switch way {
+            case "answered", "lost":
+                server.loseServerAnswer = nil
+                // Before the lost answer's own status: the program forgot
+                // Robin's and doesn't follow Sam's yet.
+                server.update { $0.server = nil; $0.state = "finding" }
+            case "try now":
+                server.update { $0.server = sam; $0.state = "unreachable" }
+                await eventually(10, "unreachable") { worker.status?.state == .unreachable }
+                worker.restart()
+                await eventually(10, "back") { worker.running && worker.status?.state == .unreachable }
+                server.update { $0.server = nil; $0.state = "finding" }
+            default:
+                await eventually(10, "taken") { harness.keys.key == nil }
+                worker.restart()
+                await eventually(10, "back") { worker.running }
+                server.update { $0.server = FakeStatus.Server(); $0.state = "joined" }
+            }
+            await eventually(10, "told again: \(way)") { follows(server) == 2 }
+            XCTAssertEqual(worker.chosen?.id, "srv-sam", way)
+            if way != "old server" {
+                server.update { $0.plays = 3 }
+                await eventually(10, "the next status") { worker.status?.rev == server.current.rev }
+                server.update { $0.plays = 4 }
+                await eventually(10, "the next status") { worker.status?.rev == server.current.rev }
+                XCTAssertEqual(follows(server), 2, "once, not at every status: \(way)")
+            }
+            await withCheckedContinuation { done in worker.stop { done.resume() } }
+            server.stop()
+        }
+    }
+
     /// Ask Again and Join as a New Machine change the program's key: the
     /// Keychain's goes only once the program took the request, and one it
     /// didn't take says so.

@@ -342,6 +342,10 @@ final class WorkerController {
                     rev = status.rev
                     delay = .milliseconds(100)
                     answered = clock.now
+                    // A program that answers anew (started again, or back
+                    // after it didn't answer) is told its server again
+                    // unless it follows it.
+                    if self.control?.file != control.file { self.followSent = nil }
                     self.control = control
                     if self.runsAsService { self.serviceAnswered() }
                     self.apply(status)
@@ -413,6 +417,10 @@ final class WorkerController {
         }
         defaults.set(new.name, forKey: Keys.name)
         settleUnheardSwitch(new)
+        // A program that no longer follows a server, as one that started
+        // again before it kept the server it was told, is told again: once
+        // as it drops it, not at every status after.
+        if previous?.server != nil, new.server == nil { followSent = nil }
         if let server = new.server, chosen.map({ $0.matches(server) }) ?? true {
             remember(ChosenServer(id: server.id ?? chosen?.id, name: server.name ?? chosen?.name ?? server.address,
                                   address: server.address))
@@ -739,7 +747,6 @@ final class WorkerController {
         if switching.to.matches(server) {
             forgetKey()
         } else {
-            followSent = nil
             if chosen == switching.to, let from = switching.from { remember(from) }
             actionFailed = Self.serverNotChanged(still: server.name)
         }
