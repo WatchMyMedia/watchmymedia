@@ -457,12 +457,12 @@ func TestRootWaitsForAHeldPutBack(t *testing.T) {
 		r.Want("3.3.2")
 		for _, step := range []struct {
 			wait  time.Duration
-			swaps int
+			swaps int64
 		}{{0, 1}, {59 * time.Second, 1}, {2 * time.Second, 2}, {2 * time.Minute, 3}} {
 			time.Sleep(step.wait)
 			synctest.Wait()
-			if sys.swaps != step.swaps {
-				t.Errorf("%s on: %d put backs tried, not %d", step.wait, sys.swaps, step.swaps)
+			if got := sys.swaps.Load(); got != step.swaps {
+				t.Errorf("%s on: %d put backs tried, not %d", step.wait, got, step.swaps)
 			}
 		}
 		cancel()

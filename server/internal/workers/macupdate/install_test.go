@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1481,14 +1482,16 @@ func TestAnInstallChecksTheLastAppFirst(t *testing.T) {
 	}
 }
 
-// failBackSwap fails every swap after the first n.
+// failBackSwap fails every swap after the first n. Its count is atomic: a
+// test in a bubble reads it while the loop it woke may count again.
 type failBackSwap struct {
 	*fakeMac
-	n, swaps int
+	n     int64
+	swaps atomic.Int64
 }
 
 func (f *failBackSwap) Swap(from *os.File, name string, to *os.File, toName string) error {
-	if f.swaps++; f.swaps > f.n {
+	if f.swaps.Add(1) > f.n {
 		return errors.New("the swap failed")
 	}
 	return f.fakeMac.Swap(from, name, to, toName)
@@ -1525,8 +1528,8 @@ func TestAnOldAppThatCantBePutBackStaysKept(t *testing.T) {
 	// Before the next try: nothing is checked or swapped.
 	ti.later(30 * time.Second)
 	before := len(ti.mac.did())
-	if err := ti.in.Confirm(context.Background()); !errors.Is(err, ErrHeld) || sys.swaps != 1 || len(ti.mac.did()) != before {
-		t.Errorf("a start before the next try: %v, %d swaps, steps %v", err, sys.swaps, ti.mac.did()[before:])
+	if err := ti.in.Confirm(context.Background()); !errors.Is(err, ErrHeld) || sys.swaps.Load() != 1 || len(ti.mac.did()) != before {
+		t.Errorf("a start before the next try: %v, %d swaps, steps %v", err, sys.swaps.Load(), ti.mac.did()[before:])
 	}
 	ti.later(30 * time.Second)
 	held(2 * time.Minute)
