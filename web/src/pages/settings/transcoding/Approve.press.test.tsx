@@ -10,7 +10,7 @@ import { AuthProvider } from '../../../auth'
 import { useAuth } from '../../../authContext'
 import { approvalAnsweredHere, approvalSignInEnded, dropClosed, dropHandBacks, forgetApprovalAnswered, noteApprovalAnswered, noteSignedInToApprove, signedInToApprove } from '../../../lib/appLink'
 import { APP_ANSWER_MS, APP_RETURN, GRANT_MS } from '../../../lib/workers'
-import { hub, macRequest, macWorker, worker } from '../../../lib/workersStandIns'
+import { hub, macRequest, macWorker, request, worker } from '../../../lib/workersStandIns'
 import { draw, fakeServer, person, press, settle, type, type Drawn } from '../../../testing/press'
 import { Login } from '../../Login'
 import { ApproveWorkerPage } from './Approve'
@@ -246,6 +246,16 @@ describe('Approve on the page the Mac’s own app opened', () => {
     await heard(d)
     expect(d.words()).toContain('Robin’s Mac mini is approved')
     expect(said()).toBe('Robin’s Mac mini is approved')
+  })
+
+  it('sets a machine’s own name apart wherever the page says it, the fine print under Approve included', async () => {
+    // A link made to look like the app's, for a machine that isn't one: the page names it.
+    asking([request({ id: ID, name: 'nas-box' })])
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    const fine = [...document.querySelectorAll('p')].find((p) => p.textContent?.includes('gets its own key'))
+    expect(fine?.textContent).toBe('Signed in as Robin, an admin. nas-box gets its own key; your password stays with the server.')
+    expect(fine?.querySelector('bdi')?.textContent).toBe('nas-box')
+    expect(d.words()).toContain('nas-box')
   })
 
   it('knows the worker the server numbered by the request it came from, and opens that one’s page', async () => {

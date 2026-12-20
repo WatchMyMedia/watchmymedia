@@ -511,7 +511,7 @@ function AppQuestion(props: QuestionProps & { granted: Granted | null; approving
         <p className="text-[13px] text-neutral-400"><Stated text={words.only} stated={[r.name]} /></p>
         <NameLikeNote request={r} workers={workers} />
         {answer.error && <Message tone="err" focus>{answer.error}</Message>}
-        <p className="text-[13px] text-neutral-400">{words.fine}</p>
+        <p className="text-[13px] text-neutral-400"><Stated text={words.fine} stated={[r.name]} /></p>
       </div>
     </Frame>
   )
