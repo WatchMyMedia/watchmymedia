@@ -909,6 +909,43 @@ final class WorkerTests: XCTestCase {
         await withCheckedContinuation { done in worker.stop { done.resume() } }
     }
 
+    /// A control.json whose address isn't the program's own (left by one
+    /// that ended, its port taken since) gets no token and no trust: the
+    /// app sends it nothing and shows nothing from it.
+    func testAControlFileTheProgramDoesntAnswerIsNotFollowed() async throws {
+        var joined = FakeStatus()
+        joined.state = "joined"
+        joined.server = FakeStatus.Server()
+        let server = try await fake(joined)
+        try harness.writeProgram(control: server)
+        var asked: [WorkerControlFile] = []
+        harness.answers = { asked.append($0); return false }
+        let worker = harness.controller()
+        worker.start()
+        await eventually(10, "the file read") { !asked.isEmpty }
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertTrue(server.requests.isEmpty, "\(server.requests)")
+        XCTAssertNil(worker.status)
+        XCTAssertEqual(asked.first?.token, server.token)
+        await withCheckedContinuation { done in worker.stop { done.resume() } }
+    }
+
+    /// By default the app checks the program itself: here the address is
+    /// the tests' own process, not the program's file, so it gets nothing.
+    func testTheAppChecksTheProgramByDefault() async throws {
+        let server = try await fake(FakeStatus())
+        try harness.writeProgram(control: server)
+        let worker = WorkerController(folder: harness.folder, helpers: harness.root,
+                                      logURL: harness.root.appendingPathComponent("logs/worker.log"), service: harness.service,
+                                      claims: harness.claims, keys: harness.keys, defaults: harness.defaults, session: session)
+        worker.start()
+        await eventually(10, "control.json") { FileManager.default.fileExists(atPath: harness.folder.appendingPathComponent("control.json").path) }
+        try await Task.sleep(for: .milliseconds(800))
+        XCTAssertTrue(server.requests.isEmpty, "\(server.requests)")
+        XCTAssertNil(worker.status)
+        await withCheckedContinuation { done in worker.stop { done.resume() } }
+    }
+
     /// A blank field keeps the name; one the server can't take stays in the
     /// field and says so, and neither is sent.
     func testANameTheServerCantTakeIsntSent() async throws {

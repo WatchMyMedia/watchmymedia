@@ -62,6 +62,23 @@ final class WorkerControlTests: XCTestCase {
         return server
     }
 
+    /// The app talks only to the program itself: the process of this user
+    /// that listens on control.json's port, running the program's file. A
+    /// port nobody of this user listens on, as one another user took after
+    /// the program ended, or another file, isn't it.
+    func testOnlyTheProgramItselfAnswers() async throws {
+        let server = try await fake()
+        let file = WorkerControlFile(address: "127.0.0.1:\(server.port)", token: server.token)
+        XCTAssertEqual(ControlListener.pid(listeningOn: Int(server.port)), getpid(), "the fake listens in this process")
+        let running = try XCTUnwrap(ControlListener.path(of: getpid()))
+        XCTAssertTrue(ControlListener.answers(file, program: URL(fileURLWithPath: running)))
+        XCTAssertFalse(ControlListener.answers(file, program: URL(fileURLWithPath: "/Applications/WatchMyMedia.app/Contents/Helpers/watchmymedia")))
+        server.stop()
+        await eventually(5, "the port to close") { ControlListener.pid(listeningOn: Int(server.port)) == nil }
+        XCTAssertFalse(ControlListener.answers(file, program: URL(fileURLWithPath: running)), "nobody of this user listens")
+        XCTAssertFalse(ControlListener.answers(WorkerControlFile(address: "", token: "t"), program: URL(fileURLWithPath: running)))
+    }
+
     /// The program's address is plain http on this Mac's loopback,
     /// whatever control.json says: the token goes nowhere else.
     func testTheControlAddressIsLoopbackOnly() {
@@ -305,8 +322,13 @@ final class WorkerHarness {
         WorkerController(folder: folder, helpers: root, logURL: root.appendingPathComponent("logs/worker.log"),
                          service: service, claims: claims,
                          keys: keys, defaults: defaults, session: session,
-                         serviceGrace: serviceGrace, serviceRetry: serviceRetry, installAgainAfter: installAgain)
+                         serviceGrace: serviceGrace, serviceRetry: serviceRetry, installAgainAfter: installAgain,
+                         answers: { [answers] in answers($0) })
     }
+
+    /// Whether the program answers on a control file's address. The fake
+    /// control servers listen in the tests' own process, not the program's.
+    var answers: (WorkerControlFile) -> Bool = { _ in true }
 
     /// The service's program for `control`, claimed for this user: its
     /// folder, and control.json, as it writes it once claimed.

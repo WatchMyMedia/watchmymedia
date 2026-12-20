@@ -137,8 +137,10 @@ final class WorkerController {
          service: ServicePaths = .system, claims: ServiceClaims? = nil,
          keys: WorkerKeyStore = KeychainWorkerKeys(), defaults: UserDefaults = .standard,
          session: URLSession = WorkerControl.session, serviceGrace: Duration = .seconds(60), serviceRetry: Duration = .seconds(60),
-         installAgainAfter: Duration = .seconds(3600)) {
+         installAgainAfter: Duration = .seconds(3600), answers: ((WorkerControlFile) -> Bool)? = nil) {
         appFolder = folder
+        let program = helpers.appendingPathComponent("watchmymedia")
+        self.answers = answers ?? { ControlListener.answers($0, program: program) }
         self.serviceGrace = serviceGrace
         firstServiceRetry = serviceRetry
         serviceRetryWait = serviceRetry
@@ -159,6 +161,10 @@ final class WorkerController {
     }
 
     var serviceFolder: URL { service.data }
+
+    /// Whether the program itself answers on a control file's address, as
+    /// the app checks before it sends the file's token there.
+    @ObservationIgnored private let answers: (WorkerControlFile) -> Bool
 
     /// The folder of the program that runs now.
     var folder: URL { runsAsService ? serviceFolder : appFolder }
@@ -322,7 +328,9 @@ final class WorkerController {
                     Task { await self.serviceStopped() }
                     return
                 }
-                guard let file = WorkerControl.read(from: folder),
+                // Only to the program itself: a file left by one that ended
+                // may name a port someone else has taken since.
+                guard let file = WorkerControl.read(from: folder), self.answers(file),
                       let control = try? WorkerControl(file: file, session: self.session) else {
                     await watch.next(orAfter: delay)
                     delay = min(delay * 2, .seconds(2))
