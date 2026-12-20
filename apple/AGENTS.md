@@ -73,7 +73,12 @@ server, and on iPad in both a regular and a compact width.
   `FakeLatency` covers the fake repositories, not the fake player's own
   timing. `swift test --maximum-repetitions` repeats one test at a
   time, which doesn't load the main actor; to check a fix, run several copies
-  of the whole test bundle at once.
+  of the whole test bundle at once. Wait for the very state a step reads:
+  Home asks the other servers apart from its own load and each answer
+  settles alone, so a test that acts on another server's copy waits for
+  that server's answer (`others.arrived`). Waiting for Den server to fail
+  said nothing of Cabin's, and a removal on CI's runner missed Cabin's
+  copy (`OneCardHomeTests`, 2026-12-20).
 - **Several servers** (README, Several servers). One server is in use and
   the device stays signed in to the others.
   - A sign-in only ever goes to its own server's address. A call to a server
