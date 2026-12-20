@@ -191,6 +191,28 @@ func TestNothingIsInstalledThatCantBeTrusted(t *testing.T) {
 	}
 }
 
+// An installer of another version, left from an earlier try, goes before
+// the next is fetched; nothing else in the folder does.
+func TestOlderInstallersAreClearedAway(t *testing.T) {
+	b := newUpdateBench(t)
+	old := filepath.Join(b.u.Work, "WatchMyMedia-3.3.0-rc.1-x64-setup.exe")
+	other := filepath.Join(b.u.Work, "update.log")
+	for _, f := range []string{old, other} {
+		if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := b.u.Install(context.Background(), "3.3.1", ByService); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Errorf("the older installer stayed: %v", err)
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Errorf("took away the log: %v", err)
+	}
+}
+
 // What is never installed is said once, not at every look; a person who
 // asks for it hears why.
 func TestARefusalIsLoggedOnce(t *testing.T) {
@@ -352,6 +374,14 @@ func TestAnUpdateFileIsReadOnlyAsFarAsAVersion(t *testing.T) {
 	}
 	if _, err := ReadAsked(strings.NewReader(`{"version": "` + strings.Repeat("9", 8<<10) + `"}`)); err == nil {
 		t.Error("read a file larger than a version")
+	}
+	// Refused for its size alone: what fits is a whole, valid file.
+	padded := `{"version": "3.3.1"}` + strings.Repeat(" ", maxAsked)
+	if v, err := ReadAsked(strings.NewReader(padded[:maxAsked])); v != "3.3.1" || err != nil {
+		t.Errorf("a file of %d bytes: %q %v", maxAsked, v, err)
+	}
+	if v, err := ReadAsked(strings.NewReader(padded)); err == nil {
+		t.Errorf("read %q from a file of %d bytes", v, len(padded))
 	}
 }
 

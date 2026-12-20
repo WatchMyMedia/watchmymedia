@@ -106,6 +106,34 @@ func TestTheListGivesExactlyTheVersionAsked(t *testing.T) {
 	if r, _, _ := Find(l, "3.3.1"); r.Channel != "stable" {
 		t.Errorf("channel %q", r.Channel)
 	}
+	// The list's size and hash are checked too, apart from the signature.
+	if r, _, _ := Find(l, "3.3.1"); r.Check(installer, key) != nil {
+		t.Fatal("the release itself")
+	} else {
+		longer, other := r, r
+		longer.Length++
+		sum := sha256.Sum256([]byte("another installer"))
+		other.SHA256 = hex.EncodeToString(sum[:])
+		if longer.Check(installer, key) == nil || other.Check(installer, key) == nil {
+			t.Error("took an installer of another size or hash than the list's")
+		}
+	}
+	// An entry with no address or no signature is none.
+	for _, field := range []string{"url", "edSignature"} {
+		var m map[string]any
+		if err := json.Unmarshal(l, &m); err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range m["releases"].([]any) {
+			if r := r.(map[string]any); r["version"] == "3.3.1" {
+				r["assets"].(map[string]any)["windows-app-amd64"].(map[string]any)[field] = ""
+			}
+		}
+		broken, _ := json.Marshal(m)
+		if r, ok, err := Find(broken, "3.3.1"); ok || err != nil {
+			t.Errorf("found one with no %s: %+v %v", field, r, err)
+		}
+	}
 	if _, _, err := Find([]byte("not a list"), "3.3.0"); err == nil {
 		t.Error("read a list from nothing")
 	}

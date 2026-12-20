@@ -79,3 +79,16 @@ func TestALinkLaunchTakesNothingElse(t *testing.T) {
 		}
 	}
 }
+
+// A link longer than MaxLink is refused for its length alone: padded with
+// the empty pairs a query may have, the same link is taken up to it.
+func TestALinkLongerThanMaxLinkIsRefused(t *testing.T) {
+	g := "watchmymedia-worker://approved?request=" + testRequest + "&grant=" + testGrant
+	most := g + strings.Repeat("&", MaxLink-len(g))
+	if l, ok := ParseLink(most); !ok || l.Grant == nil || l.Grant.Request != testRequest {
+		t.Fatalf("a link of %d characters wasn't taken: %+v", len(most), l)
+	}
+	if l, ok := ParseLink(most + "&"); ok {
+		t.Errorf("took a link of %d characters: %+v", len(most)+1, l)
+	}
+}

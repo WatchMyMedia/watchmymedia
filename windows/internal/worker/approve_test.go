@@ -13,7 +13,9 @@ import (
 // holds.
 func TestTheApprovalLinkNamesTheRequestAndNothingElse(t *testing.T) {
 	const want = "http://192.0.2.10:27587/settings/transcoding/approve?request=" + testRequest + "&from=app"
-	for _, server := range []string{"http://192.0.2.10:27587", "http://192.0.2.10:27587/", " http://192.0.2.10:27587 ", "http://192.0.2.10:27587/web?code=M3TA#M3TA"} {
+	for _, server := range []string{"http://192.0.2.10:27587", "http://192.0.2.10:27587/", " http://192.0.2.10:27587 ", "http://192.0.2.10:27587/web?code=M3TA#M3TA",
+		// What would read as another host after the server's goes nowhere.
+		"http://192.0.2.10:27587#@evil.example", "http://192.0.2.10:27587/@evil.example", "http://192.0.2.10:27587?@evil.example"} {
 		got, ok := ApproveURL(server, testRequest)
 		if !ok || got != want {
 			t.Errorf("%q: %q %v", server, got, ok)
@@ -29,6 +31,7 @@ func TestTheApprovalLinkNamesTheRequestAndNothingElse(t *testing.T) {
 		t.Errorf("https: %q %v", got, ok)
 	}
 	for _, c := range []struct{ server, request string }{
+		{"http://192.0.2.10:27587@evil.example", testRequest},
 		{"http://192.0.2.10:27587", ""},
 		{"http://192.0.2.10:27587", "M3TA"}, // a code is no request's id
 		{"http://192.0.2.10:27587", strings.ToUpper(testRequest)},
