@@ -495,6 +495,12 @@ flatten() {
         b = ord[c]
         if (b < 32 || b == 127) { i++; continue }
         if (b == 194 && ord[substr(s, i + 1, 1)] >= 128 && ord[substr(s, i + 1, 1)] < 160) { i += 2; continue }
+        # The marks and overrides that turn the direction of text: U+200E
+        # and U+200F, U+202A to U+202E, U+2066 to U+2069.
+        if (b == 226) {
+          v = ord[substr(s, i + 1, 1)] * 256 + ord[substr(s, i + 2, 1)]
+          if (v == 32910 || v == 32911 || (v >= 32938 && v <= 32942) || (v >= 33190 && v <= 33193)) { i += 3; continue }
+        }
         out = out c; i++
       }
       bad = 1
