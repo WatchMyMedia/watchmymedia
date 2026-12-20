@@ -13,15 +13,41 @@ import (
 // keeps unless asked.
 const LibraryFile = "watchmymedia.db"
 
+// Uninstalled is what uninstalling WatchMyMedia does for the worker of
+// an account whose data is in dataDir: LeaveOnUninstall, logging to the
+// worker's log when it opens, then ClearWithoutLibrary. Each step is done
+// whatever the others did, and their errors are said together.
+func Uninstalled(ctx context.Context, exe, dataDir, install string, keys KeyStore) error {
+	dir := filepath.Join(dataDir, "Worker")
+	var errs []error
+	var log io.Writer = io.Discard
+	if _, err := os.Stat(filepath.Join(dir, FollowedFile)); err == nil {
+		logs := filepath.Join(dir, "Logs")
+		f, err := os.OpenFile(filepath.Join(logs, "worker.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if errors.Is(err, os.ErrNotExist) {
+			if err = os.MkdirAll(logs, 0o700); err == nil {
+				f, err = os.OpenFile(filepath.Join(logs, "worker.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+			}
+		}
+		if err == nil {
+			defer f.Close()
+			log = f
+		}
+		errs = append(errs, err)
+	}
+	errs = append(errs, LeaveOnUninstall(ctx, exe, dir, install, keys, log))
+	return errors.Join(append(errs, ClearWithoutLibrary(dataDir))...)
+}
+
 // LeaveOnUninstall has the server dir's worker joined forget this PC, as
 // WatchMyMedia is uninstalled (LeaveNow), then forgets the key and the
 // server whatever its answer: uninstalled, the PC keeps no key to come
-// back with. The machine's id stays (Forget). A server that wasn't told,
-// because it didn't answer or the program couldn't run, still lists the
-// PC, which log says.
+// back with, even one kept without a server. The machine's id stays
+// (Forget). A server that wasn't told, because it didn't answer or the
+// program couldn't run, still lists the PC, which log says.
 func LeaveOnUninstall(ctx context.Context, exe, dir, install string, keys KeyStore, log io.Writer) error {
 	if _, err := os.Stat(filepath.Join(dir, FollowedFile)); err != nil {
-		return nil // never told a server
+		return Forget(dir, keys) // never told a server: no one to tell
 	}
 	key, err := keys.Load()
 	offline := false

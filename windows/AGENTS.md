@@ -261,7 +261,8 @@ Use the desktop user's token and environment for post-elevation launch/configura
 never fall back to the installing administrator. Only explicit interactive opt-in
 may delete the desktop user's data; silent uninstall keeps it. The worker's own
 files are not that data: every uninstall forgets the worker's key, and, for an
-account with no library, its folder and role (`worker.ClearWithoutLibrary`).
+account with no library, its folder and role (`worker.ClearWithoutLibrary`),
+each step done whatever the others did (`worker.Uninstalled`).
 `-secure-install-dir` holds each file it checked open without delete
 sharing, and lists the folder again once it is closed: a standard user can
 add to it until then. `installDirClosed` checks every file in the folder,

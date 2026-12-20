@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,6 +42,76 @@ func TestUninstallForgetsTheKeyWhateverTheServerSaid(t *testing.T) {
 	// A PC that never told a server has nothing to forget.
 	if err := LeaveOnUninstall(context.Background(), missing, t.TempDir(), "windows-app", keys, &log); err != nil {
 		t.Error(err)
+	}
+}
+
+// stuckKeys won't forget the key.
+type stuckKeys struct{ memKeys }
+
+func (*stuckKeys) Delete() error { return errors.New("the Credential Manager refused") }
+
+// Uninstalling does every step whatever the others did, and says what
+// went wrong: a worker's log that won't open, or a key that won't go,
+// leaves the rest done, and a key kept without a server goes too.
+func TestUninstallDoesEveryStepWhateverTheOthersDid(t *testing.T) {
+	ctx := context.Background()
+	missing := filepath.Join(t.TempDir(), "watchmymedia-server.exe")
+	account := func(files map[string]string) string {
+		data := t.TempDir()
+		dir := filepath.Join(data, "Worker")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for name, text := range files {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return data
+	}
+	gone := func(data string) bool { _, err := os.Stat(data); return errors.Is(err, os.ErrNotExist) }
+
+	// Logs is a file, where its folder goes.
+	data := account(map[string]string{FollowedFile: `{"id":"srv-1"}`, KeyFileName: "machine-key\n", "Logs": "not a folder"})
+	keys := &memKeys{key: "machine-key"}
+	if err := Uninstalled(ctx, missing, data, "windows-app", keys); err == nil {
+		t.Error("said nothing of the log it couldn't open")
+	}
+	if k, _ := keys.Load(); k != "" || !gone(data) {
+		t.Errorf("with no log: kept the key %q, or the worker's files", k)
+	}
+
+	data = account(map[string]string{FollowedFile: `{"id":"srv-1"}`})
+	if err := Uninstalled(ctx, missing, data, "windows-app", &stuckKeys{memKeys{key: "machine-key"}}); err == nil || !strings.Contains(err.Error(), "the Credential Manager refused") {
+		t.Errorf("a key that wouldn't go: %v", err)
+	}
+	if !gone(data) {
+		t.Error("a key that wouldn't go kept the worker's files")
+	}
+
+	data = account(map[string]string{MachineIDFile: testMachineID})
+	keys = &memKeys{key: "machine-key"}
+	if err := Uninstalled(ctx, missing, data, "windows-app", keys); err != nil {
+		t.Fatal(err)
+	}
+	if k, _ := keys.Load(); k != "" || !gone(data) {
+		t.Errorf("with no server: kept the key %q, or the worker's files", k)
+	}
+
+	// An account with a library keeps the machine's id, never the key.
+	data = account(map[string]string{FollowedFile: `{"id":"srv-1"}`, MachineIDFile: testMachineID})
+	if err := os.WriteFile(filepath.Join(data, LibraryFile), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	keys = &memKeys{key: "machine-key"}
+	if err := Uninstalled(ctx, missing, data, "windows-app", keys); err != nil {
+		t.Fatal(err)
+	}
+	if k, _ := keys.Load(); k != "" || MachineID(filepath.Join(data, "Worker")) != testMachineID {
+		t.Errorf("with a library: key %q, machine id %q", k, MachineID(filepath.Join(data, "Worker")))
+	}
+	if b, err := os.ReadFile(filepath.Join(data, "Worker", "Logs", "worker.log")); err != nil || !strings.Contains(string(b), "Transcoding page") {
+		t.Errorf("the worker's log: %q %v", b, err)
 	}
 }
 

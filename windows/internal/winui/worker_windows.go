@@ -155,27 +155,14 @@ func (w *workerUI) elevated(action, do string, choice worker.Choice) (service.Pr
 }
 
 // LeaveWorker has the server this account's worker joined forget it, as
-// WatchMyMedia is uninstalled, and forgets its key and server whatever the
-// answer (worker.LeaveOnUninstall), then clears the worker's files from an
-// account with no library (worker.ClearWithoutLibrary). The tray has quit
-// by then: the server takes one worker a PC.
+// WatchMyMedia is uninstalled, forgets its key and server whatever the
+// answer, and clears the worker's files from an account with no library
+// (worker.Uninstalled). The tray has quit by then: the server takes one
+// worker a PC.
 func LeaveWorker(dataDir string) error {
-	dir := filepath.Join(dataDir, "Worker")
-	if _, err := os.Stat(filepath.Join(dir, worker.FollowedFile)); err == nil {
-		_ = os.MkdirAll(filepath.Join(dir, "Logs"), 0o700)
-		log, err := os.OpenFile(filepath.Join(dir, "Logs", "worker.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-		if err != nil {
-			return err
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		err = worker.LeaveOnUninstall(ctx, serverExe(), dir, "windows-app", worker.Credentials{Target: worker.KeyTarget}, log)
-		cancel()
-		log.Close()
-		if err != nil {
-			return err
-		}
-	}
-	return worker.ClearWithoutLibrary(dataDir)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return worker.Uninstalled(ctx, serverExe(), dataDir, "windows-app", worker.Credentials{Target: worker.KeyTarget})
 }
 
 // errQuiet: the person said no to Windows' question; nothing to say.
