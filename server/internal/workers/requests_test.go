@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -933,7 +934,9 @@ func TestCodesStayOutOfStatedText(t *testing.T) {
 		t.Errorf("a code in its system: %q %+v", d.Name, r.System)
 	}
 	// A code no longer waiting is a name like another.
-	p.call(t, http.MethodDelete, askPath+"/"+a.ID, a.Secret, nil)
+	if status := p.withdrawFrom(t, a, "192.168.77.10"); status != http.StatusNoContent {
+		t.Fatalf("withdrawing: %d", status)
+	}
 	draws("Y8YY")
 	if _, e, _ := p.askFrom(t, asker("K7PX", "eccbc87e4b5ce2fe28308fd9f2a7baf3", System{OS: "linux", Arch: "amd64"}), "192.168.77.50"); e.Name != "K7PX" {
 		t.Errorf("a code no longer waiting: %q", e.Name)
@@ -1823,20 +1826,24 @@ func TestWithdrawOnlyFromItsAddress(t *testing.T) {
 	p := newServer(t, "ffmpeg", x264)
 	_, req := withNewKey(mac)
 	_, made, _ := p.askFrom(t, req, "192.168.77.40")
-	withdraw := func(addr string) int {
-		r := httptest.NewRequestWithContext(t.Context(), http.MethodDelete, askPath+"/"+made.ID, nil)
-		r.RemoteAddr = addr + ":40000"
-		r.Header.Set("Authorization", "Bearer "+made.Secret)
-		rec := httptest.NewRecorder()
-		netguard.Default().Middleware(p.srv).ServeHTTP(rec, r)
-		return rec.Code
-	}
-	if status := withdraw("192.168.77.41"); status != http.StatusForbidden || len(p.srv.Requests()) != 1 {
+	if status := p.withdrawFrom(t, made, "192.168.77.41"); status != http.StatusForbidden || len(p.srv.Requests()) != 1 {
 		t.Errorf("withdrawn from another address: %d, %d waiting", status, len(p.srv.Requests()))
 	}
-	if status := withdraw("192.168.77.40"); status != http.StatusNoContent || len(p.srv.Requests()) != 0 {
+	if status := p.withdrawFrom(t, made, "192.168.77.40"); status != http.StatusNoContent || len(p.srv.Requests()) != 0 {
 		t.Errorf("withdrawn from its address: %d, %d waiting", status, len(p.srv.Requests()))
 	}
+}
+
+// withdrawFrom withdraws made, with its secret, from ip, and returns the
+// reply's status.
+func (p *pool) withdrawFrom(t *testing.T, made askReply, ip string) int {
+	t.Helper()
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodDelete, askPath+"/"+made.ID, nil)
+	r.RemoteAddr = net.JoinHostPort(ip, "40000")
+	r.Header.Set("Authorization", "Bearer "+made.Secret)
+	rec := httptest.NewRecorder()
+	netguard.Default().Middleware(p.srv).ServeHTTP(rec, r)
+	return rec.Code
 }
 
 // A request's grant cancelled and then the request approved, before its
