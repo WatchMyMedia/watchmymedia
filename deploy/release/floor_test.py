@@ -50,6 +50,19 @@ class FloorTest(unittest.TestCase):
         self.assertEqual((0, ""), floor("v3.4.0", "0.1.0\n"))
         self.assertEqual((0, ""), floor("v10.0.0"))
 
+    def test_numbers_of_more_than_nine_digits_fail(self):
+        # As floor.Release holds: awk reads a longer number as a float,
+        # which rounds, and no release has one.
+        self.assertEqual((0, ""), floor("v999999999.0.0"))
+        for tag in ["v1000000000.0.0", "v3.99999999999999999999.0", "v3.4.18446744073709551617"]:
+            with self.subTest(tag=tag):
+                status, err = floor(tag)
+                self.assertEqual(1, status)
+                self.assertIn("not a release's version", err)
+        status, err = floor("v3.4.0", "3.3.1000000000\n")
+        self.assertEqual(1, status)
+        self.assertIn("not one release version", err)
+
     def test_the_committed_floor_is_read_by_default(self):
         self.assertEqual("3.3.0\n", FILE.read_text())
         self.assertEqual(0, subprocess.run(["sh", str(FLOOR), "v3.3.0"], capture_output=True).returncode)

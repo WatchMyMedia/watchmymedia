@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -320,4 +322,107 @@ func TestControlUserToken(t *testing.T) {
 	if status := call(http.MethodGet, "/status", "neither"); status != http.StatusUnauthorized {
 		t.Errorf("another token: %d", status)
 	}
+}
+
+// pipeListener hands a server the ends of in-memory connections.
+type pipeListener struct {
+	conns  chan net.Conn
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (l *pipeListener) Accept() (net.Conn, error) {
+	select {
+	case c := <-l.conns:
+		return c, nil
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l *pipeListener) Close() error {
+	l.once.Do(func() { close(l.closed) })
+	return nil
+}
+
+func (l *pipeListener) Addr() net.Addr { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)} }
+
+// dial is a connection to the server on l.
+func (l *pipeListener) dial() net.Conn {
+	a, b := net.Pipe()
+	l.conns <- b
+	return a
+}
+
+// The control address answers controlConns connections at once, gives a
+// request controlReadFor to arrive whole and closes a connection idle
+// for controlIdleFor. Before, a request's body could take forever and
+// every connection was answered at once.
+func TestControlServerLimits(t *testing.T) {
+	serve := func(t *testing.T, conns int) (*pipeListener, func()) {
+		ln := &pipeListener{conns: make(chan net.Conn, conns), closed: make(chan struct{})}
+		srv := controlServer(t.Context(), http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+		}))
+		served := make(chan struct{})
+		go func() {
+			_ = serveControl(srv, ln)
+			close(served)
+		}()
+		return ln, func() {
+			_ = srv.Close()
+			<-served
+		}
+	}
+	read := func(c net.Conn) <-chan string {
+		got := make(chan string, 1)
+		go func() {
+			b, _ := io.ReadAll(c)
+			got <- string(b)
+		}()
+		return got
+	}
+	t.Run("connections", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ln, stop := serve(t, controlConns+4)
+			var ends []net.Conn
+			for range controlConns + 4 {
+				ends = append(ends, ln.dial())
+			}
+			synctest.Wait()
+			if left := len(ln.conns); left != 4 {
+				t.Errorf("%d connections taken at once", controlConns+4-left)
+			}
+			stop()
+			for _, c := range ends {
+				_ = c.Close()
+			}
+		})
+	})
+	t.Run("timeouts", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ln, stop := serve(t, 2)
+			idle, slow := ln.dial(), ln.dial()
+			_, _ = io.WriteString(idle, "GET / HTTP/1.1\r\nHost: worker\r\n\r\n")
+			_, _ = io.WriteString(slow, "POST / HTTP/1.1\r\nHost: worker\r\nContent-Length: 10\r\n\r\n")
+			idleRead, slowRead := read(idle), read(slow)
+			time.Sleep(controlIdleFor + time.Second)
+			select {
+			case got := <-idleRead:
+				if !strings.HasPrefix(got, "HTTP/1.1 200") {
+					t.Errorf("the idle connection's answer: %q", got)
+				}
+			default:
+				t.Errorf("a connection idle for %s is still open", controlIdleFor)
+			}
+			time.Sleep(controlReadFor - controlIdleFor)
+			select {
+			case <-slowRead:
+			default:
+				t.Errorf("a request whose body didn't come in %s still holds its connection", controlReadFor)
+			}
+			stop()
+			_, _ = idle.Close(), slow.Close()
+		})
+	})
 }

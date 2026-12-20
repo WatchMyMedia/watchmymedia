@@ -40,9 +40,11 @@ type Info struct {
 	Version  string
 	APILevel int
 	Port     int
-	// Model is what the machine is (workers.ThisSystem), for apps to show
-	// beside the address; "" for none.
-	Model string
+	// Model asks what the machine is (workers.ThisSystem), for apps to
+	// show beside the address; nil, or "", for none. Run asks it, never
+	// New: on a Mac it runs system_profiler, which can take seconds, and
+	// the server's start doesn't wait for it.
+	Model func(context.Context) string
 }
 
 // maxModel is the most of a model announced, in bytes: a TXT string holds
@@ -51,15 +53,18 @@ const maxModel = 64
 
 // Advertiser keeps the service announced until its context ends.
 type Advertiser struct {
-	mu   sync.Mutex
-	rp   dnssd.Responder
-	hdl  dnssd.ServiceHandle
-	info Info
-	log  *slog.Logger
-	done chan struct{}
+	mu sync.Mutex
+	rp dnssd.Responder
+	// hdl is the service announced, nil until Run announces it; model what
+	// Info.Model said.
+	hdl   dnssd.ServiceHandle
+	info  Info
+	model string
+	log   *slog.Logger
+	done  chan struct{}
 }
 
-// New prepares the announcement; Run sends it.
+// New prepares the announcement, and checks it; Run sends it.
 func New(info Info, log *slog.Logger) (*Advertiser, error) {
 	// The library logs to stdout by default; send it to our log instead.
 	dnslog.Info.SetOutput(logWriter{log})
@@ -67,15 +72,20 @@ func New(info Info, log *slog.Logger) (*Advertiser, error) {
 	if err != nil {
 		return nil, err
 	}
+	return newWith(rp, info, log)
+}
+
+func newWith(rp dnssd.Responder, info Info, log *slog.Logger) (*Advertiser, error) {
 	a := &Advertiser{rp: rp, info: info, log: log, done: make(chan struct{})}
-	if err := a.add(); err != nil {
+	if _, err := dnssd.NewService(a.config()); err != nil {
 		return nil, err
 	}
 	return a, nil
 }
 
-func (a *Advertiser) add() error {
-	sv, err := dnssd.NewService(dnssd.Config{
+// config is the service announced.
+func (a *Advertiser) config() dnssd.Config {
+	return dnssd.Config{
 		Name: instanceName(a.info.Name),
 		Type: ServiceType,
 		// Our own host name, so the operating system's record for its name
@@ -83,7 +93,12 @@ func (a *Advertiser) add() error {
 		Host: "watchmymedia-" + shortID(a.info.ID),
 		Port: a.info.Port,
 		Text: a.text(),
-	})
+	}
+}
+
+// add announces the service. Under mu.
+func (a *Advertiser) add() error {
+	sv, err := dnssd.NewService(a.config())
 	if err != nil {
 		return err
 	}
@@ -99,7 +114,7 @@ func (a *Advertiser) text() map[string]string {
 		"api":     fmt.Sprint(a.info.APILevel),
 		"path":    "/",
 	}
-	model := strings.TrimSpace(strings.ToValidUTF8(a.info.Model, ""))
+	model := strings.TrimSpace(strings.ToValidUTF8(a.model, ""))
 	for len(model) > maxModel {
 		_, size := utf8.DecodeLastRuneInString(model)
 		model = model[:len(model)-size]
@@ -110,11 +125,32 @@ func (a *Advertiser) text() map[string]string {
 	return text
 }
 
-// Run announces the service and answers queries until ctx ends, then says
-// goodbye so browsers drop it at once.
+// Run asks what the machine is, announces the service with it and answers
+// queries until ctx ends, then says goodbye so browsers drop it at once.
+// The model is asked before the first announcement, in Run's goroutine
+// rather than the server's start, not filled in after it: the responder
+// copies a service while it probes, so a TXT record changed in its first
+// second is lost, and announcing the service again has browsers see the
+// server leave.
 func (a *Advertiser) Run(ctx context.Context) {
 	defer close(a.done)
-	a.log.Info("announcing on the local network", "service", instanceName(a.info.Name)+"."+ServiceType+".local", "port", a.info.Port)
+	var model string
+	if a.info.Model != nil {
+		model = a.info.Model(ctx)
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	a.mu.Lock()
+	a.model = model
+	err := a.add()
+	service := instanceName(a.info.Name) + "." + ServiceType + ".local"
+	a.mu.Unlock()
+	if err != nil {
+		a.log.Warn("local network announcement unavailable", "err", err)
+		return
+	}
+	a.log.Info("announcing on the local network", "service", service, "port", a.info.Port)
 	if err := a.rp.Respond(ctx); err != nil && ctx.Err() == nil {
 		a.log.Warn("local network announcement stopped", "err", err)
 	}
@@ -130,8 +166,11 @@ func (a *Advertiser) Rename(name string) {
 	if instanceName(name) == instanceName(a.info.Name) {
 		return
 	}
-	a.rp.Remove(a.hdl)
 	a.info.Name = name
+	if a.hdl == nil {
+		return // Run announces it under this name
+	}
+	a.rp.Remove(a.hdl)
 	if err := a.add(); err != nil {
 		a.log.Warn("re-announce under new name", "name", name, "err", err)
 	}

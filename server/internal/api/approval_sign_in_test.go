@@ -1,19 +1,26 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"watchmymedia/server/internal/auth"
+	"watchmymedia/server/internal/challenge"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/events"
 	"watchmymedia/server/internal/passkey/passkeytest"
+	"watchmymedia/server/internal/recaptcha"
+	"watchmymedia/server/internal/turnstile"
 	"watchmymedia/server/internal/workers"
 )
 
@@ -75,6 +82,46 @@ func turnAway(t *testing.T, url string, admin *http.Client, id string) {
 	}
 }
 
+// endedOf is the 401 page's browser is given once its sign-in has ended.
+func endedOf(t *testing.T, page *http.Client, url string) ApprovalEnded {
+	t.Helper()
+	r := doJSON(t, page, http.MethodGet, url+"/api/settings/workers", "", nil)
+	var p ApprovalEnded
+	if err := json.Unmarshal(r.Body, &p); r.StatusCode != http.StatusUnauthorized || err != nil {
+		t.Errorf("once the sign-in ended: %d %s", r.StatusCode, r.Body)
+	}
+	return p
+}
+
+// outcomeBecomes waits for page's browser to be told that its request
+// ended as want says, once its sign-in had ended while the request still
+// waited: the record is kept on a goroutine of the request's, which
+// publishes nothing.
+func outcomeBecomes(t *testing.T, page *http.Client, url string, want ApprovalOutcome) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		p := endedOf(t, page, url)
+		if p.Outcome != nil && *p.Outcome == want {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("told %+v, not %+v", p.Outcome, want)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// authStatusOf is page's browser's getAuthStatus.
+func authStatusOf(t *testing.T, page *http.Client, url string) AuthStatus {
+	t.Helper()
+	var s AuthStatus
+	if r := doJSON(t, page, http.MethodGet, url+"/api/auth/status", "", &s); r.StatusCode != http.StatusOK {
+		t.Fatalf("auth status: %d %s", r.StatusCode, r.Body)
+	}
+	return s
+}
+
 // withdraw has the machine withdraw its request, with the request's secret.
 func withdraw(t *testing.T, e *workersEnv, id, secret string) {
 	t.Helper()
@@ -92,9 +139,11 @@ func withdraw(t *testing.T, e *workersEnv, id, secret string) {
 
 // A browser signed in only to approve a machine's request (forApproval)
 // has an admin's authority, a cookie that lasts until it closes and an
-// expiry no later than the request's, and is signed out when the request
-// ends: approved on its own page or by another admin, turned away, its
-// grant cancelled as the page is left, or withdrawn by the machine. An
+// expiry no later than the request's, which the auth status names, and
+// is signed out when the request ends: approved on its own page or by
+// another admin, turned away, its grant cancelled as the page is left, or
+// withdrawn by the machine. Its next request is told how (approval-ended's
+// outcome, with the worker approving made, which names the request). An
 // unknown or ended request, a member's account and a wrong password sign
 // nobody in; a sign-in without it is as it was.
 func TestApprovalSignIn(t *testing.T) {
@@ -113,20 +162,22 @@ func TestApprovalSignIn(t *testing.T) {
 	for _, c := range []struct {
 		what string
 		end  func(t *testing.T, page *http.Client, id, code, secret string)
+		// how is how the page is told its request ended.
+		how string
 	}{
 		{"approved on its own page", func(t *testing.T, page *http.Client, id, code, _ string) {
 			if r := doJSON(t, page, http.MethodPost, requests+id+"/approve", `{"code":"`+code+`"}`, nil); r.StatusCode != http.StatusOK {
 				t.Fatalf("approving: %d %s", r.StatusCode, r.Body)
 			}
-		}},
+		}, workers.EndedApproved},
 		{"approved by another admin", func(t *testing.T, _ *http.Client, id, code, _ string) {
 			if r := doJSON(t, srv.client, http.MethodPost, requests+id+"/approve", `{"code":"`+code+`"}`, nil); r.StatusCode != http.StatusOK {
 				t.Fatalf("approving: %d %s", r.StatusCode, r.Body)
 			}
-		}},
+		}, workers.EndedApproved},
 		{"turned away", func(t *testing.T, _ *http.Client, id, _, _ string) {
 			turnAway(t, srv.URL, srv.client, id)
-		}},
+		}, workers.EndedTurnedAway},
 		{"its page left, cancelling its grant", func(t *testing.T, page *http.Client, id, _, _ string) {
 			if r := doJSON(t, page, http.MethodPost, requests+id+"/grant", `{}`, nil); r.StatusCode != http.StatusOK {
 				t.Fatalf("granting: %d %s", r.StatusCode, r.Body)
@@ -134,16 +185,19 @@ func TestApprovalSignIn(t *testing.T) {
 			if r := doJSON(t, page, http.MethodDelete, requests+id+"/grant", "", nil); r.StatusCode != http.StatusNoContent {
 				t.Fatalf("cancelling: %d %s", r.StatusCode, r.Body)
 			}
-		}},
+		}, workers.EndedWaiting},
 		{"withdrawn by its machine", func(t *testing.T, _ *http.Client, id, _, secret string) {
 			withdraw(t, srv, id, secret)
-		}},
+		}, workers.EndedGone},
 	} {
 		t.Run(c.what, func(t *testing.T) {
 			id, code, secret := askToJoin(t, srv, "cellar")
 			page, r := loginFor(t, srv.URL, "admin", "password1", id)
 			if r.StatusCode != http.StatusOK || !untilClosed(r) {
 				t.Fatalf("signing in for %s: %d %s, cookie %q", id, r.StatusCode, r.Body, r.Header.Get("Set-Cookie"))
+			}
+			if s := authStatusOf(t, page, srv.URL); s.User == nil || s.ForApproval != id {
+				t.Errorf("the status of a sign-in for %s: %+v", id, s)
 			}
 			// An admin's authority, no later than the request runs out.
 			var hub WorkersHub
@@ -166,23 +220,39 @@ func TestApprovalSignIn(t *testing.T) {
 			defer cancel()
 			c.end(t, page, id, code, secret)
 			sessionsEnded(t, ch)
-			if r := doJSON(t, page, http.MethodGet, srv.URL+"/api/settings/workers", "", nil); r.StatusCode != http.StatusUnauthorized {
-				t.Errorf("signed in once the request ended: %d", r.StatusCode)
+			said := endedOf(t, page, srv.URL)
+			if s := authStatusOf(t, page, srv.URL); s.User != nil || s.ForApproval != "" {
+				t.Errorf("the status once the sign-in ended: %+v", s)
 			}
 			hub = WorkersHub{}
 			if r := doJSON(t, srv.client, http.MethodGet, srv.URL+"/api/settings/workers", "", &hub); r.StatusCode != http.StatusOK {
 				t.Errorf("another sign-in ended with it: %d", r.StatusCode)
 			}
+			want := ApprovalOutcome{State: c.how, Request: id}
+			if c.how == workers.EndedApproved {
+				made := slices.IndexFunc(hub.Workers, func(w Worker) bool { return w.Request == id })
+				if made < 0 || hub.Workers[made].KeyID == 0 {
+					t.Fatalf("no worker names request %s: %+v", id, hub.Workers)
+				}
+				want.Worker, want.KeyID = hub.Workers[made].Name, hub.Workers[made].KeyID
+			}
+			if said.Type != approvalEndedType || said.Outcome == nil || *said.Outcome != want {
+				t.Errorf("told %+v, not %+v", said, want)
+			}
 			// A request still waiting (its grant cancelled) makes room
-			// for the next machine from this address.
+			// for the next machine from this address, which the page is
+			// told then.
 			if slices.ContainsFunc(hub.Requests, func(r WorkerRequest) bool { return r.ID == id }) {
 				turnAway(t, srv.URL, srv.client, id)
+				outcomeBecomes(t, page, srv.URL, ApprovalOutcome{State: workers.EndedTurnedAway, Request: id})
 			}
 		})
 	}
 
 	// Nobody is signed in for a request that isn't waiting, by a member's
-	// account, or with a wrong password.
+	// account, or with a wrong password. Five machines asked from this
+	// address this minute, all it may, so these ask a server of their own.
+	srv = newWorkersServer(t, "", "", nil)
 	if r := doJSON(t, srv.client, http.MethodPost, srv.URL+"/api/users", `{"name":"kid","password":"kidpass1"}`, nil); r.StatusCode != http.StatusCreated {
 		t.Fatalf("making a member: %d %s", r.StatusCode, r.Body)
 	}
@@ -294,5 +364,182 @@ func TestApprovalSignInWithAPasskey(t *testing.T) {
 	}
 	if r := e.signIn(t, e.browser(t, ""), a); r.StatusCode != http.StatusOK || sessionCookie(r) == nil || sessionCookie(r).MaxAge <= 0 {
 		t.Errorf("a plain passkey sign-in: %d, cookie %q", r.StatusCode, r.Header.Get("Set-Cookie"))
+	}
+}
+
+// A request that ends while its sign-in is made, after it was found
+// waiting and before the sign-in is tied to it (here, withdrawn as the
+// sign-in's bot check runs), ends the sign-in at once: 409
+// approval-ended, and the cookie signs nobody in.
+func TestApprovalEndsDuringItsSignIn(t *testing.T) {
+	t.Parallel()
+	var (
+		mu       sync.Mutex
+		withdraw func() int
+		withdrew int
+	)
+	verify := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		if withdraw != nil {
+			withdrew, withdraw = withdraw(), nil
+		}
+		mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "error-codes": []string{}, "hostname": "localhost"})
+	}))
+	t.Cleanup(verify.Close)
+	ts := turnstile.New()
+	ts.URL = verify.URL
+	gate := challenge.NewGate(ts, recaptcha.New(challenge.NewMeter(recaptcha.FreeChecks, "auth.recaptcha.checks", nil)))
+	srv := newWorkersServer(t, "", "", func(d *Deps) {
+		d.Challenge = gate
+		d.Auth.SetChallenge(gate)
+	})
+	id, _, secret := askToJoin(t, srv, "cellar")
+	mu.Lock()
+	withdraw = func() int {
+		req, _ := http.NewRequestWithContext(context.Background(), http.MethodDelete, srv.join.URL+workers.Prefix+"/ask/"+id, nil)
+		req.Header.Set("Authorization", "Bearer "+secret)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return 0
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	mu.Unlock()
+	useTurnstile(gate, tsPassSecret)
+
+	jar, _ := cookiejar.New(nil)
+	page := &http.Client{Jar: jar}
+	r := doJSON(t, page, http.MethodPost, srv.URL+"/api/auth/login",
+		`{"name":"admin","password":"password1","forApproval":"`+id+`","turnstileToken":"`+turnstile.DummyToken+`"}`, nil)
+	mu.Lock()
+	gone := withdrew
+	mu.Unlock()
+	if gone != http.StatusNoContent {
+		t.Fatalf("the request wasn't withdrawn during the sign-in: %d", gone)
+	}
+	var p struct{ Type string }
+	_ = json.Unmarshal(r.Body, &p)
+	if r.StatusCode != http.StatusConflict || p.Type != approvalEndedType {
+		t.Errorf("signing in as the request ended: %d %s", r.StatusCode, r.Body)
+	}
+	if r := doJSON(t, page, http.MethodGet, srv.URL+"/api/settings/workers", "", nil); r.StatusCode != http.StatusUnauthorized {
+		t.Errorf("signed in for a request that ended: %d", r.StatusCode)
+	}
+}
+
+// How an approval's request ended is told to the browser that held the
+// sign-in made for it alone: one signed out while its request waits is
+// told it waits, then how it ended; an ordinary sign-in that ended and a
+// cookie that signs nobody in get the plain 401. A worker names the
+// request it was approved from to admins alone, and one that joined with
+// a key names none.
+func TestApprovalEndedToItsBrowserAlone(t *testing.T) {
+	t.Parallel()
+	srv := newWorkersServer(t, fictionalWorkersKey, "", nil)
+	joinWorker(t, srv, "den")
+	member, _ := securityTestUser(t, srv.testEnv, "member")
+	signedIn := func(r reply) string {
+		t.Helper()
+		var u struct{ SessionID string }
+		if err := json.Unmarshal(r.Body, &u); r.StatusCode != http.StatusOK || err != nil || u.SessionID == "" {
+			t.Fatalf("signing in: %d %s", r.StatusCode, r.Body)
+		}
+		return u.SessionID
+	}
+	revoke := func(session string) {
+		t.Helper()
+		if r := doJSON(t, srv.client, http.MethodDelete, srv.URL+"/api/auth/sessions/"+session, "", nil); r.StatusCode != http.StatusNoContent {
+			t.Fatalf("signing %s out: %d %s", session, r.StatusCode, r.Body)
+		}
+	}
+	plain := func(what string, c *http.Client) {
+		t.Helper()
+		r := doJSON(t, c, http.MethodGet, srv.URL+"/api/settings/workers", "", nil)
+		var p map[string]any
+		_ = json.Unmarshal(r.Body, &p)
+		if _, typed := p["type"]; r.StatusCode != http.StatusUnauthorized || typed || p["outcome"] != nil {
+			t.Errorf("%s: %d %s", what, r.StatusCode, r.Body)
+		}
+	}
+
+	id, _, secret := askToJoin(t, srv, "cellar")
+	page, r := loginFor(t, srv.URL, "admin", "password1", id)
+	approving := signedIn(r)
+	ordinary, r := loginFor(t, srv.URL, "admin", "password1", "")
+	browsing := signedIn(r)
+	if s := authStatusOf(t, ordinary, srv.URL); s.User == nil || s.ForApproval != "" {
+		t.Errorf("the status of an ordinary sign-in: %+v", s)
+	}
+	revoke(approving)
+	if said := endedOf(t, page, srv.URL); said.Type != approvalEndedType || said.Outcome == nil || *said.Outcome != (ApprovalOutcome{State: workers.EndedWaiting, Request: id}) {
+		t.Errorf("signed out while its request waits: %+v", said)
+	}
+	revoke(browsing)
+	plain("an ordinary sign-in that ended", ordinary)
+	jar, _ := cookiejar.New(nil)
+	made := &http.Client{Jar: jar}
+	u, _ := url.Parse(srv.URL)
+	jar.SetCookies(u, []*http.Cookie{{Name: auth.CookieName, Value: strings.Repeat("7", 64)}})
+	plain("a made-up cookie", made)
+	withdraw(t, srv, id, secret)
+	outcomeBecomes(t, page, srv.URL, ApprovalOutcome{State: workers.EndedGone, Request: id})
+
+	// Approved, the worker names its request to admins; one joined with
+	// a key names none, and members see neither.
+	attic, code, _ := askToJoin(t, srv, "attic")
+	if r := doJSON(t, srv.client, http.MethodPost, srv.URL+"/api/settings/workers/requests/"+attic+"/approve", `{"code":"`+code+`"}`, nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("approving: %d %s", r.StatusCode, r.Body)
+	}
+	var hub WorkersHub
+	if r := doJSON(t, srv.client, http.MethodGet, srv.URL+"/api/settings/workers", "", &hub); r.StatusCode != http.StatusOK {
+		t.Fatalf("the hub: %d %s", r.StatusCode, r.Body)
+	}
+	requests := map[string]string{}
+	for _, w := range hub.Workers {
+		requests[w.Name] = w.Request
+	}
+	if len(requests) != 2 || requests["attic"] != attic || requests["den"] != "" {
+		t.Errorf("the workers' requests: %v", requests)
+	}
+	for _, path := range []string{"/settings/workers", "/settings/workers/attic", "/settings/workers/requests", "/activity", "/auth/status", "/me"} {
+		if r := doJSON(t, member, http.MethodGet, srv.URL+"/api"+path, "", nil); strings.Contains(string(r.Body), attic) {
+			t.Errorf("a member read the request in %s: %s", path, r.Body)
+		}
+	}
+}
+
+// An approval sign-in is remembered until its request's ten minutes would
+// have run out and workers.EndedKept after, by its own token alone, and
+// no more than maxApprovalSignIns at once, the soonest to end going first.
+func TestApprovalSignInsAreKeptForTheirTime(t *testing.T) {
+	t.Parallel()
+	start := time.Now()
+	now := start
+	a := newApprovalSignIns()
+	a.now = func() time.Time { return now }
+	until := start.Add(auth.ApprovalFor)
+	a.add("token-one", "4be0a3c19d2f7e65", until)
+	a.end("token-one", workers.Ended{How: workers.EndedGone})
+	if _, ok := a.of("token-two"); ok {
+		t.Error("another token's sign-in")
+	}
+	now = until.Add(workers.EndedKept - time.Second)
+	if r, ok := a.of("token-one"); !ok || r.request != "4be0a3c19d2f7e65" || r.ended == nil || r.ended.How != workers.EndedGone {
+		t.Errorf("just before its time: %+v %v", r, ok)
+	}
+	now = until.Add(workers.EndedKept)
+	if _, ok := a.of("token-one"); ok {
+		t.Error("kept past its time")
+	}
+	for i := range maxApprovalSignIns + 1 {
+		a.add(strconv.Itoa(i), "9c1e5a0b7d3f2468", now.Add(time.Duration(i)*time.Second))
+	}
+	if _, ok := a.of("0"); ok || len(a.byKey) != maxApprovalSignIns {
+		t.Errorf("kept %d, the first among them: %v", len(a.byKey), ok)
+	}
+	if _, ok := a.of(strconv.Itoa(maxApprovalSignIns)); !ok {
+		t.Error("the last made wasn't kept")
 	}
 }

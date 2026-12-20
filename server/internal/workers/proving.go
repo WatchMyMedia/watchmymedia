@@ -58,7 +58,17 @@ type helloDone struct {
 // hello begins a join: it says hello with a nonce of the worker's, and
 // checks the server's proof against the key pinned for it, pinning it the
 // first time.
-func (c *Client) hello(ctx context.Context) (*helloDone, error) {
+func (c *Client) hello(ctx context.Context) (_ *helloDone, err error) {
+	defer func() {
+		// A server's new address on trial that proved nothing is not
+		// the server: the worker goes back to the one it had, and
+		// another key there is no sign its server changed.
+		c.stMu.Lock()
+		if c.settleAddressLocked(false) && errors.Is(err, ErrServerChanged) {
+			err = errNotServer
+		}
+		c.stMu.Unlock()
+	}()
 	c.stMu.Lock()
 	own, shared, id := c.own, c.shared, c.server.ID
 	c.stMu.Unlock()
@@ -104,6 +114,7 @@ func (c *Client) hello(ctx context.Context) (*helloDone, error) {
 	if err := c.pinLocked(server); err != nil {
 		return nil, err
 	}
+	c.settleAddressLocked(true)
 	if c.server.ID == "" && h.reply.Server.ID != "" {
 		c.server.ID = h.reply.Server.ID
 		c.saveServerLocked()
@@ -142,6 +153,7 @@ func (c *Client) signedRefusal(nonceW []byte, mine ed25519.PublicKey, why *askRe
 	trusted := valid && (bytes.Equal(server, c.pin) || bytes.Equal(server, c.candidate))
 	switch {
 	case trusted:
+		c.settleAddressLocked(true)
 		c.provedVersionLocked(why.Server.Version)
 	case why.Error == refusedUnknown && (c.pin == nil || c.askingAnew):
 		// Asking is all it leads to: a machine not approved yet, or

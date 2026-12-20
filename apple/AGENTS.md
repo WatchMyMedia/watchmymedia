@@ -811,8 +811,8 @@ didn't start.
   go with a Darwin notification the app listens for, which presses nothing
   and moves no focus (`-fakesLateContinue`, `LateContinue` in
   `TV/Shell/ServicesFactory.swift`).
-- The fakes' Live TV guide puts the boards' 8:00 PM half hour (Quiz Parlor
-  on 2.1) in the half hour the app is launched in, and the guide moves on
+- The fakes' Live TV guide puts its evening's 8:00 PM half hour (Quiz
+  Parlor on 2.1) in the half hour the app is launched in, and the guide moves on
   when that half hour ends. So a UI test on `-fakesLiveGuide` launches with
   `launchInOneHalfHour()` (`TVUITests/FakeGuideLaunch.swift`, and the same
   in `UITests/`), which waits for the next half hour when less than two

@@ -86,14 +86,19 @@ type Server struct {
 	lostAfter time.Duration
 	mux       *http.ServeMux
 	now       func() time.Time
-	wrong     wrongKeys
+	wrong     perAddress
+	// asked counts asks to join from each address (asksPerAddress in
+	// askWindow).
+	asked     perAddress
 	folders   func(context.Context) ([]string, error)
 	subtitles *playback.Subtitles
 	bus       *events.Bus
-	// asks are the machines asking to join, in memory only; hellos the
-	// joins begun.
-	asks   asks
-	hellos hellos
+	// asks are the machines asking to join, in memory only, and the
+	// holds on those turned away, kept in the settings too (saveHolds,
+	// one save at a time); hellos the joins begun.
+	asks       asks
+	holdsSaved sync.Mutex
+	hellos     hellos
 	// ident is the server's own key pair (identity), name its name as
 	// workers are told it (noteName).
 	ident   atomic.Pointer[ed25519.PrivateKey]
@@ -114,7 +119,7 @@ type Server struct {
 // behind Front, while the server has a key. It reads the admin's
 // Placement once, here.
 func NewServer(ctx context.Context, o Options) (*Server, error) {
-	s := &Server{keys: o.Keys, q: o.Queries, settings: o.Settings, version: o.Version, log: o.Log, local: o.Local, lostAfter: cmp.Or(o.LostAfter, lostAfter),
+	s := &Server{asked: perAddress{limit: asksPerAddress, window: askWindow}, keys: o.Keys, q: o.Queries, settings: o.Settings, version: o.Version, log: o.Log, local: o.Local, lostAfter: cmp.Or(o.LostAfter, lostAfter),
 		folders: o.Folders, subtitles: o.Subtitles, bus: o.Bus, mux: http.NewServeMux(), now: time.Now, workers: map[string]*worker{}, jobs: map[string]*job{}}
 	if s.log == nil {
 		s.log = slog.New(slog.DiscardHandler)
@@ -144,6 +149,9 @@ func NewServer(ctx context.Context, o Options) (*Server, error) {
 			return nil, err
 		}
 		s.id = id
+		if err := s.loadHolds(ctx); err != nil {
+			return nil, err
+		}
 	}
 	// Its key pair, made the first time, as its ID is: the lines that
 	// start a worker give its public half, and nothing reads it again.

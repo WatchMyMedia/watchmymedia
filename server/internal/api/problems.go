@@ -105,7 +105,9 @@ const (
 	// approvalEndedType: 404 or 409, a sign-in for an approval
 	// (forApproval) names a machine's request that isn't waiting: it was
 	// approved, turned away, withdrawn or ran out, or never was. Nobody
-	// was signed in.
+	// was signed in. 401, on any route that needs a sign-in, for the
+	// cookie of such a sign-in once it has ended, with how its request
+	// ended (ApprovalEnded).
 	approvalEndedType = problemBase + "approval-ended"
 	// approvalNeedsAdminType: 403, a sign-in for an approval with an
 	// account that isn't an admin's, which approves nothing. Nobody was
