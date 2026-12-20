@@ -256,8 +256,8 @@ export function ApproveWorkerPage() {
     }
   }
   const finishSteps = async (r: JoinRequest | undefined, way: { back?: boolean; href?: string }) => {
-    // On the app's page a grant may be out that this page doesn't hold (drawn again, or another tab's): it is taken back all the same.
-    const held = granted ?? (fromApp && r ? { request: r, until: Math.min(Date.parse(r.expiresAt), Date.now() + GRANT_MS) } : null)
+    // The grant handed out, or the one watched, with when it runs out. On the app's page a grant may be out that this page doesn't hold (drawn again, or another tab's): it is taken back all the same.
+    const held = granted ?? ended?.watch ?? (fromApp && r ? { request: r, until: Math.min(Date.parse(r.expiresAt), Date.now() + GRANT_MS) } : null)
     const e: Ended = held ? await takeBack(held) : { tone: 'partial', words: notApprovedWords(r) }
     const goes = !!way.href && !e.watch
     if (!goes) {

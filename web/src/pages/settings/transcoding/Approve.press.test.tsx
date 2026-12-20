@@ -9,7 +9,7 @@ import { registerPasswordPrompt } from '../../../api/withConfirm'
 import { AuthProvider } from '../../../auth'
 import { useAuth } from '../../../authContext'
 import { approvalAnsweredHere, approvalSignInEnded, forgetApprovalAnswered, noteApprovalAnswered, noteSignedInToApprove, signedInToApprove } from '../../../lib/appLink'
-import { APP_ANSWER_MS, APP_RETURN } from '../../../lib/workers'
+import { APP_ANSWER_MS, APP_RETURN, GRANT_MS } from '../../../lib/workers'
 import { hub, macRequest, macWorker, worker } from '../../../lib/workersStandIns'
 import { draw, fakeServer, person, press, settle, type, type Drawn } from '../../../testing/press'
 import { Login } from '../../Login'
@@ -1313,6 +1313,19 @@ describe('the sign-in made for the approval', () => {
       await wait(WORKERS_LOOK_EVERY_MS)
       expect(d.words()).toContain('That machine is no longer asking')
       expect(assign.mock.calls).toEqual([[APP_RETURN.closed]])
+    })
+
+    it('Exit while it watches takes back the grant watched, and watches it to its own end, owing nothing', async () => {
+      const { d, server } = await watching()
+      await wait(GRANT_MS / 2)
+      await press(d.button(/^Exit/))
+      expect(server.to('DELETE', GRANT)).toHaveLength(2)
+      expect(d.words()).toContain('may still be approved')
+      await wait(GRANT_MS / 2 - 1000)
+      expect(d.words()).toContain('may still be approved')
+      // The grant handed out has run out: a read finds the request still asking.
+      await wait(1000)
+      expect(d.words()).toContain('Robin’s Mac mini wasn’t approved')
     })
 
     it('begun by Exit or the breadcrumb, nothing is owed: the refusal hands nothing back', async () => {
