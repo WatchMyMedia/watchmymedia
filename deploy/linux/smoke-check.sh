@@ -1264,6 +1264,18 @@ if [ "$kind" = deb ]; then
   refute "with the package's entry set aside" test -e "$apt_entry"
   dpkg_quiet --purge watchmymedia-worker
   rm -f "$theirs" /etc/apt/keyrings/wmm-stand-in.gpg
+  # An update that brings the entry, unchanged, beside a person's own that
+  # names the key by its path, as the packages' entry once did: dpkg updates
+  # the entry, and the update sets it aside too.
+  dpkg_quiet -i "$worker_package"
+  check "installed alone, the worker has the entry" cmp -s "$stock" "$apt_entry"
+  printf 'deb [signed-by=%s] https://downloads.watchmy.media/apt stable main\n' "$apt_key" > "$theirs"
+  dpkg_quiet -i "$worker_package"
+  sources_read "updated beside a person's entry naming the key by its path, apt reads its sources"
+  check "the package's entry is set aside" cmp -s "$stock" "$apt_entry.dpkg-remove"
+  refute "and out of them" test -e "$apt_entry"
+  dpkg_quiet --purge watchmymedia-worker
+  rm -f "$theirs"
 fi
 
 echo

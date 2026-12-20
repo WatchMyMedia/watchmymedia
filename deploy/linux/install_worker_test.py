@@ -486,6 +486,27 @@ class InstallWorkerTest(unittest.TestCase):
         result, _ = self.run_script()
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertTrue(entry.exists())
+        # Nor does a stanza turned off, though another in the file is on.
+        theirs.unlink()
+        entry.unlink()
+        theirs = self.root / 'etc/apt/sources.list.d/theirs.sources'
+        for off in ('no', 'False', 'off'):
+            with self.subTest(off=off):
+                theirs.write_text('Types: deb\nURIs: https://deb.debian.org/debian\nSuites: trixie\nComponents: main\n\n'
+                                  f'Types: deb\nURIs: https://downloads.example/apt\nSuites: stable\n'
+                                  f'Components: main\nEnabled: {off}\n')
+                result, _ = self.run_script()
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertTrue(entry.exists(), result.stdout)
+                entry.unlink()
+        # Turned on, or in the stanza before, it still names it.
+        for text in ('Types: deb\nURIs: https://downloads.example/apt\nEnabled: yes\n',
+                     'Types: deb\nURIs: https://downloads.example/apt\n\nTypes: deb\nURIs: https://x.example\nEnabled: no\n'):
+            with self.subTest(text=text):
+                theirs.write_text(text)
+                result, _ = self.run_script()
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertFalse(entry.exists())
 
     def test_a_list_already_in_place_is_kept(self):
         # As the server's package leaves it, or a person who added it by hand.

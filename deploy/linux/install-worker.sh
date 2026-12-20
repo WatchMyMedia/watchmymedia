@@ -305,12 +305,23 @@ installed() {
   esac
 }
 
+# read_on FILE: the lines apt reads in FILE, without comments or the
+# stanzas of a .sources file that say Enabled: no (false, off).
+read_on() {
+  awk 'function flush() { if (!off) printf "%s", text; text = ""; off = 0 }
+    /^[[:space:]]*#/ { next }
+    /^[[:space:]]*$/ { flush(); next }
+    { text = text $0 "\n" }
+    tolower($0) ~ /^enabled[[:space:]]*:[[:space:]]*(no|false|off)[[:space:]]*$/ { off = 1 }
+    END { flush() }' "$1"
+}
+
 # elsewhere: the first other apt source that names the repository, as one
-# a person wrote. apt refuses two entries for one repository whose
-# Signed-By differ, and then reads no list at all.
+# a person wrote, and isn't turned off. apt refuses two entries for one
+# repository whose Signed-By differ, and then reads no list at all.
 elsewhere() {
   for file in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
-    if [ -f "$file" ] && [ "$file" != "$apt_entry" ] && grep -v '^[[:space:]]*#' "$file" | grep -qF "${base#*://}/apt"; then
+    if [ -f "$file" ] && [ "$file" != "$apt_entry" ] && read_on "$file" | grep -qF "${base#*://}/apt"; then
       say "$file"
       return 0
     fi

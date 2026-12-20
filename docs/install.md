@@ -116,7 +116,8 @@ sudo dnf install ./watchmymedia.rpm
   `enabled=0` in the `.repo` file; updates to the package keep that change. Deleting the
   `.sources` file stops it too, and updates leave it deleted; installing the package again
   after removing it puts it back. Where another file in `/etc/apt` names the repository, as
-  one you wrote, the package's own is left out, set aside as `watchmymedia.sources.dpkg-remove`:
+  one you wrote, and isn't turned off, the package's own is left out, on an install or an
+  update, set aside as `watchmymedia.sources.dpkg-remove`:
   apt refuses two entries for one repository that name different keys, and reads no list.
 - **Updating and removing.** New versions come with the system's other updates
   (`sudo apt update && sudo apt upgrade`, or `sudo dnf upgrade --refresh`), and Settings ›

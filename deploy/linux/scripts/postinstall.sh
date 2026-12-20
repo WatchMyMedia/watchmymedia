@@ -35,8 +35,8 @@ case "$1" in
 esac
 
 # The apt repository's entry, which both packages carry (a build without
-# the key has neither it nor the key), on an install alone: an update
-# leaves an entry someone deleted deleted, as dpkg does. What a removal set
+# the key has neither it nor the key), put back on an install alone: an
+# update leaves an entry someone deleted deleted, as dpkg does. What a removal set
 # aside comes back, which the other package of the two, removed to make way
 # for this one, may have done, and which may say Enabled: no; but not an
 # older package's entry as it came, which named the key by its path alone,
@@ -47,39 +47,53 @@ esac
 # apt source names the repository, as one a person wrote: apt refuses two
 # entries for one repository whose Signed-By differ, and would read no
 # list at all. For the same reason the entry dpkg itself unpacks, as on
-# any first install, is set aside where it is the package's own, unchanged,
-# as a removal sets it aside; one already set aside stays as it is.
+# any first install, or updates, as from one naming the key by its path
+# alone to this one, is set aside where it is the package's own, unchanged,
+# as a removal sets it aside; one already set aside stays as it is. A
+# stanza someone turned off (Enabled: no) names nothing.
 entry=/etc/apt/sources.list.d/watchmymedia.sources
 stock=/usr/share/watchmymedia/watchmymedia.sources
 # The SHA-256 of the entry the packages carried before it named the key's
 # fingerprints, unchanged.
 older=32fe07fa5e12197d09a68df15c8dfd52978c8cf81470a75652bb830ac7782869
-if [ "$action" = install ] && [ -e /usr/share/keyrings/watchmymedia-archive-keyring.gpg ]; then
+# read_on FILE: the lines apt reads in FILE, without comments or the stanzas
+# of a .sources file that say Enabled: no (false, off).
+read_on() {
+  awk 'function flush() { if (!off) printf "%s", text; text = ""; off = 0 }
+    /^[[:space:]]*#/ { next }
+    /^[[:space:]]*$/ { flush(); next }
+    { text = text $0 "\n" }
+    tolower($0) ~ /^enabled[[:space:]]*:[[:space:]]*(no|false|off)[[:space:]]*$/ { off = 1 }
+    END { flush() }' "$1"
+}
+if [ -e /usr/share/keyrings/watchmymedia-archive-keyring.gpg ]; then
   # The repository's address without its scheme, as the package's copy has it.
   named=$(sed -n 's|^URIs:[[:space:]]*[a-z]*://||p' "$stock" 2>/dev/null | head -n 1) || named=
   elsewhere=
   if [ -n "$named" ]; then
     for file in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
-      if [ -f "$file" ] && [ "$file" != "$entry" ] && grep -v '^[[:space:]]*#' "$file" | grep -qF "$named"; then
+      if [ -f "$file" ] && [ "$file" != "$entry" ] && read_on "$file" | grep -qF "$named"; then
         elsewhere=$file
         break
       fi
     done
   fi
-  if [ -e "$entry.dpkg-remove" ]; then
+  if [ "$action" = install ] && [ -e "$entry.dpkg-remove" ]; then
     if [ -e "$stock" ] && [ "$(sha256sum < "$entry.dpkg-remove" | cut -d' ' -f1)" = "$older" ]; then
       rm -f "$entry.dpkg-remove"
     elif [ -z "$elsewhere" ]; then
       mv -f "$entry.dpkg-remove" "$entry"
     fi
   fi
-  if [ ! -e "$entry" ] && [ -e "$stock" ]; then
-    if [ -n "$elsewhere" ]; then
-      echo "WatchMyMedia's apt repository is in $elsewhere, so $entry is not put back."
-    elif cp "$stock" "$entry.new" && chmod 0644 "$entry.new" && mv -f "$entry.new" "$entry"; then
-      echo "Added WatchMyMedia's apt repository again: $entry"
-    else
-      rm -f "$entry.new"
+  if [ ! -e "$entry" ]; then
+    if [ "$action" = install ] && [ -e "$stock" ]; then
+      if [ -n "$elsewhere" ]; then
+        echo "WatchMyMedia's apt repository is in $elsewhere, so $entry is not put back."
+      elif cp "$stock" "$entry.new" && chmod 0644 "$entry.new" && mv -f "$entry.new" "$entry"; then
+        echo "Added WatchMyMedia's apt repository again: $entry"
+      else
+        rm -f "$entry.new"
+      fi
     fi
   elif [ -n "$elsewhere" ] && [ -e "$stock" ] && [ "$(sha256sum < "$entry")" = "$(sha256sum < "$stock")" ]; then
     if [ -e "$entry.dpkg-remove" ]; then

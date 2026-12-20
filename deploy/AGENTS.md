@@ -162,9 +162,11 @@ is 1.9.(P + 1), and from `v1.7.0` `v1.M.P` is 1.(M + 3).P (`v1.8.0` is 1.11.0).
     deleted stays deleted (Debian's policy for a config file). Nor where
     another apt source names the repository, since apt refuses two entries
     for one repository whose `Signed-By` differ, and then reads no list;
-    there the entry dpkg itself unpacks on a first install, the package's
-    own unchanged, is set aside as `.dpkg-remove` too (the smoke test runs
-    `apt-get --print-uris update` after it). `update-worker` says when
+    there the entry dpkg itself unpacks on a first install, or updates, the
+    package's own unchanged, is set aside as `.dpkg-remove` too (the smoke
+    test runs `apt-get --print-uris update` after each). A `.sources`
+    stanza that says `Enabled: no` names nothing, in the packages' scripts
+    and `install-worker.sh` alike. `update-worker` says when
     the entry is missing or turned off. Otherwise any removal, dpkg's or
     rpm's, takes the worker's folder (its key, `server.json`, its plays'
     files), and the worker's package its update unit's folder too: rpm has

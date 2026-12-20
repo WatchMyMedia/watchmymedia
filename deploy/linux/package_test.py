@@ -1268,10 +1268,12 @@ class SourceFilesTest(unittest.TestCase):
             self.assertEqual({keyring}, left)
             self.assertNotIn('Added', said)
 
-    def test_a_first_install_sets_the_entry_dpkg_unpacked_aside_beside_a_persons_own(self):
+    def test_the_entry_dpkg_unpacked_or_updated_goes_aside_beside_a_persons_own(self):
         # dpkg unpacks the entry, a config file, on any first install, and
-        # after a purge: beside a person's own entry for the repository apt
-        # would read no list, so the package's own, unchanged, goes aside.
+        # after a purge, and updates it where it is unchanged, as from one
+        # naming the key by its path alone: beside a person's own entry for
+        # the repository apt would read no list, so the package's own,
+        # unchanged, goes aside, on an install or an update.
         entry, stock = '/etc/apt/sources.list.d/watchmymedia.sources', '/usr/share/watchmymedia/watchmymedia.sources'
         keyring = '/usr/share/keyrings/watchmymedia-archive-keyring.gpg'
         packaged = (HERE / 'watchmymedia.sources').read_text()
@@ -1279,15 +1281,17 @@ class SourceFilesTest(unittest.TestCase):
         theirs = 'deb [signed-by=/etc/apt/keyrings/theirs.gpg] https://downloads.watchmy.media/apt stable main\n'
         aside = entry + '.dpkg-remove'
         for package in build.PACKAGES:
+            files = (entry, stock, keyring, other)
+            contents = {entry: packaged, stock: packaged, other: theirs}
+            for arguments in (('configure', ''), ('configure', '3.3.0')):
+                with self.subTest(package=package, arguments=arguments):
+                    _, said, left = self.calls('postinstall.sh', package, *arguments, files=files,
+                                               contents=contents, look=(aside,))
+                    self.assertEqual({stock, keyring, other, aside}, left)
+                    self.assertEqual(packaged, self.texts[aside])
+                    self.assertIn(f"WatchMyMedia's apt repository is in {other}, so {entry} is set aside as {aside}.\n",
+                                  said)
             with self.subTest(package=package):
-                files = (entry, stock, keyring, other)
-                contents = {entry: packaged, stock: packaged, other: theirs}
-                _, said, left = self.calls('postinstall.sh', package, 'configure', '', files=files,
-                                           contents=contents, look=(aside,))
-                self.assertEqual({stock, keyring, other, aside}, left)
-                self.assertEqual(packaged, self.texts[aside])
-                self.assertIn(f"WatchMyMedia's apt repository is in {other}, so {entry} is set aside as {aside}.\n",
-                              said)
                 # One a removal of the other package set aside, which may say
                 # Enabled: no, stays as it was.
                 _, _, left = self.calls('postinstall.sh', package, 'configure', '', files=files + (aside,),
@@ -1299,15 +1303,28 @@ class SourceFilesTest(unittest.TestCase):
                                            contents=contents, look=(aside,))
                 self.assertEqual({entry, stock, keyring}, left)
                 self.assertNotIn('set aside', said)
-                # Changed, it is someone's own, and an update leaves the
-                # entry where it is, as it does an entry deleted.
-                for arguments, text in ((('configure', ''), packaged + 'Enabled: no\n'),
-                                        (('configure', '3.3.0'), packaged)):
+                # Changed, it is someone's own, and stays.
+                for arguments in (('configure', ''), ('configure', '3.3.0')):
                     _, said, left = self.calls('postinstall.sh', package, *arguments, files=files,
-                                               contents={**contents, entry: text}, look=(aside,))
+                                               contents={**contents, entry: packaged + 'Enabled: no\n'},
+                                               look=(aside,))
                     self.assertEqual({entry, stock, keyring, other}, left, arguments)
-                    self.assertEqual(text, self.texts[entry])
+                    self.assertEqual(packaged + 'Enabled: no\n', self.texts[entry])
                     self.assertNotIn('set aside', said)
+                # A stanza of theirs turned off names nothing; one on does.
+                mine = '/etc/apt/sources.list.d/mine.sources'
+                for text, named in (('Types: deb\nURIs: https://downloads.watchmy.media/apt\nEnabled: no\n', False),
+                                    ('Types: deb\nURIs: https://downloads.watchmy.media/apt\nenabled: False\n', False),
+                                    ('Types: deb\nURIs: https://deb.debian.org/debian\n\n'
+                                     'Types: deb\nURIs: https://downloads.watchmy.media/apt\nEnabled: off\n', False),
+                                    ('Types: deb\nURIs: https://downloads.watchmy.media/apt\nEnabled: yes\n', True),
+                                    ('Types: deb\nURIs: https://downloads.watchmy.media/apt\n\n'
+                                     'Types: deb\nURIs: https://deb.debian.org/debian\nEnabled: no\n', True)):
+                    _, said, left = self.calls('postinstall.sh', package, 'configure', '',
+                                               files=(entry, stock, keyring, mine),
+                                               contents={entry: packaged, stock: packaged, mine: text}, look=(aside,))
+                    self.assertEqual(not named, entry in left, text)
+                    self.assertEqual(named, 'set aside' in said, text)
 
     def test_an_older_packages_entry_as_it_came_does_not_replace_this_ones(self):
         # The packages before this one named the key by its path alone. Set
