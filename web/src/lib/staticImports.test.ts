@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest'
+
+// What a page loads with it: the modules it imports, and theirs, without a
+// dynamic import() between. The build puts all of them in the page's chunk,
+// or the first bundle, so a static import of a module kept out of one
+// brings it back. The source is read as text, as the build would see it.
+const sources = import.meta.glob<string>(['/src/**/*.ts', '/src/**/*.tsx', '!/src/**/*.test.ts', '!/src/**/*.test.tsx'], { query: '?raw', import: 'default', eager: true })
+
+// `import … from`, `export … from` and `import '…'`, but not `import type` or `export type`, which leave nothing behind.
+const FROM = /^[ \t]*(?:import|export)[ \t]+(?!type[\s{])(?:[\w$*][\w$\s,*]*)?(?:\{[^}]*\})?\s*from\s*['"]([^'"]+)['"]/gm
+const BARE = /^[ \t]*import[ \t]*['"]([^'"]+)['"]/gm
+
+function resolve(from: string, spec: string): string | null {
+  if (!spec.startsWith('.')) return null
+  const parts = from.split('/').slice(0, -1)
+  for (const p of spec.split('/')) {
+    if (p === '..') parts.pop()
+    else if (p !== '.') parts.push(p)
+  }
+  const base = parts.join('/')
+  return [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`, `${base}/index.tsx`].find((f) => f in sources) ?? null
+}
+
+/** Every module of the project that loads with `entry`. */
+function loadsWith(entry: string): Set<string> {
+  const seen = new Set<string>()
+  const next = [entry]
+  while (next.length) {
+    const file = next.pop()!
+    if (seen.has(file)) continue
+    seen.add(file)
+    const text = sources[file] ?? ''
+    for (const re of [FROM, BARE]) {
+      for (const m of text.matchAll(re)) {
+        const to = resolve(file, m[1])
+        if (to) next.push(to)
+      }
+    }
+  }
+  return seen
+}
+
+describe('what loads with what', () => {
+  it('reads every import of a page, and none that is a type alone or loaded later', () => {
+    const first = loadsWith('/src/main.tsx')
+    // The sign-in card is in the first bundle; the passkeys' ceremony and the look-alike table are loaded when needed.
+    expect(first.has('/src/pages/Login.tsx')).toBe(true)
+    expect(first.has('/src/lib/approvalWords.ts')).toBe(true)
+    expect(first.has('/src/lib/passkeyCeremony.ts')).toBe(false)
+  })
+
+  it('keeps the workers’ words and rules out of the first bundle: the sign-in card has its own', () => {
+    expect(loadsWith('/src/main.tsx').has('/src/lib/workers.ts')).toBe(false)
+  })
+
+  it('keeps the look-alike table out of the Transcoding page: it loads once a machine is listed asking', () => {
+    const transcoding = loadsWith('/src/pages/settings/Transcoding.tsx')
+    expect(transcoding.has('/src/pages/settings/transcoding/Workers.tsx')).toBe(true)
+    expect(transcoding.has('/src/lib/lookAlike.ts')).toBe(false)
+    expect(transcoding.has('/src/lib/confusables.ts')).toBe(false)
+  })
+})
