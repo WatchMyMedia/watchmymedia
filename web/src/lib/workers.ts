@@ -1057,11 +1057,14 @@ export function grantStandsWords(state: 'asking' | 'gone', r: Pick<Named, 'name'
   return state === 'asking' ? `${r.name} is still asking: not approved yet.` : `${r.name} is no longer asking, and wasn’t approved.`
 }
 
-/** Signing out after an approval didn't work: said, never swallowed, with how long the sign-in lasts by itself. */
-export function signOutFailedWords(admin: string | undefined, why: string): { title: string; body: string } {
+/**
+ * Signing out on the approval page didn't work: said, never swallowed, and
+ * for a sign-in made there for the approval, how long it lasts by itself.
+ */
+export function signOutFailedWords(admin: string | undefined, why: string, forApproval = true): { title: string; body: string } {
   return {
     title: `This browser is still signed in${admin ? ` as ${admin}` : ''}`,
-    body: `Signing out didn’t work: ${clause(why)}. This sign-in ends by itself within 10 minutes.`,
+    body: `Signing out didn’t work: ${clause(why)}.${forApproval ? ' This sign-in ends by itself within 10 minutes.' : ''}`,
   }
 }
 

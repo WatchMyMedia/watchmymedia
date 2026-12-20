@@ -1,6 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ApiError } from '../../../api/client'
 import { serverQuery } from '../../../api/queries'
 import { cancelWorkerGrant, workersHubQuery, WORKERS_LOOK_EVERY_MS, type JoinGrant, type JoinRequest, type Worker } from '../../../api/workers'
 import { useAuth } from '../../../authContext'
@@ -10,6 +9,7 @@ import { Button, Card, HrefLink, LoadingRows, Message, Spinner } from '../../../
 import { errorText, useGo } from '../../../components/settings/hooks'
 import { dropHandBacks, forgetApprovalAnswered, forgetSignedInToApprove, handBack, noteApprovalAnswered, signedInToApprove } from '../../../lib/appLink'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
+import { whyNot } from '../../../lib/signOut'
 import {
   APP_ANSWER_MS, APP_RETURN, approvedWords, approveWords, askedAtWords, GRANT_MS, grantKeptWords, grantReturn, grantStandsWords, grantWords, notApprovedWords,
   requestGoneWords, requestOutcome, signOutFailedWords,
@@ -34,10 +34,12 @@ type Page = {
   notice: ReactNode
   /** Says a change of screen to a screen reader. */
   say: (text: string) => void
-  /** Ends the sign-in made here for an answer someone else gave, from the sign-in card's Sign in as someone else. */
-  signedOut: () => void
+  /** Signs out for someone else to sign in, from the page for members: says so if it didn't work. */
+  switchAccount: () => void
+  /** Signing out is on its way. */
+  signingOut: boolean
 }
-const PageContext = createContext<Page>({ notice: null, say: () => {}, signedOut: () => {} })
+const PageContext = createContext<Page>({ notice: null, say: () => {}, switchAccount: () => {}, signingOut: false })
 
 /** The flow's frame, with what the page shares: the sign-in card's words, the ways out, and a failed sign-out above its own. */
 function Frame({ children, ...props }: Omit<ComponentProps<typeof FlowFrame>, 'tab' | 'crumbs' | 'forMembers' | 'leaving'>) {
@@ -45,11 +47,14 @@ function Frame({ children, ...props }: Omit<ComponentProps<typeof FlowFrame>, 't
   const auth = useAuth()
   const forMembers = {
     body: (
-      <Message title="Only an admin can approve a worker">
-        {auth.user ? `You’re signed in as ${auth.user.name}. ` : ''}Sign in as an admin of this server to let the machine convert for it.
-      </Message>
+      <>
+        {page.notice && <div className="mb-4">{page.notice}</div>}
+        <Message title="Only an admin can approve a worker">
+          {auth.user ? `You’re signed in as ${auth.user.name}. ` : ''}Sign in as an admin of this server to let the machine convert for it.
+        </Message>
+      </>
     ),
-    next: { label: 'Sign in as someone else', onClick: () => void auth.logout().then(page.signedOut, () => {}) },
+    next: { label: 'Sign in as someone else', busy: page.signingOut, onClick: page.switchAccount },
   }
   return (
     <FlowFrame tab="transcoding" crumbs={crumbs} forMembers={forMembers} leaving={page.leaving} {...props}>
@@ -73,11 +78,6 @@ function useSay(text: string | null) {
   }, [say, text])
 }
 
-/** Why a call failed, as the middle of a sentence. */
-function whyNot(e: unknown): string {
-  if (e instanceof ApiError) return e.message && !e.message.startsWith('Request failed with status') ? e.message : `the server answered ${e.status}`
-  return 'the server didn’t answer'
-}
 
 /**
  * The sign-in this tab made on the page for the request (lib/appLink.ts):
@@ -114,7 +114,21 @@ function useApprovalSignIn(id: string | null) {
       {failed.body}
     </Message>
   )
-  return { made, end, notice, signedOut: () => id && forgetSignedInToApprove(id) }
+  /** Sign in as someone else: signs this browser out, whoever signed it in, and says so when that didn't work. */
+  const switchAccount = async () => {
+    const who = auth.user?.name
+    setTrying(true)
+    try {
+      await auth.logout()
+    } catch (e) {
+      setTrying(false)
+      setFailed({ ...signOutFailedWords(who, whyNot(e), made), again: () => void switchAccount() })
+      return
+    }
+    setFailed(null)
+    if (id) forgetSignedInToApprove(id)
+  }
+  return { made, end, notice, switchAccount: () => void switchAccount(), trying }
 }
 
 /**
@@ -247,7 +261,8 @@ export function ApproveWorkerPage() {
     leaving: takesBack || granted || signIn.made ? (href) => void finish(granted?.request ?? shown.current ?? undefined, { href }) : undefined,
     notice: signIn.notice,
     say: setSaid,
-    signedOut: signIn.signedOut,
+    switchAccount: signIn.switchAccount,
+    signingOut: signIn.trying,
   }
   let screen: ReactNode
   if (approved) screen = <ApprovedPage request={approved.request} worker={approved.worker} fromApp={fromApp} />

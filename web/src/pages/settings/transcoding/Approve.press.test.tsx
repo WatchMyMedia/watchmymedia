@@ -96,6 +96,40 @@ describe('the approval page’s frame', () => {
     expect(page.path()).toBe('/settings/transcoding/approve')
   })
 
+  it('a member’s Sign in as someone else that doesn’t sign out says so, and tries again', async () => {
+    asking()
+    let fails = true
+    let answer = () => {}
+    const auth = person(false, { logout: vi.fn(() => new Promise<void>((ok, no) => { answer = () => (fails ? no(new TypeError('Failed to fetch')) : ok()) })) })
+    const page = await draw(<ApproveWorkerPage />, { path: forApp, auth })
+    await press(page.button('Sign in as someone else'))
+    expect(page.button('Sign in as someone else').getAttribute('aria-busy')).toBe('true')
+    await act(async () => answer())
+    expect(page.words()).toContain(`This browser is still signed in as ${auth.user!.name}`)
+    expect(page.words()).toContain('Signing out didn’t work: the server didn’t answer.')
+    // They came signed in: their sign-in doesn't end by itself.
+    expect(page.words()).not.toContain('ends by itself')
+    fails = false
+    await press(page.button('Try signing out again'))
+    await act(async () => answer())
+    expect(auth.logout).toHaveBeenCalledTimes(2)
+    expect(page.words()).not.toContain('Signing out didn’t work')
+  })
+
+  it('Sign in as someone else forgets a sign-in made here once it has signed out, and not before', async () => {
+    asking()
+    noteSignedInToApprove(ID)
+    let fails = true
+    const auth = person(false, { logout: vi.fn(async () => { if (fails) throw new TypeError('Failed to fetch') }) })
+    const page = await draw(<ApproveWorkerPage />, { path: forApp, auth })
+    await press(page.button('Sign in as someone else'))
+    expect(signedInToApprove(ID)).toBe(true)
+    expect(page.words()).toContain('This sign-in ends by itself within 10 minutes.')
+    fails = false
+    await press(page.button('Try signing out again'))
+    expect(signedInToApprove(ID)).toBe(false)
+  })
+
   it('an admin the gate shuts out on the app’s page gets Close, which hands back to the app', async () => {
     asking()
     const page = await draw(<ApproveWorkerPage />, { path: forApp, auth: person(true, { adminAllowed: false }) })

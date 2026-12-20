@@ -441,6 +441,8 @@ describe('joining by approval', () => {
     })
     expect(signOutFailedWords(undefined, 'I/O error').title).toBe('This browser is still signed in')
     expect(signOutFailedWords(undefined, 'I/O error').body).toContain('didn’t work: I/O error.')
+    // Someone who came signed in: their sign-in doesn't end by itself.
+    expect(signOutFailedWords('Sam', 'the server didn’t answer', false).body).toBe('Signing out didn’t work: the server didn’t answer.')
   })
 
   it('says “this Mac” only on the page the Mac’s own app opened; anywhere else it names the machine', () => {
