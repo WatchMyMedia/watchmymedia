@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 
+	"watchmymedia/windows/internal/files"
 	"watchmymedia/windows/internal/power"
 	"watchmymedia/windows/internal/worker"
 )
@@ -97,22 +98,38 @@ func workerFolder(dir string, prep WorkerPrep) error {
 			return &stepError{"CryptProtectData", err}
 		}
 	}
-	if len(prep.Server) > 0 {
-		if !json.Valid(prep.Server) {
-			return &stepError{"WriteFile", errors.New("the server to follow isn't JSON")}
-		}
-		if err = os.WriteFile(filepath.Join(dir, worker.FollowedFile), prep.Server, 0o600); err != nil {
-			return &stepError{"WriteFile", err}
-		}
-	}
-	if prep.MachineID != "" {
-		if err = os.WriteFile(filepath.Join(dir, worker.MachineIDFile), []byte(prep.MachineID), 0o600); err != nil {
-			return &stepError{"WriteFile", err}
-		}
+	if err = workerFiles(dir, prep); err != nil {
+		return err
 	}
 	if prep.KeepAwake != nil {
 		if err = ServiceKeepAwake.Set(*prep.KeepAwake); err != nil {
 			return &stepError{"RegSetValueEx", err}
+		}
+	}
+	return nil
+}
+
+// workerFiles writes the server to follow and the machine's id the tray
+// carried into the service's folder, each through a file made new and
+// renamed over the old one: a link left in a file's place, to a file
+// elsewhere, is replaced, never written through. What the tray sends is
+// checked first, since a tray can send anything: the server must be JSON
+// and the id one the worker program would read.
+func workerFiles(dir string, prep WorkerPrep) error {
+	if len(prep.Server) > 0 && !json.Valid(prep.Server) {
+		return &stepError{"WriteFile", errors.New("the server to follow isn't JSON")}
+	}
+	if prep.MachineID != "" && !worker.ValidMachineID(prep.MachineID) {
+		return &stepError{"WriteFile", errors.New("the machine's id isn't one the worker program makes")}
+	}
+	if len(prep.Server) > 0 {
+		if err := files.Replace(filepath.Join(dir, worker.FollowedFile), prep.Server); err != nil {
+			return &stepError{"WriteFile", err}
+		}
+	}
+	if prep.MachineID != "" {
+		if err := files.Replace(filepath.Join(dir, worker.MachineIDFile), []byte(prep.MachineID)); err != nil {
+			return &stepError{"WriteFile", err}
 		}
 	}
 	return nil

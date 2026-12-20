@@ -460,7 +460,7 @@ func TestLeavingAServerThatCantBeToldSaysSo(t *testing.T) {
 			c := run(t, cfg)
 			c.Start()
 			waitView(t, c, changed, "joined", func(v View) bool { return v.Have && v.Status.State == StateJoined })
-			if err := os.WriteFile(filepath.Join(cfg.Dir, MachineIDFile), []byte("machine-1\n"), 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(cfg.Dir, MachineIDFile), []byte(testMachineID+"\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			offline, err := c.Leave(context.Background())
@@ -477,7 +477,7 @@ func TestLeavingAServerThatCantBeToldSaysSo(t *testing.T) {
 				t.Errorf("kept the server: %v", err)
 			}
 			// The machine stays the same machine.
-			if id := MachineID(cfg.Dir); id != "machine-1\n" {
+			if id := MachineID(cfg.Dir); id != testMachineID {
 				t.Errorf("the machine's id: %q", id)
 			}
 			if env := helperEnv(t, cfg.Dir); mode == "deaf" && env[stdinKey] != "" {
@@ -499,7 +499,7 @@ func TestLeavingOnUninstallSaysWhetherTheServerWasTold(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			t.Setenv("WMM_WORKER_TEST_HELPER", mode)
 			dir := t.TempDir()
-			for name, text := range map[string]string{FollowedFile: `{"id":"srv-1"}`, KeyFileName: "machine-key\n", MachineIDFile: "machine-1\n"} {
+			for name, text := range map[string]string{FollowedFile: `{"id":"srv-1"}`, KeyFileName: "machine-key\n", MachineIDFile: testMachineID + "\n"} {
 				if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
 					t.Fatal(err)
 				}
@@ -515,7 +515,7 @@ func TestLeavingOnUninstallSaysWhetherTheServerWasTold(t *testing.T) {
 			if !strings.Contains(log.String(), "Robin's server") {
 				t.Errorf("the log: %q", log.String())
 			}
-			if MachineID(dir) != "machine-1\n" {
+			if MachineID(dir) != testMachineID {
 				t.Error("forgot the machine's id")
 			}
 		})
@@ -762,5 +762,37 @@ func TestLeavingForgetsTheServerAndTheKeyButNotTheMachine(t *testing.T) {
 	}
 	if err := Forget(dir, nil); err != nil {
 		t.Errorf("forgetting again: %v", err)
+	}
+}
+
+// testMachineID is a machine's id as the worker program makes one.
+const testMachineID = "0123456789abcdef0123456789abcdef"
+
+// The app carries the machine's id into a switch only in the form the
+// program reads, so the service never writes anything else as it.
+func TestAMachinesIDIsTakenOnlyInTheProgramsForm(t *testing.T) {
+	for text, want := range map[string]string{
+		testMachineID:                   testMachineID,
+		testMachineID + "\r\n":          testMachineID,
+		"  " + testMachineID + "\n":     testMachineID,
+		"machine-1":                     "",
+		testMachineID + "0":             "",
+		testMachineID[:31] + " ":        "",
+		testMachineID[:31] + "\x00":     "",
+		testMachineID[:30] + "\u202e":   "",
+		testMachineID[:30] + "\xff\xfe": "",
+		"":                              "",
+		strings.Repeat(" ", 2000) + testMachineID: "",
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, MachineIDFile), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := MachineID(dir); got != want {
+			t.Errorf("%q was read as %q", text, got)
+		}
+	}
+	if MachineID(t.TempDir()) != "" {
+		t.Error("a folder with no id")
 	}
 }

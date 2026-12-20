@@ -15,6 +15,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"watchmymedia/windows/internal/server"
 )
@@ -446,13 +448,21 @@ const FollowedFile = "server.json"
 // another, so the app never removes it, and carries it in switches.
 const MachineIDFile = "machine-id"
 
-// MachineID is the machine's id in dir, as the program wrote it, or "".
+// MachineID is the machine's id in dir, as the program wrote it, or ""
+// when there is none the program would take.
 func MachineID(dir string) string {
 	b, err := os.ReadFile(filepath.Join(dir, MachineIDFile))
-	if err != nil || len(b) > 1024 {
-		return ""
+	if id := strings.TrimSpace(string(b)); err == nil && len(b) <= 1024 && ValidMachineID(id) {
+		return id
 	}
-	return string(b)
+	return ""
+}
+
+// ValidMachineID reports whether id is a machine's id as the worker
+// program reads one: 32 bytes, each character printable and none a space.
+// The program makes them 32 hexadecimal digits.
+func ValidMachineID(id string) bool {
+	return len(id) == 32 && utf8.ValidString(id) && !strings.ContainsFunc(id, func(r rune) bool { return !unicode.IsPrint(r) || unicode.IsSpace(r) })
 }
 
 // adoptKey moves the key the program wrote into the key store once an admin

@@ -172,7 +172,7 @@ func TestAStepAndTheTrayTalkOverTheirPipe(t *testing.T) {
 	trayEnd, stepEnd := net.Pipe()
 	tray, step := NewLink(trayEnd), NewLink(stepEnd)
 	go func() {
-		_ = tray.Send(Message{Worker: &WorkerPrep{Key: "wmmw_k", MachineID: "m"}})
+		_ = tray.Send(Message{Worker: &WorkerPrep{Key: "wmmw_k", MachineID: "0123456789abcdef0123456789abcdef"}})
 		for {
 			m, err := tray.Receive()
 			if err != nil {

@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"golang.org/x/sys/windows"
+
+	"watchmymedia/windows/internal/worker"
 )
 
 func me(t *testing.T) *windows.SID {
@@ -77,7 +79,7 @@ func TestAFolderIsMadeWithItsPermissionsOrTakenWhenOurs(t *testing.T) {
 	if got := sd.String(); !strings.Contains(got, "D:P") || !strings.Contains(got, "(A;;0x100081;;;BU)") {
 		t.Errorf("made with %s", got)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "machine-id"), []byte("machine-1\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "machine-id"), []byte("0123456789abcdef0123456789abcdef\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := secureDir(dir, folderSDDL(sid, usersList), sid); err != nil {
@@ -573,5 +575,48 @@ func TestTheInstallerSaysWhyOnlyInTheUpdateFolder(t *testing.T) {
 	}
 	if reasonFileIn(work, said) == nil {
 		t.Error("took a folder the PC's users may change")
+	}
+}
+
+// The service writes the server and the machine's id the tray carried
+// through new files: a link left in a file's place is replaced, and the
+// file it led to keeps what it held. What a tray can't have made is
+// refused before anything is written.
+func TestTheWorkersFilesAreWrittenNewAndCheckedFirst(t *testing.T) {
+	const id = "0123456789abcdef0123456789abcdef"
+	dir, elsewhere := t.TempDir(), t.TempDir()
+	for _, name := range []string{worker.FollowedFile, worker.MachineIDFile} {
+		other := filepath.Join(elsewhere, name)
+		if err := os.WriteFile(other, []byte("someone else's"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Link(other, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	server := []byte(`{"id":"srv-1","name":"Robin's server","address":"http://192.0.2.10:27587"}`)
+	if err := workerFiles(dir, WorkerPrep{Server: server, MachineID: id}); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{worker.FollowedFile: string(server), worker.MachineIDFile: id} {
+		if b, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(b) != want {
+			t.Errorf("%s holds %q, %v", name, b, err)
+		}
+		if b, _ := os.ReadFile(filepath.Join(elsewhere, name)); string(b) != "someone else's" {
+			t.Errorf("wrote %s through its link: %q", name, b)
+		}
+	}
+	for _, prep := range []WorkerPrep{
+		{Server: []byte("not JSON"), MachineID: id},
+		{Server: server, MachineID: "machine-1"},
+		{Server: server, MachineID: id + "\r\nnext"},
+	} {
+		empty := t.TempDir()
+		if err := workerFiles(empty, prep); err == nil {
+			t.Errorf("took %+v", prep)
+		}
+		if names, _ := os.ReadDir(empty); len(names) != 0 {
+			t.Errorf("wrote %v for %+v", names, prep)
+		}
 	}
 }
