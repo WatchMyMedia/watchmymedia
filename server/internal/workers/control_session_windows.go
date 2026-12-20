@@ -3,7 +3,6 @@
 package workers
 
 import (
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"net"
@@ -11,13 +10,13 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"watchmymedia/server/internal/tcptable"
 )
 
 // controlSessions tells the control address's connections apart by the
 // Windows session of the process at their other end (connSessions).
 var controlSessions = connSessions
-
-var getExtendedTCPTable = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("GetExtendedTcpTable")
 
 // connSessions is the session of the process at the other end of each
 // loopback connection, or noSession where it can't tell. The system's TCP
@@ -46,57 +45,24 @@ func connSessions(conns []net.Conn) []int64 {
 	return out
 }
 
-// tcpEnds is a TCP connection as the table lists it, from its own end.
-type tcpEnds struct{ local, remote netip.AddrPort }
-
 // connProcesses is the process at the other end of each IPv4 connection,
 // or 0, from the system's TCP table: the other end's row has the
 // connection's addresses the other way round.
 func connProcesses(conns []net.Conn) ([]uint32, error) {
-	if err := getExtendedTCPTable.Find(); err != nil {
+	rows, err := tcptable.Read(windows.AF_INET, tcptable.Connections)
+	if err != nil {
 		return nil, err
 	}
-	const tcpTableOwnerPIDConnections = 4 // TCP_TABLE_OWNER_PID_CONNECTIONS
-	size := uint32(16 << 10)
-	for range 8 {
-		// MIB_TCPTABLE_OWNER_PID: a count, then rows of six DWORDs
-		// (MIB_TCPROW_OWNER_PID: state, local address and port, remote
-		// address and port, process).
-		buf := make([]uint32, size/4+1)
-		r, _, _ := getExtendedTCPTable.Call(uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)), 0, windows.AF_INET, tcpTableOwnerPIDConnections, 0) //nolint:gosec // G103: the table GetExtendedTcpTable writes into buf
-		switch windows.Errno(r) {
-		case windows.ERROR_INSUFFICIENT_BUFFER:
-			continue
-		case 0:
-		default:
-			return nil, fmt.Errorf("GetExtendedTcpTable: %w", windows.Errno(r))
-		}
-		n := int(buf[0])
-		if 1+n*6 > len(buf) {
-			return nil, errors.New("GetExtendedTcpTable: more rows than it wrote")
-		}
-		owners := make(map[tcpEnds]uint32, n)
-		for i := range n {
-			row := buf[1+i*6 : 1+i*6+6]
-			owners[tcpEnds{tableEnd(row[1], row[2]), tableEnd(row[3], row[4])}] = row[5]
-		}
-		pids := make([]uint32, len(conns))
-		for i, c := range conns {
-			pids[i] = owners[tcpEnds{connEnd(c.RemoteAddr()), connEnd(c.LocalAddr())}]
-		}
-		return pids, nil
+	type ends struct{ local, remote netip.AddrPort }
+	owners := make(map[ends]uint32, len(rows))
+	for _, r := range rows {
+		owners[ends{r.Local, r.Remote}] = r.PID
 	}
-	return nil, errors.New("GetExtendedTcpTable: the table kept growing")
-}
-
-// tableEnd is an address and port as the TCP table holds them: the
-// address's bytes in network order, and the port in network order in the
-// DWORD's first two bytes.
-func tableEnd(addr, port uint32) netip.AddrPort {
-	var a [4]byte
-	binary.LittleEndian.PutUint32(a[:], addr)
-	p := uint16(port) //nolint:gosec // G115: the port is the DWORD's low 16 bits
-	return netip.AddrPortFrom(netip.AddrFrom4(a), p>>8|p<<8)
+	pids := make([]uint32, len(conns))
+	for i, c := range conns {
+		pids[i] = owners[ends{connEnd(c.RemoteAddr()), connEnd(c.LocalAddr())}]
+	}
+	return pids, nil
 }
 
 func connEnd(a net.Addr) netip.AddrPort {
