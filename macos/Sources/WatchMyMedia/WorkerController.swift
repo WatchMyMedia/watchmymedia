@@ -148,6 +148,10 @@ final class WorkerController {
         static let keepAwake = "workerKeepAwake"
         static let name = "workerName"
         static let service = "workerRunsAsService"
+        /// This app's version, once it had the app the installer kept put
+        /// back after refusing its program: a put back that failed leaves
+        /// it, and it isn't tried again for the same version.
+        static let putBackTried = "workerPutBackTried"
     }
 
     init(folder: URL = AppPaths.workerData, helpers: URL = AppPaths.helpers,
@@ -270,6 +274,7 @@ final class WorkerController {
             refuseProgram()
             return false
         }
+        defaults.removeObject(forKey: Keys.putBackTried)
         return true
     }
 
@@ -284,7 +289,14 @@ final class WorkerController {
         programRefused = true
         installer.cancel()
         stop()
+        // A put back already tried for this version failed: the app closed
+        // and was opened again as it was. It says to download it again.
+        if defaults.string(forKey: Keys.putBackTried) == Versions.app {
+            NSLog("worker: putting back the version before already failed for %@; not trying again", Versions.app)
+            return
+        }
         if !runsAsService, installer.putBack(Versions.app, folder: appFolder) {
+            defaults.set(Versions.app, forKey: Keys.putBackTried)
             puttingBack = true
             quitForUpdate?()
         }

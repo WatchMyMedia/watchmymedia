@@ -131,17 +131,19 @@ keychain access group, which a Developer ID build doesn't have
 (`errSecMissingEntitlement`). The app hands the program its key as the first line of
 its standard input (`WATCHMYMEDIA_WORKER_KEY_STDIN=1`), never in its environment, and
 talks to its control address only on loopback, through no proxy. Before it runs the
-program, `worker-update` or the put back below, the app checks the file's signature
+program (`worker`, `serve` for the server, `worker-update` or the put back below), the app checks the file's signature
 strictly and for every architecture, against the program's identifier and the team
 that signed the app itself (`HelperCheck`; an ad hoc build, whose signature has no
 team, checks the identifier alone), and once it runs, the process by its pid, before it
 tells it anything. A program that fails either is stopped with its process group, so
-with anything it started before the check, nothing more starts from
-the bundle, and the menu, Settings and setup say so. When the app runs the worker
+with anything it started before the check, and by its pid, nothing more starts from
+the bundle, not even the server, and the menu, Settings and setup say so. When the app runs the worker
 itself and the installer kept the app it replaced, that app's own program, once it
 passes the same checks, puts it back (`worker-update --put-back <version>`), and the
 app quits as for an update. The service's program runs on as launchd started it, so
-then nothing is put back. The tests'
+then nothing is put back. The app tries that once a version (`workerPutBackTried` in its
+defaults, cleared once a program passes): when the put back fails and the same copy is
+opened again, it says to download WatchMyMedia again instead. The tests'
 scripts pass a stand-in (`StandInCheck`); `HelperCheckTests` compile small programs
 with `cc` and sign them ad hoc to check the real one. Started before anyone logs in,
 it runs as the launch daemon in `macos/LaunchDaemons/` instead, which `build-app.sh`

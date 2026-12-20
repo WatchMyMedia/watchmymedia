@@ -590,6 +590,8 @@ final class WorkerTests: XCTestCase {
         XCTAssertEqual(kept.path, harness.folder.path + "/update/kept/WatchMyMedia.app/Contents/Helpers/watchmymedia")
         for way in ["passes", "its file fails", "its process fails"] {
             try? FileManager.default.removeItem(at: harness.putBackFile)
+            // Each as a first refusal of this version.
+            harness.defaults.removeObject(forKey: "workerPutBackTried")
             let check = harness.check
             check.refused = [program.path]
             if way == "its file fails" { check.refuse(kept) }
@@ -622,6 +624,52 @@ final class WorkerTests: XCTestCase {
                 }
             }
         }
+    }
+
+    /// A put back that failed leaves this app as it was, and the next time
+    /// it opens it isn't tried again for the same version: the card says
+    /// to download it again. Once the program passes, it's forgotten.
+    func testAFailedPutBackIsntTriedAgainForTheSameVersion() async throws {
+        let server = try await fake(FakeStatus())
+        try harness.writeProgram(control: server)
+        try harness.writeKeptProgram()
+        let kept = KeptApp.program(in: harness.folder)
+        harness.check.refuse(program)
+        func open() -> (WorkerController, () -> Int) {
+            let worker = harness.controller()
+            var quits = 0
+            worker.quitForUpdate = { quits += 1 }
+            worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: nil))
+            worker.start()
+            return (worker, { quits })
+        }
+        func putBacks() -> Int {
+            ((try? String(contentsOf: harness.putBackFile, encoding: .utf8)) ?? "").split(separator: "\n").count
+        }
+        let (first, firstQuits) = open()
+        XCTAssertEqual(firstQuits(), 1)
+        XCTAssertTrue(first.puttingBack)
+        await eventually(10, "put back") { putBacks() == 1 }
+
+        // It failed: the app is opened again as it was.
+        let (again, againQuits) = open()
+        XCTAssertEqual(againQuits(), 0)
+        XCTAssertFalse(again.puttingBack)
+        XCTAssertEqual(again.programFault, .notOurs(puttingBack: false))
+        XCTAssertEqual(harness.check.files.filter { $0 == kept.path }.count, 1, "the kept app isn't run again")
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(putBacks(), 1)
+
+        // A copy whose program passes forgets it.
+        harness.check.refused = []
+        let (passing, _) = open()
+        XCTAssertNil(passing.programFault)
+        await withCheckedContinuation { done in passing.stop { done.resume() } }
+        harness.check.refuse(program)
+        let (later, laterQuits) = open()
+        XCTAssertEqual(laterQuits(), 1)
+        XCTAssertTrue(later.puttingBack)
+        await eventually(10, "put back again") { putBacks() == 2 }
     }
 
     /// A refusal cancels the installer's next try: its wake, due while the
