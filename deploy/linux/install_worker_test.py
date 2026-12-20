@@ -431,6 +431,48 @@ class InstallWorkerTest(unittest.TestCase):
         self.assertIn('Code: 7KQ2\n', result.stdout)
         self.assertEqual(entry, (self.root / 'etc/apt/sources.list.d/watchmymedia.sources').read_text())
 
+    def test_run_again_it_puts_back_a_missing_entry_or_key(self):
+        # The worker's updates read the repository's entry alone, and its
+        # removal or a person may have taken it or the key away since; the
+        # update unit tells them to run this again.
+        for kind, entry, key in (('deb', 'etc/apt/sources.list.d/watchmymedia.sources',
+                                  'usr/share/keyrings/watchmymedia-archive-keyring.gpg'),
+                                 ('rpm', 'etc/yum.repos.d/watchmymedia.repo', 'etc/pki/rpm-gpg/RPM-GPG-KEY-watchmymedia')):
+            with self.subTest(kind=kind):
+                self.assertEqual(0, self.run_script(kind=kind)[0].returncode)
+                written, trusted = (self.root / entry).read_text(), (self.root / key).read_bytes()
+                for gone in (entry, key):
+                    (self.root / gone).unlink()
+                    result, made = self.run_script(kind=kind)
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    self.assertIn('installed already', result.stdout)
+                    self.assertFalse([call for call in made if call.startswith(('apt-get', 'dnf'))], made)
+                    self.assertEqual(written, (self.root / entry).read_text())
+                    self.assertEqual(trusted, (self.root / key).read_bytes())
+                    # The package's own files now: a failure later takes nothing.
+                    self.assertNotIn('Took away', result.stdout)
+                (self.root / entry).unlink()
+                (self.root / key).unlink()
+                (self.state / 'installed-watchmymedia-worker').unlink()
+
+    def test_a_persons_own_apt_entry_for_the_repository_is_left_alone(self):
+        # apt refuses two entries for one repository whose Signed-By differ,
+        # and then reads no list at all.
+        self.assertEqual(0, self.run_script()[0].returncode)
+        entry = self.root / 'etc/apt/sources.list.d/watchmymedia.sources'
+        entry.unlink()
+        theirs = self.root / 'etc/apt/sources.list.d/theirs.list'
+        theirs.write_text('deb [signed-by=/etc/apt/keyrings/theirs.gpg] https://downloads.example/apt stable main\n')
+        result, _ = self.run_script()
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertFalse(entry.exists())
+        self.assertIn(f"WatchMyMedia's apt repository is in {theirs}, so {entry} isn't added.", result.stdout)
+        # Commented out, it names nothing.
+        theirs.write_text('# deb https://downloads.example/apt stable main\n')
+        result, _ = self.run_script()
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertTrue(entry.exists())
+
     def test_a_list_already_in_place_is_kept(self):
         # As the server's package leaves it, or a person who added it by hand.
         entry = self.root / 'etc/apt/sources.list.d/watchmymedia.sources'

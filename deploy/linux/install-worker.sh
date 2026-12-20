@@ -305,8 +305,22 @@ installed() {
   esac
 }
 
-# The repository's entry and the key that signs it, where either is missing.
-# Both packages install the same two files, and an update leaves them alone.
+# elsewhere: the first other apt source that names the repository, as one
+# a person wrote. apt refuses two entries for one repository whose
+# Signed-By differ, and then reads no list at all.
+elsewhere() {
+  for file in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+    if [ -f "$file" ] && [ "$file" != "$apt_entry" ] && grep -v '^[[:space:]]*#' "$file" | grep -qF "${base#*://}/apt"; then
+      say "$file"
+      return 0
+    fi
+  done
+}
+
+# The repository's entry and the key that signs it, where either is missing,
+# on every run: the worker's updates read this entry alone, and someone may
+# have deleted it or the key since the package was installed. Both packages
+# install the same two files, and an update leaves them alone.
 # What it adds is in added, which remove_added takes away again.
 added=
 add_repository() {
@@ -321,7 +335,11 @@ add_repository() {
         install -m 0644 "$work/key" "$apt_key"
         added="$added $apt_key"
       fi
-      if [ ! -e "$apt_entry" ]; then
+      other=$(elsewhere)
+      if [ ! -e "$apt_entry" ] && [ -n "$other" ]; then
+        say "WatchMyMedia's apt repository is in $other, so $apt_entry isn't added. The worker updates"
+        say "itself from $apt_entry alone: to let it, move that entry there."
+      elif [ ! -e "$apt_entry" ]; then
         apt_entry_text > "$work/entry"
         install -m 0644 "$work/entry" "$apt_entry"
         added="$added $apt_entry"
@@ -738,10 +756,10 @@ main() {
     fail "this machine has WatchMyMedia's server, which converts its own plays already. To make it a worker instead, remove the server first (its library stays in /var/lib/watchmymedia), then run this again."
   fi
 
+  add_repository
   if installed "$package"; then
     say "The WatchMyMedia worker is installed already."
   else
-    add_repository
     if ! install_package || ! installed "$package"; then
       remove_added
       fail "$package did not install"

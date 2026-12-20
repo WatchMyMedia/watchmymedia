@@ -233,6 +233,9 @@ follow() {
   if [ ! -f "$entry" ]; then
     warn "WatchMyMedia's repository entry, $entry, is missing, so version $version can't be installed."
     warn "Running the command from the server's Add a worker again puts it back."
+    if [ "$kind" = deb ]; then
+      warn "Not where another entry in /etc/apt names the repository: the worker's updates read $entry alone."
+    fi
     failed
     return 1
   fi
