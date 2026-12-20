@@ -38,8 +38,9 @@ type updateBench struct {
 	during    Attempt // the record while the installer ran
 	said      string  // why the installer says it stopped
 	logged    []string
-	fetched   int // installers downloaded
-	listed    int // release lists read
+	fetched   int  // installers downloaded
+	listed    int  // release lists read
+	missing   bool // 3.3.1 is out of the release list
 	now       time.Time
 	rec       *memory
 	srv       *httptest.Server
@@ -57,6 +58,10 @@ func newUpdateBench(t *testing.T) *updateBench {
 		switch r.URL.Path {
 		case "/releases.json":
 			b.listed++
+			if b.missing {
+				_, _ = fmt.Fprint(w, `{"schema": 1, "releases": []}`)
+				return
+			}
 			signed := []byte("WatchMyMedia 3.3.1's installer")
 			sig := base64.StdEncoding.EncodeToString(ed25519.Sign(priv, signed))
 			_, _ = fmt.Fprintf(w, `{"schema": 1, "releases": [{"version": "3.3.1", "channel": "stable", "assets": {"windows-app-amd64":
@@ -318,6 +323,34 @@ func TestAVersionNotOutForWindowsIsLookedForHourlyAndSaidOnce(t *testing.T) {
 	_ = b.u.First(ctx, []Ask{{"3.3.1", ByService}})
 	if _, kept := b.rec.a.NotOut["3.3.2"]; kept || len(b.rec.a.NotOut) != 0 {
 		t.Errorf("kept %v", b.rec.a.NotOut)
+	}
+}
+
+// A version installed is no longer one not out for Windows: if it goes
+// missing from the release list again, that is said again, and looked for
+// at once.
+func TestAVersionInstalledIsNoLongerNotOut(t *testing.T) {
+	ctx := context.Background()
+	b := newUpdateBench(t)
+	b.missing = true
+	_ = b.u.First(ctx, []Ask{{"3.3.1", ByService}})
+	if _, ok := b.rec.a.NotOut["3.3.1"]; !ok || len(b.logged) != 1 {
+		t.Fatalf("not out: kept %v, logged %q", b.rec.a.NotOut, b.logged)
+	}
+	b.missing = false
+	b.now = b.now.Add(time.Hour)
+	if err := b.u.Install(ctx, "3.3.1", ByService); err != nil {
+		t.Fatal(err)
+	}
+	if _, kept := b.rec.a.NotOut["3.3.1"]; kept {
+		t.Errorf("still not out once installed: %v", b.rec.a.NotOut)
+	}
+	b.missing = true
+	b.now = b.now.Add(time.Minute)
+	logged, listed := len(b.logged), b.listed
+	_ = b.u.First(ctx, []Ask{{"3.3.1", ByService}})
+	if b.listed != listed+1 || len(b.logged) != logged+1 {
+		t.Errorf("missing again: read the list %d more times, logged %q", b.listed-listed, b.logged[logged:])
 	}
 }
 
