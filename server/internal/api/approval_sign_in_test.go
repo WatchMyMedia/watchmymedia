@@ -1,19 +1,24 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"watchmymedia/server/internal/auth"
+	"watchmymedia/server/internal/challenge"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/events"
 	"watchmymedia/server/internal/passkey/passkeytest"
+	"watchmymedia/server/internal/recaptcha"
+	"watchmymedia/server/internal/turnstile"
 	"watchmymedia/server/internal/workers"
 )
 
@@ -296,5 +301,67 @@ func TestApprovalSignInWithAPasskey(t *testing.T) {
 	}
 	if r := e.signIn(t, e.browser(t, ""), a); r.StatusCode != http.StatusOK || sessionCookie(r) == nil || sessionCookie(r).MaxAge <= 0 {
 		t.Errorf("a plain passkey sign-in: %d, cookie %q", r.StatusCode, r.Header.Get("Set-Cookie"))
+	}
+}
+
+// A request that ends while its sign-in is made, after it was found
+// waiting and before the sign-in is tied to it (here, withdrawn as the
+// sign-in's bot check runs), ends the sign-in at once: 409
+// approval-ended, and the cookie signs nobody in.
+func TestApprovalEndsDuringItsSignIn(t *testing.T) {
+	t.Parallel()
+	var (
+		mu       sync.Mutex
+		withdraw func() int
+		withdrew int
+	)
+	verify := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		if withdraw != nil {
+			withdrew, withdraw = withdraw(), nil
+		}
+		mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "error-codes": []string{}, "hostname": "localhost"})
+	}))
+	t.Cleanup(verify.Close)
+	ts := turnstile.New()
+	ts.URL = verify.URL
+	gate := challenge.NewGate(ts, recaptcha.New(challenge.NewMeter(recaptcha.FreeChecks, "auth.recaptcha.checks", nil)))
+	srv := newWorkersServer(t, "", "", func(d *Deps) {
+		d.Challenge = gate
+		d.Auth.SetChallenge(gate)
+	})
+	id, _, secret := askToJoin(t, srv, "cellar")
+	mu.Lock()
+	withdraw = func() int {
+		req, _ := http.NewRequestWithContext(context.Background(), http.MethodDelete, srv.join.URL+workers.Prefix+"/ask/"+id, nil)
+		req.Header.Set("Authorization", "Bearer "+secret)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return 0
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	mu.Unlock()
+	useTurnstile(gate, tsPassSecret)
+
+	jar, _ := cookiejar.New(nil)
+	page := &http.Client{Jar: jar}
+	r := doJSON(t, page, http.MethodPost, srv.URL+"/api/auth/login",
+		`{"name":"admin","password":"password1","forApproval":"`+id+`","turnstileToken":"`+turnstile.DummyToken+`"}`, nil)
+	mu.Lock()
+	gone := withdrew
+	mu.Unlock()
+	if gone != http.StatusNoContent {
+		t.Fatalf("the request wasn't withdrawn during the sign-in: %d", gone)
+	}
+	var p struct{ Type string }
+	_ = json.Unmarshal(r.Body, &p)
+	if r.StatusCode != http.StatusConflict || p.Type != approvalEndedType {
+		t.Errorf("signing in as the request ended: %d %s", r.StatusCode, r.Body)
+	}
+	if r := doJSON(t, page, http.MethodGet, srv.URL+"/api/settings/workers", "", nil); r.StatusCode != http.StatusUnauthorized {
+		t.Errorf("signed in for a request that ended: %d", r.StatusCode)
 	}
 }
