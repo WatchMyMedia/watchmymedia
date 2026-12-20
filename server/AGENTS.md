@@ -50,7 +50,7 @@ Under `internal/`:
 | `stallreset` | Resets the connection of a response whose bytes stop reaching the client, read from the kernel's counters (`TCP_INFO` and `SIOCOUTQ` on Linux, `TCP_CONNECTION_INFO` on macOS; nothing on Windows). `internal/api`'s `resetStalledMedia` uses it for file playback's and Live TV's playlists and segments |
 | `ffexec` | Runs every ffmpeg and ffprobe: its own process group, killed with the server, the end of stderr kept |
 | `replace` | Replaces a file whole by renaming a finished one over it where a reader may hold it open (`replace.File`): what a worker's run sends into a session's folder, and the files a worker writes for its app. Windows refuses such a rename while the file is open or being renamed away, so a refusal is tried again with a growing wait, about a third of a second in all; readers read the whole file and close at once, or claim it by renaming it away first (`openPlaylist`) |
-| `workers` | Other machines on the local network converting this server's plays. The keys they join with (`Keyring`): the configuration's (`WATCHMYMEDIA_WORKERS_KEY`, which `watchmymedia worker-key` makes) and those an admin makes, each standing for an Ed25519 key pair drawn from it (`sharedPair`, HKDF-SHA-256), kept as its public key in `worker_keys` and in memory, so no request reads them and nothing kept proves a join. A key made before keys stood for key pairs is kept as its SHA-256 until it is bound (`Keyring.Bind`, one statement, the first bind wins, the SHA-256 then replaced by the public key's): by a worker of an older version, which sends the key itself, whenever it comes, or by a worker's proof that it knows the SHA-256 over its hello and the public key it binds (`bindProof`), until the `bind_by` that 00068 gave it, 30 days on. Logs name a key by its name and ID, never its hash. The server's side (`Server`), which does nothing until a worker joins: the routes under `/api/worker/`, answered in front of the API's router (`Front`) while there is a key and only from the local network, the workers that joined, and a `playback.Placer` with a `playback.Machine` for each worker. The worker's side (`Client`, run by `watchmymedia worker`): it joins, builds each run's arguments itself (`playback.UnmarshalJob`, `Job.Args` with its own capabilities and paths), reads the library file itself where it has it (`direct.go`) or through a loopback `source` that holds the run's token, draws a text track burned in from the file from a copy of the track alone (`Subtitles.BurnIn`), and sends what ffmpeg makes back with `playback.RunSender`. `internal/workers/startup` writes what starts a worker (a Kubernetes DaemonSet through the vendor's device plugin or mounting `/dev/dri`, `docker run`'s env file and command, Compose, the Linux package's `worker.env`) from templates embedded once: the admin API writes it with a new key filled in, and `make worker-examples` writes the examples in `deploy/workers` (`TestExamplesAreCurrent`), keyless for `docker run` and the Linux package, whose machine asks to join. `internal/workers/claim` is a Mac worker's launch daemon, which runs it before anyone logs in as the account that claimed the machine (`WATCHMYMEDIA_WORKER_RUN_AS=owner`; `claim.sock`, whose peer's uid it reads, and `owner` in the daemon's folder under `/Library/Application Support`). Root opens nothing in the owner's `data/`: it makes the folder new, gives the opened folder to the owner, and the worker it starts (`WATCHMYMEDIA_WORKER_DAEMON_CHILD=1`) writes and rotates its own `worker.log` (`claim.OpenLog`); a link planted there is never followed as root (`TestRootOpensNothingInData`). The daemon keeps its own log, which launchd opens (`claim.DaemonLog`), to 5 MB and one older file (`claim.KeptLog`), only while its standard error is that one file (`TestKeptLog`). The worker it starts says which version it needs on a socket it inherits (`claim.PipeEnv`, descriptor 3), never in `data/`: root checks it again (`internal/workers/floor`, whose release versions have no number with a leading zero, as `deploy/release/floor.sh` holds a tag) before handing it to `Service.Want`, and `Service.Tell` sends back how installing goes, which the status's `update` shows as `state`, `error`, `detail` (a short code saying more of the error, as `too_old` with `not_out`) and `retryAt` (`TestDaemonPipe`, `TestPipeStateLines`); an updater an app starts reports the same with `POST /api/control/update`. `internal/workers/macupdate` is that installer, for both: the daemon runs it as root (`Root`, given the version by `Service.Want`, draining the worker with `Service.Quiesce`, which never cuts a play off: past `Ceiling` the update waits; the daemon stops for launchd only once the installer is done, `wireDaemon`), and the app starts `watchmymedia worker-update <version>` as the person logged in, never as root (`App`), which installs only what `update.json` names (`workers.UpdateTo`, read again just before the swap), waits until nothing runs from the bundle (each process's program as the kernel gives it), swaps and opens the app again. It finds the version in the Mac feed (`FeedURL`, `Host` alone, no redirect off it; no variable or flag changes them, tests give their own), which keeps the newest ten releases of each channel, so an older one is `not_out` with `too_old`. It checks the download against the Ed25519 key and the copy staged from the image against the team and identifier compiled in (`macos/updater-flags.sh`; a build without them has no installer and says `no_installer`), requires the app's service plist (`ServicePlist`) to carry exactly the launch constraint of that team and the helper's identifier (`<identifier>.watchmymedia`, which the helper's requirement names too), so launchd runs no other helper as root (`not_signed` with `launch_constraint`; `internal/workers/macupdate/testdata/service-constraint.json` holds the release's, which the Mac app's own test reads, `TestTheReleasesLaunchConstraintIsTheAppsOwn`), checks the copy again after the wait for plays, holds the staging folder by its handle and swaps it in with `RENAME_SWAP`, then checks the app in place and swaps the old one back if it fails (`TestATamperedCopyIsNotInstalled`). Images are attached with `diskutil` from macOS 26, `hdiutil` before, and `ditto --noqtn` keeps a quarantine on macOS 27.3, so the copy has it taken off. Its record backs off per version (an hour, doubling to a day) and limits installs that succeed to three an hour and six a day (`limit`); its decisions (feed, versions, signature, record and back-off) are plain Go tested everywhere, and the system's tools are behind `System` (`Mac`), whose real tests mount throwaway ad hoc images (`TestWholePathUpAndDown`, `stage_darwin_test.go`). `startup.CheckServer` refuses an address for the server that isn't on the local network |
+| `workers` | Other machines on the local network converting this server's plays. The keys they join with (`Keyring`): the configuration's (`WATCHMYMEDIA_WORKERS_KEY`, which `watchmymedia worker-key` makes) and those an admin makes, each standing for an Ed25519 key pair drawn from it (`sharedPair`, HKDF-SHA-256), kept as its public key in `worker_keys` and in memory, so no request reads them and nothing kept proves a join. A key made before keys stood for key pairs is kept as its SHA-256 until it is bound (`Keyring.Bind`, one statement, the first bind wins, the SHA-256 then replaced by the public key's): by a worker of an older version, which sends the key itself, whenever it comes, or by a worker's proof that it knows the SHA-256 over its hello and the public key it binds (`bindProof`), until the `bind_by` that 00068 gave it, 30 days on. Logs name a key by its name and ID, never its hash. The server's side (`Server`), which does nothing until a worker joins: the routes under `/api/worker/`, answered in front of the API's router (`Front`) while there is a key and only from the local network, the workers that joined, and a `playback.Placer` with a `playback.Machine` for each worker. The worker's side (`Client`, run by `watchmymedia worker`): it joins, builds each run's arguments itself (`playback.UnmarshalJob`, `Job.Args` with its own capabilities and paths), reads the library file itself where it has it (`direct.go`) or through a loopback `source` that holds the run's token, draws a text track burned in from the file from a copy of the track alone (`Subtitles.BurnIn`), and sends what ffmpeg makes back with `playback.RunSender`. `internal/workers/startup` writes what starts a worker (a Kubernetes DaemonSet through the vendor's device plugin or mounting `/dev/dri`, `docker run`'s env file and command, Compose, the Linux package's `worker.env`) from templates embedded once: the admin API writes it with a new key filled in, and `make worker-examples` writes the examples in `deploy/workers` (`TestExamplesAreCurrent`), keyless for `docker run` and the Linux package, whose machine asks to join. `internal/workers/claim` is a Mac worker's launch daemon, which runs it before anyone logs in as the account that claimed the machine (`WATCHMYMEDIA_WORKER_RUN_AS=owner`; `claim.sock`, whose peer's uid it reads, and `owner` in the daemon's folder under `/Library/Application Support`). It runs only when that folder and `owner` are root's alone, neither a link nor written by others (`TestFolderIsRoots`), and starts the owner it names only while it is an administrator, never root (`TestKeptOwnerIsAnAdministrator`). Root opens nothing in the owner's `data/`: it makes the folder new, gives the opened folder to the owner, and the worker it starts (`WATCHMYMEDIA_WORKER_DAEMON_CHILD=1`) writes and rotates its own `worker.log` (`claim.OpenLog`); a link planted there is never followed as root (`TestRootOpensNothingInData`). The daemon keeps its own log, which launchd opens (`claim.DaemonLog`), to 5 MB and one older file (`claim.KeptLog`), only while its standard error is that one file (`TestKeptLog`). The worker it starts says which version it needs on a socket it inherits (`claim.PipeEnv`, descriptor 3), never in `data/`: root checks it again (`internal/workers/floor`, whose release versions have no number with a leading zero, as `deploy/release/floor.sh` holds a tag) before handing it to `Service.Want`, and `Service.Tell` sends back how installing goes, which the status's `update` shows as `state`, `error`, `detail` (a short code saying more of the error, as `too_old` with `not_out`) and `retryAt` (`TestDaemonPipe`, `TestPipeStateLines`); an updater an app starts reports the same with `POST /api/control/update`. `internal/workers/macupdate` is that installer, for both: the daemon runs it as root (`Root`, given the version by `Service.Want`, draining the worker with `Service.Quiesce`, which never cuts a play off: past `Ceiling` the update waits; the daemon stops for launchd only once the installer is done, `wireDaemon`), and the app starts `watchmymedia worker-update <version>` as the person logged in, never as root (`App`), which installs only what `update.json` names (`workers.UpdateTo`, read again just before the swap), waits until nothing runs from the bundle (each process's program as the kernel gives it), swaps and opens the app again. It finds the version in the Mac feed (`FeedURL`, `Host` alone, no redirect off it; no variable or flag changes them, tests give their own), which keeps the newest ten releases of each channel, so an older one is `not_out` with `too_old`. It checks the download against the Ed25519 key and the copy staged from the image against the team and identifier compiled in (`macos/updater-flags.sh`; a build without them has no installer and says `no_installer`), requires the app's service plist (`ServicePlist`) to carry exactly the launch constraint of that team and the helper's identifier (`<identifier>.watchmymedia`, which the helper's requirement names too), so launchd runs no other helper as root (`not_signed` with `launch_constraint`; `internal/workers/macupdate/testdata/service-constraint.json` holds the release's, which the Mac app's own test reads, `TestTheReleasesLaunchConstraintIsTheAppsOwn`), checks the copy again after the wait for plays, holds the staging folder by its handle and swaps it in with `RENAME_SWAP`, then checks the app in place and swaps the old one back if it fails (`TestATamperedCopyIsNotInstalled`). Images are attached with `diskutil` from macOS 26, `hdiutil` before, and `ditto --noqtn` keeps a quarantine on macOS 27.3, so the copy has it taken off. Its record backs off per version (an hour, doubling to a day) and limits installs that succeed to three an hour and six a day (`limit`); its decisions (feed, versions, signature, record and back-off) are plain Go tested everywhere, and the system's tools are behind `System` (`Mac`), whose real tests mount throwaway ad hoc images (`TestWholePathUpAndDown`, `stage_darwin_test.go`). `startup.CheckServer` refuses an address for the server that isn't on the local network |
 | `activity` | Plays now, history and statistics, with hand-written SQL tuned by `make bench` |
 | `auth`, `challenge`, `turnstile`, `recaptcha`, `netguard` | Accounts, device sessions and pairing; sign-in protection, the bot check before a password is tried: `challenge` holds the `Provider` interface, the shared errors, the siteverify client both providers embed (`Verifier`: what is sent, how a reply decides a token, no redirects), and `Gate`, the one place that knows which check is on (at most one: saving one's keys clears the other's in one write), with Google's monthly count (`Meter`); `turnstile` (Cloudflare) and `recaptcha` (Google's v2 checkbox, whose "Over free quota" reply is refused though it says the token passed) configure it with their endpoint, words and codes; the real client address behind trusted proxies (`netguard.ClientIP`), and where admin and setup work; and whether an address the server connects out to is on the internet (`netguard.Public`, `DialPublic`), which artwork links and Web Push use |
 | `passkey`, `internal/passkey/passkeytest` | Passkeys: the only package that imports go-webauthn (the site a ceremony belongs to, read from the browser's Origin; the options; the checks on a reply), and a software authenticator for tests. The ceremonies, the "has passkeys" answer per site and the passkey routes are in `auth` (`passkeys.go`) and `api` (`passkeys.go`) |
@@ -668,11 +668,16 @@ runs). It finds the server (`WATCHMYMEDIA_WORKER_SERVER`, given as
 the server's public key, which it pins before it first asks; the one in
 `server.json` in its folder, by
 address then by ID through `discovery.Watch`, or the only one announced;
-it follows none of two that announce one ID; the Mac and Windows apps
+it follows none of two that announce one ID, and keeps a new address for
+its server only once a hello there proves it is that server
+(`TestNewAddressKeptOnceProved`); the Mac and Windows apps
 choose for theirs), makes a key pair of its own (`wmo_` and the Ed25519
 seed, in its key file) and a machine ID (`machine-id`), asks with `POST
-/api/worker/ask` and the public half, logs its four-character code in one
-line, and holds `GET /api/worker/ask/{id}`; `DELETE` withdraws it.
+/api/worker/ask` and the public half, logs three lines, which its terminal
+and Docker's log show (the server it found and its address, the name it
+asks as with its four-character code, and where an admin approves it;
+`askingLines`, `TestAskingLines`), and holds `GET /api/worker/ask/{id}`;
+`DELETE` withdraws it.
 What a machine states about itself (name, model, GPU, system) keeps only
 what prints (`statedText`), so no control or direction character turns
 it around on a page; a name of dots alone, which a page's URL would lose,
@@ -680,10 +685,22 @@ is refused on a rename and made the fallback (`Worker`, numbered) on
 asking. No code is in what a waiting machine states: a code is drawn
 again while one is, and a machine asking with a waiting code in what it
 states goes by the fallback without its model and GPU
-(`TestCodesStayOutOfStatedText`). Requests live in memory for ten
-minutes, five at most and two from one address (an app beside its service, a container on the host's network),
-from the local network only; an IPv6 address counts, and is turned away,
-by its /64 (`addrGroup`), as wrong keys are. Codes are compared in
+(`TestCodesStayOutOfStatedText`). An ask is signed with the key it
+names (`askMessage`), so no one else takes the place of a machine's
+request with its public key. Requests live in memory for ten minutes,
+five at most, from the local network only. An address asks five times a
+minute (`asksPerAddress`), then is told `busy` until the minute has
+passed. The machine asking again from where it asked keeps its request
+and code, and nothing is published; with its key from elsewhere, or with
+its machine ID and a new key from where it asked, it replaces it, and a
+machine ID from elsewhere asks beside it (`pending.replaces`). Machines
+asking from one address (an app beside its service, containers on the
+host's network) never take each other's places; once all five are held,
+an ask takes the oldest place of the address with two more than its own
+(`roomFor`), so one address can't keep the others out
+(`TestAsksFromOneAddress`, `TestAsksShareThePlaces`). An IPv6 address
+counts, and is turned away, by its /64 (`addrGroup`), as wrong keys are.
+Codes are compared in
 constant time. Approving records the public half against the machine's
 worker by name (`worker_keys.machine`, `public_key`, `machine_id`); the
 secret never leaves the machine. Every join starts with `POST
@@ -693,7 +710,10 @@ which backups keep), which the worker pins in `server.json` and checks on
 every join after, and the worker signs it back with its own key pair, or
 the one its shared key stands for (`proof.go`). A worker with a shared key
 and no key given for the server pins the first server it joins: the server
-holds nothing of a bound key to prove it knows it. A hello is used once, from the
+holds nothing of a bound key to prove it knows it. It keeps that pin, as a
+worker with its own key does: another key at the address is
+`server_changed`, never pinned in its place, and `watchmymedia worker
+leave` forgets it (`TestSharedKeyKeepsItsServer`). A hello is used once, from the
 address that asked, within 30 s. The server's half signs the outcome,
 its ID and its version over the worker's nonce (`serverSays`), and its
 refusals that the machine is removed or unknown are signed the same way
@@ -758,13 +778,21 @@ request's, ten minutes at most, which use never slides
 (`sessions.for_approval`). The request ending in any way (approved,
 turned away, its grant cancelled, withdrawn, asked again, run out) signs
 it out through `Server.ForApproval`, and the server's start signs out
-every one (`TestApprovalSignIns`, `TestSignInsEndWithTheirRequest`,
-`TestApprovalSignIn`). Who approved and when
+every one (`startAuth`; `TestApprovalSignIns`, `TestSignInsEndWithTheirRequest`,
+`TestApprovalSignIn`, `TestStartEndsApprovals`). The auth status names
+such a sign-in's request (`forApproval`). Once it ends, its cookie, and
+no other, gets a 401 `approval-ended` from the routes that need a sign-in,
+with how the request ended (`outcome`: approved, with the worker made and
+its key; turned away; gone; or waiting, when only the sign-in ended),
+kept in memory by the token's SHA-256 until the request's ten minutes
+and `workers.EndedKept` have passed (`approvalSignIns`,
+`TestApprovalEndedToItsBrowserAlone`); for as long, a worker approved
+from a request names it to admins (`request`). Who approved and when
 is kept with the worker (`approvedBy`, `approvedAt`). The admin's routes
 are `getWorkerRequests`, `approveWorkerRequest` and `grantWorkerRequest`
 (password away from home), `cancelWorkerGrant`, `turnAwayWorkerRequest`
 and `liftWorkerHold`, which undoes turning away: the hub lists each hold
-(`turnedAway`, kept in memory with the ID of the request it was made on)
+(`turnedAway`, kept in memory with the ID of the request it was made on, and in the settings, `workers.holds`, which the server reads once as it starts, so a day's hold outlasts a restart: `TestHoldsOutlastARestart`)
 until it passes, and a machine lifted before it heard is told it may ask
 at once (`TestHolds`). A change to the requests, the holds or the list
 publishes `workers.changed` to admins. A page finds a request by its ID in
@@ -797,6 +825,11 @@ idle on power).
 `internal/workers/testdata/control-status.json` fills every field of the
 status, and the Mac and Windows apps' tests decode it too: change it with
 the type.
+`internal/workers/testdata/plays-choices.json` lists the choices of Plays
+at once every app offers (Automatic, with the number the machine measured,
+then 1 to `MaxPlaysSetting`, 16), which the apps' tests compare their own
+lists with (`TestPlaysChoices`): change it with `MaxPlaysSetting`, and copy
+its bytes to them.
 
 Which machine takes a play is the admin's `workers.Placement` (workers
 first, this server first, workers only), read from settings once at start
@@ -1339,6 +1372,12 @@ waits on timers runs in a synctest bubble on an in-memory server
   bubble runs its goroutines for real: work the test means to catch still
   running can finish between two of the test's own steps on a busy runner,
   so hold it on a channel, as the scanner's fake prober does with `gate`.
+- A test that waits for a background job to end waits as long as the job
+  takes, and gives up only a little before go test's `-timeout`
+  (`finishes` in `internal/plexsync`): how long it takes depends on the
+  runner's load. A preview of 10,000 items takes about a second alone,
+  and on CI's Linux runner beside the playback tests' ffmpeg it missed
+  the fixed ten seconds it once had (2026-12-20).
 - `eventually` in `internal/playback` waits up to `eventuallyLimit` (30 s).
   What it waits for is mostly ffmpeg converting or starting, which took over
   5 s on Windows runners busy with the package's other tests; wait with it,

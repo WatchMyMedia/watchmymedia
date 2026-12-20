@@ -2422,6 +2422,69 @@
         },
         "type": "object"
       },
+      "ApprovalEnded": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/ApprovalOutcome",
+            "description": "How the request this sign-in was made to approve ended. Absent while the server can't yet say (the request was being approved as the sign-in ended), and on servers that don't tell."
+          },
+          "status": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "description": "Always the approval-ended problem type.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail"
+        ],
+        "type": "object"
+      },
+      "ApprovalOutcome": {
+        "additionalProperties": false,
+        "properties": {
+          "keyId": {
+            "description": "approved: the ID of the worker's own key, its keyId on getWorkers.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "request": {
+            "description": "The ID of the request the sign-in was made to approve.",
+            "type": "string"
+          },
+          "state": {
+            "description": "approved: by anyone; turned-away; gone: withdrawn or replaced by its machine, or run out; waiting: the request still waits and only the sign-in ended (its grant was cancelled as the page was left, or it was signed out), so the page may sign in for it again.",
+            "enum": [
+              "approved",
+              "turned-away",
+              "gone",
+              "waiting"
+            ],
+            "type": "string"
+          },
+          "worker": {
+            "description": "approved: the worker it made, by name, as getWorker takes it; getWorkers names its request too.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "request"
+        ],
+        "type": "object"
+      },
       "ApproveWorkerRequestInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -2921,6 +2984,10 @@
               "password",
               "passkey"
             ],
+            "type": "string"
+          },
+          "forApproval": {
+            "description": "The ID of the machine's request this sign-in was made only to approve (login's forApproval): it ends with the request. Absent for any other sign-in, while signed out, and on servers below API level 48. Once it ends, a route that needs a sign-in answers 401 approval-ended with how the request ended (ApprovalEnded).",
             "type": "string"
           },
           "onAdminNetwork": {
@@ -21652,7 +21719,7 @@
           "maxPlays": {
             "description": "Plays it converts at once; 0 is automatic.",
             "format": "int64",
-            "maximum": 64,
+            "maximum": 16,
             "minimum": 0,
             "type": "integer"
           },
@@ -22500,6 +22567,10 @@
             "description": "Why it is in its state, in a sentence; absent while it is ready.",
             "type": "string"
           },
+          "request": {
+            "description": "The ID of the request to join it was approved from, as an approval link names it, so a page approving that request finds the worker it made. Kept in memory until that request's ten minutes would have run out, and a minute after: absent then, after the server restarts, and for a worker that joins with a shared key.",
+            "type": "string"
+          },
           "safeToStop": {
             "description": "Paused or stopping with nothing left to convert: stopping its machine now stops no play.",
             "type": "boolean"
@@ -22683,6 +22754,10 @@
           },
           "reason": {
             "description": "Why it is in its state, in a sentence; absent while it is ready.",
+            "type": "string"
+          },
+          "request": {
+            "description": "The ID of the request to join it was approved from, as an approval link names it, so a page approving that request finds the worker it made. Kept in memory until that request's ten minutes would have run out, and a minute after: absent then, after the server restarts, and for a worker that joins with a shared key.",
             "type": "string"
           },
           "safeToStop": {
@@ -38447,6 +38522,16 @@
             },
             "description": "OK"
           },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalEnded"
+                }
+              }
+            },
+            "description": "Not signed in. For the cookie of a sign-in made to approve a machine's request that has ended, the approval-ended problem, with how the request ended."
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -38514,6 +38599,16 @@
               }
             },
             "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalEnded"
+                }
+              }
+            },
+            "description": "Not signed in. For the cookie of a sign-in made to approve a machine's request that has ended, the approval-ended problem, with how the request ended."
           },
           "default": {
             "content": {

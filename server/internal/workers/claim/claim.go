@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"os"
@@ -78,8 +79,9 @@ type Service struct {
 	// Peer is the account on the other end of conn, and whether it is an
 	// administrator.
 	Peer func(conn net.Conn) (Owner, bool, error)
-	// Lookup is the account with uid, for the owner kept in the folder.
-	Lookup func(uid int) (Owner, error)
+	// Lookup is the account with uid, for the owner kept in the folder,
+	// and whether it is an administrator.
+	Lookup func(uid int) (Owner, bool, error)
 	// Start starts the worker as owner, in data. It writes its own log
 	// there (OpenLog): data/ is the owner's, and the service, which runs as
 	// root, opens nothing in it, so nothing the owner puts there (a link to
@@ -120,6 +122,9 @@ type Service struct {
 	holding  bool
 	held     Child
 	stopping Child
+	// rootUID is the account Root and its owner file must belong to:
+	// root, or in tests the account running them.
+	rootUID int
 }
 
 // Run runs the service until ctx ends (launchd stops it: the worker drains
@@ -136,7 +141,15 @@ func (s *Service) Run(ctx context.Context) error {
 	if err := os.MkdirAll(s.Root, 0o755); err != nil {
 		return err
 	}
+	// The owner file says whom root starts the worker as, so the folder
+	// and the file are root's alone, or the service doesn't run.
+	if err := s.rootOwns(s.Root, true); err != nil {
+		return err
+	}
 	if err := os.Chmod(s.Root, 0o755); err != nil { //nolint:gosec // G302: a folder everyone reads, to find the socket
+		return err
+	}
+	if err := s.rootOwns(filepath.Join(s.Root, OwnerName), false); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	sock := filepath.Join(s.Root, SocketName)
@@ -157,15 +170,7 @@ func (s *Service) Run(ctx context.Context) error {
 		s.startLocked()
 		s.mu.Unlock()
 	}
-	go func() {
-		for {
-			conn, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			go s.serve(conn)
-		}
-	}()
+	go acceptAll(ctx, ln, maxConns, s.serve, s.log)
 	wait := s.again
 	var again <-chan time.Time
 	for {
@@ -212,21 +217,88 @@ func (s *Service) Run(ctx context.Context) error {
 	}
 }
 
+// maxConns is how many connections the socket answers at once; more wait
+// to be taken. Each is answered within its five seconds, or a release's
+// drain.
+const maxConns = 16
+
+// acceptAll serves each connection ln takes with serve, at most most at
+// once, until ctx ends or ln is closed. An error taking one that isn't
+// the socket closing (too many open files, a connection gone before it
+// was taken) is tried again after a wait that doubles from 5 ms to a
+// second, as net/http's server does: before, the first such error left
+// the socket unanswered for as long as the daemon ran.
+func acceptAll(ctx context.Context, ln net.Listener, most int, serve func(net.Conn), log *slog.Logger) {
+	slots := make(chan struct{}, most)
+	var wait time.Duration
+	for {
+		select {
+		case slots <- struct{}{}:
+		case <-ctx.Done():
+			return
+		}
+		conn, err := ln.Accept()
+		if err != nil {
+			<-slots
+			if errors.Is(err, net.ErrClosed) || ctx.Err() != nil {
+				return
+			}
+			wait = min(max(2*wait, 5*time.Millisecond), time.Second)
+			log.Warn("the worker's claim socket can't take a connection: trying again", "after", wait, "err", err)
+			select {
+			case <-time.After(wait):
+			case <-ctx.Done():
+				return
+			}
+			continue
+		}
+		wait = 0
+		go func() {
+			defer func() { <-slots }()
+			serve(conn)
+		}()
+	}
+}
+
+// rootOwns refuses path unless it is a folder (dir) or a file, not a
+// link, that belongs to root and no one else may write.
+func (s *Service) rootOwns(path string, dir bool) error {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	switch {
+	case dir && !fi.IsDir(), !dir && !fi.Mode().IsRegular():
+		return fmt.Errorf("the worker's %s is not a plain %s", path, map[bool]string{true: "folder", false: "file"}[dir])
+	case !ok || int(st.Uid) != s.rootUID:
+		return fmt.Errorf("the worker's %s isn't root's: the service runs only on a folder root owns", path)
+	case !dir && fi.Mode().Perm()&0o022 != 0:
+		return fmt.Errorf("the worker's %s may be written by others (%v)", path, fi.Mode().Perm())
+	}
+	return nil
+}
+
 // kept is the owner the folder names, from a claim before the service
-// last stopped.
+// last stopped: an administrator's account, as a claim takes, never
+// root's.
 func (s *Service) kept() (Owner, bool) {
 	b, err := os.ReadFile(filepath.Join(s.Root, OwnerName))
 	if err != nil {
 		return Owner{}, false
 	}
 	uid, err := strconv.Atoi(strings.TrimSpace(string(b)))
-	if err != nil {
-		s.log.Warn("the worker's owner file names no account: it waits to be claimed", "file", string(b))
+	if err != nil || uid <= 0 {
+		s.log.Warn("the worker's owner file names no account it may run as: it waits to be claimed", "file", string(b))
 		return Owner{}, false
 	}
-	o, err := s.Lookup(uid)
-	if err != nil {
+	o, admin, err := s.Lookup(uid)
+	switch {
+	case err != nil:
 		s.log.Warn("the worker's owner is no account on this Mac: it waits to be claimed", "uid", uid, "err", err)
+		return Owner{}, false
+	case !admin:
+		s.log.Warn("the worker's owner is no longer an administrator: it waits to be claimed", "uid", uid)
 		return Owner{}, false
 	}
 	return o, true

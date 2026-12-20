@@ -339,8 +339,12 @@ func TestNoSuchWorker(t *testing.T) {
 			t.Errorf("%s %s: %d %s", c.method, c.rest, r.StatusCode, r.Body)
 		}
 	}
-	if r := doJSON(t, srv.client, "PATCH", workerURL(srv.testEnv, "attic"), `{"maxPlays":65}`, nil); r.StatusCode != http.StatusUnprocessableEntity {
-		t.Errorf("a limit of 65: %d", r.StatusCode)
+	// Plays at once is 0 (Automatic) to 16, as every app offers it.
+	if r := doJSON(t, srv.client, "PATCH", workerURL(srv.testEnv, "attic"), `{"maxPlays":17}`, nil); r.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("a limit of 17: %d", r.StatusCode)
+	}
+	if r := doJSON(t, srv.client, "PATCH", workerURL(srv.testEnv, "attic"), `{"maxPlays":16}`, nil); r.StatusCode == http.StatusUnprocessableEntity {
+		t.Errorf("a limit of 16 refused: %s", r.Body)
 	}
 }
 
@@ -542,12 +546,15 @@ func BenchmarkWorkersWithoutAKey(b *testing.B) {
 // the worker program does, and returns its request's ID, code and secret.
 func askToJoin(t *testing.T, e *workersEnv, name string) (id, code, secret string) {
 	t.Helper()
-	public, _, err := ed25519.GenerateKey(nil)
+	public, private, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	body, _ := json.Marshal(map[string]any{"name": name, "version": "v3.3.0", "install": "deb", "system": map[string]string{"os": "linux", "arch": "amd64"},
 		"machineId": hex.EncodeToString(public[:16]), "publicKey": base64.RawURLEncoding.EncodeToString(public)})
+	if body, err = workers.SignAsk(body, private); err != nil {
+		t.Fatal(err)
+	}
 	var made struct{ ID, Code, Secret string }
 	if r := doJSON(t, nil, http.MethodPost, e.join.URL+workers.Prefix+"/ask", string(body), &made); r.StatusCode != http.StatusOK {
 		t.Fatalf("ask: %d %s", r.StatusCode, r.Body)

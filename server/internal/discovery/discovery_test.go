@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"unicode/utf8"
 
@@ -29,6 +30,8 @@ func TestInstanceName(t *testing.T) {
 // fakeResponder keeps the services added to it, without a network.
 type fakeResponder struct {
 	live map[dnssd.ServiceHandle]dnssd.Service
+	// responding, when set, is closed as Respond starts.
+	responding chan struct{}
 }
 
 type fakeHandle struct{ s dnssd.Service }
@@ -41,8 +44,14 @@ func (r *fakeResponder) Add(s dnssd.Service) (dnssd.ServiceHandle, error) {
 	r.live[h] = s
 	return h, nil
 }
-func (r *fakeResponder) Remove(h dnssd.ServiceHandle)          { delete(r.live, h) }
-func (r *fakeResponder) Respond(ctx context.Context) error     { <-ctx.Done(); return nil }
+func (r *fakeResponder) Remove(h dnssd.ServiceHandle) { delete(r.live, h) }
+func (r *fakeResponder) Respond(ctx context.Context) error {
+	if r.responding != nil {
+		close(r.responding)
+	}
+	<-ctx.Done()
+	return nil
+}
 func (r *fakeResponder) Debug(context.Context, dnssd.ReadFunc) {}
 
 // Renaming the server announces it under the new name alone.
@@ -93,12 +102,49 @@ func TestModel(t *testing.T) {
 		{strings.Repeat("é", 40), strings.Repeat("é", 32)},
 		{strings.Repeat("a", 63) + "é", strings.Repeat("a", 63)},
 	} {
-		a := &Advertiser{info: Info{ID: "0123456789abcdef", Model: c.model}}
+		a := &Advertiser{info: Info{ID: "0123456789abcdef"}, model: c.model}
 		got, ok := a.text()["model"]
 		if got != c.want || ok != (c.want != "") || !utf8.ValidString(got) || len(got) > maxModel {
 			t.Errorf("model %q announced as %q (%v), want %q", c.model, got, ok, c.want)
 		}
 	}
+}
+
+// The server's start doesn't wait to learn what the machine is, which on a
+// Mac is system_profiler's to say and can take seconds: New never asks,
+// and Run asks before it announces the server, with the model and under
+// the name it was renamed to meanwhile. Before, the server asked as it
+// started, before it answered anyone.
+func TestModelAskedByRun(t *testing.T) {
+	t.Parallel()
+	rp := &fakeResponder{live: map[dnssd.ServiceHandle]dnssd.Service{}, responding: make(chan struct{})}
+	var asked atomic.Int32
+	model := func(context.Context) string {
+		asked.Add(1)
+		return "Mac Studio"
+	}
+	a, err := newWith(rp, Info{ID: "0123456789abcdef", Name: "Studio", Version: "1.0", APILevel: 9, Port: 27587, Model: model},
+		slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := asked.Load(); n != 0 || len(rp.live) != 0 {
+		t.Fatalf("New asked what the machine is %d times, and announced %d services", n, len(rp.live))
+	}
+	a.Rename("Den")
+	ctx, cancel := context.WithCancel(t.Context())
+	go a.Run(ctx)
+	<-rp.responding
+	if len(rp.live) != 1 {
+		t.Fatalf("announced %d services", len(rp.live))
+	}
+	for _, s := range rp.live {
+		if s.Name != "Den" || s.Text["model"] != "Mac Studio" || asked.Load() != 1 {
+			t.Errorf("announced %q with %v, asked %d times", s.Name, s.Text, asked.Load())
+		}
+	}
+	cancel()
+	<-a.Done()
 }
 
 // A server announced with several addresses is reached at its IPv4 one,

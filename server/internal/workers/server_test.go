@@ -175,7 +175,10 @@ func TestNewServerStartsNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := runtime.NumGoroutine(); n != before {
+	// An earlier test's goroutine can end while this one counts, which
+	// lowers the count, so only more than before is one started, once
+	// those still ending have had time to.
+	if n := goroutinesSettle(before, 5*time.Second); n > before {
 		t.Errorf("%d goroutines, %d before", n, before)
 	}
 	// Without a key, even workers only places nothing and refuses nothing.
@@ -188,6 +191,19 @@ func TestNewServerStartsNothing(t *testing.T) {
 		t.Errorf("a place with no key: %v, %v, asked %v", p, err, asked)
 	}
 	srv.Close()
+}
+
+// goroutinesSettle waits up to wait for there to be at most want
+// goroutines, and is how many there are then.
+func goroutinesSettle(want int, wait time.Duration) int {
+	deadline := time.Now().Add(wait)
+	for {
+		n := runtime.NumGoroutine()
+		if n <= want || time.Now().After(deadline) {
+			return n
+		}
+		time.Sleep(time.Millisecond)
+	}
 }
 
 // fakeOrders asks for orders as the worker with token until it has n runs

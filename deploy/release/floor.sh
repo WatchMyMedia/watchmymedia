@@ -22,9 +22,10 @@ else
 fi
 
 # The major, minor and patch numbers of a version, or nothing. No number
-# has a leading zero, as the workers' floor.Release holds too.
+# has a leading zero or more than nine digits, as the workers'
+# floor.Release holds too: awk reads a longer one as a rounded float.
 numbers() {
-  printf '%s\n' "$1" | awk -F. 'NR == 1 && NF == 3 && $1 ~ /^(0|[1-9][0-9]*)$/ && $2 ~ /^(0|[1-9][0-9]*)$/ && $3 ~ /^(0|[1-9][0-9]*)$/ { print $1 + 0, $2 + 0, $3 + 0; n++ } END { exit n != 1 || NR != 1 }'
+  printf '%s\n' "$1" | awk -F. 'function num(s) { return s ~ /^(0|[1-9][0-9]*)$/ && length(s) <= 9 } NR == 1 && NF == 3 && num($1) && num($2) && num($3) { print $1 + 0, $2 + 0, $3 + 0; n++ } END { exit n != 1 || NR != 1 }'
 }
 have=$(numbers "$version") || { echo "floor.sh: $tag is not a release's version" >&2; exit 1; }
 want=$(numbers "$floor") || { echo "floor.sh: the workers' floor file holds \"$floor\", not one release version" >&2; exit 1; }

@@ -285,9 +285,11 @@ func (c *Client) reload() {
 }
 
 // pinLocked checks the server's public key against the one pinned, and
-// pins it when none is. A shared key's server that proved it knows the key
-// is pinned again: it is the server the key was made for, reinstalled.
-// Under stMu.
+// pins it when none is. Another key is ErrServerChanged, whatever key the
+// worker joins with: the server keeps only a shared key's public half, so
+// no hello shows it knows the key, and a machine at the server's address
+// could otherwise take its place. Leaving forgets the pin, which is how a
+// worker follows a server set up again. Under stMu.
 func (c *Client) pinLocked(server ed25519.PublicKey) error {
 	switch {
 	case c.pin == nil:
@@ -299,10 +301,6 @@ func (c *Client) pinLocked(server ed25519.PublicKey) error {
 		// The server it asked anew approved it: it follows that one now.
 		c.log.Info("worker follows the server that approved it anew, in place of the one it followed")
 		c.pin, c.candidate, c.askingAnew = server, nil, false
-		c.saveServerLocked()
-	case c.shared != "":
-		c.log.Warn("worker's server has a new key, and proved it has the workers key: following it")
-		c.pin = server
 		c.saveServerLocked()
 	default:
 		return ErrServerChanged

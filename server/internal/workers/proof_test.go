@@ -10,9 +10,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -366,7 +366,7 @@ func TestJoinDuplicatesAndNames(t *testing.T) {
 func TestWorkerRoutesRefuse(t *testing.T) {
 	t.Parallel()
 	p := newServer(t, "ffmpeg", x264)
-	body := must(json.Marshal(mac))
+	body := must(json.Marshal(signAsk(mac)))
 	status, _ := p.call(t, http.MethodPost, askPath, "", bytes.NewReader(body), "Origin", "http://192.168.77.5:27587")
 	if status != http.StatusForbidden {
 		t.Errorf("from a web page: %d", status)
@@ -496,47 +496,56 @@ func TestWorkerIdentity(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, updateFile)); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("update.json once on the server's version: %v", err)
 	}
-	// A shared key's server proves it knows the key, so a new server key
-	// is taken.
+	// A shared key's server shows nothing of the key, so a new server key
+	// is a changed server for it too (TestSharedKeyKeepsItsServer).
 	s := NewClient(ClientConfig{Name: "attic", Key: testKey, Version: "3.3.0", Dir: t.TempDir(), Caps: nvenc})
 	s.stMu.Lock()
 	err1, err2 = s.pinLocked(publicOf(one)), s.pinLocked(publicOf(two))
 	s.stMu.Unlock()
-	if err1 != nil || err2 != nil {
+	if err1 != nil || !errors.Is(err2, ErrServerChanged) {
 		t.Errorf("a shared key's server: %v %v", err1, err2)
 	}
 }
 
-// The line that carries the code is the one the Linux install script
-// finds in the journal.
-func TestCodeLogLine(t *testing.T) {
+// A machine asking to join logs three lines, which its terminal and
+// Docker's log show as they are: the server it found and where, the name
+// it asks as and its code, and where an admin approves it.
+func TestAskingLines(t *testing.T) {
 	t.Parallel()
-	read := regexp.MustCompile(`(?m)[Cc]ode[:=] ?"?([23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4})([^0-9A-Za-z]|$)`)
-	var out lockedBuffer
 	f := newFakeServer(t, "a")
-	runWorker(t, ClientConfig{Server: f.url, Name: "attic", Install: InstallDeb, Dir: t.TempDir(), Caps: nvenc, Log: slog.New(slog.NewTextHandler(&out, nil))})
-	eventually(t, "no line carries the code", func() bool {
-		m := read.FindStringSubmatch(out.String())
-		return m != nil && m[1] == "K7PX"
+	u, err := url.Parse(f.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logs := &records{next: slog.DiscardHandler}
+	runWorker(t, ClientConfig{Server: f.url, Name: "attic", Install: InstallDeb, Dir: t.TempDir(), Caps: nvenc, Log: slog.New(logs)})
+	want := []string{
+		"Found Server a at " + u.Host,
+		"Asking to join as attic. Code: K7PX",
+		"Approve it on Server a, in Settings > Transcoding",
+	}
+	eventually(t, "the three lines", func() bool {
+		logs.mu.Lock()
+		defer logs.mu.Unlock()
+		for i, rec := range logs.all {
+			if rec.Message == want[0] {
+				return i+len(want) <= len(logs.all) && rec.NumAttrs() == 0 &&
+					logs.all[i+1].Message == want[1] && logs.all[i+2].Message == want[2]
+			}
+		}
+		return false
 	})
-}
-
-// lockedBuffer is a log's output, written and read at once.
-type lockedBuffer struct {
-	mu sync.Mutex
-	b  bytes.Buffer
-}
-
-func (l *lockedBuffer) Write(p []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.b.Write(p)
-}
-
-func (l *lockedBuffer) String() string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.b.String()
+	if u.Host == "" || strings.Contains(want[0], "http") {
+		t.Errorf("the address: %q", want[0])
+	}
+	// A server that hasn't said its name, at an IPv6 address.
+	if got := askingLines(ServerRef{Address: "http://[fd00::5]:27587"}, "Den mini", "Q4MR"); got != [3]string{
+		"Found the server at [fd00::5]:27587",
+		"Asking to join as Den mini. Code: Q4MR",
+		"Approve it on the server, in Settings > Transcoding",
+	} {
+		t.Errorf("unnamed: %q", got)
+	}
 }
 
 // Only a machine with its own key is renamed: one on a shared key takes
