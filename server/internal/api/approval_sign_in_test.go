@@ -543,3 +543,58 @@ func TestApprovalSignInsAreKeptForTheirTime(t *testing.T) {
 		t.Error("the last made wasn't kept")
 	}
 }
+
+// A browser whose sign-in ended as its page left, cancelling its grant,
+// is told the request was approved when another admin approves it before
+// the cancel has reached the sign-in: the cancel is told, and then the
+// approval, in that order.
+func TestApprovalToldAfterACancelledGrant(t *testing.T) {
+	t.Parallel()
+	srv := newWorkersServer(t, "", "", nil)
+	requests := srv.URL + "/api/settings/workers/requests/"
+	id, code, _ := askToJoin(t, srv, "cellar")
+	// Tied before the sign-in, this holds what the sign-in is told of the
+	// cancel until the approval is made.
+	held, release := make(chan struct{}, 1), make(chan struct{})
+	free := sync.OnceFunc(func() { close(release) })
+	defer free()
+	if err := srv.pool.ForApproval(id, func(how workers.Ended) {
+		if how.How == workers.EndedWaiting {
+			held <- struct{}{}
+			<-release
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	page, r := loginFor(t, srv.URL, "admin", "password1", id)
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("signing in for %s: %d %s", id, r.StatusCode, r.Body)
+	}
+	if r := doJSON(t, page, http.MethodPost, requests+id+"/grant", `{}`, nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("granting: %d %s", r.StatusCode, r.Body)
+	}
+	if r := doJSON(t, page, http.MethodDelete, requests+id+"/grant", "", nil); r.StatusCode != http.StatusNoContent {
+		t.Fatalf("cancelling: %d %s", r.StatusCode, r.Body)
+	}
+	select {
+	case <-held:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the cancel wasn't told")
+	}
+	if r := doJSON(t, srv.client, http.MethodPost, requests+id+"/approve", `{"code":"`+code+`"}`, nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("approving: %d %s", r.StatusCode, r.Body)
+	}
+	ch, cancel := srv.bus.Subscribe()
+	defer cancel()
+	free()
+	sessionsEnded(t, ch)
+	var hub WorkersHub
+	if r := doJSON(t, srv.client, http.MethodGet, srv.URL+"/api/settings/workers", "", &hub); r.StatusCode != http.StatusOK {
+		t.Fatalf("the hub: %d %s", r.StatusCode, r.Body)
+	}
+	made := slices.IndexFunc(hub.Workers, func(w Worker) bool { return w.Request == id })
+	if made < 0 {
+		t.Fatalf("no worker names request %s: %+v", id, hub.Workers)
+	}
+	outcomeBecomes(t, page, srv.URL, ApprovalOutcome{State: workers.EndedApproved, Request: id, Worker: hub.Workers[made].Name, KeyID: hub.Workers[made].KeyID})
+}

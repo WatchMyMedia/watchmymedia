@@ -919,17 +919,11 @@ func endWithRequest(ctx context.Context, deps Deps, g auth.Grant) error {
 			publishSessionsChanged(deps, u)
 		}
 	}
-	// told keeps how the request ended before the sign-in goes, and goes
-	// on listening while the request still waits.
-	var told func(workers.Ended)
-	told = func(how workers.Ended) {
-		deps.approvals.end(g.Token, how)
-		if how.How == workers.EndedWaiting {
-			_ = deps.Workers.ForApproval(id, told)
-		}
-	}
+	// How the request ended is kept before the sign-in goes. Its grant
+	// cancelled, the request still waits, and tells again, in order, how
+	// it ends (ForApproval).
 	deps.approvals.add(g.Token, id, g.ExpiresAt)
-	if err := deps.Workers.ForApproval(id, func(how workers.Ended) { told(how); signOut() }); err != nil {
+	if err := deps.Workers.ForApproval(id, func(how workers.Ended) { deps.approvals.end(g.Token, how); signOut() }); err != nil {
 		deps.approvals.forget(g.Token)
 		signOut()
 		return approvalEnded(http.StatusConflict, err)

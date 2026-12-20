@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -933,7 +934,9 @@ func TestCodesStayOutOfStatedText(t *testing.T) {
 		t.Errorf("a code in its system: %q %+v", d.Name, r.System)
 	}
 	// A code no longer waiting is a name like another.
-	p.call(t, http.MethodDelete, askPath+"/"+a.ID, a.Secret, nil)
+	if status := p.withdrawFrom(t, a, "192.168.77.10"); status != http.StatusNoContent {
+		t.Fatalf("withdrawing: %d", status)
+	}
 	draws("Y8YY")
 	if _, e, _ := p.askFrom(t, asker("K7PX", "eccbc87e4b5ce2fe28308fd9f2a7baf3", System{OS: "linux", Arch: "amd64"}), "192.168.77.50"); e.Name != "K7PX" {
 		t.Errorf("a code no longer waiting: %q", e.Name)
@@ -1430,10 +1433,10 @@ func (s *Server) RequestByCode(code string) (RequestInfo, error) {
 
 // A sign-in made to approve a request ends with it, told how: its end
 // runs once when the request is approved, by its code or by redeeming a
-// grant (with the worker made and its key), is turned away, has its
-// grant cancelled (still waiting), is withdrawn or replaced by its
-// machine, or runs out (gone); and a request that isn't waiting takes
-// none. The worker approved names its request.
+// grant (with the worker made and its key), is turned away, is withdrawn
+// or replaced by its machine, or runs out (gone), and before that each
+// time its grant is cancelled (still waiting); a request that isn't
+// waiting takes none. The worker approved names its request.
 func TestSignInsEndWithTheirRequest(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -1528,12 +1531,15 @@ func TestSignInsEndWithTheirRequest(t *testing.T) {
 				if how := endsOnce(t, ended, nil); how != (Ended{How: c.how}) {
 					t.Errorf("told %+v", how)
 				}
+				// It and one made after are told how the request ends.
 				again := tied(t, p.srv, made.ID)
 				if err := p.srv.TurnAway(made.ID); err != nil {
 					t.Fatal(err)
 				}
-				if how := endsOnce(t, again, nil); how != (Ended{How: EndedTurnedAway}) {
-					t.Errorf("then told %+v", how)
+				for _, ch := range []<-chan Ended{ended, again} {
+					if how := endsOnce(t, ch, nil); how != (Ended{How: EndedTurnedAway}) {
+						t.Errorf("then told %+v", how)
+					}
 				}
 				return
 			}
@@ -1775,5 +1781,124 @@ func TestHellosKeptPerAddress(t *testing.T) {
 	a, b, c := say("fd00::1"), say("fd00::2"), say("fd00::3")
 	if hs.take(a, "fd00::1", now) != nil || hs.take(b, "fd00::2", now) == nil || hs.take(c, "fd00::3", now) == nil {
 		t.Error("one /64 is kept past its share")
+	}
+}
+
+// A machine whose IPv6 address changed within its /64 asks again and
+// keeps its request, which moves to its new address: its answer is held
+// there and no longer at the old one, and the admin's list, told of the
+// change, shows where it is now.
+func TestAskAgainFromANewAddress(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	ch := p.changes(t)
+	_, req := withNewKey(mac)
+	status, first, why := p.askFrom(t, req, "[fd00:1:2:3::10]")
+	if status != http.StatusOK {
+		t.Fatalf("asking: %d %+v", status, why)
+	}
+	nextChange(t, ch)
+	status, again, why := p.askFrom(t, req, "[fd00:1:2:3::99]")
+	if status != http.StatusOK || again.ID != first.ID || again.Code != first.Code {
+		t.Fatalf("asking again from a new address in the /64: %d %+v %+v", status, again, why)
+	}
+	if list := p.srv.Requests(); len(list) != 1 || list[0].Address != "fd00:1:2:3::99" {
+		t.Errorf("listed: %+v", list)
+	}
+	if n := nextChange(t, ch); n != 1 {
+		t.Errorf("the move published %d asking", n)
+	}
+	if status, _ := p.answerFrom(t, first.ID, first.Secret, "[fd00:1:2:3::10]"); status != http.StatusForbidden {
+		t.Errorf("the answer held at the old address: %d", status)
+	}
+	if _, err := p.srv.Approve(context.Background(), first.ID, first.Code, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if status, a := p.answerFrom(t, first.ID, again.Secret, "[fd00:1:2:3::99]"); status != http.StatusOK || a.State != answerApproved {
+		t.Errorf("the answer held at the new address: %d %+v", status, a)
+	}
+}
+
+// A request is withdrawn with its secret only from the address that made
+// it, as its answer is held: from another, it stays.
+func TestWithdrawOnlyFromItsAddress(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	_, req := withNewKey(mac)
+	_, made, _ := p.askFrom(t, req, "192.168.77.40")
+	if status := p.withdrawFrom(t, made, "192.168.77.41"); status != http.StatusForbidden || len(p.srv.Requests()) != 1 {
+		t.Errorf("withdrawn from another address: %d, %d waiting", status, len(p.srv.Requests()))
+	}
+	if status := p.withdrawFrom(t, made, "192.168.77.40"); status != http.StatusNoContent || len(p.srv.Requests()) != 0 {
+		t.Errorf("withdrawn from its address: %d, %d waiting", status, len(p.srv.Requests()))
+	}
+}
+
+// withdrawFrom withdraws made, with its secret, from ip, and returns the
+// reply's status.
+func (p *pool) withdrawFrom(t *testing.T, made askReply, ip string) int {
+	t.Helper()
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodDelete, askPath+"/"+made.ID, nil)
+	r.RemoteAddr = net.JoinHostPort(ip, "40000")
+	r.Header.Set("Authorization", "Bearer "+made.Secret)
+	rec := httptest.NewRecorder()
+	netguard.Default().Middleware(p.srv).ServeHTTP(rec, r)
+	return rec.Code
+}
+
+// A request's grant cancelled and then the request approved, before its
+// sign-ins have heard of the cancel, are told to them both, in that order,
+// so what they keep is the approval.
+func TestSignInsToldInOrder(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	_, made, _ := p.ask(t, mac)
+	// The first sign-in hears of the cancel and holds the ones after it
+	// there until the request has been approved.
+	held, release := make(chan struct{}, 1), make(chan struct{})
+	free := sync.OnceFunc(func() { close(release) })
+	defer free()
+	if err := p.srv.ForApproval(made.ID, func(how Ended) {
+		if how.How == EndedWaiting {
+			held <- struct{}{}
+			<-release
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	told := make(chan Ended, 4)
+	if err := p.srv.ForApproval(made.ID, func(how Ended) { told <- how }); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := p.srv.Grant(made.ID, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.srv.CancelGrant(made.ID); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-held:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the cancel wasn't told")
+	}
+	name, err := p.srv.Approve(t.Context(), made.ID, made.Code, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case how := <-told:
+		t.Fatalf("told %+v before the cancel was", how)
+	case <-time.After(100 * time.Millisecond):
+	}
+	free()
+	for _, want := range []string{EndedWaiting, EndedApproved} {
+		select {
+		case how := <-told:
+			if how.How != want || (want == EndedApproved && how.Worker != name) {
+				t.Errorf("told %+v, not %s", how, want)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("not told %s", want)
+		}
 	}
 }
