@@ -487,6 +487,13 @@ struct FaultCard: View {
         case newMachine, enterAddress, continueOnProcessor, turnOnUpdates
     }
 
+    /// A count at the start of a sentence: "Three", up to "Nine", then
+    /// digits.
+    static func count(_ count: Int) -> String {
+        let words = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"]
+        return words.indices.contains(count) ? words[count] : "\(count)"
+    }
+
     /// "21:40", "21:40 tomorrow", or the day and time.
     static func time(_ date: Date, now: Date) -> String {
         let clock = date.formatted(date: .omitted, time: .shortened)
@@ -699,9 +706,16 @@ struct FaultCard: View {
                 text: "Its key no longer works there. Ask again to have an admin approve it.",
                 mark: .warning, fixes: [Labelled(label: "Ask Again", fix: .askAgain), Labelled(label: "Choose Another Server", fix: .chooseAnother)])
         case .twoServers(let addresses):
-            return Words(title: "Two machines answer as \(server)",
-                text: "Machines at \(addresses.formatted(.list(type: .and))) both announce \(server), so this Mac joins neither. One may be a copy of the server. Choose the one that's yours.",
-                mark: .warning, fixes: [Labelled(label: "Choose Server…", fix: .chooseAnother)], code: addresses)
+            let list = addresses.formatted(.list(type: .and))
+            let choose = [Labelled(label: "Choose Server…", fix: .chooseAnother)]
+            guard addresses.count > 2 else {
+                return Words(title: "Two machines answer as \(server)",
+                    text: "Machines at \(list) both announce \(server), so this Mac joins neither. One may be a copy of the server. Choose the one that's yours.",
+                    mark: .warning, fixes: choose, code: addresses)
+            }
+            return Words(title: "\(Self.count(addresses.count)) machines answer as \(server)",
+                text: "Machines at \(list) all announce \(server), so this Mac joins none of them. Some may be copies of the server. Choose the one that's yours.",
+                mark: .warning, fixes: choose, code: addresses)
         case .leftOffline:
             // No button: the server that didn't answer wouldn't open either.
             return Words(title: "Left \(server)",

@@ -290,6 +290,12 @@ final class SetupTests: XCTestCase {
             title: "Two machines answer as Robin's server",
             text: "Machines at 192.0.2.10 and 192.0.2.11 both announce Robin's server, so this Mac joins neither. One may be a copy of the server. Choose the one that's yours.",
             mark: .warning, fixes: [FaultCard.Labelled(label: "Choose Server…", fix: .chooseAnother)], code: ["192.0.2.10", "192.0.2.11"]))
+        // Three or more are counted, and said of all of them.
+        let three = FaultCard.words(.twoServers(addresses: ["192.0.2.10", "192.0.2.11", "192.0.2.12"]), server: "Robin's server", code: nil)
+        XCTAssertEqual(three.title, "Three machines answer as Robin's server")
+        XCTAssertEqual(three.text, "Machines at 192.0.2.10, 192.0.2.11, and 192.0.2.12 all announce Robin's server, so this Mac joins none of them. Some may be copies of the server. Choose the one that's yours.")
+        XCTAssertEqual(FaultCard.words(.twoServers(addresses: (10..<22).map { "192.0.2.\($0)" }), server: "Robin's server", code: nil).title,
+                       "12 machines answer as Robin's server")
         let summary = WorkerSummary.of(finding, server: "Robin's server", running: true, lastReached: nil, setUp: true)
         XCTAssertEqual(summary, WorkerSummary(mark: .problem, title: "Two machines answer as Robin's server",
                                               detail: "Choose yours in Settings", action: nil))
