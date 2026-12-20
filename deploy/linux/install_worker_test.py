@@ -773,13 +773,13 @@ class InstallWorkerTest(unittest.TestCase):
         self.assertIn('Found Denab31mcd at http://192.0.2.10:27587.', result.stdout)
         # Nor the marks and overrides that turn the direction of text, which
         # can make a line read as something else; other characters stay.
-        turns = '\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069'
-        raw = WAITING.replace('"name":"Den"', f'"name":"D{turns}en\u2010\u2030\u206a"', 1)
+        turns = '\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069'
+        raw = WAITING.replace('"name":"Den"', f'"name":"D{turns}en\u061b\u2010\u2030\u206a"', 1)
         result, _ = self.run_script(status=raw)
         self.assertEqual(0, result.returncode, result.stderr)
         for character in turns:
             self.assertNotIn(character, result.stdout)
-        self.assertIn('Found Den\u2010\u2030\u206a at http://192.0.2.10:27587.', result.stdout)
+        self.assertIn('Found Den\u061b\u2010\u2030\u206a at http://192.0.2.10:27587.', result.stdout)
         # A status that isn't JSON, or holds more than words where a
         # string should be, is none.
         for text in ('{"state":"waiting","code":7KQ2$(reboot)}', '{"state":"waiting","code":"7KQ2"', 'Code: 7KQ2',

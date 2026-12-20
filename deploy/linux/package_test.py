@@ -1090,9 +1090,10 @@ class SourceFilesTest(unittest.TestCase):
                     # standard error.
                     stub.write_text(f'#!/bin/sh\necho "systemd-run $*" > "{log}"\necho left\n'
                                     "printf 'This machine left Den\\033]0;x\\007 \\302\\233"
-                                    # U+202E, U+200F, U+2066 and U+2069, which turn the direction of
-                                    # text, and U+2010, which stays.
-                                    "\\342\\200\\256\\342\\200\\217\\342\\201\\246\\342\\201\\251\\342\\200\\220.\\n' >&2\n"
+                                    # U+061C, U+202E, U+200F, U+2066 and U+2069, which turn the
+                                    # direction of text, and U+061B and U+2010, which stay.
+                                    "\\330\\234\\342\\200\\256\\342\\200\\217\\342\\201\\246\\342\\201\\251"
+                                    "\\330\\233\\342\\200\\220.\\n' >&2\n"
                                     f'exit {int(failing)}\n')
                     stub.chmod(0o755)
                     result = subprocess.run(['sh', str(HERE / 'leave-worker.sh')], capture_output=True, text=True,
@@ -1100,7 +1101,7 @@ class SourceFilesTest(unittest.TestCase):
                     self.assertEqual(0, result.returncode, result.stderr)
                     self.assertEqual(leave, log.read_text().strip())
                     lines = result.stdout.splitlines()
-                    self.assertEqual('This machine left Den]0;x \u2010.', lines[0])
+                    self.assertEqual('This machine left Den]0;x \u061b\u2010.', lines[0])
                     self.assertEqual(['The worker could not tell its server it is leaving. Remove it on the server, '
                                       'in Settings > Transcoding.'] if failing else [], lines[1:])
                     self.assertEqual('', result.stderr)
