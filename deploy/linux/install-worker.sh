@@ -152,15 +152,19 @@ again() {
   fi
 }
 
-# fetch URL FILE
 # fetch URL FILE: over the downloads site's own scheme alone, HTTPS but
 # where a test names its own site, a redirect too. Its key is checked by its
-# fingerprint whatever brought it.
+# fingerprint whatever brought it: wget2 (Fedora's wget) follows no redirect
+# away from HTTPS with --https-only, but wget 1.x (Debian's, Ubuntu's)
+# applies it only to the links of a recursive fetch.
 fetch() {
   if command -v curl >/dev/null 2>&1; then
     curl --proto "=${base%%://*}" -fsSL -o "$2" "$1"
   elif command -v wget >/dev/null 2>&1; then
-    wget -q -O "$2" "$1"
+    case $base in
+      https://*) wget -q --https-only -O "$2" "$1" ;;
+      *) wget -q -O "$2" "$1" ;;
+    esac
   else
     fail "this needs curl or wget to fetch WatchMyMedia's repository key"
   fi || fail "could not fetch $1"

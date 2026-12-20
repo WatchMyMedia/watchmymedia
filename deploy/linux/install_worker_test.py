@@ -100,6 +100,17 @@ case "$url" in
   */rpm/RPM-GPG-KEY-watchmymedia) cp "$STATE/served.asc" "$out" ;;
   *) echo "nothing at $url" > "$out" ;;
 esac''',
+    # curl's stand-in again, for a machine with wget alone: -O and the
+    # address, as wget takes them.
+    'wget': '''log "wget $*"
+eval "url=\\${$#}"
+case "$url" in http://127.0.0.1:41234/api/control/status) [ -e "$STATE/statuses" ] && next statuses; exit ;; esac
+while [ $# -gt 0 ]; do [ "$1" = -O ] && out=$2; shift; done
+case "$url" in
+  */apt/watchmymedia-archive-keyring.gpg) cp "$STATE/served.gpg" "$out" ;;
+  */rpm/RPM-GPG-KEY-watchmymedia) cp "$STATE/served.asc" "$out" ;;
+  *) echo "nothing at $url" > "$out" ;;
+esac''',
     # The update service's states one call at a time, from STATE/updating.
     'systemctl': '''log "systemctl $*"
 case "$*" in
@@ -303,6 +314,25 @@ class InstallWorkerTest(unittest.TestCase):
         self.assertNotEqual(0, result.returncode)
         self.assertTrue((self.root / 'etc/apt/sources.list.d/watchmymedia.sources').exists())
         self.assertNotIn('Took away', result.stdout)
+
+    def test_with_wget_alone_it_fetches_the_key_over_https_alone(self):
+        # wget2, Fedora's wget, then follows no redirect away from HTTPS.
+        for kind in ('deb', 'rpm'):
+            with self.subTest(kind=kind):
+                result, made = self.run_script(kind=kind, without=('curl',))
+                self.assertEqual(0, result.returncode, result.stderr)
+                fetched = [call for call in made if call.startswith('wget') and BASE in call]
+                self.assertEqual(1, len(fetched), made)
+                self.assertIn('wget -q --https-only -O ', fetched[0])
+                self.assertIn('Code: 7KQ2\n', result.stdout)
+                for path in ('usr/share/keyrings/watchmymedia-archive-keyring.gpg', 'etc/apt/sources.list.d/watchmymedia.sources',
+                             'etc/pki/rpm-gpg/RPM-GPG-KEY-watchmymedia', 'etc/yum.repos.d/watchmymedia.repo'):
+                    (self.root / path).unlink(missing_ok=True)
+                (self.state / 'installed-watchmymedia-worker').unlink()
+        # A test's own site over http: not refused, as curl's --proto allows it.
+        result, made = self.run_script(without=('curl',), WMM_DOWNLOADS='http://127.0.0.1:27599')
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn('wget -q -O ', [call for call in made if call.startswith('wget') and '27599' in call][0])
 
     def test_the_entries_it_writes_are_the_packages_own(self):
         # So that dpkg and rpm find the file they install already there, as
