@@ -124,14 +124,19 @@ at the end, says what has run where.
   then.
 - **Installs outside Program Files.** An install in a folder the PC's users could change, such
   as `C:\WatchMyMedia` (earlier installers left a folder's permissions as they found them), is
-  moved aside once, as `C:\WatchMyMedia (old)`, at its first update with this release. The
-  installer writes every file new in a folder only administrators may change, then removes the
-  old one, naming anything left in it that isn't WatchMyMedia's or is still in use. If something
-  in the folder is in use when it would move, the update stops and says to restart the PC and
-  run the installer again. The installer now takes only a folder of its own: it refuses a whole
-  drive, Windows' own folders, a folder with anything else in it and one inside a folder the
-  PC's users could rename, and says to use Program Files or a new folder at the top of a drive,
-  which it accepts. Installs in Program Files see nothing new.
+  moved aside once, as `C:\WatchMyMedia (old)`, the first time you run this release's installer.
+  It writes every file new in a folder only administrators may change, then removes the old
+  one, naming anything left in it that isn't WatchMyMedia's or is still in use. If something in
+  the folder is in use when it would move, the installer stops and says to restart the PC and
+  run it again; until then the server and worker services and WatchMyMedia's start at sign-in
+  stay off, so nothing in the old folder runs. An install inside a folder the PC's users could
+  rename, such as `C:\Tools\WatchMyMedia` or `D:\Apps\WatchMyMedia`, isn't updated there: the
+  installer offers Program Files instead and moves WatchMyMedia there, with its services, update
+  task, firewall rule and everyone's start at sign-in, and says to delete the old folder. The
+  installer now takes only a folder of its own: it refuses a whole drive, Windows' own folders,
+  a folder with anything else in it and one inside a folder the PC's users could rename, and
+  says to use Program Files or a new folder at the top of a drive, then to delete the old
+  folder. Installs in Program Files see nothing new.
 - Uninstalling has the server forget the PC. On a PC that never ran a server, it says nothing of
   a library.
 
