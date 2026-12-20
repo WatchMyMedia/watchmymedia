@@ -972,6 +972,19 @@ if [ "$kind" = deb ]; then
   later
   ask "v$current_worker"
   at "$current_worker" "and back to $current_worker"
+  # Stopped while it waits, as when its 30 minutes run out, the update is
+  # tried again later: nothing else would start it.
+  later
+  hold frontend /var/lib/dpkg/lock-frontend 60
+  tell "v$older_worker"
+  updating
+  sleep 2
+  systemctl stop "$updates.service"
+  check "an update stopped before it was done sets up a later try" systemctl is-active --quiet "$updates-retry.timer"
+  [ "$(logged "the update was stopped before it was done")" -gt 0 ] && pass "and says so" \
+    || fail "the update unit did not say it was stopped"
+  at "$current_worker" "and has installed nothing"
+  systemctl stop wmm-lock-frontend "$updates-retry.timer"
 else
   echo "skip: dpkg's interrupted state and apt's lock are Debian's and Ubuntu's"
 fi

@@ -296,6 +296,26 @@ else
   exit 1
 fi
 
+# Stopped before it is done, by its 30 minutes running out or by systemctl
+# stop, the move counts as a failed try and is tried again later: the
+# worker writes update.json only when its server's version changes, so
+# nothing else would start it. systemd stops the package manager too, and
+# sh runs this once that has exited. A removal stops the later try after
+# it has stopped this.
+version=
+stopped() {
+  trap - TERM HUP INT
+  warn "the update was stopped before it was done."
+  if [ -n "$version" ]; then
+    failed
+  else
+    warn "This is tried again in $(minutes 300)."
+    again 300
+  fi
+  exit 1
+}
+trap stopped TERM HUP INT
+
 # The path unit doesn't see a write while this runs, so the file is read
 # again once it is done, and a version written meanwhile is followed too.
 handled=

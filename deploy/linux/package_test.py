@@ -956,12 +956,14 @@ class SourceFilesTest(unittest.TestCase):
                 self.assertEqual(['systemctl daemon-reload', 'systemctl try-restart watchmymedia-worker.service'], made)
         # A removal stops a later try at an update, the path unit and an
         # update waiting for the removal's lock first, so no update starts
-        # while the package goes, or installs it again after.
+        # while the package goes, or installs it again after; and the later
+        # try once more, which the update it stopped sets up.
         stopped = ['systemctl stop watchmymedia-worker-update-retry.timer',
                    'systemctl stop watchmymedia-worker-update.path', 'systemctl disable watchmymedia-worker-update.path',
                    'systemctl stop watchmymedia-worker-update.service',
                    'systemctl disable watchmymedia-worker-update.service',
-                   'systemctl stop watchmymedia-worker.service', 'systemctl disable watchmymedia-worker.service']
+                   'systemctl stop watchmymedia-worker.service', 'systemctl disable watchmymedia-worker.service',
+                   'systemctl stop watchmymedia-worker-update-retry.timer']
         for arguments in (('remove',), ('0',)):
             with self.subTest(removal=arguments):
                 made, _, _ = self.calls('preremove.sh', WORKER, *arguments)

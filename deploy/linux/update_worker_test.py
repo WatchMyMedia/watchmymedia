@@ -11,9 +11,11 @@ import os
 import pathlib
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -468,6 +470,50 @@ class UpdateWorkerTest(unittest.TestCase):
         prelude = text[:text.index('\nif command -v apt-get')]
         return subprocess.run(['sh', '-c', f'{prelude}\n{call}', 'update-worker', str(self.file)], capture_output=True,
                               text=True, timeout=30, env={'PATH': str(self.bin), **env})
+
+    def test_an_update_stopped_before_it_is_done_is_tried_again(self):
+        # systemd stops the unit after 30 minutes, or someone stops it, and
+        # sends every process in it SIGTERM. Nothing else would start it
+        # again: the worker writes update.json only when its server moves.
+        for kind in ('deb', 'rpm'):
+            with self.subTest(kind=kind):
+                manager = self.bin / ('apt-get' if kind == 'deb' else 'dnf')
+                self.run_update('{"version":"3.4.0"}', kind=kind)
+                body = manager.read_text()
+                # The package manager hangs until it is stopped.
+                manager.write_text(body.replace('cat >/dev/null;', f'cat >/dev/null; : > "$STATE/started"; '
+                                                f'{shutil.which("sleep")} 60;', 1))
+                for each in self.state.iterdir():
+                    each.unlink()
+                (self.state / 'installed').write_text('3.3.0')
+                self.calls.unlink(missing_ok=True)
+                shutil.rmtree(self.kept, ignore_errors=True)
+                update = subprocess.Popen(['sh', str(SCRIPT), str(self.file)], stdout=subprocess.PIPE,
+                                          stderr=subprocess.PIPE, text=True, start_new_session=True,
+                                          env={'PATH': str(self.bin), 'STATE': str(self.state),
+                                               'UPDATE_JSON': str(self.file), 'WMM_UPDATE_STATE': str(self.kept),
+                                               'WMM_APT_ENTRY': str(self.entries['deb']),
+                                               'WMM_DNF_ENTRY': str(self.entries['rpm'])})
+                try:
+                    for _ in range(300):
+                        if (self.state / 'started').exists() or update.poll() is not None:
+                            break
+                        time.sleep(0.1)
+                    self.assertTrue((self.state / 'started').exists(), 'the package manager never ran')
+                    os.killpg(update.pid, signal.SIGTERM)
+                    _, stderr = update.communicate(timeout=30)
+                finally:
+                    if update.poll() is None:
+                        os.killpg(update.pid, signal.SIGKILL)
+                        update.wait()
+                made = self.calls.read_text().splitlines()
+                self.assertEqual(1, update.returncode, stderr)
+                self.assertIn('the update was stopped before it was done.', stderr)
+                self.assertIn('This is tried again in 5 minutes.', stderr)
+                self.assertEqual([STOP, RETRY], made[-2:])
+                # It counts as a failed try, so the next waits longer.
+                self.assertEqual('1 3.4.0\n', (self.kept / 'failed').read_text())
+                self.assertEqual('3.3.0', self.installed())
 
     def test_what_root_keeps_is_written_whole_or_not_at_all(self):
         # A write that fails, as on a full disk, leaves what was kept:

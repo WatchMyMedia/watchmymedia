@@ -42,6 +42,11 @@ for unit in $units; do
     systemctl disable "$unit" >/dev/null 2>&1 || true
   fi
 done
+# An update stopped before it was done sets up a later try, so the timer
+# is stopped once more, after the update unit.
+if [ "$package" = watchmymedia-worker ] && [ -d /run/systemd/system ]; then
+  systemctl stop watchmymedia-worker-update-retry.timer >/dev/null 2>&1 || true
+fi
 
 # The worker, stopped, leaves its server (leave-worker, which says how it
 # went and always succeeds). A worker with no key of its own (a workers key
