@@ -207,6 +207,8 @@ import WMMModel
         let tideline = try #require(FakeCabin.continueWatching().first { $0.title == "Tideline" })
         let library = TestLibrary()
         library.fake.servers = try #require(services.servers as? FakeServerRepository)
+        // Den fails at once and Cabin answers a moment later, as it can on a busy runner.
+        try #require(services.on(cabin).library as? FakeLibraryRepository).otherServerDelay = .milliseconds(50)
         let next = ContinueItem(kind: .episode, title: "Tideline", subtitle: "S02 E04 · Slack Water", fileID: 9_904, showID: 9, episodeID: 9_024, season: 2, episode: 4,
                                 positionMs: 0, durationMs: 47 * 60_000, tmdbID: tideline.tmdbID, updatedAt: .now, next: true)
         var here = FakeData.home()
@@ -215,7 +217,9 @@ import WMMModel
         let model = HomeModel(library: library, auth: services.auth, navigator: navigator, rows: services.rows, servers: services.servers, oneCard: oneCard,
                               undoesRemoval: true, clock: clock, sleep: { try? await time.sleep($0) })
         await model.retry()
-        #expect(await eventually { model.unanswered.map(\.server.id) == [den] })
+        // Home asks the other servers apart from its own load, and Den failing
+        // says nothing of Cabin: the removal finds only the copies already in.
+        #expect(await eventually(timeout: .seconds(10)) { model.others.arrived.contains(cabin) && model.unanswered.map(\.server.id) == [den] })
         let cards = try #require(row(model, "continue")?.continueItems)
         #expect(cards.filter { $0.title == "Tideline" }.count == 1, "Cabin's S02 E03 and this server's next are one card")
         let card = try #require(cards.first { $0.title == "Tideline" })

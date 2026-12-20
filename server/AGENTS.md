@@ -48,8 +48,10 @@ Under `internal/`:
 | `streamtest` | Test-only aggregate/per-viewer HTTP media shaper for `cmd/livetvfixture`; never wire it into the production server. `make streaming-check` runs the isolated F0/F1 harness. |
 | `upload` | Production remote media upload accounting, start reservations, bounded response pacing and download priority. The API middleware covers old/anonymous media routes too; `streamtest` remains fixture-only. |
 | `stallreset` | Resets the connection of a response whose bytes stop reaching the client, read from the kernel's counters (`TCP_INFO` and `SIOCOUTQ` on Linux, `TCP_CONNECTION_INFO` on macOS; nothing on Windows). `internal/api`'s `resetStalledMedia` uses it for file playback's and Live TV's playlists and segments |
+| `tcptable` | Windows' table of TCP sockets with the process that owns each (`GetExtendedTcpTable`), which any account may read: which process holds a port the service wants (`portHeldByOther` in `cmd/server`), and which is at the other end of a connection to a worker's control address (`connSessions`). The one reader of it |
 | `ffexec` | Runs every ffmpeg and ffprobe: its own process group, killed with the server, the end of stderr kept |
-| `workers` | Other machines on the local network converting this server's plays. The keys they join with (`Keyring`): the configuration's (`WATCHMYMEDIA_WORKERS_KEY`, which `watchmymedia worker-key` makes) and those an admin makes, kept as SHA-256 hashes in `worker_keys` and in memory, so no request reads them. The server's side (`Server`), which does nothing until a worker joins: the routes under `/api/worker/`, answered in front of the API's router (`Front`) while there is a key and only from the local network, the workers that joined, and a `playback.Placer` with a `playback.Machine` for each worker. The worker's side (`Client`, run by `watchmymedia worker`): it joins, builds each run's arguments itself (`playback.UnmarshalJob`, `Job.Args` with its own capabilities and paths), reads the library file itself where it has it (`direct.go`) or through a loopback `source` that holds the run's token, draws a text track burned in from the file from a copy of the track alone (`Subtitles.BurnIn`), and sends what ffmpeg makes back with `playback.RunSender`. `internal/workers/startup` writes what starts a worker (a Kubernetes DaemonSet through the vendor's device plugin or mounting `/dev/dri`, `docker run`'s env file and command, Compose, the Linux package's `worker.env`) from templates embedded once: the admin API writes it with a new key filled in, and `make worker-examples` writes the examples in `deploy/workers` (`TestExamplesAreCurrent`). `startup.CheckServer` refuses an address for the server that isn't on the local network |
+| `replace` | Replaces a file whole by renaming a finished one over it where a reader may hold it open (`replace.File`): what a worker's run sends into a session's folder, and the files a worker writes for its app. Windows refuses such a rename while the file is open or being renamed away, so a refusal is tried again with a growing wait, about a third of a second in all; readers read the whole file and close at once, or claim it by renaming it away first (`openPlaylist`) |
+| `workers` | Other machines on the local network converting this server's plays. The keys they join with (`Keyring`): the configuration's (`WATCHMYMEDIA_WORKERS_KEY`, which `watchmymedia worker-key` makes) and those an admin makes, each standing for an Ed25519 key pair drawn from it (`sharedPair`, HKDF-SHA-256), kept as its public key in `worker_keys` and in memory, so no request reads them and nothing kept proves a join. A key made before keys stood for key pairs is kept as its SHA-256 until it is bound (`Keyring.Bind`, one statement, the first bind wins, the SHA-256 then replaced by the public key's): by a worker of an older version, which sends the key itself, whenever it comes, or by a worker's proof that it knows the SHA-256 over its hello and the public key it binds (`bindProof`), until the `bind_by` that 00068 gave it, 30 days on. Logs name a key by its name and ID, never its hash. The server's side (`Server`), which does nothing until a worker joins: the routes under `/api/worker/`, answered in front of the API's router (`Front`) while there is a key and only from the local network, the workers that joined, and a `playback.Placer` with a `playback.Machine` for each worker. The worker's side (`Client`, run by `watchmymedia worker`): it joins, builds each run's arguments itself (`playback.UnmarshalJob`, `Job.Args` with its own capabilities and paths), reads the library file itself where it has it (`direct.go`) or through a loopback `source` that holds the run's token, draws a text track burned in from the file from a copy of the track alone (`Subtitles.BurnIn`), and sends what ffmpeg makes back with `playback.RunSender`. `internal/workers/startup` writes what starts a worker (a Kubernetes DaemonSet through the vendor's device plugin or mounting `/dev/dri`, `docker run`'s env file and command, Compose, the Linux package's `worker.env`) from templates embedded once: the admin API writes it with a new key filled in, and `make worker-examples` writes the examples in `deploy/workers` (`TestExamplesAreCurrent`), keyless for `docker run` and the Linux package, whose machine asks to join. `internal/workers/claim` is a Mac worker's launch daemon, which runs it before anyone logs in as the account that claimed the machine (`WATCHMYMEDIA_WORKER_RUN_AS=owner`; `claim.sock`, whose peer's uid it reads, four connections an account at most of its 16 (`TestSocketSharedBetweenAccounts`), and `owner` in the daemon's folder under `/Library/Application Support`). It runs only when that folder and `owner` are root's alone, neither a link nor written by others (`TestFolderIsRoots`), and starts the owner it names only while it is an administrator, never root (`TestKeptOwnerIsAnAdministrator`). Root opens nothing in the owner's `data/`: it makes the folder new, gives the opened folder to the owner, and the worker it starts (`WATCHMYMEDIA_WORKER_DAEMON_CHILD=1`) writes and rotates its own `worker.log` (`claim.OpenLog`); a link planted there is never followed as root (`TestRootOpensNothingInData`). The daemon keeps its own log, which launchd opens (`claim.DaemonLog`), to 5 MB and one older file (`claim.KeptLog`), only while its standard error is that one file (`TestKeptLog`). The worker it starts says which version it needs on a socket it inherits (`claim.PipeEnv`, descriptor 3), never in `data/`: root checks it again (`internal/workers/floor`, whose release versions have no number with a leading zero, as `deploy/release/floor.sh` holds a tag) before handing it to `Service.Want`, and `Service.Tell` sends back how installing goes, which the status's `update` shows as `state`, `error`, `detail` (a short code saying more of the error, as `too_old` with `not_out`) and `retryAt` (`TestDaemonPipe`, `TestPipeStateLines`); an updater an app starts reports the same with `POST /api/control/update`. `startup.CheckServer` refuses an address for the server that isn't on the local network |
 | `activity` | Plays now, history and statistics, with hand-written SQL tuned by `make bench` |
 | `auth`, `challenge`, `turnstile`, `recaptcha`, `netguard` | Accounts, device sessions and pairing; sign-in protection, the bot check before a password is tried: `challenge` holds the `Provider` interface, the shared errors, the siteverify client both providers embed (`Verifier`: what is sent, how a reply decides a token, no redirects), and `Gate`, the one place that knows which check is on (at most one: saving one's keys clears the other's in one write), with Google's monthly count (`Meter`); `turnstile` (Cloudflare) and `recaptcha` (Google's v2 checkbox, whose "Over free quota" reply is refused though it says the token passed) configure it with their endpoint, words and codes; the real client address behind trusted proxies (`netguard.ClientIP`), and where admin and setup work; and whether an address the server connects out to is on the internet (`netguard.Public`, `DialPublic`), which artwork links and Web Push use |
 | `passkey`, `internal/passkey/passkeytest` | Passkeys: the only package that imports go-webauthn (the site a ceremony belongs to, read from the browser's Origin; the options; the checks on a reply), and a software authenticator for tests. The ceremonies, the "has passkeys" answer per site and the passkey routes are in `auth` (`passkeys.go`) and `api` (`passkeys.go`) |
@@ -595,6 +597,12 @@ transcodes are that load. `TestDownloadSession` (`internal/playback`) is the
 one test that runs a download's ffmpeg at low priority, before its package's
 parallel tests; tests of what a download serves call
 `Manager.DownloadsAtNormalPriority` first, as `TestOfflineHLSDownloads` does.
+Tests that wait for a subtitle extraction start it at normal priority
+(`Subtitles.start` with `low` false) unless priority is what they test, as
+`TestVideoReadsRunAtLowPriority`'s is: under the background policy,
+`TestSubtitlesCloseStopsExtractions`'s stand-in ffmpeg hadn't started after
+30 s on GitHub's macOS runner, with the other packages' tests beside it
+(2026-12-19).
 Test the timing of such a process on a fake clock (`TestStallWatch`), not by
 waiting on one.
 
@@ -645,11 +653,238 @@ minutes have its joins refused with 429 until they have passed (in memory,
 bounded). A worker not seen for a week leaves the list when a worker joins
 or the list is read: nothing runs in the background for workers, and a
 server whose workers never joined starts no goroutine or timer
-(`TestNewServerStartsNothing`); `BenchmarkFront` and `BenchmarkPlace`
+(`TestNewServerStartsNothing`). What it does off a request's path (a
+left worker's record, a request's sign-ins told how it ended) runs through
+`Server.bg`, which `Close` waits for and then starts nothing more, so
+nothing touches the database once `Close` has returned
+(`TestCloseWaitsForWhatTouchesTheDatabase`, `TestNothingStartsAfterClose`;
+Windows refused to remove a test's database while a left worker's record
+was still being written), and `serve` closes the database last, after it
+(`lastToClose` in `cmd/server/shutdown.go`,
+`TestDatabaseClosesAfterTheWorkersServer`). `BenchmarkFront` and `BenchmarkPlace`
 measure what workers cost a request and a play's start, with no key and
 with workers. Revoking a key forgets at once the workers
 joined with it. A worker's first SIGTERM drains it (`Client.Drain`): it
-tells the server, finishes its runs and leaves; a second stops it at once.
+tells the server, finishes its runs and leaves; a second stops it at once,
+and with `WATCHMYMEDIA_EXIT_ON_STDIN_EOF=1` closing its standard input
+drains it as the first does.
+
+A machine with no key asks to join (`internal/workers/requests.go` on the
+server, `joining.go` and `identity.go` on the worker; there is one
+implementation of asking, in the worker program, which every install
+runs). It finds the server (`WATCHMYMEDIA_WORKER_SERVER`, given as
+`<id>,<address>,<key>`, `<id>,<address>` or an address, where the key is
+the server's public key, which it pins before it first asks; the one in
+`server.json` in its folder, by
+address then by ID through `discovery.Watch`, or the only one announced;
+it follows none of two that announce one ID, and keeps a new address for
+its server only once a hello there proves it is that server
+(`TestNewAddressKeptOnceProved`); the Mac and Windows apps
+choose for theirs), makes a key pair of its own (`wmo_` and the Ed25519
+seed, in its key file) and a machine ID (`machine-id`), asks with `POST
+/api/worker/ask` and the public half, logs three lines, which its terminal
+and Docker's log show (the server it found and its address, the name it
+asks as with its four-character code, and where an admin approves it;
+`askingLines`, `TestAskingLines`), and holds `GET /api/worker/ask/{id}`;
+`DELETE` withdraws it. Both take the request's secret, and only from the
+address it was made from, which a waiting request follows when its
+machine asks again from another in its /64 (`TestAskAgainFromANewAddress`,
+`TestWithdrawOnlyFromItsAddress`); a worker whose answer is refused at a
+new address asks again (`TestWorkerAsksAgainOnceItsAddressMoves`).
+What a machine states about itself (name, model, GPU, system) keeps only
+what prints (`statedText`), so no control or direction character turns
+it around on a page; a name of dots alone, which a page's URL would lose,
+is refused on a rename and made the fallback (`Worker`, numbered) on
+asking. No code is in what a waiting machine states: a code is drawn
+again while one is, and a machine asking with a waiting code in what it
+states goes by the fallback without its model and GPU
+(`TestCodesStayOutOfStatedText`). An ask is signed with the key it
+names (`askMessage`), so no one else takes the place of a machine's
+request with its public key, and over the hello the machine said with
+that key just before, which the server answered as unknown: it names
+the hello (`askRequest.Hello`), which is taken once, from the address
+that said it, within 30 s, so no one who saw an ask sends it again
+(`TestAnAskSentAgainIsRefused`). Those hellos are kept apart from
+joins', five an address group at most (`hellos.perGroup`). Tests outside
+the package ask with `internal/workers/workerstest`, written apart
+from the worker program; nothing the server ships signs an ask.
+Requests live in memory for ten minutes,
+five at most, from the local network only. An address asks five times a
+minute (`asksPerAddress`), then is told `busy` until the minute has
+passed. The machine asking again from where it asked keeps its request
+and code, and nothing is published; with its key from elsewhere, or with
+its machine ID and a new key from where it asked, it replaces it, and a
+machine ID from elsewhere asks beside it (`pending.replaces`). Machines
+asking from one address (an app beside its service, containers on the
+host's network) never take each other's places; once all five are held,
+an ask takes the oldest place of the address with two more than its own
+(`roomFor`), so one address can't keep the others out
+(`TestAsksFromOneAddress`, `TestAsksShareThePlaces`). An IPv6 address
+counts, and is turned away, by its /64 (`addrGroup`), as wrong keys are.
+Codes are compared in
+constant time. Approving records the public half against the machine's
+worker by name (`worker_keys.machine`, `public_key`, `machine_id`); the
+secret never leaves the machine. Every join starts with `POST
+/api/worker/hello` (`hello.go`, routed with or without a key): the server
+signs a transcript with its own key (`workers.server_key` in settings,
+which backups keep), which the worker pins in `server.json` and checks on
+every join after, and the worker signs it back with its own key pair, or
+the one its shared key stands for (`proof.go`). A worker with a shared key
+and no key given for the server pins the first server it joins: the server
+holds nothing of a bound key to prove it knows it. It keeps that pin, as a
+worker with its own key does: another key at the address is
+`server_changed`, never pinned in its place, and `watchmymedia worker
+leave` forgets it (`TestSharedKeyKeepsItsServer`). A hello is used once, from the
+address that asked, within 30 s, and an address group holds 16 joins' hellos
+at most, dropping its own oldest, so no address pushes out another's
+(`joinHellosPerAddress`, `TestJoinHellosKeptPerAddress`); past 64, joins'
+or asks', the oldest of the group holding the most goes, so addresses
+together push out a machine's only once none holds more than its group,
+which takes 64 groups (`TestHellosFromManyAddresses`). The server's half signs the outcome,
+its ID and its version over the worker's nonce (`serverSays`), and its
+refusals that the machine is removed or unknown are signed the same way
+(`refuseSigned`): a worker forgets its key, asks again or writes
+`update.json` (the version an app or updater installs, as root or SYSTEM)
+only on the word of the server it pinned, and takes anything else at the
+address as a server it can't reach (`TestImpostorAtTheServersAddress`).
+The version it updates to, in `update.json` and the status's `update`
+alike, is its server's exact one, older or newer, as a verified hello
+signed it, or in setup, with no key yet, as the server the person chose
+on the control address answered; never a version before `UpdateFloor`
+(3.3.0, the first whose workers join by approval, kept equal to
+`internal/workers/testdata/worker-floor.txt`, which the apps' tests and
+`deploy/release/floor.sh` read), for which the status says `version`
+instead (`TestUpdateFloor`, `TestUpdateOnlyFromTheServersWord`). A
+release build is stamped with its tag (`v3.3.0`), a development build
+not: versions are compared on both sides, and written for updaters and
+apps, in their bare form (`floor.Bare`, `floor.Same`). With
+`autoUpdate` off (`no-auto-update` in its folder) it writes no
+`update.json` and takes back one it wrote, and still names the version.
+Told to ask again after its server changed, it keeps the old pin until
+another server approves it (`candidate`). The machine's name and whether
+its key is live are read again as it joins, under the lock renaming
+takes, so a rename or removal between hello and join is heeded. The plain key is taken only from a
+worker of another version, which is then listed to update and takes no
+plays, and binds a key made before (`TestOlderWorkerBindsItsKey`). Removing the worker revokes its key, and a join with it then gets
+410, which the worker shows as removed; one key polled from two addresses
+is refused as `duplicate` and the server names where the other copy is,
+once the joined copy has asked for orders again since: until then, for a
+poll's length (`contestFor`), the join is asked to wait (`wait`), since a
+machine whose address changed has its last request from the old one
+held for up to 25 s.
+`/api/worker/` refuses any request with an `Origin` (a page's), one a
+proxy on this machine forwarded (`proxied`) and one from beyond the local
+network (`not_local`). A worker leaves its server with `watchmymedia
+worker leave`, which tells the server with its token, or with a hello's
+proof when it has none, and prints `left` or `left_offline`. The machine
+ID is made only when the machine first asks, and outlasts leaving; a key
+the app hands over with no `server.json` is tried on the server the app
+names, and the machine asks only when that server doesn't know it. No
+address tells a page it runs on the machine that asks, so an approval
+made on the machine's own page finishes there: the page, which the app's
+approval link names by the request's ID, is given a grant
+(`grantWorkerRequest`, which takes `{}` sent as JSON and no code, since
+redeeming with the request's own key proves more than a code, and
+approves nothing; `cancelWorkerGrant` takes it back when the page is
+left), hands it
+to the app (`watchmymedia-worker://approved?request=<id>&grant=<grant>`),
+and the app's `POST /api/control/redeem` signs it with the request's key
+and sends it to `POST /api/worker/ask/{id}/redeem`, which approves as a
+typed code does; a request that isn't the machine's own is `not_mine`,
+with nothing sent. A grant lasts two minutes at most, never past its
+request, is used once, is replaced by the next and ended by five wrong
+tries, and only its SHA-256 is kept, so it is in the reply that gives it
+and in no event, listing, error or log line; every refusal to redeem is
+one answer (`TestGrants`, `TestRedeemOnTheMachine`). A browser that opens an
+approval link signed out signs in for that approval alone (`forApproval`
+on `login` and `finishPasskeySignIn`): only with an admin's account
+(`approval-needs-admin`), and never for a request that isn't waiting
+(`approval-ended`). Its cookie has no Max-Age, and its expiry is the
+request's, ten minutes at most, which use never slides
+(`sessions.for_approval`). The request ending in any way (approved,
+turned away, its grant cancelled, withdrawn, asked again, run out) signs
+it out through `Server.ForApproval`, and the server's start signs out
+every one (`startAuth`; `TestApprovalSignIns`, `TestSignInsEndWithTheirRequest`,
+`TestApprovalSignIn`, `TestStartEndsApprovals`). A cancelled grant leaves it
+tied to the request, and is told before what comes after, so an approval
+right after reaches its browser (`TestSignInsToldInOrder`,
+`TestApprovalToldAfterACancelledGrant`). The auth status names
+such a sign-in's request (`forApproval`). Once it ends, its cookie, and
+no other, gets a 401 `approval-ended` from the routes that need a sign-in,
+with how the request ended (`outcome`: approved, with the worker made and
+its key; turned away; gone; or waiting, when only the sign-in ended),
+kept in memory by the token's SHA-256 until the request's ten minutes
+and `workers.EndedKept` have passed (`approvalSignIns`,
+`TestApprovalEndedToItsBrowserAlone`); for as long, a worker approved
+from a request names it to admins (`request`). Who approved and when
+is kept with the worker (`approvedBy`, `approvedAt`). The admin's routes
+are `getWorkerRequests`, `approveWorkerRequest` and `grantWorkerRequest`
+(password away from home), `cancelWorkerGrant`, `turnAwayWorkerRequest`
+and `liftWorkerHold`, which undoes turning away: the hub lists each hold
+(`turnedAway`, kept in memory with the ID of the request it was made on, and in the settings, `workers.holds`, which the server reads once as it starts, so a day's hold outlasts a restart: `TestHoldsOutlastARestart`)
+until it passes, and a machine lifted before it heard is told it may ask
+at once (`TestHolds`). A change to the requests, the holds or the list
+publishes `workers.changed` to admins. A page finds a request by its ID in
+the list, as an approval link names it; no route takes a code in its
+address, and the server's log and events never name one: a code goes to
+the machine that asks and comes back in the admin's approve call alone
+(`TestCodesStayWithTheMachine`), and an ID alone changes nothing
+(`TestARequestIDAloneApprovesNothing`). Settings change on either side: `POST
+/api/worker/settings` from the machine, the admin's page from the server,
+and every orders reply carries them; the server's value wins when both
+change before the machine hears (`worker.told`). The worker program
+answers its app on a loopback control address it writes to `control.json`
+with a token (`ServeControl`): the status, held until its `rev` changes
+(while it waits, with the request's `code`, `expiresAt` and `request`,
+its ID, which an approval link names and redeem takes, and none of them
+otherwise), and settings, ask-again (`newMachine` makes a new key and machine ID),
+server, leave, redeem, retest and update (how installing an update goes, from
+what installs it, with the full token). On Windows `control.json` holds a token
+everyone signed in may read, which only reads the status, changes settings
+and retests, and `control-admin.json` the full one, for administrators and
+the account, set as each file is made (`createFile`). Any account can
+connect to a loopback port, so of its 32 connections, those that haven't
+shown the full token hold 16 at most, and one that showed it is never
+closed to make room; past the 16 the oldest that sent nothing is closed to
+take the next (`controlListener`, `TestControlKeepsAPlaceForTheApp`), and
+one that showed the users' token only when all 16 have
+(`TestControlKeepsTheUsersHeldStatus`): on Windows, the oldest of the
+session holding the most, so another session's connections close the
+tray's held status only once no session holds more than the tray's, which
+takes 16 sessions (`TestControlClosesFromTheBusiestSession`). The session
+is that of the process at the other end, from the TCP table and the list
+of processes (`connSessions`), read only once the 16 are full, and only
+for connections not read before. The worker service's own account
+(`NT SERVICE\...`) may not open another account's process or its token,
+which `ProcessIdToSessionId` does, but needs neither: a service made as
+such an account on hosted Windows CI reads the runner's session that way
+(`TestServiceAccountReadsSessions`). Linux would say whose a connection
+is (sock_diag, `/proc/net/tcp`) and macOS through no public call; the
+apps are on Macs and PCs, and a Mac's worker runs as the account that
+uses it.
+A request refused for its token (401, or 403 for the users' token on a
+route only the full token may use) closes its connection
+(`TestControlRefusalClosesItsConnection`). A new connection has shown
+nothing yet, so a flood of thousands of connections a second can close
+one before its request is read (2 of 3000 requests, with 32 threads
+opening 23,000 a second); the apps read the status again. The worker's
+folder is made as those files are (`MakeFolder`), with an access list its
+contents inherit, since one made in ProgramData lets every user add
+files; a folder that is there already is refused when it lets users
+write, is a link or junction, or is owned by anyone but SYSTEM,
+Administrators or the worker's account (`folderIsOwn`).
+Keeping the machine awake while it converts is
+the app's, or a Mac daemon's worker's (`caffeinate`, and `keepAwake` while
+idle on power).
+`internal/workers/testdata/control-status.json` fills every field of the
+status, and the Mac and Windows apps' tests decode it too: change it with
+the type.
+`internal/workers/testdata/plays-choices.json` lists the choices of Plays
+at once every app offers (Automatic, with the number the machine measured,
+then 1 to `MaxPlaysSetting`, 16), which the apps' tests compare their own
+lists with (`TestPlaysChoices`): change it with `MaxPlaysSetting`, and copy
+its bytes to them.
+
 Which machine takes a play is the admin's `workers.Placement` (workers
 first, this server first, workers only), read from settings once at start
 and kept in memory; `workers.placement` in the configuration
@@ -664,9 +899,10 @@ automatic limit) comes from memory, and a server that never had a key
 `/api/settings/worker-files`: `getWorkers` gives the whole Transcoding page
 in one reply, from memory alone on a server that never had a key (it then
 leaves out even this server's name, a settings read); making a key
-(`makeWorkerKey`, which also writes the file that starts a worker with it)
-and revoking one ask for the password again away from home
-(`requireConfirmed`), and the address given for the server is checked
+(`makeWorkerKey`, which also writes the file that starts a worker with it),
+revoking one and removing a worker, which revokes its own key, ask for the
+password again away from home (`requireConfirmed`), as the server's other
+removes do, and the address given for the server is checked
 before any key is made. The key is in that one reply and the file, never in
 a URL, a log or the database. For admins, `getActivity` names the worker
 converting each play and how it reads the file, from the session
@@ -679,7 +915,10 @@ comes first, then the one with the most of its limit free. With workers
 only and none free, the play is refused with 503 and `Retry-After`, as a
 full server refuses one. A worker reads a run's library file itself where
 it has it, at the server's path or under `WATCHMYMEDIA_WORKER_PATHS`
-(`internal/workers/direct.go`): before the first such read from a library
+(`internal/workers/direct.go`), and only a file in the folder the offer
+names, in a folder it maps or proved it has since it joined; every
+refusal has its own reason (`why...`), which the server lists. Before the
+first such read from a library
 folder it proves it has the same file (the SHA-256 of a nonce and three
 random 4 KB ranges, checked against this server's file), the verdict holds
 for the folder while the worker stays joined, and a copy of another size
@@ -991,7 +1230,11 @@ ffmpeg's muxer does. A run's edit list places it to the millisecond, so its
 times are snapped onto that grid (`soundIndex.gridSnap`). A request takes
 its sound from a run that has it before the one still making it, and the
 sound goes on from a stopped run only when no other run has or makes it
-(`TestSoundGoesOnOnce`). `TestPackagedSoundGoesOnAfterPausesAndSeeks` holds a
+(`TestSoundGoesOnOnce`). A sound run's ffmpeg exits before the session
+reads what it made last (`watchSound` waits for the lock that a seek holds
+while it waits for the run), so a request that finds the session's run
+ended and unread reads it first (`readLast`, `TestSoundFromARunJustEnded`):
+it once started a second run there. `TestPackagedSoundGoesOnAfterPausesAndSeeks` holds a
 play through pauses, seeks and deleted sound to the times of a play
 straight through. A Matroska file's
 decode times and sound grid are worked out as ffmpeg's are, from each
@@ -1160,6 +1403,13 @@ waits on timers runs in a synctest bubble on an in-memory server
   (`WMM_UPDATE_GOLDEN=1`) still writes them to `testdata/` for the next
   build to embed; files in `t.TempDir()` are outside the module and don't
   count.
+- A test that hands code a descriptor the code closes, as `ReadKeyFD`
+  closes the one it inherits, hands it a copy (`dupFD` in
+  `internal/config`) and never closes it too. Closed twice, the second
+  close finds the number reused: on Windows a runtime thread's event
+  was closed, and `internal/config`'s test binary crashed in the
+  scheduler (`fatal error: unexpected signal during runtime execution`
+  at `runtime.wirep(0x0)`, 2026-12-20). Check the test's own closes.
 - Write a script that stands in for ffmpeg or ffprobe with
   `ffexectest.WriteScript` (`internal/ffexec/ffexectest`), not `os.WriteFile`.
   Linux refuses to run a file a process still has open for writing, and a
@@ -1171,16 +1421,28 @@ waits on timers runs in a synctest bubble on an in-memory server
   real file dates an injectable clock (the scanner's `now` and `after`).
 - A synctest bubble's clock moves only while its test runs: a goroutine
   still sleeping when the test returns fails it with "blocked goroutines
-  remain". Neither `Manager.Stop` nor `Run` waits for a stopped playback
-  session's folder, and Windows can refuse the first removal, which is tried
-  again 2 s later, so a bubble test in `internal/playback` that stops
-  sessions calls `waitRemoved` before it returns. So does a test that stops
-  a session whose ffmpeg may still be converting, before its `t.TempDir`
-  goes: removing the folder while ffmpeg still writes into it fails with
-  "directory not empty" (the junction test on Linux, 2026-12-11). And a
+  remain". `Manager.Stop` doesn't wait for a stopped playback session's
+  folder (a play's start stops its earlier session, and would wait for a
+  worker to stop its run), and Windows can refuse the first removal, which
+  is tried again 2 s later, so a bubble test in `internal/playback` that
+  stops sessions calls `waitRemoved` or `StopAll` before it returns.
+  `StopAll` (and `Run` as it returns) waits for every session's runs,
+  those stopped before included (`vodState.going`), and then for the
+  folders. A test that stops a session whose ffmpeg may still be
+  converting, here or on a stand-in machine, registers `t.Cleanup(m.StopAll)`
+  after the `t.TempDir`s the runs write into: removing a folder while a run
+  still writes into it fails with "directory not empty" (the junction test
+  on Linux, 2026-12-11; `TestPlacedPlaysTakeNoSlotsHere` on Windows,
+  2026-12-19). And a
   bubble runs its goroutines for real: work the test means to catch still
   running can finish between two of the test's own steps on a busy runner,
   so hold it on a channel, as the scanner's fake prober does with `gate`.
+- A test that waits for a background job to end waits as long as the job
+  takes, and gives up only a little before go test's `-timeout`
+  (`finishes` in `internal/plexsync`): how long it takes depends on the
+  runner's load. A preview of 10,000 items takes about a second alone,
+  and on CI's Linux runner beside the playback tests' ffmpeg it missed
+  the fixed ten seconds it once had (2026-12-20).
 - `eventually` in `internal/playback` waits up to `eventuallyLimit` (30 s).
   What it waits for is mostly ffmpeg converting or starting, which took over
   5 s on Windows runners busy with the package's other tests; wait with it,

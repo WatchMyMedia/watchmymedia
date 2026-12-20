@@ -188,6 +188,9 @@ type Deps struct {
 	listsState *listsState
 	// automaticSubtitles binds opt-in work to the exact sign-in and play.
 	automaticSubtitles *automaticSubtitlePlays
+	// approvals are the sign-ins made to approve a machine's request, for
+	// the 401 their browser gets once one ends (approval-ended).
+	approvals *approvalSignIns
 }
 
 // statusClientClosedRequest is nginx's 499: the client went away before the
@@ -260,6 +263,9 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 	if deps.listsState == nil {
 		deps.listsState = newListsState()
 	}
+	if deps.approvals == nil {
+		deps.approvals = newApprovalSignIns()
+	}
 	deps.AI.defaults()
 	if deps.Lists == nil && deps.Queries != nil {
 		deps.Lists = lists.New(lists.Options{Queries: deps.Queries, Conn: deps.Conn, TMDB: deps.TMDB, Bus: deps.Bus, Log: deps.Log, Changed: ListsChangedPublisher(deps.Bus)})
@@ -299,7 +305,11 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 		if deps.Cast.Enabled {
 			cast = castRoute
 		}
-		r.Use(deps.Auth.Middleware(exemptPath, mediaPath, cast, offlineRoute))
+		var refused func(context.Context, string) any
+		if deps.Workers != nil {
+			refused = deps.approvals.refused(deps)
+		}
+		r.Use(deps.Auth.Middleware(exemptPath, mediaPath, cast, offlineRoute, refused))
 		r.Use(viewerMiddleware(deps))
 	}
 	if deps.Upload != nil {

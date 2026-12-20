@@ -130,7 +130,7 @@ func TestMiddleware(t *testing.T) {
 
 	exempt := func(p string) bool { return p == "/api/health" || !strings.HasPrefix(p, "/api/") }
 	media := func(p string) bool { return strings.HasSuffix(p, "/stream") }
-	h := s.Middleware(exempt, media, nil, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := s.Middleware(exempt, media, nil, nil, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if u, ok := UserFrom(r.Context()); ok {
 			_, _ = w.Write([]byte("user:" + u.Name))
 			return
@@ -195,7 +195,7 @@ func TestBearerIgnoresCookie(t *testing.T) {
 	}
 	a, b := login(t, s, "a", "pass1234"), login(t, s, "b", "pass1234")
 	exempt := func(p string) bool { return p == "/api/health" }
-	h := s.Middleware(exempt, func(string) bool { return false }, nil, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := s.Middleware(exempt, func(string) bool { return false }, nil, nil, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if u, ok := UserFrom(r.Context()); ok {
 			_, _ = w.Write([]byte("user:" + u.Name))
 			return
@@ -380,7 +380,7 @@ func TestCookieRenewedWithSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	token := login(t, s, "a", "pass1234")
-	h := s.Middleware(func(string) bool { return false }, func(string) bool { return false }, nil, nil)(
+	h := s.Middleware(func(string) bool { return false }, func(string) bool { return false }, nil, nil, nil)(
 		http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	send := func(cookie, bearer bool) *http.Cookie {
 		t.Helper()

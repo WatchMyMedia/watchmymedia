@@ -484,6 +484,9 @@ func (s *Service) FinishPasskeySignIn(ctx context.Context, origin, id string, re
 	if err != nil {
 		return User{}, Grant{}, PasskeyUse{}, err
 	}
+	if c.ForApproval != "" && row.IsAdmin != 1 {
+		return User{}, Grant{}, PasskeyUse{}, ErrApprovalNeedsAdmin
+	}
 	if err := s.usePasskey(ctx, key, used); err != nil {
 		return User{}, Grant{}, PasskeyUse{}, err
 	}

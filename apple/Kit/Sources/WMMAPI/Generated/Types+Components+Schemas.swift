@@ -2358,6 +2358,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/AuthStatus/confirmedWith`.
             public var confirmedWith: Components.Schemas.AuthStatus.ConfirmedWithPayload?
+            /// The ID of the machine's request this sign-in was made only to approve (login's forApproval): it ends with the request. Absent for any other sign-in, while signed out, and on servers below API level 48. Once it ends, a route that needs a sign-in answers 401 approval-ended with how the request ended (ApprovalEnded).
+            ///
+            /// - Remark: Generated from `#/components/schemas/AuthStatus/forApproval`.
+            public var forApproval: Swift.String?
             /// - Remark: Generated from `#/components/schemas/AuthStatus/onAdminNetwork`.
             public var onAdminNetwork: Swift.Bool?
             /// Someone has a passkey for the address this request came to, so the sign-in page offers passkeys. Absent on older servers and while passkeys are off.
@@ -2397,6 +2401,7 @@ extension Components {
             ///   - challenge: Set while password sign-in and setup need a check: render the provider's widget with siteKey and send its token as challengeToken. Absent while sign-in protection is off, and on older servers.
             ///   - confirmedUntil: For anyone signed in who confirmed it's them on this sign-in (confirmPassword or confirmPasskey): when that runs out.
             ///   - confirmedWith: How confirmedUntil's confirmation was made. A passkey's lets changePassword go without the current password.
+            ///   - forApproval: The ID of the machine's request this sign-in was made only to approve (login's forApproval): it ends with the request. Absent for any other sign-in, while signed out, and on servers below API level 48. Once it ends, a route that needs a sign-in answers 401 approval-ended with how the request ended (ApprovalEnded).
             ///   - onAdminNetwork:
             ///   - passkeys: Someone has a passkey for the address this request came to, so the sign-in page offers passkeys. Absent on older servers and while passkeys are off.
             ///   - passkeysHere: For a signed-in person: how many of their passkeys work at this address. Absent when none.
@@ -2412,6 +2417,7 @@ extension Components {
                 challenge: Components.Schemas.ChallengeStatus? = nil,
                 confirmedUntil: Foundation.Date? = nil,
                 confirmedWith: Components.Schemas.AuthStatus.ConfirmedWithPayload? = nil,
+                forApproval: Swift.String? = nil,
                 onAdminNetwork: Swift.Bool? = nil,
                 passkeys: Swift.Bool? = nil,
                 passkeysHere: Swift.Int64? = nil,
@@ -2427,6 +2433,7 @@ extension Components {
                 self.challenge = challenge
                 self.confirmedUntil = confirmedUntil
                 self.confirmedWith = confirmedWith
+                self.forApproval = forApproval
                 self.onAdminNetwork = onAdminNetwork
                 self.passkeys = passkeys
                 self.passkeysHere = passkeysHere
@@ -2443,6 +2450,7 @@ extension Components {
                 case challenge
                 case confirmedUntil
                 case confirmedWith
+                case forApproval
                 case onAdminNetwork
                 case passkeys
                 case passkeysHere
@@ -3150,6 +3158,21 @@ extension Components {
                 case new
             }
         }
+        /// - Remark: Generated from `#/components/schemas/Changed`.
+        public struct Changed: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/Changed/requests`.
+            public var requests: Swift.Int64
+            /// Creates a new `Changed`.
+            ///
+            /// - Parameters:
+            ///   - requests:
+            public init(requests: Swift.Int64) {
+                self.requests = requests
+            }
+            public enum CodingKeys: String, CodingKey {
+                case requests
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/Chapter`.
         public struct Chapter: Codable, Hashable, Sendable {
             /// The chapter's name, when the file gives it one. Absent when the file names it only by its number or its time (Chapter 03, 00:12:30.000): show a mark without a name.
@@ -3574,6 +3597,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/CredentialsInputBody/client`.
             public var client: Components.Schemas.Client?
+            /// Sign in only to approve this machine's request to join (its id, as an approval link names it): the sign-in is a browser's, with an admin's authority, and ends when the request does (approved by anyone, turned away, its grant cancelled, withdrawn or run out), ten minutes at most, however it is used. Its cookie has no Max-Age, so it ends with the browser too. 404 or 409 (approval-ended) when the request isn't waiting, and 403 (approval-needs-admin) for an account that isn't an admin's; either way nobody is signed in.
+            ///
+            /// - Remark: Generated from `#/components/schemas/CredentialsInputBody/forApproval`.
+            public var forApproval: Swift.String?
             /// - Remark: Generated from `#/components/schemas/CredentialsInputBody/name`.
             public var name: Swift.String
             /// - Remark: Generated from `#/components/schemas/CredentialsInputBody/password`.
@@ -3587,18 +3614,21 @@ extension Components {
             /// - Parameters:
             ///   - challengeToken: The token of the check /auth/status reports in challenge (Cloudflare Turnstile or Google reCAPTCHA), required while it reports one. Single use: get a new one for every attempt.
             ///   - client: Native apps: sign in as this device and receive a bearer token instead of a cookie.
+            ///   - forApproval: Sign in only to approve this machine's request to join (its id, as an approval link names it): the sign-in is a browser's, with an admin's authority, and ends when the request does (approved by anyone, turned away, its grant cancelled, withdrawn or run out), ten minutes at most, however it is used. Its cookie has no Max-Age, so it ends with the browser too. 404 or 409 (approval-ended) when the request isn't waiting, and 403 (approval-needs-admin) for an account that isn't an admin's; either way nobody is signed in.
             ///   - name:
             ///   - password:
             ///   - turnstileToken: The sign-in check's token, required while /auth/status reports a challenge (or a turnstileSiteKey); challengeToken is the same, and takes longer tokens. Single use: get a new one for every attempt.
             public init(
                 challengeToken: Swift.String? = nil,
                 client: Components.Schemas.Client? = nil,
+                forApproval: Swift.String? = nil,
                 name: Swift.String,
                 password: Swift.String,
                 turnstileToken: Swift.String? = nil
             ) {
                 self.challengeToken = challengeToken
                 self.client = client
+                self.forApproval = forApproval
                 self.name = name
                 self.password = password
                 self.turnstileToken = turnstileToken
@@ -3606,6 +3636,7 @@ extension Components {
             public enum CodingKeys: String, CodingKey {
                 case challengeToken
                 case client
+                case forApproval
                 case name
                 case password
                 case turnstileToken
