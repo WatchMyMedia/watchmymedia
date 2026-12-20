@@ -112,6 +112,19 @@ final class WordingTests: XCTestCase {
         XCTAssertTrue(settings.contains("FixButtons(fixes: note.fixes.map { fix in (fix.label, { startsFix(fix) }) },\n                                   primary: SetupFault.afterJoining(status) == nil)"))
     }
 
+    /// The spinners and the groups of choices are named, as VoiceOver
+    /// should say them.
+    func testSetupNamesItsSpinnersAndChoices() throws {
+        let setup = try source("SetupWindow.swift")
+        XCTAssertTrue(setup.contains(".padding(.top, 18).accessibilityLabel(\"Asking\")"))
+        XCTAssertTrue(setup.contains(".frame(maxWidth: 320).accessibilityLabel(\"Setting up\")"))
+        XCTAssertTrue(setup.contains(".padding(.top, 18).accessibilityLabel(\"Updating\")"))
+        XCTAssertEqual(setup.components(separatedBy: "ProgressView()").count - 1, 5,
+                       "the three above, and the two beside words that say what they wait for")
+        XCTAssertTrue(setup.contains(".accessibilityElement(children: .contain)\n        .accessibilityLabel(\"What this Mac will do\")"))
+        XCTAssertTrue(setup.contains(".accessibilityElement(children: .contain)\n        .accessibilityLabel(\"Servers on this network\")"))
+    }
+
     /// A page the program's status brings is announced, and the menu bar
     /// icon says the worker's state.
     func testChangesAreSpoken() throws {

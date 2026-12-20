@@ -69,7 +69,7 @@ struct SetupWindow: View {
         case .asking:
             Heading(icon: true, title: page.title(server: worker.serverName, code: nil),
                     lead: "This Mac asks to help. In a moment it shows a code for an admin to approve.")
-            ProgressView().controlSize(.small).padding(.top, 18)
+            ProgressView().controlSize(.small).padding(.top, 18).accessibilityLabel("Asking")
         case .approve(let code):
             Heading(title: page.title(server: worker.serverName, code: code),
                     lead: Self.approveLead(server: worker.serverName, signIn: setup.approvalLink != nil))
@@ -86,14 +86,14 @@ struct SetupWindow: View {
         case .testing:
             Heading(icon: true, title: page.title(server: worker.serverName, code: nil),
                     lead: "Testing its video engine, to know how many plays it can take. About a minute.")
-            ProgressView().progressViewStyle(.linear).padding(.top, 20).frame(maxWidth: 320)
+            ProgressView().progressViewStyle(.linear).padding(.top, 20).frame(maxWidth: 320).accessibilityLabel("Setting up")
         case .ready:
             ReadyPage(title: page.title(server: worker.serverName, code: nil), server: worker.serverName, name: worker.name, limit: worker.status?.limit ?? 0,
                       keepAwake: worker.keepAwake, automatic: worker.updatesAutomatically, starts: model.starts)
         case .updating(let version, let step):
             Heading(icon: true, title: page.title(server: worker.serverName, code: nil),
                     lead: Self.updating(version, step: step, server: worker.serverName))
-            ProgressView().controlSize(.small).padding(.top, 18)
+            ProgressView().controlSize(.small).padding(.top, 18).accessibilityLabel("Updating")
         case .fault(let fault):
             FaultCard(fault: fault, server: worker.serverName, code: worker.status?.code, primary: true,
                       act: { act($0) })
@@ -266,6 +266,8 @@ private struct RolePage: View {
                      text: "Take on the work of converting files a TV or phone can't play as they are. Nothing else is set up on this Mac.",
                      on: helps) { helps = true }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("What this Mac will do")
         .padding(.top, 22)
         if let found {
             Label("\(found) is on this network.", systemImage: "circle.fill")
@@ -353,6 +355,8 @@ private struct ChooseServerPage: View {
                 if server.id != servers.last?.id { Divider().padding(.leading, 48) }
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Servers on this network")
         .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.25)))
         .padding(.top, 18)
