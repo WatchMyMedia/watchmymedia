@@ -7,7 +7,7 @@ import { useApprovalLink } from '../../../components/approvalLink'
 import { FlowFrame, type FooterAction } from '../../../components/settings/Flow'
 import { Button, Card, HrefLink, LoadingRows, Message, Spinner } from '../../../components/settings/Frame'
 import { errorText, useGo } from '../../../components/settings/hooks'
-import { dropHandBacks, forgetApprovalAnswered, forgetSignedInToApprove, handBack, noteApprovalAnswered, signedInToApprove } from '../../../lib/appLink'
+import { dropHandBacks, forgetApprovalAnswered, handBack, noteApprovalAnswered } from '../../../lib/appLink'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { whyNot } from '../../../lib/signOut'
 import {
@@ -82,20 +82,24 @@ function useSay(text: string | null) {
 
 
 /**
- * The sign-in this tab made on the page for the request (lib/appLink.ts):
- * every ending ends it, and only it, so a browser that arrived signed in
- * stays signed in. The note that it was made here stays until signing out
- * has worked; until then the page says so, with Try signing out again,
- * and every way out tries again.
+ * The sign-in made only to approve the request, as the auth status names
+ * it (lib/appLink.ts): every ending ends it, and only it, so a browser
+ * that arrived signed in, or signed in again since, stays signed in. A
+ * sign-out that fails is said, with Try signing out again, and every way
+ * out tries again.
  */
 function useApprovalSignIn(id: string | null) {
   const auth = useAuth()
   const [failed, setFailed] = useState<{ title: string; body: string; again: () => void } | null>(null)
   const [trying, setTrying] = useState(false)
-  const made = !!id && signedInToApprove(id)
-  /** True once it has ended, or when there was none; `then` goes on after Try signing out again works. */
+  const made = !!id && auth.forApproval === id
+  /**
+   * True once it has ended, or when there was none; `then` goes on after
+   * Try signing out again works. An ending already on its way when the
+   * server ended the sign-in still says how it was answered.
+   */
   const end = async (answered: Answer, then?: () => void): Promise<boolean> => {
-    if (!id || !signedInToApprove(id)) return true
+    if (!id || !made) return true
     const admin = auth.user?.name
     // The sign-in card says how it was answered, once it is up.
     noteApprovalAnswered(id, answered)
@@ -108,7 +112,6 @@ function useApprovalSignIn(id: string | null) {
       setFailed({ ...signOutFailedWords(admin, whyNot(e)), again: () => void end(answered, then).then((ok) => ok && then?.()) })
       return false
     }
-    forgetSignedInToApprove(id)
     return true
   }
   const notice = failed && (
@@ -128,7 +131,6 @@ function useApprovalSignIn(id: string | null) {
       return
     }
     setFailed(null)
-    if (id) forgetSignedInToApprove(id)
   }
   return { made, end, notice, switchAccount: () => void switchAccount(), trying }
 }

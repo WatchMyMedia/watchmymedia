@@ -6,7 +6,7 @@ import { WORKERS_LOOK_EVERY_MS, type JoinRequest, type Worker } from '../../../a
 import { registerPasswordPrompt } from '../../../api/withConfirm'
 import { AuthProvider } from '../../../auth'
 import { useAuth } from '../../../authContext'
-import { approvalAnsweredHere, forgetApprovalAnswered, noteApprovalAnswered, noteSignedInToApprove, signedInToApprove } from '../../../lib/appLink'
+import { approvalAnsweredHere, approvalSignInEnded, forgetApprovalAnswered, noteApprovalAnswered, noteSignedInToApprove, signedInToApprove } from '../../../lib/appLink'
 import { APP_ANSWER_MS, APP_RETURN } from '../../../lib/workers'
 import { hub, macRequest, macWorker, worker } from '../../../lib/workersStandIns'
 import { draw, fakeServer, person, press, settle, type, type Drawn } from '../../../testing/press'
@@ -65,6 +65,8 @@ function asking(requests: JoinRequest[] = [MAC], workers: Worker[] = [worker('no
     joined,
     lapsed: () => { state = { ...state, requests: [] } },
     with: (w: Worker) => { state = { ...state, workers: [...state.workers, w] } },
+    /** Transcoding's reply as it stands. */
+    hubNow: () => hub(state),
   }
 }
 
@@ -116,18 +118,17 @@ describe('the approval page’s frame', () => {
     expect(page.words()).not.toContain('Signing out didn’t work')
   })
 
-  it('Sign in as someone else forgets a sign-in made here once it has signed out, and not before', async () => {
+  it('Sign in as someone else says a sign-out that failed, and Try signing out again signs out', async () => {
     asking()
-    noteSignedInToApprove(ID)
     let fails = true
-    const auth = person(false, { logout: vi.fn(async () => { if (fails) throw new TypeError('Failed to fetch') }) })
-    const page = await draw(<ApproveWorkerPage />, { path: forApp, auth })
+    const logout = vi.fn(async () => { if (fails) throw new TypeError('Failed to fetch') })
+    const page = await draw(<ApproveWorkerPage />, { path: forApp, auth: person(false, { logout }) })
     await press(page.button('Sign in as someone else'))
-    expect(signedInToApprove(ID)).toBe(true)
-    expect(page.words()).toContain('This sign-in ends by itself within 10 minutes.')
+    expect(page.words()).toContain('This browser is still signed in as Sam')
     fails = false
     await press(page.button('Try signing out again'))
-    expect(signedInToApprove(ID)).toBe(false)
+    expect(logout).toHaveBeenCalledTimes(2)
+    expect(page.words()).not.toContain('still signed in')
   })
 
   it('an admin the gate shuts out on the app’s page gets Close, which hands back to the app', async () => {
@@ -765,18 +766,29 @@ describe('the sign-in made for the approval', () => {
 
   /**
    * A server where Robin is signed out, signs in, and signs out with the
-   * reply `out` gives. `ended` ends the sign-in as the server does when
-   * the request does: every call after it, signing out too, finds it gone.
+   * reply `out` gives. A sign-in naming a request is for its approval
+   * alone, as the status says. `ended` ends it as the server does when the
+   * request does: every call after it, signing out too, is refused.
    */
   function signedOut(out: () => { status: number; body?: unknown } = () => ({ status: 204 })) {
     const s = asking()
     let user: { id: number; name: string; isAdmin: boolean } | null = null
-    s.server.on('GET', '/api/auth/status', () => ({ status: 200, body: { setupRequired: false, adminAllowed: true, onAdminNetwork: true, user } }))
-    s.server.on('POST', '/api/auth/login', () => { user = { id: 1, name: 'Robin', isAdmin: true }; return { status: 200, body: user } })
+    let forApproval: string | undefined
+    s.server.on('GET', '/api/auth/status', () => ({ status: 200, body: { setupRequired: false, adminAllowed: true, onAdminNetwork: true, user, ...(user && forApproval ? { forApproval } : {}) } }))
+    s.server.on('POST', '/api/auth/login', ({ body }) => {
+      user = { id: 1, name: 'Robin', isAdmin: true }
+      forApproval = (body as { forApproval?: string }).forApproval
+      // A new sign-in reads what an ended one was refused.
+      s.server.on('GET', '/api/settings/workers', () => ({ status: 200, body: s.hubNow() }))
+      s.server.on('GET', '/api/server', () => ({ status: 200, body: { name: 'Lantern House' } }))
+      s.server.on('POST', '/api/auth/logout', () => { if (!user) return SIGNED_OUT; const a = out(); if (a.status < 300) user = null; return a })
+      return { status: 200, body: user }
+    })
     s.server.on('POST', '/api/auth/logout', () => { if (!user) return SIGNED_OUT; const a = out(); if (a.status < 300) user = null; return a })
     const ended = () => {
       user = null
-      for (const [method, path] of [['GET', '/api/settings/workers'], ['GET', '/api/server'], ['POST', GRANT], ['DELETE', GRANT], ['POST', APPROVE]]) s.server.on(method, path, () => SIGNED_OUT)
+      const refused = forApproval ? { status: 401, body: { type: 'https://watchmy.media/problems/approval-ended', title: 'Unauthorized', status: 401, detail: 'the sign-in made to approve the machine’s request has ended' } } : SIGNED_OUT
+      for (const [method, path] of [['GET', '/api/settings/workers'], ['GET', '/api/server'], ['POST', GRANT], ['DELETE', GRANT], ['POST', APPROVE], ['POST', '/api/auth/logout']]) s.server.on(method, path, () => refused)
     }
     return { ...s, ended }
   }
@@ -866,29 +878,38 @@ describe('the sign-in made for the approval', () => {
     expect(assign.mock.calls.some(([url]) => String(url).includes('grant='))).toBe(false)
   })
 
-  it('is kept for the tab: after a reload, Exit still signs out', async () => {
-    noteSignedInToApprove(ID)
+  it('is the one the auth status names, after a reload too: Exit signs it out', async () => {
     asking()
-    const auth = person(true)
+    const auth = person(true, { forApproval: ID })
     const d = await draw(<ApproveWorkerPage />, { path: forApp, auth })
     await press(d.button(/^Exit/))
     expect(auth.logout).toHaveBeenCalledTimes(1)
     expect(d.path()).toBe('/settings/transcoding')
   })
 
+  it('a sign-in the status doesn’t name, made since in the tab, stays: not another request’s, nor an ordinary one after the tab’s note', async () => {
+    // The tab still has a note of the sign-in made here earlier, which ended.
+    noteSignedInToApprove(ID)
+    for (const auth of [person(true), person(true, { forApproval: 'ffffffffffffffff' })]) {
+      asking()
+      const d = await draw(<ApproveWorkerPage />, { path: forApp, auth })
+      await press(d.button('Not now'))
+      await press(d.button(/^Exit/))
+      expect(auth.logout).not.toHaveBeenCalled()
+    }
+  })
+
   it('both Open Transcoding buttons sign out first', async () => {
     // The request gone as the page opens.
-    noteSignedInToApprove(ID)
     asking([])
-    let auth = person(true)
+    let auth = person(true, { forApproval: ID })
     let d = await draw(<ApproveWorkerPage />, { path: forApp, auth })
     await press(d.button('Open Transcoding'))
     expect(auth.logout).toHaveBeenCalledTimes(1)
     expect(d.path()).toBe('/settings/transcoding')
     // And gone while the app was finishing.
-    noteSignedInToApprove(ID)
     const { lapsed } = asking()
-    auth = person(true)
+    auth = person(true, { forApproval: ID })
     d = await draw(<ApproveWorkerPage />, { path: forApp, auth })
     await press(d.button('Approve'))
     lapsed()
@@ -922,9 +943,8 @@ describe('the sign-in made for the approval', () => {
   })
 
   it('a sign-out that fails after an answer is said on the ended page, and the card has no answer to show', async () => {
-    noteSignedInToApprove(ID)
     asking()
-    const auth = person(true, { logout: vi.fn(async () => { throw new TypeError('Failed to fetch') }) })
+    const auth = person(true, { forApproval: ID, logout: vi.fn(async () => { throw new TypeError('Failed to fetch') }) })
     const d = await draw(<ApproveWorkerPage />, { path: forApp, auth })
     await press(d.button('Not now'))
     expect(d.words()).toContain('Robin’s Mac mini wasn’t approved')
@@ -950,7 +970,7 @@ describe('the sign-in made for the approval', () => {
     await settle()
     expect(signedInToApprove(ID)).toBe(false)
     // As the passkey's ceremony does once the server signs Robin in.
-    server.on('GET', '/api/auth/status', () => ({ status: 200, body: { setupRequired: false, adminAllowed: true, onAdminNetwork: true, user: { id: 1, name: 'Robin', isAdmin: true } } }))
+    server.on('GET', '/api/auth/status', () => ({ status: 200, body: { setupRequired: false, adminAllowed: true, onAdminNetwork: true, user: { id: 1, name: 'Robin', isAdmin: true }, forApproval: ID } }))
     const signedIn = passkeyCards.at(-1)?.[1] as (u: { id: number; name: string; isAdmin: boolean }) => Promise<void>
     await act(async () => signedIn({ id: 1, name: 'Robin', isAdmin: true }))
     await settle()
@@ -1023,6 +1043,32 @@ describe('the sign-in made for the approval', () => {
     await settle()
     expect(d.words()).toContain('This sign-in has ended')
     await press(document.querySelector<HTMLAnchorElement>('a[href="/settings/transcoding"]')!)
+    expect(d.path()).toBe('/settings/transcoding')
+  })
+
+  it('an ordinary sign-in in the tab after the card, then back to the page: its ways out leave it signed in', async () => {
+    const { server, joined, ended } = signedOut()
+    const d = await signIn()
+    await press(d.button('Approve'))
+    joined()
+    ended()
+    await heard(d)
+    expect(d.words()).toContain('This sign-in has ended')
+    await press(document.querySelector<HTMLAnchorElement>('a[href="/settings/transcoding"]')!)
+    await type(d.input('Name'), 'Robin')
+    await type(d.input('Password'), 'stand-in-password')
+    await press(d.button('Sign in'))
+    await settle()
+    expect(server.sent.filter((x) => x.path === '/api/auth/login').at(-1)?.body).not.toHaveProperty('forApproval')
+    // Nothing of the approval's sign-in is left for this tab to say.
+    expect(approvalSignInEnded(ID)).toBe(false)
+    // Back in the browser's history: the approval page, in the same tab.
+    await act(async () => { d.router.history.back() })
+    await settle()
+    expect(d.path()).toBe('/settings/transcoding/approve')
+    await press(d.button('Open Transcoding'))
+    await settle()
+    expect(server.to('POST', '/api/auth/logout')).toEqual([])
     expect(d.path()).toBe('/settings/transcoding')
   })
 

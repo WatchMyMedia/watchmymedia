@@ -4,6 +4,7 @@ import { api, UNAUTHORIZED_EVENT, unwrap } from './api/client'
 import { onAccessChanged } from './api/events'
 import { AuthContext, type AuthState, type User } from './authContext'
 import { PasswordConfirmationHost } from './components/ConfirmPasswordDialog'
+import { forgetApprovalSignIns } from './lib/appLink'
 import { changeAuthScope } from './lib/authScope'
 import { enter as enterAs, stateFromStatus } from './lib/authState'
 import { forgetOnSignOut, noteSignedIn } from './lib/newEpisodes'
@@ -12,7 +13,6 @@ import { forgetGrant, grantUntil, parseGrant, setGrantUntil } from './lib/passwo
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<AuthState>({ status: 'loading', user: null, adminAllowed: true })
   const qc = useQueryClient()
-
   const refresh = useCallback(async () => {
     try {
       const s = unwrap(await api.GET('/api/auth/status'))
@@ -23,7 +23,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       noteSignedIn(s.user?.id)
       setState((prev) => stateFromStatus(prev, s))
     } catch {
-      setState((prev) => ({ ...prev, status: 'login', user: null, signedInWith: undefined }))
+      setState((prev) => ({ ...prev, status: 'login', user: null, signedInWith: undefined, forApproval: undefined }))
     }
   }, [])
 
@@ -34,7 +34,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       forgetGrant()
       // Signed out: the next sign-in starts new episodes from now.
       forgetOnSignOut()
-      setState((s) => (s.status === 'ready' ? { ...s, status: 'login', user: null, signedInWith: undefined } : s))
+      setState((s) => (s.status === 'ready' ? { ...s, status: 'login', user: null, signedInWith: undefined, forApproval: undefined } : s))
       // Sign-in may need a check now, if protection was turned on since.
       void refresh()
     }
@@ -51,13 +51,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Every way in ends the same: a new auth scope, no confirmation carried
   // over from whoever was here before, and nothing of theirs in the cache.
   const enter = useCallback(
-    (user: User, how: NonNullable<AuthState['signedInWith']>) =>
-      enterAs({ newScope: changeAuthScope, forgetGrant, clearCache: () => qc.clear(), setState, refresh }, user, how),
+    (user: User, how: NonNullable<AuthState['signedInWith']>, forApproval?: string) =>
+      enterAs({ newScope: changeAuthScope, forgetGrant, clearCache: () => qc.clear(), setState, refresh }, user, how, forApproval),
     [qc, refresh],
   )
   const login = useCallback(
     async (name: string, password: string, challengeToken?: string, forApproval?: string) => {
-      await enter(unwrap(await api.POST('/api/auth/login', { body: { name, password, challengeToken, ...(forApproval ? { forApproval } : {}) } })), 'password')
+      await enter(unwrap(await api.POST('/api/auth/login', { body: { name, password, challengeToken, ...(forApproval ? { forApproval } : {}) } })), 'password', forApproval)
     },
     [enter],
   )
@@ -67,7 +67,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     },
     [enter],
   )
-  const signedIn = useCallback((user: User) => enter(user, 'passkey'), [enter])
+  const signedIn = useCallback((user: User, forApproval?: string) => enter(user, 'passkey', forApproval), [enter])
   // Signed out only once the server says so: a refusal (a proxy's error
   // page, a dropped connection) leaves this browser signed in, and throws.
   const logout = useCallback(async () => {
@@ -79,8 +79,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // answers 401: a sign-in made only to approve a machine ends with the
     // machine's request, often before its page signs out.
     if (out.response.status !== 401) unwrap(out)
+    // Signed out: a sign-in made here for an approval is no longer this tab's to say, once its page has said how it was answered.
+    forgetApprovalSignIns()
     qc.clear()
-    setState((s) => ({ ...s, status: 'login', user: null, signedInWith: undefined }))
+    setState((s) => ({ ...s, status: 'login', user: null, signedInWith: undefined, forApproval: undefined }))
     await refresh()
   }, [qc, refresh])
 

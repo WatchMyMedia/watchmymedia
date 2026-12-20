@@ -65,42 +65,84 @@ export function forgetSignedInForApp() {
 // The approval page (/settings/transcoding/approve?request=…, with
 // from=app when the machine's own app opened it) works otherwise. A
 // sign-in made on it is for that approval alone: the sign-in card sends
-// the request's ID (forApproval) and notes it for the tab, so a reload
-// still knows, and the server ends that session when the request ends,
-// ten minutes at most, so a tab closed or a window left open leaves
-// nothing behind. The page also signs out at every ending it can
-// (approved, Not now, Close, Exit, the breadcrumb, Open Transcoding). Only
-// that session ends: a browser that arrived signed in stays signed in.
-// The sign-in card then shows how the approval was answered, or, when the
-// server ended the session before the page could say, that it has ended.
+// the request's ID (forApproval), and the server ends that session when
+// the request ends, ten minutes at most, so a tab closed or a window left
+// open leaves nothing behind. The auth status names the request while the
+// session is one made for it (AuthState.forApproval), and only that
+// session is ended by the page, at every ending it can (approved, Not now,
+// Close, Exit, the breadcrumb, Open Transcoding): a browser that arrived
+// signed in, or signed in again later, stays signed in. The sign-in card
+// then shows how the approval was answered, or, when the server ended the
+// session before the page could say, that it has ended. The tab keeps a
+// record of each for the request, so a reload says the same, until anyone
+// signs in or out.
 
-const APPROVAL_SIGN_IN = 'wmm.signedInToApprove.'
+const APPROVAL_SIGN_IN = 'wmm.approvalSignIn.'
 
-/** This tab signed in on the approval page for this request: kept until signing out has worked. */
-export function noteSignedInToApprove(request: string) {
+/** The tab's record of a sign-in made for a request's approval. */
+type ApprovalSignIn = {
+  /** Made here, and not known to have ended. */
+  made?: boolean
+  /** Ended before the page could say how. */
+  ended?: boolean
+}
+
+function readSignIn(request: string): ApprovalSignIn | null {
   try {
-    sessionStorage.setItem(APPROVAL_SIGN_IN + request, '1')
+    const kept = sessionStorage.getItem(APPROVAL_SIGN_IN + request)
+    const v: unknown = kept ? JSON.parse(kept) : null
+    return typeof v === 'object' && v ? (v as ApprovalSignIn) : null
+  } catch {
+    return null
+  }
+}
+
+function writeSignIn(request: string, v: ApprovalSignIn) {
+  try {
+    sessionStorage.setItem(APPROVAL_SIGN_IN + request, JSON.stringify(v))
   } catch {
     // Storage refused (a private window's quota): the server still ends the sign-in with the request.
   }
 }
 
-/** Whether this tab signed in on the approval page for this request, and hasn't signed out since. */
-export function signedInToApprove(request: string): boolean {
+/** Anyone signed in or out: no sign-in this tab made for an approval is still to be said. */
+export function forgetApprovalSignIns() {
   try {
-    return sessionStorage.getItem(APPROVAL_SIGN_IN + request) === '1'
+    for (const key of Object.keys(sessionStorage)) if (key.startsWith(APPROVAL_SIGN_IN)) sessionStorage.removeItem(key)
   } catch {
-    return false
+    // Nothing kept.
   }
 }
 
-/** Signing out worked, or the sign-in for this request didn't happen. */
+/** This tab signs in on the approval page for this request: whatever was kept of any other goes. */
+export function noteSignedInToApprove(request: string) {
+  forgetApprovalSignIns()
+  writeSignIn(request, { made: true })
+}
+
+/** Whether this tab signed in on the approval page for this request, and doesn't know yet that it ended. */
+export function signedInToApprove(request: string): boolean {
+  return !!readSignIn(request)?.made
+}
+
+/** The sign-in for this request didn't happen. */
 export function forgetSignedInToApprove(request: string) {
   try {
     sessionStorage.removeItem(APPROVAL_SIGN_IN + request)
   } catch {
     // Nothing kept.
   }
+}
+
+/**
+ * Whether the sign-in made here for this request has ended before the
+ * page said how, for its sign-in card: the card found it signed out. Kept
+ * from then on, after a reload too, in place of the note that it was made.
+ */
+export function approvalSignInEnded(request: string): boolean {
+  const kept = readSignIn(request)
+  if (kept?.made) writeSignIn(request, { ended: true })
+  return !!kept?.made || !!kept?.ended
 }
 
 let answered: { request: string; words: { title: string; lede: string } } | null = null

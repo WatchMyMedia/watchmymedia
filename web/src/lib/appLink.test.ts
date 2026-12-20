@@ -2,13 +2,14 @@
 // @vitest-environment-options {"url":"http://wmm.test/"}
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  appLinkCode, approvalAnsweredHere, dropHandBacks, forgetApprovalAnswered, forgetSignedInForApp, forgetSignedInToApprove, handBack, linkSearch, noteApprovalAnswered,
-  noteSignedInForApp, noteSignedInToApprove, signedInForApp, signedInToApprove, signsOutAfterApproval,
+  appLinkCode, approvalAnsweredHere, approvalSignInEnded, dropHandBacks, forgetApprovalAnswered, forgetApprovalSignIns, forgetSignedInForApp, forgetSignedInToApprove, handBack, linkSearch,
+  noteApprovalAnswered, noteSignedInForApp, noteSignedInToApprove, signedInForApp, signedInToApprove, signsOutAfterApproval,
 } from './appLink'
 import { approvalSearch, approveSearch, requestIdOf } from './joinCode'
 
 afterEach(() => {
   forgetSignedInForApp()
+  sessionStorage.clear()
 })
 
 describe('the link page’s address', () => {
@@ -84,14 +85,34 @@ describe('the approval page’s address', () => {
 })
 
 describe('a sign-in made for an approval', () => {
-  it('is kept for the tab, by request, until signing out has worked', () => {
-    expect(signedInToApprove('0a1b2c3d4e5f6789')).toBe(false)
-    noteSignedInToApprove('0a1b2c3d4e5f6789')
-    expect(signedInToApprove('0a1b2c3d4e5f6789')).toBe(true)
+  it('is kept for the tab, by request, one at a time, until anyone signs in or out', () => {
+    const ID = '0a1b2c3d4e5f6789'
+    expect(signedInToApprove(ID)).toBe(false)
+    noteSignedInToApprove('ffffffffffffffff')
+    noteSignedInToApprove(ID)
+    expect(signedInToApprove(ID)).toBe(true)
+    // A sign-in for another request takes the place of the one before.
     expect(signedInToApprove('ffffffffffffffff')).toBe(false)
-    expect(sessionStorage.getItem('wmm.signedInToApprove.0a1b2c3d4e5f6789')).toBe('1')
-    forgetSignedInToApprove('0a1b2c3d4e5f6789')
-    expect(signedInToApprove('0a1b2c3d4e5f6789')).toBe(false)
+    expect(Object.keys(sessionStorage)).toEqual([`wmm.approvalSignIn.${ID}`])
+    forgetSignedInToApprove(ID)
+    expect(signedInToApprove(ID)).toBe(false)
+    noteSignedInToApprove(ID)
+    sessionStorage.setItem('wmm.other', 'kept')
+    forgetApprovalSignIns()
+    expect(signedInToApprove(ID)).toBe(false)
+    expect(Object.keys(sessionStorage)).toEqual(['wmm.other'])
+  })
+
+  it('made here and found signed out: ended, from then on, in place of the note that it was made', () => {
+    const ID = '0a1b2c3d4e5f6789'
+    expect(approvalSignInEnded(ID)).toBe(false)
+    noteSignedInToApprove(ID)
+    expect(approvalSignInEnded(ID)).toBe(true)
+    expect(signedInToApprove(ID)).toBe(false)
+    expect(approvalSignInEnded(ID)).toBe(true)
+    // What a tab kept in an older form, or can't read, is none.
+    sessionStorage.setItem(`wmm.approvalSignIn.${ID}`, '1')
+    expect(approvalSignInEnded(ID)).toBe(false)
   })
 
   it('keeps how it was answered for that request’s sign-in card alone, until a failed sign-out takes it back', () => {

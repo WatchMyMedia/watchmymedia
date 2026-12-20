@@ -11,8 +11,8 @@ import { SignInCheck } from '../components/SignInCheck'
 import { usePasskeySignIn } from '../components/usePasskeySignIn'
 import { useApprovalLink } from '../components/approvalLink'
 import {
-  APPROVAL_SIGN_IN_ENDED, approvalAnsweredHere, approvalRefusalWords, forgetApprovalAnswered, appLinkCode, forgetSignedInForApp, forgetSignedInToApprove, linkSearch, noteSignedInForApp, noteSignedInToApprove,
-  signedInToApprove,
+  APPROVAL_SIGN_IN_ENDED, approvalAnsweredHere, approvalRefusalWords, approvalSignInEnded, forgetApprovalAnswered, forgetApprovalSignIns, appLinkCode, forgetSignedInForApp, forgetSignedInToApprove,
+  linkSearch, noteSignedInForApp, noteSignedInToApprove,
 } from '../lib/appLink'
 import { gaveToken, tokenToSend, type CheckToken } from '../lib/checkToken'
 import { parseSettingsPath } from '../lib/settingsRoutes'
@@ -51,16 +51,17 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
   const passkeys = !setup && !!auth.passkeys && support.ok
   const { signedIn: passkeySignedIn } = auth
   // Whichever way someone signs in here: what it is for is noted, and how
-  // an earlier approval was answered is no longer this tab's to say.
+  // an earlier approval was answered, or ended, is no longer this tab's to say.
   const noteSigningIn = useCallback(() => {
     forgetApprovalAnswered()
+    forgetApprovalSignIns()
     if (forApp) noteSignedInForApp(forApp)
     if (forApproval) noteSignedInToApprove(forApproval)
   }, [forApp, forApproval])
   const signedIn = useCallback(async (user: User) => {
     noteSigningIn()
-    await passkeySignedIn(user)
-  }, [noteSigningIn, passkeySignedIn])
+    await passkeySignedIn(user, forApproval ?? undefined)
+  }, [noteSigningIn, passkeySignedIn, forApproval])
   const passkey = usePasskeySignIn(passkeys, signedIn, forApproval)
 
   const server = useQuery(serverQuery)
@@ -69,12 +70,11 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
   // Answered on the approval page, which ended the sign-in made for it: say so, with nothing to sign in to.
   const answeredHere = approving ? approvalAnsweredHere(forApproval) : null
   // The server ended the sign-in made here for the approval, with its
-  // request, before the page could say how: as this card appears, the
-  // tab's note of it is still there with no answer. Read once, as signing
-  // in here notes it too. The note stays, so a reload says the same, and
-  // the page's own ending, if it is still on its way, finds it and says
-  // how it was answered, which this card then shows instead.
-  const [endedHere] = useState(() => !!forApproval && signedInToApprove(forApproval) && !approvalAnsweredHere(forApproval))
+  // request, before the page could say how. Read once, as signing in here
+  // notes it again. It stays for a reload, and the page's own ending, if it
+  // is still on its way, says how it was answered, which this card then
+  // shows instead.
+  const [ended] = useState(() => !!approving && !!forApproval && !approvalAnsweredHere(forApproval) && approvalSignInEnded(forApproval))
   if (answeredHere) {
     return (
       <Card serverName={serverName} title={answeredHere.title} sub={answeredHere.lede}>
@@ -83,7 +83,8 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
     )
   }
 
-  if (endedHere && approving) {
+  // Said on the approval page alone, which its link to Transcoding leaves.
+  if (approving && ended) {
     return (
       <Card serverName={serverName} title={APPROVAL_SIGN_IN_ENDED.title} sub={APPROVAL_SIGN_IN_ENDED.lede}>
         <Link to="/settings/transcoding" className="btn btn-primary btn-lg w-full">Sign in to Transcoding</Link>

@@ -372,19 +372,21 @@ the user asks in this conversation; see Authority in the root file.
   (`server/internal/api/testdata/csp-default.txt`, which
   `src/lib/workers.test.ts` reads). A signed-out person reaches the page
   through the sign-in in place, which names the request to the server
-  (`forApproval`, by password or passkey) and notes it in sessionStorage
-  (`src/lib/appLink.ts`). The server ends that sign-in when the request
-  ends, ten minutes at most, and refuses it for a request no longer
-  waiting (`approval-ended`) or an account that isn't an admin's
-  (`approval-needs-admin`), signing nobody in. Every ending (approved, Not
-  now, Close, Exit, the breadcrumb, Open Transcoding, through
-  `FlowFrame`'s `leaving`) signs it out too before handing back, counting
-  the 401 for a sign-in the server ended first as signed out, and keeps
-  the note until signing out worked, saying a failure with Try signing out
-  again. Only that session ends, so a browser that arrived signed in stays
-  so. The sign-in card then says how it was answered, or, when a call
-  found the sign-in ended before the page could say, that it has ended,
-  after a reload too. Each change of state is said
+  (`forApproval`, by password or passkey). The server ends that sign-in
+  when the request ends, ten minutes at most, and refuses it for a request
+  no longer waiting (`approval-ended`) or an account that isn't an admin's
+  (`approval-needs-admin`), signing nobody in. The auth status names the
+  request while the session is one made for it (`AuthState.forApproval`),
+  and that alone says the page's sign-in is one to end: every ending
+  (approved, Not now, Close, Exit, the breadcrumb, Open Transcoding,
+  through `FlowFrame`'s `leaving`) signs it out before handing back,
+  counting the 401 for a sign-in the server ended first as signed out, and
+  says a failure with Try signing out again. A browser that arrived signed
+  in, or signed in again since, stays so. The sign-in card then says how
+  the page answered, or, when a call found the sign-in ended before the
+  page could say, that it has ended. The tab keeps a record of the sign-in
+  and whether it ended in sessionStorage (`src/lib/appLink.ts`), so a
+  reload says the same, until anyone signs in or out. Each change of state is said
   in a polite live region, and the new card's heading takes focus unless
   focus is on something still on the page (`FlowFrame`'s `arrived`). A cluster and Docker Compose
   still join with a key in their file (Kubernetes and Docker Compose in Add
