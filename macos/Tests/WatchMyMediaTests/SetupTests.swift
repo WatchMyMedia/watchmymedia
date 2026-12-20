@@ -805,6 +805,36 @@ final class VersionTests: XCTestCase {
         XCTAssertEqual(again(["Robin's Server": txt], known: []), ["Robin's Server"], "one whose last try failed")
     }
 
+    /// The browse finds again what changed, as the browse reports it, and
+    /// leaves what didn't.
+    @MainActor
+    func testTheBrowseFindsAgainWhatChanged() throws {
+        var connected: [String] = []
+        let browser = ServerBrowser(begin: { _ in }, connect: { connection in
+            if case .service(let name, _, _, _) = connection.endpoint { connected.append(name) }
+        })
+        func announce(_ version: String) -> [String: ServerBrowser.Announcement] {
+            ["Robin's Server": (.service(name: "Robin's Server", type: "_watchmymedia._tcp", domain: "local.", interface: nil),
+                                ["id": "srv", "version": version])]
+        }
+        browser.changed(announce("3.3.0"), moved: [])
+        XCTAssertEqual(connected, ["Robin's Server"])
+        browser.changed(announce("3.3.0"), moved: [])
+        XCTAssertEqual(connected.count, 1, "nothing changed")
+        browser.changed(announce("3.3.1"), moved: [])
+        XCTAssertEqual(connected.count, 2, "its TXT record changed")
+        browser.changed(announce("3.3.1"), moved: ["Robin's Server"])
+        XCTAssertEqual(connected.count, 3, "the browse says it changed")
+        browser.changed([:], moved: [])
+        browser.changed(announce("3.3.1"), moved: [])
+        XCTAssertEqual(connected.count, 4, "gone and back")
+        browser.stop()
+        // The browse's handler passes on what it says changed.
+        let source = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Sources/WatchMyMedia/ServerBrowser.swift"), encoding: .utf8)
+        XCTAssertTrue(source.contains("self?.changed(Self.seen(results), moved: Self.moved(changes))"))
+    }
+
     /// Two servers announcing one id (a copied database) are both listed.
     func testAnnouncementsWithOneIdAreListedApart() throws {
         let a = try XCTUnwrap(ServerBrowser.server(name: "Robin's Server", host: .ipv4(.loopback), port: 27587, txt: ["id": "srv"]))

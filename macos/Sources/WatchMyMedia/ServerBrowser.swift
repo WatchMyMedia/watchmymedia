@@ -170,12 +170,20 @@ final class ServerBrowser {
     /// The TXT record each announcement was last resolved with.
     @ObservationIgnored private var resolvedWith: [String: [String: String]] = [:]
 
-    /// Starts a browse; the tests' never touches the network.
+    /// Starts a browse, and a connection that finds an announcement's
+    /// address; the tests' never touch the network.
     @ObservationIgnored private let begin: (NWBrowser) -> Void
+    @ObservationIgnored private let connect: (NWConnection) -> Void
 
-    init(begin: @escaping (NWBrowser) -> Void = { $0.start(queue: .main) }) {
+    init(begin: @escaping (NWBrowser) -> Void = { $0.start(queue: .main) },
+         connect: @escaping (NWConnection) -> Void = { $0.start(queue: .main) }) {
         self.begin = begin
+        self.connect = connect
     }
+
+    /// An announcement as the browse gives it: where to find it, and its
+    /// TXT record.
+    typealias Announcement = (endpoint: NWEndpoint, txt: [String: String])
 
     var isBrowsing: Bool { browser != nil }
 
@@ -186,7 +194,7 @@ final class ServerBrowser {
             MainActor.assumeIsolated { self?.changed(state) }
         }
         browser.browseResultsChangedHandler = { [weak self] results, changes in
-            MainActor.assumeIsolated { self?.changed(results, moved: Self.moved(changes)) }
+            MainActor.assumeIsolated { self?.changed(Self.seen(results), moved: Self.moved(changes)) }
         }
         self.browser = browser
         begin(browser)
@@ -222,14 +230,21 @@ final class ServerBrowser {
         }
     }
 
-    private func changed(_ results: Set<NWBrowser.Result>, moved: Set<String>) {
-        var seen: [String: (endpoint: NWEndpoint, txt: [String: String])] = [:]
+    /// The services a browse found, by their announced name.
+    nonisolated static func seen(_ results: Set<NWBrowser.Result>) -> [String: Announcement] {
+        var seen: [String: Announcement] = [:]
         for result in results {
             guard case .service(let name, _, _, _) = result.endpoint else { continue }
             var txt: [String: String] = [:]
             if case .bonjour(let record) = result.metadata { txt = record.dictionary }
             seen[name] = (result.endpoint, txt)
         }
+        return seen
+    }
+
+    /// What the browse found now: those to find again are resolved, and
+    /// those gone are dropped.
+    func changed(_ seen: [String: Announcement], moved: Set<String>) {
         let again = Self.toResolve(seen: seen.mapValues(\.txt), known: Set(resolved.keys).union(resolving.keys),
                                    resolvedWith: resolvedWith, moved: moved)
         for name in again {
@@ -292,7 +307,7 @@ final class ServerBrowser {
                 }
             }
         }
-        connection.start(queue: .main)
+        connect(connection)
     }
 
     private func publish() {

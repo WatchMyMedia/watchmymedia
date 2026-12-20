@@ -355,7 +355,7 @@ final class WorkerHarness {
         let server = ServerController(port: try ServerStartup.unusedPort(), dataDir: root.appendingPathComponent("server-data"),
             logURL: root.appendingPathComponent("logs/server.log"), helpers: root,
             defaults: defaults, session: session, openURL: { _ in true })
-        return AppModel(server: server, worker: controller(), browser: ServerBrowser { _ in }, updater: nil,
+        return AppModel(server: server, worker: controller(), browser: ServerBrowser(begin: { _ in }, connect: { _ in }), updater: nil,
                         roles: roles, items: items, confirm: confirm,
                         isAdmin: { [unowned self] in admin }, quit: { [unowned self] in quits += 1 },
                         replacement: replacement, reopen: { [unowned self] in reopened.append($0) })
