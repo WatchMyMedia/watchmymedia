@@ -55,6 +55,8 @@ func newWorkersServer(t *testing.T, configKey string, placement workers.Placemen
 		if err != nil {
 			t.Fatal(err)
 		}
+		// Closed before the database: it waits for what it still writes.
+		t.Cleanup(env.pool.Close)
 		d.Workers = env.pool
 		if adjust != nil {
 			adjust(d)

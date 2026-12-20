@@ -652,7 +652,13 @@ minutes have its joins refused with 429 until they have passed (in memory,
 bounded). A worker not seen for a week leaves the list when a worker joins
 or the list is read: nothing runs in the background for workers, and a
 server whose workers never joined starts no goroutine or timer
-(`TestNewServerStartsNothing`); `BenchmarkFront` and `BenchmarkPlace`
+(`TestNewServerStartsNothing`). What it does off a request's path (a
+left worker's record, a request's sign-ins told how it ended) runs through
+`Server.bg`, which `Close` waits for and then starts nothing more, so
+nothing touches the database once `Close` has returned, and `serve` closes
+the database after it (`TestCloseWaitsForWhatTouchesTheDatabase`; Windows
+refused to remove a test's database while a left worker's record was
+still being written). `BenchmarkFront` and `BenchmarkPlace`
 measure what workers cost a request and a play's start, with no key and
 with workers. Revoking a key forgets at once the workers
 joined with it. A worker's first SIGTERM drains it (`Client.Drain`): it
