@@ -412,6 +412,8 @@ describe('joining by approval', () => {
     expect(requestOutcome(mac, hub({ workers: [worker('Den PC', { ownKey: true, approvedAt: '2026-12-18T20:01:00Z' })], requests: [] }))).toEqual({ state: 'gone' })
     expect(approvedFor(mac, [macWorker({ approvedAt: '2026-12-01T10:00:00Z' }), joined])).toBe(joined)
     expect(approvedFor(mac, undefined)).toBeUndefined()
+    // A worker with a shared key that joined under its name since isn't it either: approving makes a key of its own.
+    expect(approvedFor(mac, [worker(mac.name, { ownKey: false, firstSeen: '2026-12-18T20:01:00Z' })])).toBeUndefined()
     expect(APP_ANSWER_MS).toBe(10_000)
   })
 
