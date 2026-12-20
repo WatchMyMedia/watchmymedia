@@ -292,7 +292,8 @@ the move `-hold-starts` sets the services that run from the folder to start
 on demand and takes each account's sign-in entry for it out, loading the
 registry of accounts not signed in, into `HKLM\Software\WatchMyMedia\Held
 sign-in`; `ensureService` and `-release-starts` put them back after a good
-install. It and `installDirClosed` refuse a folder under one the PC's users
+install. A hold that fails partway undoes itself (`holding.undo`), and its
+error names what stays off; `holdFault` fails it at a step in tests. It and `installDirClosed` refuse a folder under one the PC's users
 could rename, up to the drive (`aboveClosed`; DELETE is no such right only at
 the top of a fixed or removable drive on the PC, `volumeTop`, never a `subst`
 drive or a share), so tests and smokes install under a folder closed like

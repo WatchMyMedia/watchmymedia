@@ -297,7 +297,8 @@ folder. Before the move, the services that run from the folder start only when
 asked, and each account's start at sign-in for it, signed in or not, is taken
 out and kept (`-hold-starts`), so nothing in it starts by itself, not even at
 the restart a stop may ask for; the install puts both back once it has
-finished (`-release-starts`). If Windows won't move the folder, because
+finished (`-release-starts`). A hold that fails partway puts back what it
+held before the installer stops, and names what it couldn't. If Windows won't move the folder, because
 something in it is in use, the installer stops and says to restart the PC and
 run it again. An install that stops after finding such a folder puts nothing
 back and starts nothing in it again, and says so, naming the folder aside once

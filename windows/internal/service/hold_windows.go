@@ -40,11 +40,22 @@ var heldServices = []string{Name, WorkerName}
 // in heldStarts, signed in or not. The install sets the services to start
 // with Windows again (ensureService) and puts the entries back
 // (ReleaseStarts) once it has finished; an install that stops leaves them
-// so, and says so.
-func HoldStarts(dir string) error {
+// so, and says so. A hold that fails partway puts back what it held, and
+// says what it couldn't.
+func HoldStarts(dir string) (err error) {
 	dir = filepath.Clean(dir)
+	var h holding
+	defer func() {
+		if err != nil {
+			err = h.undo(err)
+		}
+	}()
 	for _, name := range heldServices {
-		if err := startOnDemand(name, dir); err != nil {
+		changed, err := startOnDemand(name, dir)
+		if changed {
+			h.services = append(h.services, name)
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -73,8 +84,105 @@ func HoldStarts(dir string) error {
 		if err := held.SetStringValue(sid, v); err != nil {
 			return err
 		}
-		return run.DeleteValue(runValue)
+		h.entries = append(h.entries, [2]string{sid, v})
+		if err := run.DeleteValue(runValue); err != nil {
+			return err
+		}
+		return holdStep("took", sid)
 	})
+}
+
+// holding is what one HoldStarts has held so far: the services it set to
+// start only when asked, and each account's sign-in entry it kept (SID and
+// entry).
+type holding struct {
+	services []string
+	entries  [][2]string
+}
+
+// undo puts back what a hold that failed with cause had held. What can't be
+// put back stays held, as an install that stops leaves it, and the error
+// says so.
+func (h holding) undo(cause error) error {
+	services, entries := false, false
+	for _, name := range h.services {
+		if startWithWindows(name) != nil {
+			services = true
+		}
+	}
+	for _, e := range h.entries {
+		if putBack(e[0], e[1]) != nil {
+			entries = true
+		}
+	}
+	if len(h.entries) > 0 {
+		if held, err := registry.OpenKey(registry.LOCAL_MACHINE, heldStarts, registry.QUERY_VALUE|registry.WOW64_64KEY); err == nil {
+			left, _ := held.ReadValueNames(0)
+			held.Close()
+			if len(left) == 0 {
+				_ = registry.DeleteKey(registry.LOCAL_MACHINE, heldStarts)
+			}
+		}
+	}
+	var off string
+	switch {
+	case services && entries:
+		off = "WatchMyMedia's services, and its start at sign-in, stay"
+	case services:
+		off = "WatchMyMedia's services stay"
+	case entries:
+		off = "WatchMyMedia's start at sign-in stays"
+	default:
+		return cause
+	}
+	return &heldError{cause, off}
+}
+
+// heldError is a hold that failed and couldn't put back all it held: off
+// says what stays off.
+type heldError struct {
+	cause error
+	off   string
+}
+
+func (e *heldError) Error() string {
+	return strings.TrimSuffix(e.cause.Error(), ".") + ". " + e.off + " off until the installer runs again and finishes."
+}
+func (e *heldError) Unwrap() error { return e.cause }
+
+// putBack puts sid's sign-in entry v back, from heldStarts, as it was
+// before HoldStarts took it out.
+func putBack(sid, v string) error {
+	if err := holdStep("putting back", sid); err != nil {
+		return err
+	}
+	if err := withAccount(sid, func(_ string, user registry.Key) error {
+		run, _, err := registry.CreateKey(user, runKey, registry.SET_VALUE)
+		if err != nil {
+			return err
+		}
+		defer run.Close()
+		return run.SetStringValue(runValue, v)
+	}); err != nil {
+		return err
+	}
+	held, err := registry.OpenKey(registry.LOCAL_MACHINE, heldStarts, registry.SET_VALUE|registry.WOW64_64KEY)
+	if err != nil {
+		return err
+	}
+	defer held.Close()
+	return held.DeleteValue(sid)
+}
+
+// holdStep lets a test fail HoldStarts at a step ("took" an entry, or
+// "putting back" one); nil, as it is outside tests, fails none.
+var holdFault func(step, sid string) error
+
+func holdStep(step, sid string) error {
+	if holdFault == nil {
+		return nil
+	}
+	return holdFault(step, sid)
 }
 
 // ReleaseStarts, once an install in dir has finished, puts back each
@@ -137,9 +245,35 @@ func ReleaseStarts(dir, was string) error {
 }
 
 // startOnDemand has the service name, when it runs a program in dir and
-// starts with Windows, start only when asked. Not installed is nothing to
-// do.
-func startOnDemand(name, dir string) error {
+// starts with Windows, start only when asked, and says whether it changed
+// it. Not installed is nothing to do.
+func startOnDemand(name, dir string) (bool, error) {
+	changed := false
+	err := withService(name, func(s *mgr.Service) error {
+		c, err := s.Config()
+		if err != nil {
+			return &stepError{"QueryServiceConfig", err}
+		}
+		if c.StartType != mgr.StartAutomatic || !runsFrom(c.BinaryPathName, dir) {
+			return nil
+		}
+		if err := setStart(s, windows.SERVICE_DEMAND_START); err != nil {
+			return err
+		}
+		changed = true
+		return nil
+	})
+	return changed, err
+}
+
+// startWithWindows has the service name start with Windows again, as it
+// did before startOnDemand.
+func startWithWindows(name string) error {
+	return withService(name, func(s *mgr.Service) error { return setStart(s, windows.SERVICE_AUTO_START) })
+}
+
+// withService runs fn on the service name; not installed is nothing to do.
+func withService(name string, fn func(*mgr.Service) error) error {
 	m, err := mgr.Connect()
 	if err != nil {
 		return &stepError{"OpenSCManager", err}
@@ -153,15 +287,13 @@ func startOnDemand(name, dir string) error {
 		return &stepError{"OpenService", err}
 	}
 	defer s.Close()
-	c, err := s.Config()
-	if err != nil {
-		return &stepError{"QueryServiceConfig", err}
-	}
-	if c.StartType != mgr.StartAutomatic || !runsFrom(c.BinaryPathName, dir) {
-		return nil
-	}
-	// Only the start type: what else the service is stays as it was.
-	if err := windows.ChangeServiceConfig(s.Handle, windows.SERVICE_NO_CHANGE, windows.SERVICE_DEMAND_START, windows.SERVICE_NO_CHANGE,
+	return fn(s)
+}
+
+// setStart changes only the service's start type: what else it is stays as
+// it was.
+func setStart(s *mgr.Service, start uint32) error {
+	if err := windows.ChangeServiceConfig(s.Handle, windows.SERVICE_NO_CHANGE, start, windows.SERVICE_NO_CHANGE,
 		nil, nil, nil, nil, nil, nil, nil); err != nil {
 		return &stepError{"ChangeServiceConfig", err}
 	}

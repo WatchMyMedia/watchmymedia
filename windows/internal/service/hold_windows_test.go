@@ -97,61 +97,8 @@ func TestNothingInAFolderBeingReplacedStartsByItself(t *testing.T) {
 	dir, moved, other := filepath.Join(base, "Old"), filepath.Join(base, "New"), filepath.Join(base, "Other")
 	in := func(d string) string { return `"` + filepath.Join(d, "WatchMyMedia.exe") + `"` }
 
-	m, err := mgr.Connect()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer m.Disconnect()
-	names := []string{fmt.Sprintf("WatchMyMediaHoldTest%d", os.Getpid()), fmt.Sprintf("WatchMyMediaHoldOther%d", os.Getpid())}
-	for i, from := range []string{dir, other} {
-		s, err := m.CreateService(names[i], filepath.Join(from, "WatchMyMedia.exe"), mgr.Config{StartType: mgr.StartAutomatic}, "-service", "run")
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = s.Delete(); s.Close() })
-	}
-	was := heldServices
-	heldServices = append(slices.Clone(names), "WatchMyMediaHoldMissing")
-	t.Cleanup(func() { heldServices = was })
-	startType := func(name string) uint32 {
-		t.Helper()
-		s, err := m.OpenService(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer s.Close()
-		c, err := s.Config()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return c.StartType
-	}
-
-	// This runner's account, signed in, and one with a profile, never.
-	signedIn := me(t).String()
-	mine := runEntry(t, signedIn)
-	t.Cleanup(func() { setRunEntry(t, signedIn, mine) })
-	name, sid := wintest.AddAccount(t, "Sam Example")
-	wintest.AddProfile(t, name, sid)
-	away := sid.String()
-	// The keys this makes go when it ends, as later steps on the runner
-	// check that nothing of WatchMyMedia's is installed.
-	ours, err := registry.OpenKey(registry.LOCAL_MACHINE, `Software\WatchMyMedia`, registry.QUERY_VALUE|registry.WOW64_64KEY)
-	installed := err == nil
-	if installed {
-		ours.Close()
-	}
-	t.Cleanup(func() {
-		if k, err := registry.OpenKey(registry.LOCAL_MACHINE, heldStarts, registry.SET_VALUE|registry.WOW64_64KEY); err == nil {
-			_ = k.DeleteValue(signedIn)
-			_ = k.DeleteValue(away)
-			k.Close()
-		}
-		_ = registry.DeleteKey(registry.LOCAL_MACHINE, heldStarts)
-		if !installed {
-			_ = registry.DeleteKey(registry.LOCAL_MACHINE, `Software\WatchMyMedia`)
-		}
-	})
+	c := newHoldCase(t, dir, other)
+	names, startType, signedIn, away := c.services, c.startType, c.signedIn, c.away
 	for _, a := range []string{signedIn, away} {
 		setRunEntry(t, a, in(dir))
 	}
@@ -217,4 +164,152 @@ func TestNothingInAFolderBeingReplacedStartsByItself(t *testing.T) {
 		k.Close()
 		t.Error("the key for entries kept stayed once none was")
 	}
+}
+
+// A hold that fails partway leaves things as they were: the services start
+// with Windows again and each entry it took is back. What it can't put back
+// stays held, its words say so, and the next install puts it back.
+func TestAHoldThatFailsPartwayPutsBackWhatItHeld(t *testing.T) {
+	elevated(t)
+	dir := filepath.Join(closedBase(t), "Old")
+	in := `"` + filepath.Join(dir, "WatchMyMedia.exe") + `"`
+	c := newHoldCase(t, dir)
+	accounts := []string{c.signedIn, c.away}
+	broke := errors.New("The registry couldn't be written.")
+	// Fails once the second entry is taken, and puts back none when told.
+	failing := func(putBack bool) {
+		took := 0
+		holdFault = func(step, _ string) error {
+			if step == "took" {
+				if took++; took == 2 {
+					return broke
+				}
+			}
+			if step == "putting back" && !putBack {
+				return broke
+			}
+			return nil
+		}
+	}
+	t.Cleanup(func() { holdFault = nil })
+
+	for _, a := range accounts {
+		setRunEntry(t, a, in)
+	}
+	failing(true)
+	err := HoldStarts(dir)
+	if !errors.Is(err, broke) || err.Error() != broke.Error() {
+		t.Fatalf("a hold put back whole failed with %v", err)
+	}
+	if got := c.startType(c.services[0]); got != windows.SERVICE_AUTO_START {
+		t.Errorf("the service starts as %d after a hold that failed, not with Windows", got)
+	}
+	for _, a := range accounts {
+		if got := runEntry(t, a); got != in || keptFor(a) != "" {
+			t.Errorf("%s's entry is %q after a hold that failed, kept %q", a, got, keptFor(a))
+		}
+	}
+	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, heldStarts, registry.QUERY_VALUE|registry.WOW64_64KEY); err == nil {
+		k.Close()
+		t.Error("the key for entries kept stayed after a hold that failed")
+	}
+
+	failing(false)
+	err = HoldStarts(dir)
+	want := "The registry couldn't be written. WatchMyMedia's start at sign-in stays off until the installer runs again and finishes."
+	if !errors.Is(err, broke) || err.Error() != want {
+		t.Fatalf("a hold that couldn't put back the entries failed with %q, want %q", err, want)
+	}
+	if got := c.startType(c.services[0]); got != windows.SERVICE_AUTO_START {
+		t.Errorf("the service starts as %d after a hold that failed, not with Windows", got)
+	}
+	for _, a := range accounts {
+		if got := runEntry(t, a); got != "" || keptFor(a) != in {
+			t.Errorf("%s's entry is %q, kept %q, when it couldn't be put back", a, got, keptFor(a))
+		}
+	}
+	holdFault = nil
+	if err := ReleaseStarts(dir, ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range accounts {
+		if got := runEntry(t, a); got != in || keptFor(a) != "" {
+			t.Errorf("%s's entry is %q once installed again, kept %q", a, got, keptFor(a))
+		}
+	}
+}
+
+// holdCase is a PC with what HoldStarts holds, made for a test and gone
+// when it ends: a service for each folder given, starting with Windows,
+// as the only services HoldStarts looks at (and one not installed); this
+// runner's account, signed in; and one with a profile, never.
+type holdCase struct {
+	services       []string
+	signedIn, away string
+	startType      func(name string) uint32
+}
+
+// holdCases numbers each holdCase's services, as one deleted may linger.
+var holdCases int
+
+func newHoldCase(t *testing.T, from ...string) holdCase {
+	t.Helper()
+	m, err := mgr.Connect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { m.Disconnect() })
+	holdCases++
+	var names []string
+	for i, d := range from {
+		names = append(names, fmt.Sprintf("WatchMyMediaHold%d_%d_%d", os.Getpid(), holdCases, i))
+		s, err := m.CreateService(names[i], filepath.Join(d, "WatchMyMedia.exe"), mgr.Config{StartType: mgr.StartAutomatic}, "-service", "run")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = s.Delete(); s.Close() })
+	}
+	was := heldServices
+	heldServices = append(slices.Clone(names), "WatchMyMediaHoldMissing")
+	t.Cleanup(func() { heldServices = was })
+	startType := func(name string) uint32 {
+		t.Helper()
+		s, err := m.OpenService(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		c, err := s.Config()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.StartType
+	}
+
+	// This runner's account, signed in, and one with a profile, never.
+	signedIn := me(t).String()
+	mine := runEntry(t, signedIn)
+	t.Cleanup(func() { setRunEntry(t, signedIn, mine) })
+	name, sid := wintest.AddAccount(t, "Sam Example")
+	wintest.AddProfile(t, name, sid)
+	away := sid.String()
+	// The keys this makes go when it ends, as later steps on the runner
+	// check that nothing of WatchMyMedia's is installed.
+	ours, err := registry.OpenKey(registry.LOCAL_MACHINE, `Software\WatchMyMedia`, registry.QUERY_VALUE|registry.WOW64_64KEY)
+	installed := err == nil
+	if installed {
+		ours.Close()
+	}
+	t.Cleanup(func() {
+		if k, err := registry.OpenKey(registry.LOCAL_MACHINE, heldStarts, registry.SET_VALUE|registry.WOW64_64KEY); err == nil {
+			_ = k.DeleteValue(signedIn)
+			_ = k.DeleteValue(away)
+			k.Close()
+		}
+		_ = registry.DeleteKey(registry.LOCAL_MACHINE, heldStarts)
+		if !installed {
+			_ = registry.DeleteKey(registry.LOCAL_MACHINE, `Software\WatchMyMedia`)
+		}
+	})
+	return holdCase{names, signedIn, away, startType}
 }
