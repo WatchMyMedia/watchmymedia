@@ -734,7 +734,10 @@ worker with its own key does: another key at the address is
 leave` forgets it (`TestSharedKeyKeepsItsServer`). A hello is used once, from the
 address that asked, within 30 s, and an address group holds 16 joins' hellos
 at most, dropping its own oldest, so no address pushes out another's
-(`joinHellosPerAddress`, `TestJoinHellosKeptPerAddress`). The server's half signs the outcome,
+(`joinHellosPerAddress`, `TestJoinHellosKeptPerAddress`); past 64, joins'
+or asks', the oldest of the group holding the most goes, so addresses
+together push out a machine's only once none holds more than its group,
+which takes 64 groups (`TestHellosFromManyAddresses`). The server's half signs the outcome,
 its ID and its version over the worker's nonce (`serverSays`), and its
 refusals that the machine is removed or unknown are signed the same way
 (`refuseSigned`): a worker forgets its key, asks again or writes

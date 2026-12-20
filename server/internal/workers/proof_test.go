@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -744,4 +745,47 @@ func TestJoinHellosKeptPerAddress(t *testing.T) {
 	if status, b := home(Prefix+"/join", must(json.Marshal(join))); status != http.StatusOK {
 		t.Errorf("the machine's join after another address said %d hellos with its public key: %d %s", maxHellos, status, b)
 	}
+}
+
+// Other addresses, each within its share, fill every place between them:
+// past maxHellos, the oldest of the group holding the most goes, not the
+// machine's, for a join's hello (four addresses of 16) and an ask's
+// (thirteen of five). Before, the oldest of all went, the machine's.
+func TestHellosFromManyAddresses(t *testing.T) {
+	t.Parallel()
+	t.Run("join", func(t *testing.T) {
+		t.Parallel()
+		p := newServer(t, "ffmpeg", x264)
+		key := p.approved(t, mac)
+		home := p.from(t, "192.168.77.10")
+		join := withCaps(t, joinRequest{Name: mac.Name, Version: "test"}, nvenc)
+		h, reply, _, _ := sayHello(t, key, home)
+		for i := range maxHellos {
+			body := must(json.Marshal(helloRequest{Nonce: encodeBytes(newNonce()), PublicKey: encodeKey(h.mine)}))
+			if status, b := p.from(t, fmt.Sprintf("192.168.77.%d", 60+i%4))(helloPath, body); status != http.StatusOK {
+				t.Fatalf("another address's hello: %d %s", status, b)
+			}
+		}
+		join.Hello, join.Proof = reply.Nonce, encodeBytes(h.proof(t, key, reply))
+		if status, b := home(Prefix+"/join", must(json.Marshal(join))); status != http.StatusOK {
+			t.Errorf("the machine's join after four other addresses said %d hellos between them: %d %s", maxHellos, status, b)
+		}
+	})
+	t.Run("ask", func(t *testing.T) {
+		t.Parallel()
+		p := newServer(t, "ffmpeg", x264)
+		_, machine := withNewKey(mac)
+		home := p.from(t, "192.168.77.5")
+		sent := freshAsk(t, machine, home)
+		for i := range maxHellos {
+			_, other := withNewKey(mac)
+			body := must(json.Marshal(helloRequest{Nonce: encodeBytes(newNonce()), PublicKey: other.PublicKey}))
+			if status, b := p.from(t, fmt.Sprintf("192.168.77.%d", 100+i%13))(helloPath, body); status != http.StatusNotFound {
+				t.Fatalf("another address's hello: %d %s", status, b)
+			}
+		}
+		if status, b := home(askPath, must(json.Marshal(sent))); status != http.StatusOK {
+			t.Errorf("the machine's ask after thirteen other addresses said %d hellos between them: %d %s", maxHellos, status, b)
+		}
+	})
 }
