@@ -927,7 +927,7 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if clientAddr(r) != at {
-		http.Error(w, "a request is answered only to the address that made it", http.StatusForbidden)
+		http.Error(w, msgNotItsAddress, http.StatusForbidden)
 		return
 	}
 	held := time.NewTimer(pollWait)
@@ -968,18 +968,29 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// msgNotItsAddress refuses a request's secret from an address other than
+// the request's.
+const msgNotItsAddress = "a request is answered or withdrawn only from the address that made it"
+
 // withdraw forgets a machine's request at its asking (Ask again, or the
-// program stopping), with the request's secret.
+// program stopping), with the request's secret, from the address it
+// asked from, as its answer is held.
 func (s *Server) withdraw(w http.ResponseWriter, r *http.Request) {
+	from := clientAddr(r)
 	s.asks.mu.Lock()
 	p := s.asks.byID[r.PathValue("id")]
 	ok := p != nil && sameKey(bearer(r), p.secret)
-	if ok && p.state == askWaiting {
+	here := ok && p.Address == from
+	if here && p.state == askWaiting {
 		s.asks.forgetLocked(p)
 	}
 	s.asks.mu.Unlock()
-	if !ok {
+	switch {
+	case !ok:
 		refuseAsk(w, http.StatusNotFound, askRefusal{Error: refusedExpired, Message: "no such request"})
+		return
+	case !here:
+		http.Error(w, msgNotItsAddress, http.StatusForbidden)
 		return
 	}
 	s.changed()

@@ -1812,3 +1812,26 @@ func TestAskAgainFromANewAddress(t *testing.T) {
 		t.Errorf("the answer held at the new address: %d %+v", status, a)
 	}
 }
+
+// A request is withdrawn with its secret only from the address that made
+// it, as its answer is held: from another, it stays.
+func TestWithdrawOnlyFromItsAddress(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	_, req := withNewKey(mac)
+	_, made, _ := p.askFrom(t, req, "192.168.77.40")
+	withdraw := func(addr string) int {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodDelete, askPath+"/"+made.ID, nil)
+		r.RemoteAddr = addr + ":40000"
+		r.Header.Set("Authorization", "Bearer "+made.Secret)
+		rec := httptest.NewRecorder()
+		netguard.Default().Middleware(p.srv).ServeHTTP(rec, r)
+		return rec.Code
+	}
+	if status := withdraw("192.168.77.41"); status != http.StatusForbidden || len(p.srv.Requests()) != 1 {
+		t.Errorf("withdrawn from another address: %d, %d waiting", status, len(p.srv.Requests()))
+	}
+	if status := withdraw("192.168.77.40"); status != http.StatusNoContent || len(p.srv.Requests()) != 0 {
+		t.Errorf("withdrawn from its address: %d, %d waiting", status, len(p.srv.Requests()))
+	}
+}

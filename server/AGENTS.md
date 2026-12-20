@@ -677,7 +677,10 @@ seed, in its key file) and a machine ID (`machine-id`), asks with `POST
 and Docker's log show (the server it found and its address, the name it
 asks as with its four-character code, and where an admin approves it;
 `askingLines`, `TestAskingLines`), and holds `GET /api/worker/ask/{id}`;
-`DELETE` withdraws it.
+`DELETE` withdraws it. Both take the request's secret, and only from the
+address it was made from, which a waiting request follows when its
+machine asks again from another in its /64 (`TestAskAgainFromANewAddress`,
+`TestWithdrawOnlyFromItsAddress`).
 What a machine states about itself (name, model, GPU, system) keeps only
 what prints (`statedText`), so no control or direction character turns
 it around on a page; a name of dots alone, which a page's URL would lose,
