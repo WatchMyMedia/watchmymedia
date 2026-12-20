@@ -9,7 +9,7 @@ import { useApprovalLink } from '../../../components/approvalLink'
 import { FlowFrame, type FooterAction } from '../../../components/settings/Flow'
 import { Button, Card, HrefLink, LoadingRows, Message, Spinner } from '../../../components/settings/Frame'
 import { errorText, useGo } from '../../../components/settings/hooks'
-import { dropHandBacks, forgetApprovalAnswered, handBack, holdClosed, noteApprovalAnswered, noteApprovingMachine, oweClosed, takeClosed } from '../../../lib/appLink'
+import { dropClosed, dropHandBacks, forgetApprovalAnswered, handBack, holdClosed, noteApprovalAnswered, noteApprovingMachine, oweClosed, takeClosed } from '../../../lib/appLink'
 import { approvalEndedWords } from '../../../lib/approvalWords'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { whyNot } from '../../../lib/signOut'
@@ -334,6 +334,8 @@ export function ApproveWorkerPage() {
             return
           }
           setGranted({ request: r, until: Date.parse(g.expiresAt) })
+          // A new grant takes the place of what an earlier ending owed the app.
+          dropClosed()
           handBack(grantReturn(r.id, g.grant))
         }}
         onNotNow={(r) => void finish(r, { back: true })}

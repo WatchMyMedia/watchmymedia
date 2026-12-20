@@ -1496,6 +1496,24 @@ describe('the sign-in made for the approval', () => {
       await wait(3 * 60_000)
       expect(assign.mock.calls).toEqual(back)
     })
+
+    it('owed after Not now, signed in again and approved anew: the new grant takes its place, and nothing is handed back while it is out', async () => {
+      const { d, ended, server } = await watching()
+      ended({ state: 'waiting', request: ID })
+      await wait(WORKERS_LOOK_EVERY_MS)
+      expect(d.words()).toContain('Robin’s Mac mini is still asking')
+      await wait(GRANT_MS - 30_000)
+      await type(d.input('Name'), 'Robin')
+      await type(d.input('Password'), 'stand-in-password')
+      await press(d.button('Sign in'))
+      await settle()
+      server.on('POST', GRANT, () => ({ status: 200, body: { grant: 'g/2', expiresAt: new Date(Date.now() + GRANT_MS).toISOString() } }))
+      expect(d.words()).toContain('Let Robin’s Mac mini convert for Lantern House?')
+      await press(d.button('Approve'))
+      expect(assign.mock.calls.map((c) => String(c[0]))).toEqual([expect.stringContaining('grant=g%2F2')])
+      await wait(60_000)
+      expect(assign.mock.calls.map((c) => String(c[0]))).not.toContain(APP_RETURN.closed)
+    })
   })
 
   it('Not now with a grant out: taking it back ends the sign-in on the server, and the card says the Mac wasn’t approved', async () => {
