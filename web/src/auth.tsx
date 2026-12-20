@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import type { ApprovalEnded } from './api/approvalEnded'
 import { api, UNAUTHORIZED_EVENT, unwrap } from './api/client'
 import { onAccessChanged } from './api/events'
 import { AuthContext, type AuthState, type User } from './authContext'
 import { PasswordConfirmationHost } from './components/ConfirmPasswordDialog'
-import { forgetApprovalSignIns } from './lib/appLink'
+import { forgetApprovalSignIns, noteApprovalEnded } from './lib/appLink'
 import { changeAuthScope } from './lib/authScope'
 import { enter as enterAs, stateFromStatus } from './lib/authState'
 import { forgetOnSignOut, noteSignedIn } from './lib/newEpisodes'
@@ -13,6 +14,12 @@ import { forgetGrant, grantUntil, parseGrant, setGrantUntil } from './lib/passwo
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<AuthState>({ status: 'loading', user: null, adminAllowed: true })
   const qc = useQueryClient()
+  // The request the sign-in was made to approve, for a 401 that ended it without naming it.
+  const approving = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    approving.current = state.forApproval
+  }, [state.forApproval])
+
   const refresh = useCallback(async () => {
     try {
       const s = unwrap(await api.GET('/api/auth/status'))
@@ -29,7 +36,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const t = window.setTimeout(() => void refresh(), 0)
-    const onUnauthorized = () => {
+    const onUnauthorized = (e: Event) => {
+      // A sign-in made to approve a machine, which ended with its request: the sign-in card says how, after a reload too.
+      const ended = (e as CustomEvent<ApprovalEnded | null>).detail
+      const request = ended && (ended.outcome?.request ?? approving.current)
+      if (request) noteApprovalEnded(request, ended.outcome)
       changeAuthScope()
       forgetGrant()
       // Signed out: the next sign-in starts new episodes from now.

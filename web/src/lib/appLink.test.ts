@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   appLinkCode, approvalAnsweredHere, approvalSignInEnded, dropHandBacks, forgetApprovalAnswered, forgetApprovalSignIns, forgetSignedInForApp, forgetSignedInToApprove, handBack, linkSearch,
-  noteApprovalAnswered, noteSignedInForApp, noteSignedInToApprove, signedInForApp, signedInToApprove, signsOutAfterApproval,
+  noteApprovalAnswered, noteApprovalEnded, noteApprovingMachine, noteSignedInForApp, noteSignedInToApprove, signedInForApp, signedInToApprove, signsOutAfterApproval,
 } from './appLink'
 import { approvalSearch, approveSearch, requestIdOf } from './joinCode'
 
@@ -103,16 +103,34 @@ describe('a sign-in made for an approval', () => {
     expect(Object.keys(sessionStorage)).toEqual(['wmm.other'])
   })
 
-  it('made here and found signed out: ended, from then on, in place of the note that it was made', () => {
+  it('once it ended before the page said how, keeps how the server said, with the machine the page showed, for a reload', () => {
     const ID = '0a1b2c3d4e5f6789'
-    expect(approvalSignInEnded(ID)).toBe(false)
+    const mac = { name: 'Robin’s Mac mini', install: 'macos-app', system: { os: 'darwin' } }
+    // Nothing kept of a machine without a sign-in made for it.
+    noteApprovingMachine(ID, mac)
+    expect(approvalSignInEnded(ID)).toBeNull()
     noteSignedInToApprove(ID)
-    expect(approvalSignInEnded(ID)).toBe(true)
+    noteApprovingMachine(ID, { ...mac, address: '192.0.2.23' } as typeof mac)
+    // Still made, and nothing said: it hasn't ended until the card finds it signed out.
+    expect(signedInToApprove(ID)).toBe(true)
+    noteApprovalEnded(ID, { state: 'approved', request: ID, worker: 'Robin’s Mac mini 2' })
     expect(signedInToApprove(ID)).toBe(false)
-    expect(approvalSignInEnded(ID)).toBe(true)
+    expect(approvalSignInEnded(ID)).toEqual({ outcome: { state: 'approved', request: ID, worker: 'Robin’s Mac mini 2' }, machine: mac })
+    // A later refusal without an outcome keeps the one said.
+    noteApprovalEnded(ID)
+    expect(approvalSignInEnded(ID)?.outcome?.state).toBe('approved')
+    expect(approvalSignInEnded('ffffffffffffffff')).toBeNull()
+  })
+
+  it('made here and signed out with no word of how: ended, from then on', () => {
+    const ID = '0a1b2c3d4e5f6789'
+    noteSignedInToApprove(ID)
+    expect(approvalSignInEnded(ID)).toEqual({ outcome: undefined, machine: undefined })
+    expect(signedInToApprove(ID)).toBe(false)
+    expect(approvalSignInEnded(ID)).toEqual({ outcome: undefined, machine: undefined })
     // What a tab kept in an older form, or can't read, is none.
     sessionStorage.setItem(`wmm.approvalSignIn.${ID}`, '1')
-    expect(approvalSignInEnded(ID)).toBe(false)
+    expect(approvalSignInEnded(ID)).toBeNull()
   })
 
   it('keeps how it was answered for that request’s sign-in card alone, until a failed sign-out takes it back', () => {

@@ -1,3 +1,4 @@
+import { approvalEndedIn, type ApprovalEnded } from './approvalEnded'
 import { ApiError } from './client'
 
 // The kinds of refusal the server names with a problem type, all under one
@@ -50,7 +51,11 @@ export type Problem =
   | 'placement-configured'
   /** 422: the code typed to approve a machine isn't the one it shows. */
   | 'wrong-code'
-  /** 404 or 409: a sign-in only to approve a machine, whose request isn't waiting (or ended during the sign-in). Nobody was signed in. */
+  /**
+   * 404 or 409: a sign-in only to approve a machine, whose request isn't
+   * waiting (or ended during the sign-in). Nobody was signed in. 401: such
+   * a sign-in ended with its request, and says how (`approvalEndedBy`).
+   */
   | 'approval-ended'
   /** 403: a sign-in only to approve a machine, with an account that isn't an admin's. Nobody was signed in. */
   | 'approval-needs-admin'
@@ -67,4 +72,9 @@ export function problemOf(error: unknown): Problem | undefined {
   if (!(error instanceof ApiError) || !error.type?.startsWith(PROBLEMS)) return undefined
   const name = error.type.slice(PROBLEMS.length)
   return KNOWN.has(name) ? (name as Problem) : undefined
+}
+
+/** A call refused because the sign-in made to approve a machine ended with its request, and how it ended; undefined for any other error. */
+export function approvalEndedBy(error: unknown): ApprovalEnded | undefined {
+  return error instanceof ApiError ? approvalEndedIn(error.status, error.problem) : undefined
 }

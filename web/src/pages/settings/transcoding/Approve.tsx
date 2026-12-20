@@ -7,7 +7,7 @@ import { useApprovalLink } from '../../../components/approvalLink'
 import { FlowFrame, type FooterAction } from '../../../components/settings/Flow'
 import { Button, Card, HrefLink, LoadingRows, Message, Spinner } from '../../../components/settings/Frame'
 import { errorText, useGo } from '../../../components/settings/hooks'
-import { dropHandBacks, forgetApprovalAnswered, handBack, noteApprovalAnswered } from '../../../lib/appLink'
+import { dropHandBacks, forgetApprovalAnswered, handBack, noteApprovalAnswered, noteApprovingMachine } from '../../../lib/appLink'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { whyNot } from '../../../lib/signOut'
 import {
@@ -344,7 +344,10 @@ function Asking({ id, fromApp, granted, shownRef, finishing, onApproved, onGrant
   if (listed && listed !== seen) setSeen(listed)
   const r = listed ?? seen
   useEffect(() => {
-    if (r) shownRef.current = r
+    if (!r) return
+    shownRef.current = r
+    // For the sign-in card's words, should the sign-in made here end before the page says how.
+    noteApprovingMachine(r.id, r)
   }, [r, shownRef])
   const outcome = r && hub.data ? requestOutcome(r, hub.data) : null
   const approvedAs = outcome?.state === 'approved' ? outcome.worker : null

@@ -2,6 +2,7 @@
 // @vitest-environment-options {"url":"http://wmm.test/"}
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
+import type { ApprovalOutcome } from '../../../api/approvalEnded'
 import { WORKERS_LOOK_EVERY_MS, type JoinRequest, type Worker } from '../../../api/workers'
 import { registerPasswordPrompt } from '../../../api/withConfirm'
 import { AuthProvider } from '../../../auth'
@@ -768,7 +769,8 @@ describe('the sign-in made for the approval', () => {
    * A server where Robin is signed out, signs in, and signs out with the
    * reply `out` gives. A sign-in naming a request is for its approval
    * alone, as the status says. `ended` ends it as the server does when the
-   * request does: every call after it, signing out too, is refused.
+   * request does: every call after it, signing out too, is refused with
+   * how the request ended, when `outcome` says.
    */
   function signedOut(out: () => { status: number; body?: unknown } = () => ({ status: 204 })) {
     const s = asking()
@@ -785,9 +787,9 @@ describe('the sign-in made for the approval', () => {
       return { status: 200, body: user }
     })
     s.server.on('POST', '/api/auth/logout', () => { if (!user) return SIGNED_OUT; const a = out(); if (a.status < 300) user = null; return a })
-    const ended = () => {
+    const ended = (outcome?: ApprovalOutcome) => {
       user = null
-      const refused = forApproval ? { status: 401, body: { type: 'https://watchmy.media/problems/approval-ended', title: 'Unauthorized', status: 401, detail: 'the sign-in made to approve the machine’s request has ended' } } : SIGNED_OUT
+      const refused = forApproval ? { status: 401, body: { type: 'https://watchmy.media/problems/approval-ended', title: 'Unauthorized', status: 401, detail: 'the sign-in made to approve the machine’s request has ended', ...(outcome ? { outcome } : {}) } } : SIGNED_OUT
       for (const [method, path] of [['GET', '/api/settings/workers'], ['GET', '/api/server'], ['POST', GRANT], ['DELETE', GRANT], ['POST', APPROVE], ['POST', '/api/auth/logout']]) s.server.on(method, path, () => refused)
     }
     return { ...s, ended }
@@ -1046,14 +1048,112 @@ describe('the sign-in made for the approval', () => {
     expect(d.path()).toBe('/settings/transcoding')
   })
 
+  describe('ended by the server before the page could say how: the card says what the server says of the request', () => {
+    it('approved by the app, as the worker the server names; after a reload too, and with nothing more asked of the server', async () => {
+      const { server, joined, ended } = signedOut()
+      let d = await signIn()
+      await press(d.button('Approve'))
+      joined()
+      ended({ state: 'approved', request: ID, worker: 'Robin’s Mac mini 2', keyId: 13 })
+      await heard(d)
+      expect(d.words()).toContain('Robin’s Mac mini 2 is approved')
+      expect(d.words()).toContain('The Mac moves on by itself. It tests what it converts with, about a minute, then takes plays. You can close this tab.')
+      expect(d.words()).toContain('This browser is signed out: you signed in only to approve it.')
+      expect(d.words()).not.toContain('This sign-in has ended')
+      expect(server.to('POST', '/api/auth/logout')).toEqual([])
+      expect(assign).toHaveBeenCalledTimes(1)
+      d = await draw(() => <AuthProvider><Gate /></AuthProvider>, { path: forApp, reload: true })
+      await settle()
+      expect(d.words()).toContain('Robin’s Mac mini 2 is approved')
+      await press(document.querySelector<HTMLAnchorElement>('a[href="/settings/transcoding"]')!)
+      expect(d.path()).toBe('/settings/transcoding')
+    })
+
+    it('signed in, reloaded, then approved on Transcoding by someone else', async () => {
+      const { joined, ended } = signedOut()
+      await signIn(at(`request=${ID}`))
+      const d = await draw(() => <AuthProvider><Gate /></AuthProvider>, { path: at(`request=${ID}`), reload: true })
+      await settle()
+      expect(d.words()).toContain('Let Robin’s Mac mini convert for Lantern House?')
+      joined()
+      ended({ state: 'approved', request: ID, worker: 'Robin’s Mac mini' })
+      await heard(d)
+      expect(d.words()).toContain('Robin’s Mac mini is approved')
+      expect(d.words()).toContain('The Mac moves on by itself. It tests what it converts with, about a minute, then takes plays.')
+      // Not opened by the app, so not its tab to close.
+      expect(d.words()).not.toContain('You can close this tab.')
+    })
+
+    it('turned away, or gone', async () => {
+      for (const [outcome, words] of [
+        [{ state: 'turned-away', request: ID }, 'Robin’s Mac mini was turned away'],
+        [{ state: 'gone', request: ID }, 'That machine is no longer asking'],
+      ] as const) {
+        const { ended } = signedOut()
+        sessionStorage.clear()
+        const d = await signIn()
+        ended(outcome)
+        await heard(d)
+        expect(d.words()).toContain(words)
+        expect(d.words()).not.toContain('is approved')
+      }
+    })
+
+    it('only the sign-in ended while the machine still asks: says so, and signs in again for it', async () => {
+      const { server, ended } = signedOut()
+      let d = await signIn()
+      ended({ state: 'waiting', request: ID })
+      await heard(d)
+      expect(d.words()).toContain('Robin’s Mac mini is still asking')
+      expect(d.words()).toContain('The sign-in made to approve it ended before it was answered. Sign in again to approve it.')
+      expect(d.words()).toContain('Sign in to approve a worker')
+      // A reload says the same.
+      d = await draw(() => <AuthProvider><Gate /></AuthProvider>, { path: forApp, reload: true })
+      await settle()
+      expect(d.words()).toContain('Robin’s Mac mini is still asking')
+      await type(d.input('Name'), 'Robin')
+      await type(d.input('Password'), 'stand-in-password')
+      await press(d.button('Sign in'))
+      await settle()
+      expect(server.sent.filter((x) => x.path === '/api/auth/login').map((x) => (x.body as { forApproval?: string }).forApproval)).toEqual([ID, ID])
+      expect(d.words()).toContain('Let Robin’s Mac mini convert for Lantern House?')
+      expect(d.words()).not.toContain('still asking')
+    })
+
+    it('made in another tab, which this tab knows only from the status: ended without a word of how, says it ended', async () => {
+      const { server } = signedOut()
+      let signedIn = true
+      server.on('GET', '/api/auth/status', () => ({
+        status: 200, body: { setupRequired: false, adminAllowed: true, onAdminNetwork: true, ...(signedIn ? { user: { id: 1, name: 'Robin', isAdmin: true }, forApproval: ID } : { user: null }) },
+      }))
+      const d = await draw(() => <AuthProvider><Gate /></AuthProvider>, { path: forApp })
+      await settle()
+      expect(d.words()).toContain('Let Robin’s Mac mini convert for Lantern House?')
+      expect(signedInToApprove(ID)).toBe(false)
+      signedIn = false
+      server.on('GET', '/api/settings/workers', () => ({ status: 401, body: { type: 'https://watchmy.media/problems/approval-ended', title: 'Unauthorized', status: 401, detail: 'ended' } }))
+      await heard(d)
+      expect(d.words()).toContain('This sign-in has ended')
+    })
+
+    it('without a word of how, that the sign-in ended', async () => {
+      const { ended } = signedOut()
+      const d = await signIn()
+      ended()
+      await heard(d)
+      expect(d.words()).toContain('This sign-in has ended')
+      expect(d.words()).not.toContain('signed out: you signed in only')
+    })
+  })
+
   it('an ordinary sign-in in the tab after the card, then back to the page: its ways out leave it signed in', async () => {
     const { server, joined, ended } = signedOut()
     const d = await signIn()
     await press(d.button('Approve'))
     joined()
-    ended()
+    ended({ state: 'approved', request: ID, worker: 'Robin’s Mac mini' })
     await heard(d)
-    expect(d.words()).toContain('This sign-in has ended')
+    expect(d.words()).toContain('Robin’s Mac mini is approved')
     await press(document.querySelector<HTMLAnchorElement>('a[href="/settings/transcoding"]')!)
     await type(d.input('Name'), 'Robin')
     await type(d.input('Password'), 'stand-in-password')
@@ -1061,7 +1161,7 @@ describe('the sign-in made for the approval', () => {
     await settle()
     expect(server.sent.filter((x) => x.path === '/api/auth/login').at(-1)?.body).not.toHaveProperty('forApproval')
     // Nothing of the approval's sign-in is left for this tab to say.
-    expect(approvalSignInEnded(ID)).toBe(false)
+    expect(approvalSignInEnded(ID)).toBeNull()
     // Back in the browser's history: the approval page, in the same tab.
     await act(async () => { d.router.history.back() })
     await settle()

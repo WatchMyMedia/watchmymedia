@@ -382,11 +382,18 @@ the user asks in this conversation; see Authority in the root file.
   through `FlowFrame`'s `leaving`) signs it out before handing back,
   counting the 401 for a sign-in the server ended first as signed out, and
   says a failure with Try signing out again. A browser that arrived signed
-  in, or signed in again since, stays so. The sign-in card then says how
-  the page answered, or, when a call found the sign-in ended before the
-  page could say, that it has ended. The tab keeps a record of the sign-in
-  and whether it ended in sessionStorage (`src/lib/appLink.ts`), so a
-  reload says the same, until anyone signs in or out. Each change of state is said
+  in, or signed in again since, stays so. Once that sign-in has ended,
+  every call it makes is refused with a 401 `approval-ended` that says how
+  the request ended (`outcome`: approved, as the worker the server names;
+  turned away; gone; or waiting, when only the sign-in ended), which
+  `signedOutWatch` passes on with its sign-out and `approvalEndedBy` reads
+  from an error. The sign-in card then says how the page answered, or else
+  what the server said (`approvalEndedWords` in `src/lib/approvalWords.ts`,
+  kept out of `src/lib/workers.ts` since the card is in the first bundle), and
+  for a request still waiting offers to sign in again for it. The tab keeps
+  a record of the sign-in, how it ended and the machine the page showed in
+  sessionStorage (`src/lib/appLink.ts`), so a reload says the same, until
+  anyone signs in or out. Each change of state is said
   in a polite live region, and the new card's heading takes focus unless
   focus is on something still on the page (`FlowFrame`'s `arrived`). A cluster and Docker Compose
   still join with a key in their file (Kubernetes and Docker Compose in Add

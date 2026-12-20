@@ -12,6 +12,8 @@
 // approval. A browser that was signed in when it arrived, and any link
 // without from=app, change nothing.
 
+import type { ApprovalOutcome } from '../api/approvalEnded'
+import type { Named } from './approvalWords'
 import { isCode, normalizeCode } from './pairing'
 
 /** What /link's address says. */
@@ -73,9 +75,9 @@ export function forgetSignedInForApp() {
 // Close, Exit, the breadcrumb, Open Transcoding): a browser that arrived
 // signed in, or signed in again later, stays signed in. The sign-in card
 // then shows how the approval was answered, or, when the server ended the
-// session before the page could say, that it has ended. The tab keeps a
-// record of each for the request, so a reload says the same, until anyone
-// signs in or out.
+// session before the page could say, how the server says the request
+// ended (its 401's outcome). The tab keeps a record of each for the
+// request, so a reload says the same, until anyone signs in or out.
 
 const APPROVAL_SIGN_IN = 'wmm.approvalSignIn.'
 
@@ -83,8 +85,10 @@ const APPROVAL_SIGN_IN = 'wmm.approvalSignIn.'
 type ApprovalSignIn = {
   /** Made here, and not known to have ended. */
   made?: boolean
-  /** Ended before the page could say how. */
-  ended?: boolean
+  /** Ended before the page could say how, and how the server said it ended, when it said. */
+  ended?: { outcome?: ApprovalOutcome }
+  /** The machine as the page showed it, for the sign-in card's words. */
+  machine?: Named
 }
 
 function readSignIn(request: string): ApprovalSignIn | null {
@@ -134,15 +138,34 @@ export function forgetSignedInToApprove(request: string) {
   }
 }
 
-/**
- * Whether the sign-in made here for this request has ended before the
- * page said how, for its sign-in card: the card found it signed out. Kept
- * from then on, after a reload too, in place of the note that it was made.
- */
-export function approvalSignInEnded(request: string): boolean {
+/** The machine the page shows, for the sign-in card's words once the sign-in made here for it ends. Kept only with that sign-in. */
+export function noteApprovingMachine(request: string, machine: Named) {
   const kept = readSignIn(request)
-  if (kept?.made) writeSignIn(request, { ended: true })
-  return !!kept?.made || !!kept?.ended
+  if (kept && kept.machine?.name !== machine.name) writeSignIn(request, { ...kept, machine: { name: machine.name, install: machine.install, system: { os: machine.system?.os } } })
+}
+
+/**
+ * The sign-in made for this request ended before the page said how: the
+ * server refused a call with how the request ended, or the sign-in card
+ * found it signed out. Kept for the sign-in card, after a reload too, in
+ * place of the note that it was made.
+ */
+export function noteApprovalEnded(request: string, outcome?: ApprovalOutcome) {
+  const kept = readSignIn(request)
+  writeSignIn(request, { ended: { outcome: outcome ?? kept?.ended?.outcome }, machine: kept?.machine })
+}
+
+/**
+ * How the sign-in made here for this request ended, for its sign-in card:
+ * as the server said, or, when it was made here and has ended with no
+ * word of how, that it ended, which is kept from then on.
+ */
+export function approvalSignInEnded(request: string): { outcome?: ApprovalOutcome; machine?: Named } | null {
+  const kept = readSignIn(request)
+  if (!kept) return null
+  if (kept.made && !kept.ended) noteApprovalEnded(request)
+  else if (!kept.ended) return null
+  return { outcome: kept.ended?.outcome, machine: kept.machine }
 }
 
 let answered: { request: string; words: { title: string; lede: string } } | null = null
@@ -165,17 +188,6 @@ export function approvalAnsweredHere(request: string | null): { title: string; l
 /** Signing out after answering didn't work, or someone signed in again: there is no answer to show on a sign-in card. */
 export function forgetApprovalAnswered() {
   answered = null
-}
-
-/**
- * The sign-in card on the approval page, once the server ended the sign-in
- * made there before the page could say how: the request ended (approved,
- * turned away, its grant taken back, or run out), and only the machine,
- * or Transcoding, can say which.
- */
-export const APPROVAL_SIGN_IN_ENDED = {
-  title: 'This sign-in has ended',
-  lede: 'It was only for approving a machine, so it ended when the machine’s request did. Transcoding says how it went.',
 }
 
 /** A sign-in only for an approval that the server refused, as the sign-in card says it: nobody was signed in. */

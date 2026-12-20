@@ -11,9 +11,10 @@ import { SignInCheck } from '../components/SignInCheck'
 import { usePasskeySignIn } from '../components/usePasskeySignIn'
 import { useApprovalLink } from '../components/approvalLink'
 import {
-  APPROVAL_SIGN_IN_ENDED, approvalAnsweredHere, approvalRefusalWords, approvalSignInEnded, forgetApprovalAnswered, forgetApprovalSignIns, appLinkCode, forgetSignedInForApp, forgetSignedInToApprove,
-  linkSearch, noteSignedInForApp, noteSignedInToApprove,
+  approvalAnsweredHere, approvalRefusalWords, approvalSignInEnded, forgetApprovalAnswered, forgetApprovalSignIns, appLinkCode, forgetSignedInForApp, forgetSignedInToApprove, linkSearch,
+  noteSignedInForApp, noteSignedInToApprove,
 } from '../lib/appLink'
+import { approvalEndedWords, stillAskingWords } from '../lib/approvalWords'
 import { gaveToken, tokenToSend, type CheckToken } from '../lib/checkToken'
 import { parseSettingsPath } from '../lib/settingsRoutes'
 
@@ -70,11 +71,12 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
   // Answered on the approval page, which ended the sign-in made for it: say so, with nothing to sign in to.
   const answeredHere = approving ? approvalAnsweredHere(forApproval) : null
   // The server ended the sign-in made here for the approval, with its
-  // request, before the page could say how. Read once, as signing in here
-  // notes it again. It stays for a reload, and the page's own ending, if it
-  // is still on its way, says how it was answered, which this card then
-  // shows instead.
-  const [ended] = useState(() => !!approving && !!forApproval && !approvalAnsweredHere(forApproval) && approvalSignInEnded(forApproval))
+  // request, before the page could say how: as the server said in the
+  // refusal that ended it, or, when no call heard, that it ended. Read
+  // once, as signing in here notes it again. It stays for a reload, and the
+  // page's own ending, if it is still on its way, says how it was
+  // answered, which this card then shows instead.
+  const [ended] = useState(() => (approving && forApproval && !approvalAnsweredHere(forApproval) ? approvalSignInEnded(forApproval) : null))
   if (answeredHere) {
     return (
       <Card serverName={serverName} title={answeredHere.title} sub={answeredHere.lede}>
@@ -83,10 +85,13 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
     )
   }
 
-  // Said on the approval page alone, which its link to Transcoding leaves.
-  if (approving && ended) {
+  // Only the sign-in ended while the machine still asks: it may sign in again, below. Said on the approval page alone, which its link to Transcoding leaves.
+  const stillAsking = approving && ended?.outcome?.state === 'waiting' ? stillAskingWords(ended.machine) : null
+  if (approving && ended && !stillAsking) {
+    const words = approvalEndedWords(ended.outcome, ended.machine, approval.fromApp)
     return (
-      <Card serverName={serverName} title={APPROVAL_SIGN_IN_ENDED.title} sub={APPROVAL_SIGN_IN_ENDED.lede}>
+      <Card serverName={serverName} title={words.title} sub={words.lede}>
+        {ended.outcome && <p className="text-[13px] text-neutral-400">This browser is signed out: you signed in only to approve it.</p>}
         <Link to="/settings/transcoding" className="btn btn-primary btn-lg w-full">Sign in to Transcoding</Link>
       </Card>
     )
@@ -115,6 +120,12 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
       : 'Forgot your password? An admin of this server can set a new one.'
   return (
     <Card serverName={serverName} title={title} sub={sub} foot={foot}>
+      {stillAsking && (
+        <p role="status" className={`rounded-lg border px-3 py-2.5 text-[13px] ${problemLook.info}`}>
+          <b className="block font-semibold">{stillAsking.title}</b>
+          {stillAsking.body}
+        </p>
+      )}
       {passkey.problem && (
         <p role={passkey.problem.tone === 'err' ? 'alert' : 'status'} className={`rounded-lg border px-3 py-2.5 text-[13px] ${problemLook[passkey.problem.tone]}`}>
           <b className="block font-semibold">{passkey.problem.title}</b>
