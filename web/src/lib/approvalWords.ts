@@ -35,28 +35,37 @@ export function isApp(install?: string): boolean {
 export type Named = { name: string; install?: string; system?: { os?: string } }
 
 /**
+ * "Mac" or "PC" for a machine the WatchMyMedia app runs on, by how it was
+ * installed; null for any other, whatever it is called.
+ */
+export function appMachine(r: Pick<Named, 'install'>): 'Mac' | 'PC' | null {
+  if (!isApp(r.install)) return null
+  return machineKind(r.install) === 'mac' ? 'Mac' : 'PC'
+}
+
+/**
  * "the Mac", "the PC", "nas-box": what the approval's words call the
  * machine, on a page its own app opened. Never "this Mac": the app opens
  * the page on the machine asking, but its link can be opened anywhere.
  */
 export function theMachine(r: Named): string {
-  const kind = machineKind(r.install, r.system?.os)
-  if (isApp(r.install) && kind === 'mac') return 'the Mac'
-  if (isApp(r.install) && kind === 'pc') return 'the PC'
-  return r.name
+  const app = appMachine(r)
+  return app ? `the ${app}` : r.name
 }
 
-/** A machine's words at the start of a sentence: "The Mac", or its name as it is. */
-export const sentenceStart = (m: string) => (m.startsWith('the ') ? `The ${m.slice(4)}` : m)
+/** The machine at the start of a sentence: "The Mac", or its name as it is ("the den" stays so). */
+export function machineAtStart(r: Named): string {
+  const app = appMachine(r)
+  return app ? `The ${app}` : r.name
+}
 
 /** Once approved: what happens now, said where it was approved. */
 export function approvedWords(r: Named, fromApp = false): { title: string; lede: string } {
-  const m = theMachine(r)
-  const app = m.startsWith('the ')
+  const app = appMachine(r)
   const tests = 'It tests what it converts with, about a minute, then takes plays.'
   return {
     title: `${r.name} is approved`,
-    lede: [app ? `The ${m.slice(4)} moves on by itself.` : '', tests, fromApp ? 'You can close this tab.' : app ? '' : 'Its page says how the test went.'].filter(Boolean).join(' '),
+    lede: [app ? `The ${app} moves on by itself.` : '', tests, fromApp ? 'You can close this tab.' : app ? '' : 'Its page says how the test went.'].filter(Boolean).join(' '),
   }
 }
 

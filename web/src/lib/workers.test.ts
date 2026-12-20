@@ -395,6 +395,21 @@ describe('joining by approval', () => {
     expect(turnedAwayWords(request()).lede).toBe('It can’t ask again for a day. Nothing was made for it.')
   })
 
+  it('says the app’s words by how a machine was installed, never by its name: “the den” on Linux is called by its name', () => {
+    const den = request({ name: 'the den' })
+    expect(approveWords(den, 'Lantern House', 'Robin', true).fine).toBe('Signed in as Robin, an admin. the den gets its own key; your password stays with the server.')
+    expect(approveWords(den, 'Lantern House', 'Robin').fine).toBe('Signed in as Robin, an admin. the den gets its own key; your password stays with the server.')
+    expect(approvedWords(den).lede).toBe('It tests what it converts with, about a minute, then takes plays. Its page says how the test went.')
+    expect(codeFieldWords(den).hint).toMatch(/^In the terminal where you ran the command/)
+    const joined = worker('the den', { ownKey: true, install: 'deb', joined: true, used: 1 })
+    expect(joinReadyWords(joined, hub({ workers: [joined] })).changed).toContain('the den has a key of its own, kept on it. Removing it on its page revokes the key.')
+    const removing = removeMachineWords(joined)
+    expect(removing.detail).toBe('Its 1 play move to another machine and it stops at once. To bring it back, start it again and approve it when it asks.')
+    expect(removing.back).toBe('To bring it back, start it again and approve it when it asks.')
+    // The app's own installs are the Mac and the PC, whatever they are called.
+    expect(removeMachineWords(macWorker({ joined: true, used: 0 })).detail).toBe('Nothing is converting on it now, and it stops at once. The Mac says it was removed. To bring it back, set it up there and approve it again.')
+  })
+
   it('hands the machine’s own app a grant to finish with, and finds the worker the request became', () => {
     expect(grantReturn('r2', 'g-1/2+3')).toBe('watchmymedia-worker://approved?request=r2&grant=g-1%2F2%2B3')
     // Firefox opens it in a frame, which the page's content policy has to allow.

@@ -5,7 +5,7 @@ import { APP_RETURN, joinCode } from './joinCode'
 import { plural, relativeTime, resolutionLabel, sentence } from './format'
 import { timeOfDay } from './liveGuide'
 import { encoderLabel } from './transcodingSettings'
-import { isApp, machineKind, sentenceStart, theMachine, type Named } from './approvalWords'
+import { appMachine, isApp, machineAtStart, machineKind, theMachine, type Named } from './approvalWords'
 
 export { approvedWords, isApp, machineKind, notApprovedWords, requestGoneWords, turnedAwayWords, type MachineKind } from './approvalWords'
 
@@ -599,7 +599,7 @@ export function readyGoneWords(name: string): { title: string; body: string } {
 /** The finished screen for a machine joined by approval: what changed and what happens next. */
 export function joinReadyWords(w: Pick<Worker, 'name' | 'install' | 'system'>, hub: Pick<WorkersHub, 'server' | 'workers' | 'placement'>): { title: string; lede: string; changed: string[]; next: string[] } {
   const where = theMachine(w)
-  const app = where.startsWith('the ')
+  const app = !!appMachine(w)
   return {
     title: `${w.name} is converting for this server`,
     lede: 'The next play that needs converting can go to it.',
@@ -952,7 +952,7 @@ export function approveWords(r: Named, serverName: string | undefined, admin: st
   return {
     title: `Let ${r.name} convert for ${server}?`,
     lede: 'It gets files that need converting, and sends the video back. It can’t see accounts or change settings.',
-    fine: `${admin ? `Signed in as ${admin}, an admin. ` : ''}${sentenceStart(fromApp ? theMachine(r) : r.name)} gets its own key; your password stays with the server.`,
+    fine: `${admin ? `Signed in as ${admin}, an admin. ` : ''}${fromApp ? machineAtStart(r) : r.name} gets its own key; your password stays with the server.`,
     typed: fromApp ? '' : `Type the code ${r.name} shows to approve it. A link alone can’t approve a machine.`,
     only: fromApp ? `Approving here lets in ${r.name} and no other: the WatchMyMedia app on it finishes the approval.` : '',
   }
@@ -980,7 +980,7 @@ export function grantWords(r: Named): { finishing: { title: string; lede: string
   return {
     finishing: {
       title: `Finishing on ${m}`,
-      lede: `${sentenceStart(app)} finishes approving it. This page says when it has.`,
+      lede: `The WatchMyMedia app on ${m} finishes approving it. This page says when it has.`,
       wait: `Waiting for ${app}`,
     },
     silent: {
@@ -1057,9 +1057,9 @@ function clause(why: string): string {
  * the code.
  */
 export function codeFieldWords(r: Named): { label: string; hint: string } {
-  const app = isApp(r.install) && theMachine(r)
+  const app = appMachine(r)
   const where = app
-    ? `In the WatchMyMedia app on ${app.replace('the ', 'that ')}.`
+    ? `In the WatchMyMedia app on that ${app}.`
     : r.install === 'docker'
       ? 'In the container’s log: docker logs -f watchmymedia-worker.'
       : 'In the terminal where you ran the command, or in its log.'
@@ -1384,11 +1384,11 @@ export function duplicateWords(w: Pick<Worker, 'name' | 'duplicateFrom'>): { tit
 /** What removing a machine with a key of its own does: the key goes at once. */
 export function removeMachineWords(w: Pick<Worker, 'name' | 'used' | 'joined' | 'install' | 'system'>): { detail: string; lede: string; stops: string[]; deleted: string[]; stays: string[]; back: string } {
   const m = theMachine(w)
-  const app = m.startsWith('the ')
+  const app = !!appMachine(w)
   const plays = w.used ? `Its ${plural(w.used, 'play')} move to another machine` : 'Nothing is converting on it now'
   const back = app ? `To bring it back, set it up on ${m} and approve it again.` : `To bring it back, start it again and approve it when it asks.`
   return {
-    detail: `${plays}${w.joined ? `${w.used ? '' : ','} and it stops at once` : ''}.${app && w.joined ? ` ${sentenceStart(m)} says it was removed.` : ''} ${app ? 'To bring it back, set it up there and approve it again.' : back}`,
+    detail: `${plays}${w.joined ? `${w.used ? '' : ','} and it stops at once` : ''}.${app && w.joined ? ` ${machineAtStart(w)} says it was removed.` : ''} ${app ? 'To bring it back, set it up there and approve it again.' : back}`,
     lede: `Its key is revoked at once${w.joined ? ', so it stops converting for this server' : ''}.`,
     stops: [w.used ? `${w.name}’s ${plural(w.used, 'play')}: each moves to another machine if one can take it, and stops if none can.` : `${w.name} converting for this server.`],
     deleted: ['Its key, and its settings here: Take new plays, Plays at once and its name.'],
