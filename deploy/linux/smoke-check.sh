@@ -1176,6 +1176,9 @@ refute "the server's package is not installed" installed watchmymedia
 check "the worker is still running" systemctl is-active --quiet "$worker"
 
 step "Remove the worker"
+# Stopped first, as the removal stops it, so that its own writes of
+# update.json, as it starts up, don't cross the test's below.
+systemctl stop "$worker"
 # A later try waiting, as after an update that failed, which the removal
 # stops: a move since stopped the one above, as a move does.
 systemctl is-active --quiet "$updates-retry.timer" || { later; ask v99.0.0; }
