@@ -689,3 +689,40 @@ func TestCloseWaitsForWhatTouchesTheDatabase(t *testing.T) {
 		closing(t, p, "a sign-in was being told", func() { close(told) })
 	})
 }
+
+// Once closed, the server starts nothing that would touch the database: a
+// worker dropped after Close (one that joined after it, dropped by Close
+// again) leaves its record as it was, and a request that ends after it
+// tells its sign-ins nothing (the next start signs them out). The second
+// Close waits for anything that did start, so either shows.
+func TestNothingStartsAfterClose(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	p := newServer(t, "ffmpeg", x264)
+	var mu sync.Mutex
+	clock := time.Now().UTC().Truncate(time.Second)
+	p.srv.now = func() time.Time { mu.Lock(); defer mu.Unlock(); return clock }
+	_, made, _ := p.ask(t, mac)
+	told := make(chan Ended, 1)
+	if err := p.srv.ForApproval(made.ID, func(how Ended) { told <- how }); err != nil {
+		t.Fatal(err)
+	}
+	p.srv.Close()
+	joined := db.FormatTime(clock)
+	p.joinAs(t, joinRequest{Key: testKey, Name: "rack", Version: "test"}, nvenc)
+	mu.Lock()
+	clock = clock.Add(time.Minute)
+	mu.Unlock()
+	if err := p.srv.TurnAway(made.ID); err != nil {
+		t.Fatal(err)
+	}
+	p.srv.Close()
+	if rec, err := p.q.GetWorker(ctx, "rack"); err != nil || rec.LastSeen != joined {
+		t.Errorf("the record of a worker dropped after Close: last seen %q, want %q as it joined (%v)", rec.LastSeen, joined, err)
+	}
+	select {
+	case how := <-told:
+		t.Errorf("a sign-in was told %+v after Close", how)
+	default:
+	}
+}

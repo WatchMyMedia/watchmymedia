@@ -243,7 +243,10 @@ func serve(parent context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = conn.Close() }()
+	// The database closes last, after the workers server once there is
+	// one (lastToClose).
+	last := &lastToClose{database: conn}
+	defer last.close()
 	if err := db.Migrate(ctx, conn); err != nil {
 		return err
 	}
@@ -611,6 +614,7 @@ func serve(parent context.Context) error {
 	if err != nil {
 		return fmt.Errorf("workers: %w", err)
 	}
+	last.workers = pool
 	router, _ := api.New(api.Deps{Version: version, Host: cfg.Updates.Host, Queries: queries, Log: log, Bus: bus, Scanner: sc, Shares: shareSignIns, Matcher: matcher,
 		AdaptiveHLS: cfg.Transcode.AdaptiveHLS, Images: imageCache.Handler(), Artwork: customArt, ImagesDir: imageCache.Dir(), Playback: sessions, Subtitles: subtitles, OnlineSubtitles: online, Keyframes: keyframes, Sidecars: subtitleFiles, Prober: prober, Auth: authSvc,
 		Settings: store, TMDB: tmdbClient, Conn: conn, DataDir: cfg.DataDir, ConfigFile: cfg.File, DefaultHWAccel: cfg.Transcode.HWAccel, DefaultHWDevice: cfg.Transcode.HWDevice,
@@ -633,9 +637,8 @@ func serve(parent context.Context) error {
 	sessions.SetPlacer(pool)
 	handler := workers.Front(router, guard.Middleware(pool), workerKeys.Any)
 	// Stopping, the server forgets its workers first, so its plays' runs
-	// on them end at once; and the database closes only once what that
-	// writes (each worker's record saying when it left) is written.
-	defer pool.Close()
+	// on them end at once; lastToClose closes it again, waiting for what
+	// it still writes, before the database.
 	defer context.AfterFunc(ctx, pool.Close)()
 	log.Info("workers", "key", workerKeys.Any(), "key_in_config", cfg.Workers.Key != "", "placement", pool.Placement(), "placement_in_config", pool.PlacementConfigured())
 
