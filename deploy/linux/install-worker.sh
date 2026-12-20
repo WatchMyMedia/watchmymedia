@@ -303,6 +303,8 @@ installed() {
 
 # The repository's entry and the key that signs it, where either is missing.
 # Both packages install the same two files, and an update leaves them alone.
+# What it adds is in added, which remove_added takes away again.
+added=
 add_repository() {
   case $kind in
     deb)
@@ -313,10 +315,12 @@ add_repository() {
         first_key "$work/served" "$work/key" || : > "$work/key"
         check_key "$work/key" "$base/apt/watchmymedia-archive-keyring.gpg"
         install -m 0644 "$work/key" "$apt_key"
+        added="$added $apt_key"
       fi
       if [ ! -e "$apt_entry" ]; then
         apt_entry_text > "$work/entry"
         install -m 0644 "$work/entry" "$apt_entry"
+        added="$added $apt_entry"
         say "Added WatchMyMedia's apt repository: $apt_entry"
       fi
       ;;
@@ -333,14 +337,33 @@ add_repository() {
         check_key "$work/key" "$base/rpm/RPM-GPG-KEY-watchmymedia"
         mkdir -p "${dnf_key%/*}"
         install -m 0644 "$work/key.asc" "$dnf_key"
+        added="$added $dnf_key"
       fi
       if [ ! -e "$dnf_entry" ]; then
         dnf_entry_text > "$work/entry"
         install -m 0644 "$work/entry" "$dnf_entry"
+        added="$added $dnf_entry"
         say "Added WatchMyMedia's dnf repository: $dnf_entry"
       fi
       ;;
   esac
+}
+
+# remove_added: takes away the entry and key this run added, after an
+# install that failed, so that apt and dnf don't go on reading a repository
+# for a package that isn't there, nor trusting its key. Not once any of the
+# package is on the machine: they are its own files then.
+remove_added() {
+  [ -n "$added" ] || return 0
+  case $kind in
+    # shellcheck disable=SC2016 # dpkg-query's own field
+    deb) case $(dpkg-query -W -f='${Status}' "$package" 2>/dev/null) in '' | *' not-installed') ;; *) return 0 ;; esac ;;
+    rpm) if rpm -q --quiet "$package" 2>/dev/null; then return 0; fi ;;
+  esac
+  for path in $added; do
+    rm -f "$path"
+  done
+  say "Took away what this added for the install:$added"
 }
 
 # An entry already in place is kept: it is the package's own, or a
@@ -709,8 +732,10 @@ main() {
     say "The WatchMyMedia worker is installed already."
   else
     add_repository
-    install_package
-    installed "$package" || fail "$package did not install"
+    if ! install_package || ! installed "$package"; then
+      remove_added
+      fail "$package did not install"
+    fi
   fi
 
   changed=no

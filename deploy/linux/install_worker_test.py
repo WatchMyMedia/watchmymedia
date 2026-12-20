@@ -71,17 +71,21 @@ STUBS = {
     'id': 'echo "${STUB_UID:-0}"',
     'uname': 'case "$1" in -s) echo "${STUB_SYSTEM:-Linux}" ;; -m) echo "${STUB_MACHINE:-x86_64}" ;; esac',
     'dpkg': 'echo "${STUB_ARCH:-amd64}"',
-    'dpkg-query': 'eval "package=\\${$#}"; [ -e "$STATE/installed-$package" ] && echo "install ok installed"',
+    # STATE/status-PACKAGE: dpkg's status for a package it has unpacked.
+    'dpkg-query': ('eval "package=\\${$#}"; [ -e "$STATE/status-$package" ] && exec cat "$STATE/status-$package"; '
+                   '[ -e "$STATE/installed-$package" ] && echo "install ok installed"'),
     'rpm': 'eval "package=\\${$#}"; [ -e "$STATE/installed-$package" ]',
     'apt-get': '''log "apt-get $*"
 # Whatever it reads would be the rest of a piped script.
 cat >/dev/null
 case "$*" in
-  *install*) touch "$STATE/installed-watchmymedia-worker"
+  *install*) [ -e "$STATE/install-fails" ] && exit 100
+             touch "$STATE/installed-watchmymedia-worker"
              [ -e "$ROOT/etc/watchmymedia-worker/worker.env" ] || cp "$WORKER_ENV" "$ROOT/etc/watchmymedia-worker/worker.env" ;;
 esac''',
     'dnf': '''log "dnf $*"
 cat >/dev/null
+[ -e "$STATE/install-fails" ] && exit 1
 touch "$STATE/installed-watchmymedia-worker"
 [ -e "$ROOT/etc/watchmymedia-worker/worker.env" ] || cp "$WORKER_ENV" "$ROOT/etc/watchmymedia-worker/worker.env"''',
     # The repositories' key, as the downloads site serves it.
@@ -266,6 +270,39 @@ class InstallWorkerTest(unittest.TestCase):
         self.assertIn('dnf install -y watchmymedia-worker', made)
         self.assertFalse([call for call in made if call.startswith('apt-get')])
         self.assertIn('Code: 7KQ2\n', result.stdout)
+
+    def test_an_install_that_fails_takes_away_the_repository_it_added(self):
+        # apt and dnf would otherwise go on reading a repository, and
+        # trusting its key, for a package that isn't there.
+        (self.state / 'install-fails').touch()
+        for kind, entry, key in (('deb', 'etc/apt/sources.list.d/watchmymedia.sources',
+                                  'usr/share/keyrings/watchmymedia-archive-keyring.gpg'),
+                                 ('rpm', 'etc/yum.repos.d/watchmymedia.repo', 'etc/pki/rpm-gpg/RPM-GPG-KEY-watchmymedia')):
+            with self.subTest(kind=kind):
+                result, made = self.run_script(kind=kind)
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn('watchmymedia-worker did not install', result.stderr)
+                self.assertFalse((self.root / entry).exists())
+                self.assertFalse((self.root / key).exists())
+                self.assertIn(f'Took away what this added for the install: {self.root}/{key} {self.root}/{entry}\n',
+                              result.stdout)
+                # What was there before this run stays: a person's, or the
+                # package's from before.
+                (self.root / entry).write_text('a person\'s\n')
+                (self.root / key).write_text('a key\n')
+                result, _ = self.run_script(kind=kind)
+                self.assertNotEqual(0, result.returncode)
+                self.assertEqual('a person\'s\n', (self.root / entry).read_text())
+                self.assertEqual('a key\n', (self.root / key).read_text())
+                self.assertNotIn('Took away', result.stdout)
+                (self.root / entry).unlink()
+                (self.root / key).unlink()
+        # Once dpkg has unpacked the package, they are its own files.
+        (self.state / 'status-watchmymedia-worker').write_text('install ok half-configured')
+        result, _ = self.run_script()
+        self.assertNotEqual(0, result.returncode)
+        self.assertTrue((self.root / 'etc/apt/sources.list.d/watchmymedia.sources').exists())
+        self.assertNotIn('Took away', result.stdout)
 
     def test_the_entries_it_writes_are_the_packages_own(self):
         # So that dpkg and rpm find the file they install already there, as
