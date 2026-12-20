@@ -42,8 +42,9 @@ at the end, says what has run where.
   Linux command prints, or in `docker logs`. Settings › Transcoding lists the machines asking,
   with each one's name, system and address. Approve… takes the code the machine shows; Turn away
   keeps it and its address from asking again for a day, which Undo or Let it ask again takes
-  back. A request waits ten minutes, five can wait at once, two from one address, and only
-  machines on the local network can ask.
+  back. A request waits ten minutes and five can wait at once, and only machines on the local
+  network can ask. Machines asking from one address never take each other's places, and one
+  address can't keep a machine from elsewhere out.
 - Each machine makes a key pair of its own and keeps the private half: approving records the
   public half, so no secret crosses the network. The server signs what it tells a worker with a
   key pair of its own, which the worker learns from the command Add a worker gives or when it
@@ -160,8 +161,9 @@ at the end, says what has run where.
 - Removing it has the worker leave its server and takes its folder, on Debian, Ubuntu and Fedora
   alike. It can't be installed beside the server's package.
 - The server's package keeps its own worker service, off until you turn it on, now in the same
-  sandbox: it is no longer in the `video` group, `/home` is hidden from it, and its folder is
-  `/var/lib/watchmymedia-worker`.
+  sandbox and on the worker's own `watchmymedia-worker` account rather than the server's. It
+  can't see the server's folders or `/home`, it is no longer in the `video` group, and its
+  folder is `/var/lib/watchmymedia-worker`.
 
 **Fixes**
 
@@ -191,18 +193,19 @@ at the end, says what has run where.
   in tests that press their buttons against a stand-in server, and before their last changes in
   a browser, at desktop and phone width, against a throwaway server with real workers asking.
   The Mac app's tests ran on a Mac, and its bundle was built and its signature checked, but the
-  built app has never been opened as a worker; its installer moved throwaway apps, signed ad
-  hoc, up and down a version with macOS's own disk image, copy and signing tools on macOS 27.3.
-  The Windows app ran only on GitHub's Windows machines: its installer, its two services, a
-  standard user's tray, and an update from 3.3.0 to 3.3.1 as Windows' task runs it, with
-  installers signed by a certificate made for the run and a stand-in for the worker program. The
-  Linux packages were installed, run in their sandbox, updated and removed in arm64 containers
-  of all six releases. With this release's server, on Debian 13 and Fedora 45, the command
-  showed the code the worker asked with, and a worker given a key joined, moved itself up to its
-  server's version and left its server when removed. amd64 ran only in GitHub's containers. Not
-  tried yet: a real Windows PC, a Mac's service registered with launchd, a Developer ID build
-  updating over another, the approval page handing back to a real Mac or PC app, finding servers
-  on a real network, a GPU on any system, SELinux enforcing, a 3.2.3 worker tying its key to its
+  built app has never been opened; its installer moved throwaway apps, signed ad hoc, up and
+  down a version with macOS's own disk image, copy and signing tools on macOS 27.3. The Windows
+  app ran only on GitHub's Windows machines: its installer, its two services, a standard user's
+  tray, an install moved aside from a folder the PC's users could change and one moved out from
+  under a folder they could rename, and an update from 3.3.0 to 3.3.1 as Windows' task runs it,
+  with installers signed by a certificate made for the run and a stand-in for the worker
+  program. The Linux packages were installed, run in their sandbox, updated and removed in arm64
+  containers of all six releases, with this release's server: the command showed the code the
+  worker asked with, a worker given a key joined, the update unit moved it down a version and
+  back, and it left its server when removed. amd64 ran only in GitHub's containers. Not tried
+  yet: a real Windows PC, a Mac's service registered with launchd, a Developer ID build updating
+  over another, the approval page handing back to a real Mac or PC app, finding servers on a
+  real network, a GPU on any system, SELinux enforcing, a 3.2.3 worker tying its key to its
   pair, and a screen reader on the new pages and windows; no beta of this release ran.
 
 ## 3.2.3
