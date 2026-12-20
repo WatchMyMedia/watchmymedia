@@ -1572,3 +1572,24 @@ func TestAnswersOnlyToTheAsker(t *testing.T) {
 		t.Errorf("the machine that asked: %d %+v", status, a)
 	}
 }
+
+// Approve, which the admin's route calls with what was typed, approves
+// nothing without a code: a request is looked up with no code only to
+// sign in for it or grant it, which approve nothing themselves.
+func TestApproveNeedsACode(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	_, req := withNewKey(mac)
+	status, made, why := p.askFrom(t, req, "192.168.77.40")
+	if status != http.StatusOK {
+		t.Fatalf("asking: %d %+v", status, why)
+	}
+	for _, code := range []string{"", "  "} {
+		if _, err := p.srv.Approve(t.Context(), made.ID, code, "admin"); !errors.Is(err, ErrWrongCode) {
+			t.Errorf("approved with the code %q: %v", code, err)
+		}
+	}
+	if _, err := p.srv.Approve(t.Context(), made.ID, made.Code, "admin"); err != nil {
+		t.Errorf("approving with its code: %v", err)
+	}
+}
