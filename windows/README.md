@@ -187,7 +187,8 @@ X…**, and Windows asks for an administrator only after that click. Either way
 the version comes from `releases.json` on the download site. The installer's
 size, SHA-256 and update signature must match the list, as WinSparkle checks,
 its Authenticode signature must be the publisher's in `signing-identity.json`,
-and its version resource must say the version asked for; nothing that fails is
+and none of its certificates revoked (when Windows can reach the authorities to
+ask), and its version resource must say the version asked for; nothing that fails is
 installed. Until the list has it, setup says so. The menu says when a try
 failed, and when a folder someone else made is in the update's way, which to
 delete. A server's menu has **Make this PC a worker…**; each way asks

@@ -134,7 +134,12 @@ This is a separate, pure-Go module. The server remains in `server/`.
     match the list's entry, and its Authenticode signature is the publisher's
     by the identity `signing-identity.json` names (`release.Authenticode`,
     WinVerifyTrust, in Go: `signing-lib.ps1` needs PowerShell 7), and its
-    version resource says the version asked for. Never older than the floor,
+    version resource says the version asked for. WinVerifyTrust checks
+    revocation of every certificate but the root and refuses a revoked one;
+    only when it can't reach an authority (offline, a proxy) does
+    `release.Verify` check again without revocation and take it, on purpose,
+    so a PC that can fetch the installer still updates. A timestamp counts
+    only when WinVerifyTrust checked a counter-signer of it without fault. Never older than the floor,
     3.3.0, the first release with a worker. No one need be there: the
     program writes a Windows event, and the scheduled task
     `\WatchMyMedia\Worker update`, which the installer registers and only the

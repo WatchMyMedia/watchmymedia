@@ -38,6 +38,9 @@ type Signature struct {
 	// Signer's certificate, and Root, the top of the chain Windows built.
 	Signer, Root *x509.Certificate
 	Timestamped  bool
+	// Revocation is whether Windows learned that no certificate in the
+	// chain was revoked; false when it couldn't ask (see Verify).
+	Revocation bool
 }
 
 // Check says why the signature isn't the identity's, or nil, as

@@ -4,6 +4,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -65,6 +66,7 @@ type cryptProviderSgnr struct {
 	signer         uintptr
 	err            uint32
 	counterSigners uint32
+	counterSigner  unsafe.Pointer // CRYPT_PROVIDER_SGNR[counterSigners]
 }
 
 // cryptProviderCert is the start of CRYPT_PROVIDER_CERT.
@@ -74,17 +76,54 @@ type cryptProviderCert struct {
 }
 
 // Verify has Windows check a file's Authenticode signature, as
-// verify-installer.ps1's Get-AuthenticodeSignature does, without checking
-// revocation, and says whose it is.
+// verify-installer.ps1's Get-AuthenticodeSignature does, and says whose it
+// is. Windows also asks each certificate's authority whether it was
+// revoked, every one in the chain but the root, the signer's and the
+// timestamp's: a revoked one is refused. When Windows can't find out (no
+// network to the authority, or a proxy in the way), the signature is
+// checked again without asking and taken, with Revocation false: a PC
+// that fetched the installer but can't reach a revocation list still
+// updates, and a revoked certificate is refused wherever Windows can tell.
 func Verify(file string) (Signature, error) {
+	s, err := verify(file, windows.WTD_REVOKE_WHOLECHAIN)
+	if err == nil {
+		s.Revocation = true
+		return s, nil
+	}
+	if revocationUnknown(err) {
+		return verify(file, windows.WTD_REVOKE_NONE)
+	}
+	return s, err
+}
+
+// revocationUnknown reports whether Windows refused a signature only
+// because it couldn't learn whether a certificate was revoked: never for
+// one it learned was revoked, or any other fault.
+func revocationUnknown(err error) bool {
+	var e syscall.Errno
+	if !errors.As(err, &e) {
+		return false
+	}
+	switch windows.Handle(e) {
+	case windows.CERT_E_REVOCATION_FAILURE, windows.CRYPT_E_REVOCATION_OFFLINE, windows.CRYPT_E_NO_REVOCATION_CHECK:
+		return true
+	}
+	return false
+}
+
+// verify is Verify with revocation checked as revocation says.
+func verify(file string, revocation uint32) (Signature, error) {
 	path, err := windows.UTF16PtrFromString(file)
 	if err != nil {
 		return Signature{}, err
 	}
 	info := windows.WinTrustFileInfo{FilePath: path}
 	info.Size = uint32(unsafe.Sizeof(info))
-	data := windows.WinTrustData{UIChoice: windows.WTD_UI_NONE, RevocationChecks: windows.WTD_REVOKE_NONE,
+	data := windows.WinTrustData{UIChoice: windows.WTD_UI_NONE, RevocationChecks: revocation,
 		UnionChoice: windows.WTD_CHOICE_FILE, StateAction: windows.WTD_STATEACTION_VERIFY, FileOrCatalogOrBlobOrSgnrOrCert: unsafe.Pointer(&info)}
+	if revocation != windows.WTD_REVOKE_NONE {
+		data.ProvFlags = windows.WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT
+	}
 	data.Size = uint32(unsafe.Sizeof(data))
 	err = windows.WinVerifyTrustEx(windows.InvalidHWND, &windows.WINTRUST_ACTION_GENERIC_VERIFY_V2, &data)
 	defer func() {
@@ -104,7 +143,7 @@ func Verify(file string) (Signature, error) {
 	}
 	// Windows' memory, kept until the state closes, not Go's.
 	sg := *(**cryptProviderSgnr)(unsafe.Pointer(&p))
-	s := Signature{Timestamped: sg.counterSigners > 0}
+	s := Signature{Timestamped: timestamped(sg)}
 	if sg.certs == 0 || sg.chain == nil {
 		return s, errors.New("its signer has no certificate")
 	}
@@ -126,4 +165,24 @@ func Verify(file string) (Signature, error) {
 	}
 	s.Root, err = cert(sg.certs - 1)
 	return s, err
+}
+
+// timestamped reports whether Windows found a timestamp on the signature
+// and checked it: a counter-signer, of either kind (an RFC 3161 timestamp,
+// in the signature's unauthenticated attributes, or an older Authenticode
+// counter-signature), that Windows found no fault in.
+func timestamped(sg *cryptProviderSgnr) bool {
+	if sg.counterSigners == 0 || sg.counterSigner == nil {
+		return false
+	}
+	stride := uintptr(*(*uint32)(sg.counterSigner))
+	if stride < unsafe.Offsetof(cryptProviderSgnr{}.counterSigners) {
+		return false
+	}
+	for i := range sg.counterSigners {
+		if c := (*cryptProviderSgnr)(unsafe.Add(sg.counterSigner, uintptr(i)*stride)); c.err == 0 {
+			return true
+		}
+	}
+	return false
 }
