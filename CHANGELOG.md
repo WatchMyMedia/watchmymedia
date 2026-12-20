@@ -5,6 +5,182 @@ What each release changes, newest first, written for the people who run WatchMyM
 workflow puts the section on the GitHub release. A pre-release such as
 `v0.4.0-rc.1` uses the section of the release it leads to.
 
+## 3.3.0
+
+A Mac, a Windows PC or a Linux machine can now convert plays for your server without running a
+server of its own. On a Mac or a PC, the WatchMyMedia app asks on first launch what the computer
+is for: choose Help my server convert video. On Debian, Ubuntu or Fedora, one command installs
+the new `watchmymedia-worker` package, and the Docker image starts a worker the same way. The
+worker finds the server on your network, asks to join and shows a four-character code. An admin
+types that code in Settings › Transcoding, once, or signs in from the Mac or PC's own app and
+approves it there; no key is copied from one machine to another. From then on a Mac, PC or Linux
+worker moves to whatever version its server runs, newer or older, by itself. This release changes
+the server, with the web app it serves, the Mac app, the Windows app and the Linux packages; the
+phone, tablet and TV apps stay at 3.2.2, and the Cast receiver has no changes. The Mac and Windows
+apps' workers have not run on a real Mac or PC outside their tests, and no worker has converted on
+a GPU yet; "What was tested", at the end, says what has run where.
+
+- This release changes the server's database. Back up before updating: Settings › Backups › Back
+  up now, or `watchmymedia backup`. Going back to 3.2.3 afterwards needs that backup.
+- The server is at API level 48, which adds the admin's routes for machines that ask to join,
+  and a sign-in made only to approve one. The phone, tablet and TV apps don't use them, so they
+  work the same with any 3.2 or 3.3 server.
+- **Workers keys made by 3.2.3.** A workers key now stands for a key pair, and the server keeps
+  only its public half. A key made in Settings › Transcoding before this release is tied to its
+  pair the first time a worker joins with it. A worker of 3.3.0 can do that only in the first 30
+  days after the server is updated: after that it is refused a key no worker has used, as if the
+  key were revoked, so make a new one. A key set as `WATCHMYMEDIA_WORKERS_KEY` isn't affected.
+- As before, a worker takes plays only on its server's exact version: when you update the
+  server, change the tag to 3.3.0 in a worker's `docker run`, Compose or Kubernetes file. A
+  worker's Plays at once now goes from Automatic to 16, as every app offers it; one set higher
+  becomes 16.
+
+**Machines that ask to join**
+
+- A worker started with no key looks for the server on the local network, or uses the one it's
+  given, asks to join and shows a four-character code: in the Mac or Windows app, in what the
+  Linux command prints, or in `docker logs`. Settings › Transcoding lists the machines asking,
+  with each one's name, system and address. Approve… takes the code the machine shows; Turn away
+  keeps it and its address from asking again for a day, which Undo or Let it ask again takes
+  back. A request waits ten minutes, five can wait at once, two from one address, and only
+  machines on the local network can ask.
+- Each machine makes a key pair of its own and keeps the private half: approving records the
+  public half, so no secret crosses the network. The server signs what it tells a worker with a
+  key pair of its own, which the worker learns from the command Add a worker gives or when it
+  first joins, so another machine answering at the server's address can't make it forget its
+  approval, ask again or change version.
+- **Approving on the machine itself.** In the Mac or Windows app, Sign In and Approve… (Sign in
+  and approve on Windows) opens the server's approval page in the browser. The page names the
+  machine, and no link or page carries its code. An admin who isn't signed in there signs in for
+  that approval alone: the sign-in ends when the request does, ten minutes at most, and
+  restarting the server ends it too. Approve hands the app a one-time approval, which only the
+  machine that asked can use. On any other device, type the code on Transcoding.
+- Every page's content security policy now lets it open the Mac and Windows apps'
+  `watchmymedia-worker:` links in a frame, which the approval page hands the app its approval
+  through. A proxy in front of the server that sets a policy of its own needs to allow it too.
+- **Add a worker** starts with where it runs: A Mac, A Windows PC, Linux, Docker, Docker Compose
+  or Kubernetes. A Mac or a PC gets the app's download for this server's version, and Linux and
+  Docker one command that names this server; Compose and Kubernetes still get a file with a
+  workers key, as in 3.2.3. The flow moves on by itself as the machine asks and joins.
+- **A worker's page** says how it was installed, what machine and GPU it runs on, and who
+  approved it and when, and can rename it. Removing a worker revokes its machine's own key, and
+  asks for the password away from home, as revoking a key does. Each worker's row on Transcoding
+  names its GPU.
+- **Following the server's version.** A Mac, Windows or Linux-package worker installs its
+  server's exact version by itself, newer or older, unless its automatic updates are off. It
+  never goes to a version before 3.3.0, the first whose workers join this way: with an older
+  server it says the server needs updating first. Workers started with Docker, Compose or
+  Kubernetes still follow their image's tag.
+- The server's announcement on the network now says what machine it is ("Mac Studio"), which the
+  Mac and Windows apps show beside each server's address.
+
+**The Mac app**
+
+- On first launch it asks what this Mac does: Be my media server, or Help my server convert
+  video. A Mac that already runs a server stays one. As a worker it lists the servers it finds,
+  or takes an address, then waits for an admin to approve it.
+- Settings (⌘,) has Take new plays, its name, Plays at once, Keep awake and Update
+  automatically. Starts says when it converts: when WatchMyMedia opens, when you log in (the
+  default), or Before anyone logs in, which runs it as a system service once an administrator
+  allows it in System Settings › General › Login Items & Extensions. That service converts after
+  a restart with nobody logged in and after the app quits, and macOS runs it only as
+  WatchMyMedia's own signed helper.
+- It keeps the Mac awake while it's plugged in, and while it converts on battery; the display
+  still sleeps. Make This Mac a Worker… and Use as a Server… switch between the two, keeping the
+  library.
+- It moves to its server's version with an installer of its own: it downloads that release from
+  downloads.watchmy.media, checks the download's signature and the app's, waits up to half an
+  hour for its plays to finish or move to another machine, replaces the app and opens it again,
+  and puts the old app back if the new one fails its checks. A version that fails is tried again
+  an hour later, then less often, down to once a day, and it installs at most three times an
+  hour and six times a day. The app must be one the account can replace. Sparkle updates the app
+  only while it's a server.
+
+**The Windows app**
+
+- On first launch it asks what the PC does: run a media server, or help a server convert video.
+  A PC that already has a server stays one. The installer no longer asks how WatchMyMedia
+  starts: a new install starts at sign-in, an update keeps what Settings says, and `/SERVICE`
+  still installs the server's service for an unattended install.
+- Setup takes three steps: which server (found on the network, or typed in), the code, with Sign
+  in and approve, then Ready, which names the graphics card the PC converts with or says it
+  converts on its processor. When nothing answers on a network Windows treats as public, setup
+  says so and offers Open network settings.
+- Settings (a left click on the icon) has Take new plays, Plays at once, the server, the name,
+  when it starts, Keep awake on mains power, Update automatically, Show logs, Use as a server…
+  and Leave. Before anyone signs in runs the worker as the `WatchMyMediaWorker` service;
+  otherwise it runs while you're signed in, with the PC's key in Windows' Credential Manager. A
+  server's menu has Make this PC a worker….
+- A scheduled task installs the server's version as SYSTEM, whether or not anyone is signed in,
+  betas and older versions included. It takes only an installer whose size, checksum and
+  signature match the release list and that is signed as WatchMyMedia's installers are. A failed
+  install puts every file back and starts the services again. With Update automatically off, or
+  after a failure, the menu offers to install the server's version, asking for an administrator
+  then.
+- Uninstalling has the server forget the PC. On a PC that never ran a server, it says nothing of
+  a library.
+
+**Linux**
+
+- The new `watchmymedia-worker` package, a `.deb` and an `.rpm` for amd64 and arm64, is a worker
+  with no server. Add a worker gives the command that installs it on Debian 12 and 13, Ubuntu
+  24.04 and 26.04, and Fedora 44 and 45, from `https://downloads.watchmy.media/worker`. It adds
+  WatchMyMedia's apt or dnf repository after checking its key, installs the package, starts the
+  worker and shows the code. Run again, it shows the code again, or that the worker has joined;
+  with another server, the worker first leaves the one it joined.
+- It runs as its own `watchmymedia-worker` user in the `render` group, in a sandbox: it writes
+  only its own folder, holds no privileges and opens no device but the GPU's. `/home` is hidden
+  from it, so a library there is sent by the server. The
+  [workers guide](https://github.com/WatchMyMedia/watchmymedia/blob/main/docs/workers.md#the-linux-packages-sandbox)
+  says how to check the sandbox on a machine with a GPU, and how to loosen it.
+- It installs its server's version with apt or dnf, older or newer, no more than once in 15
+  minutes, and `apt upgrade` and `dnf upgrade` leave it alone. WatchMyMedia's repositories keep
+  the last ten releases and no pre-releases, so it can't follow a server on a beta. An empty
+  `no-auto-update` file in `/var/lib/watchmymedia-worker`, and a restart, turn that off.
+- Removing it has the worker leave its server and takes its folder, on Debian, Ubuntu and Fedora
+  alike. It can't be installed beside the server's package.
+- The server's package keeps its own worker service, off until you turn it on, now in the same
+  sandbox: it is no longer in the `video` group, `/home` is hidden from it, and its folder is
+  `/var/lib/watchmymedia-worker`.
+
+**Fixes**
+
+- **Live changes after signing in again.** After signing out and back in on the same page, the
+  web app heard none of the server's changes until the page was reloaded: its stream of events,
+  refused once the first sign-in ended, never tried again. Each sign-in now opens its own.
+- **A time a moment ahead** of the browser's clock read "tomorrow" in the web app. It reads
+  "just now".
+- **Ending a play** waited for the conversion it was running but not for those it had already
+  replaced before removing its folder, so on Windows the folder could be left behind. It now
+  waits for each of them, and stopping the server waits for every play's folder to go.
+
+**Versions**
+
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages (`watchmymedia`, and now
+  `watchmymedia-worker`), the Mac app and the Windows app are 3.3.0. The Mac and Windows apps of
+  3.2.3 offer the update under Check for updates.
+- The Android app (phone, tablet and Android TV), the iPhone and iPad app, the Apple TV app and
+  the Samsung and LG TV app stay at 3.2.2. The Cast receiver has no changes.
+- What was tested. The server's tests ran on a Mac and on GitHub's Linux, macOS and Windows
+  machines, among them one over real HTTP in which the worker program asks, is approved, joins
+  with its key, changes its settings from both sides, is renamed and leaves. The web's pages ran
+  in tests that press their buttons against a stand-in server, and before their last changes in
+  a browser, at desktop and phone width, against a throwaway server with real workers asking.
+  The Mac app's tests ran on a Mac, and its bundle was built and its signature checked, but the
+  built app has never been opened as a worker; its installer moved throwaway apps, signed ad
+  hoc, up and down a version with macOS's own disk image, copy and signing tools on macOS 27.3.
+  The Windows app ran only on GitHub's Windows machines: its installer, its two services, a
+  standard user's tray, and an update from 3.3.0 to 3.3.1 as Windows' task runs it, with
+  installers signed by a certificate made for the run and a stand-in for the worker program. The
+  Linux packages were installed, run in their sandbox, updated and removed in arm64 containers
+  of all six releases. With this release's server, on Debian 13 and Fedora 45, the command
+  showed the code the worker asked with, and a worker given a key joined, moved itself up to its
+  server's version and left its server when removed. amd64 ran only in GitHub's containers. Not
+  tried yet: a real Windows PC, a Mac's service registered with launchd, a Developer ID build
+  updating over another, the approval page handing back to a real Mac or PC app, finding servers
+  on a real network, a GPU on any system, SELinux enforcing, a 3.2.3 worker tying its key to its
+  pair, and a screen reader on the new pages and windows; no beta of this release ran.
+
 ## 3.2.3
 
 Other machines on your network can now convert plays for the server. A mini PC with Intel
