@@ -1,6 +1,8 @@
 package winui
 
 import (
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -24,6 +26,51 @@ func (w *window) rect(id uint16) windows.Rect {
 // defID is the button Enter presses, as the dialog says (DM_GETDEFID).
 func (w *window) defID() uint16 {
 	return uint16(call(sendMessage, w.hwnd, 0x400 /* DM_GETDEFID */, 0, 0))
+}
+
+// commonControls6 has this thread make controls as the app does: the
+// app's manifest asks for Common Controls 6, and a test program has no
+// manifest, so its controls are the old ones, which don't know messages
+// such as CB_SETMINVISIBLE and send no NM_CUSTOMDRAW for a button. Call it
+// on a locked thread before the window is made, and the function it
+// returns before the thread is unlocked.
+func commonControls6(t *testing.T) func() {
+	t.Helper()
+	manifest := filepath.Join(t.TempDir(), "controls.manifest")
+	if err := os.WriteFile(manifest, []byte(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <dependency>
+    <dependentAssembly>
+      <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/>
+    </dependentAssembly>
+  </dependency>
+</assembly>
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	kernel32 := windows.NewLazySystemDLL("kernel32.dll")
+	ctx := struct { // ACTCTXW
+		size, flags    uint32
+		source         *uint16
+		arch, language uint16
+		dir, resource  *uint16
+		app            *uint16
+		module         uintptr
+	}{source: u16(manifest)}
+	ctx.size = uint32(unsafe.Sizeof(ctx))
+	h, _, err := kernel32.NewProc("CreateActCtxW").Call(uintptr(unsafe.Pointer(&ctx)))
+	if h == uintptr(windows.InvalidHandle) {
+		t.Fatalf("Windows made no activation context for Common Controls 6: %v", err)
+	}
+	var cookie uintptr
+	if r, _, err := kernel32.NewProc("ActivateActCtx").Call(h, uintptr(unsafe.Pointer(&cookie))); r == 0 {
+		kernel32.NewProc("ReleaseActCtx").Call(h)
+		t.Fatalf("Common Controls 6 wasn't activated: %v", err)
+	}
+	return func() {
+		kernel32.NewProc("DeactivateActCtx").Call(0, cookie)
+		kernel32.NewProc("ReleaseActCtx").Call(h)
+	}
 }
 
 // openSetup makes setup's window, hidden, for a test.
@@ -158,10 +205,13 @@ func TestTheOneServerThatCanBeChosenIsPicked(t *testing.T) {
 }
 
 // Settings: the state's dot, Plays at once's list nine long before it
-// scrolls, On or Off before each switch, and Leave's words in red.
+// scrolls, On or Off before each switch, and Leave's words in red. Its
+// window is made with Common Controls 6, as the app's is: the old list
+// keeps no count of lines to show.
 func TestSettingsHasItsDotAndRedLeave(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
+	defer commonControls6(t)()
 	w := testWorker(t)
 	set := &settingsWindow{w: w, starts: -1}
 	set.window = &window{tmpl: settingsTemplate(), init: set.init, command: set.command, message: set.message}
@@ -235,7 +285,9 @@ func TestTheTooltipAndTheDialogs(t *testing.T) {
 	}
 }
 
-// A menu's status line is bold, as its default item, with its dot.
+// A menu's status line is bold, as its default item, with its dot. The
+// line is disabled, as the menus add it, so asking for the default has to
+// count disabled items (GMDI_USEDISABLED): by default Windows skips them.
 func TestAStatusLineIsBoldWithItsDot(t *testing.T) {
 	m := call(createMenu)
 	if m == 0 {
@@ -245,14 +297,21 @@ func TestAStatusLineIsBoldWithItsDot(t *testing.T) {
 	appendMenu.Call(m, 2, 0, uintptr(unsafe.Pointer(u16("Ready to convert"))))
 	appendMenu.Call(m, 2, 0, uintptr(unsafe.Pointer(u16("For Robin's server"))))
 	statusLine(m, 0, worker.ToneOK)
-	if got := int32(call(user32.NewProc("GetMenuDefaultItem"), m, 1, 0)); got != 0 {
+	if got := int32(call(user32.NewProc("GetMenuDefaultItem"), m, 1 /* by position */, 1 /* GMDI_USEDISABLED */)); got != 0 {
 		t.Errorf("the default item is %d", got)
 	}
-	info := menuItemInfo{mask: 0x80}
-	info.size = uint32(unsafe.Sizeof(info))
-	user32.NewProc("GetMenuItemInfoW").Call(m, 0, 1, uintptr(unsafe.Pointer(&info)))
-	if info.bitmap == 0 {
-		t.Error("no dot beside the status")
+	for at, want := range []bool{true, false} {
+		info := menuItemInfo{mask: 0x1 | 0x80} // MIIM_STATE | MIIM_BITMAP
+		info.size = uint32(unsafe.Sizeof(info))
+		if r := call(user32.NewProc("GetMenuItemInfoW"), m, uintptr(at), 1, uintptr(unsafe.Pointer(&info))); r == 0 {
+			t.Fatalf("no item %d", at)
+		}
+		if bold := info.state&0x1000 != 0; bold != want { // MFS_DEFAULT
+			t.Errorf("line %d bold: %v", at, bold)
+		}
+		if dot := info.bitmap != 0; dot != want {
+			t.Errorf("line %d has a dot: %v", at, dot)
+		}
 	}
 	if n := displayName(); n == "" || strings.Contains(n, "\\") {
 		t.Errorf("the person's name: %q", n)
