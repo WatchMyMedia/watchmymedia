@@ -128,46 +128,49 @@ type askRequest struct {
 	Version   string `json:"version"`
 	Install   string `json:"install"`
 	System    System `json:"system"`
+	// Hello is the server's nonce from the hello the machine said with
+	// its key just before, which the server answered as unknown: the ask
+	// is taken once, from where that hello came from, within helloFor.
+	Hello string `json:"hello"`
 	// Proof is the Ed25519 signature of askMessage by the key PublicKey
 	// names: only the machine that holds the key asks with it, so no one
-	// else takes the place of its request.
+	// else takes the place of its request, and only over a hello it has
+	// just said, so no one who saw an ask sends it again.
 	Proof string `json:"proof"`
 }
 
-// askMessage is what a machine signs to ask with its key: what it says of
-// itself, under a label of its own.
-func askMessage(req askRequest) []byte {
-	return transcript(sideAsk, nil, nil, nil, nil, req.PublicKey, req.MachineID, req.Name, req.Version, req.Install,
+// askMessage is what a machine signs to ask with its key: the hello it
+// names (its own nonce and the server's) and what it says of itself,
+// under a label of its own.
+func askMessage(req askRequest, nonceW, nonceS []byte) []byte {
+	return transcript(sideAsk, nonceW, nonceS, nil, nil, req.PublicKey, req.MachineID, req.Name, req.Version, req.Install,
 		req.System.OS, req.System.Arch, req.System.Model, req.System.GPU)
 }
 
-// sign signs the ask with key, the key it names.
-func (req *askRequest) sign(key ed25519.PrivateKey) {
-	req.Proof = encodeBytes(ed25519.Sign(key, askMessage(*req)))
-}
-
-// SignAsk is body, the JSON of an ask to join, signed with key as the
-// worker program signs its own, for what asks without it: the API's
-// tests.
-func SignAsk(body []byte, key ed25519.PrivateKey) ([]byte, error) {
-	var req askRequest
-	if err := json.Unmarshal(body, &req); err != nil {
-		return nil, err
-	}
-	req.sign(key)
-	return json.Marshal(req)
+// sign names the hello of nonces nonceW and nonceS in the ask, and signs
+// it over them with key, the key it names.
+func (req *askRequest) sign(key ed25519.PrivateKey, nonceW, nonceS []byte) {
+	req.Hello = encodeBytes(nonceS)
+	req.Proof = encodeBytes(ed25519.Sign(key, askMessage(*req, nonceW, nonceS)))
 }
 
 // askReply is a request made: the code to show, the secret its answer is
 // asked for (and the request withdrawn) with, the name the machine will
 // join as, and the server with its public key, which the machine pins.
 type askReply struct {
-	ID        string     `json:"id"`
-	Code      string     `json:"code"`
-	Secret    string     `json:"secret"`
-	Name      string     `json:"name"`
+	ID     string `json:"id"`
+	Code   string `json:"code"`
+	Secret string `json:"secret"`
+	Name   string `json:"name"`
+	// ExpiresAt is when the server forgets the request, by the server's
+	// clock; ExpiresIn the seconds left as it answered, which the machine
+	// counts on its own clock (until), since the two clocks can differ.
 	ExpiresAt time.Time  `json:"expiresAt"`
+	ExpiresIn int        `json:"expiresIn,omitempty"`
 	Server    serverInfo `json:"server"`
+	// until is when the request runs out by the machine's own clock:
+	// ExpiresIn from when the answer came.
+	until time.Time
 }
 
 // requestID is whether id is a request's ID as the server makes them
@@ -262,9 +265,47 @@ type pending struct {
 	// grant is the approval an admin granted it to finish on the machine
 	// itself, nil for none (Grant).
 	grant *grant
-	// signIns end the sign-ins made to approve it (ForApproval), run once
-	// it ends or its grant is cancelled.
+	// signIns end the sign-ins made to approve it (ForApproval): each is
+	// told when its grant is cancelled, and once more as it ends, when they
+	// are dropped. telling tells them in that order.
 	signIns []func(Ended)
+	telling telling
+}
+
+// telling runs what a request's sign-ins are told, one after another in
+// the order it was given, off the requests' lock: ending a sign-in writes
+// to the database. A grant cancelled and then the request approved are
+// told in that order, so the approval is what is kept.
+type telling struct {
+	mu    sync.Mutex
+	queue []func()
+	busy  bool
+}
+
+// add runs f after what was added before it.
+func (t *telling) add(f func()) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.queue = append(t.queue, f)
+	if !t.busy {
+		t.busy = true
+		go t.run()
+	}
+}
+
+func (t *telling) run() {
+	for {
+		t.mu.Lock()
+		if len(t.queue) == 0 {
+			t.busy = false
+			t.mu.Unlock()
+			return
+		}
+		f := t.queue[0]
+		t.queue = t.queue[1:]
+		t.mu.Unlock()
+		f()
+	}
 }
 
 // Ended is how a machine's request ended, as the sign-ins made to approve
@@ -553,19 +594,22 @@ func (a *asks) forgetLocked(p *pending) {
 	p.endSignInsLocked(Ended{How: EndedGone})
 }
 
-// endSignInsLocked ends the sign-ins made to approve p, off the lock:
-// ending one writes to the database. They are told how p ended.
+// endSignInsLocked ends the sign-ins made to approve p, off the lock and
+// in order (telling), and tells them how p ended. Told that it still waits
+// (its grant cancelled), they stay tied to p, to be told how it ends.
 func (p *pending) endSignInsLocked(how Ended) {
 	if len(p.signIns) == 0 {
 		return
 	}
-	end := p.signIns
-	p.signIns = nil
-	go func() {
+	end := slices.Clone(p.signIns)
+	if how.How != EndedWaiting {
+		p.signIns = nil
+	}
+	p.telling.add(func() {
 		for _, f := range end {
 			f(how)
 		}
-	}()
+	})
 }
 
 // waiting is how many requests wait for an answer.
@@ -637,13 +681,22 @@ func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
 		refuseAsk(w, http.StatusBadRequest, askRefusal{Error: refusedInvalid, Message: "a machine asks with the public half of its key"})
 		return
 	}
-	if proof, err := decodeBytes(req.Proof, ed25519.SignatureSize); err != nil || !ed25519.Verify(public, askMessage(req), proof) {
-		refuseAsk(w, http.StatusBadRequest, askRefusal{Error: refusedInvalid, Message: "a machine signs its ask with the key it asks with"})
-		return
-	}
-	// A key approved already joins; one removed asks with a new key.
+	// A key approved already joins; one removed asks with a new key. A
+	// hello says as much to anyone, so nothing is told here first.
 	if _, _, ok := s.keys.Own(public); ok || s.keys.Removed(public) {
 		refuseAsk(w, http.StatusConflict, askRefusal{Error: refusedInvalid, Message: "this key was approved before: join with it, or make a new one to ask"})
+		return
+	}
+	// The ask names the hello its machine said with this key just
+	// before, and is signed over it: one sent again, from anywhere, finds
+	// the hello taken, and the machine says hello again at once.
+	h := s.asking.take(req.Hello, from, now)
+	if h == nil || !bytes.Equal(h.public, public) {
+		refuseAsk(w, http.StatusBadRequest, askRefusal{Error: refusedInvalid, RetryAfter: 1, Message: "say hello again first: an ask names the hello its machine said just before"})
+		return
+	}
+	if proof, err := decodeBytes(req.Proof, ed25519.SignatureSize); err != nil || !ed25519.Verify(public, askMessage(req, h.nonceW, h.nonceS), proof) {
+		refuseAsk(w, http.StatusBadRequest, askRefusal{Error: refusedInvalid, Message: "a machine signs its ask with the key it asks with"})
 		return
 	}
 	key, err := s.identity(r.Context())
@@ -652,10 +705,14 @@ func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the server's key can't be read", http.StatusInternalServerError)
 		return
 	}
-	if old := s.asks.again(public, from); old != nil {
+	if old, moved := s.asks.again(public, from); old != nil {
 		// Asked again from where it asked, within its ten minutes: the
-		// request and code stay, and the admin's list doesn't change.
-		_ = writeJSON(w, askReply{ID: old.ID, Code: old.Code, Secret: old.secret, Name: old.Name, ExpiresAt: old.ExpiresAt, Server: s.info(key)})
+		// request and code stay, and the admin's list doesn't change,
+		// unless it shows the machine's new address.
+		if moved {
+			s.changed()
+		}
+		_ = writeJSON(w, askReply{ID: old.ID, Code: old.Code, Secret: old.secret, Name: old.Name, ExpiresAt: old.ExpiresAt, ExpiresIn: seconds(old.ExpiresAt.Sub(now)), Server: s.info(key)})
 		return
 	}
 	s.noteName(r.Context())
@@ -673,7 +730,7 @@ func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
 	// screen or log, which proves it is the machine they mean.
 	s.log.Info("a machine asks to join as a worker: approve it in Settings › Transcoding with the code it shows", "worker", p.Name, "install", p.Install, "from", from)
 	s.changed()
-	_ = writeJSON(w, askReply{ID: p.ID, Code: p.Code, Secret: p.secret, Name: p.Name, ExpiresAt: p.ExpiresAt, Server: s.info(key)})
+	_ = writeJSON(w, askReply{ID: p.ID, Code: p.Code, Secret: p.secret, Name: p.Name, ExpiresAt: p.ExpiresAt, ExpiresIn: seconds(askFor), Server: s.info(key)})
 }
 
 // cleanMachineID is v when it is a machine's ID as one is kept (up to
@@ -722,16 +779,22 @@ func (s *Server) addAsk(ctx context.Context, p *pending, now time.Time) (askRefu
 }
 
 // again is the request waiting for the machine with public, when it
-// asked from from's address group: that machine asking again.
-func (a *asks) again(public ed25519.PublicKey, from string) *pending {
+// asked from from's address group: that machine asking again. The
+// request moves to from, and moved says whether that changed its address.
+func (a *asks) again(public ed25519.PublicKey, from string) (_ *pending, moved bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, old := range a.waitingLocked() {
 		if old.state == askWaiting && bytes.Equal(old.public, public) && addrGroup(old.Address) == addrGroup(from) {
-			return old
+			// An IPv6 address changed within its /64: the request moves
+			// with the machine, which holds its answer from there. Read
+			// under mu while it waits.
+			moved = old.Address != from
+			old.Address = from
+			return old, moved
 		}
 	}
-	return nil
+	return nil, false
 }
 
 // add keeps p and gives it a code, or says why it can't (a status that
@@ -891,6 +954,10 @@ func (p *pending) statesCode(code string) bool {
 func (s *Server) answer(w http.ResponseWriter, r *http.Request) {
 	s.asks.mu.Lock()
 	p := s.asks.byID[r.PathValue("id")]
+	var at string
+	if p != nil {
+		at = p.Address
+	}
 	s.asks.mu.Unlock()
 	if p == nil {
 		refuseAsk(w, http.StatusNotFound, askRefusal{Error: refusedExpired, Message: "no such request: it was answered, or ten minutes passed; ask again"})
@@ -900,8 +967,8 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not this request's secret", http.StatusUnauthorized)
 		return
 	}
-	if clientAddr(r) != p.Address {
-		http.Error(w, "a request is answered only to the address that made it", http.StatusForbidden)
+	if clientAddr(r) != at {
+		http.Error(w, msgNotItsAddress, http.StatusForbidden)
 		return
 	}
 	held := time.NewTimer(pollWait)
@@ -942,18 +1009,29 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// msgNotItsAddress refuses a request's secret from an address other than
+// the request's.
+const msgNotItsAddress = "a request is answered or withdrawn only from the address that made it"
+
 // withdraw forgets a machine's request at its asking (Ask again, or the
-// program stopping), with the request's secret.
+// program stopping), with the request's secret, from the address it
+// asked from, as its answer is held.
 func (s *Server) withdraw(w http.ResponseWriter, r *http.Request) {
+	from := clientAddr(r)
 	s.asks.mu.Lock()
 	p := s.asks.byID[r.PathValue("id")]
 	ok := p != nil && sameKey(bearer(r), p.secret)
-	if ok && p.state == askWaiting {
+	here := ok && p.Address == from
+	if here && p.state == askWaiting {
 		s.asks.forgetLocked(p)
 	}
 	s.asks.mu.Unlock()
-	if !ok {
+	switch {
+	case !ok:
 		refuseAsk(w, http.StatusNotFound, askRefusal{Error: refusedExpired, Message: "no such request"})
+		return
+	case !here:
+		http.Error(w, msgNotItsAddress, http.StatusForbidden)
 		return
 	}
 	s.changed()
@@ -1086,8 +1164,9 @@ func (s *Server) WaitingUntil(id string) (time.Time, error) {
 }
 
 // ForApproval runs end once request id ends: approved by anyone, turned
-// away, withdrawn or replaced by its machine, or run out; or once its
-// grant is cancelled (CancelGrant). end is told how. A sign-in made to
+// away, withdrawn or replaced by its machine, or run out; and before
+// that each time its grant is cancelled (CancelGrant, EndedWaiting).
+// end is told how, in the order those happened. A sign-in made to
 // approve the request ends with it so. ErrNoSuchRequest, and end never
 // runs, when the request isn't waiting.
 func (s *Server) ForApproval(id string, end func(Ended)) error {

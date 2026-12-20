@@ -28,11 +28,16 @@ type sender func(path string, body []byte) (int, []byte)
 
 // from sends as a machine at ip on the local network does.
 func (p *pool) from(t *testing.T, ip string) sender {
+	return fromAddr(t, p.srv, ip)
+}
+
+// fromAddr sends to srv as a machine at ip on the local network does.
+func fromAddr(t *testing.T, srv *Server, ip string) sender {
 	return func(path string, body []byte) (int, []byte) {
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, bytes.NewReader(body))
 		r.RemoteAddr = ip + ":40000"
 		rec := httptest.NewRecorder()
-		netguard.Default().Middleware(p.srv).ServeHTTP(rec, r)
+		netguard.Default().Middleware(srv).ServeHTTP(rec, r)
 		return rec.Code, rec.Body.Bytes()
 	}
 }
@@ -366,7 +371,7 @@ func TestJoinDuplicatesAndNames(t *testing.T) {
 func TestWorkerRoutesRefuse(t *testing.T) {
 	t.Parallel()
 	p := newServer(t, "ffmpeg", x264)
-	body := must(json.Marshal(signAsk(mac)))
+	body := must(json.Marshal(mac))
 	status, _ := p.call(t, http.MethodPost, askPath, "", bytes.NewReader(body), "Origin", "http://192.168.77.5:27587")
 	if status != http.StatusForbidden {
 		t.Errorf("from a web page: %d", status)

@@ -28,30 +28,40 @@ const ChildEnv = "WATCHMYMEDIA_WORKER_DAEMON_CHILD"
 
 // New is the service for the folder root, on this Mac.
 func New(ctx context.Context, root string, stderr io.Writer, log *slog.Logger) *Service {
-	return &Service{Root: root, Peer: peer, Lookup: lookup, Start: start, Chown: func(f *os.File, o Owner) error { return f.Chown(o.UID, o.GID) },
+	return &Service{Root: root, Peer: peer, PeerUID: peerUID, Lookup: lookup, Start: start, Chown: func(f *os.File, o Owner) error { return f.Chown(o.UID, o.GID) },
 		Updated: watchExecutable(ctx, log), Stderr: stderr}
 }
 
 // peer is the account on the other end of a Unix socket, from the kernel,
 // and whether it is in the admin group.
 func peer(conn net.Conn) (Owner, bool, error) {
+	uid, err := peerUID(conn)
+	if err != nil {
+		return Owner{}, false, err
+	}
+	return lookup(uid)
+}
+
+// peerUID is the uid on the other end of a Unix socket, from the kernel
+// (LOCAL_PEERCRED), with no lookup.
+func peerUID(conn net.Conn) (int, error) {
 	uc, ok := conn.(*net.UnixConn)
 	if !ok {
-		return Owner{}, false, errors.New("not a Unix socket")
+		return 0, errors.New("not a Unix socket")
 	}
 	raw, err := uc.SyscallConn()
 	if err != nil {
-		return Owner{}, false, err
+		return 0, err
 	}
 	var cred *unix.Xucred
 	var credErr error
 	if err := raw.Control(func(fd uintptr) { cred, credErr = unix.GetsockoptXucred(int(fd), unix.SOL_LOCAL, unix.LOCAL_PEERCRED) }); err != nil {
-		return Owner{}, false, err
+		return 0, err
 	}
 	if credErr != nil {
-		return Owner{}, false, credErr
+		return 0, credErr
 	}
-	return lookup(int(cred.Uid))
+	return int(cred.Uid), nil
 }
 
 // lookup is the account with uid, with every group it is in, and

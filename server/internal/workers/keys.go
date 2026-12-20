@@ -52,8 +52,10 @@ const MaxKeyName = 64
 // any, those an admin made for start-up files and machines' own, kept in
 // the database as public keys (a start-up key's made before as its
 // SHA-256, until it is bound: proof.go). The keys that still admit are kept
-// in memory, read once when it is made and again whenever one is made,
-// bound or revoked, so neither a join nor a request reads the database to
+// in memory, read once when it is made and kept in step with each key
+// made, bound, renamed or revoked from the rows the write returns
+// (keepLocked; a read after it, for another server's writes, is only
+// tried), so neither a join nor a request reads the database to
 // know them.
 type Keyring struct {
 	q      *db.Queries
@@ -167,18 +169,48 @@ func liveOf(r db.WorkerKey) (liveKey, bool) {
 	return l, true
 }
 
-// addLocked admits the key the row just inserted holds, from the row the
-// insert returned: a key made is kept and admits, with no read after it
-// that could fail and report it not made while it is. Under mu.
-func (k *Keyring) addLocked(r db.WorkerKey) {
-	l, ok := liveOf(r)
-	if !ok {
-		return
+// keepLocked keeps in memory what rows, just written, hold: a key that
+// admits takes the place of the one of its ID, or is added; a revoked one
+// leaves those that admit, and a machine's is kept as removed. With no read
+// after the write, a read that fails can't report a key not made, bound,
+// renamed or revoked while it is, and leave it in memory as it was. Under
+// mu.
+func (k *Keyring) keepLocked(rows ...db.WorkerKey) {
+	live, removed := slices.Clone(*k.live.Load()), slices.Clone(*k.removed.Load())
+	for _, r := range rows {
+		l, ok := liveOf(r)
+		live = putKey(live, r.ID, l, ok && r.RevokedAt == nil)
+		removed = putKey(removed, r.ID, l, ok && r.RevokedAt != nil && r.Machine != nil)
 	}
-	live := append(slices.Clone(*k.live.Load()), l)
 	k.live.Store(&live)
-	k.any.Store(true)
-	k.made.Store(true)
+	k.removed.Store(&removed)
+	k.any.Store(k.config != "" || len(live) > 0)
+	if len(rows) > 0 {
+		k.made.Store(true)
+	}
+}
+
+// wroteLocked keeps rows, just written, in memory, then reads every key
+// again for what another server on the database wrote since: a read that
+// fails leaves memory holding the write, which is done. Under mu.
+func (k *Keyring) wroteLocked(ctx context.Context, rows []db.WorkerKey) {
+	k.keepLocked(rows...)
+	_ = k.load(ctx)
+}
+
+// putKey is keys with the key of id replaced by l, or l added, when in
+// is set, and without it otherwise.
+func putKey(keys []liveKey, id int64, l liveKey, in bool) []liveKey {
+	i := slices.IndexFunc(keys, func(k liveKey) bool { return k.id == id })
+	switch {
+	case i >= 0 && in:
+		keys[i] = l
+	case i >= 0:
+		keys = slices.Delete(keys, i, i+1)
+	case in:
+		keys = append(keys, l)
+	}
+	return keys
 }
 
 // Any reports whether there is a key that admits.
@@ -251,15 +283,19 @@ func (k *Keyring) Bind(ctx context.Context, id int64, public ed25519.PublicKey) 
 		}
 	}
 	h := sha256.Sum256(public)
-	n, err := k.q.BindWorkerKey(ctx, db.BindWorkerKeyParams{PublicKey: public, Hash: h[:], SharedID: &named, ID: id})
+	rows, err := k.q.BindWorkerKey(ctx, db.BindWorkerKeyParams{PublicKey: public, Hash: h[:], SharedID: &named, ID: id})
 	if err != nil {
 		return false, err
 	}
+	if len(rows) > 0 {
+		k.wroteLocked(ctx, rows)
+		return true, nil
+	}
+	// Nothing written: a bind came first, on this server or another on the
+	// database, or the key was revoked. Only the keys read again tell, and
+	// a read that fails undoes no bind.
 	if err := k.load(ctx); err != nil {
 		return false, err
-	}
-	if n > 0 {
-		return true, nil
 	}
 	return slices.ContainsFunc(*k.live.Load(), func(l liveKey) bool {
 		return l.id == id && l.machine == "" && bytes.Equal(l.public, public)
@@ -385,7 +421,7 @@ func (k *Keyring) Make(ctx context.Context, name string) (string, KeyInfo, error
 	if err != nil {
 		return "", KeyInfo{}, err
 	}
-	k.addLocked(row)
+	k.keepLocked(row)
 	return key, keyInfo(row), nil
 }
 
@@ -404,7 +440,7 @@ func (k *Keyring) MakeMachine(ctx context.Context, name string, public ed25519.P
 	if err != nil {
 		return KeyInfo{}, err
 	}
-	k.addLocked(row)
+	k.keepLocked(row)
 	return keyInfo(row), nil
 }
 
@@ -413,19 +449,19 @@ func (k *Keyring) MakeMachine(ctx context.Context, name string, public ed25519.P
 func (k *Keyring) RevokeMachine(ctx context.Context, name string) ([]int64, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	var ids []int64
-	for _, l := range *k.live.Load() {
-		if l.machine == name {
-			ids = append(ids, l.id)
-		}
-	}
-	if len(ids) == 0 {
+	if !slices.ContainsFunc(*k.live.Load(), func(l liveKey) bool { return l.machine == name }) {
 		return nil, nil
 	}
-	if _, err := k.q.RevokeMachineKeys(ctx, &name); err != nil {
+	rows, err := k.q.RevokeMachineKeys(ctx, &name)
+	if err != nil {
 		return nil, err
 	}
-	return ids, k.load(ctx)
+	k.wroteLocked(ctx, rows)
+	ids := make([]int64, 0, len(rows))
+	for _, r := range rows {
+		ids = append(ids, r.ID)
+	}
+	return ids, nil
 }
 
 // RenameMachine moves the keys of the worker called from to the worker
@@ -434,11 +470,13 @@ func (k *Keyring) RevokeMachine(ctx context.Context, name string) ([]int64, erro
 func (k *Keyring) RenameMachine(ctx context.Context, from, to string, also func(*db.Queries) error) error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	var rows []db.WorkerKey
 	rename := func(q *db.Queries) error {
 		if err := also(q); err != nil {
 			return err
 		}
-		_, err := q.RenameMachineKeys(ctx, db.RenameMachineKeysParams{NewName: &to, OldName: &from})
+		var err error
+		rows, err = q.RenameMachineKeys(ctx, db.RenameMachineKeysParams{NewName: &to, OldName: &from})
 		return err
 	}
 	if k.conn == nil {
@@ -458,7 +496,8 @@ func (k *Keyring) RenameMachine(ctx context.Context, from, to string, also func(
 			return err
 		}
 	}
-	return k.load(ctx)
+	k.wroteLocked(ctx, rows)
+	return nil
 }
 
 // InTransactions gives the keyring the database's connection, so a
@@ -476,11 +515,12 @@ func (k *Keyring) Revoke(ctx context.Context, id int64) (bool, error) {
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	n, err := k.q.RevokeWorkerKey(ctx, id)
+	rows, err := k.q.RevokeWorkerKey(ctx, id)
 	if err != nil {
 		return false, err
 	}
-	return n > 0, k.load(ctx)
+	k.wroteLocked(ctx, rows)
+	return len(rows) > 0, nil
 }
 
 // List is every key, the configuration's first: revoked ones too. With no

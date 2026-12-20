@@ -2,6 +2,7 @@ package workers
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -170,6 +172,103 @@ func (r *readsFail) QueryContext(ctx context.Context, query string, args ...any)
 		return nil, errors.New("database is locked")
 	}
 	return r.DBTX.QueryContext(ctx, query, args...)
+}
+
+// listFails is a connection on which reading every key fails while fail
+// is set, and every other query goes through.
+type listFails struct {
+	db.DBTX
+	fail atomic.Bool
+}
+
+func (r *listFails) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	if r.fail.Load() && strings.Contains(query, "name: ListWorkerKeys") {
+		return nil, errors.New("database is locked")
+	}
+	return r.DBTX.QueryContext(ctx, query, args...)
+}
+
+// Renaming a machine, binding a key made before key pairs, removing a
+// machine and revoking a key each report what they wrote, and the keys
+// in memory follow it, though the keys can't be read again after: the
+// keyring keeps the rows each write returns. Before, a read that failed
+// after the write reported it failed while it was done, and kept the keys
+// as they were before it: a removed machine's key went on admitting until
+// the next change read the keys again.
+func TestKeyWritesNeedNoReadAfter(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	conn, q := dbtest.Open(t)
+	lists := &listFails{DBTX: conn}
+	k, err := NewKeyring(ctx, db.New(lists), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, own := NewOwnKey()
+	public := publicOf(own)
+	if _, err := k.MakeMachine(ctx, "attic", public, "machine-1"); err != nil {
+		t.Fatal(err)
+	}
+	old := NewKey()
+	h := keyHash(old)
+	var oldID int64
+	if err := conn.QueryRowContext(ctx, `INSERT INTO worker_keys (name, hash, bind_by) VALUES ('cluster', ?, '2099-01-01T00:00:00.000Z') RETURNING id`, h[:]).Scan(&oldID); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	lists.fail.Store(true)
+	agrees := func(what string) {
+		t.Helper()
+		read, err := NewKeyring(ctx, q, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		sorted := func(keys []liveKey) []liveKey {
+			return slices.SortedFunc(slices.Values(keys), func(a, b liveKey) int { return cmp.Compare(a.id, b.id) })
+		}
+		if got, want := sorted(*k.live.Load()), sorted(*read.live.Load()); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: keys that admit in memory\n%+v\nin the database\n%+v", what, got, want)
+		}
+		if got, want := sorted(*k.removed.Load()), sorted(*read.removed.Load()); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: removed keys in memory\n%+v\nin the database\n%+v", what, got, want)
+		}
+	}
+
+	if err := k.RenameMachine(ctx, "attic", "cellar", func(*db.Queries) error { return nil }); err != nil {
+		t.Errorf("renaming: %v", err)
+	}
+	if _, name, ok := k.Own(public); !ok || name != "cellar" || k.Owned("attic") {
+		t.Errorf("renamed, the key joins as %q %v", name, ok)
+	}
+	agrees("renamed")
+
+	_, bound := NewOwnKey()
+	if ok, err := k.Bind(ctx, oldID, publicOf(bound)); !ok || err != nil {
+		t.Errorf("binding: %v %v", ok, err)
+	}
+	if sk, ok := k.Shared(sharedKeyID(h)); !ok || sk.id != oldID || !sk.public.Equal(publicOf(bound)) {
+		t.Errorf("bound, the key is %+v %v", sk, ok)
+	}
+	agrees("bound")
+
+	ids, err := k.RevokeMachine(ctx, "cellar")
+	if err != nil || len(ids) != 1 {
+		t.Errorf("removing the machine: %v %v", ids, err)
+	}
+	if _, _, ok := k.Own(public); ok || !k.Removed(public) {
+		t.Error("removed, the machine's key still admits")
+	}
+	agrees("removed")
+
+	if ok, err := k.Revoke(ctx, oldID); !ok || err != nil {
+		t.Errorf("revoking: %v %v", ok, err)
+	}
+	if k.Live(oldID) || k.Any() {
+		t.Error("revoked, the key still admits")
+	}
+	agrees("revoked")
 }
 
 // A key made, an approved machine's or an admin's, is reported made and

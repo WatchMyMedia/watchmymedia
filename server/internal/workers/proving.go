@@ -139,9 +139,13 @@ func signs(why *askRefusal) bool {
 func (c *Client) signedRefusal(nonceW []byte, mine ed25519.PublicKey, why *askRefusal) error {
 	var server ed25519.PublicKey
 	valid := false
+	nonceS, err2 := decodeBytes(why.Nonce, nonceSize)
+	unknown := errUnknown
+	if err2 == nil {
+		unknown = &unknownHere{nonceW: nonceW, nonceS: nonceS}
+	}
 	if why.Server != nil {
 		key, err1 := decodeKey(why.Server.PublicKey)
-		nonceS, err2 := decodeBytes(why.Nonce, nonceSize)
 		proof, err3 := base64.RawURLEncoding.DecodeString(why.Proof)
 		if err1 == nil && err2 == nil && err3 == nil {
 			server = key
@@ -158,7 +162,7 @@ func (c *Client) signedRefusal(nonceW []byte, mine ed25519.PublicKey, why *askRe
 	case why.Error == refusedUnknown && (c.pin == nil || c.askingAnew):
 		// Asking is all it leads to: a machine not approved yet, or
 		// asking a new server once told to.
-		return errUnknown
+		return unknown
 	case valid && c.pin != nil:
 		return ErrServerChanged
 	default:
@@ -167,8 +171,17 @@ func (c *Client) signedRefusal(nonceW []byte, mine ed25519.PublicKey, why *askRe
 	if why.Error == refusedRemoved {
 		return fmt.Errorf("%w (%s)", ErrRemoved, why.Message)
 	}
-	return errUnknown
+	return unknown
 }
+
+// unknownHere is errUnknown from a hello the server answered: the hello's
+// nonces, which the ask that follows names and is signed over
+// (askMessage), so the server takes the ask as made just now.
+type unknownHere struct{ nonceW, nonceS []byte }
+
+func (u *unknownHere) Error() string { return errUnknown.Error() }
+
+func (u *unknownHere) Is(target error) bool { return target == errUnknown }
 
 // proved says hello, then sends jr to path with the worker's proof over
 // the hello: its own key's signature, or its shared key's HMAC. A 2xx

@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -101,11 +102,15 @@ type hello struct {
 	at      time.Time
 }
 
-// hellos are the joins begun, by the server's nonce.
+// hellos are the joins begun, or the asks, by the server's nonce.
 type hellos struct {
-	mu    sync.Mutex
-	byKey map[string]*hello
-	order []string
+	// perGroup, when not 0, is the most kept from one address group
+	// (addrGroup): an address that says hello over and over drops its own
+	// oldest, never another machine's.
+	perGroup int
+	mu       sync.Mutex
+	byKey    map[string]*hello
+	order    []string
 }
 
 func (hs *hellos) add(h *hello) {
@@ -114,13 +119,31 @@ func (hs *hellos) add(h *hello) {
 	if hs.byKey == nil {
 		hs.byKey = map[string]*hello{}
 	}
+	if hs.perGroup > 0 {
+		group, oldest, n := addrGroup(h.from), -1, 0
+		for i, k := range hs.order {
+			if addrGroup(hs.byKey[k].from) == group {
+				if n++; oldest < 0 {
+					oldest = i
+				}
+			}
+		}
+		if n >= hs.perGroup {
+			hs.dropLocked(oldest)
+		}
+	}
 	for len(hs.order) >= maxHellos {
-		delete(hs.byKey, hs.order[0])
-		hs.order = hs.order[1:]
+		hs.dropLocked(0)
 	}
 	key := encodeBytes(h.nonceS)
 	hs.byKey[key] = h
 	hs.order = append(hs.order, key)
+}
+
+// dropLocked forgets the hello at i in order.
+func (hs *hellos) dropLocked(i int) {
+	delete(hs.byKey, hs.order[i])
+	hs.order = slices.Delete(hs.order, i, i+1)
 }
 
 // take is the hello whose nonce the join names, from the address that
@@ -132,13 +155,7 @@ func (hs *hellos) take(nonce, from string, now time.Time) *hello {
 	if h == nil {
 		return nil
 	}
-	delete(hs.byKey, nonce)
-	for i, k := range hs.order {
-		if k == nonce {
-			hs.order = append(hs.order[:i], hs.order[i+1:]...)
-			break
-		}
-	}
+	hs.dropLocked(slices.Index(hs.order, nonce))
 	if h.from != from || now.Sub(h.at) > helloFor {
 		return nil
 	}
@@ -268,6 +285,9 @@ func (s *Server) sayHello(w http.ResponseWriter, r *http.Request) {
 			s.refuseSigned(w, key, nonceW, h.nonceS, public, http.StatusGone, outcomeRemoved, msgRemoved)
 			return
 		case !ok:
+			// A machine not approved asks next, naming this hello
+			// (askRequest.Hello).
+			s.asking.add(h)
 			s.refuseSigned(w, key, nonceW, h.nonceS, public, http.StatusNotFound, outcomeUnknown, "this server has not approved this machine")
 			return
 		}

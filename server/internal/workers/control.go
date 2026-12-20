@@ -15,7 +15,6 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/net/netutil"
 )
 
 // The worker's control address: a loopback HTTP address the Mac and
@@ -155,7 +154,7 @@ type ControlStatus struct {
 	// admin, and left out otherwise: the code the admin types, the
 	// request's ID (16 lowercase hex digits, as the server's admins list
 	// it, an approval link names it and redeem takes it) and when it runs
-	// out.
+	// out, by this machine's clock.
 	Code      string     `json:"code,omitempty"`
 	Request   string     `json:"request,omitempty"`
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
@@ -309,11 +308,10 @@ type ServerChoice struct {
 // controlBody is the most a request to the control address may send.
 const controlBody = 4 << 10
 
-// ServeControl answers the control address for c on a free loopback port
-// until ctx ends or stop is called, and writes where it is to ControlFile
-// in dir, which stop deletes.
 // The control address takes controlConns connections at once (the app's
-// held status and its calls, an updater's), and more wait to be taken. A
+// held status and its calls, an updater's), and more wait to be taken;
+// those that haven't shown the full token hold controlShared of them
+// (controlListener). A
 // request is read within controlReadFor, which net/http also holds its
 // handler to, so it outlasts the longest: a status held for pollWait, a
 // leave told to the server within 15 s; redeeming and settings, which
@@ -328,14 +326,17 @@ const (
 // controlServer is the control address's server for handler.
 func controlServer(ctx context.Context, handler http.Handler) *http.Server {
 	return &http.Server{ReadHeaderTimeout: 5 * time.Second, ReadTimeout: controlReadFor, IdleTimeout: controlIdleFor,
-		Handler: handler, BaseContext: func(net.Listener) context.Context { return ctx }}
+		Handler: handler, BaseContext: func(net.Listener) context.Context { return ctx }, ConnContext: withControlConn}
 }
 
 // serveControl serves srv on ln, controlConns connections at once.
 func serveControl(srv *http.Server, ln net.Listener) error {
-	return srv.Serve(netutil.LimitListener(ln, controlConns))
+	return srv.Serve(newControlListener(ln))
 }
 
+// ServeControl answers the control address for c on a free loopback port
+// until ctx ends or stop is called, and writes where it is to ControlFile
+// in dir, which stop deletes.
 func ServeControl(ctx context.Context, c *Client, dir string, log *slog.Logger) (stop func(), err error) {
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", "127.0.0.1:0")
@@ -469,12 +470,15 @@ func controlHandler(c *Client, token, user string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch given := bearer(r); {
 		case sameKey(given, token):
+			showedToken(r.Context())
 		case user != "" && sameKey(given, user):
 			if !userMay(r) {
 				refuseControl(w, http.StatusForbidden, "forbidden", errors.New("the token in control-admin.json, which Administrators read"))
 				return
 			}
 		default:
+			// What showed no token keeps no connection open.
+			w.Header().Set("Connection", "close")
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			refuseControl(w, http.StatusUnauthorized, "unauthorized", errors.New("the token in control.json"))
 			return
