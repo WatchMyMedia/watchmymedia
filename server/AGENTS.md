@@ -668,7 +668,9 @@ runs). It finds the server (`WATCHMYMEDIA_WORKER_SERVER`, given as
 the server's public key, which it pins before it first asks; the one in
 `server.json` in its folder, by
 address then by ID through `discovery.Watch`, or the only one announced;
-it follows none of two that announce one ID; the Mac and Windows apps
+it follows none of two that announce one ID, and keeps a new address for
+its server only once a hello there proves it is that server
+(`TestNewAddressKeptOnceProved`); the Mac and Windows apps
 choose for theirs), makes a key pair of its own (`wmo_` and the Ed25519
 seed, in its key file) and a machine ID (`machine-id`), asks with `POST
 /api/worker/ask` and the public half, logs three lines, which its terminal

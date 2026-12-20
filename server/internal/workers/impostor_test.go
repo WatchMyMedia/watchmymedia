@@ -300,3 +300,75 @@ func TestSharedKeyKeepsItsServer(t *testing.T) {
 		})
 	}
 }
+
+// A pinned server found at a new address, on the word of whatever
+// answers there, is kept only once a hello there proves it is that
+// server. A machine announcing the server's ID while the server can't be
+// reached is left, and the worker goes back to the address it had, not
+// taking the other key for its server changing. Before, its address was
+// saved in server.json at once, and the worker followed it.
+func TestNewAddressKeptOnceProved(t *testing.T) {
+	t.Parallel()
+	_, real := NewOwnKey()
+	_, other := NewOwnKey()
+	at := func(key ed25519.PrivateKey) string {
+		t.Helper()
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET /api/server", func(w http.ResponseWriter, _ *http.Request) {
+			_ = json.NewEncoder(w).Encode(map[string]string{"id": serverID, "name": "Robin's Server", "version": "3.3.0"})
+		})
+		mux.HandleFunc("POST "+helloPath, func(w http.ResponseWriter, r *http.Request) {
+			var req helloRequest
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			_ = json.NewEncoder(w).Encode(helloSigned(key, req, "3.3.0", "3.3.0"))
+		})
+		srv := httptest.NewServer(mux)
+		t.Cleanup(srv.Close)
+		return srv.URL
+	}
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	dir := t.TempDir()
+	c := NewClient(ClientConfig{Name: "attic", Version: "3.3.0", Install: InstallDeb, Dir: dir, Caps: nvenc})
+	c.makeOwnKey()
+	c.stMu.Lock()
+	c.server = ServerRef{ID: serverID, Name: "Robin's Server", Address: gone.URL}
+	c.pin, c.approved = publicOf(real), true
+	c.saveServerLocked()
+	c.stMu.Unlock()
+	saved := func() string {
+		t.Helper()
+		var s savedServer
+		b, _ := os.ReadFile(filepath.Join(dir, serverFile))
+		_ = json.Unmarshal(b, &s)
+		return s.Address
+	}
+
+	posing := at(other)
+	if !c.answers(t.Context(), ServerRef{ID: serverID, Name: "Robin's Server", Address: posing}) {
+		t.Fatal("the machine at the new address didn't answer")
+	}
+	if got := saved(); got != gone.URL {
+		t.Errorf("server.json names %s before a hello there", got)
+	}
+	if _, err := c.hello(t.Context()); !errors.Is(err, errNotServer) {
+		t.Errorf("a hello signed by another key at the new address: %v", err)
+	}
+	if got, kept := c.serverRef().Address, saved(); got != gone.URL || kept != gone.URL || !c.isApproved() || c.ownKey() == nil {
+		t.Errorf("after the machine posing as its server: following %s, server.json %s, approved %v", got, kept, c.isApproved())
+	}
+
+	moved := at(real)
+	if !c.answers(t.Context(), ServerRef{ID: serverID, Name: "Robin's Server", Address: moved}) {
+		t.Fatal("the server at its new address didn't answer")
+	}
+	if got := saved(); got != gone.URL {
+		t.Errorf("server.json names %s before a hello there", got)
+	}
+	if _, err := c.hello(t.Context()); err != nil {
+		t.Fatalf("a hello at the server's new address: %v", err)
+	}
+	if got, kept := c.serverRef().Address, saved(); got != moved || kept != moved {
+		t.Errorf("after the server proved itself at its new address: following %s, server.json %s", got, kept)
+	}
+}

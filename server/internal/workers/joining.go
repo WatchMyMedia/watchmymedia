@@ -361,11 +361,43 @@ func (c *Client) follow(ref ServerRef) {
 	version := ref.Version
 	ref.Version = c.server.Version
 	if ref != c.server {
+		trial := c.pin != nil && ref.ID != "" && ref.ID == c.server.ID && ref.Address != c.server.Address
+		switch {
+		case trial && c.trying == nil:
+			old := c.server
+			c.trying = &old
+		case !trial:
+			c.trying = nil
+		}
 		c.server = ref
-		c.saveServerLocked()
+		if !trial {
+			c.saveServerLocked()
+		}
 	}
 	c.noteVersionLocked(version)
 	c.bumpLocked()
+}
+
+// settleAddressLocked ends the trial of the pinned server's new address
+// (follow): kept once a hello there proved it is that server, else the
+// address the worker had is taken back, so a machine announcing the
+// server's ID while the server can't be reached is never kept as it. It
+// reports whether an address was on trial. Under stMu.
+func (c *Client) settleAddressLocked(proved bool) bool {
+	if c.trying == nil {
+		return false
+	}
+	if proved {
+		c.log.Info("worker's server proved itself at its new address", "server", c.server.Name, "address", c.server.Address)
+		c.saveServerLocked()
+	} else {
+		c.log.Warn("a machine announcing the worker's server didn't prove it is: back to the address it had",
+			"address", c.server.Address, "back_to", c.trying.Address)
+		c.server = *c.trying
+	}
+	c.trying = nil
+	c.bumpLocked()
+	return true
 }
 
 // ask asks the server to let the machine join with its own key, and waits
