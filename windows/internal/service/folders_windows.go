@@ -1,12 +1,16 @@
 package service
 
 import (
+	"crypto/sha1"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"unicode/utf16"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -126,15 +130,7 @@ func onlyOurs(h windows.Handle, path string, owners ...*windows.SID) error {
 // onlyOurs, so that what SYSTEM reads there no other account can have
 // written; a folder that isn't is never looked into.
 func readOurs(dir, name string, owners ...*windows.SID) (*os.File, error) {
-	d, err := openNoFollow(dir, windows.READ_CONTROL)
-	if err != nil {
-		return nil, err
-	}
-	defer windows.CloseHandle(d)
-	if err := plainFolder(d, dir); err != nil {
-		return nil, err
-	}
-	if err := onlyOurs(d, dir, owners...); err != nil {
+	if err := ourFolder(dir, owners...); err != nil {
 		return nil, err
 	}
 	file := filepath.Join(dir, name)
@@ -147,6 +143,51 @@ func readOurs(dir, name string, owners ...*windows.SID) (*os.File, error) {
 		return nil, err
 	}
 	return os.NewFile(uintptr(h), file), nil
+}
+
+// ourFolder says why dir isn't a plain folder onlyOurs, or nil: one that
+// nobody but SYSTEM, Administrators and owners made or may change, so
+// that nothing in it was put there by anyone else.
+func ourFolder(dir string, owners ...*windows.SID) error {
+	h, err := openNoFollow(dir, windows.READ_CONTROL)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(h)
+	if err := plainFolder(h, dir); err != nil {
+		return err
+	}
+	return onlyOurs(h, dir, owners...)
+}
+
+// removeOurs removes dir, but its keep, when it is ourFolder; a folder
+// someone else made or may change in WatchMyMedia's place is theirs, and
+// stays, named in the error. Gone already, it is nil.
+func removeOurs(dir, keep string, owners ...*windows.SID) error {
+	if err := ourFolder(dir, owners...); err != nil {
+		if gone(err) {
+			return nil
+		}
+		return err
+	}
+	return forceRemoveAll(dir, keep)
+}
+
+// serviceSID is the SID Windows gives a service's own account, NT
+// SERVICE\name, whether or not the service is there to look it up (after
+// it was removed, say): S-1-5-80 and the SHA-1 of the name in capitals,
+// in UTF-16, as five numbers.
+func serviceSID(name string) (*windows.SID, error) {
+	var b []byte
+	for _, c := range utf16.Encode([]rune(strings.ToUpper(name))) {
+		b = binary.LittleEndian.AppendUint16(b, c)
+	}
+	sum := sha1.Sum(b) //nolint:gosec // G401: how Windows names a service's account, not a check
+	n := make([]string, 5)
+	for i := range n {
+		n[i] = strconv.FormatUint(uint64(binary.LittleEndian.Uint32(sum[4*i:])), 10)
+	}
+	return windows.StringToSid("S-1-5-80-" + strings.Join(n, "-"))
 }
 
 // openNoFollow opens path itself, a link rather than what it points to,
@@ -281,15 +322,18 @@ func gone(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, windows.ERROR_PATH_NOT_FOUND)
 }
 
-// takeOver gives p, but never a link, to Administrators with sd's
-// permissions.
+// takeOver gives p to Administrators with sd's permissions, but never a
+// link, nor a file with another name elsewhere (a hard link): its
+// permissions are that other file's too.
 func takeOver(p string, sd *windows.SECURITY_DESCRIPTOR) {
 	h, err := openNoFollow(p, windows.READ_CONTROL|windows.WRITE_DAC|windows.WRITE_OWNER)
 	if err != nil {
 		return
 	}
 	defer windows.CloseHandle(h)
-	if a, err := attributes(h); err == nil && a&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+	var info windows.ByHandleFileInformation
+	if windows.GetFileInformationByHandle(h, &info) == nil && info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0 &&
+		(info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0 || info.NumberOfLinks == 1) {
 		_ = setSecurity(h, sd)
 	}
 }

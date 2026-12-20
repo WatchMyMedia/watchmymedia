@@ -136,6 +136,21 @@ class WindowsPlatformBuildTest(unittest.TestCase):
         self.assertIn('flag.String("check-reason"', tray)
         self.assertIn('service.CheckReasonFile(*checkReason)', tray)
 
+    def test_uninstalling_removes_the_workers_folder_with_or_without_its_service(self):
+        # A switch back from the service, or one that failed, keeps the
+        # worker's logs in its folder; the uninstall removes that too, and
+        # gives up only when there is a service it couldn't remove.
+        nsi = (ROOT / 'windows/installer.nsi').read_text()
+        section = nsi[nsi.index('Section "Uninstall"'):]
+        call = section.index("-service worker-remove -remove-data")
+        line_start = section.rindex('\n', 0, call) + 1
+        self.assertTrue(section[line_start:call].lstrip().startswith('ExecWait'))
+        before = section[:line_start]
+        self.assertEqual(before.count('${If}'), before.count('${EndIf}'), 'worker-remove runs only inside an ${If}')
+        after = section[call:section.index('${EndIf}', call)]
+        self.assertIn('${If} $WorkerInstalled == 1', after)
+        self.assertIn('${AndIf} $1 != 0', after)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -21,7 +21,7 @@ import (
 const installSDDL = "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"
 
 // trustedInstaller owns Program Files.
-var trustedInstaller, _ = windows.StringToSid("S-1-5-80-956008885-3418522649-1831038044-1850103781-227147838")
+var trustedInstaller, _ = serviceSID("TrustedInstaller")
 
 // fixInstall is what to do about an install folder WatchMyMedia won't run
 // from.

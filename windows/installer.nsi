@@ -478,13 +478,15 @@ Section "Uninstall"
   ${EndIf}
  ${EndIf}
  ; The worker's service keeps nothing worth keeping: its key goes with it.
+ ; Its folder goes too when there's no service, as after switching back or
+ ; a switch that failed, which kept its logs (only a folder that is the
+ ; worker's: one a standard user made at its name stays theirs).
+ ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -service worker-remove -remove-data' $1
  ${If} $WorkerInstalled == 1
-  ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -service worker-remove -remove-data' $1
-  ${If} $1 != 0
-   MessageBox MB_ICONSTOP "Could not remove the WatchMyMedia worker service. Stop it in Services and try uninstalling again. Your data has been kept." /SD IDOK
-   SetErrorLevel 1
-   Abort
-  ${EndIf}
+ ${AndIf} $1 != 0
+  MessageBox MB_ICONSTOP "Could not remove the WatchMyMedia worker service. Stop it in Services and try uninstalling again. Your data has been kept." /SD IDOK
+  SetErrorLevel 1
+  Abort
  ${EndIf}
  ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -check-install-idle' $1
  ${If} $1 != 0

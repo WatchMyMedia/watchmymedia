@@ -620,3 +620,107 @@ func TestTheWorkersFilesAreWrittenNewAndCheckedFirst(t *testing.T) {
 		}
 	}
 }
+
+// A service's account is named by its SID, which Windows makes from the
+// service's name: the same whether or not the service is there to look up.
+func TestAServicesAccountIsKnownByItsName(t *testing.T) {
+	looked, _, _, err := windows.LookupSID("", `NT SERVICE\TrustedInstaller`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := serviceSID("TrustedInstaller"); err != nil || !got.Equals(looked) || got.String() != "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464" {
+		t.Errorf("TrustedInstaller is %v, %v; Windows says %v", got, err, looked)
+	}
+	if trustedInstaller == nil || !trustedInstaller.Equals(looked) {
+		t.Errorf("the install folder's checks trust %v as TrustedInstaller, not %v", trustedInstaller, looked)
+	}
+	a, _ := serviceSID("WatchMyMediaWorker")
+	b, _ := serviceSID("watchmymediaworker")
+	if a == nil || !a.Equals(b) {
+		t.Error("a service's name is the same in any case")
+	}
+}
+
+// Taking a file over to remove it never changes a file it is a hard link
+// to: the two share their permissions.
+func TestTakingOverNeverChangesAHardLinksOtherFile(t *testing.T) {
+	elevated(t)
+	elsewhere := filepath.Join(t.TempDir(), "system.dll")
+	if err := os.WriteFile(elsewhere, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "worker.log")
+	if err := os.Link(elsewhere, link); err != nil {
+		t.Fatal(err)
+	}
+	before := dacl(t, elsewhere)
+	sd, err := windows.SecurityDescriptorFromString("O:BAD:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	takeOver(link, sd)
+	if after := dacl(t, elsewhere); after != before {
+		t.Errorf("taking over a hard link changed the file it shares: %s, was %s", after, before)
+	}
+	plain := filepath.Join(t.TempDir(), "plain.log")
+	if err := os.WriteFile(plain, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	takeOver(plain, sd)
+	if got := dacl(t, plain); !strings.Contains(got, "D:P") {
+		t.Errorf("a plain file wasn't taken over: %s", got)
+	}
+}
+
+// An uninstall or a switch back removes the worker's folders only when
+// they are WatchMyMedia's: one a standard user made first at their name
+// stays, with all in it.
+func TestOnlyOurFoldersAreRemoved(t *testing.T) {
+	elevated(t)
+	enablePrivileges("SeRestorePrivilege")
+	account := me(t)
+	ours := filepath.Join(t.TempDir(), "WatchMyMedia Worker")
+	if err := workerFolders(ours, account); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ours, "Logs", "worker.log"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeOurs(ours, "Logs", account); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(ours, "Logs", "worker.log")); err != nil {
+		t.Errorf("the logs kept went: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(ours, "Key")); !os.IsNotExist(err) {
+		t.Errorf("the key's folder stayed: %v", err)
+	}
+	if err := removeOurs(ours, "", account); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(ours); !os.IsNotExist(err) {
+		t.Errorf("our folder stayed: %v", err)
+	}
+	if err := removeOurs(ours, "", account); err != nil {
+		t.Errorf("a folder already gone: %v", err)
+	}
+
+	theirs := filepath.Join(t.TempDir(), "WatchMyMedia Worker Update")
+	if err := os.Mkdir(theirs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(theirs, "theirs.txt"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	users, err := windows.CreateWellKnownSid(windows.WinBuiltinUsersSid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetNamedSecurityInfo(theirs, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, users, nil, nil, nil); err != nil {
+		t.Fatalf("make Users its owner: %v", err)
+	}
+	notOurs(t, removeOurs(theirs, ""), theirs, fixOwner)
+	if _, err := os.Stat(filepath.Join(theirs, "theirs.txt")); err != nil {
+		t.Errorf("removed what was in a folder someone else made: %v", err)
+	}
+}

@@ -244,7 +244,12 @@ Use fictional data in screenshots and fixture tests.
 `build/windows-installer/`. `installer-smoke.ps1` is for disposable hosted Windows.
 Use the desktop user's token and environment for post-elevation launch/configuration;
 never fall back to the installing administrator. Only explicit interactive opt-in
-may delete the desktop user's data; silent uninstall keeps it.
+may delete the desktop user's data; silent uninstall keeps it. The worker's own
+files are not that data: every uninstall forgets the worker's key, and, for an
+account with no library, its folder and role (`worker.ClearWithoutLibrary`).
+Folders an uninstall or a switch removes as SYSTEM or an administrator go only
+when they are WatchMyMedia's (`removeOurs`), and `takeOver` never touches a hard
+link, whose permissions are another file's too.
 
 Signing ([README, Signing](README.md#signing)) runs only in jobs with the
 `windows-signing` environment, from `v*` tags: release.yml's `windows` job and

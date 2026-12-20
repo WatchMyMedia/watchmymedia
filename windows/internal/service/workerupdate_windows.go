@@ -71,15 +71,7 @@ func reasonFileIn(work, path string) error {
 	if !strings.EqualFold(filepath.Clean(path), filepath.Join(work, InstallerSaid)) {
 		return fmt.Errorf("%s isn't %s in %s, where the update task reads why an install stopped", path, InstallerSaid, work)
 	}
-	h, err := openNoFollow(work, windows.READ_CONTROL)
-	if err != nil {
-		return err
-	}
-	defer windows.CloseHandle(h)
-	if err := plainFolder(h, work); err != nil {
-		return err
-	}
-	if err := onlyOurs(h, work); err != nil {
+	if err := ourFolder(work); err != nil {
 		return err
 	}
 	f, err := openNoFollow(path, windows.READ_CONTROL)
@@ -318,8 +310,10 @@ func RemoveUpdateTask() error {
 	}
 	_ = eventlog.Remove(UpdateSource)
 	_ = registry.DeleteKey(registry.LOCAL_MACHINE, UpdateKey)
+	// Only a folder SYSTEM and Administrators alone made and may change:
+	// one a standard user made first at its name stays theirs.
 	if work, e := updateWorkDir(); e == nil {
-		if e = forceRemoveAll(work, ""); err == nil {
+		if e = removeOurs(work, ""); err == nil {
 			err = e
 		}
 	}

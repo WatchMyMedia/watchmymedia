@@ -204,7 +204,13 @@ func removeWorker(o Options) error {
 	if o.RemoveData {
 		keep = ""
 	}
-	if err = forceRemoveAll(dir, keep); err != nil {
+	// The folder is removed only when it is the worker's: one a standard
+	// user made first at its name stays, even with no service to remove.
+	account, err := serviceSID(WorkerName)
+	if err == nil {
+		err = removeOurs(dir, keep, account)
+	}
+	if err != nil {
 		return finish(o.Link, prog, &failure{StageMake, "The worker service is gone, but some of its files are left in " + dir + ".", err}, false)
 	}
 	prog.Done = append(prog.Done, StageMake)
