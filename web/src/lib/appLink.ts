@@ -238,24 +238,33 @@ export function dropHandBacks() {
  * `closed`, owed to the app that opened the approval page: Not now or
  * Close was pressed while a grant the page couldn't take back was out, to
  * `until`. It is kept here, not on the page, since the sign-in card takes
- * the page's place when the server ends the sign-in made there. The first
- * of these settles it: the request approved, and nothing is handed back;
- * turned away or gone, and it is handed back at once, since the grant can
- * no longer be used; or the grant run out with nothing saying it was
- * approved, and it is handed back then. While the page watches the
- * request, the page decides (`holdClosed`, `takeClosed`). A refusal that
- * says only that the request still waits, or nothing, settles nothing:
- * the sign-in may have ended elsewhere with the grant still out.
+ * the page's place when the server ends the sign-in made there. It is
+ * never dropped unsaid. The request approved settles it, with nothing
+ * handed back. Otherwise it is handed back once: at once when the request
+ * was turned away or is gone, since the grant can no longer be used, or
+ * when the person ends the page another way (Exit, a breadcrumb); else
+ * once the grant has run out, whether or not the page is up and whether
+ * or not a read says how it ended. A refusal that says only that the
+ * request still waits, or nothing, settles nothing: the sign-in may have
+ * ended elsewhere with the grant still out. A new grant handed to the app
+ * takes its place (`dropClosed`).
  */
 type Owed = { request: string; until: number; timer?: ReturnType<typeof setTimeout> }
 let owed: Owed | null = null
 
-/** The grant's end hands `closed` back, unless something settles it first. */
-function runOut(debt: Owed) {
-  debt.timer = setTimeout(() => {
-    owed = null
-    handBack(APP_RETURN.closed)
-  }, Math.max(0, debt.until - Date.now()))
+/** How long past the grant's end the page's own read may take to say whether the app used it in time. */
+const READ_GRACE_MS = 10_000
+
+/** `closed` is handed back at `at`, unless something settles it first. */
+function runOut(debt: Owed, at: number) {
+  clearTimeout(debt.timer)
+  debt.timer = setTimeout(() => settle(debt, true), Math.max(0, at - Date.now()))
+}
+
+function settle(debt: Owed, back: boolean) {
+  clearTimeout(debt.timer)
+  owed = null
+  if (back) handBack(APP_RETURN.closed)
 }
 
 /** Not now or Close couldn't take back the grant for `request`, which lasts to `until`: `closed` is owed, in place of anything owed before. */
@@ -265,27 +274,31 @@ export function oweClosed(request: string, until: number) {
   owed = debt
   // A refusal may have said how the request ended while the take-back was on its way, and the page gone with it.
   closedHeard(readSignIn(request)?.ended?.outcome)
-  if (owed === debt) runOut(debt)
+  if (owed === debt) runOut(debt, until)
 }
 
-/** The page watches the request and decides; the grant's end takes over once it stops. */
+/**
+ * The page watches the request, and its read once the grant has run out
+ * decides, for a few seconds at most. Let go, as the page goes or its
+ * read fails, the grant's end decides, at once if it has passed.
+ */
 export function holdClosed(request: string): () => void {
   const debt = owed
   if (debt?.request !== request) return () => {}
-  clearTimeout(debt.timer)
+  runOut(debt, debt.until + READ_GRACE_MS)
   return () => {
-    if (owed === debt) runOut(debt)
+    if (owed === debt) runOut(debt, debt.until)
   }
 }
 
-/** The page's watch ended, and the page hands back if this says it was owed. */
-export function takeClosed(request: string): boolean {
-  if (owed?.request !== request) return false
+/** An ending of the page's takes what is owed, for `request` or, with none named, any: true when it is now the page's to hand back. */
+export function takeClosed(request?: string): boolean {
+  if (!owed || (request !== undefined && owed.request !== request)) return false
   dropClosed()
   return true
 }
 
-/** Another ending of the person's own takes its place. */
+/** A new grant handed to the app takes the place of what was owed. */
 export function dropClosed() {
   clearTimeout(owed?.timer)
   owed = null
@@ -293,7 +306,6 @@ export function dropClosed() {
 
 /** How the server says the request ended, as it refuses the sign-in made for it: approved owes nothing; turned away or gone hand back now. */
 export function closedHeard(outcome: ApprovalOutcome | undefined) {
-  if (!outcome || owed?.request !== outcome.request || outcome.state === 'waiting') return
-  dropClosed()
-  if (outcome.state !== 'approved') handBack(APP_RETURN.closed)
+  if (!outcome || !owed || owed.request !== outcome.request || outcome.state === 'waiting') return
+  settle(owed, outcome.state !== 'approved')
 }

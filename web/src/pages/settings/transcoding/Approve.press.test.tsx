@@ -587,7 +587,7 @@ describe('leaving once the app holds a grant', () => {
       expect(assign).not.toHaveBeenCalled()
     })
 
-    it('a list it can’t read when the grant runs out: still may be approved, and nothing handed back', async () => {
+    it('a list it can’t read when the grant runs out: still may be approved, and Not now’s closed is handed back once, since the grant can’t be used now', async () => {
       const { server } = asking()
       server.on('POST', GRANT, () => ({ status: 200, body: { grant: 'g/1', expiresAt: new Date(Date.now() + 2 * WORKERS_LOOK_EVERY_MS).toISOString() } }))
       server.on('DELETE', GRANT, () => ({ status: 503, body: { title: 'Service Unavailable', status: 503, detail: 'The server is busy' } }))
@@ -600,7 +600,46 @@ describe('leaving once the app holds a grant', () => {
       await wait(4 * WORKERS_LOOK_EVERY_MS)
       expect(d.words()).toContain('may still be approved')
       expect(d.words()).not.toContain('wasn’t approved')
+      expect(assign.mock.calls).toEqual([[APP_RETURN.closed]])
+      await wait(10 * 60_000)
+      expect(assign.mock.calls).toEqual([[APP_RETURN.closed]])
+    })
+
+    it('a read when the grant runs out that never answers: Not now’s closed is handed back ten seconds after, and once', async () => {
+      const { server } = asking()
+      server.on('DELETE', GRANT, () => ({ status: 503, body: { title: 'Service Unavailable', status: 503, detail: 'The server is busy' } }))
+      const d = await draw(<ApproveWorkerPage />, { path: forApp })
+      fakeTimers()
+      await press(d.button('Approve'))
+      assign.mockClear()
+      await press(d.button('Not now'))
+      server.on('GET', '/api/settings/workers', () => new Promise(() => {}))
+      await wait(GRANT_MS + 9000)
       expect(assign).not.toHaveBeenCalled()
+      await wait(1000)
+      expect(assign.mock.calls).toEqual([[APP_RETURN.closed]])
+      expect(d.words()).toContain('may still be approved')
+      await wait(10 * 60_000)
+      expect(assign.mock.calls).toEqual([[APP_RETURN.closed]])
+    })
+
+    it('a list it can’t read when the grant runs out, then Exit once it can: closed was handed back then, and nothing more as the page goes', async () => {
+      const { server, hubNow } = asking()
+      server.on('DELETE', GRANT, () => ({ status: 503, body: { title: 'Service Unavailable', status: 503, detail: 'The server is busy' } }))
+      const d = await draw(<ApproveWorkerPage />, { path: forApp })
+      fakeTimers()
+      await press(d.button('Approve'))
+      assign.mockClear()
+      await press(d.button('Not now'))
+      server.on('GET', '/api/settings/workers', () => ({ status: 503, body: { title: 'Service Unavailable', status: 503 } }))
+      await wait(GRANT_MS + 60_000)
+      expect(assign.mock.calls).toEqual([[APP_RETURN.closed]])
+      server.on('GET', '/api/settings/workers', () => ({ status: 200, body: hubNow() }))
+      server.on('DELETE', GRANT, () => ({ status: 404, body: { title: 'Not Found', status: 404 } }))
+      await press(d.button(/^Exit/))
+      await wait(5000)
+      expect(d.path()).toBe('/settings/transcoding')
+      expect(assign.mock.calls).toEqual([[APP_RETURN.closed]])
     })
 
     it.each([
@@ -1425,30 +1464,37 @@ describe('the sign-in made for the approval', () => {
       }
     })
 
-    it('Exit while it watches takes back the grant watched, and watches it to its own end, owing nothing', async () => {
+    it('Exit while it watches takes back the grant watched, and watches it to its own end; what Not now owed it hands back at once, once', async () => {
       const { d, server } = await watching()
       await wait(GRANT_MS / 2)
       await press(d.button(/^Exit/))
       expect(server.to('DELETE', GRANT)).toHaveLength(2)
       expect(d.words()).toContain('may still be approved')
+      expect(assign.mock.calls).toEqual([[APP_RETURN.closed]])
       await wait(GRANT_MS / 2 - 1000)
       expect(d.words()).toContain('may still be approved')
       // The grant handed out has run out: a read finds the request still asking.
       await wait(1000)
       expect(d.words()).toContain('Robin’s Mac mini wasn’t approved')
       await wait(3 * 60_000)
-      expect(assign).not.toHaveBeenCalled()
+      expect(assign.mock.calls).toEqual([[APP_RETURN.closed]])
     })
 
-    it('Exit while it watches decides again: what Not now owed goes with it', async () => {
-      const { d, lapsed, ended } = await watching()
+    it.each([
+      { state: 'turned-away', back: [[APP_RETURN.closed]] },
+      { state: 'approved', back: [] },
+    ] as const)('Exit after Not now, its take-back answered $state: the page goes, and what Not now owed is handed back, unless approved, once', async ({ state, back }) => {
+      const { d, lapsed, joined, ended } = await watching()
+      if (state === 'approved') joined()
+      else lapsed()
+      // The take-back is the first call the server refuses.
+      ended({ state, request: ID, ...(state === 'approved' ? { worker: 'Robin’s Mac mini' } : {}) })
       await press(d.button(/^Exit/))
-      lapsed()
-      ended({ state: 'turned-away', request: ID })
       await wait(WORKERS_LOOK_EVERY_MS)
-      expect(d.words()).toContain('Robin’s Mac mini was turned away')
+      expect(d.path()).toBe('/settings/transcoding')
+      expect(assign.mock.calls).toEqual(back)
       await wait(3 * 60_000)
-      expect(assign).not.toHaveBeenCalled()
+      expect(assign.mock.calls).toEqual(back)
     })
   })
 

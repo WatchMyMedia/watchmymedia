@@ -239,15 +239,35 @@ describe('closed, owed to the app after Not now or Close', () => {
     expect(assign).toHaveBeenCalledTimes(1)
   })
 
-  it('while the page holds it the page decides; let go, the grant’s end does, at once if it has passed', () => {
+  it('while the page holds it, the page’s read decides, for ten seconds past the grant’s end at most', () => {
     const assign = owing()
     const release = holdClosed(A)
-    vi.advanceTimersByTime(90_000)
+    vi.advanceTimersByTime(69_999)
+    expect(assign).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(assign.mock.calls).toEqual([['watchmymedia-worker://closed']])
+    release()
+    vi.advanceTimersByTime(60_000)
+    expect(assign).toHaveBeenCalledTimes(1)
+  })
+
+  it('let go by the page, the grant’s end decides, at once if it has passed', () => {
+    const assign = owing()
+    const release = holdClosed(A)
+    vi.advanceTimersByTime(65_000)
     expect(assign).not.toHaveBeenCalled()
     release()
     expect(assign).not.toHaveBeenCalled()
     vi.advanceTimersByTime(0)
     expect(assign.mock.calls).toEqual([['watchmymedia-worker://closed']])
+  })
+
+  it('an ending of the page’s takes any debt when it names none', () => {
+    const assign = owing()
+    expect(takeClosed()).toBe(true)
+    expect(takeClosed()).toBe(false)
+    vi.advanceTimersByTime(120_000)
+    expect(assign).not.toHaveBeenCalled()
   })
 
   it('owed again, takes the place of what was owed: handed back once, when the newer grant runs out', () => {

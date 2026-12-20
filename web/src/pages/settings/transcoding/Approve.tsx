@@ -9,7 +9,7 @@ import { useApprovalLink } from '../../../components/approvalLink'
 import { FlowFrame, type FooterAction } from '../../../components/settings/Flow'
 import { Button, Card, HrefLink, LoadingRows, Message, Spinner } from '../../../components/settings/Frame'
 import { errorText, useGo } from '../../../components/settings/hooks'
-import { dropClosed, dropHandBacks, forgetApprovalAnswered, handBack, holdClosed, noteApprovalAnswered, noteApprovingMachine, oweClosed, takeClosed } from '../../../lib/appLink'
+import { dropHandBacks, forgetApprovalAnswered, handBack, holdClosed, noteApprovalAnswered, noteApprovingMachine, oweClosed, takeClosed } from '../../../lib/appLink'
 import { approvalEndedWords } from '../../../lib/approvalWords'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { whyNot } from '../../../lib/signOut'
@@ -247,19 +247,19 @@ export function ApproveWorkerPage() {
    */
   const finish = async (r: JoinRequest | undefined, way: { back?: boolean; href?: string }) => {
     if (live.current.finishing) return
-    // What an earlier ending owed the app, this one decides again.
-    dropClosed()
+    // What an earlier Not now or Close owed the app, this ending hands back, unless it finds the request approved.
+    const owed = takeClosed()
     live.current.finishing = true
     live.current.ending = true
     setFinishing(true)
     try {
-      await finishSteps(r, way)
+      await finishSteps(r, way, owed)
     } finally {
       live.current.finishing = false
       setFinishing(false)
     }
   }
-  const finishSteps = async (r: JoinRequest | undefined, way: { back?: boolean; href?: string }) => {
+  const finishSteps = async (r: JoinRequest | undefined, way: { back?: boolean; href?: string }, owed: boolean) => {
     // The grant handed out, or the one watched, with when it runs out. On the app's page a grant may be out that this page doesn't hold (drawn again, or another tab's): it is taken back all the same.
     const held = granted ?? ended?.watch ?? (fromApp && r ? { request: r, until: Math.min(Date.parse(r.expiresAt), Date.now() + GRANT_MS) } : null)
     const e: Ended = held ? await takeBack(held) : { tone: 'partial', words: notApprovedWords(r) }
@@ -271,9 +271,10 @@ export function ApproveWorkerPage() {
     // A grant it couldn't take back may still be used: the sign-in made here and the hand-back wait until the page knows how it ended.
     if (e.watch) {
       if (way.back) oweClosed(e.watch.request.id, e.watch.until)
+      else if (owed) handBack(APP_RETURN.closed)
       return
     }
-    await end(e, way.back && e.tone !== 'ok' ? 'closed' : undefined, goes ? way.href : undefined)
+    await end(e, (way.back || owed) && e.tone !== 'ok' ? 'closed' : undefined, goes ? way.href : undefined)
   }
 
   /**
@@ -559,7 +560,8 @@ function EndedPage({ ended, onApproved, onNotApproved }: { ended: Ended; onAppro
     const t = setTimeout(() => {
       void qc.fetchQuery({ ...workersHubQuery, staleTime: 0 }).then((h) => {
         if (!left && requestOutcome(g.request, h).state === 'asking') onNotApproved(g.request, notApprovedWords(g.request))
-      }, () => {})
+        // A read that fails lets go: what Not now or Close owed is handed back, as the grant has run out.
+      }, () => release())
     }, Math.max(0, g.until - Date.now()))
     return () => {
       left = true
