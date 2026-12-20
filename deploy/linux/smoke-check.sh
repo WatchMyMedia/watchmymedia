@@ -423,46 +423,58 @@ fi
 # Nor through the running server's /proc entries, which reach its files
 # from its own mounts, whatever the worker's unit hides: its root, its open
 # files, its environment, or a signal. A copy of the unit run as the
-# server's account shows the probe sees what it looks for.
+# server's account shows the probe sees what it looks for. It exits 3 when
+# it reaches anything, so a probe that didn't run (a failure of any other
+# kind) is never taken for an answer; it runs by sh, since the container's
+# /run allows no programs to run from it.
 cat > /run/wmm-proc-probe.sh <<'EOF'
-#!/bin/sh
 pid=$1 config=$2 data=$3 found=0
 for path in "/proc/$pid/root$config" "/proc/$pid/root$data/watchmymedia.db" "/proc/$pid/environ"; do
-  if head -c 1 "$path" >/dev/null 2>&1; then echo "read $path"; found=1; fi
+  if head -c 1 "$path" >/dev/null 2>&1; then echo "read $path"; found=3; fi
 done
-if [ -n "$(ls "/proc/$pid/fd" 2>/dev/null)" ]; then echo "listed /proc/$pid/fd"; found=1; fi
+if [ -n "$(ls "/proc/$pid/fd" 2>/dev/null)" ]; then echo "listed /proc/$pid/fd"; found=3; fi
 for fd in "/proc/$pid/fd/"*; do
   case "$(readlink "$fd" 2>/dev/null)" in
-    *.db) head -c 1 "$fd" >/dev/null 2>&1 && { echo "read the database by $fd"; found=1; } ;;
+    *.db) head -c 1 "$fd" >/dev/null 2>&1 && { echo "read the database by $fd"; found=3; } ;;
   esac
 done
-if kill -0 "$pid" 2>/dev/null; then echo "may signal $pid"; found=1; fi
+if kill -0 "$pid" 2>/dev/null; then echo "may signal $pid"; found=3; fi
 exit "$found"
 EOF
-chmod 755 /run/wmm-proc-probe.sh
+chmod 644 /run/wmm-proc-probe.sh
+probed() {
+  systemctl start "wmm-proc-$1.service" >/dev/null 2>&1
+  systemctl show --value -p ExecMainStatus "wmm-proc-$1.service"
+}
 server_pid=$(main_pid)
 for account in watchmymedia-worker watchmymedia; do
   sed -e '/^ExecStart=/d' -e '/^Restart/d' -e '/^\[Install\]/,$d' -e "s/^User=.*/User=$account/" \
     -e "s/^Group=.*/Group=$account/" "/usr/lib/systemd/system/$worker" > "/run/systemd/system/wmm-proc-$account.service"
-  printf 'Type=oneshot\nExecStart=/run/wmm-proc-probe.sh %s %s %s\n' "$server_pid" "$config" "$data" \
+  printf 'Type=oneshot\nExecStart=/bin/sh /run/wmm-proc-probe.sh %s %s %s\n' "$server_pid" "$config" "$data" \
     >> "/run/systemd/system/wmm-proc-$account.service"
 done
 systemctl daemon-reload
-if systemctl start wmm-proc-watchmymedia-worker.service; then
+status=$(probed watchmymedia-worker)
+if [ "$status" = 0 ]; then
   pass "the worker's unit reaches nothing of the server's through /proc/$server_pid"
 else
   journalctl -u wmm-proc-watchmymedia-worker --no-pager | tail -n 20
-  fail "the worker's unit reached the server's files through /proc"
+  fail "the worker's unit reached the server's files through /proc, or the probe didn't run (status $status)"
 fi
-if runuser -u watchmymedia-worker -- /run/wmm-proc-probe.sh "$server_pid" "$config" "$data"; then
+said=$(runuser -u watchmymedia-worker -- /bin/sh /run/wmm-proc-probe.sh "$server_pid" "$config" "$data" 2>&1) \
+  && status=0 || status=$?
+if [ "$status" = 0 ]; then
   pass "nor does the worker's account outside it"
 else
-  fail "the worker's account reached the server's files through /proc"
+  printf '%s\n' "$said"
+  fail "the worker's account reached the server's files through /proc, or the probe didn't run (status $status)"
 fi
-if systemctl start wmm-proc-watchmymedia.service; then
-  fail "run as the server's account, the probe found nothing, so it proves nothing"
-else
+status=$(probed watchmymedia)
+if [ "$status" = 3 ]; then
   pass "run as the server's account, the same unit reads them (what the worker's own account prevents)"
+else
+  journalctl -u wmm-proc-watchmymedia --no-pager | tail -n 20
+  fail "run as the server's account, the probe found nothing or didn't run (status $status), so it proves nothing"
 fi
 rm -f /run/systemd/system/wmm-proc-watchmymedia-worker.service /run/systemd/system/wmm-proc-watchmymedia.service \
   /run/systemd/system/wmm-sandbox-check.service /run/wmm-proc-probe.sh
