@@ -514,7 +514,7 @@ struct FaultCard: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {
                 Text(words.title).font(.headline).accessibilityAddTraits(.isHeader)
-                Text(words.text)
+                Text(Self.styled(words))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack {
@@ -536,6 +536,18 @@ struct FaultCard: View {
         var text: String
         var mark: Mark
         var fixes: [Labelled]
+        /// What the text names to type or look for (an address), set in a
+        /// monospaced font.
+        var code: [String] = []
+    }
+
+    /// The card's text, with what it names to type or look for set as code.
+    static func styled(_ words: Words) -> AttributedString {
+        var text = AttributedString(words.text)
+        for code in words.code {
+            if let found = text.range(of: code) { text[found].inlinePresentationIntent = .code }
+        }
+        return text
     }
 
     /// What a card is: a problem, something to see to, or a wait that
@@ -616,16 +628,17 @@ struct FaultCard: View {
         case .serverChanged(let host):
             return Words(title: "\(server) doesn't know this Mac any more",
                 text: "Something at \(host ?? "its address") answers as \(server), but not with the key this Mac trusts. If \(server) was reinstalled or restored from a backup, ask to join it again. If not, leave this Mac as it is.",
-                mark: .problem, fixes: [Labelled(label: "Ask Again", fix: .askAgain)])
+                mark: .problem, fixes: [Labelled(label: "Ask Again", fix: .askAgain)], code: host.map { [$0] } ?? [])
         case .duplicate(let from):
             return Words(title: "This Mac's approval is in use on another machine",
                 text: "\(server) also sees it from \(from ?? "another address"), and lets in only one. That's usually a Mac restored from this one's backup. Join this Mac as a new machine, then remove the copy on the server's page.",
-                mark: .problem, fixes: [Labelled(label: "Join as a New Machine", fix: .newMachine)])
+                mark: .problem, fixes: [Labelled(label: "Join as a New Machine", fix: .newMachine)], code: from.map { [$0] } ?? [])
         case .proxied(let example):
             let address = example.map { ", such as \($0)" } ?? ""
             return Words(title: "\(server) is reached through a proxy",
                 text: "From there it can't tell that this Mac is on its network, so it lets no machine ask that way. Choose the server by its own address\(address).",
-                mark: .problem, fixes: [Labelled(label: "Enter an Address…", fix: .enterAddress), Labelled(label: "Choose Another Server", fix: .chooseAnother)])
+                mark: .problem, fixes: [Labelled(label: "Enter an Address…", fix: .enterAddress), Labelled(label: "Choose Another Server", fix: .chooseAnother)],
+                code: example.map { [$0] } ?? [])
         case .cantUpdate(let version, let why, let retry):
             let title = "\(server) is on \(version)"
             // The installer waits longer after each failure, and says when.
@@ -688,7 +701,7 @@ struct FaultCard: View {
         case .twoServers(let addresses):
             return Words(title: "Two machines answer as \(server)",
                 text: "Machines at \(addresses.formatted(.list(type: .and))) both announce \(server), so this Mac joins neither. One may be a copy of the server. Choose the one that's yours.",
-                mark: .warning, fixes: [Labelled(label: "Choose Server…", fix: .chooseAnother)])
+                mark: .warning, fixes: [Labelled(label: "Choose Server…", fix: .chooseAnother)], code: addresses)
         case .leftOffline:
             // No button: the server that didn't answer wouldn't open either.
             return Words(title: "Left \(server)",

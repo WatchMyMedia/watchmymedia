@@ -289,7 +289,7 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(FaultCard.words(fault, server: "Robin's server", code: nil), FaultCard.Words(
             title: "Two machines answer as Robin's server",
             text: "Machines at 192.0.2.10 and 192.0.2.11 both announce Robin's server, so this Mac joins neither. One may be a copy of the server. Choose the one that's yours.",
-            mark: .warning, fixes: [FaultCard.Labelled(label: "Choose Server…", fix: .chooseAnother)]))
+            mark: .warning, fixes: [FaultCard.Labelled(label: "Choose Server…", fix: .chooseAnother)], code: ["192.0.2.10", "192.0.2.11"]))
         let summary = WorkerSummary.of(finding, server: "Robin's server", running: true, lastReached: nil, setUp: true)
         XCTAssertEqual(summary, WorkerSummary(mark: .problem, title: "Two machines answer as Robin's server",
                                               detail: "Choose yours in Settings", action: nil))
@@ -511,11 +511,25 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(removed.text, "An admin removed it on the server's page, so it no longer converts there. To help again, ask to join; an admin approves it once more.")
         XCTAssertEqual(removed.fixes.map(\.fix), [.askAgain, .chooseAnother])
 
-        // A problem, red as the menu's dot for it.
+        // A problem, red as the menu's dot for it, with the address it
+        // names set as code; as is the copy's address.
+        XCTAssertEqual(proxied.code, ["192.0.2.10:27587"])
         let changed = words(.serverChanged(host: "192.0.2.10"))
         XCTAssertEqual(changed.mark, .problem)
+        XCTAssertEqual(changed.code, ["192.0.2.10"])
+        XCTAssertEqual(words(.serverChanged(host: nil)).code, [])
         XCTAssertEqual(words(.duplicate(from: "192.0.2.40")).mark, .problem)
-        XCTAssertEqual(changed.title, "Robin's server doesn't know this Mac any more")
+        XCTAssertEqual(words(.duplicate(from: "192.0.2.40")).code, ["192.0.2.40"])
+        // The card draws its text so.
+        let setup = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Sources/WatchMyMedia/SetupWindow.swift"), encoding: .utf8)
+        XCTAssertTrue(setup.contains("Text(Self.styled(words))"))
+        let styled = FaultCard.styled(words(.duplicate(from: "192.0.2.40")))
+        let runs = styled.runs.map { (String(styled[$0.range].characters), $0.inlinePresentationIntent) }
+        XCTAssertEqual(runs.filter { $0.1 == .code }.map(\.0), ["192.0.2.40"])
+        let twins = FaultCard.styled(FaultCard.words(.twoServers(addresses: ["192.0.2.10", "192.0.2.11"]), server: "Robin's server", code: nil))
+        XCTAssertEqual(twins.runs.filter { $0.inlinePresentationIntent == .code }.map { String(twins[$0.range].characters) },
+                       ["192.0.2.10", "192.0.2.11"])
         XCTAssertEqual(changed.text, "Something at 192.0.2.10 answers as Robin's server, but not with the key this Mac trusts. If Robin's server was reinstalled or restored from a backup, ask to join it again. If not, leave this Mac as it is.")
         XCTAssertEqual(changed.fixes.map(\.fix), [.askAgain])
 
