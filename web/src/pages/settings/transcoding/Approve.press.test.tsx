@@ -8,7 +8,7 @@ import { WORKERS_LOOK_EVERY_MS, type JoinRequest, type Worker } from '../../../a
 import { registerPasswordPrompt } from '../../../api/withConfirm'
 import { AuthProvider } from '../../../auth'
 import { useAuth } from '../../../authContext'
-import { approvalAnsweredHere, approvalSignInEnded, forgetApprovalAnswered, noteApprovalAnswered, noteSignedInToApprove, signedInToApprove } from '../../../lib/appLink'
+import { approvalAnsweredHere, approvalSignInEnded, dropClosed, dropHandBacks, forgetApprovalAnswered, noteApprovalAnswered, noteSignedInToApprove, signedInToApprove } from '../../../lib/appLink'
 import { APP_ANSWER_MS, APP_RETURN, GRANT_MS } from '../../../lib/workers'
 import { hub, macRequest, macWorker, worker } from '../../../lib/workersStandIns'
 import { draw, fakeServer, person, press, settle, type, type Drawn } from '../../../testing/press'
@@ -40,6 +40,9 @@ beforeEach(() => {
   fakeServer()
   sessionStorage.clear()
   forgetApprovalAnswered()
+  // What lib/appLink.ts keeps for the app, from a test before.
+  dropClosed()
+  dropHandBacks()
   assign = vi.fn<(url: string | URL) => void>()
   vi.spyOn(window.location, 'assign').mockImplementation(assign)
 })
@@ -607,11 +610,12 @@ describe('leaving once the app holds a grant', () => {
       expect(assign).not.toHaveBeenCalled()
     })
 
-    it('a read still on its way as the page goes hands nothing back when it comes', async () => {
+    it('a read still on its way as the page goes: closed is handed back once the grant has run out, and the read, when it comes, ends nothing', async () => {
       const { server, hubNow } = asking()
       server.on('POST', GRANT, () => ({ status: 200, body: { grant: 'g/1', expiresAt: new Date(Date.now() + 2 * WORKERS_LOOK_EVERY_MS + 500).toISOString() } }))
       server.on('DELETE', GRANT, () => ({ status: 503, body: { title: 'Service Unavailable', status: 503, detail: 'The server is busy' } }))
-      const d = await draw(<ApproveWorkerPage />, { path: forApp })
+      const logout = vi.fn(async () => {})
+      const d = await draw(<ApproveWorkerPage />, { path: forApp, auth: person(true, { forApproval: ID, logout }) })
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true })
       await press(d.button('Approve'))
       assign.mockClear()
@@ -621,11 +625,15 @@ describe('leaving once the app holds a grant', () => {
       server.on('GET', '/api/settings/workers', () => new Promise((r) => { release = () => r({ status: 200, body: hubNow() }) }))
       await wait(1000)
       expect(server.to('GET', '/api/settings/workers').length).toBeGreaterThan(0)
-      // The app closes its window as the grant runs out, with the read on its way; it then says the request is still asking.
+      // The page goes as the grant runs out, with the read on its way: the grant can't be used now, and nothing said it was.
       act(() => d.root.unmount())
+      await settle()
+      expect(assign.mock.calls).toEqual([[APP_RETURN.closed]])
+      // The read then says the request is still asking.
       await act(async () => release())
       await settle()
-      expect(assign).not.toHaveBeenCalled()
+      expect(logout).not.toHaveBeenCalled()
+      expect(assign.mock.calls).toEqual([[APP_RETURN.closed]])
     })
 
     it('one begun by Exit or the breadcrumb hands nothing back as it ends: only Not now and Close hand back', async () => {
@@ -932,7 +940,8 @@ describe('the sign-in made for the approval', () => {
     const ended = (outcome?: ApprovalOutcome) => {
       user = null
       const refused = forApproval ? { status: 401, body: { type: 'https://watchmy.media/problems/approval-ended', title: 'Unauthorized', status: 401, detail: 'the sign-in made to approve the machine’s request has ended', ...(outcome ? { outcome } : {}) } } : SIGNED_OUT
-      for (const [method, path] of [['GET', '/api/settings/workers'], ['GET', '/api/server'], ['POST', GRANT], ['DELETE', GRANT], ['POST', APPROVE], ['POST', '/api/auth/logout']]) s.server.on(method, path, () => refused)
+      // Only what needs a sign-in is refused: the server answers its name, the status and the passkeys' calls to anyone.
+      for (const [method, path] of [['GET', '/api/settings/workers'], ['POST', GRANT], ['DELETE', GRANT], ['POST', APPROVE], ['POST', '/api/auth/logout']]) s.server.on(method, path, () => refused)
     }
     return { ...s, ended }
   }
@@ -1160,10 +1169,10 @@ describe('the sign-in made for the approval', () => {
     await heard(d)
     expect(d.words()).toContain('This sign-in has ended')
     // A call made before then comes back with it, once the page no longer names the request.
-    server.on('GET', '/api/server', () => ({
+    server.on('GET', '/api/settings/workers', () => ({
       status: 401, body: { type: 'https://watchmy.media/problems/approval-ended', title: 'Unauthorized', status: 401, detail: 'ended', outcome: { state: 'approved', request: ID, worker: 'Robin’s Mac mini' } },
     }))
-    await act(async () => { await api.GET('/api/server') })
+    await act(async () => { await api.GET('/api/settings/workers') })
     const again = await draw(() => <AuthProvider><Gate /></AuthProvider>, { path: forApp, reload: true })
     await settle()
     expect(again.words()).toContain('Robin’s Mac mini is approved')
@@ -1205,12 +1214,11 @@ describe('the sign-in made for the approval', () => {
   })
 
   describe('a grant it couldn’t take back, when the server ends the sign-in first', () => {
-    /** Signed in here, Approve, then `way` with the take-back refused: the page watches the grant. */
-    async function watching(way: RegExp | string = 'Not now', signedIn = () => {}) {
+    /** Signed in here, Approve, then `way` with the take-back refused: the page watches the grant, which lasts two minutes. */
+    async function watching(way: RegExp | string = 'Not now') {
       const s = signedOut()
       s.server.on('DELETE', GRANT, () => ({ status: 503, body: { title: 'Service Unavailable', status: 503, detail: 'The server is busy' } }))
       const d = await signIn()
-      signedIn()
       fakeTimers()
       await press(d.button('Approve'))
       assign.mockClear()
@@ -1220,46 +1228,63 @@ describe('the sign-in made for the approval', () => {
       return { ...s, d }
     }
 
+    /** A call the sign-in card or another page makes, refused as the sign-in has ended. */
+    const refused = () => act(async () => { await api.GET('/api/settings/workers') })
+
     it.each([
-      { state: 'turned-away', lapses: true, says: 'Robin’s Mac mini was turned away' },
-      { state: 'gone', lapses: true, says: 'That machine is no longer asking' },
-      // Its grant was taken back after all, and the request still waits.
-      { state: 'waiting', lapses: false, says: 'Robin’s Mac mini is still asking' },
-    ] as const)('$state: the refusal that says so hands Not now’s closed back, once, as the card replaces the page', async ({ state, lapses, says }) => {
+      { state: 'turned-away', says: 'Robin’s Mac mini was turned away' },
+      { state: 'gone', says: 'That machine is no longer asking' },
+    ] as const)('$state: the grant can no longer be used, and the refusal that says so hands Not now’s closed back at once, once', async ({ state, says }) => {
       const { d, lapsed, ended } = await watching()
-      if (lapses) lapsed()
+      lapsed()
       ended({ state, request: ID })
       await wait(WORKERS_LOOK_EVERY_MS)
       expect(d.words()).toContain(says)
       expect(assign.mock.calls).toEqual([[APP_RETURN.closed]])
-      // Every call refused after that hands nothing more back.
-      await act(async () => { await api.GET('/api/server') })
+      await refused()
       await wait(3 * 60_000)
       expect(assign.mock.calls).toEqual([[APP_RETURN.closed]])
     })
 
-    it('approved: the app used the grant, and nothing is handed back', async () => {
+    it('approved: the app used the grant, and nothing is handed back, then or once it would have run out', async () => {
       const { d, joined, ended } = await watching()
       joined()
       ended({ state: 'approved', request: ID, worker: 'Robin’s Mac mini' })
       await wait(WORKERS_LOOK_EVERY_MS)
       expect(d.words()).toContain('Robin’s Mac mini is approved')
-      await act(async () => { await api.GET('/api/server') })
+      await refused()
       await wait(3 * 60_000)
       expect(assign).not.toHaveBeenCalled()
     })
 
-    it('a refusal that doesn’t say how leaves it owed, and the next that says it wasn’t approved hands it back', async () => {
-      const { d, lapsed, ended } = await watching()
-      lapsed()
-      // The request has ended, and the server's record doesn't say how yet.
-      ended()
+    it.each([
+      { why: 'only the sign-in ended, as when signed out in another tab, with the request still waiting', outcome: { state: 'waiting', request: ID } as const, says: 'Robin’s Mac mini is still asking' },
+      { why: 'a refusal that doesn’t say how', outcome: undefined, says: 'This sign-in has ended' },
+    ])('$why: the grant may still be used, so closed is handed back once it has run out, once', async ({ outcome, says }) => {
+      const { d, ended } = await watching()
+      ended(outcome)
       await wait(WORKERS_LOOK_EVERY_MS)
-      expect(d.words()).toContain('This sign-in has ended')
+      expect(d.words()).toContain(says)
+      // Nothing more is refused: the card calls only what anyone may.
+      await wait(GRANT_MS - 10_000)
       expect(assign).not.toHaveBeenCalled()
-      ended({ state: 'turned-away', request: ID })
-      await act(async () => { await api.GET('/api/server') })
-      await act(async () => { await api.GET('/api/server') })
+      await wait(10_000)
+      expect(assign.mock.calls).toEqual([[APP_RETURN.closed]])
+      await refused()
+      await wait(60_000)
+      expect(assign.mock.calls).toEqual([[APP_RETURN.closed]])
+    })
+
+    it('a plain refusal, as after the server restarts: closed is handed back once the grant has run out', async () => {
+      const { d, server } = await watching()
+      for (const [method, path] of [['GET', '/api/settings/workers'], ['GET', '/api/auth/status'], ['POST', GRANT], ['DELETE', GRANT], ['POST', APPROVE], ['POST', '/api/auth/logout']]) {
+        server.on(method, path, () => (path === '/api/auth/status' ? { status: 200, body: { setupRequired: false, adminAllowed: true, onAdminNetwork: true, user: null } } : SIGNED_OUT))
+      }
+      await wait(WORKERS_LOOK_EVERY_MS)
+      expect(d.words()).toContain('Sign in')
+      await wait(GRANT_MS - 10_000)
+      expect(assign).not.toHaveBeenCalled()
+      await wait(10_000)
       expect(assign.mock.calls).toEqual([[APP_RETURN.closed]])
     })
 
@@ -1278,7 +1303,8 @@ describe('the sign-in made for the approval', () => {
       expect(assign.mock.calls).toEqual([[APP_RETURN.closed]])
       s.lapsed()
       s.ended({ state: 'turned-away', request: ID })
-      await act(async () => { await api.GET('/api/server') })
+      await refused()
+      await wait(3 * 60_000)
       expect(assign.mock.calls).toEqual([[APP_RETURN.closed]])
     })
 
@@ -1290,29 +1316,36 @@ describe('the sign-in made for the approval', () => {
       let release = () => {}
       server.on('DELETE', GRANT, () => new Promise((r) => { release = () => r({ status: 503, body: { title: 'Service Unavailable', status: 503, detail: 'The server is busy' } }) }))
       const d = await signIn()
+      fakeTimers()
       await press(d.button('Approve'))
       assign.mockClear()
       await press(d.button('Not now'))
       lapsed()
       ended({ state, request: ID, ...(state === 'approved' ? { worker: 'Robin’s Mac mini' } : {}) })
-      await act(async () => { await api.GET('/api/server') })
+      await refused()
       await settle()
       expect(d.words()).toContain(says)
       expect(assign).not.toHaveBeenCalled()
       await act(async () => release())
       await settle()
       expect(assign.mock.calls).toEqual(back)
-      await act(async () => { await api.GET('/api/server') })
+      await refused()
+      await wait(3 * 60_000)
       expect(assign.mock.calls).toEqual(back)
     })
 
-    it('a sign-in for the request made in another tab, which this one has no record of: owed all the same', async () => {
-      const { d, lapsed, ended } = await watching(undefined, () => sessionStorage.clear())
-      lapsed()
-      ended({ state: 'gone', request: ID })
-      await wait(WORKERS_LOOK_EVERY_MS)
-      expect(d.words()).toContain('That machine is no longer asking')
-      expect(assign.mock.calls).toEqual([[APP_RETURN.closed]])
+    it('begun by Exit or the breadcrumb, nothing is owed: nothing is handed back, then or once the grant has run out', async () => {
+      for (const way of [/^Exit/, 'Transcoding']) {
+        sessionStorage.clear()
+        const { d, lapsed, ended } = await watching(way)
+        lapsed()
+        ended({ state: 'turned-away', request: ID })
+        await wait(WORKERS_LOOK_EVERY_MS)
+        expect(d.words()).toContain('Robin’s Mac mini was turned away')
+        await wait(3 * 60_000)
+        expect(assign).not.toHaveBeenCalled()
+        vi.useRealTimers()
+      }
     })
 
     it('Exit while it watches takes back the grant watched, and watches it to its own end, owing nothing', async () => {
@@ -1326,19 +1359,19 @@ describe('the sign-in made for the approval', () => {
       // The grant handed out has run out: a read finds the request still asking.
       await wait(1000)
       expect(d.words()).toContain('Robin’s Mac mini wasn’t approved')
+      await wait(3 * 60_000)
+      expect(assign).not.toHaveBeenCalled()
     })
 
-    it('begun by Exit or the breadcrumb, nothing is owed: the refusal hands nothing back', async () => {
-      for (const way of [/^Exit/, 'Transcoding']) {
-        sessionStorage.clear()
-        const { d, lapsed, ended } = await watching(way)
-        lapsed()
-        ended({ state: 'turned-away', request: ID })
-        await wait(WORKERS_LOOK_EVERY_MS)
-        expect(d.words()).toContain('Robin’s Mac mini was turned away')
-        expect(assign).not.toHaveBeenCalled()
-        vi.useRealTimers()
-      }
+    it('Exit while it watches decides again: what Not now owed goes with it', async () => {
+      const { d, lapsed, ended } = await watching()
+      await press(d.button(/^Exit/))
+      lapsed()
+      ended({ state: 'turned-away', request: ID })
+      await wait(WORKERS_LOOK_EVERY_MS)
+      expect(d.words()).toContain('Robin’s Mac mini was turned away')
+      await wait(3 * 60_000)
+      expect(assign).not.toHaveBeenCalled()
     })
   })
 

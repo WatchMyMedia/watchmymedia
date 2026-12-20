@@ -5,10 +5,9 @@ import { api, UNAUTHORIZED_EVENT, unwrap } from './api/client'
 import { onAccessChanged } from './api/events'
 import { AuthContext, type AuthState, type User } from './authContext'
 import { PasswordConfirmationHost } from './components/ConfirmPasswordDialog'
-import { forgetApprovalSignIns, handBack, noteApprovalEnded } from './lib/appLink'
+import { closedHeard, forgetApprovalSignIns, noteApprovalEnded } from './lib/appLink'
 import { changeAuthScope } from './lib/authScope'
 import { enter as enterAs, stateFromStatus } from './lib/authState'
-import { APP_RETURN } from './lib/joinCode'
 import { forgetOnSignOut, noteSignedIn } from './lib/newEpisodes'
 import { forgetGrant, grantUntil, parseGrant, setGrantUntil } from './lib/passwordGrant'
 
@@ -41,8 +40,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // A sign-in made to approve a machine, which ended with its request: the sign-in card says how, after a reload too.
       const ended = (e as CustomEvent<ApprovalEnded | null>).detail
       const request = ended && (ended.outcome?.request ?? approving.current)
-      // The approval page was watching a grant after Not now or Close: the app that opened it is handed back to here, in its place.
-      if (request && noteApprovalEnded(request, ended.outcome)) handBack(APP_RETURN.closed)
+      if (request) noteApprovalEnded(request, ended.outcome)
+      // The approval page may owe its app `closed`, and has given way to the sign-in card.
+      closedHeard(ended?.outcome)
       changeAuthScope()
       forgetGrant()
       // Signed out: the next sign-in starts new episodes from now.

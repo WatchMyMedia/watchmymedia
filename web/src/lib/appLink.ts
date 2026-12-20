@@ -14,6 +14,7 @@
 
 import type { ApprovalOutcome } from '../api/approvalEnded'
 import type { Named } from './approvalWords'
+import { APP_RETURN } from './joinCode'
 import { isCode, normalizeCode } from './pairing'
 
 /** What /link's address says. */
@@ -89,12 +90,6 @@ type ApprovalSignIn = {
   ended?: { outcome?: ApprovalOutcome }
   /** The machine as the page showed it, for the sign-in card's words. */
   machine?: Named
-  /**
-   * Not now or Close was pressed while a grant the page couldn't take
-   * back was still out: the app that opened the page is owed `closed`
-   * once the request ends without an approval.
-   */
-  closedOwed?: boolean
 }
 
 function readSignIn(request: string): ApprovalSignIn | null {
@@ -151,44 +146,14 @@ export function noteApprovingMachine(request: string, machine: Named) {
 }
 
 /**
- * Not now or Close, with a grant out that the page couldn't take back:
- * the page watches the request, keeping the sign-in made here, and hands
- * back once it knows how it ended. When the server ends that sign-in
- * first, as it does when the request is turned away or goes, the page
- * gives way to the sign-in card, and the refusal that says so hands
- * back in its place (`noteApprovalEnded`). True when one said so while
- * the take-back was on its way: the page hands back now.
- */
-export function noteClosedOwed(request: string): boolean {
-  const kept = readSignIn(request)
-  const how = kept?.ended?.outcome
-  if (how) return how.state !== 'approved'
-  writeSignIn(request, { ...kept, closedOwed: true })
-  return false
-}
-
-/** The page's watch ended by itself, and handed back if it was owed. */
-export function forgetClosedOwed(request: string) {
-  const kept = readSignIn(request)
-  if (kept?.closedOwed) writeSignIn(request, { ...kept, closedOwed: undefined })
-}
-
-/**
  * The sign-in made for this request ended before the page said how: the
  * server refused a call with how the request ended, or the sign-in card
  * found it signed out. Kept for the sign-in card, after a reload too, in
- * place of the note that it was made. True, once, when that hands
- * `closed` back to the app (`noteClosedOwed`): the server says the request
- * ended without an approval, turned away, gone, or still waiting with its
- * grant taken back. A refusal that doesn't say how leaves it owed, for
- * one after that says.
+ * place of the note that it was made.
  */
-export function noteApprovalEnded(request: string, outcome?: ApprovalOutcome): boolean {
+export function noteApprovalEnded(request: string, outcome?: ApprovalOutcome) {
   const kept = readSignIn(request)
-  const how = outcome ?? kept?.ended?.outcome
-  const owed = !!kept?.closedOwed
-  writeSignIn(request, { ended: { outcome: how }, machine: kept?.machine, closedOwed: owed && !how ? true : undefined })
-  return owed && !!how && how.state !== 'approved'
+  writeSignIn(request, { ended: { outcome: outcome ?? kept?.ended?.outcome }, machine: kept?.machine })
 }
 
 /**
@@ -261,4 +226,68 @@ export function handBack(url: string, firefox = typeof navigator !== 'undefined'
 export function dropHandBacks() {
   frames.forEach((f) => f.remove())
   frames.clear()
+}
+
+/**
+ * `closed`, owed to the app that opened the approval page: Not now or
+ * Close was pressed while a grant the page couldn't take back was out, to
+ * `until`. It is kept here, not on the page, since the sign-in card takes
+ * the page's place when the server ends the sign-in made there. The first
+ * of these settles it: the request approved, and nothing is handed back;
+ * turned away or gone, and it is handed back at once, since the grant can
+ * no longer be used; or the grant run out with nothing saying it was
+ * approved, and it is handed back then. While the page watches the
+ * request, the page decides (`holdClosed`, `takeClosed`). A refusal that
+ * says only that the request still waits, or nothing, settles nothing:
+ * the sign-in may have ended elsewhere with the grant still out.
+ */
+type Owed = { request: string; until: number; timer?: ReturnType<typeof setTimeout> }
+let owed: Owed | null = null
+
+/** The grant's end hands `closed` back, unless something settles it first. */
+function runOut(debt: Owed) {
+  debt.timer = setTimeout(() => {
+    owed = null
+    handBack(APP_RETURN.closed)
+  }, Math.max(0, debt.until - Date.now()))
+}
+
+/** Not now or Close couldn't take back the grant for `request`, which lasts to `until`: `closed` is owed, in place of anything owed before. */
+export function oweClosed(request: string, until: number) {
+  dropClosed()
+  const debt: Owed = { request, until }
+  owed = debt
+  // A refusal may have said how the request ended while the take-back was on its way, and the page gone with it.
+  closedHeard(readSignIn(request)?.ended?.outcome)
+  if (owed === debt) runOut(debt)
+}
+
+/** The page watches the request and decides; the grant's end takes over once it stops. */
+export function holdClosed(request: string): () => void {
+  const debt = owed
+  if (debt?.request !== request) return () => {}
+  clearTimeout(debt.timer)
+  return () => {
+    if (owed === debt) runOut(debt)
+  }
+}
+
+/** The page's watch ended, and the page hands back if this says it was owed. */
+export function takeClosed(request: string): boolean {
+  if (owed?.request !== request) return false
+  dropClosed()
+  return true
+}
+
+/** Another ending of the person's own takes its place. */
+export function dropClosed() {
+  clearTimeout(owed?.timer)
+  owed = null
+}
+
+/** How the server says the request ended, as it refuses the sign-in made for it: approved owes nothing; turned away or gone hand back now. */
+export function closedHeard(outcome: ApprovalOutcome | undefined) {
+  if (!outcome || owed?.request !== outcome.request || outcome.state === 'waiting') return
+  dropClosed()
+  if (outcome.state !== 'approved') handBack(APP_RETURN.closed)
 }

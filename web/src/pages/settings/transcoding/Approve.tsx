@@ -9,7 +9,7 @@ import { useApprovalLink } from '../../../components/approvalLink'
 import { FlowFrame, type FooterAction } from '../../../components/settings/Flow'
 import { Button, Card, HrefLink, LoadingRows, Message, Spinner } from '../../../components/settings/Frame'
 import { errorText, useGo } from '../../../components/settings/hooks'
-import { dropHandBacks, forgetApprovalAnswered, forgetClosedOwed, handBack, noteApprovalAnswered, noteApprovingMachine, noteClosedOwed } from '../../../lib/appLink'
+import { dropClosed, dropHandBacks, forgetApprovalAnswered, handBack, holdClosed, noteApprovalAnswered, noteApprovingMachine, oweClosed, takeClosed } from '../../../lib/appLink'
 import { approvalEndedWords } from '../../../lib/approvalWords'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { whyNot } from '../../../lib/signOut'
@@ -27,10 +27,10 @@ type Answer = { title: string; lede: string }
 /**
  * How the page ended, said here too for a browser where the hand-back came
  * to nothing; `watch` while a grant it couldn't take back may still be
- * used, and `back` when the app is handed back to once that has ended
- * without an approval, as Not now and Close do.
+ * used. What Not now and Close then owe the app is kept in lib/appLink.ts
+ * (`oweClosed`), since the sign-in card can take the page's place.
  */
-type Ended = { tone: 'ok' | 'partial'; words: Answer; watch?: Granted; back?: boolean }
+type Ended = { tone: 'ok' | 'partial'; words: Answer; watch?: Granted }
 /** The grant the machine's app holds for a request, until it is used, taken back or runs out. */
 type Granted = { request: JoinRequest; until: number }
 
@@ -245,6 +245,8 @@ export function ApproveWorkerPage() {
    */
   const finish = async (r: JoinRequest | undefined, way: { back?: boolean; href?: string }) => {
     if (live.current.finishing) return
+    // What an earlier ending owed the app, this one decides again.
+    dropClosed()
     live.current.finishing = true
     live.current.ending = true
     setFinishing(true)
@@ -261,13 +263,12 @@ export function ApproveWorkerPage() {
     const e: Ended = held ? await takeBack(held) : { tone: 'partial', words: notApprovedWords(r) }
     const goes = !!way.href && !e.watch
     if (!goes) {
-      setEnded(e.watch ? { ...e, back: way.back } : e)
+      setEnded(e)
       setSaid(e.words.title)
     }
     // A grant it couldn't take back may still be used: the sign-in made here and the hand-back wait until the page knows how it ended.
     if (e.watch) {
-      // The server may end that sign-in first, as the request ends: then the refusal that says so hands back, or has said so already.
-      if (way.back && noteClosedOwed(e.watch.request.id)) handBack(APP_RETURN.closed)
+      if (way.back) oweClosed(e.watch.request.id, e.watch.until)
       return
     }
     await end(e, way.back && e.tone !== 'ok' ? 'closed' : undefined, goes ? way.href : undefined)
@@ -278,18 +279,20 @@ export function ApproveWorkerPage() {
    * without an approval: said, then the ending goes on as it would have.
    * Called once: the watch ends with it.
    */
-  const onNotApproved = (e: Ended) => {
-    if (e.watch) forgetClosedOwed(e.watch.request.id)
-    const done: Ended = { tone: 'partial', words: e.words }
+  const onNotApproved = (r: JoinRequest, words: Answer) => {
+    const owes = takeClosed(r.id)
+    const done: Ended = { tone: 'partial', words }
     setEnded(done)
     setSaid(done.words.title)
-    void end(done, e.back ? 'closed' : undefined)
+    void end(done, owes ? 'closed' : undefined)
   }
 
   /** Approved here, by the machine's app, or by someone else: the sign-in made for it ends, and the card says so. */
   const onApproved = (r: JoinRequest, w: Worker) => {
     if (told.current) return
     told.current = true
+    // Approved owes the app nothing.
+    takeClosed(r.id)
     setGranted(null)
     dropHandBacks()
     const words = approvedWords({ ...r, name: w.name }, fromApp)
@@ -523,9 +526,11 @@ function AppQuestion(props: QuestionProps & { granted: Granted | null; approving
  * if the app finishes after all: to approved, or, once the request has
  * gone or the grant has run out with the request still asking, to not
  * approved. A list it can't read then leaves it saying the machine may
- * still be approved.
+ * still be approved. While it watches, it decides whether the `closed`
+ * Not now or Close owes is handed back; once it stops, as the sign-in
+ * card takes its place or the page goes, lib/appLink.ts does.
  */
-function EndedPage({ ended, onApproved, onNotApproved }: { ended: Ended; onApproved: (r: JoinRequest, w: Worker) => void; onNotApproved: (e: Ended) => void }) {
+function EndedPage({ ended, onApproved, onNotApproved }: { ended: Ended; onApproved: (r: JoinRequest, w: Worker) => void; onNotApproved: (r: JoinRequest, words: Answer) => void }) {
   const g = ended.watch
   const qc = useQueryClient()
   const hub = useQuery({ ...workersHubQuery, enabled: !!g, refetchInterval: g ? () => (Date.now() < g.until ? WORKERS_LOOK_EVERY_MS : false) : false })
@@ -540,7 +545,7 @@ function EndedPage({ ended, onApproved, onNotApproved }: { ended: Ended; onAppro
   useEffect(() => {
     if (!g || !gone) return
     const words = requestGoneWords(true)
-    onNotApproved({ ...ended, words: { title: words.title, lede: words.body } })
+    onNotApproved(g.request, { title: words.title, lede: words.body })
     // Only when it turns, as above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gone])
@@ -548,14 +553,16 @@ function EndedPage({ ended, onApproved, onNotApproved }: { ended: Ended; onAppro
   useEffect(() => {
     if (!g) return
     let left = false
+    const release = holdClosed(g.request.id)
     const t = setTimeout(() => {
       void qc.fetchQuery({ ...workersHubQuery, staleTime: 0 }).then((h) => {
-        if (!left && requestOutcome(g.request, h).state === 'asking') onNotApproved({ ...ended, words: notApprovedWords(g.request) })
+        if (!left && requestOutcome(g.request, h).state === 'asking') onNotApproved(g.request, notApprovedWords(g.request))
       }, () => {})
     }, Math.max(0, g.until - Date.now()))
     return () => {
       left = true
       clearTimeout(t)
+      release()
     }
     // The grant watched, which a new ending replaces.
     // eslint-disable-next-line react-hooks/exhaustive-deps

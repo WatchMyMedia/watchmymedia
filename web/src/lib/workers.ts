@@ -961,8 +961,6 @@ export function approveWords(r: Named, serverName: string | undefined, admin: st
 /** How long an app's page waits for the machine's own app to finish an approval handed to it. */
 export const APP_ANSWER_MS = 10_000
 
-/** The longest a grant lasts, as the server holds it: two minutes, or less when its request ends sooner. */
-export const GRANT_MS = 120_000
 
 /** Where an app's page hands the machine's own app its grant: the app redeems it to finish approving. */
 export function grantReturn(requestId: string, grant: string): string {
@@ -1083,7 +1081,7 @@ export function wrongCodeWords(r: Pick<Named, 'name'>): string {
   return `That’s not the code ${r.name} shows.`
 }
 
-export { APP_RETURN, approveSearch } from './joinCode'
+export { APP_RETURN, approveSearch, GRANT_MS } from './joinCode'
 
 /** The warning beside a request whose name is like a worker's: the same name, or the server's number after it. */
 export function nameLikeWords(like: string): string {

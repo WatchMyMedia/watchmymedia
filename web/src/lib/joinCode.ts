@@ -45,5 +45,8 @@ export function approvalSearch(link: { request: string | null; fromApp: boolean 
   return rest ? `?${rest}` : ''
 }
 
+/** The longest a grant lasts, as the server holds it: two minutes, or less when its request ends sooner. */
+export const GRANT_MS = 120_000
+
 /** Where the approval page hands back to the app that opened it: approved, or closed with the request still waiting. */
 export const APP_RETURN = { approved: 'watchmymedia-worker://approved', closed: 'watchmymedia-worker://closed' } as const

@@ -2,14 +2,19 @@
 // @vitest-environment-options {"url":"http://wmm.test/"}
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  appLinkCode, approvalAnsweredHere, approvalSignInEnded, dropHandBacks, forgetApprovalAnswered, forgetApprovalSignIns, forgetSignedInForApp, forgetSignedInToApprove, handBack, linkSearch,
-  noteApprovalAnswered, noteApprovalEnded, noteApprovingMachine, noteSignedInForApp, noteSignedInToApprove, signedInForApp, signedInToApprove, signsOutAfterApproval,
+  appLinkCode, approvalAnsweredHere, approvalSignInEnded, closedHeard, dropClosed, dropHandBacks, forgetApprovalAnswered, forgetApprovalSignIns, forgetSignedInForApp, forgetSignedInToApprove, handBack,
+  holdClosed, linkSearch, noteApprovalAnswered, noteApprovalEnded, noteApprovingMachine, noteSignedInForApp, noteSignedInToApprove, oweClosed, signedInForApp, signedInToApprove, signsOutAfterApproval,
+  takeClosed,
 } from './appLink'
 import { approvalSearch, approveSearch, requestIdOf } from './joinCode'
 
 afterEach(() => {
   forgetSignedInForApp()
   sessionStorage.clear()
+  dropClosed()
+  dropHandBacks()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 
 describe('the link page’s address', () => {
@@ -164,5 +169,96 @@ describe('handing back to the app', () => {
     dropHandBacks()
     expect(document.querySelector('iframe')).toBeNull()
     assign.mockRestore()
+  })
+})
+
+describe('closed, owed to the app after Not now or Close', () => {
+  const A = '0a1b2c3d4e5f6789'
+  const B = '9876543210fedcba'
+  function owing(until = 60_000) {
+    vi.useFakeTimers({ now: 0 })
+    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {})
+    oweClosed(A, until)
+    return assign
+  }
+
+  it('is handed back when the grant runs out, once', () => {
+    const assign = owing()
+    vi.advanceTimersByTime(59_999)
+    expect(assign).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(assign.mock.calls).toEqual([['watchmymedia-worker://closed']])
+    closedHeard({ state: 'turned-away', request: A })
+    expect(takeClosed(A)).toBe(false)
+    expect(assign).toHaveBeenCalledTimes(1)
+  })
+
+  it('turned away or gone hands it back at once; approved settles it with nothing; waiting leaves it to the grant’s end', () => {
+    const assign = owing()
+    closedHeard({ state: 'waiting', request: A })
+    closedHeard(undefined)
+    expect(assign).not.toHaveBeenCalled()
+    closedHeard({ state: 'gone', request: A })
+    expect(assign.mock.calls).toEqual([['watchmymedia-worker://closed']])
+    oweClosed(A, 120_000)
+    closedHeard({ state: 'approved', request: A, worker: 'Robin’s Mac mini' })
+    vi.advanceTimersByTime(200_000)
+    expect(assign).toHaveBeenCalledTimes(1)
+  })
+
+  it('hears only its own request', () => {
+    const assign = owing()
+    closedHeard({ state: 'turned-away', request: B })
+    closedHeard({ state: 'approved', request: B, worker: 'Sam’s PC' })
+    expect(takeClosed(B)).toBe(false)
+    expect(holdClosed(B)).toBeTypeOf('function')
+    expect(assign).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(60_000)
+    expect(assign.mock.calls).toEqual([['watchmymedia-worker://closed']])
+  })
+
+  it('a refusal heard before it was owed decides it as it is owed', () => {
+    vi.useFakeTimers({ now: 0 })
+    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {})
+    noteApprovalEnded(A, { state: 'turned-away', request: A })
+    oweClosed(A, 60_000)
+    expect(assign.mock.calls).toEqual([['watchmymedia-worker://closed']])
+    vi.advanceTimersByTime(60_000)
+    expect(assign).toHaveBeenCalledTimes(1)
+  })
+
+  it('while the page holds it the page decides; let go, the grant’s end does, at once if it has passed', () => {
+    const assign = owing()
+    const release = holdClosed(A)
+    vi.advanceTimersByTime(90_000)
+    expect(assign).not.toHaveBeenCalled()
+    release()
+    expect(assign).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(0)
+    expect(assign.mock.calls).toEqual([['watchmymedia-worker://closed']])
+  })
+
+  it('owed again, takes the place of what was owed: handed back once, when the newer grant runs out', () => {
+    const assign = owing(30_000)
+    oweClosed(B, 60_000)
+    vi.advanceTimersByTime(30_000)
+    expect(assign).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(30_000)
+    expect(assign.mock.calls).toEqual([['watchmymedia-worker://closed']])
+  })
+
+  it('let go after the page took it, or after another took its place, hands back nothing more', () => {
+    const assign = owing()
+    const release = holdClosed(A)
+    expect(takeClosed(A)).toBe(true)
+    release()
+    oweClosed(B, 30_000)
+    const other = holdClosed(B)
+    oweClosed(A, 60_000)
+    other()
+    vi.advanceTimersByTime(30_000)
+    expect(assign).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(30_000)
+    expect(assign).toHaveBeenCalledTimes(1)
   })
 })
