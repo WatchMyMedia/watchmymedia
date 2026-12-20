@@ -616,11 +616,11 @@ struct FaultCard: View {
         case .serverChanged(let host):
             return Words(title: "\(server) doesn't know this Mac any more",
                 text: "Something at \(host ?? "its address") answers as \(server), but not with the key this Mac trusts. If \(server) was reinstalled or restored from a backup, ask to join it again. If not, leave this Mac as it is.",
-                mark: .warning, fixes: [Labelled(label: "Ask Again", fix: .askAgain)])
+                mark: .problem, fixes: [Labelled(label: "Ask Again", fix: .askAgain)])
         case .duplicate(let from):
             return Words(title: "This Mac's approval is in use on another machine",
                 text: "\(server) also sees it from \(from ?? "another address"), and lets in only one. That's usually a Mac restored from this one's backup. Join this Mac as a new machine, then remove the copy on the server's page.",
-                mark: .warning, fixes: [Labelled(label: "Join as a New Machine", fix: .newMachine)])
+                mark: .problem, fixes: [Labelled(label: "Join as a New Machine", fix: .newMachine)])
         case .proxied(let example):
             let address = example.map { ", such as \($0)" } ?? ""
             return Words(title: "\(server) is reached through a proxy",

@@ -511,7 +511,10 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(removed.text, "An admin removed it on the server's page, so it no longer converts there. To help again, ask to join; an admin approves it once more.")
         XCTAssertEqual(removed.fixes.map(\.fix), [.askAgain, .chooseAnother])
 
+        // A problem, red as the menu's dot for it.
         let changed = words(.serverChanged(host: "192.0.2.10"))
+        XCTAssertEqual(changed.mark, .problem)
+        XCTAssertEqual(words(.duplicate(from: "192.0.2.40")).mark, .problem)
         XCTAssertEqual(changed.title, "Robin's server doesn't know this Mac any more")
         XCTAssertEqual(changed.text, "Something at 192.0.2.10 answers as Robin's server, but not with the key this Mac trusts. If Robin's server was reinstalled or restored from a backup, ask to join it again. If not, leave this Mac as it is.")
         XCTAssertEqual(changed.fixes.map(\.fix), [.askAgain])
