@@ -160,18 +160,50 @@ func serverExe() string {
 }
 
 // displayName is the name Windows shows for this account, as on its
-// Start menu: the display name, else the account's name, else none, and
+// Start menu, from the first place that has one: its display name in a
+// domain, its full name on this PC (where an account signed in with a
+// Microsoft account keeps its name), its account's name; else none, and
 // the words then say "you".
 func displayName() string {
-	var buf [256]uint16
-	n := uint32(len(buf))
-	if windows.GetUserNameEx(windows.NameDisplay, &buf[0], &n) == nil {
-		if name := strings.TrimSpace(windows.UTF16ToString(buf[:n])); name != "" {
-			return worker.Shown(name)
+	for _, from := range []func() string{domainName, fullName, accountName} {
+		if name := worker.Shown(from()); name != "" {
+			return name
 		}
 	}
-	return worker.Shown(os.Getenv("USERNAME"))
+	return ""
 }
+
+// Where displayName looks, in its order. A test stands in for them.
+var (
+	// domainName is the display name a domain keeps; off one, Windows
+	// has none (ERROR_NONE_MAPPED).
+	domainName = func() string {
+		var buf [256]uint16
+		n := uint32(len(buf))
+		if windows.GetUserNameEx(windows.NameDisplay, &buf[0], &n) != nil {
+			return ""
+		}
+		return windows.UTF16ToString(buf[:n])
+	}
+	// fullName is the full name this PC keeps for its account
+	// (NetUserGetInfo, level 10).
+	fullName = func() string {
+		var buf [256]uint16
+		n := uint32(len(buf))
+		if windows.GetUserNameEx(windows.NameSamCompatible, &buf[0], &n) != nil {
+			return ""
+		}
+		_, account, ok := strings.Cut(windows.UTF16ToString(buf[:n]), `\`)
+		p, err := windows.UTF16PtrFromString(account)
+		var info *byte
+		if !ok || err != nil || windows.NetUserGetInfo(nil, p, 10, &info) != nil {
+			return ""
+		}
+		defer windows.NetApiBufferFree(info)
+		return windows.UTF16PtrToString((*windows.UserInfo10)(unsafe.Pointer(info)).FullName)
+	}
+	accountName = func() string { return os.Getenv("USERNAME") }
+)
 
 // switchToService is the choice "Before anyone signs in" while the tray
 // runs this account's own server.

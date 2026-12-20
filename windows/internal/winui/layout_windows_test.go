@@ -313,7 +313,31 @@ func TestAStatusLineIsBoldWithItsDot(t *testing.T) {
 			t.Errorf("line %d has a dot: %v", at, dot)
 		}
 	}
+}
+
+// The person's name comes from the first place that has one: a domain's
+// display name, this PC's full name for the account, the account's name.
+// Off a domain Windows keeps no display name, and the PC's full name is
+// where an account signed in with a Microsoft account has its name.
+func TestThePersonsNameIsTheFirstThereIs(t *testing.T) {
 	if n := displayName(); n == "" || strings.Contains(n, "\\") {
 		t.Errorf("the person's name: %q", n)
+	}
+	_ = fullName() // Windows answers, whatever this runner's account keeps
+	was := [3]func() string{domainName, fullName, accountName}
+	defer func() { domainName, fullName, accountName = was[0], was[1], was[2] }()
+	for _, c := range []struct{ domain, full, account, want string }{
+		{"Robin Example", "Robin E", "robin", "Robin Example"},
+		{"", "Robin E", "robin", "Robin E"},
+		{"", " \u202e ", "robin", "robin"},
+		{"", "", "robin", "robin"},
+		{"", "", "", ""},
+	} {
+		domainName = func() string { return c.domain }
+		fullName = func() string { return c.full }
+		accountName = func() string { return c.account }
+		if got := displayName(); got != c.want {
+			t.Errorf("%q, %q, %q: %q", c.domain, c.full, c.account, got)
+		}
 	}
 }
