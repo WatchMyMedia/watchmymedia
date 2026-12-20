@@ -350,3 +350,30 @@ func TestTheWorkerIsToldOnlyOnLoopback(t *testing.T) {
 	default:
 	}
 }
+
+// The app's put back waits for the app to quit (nothing running from the
+// installed app, the record's path, not the program's own in the kept
+// folder), and opens the old app once it is back; one refused leaves the
+// app closed, which would only refuse the same program again.
+func TestAppPutBackOpensTheOldApp(t *testing.T) {
+	at := newAppTest(t)
+	dir := installKept(t, at.testInstall)
+	installed := at.in.App
+	running := at.app.running
+	var asked []string
+	at.app.running = func(bundle string) (bool, bool, error) {
+		asked = append(asked, bundle)
+		return running(bundle)
+	}
+	keptProgram(at.testInstall, dir)
+	if err := at.app.PutBack(context.Background(), "3.3.2"); !errors.Is(err, ErrNothingToPutBack) || at.opened != 0 {
+		t.Errorf("another version: %v; opened %d times", err, at.opened)
+	}
+	at.left = 2
+	if err := at.app.PutBack(context.Background(), "3.3.1"); err != nil || at.opened != 1 || at.installed() != "3.3.0" {
+		t.Errorf("%v; opened %d times; installed %q", err, at.opened, at.installed())
+	}
+	if len(asked) != 3 || slices.ContainsFunc(asked, func(b string) bool { return b != installed }) {
+		t.Errorf("waited on %v, not %s", asked, installed)
+	}
+}

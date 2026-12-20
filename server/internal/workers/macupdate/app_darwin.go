@@ -74,6 +74,21 @@ func (a *App) Install(ctx context.Context, version string) error {
 	return err
 }
 
+// PutBack puts back the app the last install swapped out, for the Mac app,
+// which refused the worker program of the app in its place and quits
+// (Installer.PutBack), and opens it once it is back. One that can't be put
+// back is left closed: opened, the app would refuse the same program and
+// ask again.
+func (a *App) PutBack(ctx context.Context, version string) error {
+	if err := a.In.PutBack(ctx, version, a.quiesce); err != nil {
+		return err
+	}
+	if err := a.open(context.WithoutCancel(ctx), a.In.App); err != nil {
+		a.Log.Warn("can't open the app again", "err", err)
+	}
+	return nil
+}
+
 // quiesce waits until nothing runs from the bundle but this program: the
 // app has drained its worker, whose plays finished or moved off, and quit.
 func (a *App) quiesce(ctx context.Context) (func(), error) {

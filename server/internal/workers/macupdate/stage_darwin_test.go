@@ -826,3 +826,72 @@ func TestTheMountPointIsMadeNew(t *testing.T) {
 	}
 	freed = nil
 }
+
+// A helper rewritten through a descriptor held from staging, after every
+// check, would run at the next start with its own check inside it. The Mac
+// app checks the worker program's signature before it runs it and refuses
+// that one, as codesign does here against the helper's requirement, then
+// runs the kept app's program, which passes the same check, to put the old
+// app back (PutBack): the written helper goes with the refused app.
+func TestARefusedHelperHasTheKeptAppPutBack(t *testing.T) {
+	if testing.Short() {
+		t.Skip("mounts disk images")
+	}
+	fs := newFeedServer(t)
+	fs.add(release{version: "3.3.1", body: makeImage(t, testID, "3.3.1")})
+	root := t.TempDir()
+	apps := filepath.Join(root, "Applications")
+	if err := os.Mkdir(apps, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	app := makeApp(t, apps, testID, "3.3.0")
+	ctx := context.Background()
+	in := &Installer{App: app, Dir: filepath.Join(root, "update"), Running: "3.3.0",
+		Trust: testTrust(fs), Fetch: fs.fetcher(), Sys: Mac{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	var held *os.File
+	err := in.Install(ctx, "3.3.1", func(context.Context) (func(), error) {
+		dir, _ := filepath.EvalSymlinks(in.Dir)
+		f, err := os.OpenFile(filepath.Join(dir, stageName, AppName, "Contents", "Helpers", HelperName), os.O_RDWR, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		held = f
+		return func() {}, nil
+	})
+	if err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	t.Cleanup(func() { _ = held.Close() })
+	if err := held.Truncate(0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := held.WriteAt([]byte("#!/bin/sh\nexit 0\n"), 0); err != nil {
+		t.Fatal(err)
+	}
+	refused := func(app string) error {
+		_, err := run(ctx, checkTime, codesign, "--verify", "--strict", "-R="+in.Trust.Helper, filepath.Join(app, "Contents", "Helpers", HelperName))
+		return err
+	}
+	if refused(app) == nil {
+		t.Fatal("the helper written after the checks passes the app's check")
+	}
+	dir, _ := filepath.EvalSymlinks(in.Dir)
+	kept := filepath.Join(dir, keptName, AppName)
+	if err := refused(kept); err != nil {
+		t.Fatalf("the kept app's helper fails the app's check: %v", err)
+	}
+	in.Running, in.App = "3.3.0", kept
+	if err := in.PutBack(ctx, "3.3.1", func(context.Context) (func(), error) { return func() {}, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if v := versionOf(t, app); v != "3.3.0" || refused(app) != nil || in.App != app {
+		t.Errorf("installed %s, its helper refused: %v", v, refused(app))
+	}
+	r := loadRecord(dir)
+	if tr := r.try("3.3.1"); tr == nil || tr.Code != CodeNotSigned || tr.Detail != DetailHelper {
+		t.Errorf("recorded %+v", tr)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, keptName)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the refused app stays: %v", err)
+	}
+}

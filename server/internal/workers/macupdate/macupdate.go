@@ -133,6 +133,11 @@ const (
 	// the helper's signature meets that constraint, so without it a helper
 	// put in the installed app later would run as root unchecked.
 	DetailLaunchConstraint = "launch_constraint"
+	// DetailHelper, with CodeNotSigned: the Mac app refused the worker
+	// program of the app installed, whose signature failed the app's check
+	// before it ran it or once it had started, and had the old app put
+	// back (Installer.PutBack).
+	DetailHelper = "helper"
 )
 
 // States and Codes are every state and code, for tests and callers that
@@ -141,7 +146,7 @@ var (
 	States = []string{StateDownloading, StateWaiting, StateInstalling, StateFailed}
 	Codes  = []string{CodeNotOut, CodeDownload, CodeSignature, CodeNotSigned, CodeNotWritable, CodePlays, CodeSystem, CodeNoInstaller, CodeLimit, CodeFailed}
 	// Details is every detail.
-	Details = []string{DetailTooOld, DetailLaunchConstraint}
+	Details = []string{DetailTooOld, DetailLaunchConstraint, DetailHelper}
 )
 
 // Progress is where an install is, as the worker's status shows it.

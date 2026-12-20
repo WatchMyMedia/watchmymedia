@@ -489,3 +489,41 @@ func TestTheWorkerCommandChecksTheLastUpdateFirst(t *testing.T) {
 		t.Errorf("checked from %v", asked)
 	}
 }
+
+// worker-update --put-back <version> puts back the app kept in the
+// worker's own folder, as the version given, also where the launch daemon
+// runs the worker: only the app's way keeps an app there. Anything but
+// exactly the flag and a version is refused before anything else.
+func TestWorkerUpdatePutsBackTheKeptApp(t *testing.T) {
+	if os.Getenv("WMM_TEST_PUT_BACK") == "1" {
+		putBackApp = func(dir string, _ *slog.Logger) func(context.Context, string) error {
+			return func(_ context.Context, v string) error {
+				fmt.Printf("%s %s\n", dir, v)
+				return nil
+			}
+		}
+		daemonFolder = t.TempDir()
+		if err := os.WriteFile(filepath.Join(daemonFolder, claim.OwnerName), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := workerUpdateCommand([]string{"--put-back", "v3.3.1"}); err != nil {
+			fmt.Println(err)
+		}
+		return
+	}
+	for _, args := range [][]string{{"--put-back"}, {"--put-back", "3.3.1", "3.3.1"}, {"--put-back3.3.1"}, {"3.3.1", "--put-back"}, {"-x", "3.3.1"}} {
+		if err := workerUpdateCommand(args); err == nil || !strings.Contains(err.Error(), "usage") {
+			t.Errorf("%q: %v", args, err)
+		}
+	}
+	dir := t.TempDir()
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestWorkerUpdatePutsBackTheKeptApp$")
+	cmd.Env = append(os.Environ(), "WMM_TEST_PUT_BACK=1", "WATCHMYMEDIA_WORKER_DIR="+dir, "WATCHMYMEDIA_WORKER_NAME=Test Mac")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(dir, updateFolder) + " v3.3.1\n"; !strings.HasPrefix(string(out), want) {
+		t.Errorf("put back %q, want %q", out, want)
+	}
+}

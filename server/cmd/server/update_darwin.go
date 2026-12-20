@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"watchmymedia/server/internal/config"
@@ -141,9 +142,16 @@ var geteuid = os.Geteuid
 // update is waiting, the app drains its worker and quits, it swaps the app
 // and opens the new one. It never asks for a password: an app it can't
 // replace fails with not_writable.
+//
+// `watchmymedia worker-update --put-back <version>` is the same app's,
+// started from the program of the app the last update kept, when the app
+// refused the worker program of the app put in its place (<version>): it
+// waits for the app to quit, puts the kept app back and opens it
+// (workerPutBack).
 func workerUpdateCommand(args []string) error {
-	if len(args) != 1 {
-		return errors.New("usage: watchmymedia worker-update <version>")
+	putBack := len(args) == 2 && args[0] == putBackFlag
+	if len(args) != 1 && !putBack || len(args) == 1 && strings.HasPrefix(args[0], "-") {
+		return errors.New("usage: watchmymedia worker-update <version>, or worker-update " + putBackFlag + " <version>")
 	}
 	if geteuid() == 0 {
 		return errors.New("worker-update runs as the person whose app starts it; the launch daemon installs its own")
@@ -156,7 +164,28 @@ func workerUpdateCommand(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	if putBack {
+		return workerPutBack(ctx, cfg.Dir, args[1], log)
+	}
 	return workerUpdate(ctx, cfg.Dir, args[0], log)
+}
+
+// putBackFlag is worker-update's flag for putting back the kept app.
+const putBackFlag = "--put-back"
+
+// workerPutBack puts back the app the last update the app's way kept, in
+// the worker's folder dir, for the app that refused the worker program of
+// version, the app put in its place (macupdate.Installer.PutBack). It
+// runs whoever runs the worker: only the app's way keeps an app there.
+func workerPutBack(ctx context.Context, dir, version string, log *slog.Logger) error {
+	return putBackApp(filepath.Join(dir, updateFolder), log)(ctx, version)
+}
+
+// putBackApp is the app's way of putting the kept app back, keeping its
+// record in dir; tests stand in.
+var putBackApp = func(dir string, log *slog.Logger) func(context.Context, string) error {
+	in := macInstaller(dir, log)
+	return macupdate.NewApp(in, filepath.Dir(dir), log).PutBack
 }
 
 // detach puts worker-update in a session of its own, which hangs up
