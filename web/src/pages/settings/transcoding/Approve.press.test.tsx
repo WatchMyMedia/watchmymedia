@@ -783,6 +783,21 @@ describe('the sign-in made for the approval', () => {
     expect(passkeyCards.at(-1)?.[2]).toBe(ID)
   })
 
+  it('a passkey’s sign-in on the card is noted for the request, as a password’s is, and forgets an earlier answer', async () => {
+    const { server } = signedOut()
+    noteApprovalAnswered('9f8e7d6c5b4a3210', { title: 'Robin’s Mac mini is approved', lede: 'It can convert for Lantern House now.' })
+    const d = await draw(() => <AuthProvider><Gate /></AuthProvider>, { path: forApp })
+    await settle()
+    expect(signedInToApprove(ID)).toBe(false)
+    // As the passkey's ceremony does once the server signs Robin in.
+    server.on('GET', '/api/auth/status', () => ({ status: 200, body: { setupRequired: false, adminAllowed: true, onAdminNetwork: true, user: { id: 1, name: 'Robin', isAdmin: true } } }))
+    const signedIn = passkeyCards.at(-1)?.[1] as (u: { id: number; name: string; isAdmin: boolean }) => Promise<void>
+    await act(async () => signedIn({ id: 1, name: 'Robin', isAdmin: true }))
+    await settle()
+    expect(signedInToApprove(ID)).toBe(true)
+    expect(approvalAnsweredHere('9f8e7d6c5b4a3210')).toBeNull()
+    expect(d.words()).toContain('Let this Mac convert for Lantern House?')
+  })
 
   it('approved with the code typed, as the server ends the sign-in: the sign-out finds it ended, and the card says it is approved', async () => {
     const { server, ended } = signedOut()
