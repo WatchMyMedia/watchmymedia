@@ -280,16 +280,27 @@ and none can be opened so meanwhile; it lists the folder again once it is
 closed. Windows keeps to a handle's sharing only when the handle may read,
 write, run or delete, so a hold asks for read (or list) access too
 (`openHeld`); one with only permission rights holds nothing. A folder the PC's
-users could change it never closes in place (exit 2, `ErrOpenInstallDir`): a
+users could change it never closes in place (exit 17, `ExitOpenInstallDir`,
+which Go never uses itself, as it does 2 for a panic or a flag error): a
 view mapped to write, or a handle that changes permissions, opened before
 would outlast the close. The installer moves it aside through the handle it
-checked once nothing runs from it (`-move-install-dir-aside`), writes the files
-in a new folder, removes what it moved aside after (`-remove-old-install-dir`),
-and after a failure puts nothing back and starts nothing from it
-(`$OpenFolder`). It and `installDirClosed` refuse a folder under one the PC's
-users could rename, up to the drive (`aboveClosed`; at a drive's top DELETE is
-no such right, `aboveWhy`), so tests and smokes install under a folder closed
-like Program Files (`closedBase`), never the runner's temporary folder. `installDirClosed` checks every file in the folder,
+checked once nothing runs from it (`-move-install-dir-aside`, only
+WatchMyMedia's install or an empty folder), writes the files in a new folder,
+removes what it moved aside after (`-remove-old-install-dir`), and after a
+failure puts nothing back and starts nothing from it (`$OpenFolder`). Before
+the move `-hold-starts` sets the services that run from the folder to start
+on demand and takes each account's sign-in entry for it out, loading the
+registry of accounts not signed in, into `HKLM\Software\WatchMyMedia\Held
+sign-in`; `ensureService` and `-release-starts` put them back after a good
+install. It and `installDirClosed` refuse a folder under one the PC's users
+could rename, up to the drive (`aboveClosed`; DELETE is no such right only at
+the top of a fixed or removable drive on the PC, `volumeTop`, never a `subst`
+drive or a share), so tests and smokes install under a folder closed like
+Program Files (`closedBase`), never the runner's temporary folder. An
+existing install refused that way is told to move (`fixMove`): an install in
+another folder than `InstallLocation` stops what runs from the old one
+(`$RunsFrom`) and moves its services and sign-in entries
+(`-release-starts -moved-from`). `installDirClosed` checks every file in the folder,
 not just the one SYSTEM runs, and refuses any it doesn't install.
 Folders an uninstall or a switch removes as SYSTEM or an administrator go only
 when they are WatchMyMedia's (`removeOurs`), and `takeOver` never touches a hard

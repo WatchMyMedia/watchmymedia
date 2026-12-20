@@ -268,9 +268,19 @@ or WatchMyMedia's install holding only the files the installer puts there. A
 drive, one of Windows' own folders (Windows, Program Files, ProgramData,
 Users), a folder with anything else in it, and a folder under one the PC's
 users could rename, up to the top of the drive, are refused, with every file
-checked before anything changes. The top of a drive may let them modify it, as
-Windows 11 does on every drive it formats: no one can rename or delete a
-drive's top. A folder only administrators could change already is closed again
+checked before anything changes. The top of a drive on the PC may let them
+modify it, as Windows 11 does on every drive it formats: no one can rename or
+delete a drive's top. The top of a drive made from a folder (`subst`), a mapped
+drive or a share is that folder, and is held to the same rule as any other.
+WatchMyMedia installed by an earlier version under a folder the PC's users
+could rename is refused the same way, and told to install in Program Files or
+a new folder at the top of a drive and then delete the old folder. An install
+in another folder moves it: the installer stops what runs from the old folder,
+moves the services, the update task, the firewall rule and each account's
+start at sign-in to the new one, and leaves the old folder for its owner to
+delete. Run by hand, the installer offers Program Files for such an install
+(`-check-install-dir`); the update task's run stops there and logs why. A
+folder only administrators could change already is closed again
 in place: a file another program has open to write is refused, the files
 checked stay open meanwhile so that no one can open them to write, rename or
 delete them, and anything put in the folder meanwhile is refused. A folder the
@@ -281,11 +291,18 @@ close. Once nothing runs from it the installer moves it aside whole, beside it
 as `NAME (old)` (`-move-install-dir-aside`), writes every file new in a new
 folder only administrators may change, and after the install removes what it
 moved aside, but for what isn't WatchMyMedia's or is still in use
-(`-remove-old-install-dir`), which it names. If Windows won't move the folder,
-because something in it is in use, the installer stops and says to restart the
-PC and run it again. An install that stops after finding such a folder puts
-nothing back and starts nothing in it again, and says so, naming the folder
-aside once there is one. SYSTEM runs nothing from a folder holding anything the
+(`-remove-old-install-dir`), which it names: in a window, or, for the update
+task, in its `update.log`. It moves only WatchMyMedia's install or an empty
+folder. Before the move, the services that run from the folder start only when
+asked, and each account's start at sign-in for it, signed in or not, is taken
+out and kept (`-hold-starts`), so nothing in it starts by itself, not even at
+the restart a stop may ask for; the install puts both back once it has
+finished (`-release-starts`). If Windows won't move the folder, because
+something in it is in use, the installer stops and says to restart the PC and
+run it again. An install that stops after finding such a folder puts nothing
+back and starts nothing in it again, and says so, naming the folder aside once
+there is one, and that the services and the start at sign-in stay off until an
+install finishes. SYSTEM runs nothing from a folder holding anything the
 installer didn't put there, or a file the PC's users could change. Until the
 folder is checked the installer runs nothing from it: it quits the trays,
 checks for other users and stops and starts the services from its own copy of
