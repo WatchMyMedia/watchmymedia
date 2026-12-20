@@ -121,8 +121,8 @@ function Trays([string]$dir) {
   return @(Get-CimInstance Win32_Process -Filter "Name='WatchMyMedia.exe'" | Where-Object {
       $_.SessionId -ne 0 -and $_.ExecutablePath -eq (Join-Path $dir 'WatchMyMedia.exe') -and $_.CommandLine -notmatch '-service|-desktop-action|-quit' })
 }
-# A tray an install can ask to quit: it makes its quit event once its icon
-# shows. One stuck on an error as it starts never does, and the next install
+# A tray an install can ask to quit: it makes its quit event once Windows
+# has added its icon. One stuck on an error as it starts never does, and the next install
 # stops for it (run 50581192955). Checked in this smoke's own session.
 function Reachable($tray) {
   if ($tray.SessionId -ne [System.Diagnostics.Process]::GetCurrentProcess().SessionId) { return $true }
@@ -133,6 +133,19 @@ function Reachable($tray) {
     $h.Dispose()
   } catch [System.UnauthorizedAccessException] {}
   return $true
+}
+# The worker program's status, asked as a tray asks it: with control.json's
+# token, which the PC's users read, or another file's. It waits for the
+# program to write the file and answer, as after a start.
+function Worker-Status([string]$file = 'control.json', [int]$seconds = 30) {
+  $deadline = (Get-Date).AddSeconds($seconds)
+  do {
+    try {
+      $ctl = Get-Content -Raw (Join-Path $workerDir $file) -ErrorAction Stop | ConvertFrom-Json
+      return Invoke-RestMethod "$($ctl.address)/api/control/status" -Headers @{ Authorization = "Bearer $($ctl.token)" } -TimeoutSec 5
+    } catch { $last = $_; Start-Sleep -Milliseconds 250 }
+  } while ((Get-Date) -lt $deadline)
+  throw "The worker didn't answer for its status in $seconds s ($file): $last"
 }
 # What a tray's windows say, such as the error it stopped on.
 function Tray-Says([int]$id) {
@@ -274,10 +287,12 @@ try {
   if (@(Get-ChildItem $install -Filter '*.old').Count) { throw "A failed install left files aside: $(Get-ChildItem $install -Filter '*.old')" }
   Wait-Running 'WatchMyMedia'; Wait-Running 'WatchMyMediaWorker'
   Wait-Tray $install
+  $st = Worker-Status
+  if (!$st.state) { throw "The worker the tray shows answered without a state: $($st | ConvertTo-Json -Compress)" }
   $result = Run-Task-Idle # within the wait after a failure: nothing runs
   $again = Record
   if ($again.failures -ne 1 -or $again.at -ne $r.at -or $result -ne 0) { throw "A failed version was tried again at once (task result $result): $($again | ConvertTo-Json -Compress)" }
-  Note "A failed install (ffprobe.exe held open) changed nothing: $A stays, both services and the tray came back, and the task said why ($($r.problem)) and waits before trying again"
+  Note "A failed install (ffprobe.exe held open) changed nothing: $A stays, both services and the tray came back (its icon added, the worker answering it: $($st.state)), and the task said why ($($r.problem)) and waits before trying again"
 
   # 3. The task installs 3.3.1. A person would wait an hour or install it
   # from the menu; the test forgets the failure.
@@ -290,11 +305,13 @@ try {
   Wait-Running 'WatchMyMedia'; Wait-Running 'WatchMyMediaWorker'
   foreach ($svc in $servicePids.Keys) { if ((Service-PID $svc) -eq $servicePids[$svc]) { throw "The $svc service wasn't restarted on the new files" } }
   Wait-Tray $install
+  $st = Worker-Status
+  if (!$st.state) { throw "The worker the tray shows answered without a state: $($st | ConvertTo-Json -Compress)" }
   if (@(Get-ChildItem $updateDir -Filter '*.exe').Count) { throw 'The installed installer was left behind' }
   if (Users-May-Write $updateDir) { throw "The PC's users may change the folder updates run from" }
   if (!(Test-Path (Join-Path $updateDir 'update.log'))) { throw 'The task kept no log' }
   Copy-Item (Join-Path $updateDir 'update.log') $evidence
-  Note "The task installed $B as SYSTEM: the files, both services restarted on them, and the tray reopened in session $session"
+  Note "The task installed $B as SYSTEM: the files, both services restarted on them, and the tray reopened in session $session with its icon, the worker answering it ($($st.state))"
 
   # 4. A custom folder that the PC's users could write in.
   Run (Join-Path $install 'uninstall.exe') @('/S', ('_?=' + $install)) | Out-Null
@@ -320,10 +337,7 @@ try {
   } finally { Pop-Location }
   Copy-Item $standin (Join-Path $custom 'watchmymedia-server.exe') -Force
   Install-Worker (Join-Path $custom 'WatchMyMedia.exe')
-  $deadline = (Get-Date).AddSeconds(30)
-  while ((Get-Date) -lt $deadline -and !(Test-Path (Join-Path $workerDir 'control-admin.json'))) { Start-Sleep -Milliseconds 250 }
-  $ctl = Get-Content -Raw (Join-Path $workerDir 'control-admin.json') | ConvertFrom-Json
-  $st = Invoke-RestMethod "$($ctl.address)/api/control/status" -Headers @{ Authorization = "Bearer $($ctl.token)" } -TimeoutSec 5
+  $st = Worker-Status 'control-admin.json'
   if ($st.plays -ne 1) { throw "The stand-in isn't converting: $($st | ConvertTo-Json -Compress)" }
 
   # A standard user of the PC, as the tray runs for them.
@@ -348,11 +362,7 @@ try {
   $took = ([DateTime]$back.handedBack - [DateTime]$back.asked).TotalSeconds
   if (([DateTime]$back.asked).ToUniversalTime() -lt $t.AddSeconds(-1) -or $took -lt 2.9) { throw "The service didn't wait for the play to be handed back: $($back | ConvertTo-Json -Compress)" }
   if ((Service-PID 'WatchMyMediaWorker') -eq $pid1) { throw "The worker service didn't start again" }
-  $deadline = (Get-Date).AddSeconds(30); $st = $null
-  while ((Get-Date) -lt $deadline -and !$st) {
-    try { $ctl = Get-Content -Raw (Join-Path $workerDir 'control-admin.json') | ConvertFrom-Json; $st = Invoke-RestMethod "$($ctl.address)/api/control/status" -Headers @{ Authorization = "Bearer $($ctl.token)" } -TimeoutSec 2 } catch { Start-Sleep -Milliseconds 250 }
-  }
-  if (!$st) { throw "The worker didn't answer after restarting" }
+  Worker-Status 'control-admin.json' | Out-Null
   Note "Restarted while converting: the service waited $([math]::Round($took, 1)) s for the play to be handed back, then started the worker again"
 
   # The update runs from the custom folder too.
