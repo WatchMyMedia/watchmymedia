@@ -144,7 +144,10 @@ type User struct {
 	// It is internal and never changes the public User contract.
 	SignInID string `json:"-"`
 	// Kind is the sign-in's kind, KindBrowser or KindDevice. Not sent.
-	Kind    string `json:"-"`
+	Kind string `json:"-"`
+	// ForApproval is the ID of the machine's request the sign-in was
+	// made to approve (Client.ForApproval), "" for any other. Not sent.
+	ForApproval string `json:"-"`
 	ID      int64  `json:"id"`
 	Name    string `json:"name"`
 	IsAdmin bool   `json:"isAdmin"`
@@ -850,7 +853,7 @@ func userFromDB(u db.User) User { return User{ID: u.ID, Name: u.Name, IsAdmin: u
 
 // sessionOwner is the user a session row belongs to.
 func sessionOwner(r db.GetSessionRow) User {
-	return User{ID: r.UserID, Name: r.Name, IsAdmin: r.IsAdmin == 1, SignInID: r.PublicID, Kind: r.Kind}
+	return User{ID: r.UserID, Name: r.Name, IsAdmin: r.IsAdmin == 1, SignInID: r.PublicID, Kind: r.Kind, ForApproval: r.ForApproval}
 }
 
 func newToken() (string, error) {

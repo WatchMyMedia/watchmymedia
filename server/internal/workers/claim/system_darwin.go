@@ -51,39 +51,36 @@ func peer(conn net.Conn) (Owner, bool, error) {
 	if credErr != nil {
 		return Owner{}, false, credErr
 	}
-	o, err := lookup(int(cred.Uid))
-	if err != nil {
-		return Owner{}, false, err
-	}
-	admin, err := user.LookupGroup("admin")
-	if err != nil {
-		return Owner{}, false, err
-	}
-	gid, _ := strconv.Atoi(admin.Gid)
-	return o, o.UID != 0 && slices.Contains(o.Groups, gid), nil
+	return lookup(int(cred.Uid))
 }
 
-// lookup is the account with uid, with every group it is in.
-func lookup(uid int) (Owner, error) {
+// lookup is the account with uid, with every group it is in, and
+// whether it is an administrator: in the admin group, and not root.
+func lookup(uid int) (Owner, bool, error) {
 	u, err := user.LookupId(strconv.Itoa(uid))
 	if err != nil {
-		return Owner{}, err
+		return Owner{}, false, err
 	}
 	gid, err := strconv.Atoi(u.Gid)
 	if err != nil {
-		return Owner{}, err
+		return Owner{}, false, err
 	}
 	o := Owner{UID: uid, GID: gid, Name: u.Username, Home: u.HomeDir}
 	ids, err := u.GroupIds()
 	if err != nil {
-		return Owner{}, err
+		return Owner{}, false, err
 	}
 	for _, id := range ids {
 		if g, err := strconv.Atoi(id); err == nil {
 			o.Groups = append(o.Groups, g)
 		}
 	}
-	return o, nil
+	admin, err := user.LookupGroup("admin")
+	if err != nil {
+		return Owner{}, false, err
+	}
+	agid, _ := strconv.Atoi(admin.Gid)
+	return o, o.UID != 0 && slices.Contains(o.Groups, agid), nil
 }
 
 // start runs this program's worker as owner in data: the environment

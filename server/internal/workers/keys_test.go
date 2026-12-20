@@ -4,12 +4,16 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/db/dbtest"
 	"watchmymedia/server/internal/netguard"
 )
@@ -151,5 +155,69 @@ func TestRoutesFollowKeys(t *testing.T) {
 	}
 	if status := join(); status != http.StatusUnauthorized {
 		t.Errorf("with a key, a wrong one: %d", status)
+	}
+}
+
+// readsFail is a database whose reads of several rows fail once fail is
+// set, as one held by another writer past its wait does.
+type readsFail struct {
+	db.DBTX
+	fail atomic.Bool
+}
+
+func (r *readsFail) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	if r.fail.Load() {
+		return nil, errors.New("database is locked")
+	}
+	return r.DBTX.QueryContext(ctx, query, args...)
+}
+
+// A key made, an approved machine's or an admin's, is reported made and
+// admits at once, though the keys can't be read again after its insert:
+// the keyring takes it from the row the insert returned, as a read of
+// every key would. Before, a failed read after the insert reported the
+// approval failed with the machine's key kept, which admitted nothing and
+// which removing the machine didn't find to revoke, until the next change
+// read the keys again.
+func TestMadeKeysAdmitWithNoReadAfter(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	conn, q := dbtest.Open(t)
+	reads := &readsFail{DBTX: conn}
+	k, err := NewKeyring(ctx, db.New(reads), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, own := NewOwnKey()
+	public := publicOf(own)
+	reads.fail.Store(true)
+	info, err := k.MakeMachine(ctx, "attic", public, "machine-1")
+	if err != nil {
+		t.Fatalf("approving the machine: %v", err)
+	}
+	if id, name, ok := k.Own(public); !ok || id != info.ID || name != "attic" || k.MachineID(id) != "machine-1" {
+		t.Errorf("the machine's key admits as %d %q %v", id, name, ok)
+	}
+	key, made, err := k.Make(ctx, "cluster")
+	if err != nil {
+		t.Fatalf("making a key: %v", err)
+	}
+	if id, _, ok := k.Admit(key); !ok || id != made.ID || !k.Any() || !k.Ever() {
+		t.Errorf("the key made admits as %d %v", id, ok)
+	}
+
+	read, err := NewKeyring(ctx, q, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := *k.live.Load(), *read.live.Load(); !reflect.DeepEqual(got, want) {
+		t.Errorf("keys kept from the inserts:\n%+v\nread from the database:\n%+v", got, want)
+	}
+	reads.fail.Store(false)
+	if ids, err := k.RevokeMachine(ctx, "attic"); err != nil || len(ids) != 1 || ids[0] != info.ID {
+		t.Errorf("removing the machine revoked %v, %v", ids, err)
+	}
+	if _, _, ok := k.Own(public); ok || !k.Removed(public) {
+		t.Error("the removed machine's key still admits")
 	}
 }

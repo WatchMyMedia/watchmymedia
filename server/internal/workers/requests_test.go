@@ -13,7 +13,6 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -24,28 +23,60 @@ import (
 	"watchmymedia/server/internal/events"
 	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/playback"
+	"watchmymedia/server/internal/settings"
 )
 
 // macKey is the Mac mini's own key, and mac what it says it is when it
 // asks to join.
 var (
 	macKey, macOwn = NewOwnKey()
+	_              = storeAskKey(macOwn)
 	mac            = askRequest{MachineID: "5d41402abc4b2a76b9719d911017c592", PublicKey: encodeKey(publicOf(macOwn)), Name: "Robin's Mac mini", Version: "test",
 		Install: InstallMacApp, System: System{OS: "darwin", Arch: "arm64", Model: "Mac16,10", GPU: "Apple M4"}}
 )
+
+// storeAskKey keeps own for signAsk.
+func storeAskKey(own ed25519.PrivateKey) bool {
+	askKeys.Store(encodeKey(publicOf(own)), own)
+	return true
+}
+
+// askKey is a new key pair for a test to ask with, kept for signAsk.
+func askKey() ed25519.PrivateKey {
+	_, own := NewOwnKey()
+	storeAskKey(own)
+	return own
+}
 
 // withNewKey is req with a key pair of its own: its key, and req.
 func withNewKey(req askRequest) (string, askRequest) {
 	text, own := NewOwnKey()
 	req.PublicKey = encodeKey(publicOf(own))
+	askKeys.Store(req.PublicKey, own)
 	return text, req
+}
+
+// askKeys are the private keys of the public keys tests ask with, for
+// signAsk.
+var askKeys sync.Map
+
+// signAsk is req signed with the key it names, as a machine signs its
+// ask; unsigned when the test doesn't hold that key, or req is signed.
+func signAsk(req askRequest) askRequest {
+	if req.Proof != "" {
+		return req
+	}
+	if own, ok := askKeys.Load(req.PublicKey); ok {
+		req.sign(own.(ed25519.PrivateKey)) //nolint:forcetypeassert // only keys are stored
+	}
+	return req
 }
 
 // ask asks the pool's server to let a machine join, and returns the
 // reply's status with what it made, or why it refused.
 func (p *pool) ask(t *testing.T, req askRequest) (int, askReply, askRefusal) {
 	t.Helper()
-	body, _ := json.Marshal(req)
+	body, _ := json.Marshal(signAsk(req))
 	status, b := p.call(t, http.MethodPost, askPath, "", bytes.NewReader(body))
 	var made askReply
 	var why askRefusal
@@ -62,11 +93,17 @@ func (p *pool) ask(t *testing.T, req askRequest) (int, askReply, askRefusal) {
 // askFrom has a machine at addr ask to join, as p.ask does.
 func (p *pool) askFrom(t *testing.T, req askRequest, addr string) (int, askReply, askRefusal) {
 	t.Helper()
-	body, _ := json.Marshal(req)
+	return askOn(t, p.srv, req, addr)
+}
+
+// askOn has a machine at addr ask srv to join.
+func askOn(t *testing.T, srv *Server, req askRequest, addr string) (int, askReply, askRefusal) {
+	t.Helper()
+	body, _ := json.Marshal(signAsk(req))
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, askPath, bytes.NewReader(body))
 	r.RemoteAddr = addr + ":40000"
 	rec := httptest.NewRecorder()
-	netguard.Default().Middleware(p.srv).ServeHTTP(rec, r)
+	netguard.Default().Middleware(srv).ServeHTTP(rec, r)
 	var made askReply
 	var why askRefusal
 	if rec.Code == http.StatusOK {
@@ -90,6 +127,23 @@ func (p *pool) answerTo(t *testing.T, id, secret string) (int, askAnswer) {
 		}
 	}
 	return status, a
+}
+
+// answerFrom holds a request's answer from addr, as answerTo does.
+func (p *pool) answerFrom(t *testing.T, id, secret, addr string) (int, askAnswer) {
+	t.Helper()
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, askPath+"/"+id, nil)
+	r.RemoteAddr = addr + ":40000"
+	r.Header.Set("Authorization", "Bearer "+secret)
+	rec := httptest.NewRecorder()
+	netguard.Default().Middleware(p.srv).ServeHTTP(rec, r)
+	var a askAnswer
+	if rec.Code == http.StatusOK {
+		if err := json.Unmarshal(rec.Body.Bytes(), &a); err != nil {
+			t.Error(err)
+		}
+	}
+	return rec.Code, a
 }
 
 // changes subscribes to the pool's server's events.
@@ -210,7 +264,7 @@ func TestAskRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer srv.Close()
-	body, _ := json.Marshal(mac)
+	body, _ := json.Marshal(signAsk(mac))
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodPost, askPath, bytes.NewReader(body)))
 	var why askRefusal
@@ -248,11 +302,16 @@ func TestAskRefusals(t *testing.T) {
 		t.Errorf("a name a worker can't have: %d %+v", status, why)
 	}
 
-	// The same machine asking again replaces its request.
-	_, first, _ := p.ask(t, mac)
-	_, again, _ := p.ask(t, mac)
-	if list := p.srv.Requests(); len(list) != 1 || list[0].ID != again.ID {
-		t.Errorf("asked again: %+v", list)
+	// The same machine asking again from where it asked keeps its
+	// request and code; from another address, signed with its key, it
+	// replaces it.
+	_, first, _ := p.askFrom(t, mac, "192.168.77.30")
+	if _, kept, _ := p.askFrom(t, mac, "192.168.77.30"); kept.ID != first.ID || kept.Code != first.Code || kept.Secret != first.Secret || len(p.srv.Requests()) != 1 {
+		t.Errorf("asked again from where it asked: %+v %+v %+v", first, kept, p.srv.Requests())
+	}
+	_, again, _ := p.askFrom(t, mac, "192.168.77.40")
+	if list := p.srv.Requests(); len(list) != 1 || list[0].ID != again.ID || again.ID == first.ID {
+		t.Errorf("asked again from another address: %+v", list)
 	}
 	if status, _ := p.answerTo(t, first.ID, first.Secret); status != http.StatusNotFound {
 		t.Errorf("the request it replaced: %d", status)
@@ -267,10 +326,9 @@ func TestAskRefusals(t *testing.T) {
 		t.Errorf("no such request: %d", status)
 	}
 
-	// A machine asking from another address replaces its request. Two
-	// machines may ask from one address (an app beside its service, a
-	// container on the host's network), each keeping its code; a third
-	// replaces the older, so one address can't take every place.
+	// Machines asking from one address (an app beside its service,
+	// containers on the host's network) each keep their place below
+	// the limit.
 	_, moved := withNewKey(mac)
 	moved.MachineID = "a1"
 	if status, _, _ := p.askFrom(t, moved, "192.168.77.50"); status != http.StatusOK {
@@ -282,16 +340,12 @@ func TestAskRefusals(t *testing.T) {
 	} else if p.srv.Requests()[1].ID != made.ID {
 		t.Errorf("the request it replaced is left: %+v", p.srv.Requests())
 	}
-	_, moved = withNewKey(moved)
-	moved.MachineID, moved.Name = "a2", "another"
-	if status, _, _ := p.askFrom(t, moved, "192.168.77.51"); status != http.StatusOK || len(p.srv.Requests()) != 3 || p.srv.Requests()[2].MachineID != "a2" {
-		t.Errorf("another machine from the same address: %d %+v", status, p.srv.Requests())
-	}
-	_, moved = withNewKey(moved)
-	moved.MachineID, moved.Name = "a3", "third"
-	if status, _, _ := p.askFrom(t, moved, "192.168.77.51"); status != http.StatusOK || len(p.srv.Requests()) != 3 ||
-		p.srv.Requests()[1].MachineID != "a2" || p.srv.Requests()[2].MachineID != "a3" {
-		t.Errorf("a third machine from the same address: %d %+v", status, p.srv.Requests())
+	for i, id := range []string{"a2", "a3"} {
+		_, m := withNewKey(mac)
+		m.MachineID, m.Name = id, "another "+id
+		if status, _, _ := p.askFrom(t, m, "192.168.77.51"); status != http.StatusOK || len(p.srv.Requests()) != 3+i {
+			t.Errorf("machine %s from the same address: %d %+v", id, status, p.srv.Requests())
+		}
 	}
 	spaced := mac
 	spaced.MachineID = "a b"
@@ -299,28 +353,47 @@ func TestAskRefusals(t *testing.T) {
 		t.Errorf("a machine ID with a space: %d %+v", status, why)
 	}
 
-	// Five wait at most, each with a code of its own.
-	codes := map[string]bool{again.Code: true, p.srv.Requests()[1].Code: true, p.srv.Requests()[2].Code: true}
-	for i, name := range []string{"d", "e"} {
+	// Five wait at most, each with a code of its own. Once they do, a
+	// machine from elsewhere takes the place of the oldest from the
+	// address with the most, while it has two more than the machine's
+	// own: one address can't keep the others out.
+	codes := map[string]bool{}
+	for _, r := range p.srv.Requests() {
+		codes[r.Code] = true
+	}
+	ask := func(name, addr string) (int, askReply, askRefusal) {
 		_, m := withNewKey(mac)
 		m.Name, m.MachineID = name, "m"+name
-		status, made, _ := p.askFrom(t, m, "192.168.77."+strconv.Itoa(60+i))
-		if status != http.StatusOK || codes[made.Code] {
-			t.Fatalf("asking as %s: %d %+v", name, status, made)
+		return p.askFrom(t, m, addr)
+	}
+	if status, made, _ := ask("d", "192.168.77.60"); status != http.StatusOK || codes[made.Code] || len(p.srv.Requests()) != maxAsks {
+		t.Fatalf("asking as d: %d %+v", status, made)
+	}
+	machines := func() (ids []string) {
+		for _, r := range p.srv.Requests() {
+			ids = append(ids, r.MachineID)
 		}
-		codes[made.Code] = true
+		return ids
+	}
+	if status, made, _ := ask("e", "192.168.77.61"); status != http.StatusOK || codes[made.Code] || !slices.Equal(machines(), []string{mac.MachineID, "a2", "a3", "md", "me"}) {
+		t.Errorf("asking as e, with three from one address: %d %v", status, machines())
+	}
+	if status, _, _ := ask("f", "192.168.77.62"); status != http.StatusOK || !slices.Equal(machines(), []string{mac.MachineID, "a3", "md", "me", "mf"}) {
+		t.Errorf("asking as f, with two from one address: %d %v", status, machines())
+	}
+	for _, addr := range []string{"192.168.77.70", "192.168.77.51"} {
+		if status, _, why := ask("g", addr); status != http.StatusTooManyRequests || why.Error != refusedBusy || why.RetryAfter < 1 || why.RetryAfter > int(askFor/time.Second) {
+			t.Errorf("a sixth from %s, with one from each: %d %+v", addr, status, why)
+		}
 	}
 	_, sixth := withNewKey(mac)
-	sixth.Name, sixth.MachineID = "f", "mf"
-	if status, _, why := p.askFrom(t, sixth, "192.168.77.70"); status != http.StatusTooManyRequests || why.Error != refusedBusy || why.RetryAfter < 1 || why.RetryAfter > int(askFor/time.Second) {
-		t.Errorf("a sixth: %d %+v", status, why)
-	}
+	sixth.Name, sixth.MachineID = "h", "mh"
 
 	// Turned away, it is told so, and neither the machine nor its address
 	// may ask again for a day.
 	var wg sync.WaitGroup
 	var answered askAnswer
-	wg.Go(func() { _, answered = p.answerTo(t, again.ID, again.Secret) })
+	wg.Go(func() { _, answered = p.answerFrom(t, again.ID, again.Secret, "192.168.77.40") })
 	if err := p.srv.TurnAway(again.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -334,13 +407,191 @@ func TestAskRefusals(t *testing.T) {
 	if _, err := p.srv.Approve(context.Background(), again.ID, again.Code, "admin"); !errors.Is(err, ErrNoSuchRequest) {
 		t.Errorf("approved once turned away: %v", err)
 	}
-	if status, _, why := p.ask(t, sixth); status != http.StatusTooManyRequests || why.Error != refusedTurnedAway {
+	if status, _, why := p.askFrom(t, sixth, "192.168.77.40"); status != http.StatusTooManyRequests || why.Error != refusedTurnedAway {
 		t.Errorf("asking from its address a moment after: %d %+v", status, why)
 	}
 	elsewhere := mac
 	elsewhere.Name = "f"
 	if status, _, why := p.askFrom(t, elsewhere, "192.168.77.80"); status != http.StatusTooManyRequests || why.Error != refusedTurnedAway {
 		t.Errorf("the machine asking from another address a moment after: %d %+v", status, why)
+	}
+}
+
+// A machine turned away stays held back through a restart, until its day
+// has passed or an admin lifts it. Before, holds lived in memory and a
+// restart lifted every one.
+func TestHoldsOutlastARestart(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	restart := func() *Server {
+		t.Helper()
+		srv, err := NewServer(context.Background(), Options{Keys: p.srv.keys, Queries: p.q, Settings: settings.New(p.q), Version: "test", Log: testLog})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(srv.Close)
+		return srv
+	}
+	_, den := withNewKey(mac)
+	den.Name, den.MachineID = "Den PC", "9e107d9d372bb6826bd81d3542a419d6"
+	_, made, _ := p.askFrom(t, den, "192.168.77.20")
+	if err := p.srv.TurnAway(made.ID); err != nil {
+		t.Fatal(err)
+	}
+	held := p.srv.Holds()
+
+	srv := restart()
+	if got := srv.Holds(); len(got) != 1 || len(held) != 1 || got[0].ID != made.ID || got[0].Name != "Den PC" || got[0].Address != "192.168.77.20" || !got[0].Until.Equal(held[0].Until) {
+		t.Errorf("held after a restart: %+v, before %+v", got, held)
+	}
+	for _, addr := range []string{"192.168.77.20", "192.168.77.21"} {
+		_, again := withNewKey(den)
+		if addr == "192.168.77.20" {
+			again.MachineID = "another"
+		}
+		if status, _, why := askOn(t, srv, again, addr); status != http.StatusTooManyRequests || why.Error != refusedTurnedAway {
+			t.Errorf("asking from %s after a restart: %d %+v", addr, status, why)
+		}
+	}
+	if err := srv.Lift(made.ID); err != nil {
+		t.Fatal(err)
+	}
+	if srv = restart(); len(srv.Holds()) != 0 {
+		t.Errorf("lifted, then held after a restart: %+v", srv.Holds())
+	}
+	if status, _, why := askOn(t, srv, den, "192.168.77.20"); status != http.StatusOK {
+		t.Errorf("asking once lifted and restarted: %d %+v", status, why)
+	}
+
+	// A day passed while the server was stopped: the hold is gone.
+	gone, _ := json.Marshal([]keptHold{{ID: "0123456789abcdef", Name: "Attic", Address: "192.168.77.30", Until: time.Now().Add(-time.Minute),
+		Keys: []string{"address 192.168.77.30"}}})
+	if err := settings.New(p.q).Set(context.Background(), settings.KeyWorkersHolds, string(gone)); err != nil {
+		t.Fatal(err)
+	}
+	if srv = restart(); len(srv.Holds()) != 0 || len(srv.asks.cooling) != 0 {
+		t.Errorf("a hold past its day after a restart: %+v, %d kept", srv.Holds(), len(srv.asks.cooling))
+	}
+}
+
+// An address asks asksPerAddress times in askWindow, then is told to
+// wait; the same machine asking again from where it asked keeps its
+// request and code, so asking draws no new one, and only a change to the
+// waiting list is published. A request is replaced only with its key, or
+// with its machine ID from where it asked: an ask naming the machine's key
+// without its signature is refused, and one from elsewhere with its
+// machine ID asks beside it.
+func TestAsksFromOneAddress(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	var clock sync.Mutex
+	at := time.Now()
+	p.srv.now = func() time.Time {
+		clock.Lock()
+		defer clock.Unlock()
+		return at
+	}
+	ch := p.changes(t)
+	published := func() (n int) {
+		for {
+			select {
+			case <-ch:
+				n++
+			default:
+				return n
+			}
+		}
+	}
+
+	_, first, _ := p.askFrom(t, mac, "192.168.77.10")
+	if n := published(); n != 1 {
+		t.Errorf("a request made published %d changes", n)
+	}
+	for range asksPerAddress - 1 {
+		if status, made, why := p.askFrom(t, mac, "192.168.77.10"); status != http.StatusOK || made.ID != first.ID || made.Code != first.Code {
+			t.Fatalf("asking again: %d %+v %+v", status, made, why)
+		}
+	}
+	if n := published(); n != 0 {
+		t.Errorf("asking again published %d changes", n)
+	}
+	if status, _, why := p.askFrom(t, mac, "192.168.77.10"); status != http.StatusTooManyRequests || why.Error != refusedBusy ||
+		why.RetryAfter < 1 || why.RetryAfter > int(askWindow/time.Second) {
+		t.Errorf("one ask too many: %d %+v", status, why)
+	}
+	_, den := withNewKey(mac)
+	den.MachineID, den.Name = "den", "Den PC"
+	if status, _, why := p.askFrom(t, den, "192.168.77.20"); status != http.StatusOK {
+		t.Errorf("another address while one waits: %d %+v", status, why)
+	}
+	clock.Lock()
+	at = at.Add(askWindow)
+	clock.Unlock()
+	if status, made, why := p.askFrom(t, mac, "192.168.77.10"); status != http.StatusOK || made.ID != first.ID {
+		t.Errorf("asking once the window passed: %d %+v %+v", status, made, why)
+	}
+	published()
+
+	// Another address naming the machine's key: unsigned, signed with
+	// another key, or with the machine's own signature of another ask.
+	other := mac
+	other.MachineID, other.Name = "other", "Not the machine"
+	unsigned := other
+	unsigned.PublicKey = encodeKey(publicOf(mustOwn(t)))
+	signedByAnother := other
+	signedByAnother.Proof = encodeBytes(ed25519.Sign(mustOwn(t), askMessage(other)))
+	replayed := other
+	replayed.Proof = signAsk(mac).Proof
+	for what, req := range map[string]askRequest{"unsigned": unsigned, "signed with another key": signedByAnother, "with the machine's signature of its own ask": replayed} {
+		if status, _, why := p.askFrom(t, req, "192.168.77.66"); status != http.StatusBadRequest || why.Error != refusedInvalid {
+			t.Errorf("%s: %d %+v", what, status, why)
+		}
+	}
+	byID := other
+	byID.MachineID = mac.MachineID
+	_, byID = withNewKey(byID)
+	if status, made, why := p.askFrom(t, byID, "192.168.77.67"); status != http.StatusOK || made.ID == first.ID {
+		t.Errorf("its machine ID from elsewhere: %d %+v %+v", status, made, why)
+	}
+	if list := p.srv.Requests(); len(list) != 3 || list[0].ID != first.ID || list[0].Name != mac.Name || list[0].Address != "192.168.77.10" {
+		t.Errorf("the machine's request after others named it: %+v", list)
+	}
+	if n := published(); n != 1 {
+		t.Errorf("refused asks published: %d", n)
+	}
+	// From where it asked, its machine ID with a new key replaces it: the
+	// machine lost its key.
+	_, rekeyed := withNewKey(mac)
+	if status, made, _ := p.askFrom(t, rekeyed, "192.168.77.10"); status != http.StatusOK || made.ID == first.ID ||
+		slices.ContainsFunc(p.srv.Requests(), func(r RequestInfo) bool { return r.ID == first.ID }) {
+		t.Errorf("a new key from where it asked: %d %+v", status, p.srv.Requests())
+	}
+}
+
+// Three addresses asking twice don't keep a machine from a fourth out.
+func TestAsksShareThePlaces(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	n := 0
+	for _, addr := range []string{"192.168.77.7", "192.168.77.8", "192.168.77.9"} {
+		for range 2 {
+			_, req := withNewKey(mac)
+			req.MachineID, req.Name = fmt.Sprintf("%032x", n), fmt.Sprintf("Machine %d", n)
+			n++
+			status, _, why := p.askFrom(t, req, addr)
+			if want := http.StatusOK; n == 6 {
+				if status != http.StatusTooManyRequests || why.Error != refusedBusy {
+					t.Errorf("a second from the third address: %d %+v", status, why)
+				}
+			} else if status != want {
+				t.Errorf("ask %d from %s: %d %+v", n, addr, status, why)
+			}
+		}
+	}
+	_, real := withNewKey(mac)
+	real.MachineID, real.Name = "ffffffffffffffffffffffffffffffff", "The real machine"
+	if status, made, why := p.askFrom(t, real, "192.168.77.20"); status != http.StatusOK || len(p.srv.Requests()) != maxAsks || p.srv.Requests()[maxAsks-1].ID != made.ID {
+		t.Errorf("a machine from a fourth address: %d %+v %+v", status, why, p.srv.Requests())
 	}
 }
 
@@ -440,7 +691,7 @@ func TestAskExpires(t *testing.T) {
 			srv.ServeHTTP(rec, req)
 			return rec
 		}
-		body, _ := json.Marshal(mac)
+		body, _ := json.Marshal(signAsk(mac))
 		rec := serve(http.MethodPost, askPath, "", body)
 		var made askReply
 		if err := json.Unmarshal(rec.Body.Bytes(), &made); err != nil || rec.Code != http.StatusOK {
@@ -544,7 +795,7 @@ func TestStatedText(t *testing.T) {
 		t.Errorf("a name of dots: %d %+v %+v", status, made, why)
 	}
 	dots.Name, dots.MachineID = ".", "1f3870be274f6c49b3e31a0c6728957f"
-	dots.PublicKey = encodeKey(publicOf(mustOwn(t)))
+	dots.PublicKey = encodeKey(publicOf(askKey()))
 	if status, made, why := p.askFrom(t, dots, "192.168.77.20"); status != http.StatusOK || made.Name != fallbackName+" 2" {
 		t.Errorf("a second name of dots: %d %+v %+v", status, made, why)
 	}
@@ -864,7 +1115,7 @@ func TestAddressGroups(t *testing.T) {
 		}
 	}
 	now := time.Now()
-	var w wrongKeys
+	var w perAddress
 	for i := range maxWrongKeys {
 		w.add(fmt.Sprintf("2001:db8:1:2::%x", i+1), now)
 	}
@@ -1003,7 +1254,7 @@ func TestGrants(t *testing.T) {
 	}
 
 	// The fifth wrong try ends the grant.
-	_, ownB := NewOwnKey()
+	ownB := askKey()
 	b2 := askRequest{MachineID: "9e107d9d372bb6826bd81d3542a419d6", PublicKey: encodeKey(publicOf(ownB)), Name: "Den PC", Version: "test", Install: InstallWindowsService, System: System{OS: "windows", Arch: "amd64"}}
 	_, madeB, _ := p.askFrom(t, b2, "192.168.77.20")
 	grantB, _, err := p.srv.Grant(madeB.ID, "admin")
@@ -1021,7 +1272,7 @@ func TestGrants(t *testing.T) {
 	refusal("after five wrong tries", status, body)
 
 	// One request's grant at another: refused, by either machine's key.
-	_, ownC := NewOwnKey()
+	ownC := askKey()
 	c3 := b2
 	c3.MachineID, c3.PublicKey, c3.Name = "1f3870be274f6c49b3e31a0c6728957f", encodeKey(publicOf(ownC)), "Attic"
 	_, madeC, _ := p.askFrom(t, c3, "192.168.77.30")
@@ -1088,7 +1339,7 @@ func TestCodesStayWithTheMachine(t *testing.T) {
 	if _, err := p.srv.Approve(context.Background(), a.ID, a.Code, "Robin"); err != nil {
 		t.Fatal(err)
 	}
-	_, own := NewOwnKey()
+	own := askKey()
 	den := askRequest{MachineID: "9e107d9d372bb6826bd81d3542a419d6", PublicKey: encodeKey(publicOf(own)), Name: "Den PC", Version: "test",
 		Install: InstallWindowsService, System: System{OS: "windows", Arch: "amd64"}}
 	_, b, _ := p.askFrom(t, den, "192.168.77.20")
@@ -1140,29 +1391,32 @@ func (s *Server) RequestByCode(code string) (RequestInfo, error) {
 	return *found, nil
 }
 
-// A sign-in made to approve a request ends with it: its end runs once
-// when the request is approved, by its code or by redeeming a grant, is
-// turned away, has its grant cancelled, is withdrawn or replaced by its
-// machine, or runs out; and a request that isn't waiting takes none.
+// A sign-in made to approve a request ends with it, told how: its end
+// runs once when the request is approved, by its code or by redeeming a
+// grant (with the worker made and its key), is turned away, has its
+// grant cancelled (still waiting), is withdrawn or replaced by its
+// machine, or runs out (gone); and a request that isn't waiting takes
+// none. The worker approved names its request.
 func TestSignInsEndWithTheirRequest(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	tied := func(t *testing.T, srv *Server, id string) <-chan struct{} {
+	tied := func(t *testing.T, srv *Server, id string) <-chan Ended {
 		t.Helper()
 		until, err := srv.WaitingUntil(id)
 		if err != nil || until.IsZero() {
 			t.Fatalf("waiting until %v, %v", until, err)
 		}
-		ended := make(chan struct{}, 4)
-		if err := srv.ForApproval(id, func() { ended <- struct{}{} }); err != nil {
+		ended := make(chan Ended, 4)
+		if err := srv.ForApproval(id, func(how Ended) { ended <- how }); err != nil {
 			t.Fatal(err)
 		}
 		return ended
 	}
-	endsOnce := func(t *testing.T, ended <-chan struct{}, then func()) {
+	endsOnce := func(t *testing.T, ended <-chan Ended, then func()) Ended {
 		t.Helper()
+		var how Ended
 		select {
-		case <-ended:
+		case how = <-ended:
 		case <-time.After(10 * time.Second):
 			t.Fatal("the sign-in didn't end")
 		}
@@ -1174,18 +1428,21 @@ func TestSignInsEndWithTheirRequest(t *testing.T) {
 			t.Error("the sign-in ended twice")
 		case <-time.After(50 * time.Millisecond):
 		}
+		return how
 	}
 	for _, c := range []struct {
 		what string
 		end  func(t *testing.T, p *pool, made askReply)
 		// waits is that the request goes on waiting.
 		waits bool
+		// how is how the sign-in is told it ended.
+		how string
 	}{
 		{"approved with its code", func(t *testing.T, p *pool, made askReply) {
 			if _, err := p.srv.Approve(ctx, made.ID, made.Code, "admin"); err != nil {
 				t.Fatal(err)
 			}
-		}, false},
+		}, false, EndedApproved},
 		{"approved on the machine with a grant", func(t *testing.T, p *pool, made askReply) {
 			grant, _, err := p.srv.Grant(made.ID, "admin")
 			if err != nil {
@@ -1195,12 +1452,12 @@ func TestSignInsEndWithTheirRequest(t *testing.T) {
 			if status, b := p.call(t, http.MethodPost, askPath+"/"+made.ID+"/redeem", "", bytes.NewReader(body)); status != http.StatusNoContent {
 				t.Fatalf("redeeming: %d %s", status, b)
 			}
-		}, false},
+		}, false, EndedApproved},
 		{"turned away", func(t *testing.T, p *pool, made askReply) {
 			if err := p.srv.TurnAway(made.ID); err != nil {
 				t.Fatal(err)
 			}
-		}, false},
+		}, false, EndedTurnedAway},
 		{"its grant cancelled", func(t *testing.T, p *pool, made askReply) {
 			if _, _, err := p.srv.Grant(made.ID, "admin"); err != nil {
 				t.Fatal(err)
@@ -1211,17 +1468,17 @@ func TestSignInsEndWithTheirRequest(t *testing.T) {
 			if !slices.ContainsFunc(p.srv.Requests(), func(r RequestInfo) bool { return r.ID == made.ID }) {
 				t.Error("cancelling the grant ended the request")
 			}
-		}, true},
+		}, true, EndedWaiting},
 		{"withdrawn", func(t *testing.T, p *pool, made askReply) {
 			if status, b := p.call(t, http.MethodDelete, askPath+"/"+made.ID, made.Secret, nil); status != http.StatusNoContent {
 				t.Fatalf("withdrawing: %d %s", status, b)
 			}
-		}, false},
+		}, false, EndedGone},
 		{"replaced by its machine asking again", func(t *testing.T, p *pool, made askReply) {
-			if status, again, why := p.ask(t, mac); status != http.StatusOK || again.ID == made.ID {
+			if status, again, why := p.askFrom(t, mac, "192.168.77.30"); status != http.StatusOK || again.ID == made.ID {
 				t.Fatalf("asking again: %d %+v %+v", status, again, why)
 			}
-		}, false},
+		}, false, EndedGone},
 	} {
 		t.Run(c.what, func(t *testing.T) {
 			t.Parallel()
@@ -1231,20 +1488,31 @@ func TestSignInsEndWithTheirRequest(t *testing.T) {
 			c.end(t, p, made)
 			if c.waits {
 				// A sign-in made after it ends when the request does.
-				endsOnce(t, ended, nil)
+				if how := endsOnce(t, ended, nil); how != (Ended{How: c.how}) {
+					t.Errorf("told %+v", how)
+				}
 				again := tied(t, p.srv, made.ID)
 				if err := p.srv.TurnAway(made.ID); err != nil {
 					t.Fatal(err)
 				}
-				endsOnce(t, again, nil)
+				if how := endsOnce(t, again, nil); how != (Ended{How: EndedTurnedAway}) {
+					t.Errorf("then told %+v", how)
+				}
 				return
 			}
 			// The machine hearing its answer forgets the request too.
-			endsOnce(t, ended, func() { p.answerTo(t, made.ID, made.Secret) })
+			how := endsOnce(t, ended, func() { p.answerTo(t, made.ID, made.Secret) })
+			if c.how != EndedApproved {
+				if how != (Ended{How: c.how}) {
+					t.Errorf("told %+v", how)
+				}
+			} else if list, err := p.srv.Workers(ctx); err != nil || len(list) != 1 || how != (Ended{How: c.how, Worker: list[0].Name, KeyID: *list[0].KeyID}) || list[0].Request != made.ID {
+				t.Errorf("told %+v of %+v, %v", how, list, err)
+			}
 			if _, err := p.srv.WaitingUntil(made.ID); !errors.Is(err, ErrNoSuchRequest) {
 				t.Errorf("waiting once ended: %v", err)
 			}
-			if err := p.srv.ForApproval(made.ID, func() { t.Error("tied to a request that ended") }); !errors.Is(err, ErrNoSuchRequest) {
+			if err := p.srv.ForApproval(made.ID, func(Ended) { t.Error("tied to a request that ended") }); !errors.Is(err, ErrNoSuchRequest) {
 				t.Errorf("tied to a request that ended: %v", err)
 			}
 		})
@@ -1257,7 +1525,7 @@ func TestSignInsEndWithTheirRequest(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer srv.Close()
-			body, _ := json.Marshal(mac)
+			body, _ := json.Marshal(signAsk(mac))
 			rec := httptest.NewRecorder()
 			srv.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodPost, askPath, bytes.NewReader(body)))
 			var made askReply
@@ -1268,8 +1536,8 @@ func TestSignInsEndWithTheirRequest(t *testing.T) {
 			start := time.Now()
 			// The sign-in ends on a goroutine of its own: what it says
 			// comes back over a channel, which the race detector sees.
-			ended := make(chan struct{}, 2)
-			if err := srv.ForApproval(made.ID, func() { ended <- struct{}{} }); err != nil {
+			ended := make(chan Ended, 2)
+			if err := srv.ForApproval(made.ID, func(how Ended) { ended <- how }); err != nil {
 				t.Fatal(err)
 			}
 			time.Sleep(askFor - time.Second)
@@ -1282,7 +1550,9 @@ func TestSignInsEndWithTheirRequest(t *testing.T) {
 			if len(ended) != 1 || !until.Equal(start.Add(askFor)) {
 				t.Errorf("ended %d times at %v, the request until %v", len(ended), time.Since(start), until.Sub(start))
 			}
-			<-ended
+			if how := <-ended; how != (Ended{How: EndedGone}) {
+				t.Errorf("told %+v", how)
+			}
 		})
 	})
 	t.Run("unknown", func(t *testing.T) {
@@ -1291,8 +1561,77 @@ func TestSignInsEndWithTheirRequest(t *testing.T) {
 		if _, err := p.srv.WaitingUntil("4be0a3c19d2f7e65"); !errors.Is(err, ErrNoSuchRequest) {
 			t.Errorf("waiting until: %v", err)
 		}
-		if err := p.srv.ForApproval("4be0a3c19d2f7e65", func() {}); !errors.Is(err, ErrNoSuchRequest) {
+		if err := p.srv.ForApproval("4be0a3c19d2f7e65", func(Ended) {}); !errors.Is(err, ErrNoSuchRequest) {
 			t.Errorf("tied to no request: %v", err)
 		}
 	})
+}
+
+// A request's answer is held only for the address that asked, even with
+// the request's secret: from another, it is refused, and the approval
+// stays for the machine that asked.
+func TestAnswersOnlyToTheAsker(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	_, req := withNewKey(mac)
+	status, made, why := p.askFrom(t, req, "192.168.77.40")
+	if status != http.StatusOK {
+		t.Fatalf("asking: %d %+v", status, why)
+	}
+	if status, _ := p.answerFrom(t, made.ID, made.Secret, "192.168.77.41"); status != http.StatusForbidden {
+		t.Errorf("held from another address: %d", status)
+	}
+	if _, err := p.srv.Approve(t.Context(), made.ID, made.Code, "admin"); err != nil {
+		t.Fatalf("approving: %v", err)
+	}
+	if status, _ := p.answerFrom(t, made.ID, made.Secret, "192.168.77.41"); status != http.StatusForbidden {
+		t.Errorf("the approval taken from another address: %d", status)
+	}
+	if status, a := p.answerFrom(t, made.ID, made.Secret, "192.168.77.40"); status != http.StatusOK || a.State != answerApproved {
+		t.Errorf("the machine that asked: %d %+v", status, a)
+	}
+}
+
+// Approve, which the admin's route calls with what was typed, approves
+// nothing without a code: a request is looked up with no code only to
+// sign in for it or grant it, which approve nothing themselves.
+func TestApproveNeedsACode(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	_, req := withNewKey(mac)
+	status, made, why := p.askFrom(t, req, "192.168.77.40")
+	if status != http.StatusOK {
+		t.Fatalf("asking: %d %+v", status, why)
+	}
+	for _, code := range []string{"", "  "} {
+		if _, err := p.srv.Approve(t.Context(), made.ID, code, "admin"); !errors.Is(err, ErrWrongCode) {
+			t.Errorf("approved with the code %q: %v", code, err)
+		}
+	}
+	if _, err := p.srv.Approve(t.Context(), made.ID, made.Code, "admin"); err != nil {
+		t.Errorf("approving with its code: %v", err)
+	}
+}
+
+// The request a worker was approved from is kept until its request's ten
+// minutes would have run out, and EndedKept after; a later approval
+// forgets those past their time.
+func TestApprovedFromIsKeptForItsTime(t *testing.T) {
+	t.Parallel()
+	start := time.Now()
+	a := &asks{}
+	first := &pending{ID: "4be0a3c19d2f7e65", ExpiresAt: start.Add(askFor)}
+	a.approvedLocked(7, first, start)
+	end := start.Add(askFor + EndedKept)
+	if got := a.requestsOf(end.Add(-time.Second)); got[7] != first.ID {
+		t.Errorf("just before its time: %v", got)
+	}
+	if got := a.requestsOf(end); len(got) != 0 {
+		t.Errorf("at its time: %v", got)
+	}
+	second := &pending{ID: "9c1e5a0b7d3f2468", ExpiresAt: end.Add(askFor)}
+	a.approvedLocked(8, second, end)
+	if len(a.from) != 1 || a.from[8].request != second.ID {
+		t.Errorf("kept %v", a.from)
+	}
 }

@@ -88,6 +88,9 @@ const (
 	// which hold the machines' public keys: a server restored on a new
 	// machine is still the one its workers know.
 	KeyWorkersServerKey = "workers.server_key" //nolint:gosec // G101: a setting's name, not its value
+	// KeyWorkersHolds is the machines an admin turned away, as JSON, read
+	// once as the server starts: a hold lasts a day, through a restart.
+	KeyWorkersHolds = "workers.holds"
 )
 
 // ChallengeKeys names the settings that hold a sign-in check's keys:

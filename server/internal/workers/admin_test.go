@@ -199,7 +199,7 @@ func TestWrongKeys(t *testing.T) {
 	}
 
 	// The addresses counted are bounded.
-	var w wrongKeys
+	var w perAddress
 	for i := range maxWrongAddrs + 10 {
 		w.add(strconv.Itoa(i), clock)
 	}

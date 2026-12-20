@@ -29,6 +29,7 @@ import (
 type AuthStatus struct {
 	SetupRequired  bool       `json:"setupRequired" doc:"True until the first admin account is created."`
 	User           *auth.User `json:"user,omitempty" doc:"The signed-in user, if any."`
+	ForApproval    string     `json:"forApproval,omitempty" required:"false" doc:"The ID of the machine's request this sign-in was made only to approve (login's forApproval): it ends with the request. Absent for any other sign-in, while signed out, and on servers below API level 48. Once it ends, a route that needs a sign-in answers 401 approval-ended with how the request ended (ApprovalEnded)."`
 	AdminAllowed   bool       `json:"adminAllowed" doc:"Whether this signed-in admin may administer here; for others, whether first-run setup works on this network."`
 	AdminLimit     string     `json:"adminLimit,omitempty" required:"false" enum:"network,https"`
 	OnAdminNetwork *bool      `json:"onAdminNetwork,omitempty" required:"false"`
@@ -366,6 +367,7 @@ func registerAuth(h huma.API, deps Deps) {
 		}
 		out.Body.SetupRequired = need
 		if u, ok := auth.UserFrom(ctx); ok {
+			out.Body.ForApproval = u.ForApproval
 			u.MaxQuality = access.From(ctx).MaxQuality()
 			u.AI = aiStatusFor(ctx, deps, u)
 			out.Body.User = &u
@@ -899,15 +901,16 @@ func forApproval(deps Deps, id string, c auth.Client) (auth.Client, error) {
 }
 
 // endWithRequest has the sign-in g, when it was made for an approval,
-// end with its request. A request that ended while the person signed in
-// has the sign-in end at once, refused with 409.
+// end with its request, and keeps how the request ended for its browser's
+// next request (approval-ended's outcome). A request that ended while the
+// person signed in has the sign-in end at once, refused with 409.
 func endWithRequest(ctx context.Context, deps Deps, g auth.Grant) error {
 	if g.ForApproval == "" {
 		return nil
 	}
 	id := g.ForApproval
 	ctx = context.WithoutCancel(ctx)
-	end := func() {
+	signOut := func() {
 		users, err := deps.Auth.EndApproval(ctx, id)
 		if err != nil {
 			deps.Log.WarnContext(ctx, "couldn't end a sign-in for a worker request's approval", "request", id, "err", err)
@@ -916,8 +919,19 @@ func endWithRequest(ctx context.Context, deps Deps, g auth.Grant) error {
 			publishSessionsChanged(deps, u)
 		}
 	}
-	if err := deps.Workers.ForApproval(id, end); err != nil {
-		end()
+	// told keeps how the request ended before the sign-in goes, and goes
+	// on listening while the request still waits.
+	var told func(workers.Ended)
+	told = func(how workers.Ended) {
+		deps.approvals.end(g.Token, how)
+		if how.How == workers.EndedWaiting {
+			_ = deps.Workers.ForApproval(id, told)
+		}
+	}
+	deps.approvals.add(g.Token, id, g.ExpiresAt)
+	if err := deps.Workers.ForApproval(id, func(how workers.Ended) { told(how); signOut() }); err != nil {
+		deps.approvals.forget(g.Token)
+		signOut()
 		return approvalEnded(http.StatusConflict, err)
 	}
 	return nil

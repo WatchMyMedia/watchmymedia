@@ -192,6 +192,10 @@ type WorkerInfo struct {
 	// worker that joined with a shared key.
 	ApprovedBy string
 	ApprovedAt time.Time
+	// Request is the ID of the request it was approved from, kept in
+	// memory as long as how that request ended (EndedKept): "" after, after
+	// a restart and for a worker that joined with a shared key.
+	Request string
 	// DuplicateFrom is the address of another copy of its own key that
 	// the server refused while it was joined, in the last duplicateFor.
 	DuplicateFrom string
@@ -216,6 +220,7 @@ func (s *Server) Workers(ctx context.Context) ([]WorkerInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	from := s.asks.requestsOf(now)
 	s.mu.Lock()
 	joined := map[string]*worker{}
 	for _, wk := range s.workers {
@@ -233,6 +238,9 @@ func (s *Server) Workers(ctx context.Context) ([]WorkerInfo, error) {
 			FirstSeen: db.ParseTime(r.FirstSeen), LastSeen: db.ParseTime(r.LastSeen), Install: r.Install, ApprovedBy: r.ApprovedBy}
 		if r.ApprovedAt != "" {
 			info.ApprovedAt = db.ParseTime(r.ApprovedAt)
+		}
+		if r.KeyID != nil {
+			info.Request = from[*r.KeyID]
 		}
 		if r.System != "" {
 			var sys System
@@ -478,10 +486,24 @@ const (
 	maxWrongAddrs  = 1024
 )
 
-// wrongKeys counts the wrong keys each address tried, in memory.
-type wrongKeys struct {
-	mu sync.Mutex
-	by map[string]*wrongTries
+// perAddress counts what each address group did in memory, up to
+// maxWrongAddrs groups: the wrong keys it tried, or as limit and window
+// say, its asks to join.
+type perAddress struct {
+	// limit in window, and the address is refused until window has
+	// passed; zero for wrong keys' (maxWrongKeys in wrongKeyWindow).
+	limit  int
+	window time.Duration
+	mu     sync.Mutex
+	by     map[string]*wrongTries
+}
+
+// bounds are how many an address may do in how long.
+func (w *perAddress) bounds() (int, time.Duration) {
+	if w.limit == 0 {
+		return maxWrongKeys, wrongKeyWindow
+	}
+	return w.limit, w.window
 }
 
 type wrongTries struct {
@@ -490,27 +512,29 @@ type wrongTries struct {
 }
 
 // wait is how long joins from addr are refused, 0 when they aren't.
-func (w *wrongKeys) wait(addr string, now time.Time) time.Duration {
+func (w *perAddress) wait(addr string, now time.Time) time.Duration {
+	limit, window := w.bounds()
 	addr = addrGroup(addr)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	t := w.by[addr]
-	if t == nil || t.n < maxWrongKeys {
+	if t == nil || t.n < limit {
 		return 0
 	}
-	if left := t.since.Add(wrongKeyWindow).Sub(now); left > 0 {
+	if left := t.since.Add(window).Sub(now); left > 0 {
 		return max(left, time.Second)
 	}
 	delete(w.by, addr)
 	return 0
 }
 
-// add counts a wrong key from addr.
-func (w *wrongKeys) add(addr string, now time.Time) {
+// add counts one from addr: a wrong key, or an ask.
+func (w *perAddress) add(addr string, now time.Time) {
+	_, window := w.bounds()
 	addr = addrGroup(addr)
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if t := w.by[addr]; t != nil && now.Sub(t.since) < wrongKeyWindow {
+	if t := w.by[addr]; t != nil && now.Sub(t.since) < window {
 		t.n++
 		return
 	}
@@ -521,7 +545,7 @@ func (w *wrongKeys) add(addr string, now time.Time) {
 		// Make room: the windows that have passed, else the oldest.
 		var oldest string
 		for a, t := range w.by {
-			if now.Sub(t.since) >= wrongKeyWindow {
+			if now.Sub(t.since) >= window {
 				delete(w.by, a)
 			} else if oldest == "" || t.since.Before(w.by[oldest].since) {
 				oldest = a
@@ -535,7 +559,7 @@ func (w *wrongKeys) add(addr string, now time.Time) {
 }
 
 // forget clears addr's count: it gave a right key.
-func (w *wrongKeys) forget(addr string) {
+func (w *perAddress) forget(addr string) {
 	addr = addrGroup(addr)
 	w.mu.Lock()
 	defer w.mu.Unlock()

@@ -166,6 +166,8 @@ const (
 	sideServer = "server"
 	sideWorker = "worker"
 	sideBind   = "bind"
+	// sideAsk is a machine's ask to join, signed with its own key.
+	sideAsk = "ask"
 )
 
 // bindProof is a worker's proof, over a hello, that it knows the SHA-256

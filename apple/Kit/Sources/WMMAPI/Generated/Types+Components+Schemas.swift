@@ -2358,6 +2358,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/AuthStatus/confirmedWith`.
             public var confirmedWith: Components.Schemas.AuthStatus.ConfirmedWithPayload?
+            /// The ID of the machine's request this sign-in was made only to approve (login's forApproval): it ends with the request. Absent for any other sign-in, while signed out, and on servers below API level 48. Once it ends, a route that needs a sign-in answers 401 approval-ended with how the request ended (ApprovalEnded).
+            ///
+            /// - Remark: Generated from `#/components/schemas/AuthStatus/forApproval`.
+            public var forApproval: Swift.String?
             /// - Remark: Generated from `#/components/schemas/AuthStatus/onAdminNetwork`.
             public var onAdminNetwork: Swift.Bool?
             /// Someone has a passkey for the address this request came to, so the sign-in page offers passkeys. Absent on older servers and while passkeys are off.
@@ -2397,6 +2401,7 @@ extension Components {
             ///   - challenge: Set while password sign-in and setup need a check: render the provider's widget with siteKey and send its token as challengeToken. Absent while sign-in protection is off, and on older servers.
             ///   - confirmedUntil: For anyone signed in who confirmed it's them on this sign-in (confirmPassword or confirmPasskey): when that runs out.
             ///   - confirmedWith: How confirmedUntil's confirmation was made. A passkey's lets changePassword go without the current password.
+            ///   - forApproval: The ID of the machine's request this sign-in was made only to approve (login's forApproval): it ends with the request. Absent for any other sign-in, while signed out, and on servers below API level 48. Once it ends, a route that needs a sign-in answers 401 approval-ended with how the request ended (ApprovalEnded).
             ///   - onAdminNetwork:
             ///   - passkeys: Someone has a passkey for the address this request came to, so the sign-in page offers passkeys. Absent on older servers and while passkeys are off.
             ///   - passkeysHere: For a signed-in person: how many of their passkeys work at this address. Absent when none.
@@ -2412,6 +2417,7 @@ extension Components {
                 challenge: Components.Schemas.ChallengeStatus? = nil,
                 confirmedUntil: Foundation.Date? = nil,
                 confirmedWith: Components.Schemas.AuthStatus.ConfirmedWithPayload? = nil,
+                forApproval: Swift.String? = nil,
                 onAdminNetwork: Swift.Bool? = nil,
                 passkeys: Swift.Bool? = nil,
                 passkeysHere: Swift.Int64? = nil,
@@ -2427,6 +2433,7 @@ extension Components {
                 self.challenge = challenge
                 self.confirmedUntil = confirmedUntil
                 self.confirmedWith = confirmedWith
+                self.forApproval = forApproval
                 self.onAdminNetwork = onAdminNetwork
                 self.passkeys = passkeys
                 self.passkeysHere = passkeysHere
@@ -2443,6 +2450,7 @@ extension Components {
                 case challenge
                 case confirmedUntil
                 case confirmedWith
+                case forApproval
                 case onAdminNetwork
                 case passkeys
                 case passkeysHere
