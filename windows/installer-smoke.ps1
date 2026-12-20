@@ -17,6 +17,34 @@ function Install-App {
   if ($p.ExitCode -ne 0) { throw "Installer exit $($p.ExitCode)" }
   if (!(Test-Path (Join-Path $install 'uninstall.exe'))) { throw 'Uninstaller missing' }
 }
+# A folder the installer refuses, with a program in WatchMyMedia's name in
+# it, as one of the PC's users could have put there: the installer runs
+# nothing from it, neither before it checks the folder nor after refusing
+# it. The program leaves a mark if it runs.
+$planted = Join-Path $env:SystemDrive 'WatchMyMedia Planted Smoke'
+$mark = Join-Path $env:TEMP "planted-ran-$([guid]::NewGuid().ToString('N')).txt"
+$source = Join-Path $env:TEMP 'planted-source'
+New-Item -ItemType Directory -Force $planted, $source | Out-Null
+@'
+package main
+
+import "os"
+
+func main() { _ = os.WriteFile(os.Getenv("WMM_PLANTED_MARK"), []byte(os.Args[0]), 0o600) }
+'@ | Set-Content -Encoding utf8NoBOM (Join-Path $source 'main.go')
+Push-Location $source
+try {
+  go build -o (Join-Path $planted 'WatchMyMedia.exe') main.go
+  if ($LASTEXITCODE) { throw 'The planted program did not build' }
+} finally { Pop-Location }
+Set-Content (Join-Path $planted 'notes.txt') 'not WatchMyMedia''s'
+$env:WMM_PLANTED_MARK = $mark
+try {
+  $p = Start-Process $installer -ArgumentList @('/S', ('/D=' + $planted)) -Wait -PassThru
+} finally { Remove-Item Env:WMM_PLANTED_MARK }
+if ($p.ExitCode -ne 1) { throw "The installer took a folder with another program's file in it: exit $($p.ExitCode)" }
+if (Test-Path $mark) { throw "The installer ran the program planted in the folder it refused: $(Get-Content $mark)" }
+Remove-Item $planted, $source -Recurse -Force
 Install-App
 try {
   $rule = Get-NetFirewallRule -DisplayName 'WatchMyMedia server'
@@ -65,7 +93,7 @@ try {
   if (Get-NetFirewallRule -DisplayName 'WatchMyMedia server' -ErrorAction SilentlyContinue) { throw 'Uninstall left its firewall rule' }
   if (Test-Path 'HKLM:\SOFTWARE\Classes\watchmymedia-worker') { throw "Uninstall left the worker's approval address" }
   if (!(Test-Path (Join-Path $data 'keep-data.txt'))) { throw 'Uninstall lost data' }
-  Write-Output 'Installer smoke passed: install, program-scoped firewall, launch, the approval address, running upgrade, uninstall, data retained'
+  Write-Output 'Installer smoke passed: a refused folder whose program never ran, install, program-scoped firewall, launch, the approval address, running upgrade, uninstall, data retained'
 } finally {
   if ($tray -and !$tray.HasExited) { Stop-Process -Id $tray.Id -Force }
   $logs=Join-Path $root 'build/windows-smoke/installed/Logs'

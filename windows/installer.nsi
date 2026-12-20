@@ -144,7 +144,9 @@ FunctionEnd
  Delete /REBOOTOK "$INSTDIR\${NAME}.old"
 !macroend
 ; An install that stops puts back what it changed and starts again what it
-; stopped: the files, the services and the trays.
+; stopped: the files, the services and the trays, from the installer's own
+; copy. It stops nothing before it has checked the folder, so after a
+; refusal nothing starts from it.
 Function .onInstFailed
  ${If} $MovedAside == 1
   !insertmacro PutBack "WatchMyMedia.exe"
@@ -154,13 +156,13 @@ Function .onInstFailed
   !insertmacro PutBack "WinSparkle.dll"
  ${EndIf}
  ${If} $StoppedServer == 1
-  ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -service start' $0
+  ExecWait '"$PLUGINSDIR\platform-check.exe" -no-browser -service start' $0
  ${EndIf}
  ${If} $StoppedWorker == 1
-  ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -service worker-start' $0
+  ExecWait '"$PLUGINSDIR\platform-check.exe" -no-browser -service worker-start' $0
  ${EndIf}
  ${If} $StoppedDesktop == 1
-  ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -desktop-action reopen' $0
+  ExecWait '"$PLUGINSDIR\platform-check.exe" -no-browser -install-dir "$INSTDIR" -desktop-action reopen' $0
  ${EndIf}
 FunctionEnd
 Function .onInit
@@ -250,43 +252,46 @@ Section "WatchMyMedia" Main
  SetRegView 64
  SetShellVarContext all
  StrCpy $Updating 0
- IfFileExists "$INSTDIR\WatchMyMedia.exe" 0 stopped
-  StrCpy $Updating 1
-  ; The trays first, in every session when the update task runs this; then
-  ; whether anything else still uses the files, before any service stops.
-  StrCpy $StoppedDesktop 1
-  ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -desktop-action stop' $0
-  ${If} $0 != 0
-   !insertmacro Stop "Could not stop WatchMyMedia. Quit the app in each signed-in user's notification area, then run the installer again."
-  ${EndIf}
-  ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -check-install-idle' $0
-  ${If} $0 != 0
-   !insertmacro Stop "WatchMyMedia is still running in another Windows session. Quit it there before updating."
-  ${EndIf}
-  ; The service runs the server from these files: stop it to replace them.
-  ${If} $ServiceInstalled == 1
-   StrCpy $StoppedServer 1
-   ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -service stop' $0
-   ${If} $0 != 0
-    !insertmacro Stop "Could not stop the WatchMyMedia service. Stop it in the app's menu or in Services, then run the installer again."
-   ${EndIf}
-  ${EndIf}
-  ${If} $WorkerInstalled == 1
-   StrCpy $StoppedWorker 1
-   ExecWait '"$INSTDIR\WatchMyMedia.exe" -no-browser -service worker-stop' $0
-   ${If} $0 != 0
-    !insertmacro Stop "Could not stop the WatchMyMedia worker service. Stop it in Services, then run the installer again."
-   ${EndIf}
-  ${EndIf}
- stopped:
  ; SYSTEM runs these files: only administrators may change the folder, and
- ; nothing another account made, or a link, is installed beside.
+ ; nothing another account made, or a link, is installed beside. Checked
+ ; first, from the installer's own copy: until then nothing runs from the
+ ; folder, which anyone may have put a program in.
  nsExec::ExecToStack '"$PLUGINSDIR\platform-check.exe" -no-browser -secure-install-dir "$INSTDIR"'
  Pop $0
  Pop $1
  ${If} $0 != 0
   !insertmacro Stop "$1"
  ${EndIf}
+ IfFileExists "$INSTDIR\WatchMyMedia.exe" 0 stopped
+  StrCpy $Updating 1
+  ; The trays first, in every session when the update task runs this; then
+  ; whether anything else still uses the files, before any service stops.
+  ; Each user's tray quits itself; the rest runs from the installer's copy.
+  StrCpy $StoppedDesktop 1
+  ExecWait '"$PLUGINSDIR\platform-check.exe" -no-browser -install-dir "$INSTDIR" -desktop-action stop' $0
+  ${If} $0 != 0
+   !insertmacro Stop "Could not stop WatchMyMedia. Quit the app in each signed-in user's notification area, then run the installer again."
+  ${EndIf}
+  ExecWait '"$PLUGINSDIR\platform-check.exe" -no-browser -install-dir "$INSTDIR" -check-install-idle' $0
+  ${If} $0 != 0
+   !insertmacro Stop "WatchMyMedia is still running in another Windows session. Quit it there before updating."
+  ${EndIf}
+  ; The service runs the server from these files: stop it to replace them.
+  ${If} $ServiceInstalled == 1
+   StrCpy $StoppedServer 1
+   ExecWait '"$PLUGINSDIR\platform-check.exe" -no-browser -service stop' $0
+   ${If} $0 != 0
+    !insertmacro Stop "Could not stop the WatchMyMedia service. Stop it in the app's menu or in Services, then run the installer again."
+   ${EndIf}
+  ${EndIf}
+  ${If} $WorkerInstalled == 1
+   StrCpy $StoppedWorker 1
+   ExecWait '"$PLUGINSDIR\platform-check.exe" -no-browser -service worker-stop' $0
+   ${If} $0 != 0
+    !insertmacro Stop "Could not stop the WatchMyMedia worker service. Stop it in Services, then run the installer again."
+   ${EndIf}
+  ${EndIf}
+ stopped:
  ; A running program's file can be renamed, never replaced: the app that
  ; runs an update is still running it, and waits for this installer.
  !insertmacro MoveAside "WatchMyMedia.exe"

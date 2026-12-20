@@ -65,9 +65,10 @@ func TestTheInstallerSaysItsVersion(t *testing.T) {
 }
 
 // An update installs where WatchMyMedia is, read from the 64-bit registry
-// (InstallDirRegKey reads the 32-bit one); asks whether anything else uses
-// the files before it stops a service; and, if it stops, starts again what
-// it stopped.
+// (InstallDirRegKey reads the 32-bit one); checks the folder before it runs
+// anything from it, from its own copy; asks whether anything else uses the
+// files before it stops a service; and, if it stops, starts again what it
+// stopped, from its own copy too.
 func TestTheInstallerChecksBeforeItStopsAndPutsBackWhenItFails(t *testing.T) {
 	nsi := readInstaller(t, "installer.nsi")
 	if strings.Contains(nsi, "InstallDirRegKey") {
@@ -75,7 +76,7 @@ func TestTheInstallerChecksBeforeItStopsAndPutsBackWhenItFails(t *testing.T) {
 	}
 	main := nsi[strings.Index(nsi, `Section "WatchMyMedia" Main`):]
 	main = main[:strings.Index(main, "SectionEnd")]
-	order := []string{"-desktop-action stop", "-check-install-idle", "-service stop", "-service worker-stop", "-secure-install-dir", `MoveAside "WatchMyMedia.exe"`, `File "${APPDIR}\WatchMyMedia.exe"`, "WriteUninstaller", "-service update-task"}
+	order := []string{"-secure-install-dir", "-desktop-action stop", "-check-install-idle", "-service stop", "-service worker-stop", `MoveAside "WatchMyMedia.exe"`, `File "${APPDIR}\WatchMyMedia.exe"`, "WriteUninstaller", "-service update-task"}
 	at := 0
 	for _, step := range order {
 		i := strings.Index(main[at:], step)
@@ -103,6 +104,24 @@ func TestTheInstallerChecksBeforeItStopsAndPutsBackWhenItFails(t *testing.T) {
 	for _, undo := range []string{`PutBack "WatchMyMedia.exe"`, "-service start", "-service worker-start", "-desktop-action reopen"} {
 		if !strings.Contains(failed, undo) {
 			t.Errorf(".onInstFailed doesn't %s", undo)
+		}
+	}
+	// Until the folder is checked, anyone may have put a program in it:
+	// nothing runs from it before, and what stops and starts again around
+	// the install runs from the installer's own copy, naming the folder.
+	own := `"$PLUGINSDIR\platform-check.exe" -no-browser `
+	before := main[:strings.Index(main, "-secure-install-dir")]
+	if strings.Contains(before, "$INSTDIR\\") || !strings.Contains(before, own) {
+		t.Error("the installer runs something from its folder before checking it")
+	}
+	for _, step := range []string{"-install-dir \"$INSTDIR\" -desktop-action stop", "-install-dir \"$INSTDIR\" -check-install-idle", "-service stop", "-service worker-stop"} {
+		if !strings.Contains(main, own+step) {
+			t.Errorf("the installer doesn't run %s from its own copy", step)
+		}
+	}
+	for _, step := range []string{"-service start", "-service worker-start", "-install-dir \"$INSTDIR\" -desktop-action reopen"} {
+		if !strings.Contains(failed, own+step) || strings.Contains(failed, "$INSTDIR\\WatchMyMedia.exe") {
+			t.Errorf(".onInstFailed doesn't run %s from the installer's own copy", step)
 		}
 	}
 	// An uninstaller it couldn't write stops the install, rather than

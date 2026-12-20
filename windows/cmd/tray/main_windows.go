@@ -33,6 +33,7 @@ func main() {
 	leave := flag.Bool("leave", false, "With -quit: have the server this user's worker joined forget it (uninstall)")
 	configureOnly := flag.Bool("configure-login", false, "Save the startup preference and exit")
 	checkIdle := flag.Bool("check-install-idle", false, "Check that no other process uses this installation")
+	installDir := flag.String("install-dir", "", "The installer: the folder WatchMyMedia is installed in, for -desktop-action and -check-install-idle run from the installer's own copy")
 	secureInstall := flag.String("secure-install-dir", "", "The installer: close the folder it installs in to the PC's users")
 	checkReason := flag.String("check-reason", "", "The installer: check that its /REASON= file is the update task's before writing there")
 	uninstallWords := flag.String("uninstall-words", "", "The uninstaller: write its words to this file, for a PC that never ran a server")
@@ -108,14 +109,14 @@ func main() {
 		return
 	}
 	if *checkIdle {
-		if e := winui.CheckInstallIdle(); e != nil {
+		if e := winui.CheckInstallIdle(trayIn(*installDir)); e != nil {
 			report(e)
 			os.Exit(1)
 		}
 		return
 	}
 	if *desktop != "" {
-		if e := winui.DesktopAction(*desktop, *enableLogin); e != nil {
+		if e := winui.DesktopAction(*desktop, trayIn(*installDir), *enableLogin); e != nil {
 			report(e)
 			os.Exit(1)
 		}
@@ -303,6 +304,17 @@ func split(paths string) []string {
 		}
 	}
 	return out
+}
+
+// trayIn is the WatchMyMedia.exe installed in dir, or with none named
+// this one. The installer runs its own copy, never a program from the
+// folder before it has checked the folder, and names the folder.
+func trayIn(dir string) string {
+	if dir != "" {
+		return filepath.Join(filepath.Clean(dir), "WatchMyMedia.exe")
+	}
+	exe, _ := os.Executable()
+	return exe
 }
 
 // serviceCommand runs a -service action. Installing, switching and

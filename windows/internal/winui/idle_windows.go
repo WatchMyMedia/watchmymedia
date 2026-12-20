@@ -16,17 +16,17 @@ import (
 // is per machine, but each user's app has its own mutex: files aren't
 // replaced or removed while another signed-in user still uses them. It
 // runs before the services stop, so that nothing stops for an install
-// that can't go ahead.
-func CheckInstallIdle() error {
-	exe, err := os.Executable()
-	if err != nil {
-		return err
+// that can't go ahead. tray is the installed WatchMyMedia.exe, whose
+// folder is the installation's.
+func CheckInstallIdle(tray string) error {
+	if tray == "" {
+		return errors.New("no installation to check")
 	}
 	ps, err := processes()
 	if err != nil {
 		return err
 	}
-	if len(busy(ps, filepath.Dir(exe), uint32(os.Getpid()), servicePIDs())) > 0 {
+	if len(busy(ps, filepath.Dir(tray), uint32(os.Getpid()), servicePIDs())) > 0 {
 		return errors.New("WatchMyMedia is still running in another signed-in session; quit it there before continuing")
 	}
 	return nil

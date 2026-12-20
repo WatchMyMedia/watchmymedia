@@ -20,10 +20,13 @@ import (
 // DesktopAction runs only our own executable under the desktop shell's token.
 // An installer elevated with another account must not use its own HKCU/AppData.
 // Fail closed if no interactive shell/token exists; never start the server elevated.
-func DesktopAction(action string, startAtLogin bool) error {
-	exe, e := os.Executable()
-	if e != nil {
-		return e
+//
+// tray is the WatchMyMedia.exe each user runs: the installed one, which
+// the installer names when it runs this from its own copy.
+func DesktopAction(action, tray string, startAtLogin bool) error {
+	exe := tray
+	if exe == "" {
+		return errors.New("no WatchMyMedia.exe to run")
 	}
 	args := []string{exe, "-no-browser"}
 	switch action {
