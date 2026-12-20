@@ -295,8 +295,14 @@ final class WorkerHarness {
     /// and its environment to env.txt, then runs until its stdin closes
     /// (and `drainHold` is gone); as `serve`, it only runs until then; as
     /// `worker-update`, it records its version and environment and ends.
-    func writeProgram(control: FakeControlServer?) throws {
+    ///
+    /// With `forks`, it first starts a program of its own and writes that
+    /// one's pid there.
+    func writeProgram(control: FakeControlServer?, forks: URL? = nil) throws {
         var script = "#!/bin/sh\n"
+        if let forks {
+            script += "/bin/sleep 30 & echo $! > '\(forks.path).new'; mv '\(forks.path).new' '\(forks.path)'\n"
+        }
         script += "if [ \"$1\" = worker-update ]; then\n"
         // Its environment first: a test that sees the version reads it next.
         script += "  env > '\(updateEnvironmentFile.path)'; printf '%s\\n' \"$2\" >> '\(updatesFile.path)'; exit 0\n"
@@ -333,6 +339,19 @@ final class WorkerHarness {
     /// started, a line of arguments and its environment, and ends.
     var putBackFile: URL { root.appendingPathComponent("put-back.txt") }
     var putBackEnvironmentFile: URL { root.appendingPathComponent("put-back-env.txt") }
+
+    /// Refuses a process once the program written with `forks` has
+    /// started its own.
+    func refuseOnceItForks(_ forks: URL) -> Bool {
+        let deadline = Date() + 10
+        while !FileManager.default.fileExists(atPath: forks.path), Date() < deadline { usleep(10_000) }
+        return false
+    }
+
+    /// The pid the program wrote with `forks`.
+    func forked(_ forks: URL) throws -> pid_t {
+        try XCTUnwrap(pid_t(String(contentsOf: forks, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
+    }
 
     func writeKeptProgram() throws {
         let kept = KeptApp.program(in: folder)

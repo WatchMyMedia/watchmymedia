@@ -135,7 +135,8 @@ program, `worker-update` or the put back below, the app checks the file's signat
 strictly and for every architecture, against the program's identifier and the team
 that signed the app itself (`HelperCheck`; an ad hoc build, whose signature has no
 team, checks the identifier alone), and once it runs, the process by its pid, before it
-tells it anything. A program that fails either is stopped, nothing more starts from
+tells it anything. A program that fails either is stopped with its process group, so
+with anything it started before the check, nothing more starts from
 the bundle, and the menu, Settings and setup say so. When the installer kept the app
 it replaced, that app's own program, once it passes the same checks, puts it back
 (`worker-update --put-back <version>`), and the app quits as for an update. The tests'

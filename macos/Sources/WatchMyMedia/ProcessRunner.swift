@@ -78,7 +78,7 @@ final class ProcessRunner {
         }
         try p.run()
         guard trusted(p.processIdentifier) else {
-            started.signal(SIGKILL)
+            Self.stopRefused(p.processIdentifier)
             throw Refused()
         }
         child = started
@@ -151,6 +151,13 @@ final class ProcessRunner {
         } catch {
             return ""
         }
+    }
+
+    /// Stops a program that failed its check, with whatever it started
+    /// before it was checked: Process starts each program as the leader of
+    /// a process group of its own.
+    static func stopRefused(_ pid: pid_t) {
+        killpg(pid, SIGKILL)
     }
 
     /// The log at `url`, made if missing, for a program to write: past

@@ -554,18 +554,23 @@ final class WorkerTests: XCTestCase {
     }
 
     /// A program that passed its check but whose process fails the second
-    /// is stopped before it's given the key, and isn't started again.
+    /// is stopped before it's given the key, with what it started before
+    /// it was checked, and isn't started again.
     func testAProcessThatFailsItsCheckIsStoppedBeforeItHearsTheKey() async throws {
         let server = try await fake(FakeStatus())
-        try harness.writeProgram(control: server)
+        let forks = harness.root.appendingPathComponent("forked.pid")
+        try harness.writeProgram(control: server, forks: forks)
         harness.keys.key = "wmo_machine"
-        harness.check.processPasses = { _ in false }
+        harness.check.processPasses = { [harness] _ in harness.refuseOnceItForks(forks) }
         let worker = harness.controller()
         worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: nil))
         worker.start()
         XCTAssertEqual(worker.programFault, .notOurs(puttingBack: false))
         let pid = try XCTUnwrap(harness.check.processes.first)
+        let child = try harness.forked(forks)
+        defer { kill(child, SIGKILL) }
         await eventually(10, "stopped") { kill(pid, 0) != 0 }
+        await eventually(10, "what it started stopped too") { kill(child, 0) != 0 }
         XCTAssertNil(harness.keyGiven(), "never told the key")
         XCTAssertFalse(worker.running)
         worker.start()
@@ -637,7 +642,14 @@ final class WorkerTests: XCTestCase {
             worker.start()
             await eventually(10, "joined: \(way)") { worker.status?.state == .joined }
             let started = check.processes.count
-            if way == "file" { check.refuse(program) } else { check.processPasses = { $0 < started } }
+            let forks = harness.root.appendingPathComponent("forked-\(way).pid")
+            if way == "file" {
+                check.refuse(program)
+            } else {
+                // The worker has gone on to cat, so its script isn't read again.
+                try harness.writeProgram(control: server, forks: forks)
+                check.processPasses = { [harness] in $0 < started || harness.refuseOnceItForks(forks) }
+            }
             server.update { $0.state = "needs_update"; $0.update = FakeStatus.Update(version: "3.3.1") }
             await eventually(10, "refused: \(way)") { worker.programFault != nil }
             XCTAssertEqual(worker.programFault, .notOurs(puttingBack: false), way)
@@ -648,7 +660,10 @@ final class WorkerTests: XCTestCase {
             } else {
                 let pid = try XCTUnwrap(check.processes.last)
                 XCTAssertEqual(check.processes.count, started + 1)
+                let child = try harness.forked(forks)
+                defer { kill(child, SIGKILL) }
                 await eventually(10, "stopped") { kill(pid, 0) != 0 }
+                await eventually(10, "what it started stopped too") { kill(child, 0) != 0 }
             }
             server.stop()
         }

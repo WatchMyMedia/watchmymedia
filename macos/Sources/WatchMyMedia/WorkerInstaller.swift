@@ -136,7 +136,7 @@ final class WorkerInstaller {
             }
             try p.run()
             guard check.process(p.processIdentifier) else {
-                kill(p.processIdentifier, SIGKILL)
+                ProcessRunner.stopRefused(p.processIdentifier)
                 NSLog("worker update: the process started from %@ isn't WatchMyMedia's worker program; stopped it", program.path)
                 return .refused
             }
