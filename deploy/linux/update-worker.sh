@@ -245,6 +245,18 @@ follow() {
     failed
     return 1
   fi
+  # dnf5 also turns a repository off in files of its own, as dnf
+  # config-manager setopt watchmymedia.enabled=0 does, which the entry
+  # doesn't show, and --repo below would turn it on for the update's own
+  # command: dnf says whether it is on. A dnf that can't say goes on, and
+  # the install says what is wrong.
+  if [ "$kind" = rpm ] && listed=$(dnf repo list --enabled -q watchmymedia </dev/null 2>/dev/null) \
+    && ! say "$listed" | grep -q '^watchmymedia[[:space:]]'; then
+    warn "WatchMyMedia's repository is turned off for dnf, so version $version can't be installed."
+    warn "To let the worker follow its server: sudo dnf config-manager setopt watchmymedia.enabled=1"
+    failed
+    return 1
+  fi
 
   say "Installing version $version of the worker, the version its server runs, in place of ${installed:-none}."
   status=0

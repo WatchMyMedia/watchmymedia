@@ -39,7 +39,10 @@ STUBS = {
     'rpm': '[ -e "$STATE/installed" ] && cat "$STATE/installed"',
     # STATE/update-fails: apt's lists can't be read, or their lock is held.
     'apt-get': f'log "apt-get $*"; cat >/dev/null; [ "$1" = update ] && {{ [ ! -e "$STATE/update-fails" ]; exit; }}; {INSTALLS}',
-    'dnf': f'log "dnf $*"; cat >/dev/null; {INSTALLS}',
+    # dnf repo list --enabled: WatchMyMedia's repository, unless STATE/repo-off.
+    'dnf': ('case "$*" in "repo list --enabled -q watchmymedia") [ -e "$STATE/repo-off" ] '
+            '|| printf "repo id      repo name\\nwatchmymedia WatchMyMedia\\n"; exit 0 ;; esac\n'
+            f'log "dnf $*"; cat >/dev/null; {INSTALLS}'),
     # STATE/run-fails: a timer's name systemd hasn't let go of yet.
     'systemctl': 'log "systemctl $*"',
     'systemd-run': 'log "systemd-run $*"; [ ! -e "$STATE/run-fails" ]',
@@ -291,6 +294,14 @@ class UpdateWorkerTest(unittest.TestCase):
                 self.assertIn(f"WatchMyMedia's repository entry, {entry}, is missing", result.stderr)
                 self.assertIn("Add a worker again puts it back", result.stderr)
                 self.assertEqual([RETRY], [call for call in made if not call.startswith('systemctl')])
+        # Turned off the dnf5 way, in config-manager's own file, which the
+        # entry doesn't show: --repo would turn it on for the update alone.
+        result, made = self.run_update('{"version":"3.4.0"}', kind='rpm', repo_off='')
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("WatchMyMedia's repository is turned off for dnf", result.stderr)
+        self.assertIn('dnf config-manager setopt watchmymedia.enabled=1', result.stderr)
+        self.assertEqual([RETRY], [call for call in made if not call.startswith('systemctl')])
+        self.assertEqual('3.3.0', self.installed())
         # A line that only mentions it, or a repository on, installs.
         self.entries['deb'].write_text(self.entries['deb'].read_text() + '# Enabled: no turns it off\n')
         result, _ = self.run_update('{"version":"3.4.0"}')

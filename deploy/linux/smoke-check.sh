@@ -998,6 +998,18 @@ ask "v$current_worker"
 at "$current_worker" "and back up to $current_worker"
 rm -f /etc/yum.repos.d/wmm-broken.repo
 refute "which the later try isn't needed for" systemctl is-active --quiet "$updates-retry.timer"
+if [ "$kind" = rpm ]; then
+  # Turned off the dnf5 way, in dnf config-manager's own file, which the
+  # entry doesn't show: --repo would turn it on for the update's command.
+  later
+  printf '%s\n' '[watchmymedia]' 'enabled=0' > /etc/dnf/repos.override.d/99-config_manager.repo
+  ask "v$older_worker"
+  at "$current_worker" "with the repository turned off by dnf config-manager's file, the update installs nothing"
+  journalctl -u "$updates.service" --no-pager | grep -q "turned off for dnf" && pass "and the unit says so" \
+    || fail "the update unit did not say the repository is off"
+  rm -f /etc/dnf/repos.override.d/99-config_manager.repo
+  systemctl stop "$updates-retry.timer"
+fi
 ask v3.2.3
 at "$current_worker" "a version from before the floor installs nothing"
 journalctl -u "$updates.service" --no-pager | grep -q "older than any version this machine's worker moves to (3.3.0 and later)" \
