@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { request, worker } from '../../../lib/workersStandIns'
 import { draw, fakeServer, settle } from '../../../testing/press'
 import { nameLikeLoaded } from './useNameLike'
@@ -16,8 +16,9 @@ describe('the look-alike rules', () => {
     await settle()
     expect(nameLikeLoaded()).toBe(false)
     const d = await draw(<AskingSection requests={[request({ name: 'Den/PC' })]} workers={workers} />, { path: '/settings/transcoding' })
+    // A 74 kB module the first time: transforming it can take longer than a few rounds of the event loop.
+    await vi.waitFor(() => expect(nameLikeLoaded()).toBe(true))
     await settle()
-    expect(nameLikeLoaded()).toBe(true)
     expect(d.words()).toContain('A worker is already called Den PC.')
   })
 })
