@@ -22,17 +22,13 @@ func TestUpdateBuildOrder(t *testing.T) {
 	}
 }
 func TestUpdatesStayOffAndRejectInvalidConfig(t *testing.T) {
-	oldURL, oldKey := updateFeedURL, updatePublicKey
-	t.Cleanup(func() { updateFeedURL, updatePublicKey = oldURL, oldKey })
-	updateFeedURL, updatePublicKey = "", ""
 	u, e := newUpdater("development", func() { t.Fatal("shutdown") })
 	if u != nil || e != nil {
 		t.Fatalf("development updater: %v %v", u, e)
 	}
 	for _, cfg := range [][2]string{{"http://example.invalid/feed", "key"}, {"https://example.invalid/feed", "invalid"}, {"https://example.invalid/feed", base64.StdEncoding.EncodeToString(make([]byte, 32))}} {
-		updateFeedURL, updatePublicKey = cfg[0], cfg[1]
 		// Development version is rejected before loading a DLL or starting workers.
-		if _, e := newUpdater("development", func() {}); e == nil {
+		if _, e := startUpdater(cfg[0], cfg[1], "development", func() {}); e == nil {
 			t.Fatal("accepted unusable configuration")
 		}
 	}
@@ -48,7 +44,7 @@ func TestPinnedUpdaterDLL(t *testing.T) {
 	}
 	d := &windows.DLL{Name: path, Handle: h}
 	defer d.Release()
-	for _, name := range []string{"win_sparkle_set_eddsa_public_key", "win_sparkle_set_appcast_url", "win_sparkle_set_app_details", "win_sparkle_set_app_build_version", "win_sparkle_set_automatic_check_for_updates", "win_sparkle_set_shutdown_request_callback", "win_sparkle_init", "win_sparkle_cleanup", "win_sparkle_check_update_with_ui"} {
+	for _, name := range []string{"win_sparkle_set_eddsa_public_key", "win_sparkle_set_appcast_url", "win_sparkle_set_app_details", "win_sparkle_set_app_build_version", "win_sparkle_set_automatic_check_for_updates", "win_sparkle_set_shutdown_request_callback", "win_sparkle_init", "win_sparkle_cleanup", "win_sparkle_check_update_with_ui", "win_sparkle_check_update_with_ui_and_install"} {
 		if _, e := d.FindProc(name); e != nil {
 			t.Fatal(e)
 		}

@@ -40,6 +40,7 @@ jobs:
         id: tag
         run: |
           apple/scripts/version.sh "$GITHUB_REF_NAME"
+          deploy/release/floor.sh "$GITHUB_REF_NAME"
           deploy/release/notes.sh "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
           case $GITHUB_REF_NAME in *-*) prerelease=true ;; *) prerelease=false ;; esac
           echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
@@ -95,8 +96,9 @@ jobs:
           retention-days: 1
           compression-level: 0
 
-  # The server's Debian, Ubuntu and Fedora packages: a .deb and an .rpm for
-  # amd64 and arm64, built as `make linux-packages` builds them
+  # The Debian, Ubuntu and Fedora packages, the server's and the transcoding
+  # worker's: a .deb and an .rpm for amd64 and arm64, built as
+  # `make linux-packages` builds them
   # (deploy/linux/release.sh) from the Linux archives the binaries job packed,
   # so a package holds the same server and ffmpeg as the archive beside it.
   # The .rpm files are signed with the packages' own subkey, and each
@@ -104,8 +106,10 @@ jobs:
   # (deploy/linux/repository-key.asc) before anything is attached. A release
   # also gets the apt and dnf repositories' lists for its packages
   # (deploy/linux/repository.sh), unsigned: the maintainers sign them when
-  # they publish, with a key this repository never holds. A pre-release
-  # (v1.2.3-rc.1) gets the packages and no lists: its packages stay on the
+  # they publish, with a key this repository never holds, and the worker's
+  # install script (deploy/linux/install-worker.sh), which
+  # downloads.watchmy.media serves at /worker. A pre-release (v1.2.3-rc.1)
+  # gets the packages and no lists or script: its packages stay on the
   # GitHub release.
   packages:
     needs: [check, binaries]
@@ -624,6 +628,17 @@ jobs:
         run: |
           $version = $env:GITHUB_REF_NAME -replace '^v', ''
           ./windows/verify-installer.ps1 -AppDir "$env:GITHUB_WORKSPACE\build\windows-app" -Installer "$env:GITHUB_WORKSPACE\build\windows-installer\WatchMyMedia-$version-x64-setup-unsigned.exe" -Uninstaller "$env:GITHUB_WORKSPACE\build\windows-installer\uninstall.exe"
+      # Before it is attached: the check every PC makes before it runs an
+      # update, by the app's own code. It reads the signature and the version
+      # the installer says it is.
+      - name: Check the installer as the app checks an update
+        shell: pwsh
+        working-directory: windows
+        run: |
+          $env:WATCHMYMEDIA_INSTALLER_VERSION = $env:GITHUB_REF_NAME -replace '^v', ''
+          $env:WATCHMYMEDIA_INSTALLER = "$env:GITHUB_WORKSPACE\build\windows-installer\WatchMyMedia-$($env:WATCHMYMEDIA_INSTALLER_VERSION)-x64-setup.exe"
+          go test ./internal/release -run '^TestTheInstallerPassesTheAppsOwnCheck$' -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           files: build/windows-installer/WatchMyMedia-*-x64-setup.exe

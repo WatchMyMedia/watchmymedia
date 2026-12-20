@@ -3,6 +3,7 @@ package workers
 import (
 	"cmp"
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
@@ -12,6 +13,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,9 +25,12 @@ import (
 
 	"watchmymedia/server/internal/config"
 	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/events"
 	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/playback"
+	"watchmymedia/server/internal/replace"
 	"watchmymedia/server/internal/settings"
+	"watchmymedia/server/internal/workers/floor"
 )
 
 // Options are a Server's.
@@ -56,6 +61,9 @@ type Options struct {
 	// Placement, when set, is the configuration's (workers.placement): it
 	// wins over the admin's, which SetPlacement then refuses to change.
 	Placement Placement
+	// Bus, when set, has ChangedEvent published on it when the machines
+	// asking to join change, or a worker joins or leaves.
+	Bus *events.Bus
 }
 
 // Server is the server's side of its workers: the workers that joined,
@@ -69,15 +77,42 @@ type Server struct {
 	placement atomic.Pointer[Placement]
 	// configured is set when the placement is the configuration's.
 	configured bool
-	version    string
-	log        *slog.Logger
-	local      func(*http.Request) bool
-	lostAfter  time.Duration
-	mux        *http.ServeMux
-	now        func() time.Time
-	wrong      wrongKeys
-	folders    func(context.Context) ([]string, error)
-	subtitles  *playback.Subtitles
+	// id is the server's ID (settings.ServerID), which workers follow it
+	// by; "" without Settings.
+	id        string
+	version   string
+	log       *slog.Logger
+	local     func(*http.Request) bool
+	lostAfter time.Duration
+	mux       *http.ServeMux
+	now       func() time.Time
+	wrong     perAddress
+	// asked counts asks to join from each address (asksPerAddress in
+	// askWindow).
+	asked     perAddress
+	folders   func(context.Context) ([]string, error)
+	subtitles *playback.Subtitles
+	bus       *events.Bus
+	// bg is what the server does in the background, which Close waits
+	// for.
+	bg background
+	// asks are the machines asking to join, in memory only, and the
+	// holds on those turned away, kept in the settings too (saveHolds,
+	// one save at a time); hellos the joins begun, joinHellosPerAddress
+	// an address group at most.
+	asks       asks
+	holdsSaved sync.Mutex
+	hellos     hellos
+	// asking are the hellos of machines the server doesn't know, which
+	// the asks that follow name: each ask is taken once, from the address
+	// that said the hello, within helloFor, so no one who saw it can send
+	// it again (askMessage).
+	asking hellos
+	// ident is the server's own key pair (identity), name its name as
+	// workers are told it (noteName).
+	ident   atomic.Pointer[ed25519.PrivateKey]
+	identMu sync.Mutex
+	name    atomic.Pointer[string]
 
 	// roots are the libraries' folders, read at rootsAt.
 	rootsMu sync.Mutex
@@ -93,10 +128,13 @@ type Server struct {
 // behind Front, while the server has a key. It reads the admin's
 // Placement once, here.
 func NewServer(ctx context.Context, o Options) (*Server, error) {
-	s := &Server{keys: o.Keys, q: o.Queries, settings: o.Settings, version: o.Version, log: o.Log, local: o.Local, lostAfter: cmp.Or(o.LostAfter, lostAfter),
-		folders: o.Folders, subtitles: o.Subtitles, mux: http.NewServeMux(), now: time.Now, workers: map[string]*worker{}, jobs: map[string]*job{}}
+	s := &Server{asked: perAddress{limit: asksPerAddress, window: askWindow}, asking: hellos{perGroup: asksPerAddress}, hellos: hellos{perGroup: joinHellosPerAddress}, keys: o.Keys, q: o.Queries, settings: o.Settings, version: o.Version, log: o.Log, local: o.Local, lostAfter: cmp.Or(o.LostAfter, lostAfter),
+		folders: o.Folders, subtitles: o.Subtitles, bus: o.Bus, mux: http.NewServeMux(), now: time.Now, workers: map[string]*worker{}, jobs: map[string]*job{}}
 	if s.log == nil {
 		s.log = slog.New(slog.DiscardHandler)
+	}
+	if s.keys == nil {
+		s.keys = noKeys()
 	}
 	how := WorkersFirst
 	if o.Placement != "" {
@@ -114,13 +152,35 @@ func NewServer(ctx context.Context, o Options) (*Server, error) {
 		}
 	}
 	s.placement.Store(&how)
+	if s.settings != nil {
+		id, err := s.settings.ServerID(ctx)
+		if err != nil {
+			return nil, err
+		}
+		s.id = id
+		if err := s.loadHolds(ctx); err != nil {
+			return nil, err
+		}
+	}
+	// Its key pair, made the first time, as its ID is: the lines that
+	// start a worker give its public half, and nothing reads it again.
+	if _, err := s.identity(ctx); err != nil {
+		return nil, err
+	}
 	if s.local == nil {
 		s.local = func(r *http.Request) bool { return netguard.OnLocalNetwork(r.Context()) }
 	}
+	s.mux.HandleFunc("POST "+askPath, s.ask)
+	s.mux.HandleFunc("GET "+askPath+"/{id}", s.answer)
+	s.mux.HandleFunc("DELETE "+askPath+"/{id}", s.withdraw)
+	s.mux.HandleFunc("POST "+askPath+"/{id}/redeem", s.redeem)
+	s.mux.HandleFunc("POST "+helloPath, s.sayHello)
+	s.mux.HandleFunc("POST "+Prefix+"/settings", s.workerSettings)
 	s.mux.HandleFunc("POST "+Prefix+"/join", s.join)
 	s.mux.HandleFunc("GET "+Prefix+"/orders", s.orders)
 	s.mux.HandleFunc("POST "+Prefix+"/drain", s.drain)
 	s.mux.HandleFunc("POST "+Prefix+"/leave", s.leave)
+	s.mux.HandleFunc("POST "+Prefix+"/remove", s.remove)
 	s.mux.HandleFunc("POST "+Prefix+"/capabilities", s.tested)
 	s.mux.HandleFunc("GET "+Prefix+"/jobs/{id}/source", s.input(func(_ context.Context, j *job) (string, error) { return j.source, nil }))
 	s.mux.HandleFunc("GET "+Prefix+"/jobs/{id}/sidecar", s.input(func(_ context.Context, j *job) (string, error) { return j.sidecar, nil }))
@@ -135,11 +195,13 @@ func NewServer(ctx context.Context, o Options) (*Server, error) {
 
 // Front sends requests under Prefix to workers while the server has a
 // workers key (on), and every other request, and those while it has none,
-// to rest: a server without a key answers none of the workers' routes. on
-// is read from memory (Keyring.Any), never the database.
+// to rest: a server without a key answers none of the workers' routes but
+// asking to join and saying hello (always), which is how a server gets its
+// first and a removed machine is told. on is read from memory
+// (Keyring.Any), never the database.
 func Front(rest, workers http.Handler, on func() bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, Prefix+"/") && on() {
+		if p := r.URL.Path; strings.HasPrefix(p, Prefix+"/") && (on() || always(p)) {
 			workers.ServeHTTP(w, r)
 			return
 		}
@@ -147,22 +209,74 @@ func Front(rest, workers http.Handler, on func() bool) http.Handler {
 	})
 }
 
-// ServeHTTP answers the worker routes, from the local network only.
+// always reports whether path is a route a machine with no key uses, which
+// a server answers with no key of its own.
+func always(path string) bool {
+	return path == askPath || strings.HasPrefix(path, askPath+"/") || path == helloPath
+}
+
+// ServeHTTP answers the worker routes, from the local network only, and
+// never to a web page: no worker sends an Origin, and a browser always
+// does on the requests a page could make here.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Origin") != "" {
+		http.Error(w, "workers' routes are not for web pages", http.StatusForbidden)
+		return
+	}
 	if !s.local(r) {
-		http.Error(w, "workers join from the local network only", http.StatusForbidden)
+		why := askRefusal{Error: refusedNotLocal, Message: "workers join from the local network only"}
+		if info, ok := netguard.From(r.Context()); ok && info.Relay().IsValid() {
+			why = askRefusal{Error: refusedProxied, Message: "this address reaches the server through a proxy, which hides where a worker is: choose the server's own address on the local network"}
+		}
+		if always(r.URL.Path) {
+			refuseAsk(w, http.StatusForbidden, why)
+			return
+		}
+		http.Error(w, why.Message, http.StatusForbidden)
 		return
 	}
 	s.mux.ServeHTTP(w, r)
 }
 
-// Close forgets every worker, ending their runs.
+// Close forgets every worker, ending their runs, and returns once what
+// the server does in the background has ended (each worker's record
+// saying when it left, a request's sign-ins told how it ended), so
+// nothing it does touches the database after; it starts no more of it.
 func (s *Server) Close() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	for _, wk := range s.workers {
 		s.dropLocked(wk, "the server is stopping")
 	}
+	s.mu.Unlock()
+	s.bg.close()
+}
+
+// background is what a server does off its requests' paths, which Close
+// waits for.
+type background struct {
+	mu     sync.Mutex
+	closed bool
+	runs   sync.WaitGroup
+}
+
+// do runs f in a goroutine of its own, unless the server is closed, and
+// says whether it did.
+func (b *background) do(f func()) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return false
+	}
+	b.runs.Go(f)
+	return true
+}
+
+// close starts nothing more and waits for what runs.
+func (b *background) close() {
+	b.mu.Lock()
+	b.closed = true
+	b.mu.Unlock()
+	b.runs.Wait()
 }
 
 // Place holds a place for a play where the admin's Placement puts it: on
@@ -237,7 +351,7 @@ func freerThan(a, b *worker) bool {
 	case a.free() != b.free():
 		return a.free() > b.free()
 	}
-	return a.name < b.name
+	return a.Name() < b.Name()
 }
 
 // holdLocked holds a place on wk for a play.
@@ -252,11 +366,26 @@ func (s *Server) holdLocked(wk *worker) *playback.Placement {
 
 // worker is a worker that joined: a playback.Machine.
 type worker struct {
-	s             *Server
-	token         string
-	name, version string
-	key           int64  // the key it joined with (ConfigKeyID: the configuration's)
-	addr          string // the address it joined from, for the admin
+	s       *Server
+	token   string
+	name    atomic.Pointer[string] // what it goes by: an admin may rename it while it is joined
+	version string
+	key     int64  // the key it joined with (ConfigKeyID: the configuration's)
+	addr    string // the address it joined from, for the admin
+	// ownKey is set when it joined with a key of its own, made when an
+	// admin approved it. duplicateFrom is the address of another copy of
+	// that key the server refused while this one was joined, at
+	// duplicateAt (under s.mu).
+	ownKey        bool
+	duplicateFrom string
+	duplicateAt   time.Time
+	// contestFrom is an address the key joined from while this copy held
+	// a request for orders, first at contestAt; polledAt is when this copy
+	// last asked for orders (under s.mu). Together they tell a copy still
+	// there from a request left over from before the machine's address
+	// changed (duplicate).
+	contestFrom         string
+	contestAt, polledAt time.Time
 	// The rest is under s.mu: what it converts with and how many plays at
 	// once (its own Max, else what its speed gives, unless the admin set a
 	// limit), what the admin set for it, the places held on it and the runs
@@ -267,6 +396,10 @@ type worker struct {
 	ownMax   int
 	limit    int
 	settings workerSettings
+	// told are the settings an admin changed that the worker hasn't been
+	// sent yet: its own change to one of them, made at the same time, is
+	// not taken.
+	told unsent
 	// draining is set once it said it is stopping, testing while it tests
 	// what it converts with again.
 	draining, testing bool
@@ -290,7 +423,7 @@ type worker struct {
 // they are forgotten and learnt again from the next runs.
 const maxFolders = 256
 
-func (wk *worker) Name() string { return wk.name }
+func (wk *worker) Name() string { return *wk.name.Load() }
 
 // Leaving reports whether the plays on wk should move their next runs to
 // another machine, and whether they must: it is gone or stopping. One that
@@ -327,7 +460,7 @@ func (wk *worker) state() State {
 		return StateNotAnswering
 	case wk.draining:
 		return StateDraining
-	case wk.version != wk.s.version:
+	case !floor.Same(wk.version, wk.s.version):
 		return StateNeedsUpdate
 	case wk.testing:
 		return StateTesting
@@ -356,6 +489,7 @@ func (wk *worker) queueLocked(o orders) {
 	wk.pending.Start = append(wk.pending.Start, o.Start...)
 	wk.pending.Stop = append(wk.pending.Stop, o.Stop...)
 	wk.pending.Test = wk.pending.Test || o.Test
+	wk.pending.changed = wk.pending.changed || o.changed
 	close(wk.wake)
 	wk.wake = make(chan struct{})
 }
@@ -370,11 +504,12 @@ func (s *Server) dropLocked(wk *worker, why string) {
 	wk.lost.Stop()
 	close(wk.gone)
 	delete(s.workers, wk.token)
-	s.log.Info("worker left", "worker", wk.name, "reason", why)
+	s.log.Info("worker left", "worker", wk.Name(), "reason", why)
+	s.changed()
 	// Its record notes it was seen only every few minutes while joined; it
 	// says when it left, for the admin's "last heard".
-	name, at := wk.name, s.now()
-	go s.seen(context.Background(), name, at)
+	name, at := wk.Name(), s.now()
+	s.bg.do(func() { s.seen(context.Background(), name, at) })
 }
 
 func (s *Server) join(w http.ResponseWriter, r *http.Request) {
@@ -389,18 +524,79 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.TrimSpace(req.Name)
-	keyID, ok := s.keys.Admit(req.Key)
-	if !ok {
-		s.wrong.add(from, s.now())
-		s.log.Warn("worker refused: not a key this server takes", "worker", name, "from", from)
-		http.Error(w, "not a key this server takes", http.StatusUnauthorized)
+	var keyID int64
+	var h *hello
+	machine, machineID := "", cleanMachineID(req.MachineID)
+	switch {
+	case req.Hello != "":
+		if h = s.helloFrom(r.Context(), w, req, from, s.now()); h == nil {
+			return
+		}
+		keyID = h.keyID
+		if h.own {
+			// An admin may rename or remove the machine between its hello
+			// and its join: its name is read as it joins, with renaming
+			// held off until it is listed under that name.
+			s.asks.names.Lock()
+			defer s.asks.names.Unlock()
+			id, now, ok := s.keys.Own(h.public)
+			if !ok || id != keyID {
+				s.refuseRemoved(r.Context(), w, h)
+				return
+			}
+			machine, machineID = now, s.keys.MachineID(keyID)
+		}
+	case req.Key != "" && !floor.Same(req.Version, s.version):
+		// A worker from before joins proved both ways sends a shared key
+		// itself. It is listed, so the admin sees it needs updating, but
+		// as a worker of another version it takes no plays.
+		id, bind, ok := s.keys.Admit(req.Key)
+		if !ok {
+			s.wrong.add(from, s.now())
+			s.log.Warn("worker refused: not a key this server takes", "worker", name, "from", from)
+			http.Error(w, "not a key this server takes", http.StatusUnauthorized)
+			return
+		}
+		// A key made before keys stood for key pairs is bound, by whoever
+		// holds it, to the key pair it stands for, whenever it comes.
+		if bind != nil && !s.bind(r.Context(), w, id, s.keys.Name(id), bind, from) {
+			return
+		}
+		keyID = id
+	default:
+		http.Error(w, "say hello first", http.StatusBadRequest)
 		return
 	}
 	s.wrong.forget(from)
+	// A machine's own key joins as the worker it belongs to, which an
+	// admin may have renamed while the machine was away: the server's name
+	// wins, and the reply tells the machine. A shared key can't take that
+	// name.
+	if machine != "" {
+		name = machine
+	} else if s.keys.Owned(name) {
+		refuseAsk(w, http.StatusConflict, askRefusal{Error: refusedNameTaken, Message: fmt.Sprintf("a machine with its own key is the worker called %s: give this one another name", name)})
+		return
+	}
 	if err := config.CheckWorkerName(name); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if machine != "" {
+		other, wait := s.duplicate(keyID, from)
+		switch {
+		case other != "":
+			s.log.Warn("worker refused: its key is joined from another address", "worker", name, "from", from, "joined_from", other)
+			refuseAsk(w, http.StatusConflict, askRefusal{Error: refusedDuplicate, DuplicateFrom: other,
+				Message: fmt.Sprintf("another copy of this machine is joined as %s from %s: remove one of them on the server", name, other)})
+			return
+		case wait > 0:
+			refuseAsk(w, http.StatusConflict, askRefusal{Error: refusedWait, RetryAfter: seconds(wait),
+				Message: "this machine was joined from another address a moment ago: the server waits to see whether that copy is still there"})
+			return
+		}
+	}
+	s.noteName(r.Context())
 	caps, err := playback.UnmarshalCapabilities(req.Capabilities)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -409,19 +605,32 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 	// What the admin set for the worker is kept by its name, so a machine
 	// taking its place under the name (a replaced pod) keeps it.
 	now := s.now()
-	rec, err := s.record(r.Context(), name, keyID, req.Version, req.Capabilities, now)
+	rec, err := s.record(r.Context(), name, keyID, machineID, req, now)
 	if err != nil {
 		s.log.Error("worker's record not kept", "worker", name, "err", err)
 		http.Error(w, "the server could not keep the worker's record", http.StatusInternalServerError)
 		return
 	}
 	set := settingsOf(rec)
-	wk := &worker{s: s, token: newToken(), name: name, key: keyID, addr: from, version: req.Version, caps: caps, ownMax: req.Max,
+	wk := &worker{s: s, token: newToken(), key: keyID, ownKey: machine != "", addr: from, version: req.Version, caps: caps, ownMax: req.Max,
 		limit: limitFor(caps, req.Max, set.maxPlays), settings: set, seen: now, wake: make(chan struct{}), gone: make(chan struct{}),
 		reads: map[string]FolderRead{}, folders: map[string]string{}}
+	wk.name.Store(&name)
 	s.mu.Lock()
+	// Revoking a key drops its workers under s.mu after it revokes it: a
+	// key revoked while this join was under way is seen here, or its
+	// worker is dropped once listed.
+	if !s.keys.Live(keyID) {
+		s.mu.Unlock()
+		if h != nil && h.own {
+			s.refuseRemoved(r.Context(), w, h)
+		} else {
+			http.Error(w, "not a key this server takes", http.StatusUnauthorized)
+		}
+		return
+	}
 	for _, old := range s.workers {
-		if old.name == name {
+		if old.Name() == name {
 			s.dropLocked(old, "it joined again")
 		}
 	}
@@ -433,14 +642,55 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 			s.dropLocked(wk, "it stopped asking for orders")
 		}
 	})
-	state := wk.state()
+	state, sent, allow := wk.state(), wk.sentLocked(), wk.settings.allowSoftware
 	s.mu.Unlock()
+	s.changed()
 	// A worker of another version joins and is listed, so the admin sees it
 	// needs updating, but takes no plays: a run's form may differ between
 	// versions.
 	s.log.Info("worker joined", "worker", name, "version", req.Version, "server_version", s.version, "encoder", caps.Encoder, "hwaccel", caps.HWAccel,
 		"plays", wk.limit, "state", state, "from", from)
-	_ = writeJSON(w, joinReply{Token: wk.token})
+	_ = writeJSON(w, joinReply{Token: wk.token, Settings: &sent, Version: s.version, Server: s.info(nil), State: state, AllowSoftware: allow})
+}
+
+// contestFor is how long a join from another address waits to see whether
+// the copy of its key joined before still asks for orders: one request's
+// length, and a little.
+const contestFor = pollWait + 5*time.Second
+
+// duplicate reports whether the own key keyID is joined from another
+// address than from and still asks for orders: a copy of the machine's
+// key (a Keychain moved to a new Mac, a PC in app and service mode at
+// once). The worker joined first keeps its place, and its page says where
+// the copy is (duplicateFrom). It returns the joined one's address, ""
+// when there is none.
+//
+// A machine whose address changed joins from the new one while its last
+// request for orders, from the old, may still be held for up to pollWait.
+// So the first join from another address waits (wait) to see whether the
+// joined copy asks for orders again: one that does is a copy still there,
+// and one that doesn't in contestFor was the machine itself, whose place
+// the join then takes.
+func (s *Server) duplicate(keyID int64, from string) (other string, wait time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	for _, wk := range s.workers {
+		if wk.key != keyID || !wk.ownKey || wk.dropped || wk.addr == from || wk.polls == 0 {
+			continue
+		}
+		if wk.contestFrom != from {
+			wk.contestFrom, wk.contestAt = from, now
+		}
+		switch {
+		case wk.polledAt.After(wk.contestAt):
+			wk.duplicateFrom, wk.duplicateAt = from, now
+			return wk.addr, 0
+		case now.Sub(wk.contestAt) < contestFor:
+			return "", contestFor - now.Sub(wk.contestAt)
+		}
+	}
+	return "", 0
 }
 
 // clientAddr is the address r came from, for counting wrong keys.
@@ -453,6 +703,21 @@ func clientAddr(r *http.Request) string {
 		return r.RemoteAddr
 	}
 	return host
+}
+
+// addrGroup is the addresses counted as one with addr, for limits and for
+// turning away: the address itself for IPv4, and its /64 for IPv6, which a
+// machine has whole and picks new addresses in as it likes.
+func addrGroup(addr string) string {
+	ip, err := netip.ParseAddr(addr)
+	if err != nil || ip.Unmap().Is4() {
+		return addr
+	}
+	prefix, err := ip.WithZone("").Prefix(64)
+	if err != nil {
+		return addr
+	}
+	return prefix.String()
 }
 
 // workerFor is the worker whose connection token r carries, or nil.
@@ -474,6 +739,7 @@ func (s *Server) orders(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	wk.polls++
+	wk.polledAt = s.now()
 	wk.lost.Stop()
 	seen := s.now()
 	note := seen.Sub(wk.seen) >= seenEvery
@@ -496,7 +762,7 @@ func (s *Server) orders(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 	}()
 	if note {
-		s.seen(r.Context(), wk.name, seen)
+		s.seen(r.Context(), wk.Name(), seen)
 	}
 	held := time.NewTimer(pollWait)
 	defer held.Stop()
@@ -507,11 +773,7 @@ func (s *Server) orders(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 		if !o.empty() {
 			s.offerDirect(r.Context(), wk, &o)
-			if err := writeJSON(w, o); err != nil {
-				s.mu.Lock()
-				wk.queueLocked(o) // for its next request
-				s.mu.Unlock()
-			}
+			s.send(w, wk, o)
 			return
 		}
 		select {
@@ -520,12 +782,34 @@ func (s *Server) orders(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "join again", http.StatusUnauthorized)
 			return
 		case <-held.C:
-			_ = writeJSON(w, orders{})
+			s.send(w, wk, orders{})
 			return
 		case <-r.Context().Done():
 			hungUp = true
 			return
 		}
+	}
+}
+
+// send answers a request for orders with o and what the server keeps for
+// the worker; orders the worker didn't get are kept for its next request.
+func (s *Server) send(w http.ResponseWriter, wk *worker, o orders) {
+	s.mu.Lock()
+	set, told := wk.sentLocked(), wk.told
+	wk.told = unsent{}
+	s.mu.Unlock()
+	o.Settings = &set
+	s.mu.Lock()
+	o.State, o.AllowSoftware = wk.state(), wk.settings.allowSoftware
+	s.mu.Unlock()
+	server := s.info(nil)
+	o.Server = &server
+	if err := writeJSON(w, o); err != nil {
+		s.mu.Lock()
+		o.changed = told != unsent{}
+		wk.queueLocked(o)
+		wk.told = wk.told.or(told)
+		s.mu.Unlock()
 	}
 }
 
@@ -542,7 +826,7 @@ func (s *Server) drain(w http.ResponseWriter, r *http.Request) {
 	wk.draining = true
 	runs := wk.runs
 	s.mu.Unlock()
-	s.log.Info("worker stopping", "worker", wk.name, "runs", runs)
+	s.log.Info("worker stopping", "worker", wk.Name(), "runs", runs)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -556,6 +840,57 @@ func (s *Server) leave(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.dropLocked(wk, "it stopped")
 	s.mu.Unlock()
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// remove takes a worker off the list at its own asking (Leave in the Mac
+// and Windows apps, and `watchmymedia worker leave` when a package is
+// removed): it is dropped, its key revoked when the key is its own, and
+// what the admin set for it forgotten, as when an admin removes it. A
+// worker that isn't joined proves itself with its own key, as a join does.
+func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
+	name := ""
+	if wk := s.workerFor(r); wk != nil {
+		s.mu.Lock()
+		s.dropLocked(wk, "it left")
+		s.mu.Unlock()
+		name = wk.Name()
+	} else {
+		var req joinRequest
+		if r.ContentLength == 0 {
+			http.Error(w, "join first, or say hello", http.StatusUnauthorized)
+			return
+		}
+		if !readJSON(w, r, maxJoin, &req) {
+			return
+		}
+		if req.Hello == "" {
+			http.Error(w, "join first, or say hello", http.StatusUnauthorized)
+			return
+		}
+		h := s.helloFrom(r.Context(), w, req, clientAddr(r), s.now())
+		if h == nil {
+			return
+		}
+		if !h.own {
+			http.Error(w, "a worker with a shared key leaves by stopping", http.StatusConflict)
+			return
+		}
+		name = h.machine
+		s.mu.Lock()
+		for _, wk := range s.workers {
+			if wk.key == h.keyID {
+				s.dropLocked(wk, "it left")
+			}
+		}
+		s.mu.Unlock()
+	}
+	if err := s.Forget(r.Context(), name); err != nil {
+		s.log.Warn("worker left, but isn't forgotten", "worker", name, "err", err)
+		http.Error(w, "not removed", http.StatusInternalServerError)
+		return
+	}
+	s.log.Info("worker left the server", "worker", name)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -577,15 +912,15 @@ func (s *Server) tested(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.now()
-	if err := s.q.SetWorkerCapabilities(r.Context(), db.SetWorkerCapabilitiesParams{Capabilities: string(b), LastSeen: db.FormatTime(now), Name: wk.name}); err != nil {
-		s.log.Warn("worker's tests not kept", "worker", wk.name, "err", err)
+	if err := s.q.SetWorkerCapabilities(r.Context(), db.SetWorkerCapabilitiesParams{Capabilities: string(b), LastSeen: db.FormatTime(now), Name: wk.Name()}); err != nil {
+		s.log.Warn("worker's tests not kept", "worker", wk.Name(), "err", err)
 	}
 	s.mu.Lock()
 	wk.caps, wk.testing = caps, false
 	wk.limit = limitFor(caps, wk.ownMax, wk.settings.maxPlays)
 	state := wk.state()
 	s.mu.Unlock()
-	s.log.Info("worker tested again", "worker", wk.name, "encoder", caps.Encoder, "hwaccel", caps.HWAccel, "plays", wk.limit, "state", state)
+	s.log.Info("worker tested again", "worker", wk.Name(), "encoder", caps.Encoder, "hwaccel", caps.HWAccel, "plays", wk.limit, "state", state)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -606,7 +941,7 @@ func (wk *worker) Run(ctx context.Context, pj playback.Job) (playback.Process, e
 	defer s.mu.Unlock()
 	if wk.dropped {
 		j.cancel()
-		return nil, fmt.Errorf("%w: worker %s", playback.ErrMachineGone, wk.name)
+		return nil, fmt.Errorf("%w: worker %s", playback.ErrMachineGone, wk.Name())
 	}
 	s.jobs[j.id] = j
 	wk.runs++
@@ -647,10 +982,10 @@ func (j *job) Wait() error {
 	select {
 	case <-j.finished:
 		if j.report.Error != "" {
-			err = fmt.Errorf("on %s: %s", j.w.name, j.report.Error)
+			err = fmt.Errorf("on %s: %s", j.w.Name(), j.report.Error)
 		}
 	case <-j.w.gone:
-		err = fmt.Errorf("%w: worker %s", playback.ErrMachineGone, j.w.name)
+		err = fmt.Errorf("%w: worker %s", playback.ErrMachineGone, j.w.Name())
 	case <-j.runCtx.Done():
 		if j.stop() {
 			t := time.NewTimer(stopWait)
@@ -768,7 +1103,7 @@ func (s *Server) burnIn(ctx context.Context, j *job) (string, error) {
 	}
 	path, err := s.subtitles.BurnIn(ctx, j.fileID, j.source, j.text)
 	if err != nil {
-		s.log.Info("worker reads a burned-in track from the file", "worker", j.w.name, "session", j.session, "err", err)
+		s.log.Info("worker reads a burned-in track from the file", "worker", j.w.Name(), "session", j.session, "err", err)
 	}
 	return path, err
 }
@@ -858,7 +1193,7 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &tooBig):
 		http.Error(w, "too big", http.StatusRequestEntityTooLarge)
 	default:
-		s.log.Warn("worker's file not written", "worker", j.w.name, "file", name, "err", err)
+		s.log.Warn("worker's file not written", "worker", j.w.Name(), "file", name, "err", err)
 		http.Error(w, "not written", http.StatusInternalServerError)
 	}
 }
@@ -877,7 +1212,8 @@ func writeWhole(path string, body io.Reader) error {
 		err = cerr
 	}
 	if err == nil {
-		err = os.Rename(tmp, path) //nolint:gosec // G703: one of the run's own names (fileLimit)
+		// The session may be claiming the run's playlist to read it.
+		err = replace.File(tmp, path)
 	}
 	if err != nil {
 		_ = os.Remove(tmp) //nolint:gosec // G703: one of the run's own names (fileLimit)
@@ -928,7 +1264,7 @@ func (s *Server) runLog(w http.ResponseWriter, r *http.Request) {
 	}
 	j.mu.Unlock()
 	if log {
-		attrs := []any{"session", j.session, "worker", j.w.name, "run", j.name}
+		attrs := []any{"session", j.session, "worker", j.w.Name(), "run", j.name}
 		if rep.Err != "" {
 			attrs = append(attrs, "err", clipLine(rep.Err))
 		}

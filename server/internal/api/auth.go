@@ -7,6 +7,7 @@ import (
 	"maps"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,11 +23,13 @@ import (
 	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/turnstile"
+	"watchmymedia/server/internal/workers"
 )
 
 type AuthStatus struct {
 	SetupRequired  bool       `json:"setupRequired" doc:"True until the first admin account is created."`
 	User           *auth.User `json:"user,omitempty" doc:"The signed-in user, if any."`
+	ForApproval    string     `json:"forApproval,omitempty" required:"false" doc:"The ID of the machine's request this sign-in was made only to approve (login's forApproval): it ends with the request. Absent for any other sign-in, while signed out, and on servers below API level 48. Once it ends, a route that needs a sign-in answers 401 approval-ended with how the request ended (ApprovalEnded)."`
 	AdminAllowed   bool       `json:"adminAllowed" doc:"Whether this signed-in admin may administer here; for others, whether first-run setup works on this network."`
 	AdminLimit     string     `json:"adminLimit,omitempty" required:"false" enum:"network,https"`
 	OnAdminNetwork *bool      `json:"onAdminNetwork,omitempty" required:"false"`
@@ -69,6 +72,8 @@ type CredentialsInput struct {
 		// token comes back in the body (for the Authorization: Bearer header)
 		// instead of a cookie, and the session lasts much longer.
 		Client *playback.Client `json:"client,omitempty" doc:"Native apps: sign in as this device and receive a bearer token instead of a cookie."`
+		// ForApproval is in a sign-in's body for passkeys too.
+		ForApproval string `json:"forApproval,omitempty" required:"false" pattern:"^[0-9a-f]{16}$" doc:"Sign in only to approve this machine's request to join (its id, as an approval link names it): the sign-in is a browser's, with an admin's authority, and ends when the request does (approved by anyone, turned away, its grant cancelled, withdrawn or run out), ten minutes at most, however it is used. Its cookie has no Max-Age, so it ends with the browser too. 404 or 409 (approval-ended) when the request isn't waiting, and 403 (approval-needs-admin) for an account that isn't an admin's; either way nobody is signed in."`
 	}
 }
 
@@ -297,6 +302,8 @@ func signInError(ctx context.Context, deps Deps, err error) error {
 		return problem(http.StatusServiceUnavailable, signInCheckUnavailableType, challenge.Public(err))
 	case errors.As(err, &ie):
 		return huma.Error422UnprocessableEntity(ie.Reason)
+	case errors.Is(err, auth.ErrApprovalNeedsAdmin):
+		return problem(http.StatusForbidden, approvalNeedsAdminType, err.Error())
 	}
 	return throttled(err)
 }
@@ -360,6 +367,7 @@ func registerAuth(h huma.API, deps Deps) {
 		}
 		out.Body.SetupRequired = need
 		if u, ok := auth.UserFrom(ctx); ok {
+			out.Body.ForApproval = u.ForApproval
 			u.MaxQuality = access.From(ctx).MaxQuality()
 			u.AI = aiStatusFor(ctx, deps, u)
 			out.Body.User = &u
@@ -445,16 +453,24 @@ func registerAuth(h huma.API, deps Deps) {
 		Summary:     "Sign in",
 		Description: "401 for a wrong name or password alike; 429 with Retry-After after repeated failures for a name or from an address. " +
 			"While sign-in protection is on (/auth/status has a challenge: Cloudflare Turnstile or Google reCAPTCHA) every password sign-in needs challengeToken (or turnstileToken): 403 when it does not pass, 503 when the check's provider cannot be reached or, for reCAPTCHA, Google's free checks for the month are used up. " +
-			"Native apps cannot show the widget, so they sign in by pairing then (/auth/pair, opening linkPath in a browser on a phone).",
+			"Native apps cannot show the widget, so they sign in by pairing then (/auth/pair, opening linkPath in a browser on a phone). " +
+			"forApproval signs a browser in only to approve a machine asking to join, until the request ends.",
 		Tags: []string{"auth"},
 	}, func(ctx context.Context, in *CredentialsInput) (*UserOutput, error) {
 		if deps.Auth == nil {
 			return nil, huma.Error503ServiceUnavailable("auth not configured")
 		}
 		cr := auth.Credentials{Name: in.Body.Name, Password: in.Body.Password, Challenge: challengeToken(in.Body.ChallengeToken, in.Body.TurnstileToken)}
-		user, grant, err := deps.Auth.Login(ctx, cr, sessionClient(in.Body.Client, in.UserAgent))
+		client, err := forApproval(deps, in.Body.ForApproval, sessionClient(in.Body.Client, in.UserAgent))
+		if err != nil {
+			return nil, err
+		}
+		user, grant, err := deps.Auth.Login(ctx, cr, client)
 		if err != nil {
 			return nil, signInError(ctx, deps, err)
+		}
+		if err := endWithRequest(ctx, deps, grant); err != nil {
+			return nil, err
 		}
 		return signInOutput(ctx, deps, user, grant), nil
 	})
@@ -855,8 +871,73 @@ func signInOutput(ctx context.Context, deps Deps, u auth.User, g auth.Grant) *Us
 		out.Body.Token, out.Body.ExpiresAt = g.Token, &exp
 		return out
 	}
+	if g.ForApproval != "" {
+		rec := httptestRecorder{}
+		deps.Auth.SetCookieUntilClosed(ctx, &rec, g.Token)
+		out.SetCookie = rec.header.Get("Set-Cookie")
+		return out
+	}
 	out.SetCookie = cookieHeader(ctx, deps, g.Token, false)
 	return out
+}
+
+// forApproval is the client of a sign-in made only to approve the
+// machine's request id (the body's forApproval), which ends with it: no
+// later than the request runs out. It is refused, before any password is
+// checked, when the request isn't waiting.
+func forApproval(deps Deps, id string, c auth.Client) (auth.Client, error) {
+	if id == "" {
+		return c, nil
+	}
+	if deps.Workers == nil {
+		return c, problem(http.StatusNotFound, approvalEndedType, workers.ErrNoSuchRequest.Error())
+	}
+	until, err := deps.Workers.WaitingUntil(id)
+	if err != nil {
+		return c, approvalEnded(http.StatusNotFound, err)
+	}
+	c.ForApproval, c.Until = id, until
+	return c, nil
+}
+
+// endWithRequest has the sign-in g, when it was made for an approval,
+// end with its request, and keeps how the request ended for its browser's
+// next request (approval-ended's outcome). A request that ended while the
+// person signed in has the sign-in end at once, refused with 409.
+func endWithRequest(ctx context.Context, deps Deps, g auth.Grant) error {
+	if g.ForApproval == "" {
+		return nil
+	}
+	id := g.ForApproval
+	ctx = context.WithoutCancel(ctx)
+	signOut := func() {
+		users, err := deps.Auth.EndApproval(ctx, id)
+		if err != nil {
+			deps.Log.WarnContext(ctx, "couldn't end a sign-in for a worker request's approval", "request", id, "err", err)
+		}
+		for _, u := range slices.Compact(slices.Sorted(slices.Values(users))) {
+			publishSessionsChanged(deps, u)
+		}
+	}
+	// How the request ended is kept before the sign-in goes. Its grant
+	// cancelled, the request still waits, and tells again, in order, how
+	// it ends (ForApproval).
+	deps.approvals.add(g.Token, id, g.ExpiresAt)
+	if err := deps.Workers.ForApproval(id, func(how workers.Ended) { deps.approvals.end(g.Token, how); signOut() }); err != nil {
+		deps.approvals.forget(g.Token)
+		signOut()
+		return approvalEnded(http.StatusConflict, err)
+	}
+	return nil
+}
+
+// approvalEnded refuses a sign-in for the approval of a request that
+// isn't waiting.
+func approvalEnded(status int, err error) error {
+	if errors.Is(err, workers.ErrNoSuchRequest) {
+		return problem(status, approvalEndedType, "the machine's request isn't waiting any more: it was approved, turned away, withdrawn or ran out")
+	}
+	return err
 }
 
 // exemptPath lists API paths that work without a session.

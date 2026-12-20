@@ -109,6 +109,8 @@ const PATTERNS: Partial<Record<SettingsTab, Pattern[]>> = {
     { path: 'upload-limit', kind: 'item', task: 'upload-limit' },
     { path: 'workers/add/*step', kind: 'flow', task: 'add-worker' },
     { path: 'workers/:name', kind: 'item', task: 'worker' },
+    // A machine asking to join, named by its request's ID (?request=…): the Mac and Windows apps open it to approve the machine they run on.
+    { path: 'approve', kind: 'flow', task: 'approve-worker' },
   ],
   backups: [{ path: 'restore', kind: 'item', task: 'restore' }],
   general: [{ path: 'tmdb', kind: 'flow', task: 'tmdb' }],

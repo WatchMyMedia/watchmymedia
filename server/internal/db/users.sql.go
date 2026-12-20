@@ -21,24 +21,25 @@ func (q *Queries) CountUsers(ctx context.Context) (int64, error) {
 }
 
 const createSession = `-- name: CreateSession :exec
-INSERT INTO sessions (token_hash, public_id, user_id, user_agent, expires_at, kind, device_key, name, product, platform, version, last_ip, model)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions (token_hash, public_id, user_id, user_agent, expires_at, kind, device_key, name, product, platform, version, last_ip, model, for_approval)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type CreateSessionParams struct {
-	TokenHash string `json:"token_hash"`
-	PublicID  string `json:"public_id"`
-	UserID    int64  `json:"user_id"`
-	UserAgent string `json:"user_agent"`
-	ExpiresAt string `json:"expires_at"`
-	Kind      string `json:"kind"`
-	DeviceKey string `json:"device_key"`
-	Name      string `json:"name"`
-	Product   string `json:"product"`
-	Platform  string `json:"platform"`
-	Version   string `json:"version"`
-	LastIp    string `json:"last_ip"`
-	Model     string `json:"model"`
+	TokenHash   string `json:"token_hash"`
+	PublicID    string `json:"public_id"`
+	UserID      int64  `json:"user_id"`
+	UserAgent   string `json:"user_agent"`
+	ExpiresAt   string `json:"expires_at"`
+	Kind        string `json:"kind"`
+	DeviceKey   string `json:"device_key"`
+	Name        string `json:"name"`
+	Product     string `json:"product"`
+	Platform    string `json:"platform"`
+	Version     string `json:"version"`
+	LastIp      string `json:"last_ip"`
+	Model       string `json:"model"`
+	ForApproval string `json:"for_approval"`
 }
 
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) error {
@@ -56,6 +57,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) er
 		arg.Version,
 		arg.LastIp,
 		arg.Model,
+		arg.ForApproval,
 	)
 	return err
 }
@@ -85,6 +87,74 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.SeerrUserID,
 	)
 	return i, err
+}
+
+const deleteApprovalSessions = `-- name: DeleteApprovalSessions :many
+DELETE FROM sessions WHERE for_approval = ? AND for_approval != '' RETURNING public_id, user_id
+`
+
+type DeleteApprovalSessionsRow struct {
+	PublicID string `json:"public_id"`
+	UserID   int64  `json:"user_id"`
+}
+
+// The sign-ins made to approve request ID for_approval, whose request
+// ended.
+func (q *Queries) DeleteApprovalSessions(ctx context.Context, forApproval string) ([]DeleteApprovalSessionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, deleteApprovalSessions, forApproval)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DeleteApprovalSessionsRow{}
+	for rows.Next() {
+		var i DeleteApprovalSessionsRow
+		if err := rows.Scan(&i.PublicID, &i.UserID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deleteEveryApprovalSession = `-- name: DeleteEveryApprovalSession :many
+DELETE FROM sessions WHERE for_approval != '' RETURNING public_id, user_id
+`
+
+type DeleteEveryApprovalSessionRow struct {
+	PublicID string `json:"public_id"`
+	UserID   int64  `json:"user_id"`
+}
+
+// Every sign-in made for an approval, as the server starts: the requests
+// they were for were kept in memory.
+func (q *Queries) DeleteEveryApprovalSession(ctx context.Context) ([]DeleteEveryApprovalSessionRow, error) {
+	rows, err := q.db.QueryContext(ctx, deleteEveryApprovalSession)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DeleteEveryApprovalSessionRow{}
+	for rows.Next() {
+		var i DeleteEveryApprovalSessionRow
+		if err := rows.Scan(&i.PublicID, &i.UserID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const deleteExpiredSessions = `-- name: DeleteExpiredSessions :exec
@@ -177,7 +247,7 @@ func (q *Queries) GetActiveSessionByID(ctx context.Context, arg GetActiveSession
 }
 
 const getSession = `-- name: GetSession :one
-SELECT s.token_hash, s.public_id, s.user_id, s.kind, s.last_seen_at, s.last_ip, s.expires_at, u.name, u.is_admin
+SELECT s.token_hash, s.public_id, s.user_id, s.kind, s.last_seen_at, s.last_ip, s.expires_at, u.name, u.is_admin, s.for_approval
 FROM sessions s JOIN users u ON u.id = s.user_id
 WHERE s.token_hash = ? AND s.expires_at > ?
 `
@@ -188,15 +258,16 @@ type GetSessionParams struct {
 }
 
 type GetSessionRow struct {
-	TokenHash  string `json:"token_hash"`
-	PublicID   string `json:"public_id"`
-	UserID     int64  `json:"user_id"`
-	Kind       string `json:"kind"`
-	LastSeenAt string `json:"last_seen_at"`
-	LastIp     string `json:"last_ip"`
-	ExpiresAt  string `json:"expires_at"`
-	Name       string `json:"name"`
-	IsAdmin    int64  `json:"is_admin"`
+	TokenHash   string `json:"token_hash"`
+	PublicID    string `json:"public_id"`
+	UserID      int64  `json:"user_id"`
+	Kind        string `json:"kind"`
+	LastSeenAt  string `json:"last_seen_at"`
+	LastIp      string `json:"last_ip"`
+	ExpiresAt   string `json:"expires_at"`
+	Name        string `json:"name"`
+	IsAdmin     int64  `json:"is_admin"`
+	ForApproval string `json:"for_approval"`
 }
 
 func (q *Queries) GetSession(ctx context.Context, arg GetSessionParams) (GetSessionRow, error) {
@@ -212,6 +283,7 @@ func (q *Queries) GetSession(ctx context.Context, arg GetSessionParams) (GetSess
 		&i.ExpiresAt,
 		&i.Name,
 		&i.IsAdmin,
+		&i.ForApproval,
 	)
 	return i, err
 }
@@ -471,7 +543,7 @@ func (q *Queries) SetUserSeerrUser(ctx context.Context, arg SetUserSeerrUserPara
 }
 
 const touchSession = `-- name: TouchSession :exec
-UPDATE sessions SET last_seen_at = ?, expires_at = ?, last_ip = ? WHERE token_hash = ?
+UPDATE sessions SET last_seen_at = ?, expires_at = CASE WHEN for_approval = '' THEN ? ELSE expires_at END, last_ip = ? WHERE token_hash = ?
 `
 
 type TouchSessionParams struct {
@@ -481,6 +553,7 @@ type TouchSessionParams struct {
 	TokenHash  string `json:"token_hash"`
 }
 
+// A sign-in for an approval keeps its expiry: use never lengthens it.
 func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) error {
 	_, err := q.db.ExecContext(ctx, touchSession,
 		arg.LastSeenAt,

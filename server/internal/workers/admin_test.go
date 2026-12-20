@@ -97,6 +97,30 @@ func TestJoiningRules(t *testing.T) {
 	if w := p.worker(t, "attic"); w.State != StateReady || w.Limit != 2 || w.MaxPlays != nil {
 		t.Errorf("back to its own limit: %+v", w)
 	}
+	// Plays at once is 0 (Automatic) to 16, as every app offers it.
+	for _, n := range []int{16, 0} {
+		if err := p.srv.SetLimit(ctx, "attic", &n); err != nil {
+			t.Errorf("a limit of %d: %v", n, err)
+		}
+	}
+	for _, n := range []int{17, 64, -1} {
+		if err := p.srv.SetLimit(ctx, "attic", &n); !errors.Is(err, ErrSetting) {
+			t.Errorf("a limit of %d taken: %v", n, err)
+		}
+	}
+	// A limit above 16 that an earlier server kept reads as 16.
+	if _, err := p.conn.ExecContext(ctx, `UPDATE workers SET max_plays = 64 WHERE name = 'attic'`); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := p.joinAs(t, joinRequest{Key: testKey, Name: "attic", Version: "test", Max: 2}, x264); status != http.StatusOK {
+		t.Fatalf("joining again: %d", status)
+	}
+	if w := p.worker(t, "attic"); w.MaxPlays == nil || *w.MaxPlays != MaxPlaysSetting || w.Limit != MaxPlaysSetting {
+		t.Errorf("a limit of 64 kept from before: %+v", w)
+	}
+	if err := p.srv.SetLimit(ctx, "attic", nil); err != nil {
+		t.Fatal(err)
+	}
 	if err := p.srv.SetPaused(ctx, "nobody", true); !errors.Is(err, ErrNoSuchWorker) {
 		t.Errorf("pausing no one: %v", err)
 	}
@@ -175,7 +199,7 @@ func TestWrongKeys(t *testing.T) {
 	}
 
 	// The addresses counted are bounded.
-	var w wrongKeys
+	var w perAddress
 	for i := range maxWrongAddrs + 10 {
 		w.add(strconv.Itoa(i), clock)
 	}
@@ -592,5 +616,113 @@ func TestPlacementInConfiguration(t *testing.T) {
 	}
 	if err := srv.SetPlacement(ctx, WorkersOnly); !errors.Is(err, ErrPlacementConfigured) || srv.Placement() != ServerFirst {
 		t.Errorf("changed: %v, %s", err, srv.Placement())
+	}
+}
+
+// Close returns only once what the server does as it stops has ended: a
+// joined worker's record says when it left, and a request's sign-ins have
+// been told how it ended, before Close returns, so nothing touches the
+// database after. Before, the record was written in a goroutine nothing
+// waited for: on Windows the database was still open as the test's
+// folder was removed, and the test failed.
+func TestCloseWaitsForWhatTouchesTheDatabase(t *testing.T) {
+	t.Parallel()
+	// closing calls Close and fails if it returns before free is called.
+	closing := func(t *testing.T, p *pool, what string, free func()) {
+		t.Helper()
+		closed := make(chan struct{})
+		go func() {
+			p.srv.Close()
+			close(closed)
+		}()
+		select {
+		case <-closed:
+			t.Fatalf("Close returned while %s", what)
+		case <-time.After(300 * time.Millisecond):
+		}
+		free()
+		<-closed
+	}
+	t.Run("a worker's record", func(t *testing.T) {
+		t.Parallel()
+		ctx := context.Background()
+		p := newServer(t, "ffmpeg", x264)
+		var mu sync.Mutex
+		clock := time.Now().UTC().Truncate(time.Second)
+		p.srv.now = func() time.Time { mu.Lock(); defer mu.Unlock(); return clock }
+		p.joinAs(t, joinRequest{Key: testKey, Name: "rack", Version: "test"}, nvenc)
+		mu.Lock()
+		clock = clock.Add(time.Minute)
+		mu.Unlock()
+		// Another writer holds the database, so the record waits.
+		tx, err := p.conn.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		closing(t, p, "the worker's record was waiting to be written", func() {
+			if err := tx.Rollback(); err != nil {
+				t.Error(err)
+			}
+		})
+		rec, err := p.q.GetWorker(ctx, "rack")
+		if err != nil || rec.LastSeen != db.FormatTime(clock) {
+			t.Errorf("the worker's record after Close: last seen %q, want %q (%v)", rec.LastSeen, db.FormatTime(clock), err)
+		}
+	})
+	t.Run("a sign-in told", func(t *testing.T) {
+		t.Parallel()
+		p := newServer(t, "ffmpeg", x264)
+		_, made, _ := p.ask(t, mac)
+		// A sign-in being told how its request ended, which writes to the
+		// database, is held until the test lets it go.
+		telling, told := make(chan struct{}), make(chan struct{})
+		if err := p.srv.ForApproval(made.ID, func(Ended) {
+			close(telling)
+			<-told
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.srv.TurnAway(made.ID); err != nil {
+			t.Fatal(err)
+		}
+		<-telling
+		closing(t, p, "a sign-in was being told", func() { close(told) })
+	})
+}
+
+// Once closed, the server starts nothing that would touch the database: a
+// worker dropped after Close (one that joined after it, dropped by Close
+// again) leaves its record as it was, and a request that ends after it
+// tells its sign-ins nothing (the next start signs them out). The second
+// Close waits for anything that did start, so either shows.
+func TestNothingStartsAfterClose(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	p := newServer(t, "ffmpeg", x264)
+	var mu sync.Mutex
+	clock := time.Now().UTC().Truncate(time.Second)
+	p.srv.now = func() time.Time { mu.Lock(); defer mu.Unlock(); return clock }
+	_, made, _ := p.ask(t, mac)
+	told := make(chan Ended, 1)
+	if err := p.srv.ForApproval(made.ID, func(how Ended) { told <- how }); err != nil {
+		t.Fatal(err)
+	}
+	p.srv.Close()
+	joined := db.FormatTime(clock)
+	p.joinAs(t, joinRequest{Key: testKey, Name: "rack", Version: "test"}, nvenc)
+	mu.Lock()
+	clock = clock.Add(time.Minute)
+	mu.Unlock()
+	if err := p.srv.TurnAway(made.ID); err != nil {
+		t.Fatal(err)
+	}
+	p.srv.Close()
+	if rec, err := p.q.GetWorker(ctx, "rack"); err != nil || rec.LastSeen != joined {
+		t.Errorf("the record of a worker dropped after Close: last seen %q, want %q as it joined (%v)", rec.LastSeen, joined, err)
+	}
+	select {
+	case how := <-told:
+		t.Errorf("a sign-in was told %+v after Close", how)
+	default:
 	}
 }

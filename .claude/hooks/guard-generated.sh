@@ -27,6 +27,8 @@ case "$path" in
     refuse "Change apple/project.yml, then run make apple-gen." ;;
   */server/internal/webui/dist/*)
     refuse "Change web/, then run make web." ;;
+  */web/src/lib/confusables.ts)
+    refuse "It is Unicode's confusables data: change the version in web/scripts/confusables.mjs, then run pnpm gen:confusables in web/." ;;
   */brand/export/*)
     refuse "Change brand/src or brand/tools, then run make brand." ;;
 esac

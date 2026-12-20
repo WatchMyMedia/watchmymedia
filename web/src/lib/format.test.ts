@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { knownLanguage, languageName, sentence } from './format'
+import { knownLanguage, languageName, relativeTime, sentence } from './format'
 
 describe('languageName', () => {
   it('names a language, and calls a missing or undetermined one unknown, never "root"', () => {
@@ -15,6 +15,16 @@ describe('languageName', () => {
     expect(knownLanguage('und')).toBeUndefined()
     expect(knownLanguage('')).toBeUndefined()
     expect(knownLanguage(null)).toBeUndefined()
+  })
+})
+
+describe('relativeTime', () => {
+  const now = Date.parse('2026-12-18T20:00:00Z')
+  it('reads a moment ahead as now: a clock a little off, or a page’s clock read before the reply', () => {
+    expect(relativeTime('2026-12-18T20:00:20Z', now)).toBe('just now')
+    expect(relativeTime('2026-12-18T19:59:50Z', now)).toBe('just now')
+    expect(relativeTime('2026-12-19T20:00:00Z', now)).toBe('tomorrow')
+    expect(relativeTime('2026-12-18T17:00:00Z', now)).toBe('3 h ago')
   })
 })
 

@@ -1,28 +1,39 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { itemTitle } from '../../../api/activity'
 import { ApiError } from '../../../api/client'
 import { problemOf } from '../../../api/problems'
 import { serverQuery } from '../../../api/queries'
-import { removeWorker, testWorker, updateWorker, WORKERS_KEY, workerQuery, type WorkerChange, type WorkerDetail } from '../../../api/workers'
+import { visibleConfirmationError } from '../../../api/withConfirm'
+import { invalidateWorkers, removeWorker, testWorker, updateWorker, WORKERS_KEY, workerQuery, workersHubQuery, type WorkerChange, type WorkerDetail } from '../../../api/workers'
 import { ConfirmDialog } from '../../../components/settings/Dialogs'
 import { Button, Card, fieldInput, HrefLink, HubPage, ItemRow, LoadingRows, Message, Pill, RemoveSection, SaveNote, Section, Spinner, Switch } from '../../../components/settings/Frame'
-import { errorText, useGo, useInstantSave } from '../../../components/settings/hooks'
+import { errorText, useFocusBack, useGo, useInstantSave } from '../../../components/settings/hooks'
+import { CommandLine } from '../../../components/CommandLine'
 import { MachineLoad } from '../../../components/MachineLoad'
+import { RenameForm } from '../../../components/settings/RenameForm'
+import { noteRemoved, noteRenamed, useRenamedFrom } from './handedOn'
+import { MachineName, Stated } from './Workers'
 import { useNow } from '../../../components/useNow'
-import { plural, relativeTime } from '../../../lib/format'
+import { plural } from '../../../lib/format'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { testedAt } from '../../../lib/transcodingSettings'
-import { canDoRows, conversionWords, dayWords, folderLine, limitChoices, limitLine, speedWords, workerLine, workerPagePoll, workerPill, workerProblemWords } from '../../../lib/workers'
+import {
+  canDoRows, conversionWords, folderLine, installWords, limitChoices, limitLine, isApp, playsForWords, removedWords, removeMachineWords, renameRefusal, takePlaysWords, settingsNote, speedWords, workerLede, workerLine, workerPagePoll, workerPill,
+  dockerGpuOf, duplicateWords, notSeenSince, waitingToJoin, workerProblemWords, type Doing,
+} from '../../../lib/workers'
 
 const hubHref = settingsHref('transcoding')
 
 /**
- * A worker's page: what it is converting, Take new plays and its limit
- * (each saved when chosen), what it can do, how it reads each library
- * folder, and Remove, off while it is connected. One request, read again
- * every few seconds only while its test runs or its last plays finish.
+ * A worker's page: what it is converting, its settings (Take new plays, its
+ * limit and its name, each saved when changed), what it can do, how it
+ * reads each library folder, how that kind of install updates and stops,
+ * and Remove. Remove is off while a worker joined with a shared key is
+ * connected; one approved with a key of its own can go at once, since its
+ * key goes with it. One request, read again every few seconds only while
+ * its test runs or its last plays finish.
  */
 export function WorkerPage({ name }: { name: string }) {
   const query = useQuery({ ...workerQuery(name), refetchInterval: (q) => workerPagePoll(q.state.data) })
@@ -34,8 +45,8 @@ export function WorkerPage({ name }: { name: string }) {
     return (
       <HubPage crumbs={crumbs} title={name}>
         {query.isError ? (
-          <Message tone={gone ? 'info' : 'err'} title={gone ? `No worker called ${name}` : 'Couldn’t load this worker'} actions={!gone && <Button small onClick={() => void query.refetch()}>Try again</Button>}>
-            {gone ? <>It may have been removed, or gone for 7 days and left the list. <HrefLink href={hubHref} className="underline">Back to Transcoding</HrefLink></> : errorText(query.error)}
+          <Message tone={gone ? 'info' : 'err'} title={gone ? <Stated text={`No worker called ${name}`} stated={[name]} /> : 'Couldn’t load this worker'} actions={!gone && <Button small onClick={() => void query.refetch()}>Try again</Button>}>
+            {gone ? <>It may have been removed, or been on a shared key and gone for 7 days, which leaves the list. <HrefLink href={hubHref} className="underline">Back to Transcoding</HrefLink></> : errorText(query.error)}
           </Message>
         ) : <LoadingRows rows={4} />}
       </HubPage>
@@ -48,7 +59,14 @@ function WorkerSections({ w, serverVersion }: { w: WorkerDetail; serverVersion: 
   const qc = useQueryClient()
   const now = useNow(60_000)
   const crumbs = settingsCrumbs('transcoding', { label: w.name })
-  const pill = workerPill(w)
+  const pill = workerPill(w, now)
+  // Remove asks in a dialog, opened from its row or from a banner that says to remove it.
+  const [removing, setRemoving] = useState(false)
+  // It asks for the password away from home, as the Remove it opens does.
+  const removeNow = <Button small variant="danger" guarded onClick={() => setRemoving(true)}>Remove…</Button>
+  const named = (text: string) => <Stated text={text} stated={[w.name]} />
+  const twice = duplicateWords(w)
+  const since = notSeenSince(w, now)
   const put = (x: WorkerDetail | Omit<WorkerDetail, 'plays' | 'keyName'>) => {
     qc.setQueryData<WorkerDetail>(workerQuery(w.name).queryKey, (old) => old && { ...old, ...x })
     // The Transcoding page reads it again when it next opens.
@@ -56,20 +74,17 @@ function WorkerSections({ w, serverVersion }: { w: WorkerDetail; serverVersion: 
   }
   const test = useMutation({ mutationFn: () => testWorker(w.name), onSuccess: put })
   const allowSoftware = useMutation({ mutationFn: () => updateWorker(w.name, { allowSoftware: true }), onSuccess: put })
-  const key = w.keyName ? `the key ${w.keyName}` : 'its key'
-  const same = w.state !== 'needs_update'
+  const install = w.install ? installWords(w.install) : null
   const lede = (
     <>
-      {[
-        'Worker',
-        w.joined ? `joined ${dayWords(w.firstSeen)} with ${key}` : `last heard from ${relativeTime(w.lastSeen, now)}`,
-        `version ${w.version}${same ? ', the same as this server' : serverVersion ? `, and this server runs ${serverVersion}` : ''}`,
-      ].join(' · ')}
+      {workerLede(w, serverVersion, now)}
       {w.address && <> · at <span className="font-mono text-[0.95em]">{w.address}</span></>}
     </>
   )
   let banner = null
-  if (w.state === 'no_gpu') {
+  if (twice) {
+    banner = <Message tone="warn" title={named(twice.title)} actions={removeNow}>{named(twice.body)}</Message>
+  } else if (w.state === 'no_gpu') {
     banner = (
       <Message tone="warn" title="Its GPU can’t be used" actions={<>
         <Button small busy={test.isPending} busyLabel="Testing…" disabled={!w.joined} onClick={() => test.mutate()}>Test again</Button>
@@ -80,23 +95,27 @@ function WorkerSections({ w, serverVersion }: { w: WorkerDetail; serverVersion: 
       </Message>
     )
   } else if (w.state === 'needs_update') {
-    banner = <Message tone="warn" title={`${w.name} needs an update`}>{workerLine(w, serverVersion, now)}</Message>
+    banner = <Message tone="warn" title={named(`${w.name} needs an update`)}>{workerLine(w, serverVersion, now)}</Message>
   } else if (w.state === 'not_answering') {
-    banner = <Message tone="info" title={`${w.name} isn’t connected`}>{workerLine(w, serverVersion, now)}</Message>
+    banner = (
+      <Message tone="info" title={named(waitingToJoin(w) ? `${w.name} hasn’t joined yet` : since ? `${w.name} hasn’t been seen since ${since}` : `${w.name} isn’t connected`)} actions={since ? removeNow : undefined}>
+        {workerLine(w, serverVersion, now)}
+      </Message>
+    )
   } else if ((w.state === 'paused' || w.state === 'draining') && w.joined) {
     banner = w.safeToStop
-      ? <Message tone="ok" title={`It’s safe to stop ${w.name} now`}>It has nothing left to convert, so stopping its machine stops no play.</Message>
-      : <Message tone="info" title={`${w.name} is finishing ${plural(w.used, 'play')}`}>No new plays start on it. This page says when it is safe to stop.</Message>
+      ? <Message tone="ok" title={named(`It’s safe to stop ${w.name} now`)}>It has nothing left to convert, so stopping its machine stops no play.</Message>
+      : <Message tone="info" title={named(`${w.name} is finishing ${plural(w.used, 'play')}`)}>No new plays start on it. This page says when it is safe to stop.</Message>
   }
   return (
-    <HubPage crumbs={crumbs} title={w.name} pill={{ tone: pill.tone, label: <>{pill.busy && <Spinner />}{pill.label}</> }} lede={lede} banner={banner}>
+    <HubPage crumbs={crumbs} title={<MachineName as="span" name={w.name} />} pill={{ tone: pill.tone, label: <>{pill.busy && <Spinner />}{pill.label}</> }} lede={lede} banner={banner}>
       <ConvertingSection w={w} />
-      <TakingPlaysSection w={w} onSaved={put} />
+      <SettingsSection w={w} onSaved={put} />
       <Section title="What it can do">
         <Card padded>
           {w.capabilities ? (
             <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[8.5rem_minmax(0,1fr)] sm:gap-y-2.5">
-              {[...canDoRows(w.capabilities), ['Tested', testedAt(w.capabilities.detected)] as [string, string]].map(([k, v]) => (
+              {[...canDoRows(w.capabilities), ...(install?.installedAs ? [['Installed as', install.installedAs] as [string, string]] : []), ['Tested', testedAt(w.capabilities.detected, new Date(now), 24)] as [string, string]].map(([k, v]) => (
                 <div key={k} className="contents">
                   <dt className="text-neutral-400">{k}</dt>
                   <dd className="mb-2 text-neutral-200 sm:mb-0 [overflow-wrap:anywhere]">{v}</dd>
@@ -122,13 +141,23 @@ function WorkerSections({ w, serverVersion }: { w: WorkerDetail; serverVersion: 
         ) : <Card padded><p className="text-sm text-neutral-400">It hasn’t been given a file yet. Each library folder shows here once it has.</p></Card>}
         <p className="mt-2.5 text-[13px] text-neutral-400">Either way plays work. Reading a folder itself starts large files sooner. Give the worker the folder at the same path and it notices by itself, checking each file before it uses it.</p>
       </Section>
-      <RemoveWorker w={w} />
+      {w.install && <UpdatesSection w={w} />}
+      <RemoveWorker w={w} asking={removing} onAsking={setRemoving} />
     </HubPage>
   )
 }
 
 /** The plays it is converting now, and its share in use. */
 function ConvertingSection({ w }: { w: WorkerDetail }) {
+  // The app on a Mac or a PC: one line for whom it converts, as its own Settings says it.
+  if (isApp(w.install)) {
+    const plays = playsForWords(w.plays)
+    return (
+      <Section title="Converting now">
+        <Card>{plays ? <ItemRow title={plays.title} detail={plays.detail} /> : <p className="px-5 py-3.5 text-sm text-neutral-400">Nothing right now.</p>}</Card>
+      </Section>
+    )
+  }
   return (
     <Section title="Converting now" aside={<MachineLoad used={w.used} limit={w.limit} className="w-36 sm:w-44" />}>
       <Card>
@@ -143,18 +172,18 @@ function ConvertingSection({ w }: { w: WorkerDetail }) {
   )
 }
 
-/** Take new plays, its limit, and whether it may convert without a GPU: each saved when chosen. */
-function TakingPlaysSection({ w, onSaved }: { w: WorkerDetail; onSaved: (x: Omit<WorkerDetail, 'plays' | 'keyName'>) => void }) {
+/** Take new plays, its limit, whether it may convert without a GPU, and its name: each saved when changed. */
+function SettingsSection({ w, onSaved }: { w: WorkerDetail; onSaved: (x: Omit<WorkerDetail, 'plays' | 'keyName'>) => void }) {
   const taking = useInstantSave()
   const limit = useInstantSave()
   const software = useInstantSave()
   const save = (change: WorkerChange) => async () => onSaved(await updateWorker(w.name, change))
   return (
-    <Section title="Taking plays">
+    <Section title="Settings">
       <Card>
         <ItemRow
           title="Take new plays"
-          detail="Turn this off before you shut the machine down. The plays it is converting finish here, no new ones start, and this page says when it is safe to stop."
+          detail={takePlaysWords(w.install)}
           control={<Switch label={`${w.name} takes new plays`} checked={!w.paused} disabled={taking.state.status === 'saving'} onChange={(on) => void taking.run(save({ paused: !on }), on ? `${w.name} takes new plays again.` : 'No new plays start on it.')} />}
         >
           <div className="mt-1"><SaveNote state={taking.state} /></div>
@@ -166,9 +195,8 @@ function TakingPlaysSection({ w, onSaved }: { w: WorkerDetail; onSaved: (x: Omit
             <label>
               <span className="sr-only">Plays at once</span>
               <select className={`${fieldInput} w-auto pr-8`} value={w.maxPlays} disabled={limit.state.status === 'saving'}
-                onChange={(e) => { const n = Number(e.target.value); void limit.run(save({ maxPlays: n }), n === 0 ? `Automatic: ${w.automatic} at once.` : `${n} at once.`) }}>
-                <option value={0}>Automatic ({w.automatic})</option>
-                {limitChoices(w).map((n) => <option key={n} value={n}>{n}</option>)}
+                onChange={(e) => { const n = Number(e.target.value); void limit.run(save({ maxPlays: n }), n > 0 ? `${n} at once.` : w.automatic > 0 ? `Automatic: ${w.automatic} at once.` : 'Automatic.') }}>
+                {limitChoices(w).map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
               </select>
             </label>
           )}
@@ -184,45 +212,117 @@ function TakingPlaysSection({ w, onSaved }: { w: WorkerDetail; onSaved: (x: Omit
             <div className="mt-1"><SaveNote state={software.state} /></div>
           </ItemRow>
         )}
+        {/* A worker on a shared key goes by the name in its configuration, so only one with a key of its own can be renamed. */}
+        {w.ownKey && <NameRow key={w.name} w={w} />}
+      </Card>
+      <p className="mt-2.5 text-[13px] text-neutral-400">{settingsNote(w.install)}</p>
+    </Section>
+  )
+}
+
+/** Its name, renamed in place. The page moves to the new name's address, as the worker goes by it from now on. */
+function NameRow({ w }: { w: WorkerDetail }) {
+  const qc = useQueryClient()
+  const go = useGo()
+  const [renaming, setRenaming] = useState(false)
+  // Renamed here: the page at its new address says so, and Rename has focus again.
+  const said = useRenamedFrom(w.name)
+  const { ref: opener, back } = useFocusBack<HTMLButtonElement>()
+  useEffect(() => {
+    if (said) back()
+  }, [said, back])
+  const rename = useMutation({
+    mutationFn: (name: string) => updateWorker(w.name, { name }),
+    onSuccess: async (x) => {
+      noteRenamed(w.name, x.name)
+      await invalidateWorkers(qc)
+      go(settingsHref('transcoding', 'workers', x.name), { replace: true })
+    },
+  })
+  if (renaming) {
+    return (
+      <RenameForm label={<Stated text={`Rename ${w.name}`} stated={[w.name]} />} initial={w.name} hint="Up to 64 characters. Its settings and its key stay as they are." busy={rename.isPending}
+        error={rename.isError && renameRefusal(rename.error instanceof ApiError ? rename.error.status : undefined, rename.variables ?? '', errorText(rename.error, ''))}
+        onSave={(name) => rename.mutate(name)} onCancel={() => { rename.reset(); setRenaming(false); back() }} />
+    )
+  }
+  return (
+    <ItemRow title="Name" detail={<><bdi>{w.name}</bdi>{said && <span role="status" className="mt-0.5 block text-[13px] text-neutral-400">Renamed from <bdi>{said}</bdi>. It goes by this name from now on.</span>}</>}
+      control={<Button ref={opener} small onClick={() => setRenaming(true)}>Rename</Button>} />
+  )
+}
+
+/** How that kind of install updates and how to stop it, with the commands to run on its machine. */
+function UpdatesSection({ w }: { w: WorkerDetail }) {
+  // The update lines are the server's, which the Transcoding page already read.
+  const hub = useQuery({ ...workersHubQuery, staleTime: Infinity, enabled: w.install === 'deb' || w.install === 'rpm' || w.install === 'docker' })
+  const words = installWords(w.install, hub.data?.commands?.update, dockerGpuOf(w.system?.gpu, w.capabilities?.hwaccel))
+  return (
+    <Section title="Updates and stopping">
+      <Card>
+        <ItemRow title="Updates" detail={<DoingWords doing={words.update} />} />
+        <ItemRow title="Stopping it" detail={<DoingWords doing={words.stop} />} />
       </Card>
     </Section>
   )
 }
 
-/** Remove, off with its reason while the worker is connected: it would join again. */
-function RemoveWorker({ w }: { w: WorkerDetail }) {
+function DoingWords({ doing }: { doing: Doing }) {
+  return (
+    <>
+      {doing.text}
+      {doing.how && <span className="mt-2 block">{doing.how}</span>}
+      {doing.command && (doing.command.includes('\n')
+        ? <pre tabIndex={0} aria-label="The commands to run" className="mt-1.5 overflow-x-auto rounded-md border border-line bg-ground px-2.5 py-1.5 font-mono text-[12.5px] leading-relaxed whitespace-pre text-neutral-100">{doing.command}</pre>
+        : <CommandLine className="mt-1.5">{doing.command}</CommandLine>)}
+    </>
+  )
+}
+
+/**
+ * Remove. A worker with a shared key is off with its reason while it is
+ * connected: it would join again. One approved with a key of its own can go
+ * at any time: the server revokes its key, and it asks again to come back.
+ */
+function RemoveWorker({ w, asking, onAsking: setAsking }: { w: WorkerDetail; asking: boolean; onAsking: (asking: boolean) => void }) {
   const qc = useQueryClient()
   const go = useGo()
-  const [asking, setAsking] = useState(false)
   const remove = useMutation({
     mutationFn: () => removeWorker(w.name),
     onSuccess: async () => {
+      noteRemoved({ name: w.name, ...removedWords(w) })
       await qc.invalidateQueries({ queryKey: WORKERS_KEY, refetchType: 'none' })
       go(hubHref)
     },
   })
   const key = w.keyName ? `the key ${w.keyName}` : 'its key'
+  const own = w.ownKey ? removeMachineWords(w) : null
+  const named = (text: string) => <Stated text={text} stated={[w.name, w.keyName]} />
   return (
     <RemoveSection>
       <ItemRow
-        title={`Remove ${w.name} from this list`}
-        detail={w.joined
-          ? <>{w.name} is running, so it would join again with its key. Stop it first. To cut off every machine that uses {key}, <HrefLink href={`${hubHref}#worker-keys`} className="text-neutral-200 underline">revoke the key</HrefLink>.</>
-          : `${w.name} isn’t connected. Removing it forgets its settings here. If it starts again with ${key}, it joins again as new.`}
-        control={<Button small variant="danger" disabled={w.joined} onClick={() => { remove.reset(); setAsking(true) }}>Remove</Button>}
+        title={named(`Remove ${w.name}${own ? '' : ' from this list'}`)}
+        detail={own ? named(own.detail) : w.joined
+          ? <><bdi className="[overflow-wrap:anywhere]">{w.name}</bdi> is running, so it would join again with its key. Stop it first. To cut off every machine that uses {named(key)}, <HrefLink href={`${hubHref}#worker-keys`} className="text-neutral-200 underline">revoke the key</HrefLink>.</>
+          : named(`${w.name} isn’t connected. Removing it forgets its settings here. If it starts again with ${key}, it joins again as new.`)}
+        control={<Button small variant="danger" guarded disabled={!own && w.joined} onClick={() => { remove.reset(); setAsking(true) }}>Remove…</Button>}
       />
       {asking && (
         <ConfirmDialog
-          title={`Remove ${w.name}?`}
-          lede={`It leaves this list now, not after 7 days away.`}
-          deleted={['Its settings here: Take new plays, its limit, and whether it converts without a GPU.']}
-          stays={[`${w.keyName ? `The key ${w.keyName}` : 'Its key'}: if ${w.name} starts again with it, it joins again as new.`, 'The other workers.']}
+          title={named(`Remove ${w.name}?`)}
+          lede={own ? own.lede : `It leaves this list now, not after 7 days away.`}
+          stops={own?.stops}
+          deleted={own ? own.deleted : ['Its settings here: Take new plays, its limit, and whether it converts without a GPU.']}
+          stays={(own ? own.stays : [`${w.keyName ? `The key ${w.keyName}` : 'Its key'}: if ${w.name} starts again with it, it joins again as new.`, 'The other workers.']).map(named)}
           confirmLabel="Remove"
+          guarded
           busy={remove.isPending}
-          error={remove.isError ? workerProblemWords(problemOf(remove.error), w.name) ?? errorText(remove.error) : undefined}
+          error={remove.isError && visibleConfirmationError(remove.error) ? workerProblemWords(problemOf(remove.error), w.name) ?? errorText(remove.error) : undefined}
           onConfirm={() => remove.mutate()}
-          onClose={() => setAsking(false)}
-        />
+          onClose={() => { remove.reset(); setAsking(false) }}
+        >
+          {own && <p className="mt-4 text-sm text-neutral-400">{own.back}</p>}
+        </ConfirmDialog>
       )}
     </RemoveSection>
   )

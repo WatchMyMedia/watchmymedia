@@ -1,0 +1,38 @@
+[Unit]
+Description=Install the WatchMyMedia worker version its server runs
+
+# As root, since it installs a package: update-worker reads the version from
+# the worker's update.json, checks it is a release's and allowed here, and
+# installs exactly that version of watchmymedia-worker from WatchMyMedia's
+# repository with apt or dnf, older or newer. The package's update restarts
+# the worker.
+# No start limit: a path unit stops watching for good once the unit it
+# starts hits one, so a few failed updates in a row (a version not in the
+# repository yet) would end the worker's updates until the next boot. The
+# worker writes update.json only when its server's version changes.
+StartLimitIntervalSec=0
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/watchmymedia/update-worker /var/lib/watchmymedia-worker/update.json
+# What update-worker keeps for itself, root's alone: the oldest version it
+# moves the worker to, and when it last did.
+StateDirectory=watchmymedia-worker-update
+StateDirectoryMode=0700
+# apt waits up to ten minutes for the system's own updates to let go of
+# its locks, then downloads the package; nothing holds the unit longer.
+TimeoutStartSec=30min
+# It installs a package, so it writes the system and can't be read-only,
+# and keeps root's privileges: rpm's scriptlets change SELinux domains,
+# which NoNewPrivileges stops. What it can do without:
+PrivateTmp=yes
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native

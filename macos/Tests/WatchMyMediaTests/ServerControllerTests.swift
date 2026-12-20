@@ -22,6 +22,7 @@ final class ServerControllerTests: XCTestCase {
     private var defaults: UserDefaults!
     private var suite: String!
     private var session: URLSession!
+    private let check = StandInCheck()
 
     override func setUp() async throws {
         temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -50,7 +51,7 @@ final class ServerControllerTests: XCTestCase {
     private func makeController(port: Int, open: @escaping (URL) -> Bool) -> ServerController {
         ServerController(port: port, dataDir: temporary.appendingPathComponent("data"),
             logURL: temporary.appendingPathComponent("logs/server.log"), helpers: temporary,
-            defaults: defaults, session: session, openURL: open)
+            defaults: defaults, session: session, openURL: open, check: check)
     }
 
     private func stop(_ controller: ServerController) async {
@@ -127,6 +128,38 @@ final class ServerControllerTests: XCTestCase {
         await stop(controller)
     }
 
+    /// The server's program is checked as the worker's is: one whose file
+    /// fails never runs, and one whose process fails is stopped before the
+    /// app reads anything from it. Neither is started again.
+    func testAServerProgramThatFailsItsCheckDoesntRun() async throws {
+        let ran = temporary.appendingPathComponent("ran")
+        try writeHelper("touch '\(ran.path)'; exec /bin/cat >/dev/null")
+        let helper = temporary.appendingPathComponent("watchmymedia")
+        for way in ["file", "process"] {
+            try? FileManager.default.removeItem(at: ran)
+            check.refused = way == "file" ? [helper.path] : []
+            check.processPasses = { _ in way == "file" }
+            let controller = makeController(port: try ServerStartup.unusedPort()) { _ in true }
+            let before = check.processes.count
+            controller.start()
+            XCTAssertEqual(controller.state, .failed(ServerController.refused), way)
+            // The menu says "Server failed: " and this.
+            XCTAssertEqual(ServerController.refused, "its program wasn't signed by WatchMyMedia. Download WatchMyMedia again from watchmy.media.")
+            if way == "file" {
+                XCTAssertEqual(check.processes.count, before, "never started")
+            } else {
+                let pid = try XCTUnwrap(check.processes.last)
+                await eventually(10, "stopped") { kill(pid, 0) != 0 }
+            }
+            // Past the first restart's wait, a second: nothing looked again.
+            let looked = (check.files.count, check.processes.count)
+            try await Task.sleep(for: .milliseconds(1300))
+            XCTAssertTrue(check.files.count == looked.0 && check.processes.count == looked.1, "started again: \(way)")
+            XCTAssertEqual(controller.state, .failed(ServerController.refused), "not started again: \(way)")
+            if way == "file" { XCTAssertFalse(FileManager.default.fileExists(atPath: ran.path)) }
+        }
+    }
+
     func testBindRaceStopsRetriesAndReadsOnlyThisLaunchLog() async throws {
         let port = try ServerStartup.unusedPort()
         try writeHelper("echo 'error: listen tcp :\(port): bind: address already in use' >&2\nexit 1")
@@ -178,7 +211,7 @@ final class ServerControllerTests: XCTestCase {
                 destination = url
                 opened.fulfill()
                 return true
-            })
+            }, check: StandInCheck())
         controller.start()
         XCTAssertEqual(controller.state, .portInUse(held.port))
         controller.openInBrowser()

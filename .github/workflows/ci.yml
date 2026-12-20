@@ -48,6 +48,7 @@ jobs:
       apple-tv: ${{ steps.areas.outputs.apple-tv }}
       apple-api: ${{ steps.areas.outputs.apple-api }}
       windows: ${{ steps.areas.outputs.windows }}
+      macos-app: ${{ steps.areas.outputs.macos-app }}
     steps:
       # Two commits deep: a pull request's changes are those between the
       # commit checked out, which merges it into its base branch, and that
@@ -62,6 +63,22 @@ jobs:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
         run: python3 -I deploy/ci/changes.py
+
+  # The Mac menu bar app (macos/): its Swift tests, on the image the release
+  # builds the DMG on. They need no server, ffmpeg or certificate: scripts
+  # stand in for the bundled program and a loopback fake for its control
+  # server.
+  macos-app:
+    needs: changes
+    if: needs.changes.outputs.macos-app == 'true'
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Test the menu bar app
+        working-directory: macos
+        run: |
+          swift --version
+          swift test --disable-keychain
 
   # Vet, lint and the generated-code check, then every Go test with the
   # ffmpeg build the releases ship, on Linux: GitHub's Linux runners are the
@@ -248,7 +265,7 @@ jobs:
         run: go clean -testcache
       - name: Test the packages with macOS code
         working-directory: server
-        run: go test -skip 'Speed$' ./internal/ffexec ./internal/scanner ./internal/playback ./internal/livetv ./internal/livetv/dvr ./internal/stallreset
+        run: go test -skip 'Speed$' ./internal/ffexec ./internal/scanner ./internal/playback ./internal/livetv ./internal/livetv/dvr ./internal/stallreset ./internal/workers ./internal/workers/claim ./internal/workers/macupdate ./cmd/server
       # GitHub's Macs are virtual machines, so say in the log whether the
       # VideoToolbox tests ran here or skipped for want of the hardware.
       - name: Report which VideoToolbox tests ran
@@ -562,13 +579,14 @@ jobs:
             ${{ steps.go-cache.outputs.modules }}
           key: ${{ steps.go-cache.outputs.key }}
 
-  # The server's packages for Debian, Ubuntu and Fedora (deploy/linux): a
-  # .deb and an .rpm for amd64 and arm64, built as `make linux-packages`
-  # builds them, twice: an older set to update from and a current one. Each
-  # is made as a release will be, with the repositories' public key and its
-  # repository entry, and the .rpm signed by a signing subkey: here a
-  # throwaway key's, made in this job, since the real one is only in a
-  # release. The test of their contents then reads all eight. Nothing is
+  # The packages for Debian, Ubuntu and Fedora (deploy/linux), the server's
+  # and the transcoding worker's: a .deb and an .rpm for amd64 and arm64,
+  # built as `make linux-packages` builds them, twice: an older set to
+  # update from and a current one. Each is made as a release will be, with
+  # the repositories' public key and its repository entry, and the .rpm
+  # signed by a signing subkey: here a throwaway key's, made in this job,
+  # since the real one is only in a release. The test of their contents
+  # then reads all sixteen. Nothing is
   # published; the packages are kept a day for the installs below. On
   # GitHub's Linux runners only: the installs need a Linux Docker host that
   # runs privileged containers.
@@ -597,11 +615,13 @@ jobs:
         run: make linux-smoke-packages PATH="$PATH"
       # What a release's packages job needs beside this job's tools: rpm's
       # own tool to check a signature, and the two that write the apt and dnf
-      # repositories' lists.
+      # repositories' lists. Then shellcheck, which the tests run on every
+      # script the packages hold.
       - name: Install the package and repository tools
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends rpm apt-utils createrepo-c
+          sudo apt-get install -y --no-install-recommends shellcheck
       # WMM_LINUX_RELEASE: the release script's tests run here, and fail
       # rather than skip if one of those tools is missing.
       - name: Check what is in the packages, and what a release attaches
@@ -610,7 +630,7 @@ jobs:
           WMM_LINUX_RELEASE: required
         run: python3 -I -m unittest discover -s deploy/linux -p '*_test.py' -v
       # One artifact for each format and architecture, so an install job
-      # downloads only its own three files. The throwaway key's public half
+      # downloads only the files it installs. The throwaway key's public half
       # goes with them; its other half stays on this machine.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -619,6 +639,7 @@ jobs:
             build/linux-smoke/older/*_amd64.deb
             build/linux-smoke/current/*_amd64.deb
             build/linux-smoke/key/public.asc
+            build/linux-smoke/other/*.deb
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
@@ -629,6 +650,7 @@ jobs:
             build/linux-smoke/older/*_arm64.deb
             build/linux-smoke/current/*_arm64.deb
             build/linux-smoke/key/public.asc
+            build/linux-smoke/other/*.deb
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
@@ -639,6 +661,7 @@ jobs:
             build/linux-smoke/older/*.x86_64.rpm
             build/linux-smoke/current/*.x86_64.rpm
             build/linux-smoke/key/public.asc
+            build/linux-smoke/other/*.rpm
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
@@ -649,6 +672,7 @@ jobs:
             build/linux-smoke/older/*.aarch64.rpm
             build/linux-smoke/current/*.aarch64.rpm
             build/linux-smoke/key/public.asc
+            build/linux-smoke/other/*.rpm
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
@@ -658,8 +682,11 @@ jobs:
   # package, update to the current one, remove it, install it again and
   # purge it, checking the service, its user and groups, the bundled ffmpeg
   # and that the data and the config are kept; on Fedora also that rpm
-  # accepts the signature once the key is imported. A container shows
-  # nothing of SELinux, a firewall, discovery on a network or a GPU.
+  # accepts the signature once the key is imported. Then the worker's
+  # package: that it and the server's can't be installed together, and that
+  # install-worker.sh installs it from a stand-in repository and shows what
+  # the worker says to a throwaway server. A container shows nothing of
+  # SELinux, a firewall, discovery on a network or a GPU.
   linux-packages-install:
     needs: [changes, linux-packages]
     if: needs.changes.outputs.linux-packages == 'true'
@@ -1233,7 +1260,14 @@ jobs:
         working-directory: windows
         run: |
           go vet ./...
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           go test ./...
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # The tests that change this PC's accounts skip without an
+          # administrator: show that the runner's ran the full name's.
+          $ran = go test -v -run '^TestAnAccountsFullNameIsReadFromThisPC$' ./internal/winui
+          $ran | Select-String -- '--- (PASS|SKIP|FAIL)'
+          if (-not ($ran -match '^--- PASS: TestAnAccountsFullNameIsReadFromThisPC ')) { throw 'The full-name test did not run as an administrator' }
       - name: Build the Windows app
         shell: bash
         run: windows/build.sh
@@ -1318,6 +1352,9 @@ jobs:
       # the installer's /SERVICE, moving the data, folders, NAS sign-ins,
       # switching back and again, an update and uninstalling.
       - name: Run the server as a Windows service
+        # It takes about two minutes. A step that waits on another ends the
+        # job here, not at GitHub's six hours (run 50465899389).
+        timeout-minutes: 30
         shell: pwsh
         run: windows/service-smoke.ps1 -CIHost
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1352,6 +1389,61 @@ jobs:
             ${{ steps.go-cache.outputs.build }}
             ${{ steps.go-cache.outputs.modules }}
           key: ${{ steps.go-cache.outputs.key }}
+
+  # A worker's update end to end, as the scheduled task runs it as SYSTEM:
+  # CI-only 3.3.0 and 3.3.1 builds, a release list served on the runner, and
+  # windows/update-smoke.ps1 (a failed install, the update, a custom folder,
+  # a standard user's tray, restarting while converting). The installers
+  # are signed with a certificate made for the run, which only these CI-only
+  # builds accept, never as WatchMyMedia; nothing here reads a secret. Its
+  # own job, beside windows-app, so neither waits for the other.
+  windows-update:
+    needs: [changes, web]
+    if: needs.changes.outputs.windows == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-embedded-web
+          path: server/internal/webui/dist
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: server/go.mod
+          cache: false
+      - name: Fetch the ffmpeg build the Windows app ships
+        shell: bash
+        run: deploy/macos/fetch-ffmpeg.sh windows-amd64
+      - name: Install the pinned installer compiler
+        shell: pwsh
+        run: choco install nsis --version=3.13.0 --yes --no-progress
+      - name: Make the run's release list and signing certificate
+        shell: pwsh
+        run: windows/update-smoke.ps1 -Prepare
+      # One after the other: both write the CI-only app's folder.
+      - name: Build 3.3.0 and 3.3.1 as CI-only installers
+        shell: bash
+        run: |
+          if ! command -v makensis >/dev/null; then
+            export PATH="/c/Program Files (x86)/NSIS:$PATH"
+          fi
+          for v in 3.3.0 3.3.1; do
+            VERSION=$v windows/build.sh --ci-server-host
+            VERSION=$v windows/installer.sh --ci-server-host
+          done
+      - name: Update a worker as the scheduled task does
+        shell: pwsh
+        run: windows/update-smoke.ps1
+      # The evidence, without the run's keys or the programs.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: windows-update-smoke
+          path: |
+            build/windows-update-smoke/**
+            !build/windows-update-smoke/feed/**
+            !build/windows-update-smoke/**/*.exe
+          retention-days: 7
 
   # A Windows app and installer signed with Artifact Signing and verified, on
   # a manual run that asks for it ("Also sign and verify a Windows

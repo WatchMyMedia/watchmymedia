@@ -6,7 +6,10 @@
 # the installer's /SERVICE moving it into the service; the folder it can't
 # read and the access the tray gives; the NAS sign-in; Windows restarting a
 # crashed server; another port; switching back and again as the tray does;
-# an upgrade; and uninstalling, which keeps the data.
+# an upgrade; the worker's service, set up and removed over the tray's pipe,
+# with its privileges, Keep awake applied as it changes and its key handed
+# back first; and uninstalling, which keeps the data and takes the update
+# task.
 # Evidence: build/windows-service-smoke (an artifact) and the step summary.
 param([switch]$CIHost)
 $ErrorActionPreference = 'Stop'
@@ -49,6 +52,48 @@ function Tray([string[]]$arguments) {
   if ($p.ExitCode -ne 0) { throw "WatchMyMedia.exe $($arguments -join ' ') exited $($p.ExitCode): $text" }
   return $text
 }
+# Step runs a -service step as the tray does: over a pipe made for it, with
+# $Ask (one JSON message) first, answering a key it hands back with $Kept.
+# It returns every line the step sent, raw, and throws if the step didn't
+# exit $Expect, or took longer than any step may.
+function Step([string[]]$arguments, [string]$Ask, [bool]$Kept = $true, [int]$Expect = 0) {
+  $pipeName = 'WatchMyMedia-' + [guid]::NewGuid().ToString('N')
+  # The tray's pipe holds 64 KiB each way (service.Listen), so neither end's
+  # write waits for the other to read. With none, as .NET makes one by
+  # default, a step that says where it is before reading $Ask waited for
+  # this to read while this waited for it to take $Ask.
+  $pipe = [System.IO.Pipes.NamedPipeServerStream]::new($pipeName, [System.IO.Pipes.PipeDirection]::InOut, 1,
+    [System.IO.Pipes.PipeTransmissionMode]::Byte, [System.IO.Pipes.PipeOptions]::Asynchronous, 65536, 65536)
+  $what = "WatchMyMedia.exe $($arguments -join ' ')"
+  $deadline = (Get-Date).AddMinutes(3)
+  function Before([System.Threading.Tasks.Task]$task, [string]$doing) {
+    while (!$task.Wait(200)) {
+      if ((Get-Date) -gt $deadline) { throw "$what was still $doing after 3 minutes: $($lines -join ' ')" }
+    }
+  }
+  try {
+    $p = Start-Process $tray -ArgumentList (@('-no-browser') + $arguments + @('-pipe', "\\.\pipe\$pipeName")) -PassThru -NoNewWindow
+    $lines = @()
+    $connected = $pipe.WaitForConnectionAsync()
+    while (!$connected.Wait(200)) {
+      if ($p.HasExited) { throw "$what ended without connecting: exit $($p.ExitCode)" }
+      if ((Get-Date) -gt $deadline) { throw "$what didn't connect within 3 minutes" }
+    }
+    $writer = [System.IO.StreamWriter]::new($pipe); $writer.AutoFlush = $true
+    $reader = [System.IO.StreamReader]::new($pipe)
+    if ($Ask) { Before $writer.WriteLineAsync($Ask) 'taking what to do' }
+    while ($true) {
+      $next = $reader.ReadLineAsync()
+      Before $next 'running'
+      if ($null -eq ($line = $next.Result)) { break }
+      $lines += $line
+      if (($line | ConvertFrom-Json).worker) { Before $writer.WriteLineAsync($(if ($Kept) { '{"kept":true}' } else { '{}' })) 'handing the key back' }
+    }
+    if (!$p.WaitForExit([math]::Max(0, ($deadline - (Get-Date)).TotalMilliseconds))) { throw "$what was still running after 3 minutes: $($lines -join ' ')" }
+    if ($p.ExitCode -ne $Expect) { throw "$what exited $($p.ExitCode), not $Expect`: $($lines -join ' ')" }
+    return $lines
+  } finally { $pipe.Dispose() }
+}
 function Wait-Server([int]$port, [int]$seconds) {
   $deadline = (Get-Date).AddSeconds($seconds)
   while ((Get-Date) -lt $deadline) {
@@ -73,7 +118,9 @@ try {
   Note "Runner: $(whoami), session $([System.Diagnostics.Process]::GetCurrentProcess().SessionId), $((Get-CimInstance Win32_OperatingSystem).Caption) $([Environment]::OSVersion.Version)"
   Note "Display adapters: $((Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }) -join '; ')"
   New-Item -ItemType Directory -Force $install | Out-Null
-  Copy-Item (Join-Path $appDir '*') $install -Recurse
+  # Only what the installer puts there: it closes a folder that already has
+  # files only when they are all its own, and refuses this one otherwise.
+  Copy-Item (Join-Path $appDir '*') $install -Exclude 'CI-ONLY.txt'
 
   # Folders only SYSTEM, Administrators and this user can read, like a
   # profile's Videos folder: the service reads what it is granted and no more.
@@ -213,7 +260,9 @@ try {
   # 3. The installer's /SERVICE: the service, its account and the move.
   $t = Get-Date
   $p = Start-Process $installer -ArgumentList @('/S', '/SERVICE', ('/D=' + $install)) -Wait -PassThru
-  if ($p.ExitCode -ne 0) { throw "Installer /SERVICE exit $($p.ExitCode)" }
+  # A silent install says nothing of why it stopped; a folder it won't close
+  # is the likeliest, so say what is in it.
+  if ($p.ExitCode -ne 0) { throw "Installer /SERVICE exit $($p.ExitCode), with $install holding $((Get-ChildItem -Force $install).Name -join ', ')" }
   $port = $port1
   $base = "http://127.0.0.1:$port"
   $info = Wait-Server $port 120
@@ -353,8 +402,9 @@ try {
 
   # 8. Back to the per-user server and to the service again, as the tray
   # switches: switch-back, then prep as this account and switch.
-  $progress = Join-Path $evidence 'switch-back.json'
-  Tray @('-service', 'switch-back', '-to', ('"' + $perUser + '"'), '-progress', ('"' + $progress + '"')) | Out-Null
+  # The step moves the data into this account's own folder, $perUser, which
+  # it reads from the account at the pipe's other end: no -to.
+  Step @('-service', 'switch-back') | Set-Content (Join-Path $evidence 'switch-back.json')
   if (Get-Service $name -ErrorAction SilentlyContinue) { throw 'Switching back left the service' }
   if (!(Test-Path (Join-Path $perUser 'watchmymedia.db'))) { throw 'Switching back did not bring the data' }
   if (Test-Path (Join-Path $perUser 'share-sign-ins')) { throw 'Switching back copied the service-only sign-ins' }
@@ -371,9 +421,9 @@ try {
   if (!$perUserProc.WaitForExit(20000)) { throw 'The per-user server did not stop on stdin EOF' }
   if ($back.id -ne $before.id) { throw 'Switching back changed the server' }
   Note "Switched back: the per-user server on port $port1 is the same server; service, its data and its folder access are gone"
-  $prepFile = Join-Path $evidence 'prep.json'
-  Tray @('-service', 'prep', '-prep', ('"' + $prepFile + '"')) | Out-Null
-  Tray @('-service', 'switch', '-prep', ('"' + $prepFile + '"'), '-progress', ('"' + (Join-Path $evidence 'switch.json') + '"')) | Out-Null
+  $prep = Step @('-service', 'prep') | Where-Object { $_ -like '{"prep":*' } | Select-Object -First 1
+  if (!$prep) { throw '-service prep sent nothing to switch' }
+  Step @('-service', 'switch') $prep | Set-Content (Join-Path $evidence 'switch.json')
   Tray @('-service', 'cleanup', '-data-dir', ('"' + $perUser + '"')) | Out-Null
   $info = Wait-Server $port1 60
   if ($info.id -ne $before.id) { throw 'Switching again changed the server' }
@@ -389,16 +439,87 @@ try {
   if ((& sc.exe qc $name | Out-String) -notmatch 'AUTO_START\s+\(DELAYED\)') { throw 'The upgrade changed how the service starts' }
   Note 'Upgraded: the service stopped, was updated and answered again on its port'
 
-  # 10. Uninstall: the service goes, its data stays.
+  # 10. The worker's service, as the tray sets it up over its pipe. The
+  # installer added the task that updates a worker, as SYSTEM, when a worker
+  # asks and once a day; the service and its task keep only the privileges
+  # they need.
+  $updateTask = '\WatchMyMedia\Worker update'
+  $xml = & schtasks.exe /Query /TN $updateTask /XML | Out-String
+  if ($LASTEXITCODE -ne 0) { throw 'The installer added no update task' }
+  $task = ([xml]$xml).Task
+  if ($task.Principals.Principal.UserId -ne 'S-1-5-18' -or $task.Actions.Exec.Command -ne $tray -or
+      $task.Actions.Exec.Arguments -ne '-no-browser -service worker-update' -or !$task.Triggers.CalendarTrigger -or
+      $task.Triggers.EventTrigger.Subscription -notmatch "WatchMyMedia worker") {
+    throw "The update task isn't as written: $xml"
+  }
+  Step @('-service', 'worker-install') '{"worker":{"keepAwake":true}}' | Set-Content (Join-Path $evidence 'worker-install.json')
+  foreach ($svc in $name, 'WatchMyMediaWorker') {
+    $privs = & sc.exe qprivs $svc | Out-String
+    if ($privs -notmatch 'SeChangeNotifyPrivilege' -or $privs -notmatch 'SeCreateGlobalPrivilege' -or $privs -match 'SeImpersonatePrivilege|SeDebugPrivilege') {
+      throw "The $svc service doesn't keep to the privileges it needs: $privs"
+    }
+  }
+  # Keep awake for the service applies as an administrator changes it, not
+  # at the program's next change: the PC holds off sleep while it may be
+  # sent plays (a hosted runner has no battery, so it is on mains power).
+  # powercfg names the service, or its program and the request's reason.
+  function Awake { return (& powercfg.exe /requests | Out-String) -match 'WatchMyMedia' }
+  function Wait-Awake([bool]$want) {
+    $deadline = (Get-Date).AddSeconds(30)
+    while ((Get-Date) -lt $deadline) { if ((Awake) -eq $want) { return }; Start-Sleep -Milliseconds 500 }
+    throw "Keep awake didn't turn $(if ($want) { 'on' } else { 'off' }) within 30 s: $(& powercfg.exe /requests | Out-String)"
+  }
+  Wait-Awake $true
+  $t = Get-Date
+  Step @('-service', 'worker-keep-awake', '-do', 'off') | Out-Null
+  Wait-Awake $false
+  Step @('-service', 'worker-keep-awake', '-do', 'on') | Out-Null
+  Wait-Awake $true
+  Note "Keep awake for the worker service applied within $([int]((Get-Date) - $t).TotalSeconds) s of each change"
+  # The worker program refuses a folder the PC's users may write in, and
+  # ProgramData lets them: its folder has permissions of its own.
+  $workerAcl = Get-Acl (Join-Path $env:ProgramData 'WatchMyMedia Worker')
+  if (!$workerAcl.AreAccessRulesProtected) { throw "The worker's folder takes ProgramData's permissions: $($workerAcl.Sddl)" }
+  # Add files or folders, delete, change permissions or the owner, or GENERIC_WRITE/ALL.
+  $writes = 0x500D0046
+  foreach ($rule in $workerAcl.Access) {
+    $who = try { $rule.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } catch { $rule.IdentityReference.Value }
+    # Users, Everyone, Authenticated Users, INTERACTIVE.
+    if ($who -in @('S-1-5-32-545', 'S-1-1-0', 'S-1-5-11', 'S-1-5-4') -and $rule.AccessControlType -eq 'Allow' -and ([int64]$rule.FileSystemRights -band $writes)) {
+      throw "The PC's users may change the worker's folder: $($workerAcl.Sddl)"
+    }
+  }
+  # Removing it hands its key back to the tray over the pipe; nothing of it
+  # goes until the tray says it kept it.
+  $workerFolder = Join-Path $env:ProgramData 'WatchMyMedia Worker'
+  $said = Step @('-service', 'worker-remove') -Kept $false -Expect 1
+  if (!(Test-Path $workerFolder)) { throw 'The worker folder went before the tray kept its key' }
+  if (($said -join ' ') -notmatch 'stays in') { throw "The step didn't say where the key stays: $said" }
+  Step @('-service', 'worker-remove') | Out-Null
+  if (Get-Service 'WatchMyMediaWorker' -ErrorAction SilentlyContinue) { throw 'The worker service is still there' }
+  if (Test-Path (Join-Path $workerFolder 'Key')) { throw 'Removing the worker service left its key' }
+  & schtasks.exe /Query /TN $updateTask 2>$null | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "Removing the worker service took the update task, which a signed-in worker uses too" }
+  Note "The worker service: privileges kept to two, its folder closed to the PC's users, its key handed back before its folder went, and the update task kept for the app"
+
+  # 11. Uninstall: the service goes, its data stays.
   $p = Start-Process (Join-Path $install 'uninstall.exe') -ArgumentList @('/S', ('_?=' + $install)) -Wait -PassThru
   if ($p.ExitCode -ne 0) { throw "Uninstall exit $($p.ExitCode)" }
   if (Get-Service $name -ErrorAction SilentlyContinue) { throw 'Uninstall left the service' }
+  & schtasks.exe /Query /TN $updateTask 2>$null | Out-Null
+  if ($LASTEXITCODE -eq 0) { throw 'Uninstall left the update task' }
   if (!(Test-Path (Join-Path $data 'watchmymedia.db'))) { throw 'Uninstall lost the service data' }
   $left = @(Get-CimInstance Win32_Process -Filter "Name='ffmpeg.exe' or Name='ffprobe.exe' or Name='watchmymedia-server.exe'")
   if ($left.Count) { throw "Processes left after uninstalling: $(($left | ForEach-Object Name) -join ', ')" }
   Note 'Uninstalled: the service is gone, its data is kept'
   Write-Output 'Service smoke passed'
 } finally {
+  # The worker service's log goes with its folder as it is removed.
+  Copy-Item (Join-Path $env:ProgramData 'WatchMyMedia Worker\Logs') (Join-Path $evidence 'worker-logs') -Recurse -Force -ErrorAction SilentlyContinue
+  if (Get-Service 'WatchMyMediaWorker' -ErrorAction SilentlyContinue) {
+    try { Tray @('-service', 'worker-remove', '-remove-data') | Out-Null } catch { & sc.exe delete WatchMyMediaWorker | Out-Null }
+  }
+  & schtasks.exe /Delete /TN '\WatchMyMedia\Worker update' /F 2>$null | Out-Null
   if (Get-Service $name -ErrorAction SilentlyContinue) {
     try { Tray @('-service', 'remove') | Out-Null } catch { & sc.exe stop $name | Out-Null; & sc.exe delete $name | Out-Null }
   }

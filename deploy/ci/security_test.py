@@ -28,9 +28,10 @@ class WorkflowIsolationTest(unittest.TestCase):
                                'ubuntu-latest')
         # macOS runners are the scarce ones: only what needs a Mac runs there.
         hosted['server-macos'] = 'macos-26'
+        hosted['macos-app'] = 'macos-26'
         # The Apple apps build on the image with the Xcode the App Store takes.
         hosted.update(dict.fromkeys(('apple', 'apple-tv'), 'xcode-27'))
-        hosted.update(dict.fromkeys(('windows-server', 'windows-live-tv', 'windows-app', 'windows-signing'), 'windows-latest'))
+        hosted.update(dict.fromkeys(('windows-server', 'windows-live-tv', 'windows-app', 'windows-update', 'windows-signing'), 'windows-latest'))
         # The Linux packages install in privileged systemd containers, which
         # need a Linux Docker host: GitHub's, one for each architecture. Its
         # matrix names the runners; the test of that job reads them.
@@ -75,7 +76,8 @@ class WorkflowIsolationTest(unittest.TestCase):
                           'linux-packages-rpm-amd64', 'linux-packages-rpm-arm64'], [name for name, _ in uploads])
         for name, paths in uploads:
             with self.subTest(artifact=name):
-                self.assertEqual(['build/linux-smoke/older/', 'build/linux-smoke/current/', 'build/linux-smoke/key/public.asc'],
+                self.assertEqual(['build/linux-smoke/older/', 'build/linux-smoke/current/', 'build/linux-smoke/key/public.asc',
+                                  'build/linux-smoke/other/'],
                                  [re.sub(r'\*.*$', '', path.strip()) for path in paths.splitlines()])
         for job in (build, install):
             for marker in ('secret.asc', 'environment:', 'gh release', 'action-gh-release', 'wrangler', 'id-token'):
@@ -88,9 +90,12 @@ class WorkflowIsolationTest(unittest.TestCase):
         self.assertIn("          name: linux-packages-${{ startsWith(matrix.image, 'fedora') && 'rpm' || 'deb' }}-${{ matrix.arch }}\n"
                       "          path: build/linux-smoke\n", install)
         self.assertIn('        run: deploy/linux/smoke.sh "${{ matrix.image }}"\n', install)
-        # The same six releases the smoke script and the make target name.
+        # The same six releases the smoke script and the make target name,
+        # and the only ones the worker's install command takes.
         for path in ('deploy/linux/smoke.sh', 'deploy/linux/packages.mk'):
             self.assertIn('debian:12, debian:13, ubuntu:24.04, ubuntu:26.04, fedora:44', (ROOT / path).read_text(), path)
+        self.assertIn("\nsupported='debian:12 debian:13 ubuntu:24.04 ubuntu:26.04 fedora:44 fedora:45'\n",
+                      (ROOT / 'deploy/linux/install-worker.sh').read_text())
         self.assertIn('deploy/linux', jobs['scripts'])
 
     def test_linux_package_jobs_run_only_for_what_the_packages_are_built_from(self):
@@ -157,12 +162,13 @@ class WorkflowIsolationTest(unittest.TestCase):
                 self.assertIn(marker, server)
                 self.assertNotIn(marker, mac)
         self.assertIn("go test -skip 'Speed$' ./internal/ffexec ./internal/scanner ./internal/playback "
-                      "./internal/livetv ./internal/livetv/dvr ./internal/stallreset\n", mac)
+                      "./internal/livetv ./internal/livetv/dvr ./internal/stallreset ./internal/workers "
+                      "./internal/workers/claim ./internal/workers/macupdate ./cmd/server\n", mac)
         self.assertIn('go test -race -short ./internal/ffexec', mac)
         self.assertIn("go test -race -short -run 'Watch' ./internal/scanner", mac)
         self.assertIn('deploy/macos/fetch-ffmpeg.sh arm64', mac)
         # Every package with a file built only for macOS is one the macOS job tests.
-        tested = set(re.search(r"go test -skip 'Speed\$' ((?:\./internal/\S+ ?)+)", mac).group(1).split())
+        tested = set(re.search(r"go test -skip 'Speed\$' ((?:\./\S+ ?)+)", mac).group(1).split())
         for path in sorted((ROOT / 'server').rglob('*_darwin.go')):
             with self.subTest(file=path.name):
                 self.assertIn('./' + path.parent.relative_to(ROOT / 'server').as_posix(), tested)
@@ -191,6 +197,26 @@ class WorkflowIsolationTest(unittest.TestCase):
                 for name in owners:
                     with self.subTest(marker=marker, job=name):
                         (self.assertIn if name == owner else self.assertNotIn)(marker, jobs[name])
+
+    def test_the_update_test_signs_only_with_a_certificate_made_for_the_run(self):
+        # The worker's update test signs CI-only installers, which only CI-only
+        # builds accept, with a certificate the run makes and throws away: it
+        # never signs as WatchMyMedia, reads no secret, and uploads neither
+        # its keys nor its programs.
+        workflow = (ROOT / '.github/workflows/ci.yml').read_text()
+        jobs = dict(re.findall(r'(?ms)^  ([\w-]+):\n(.*?)(?=^  [\w-]+:|\Z)',
+                               workflow.split('jobs:\n', 1)[1]))
+        job = jobs['windows-update']
+        for word in ('environment:', 'secrets.', 'azure/login', 'sign.ps1', '--sign', 'setup-signing', 'id-token'):
+            self.assertNotIn(word, job)
+        self.assertIn('windows/update-smoke.ps1 -Prepare', job)
+        self.assertEqual(2, job.count('--ci-server-host'))
+        self.assertIn('!build/windows-update-smoke/feed/**', job)
+        self.assertIn('!build/windows-update-smoke/**/*.exe', job)
+        script = (ROOT / 'windows/update-smoke.ps1').read_text()
+        self.assertIn("RUNNER_ENVIRONMENT -ne 'github-hosted'", script)
+        self.assertIn('New-SelfSignedCertificate', script)
+        self.assertNotIn('Eldwick', script)
 
     def test_windows_qualifications_use_the_test_cache_on_pull_requests(self):
         # -count turns Go's test cache off. Without it, a pull request that
@@ -441,7 +467,7 @@ class WorkflowIsolationTest(unittest.TestCase):
                                workflow.split('jobs:\n', 1)[1]))
         self.assertNotIn('actions/cache@', workflow)
         setups = re.findall(r'(?m)uses: actions/setup-go@[^\n]*\n        with:\n((?:          .*\n)+)', workflow)
-        self.assertEqual(9, len(setups))
+        self.assertEqual(10, len(setups))
         for setup in setups:
             self.assertIn('          cache: false\n', setup)
         save_if = ("if: \"!cancelled() && runner.environment == 'github-hosted' && "

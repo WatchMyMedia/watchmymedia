@@ -489,12 +489,14 @@ func sortSaved[E any](es []E, place func(E) (string, int64)) {
 // problem carries the person's watchlists, beside the usual problem for
 // every other error (which huma leaves out once an operation names one).
 func watchlistsConflictResponses(h huma.API) map[string]*huma.Response {
-	schemas := h.OpenAPI().Components.Schemas
-	problem := func(t reflect.Type, hint string) map[string]*huma.MediaType {
-		return map[string]*huma.MediaType{"application/problem+json": {Schema: schemas.Schema(t, true, hint)}}
-	}
 	return map[string]*huma.Response{
-		"409":     {Description: "The person has two or more watchlists: choose one.", Content: problem(reflect.TypeFor[WatchlistsConflict](), "WatchlistsConflict")},
-		"default": {Description: "Error", Content: problem(reflect.TypeFor[huma.ErrorModel](), "ErrorModel")},
+		"409":     {Description: "The person has two or more watchlists: choose one.", Content: problemContent(h, reflect.TypeFor[WatchlistsConflict](), "WatchlistsConflict")},
+		"default": {Description: "Error", Content: problemContent(h, reflect.TypeFor[huma.ErrorModel](), "ErrorModel")},
 	}
+}
+
+// problemContent is a problem reply of type t, named hint in the
+// document's schemas.
+func problemContent(h huma.API, t reflect.Type, hint string) map[string]*huma.MediaType {
+	return map[string]*huma.MediaType{"application/problem+json": {Schema: h.OpenAPI().Components.Schemas.Schema(t, true, hint)}}
 }

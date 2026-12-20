@@ -1,5 +1,5 @@
-# WatchMyMedia's dnf repository, added by the watchmymedia package so that
-# updates arrive with the system's other updates.
+# WatchMyMedia's dnf repository, so that updates arrive with the system's
+# other updates.
 # To stop using it, change enabled=1 to enabled=0; updates keep the change.
 [watchmymedia]
 name=WatchMyMedia

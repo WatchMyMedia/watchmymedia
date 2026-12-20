@@ -1,0 +1,20 @@
+# The rest of a machine's packages, as the smoke test stands them in: a
+# system upgrade has to move this one while it leaves the worker where its
+# update unit put it. `make linux-smoke-packages` builds 1.0.0 and 2.0.0
+# from it, the .rpm signed with the throwaway key as the worker's is.
+name: wmm-smoke-other
+arch: all
+platform: linux
+version: ${WMM_VERSION}
+maintainer: WatchMyMedia smoke test <smoke@example.invalid>
+description: A stand-in package for the Linux packages' smoke test
+license: AGPL-3.0-only
+contents:
+  - src: smoke-other.yaml
+    dst: /usr/share/wmm-smoke-other/smoke-other.yaml
+    file_info:
+      mode: 0644
+rpm:
+  signature:
+    key_file: ${WMM_SIGNING_KEY}
+    key_id: ${WMM_SIGNING_KEY_ID}

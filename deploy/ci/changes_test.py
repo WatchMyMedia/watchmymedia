@@ -19,8 +19,8 @@ spec.loader.exec_module(changes)
 GATES = {'server': ['server'], 'server-macos': ['server'], 'server-race': ['race'], 'contract': ['contract'],
          'web': ['web'], 'samsung': ['samsung'], 'lg': ['lg'], 'docker': ['docker'], 'android': ['android'],
          'apple': ['apple', 'apple-api'], 'apple-tv': ['apple-tv'], 'windows-server': ['windows'],
-         'windows-live-tv': ['windows'], 'windows-app': ['windows'], 'linux-packages': ['linux-packages'],
-         'linux-packages-install': ['linux-packages']}
+         'windows-live-tv': ['windows'], 'windows-app': ['windows'], 'windows-update': ['windows'], 'linux-packages': ['linux-packages'],
+         'linux-packages-install': ['linux-packages'], 'macos-app': ['macos-app']}
 UNGATED = {'changes', 'scripts', 'windows-signing'}
 
 
@@ -78,6 +78,12 @@ class RulesTest(unittest.TestCase):
                 (['apple/scripts/tv-ui-shard.py'], {'apple-tv'}),
                 (['apple/scripts/simulator.sh'], {'apple', 'apple-tv'}),
                 (['deploy/linux/nfpm.yaml'], {'linux-packages'}),
+                (['macos/Sources/WatchMyMedia/WorkerController.swift', 'macos/Package.resolved'], {'macos-app'}),
+                # The server's files the Mac app's tests read run them too.
+                (['server/internal/workers/testdata/plays-choices.json'], {'server', 'race', 'contract', 'docker', 'windows', 'web', 'macos-app'}),
+                (['server/internal/workers/macupdate/testdata/service-constraint.json'],
+                 {'server', 'race', 'contract', 'docker', 'windows', 'web', 'macos-app'}),
+                (['server/internal/workers/claim/claim.go'], {'server', 'race', 'contract', 'docker', 'windows', 'web'}),
                 (['deploy/ci/baseline_profile.py'], {'android'}),
                 (['deploy/ci/docker-smoke.sh'], {'docker'}),
                 (['brand/export/windows/tray-light.ico'], {'windows', 'web'}),
@@ -355,8 +361,9 @@ class RunTest(unittest.TestCase):
 
     def test_a_pull_request_that_changes_one_job_runs_that_job(self):
         text = workflow()
-        self.assertIn('    runs-on: macos-26\n', text)
-        merge = self.pull_request({changes.WORKFLOW: text.replace('    runs-on: macos-26\n', '    runs-on: macos-27\n')})
+        server_macos = "    if: needs.changes.outputs.server == 'true'\n    runs-on: macos-26\n"
+        self.assertEqual(1, text.count(server_macos))
+        merge = self.pull_request({changes.WORKFLOW: text.replace(server_macos, server_macos.replace('macos-26', 'macos-27'))})
         ran, printed = self.run_script(self.checkout(merge), EVENT='pull_request')
         self.assertEqual({'server'}, ran)
         self.assertRegex(printed, r'(?m)^server +runs: its job in ci\.yml$')

@@ -113,7 +113,12 @@ sudo dnf install ./watchmymedia.rpm
   are signed with the same key; a `.deb` is not, and apt trusts the repository's signed
   list. Adding the repository first and installing the package from it works too; the
   guides give the lines. To stop using it, add `Enabled: no` to the `.sources` file or set
-  `enabled=0` in the `.repo` file; updates to the package keep that change.
+  `enabled=0` in the `.repo` file; updates to the package keep that change. Deleting the
+  `.sources` file stops it too, and updates leave it deleted; installing the package again
+  after removing it puts it back. Where another file in `/etc/apt` names the repository, as
+  one you wrote, and isn't turned off, the package's own is left out, on an install or an
+  update, set aside as `watchmymedia.sources.dpkg-remove`:
+  apt refuses two entries for one repository that name different keys, and reads no list.
 - **Updating and removing.** New versions come with the system's other updates
   (`sudo apt update && sudo apt upgrade`, or `sudo dnf upgrade --refresh`), and Settings ›
   General › Updates gives the command. Installing a newer file does the same. An update
@@ -129,10 +134,17 @@ sudo dnf install ./watchmymedia.rpm
   have them. All of this is read from the packages: nothing has run on a GPU on Linux yet.
   Without a driver that works, the server transcodes in software, and Settings › Transcoding
   shows which encoder it found.
-- **A transcoding worker.** The packages also install `watchmymedia-worker`, a service that
-  converts plays for a server on another machine. It is off until you put the server's
-  address and a workers key in `/etc/watchmymedia/worker.env` and run
-  `sudo systemctl enable --now watchmymedia-worker`
+- **A transcoding worker.** A machine that only converts plays for a server on another
+  machine takes the `watchmymedia-worker` package instead, from the same repository, for
+  amd64 and arm64. The server's Settings › Transcoding › Add a worker gives the command,
+  `curl --proto '=https' -fsSL https://downloads.watchmy.media/worker | sudo sh -s -- --server ID,ADDRESS,KEY`,
+  which adds the repository, installs the package, names the server, starts the worker and
+  shows the code it asks to join with, for an admin to approve there. It runs as a
+  `watchmymedia-worker` user, with its settings in `/etc/watchmymedia-worker` and its key in
+  `/var/lib/watchmymedia-worker`, and installs its server's version itself. The two packages
+  can't be installed together. The server's package has the worker's service too, off until
+  you turn it on with `sudo systemctl enable --now watchmymedia-worker`, and the same
+  `watchmymedia-worker` user for it, so the worker never runs as the server's user
   ([Transcoding workers](workers.md#the-linux-package)).
 
 ## Mac app
@@ -150,6 +162,27 @@ the port. Releases built without a Developer ID
 certificate are signed ad hoc, so macOS blocks the first launch: open System Settings →
 Privacy & Security, find the message about WatchMyMedia near the bottom and click Open
 Anyway (on macOS 14, right-clicking the app and choosing Open is enough).
+
+On first launch the app asks what this Mac does. **Be my media server** is everything
+above. **Help my server convert video** makes the Mac a transcoding worker for a
+server on your network: pick the server, then an admin approves the Mac once, by
+signing in on it (for that approval alone: nobody stays signed in) or on the server's
+Transcoding page with the code it shows. A worker runs no server of its own. It keeps
+the Mac awake while it's plugged in, so the server can reach it, and while it
+converts, on battery too; the display still sleeps. It moves to the release its server
+runs, newer or older, while **Update automatically** is on in Settings: it installs once
+the plays it's converting have moved to another machine, and opens again by itself.
+Its menu has Pause and Settings (⌘,) for its name, how many plays it
+converts at once, and the rest. **Starts** in Settings says when it converts: when you
+open WatchMyMedia, when you log in (the default), or **Before anyone logs in**. That
+one runs it as a system service, so it converts after a restart with nobody logged
+in; macOS asks an administrator to allow it once, in System Settings → General →
+Login Items & Extensions, and quitting WatchMyMedia then leaves it converting. It
+runs for the administrator who chose it, one person on the Mac at a time. After a
+power cut, a Mac with FileVault still waits for its password at startup. A Mac
+that already runs a server can become a worker with **Make This Mac a Worker…**,
+which stops the server and keeps its library for when you choose **Use as a
+Server…** again ([Transcoding workers](workers.md)).
 
 ## Windows app
 

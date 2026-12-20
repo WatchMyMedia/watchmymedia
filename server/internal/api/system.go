@@ -294,8 +294,20 @@ type HealthOutput struct {
 // worker-joined, worker-key-configured and placement-configured; and on
 // getActivity for admins, Transcode.machine and Transcode.reads (the
 // worker converting a play, and how it reads the file),
-// TranscoderLoad.workers and TranscoderLoad.serverTakesPlays.
-const APILevel = 47
+// TranscoderLoad.workers and TranscoderLoad.serverTakesPlays. 48: workers
+// that join by asking, for admins: getWorkerRequests, approveWorkerRequest
+// (with the code the admin types; wrong-code), grantWorkerRequest and
+// cancelWorkerGrant (an approval the machine's own app finishes),
+// turnAwayWorkerRequest and liftWorkerHold, requests, turnedAway and commands
+// (with the update lines) on getWorkers, install, system, ownKey and
+// duplicateFrom on a worker, name on updateWorker (renaming), removeWorker
+// revoking a worker's own key, the workers.changed event, and forApproval
+// on login and finishPasskeySignIn, a browser's sign-in that ends with the
+// machine's request (approval-ended, approval-needs-admin), which
+// getAuthStatus names (forApproval) and whose ended cookie is told how the
+// request ended (approval-ended's 401 and its outcome), and request on a
+// worker approved from one.
+const APILevel = 48
 
 // ServerInfo identifies the server to apps before anyone signs in.
 type ServerInfo struct {

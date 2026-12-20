@@ -93,6 +93,28 @@ export function useFocusOnChange<T extends HTMLElement>(key: unknown) {
   return ref
 }
 
+/**
+ * Hands focus back to what opened something (Approve…, Rename) once that
+ * something closes and the opener is drawn again: `ref` on the opener,
+ * `back()` when it closes.
+ */
+export function useFocusBack<T extends HTMLElement>() {
+  const node = useRef<T | null>(null)
+  const pending = useRef(false)
+  const ref = useCallback((el: T | null) => {
+    node.current = el
+    if (el && pending.current) {
+      pending.current = false
+      el.focus()
+    }
+  }, [])
+  const back = useCallback(() => {
+    if (node.current) node.current.focus()
+    else pending.current = true
+  }, [])
+  return { ref, back }
+}
+
 /** Whether a media query holds now, kept up to date. */
 export function useMedia(query: string) {
   const subscribe = useCallback((cb: () => void) => {

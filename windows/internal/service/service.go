@@ -12,8 +12,6 @@
 package service
 
 import (
-	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -21,6 +19,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
+
+	"watchmymedia/windows/internal/worker"
 )
 
 const (
@@ -36,17 +37,33 @@ const (
 // Options are the -service flag's inputs.
 type Options struct {
 	Server      string // watchmymedia-server.exe, beside the tray app
+	Tray        string // the tray app, which hosts the worker's service
 	DataDir     string // the service's data folder; default %ProgramData%\WatchMyMedia
 	Port        int
 	MigrateFrom string   // a per-user data folder to copy in on install
 	Paths       []string // the folders -service grant gives read access to
 	Write       []string // the folders -service grant gives read and write access to (recordings)
-	Prep        string   // a Prepare file, for switch
 	FromDesktop bool     // switch prepares as the desktop's user (the installer)
-	To          string   // the per-user data folder switch-back moves the data to
-	Progress    string   // where switch and switch-back report their stages
 	RemoveData  bool     // remove also deletes the service's data folder
-	Out         io.Writer
+	// Pipe names the pipe to the tray that asked for this step, which
+	// gives switch, prep and worker-install what they need and hears how
+	// the step goes and what it hands back: no step takes a path from the
+	// tray. Run connects it (Link).
+	Pipe string
+	Link *Link
+	// To is the asker's own data folder, which switch-back moves the data
+	// to: from their account, which Run reads from the pipe, never from a
+	// command line.
+	To string
+	// Do is what worker-control asks the worker service's program for
+	// (server, ask-again, join-new, leave), with Choice for server; worker-keep-awake
+	// takes on or off.
+	Do     string
+	Choice worker.Choice
+	Out    io.Writer
+	// AppVersion is this app's version; UpdateTo, the version
+	// worker-update installs when someone asked for it from the tray.
+	AppVersion, UpdateTo string
 }
 
 // Folder is one of a library's folders as the server lists it
@@ -191,8 +208,7 @@ const (
 	StageStart   = "start"
 )
 
-// Progress is what Switch and SwitchBack report as they go, rewritten
-// whole into the file the tray reads.
+// Progress is what an elevated step reports to the tray as it goes.
 type Progress struct {
 	Stage    string   `json:"stage"`
 	Done     []string `json:"done,omitempty"`
@@ -201,44 +217,40 @@ type Progress struct {
 	Finished bool     `json:"finished,omitempty"`
 	OK       bool     `json:"ok,omitempty"`
 	// Message says what went wrong, for people; Reference names the step
-	// and Windows' error for whoever reads the logs.
-	Message   string `json:"message,omitempty"`
-	Reference string `json:"reference,omitempty"`
-	Port      int    `json:"port,omitempty"`
+	// and Windows' error for whoever reads the logs, and At is when, which
+	// the tray words in the PC's own format (ReferenceLine).
+	Message   string    `json:"message,omitempty"`
+	Reference string    `json:"reference,omitempty"`
+	At        time.Time `json:"at,omitzero"`
+	Port      int       `json:"port,omitempty"`
 	// RolledBack: everything went back as it was.
 	RolledBack bool `json:"rolledBack,omitempty"`
+	// Status is what the worker service's program answered with
+	// (-service worker-control).
+	Status *worker.Status `json:"status,omitempty"`
 }
 
-// ReadProgress reads a progress file; a missing or half-written one is no
-// progress yet.
-func ReadProgress(path string) Progress {
-	var p Progress
-	if b, err := os.ReadFile(path); err == nil {
-		_ = json.Unmarshal(b, &p)
+// ReferenceLine is the failure window's last line: the step and Windows'
+// error, if any, and when, as the PC words a date and a time.
+func (p Progress) ReferenceLine(when func(time.Time) string) string {
+	parts := []string{}
+	if p.Reference != "" {
+		parts = append(parts, p.Reference)
 	}
-	return p
-}
-
-// WriteProgress replaces the progress file.
-func WriteProgress(path string, p Progress) {
-	if path == "" {
-		return
+	if !p.At.IsZero() {
+		parts = append(parts, when(p.At))
 	}
-	b, err := json.Marshal(p)
-	if err != nil {
-		return
+	if len(parts) == 0 {
+		return ""
 	}
-	tmp := path + ".tmp"
-	if os.WriteFile(tmp, b, 0o600) == nil {
-		_ = os.Rename(tmp, path)
-	}
+	return "Reference: " + strings.Join(parts, " · ")
 }
 
 // DefaultDataDir is the machine's data folder for the service.
 func DefaultDataDir() (string, error) {
-	pd := os.Getenv("ProgramData")
-	if pd == "" {
-		return "", errors.New("windows did not provide ProgramData")
+	pd, err := programData()
+	if err != nil {
+		return "", err
 	}
 	return filepath.Join(pd, Name), nil
 }
@@ -257,8 +269,9 @@ func Environment(dataDir, bin string, port int) []string {
 
 // skipped are what a per-user data folder holds that belongs to that
 // install, not to the server: its playback scratch space, logs, the tray's
-// own port and first-run markers.
-var skipped = map[string]bool{"transcode": true, "Logs": true, "processes": true, "tray-port": true, "setup-opened": true}
+// own port and first-run markers, what the PC does and its worker's folder.
+var skipped = map[string]bool{"transcode": true, "Logs": true, "processes": true, "tray-port": true, "setup-opened": true,
+	"role.json": true, "Worker": true}
 
 // Migrate copies a per-user server's data into the service's folder, which
 // must not hold a server of its own: two databases are never merged, and an
