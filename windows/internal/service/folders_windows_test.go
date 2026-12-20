@@ -724,3 +724,22 @@ func TestOnlyOurFoldersAreRemoved(t *testing.T) {
 		t.Errorf("removed what was in a folder someone else made: %v", err)
 	}
 }
+
+// A failure's reference names its step only with Windows' error number:
+// a folder refused says what's wrong in words, and its reference is the
+// time alone.
+func TestAReferenceNamesAStepOnlyWithItsNumber(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want string
+	}{
+		{&stepError{"StartService", windows.Errno(1053)}, "StartService, error 1053"},
+		{windows.Errno(1072), "error 1072"},
+		{&stepError{"CreateDirectory", &NotOursError{Dir: `C:\ProgramData\WatchMyMedia Worker`}}, ""},
+		{errors.New("the worker service didn't start"), ""},
+	} {
+		if got := reference(c.err); got != c.want {
+			t.Errorf("%v: %q, not %q", c.err, got, c.want)
+		}
+	}
+}

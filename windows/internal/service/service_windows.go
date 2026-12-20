@@ -245,21 +245,19 @@ type stepError struct {
 func (e *stepError) Error() string { return e.Step + ": " + e.Err.Error() }
 func (e *stepError) Unwrap() error { return e.Err }
 
-// reference is the step and Windows' error number of a failure.
+// reference is the step and Windows' error number of a failure: none
+// without a number, as a step alone is nothing to look up. A folder
+// refused says what's wrong in words, and its reference is its time.
 func reference(err error) string {
-	var se *stepError
-	step := ""
-	if errors.As(err, &se) {
-		step = se.Step
-	}
 	var n windows.Errno
-	if errors.As(err, &n) {
-		if step == "" {
-			return fmt.Sprintf("error %d", uint32(n))
-		}
-		return fmt.Sprintf("%s, error %d", step, uint32(n))
+	if !errors.As(err, &n) {
+		return ""
 	}
-	return step
+	var se *stepError
+	if errors.As(err, &se) {
+		return fmt.Sprintf("%s, error %d", se.Step, uint32(n))
+	}
+	return fmt.Sprintf("error %d", uint32(n))
 }
 
 // syscallEscape quotes the server's path as CreateService does.
