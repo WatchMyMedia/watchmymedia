@@ -908,6 +908,32 @@ final class WorkerTests: XCTestCase {
         XCTAssertEqual(worker.status?.name, "Robin's Mac mini")
         await withCheckedContinuation { done in worker.stop { done.resume() } }
     }
+
+    /// A blank field keeps the name; one the server can't take stays in the
+    /// field and says so, and neither is sent.
+    func testANameTheServerCantTakeIsntSent() async throws {
+        var joined = FakeStatus()
+        joined.state = "joined"
+        joined.server = FakeStatus.Server()
+        let server = try await fake(joined)
+        try harness.writeProgram(control: server)
+        let worker = harness.controller()
+        worker.start()
+        await eventually(10, "joined") { worker.status?.state == .joined }
+        XCTAssertEqual(worker.rename("   "), "Robin's Mac mini")
+        XCTAssertNil(worker.actionFailed)
+        XCTAssertEqual(worker.rename("..."), "...")
+        XCTAssertEqual(worker.actionFailed, "That name can't be used on Robin's server. Choose another.")
+        XCTAssertEqual(worker.rename("Studio\u{00A0}Mini"), "Studio Mini")
+        await eventually(5, "the name") { worker.status?.name == "Studio Mini" }
+        XCTAssertFalse(server.requests.contains { $0.contains(#""name":"   ""#) || $0.contains(#""name":"...""#) || $0.contains(#""name":"Mac""#) })
+        // Settings' field shows the name rename gives, on Return and on leaving it.
+        let settings = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Sources/WatchMyMedia/SettingsWindow.swift"), encoding: .utf8)
+        XCTAssertTrue(settings.contains(".onSubmit { name = worker.rename(name) }"))
+        XCTAssertTrue(settings.contains(".onChange(of: naming) { _, now in if !now { name = worker.rename(name) } }"))
+        await withCheckedContinuation { done in worker.stop { done.resume() } }
+    }
 }
 
 /// Quitting, and changing what the Mac does both ways.

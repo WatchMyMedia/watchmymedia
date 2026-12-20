@@ -121,8 +121,8 @@ private struct WorkerSettings: View {
                     Text("How \(worker.serverName) lists it.")
                 }
                 .focused($naming)
-                .onSubmit { worker.rename(name) }
-                .onChange(of: naming) { _, now in if !now { worker.rename(name) } }
+                .onSubmit { name = worker.rename(name) }
+                .onChange(of: naming) { _, now in if !now { name = worker.rename(name) } }
                 .disabled(status == nil)
                 Toggle(isOn: Bindable(worker).keepAwake) {
                     Text("Keep awake while plugged in")

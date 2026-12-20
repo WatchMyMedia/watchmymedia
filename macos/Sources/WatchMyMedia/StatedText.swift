@@ -36,4 +36,18 @@ enum StatedText {
         }
         return String(scalars).trimmingCharacters(in: .whitespaces)
     }
+
+    /// The longest start of `text` of at most `limit` Unicode scalars (as
+    /// the server counts a Go string's runes) that ends between
+    /// characters, so no letter loses its accent.
+    static func prefix(_ text: String, scalars limit: Int) -> String {
+        var count = 0
+        var end = text.startIndex
+        for character in text {
+            count += character.unicodeScalars.count
+            guard count <= limit else { break }
+            end = text.index(after: end)
+        }
+        return String(text[..<end])
+    }
 }

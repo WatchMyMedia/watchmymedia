@@ -208,7 +208,7 @@ final class WorkerController {
             let env = [
                 "WATCHMYMEDIA_WORKER_INSTALL": "macos-app",
                 "WATCHMYMEDIA_WORKER_DIR": folder.path,
-                "WATCHMYMEDIA_WORKER_NAME": Self.workerName(name),
+                "WATCHMYMEDIA_WORKER_NAME": Self.workerName(name) ?? "Mac",
                 // The key, if any, is stdin's first line: never in the
                 // environment, where `ps eww` shows it.
                 "WATCHMYMEDIA_WORKER_KEY_STDIN": "1",
@@ -728,10 +728,18 @@ final class WorkerController {
         change(WorkerSettingsChange(maxPlays: Swift.min(Swift.max(max, range.lowerBound), range.upperBound)))
     }
 
-    func rename(_ name: String) {
-        let clean = Self.workerName(name)
-        guard clean != status?.name else { return }
-        change(WorkerSettingsChange(name: clean))
+    /// Renames this Mac, and gives the name the field shows after it. A
+    /// blank field keeps the name it has; a name the server can't take
+    /// stays in the field, and says so.
+    @discardableResult
+    func rename(_ name: String) -> String {
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return self.name }
+        guard let clean = Self.workerName(name) else {
+            actionFailed = "That name can't be used on \(serverName). Choose another."
+            return name
+        }
+        if clean != status?.name { change(WorkerSettingsChange(name: clean)) }
+        return clean
     }
 
     private func change(_ settings: WorkerSettingsChange) {
@@ -851,15 +859,17 @@ final class WorkerController {
         (SCDynamicStoreCopyComputerName(nil, nil) as String?) ?? ProcessInfo.processInfo.hostName
     }
 
-    /// A name the server takes: printable, no slashes, 64 characters at
-    /// most, and none of the words its pages use in their addresses.
-    nonisolated static func workerName(_ name: String) -> String {
-        let cleaned = name
-            .replacingOccurrences(of: "/", with: "-")
-            .replacingOccurrences(of: "\\", with: "-")
-            .filter { !$0.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) } }
-            .trimmingCharacters(in: .whitespaces)
-        let short = String(cleaned.prefix(64))
-        return short.isEmpty || ["add", "requests"].contains(short.lowercased()) ? "Mac" : short
+    /// `name` as the server takes one, as its CheckWorkerName judges it:
+    /// only what prints, no slashes, 1 to 64 characters as it counts them
+    /// (a Go string's runes, which are Unicode scalars), not dots alone,
+    /// and neither of the words its pages use in their addresses. Nil when
+    /// nothing of that is left.
+    nonisolated static func workerName(_ name: String) -> String? {
+        let cleaned = StatedText.clean(name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: "\\", with: "-"))
+        let short = StatedText.prefix(cleaned, scalars: 64).trimmingCharacters(in: .whitespaces)
+        guard !short.isEmpty, !short.allSatisfy({ $0 == "." }), !["add", "requests"].contains(short.lowercased()) else {
+            return nil
+        }
+        return short
     }
 }

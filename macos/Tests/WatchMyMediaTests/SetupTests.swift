@@ -647,13 +647,30 @@ final class VersionTests: XCTestCase {
         XCTAssertFalse(WorkerController.staysAwake(running: false, converting: 0, keepAwake: true, onPower: true))
     }
 
+    /// A name is what the server's CheckWorkerName takes, or nothing.
     func testWorkerNames() {
         XCTAssertEqual(WorkerController.workerName("Robin's Mac mini"), "Robin's Mac mini")
         XCTAssertEqual(WorkerController.workerName("a/b\\c"), "a-b-c")
-        XCTAssertEqual(WorkerController.workerName(String(repeating: "x", count: 80)).count, 64)
-        XCTAssertEqual(WorkerController.workerName("add"), "Mac")
-        XCTAssertEqual(WorkerController.workerName("Requests"), "Mac")
-        XCTAssertEqual(WorkerController.workerName("  "), "Mac")
+        XCTAssertEqual(WorkerController.workerName(String(repeating: "x", count: 80))?.count, 64)
+        for refused in ["add", "Requests", "  ", "", ".", "...", " .. ", "\u{202E}", "\u{200B}\u{0007}"] {
+            XCTAssertNil(WorkerController.workerName(refused), refused.debugDescription)
+        }
+        XCTAssertEqual(WorkerController.workerName("v1.2"), "v1.2", "dots with more")
+        // The server counts runes: 64 scalars at most, cut between letters.
+        let accented = WorkerController.workerName(String(repeating: "e\u{301}", count: 64))
+        XCTAssertEqual(accented?.unicodeScalars.count, 64)
+        XCTAssertEqual(accented?.count, 32)
+        XCTAssertEqual(WorkerController.workerName("x" + String(repeating: "e\u{301}", count: 40))?.unicodeScalars.count, 63,
+                       "an accent isn't cut from its letter")
+        // Only what prints: a no-break space is a plain one, and format
+        // characters such as a direction override go.
+        XCTAssertEqual(WorkerController.workerName("Robin\u{00A0}Mac"), "Robin Mac")
+        XCTAssertEqual(WorkerController.workerName("Mac\u{202E}oidutS\u{2066}"), "MacoidutS")
+        XCTAssertEqual(WorkerController.workerName("Tab\there"), "Tabhere")
+        for name in ["Robin\u{00A0}Mac", "Mac\u{202E}oidutS", String(repeating: "e\u{301}", count: 64), "日本のMac", "Mac 🎬"] {
+            let clean = try? XCTUnwrap(WorkerController.workerName(name))
+            XCTAssertTrue(clean?.unicodeScalars.allSatisfy(StatedText.prints) ?? false, name.debugDescription)
+        }
     }
 
     /// What prints, as Go's unicode.IsPrint takes it.
