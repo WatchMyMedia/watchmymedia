@@ -167,6 +167,8 @@ final class ServerBrowser {
     @ObservationIgnored private var browser: NWBrowser?
     @ObservationIgnored private var resolved: [String: FoundServer] = [:]
     @ObservationIgnored private var resolving: [String: NWConnection] = [:]
+    /// The TXT record each announcement was last resolved with.
+    @ObservationIgnored private var resolvedWith: [String: [String: String]] = [:]
 
     /// Starts a browse; the tests' never touches the network.
     @ObservationIgnored private let begin: (NWBrowser) -> Void
@@ -183,8 +185,8 @@ final class ServerBrowser {
         browser.stateUpdateHandler = { [weak self] state in
             MainActor.assumeIsolated { self?.changed(state) }
         }
-        browser.browseResultsChangedHandler = { [weak self] results, _ in
-            MainActor.assumeIsolated { self?.changed(results) }
+        browser.browseResultsChangedHandler = { [weak self] results, changes in
+            MainActor.assumeIsolated { self?.changed(results, moved: Self.moved(changes)) }
         }
         self.browser = browser
         begin(browser)
@@ -201,6 +203,7 @@ final class ServerBrowser {
     func restart() {
         stop()
         resolved.removeAll()
+        resolvedWith.removeAll()
         servers = []
         denied = false
         start()
@@ -219,21 +222,45 @@ final class ServerBrowser {
         }
     }
 
-    private func changed(_ results: Set<NWBrowser.Result>) {
-        var present = Set<String>()
+    private func changed(_ results: Set<NWBrowser.Result>, moved: Set<String>) {
+        var seen: [String: (endpoint: NWEndpoint, txt: [String: String])] = [:]
         for result in results {
             guard case .service(let name, _, _, _) = result.endpoint else { continue }
-            present.insert(name)
-            guard resolved[name] == nil, resolving[name] == nil else { continue }
             var txt: [String: String] = [:]
             if case .bonjour(let record) = result.metadata { txt = record.dictionary }
-            resolve(result.endpoint, name: name, txt: txt)
+            seen[name] = (result.endpoint, txt)
         }
-        for gone in Set(resolved.keys).union(resolving.keys).subtracting(present) {
+        let again = Self.toResolve(seen: seen.mapValues(\.txt), known: Set(resolved.keys).union(resolving.keys),
+                                   resolvedWith: resolvedWith, moved: moved)
+        for name in again {
+            if let service = seen[name] { resolve(service.endpoint, name: name, txt: service.txt) }
+        }
+        for gone in Set(resolved.keys).union(resolving.keys).subtracting(seen.keys) {
             resolved[gone] = nil
+            resolvedWith[gone] = nil
             resolving.removeValue(forKey: gone)?.cancel()
         }
         publish()
+    }
+
+    /// The announcements to resolve: those not found or being found yet,
+    /// and those whose TXT record changed (an update's new version, a new
+    /// model) or that the browse says changed, as a server that moved does.
+    /// A server already listed stays as it was until it's found again.
+    nonisolated static func toResolve(seen: [String: [String: String]], known: Set<String>,
+                                      resolvedWith: [String: [String: String]], moved: Set<String>) -> Set<String> {
+        Set(seen.compactMap { name, txt in
+            !known.contains(name) || resolvedWith[name] != txt || moved.contains(name) ? name : nil
+        })
+    }
+
+    /// The announcements a browse reports changed, other than identical.
+    nonisolated static func moved(_ changes: Set<NWBrowser.Result.Change>) -> Set<String> {
+        Set(changes.compactMap { change in
+            guard case .changed(_, let new, let flags) = change, flags != .identical,
+                  case .service(let name, _, _, _) = new.endpoint else { return nil }
+            return name
+        })
     }
 
     /// Connects to the service to learn its address, preferring IPv4, then
@@ -242,7 +269,9 @@ final class ServerBrowser {
         let parameters = NWParameters.tcp
         if let ip = parameters.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options { ip.version = .v4 }
         let connection = NWConnection(to: endpoint, using: parameters)
+        resolving.removeValue(forKey: name)?.cancel()
         resolving[name] = connection
+        resolvedWith[name] = txt
         connection.stateUpdateHandler = { [weak self, weak connection] state in
             MainActor.assumeIsolated {
                 guard let self, let connection, self.resolving[name] === connection else { return }

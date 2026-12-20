@@ -708,6 +708,22 @@ final class VersionTests: XCTestCase {
         XCTAssertEqual(blank.name, "192.0.2.11", "a name that doesn't print shows the address")
     }
 
+    /// A listed server is found again when its TXT record changes, as an
+    /// update's version does, or when the browse says it changed, as one
+    /// that moved does; one that hasn't changed isn't.
+    func testAChangedAnnouncementIsFoundAgain() {
+        let txt = ["id": "srv", "version": "3.3.0"]
+        let newer = ["id": "srv", "version": "3.3.1"]
+        func again(_ seen: [String: [String: String]], known: Set<String> = ["Robin's Server"], moved: Set<String> = []) -> Set<String> {
+            ServerBrowser.toResolve(seen: seen, known: known, resolvedWith: ["Robin's Server": txt], moved: moved)
+        }
+        XCTAssertEqual(again(["Robin's Server": txt]), [])
+        XCTAssertEqual(again(["Robin's Server": newer]), ["Robin's Server"])
+        XCTAssertEqual(again(["Robin's Server": txt], moved: ["Robin's Server"]), ["Robin's Server"])
+        XCTAssertEqual(again(["Robin's Server": txt, "Cellar": [:]]), ["Cellar"], "a new one")
+        XCTAssertEqual(again(["Robin's Server": txt], known: []), ["Robin's Server"], "one whose last try failed")
+    }
+
     /// Two servers announcing one id (a copied database) are both listed.
     func testAnnouncementsWithOneIdAreListedApart() throws {
         let a = try XCTUnwrap(ServerBrowser.server(name: "Robin's Server", host: .ipv4(.loopback), port: 27587, txt: ["id": "srv"]))
