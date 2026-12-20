@@ -1735,3 +1735,43 @@ func TestAnInPlaceFailureDuringAStopIsRecorded(t *testing.T) {
 		t.Errorf("the old app: %q %v", b, err)
 	}
 }
+
+// A download the record doesn't name (left by a run stopped between its
+// rename and the record's save, or by a save that failed) goes at the next
+// install; the one it names is kept for it.
+func TestADownloadNoRecordNamesGoes(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	ti.fs.add(release{version: "3.3.2", body: image("3.3.2")})
+	dir, err := Private(ti.in.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stray := dmgPath(dir, "3.3.9")
+	if err := os.WriteFile(stray, make([]byte, 1<<20), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A download kept for 3.3.1: the install was stopped while its plays
+	// were waited for.
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := func(qctx context.Context) (func(), error) {
+		cancel()
+		<-qctx.Done()
+		return nil, qctx.Err()
+	}
+	if err := ti.in.Install(ctx, "3.3.1", stopped); !errors.Is(err, context.Canceled) {
+		t.Fatalf("%v", err)
+	}
+	if _, err := os.Lstat(stray); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("%s is still there: %v", filepath.Base(stray), err)
+	}
+	if _, err := os.Lstat(dmgPath(dir, "3.3.1")); err != nil {
+		t.Errorf("the recorded download went: %v", err)
+	}
+	if err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce); err != nil {
+		t.Fatal(err)
+	}
+	if n := ti.fs.count("/mac/WatchMyMedia-3.3.1.dmg"); n != 1 {
+		t.Errorf("fetched %d times", n)
+	}
+}

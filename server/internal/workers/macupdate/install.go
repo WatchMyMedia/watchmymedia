@@ -137,8 +137,8 @@ func (in *Installer) Install(ctx context.Context, version string, quiesce Quiesc
 		return err
 	}
 	defer unlock()
-	in.sweep(dir)
 	rec := loadRecord(dir)
+	in.sweep(dir, &rec)
 	// The last install's app is checked before another replaces it, and
 	// a kept app no record names (its removal stopped part way) goes.
 	if err := in.confirm(ctx, dir, &rec); err != nil {
@@ -383,8 +383,9 @@ func (in *Installer) remove(dir, name string) error {
 }
 
 // sweep removes what earlier runs left in dir: staging folders that
-// couldn't be removed then, and parts of downloads.
-func (in *Installer) sweep(dir string) {
+// couldn't be removed then, parts of downloads, and downloads rec doesn't
+// name (a run stopped before it saved the record, or a save that failed).
+func (in *Installer) sweep(dir string, rec *Record) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
@@ -395,7 +396,8 @@ func (in *Installer) sweep(dir string) {
 			if err := removeAll(filepath.Join(dir, name)); err != nil {
 				in.Log.Debug("an old staging folder still won't go", "name", name, "err", err)
 			}
-		case strings.HasSuffix(name, ".dmg.part"):
+		case strings.HasSuffix(name, ".dmg.part"),
+			strings.HasPrefix(name, "WatchMyMedia-") && strings.HasSuffix(name, ".dmg") && (rec.Verified == nil || name != rec.Verified.File):
 			_ = removeFile(filepath.Join(dir, name))
 		}
 	}
