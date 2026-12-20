@@ -680,7 +680,8 @@ asks as with its four-character code, and where an admin approves it;
 `DELETE` withdraws it. Both take the request's secret, and only from the
 address it was made from, which a waiting request follows when its
 machine asks again from another in its /64 (`TestAskAgainFromANewAddress`,
-`TestWithdrawOnlyFromItsAddress`).
+`TestWithdrawOnlyFromItsAddress`); a worker whose answer is refused at a
+new address asks again (`TestWorkerAsksAgainOnceItsAddressMoves`).
 What a machine states about itself (name, model, GPU, system) keeps only
 what prints (`statedText`), so no control or direction character turns
 it around on a page; a name of dots alone, which a page's URL would lose,
