@@ -7,8 +7,11 @@ to convert, see [Playback and transcoding](playback.md).
 
 ## What a worker is
 
-A worker is the same program as the server, started as `watchmymedia worker` with the
-server's address and a key. It needs no library, no database and no open port: it connects
+A worker is the same program as the server, started as `watchmymedia worker`. A Mac or a
+Windows PC runs it from the WatchMyMedia app, a Linux machine from its own package, and Docker
+and Kubernetes from the server's image. It joins by asking the server and being approved once
+by the code it shows, which gives it a key of its own, or with a key made for a cluster or a
+Compose file ([Adding a worker](#adding-a-worker)). It needs no library, no database and no open port: it connects
 to the server, and nothing connects to it. When it starts it tests what its ffmpeg can
 convert with, as the server does, times itself, and tells the server when it joins. The
 server then sends it plays to convert, and the worker sends each piece back as it finishes.
@@ -28,8 +31,9 @@ machine on your network with it could join, receive the files of the plays sent 
 send back the wrong video. Workers talk to the server over plain HTTP, or HTTPS when the
 address they are given is `https://`.
 
-A server that has never had a workers key starts nothing for workers and answers none of
-their requests.
+A server that has never had a workers key or an approved machine has no workers to list,
+and reads nothing for them. It still answers a machine on the local network that asks to
+join, so that an admin can approve it.
 
 So far a worker has been tested converting on the processor, and the Docker image and the
 Linux packages have been seen to start a worker that joins its server. Nothing has run on a
@@ -65,13 +69,43 @@ Kubernetes cluster or converted on a worker's GPU yet.
 
 ## Adding a worker
 
-In the web app, **Settings › Transcoding › Add a worker** takes you through it:
+In the web app, **Settings › Transcoding › Add a worker** takes you through it. Its first step
+asks where the worker runs:
 
-1. **Where it runs.** How you start it (Kubernetes, Docker or Docker Compose, or the Linux
-   package), its GPU (Intel, AMD, NVIDIA, or none), the address workers reach this server
-   at, a name for the key, and whether the worker will have the library folders itself. The
-   page suggests this server's own addresses on the network; from inside a Kubernetes
-   cluster it is usually the server's Service, such as `http://watchmymedia.media.svc:27587`. An address that isn't on your network is refused
+- **A Mac or a Windows PC**: the WatchMyMedia app, set to help convert only, with no server on
+  it ([macOS and Windows](#macos-and-windows)).
+- **A Debian, Ubuntu or Fedora machine**: one command that installs the `watchmymedia-worker`
+  package and starts it ([The Linux package](#the-linux-package)).
+- **Docker**: one `docker run` line ([Docker and Compose](#docker-and-compose)).
+- **Kubernetes or Docker Compose**: a file with a key in it ([A key in a file](#a-key-in-a-file)).
+
+### Asking to join
+
+A Mac, a PC, the Linux package and a `docker run` container ask to join. Each finds the
+server on the network, or is given its address, and shows a four-character code: the app on
+its screen, the Linux command in the terminal, and Docker in `docker logs watchmymedia-worker`.
+Settings › Transcoding lists each request under **Machines that asked to help**, and the step
+that started it moves on by itself. **Approve…** asks for the code the machine shows, so only a
+machine you started can join, whatever name it gives. The Mac and Windows apps can also have an
+admin sign in for that approval alone, on the Mac or in the PC's browser
+([Signing in to approve a machine](accounts-and-security.md#security)), and approve themselves.
+
+Approved, the machine joins with a key of its own, which no other machine has, and nothing
+secret is copied from one machine to the other. Requests come only from the local network
+and go away after 10 minutes, and at most five wait at once. **Turn away** keeps that machine
+from asking again for a day. **Remove** on a machine's page forgets it and its key; to help
+again it asks again, and is approved once more.
+
+### A key in a file
+
+For Kubernetes and Compose, whose machines come and go, the server makes a key that every
+machine started with it joins with, with nobody approving each one:
+
+1. **Where it runs.** Kubernetes or Compose, its GPU (Intel, AMD, NVIDIA, or none), the address
+   workers reach this server at, a name for the key, and whether the worker will have the
+   library folders itself. The page suggests this server's own addresses on the network; from
+   inside a Kubernetes cluster it is usually the server's Service, such as
+   `http://watchmymedia.media.svc:27587`. An address that isn't on your network is refused
    before any key is made. A name is taken when all its addresses are on your network, or,
    when this server can't look it up, when it is one a home or cluster network gives: one
    word, or one ending in `.local`, `.lan`, `.home`, `.home.arpa`, `.internal`,
@@ -80,22 +114,20 @@ In the web app, **Settings › Transcoding › Add a worker** takes you through 
 2. **The file.** The server makes the key and writes the file that starts the worker with
    the server's address, its version and the key filled in, with the command that starts it.
    The key is in that file and on that page once: the server keeps only its hash. Keep the
-   file, or the Secret it makes, with your other secrets. Every machine started with the same
-   key joins by itself, so one key serves a whole cluster.
-3. **Start it** with the command, on the machine or cluster, and watch the workers join on
-   the same page. Each one shows what it converts with, how many plays it takes at once, and
-   anything wrong, such as a GPU it can't open.
+   file, or the Secret it makes, with your other secrets.
+3. **Start it** with the command, and watch the workers join on the same page. Each one shows
+   what it converts with, how many plays it takes at once, and anything wrong, such as a GPU
+   it can't open.
 
 | How it starts | File | Command |
 |---|---|---|
 | Kubernetes | `watchmymedia-workers.yaml` | `kubectl apply -f watchmymedia-workers.yaml` (with `-n <namespace>` when the address is a Service's) |
-| Docker | `watchmymedia-worker.env` | `docker run …` with the file ([Docker and Compose](#docker-and-compose)) |
 | Compose | `watchmymedia-worker.yaml` | `docker compose -f watchmymedia-worker.yaml up -d` |
-| The Linux package | `worker.env` | `sudo install -m 0640 -o root -g watchmymedia worker.env /etc/watchmymedia/worker.env`, then `sudo systemctl enable --now watchmymedia-worker` |
 
-[deploy/workers](../deploy/workers/) has each of these files as an example, written from the
-same templates, with a placeholder key, the address `192.0.2.10` and the version `X.Y.Z` to
-replace.
+[deploy/workers](../deploy/workers/) has these files as examples, written from the same
+templates, with a placeholder key, the address `192.0.2.10` and the version `X.Y.Z` to
+replace. A key made this way works for any worker given it as `WATCHMYMEDIA_WORKER_KEY`, as
+the env files there show for `docker run` and the Linux package.
 
 ### Keys in your configuration
 
@@ -161,8 +193,21 @@ kubectl -n media logs ds/watchmymedia-worker
 
 ## Docker and Compose
 
-The worker runs from the server's own image with the command `worker`. With the env file from
-Add a worker, or [docker-intel.env](../deploy/workers/docker-intel.env) with your values in it:
+The worker runs from the server's own image with the command `worker`. Add a worker's Docker
+step gives the line, with this server and its version filled in and the GPU you chose. The
+container asks to join, and `docker logs watchmymedia-worker` shows its code
+([Asking to join](#asking-to-join)). Its key is kept in the `watchmymedia-worker` volume, so it
+joins again by itself when the container is made again:
+
+```bash
+docker run -d --name watchmymedia-worker --restart unless-stopped --network host \
+  -v watchmymedia-worker:/data -e WATCHMYMEDIA_WORKER_SERVER=http://192.0.2.10:27587 \
+  --device /dev/dri ghcr.io/watchmymedia/watchmymedia:X.Y.Z worker
+```
+
+With a key made for it instead ([A key in a file](#a-key-in-a-file)), the env file holds the
+server and the key, as [docker-intel.env](../deploy/workers/docker-intel.env) does with your
+values in it:
 
 ```bash
 docker run -d --name watchmymedia-worker --restart unless-stopped --stop-timeout 60 \
@@ -288,13 +333,32 @@ worker stops and is not started again, since the same key would be refused again
 
 ## macOS and Windows
 
-The Mac and Windows apps have no screen for a worker. Use the program from the server's
-archive instead ([the server on its own](install.md#the-server-on-its-own)), which has ffmpeg
-beside it, where the worker finds it. Add a worker writes no file for these, so make the key
-with any of its choices (the Linux package's `worker.env` is the shortest) and use the
-address and key in it. In the folder you unpacked, run the program with the word `worker`.
-It is named for its version and system there, such as `watchmymedia-X.Y.Z-darwin-arm64`; the
-examples call it `watchmymedia`. On a Mac:
+The Mac and Windows apps can each be a worker, with no server on the computer. On first launch
+the app asks what the computer will do, and **Help my server convert video** makes it a
+worker. It lists the WatchMyMedia servers on the network, or takes an address (**Other
+Server…** on a Mac, **Enter an address…** on a PC). It asks the one you pick to join and shows
+its code ([Asking to join](#asking-to-join)). Then it tests what it converts with, for about a
+minute, and says it is ready. A computer that is a server now switches with **Make This Mac a
+Worker…** in the Mac's menu, or **Make this PC a worker…** in the Windows tray's. That stops
+the server and keeps its library, and **Use as a Server…** switches back.
+
+- **A Mac** converts with VideoToolbox. It converts from when someone logs in, or, with
+  **Starts** set to **Before anyone logs in**, as a system service after a restart with nobody
+  logged in ([Mac app](install.md#mac-app)).
+- **A PC** tests the NVIDIA, Intel or AMD card it finds. It converts from when someone signs
+  in, or, with **Before anyone signs in**, as the Windows service `WatchMyMediaWorker`
+  ([A worker for another server](../windows/README.md#a-worker-for-another-server)).
+- Both keep the computer awake while it's plugged in and while they convert. Their Settings
+  have **Take new plays**, **Plays at once**, the name, **Starts**, **Update automatically**,
+  and **Leave**, which has the server forget the computer. They move to their server's exact
+  version by themselves ([Updating](#updating)).
+
+Without the app, the program from the server's archive runs a worker too
+([the server on its own](install.md#the-server-on-its-own)), with ffmpeg beside it, where the
+worker finds it. In the folder you unpacked, run the program with the word `worker`. It is
+named for its version and system there, such as `watchmymedia-X.Y.Z-darwin-arm64`; the
+examples call it `watchmymedia`. Given a key made for it ([A key in a file](#a-key-in-a-file)),
+on a Mac:
 
 ```bash
 WATCHMYMEDIA_WORKER_SERVER=http://192.0.2.10:27587 \
@@ -311,7 +375,7 @@ $env:WATCHMYMEDIA_WORKER_KEY = "wmw_…"
 ```
 
 It runs until you stop it: Ctrl+C lets it finish what it is converting first, and a second
-Ctrl+C stops it at once. Nothing installs it as a service on these systems.
+Ctrl+C stops it at once. Nothing installs it as a service that way.
 
 ## The library folders
 
@@ -397,9 +461,12 @@ that joins under that name keeps it:
 - **Test again.** It tests what it converts with again, which takes about half a minute; it
   takes no new plays meanwhile, and its plays carry on.
 - **Use it without a GPU**, for a worker that found none: it then converts on its processor.
-- **Remove**, for a worker that isn't running: it forgets the worker and what was set for
-  it. A running worker would join again with its key, so stop it first, or revoke the key.
-  A worker not heard from for a week leaves the list by itself.
+- **Remove.** For a machine that joined by approval, it revokes the machine's key at once:
+  the machine stops converting for this server, and its plays move to another machine where
+  one can take them. To help again it asks again, and is approved once more. A worker on a
+  shared key is removed only once it isn't running, since it would join again with that key:
+  stop it first, or revoke the key. One on a shared key not heard from for a week leaves the
+  list by itself.
 
 | State | What it means |
 |---|---|
@@ -450,8 +517,8 @@ turned away until a worker is on the server's version.
 
 - **Kubernetes**: the image's tag, in the file or with
   `kubectl -n media set image ds/watchmymedia-worker worker=ghcr.io/watchmymedia/watchmymedia:X.Y.Z`.
-- **Docker**: `docker stop watchmymedia-worker`, `docker rm watchmymedia-worker`, then the
-  same `docker run` with the new tag.
+- **Docker**: `docker rm -f watchmymedia-worker`, then the same `docker run` with the new tag.
+  A worker that asked to join keeps its key in its volume and joins again by itself.
 - **Compose**: the tag in the file, then `docker compose -f watchmymedia-worker.yaml up -d`.
 - **The Linux package**: the worker's package installs its server's version itself; the
   server's package updates with the system's other updates.
@@ -480,6 +547,13 @@ turned away until a worker is on the server's version.
   Mac's updates: update the server. The app must be one the account can replace (installed by
   that account), or the update fails without asking for a password: install the new version
   by hand.
+- **The Windows app**: it moves to the server's exact version, newer or older, but never to one
+  before 3.3.0. With **Update automatically** on, a scheduled task installs it with nobody
+  there; with it off, or after a try failed, the tray's menu offers **Install WatchMyMedia
+  X…**, which asks for an administrator. The version comes from the download site's release
+  list, and only an installer whose size, SHA-256, update signature and Authenticode signature
+  all match is installed
+  ([A worker for another server](../windows/README.md#a-worker-for-another-server)).
 
 ## Troubleshooting
 
