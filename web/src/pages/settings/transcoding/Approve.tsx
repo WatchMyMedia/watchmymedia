@@ -188,8 +188,6 @@ export function ApproveWorkerPage() {
       page.drawn = false
       window.removeEventListener('pagehide', going)
       window.removeEventListener('pageshow', back)
-      // A frame a hand-back left in Firefox goes with the page.
-      dropHandBacks()
     }
   }, [])
 

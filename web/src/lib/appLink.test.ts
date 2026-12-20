@@ -6,7 +6,7 @@ import {
   holdClosed, linkSearch, noteApprovalAnswered, noteApprovalEnded, noteApprovingMachine, noteSignedInForApp, noteSignedInToApprove, oweClosed, signedInForApp, signedInToApprove, signsOutAfterApproval,
   takeClosed,
 } from './appLink'
-import { approvalSearch, approveSearch, requestIdOf } from './joinCode'
+import { approvalSearch, approveSearch, GRANT_MS, requestIdOf } from './joinCode'
 
 afterEach(() => {
   forgetSignedInForApp()
@@ -169,6 +169,18 @@ describe('handing back to the app', () => {
     dropHandBacks()
     expect(document.querySelector('iframe')).toBeNull()
     assign.mockRestore()
+  })
+
+  it('in Firefox, a frame not dropped goes by itself once a grant could no longer be used', () => {
+    vi.useFakeTimers()
+    handBack('watchmymedia-worker://closed', true)
+    vi.advanceTimersByTime(GRANT_MS - 1)
+    expect(document.querySelector('iframe')).not.toBeNull()
+    vi.advanceTimersByTime(1)
+    expect(document.querySelector('iframe')).toBeNull()
+    // Dropped after that, there is nothing left of it.
+    dropHandBacks()
+    vi.useRealTimers()
   })
 })
 

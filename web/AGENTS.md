@@ -387,8 +387,10 @@ the user asks in this conversation; see Authority in the root file.
   Mac or the PC. Turn away is
   on Transcoding only. A hand-back goes through `handBack`, after the page
   says what happened, since a browser without the app does nothing with
-  the address; Firefox's frame stays until the approval is confirmed or
-  the page goes, and the server's content policy frames the scheme
+  the address; Firefox's frame belongs to `appLink`, not the page, and
+  stays as the page goes or the sign-in card replaces it, until the
+  approval is confirmed or for as long as a grant lasts (`GRANT_MS`), and
+  the server's content policy frames the scheme
   (`server/internal/api/testdata/csp-default.txt`, which
   `src/lib/workers.test.ts` reads). A signed-out person reaches the page
   through the sign-in in place, which names the request to the server

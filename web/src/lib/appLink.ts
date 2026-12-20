@@ -14,7 +14,7 @@
 
 import type { ApprovalOutcome } from '../api/approvalEnded'
 import type { Named } from './approvalWords'
-import { APP_RETURN } from './joinCode'
+import { APP_RETURN, GRANT_MS } from './joinCode'
 import { isCode, normalizeCode } from './pairing'
 
 /** What /link's address says. */
@@ -207,8 +207,10 @@ const frames = new Set<HTMLIFrameElement>()
  * The Mac's sheet catches the page's own navigation. Firefox shows an
  * error page in the tab for an address no app takes, so there it goes
  * through a frame of its own, which Firefox hands to an app that takes
- * it; the frame stays while Firefox may still be asking whether to open
- * the app, until `dropHandBacks`.
+ * it. The frame is this module's, not the page's: it stays while Firefox
+ * may still be asking whether to open the app, as the page goes or the
+ * sign-in card takes its place, for as long as a grant lasts, or until
+ * the app's approval is confirmed (`dropHandBacks`).
  */
 export function handBack(url: string, firefox = typeof navigator !== 'undefined' && /\bFirefox\//.test(navigator.userAgent)) {
   if (!firefox) {
@@ -220,9 +222,13 @@ export function handBack(url: string, firefox = typeof navigator !== 'undefined'
   frame.src = url
   frames.add(frame)
   document.body.append(frame)
+  setTimeout(() => {
+    frame.remove()
+    frames.delete(frame)
+  }, GRANT_MS)
 }
 
-/** Takes away the frames `handBack` left: the page ended, or the app's approval is confirmed. */
+/** Takes away the frames `handBack` left, once the app's approval is confirmed. */
 export function dropHandBacks() {
   frames.forEach((f) => f.remove())
   frames.clear()

@@ -1288,6 +1288,18 @@ describe('the sign-in made for the approval', () => {
       expect(assign.mock.calls).toEqual([[APP_RETURN.closed]])
     })
 
+    it('in Firefox, the frame for closed stays once the card has taken the page’s place, until the grant could no longer be used', async () => {
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X 15.0; rv:140.0) Gecko/20100101 Firefox/140.0')
+      const { d, lapsed, ended } = await watching()
+      lapsed()
+      ended({ state: 'turned-away', request: ID })
+      await wait(WORKERS_LOOK_EVERY_MS)
+      expect(d.words()).toContain('Robin’s Mac mini was turned away')
+      expect(document.querySelector(`iframe[src="${APP_RETURN.closed}"]`)).not.toBeNull()
+      await wait(GRANT_MS)
+      expect(document.querySelector('iframe')).toBeNull()
+    })
+
     it('a watch that ended by itself owes nothing more, though signing out failed and the server ends the sign-in later', async () => {
       const s = signedOut(() => ({ status: 503, body: { title: 'Service Unavailable', status: 503 } }))
       s.server.on('POST', GRANT, () => ({ status: 200, body: { grant: 'g/1', expiresAt: new Date(Date.now() + 2 * WORKERS_LOOK_EVERY_MS).toISOString() } }))
@@ -1643,13 +1655,17 @@ describe('the hand-back in Firefox', () => {
     expect(frame()).toBeNull()
   })
 
-  it('and the frame goes with the page, however it is left', async () => {
+  it('and the frame stays as the page goes, which leaves the grant to the app, until the grant could no longer be used', async () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0')
     asking()
     const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    fakeTimers()
     await press(d.button('Approve'))
     expect(document.querySelector('iframe[hidden]')).not.toBeNull()
     act(() => d.root.unmount())
+    await wait(GRANT_MS - 1000)
+    expect(document.querySelector('iframe[hidden]')?.getAttribute('src')).toMatch(/grant=/)
+    await wait(1000)
     expect(document.querySelector('iframe')).toBeNull()
   })
 })
