@@ -204,11 +204,13 @@ CI downloads the web artifact from the same run and builds the full app;
 `make windows-app` always builds and embeds the web app.
 
 Keep the message loop on one OS thread and move blocking process/HTTP operations
-out of callbacks. Never inherit elevation for the normal tray/server. Where a
-person's whole desktop runs elevated (UAC off, the built-in Administrator, CI's
-runner), a tray an install opens again starts as a standard user
-(`asUser`), made as UAC makes one: Safer's normal-user level left a token
-Windows still counted as elevated. Every stop in `installer.nsi`'s install
+out of callbacks. Never inherit elevation for the normal tray/server: the
+installer's and SYSTEM's rights never pass to it. A tray an install opens
+again runs with its session's own token as Windows gives it (`asUser`),
+elevated only where the person's whole desktop is (UAC off, the built-in
+Administrator, CI's runner). Don't make a standard user's token from it there:
+Windows refuses that program's notification-area icon, and a tray stopped on
+that error has no quit event, so the next install stops for it. Every stop in `installer.nsi`'s install
 goes through its `Stop` macro: the update task runs the installer silently
 and learns why it stopped only from the `/REASON=` file Stop writes.
 Suspend the

@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strings"
 	"syscall"
 	"time"
 	"unsafe"
@@ -248,7 +247,8 @@ func quitEverySession(exe string, args []string) error {
 }
 
 // reopenSessions opens the trays an install quit again, as their users,
-// in sessions they are still signed in to, and never elevated (asUser).
+// in sessions they are still signed in to, with each session's own token
+// (asUser).
 func reopenSessions(exe string) error {
 	want := reopening()
 	_ = setReopen(nil)
@@ -280,98 +280,24 @@ func reopenSessions(exe string) error {
 }
 
 // asUser is the token a tray opens with in a session: a copy of the
-// session's own, which the caller closes. Where the person's whole desktop
-// runs elevated, as with UAC off or as the built-in Administrator, the
-// session's token is an administrator's, and the app never runs as one: the
-// copy is then a standard user's, as Windows makes for a person with UAC
-// on: the same person, with Administrators only to deny access, without an
-// administrator's privileges and at medium integrity. Skipping such a
-// session instead left its icon gone after every update until the person
-// signed in again (run 50498063443). how says which it was, for the log.
+// session's own, as Windows gives it (WTSQueryUserToken), which the caller
+// closes. Under UAC that is the person's standard user token. Where their
+// whole desktop runs elevated (UAC off, the built-in Administrator, CI's
+// runner) it is their administrator's, as the tray they had ran and as it
+// would after they signed in again: never SYSTEM's, never the linked
+// elevated token, never raised. A standard user's token made from it
+// there couldn't show the tray at all: Windows refuses its notification-
+// area icon ("Access is denied", run 50585111054), and such a tray stopped
+// on that error without a quit event, so the next install stopped for it
+// (run 50581192955). how says which it was, for the log.
 func asUser(session windows.Token) (token windows.Token, how string, err error) {
-	if !session.IsElevated() {
-		err = windows.DuplicateTokenEx(session, windows.MAXIMUM_ALLOWED, nil, windows.SecurityImpersonation, windows.TokenPrimary, &token)
-		return token, "", err
+	if err = windows.DuplicateTokenEx(session, windows.MAXIMUM_ALLOWED, nil, windows.SecurityImpersonation, windows.TokenPrimary, &token); err != nil {
+		return 0, "", err
 	}
-	// As UAC makes a standard user's token from an administrator's: every
-	// administrator's group only to deny access, no privilege but the one
-	// to pass through folders, and marked as a standard user's (LUA_TOKEN).
-	groups, err := session.GetTokenGroups()
-	if err != nil {
-		return 0, "", fmt.Errorf("a standard user's token: %w", err)
+	if token.IsElevated() {
+		how = ", elevated as everything on its desktop runs"
 	}
-	var deny []windows.SIDAndAttributes
-	for _, g := range groups.AllGroups() {
-		if administrators(g.Sid) {
-			deny = append(deny, windows.SIDAndAttributes{Sid: g.Sid})
-		}
-	}
-	const disableMaxPrivilege, luaToken = 0x1, 0x4
-	var first uintptr
-	if len(deny) > 0 {
-		first = uintptr(unsafe.Pointer(&deny[0]))
-	}
-	if r, _, e := createRestrictedToken.Call(uintptr(session), disableMaxPrivilege|luaToken, uintptr(len(deny)), first, 0, 0, 0, 0,
-		uintptr(unsafe.Pointer(&token))); r == 0 {
-		return 0, "", fmt.Errorf("a standard user's token: %w", e)
-	}
-	medium, err := windows.CreateWellKnownSid(windows.WinMediumLabelSid)
-	if err == nil {
-		label := windows.Tokenmandatorylabel{Label: windows.SIDAndAttributes{Sid: medium, Attributes: windows.SE_GROUP_INTEGRITY}}
-		err = windows.SetTokenInformation(token, windows.TokenIntegrityLevel, (*byte)(unsafe.Pointer(&label)), label.Size())
-	}
-	if err == nil && token.IsElevated() {
-		err = fmt.Errorf("Windows left it elevated, with %s", stillAdmin(token))
-	}
-	if err != nil {
-		token.Close()
-		return 0, "", fmt.Errorf("a standard user's token: %w", err)
-	}
-	return token, " as a standard user, since its desktop runs elevated", nil
-}
-
-var createRestrictedToken = windows.NewLazySystemDLL("advapi32.dll").NewProc("CreateRestrictedToken")
-
-// administrators: a group whose members UAC runs as a standard user, as
-// it lists them: the PC's own Administrators, Power Users and operators,
-// an administrator signed in with a local account, and a domain's
-// administrators and controllers.
-func administrators(sid *windows.SID) bool {
-	s := sid.String()
-	if s == "S-1-5-114" {
-		return true
-	}
-	if rid, ok := strings.CutPrefix(s, "S-1-5-32-"); ok {
-		return slices.Contains([]string{"544", "547", "548", "549", "550", "551", "552", "554", "556", "557", "569"}, rid)
-	}
-	if strings.HasPrefix(s, "S-1-5-21-") {
-		rid := s[strings.LastIndexByte(s, '-')+1:]
-		return slices.Contains([]string{"498", "512", "516", "517", "518", "519", "520", "521"}, rid)
-	}
-	return false
-}
-
-// stillAdmin names what keeps a token elevated: its enabled
-// administrators' groups and its privileges, for the log.
-func stillAdmin(token windows.Token) string {
-	var held []string
-	if groups, err := token.GetTokenGroups(); err == nil {
-		for _, g := range groups.AllGroups() {
-			if administrators(g.Sid) && g.Attributes&windows.SE_GROUP_ENABLED != 0 {
-				held = append(held, g.Sid.String())
-			}
-		}
-	}
-	var n uint32
-	_ = windows.GetTokenInformation(token, windows.TokenPrivileges, nil, 0, &n)
-	if n >= 4 {
-		buf := make([]byte, n)
-		if windows.GetTokenInformation(token, windows.TokenPrivileges, &buf[0], n, &n) == nil {
-			privileges := (*windows.Tokenprivileges)(unsafe.Pointer(&buf[0]))
-			held = append(held, fmt.Sprintf("%d privileges", privileges.PrivilegeCount))
-		}
-	}
-	return "groups and privileges " + strings.Join(held, ", ")
+	return token, how, nil
 }
 
 // eachSession calls f for each signed-in session, with its user's token,

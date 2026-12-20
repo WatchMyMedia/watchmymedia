@@ -21,35 +21,29 @@ import (
 const standInTray = "WATCHMYMEDIA_STAND_IN_TRAY"
 
 // A tray an install opens again shows its icon and quits when the next
-// install asks, as a standard user on a desktop that runs elevated (the
-// runner's, a PC's with UAC off) as on the person's own. Run 50581192955's
-// never asked for its quit event: the next install's quitter found nothing
-// to ask, the tray stayed, and that install stopped as "still running in
-// another Windows session".
-func TestATrayOpenedAsAStandardUserShowsItsIconAndQuitsWhenAsked(t *testing.T) {
-	self := elevatedDesktop(t)
-	token, _, err := asUser(self)
+// install asks, on a desktop that runs elevated (the runner's, a PC's with
+// UAC off) as on the person's own. Run 50581192955's, opened as a standard
+// user there, never got to its quit event: Windows refused its icon. The
+// next install's quitter found nothing to ask, the tray stayed, and that
+// install stopped as "still running in another Windows session".
+func TestATrayOpenedOnAnElevatedDesktopShowsItsIconAndQuitsWhenAsked(t *testing.T) {
+	token, _, err := asUser(elevatedDesktop(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer token.Close()
-	if said, err := standIn(0); err != nil {
-		t.Fatalf("a tray of the desktop's own: %v\n%s", err, said)
-	}
 	if said, err := standIn(token); err != nil {
-		t.Fatalf("a tray as a standard user: %v\n%s", err, said)
+		t.Fatalf("%v\n%s", err, said)
 	}
 }
 
-// standIn runs TestStandInTray with token (the caller's own when 0), waits
+// standIn runs TestStandInTray with token, waits
 // until it can be asked to quit, asks as an install does, and waits for it
 // to end. It returns what the stand-in said.
 func standIn(token windows.Token) (string, error) {
 	cmd := exec.Command(os.Args[0], "-test.run=^TestStandInTray$")
 	cmd.Env = append(os.Environ(), standInTray+"=1")
-	if token != 0 {
-		cmd.SysProcAttr = &syscall.SysProcAttr{Token: syscall.Token(token)}
-	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Token: syscall.Token(token)}
 	r, w, err := os.Pipe()
 	if err != nil {
 		return "", err
@@ -107,7 +101,7 @@ func standIn(token windows.Token) (string, error) {
 // notification-area icon, the quit event), saying which step failed.
 func TestStandInTray(t *testing.T) {
 	if os.Getenv(standInTray) == "" {
-		t.Skip("run by TestATrayOpenedAsAStandardUserShowsItsIconAndQuitsWhenAsked")
+		t.Skip("run by TestATrayOpenedOnAnElevatedDesktopShowsItsIconAndQuitsWhenAsked")
 	}
 	runtime.LockOSThread()
 	step := func(what string, err error) {

@@ -237,9 +237,14 @@ may open, and logs to `update.log` there.
 The installer quits the trays in every signed-in session when SYSTEM runs it,
 checks that nothing else uses the files before it stops a service, renames the
 programs it replaces to `.old`, and, if it stops, puts back the files and
-starts again the services and trays it stopped. It closes the folder it installs
-in to the PC's users (`-secure-install-dir`), and SYSTEM refuses to run the app
-from a folder they can change.
+starts again the services and trays it stopped. Each tray opens again with
+its person's own session token, as Windows gives it: their standard user one
+under UAC, and their elevated one only where their whole desktop already runs
+elevated (UAC off, the built-in Administrator), as the tray they had did.
+Windows doesn't let a standard user's program add a notification-area icon on
+such a desktop. It closes the folder it installs in to the PC's users
+(`-secure-install-dir`), and SYSTEM refuses to run the app from a folder they
+can change.
 
 ```powershell
 .\WatchMyMedia.exe -no-browser -service worker-install -pipe <pipe>   # the key comes over the pipe
@@ -337,7 +342,8 @@ The installer runs elevated to write Program Files, shortcuts and the server's
 private/domain network firewall rule. Its `-desktop-action` helper obtains the
 interactive Explorer user's token and environment before launching the normal app
 or changing that user's sign-in setting. It refuses to launch an elevated server
-through an elevated desktop shell. No interactive shell or failed identity
+through an elevated desktop shell when it starts the app itself, after an
+install; trays the update task closed open again as they ran (above). No interactive shell or failed identity
 transition produces an error and leaves launch to the Start menu; it does not
 fall back to running the server as the installing administrator.
 
