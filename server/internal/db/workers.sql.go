@@ -9,9 +9,10 @@ import (
 	"context"
 )
 
-const bindWorkerKey = `-- name: BindWorkerKey :execrows
+const bindWorkerKey = `-- name: BindWorkerKey :many
 UPDATE worker_keys SET public_key = ?, hash = ?, shared_id = ?
 WHERE id = ? AND machine IS NULL AND public_key IS NULL AND revoked_at IS NULL
+RETURNING id, name, hash, created_at, last_used_at, revoked_at, machine, public_key, machine_id, shared_id, bind_by
 `
 
 type BindWorkerKeyParams struct {
@@ -23,18 +24,46 @@ type BindWorkerKeyParams struct {
 
 // Binds a key made before to its public key, replacing the key's SHA-256
 // with the public key's. The first bind wins: once bound, or revoked, the
-// key binds nothing more.
-func (q *Queries) BindWorkerKey(ctx context.Context, arg BindWorkerKeyParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, bindWorkerKey,
+// key binds nothing more. The keys written are returned, so the server
+// keeps them in memory without reading the keys again.
+func (q *Queries) BindWorkerKey(ctx context.Context, arg BindWorkerKeyParams) ([]WorkerKey, error) {
+	rows, err := q.db.QueryContext(ctx, bindWorkerKey,
 		arg.PublicKey,
 		arg.Hash,
 		arg.SharedID,
 		arg.ID,
 	)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected()
+	defer rows.Close()
+	items := []WorkerKey{}
+	for rows.Next() {
+		var i WorkerKey
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Hash,
+			&i.CreatedAt,
+			&i.LastUsedAt,
+			&i.RevokedAt,
+			&i.Machine,
+			&i.PublicKey,
+			&i.MachineID,
+			&i.SharedID,
+			&i.BindBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const createMachineKey = `-- name: CreateMachineKey :one
@@ -364,8 +393,9 @@ func (q *Queries) RecordWorkerJoin(ctx context.Context, arg RecordWorkerJoinPara
 	return i, err
 }
 
-const renameMachineKeys = `-- name: RenameMachineKeys :execrows
+const renameMachineKeys = `-- name: RenameMachineKeys :many
 UPDATE worker_keys SET machine = ?1 WHERE machine = ?2
+RETURNING id, name, hash, created_at, last_used_at, revoked_at, machine, public_key, machine_id, shared_id, bind_by
 `
 
 type RenameMachineKeysParams struct {
@@ -373,12 +403,39 @@ type RenameMachineKeysParams struct {
 	OldName *string `json:"old_name"`
 }
 
-func (q *Queries) RenameMachineKeys(ctx context.Context, arg RenameMachineKeysParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, renameMachineKeys, arg.NewName, arg.OldName)
+func (q *Queries) RenameMachineKeys(ctx context.Context, arg RenameMachineKeysParams) ([]WorkerKey, error) {
+	rows, err := q.db.QueryContext(ctx, renameMachineKeys, arg.NewName, arg.OldName)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected()
+	defer rows.Close()
+	items := []WorkerKey{}
+	for rows.Next() {
+		var i WorkerKey
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Hash,
+			&i.CreatedAt,
+			&i.LastUsedAt,
+			&i.RevokedAt,
+			&i.Machine,
+			&i.PublicKey,
+			&i.MachineID,
+			&i.SharedID,
+			&i.BindBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const renameWorker = `-- name: RenameWorker :execrows
@@ -398,28 +455,85 @@ func (q *Queries) RenameWorker(ctx context.Context, arg RenameWorkerParams) (int
 	return result.RowsAffected()
 }
 
-const revokeMachineKeys = `-- name: RevokeMachineKeys :execrows
+const revokeMachineKeys = `-- name: RevokeMachineKeys :many
 UPDATE worker_keys SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE machine = ? AND revoked_at IS NULL
+RETURNING id, name, hash, created_at, last_used_at, revoked_at, machine, public_key, machine_id, shared_id, bind_by
 `
 
-func (q *Queries) RevokeMachineKeys(ctx context.Context, machine *string) (int64, error) {
-	result, err := q.db.ExecContext(ctx, revokeMachineKeys, machine)
+// Revoking and renaming return the keys written, as binding does.
+func (q *Queries) RevokeMachineKeys(ctx context.Context, machine *string) ([]WorkerKey, error) {
+	rows, err := q.db.QueryContext(ctx, revokeMachineKeys, machine)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected()
+	defer rows.Close()
+	items := []WorkerKey{}
+	for rows.Next() {
+		var i WorkerKey
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Hash,
+			&i.CreatedAt,
+			&i.LastUsedAt,
+			&i.RevokedAt,
+			&i.Machine,
+			&i.PublicKey,
+			&i.MachineID,
+			&i.SharedID,
+			&i.BindBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
-const revokeWorkerKey = `-- name: RevokeWorkerKey :execrows
+const revokeWorkerKey = `-- name: RevokeWorkerKey :many
 UPDATE worker_keys SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND revoked_at IS NULL
+RETURNING id, name, hash, created_at, last_used_at, revoked_at, machine, public_key, machine_id, shared_id, bind_by
 `
 
-func (q *Queries) RevokeWorkerKey(ctx context.Context, id int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, revokeWorkerKey, id)
+func (q *Queries) RevokeWorkerKey(ctx context.Context, id int64) ([]WorkerKey, error) {
+	rows, err := q.db.QueryContext(ctx, revokeWorkerKey, id)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected()
+	defer rows.Close()
+	items := []WorkerKey{}
+	for rows.Next() {
+		var i WorkerKey
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Hash,
+			&i.CreatedAt,
+			&i.LastUsedAt,
+			&i.RevokedAt,
+			&i.Machine,
+			&i.PublicKey,
+			&i.MachineID,
+			&i.SharedID,
+			&i.BindBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const seenWorker = `-- name: SeenWorker :exec

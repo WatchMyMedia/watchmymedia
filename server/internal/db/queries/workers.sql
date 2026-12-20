@@ -9,10 +9,12 @@ RETURNING *;
 
 -- Binds a key made before to its public key, replacing the key's SHA-256
 -- with the public key's. The first bind wins: once bound, or revoked, the
--- key binds nothing more.
--- name: BindWorkerKey :execrows
+-- key binds nothing more. The keys written are returned, so the server
+-- keeps them in memory without reading the keys again.
+-- name: BindWorkerKey :many
 UPDATE worker_keys SET public_key = ?, hash = ?, shared_id = ?
-WHERE id = ? AND machine IS NULL AND public_key IS NULL AND revoked_at IS NULL;
+WHERE id = ? AND machine IS NULL AND public_key IS NULL AND revoked_at IS NULL
+RETURNING *;
 
 -- A key of a machine's own, its public key, kept when an admin approved
 -- it (00068_worker_machine_keys.sql).
@@ -20,11 +22,14 @@ WHERE id = ? AND machine IS NULL AND public_key IS NULL AND revoked_at IS NULL;
 INSERT INTO worker_keys (name, hash, machine, public_key, machine_id) VALUES (?, ?, ?, ?, ?)
 RETURNING *;
 
--- name: RevokeMachineKeys :execrows
-UPDATE worker_keys SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE machine = ? AND revoked_at IS NULL;
+-- Revoking and renaming return the keys written, as binding does.
+-- name: RevokeMachineKeys :many
+UPDATE worker_keys SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE machine = ? AND revoked_at IS NULL
+RETURNING *;
 
--- name: RenameMachineKeys :execrows
-UPDATE worker_keys SET machine = sqlc.arg(new_name) WHERE machine = sqlc.arg(old_name);
+-- name: RenameMachineKeys :many
+UPDATE worker_keys SET machine = sqlc.arg(new_name) WHERE machine = sqlc.arg(old_name)
+RETURNING *;
 
 -- Every key, revoked ones too: the server keeps in memory the hashes of
 -- those that still let a worker join, and whether any was ever made.
@@ -34,8 +39,9 @@ SELECT * FROM worker_keys ORDER BY id;
 -- name: TouchWorkerKey :exec
 UPDATE worker_keys SET last_used_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?;
 
--- name: RevokeWorkerKey :execrows
-UPDATE worker_keys SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND revoked_at IS NULL;
+-- name: RevokeWorkerKey :many
+UPDATE worker_keys SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND revoked_at IS NULL
+RETURNING *;
 
 -- A worker joined: its record is made the first time, and what it sent
 -- replaces what it sent before; the admin's settings for it stay.
