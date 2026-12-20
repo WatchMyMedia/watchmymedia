@@ -107,13 +107,13 @@ func (b *updateBench) left(t *testing.T) []string {
 func TestTheVersionTheWorkerAsksForIsInstalledAndWaitedFor(t *testing.T) {
 	ctx := context.Background()
 	b := newUpdateBench(t)
-	if err := b.u.Install(ctx, "v3.3.0", false); err != nil || len(b.ran)+len(b.logged) != 0 {
+	if err := b.u.Install(ctx, "v3.3.0", ByService); err != nil || len(b.ran)+len(b.logged) != 0 {
 		t.Fatalf("the version installed: %v %v %v", err, b.ran, b.logged)
 	}
 
 	// The right version, signed by WatchMyMedia and the feed, saying it is
 	// 3.3.1: the installer runs, silently, and opens the trays after.
-	if err := b.u.Install(ctx, "3.3.1", false); err != nil {
+	if err := b.u.Install(ctx, "3.3.1", ByService); err != nil {
 		t.Fatal(err, b.logged)
 	}
 	if len(b.ran) != 1 || b.ran[0] != "WatchMyMedia-3.3.1-x64-setup.exe /S /START WatchMyMedia 3.3.1's installer" {
@@ -134,7 +134,7 @@ func TestTheVersionTheWorkerAsksForIsInstalledAndWaitedFor(t *testing.T) {
 	// Another try while one is installing starts nothing, asked or not.
 	b.rec.a = Attempt{Version: "3.3.1", At: b.now, Running: true}
 	b.now = b.now.Add(10 * time.Minute)
-	if err := b.u.Install(ctx, "3.3.1", true); err != nil || len(b.ran) != 1 {
+	if err := b.u.Install(ctx, "3.3.1", ByAdmin); err != nil || len(b.ran) != 1 {
 		t.Errorf("ran it twice: %v %v", err, b.ran)
 	}
 }
@@ -165,7 +165,7 @@ func TestNothingIsInstalledThatCantBeTrusted(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			b := newUpdateBench(t)
 			c.setup(b)
-			_ = b.u.Install(ctx, c.ask, false)
+			_ = b.u.Install(ctx, c.ask, ByService)
 			if len(b.ran) != 0 || len(b.left(t)) != 0 {
 				t.Fatalf("installed %v, left %v", b.ran, b.left(t))
 			}
@@ -197,12 +197,12 @@ func TestARefusalIsLoggedOnce(t *testing.T) {
 	b := newUpdateBench(t)
 	for range 3 {
 		b.now = b.now.Add(24 * time.Hour)
-		_ = b.u.Install(context.Background(), "3.2.3", false)
+		_ = b.u.Install(context.Background(), "3.2.3", ByService)
 	}
 	if len(b.logged) != 1 {
 		t.Errorf("logged %q", b.logged)
 	}
-	if err := b.u.Install(context.Background(), "3.2.3", true); err == nil || !strings.Contains(err.Error(), "older than 3.3.0") {
+	if err := b.u.Install(context.Background(), "3.2.3", ByAdmin); err == nil || !strings.Contains(err.Error(), "older than 3.3.0") {
 		t.Errorf("asked for, it says %v", err)
 	}
 }
@@ -217,7 +217,7 @@ func TestAFailedInstallWaitsLongerEachTime(t *testing.T) {
 	// What the installer said is kept with its code, for the tray and the
 	// log, and the file goes.
 	b.said = "C:\\Program Files\\WatchMyMedia\\x was made by another account,\r\nso WatchMyMedia won't keep its files there."
-	err := b.u.Install(ctx, "3.3.1", false)
+	err := b.u.Install(ctx, "3.3.1", ByService)
 	if want := "the installer for WatchMyMedia 3.3.1 stopped with code 1, and changed nothing: C:\\Program Files\\WatchMyMedia\\x was made by another account, so WatchMyMedia won't keep its files there."; err == nil || err.Error() != want {
 		t.Fatalf("a failed install: %v", err)
 	}
@@ -229,17 +229,17 @@ func TestAFailedInstallWaitsLongerEachTime(t *testing.T) {
 	}
 	b.said = ""
 	b.now = b.now.Add(59 * time.Minute)
-	_ = b.u.Install(ctx, "3.3.1", false)
+	_ = b.u.Install(ctx, "3.3.1", ByService)
 	if len(b.ran) != 1 {
 		t.Fatalf("tried again within the hour: %v", b.ran)
 	}
 	b.now = b.now.Add(2 * time.Minute)
-	_ = b.u.Install(ctx, "3.3.1", false)
+	_ = b.u.Install(ctx, "3.3.1", ByService)
 	if len(b.ran) != 2 || b.rec.a.Failures != 2 {
 		t.Fatalf("didn't try after the hour: %v %+v", b.ran, b.rec.a)
 	}
 	b.now = b.now.Add(90 * time.Minute)
-	_ = b.u.Install(ctx, "3.3.1", false)
+	_ = b.u.Install(ctx, "3.3.1", ByService)
 	if len(b.ran) != 2 {
 		t.Errorf("tried again within two hours of a second failure: %v", b.ran)
 	}
@@ -247,13 +247,102 @@ func TestAFailedInstallWaitsLongerEachTime(t *testing.T) {
 		t.Errorf("fetched the checked installer %d times", b.fetched)
 	}
 	b.code = 0
-	if err := b.u.Install(ctx, "3.3.1", true); err != nil || len(b.ran) != 3 {
+	if err := b.u.Install(ctx, "3.3.1", ByAdmin); err != nil || len(b.ran) != 3 {
 		t.Errorf("a person's ask waited: %v %v", err, b.ran)
 	}
 	for n, want := range map[int]time.Duration{1: time.Hour, 2: 2 * time.Hour, 5: 16 * time.Hour, 6: 24 * time.Hour, 40: 24 * time.Hour} {
 		if got := Retry(n); got != want {
 			t.Errorf("after %d failures, waits %v, not %v", n, got, want)
 		}
+	}
+}
+
+// A signed-in worker's update.json is its person's to write, so SYSTEM
+// takes from it only a newer release of the kind installed; anything else
+// waits for an administrator at the tray, who may install it. The
+// service's own folder, which only SYSTEM, Administrators and the service
+// write, is followed exactly, down too, as a worker runs its server's
+// release.
+func TestOnlyTheServiceMovesSYSTEMToAnyVersion(t *testing.T) {
+	now := time.Date(2026, 12, 19, 9, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		v, installed string
+		byHand       string // "" when a signed-in worker's ask is installed
+	}{
+		{"3.3.1", "3.3.0", ""},
+		{"3.4.0", "3.3.1", ""},
+		{"3.4.0-beta.2", "3.4.0-beta.1", ""},
+		{"3.4.0", "3.4.0-beta.2", ""},
+		{"3.3.0", "3.3.1", "it's older than 3.3.1, the version on this PC"},
+		{"3.4.0-beta.1", "3.3.1", "it's a beta, and this PC runs releases"},
+		{"3.4.0-beta.1", "3.4.0-beta.2", "it's older than 3.4.0-beta.2, the version on this PC"},
+		{"3.3.1", "development", "this PC can't tell it's newer than its own development"},
+	} {
+		try, why, byHand := Decide(c.v, c.installed, Attempt{}, now, ByWorker)
+		if try != (c.byHand == "") || byHand != c.byHand || (why == "") != (c.byHand == "") {
+			t.Errorf("%s over %s, asked by a signed-in worker: %v %q %q", c.v, c.installed, try, why, byHand)
+		}
+		for _, by := range []Asker{ByService, ByAdmin} {
+			if try, why, byHand := Decide(c.v, c.installed, Attempt{}, now, by); !try || why != "" || byHand != "" {
+				t.Errorf("%s over %s, asked by %d: %v %q %q", c.v, c.installed, by, try, why, byHand)
+			}
+		}
+	}
+
+	// Through the task: nothing runs, the tray learns an administrator
+	// installs it, and it is logged once.
+	b := newUpdateBench(t)
+	b.u.Installed = "3.3.2"
+	for range 3 {
+		b.now = b.now.Add(24 * time.Hour)
+		if err := b.u.Install(context.Background(), "3.3.1", ByWorker); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(b.ran) != 0 || len(b.logged) != 1 || !strings.Contains(b.logged[0], "left to an administrator: it's older than 3.3.2") {
+		t.Fatalf("ran %q, logged %q", b.ran, b.logged)
+	}
+	if in := b.rec.a.Install("3.3.1", "3.3.2", false); in.ByHand != "it's older than 3.3.2, the version on this PC" {
+		t.Errorf("the tray reads %+v", in)
+	}
+	if worker.UpdateHold(worker.Status{Error: worker.ErrVersion, Update: &worker.Update{Version: "3.3.1"}}, b.rec.a.Install("3.3.1", "3.3.2", false)) != worker.HoldByHand {
+		t.Error("the tray doesn't offer the administrator's install")
+	}
+	if err := b.u.Install(context.Background(), "3.3.1", ByService); err != nil || len(b.ran) != 1 {
+		t.Errorf("the service's worker wasn't followed down: %v %q", err, b.ran)
+	}
+}
+
+// The wait after a failure is for every version: asking for one and
+// another in turn doesn't start an installer at each look, and one try
+// runs at a time, whatever its version.
+func TestFailuresWaitWhicheverVersionIsAsked(t *testing.T) {
+	ctx := context.Background()
+	b := newUpdateBench(t)
+	b.code = 1
+	_ = b.u.Install(ctx, "3.3.1", ByService)
+	if len(b.ran) != 1 {
+		t.Fatalf("ran %q", b.ran)
+	}
+	for i, v := range []string{"3.3.2", "3.3.1", "3.3.3", "3.3.1"} {
+		b.now = b.now.Add(10 * time.Minute)
+		_ = b.u.Install(ctx, v, ByService)
+		if len(b.ran) != 1 || b.fetched != 1 {
+			t.Fatalf("look %d, for %s, ran %q (fetched %d) within the hour of a failure", i, v, b.ran, b.fetched)
+		}
+	}
+	if a := b.rec.a; a.Failures != 1 {
+		t.Errorf("kept %+v", a)
+	}
+	b.now = b.now.Add(30 * time.Minute)
+	_ = b.u.Install(ctx, "3.3.1", ByService)
+	if len(b.ran) != 2 || b.rec.a.Failures != 2 {
+		t.Fatalf("after the hour: ran %q, kept %+v", b.ran, b.rec.a)
+	}
+	// One try at a time, of any version.
+	b.rec.a = Attempt{Version: "3.3.1", At: b.now, Running: true}
+	if try, _, _ := Decide("3.3.2", "3.3.0", b.rec.a, b.now.Add(time.Minute), ByAdmin); try {
+		t.Error("started 3.3.2 while 3.3.1 installs")
 	}
 }
 
@@ -332,6 +421,7 @@ func TestTheTrayTellsEachTryApart(t *testing.T) {
 		{"not signed", Attempt{Version: "3.3.1", Problem: "x", Unsigned: true}, worker.Install{Problem: "x", Unsigned: true, Installed: "3.3.0"}},
 		{"the folder refused", Attempt{Version: "3.3.1", Problem: "x", Blocked: blocking, Refused: refused}, worker.Install{Problem: "x", Blocked: blocking, Refused: refused, Installed: "3.3.0"}},
 		{"failed", Attempt{Version: "3.3.1", Problem: "code 1603"}, worker.Install{Problem: "code 1603", Installed: "3.3.0"}},
+		{"left to an administrator", Attempt{Version: "3.3.1", Problem: "x", ByHand: "it's a beta"}, worker.Install{ByHand: "it's a beta", Installed: "3.3.0"}},
 	} {
 		if got := c.a.Install("v3.3.1", "3.3.0", false); got != c.want {
 			t.Errorf("%s: %+v, not %+v", c.name, got, c.want)

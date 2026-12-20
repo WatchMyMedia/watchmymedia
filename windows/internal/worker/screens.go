@@ -264,6 +264,12 @@ func (u Setup) screen(p Page, v View, d Details) Screen {
 			sc.Mark = MarkWarning
 			sc.Body = "This copy of WatchMyMedia can't update itself. Install " + version + " on this PC, and it joins by itself."
 			sc.Primary = install
+		case HoldByHand:
+			// A signed-in worker's ask, which its person could write:
+			// SYSTEM installs only a newer release of the kind installed.
+			sc.Mark = MarkWarning
+			sc.Body = "This PC doesn't move to " + version + " by itself: " + u.Install.ByHand + ". Install " + version + " on this PC yourself, and it joins."
+			sc.Primary = install
 		case HoldFolder:
 			sc.Mark = MarkError
 			sc.Body = "This PC can't install " + version + ": " + cmp.Or(u.Install.Refused, u.Install.Blocked+" was made by another account.")

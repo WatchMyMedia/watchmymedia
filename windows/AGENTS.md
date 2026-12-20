@@ -134,11 +134,17 @@ This is a separate, pure-Go module. The server remains in `server/`.
     program writes a Windows event, and the scheduled task
     `\WatchMyMedia\Worker update`, which the installer registers and only the
     uninstaller deletes, runs as SYSTEM on that event and daily
-    (`-service worker-update`). It installs the version the program's
-    `update.json` names, signed in or as the service, from a folder only
-    SYSTEM and Administrators may write (`-update-to` names one by hand), and
-    keeps its record in `HKLM\SOFTWARE\WatchMyMedia\Worker update` (`Last`):
-    a failed version waits an hour, then longer each time (`Retry`). With
+    (`-service worker-update`). It follows the service's `update.json` to
+    any version only when `readOurs` finds the folder and the file only
+    SYSTEM's, Administrators' and the service's (owner and every grant
+    checked); a signed-in worker's is its person's to write, so from it
+    `Decide` takes only a newer release of the kind installed (`ByWorker`)
+    and leaves the rest to an administrator at the tray (`-update-to`).
+    Keep that split: SYSTEM never installs an older release or a beta on a
+    standard user's word. It keeps its record in
+    `HKLM\SOFTWARE\WatchMyMedia\Worker update` (`Last`): after a failure
+    every version waits an hour, then longer each time (`Retry`), so asking
+    for versions in turn doesn't skip the wait. With
     Update automatically off, or after a failure, the menu offers the install,
     and Windows asks for an administrator only after that click. The
     installer closes the trays in every session and reopens them, and on a

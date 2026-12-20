@@ -273,6 +273,7 @@ const (
 	HoldOff             // Update automatically is off
 	HoldFolder          // another account made the folder updates wait in
 	HoldNoTask          // the task that installs updates isn't on this PC
+	HoldByHand          // the update task leaves it to an administrator
 	HoldUnsigned        // what it downloaded wasn't signed by WatchMyMedia
 	HoldFailed          // the last try failed
 	HoldNotRelease      // the server's version isn't a release
@@ -300,6 +301,8 @@ func UpdateHold(s Status, in Install) Hold {
 		return HoldFolder
 	case in.NoTask:
 		return HoldNoTask
+	case in.ByHand != "":
+		return HoldByHand
 	case in.Unsigned:
 		return HoldUnsigned
 	case in.Problem != "":
@@ -311,7 +314,7 @@ func UpdateHold(s Status, in Install) Hold {
 // ByHand: someone may install the server's release now, from the menu or
 // setup, which Windows asks an administrator for.
 func (h Hold) ByHand() bool {
-	return h == HoldOff || h == HoldFolder || h == HoldNoTask || h == HoldUnsigned || h == HoldFailed
+	return h == HoldOff || h == HoldFolder || h == HoldNoTask || h == HoldByHand || h == HoldUnsigned || h == HoldFailed
 }
 
 // UpdateHour is when the update task looks again each day: at 03:00, by
@@ -434,6 +437,8 @@ func Describe(v View, in Install) (string, string) {
 		return on, "Delete " + in.Blocked + " first"
 	case HoldNoTask:
 		return on, "This PC can't get " + s.Update.Version + " by itself"
+	case HoldByHand:
+		return on, "Install " + s.Update.Version + " as an administrator"
 	case HoldUnsigned:
 		return on, "The download didn't check out · trying again"
 	case HoldFailed:

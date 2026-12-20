@@ -223,13 +223,18 @@ installer needs an administrator. The installer registers the scheduled task
 when a worker writes that it needs a version (a Windows event from
 `WatchMyMedia worker`: the service's host, or a signed-in tray with Update
 automatically on) and once a day. It installs the version the program's
-`update.json` names, the service's or a signed-in worker's (read as that
-person), never one older than 3.3.0. It checks the installer's two signatures
+`update.json` names, never one older than 3.3.0 or one its publisher
+withdrew. The service's it follows exactly, older or a beta too, once its
+folder and the file are known to be only SYSTEM's, Administrators' and the
+service's. A signed-in worker's is read as that person, who may write it, so
+from it the task installs only a newer release of the kind installed (a beta
+only over a beta); anything else waits for an administrator, who installs it
+from the tray. It checks the installer's two signatures
 and that its version resource says that version, keeps a checked installer for
 the next try, waits for the installer and records each try, its exit code and
 why it failed in `HKLM\SOFTWARE\WatchMyMedia\Worker update`, where the tray
-reads it. After a failure it waits an hour, then twice as long each time, a day
-at most. Someone can also install it from the tray's menu, which runs the same
+reads it. After a failure it waits an hour before it tries any version, then
+twice as long each time, a day at most. Someone can also install it from the tray's menu, which runs the same
 step with `-update-to` after Windows asks for an administrator. It works in
 `%ProgramData%\WatchMyMedia Worker Update`, which only SYSTEM and Administrators
 may open, and logs to `update.log` there.

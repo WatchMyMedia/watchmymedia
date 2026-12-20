@@ -44,13 +44,13 @@ func updateWorker(o Options) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Minute)
 	defer cancel()
 	if o.UpdateTo != "" {
-		return u.Install(ctx, o.UpdateTo, true)
+		return u.Install(ctx, o.UpdateTo, ByAdmin)
 	}
-	v, err := askedVersion()
+	v, by, err := askedVersion(l.line)
 	if err != nil || v == "" {
 		return err
 	}
-	return u.Install(ctx, v, false)
+	return u.Install(ctx, v, by)
 }
 
 // updateWorkDir is where updates wait, checked, to run: a folder only
@@ -96,29 +96,48 @@ func UpdateLog(line string) {
 	l.line(line)
 }
 
-// askedVersion is the version a worker on this PC asks for: the service's,
-// or else that of a signed-in person's worker, read as that person, so
-// that nothing they point their file at is read for them.
-func askedVersion() (string, error) {
+// askedVersion is the version a worker on this PC asks for, and who asks:
+// the service's, from its folder once that and its update.json are only
+// SYSTEM's, Administrators' and the service's (serviceAsk), or else a
+// signed-in person's worker's, read as that person, so that nothing they
+// point their file at is read for them.
+func askedVersion(log func(string)) (string, Asker, error) {
 	if dir, err := WorkerDir(); err == nil {
-		if f, err := os.Open(filepath.Join(dir, UpdateFile)); err == nil {
-			v, err := ReadAsked(f)
-			f.Close()
-			return v, err
+		account, _ := lookupAccount(WorkerAccount)
+		v, err := serviceAsk(dir, account)
+		switch {
+		case err == nil:
+			return v, ByService, nil
+		case !gone(err):
+			log("The service's " + UpdateFile + " wasn't read: " + err.Error())
 		}
 	}
 	var sessions *windows.WTS_SESSION_INFO
 	var count uint32
 	if err := windows.WTSEnumerateSessions(0, 0, 1, &sessions, &count); err != nil {
-		return "", nil
+		return "", ByWorker, nil
 	}
 	defer windows.WTSFreeMemory(uintptr(unsafe.Pointer(sessions)))
 	for _, s := range unsafe.Slice(sessions, count) {
 		if v := askedIn(s.SessionID); v != "" {
-			return v, nil
+			return v, ByWorker, nil
 		}
 	}
-	return "", nil
+	return "", ByWorker, nil
+}
+
+// serviceAsk reads the service's update.json in dir, when nobody but
+// SYSTEM, Administrators and the service's account (owners) can have
+// written it or the folder: where any user of the PC may make folders, as
+// in ProgramData, one could otherwise make the folder first and choose
+// what SYSTEM installs.
+func serviceAsk(dir string, owners ...*windows.SID) (string, error) {
+	f, err := readOurs(dir, UpdateFile, owners...)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	return ReadAsked(f)
 }
 
 // askedIn reads the update.json of the signed-in worker in a session, as

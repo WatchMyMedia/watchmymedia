@@ -147,6 +147,99 @@ func TestAFolderSomeoneElseMadeIsRefused(t *testing.T) {
 	}
 }
 
+// SYSTEM follows the service's update.json to any version, so it reads it
+// only from a folder, and a file, that nobody but SYSTEM, Administrators
+// and the service's account can have written: not one a standard user
+// made first, may write in or may change who opens, nor a link.
+func TestTheServicesAskIsReadOnlyWhereNoOneElseWrites(t *testing.T) {
+	elevated(t)
+	sid := me(t)
+	enablePrivileges("SeRestorePrivilege")
+	users, err := windows.CreateWellKnownSid(windows.WinBuiltinUsersSid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := func(t *testing.T, path, sddl string) {
+		t.Helper()
+		sd, err := windows.SecurityDescriptorFromString(sddl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, _, err := sd.DACL()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, d, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ours := func(t *testing.T) (dir, file string) {
+		t.Helper()
+		dir = filepath.Join(t.TempDir(), "WatchMyMedia Worker")
+		if err := secureDir(dir, folderSDDL(sid, usersList), sid); err != nil {
+			t.Fatal(err)
+		}
+		file = filepath.Join(dir, UpdateFile)
+		if err := os.WriteFile(file, []byte(`{"version": "3.3.1"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if v, err := serviceAsk(dir, sid); err != nil || v != "3.3.1" {
+			t.Fatalf("its own ask: %q %v", v, err)
+		}
+		return dir, file
+	}
+	refused := func(t *testing.T, dir string) {
+		t.Helper()
+		var n *NotOursError
+		if v, err := serviceAsk(dir, sid); !errors.As(err, &n) || v != "" {
+			t.Errorf("read %q (%v)", v, err)
+		}
+	}
+
+	t.Run("the PC's users may change the file", func(t *testing.T) {
+		dir, file := ours(t)
+		set(t, file, "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x12019f;;;BU)")
+		refused(t, dir)
+	})
+	t.Run("the PC's users may add to the folder", func(t *testing.T) {
+		dir, _ := ours(t)
+		set(t, dir, "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x100083;;;BU)")
+		refused(t, dir)
+	})
+	t.Run("a standard user owns the file", func(t *testing.T) {
+		dir, file := ours(t)
+		if err := windows.SetNamedSecurityInfo(file, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, users, nil, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		refused(t, dir)
+	})
+	t.Run("a standard user made the folder first", func(t *testing.T) {
+		dir, _ := ours(t)
+		if err := windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, users, nil, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		refused(t, dir)
+	})
+	t.Run("a link in the folder's place", func(t *testing.T) {
+		theirs, _ := ours(t)
+		link := filepath.Join(t.TempDir(), "WatchMyMedia Worker")
+		junction(t, link, theirs)
+		refused(t, link)
+	})
+	t.Run("nothing asked", func(t *testing.T) {
+		dir, file := ours(t)
+		if err := os.Remove(file); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := serviceAsk(dir, sid); !gone(err) {
+			t.Errorf("no file: %v", err)
+		}
+		if _, err := serviceAsk(filepath.Join(dir, "none"), sid); !gone(err) {
+			t.Errorf("no folder: %v", err)
+		}
+	})
+}
+
 // Removing a folder removes the links in it, and the link it is, never
 // what they point to.
 func TestRemovingAFolderLeavesWhatItsLinksPointTo(t *testing.T) {

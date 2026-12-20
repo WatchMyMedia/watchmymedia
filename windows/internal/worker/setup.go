@@ -70,6 +70,11 @@ type Install struct {
 	Blocked  string
 	Refused  string // why the folder was refused, and the fix, in words
 	NoTask   bool
+	// ByHand is why the update task leaves the server's version to an
+	// administrator: a worker signed in as a person asked for an older
+	// release, or a beta over a release, which SYSTEM won't install on a
+	// person's word.
+	ByHand string
 	// Installed is this PC's own version.
 	Installed string
 }

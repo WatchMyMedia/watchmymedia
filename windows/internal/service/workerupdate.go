@@ -29,6 +29,14 @@ import (
 // the task, and the task also looks once a day. Someone may also install
 // it from the tray, after Windows asks for an administrator. Both go
 // through Updater.Install, and Decide is the one guard on trying again.
+//
+// What SYSTEM installs is only as trusted as who could write the ask. The
+// service's folder is SYSTEM's, Administrators' and the service's alone,
+// checked before it is read: the task follows its version exactly, older
+// or a beta too, as the worker runs its server's release. A signed-in
+// person's file is theirs to write, so from it the task installs only a
+// newer release of the kind installed (a beta only over a beta), and
+// leaves anything else to an administrator, from the tray.
 const (
 	UpdateFile   = "update.json"
 	UpdateTask   = `\WatchMyMedia\Worker update`
@@ -41,6 +49,20 @@ const (
 	maxAsked = 4 << 10
 )
 
+// Asker is who asked for a version.
+type Asker int
+
+const (
+	// ByWorker: a worker signed in as a person, from a file they may
+	// write.
+	ByWorker Asker = iota
+	// ByService: the service's worker, from its own folder, checked.
+	ByService
+	// ByAdmin: someone at the tray, after Windows asked for an
+	// administrator.
+	ByAdmin
+)
+
 // UpdateArgs follow the tray app's path in the task's command line.
 var UpdateArgs = []string{"-no-browser", "-service", "worker-update"}
 
@@ -49,10 +71,14 @@ var UpdateArgs = []string{"-no-browser", "-service", "worker-update"}
 type Attempt struct {
 	Version string    `json:"version"`
 	At      time.Time `json:"at"`
-	// Failures is how many tries of Version in a row failed; Code, the
-	// installer's exit code the last time, -1 when it didn't run.
-	Failures int `json:"failures,omitempty"`
-	Code     int `json:"code,omitempty"`
+	// Failures is how many tries in a row failed, of whichever versions,
+	// the last at FailedAt: the wait after them is for any version, so
+	// that asking for one version and another in turn doesn't skip it.
+	// Code is the installer's exit code the last time, -1 when it didn't
+	// run.
+	Failures int       `json:"failures,omitempty"`
+	FailedAt time.Time `json:"failedAt,omitzero"`
+	Code     int       `json:"code,omitempty"`
 	// Running: installing now.
 	Running bool `json:"running,omitempty"`
 	// Problem says why the last try failed or was refused, for people;
@@ -69,6 +95,15 @@ type Attempt struct {
 	// Installing: the installer runs, got and checked. Running without
 	// it, the task is getting it.
 	Installing bool `json:"installing,omitempty"`
+	// ByHand is why the task leaves Version to an administrator, who
+	// installs it from the tray: a signed-in worker asked for an older
+	// release, or a beta over a release.
+	ByHand string `json:"byHand,omitempty"`
+}
+
+// tally is a new record of v that keeps the failures in a row so far.
+func (a Attempt) tally(v string, at time.Time) Attempt {
+	return Attempt{Version: v, At: at, Failures: a.Failures, FailedAt: a.FailedAt}
 }
 
 // Failed: the last try of v didn't install it.
@@ -89,6 +124,8 @@ func (a Attempt) Install(version, installed string, noTask bool) worker.Install 
 		in.Getting = a.Version
 	case a.NotReleased:
 		in.Missing = a.Version
+	case a.ByHand != "":
+		in.ByHand = a.ByHand
 	case a.Failed(version):
 		in.Problem, in.Unsigned, in.Blocked, in.Refused = a.Problem, a.Unsigned, a.Blocked, a.Refused
 	}
@@ -108,8 +145,9 @@ func wanted(v worker.View, installed, asked string) string {
 	return want
 }
 
-// Retry is how long a version whose last n tries failed waits for the
-// next: an hour, then twice as long each time, a day at most.
+// Retry is how long the task waits after n tries in a row failed, before
+// it tries any version: an hour, then twice as long each time, a day at
+// most.
 func Retry(n int) time.Duration {
 	d := time.Hour
 	for i := 1; i < n && d < 24*time.Hour; i++ {
@@ -118,26 +156,47 @@ func Retry(n int) time.Duration {
 	return min(d, 24*time.Hour)
 }
 
-// Decide says whether to try installing v over installed now, after last;
-// why is the reason it never will, "" when it simply needn't or must wait.
-// A person who asked skips the wait after a failure, nothing else.
-func Decide(v, installed string, last Attempt, now time.Time, asked bool) (try bool, why string) {
+// Decide says whether to try installing v over installed now, after last,
+// as by asks; why is the reason it won't, "" when it simply needn't or
+// must wait, and byHand, when an administrator may still install it from
+// the tray, why the task doesn't. Someone at the tray skips the wait after
+// failures, nothing else.
+func Decide(v, installed string, last Attempt, now time.Time, by Asker) (try bool, why, byHand string) {
 	v = release.Bare(v)
 	switch {
 	case !release.Valid(v):
-		return false, fmt.Sprintf("The worker asked for %q, which isn't a version.", v)
+		return false, fmt.Sprintf("The worker asked for %q, which isn't a version.", v), ""
 	case worker.Older(v, worker.Floor):
-		return false, "WatchMyMedia " + v + " is older than " + worker.Floor + ", the first release with a worker, so it is never installed."
+		return false, "WatchMyMedia " + v + " is older than " + worker.Floor + ", the first release with a worker, so it is never installed.", ""
 	case v == release.Bare(installed):
-		return false, ""
-	case last.Version == v && last.Running && now.Sub(last.At) < runLimit:
-		return false, "" // another try is installing it
-	case asked:
-		return true, ""
-	case last.Version == v && last.Failures > 0 && now.Before(last.At.Add(Retry(last.Failures))):
-		return false, ""
+		return false, "", ""
+	case last.Running && now.Sub(last.At) < runLimit:
+		return false, "", "" // another try is installing, of whichever version
+	case by == ByWorker:
+		if byHand = notByItself(v, installed); byHand != "" {
+			return false, "WatchMyMedia " + v + ", which a worker signed in on this PC asked for, is left to an administrator: " + byHand + ".", byHand
+		}
 	}
-	return true, ""
+	if by != ByAdmin && last.Failures > 0 && now.Before(last.FailedAt.Add(Retry(last.Failures))) {
+		return false, "", ""
+	}
+	return true, "", ""
+}
+
+// notByItself is why the update task won't install v over installed for a
+// signed-in worker, whose ask its person could write: "" when v is a newer
+// release of the kind installed, a beta only over a beta.
+func notByItself(v, installed string) string {
+	installed = release.Bare(installed)
+	switch {
+	case worker.Older(v, installed):
+		return "it's older than " + installed + ", the version on this PC"
+	case !worker.Older(installed, v):
+		return "this PC can't tell it's newer than its own " + cmp.Or(installed, "version")
+	case strings.Contains(v, "-") && !strings.Contains(installed, "-"):
+		return "it's a beta, and this PC runs releases"
+	}
+	return ""
 }
 
 // Records keeps the last Attempt.
@@ -166,35 +225,35 @@ type Updater struct {
 	Log     func(line string)
 }
 
-// Install installs v, when Decide says to try: asked is a person's own ask
-// from the tray. Each try's outcome is kept in Records; a refusal is
-// logged once, not at every look.
-func (u Updater) Install(ctx context.Context, v string, asked bool) error {
+// Install installs v, when Decide says to try, as by asked. Each try's
+// outcome is kept in Records; a refusal is logged once, not at every look.
+func (u Updater) Install(ctx context.Context, v string, by Asker) error {
 	v = strings.TrimPrefix(strings.TrimSpace(v), "v")
 	last, now := u.Records.Load(), u.Now()
-	try, why := Decide(v, u.Installed, last, now, asked)
+	try, why, byHand := Decide(v, u.Installed, last, now, by)
 	if !try {
 		if why == "" {
 			return nil
 		}
 		if last.Version != v || last.Problem != why {
 			u.Log(why)
-			_ = u.Records.Save(Attempt{Version: v, At: now, Problem: why})
+			a := last.tally(v, now)
+			a.Problem, a.ByHand = why, byHand
+			_ = u.Records.Save(a)
 		}
-		if asked {
+		if by == ByAdmin {
 			return errors.New(why)
 		}
 		return nil
 	}
-	failures := 0
-	if last.Version == v {
-		failures = last.Failures
-	}
-	_ = u.Records.Save(Attempt{Version: v, At: now, Failures: failures, Running: true})
+	running := last.tally(v, now)
+	running.Running = true
+	_ = u.Records.Save(running)
 	fail := func(code int, err error) error {
 		u.Log(err.Error())
-		a := Attempt{Version: v, At: u.Now(), Failures: failures + 1, Code: code, Problem: err.Error(),
+		a := Attempt{Version: v, At: u.Now(), Failures: last.Failures + 1, Code: code, Problem: err.Error(),
 			NotReleased: errors.Is(err, release.ErrNotReleased), Unsigned: errors.Is(err, release.ErrUnsigned)}
+		a.FailedAt = a.At
 		if no := (*NotOursError)(nil); errors.As(err, &no) {
 			a.Blocked, a.Refused = no.Dir, no.Error()
 		}
@@ -219,7 +278,9 @@ func (u Updater) Install(ctx context.Context, v string, asked bool) error {
 		return fail(-1, fmt.Errorf("WatchMyMedia %s, which the worker's server runs, isn't installed: %w", v, err))
 	}
 	u.Log("Installing WatchMyMedia " + v + ", which the worker's server runs, in place of " + cmp.Or(u.Installed, "this version"))
-	_ = u.Records.Save(Attempt{Version: v, At: u.Now(), Failures: failures, Running: true, Installing: true})
+	installing := last.tally(v, u.Now())
+	installing.Running, installing.Installing = true, true
+	_ = u.Records.Save(installing)
 	// A silent installer says why it stopped only in this file.
 	said := filepath.Join(u.Work, InstallerSaid)
 	_ = os.Remove(said)
