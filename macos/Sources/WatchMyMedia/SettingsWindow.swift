@@ -59,23 +59,24 @@ private struct WorkerSettings: View {
             lastReached: worker.lastReached, setUp: worker.chosen != nil)
         Form {
             Section {
-                HStack(spacing: 12) {
-                    Image(nsImage: NSApp.applicationIconImage)
-                        .resizable()
-                        .frame(width: 40, height: 40)
-                        .accessibilityHidden(true)
-                    if let fault = SetupFault.afterJoining(status) {
-                        // What it is, and its fix as buttons.
-                        FaultRow(words: FaultCard.words(fault, server: worker.serverName, code: nil)) { fix in
-                            switch fix {
-                            case .askAgain: Task { await worker.askAgain() }
-                            case .chooseAnother: model.changeServer()
-                            case .enterAddress: model.enterAddress()
-                            case .newMachine: Task { await worker.joinAsNewMachine() }
-                            default: break
-                            }
+                if let fault = SetupFault.afterJoining(status) {
+                    // Setup's own card for it, with its mark, and its fix
+                    // as the default button.
+                    FaultCard(fault: fault, server: worker.serverName, code: nil, primary: true) { fix in
+                        switch fix {
+                        case .askAgain: Task { await worker.askAgain() }
+                        case .chooseAnother: model.changeServer()
+                        case .enterAddress: model.enterAddress()
+                        case .newMachine: Task { await worker.joinAsNewMachine() }
+                        default: break
                         }
-                    } else {
+                    }
+                } else {
+                    HStack(spacing: 12) {
+                        Image(nsImage: NSApp.applicationIconImage)
+                            .resizable()
+                            .frame(width: 40, height: 40)
+                            .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Label { Text(summary.title).fontWeight(.semibold) } icon: { StatusDot(mark: summary.mark) }
                             Text(summary.detail).font(.callout).foregroundStyle(.secondary)
@@ -206,26 +207,7 @@ private struct StatusDot: View {
     }
 }
 
-/// A fault after joining, at the top of Settings: what it is, and its fix
-/// as buttons.
-private struct FaultRow: View {
-    let words: FaultCard.Words
-    let act: (FaultCard.Fix) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(words.title).fontWeight(.semibold)
-            Text(words.text)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            FixButtons(fixes: words.fixes.map { fix in (fix.label, { act(fix.fix) }) })
-        }
-    }
-}
-
-/// A card's or a row's fixes: the first is the default button, as on
-/// setup's card.
+/// A row's fixes: the first is the default button, as on setup's card.
 private struct FixButtons: View {
     let fixes: [(label: String, act: () -> Void)]
 

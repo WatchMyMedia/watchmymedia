@@ -103,8 +103,9 @@ final class WordingTests: XCTestCase {
         XCTAssertTrue(settings[buttons.upperBound...].contains(".keyboardShortcut(index == 0 ? .defaultAction : nil)"),
                       "Settings' fixes make the first the default button")
         XCTAssertEqual(settings.components(separatedBy: ".defaultAction").count - 1, 1, "and no other in Settings")
-        // The card at the top and the rows under Starts both show theirs so.
-        XCTAssertTrue(settings.contains("FixButtons(fixes: words.fixes.map"))
+        // The top of Settings is setup's own card, the page's default.
+        XCTAssertTrue(settings.contains("FaultCard(fault: fault, server: worker.serverName, code: nil, primary: true)"))
+        XCTAssertFalse(settings.contains("FaultRow"))
         XCTAssertTrue(settings.contains("FixButtons(fixes: note.fixes.map"))
     }
 
