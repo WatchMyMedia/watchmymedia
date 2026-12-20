@@ -598,3 +598,48 @@ func TestControlKeepsTheUsersHeldStatus(t *testing.T) {
 		}
 	})
 }
+
+// A request with no token, or a wrong one, is refused and its connection
+// closed, so it holds no place while idle.
+func TestControlRefusalClosesItsConnection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := NewClient(ClientConfig{Name: "attic", Version: "test", Caps: nvenc})
+		ln := &pipeListener{conns: make(chan net.Conn, 1), closed: make(chan struct{})}
+		srv := controlServer(t.Context(), controlHandler(c, "token", "user"))
+		served := make(chan struct{})
+		go func() {
+			_ = serveControl(srv, ln)
+			close(served)
+		}()
+		conn := ln.dial()
+		after := make(chan error, 1)
+		go func() {
+			r := bufio.NewReader(conn)
+			_, _ = io.WriteString(conn, "GET "+ControlPrefix+"/status HTTP/1.1\r\nHost: worker\r\nAuthorization: Bearer wrong\r\n\r\n")
+			res, err := http.ReadResponse(r, nil)
+			if err != nil {
+				after <- err
+				return
+			}
+			_, _ = io.Copy(io.Discard, res.Body)
+			_ = res.Body.Close()
+			if res.StatusCode != http.StatusUnauthorized {
+				t.Errorf("refused with %d", res.StatusCode)
+			}
+			_, err = r.ReadByte()
+			after <- err
+		}()
+		synctest.Wait()
+		select {
+		case err := <-after:
+			if !errors.Is(err, io.EOF) {
+				t.Errorf("after the refusal: %v", err)
+			}
+		default:
+			t.Error("the refused request's connection is still open")
+		}
+		_ = srv.Close()
+		<-served
+		_ = conn.Close()
+	})
+}
