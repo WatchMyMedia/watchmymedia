@@ -272,16 +272,24 @@ each step done whatever the others did (`worker.Uninstalled`).
 `-secure-install-dir` runs first, from the installer's own copy
 (`$PLUGINSDIR\platform-check.exe`), and so do the update's stops and the
 restarts after a failure (`-install-dir` names the folder): nothing runs from
-`$INSTDIR` before it is checked. It holds the folder without delete sharing,
+`$INSTDIR` before it is checked, and the installing administrator's tray is
+asked to quit from that copy too. A folder only administrators could change
+already it closes again in place: it holds the folder without delete sharing,
 and each file it checked sharing only read, so a file open to write is refused
 and none can be opened so meanwhile; it lists the folder again once it is
-closed, since a standard user can add to it until then. Windows keeps to a
-handle's sharing only when the handle may read, write, run or delete, so a
-hold asks for read (or list) access too (`openHeld`); one with only permission
-rights holds nothing. It and `installDirClosed` refuse a folder under one the
-PC's users could rename, up to the drive (`aboveClosed`), so tests and smokes
-install under a folder closed like Program Files (`closedBase`), never the
-runner's temporary folder. `installDirClosed` checks every file in the folder,
+closed. Windows keeps to a handle's sharing only when the handle may read,
+write, run or delete, so a hold asks for read (or list) access too
+(`openHeld`); one with only permission rights holds nothing. A folder the PC's
+users could change it never closes in place (exit 2, `ErrOpenInstallDir`): a
+view mapped to write, or a handle that changes permissions, opened before
+would outlast the close. The installer moves it aside through the handle it
+checked once nothing runs from it (`-move-install-dir-aside`), writes the files
+in a new folder, removes what it moved aside after (`-remove-old-install-dir`),
+and after a failure puts nothing back and starts nothing from it
+(`$OpenFolder`). It and `installDirClosed` refuse a folder under one the PC's
+users could rename, up to the drive (`aboveClosed`; at a drive's top DELETE is
+no such right, `aboveWhy`), so tests and smokes install under a folder closed
+like Program Files (`closedBase`), never the runner's temporary folder. `installDirClosed` checks every file in the folder,
 not just the one SYSTEM runs, and refuses any it doesn't install.
 Folders an uninstall or a switch removes as SYSTEM or an administrator go only
 when they are WatchMyMedia's (`removeOurs`), and `takeOver` never touches a hard

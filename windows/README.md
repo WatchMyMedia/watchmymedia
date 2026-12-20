@@ -255,27 +255,44 @@ may open, and logs to `update.log` there.
 The installer quits the trays in every signed-in session when SYSTEM runs it,
 checks that nothing else uses the files before it stops a service, renames the
 programs it replaces to `.old`, and, if it stops, puts back the files and
-starts again the services and trays it stopped. Each tray opens again with
+starts again the services and trays it stopped, unless the folder was one the
+PC's users could change (below). Each tray opens again with
 its person's own session token, as Windows gives it: their standard user one
 under UAC, and their elevated one only where their whole desktop already runs
 elevated (UAC off, the built-in Administrator), as the tray they had did.
 Windows doesn't let a standard user's program add a notification-area icon on
-such a desktop. Before anything else it closes the folder it installs in to
-the PC's users (`-secure-install-dir`), and SYSTEM refuses to run the app from
-a folder they can change. It closes only a folder of its own: a new or empty
-one, or WatchMyMedia's install holding only the files the installer puts
-there. A drive, one of Windows' own folders (Windows, Program Files,
-ProgramData, Users), a folder with anything else in it, and a folder under one
-the PC's users could rename or delete, up to the top of the drive, are refused,
-with every file checked before any permission changes. A file another program
-has open to write is refused too, and while the folder is closed the files
-checked stay open so that no one can write, rename or delete them; anything put
-in the folder meanwhile is refused. SYSTEM runs nothing from a folder holding
-anything the installer didn't put there, or a file the PC's users could change.
-Until the folder is checked the installer runs nothing from it: it quits the
-trays, checks for other users and stops and starts the services from its own
-copy of the app, so after a refusal nothing in the folder runs. Each person's
-tray quits itself, in their own account.
+such a desktop. Before anything else it checks the folder it installs in
+(`-secure-install-dir`), and SYSTEM refuses to run the app from a folder the
+PC's users can change. It takes only a folder of its own: a new or empty one,
+or WatchMyMedia's install holding only the files the installer puts there. A
+drive, one of Windows' own folders (Windows, Program Files, ProgramData,
+Users), a folder with anything else in it, and a folder under one the PC's
+users could rename, up to the top of the drive, are refused, with every file
+checked before anything changes. The top of a drive may let them modify it, as
+Windows 11 does on every drive it formats: no one can rename or delete a
+drive's top. A folder only administrators could change already is closed again
+in place: a file another program has open to write is refused, the files
+checked stay open meanwhile so that no one can open them to write, rename or
+delete them, and anything put in the folder meanwhile is refused. A folder the
+PC's users could change, as one made at the top of a drive takes the drive's
+permissions, is never closed in place: what someone opened in it before, a
+file mapped to write or a handle that changes permissions, would outlast the
+close. Once nothing runs from it the installer moves it aside whole, beside it
+as `NAME (old)` (`-move-install-dir-aside`), writes every file new in a new
+folder only administrators may change, and after the install removes what it
+moved aside, but for what isn't WatchMyMedia's or is still in use
+(`-remove-old-install-dir`), which it names. If Windows won't move the folder,
+because something in it is in use, the installer stops and says to restart the
+PC and run it again. An install that stops after finding such a folder puts
+nothing back and starts nothing in it again, and says so, naming the folder
+aside once there is one. SYSTEM runs nothing from a folder holding anything the
+installer didn't put there, or a file the PC's users could change. Until the
+folder is checked the installer runs nothing from it: it quits the trays,
+checks for other users and stops and starts the services from its own copy of
+the app, so after a refusal nothing in the folder runs. Each other person's
+tray quits itself, in their own account; the installing administrator's own is
+asked to quit from the installer's copy, which would otherwise run the
+folder's program elevated.
 
 ```powershell
 .\WatchMyMedia.exe -no-browser -service worker-install -pipe <pipe>   # the key comes over the pipe
