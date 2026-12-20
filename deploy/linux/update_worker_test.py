@@ -114,7 +114,7 @@ APT_UPDATE = ('apt-get update -q -o Dir::Etc::SourceList=sources.list.d/watchmym
               '-o APT::Get::List-Cleanup=0 -o DPkg::Lock::Timeout=600')
 APT_INSTALL = ('apt-get install -y -q --allow-downgrades --no-remove -o DPkg::Lock::Timeout=600 '
                '-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold watchmymedia-worker=')
-DNF = '-y -q --setopt=watchmymedia.metadata_expire=0 --setopt=watchmymedia.excludepkgs= watchmymedia-worker-'
+DNF = '-y -q --repo=watchmymedia --setopt=watchmymedia.metadata_expire=0 --setopt=watchmymedia.excludepkgs= watchmymedia-worker-'
 # The oldest version any transcoding worker moves to, which the worker
 # program and the apps read too.
 SHARED_FLOOR = HERE.parents[1] / 'server/internal/workers/testdata/worker-floor.txt'
@@ -528,14 +528,17 @@ class UpdateWorkerTest(unittest.TestCase):
     def test_only_the_unit_moves_the_worker(self):
         # The repositories hold several releases, so the system's own
         # upgrades would take the worker past its server. dnf: the package's
-        # override hides the repository's versions of it, and update-worker
-        # alone clears that, for WatchMyMedia's repository.
+        # override hides every repository's versions of it ([*]), and
+        # update-worker alone clears that, for WatchMyMedia's repository,
+        # the one it reads.
         repository = (HERE / 'watchmymedia.repo').read_text()
         override = (HERE / 'watchmymedia-worker-override.repo').read_text()
         (section,) = re.findall(r'(?m)^\[([^]]+)\]$', repository)
-        self.assertEqual([f'[{section}]', 'excludepkgs=watchmymedia-worker'],
+        self.assertEqual(['[*]', 'excludepkgs=watchmymedia-worker'],
                          [line for line in override.splitlines() if line and not line.startswith('#')])
-        self.assertIn(f'--setopt={section}.excludepkgs= ', SCRIPT.read_text().replace('\\\n', ' '))
+        script = SCRIPT.read_text().replace('\\\n', ' ')
+        self.assertIn(f' --repo={section} ', script)
+        self.assertIn(f'--setopt={section}.excludepkgs= ', script)
         # Read before dnf config-manager's own file, so a person's setting wins.
         nfpm = (HERE / 'nfpm.yaml').read_text()
         self.assertIn('  - src: watchmymedia-worker-override.repo\n'

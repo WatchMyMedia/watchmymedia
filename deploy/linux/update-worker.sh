@@ -263,8 +263,8 @@ follow() {
       if after "$installed" "$version"; then verb=downgrade; else verb=install; fi
       # The package's override hides the repository's versions of the worker
       # from dnf's own upgrades; this command alone sees them.
-      dnf "$verb" -y -q --setopt=watchmymedia.metadata_expire=0 --setopt=watchmymedia.excludepkgs= \
-        "$package-$version" </dev/null || status=$?
+      dnf "$verb" -y -q --repo=watchmymedia --setopt=watchmymedia.metadata_expire=0 \
+        --setopt=watchmymedia.excludepkgs= "$package-$version" </dev/null || status=$?
       ;;
   esac
 

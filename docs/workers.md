@@ -237,8 +237,11 @@ trying, and running the command again shows the code once it has.
   6 hours. The worker never moves to a version from before workers joined by approval
   (3.3.0), nor more than once in 15 minutes.
 - The system's own updates (`apt upgrade`, `dnf upgrade`) leave the worker alone, so they
-  never take it past its server: the package pins its own version for apt, and hides the
-  repository's other versions from dnf. Only its update unit moves it.
+  never take it past its server: the package pins its own version for apt, and for dnf
+  hides every repository's versions of the worker, WatchMyMedia's and any other
+  (`/etc/dnf/repos.override.d/50-watchmymedia-worker.repo`). Only its update unit moves
+  it, reading WatchMyMedia's repository alone, so another repository that is down doesn't
+  stop it.
 - To stop the worker updating by itself, create an empty file named `no-auto-update` in
   its folder and restart it:
   `sudo touch /var/lib/watchmymedia-worker/no-auto-update` and
@@ -246,7 +249,7 @@ trying, and running the command again shows the code once it has.
   as off. Delete the file and restart it to turn them back on. While they are off, choose
   the version by naming it:
   `sudo apt-get install --allow-downgrades watchmymedia-worker=3.3.0`, or
-  `sudo dnf install --setopt=watchmymedia.excludepkgs= watchmymedia-worker-3.3.0`.
+  `sudo dnf install --repo=watchmymedia --setopt=watchmymedia.excludepkgs= watchmymedia-worker-3.3.0`.
 - Removing the package tells the server the worker has left, when the server can be
   reached (if it can't, remove the worker there, in Settings › Transcoding), and removes its
   folder, with the machine's key and the server it followed, on Debian, Ubuntu and Fedora

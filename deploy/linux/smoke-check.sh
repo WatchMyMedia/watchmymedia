@@ -871,9 +871,18 @@ if [ "$kind" = deb ]; then
     -o Dir::Etc::SourceParts=- 2>&1) || { echo "$said"; fail "apt-get upgrade"; }
   check "the worker's package pins its own version" grep -qx "Pin: version $older_worker" /etc/apt/preferences.d/watchmymedia-worker.pref
 else
-  said=$(dnf upgrade -y --disablerepo='*' --enablerepo=watchmymedia 2>&1) || { echo "$said"; fail "dnf upgrade"; }
-  check "the worker's package hides the repository's versions of it from dnf" \
+  # Another repository with the worker in it, at the version after: the
+  # package's override holds for every repository, not WatchMyMedia's alone.
+  mkdir -p /srv/wmm-second
+  cp "$worker_package" /srv/wmm-second/
+  createrepo_c --quiet /srv/wmm-second
+  printf '%s\n' '[wmm-second]' 'name=Another repository' 'baseurl=file:///srv/wmm-second' 'enabled=1' 'gpgcheck=0' \
+    > /etc/yum.repos.d/wmm-second.repo
+  said=$(dnf upgrade -y --disablerepo='*' --enablerepo=watchmymedia --enablerepo=wmm-second 2>&1) \
+    || { echo "$said"; fail "dnf upgrade"; }
+  check "the worker's package hides every repository's versions of it from dnf" \
     grep -qx 'excludepkgs=watchmymedia-worker' /etc/dnf/repos.override.d/50-watchmymedia-worker.repo
+  rm -rf /etc/yum.repos.d/wmm-second.repo /srv/wmm-second
 fi
 at "$older_worker" "a system upgrade leaves the worker at $older_worker"
 [ "$(installed_version wmm-smoke-other)" = 2.0.0 ] && pass "and upgrades the machine's other packages" \
@@ -892,8 +901,16 @@ journalctl -u "$updates.service" --no-pager | grep -q "version $current_worker i
   && pass "and the unit says when" || fail "the update unit did not say when it moves the worker"
 check "and sets up that try" systemctl is-active --quiet "$updates-retry.timer"
 later
+# Another repository that can't be read, which a dnf reading every one
+# would stop at: the update unit reads WatchMyMedia's alone.
+if [ "$kind" = rpm ]; then
+  printf '%s\n' '[wmm-broken]' 'name=A repository that is down' 'baseurl=http://127.0.0.1:9/' 'enabled=1' \
+    'gpgcheck=0' 'skip_if_unavailable=0' > /etc/yum.repos.d/wmm-broken.repo
+  refute "dnf can't read that repository" dnf makecache --disablerepo='*' --enablerepo=wmm-broken
+fi
 ask "v$current_worker"
 at "$current_worker" "and back up to $current_worker"
+rm -f /etc/yum.repos.d/wmm-broken.repo
 refute "which the later try isn't needed for" systemctl is-active --quiet "$updates-retry.timer"
 ask v3.2.3
 at "$current_worker" "a version from before the floor installs nothing"
