@@ -625,10 +625,15 @@ final class AppModel {
 
     // MARK: Quitting
 
+    /// Whether Quit asks first: while the app's worker converts, unless it
+    /// quits for its replacement, macOS logs out, or the service converts.
+    var quitAsks: Bool {
+        QuitRule.asks(role: role, converting: worker.plays, updating: worker.quitsForUpdate, loggingOut: loggingOut,
+                      service: worker.runsAsService)
+    }
+
     func shouldTerminate() -> NSApplication.TerminateReply {
-        if QuitRule.asks(role: role, converting: worker.plays, updating: worker.quitsForUpdate, loggingOut: loggingOut,
-                         service: worker.runsAsService),
-           !confirm(.quit(plays: worker.plays)) {
+        if quitAsks, !confirm(.quit(plays: worker.plays)) {
             return .terminateCancel
         }
         let done = { NSApp.reply(toApplicationShouldTerminate: true) }

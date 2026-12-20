@@ -240,6 +240,26 @@ final class StartsTests: XCTestCase {
         await eventually(10, "stopped") { !app.worker.running }
     }
 
+    /// While the version before is put back, Quit asks nothing, though the
+    /// status last said plays: they move, or the program has stopped.
+    func testQuitAsksNothingWhilePuttingBack() async throws {
+        var converting = joined(name: "Mac")
+        converting.plays = 2
+        let here = try await fake(converting)
+        items.set(.whenOpened)
+        let app = try model(control: here)
+        app.worker.choose(robin)
+        await eventually(10, "converting") { app.worker.plays == 2 }
+        XCTAssertTrue(app.quitAsks)
+        try harness.writeKeptProgram()
+        harness.check.refuse(harness.root.appendingPathComponent("watchmymedia"))
+        await app.setStarts(.beforeLogin)
+        XCTAssertTrue(app.worker.puttingBack)
+        XCTAssertEqual(harness.quits, 1)
+        XCTAssertEqual(app.worker.plays, 2, "as the status last said")
+        XCTAssertFalse(app.quitAsks)
+    }
+
     /// Try Now with the service: the app can't start its program, so it
     /// asks it to follow its server again, which an unjoined program
     /// takes as trying now. The app's own program doesn't start.
