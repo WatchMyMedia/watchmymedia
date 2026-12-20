@@ -195,7 +195,9 @@ final class ServerBrowser {
             MainActor.assumeIsolated { self?.changed(state) }
         }
         browser.browseResultsChangedHandler = { [weak self] results, changes in
-            MainActor.assumeIsolated { self?.changed(Self.seen(results), moved: Self.moved(changes)) }
+            MainActor.assumeIsolated {
+                self?.changed(Self.seen(results.map { ($0.endpoint, $0.metadata) }), moved: Self.moved(changes.compactMap(\.changedService)))
+            }
         }
         self.browser = browser
         begin(browser)
@@ -235,13 +237,13 @@ final class ServerBrowser {
     var finding: Set<String> { Set(resolving.keys) }
 
     /// The services a browse found, by their announced name.
-    nonisolated static func seen(_ results: Set<NWBrowser.Result>) -> [String: Announcement] {
+    nonisolated static func seen(_ results: [(endpoint: NWEndpoint, metadata: NWBrowser.Result.Metadata)]) -> [String: Announcement] {
         var seen: [String: Announcement] = [:]
-        for result in results {
-            guard case .service(let name, _, _, _) = result.endpoint else { continue }
+        for (endpoint, metadata) in results {
+            guard case .service(let name, _, _, _) = endpoint else { continue }
             var txt: [String: String] = [:]
-            if case .bonjour(let record) = result.metadata { txt = record.dictionary }
-            seen[name] = (result.endpoint, txt)
+            if case .bonjour(let record) = metadata { txt = record.dictionary }
+            seen[name] = (endpoint, txt)
         }
         return seen
     }
@@ -274,10 +276,9 @@ final class ServerBrowser {
     }
 
     /// The announcements a browse reports changed, other than identical.
-    nonisolated static func moved(_ changes: Set<NWBrowser.Result.Change>) -> Set<String> {
-        Set(changes.compactMap { change in
-            guard case .changed(_, let new, let flags) = change, flags != .identical,
-                  case .service(let name, _, _, _) = new.endpoint else { return nil }
+    nonisolated static func moved(_ changes: [(endpoint: NWEndpoint, flags: NWBrowser.Result.Change.Flags)]) -> Set<String> {
+        Set(changes.compactMap { endpoint, flags in
+            guard flags != .identical, case .service(let name, _, _, _) = endpoint else { return nil }
             return name
         })
     }
@@ -340,5 +341,14 @@ final class ServerBrowser {
         let model = String(StatedText.clean(txt["model"] ?? "").prefix(40)).trimmingCharacters(in: .whitespaces)
         return FoundServer(id: name, serverID: id, name: shownName.isEmpty ? shown : shownName, address: url,
                            version: Versions.bare(txt["version"] ?? ""), model: model)
+    }
+}
+
+extension NWBrowser.Result.Change {
+    /// The announcement a change is to, and how it changed; none for one
+    /// added or removed.
+    var changedService: (endpoint: NWEndpoint, flags: Flags)? {
+        guard case .changed(_, let new, let flags) = self else { return nil }
+        return (new.endpoint, flags)
     }
 }

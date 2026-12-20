@@ -855,7 +855,23 @@ final class VersionTests: XCTestCase {
         // The browse's handler passes on what it says changed.
         let source = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Sources/WatchMyMedia/ServerBrowser.swift"), encoding: .utf8)
-        XCTAssertTrue(source.contains("self?.changed(Self.seen(results), moved: Self.moved(changes))"))
+        XCTAssertTrue(source.contains("self?.changed(Self.seen(results.map { ($0.endpoint, $0.metadata) }), moved: Self.moved(changes.compactMap(\\.changedService)))"))
+    }
+
+    /// The browse's results are read by announced name with their TXT
+    /// records, and a change counts unless the browse calls it identical.
+    func testTheBrowseReadsItsResults() {
+        let robin = NWEndpoint.service(name: "Robin's Server", type: "_watchmymedia._tcp", domain: "local.", interface: nil)
+        let seen = ServerBrowser.seen([(robin, .bonjour(NWTXTRecord(["id": "srv", "version": "3.3.0"]))),
+                                       (.hostPort(host: "192.0.2.1", port: 27587), .none)])
+        XCTAssertEqual(Array(seen.keys), ["Robin's Server"], "only announcements")
+        XCTAssertEqual(seen["Robin's Server"]?.txt, ["id": "srv", "version": "3.3.0"])
+        XCTAssertEqual(seen["Robin's Server"]?.endpoint, robin)
+        XCTAssertEqual(ServerBrowser.seen([(robin, .none)])["Robin's Server"]?.txt, [:])
+        XCTAssertEqual(ServerBrowser.moved([(robin, .identical)]), [])
+        XCTAssertEqual(ServerBrowser.moved([(robin, .metadataChanged)]), ["Robin's Server"])
+        XCTAssertEqual(ServerBrowser.moved([(robin, .interfaceAdded)]), ["Robin's Server"])
+        XCTAssertEqual(ServerBrowser.moved([(.hostPort(host: "192.0.2.1", port: 27587), .metadataChanged)]), [])
     }
 
     /// Two servers announcing one id (a copied database) are both listed.
