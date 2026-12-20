@@ -500,7 +500,8 @@ func TestTheFoldersAboveAnInstallFolderAreClosedToo(t *testing.T) {
 }
 
 // What a folder above an install folder may grant, by its permissions:
-// nothing that renames it or what is in it. A drive's top can't be renamed or deleted, so there DELETE is no
+// nothing that renames it or what is in it, or that gives anyone that
+// right. A drive's top can't be renamed or deleted, so there DELETE is no
 // such right, as Windows 11 grants it to every signed-in user (Modify) on
 // every drive it formats; deleting what is in the top still is.
 func TestWhatAFolderAboveAnInstallFolderMayGrant(t *testing.T) {
@@ -518,6 +519,12 @@ func TestWhatAFolderAboveAnInstallFolderMayGrant(t *testing.T) {
 		{formatted, false, renameIt},
 		{closed + "(A;;0x40;;;AU)", true, renameIn},
 		{closed + "(A;;0x40;;;AU)", false, renameIt},
+		{closed + "(A;;WD;;;AU)", true, renameIn},
+		{closed + "(A;;WO;;;AU)", true, renameIn},
+		{closed + "(A;;GA;;;AU)", true, renameIn},
+		{closed + "(A;;WD;;;AU)", false, renameIt},
+		{closed + "(A;;WO;;;AU)", false, renameIt},
+		{closed + "(A;;GA;;;AU)", false, renameIt},
 	} {
 		sd, err := windows.SecurityDescriptorFromString(c.sddl)
 		if err != nil {
