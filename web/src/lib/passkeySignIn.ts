@@ -238,11 +238,15 @@ export class PasskeySignIn<U> {
   }
 }
 
-/** Sign-in with this server's calls and this browser's passkeys. */
-export function passkeySignIn<U>(view: SignInView<U>): PasskeySignIn<U> {
+/**
+ * Sign-in with this server's calls and this browser's passkeys. On the
+ * approval page, `forApproval` names the request the sign-in is only for,
+ * read when the reply goes.
+ */
+export function passkeySignIn<U>(view: SignInView<U>, forApproval: () => string | null = () => null): PasskeySignIn<U> {
   return new PasskeySignIn<U>(view, {
     start: startPasskeySignIn,
-    finish: finishPasskeySignIn as unknown as (reply: CeremonyReply) => Promise<U>,
+    finish: ((reply: CeremonyReply) => finishPasskeySignIn(reply as never, forApproval())) as unknown as (reply: CeremonyReply) => Promise<U>,
     run: runCeremony,
     canAutofill: () => canAutofill(),
     forget: (id) => void forgetPasskey(id),

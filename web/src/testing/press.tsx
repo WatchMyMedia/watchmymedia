@@ -1,0 +1,173 @@
+// Tests that press: a page drawn into happy-dom's document, a stand-in
+// server behind the API client, and the presses and typing a person makes.
+// A test file that uses it starts with `// @vitest-environment happy-dom`.
+// Nothing in the app imports this.
+
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createMemoryHistory, createRootRoute, createRouter, RouterProvider, type AnyRouter } from '@tanstack/react-router'
+import createClient from 'openapi-fetch'
+import { act, type ReactNode } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, vi } from 'vitest'
+import { setApiClient, signedOutWatch } from '../api/client'
+import { QUERY_DEFAULTS } from '../api/queryDefaults'
+import type { paths } from '../api/schema'
+import { AuthContext, type AuthContextValue } from '../authContext'
+
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+export type Sent = { method: string; path: string; body: unknown; /** The Content-Type it was sent with, if any. */ type?: string | null; /** Sent to outlast the page, as one made while it closes is. */ keepalive?: boolean }
+type Answer = Response | { status: number; body?: unknown } | undefined
+type Handler = (req: Sent & { params: Record<string, string> }) => Answer | Promise<Answer>
+
+export function json(status: number, body?: unknown): Response {
+  return new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'Content-Type': status >= 400 ? 'application/problem+json' : 'application/json' } })
+}
+
+/**
+ * A stand-in server: each route a handler, everything sent kept in `sent`.
+ * A route not set answers 404, so a test sees what it didn't expect.
+ */
+export function fakeServer() {
+  const sent: Sent[] = []
+  const routes: { method: string; parts: string[]; handler: Handler }[] = []
+  const fetch = async (input: Request): Promise<Response> => {
+    const url = new URL(input.url)
+    const text = input.method === 'GET' ? '' : await input.text()
+    const req: Sent = { method: input.method, path: url.pathname, body: text ? JSON.parse(text) : undefined, type: input.headers.get('Content-Type'), keepalive: input.keepalive }
+    sent.push(req)
+    const got = url.pathname.split('/')
+    for (const r of routes) {
+      if (r.method !== input.method || r.parts.length !== got.length) continue
+      const params: Record<string, string> = {}
+      if (!r.parts.every((p, i) => (p.startsWith('{') ? ((params[p.slice(1, -1)] = decodeURIComponent(got[i])), true) : p === got[i]))) continue
+      const a = await r.handler({ ...req, params })
+      if (a instanceof Response) return a
+      return json(a?.status ?? 200, a?.body)
+    }
+    return json(404, { title: 'Not Found', status: 404, detail: `No stand-in for ${input.method} ${url.pathname}` })
+  }
+  // A 401 outside the auth routes says the session ended, as the page's own client does.
+  const client = createClient<paths>({ baseUrl: 'http://wmm.test', fetch })
+  client.use(signedOutWatch)
+  setApiClient(client)
+  return {
+    sent,
+    on(method: string, path: string, handler: Handler) {
+      routes.unshift({ method, parts: path.split('/'), handler })
+    },
+    /** What was sent to a path, in order. */
+    to(method: string, path: string) {
+      return sent.filter((s) => s.method === method && s.path === path)
+    },
+  }
+}
+
+export type Drawn = {
+  root: Root
+  router: AnyRouter
+  qc: QueryClient
+  auth: AuthContextValue
+  /** The page's words, as a person reads them. */
+  words: () => string
+  /** The button or link whose words are these, or whose words start so. */
+  button: (name: string | RegExp) => HTMLButtonElement | HTMLAnchorElement
+  maybeButton: (name: string | RegExp) => HTMLButtonElement | HTMLAnchorElement | undefined
+  input: (label: string | RegExp) => HTMLInputElement
+  path: () => string
+}
+
+const said = (el: Element) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()
+const matches = (text: string, name: string | RegExp) => (typeof name === 'string' ? text === name : name.test(text))
+
+export function person(admin: boolean, extra: Partial<AuthContextValue> = {}): AuthContextValue {
+  return {
+    status: 'ready',
+    user: { id: admin ? 1 : 2, name: admin ? 'Robin' : 'Sam', isAdmin: admin },
+    adminAllowed: admin,
+    onAdminNetwork: true,
+    refresh: vi.fn(async () => {}),
+    logout: vi.fn(async () => {}),
+    ...extra,
+  } as unknown as AuthContextValue
+}
+
+// The pages drawn and not yet taken away. Each test's end takes them away, and so does the next draw
+// unless it stands for a reload, so their effects and listeners end with them, against that test's server.
+const drawn: Root[] = []
+function takeAway() {
+  for (const root of drawn.splice(0)) act(() => root.unmount())
+}
+afterEach(takeAway)
+
+/**
+ * Draws a page at an address, signed in as `auth`, with replies already in
+ * `qc` where a test put them. Its queries are fresh as long as the app's
+ * (`QUERY_DEFAULTS`), and a failed read isn't tried again, so a test sees
+ * each failure at once. `reload` draws it as the tab reloaded: the
+ * page before goes without its cleanups running, as a browser unloading it.
+ */
+export async function draw(node: ReactNode | (() => ReactNode), { path = '/', auth = person(true), qc = new QueryClient({ defaultOptions: { queries: { ...QUERY_DEFAULTS.queries, retry: false } } }), reload = false } = {}): Promise<Drawn> {
+  if (!reload) takeAway()
+  document.body.innerHTML = ''
+  const host = document.createElement('div')
+  document.body.append(host)
+  const component = typeof node === 'function' ? node : () => node
+  const router = createRouter({ routeTree: createRootRoute({ component }), history: createMemoryHistory({ initialEntries: [path] }) })
+  await act(async () => { await router.load() })
+  const root = createRoot(host)
+  drawn.push(root)
+  await act(async () => {
+    root.render(
+      <AuthContext.Provider value={auth}>
+        <QueryClientProvider client={qc}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>
+      </AuthContext.Provider>,
+    )
+  })
+  await settle()
+  const controls = () => [...document.querySelectorAll<HTMLButtonElement | HTMLAnchorElement>('button, a[href]')]
+  return {
+    root, router, qc, auth,
+    words: () => said(document.body),
+    maybeButton: (name) => controls().find((b) => matches(said(b), name)),
+    button(name) {
+      const b = controls().find((x) => matches(said(x), name))
+      if (!b) throw new Error(`No button "${String(name)}" among: ${controls().map(said).join(' | ')}`)
+      return b
+    },
+    input(label) {
+      const found = [...document.querySelectorAll('label')].find((l) => matches(said(l), label))
+      const el = found && (found.htmlFor ? document.getElementById(found.htmlFor) : found.querySelector('input'))
+      if (!(el instanceof HTMLInputElement)) throw new Error(`No field "${String(label)}"`)
+      return el
+    },
+    path: () => router.state.location.pathname,
+  }
+}
+
+/** Lets replies, effects and navigation finish. */
+export async function settle(rounds = 4) {
+  for (let i = 0; i < rounds; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+}
+
+export async function press(el: Element) {
+  await act(async () => { (el as HTMLElement).click() })
+  await settle()
+}
+
+/** Types into a field as a person does: React hears each change. */
+export async function type(el: HTMLInputElement, text: string) {
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+  await act(async () => {
+    set.call(el, text)
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await settle(1)
+}
+
+export async function key(el: Element, k: string) {
+  await act(async () => { el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })) })
+  await settle()
+}

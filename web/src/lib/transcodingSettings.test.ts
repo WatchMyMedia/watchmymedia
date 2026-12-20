@@ -127,6 +127,9 @@ describe('the encoder in use', () => {
     const now = new Date(2026, 10, 14, 12, 0)
     expect(testedAt(new Date(2026, 10, 14, 9, 2).toISOString(), now)).toBe('today 9:02 AM')
     expect(testedAt(new Date(2026, 10, 13, 18, 10).toISOString(), now)).toBe('yesterday 6:10 PM')
+    // A worker's page, on the 24-hour clock.
+    expect(testedAt(new Date(2026, 10, 14, 20, 17).toISOString(), now, 24)).toBe('today 20:17')
+    expect(testedAt(new Date(2026, 10, 13, 9, 2).toISOString(), now, 24)).toBe('yesterday 09:02')
   })
 
   it('finishes with what changed and what happens next', () => {

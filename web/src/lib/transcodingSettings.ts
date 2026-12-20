@@ -173,10 +173,10 @@ export function encoderLine(preference: string, caps: Capabilities, testedAt: st
   return `${how} ${height} Tested ${testedAt}.`
 }
 
-/** "today 9:02 AM", "yesterday 6:10 PM", "12 Nov 9:02 AM". */
-export function testedAt(iso: string, now = new Date()): string {
+/** "today 9:02 AM", "yesterday 6:10 PM", "12 Nov 9:02 AM"; on the 24-hour clock, as a worker's page says it, "today 20:17". */
+export function testedAt(iso: string, now = new Date(), clock: 12 | 24 = 12): string {
   const d = new Date(iso)
-  const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+  const time = clock === 24 ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
   const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
   const days = Math.round((day(now) - day(d)) / 86_400_000)
   if (days === 0) return `today ${time}`

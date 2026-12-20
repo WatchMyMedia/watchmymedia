@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appPrompt, appPromptDismissed, deviceApp, dismissAppPrompt, showsGetAppMenu, storeName, storeURL } from './getApp'
+import { appPrompt, appPromptDismissed, computerOf, deviceApp, dismissAppPrompt, showsGetAppMenu, storeName, storeURL } from './getApp'
 
 const ua = {
   pixel: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
@@ -19,6 +19,20 @@ const ua = {
   linuxFirefox: 'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0',
   samsungTV: 'Mozilla/5.0 (SMART-TV; LINUX; Tizen 8.0) AppleWebKit/537.36 (KHTML, like Gecko) 108.0.5359.1/8.0 TV Safari/537.36',
 }
+
+describe('the computer this browser is on', () => {
+  it('is a Mac or a PC, where WatchMyMedia has an app for it', () => {
+    expect(computerOf(ua.desktopSafari, 0)).toBe('mac')
+    expect(computerOf(ua.macChrome, 0)).toBe('mac')
+    expect(computerOf(ua.windowsEdge, 0)).toBe('windows')
+    expect(computerOf(ua.windowsEdge, 10), 'a Windows touch screen').toBe('windows')
+  })
+
+  it('is neither anywhere else, an iPad asking for the desktop site included', () => {
+    expect(computerOf(ua.desktopSafari, 5)).toBeNull()
+    for (const name of ['linuxFirefox', 'pixel', 'iPhoneSafari', 'iPadChrome', 'samsungTV'] as const) expect(computerOf(ua[name], 0), name).toBeNull()
+  })
+})
 
 describe('the bar’s Get the app menu', () => {
   it('shows on computers and TV browsers', () => {
