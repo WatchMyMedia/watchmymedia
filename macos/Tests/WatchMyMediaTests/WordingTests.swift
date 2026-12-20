@@ -100,13 +100,14 @@ final class WordingTests: XCTestCase {
         XCTAssertTrue(setup.contains(".keyboardShortcut(page == .chooseServer ? .defaultAction : nil)"))
         let settings = try source("SettingsWindow.swift")
         let buttons = try XCTUnwrap(settings.range(of: "private struct FixButtons: View {"))
-        XCTAssertTrue(settings[buttons.upperBound...].contains(".keyboardShortcut(index == 0 ? .defaultAction : nil)"),
+        XCTAssertTrue(settings[buttons.upperBound...].contains(".keyboardShortcut(primary && index == 0 ? .defaultAction : nil)"),
                       "Settings' fixes make the first the default button")
         XCTAssertEqual(settings.components(separatedBy: ".defaultAction").count - 1, 1, "and no other in Settings")
-        // The top of Settings is setup's own card, the page's default.
+        // The top of Settings is setup's own card, the page's default;
+        // the rows under Starts take Return only while there is none.
         XCTAssertTrue(settings.contains("FaultCard(fault: fault, server: worker.serverName, code: nil, primary: true)"))
         XCTAssertFalse(settings.contains("FaultRow"))
-        XCTAssertTrue(settings.contains("FixButtons(fixes: note.fixes.map"))
+        XCTAssertTrue(settings.contains("FixButtons(fixes: note.fixes.map { fix in (fix.label, { startsFix(fix) }) },\n                                   primary: SetupFault.afterJoining(status) == nil)"))
     }
 
     /// A page the program's status brings is announced, and the menu bar

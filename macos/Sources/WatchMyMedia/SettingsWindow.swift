@@ -156,7 +156,9 @@ private struct WorkerSettings: View {
                 }
                 if let note = model.beforeLoginNote ?? model.serviceNote {
                     LabeledContent {
-                        FixButtons(fixes: note.fixes.map { fix in (fix.label, { startsFix(fix) }) })
+                        // Return is the card's at the top, while there is one.
+                        FixButtons(fixes: note.fixes.map { fix in (fix.label, { startsFix(fix) }) },
+                                   primary: SetupFault.afterJoining(status) == nil)
                     } label: {
                         Text(note.title)
                         Text(note.detail)
@@ -207,15 +209,17 @@ private struct StatusDot: View {
     }
 }
 
-/// A row's fixes: the first is the default button, as on setup's card.
+/// A row's fixes: the first is the default button, as on setup's card,
+/// unless another holds Return.
 private struct FixButtons: View {
     let fixes: [(label: String, act: () -> Void)]
+    var primary = true
 
     var body: some View {
         HStack {
             ForEach(fixes.indices, id: \.self) { index in
                 Button(fixes[index].label, action: fixes[index].act)
-                    .keyboardShortcut(index == 0 ? .defaultAction : nil)
+                    .keyboardShortcut(primary && index == 0 ? .defaultAction : nil)
             }
         }
     }
