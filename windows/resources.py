@@ -8,7 +8,8 @@ import sys
 
 root = pathlib.Path(__file__).resolve().parent.parent
 out = pathlib.Path(sys.argv[1]).resolve()
-version = sys.argv[2]
+# A release's tag is v3.3.0; the app says 3.3.0, as its installer does.
+version = sys.argv[2].removeprefix('v')
 ci_host = len(sys.argv) > 3 and sys.argv[3] == 'true'
 m = re.fullmatch(r'v?(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)\.(\d+))?', version)
 numbers = [0, 0, 0, 0]

@@ -31,7 +31,7 @@ class WorkflowIsolationTest(unittest.TestCase):
         hosted['macos-app'] = 'macos-26'
         # The Apple apps build on the image with the Xcode the App Store takes.
         hosted.update(dict.fromkeys(('apple', 'apple-tv'), 'xcode-27'))
-        hosted.update(dict.fromkeys(('windows-server', 'windows-live-tv', 'windows-app', 'windows-signing'), 'windows-latest'))
+        hosted.update(dict.fromkeys(('windows-server', 'windows-live-tv', 'windows-app', 'windows-update', 'windows-signing'), 'windows-latest'))
         # The Linux packages install in privileged systemd containers, which
         # need a Linux Docker host: GitHub's, one for each architecture. Its
         # matrix names the runners; the test of that job reads them.
@@ -197,6 +197,26 @@ class WorkflowIsolationTest(unittest.TestCase):
                 for name in owners:
                     with self.subTest(marker=marker, job=name):
                         (self.assertIn if name == owner else self.assertNotIn)(marker, jobs[name])
+
+    def test_the_update_test_signs_only_with_a_certificate_made_for_the_run(self):
+        # The worker's update test signs CI-only installers, which only CI-only
+        # builds accept, with a certificate the run makes and throws away: it
+        # never signs as WatchMyMedia, reads no secret, and uploads neither
+        # its keys nor its programs.
+        workflow = (ROOT / '.github/workflows/ci.yml').read_text()
+        jobs = dict(re.findall(r'(?ms)^  ([\w-]+):\n(.*?)(?=^  [\w-]+:|\Z)',
+                               workflow.split('jobs:\n', 1)[1]))
+        job = jobs['windows-update']
+        for word in ('environment:', 'secrets.', 'azure/login', 'sign.ps1', '--sign', 'setup-signing', 'id-token'):
+            self.assertNotIn(word, job)
+        self.assertIn('windows/update-smoke.ps1 -Prepare', job)
+        self.assertEqual(2, job.count('--ci-server-host'))
+        self.assertIn('!build/windows-update-smoke/feed/**', job)
+        self.assertIn('!build/windows-update-smoke/**/*.exe', job)
+        script = (ROOT / 'windows/update-smoke.ps1').read_text()
+        self.assertIn("RUNNER_ENVIRONMENT -ne 'github-hosted'", script)
+        self.assertIn('New-SelfSignedCertificate', script)
+        self.assertNotIn('Eldwick', script)
 
     def test_windows_qualifications_use_the_test_cache_on_pull_requests(self):
         # -count turns Go's test cache off. Without it, a pull request that
@@ -447,7 +467,7 @@ class WorkflowIsolationTest(unittest.TestCase):
                                workflow.split('jobs:\n', 1)[1]))
         self.assertNotIn('actions/cache@', workflow)
         setups = re.findall(r'(?m)uses: actions/setup-go@[^\n]*\n        with:\n((?:          .*\n)+)', workflow)
-        self.assertEqual(9, len(setups))
+        self.assertEqual(10, len(setups))
         for setup in setups:
             self.assertIn('          cache: false\n', setup)
         save_if = ("if: \"!cancelled() && runner.environment == 'github-hosted' && "

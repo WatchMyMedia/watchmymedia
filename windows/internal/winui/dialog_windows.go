@@ -47,8 +47,10 @@ type dialogButton struct {
 // dialog is one task dialog. timer runs every 200 ms on the dialog's
 // thread while it shows.
 type dialog struct {
+	owner                               uintptr // the window it belongs to, or none
 	title, instruction, content, footer string
 	icon                                uintptr
+	footerIcon                          uintptr // the footer's, as icon is the instruction's
 	buttons                             []dialogButton
 	common                              uint32 // 1 OK, 8 Cancel, 0x20 Close
 	defaultButton                       int32
@@ -148,6 +150,7 @@ func (d *dialog) show() int32 {
 	}
 	cfg := make([]byte, 160)
 	binary.LittleEndian.PutUint32(cfg[0:], 160)
+	put(cfg, 4, d.owner)
 	binary.LittleEndian.PutUint32(cfg[20:], flags)
 	binary.LittleEndian.PutUint32(cfg[24:], d.common)
 	put(cfg, 28, str(title))
@@ -159,6 +162,7 @@ func (d *dialog) show() int32 {
 		put(cfg, 64, uintptr(unsafe.Pointer(&buttons[0])))
 	}
 	binary.LittleEndian.PutUint32(cfg[72:], uint32(d.defaultButton))
+	put(cfg, 124, d.footerIcon)
 	put(cfg, 132, str(d.footer))
 	put(cfg, 140, callbackPtr)
 	put(cfg, 148, ref)
@@ -195,7 +199,7 @@ func (d *dialog) messageBox() int32 {
 	if len(d.buttons) > 0 && d.common != 0 {
 		style |= 1 // MB_OKCANCEL
 	}
-	r, _, _ := messageBox.Call(0, uintptr(unsafe.Pointer(u16(text))), uintptr(unsafe.Pointer(u16("WatchMyMedia"))), style)
+	r, _, _ := messageBox.Call(d.owner, uintptr(unsafe.Pointer(u16(text))), uintptr(unsafe.Pointer(u16("WatchMyMedia"))), style)
 	if r == 1 && len(d.buttons) > 0 {
 		return d.buttons[0].id
 	}

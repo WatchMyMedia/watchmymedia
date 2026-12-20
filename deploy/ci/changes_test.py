@@ -19,7 +19,7 @@ spec.loader.exec_module(changes)
 GATES = {'server': ['server'], 'server-macos': ['server'], 'server-race': ['race'], 'contract': ['contract'],
          'web': ['web'], 'samsung': ['samsung'], 'lg': ['lg'], 'docker': ['docker'], 'android': ['android'],
          'apple': ['apple', 'apple-api'], 'apple-tv': ['apple-tv'], 'windows-server': ['windows'],
-         'windows-live-tv': ['windows'], 'windows-app': ['windows'], 'linux-packages': ['linux-packages'],
+         'windows-live-tv': ['windows'], 'windows-app': ['windows'], 'windows-update': ['windows'], 'linux-packages': ['linux-packages'],
          'linux-packages-install': ['linux-packages'], 'macos-app': ['macos-app']}
 UNGATED = {'changes', 'scripts', 'windows-signing'}
 
