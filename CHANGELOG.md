@@ -168,6 +168,10 @@ at the end, says what has run where.
 - **Ending a play** waited for the conversion it was running but not for those it had already
   replaced before removing its folder, so on Windows the folder could be left behind. It now
   waits for each of them, and stopping the server waits for every play's folder to go.
+- **A second conversion for a play's sound.** In a play sent as it is with only its sound
+  converted, a request that came just as the sound's conversion finished could find neither the
+  conversion running nor its last pieces read, and start the sound's conversion again. It now
+  reads what the finished conversion made first.
 
 **Versions**
 
