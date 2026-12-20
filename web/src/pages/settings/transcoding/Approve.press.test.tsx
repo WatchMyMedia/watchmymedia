@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import type { ApprovalOutcome } from '../../../api/approvalEnded'
+import { api } from '../../../api/client'
 import { WORKERS_LOOK_EVERY_MS, type JoinRequest, type Worker } from '../../../api/workers'
 import { registerPasswordPrompt } from '../../../api/withConfirm'
 import { AuthProvider } from '../../../auth'
@@ -1080,6 +1081,23 @@ describe('the sign-in made for the approval', () => {
       expect(server.to('POST', '/api/auth/logout')).toHaveLength(1)
       await act(async () => answer())
     }
+  })
+
+  it('a refusal that says how the request ended is kept for it, though an earlier one with no word of how signed the page out', async () => {
+    const { server, ended } = signedOut()
+    const d = await signIn()
+    // The server was still writing how the request ended when it refused the page's call.
+    ended()
+    await heard(d)
+    expect(d.words()).toContain('This sign-in has ended')
+    // A call made before then comes back with it, once the page no longer names the request.
+    server.on('GET', '/api/server', () => ({
+      status: 401, body: { type: 'https://watchmy.media/problems/approval-ended', title: 'Unauthorized', status: 401, detail: 'ended', outcome: { state: 'approved', request: ID, worker: 'Robin’s Mac mini' } },
+    }))
+    await act(async () => { await api.GET('/api/server') })
+    const again = await draw(() => <AuthProvider><Gate /></AuthProvider>, { path: forApp, reload: true })
+    await settle()
+    expect(again.words()).toContain('Robin’s Mac mini is approved')
   })
 
   it('approved with the code typed, as the server ends the sign-in: the sign-out finds it ended, and the card says it is approved', async () => {
