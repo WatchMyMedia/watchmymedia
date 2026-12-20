@@ -263,11 +263,19 @@ may delete the desktop user's data; silent uninstall keeps it. The worker's own
 files are not that data: every uninstall forgets the worker's key, and, for an
 account with no library, its folder and role (`worker.ClearWithoutLibrary`),
 each step done whatever the others did (`worker.Uninstalled`).
-`-secure-install-dir` holds the folder and each file it checked open without
-delete sharing, and lists the folder again once it is closed: a standard user
-can add to it until then. Windows keeps to a handle's sharing only when the
-handle may read, write, run or delete, so a hold asks for read (or list)
-access too (`openHeld`); one with only permission rights holds nothing. `installDirClosed` checks every file in the folder,
+`-secure-install-dir` runs first, from the installer's own copy
+(`$PLUGINSDIR\platform-check.exe`), and so do the update's stops and the
+restarts after a failure (`-install-dir` names the folder): nothing runs from
+`$INSTDIR` before it is checked. It holds the folder without delete sharing,
+and each file it checked sharing only read, so a file open to write is refused
+and none can be opened so meanwhile; it lists the folder again once it is
+closed, since a standard user can add to it until then. Windows keeps to a
+handle's sharing only when the handle may read, write, run or delete, so a
+hold asks for read (or list) access too (`openHeld`); one with only permission
+rights holds nothing. It and `installDirClosed` refuse a folder under one the
+PC's users could rename, up to the drive (`aboveClosed`), so tests and smokes
+install under a folder closed like Program Files (`closedBase`), never the
+runner's temporary folder. `installDirClosed` checks every file in the folder,
 not just the one SYSTEM runs, and refuses any it doesn't install.
 Folders an uninstall or a switch removes as SYSTEM or an administrator go only
 when they are WatchMyMedia's (`removeOurs`), and `takeOver` never touches a hard

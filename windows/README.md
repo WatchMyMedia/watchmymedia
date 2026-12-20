@@ -255,16 +255,22 @@ its person's own session token, as Windows gives it: their standard user one
 under UAC, and their elevated one only where their whole desktop already runs
 elevated (UAC off, the built-in Administrator), as the tray they had did.
 Windows doesn't let a standard user's program add a notification-area icon on
-such a desktop. It closes the folder it installs in to the PC's users
-(`-secure-install-dir`), and SYSTEM refuses to run the app from a folder they
-can change. It closes only a folder of its own: a new or empty one, or
-WatchMyMedia's install holding only the files the installer puts there. A
-drive, one of Windows' own folders (Windows, Program Files, ProgramData,
-Users) and a folder with anything else in it are refused, with every file
-checked before any permission changes. The files checked stay open, so no one
-can swap one for another, and anything put in the folder while it was being
-closed is refused. SYSTEM runs nothing from a folder holding anything the
-installer didn't put there, or a file the PC's users could change.
+such a desktop. Before anything else it closes the folder it installs in to
+the PC's users (`-secure-install-dir`), and SYSTEM refuses to run the app from
+a folder they can change. It closes only a folder of its own: a new or empty
+one, or WatchMyMedia's install holding only the files the installer puts
+there. A drive, one of Windows' own folders (Windows, Program Files,
+ProgramData, Users), a folder with anything else in it, and a folder under one
+the PC's users could rename or delete, up to the top of the drive, are refused,
+with every file checked before any permission changes. A file another program
+has open to write is refused too, and while the folder is closed the files
+checked stay open so that no one can write, rename or delete them; anything put
+in the folder meanwhile is refused. SYSTEM runs nothing from a folder holding
+anything the installer didn't put there, or a file the PC's users could change.
+Until the folder is checked the installer runs nothing from it: it quits the
+trays, checks for other users and stops and starts the services from its own
+copy of the app, so after a refusal nothing in the folder runs. Each person's
+tray quits itself, in their own account.
 
 ```powershell
 .\WatchMyMedia.exe -no-browser -service worker-install -pipe <pipe>   # the key comes over the pipe
