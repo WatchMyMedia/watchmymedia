@@ -742,7 +742,7 @@ func TestAnInstallFolderIsCheckedWholeBeforeItIsClosed(t *testing.T) {
 		}
 	})
 	t.Run("a new folder", func(t *testing.T) {
-		dir := filepath.Join(t.TempDir(), "WatchMyMedia")
+		dir := filepath.Join(closedBase(t), "WatchMyMedia")
 		if err := SecureInstallDir(dir); err != nil {
 			t.Fatal(err)
 		}
