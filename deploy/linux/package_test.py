@@ -1022,8 +1022,10 @@ class SourceFilesTest(unittest.TestCase):
         for arguments in (('remove',), ('0',)):
             with self.subTest(removal=arguments):
                 made, said, left = self.calls('preremove.sh', WORKER, *arguments, files=(key,))
-                self.assertEqual('leave-worker', made[-1])
-                self.assertEqual('systemctl disable watchmymedia-worker.service', made[-2])
+                # After the worker is disabled, and the later try of an
+                # update it stopped is stopped once more.
+                self.assertEqual(['systemctl disable watchmymedia-worker.service',
+                                  'systemctl stop watchmymedia-worker-update-retry.timer', 'leave-worker'], made[-3:])
                 made, said, _ = self.calls('preremove.sh', WORKER, *arguments, files=(key,), failing=('leave-worker',))
                 self.assertEqual('leave-worker', made[-1])
         # Nothing to leave without a key of its own, or where systemd can't
