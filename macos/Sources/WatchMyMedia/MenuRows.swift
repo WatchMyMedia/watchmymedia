@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// The status row at the top of either menu, in semibold, with the
+/// The status row at the top of either menu, in bold, with the
 /// state's dot where there is one. SwiftUI carries a font into a menu item
 /// only from an attributed string: `Text.bold()` stays regular there.
 struct StatusRow: View {

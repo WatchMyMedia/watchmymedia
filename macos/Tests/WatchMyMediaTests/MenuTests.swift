@@ -14,7 +14,7 @@ final class MenuTests: XCTestCase {
         return menu.items
     }
 
-    /// The status row is semibold, with or without its dot; the rest stay
+    /// The status row is bold, with or without its dot; the rest stay
     /// regular.
     func testTheStatusRowIsBold() throws {
         let rows = try items(Group {
