@@ -451,6 +451,20 @@ describe('leaving once the app holds a grant', () => {
   })
 })
 
+describe('the look at the deadline', () => {
+  it('that never answers is waited for a few seconds, then the page asks for the code', async () => {
+    const { server } = asking()
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    fakeTimers()
+    await press(d.button('Approve'))
+    server.on('GET', '/api/settings/workers', () => new Promise(() => {}))
+    await wait(APP_ANSWER_MS)
+    expect(d.words()).not.toContain('Code Robin’s Mac mini shows')
+    await wait(WORKERS_LOOK_EVERY_MS)
+    expect(d.input(/^Code Robin’s Mac mini shows/).value).toBe('')
+  })
+})
+
 describe('a grant that comes after the page has moved on', () => {
   /** A grant the server holds back until `release`. */
   function lateGrant(server: ReturnType<typeof asking>['server']) {

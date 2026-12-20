@@ -405,11 +405,16 @@ function AppQuestion(props: QuestionProps & { granted: Granted | null; approving
   const [late, setLate] = useState(false)
   useEffect(() => {
     if (!granted || late) return
+    let looking: ReturnType<typeof setTimeout> | undefined
     const t = setTimeout(() => {
-      // Look before saying anything: the event may not have come.
-      void qc.refetchQueries({ queryKey: workersHubQuery.queryKey, exact: true }).finally(() => setLate(true))
+      // Look before saying anything: the event may not have come. A look that doesn't answer in a few seconds is waited for no longer.
+      const gaveUp = new Promise<void>((done) => { looking = setTimeout(done, WORKERS_LOOK_EVERY_MS) })
+      void Promise.race([qc.refetchQueries({ queryKey: workersHubQuery.queryKey, exact: true }), gaveUp]).finally(() => setLate(true))
     }, APP_ANSWER_MS)
-    return () => clearTimeout(t)
+    return () => {
+      clearTimeout(t)
+      clearTimeout(looking)
+    }
   }, [granted, late, qc])
   const stage = !granted ? 'ask' : late && !approving ? 'late' : 'finishing'
   useSay(stage === 'finishing' ? said.finishing.title : stage === 'late' ? said.silent.title : null)
