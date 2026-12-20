@@ -7,10 +7,10 @@ struct FoundServer: Identifiable, Equatable, Sendable {
     /// The announcement's own name, which no other on the network has. Two
     /// servers may announce one id (a copied database): both are listed,
     /// told apart by their addresses.
-    var id: String { name }
+    var id: String
     /// The server's stable id, from its TXT record.
     var serverID: String
-    /// Its name, which is the service's.
+    /// Its name, which is the service's as it prints.
     var name: String
     var address: URL
     var version: String
@@ -286,8 +286,11 @@ final class ServerBrowser {
         }
         guard let url = URL(string: "http://\(shown):\(port)") else { return nil }
         let id = txt["id"].flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } ?? name
-        // A model is shown as given, kept to a line's worth.
-        let model = String((txt["model"] ?? "").filter { !$0.isNewline }.trimmingCharacters(in: .whitespaces).prefix(40))
-        return FoundServer(serverID: id, name: name, address: url, version: Versions.bare(txt["version"] ?? ""), model: model)
+        // The name and model as they print, as the server shows what a
+        // machine says of itself; the model kept to a line's worth.
+        let shownName = StatedText.clean(name)
+        let model = String(StatedText.clean(txt["model"] ?? "").prefix(40)).trimmingCharacters(in: .whitespaces)
+        return FoundServer(id: name, serverID: id, name: shownName.isEmpty ? shown : shownName, address: url,
+                           version: Versions.bare(txt["version"] ?? ""), model: model)
     }
 }

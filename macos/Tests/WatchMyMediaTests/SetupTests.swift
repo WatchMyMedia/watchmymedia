@@ -656,6 +656,17 @@ final class VersionTests: XCTestCase {
         XCTAssertEqual(WorkerController.workerName("  "), "Mac")
     }
 
+    /// What prints, as Go's unicode.IsPrint takes it.
+    func testWhatPrints() {
+        for scalar: Unicode.Scalar in ["a", "Z", "é", "\u{301}", "5", "!", "€", "🎬", " ", "日"] {
+            XCTAssertTrue(StatedText.prints(scalar), "\(scalar.value)")
+        }
+        for scalar: Unicode.Scalar in ["\u{0}", "\t", "\n", "\u{7F}", "\u{A0}", "\u{200B}", "\u{200E}", "\u{202E}", "\u{2066}",
+                                       "\u{61C}", "\u{FEFF}", "\u{E000}", "\u{2028}"] {
+            XCTAssertFalse(StatedText.prints(scalar), "\(scalar.value)")
+        }
+    }
+
     func testChosenServerFollowsByIdOrAddress() {
         let server = WorkerStatus.Server(id: "srv", name: "Robin's server", address: "http://192.0.2.10:27587", version: "3.3.0")
         XCTAssertTrue(ChosenServer(id: "srv", name: "x", address: nil).matches(server))
@@ -682,6 +693,19 @@ final class VersionTests: XCTestCase {
                                                       txt: ["model": String(repeating: "x", count: 100) + "\nmore"]))
         XCTAssertEqual(long.model.count, 40)
         XCTAssertFalse(long.model.contains("\n"))
+    }
+
+    /// What a server announces is shown as it prints: a direction override
+    /// in its name or model would make a row read as something else.
+    func testAnAnnouncementShowsOnlyWhatPrints() throws {
+        let found = try XCTUnwrap(ServerBrowser.server(name: "Robin\u{202E}revres", host: .ipv4(IPv4Address("192.0.2.10")!), port: 27587,
+                                                       txt: ["id": "x", "version": "3.3.0", "model": "Mac\u{202E}oidutS\u{200B}"]))
+        XCTAssertEqual(found.name, "Robinrevres")
+        XCTAssertEqual(found.model, "MacoidutS")
+        XCTAssertEqual(found.detail, "MacoidutS · 192.0.2.10")
+        XCTAssertEqual(found.id, "Robin\u{202E}revres", "told apart by the announcement's own name")
+        let blank = try XCTUnwrap(ServerBrowser.server(name: "\u{202E}\u{2066}", host: .ipv4(IPv4Address("192.0.2.11")!), port: 27587, txt: [:]))
+        XCTAssertEqual(blank.name, "192.0.2.11", "a name that doesn't print shows the address")
     }
 
     /// Two servers announcing one id (a copied database) are both listed.
