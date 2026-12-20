@@ -499,6 +499,44 @@ describe('the look at the deadline', () => {
   })
 })
 
+describe('looking while a grant lasts', () => {
+  it('looks every few seconds while the grant lasts, and stops once it has run out', async () => {
+    const { server } = asking()
+    server.on('POST', GRANT, () => ({ status: 200, body: { grant: 'g/1', expiresAt: new Date(Date.now() + 4 * WORKERS_LOOK_EVERY_MS).toISOString() } }))
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    // The clock too, so the grant runs out as the timers run.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true })
+    await press(d.button('Approve'))
+    const looks = () => server.to('GET', '/api/settings/workers').length
+    const before = looks()
+    await wait(3 * WORKERS_LOOK_EVERY_MS)
+    expect(looks()).toBeGreaterThan(before)
+    await wait(2 * WORKERS_LOOK_EVERY_MS)
+    const ran = looks()
+    await wait(10 * WORKERS_LOOK_EVERY_MS)
+    expect(looks()).toBe(ran)
+  })
+
+  it('after a take-back that failed, watches how the request stands until the grant runs out, then stops', async () => {
+    const { server } = asking()
+    server.on('POST', GRANT, () => ({ status: 200, body: { grant: 'g/1', expiresAt: new Date(Date.now() + 4 * WORKERS_LOOK_EVERY_MS).toISOString() } }))
+    server.on('DELETE', GRANT, () => ({ status: 503, body: { title: 'Service Unavailable', status: 503, detail: 'The server is busy' } }))
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true })
+    await press(d.button('Approve'))
+    await press(d.button('Not now'))
+    expect(d.words()).toContain('may still')
+    const looks = () => server.to('GET', '/api/settings/workers').length
+    const before = looks()
+    await wait(2 * WORKERS_LOOK_EVERY_MS)
+    expect(looks()).toBeGreaterThan(before)
+    await wait(3 * WORKERS_LOOK_EVERY_MS)
+    const ran = looks()
+    await wait(10 * WORKERS_LOOK_EVERY_MS)
+    expect(looks()).toBe(ran)
+  })
+})
+
 describe('a grant that comes after the page has moved on', () => {
   /** A grant the server holds back until `release`. */
   function lateGrant(server: ReturnType<typeof asking>['server']) {
