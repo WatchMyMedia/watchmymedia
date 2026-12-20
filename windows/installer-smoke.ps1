@@ -214,6 +214,10 @@ Get-Item $open, "$open (old*)", $source, "$ask*" -ErrorAction SilentlyContinue |
 $tools = Join-Path $env:SystemDrive 'WatchMyMedia Tools Smoke'
 $old = Join-Path $tools 'WatchMyMedia'
 New-Item -ItemType Directory -Force $tools | Out-Null
+# What is made at the top of the drive lets the PC's users change it; this
+# one is closed as Program Files is, so that it takes the install first.
+& icacls.exe $tools /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
+if ($LASTEXITCODE) { throw "icacls exit $LASTEXITCODE" }
 $code = Install-Planted $old
 if ($code -ne 0) { throw "Installer exit $code" }
 Add-Service $old
