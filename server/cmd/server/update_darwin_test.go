@@ -508,6 +508,8 @@ func TestTheWorkerCommandChecksTheLastUpdateFirst(t *testing.T) {
 	t.Setenv(config.EnvPrefix+"WORKER_DIR", dir)
 	t.Setenv(config.EnvPrefix+"WORKER_INSTALL", workers.InstallMacApp)
 	t.Setenv(config.EnvPrefix+"WORKER_RUN_AS", "")
+	// A name of its own: a runner's host name can be too long for one.
+	t.Setenv(config.EnvPrefix+"WORKER_NAME", "Test Mac")
 	t.Setenv(claim.ChildEnv, "")
 	if err := workerCommand(); !errors.Is(err, macupdate.ErrUnconfirmed) {
 		t.Errorf("the worker: %v", err)
