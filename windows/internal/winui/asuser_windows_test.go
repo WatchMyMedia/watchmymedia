@@ -14,17 +14,7 @@ import (
 // own token is an administrator's, as the runner's is (and a PC's with UAC
 // off): it opens as a standard user, where it used to be left closed.
 func TestATrayOpensAsAStandardUserFromAnElevatedDesktop(t *testing.T) {
-	var self windows.Token
-	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_ALL_ACCESS, &self); err != nil {
-		t.Fatal(err)
-	}
-	defer self.Close()
-	if !self.IsElevated() {
-		if os.Getenv("CI") != "" {
-			t.Fatal("CI's runner should run this elevated, as its desktop is")
-		}
-		t.Skip("needs an elevated token, as CI's runner has")
-	}
+	self := elevatedDesktop(t)
 	token, how, err := asUser(self)
 	if err != nil {
 		t.Fatal(err)
@@ -105,4 +95,22 @@ func TestOnlyAnAdministratorsGroupsAreDenied(t *testing.T) {
 			t.Errorf("%s: %v", sid, !admin)
 		}
 	}
+}
+
+// elevatedDesktop is this test's own token, an administrator's, as the
+// runner's desktop is; it skips on a PC whose desktop isn't elevated.
+func elevatedDesktop(t *testing.T) windows.Token {
+	t.Helper()
+	var self windows.Token
+	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_ALL_ACCESS, &self); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { self.Close() })
+	if !self.IsElevated() {
+		if os.Getenv("CI") != "" {
+			t.Fatal("CI's runner should run this elevated, as its desktop is")
+		}
+		t.Skip("needs an elevated token, as CI's runner has")
+	}
+	return self
 }
