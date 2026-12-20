@@ -6,8 +6,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// A button whose words are red, as the boards draw a way out that can't be
-// undone (Leave). Win32 has no such style, so the button draws itself at
+// A button whose words are red, so a way out that can't be undone (Leave)
+// stands apart from the others. Win32 has no such style, so the button draws itself at
 // NM_CUSTOMDRAW: Windows' own themed face, the shield where it asks for
 // an administrator, and the words in red, grey while it's off.
 

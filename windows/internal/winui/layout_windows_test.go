@@ -41,9 +41,9 @@ func openTestSetup(t *testing.T) *setupWindow {
 
 // A fault is a card in place of the step: its mark, a heading that wraps
 // onto the lines it needs, its words, and its fixes under them, left to
-// right, each as wide as its words; Enter presses the one the board has
+// right, each as wide as its words; Enter presses the one the fault marks
 // as its default, or none.
-func TestAFaultsFixesSitUnderItsWordsInTheBoardsOrder(t *testing.T) {
+func TestAFaultsFixesSitUnderItsWordsInOrder(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	s := openTestSetup(t)

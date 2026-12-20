@@ -1100,7 +1100,7 @@ func TestEachStateHasTheDotItsDrawnWith(t *testing.T) {
 	if l := SettingsStatus(running(Status{State: StatePaused, Paused: true}), Install{}, nil); l.Tone != ToneDim {
 		t.Errorf("Settings, paused: %+v", l)
 	}
-	// Not set up, in the board's words, whether or not the program runs.
+	// Not set up, in the same words whether or not the program runs.
 	if l := Describe(finding, Install{}, nil); l.Head != "Not set up yet" || l.Sub != "Choose a server to help" {
 		t.Errorf("not set up: %+v", l)
 	}
