@@ -151,6 +151,27 @@ certificate are signed ad hoc, so macOS blocks the first launch: open System Set
 Privacy & Security, find the message about WatchMyMedia near the bottom and click Open
 Anyway (on macOS 14, right-clicking the app and choosing Open is enough).
 
+On first launch the app asks what this Mac does. **Be my media server** is everything
+above. **Help my server convert video** makes the Mac a transcoding worker for a
+server on your network: pick the server, then an admin approves the Mac once, by
+signing in on it (for that approval alone: nobody stays signed in) or on the server's
+Transcoding page with the code it shows. A worker runs no server of its own. It keeps
+the Mac awake while it's plugged in, so the server can reach it, and while it
+converts, on battery too; the display still sleeps. It moves to the release its server
+runs, newer or older, while **Update automatically** is on in Settings: it installs once
+the plays it's converting have moved to another machine, and opens again by itself.
+Its menu has Pause and Settings (⌘,) for its name, how many plays it
+converts at once, and the rest. **Starts** in Settings says when it converts: when you
+open WatchMyMedia, when you log in (the default), or **Before anyone logs in**. That
+one runs it as a system service, so it converts after a restart with nobody logged
+in; macOS asks an administrator to allow it once, in System Settings → General →
+Login Items & Extensions, and quitting WatchMyMedia then leaves it converting. It
+runs for the administrator who chose it, one person on the Mac at a time. After a
+power cut, a Mac with FileVault still waits for its password at startup. A Mac
+that already runs a server can become a worker with **Make This Mac a Worker…**,
+which stops the server and keeps its library for when you choose **Use as a
+Server…** again ([Transcoding workers](workers.md)).
+
 ## Windows app
 
 Download the installer from <https://watchmy.media/download> and run it, on
