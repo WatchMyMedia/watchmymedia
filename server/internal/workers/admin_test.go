@@ -618,3 +618,74 @@ func TestPlacementInConfiguration(t *testing.T) {
 		t.Errorf("changed: %v, %s", err, srv.Placement())
 	}
 }
+
+// Close returns only once what the server does as it stops has ended: a
+// joined worker's record says when it left, and a request's sign-ins have
+// been told how it ended, before Close returns, so nothing touches the
+// database after. Before, the record was written in a goroutine nothing
+// waited for: on Windows the database was still open as the test's
+// folder was removed, and the test failed.
+func TestCloseWaitsForWhatTouchesTheDatabase(t *testing.T) {
+	t.Parallel()
+	// closing calls Close and fails if it returns before free is called.
+	closing := func(t *testing.T, p *pool, what string, free func()) {
+		t.Helper()
+		closed := make(chan struct{})
+		go func() {
+			p.srv.Close()
+			close(closed)
+		}()
+		select {
+		case <-closed:
+			t.Fatalf("Close returned while %s", what)
+		case <-time.After(300 * time.Millisecond):
+		}
+		free()
+		<-closed
+	}
+	t.Run("a worker's record", func(t *testing.T) {
+		t.Parallel()
+		ctx := context.Background()
+		p := newServer(t, "ffmpeg", x264)
+		var mu sync.Mutex
+		clock := time.Now().UTC().Truncate(time.Second)
+		p.srv.now = func() time.Time { mu.Lock(); defer mu.Unlock(); return clock }
+		p.joinAs(t, joinRequest{Key: testKey, Name: "rack", Version: "test"}, nvenc)
+		mu.Lock()
+		clock = clock.Add(time.Minute)
+		mu.Unlock()
+		// Another writer holds the database, so the record waits.
+		tx, err := p.conn.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		closing(t, p, "the worker's record was waiting to be written", func() {
+			if err := tx.Rollback(); err != nil {
+				t.Error(err)
+			}
+		})
+		rec, err := p.q.GetWorker(ctx, "rack")
+		if err != nil || rec.LastSeen != db.FormatTime(clock) {
+			t.Errorf("the worker's record after Close: last seen %q, want %q (%v)", rec.LastSeen, db.FormatTime(clock), err)
+		}
+	})
+	t.Run("a sign-in told", func(t *testing.T) {
+		t.Parallel()
+		p := newServer(t, "ffmpeg", x264)
+		_, made, _ := p.ask(t, mac)
+		// A sign-in being told how its request ended, which writes to the
+		// database, is held until the test lets it go.
+		telling, told := make(chan struct{}), make(chan struct{})
+		if err := p.srv.ForApproval(made.ID, func(Ended) {
+			close(telling)
+			<-told
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.srv.TurnAway(made.ID); err != nil {
+			t.Fatal(err)
+		}
+		<-telling
+		closing(t, p, "a sign-in was being told", func() { close(told) })
+	})
+}
