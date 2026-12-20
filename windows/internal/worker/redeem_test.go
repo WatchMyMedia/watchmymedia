@@ -15,7 +15,8 @@ import (
 // The page hands the browser back with a grant, which the program redeems:
 // on its own token when it takes it, through an administrator when the
 // service's program takes it only from one. A grant for another request,
-// or one the server refused, is no error and changes nothing.
+// or one the server refused, is no error and changes nothing, and one for
+// a request this PC isn't waiting on asks no administrator.
 func TestAnApprovalMadeOnThePageIsFinishedByTheProgram(t *testing.T) {
 	g := Grant{Request: testRequest, Grant: testGrant}
 	for _, c := range []struct {
@@ -26,12 +27,13 @@ func TestAnApprovalMadeOnThePageIsFinishedByTheProgram(t *testing.T) {
 		state      string // the state after
 		redeemed   bool   // the program was sent the grant
 		adminTakes bool
+		request    string // the grant's, when not the status's
 	}{
 		{name: "taken", state: StateTesting, redeemed: true},
 		{name: "another request's", code: http.StatusConflict, why: ErrNotMine, state: StateWaiting, redeemed: true},
 		{name: "refused", code: http.StatusForbidden, why: ErrGrantRefused, state: StateWaiting, redeemed: true},
 		{name: "only an administrator's", code: http.StatusForbidden, why: "forbidden", admin: true, state: StateTesting, redeemed: true, adminTakes: true},
-		{name: "an administrator's, another request's", code: http.StatusForbidden, why: "forbidden", admin: true, state: StateWaiting, redeemed: true},
+		{name: "an administrator's, another request's", code: http.StatusForbidden, why: "forbidden", state: StateWaiting, request: "fedcba9876543210"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFake(t)
@@ -66,6 +68,11 @@ func TestAnApprovalMadeOnThePageIsFinishedByTheProgram(t *testing.T) {
 			waitView(t, ctl, changed, "the code", func(v View) bool { return v.Have && v.Status.Code == "M3TA" })
 			wait, stop := context.WithTimeout(context.Background(), 10*time.Second)
 			defer stop()
+			g := g
+			if c.request != "" {
+				g.Request = c.request
+			}
+			ctl.Approving(testRequest)
 			if err := ctl.Redeem(wait, g); err != nil {
 				t.Fatalf("redeem: %v", err)
 			}
@@ -73,11 +80,15 @@ func TestAnApprovalMadeOnThePageIsFinishedByTheProgram(t *testing.T) {
 			body, sent := f.bodies["/api/control/redeem"]
 			f.mu.Unlock()
 			var got Grant
-			if err := json.Unmarshal([]byte(body), &got); sent != c.redeemed || err != nil || got != g {
-				t.Errorf("the program was sent %q (%v)", body, err)
-			}
 			if strings.Contains(body, "address") || strings.Contains(body, `"id"`) {
 				t.Errorf("a redeem carried a server: %s", body)
+			}
+			if c.request != "" {
+				if sent || len(asked) != 0 {
+					t.Errorf("a grant for another request was sent %q, and asked an administrator %+v", body, asked)
+				}
+			} else if err := json.Unmarshal([]byte(body), &got); sent != c.redeemed || err != nil || got != g {
+				t.Errorf("the program was sent %q (%v)", body, err)
 			}
 			if (len(asked) == 1 && asked[0] == g) != c.admin || len(asked) > 1 {
 				t.Errorf("asked an administrator %+v", asked)
@@ -253,6 +264,7 @@ func TestARedeemTheServerDidntAnswerIsAskedAgain(t *testing.T) {
 			t.Fatal(err)
 		}
 		waitView(t, c, changed, "the code", func(v View) bool { return v.Have && v.Status.Code == "M3TA" })
+		c.Approving(testRequest)
 		return c, changed
 	}
 	redeems := func(f *fake) int {
@@ -302,4 +314,78 @@ func TestARedeemTheServerDidntAnswerIsAskedAgain(t *testing.T) {
 			t.Errorf("asked an administrator %d times: %v", asked, err)
 		}
 	})
+}
+
+// Any page can hand the app a link with a grant. One is redeemed, and an
+// administrator's step (a UAC prompt) brought, only while this PC waits,
+// for the request it waits on, and soon after setup opened that request's
+// approval page; otherwise nothing is sent anywhere.
+func TestALinkRedeemsOnlyWhatThisPCAwaits(t *testing.T) {
+	const other = "fedcba9876543210"
+	for _, c := range []struct {
+		name    string
+		state   string
+		request string // the grant's
+		opened  string // the request whose page setup opened, if any
+		lapsed  bool   // that was longer ago than a request waits
+		taken   bool
+	}{
+		{"the request it waits on", StateWaiting, testRequest, testRequest, false, true},
+		{"another request, while waiting", StateWaiting, other, testRequest, false, false},
+		{"another request whose page it opened", StateWaiting, other, other, false, false},
+		{"joined, not waiting", StateJoined, testRequest, testRequest, false, false},
+		{"no page opened here", StateWaiting, testRequest, "", false, false},
+		{"opened longer ago than a request waits", StateWaiting, testRequest, testRequest, true, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if c.lapsed {
+				was := approveFor
+				approveFor = 0
+				defer func() { approveFor = was }()
+			}
+			f := newFake(t)
+			f.set(func(s *Status) {
+				s.State = c.state
+				if c.state != StateWaiting {
+					s.Code = ""
+				}
+			})
+			f.refuse["/api/control/redeem"], f.why["/api/control/redeem"] = http.StatusForbidden, "forbidden"
+			dir := t.TempDir()
+			changed := make(chan struct{}, 1)
+			admin := 0
+			ctl := New(Config{Dir: dir, OnChange: func() {
+				select {
+				case changed <- struct{}{}:
+				default:
+				}
+			}, Admin: func(context.Context, string, Choice) (Status, error) {
+				admin++
+				return Status{Rev: "9", State: StateTesting}, nil
+			}})
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan struct{})
+			go func() { ctl.Run(ctx); close(done) }()
+			defer func() { cancel(); <-done }()
+			b, _ := json.Marshal(f.control())
+			if err := os.WriteFile(filepath.Join(dir, ControlFile), b, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			waitView(t, ctl, changed, "the status", func(v View) bool { return v.Have && v.Status.State == c.state })
+			if c.opened != "" {
+				ctl.Approving(c.opened)
+			}
+			w, stop := context.WithTimeout(context.Background(), 10*time.Second)
+			defer stop()
+			if err := ctl.Redeem(w, Grant{Request: c.request, Grant: testGrant}); err != nil {
+				t.Fatal(err)
+			}
+			f.mu.Lock()
+			_, sent := f.bodies["/api/control/redeem"]
+			f.mu.Unlock()
+			if sent != c.taken || (admin == 1) != c.taken || admin > 1 {
+				t.Errorf("sent to the program: %v; administrator's steps: %d", sent, admin)
+			}
+		})
+	}
 }

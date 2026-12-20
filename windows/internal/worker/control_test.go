@@ -123,7 +123,7 @@ type fake struct {
 
 func newFake(t *testing.T) *fake {
 	f := &fake{t: t, token: "secret-token", changed: make(chan struct{}), bodies: map[string]string{}, refuse: map[string]int{}, why: map[string]string{}, once: map[string]bool{},
-		status: Status{Rev: "1", State: StateWaiting, Code: "M3TA", Server: Server{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.10:27587", Version: "3.3.0"}}}
+		status: Status{Rev: "1", State: StateWaiting, Code: "M3TA", Request: testRequest, Server: Server{ID: "srv-1", Name: "Robin's server", Address: "http://192.0.2.10:27587", Version: "3.3.0"}}}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
 	return f

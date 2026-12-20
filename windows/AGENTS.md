@@ -112,8 +112,13 @@ This is a separate, pure-Go module. The server remains in `server/`.
     (`POST /api/control/redeem`, `Controller.Redeem`): with the account's
     own token, and for the service through `-service worker-control -do
     redeem`, which takes the grant over its pipe, when the limited token is
-    refused. A grant for another request (`not_mine`) or one the server
-    refused changes nothing and says nothing: the PC waits with its code. A
+    refused. Since any page can send that address, `Redeem` takes a grant
+    only while the status waits, for the status's request, and within ten
+    minutes of Sign in and approve opening that request's page
+    (`Controller.Approving`, `awaited`); anything else is sent nowhere and
+    brings no UAC prompt. A grant the program says is for another request
+    (`not_mine`) or one the server refused changes nothing and says
+    nothing: the PC waits with its code. A
     server the program couldn't reach (502 `unreachable`) is asked again on
     the program's own route while the grant lasts, never through a second
     administrator's step, which would bring a second UAC prompt.

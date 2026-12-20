@@ -95,6 +95,33 @@ type Controller struct {
 	started atomic.Bool
 	wake    chan struct{}
 	restart chan struct{}
+	// opened is the request whose approval page setup opened here, at
+	// openedAt (Approving): a page's grant is redeemed for it alone.
+	opened   string
+	openedAt time.Time
+}
+
+// approveFor is how long after setup opens the approval page a grant for
+// it is taken: as long as the server keeps a request waiting.
+var approveFor = 10 * time.Minute
+
+// Approving notes that setup opened the approval page for request, the
+// status's, as Sign in and approve does: only then does a link the page
+// hands back redeem anything.
+func (c *Controller) Approving(request string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.opened, c.openedAt = request, time.Now()
+}
+
+// awaited: g is for the request this PC waits on, whose page setup opened
+// here less than approveFor ago.
+func (c *Controller) awaited(g Grant) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s := c.view.Status
+	return c.view.Have && s.State == StateWaiting && g.Request != "" && g.Request == s.Request &&
+		g.Request == c.opened && time.Since(c.openedAt) < approveFor
 }
 
 // New is a controller that hasn't started the program; Start does.
@@ -636,10 +663,16 @@ func (c *Controller) do(ctx context.Context, do string, choice Choice) (Status, 
 // the server, and setup moves on from the status, as for a typed code. It
 // waits for the program, as the browser may come back while it starts. The
 // service's program takes it from whoever may ask to join: the account's
-// own token if it allows, else an administrator (Admin). A grant for a
-// request this PC isn't waiting on is ignored, and one the server refuses
-// leaves the PC waiting with its code: both are no error.
+// own token if it allows, else an administrator (Admin). Any page can hand
+// the app a link, so a grant is taken only while this PC waits, for the
+// request it waits on, and within approveFor of setup opening that
+// request's page (awaited); anything else is ignored, sent nowhere and
+// above all brings no administrator's step. A grant the server refuses
+// leaves the PC waiting with its code. Neither is an error.
 func (c *Controller) Redeem(ctx context.Context, g Grant) error {
+	if !c.awaited(g) {
+		return nil
+	}
 	choice := Choice{Grant: &g}
 	var st Status
 	var err error
@@ -668,6 +701,9 @@ func (c *Controller) Redeem(ctx context.Context, g Grant) error {
 		return unreachable
 	}
 	if c.Watching() && errors.As(err, &h) && h.Status == http.StatusForbidden && h.Code != ErrGrantRefused {
+		if !c.awaited(g) {
+			return nil // it stopped waiting while the program was asked
+		}
 		if c.cfg.Admin == nil {
 			return errors.New("only an administrator may change the worker service")
 		}

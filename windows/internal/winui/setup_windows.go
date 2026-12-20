@@ -506,6 +506,7 @@ func (s *setupWindow) act(a worker.Action) {
 		}()
 	case worker.ActApprove:
 		if u, ok := worker.ApproveLink(v, s.setup.Server); ok {
+			w.c.Approving(v.Status.Request)
 			go OpenURL(u)
 		}
 		return
