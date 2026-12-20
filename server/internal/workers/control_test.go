@@ -693,3 +693,76 @@ func TestControlClosesTheOldestSilentFirst(t *testing.T) {
 		}
 	})
 }
+
+// Once every shared place holds a connection that showed the users'
+// token, the one closed for the next is the oldest of the session holding
+// the most: another session floods, and the tray's held status in its own
+// session stays until every session holds no more than the tray's one,
+// which takes as many sessions as places. A session read once is not read
+// again, and nothing is read before the places are full.
+func TestControlClosesFromTheBusiestSession(t *testing.T) {
+	ln := &pipeListener{conns: make(chan net.Conn, 64), closed: make(chan struct{})}
+	l := newControlListener(ln)
+	sessionOf := map[net.Conn]int64{}
+	var reads []int
+	l.sessions = func(conns []net.Conn) []int64 {
+		reads = append(reads, len(conns))
+		out := make([]int64, len(conns))
+		for i, c := range conns {
+			out[i] = sessionOf[c]
+		}
+		return out
+	}
+	var open []*controlConn
+	connect := func(session int64) *controlConn {
+		ln.dial()
+		c, err := l.Accept()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cc := c.(*controlConn) //nolint:forcetypeassert // the listener's own
+		sessionOf[cc.Conn] = session
+		showedUsersToken(withControlConn(context.Background(), cc))
+		open = append(open, cc)
+		return cc
+	}
+	closed := func(c *controlConn) bool { return !slices.Contains(l.shared, c) }
+	tray := connect(1)
+	for range controlShared - 1 {
+		connect(2)
+	}
+	if len(reads) != 0 {
+		t.Fatalf("sessions read before the share was full: %v", reads)
+	}
+	for range 3 * controlShared {
+		connect(2)
+		if closed(tray) {
+			t.Fatal("the other session's connections closed the tray's")
+		}
+	}
+	if reads[0] != controlShared || slices.Max(reads[1:]) != 1 {
+		t.Errorf("connections read %v, want %d once then each new one once", reads, controlShared)
+	}
+	// The second session's oldest went first each time: the newest are
+	// held.
+	for _, c := range open[len(open)-controlShared+1:] {
+		if closed(c) {
+			t.Error("a newer connection of the busy session closed before an older one")
+		}
+	}
+	// Other sessions take places from the busiest, and the tray's goes
+	// only once no session holds more than it: with one place each.
+	for session := range int64(controlShared - 2) {
+		connect(3 + session)
+		if closed(tray) {
+			t.Fatalf("closed while %d other sessions held more", session+1)
+		}
+	}
+	connect(99)
+	if !closed(tray) {
+		t.Error("the tray's held its place with every session holding as many")
+	}
+	for _, c := range open {
+		_ = c.Close()
+	}
+}

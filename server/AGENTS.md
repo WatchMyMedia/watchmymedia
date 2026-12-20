@@ -842,27 +842,32 @@ what installs it, with the full token). On Windows `control.json` holds a token
 everyone signed in may read, which only reads the status, changes settings
 and retests, and `control-admin.json` the full one, for administrators and
 the account, set as each file is made (`createFile`). Any account can
-connect to a loopback port. Linux says whose a connection is in one call
-(sock_diag, `/proc/net/tcp`), but the apps are on Macs and PCs: macOS says
-it through no public call, and on Windows the worker service's own
-account (`NT SERVICE\...`) may not open another account's process or its
-token, nor list other sessions' processes with their users, so it can't
-tell (from Windows' access rules; not tried on a PC). So of its 32
-connections, those that haven't shown the full token hold 16 at most, and
-one that showed it is never closed to make room; past the 16 the oldest
-that sent nothing is closed to take the next, and one that showed the
-users' token only when all 16 have (`controlListener`,
-`TestControlKeepsAPlaceForTheApp`, `TestControlKeepsTheUsersHeldStatus`).
+connect to a loopback port, so of its 32 connections, those that haven't
+shown the full token hold 16 at most, and one that showed it is never
+closed to make room; past the 16 the oldest that sent nothing is closed to
+take the next (`controlListener`, `TestControlKeepsAPlaceForTheApp`), and
+one that showed the users' token only when all 16 have
+(`TestControlKeepsTheUsersHeldStatus`): on Windows, the oldest of the
+session holding the most, so another session's connections close the
+tray's held status only once no session holds more than the tray's, which
+takes 16 sessions (`TestControlClosesFromTheBusiestSession`). The session
+is that of the process at the other end, from the TCP table and the list
+of processes (`connSessions`), read only once the 16 are full, and only
+for connections not read before. The worker service's own account
+(`NT SERVICE\...`) may not open another account's process or its token,
+which `ProcessIdToSessionId` does, but needs neither: a service made as
+such an account on hosted Windows CI reads the runner's session that way
+(`TestServiceAccountReadsSessions`). Linux would say whose a connection
+is (sock_diag, `/proc/net/tcp`) and macOS through no public call; the
+apps are on Macs and PCs, and a Mac's worker runs as the account that
+uses it.
 A request refused for its token (401, or 403 for the users' token on a
 route only the full token may use) closes its connection
-(`TestControlRefusalClosesItsConnection`). The tray of a PC's worker service,
-which holds only the users' token, has no place kept beyond that: 16
-connections showing the users' token, which every account of the PC may
-read, can still close its held status. A new connection has shown
+(`TestControlRefusalClosesItsConnection`). A new connection has shown
 nothing yet, so a flood of thousands of connections a second can close
 one before its request is read (2 of 3000 requests, with 32 threads
 opening 23,000 a second); the apps read the status again. The worker's
-folder is made the same way (`MakeFolder`), with an access list its
+folder is made as those files are (`MakeFolder`), with an access list its
 contents inherit, since one made in ProgramData lets every user add
 files; a folder that is there already is refused when it lets users
 write, is a link or junction, or is owned by anyone but SYSTEM,
