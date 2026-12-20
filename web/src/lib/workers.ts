@@ -1383,12 +1383,16 @@ export function duplicateWords(w: Pick<Worker, 'name' | 'duplicateFrom'>): { tit
 export function removeMachineWords(w: Pick<Worker, 'name' | 'used' | 'joined' | 'install' | 'system'>): { detail: string; lede: string; stops: string[]; deleted: string[]; stays: string[]; back: string } {
   const m = theMachine(w)
   const app = !!appMachine(w)
-  const plays = w.used ? `Its ${plural(w.used, 'play')} move to another machine` : 'Nothing is converting on it now'
+  const plays = w.used === 1 ? 'Its play moves to another machine' : w.used ? `Its ${plural(w.used, 'play')} move to another machine` : 'Nothing is converting on it now'
   const back = app ? `To bring it back, set it up on ${m} and approve it again.` : `To bring it back, start it again and approve it when it asks.`
   return {
     detail: `${plays}${w.joined ? `${w.used ? '' : ','} and it stops at once` : ''}.${app && w.joined ? ` ${machineAtStart(w)} says it was removed.` : ''} ${app ? 'To bring it back, set it up there and approve it again.' : back}`,
     lede: `Its key is revoked at once${w.joined ? ', so it stops converting for this server' : ''}.`,
-    stops: [w.used ? `${w.name}’s ${plural(w.used, 'play')}: each moves to another machine if one can take it, and stops if none can.` : `${w.name} converting for this server.`],
+    stops: [
+      w.used === 1 ? `${w.name}’s play: it moves to another machine if one can take it, and stops if none can.`
+        : w.used ? `${w.name}’s ${plural(w.used, 'play')}: each moves to another machine if one can take it, and stops if none can.`
+          : `${w.name} converting for this server.`,
+    ],
     deleted: ['Its key, and its settings here: Take new plays, Plays at once and its name.'],
     stays: ['The other workers.'],
     back,
