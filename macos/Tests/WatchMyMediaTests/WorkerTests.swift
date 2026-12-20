@@ -384,6 +384,44 @@ final class WorkerTests: XCTestCase {
         }
     }
 
+    /// A failure line is about the page it was said on: it goes with the
+    /// page, when a server is chosen, and once the program takes the server
+    /// it didn't.
+    func testAFailureLineGoesWithItsPage() async throws {
+        var joined = FakeStatus()
+        joined.state = "joined"
+        joined.server = FakeStatus.Server()
+        let server = try await fake(joined)
+        try harness.writeProgram(control: server)
+        harness.keys.key = "wmo_machine"
+        let worker = harness.controller()
+        worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: nil))
+        await eventually(10, "joined") { worker.status?.state == .joined }
+        XCTAssertEqual(worker.rename("..."), "...")
+        XCTAssertNotNil(worker.actionFailed)
+        server.update { $0.plays = 1 }
+        await eventually(10, "the next status") { worker.status?.rev == server.current.rev }
+        XCTAssertNotNil(worker.actionFailed, "the same page")
+        server.update { $0.state = "removed" }
+        await eventually(10, "removed") { worker.status?.state == .removed }
+        XCTAssertNil(worker.actionFailed, "the removal's page")
+
+        XCTAssertEqual(worker.rename("..."), "...")
+        worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: "http://robin.local:27587"))
+        XCTAssertNil(worker.actionFailed, "a server chosen")
+
+        server.update { $0.state = "joined" }
+        await eventually(10, "joined") { worker.status?.state == .joined }
+        server.refuseServer = true
+        worker.choose(ChosenServer(id: nil, name: "192.0.2.30", address: "http://192.0.2.30:27587"))
+        await eventually(10, "the refusal") { worker.actionFailed != nil }
+        server.refuseServer = false
+        server.update { $0.plays = 2 }
+        await eventually(10, "taken when sent again") { worker.actionFailed == nil }
+        XCTAssertEqual(server.requests.filter { $0.contains("192.0.2.30") }.count, 2)
+        await withCheckedContinuation { done in worker.stop { done.resume() } }
+    }
+
     /// Ask Again and Join as a New Machine change the program's key: the
     /// Keychain's goes only once the program took the request, and one it
     /// didn't take says so.

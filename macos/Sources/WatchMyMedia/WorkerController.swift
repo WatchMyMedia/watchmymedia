@@ -402,6 +402,9 @@ final class WorkerController {
 
     private func apply(_ new: WorkerStatus) {
         let previous = status
+        // A failure line is about the page it was said on, and another
+        // state or fault is another page.
+        if previous?.state != new.state || previous?.error != new.error { actionFailed = nil }
         status = new
         answering = true
         runner.succeeded()
@@ -661,6 +664,7 @@ final class WorkerController {
     /// works, so once the program has taken the change the Keychain's goes
     /// too. A change it didn't take keeps the server and its key.
     func choose(_ server: ChosenServer) {
+        actionFailed = nil
         // Another server, by its id: an address alone may be the same one,
         // which the program finds out, and its key is kept until then.
         if let new = server.id, let old = status?.server?.id ?? chosen?.id, new != old {
@@ -700,6 +704,7 @@ final class WorkerController {
         Task {
             do {
                 try await control.follow(id: chosen.id, address: chosen.address)
+                actionFailed = nil
                 if switching?.to == chosen {
                     switching = nil
                     forgetKey()
