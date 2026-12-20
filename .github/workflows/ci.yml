@@ -1233,7 +1233,14 @@ jobs:
         working-directory: windows
         run: |
           go vet ./...
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           go test ./...
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # The tests that change this PC's accounts skip without an
+          # administrator: show that the runner's ran the full name's.
+          $ran = go test -v -run '^TestAnAccountsFullNameIsReadFromThisPC$' ./internal/winui
+          $ran | Select-String -- '--- (PASS|SKIP|FAIL)'
+          if (-not ($ran -match '^--- PASS: TestAnAccountsFullNameIsReadFromThisPC ')) { throw 'The full-name test did not run as an administrator' }
       - name: Build the Windows app
         shell: bash
         run: windows/build.sh
