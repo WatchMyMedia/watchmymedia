@@ -574,8 +574,17 @@ func TestOneInstallAtATime(t *testing.T) {
 		case <-time.After(10 * time.Millisecond):
 		}
 	}
-	if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); !errors.Is(err, ErrBusy) {
-		t.Errorf("a second install at once: %v", err)
+	// A second install that waited for the first would wait for its
+	// plays too: given a minute, it fails rather than hangs.
+	second := make(chan error, 1)
+	go func() { second <- ti.in.Install(ctx, "3.3.1", ti.quiesce) }()
+	select {
+	case err := <-second:
+		if !errors.Is(err, ErrBusy) {
+			t.Errorf("a second install at once: %v", err)
+		}
+	case <-time.After(time.Minute):
+		t.Error("a second install at once waited for the first")
 	}
 	close(ti.plays)
 	if err := <-done; err != nil {

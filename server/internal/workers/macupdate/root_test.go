@@ -229,11 +229,13 @@ func TestRootNeverTriesInATightLoop(t *testing.T) {
 			t.Fatal(err)
 		}
 		ti.in.Dir = filepath.Join(file, "update")
-		var logged atomic.Int32
-		ti.in.Log = slog.New(countHandler{&logged})
-		var tl tells
+		var logged, tries atomic.Int32
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
+		// A loop that tries without waiting never lets the bubble settle:
+		// stopped after ten tries, it fails rather than hangs.
+		ti.in.Log = slog.New(countHandler{&logged, &tries, cancel})
+		var tl tells
 		r := NewRoot(ti.in, ti.in.Log, tl.tell, ti.quiesce)
 		go func() { _ = r.Run(ctx) }()
 		r.Want("3.3.1")
@@ -257,7 +259,13 @@ func TestRootNeverTriesInATightLoop(t *testing.T) {
 		var tl tells
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		r := NewRoot(ti.in, ti.in.Log, tl.tell, ti.quiesce)
+		tell := func(version, state, code, detail string, at time.Time) error {
+			if len(tl.list()) >= 10 {
+				cancel()
+			}
+			return tl.tell(version, state, code, detail, at)
+		}
+		r := NewRoot(ti.in, ti.in.Log, tell, ti.quiesce)
 		go func() { _ = r.Run(ctx) }()
 		r.Want("3.3.1")
 		synctest.Wait()
@@ -270,13 +278,25 @@ func TestRootNeverTriesInATightLoop(t *testing.T) {
 	})
 }
 
-// countHandler counts the warnings logged.
-type countHandler struct{ n *atomic.Int32 }
+// countHandler counts the warnings logged and the daemon's tries, and
+// calls stop from the tenth try.
+type countHandler struct {
+	warnings, tries *atomic.Int32
+	stop            func()
+}
 
-func (h countHandler) Enabled(_ context.Context, l slog.Level) bool { return l >= slog.LevelWarn }
-func (h countHandler) Handle(context.Context, slog.Record) error    { h.n.Add(1); return nil }
-func (h countHandler) WithAttrs([]slog.Attr) slog.Handler           { return h }
-func (h countHandler) WithGroup(string) slog.Handler                { return h }
+func (h countHandler) Enabled(context.Context, slog.Level) bool { return true }
+func (h countHandler) Handle(_ context.Context, r slog.Record) error {
+	if r.Level >= slog.LevelWarn {
+		h.warnings.Add(1)
+	}
+	if strings.HasPrefix(r.Message, "the daemon tries") && h.tries.Add(1) >= 10 {
+		h.stop()
+	}
+	return nil
+}
+func (h countHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h countHandler) WithGroup(string) slog.Handler      { return h }
 
 // The daemon tells the worker an error's detail with its code: a version
 // older than every release the feed keeps is not out, too old.

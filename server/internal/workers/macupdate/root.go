@@ -100,6 +100,7 @@ func (r *Root) Run(ctx context.Context) error {
 		if want == "" {
 			continue
 		}
+		r.Log.Debug("the daemon tries the worker's update", "version", want)
 		err := r.In.Install(ctx, want, r.Quiesce)
 		switch {
 		case err == nil:
