@@ -103,23 +103,24 @@ export function forgetSignedInToApprove(request: string) {
   }
 }
 
-let answered: { title: string; lede: string } | null = null
+let answered: { request: string; words: { title: string; lede: string } } | null = null
 
 /**
- * How the approval page answered before ending the sign-in made for it,
- * for the sign-in card to say. The card may be up already, when a call
- * found that sign-in ended by the server: signing out draws it again.
+ * How the approval page answered this request before ending the sign-in
+ * made for it, for the sign-in card at that request's page to say. The
+ * card may be up already, when a call found that sign-in ended by the
+ * server: signing out draws it again.
  */
-export function noteApprovalAnswered(words: { title: string; lede: string }) {
-  answered = words
+export function noteApprovalAnswered(request: string, words: { title: string; lede: string }) {
+  answered = { request, words }
 }
 
-/** How the approval page answered and then signed out, if it did. */
-export function approvalAnsweredHere(): { title: string; lede: string } | null {
-  return answered
+/** How the approval page answered this request and then signed out, if it did. */
+export function approvalAnsweredHere(request: string | null): { title: string; lede: string } | null {
+  return answered && answered.request === request ? answered.words : null
 }
 
-/** Signing out after answering didn't work, so there is no answer to show on a sign-in card. */
+/** Signing out after answering didn't work, or someone signed in again: there is no answer to show on a sign-in card. */
 export function forgetApprovalAnswered() {
   answered = null
 }

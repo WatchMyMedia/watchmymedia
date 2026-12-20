@@ -11,7 +11,7 @@ import { SignInCheck } from '../components/SignInCheck'
 import { usePasskeySignIn } from '../components/usePasskeySignIn'
 import { useApprovalLink } from '../components/approvalLink'
 import {
-  APPROVAL_SIGN_IN_ENDED, approvalAnsweredHere, approvalRefusalWords, appLinkCode, forgetSignedInForApp, forgetSignedInToApprove, linkSearch, noteSignedInForApp, noteSignedInToApprove,
+  APPROVAL_SIGN_IN_ENDED, approvalAnsweredHere, approvalRefusalWords, forgetApprovalAnswered, appLinkCode, forgetSignedInForApp, forgetSignedInToApprove, linkSearch, noteSignedInForApp, noteSignedInToApprove,
   signedInToApprove,
 } from '../lib/appLink'
 import { gaveToken, tokenToSend, type CheckToken } from '../lib/checkToken'
@@ -50,25 +50,31 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
   const { support } = usePasskeySupport()
   const passkeys = !setup && !!auth.passkeys && support.ok
   const { signedIn: passkeySignedIn } = auth
-  const signedIn = useCallback(async (user: User) => {
+  // Whichever way someone signs in here: what it is for is noted, and how
+  // an earlier approval was answered is no longer this tab's to say.
+  const noteSigningIn = useCallback(() => {
+    forgetApprovalAnswered()
     if (forApp) noteSignedInForApp(forApp)
     if (forApproval) noteSignedInToApprove(forApproval)
+  }, [forApp, forApproval])
+  const signedIn = useCallback(async (user: User) => {
+    noteSigningIn()
     await passkeySignedIn(user)
-  }, [forApp, forApproval, passkeySignedIn])
+  }, [noteSigningIn, passkeySignedIn])
   const passkey = usePasskeySignIn(passkeys, signedIn, forApproval)
 
   const server = useQuery(serverQuery)
   const serverName = server.data?.name
 
   // Answered on the approval page, which ended the sign-in made for it: say so, with nothing to sign in to.
-  const answeredHere = approving ? approvalAnsweredHere() : null
+  const answeredHere = approving ? approvalAnsweredHere(forApproval) : null
   // The server ended the sign-in made here for the approval, with its
   // request, before the page could say how: as this card appears, the
   // tab's note of it is still there with no answer. Read once, as signing
   // in here notes it too. The note stays, so a reload says the same, and
   // the page's own ending, if it is still on its way, finds it and says
   // how it was answered, which this card then shows instead.
-  const [endedHere] = useState(() => !!forApproval && signedInToApprove(forApproval) && !approvalAnsweredHere())
+  const [endedHere] = useState(() => !!forApproval && signedInToApprove(forApproval) && !approvalAnsweredHere(forApproval))
   if (answeredHere) {
     return (
       <Card serverName={serverName} title={answeredHere.title} sub={answeredHere.lede}>
@@ -127,8 +133,7 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
           try {
             if (setup) await auth.setup(name, password, token ?? undefined)
             else {
-              if (forApp) noteSignedInForApp(forApp)
-              if (forApproval) noteSignedInToApprove(forApproval)
+              noteSigningIn()
               await auth.login(name, password, token ?? undefined, forApproval ?? undefined)
             }
           } catch (err) {

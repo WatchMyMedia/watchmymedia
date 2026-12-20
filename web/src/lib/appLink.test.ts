@@ -94,12 +94,15 @@ describe('a sign-in made for an approval', () => {
     expect(signedInToApprove('0a1b2c3d4e5f6789')).toBe(false)
   })
 
-  it('keeps how it was answered for the sign-in card, until a failed sign-out takes it back', () => {
-    expect(approvalAnsweredHere()).toBeNull()
-    noteApprovalAnswered({ title: 'Robin’s Mac mini is approved', lede: 'You can close this tab.' })
-    expect(approvalAnsweredHere()?.title).toBe('Robin’s Mac mini is approved')
+  it('keeps how it was answered for that request’s sign-in card alone, until a failed sign-out takes it back', () => {
+    const ID = '0a1b2c3d4e5f6789'
+    expect(approvalAnsweredHere(ID)).toBeNull()
+    noteApprovalAnswered(ID, { title: 'Robin’s Mac mini is approved', lede: 'You can close this tab.' })
+    expect(approvalAnsweredHere(ID)?.title).toBe('Robin’s Mac mini is approved')
+    expect(approvalAnsweredHere('9f8e7d6c5b4a3210')).toBeNull()
+    expect(approvalAnsweredHere(null)).toBeNull()
     forgetApprovalAnswered()
-    expect(approvalAnsweredHere()).toBeNull()
+    expect(approvalAnsweredHere(ID)).toBeNull()
   })
 })
 

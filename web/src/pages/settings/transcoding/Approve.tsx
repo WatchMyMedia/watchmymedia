@@ -96,7 +96,7 @@ function useApprovalSignIn(id: string | null) {
     if (!id || !signedInToApprove(id)) return true
     const admin = auth.user?.name
     // The sign-in card says how it was answered, once it is up.
-    noteApprovalAnswered(answered)
+    noteApprovalAnswered(id, answered)
     setTrying(true)
     try {
       await auth.logout()

@@ -6,7 +6,7 @@ import { WORKERS_LOOK_EVERY_MS, type JoinRequest, type Worker } from '../../../a
 import { registerPasswordPrompt } from '../../../api/withConfirm'
 import { AuthProvider } from '../../../auth'
 import { useAuth } from '../../../authContext'
-import { approvalAnsweredHere, forgetApprovalAnswered, noteSignedInToApprove, signedInToApprove } from '../../../lib/appLink'
+import { approvalAnsweredHere, forgetApprovalAnswered, noteApprovalAnswered, noteSignedInToApprove, signedInToApprove } from '../../../lib/appLink'
 import { APP_ANSWER_MS, APP_RETURN } from '../../../lib/workers'
 import { hub, macRequest, macWorker, worker } from '../../../lib/workersStandIns'
 import { draw, fakeServer, person, press, settle, type, type Drawn } from '../../../testing/press'
@@ -647,6 +647,24 @@ describe('the sign-in made for the approval', () => {
     expect(d.words()).toContain('This browser is signed out again: you signed in only to approve it.')
   })
 
+  it('how one request was answered is said at its own page alone, and goes once someone signs in again', async () => {
+    signedOut()
+    const OTHER = '9f8e7d6c5b4a3210'
+    noteApprovalAnswered(ID, { title: 'Robin’s Mac mini is approved', lede: 'It can convert for Lantern House now.' })
+    const other = await draw(() => <AuthProvider><Gate /></AuthProvider>, { path: at(`request=${OTHER}&from=app`) })
+    await settle()
+    expect(other.words()).not.toContain('is approved')
+    expect(other.words()).toContain('Sign in to approve a worker')
+    const own = await draw(() => <AuthProvider><Gate /></AuthProvider>, { path: forApp })
+    await settle()
+    expect(own.words()).toContain('Robin’s Mac mini is approved')
+    // Signing in again, here at another request's card, forgets it.
+    await draw(() => <AuthProvider><Gate /></AuthProvider>, { path: at(`request=${OTHER}&from=app`) })
+    const d = await signIn(at(`request=${OTHER}&from=app`))
+    expect(approvalAnsweredHere(ID)).toBeNull()
+    expect(d.words()).not.toContain('Sign in to approve a worker')
+  })
+
   it('from the sign-in card to approved by the app: signs out, and the card says it is approved', async () => {
     const { server, joined } = signedOut()
     const d = await signIn()
@@ -654,7 +672,7 @@ describe('the sign-in made for the approval', () => {
     joined()
     await heard(d)
     expect(server.to('POST', '/api/auth/logout')).toHaveLength(1)
-    expect(approvalAnsweredHere()?.title).toBe('Robin’s Mac mini is approved')
+    expect(approvalAnsweredHere(ID)?.title).toBe('Robin’s Mac mini is approved')
     expect(d.words()).toContain('Robin’s Mac mini is approved')
     expect(d.words()).toContain('This browser is signed out again')
   })
@@ -752,7 +770,7 @@ describe('the sign-in made for the approval', () => {
     expect(d.words()).toContain('Robin’s Mac mini wasn’t approved')
     expect(d.words()).toContain('This browser is still signed in as Robin')
     expect(d.words()).toContain('Signing out didn’t work: the server didn’t answer. This sign-in ends by itself within 10 minutes.')
-    expect(approvalAnsweredHere()).toBeNull()
+    expect(approvalAnsweredHere(ID)).toBeNull()
     // The app is handed back to all the same.
     expect(assign).toHaveBeenCalledWith(APP_RETURN.closed)
   })
@@ -764,6 +782,7 @@ describe('the sign-in made for the approval', () => {
     // And a passkey's sign-in would name it too.
     expect(passkeyCards.at(-1)?.[2]).toBe(ID)
   })
+
 
   it('approved with the code typed, as the server ends the sign-in: the sign-out finds it ended, and the card says it is approved', async () => {
     const { server, ended } = signedOut()
