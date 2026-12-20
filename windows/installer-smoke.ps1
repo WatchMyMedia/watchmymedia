@@ -100,13 +100,14 @@ Remove-Item $planted -Recurse -Force
 # so delete it, which no one can: a new folder there is taken, as the
 # installer's refusals advise, and so is the update task it adds to run
 # from it as SYSTEM. The runner's Windows formats a drive's top otherwise,
-# so it is given Windows 11's permissions after it is logged.
+# so it is given Windows 11's permissions after it is logged. The install
+# writes some 270 MB: on a drive too small for it NSIS stops with exit 2.
 $letter = 'WVUTSRQPONMLKJIH'.ToCharArray() | Where-Object { !(Test-Path "$($_):\") } | Select-Object -First 1
 if (!$letter) { throw 'No drive letter is free for the formatted drive' }
 $vhd = Join-Path $env:RUNNER_TEMP 'WatchMyMedia smoke drive.vhdx'
 $steps = Join-Path $env:RUNNER_TEMP 'WatchMyMedia smoke drive.txt'
 @"
-create vdisk file="$vhd" maximum=64 type=expandable
+create vdisk file="$vhd" maximum=1024 type=expandable
 select vdisk file="$vhd"
 attach vdisk
 create partition primary
