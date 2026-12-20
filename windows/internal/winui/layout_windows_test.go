@@ -1,8 +1,6 @@
 package winui
 
 import (
-	"crypto/rand"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -14,6 +12,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"watchmymedia/windows/internal/service"
+	"watchmymedia/windows/internal/wintest"
 	"watchmymedia/windows/internal/worker"
 )
 
@@ -376,13 +375,7 @@ func TestAnAccountsFullNameIsReadFromThisPC(t *testing.T) {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		t.Skip("making an account needs an elevated administrator, as CI's runner is")
 	}
-	var b [6]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		t.Fatal(err)
-	}
-	name := fmt.Sprintf("wmm%x", b)
-	password := fmt.Sprintf("Wm1!%x%x", b, b)
-	addAccount(t, name, password, "Robin Example")
+	name, _ := wintest.AddAccount(t, "Robin Example")
 	if got := fullNameOf(name); got != "Robin Example" {
 		t.Errorf("the full name of %s: %q", name, got)
 	}
@@ -391,36 +384,5 @@ func TestAnAccountsFullNameIsReadFromThisPC(t *testing.T) {
 	}
 	if pc := computerName(); pc == "" || localAccount(samName(), pc) == "" {
 		t.Errorf("this runner's own account, %q on %q, isn't the PC's", samName(), pc)
-	}
-}
-
-// addAccount makes a local account with a full name, deleted when the
-// test ends (NetUserAdd, NetUserSetInfo, NetUserDel).
-func addAccount(t *testing.T, name, password, full string) {
-	t.Helper()
-	netapi := windows.NewLazySystemDLL("netapi32.dll")
-	add, set, del := netapi.NewProc("NetUserAdd"), netapi.NewProc("NetUserSetInfo"), netapi.NewProc("NetUserDel")
-	n, _ := windows.UTF16PtrFromString(name)
-	pw, _ := windows.UTF16PtrFromString(password)
-	f, _ := windows.UTF16PtrFromString(full)
-	// USER_INFO_1, and USER_INFO_1011 for the full name.
-	info := struct {
-		name, password    *uint16
-		passwordAge, priv uint32
-		homeDir, comment  *uint16
-		flags             uint32
-		scriptPath        *uint16
-	}{name: n, password: pw, priv: 1, flags: 0x1 | 0x10000} // USER_PRIV_USER; UF_SCRIPT, UF_DONT_EXPIRE_PASSWD
-	var bad uint32
-	if r, _, _ := add.Call(0, 1, uintptr(unsafe.Pointer(&info)), uintptr(unsafe.Pointer(&bad))); r != 0 {
-		t.Fatalf("NetUserAdd: %d (field %d)", r, bad)
-	}
-	t.Cleanup(func() {
-		if r, _, _ := del.Call(0, uintptr(unsafe.Pointer(n))); r != 0 {
-			t.Errorf("NetUserDel %s: %d", name, r)
-		}
-	})
-	if r, _, _ := set.Call(0, uintptr(unsafe.Pointer(n)), 1011, uintptr(unsafe.Pointer(&f)), uintptr(unsafe.Pointer(&bad))); r != 0 {
-		t.Fatalf("NetUserSetInfo: %d", r)
 	}
 }
