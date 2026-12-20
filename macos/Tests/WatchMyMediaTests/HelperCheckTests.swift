@@ -33,14 +33,15 @@ final class HelperCheckTests: XCTestCase {
 
     /// A program that waits until it's killed, signed as `identifier`, for
     /// this Mac's architecture or, `universal`, both.
-    private func program(_ name: String, identifier: String = identifier, universal: Bool = false) throws -> URL {
+    private func program(_ name: String, identifier: String = identifier, universal: Bool = false,
+                         code: String = #"""
+                             #include <stdio.h>
+                             #include <unistd.h>
+                             int main(int argc, char **argv) { if (argc > 9) puts("WMM-CHECK-MARK"); pause(); return 0; }
+                             """#) throws -> URL {
         let source = root.appendingPathComponent("\(name).c")
         let out = root.appendingPathComponent(name)
-        try Data(#"""
-            #include <stdio.h>
-            #include <unistd.h>
-            int main(int argc, char **argv) { if (argc > 9) puts("WMM-CHECK-MARK"); pause(); return 0; }
-            """#.utf8).write(to: source)
+        try Data(code.utf8).write(to: source)
         try run("/usr/bin/cc", (universal ? ["-arch", "arm64", "-arch", "x86_64"] : []) + ["-o", out.path, source.path])
         try run("/usr/bin/codesign", ["-f", "-s", "-", "-i", identifier, out.path])
         return out
@@ -124,6 +125,34 @@ final class HelperCheckTests: XCTestCase {
         try handle.write(contentsOf: Data("more".utf8))
         try handle.close()
         XCTAssertFalse(adHoc.file(added))
+    }
+
+    /// A refused program that has left the process group it was started
+    /// in is stopped too.
+    @MainActor
+    func testARefusedProgramThatLeftItsGroupIsStopped() async throws {
+        let left = root.appendingPathComponent("left")
+        let leaver = try program("leaver", code: #"""
+            #include <stdio.h>
+            #include <unistd.h>
+            int main(int argc, char **argv) {
+                if (setpgid(0, getpgid(getppid())) != 0) return 1;
+                FILE *f = fopen(argv[1], "w"); if (f) fclose(f);
+                pause(); return 0;
+            }
+            """#)
+        let runner = ProcessRunner(executable: leaver, logURL: root.appendingPathComponent("logs/leaver.log"))
+        var checked: pid_t = 0
+        XCTAssertThrowsError(try runner.start(arguments: [left.path], environment: [:], trusted: { pid in
+            checked = pid
+            // Refused once it has left its group.
+            let deadline = Date() + 10
+            while !FileManager.default.fileExists(atPath: left.path), Date() < deadline { usleep(10_000) }
+            XCTAssertNotEqual(getpgid(pid), pid, "it left")
+            return false
+        }, exited: { _ in })) { XCTAssertTrue($0 is ProcessRunner.Refused) }
+        defer { kill(checked, SIGKILL) }
+        await eventually(10, "stopped") { kill(checked, 0) != 0 }
     }
 
     /// Every architecture in the file is checked, not only the one this

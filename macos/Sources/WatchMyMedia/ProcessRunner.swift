@@ -155,9 +155,11 @@ final class ProcessRunner {
 
     /// Stops a program that failed its check, with whatever it started
     /// before it was checked: Process starts each program as the leader of
-    /// a process group of its own.
+    /// a process group of its own. The program itself too, by its pid, in
+    /// case it has left that group.
     static func stopRefused(_ pid: pid_t) {
         killpg(pid, SIGKILL)
+        kill(pid, SIGKILL)
     }
 
     /// The log at `url`, made if missing, for a program to write: past
