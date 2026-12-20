@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -101,7 +102,15 @@ type Attempt struct {
 	// installs it from the tray: a signed-in worker asked for an older
 	// release, or a beta over a release.
 	ByHand string `json:"byHand,omitempty"`
+	// Said is the refusals logged since the last install, each once,
+	// whichever ask comes between: the task looks at every ask each
+	// time.
+	Said []string `json:"said,omitempty"`
 }
+
+// keptSaid is how many refusals are kept, each said again once it is
+// forgotten.
+const keptSaid = 8
 
 // Waits are one asker's tries in a row that failed, the last at FailedAt.
 type Waits struct {
@@ -120,9 +129,10 @@ func (a *Attempt) waits(by Asker) *Waits {
 	return nil
 }
 
-// tally is a new record of v that keeps each asker's failures so far.
+// tally is a new record of v that keeps each asker's failures so far,
+// and what was said.
 func (a Attempt) tally(v string, at time.Time) Attempt {
-	return Attempt{Version: v, At: at, Service: a.Service, Worker: a.Worker}
+	return Attempt{Version: v, At: at, Service: a.Service, Worker: a.Worker, Said: slices.Clone(a.Said)}
 }
 
 // Failed: the last try of v didn't install it.
@@ -280,10 +290,11 @@ func (u Updater) try(ctx context.Context, v string, by Asker) (bool, error) {
 		if why == "" {
 			return false, nil
 		}
-		if last.Version != v || last.Problem != why {
+		if said := fmt.Sprintf("%d %s: %s", by, v, why); !slices.Contains(last.Said, said) {
 			u.Log(why)
 			a := last.tally(v, now)
 			a.Problem, a.ByHand = why, byHand
+			a.Said = append(a.Said[max(0, len(a.Said)-keptSaid+1):], said)
 			_ = u.Records.Save(a)
 		}
 		if by == ByAdmin {
@@ -355,6 +366,7 @@ func (u Updater) try(ctx context.Context, v string, by Asker) (bool, error) {
 	if w := done.waits(by); w != nil {
 		*w = Waits{}
 	}
+	done.Said = nil // installed: what is refused now may be new
 	_ = u.Records.Save(done)
 	u.Log("Installed WatchMyMedia " + v)
 	return true, nil

@@ -229,6 +229,25 @@ func TestARefusalIsLoggedOnce(t *testing.T) {
 	}
 }
 
+// Each refusal is said once, however many asks come between: the task
+// looks at every ask each time, and two refused asks looked at again and
+// again are two lines. An install makes what is refused worth saying again.
+func TestEachRefusalIsSaidOnceWhateverComesBetween(t *testing.T) {
+	ctx := context.Background()
+	b := newUpdateBench(t)
+	asks := []Ask{{"3.4.0-beta.1", ByWorker}, {"3.2.3", ByWorker}}
+	for range 3 {
+		b.now = b.now.Add(time.Hour)
+		_ = b.u.First(ctx, asks)
+	}
+	if len(b.logged) != 2 || len(b.rec.a.Said) != 2 {
+		t.Errorf("logged %q, kept %q", b.logged, b.rec.a.Said)
+	}
+	if err := b.u.First(ctx, []Ask{{"3.3.1", ByService}}); err != nil || b.rec.a.Said != nil {
+		t.Errorf("%v: kept %q after installing", err, b.rec.a.Said)
+	}
+}
+
 // A failed install keeps its exit code and waits longer after each failure
 // in a row: an hour, then two, a day at most. A person who asks tries at
 // once. The installer checked the first time is never fetched again.
