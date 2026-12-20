@@ -358,10 +358,15 @@ the user asks in this conversation; see Authority in the root file.
   offers the code the machine shows, typed into an empty field; the worker
   the request became is the one `approvedFor` finds: the one whose
   `request` names it, never one found by name, address or system, since
-  the server numbers a name already taken. Leaving while the app holds a grant takes it back first
-  (`cancelWorkerGrant`), and says the machine wasn't approved only once it
-  is; when that fails it says the machine may still be approved and keeps
-  watching. Any other link only finds the request and the code is typed. No
+  the server numbers a name already taken. Each of the page's own endings
+  while the app holds a grant (Not now, Close, Exit, the breadcrumb, Open
+  Transcoding) takes it back first (`cancelWorkerGrant`), and says the
+  machine wasn't approved only once it is; when that fails it says the
+  machine may still be approved and keeps watching. The page going any
+  other way (Back, a link, the app closing its window on the hand-back)
+  leaves a grant already handed back to the app, whose redeem it could
+  otherwise beat; one that arrives as the page goes is taken back,
+  sent to outlast it. Any other link only finds the request and the code is typed. No
   page says "this Mac" or "this PC", since a `from=app` link can be opened
   on another machine: the machine is named, and an app's page calls it the
   Mac or the PC. Turn away is

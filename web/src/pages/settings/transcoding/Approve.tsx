@@ -160,27 +160,29 @@ export function ApproveWorkerPage() {
   const [approved, setApproved] = useState<{ request: JoinRequest; worker: Worker } | null>(null)
   const [granted, setGranted] = useState<Granted | null>(null)
   const told = useRef(false)
-  // Whether the page is drawn, and whether an ending has begun: a grant that arrives after either is taken back, never handed to the app.
-  const live = useRef({ drawn: false, ending: false, finishing: false })
+  // Whether the page is drawn and not going, and whether an ending has begun: a grant that arrives after any of them is taken back, never handed to the app.
+  const live = useRef({ drawn: false, hidden: false, ending: false, finishing: false })
   // One ending at a time: a second press while one runs does nothing, and its button says it is busy.
   const [finishing, setFinishing] = useState(false)
   // The request on screen, for a way out that takes back a grant this page doesn't hold.
   const shown = useRef<JoinRequest | null>(null)
-  // The request a grant is out for until it is used or taken back: if the page goes first, by any way, it is taken back as it goes.
-  const out = useRef<string | null>(null)
+  // A grant already handed to the app is left to it as the page goes, by
+  // any way: only the machine's key can redeem it, it lapses within two
+  // minutes, and taking it back as the app's window closes on the hand-back
+  // could reach the server before the app's redeem. Only the person's own
+  // endings (Not now, Close, Exit, the breadcrumb, Open Transcoding) take
+  // one back.
   useEffect(() => {
     const page = live.current
-    const held = out
-    const away = () => {
-      if (held.current) void cancelWorkerGrant(held.current, true).catch(() => {})
-      held.current = null
-    }
+    const going = () => { page.hidden = true }
+    const back = () => { page.hidden = false }
     page.drawn = true
-    window.addEventListener('pagehide', away)
+    window.addEventListener('pagehide', going)
+    window.addEventListener('pageshow', back)
     return () => {
       page.drawn = false
-      window.removeEventListener('pagehide', away)
-      away()
+      window.removeEventListener('pagehide', going)
+      window.removeEventListener('pageshow', back)
       // A frame a hand-back left in Firefox goes with the page.
       dropHandBacks()
     }
@@ -203,14 +205,12 @@ export function ApproveWorkerPage() {
   const takeBack = async (g: Granted): Promise<Ended> => {
     const r = g.request
     let res: 'cancelled' | 'gone'
-    out.current = null
     try {
       res = await cancelWorkerGrant(r.id)
     } catch (e) {
       // The sign-in made here ended with the request, so no grant is out: the server says how it ended.
       const ended = approvalEndedBy(e)
       if (ended) return endedBy(ended, r)
-      out.current = r.id
       return { tone: 'partial', words: grantKeptWords(r, whyNot(e)), watch: g }
     } finally {
       setGranted(null)
@@ -266,7 +266,6 @@ export function ApproveWorkerPage() {
   const onApproved = (r: JoinRequest, w: Worker) => {
     if (told.current) return
     told.current = true
-    out.current = null
     setGranted(null)
     dropHandBacks()
     const words = approvedWords({ ...r, name: w.name }, fromApp)
@@ -299,11 +298,11 @@ export function ApproveWorkerPage() {
     screen = (
       <Asking id={id} fromApp={fromApp} granted={granted} shownRef={shown} finishing={finishing} onApproved={onApproved}
         onGranted={(r, g) => {
-          if (!live.current.drawn || live.current.ending) {
-            void cancelWorkerGrant(r.id).catch(() => {})
+          // Before the hand-back the page went, is going or is ending: taken back, sent to outlast the page.
+          if (!live.current.drawn || live.current.hidden || live.current.ending) {
+            void cancelWorkerGrant(r.id, true).catch(() => {})
             return
           }
-          out.current = r.id
           setGranted({ request: r, until: Date.parse(g.expiresAt) })
           handBack(grantReturn(r.id, g.grant))
         }}

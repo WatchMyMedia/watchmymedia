@@ -709,28 +709,30 @@ describe('a grant this page doesn’t hold, and one out as the page goes', () =>
     expect(d.path()).toBe('/settings/transcoding')
   })
 
-  it('a grant out as the page goes by any other way is taken back, sent to outlast the page', async () => {
+  it('a grant handed to the app is left to it as the page goes, by Back, a link or the app closing its window', async () => {
     const { server } = asking()
     const d = await draw(<ApproveWorkerPage />, { path: forApp })
     await press(d.button('Approve'))
-    expect(server.to('DELETE', GRANT)).toHaveLength(0)
-    // Back, or a link in a notice: the route changes and the page goes.
+    expect(assign).toHaveBeenCalledWith(expect.stringContaining('grant='))
+    // The app's window closes on the hand-back as the app redeems it: the page hides, then goes.
+    act(() => { window.dispatchEvent(new Event('pagehide')) })
+    await settle()
     act(() => d.root.unmount())
     await settle()
-    expect(server.to('DELETE', GRANT).map((x) => x.keepalive)).toEqual([true])
+    expect(server.to('DELETE', GRANT)).toEqual([])
   })
 
-  it('and as the tab closes', async () => {
+  it('one that arrives as the page goes, before it was handed back, is taken back, sent to outlast the page, and never handed to the app', async () => {
     const { server } = asking()
+    let release = () => {}
+    server.on('POST', GRANT, () => new Promise((r) => { release = () => r({ status: 200, body: { grant: 'g/late', expiresAt: new Date(Date.now() + 120_000).toISOString() } }) }))
     const d = await draw(<ApproveWorkerPage />, { path: forApp })
     await press(d.button('Approve'))
     act(() => { window.dispatchEvent(new Event('pagehide')) })
+    await act(async () => release())
     await settle()
     expect(server.to('DELETE', GRANT).map((x) => x.keepalive)).toEqual([true])
-    // Once taken back, the page going sends no more.
-    act(() => d.root.unmount())
-    await settle()
-    expect(server.to('DELETE', GRANT)).toHaveLength(1)
+    expect(assign.mock.calls.some(([url]) => String(url).includes('grant='))).toBe(false)
   })
 
   it('a grant taken back already, or used, isn’t taken back again as the page goes', async () => {
