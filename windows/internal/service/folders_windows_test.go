@@ -67,6 +67,15 @@ func protect(t *testing.T, p, sddl string) {
 	}
 }
 
+// refusedFor: err refuses p, for why.
+func refusedFor(t *testing.T, err error, p, why string) {
+	t.Helper()
+	var n *NotOursError
+	if !errors.As(err, &n) || !strings.EqualFold(n.Dir, p) || n.Why != why {
+		t.Errorf("want %s refused because it %s, got %v", p, why, err)
+	}
+}
+
 func junction(t *testing.T, link, target string) {
 	t.Helper()
 	if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
@@ -662,6 +671,44 @@ func TestAnInstallFolderIsCheckedWholeBeforeItIsClosed(t *testing.T) {
 		}
 		own(t, filepath.Join(dir, "ffmpeg.exe"), users)
 		notOurs(t, installDirClosed(exe), filepath.Join(dir, "ffmpeg.exe"), fixInstall)
+	})
+	// Nor from one holding, under an installed file's name, what an
+	// administrator made but isn't a plain file: its permissions say
+	// nothing of what it is.
+	t.Run("what isn't a plain file in a closed folder", func(t *testing.T) {
+		dir := folder(t, []string{"WatchMyMedia.exe"})
+		if err := SecureInstallDir(dir); err != nil {
+			t.Fatal(err)
+		}
+		exe := filepath.Join(dir, "WatchMyMedia.exe")
+		elsewhere := filepath.Join(filepath.Dir(dir), "elsewhere.exe")
+		if err := os.WriteFile(elsewhere, []byte("elsewhere"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		probe := filepath.Join(dir, "ffprobe.exe")
+		if err := os.Link(elsewhere, probe); err != nil {
+			t.Fatal(err)
+		}
+		refusedFor(t, installDirClosed(exe), probe, "is also a file somewhere else")
+		if err := os.Remove(probe); err != nil {
+			t.Fatal(err)
+		}
+		ffmpeg := filepath.Join(dir, "ffmpeg.exe")
+		if err := os.Mkdir(ffmpeg, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		refusedFor(t, installDirClosed(exe), ffmpeg, "is a folder, which WatchMyMedia doesn't install")
+		if err := os.Remove(ffmpeg); err != nil {
+			t.Fatal(err)
+		}
+		junction(t, ffmpeg, filepath.Dir(dir))
+		refusedFor(t, installDirClosed(exe), ffmpeg, "is a link to somewhere else")
+		if err := os.Remove(ffmpeg); err != nil {
+			t.Fatal(err)
+		}
+		if err := installDirClosed(exe); err != nil {
+			t.Error(err)
+		}
 	})
 	t.Run("a folder in it", func(t *testing.T) {
 		dir := folder(t, []string{"WatchMyMedia.exe", `ffmpeg.exe\`})
