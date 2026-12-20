@@ -595,7 +595,7 @@ func (w *workerUI) toServer(owner uintptr) {
 		}
 	}
 	if w.opts.Service {
-		if !w.removeService(owner, "Switching to a server") {
+		if !w.removeService("Switching to a server") {
 			return
 		}
 	} else {
@@ -630,8 +630,8 @@ func (w *workerUI) changeStarts(owner uintptr, to worker.Starts) {
 		return
 	}
 	switch {
-	case change.Install && w.installService(owner):
-	case change.Remove && w.removeService(owner, worker.SwitchingTo(to, displayName())):
+	case change.Install && w.installService():
+	case change.Remove && w.removeService(worker.SwitchingTo(to, displayName())):
 	default:
 		return
 	}
@@ -647,12 +647,17 @@ var workerBackStages = []stage{{service.StageStart, "Stop the worker service"}, 
 
 // installService moves the worker into the service: the app's worker
 // stops first, as the server takes one worker a PC, and the service takes
-// its key, its server and Keep awake.
-func (w *workerUI) installService(owner uintptr) bool {
+// its key, its server and Keep awake. Try again, after it fails, tries
+// again here, in the same switch.
+func (w *workerUI) installService() bool {
+	return untilDone(w.installServiceOnce)
+}
+
+func (w *workerUI) installServiceOnce() (done, again bool) {
 	key, err := w.keys.Load()
 	if err != nil {
 		Error(err)
-		return false
+		return false, false
 	}
 	awake := service.AppKeepAwake.On()
 	prep := service.WorkerPrep{Key: key, KeepAwake: &awake, MachineID: worker.MachineID(w.dir())}
@@ -672,24 +677,21 @@ func (w *workerUI) installService(owner uintptr) bool {
 		if !errors.Is(err, errDeclined) {
 			Error(err)
 		}
-		return false
+		return false, false
 	}
 	code, p := w.app.watchSwitch(run, "Switching to a service", workerStages, 0,
 		"The worker is stopped until this finishes. You can close this window; it carries on.")
 	if code != 0 || !p.OK {
 		w.c.Start()
 		dir, _ := service.WorkerDir()
-		if w.app.switchFailed(p, "Couldn't switch to a service", "the worker runs from your account, as before", filepath.Join(dir, "Logs")) {
-			go w.changeStarts(owner, worker.StartsAsService)
-		}
-		return false
+		return false, w.app.switchFailed(p, "Couldn't switch to a service", "the worker runs from your account, as before", filepath.Join(dir, "Logs"))
 	}
 	// The Credential Manager's copy of the key stays until the service's
 	// program joins with its own; the server and the machine's id stay too.
 	w.mu.Lock()
 	w.haveCopy, w.copyFor = prep.Key != "", worker.FollowedID(w.dir())
 	w.mu.Unlock()
-	return true
+	return true, false
 }
 
 // keepFromService keeps what the worker service hands back as it goes: its
@@ -727,12 +729,17 @@ func (w *workerUI) keepFromService(back service.WorkerPrep) error {
 
 // removeService moves the worker back into the person's account, with the
 // service's key, the server it follows and Keep awake. The service stops
-// first, as the server takes one worker a PC.
-func (w *workerUI) removeService(owner uintptr, title string) bool {
+// first, as the server takes one worker a PC. Try again, after it fails,
+// tries again here, in the same switch.
+func (w *workerUI) removeService(title string) bool {
+	return untilDone(func() (bool, bool) { return w.removeServiceOnce(title) })
+}
+
+func (w *workerUI) removeServiceOnce(title string) (done, again bool) {
 	dir, err := service.WorkerDir()
 	if err != nil {
 		Error(err)
-		return false
+		return false, false
 	}
 	// The step hands back the service's key, its server and Keep awake,
 	// and removes the service's folder only once this account has kept
@@ -751,16 +758,15 @@ func (w *workerUI) removeService(owner uintptr, title string) bool {
 		if !errors.Is(err, errDeclined) {
 			Error(err)
 		}
-		return false
+		return false, false
 	}
 	code, p := w.app.watchSwitch(run, title, workerBackStages, 0,
 		"The worker is stopped until this finishes. You can close this window; it carries on.")
 	if code != 0 || !p.OK {
-		w.app.switchFailed(p, "Couldn't remove the worker service", "the worker service runs as before", filepath.Join(dir, "Logs"))
-		return false
+		return false, w.app.switchFailed(p, "Couldn't remove the worker service", "the worker service runs as before", filepath.Join(dir, "Logs"))
 	}
 	w.save(func(s *worker.Saved) { s.Role, s.Done = worker.RoleWorker, true })
-	return true
+	return true, false
 }
 
 // leave is Settings' "Leave …": the server forgets this PC, and setup
