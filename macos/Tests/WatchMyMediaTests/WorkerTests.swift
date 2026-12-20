@@ -624,6 +624,39 @@ final class WorkerTests: XCTestCase {
         }
     }
 
+    /// A refusal cancels the installer's next try: its wake, due while the
+    /// program still drains (the status still there), starts nothing, nor
+    /// looks at the program again.
+    func testARefusalCancelsTheInstallersNextTry() async throws {
+        harness.installAgain = .milliseconds(500)
+        let server = try await fake(needsUpdate("3.3.1"))
+        // A program that takes its time to drain: it outlasts both SIGTERMs.
+        let program = harness.root.appendingPathComponent("watchmymedia")
+        try Data("""
+            #!/bin/sh
+            if [ "$1" = worker-update ]; then printf '%s\\n' "$2" >> '\(harness.updatesFile.path)'; exit 0; fi
+            printf '%s' '{"address":"127.0.0.1:\(server.port)","token":"\(server.token)"}' > "$WATCHMYMEDIA_WORKER_DIR/control.json"
+            trap '' TERM
+            while :; do /bin/sleep 0.05; done
+
+            """.utf8).write(to: program)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: program.path)
+        let worker = harness.controller()
+        worker.start()
+        await eventually(10, "the installer") { self.harness.updatesStarted() == ["3.3.1"] }
+        server.update { $0.update?.state = "failed"; $0.update?.error = "download" }
+        await eventually(10, "failed") { worker.status?.update?.state == .failed }
+        harness.check.refuse(program)
+        await worker.runAsService(true)
+        XCTAssertEqual(worker.programFault, .notOurs(puttingBack: false))
+        let looked = harness.check.files.count
+        try await Task.sleep(for: .milliseconds(1200))
+        XCTAssertNotNil(worker.status, "still draining")
+        XCTAssertEqual(harness.check.files.count, looked, "the wake looked again")
+        XCTAssertEqual(harness.updatesStarted(), ["3.3.1"])
+        await eventually(15, "stopped at last") { !worker.running }
+    }
+
     /// The installer's program is checked as the worker's is: one whose
     /// file changed after the worker started, or whose process fails, is
     /// refused, and the worker running stops.
