@@ -557,7 +557,7 @@ function EndedPage({ ended, onApproved, onNotApproved }: { ended: Ended; onAppro
   }, [g])
   return (
     <Frame finished={ended.tone} title={ended.words.title} lede={ended.words.lede}>
-      {g && outcome && outcome.state !== 'approved' && <p role="status" className="text-sm text-neutral-300"><Stated text={grantStandsWords(outcome.state, g.request)} stated={[g.request.name]} /></p>}
+      {g && outcome?.state === 'asking' && <p role="status" className="text-sm text-neutral-300"><Stated text={grantStandsWords(g.request)} stated={[g.request.name]} /></p>}
     </Frame>
   )
 }

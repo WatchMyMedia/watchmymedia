@@ -448,8 +448,7 @@ describe('joining by approval', () => {
       lede: 'Taking back the approval didn’t work: the server is busy. The WatchMyMedia app on the Mac can still finish it within two minutes.',
     })
     expect(grantKeptWords(macRequest({ install: 'windows-app', system: { os: 'windows', arch: 'amd64' } }), 'WatchMyMedia stopped').lede).toContain('didn’t work: WatchMyMedia stopped. The WatchMyMedia app on the PC')
-    expect(grantStandsWords('asking', macRequest())).toBe('Robin’s Mac mini is still asking: not approved yet.')
-    expect(grantStandsWords('gone', macRequest())).toBe('Robin’s Mac mini is no longer asking, and wasn’t approved.')
+    expect(grantStandsWords(macRequest())).toBe('Robin’s Mac mini is still asking: not approved yet.')
   })
 
   it('says a failed sign-out, why, and that the sign-in ends by itself', () => {

@@ -1029,9 +1029,9 @@ export function grantInUseWords(r: Named): { title: string; lede: string } {
   }
 }
 
-/** How a request stands while the page waits to see whether a grant it couldn't take back is used. */
-export function grantStandsWords(state: 'asking' | 'gone', r: Pick<Named, 'name'>): string {
-  return state === 'asking' ? `${r.name} is still asking: not approved yet.` : `${r.name} is no longer asking, and wasn’t approved.`
+/** The request still asking while the page waits to see whether a grant it couldn't take back is used. Once it has gone, the page says so in place of the card. */
+export function grantStandsWords(r: Pick<Named, 'name'>): string {
+  return `${r.name} is still asking: not approved yet.`
 }
 
 /**
