@@ -90,9 +90,15 @@ func TestFailureBacksOffAnHourDoublingToADay(t *testing.T) {
 	if p := r.Progress("3.3.2", now); p.State != "" || p.Error != "" || p.RetryAt != nil {
 		t.Errorf("another version is told 3.3.1's failure: %+v", p)
 	}
+	// An install that succeeds keeps the failures, which back off a
+	// release whose program says another version; seen running, the
+	// version has none.
 	r.Succeeded("3.3.1", now)
-	if len(r.Tries) != 0 || !r.NextTry("3.3.1", now.Add(time.Hour)).IsZero() {
-		t.Errorf("a success keeps the failures: %+v", r)
+	if tr := r.try("3.3.1"); tr == nil || tr.Tries != 7 {
+		t.Errorf("an install forgot the failures: %+v", r)
+	}
+	if !r.Runs("3.3.1") || len(r.Tries) != 0 || !r.NextTry("3.3.1", now.Add(time.Hour)).IsZero() || r.Runs("3.3.1") {
+		t.Errorf("running keeps the failures: %+v", r)
 	}
 }
 

@@ -191,15 +191,24 @@ func (r *Record) Failed(version, code, detail, message string, now time.Time) {
 	}
 }
 
-// Succeeded forgets version's failures and the download, which is
-// installed, and counts the install.
+// Succeeded forgets the download, which is installed, and counts the
+// install. version's failures are kept until it is seen running (Runs): a
+// release whose program says another version installs without a failure,
+// and its failures as wrong_version must still back off.
 func (r *Record) Succeeded(version string, now time.Time) {
-	r.Tries = slices.DeleteFunc(r.Tries, func(t Try) bool { return t.Version == version })
 	r.Verified = nil
 	r.Installed = slices.DeleteFunc(r.Installed, func(i Install) bool {
 		return !i.At.After(now.Add(-mostWait)) || i.At.After(now.Add(mostWait))
 	})
 	r.Installed = append(r.Installed, Install{Version: version, At: now})
+}
+
+// Runs forgets the failures of version, which runs: what it reports. It
+// says whether there were any.
+func (r *Record) Runs(version string) bool {
+	n := len(r.Tries)
+	r.Tries = slices.DeleteFunc(r.Tries, func(t Try) bool { return t.Version == version })
+	return len(r.Tries) != n
 }
 
 // lastInstall is the newest install, nil when none is kept.

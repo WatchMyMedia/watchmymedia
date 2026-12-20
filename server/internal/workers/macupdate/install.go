@@ -332,6 +332,9 @@ func (in *Installer) confirm(ctx context.Context, dir string, rec *Record) error
 	case !k.Failed:
 		err := in.Sys.Check(ctx, app, in.Trust, k.Version)
 		if err == nil {
+			if floor.Same(in.Running, k.Version) {
+				rec.Runs(k.Version)
+			}
 			in.drop(dir, rec)
 			return nil
 		}

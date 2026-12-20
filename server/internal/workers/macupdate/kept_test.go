@@ -351,6 +351,50 @@ func TestAFolderPutAtTheAppsNameDuringTheFirstStartsCheckIsLeftAlone(t *testing.
 	}
 }
 
+// A release whose program says another version installs without a
+// failure, and each start then finds wrong_version: its failures count on
+// across those installs, so its back-off doubles, until the version is
+// seen running, which forgets them.
+func TestAWrongVersionBacksOffAcrossInstalls(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	installs, tries := 0, []int{}
+	for range 48 { // two days of hourly asks
+		err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce)
+		switch {
+		case err == nil:
+			installs++
+		case CodeOf(err) == CodeWrongVersion:
+			dir, _ := filepath.EvalSymlinks(ti.in.Dir)
+			if r := loadRecord(dir); r.try("3.3.1") != nil {
+				tr := r.try("3.3.1")
+				tries = append(tries, tr.Tries)
+			}
+		}
+		// The program the new app starts says 3.3.0.
+		ti.in.Running = "3.3.0"
+		ti.later(time.Hour + time.Minute)
+	}
+	if want := []int{1, 2, 3, 4, 5, 6}; !slices.Equal(tries, want) || installs != 6 {
+		t.Errorf("in two days %d installs, and failures in a row at each wrong_version %v, not %v", installs, tries, want)
+	}
+	// A release that says its own version: its first start, from the app
+	// checked, forgets the failures.
+	ti.later(25 * time.Hour)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	if err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce); err != nil {
+		t.Fatal(err)
+	}
+	ti.in.Running = "3.3.1"
+	if err := ti.in.Confirm(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	dir, _ := filepath.EvalSymlinks(ti.in.Dir)
+	if r := loadRecord(dir); len(r.Tries) != 0 {
+		t.Errorf("running 3.3.1 keeps its failures: %+v", r.Tries)
+	}
+}
+
 // The kept folder is cleared before the staging folder takes its name,
 // just before the swap: one that won't clear stops the install there, with
 // nothing swapped, and the worker takes plays again. Once the swap is
