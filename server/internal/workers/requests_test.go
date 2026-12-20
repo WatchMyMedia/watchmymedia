@@ -1777,3 +1777,38 @@ func TestHellosKeptPerAddress(t *testing.T) {
 		t.Error("one /64 is kept past its share")
 	}
 }
+
+// A machine whose IPv6 address changed within its /64 asks again and
+// keeps its request, which moves to its new address: its answer is held
+// there and no longer at the old one, and the admin's list, told of the
+// change, shows where it is now.
+func TestAskAgainFromANewAddress(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	ch := p.changes(t)
+	_, req := withNewKey(mac)
+	status, first, why := p.askFrom(t, req, "[fd00:1:2:3::10]")
+	if status != http.StatusOK {
+		t.Fatalf("asking: %d %+v", status, why)
+	}
+	nextChange(t, ch)
+	status, again, why := p.askFrom(t, req, "[fd00:1:2:3::99]")
+	if status != http.StatusOK || again.ID != first.ID || again.Code != first.Code {
+		t.Fatalf("asking again from a new address in the /64: %d %+v %+v", status, again, why)
+	}
+	if list := p.srv.Requests(); len(list) != 1 || list[0].Address != "fd00:1:2:3::99" {
+		t.Errorf("listed: %+v", list)
+	}
+	if n := nextChange(t, ch); n != 1 {
+		t.Errorf("the move published %d asking", n)
+	}
+	if status, _ := p.answerFrom(t, first.ID, first.Secret, "[fd00:1:2:3::10]"); status != http.StatusForbidden {
+		t.Errorf("the answer held at the old address: %d", status)
+	}
+	if _, err := p.srv.Approve(context.Background(), first.ID, first.Code, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if status, a := p.answerFrom(t, first.ID, again.Secret, "[fd00:1:2:3::99]"); status != http.StatusOK || a.State != answerApproved {
+		t.Errorf("the answer held at the new address: %d %+v", status, a)
+	}
+}

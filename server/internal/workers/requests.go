@@ -664,9 +664,13 @@ func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the server's key can't be read", http.StatusInternalServerError)
 		return
 	}
-	if old := s.asks.again(public, from); old != nil {
+	if old, moved := s.asks.again(public, from); old != nil {
 		// Asked again from where it asked, within its ten minutes: the
-		// request and code stay, and the admin's list doesn't change.
+		// request and code stay, and the admin's list doesn't change,
+		// unless it shows the machine's new address.
+		if moved {
+			s.changed()
+		}
 		_ = writeJSON(w, askReply{ID: old.ID, Code: old.Code, Secret: old.secret, Name: old.Name, ExpiresAt: old.ExpiresAt, ExpiresIn: seconds(old.ExpiresAt.Sub(now)), Server: s.info(key)})
 		return
 	}
@@ -734,16 +738,22 @@ func (s *Server) addAsk(ctx context.Context, p *pending, now time.Time) (askRefu
 }
 
 // again is the request waiting for the machine with public, when it
-// asked from from's address group: that machine asking again.
-func (a *asks) again(public ed25519.PublicKey, from string) *pending {
+// asked from from's address group: that machine asking again. The
+// request moves to from, and moved says whether that changed its address.
+func (a *asks) again(public ed25519.PublicKey, from string) (_ *pending, moved bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, old := range a.waitingLocked() {
 		if old.state == askWaiting && bytes.Equal(old.public, public) && addrGroup(old.Address) == addrGroup(from) {
-			return old
+			// An IPv6 address changed within its /64: the request moves
+			// with the machine, which holds its answer from there. Read
+			// under mu while it waits.
+			moved = old.Address != from
+			old.Address = from
+			return old, moved
 		}
 	}
-	return nil
+	return nil, false
 }
 
 // add keeps p and gives it a code, or says why it can't (a status that
@@ -903,6 +913,10 @@ func (p *pending) statesCode(code string) bool {
 func (s *Server) answer(w http.ResponseWriter, r *http.Request) {
 	s.asks.mu.Lock()
 	p := s.asks.byID[r.PathValue("id")]
+	var at string
+	if p != nil {
+		at = p.Address
+	}
 	s.asks.mu.Unlock()
 	if p == nil {
 		refuseAsk(w, http.StatusNotFound, askRefusal{Error: refusedExpired, Message: "no such request: it was answered, or ten minutes passed; ask again"})
@@ -912,7 +926,7 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not this request's secret", http.StatusUnauthorized)
 		return
 	}
-	if clientAddr(r) != p.Address {
+	if clientAddr(r) != at {
 		http.Error(w, "a request is answered only to the address that made it", http.StatusForbidden)
 		return
 	}
