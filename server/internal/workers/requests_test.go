@@ -1902,3 +1902,31 @@ func TestSignInsToldInOrder(t *testing.T) {
 		}
 	}
 }
+
+// An ask captured and pointed at a hello said afresh with the machine's
+// public key, which a hello takes with no proof, is refused from another
+// address: an ask is signed over its hello's nonces, not only the fields
+// it states.
+func TestACapturedAskOnAnotherHelloIsRefused(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	_, machine := withNewKey(mac)
+	sent := freshAsk(t, machine, p.from(t, "192.168.77.5"))
+	status, b := p.from(t, "192.168.77.5")(askPath, must(json.Marshal(sent)))
+	var made askReply
+	if err := json.Unmarshal(b, &made); status != http.StatusOK || err != nil {
+		t.Fatalf("asking: %d %s", status, b)
+	}
+	other, _, nonceS := askHello(t, machine, p.from(t, "192.168.77.66"))
+	if nonceS == nil {
+		t.Fatal("no hello from the other address")
+	}
+	captured := sent
+	captured.Hello = other.Hello
+	if status, b := p.from(t, "192.168.77.66")(askPath, must(json.Marshal(captured))); status == http.StatusOK {
+		t.Errorf("a captured ask on another hello was taken: %d %s", status, b)
+	}
+	if list := p.srv.Requests(); len(list) != 1 || list[0].ID != made.ID || list[0].Address != "192.168.77.5" {
+		t.Errorf("the machine's request after: %+v", list)
+	}
+}
