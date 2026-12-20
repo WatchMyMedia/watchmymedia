@@ -36,6 +36,34 @@ final class UpdaterTests: XCTestCase {
         XCTAssertFalse(worker.isAvailable, "no Check for Updates… for a worker")
     }
 
+    /// An update Sparkle downloaded while the Mac was a server waits to
+    /// install as the app quits; a worker stops it, by the label Sparkle
+    /// gives its installer's job (as its own binary has it). A server
+    /// leaves it be.
+    func testAWorkerStopsAnUpdateWaitingForTheAppToQuit() throws {
+        var stopped: [String] = []
+        let updater = Updater(worker: false, bundleID: "media.watchmy.WatchMyMedia") { stopped.append($0) }
+        updater.configure(worker: false)
+        XCTAssertEqual(stopped, [])
+        updater.configure(worker: true)
+        XCTAssertEqual(stopped, ["media.watchmy.WatchMyMedia-sparkle-updater"])
+
+        let sparkle = try Data(contentsOf: XCTUnwrap(Bundle(for: SPUUpdater.self).executableURL))
+        XCTAssertNotNil(sparkle.range(of: Data(Updater.installerJob("%@").utf8)), "Sparkle's own label")
+        XCTAssertEqual(Updater.launchctl.0.path, "/bin/launchctl")
+        XCTAssertEqual(Updater.launchctl.1, "remove")
+
+        // With Sparkle on, the app's own updater does it: it has no feed in
+        // the tests, so its source says so.
+        let source = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../Sources/WatchMyMedia/Updater.swift"), encoding: .utf8)
+        XCTAssertTrue(source.contains("""
+                controller = c
+                installerJob = Self.installerJob(Bundle.main.bundleIdentifier ?? "")
+                stopInstaller = Self.removeJob
+        """))
+    }
+
     func testAServersSparkleIsAsOnMain() {
         let server = Updater(worker: false)
         for check in [SPUUpdateCheck.updates, .updatesInBackground, .updateInformation] {
