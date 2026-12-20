@@ -83,11 +83,14 @@ case "$*" in
              touch "$STATE/installed-watchmymedia-worker"
              [ -e "$ROOT/etc/watchmymedia-worker/worker.env" ] || cp "$WORKER_ENV" "$ROOT/etc/watchmymedia-worker/worker.env" ;;
 esac''',
+    # STATE/scriptlet-fails: dnf fails once rpm has the package, as when
+    # one of its scriptlets fails.
     'dnf': '''log "dnf $*"
 cat >/dev/null
 [ -e "$STATE/install-fails" ] && exit 1
 touch "$STATE/installed-watchmymedia-worker"
-[ -e "$ROOT/etc/watchmymedia-worker/worker.env" ] || cp "$WORKER_ENV" "$ROOT/etc/watchmymedia-worker/worker.env"''',
+[ -e "$ROOT/etc/watchmymedia-worker/worker.env" ] || cp "$WORKER_ENV" "$ROOT/etc/watchmymedia-worker/worker.env"
+[ ! -e "$STATE/scriptlet-fails" ]''',
     # The repositories' key, as the downloads site serves it.
     'curl': '''log "curl $*"
 eval "url=\\${$#}"
@@ -313,6 +316,17 @@ class InstallWorkerTest(unittest.TestCase):
         result, _ = self.run_script()
         self.assertNotEqual(0, result.returncode)
         self.assertTrue((self.root / 'etc/apt/sources.list.d/watchmymedia.sources').exists())
+        self.assertNotIn('Took away', result.stdout)
+
+    def test_a_failed_dnf_install_keeps_the_repository_once_rpm_has_the_package(self):
+        # As when one of the package's scriptlets fails: the entry and key
+        # are the package's own files then, which rpm removes with it.
+        (self.state / 'scriptlet-fails').touch()
+        result, _ = self.run_script(kind='rpm')
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn('watchmymedia-worker did not install', result.stderr)
+        self.assertTrue((self.root / 'etc/yum.repos.d/watchmymedia.repo').exists())
+        self.assertTrue((self.root / 'etc/pki/rpm-gpg/RPM-GPG-KEY-watchmymedia').exists())
         self.assertNotIn('Took away', result.stdout)
 
     def test_with_wget_alone_it_fetches_the_key_over_https_alone(self):
