@@ -176,10 +176,12 @@ func TestAskAgainKeepsThePin(t *testing.T) {
 	c.AskAgain(false)
 	// The new server says it doesn't know the machine, signed with its own
 	// key: the worker asks it.
-	if _, err := c.hello(context.Background()); !errors.Is(err, errUnknown) {
+	_, err := c.hello(context.Background())
+	var fresh *unknownHere
+	if !errors.As(err, &fresh) {
 		t.Fatalf("hello to the new server: %v", err)
 	}
-	if _, why, err := c.request(context.Background()); err != nil || why != nil {
+	if _, why, err := c.request(context.Background(), fresh); err != nil || why != nil {
 		t.Fatalf("asking: %v %+v", err, why)
 	}
 	c.stMu.Lock()
@@ -192,7 +194,7 @@ func TestAskAgainKeepsThePin(t *testing.T) {
 		t.Errorf("kept: %+v", saved)
 	}
 	c.stMu.Lock()
-	err := c.pinLocked(publicOf(f.key))
+	err = c.pinLocked(publicOf(f.key))
 	pin = c.pin
 	c.stMu.Unlock()
 	if err != nil || !pin.Equal(publicOf(f.key)) || loadServer(c.cfg.Dir).PublicKey != encodeKey(publicOf(f.key)) {
@@ -220,7 +222,7 @@ func TestWorkerGivenTheServersKey(t *testing.T) {
 	asks := func(key string) (*Client, error) {
 		c := NewClient(ClientConfig{Server: other.url, ServerID: serverID, ServerKey: key, Name: "attic", Install: InstallDeb, Dir: t.TempDir(), Caps: nvenc})
 		c.makeOwnKey()
-		_, _, err := c.request(ctx)
+		_, _, err := c.request(ctx, &unknownHere{nonceW: newNonce(), nonceS: newNonce()})
 		return c, err
 	}
 	c, err := asks(encodeKey(publicOf(real)))

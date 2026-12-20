@@ -430,7 +430,11 @@ func (c *Client) ask(ctx context.Context) error {
 		case errors.As(err, &refused):
 			wait = c.refused(refused.why)
 		case errors.Is(err, errUnknown):
-			wait, err = c.askOnce(ctx)
+			// The ask names the hello just said: none when the machine has
+			// no key to say one with.
+			var fresh *unknownHere
+			errors.As(err, &fresh)
+			wait, err = c.askOnce(ctx, fresh)
 			if err != nil {
 				return err
 			}
@@ -450,11 +454,12 @@ func (c *Client) ask(ctx context.Context) error {
 	return ctx.Err()
 }
 
-// askOnce makes a request to join and waits for its answer: 0 once the
-// machine is approved, else how long to wait before asking again.
-func (c *Client) askOnce(ctx context.Context) (time.Duration, error) {
+// askOnce makes a request to join, naming the hello fresh, and waits for
+// its answer: 0 once the machine is approved, else how long to wait
+// before asking again.
+func (c *Client) askOnce(ctx context.Context, fresh *unknownHere) (time.Duration, error) {
 	c.set(func(st *ControlStatus) { st.State, st.Error, st.Code, st.ExpiresAt = Asking, "", "", nil })
-	made, why, err := c.request(ctx)
+	made, why, err := c.request(ctx, fresh)
 	switch {
 	case ctx.Err() != nil:
 		return 0, ctx.Err()
@@ -483,19 +488,20 @@ func (c *Client) askOnce(ctx context.Context) (time.Duration, error) {
 }
 
 // request makes a request to join, with the machine's ID and the public
-// half of its key: what the server made, or why it refused. The server's
-// public key, in the reply, is pinned the first time.
-func (c *Client) request(ctx context.Context) (askReply, *askRefusal, error) {
+// half of its key, signed over fresh, the hello the server just answered:
+// what the server made, or why it refused. The server's public key, in the
+// reply, is pinned the first time.
+func (c *Client) request(ctx context.Context, fresh *unknownHere) (askReply, *askRefusal, error) {
 	c.stMu.Lock()
 	own := c.own
 	c.stMu.Unlock()
-	if own == nil {
+	if own == nil || fresh == nil {
 		return askReply{}, nil, errUnknown
 	}
 	var made askReply
 	ask := askRequest{MachineID: c.askingMachine(), PublicKey: encodeKey(publicOf(own)), Name: c.Name(), Version: c.cfg.Version,
 		Install: c.cfg.Install, System: c.system()}
-	ask.sign(own)
+	ask.sign(own, fresh.nonceW, fresh.nonceS)
 	status, why, err := c.post(ctx, askPath, ask, &made)
 	switch {
 	case err != nil:

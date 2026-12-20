@@ -99,6 +99,11 @@ type Server struct {
 	asks       asks
 	holdsSaved sync.Mutex
 	hellos     hellos
+	// asking are the hellos of machines the server doesn't know, which
+	// the asks that follow name: each ask is taken once, from the address
+	// that said the hello, within helloFor, so no one who saw it can send
+	// it again (askMessage).
+	asking hellos
 	// ident is the server's own key pair (identity), name its name as
 	// workers are told it (noteName).
 	ident   atomic.Pointer[ed25519.PrivateKey]
@@ -119,7 +124,7 @@ type Server struct {
 // behind Front, while the server has a key. It reads the admin's
 // Placement once, here.
 func NewServer(ctx context.Context, o Options) (*Server, error) {
-	s := &Server{asked: perAddress{limit: asksPerAddress, window: askWindow}, keys: o.Keys, q: o.Queries, settings: o.Settings, version: o.Version, log: o.Log, local: o.Local, lostAfter: cmp.Or(o.LostAfter, lostAfter),
+	s := &Server{asked: perAddress{limit: asksPerAddress, window: askWindow}, asking: hellos{perGroup: asksPerAddress}, keys: o.Keys, q: o.Queries, settings: o.Settings, version: o.Version, log: o.Log, local: o.Local, lostAfter: cmp.Or(o.LostAfter, lostAfter),
 		folders: o.Folders, subtitles: o.Subtitles, bus: o.Bus, mux: http.NewServeMux(), now: time.Now, workers: map[string]*worker{}, jobs: map[string]*job{}}
 	if s.log == nil {
 		s.log = slog.New(slog.DiscardHandler)

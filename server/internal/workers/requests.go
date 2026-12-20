@@ -128,34 +128,30 @@ type askRequest struct {
 	Version   string `json:"version"`
 	Install   string `json:"install"`
 	System    System `json:"system"`
+	// Hello is the server's nonce from the hello the machine said with
+	// its key just before, which the server answered as unknown: the ask
+	// is taken once, from where that hello came from, within helloFor.
+	Hello string `json:"hello"`
 	// Proof is the Ed25519 signature of askMessage by the key PublicKey
 	// names: only the machine that holds the key asks with it, so no one
-	// else takes the place of its request.
+	// else takes the place of its request, and only over a hello it has
+	// just said, so no one who saw an ask sends it again.
 	Proof string `json:"proof"`
 }
 
-// askMessage is what a machine signs to ask with its key: what it says of
-// itself, under a label of its own.
-func askMessage(req askRequest) []byte {
-	return transcript(sideAsk, nil, nil, nil, nil, req.PublicKey, req.MachineID, req.Name, req.Version, req.Install,
+// askMessage is what a machine signs to ask with its key: the hello it
+// names (its own nonce and the server's) and what it says of itself,
+// under a label of its own.
+func askMessage(req askRequest, nonceW, nonceS []byte) []byte {
+	return transcript(sideAsk, nonceW, nonceS, nil, nil, req.PublicKey, req.MachineID, req.Name, req.Version, req.Install,
 		req.System.OS, req.System.Arch, req.System.Model, req.System.GPU)
 }
 
-// sign signs the ask with key, the key it names.
-func (req *askRequest) sign(key ed25519.PrivateKey) {
-	req.Proof = encodeBytes(ed25519.Sign(key, askMessage(*req)))
-}
-
-// SignAsk is body, the JSON of an ask to join, signed with key as the
-// worker program signs its own, for what asks without it: the API's
-// tests.
-func SignAsk(body []byte, key ed25519.PrivateKey) ([]byte, error) {
-	var req askRequest
-	if err := json.Unmarshal(body, &req); err != nil {
-		return nil, err
-	}
-	req.sign(key)
-	return json.Marshal(req)
+// sign names the hello of nonces nonceW and nonceS in the ask, and signs
+// it over them with key, the key it names.
+func (req *askRequest) sign(key ed25519.PrivateKey, nonceW, nonceS []byte) {
+	req.Hello = encodeBytes(nonceS)
+	req.Proof = encodeBytes(ed25519.Sign(key, askMessage(*req, nonceW, nonceS)))
 }
 
 // askReply is a request made: the code to show, the secret its answer is
@@ -637,13 +633,22 @@ func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
 		refuseAsk(w, http.StatusBadRequest, askRefusal{Error: refusedInvalid, Message: "a machine asks with the public half of its key"})
 		return
 	}
-	if proof, err := decodeBytes(req.Proof, ed25519.SignatureSize); err != nil || !ed25519.Verify(public, askMessage(req), proof) {
-		refuseAsk(w, http.StatusBadRequest, askRefusal{Error: refusedInvalid, Message: "a machine signs its ask with the key it asks with"})
-		return
-	}
-	// A key approved already joins; one removed asks with a new key.
+	// A key approved already joins; one removed asks with a new key. A
+	// hello says as much to anyone, so nothing is told here first.
 	if _, _, ok := s.keys.Own(public); ok || s.keys.Removed(public) {
 		refuseAsk(w, http.StatusConflict, askRefusal{Error: refusedInvalid, Message: "this key was approved before: join with it, or make a new one to ask"})
+		return
+	}
+	// The ask names the hello its machine said with this key just
+	// before, and is signed over it: one sent again, from anywhere, finds
+	// the hello taken, and the machine says hello again at once.
+	h := s.asking.take(req.Hello, from, now)
+	if h == nil || !bytes.Equal(h.public, public) {
+		refuseAsk(w, http.StatusBadRequest, askRefusal{Error: refusedInvalid, RetryAfter: 1, Message: "say hello again first: an ask names the hello its machine said just before"})
+		return
+	}
+	if proof, err := decodeBytes(req.Proof, ed25519.SignatureSize); err != nil || !ed25519.Verify(public, askMessage(req, h.nonceW, h.nonceS), proof) {
+		refuseAsk(w, http.StatusBadRequest, askRefusal{Error: refusedInvalid, Message: "a machine signs its ask with the key it asks with"})
 		return
 	}
 	key, err := s.identity(r.Context())
