@@ -9,16 +9,16 @@ workflow puts the section on the GitHub release. A pre-release such as
 
 A Mac, a Windows PC or a Linux machine can now convert plays for your server without running a
 server of its own. On a Mac or a PC, the WatchMyMedia app asks on first launch what the computer
-is for: choose Help my server convert video. On Debian, Ubuntu or Fedora, one command installs
-the new `watchmymedia-worker` package, and the Docker image starts a worker the same way. The
-worker finds the server on your network, asks to join and shows a four-character code. An admin
-types that code in Settings › Transcoding, once, or signs in from the Mac or PC's own app and
-approves it there; no key is copied from one machine to another. From then on a Mac, PC or Linux
-worker moves to whatever version its server runs, newer or older, by itself. This release changes
-the server, with the web app it serves, the Mac app, the Windows app and the Linux packages; the
-phone, tablet and TV apps stay at 3.2.2, and the Cast receiver has no changes. The Mac and Windows
-apps' workers have not run on a real Mac or PC outside their tests, and no worker has converted on
-a GPU yet; "What was tested", at the end, says what has run where.
+is for: choose Help my server convert video. On Debian, Ubuntu or Fedora, one command installs the
+new `watchmymedia-worker` package, and the Docker image starts a worker the same way. The worker
+finds the server on your network, asks to join and shows a four-character code. An admin types
+that code in Settings › Transcoding, once, or signs in from the Mac or PC's own app and approves
+it there; no key is copied from one machine to another. From then on a Mac, PC or Linux worker
+follows its server's version by itself. This release changes the server, with the web app it
+serves, the Mac app, the Windows app and the Linux packages; the phone, tablet and TV apps stay at
+3.2.2, and the Cast receiver has no changes. The Mac and Windows apps' workers have not run on a
+real Mac or PC outside their tests, and no worker has converted on a GPU yet; "What was tested",
+at the end, says what has run where.
 
 - This release changes the server's database. Back up before updating: Settings › Backups › Back
   up now, or `watchmymedia backup`. Going back to 3.2.3 afterwards needs that backup.
@@ -67,10 +67,11 @@ a GPU yet; "What was tested", at the end, says what has run where.
   asks for the password away from home, as revoking a key does. Each worker's row on Transcoding
   names its GPU.
 - **Following the server's version.** A Mac, Windows or Linux-package worker installs its
-  server's exact version by itself, newer or older, unless its automatic updates are off. It
-  never goes to a version before 3.3.0, the first whose workers join this way: with an older
-  server it says the server needs updating first. Workers started with Docker, Compose or
-  Kubernetes still follow their image's tag.
+  server's exact version by itself, newer or older, unless its automatic updates are off; a
+  Windows worker run while someone is signed in moves only up by itself. None goes to a version
+  before 3.3.0, the first whose workers join this way: with an older server a worker says the
+  server needs updating first. Workers started with Docker, Compose or Kubernetes still follow
+  their image's tag.
 - The server's announcement on the network now says what machine it is ("Mac Studio"), which the
   Mac and Windows apps show beside each server's address.
 
@@ -111,12 +112,26 @@ a GPU yet; "What was tested", at the end, says what has run where.
   and Leave. Before anyone signs in runs the worker as the `WatchMyMediaWorker` service;
   otherwise it runs while you're signed in, with the PC's key in Windows' Credential Manager. A
   server's menu has Make this PC a worker….
-- A scheduled task installs the server's version as SYSTEM, whether or not anyone is signed in,
-  betas and older versions included. It takes only an installer whose size, checksum and
+- A scheduled task installs the server's version as SYSTEM, whether or not anyone is signed in.
+  For a worker run as the service it installs exactly that version, older or a beta too. For a
+  worker run while someone is signed in, whose request any program of theirs could write, it
+  installs only a newer release of the kind installed (a beta only over a beta), and anything
+  else waits for an administrator to install it from the menu. It never installs a version
+  before 3.3.0 or one that was withdrawn, and takes only an installer whose size, checksum and
   signature match the release list and that is signed as WatchMyMedia's installers are. A failed
   install puts every file back and starts the services again. With Update automatically off, or
   after a failure, the menu offers to install the server's version, asking for an administrator
   then.
+- **Installs outside Program Files.** An install in a folder the PC's users could change, such
+  as `C:\WatchMyMedia` (earlier installers left a folder's permissions as they found them), is
+  moved aside once, as `C:\WatchMyMedia (old)`, at its first update with this release. The
+  installer writes every file new in a folder only administrators may change, then removes the
+  old one, naming anything left in it that isn't WatchMyMedia's or is still in use. If something
+  in the folder is in use when it would move, the update stops and says to restart the PC and
+  run the installer again. The installer now takes only a folder of its own: it refuses a whole
+  drive, Windows' own folders, a folder with anything else in it and one inside a folder the
+  PC's users could rename, and says to use Program Files or a new folder at the top of a drive,
+  which it accepts. Installs in Program Files see nothing new.
 - Uninstalling has the server forget the PC. On a PC that never ran a server, it says nothing of
   a library.
 
