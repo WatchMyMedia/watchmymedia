@@ -14,7 +14,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
 )
 
 // The worker's control address: a loopback HTTP address the Mac and
