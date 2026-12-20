@@ -21,11 +21,16 @@ func systemTime(t time.Time) windows.Systemtime {
 }
 
 // localFormat calls GetDateFormatEx or GetTimeFormatEx for the person's
-// locale with flags, or gives fallback when Windows can't.
-func localFormat(proc *windows.LazyProc, flags uint32, t time.Time, fallback string) string {
+// locale with flags, or with a picture of its own, or gives fallback when
+// Windows can't.
+func localFormat(proc *windows.LazyProc, flags uint32, picture string, t time.Time, fallback string) string {
 	st := systemTime(t)
 	var buf [128]uint16
-	args := []uintptr{0, uintptr(flags), uintptr(unsafe.Pointer(&st)), 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf))}
+	format := uintptr(0)
+	if picture != "" {
+		format = uintptr(unsafe.Pointer(u16(picture)))
+	}
+	args := []uintptr{0, uintptr(flags), uintptr(unsafe.Pointer(&st)), format, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf))}
 	if proc == getDateFormatEx {
 		args = append(args, 0) // the calendar
 	}
@@ -37,10 +42,12 @@ func localFormat(proc *windows.LazyProc, flags uint32, t time.Time, fallback str
 
 // localTime is a time of day as the PC words it, without seconds.
 func localTime(t time.Time) string {
-	return localFormat(getTimeFormatEx, 0x2 /* TIME_NOSECONDS */, t, "15:04")
+	return localFormat(getTimeFormatEx, 0x2 /* TIME_NOSECONDS */, "", t, "15:04")
 }
 
-// localDateTime is a date and a time as the PC words them.
+// localDateTime is a date and a time, "18 Dec 2026, 20:16": the day, the
+// month's short name in the PC's language and the year, and the time of
+// day as the PC words it.
 func localDateTime(t time.Time) string {
-	return localFormat(getDateFormatEx, 0x1 /* DATE_SHORTDATE */, t, "2 Jan 2006") + ", " + localTime(t)
+	return localFormat(getDateFormatEx, 0, "d MMM yyyy", t, "2 Jan 2006") + ", " + localTime(t)
 }
