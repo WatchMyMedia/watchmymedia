@@ -398,10 +398,13 @@ func (u Updater) try(ctx context.Context, v string, by Asker) (bool, error) {
 	said := filepath.Join(u.Work, InstallerSaid)
 	_ = os.Remove(said)
 	code, err := u.Run(file, r.Arguments+" /START /REASON="+said)
+	// Why it stopped, or, once it has installed, what it left, such as an
+	// old folder it kept aside.
+	note := readSaid(said)
 	if err == nil && code != 0 {
 		err = fmt.Errorf("the installer for WatchMyMedia %s stopped with code %d, and changed nothing", v, code)
-		if why := readSaid(said); why != "" {
-			err = fmt.Errorf("%w: %s", err, why)
+		if note != "" {
+			err = fmt.Errorf("%w: %s", err, note)
 		}
 	}
 	_ = os.Remove(said)
@@ -417,11 +420,15 @@ func (u Updater) try(ctx context.Context, v string, by Asker) (bool, error) {
 	delete(done.NotOut, v)
 	_ = u.Records.Save(done)
 	u.Log("Installed WatchMyMedia " + v)
+	if note != "" {
+		u.Log("The installer for WatchMyMedia " + v + " said: " + note)
+	}
 	return true, nil
 }
 
 // InstallerSaid is the file, in the folder the update task works in, where
-// the installer it runs writes why it stopped (installer.nsi's Stop).
+// the installer it runs writes why it stopped (installer.nsi's Stop), or
+// what an install that finished left (its Said).
 const InstallerSaid = "installer-said.txt"
 
 // readSaid is what the installer wrote: UTF-16 with its byte order mark,

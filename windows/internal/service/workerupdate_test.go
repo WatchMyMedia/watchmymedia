@@ -221,6 +221,23 @@ func TestOlderInstallersAreClearedAway(t *testing.T) {
 	}
 }
 
+// What an install that finished says it left, such as an old folder it
+// kept aside, is in the task's log, not dropped with the file it wrote.
+func TestWhatAFinishedInstallLeftIsLogged(t *testing.T) {
+	b := newUpdateBench(t)
+	b.said = `C:\WatchMyMedia (old), which an earlier WatchMyMedia was installed in, is kept: notes.txt stayed in it. Delete it when you like.`
+	if err := b.u.Install(context.Background(), "3.3.1", ByService); err != nil {
+		t.Fatal(err)
+	}
+	want := "The installer for WatchMyMedia 3.3.1 said: " + b.said
+	if !slices.Contains(b.logged, want) {
+		t.Errorf("logged %q, want %q", b.logged, want)
+	}
+	if _, err := os.Stat(filepath.Join(b.u.Work, InstallerSaid)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the installer's words were kept on disk: %v", err)
+	}
+}
+
 // What is never installed is said once, not at every look; a person who
 // asks for it hears why.
 func TestARefusalIsLoggedOnce(t *testing.T) {
