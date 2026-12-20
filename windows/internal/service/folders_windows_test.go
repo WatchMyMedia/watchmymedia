@@ -649,9 +649,11 @@ func TestAnOpenInstallFolderGoesAsideWithWhatWasOpenInIt(t *testing.T) {
 	if _, err := os.Stat(aside); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the folder aside stayed: %v", err)
 	}
-	var no *NotOursError
-	if err := RemoveOldInstallDir(dir); !errors.As(err, &no) {
+	if err := RemoveOldInstallDir(dir); err == nil || err.Error() != dir+" isn't a folder WatchMyMedia moved aside, so it was left as it is." {
 		t.Errorf("removed a folder it didn't move aside: %v", err)
+	}
+	if _, err := os.Stat(dir); err != nil {
+		t.Errorf("a folder it didn't move aside went: %v", err)
 	}
 }
 
