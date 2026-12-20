@@ -929,8 +929,12 @@ class SourceFilesTest(unittest.TestCase):
             text = filled(f'scripts/{script}', package)
             text = text.replace('[ -d /run/systemd/system ]', 'true' if systemd else 'false')
             text = text.replace('[ ! -d /run/systemd/system ]', 'false' if systemd else 'true')
-            text = text.replace(f'/run/{package}.install', str(tmp / 'note'))
             text = re.sub(r'/(etc|var|usr)/', str(tmp) + r'/\1/', text)
+            # After the folders, whose pattern a temporary folder in /var
+            # matches. preinstall.sh names it with the package's name filled
+            # in, postinstall.sh by its variable.
+            for note in (f'/run/{package}.install', '/run/$package.install'):
+                text = text.replace(note, str(tmp / 'note'))
             for path in look:
                 (tmp / path.lstrip('/')).parent.mkdir(parents=True, exist_ok=True)
             for path in files:
@@ -1158,22 +1162,72 @@ class SourceFilesTest(unittest.TestCase):
     def test_an_install_puts_the_apt_entry_back_from_its_own_copy(self):
         # Where dpkg finds the entry it installed once gone, as after the
         # other package's leftovers were purged, it doesn't bring it back:
-        # the package's copy outside /etc does, on an install or an update.
+        # the package's copy outside /etc does, on an install.
         entry, stock = '/etc/apt/sources.list.d/watchmymedia.sources', '/usr/share/watchmymedia/watchmymedia.sources'
         keyring = '/usr/share/keyrings/watchmymedia-archive-keyring.gpg'
         for package in build.PACKAGES:
-            for arguments in (('configure', ''), ('configure', '3.3.0')):
+            # A first install, and one after a removal, which preinstall.sh's
+            # note marks.
+            for arguments, note in ((('configure', ''), ()), (('configure', '3.3.0'), ('/note',))):
                 with self.subTest(package=package, arguments=arguments):
-                    _, said, left = self.calls('postinstall.sh', package, *arguments, files=(stock, keyring),
+                    _, said, left = self.calls('postinstall.sh', package, *arguments, files=(stock, keyring, *note),
                                                contents={stock: 'the package\'s entry\n'}, look=(entry,))
                     self.assertEqual({entry, stock, keyring}, left)
                     self.assertEqual("the package's entry\n", self.texts[entry])
                     self.assertIn(f"Added WatchMyMedia's apt repository again: {entry}\n", said)
                     # One in place stays as it is.
-                    _, said, left = self.calls('postinstall.sh', package, *arguments, files=(entry, stock, keyring),
+                    _, said, left = self.calls('postinstall.sh', package, *arguments, files=(entry, stock, keyring, *note),
                                                contents={entry: 'Enabled: no\n'})
                     self.assertEqual('Enabled: no\n', self.texts[entry])
                     self.assertNotIn('Added', said)
+
+    def test_an_update_leaves_a_deleted_apt_entry_deleted(self):
+        # Someone who deleted it meant it, as Debian's policy has it for a
+        # config file; dpkg doesn't put it back on an update either.
+        entry, stock = '/etc/apt/sources.list.d/watchmymedia.sources', '/usr/share/watchmymedia/watchmymedia.sources'
+        keyring = '/usr/share/keyrings/watchmymedia-archive-keyring.gpg'
+        for package in build.PACKAGES:
+            with self.subTest(package=package):
+                _, said, left = self.calls('postinstall.sh', package, 'configure', '3.3.0', files=(stock, keyring),
+                                           look=(entry,))
+                self.assertEqual({stock, keyring}, left)
+                self.assertNotIn('Added', said)
+
+    def test_no_entry_comes_back_where_another_apt_source_names_the_repository(self):
+        # apt refuses two entries for one repository whose Signed-By differ,
+        # and then reads no list at all: a person's own entry stays alone.
+        entry, stock = '/etc/apt/sources.list.d/watchmymedia.sources', '/usr/share/watchmymedia/watchmymedia.sources'
+        keyring = '/usr/share/keyrings/watchmymedia-archive-keyring.gpg'
+        packaged = (HERE / 'watchmymedia.sources').read_text()
+        theirs = {'/etc/apt/sources.list.d/mine.list':
+                  'deb [signed-by=/etc/apt/keyrings/wmm.gpg] https://downloads.watchmy.media/apt stable main\n',
+                  '/etc/apt/sources.list.d/mine.sources':
+                  'Types: deb\nURIs: http://downloads.watchmy.media/apt/\nSuites: stable\nComponents: main\n',
+                  '/etc/apt/sources.list': 'deb http://deb.debian.org/debian trixie main\n'
+                                           'deb https://downloads.watchmy.media/apt stable main\n'}
+        for package in build.PACKAGES:
+            for other, text in theirs.items():
+                with self.subTest(package=package, other=other):
+                    _, said, left = self.calls('postinstall.sh', package, 'configure', '',
+                                               files=(stock, keyring, other), contents={stock: packaged, other: text},
+                                               look=(entry,))
+                    self.assertEqual({stock, keyring, other}, left)
+                    self.assertIn(f"WatchMyMedia's apt repository is in {other}, so {entry} is not put back.\n", said)
+                    # Nor what a removal set aside, which stays aside.
+                    _, said, left = self.calls('postinstall.sh', package, 'configure', '',
+                                               files=(stock, keyring, other, entry + '.dpkg-remove'),
+                                               contents={stock: packaged, other: text}, look=(entry,))
+                    self.assertEqual({stock, keyring, other, entry + '.dpkg-remove'}, left)
+            # A line commented out, or another repository, names nothing.
+            for text in ('# deb https://downloads.watchmy.media/apt stable main\n',
+                         'deb http://deb.debian.org/debian trixie main\n'):
+                with self.subTest(package=package, text=text):
+                    other = '/etc/apt/sources.list.d/mine.list'
+                    _, said, left = self.calls('postinstall.sh', package, 'configure', '',
+                                               files=(stock, keyring, other), contents={stock: packaged, other: text},
+                                               look=(entry,))
+                    self.assertEqual({entry, stock, keyring, other}, left)
+                    self.assertIn('Added', said)
             # Without the key, nor on Fedora, where the package has no copy.
             _, said, left = self.calls('postinstall.sh', package, 'configure', '', files=(stock,), look=(entry,))
             self.assertEqual({stock}, left)

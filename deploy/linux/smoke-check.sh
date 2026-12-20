@@ -607,6 +607,20 @@ if [ "$kind" = deb ]; then
   grep -q "Added WatchMyMedia's apt repository again" /tmp/wmm-dpkg.log && pass "the worker put its own copy back, and said so" \
     || { cat /tmp/wmm-dpkg.log; fail "the worker's install did not put the entry back"; }
   check "the worker installed again has the entry" cmp -s "$stock" "$apt_entry"
+  # Deleted, it stays deleted through an update, as a config file does.
+  rm -f "$apt_entry"
+  dpkg_quiet -i "$worker_package"
+  refute "the worker updated in place leaves the entry someone deleted deleted" test -e "$apt_entry"
+  # A person's own entry for the repository, which apt refuses beside the
+  # package's when their Signed-By differ: the package's stays out.
+  dpkg_quiet -r watchmymedia-worker
+  printf 'deb [signed-by=/etc/apt/keyrings/theirs.gpg] https://downloads.watchmy.media/apt stable main\n' \
+    > /etc/apt/sources.list.d/theirs.list
+  dpkg_quiet -i "$worker_package"
+  refute "installed again beside a person's own entry for the repository, it adds none" test -e "$apt_entry"
+  grep -q "is in /etc/apt/sources.list.d/theirs.list, so $apt_entry is not put back" /tmp/wmm-dpkg.log \
+    && pass "and says why" || { cat /tmp/wmm-dpkg.log; fail "the install did not say why it added no entry"; }
+  rm -f /etc/apt/sources.list.d/theirs.list
   dpkg_quiet --purge watchmymedia-worker
   refute "purged with no package left, the entry is gone" test -e "$apt_entry" -o -e "$apt_entry.dpkg-remove"
   refute "and the key" test -e "$apt_key"

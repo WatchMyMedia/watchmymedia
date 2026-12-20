@@ -35,29 +35,46 @@ case "$1" in
 esac
 
 # The apt repository's entry, which both packages carry (a build without
-# the key has neither it nor the key). What a removal set aside comes back,
-# which the other package of the two, removed to make way for this one, may
-# have done, and which may say Enabled: no; but not an older package's
-# entry as it came, which named the key by its path alone, where this
-# package's names it by fingerprint too. dpkg doesn't put back a config
-# file it installed once and finds gone, as after one package's leftovers
-# were purged while the other's were removed: the package's own copy, kept
-# outside /etc, fills it in.
+# the key has neither it nor the key), on an install alone: an update
+# leaves an entry someone deleted deleted, as dpkg does. What a removal set
+# aside comes back, which the other package of the two, removed to make way
+# for this one, may have done, and which may say Enabled: no; but not an
+# older package's entry as it came, which named the key by its path alone,
+# where this package's names it by fingerprint too. dpkg doesn't put back a
+# config file it installed once and finds gone, as after one package's
+# leftovers were purged while the other's were removed: the package's own
+# copy, kept outside /etc, fills it in. Neither comes back where another
+# apt source names the repository, as one a person wrote: apt refuses two
+# entries for one repository whose Signed-By differ, and would read no
+# list at all.
 entry=/etc/apt/sources.list.d/watchmymedia.sources
 stock=/usr/share/watchmymedia/watchmymedia.sources
 # The SHA-256 of the entry the packages carried before it named the key's
 # fingerprints, unchanged.
 older=32fe07fa5e12197d09a68df15c8dfd52978c8cf81470a75652bb830ac7782869
-if [ -e /usr/share/keyrings/watchmymedia-archive-keyring.gpg ]; then
+if [ "$action" = install ] && [ -e /usr/share/keyrings/watchmymedia-archive-keyring.gpg ]; then
+  # The repository's address without its scheme, as the package's copy has it.
+  named=$(sed -n 's|^URIs:[[:space:]]*[a-z]*://||p' "$stock" 2>/dev/null | head -n 1) || named=
+  elsewhere=
+  if [ -n "$named" ]; then
+    for file in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+      if [ -f "$file" ] && [ "$file" != "$entry" ] && grep -v '^[[:space:]]*#' "$file" | grep -qF "$named"; then
+        elsewhere=$file
+        break
+      fi
+    done
+  fi
   if [ -e "$entry.dpkg-remove" ]; then
     if [ -e "$stock" ] && [ "$(sha256sum < "$entry.dpkg-remove" | cut -d' ' -f1)" = "$older" ]; then
       rm -f "$entry.dpkg-remove"
-    else
+    elif [ -z "$elsewhere" ]; then
       mv -f "$entry.dpkg-remove" "$entry"
     fi
   fi
   if [ ! -e "$entry" ] && [ -e "$stock" ]; then
-    if cp "$stock" "$entry.new" && chmod 0644 "$entry.new" && mv -f "$entry.new" "$entry"; then
+    if [ -n "$elsewhere" ]; then
+      echo "WatchMyMedia's apt repository is in $elsewhere, so $entry is not put back."
+    elif cp "$stock" "$entry.new" && chmod 0644 "$entry.new" && mv -f "$entry.new" "$entry"; then
       echo "Added WatchMyMedia's apt repository again: $entry"
     else
       rm -f "$entry.new"

@@ -157,8 +157,11 @@ is 1.9.(P + 1), and from `v1.7.0` `v1.M.P` is 1.(M + 3).P (`v1.8.0` is 1.11.0).
     named the key by its path alone, is dropped for the new one's). dpkg
     never puts back a config file it installed once and finds gone, so
     each `.deb` also carries the entry at
-    `/usr/share/watchmymedia/watchmymedia.sources`, which an install or an
-    update copies into place when it is missing. `update-worker` says when
+    `/usr/share/watchmymedia/watchmymedia.sources`, which an install
+    copies into place when it is missing. Not an update: an entry a person
+    deleted stays deleted (Debian's policy for a config file). Nor where
+    another apt source names the repository, since apt refuses two entries
+    for one repository whose `Signed-By` differ, and then reads no list. `update-worker` says when
     the entry is missing or turned off. Otherwise any removal, dpkg's or
     rpm's, takes the worker's folder (its key, `server.json`, its plays'
     files), and the worker's package its update unit's folder too: rpm has

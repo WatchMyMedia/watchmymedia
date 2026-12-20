@@ -114,7 +114,8 @@ sudo dnf install ./watchmymedia.rpm
   list. Adding the repository first and installing the package from it works too; the
   guides give the lines. To stop using it, add `Enabled: no` to the `.sources` file or set
   `enabled=0` in the `.repo` file; updates to the package keep that change. Deleting the
-  `.sources` file doesn't stop it: the next install or update of the package puts it back.
+  `.sources` file stops it too, and updates leave it deleted; installing the package again
+  after removing it puts it back, unless another file in `/etc/apt` names the repository.
 - **Updating and removing.** New versions come with the system's other updates
   (`sudo apt update && sudo apt upgrade`, or `sudo dnf upgrade --refresh`), and Settings ›
   General › Updates gives the command. Installing a newer file does the same. An update
