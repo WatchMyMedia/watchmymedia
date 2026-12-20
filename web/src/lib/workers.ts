@@ -888,13 +888,15 @@ export function askingSlots(
 }
 
 /**
- * The worker a request became once approved, here or anywhere: one with a
- * key of its own, of the request's name, approved since it asked. Another
- * machine approved meanwhile, or an older worker of that name, isn't it.
+ * The worker a request became once approved, here or anywhere: the one
+ * the server says was approved from it (`request`), whatever it is called
+ * now. Never found by name, address or system: the server numbers a name
+ * already taken, and anyone can ask as a name. The server forgets which
+ * request it was about ten minutes on, and when it restarts; then no
+ * worker is it.
  */
-export function approvedFor(r: Pick<JoinRequest, 'name' | 'askedAt'>, workers: readonly Worker[] | undefined): Worker | undefined {
-  const asked = Date.parse(r.askedAt)
-  return workers?.find((x) => x.ownKey && x.name === r.name && Date.parse(x.approvedAt ?? x.firstSeen) >= asked)
+export function approvedFor(r: Pick<JoinRequest, 'id'>, workers: readonly Worker[] | undefined): Worker | undefined {
+  return workers?.find((x) => x.request === r.id)
 }
 
 /** A list's entry: a machine's row or line, or the older ones that stopped asking, folded into one. */
@@ -1034,7 +1036,7 @@ export function grantWords(r: Named): { finishing: { title: string; lede: string
  * it: still asking; approved, as the worker it became (`approvedFor`); or
  * gone without one (it ran out, or someone turned it away).
  */
-export function requestOutcome(r: Pick<JoinRequest, 'id' | 'name' | 'askedAt'>, hub: Pick<WorkersHub, 'requests' | 'workers'>):
+export function requestOutcome(r: Pick<JoinRequest, 'id'>, hub: Pick<WorkersHub, 'requests' | 'workers'>):
   { state: 'asking' } | { state: 'approved'; worker: Worker } | { state: 'gone' } {
   if ((hub.requests ?? []).some((q) => q.id === r.id)) return { state: 'asking' }
   const worker = approvedFor(r, hub.workers)

@@ -356,8 +356,9 @@ the user asks in this conversation; see Authority in the root file.
   which redeems it. While the grant lasts the page looks every few seconds,
   reads the list again at `APP_ANSWER_MS` before saying anything, then
   offers the code the machine shows, typed into an empty field; the worker
-  the request became is the one `approvedFor` finds (its name, approved
-  since it asked). Leaving while the app holds a grant takes it back first
+  the request became is the one `approvedFor` finds: the one whose
+  `request` names it, never one found by name, address or system, since
+  the server numbers a name already taken. Leaving while the app holds a grant takes it back first
   (`cancelWorkerGrant`), and says the machine wasn't approved only once it
   is; when that fails it says the machine may still be approved and keeps
   watching. Any other link only finds the request and the code is typed. No

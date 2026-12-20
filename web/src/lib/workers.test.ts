@@ -403,17 +403,25 @@ describe('joining by approval', () => {
     for (const url of [grantReturn('r2', 'g'), ...Object.values(APP_RETURN)]) expect(frameSrc).toContain(new URL(url).protocol)
     const mac = macRequest()
     expect(requestOutcome(mac, hub({ workers: [worker('node-a')], requests: [mac] }))).toEqual({ state: 'asking' })
-    const joined = macWorker({ approvedAt: '2026-12-18T20:01:00Z' })
+    const joined = macWorker({ approvedAt: '2026-12-18T20:01:00Z', request: mac.id })
     expect(requestOutcome(mac, hub({ workers: [worker('node-a'), joined], requests: [] }))).toEqual({ state: 'approved', worker: joined })
     // Still listed while its worker is being made: asking, not gone.
     expect(requestOutcome(mac, hub({ workers: [worker('node-a'), joined], requests: [mac] }))).toEqual({ state: 'asking' })
-    // An older worker of its name, or another machine approved meanwhile, isn't it.
-    expect(requestOutcome(mac, hub({ workers: [macWorker({ approvedAt: '2026-12-01T10:00:00Z' })], requests: [] }))).toEqual({ state: 'gone' })
-    expect(requestOutcome(mac, hub({ workers: [worker('Den PC', { ownKey: true, approvedAt: '2026-12-18T20:01:00Z' })], requests: [] }))).toEqual({ state: 'gone' })
+    // The server numbered its name, as when another worker has it: still the one, by the request it came from.
+    const numbered = macWorker({ name: 'Robin’s Mac mini 2', approvedAt: '2026-12-18T20:01:00Z', request: mac.id })
+    expect(requestOutcome(mac, hub({ workers: [macWorker({ approvedAt: '2026-12-01T10:00:00Z' }), numbered], requests: [] }))).toEqual({ state: 'approved', worker: numbered })
+    // Without the request's ID, nothing is taken for it: not its name, a numbered look-alike, nor one approved since it asked from its address.
+    for (const w of [
+      macWorker({ approvedAt: '2026-12-18T20:01:00Z' }),
+      macWorker({ name: 'Robin’s Mac mini 2', approvedAt: '2026-12-18T20:01:00Z' }),
+      worker('Den PC', { ownKey: true, approvedAt: '2026-12-18T20:01:00Z' }),
+      macWorker({ approvedAt: '2026-12-18T20:01:00Z', request: 'r9' }),
+    ]) {
+      expect(requestOutcome(mac, hub({ workers: [w], requests: [] }))).toEqual({ state: 'gone' })
+      expect(approvedFor(mac, [w])).toBeUndefined()
+    }
     expect(approvedFor(mac, [macWorker({ approvedAt: '2026-12-01T10:00:00Z' }), joined])).toBe(joined)
     expect(approvedFor(mac, undefined)).toBeUndefined()
-    // A worker with a shared key that joined under its name since isn't it either: approving makes a key of its own.
-    expect(approvedFor(mac, [worker(mac.name, { ownKey: false, firstSeen: '2026-12-18T20:01:00Z' })])).toBeUndefined()
     expect(APP_ANSWER_MS).toBe(10_000)
   })
 
@@ -649,12 +657,13 @@ describe('machines that asked, each kept in its place', () => {
     const seen = [request(), macRequest(), request({ id: 'r3', name: 'garage-box', address: '192.0.2.40' }), request({ id: 'r4', name: 'den-box' })]
     const slots = askingSlots(seen, [seen[1]], { r1: { kind: 'turned-away' } }, {
       turnedAway: [hold],
-      workers: [worker('garage-box', { ownKey: true, approvedBy: 'Sam', approvedAt: '2026-12-18T20:01:00Z' }), worker('den-box', { ownKey: true, firstSeen: '2026-12-01T00:00:00Z' })],
+      workers: [worker('garage-box 2', { ownKey: true, approvedBy: 'Sam', approvedAt: '2026-12-18T20:01:00Z', request: 'r3' }), worker('den-box', { ownKey: true, approvedAt: '2026-12-18T20:01:00Z' })],
     }, [], at.getTime())
     expect(slots.map((x) => x.state)).toEqual(['turned-away', 'asking', 'approved', 'gone'])
     expect(slots[0]).toMatchObject({ hold, here: true })
-    expect(slots[2]).toMatchObject({ worker: 'garage-box', by: 'Sam', here: false })
-    // A worker of that name from before it asked isn't it.
+    // Named as the server numbered it, by the request it came from.
+    expect(slots[2]).toMatchObject({ worker: 'garage-box 2', by: 'Sam', here: false })
+    // A worker of its name that the server doesn't say came from it isn't it.
     expect(slots[3].state).toBe('gone')
     expect(askingSlots([request()], [], { r1: { kind: 'let-ask' } }, { turnedAway: [hold] }, [], at.getTime())[0].state).toBe('let-ask')
     expect(askingSlots([request()], [], { r1: { kind: 'approved', worker: 'nas-box 2' } })[0]).toMatchObject({ state: 'approved', worker: 'nas-box 2', here: true })

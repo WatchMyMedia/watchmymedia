@@ -26,8 +26,8 @@ const ID = '0a1b2c3d4e5f6789'
 const at = (query: string) => `/settings/transcoding/approve?${query}`
 const forApp = at(`request=${ID}&from=app`)
 const MAC = macRequest({ id: ID })
-/** The Mac as the worker it becomes, approved after it asked. */
-const JOINED = macWorker({ approvedAt: '2026-12-18T20:01:00Z' })
+/** The Mac as the worker it becomes, which the server says came from its request. */
+const JOINED = macWorker({ approvedAt: '2026-12-18T20:01:00Z', request: ID })
 const WRONG = { type: 'https://watchmy.media/problems/wrong-code', title: 'Unprocessable Entity', status: 422, detail: 'That’s not the code.' }
 const CONFIRM = { type: 'https://watchmy.media/problems/confirm-password', title: 'Forbidden', status: 403 }
 const GRANT = `/api/settings/workers/requests/${ID}/grant`
@@ -242,6 +242,20 @@ describe('Approve on the page the Mac’s own app opened', () => {
     expect(said()).toBe('Robin’s Mac mini is approved')
   })
 
+  it('knows the worker the server numbered by the request it came from, and opens that one’s page', async () => {
+    const older = macWorker({ approvedAt: '2026-12-01T10:00:00Z', keyId: 4 })
+    const { with: add, lapsed } = asking([MAC], [worker('node-a'), older])
+    const d = await draw(<ApproveWorkerPage />, { path: forApp })
+    await press(d.button('Approve'))
+    // Another worker has its name, so the server numbers it, and says which request it came from.
+    add(macWorker({ name: 'Robin’s Mac mini 2', keyId: 13, approvedAt: '2026-12-18T20:01:00Z', request: ID }))
+    lapsed()
+    await heard(d)
+    expect(d.words()).toContain('Robin’s Mac mini 2 is approved')
+    await press(d.button('Open its page'))
+    expect(d.path()).toBe('/settings/transcoding/workers/Robin’s Mac mini 2')
+  })
+
   it('offers nothing to press, and says nothing of the request, until the Transcoding list has loaded', async () => {
     const { server } = asking()
     let release = () => {}
@@ -300,12 +314,14 @@ describe('Approve on the page the Mac’s own app opened', () => {
     nowhere()
   })
 
-  it('names only the worker the request became: not another machine approved meanwhile, nor an older one of its name', async () => {
+  it('names only the worker the request became: not another machine approved meanwhile, nor one of its name or a numbered look-alike', async () => {
     const older = macWorker({ approvedAt: '2026-12-01T10:00:00Z', keyId: 4 })
     const { lapsed, with: add } = asking([MAC], [worker('node-a'), older])
     const d = await draw(<ApproveWorkerPage />, { path: forApp })
     await press(d.button('Approve'))
     add(worker('Den PC', { ownKey: true, keyId: 12, approvedAt: '2026-12-18T20:01:00Z' }))
+    // Approved since it asked, from its address, under its name numbered: but the server doesn't say it came from this request.
+    add(macWorker({ name: 'Robin’s Mac mini 2', keyId: 13, approvedAt: '2026-12-18T20:01:00Z' }))
     lapsed()
     await heard(d)
     expect(d.words()).not.toContain('is approved')

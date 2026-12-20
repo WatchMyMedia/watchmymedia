@@ -153,7 +153,7 @@ describe('a request that goes', () => {
     const s = server([request()])
     const d = await draw(<Asking />)
     s.state.requests = []
-    s.state.workers = [...s.state.workers, worker('nas-box', { ownKey: true, keyId: 20, approvedBy: 'Sam', approvedAt: new Date().toISOString() })]
+    s.state.workers = [...s.state.workers, worker('nas-box', { ownKey: true, keyId: 20, approvedBy: 'Sam', approvedAt: new Date().toISOString(), request: 'r1' })]
     await changed(d)
     expect(d.words()).toContain('nas-box was approved by Sam')
     expect(d.button('Open its page')).toBeTruthy()
