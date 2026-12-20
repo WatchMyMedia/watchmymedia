@@ -186,15 +186,19 @@ func (in *Installer) Install(ctx context.Context, version string, quiesce Quiesc
 }
 
 // failed records err, version's failure, tells the worker, and clears the
-// staging folder, unless it holds the old app, which couldn't be put back.
+// staging folder, unless it holds the old app, which couldn't be put back:
+// that is kept, where nothing sweeps it, for the next try or start to put
+// back.
 func (in *Installer) failed(dir string, rec *Record, version string, err error) error {
 	code := CodeOf(err)
 	now := in.now()
 	rec.Failed(version, code, DetailOf(err), err.Error(), now)
-	in.save(dir, rec)
-	if !errors.Is(err, errStuck) {
+	if errors.Is(err, errStuck) {
+		in.keep(dir, rec, version, true)
+	} else {
 		in.clear(dir)
 	}
+	in.save(dir, rec)
 	in.tell(rec.Progress(version, now))
 	in.Log.Warn("worker update failed", "version", version, "error", code, "err", err, "next", rec.NextTry(version, now))
 	return err
@@ -288,6 +292,16 @@ func (in *Installer) confirm(ctx context.Context, dir string, rec *Record) error
 		if err := in.remove(dir, keptName); err != nil {
 			in.Log.Warn("the app an update swapped out isn't all removed", "err", err)
 		}
+	}
+	if k.Failed && floor.Same(in.Running, k.From) {
+		// The old program still runs: its own install failed in place and
+		// couldn't put it back. It goes back now.
+		if err := in.putBack(dir); err != nil {
+			return fmt.Errorf("putting back %s, which the failed install of %s couldn't: %w", k.From, k.Version, err)
+		}
+		in.Log.Info("the app a failed update couldn't put back is back", "version", k.From)
+		done()
+		return nil
 	}
 	if !floor.Same(in.Running, k.Version) {
 		// Install says so when the worker asks again for the version, if
@@ -505,7 +519,7 @@ func (in *Installer) swapIn(ctx context.Context, sw swap, version string) (swapp
 	// back swaps the two back, after why: the swap is undone.
 	back := func(code string, why error) (bool, error) {
 		if backErr := in.Sys.Swap(sw.held, AppName, sw.parent, base); backErr != nil {
-			in.Log.Error("the new app failed once in place, and the old one can't be put back: it stays in the staging folder", "err", why, "back", backErr, "old", staged)
+			in.Log.Error("the new app failed once in place, and the old one can't be put back: it is kept for the next try or start", "err", why, "back", backErr)
 			return true, &Error{Code: code, Detail: DetailOf(why),
 				Err: fmt.Errorf("the new app, once in place: %w (and the old one can't be put back: %w)", why, errors.Join(backErr, errStuck))}
 		}
@@ -526,8 +540,9 @@ func (in *Installer) swapIn(ctx context.Context, sw swap, version string) (swapp
 	return true, nil
 }
 
-// errStuck marks a failure that left the old app in the staging folder.
-var errStuck = errors.New("the old app is left in the staging folder")
+// errStuck marks a failure that left the old app in the staging folder,
+// which is then kept.
+var errStuck = errors.New("the old app is left out of place")
 
 // dmgPath is where version's image is kept in dir.
 func dmgPath(dir, version string) string {

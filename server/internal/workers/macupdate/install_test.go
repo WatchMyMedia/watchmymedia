@@ -662,7 +662,8 @@ func TestTheNewAppIsCheckedInPlace(t *testing.T) {
 		t.Errorf("the new app that was put back out stays: %v", err)
 	}
 
-	// The swap back fails too: the old app stays where it is.
+	// The swap back fails too: the old app is kept, where nothing sweeps
+	// it, and the record says so.
 	ti = newTestInstall(t)
 	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
 	ti.mac.fail["check-app"] = CodeNotSigned
@@ -674,8 +675,64 @@ func TestTheNewAppIsCheckedInPlace(t *testing.T) {
 		t.Fatalf("%v (detail %q)", err, DetailOf(err))
 	}
 	dir, _ = filepath.EvalSymlinks(ti.in.Dir)
-	if b, err := os.ReadFile(filepath.Join(dir, stageName, AppName, "Contents", "version")); err != nil || string(b) != "3.3.0" {
+	if b, err := os.ReadFile(filepath.Join(dir, keptName, AppName, "Contents", "version")); err != nil || string(b) != "3.3.0" {
 		t.Errorf("the old app: %q %v", b, err)
+	}
+	if k := loadRecord(dir).Kept; k == nil || !k.Failed || k.Version != "3.3.1" || k.From != "3.3.0" {
+		t.Errorf("kept %+v", k)
+	}
+}
+
+// The old app a failed swap back left out of place is put back by the next
+// try, before anything else, and never removed with a staging folder.
+func TestTheOldAppAFailedSwapBackLeftIsPutBackNext(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	ti.mac.fail["check-app"] = CodeNotSigned
+	ti.mac.fail["swap"] = CodeFailed
+	ti.mac.failAt["swap"] = 2
+	if err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce); !errors.Is(err, errStuck) {
+		t.Fatalf("%v", err)
+	}
+	if ti.installed() != "3.3.1" {
+		t.Fatalf("installed %q", ti.installed())
+	}
+	// The old program still runs (the daemon tries again), and this try
+	// fails while staging.
+	ti.later(2 * time.Hour)
+	delete(ti.mac.fail, "swap")
+	ti.mac.fail["stage"] = CodeFailed
+	if err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce); CodeOf(err) != CodeFailed {
+		t.Errorf("%v", err)
+	}
+	if ti.installed() != "3.3.0" {
+		t.Errorf("installed %q: the old app wasn't put back", ti.installed())
+	}
+	dir, _ := filepath.EvalSymlinks(ti.in.Dir)
+	if r := loadRecord(dir); r.Kept != nil || r.try("3.3.1") == nil || r.try("3.3.1").Tries != 2 {
+		t.Errorf("record %+v", r)
+	}
+	// Or the new program starts: its app is checked, fails again, and the
+	// old one goes back with no second failure.
+	ti = newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	ti.mac.fail["check-app"] = CodeNotSigned
+	ti.mac.fail["swap"] = CodeFailed
+	ti.mac.failAt["swap"] = 2
+	if err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce); !errors.Is(err, errStuck) {
+		t.Fatalf("%v", err)
+	}
+	delete(ti.mac.fail, "swap")
+	ti.in.Running = "3.3.1"
+	if err := ti.in.Confirm(context.Background()); !errors.Is(err, ErrUnconfirmed) {
+		t.Errorf("%v", err)
+	}
+	if ti.installed() != "3.3.0" {
+		t.Errorf("installed %q", ti.installed())
+	}
+	dir, _ = filepath.EvalSymlinks(ti.in.Dir)
+	if r := loadRecord(dir); r.Kept != nil || r.try("3.3.1").Tries != 1 {
+		t.Errorf("record %+v", r)
 	}
 }
 
