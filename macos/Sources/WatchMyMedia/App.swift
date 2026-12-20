@@ -91,6 +91,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 extension Color {
-    /// The brand's burgundy, the app's accent.
+    /// The brand's burgundy, the app's accent: a fill, such as under the
+    /// role tile's white symbol.
     static let brand = Color(red: 0x9b / 255, green: 0x2f / 255, blue: 0x2f / 255)
+
+    /// A mark drawn on the window itself (a check, a selected tile's rim,
+    /// setup's step dots): the burgundy in Light Mode, and in Dark Mode
+    /// the brand's gold, which marks progress and selection on dark as the
+    /// web app's dark theme does; burgundy there is about 2:1.
+    static let brandMark = Color(nsColor: .brandMark)
+}
+
+extension NSColor {
+    static let brandMark = NSColor(name: "brandMark") { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(srgbRed: 0xff / 255, green: 0xb6 / 255, blue: 0x12 / 255, alpha: 1)
+            : NSColor(srgbRed: 0x9b / 255, green: 0x2f / 255, blue: 0x2f / 255, alpha: 1)
+    }
 }

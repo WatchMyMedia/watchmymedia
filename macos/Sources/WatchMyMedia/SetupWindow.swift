@@ -215,7 +215,7 @@ private struct StepDots: View {
         HStack(spacing: 7) {
             ForEach(1...3, id: \.self) { dot in
                 Circle()
-                    .fill(dot == step ? Color.brand : Color.secondary.opacity(0.35))
+                    .fill(dot == step ? Color.brandMark : Color.secondary.opacity(0.35))
                     .frame(width: 7, height: 7)
                     .accessibilityHidden(true)
             }
@@ -306,7 +306,7 @@ private struct RoleTile: View {
                     Spacer()
                     // Selected is said by the tile's trait.
                     Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(on ? Color.brand : Color.secondary)
+                        .foregroundStyle(on ? Color.brandMark : Color.secondary)
                         .accessibilityHidden(true)
                 }
                 Text(title).font(.headline)
@@ -317,8 +317,8 @@ private struct RoleTile: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(on ? Color.brand.opacity(0.12) : Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(on ? Color.brand : Color.secondary.opacity(0.25), lineWidth: on ? 2 : 1))
+            .background(on ? Color.brandMark.opacity(0.12) : Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(on ? Color.brandMark : Color.secondary.opacity(0.25), lineWidth: on ? 2 : 1))
             .contentShape(RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.plain)
@@ -397,13 +397,13 @@ private struct ServerRow: View {
                     Text("Needs an update first").font(.caption).foregroundStyle(.secondary)
                 } else if on {
                     // Selected is said by the row's trait.
-                    Image(systemName: "checkmark").foregroundStyle(Color.brand).fontWeight(.bold)
+                    Image(systemName: "checkmark").foregroundStyle(Color.brandMark).fontWeight(.bold)
                         .accessibilityHidden(true)
                 }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
-            .background(on ? Color.brand.opacity(0.15) : .clear)
+            .background(on ? Color.brandMark.opacity(0.15) : .clear)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -472,7 +472,7 @@ struct ReadyPage: View {
     var body: some View {
         Image(systemName: "checkmark.circle.fill")
             .font(.system(size: 52))
-            .foregroundStyle(Color.brand)
+            .foregroundStyle(Color.brandMark)
             .padding(.bottom, 12)
             .accessibilityHidden(true)
         Heading(title: title, lead: Self.lead(server: server, starts: starts))
