@@ -274,6 +274,29 @@ type Ask struct {
 	By      Asker
 }
 
+// whoseAsks are the asks the task tries (Updater.First), from the worker
+// this PC runs: it runs one (worker.Decide). While the worker service is
+// installed, it converts for everyone who signs in, and a tray that
+// starts watches it rather than running its own, so the task reads the
+// service's ask alone. A signed-in person's update.json is then one their
+// own worker wrote before it stopped, or one beside the service's until
+// their tray next starts, and following both would install the one and
+// then the other whenever their servers are on different releases. While
+// it isn't installed, the task reads signed-in people's, and not the
+// service's folder, which goes with the service. When Windows can't say
+// which, nothing is tried this time.
+func whoseAsks(installed func() (bool, error), service, people func() []Ask, log func(string)) []Ask {
+	on, err := installed()
+	switch {
+	case err != nil:
+		log("Windows didn't say whether the worker service is installed, so no worker's ask was read: " + err.Error())
+		return nil
+	case on:
+		return service()
+	}
+	return people()
+}
+
 // First installs the first of asks that is worth a try: one refused
 // before any install (never installed, left to an administrator, not out
 // for Windows yet), or that needn't or must wait, gives way to the next,

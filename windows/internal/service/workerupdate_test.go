@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -228,6 +229,46 @@ func TestARefusalIsLoggedOnce(t *testing.T) {
 	}
 	if err := b.u.Install(context.Background(), "3.2.3", ByAdmin); err == nil || !strings.Contains(err.Error(), "older than 3.3.0") {
 		t.Errorf("asked for, it says %v", err)
+	}
+}
+
+// The task follows the worker this PC runs: the service's ask while the
+// service is installed, signed-in people's while it isn't, and none when
+// Windows can't say. With the service installed and a person's update.json
+// left from their own worker asking for a newer release than the service's
+// server is on, nothing is installed: before, the task installed the
+// person's, then the service's again as soon as its worker restarted.
+func TestOnlyTheWorkerThePCRunsIsFollowed(t *testing.T) {
+	service, people := []Ask{{"3.3.0", ByService}}, []Ask{{"3.3.1", ByWorker}}
+	var read []string
+	from := func(who string, asks []Ask) func() []Ask {
+		return func() []Ask { read = append(read, who); return asks }
+	}
+	for _, c := range []struct {
+		installed bool
+		err       error
+		want      []Ask
+		read      string
+	}{
+		{true, nil, service, "service"},
+		{false, nil, people, "people"},
+		{true, errors.New("Access is denied."), nil, ""},
+	} {
+		read = nil
+		var logged []string
+		got := whoseAsks(func() (bool, error) { return c.installed, c.err }, from("service", service), from("people", people),
+			func(line string) { logged = append(logged, line) })
+		if !slices.Equal(got, c.want) || strings.Join(read, " ") != c.read || (len(logged) == 1) != (c.err != nil) {
+			t.Errorf("installed %v, %v: got %v, read %q, logged %q", c.installed, c.err, got, read, logged)
+		}
+	}
+	b := newUpdateBench(t)
+	installed := func() (bool, error) { return true, nil }
+	for range 2 {
+		b.now = b.now.Add(25 * time.Hour)
+		if err := b.u.First(context.Background(), whoseAsks(installed, from("service", service), from("people", people), b.u.Log)); err != nil || len(b.ran) != 0 {
+			t.Fatalf("%v: ran %q", err, b.ran)
+		}
 	}
 }
 

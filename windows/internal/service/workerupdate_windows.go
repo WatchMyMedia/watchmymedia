@@ -124,30 +124,46 @@ func UpdateLog(line string) {
 	l.line(line)
 }
 
-// asks are the versions workers on this PC ask for, and who asks, in the
-// order the task tries them (Updater.First): the service's, from its
-// folder once that and its update.json are only SYSTEM's, Administrators'
-// and the service's (serviceAsk), then each signed-in person's worker's,
-// read as that person, so that nothing they point their file at is read
-// for them.
+// asks are the versions the worker this PC runs asks for, and who asks,
+// in the order the task tries them (Updater.First): the service's while
+// it is installed, else each signed-in person's (whoseAsks).
 func asks(log func(string)) []Ask {
-	var all []Ask
-	if dir, err := WorkerDir(); err == nil {
-		account, _ := lookupAccount(WorkerAccount)
-		v, err := serviceAsk(dir, account)
-		switch {
-		case err == nil:
-			all = append(all, Ask{v, ByService})
-		case !gone(err):
-			log("The service's " + UpdateFile + " wasn't read: " + err.Error())
-		}
+	installed := func() (bool, error) {
+		st, err := QueryWorker()
+		return st.Installed, err
 	}
+	return whoseAsks(installed, func() []Ask { return serviceAsks(log) }, signedInAsks, log)
+}
+
+// serviceAsks is the service's ask, from its folder once that and its
+// update.json are only SYSTEM's, Administrators' and the service's
+// (serviceAsk).
+func serviceAsks(log func(string)) []Ask {
+	dir, err := WorkerDir()
+	if err != nil {
+		return nil
+	}
+	account, _ := lookupAccount(WorkerAccount)
+	v, err := serviceAsk(dir, account)
+	switch {
+	case err == nil:
+		return []Ask{{v, ByService}}
+	case !gone(err):
+		log("The service's " + UpdateFile + " wasn't read: " + err.Error())
+	}
+	return nil
+}
+
+// signedInAsks are each signed-in person's worker's asks, read as that
+// person, so that nothing they point their file at is read for them.
+func signedInAsks() []Ask {
 	var sessions *windows.WTS_SESSION_INFO
 	var count uint32
 	if err := windows.WTSEnumerateSessions(0, 0, 1, &sessions, &count); err != nil {
-		return all
+		return nil
 	}
 	defer windows.WTSFreeMemory(uintptr(unsafe.Pointer(sessions)))
+	var all []Ask
 	for _, s := range unsafe.Slice(sessions, count) {
 		if v := askedIn(s.SessionID); v != "" {
 			all = append(all, Ask{v, ByWorker})
