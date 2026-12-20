@@ -134,6 +134,8 @@ final class StartsTests: XCTestCase {
             harness = try WorkerHarness(session: session)
             items = FakeItems()
             items.set(from)
+            // This user chose it before.
+            if from.runsAsService { harness.defaults.set("", forKey: AppModel.registeredKey) }
             asked = []
             let app = try model()
             await app.refreshStarts()
@@ -896,6 +898,24 @@ final class StartsTests: XCTestCase {
         XCTAssertEqual(items.calls, ["service on"])
         await mine.setStarts(.atLogin)
         XCTAssertEqual(items.calls, ["service on", "service off"])
+    }
+
+    /// An unclaimed service another user registered isn't claimed by this
+    /// user's app just for reading Starts: only by the user who chose it.
+    func testAnUnclaimedServiceIsClaimedOnlyByWhoChoseIt() async throws {
+        items.set(.beforeLogin)
+        let app = try model()
+        await app.refreshStarts()
+        XCTAssertEqual(harness.claims.requests, [], "registered by another user, and claimed by nobody")
+        XCTAssertFalse(app.worker.runsAsService)
+        XCTAssertEqual(app.starts, .atLogin, "not this user's choice")
+
+        // This user registered it: reading Starts claims it.
+        harness.defaults.set("", forKey: AppModel.registeredKey)
+        await app.refreshStarts()
+        XCTAssertEqual(harness.claims.requests, [.claim])
+        XCTAssertEqual(app.starts, .beforeLogin)
+        await withCheckedContinuation { done in app.worker.stop { done.resume() } }
     }
 
     /// Only an administrator is offered Before anyone logs in: anyone else

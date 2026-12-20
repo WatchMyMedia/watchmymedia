@@ -394,7 +394,7 @@ final class AppModel {
 
     /// The digest of the service definition this user registered: kept
     /// only by the user who registered it, which also says so.
-    private static let registeredKey = "serviceRegistered"
+    static let registeredKey = "serviceRegistered"
     private var registeredHere: Bool { roles.defaults.string(forKey: Self.registeredKey) != nil }
 
     /// Registers the service, and remembers which definition this user
@@ -424,12 +424,17 @@ final class AppModel {
         }
     }
 
+    /// Whether the registered service is this user's: claimed for them, or
+    /// registered from here and not claimed by anyone yet. macOS registers
+    /// one service for the whole Mac, so another user's isn't this user's
+    /// choice, claimed or not.
+    private var serviceIsMine: Bool {
+        worker.service.ownerID().map { $0 == getuid() } ?? registeredHere
+    }
+
     private func readStarts() {
         isAdmin = checkAdmin()
-        // A service another user of this Mac claimed is theirs, not this
-        // user's choice.
-        let theirs = worker.service.ownerID().map { $0 != getuid() } ?? false
-        let service = theirs ? .notRegistered : items.service
+        let service = serviceIsMine ? items.service : .notRegistered
         openAtLogin = items.app == .enabled
         serviceNeedsApproval = service == .requiresApproval
         starts = WorkerStart.from(app: items.app, service: service)
@@ -442,7 +447,10 @@ final class AppModel {
         readStarts()
         if starts == .beforeLogin, !serviceNeedsApproval { startsFailed = nil }
         guard role == .worker else { return }
-        await worker.runAsService(items.service == .enabled)
+        // Claimed only by the user who chose it: another user's app reading
+        // Starts first doesn't take one it finds unclaimed. One claimed by
+        // another user is still looked at, to say whose it is.
+        await worker.runAsService(items.service == .enabled && (serviceIsMine || worker.service.ownerID() != nil))
         if worker.serviceProblem == .notAdmin {
             // Nobody here may claim it: one this user registered isn't
             // left running as root for nothing.
@@ -571,7 +579,7 @@ final class AppModel {
     /// stays, and so does an unclaimed one another user registered.
     private func removeService() async {
         // Whose it is, before releasing it forgets.
-        let mine = worker.service.ownerID().map { $0 == getuid() } ?? registeredHere
+        let mine = serviceIsMine
         await worker.runAsService(false)
         // Not while its folder holds the only key: the service stays.
         guard await worker.releaseService() else { return }
