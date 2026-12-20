@@ -127,6 +127,15 @@ final class FakeControlServer: @unchecked Sendable {
     }
     private var refuseServerOnQueue = false
 
+    /// Takes a change of server and closes the connection without an
+    /// answer, as one the app stopped waiting for: with `takes`, the
+    /// status then follows that server, as the program that took it.
+    var loseServerAnswer: (takes: Bool, server: FakeStatus.Server)? {
+        get { queue.sync { loseServerAnswerOnQueue } }
+        set { queue.sync { loseServerAnswerOnQueue = newValue } }
+    }
+    private var loseServerAnswerOnQueue: (takes: Bool, server: FakeStatus.Server)?
+
     /// Leave answers 200 with no body, as no program should.
     var leaveSaysNothing: Bool {
         get { queue.sync { leaveSaysNothingOnQueue } }
@@ -299,6 +308,15 @@ final class FakeControlServer: @unchecked Sendable {
                 changed(connection) { $0.state = "testing"; $0.code = nil }
             } else {
                 reply(connection, 409, Data(#"{"error":"not_mine"}"#.utf8))
+            }
+        case ("POST", "/api/control/server") where loseServerAnswerOnQueue != nil:
+            let lost = loseServerAnswerOnQueue!
+            connection.cancel()
+            queue.asyncAfter(deadline: .now() + 0.2) { [self] in
+                apply { status in
+                    if lost.takes { status.server = lost.server; status.state = "asking"; status.code = "K7QX" }
+                    else { status.state = "joined" }
+                }
             }
         case ("POST", "/api/control/server") where refuseServerOnQueue:
             reply(connection, 500, Data(#"{"error":"failed"}"#.utf8))

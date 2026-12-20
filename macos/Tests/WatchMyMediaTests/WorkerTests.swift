@@ -343,6 +343,47 @@ final class WorkerTests: XCTestCase {
         await withCheckedContinuation { done in worker.stop { done.resume() } }
     }
 
+    /// A change of server whose answer was lost, as one slower than the
+    /// app waits, is decided by the program's next status: taken, the new
+    /// server stays and the old key goes; not taken, the old server and its
+    /// key come back. The app waits as long as the program takes to tell
+    /// the old server it left.
+    func testAChangeOfServerWhoseAnswerWasLostFollowsTheProgram() async throws {
+        XCTAssertGreaterThanOrEqual(try WorkerControl(file: WorkerControlFile(address: "127.0.0.1:1", token: "t"), session: session)
+            .followRequest(id: "srv-sam", address: nil).timeoutInterval, WorkerControl.programLeaveWait * 2)
+        var sam = FakeStatus.Server()
+        sam.id = "srv-sam"
+        sam.name = "Sam's server"
+        sam.address = "http://192.0.2.20:27587"
+        for takes in [true, false] {
+            var joined = FakeStatus()
+            joined.state = "joined"
+            joined.server = FakeStatus.Server()
+            let server = try await fake(joined)
+            try harness.writeProgram(control: server)
+            harness.keys.key = "wmo_machine"
+            let worker = harness.controller()
+            worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: nil))
+            await eventually(10, "joined") { worker.status?.state == .joined }
+            server.loseServerAnswer = (takes, sam)
+            worker.choose(ChosenServer(id: "srv-sam", name: "Sam's server", address: sam.address))
+            if takes {
+                await eventually(10, "the program's next status") { worker.status?.server?.id == "srv-sam" }
+                await eventually(5, "the old key gone") { harness.keys.key == nil }
+                XCTAssertEqual(worker.chosen?.id, "srv-sam")
+                XCTAssertNil(worker.actionFailed, "it was taken")
+            } else {
+                await eventually(10, "the failure") { worker.actionFailed != nil }
+                XCTAssertEqual(worker.actionFailed, "Couldn't change the server, so this Mac still helps Robin's server. Try again in a moment.")
+                XCTAssertEqual(harness.keys.key, "wmo_machine")
+                XCTAssertEqual(worker.chosen?.id, "srv-robin")
+            }
+            XCTAssertEqual(server.requests.filter { $0.hasPrefix("POST /api/control/server") }.count, 1, "sent once: \(takes)")
+            await withCheckedContinuation { done in worker.stop { done.resume() } }
+            server.stop()
+        }
+    }
+
     /// Ask Again and Join as a New Machine change the program's key: the
     /// Keychain's goes only once the program took the request, and one it
     /// didn't take says so.

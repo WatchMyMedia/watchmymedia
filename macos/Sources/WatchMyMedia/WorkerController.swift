@@ -409,6 +409,7 @@ final class WorkerController {
             lastReached = Date()
         }
         defaults.set(new.name, forKey: Keys.name)
+        settleUnheardSwitch(new)
         if let server = new.server, chosen.map({ $0.matches(server) }) ?? true {
             remember(ChosenServer(id: server.id ?? chosen?.id, name: server.name ?? chosen?.name ?? server.address,
                                   address: server.address))
@@ -680,6 +681,9 @@ final class WorkerController {
     private struct Switch {
         var from: ChosenServer?
         var to: ChosenServer
+        /// The program's answer was lost: it may have taken the change,
+        /// and its next status that names a server says whether it did.
+        var unheard = false
     }
 
     @ObservationIgnored private var switching: Switch?
@@ -700,14 +704,39 @@ final class WorkerController {
                     switching = nil
                     forgetKey()
                 }
-            } catch {
+            } catch WorkerControl.Failure.status {
+                // Refused: the program kept its server.
                 followSent = nil
                 if let switching, switching.to == chosen, self.chosen == chosen {
                     self.switching = nil
                     if let from = switching.from { remember(from) }
                 }
                 actionFailed = Self.serverNotChanged(still: status?.server?.name)
+            } catch {
+                // No answer: the program may have left the old server and
+                // taken the new one all the same. Its next status decides.
+                if switching?.to == chosen {
+                    switching?.unheard = true
+                } else {
+                    followSent = nil
+                    actionFailed = Self.serverNotChanged(still: status?.server?.name)
+                }
             }
+        }
+    }
+
+    /// A change of server whose answer was lost, decided by the first status
+    /// after it that names a server: the new one, and the old key goes; any
+    /// other, and the old server comes back.
+    private func settleUnheardSwitch(_ new: WorkerStatus) {
+        guard let switching, switching.unheard, let server = new.server else { return }
+        self.switching = nil
+        if switching.to.matches(server) {
+            forgetKey()
+        } else {
+            followSent = nil
+            if chosen == switching.to, let from = switching.from { remember(from) }
+            actionFailed = Self.serverNotChanged(still: server.name)
         }
     }
 

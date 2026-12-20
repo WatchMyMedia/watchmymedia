@@ -83,7 +83,15 @@ struct WorkerControl: Sendable {
     /// Follows another server, by its id from the network or an address
     /// typed: it leaves the one it followed, then asks this one to join.
     func follow(id: String?, address: String?) async throws {
-        try await sendIgnoringReply(post("api/control/server", Follow(id: id, address: address)))
+        try await sendIgnoringReply(followRequest(id: id, address: address))
+    }
+
+    /// As long as Leave's wait: the program first tells the server it
+    /// follows that it leaves, for up to `programLeaveWait`.
+    func followRequest(id: String?, address: String?) throws -> URLRequest {
+        var request = try post("api/control/server", Follow(id: id, address: address))
+        request.timeoutInterval = Self.leaveTimeout
+        return request
     }
 
     /// Hands the program the grant the server's approval page gave for its
