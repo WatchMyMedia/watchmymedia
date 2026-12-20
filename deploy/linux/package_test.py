@@ -724,6 +724,9 @@ class SourceFilesTest(unittest.TestCase):
             user = re.search(r'(?m)^User=(.+)$', unit).group(1)
             self.assertIn(f'`{user}` with either Linux package', guide.replace('\n', ' '))
             self.assertIn(f'setfacl -R -m u:{user}:rX', guide)
+            # And the server package's section says which account that is.
+            self.assertIn(f'It runs as the `{user}` user, as in the worker\'s own package, never as the '
+                          "server's `watchmymedia`", guide.replace('\n', ' '))
 
     def test_the_guide_names_the_encoders_the_server_tries_on_linux(self):
         # The worker's sandbox opens what those encoders need, and nothing
