@@ -309,7 +309,12 @@ Section "WatchMyMedia" Main
  ${If} ${Errors}
   !insertmacro Stop "Windows could not replace the application files. Close WatchMyMedia in every signed-in session and run the installer again. Your library data has been kept."
  ${EndIf}
+ ; An uninstaller that wasn't written leaves the one there before.
+ ClearErrors
  WriteUninstaller "$INSTDIR\uninstall.exe"
+ ${If} ${Errors}
+  !insertmacro Stop "Windows could not replace $INSTDIR\uninstall.exe, which another program has open. Close it, then run the installer again."
+ ${EndIf}
  ; Installed: what was moved aside goes, the running app's as it ends.
  StrCpy $MovedAside 0
  !insertmacro Forget "WatchMyMedia.exe"

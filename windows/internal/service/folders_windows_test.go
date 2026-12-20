@@ -607,6 +607,31 @@ func TestAnInstallFolderIsCheckedWholeBeforeItIsClosed(t *testing.T) {
 		}
 		notOurs(t, err, filepath.Join(dir, "ffmpeg-helper.dll"), fixInstall)
 	})
+	// A file someone has open to write is never held, and none is opened
+	// so while it is: they could write it after the folder closed.
+	t.Run("a file open to write before it closes", func(t *testing.T) {
+		dir := folder(t, []string{"WatchMyMedia.exe", "uninstall.exe"})
+		f, err := os.OpenFile(filepath.Join(dir, "uninstall.exe"), os.O_WRONLY, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		notOurs(t, SecureInstallDir(dir), filepath.Join(dir, "uninstall.exe"), fixOpen)
+	})
+	t.Run("a file opened to write while it closes", func(t *testing.T) {
+		dir := folder(t, []string{"WatchMyMedia.exe", "uninstall.exe"})
+		var opened error
+		secureInstallClosing = func(dir string) {
+			f, err := os.OpenFile(filepath.Join(dir, "uninstall.exe"), os.O_WRONLY, 0)
+			if opened = err; err == nil {
+				f.Close()
+			}
+		}
+		defer func() { secureInstallClosing = nil }()
+		if err := SecureInstallDir(dir); err != nil || opened == nil {
+			t.Errorf("a file it held was opened to write: %v, %v", err, opened)
+		}
+	})
 	t.Run("the folder renamed while it closes", func(t *testing.T) {
 		dir := folder(t, nil)
 		var renamed error

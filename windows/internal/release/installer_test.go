@@ -75,7 +75,7 @@ func TestTheInstallerChecksBeforeItStopsAndPutsBackWhenItFails(t *testing.T) {
 	}
 	main := nsi[strings.Index(nsi, `Section "WatchMyMedia" Main`):]
 	main = main[:strings.Index(main, "SectionEnd")]
-	order := []string{"-desktop-action stop", "-check-install-idle", "-service stop", "-service worker-stop", "-secure-install-dir", `MoveAside "WatchMyMedia.exe"`, `File "${APPDIR}\WatchMyMedia.exe"`, "-service update-task"}
+	order := []string{"-desktop-action stop", "-check-install-idle", "-service stop", "-service worker-stop", "-secure-install-dir", `MoveAside "WatchMyMedia.exe"`, `File "${APPDIR}\WatchMyMedia.exe"`, "WriteUninstaller", "-service update-task"}
 	at := 0
 	for _, step := range order {
 		i := strings.Index(main[at:], step)
@@ -104,5 +104,12 @@ func TestTheInstallerChecksBeforeItStopsAndPutsBackWhenItFails(t *testing.T) {
 		if !strings.Contains(failed, undo) {
 			t.Errorf(".onInstFailed doesn't %s", undo)
 		}
+	}
+	// An uninstaller it couldn't write stops the install, rather than
+	// leaving the one there before.
+	written := main[strings.Index(main, "WriteUninstaller"):]
+	if !strings.HasPrefix(written[strings.Index(written, "\n")+1:], " ${If} ${Errors}\n  !insertmacro Stop ") ||
+		!strings.Contains(main, "ClearErrors\n WriteUninstaller") {
+		t.Error("an uninstaller the installer couldn't write doesn't stop it")
 	}
 }

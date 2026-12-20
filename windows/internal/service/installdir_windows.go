@@ -45,9 +45,10 @@ var installFiles = []string{"WatchMyMedia.exe", "watchmymedia-server.exe", "ffmp
 // or file another account made or that is a link or has another name, and
 // checks all of that before it changes anything, so a refusal leaves
 // everything as it was. Until the folder is closed, the PC's users may
-// still add to it: each file checked is held so that no one can rename or
-// delete it and put another in its place, and once the folder is closed
-// it is listed again, and anything that came meanwhile is refused.
+// still add to it: each file checked is held so that no one can write,
+// rename or delete it, and one someone has open to write is refused; once
+// the folder is closed it is listed again, and anything that came
+// meanwhile is refused.
 func SecureInstallDir(dir string) error {
 	dir = filepath.Clean(dir)
 	if why := systemFolder(dir); why != "" {
@@ -58,7 +59,7 @@ func SecureInstallDir(dir string) error {
 	}
 	// Held without sharing delete, the folder can't be renamed or swapped
 	// for another while it is looked at and closed (openHeld).
-	h, err := openHeld(dir, windows.FILE_LIST_DIRECTORY|windows.READ_CONTROL|windows.WRITE_DAC|windows.WRITE_OWNER)
+	h, err := openHeld(dir, windows.FILE_LIST_DIRECTORY|windows.READ_CONTROL|windows.WRITE_DAC|windows.WRITE_OWNER, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE)
 	if gone(err) {
 		return secureDir(dir, installSDDL, trustedInstaller) // made new, with nothing in it
 	}
@@ -94,7 +95,12 @@ func SecureInstallDir(dir string) error {
 		if !installFile(e.Name()) {
 			return &NotOursError{f, "isn't WatchMyMedia's", fixInstall}
 		}
-		fh, err := openHeld(f, windows.FILE_READ_DATA|windows.READ_CONTROL|windows.WRITE_DAC|windows.WRITE_OWNER)
+		// Sharing only read: a file someone has open to write, or to
+		// delete, can't be held, and no one opens one so while it is.
+		fh, err := openHeld(f, windows.FILE_READ_DATA|windows.READ_CONTROL|windows.WRITE_DAC|windows.WRITE_OWNER, windows.FILE_SHARE_READ)
+		if errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+			return &NotOursError{f, "is open in another program", fixOpen}
+		}
 		if err != nil {
 			return err
 		}
@@ -143,16 +149,20 @@ func SecureInstallDir(dir string) error {
 // could do then.
 var secureInstallClosing func(dir string)
 
-// openHeld opens path, not following a link, so that no one may rename or
-// delete it while it is open. Windows keeps to a handle's sharing only when
-// it may read, write, run or delete what it opened, so access must hold one
-// of those (FILE_READ_DATA, which is FILE_LIST_DIRECTORY for a folder).
-func openHeld(path string, access uint32) (windows.Handle, error) {
+// fixOpen is what to do about an installed file another program has open.
+const fixOpen = "Close it, then try again."
+
+// openHeld opens path, not following a link, sharing only what share
+// says, and never delete: no one may rename or delete it while it is
+// open. Windows keeps to a handle's sharing only when it may read, write,
+// run or delete what it opened, so access must hold one of those
+// (FILE_READ_DATA, which is FILE_LIST_DIRECTORY for a folder).
+func openHeld(path string, access, share uint32) (windows.Handle, error) {
 	p, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return windows.InvalidHandle, err
 	}
-	return windows.CreateFile(p, access, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil,
+	return windows.CreateFile(p, access, share&^windows.FILE_SHARE_DELETE, nil,
 		windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
 }
 
