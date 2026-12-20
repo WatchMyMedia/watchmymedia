@@ -1146,6 +1146,50 @@ describe('the sign-in made for the approval', () => {
     })
   })
 
+  describe('a take-back that finds the sign-in made here ended says how the server says the request ended', () => {
+    it('Not now after the app finished, before the page heard: approved, and nothing handed back', async () => {
+      const { server, joined, ended } = signedOut()
+      const d = await signIn()
+      await press(d.button('Approve'))
+      joined()
+      ended({ state: 'approved', request: ID, worker: 'Robin’s Mac mini' })
+      assign.mockClear()
+      await press(d.button('Not now'))
+      await settle()
+      expect(server.to('DELETE', GRANT)).toHaveLength(1)
+      expect(d.words()).toContain('Robin’s Mac mini is approved')
+      expect(d.words()).not.toContain('may still be approved')
+      expect(d.words()).not.toContain('wasn’t approved')
+      expect(assign).not.toHaveBeenCalled()
+    })
+
+    it('no grant out as the app finishes, then the list refused: approved', async () => {
+      const { server, joined, ended } = signedOut()
+      server.on('DELETE', GRANT, () => {
+        joined()
+        ended({ state: 'approved', request: ID, worker: 'Robin’s Mac mini' })
+        return { status: 404, body: { title: 'Not Found', status: 404 } }
+      })
+      const d = await signIn()
+      await press(d.button('Approve'))
+      await press(d.button('Not now'))
+      await settle()
+      expect(d.words()).toContain('Robin’s Mac mini is approved')
+    })
+
+    it('turned away meanwhile: said so, and the app is told it was closed', async () => {
+      const { ended } = signedOut()
+      const d = await signIn()
+      await press(d.button('Approve'))
+      ended({ state: 'turned-away', request: ID })
+      assign.mockClear()
+      await press(d.button('Not now'))
+      await settle()
+      expect(d.words()).toContain('Robin’s Mac mini was turned away')
+      expect(assign).toHaveBeenCalledWith(APP_RETURN.closed)
+    })
+  })
+
   it('an ordinary sign-in in the tab after the card, then back to the page: its ways out leave it signed in', async () => {
     const { server, joined, ended } = signedOut()
     const d = await signIn()

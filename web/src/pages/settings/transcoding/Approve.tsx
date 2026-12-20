@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import type { ApprovalEnded } from '../../../api/approvalEnded'
+import { approvalEndedBy } from '../../../api/problems'
 import { serverQuery } from '../../../api/queries'
 import { cancelWorkerGrant, workersHubQuery, WORKERS_LOOK_EVERY_MS, type JoinGrant, type JoinRequest, type Worker } from '../../../api/workers'
 import { useAuth } from '../../../authContext'
@@ -8,6 +10,7 @@ import { FlowFrame, type FooterAction } from '../../../components/settings/Flow'
 import { Button, Card, HrefLink, LoadingRows, Message, Spinner } from '../../../components/settings/Frame'
 import { errorText, useGo } from '../../../components/settings/hooks'
 import { dropHandBacks, forgetApprovalAnswered, handBack, noteApprovalAnswered, noteApprovingMachine } from '../../../lib/appLink'
+import { approvalEndedWords } from '../../../lib/approvalWords'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { whyNot } from '../../../lib/signOut'
 import {
@@ -190,6 +193,12 @@ export function ApproveWorkerPage() {
     if (out && href) go(href)
   }
 
+  /** The sign-in made here ended with the request, as a call found: how the server says it ended. */
+  const endedBy = (ended: ApprovalEnded, r: JoinRequest): Ended => {
+    const { tone, title, lede } = approvalEndedWords(ended.outcome, r, fromApp)
+    return { tone, words: { title, lede } }
+  }
+
   /** Takes back the grant the machine's app holds, before anything is said: what to say then. */
   const takeBack = async (g: Granted): Promise<Ended> => {
     const r = g.request
@@ -198,14 +207,22 @@ export function ApproveWorkerPage() {
     try {
       res = await cancelWorkerGrant(r.id)
     } catch (e) {
+      // The sign-in made here ended with the request, so no grant is out: the server says how it ended.
+      const ended = approvalEndedBy(e)
+      if (ended) return endedBy(ended, r)
       out.current = r.id
       return { tone: 'partial', words: grantKeptWords(r, whyNot(e)), watch: g }
     } finally {
       setGranted(null)
     }
     if (res === 'cancelled') return { tone: 'partial', words: notApprovedWords(r) }
-    // None was out: the app used it, is using it, or the request has ended. The list says which.
-    const outcome = await qc.fetchQuery({ ...workersHubQuery, staleTime: 0 }).then((hub) => requestOutcome(r, hub), () => null)
+    // None was out: the app used it, is using it, or the request has ended. The list says which, or the server, for a sign-in that ended with it.
+    let ended: ApprovalEnded | undefined
+    const outcome = await qc.fetchQuery({ ...workersHubQuery, staleTime: 0 }).then((hub) => requestOutcome(r, hub), (e: unknown) => {
+      ended = approvalEndedBy(e)
+      return null
+    })
+    if (ended) return endedBy(ended, r)
     if (outcome?.state === 'approved') return { tone: 'ok', words: approvedWords({ ...r, name: outcome.worker.name }, fromApp) }
     if (outcome?.state === 'gone') {
       const gone = requestGoneWords(true)
