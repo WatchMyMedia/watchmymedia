@@ -722,7 +722,7 @@ final class WorkerController {
     /// program names its server's version but has nothing install it.
     func setUpdatesAutomatically(_ on: Bool) { change(WorkerSettingsChange(autoUpdate: on)) }
 
-    /// Plays at once, held to what the server takes: 0 (automatic) to 64.
+    /// Plays at once, held to what the server takes: 0 (automatic) to 16.
     func setMaxPlays(_ max: Int) {
         let range = WorkerSettingsChange.maxPlaysRange
         change(WorkerSettingsChange(maxPlays: Swift.min(Swift.max(max, range.lowerBound), range.upperBound)))

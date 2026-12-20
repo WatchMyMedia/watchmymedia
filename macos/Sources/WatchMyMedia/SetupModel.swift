@@ -91,8 +91,6 @@ enum UpdateStep: Equatable {
     case installing
 }
 
-/// Why this Mac doesn't have its server's release: Update automatically
-/// is off, or the installer's last try failed.
 /// A server's name as a button or menu item says it, in title case:
 /// "Open Robin's Server". A word of lowercase letters alone starts with a
 /// capital, but the short words title case keeps small; a word with a
@@ -111,6 +109,9 @@ enum TitleCase {
     }
 }
 
+/// Why this Mac doesn't have its server's release: Update automatically
+/// is off, the installer's last try failed, or the server runs a version
+/// no feed lists.
 enum UpdateHold: Equatable, Hashable, CaseIterable {
     case turnedOff
     /// The update feed doesn't list it for Mac yet.
