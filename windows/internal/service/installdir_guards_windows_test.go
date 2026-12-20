@@ -204,14 +204,13 @@ func TestAFolderGoesAsideOnlyWhenItIsWatchMyMediasToMove(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(aside, "WatchMyMedia.exe")); err != nil {
 		t.Error(err)
 	}
-	moveAsideRemaking = nil
-	// Or that can't be made, for another reason.
+	// Or that can't be made, for another reason: the folder it goes in went.
 	parent := folderIn(t, base, "Parent")
-	protect(t, parent, "D:PAI(D;;0x4;;;BA)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
+	moveAsideRemaking = func(dir string) { _ = os.Remove(filepath.Dir(dir)) }
 	unmade := filepath.Join(parent, "WatchMyMedia")
 	_, err = MoveInstallDirAside(unmade)
-	refusedFor(t, err, unmade, "couldn't be made anew (Access is denied)")
-	protect(t, parent, closedToUsers)
+	refusedFor(t, err, unmade, "couldn't be made anew (The system cannot find the path specified)")
+	moveAsideRemaking = nil
 }
 
 // After an install, a folder it kept aside is removed only when it is the
