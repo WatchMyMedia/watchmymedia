@@ -123,29 +123,9 @@ func (k *Keyring) load(ctx context.Context) error {
 	live := make([]liveKey, 0, len(rows))
 	var removed []liveKey
 	for _, r := range rows {
-		var h [sha256.Size]byte
-		if copy(h[:], r.Hash) != sha256.Size {
-			continue
-		}
-		l := liveKey{id: r.ID, name: r.Name, hash: h, machine: deref(r.Machine), machineID: deref(r.MachineID)}
+		l, ok := liveOf(r)
 		switch {
-		case len(r.PublicKey) == ed25519.PublicKeySize:
-			l.public = ed25519.PublicKey(r.PublicKey)
-		case r.Machine != nil || len(r.PublicKey) != 0:
-			continue
-		}
-		if r.Machine == nil {
-			// A key bound, or made bound, keeps the ID it was named by; one
-			// not bound yet is named by its own SHA-256's.
-			l.shared = deref(r.SharedID)
-			if l.public == nil {
-				l.shared = sharedKeyID(h)
-				if r.BindBy != nil {
-					l.bindBy = db.ParseTime(*r.BindBy)
-				}
-			}
-		}
-		switch {
+		case !ok:
 		case r.RevokedAt == nil:
 			live = append(live, l)
 		case r.Machine != nil:
@@ -157,6 +137,48 @@ func (k *Keyring) load(ctx context.Context) error {
 	k.any.Store(k.config != "" || len(live) > 0)
 	k.made.Store(len(rows) > 0)
 	return nil
+}
+
+// liveOf is the key r holds, as the keyring keeps it; false for a row that
+// holds none it can use.
+func liveOf(r db.WorkerKey) (liveKey, bool) {
+	var h [sha256.Size]byte
+	if copy(h[:], r.Hash) != sha256.Size {
+		return liveKey{}, false
+	}
+	l := liveKey{id: r.ID, name: r.Name, hash: h, machine: deref(r.Machine), machineID: deref(r.MachineID)}
+	switch {
+	case len(r.PublicKey) == ed25519.PublicKeySize:
+		l.public = ed25519.PublicKey(r.PublicKey)
+	case r.Machine != nil || len(r.PublicKey) != 0:
+		return liveKey{}, false
+	}
+	if r.Machine == nil {
+		// A key bound, or made bound, keeps the ID it was named by; one
+		// not bound yet is named by its own SHA-256's.
+		l.shared = deref(r.SharedID)
+		if l.public == nil {
+			l.shared = sharedKeyID(h)
+			if r.BindBy != nil {
+				l.bindBy = db.ParseTime(*r.BindBy)
+			}
+		}
+	}
+	return l, true
+}
+
+// addLocked admits the key the row just inserted holds, from the row the
+// insert returned: a key made is kept and admits, with no read after it
+// that could fail and report it not made while it is. Under mu.
+func (k *Keyring) addLocked(r db.WorkerKey) {
+	l, ok := liveOf(r)
+	if !ok {
+		return
+	}
+	live := append(slices.Clone(*k.live.Load()), l)
+	k.live.Store(&live)
+	k.any.Store(true)
+	k.made.Store(true)
 }
 
 // Any reports whether there is a key that admits.
@@ -363,9 +385,7 @@ func (k *Keyring) Make(ctx context.Context, name string) (string, KeyInfo, error
 	if err != nil {
 		return "", KeyInfo{}, err
 	}
-	if err := k.load(ctx); err != nil {
-		return "", KeyInfo{}, err
-	}
+	k.addLocked(row)
 	return key, keyInfo(row), nil
 }
 
@@ -384,9 +404,7 @@ func (k *Keyring) MakeMachine(ctx context.Context, name string, public ed25519.P
 	if err != nil {
 		return KeyInfo{}, err
 	}
-	if err := k.load(ctx); err != nil {
-		return KeyInfo{}, err
-	}
+	k.addLocked(row)
 	return keyInfo(row), nil
 }
 

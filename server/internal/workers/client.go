@@ -150,6 +150,11 @@ type Client struct {
 	// once it approves the machine, and until then pin stays.
 	candidate  ed25519.PublicKey
 	askingAnew bool
+	// trying is the server as kept before follow took its pinned server
+	// at a new address, on the word of whatever answered there: the new
+	// address is kept once a hello there proves it is that server
+	// (settleAddressLocked), and trying is taken back otherwise.
+	trying *ServerRef
 	// proven is the server's version as a verified hello last signed it,
 	// which decides the version the worker updates to (updateToLocked);
 	// offered the version the server said in refusing to let the machine

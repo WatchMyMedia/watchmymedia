@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 )
@@ -69,8 +70,11 @@ func WithUser(ctx context.Context, u User) context.Context {
 // bearer token or, on media paths, in access_token. An offline token works
 // only on the routes of its own download record: offlineRoute names the
 // record a path belongs to (nil names none). mediaPath must not match
-// offline routes, so media and cast tokens never open them.
-func (s *Service) Middleware(exempt, mediaPath func(path string) bool, castRoute func(method, path string) bool, offlineRoute func(path string) (string, bool)) func(http.Handler) http.Handler {
+// offline routes, so media and cast tokens never open them. refused, when
+// set, is what an API request whose session token signs nobody in is told
+// in place of the plain 401: the problem to send, or nil for the plain one.
+func (s *Service) Middleware(exempt, mediaPath func(path string) bool, castRoute func(method, path string) bool, offlineRoute func(path string) (string, bool),
+	refused func(ctx context.Context, token string) any) func(http.Handler) http.Handler {
 	castOK := func(r *http.Request) bool { return castRoute != nil && castRoute(r.Method, r.URL.Path) }
 	// offline authenticates an offline token on its own record's routes.
 	offline := func(ctx context.Context, r *http.Request, token string) (User, context.Context, error) {
@@ -97,6 +101,8 @@ func (s *Service) Middleware(exempt, mediaPath func(path string) bool, castRoute
 			ctx := r.Context()
 			var user User
 			var err error
+			// session is the session token the request came with, if any.
+			var session string
 			if token := TokenFrom(r); token != "" && IsOfflineToken(token) {
 				user, ctx, err = offline(ctx, r, token)
 			} else if token != "" && IsCastToken(token) {
@@ -110,6 +116,7 @@ func (s *Service) Middleware(exempt, mediaPath func(path string) bool, castRoute
 				}
 			} else if token != "" {
 				var slid bool
+				session = token
 				user, slid, err = s.authenticate(ctx, token)
 				ctx = context.WithValue(ctx, sessionKey{}, token)
 				// The cookie's Max-Age dates from when it was last sent: send
@@ -146,9 +153,15 @@ func (s *Service) Middleware(exempt, mediaPath func(path string) bool, castRoute
 					return
 				}
 				if strings.HasPrefix(r.URL.Path, "/api/") {
+					var p any = map[string]any{"title": "Unauthorized", "status": 401, "detail": "sign in required"}
+					if refused != nil && session != "" && errors.Is(err, ErrUnauthenticated) {
+						if said := refused(ctx, session); said != nil {
+							p = said
+						}
+					}
 					w.Header().Set("Content-Type", "application/problem+json")
 					w.WriteHeader(http.StatusUnauthorized)
-					_ = json.NewEncoder(w).Encode(map[string]any{"title": "Unauthorized", "status": 401, "detail": "sign in required"})
+					_ = json.NewEncoder(w).Encode(p)
 					return
 				}
 				next.ServeHTTP(w, r) // the SPA shell handles its own sign-in screen

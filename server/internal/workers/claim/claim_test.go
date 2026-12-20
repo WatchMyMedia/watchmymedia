@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -14,7 +15,9 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -55,18 +58,20 @@ func newHarness(t *testing.T, root string) *harness {
 	t.Helper()
 	// Unix socket paths are short: keep the folder near /tmp.
 	h := &harness{t: t, root: root, started: make(chan *fakeChild, 8), updated: make(chan struct{}), ended: make(chan error, 1)}
-	accounts := map[int]Owner{501: {UID: 501, GID: 20, Name: "robin"}, 502: {UID: 502, GID: 20, Name: "sam"}}
+	// Root and robin and sam are administrators, guest isn't.
+	accounts := map[int]Owner{0: {UID: 0, GID: 0, Name: "root"}, 501: {UID: 501, GID: 20, Name: "robin"}, 502: {UID: 502, GID: 20, Name: "sam"},
+		503: {UID: 503, GID: 20, Name: "guest"}}
 	h.s = &Service{Root: root,
 		Peer: func(net.Conn) (Owner, bool, error) {
 			h.mu.Lock()
 			defer h.mu.Unlock()
 			return h.next, h.admin, nil
 		},
-		Lookup: func(uid int) (Owner, error) {
+		Lookup: func(uid int) (Owner, bool, error) {
 			if o, ok := accounts[uid]; ok {
-				return o, nil
+				return o, uid != 503, nil
 			}
-			return Owner{}, errors.New("no such account")
+			return Owner{}, false, errors.New("no such account")
 		},
 		Start: func(o Owner, data string) (Child, error) {
 			c := &fakeChild{owner: o, data: data, stopped: make(chan struct{})}
@@ -82,6 +87,7 @@ func newHarness(t *testing.T, root string) *harness {
 		Updated: h.updated,
 		drain:   200 * time.Millisecond,
 		again:   50 * time.Millisecond,
+		rootUID: os.Getuid(),
 	}
 	return h
 }
@@ -334,5 +340,156 @@ func TestRotatingLog(t *testing.T) {
 	old, _ := os.ReadFile(filepath.Join(dir, "worker.1.log"))
 	if len(now) != 80 || len(old) != 80 || opened != 3 {
 		t.Errorf("worker.log has %d bytes, worker.1.log %d, opened %d times", len(now), len(old), opened)
+	}
+}
+
+// flakyListener fails its first errs Accepts as a system out of files
+// does, then takes the connections put on conns.
+type flakyListener struct {
+	errs   atomic.Int32
+	conns  chan net.Conn
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (l *flakyListener) Accept() (net.Conn, error) {
+	if l.errs.Add(-1) >= 0 {
+		return nil, &net.OpError{Op: "accept", Net: "unix", Err: syscall.EMFILE}
+	}
+	select {
+	case c := <-l.conns:
+		return c, nil
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l *flakyListener) Close() error {
+	l.once.Do(func() { close(l.closed) })
+	return nil
+}
+
+func (l *flakyListener) Addr() net.Addr { return &net.UnixAddr{Name: SocketName, Net: "unix"} }
+
+// The socket goes on taking connections after errors taking them, and
+// answers maxConns at once: the rest wait to be taken.
+func TestSocketKeepsTakingConnections(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const sent = maxConns + 4
+		ln := &flakyListener{conns: make(chan net.Conn, sent), closed: make(chan struct{})}
+		ln.errs.Store(3)
+		gate := make(chan struct{})
+		var serving, most, served atomic.Int32
+		serve := func(c net.Conn) {
+			n := serving.Add(1)
+			for m := most.Load(); n > m && !most.CompareAndSwap(m, n); m = most.Load() {
+			}
+			<-gate
+			serving.Add(-1)
+			served.Add(1)
+			_ = c.Close()
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			acceptAll(ctx, ln, maxConns, serve, slog.New(slog.DiscardHandler))
+			close(done)
+		}()
+		var ends []net.Conn
+		for range sent {
+			a, b := net.Pipe()
+			ends = append(ends, a)
+			ln.conns <- b
+		}
+		time.Sleep(time.Minute) // past the waits after each error
+		synctest.Wait()
+		if n := serving.Load(); n != maxConns || len(ln.conns) != sent-maxConns {
+			t.Errorf("after errors taking connections: %d answered at once, %d left to take", n, len(ln.conns))
+		}
+		close(gate)
+		synctest.Wait()
+		if n, m := served.Load(), most.Load(); n != sent || m != maxConns {
+			t.Errorf("%d answered, at most %d at once", n, m)
+		}
+		cancel()
+		_ = ln.Close()
+		<-done
+		for _, c := range ends {
+			_ = c.Close()
+		}
+	})
+}
+
+// The owner kept in the folder is started only when it could have
+// claimed the worker: an administrator, never root. An owner file naming
+// root or another account leaves the worker waiting to be claimed.
+func TestKeptOwnerIsAnAdministrator(t *testing.T) {
+	t.Parallel()
+	for _, uid := range []string{"0", "503"} {
+		t.Run(uid, func(t *testing.T) {
+			t.Parallel()
+			root := filepath.Join(shortDir(t), "w")
+			if err := os.MkdirAll(filepath.Join(root, DataName), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, OwnerName), []byte(uid+"\n"), 0o644); err != nil { //nolint:gosec // G306: as the service writes it
+				t.Fatal(err)
+			}
+			h := newHarness(t, root)
+			h.run(t.Context())
+			if a := h.say("claim", robin, true); a != Claimed {
+				t.Errorf("claimed with %s kept as the owner: %s", uid, a)
+			}
+			if w := h.worker(); w.owner.UID != robin.UID {
+				t.Errorf("the worker runs as %+v", w.owner)
+			}
+		})
+	}
+}
+
+// The service runs only on a folder root owns, with an owner file no one
+// else may write: the file says whom root starts the worker as.
+func TestFolderIsRoots(t *testing.T) {
+	t.Parallel()
+	owner := func(root string) string { return filepath.Join(root, OwnerName) }
+	for _, c := range []struct {
+		what  string
+		make  func(base, root string) error
+		other bool
+	}{
+		{"a folder of another account's", func(_, root string) error { return os.MkdirAll(root, 0o755) }, true},
+		{"a link to a folder", func(base, root string) error {
+			return errors.Join(os.MkdirAll(filepath.Join(base, "real"), 0o755), os.Symlink(filepath.Join(base, "real"), root))
+		}, false},
+		{"an owner file others may write", func(_, root string) error {
+			return errors.Join(os.MkdirAll(root, 0o755), os.WriteFile(owner(root), []byte("501\n"), 0o644), os.Chmod(owner(root), 0o666)) //nolint:gosec // G302, G306: the file under test
+		}, false},
+		{"an owner file that is a link", func(base, root string) error {
+			return errors.Join(os.MkdirAll(root, 0o755), os.WriteFile(filepath.Join(base, "o"), []byte("501\n"), 0o644), //nolint:gosec // G306: as the service writes it
+				os.Symlink(filepath.Join(base, "o"), owner(root)))
+		}, false},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			t.Parallel()
+			base := shortDir(t)
+			root := filepath.Join(base, "w")
+			if err := c.make(base, root); err != nil {
+				t.Fatal(err)
+			}
+			h := newHarness(t, root)
+			if c.other {
+				h.s.rootUID = os.Getuid() + 1
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			if err := h.s.Run(ctx); err == nil || ctx.Err() != nil {
+				t.Errorf("ran on %s: %v", c.what, err)
+			}
+			select {
+			case w := <-h.started:
+				t.Errorf("started a worker as %+v", w.owner)
+			default:
+			}
+		})
 	}
 }

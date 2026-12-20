@@ -303,7 +303,10 @@ type HealthOutput struct {
 // duplicateFrom on a worker, name on updateWorker (renaming), removeWorker
 // revoking a worker's own key, the workers.changed event, and forApproval
 // on login and finishPasskeySignIn, a browser's sign-in that ends with the
-// machine's request (approval-ended, approval-needs-admin).
+// machine's request (approval-ended, approval-needs-admin), which
+// getAuthStatus names (forApproval) and whose ended cookie is told how the
+// request ended (approval-ended's 401 and its outcome), and request on a
+// worker approved from one.
 const APILevel = 48
 
 // ServerInfo identifies the server to apps before anyone signs in.

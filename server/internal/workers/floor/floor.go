@@ -21,9 +21,12 @@ const Version = "3.3.0"
 
 // release is a version a release has, in its bare form. No number has a
 // leading zero: 03.3.0 is no release's, and an updater that took it would
-// name a version no feed or package has. deploy/release/floor.sh holds a
-// tag to the same.
-var release = regexp.MustCompile(`^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(alpha|beta|rc)\.(0|[1-9]\d*))?$`)
+// name a version no feed or package has. Nor more than nine digits, which
+// no release has and an int holds on every system, so a version is never
+// compared by a number that overflowed, and none is longer than 45 bytes:
+// the match stops at the first byte past that, however long the string.
+// deploy/release/floor.sh holds a tag to the same.
+var release = regexp.MustCompile(`^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})(-(alpha|beta|rc)\.(0|[1-9]\d{0,8}))?$`)
 
 // Bare is v without the v a release build is stamped with: the release
 // workflow builds with its tag's name (v3.3.0) and a development build has
@@ -41,19 +44,25 @@ func Release(v string) bool { return release.MatchString(v) }
 // later, by its numbers alone: a pre-release of the floor's own version
 // counts, since every one was made with workers joining by approval.
 func Reached(v string) bool {
-	return Release(v) && slices.Compare(numbers(v), numbers(Version)) >= 0
+	have, ok := numbers(v)
+	floor, _ := numbers(Version)
+	return Release(v) && ok && slices.Compare(have, floor) >= 0
 }
 
 // Same reports whether a and b are one version, stamped or not.
 func Same(a, b string) bool { return Bare(a) == Bare(b) }
 
-// numbers is the major, minor and patch numbers of the release version v.
-func numbers(v string) []int {
+// numbers is the major, minor and patch numbers of the release version v;
+// false when one isn't a number an int holds.
+func numbers(v string) ([]int, bool) {
 	core, _, _ := strings.Cut(v, "-")
 	var n []int
 	for part := range strings.SplitSeq(core, ".") {
-		i, _ := strconv.Atoi(part)
+		i, err := strconv.Atoi(part)
+		if err != nil {
+			return nil, false
+		}
 		n = append(n, i)
 	}
-	return n
+	return n, true
 }

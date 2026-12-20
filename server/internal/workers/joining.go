@@ -130,7 +130,7 @@ func (c *Client) gone(ctx context.Context, err error) error {
 		c.forgetKey()
 		c.set(func(st *ControlStatus) { st.State, st.Error, st.Code, st.ExpiresAt = Removed, "", "", nil })
 	case errors.Is(err, ErrServerChanged):
-		c.log.Warn("the server no longer knows this machine, or isn't the one it joined: it asks to join again when told to")
+		c.log.Warn("the server no longer knows this machine, or isn't the one it joined: it asks to join again when told to, and `watchmymedia worker leave` forgets the server it followed")
 		c.set(func(st *ControlStatus) { st.State, st.Error, st.Code, st.ExpiresAt = Removed, ErrChanged, "", nil })
 	default:
 		return err
@@ -361,11 +361,43 @@ func (c *Client) follow(ref ServerRef) {
 	version := ref.Version
 	ref.Version = c.server.Version
 	if ref != c.server {
+		trial := c.pin != nil && ref.ID != "" && ref.ID == c.server.ID && ref.Address != c.server.Address
+		switch {
+		case trial && c.trying == nil:
+			old := c.server
+			c.trying = &old
+		case !trial:
+			c.trying = nil
+		}
 		c.server = ref
-		c.saveServerLocked()
+		if !trial {
+			c.saveServerLocked()
+		}
 	}
 	c.noteVersionLocked(version)
 	c.bumpLocked()
+}
+
+// settleAddressLocked ends the trial of the pinned server's new address
+// (follow): kept once a hello there proved it is that server, else the
+// address the worker had is taken back, so a machine announcing the
+// server's ID while the server can't be reached is never kept as it. It
+// reports whether an address was on trial. Under stMu.
+func (c *Client) settleAddressLocked(proved bool) bool {
+	if c.trying == nil {
+		return false
+	}
+	if proved {
+		c.log.Info("worker's server proved itself at its new address", "server", c.server.Name, "address", c.server.Address)
+		c.saveServerLocked()
+	} else {
+		c.log.Warn("a machine announcing the worker's server didn't prove it is: back to the address it had",
+			"address", c.server.Address, "back_to", c.trying.Address)
+		c.server = *c.trying
+	}
+	c.trying = nil
+	c.bumpLocked()
+	return true
 }
 
 // ask asks the server to let the machine join with its own key, and waits
@@ -461,8 +493,10 @@ func (c *Client) request(ctx context.Context) (askReply, *askRefusal, error) {
 		return askReply{}, nil, errUnknown
 	}
 	var made askReply
-	status, why, err := c.post(ctx, askPath, askRequest{MachineID: c.askingMachine(), PublicKey: encodeKey(publicOf(own)), Name: c.Name(), Version: c.cfg.Version,
-		Install: c.cfg.Install, System: c.system()}, &made)
+	ask := askRequest{MachineID: c.askingMachine(), PublicKey: encodeKey(publicOf(own)), Name: c.Name(), Version: c.cfg.Version,
+		Install: c.cfg.Install, System: c.system()}
+	ask.sign(own)
+	status, why, err := c.post(ctx, askPath, ask, &made)
 	switch {
 	case err != nil:
 		return askReply{}, nil, err
@@ -560,12 +594,21 @@ func askingLines(server ServerRef, name, code string) [3]string {
 // again or follow another server) is withdrawn.
 func (c *Client) await(ctx context.Context, made askReply) (approved bool, again time.Duration) {
 	answered := false
+	if made.ExpiresAt.IsZero() {
+		made.ExpiresAt = time.Now().Add(askFor)
+	}
 	c.stMu.Lock()
 	c.asking = &made
 	c.stMu.Unlock()
 	defer func() {
+		// However the wait ends (stopping, told to ask again or to follow
+		// another server), the status names the request no more.
 		c.stMu.Lock()
 		c.asking = nil
+		if c.st.Request == made.ID {
+			c.st.Code, c.st.Request, c.st.ExpiresAt = "", "", nil
+			c.bumpLocked()
+		}
 		c.stMu.Unlock()
 		if !answered {
 			c.withdraw(made)
@@ -584,13 +627,23 @@ func (c *Client) await(ctx context.Context, made askReply) (approved bool, again
 		st.ExpiresAt = &exp
 	})
 	for ctx.Err() == nil {
-		a, status, err := c.answer(ctx, made)
+		// Held no later than the request's time is up.
+		held, cancel := context.WithDeadline(ctx, made.ExpiresAt)
+		a, status, err := c.answer(held, made)
+		cancel()
 		switch {
 		case ctx.Err() != nil:
 			return false, 0
+		case err != nil && !time.Now().Before(made.ExpiresAt):
+			// Its time is up: the server has forgotten it, whether or not
+			// it can say so.
+			answered = true
+			c.log.Info("this machine's request is no longer waiting")
+			c.set(func(st *ControlStatus) { st.State, st.Error, st.Code, st.ExpiresAt = Asking, ErrExpired, "", nil })
+			return false, time.Second
 		case err != nil:
 			c.log.Warn("worker can't hear whether it was approved; asking again", "err", err)
-			if !sleep(ctx, 5*time.Second) {
+			if !sleep(ctx, min(5*time.Second, time.Until(made.ExpiresAt))) {
 				return false, 0
 			}
 		case status == http.StatusNotFound:
