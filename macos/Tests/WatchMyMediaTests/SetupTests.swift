@@ -594,6 +594,10 @@ final class SetupTests: XCTestCase {
         let twice = FaultCard.styled(FaultCard.Words(title: "", text: "Open 192.0.2.1, not 192.0.2.10 or 192.0.2.1.", mark: .problem, fixes: [],
                                                      code: ["192.0.2.1"]))
         XCTAssertEqual(code(twice), ["192.0.2.1", "192.0.2.1"])
+        let inside = FaultCard.styled(FaultCard.Words(title: "", text: "Not 110.0.0.1, but 10.0.0.1.", mark: .problem, fixes: [], code: ["10.0.0.1"]))
+        XCTAssertEqual(code(inside), ["10.0.0.1"], "not the end of another")
+        XCTAssertEqual(String(inside[inside.runs.first { $0.inlinePresentationIntent == .code }!.range].characters), "10.0.0.1")
+        XCTAssertNil(inside.runs.first!.inlinePresentationIntent, "110.0.0.1 is plain")
         XCTAssertEqual(changed.text, "Something at 192.0.2.10 answers as Robin's server, but not with the key this Mac trusts. If Robin's server was reinstalled or restored from a backup, ask to join it again. If not, leave this Mac as it is.")
         XCTAssertEqual(changed.fixes.map(\.fix), [.askAgain])
 
