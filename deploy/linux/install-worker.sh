@@ -355,8 +355,8 @@ add_repository() {
 # package is on the machine: they are its own files then.
 remove_added() {
   [ -n "$added" ] || return 0
+  # shellcheck disable=SC2016 # dpkg-query's own field
   case $kind in
-    # shellcheck disable=SC2016 # dpkg-query's own field
     deb) case $(dpkg-query -W -f='${Status}' "$package" 2>/dev/null) in '' | *' not-installed') ;; *) return 0 ;; esac ;;
     rpm) if rpm -q --quiet "$package" 2>/dev/null; then return 0; fi ;;
   esac
