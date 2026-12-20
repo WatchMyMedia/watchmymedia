@@ -67,7 +67,7 @@ func signAsk(req askRequest) askRequest {
 		return req
 	}
 	if own, ok := askKeys.Load(req.PublicKey); ok {
-		req.Proof = encodeBytes(ed25519.Sign(own.(ed25519.PrivateKey), askMessage(req))) //nolint:forcetypeassert // only keys are stored
+		req.sign(own.(ed25519.PrivateKey)) //nolint:forcetypeassert // only keys are stored
 	}
 	return req
 }

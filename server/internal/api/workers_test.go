@@ -546,12 +546,15 @@ func BenchmarkWorkersWithoutAKey(b *testing.B) {
 // the worker program does, and returns its request's ID, code and secret.
 func askToJoin(t *testing.T, e *workersEnv, name string) (id, code, secret string) {
 	t.Helper()
-	public, _, err := ed25519.GenerateKey(nil)
+	public, private, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	body, _ := json.Marshal(map[string]any{"name": name, "version": "v3.3.0", "install": "deb", "system": map[string]string{"os": "linux", "arch": "amd64"},
 		"machineId": hex.EncodeToString(public[:16]), "publicKey": base64.RawURLEncoding.EncodeToString(public)})
+	if body, err = workers.SignAsk(body, private); err != nil {
+		t.Fatal(err)
+	}
 	var made struct{ ID, Code, Secret string }
 	if r := doJSON(t, nil, http.MethodPost, e.join.URL+workers.Prefix+"/ask", string(body), &made); r.StatusCode != http.StatusOK {
 		t.Fatalf("ask: %d %s", r.StatusCode, r.Body)

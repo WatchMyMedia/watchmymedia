@@ -140,6 +140,23 @@ func askMessage(req askRequest) []byte {
 		req.System.OS, req.System.Arch, req.System.Model, req.System.GPU)
 }
 
+// sign signs the ask with key, the key it names.
+func (req *askRequest) sign(key ed25519.PrivateKey) {
+	req.Proof = encodeBytes(ed25519.Sign(key, askMessage(*req)))
+}
+
+// SignAsk is body, the JSON of an ask to join, signed with key as the
+// worker program signs its own, for what asks without it: the API's
+// tests.
+func SignAsk(body []byte, key ed25519.PrivateKey) ([]byte, error) {
+	var req askRequest
+	if err := json.Unmarshal(body, &req); err != nil {
+		return nil, err
+	}
+	req.sign(key)
+	return json.Marshal(req)
+}
+
 // askReply is a request made: the code to show, the secret its answer is
 // asked for (and the request withdrawn) with, the name the machine will
 // join as, and the server with its public key, which the machine pins.

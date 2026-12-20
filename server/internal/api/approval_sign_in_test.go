@@ -182,7 +182,9 @@ func TestApprovalSignIn(t *testing.T) {
 	}
 
 	// Nobody is signed in for a request that isn't waiting, by a member's
-	// account, or with a wrong password.
+	// account, or with a wrong password. Five machines asked from this
+	// address this minute, all it may, so these ask a server of their own.
+	srv = newWorkersServer(t, "", "", nil)
 	if r := doJSON(t, srv.client, http.MethodPost, srv.URL+"/api/users", `{"name":"kid","password":"kidpass1"}`, nil); r.StatusCode != http.StatusCreated {
 		t.Fatalf("making a member: %d %s", r.StatusCode, r.Body)
 	}
