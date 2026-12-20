@@ -739,12 +739,16 @@ class SourceFilesTest(unittest.TestCase):
         said = re.search(r'On Linux the server converts with (.+?), not with', guide).group(1)
         self.assertEqual(tried, [name for name in names.values() if name in said])
         self.assertEqual(sorted(tried, key=said.index), tried)
-        # AMF is in Windows' order alone.
+        # AMF is in Windows' order alone, as the guide says.
         self.assertIn('"amf"', re.search(r'case "windows":\s*order = \[\]string\{([^}]*)\}', probe).group(1))
         self.assertNotIn('"amf"', order)
+        self.assertIn("VA-API (which AMD's GPUs use there: AMF is for Windows)", guide)
         # nvidia-modprobe -u -c=0 makes the unified-memory module's device.
         self.assertRegex(guide, r'`-u` names the unified-memory module.*`-c=0`.*`/dev/nvidia-uvm`')
         self.assertNotIn('makes `/dev/nvidia0`', guide)
+        # The worker isn't in video, which NVIDIA's devices may be given to.
+        self.assertRegex(guide, r'`NVreg_DeviceFileGID`.*the worker, in `render` alone, needs it too: '
+                                r'add `SupplementaryGroups=video`')
 
     def test_an_account_made_by_hand_has_the_same_groups(self):
         # Where systemd-sysusers is missing or fails, as in a minimal
