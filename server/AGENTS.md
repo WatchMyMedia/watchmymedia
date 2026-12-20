@@ -725,7 +725,9 @@ holds nothing of a bound key to prove it knows it. It keeps that pin, as a
 worker with its own key does: another key at the address is
 `server_changed`, never pinned in its place, and `watchmymedia worker
 leave` forgets it (`TestSharedKeyKeepsItsServer`). A hello is used once, from the
-address that asked, within 30 s. The server's half signs the outcome,
+address that asked, within 30 s, and an address group holds 16 joins' hellos
+at most, dropping its own oldest, so no address pushes out another's
+(`joinHellosPerAddress`, `TestJoinHellosKeptPerAddress`). The server's half signs the outcome,
 its ID and its version over the worker's nonce (`serverSays`), and its
 refusals that the machine is removed or unknown are signed the same way
 (`refuseSigned`): a worker forgets its key, asks again or writes
