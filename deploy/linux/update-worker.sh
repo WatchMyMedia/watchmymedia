@@ -54,12 +54,15 @@ read_wanted() {
 
 # release VERSION: VERSION is a release's tag, v3.3.0 or v3.3.0-beta.1, or
 # the same without the v, as the worker writes it now, and nothing else:
-# one line, at most four digits a number.
+# one line (grep matches each line alone), at most four digits a number and
+# none with a leading zero, as the server's own check has it. 03.2.9 is no
+# release's: its numbers would pass a floor of 3.3.0 that the text never
+# meets, and no repository has a 90.0.02 to install.
 release() {
   case $1 in
     '' | *[!0123456789abcdefghijklmnopqrstuvwxyz.-]*) return 1 ;;
   esac
-  say "$1" | grep -Eqx 'v?[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(-(alpha|beta|rc)\.[0-9]{1,4})?'
+  say "$1" | grep -Eqx 'v?(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})(-(alpha|beta|rc)\.(0|[1-9][0-9]{0,3}))?'
 }
 
 # numbers VERSION: the major, minor and patch numbers of a release's

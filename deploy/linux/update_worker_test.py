@@ -432,7 +432,11 @@ class UpdateWorkerTest(unittest.TestCase):
         for update in ('{"version":"3.3"}', '{"version":"3.3.0-5-gabc1234"}', '{"version":"0.0.0+dev"}',
                        '{"version":"3.3.0; rm -rf /"}', '{"version":"--allow-unauthenticated"}',
                        '{"version":"3.3.0 -o APT::Get::AllowUnauthenticated=true"}', '{"version":"3.3.0-beta"}',
-                       '{"version":""}', '{}', 'not json', '', '{"version":"3.3.0\\n3.4.0"}', '{"version":"12345.0.0"}'):
+                       '{"version":""}', '{}', 'not json', '', '{"version":"3.3.0\\n3.4.0"}', '{"version":"12345.0.0"}',
+                       # No number of a release's has a leading zero: 03.2.9's
+                       # numbers pass the floor, and 90.0.02 is in no repository.
+                       '{"version":"03.2.9"}', '{"version":"3.04.0"}', '{"version":"90.0.02"}',
+                       '{"version":"3.4.0-rc.01"}', '{"version":"v03.3.0"}'):
             for kind in ('deb', 'rpm'):
                 with self.subTest(update=update, kind=kind):
                     result, made = self.run_update(update, kind=kind)
@@ -457,6 +461,23 @@ class UpdateWorkerTest(unittest.TestCase):
                     self.assertEqual(1, result.returncode, result.stdout)
                     self.assertIn("names no release's version", result.stderr)
                     self.assertEqual([], made)
+
+    def functions(self, call, **env):
+        """Runs CALL after update-worker's definitions alone, with env."""
+        text = SCRIPT.read_text()
+        prelude = text[:text.index('\nif command -v apt-get')]
+        return subprocess.run(['sh', '-c', f'{prelude}\n{call}', 'update-worker', str(self.file)], capture_output=True,
+                              text=True, timeout=30, env={'PATH': str(self.bin), **env})
+
+    def test_a_releases_version_is_one_line_of_its_own_characters(self):
+        # grep matches each line alone, so a second line, or a character
+        # grep's pattern would never see, has to be refused before it.
+        for version, ok in (('3.4.0', True), ('v3.4.0-rc.1', True), ('0.10.0', True), ('3.4.0\n3.4.1', False),
+                            ('3.4.0\n', False), ('\n3.4.0', False), ('3.4.0\r', False), ('03.4.0', False),
+                            ('3.4.0-rc.01', False), ('', False)):
+            with self.subTest(version=version):
+                result = self.functions('release "$VERSION"', VERSION=version)
+                self.assertEqual(0 if ok else 1, result.returncode, result.stderr)
 
     def test_a_link_or_a_pipe_in_its_place_is_not_read(self):
         # The worker's account owns the folder: a link could point anywhere,
