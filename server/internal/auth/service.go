@@ -44,7 +44,15 @@ var (
 	ErrUnauthenticated    = errors.New("not signed in")
 	ErrSetupDone          = errors.New("setup already completed")
 	ErrNoSession          = errors.New("session not found")
+	// ErrApprovalNeedsAdmin refuses a sign-in for an approval
+	// (Client.ForApproval) to an account that isn't an admin's: only an
+	// admin approves a machine asking to join.
+	ErrApprovalNeedsAdmin = errors.New("only an admin approves a machine asking to join")
 )
+
+// ApprovalFor is the longest a sign-in for an approval lasts: as long as a
+// machine's request to join does.
+const ApprovalFor = 10 * time.Minute
 
 // InvalidError is a problem with what was typed (a name or password that
 // breaks the rules, or a name in use), safe to show as it is.
@@ -88,6 +96,13 @@ type Client struct {
 	Version   string
 	Model     string // the device's model, such as Pixel 9
 	UserAgent string
+	// ForApproval, when set, is the ID of the machine's request to join
+	// that this browser signs in to approve. The sign-in lasts until Until
+	// at the latest (the request's end) and ApprovalFor at most, its
+	// expiry never slides, only an admin's account makes one, and
+	// EndApproval ends it when the request ends.
+	ForApproval string
+	Until       time.Time
 }
 
 // Grant is a newly created session.
@@ -96,6 +111,9 @@ type Grant struct {
 	SessionID string
 	Kind      string
 	ExpiresAt time.Time
+	// ForApproval is the request a sign-in for an approval ends with, ""
+	// for any other: its cookie lasts until the browser closes.
+	ForApproval string
 }
 
 // Session is a sign-in as the signed-in devices list shows it. The token
@@ -126,7 +144,10 @@ type User struct {
 	// It is internal and never changes the public User contract.
 	SignInID string `json:"-"`
 	// Kind is the sign-in's kind, KindBrowser or KindDevice. Not sent.
-	Kind    string `json:"-"`
+	Kind string `json:"-"`
+	// ForApproval is the ID of the machine's request the sign-in was
+	// made to approve (Client.ForApproval), "" for any other. Not sent.
+	ForApproval string `json:"-"`
 	ID      int64  `json:"id"`
 	Name    string `json:"name"`
 	IsAdmin bool   `json:"isAdmin"`
@@ -511,6 +532,9 @@ func (s *Service) Login(ctx context.Context, cr Credentials, c Client) (User, Gr
 	if err != nil {
 		return User{}, Grant{}, err
 	}
+	if c.ForApproval != "" && row.IsAdmin != 1 {
+		return User{}, Grant{}, ErrApprovalNeedsAdmin
+	}
 	g, err := s.CreateSession(ctx, row.ID, c)
 	if err != nil {
 		return User{}, Grant{}, err
@@ -552,7 +576,7 @@ func (s *Service) CreateSession(ctx context.Context, userID int64, c Client) (Gr
 
 // createSession is CreateSession through q, which may be a transaction's.
 func (s *Service) createSession(ctx context.Context, q *db.Queries, userID int64, c Client) (Grant, error) {
-	if c.Kind != KindDevice {
+	if c.Kind != KindDevice || c.ForApproval != "" {
 		c.Kind = KindBrowser
 	}
 	token, err := newToken()
@@ -564,15 +588,52 @@ func (s *Service) createSession(ctx context.Context, q *db.Queries, userID int64
 		return Grant{}, err
 	}
 	exp := time.Now().Add(s.ttlFor(c.Kind))
+	if c.ForApproval != "" {
+		exp = time.Now().Add(ApprovalFor)
+		if !c.Until.IsZero() && c.Until.Before(exp) {
+			exp = c.Until
+		}
+	}
 	if err := q.CreateSession(ctx, db.CreateSessionParams{
 		TokenHash: hashToken(token), PublicID: id, UserID: userID, UserAgent: clip(c.UserAgent, 200),
 		ExpiresAt: db.FormatTime(exp), Kind: c.Kind, DeviceKey: clip(c.DeviceKey, 64), Name: clip(c.Name, 64),
 		Product: clip(c.Product, 64), Platform: clip(c.Platform, 32), Version: clip(c.Version, 32), LastIp: clientIP(ctx),
-		Model: clip(c.Model, 64),
+		Model: clip(c.Model, 64), ForApproval: c.ForApproval,
 	}); err != nil {
 		return Grant{}, err
 	}
-	return Grant{Token: token, SessionID: id, Kind: c.Kind, ExpiresAt: exp}, nil
+	return Grant{Token: token, SessionID: id, Kind: c.Kind, ExpiresAt: exp, ForApproval: c.ForApproval}, nil
+}
+
+// EndApproval signs out every sign-in made to approve the machine's
+// request id (Client.ForApproval), whose request ended, and says whose
+// sign-ins they were.
+func (s *Service) EndApproval(ctx context.Context, id string) ([]int64, error) {
+	if id == "" {
+		return nil, nil
+	}
+	s.grantMu.Lock()
+	defer s.grantMu.Unlock()
+	rows, err := s.q.DeleteApprovalSessions(ctx, id)
+	users := make([]int64, 0, len(rows))
+	for _, r := range rows {
+		delete(s.confirmed, r.PublicID)
+		users = append(users, r.UserID)
+	}
+	return users, err
+}
+
+// EndEveryApproval signs out every sign-in made for an approval. The
+// server calls it as it starts: requests to join are kept in memory, so
+// the ones those sign-ins were for have ended.
+func (s *Service) EndEveryApproval(ctx context.Context) error {
+	s.grantMu.Lock()
+	defer s.grantMu.Unlock()
+	rows, err := s.q.DeleteEveryApprovalSession(ctx)
+	for _, r := range rows {
+		delete(s.confirmed, r.PublicID)
+	}
+	return err
 }
 
 func (s *Service) Logout(ctx context.Context, token string) error {
@@ -703,9 +764,12 @@ func (s *Service) authenticate(ctx context.Context, token string) (User, bool, e
 	// Slide the expiry at most once an hour, and note a new address (but not
 	// on every request of a client that alternates between two).
 	since := now.Sub(db.ParseTime(row.LastSeenAt))
+	// A sign-in for an approval keeps its expiry (TouchSession leaves it),
+	// so its cookie, which lasts until the browser closes, isn't sent again.
 	slid := false
 	if since > time.Hour || (ip != "" && ip != row.LastIp && since > time.Minute) {
-		slid = s.q.TouchSession(ctx, db.TouchSessionParams{LastSeenAt: db.FormatTime(now), ExpiresAt: db.FormatTime(now.Add(s.ttlFor(row.Kind))), LastIp: ip, TokenHash: row.TokenHash}) == nil
+		slid = s.q.TouchSession(ctx, db.TouchSessionParams{LastSeenAt: db.FormatTime(now), ExpiresAt: db.FormatTime(now.Add(s.ttlFor(row.Kind))), LastIp: ip, TokenHash: row.TokenHash}) == nil &&
+			row.ForApproval == ""
 	}
 	return sessionOwner(row), slid, nil
 }
@@ -725,10 +789,21 @@ func (s *Service) Reap(ctx context.Context) error {
 // configured or the request came over HTTPS (directly or through a trusted
 // proxy), so a cookie set over HTTPS is never sent back over plain HTTP.
 func (s *Service) SetCookie(ctx context.Context, w http.ResponseWriter, token string) {
+	s.setCookie(ctx, w, token, int(s.ttl.Seconds()))
+}
+
+// SetCookieUntilClosed writes the session cookie with no Max-Age or
+// Expires, so the browser drops it when it closes: a sign-in for an
+// approval's (Grant.ForApproval), whose session ends sooner anyway.
+func (s *Service) SetCookieUntilClosed(ctx context.Context, w http.ResponseWriter, token string) {
+	s.setCookie(ctx, w, token, 0)
+}
+
+func (s *Service) setCookie(ctx context.Context, w http.ResponseWriter, token string, maxAge int) {
 	//nolint:gosec // G124: Secure follows auth.secure_cookies or HTTPS; a server on the LAN over plain HTTP must still keep people signed in.
 	http.SetCookie(w, &http.Cookie{
 		Name: CookieName, Value: token, Path: "/", HttpOnly: true, Secure: s.secureFor(ctx),
-		SameSite: http.SameSiteLaxMode, MaxAge: int(s.ttl.Seconds()),
+		SameSite: http.SameSiteLaxMode, MaxAge: maxAge,
 	})
 }
 
@@ -778,7 +853,7 @@ func userFromDB(u db.User) User { return User{ID: u.ID, Name: u.Name, IsAdmin: u
 
 // sessionOwner is the user a session row belongs to.
 func sessionOwner(r db.GetSessionRow) User {
-	return User{ID: r.UserID, Name: r.Name, IsAdmin: r.IsAdmin == 1, SignInID: r.PublicID, Kind: r.Kind}
+	return User{ID: r.UserID, Name: r.Name, IsAdmin: r.IsAdmin == 1, SignInID: r.PublicID, Kind: r.Kind, ForApproval: r.ForApproval}
 }
 
 func newToken() (string, error) {

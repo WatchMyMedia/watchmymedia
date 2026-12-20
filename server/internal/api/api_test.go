@@ -1016,7 +1016,7 @@ func TestSecurityHeaders(t *testing.T) {
 	t.Parallel()
 	srv := newTestServerWith(t, func(d *Deps) { d.HSTS = true })
 	ui := doJSON(t, srv.client, http.MethodGet, srv.URL+"/", "", nil)
-	if csp := ui.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors 'none'") {
+	if csp := ui.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors 'none'") || !strings.Contains(csp, " watchmymedia-worker:;") {
 		t.Errorf("UI CSP = %q", csp)
 	}
 	apiRes := doJSON(t, srv.client, http.MethodGet, srv.URL+"/api/health", "", nil)

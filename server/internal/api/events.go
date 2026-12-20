@@ -19,6 +19,7 @@ import (
 	"watchmymedia/server/internal/plexsync"
 	"watchmymedia/server/internal/scanner"
 	"watchmymedia/server/internal/trickplay"
+	"watchmymedia/server/internal/workers"
 )
 
 // keepAliveEvery is how often the event stream sends a comment line, which
@@ -37,7 +38,7 @@ type sessionsChanged struct{}
 // adminEvents reach admins only, whoever they are published to: scan and
 // match progress name the file being read, and a file's path names its
 // title, which a person with limits may not be able to see.
-var adminEvents = map[string]bool{"scan.progress": true, "match.progress": true, MatchRunChangedEvent: true}
+var adminEvents = map[string]bool{"scan.progress": true, "match.progress": true, MatchRunChangedEvent: true, workers.ChangedEvent: true}
 
 func publishSessionsChanged(deps Deps, userID int64) {
 	if deps.Bus != nil {
@@ -110,6 +111,10 @@ func registerEvents(h huma.API, deps Deps) {
 		MatchRunChangedEvent: MatchRunChanged{},
 		RecapChangedEvent:    RecapChanged{},
 		TonightChangedEvent:  TonightChanged{},
+		// To admins, on any network: a machine asked to join as a worker,
+		// or its request was answered or lapsed, or a worker joined or
+		// left; read getWorkers again (API level 48).
+		workers.ChangedEvent: workers.Changed{},
 	}, func(ctx context.Context, _ *struct{}, send sse.Sender) {
 		if deps.Bus == nil {
 			return

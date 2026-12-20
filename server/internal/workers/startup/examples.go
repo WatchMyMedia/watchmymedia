@@ -10,12 +10,20 @@ const (
 	ExampleVersion = "X.Y.Z"
 )
 
-// ExampleHeader starts each example, which the generator writes.
-const ExampleHeader = `# An example: put in your workers key, your server's address and its
+// ExampleHeader starts each example with a key, which the generator
+// writes, and ExampleHeaderAsks each without.
+const (
+	ExampleHeader = `# An example: put in your workers key, your server's address and its
 # version where it says X.Y.Z, or have Settings › Transcoding › Add a
 # worker write the file with them filled in. Written by make
 # worker-examples from the server's templates: don't edit it here.
 `
+	ExampleHeaderAsks = `# An example: put in your server's address and its version where it
+# says X.Y.Z, or take the lines Settings › Transcoding › Add a worker
+# gives. Written by make worker-examples from the server's templates:
+# don't edit it here.
+`
+)
 
 // Example is one of the examples in deploy/workers: its name there and
 // what it is written for.
@@ -30,6 +38,10 @@ func Examples() []Example {
 	with := func(how How, gpu GPU) Request {
 		r := base
 		r.How, r.GPU = how, gpu
+		if how == Docker || how == Linux {
+			// One machine of its own: it asks.
+			r.Key = ""
+		}
 		return r
 	}
 	library := func(r Request) Request {
@@ -63,6 +75,9 @@ func ExampleText(e Example) (string, error) {
 	f, err := Write(e.Request)
 	if err != nil {
 		return "", err
+	}
+	if e.Request.Key == "" {
+		return ExampleHeaderAsks + f.Content, nil
 	}
 	return ExampleHeader + f.Content, nil
 }

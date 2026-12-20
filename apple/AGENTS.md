@@ -73,7 +73,12 @@ server, and on iPad in both a regular and a compact width.
   `FakeLatency` covers the fake repositories, not the fake player's own
   timing. `swift test --maximum-repetitions` repeats one test at a
   time, which doesn't load the main actor; to check a fix, run several copies
-  of the whole test bundle at once.
+  of the whole test bundle at once. Wait for the very state a step reads:
+  Home asks the other servers apart from its own load and each answer
+  settles alone, so a test that acts on another server's copy waits for
+  that server's answer (`others.arrived`). Waiting for Den server to fail
+  said nothing of Cabin's, and a removal on CI's runner missed Cabin's
+  copy (`OneCardHomeTests`, 2026-12-20).
 - **Several servers** (README, Several servers). One server is in use and
   the device stays signed in to the others.
   - A sign-in only ever goes to its own server's address. A call to a server
@@ -811,6 +816,14 @@ didn't start.
   go with a Darwin notification the app listens for, which presses nothing
   and moves no focus (`-fakesLateContinue`, `LateContinue` in
   `TV/Shell/ServicesFactory.swift`).
+- The fakes' Live TV guide puts its evening's 8:00 PM half hour (Quiz
+  Parlor on 2.1) in the half hour the app is launched in, and the guide moves on
+  when that half hour ends. So a UI test on `-fakesLiveGuide` launches with
+  `launchInOneHalfHour()` (`TVUITests/FakeGuideLaunch.swift`, and the same
+  in `UITests/`), which waits for the next half hour when less than two
+  minutes are left. Launched at 07:29:58 UTC on CI (2026-12-19), the app's
+  guide opened at 07:30 without Quiz Parlor, and `PlayPauseCardTests`
+  looked for its cell for 27 s.
 - XCUITest's Siri Remote sends a press and its release 4 ms apart, and the
   focus engine repeats an arrow still held after half a second (again at
   0.7 s and 0.86 s, then every 0.1 s). The release waits its turn on the

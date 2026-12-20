@@ -691,11 +691,7 @@ func TestCheckingEarlierMarks(t *testing.T) {
 	s.svc.mu.Lock()
 	done := s.svc.sendChecks[s.c.ID].done
 	s.svc.mu.Unlock()
-	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("check did not finish")
-	}
+	finishes(t, done, "check")
 	check, err = s.svc.GetSendCheck(ctx, s.c.ID, check.ID)
 	if err != nil {
 		t.Fatal(err)

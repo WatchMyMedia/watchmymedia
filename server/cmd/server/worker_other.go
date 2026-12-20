@@ -1,0 +1,29 @@
+//go:build !darwin
+
+package main
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"os"
+	"time"
+
+	"watchmymedia/server/internal/config"
+)
+
+// workerAsOwner: only a Mac's worker runs as a launch daemon for its owner.
+func workerAsOwner(context.Context, config.Worker, *slog.Logger) (bool, error) { return false, nil }
+
+// workerLog: elsewhere the worker logs to standard output, which its app or
+// service keeps.
+func workerLog(config.Worker) io.Writer { return os.Stdout }
+
+// daemonPipe: only a Mac's launch daemon installs updates for its worker
+// over a pipe; elsewhere what installs them reads update.json.
+func daemonPipe(*slog.Logger) (want func(string), run func(func(version, state, code, detail string, retryAt time.Time))) {
+	return nil, nil
+}
+
+// holdSleep: the apps and services elsewhere keep their machines awake.
+func holdSleep(*slog.Logger) (converting, keepAwake func(bool)) { return nil, nil }

@@ -2,13 +2,19 @@ package api
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/danielgtaylor/huma/v2"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -47,7 +53,7 @@ func newWorkersServer(t *testing.T, configKey string, placement workers.Placemen
 			t.Fatal(err)
 		}
 		env.pool, err = workers.NewServer(t.Context(), workers.Options{Keys: keys, Queries: d.Queries, Settings: d.Settings, Version: d.Version, Log: log,
-			Local: func(*http.Request) bool { return true }, Placement: placement})
+			Local: func(*http.Request) bool { return true }, Placement: placement, Bus: d.Bus})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -62,16 +68,18 @@ func newWorkersServer(t *testing.T, configKey string, placement workers.Placemen
 	return env
 }
 
-// joinWorker joins a worker called name, as a worker does, converting with
-// libx264; it stays joined for as long as a worker that stops asking for
-// orders is, 15 seconds.
+// joinWorker joins a worker called name, converting with libx264, as a
+// worker of the version before the server's does: with the key itself,
+// which such a worker sends in place of a proof (the workers package tests
+// the proof). It is listed as needing an update, and stays joined for as
+// long as a worker that stops asking for orders is, 15 seconds.
 func joinWorker(t *testing.T, e *workersEnv, name string) {
 	t.Helper()
 	caps, err := playback.MarshalCapabilities(playback.Capabilities{Encoder: "libx264", HWAccel: "software"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, _ := json.Marshal(map[string]any{"key": fictionalWorkersKey, "name": name, "version": "v3.3.0", "capabilities": json.RawMessage(caps)})
+	body, _ := json.Marshal(map[string]any{"key": fictionalWorkersKey, "name": name, "version": "v3.2.9", "capabilities": json.RawMessage(caps)})
 	if r := doJSON(t, nil, http.MethodPost, e.join.URL+workers.Prefix+"/join", string(body), nil); r.StatusCode != http.StatusOK {
 		t.Fatalf("join: %d %s", r.StatusCode, r.Body)
 	}
@@ -104,6 +112,15 @@ func TestWorkersHubWithNoKey(t *testing.T) {
 			t.Errorf("address %q", a)
 		}
 	}
+	// The lines name the server by its ID, an address and its key, which
+	// the worker pins before it asks.
+	if len(hub.Addresses) > 0 {
+		want := srv.pool.ID() + "," + hub.Addresses[0] + "," + srv.pool.PublicKey()
+		if c := hub.Commands; c == nil || srv.pool.PublicKey() == "" || !strings.HasSuffix(c.Linux, " --server "+want) ||
+			!strings.Contains(c.Docker, "WATCHMYMEDIA_WORKER_SERVER="+want+" ") {
+			t.Errorf("the lines don't name the server by its key: %+v", hub.Commands)
+		}
+	}
 	// A server built without workers answers the same.
 	plain := newTestServer(t)
 	if r := doJSON(t, plain.client, "GET", plain.URL+"/api/settings/workers", "", &hub); r.StatusCode != 200 || hub.HasKey || len(hub.Workers) != 0 {
@@ -131,6 +148,12 @@ func TestWorkersRoutesRefuseMembers(t *testing.T) {
 		{"POST", "/settings/worker-keys", `{"name":"Den","how":"docker","gpu":"intel","server":"http://192.168.1.10:27587"}`},
 		{"POST", "/settings/worker-files", `{"key":"` + fictionalWorkersKey + `","how":"docker","gpu":"intel","server":"http://192.168.1.10:27587"}`},
 		{"DELETE", "/settings/worker-keys/1", ""},
+		{"GET", "/settings/workers/requests", ""},
+		{"POST", "/settings/workers/requests/abc/approve", `{"code":"K7PX"}`},
+		{"POST", "/settings/workers/requests/abc/turn-away", ""},
+		{"POST", "/settings/workers/requests/abc/grant", `{}`},
+		{"DELETE", "/settings/workers/requests/abc/grant", ""},
+		{"DELETE", "/settings/workers/holds/abc", ""},
 	} {
 		r := doJSON(t, member, c.method, srv.URL+"/api"+c.path, c.body, nil)
 		if _, detail := problemOf(r); r.StatusCode != http.StatusForbidden || detail != "admin only" {
@@ -316,8 +339,12 @@ func TestNoSuchWorker(t *testing.T) {
 			t.Errorf("%s %s: %d %s", c.method, c.rest, r.StatusCode, r.Body)
 		}
 	}
-	if r := doJSON(t, srv.client, "PATCH", workerURL(srv.testEnv, "attic"), `{"maxPlays":65}`, nil); r.StatusCode != http.StatusUnprocessableEntity {
-		t.Errorf("a limit of 65: %d", r.StatusCode)
+	// Plays at once is 0 (Automatic) to 16, as every app offers it.
+	if r := doJSON(t, srv.client, "PATCH", workerURL(srv.testEnv, "attic"), `{"maxPlays":17}`, nil); r.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("a limit of 17: %d", r.StatusCode)
+	}
+	if r := doJSON(t, srv.client, "PATCH", workerURL(srv.testEnv, "attic"), `{"maxPlays":16}`, nil); r.StatusCode == http.StatusUnprocessableEntity {
+		t.Errorf("a limit of 16 refused: %s", r.Body)
 	}
 }
 
@@ -513,4 +540,333 @@ func BenchmarkWorkersWithoutAKey(b *testing.B) {
 			workersActivity(deps, &live)
 		}
 	})
+}
+
+// askToJoin has a machine called name ask to join the env's server, as
+// the worker program does, and returns its request's ID, code and secret.
+func askToJoin(t *testing.T, e *workersEnv, name string) (id, code, secret string) {
+	t.Helper()
+	public, private, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(map[string]any{"name": name, "version": "v3.3.0", "install": "deb", "system": map[string]string{"os": "linux", "arch": "amd64"},
+		"machineId": hex.EncodeToString(public[:16]), "publicKey": base64.RawURLEncoding.EncodeToString(public)})
+	if body, err = workers.SignAsk(body, private); err != nil {
+		t.Fatal(err)
+	}
+	var made struct{ ID, Code, Secret string }
+	if r := doJSON(t, nil, http.MethodPost, e.join.URL+workers.Prefix+"/ask", string(body), &made); r.StatusCode != http.StatusOK {
+		t.Fatalf("ask: %d %s", r.StatusCode, r.Body)
+	}
+	return made.ID, made.Code, made.Secret
+}
+
+// A request's ID, which an approval link carries, changes nothing by
+// itself: the machine's routes take the request's secret or its key's
+// signature as well, the admin's need an admin signed in, and approving
+// needs the code typed besides. A grant made with it approves nothing.
+func TestARequestIDAloneApprovesNothing(t *testing.T) {
+	t.Parallel()
+	srv := newWorkersServer(t, "", "", nil)
+	id, _, _ := askToJoin(t, srv, "cellar")
+	base := srv.URL + "/api/settings/workers/requests/" + id
+	for _, c := range []struct{ method, url, body string }{
+		{"POST", base + "/approve", `{}`},
+		{"POST", base + "/grant", `{}`},
+		{"DELETE", base + "/grant", ""},
+		{"POST", base + "/turn-away", ""},
+	} {
+		if r := doJSON(t, nil, c.method, c.url, c.body, nil); r.StatusCode != http.StatusUnauthorized {
+			t.Errorf("signed out, %s %s: %d %s", c.method, c.url, r.StatusCode, r.Body)
+		}
+	}
+	ask := srv.join.URL + workers.Prefix + "/ask/" + id
+	for _, c := range []struct{ method, url, body string }{
+		{"GET", ask, ""},
+		{"DELETE", ask, ""},
+		{"POST", ask + "/redeem", `{"grant":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","signature":""}`},
+	} {
+		if r := doJSON(t, nil, c.method, c.url, c.body, nil); r.StatusCode/100 != 4 {
+			t.Errorf("without its secret or key, %s %s: %d %s", c.method, c.url, r.StatusCode, r.Body)
+		}
+	}
+	if r := doJSON(t, srv.client, "POST", base+"/approve", `{}`, nil); r.StatusCode/100 != 4 {
+		t.Errorf("approving with no code: %d %s", r.StatusCode, r.Body)
+	}
+	if r := doJSON(t, srv.client, "POST", base+"/grant", `{}`, nil); r.StatusCode != http.StatusOK {
+		t.Errorf("granting: %d %s", r.StatusCode, r.Body)
+	}
+	var hub WorkersHub
+	doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers", "", &hub)
+	if len(hub.Requests) != 1 || hub.Requests[0].ID != id || len(hub.Workers) != 0 {
+		t.Errorf("after all that, requests %+v, workers %+v", hub.Requests, hub.Workers)
+	}
+}
+
+// Machines asking to join are listed on the hub, approved
+// (asking for the password away from home) or turned away; an approved
+// worker is listed with a key of its own, which the hub's keys leave out,
+// is renamed, and removing it revokes the key.
+func TestWorkerRequests(t *testing.T) {
+	t.Parallel()
+	srv := newWorkersServer(t, "", "", remoteAdminDeps)
+	// A new ask from an address replaces the one waiting from it, so each
+	// machine here asks in turn.
+	id, code, _ := askToJoin(t, srv, "cellar")
+
+	var hub WorkersHub
+	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers", "", &hub); r.StatusCode != 200 {
+		t.Fatalf("%d %s", r.StatusCode, r.Body)
+	}
+	if len(hub.Requests) != 1 || hub.Requests[0].ID != id || hub.Requests[0].Install != "deb" ||
+		hub.Requests[0].System.OS != "linux" || hub.Requests[0].Address == "" || hub.HasKey {
+		t.Errorf("hub's requests: %+v", hub.Requests)
+	}
+	if strings.Contains(string(doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers", "", nil).Body), code) {
+		t.Error("the hub gives the code the machine shows: the admin types it")
+	}
+	if c := hub.Commands; c == nil || !strings.HasPrefix(c.Linux, "curl -fsSL https://downloads.watchmy.media/worker | sudo sh") ||
+		!strings.HasSuffix(c.Docker, " ghcr.io/watchmymedia/watchmymedia:3.3.0 worker") || strings.Contains(c.Docker, "KEY") ||
+		c.DockerGPU == nil || !strings.Contains(c.DockerGPU.NVIDIA, " --gpus all ") || c.Update == nil || c.Update.Deb != "sudo apt install watchmymedia-worker=3.3.0" {
+		t.Errorf("commands: %+v", hub.Commands)
+	}
+	var list struct{ Requests []WorkerRequest }
+	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers/requests", "", &list); r.StatusCode != 200 || len(list.Requests) != 1 {
+		t.Errorf("requests: %d %s", r.StatusCode, r.Body)
+	}
+	// An approval link names the request by its ID, which the list gives
+	// wherever the page is: no address says the page is on the machine
+	// that asks. No route takes a code in its address, where the server's
+	// request log, a proxy's and the browser's history would keep it.
+	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers/requests", "", &list, remoteHTTPS...); r.StatusCode != 200 ||
+		len(list.Requests) != 1 || list.Requests[0].ID != id || strings.Contains(string(r.Body), "sameAddress") {
+		t.Errorf("requests, away: %d %s", r.StatusCode, r.Body)
+	}
+	for path, item := range srv.api.OpenAPI().Paths {
+		for _, op := range []*huma.Operation{item.Get, item.Head, item.Post, item.Put, item.Patch, item.Delete} {
+			if op == nil || !strings.Contains(path, "/workers") {
+				continue
+			}
+			for _, param := range op.Parameters {
+				if strings.Contains(strings.ToLower(param.Name), "code") {
+					t.Errorf("%s takes a code in its address (%s)", op.OperationID, param.Name)
+				}
+			}
+		}
+	}
+
+	// A grant, for the machine to finish its approval itself: asked for
+	// with an empty JSON object, since an approval link names the request
+	// alone; the password away from home, and nothing approved by it.
+	grantURL := srv.URL + "/api/settings/workers/requests/" + id + "/grant"
+	if r := doJSON(t, srv.client, "POST", grantURL, `{}`, nil, remoteHTTPS...); r.StatusCode != http.StatusForbidden {
+		t.Errorf("granting away: %d %s", r.StatusCode, r.Body)
+	} else if typ, _ := problemOf(r); typ != confirmPasswordType {
+		t.Errorf("granting away: %s", r.Body)
+	}
+	// Only a JSON object, sent as JSON: never with no body or as a form
+	// or text, which another site's page sends with no preflight, and no
+	// longer with a code.
+	var said []string // every body the routes answered, to look for grants in
+	for _, c := range []struct{ what, body, contentType string }{
+		{"with no body", "", ""},
+		{"with no body, as JSON", "", "application/json"},
+		{"as a form", "code=" + code, "application/x-www-form-urlencoded"},
+		{"as text", "{}", "text/plain"},
+		{"with no content type", "{}", ""},
+		{"with a code", `{"code":"` + code + `"}`, "application/json"},
+		{"with a list", `[]`, "application/json"},
+	} {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, grantURL, strings.NewReader(c.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.contentType != "" {
+			req.Header.Set("Content-Type", c.contentType)
+		}
+		res, err := srv.client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(res.Body)
+		_ = res.Body.Close()
+		said = append(said, string(b))
+		if res.StatusCode/100 != 4 {
+			t.Errorf("granting %s: %d %s", c.what, res.StatusCode, b)
+		}
+	}
+	changes, stop := srv.bus.Subscribe()
+	defer stop()
+	type grantReply struct {
+		Grant     string
+		ExpiresAt time.Time
+	}
+	var granted, replaced grantReply
+	if r := doJSON(t, srv.client, "POST", grantURL, `{}`, &replaced); r.StatusCode != 200 || len(replaced.Grant) != 43 ||
+		time.Until(replaced.ExpiresAt) > 2*time.Minute || time.Until(replaced.ExpiresAt) < time.Minute {
+		t.Errorf("granting: %d %s", r.StatusCode, r.Body)
+	}
+	// One live grant a request: a second call replaces the first.
+	if r := doJSON(t, srv.client, "POST", grantURL, `{}`, &granted); r.StatusCode != 200 || len(granted.Grant) != 43 || granted.Grant == replaced.Grant {
+		t.Errorf("granting again: %d %s", r.StatusCode, r.Body)
+	}
+	grants := []string{replaced.Grant, granted.Grant}
+	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers/requests", "", &list); len(list.Requests) != 1 || list.Requests[0].ID != id {
+		t.Errorf("a grant approved the request: %s", r.Body)
+	}
+
+	// Taken back: with no password away from home, as it only takes
+	// something away; 204 whether a grant was out or not, and the request
+	// waits as it was. Admins' pages are told.
+	if r := doJSON(t, srv.client, "DELETE", grantURL, "", nil, remoteHTTPS...); r.StatusCode != http.StatusNoContent {
+		t.Errorf("cancelling the grant away: %d %s", r.StatusCode, r.Body)
+	}
+	if r := doJSON(t, srv.client, "DELETE", grantURL, "", nil); r.StatusCode != http.StatusNoContent {
+		t.Errorf("cancelling with no grant out: %d %s", r.StatusCode, r.Body)
+	}
+	if r := doJSON(t, srv.client, "DELETE", srv.URL+"/api/settings/workers/requests/0123456789abcdef/grant", "", nil); r.StatusCode != http.StatusNotFound {
+		t.Errorf("cancelling for no request: %d %s", r.StatusCode, r.Body)
+	} else {
+		said = append(said, string(r.Body))
+	}
+	if r := doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers/requests", "", &list); len(list.Requests) != 1 || list.Requests[0].ID != id ||
+		!list.Requests[0].ExpiresAt.Equal(hub.Requests[0].ExpiresAt) {
+		t.Errorf("after the grant was cancelled: %s", r.Body)
+	}
+	var told int
+	for len(changes) > 0 {
+		e := <-changes
+		b, _ := json.Marshal(e)
+		said = append(said, string(b))
+		if e.Type == workers.ChangedEvent {
+			told++
+		}
+	}
+	if told < 2 {
+		t.Errorf("cancelling a grant told admins' pages %d times", told)
+	}
+	// A grant is in the reply that gives it and nowhere else: no event,
+	// listing, refusal or log line.
+	said = append(said, string(doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers", "", nil).Body), srv.log.String())
+	for _, g := range grants {
+		for _, s := range said {
+			if strings.Contains(s, g) {
+				t.Errorf("a grant was given out again: %s", s)
+			}
+		}
+	}
+	if r := doJSON(t, srv.client, "POST", grantURL, `{}`, &granted); r.StatusCode != 200 {
+		t.Errorf("granting after a cancel: %d %s", r.StatusCode, r.Body)
+	}
+
+	// Away from home, approving asks for the password; turning away doesn't.
+	approve := srv.URL + "/api/settings/workers/requests/" + id + "/approve"
+	typed := `{"code":"` + strings.ToLower(code) + `"}`
+	if r := doJSON(t, srv.client, "POST", approve, typed, nil, remoteHTTPS...); r.StatusCode != http.StatusForbidden {
+		t.Errorf("approving away: %d %s", r.StatusCode, r.Body)
+	} else if typ, _ := problemOf(r); typ != confirmPasswordType {
+		t.Errorf("approving away: %s", r.Body)
+	}
+	// The admin types the code the machine shows.
+	wrong := "2222"
+	if code == wrong {
+		wrong = "3333"
+	}
+	if r := doJSON(t, srv.client, "POST", approve, `{"code":"`+wrong+`"}`, nil); r.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("approving with another code: %d %s", r.StatusCode, r.Body)
+	} else if typ, _ := problemOf(r); typ != wrongCodeType {
+		t.Errorf("approving with another code: %s", r.Body)
+	}
+	if r := doJSON(t, srv.client, "POST", approve, "", nil); r.StatusCode/100 != 4 {
+		t.Errorf("approving with no code: %d %s", r.StatusCode, r.Body)
+	}
+	var approved WorkerDetail
+	if r := doJSON(t, srv.client, "POST", approve, typed, &approved); r.StatusCode != 200 {
+		t.Fatalf("approving: %d %s", r.StatusCode, r.Body)
+	}
+	if approved.Name != "cellar" || !approved.OwnKey || approved.Joined || approved.State != "not_answering" || approved.Install != "deb" ||
+		approved.System == nil || approved.System.Arch != "amd64" || approved.KeyName != "cellar" || !strings.Contains(approved.Reason, "approved") ||
+		approved.ApprovedBy != "admin" || approved.ApprovedAt == nil || time.Since(*approved.ApprovedAt) > time.Minute {
+		t.Errorf("approved: %+v", approved)
+	}
+	if r := doJSON(t, srv.client, "POST", approve, typed, nil); r.StatusCode != http.StatusNotFound {
+		t.Errorf("approved twice: %d", r.StatusCode)
+	}
+	// The request has gone: there is no grant to cancel, or to make.
+	if r := doJSON(t, srv.client, "DELETE", grantURL, "", nil); r.StatusCode != http.StatusNotFound {
+		t.Errorf("cancelling the grant of a request approved: %d %s", r.StatusCode, r.Body)
+	}
+	if r := doJSON(t, srv.client, "POST", grantURL, `{}`, nil); r.StatusCode != http.StatusNotFound {
+		t.Errorf("granting for a request approved: %d %s", r.StatusCode, r.Body)
+	}
+	otherID, _, _ := askToJoin(t, srv, "garage")
+	turnAway := srv.URL + "/api/settings/workers/requests/" + otherID + "/turn-away"
+	if r := doJSON(t, srv.client, "POST", turnAway, "", nil, remoteHTTPS...); r.StatusCode != http.StatusNoContent {
+		t.Errorf("turning away: %d %s", r.StatusCode, r.Body)
+	}
+	if r := doJSON(t, srv.client, "POST", turnAway, "", nil); r.StatusCode != http.StatusNotFound {
+		t.Errorf("turned away twice: %d", r.StatusCode)
+	}
+	// Listed, and lifted with no password away from home, as turning away
+	// asks none: the machine may ask again at once.
+	doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers", "", &hub)
+	if len(hub.TurnedAway) != 1 || hub.TurnedAway[0].ID != otherID || hub.TurnedAway[0].Name != "garage" || hub.TurnedAway[0].Machine.Arch != "amd64" ||
+		hub.TurnedAway[0].Address == "" || time.Until(hub.TurnedAway[0].Until) < 23*time.Hour {
+		t.Errorf("held: %+v", hub.TurnedAway)
+	}
+	lift := srv.URL + "/api/settings/workers/holds/" + otherID
+	if r := doJSON(t, srv.client, "DELETE", lift, "", nil, remoteHTTPS...); r.StatusCode != http.StatusNoContent {
+		t.Errorf("lifting away: %d %s", r.StatusCode, r.Body)
+	}
+	if r := doJSON(t, srv.client, "DELETE", lift, "", nil); r.StatusCode != http.StatusNotFound {
+		t.Errorf("lifted twice: %d", r.StatusCode)
+	}
+	doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers", "", &hub)
+	if len(hub.TurnedAway) != 0 {
+		t.Errorf("held once lifted: %+v", hub.TurnedAway)
+	}
+	againID, _, _ := askToJoin(t, srv, "garage")
+	if r := doJSON(t, srv.client, "POST", srv.URL+"/api/settings/workers/requests/"+againID+"/turn-away", "", nil); r.StatusCode != http.StatusNoContent {
+		t.Errorf("turning away once more: %d %s", r.StatusCode, r.Body)
+	}
+	doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers", "", &hub)
+	if !hub.HasKey || len(hub.Keys) != 0 || len(hub.Workers) != 1 || !hub.Workers[0].OwnKey || len(hub.Requests) != 0 {
+		t.Errorf("hub once approved: keys %+v workers %+v requests %+v", hub.Keys, hub.Workers, hub.Requests)
+	}
+
+	// The code went to the machine and came back in the approve call
+	// alone: the server's log never names it.
+	if named := regexp.MustCompile(`(^|[^A-Za-z0-9])` + code + `([^A-Za-z0-9]|$)`); named.MatchString(srv.log.String()) {
+		t.Errorf("the log names the code %s", code)
+	}
+
+	// Renamed.
+	var renamed Worker
+	if r := doJSON(t, srv.client, "PATCH", workerURL(srv.testEnv, "cellar"), `{"name":"Basement"}`, &renamed); r.StatusCode != 200 || renamed.Name != "Basement" || !renamed.OwnKey {
+		t.Errorf("renaming: %d %s", r.StatusCode, r.Body)
+	}
+	if r := doJSON(t, srv.client, "GET", workerURL(srv.testEnv, "cellar"), "", nil); r.StatusCode != http.StatusNotFound {
+		t.Errorf("its old name: %d", r.StatusCode)
+	}
+	for _, bad := range []string{"requests", "..", "."} {
+		if r := doJSON(t, srv.client, "PATCH", workerURL(srv.testEnv, "Basement"), `{"name":"`+bad+`"}`, nil); r.StatusCode != http.StatusUnprocessableEntity {
+			t.Errorf("%q, a name a worker can't have: %d %s", bad, r.StatusCode, r.Body)
+		}
+	}
+
+	// Removed: its key no longer joins. It revokes a key, so away from
+	// home it asks for the password.
+	if r := doJSON(t, srv.client, "DELETE", workerURL(srv.testEnv, "Basement"), "", nil, remoteHTTPS...); r.StatusCode != http.StatusForbidden {
+		t.Errorf("removing away: %d %s", r.StatusCode, r.Body)
+	} else if typ, _ := problemOf(r); typ != confirmPasswordType {
+		t.Errorf("removing away: %s", r.Body)
+	}
+	if r := doJSON(t, srv.client, "DELETE", workerURL(srv.testEnv, "Basement"), "", nil); r.StatusCode != http.StatusNoContent {
+		t.Fatalf("removing: %d %s", r.StatusCode, r.Body)
+	}
+	doJSON(t, srv.client, "GET", srv.URL+"/api/settings/workers", "", &hub)
+	if hub.HasKey || len(hub.Workers) != 0 {
+		t.Errorf("hub once removed: %+v", hub)
+	}
 }

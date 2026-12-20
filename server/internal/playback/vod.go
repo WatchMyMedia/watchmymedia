@@ -194,6 +194,13 @@ type vodState struct {
 	// live counts ffmpeg processes still running, read without mu so the
 	// manager can count sessions under its own lock.
 	live atomic.Int32
+	// going is every run launched that may still write into the session's
+	// folder, the ones stopped and no longer v.run or v.soundRun included
+	// (an idle pause, a sound run let go, a run replaced): waitStopped
+	// waits for them all. Under goingMu, not mu, which the run's own
+	// ending can't take: a seek holds mu while it waits for the run.
+	goingMu sync.Mutex
+	going   []*vodRun
 	// joins counts segments joined from pieces (for tests).
 	joins atomic.Int64
 	// flight shares one join among the requests for a segment, as the
@@ -550,6 +557,9 @@ func (v *vodState) launchLocked(r *vodRun, spec Spec, release func()) error {
 	r.proc = proc
 	v.s.timing.Load().Mark("ffmpeg")
 	v.live.Add(1)
+	v.goingMu.Lock()
+	v.going = append(v.going, r)
+	v.goingMu.Unlock()
 	go func() {
 		err := proc.Wait()
 		release()
@@ -579,6 +589,10 @@ func (v *vodState) launchLocked(r *vodRun, spec Spec, release func()) error {
 			}
 		}
 		v.live.Add(-1)
+		// It writes nothing more into the session's folder.
+		v.goingMu.Lock()
+		v.going = slices.DeleteFunc(v.going, func(x *vodRun) bool { return x == r })
+		v.goingMu.Unlock()
 		close(r.done)
 	}()
 	return nil
@@ -2106,8 +2120,14 @@ func (v *vodState) stopSoundLocked(done []chan struct{}, files []string) {
 	}()
 }
 
-// waitStopped waits for the current run's ffmpeg to exit, and the sound
-// run's.
+// waitStopped waits, once the session's context has ended, until every
+// run it launched has stopped writing into its folder: the current run and
+// sound run, and those stopped before that may still be exiting, on this
+// server or on a worker, which stops its run when told and sends nothing
+// after. The session's folder is deleted after that (stopOneLocked).
+// Before, it waited for the current runs alone, and a run paused for an
+// idle player could still be writing as the folder was deleted, which
+// Windows refuses ("The directory is not empty").
 func (v *vodState) waitStopped() {
 	v.mu.Lock()
 	runs := []*vodRun{v.run, v.soundRun}
@@ -2116,6 +2136,18 @@ func (v *vodState) waitStopped() {
 		if r != nil {
 			<-r.done
 		}
+	}
+	for {
+		v.goingMu.Lock()
+		var r *vodRun
+		if len(v.going) > 0 {
+			r = v.going[0]
+		}
+		v.goingMu.Unlock()
+		if r == nil {
+			return
+		}
+		<-r.done
 	}
 }
 

@@ -302,3 +302,12 @@ func trimV(v string) string {
 	}
 	return v
 }
+
+// Newer reports whether release v is newer than release current, in the
+// order the apps give versions; false when either is not a release, as a
+// development build is not.
+func Newer(v, current string) bool {
+	a, ok := order(trimV(v))
+	b, okCurrent := order(trimV(current))
+	return ok && okCurrent && a > b
+}

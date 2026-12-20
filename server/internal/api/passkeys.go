@@ -40,7 +40,14 @@ type PasskeyReplyInput struct {
 
 type PasskeySignInInput struct {
 	UserAgent string `header:"User-Agent" required:"false"`
-	Body      PasskeyReply
+	Body      PasskeySignIn
+}
+
+// PasskeySignIn is a passkey's reply to sign in with, and the request a
+// sign-in for an approval is for.
+type PasskeySignIn struct {
+	PasskeyReply
+	ForApproval string `json:"forApproval,omitempty" required:"false" pattern:"^[0-9a-f]{16}$" doc:"Sign in only to approve this machine's request to join, as login's forApproval does."`
 }
 
 type AddPasskeyInput struct {
@@ -94,6 +101,8 @@ func passkeyError(ctx context.Context, deps Deps, err error) error {
 		return problem(http.StatusForbidden, confirmPasswordType, err.Error())
 	case errors.Is(err, auth.ErrBrowserOnly):
 		return problem(http.StatusForbidden, passkeyBrowserOnlyType, err.Error())
+	case errors.Is(err, auth.ErrApprovalNeedsAdmin):
+		return problem(http.StatusForbidden, approvalNeedsAdminType, err.Error())
 	case errors.Is(err, auth.ErrCeremonyGone):
 		return problem(http.StatusConflict, passkeyCeremonyGoneType, err.Error())
 	case errors.Is(err, auth.ErrPasskeyLimit):
@@ -194,15 +203,20 @@ func registerPasskeys(h huma.API, deps Deps) {
 
 	huma.Register(h, passkeyOp(h, deps, huma.Operation{
 		OperationID: "finishPasskeySignIn", Method: http.MethodPost, Path: passkeySignInPath,
-		Summary:     "Sign in with a passkey",
-		Description: "Signs the browser in as login does, with a cookie. 401 for a passkey this server doesn't know at this address or a reply that doesn't check out; 409 when the options ran out or were used. The sign-in protection check is for passwords only.",
-		Tags:        []string{"auth"},
+		Summary: "Sign in with a passkey",
+		Description: "Signs the browser in as login does, with a cookie. 401 for a passkey this server doesn't know at this address or a reply that doesn't check out; 409 when the options ran out or were used. The sign-in protection check is for passwords only. " +
+			"forApproval signs in only to approve a machine asking to join, as login's does.",
+		Tags: []string{"auth"},
 	}), func(ctx context.Context, in *PasskeySignInInput) (*UserOutput, error) {
 		reply, err := json.Marshal(in.Body.Credential)
 		if err != nil {
 			return nil, huma.Error422UnprocessableEntity("credential is not valid JSON")
 		}
-		u, g, use, err := deps.Auth.FinishPasskeySignIn(ctx, origin(ctx), in.Body.Ceremony, reply, sessionClient(nil, in.UserAgent))
+		client, err := forApproval(deps, in.Body.ForApproval, sessionClient(nil, in.UserAgent))
+		if err != nil {
+			return nil, err
+		}
+		u, g, use, err := deps.Auth.FinishPasskeySignIn(ctx, origin(ctx), in.Body.Ceremony, reply, client)
 		if err != nil {
 			if errors.Is(err, auth.ErrInvalidCredentials) {
 				ip, network := clientForLog(ctx)
@@ -213,6 +227,9 @@ func registerPasskeys(h huma.API, deps Deps) {
 		logPasskey(ctx, deps, slog.LevelInfo, "passkey sign-in", u, "passkey", use.Name)
 		if use.CounterWentBack {
 			logPasskey(ctx, deps, slog.LevelWarn, "passkey counter went back", u, "passkey", use.Name)
+		}
+		if err := endWithRequest(ctx, deps, g); err != nil {
+			return nil, err
 		}
 		return signInOutput(ctx, deps, u, g), nil
 	})

@@ -1100,21 +1100,22 @@ type SegmentAnalysis struct {
 }
 
 type Session struct {
-	TokenHash  string `json:"token_hash"`
-	UserID     int64  `json:"user_id"`
-	UserAgent  string `json:"user_agent"`
-	CreatedAt  string `json:"created_at"`
-	LastSeenAt string `json:"last_seen_at"`
-	ExpiresAt  string `json:"expires_at"`
-	PublicID   string `json:"public_id"`
-	Kind       string `json:"kind"`
-	DeviceKey  string `json:"device_key"`
-	Name       string `json:"name"`
-	Product    string `json:"product"`
-	Platform   string `json:"platform"`
-	Version    string `json:"version"`
-	LastIp     string `json:"last_ip"`
-	Model      string `json:"model"`
+	TokenHash   string `json:"token_hash"`
+	UserID      int64  `json:"user_id"`
+	UserAgent   string `json:"user_agent"`
+	CreatedAt   string `json:"created_at"`
+	LastSeenAt  string `json:"last_seen_at"`
+	ExpiresAt   string `json:"expires_at"`
+	PublicID    string `json:"public_id"`
+	Kind        string `json:"kind"`
+	DeviceKey   string `json:"device_key"`
+	Name        string `json:"name"`
+	Product     string `json:"product"`
+	Platform    string `json:"platform"`
+	Version     string `json:"version"`
+	LastIp      string `json:"last_ip"`
+	Model       string `json:"model"`
+	ForApproval string `json:"for_approval"`
 }
 
 type Setting struct {
@@ -1340,6 +1341,11 @@ type Worker struct {
 	Paused        int64  `json:"paused"`
 	MaxPlays      *int64 `json:"max_plays"`
 	AllowSoftware int64  `json:"allow_software"`
+	Install       string `json:"install"`
+	System        string `json:"system"`
+	MachineID     string `json:"machine_id"`
+	ApprovedBy    string `json:"approved_by"`
+	ApprovedAt    string `json:"approved_at"`
 }
 
 type WorkerKey struct {
@@ -1349,4 +1355,9 @@ type WorkerKey struct {
 	CreatedAt  string  `json:"created_at"`
 	LastUsedAt *string `json:"last_used_at"`
 	RevokedAt  *string `json:"revoked_at"`
+	Machine    *string `json:"machine"`
+	PublicKey  []byte  `json:"public_key"`
+	MachineID  *string `json:"machine_id"`
+	SharedID   *string `json:"shared_id"`
+	BindBy     *string `json:"bind_by"`
 }
