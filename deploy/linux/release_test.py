@@ -20,6 +20,7 @@ import os
 import pathlib
 import re
 import shutil
+import stat
 import subprocess
 import tarfile
 import tempfile
@@ -204,6 +205,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(1, len(found), [member.name for member in found])
         member = found[0]
         self.assertTrue(member.isreg() and not member.issym() and not member.islnk(), member.type)
+        self.assertEqual(0o644, member.mode)
         self.assertLess(member.size, 16 << 20)
         entry = files[member.name]
         # The bytes build.py writes into every .deb, the server's and the
@@ -230,10 +232,11 @@ class ReleaseTest(unittest.TestCase):
                 'v1.7.0', self.binaries, self.ffmpeg, self.dir / 'unsigned', repository_key=self.key / 'public.asc')]
         return ReleaseTest.debs
 
-    def lists_from(self, out, change, which):
+    def lists_from(self, out, change, which, umask=0o022):
         """repository.sh's run over the packages, with change(entry) made to
         the entry in the .deb files which() picks, each unpacked and built
-        again. change returns the new entry, or None to leave it out."""
+        again, under umask. change returns the new entry, or None to leave
+        it out."""
         folder = self.dir / out / 'packages'
         folder.mkdir(parents=True)
         for deb in self.built_packages():
@@ -258,7 +261,8 @@ class ReleaseTest(unittest.TestCase):
             subprocess.run(['dpkg-deb', '--root-owner-group', '-b', str(unpacked), str(folder / deb.name)],
                            check=True, capture_output=True)
         lists = self.dir / out / 'lists'
-        result = subprocess.run([str(HERE / 'repository.sh'), str(folder), str(lists)], capture_output=True, text=True)
+        result = subprocess.run([str(HERE / 'repository.sh'), str(folder), str(lists)], capture_output=True, text=True,
+                                preexec_fn=lambda: os.umask(umask))
         return result, lists
 
     def test_the_lists_take_the_entry_only_when_every_package_carries_the_same_one(self):
@@ -280,9 +284,11 @@ class ReleaseTest(unittest.TestCase):
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn(said, result.stderr)
                 self.assertFalse((lists / 'watchmymedia.sources').exists())
-        # The same packages built again with the entry as it was: taken.
-        result, lists = self.lists_from('entries-same', lambda entry: entry, lambda name: True)
+        # The same packages built again with the entry as it was: taken,
+        # readable by all (the downloads site serves it) whatever the umask.
+        result, lists = self.lists_from('entries-same', lambda entry: entry, lambda name: True, umask=0o077)
         self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(0o644, stat.S_IMODE((lists / 'watchmymedia.sources').stat().st_mode))
         debs = [path for path in self.built_packages() if path.suffix == '.deb']
         self.assertEqual(4, len(debs))
         self.assertEqual(package_test.Package(debs[0]).heads[ENTRY],

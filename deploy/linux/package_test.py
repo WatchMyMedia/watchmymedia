@@ -701,6 +701,34 @@ class SourceFilesTest(unittest.TestCase):
                 comment = re.search(r'"([^"]+)"', lines[0]).group(1)
                 self.assertIn(f'--comment "{comment}" "$user"', script)
 
+    def test_an_account_made_by_hand_has_the_same_groups(self):
+        # Where systemd-sysusers is missing or fails, as in a minimal
+        # container, useradd makes the account, in the same groups: the
+        # worker's in render alone.
+        groups = {SERVER: ['render', 'video'], WORKER: ['render']}
+        for package, expected in groups.items():
+            with self.subTest(package=package), tempfile.TemporaryDirectory() as tmp:
+                stubs, log = pathlib.Path(tmp) / 'bin', pathlib.Path(tmp) / 'calls'
+                stubs.mkdir()
+                for name, status in (('systemd-sysusers', 1), ('getent', 2), ('groupadd', 0), ('useradd', 0),
+                                     ('usermod', 0)):
+                    (stubs / name).write_text(f'#!/bin/sh\ncat >/dev/null 2>&1\necho "{name} $*" >> "{log}"\n'
+                                              f'exit {status}\n')
+                    (stubs / name).chmod(0o755)
+                copy = pathlib.Path(tmp) / 'preinstall.sh'
+                copy.write_text(filled('scripts/preinstall.sh', package).replace(f'/run/{package}.install',
+                                                                                 f'{tmp}/note'))
+                result = subprocess.run(['sh', str(copy), 'install'], capture_output=True, text=True,
+                                        env={'PATH': f'{stubs}{os.pathsep}{os.environ["PATH"]}'})
+                self.assertEqual(0, result.returncode, result.stderr)
+                made = log.read_text().splitlines()
+                self.assertIn(f'useradd --system --gid {package} --home-dir /var/lib/{package} --no-create-home '
+                              '--shell /usr/sbin/nologin --comment ' + ('WatchMyMedia server' if package == SERVER
+                                                                        else 'WatchMyMedia transcoding worker')
+                              + f' {package}', made)
+                self.assertEqual([f'usermod --append --groups {group} {package}' for group in expected],
+                                 [call for call in made if call.startswith('usermod')])
+
     def test_every_template_is_filled_in_for_each_package(self):
         for name in build.TEMPLATES:
             for package in build.PACKAGES:

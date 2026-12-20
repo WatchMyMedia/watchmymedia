@@ -675,6 +675,16 @@ class InstallWorkerTest(unittest.TestCase):
             self.assertNotIn(character, result.stdout)
         self.assertIn('Found Den]0;owned[2J 31m at http://192.0.2.10:27587.', result.stdout)
         self.assertIn('Asking to join as nasbox. Code: 7KQ2', result.stdout)
+        # Raw, not escaped as above: Go's encoder escapes only the bytes
+        # below 0x20, so DEL and C1's characters (U+009B, CSI; U+0085)
+        # come as they are, and flatten has to drop them itself.
+        raw = WAITING.replace('"name":"Den"', '"name":"Den\x01a\x7fb\u009b31mc\u0085d"', 1)
+        self.assertNotEqual(WAITING, raw)
+        result, _ = self.run_script(status=raw)
+        self.assertEqual(0, result.returncode, result.stderr)
+        for character in ('\x01', '\x7f', '\u009b', '\u0085'):
+            self.assertNotIn(character, result.stdout)
+        self.assertIn('Found Denab31mcd at http://192.0.2.10:27587.', result.stdout)
         # A status that isn't JSON, or holds more than words where a
         # string should be, is none.
         for text in ('{"state":"waiting","code":7KQ2$(reboot)}', '{"state":"waiting","code":"7KQ2"', 'Code: 7KQ2',
