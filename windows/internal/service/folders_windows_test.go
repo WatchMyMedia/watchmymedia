@@ -490,6 +490,46 @@ func TestAnInstallFolderIsCheckedWholeBeforeItIsClosed(t *testing.T) {
 		dir := folder(t, []string{"WatchMyMedia.exe", "notes.txt"})
 		refuse(t, dir, filepath.Join(dir, "notes.txt"))
 	})
+	// Until the folder is closed, the PC's users may add to it: a file
+	// checked can't be renamed away and another put in its place, and one
+	// added meanwhile is refused.
+	t.Run("a file added while it closes", func(t *testing.T) {
+		dir := folder(t, []string{"WatchMyMedia.exe", "uninstall.exe"})
+		var renamed error
+		secureInstallClosing = func(dir string) {
+			renamed = os.Rename(filepath.Join(dir, "uninstall.exe"), filepath.Join(dir, "away.exe"))
+			if err := os.WriteFile(filepath.Join(dir, "ffmpeg-helper.dll"), []byte("theirs"), 0o600); err != nil {
+				t.Error(err)
+			}
+		}
+		defer func() { secureInstallClosing = nil }()
+		notOurs(t, SecureInstallDir(dir), filepath.Join(dir, "ffmpeg-helper.dll"), fixInstall)
+		if renamed == nil {
+			t.Error("a file it checked was renamed away while the folder closed")
+		}
+	})
+	// SYSTEM runs nothing from a closed folder that holds anything else,
+	// or a file someone else made, whenever it came.
+	t.Run("anything else in a closed folder", func(t *testing.T) {
+		dir := folder(t, []string{"WatchMyMedia.exe", "ffmpeg.exe"})
+		if err := SecureInstallDir(dir); err != nil {
+			t.Fatal(err)
+		}
+		exe := filepath.Join(dir, "WatchMyMedia.exe")
+		if err := installDirClosed(exe); err != nil {
+			t.Fatal(err)
+		}
+		extra := filepath.Join(dir, "avcodec-61.dll")
+		if err := os.WriteFile(extra, []byte("theirs"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		notOurs(t, installDirClosed(exe), extra, fixInstall)
+		if err := os.Remove(extra); err != nil {
+			t.Fatal(err)
+		}
+		own(t, filepath.Join(dir, "ffmpeg.exe"), users)
+		notOurs(t, installDirClosed(exe), filepath.Join(dir, "ffmpeg.exe"), fixInstall)
+	})
 	t.Run("a folder in it", func(t *testing.T) {
 		dir := folder(t, []string{"WatchMyMedia.exe", `ffmpeg.exe\`})
 		refuse(t, dir, filepath.Join(dir, "ffmpeg.exe"))

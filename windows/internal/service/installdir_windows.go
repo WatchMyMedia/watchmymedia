@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unsafe"
 
@@ -41,7 +42,10 @@ var installFiles = []string{"WatchMyMedia.exe", "watchmymedia-server.exe", "ffmp
 // a drive (systemFolder), a folder with anything else in it, and a folder
 // or file another account made or that is a link or has another name, and
 // checks all of that before it changes anything, so a refusal leaves
-// everything as it was.
+// everything as it was. Until the folder is closed, the PC's users may
+// still add to it: each file checked is held so that no one can rename or
+// delete it and put another in its place, and once the folder is closed
+// it is listed again, and anything that came meanwhile is refused.
 func SecureInstallDir(dir string) error {
 	dir = filepath.Clean(dir)
 	if why := systemFolder(dir); why != "" {
@@ -90,7 +94,7 @@ func SecureInstallDir(dir string) error {
 		if !installFile(e.Name()) {
 			return &NotOursError{f, "isn't WatchMyMedia's", fixInstall}
 		}
-		fh, err := openNoFollow(f, windows.READ_CONTROL|windows.WRITE_DAC|windows.WRITE_OWNER)
+		fh, err := openHeld(f, windows.READ_CONTROL|windows.WRITE_DAC|windows.WRITE_OWNER)
 		if err != nil {
 			return err
 		}
@@ -107,6 +111,21 @@ func SecureInstallDir(dir string) error {
 	if err := setSecurity(h, sd); err != nil {
 		return err
 	}
+	if secureInstallClosing != nil {
+		secureInstallClosing(dir)
+	}
+	// Closed: no one else adds to it now. Anything not checked came while
+	// it was looked at.
+	now, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, e := range now {
+		f := filepath.Join(dir, e.Name())
+		if !slices.ContainsFunc(files, func(c file) bool { return strings.EqualFold(c.p, f) }) {
+			return &NotOursError{f, "was put there while WatchMyMedia closed the folder", fixInstall}
+		}
+	}
 	empty, err := emptyACL()
 	if err != nil {
 		return err
@@ -117,6 +136,22 @@ func SecureInstallDir(dir string) error {
 		}
 	}
 	return nil
+}
+
+// secureInstallClosing, when a test sets it, runs as SecureInstallDir has
+// checked what is in the folder and is closing it: what someone else
+// could do then.
+var secureInstallClosing func(dir string)
+
+// openHeld opens path, not following a link, so that no one may rename or
+// delete it while it is open.
+func openHeld(path string, access uint32) (windows.Handle, error) {
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return windows.InvalidHandle, err
+	}
+	return windows.CreateFile(p, access, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil,
+		windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
 }
 
 // inheritOne has the open file take its folder's permissions alone: an
@@ -246,25 +281,55 @@ const changes = windows.FILE_WRITE_DATA | windows.FILE_APPEND_DATA | windows.FIL
 
 // installDirClosed refuses to have SYSTEM run WatchMyMedia from a folder,
 // the one exe is in, that anyone but SYSTEM, Administrators or Windows may
-// change, or that they didn't make.
+// change, or that they didn't make, or that holds anything but the files
+// the installer puts there, each one theirs alone too.
 func installDirClosed(exe string) error {
 	dir := filepath.Dir(exe)
-	for _, p := range []string{dir, exe} {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	check := []string{dir, exe}
+	for _, e := range entries {
+		f := filepath.Join(dir, e.Name())
+		if !installFile(e.Name()) {
+			return &NotOursError{f, "isn't WatchMyMedia's", fixInstall}
+		}
+		if !strings.EqualFold(f, exe) {
+			check = append(check, f)
+		}
+	}
+	for i, p := range check {
 		h, err := openNoFollow(p, windows.READ_CONTROL)
 		if err != nil {
 			return err
 		}
-		sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+		err = closedTo(h, p, i > 0)
 		windows.CloseHandle(h)
 		if err != nil {
 			return err
 		}
-		if open, err := lets(sd, trustedInstaller); err != nil || open {
-			if err == nil {
-				err = &NotOursError{p, "lets the PC's users change it", fixInstall}
-			}
+	}
+	return nil
+}
+
+// closedTo: only SYSTEM, Administrators or Windows made the open h and
+// may change it, and a file is a plain one (plainFile).
+func closedTo(h windows.Handle, p string, file bool) error {
+	if file {
+		if err := plainFile(h, p); err != nil {
 			return err
 		}
+	}
+	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return err
+	}
+	if open, err := lets(sd, trustedInstaller); err != nil || open {
+		if err == nil {
+			err = &NotOursError{p, "lets the PC's users change it", fixInstall}
+		}
+		return err
 	}
 	return nil
 }

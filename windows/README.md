@@ -261,7 +261,10 @@ can change. It closes only a folder of its own: a new or empty one, or
 WatchMyMedia's install holding only the files the installer puts there. A
 drive, one of Windows' own folders (Windows, Program Files, ProgramData,
 Users) and a folder with anything else in it are refused, with every file
-checked before any permission changes.
+checked before any permission changes. The files checked stay open, so no one
+can swap one for another, and anything put in the folder while it was being
+closed is refused. SYSTEM runs nothing from a folder holding anything the
+installer didn't put there, or a file the PC's users could change.
 
 ```powershell
 .\WatchMyMedia.exe -no-browser -service worker-install -pipe <pipe>   # the key comes over the pipe
