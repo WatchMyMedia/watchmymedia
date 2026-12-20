@@ -8,9 +8,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -132,6 +134,82 @@ func TestOnlyAnUnknownRevocationIsCheckedAgainWithout(t *testing.T) {
 	}
 	if revocationUnknown(errors.New("CERT_E_REVOCATION_FAILURE")) {
 		t.Error("took words for Windows' answer")
+	}
+}
+
+// Windows is asked first whether any certificate in the chain was revoked,
+// and again without asking only when it couldn't find out: a revoked
+// answer, or any other fault, is the answer.
+func TestRevocationIsAskedFirstAndARevokedAnswerStands(t *testing.T) {
+	was := verifyAs
+	defer func() { verifyAs = was }()
+	signed := Signature{Timestamped: true}
+	for _, c := range []struct {
+		name       string
+		first      error // Windows' answer when it checks revocation
+		asked      []uint32
+		ok, checks bool
+	}{
+		{"checked", nil, []uint32{windows.WTD_REVOKE_WHOLECHAIN}, true, true},
+		{"no network to the authority", syscall.Errno(windows.CRYPT_E_REVOCATION_OFFLINE), []uint32{windows.WTD_REVOKE_WHOLECHAIN, windows.WTD_REVOKE_NONE}, true, false},
+		{"revoked", syscall.Errno(windows.CERT_E_REVOKED), []uint32{windows.WTD_REVOKE_WHOLECHAIN}, false, false},
+		{"tampered with", syscall.Errno(windows.TRUST_E_BAD_DIGEST), []uint32{windows.WTD_REVOKE_WHOLECHAIN}, false, false},
+	} {
+		var asked []uint32
+		verifyAs = func(file string, revocation uint32) (Signature, error) {
+			asked = append(asked, revocation)
+			if revocation == windows.WTD_REVOKE_NONE {
+				return signed, nil
+			}
+			if c.first != nil {
+				return Signature{}, fmt.Errorf("its signature isn't valid: %w", c.first)
+			}
+			return signed, nil
+		}
+		s, err := Verify("installer.exe")
+		if (err == nil) != c.ok || s.Revocation != c.checks || !slices.Equal(asked, c.asked) {
+			t.Errorf("%s: %v, revocation checked %v, asked %v", c.name, err, s.Revocation, asked)
+		}
+	}
+	// And what Windows is asked to do with each.
+	var info windows.WinTrustFileInfo
+	if d := trustData(&info, windows.WTD_REVOKE_WHOLECHAIN); d.RevocationChecks != windows.WTD_REVOKE_WHOLECHAIN ||
+		d.ProvFlags&windows.WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT == 0 || d.StateAction != windows.WTD_STATEACTION_VERIFY ||
+		d.FileOrCatalogOrBlobOrSgnrOrCert != unsafe.Pointer(&info) || d.Size != uint32(unsafe.Sizeof(d)) {
+		t.Errorf("asked with revocation: %+v", d)
+	}
+	if d := trustData(&info, windows.WTD_REVOKE_NONE); d.RevocationChecks != windows.WTD_REVOKE_NONE || d.ProvFlags != 0 {
+		t.Errorf("asked without: %+v", d)
+	}
+}
+
+// A signature is timestamped only when Windows found a counter-signer and
+// no fault in it: a timestamp it couldn't check counts for nothing.
+func TestATimestampCountsOnlyWhenWindowsCheckedIt(t *testing.T) {
+	size := uint32(unsafe.Sizeof(cryptProviderSgnr{}))
+	for _, c := range []struct {
+		name    string
+		errs    []uint32 // each counter-signer's fault, 0 for none
+		stride  uint32
+		stamped bool
+	}{
+		{"none", nil, size, false},
+		{"one Windows checked", []uint32{0}, size, true},
+		{"one with a fault", []uint32{uint32(windows.CERT_E_EXPIRED)}, size, false},
+		{"a fault, then one checked", []uint32{uint32(windows.TRUST_E_BAD_DIGEST), 0}, size, true},
+		{"described in a way this app doesn't know", []uint32{0}, 8, false},
+	} {
+		counters := make([]cryptProviderSgnr, max(len(c.errs), 1))
+		for i, e := range c.errs {
+			counters[i] = cryptProviderSgnr{size: c.stride, err: e}
+		}
+		sg := cryptProviderSgnr{size: size, counterSigners: uint32(len(c.errs))}
+		if len(c.errs) > 0 {
+			sg.counterSigner = unsafe.Pointer(&counters[0])
+		}
+		if got := timestamped(&sg); got != c.stamped {
+			t.Errorf("%s: timestamped %v", c.name, got)
+		}
 	}
 }
 

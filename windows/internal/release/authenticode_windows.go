@@ -85,16 +85,19 @@ type cryptProviderCert struct {
 // that fetched the installer but can't reach a revocation list still
 // updates, and a revoked certificate is refused wherever Windows can tell.
 func Verify(file string) (Signature, error) {
-	s, err := verify(file, windows.WTD_REVOKE_WHOLECHAIN)
+	s, err := verifyAs(file, windows.WTD_REVOKE_WHOLECHAIN)
 	if err == nil {
 		s.Revocation = true
 		return s, nil
 	}
 	if revocationUnknown(err) {
-		return verify(file, windows.WTD_REVOKE_NONE)
+		return verifyAs(file, windows.WTD_REVOKE_NONE)
 	}
 	return s, err
 }
+
+// verifyAs is verify; a test stands in for Windows' answers.
+var verifyAs = verify
 
 // revocationUnknown reports whether Windows refused a signature only
 // because it couldn't learn whether a certificate was revoked: never for
@@ -119,12 +122,7 @@ func verify(file string, revocation uint32) (Signature, error) {
 	}
 	info := windows.WinTrustFileInfo{FilePath: path}
 	info.Size = uint32(unsafe.Sizeof(info))
-	data := windows.WinTrustData{UIChoice: windows.WTD_UI_NONE, RevocationChecks: revocation,
-		UnionChoice: windows.WTD_CHOICE_FILE, StateAction: windows.WTD_STATEACTION_VERIFY, FileOrCatalogOrBlobOrSgnrOrCert: unsafe.Pointer(&info)}
-	if revocation != windows.WTD_REVOKE_NONE {
-		data.ProvFlags = windows.WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT
-	}
-	data.Size = uint32(unsafe.Sizeof(data))
+	data := trustData(&info, revocation)
 	err = windows.WinVerifyTrustEx(windows.InvalidHWND, &windows.WINTRUST_ACTION_GENERIC_VERIFY_V2, &data)
 	defer func() {
 		data.StateAction = windows.WTD_STATEACTION_CLOSE
@@ -165,6 +163,19 @@ func verify(file string, revocation uint32) (Signature, error) {
 	}
 	s.Root, err = cert(sg.certs - 1)
 	return s, err
+}
+
+// trustData asks WinVerifyTrust to check info's file, keeping what it
+// learns until it is asked to close, with revocation checked as
+// revocation says: for a chain, every certificate but the root's.
+func trustData(info *windows.WinTrustFileInfo, revocation uint32) windows.WinTrustData {
+	data := windows.WinTrustData{UIChoice: windows.WTD_UI_NONE, RevocationChecks: revocation,
+		UnionChoice: windows.WTD_CHOICE_FILE, StateAction: windows.WTD_STATEACTION_VERIFY, FileOrCatalogOrBlobOrSgnrOrCert: unsafe.Pointer(info)}
+	if revocation != windows.WTD_REVOKE_NONE {
+		data.ProvFlags = windows.WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT
+	}
+	data.Size = uint32(unsafe.Sizeof(data))
+	return data
 }
 
 // timestamped reports whether Windows found a timestamp on the signature
