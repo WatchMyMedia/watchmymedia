@@ -79,6 +79,9 @@ type Service struct {
 	// Peer is the account on the other end of conn, and whether it is an
 	// administrator.
 	Peer func(conn net.Conn) (Owner, bool, error)
+	// PeerUID is the uid on the other end of conn, from the kernel alone,
+	// which the socket counts connections by as it takes them.
+	PeerUID func(conn net.Conn) (int, error)
 	// Lookup is the account with uid, for the owner kept in the folder,
 	// and whether it is an administrator.
 	Lookup func(uid int) (Owner, bool, error)
@@ -164,7 +167,7 @@ func (s *Service) Run(ctx context.Context) error {
 		s.startLocked()
 		s.mu.Unlock()
 	}
-	go acceptAll(ctx, ln, maxConns, s.serve, s.log)
+	go acceptAll(ctx, ln, maxConns, perAccount, s.PeerUID, s.serve, s.log)
 	wait := s.again
 	var again <-chan time.Time
 	for {
@@ -213,14 +216,22 @@ func (s *Service) Run(ctx context.Context) error {
 // drain.
 const maxConns = 16
 
+// perAccount is how many of them one account holds at most: anyone may
+// connect, and one account's connections held open would otherwise keep
+// an administrator from claiming the machine.
+const perAccount = 4
+
 // acceptAll serves each connection ln takes with serve, at most most at
-// once, until ctx ends or ln is closed. An error taking one that isn't
-// the socket closing (too many open files, a connection gone before it
-// was taken) is tried again after a wait that doubles from 5 ms to a
-// second, as net/http's server does: before, the first such error left
-// the socket unanswered for as long as the daemon ran.
-func acceptAll(ctx context.Context, ln net.Listener, most int, serve func(net.Conn), log *slog.Logger) {
+// once, and of those at most perUID from one uid (uid, the kernel's word
+// on who connected): one more from it is closed at once. An error taking
+// one that isn't the socket closing (too many open files, a connection
+// gone before it was taken) is tried again after a wait that doubles from
+// 5 ms to a second, as net/http's server does: before, the first such
+// error left the socket unanswered for as long as the daemon ran.
+func acceptAll(ctx context.Context, ln net.Listener, most, perUID int, uid func(net.Conn) (int, error), serve func(net.Conn), log *slog.Logger) {
 	slots := make(chan struct{}, most)
+	var mu sync.Mutex
+	held := map[int]int{}
 	var wait time.Duration
 	for {
 		select {
@@ -244,8 +255,30 @@ func acceptAll(ctx context.Context, ln net.Listener, most int, serve func(net.Co
 			continue
 		}
 		wait = 0
+		id, err := uid(conn)
+		mu.Lock()
+		over := err != nil || held[id] >= perUID
+		if !over {
+			held[id]++
+		}
+		mu.Unlock()
+		if over {
+			if err != nil {
+				log.Warn("the worker's claim socket can't tell who is asking", "err", err)
+			}
+			_ = conn.Close()
+			<-slots
+			continue
+		}
 		go func() {
-			defer func() { <-slots }()
+			defer func() {
+				mu.Lock()
+				if held[id]--; held[id] == 0 {
+					delete(held, id)
+				}
+				mu.Unlock()
+				<-slots
+			}()
 			serve(conn)
 		}()
 	}
