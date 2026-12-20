@@ -3,8 +3,8 @@ import XCTest
 extension XCUIApplication {
     /// Launches the app with at least `room` seconds left in the half hour.
     ///
-    /// The fakes' Live TV guide (`-fakesLiveGuide`) puts the boards' 8:00 PM
-    /// half hour, Quiz Parlor on 2.1 and the rest, in the half hour the app
+    /// The fakes' Live TV guide (`-fakesLiveGuide`) puts its evening's 8:00
+    /// PM half hour, Quiz Parlor on 2.1 and the rest, in the half hour the app
     /// is launched in (`FakeLiveGuide`'s anchor, fixed at launch), while the
     /// guide's grid starts at the half hour now is in when its screen is
     /// made, and what is on now moves on with the clock. Launched at
