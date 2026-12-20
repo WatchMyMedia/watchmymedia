@@ -213,7 +213,7 @@ func TestSoundFromARunJustEnded(t *testing.T) {
 	spec := Spec{FileID: 1, PlayID: "p1", UserID: 1, Path: src, Mode: ModeRemux, BurnIn: -1,
 		Video: VideoPlan{Codec: "h264", Copy: true, Width: 320, Height: 180},
 		Audio: AudioPlan{Index: 1, Codec: "eac3", Channels: 2, Bitrate: 128_000, sourceRate: 48_000},
-		VOD: &VODOptions{DurationMs: 20000, Keyframes: fileKeyframes(t, ffmpeg, src), FrameRate: 24, VideoRange: "SDR", Bandwidth: 2_000_000, Codecs: "avc1.640015,ec-3"}}
+		VOD:   &VODOptions{DurationMs: 20000, Keyframes: fileKeyframes(t, ffmpeg, src), FrameRate: 24, VideoRange: "SDR", Bandwidth: 2_000_000, Codecs: "avc1.640015,ec-3"}}
 	m := testManager(t, ffmpeg, "software")
 	s, err := m.Start(context.Background(), spec)
 	if err != nil {
