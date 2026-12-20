@@ -814,12 +814,19 @@ final class WorkerController {
 
     /// Turns the request away and asks again, for a new code. After a
     /// removal the person chose to ask again, and the key goes, as the
-    /// program's does.
+    /// program's does. When the server no longer knows this Mac, the
+    /// program asks with the key it has, and keeps it once approved, so
+    /// the Keychain's, its only lasting copy, stays; so it does for a
+    /// reason this app doesn't know, which a newer program may keep its
+    /// key for too.
     func askAgain() async {
-        let removed = status?.state == .removed
-        guard await ask({ try await $0.askAgain() }), removed else { return }
+        let forgets = status?.state == .removed && status?.error.map(Self.keepsKeyRemoved.contains) != true
+        guard await ask({ try await $0.askAgain() }), forgets else { return }
         forgetKey()
     }
+
+    /// Removals after which the program asks again with the key it has.
+    nonisolated static let keepsKeyRemoved: Set<WorkerStatus.Fault> = [.serverChanged, .unknown]
 
     static let notAnswering = "This Mac's worker isn't answering. Try again in a moment."
 

@@ -433,7 +433,9 @@ final class WorkerTests: XCTestCase {
     }
 
     /// The key is forgotten only when the person asks again after a
-    /// removal, whatever the removal says.
+    /// removal the program forgets its own key for: not after one where
+    /// the server no longer knows this Mac, which it asks again with its
+    /// key, nor after one this app can't read.
     func testOnlyAskingAgainForgetsTheKey() async throws {
         var removed = FakeStatus()
         removed.state = "removed"
@@ -446,14 +448,22 @@ final class WorkerTests: XCTestCase {
         worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: nil))
         await eventually(10, "the fault") { worker.status?.error == .serverChanged }
         XCTAssertEqual(harness.keys.key, "wmo_machine", "kept until asked again")
+        // The program asks with the key it has, and the Keychain's is its
+        // only lasting copy.
         await worker.askAgain()
-        XCTAssertNil(harness.keys.key)
         XCTAssertTrue(server.requests.contains("POST /api/control/ask-again {}"))
+        XCTAssertEqual(harness.keys.key, "wmo_machine", "the server no longer knows this Mac: the program keeps its key")
 
-        harness.keys.key = "wmo_machine"
         server.update { $0.state = "removed"; $0.error = "from_a_newer_program" }
         await eventually(10, "the unknown fault") { worker.status?.error == .unknown }
         XCTAssertEqual(harness.keys.key, "wmo_machine", "a reason this app doesn't know revokes nothing")
+        await worker.askAgain()
+        XCTAssertEqual(harness.keys.key, "wmo_machine", "nor asking again after it")
+        server.update { $0.state = "removed"; $0.error = "duplicate" }
+        await eventually(10, "the duplicate") { worker.status?.error == .duplicate }
+        await worker.askAgain()
+        XCTAssertNil(harness.keys.key, "the program forgets its key after any other removal")
+        harness.keys.key = "wmo_machine"
         server.update { $0.state = "removed"; $0.error = nil }
         await eventually(10, "removed") { worker.status?.state == .removed && worker.status?.error == nil }
         XCTAssertEqual(harness.keys.key, "wmo_machine", "a removal alone revokes nothing here")
