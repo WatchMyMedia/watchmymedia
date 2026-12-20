@@ -343,6 +343,35 @@ final class WorkerTests: XCTestCase {
         await withCheckedContinuation { done in worker.stop { done.resume() } }
     }
 
+    /// Ask Again and Join as a New Machine change the program's key: the
+    /// Keychain's goes only once the program took the request, and one it
+    /// didn't take says so.
+    func testAKeyRequestThatFailedKeepsTheKeyAndSaysSo() async throws {
+        var duplicate = FakeStatus()
+        duplicate.state = "removed"
+        duplicate.error = "duplicate"
+        duplicate.duplicateFrom = "192.0.2.40"
+        duplicate.server = FakeStatus.Server()
+        let server = try await fake(duplicate)
+        try harness.writeProgram(control: server)
+        harness.keys.key = "wmo_machine"
+        let worker = harness.controller()
+        worker.choose(ChosenServer(id: "srv-robin", name: "Robin's server", address: nil))
+        await eventually(10, "the fault") { worker.status?.duplicateFrom == "192.0.2.40" }
+        server.stop()
+        await worker.joinAsNewMachine()
+        XCTAssertEqual(harness.keys.key, "wmo_machine", "a new machine the program didn't make")
+        XCTAssertEqual(worker.actionFailed, "This Mac's worker isn't answering. Try again in a moment.")
+        await worker.askAgain()
+        XCTAssertEqual(harness.keys.key, "wmo_machine", "a removal the program didn't ask again after")
+        XCTAssertEqual(worker.actionFailed, WorkerController.notAnswering)
+        // Setup's page shows it under the card, as Settings does.
+        let setup = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Sources/WatchMyMedia/SetupWindow.swift"), encoding: .utf8)
+        XCTAssertTrue(setup.contains("if let failed = worker.actionFailed {"))
+        await withCheckedContinuation { done in worker.stop { done.resume() } }
+    }
+
     /// Servers are told apart by their id: an address alone may be the same
     /// server, and the key is kept until the program finds out.
     func testOnlyAnotherIdForgetsTheKey() async throws {

@@ -264,7 +264,7 @@ final class WorkerController {
                 do {
                     try await control.follow(id: chosen.id, address: chosen.address)
                 } catch {
-                    actionFailed = "This Mac's worker isn't answering. Try again in a moment."
+                    actionFailed = Self.notAnswering
                 }
             }
             return
@@ -736,7 +736,7 @@ final class WorkerController {
 
     private func change(_ settings: WorkerSettingsChange) {
         guard let control else {
-            actionFailed = "This Mac's worker isn't answering. Try again in a moment."
+            actionFailed = Self.notAnswering
             return
         }
         actionFailed = nil
@@ -771,9 +771,29 @@ final class WorkerController {
     /// removal the person chose to ask again, and the key goes, as the
     /// program's does.
     func askAgain() async {
-        guard let control else { return }
-        if status?.state == .removed { forgetKey() }
-        try? await control.askAgain()
+        let removed = status?.state == .removed
+        guard await ask({ try await $0.askAgain() }), removed else { return }
+        forgetKey()
+    }
+
+    static let notAnswering = "This Mac's worker isn't answering. Try again in a moment."
+
+    /// Sends a request that changes the program's key, which the Keychain's
+    /// follows only once the program took it. False, and the reason said,
+    /// when it didn't.
+    private func ask(_ request: (WorkerControl) async throws -> Void) async -> Bool {
+        guard let control else {
+            actionFailed = Self.notAnswering
+            return false
+        }
+        do {
+            try await request(control)
+            actionFailed = nil
+            return true
+        } catch {
+            actionFailed = Self.notAnswering
+            return false
+        }
     }
 
     /// The grant the approval page ended with. A refusal, such as another
@@ -788,9 +808,8 @@ final class WorkerController {
     /// disk) uses its approval: the program makes a new key and machine id
     /// and asks again, and the old key goes.
     func joinAsNewMachine() async {
-        guard let control else { return }
+        guard await ask({ try await $0.askAgain(newMachine: true) }) else { return }
         forgetKey()
-        try? await control.askAgain(newMachine: true)
     }
 
     /// Leaves the server: it forgets this Mac and revokes its key, and the

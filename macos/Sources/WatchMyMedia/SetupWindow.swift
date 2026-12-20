@@ -97,6 +97,10 @@ struct SetupWindow: View {
         case .fault(let fault):
             FaultCard(fault: fault, server: worker.serverName, code: worker.status?.code, primary: true,
                       act: { act($0) })
+            // A fix the program didn't take, such as Ask Again.
+            if let failed = worker.actionFailed {
+                Text(failed).font(.callout).foregroundStyle(.red).padding(.top, 10)
+            }
         }
     }
 
