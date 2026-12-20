@@ -194,8 +194,12 @@ failed, and when a folder someone else made is in the update's way, which to
 delete. A server's menu has **Make this PC a worker…**; each way asks
 first. Leave has the server forget the PC; when it can't be reached, the PC forgets
 its key anyway and setup says to remove it on the server's page. Uninstalling has
-the server forget the PC; when it can't reach it, the worker's log says to remove
-it on the server's page. Neither forgets the machine's id.
+the server forget the PC and forgets the key whatever the answer; when the server
+wasn't told, the worker's log says to remove the PC on the server's page. Leave
+keeps the machine's id, and so does an uninstall from an account with a library,
+which keeps its data unless asked. An account with no library keeps nothing of the
+worker's, and the worker service's folder goes whether or not the service is still
+there (a switch back keeps its logs until then), when it is WatchMyMedia's.
 
 When the server turns the PC away, setup says when it may ask again and never asks
 by itself; when five machines are already waiting, it asks again by itself when the

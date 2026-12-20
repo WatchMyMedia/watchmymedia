@@ -242,7 +242,7 @@ func decide(ownData, noBrowser bool, data string) worker.Mode {
 	if st, err := service.QueryWorker(); err == nil {
 		facts.WorkerService = st.Installed
 	}
-	_, err := os.Stat(filepath.Join(data, "watchmymedia.db"))
+	_, err := os.Stat(filepath.Join(data, worker.LibraryFile))
 	facts.ServerData = err == nil
 	return worker.Decide(facts)
 }
@@ -263,7 +263,7 @@ func writeUninstallWords(file string) int {
 		return 0
 	}
 	for _, d := range []string{machine, filepath.Join(local, "WatchMyMedia")} {
-		if _, err := os.Stat(filepath.Join(d, "watchmymedia.db")); !errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Stat(filepath.Join(d, worker.LibraryFile)); !errors.Is(err, os.ErrNotExist) {
 			return 0
 		}
 	}

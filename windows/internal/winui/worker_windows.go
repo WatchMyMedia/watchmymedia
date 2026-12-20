@@ -155,37 +155,27 @@ func (w *workerUI) elevated(action, do string, choice worker.Choice) (service.Pr
 }
 
 // LeaveWorker has the server this account's worker joined forget it, as
-// WatchMyMedia is uninstalled, and forgets its key and server, but not the
-// machine's id. The tray has quit by then: the server takes one worker a
-// PC. A server it can't reach still lists the PC, which the log says; a
-// program that couldn't run leaves the key and server for a new install.
+// WatchMyMedia is uninstalled, and forgets its key and server whatever the
+// answer (worker.LeaveOnUninstall), then clears the worker's files from an
+// account with no library (worker.ClearWithoutLibrary). The tray has quit
+// by then: the server takes one worker a PC.
 func LeaveWorker(dataDir string) error {
 	dir := filepath.Join(dataDir, "Worker")
-	if _, err := os.Stat(filepath.Join(dir, worker.FollowedFile)); err != nil {
-		return nil // never told a server
+	if _, err := os.Stat(filepath.Join(dir, worker.FollowedFile)); err == nil {
+		_ = os.MkdirAll(filepath.Join(dir, "Logs"), 0o700)
+		log, err := os.OpenFile(filepath.Join(dir, "Logs", "worker.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			return err
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		err = worker.LeaveOnUninstall(ctx, serverExe(), dir, "windows-app", worker.Credentials{Target: worker.KeyTarget}, log)
+		cancel()
+		log.Close()
+		if err != nil {
+			return err
+		}
 	}
-	keys := worker.Credentials{Target: worker.KeyTarget}
-	key, err := keys.Load()
-	if err != nil {
-		return err
-	}
-	_ = os.MkdirAll(filepath.Join(dir, "Logs"), 0o700)
-	log, err := os.OpenFile(filepath.Join(dir, "Logs", "worker.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	defer log.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	offline, err := worker.LeaveNow(ctx, serverExe(), dir, "windows-app", key, log)
-	if err != nil {
-		fmt.Fprintf(log, "WatchMyMedia couldn't leave its server as it was uninstalled: %v\n", err)
-		return nil
-	}
-	if offline {
-		fmt.Fprintln(log, "WatchMyMedia was uninstalled without telling its server, which didn't answer; remove this PC on the server's Transcoding page.")
-	}
-	return worker.Forget(dir, keys)
+	return worker.ClearWithoutLibrary(dataDir)
 }
 
 // errQuiet: the person said no to Windows' question; nothing to say.
