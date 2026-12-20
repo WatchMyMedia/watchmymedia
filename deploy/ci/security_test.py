@@ -28,6 +28,7 @@ class WorkflowIsolationTest(unittest.TestCase):
                                'ubuntu-latest')
         # macOS runners are the scarce ones: only what needs a Mac runs there.
         hosted['server-macos'] = 'macos-26'
+        hosted['macos-app'] = 'macos-26'
         # The Apple apps build on the image with the Xcode the App Store takes.
         hosted.update(dict.fromkeys(('apple', 'apple-tv'), 'xcode-27'))
         hosted.update(dict.fromkeys(('windows-server', 'windows-live-tv', 'windows-app', 'windows-update', 'windows-signing'), 'windows-latest'))

@@ -44,6 +44,15 @@ describe('the server’s sign-in status', () => {
     expect(stateFromStatus(entered, status({ user: robin })).signedInWith).toBe('password')
     expect(stateFromStatus(entered, status({ user: alex })).signedInWith).toBeUndefined()
   })
+  it('names the request a sign-in was made only to approve, from signing in until the status says otherwise', () => {
+    const entered = enteredState(signedOut, robin, 'password', '0a1b2c3d4e5f6789')
+    expect(entered.forApproval).toBe('0a1b2c3d4e5f6789')
+    expect(stateFromStatus(entered, status({ user: robin, forApproval: '0a1b2c3d4e5f6789' })).forApproval).toBe('0a1b2c3d4e5f6789')
+    // An ordinary sign-in names none, and neither does signed out.
+    expect(stateFromStatus(entered, status({ user: robin })).forApproval).toBeUndefined()
+    expect(stateFromStatus(entered, status()).forApproval).toBeUndefined()
+    expect(enteredState(entered, robin, 'password').forApproval).toBeUndefined()
+  })
   it('says sign in, or set up, with no one signed in', () => {
     expect(stateFromStatus(signedOut, status())).toMatchObject({ status: 'login', user: null })
     expect(stateFromStatus(signedOut, status({ setupRequired: true }))).toMatchObject({ status: 'setup', user: null })

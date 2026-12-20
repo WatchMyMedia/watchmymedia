@@ -1,10 +1,15 @@
-import createClient, { type Client } from 'openapi-fetch'
+import createClient, { type Client, type Middleware } from 'openapi-fetch'
 import type { paths } from './schema'
+import { approvalEndedIn, type ApprovalEnded } from './approvalEnded'
 import { SEE_AS_READ_ONLY, seeAsRequest } from '../lib/seeAs'
 
 export type ApiClient = Client<paths>
 
-/** Fired on any 401 outside the auth routes so the app can show the sign-in screen. */
+/**
+ * Fired on any 401 outside the auth routes so the app can show the sign-in
+ * screen. For a sign-in made only to approve a machine, which ended with
+ * its request, its `detail` says how the request ended (an ApprovalEnded).
+ */
 export const UNAUTHORIZED_EVENT = 'watchmymedia:unauthorized'
 
 // Typed client generated from the server's OpenAPI document (pnpm gen:api),
@@ -36,13 +41,23 @@ pageClient.use({
     request.headers.set('X-View-As', String(viewAs))
     return request
   },
-  onResponse({ response }) {
+})
+
+/**
+ * Fires UNAUTHORIZED_EVENT for a 401 outside the auth routes: the session
+ * has ended, and for a sign-in made to approve a machine, how its request
+ * did (read from a copy of the reply). The tests' stand-in server uses it too.
+ */
+export const signedOutWatch: Middleware = {
+  async onResponse({ response }) {
     if (response.status === 401 && !response.url.includes('/api/auth/') && !response.url.includes('/api/setup')) {
-      window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
+      const body: unknown = await response.clone().json().catch(() => null)
+      window.dispatchEvent(new CustomEvent<ApprovalEnded | null>(UNAUTHORIZED_EVENT, { detail: approvalEndedIn(response.status, body) ?? null }))
     }
     return response
   },
-})
+}
+pageClient.use(signedOutWatch)
 
 /**
  * The client every query and mutation here calls. The web app and the Cast
@@ -63,12 +78,15 @@ export class ApiError extends Error {
   readonly status: number
   readonly type?: string
   readonly retryAfter: number
+  /** The reply's problem as sent, for what a type carries besides its words. */
+  readonly problem: unknown
   constructor(response: Response, problem: unknown) {
     super(typeof problem === 'object' && problem && 'detail' in problem ? String(problem.detail) : `Request failed with status ${response.status}`)
     this.name = 'ApiError'
     this.status = response.status
     this.type = typeof problem === 'object' && problem && 'type' in problem ? String(problem.type) : undefined
     this.retryAfter = Math.max(1, Number(response.headers.get('Retry-After')) || 30)
+    this.problem = problem
   }
 }
 

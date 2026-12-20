@@ -9,18 +9,27 @@ import { withConfirm } from './withConfirm'
 // asks. Every key starts with 'workers', so a change refetches what shows it.
 
 type S = components['schemas']
+
+/** A machine turned away, and the address it asked from: neither may ask again until `until`. Its id is its request's. */
+export type TurnedAway = S['WorkerHold']
 export type WorkersHub = S['WorkersHub']
 export type Worker = S['Worker']
 export type WorkerDetail = S['WorkerDetail']
+export type WorkerSystem = S['WorkerSystem']
+export type JoinRequest = S['WorkerRequest']
 export type WorkerKey = S['WorkerKey']
 export type WorkerFolder = S['WorkerFolder']
 export type WorkerFile = S['WorkerFile']
+/** What the asking machine's own app redeems to finish its approval: it approves nothing by itself. */
+export type JoinGrant = S['GrantWorkerRequestOutputBody']
 export type MadeWorkerKey = S['MadeWorkerKey']
 export type ServerMachine = S['ServerMachine']
 export type WorkerState = Worker['state']
 export type Placement = WorkersHub['placement']
 export type WorkerFileRequest = Omit<S['WriteWorkerFileInputBody'], 'key'>
 export type WorkerChange = S['UpdateWorkerInputBody']
+export type WorkerCommands = S['WorkerCommands']
+export type WorkerUpdateCommand = S['WorkerUpdateCommand']
 
 export const WORKERS_KEY = ['workers'] as const
 
@@ -60,9 +69,9 @@ export async function testWorker(name: string) {
   return unwrap(await api.POST('/api/settings/workers/{name}/test', { params: { path: { name } } }))
 }
 
-/** Forgets a worker that is gone. 409 (worker-joined) while it is connected. */
-export async function removeWorker(name: string) {
-  return unwrap(await api.DELETE('/api/settings/workers/{name}', { params: { path: { name } } }))
+/** Forgets a worker that is gone, or revokes the key of one approved with its own. 409 (worker-joined) while one on a shared key is connected. Away from home it asks for the password first. */
+export function removeWorker(name: string) {
+  return withConfirm(async () => unwrap(await api.DELETE('/api/settings/workers/{name}', { params: { path: { name } } })), 'remove a worker')
 }
 
 /** Which machine takes a play. 409 (placement-configured) while the configuration sets it. */
@@ -83,4 +92,56 @@ export async function writeWorkerFile(key: string, body: WorkerFileRequest) {
 /** Revokes a key: every worker joined with it is cut off at once. Asks for the password away from home. */
 export function revokeWorkerKey(id: number) {
   return withConfirm(async () => unwrap(await api.DELETE('/api/settings/worker-keys/{id}', { params: { path: { id } } })), 'revoke a workers key')
+}
+
+// Machines asking to join. A machine with no key asks from the local
+// network and shows a four-character code; an admin approves it once, here
+// or by signing in on the machine, and the server makes it a key of its
+// own. A request lasts 10 minutes. The hub's reply lists the waiting ones,
+// so the Transcoding page still needs one request.
+
+/**
+ * Lets the machine in with the code typed from it: it gets a key of its
+ * own, kept on it, and tests itself. The server refuses another code
+ * (problem wrong-code). Asks for the password away from home.
+ */
+export function approveJoinRequest(id: string, code: string) {
+  return withConfirm(async () => unwrap(await api.POST('/api/settings/workers/requests/{id}/approve', { params: { path: { id } }, body: { code } })), 'approve a worker')
+}
+
+/**
+ * For the page an app opened: a grant the asking machine's own app
+ * redeems to finish the approval. It approves nothing here, so a link sent
+ * from another machine approves nothing either, and it takes no code: the
+ * machine proves itself by redeeming it with its own key. The same
+ * password step as approving.
+ */
+export function grantJoinRequest(id: string) {
+  return withConfirm(async () => unwrap(await api.POST('/api/settings/workers/requests/{id}/grant', { params: { path: { id } }, body: {} })), 'approve a worker')
+}
+
+/**
+ * Takes back a grant the machine's app hasn't redeemed, for a page left
+ * without it: `cancelled` once none is out (the request waits on as it
+ * was), `gone` once the request has (the hub says how it ended).
+ * `keepalive` for a page that is closing, so the call outlasts it.
+ */
+export async function cancelWorkerGrant(id: string, keepalive = false): Promise<'cancelled' | 'gone'> {
+  const res = await api.DELETE('/api/settings/workers/requests/{id}/grant', { params: { path: { id } }, keepalive })
+  if (res.response.status === 404) return 'gone'
+  unwrap(res)
+  return 'cancelled'
+}
+
+/** Says no: the request goes, and neither the machine nor its address may ask again for a day. */
+export async function turnAwayJoinRequest(id: string) {
+  await unwrap(await api.POST('/api/settings/workers/requests/{id}/turn-away', { params: { path: { id } } }))
+}
+
+/** Ends a turned-away machine's hold, so it and its address may ask again. */
+export async function letAskAgain(id: string) {
+  const res = await api.DELETE('/api/settings/workers/holds/{id}', { params: { path: { id } } })
+  // Not there: another admin lifted it, or its time is up. Either way it can ask again, as asked.
+  if (res.response.status === 404) return
+  unwrap(res)
 }
