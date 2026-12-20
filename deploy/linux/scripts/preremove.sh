@@ -20,6 +20,13 @@ esac
 package=@PACKAGE@
 if [ "$package" = watchmymedia ]; then
   units="watchmymedia.service watchmymedia-worker.service"
+  # dnf swap, or an install with --allowerasing, installs the worker's
+  # package before it removes this one, whose removal then comes after the
+  # worker started: its service, the same file, is the worker's package's
+  # now, and stays on. update-worker is the worker's package's alone.
+  if [ -e /usr/lib/watchmymedia/update-worker ]; then
+    units=watchmymedia.service
+  fi
 else
   # update-worker's timer is systemd's alone, and gone once stopped.
   if [ -d /run/systemd/system ]; then

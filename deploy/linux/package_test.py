@@ -890,6 +890,19 @@ class SourceFilesTest(unittest.TestCase):
             self.texts = {path: (tmp / path.lstrip('/')).read_text() for path in left}
             return made, result.stdout.replace(str(tmp), ''), left
 
+    def test_the_servers_removal_leaves_the_worker_installed_in_its_place_running(self):
+        # dnf swap installs the worker's package, which starts the worker,
+        # before it removes the server's: the server's removal then stops
+        # the server alone. update-worker is the worker's package's file.
+        update_worker = '/usr/lib/watchmymedia/update-worker'
+        for removal in ('0', 'remove'):
+            with self.subTest(removal=removal):
+                made, _, _ = self.calls('preremove.sh', SERVER, removal, files=(update_worker,))
+                self.assertEqual(['systemctl stop watchmymedia.service', 'systemctl disable watchmymedia.service'], made)
+                made, _, _ = self.calls('preremove.sh', SERVER, removal)
+                self.assertIn('systemctl stop watchmymedia-worker.service', made)
+                self.assertIn('systemctl disable watchmymedia-worker.service', made)
+
     def test_the_servers_package_never_turns_the_worker_on(self):
         # Its worker is off until someone turns it on: an install enables and
         # starts the server alone, an update restarts the worker only if it

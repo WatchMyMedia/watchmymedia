@@ -142,7 +142,10 @@ is 1.9.(P + 1), and from `v1.7.0` `v1.M.P` is 1.(M + 3).P (`v1.8.0` is 1.11.0).
     and conflicts with `watchmymedia`, which conflicts with it, since both
     install those files. Its install enables and starts the worker, which
     asks its server to join, and its update path unit; the server's
-    package never turns the worker on. One set of scripts serves both
+    package never turns the worker on. `dnf swap` and `--allowerasing`
+    install the new package before removing the old one, so the server's
+    removal leaves the worker's service alone where `update-worker` (the
+    worker's package's file) is there. One set of scripts serves both
     packages, branching on `package=`. A removal of one keeps what the
     other, installed in its place, uses: the worker's folder while a
     worker's service is installed, and the apt entry it set aside, which

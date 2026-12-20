@@ -487,7 +487,24 @@ else
   rpm -i "$current"
   check_running
   check_repository
-  rpm -e watchmymedia
+
+  # One transaction installs the worker's package and then removes the
+  # server's: the worker's install starts the worker before the server's
+  # removal runs, which must leave the worker's service alone.
+  step "dnf swap from the server to the worker leaves the worker on"
+  # WatchMyMedia's own repository isn't there to be read in this test.
+  dnf swap -y --disablerepo='*' watchmymedia "$worker_package" >/tmp/wmm-swap.log 2>&1 \
+    || { cat /tmp/wmm-swap.log; fail "dnf swap"; }
+  check "the swap installed the worker's package" installed watchmymedia-worker
+  refute "and removed the server's" installed watchmymedia
+  check "the worker's service is enabled" systemctl is-enabled --quiet watchmymedia-worker.service
+  state=$(systemctl show -p ActiveState --value watchmymedia-worker.service)
+  case $state in
+    active | activating) pass "and started ($state)" ;;
+    *) systemctl status --no-pager watchmymedia-worker.service || true; fail "the worker's service is $state" ;;
+  esac
+  check "its update path unit is on" systemctl is-active --quiet watchmymedia-worker-update.path
+  rpm -e watchmymedia-worker
 fi
 
 if [ "$kind" = deb ]; then
