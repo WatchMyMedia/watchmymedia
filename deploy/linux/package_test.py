@@ -725,6 +725,24 @@ class SourceFilesTest(unittest.TestCase):
             self.assertIn(f'`{user}` with either Linux package', guide.replace('\n', ' '))
             self.assertIn(f'setfacl -R -m u:{user}:rX', guide)
 
+    def test_the_guide_names_the_encoders_the_server_tries_on_linux(self):
+        # The worker's sandbox opens what those encoders need, and nothing
+        # for others: the guide says which they are.
+        probe = (HERE.parents[1] / 'server/internal/playback/hardware_probe.go').read_text()
+        order = re.search(r'order := \[\]string\{([^}]*)\}', probe).group(1)
+        names = {'nvenc': 'NVENC', 'qsv': 'Quick Sync', 'vaapi': 'VA-API', 'rkmpp': "Rockchip's encoder"}
+        tried = [names[each] for each in re.findall(r'"([a-z]+)"', order)]
+        guide = (HERE.parents[1] / 'docs/workers.md').read_text().replace('\n', ' ')
+        said = re.search(r'On Linux the server converts with (.+?), not with', guide).group(1)
+        self.assertEqual(tried, [name for name in names.values() if name in said])
+        self.assertEqual(sorted(tried, key=said.index), tried)
+        # AMF is in Windows' order alone.
+        self.assertIn('"amf"', re.search(r'case "windows":\s*order = \[\]string\{([^}]*)\}', probe).group(1))
+        self.assertNotIn('"amf"', order)
+        # nvidia-modprobe -u -c=0 makes the unified-memory module's device.
+        self.assertRegex(guide, r'`-u` names the unified-memory module.*`-c=0`.*`/dev/nvidia-uvm`')
+        self.assertNotIn('makes `/dev/nvidia0`', guide)
+
     def test_an_account_made_by_hand_has_the_same_groups(self):
         # Where systemd-sysusers is missing or fails, as in a minimal
         # container, useradd makes the accounts, in the same groups: the

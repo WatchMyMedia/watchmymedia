@@ -547,10 +547,11 @@ have systemd run it, outside the sandbox, before each start of the worker:
 ExecStartPre=+/usr/bin/nvidia-modprobe -u -c=0
 ```
 
-(`-u` loads the module and makes its devices, `-c=0` makes `/dev/nvidia0`; `command -v
-nvidia-modprobe` says where it is, if not in `/usr/bin`.) The server converts with NVENC,
-Quick Sync, VA-API and Rockchip's encoder, not with a V4L2 encoder such as a Raspberry Pi's,
-so there is nothing to open for one.
+(`-u` names the unified-memory module, which it loads, and with `-c=0` it makes that
+module's device, `/dev/nvidia-uvm`; `command -v nvidia-modprobe` says where it is, if not in
+`/usr/bin`.) On Linux the server converts with NVENC, Quick Sync, VA-API (which AMD's GPUs
+use there: AMF is for Windows) and Rockchip's encoder, not with a V4L2 encoder such as a
+Raspberry Pi's, so there is nothing to open for one.
 
 For a library under `/home`, `ProtectHome=read-only`. To lift the device and system call
 limits altogether, to see whether they are what stops a GPU:
