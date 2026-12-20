@@ -14,7 +14,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
 )
 
 // The worker's control address: a loopback HTTP address the Mac and
@@ -474,9 +473,12 @@ func controlHandler(c *Client, token, user string) http.Handler {
 			showedToken(r.Context())
 		case user != "" && sameKey(given, user):
 			if !userMay(r) {
+				// What showed no token it may use keeps no connection open.
+				w.Header().Set("Connection", "close")
 				refuseControl(w, http.StatusForbidden, "forbidden", errors.New("the token in control-admin.json, which Administrators read"))
 				return
 			}
+			showedUsersToken(r.Context())
 		default:
 			// What showed no token keeps no connection open.
 			w.Header().Set("Connection", "close")

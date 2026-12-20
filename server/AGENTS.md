@@ -48,6 +48,7 @@ Under `internal/`:
 | `streamtest` | Test-only aggregate/per-viewer HTTP media shaper for `cmd/livetvfixture`; never wire it into the production server. `make streaming-check` runs the isolated F0/F1 harness. |
 | `upload` | Production remote media upload accounting, start reservations, bounded response pacing and download priority. The API middleware covers old/anonymous media routes too; `streamtest` remains fixture-only. |
 | `stallreset` | Resets the connection of a response whose bytes stop reaching the client, read from the kernel's counters (`TCP_INFO` and `SIOCOUTQ` on Linux, `TCP_CONNECTION_INFO` on macOS; nothing on Windows). `internal/api`'s `resetStalledMedia` uses it for file playback's and Live TV's playlists and segments |
+| `tcptable` | Windows' table of TCP sockets with the process that owns each (`GetExtendedTcpTable`), which any account may read: which process holds a port the service wants (`portHeldByOther` in `cmd/server`), and which is at the other end of a connection to a worker's control address (`connSessions`). The one reader of it |
 | `ffexec` | Runs every ffmpeg and ffprobe: its own process group, killed with the server, the end of stderr kept |
 | `replace` | Replaces a file whole by renaming a finished one over it where a reader may hold it open (`replace.File`): what a worker's run sends into a session's folder, and the files a worker writes for its app. Windows refuses such a rename while the file is open or being renamed away, so a refusal is tried again with a growing wait, about a third of a second in all; readers read the whole file and close at once, or claim it by renaming it away first (`openPlaylist`) |
 | `workers` | Other machines on the local network converting this server's plays. The keys they join with (`Keyring`): the configuration's (`WATCHMYMEDIA_WORKERS_KEY`, which `watchmymedia worker-key` makes) and those an admin makes, each standing for an Ed25519 key pair drawn from it (`sharedPair`, HKDF-SHA-256), kept as its public key in `worker_keys` and in memory, so no request reads them and nothing kept proves a join. A key made before keys stood for key pairs is kept as its SHA-256 until it is bound (`Keyring.Bind`, one statement, the first bind wins, the SHA-256 then replaced by the public key's): by a worker of an older version, which sends the key itself, whenever it comes, or by a worker's proof that it knows the SHA-256 over its hello and the public key it binds (`bindProof`), until the `bind_by` that 00068 gave it, 30 days on. Logs name a key by its name and ID, never its hash. The server's side (`Server`), which does nothing until a worker joins: the routes under `/api/worker/`, answered in front of the API's router (`Front`) while there is a key and only from the local network, the workers that joined, and a `playback.Placer` with a `playback.Machine` for each worker. The worker's side (`Client`, run by `watchmymedia worker`): it joins, builds each run's arguments itself (`playback.UnmarshalJob`, `Job.Args` with its own capabilities and paths), reads the library file itself where it has it (`direct.go`) or through a loopback `source` that holds the run's token, draws a text track burned in from the file from a copy of the track alone (`Subtitles.BurnIn`), and sends what ffmpeg makes back with `playback.RunSender`. `internal/workers/startup` writes what starts a worker (a Kubernetes DaemonSet through the vendor's device plugin or mounting `/dev/dri`, `docker run`'s env file and command, Compose, the Linux package's `worker.env`) from templates embedded once: the admin API writes it with a new key filled in, and `make worker-examples` writes the examples in `deploy/workers` (`TestExamplesAreCurrent`), keyless for `docker run` and the Linux package, whose machine asks to join. `internal/workers/claim` is a Mac worker's launch daemon, which runs it before anyone logs in as the account that claimed the machine (`WATCHMYMEDIA_WORKER_RUN_AS=owner`; `claim.sock`, whose peer's uid it reads, four connections an account at most of its 16 (`TestSocketSharedBetweenAccounts`), and `owner` in the daemon's folder under `/Library/Application Support`). It runs only when that folder and `owner` are root's alone, neither a link nor written by others (`TestFolderIsRoots`), and starts the owner it names only while it is an administrator, never root (`TestKeptOwnerIsAnAdministrator`). Root opens nothing in the owner's `data/`: it makes the folder new, gives the opened folder to the owner, and the worker it starts (`WATCHMYMEDIA_WORKER_DAEMON_CHILD=1`) writes and rotates its own `worker.log` (`claim.OpenLog`); a link planted there is never followed as root (`TestRootOpensNothingInData`). The daemon keeps its own log, which launchd opens (`claim.DaemonLog`), to 5 MB and one older file (`claim.KeptLog`), only while its standard error is that one file (`TestKeptLog`). The worker it starts says which version it needs on a socket it inherits (`claim.PipeEnv`, descriptor 3), never in `data/`: root checks it again (`internal/workers/floor`, whose release versions have no number with a leading zero, as `deploy/release/floor.sh` holds a tag) before handing it to `Service.Want`, and `Service.Tell` sends back how installing goes, which the status's `update` shows as `state`, `error`, `detail` (a short code saying more of the error, as `too_old` with `not_out`) and `retryAt` (`TestDaemonPipe`, `TestPipeStateLines`); an updater an app starts reports the same with `POST /api/control/update`. `internal/workers/macupdate` is that installer, for both: the daemon runs it as root (`Root`, given the version by `Service.Want`, draining the worker with `Service.Quiesce`, which never cuts a play off: past `Ceiling` the update waits; the daemon stops for launchd only once the installer is done, `wireDaemon`), and the app starts `watchmymedia worker-update <version>` as the person logged in, never as root (`App`), which installs only what `update.json` names (`workers.UpdateTo`, read again just before the swap), waits until nothing runs from the bundle (each process's program as the kernel gives it), swaps and opens the app again. It finds the version in the Mac feed (`FeedURL`, `Host` alone, no redirect off it; no variable or flag changes them, tests give their own), which keeps the newest ten releases of each channel, so an older one is `not_out` with `too_old`. It checks the download against the Ed25519 key and the copy staged from the image against the team and identifier compiled in (`macos/updater-flags.sh`; a build without them has no installer and says `no_installer`), requires the app's service plist (`ServicePlist`) to carry exactly the launch constraint of that team and the helper's identifier (`<identifier>.watchmymedia`, which the helper's requirement names too), so launchd runs no other helper as root (`not_signed` with `launch_constraint`; `internal/workers/macupdate/testdata/service-constraint.json` holds the release's, which the Mac app's own test reads, `TestTheReleasesLaunchConstraintIsTheAppsOwn`), checks the copy again after the wait for plays, holds the staging folder and the app's folder by their handles and swaps it in with `RENAME_SWAP`, undoes a swap whose names don't then hold the copy and the app it started from (`TestAnotherFolderAtTheAppsNameIsLeftAlone`), then checks the app in place and swaps the old one back if it fails (`TestATamperedCopyIsNotInstalled`). It refuses a copy with a file also named outside it, and keeps the old app (`kept` in its folder) until the new program's first start checks the app again before anything runs from it (`Installer.Confirm`, from the daemon and from an app's worker), which puts the old one back when it fails (`TestTheNextStartPutsBackAnAppWrittenAfterItsChecks`): in the app's way another process of the person's account can write a file of the copy it opened before the last check. Where the daemon runs the worker, `worker-update` stands aside. Images are attached with `diskutil` from macOS 26, `hdiutil` before, and `ditto --noqtn` keeps a quarantine on macOS 27.3, so the copy has it taken off. Its record backs off per version (an hour, doubling to a day) and limits installs that succeed to three an hour and six a day (`limit`); an installed app whose program starts as another version is that version's failure, `wrong_version`, found once and tried again after the back-off; its decisions (feed, versions, signature, record and back-off) are plain Go tested everywhere, and the system's tools are behind `System` (`Mac`), whose real tests mount throwaway ad hoc images (`TestWholePathUpAndDown`, `stage_darwin_test.go`). `startup.CheckServer` refuses an address for the server that isn't on the local network |
@@ -652,7 +653,15 @@ minutes have its joins refused with 429 until they have passed (in memory,
 bounded). A worker not seen for a week leaves the list when a worker joins
 or the list is read: nothing runs in the background for workers, and a
 server whose workers never joined starts no goroutine or timer
-(`TestNewServerStartsNothing`); `BenchmarkFront` and `BenchmarkPlace`
+(`TestNewServerStartsNothing`). What it does off a request's path (a
+left worker's record, a request's sign-ins told how it ended) runs through
+`Server.bg`, which `Close` waits for and then starts nothing more, so
+nothing touches the database once `Close` has returned
+(`TestCloseWaitsForWhatTouchesTheDatabase`, `TestNothingStartsAfterClose`;
+Windows refused to remove a test's database while a left worker's record
+was still being written), and `serve` closes the database last, after it
+(`lastToClose` in `cmd/server/shutdown.go`,
+`TestDatabaseClosesAfterTheWorkersServer`). `BenchmarkFront` and `BenchmarkPlace`
 measure what workers cost a request and a play's start, with no key and
 with workers. Revoking a key forgets at once the workers
 joined with it. A worker's first SIGTERM drains it (`Client.Drain`): it
@@ -680,7 +689,8 @@ asks as with its four-character code, and where an admin approves it;
 `DELETE` withdraws it. Both take the request's secret, and only from the
 address it was made from, which a waiting request follows when its
 machine asks again from another in its /64 (`TestAskAgainFromANewAddress`,
-`TestWithdrawOnlyFromItsAddress`).
+`TestWithdrawOnlyFromItsAddress`); a worker whose answer is refused at a
+new address asks again (`TestWorkerAsksAgainOnceItsAddressMoves`).
 What a machine states about itself (name, model, GPU, system) keeps only
 what prints (`statedText`), so no control or direction character turns
 it around on a page; a name of dots alone, which a page's URL would lose,
@@ -725,7 +735,12 @@ holds nothing of a bound key to prove it knows it. It keeps that pin, as a
 worker with its own key does: another key at the address is
 `server_changed`, never pinned in its place, and `watchmymedia worker
 leave` forgets it (`TestSharedKeyKeepsItsServer`). A hello is used once, from the
-address that asked, within 30 s. The server's half signs the outcome,
+address that asked, within 30 s, and an address group holds 16 joins' hellos
+at most, dropping its own oldest, so no address pushes out another's
+(`joinHellosPerAddress`, `TestJoinHellosKeptPerAddress`); past 64, joins'
+or asks', the oldest of the group holding the most goes, so addresses
+together push out a machine's only once none holds more than its group,
+which takes 64 groups (`TestHellosFromManyAddresses`). The server's half signs the outcome,
 its ID and its version over the worker's nonce (`serverSays`), and its
 refusals that the machine is removed or unknown are signed the same way
 (`refuseSigned`): a worker forgets its key, asks again or writes
@@ -828,13 +843,32 @@ what installs it, with the full token). On Windows `control.json` holds a token
 everyone signed in may read, which only reads the status, changes settings
 and retests, and `control-admin.json` the full one, for administrators and
 the account, set as each file is made (`createFile`). Any account can
-connect to a loopback port, and nothing in a TCP connection says whose it
-is (no system offers the account behind a source port to a program in
-one call), so of its 32 connections those that haven't shown the full
-token hold 16 at most, the oldest closed to take the next, and one that
-showed it is never closed to make room (`controlListener`,
-`TestControlKeepsAPlaceForTheApp`). The worker's
-folder is made the same way (`MakeFolder`), with an access list its
+connect to a loopback port, so of its 32 connections, those that haven't
+shown the full token hold 16 at most, and one that showed it is never
+closed to make room; past the 16 the oldest that sent nothing is closed to
+take the next (`controlListener`, `TestControlKeepsAPlaceForTheApp`), and
+one that showed the users' token only when all 16 have
+(`TestControlKeepsTheUsersHeldStatus`): on Windows, the oldest of the
+session holding the most, so another session's connections close the
+tray's held status only once no session holds more than the tray's, which
+takes 16 sessions (`TestControlClosesFromTheBusiestSession`). The session
+is that of the process at the other end, from the TCP table and the list
+of processes (`connSessions`), read only once the 16 are full, and only
+for connections not read before. The worker service's own account
+(`NT SERVICE\...`) may not open another account's process or its token,
+which `ProcessIdToSessionId` does, but needs neither: a service made as
+such an account on hosted Windows CI reads the runner's session that way
+(`TestServiceAccountReadsSessions`). Linux would say whose a connection
+is (sock_diag, `/proc/net/tcp`) and macOS through no public call; the
+apps are on Macs and PCs, and a Mac's worker runs as the account that
+uses it.
+A request refused for its token (401, or 403 for the users' token on a
+route only the full token may use) closes its connection
+(`TestControlRefusalClosesItsConnection`). A new connection has shown
+nothing yet, so a flood of thousands of connections a second can close
+one before its request is read (2 of 3000 requests, with 32 threads
+opening 23,000 a second); the apps read the status again. The worker's
+folder is made as those files are (`MakeFolder`), with an access list its
 contents inherit, since one made in ProgramData lets every user add
 files; a folder that is there already is refused when it lets users
 write, is a link or junction, or is owned by anyone but SYSTEM,
@@ -1196,7 +1230,11 @@ ffmpeg's muxer does. A run's edit list places it to the millisecond, so its
 times are snapped onto that grid (`soundIndex.gridSnap`). A request takes
 its sound from a run that has it before the one still making it, and the
 sound goes on from a stopped run only when no other run has or makes it
-(`TestSoundGoesOnOnce`). `TestPackagedSoundGoesOnAfterPausesAndSeeks` holds a
+(`TestSoundGoesOnOnce`). A sound run's ffmpeg exits before the session
+reads what it made last (`watchSound` waits for the lock that a seek holds
+while it waits for the run), so a request that finds the session's run
+ended and unread reads it first (`readLast`, `TestSoundFromARunJustEnded`):
+it once started a second run there. `TestPackagedSoundGoesOnAfterPausesAndSeeks` holds a
 play through pauses, seeks and deleted sound to the times of a play
 straight through. A Matroska file's
 decode times and sound grid are worked out as ffmpeg's are, from each
@@ -1365,6 +1403,13 @@ waits on timers runs in a synctest bubble on an in-memory server
   (`WMM_UPDATE_GOLDEN=1`) still writes them to `testdata/` for the next
   build to embed; files in `t.TempDir()` are outside the module and don't
   count.
+- A test that hands code a descriptor the code closes, as `ReadKeyFD`
+  closes the one it inherits, hands it a copy (`dupFD` in
+  `internal/config`) and never closes it too. Closed twice, the second
+  close finds the number reused: on Windows a runtime thread's event
+  was closed, and `internal/config`'s test binary crashed in the
+  scheduler (`fatal error: unexpected signal during runtime execution`
+  at `runtime.wirep(0x0)`, 2026-12-20). Check the test's own closes.
 - Write a script that stands in for ffmpeg or ffprobe with
   `ffexectest.WriteScript` (`internal/ffexec/ffexectest`), not `os.WriteFile`.
   Linux refuses to run a file a process still has open for writing, and a

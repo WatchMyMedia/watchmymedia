@@ -650,6 +650,15 @@ func (c *Client) await(ctx context.Context, made askReply) (approved bool, again
 			c.log.Info("this machine's request is no longer waiting")
 			c.set(func(st *ControlStatus) { st.State, st.Error, st.Code, st.ExpiresAt = Asking, ErrExpired, "", nil })
 			return false, time.Second
+		case status == http.StatusForbidden:
+			// Answered only to the address it asked from: this machine's
+			// address changed. A hello finds whether it was approved, or it
+			// asks again, which moves its request to where it is now.
+			answered = true
+			c.log.Info("this machine's address changed while it waited; asking again")
+			// Not waiting with a code until it asks again, for a second.
+			c.set(func(st *ControlStatus) { st.State, st.Error, st.Code, st.ExpiresAt = Asking, "", "", nil })
+			return false, time.Second
 		case err != nil:
 			c.log.Warn("worker can't hear whether it was approved; asking again", "err", err)
 			if !sleep(ctx, min(5*time.Second, time.Until(made.until))) {

@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -706,5 +707,89 @@ func TestRequestTimedOnTheWorkersClock(t *testing.T) {
 	}
 	if n := f.asks.Load(); n != 1 {
 		t.Errorf("asked %d times", n)
+	}
+}
+
+// A worker whose IPv6 address changes within its /64 while it waits has
+// its held answer refused (403) at the new address, and asks again, which
+// moves its request there: approved then, it hears it and joins. Before,
+// it took the 403 as a failed read and held the answer again every 5 s
+// until its ten minutes ran out. Its apps never see it waiting without
+// its code: it is asking until it asks again, where it had shown waiting
+// with no code for a second.
+func TestWorkerAsksAgainOnceItsAddressMoves(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	routes := p.http.Config.Handler
+	var at atomic.Value
+	at.Store("[fd00:1:2:3::10]:40000")
+	refused := make(chan struct{})
+	refusal := sync.OnceFunc(func() { close(refused) })
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/server" {
+			_ = json.NewEncoder(w).Encode(map[string]string{"id": serverID, "name": "Robin's Server", "version": "test"})
+			return
+		}
+		r.RemoteAddr = at.Load().(string) //nolint:forcetypeassert // only strings are stored
+		rec := &statusOf{ResponseWriter: w}
+		routes.ServeHTTP(rec, r)
+		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, askPath+"/") && rec.code == http.StatusForbidden {
+			refusal()
+		}
+	}))
+	t.Cleanup(front.Close)
+	c := runWorker(t, ClientConfig{Server: front.URL, Name: "attic", Install: InstallDeb, Dir: t.TempDir(), Caps: nvenc})
+	st := waitStatus(t, c, "waiting", inState(Waiting))
+	// What the apps see, from here until it joins.
+	seen := make(chan ControlStatus, 64)
+	go func() {
+		defer close(seen)
+		for s := st; s.State != Joined; {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			next := c.StatusAfter(ctx, s.Rev, 30*time.Second)
+			cancel()
+			if next.Rev == s.Rev {
+				return
+			}
+			s = next
+			seen <- s
+		}
+	}()
+	// The address moves, and the answer held from the old one is cut.
+	at.Store("[fd00:1:2:3::99]:40000")
+	front.CloseClientConnections()
+	select {
+	case <-refused:
+	case <-time.After(15 * time.Second):
+		t.Fatal("no held answer was refused at the new address")
+	}
+	if _, err := p.srv.Approve(context.Background(), st.Request, st.Code, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, c, "joined", inState(Joined))
+	if list := p.srv.Requests(); len(list) != 0 {
+		t.Errorf("requests left: %+v", list)
+	}
+	for s := range seen {
+		if s.State == Waiting && (s.Code == "" || s.ExpiresAt == nil || s.Request == "") {
+			t.Errorf("the apps saw it waiting without its request: %+v", s)
+		}
+	}
+}
+
+// statusOf passes a response on and keeps its status.
+type statusOf struct {
+	http.ResponseWriter
+	code int
+}
+
+func (s *statusOf) WriteHeader(code int) {
+	s.code = code
+	s.ResponseWriter.WriteHeader(code)
+}
+
+func (s *statusOf) Flush() {
+	if f, ok := s.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
 	}
 }

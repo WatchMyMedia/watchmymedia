@@ -8,7 +8,6 @@ package main
 
 import (
 	"context"
-	"encoding/binary"
 	"fmt"
 	"io"
 	"log/slog"
@@ -18,12 +17,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 
 	"watchmymedia/server/internal/config"
+	"watchmymedia/server/internal/tcptable"
 )
 
 // isService reports whether the Service Control Manager started this
@@ -169,8 +168,6 @@ func logToFile() error {
 	return nil
 }
 
-var getExtendedTCPTable = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("GetExtendedTcpTable")
-
 // portHeldByOther reports whether another process listens on port, on any
 // address, IPv4 or IPv6. Windows can let the server's listen on [::]:port
 // succeed beside another program's: on CI's runner it did beside
@@ -179,7 +176,7 @@ var getExtendedTCPTable = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("GetE
 // table Windows doesn't give counts as no one's.
 func portHeldByOther(port int) bool {
 	self := uint32(os.Getpid())
-	for _, family := range []uintptr{windows.AF_INET, windows.AF_INET6} {
+	for _, family := range []uint16{windows.AF_INET, windows.AF_INET6} {
 		for _, pid := range listenerPIDs(family, port) {
 			if pid != self {
 				return true
@@ -191,34 +188,15 @@ func portHeldByOther(port int) bool {
 
 // listenerPIDs are the processes listening on port in one address family,
 // from Windows' table of listeners and the processes that own them.
-func listenerPIDs(family uintptr, port int) []uint32 {
-	const ownerPIDListener = 3 // TCP_TABLE_OWNER_PID_LISTENER
-	var size uint32
-	_, _, _ = getExtendedTCPTable.Call(0, uintptr(unsafe.Pointer(&size)), 0, family, ownerPIDListener, 0)
-	if size == 0 {
+func listenerPIDs(family uint16, port int) []uint32 {
+	rows, err := tcptable.Read(family, tcptable.Listeners)
+	if err != nil {
 		return nil
-	}
-	buf := make([]byte, size+1024) // room for listeners opened since
-	size = uint32(len(buf))
-	if r, _, _ := getExtendedTCPTable.Call(uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)), 0, family, ownerPIDListener, 0); r != 0 {
-		return nil
-	}
-	// A MIB_TCPROW_OWNER_PID is six DWORDs, the port (in network order)
-	// third and the process last; a MIB_TCP6ROW_OWNER_PID is 56 bytes, with
-	// the port at 20 and the process at 52.
-	rowSize, portAt, pidAt := 24, 8, 20
-	if family == windows.AF_INET6 {
-		rowSize, portAt, pidAt = 56, 20, 52
 	}
 	var out []uint32
-	n := int(binary.LittleEndian.Uint32(buf))
-	for i := range n {
-		row := buf[4+i*rowSize:]
-		if len(row) < rowSize {
-			break
-		}
-		if int(binary.BigEndian.Uint16(row[portAt:])) == port {
-			out = append(out, binary.LittleEndian.Uint32(row[pidAt:]))
+	for _, r := range rows {
+		if int(r.Local.Port()) == port {
+			out = append(out, r.PID)
 		}
 	}
 	return out

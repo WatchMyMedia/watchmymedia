@@ -198,15 +198,20 @@ func TestFetchStoresListings(t *testing.T) {
 		t.Fatal("33.1 isn't in the feed")
 	}
 	channels, _ := e.live.Channels(e.ctx, false)
+	// What is on is measured against the clock either side of decorating:
+	// one read after it would find a programme that ended in between, as
+	// at a half hour, still said to be on.
+	decorating := time.Now()
 	if err := e.g.Decorate(e.ctx, channels); err != nil {
 		t.Fatal(err)
 	}
+	decorated := time.Now()
 	for _, c := range channels {
 		listed := c.Number != "33.1"
 		if (c.Now != nil) != listed || (c.Next != nil) != listed {
 			t.Errorf("%s now/next = %v %v", c.Number, c.Now, c.Next)
 		}
-		if c.Now != nil && (c.Now.Start.After(time.Now()) || !c.Now.End.After(time.Now()) || !c.Next.Start.After(time.Now())) {
+		if c.Now != nil && (c.Now.Start.After(decorated) || !c.Now.End.After(decorating) || !c.Next.Start.After(decorating)) {
 			t.Errorf("%s now = %v–%v, next %v", c.Number, c.Now.Start, c.Now.End, c.Next.Start)
 		}
 		if (c.LogoURL != "") != (listed && c.Number != "42.3") {

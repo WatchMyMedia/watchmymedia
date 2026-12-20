@@ -93,9 +93,13 @@ type Server struct {
 	folders   func(context.Context) ([]string, error)
 	subtitles *playback.Subtitles
 	bus       *events.Bus
+	// bg is what the server does in the background, which Close waits
+	// for.
+	bg background
 	// asks are the machines asking to join, in memory only, and the
 	// holds on those turned away, kept in the settings too (saveHolds,
-	// one save at a time); hellos the joins begun.
+	// one save at a time); hellos the joins begun, joinHellosPerAddress
+	// an address group at most.
 	asks       asks
 	holdsSaved sync.Mutex
 	hellos     hellos
@@ -124,7 +128,7 @@ type Server struct {
 // behind Front, while the server has a key. It reads the admin's
 // Placement once, here.
 func NewServer(ctx context.Context, o Options) (*Server, error) {
-	s := &Server{asked: perAddress{limit: asksPerAddress, window: askWindow}, asking: hellos{perGroup: asksPerAddress}, keys: o.Keys, q: o.Queries, settings: o.Settings, version: o.Version, log: o.Log, local: o.Local, lostAfter: cmp.Or(o.LostAfter, lostAfter),
+	s := &Server{asked: perAddress{limit: asksPerAddress, window: askWindow}, asking: hellos{perGroup: asksPerAddress}, hellos: hellos{perGroup: joinHellosPerAddress}, keys: o.Keys, q: o.Queries, settings: o.Settings, version: o.Version, log: o.Log, local: o.Local, lostAfter: cmp.Or(o.LostAfter, lostAfter),
 		folders: o.Folders, subtitles: o.Subtitles, bus: o.Bus, mux: http.NewServeMux(), now: time.Now, workers: map[string]*worker{}, jobs: map[string]*job{}}
 	if s.log == nil {
 		s.log = slog.New(slog.DiscardHandler)
@@ -234,13 +238,45 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mux.ServeHTTP(w, r)
 }
 
-// Close forgets every worker, ending their runs.
+// Close forgets every worker, ending their runs, and returns once what
+// the server does in the background has ended (each worker's record
+// saying when it left, a request's sign-ins told how it ended), so
+// nothing it does touches the database after; it starts no more of it.
 func (s *Server) Close() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	for _, wk := range s.workers {
 		s.dropLocked(wk, "the server is stopping")
 	}
+	s.mu.Unlock()
+	s.bg.close()
+}
+
+// background is what a server does off its requests' paths, which Close
+// waits for.
+type background struct {
+	mu     sync.Mutex
+	closed bool
+	runs   sync.WaitGroup
+}
+
+// do runs f in a goroutine of its own, unless the server is closed, and
+// says whether it did.
+func (b *background) do(f func()) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return false
+	}
+	b.runs.Go(f)
+	return true
+}
+
+// close starts nothing more and waits for what runs.
+func (b *background) close() {
+	b.mu.Lock()
+	b.closed = true
+	b.mu.Unlock()
+	b.runs.Wait()
 }
 
 // Place holds a place for a play where the admin's Placement puts it: on
@@ -473,7 +509,7 @@ func (s *Server) dropLocked(wk *worker, why string) {
 	// Its record notes it was seen only every few minutes while joined; it
 	// says when it left, for the admin's "last heard".
 	name, at := wk.Name(), s.now()
-	go s.seen(context.Background(), name, at)
+	s.bg.do(func() { s.seen(context.Background(), name, at) })
 }
 
 func (s *Server) join(w http.ResponseWriter, r *http.Request) {

@@ -148,9 +148,9 @@ type User struct {
 	// ForApproval is the ID of the machine's request the sign-in was
 	// made to approve (Client.ForApproval), "" for any other. Not sent.
 	ForApproval string `json:"-"`
-	ID      int64  `json:"id"`
-	Name    string `json:"name"`
-	IsAdmin bool   `json:"isAdmin"`
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	IsAdmin     bool   `json:"isAdmin"`
 	// MaxQuality is filled in where apps read it (getMe, the auth status),
 	// so the quality menu stops where the server would cap a play anyway.
 	MaxQuality string `json:"maxQuality,omitempty" required:"false" doc:"The highest quality this person can play (SD, 720p, 1080p or 4K), when an admin has limited it: offer nothing above it. Absent: any."`
