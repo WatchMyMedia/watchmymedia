@@ -110,11 +110,15 @@ type hello struct {
 	at      time.Time
 }
 
-// hellos are the joins begun, or the asks, by the server's nonce.
+// hellos are the joins begun, or the asks, by the server's nonce: at most
+// maxHellos, and past that the oldest of the address group (addrGroup)
+// holding the most is dropped, so addresses that say hello over and over,
+// together, drop a machine's only once none holds more than its group,
+// which takes maxHellos groups.
 type hellos struct {
-	// perGroup, when not 0, is the most kept from one address group
-	// (addrGroup): an address that says hello over and over drops its own
-	// oldest, never another machine's.
+	// perGroup, when not 0, is the most kept from one address group: an
+	// address that says hello over and over drops its own oldest, never
+	// another machine's.
 	perGroup int
 	mu       sync.Mutex
 	byKey    map[string]*hello
@@ -141,11 +145,25 @@ func (hs *hellos) add(h *hello) {
 		}
 	}
 	for len(hs.order) >= maxHellos {
-		hs.dropLocked(0)
+		hs.dropLocked(hs.mostLocked())
 	}
 	key := encodeBytes(h.nonceS)
 	hs.byKey[key] = h
 	hs.order = append(hs.order, key)
+}
+
+// mostLocked is where in order the oldest hello of the address group
+// holding the most is; of groups holding as many, the one whose hello is
+// oldest.
+func (hs *hellos) mostLocked() int {
+	count := map[string]int{}
+	most := 0
+	for _, k := range hs.order {
+		g := addrGroup(hs.byKey[k].from)
+		count[g]++
+		most = max(most, count[g])
+	}
+	return slices.IndexFunc(hs.order, func(k string) bool { return count[addrGroup(hs.byKey[k].from)] == most })
 }
 
 // dropLocked forgets the hello at i in order.

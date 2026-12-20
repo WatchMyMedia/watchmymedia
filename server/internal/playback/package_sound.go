@@ -229,6 +229,7 @@ func (v *vodState) indexSoundLocked(r *vodRun) {
 	}
 	// r.stopped and r.exitErr are set before done closes.
 	exited := r.finished()
+	r.readLast = r.readLast || exited
 	fail := func(err error) {
 		r.err = err
 		r.cancel()
@@ -395,6 +396,13 @@ func (v *vodState) soundMakingLocked(r *vodRun) bool {
 // time) to to (served time), the latest started first, or else the
 // session's run when it is making the sound from fromUs.
 func (v *vodState) soundServingLocked(fromUs, to int64) *vodRun {
+	// The session's run whose ffmpeg has exited since anything read it is
+	// read now, as watchSound does once it has the lock: until then it
+	// neither makes sound nor has what it made last, nor is it known to
+	// have made the sound to the end, and a request would start another.
+	if r := v.soundRun; r != nil && r.finished() && !r.readLast {
+		v.indexSoundLocked(r)
+	}
 	for _, r := range slices.Backward(v.soundRuns) {
 		if v.soundHasLocked(r, fromUs, to) {
 			return r

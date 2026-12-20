@@ -714,7 +714,9 @@ func TestRequestTimedOnTheWorkersClock(t *testing.T) {
 // its held answer refused (403) at the new address, and asks again, which
 // moves its request there: approved then, it hears it and joins. Before,
 // it took the 403 as a failed read and held the answer again every 5 s
-// until its ten minutes ran out.
+// until its ten minutes ran out. Its apps never see it waiting without
+// its code: it is asking until it asks again, where it had shown waiting
+// with no code for a second.
 func TestWorkerAsksAgainOnceItsAddressMoves(t *testing.T) {
 	t.Parallel()
 	p := newServer(t, "ffmpeg", x264)
@@ -738,6 +740,21 @@ func TestWorkerAsksAgainOnceItsAddressMoves(t *testing.T) {
 	t.Cleanup(front.Close)
 	c := runWorker(t, ClientConfig{Server: front.URL, Name: "attic", Install: InstallDeb, Dir: t.TempDir(), Caps: nvenc})
 	st := waitStatus(t, c, "waiting", inState(Waiting))
+	// What the apps see, from here until it joins.
+	seen := make(chan ControlStatus, 64)
+	go func() {
+		defer close(seen)
+		for s := st; s.State != Joined; {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			next := c.StatusAfter(ctx, s.Rev, 30*time.Second)
+			cancel()
+			if next.Rev == s.Rev {
+				return
+			}
+			s = next
+			seen <- s
+		}
+	}()
 	// The address moves, and the answer held from the old one is cut.
 	at.Store("[fd00:1:2:3::99]:40000")
 	front.CloseClientConnections()
@@ -752,6 +769,11 @@ func TestWorkerAsksAgainOnceItsAddressMoves(t *testing.T) {
 	waitStatus(t, c, "joined", inState(Joined))
 	if list := p.srv.Requests(); len(list) != 0 {
 		t.Errorf("requests left: %+v", list)
+	}
+	for s := range seen {
+		if s.State == Waiting && (s.Code == "" || s.ExpiresAt == nil || s.Request == "") {
+			t.Errorf("the apps saw it waiting without its request: %+v", s)
+		}
 	}
 }
 

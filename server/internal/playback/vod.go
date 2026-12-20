@@ -337,6 +337,9 @@ type vodRun struct {
 	// sound is the converted sound a sound run has made, for the
 	// packager (package_sound.go); nil for a run of the play.
 	sound *soundIndex
+	// readLast is that what a sound run made was read after its ffmpeg
+	// exited (indexSoundLocked).
+	readLast bool
 	// last is the end of the sound of the latest piece the run made that
 	// the session already had from another run, when another run's piece
 	// is to follow it: the frames the run's next piece may need to go on
