@@ -287,8 +287,18 @@ follow() {
       if after "$installed" "$version"; then verb=downgrade; else verb=install; fi
       # The package's override hides the repository's versions of the worker
       # from dnf's own upgrades; this command alone sees them.
-      dnf "$verb" -y -q --repo=watchmymedia --setopt=watchmymedia.metadata_expire=0 \
-        --setopt=watchmymedia.excludepkgs= "$package-$version" </dev/null || status=$?
+      said=$(dnf "$verb" -y -q --repo=watchmymedia --setopt=watchmymedia.metadata_expire=0 \
+        --setopt=watchmymedia.excludepkgs= "$package-$version" </dev/null 2>&1) || status=$?
+      [ -z "$said" ] || say "$said"
+      # --repo leaves out Fedora's own repositories, which a version needing
+      # something the machine lacks would take it from: then once more,
+      # reading them all.
+      if [ "$status" != 0 ] && say "$said" | grep -q 'nothing provides'; then
+        say "Version $version needs more than WatchMyMedia's repository has: trying again with the system's own."
+        status=0
+        dnf "$verb" -y -q --setopt=watchmymedia.metadata_expire=0 \
+          --setopt=watchmymedia.excludepkgs= "$package-$version" </dev/null || status=$?
+      fi
       ;;
   esac
 

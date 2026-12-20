@@ -40,9 +40,15 @@ STUBS = {
     # STATE/update-fails: apt's lists can't be read, or their lock is held.
     'apt-get': f'log "apt-get $*"; cat >/dev/null; [ "$1" = update ] && {{ [ ! -e "$STATE/update-fails" ]; exit; }}; {INSTALLS}',
     # dnf repo list --enabled: WatchMyMedia's repository, unless STATE/repo-off.
+    # STATE/needs-more: the version needs a package WatchMyMedia's
+    # repository alone doesn't have, as dnf5 says it.
     'dnf': ('case "$*" in "repo list --enabled -q watchmymedia") [ -e "$STATE/repo-off" ] '
             '|| printf "repo id      repo name\\nwatchmymedia WatchMyMedia\\n"; exit 0 ;; esac\n'
-            f'log "dnf $*"; cat >/dev/null; {INSTALLS}'),
+            'log "dnf $*"; cat >/dev/null; '
+            'case "$*" in *--repo=*) [ -e "$STATE/needs-more" ] && { echo "Failed to resolve the transaction:"; '
+            'echo "Problem: conflicting requests"; echo "  - nothing provides libnew.so.1()(64bit) needed by '
+            'watchmymedia-worker-3.4.0-1.x86_64 from watchmymedia"; exit 1; } >&2 ;; esac\n'
+            f'{INSTALLS}'),
     # STATE/run-fails: a timer's name systemd hasn't let go of yet.
     'systemctl': 'log "systemctl $*"',
     'systemd-run': 'log "systemd-run $*"; [ ! -e "$STATE/run-fails" ]',
@@ -600,14 +606,29 @@ class UpdateWorkerTest(unittest.TestCase):
         self.assertEqual([], made)
         self.assertEqual('3.3.0', self.installed())
 
+    def test_a_version_that_needs_more_than_the_repository_has_is_tried_with_every_repository(self):
+        # --repo leaves out Fedora's own repositories, where a version that
+        # needs a library the machine lacks would find it.
+        result, made = self.run_update('{"version":"3.4.0"}', kind='rpm', needs_more='')
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual([f'dnf install {DNF}3.4.0', f'dnf install {DNF.replace("--repo=watchmymedia ", "")}3.4.0'],
+                         [call for call in made if call.startswith('dnf')])
+        self.assertIn('nothing provides libnew.so.1', result.stdout)
+        self.assertIn("trying again with the system's own", result.stdout)
+        self.assertEqual('3.4.0', self.installed())
+        # Any other failure isn't tried that way.
+        result, made = self.run_update('{"version":"3.4.0"}', kind='rpm', fails='')
+        self.assertEqual(1, result.returncode)
+        self.assertEqual([f'dnf install {DNF}3.4.0'], [call for call in made if call.startswith('dnf')])
+
     def test_apt_and_dnf_read_nothing_from_its_input(self):
         code = SCRIPT.read_text().replace('\\\n', ' ')
         commands = [line for line in code.splitlines() if not line.lstrip().startswith('#')
                     and any(word in line for word in ('apt-get update', 'apt-get install', 'dnf "$verb"',
                                                       'dpkg --configure'))]
-        self.assertEqual(4, len(commands), commands)
+        self.assertEqual(5, len(commands), commands)
         for line in commands:
-            self.assertRegex(line, r'</dev/null( \|\| status=\$\?)?$', line)
+            self.assertRegex(line, r'</dev/null( 2>&1\))?( \|\| status=\$\?)?$', line)
 
     def test_only_the_unit_moves_the_worker(self):
         # The repositories hold several releases, so the system's own

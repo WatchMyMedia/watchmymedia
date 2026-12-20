@@ -374,6 +374,13 @@ class Checks:
             else:
                 self.assertEqual(['libva', 'libdrm', 'acl'], package.recommends)
                 self.assertIn('glibc 2.28', package.depends)
+                if name == WORKER:
+                    # update-worker installs a version from WatchMyMedia's
+                    # repository alone, and reads Fedora's too only once dnf
+                    # says nothing there provides what it requires: a new
+                    # requirement is a choice, made here.
+                    self.assertEqual(['glibc 2.28'], [item for item in package.depends
+                                                      if not item.startswith('rpmlib(')])
                 self.assertEqual('Eldwick Software', package.fields['Vendor'])
                 self.assertEqual('AGPL-3.0-only', package.fields['License'])
                 self.assertEqual('zstd', package.fields['Compressor'])
