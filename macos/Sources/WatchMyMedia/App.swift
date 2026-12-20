@@ -96,9 +96,11 @@ extension Color {
     static let brand = Color(red: 0x9b / 255, green: 0x2f / 255, blue: 0x2f / 255)
 
     /// A mark drawn on the window itself (a check, a selected tile's rim,
-    /// setup's step dots): the burgundy in Light Mode, and in Dark Mode
-    /// the brand's gold, which marks progress and selection on dark as the
-    /// web app's dark theme does; burgundy there is about 2:1.
+    /// setup's step dots): the brand's accent on light, its deep burgundy,
+    /// in Light Mode, and in Dark Mode the brand's gold, which marks
+    /// progress and selection on dark as the web app's dark theme does.
+    /// The fill's lighter burgundy is about 2.5:1 on macOS 26's grey
+    /// under a page, and 2:1 on Dark Mode's window.
     static let brandMark = Color(nsColor: .brandMark)
 }
 
@@ -106,6 +108,6 @@ extension NSColor {
     static let brandMark = NSColor(name: "brandMark") { appearance in
         appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             ? NSColor(srgbRed: 0xff / 255, green: 0xb6 / 255, blue: 0x12 / 255, alpha: 1)
-            : NSColor(srgbRed: 0x9b / 255, green: 0x2f / 255, blue: 0x2f / 255, alpha: 1)
+            : NSColor(srgbRed: 0x5a / 255, green: 0x14 / 255, blue: 0x14 / 255, alpha: 1)
     }
 }

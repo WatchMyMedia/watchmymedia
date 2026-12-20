@@ -135,9 +135,10 @@ final class WordingTests: XCTestCase {
     }
 }
 
-/// The brand's marks read on the window in both appearances: 3:1 at
-/// least, as a graphic needs, against the window and the grey under a
-/// page. The burgundy is about 2:1 on Dark Mode's window.
+/// The brand's marks read in both appearances: 3:1 at least, as a graphic
+/// needs, on every ground setup draws them on, on every macOS the app
+/// runs on. The fill's burgundy is about 2.5:1 on macOS 26's grey under a
+/// page, and 2:1 on Dark Mode's window.
 final class ContrastTests: XCTestCase {
     private func luminance(_ color: NSColor) -> Double {
         let color = color.usingColorSpace(.sRGB)!
@@ -162,12 +163,44 @@ final class ContrastTests: XCTestCase {
         return out
     }
 
+    /// `top`, at its alpha times `opacity`, over the opaque `ground`.
+    private func over(_ top: NSColor, _ opacity: CGFloat, _ ground: NSColor) -> NSColor {
+        let (top, ground) = (top.usingColorSpace(.sRGB)!, ground.usingColorSpace(.sRGB)!)
+        let a = top.alphaComponent * opacity
+        func mix(_ t: CGFloat, _ g: CGFloat) -> CGFloat { t * a + g * (1 - a) }
+        return NSColor(srgbRed: mix(top.redComponent, ground.redComponent), green: mix(top.greenComponent, ground.greenComponent),
+                       blue: mix(top.blueComponent, ground.blueComponent), alpha: 1)
+    }
+
+    private func grey(_ value: Int) -> NSColor {
+        NSColor(srgbRed: CGFloat(value) / 255, green: CGFloat(value) / 255, blue: CGFloat(value) / 255, alpha: 1)
+    }
+
     func testTheBrandsMarksReadInBothAppearances() throws {
+        // The system's grounds on every macOS the app runs on, fixed so
+        // the test doesn't hang on the macOS it runs on: in Light Mode
+        // the window (#ECECEC), a control's white, and the darkest, the
+        // grey under a page (#969696 from macOS 14 to 26, measured on
+        // macOS 26 in CI); in Dark Mode a control (#1E1E1E), the grey
+        // under a page (#282828) and the lightest, the window (#323232 on
+        // macOS 14 and 15). The running macOS's own are checked too.
+        let fixed: [NSAppearance.Name: [NSColor]] = [
+            .aqua: [grey(0xEC), .white, grey(0x96)],
+            .darkAqua: [grey(0x1E), grey(0x28), grey(0x32)],
+        ]
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
             let mark = resolved(.brandMark, in: appearance)
-            for ground in [NSColor.windowBackgroundColor, .underPageBackgroundColor, .controlBackgroundColor] {
-                let shown = resolved(ground, in: appearance)
-                XCTAssertGreaterThanOrEqual(ratio(mark, shown), 3, "\(appearance.rawValue) on \(ground)")
+            let secondary = resolved(.secondaryLabelColor, in: appearance)
+            let running = [NSColor.windowBackgroundColor, .underPageBackgroundColor, .controlBackgroundColor]
+                .map { resolved($0, in: appearance) }
+            for base in fixed[appearance]! + running {
+                // As setup draws under its marks: the window; a panel
+                // (the secondary colour at 6% or 8%); a chosen tile or row
+                // on a panel (the mark at 12% or 15% over that).
+                let panel = over(secondary, 0.08, base)
+                for ground in [base, panel, over(mark, 0.15, panel)] {
+                    XCTAssertGreaterThanOrEqual(ratio(mark, ground), 3, "\(appearance.rawValue) on \(ground)")
+                }
             }
         }
         // The burgundy stays the fill under the role tile's white symbol.
