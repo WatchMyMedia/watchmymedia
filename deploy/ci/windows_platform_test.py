@@ -119,6 +119,33 @@ class WindowsPlatformBuildTest(unittest.TestCase):
                 self.assertTrue(text[start - 1:end].endswith(want), f'{script.name}: {text[start:end]}')
         self.assertGreater(pipes, 0)
 
+    def test_an_install_folder_holds_only_what_the_installer_puts_there(self):
+        # The installer has -secure-install-dir close its folder, which takes
+        # one that has files already only when each is one it installs
+        # (installFiles). The service smoke filled its folder from the app
+        # folder, CI-ONLY.txt and all, and its /SERVICE install stopped with
+        # exit 1 (run 50612520307). And a file the installer puts there that
+        # installFiles doesn't name would stop the next update.
+        nsi = (ROOT / 'windows/installer.nsi').read_text()
+        installed = set(re.findall(r'^\s*File "\$\{APPDIR\}\\([^"]+)"', nsi, re.M)) | {'uninstall.exe'}
+        go = (ROOT / 'windows/internal/service/installdir_windows.go').read_text()
+        known = re.search(r'installFiles = \[\]string\{(.*?)\}', go, re.S)
+        self.assertIsNotNone(known, 'installdir_windows.go names its files another way')
+        self.assertLessEqual(installed, set(re.findall(r'"([^"]+)"', known[1])))
+        build = (ROOT / 'windows/build.sh').read_text()
+        app = set(re.findall(r'"\$out/([^"/]+)"', build))
+        for sources in re.findall(r'^\s*cp (\S+) "\$out/"', build, re.M):
+            group = re.fullmatch(r'(.*/)\{(.*)\}', sources)
+            app |= set(group[2].split(',')) if group else {sources.rsplit('/', 1)[-1]}
+        extra = app - installed
+        self.assertIn('CI-ONLY.txt', extra)
+        smoke = (ROOT / 'windows/service-smoke.ps1').read_text()
+        copy = re.search(r"Copy-Item \(Join-Path \$appDir '\*'\) \$install(.*)", smoke)
+        self.assertIsNotNone(copy, 'the service smoke fills its install folder another way')
+        excluded = set(re.findall(r"'([^']+)'", copy[1].split('-Exclude', 1)[1])) if '-Exclude' in copy[1] else set()
+        self.assertEqual(extra, excluded)
+        self.assertNotIn('-Recurse', copy[1])
+
     def test_the_installer_writes_its_reason_only_where_the_update_task_reads_it(self):
         # It runs as SYSTEM or an administrator and empties the /REASON=
         # file it writes: the tray checks the path (-check-reason) before

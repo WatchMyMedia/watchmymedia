@@ -118,7 +118,9 @@ try {
   Note "Runner: $(whoami), session $([System.Diagnostics.Process]::GetCurrentProcess().SessionId), $((Get-CimInstance Win32_OperatingSystem).Caption) $([Environment]::OSVersion.Version)"
   Note "Display adapters: $((Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }) -join '; ')"
   New-Item -ItemType Directory -Force $install | Out-Null
-  Copy-Item (Join-Path $appDir '*') $install -Recurse
+  # Only what the installer puts there: it closes a folder that already has
+  # files only when they are all its own, and refuses this one otherwise.
+  Copy-Item (Join-Path $appDir '*') $install -Exclude 'CI-ONLY.txt'
 
   # Folders only SYSTEM, Administrators and this user can read, like a
   # profile's Videos folder: the service reads what it is granted and no more.
@@ -258,7 +260,9 @@ try {
   # 3. The installer's /SERVICE: the service, its account and the move.
   $t = Get-Date
   $p = Start-Process $installer -ArgumentList @('/S', '/SERVICE', ('/D=' + $install)) -Wait -PassThru
-  if ($p.ExitCode -ne 0) { throw "Installer /SERVICE exit $($p.ExitCode)" }
+  # A silent install says nothing of why it stopped; a folder it won't close
+  # is the likeliest, so say what is in it.
+  if ($p.ExitCode -ne 0) { throw "Installer /SERVICE exit $($p.ExitCode), with $install holding $((Get-ChildItem -Force $install).Name -join ', ')" }
   $port = $port1
   $base = "http://127.0.0.1:$port"
   $info = Wait-Server $port 120
