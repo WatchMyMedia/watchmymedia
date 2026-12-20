@@ -458,10 +458,7 @@ func sameConstraint(got map[string]any, want map[string]string) bool {
 func (Mac) Swap(from *os.File, name string, to *os.File, toName string) error {
 	f, t := int(from.Fd()), int(to.Fd())
 	if err := unix.RenameatxNp(f, name, t, toName, unix.RENAME_SWAP); err != nil {
-		if errors.Is(err, unix.EACCES) || errors.Is(err, unix.EPERM) || errors.Is(err, unix.EXDEV) {
-			return fail(CodeNotWritable, "swapping in the new app: %w", err)
-		}
-		return fail(CodeFailed, "swapping in the new app: %w", err)
+		return swapRefused(err)
 	}
 	if err := errors.Join(fsync(f), fsync(t)); err != nil {
 		return fail(CodeFailed, "writing the swap to the disk: %w", err)
@@ -470,6 +467,17 @@ func (Mac) Swap(from *os.File, name string, to *os.File, toName string) error {
 		return fail(CodeFailed, "writing the swap to the disk: %w", err)
 	}
 	return nil
+}
+
+// swapRefused is the failure of a swap the system refused: one it won't
+// make where the app is, for want of permission or with the app on another
+// volume than the installer's folder, is not_writable, which the person
+// can put right by moving the app; anything else failed.
+func swapRefused(err error) error {
+	if errors.Is(err, unix.EACCES) || errors.Is(err, unix.EPERM) || errors.Is(err, unix.EXDEV) {
+		return fail(CodeNotWritable, "swapping in the new app: %w", err)
+	}
+	return fail(CodeFailed, "swapping in the new app: %w", err)
 }
 
 // OS is this Mac's macOS version.

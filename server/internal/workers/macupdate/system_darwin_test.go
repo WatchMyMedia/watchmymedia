@@ -3,7 +3,9 @@
 package macupdate
 
 import (
+	"bytes"
 	"context"
+	"debug/macho"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -274,11 +276,12 @@ func TestAnAppSignedByAnotherIdentityIsRefused(t *testing.T) {
 	if err := (Mac{}).Check(ctx, app, release, "3.3.1"); CodeOf(err) != CodeNotSigned {
 		t.Errorf("an ad-hoc app against the team's requirement: %v", err)
 	}
-	// The app's requirement and the helper's each refuse it alone.
-	appOnly, helperOnly := release, release
-	appOnly.Helper, helperOnly.App = testTrust(fs).Helper, testTrust(fs).App
+	// The app's requirement and the helper's each refuse it alone, the
+	// rest of the trust the test's own.
+	appOnly, helperOnly := testTrust(fs), testTrust(fs)
+	appOnly.App, helperOnly.Helper = release.App, release.Helper
 	for name, trust := range map[string]Trust{"app": appOnly, "helper": helperOnly} {
-		if err := (Mac{}).Check(ctx, app, trust, "3.3.1"); CodeOf(err) != CodeNotSigned {
+		if err := (Mac{}).Check(ctx, app, trust, "3.3.1"); CodeOf(err) != CodeNotSigned || DetailOf(err) != "" || !strings.Contains(err.Error(), "isn't signed as the release is") {
 			t.Errorf("an ad-hoc app against the team's requirement for the %s alone: %v", name, err)
 		}
 	}
@@ -303,6 +306,65 @@ func TestAnAppSignedByAnotherIdentityIsRefused(t *testing.T) {
 	}
 	if err := (Mac{}).Check(ctx, app, testTrust(fs), "3.3.1"); CodeOf(err) != CodeNotSigned {
 		t.Errorf("an app changed after signing: %v", err)
+	}
+}
+
+// Code nested in the app other than the helper, changed after it was
+// signed, is refused: the app's own seal names the nested code's
+// signature, not its pages, which only a check of the nested code finds.
+func TestNestedCodeChangedAfterSigningIsRefused(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs codesign")
+	}
+	app := makeApp(t, t.TempDir(), testID, "3.3.1")
+	other := filepath.Join(app, "Contents", "Helpers", "other")
+	b, err := os.ReadFile("/usr/bin/true")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(other, b, 0o755); err != nil { //nolint:gosec // G306: a test's program
+		t.Fatal(err)
+	}
+	sh(t, "codesign", "--force", "--sign", "-", "--identifier", "other", other)
+	sh(t, "codesign", "--force", "--sign", "-", app)
+	fs := newFeedServer(t)
+	if err := (Mac{}).Check(context.Background(), app, testTrust(fs), "3.3.1"); err != nil {
+		t.Fatalf("before the change: %v", err)
+	}
+	changeCode(t, other)
+	if err := (Mac{}).Check(context.Background(), app, testTrust(fs), "3.3.1"); CodeOf(err) != CodeNotSigned {
+		t.Errorf("nested code changed after signing: %v", err)
+	}
+}
+
+// changeCode changes a byte of each architecture's code in the program at
+// path, leaving its signature as it was.
+func changeCode(t *testing.T, path string) {
+	t.Helper()
+	b, err := os.ReadFile(path) //nolint:gosec // G304: a test's program
+	if err != nil {
+		t.Fatal(err)
+	}
+	var at []int64
+	if fat, err := macho.NewFatFile(bytes.NewReader(b)); err == nil {
+		for _, a := range fat.Arches {
+			if s := a.Section("__text"); s != nil {
+				at = append(at, int64(a.Offset)+int64(s.Offset))
+			}
+		}
+	} else if f, err := macho.NewFile(bytes.NewReader(b)); err == nil {
+		if s := f.Section("__text"); s != nil {
+			at = append(at, int64(s.Offset))
+		}
+	}
+	if len(at) == 0 {
+		t.Fatal("no code to change")
+	}
+	for _, o := range at {
+		b[o] ^= 0xff
+	}
+	if err := os.WriteFile(path, b, 0o755); err != nil { //nolint:gosec // G306: a test's program
+		t.Fatal(err)
 	}
 }
 
@@ -534,5 +596,73 @@ func TestSwapWritesBothFoldersThenTheDisk(t *testing.T) {
 	want := []string{"fsync " + syncID(t, a), "fsync " + syncID(t, b), "full " + syncID(t, b)}
 	if !slices.Equal(*did, want) {
 		t.Errorf("wrote %v, want %v", *did, want)
+	}
+}
+
+// A swap refused for permission, or because the app is on another volume
+// than the installer's folder, is the app's folder not writable, which the
+// person can put right; any other refusal is a failure.
+func TestARefusedSwapSaysWhy(t *testing.T) {
+	for _, errno := range []unix.Errno{unix.EACCES, unix.EPERM, unix.EXDEV} {
+		if err := swapRefused(errno); CodeOf(err) != CodeNotWritable || !errors.Is(err, errno) {
+			t.Errorf("%v: %v", errno, err)
+		}
+	}
+	if err := swapRefused(unix.EIO); CodeOf(err) != CodeFailed {
+		t.Errorf("EIO: %v", err)
+	}
+}
+
+// A link at the mount point is no volume mounted there, wherever it leads:
+// detach never ejects the volume a link planted there leads to.
+func TestALinkIsNoMountPoint(t *testing.T) {
+	if !mounted("/dev") {
+		t.Fatal("/dev, a volume of its own, isn't taken as one")
+	}
+	link := filepath.Join(t.TempDir(), "mnt")
+	if err := os.Symlink("/dev", link); err != nil {
+		t.Fatal(err)
+	}
+	if mounted(link) {
+		t.Error("a link to a volume is taken as a volume mounted at it")
+	}
+}
+
+// The quarantine comes off everything in the copy, links themselves
+// included, and off nothing a link leads to.
+func TestUnquarantineFollowsNoLink(t *testing.T) {
+	root := t.TempDir()
+	app := filepath.Join(root, "app")
+	if err := os.MkdirAll(app, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outside, inside, link := filepath.Join(root, "outside"), filepath.Join(app, "file"), filepath.Join(app, "link")
+	for _, p := range []string{outside, inside} {
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil { //nolint:gosec // G306: a test's file
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	const q = "com.apple.quarantine"
+	val := []byte("0083;00000000;Test;")
+	for _, p := range []string{outside, inside, link} {
+		if err := unix.Lsetxattr(p, q, val, 0); err != nil {
+			t.Fatalf("%s: %v", p, err)
+		}
+	}
+	if err := unquarantine(app); err != nil {
+		t.Fatal(err)
+	}
+	has := func(p string) bool {
+		_, err := unix.Lgetxattr(p, q, nil)
+		return err == nil
+	}
+	if has(inside) || has(link) {
+		t.Errorf("still quarantined: the file %v, the link %v", has(inside), has(link))
+	}
+	if !has(outside) {
+		t.Error("the quarantine came off a file outside the copy, through a link")
 	}
 }

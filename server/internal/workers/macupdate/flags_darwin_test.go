@@ -124,3 +124,41 @@ func TestClearFlagsFollowsNoFolderSwappedForALink(t *testing.T) {
 		t.Error("the tree's own file is still locked")
 	}
 }
+
+// A link in the tree, to a folder or a file outside it, is never followed:
+// what it leads to keeps its flags.
+func TestClearFlagsFollowsNoLinkInTheTree(t *testing.T) {
+	root := t.TempDir()
+	app := filepath.Join(root, "app")
+	outside := filepath.Join(root, "outside")
+	for _, d := range []string{filepath.Join(app, "Contents"), outside} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := filepath.Join(outside, "file")
+	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{file, outside} {
+		if err := unix.Chflags(p, unix.UF_IMMUTABLE); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { _ = unix.Chflags(file, 0); _ = unix.Chflags(outside, 0) })
+	for name, to := range map[string]string{"folder": outside, "file": file} {
+		if err := os.Symlink(to, filepath.Join(app, "Contents", name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clearFlags(app)
+	for _, p := range []string{file, outside} {
+		var st unix.Stat_t
+		if err := unix.Lstat(p, &st); err != nil {
+			t.Fatal(err)
+		}
+		if st.Flags&unix.UF_IMMUTABLE == 0 {
+			t.Errorf("%s had its flags cleared through a link in the tree", p)
+		}
+	}
+}

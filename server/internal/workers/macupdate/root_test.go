@@ -468,3 +468,50 @@ func TestRootWaitsForAHeldPutBack(t *testing.T) {
 		cancel()
 	})
 }
+
+// Woken before the next try, the loop waits again no longer than recheck:
+// a sleep after the first wake still has the try made once the time has
+// come.
+func TestRootReadsTheClockAgainWhileItWaits(t *testing.T) {
+	ti := newTestInstall(t)
+	synctest.Test(t, func(t *testing.T) {
+		var slept atomic.Int64
+		ti.in.Now = func() time.Time { return time.Now().Add(time.Duration(slept.Load())) }
+		dir, err := Private(ti.in.Dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rec Record
+		rec.Failed("3.3.1", CodeDownload, "", "the feed", ti.in.Now())
+		if err := rec.save(dir); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var tries atomic.Int32
+		ti.in.Log = slog.New(triesHandler{&tries, func(n int32) {
+			if n == 2 {
+				cancel()
+			}
+		}})
+		var tl tells
+		r := NewRoot(ti.in, ti.in.Log, tl.tell, ti.quiesce)
+		go func() { _ = r.Run(ctx) }()
+		r.Want("3.3.1")
+		synctest.Wait()
+		// Awake for 10 minutes: woken, too early to try.
+		time.Sleep(10*time.Minute + time.Second)
+		synctest.Wait()
+		if n := tries.Load(); n != 1 {
+			t.Fatalf("tried %d times 10 minutes on", n)
+		}
+		// Then asleep for 45, and awake for 10 more.
+		slept.Store(int64(45 * time.Minute))
+		time.Sleep(10 * time.Minute)
+		synctest.Wait()
+		if n := tries.Load(); n != 2 {
+			t.Errorf("an hour after the failure, 20 minutes awake, tried %d times", n)
+		}
+		cancel()
+	})
+}

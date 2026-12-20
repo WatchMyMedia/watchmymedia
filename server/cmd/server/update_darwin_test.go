@@ -10,12 +10,14 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
 	"watchmymedia/server/internal/config"
+	"watchmymedia/server/internal/workers"
 	"watchmymedia/server/internal/workers/claim"
 	"watchmymedia/server/internal/workers/macupdate"
 )
@@ -457,5 +459,33 @@ func TestAnAppsWorkerChecksTheLastUpdateFirst(t *testing.T) {
 	}
 	if want := filepath.Join(home, "Library", "Application Support", "WatchMyMedia Worker", updateFolder); len(asked) != 2 || asked[1] != want {
 		t.Errorf("the daemon's worker checked from %v, not %s", asked, want)
+	}
+}
+
+// The worker command checks the app the last update put in place before
+// anything runs, and stops when it failed.
+func TestTheWorkerCommandChecksTheLastUpdateFirst(t *testing.T) {
+	was := confirmApp
+	t.Cleanup(func() { confirmApp = was })
+	var asked []string
+	confirmApp = func(dir string, _ *slog.Logger) func(context.Context) error {
+		asked = append(asked, dir)
+		return func(context.Context) error { return fmt.Errorf("%w: 3.3.1, and 3.3.0 is back", macupdate.ErrUnconfirmed) }
+	}
+	// Its processes' folder is a file, so a worker that went on without
+	// the check fails at once rather than running.
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "processes"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(config.EnvPrefix+"WORKER_DIR", dir)
+	t.Setenv(config.EnvPrefix+"WORKER_INSTALL", workers.InstallMacApp)
+	t.Setenv(config.EnvPrefix+"WORKER_RUN_AS", "")
+	t.Setenv(claim.ChildEnv, "")
+	if err := workerCommand(); !errors.Is(err, macupdate.ErrUnconfirmed) {
+		t.Errorf("the worker: %v", err)
+	}
+	if !slices.Equal(asked, []string{filepath.Join(dir, updateFolder)}) {
+		t.Errorf("checked from %v", asked)
 	}
 }

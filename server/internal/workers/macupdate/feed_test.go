@@ -476,4 +476,40 @@ func TestALongFeedIsRefused(t *testing.T) {
 			t.Errorf("a feed of %d bytes: %v", n, err)
 		}
 	}
+	// One that never ends is read no further than the limit.
+	fs.mu.Lock()
+	fs.handler["/mac/appcast.xml"] = func(w http.ResponseWriter, r *http.Request) {
+		chunk := []byte(strings.Repeat(" ", 64<<10))
+		for r.Context().Err() == nil {
+			if _, err := w.Write(chunk); err != nil {
+				return
+			}
+		}
+	}
+	fs.mu.Unlock()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	if _, err := fs.fetcher().Feed(ctx); CodeOf(err) != CodeDownload || !strings.Contains(err.Error(), "longer than") {
+		t.Errorf("a feed that never ends: %v", err)
+	}
+}
+
+// A version is too old only by the releases of its own channel: a stable
+// version listed in another channel, which Sparkle offers no stable app,
+// doesn't make an older stable one merely not out.
+func TestTooOldCountsOnlyTheChannelsOwnReleases(t *testing.T) {
+	sig := base64.StdEncoding.EncodeToString(make([]byte, ed25519.SignatureSize))
+	item := func(version, channel string) string {
+		if channel != "" {
+			channel = "<sparkle:channel>" + channel + "</sparkle:channel>"
+		}
+		return fmt.Sprintf(`<item>%s<sparkle:shortVersionString>%s</sparkle:shortVersionString>
+<enclosure url="https://downloads.watchmy.media/mac/WatchMyMedia-%[2]s.dmg" length="10" sparkle:edSignature="%s"/></item>`, channel, version, sig)
+	}
+	feed := `<?xml version="1.0"?><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel>` +
+		item("3.3.5", "") + item("3.3.6", "") + item("3.3.1", "beta") + `</channel></rss>`
+	_, err := FindItem([]byte(feed), "3.3.2", Host)
+	if CodeOf(err) != CodeNotOut || DetailOf(err) != DetailTooOld {
+		t.Errorf("3.3.2, older than the stable channel's 3.3.5: %v (%s)", err, DetailOf(err))
+	}
 }

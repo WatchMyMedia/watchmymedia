@@ -130,6 +130,34 @@ func TestAppOpensTheAppOnlyIfItWasOpen(t *testing.T) {
 	}
 }
 
+// An app still open when the install stops short of the swap never quit,
+// and isn't opened again: neither when the download fails before the wait
+// for plays, nor when the wait is stopped.
+func TestAppOpensNothingThatNeverQuit(t *testing.T) {
+	at := newAppTest(t)
+	at.fs.add(release{version: "3.3.1", body: image("3.3.1"), sig: make([]byte, 64)})
+	at.left, at.open = 1<<20, true
+	if err := at.app.Install(context.Background(), "3.3.1"); CodeOf(err) != CodeSignature || at.opened != 0 {
+		t.Errorf("a download that fails: %v; opened %d times", err, at.opened)
+	}
+
+	at = newAppTest(t)
+	at.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	at.left, at.open = 1<<20, true
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	running, looks := at.app.running, 0
+	at.app.running = func(bundle string) (bool, bool, error) {
+		if looks++; looks == 3 {
+			cancel()
+		}
+		return running(bundle)
+	}
+	if err := at.app.Install(ctx, "3.3.1"); !errors.Is(err, context.Canceled) || at.opened != 0 || at.installed() != "3.3.0" {
+		t.Errorf("a wait that is stopped: %v; opened %d times; installed %q", err, at.opened, at.installed())
+	}
+}
+
 // The installer tells what runs from the bundle by the processes' own
 // programs: the app's, and anything else in it, such as the worker.
 func TestBundleRunning(t *testing.T) {

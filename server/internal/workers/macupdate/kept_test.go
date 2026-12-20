@@ -508,3 +508,19 @@ func TestTheStagingFolderRenamedMustBeTheOneHeld(t *testing.T) {
 		t.Errorf("Install: %v; %d swaps; installed %q", err, ti.mac.times("swap"), ti.installed())
 	}
 }
+
+// A swap that can't be undone leaves the worker drained: what it runs is
+// no longer at the app's name, and the next start, from the app in place,
+// settles it.
+func TestAStuckSwapLeavesTheWorkerDrained(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	ti.mac.fail["check-app"] = CodeNotSigned
+	ti.mac.fail["swap"] = CodeFailed
+	ti.mac.failAt["swap"] = 2
+	resumed := 0
+	quiesce := func(context.Context) (func(), error) { return func() { resumed++ }, nil }
+	if err := ti.in.Install(context.Background(), "3.3.1", quiesce); !errors.Is(err, errStuck) || resumed != 0 {
+		t.Errorf("%v; resumed %d times", err, resumed)
+	}
+}
