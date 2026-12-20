@@ -722,6 +722,11 @@ func TestSettingsSaysWhatWasApproved(t *testing.T) {
 		t.Errorf("converting: %q %q", head, sub)
 	}
 	paused := running(Status{State: StatePaused, Paused: true, MeasuredPlays: 6, Server: server})
+	// With a graphics card it couldn't use, it converts on the processor.
+	noGPU := running(Status{State: StateJoined, Error: ErrNoGPU, MeasuredPlays: 2, GPU: "Intel UHD Graphics 620", Server: server})
+	if head, sub := SettingsStatus(noGPU, Install{}); head != "Ready to convert for Robin's server" || sub != "Ready for up to 2 at once, with the processor" {
+		t.Errorf("on the processor: %q / %q", head, sub)
+	}
 	if head, sub := SettingsStatus(paused, Install{}); head != "Paused" || sub != "Robin's server sends it no new plays until Take new plays is on again" {
 		t.Errorf("paused: %q %q", head, sub)
 	}

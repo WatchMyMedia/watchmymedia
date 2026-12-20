@@ -327,9 +327,12 @@ const UpdateHour, UpdateWithin = 3, time.Hour
 func SettingsStatus(v View, in Install) (string, string) {
 	s := v.Status
 	server := s.ServerName()
-	if in.Running == "" && v.Have && v.Phase != PhaseFailed && s.Error == "" {
+	// A graphics card it couldn't use leaves it converting on the
+	// processor, which is no fault here: Settings says so in its lines.
+	noGPU := s.Error == ErrNoGPU
+	if in.Running == "" && v.Have && v.Phase != PhaseFailed && (s.Error == "" || noGPU) {
 		with := "the processor"
-		if s.GPU != "" {
+		if s.GPU != "" && !noGPU {
 			with = s.GPU
 		}
 		ready := "Ready for up to " + strconv.Itoa(max(s.Limit(), 1)) + " at once, with " + with
