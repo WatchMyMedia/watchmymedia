@@ -321,8 +321,8 @@ func parseVersion(v string) ([]int, bool) {
 	}
 	out := make([]int, 0, 5)
 	for _, p := range parts {
-		n, err := strconv.Atoi(p)
-		if err != nil || n < 0 {
+		n, ok := number(p)
+		if !ok {
 			return nil, false
 		}
 		out = append(out, n)
@@ -334,9 +334,19 @@ func parseVersion(v string) ([]int, bool) {
 	kind, num, _ := strings.Cut(pre, ".")
 	rank := map[string]int{"alpha": 0, "beta": 1, "rc": 2}
 	r, ok := rank[kind]
-	n, err := strconv.Atoi(num)
-	if !ok || err != nil {
+	n, isNumber := number(num)
+	if !ok || !isNumber {
 		return nil, false
 	}
 	return append(out, r, n), true
+}
+
+// number is a version's part, digits alone: strconv takes "+3" and "-0"
+// too, which no version is written with.
+func number(p string) (int, bool) {
+	if p == "" || strings.Trim(p, "0123456789") != "" {
+		return 0, false
+	}
+	n, err := strconv.Atoi(p)
+	return n, err == nil
 }

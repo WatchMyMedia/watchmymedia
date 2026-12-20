@@ -441,6 +441,12 @@ func TestAddressesAndVersions(t *testing.T) {
 	if Older("development", "3.3.0") || Older("3.3.0", "3.3.0") {
 		t.Error("an unknown or equal version came first")
 	}
+	// Parts are digits alone, as versions are written.
+	for _, v := range []string{"+3.3.0", "3.+3.0", "3.3.-0", "3.3.0-beta.+1", "3. 3.0"} {
+		if Older(v, "9.9.9") || Older("0.0.0", v) {
+			t.Errorf("took %q for a version", v)
+		}
+	}
 }
 
 func TestTheServerChosenIsOnlyToldOnceByItsIDAndAddress(t *testing.T) {
