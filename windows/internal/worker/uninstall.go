@@ -21,21 +21,24 @@ func Uninstalled(ctx context.Context, exe, dataDir, install string, keys KeyStor
 	dir := filepath.Join(dataDir, "Worker")
 	var errs []error
 	var log io.Writer = io.Discard
+	var f *os.File
 	if _, err := os.Stat(filepath.Join(dir, FollowedFile)); err == nil {
 		logs := filepath.Join(dir, "Logs")
-		f, err := os.OpenFile(filepath.Join(logs, "worker.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		f, err = os.OpenFile(filepath.Join(logs, "worker.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 		if errors.Is(err, os.ErrNotExist) {
 			if err = os.MkdirAll(logs, 0o700); err == nil {
 				f, err = os.OpenFile(filepath.Join(logs, "worker.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 			}
 		}
 		if err == nil {
-			defer f.Close()
 			log = f
 		}
 		errs = append(errs, err)
 	}
 	errs = append(errs, LeaveOnUninstall(ctx, exe, dir, install, keys, log))
+	if f != nil {
+		errs = append(errs, f.Close()) // Windows removes no folder with a file open in it
+	}
 	return errors.Join(append(errs, ClearWithoutLibrary(dataDir))...)
 }
 
