@@ -170,6 +170,9 @@ type Fetcher struct {
 	Client        *http.Client
 }
 
+// maxRedirects is the most redirects a fetch follows, all on Host.
+const maxRedirects = 5
+
 // NewFetcher is the release build's fetcher: FeedURL, Host and the
 // system's trusted certificates, with no proxy from the environment.
 func NewFetcher() *Fetcher {
@@ -196,7 +199,8 @@ func newFetcher(feed, host string, roots *tls.Config) *Fetcher {
 		ForceAttemptHTTP2:     true,
 	}
 	client := &http.Client{Transport: tr, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if len(via) >= 5 {
+		// via holds the requests made: the first and each redirect so far.
+		if len(via) > maxRedirects {
 			return errors.New("too many redirects")
 		}
 		return onHost(req.URL.String(), host)

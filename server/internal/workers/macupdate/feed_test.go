@@ -328,8 +328,9 @@ func TestRedirectsAreFew(t *testing.T) {
 	if CodeOf(err) != CodeDownload || !strings.Contains(err.Error(), "too many redirects") {
 		t.Errorf("%v", err)
 	}
-	if n := fs.count("/mac/loop.dmg"); n > 6 {
-		t.Errorf("followed %d times", n)
+	// The first request and five redirects; the sixth isn't followed.
+	if n := fs.count("/mac/loop.dmg"); n != 1+maxRedirects || maxRedirects != 5 {
+		t.Errorf("asked %d times", n)
 	}
 }
 
