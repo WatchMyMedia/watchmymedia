@@ -77,6 +77,13 @@ Var Aside
 ; AfterStop is what each stop adds: what stayed stopped, and where the old
 ; folder is.
 Var AfterStop
+; WasDir is where WatchMyMedia was installed (InstallLocation); RunsFrom is
+; where what this install stops runs from: WasDir when the install moves it
+; to another folder, else INSTDIR.
+Var WasDir
+Var RunsFrom
+; Told is what an install that finished says it left, for the update task.
+Var Told
 ; ReasonFile is where a silent install, as the update task runs, writes why
 ; it stopped (/REASON=): the task keeps it with the installer's code.
 Var ReasonFile
@@ -113,6 +120,19 @@ UninstPage custom un.DataPage un.DataLeave
  Call Said
  SetErrorLevel 1
  Abort
+!macroend
+; Tell says what an install that goes on, or finished, left to the person:
+; in a window, in its details, and for the update task in its /REASON=
+; file, which the task logs once the install has finished.
+!macro Tell TEXT
+ MessageBox MB_ICONINFORMATION "${TEXT}" /SD IDOK
+ DetailPrint "${TEXT}"
+ ${If} $Told != ""
+  StrCpy $Told "$Told "
+ ${EndIf}
+ StrCpy $Told "$Told${TEXT}"
+ Push "$Told"
+ Call Said
 !macroend
 Function Said
  Exch $0
@@ -175,7 +195,7 @@ Function .onInstFailed
   ExecWait '"$PLUGINSDIR\platform-check.exe" -no-browser -service worker-start' $0
  ${EndIf}
  ${If} $StoppedDesktop == 1
-  ExecWait '"$PLUGINSDIR\platform-check.exe" -no-browser -install-dir "$INSTDIR" -desktop-action reopen' $0
+  ExecWait '"$PLUGINSDIR\platform-check.exe" -no-browser -install-dir "$RunsFrom" -desktop-action reopen' $0
  ${EndIf}
 FunctionEnd
 Function .onInit
@@ -201,13 +221,6 @@ Function .onInit
  ${EndIf}
  SetRegView 64
  SetShellVarContext all
- ; An update installs where WatchMyMedia is, in the 64-bit registry, unless
- ; /D= names another folder.
- ReadRegStr $0 HKLM "Software\WatchMyMedia" "InstallLocation"
- ${If} $0 != ""
- ${AndIf} $INSTDIR == "$PROGRAMFILES64\WatchMyMedia"
-  StrCpy $INSTDIR $0
- ${EndIf}
  ${GetParameters} $0
  ClearErrors
  ${GetOptions} $0 "/REASON=" $ReasonFile
@@ -225,6 +238,23 @@ Function .onInit
    StrCpy $ReasonFile ""
   ${EndIf}
  ${EndIf}
+ ; An update installs where WatchMyMedia is, in the 64-bit registry, unless
+ ; /D= names another folder. Where it is under a folder the PC's users could
+ ; rename, which it no longer installs in, a person's run offers Program
+ ; Files instead and moves it there; the update task's stops and says so.
+ ReadRegStr $WasDir HKLM "Software\WatchMyMedia" "InstallLocation"
+ ${If} $WasDir != ""
+ ${AndIf} $INSTDIR == "$PROGRAMFILES64\WatchMyMedia"
+  StrCpy $INSTDIR $WasDir
+  ${If} $ReasonFile == ""
+   nsExec::ExecToStack '"$PLUGINSDIR\platform-check.exe" -no-browser -check-install-dir "$WasDir"'
+   Pop $0
+   Pop $1
+   ${If} $0 != 0
+    StrCpy $INSTDIR "$PROGRAMFILES64\WatchMyMedia"
+   ${EndIf}
+  ${EndIf}
+ ${EndIf}
  StrCpy $StoppedDesktop 0
  StrCpy $StoppedServer 0
  StrCpy $StoppedWorker 0
@@ -232,6 +262,7 @@ Function .onInit
  StrCpy $OpenFolder 0
  StrCpy $Aside ""
  StrCpy $AfterStop ""
+ StrCpy $Told ""
  StrCpy $StartMode 1
  StrCpy $WelcomeText "WatchMyMedia runs your media server, or converts video for one, from the notification area.$\r$\n$\r$\nAn update stops playback while files are replaced. Your library and settings stay in your Windows user account."
  StrCpy $FinishText "WatchMyMedia has been installed on this PC."
@@ -268,31 +299,39 @@ Section "WatchMyMedia" Main
  SetRegView 64
  SetShellVarContext all
  StrCpy $Updating 0
+ ; Installed in another folder before: what runs from there stops, and
+ ; its services and sign-in move here (-release-starts).
+ StrCpy $RunsFrom $INSTDIR
+ ${If} $WasDir != ""
+ ${AndIf} $WasDir != $INSTDIR
+ ${AndIf} ${FileExists} "$WasDir\WatchMyMedia.exe"
+  StrCpy $RunsFrom $WasDir
+ ${EndIf}
  ; SYSTEM runs these files: only administrators may change the folder, and
  ; nothing another account made, or a link, is installed beside. Checked
  ; first, from the installer's own copy: until then nothing runs from the
  ; folder, which anyone may have put a program in. One the PC's users
- ; could change already (2) goes aside below, once nothing runs from it.
+ ; could change already (17) goes aside below, once nothing runs from it.
  nsExec::ExecToStack '"$PLUGINSDIR\platform-check.exe" -no-browser -secure-install-dir "$INSTDIR"'
  Pop $0
  Pop $1
- ${If} $0 == 2
+ ${If} $0 == 17
   StrCpy $OpenFolder 1
   StrCpy $AfterStop " Nothing in $INSTDIR was started again, as the PC's users could change it."
  ${ElseIf} $0 != 0
   !insertmacro Stop "$1"
  ${EndIf}
- IfFileExists "$INSTDIR\WatchMyMedia.exe" 0 stopped
+ IfFileExists "$RunsFrom\WatchMyMedia.exe" 0 stopped
   StrCpy $Updating 1
   ; The trays first, in every session when the update task runs this; then
   ; whether anything else still uses the files, before any service stops.
   ; Each user's tray quits itself; the rest runs from the installer's copy.
   StrCpy $StoppedDesktop 1
-  ExecWait '"$PLUGINSDIR\platform-check.exe" -no-browser -install-dir "$INSTDIR" -desktop-action stop' $0
+  ExecWait '"$PLUGINSDIR\platform-check.exe" -no-browser -install-dir "$RunsFrom" -desktop-action stop' $0
   ${If} $0 != 0
    !insertmacro Stop "Could not stop WatchMyMedia. Quit the app in each signed-in user's notification area, then run the installer again."
   ${EndIf}
-  ExecWait '"$PLUGINSDIR\platform-check.exe" -no-browser -install-dir "$INSTDIR" -check-install-idle' $0
+  ExecWait '"$PLUGINSDIR\platform-check.exe" -no-browser -install-dir "$RunsFrom" -check-install-idle' $0
   ${If} $0 != 0
    !insertmacro Stop "WatchMyMedia is still running in another Windows session. Quit it there before updating."
   ${EndIf}
@@ -315,7 +354,16 @@ Section "WatchMyMedia" Main
  ; A folder the PC's users could change is never closed in place: what
  ; they opened in it before would outlast the close. It goes aside whole,
  ; and every file is written new, in a new folder closed from its making.
+ ; Until the install finishes nothing in it starts by itself either: not
+ ; the services at the restart a stop may ask for, nor a tray at sign-in.
  ${If} $OpenFolder == 1
+  nsExec::ExecToStack '"$PLUGINSDIR\platform-check.exe" -no-browser -hold-starts "$INSTDIR"'
+  Pop $0
+  Pop $1
+  ${If} $0 != 0
+   !insertmacro Stop "$1"
+  ${EndIf}
+  StrCpy $AfterStop "$AfterStop WatchMyMedia's services, and its start at sign-in, stay off until the installer finishes."
   nsExec::ExecToStack '"$PLUGINSDIR\platform-check.exe" -no-browser -move-install-dir-aside "$INSTDIR"'
   Pop $0
   Pop $1
@@ -323,9 +371,9 @@ Section "WatchMyMedia" Main
    !insertmacro Stop "$1"
   ${EndIf}
   StrCpy $Aside $1
-  StrCpy $AfterStop ""
+  StrCpy $AfterStop " WatchMyMedia's services, and its start at sign-in, stay off until the installer finishes."
   ${If} $Aside != ""
-   StrCpy $AfterStop " The folder that was there, which the PC's users could change, is kept aside as $Aside, and nothing in it was started again."
+   StrCpy $AfterStop " The folder that was there, which the PC's users could change, is kept aside as $Aside, and nothing in it was started again.$AfterStop"
   ${EndIf}
  ${EndIf}
  ; A running program's file can be renamed, never replaced: the app that
@@ -370,7 +418,7 @@ Section "WatchMyMedia" Main
   Pop $0
   Pop $1
   ${If} $0 != 0
-   DetailPrint "$1"
+   !insertmacro Tell "$1"
   ${EndIf}
  ${EndIf}
  WriteRegStr HKLM "Software\WatchMyMedia" "InstallLocation" "$INSTDIR"
@@ -438,6 +486,18 @@ Section "WatchMyMedia" Main
   ${If} $0 != 0
    MessageBox MB_ICONEXCLAMATION "The files were updated, but the WatchMyMedia worker service didn't start again. Choose Try now in the app's menu, or see the logs in C:\ProgramData\WatchMyMedia Worker\Logs." /SD IDOK
   ${EndIf}
+ ${EndIf}
+ ; Each account's sign-in entry a stop kept out, or that started
+ ; WatchMyMedia from the folder it was installed in before, starts it from
+ ; here now.
+ nsExec::ExecToStack '"$PLUGINSDIR\platform-check.exe" -no-browser -release-starts "$INSTDIR" -moved-from "$RunsFrom"'
+ Pop $0
+ Pop $1
+ ${If} $0 != 0
+  !insertmacro Tell "WatchMyMedia was installed, but couldn't start at sign-in again for everyone who had it start then: $1 Turn on Start at sign-in in its Settings."
+ ${EndIf}
+ ${If} $RunsFrom != $INSTDIR
+  !insertmacro Tell "WatchMyMedia is now installed in $INSTDIR. Delete $RunsFrom, where it was before, when you like."
  ${EndIf}
  ; A new install starts at sign-in for the desktop user, even if Finish
  ; does not launch the app; an update keeps the choice made in Settings.

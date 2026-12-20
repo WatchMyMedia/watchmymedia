@@ -34,9 +34,13 @@ func main() {
 	configureOnly := flag.Bool("configure-login", false, "Save the startup preference and exit")
 	checkIdle := flag.Bool("check-install-idle", false, "Check that no other process uses this installation")
 	installDir := flag.String("install-dir", "", "The installer: the folder WatchMyMedia is installed in, for -desktop-action and -check-install-idle run from the installer's own copy")
-	secureInstall := flag.String("secure-install-dir", "", "The installer: close the folder it installs in to the PC's users; exit 2, changing nothing, when they could change it already")
+	secureInstall := flag.String("secure-install-dir", "", "The installer: close the folder it installs in to the PC's users; exit 17, changing nothing, when they could change it already")
 	moveAside := flag.String("move-install-dir-aside", "", "The installer: move a folder the PC's users could change aside and make a new one in its place; prints where it went")
 	removeOld := flag.String("remove-old-install-dir", "", "The installer: remove a folder -move-install-dir-aside kept, once the install has finished")
+	checkInstall := flag.String("check-install-dir", "", "The installer: exit 1, changing nothing, when the folders above the one WatchMyMedia is installed in let the PC's users rename it")
+	holdStarts := flag.String("hold-starts", "", "The installer: keep WatchMyMedia's services and each account's sign-in entry for a program in this folder from starting until an install has finished")
+	releaseStarts := flag.String("release-starts", "", "The installer: put back the sign-in entries -hold-starts kept, for this folder, once its install has finished")
+	movedFrom := flag.String("moved-from", "", "With -release-starts: the folder WatchMyMedia was installed in before, whose sign-in entries move")
 	checkReason := flag.String("check-reason", "", "The installer: check that its /REASON= file is the update task's before writing there")
 	uninstallWords := flag.String("uninstall-words", "", "The uninstaller: write its words to this file, for a PC that never ran a server")
 	checkPlatform := flag.Bool("check-platform", false, "Check desktop requirements without starting or showing a dialog")
@@ -99,7 +103,7 @@ func main() {
 	if *secureInstall != "" {
 		if e := service.SecureInstallDir(*secureInstall); e != nil {
 			if errors.Is(e, service.ErrOpenInstallDir) {
-				os.Exit(2)
+				os.Exit(service.ExitOpenInstallDir)
 			}
 			report(e)
 			os.Exit(1)
@@ -113,6 +117,27 @@ func main() {
 			os.Exit(1)
 		}
 		fmt.Print(aside)
+		return
+	}
+	if *checkInstall != "" {
+		if e := service.CheckInstallDir(*checkInstall); e != nil {
+			report(e)
+			os.Exit(1)
+		}
+		return
+	}
+	if *holdStarts != "" {
+		if e := service.HoldStarts(*holdStarts); e != nil {
+			report(e)
+			os.Exit(1)
+		}
+		return
+	}
+	if *releaseStarts != "" {
+		if e := service.ReleaseStarts(*releaseStarts, *movedFrom); e != nil {
+			report(e)
+			os.Exit(1)
+		}
 		return
 	}
 	if *removeOld != "" {

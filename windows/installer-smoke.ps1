@@ -150,8 +150,24 @@ function Open-Install {
   if ($LASTEXITCODE) { throw "icacls exit $LASTEXITCODE" }
 }
 function Object-Id([string]$path) { (& fsutil.exe file queryfileid $path) -join '' }
+# The server's service, as an earlier install leaves it (-service install,
+# the step the installer runs for one), and this account's start at
+# sign-in. Neither may start what is in the folder while it is replaced:
+# not the service at the restart a stop asks for, nor the tray at sign-in.
+function Start-Mode { (Get-CimInstance Win32_Service -Filter "Name='WatchMyMedia'").StartMode }
+function Add-Service([string]$dir) {
+  $p = Start-Process (Join-Path $dir 'WatchMyMedia.exe') -ArgumentList @('-no-browser', '-service', 'install') -Wait -PassThru
+  if ($p.ExitCode -ne 0 -or (Start-Mode) -ne 'Auto') { throw "The service wasn't added to start with Windows: exit $($p.ExitCode), $(Start-Mode)" }
+}
+$run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$held = 'HKLM:\SOFTWARE\WatchMyMedia\Held sign-in'
+$me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+function Sign-In { (Get-ItemProperty $run -ErrorAction SilentlyContinue).WatchMyMedia }
 $code = Install-Planted $open
 if ($code -ne 0) { throw "Installer exit $code" }
+Add-Service $open
+$entry = '"' + (Join-Path $open 'WatchMyMedia.exe') + '"'
+Set-ItemProperty $run WatchMyMedia $entry
 Open-Install
 $folderWas = Object-Id $open
 $holder = Start-Process pwsh -ArgumentList @('-NoProfile', '-Command', 'Start-Sleep 300') -WorkingDirectory $open -WindowStyle Hidden -PassThru
@@ -162,6 +178,9 @@ try {
 if ($code -ne 1) { throw "The installer took a folder another program held: exit $code" }
 if (Test-Path $mark) { throw "The installer ran the program put in the folder it couldn't move: $(Get-Content $mark)" }
 if ((Object-Id $open) -ne $folderWas -or (Test-Path "$open (old*)")) { throw 'A folder the installer could not move was changed' }
+if ((Start-Mode) -ne 'Manual') { throw "Stopped, the service in a folder the PC's users could change still starts with Windows: $(Start-Mode)" }
+if ($null -ne (Sign-In)) { throw "Stopped, the tray in a folder the PC's users could change still starts at sign-in: $(Sign-In)" }
+if ((Get-ItemProperty $held).$me -ne $entry) { throw 'The start at sign-in the installer took out was not kept' }
 $ask = Join-Path $env:TEMP "mapped-$([guid]::NewGuid().ToString('N'))"
 $uninstallerWas = Object-Id (Join-Path $open 'uninstall.exe')
 $view = Start-Process $mapper -ArgumentList @(('"' + (Join-Path $open 'uninstall.exe') + '"'), ('"' + $ask + '"')) -WindowStyle Hidden -PassThru
@@ -176,6 +195,8 @@ try {
   $app = Join-Path $open 'WatchMyMedia.exe'
   if ((Get-FileHash $app).Hash -eq (Get-FileHash $plantedExe).Hash -or (Get-Acl $app).Owner -ne 'BUILTIN\Administrators') { throw 'The program put in the install is still there' }
   if ((Get-Acl $open).Access | Where-Object { $_.IdentityReference -like '*Authenticated Users' }) { throw "The new folder lets the PC's users change it: $(& icacls.exe $open)" }
+  if ((Start-Mode) -ne 'Auto') { throw "Installed, the service doesn't start with Windows again: $(Start-Mode)" }
+  if ((Sign-In) -ne $entry -or $null -ne (Get-ItemProperty $held -ErrorAction SilentlyContinue).$me) { throw "Installed, the tray doesn't start at sign-in again: $(Sign-In)" }
   New-Item -ItemType File $ask | Out-Null
   $deadline = (Get-Date).AddSeconds(15)
   while (!(Test-Path "$ask.written") -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
@@ -186,6 +207,36 @@ Write-Output "Kept aside: $((Get-ChildItem "$open (old*)" -Recurse -ErrorAction 
 $p = Start-Process (Join-Path $open 'uninstall.exe') -ArgumentList @('/S', ('_?=' + $open)) -Wait -PassThru
 if ($p.ExitCode -ne 0) { throw "Uninstall exit $($p.ExitCode)" }
 Get-Item $open, "$open (old*)", $source, "$ask*" -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
+# WatchMyMedia installed under a folder the PC's users could rename, as
+# installs before this version could be: an update there stops, changing
+# nothing, and an install in Program Files moves it there, its service and
+# sign-in with it, leaving the old folder for its owner to delete.
+$tools = Join-Path $env:SystemDrive 'WatchMyMedia Tools Smoke'
+$old = Join-Path $tools 'WatchMyMedia'
+New-Item -ItemType Directory -Force $tools | Out-Null
+$code = Install-Planted $old
+if ($code -ne 0) { throw "Installer exit $code" }
+Add-Service $old
+$entry = '"' + (Join-Path $old 'WatchMyMedia.exe') + '"'
+Set-ItemProperty $run WatchMyMedia $entry
+& icacls.exe $tools /grant '*S-1-5-11:(OI)(CI)M' | Out-Null
+if ($LASTEXITCODE) { throw "icacls exit $LASTEXITCODE" }
+$code = Install-Planted $old
+if ($code -ne 1) { throw "The installer updated an install under a folder the PC's users could rename: exit $code" }
+if ((Sign-In) -ne $entry -or (Start-Mode) -ne 'Auto') { throw "A refused update changed the install's starts: $(Sign-In), $(Start-Mode)" }
+$moved = Join-Path $env:ProgramFiles 'WatchMyMedia Moved Smoke'
+$code = Install-Planted $moved
+if ($code -ne 0) { throw "The installer didn't move an install to Program Files: exit $code" }
+$movedExe = '"' + (Join-Path $moved 'WatchMyMedia.exe') + '"'
+$image = (Get-CimInstance Win32_Service -Filter "Name='WatchMyMedia'").PathName
+if (!$image.StartsWith($movedExe) -or (Start-Mode) -ne 'Auto') { throw "Moved, the service runs $image, $(Start-Mode)" }
+if ((Sign-In) -ne $movedExe) { throw "Moved, sign-in starts $(Sign-In)" }
+if ((Get-ItemProperty 'HKLM:\SOFTWARE\WatchMyMedia').InstallLocation -ne $moved) { throw 'Moved, the install is still recorded in the old folder' }
+if (!(Test-Path (Join-Path $old 'WatchMyMedia.exe'))) { throw 'The old folder was changed, which its owner deletes' }
+$p = Start-Process (Join-Path $moved 'uninstall.exe') -ArgumentList @('/S', ('_?=' + $moved)) -Wait -PassThru
+if ($p.ExitCode -ne 0) { throw "Uninstall exit $($p.ExitCode)" }
+Get-Item $moved, $tools -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
+Remove-ItemProperty $run WatchMyMedia -ErrorAction SilentlyContinue
 Install-App
 try {
   $rule = Get-NetFirewallRule -DisplayName 'WatchMyMedia server'
@@ -234,7 +285,7 @@ try {
   if (Get-NetFirewallRule -DisplayName 'WatchMyMedia server' -ErrorAction SilentlyContinue) { throw 'Uninstall left its firewall rule' }
   if (Test-Path 'HKLM:\SOFTWARE\Classes\watchmymedia-worker') { throw "Uninstall left the worker's approval address" }
   if (!(Test-Path (Join-Path $data 'keep-data.txt'))) { throw 'Uninstall lost data' }
-  Write-Output 'Installer smoke passed: a refused folder whose program never ran, a new folder at the top of a formatted drive, an install the PC''s users could change moved aside, install, program-scoped firewall, launch, the approval address, running upgrade, uninstall, data retained'
+  Write-Output 'Installer smoke passed: a refused folder whose program never ran, a new folder at the top of a formatted drive, an install the PC''s users could change moved aside with its service and sign-in held meanwhile, an install moved out from under a folder they could rename, install, program-scoped firewall, launch, the approval address, running upgrade, uninstall, data retained'
 } finally {
   if ($tray -and !$tray.HasExited) { Stop-Process -Id $tray.Id -Force }
   $logs=Join-Path $root 'build/windows-smoke/installed/Logs'
