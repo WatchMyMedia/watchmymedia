@@ -48,6 +48,7 @@ jobs:
       apple-tv: ${{ steps.areas.outputs.apple-tv }}
       apple-api: ${{ steps.areas.outputs.apple-api }}
       windows: ${{ steps.areas.outputs.windows }}
+      macos-app: ${{ steps.areas.outputs.macos-app }}
     steps:
       # Two commits deep: a pull request's changes are those between the
       # commit checked out, which merges it into its base branch, and that
@@ -62,6 +63,22 @@ jobs:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
         run: python3 -I deploy/ci/changes.py
+
+  # The Mac menu bar app (macos/): its Swift tests, on the image the release
+  # builds the DMG on. They need no server, ffmpeg or certificate: scripts
+  # stand in for the bundled program and a loopback fake for its control
+  # server.
+  macos-app:
+    needs: changes
+    if: needs.changes.outputs.macos-app == 'true'
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Test the menu bar app
+        working-directory: macos
+        run: |
+          swift --version
+          swift test --disable-keychain
 
   # Vet, lint and the generated-code check, then every Go test with the
   # ffmpeg build the releases ship, on Linux: GitHub's Linux runners are the
@@ -248,7 +265,7 @@ jobs:
         run: go clean -testcache
       - name: Test the packages with macOS code
         working-directory: server
-        run: go test -skip 'Speed$' ./internal/ffexec ./internal/scanner ./internal/playback ./internal/livetv ./internal/livetv/dvr ./internal/stallreset ./internal/workers ./internal/workers/claim ./cmd/server
+        run: go test -skip 'Speed$' ./internal/ffexec ./internal/scanner ./internal/playback ./internal/livetv ./internal/livetv/dvr ./internal/stallreset ./internal/workers ./internal/workers/claim ./internal/workers/macupdate ./cmd/server
       # GitHub's Macs are virtual machines, so say in the log whether the
       # VideoToolbox tests ran here or skipped for want of the hardware.
       - name: Report which VideoToolbox tests ran

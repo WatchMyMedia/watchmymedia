@@ -27,7 +27,8 @@
     "check:webos": "python3 -I ../deploy/lg/bundle.py dist-webos",
     "package:webos": "python3 -I ../deploy/lg/package.py --app dist-webos",
     "preview": "vite preview",
-    "gen:api": "openapi-typescript src/api/openapi.json -o src/api/schema.d.ts"
+    "gen:api": "openapi-typescript src/api/openapi.json -o src/api/schema.d.ts",
+    "gen:confusables": "node scripts/confusables.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",
@@ -52,6 +53,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.7",
     "globals": "^17.13.0",
+    "happy-dom": "21.0.4",
     "openapi-typescript": "^7.13.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^5.9.3",

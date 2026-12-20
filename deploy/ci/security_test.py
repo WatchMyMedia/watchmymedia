@@ -28,6 +28,7 @@ class WorkflowIsolationTest(unittest.TestCase):
                                'ubuntu-latest')
         # macOS runners are the scarce ones: only what needs a Mac runs there.
         hosted['server-macos'] = 'macos-26'
+        hosted['macos-app'] = 'macos-26'
         # The Apple apps build on the image with the Xcode the App Store takes.
         hosted.update(dict.fromkeys(('apple', 'apple-tv'), 'xcode-27'))
         hosted.update(dict.fromkeys(('windows-server', 'windows-live-tv', 'windows-app', 'windows-signing'), 'windows-latest'))
@@ -162,7 +163,7 @@ class WorkflowIsolationTest(unittest.TestCase):
                 self.assertNotIn(marker, mac)
         self.assertIn("go test -skip 'Speed$' ./internal/ffexec ./internal/scanner ./internal/playback "
                       "./internal/livetv ./internal/livetv/dvr ./internal/stallreset ./internal/workers "
-                      "./internal/workers/claim ./cmd/server\n", mac)
+                      "./internal/workers/claim ./internal/workers/macupdate ./cmd/server\n", mac)
         self.assertIn('go test -race -short ./internal/ffexec', mac)
         self.assertIn("go test -race -short -run 'Watch' ./internal/scanner", mac)
         self.assertIn('deploy/macos/fetch-ffmpeg.sh arm64', mac)

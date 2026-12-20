@@ -33,10 +33,12 @@
 		<string>_watchmymedia._tcp</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>WatchMyMedia announces itself on your network so the WatchMyMedia apps on your TVs and phones can find it.</string>
+	<string>WatchMyMedia announces its server on your network so the WatchMyMedia apps on your TVs and phones can find it, and finds the servers on your network this Mac can help.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>© Eldwick.software</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
 </dict>
 </plist>

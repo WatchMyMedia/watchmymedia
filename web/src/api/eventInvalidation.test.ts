@@ -94,6 +94,13 @@ describe('the AI events', () => {
     expect(stale(qc)).toEqual(['["ai","tonight"]', '["home"]'])
   })
 
+  it('workers.changed refetches the workers’ replies and nothing else', () => {
+    const qc = new QueryClient()
+    for (const key of [['workers', 'hub'], ['workers', 'worker', 'nas-box'], ['workers', 'request', '7KQ2'], ['home']]) qc.setQueryData(key, { cached: true })
+    eventInvalidations(qc)['workers.changed']({ requests: 1 })
+    expect(stale(qc)).toEqual(['["workers","hub"]', '["workers","request","7KQ2"]', '["workers","worker","nas-box"]'])
+  })
+
   it('never asks a paid question again: not on ai.changed, not after a reconnect, not on the next visit', () => {
     const qc = new QueryClient()
     const ask = vi.fn(async () => ({ fresh: true }))

@@ -26,6 +26,8 @@ export function formatRuntime(min: number): string {
 export function relativeTime(iso: string | undefined | null, now = Date.now()): string {
   if (!iso) return 'never'
   const diff = now - new Date(iso).getTime()
+  // A moment ahead is a clock a little off, or a page's clock read before the reply: still now.
+  if (diff < 0 && diff > -60_000) return 'just now'
   if (diff < 0) {
     const d = Math.round(-diff / 86_400_000)
     return d <= 1 ? 'tomorrow' : `in ${d} days`

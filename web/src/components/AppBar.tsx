@@ -7,6 +7,8 @@ import { useAuth } from '../authContext'
 import { arrivedWords } from '../lib/arrivals'
 import { libraryStatusLine } from '../lib/libraryStatus'
 import { sectionOf, type Section } from '../lib/sections'
+import { signOutFailedText } from '../lib/signOut'
+import { showToast } from '../lib/toast'
 import { BrandLockup, BrandMark } from './BrandMark'
 import { CastButton } from './Cast'
 import { GetAppMenu } from './GetApp'
@@ -246,7 +248,7 @@ function AccountMenu({ onStatus }: { onStatus: () => void }) {
             </button>
           )}
           <hr className="menu-sep" />
-          <button type="button" role="menuitem" tabIndex={-1} onClick={() => void auth.logout()} className="menu-item">
+          <button type="button" role="menuitem" tabIndex={-1} onClick={() => void auth.logout().catch((e: unknown) => showToast({ text: signOutFailedText(e) }))} className="menu-item">
             <Icon name="signout" size={16} className={menuIcon} />
             Sign out
           </button>

@@ -6,6 +6,7 @@
 // load, stays there.
 
 import { ApiError } from '../api/client'
+import { approvalRefusalWords } from './appLink'
 import { otherWayIn, PasskeyCeremonyError, passkeyFailure, unreachableMessage, waitWords, type PasskeyMessage, type PasskeyPlace } from './passkeys'
 
 /** What the words name: the address a passkey belongs to, and what is known about the account. */
@@ -87,6 +88,11 @@ function words(error: unknown, place: PasskeyPlace, site: string, max: number | 
       return unreachableMessage(place)
     case 'browser':
       return msg('info', 'Your browser couldn’t use a passkey here', instead || 'Nothing was added to your account. Try again, or use another browser.')
+    case 'approval-ended':
+    case 'approval-needs-admin': {
+      const w = approvalRefusalWords(failure)
+      return msg('info', w.title, w.body)
+    }
     default:
       if (place === 'add') return msg('err', 'Couldn’t save the passkey', 'Nothing was added to your account. Try again.')
       return msg('err', 'That passkey didn’t work', `Something went wrong. ${instead || 'Try again.'}`)

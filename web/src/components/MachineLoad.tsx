@@ -18,11 +18,11 @@ export function MachineLoad({ used, limit, className = '' }: { used: number; lim
   )
 }
 
-/** This server's rack, or a worker's chip, in its tile. */
-export function MachineIcon({ worker }: { worker?: boolean }) {
+/** This server's rack, a worker's chip, or a Mac or PC running the app, in its tile. */
+export function MachineIcon({ worker, computer }: { worker?: boolean; computer?: boolean }) {
   return (
     <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-lg bg-surface-2 text-neutral-300">
-      <Icon name={worker ? 'worker' : 'server'} size={20} />
+      <Icon name={computer ? 'computer' : worker ? 'worker' : 'server'} size={20} />
     </span>
   )
 }

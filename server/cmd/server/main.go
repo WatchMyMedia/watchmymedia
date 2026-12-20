@@ -146,11 +146,13 @@ func run(args []string) error {
 		return workerCommand()
 	case "worker-key":
 		return workerKeyCommand(os.Stdout)
+	case "worker-update":
+		return workerUpdateCommand(args[1:])
 	case "version":
 		fmt.Println(version)
 		return nil
 	default:
-		return fmt.Errorf("unknown command %q (expected serve, worker, worker-key, backup, openapi, probe-transcoder, gpu-adapters, folders or version)", cmd)
+		return fmt.Errorf("unknown command %q (expected serve, worker, worker-key, worker-update, backup, openapi, probe-transcoder, gpu-adapters, folders or version)", cmd)
 	}
 }
 

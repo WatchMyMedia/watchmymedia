@@ -20,7 +20,7 @@ export function stateFromStatus(prev: AuthState, s: AuthStatus): AuthState {
     passkeysOn: s.passkeysOn ?? false, passkeys: s.passkeys ?? false, passkeysHere: s.passkeysHere ?? 0,
   }
   if (s.setupRequired) return { status: 'setup', user: null, ...common }
-  if (s.user) return { status: 'ready', user: s.user, ...common, signedInWith: prev.user?.id === s.user.id ? prev.signedInWith : undefined }
+  if (s.user) return { status: 'ready', user: s.user, ...common, signedInWith: prev.user?.id === s.user.id ? prev.signedInWith : undefined, forApproval: s.forApproval }
   return { status: 'login', user: null, ...common }
 }
 
@@ -30,8 +30,8 @@ export function stateFromStatus(prev: AuthState, s: AuthStatus): AuthState {
  * none, and the suggestion to add one waits for the real one rather than
  * showing to someone who has one.
  */
-export function enteredState(s: AuthState, user: User, how: NonNullable<AuthState['signedInWith']>): AuthState {
-  return { ...s, status: 'ready', user, signedInWith: how, passkeysHere: undefined }
+export function enteredState(s: AuthState, user: User, how: NonNullable<AuthState['signedInWith']>, forApproval?: string): AuthState {
+  return { ...s, status: 'ready', user, signedInWith: how, passkeysHere: undefined, forApproval }
 }
 
 /** What signing in on this page changes besides the state. */
@@ -48,10 +48,10 @@ export type EnterDeps = {
 }
 
 /** Every way in ends the same: the old person's scope, confirmation and cache gone before the new one is ready. */
-export async function enter(d: EnterDeps, user: User, how: NonNullable<AuthState['signedInWith']>): Promise<void> {
+export async function enter(d: EnterDeps, user: User, how: NonNullable<AuthState['signedInWith']>, forApproval?: string): Promise<void> {
   d.newScope()
   d.forgetGrant()
   d.clearCache()
-  d.setState((s) => enteredState(s, user, how))
+  d.setState((s) => enteredState(s, user, how, forApproval))
   await d.refresh()
 }

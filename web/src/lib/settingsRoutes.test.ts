@@ -56,6 +56,7 @@ describe('parseSettingsPath', () => {
       ['/settings/transcoding/upload-limit', 'item', 'upload-limit', {}],
       ['/settings/transcoding/workers/add', 'flow', 'add-worker', {}],
       ['/settings/transcoding/workers/add/check', 'flow', 'add-worker', { step: 'check' }],
+      ['/settings/transcoding/approve', 'flow', 'approve-worker', {}],
       ['/settings/transcoding/workers/node-a', 'item', 'worker', { name: 'node-a' }],
       ['/settings/transcoding/workers/node%20b', 'item', 'worker', { name: 'node b' }],
       ['/settings/backups/restore', 'item', 'restore', {}],
