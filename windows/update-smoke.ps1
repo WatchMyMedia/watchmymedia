@@ -121,9 +121,36 @@ function Trays([string]$dir) {
   return @(Get-CimInstance Win32_Process -Filter "Name='WatchMyMedia.exe'" | Where-Object {
       $_.SessionId -ne 0 -and $_.ExecutablePath -eq (Join-Path $dir 'WatchMyMedia.exe') -and $_.CommandLine -notmatch '-service|-desktop-action|-quit' })
 }
+# A tray an install can ask to quit: it makes its quit event once its icon
+# shows. One stuck on an error as it starts never does, and the next install
+# stops for it (run 50581192955). Checked in this smoke's own session.
+function Reachable($tray) {
+  if ($tray.SessionId -ne [System.Diagnostics.Process]::GetCurrentProcess().SessionId) { return $true }
+  $name = "Local\WatchMyMedia-$([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)-quit"
+  try {
+    $h = $null
+    if (![System.Threading.EventWaitHandle]::TryOpenExisting($name, [ref]$h)) { return $false }
+    $h.Dispose()
+  } catch [System.UnauthorizedAccessException] {}
+  return $true
+}
+# What a tray's windows say, such as the error it stopped on.
+function Tray-Says([int]$id) {
+  try {
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    $ae = [System.Windows.Automation.AutomationElement]
+    $its = New-Object System.Windows.Automation.PropertyCondition($ae::ProcessIdProperty, $id)
+    $names = foreach ($w in $ae::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $its)) {
+      foreach ($e in $w.FindAll([System.Windows.Automation.TreeScope]::Subtree, [System.Windows.Automation.Condition]::TrueCondition)) { $e.Current.Name }
+    }
+    return (@($names | Where-Object { $_ }) -join ' | ')
+  } catch { return "(its windows couldn't be read: $_)" }
+}
 function Wait-Tray([string]$dir, [int]$seconds = 60) {
   $deadline = (Get-Date).AddSeconds($seconds)
-  while ((Get-Date) -lt $deadline) { if ((Trays $dir).Count) { return }; Start-Sleep -Milliseconds 500 }
+  while ((Get-Date) -lt $deadline) { $t = Trays $dir; if ($t.Count -and (Reachable $t[0])) { return }; Start-Sleep -Milliseconds 500 }
+  $t = Trays $dir
+  if ($t.Count) { throw "A tray came back in session $($t[0].SessionId), but an install can't ask it to quit: it has no quit event. Its windows say: $(Tray-Says $t[0].ProcessId). The update task's log ends: $((Get-Content (Join-Path $updateDir 'update.log') -Tail 6 -ErrorAction SilentlyContinue) -join ' | ')" }
   throw "No tray came back in a signed-in session: $(Get-CimInstance Win32_Process -Filter "Name='WatchMyMedia.exe'" | ForEach-Object { "$($_.SessionId) $($_.CommandLine)" }). The update task's log ends: $((Get-Content (Join-Path $updateDir 'update.log') -Tail 6 -ErrorAction SilentlyContinue) -join ' | ')"
 }
 # Run the task as Windows runs it, and wait for its record to say it ended.
