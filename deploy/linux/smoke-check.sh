@@ -912,7 +912,21 @@ tell() {
   runuser -u watchmymedia-worker -- sh -c "printf '{\"version\":\"%s\"}\n' '$1' > $worker_dir/update.json.new \
     && mv $worker_dir/update.json.new $worker_dir/update.json"
 }
+# settle: waits until the update unit has been idle three seconds running.
+# A run the worker's own write started as it restarted ends first: a write
+# in the moment such a run ends, after update-worker's last read of the
+# file, is one its path unit doesn't see.
+settle() {
+  quiet=0 tries=0
+  while [ "$quiet" -lt 3 ]; do
+    if idle; then quiet=$((quiet + 1)); else quiet=0; fi
+    tries=$((tries + 1))
+    [ "$tries" -lt 120 ] || fail "the update unit was still running after two minutes"
+    sleep 1
+  done
+}
 ask() {
+  settle
   before=$(updated)
   tell "$1"
   tries=0
