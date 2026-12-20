@@ -636,6 +636,21 @@ describe('leaving once the app holds a grant', () => {
       expect(assign.mock.calls).toEqual([[APP_RETURN.closed]])
     })
 
+    it('while the list can’t be read, it doesn’t say the request is still asking', async () => {
+      const { server } = asking()
+      server.on('DELETE', GRANT, () => ({ status: 503, body: { title: 'Service Unavailable', status: 503, detail: 'The server is busy' } }))
+      const d = await draw(<ApproveWorkerPage />, { path: forApp })
+      fakeTimers()
+      await press(d.button('Approve'))
+      await press(d.button('Not now'))
+      expect(d.words()).toContain('Robin’s Mac mini is still asking: not approved yet.')
+      server.on('GET', '/api/settings/workers', () => ({ status: 503, body: { title: 'Service Unavailable', status: 503 } }))
+      await act(async () => { await d.qc.resetQueries() })
+      await settle()
+      expect(d.words()).toContain('may still be approved')
+      expect(d.words()).not.toContain('is still asking')
+    })
+
     it('one begun by Exit or the breadcrumb hands nothing back as it ends: only Not now and Close hand back', async () => {
       for (const link of [/^Exit/, 'Transcoding']) {
         const { server, lapsed } = asking()
