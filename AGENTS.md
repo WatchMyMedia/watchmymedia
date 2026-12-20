@@ -205,8 +205,9 @@ the `samsung` and `lg` jobs' for that app (`web/tv/`, its Vite configs,
 `web/src/api/`, the dependencies and configs), Android's for `android/` and
 `api/`, each Apple app's for its own folders and the Kit, the Linux package
 jobs for `deploy/linux/` and the server's start-up and configuration, the
-`macos-app` job for `macos/`. Four
-rules keep long jobs from running for nothing (45% of the job time in the
+`macos-app` job for `macos/` and the server's worker files its tests
+read (`server/internal/workers/testdata/` and
+`server/internal/workers/macupdate/testdata/`). Four rules keep long jobs from running for nothing (45% of the job time in the
 60 runs of 17 to 19 November 2026 went to them):
 
 - A change to a job in `ci.yml` runs that job, not the others, and a comment
