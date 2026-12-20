@@ -41,13 +41,18 @@ STUBS = {
     'apt-get': f'log "apt-get $*"; cat >/dev/null; [ "$1" = update ] && {{ [ ! -e "$STATE/update-fails" ]; exit; }}; {INSTALLS}',
     # dnf repo list --enabled: WatchMyMedia's repository, unless STATE/repo-off.
     # STATE/needs-more: the version needs a package WatchMyMedia's
-    # repository alone doesn't have, as dnf5 says it.
+    # repository alone doesn't have, as dnf5 says it: in English where
+    # LC_ALL is C, and otherwise in German, as on a German system.
     'dnf': ('case "$*" in "repo list --enabled -q watchmymedia") [ -e "$STATE/repo-off" ] '
-            '|| printf "repo id      repo name\\nwatchmymedia WatchMyMedia\\n"; exit 0 ;; esac\n'
+            '|| { [ "$LC_ALL" = C ] && printf "repo id      repo name\\n" || printf "Repo-ID      Repo-Name\\n"; '
+            'printf "watchmymedia WatchMyMedia\\n"; }; exit 0 ;; esac\n'
             'log "dnf $*"; cat >/dev/null; '
-            'case "$*" in *--repo=*) [ -e "$STATE/needs-more" ] && { echo "Failed to resolve the transaction:"; '
-            'echo "Problem: conflicting requests"; echo "  - nothing provides libnew.so.1()(64bit) needed by '
-            'watchmymedia-worker-3.4.0-1.x86_64 from watchmymedia"; exit 1; } >&2 ;; esac\n'
+            'case "$*" in *--repo=*) [ -e "$STATE/needs-more" ] && { if [ "$LC_ALL" = C ]; then '
+            'echo "Failed to resolve the transaction:"; echo "Problem: conflicting requests"; '
+            'echo "  - nothing provides libnew.so.1()(64bit) needed by watchmymedia-worker-3.4.0-1.x86_64 from watchmymedia"; '
+            'else echo "Die Transaktion konnte nicht aufgel\u00f6st werden:"; echo "Problem: widerspr\u00fcchliche Anfragen"; '
+            'echo "  - nichts stellt libnew.so.1()(64bit) bereit, ben\u00f6tigt von watchmymedia-worker-3.4.0-1.x86_64 aus watchmymedia"; '
+            'fi; exit 1; } >&2 ;; esac\n'
             f'{INSTALLS}'),
     # STATE/run-fails: a timer's name systemd hasn't let go of yet.
     'systemctl': 'log "systemctl $*"',

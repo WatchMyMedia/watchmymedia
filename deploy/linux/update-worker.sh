@@ -252,7 +252,8 @@ follow() {
   # config-manager setopt watchmymedia.enabled=0 does, which the entry
   # doesn't show, and --repo below would turn it on for the update's own
   # command: dnf says whether it is on. A dnf that can't say goes on, and
-  # the install says what is wrong.
+  # the install says what is wrong. Only the repository's id is read, which
+  # is the same in any language.
   if [ "$kind" = rpm ] && listed=$(dnf repo list --enabled -q watchmymedia </dev/null 2>/dev/null) \
     && ! say "$listed" | grep -q '^watchmymedia[[:space:]]'; then
     warn "WatchMyMedia's repository is turned off for dnf, so version $version can't be installed."
@@ -286,8 +287,10 @@ follow() {
       # and one toward a newer version succeeds and does nothing.
       if after "$installed" "$version"; then verb=downgrade; else verb=install; fi
       # The package's override hides the repository's versions of the worker
-      # from dnf's own upgrades; this command alone sees them.
-      said=$(dnf "$verb" -y -q --repo=watchmymedia --setopt=watchmymedia.metadata_expire=0 \
+      # from dnf's own upgrades; this command alone sees them. dnf speaks the
+      # system's language, which systemd gives the unit, and what it says is
+      # read below: in English (LC_ALL=C).
+      said=$(env LC_ALL=C dnf "$verb" -y -q --repo=watchmymedia --setopt=watchmymedia.metadata_expire=0 \
         --setopt=watchmymedia.excludepkgs= "$package-$version" </dev/null 2>&1) || status=$?
       [ -z "$said" ] || say "$said"
       # --repo leaves out Fedora's own repositories, which a version needing
