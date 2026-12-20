@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
@@ -291,15 +292,16 @@ func RemoveOldInstallDir(aside string) error {
 	if err := ownedByUs(h, aside); err != nil {
 		return err
 	}
-	entries, err := os.ReadDir(aside)
+	// Listed through the held folder: no other open may share its DELETE.
+	names, err := namesIn(h)
 	if err != nil {
 		return keptAside(aside, err.Error())
 	}
 	var left []string
-	for _, e := range entries {
-		// Removed through the held folder: a link goes itself.
-		if !installFile(e.Name()) || os.Remove(filepath.Join(aside, e.Name())) != nil {
-			left = append(left, e.Name())
+	for _, n := range names {
+		// Removed while the folder is held: a link goes itself.
+		if !installFile(n) || os.Remove(filepath.Join(aside, n)) != nil {
+			left = append(left, n)
 		}
 	}
 	if len(left) > 0 {
@@ -309,6 +311,38 @@ func RemoveOldInstallDir(aside string) error {
 		return keptAside(aside, err.Error())
 	}
 	return nil
+}
+
+// namesIn lists the folder open as h, through h: a folder held with DELETE
+// access can't be opened again by anything that doesn't share it, as
+// os.ReadDir doesn't.
+func namesIn(h windows.Handle) ([]string, error) {
+	// FILE_FULL_DIR_INFO: NextEntryOffset at 0, FileNameLength at 60, and
+	// the name, unterminated, from 68.
+	const next, length, name = 0, 60, 68
+	buf := make([]byte, 64<<10)
+	var names []string
+	for class := uint32(windows.FileFullDirectoryRestartInfo); ; class = windows.FileFullDirectoryInfo {
+		err := windows.GetFileInformationByHandleEx(h, class, &buf[0], uint32(len(buf)))
+		if errors.Is(err, windows.ERROR_NO_MORE_FILES) {
+			return names, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		for off := 0; ; {
+			n := binary.LittleEndian.Uint32(buf[off+length:])
+			s := windows.UTF16ToString(unsafe.Slice((*uint16)(unsafe.Pointer(&buf[off+name])), n/2))
+			if s != "." && s != ".." {
+				names = append(names, s)
+			}
+			step := binary.LittleEndian.Uint32(buf[off+next:])
+			if step == 0 {
+				break
+			}
+			off += int(step)
+		}
+	}
 }
 
 // oldName is the name of a folder MoveInstallDirAside kept.
