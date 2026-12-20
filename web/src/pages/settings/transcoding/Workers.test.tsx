@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { liveActivityQuery } from '../../../api/activity'
 import { librariesQuery, liveTVCapabilitiesQuery, serverQuery } from '../../../api/queries'
 import { settingsQuery, trickplayQuery } from '../../../api/settings'
@@ -17,6 +17,7 @@ import { AddWorkerFlow, ApproveStep, CheckStep, JoinReadyStep, JoinStartStep, Re
 import { ApproveWorkerPage } from './Approve'
 import { TranscodingHub } from './Hub'
 import { WorkerPage } from './Worker'
+import { loadNameLike } from './useNameLike'
 import { RevokeKeyDialog } from './Workers'
 
 // Transcoding with workers, drawn from stand-in replies put in the cache
@@ -24,6 +25,11 @@ import { RevokeKeyDialog } from './Workers'
 // each step of Add a worker; a worker's page; revoking a key; and Activity.
 
 let qc: QueryClient
+// Drawn as HTML at once, the page can't wait for the look-alike rules: they are loaded first.
+beforeAll(async () => {
+  await loadNameLike()
+})
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(NOW)

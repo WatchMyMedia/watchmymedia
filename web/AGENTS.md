@@ -402,6 +402,8 @@ the user asks in this conversation; see Authority in the root file.
   are compared as they look, by `src/lib/lookAlike.ts`, from Unicode's
   confusables data, which `pnpm gen:confusables` writes to
   `src/lib/confusables.ts` at the version `scripts/confusables.mjs` names.
+  At 74 kB it loads only once a machine is listed asking (`useNameLike`),
+  never with the Transcoding page.
   A machine answered, turned
   away or gone keeps a line where its row was, the newest five, with older
   ones folded into one (`foldStopped`); focus moves to a line only from the

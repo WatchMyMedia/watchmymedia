@@ -14,8 +14,8 @@ import { sentence } from '../../../lib/format'
 import { statedParts } from '../../../lib/stated'
 import { forgetTypedCode, tookFocus, useAskingSlots, useFocusGoing, useKeepBelowStill, useTypedCode } from './asking'
 import { useAnswerRequest } from './useAnswerRequest'
+import { useNameLike } from './useNameLike'
 import { settingsHref } from '../../../lib/settingsRoutes'
-import { nameLike } from '../../../lib/lookAlike'
 import {
   ASKING_NOTE, askedAgo, askedFromWords, askingSlotWords, askingTitle, codeFieldWords, CONFIGURED_KEY, foldedWords, foldStopped, holdLine, holdsListed, HOLDS_NOTE, hubStatus, isApp, keyLine, LET_ASK_FAILED, PLACEMENT_CONFIGURED, PLACEMENTS, placementSaved,
   revokeWords, systemWords, nameLikeWords, WORKERS_GUIDE, workerLine, workerPill, workerProblemWords, type AskingAnswer, type AskingSlot,
@@ -275,7 +275,7 @@ export function CodeField({ request, value, onChange, onEnter, error, errorAt, a
 
 /** A caution under a machine asking whose name is like a worker's: it may be that machine set up again. */
 export function NameLikeNote({ request: r, workers }: { request: JoinRequest; workers: readonly Worker[] | undefined }) {
-  const like = workers && nameLike(r.name, workers)
+  const like = useNameLike(r.name, workers)
   return like ? <Message tone="warn" className="mt-3"><Stated text={nameLikeWords(like)} stated={[like]} /></Message> : null
 }
 
