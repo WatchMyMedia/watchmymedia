@@ -337,14 +337,23 @@ func TestRemovingAFolderLeavesWhatItsLinksPointTo(t *testing.T) {
 // folder passes down.
 func inheritedOnly(t *testing.T, path string) {
 	t.Helper()
-	got := dacl(t, path)
-	_, aces, ok := strings.Cut(got, "(")
-	if !strings.HasPrefix(got, "D:") || strings.Contains(got, "NO_ACCESS_CONTROL") || !ok {
-		t.Fatalf("%s has the DACL %s", path, got)
+	// Read from the ACL itself: Windows may give a new file's owner and
+	// group with its DACL however it is asked.
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for ace := range strings.SplitSeq(strings.TrimSuffix(aces, ")"), ")(") {
-		if f := strings.Split(ace, ";"); len(f) < 2 || !strings.Contains(f[1], "ID") {
-			t.Errorf("%s has an entry of its own: %s, in %s", path, ace, got)
+	acl, _, err := sd.DACL()
+	if err != nil || acl == nil || acl.AceCount == 0 {
+		t.Fatalf("%s has the DACL %s: %v", path, sd, err)
+	}
+	for i := range uint32(acl.AceCount) {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(acl, i, &ace); err != nil {
+			t.Fatal(err)
+		}
+		if ace.Header.AceFlags&windows.INHERITED_ACE == 0 {
+			t.Errorf("%s has an entry of its own, entry %d in %s", path, i, sd)
 		}
 	}
 }
