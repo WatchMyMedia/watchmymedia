@@ -205,8 +205,12 @@ func TestInstallChecksBeforeItSwaps(t *testing.T) {
 	if got := ti.states(); !slices.Equal(got, want) {
 		t.Errorf("told %v, want %v", got, want)
 	}
-	// The old app, the staged copy and the download are gone.
+	// The staged copy and the download are gone, and the old app is kept
+	// until the new one's first start.
 	dir, _ := filepath.EvalSymlinks(ti.in.Dir)
+	if b, err := os.ReadFile(filepath.Join(dir, keptName, AppName, "Contents", "version")); err != nil || string(b) != "3.3.0" {
+		t.Errorf("kept %q %v", b, err)
+	}
 	for _, name := range []string{"stage", "mount", "WatchMyMedia-3.3.1.dmg", "WatchMyMedia-3.3.1.dmg.part"} {
 		if _, err := os.Lstat(filepath.Join(dir, name)); !os.IsNotExist(err) {
 			t.Errorf("%s left: %v", name, err)
@@ -913,7 +917,8 @@ func TestAStoppedInstallIsNoFailure(t *testing.T) {
 }
 
 // What earlier runs left in the folder (a staging folder, one renamed
-// aside, a part of a download) doesn't stop the next.
+// aside, a part of a download, a kept app the record no longer names)
+// doesn't stop the next, and only the app it swapped out is kept.
 func TestWhatEarlierRunsLeftIsCleared(t *testing.T) {
 	ti := newTestInstall(t)
 	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
@@ -923,20 +928,24 @@ func TestWhatEarlierRunsLeftIsCleared(t *testing.T) {
 	}
 	writeVersion(t, filepath.Join(dir, stageName, AppName), "3.3.9")
 	writeVersion(t, filepath.Join(dir, leftoverPrefix+"0123456789abcdef", AppName), "3.3.0")
+	writeVersion(t, filepath.Join(dir, keptName, AppName), "3.3.8")
 	if err := os.WriteFile(dmgPath(dir, "3.3.0")+".part", []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce); err != nil {
 		t.Fatal(err)
 	}
-	if names := entryNames(t, dir); !slices.Equal(names, []string{"lock", recordName}) {
+	if names := entryNames(t, dir); !slices.Equal(names, []string{keptName, "lock", recordName}) {
 		t.Errorf("the folder holds %v", names)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, keptName, AppName, "Contents", "version")); err != nil || string(b) != "3.3.0" {
+		t.Errorf("kept %q %v, not the app swapped out", b, err)
 	}
 }
 
-// A staging folder that won't go is renamed out of the way, and the next
-// install goes ahead.
-func TestAStagingFolderThatWontGoIsMovedAside(t *testing.T) {
+// An old app that won't go, once the new one passed its check at its
+// first start, is renamed out of the way, and the next install goes ahead.
+func TestAnOldAppThatWontGoIsMovedAside(t *testing.T) {
 	ti := newTestInstall(t)
 	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
 	ti.fs.add(release{version: "3.3.2", body: image("3.3.2")})
@@ -968,32 +977,56 @@ func TestAStagingFolderThatWontGoIsMovedAside(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(dir, stageName)); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the staging folder stays: %v", err)
 	}
+	ti.in.Running = "3.3.1"
+	if err := ti.in.Confirm(ctx); err != nil {
+		t.Fatalf("the first start: %v", err)
+	}
 	if !slices.ContainsFunc(entryNames(t, dir), func(n string) bool { return strings.HasPrefix(n, leftoverPrefix) }) {
 		t.Errorf("not moved aside: %v", entryNames(t, dir))
 	}
-	ti.in.Running = "3.3.1"
+	if r := loadRecord(dir); r.Kept != nil {
+		t.Errorf("still kept: %+v", r.Kept)
+	}
 	ti.later(25 * time.Hour)
 	if err := ti.in.Install(ctx, "3.3.2", ti.quiesce); err != nil {
 		t.Errorf("the next install: %v", err)
 	}
 }
 
-// The record of an install is saved before the old app goes: removing it
-// removes the program a launch daemon runs from, which then stops.
-func TestTheRecordIsSavedBeforeTheOldAppGoes(t *testing.T) {
+// The record names a kept app only while it is there: saved with it once
+// the new app is in place, and saved without it before it goes, so an
+// app that stopped part way leaves a folder the next install clears,
+// never a record of an app that isn't kept.
+func TestTheRecordNamesTheKeptAppWhileItIsThere(t *testing.T) {
 	ti := newTestInstall(t)
 	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
-	var saw []Record
+	var named []bool
 	ti.in.clearAway = func(dir, name string) error {
-		saw = append(saw, loadRecord(dir))
+		if name == keptName {
+			named = append(named, loadRecord(dir).Kept != nil)
+		}
 		return clearAway(dir, name)
 	}
 	if err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce); err != nil {
 		t.Fatal(err)
 	}
-	last := saw[len(saw)-1]
-	if len(last.Installed) != 1 || last.Installed[0].Version != "3.3.1" || last.Verified != nil {
-		t.Errorf("when the old app went, the record was %+v", last)
+	dir, _ := filepath.EvalSymlinks(ti.in.Dir)
+	r := loadRecord(dir)
+	if r.Kept == nil || r.Kept.Version != "3.3.1" || r.Kept.From != "3.3.0" || r.Kept.Failed || len(r.Installed) != 1 {
+		t.Errorf("once in place, the record is %+v (kept %+v)", r, r.Kept)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, keptName, AppName, "Contents", "version")); err != nil || string(b) != "3.3.0" {
+		t.Errorf("kept %q %v", b, err)
+	}
+	ti.in.Running = "3.3.1"
+	if err := ti.in.Confirm(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(named, true) {
+		t.Errorf("a kept app was removed while the record named it: %v", named)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, keptName)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the old app stays once the new one passed: %v", err)
 	}
 }
 
@@ -1205,5 +1238,340 @@ func TestALinkSwappedInIsUndone(t *testing.T) {
 	}
 	if ti.installed() != "3.3.0" {
 		t.Errorf("installed %q", ti.installed())
+	}
+}
+
+// installKept installs 3.3.1 over 3.3.0, which is kept until the next
+// start, and returns the private folder; the program then runs 3.3.1.
+func installKept(t *testing.T, ti *testInstall) string {
+	t.Helper()
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	if err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce); err != nil {
+		t.Fatal(err)
+	}
+	ti.in.Running = "3.3.1"
+	dir, _ := filepath.EvalSymlinks(ti.in.Dir)
+	return dir
+}
+
+// The app put in place is checked again at the next start, before anything
+// runs from it: changed since its last check (through a file another
+// process of the account held open), it is swapped out for the old app,
+// its version is recorded as failed, and the program stops.
+func TestTheNextStartPutsTheOldAppBack(t *testing.T) {
+	ti := newTestInstall(t)
+	dir := installKept(t, ti)
+	ti.mac.fail["check-app"] = CodeNotSigned
+	ti.mac.detail["check-app"] = DetailLaunchConstraint
+	err := ti.in.Confirm(context.Background())
+	if !errors.Is(err, ErrUnconfirmed) {
+		t.Fatalf("the next start: %v", err)
+	}
+	if ti.installed() != "3.3.0" {
+		t.Errorf("installed %q, not the old app put back", ti.installed())
+	}
+	r := loadRecord(dir)
+	if tr := r.try("3.3.1"); tr == nil || tr.Tries != 1 || tr.Code != CodeNotSigned || tr.Detail != DetailLaunchConstraint || !tr.NextTry.After(ti.now) {
+		t.Errorf("recorded %+v", tr)
+	}
+	if r.Kept != nil {
+		t.Errorf("still kept: %+v", r.Kept)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, keptName)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the app that failed is kept: %v", err)
+	}
+	if got := ti.states(); got[len(got)-1] != "failed:not_signed" {
+		t.Errorf("told %v", got)
+	}
+	// The old program starts again, and its worker asks again: put off.
+	ti.in.Running = "3.3.0"
+	if err := ti.in.Confirm(context.Background()); err != nil {
+		t.Errorf("the old app's start: %v", err)
+	}
+	if err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce); !errors.Is(err, ErrNotYet) {
+		t.Errorf("tried again at once: %v", err)
+	}
+}
+
+// An app that passes at its first start has the old one removed; a start
+// with nothing kept makes no folder and checks nothing.
+func TestTheNextStartRemovesTheOldApp(t *testing.T) {
+	ti := newTestInstall(t)
+	if err := ti.in.Confirm(context.Background()); err != nil {
+		t.Errorf("nothing installed: %v", err)
+	}
+	if _, err := os.Lstat(ti.in.Dir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a start with nothing kept made its folder: %v", err)
+	}
+	dir := installKept(t, ti)
+	before := len(ti.mac.did())
+	if err := ti.in.Confirm(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := ti.mac.did()[before:]; !slices.Equal(got, []string{"check-app"}) {
+		t.Errorf("steps %v", got)
+	}
+	if ti.installed() != "3.3.1" {
+		t.Errorf("installed %q", ti.installed())
+	}
+	r := loadRecord(dir)
+	if r.Kept != nil || len(r.Tries) != 0 {
+		t.Errorf("record %+v", r)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, keptName)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the old app stays: %v", err)
+	}
+	before = len(ti.mac.did())
+	if err := ti.in.Confirm(context.Background()); err != nil || len(ti.mac.did()) != before {
+		t.Errorf("checked again: %v %v", err, ti.mac.did()[before:])
+	}
+}
+
+// A program that isn't the version installed runs from an app put in
+// place since (by hand, or the old one back): that isn't the install's to
+// undo. The kept app goes, and nothing is checked or swapped.
+func TestAnAppPutInPlaceSinceIsLeftAlone(t *testing.T) {
+	ti := newTestInstall(t)
+	dir := installKept(t, ti)
+	writeVersion(t, ti.app, "3.3.2")
+	ti.in.Running = "3.3.2"
+	before := len(ti.mac.did())
+	if err := ti.in.Confirm(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := ti.mac.did()[before:]; len(got) != 0 {
+		t.Errorf("steps %v", got)
+	}
+	if ti.installed() != "3.3.2" {
+		t.Errorf("installed %q", ti.installed())
+	}
+	if r := loadRecord(dir); r.Kept != nil || len(r.Tries) != 0 {
+		t.Errorf("record %+v", r)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, keptName)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the old app stays: %v", err)
+	}
+}
+
+// An install with an app still kept checks the app in place first, as a
+// start does, and puts the old one back when it fails.
+func TestAnInstallChecksTheLastAppFirst(t *testing.T) {
+	ti := newTestInstall(t)
+	installKept(t, ti)
+	ti.fs.add(release{version: "3.3.2", body: image("3.3.2")})
+	ti.later(25 * time.Hour)
+	before := len(ti.mac.did())
+	if err := ti.in.Install(context.Background(), "3.3.2", ti.quiesce); err != nil {
+		t.Fatal(err)
+	}
+	if got := ti.mac.did()[before:]; len(got) < 2 || got[0] != "check-app" || got[1] != "writable" {
+		t.Errorf("steps %v", got)
+	}
+	ti.in.Running = "3.3.2"
+	ti.mac.fail["check-app"] = CodeNotSigned
+	ti.fs.add(release{version: "3.3.3", body: image("3.3.3")})
+	ti.later(25 * time.Hour)
+	before = len(ti.mac.did())
+	if err := ti.in.Install(context.Background(), "3.3.3", ti.quiesce); !errors.Is(err, ErrUnconfirmed) {
+		t.Errorf("an install from an app that fails: %v", err)
+	}
+	if got := ti.mac.did()[before:]; !slices.Equal(got, []string{"check-app", "swap"}) {
+		t.Errorf("steps %v", got)
+	}
+	if ti.installed() != "3.3.1" {
+		t.Errorf("installed %q", ti.installed())
+	}
+}
+
+// failBackSwap fails every swap after the first n.
+type failBackSwap struct {
+	*fakeMac
+	n, swaps int
+}
+
+func (f *failBackSwap) Swap(from *os.File, name string, to *os.File, toName string) error {
+	if f.swaps++; f.swaps > f.n {
+		return errors.New("the swap failed")
+	}
+	return f.fakeMac.Swap(from, name, to, toName)
+}
+
+// When the old app can't be put back the program still stops, the
+// version's failure is recorded once, and the old app stays kept for the
+// next start, which puts it back.
+func TestAnOldAppThatCantBePutBackStaysKept(t *testing.T) {
+	ti := newTestInstall(t)
+	dir := installKept(t, ti)
+	ti.mac.fail["check-app"] = CodeNotSigned
+	ti.in.Sys = &failBackSwap{fakeMac: ti.mac}
+	if err := ti.in.Confirm(context.Background()); !errors.Is(err, ErrUnconfirmed) {
+		t.Fatalf("%v", err)
+	}
+	r := loadRecord(dir)
+	if r.Kept == nil || !r.Kept.Failed || r.try("3.3.1") == nil || r.try("3.3.1").Tries != 1 {
+		t.Errorf("record %+v (kept %+v)", r, r.Kept)
+	}
+	if ti.installed() != "3.3.1" {
+		t.Errorf("installed %q", ti.installed())
+	}
+	ti.in.Sys = ti.mac
+	if err := ti.in.Confirm(context.Background()); !errors.Is(err, ErrUnconfirmed) {
+		t.Fatalf("the next start: %v", err)
+	}
+	if ti.installed() != "3.3.0" {
+		t.Errorf("installed %q", ti.installed())
+	}
+	if r := loadRecord(dir); r.Kept != nil || r.try("3.3.1").Tries != 1 {
+		t.Errorf("record %+v", r)
+	}
+}
+
+// A start stopped while it checks puts nothing back and records nothing.
+func TestAStoppedStartLeavesTheOldAppKept(t *testing.T) {
+	ti := newTestInstall(t)
+	dir := installKept(t, ti)
+	ctx, cancel := context.WithCancel(context.Background())
+	ti.in.Sys = &cancelOnCheck{fakeMac: ti.mac, cancel: cancel}
+	if err := ti.in.Confirm(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("%v", err)
+	}
+	if r := loadRecord(dir); r.Kept == nil || len(r.Tries) != 0 {
+		t.Errorf("record %+v", r)
+	}
+	if ti.installed() != "3.3.1" {
+		t.Errorf("installed %q", ti.installed())
+	}
+}
+
+// cancelOnCheck stops the start as the installed app is checked, and fails
+// that check as a tool stopped part way does.
+type cancelOnCheck struct {
+	*fakeMac
+	cancel context.CancelFunc
+}
+
+func (c *cancelOnCheck) Check(ctx context.Context, path string, trust Trust, version string) error {
+	if path == c.app {
+		c.cancel()
+		return fail(CodeNotSigned, "codesign took longer than it may")
+	}
+	return c.fakeMac.Check(ctx, path, trust, version)
+}
+
+// A start that finds the folder locked waits: for the one that holds it to
+// check the app and say how it went, or to let go.
+func TestAStartWaitsForTheLock(t *testing.T) {
+	ti := newTestInstall(t)
+	dir := installKept(t, ti)
+	unlock, err := lock(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- ti.in.Confirm(context.Background()) }()
+	select {
+	case err := <-done:
+		t.Fatalf("didn't wait: %v", err)
+	case <-time.After(3 * confirmPoll):
+	}
+	unlock()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if r := loadRecord(dir); r.Kept != nil {
+		t.Errorf("still kept: %+v", r.Kept)
+	}
+
+	// Another start puts the old app back while this one waits.
+	ti = newTestInstall(t)
+	dir = installKept(t, ti)
+	unlock, err = lock(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { done <- ti.in.Confirm(context.Background()) }()
+	r := loadRecord(dir)
+	k := *r.Kept
+	r.Kept = nil
+	r.Failed("3.3.1", CodeNotSigned, "", "failed at its first start", k.At)
+	if err := r.save(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !errors.Is(err, ErrUnconfirmed) {
+		t.Errorf("another start put the old app back: %v", err)
+	}
+	unlock()
+
+	// Or found it passed.
+	ti = newTestInstall(t)
+	dir = installKept(t, ti)
+	unlock, err = lock(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	go func() { done <- ti.in.Confirm(context.Background()) }()
+	r = loadRecord(dir)
+	r.Kept = nil
+	if err := r.save(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Errorf("another start found it passed: %v", err)
+	}
+}
+
+// otherAtPutBack puts another folder at the app's name just after the swap
+// that was to put the old app back.
+type otherAtPutBack struct {
+	*fakeMac
+	t     *testing.T
+	swaps int
+}
+
+func (o *otherAtPutBack) Swap(from *os.File, name string, to *os.File, toName string) error {
+	if err := o.fakeMac.Swap(from, name, to, toName); err != nil {
+		return err
+	}
+	if o.swaps++; o.swaps == 1 {
+		app := filepath.Join(to.Name(), toName)
+		if err := os.Rename(app, app+".aside"); err != nil {
+			o.t.Fatal(err)
+		}
+		writeVersion(o.t, app, "3.3.9")
+	}
+	return nil
+}
+
+// The old app counts as back only when the app's name holds it after the
+// swap: otherwise it is still kept, for the next start.
+func TestThePutBackAppMustBeTheKeptOne(t *testing.T) {
+	ti := newTestInstall(t)
+	dir := installKept(t, ti)
+	ti.mac.fail["check-app"] = CodeNotSigned
+	ti.in.Sys = &otherAtPutBack{fakeMac: ti.mac, t: t}
+	err := ti.in.Confirm(context.Background())
+	if !errors.Is(err, ErrUnconfirmed) || !strings.Contains(err.Error(), "can't be put back") {
+		t.Errorf("%v", err)
+	}
+	if r := loadRecord(dir); r.Kept == nil || !r.Kept.Failed {
+		t.Errorf("record %+v", r)
+	}
+}
+
+// A kept app the record doesn't name goes at the next install, whatever
+// becomes of it.
+func TestAKeptAppNoRecordNamesGoes(t *testing.T) {
+	ti := newTestInstall(t)
+	dir, err := Private(ti.in.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeVersion(t, filepath.Join(dir, keptName, AppName), "3.3.8")
+	if err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce); CodeOf(err) != CodeNotOut {
+		t.Errorf("%v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, keptName)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("kept: %v", err)
 	}
 }

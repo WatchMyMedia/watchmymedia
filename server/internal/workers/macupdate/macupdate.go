@@ -198,6 +198,10 @@ var (
 	ErrNotWanted = errors.New("the worker no longer asks for this version")
 	// ErrBusy: another install runs from the same folder.
 	ErrBusy = errors.New("another install is running")
+	// ErrUnconfirmed: the app the last install put in place failed its
+	// check at a start of the program (Installer.Confirm), which runs from
+	// it: the program stops, for the app now in place to be started.
+	ErrUnconfirmed = errors.New("the app the last update put in place failed its check at its first start")
 	// ErrNoInstaller: this build has no installer.
 	ErrNoInstaller = &Error{Code: CodeNoInstaller, Err: errors.New("this build has no installer: it was built without the feed's key or the signing team")}
 )

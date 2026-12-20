@@ -32,7 +32,8 @@ const (
 
 // Record is what the installer keeps between tries, in its private folder:
 // each version's failures in a row, the installs that succeeded within the
-// last day, and the download it checked.
+// last day, the download it checked, and the app the last install swapped
+// out.
 type Record struct {
 	Tries     []Try     `json:"tries,omitempty"`
 	Installed []Install `json:"installed,omitempty"`
@@ -40,6 +41,22 @@ type Record struct {
 	// again only while the feed still lists it with the same length and
 	// signature, and checked again before each use.
 	Verified *Verified `json:"verified,omitempty"`
+	// Kept is the app the last install swapped out, kept (keptName) until
+	// the app it put in place passes its check at a start of the program
+	// (Installer.Confirm).
+	Kept *Kept `json:"kept,omitempty"`
+}
+
+// Kept is an app swapped out and kept: Version is the version put in its
+// place, which Confirm checks the installed app as, and From the kept
+// app's. Failed says the install's failure is recorded already: the app
+// put in place failed its check there, and the kept one couldn't be put
+// back then.
+type Kept struct {
+	Version string    `json:"version"`
+	From    string    `json:"from"`
+	At      time.Time `json:"at"`
+	Failed  bool      `json:"failed,omitempty"`
 }
 
 // Try is a version's failures in a row: the last one's code and words, and

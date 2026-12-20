@@ -14,7 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"watchmymedia/server/internal/config"
 	"watchmymedia/server/internal/workers/claim"
+	"watchmymedia/server/internal/workers/macupdate"
 )
 
 // worker-update installs only the version update.json names, either of
@@ -39,6 +41,7 @@ func TestWorkerUpdateTakesOnlyTheNamedVersion(t *testing.T) {
 		}
 	}
 	// With no update.json, or one naming another, nothing is installed.
+	noDaemon(t)
 	dir := t.TempDir()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	if err := workerUpdate(t.Context(), dir, "3.3.1", log); !errors.Is(err, errNotNamed) {
@@ -232,4 +235,101 @@ func TestTheDaemonWaitsForItsInstaller(t *testing.T) {
 			t.Error("the daemon left before its installer")
 		}
 	})
+}
+
+// noDaemon has the tests' Mac without a launch daemon running its worker.
+func noDaemon(t *testing.T) string {
+	t.Helper()
+	was := daemonFolder
+	t.Cleanup(func() { daemonFolder = was })
+	daemonFolder = t.TempDir()
+	return daemonFolder
+}
+
+// Where the launch daemon runs the worker it installs its updates, as
+// root: worker-update stands aside before it reads anything, and goes on
+// once the daemon is released.
+func TestWorkerUpdateStandsAsideForTheDaemon(t *testing.T) {
+	root := noDaemon(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "update.json"), []byte(`{"version":"3.3.1"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, claim.OwnerName), []byte("501\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	if err := workerUpdate(t.Context(), dir, "3.3.1", log); !errors.Is(err, errDaemonInstalls) {
+		t.Errorf("with the daemon claimed: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, updateFolder)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the installer's folder was made: %v", err)
+	}
+	if err := os.Remove(filepath.Join(root, claim.OwnerName)); err != nil {
+		t.Fatal(err)
+	}
+	if err := workerUpdate(t.Context(), dir, "3.3.1", log); errors.Is(err, errDaemonInstalls) || err == nil {
+		t.Errorf("released: %v", err)
+	}
+}
+
+// The launch daemon checks the app the last update put in place before
+// it starts anything: one that failed stops it at once, for launchd to
+// start the old program; anything else that kept it from checking is
+// logged, and it goes on. It waits for its installer before it returns.
+func TestTheDaemonChecksTheLastUpdateFirst(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	var did []string
+	start := func() (func(context.Context) error, func()) {
+		did = append(did, "start")
+		return func(context.Context) error { did = append(did, "run"); return errors.New("stopped") },
+			func() { did = append(did, "wait") }
+	}
+	confirm := func(err error) func(context.Context) error {
+		return func(context.Context) error { did = append(did, "confirm"); return err }
+	}
+	for _, tc := range []struct {
+		confirm error
+		want    string
+		stops   bool
+	}{
+		{nil, "confirm run wait", false},
+		{errors.New("the installer's folder: no"), "confirm run wait", false},
+		{fmt.Errorf("%w: 3.3.1, and 3.3.0 is back", macupdate.ErrUnconfirmed), "confirm", true},
+	} {
+		did = nil
+		err := runDaemon(t.Context(), confirm(tc.confirm), start, log)
+		if got := strings.Join(did, " "); strings.ReplaceAll(got, "start ", "") != tc.want {
+			t.Errorf("confirm %v: did %s", tc.confirm, got)
+		}
+		if stops := errors.Is(err, macupdate.ErrUnconfirmed); stops != tc.stops || !stops && (err == nil || err.Error() != "stopped") {
+			t.Errorf("confirm %v: %v", tc.confirm, err)
+		}
+	}
+}
+
+// A worker the app started checks the app the last update put in place
+// before anything runs, from its folder's installer, and stops when it
+// failed; one the launch daemon started leaves that to the daemon.
+func TestAnAppsWorkerChecksTheLastUpdateFirst(t *testing.T) {
+	was := confirmApp
+	t.Cleanup(func() { confirmApp = was })
+	var asked []string
+	confirmApp = func(dir string, _ *slog.Logger) func(context.Context) error {
+		asked = append(asked, dir)
+		return func(context.Context) error { return fmt.Errorf("%w: 3.3.1", macupdate.ErrUnconfirmed) }
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cfg := config.Worker{Dir: t.TempDir()}
+	t.Setenv(claim.ChildEnv, "")
+	if err := confirmUpdate(t.Context(), cfg, log); !errors.Is(err, macupdate.ErrUnconfirmed) {
+		t.Errorf("an app's worker: %v", err)
+	}
+	if len(asked) != 1 || asked[0] != filepath.Join(cfg.Dir, updateFolder) {
+		t.Errorf("checked from %v", asked)
+	}
+	t.Setenv(claim.ChildEnv, "1")
+	if err := confirmUpdate(t.Context(), cfg, log); err != nil || len(asked) != 1 {
+		t.Errorf("the daemon's worker: %v, checked from %v", err, asked)
+	}
 }

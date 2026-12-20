@@ -9,12 +9,14 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"time"
 
 	"watchmymedia/server/internal/config"
 	"watchmymedia/server/internal/workers/claim"
+	"watchmymedia/server/internal/workers/macupdate"
 
 	"golang.org/x/sys/unix"
 )
@@ -34,10 +36,58 @@ func workerAsOwner(ctx context.Context, cfg config.Worker, log *slog.Logger) (ha
 	if os.Geteuid() != 0 {
 		return true, errors.New("WATCHMYMEDIA_WORKER_RUN_AS=owner is for the worker's launch daemon, which runs as root")
 	}
-	svc, wait := daemonService(ctx, cfg.Dir, daemonLog(), log)
-	err = svc.Run(ctx)
+	return true, runDaemon(ctx, macInstaller(daemonUpdateDir(cfg.Dir), log).Confirm, func() (func(context.Context) error, func()) {
+		svc, wait := daemonService(ctx, cfg.Dir, daemonLog(), log)
+		return svc.Run, wait
+	}, log)
+}
+
+// runDaemon is the launch daemon's life. Before anything runs from the app
+// it checks the app the last update put in place (confirm), and stops at
+// once when that put the old app back, for launchd to start the old
+// program. Then it starts the service, runs it until it stops, and waits
+// for the installer (wait) before it returns.
+func runDaemon(ctx context.Context, confirm func(context.Context) error, start func() (run func(context.Context) error, wait func()), log *slog.Logger) error {
+	if err := confirmed(ctx, confirm, log); err != nil {
+		return err
+	}
+	run, wait := start()
+	err := run(ctx)
 	wait()
-	return true, err
+	return err
+}
+
+// confirmUpdate, for a worker the app started, checks the app the last
+// update put in place before anything runs from it: one that fails has the
+// old app put back, and the worker stops, for the app to start it from
+// there. A worker the launch daemon started has nothing to check: the
+// daemon checked its own before it started it.
+func confirmUpdate(ctx context.Context, cfg config.Worker, log *slog.Logger) error {
+	if os.Getenv(claim.ChildEnv) == "1" {
+		return nil
+	}
+	return confirmed(ctx, confirmApp(filepath.Join(cfg.Dir, updateFolder), log), log)
+}
+
+// confirmApp is the check of the app's installer, keeping its record in
+// dir; tests stand in.
+var confirmApp = func(dir string, log *slog.Logger) func(context.Context) error {
+	return macInstaller(dir, log).Confirm
+}
+
+// confirmed runs confirm (macupdate.Installer.Confirm) and fails only when
+// the app it checked failed (macupdate.ErrUnconfirmed): anything else that
+// kept it from checking is logged, and the program goes on, for the next
+// start to check.
+func confirmed(ctx context.Context, confirm func(context.Context) error, log *slog.Logger) error {
+	err := confirm(ctx)
+	if errors.Is(err, macupdate.ErrUnconfirmed) {
+		return err
+	}
+	if err != nil {
+		log.Warn("can't check the app the last update put in place: the next start checks it", "err", err)
+	}
+	return nil
 }
 
 // daemonService is the launch daemon's service for its folder dir, with

@@ -73,6 +73,9 @@ func workerCommand() error {
 	if handled, err := workerAsOwner(ctx, cfg, log); handled {
 		return err
 	}
+	if err := confirmUpdate(ctx, cfg, log); err != nil {
+		return err
+	}
 	if err := workers.MakeFolder(cfg.Dir); err != nil {
 		return err
 	}

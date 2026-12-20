@@ -39,15 +39,33 @@
 //     and that team; Gatekeeper's assessment; the bundle's own identifier
 //     and version; and its service's plist, whose launch constraint must
 //     be exactly that team and helper, so launchd runs no other helper as
-//     root (DetailLaunchConstraint). Nothing another account can write sits
+//     root (DetailLaunchConstraint); and that no file of it has a name
+//     outside it (a hard link). Nothing another account can write sits
 //     between that check and the swap: every folder on the staging path is
 //     root's or the installer's, and none lets anyone else write (Private);
 //  6. has the worker stop taking plays and its plays finish or move off
 //     (the program's drain), waiting up to Ceiling; past it the install is
 //     put off, never forced;
 //  7. checks the copy again, exchanges it and the installed app in one step
-//     (RENAME_SWAP), checks the app again where it now is, puts the old one
-//     back if that fails, and removes the old one.
+//     (RENAME_SWAP) through both folders, held since they were checked, and
+//     undoes the swap unless the app's name then holds the checked copy and
+//     the staging folder the app the install started from; checks the app
+//     again where it now is, and puts the old one back if that fails;
+//  8. keeps the old app (Record.Kept) until the new program's first start,
+//     which checks the app again before anything runs from it
+//     (Installer.Confirm): once it passes, the old app goes; when it fails,
+//     the old app is put back, the version is recorded as failed, and the
+//     program stops, for the old one to start.
+//
+// What the checks leave: in the app's way the staging folder is the
+// person's, so another process of that account can open a file of the
+// copy before its last check and write through it after the swap. Nothing
+// before the swap sees that, and the check at the first start is what
+// finds it; a program the person's own account changed runs as that
+// account. A hard link made before the last check is refused by it, and
+// one made after is found at the first start. Where the launch daemon runs
+// the worker it alone installs (worker-update stands aside), from root's
+// folder, which no other account can write.
 //
 // It keeps a record of its tries in the private folder (Record), backs a
 // version off from an hour, doubling to a day, after it fails, and lets

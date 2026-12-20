@@ -667,3 +667,80 @@ func TestALinkSwappedInIsSwappedBack(t *testing.T) {
 		t.Errorf("installed %s", v)
 	}
 }
+
+// In the app's way the staging folder is the person's: another process of
+// that account can open a file of the staged copy before its checks and
+// write through it after them, once the app is in place. The next start
+// checks the app again before anything runs from it, finds it changed and
+// puts the old app back; a hard link made while it was staged is refused
+// before the swap.
+func TestTheNextStartPutsBackAnAppWrittenAfterItsChecks(t *testing.T) {
+	if testing.Short() {
+		t.Skip("mounts disk images")
+	}
+	fs := newFeedServer(t)
+	fs.add(release{version: "3.3.1", body: makeImage(t, testID, "3.3.1")})
+	root := t.TempDir()
+	apps := filepath.Join(root, "Applications")
+	if err := os.Mkdir(apps, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	app := makeApp(t, apps, testID, "3.3.0")
+	in := &Installer{App: app, Dir: filepath.Join(root, "update"), Running: "3.3.0",
+		Trust: testTrust(fs), Fetch: fs.fetcher(), Sys: Mac{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	staged := func(parts ...string) string {
+		dir, _ := filepath.EvalSymlinks(in.Dir)
+		return filepath.Join(append([]string{dir, stageName, AppName, "Contents"}, parts...)...)
+	}
+
+	// A hard link made while the plays are waited for.
+	link := filepath.Join(root, "notes-link")
+	err := in.Install(context.Background(), "3.3.1", func(context.Context) (func(), error) {
+		if err := os.Link(staged("Resources", "notes.txt"), link); err != nil {
+			t.Fatal(err)
+		}
+		return func() {}, nil
+	})
+	if CodeOf(err) != CodeNotSigned || !strings.Contains(err.Error(), "outside the app") {
+		t.Errorf("a hard link made while staged: %v", err)
+	}
+	if v := versionOf(t, app); v != "3.3.0" {
+		t.Errorf("installed %s", v)
+	}
+
+	// A descriptor opened while the plays are waited for, written once the
+	// app is in place.
+	in.Now = func() time.Time { return time.Now().Add(3 * time.Hour) }
+	var held *os.File
+	err = in.Install(context.Background(), "3.3.1", func(context.Context) (func(), error) {
+		f, err := os.OpenFile(staged("Helpers", "watchmymedia"), os.O_RDWR, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		held = f
+		return func() {}, nil
+	})
+	if err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	defer func() { _ = held.Close() }()
+	if _, err := held.WriteAt([]byte("#!/bin/sh\necho not WatchMyMedia's\n"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if v := versionOf(t, app); v != "3.3.1" {
+		t.Fatalf("installed %s", v)
+	}
+	in.Running = "3.3.1"
+	if err := in.Confirm(context.Background()); !errors.Is(err, ErrUnconfirmed) {
+		t.Errorf("the next start: %v", err)
+	}
+	if v := versionOf(t, app); v != "3.3.0" {
+		t.Errorf("installed %s, not the old app put back", v)
+	}
+	sh(t, "codesign", "--verify", "--deep", "--strict", app)
+	dir, _ := filepath.EvalSymlinks(in.Dir)
+	rec := loadRecord(dir)
+	if tr := rec.try("3.3.1"); tr == nil || tr.Code != CodeNotSigned {
+		t.Errorf("recorded %+v", tr)
+	}
+}

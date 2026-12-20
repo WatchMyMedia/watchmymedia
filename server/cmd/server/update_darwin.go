@@ -112,6 +112,23 @@ func namesUpdate(named, version string) bool {
 // name.
 var errNotNamed = errors.New("the worker doesn't update to that version")
 
+// daemonFolder is the launch daemon's folder, as its plist names it
+// (WATCHMYMEDIA_WORKER_DIR); tests stand in.
+var daemonFolder = "/Library/Application Support/WatchMyMedia Worker"
+
+// daemonClaimed reports whether this Mac's launch daemon runs its worker:
+// an administrator's app claimed it (claim.OwnerName in its folder).
+func daemonClaimed() bool {
+	_, err := os.Lstat(filepath.Join(daemonFolder, claim.OwnerName))
+	return err == nil
+}
+
+// errDaemonInstalls is worker-update on a Mac whose launch daemon runs the
+// worker: the daemon installs its updates, as root, from a folder no other
+// account can write, so the app's way, from the person's folder, stands
+// aside.
+var errDaemonInstalls = errors.New("this Mac's launch daemon runs its worker and installs its updates")
+
 // geteuid is the account worker-update runs as; tests stand in.
 var geteuid = os.Geteuid
 
@@ -152,6 +169,9 @@ func detach() {
 // update.json may name it either way too. One it stops naming while the
 // app's plays are waited for isn't swapped in.
 func workerUpdate(ctx context.Context, dir, v string, log *slog.Logger) error {
+	if daemonClaimed() {
+		return errDaemonInstalls
+	}
 	if want := workers.UpdateTo(dir); !namesUpdate(want, v) {
 		return fmt.Errorf("%w %q (it names %q, or updates automatically off)", errNotNamed, v, want)
 	}

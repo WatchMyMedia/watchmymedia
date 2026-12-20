@@ -102,6 +102,15 @@ func (in *Installer) NextTry(version string) time.Time {
 // stageName is the staging folder in the private folder.
 const stageName = "stage"
 
+// keptName is the folder, in the private folder, that holds the app the
+// last install swapped out (Record.Kept) until the one put in its place
+// passes its check at a start of the program. Nothing sweeps it.
+const keptName = "kept"
+
+// confirmPoll is how often Confirm looks again while another holds the
+// private folder's lock.
+const confirmPoll = 200 * time.Millisecond
+
 // Install moves the installed app to version, after quiesce, and returns
 // nil once it is in place: the caller then starts the new one. It refuses
 // before anything is tried (Check, ErrNoInstaller, ErrNotYet, ErrBusy), or
@@ -130,6 +139,14 @@ func (in *Installer) Install(ctx context.Context, version string, quiesce Quiesc
 	defer unlock()
 	in.sweep(dir)
 	rec := loadRecord(dir)
+	// The last install's app is checked before another replaces it, and
+	// a kept app no record names (its removal stopped part way) goes.
+	if err := in.confirm(ctx, dir, &rec); err != nil {
+		return err
+	}
+	if err := in.remove(dir, keptName); err != nil {
+		in.Log.Debug("an old app an update swapped out still won't go", "err", err)
+	}
 	now := in.now()
 	if last := rec.lastInstall(); last != nil && !last.Checked {
 		last.Checked = true
@@ -150,11 +167,9 @@ func (in *Installer) Install(ctx context.Context, version string, quiesce Quiesc
 	err = in.attempt(ctx, dir, version, &rec, quiesce)
 	switch {
 	case err == nil:
-		// Kept before the old app goes: removing it removes the program
-		// a launch daemon runs from, which then stops.
 		rec.Succeeded(version, in.now())
+		in.keep(dir, &rec, version, false)
 		in.save(dir, &rec)
-		in.clear(dir)
 		_ = removeFile(dmgPath(dir, version))
 		in.Log.Info("worker updated", "from", in.Running, "to", version)
 		return nil
@@ -189,6 +204,153 @@ func (in *Installer) save(dir string, rec *Record) {
 	if err := rec.save(dir); err != nil {
 		in.Log.Warn("the installer can't keep its record", "err", err)
 	}
+}
+
+// keep moves the staging folder, which holds the app the swap took out, to
+// keptName, and records it for Confirm; failed says version's failure is
+// recorded already. When it can't, the staging folder is removed, and the
+// app put in place is checked no more.
+func (in *Installer) keep(dir string, rec *Record, version string, failed bool) {
+	err := in.remove(dir, keptName)
+	if err == nil {
+		err = os.Rename(filepath.Join(dir, stageName), filepath.Join(dir, keptName))
+	}
+	if err != nil {
+		in.Log.Warn("the installer can't keep the old app until the new one's first start", "err", err)
+		in.clear(dir)
+		return
+	}
+	rec.Kept = &Kept{Version: version, From: floor.Bare(in.Running), At: in.now(), Failed: failed}
+}
+
+// Confirm checks, at a start of the program and before anything runs from
+// the app, the app the last install put in place, while the one it swapped
+// out is kept (Record.Kept). Once it passes, the kept app goes. When it
+// fails, the kept app is put back in its place, the version's failure is
+// recorded, and Confirm fails with ErrUnconfirmed: this program runs from
+// the app that failed, and stops for the one put back to start. A program
+// that isn't the version installed (an app put in place since, by hand)
+// has the kept app removed and checks nothing.
+//
+// The last check before the swap leaves another process of the
+// installer's own account time to change the app through a file it had
+// opened, which no check sees until this one. Any other error leaves the
+// kept app for the next start, and the caller goes on.
+func (in *Installer) Confirm(ctx context.Context) error {
+	if in.App == "" || len(in.Trust.Key) == 0 || in.Trust.App == "" || in.Trust.Helper == "" || in.Trust.Identifier == "" {
+		return nil
+	}
+	// Most starts have nothing kept, and make no folder.
+	k := loadRecord(in.Dir).Kept
+	if k == nil {
+		return nil
+	}
+	dir, err := Private(in.Dir)
+	if err != nil {
+		return fmt.Errorf("the installer's folder: %w", err)
+	}
+	for {
+		unlock, err := lock(dir)
+		if err == nil {
+			defer unlock()
+			rec := loadRecord(dir)
+			return in.confirm(ctx, dir, &rec)
+		}
+		if !errors.Is(err, ErrBusy) {
+			return err
+		}
+		// Another start, or an install, holds the lock: it checks the app
+		// first, and this one learns how that went.
+		rec := loadRecord(dir)
+		if now := rec.Kept; now == nil || !now.At.Equal(k.At) {
+			if t := rec.try(k.Version); t != nil && !t.LastTry.Before(k.At) && floor.Same(in.Running, k.Version) {
+				return fmt.Errorf("%w: %s, and %s is back", ErrUnconfirmed, k.Version, k.From)
+			}
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(confirmPoll):
+		}
+	}
+}
+
+// confirm is Confirm with the private folder's lock held.
+func (in *Installer) confirm(ctx context.Context, dir string, rec *Record) error {
+	k := rec.Kept
+	if k == nil {
+		return nil
+	}
+	done := func() {
+		rec.Kept = nil
+		in.save(dir, rec)
+		if err := in.remove(dir, keptName); err != nil {
+			in.Log.Warn("the app an update swapped out isn't all removed", "err", err)
+		}
+	}
+	if !floor.Same(in.Running, k.Version) {
+		// Install says so when the worker asks again for the version, if
+		// the program in place is the release's own.
+		in.Log.Info("the program running isn't the version the last update installed: its old app goes", "installed", k.Version, "running", in.Running)
+		done()
+		return nil
+	}
+	// The program running is the version installed: once checked, the
+	// install's outcome is known.
+	if last := rec.lastInstall(); last != nil && last.Version == k.Version {
+		last.Checked = true
+	}
+	err := in.Sys.Check(ctx, in.App, in.Trust, k.Version)
+	if err == nil {
+		done()
+		return nil
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	// The version failed, whether or not the old app can be put back.
+	if !k.Failed {
+		rec.Failed(k.Version, CodeNotSigned, DetailOf(err), "the app installed failed its check at its first start: "+err.Error(), in.now())
+		k.Failed = true
+	}
+	if berr := in.putBack(dir); berr != nil {
+		in.save(dir, rec)
+		in.Log.Error("the app the last update put in place failed its check at its first start, and the old one can't be put back: it stays kept", "err", err, "back", berr)
+		return fmt.Errorf("%w: %s: %w (and %s can't be put back: %w)", ErrUnconfirmed, k.Version, err, k.From, berr)
+	}
+	in.Log.Warn("the app the last update put in place failed its check at its first start: the old one is back", "version", k.Version, "back", k.From, "err", err)
+	in.tell(rec.Progress(k.Version, in.now()))
+	done()
+	return fmt.Errorf("%w: %s, and %s is back: %w", ErrUnconfirmed, k.Version, k.From, err)
+}
+
+// putBack swaps the kept app and the installed one, through both folders
+// held: the kept app's name must hold a folder, and the app's name holds
+// it after.
+func (in *Installer) putBack(dir string) error {
+	held, err := holdDir(filepath.Join(dir, keptName))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = held.Close() }()
+	parent, err := holdDir(filepath.Dir(in.App))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = parent.Close() }()
+	base := filepath.Base(in.App)
+	old, err := entryOf(held, AppName)
+	if err != nil {
+		return fmt.Errorf("the kept app: %w", err)
+	}
+	if err := in.Sys.Swap(held, AppName, parent, base); err != nil {
+		return err
+	}
+	if at, err := entryOf(parent, base); err != nil || at != old {
+		return errors.New("the app's name doesn't hold the kept app after the swap")
+	}
+	return nil
 }
 
 // clear removes the staging folder: the copy that wasn't swapped in, or the
