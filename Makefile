@@ -280,11 +280,15 @@ macos-app: build ## Build the menu bar app for this Mac -> build/WatchMyMedia.ap
 	deploy/macos/fetch-ffmpeg.sh $(shell uname -m | sed 's/x86_64/amd64/')
 	VERSION=$(VERSION) macos/build-app.sh
 
+# A release's also has the worker's installer: macos/updater-flags.sh gives it
+# the feed's key, the signing team and the app's identifier.
 build-universal: web ## Build a universal (arm64 + x86_64) macOS binary -> bin/watchmymedia
 	mkdir -p bin build
-	@for arch in arm64 amd64; do \
+	@updater=$$(macos/updater-flags.sh) || exit 1; \
+	[ -n "$$updater" ] && echo "with the worker's installer" || echo "without the worker's installer (no feed key or Developer ID)"; \
+	for arch in arm64 amd64; do \
 	  echo "building build/watchmymedia-$$arch"; \
-	  (cd server && CGO_ENABLED=0 GOOS=darwin GOARCH=$$arch go build -trimpath -ldflags="$(LDFLAGS)" -o ../build/watchmymedia-$$arch ./cmd/server) || exit 1; \
+	  (cd server && CGO_ENABLED=0 GOOS=darwin GOARCH=$$arch go build -trimpath -ldflags="$(LDFLAGS) $$updater" -o ../build/watchmymedia-$$arch ./cmd/server) || exit 1; \
 	done
 	lipo -create build/watchmymedia-arm64 build/watchmymedia-amd64 -output bin/watchmymedia
 
