@@ -827,7 +827,13 @@ server, leave, redeem, retest and update (how installing an update goes, from
 what installs it, with the full token). On Windows `control.json` holds a token
 everyone signed in may read, which only reads the status, changes settings
 and retests, and `control-admin.json` the full one, for administrators and
-the account, set as each file is made (`createFile`). The worker's
+the account, set as each file is made (`createFile`). Any account can
+connect to a loopback port, and nothing in a TCP connection says whose it
+is (no system offers the account behind a source port to a program in
+one call), so of its 32 connections those that haven't shown the full
+token hold 16 at most, the oldest closed to take the next, and one that
+showed it is never closed to make room (`controlListener`,
+`TestControlKeepsAPlaceForTheApp`). The worker's
 folder is made the same way (`MakeFolder`), with an access list its
 contents inherit, since one made in ProgramData lets every user add
 files; a folder that is there already is refused when it lets users

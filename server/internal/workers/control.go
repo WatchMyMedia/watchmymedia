@@ -15,7 +15,6 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/net/netutil"
 )
 
 // The worker's control address: a loopback HTTP address the Mac and
@@ -310,7 +309,9 @@ type ServerChoice struct {
 const controlBody = 4 << 10
 
 // The control address takes controlConns connections at once (the app's
-// held status and its calls, an updater's), and more wait to be taken. A
+// held status and its calls, an updater's), and more wait to be taken;
+// those that haven't shown the full token hold controlShared of them
+// (controlListener). A
 // request is read within controlReadFor, which net/http also holds its
 // handler to, so it outlasts the longest: a status held for pollWait, a
 // leave told to the server within 15 s; redeeming and settings, which
@@ -325,12 +326,12 @@ const (
 // controlServer is the control address's server for handler.
 func controlServer(ctx context.Context, handler http.Handler) *http.Server {
 	return &http.Server{ReadHeaderTimeout: 5 * time.Second, ReadTimeout: controlReadFor, IdleTimeout: controlIdleFor,
-		Handler: handler, BaseContext: func(net.Listener) context.Context { return ctx }}
+		Handler: handler, BaseContext: func(net.Listener) context.Context { return ctx }, ConnContext: withControlConn}
 }
 
 // serveControl serves srv on ln, controlConns connections at once.
 func serveControl(srv *http.Server, ln net.Listener) error {
-	return srv.Serve(netutil.LimitListener(ln, controlConns))
+	return srv.Serve(newControlListener(ln))
 }
 
 // ServeControl answers the control address for c on a free loopback port
@@ -469,12 +470,15 @@ func controlHandler(c *Client, token, user string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch given := bearer(r); {
 		case sameKey(given, token):
+			showedToken(r.Context())
 		case user != "" && sameKey(given, user):
 			if !userMay(r) {
 				refuseControl(w, http.StatusForbidden, "forbidden", errors.New("the token in control-admin.json, which Administrators read"))
 				return
 			}
 		default:
+			// What showed no token keeps no connection open.
+			w.Header().Set("Connection", "close")
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			refuseControl(w, http.StatusUnauthorized, "unauthorized", errors.New("the token in control.json"))
 			return
