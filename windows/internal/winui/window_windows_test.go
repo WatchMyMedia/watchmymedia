@@ -85,7 +85,8 @@ func TestSetupAndSettingsOpen(t *testing.T) {
 		set.text(idUpdateLabel) != "Update automatically" || set.text(idUpdate) != "On" || set.text(idOpen) != "Open server" || set.enabled(idOpen) {
 		t.Errorf("Settings' words: %q %q %q %q %q", set.text(idSetTitle), set.text(idConverting), set.text(idThisPC), set.text(idUpdateLabel), set.text(idUpdate))
 	}
-	if n := set.send(idPlays, 0x146 /* CB_GETCOUNT */, 0, 0); n != worker.MostPlays+1 {
+	// Not measured yet: Automatic alone, as every app offers it.
+	if n := set.send(idPlays, 0x146 /* CB_GETCOUNT */, 0, 0); n != uintptr(len(worker.PlaysChoices(0, 0))) || n != 1 {
 		t.Errorf("%d plays choices", n)
 	}
 	if n := set.send(idStarts, 0x146, 0, 0); n != 3 {
