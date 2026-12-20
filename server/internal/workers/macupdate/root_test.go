@@ -355,3 +355,63 @@ func TestWantsNeverWait(t *testing.T) {
 		t.Error("the latest want isn't 3.3.2")
 	}
 }
+
+// The daemon's timers stop while the Mac sleeps, and the clock doesn't: it
+// reads the clock again every ten minutes at most, so a try due while the
+// Mac slept comes within ten minutes of waking, not an hour later.
+func TestRootReadsTheClockAgainAfterASleep(t *testing.T) {
+	ti := newTestInstall(t)
+	synctest.Test(t, func(t *testing.T) {
+		var slept atomic.Int64
+		ti.in.Now = func() time.Time { return time.Now().Add(time.Duration(slept.Load())) }
+		dir, err := Private(ti.in.Dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rec Record
+		rec.Failed("3.3.1", CodeDownload, "", "the feed", ti.in.Now())
+		if err := rec.save(dir); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var tries atomic.Int32
+		ti.in.Log = slog.New(triesHandler{&tries, func(n int32) {
+			if n == 2 {
+				cancel() // the second try stops at once, with nothing fetched
+			}
+		}})
+		var tl tells
+		r := NewRoot(ti.in, ti.in.Log, tl.tell, ti.quiesce)
+		go func() { _ = r.Run(ctx) }()
+		r.Want("3.3.1")
+		synctest.Wait()
+		if n := tries.Load(); n != 1 {
+			t.Fatalf("tried %d times at first", n)
+		}
+		// Asleep for 55 minutes, then awake for 10.
+		slept.Store(int64(55 * time.Minute))
+		time.Sleep(10 * time.Minute)
+		synctest.Wait()
+		if n := tries.Load(); n != 2 {
+			t.Errorf("an hour after the failure, 10 minutes awake, tried %d times", n)
+		}
+		cancel()
+	})
+}
+
+// triesHandler counts the daemon's tries, calling at with each count.
+type triesHandler struct {
+	n  *atomic.Int32
+	at func(n int32)
+}
+
+func (h triesHandler) Enabled(context.Context, slog.Level) bool { return true }
+func (h triesHandler) Handle(_ context.Context, r slog.Record) error {
+	if strings.HasPrefix(r.Message, "the daemon tries") {
+		h.at(h.n.Add(1))
+	}
+	return nil
+}
+func (h triesHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h triesHandler) WithGroup(string) slog.Handler      { return h }

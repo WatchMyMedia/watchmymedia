@@ -92,8 +92,8 @@ func (r *Root) Run(ctx context.Context) error {
 			want, wake = v, nil
 		case <-wake:
 			wake = nil
-			if time.Now().Before(next) {
-				wake = time.After(min(time.Until(next), recheck))
+			if r.now().Before(next) {
+				wake = time.After(min(next.Sub(r.now()), recheck))
 				continue
 			}
 		}
@@ -118,11 +118,17 @@ func (r *Root) Run(ctx context.Context) error {
 			continue
 		}
 		next = r.In.NextTry(want)
-		if !next.After(time.Now()) {
+		if !next.After(r.now()) {
 			// Not recorded (the folder or the lock): an hour, all the same.
 			r.Log.Warn("the worker's update can't start", "version", want, "err", err)
-			next = time.Now().Add(firstWait)
+			next = r.now().Add(firstWait)
 		}
-		wake = time.After(min(time.Until(next), recheck))
+		wake = time.After(min(next.Sub(r.now()), recheck))
 	}
+}
+
+// now is the wall clock, the installer's (Installer.Now): its timers stop
+// while the Mac sleeps, and the clock doesn't.
+func (r *Root) now() time.Time {
+	return r.In.now()
 }
