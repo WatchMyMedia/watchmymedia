@@ -18,8 +18,15 @@ func TestAsk(t *testing.T) {
 	t.Cleanup(srv.Close)
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
-	made := Ask(t, ts.URL, "cellar", "test")
+	made, sent := ask(t, ts.URL, "cellar", "test")
 	if list := srv.Requests(); len(list) != 1 || list[0].ID != made.ID || list[0].Code != made.Code || list[0].Name != "cellar" {
 		t.Errorf("listed: %+v, made %+v", list, made)
+	}
+	// Sent again, it is refused: its hello was taken.
+	if status, b := post(t, ts.URL+workers.Prefix+"/ask", sent); status != http.StatusBadRequest {
+		t.Errorf("the ask sent again: %d %s", status, b)
+	}
+	if list := srv.Requests(); len(list) != 1 || list[0].ID != made.ID {
+		t.Errorf("listed after the ask sent again: %+v", list)
 	}
 }
