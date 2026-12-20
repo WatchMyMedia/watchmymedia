@@ -207,6 +207,17 @@ This is a separate, pure-Go module. The server remains in `server/`.
     and friends, which the Mac tests word for word, so keep wording out of the
     Windows files. Setup's server list draws its own rows (`list_windows.go`);
     each row's string, which a screen reader says, has the row's every word.
+    Setup lays its page out top to bottom from the `worker.Screen`
+    (`lay`), measuring each heading and button in the window's own font
+    (`layout_windows.go`), so long words wrap or widen rather than clip; a
+    fault's buttons are its `Acts`, in order, and Enter presses only a button
+    marked `Default`. Where Win32 has no control for what the design shows,
+    the closest native one stands in, and the list of those goes with the
+    change: the coloured dots and the green check are images drawn in Go
+    (`marks.go`, tested on the Mac) shown as icons and menu bitmaps; the
+    step's dots are an owner-drawn static whose text a screen reader says;
+    switches are check boxes with On or Off before the box; Leave's red
+    words are drawn at `NM_CUSTOMDRAW` over Windows' own button face.
   - Servers are found with Windows' DNS-SD (`DnsServiceBrowse`); a network
     Windows treats as public hides them, which setup asks the Network List
     Manager about.

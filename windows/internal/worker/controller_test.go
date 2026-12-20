@@ -316,7 +316,7 @@ func TestTheControllerRunsTheWorkerAndKeepsItsKey(t *testing.T) {
 	c.Start()
 	// It runs with no server, and waits to be told one.
 	v := waitView(t, c, changed, "finding", func(v View) bool { return v.Have && v.Status.State == StateFinding })
-	if head, _ := Describe(v, Install{}); head != "Not set up yet" {
+	if head, _ := lines(Describe(v, Install{}, nil)); head != "Not set up yet" {
 		t.Errorf("finding with no server: %q", head)
 	}
 	exe, _ := os.Executable()

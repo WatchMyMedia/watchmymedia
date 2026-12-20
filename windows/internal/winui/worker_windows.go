@@ -230,7 +230,7 @@ func (w *workerUI) lookAgain() { w.mu.Lock(); w.tried = ""; w.mu.Unlock() }
 // asks as a new machine, with a new key and machine id.
 func (w *workerUI) askAgain(fresh bool) {
 	w.lookAgain()
-	go w.do(notAsked, func(ctx context.Context) error {
+	go w.do(0, notAsked, func(ctx context.Context) error {
 		if fresh {
 			return w.c.JoinAsNew(ctx)
 		}
@@ -260,10 +260,10 @@ func (w *workerUI) leftServer() *worker.Server { w.mu.Lock(); defer w.mu.Unlock(
 
 func (w *workerUI) setLeft(s *worker.Server) { w.mu.Lock(); w.left = s; w.mu.Unlock() }
 
-// tip is the icon's tooltip: what the PC is doing.
+// tip is the icon's tooltip: what the PC is doing, as the menu's first
+// line says it.
 func (w *workerUI) tip() string {
-	head, _ := worker.Describe(w.c.View(), w.installing())
-	return head
+	return worker.Describe(w.c.View(), w.installing(), localTime).Head
 }
 
 // message handles the tray window's messages that a worker treats its own
@@ -422,20 +422,22 @@ func (w *workerUI) menu() {
 	}
 	defer destroyMenu.Call(m)
 	v := w.c.View()
-	items := worker.Menu(v, w.installing())
+	items := worker.Menu(v, w.installing(), localTime)
 	for i, item := range items {
 		if i == 2 || i == len(items)-1 {
 			appendMenu.Call(m, 0x800, 0, 0) // a separator
 		}
 		flags := uintptr(0)
 		if item.ID == 0 || item.Disabled {
-			flags = 2 // MF_GRAYED
+			flags = 2 // MF_DISABLED
 		}
 		appendMenu.Call(m, flags, uintptr(item.ID), uintptr(unsafe.Pointer(u16(menuText(item.Text)))))
 		if item.Shield {
 			shieldItem(m, uintptr(item.ID))
 		}
 	}
+	// The first line in bold, after the dot of its state's colour.
+	statusLine(m, 0, items[0].Tone)
 	var p point
 	getCursor.Call(uintptr(unsafe.Pointer(&p)))
 	setForeground.Call(a.window)
@@ -444,7 +446,7 @@ func (w *workerUI) menu() {
 	switch id {
 	case worker.MenuPause, worker.MenuResume:
 		paused := id == worker.MenuPause
-		go w.do(notSaved, func(ctx context.Context) error { return w.c.Change(ctx, worker.Settings{Paused: &paused}) })
+		go w.do(0, notSaved, func(ctx context.Context) error { return w.c.Change(ctx, worker.Settings{Paused: &paused}) })
 	case worker.MenuTryNow:
 		w.c.Restart()
 	case worker.MenuSetup:
@@ -471,11 +473,13 @@ func (w *workerUI) quit() {
 
 // do runs one of the worker's actions, and says in words when it fails:
 // otherwise, when the program refused it for a reason with none of its own.
-func (w *workerUI) do(otherwise string, action func(ctx context.Context) error) {
+// do makes a change, and says so in a box over owner, the window it was
+// made in, when it didn't happen.
+func (w *workerUI) do(owner uintptr, otherwise string, action func(ctx context.Context) error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	if err := action(ctx); err != nil && !errors.Is(err, errQuiet) {
-		Error(errors.New(worker.Failed(err, w.c.View().Status.ServerName(), otherwise)))
+		errorBox(owner, errors.New(worker.Failed(err, w.c.View().Status.ServerName(), otherwise)))
 	}
 }
 
@@ -486,16 +490,20 @@ const (
 	notRetested = "Couldn't test this PC again. Try again in a moment."
 )
 
-// ask asks one of worker.Ask's questions in a task dialog, with Windows'
-// shield on its button when it needs an administrator.
-func ask(owner uintptr, q worker.Ask) bool {
-	const yes = 100
-	d := &dialog{owner: owner, icon: tdInformationIcon, instruction: q.Instruction, content: q.Content,
-		buttons: []dialogButton{{yes, q.Button}}, common: 0x8, defaultButton: yes}
+// ask asks one of worker.Ask's questions in a task dialog: its question
+// and words, with no sign beside them, and Windows' shield on its button
+// when it needs an administrator.
+func ask(owner uintptr, q worker.Ask) bool { return askDialog(owner, q).show() == askYes }
+
+const askYes = 100
+
+func askDialog(owner uintptr, q worker.Ask) *dialog {
+	d := &dialog{owner: owner, instruction: q.Instruction, content: q.Content,
+		buttons: []dialogButton{{askYes, q.Button}}, common: 0x8, defaultButton: askYes}
 	if q.Shield {
-		d.icon, d.shield = tdShieldIcon, yes
+		d.shield = askYes
 	}
-	return d.show() == yes
+	return d
 }
 
 // showLogs opens the folder of the worker's log with it selected.

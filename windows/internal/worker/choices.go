@@ -20,15 +20,32 @@ const (
 	StartsAsService                // a Windows service, before anyone signs in
 )
 
-// Label is the choice as Settings and Ready word it.
+// Label is the choice as Settings and Ready word it. person is the name
+// Windows shows for the account; with none, the words are "you".
 func (s Starts) Label(person string) string {
 	switch s {
 	case StartsAtSignIn:
-		return "When " + person + " signs in"
+		return "When " + signsIn(person)
 	case StartsAsService:
 		return "Before anyone signs in"
 	}
-	return "When " + person + " opens WatchMyMedia"
+	return "When " + opens(person) + " WatchMyMedia"
+}
+
+// signsIn is "Jo signs in", or "you sign in" with no name to give.
+func signsIn(person string) string {
+	if person == "" {
+		return "you sign in"
+	}
+	return person + " signs in"
+}
+
+// opens is "Jo opens", or "you open".
+func opens(person string) string {
+	if person == "" {
+		return "you open"
+	}
+	return person + " opens"
 }
 
 // SwitchingTo is the title of the window that moves the worker out of the
@@ -164,9 +181,13 @@ func StartsAsk(from, to Starts, person string) (Ask, bool) {
 			Content: "It runs as a Windows service, so it converts after a restart even when nobody signs in.\n\nWindows asks for an administrator once.",
 			Button:  "Run as a service", Shield: true}, true
 	case c.Remove:
-		instruction, button, while := "Start it when "+person+" signs in instead?", "Start when "+person+" signs in", person+" is signed in"
+		signedIn := person + " is signed in"
+		if person == "" {
+			signedIn = "you're signed in"
+		}
+		instruction, button, while := "Start it when "+signsIn(person)+" instead?", "Start when "+signsIn(person), signedIn
 		if to == StartsWhenOpened {
-			instruction, button, while = "Start it only when "+person+" opens WatchMyMedia?", "Start when "+person+" opens it", "WatchMyMedia is open"
+			instruction, button, while = "Start it only when "+opens(person)+" WatchMyMedia?", "Start when "+opens(person)+" it", "WatchMyMedia is open"
 		}
 		return Ask{Instruction: instruction,
 			Content: "The WatchMyMedia worker service is removed, and this PC converts only while " + while + ".\n\nWindows asks for an administrator once.",
@@ -228,16 +249,17 @@ type MenuItem struct {
 	Text     string
 	Disabled bool
 	Shield   bool // Windows asks for an administrator first
+	Tone     Tone // the dot before the first line, which is bold
 }
 
 // Menu is the five items a worker's icon has: what it is doing, a pause,
 // the server, Settings and Quit. updating is the version it is updating
 // to, when it is.
-func Menu(v View, in Install) []MenuItem {
+func Menu(v View, in Install, clock func(time.Time) string) []MenuItem {
 	s := v.Status
 	server := s.ServerName()
-	head, sub := Describe(v, in)
-	items := []MenuItem{{Text: head}, {Text: sub}}
+	l := Describe(v, in, clock)
+	items := []MenuItem{{Text: l.Head, Tone: l.Tone}, {Text: l.Sub}}
 	pause := MenuItem{ID: MenuPause, Text: "Pause converting"}
 	hold := UpdateHold(s, in)
 	switch {
@@ -324,7 +346,7 @@ const UpdateHour, UpdateWithin = 3, time.Hour
 
 // SettingsStatus is the top of Settings: what the PC is doing, in two
 // lines, as Describe says it but for converting and paused.
-func SettingsStatus(v View, in Install) (string, string) {
+func SettingsStatus(v View, in Install, clock func(time.Time) string) Lines {
 	s := v.Status
 	server := s.ServerName()
 	// A graphics card it couldn't use leaves it converting on the
@@ -338,14 +360,14 @@ func SettingsStatus(v View, in Install) (string, string) {
 		ready := "Ready for up to " + strconv.Itoa(max(s.Limit(), 1)) + " at once, with " + with
 		switch {
 		case s.State == StatePaused || s.State == StateJoined && s.Paused:
-			return "Paused", server + " sends it no new plays until Take new plays is on again"
+			return Lines{"Paused", server + " sends it no new plays until Take new plays is on again", ToneDim}
 		case s.State == StateJoined && s.Plays > 0:
-			return "Converting " + count(s.Plays, "play", "plays") + " for " + server, ready
+			return Lines{"Converting " + count(s.Plays, "play", "plays") + " for " + server, ready, ToneOK}
 		case s.State == StateJoined:
-			return "Ready to convert for " + server, ready
+			return Lines{"Ready to convert for " + server, ready, ToneOK}
 		}
 	}
-	return Describe(v, in)
+	return Describe(v, in, clock)
 }
 
 // SettingsText is Settings' words beside its controls.
@@ -396,9 +418,83 @@ func OnOff(on bool) string {
 	return "Off"
 }
 
+// Tone is the colour of the dot before a state's first line: a fault in
+// red, a wait or a fix to make in amber, working in green, and grey for
+// nothing yet.
+type Tone int
+
+const (
+	ToneDim  Tone = iota // not set up, starting, paused, stopping
+	ToneOK               // ready or converting
+	ToneWarn             // waiting, or a fix to make
+	ToneErr              // a fault
+)
+
+// Lines is what the PC is doing, in two lines, and the dot before the
+// first.
+type Lines struct {
+	Head, Sub string
+	Tone      Tone
+}
+
 // Describe is what the PC is doing, in two lines: the menu's first rows,
-// Settings' heading and, the first, the icon's tooltip.
-func Describe(v View, in Install) (string, string) {
+// Settings' heading and, the first, the icon's tooltip. clock words a
+// time of day as the PC does; without one, in 24 hours.
+func Describe(v View, in Install, clock func(time.Time) string) Lines {
+	head, sub := describe(v, in, clock)
+	return Lines{head, sub, tone(v, in)}
+}
+
+// tone is the colour of Describe's dot, state by state as it words them.
+func tone(v View, in Install) Tone {
+	s := v.Status
+	switch {
+	case in.Running != "":
+		return ToneWarn
+	case v.Phase == PhaseFailed:
+		return ToneErr
+	case !v.Have:
+		return ToneDim
+	case s.Error == ErrDuplicate || s.Error == ErrServerChanged || s.Error == ErrProxied || s.Twins() != nil:
+		return ToneErr
+	case s.Error == ErrBusy:
+		return ToneWarn
+	}
+	switch UpdateHold(s, in) {
+	case HoldNone:
+	case HoldFailed, HoldUnsigned, HoldFolder:
+		return ToneErr
+	default:
+		return ToneWarn
+	}
+	if s.Error == ErrVersion || s.State == StateNeedsUpdate {
+		return ToneWarn
+	}
+	switch s.State {
+	case StateFinding:
+		if s.Server.Address == "" {
+			return ToneDim
+		}
+		return ToneWarn
+	case StateAsking, StateWaiting, StateTurnedAway, StateTesting:
+		return ToneWarn
+	case StateRemoved:
+		if s.Error != "" {
+			return ToneErr
+		}
+		return ToneWarn
+	case StateStopping:
+		return ToneDim
+	case StateUnreachable:
+		return ToneErr
+	}
+	if s.Paused || s.State == StatePaused {
+		return ToneDim
+	}
+	return ToneOK
+}
+
+func describe(v View, in Install, clock func(time.Time) string) (string, string) {
 	s := v.Status
 	server := s.ServerName()
 	limit := ""
@@ -455,7 +551,7 @@ func Describe(v View, in Install) (string, string) {
 	switch s.State {
 	case StateFinding:
 		if s.Server.Address == "" {
-			return "Not set up yet", "Choose the server this PC helps"
+			return "Not set up yet", "Choose a server to help"
 		}
 		return "Looking for " + server, "On this network"
 	case StateAsking:
@@ -476,7 +572,7 @@ func Describe(v View, in Install) (string, string) {
 	case StateUnreachable:
 		last := "Trying again"
 		if !v.Reached.IsZero() {
-			last += " · last reached " + v.Reached.Format("15:04")
+			last += " · last reached " + Clock(clock, v.Reached)
 		}
 		return "Can't reach " + server, last
 	}

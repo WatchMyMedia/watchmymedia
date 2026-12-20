@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -179,14 +180,14 @@ func TestTwoMachinesAnsweringAsTheServerAreBothNamed(t *testing.T) {
 	}
 	sc := u.Screen(p, v, Details{Service: true})
 	const body = "Machines at 192.0.2.10 and 192.0.2.11 both announce Robin's server, so this PC joins neither. One may be a copy of the server. Choose the one that's yours."
-	if sc.Heading != "Two machines answer as Robin's server" || sc.Body != body || sc.Primary.Act != ActChoose || sc.Primary.Text != "Choose server…" || sc.Primary.Shield {
+	if sc.Heading != "Two machines answer as Robin's server" || sc.Body != body || !slices.Equal(sc.Acts, []Button{{Act: ActChoose, Text: "Choose server…"}}) || sc.Primary.Act != ActNone {
 		t.Errorf("setup says %+v", sc)
 	}
 	n, ok := u.Notice(v, Details{})
-	if !ok || n.Heading != sc.Heading || n.Body != body || n.Primary.Act != ActChoose {
+	if !ok || n.Heading != sc.Heading || n.Body != body || !slices.Equal(n.Acts, sc.Acts) {
 		t.Errorf("Settings says %+v %v", n, ok)
 	}
-	if head, sub := Describe(v, Install{}); head != sc.Heading || sub != "Choose yours in Settings" {
+	if head, sub := lines(Describe(v, Install{}, nil)); head != sc.Heading || sub != "Choose yours in Settings" {
 		t.Errorf("the menu says %q, %q", head, sub)
 	}
 	if got := listed([]string{"a", "b", "c"}); got != "a, b and c" {

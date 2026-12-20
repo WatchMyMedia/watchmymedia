@@ -66,6 +66,17 @@ type Button struct {
 	Shield bool
 	// Disabled: shown, but it can't be pressed yet.
 	Disabled bool
+	// Default: Enter presses it, and it looks so. A page has one at most;
+	// many have none.
+	Default bool
+}
+
+// Card is a fault, or a notice, in words: its sign, its heading, what it
+// says and its fixes, left to right under the words.
+type Card struct {
+	Mark          Mark
+	Heading, Body string
+	Acts          []Button
 }
 
 // Option is one of the first question's choices, a title and a line
@@ -80,28 +91,40 @@ type Option struct {
 // administrator may. ActRole goes on to a page that may.
 func (a Action) Admin() bool { return a == ActContinue || a == ActAskAgain || a == ActJoinNew }
 
+// Steps is how many steps setup has after its first question.
+const Steps = 3
+
+// StepName is a step's dots in words, as a screen reader says them.
+func StepName(n int) string { return "Step " + strconv.Itoa(n) + " of " + strconv.Itoa(Steps) }
+
 // Screen is the words and buttons of setup's page.
 type Screen struct {
-	Step    string // Step 1 of 3, or none on the first question
-	Mark    Mark   // beside the heading, for a fault
+	Step int // the step its dots show, from 1 to Steps; none on the first question
+	// Mark is a fault's sign: the page is then a card in place of the
+	// step, its heading, words and Acts.
+	Mark    Mark
 	Heading string
 	Body    string
+	Acts    []Button // a fault's fixes, under its words
+	Above   *Card    // a notice above the step's heading
 	Options []Option // the first question's two choices
 	Code    string   // the code to compare, large
 	Note    string   // small, under the code: what it waits for
 	Spin    bool     // a moving bar beside the note
 	Busy    bool     // a moving bar: setup is waiting on the program
+	Filling bool     // a bar that fills over the minute the test takes
+	Check   bool     // the sign that it's done: setup is over
 	List    bool     // the servers found
 	// Under the list: Enter an address…, and a line beside it.
 	Under     Button
 	UnderNote string
 	Rows      [][2]string
 	Hint      string // small, at the foot of the page
-	Fix       Button // the fault's fix
-	Primary   Button // the default button
-	Other     Button
-	Back      bool
-	Quit      bool // Quit in Back's place: the first launch's first question
+	// The foot of the page: Other at its left, Back and Primary at its
+	// right, Primary last.
+	Primary Button
+	Other   Button
+	Back    bool
 }
 
 // Details are what a screen says beyond the page and the status.
@@ -118,24 +141,26 @@ type Details struct {
 
 // at is the hour h today, in the PC's own format.
 func (d Details) at(h int) string {
-	t := time.Date(2000, 1, 1, h, 0, 0, 0, time.Local)
-	if d.Clock != nil {
-		return d.Clock(t)
-	}
-	return t.Format("15:04")
+	return Clock(d.Clock, time.Date(2000, 1, 1, h, 0, 0, 0, time.Local))
 }
 
 // Screen is setup's page in words.
 func (u Setup) Screen(p Page, v View, d Details) Screen {
 	sc := u.screen(p, v, d)
-	for _, b := range []*Button{&sc.Fix, &sc.Primary, &sc.Other} {
-		b.Shield = d.Service && b.Act.Admin() || b.Act == ActInstall
+	shield := func(b *Button) { b.Shield = d.Service && b.Act.Admin() || b.Act == ActInstall }
+	shield(&sc.Primary)
+	shield(&sc.Other)
+	for i := range sc.Acts {
+		shield(&sc.Acts[i])
 	}
-	if sc.Mark == MarkNone {
+	if sc.Mark == MarkNone && p.Fault != FaultLeft {
 		sc.Mark = marks[p.Fault]
 	}
 	return sc
 }
+
+// next is a page's own button: the default one.
+func next(a Action, text string) Button { return Button{Act: a, Text: text, Default: true} }
 
 func (u Setup) screen(p Page, v View, d Details) Screen {
 	s := v.Status
@@ -151,30 +176,33 @@ func (u Setup) screen(p Page, v View, d Details) Screen {
 				{Act: ActWorker, Title: "Help my server convert video", On: true,
 					Note: "Take on the work of converting files a TV or phone can't play as they are, with this PC's graphics card. Nothing else is set up on this PC."},
 			},
-			Primary: Button{Act: ActRole, Text: "Continue"}, Quit: u.First}
+			Primary: next(ActRole, "Continue")}
+		if u.First {
+			sc.Other = Button{Act: ActQuit, Text: "Quit"}
+		}
 		if u.Near != "" {
 			sc.Hint = u.Near + " is on this network."
 		}
 		return sc
 	case StepServer:
-		sc := Screen{Step: "Step 1 of 3", Heading: "Which server will this PC help?", List: true,
-			Primary: Button{Act: ActContinue, Text: "Continue"}, Back: true}
+		sc := Screen{Step: 1, Heading: "Which server will this PC help?", List: true,
+			Primary: next(ActContinue, "Continue"), Back: true}
 		if !u.Typing {
 			sc.Under, sc.UnderNote = Button{Act: ActAddress, Text: "Enter an address…"}, "For one on another part of your network."
+		}
+		if p.Fault == FaultLeft {
+			// A notice above the step, which goes on as it would.
+			left := u.Left.Label()
+			sc.Above = &Card{Mark: MarkWarning, Heading: "Left " + left,
+				Body: left + " didn't answer, so it still lists this PC. Remove it on the server's Transcoding page when it's back."}
 		}
 		switch {
 		case p.Fault == FaultPublic:
 			// In place of the step, with its two fixes.
 			sc.Heading = "Windows treats this network as public"
 			sc.Body = "So WatchMyMedia can't look for servers on it. Make it a private network in Settings › Network & internet, or enter the server's address."
-			sc.List, sc.Under, sc.UnderNote = false, Button{}, ""
-			sc.Other = Button{Act: ActNetwork, Text: "Open network settings"}
-			sc.Primary = Button{Act: ActAddress, Text: "Enter an address…"}
-		case p.Fault == FaultLeft:
-			// Above the servers, while it looks for them.
-			left := u.Left.Label()
-			sc.Body = "Left " + left + ". " + left + " didn't answer, so it still lists this PC. Remove it on the server's Transcoding page when it's back."
-			sc.Busy = !u.Looked
+			sc.List, sc.Under, sc.UnderNote, sc.Primary = false, Button{}, "", Button{}
+			sc.Acts = []Button{{Act: ActNetwork, Text: "Open network settings"}, {Act: ActAddress, Text: "Enter an address…"}}
 		case !u.Looked:
 			sc.Body, sc.Busy = "Looking for WatchMyMedia servers on this network…", true
 		case u.Found == 0:
@@ -184,15 +212,15 @@ func (u Setup) screen(p Page, v View, d Details) Screen {
 		}
 		return sc
 	case StepTesting:
-		return Screen{Step: "Step 3 of 3", Heading: "Setting up this PC", Busy: true,
+		return Screen{Step: 3, Heading: "Setting up this PC", Filling: true,
 			Body:    "Testing its graphics card, to know what it can convert and how many plays it can take. About a minute.",
 			Primary: Button{Act: ActDone, Text: "Done", Disabled: true}}
 	case StepReady:
 		limit := max(s.Limit(), 1)
 		if p.Fault == FaultNoGPU {
-			return Screen{Step: "Step 3 of 3", Heading: "The graphics card couldn't be used",
-				Body:  "Its driver is older than WatchMyMedia needs, so this PC converts with its processor: up to " + count(limit, "play", "plays") + " at once. Update the driver, then test again.",
-				Other: Button{Act: ActTestAgain, Text: "Test again"}, Primary: Button{Act: ActProcessor, Text: "Continue with the processor"}}
+			return Screen{Step: 3, Heading: "The graphics card couldn't be used",
+				Body: "Its driver is older than WatchMyMedia needs, so this PC converts with its processor: up to " + count(limit, "play", "plays") + " at once. Update the driver, then test again.",
+				Acts: []Button{{Act: ActTestAgain, Text: "Test again"}, {Act: ActProcessor, Text: "Continue with the processor"}}}
 		}
 		plays := "Up to " + strconv.Itoa(limit)
 		if s.MaxPlays == 0 {
@@ -206,27 +234,26 @@ func (u Setup) screen(p Page, v View, d Details) Screen {
 		if d.Starts == StartsWhenOpened {
 			lead = server + " sends it plays to convert by itself while WatchMyMedia is open."
 		}
-		return Screen{Step: "Step 3 of 3", Heading: "This PC now helps " + server, Body: lead,
+		return Screen{Step: 3, Check: true, Heading: "This PC now helps " + server, Body: lead,
 			Rows: [][2]string{{"Name on " + server, s.Name}, {"Converts with", s.ConvertsWith()}, {"Plays at once", plays},
 				{"Starts", d.Starts.Label(d.Person)}, {"Updates", updates}},
 			Hint:    "Change any of these in Settings, now or later.",
-			Primary: Button{Act: ActDone, Text: "Done"}, Other: Button{Act: ActSettings, Text: "Open Settings"}}
+			Primary: next(ActDone, "Done"), Other: Button{Act: ActSettings, Text: "Open Settings"}}
 	}
-	sc := Screen{Step: "Step 2 of 3", Back: true}
+	sc := Screen{Step: 2, Back: true}
 	switch p.Fault {
 	case FaultNotLocal:
 		sc.Heading = server + " only lets in machines on its own network"
 		sc.Body = "This PC reaches it from outside, such as through a VPN. Join the network the server is on, then try again."
-		sc.Primary = Button{Act: ActAskAgain, Text: "Try again"}
+		sc.Acts = []Button{{Act: ActAskAgain, Text: "Try again"}}
 	case FaultNoAnswer:
 		sc.Heading = server + " didn't answer"
 		sc.Body = "Check that it's on and that this PC is on the same network. This PC keeps trying."
-		sc.Other = Button{Act: ActAskAgain, Text: "Try again"}
-		sc.Primary = Button{Act: ActChoose, Text: "Choose another server"}
+		sc.Acts = []Button{{Act: ActAskAgain, Text: "Try again"}, {Act: ActChoose, Text: "Choose another server"}}
 	case FaultBusy:
 		sc.Heading = "Five machines are already waiting at " + server
 		sc.Body = "An admin has to approve or turn some away first. This PC asks again by itself " + within(s.RetryAt, d.Now) + "."
-		sc.Primary = Button{Act: ActChoose, Text: "Choose another server"}
+		sc.Acts = []Button{{Act: ActChoose, Text: "Choose another server"}}
 	case FaultBehind:
 		// The chosen server's version, when the program isn't asking it yet.
 		version := s.Server.Version
@@ -235,7 +262,7 @@ func (u Setup) screen(p Page, v View, d Details) Screen {
 		}
 		sc.Heading = server + " needs an update first"
 		sc.Body = "It's on " + version + " and this PC on " + d.AppVersion + ". Update " + server + ", and this PC joins by itself."
-		sc.Primary = Button{Act: ActOpenServer, Text: "Open " + server}
+		sc.Acts = []Button{{Act: ActOpenServer, Text: "Open " + server}}
 	case FaultAhead:
 		// Each reason it can't update, under the server's version.
 		version := s.Server.Version
@@ -252,33 +279,33 @@ func (u Setup) screen(p Page, v View, d Details) Screen {
 		case HoldOff:
 			sc.Mark = MarkWarning
 			sc.Body = "Update automatically is off, so this PC doesn't install " + version + " by itself. Turn it on, or install " + version + " on this PC yourself, and it joins."
-			sc.Primary, sc.Other = Button{Act: ActAutoUpdate, Text: "Turn on Update automatically"}, install
+			sc.Acts = []Button{next(ActAutoUpdate, "Turn on Update automatically"), install}
 		case HoldFailed:
 			sc.Mark = MarkError
 			sc.Body = "This PC couldn't install " + version + ". It tries again by itself " + daily + ", or install " + version + " on this PC yourself, and it joins."
-			sc.Primary = install
+			sc.Acts = []Button{install}
 		case HoldUnsigned:
 			sc.Mark = MarkError
 			sc.Body = "The copy of " + version + " this PC downloaded wasn't signed by WatchMyMedia, so it wasn't installed. It tries again by itself " + daily + "."
 		case HoldNoTask:
 			sc.Mark = MarkWarning
 			sc.Body = "This copy of WatchMyMedia can't update itself. Install " + version + " on this PC, and it joins by itself."
-			sc.Primary = install
+			sc.Acts = []Button{install}
 		case HoldByHand:
 			// A signed-in worker's ask, which its person could write:
 			// SYSTEM installs only a newer release of the kind installed.
 			sc.Mark = MarkWarning
 			sc.Body = "This PC doesn't move to " + version + " by itself: " + u.Install.ByHand + ". Install " + version + " on this PC yourself, and it joins."
-			sc.Primary = install
+			sc.Acts = []Button{install}
 		case HoldFolder:
 			sc.Mark = MarkError
 			sc.Body = "This PC can't install " + version + ": " + cmp.Or(u.Install.Refused, u.Install.Blocked+" was made by another account.")
-			sc.Primary = Button{Act: ActInstall, Text: "Try again"}
+			sc.Acts = []Button{{Act: ActInstall, Text: "Try again"}}
 		default:
 			// Not a release, such as a build of its own: none is out.
 			sc.Mark = MarkWarning
 			sc.Body = "That isn't a release, so this PC can't get it by itself. Install the same build of WatchMyMedia on this PC, and it joins."
-			sc.Primary = Button{Act: ActAskAgain, Text: "Try again"}
+			sc.Acts = []Button{{Act: ActAskAgain, Text: "Try again"}}
 		}
 	case FaultProxied:
 		sc.Heading = server + " is reached through a proxy"
@@ -287,8 +314,7 @@ func (u Setup) screen(p Page, v View, d Details) Screen {
 			sc.Body += ", such as " + own
 		}
 		sc.Body += "."
-		sc.Primary = Button{Act: ActAddress, Text: "Enter an address…"}
-		sc.Other = Button{Act: ActChoose, Text: "Choose another server"}
+		sc.Acts = []Button{{Act: ActAddress, Text: "Enter an address…"}, {Act: ActChoose, Text: "Choose another server"}}
 	case FaultExpired:
 		// Only the 10 minutes end a request: closing the browser doesn't.
 		sc.Heading = "Nobody approved this PC in time"
@@ -296,28 +322,26 @@ func (u Setup) screen(p Page, v View, d Details) Screen {
 		if s.Code != "" {
 			sc.Body = "Code " + s.Code + " ran out after 10 minutes. Ask again for a new one, and approve it on " + server + "."
 		}
-		sc.Primary = Button{Act: ActAskAgain, Text: "Ask again"}
+		sc.Acts = []Button{next(ActAskAgain, "Ask again")}
 	case FaultTurned:
 		sc.Heading = server + " turned this PC away"
 		if !s.RetryAt.IsZero() && !d.Now.Before(s.RetryAt) {
 			sc.Body = "An admin chose Turn Away. This PC may ask again now; it won't ask by itself."
-			sc.Primary = Button{Act: ActAskAgain, Text: "Ask again"}
-			sc.Other = Button{Act: ActChoose, Text: "Choose another server"}
+			sc.Acts = []Button{next(ActAskAgain, "Ask again"), {Act: ActChoose, Text: "Choose another server"}}
 			break
 		}
-		sc.Body = "An admin chose Turn Away. This PC can ask again " + after(s.RetryAt, d.Now) + "; it won't ask by itself."
-		sc.Primary = Button{Act: ActChoose, Text: "Choose another server"}
+		sc.Body = "An admin chose Turn Away. This PC can ask again " + after(s.RetryAt, d.Now, d.Clock) + "; it won't ask by itself."
+		sc.Acts = []Button{{Act: ActChoose, Text: "Choose another server"}}
 	case FaultRemoved, FaultChanged, FaultTwice, FaultGone, FaultTwins:
 		n := u.notice(p.Fault, s, server)
-		sc.Heading, sc.Body, sc.Primary, sc.Other = n.Heading, n.Body, n.Primary, n.Other
+		sc.Heading, sc.Body, sc.Acts = n.Heading, n.Body, n.Acts
 	case FaultStopped:
 		sc.Heading = "The worker keeps stopping"
 		sc.Body = "WatchMyMedia starts it again by itself. Its log says why it stopped."
 		if v.Error != "" {
 			sc.Body = v.Error + ".\n\n" + sc.Body
 		}
-		sc.Fix = Button{Act: ActShowLogs, Text: "Show logs"}
-		sc.Primary = Button{Act: ActTryAgain, Text: "Try again"}
+		sc.Acts = []Button{{Act: ActShowLogs, Text: "Show logs"}, {Act: ActTryAgain, Text: "Try again"}}
 	default:
 		switch {
 		case p.Updating:
@@ -343,7 +367,7 @@ func (u Setup) screen(p Page, v View, d Details) Screen {
 				break
 			}
 			sc.Body = server + " lets a machine in once an admin approves it. Sign in to approve it in your browser, or approve this code on " + server + " from any device."
-			sc.Primary = Button{Act: ActApprove, Text: "Sign in and approve"}
+			sc.Primary = next(ActApprove, "Sign in and approve")
 		}
 	}
 	return sc
@@ -402,10 +426,7 @@ func PlaysAt(index int) int       { return min(max(index, 0), MostPlays) }
 
 // A Notice is a fault after joining, as the top of Settings shows it, with
 // its fixes; the menu's first line says its heading.
-type Notice struct {
-	Heading, Body  string
-	Primary, Other Button
-}
+type Notice = Card
 
 // Notice is the fault the worker has after joining, if it has one.
 func (u Setup) Notice(v View, d Details) (Notice, bool) {
@@ -428,8 +449,9 @@ func (u Setup) Notice(v View, d Details) (Notice, bool) {
 		return Notice{}, false
 	}
 	n := u.notice(f, s, s.ServerName())
-	for _, b := range []*Button{&n.Primary, &n.Other} {
-		b.Shield = d.Service && b.Act.Admin()
+	n.Mark = marks[f]
+	for i := range n.Acts {
+		n.Acts[i].Shield = d.Service && n.Acts[i].Act.Admin()
 	}
 	return n, true
 }
@@ -438,37 +460,37 @@ func (u Setup) notice(f Fault, s Status, server string) Notice {
 	switch f {
 	case FaultRemoved:
 		return Notice{Heading: server + " removed this PC",
-			Body:    "An admin removed it on the server's page, so it no longer converts there. To help again, ask to join; an admin approves it once more.",
-			Primary: Button{Act: ActAskAgain, Text: "Ask again"}, Other: Button{Act: ActChoose, Text: "Choose another server"}}
+			Body: "An admin removed it on the server's page, so it no longer converts there. To help again, ask to join; an admin approves it once more.",
+			Acts: []Button{next(ActAskAgain, "Ask again"), {Act: ActChoose, Text: "Choose another server"}}}
 	case FaultChanged:
 		at := "its address"
 		if h := hostname(s.Server.Address); h != "" {
 			at = h
 		}
 		return Notice{Heading: server + " doesn't know this PC any more",
-			Body:    "Something at " + at + " answers as " + server + ", but not with the key this PC trusts. If " + server + " was reinstalled or restored from a backup, ask to join it again. If not, leave this PC as it is.",
-			Primary: Button{Act: ActAskAgain, Text: "Ask again"}}
+			Body: "Something at " + at + " answers as " + server + ", but not with the key this PC trusts. If " + server + " was reinstalled or restored from a backup, ask to join it again. If not, leave this PC as it is.",
+			Acts: []Button{{Act: ActAskAgain, Text: "Ask again"}}}
 	case FaultTwins:
 		var at []string
 		for _, o := range s.Twins() {
 			at = append(at, cmp.Or(hostname(o.Address), o.Address))
 		}
 		return Notice{Heading: "Two machines answer as " + server,
-			Body:    "Machines at " + listed(at) + " both announce " + server + ", so this PC joins neither. One may be a copy of the server. Choose the one that's yours.",
-			Primary: Button{Act: ActChoose, Text: "Choose server…"}}
+			Body: "Machines at " + listed(at) + " both announce " + server + ", so this PC joins neither. One may be a copy of the server. Choose the one that's yours.",
+			Acts: []Button{{Act: ActChoose, Text: "Choose server…"}}}
 	case FaultTwice:
 		from := "another machine"
 		if h := hostname(s.DuplicateFrom); h != "" {
 			from = h
 		}
 		return Notice{Heading: "This PC's approval is in use on another machine",
-			Body:    server + " also sees it from " + from + ", and lets in only one. That's usually a copy of this PC's disk. Join this PC as a new machine, then remove the copy on the server's page.",
-			Primary: Button{Act: ActJoinNew, Text: "Join as a new machine"}}
+			Body: server + " also sees it from " + from + ", and lets in only one. That's usually a copy of this PC's disk. Join this PC as a new machine, then remove the copy on the server's page.",
+			Acts: []Button{next(ActJoinNew, "Join as a new machine")}}
 	}
 	// Removed for a reason this app doesn't know.
 	return Notice{Heading: server + " no longer lets this PC in",
-		Body:    "Its key no longer works there. Ask again to have an admin approve it.",
-		Primary: Button{Act: ActAskAgain, Text: "Ask again"}, Other: Button{Act: ActChoose, Text: "Choose another server"}}
+		Body: "Its key no longer works there. Ask again to have an admin approve it.",
+		Acts: []Button{next(ActAskAgain, "Ask again"), {Act: ActChoose, Text: "Choose another server"}}}
 }
 
 // listed is a list in words: "a, b and c".
@@ -492,20 +514,31 @@ func within(at, now time.Time) string {
 	}
 }
 
-// after is when it may ask again: "after 21:40 tomorrow".
-func after(at, now time.Time) string {
+// after is when it may ask again: "after 21:40 tomorrow", the time of day
+// in the PC's own format (clock), else 24 hours.
+func after(at, now time.Time, clock func(time.Time) string) string {
 	if at.IsZero() || now.IsZero() {
 		return "tomorrow"
 	}
 	at, now = at.Local(), now.Local()
+	hour := Clock(clock, at)
 	day := func(t time.Time) time.Time { y, m, d := t.Date(); return time.Date(y, m, d, 0, 0, 0, 0, time.Local) }
 	switch day(at).Sub(day(now)) / (24 * time.Hour) {
 	case 0:
-		return "after " + at.Format("15:04")
+		return "after " + hour
 	case 1:
-		return "after " + at.Format("15:04") + " tomorrow"
+		return "after " + hour + " tomorrow"
 	}
-	return "after " + at.Format("15:04 on Monday")
+	return "after " + hour + " on " + at.Weekday().String()
+}
+
+// Clock is a time of day in the PC's own format, as clock words it, or
+// in 24 hours without one.
+func Clock(clock func(time.Time) string, t time.Time) string {
+	if clock != nil {
+		return clock(t)
+	}
+	return t.Format("15:04")
 }
 
 // hostname is an address's host, without its port.

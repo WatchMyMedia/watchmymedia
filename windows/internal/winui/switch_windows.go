@@ -16,6 +16,7 @@ import (
 
 	"watchmymedia/windows/internal/server"
 	"watchmymedia/windows/internal/service"
+	"watchmymedia/windows/internal/worker"
 )
 
 // Switching the server to a Windows service and back, from the tray's
@@ -158,11 +159,18 @@ func serverExe() string {
 	return filepath.Join(filepath.Dir(exe), "watchmymedia-server.exe")
 }
 
+// displayName is the name Windows shows for this account, as on its
+// Start menu: the display name, else the account's name, else none, and
+// the words then say "you".
 func displayName() string {
-	if n := os.Getenv("USERNAME"); n != "" {
-		return n
+	var buf [256]uint16
+	n := uint32(len(buf))
+	if windows.GetUserNameEx(windows.NameDisplay, &buf[0], &n) == nil {
+		if name := strings.TrimSpace(windows.UTF16ToString(buf[:n])); name != "" {
+			return worker.Shown(name)
+		}
 	}
-	return "you"
+	return worker.Shown(os.Getenv("USERNAME"))
 }
 
 // switchToService is the choice "Before anyone signs in" while the tray
@@ -325,7 +333,11 @@ func (a *app) switchBack(login bool) {
 	if !login {
 		instruction, button, done = "Start the server only when you open WatchMyMedia?", "Start when I open it", "The server now starts when you open WatchMyMedia"
 	}
-	content := "The WatchMyMedia service and its account are removed. The server then runs only while you, " + displayName() + ", are signed in." +
+	who := "you"
+	if name := displayName(); name != "" {
+		who = "you, " + name + ","
+	}
+	content := "The WatchMyMedia service and its account are removed. The server then runs only while " + who + " are signed in." +
 		"\n\nMoves: Library data from " + dataDir + " to your account, " + to + "." +
 		"\nStays: Network paths, which your account reaches with its own sign-in to each NAS. Access given to folders is removed with the account."
 	const backButton = 100
@@ -430,6 +442,21 @@ func (a *app) watchSwitch(run *step, title string, stages []stage, total int64, 
 // switchFailed says what went wrong and that everything went back, and
 // whether to try again.
 func (a *app) switchFailed(p service.Progress, heading, asBefore, logs string) bool {
+	switch failedDialog(p, heading, asBefore).show() {
+	case showLogs:
+		openFolder(logs)
+	case tryAgain:
+		return true
+	}
+	return false
+}
+
+// The failure window's own buttons.
+const showLogs, tryAgain = 101, 102
+
+// failedDialog is the window that says a switch failed: what went wrong,
+// that everything went back, and its reference with the sign for one.
+func failedDialog(p service.Progress, heading, asBefore string) *dialog {
 	instruction, content := heading, p.Message
 	if content == "" {
 		content = "Windows stopped the switch before it finished."
@@ -443,16 +470,9 @@ func (a *app) switchFailed(p service.Progress, heading, asBefore, logs string) b
 	case p.RolledBack:
 		content += " Nothing was lost: " + asBefore + "."
 	}
-	footer := p.ReferenceLine(localDateTime)
-	const showLogs, tryAgain = 101, 102
-	switch (&dialog{icon: tdErrorIcon, instruction: instruction, content: content, footer: footer,
-		buttons: []dialogButton{{showLogs, "Show logs"}, {tryAgain, "Try again"}}, common: 0x20, defaultButton: showLogs}).show() {
-	case showLogs:
-		openFolder(logs)
-	case tryAgain:
-		return true
-	}
-	return false
+	// No button is the one to press: Enter only closes it.
+	return &dialog{icon: tdErrorIcon, instruction: instruction, content: content, footer: p.ReferenceLine(localDateTime), footerIcon: tdInformationIcon,
+		buttons: []dialogButton{{showLogs, "Show logs"}, {tryAgain, "Try again"}}, common: 0x20, defaultButton: idClose}
 }
 
 // giveAccess gives the service's account access to library folders it

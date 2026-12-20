@@ -50,7 +50,7 @@ func TestTheServersStatusWithOnlyWhatEveryStatusHas(t *testing.T) {
 	}
 	// Nothing optional is there, and every screen still has words.
 	v := View{Phase: PhaseRunning, Status: s, Have: true}
-	if head, sub := Describe(v, Install{}); head == "" || sub == "" {
+	if head, sub := lines(Describe(v, Install{}, nil)); head == "" || sub == "" {
 		t.Errorf("%q %q", head, sub)
 	}
 	if p := (Setup{Role: RoleWorker}).Page(v, time.Now()); p.Step != StepServer {

@@ -50,6 +50,7 @@ type dialog struct {
 	owner                               uintptr // the window it belongs to, or none
 	title, instruction, content, footer string
 	icon                                uintptr
+	footerIcon                          uintptr // the footer's, as icon is the instruction's
 	buttons                             []dialogButton
 	common                              uint32 // 1 OK, 8 Cancel, 0x20 Close
 	defaultButton                       int32
@@ -161,6 +162,7 @@ func (d *dialog) show() int32 {
 		put(cfg, 64, uintptr(unsafe.Pointer(&buttons[0])))
 	}
 	binary.LittleEndian.PutUint32(cfg[72:], uint32(d.defaultButton))
+	put(cfg, 124, d.footerIcon)
 	put(cfg, 132, str(d.footer))
 	put(cfg, 140, callbackPtr)
 	put(cfg, 148, ref)

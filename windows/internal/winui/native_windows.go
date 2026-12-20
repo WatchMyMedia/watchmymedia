@@ -20,6 +20,7 @@ import (
 	"watchmymedia/windows/internal/power"
 	"watchmymedia/windows/internal/server"
 	"watchmymedia/windows/internal/service"
+	"watchmymedia/windows/internal/worker"
 
 	"watchmymedia/windows/internal/release"
 )
@@ -132,8 +133,12 @@ func u16(s string) *uint16 {
 	p, _ := windows.UTF16PtrFromString(strings.ReplaceAll(s, "\x00", ""))
 	return p
 }
-func Error(e error) {
-	messageBox.Call(0, uintptr(unsafe.Pointer(u16(e.Error()))), uintptr(unsafe.Pointer(u16("WatchMyMedia"))), 0x10)
+func Error(e error) { errorBox(0, e) }
+
+// errorBox says what went wrong in a box with OK, over owner when there
+// is one: the window the change was made in.
+func errorBox(owner uintptr, e error) {
+	messageBox.Call(owner, uintptr(unsafe.Pointer(u16(e.Error()))), uintptr(unsafe.Pointer(u16("WatchMyMedia"))), 0x10)
 }
 func OpenURL(url string) {
 	if e := windows.ShellExecute(0, u16("open"), u16(url), nil, nil, 1); e != nil {
@@ -493,6 +498,16 @@ func (a *app) open(path string) {
 		go OpenURL(server.URL(s.Port, path))
 	}
 }
+
+// tip is the icon's tooltip: a worker's first line as its menu says it,
+// or the server's state after the app's name.
+func (a *app) tip() string {
+	if a.worker != nil {
+		return a.worker.tip()
+	}
+	return "WatchMyMedia · " + a.snapshot().Label()
+}
+
 func (a *app) refreshIcon(action uintptr) bool {
 	index := 0
 	if k, e := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, registry.QUERY_VALUE); e == nil {
@@ -504,13 +519,7 @@ func (a *app) refreshIcon(action uintptr) bool {
 	}
 	a.icon.Icon = a.icons[index]
 	a.icon.Tip = [128]uint16{}
-	label := ""
-	if a.worker != nil {
-		label = a.worker.tip()
-	} else {
-		label = a.snapshot().Label()
-	}
-	tip, _ := windows.UTF16FromString("WatchMyMedia · " + label)
+	tip, _ := windows.UTF16FromString(a.tip())
 	if len(tip) > 128 {
 		tip = append(tip[:127], 0)
 	}
@@ -559,6 +568,7 @@ func (a *app) menu() {
 	svc, _ := a.controller.(serviceBackend)
 	add(0, "WatchMyMedia · "+a.version, 2)
 	add(0, s.Label(), 2)
+	statusLine(m, 1, serverTone(s.State))
 	switch {
 	case s.Service && s.State == "stopped":
 		add(0, "It starts again with Windows", 2)
@@ -604,10 +614,6 @@ func (a *app) menu() {
 	if s.State != "conflict" && !(s.Service && s.State == "failed") {
 		a.startsMenu(m, s.Service)
 	}
-	own, _ := a.controller.(*server.Controller)
-	if own != nil && s.State != "conflict" && !a.switching.Load() {
-		add(itemToWorker, "Make this PC a worker…", 0)
-	}
 	add(itemLogs, "Show logs", 0)
 	switch {
 	case svc != nil && s.State == "stopped":
@@ -621,6 +627,12 @@ func (a *app) menu() {
 	}
 	if s.State == "running" {
 		add(itemUpdates, "Check for updates…", 0)
+	}
+	// New on this release: the word at the right, where a menu puts what
+	// goes with an item.
+	own, _ := a.controller.(*server.Controller)
+	if own != nil && s.State != "conflict" && !a.switching.Load() {
+		add(itemToWorker, "Make this PC a worker…\tNew", 0)
 	}
 	sep()
 	if s.Service {
@@ -751,7 +763,21 @@ func shieldItem(menu, id uintptr) {
 	}
 }
 
-var checkMenuRadioItem = user32.NewProc("CheckMenuRadioItem")
+var (
+	checkMenuRadioItem = user32.NewProc("CheckMenuRadioItem")
+	setMenuDefaultItem = user32.NewProc("SetMenuDefaultItem")
+)
+
+// statusLine sets the menu's line at position in bold, as its default
+// item, with the dot of its state's colour beside it.
+func statusLine(menu uintptr, position uint32, t worker.Tone) {
+	setMenuDefaultItem.Call(menu, uintptr(position), 1)
+	if bmp := toneBitmap(t); bmp != 0 {
+		info := menuItemInfo{mask: 0x80, bitmap: bmp} // MIIM_BITMAP
+		info.size = uint32(unsafe.Sizeof(info))
+		setMenuItemInfo.Call(menu, uintptr(position), 1, uintptr(unsafe.Pointer(&info)))
+	}
+}
 
 // stockIcon is one of Windows' own icons at the small icon size, a new
 // icon each time: SHGetStockIconInfo(id, SHGSI_ICON | SHGSI_SMALLICON).

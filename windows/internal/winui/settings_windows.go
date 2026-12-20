@@ -17,12 +17,14 @@ import (
 // Settings' controls.
 const (
 	idSetTitle = 1101 + iota
+	idSetIcon
+	idSetDot
 	idSetHead
 	idSetSub
 	idOpen
 	idNoticeBody
-	idNoticePrimary
-	idNoticeOther
+	idNotice0
+	idNotice1
 	idConverting
 	idTakeLabel
 	idTakeHelp
@@ -68,15 +70,31 @@ var belowNotice = []uint16{idConverting, idTakeLabel, idTakeHelp, idTake, idPlay
 var (
 	settingsLabels   = []uint16{idTakeLabel, idPlaysLabel, idServerLabel, idNameLabel, idStartsLabel, idAwakeLabel, idUpdateLabel}
 	settingsHeadings = []uint16{idConverting, idThisPC}
+	// needsServer are the rows that need a server joined, greyed without
+	// one: their labels and lines as well as their controls.
+	needsServer = []uint16{idTakeLabel, idTakeHelp, idTake, idPlaysLabel, idPlaysHelp, idPlays,
+		idNameLabel, idNameHelp, idName, idUpdateLabel, idUpdateHelp, idUpdate, idLeave}
+	// noticeIDs are a fault's fixes, left to right.
+	noticeIDs = [...]uint16{idNotice0, idNotice1}
 )
+
+// Where the status's words start, after the app's icon, and its second
+// line and a notice's words and fixes, under the dot.
+const statusIcon, statusDot, statusText = 22, 10, 22 + 10
+
+// playsShown is how many of Plays at once's choices its list shows
+// before it scrolls.
+const playsShown = 9
 
 type settingsWindow struct {
 	*window
 	w *workerUI
 	// The window thread's own: what the controls show, so a change made
 	// here isn't sent back, and a name being typed isn't replaced.
-	plays  string // the plays list as shown
-	starts worker.Starts
+	plays   string // the plays list as shown
+	starts  worker.Starts
+	icon    uintptr // the app's, at the status's size
+	dotSize int     // the status's dot, in pixels
 	// notice is the fault shown at the top, if any; noticed, whether the
 	// controls under it have moved down for it.
 	notice  worker.Notice
@@ -119,19 +137,25 @@ func settingsTemplate() []byte {
 		ctl.y += y
 		return []control{text(label, y, 10), text(help, y+10, 10), ctl}
 	}
+	// A switch: Win32 has none, so a check box, with On or Off before the
+	// box as Windows Settings words a switch.
 	toggle := func(id uint16) control {
-		return control{id: id, class: classButton, style: wsTabStop | bsAutoCheck, x: right - 34, y: 3, cx: 34, cy: 12}
+		return control{id: id, class: classButton, style: wsTabStop | bsAutoCheck | bsLeftText | bsRight, x: right - 40, y: 3, cx: 40, cy: 12}
 	}
 	controls := []control{
 		{id: idSetTitle, class: classStatic, style: ssLeft | ssNoPrefix, x: left, y: 8, cx: right - left, cy: 16},
-		{id: idSetHead, class: classStatic, style: ssLeft | ssNoPrefix, x: left, y: 30, cx: right - left - 76, cy: 10},
-		{id: idSetSub, class: classStatic, style: ssLeft | ssNoPrefix, x: left, y: 42, cx: right - left - 76, cy: 10},
+		// The status: the app's icon, the dot of the state's colour, and
+		// the menu's two lines.
+		{id: idSetIcon, class: classStatic, style: ssIcon | ssCenterImage, x: left, y: 30, cx: 18, cy: 18},
+		{id: idSetDot, class: classStatic, style: ssIcon | ssCenterImage, x: left + statusIcon, y: 30, cx: statusDot, cy: 10},
+		{id: idSetHead, class: classStatic, style: ssLeft | ssNoPrefix, x: left + statusText, y: 30, cx: right - left - statusText - 76, cy: 10},
+		{id: idSetSub, class: classStatic, style: ssLeft | ssNoPrefix, x: left + statusIcon, y: 42, cx: right - left - statusIcon - 76, cy: 10},
 		{id: idOpen, class: classButton, style: wsTabStop | bsPushButton, x: right - 70, y: 32, cx: 70, cy: 14},
-		// A fault after joining: what it is and its fix, in place of the
+		// A fault after joining: what it is and its fixes, in place of the
 		// second line, shown by render.
-		{id: idNoticeBody, class: classStatic, style: ssLeft | ssNoPrefix, x: left, y: 42, cx: right - left, cy: 34},
-		{id: idNoticePrimary, class: classButton, style: wsTabStop | bsPushButton, x: left, y: 80, cx: 104, cy: 14},
-		{id: idNoticeOther, class: classButton, style: wsTabStop | bsPushButton, x: left + 108, y: 80, cx: 104, cy: 14},
+		{id: idNoticeBody, class: classStatic, style: ssLeft | ssNoPrefix, x: left + statusIcon, y: 42, cx: right - left - statusIcon, cy: 34},
+		{id: idNotice0, class: classButton, style: wsTabStop | bsPushButton, x: left + statusIcon, y: 80, cx: 104, cy: 14},
+		{id: idNotice1, class: classButton, style: wsTabStop | bsPushButton, x: left + statusIcon + 110, y: 80, cx: 104, cy: 14},
 		text(idConverting, 62, 12),
 	}
 	controls = append(controls, row(idTakeLabel, idTakeHelp, 78, toggle(idTake))...)
@@ -175,6 +199,7 @@ func (s *settingsWindow) init(*window) {
 		s.send(idAwakeShield, stmSetIcon, icon, 0)
 	}
 	s.show(s.w.opts.Service, idAwakeShield)
+	s.send(idPlays, cbSetMinVisible, playsShown, 0)
 	s.render()
 	setForeground.Call(s.hwnd)
 }
@@ -190,6 +215,15 @@ func (s *settingsWindow) fonts() {
 	for _, id := range settingsLabels {
 		s.font(id, 100, true)
 	}
+	// The app's icon, at the size the status has for it.
+	if s.icon != 0 {
+		destroyIcon.Call(s.icon)
+	}
+	px, _ := s.pixels(18, 0)
+	s.icon = call(loadImage, module(), 1, 1, uintptr(px), uintptr(px), 0)
+	s.send(idSetIcon, stmSetIcon, s.icon, 0)
+	_, dotPx := s.pixels(0, 10)
+	s.dotSize = int(dotPx)
 }
 
 func (s *settingsWindow) render() {
@@ -197,14 +231,19 @@ func (s *settingsWindow) render() {
 	v := w.c.View()
 	st := v.Status
 	words := worker.SettingsWords(st)
-	head, sub := worker.SettingsStatus(v, w.installing())
+	status := worker.SettingsStatus(v, w.installing(), localTime)
+	head, sub, tone := status.Head, status.Sub, status.Tone
 	n, noticed := worker.Setup{}.Notice(v, worker.Details{Service: w.opts.Service})
 	if noticed && w.installing().Running == "" {
-		head, sub = n.Heading, ""
+		head, sub, tone = n.Heading, "", worker.ToneWarn
+		if n.Mark == worker.MarkError {
+			tone = worker.ToneErr
+		}
 	} else {
 		n, noticed = worker.Notice{}, false
 	}
 	s.notice = n
+	s.send(idSetDot, stmSetIcon, toneIcon(tone, s.dotSize), 0)
 	for id, t := range map[uint16]string{idSetTitle: words.Title, idSetHead: head, idSetSub: sub, idOpen: words.Open,
 		idConverting: words.Converting, idThisPC: words.ThisPC,
 		idTakeLabel: words.Take, idTakeHelp: words.TakeHelp, idPlaysLabel: words.Plays, idPlaysHelp: words.PlaysHelp,
@@ -216,11 +255,23 @@ func (s *settingsWindow) render() {
 		s.setText(id, t)
 	}
 	s.setText(idNoticeBody, n.Body)
-	for id, b := range map[uint16]worker.Button{idNoticePrimary: n.Primary, idNoticeOther: n.Other} {
-		s.setText(id, b.Text)
-		s.shield(id, b.Shield)
-		s.show(b.Act != worker.ActNone, id)
+	// The fault's fixes, left to right, each as wide as its words; Enter
+	// presses the one the fault has as its default.
+	var widths []int16
+	def := uintptr(idOK)
+	for i, b := range n.Acts[:min(len(n.Acts), len(noticeIDs))] {
+		widths = append(widths, s.button(noticeIDs[i], b))
+		if b.Default {
+			def = uintptr(noticeIDs[i])
+		}
 	}
+	for i, x := range row(14+statusIcon, widths...) {
+		s.place(noticeIDs[i], x, 80, widths[i], buttonHeight)
+	}
+	for i, id := range noticeIDs {
+		s.show(i < len(widths), id)
+	}
+	sendMessage.Call(s.hwnd, 0x401 /* DM_SETDEFID */, def, 0)
 	s.show(noticed, idNoticeBody)
 	s.show(!noticed, idSetSub)
 	if noticed != s.noticed {
@@ -247,7 +298,7 @@ func (s *settingsWindow) render() {
 	if call(getFocus) != s.item(idName) {
 		s.setText(idName, st.Name)
 	}
-	s.enable(have, idTake, idPlays, idName, idUpdate)
+	s.enable(have, needsServer...)
 	if starts := w.starts(); starts != s.starts {
 		s.starts = starts
 		s.send(idStarts, cbSetCurSel, uintptr(starts), 0)
@@ -255,7 +306,6 @@ func (s *settingsWindow) render() {
 	s.toggle(idAwake, w.keepAwakeSetting())
 	s.toggle(idUpdate, st.AutoUpdates())
 	s.shield(idLeave, w.opts.Service)
-	s.enable(have, idLeave)
 }
 
 // toggle sets a switch, and the word beside it.
@@ -264,13 +314,22 @@ func (s *settingsWindow) toggle(id uint16, on bool) {
 	s.setText(id, worker.OnOff(on))
 }
 
-func (s *settingsWindow) message(_ *window, msg uint32, _, _ uintptr) bool {
+func (s *settingsWindow) message(_ *window, msg uint32, _, lp uintptr) bool {
 	switch msg {
 	case msgRefresh:
 		s.render()
 		return true
 	case msgFonts:
 		s.fonts()
+		s.render()
+		return true
+	case wmNotify:
+		// Leave's words in red, as a way out that can't be undone.
+		nm := *(**nmCustomDraw)(unsafe.Pointer(&lp))
+		if nm.ID != idLeave || nm.Code != nmCustomDrawCode {
+			return false
+		}
+		s.result(redWords(nm, s.w.opts.Service))
 		return true
 	}
 	return false
@@ -281,7 +340,7 @@ func (s *settingsWindow) command(_ *window, id, code uint16) bool {
 	switch {
 	case id == idPlays && code == cbnSelChange:
 		n := worker.PlaysAt(int(s.send(idPlays, cbGetCurSel, 0, 0)))
-		go w.do(notSaved, func(ctx context.Context) error { return w.c.Change(ctx, worker.Settings{MaxPlays: &n}) })
+		go w.do(s.hwnd, notSaved, func(ctx context.Context) error { return w.c.Change(ctx, worker.Settings{MaxPlays: &n}) })
 	case id == idStarts && code == cbnSelChange:
 		to := worker.Starts(s.send(idStarts, cbGetCurSel, 0, 0))
 		// It shows what the PC does until the change is made.
@@ -294,17 +353,21 @@ func (s *settingsWindow) command(_ *window, id, code uint16) bool {
 		s.rename()
 	case id == idOK: // Enter in the name
 		s.rename()
+	case (id == idNotice0 || id == idNotice1) && call(getFocus) == s.item(idName):
+		// Enter in the name, which Windows gives the default button: a
+		// click would have taken the focus to the button.
+		s.rename()
 	case code != bnClicked:
 		return false
 	case id == idTake:
 		paused := !s.checked(idTake)
 		s.setText(idTake, worker.OnOff(!paused))
-		go w.do(notSaved, func(ctx context.Context) error { return w.c.Change(ctx, worker.Settings{Paused: &paused}) })
+		go w.do(s.hwnd, notSaved, func(ctx context.Context) error { return w.c.Change(ctx, worker.Settings{Paused: &paused}) })
 	case id == idUpdate:
 		on := s.checked(idUpdate)
 		s.setText(idUpdate, worker.OnOff(on))
 		go func() {
-			w.do(notSaved, func(ctx context.Context) error { return w.c.Change(ctx, worker.Settings{AutoUpdate: &on}) })
+			w.do(s.hwnd, notSaved, func(ctx context.Context) error { return w.c.Change(ctx, worker.Settings{AutoUpdate: &on}) })
 			// It shows what the program kept.
 			s.post(msgRefresh, 0)
 		}()
@@ -329,10 +392,10 @@ func (s *settingsWindow) command(_ *window, id, code uint16) bool {
 		go w.toServer(s.hwnd)
 	case id == idLeave:
 		go w.leave(s.hwnd)
-	case id == idNoticePrimary:
-		w.fix(s.notice.Primary.Act)
-	case id == idNoticeOther:
-		w.fix(s.notice.Other.Act)
+	case id == idNotice0 || id == idNotice1:
+		if i := int(id - idNotice0); i < len(s.notice.Acts) {
+			w.fix(s.notice.Acts[i].Act)
+		}
 	default:
 		return false
 	}
@@ -346,5 +409,5 @@ func (s *settingsWindow) rename() {
 	if name == "" || !v.Have || name == v.Status.Name {
 		return
 	}
-	go s.w.do(notSaved, func(ctx context.Context) error { return s.w.c.Change(ctx, worker.Settings{Name: &name}) })
+	go s.w.do(s.hwnd, notSaved, func(ctx context.Context) error { return s.w.c.Change(ctx, worker.Settings{Name: &name}) })
 }

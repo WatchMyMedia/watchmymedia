@@ -1,6 +1,7 @@
 package winui
 
 import (
+	"sync"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -8,10 +9,13 @@ import (
 	"watchmymedia/windows/internal/worker"
 )
 
-// Setup's list of servers draws its own rows: the name in bold, the
-// machine and address under it, and, for a server below the floor, why it
-// can't be chosen, at its right, in grey. Each row's string, which a
-// screen reader says, has all three.
+// Setup's list of servers draws its own rows: Windows' icon for a server,
+// the name in bold, the machine and address under it, and, for a server
+// below the floor, why it can't be chosen, at its right, in grey. Each
+// row's string, which a screen reader says, has all three.
+
+// serverIcon is Windows' own icon for a server (SIID_SERVER), made once.
+var serverIcon = sync.OnceValue(func() uintptr { return stockIcon(15) })
 
 var (
 	setTextColor     = gdi32.NewProc("SetTextColor")
@@ -93,6 +97,11 @@ func (w *window) drawServer(d *drawItem, s worker.Server) {
 	pad := (r.Bottom - r.Top) / 4
 	r.Left += pad
 	r.Right -= pad
+	if icon := serverIcon(); icon != 0 {
+		size := int32(smallSize())
+		drawIconEx.Call(d.DC, uintptr(r.Left), uintptr((r.Top+r.Bottom-size)/2), icon, uintptr(size), uintptr(size), 0, 0, 3 /* DI_NORMAL */)
+		r.Left += size + pad
+	}
 	top, bottom := r, r
 	top.Bottom = (r.Top + r.Bottom) / 2
 	bottom.Top = top.Bottom

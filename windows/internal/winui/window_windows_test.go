@@ -35,9 +35,9 @@ func TestSetupAndSettingsOpen(t *testing.T) {
 	if s.text(idHeading) != "What will this PC do?" || s.text(idChoiceWorker) != "Help my server convert video" || s.text(idPrimary) != "Continue" {
 		t.Errorf("the first question: %q %q %q", s.text(idHeading), s.text(idChoiceWorker), s.text(idPrimary))
 	}
-	// The first launch: Quit where Back goes, and helping picked.
-	if !s.visible(idBack) || s.text(idBack) != "Quit" || !s.checked(idChoiceWorker) || s.checked(idChoiceServer) {
-		t.Errorf("the first launch's buttons: %q", s.text(idBack))
+	// The first launch: Quit at the far left, no Back, and helping picked.
+	if !s.visible(idOther) || s.text(idOther) != "Quit" || s.visible(idBack) || !s.checked(idChoiceWorker) || s.checked(idChoiceServer) {
+		t.Errorf("the first launch's buttons: %q", s.text(idOther))
 	}
 	s.act(worker.ActRole)
 	if s.visible(idChoiceServer) || !s.visible(idList) || !s.visible(idBack) || s.text(idBack) != "Back" || s.text(idStep) != "Step 1 of 3" {
@@ -78,7 +78,7 @@ func TestSetupAndSettingsOpen(t *testing.T) {
 		t.Fatal("Windows didn't make Settings' window")
 	}
 	defer destroyWindow.Call(sh)
-	if set.text(idSetHead) != "Not set up yet" || set.enabled(idTake) || set.enabled(idLeave) {
+	if set.text(idSetHead) != "Not set up yet" || set.enabled(idTake) || set.enabled(idLeave) || set.enabled(idTakeLabel) || set.enabled(idUpdateHelp) {
 		t.Errorf("Settings before setup: %q, take %v", set.text(idSetHead), set.enabled(idTake))
 	}
 	if set.text(idSetTitle) != "Settings" || set.text(idConverting) != "Converting" || set.text(idThisPC) != "This PC" ||
