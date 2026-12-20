@@ -156,3 +156,43 @@ func clearAway(dir, name string) error {
 	}
 	return nil
 }
+
+// linkedOut fails when a file in the folder at path, not a link to one, has
+// a name outside it: a hard link made elsewhere, through which whoever made
+// it could change the file once it has been checked. Names it has inside
+// the folder are counted, so a release with two names for one file passes.
+func linkedOut(path string) error {
+	type ident struct{ dev, ino uint64 }
+	links := map[ident]uint64{}
+	seen := map[ident]uint64{}
+	first := map[ident]string{}
+	err := filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		var st unix.Stat_t
+		if err := unix.Lstat(p, &st); err != nil {
+			return err
+		}
+		id := ident{uint64(st.Dev), uint64(st.Ino)} //nolint:gosec,unconvert // G115: identities, compared alone
+		links[id] = uint64(st.Nlink)
+		seen[id]++
+		if _, ok := first[id]; !ok {
+			first[id] = p
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for id, n := range links {
+		if n > seen[id] {
+			rel, _ := filepath.Rel(path, first[id])
+			return fmt.Errorf("%s has %d names, %d of them outside the app", rel, n, n-seen[id])
+		}
+	}
+	return nil
+}

@@ -453,6 +453,39 @@ func TestCheckRefusesWhatCodesignAloneWouldTake(t *testing.T) {
 	}
 }
 
+// A file of the copy that also has a name outside it, which another
+// process of the account made while it was staged, is refused: through
+// that name it could be changed once checked. codesign takes it.
+func TestCheckRefusesAFileLinkedFromOutside(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs codesign")
+	}
+	ctx := context.Background()
+	fs := newFeedServer(t)
+	root := t.TempDir()
+	app := makeApp(t, root, testID, "3.3.1")
+	if err := (Mac{}).Check(ctx, app, testTrust(fs), "3.3.1"); err != nil {
+		t.Fatalf("the app as made: %v", err)
+	}
+	link := filepath.Join(root, "helper-link")
+	if err := os.Link(filepath.Join(app, "Contents", "Helpers", "watchmymedia"), link); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.CommandContext(ctx, "codesign", "--verify", "--deep", "--strict", app).CombinedOutput(); err != nil {
+		t.Logf("codesign refuses it here too: %v %s", err, out)
+	}
+	err := (Mac{}).Check(ctx, app, testTrust(fs), "3.3.1")
+	if CodeOf(err) != CodeNotSigned || !strings.Contains(err.Error(), "outside the app") {
+		t.Errorf("a helper with a name outside the app: %v", err)
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := (Mac{}).Check(ctx, app, testTrust(fs), "3.3.1"); err != nil {
+		t.Errorf("once that name is gone: %v", err)
+	}
+}
+
 // The new app is put in place only from the disk the installed app is on:
 // a rename can't swap across disks.
 func TestWritableNeedsTheSameDisk(t *testing.T) {

@@ -361,7 +361,15 @@ func (Mac) Check(ctx context.Context, path string, trust Trust, version string) 
 	if v := info["CFBundleShortVersionString"]; v != version {
 		return fail(CodeNotSigned, "the new app is version %q, not %s", v, version)
 	}
-	return checkConstraint(ctx, path, trust)
+	if err := checkConstraint(ctx, path, trust); err != nil {
+		return err
+	}
+	// Last, after the tools' minutes: a file with a name outside the app
+	// can be changed through that name once it is checked.
+	if err := linkedOut(path); err != nil {
+		return fail(CodeNotSigned, "the new app: %w", err)
+	}
+	return nil
 }
 
 // checkConstraint holds the app's service plist to trust.Constraint. The

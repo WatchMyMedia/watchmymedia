@@ -236,3 +236,47 @@ func TestSameEntryNoticesAnotherFolder(t *testing.T) {
 		t.Error("held a link")
 	}
 }
+
+// A file of the app with a name outside it (a hard link made elsewhere)
+// could be changed through that name once checked; two names inside the
+// app, a link to a file outside and a folder are the app's own.
+func TestLinkedOutFindsANameOutsideTheApp(t *testing.T) {
+	root := t.TempDir()
+	app := filepath.Join(root, "app")
+	if err := os.MkdirAll(filepath.Join(app, "Contents", "Resources"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	notes := filepath.Join(app, "Contents", "Resources", "notes.txt")
+	if err := os.WriteFile(notes, []byte("notes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(notes, filepath.Join(app, "Contents", "notes-again.txt")); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(root, "outside.txt")
+	if err := os.WriteFile(outside, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(app, "Contents", "outside")); err != nil {
+		t.Fatal(err)
+	}
+	if err := linkedOut(app); err != nil {
+		t.Errorf("an app with two names inside it for a file, and a link out: %v", err)
+	}
+	if err := os.Link(notes, filepath.Join(root, "kept-elsewhere")); err != nil {
+		t.Fatal(err)
+	}
+	err := linkedOut(app)
+	if err == nil || !strings.Contains(err.Error(), "outside the app") {
+		t.Errorf("a file of the app with a name outside it: %v", err)
+	}
+	if err := os.Remove(filepath.Join(root, "kept-elsewhere")); err != nil {
+		t.Fatal(err)
+	}
+	if err := linkedOut(app); err != nil {
+		t.Errorf("once the name outside is gone: %v", err)
+	}
+	if err := linkedOut(filepath.Join(root, "missing")); err == nil {
+		t.Error("no app at all passes")
+	}
+}
