@@ -331,6 +331,12 @@ func fullSync(p string) error {
 // requirement and the helper the daemon runs as root against the team's,
 // Gatekeeper accepts it, and its Info.plist names the app and the version.
 func (Mac) Check(ctx context.Context, path string, trust Trust, version string) error {
+	// The app's own folder, not a link to one: codesign and the others
+	// follow a link to whatever it leads to.
+	var app unix.Stat_t
+	if err := unix.Lstat(path, &app); err != nil || app.Mode&syscall.S_IFMT != syscall.S_IFDIR {
+		return fail(CodeNotSigned, "%s isn't an app's folder", path)
+	}
 	if _, err := run(ctx, checkTime, codesign, "--verify", "--deep", "--strict", "-R="+trust.App, path); err != nil {
 		return fail(CodeNotSigned, "the new app isn't signed as the release is: %w", err)
 	}
@@ -420,30 +426,22 @@ func sameConstraint(got map[string]any, want map[string]string) bool {
 	return true
 }
 
-// Swap exchanges the entry name of the held folder dir with app in one
-// step, through dir and the folder app is in, opened once: neither name is
-// followed if it is a link. Both folders are then written to the disk.
-func (Mac) Swap(dir *os.File, name, app string) error {
-	from := int(dir.Fd())
-	to, err := unix.Open(filepath.Dir(app), unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
-	if err != nil {
-		return fail(CodeNotWritable, "the installed app's folder: %w", err)
-	}
-	defer func() { _ = unix.Close(to) }()
-	var st unix.Stat_t
-	if err := unix.Fstatat(to, filepath.Base(app), &st, unix.AT_SYMLINK_NOFOLLOW); err != nil || st.Mode&syscall.S_IFMT != syscall.S_IFDIR {
-		return fail(CodeFailed, "%s isn't the installed app's folder", app)
-	}
-	if err := unix.RenameatxNp(from, name, to, filepath.Base(app), unix.RENAME_SWAP); err != nil {
+// Swap exchanges the entry name of the held folder from with the entry
+// toName of the held folder to, in one step, whatever they are: neither
+// name is followed if it is a link. The installer says what each must
+// hold, before and after. Both folders are then written to the disk.
+func (Mac) Swap(from *os.File, name string, to *os.File, toName string) error {
+	f, t := int(from.Fd()), int(to.Fd())
+	if err := unix.RenameatxNp(f, name, t, toName, unix.RENAME_SWAP); err != nil {
 		if errors.Is(err, unix.EACCES) || errors.Is(err, unix.EPERM) || errors.Is(err, unix.EXDEV) {
 			return fail(CodeNotWritable, "swapping in the new app: %w", err)
 		}
 		return fail(CodeFailed, "swapping in the new app: %w", err)
 	}
-	if err := errors.Join(unix.Fsync(from), unix.Fsync(to)); err != nil {
+	if err := errors.Join(unix.Fsync(f), unix.Fsync(t)); err != nil {
 		return fail(CodeFailed, "writing the swap to the disk: %w", err)
 	}
-	if _, err := unix.FcntlInt(uintptr(to), unix.F_FULLFSYNC, 0); err != nil {
+	if _, err := unix.FcntlInt(uintptr(t), unix.F_FULLFSYNC, 0); err != nil {
 		return fail(CodeFailed, "writing the swap to the disk: %w", err)
 	}
 	return nil

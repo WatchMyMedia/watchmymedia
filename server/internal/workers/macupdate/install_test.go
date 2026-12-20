@@ -55,6 +55,13 @@ func (m *fakeMac) count(name string) int {
 	return n
 }
 
+// times is how many times name was done.
+func (m *fakeMac) times(name string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.count(name)
+}
+
 func (m *fakeMac) did() []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -97,11 +104,11 @@ func (m *fakeMac) Check(_ context.Context, path string, _ Trust, version string)
 
 func (m *fakeMac) Sync(string) error { return m.step("sync") }
 
-func (m *fakeMac) Swap(dir *os.File, name, app string) error {
+func (m *fakeMac) Swap(from *os.File, name string, to *os.File, toName string) error {
 	if err := m.step("swap"); err != nil {
 		return err
 	}
-	staged := filepath.Join(dir.Name(), name)
+	staged, app := filepath.Join(from.Name(), name), filepath.Join(to.Name(), toName)
 	tmp := app + ".swap"
 	return errors.Join(os.Rename(app, tmp), os.Rename(staged, app), os.Rename(tmp, staged))
 }
@@ -1072,5 +1079,131 @@ func TestARecordFromAWrongClockHoldsNothingUp(t *testing.T) {
 	}
 	if err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce); err != nil {
 		t.Errorf("%v", err)
+	}
+}
+
+// renameAtSwap puts another folder at the app's name as the swap comes,
+// as an account that can write the app's folder (an administrator's, for
+// /Applications) could while the worker's plays are waited for.
+type renameAtSwap struct {
+	*fakeMac
+	t           *testing.T
+	app, victim string
+	n           int
+}
+
+func (r *renameAtSwap) Swap(from *os.File, name string, to *os.File, toName string) error {
+	if r.n++; r.n == 1 {
+		if err := os.Rename(r.app, r.app+".moved"); err != nil {
+			r.t.Fatal(err)
+		}
+		if err := os.Rename(r.victim, r.app); err != nil {
+			r.t.Fatal(err)
+		}
+	}
+	return r.fakeMac.Swap(from, name, to, toName)
+}
+
+// Only the app the install started from is swapped out: another folder at
+// its name, put there before the swap or as it comes, is left as it is,
+// where it is, and nothing is removed but the staged copy.
+func TestAnotherFolderAtTheAppsNameIsLeftAlone(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	victim := filepath.Join(filepath.Dir(ti.app), "Other.app")
+	precious := func() {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(victim, "Contents"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(victim, "Contents", "precious"), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	precious()
+	ti.in.Sys = &renameAtSwap{fakeMac: ti.mac, t: t, app: ti.app, victim: victim}
+	err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce)
+	if CodeOf(err) != CodeFailed || !strings.Contains(err.Error(), "put back") || errors.Is(err, errStuck) {
+		t.Errorf("another folder swapped out: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(ti.app, "Contents", "precious")); err != nil {
+		t.Errorf("the folder put at the app's name isn't there as it was: %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(ti.app+".moved", "Contents", "version")); err != nil || string(b) != "3.3.0" {
+		t.Errorf("the app moved aside: %q %v", b, err)
+	}
+	if got := ti.mac.times("swap"); got != 2 {
+		t.Errorf("%d swaps, not the swap and the one back", got)
+	}
+
+	// Put there while the plays were waited for: noticed before the swap.
+	ti = newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	precious()
+	err = ti.in.Install(context.Background(), "3.3.1", func(ctx context.Context) (func(), error) {
+		if err := os.Rename(ti.app, ti.app+".moved"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(victim, ti.app); err != nil {
+			t.Fatal(err)
+		}
+		return ti.quiesce(ctx)
+	})
+	if CodeOf(err) != CodeFailed || !strings.Contains(err.Error(), "the installed app") {
+		t.Errorf("another folder before the swap: %v", err)
+	}
+	if got := ti.mac.times("swap"); got != 0 {
+		t.Errorf("%d swaps", got)
+	}
+	if _, err := os.Lstat(filepath.Join(ti.app, "Contents", "precious")); err != nil {
+		t.Errorf("the folder put at the app's name: %v", err)
+	}
+}
+
+// linkAtFakeSwap puts a link to a folder of the account's own at the
+// staged name as the swap comes.
+type linkAtFakeSwap struct {
+	*fakeMac
+	t     *testing.T
+	other string
+	n     int
+}
+
+func (l *linkAtFakeSwap) Swap(from *os.File, name string, to *os.File, toName string) error {
+	if l.n++; l.n == 1 {
+		staged := filepath.Join(from.Name(), name)
+		if err := os.Rename(staged, staged+".aside"); err != nil {
+			l.t.Fatal(err)
+		}
+		if err := os.Symlink(l.other, staged); err != nil {
+			l.t.Fatal(err)
+		}
+	}
+	return l.fakeMac.Swap(from, name, to, toName)
+}
+
+// A link swapped in for the checked copy, though it leads to an app that
+// passes, is swapped back out.
+func TestALinkSwappedInIsUndone(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	other := filepath.Join(t.TempDir(), AppName)
+	if err := os.MkdirAll(filepath.Join(other, "Contents"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(other, "Contents", "version"), []byte("3.3.1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sys := &linkAtFakeSwap{fakeMac: ti.mac, t: t, other: other}
+	ti.in.Sys = sys
+	err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce)
+	if CodeOf(err) != CodeFailed || !strings.Contains(err.Error(), "put back") || errors.Is(err, errStuck) {
+		t.Errorf("a link swapped in: %v", err)
+	}
+	if fi, err := os.Lstat(ti.app); err != nil || !fi.IsDir() {
+		t.Errorf("the installed app is %v (%v)", fi, err)
+	}
+	if ti.installed() != "3.3.0" {
+		t.Errorf("installed %q", ti.installed())
 	}
 }

@@ -38,9 +38,10 @@ type System interface {
 	Check(ctx context.Context, path string, trust Trust, version string) error
 	// Sync writes everything at path to the disk.
 	Sync(path string) error
-	// Swap exchanges the entry name of the folder dir, held open since it
-	// was made, with app, in one step, and writes both folders to the disk.
-	Swap(dir *os.File, name, app string) error
+	// Swap exchanges the entry name of the folder from with the entry
+	// toName of the folder to, both held open, in one step, and writes both
+	// folders to the disk.
+	Swap(from *os.File, name string, to *os.File, toName string) error
 	// OS is this Mac's macOS version, such as 27.3.
 	OS() string
 }
@@ -229,6 +230,18 @@ func (in *Installer) attempt(ctx context.Context, dir, version string, rec *Reco
 	if err := in.Sys.Writable(in.App, dir); err != nil {
 		return err
 	}
+	// The installed app's folder is held from here to the swap, which goes
+	// through it, and the app in it is the one swapped out: another folder
+	// put at the app's name meanwhile is never taken for it.
+	parent, err := holdDir(filepath.Dir(in.App))
+	if err != nil {
+		return fail(CodeNotWritable, "the installed app's folder: %w", err)
+	}
+	defer func() { _ = parent.Close() }()
+	installed, err := entryOf(parent, filepath.Base(in.App))
+	if err != nil {
+		return fail(CodeNotWritable, "the installed app: %w", err)
+	}
 	in.tell(Progress{Version: version, State: StateDownloading})
 	dmg, err := in.download(ctx, dir, version, rec)
 	if err != nil {
@@ -279,7 +292,7 @@ func (in *Installer) attempt(ctx context.Context, dir, version string, rec *Reco
 		return fail(CodePlays, "the worker's plays didn't finish or move off within %s: %w", Ceiling, err)
 	}
 	in.tell(Progress{Version: version, State: StateInstalling})
-	swapped, err := in.swapIn(ctx, held, copied, stage, staged, version)
+	swapped, err := in.swapIn(ctx, swap{held: held, parent: parent, copied: copied, installed: installed, stage: stage}, version)
 	if err != nil {
 		if !swapped {
 			resume()
@@ -289,14 +302,26 @@ func (in *Installer) attempt(ctx context.Context, dir, version string, rec *Reco
 	return nil
 }
 
+// swap is what the swap goes through: the staging folder and the
+// installed app's folder, held, and the identities of the staged copy and
+// the installed app in them.
+type swap struct {
+	held, parent      *os.File
+	copied, installed entry
+	stage             string
+}
+
 // swapIn swaps the staged copy in once the worker is drained. What waited
 // up to Ceiling in the staging folder is checked again just before the
 // swap, and the installed app once more just after it: one that fails then
-// is swapped back out, and swapped reports false.
-func (in *Installer) swapIn(ctx context.Context, held *os.File, copied entry, stage, staged, version string) (swapped bool, err error) {
+// is swapped back out, and swapped reports false. Only the copy checked and
+// the app the install started from are swapped: either name holding
+// another folder after the swap, or a link, has the swap undone.
+func (in *Installer) swapIn(ctx context.Context, sw swap, version string) (swapped bool, err error) {
 	if in.Wanted != nil && !in.Wanted(version) {
 		return false, ErrNotWanted
 	}
+	staged := filepath.Join(sw.stage, AppName)
 	// Checked again after the wait, and still the folder Stage made, just
 	// before the swap.
 	if err := in.Sys.Check(ctx, staged, in.Trust, version); err != nil {
@@ -305,21 +330,36 @@ func (in *Installer) swapIn(ctx context.Context, held *os.File, copied entry, st
 	if err := in.Sys.Sync(staged); err != nil {
 		return false, fail(CodeFailed, "writing the new app to the disk: %w", err)
 	}
-	if err := sameEntry(held, stage, AppName, copied); err != nil {
+	if err := sameEntry(sw.held, sw.stage, AppName, sw.copied); err != nil {
 		return false, fail(CodeNotSigned, "the staged copy: %w", err)
 	}
-	if err := in.Sys.Swap(held, AppName, in.App); err != nil {
+	base := filepath.Base(in.App)
+	if err := sameEntry(sw.parent, filepath.Dir(in.App), base, sw.installed); err != nil {
+		return false, fail(CodeFailed, "the installed app: %w", err)
+	}
+	if err := in.Sys.Swap(sw.held, AppName, sw.parent, base); err != nil {
 		return false, err
+	}
+	// back swaps the two back, after why: the swap is undone.
+	back := func(code string, why error) (bool, error) {
+		if backErr := in.Sys.Swap(sw.held, AppName, sw.parent, base); backErr != nil {
+			in.Log.Error("the new app failed once in place, and the old one can't be put back: it stays in the staging folder", "err", why, "back", backErr, "old", staged)
+			return true, &Error{Code: code, Detail: DetailOf(why),
+				Err: fmt.Errorf("the new app, once in place: %w (and the old one can't be put back: %w)", why, errors.Join(backErr, errStuck))}
+		}
+		return false, &Error{Code: code, Detail: DetailOf(why), Err: fmt.Errorf("the new app, once in place, was put back: %w", why)}
+	}
+	// Each name holds what was meant for it, or neither is kept.
+	if at, err := entryOf(sw.parent, base); err != nil || at != sw.copied {
+		return back(CodeFailed, errors.New("another folder than the checked copy, or a link, was swapped in"))
+	}
+	if out, err := entryOf(sw.held, AppName); err != nil || out != sw.installed {
+		return back(CodeFailed, errors.New("another folder than the installed app was swapped out"))
 	}
 	// Swapped: whatever happens to ctx now, this check finishes, and the
 	// old app comes back if it fails.
 	if err := in.Sys.Check(context.WithoutCancel(ctx), in.App, in.Trust, version); err != nil {
-		if backErr := in.Sys.Swap(held, AppName, in.App); backErr != nil {
-			in.Log.Error("the new app failed its check once in place, and the old one can't be put back: it stays in the staging folder", "err", err, "back", backErr, "old", staged)
-			return true, &Error{Code: CodeNotSigned, Detail: DetailOf(err),
-				Err: fmt.Errorf("the new app, once in place: %w (and the old one can't be put back: %w)", err, errors.Join(backErr, errStuck))}
-		}
-		return false, &Error{Code: CodeNotSigned, Detail: DetailOf(err), Err: fmt.Errorf("the new app, once in place, was put back: %w", err)}
+		return back(CodeNotSigned, err)
 	}
 	return true, nil
 }

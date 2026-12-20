@@ -589,3 +589,81 @@ func TestATamperedCopyIsNotInstalled(t *testing.T) {
 	}
 	sh(t, "codesign", "--verify", "--deep", "--strict", app)
 }
+
+// Check takes the app's own folder, never a link to one, which codesign
+// and the others would follow.
+func TestCheckRefusesALinkToAnApp(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs codesign")
+	}
+	fs := newFeedServer(t)
+	root := t.TempDir()
+	real := makeApp(t, filepath.Join(root, "elsewhere"), testID, "3.3.1")
+	link := filepath.Join(root, AppName)
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := (Mac{}).Check(context.Background(), real, testTrust(fs), "3.3.1"); err != nil {
+		t.Fatalf("the app itself: %v", err)
+	}
+	if err := (Mac{}).Check(context.Background(), link, testTrust(fs), "3.3.1"); CodeOf(err) != CodeNotSigned {
+		t.Errorf("a link at the app's place: %v", err)
+	}
+}
+
+// linkAtSwap puts a link to a good copy outside the private folder at the
+// staged name as the swap comes (after the last check of the copy's
+// identity), as another process of the person's account could.
+type linkAtSwap struct {
+	Mac
+	t     *testing.T
+	other string
+	n     int
+}
+
+func (l *linkAtSwap) Swap(from *os.File, name string, to *os.File, toName string) error {
+	if l.n++; l.n == 1 {
+		staged := filepath.Join(from.Name(), name)
+		if err := os.Rename(staged, staged+".aside"); err != nil {
+			l.t.Fatal(err)
+		}
+		if err := os.Symlink(l.other, staged); err != nil {
+			l.t.Fatal(err)
+		}
+	}
+	return l.Mac.Swap(from, name, to, toName)
+}
+
+// A link swapped in for the checked copy is swapped back out: the app's
+// name never holds a link to a folder the person's other processes can
+// change.
+func TestALinkSwappedInIsSwappedBack(t *testing.T) {
+	if testing.Short() {
+		t.Skip("mounts disk images")
+	}
+	fs := newFeedServer(t)
+	fs.add(release{version: "3.3.1", body: makeImage(t, testID, "3.3.1")})
+	root := t.TempDir()
+	apps := filepath.Join(root, "Applications")
+	if err := os.Mkdir(apps, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	app := makeApp(t, apps, testID, "3.3.0")
+	other := makeApp(t, filepath.Join(root, "mine"), testID, "3.3.1")
+	sys := &linkAtSwap{t: t, other: other}
+	in := &Installer{App: app, Dir: filepath.Join(root, "update"), Running: "3.3.0",
+		Trust: testTrust(fs), Fetch: fs.fetcher(), Sys: sys, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	err := in.Install(context.Background(), "3.3.1", func(context.Context) (func(), error) { return func() {}, nil })
+	if CodeOf(err) != CodeFailed || !strings.Contains(err.Error(), "put back") {
+		t.Errorf("a link swapped in: %v", err)
+	}
+	if sys.n != 2 {
+		t.Errorf("%d swaps, not the swap and the one back", sys.n)
+	}
+	if fi, err := os.Lstat(app); err != nil || !fi.IsDir() {
+		t.Errorf("the installed app is %v (%v)", fi, err)
+	}
+	if v := versionOf(t, app); v != "3.3.0" {
+		t.Errorf("installed %s", v)
+	}
+}

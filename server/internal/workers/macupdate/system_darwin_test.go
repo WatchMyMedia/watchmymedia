@@ -379,11 +379,27 @@ func TestTheInstalledAppMustBeAFolderItCanWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = held.Close() }()
-	if err := (Mac{}).Swap(held, AppName, link); err == nil {
-		t.Error("swapped with a link")
+	rootHeld, err := holdDir(root)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
-		t.Errorf("the link was replaced: %v %v", fi, err)
+	defer func() { _ = rootHeld.Close() }()
+	// Swap follows neither name: the link and the folder trade places,
+	// and what the link leads to stays where it is.
+	if err := (Mac{}).Swap(held, AppName, rootHeld, filepath.Base(link)); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Lstat(link); err != nil || !fi.IsDir() {
+		t.Errorf("at the link's name: %v %v", fi, err)
+	}
+	if fi, err := os.Lstat(staged); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("at the staged name: %v %v", fi, err)
+	}
+	if fi, err := os.Lstat(filepath.Join(real, AppName)); err != nil || !fi.IsDir() {
+		t.Errorf("what the link leads to: %v %v", fi, err)
+	}
+	if err := (Mac{}).Swap(held, AppName, rootHeld, filepath.Base(link)); err != nil {
+		t.Fatal(err)
 	}
 	if err := (Mac{}).Writable(filepath.Join(real, AppName), dir); err != nil {
 		t.Errorf("an app it can write: %v", err)

@@ -157,10 +157,11 @@ func TestAReleaseWithoutTheLaunchConstraintIsNotInstalled(t *testing.T) {
 	}
 }
 
-// constraintGone is Mac with the app swapped in replaced, between the
-// swap and the check after it, by another of the same version, signed and
-// whole but with no launch constraint, as another process of the
-// installer's account could.
+// constraintGone is Mac with what the app swapped in holds replaced,
+// between the swap and the check after it, by another app's of the same
+// version, signed and whole but with no launch constraint, as another
+// process of the installer's account could: the folder stays the one
+// swapped in.
 type constraintGone struct {
 	Mac
 	t          *testing.T
@@ -168,15 +169,16 @@ type constraintGone struct {
 	swaps      int
 }
 
-func (c *constraintGone) Swap(dir *os.File, name, app string) error {
-	if err := c.Mac.Swap(dir, name, app); err != nil {
+func (c *constraintGone) Swap(from *os.File, name string, to *os.File, toName string) error {
+	if err := c.Mac.Swap(from, name, to, toName); err != nil {
 		return err
 	}
 	if c.swaps++; c.swaps == 1 {
-		if err := os.Rename(c.app, c.app+".swapped-in"); err != nil {
+		contents := filepath.Join(c.app, "Contents")
+		if err := os.Rename(contents, filepath.Join(filepath.Dir(c.other), "swapped-in")); err != nil {
 			c.t.Fatal(err)
 		}
-		if err := os.Rename(c.other, c.app); err != nil {
+		if err := os.Rename(filepath.Join(c.other, "Contents"), contents); err != nil {
 			c.t.Fatal(err)
 		}
 	}

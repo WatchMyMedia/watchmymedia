@@ -280,3 +280,31 @@ func TestLinkedOutFindsANameOutsideTheApp(t *testing.T) {
 		t.Error("no app at all passes")
 	}
 }
+
+// An identity is a folder's own, never what a link at its name leads to.
+func TestEntryOfTakesNoLink(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "folder"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "folder"), filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "file"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	held, err := holdDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = held.Close() }()
+	if _, err := entryOf(held, "folder"); err != nil {
+		t.Errorf("a folder: %v", err)
+	}
+	if e, err := entryOf(held, "link"); err == nil {
+		t.Errorf("a link to a folder has the identity %v", e)
+	}
+	if e, err := entryOf(held, "file"); err == nil {
+		t.Errorf("a file has the identity %v", e)
+	}
+}
