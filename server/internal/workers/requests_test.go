@@ -1547,3 +1547,28 @@ func TestSignInsEndWithTheirRequest(t *testing.T) {
 		}
 	})
 }
+
+// A request's answer is held only for the address that asked, even with
+// the request's secret: from another, it is refused, and the approval
+// stays for the machine that asked.
+func TestAnswersOnlyToTheAsker(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	_, req := withNewKey(mac)
+	status, made, why := p.askFrom(t, req, "192.168.77.40")
+	if status != http.StatusOK {
+		t.Fatalf("asking: %d %+v", status, why)
+	}
+	if status, _ := p.answerFrom(t, made.ID, made.Secret, "192.168.77.41"); status != http.StatusForbidden {
+		t.Errorf("held from another address: %d", status)
+	}
+	if _, err := p.srv.Approve(t.Context(), made.ID, made.Code, "admin"); err != nil {
+		t.Fatalf("approving: %v", err)
+	}
+	if status, _ := p.answerFrom(t, made.ID, made.Secret, "192.168.77.41"); status != http.StatusForbidden {
+		t.Errorf("the approval taken from another address: %d", status)
+	}
+	if status, a := p.answerFrom(t, made.ID, made.Secret, "192.168.77.40"); status != http.StatusOK || a.State != answerApproved {
+		t.Errorf("the machine that asked: %d %+v", status, a)
+	}
+}
