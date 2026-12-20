@@ -4,9 +4,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 // The install folder. WatchMyMedia.exe runs as SYSTEM from it, for the
@@ -25,48 +27,199 @@ var trustedInstaller, _ = windows.StringToSid("S-1-5-80-956008885-3418522649-183
 // from.
 const fixInstall = "Install WatchMyMedia in Program Files, or in a new folder, then try again."
 
+// installFiles are the names the installer puts in its folder, each also
+// as the NAME.old its MoveAside keeps: the only things SecureInstallDir
+// closes in a folder that has something in it already.
+var installFiles = []string{"WatchMyMedia.exe", "watchmymedia-server.exe", "ffmpeg.exe", "ffprobe.exe", "VERSION",
+	"FFMPEG-LICENSE.md", "WinSparkle.dll", "WINSPARKLE-LICENSE.txt", "WINSPARKLE-VERSION", "uninstall.exe"}
+
 // SecureInstallDir makes dir, or closes it when it exists: only SYSTEM and
 // Administrators may change it, and the PC's users may run what is in it.
-// It refuses a folder, or anything in it, that another account made or
-// that is a link, and leaves them as they were.
+// It closes only a folder of its own: a new one, one that is empty, or
+// WatchMyMedia's install (InstallLocation's, or with WatchMyMedia.exe in
+// it) holding only installFiles. It refuses one of Windows' own folders or
+// a drive (systemFolder), a folder with anything else in it, and a folder
+// or file another account made or that is a link or has another name, and
+// checks all of that before it changes anything, so a refusal leaves
+// everything as it was.
 func SecureInstallDir(dir string) error {
-	if err := secureDir(dir, installSDDL, trustedInstaller); err != nil {
+	dir = filepath.Clean(dir)
+	if why := systemFolder(dir); why != "" {
+		return &NotOursError{dir, why, fixInstall}
+	}
+	// Held without sharing delete, the folder can't be renamed or swapped
+	// for another while it is looked at and closed.
+	p, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
 		return err
 	}
-	return inheritBelow(dir)
-}
-
-// inheritBelow has everything in dir take dir's permissions alone, after
-// checking that SYSTEM, Administrators or Windows made it and that it is
-// no link and has no other name, through a handle that doesn't follow
-// links.
-func inheritBelow(dir string) error {
+	h, err := windows.CreateFile(p, windows.READ_CONTROL|windows.WRITE_DAC|windows.WRITE_OWNER, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil,
+		windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if gone(err) {
+		return secureDir(dir, installSDDL, trustedInstaller) // made new, with nothing in it
+	}
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(h)
+	if err := plainFolder(h, dir); err != nil {
+		return err
+	}
+	if err := ownedByUs(h, dir); err != nil {
+		return err
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
+		return err
+	}
+	if len(entries) > 0 && !installedIn(dir, entries) {
+		return &NotOursError{dir, "has files in it, and isn't where WatchMyMedia is installed", fixInstall}
+	}
+	type file struct {
+		h windows.Handle
+		p string
+	}
+	files := make([]file, 0, len(entries))
+	defer func() {
+		for _, f := range files {
+			windows.CloseHandle(f.h)
+		}
+	}()
+	for _, e := range entries {
+		f := filepath.Join(dir, e.Name())
+		if !installFile(e.Name()) {
+			return &NotOursError{f, "isn't WatchMyMedia's", fixInstall}
+		}
+		fh, err := openNoFollow(f, windows.READ_CONTROL|windows.WRITE_DAC|windows.WRITE_OWNER)
+		if err != nil {
+			return err
+		}
+		files = append(files, file{fh, f})
+		if err := plainFile(fh, f); err != nil {
+			return err
+		}
+	}
+	// Everything checked: now the folder, then what is in it.
+	sd, err := windows.SecurityDescriptorFromString(installSDDL)
+	if err != nil {
+		return err
+	}
+	if err := setSecurity(h, sd); err != nil {
 		return err
 	}
 	empty, err := emptyACL()
 	if err != nil {
 		return err
 	}
-	for _, e := range entries {
-		p := filepath.Join(dir, e.Name())
-		h, err := openNoFollow(p, windows.READ_CONTROL|windows.WRITE_DAC|windows.WRITE_OWNER)
-		if err != nil {
+	for _, f := range files {
+		if err := inheritOne(f.h, f.p, empty); err != nil {
 			return err
-		}
-		err = inheritOne(h, p, empty)
-		windows.CloseHandle(h)
-		if err != nil {
-			return err
-		}
-		if e.IsDir() {
-			if err = inheritBelow(p); err != nil {
-				return err
-			}
 		}
 	}
 	return nil
+}
+
+// inheritOne has the open file take its folder's permissions alone: an
+// empty DACL that isn't protected, never a NULL one, which lets everyone
+// in.
+func inheritOne(h windows.Handle, p string, empty *windows.ACL) error {
+	if empty == nil {
+		return errors.New("no empty DACL to give " + p)
+	}
+	return windows.SetSecurityInfo(h, windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.UNPROTECTED_DACL_SECURITY_INFORMATION, nil, nil, empty, nil)
+}
+
+// systemFolder is why dir is no folder to install in: a whole drive, or
+// one of Windows' own folders (Program Files, ProgramData, Users, or
+// Windows or anything in it), whose permissions SecureInstallDir would
+// otherwise change for everything that uses them. "" when it may be.
+func systemFolder(dir string) string {
+	vol := filepath.VolumeName(dir)
+	if vol == "" || !filepath.IsAbs(dir) {
+		return "isn't a whole path to a folder"
+	}
+	if dir == vol || dir == vol+`\` {
+		return "is a whole drive"
+	}
+	for _, id := range []*windows.KNOWNFOLDERID{windows.FOLDERID_Windows, windows.FOLDERID_ProgramFiles, windows.FOLDERID_ProgramFilesX86,
+		windows.FOLDERID_ProgramData, windows.FOLDERID_UserProfiles, windows.FOLDERID_Public} {
+		known, err := windows.KnownFolderPath(id, 0)
+		if err != nil || known == "" {
+			continue
+		}
+		known = filepath.Clean(known)
+		inside := id == windows.FOLDERID_Windows && strings.HasPrefix(strings.ToLower(dir), strings.ToLower(known)+`\`)
+		if strings.EqualFold(dir, known) || inside {
+			return "is one of Windows' own folders"
+		}
+	}
+	return ""
+}
+
+// installedIn: dir is where WatchMyMedia is installed, as the registry
+// says, or WatchMyMedia.exe is in it.
+func installedIn(dir string, entries []os.DirEntry) bool {
+	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, `Software\WatchMyMedia`, registry.QUERY_VALUE|registry.WOW64_64KEY); err == nil {
+		at, _, err := k.GetStringValue("InstallLocation")
+		k.Close()
+		if err == nil && at != "" && strings.EqualFold(filepath.Clean(at), dir) {
+			return true
+		}
+	}
+	for _, e := range entries {
+		if strings.EqualFold(e.Name(), "WatchMyMedia.exe") {
+			return true
+		}
+	}
+	return false
+}
+
+// installFile: name is one of installFiles, or the .old MoveAside keeps of
+// one.
+func installFile(name string) bool {
+	name = strings.TrimSuffix(strings.ToLower(name), ".old")
+	for _, f := range installFiles {
+		if strings.EqualFold(name, f) {
+			return true
+		}
+	}
+	return false
+}
+
+// ownedByUs: SYSTEM, Administrators or Windows (TrustedInstaller) owns h.
+func ownedByUs(h windows.Handle, p string) error {
+	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		return err
+	}
+	owner, _, err := sd.Owner()
+	if err != nil {
+		return err
+	}
+	if !trustedOwner(owner, []*windows.SID{trustedInstaller}) {
+		return &NotOursError{p, "was made by another account", fixInstall}
+	}
+	return nil
+}
+
+// plainFile refuses a link, a folder, a file with another name elsewhere
+// (a hard link) and one another account made, where an installed file
+// should be.
+func plainFile(h windows.Handle, p string) error {
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &info); err != nil {
+		return err
+	}
+	switch {
+	case info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0:
+		return &NotOursError{p, "is a link to somewhere else", fixInstall}
+	case info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0:
+		return &NotOursError{p, "is a folder, which WatchMyMedia doesn't install", fixInstall}
+	case info.NumberOfLinks > 1:
+		return &NotOursError{p, "is also a file somewhere else", fixInstall}
+	}
+	return ownedByUs(h, p)
 }
 
 // emptyACL is a DACL with no entries of its own. Windows' SetEntriesInAcl
@@ -82,37 +235,6 @@ func emptyACL() (*windows.ACL, error) {
 		err = errors.New("windows made no empty DACL")
 	}
 	return acl, err
-}
-
-func inheritOne(h windows.Handle, p string, empty *windows.ACL) error {
-	if empty == nil {
-		// Never a NULL DACL, which lets everyone in.
-		return errors.New("no empty DACL to give " + p)
-	}
-	var info windows.ByHandleFileInformation
-	if err := windows.GetFileInformationByHandle(h, &info); err != nil {
-		return err
-	}
-	switch {
-	case info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0:
-		return &NotOursError{p, "is a link to somewhere else", fixInstall}
-	case info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0 && info.NumberOfLinks > 1:
-		return &NotOursError{p, "is also a file somewhere else", fixInstall}
-	}
-	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
-	if err != nil {
-		return err
-	}
-	owner, _, err := sd.Owner()
-	if err != nil {
-		return err
-	}
-	if !trustedOwner(owner, []*windows.SID{trustedInstaller}) {
-		return &NotOursError{p, "was made by another account", fixInstall}
-	}
-	// An empty DACL that isn't protected: only what the folder passes down.
-	return windows.SetSecurityInfo(h, windows.SE_FILE_OBJECT,
-		windows.DACL_SECURITY_INFORMATION|windows.UNPROTECTED_DACL_SECURITY_INFORMATION, nil, nil, empty, nil)
 }
 
 // fileDeleteChild lets an account delete what is in a folder.

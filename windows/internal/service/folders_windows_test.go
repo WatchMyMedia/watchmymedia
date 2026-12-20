@@ -389,3 +389,143 @@ func TestAnInstallFolderIsClosedToThePCsUsers(t *testing.T) {
 	}
 	notOurs(t, SecureInstallDir(dir), exe, fixInstall)
 }
+
+// A whole drive and Windows' own folders are never closed: their
+// permissions are what everything else on the PC goes by. Only checked,
+// never handed to SecureInstallDir, which would change them if it were
+// wrong.
+func TestWindowsOwnFoldersAreNeverInstalledIn(t *testing.T) {
+	var refused []string
+	for _, id := range []*windows.KNOWNFOLDERID{windows.FOLDERID_Windows, windows.FOLDERID_System, windows.FOLDERID_ProgramFiles,
+		windows.FOLDERID_ProgramFilesX86, windows.FOLDERID_ProgramData, windows.FOLDERID_UserProfiles} {
+		p, err := windows.KnownFolderPath(id, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		refused = append(refused, p, strings.ToUpper(p), p+`\`)
+	}
+	sys := os.Getenv("SystemDrive")
+	refused = append(refused, sys, sys+`\`, `\\server\share`, `WatchMyMedia`, filepath.Join(os.Getenv("SystemRoot"), "Temp", "WatchMyMedia"))
+	for _, p := range refused {
+		if why := systemFolder(filepath.Clean(p)); why == "" {
+			t.Errorf("%s may be installed in", p)
+		}
+	}
+	pf, _ := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
+	for _, p := range []string{filepath.Join(pf, "WatchMyMedia"), sys + `\WatchMyMedia`, filepath.Join(t.TempDir(), "WatchMyMedia")} {
+		if why := systemFolder(p); why != "" {
+			t.Errorf("%s %s", p, why)
+		}
+	}
+}
+
+// An install folder is closed only when it is WatchMyMedia's: new, empty,
+// or holding only what the installer puts there with WatchMyMedia.exe
+// among it. Anything else is refused before anything changes: the folder
+// and every file in it keep the permissions they had.
+func TestAnInstallFolderIsCheckedWholeBeforeItIsClosed(t *testing.T) {
+	elevated(t)
+	admins, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	users, err := windows.CreateWellKnownSid(windows.WinBuiltinUsersSid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enablePrivileges("SeRestorePrivilege")
+	own := func(t *testing.T, p string, by *windows.SID) {
+		t.Helper()
+		if err := windows.SetNamedSecurityInfo(p, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, by, nil, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// folder makes a folder the installer's account owns, with files in it,
+	// each the installer's unless named in theirs.
+	folder := func(t *testing.T, names []string, theirs ...string) string {
+		t.Helper()
+		dir := filepath.Join(t.TempDir(), "WatchMyMedia")
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		own(t, dir, admins)
+		for _, n := range names {
+			p := filepath.Join(dir, n)
+			if strings.HasSuffix(n, `\`) {
+				if err := os.Mkdir(p, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.WriteFile(p, []byte(n), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			own(t, p, admins)
+		}
+		for _, n := range theirs {
+			own(t, filepath.Join(dir, n), users)
+		}
+		return dir
+	}
+	refuse := func(t *testing.T, dir, refused string) {
+		t.Helper()
+		before := map[string]string{dir: dacl(t, dir)}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			p := filepath.Join(dir, e.Name())
+			before[p] = dacl(t, p)
+		}
+		notOurs(t, SecureInstallDir(dir), refused, fixInstall)
+		for p, was := range before {
+			if now := dacl(t, p); now != was {
+				t.Errorf("%s was changed before the refusal: %s, was %s", p, now, was)
+			}
+		}
+	}
+
+	t.Run("another program's file beside WatchMyMedia's", func(t *testing.T) {
+		dir := folder(t, []string{"WatchMyMedia.exe", "notes.txt"})
+		refuse(t, dir, filepath.Join(dir, "notes.txt"))
+	})
+	t.Run("a folder in it", func(t *testing.T) {
+		dir := folder(t, []string{"WatchMyMedia.exe", `ffmpeg.exe\`})
+		refuse(t, dir, filepath.Join(dir, "ffmpeg.exe"))
+	})
+	t.Run("another program's folder, with a name WatchMyMedia uses", func(t *testing.T) {
+		dir := folder(t, []string{"VERSION"})
+		refuse(t, dir, dir)
+	})
+	t.Run("a file another account made, after WatchMyMedia's", func(t *testing.T) {
+		dir := folder(t, []string{"WatchMyMedia.exe", "ffmpeg.exe"}, "ffmpeg.exe")
+		refuse(t, dir, filepath.Join(dir, "ffmpeg.exe"))
+	})
+	t.Run("WatchMyMedia's install, with what an update moved aside", func(t *testing.T) {
+		dir := folder(t, []string{"WatchMyMedia.exe", "WatchMyMedia.exe.old", "ffmpeg.exe", "VERSION", "uninstall.exe"})
+		if err := SecureInstallDir(dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := installDirClosed(filepath.Join(dir, "WatchMyMedia.exe")); err != nil {
+			t.Error(err)
+		}
+		inheritedOnly(t, filepath.Join(dir, "WatchMyMedia.exe.old"))
+	})
+	t.Run("an empty folder", func(t *testing.T) {
+		dir := folder(t, nil)
+		if err := SecureInstallDir(dir); err != nil {
+			t.Fatal(err)
+		}
+		if got := dacl(t, dir); !strings.Contains(got, "(A;OICI;0x1200a9;;;BU)") {
+			t.Errorf("closed with %s", got)
+		}
+	})
+	t.Run("a new folder", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "WatchMyMedia")
+		if err := SecureInstallDir(dir); err != nil {
+			t.Fatal(err)
+		}
+		if got := dacl(t, dir); !strings.Contains(got, "(A;OICI;0x1200a9;;;BU)") {
+			t.Errorf("made with %s", got)
+		}
+	})
+}

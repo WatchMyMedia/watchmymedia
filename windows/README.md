@@ -249,7 +249,11 @@ elevated (UAC off, the built-in Administrator), as the tray they had did.
 Windows doesn't let a standard user's program add a notification-area icon on
 such a desktop. It closes the folder it installs in to the PC's users
 (`-secure-install-dir`), and SYSTEM refuses to run the app from a folder they
-can change.
+can change. It closes only a folder of its own: a new or empty one, or
+WatchMyMedia's install holding only the files the installer puts there. A
+drive, one of Windows' own folders (Windows, Program Files, ProgramData,
+Users) and a folder with anything else in it are refused, with every file
+checked before any permission changes.
 
 ```powershell
 .\WatchMyMedia.exe -no-browser -service worker-install -pipe <pipe>   # the key comes over the pipe
