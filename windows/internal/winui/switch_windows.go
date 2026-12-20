@@ -185,24 +185,35 @@ var (
 		}
 		return windows.UTF16ToString(buf[:n])
 	}
-	// fullName is the full name this PC keeps for its account
-	// (NetUserGetInfo, level 10).
+	// fullName is the full name this PC keeps for its account.
 	fullName = func() string {
+		if _, account, ok := strings.Cut(samName(), `\`); ok {
+			return fullNameOf(account)
+		}
+		return ""
+	}
+	accountName = func() string { return os.Getenv("USERNAME") }
+	// samName is this account as DOMAIN\account, DOMAIN being this PC for
+	// one of its own.
+	samName = func() string {
 		var buf [256]uint16
 		n := uint32(len(buf))
 		if windows.GetUserNameEx(windows.NameSamCompatible, &buf[0], &n) != nil {
 			return ""
 		}
-		_, account, ok := strings.Cut(windows.UTF16ToString(buf[:n]), `\`)
+		return windows.UTF16ToString(buf[:n])
+	}
+	// fullNameOf is the full name this PC keeps for its account named
+	// account (NetUserGetInfo, level 10), or none.
+	fullNameOf = func(account string) string {
 		p, err := windows.UTF16PtrFromString(account)
 		var info *byte
-		if !ok || err != nil || windows.NetUserGetInfo(nil, p, 10, &info) != nil {
+		if err != nil || windows.NetUserGetInfo(nil, p, 10, &info) != nil {
 			return ""
 		}
 		defer windows.NetApiBufferFree(info)
 		return windows.UTF16PtrToString((*windows.UserInfo10)(unsafe.Pointer(info)).FullName)
 	}
-	accountName = func() string { return os.Getenv("USERNAME") }
 )
 
 // switchToService is the choice "Before anyone signs in" while the tray
