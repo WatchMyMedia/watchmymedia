@@ -536,6 +536,22 @@ DeviceAllow=/dev/mali0 rw
 DeviceAllow=char-dma_heap rw
 ```
 
+NVIDIA's encoder needs `/dev/nvidia-uvm`, which appears once the driver's `nvidia-uvm`
+module is loaded. A desktop loads it; on a machine without one, the driver loads it the
+first time a program asks, with `nvidia-modprobe`, which can't in the worker's sandbox: the
+worker can gain no privileges and load no modules. Where `ls /dev/nvidia-uvm` finds nothing,
+have systemd run it, outside the sandbox, before each start of the worker:
+
+```ini
+[Service]
+ExecStartPre=+/usr/bin/nvidia-modprobe -u -c=0
+```
+
+(`-u` loads the module and makes its devices, `-c=0` makes `/dev/nvidia0`; `command -v
+nvidia-modprobe` says where it is, if not in `/usr/bin`.) The server converts with NVENC,
+Quick Sync, VA-API and Rockchip's encoder, not with a V4L2 encoder such as a Raspberry Pi's,
+so there is nothing to open for one.
+
 For a library under `/home`, `ProtectHome=read-only`. To lift the device and system call
 limits altogether, to see whether they are what stops a GPU:
 
