@@ -778,8 +778,8 @@ request's, ten minutes at most, which use never slides
 (`sessions.for_approval`). The request ending in any way (approved,
 turned away, its grant cancelled, withdrawn, asked again, run out) signs
 it out through `Server.ForApproval`, and the server's start signs out
-every one (`TestApprovalSignIns`, `TestSignInsEndWithTheirRequest`,
-`TestApprovalSignIn`). Who approved and when
+every one (`startAuth`; `TestApprovalSignIns`, `TestSignInsEndWithTheirRequest`,
+`TestApprovalSignIn`, `TestStartEndsApprovals`). Who approved and when
 is kept with the worker (`approvedBy`, `approvedAt`). The admin's routes
 are `getWorkerRequests`, `approveWorkerRequest` and `grantWorkerRequest`
 (password away from home), `cancelWorkerGrant`, `turnAwayWorkerRequest`

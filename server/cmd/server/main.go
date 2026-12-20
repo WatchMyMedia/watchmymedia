@@ -191,6 +191,19 @@ func backupCommand(args []string) error {
 
 // serve runs the server until parent ends (a Windows service's Stop), it is
 // interrupted or, when asked to, its standard input closes.
+// startAuth is the sign-ins as the server starts. Machines' requests to
+// join are kept in memory, so the sign-ins made to approve one ended with
+// the server that held it: they are signed out (TestStartEndsApprovals).
+func startAuth(ctx context.Context, q *db.Queries, cfg config.AuthConfig, log *slog.Logger) *auth.Service {
+	s := auth.New(q, cfg.SessionTTL, cfg.SecureCookies)
+	s.SetDeviceTTL(cfg.DeviceSessionTTL)
+	s.SetPasskeysOff(cfg.Passkeys.Disabled)
+	if err := s.EndEveryApproval(ctx); err != nil {
+		log.Warn("could not sign out the sign-ins made to approve machines asking to join; they end within ten minutes", "err", err)
+	}
+	return s
+}
+
 func serve(parent context.Context) error {
 	cfg, err := config.Load()
 	if err != nil {
@@ -423,14 +436,7 @@ func serve(parent context.Context) error {
 		close(thumbsDone)
 	}()
 
-	authSvc := auth.New(queries, cfg.Auth.SessionTTL, cfg.Auth.SecureCookies)
-	authSvc.SetDeviceTTL(cfg.Auth.DeviceSessionTTL)
-	authSvc.SetPasskeysOff(cfg.Auth.Passkeys.Disabled)
-	// Machines' requests to join are kept in memory, so the sign-ins made
-	// to approve one ended with the server that held it.
-	if err := authSvc.EndEveryApproval(ctx); err != nil {
-		log.Warn("could not sign out the sign-ins made to approve machines asking to join; they end within ten minutes", "err", err)
-	}
+	authSvc := startAuth(ctx, queries, cfg.Auth, log)
 	// Restore keys sign in past sign-in protection, so an admin's "off"
 	// that can't be read counts as off until the switch is saved again.
 	if v, err := store.Get(ctx, settings.KeyRestoreKeys, "1"); err != nil || v == "0" {
