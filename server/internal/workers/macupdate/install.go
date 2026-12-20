@@ -514,7 +514,13 @@ func (in *Installer) swapIn(ctx context.Context, sw swap, version string) (swapp
 		return false, fail(CodeFailed, "the installed app: %w", err)
 	}
 	if err := in.Sys.Swap(sw.held, AppName, sw.parent, base); err != nil {
-		return false, err
+		// Swap fails after the swap when writing it to the disk does: the
+		// names say whether it happened, and one that did goes on as a
+		// swap, to be checked in place or undone.
+		if at, aerr := entryOf(sw.parent, base); aerr != nil || at != sw.copied {
+			return false, err
+		}
+		in.Log.Warn("the new app is swapped in, but the swap may not be on the disk yet", "err", err)
 	}
 	// back swaps the two back, after why: the swap is undone.
 	back := func(code string, why error) (bool, error) {

@@ -1632,3 +1632,52 @@ func TestAKeptAppNoRecordNamesGoes(t *testing.T) {
 		t.Errorf("kept: %v", err)
 	}
 }
+
+// syncFailsAfterSwap swaps, then fails as Mac.Swap does when its fsync or
+// F_FULLFSYNC fails after RENAME_SWAP succeeded.
+type syncFailsAfterSwap struct {
+	*fakeMac
+	n int
+}
+
+func (s *syncFailsAfterSwap) Swap(from *os.File, name string, to *os.File, toName string) error {
+	if err := s.fakeMac.Swap(from, name, to, toName); err != nil {
+		return err
+	}
+	if s.n++; s.n == 1 {
+		return fail(CodeFailed, "writing the swap to the disk: %w", errors.New("EIO"))
+	}
+	return nil
+}
+
+// A swap that happened though writing it to the disk failed is a swap: the
+// app is checked in place, kept as installed or put back, and the old one
+// is kept, never removed with the staging folder.
+func TestASwapWhoseSyncFailedIsASwap(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	sys := &syncFailsAfterSwap{fakeMac: ti.mac}
+	ti.in.Sys = sys
+	if err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce); err != nil {
+		t.Errorf("%v", err)
+	}
+	if ti.installed() != "3.3.1" || !slices.Contains(ti.mac.did(), "check-app") {
+		t.Errorf("installed %q, steps %v", ti.installed(), ti.mac.did())
+	}
+	dir, _ := filepath.EvalSymlinks(ti.in.Dir)
+	if r := loadRecord(dir); r.Kept == nil || len(r.Installed) != 1 || len(r.Tries) != 0 {
+		t.Errorf("record %+v", r)
+	}
+
+	// And failing in place, it is put back.
+	ti = newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	ti.mac.fail["check-app"] = CodeNotSigned
+	ti.in.Sys = &syncFailsAfterSwap{fakeMac: ti.mac}
+	if err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce); CodeOf(err) != CodeNotSigned || errors.Is(err, errStuck) {
+		t.Errorf("%v", err)
+	}
+	if ti.installed() != "3.3.0" {
+		t.Errorf("installed %q", ti.installed())
+	}
+}
