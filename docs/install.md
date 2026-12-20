@@ -139,7 +139,8 @@ sudo dnf install ./watchmymedia.rpm
   `watchmymedia-worker` user, with its settings in `/etc/watchmymedia-worker` and its key in
   `/var/lib/watchmymedia-worker`, and installs its server's version itself. The two packages
   can't be installed together. The server's package has the worker's service too, off until
-  you turn it on with `sudo systemctl enable --now watchmymedia-worker`
+  you turn it on with `sudo systemctl enable --now watchmymedia-worker`, and the same
+  `watchmymedia-worker` user for it, so the worker never runs as the server's user
   ([Transcoding workers](workers.md#the-linux-package)).
 
 ## Mac app

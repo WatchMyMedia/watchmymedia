@@ -42,11 +42,11 @@ ROOT = HERE.parents[1]
 # Go's name for the architecture, and rpm's.
 ARCHES = {'amd64': 'x86_64', 'arm64': 'aarch64'}
 FORMATS = ('deb', 'rpm')
-# Each package, with the block of nfpm.yaml that is its alone and what its
-# account (of the same name) is.
+# Each package, with the block of the templates and nfpm.yaml that is its
+# alone.
 PACKAGES = {
-    'watchmymedia': ('server', 'WatchMyMedia server'),
-    'watchmymedia-worker': ('worker', 'WatchMyMedia transcoding worker'),
+    'watchmymedia': 'server',
+    'watchmymedia-worker': 'worker',
 }
 # The files build.py fills in for each package, beside nfpm.yaml.
 TEMPLATES = ('watchmymedia.sh', 'watchmymedia-worker.service', 'sysusers.conf',
@@ -198,12 +198,12 @@ def apt_pin(version):
 
 
 def fill(text, package, kind=None, name='a template'):
-    """A template with the package's name, its account and, for a format,
-    deb or rpm in place of @PACKAGE@, @ACCOUNT@ and @INSTALL@."""
-    text = NOTE.sub('', text).replace('@PACKAGE@', package).replace('@ACCOUNT@', PACKAGES[package][1])
+    """A template with the package's name and, for a format, deb or rpm in
+    place of @PACKAGE@ and @INSTALL@."""
+    text = NOTE.sub('', text).replace('@PACKAGE@', package)
     # Lines for one package alone, between "# server: begin" and "# server:
     # end" or the worker's: the other package's go, and the marks with them.
-    for other, (block, _) in PACKAGES.items():
+    for other, block in PACKAGES.items():
         if other != package:
             text = re.sub(BLOCK.format(block), '', text)
     text = MARK.sub('', text)
@@ -218,10 +218,10 @@ def nfpm_config(package, with_repository, scripts):
     """nfpm.yaml for one package: its own blocks and not the other's, the
     repository's block only with a key, and its name and scripts filled in."""
     text = (HERE / 'nfpm.yaml').read_text()
-    for block in [own for own, _ in PACKAGES.values()] + ['repository']:
+    for block in [*PACKAGES.values(), 'repository']:
         if not re.search(BLOCK.format(block), text):
             raise ValueError(f'nfpm.yaml has lost its "# {block}: begin" and "# {block}: end" lines')
-    for other, (block, _) in PACKAGES.items():
+    for other, block in PACKAGES.items():
         if other != package:
             text = re.sub(BLOCK.format(block), '', text)
     if not with_repository:

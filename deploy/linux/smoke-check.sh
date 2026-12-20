@@ -349,18 +349,21 @@ since=$(date '+%Y-%m-%d %H:%M:%S')
 systemctl enable --now "$worker"
 wait_joined "$since"
 worker_pid=$(systemctl show -p MainPID --value "$worker")
-[ "$(stat -c %U "/proc/$worker_pid")" = watchmymedia ] && pass "the worker runs as watchmymedia" \
+# Its own account, as in the worker's package, never the server's.
+[ "$(stat -c %U "/proc/$worker_pid")" = watchmymedia-worker ] && pass "the worker runs as watchmymedia-worker" \
   || fail "the worker runs as $(stat -c %U "/proc/$worker_pid")"
 groups=" $(sed -n 's/^Groups:[[:space:]]*//p' "/proc/$worker_pid/status") "
-for group in render video; do
-  gid=$(getent group "$group" | cut -d: -f3)
-  case "$groups" in
-    *" $gid "*) pass "the worker is in $group" ;;
-    *) fail "the worker is not in $group (groups:$groups)" ;;
-  esac
-done
-[ "$(stat -c '%a %U %G' "$worker_dir")" = '700 watchmymedia watchmymedia' ] && pass "$worker_dir is the worker's alone (700)" \
-  || fail "$worker_dir is $(stat -c '%a %U %G' "$worker_dir")"
+render_gid=$(getent group render | cut -d: -f3) video_gid=$(getent group video | cut -d: -f3)
+case "$groups" in
+  *" $render_gid "*) pass "the worker is in render" ;;
+  *) fail "the worker is not in render (groups:$groups)" ;;
+esac
+case "$groups" in
+  *" $video_gid "*) fail "the worker is in video (groups:$groups)" ;;
+  *) pass "and not in video" ;;
+esac
+[ "$(stat -c '%a %U %G' "$worker_dir")" = '700 watchmymedia-worker watchmymedia-worker' ] \
+  && pass "$worker_dir is the worker's alone (700)" || fail "$worker_dir is $(stat -c '%a %U %G' "$worker_dir")"
 journalctl --no-pager 2>/dev/null | grep -q "$workers_key" && fail "the workers key is in the journal" || pass "the workers key is in no log"
 
 step "Update to the current build"
@@ -368,6 +371,10 @@ step "Update to the current build"
 # The update has to close them.
 chmod 755 "$data" "$cache"
 check "before the update, another local user can list $data" runuser -u nobody -- ls "$data"
+# And the worker's folder as a package from before the worker had an
+# account of its own left it: the server's. The worker's restart gives it
+# to the worker's account (systemd's StateDirectory).
+chown -R watchmymedia:watchmymedia "$worker_dir"
 before=$(main_pid)
 since=$(date '+%Y-%m-%d %H:%M:%S')
 install_file "$current"
@@ -378,6 +385,9 @@ check_running
 [ "$(systemctl show -p MainPID --value "$worker")" != "$worker_pid" ] && pass "the update restarted the worker, which was running" \
   || fail "the worker was not restarted"
 wait_joined "$since"
+left=$(find "$worker_dir" ! -user watchmymedia-worker 2>/dev/null | head -n 3)
+[ -z "$left" ] && pass "what the server's account owned in $worker_dir is the worker's account's now" \
+  || fail "$worker_dir still holds the server's account's files: $left"
 [ "$(server_id)" = "$id" ] && pass "it is the same server: the data was kept" || fail "the server has a new id"
 check "the config was kept (the server still listens on $port)" grep -qx 'port: 27590' "$config"
 refute "no second copy of the config was left" test -e "$config.rpmnew" -o -e "$config.dpkg-dist" -o -e "$config.dpkg-new"
@@ -387,10 +397,11 @@ if [ "$kind" = deb ]; then
 fi
 check "the firewalld service definition is there" test -f /usr/lib/firewalld/services/watchmymedia.xml
 
-# The worker in the server's package runs as the server's account, which
-# reads the server's database, settings and cache; what a server elsewhere
-# has it run must not. It joined above with the key in worker.env, which is
-# in the hidden /etc/watchmymedia: systemd reads that file first.
+# The worker in the server's package runs as an account of its own, which
+# can't read the server's database, settings and cache, and its unit hides
+# them as well: what a server elsewhere has it run must not reach them. It
+# joined above with the key in worker.env, which is in the hidden
+# /etc/watchmymedia: systemd reads that file first.
 step "The server's worker can't read the server's files"
 for path in "$data" "$cache" /etc/watchmymedia; do
   check "the server's account reads $path" runuser -u watchmymedia -- ls "$path"
@@ -409,7 +420,52 @@ else
   journalctl -u wmm-sandbox-check --no-pager | tail -n 20
   fail "the worker's unit read the server's files"
 fi
-rm -f /run/systemd/system/wmm-sandbox-check.service
+# Nor through the running server's /proc entries, which reach its files
+# from its own mounts, whatever the worker's unit hides: its root, its open
+# files, its environment, or a signal. A copy of the unit run as the
+# server's account shows the probe sees what it looks for.
+cat > /run/wmm-proc-probe.sh <<'EOF'
+#!/bin/sh
+pid=$1 config=$2 data=$3 found=0
+for path in "/proc/$pid/root$config" "/proc/$pid/root$data/watchmymedia.db" "/proc/$pid/environ"; do
+  if head -c 1 "$path" >/dev/null 2>&1; then echo "read $path"; found=1; fi
+done
+if [ -n "$(ls "/proc/$pid/fd" 2>/dev/null)" ]; then echo "listed /proc/$pid/fd"; found=1; fi
+for fd in "/proc/$pid/fd/"*; do
+  case "$(readlink "$fd" 2>/dev/null)" in
+    *.db) head -c 1 "$fd" >/dev/null 2>&1 && { echo "read the database by $fd"; found=1; } ;;
+  esac
+done
+if kill -0 "$pid" 2>/dev/null; then echo "may signal $pid"; found=1; fi
+exit "$found"
+EOF
+chmod 755 /run/wmm-proc-probe.sh
+server_pid=$(main_pid)
+for account in watchmymedia-worker watchmymedia; do
+  sed -e '/^ExecStart=/d' -e '/^Restart/d' -e '/^\[Install\]/,$d' -e "s/^User=.*/User=$account/" \
+    -e "s/^Group=.*/Group=$account/" "/usr/lib/systemd/system/$worker" > "/run/systemd/system/wmm-proc-$account.service"
+  printf 'Type=oneshot\nExecStart=/run/wmm-proc-probe.sh %s %s %s\n' "$server_pid" "$config" "$data" \
+    >> "/run/systemd/system/wmm-proc-$account.service"
+done
+systemctl daemon-reload
+if systemctl start wmm-proc-watchmymedia-worker.service; then
+  pass "the worker's unit reaches nothing of the server's through /proc/$server_pid"
+else
+  journalctl -u wmm-proc-watchmymedia-worker --no-pager | tail -n 20
+  fail "the worker's unit reached the server's files through /proc"
+fi
+if runuser -u watchmymedia-worker -- /run/wmm-proc-probe.sh "$server_pid" "$config" "$data"; then
+  pass "nor does the worker's account outside it"
+else
+  fail "the worker's account reached the server's files through /proc"
+fi
+if systemctl start wmm-proc-watchmymedia.service; then
+  fail "run as the server's account, the probe found nothing, so it proves nothing"
+else
+  pass "run as the server's account, the same unit reads them (what the worker's own account prevents)"
+fi
+rm -f /run/systemd/system/wmm-proc-watchmymedia-worker.service /run/systemd/system/wmm-proc-watchmymedia.service \
+  /run/systemd/system/wmm-sandbox-check.service /run/wmm-proc-probe.sh
 systemctl daemon-reload
 
 step "An update leaves a stopped service stopped"

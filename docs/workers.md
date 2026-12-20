@@ -275,10 +275,11 @@ sudo systemctl enable --now watchmymedia-worker
 journalctl -u watchmymedia-worker
 ```
 
-It runs as the `watchmymedia` user, in the same sandbox as the worker's own package, with the
-server's own files hidden from it as well: `/var/lib/watchmymedia` (the database, keys and
-backups), `/var/cache/watchmymedia` and `/etc/watchmymedia`, since it runs what another
-server sends it. If `config.yaml` moves the server's data or cache elsewhere, hide that
+It runs as the `watchmymedia-worker` user, as in the worker's own package, never as the
+server's `watchmymedia`, and in the same sandbox, since it runs what another server sends it.
+The server's own files are closed to that user and hidden from it as well:
+`/var/lib/watchmymedia` (the database, keys and backups), `/var/cache/watchmymedia` and
+`/etc/watchmymedia`. If `config.yaml` moves the server's data or cache elsewhere, hide that
 folder too: `sudo systemctl edit watchmymedia-worker` and add, under `[Service]`,
 `InaccessiblePaths=-/srv/watchmymedia` with your folder's path. An update restarts it only if
 it was running; removing the package stops and disables it with the server. When the server refuses its key, the
@@ -326,9 +327,9 @@ path is absolute, as each machine sees it, a Windows server's included; a file u
 goes by the longest. Told that the worker will have the library folders, Add a worker writes
 a read-only mount for each into the file, at the server's path, with a note on where to point
 it. The worker reads them as its own user: `PUID` (1000 unless set) in Docker and on
-Kubernetes, `watchmymedia-worker` with the worker's Linux package, and `watchmymedia` with
-the server's, which has to be let in as the server's user is
-([install](install.md#debian-ubuntu-and-fedora)): `sudo setfacl -R -m u:watchmymedia-worker:rX <folder>`. A text subtitle track inside a file
+Kubernetes, and `watchmymedia-worker` with either Linux package, which has to be let in to
+each folder as the server's user is ([install](install.md#debian-ubuntu-and-fedora)):
+`sudo setfacl -R -m u:watchmymedia-worker:rX <folder>`. A text subtitle track inside a file
 that has to be burned in is usually sent by the server as a small file of its own, so the
 worker doesn't read the whole file twice.
 
@@ -493,9 +494,8 @@ denied`. Fix it and press Test again, or let it convert on its processor. To see
 run `watchmymedia probe-transcoder` on the machine as the worker runs:
 `docker run --rm --device /dev/dri ghcr.io/watchmymedia/watchmymedia:X.Y.Z probe-transcoder`
 with Docker (or `--gpus all`),
-`sudo -u watchmymedia-worker /usr/lib/watchmymedia/watchmymedia probe-transcoder` with the
-worker's Linux package, and `sudo -u watchmymedia watchmymedia probe-transcoder` with the
-server's. In a container the GPU has to be given to it:
+`sudo -u watchmymedia-worker /usr/lib/watchmymedia/watchmymedia probe-transcoder` with
+either Linux package. In a container the GPU has to be given to it:
 
 - Intel and AMD in Docker: `--device /dev/dri`. The image puts the worker in the group that
   owns the device, whatever the host calls it.

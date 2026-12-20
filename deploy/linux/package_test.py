@@ -395,13 +395,13 @@ class Checks:
                              text['/usr/lib/systemd/system/watchmymedia.service'])
         unit = text['/usr/lib/systemd/system/watchmymedia-worker.service']
         self.assertEqual(filled('watchmymedia-worker.service', name, kind), unit)
-        # The package's own account, and how it was installed.
-        self.assertIn(f'\nUser={name}\nGroup={name}\n', unit)
+        # The worker's own account in both packages, and how it was installed.
+        self.assertIn('\nUser=watchmymedia-worker\nGroup=watchmymedia-worker\n', unit)
         self.assertIn(f'\nEnvironment=WATCHMYMEDIA_INSTALL={kind}\n', unit)
         self.assertNotIn('build.py', unit)
         account = text[f'/usr/lib/sysusers.d/{name}.conf']
         self.assertEqual(filled('sysusers.conf', name), account)
-        self.assertIn(f'\nu {name} - "', account)
+        self.assertEqual([SERVER, WORKER] if name == SERVER else [WORKER], re.findall(r'(?m)^u (\S+) ', account))
         self.assertEqual((HERE / 'worker.env').read_text(), text[f'/etc/{name}/worker.env'])
         if name == WORKER:
             for unit in ('watchmymedia-worker-update.path', 'watchmymedia-worker-update.service'):
@@ -682,24 +682,27 @@ class SourceFilesTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             build.commented_config('port: 27587\n')
 
-    def test_the_account_is_the_same_before_and_after_unpacking(self):
-        # preinstall.sh makes the account before the package's sysusers file
-        # exists. Each package has an account of its own name.
+    def test_the_accounts_are_the_same_before_and_after_unpacking(self):
+        # preinstall.sh makes the accounts before the package's sysusers file
+        # exists. The worker's is the same in both packages: in the server's
+        # it keeps the worker from the server's files, which as the server's
+        # account it could read through /proc. It is in render alone: its
+        # service opens the GPU's render nodes and nothing else.
+        worker = ['u watchmymedia-worker - "WatchMyMedia transcoding worker" /var/lib/watchmymedia-worker',
+                  'm watchmymedia-worker render']
         accounts = {SERVER: ['u watchmymedia - "WatchMyMedia server" /var/lib/watchmymedia',
-                             'm watchmymedia render', 'm watchmymedia video'],
-                    # The worker's own is in render alone: its service opens
-                    # the GPU's render nodes and nothing else.
-                    WORKER: ['u watchmymedia-worker - "WatchMyMedia transcoding worker" /var/lib/watchmymedia-worker',
-                             'm watchmymedia-worker render']}
+                             'm watchmymedia render', 'm watchmymedia video', *worker],
+                    WORKER: worker}
+        by_hand = {SERVER: ['account watchmymedia "WatchMyMedia server" render video',
+                            'account watchmymedia-worker "WatchMyMedia transcoding worker" render'],
+                   WORKER: ['account watchmymedia-worker "WatchMyMedia transcoding worker" render']}
         for package, expected in accounts.items():
             with self.subTest(package=package):
                 lines = [line for line in filled('sysusers.conf', package).splitlines() if line and not line.startswith('#')]
                 self.assertEqual(expected, lines)
                 script = filled('scripts/preinstall.sh', package)
                 self.assertIn(f"/usr/lib/sysusers.d/{package}.conf - <<'EOF'\n" + '\n'.join(lines) + '\nEOF\n', script)
-                self.assertIn(f'\nuser={package}\n', script)
-                comment = re.search(r'"([^"]+)"', lines[0]).group(1)
-                self.assertIn(f'--comment "{comment}" "$user"', script)
+                self.assertEqual(by_hand[package], re.findall(r'(?m)^  (account .+)$', script))
 
     def test_the_guide_says_what_the_worker_service_sets_and_runs_as(self):
         guide = (HERE.parents[1] / 'docs/workers.md').read_text()
@@ -710,15 +713,17 @@ class SourceFilesTest(unittest.TestCase):
             unit = filled('watchmymedia-worker.service', package, 'deb')
             for setting in settings:
                 self.assertIn(f'\nEnvironment={setting}\n', unit)
-            # Each package's worker reads the library as its own account.
+            # The worker reads the library as its own account, in both packages.
             user = re.search(r'(?m)^User=(.+)$', unit).group(1)
-            self.assertIn(f'`{user}` with the {"worker" if package == WORKER else "server"}\'s', guide.replace('\n', ' '))
+            self.assertIn(f'`{user}` with either Linux package', guide.replace('\n', ' '))
+            self.assertIn(f'setfacl -R -m u:{user}:rX', guide)
 
     def test_an_account_made_by_hand_has_the_same_groups(self):
         # Where systemd-sysusers is missing or fails, as in a minimal
-        # container, useradd makes the account, in the same groups: the
-        # worker's in render alone.
-        groups = {SERVER: ['render', 'video'], WORKER: ['render']}
+        # container, useradd makes the accounts, in the same groups: the
+        # worker's in render alone, in the server's package too.
+        groups = {SERVER: {SERVER: ['render', 'video'], WORKER: ['render']}, WORKER: {WORKER: ['render']}}
+        comments = {SERVER: 'WatchMyMedia server', WORKER: 'WatchMyMedia transcoding worker'}
         for package, expected in groups.items():
             with self.subTest(package=package), tempfile.TemporaryDirectory() as tmp:
                 stubs, log = pathlib.Path(tmp) / 'bin', pathlib.Path(tmp) / 'calls'
@@ -735,11 +740,11 @@ class SourceFilesTest(unittest.TestCase):
                                         env={'PATH': f'{stubs}{os.pathsep}{os.environ["PATH"]}'})
                 self.assertEqual(0, result.returncode, result.stderr)
                 made = log.read_text().splitlines()
-                self.assertIn(f'useradd --system --gid {package} --home-dir /var/lib/{package} --no-create-home '
-                              '--shell /usr/sbin/nologin --comment ' + ('WatchMyMedia server' if package == SERVER
-                                                                        else 'WatchMyMedia transcoding worker')
-                              + f' {package}', made)
-                self.assertEqual([f'usermod --append --groups {group} {package}' for group in expected],
+                self.assertEqual([f'useradd --system --gid {user} --home-dir /var/lib/{user} --no-create-home '
+                                  f'--shell /usr/sbin/nologin --comment {comments[user]} {user}' for user in expected],
+                                 [call for call in made if call.startswith('useradd')])
+                self.assertEqual([f'usermod --append --groups {group} {user}'
+                                  for user, groups in expected.items() for group in groups],
                                  [call for call in made if call.startswith('usermod')])
 
     def test_every_template_is_filled_in_for_each_package(self):
@@ -827,7 +832,8 @@ class SourceFilesTest(unittest.TestCase):
         for package in build.PACKAGES:
             unit = filled('watchmymedia-worker.service', package, 'rpm')
             settings = [line for line in unit.splitlines() if line and not line.startswith('#')]
-            for line in (f'User={package}', f'Group={package}', 'ExecStart=/usr/lib/watchmymedia/watchmymedia worker',
+            for line in ('User=watchmymedia-worker', 'Group=watchmymedia-worker',
+                         'ExecStart=/usr/lib/watchmymedia/watchmymedia worker',
                          f'EnvironmentFile=/etc/{package}/worker.env',
                          'Environment=WATCHMYMEDIA_INSTALL=rpm',
                          # Its folder holds the key the server makes for the

@@ -14,11 +14,14 @@ Wants=network-online.target
 # The watchmymedia-worker package turns it on when it installs. In the
 # server's package it is off until it is turned on:
 #   sudo systemctl enable --now watchmymedia-worker
-# build.py writes the package's account and folder for @PACKAGE@ and deb or
-# rpm for @INSTALL@.
+# build.py writes the package's settings folder for @PACKAGE@ and deb or rpm
+# for @INSTALL@.
 [Service]
-User=@PACKAGE@
-Group=@PACKAGE@
+# Its own account in both packages: as the server's, it could read the
+# server's files through /proc/<the server's pid>/root and /fd, whatever
+# this unit hides.
+User=watchmymedia-worker
+Group=watchmymedia-worker
 # render owns the GPU's render nodes under /dev/dri.
 SupplementaryGroups=render
 EnvironmentFile=/etc/@PACKAGE@/worker.env
@@ -87,12 +90,12 @@ DevicePolicy=closed
 DeviceAllow=char-drm rw
 DeviceAllow=char-nvidia* rw
 # server: begin
-# In the server's package the worker runs as the server's own account,
-# which owns the server's database, keys and backups, its settings and its
-# cache. Plays from a server elsewhere must not reach them, so they are
-# hidden from it: worker.env is read before they are. A server whose
-# folders are moved elsewhere in config.yaml needs a drop-in that hides
-# those too (docs/workers.md).
+# In the server's package the server's database, keys and backups, its
+# settings and its cache sit beside the worker. They are closed to the
+# worker's account, and hidden from it as well, should one be opened up:
+# plays from a server elsewhere must not reach them. worker.env is read
+# before they are hidden. A server whose folders are moved elsewhere in
+# config.yaml needs a drop-in that hides those too (docs/workers.md).
 InaccessiblePaths=-/var/lib/watchmymedia -/var/cache/watchmymedia -/etc/watchmymedia
 # server: end
 
