@@ -547,10 +547,13 @@ turned away until a worker is on the server's version.
   Mac's updates: update the server. The app must be one the account can replace (installed by
   that account), or the update fails without asking for a password: install the new version
   by hand.
-- **The Windows app**: it moves to the server's exact version, newer or older, but never to one
-  before 3.3.0. With **Update automatically** on, a scheduled task installs it with nobody
-  there; with it off, or after a try failed, the tray's menu offers **Install WatchMyMedia
-  X…**, which asks for an administrator. The version comes from the download site's release
+- **The Windows app**: it follows the server's version, but never to one before 3.3.0. With
+  **Update automatically** on, a scheduled task installs it with nobody there: any version,
+  newer or older, for the worker the service runs (**Before anyone signs in**), and only a
+  newer release of the kind installed, a beta only over a beta, for one that runs while
+  someone is signed in, since that person could write what it asks for. Anything else, and
+  any version with Update automatically off or after a try failed, waits in the tray's menu
+  as **Install WatchMyMedia X…**, which asks for an administrator. The version comes from the download site's release
   list, and only an installer whose size, SHA-256, update signature and Authenticode signature
   all match is installed
   ([A worker for another server](../windows/README.md#a-worker-for-another-server)).
