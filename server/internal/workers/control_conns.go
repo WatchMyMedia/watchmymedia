@@ -20,11 +20,14 @@ import (
 // controlConns places at most, and past that one of them is closed to
 // take the next: the oldest that has sent nothing, or only a refused
 // request, and only when every one has shown the users' token, the oldest
-// of those. So connections held open without a token keep out neither
-// the app's open connections, nor its next one, nor a held status of the
-// users' token (the tray of a Windows PC's worker service, which reads no
-// other); connections that show the users' token, which every account of
-// such a PC may read, still can.
+// of those. So connections held open without a token close neither the
+// app's open connections nor a held status of the users' token (the tray
+// of a Windows PC's worker service, which reads no other); connections
+// that show the users' token, which every account of such a PC may read,
+// still can. A new connection has shown nothing yet: the app's next one
+// gets a place, but a flood of thousands a second can close it before its
+// request is read (2 of 3000 requests, with 32 threads opening 23,000
+// connections a second), and the apps then read the status again.
 
 // controlShared is how many of the control address's connections those
 // that haven't shown the full token hold at most.

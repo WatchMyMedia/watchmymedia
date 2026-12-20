@@ -845,7 +845,10 @@ and one that showed the users' token only when all 16 have
 `TestControlKeepsTheUsersHeldStatus`). The tray of a PC's worker service,
 which holds only the users' token, has no place kept beyond that: 16
 connections showing the users' token, which every account of the PC may
-read, can still close its held status. The worker's
+read, can still close its held status. A new connection has shown
+nothing yet, so a flood of thousands of connections a second can close
+one before its request is read (2 of 3000 requests, with 32 threads
+opening 23,000 a second); the apps read the status again. The worker's
 folder is made the same way (`MakeFolder`), with an access list its
 contents inherit, since one made in ProgramData lets every user add
 files; a folder that is there already is refused when it lets users
