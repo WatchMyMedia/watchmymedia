@@ -1372,6 +1372,12 @@ waits on timers runs in a synctest bubble on an in-memory server
   bubble runs its goroutines for real: work the test means to catch still
   running can finish between two of the test's own steps on a busy runner,
   so hold it on a channel, as the scanner's fake prober does with `gate`.
+- A test that waits for a background job to end waits as long as the job
+  takes, and gives up only a little before go test's `-timeout`
+  (`finishes` in `internal/plexsync`): how long it takes depends on the
+  runner's load. A preview of 10,000 items takes about a second alone,
+  and on CI's Linux runner beside the playback tests' ffmpeg it missed
+  the fixed ten seconds it once had (2026-12-20).
 - `eventually` in `internal/playback` waits up to `eventuallyLimit` (30 s).
   What it waits for is mostly ffmpeg converting or starting, which took over
   5 s on Windows runners busy with the package's other tests; wait with it,

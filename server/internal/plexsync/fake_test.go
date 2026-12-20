@@ -154,17 +154,39 @@ func (e *env) waitPreview(c PlexConnection, id string) PlexPreview {
 	if p == nil {
 		e.t.Fatal("no preview")
 	}
-	select {
-	case <-p.done:
-	case <-time.After(10 * time.Second):
-		e.t.Fatal("preview did not finish")
-	}
+	finishes(e.t, p.done, "preview")
 	got, err := e.svc.GetPreview(e.t.Context(), c.ID, id)
 	if err != nil {
 		e.t.Fatal(err)
 	}
 	return got
 }
+
+// finishes waits for done, which closes when one of the service's
+// background jobs ends, for as long as the job takes, since that depends
+// on the machine's load: a preview of 10,000 items takes about a second
+// alone, and on a CI runner beside the playback tests' ffmpeg it took
+// more than the ten seconds once allowed here. A job that never ends
+// still fails, a little before go test's -timeout would stop the run.
+func finishes(t *testing.T, done <-chan struct{}, what string) {
+	t.Helper()
+	var limit <-chan time.Time
+	if d, ok := t.Deadline(); ok {
+		left := time.Until(d)
+		timer := time.NewTimer(left - min(jobMargin, left/2))
+		defer timer.Stop()
+		limit = timer.C
+	}
+	select {
+	case <-done:
+	case <-limit:
+		t.Fatalf("%s did not finish before the test's deadline", what)
+	}
+}
+
+// jobMargin is how long before go test's -timeout finishes gives up, so
+// that the failure names the job rather than the whole run timing out.
+const jobMargin = 30 * time.Second
 
 // grantFiles lists the files in the grant folder.
 func (e *env) grantFiles() []string {
