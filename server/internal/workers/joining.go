@@ -918,8 +918,13 @@ func (c *Client) statusLocked() ControlStatus {
 		st.Server = &ref
 	}
 	// The version to update to, as updateFile says it, whether or not
-	// it is written: an app may install it, or offer to.
-	if v, _ := c.updateToLocked(); v != "" {
+	// it is written: an app may install it, or offer to. A held program
+	// says how installing goes whatever it names (Hold).
+	v, _ := c.updateToLocked()
+	if c.held && c.updating.version != "" {
+		v = c.updating.version
+	}
+	if v != "" {
 		st.Update = &Update{Version: v}
 		if c.updating.version == v {
 			st.Update.State, st.Update.Error, st.Update.Detail, st.Update.RetryAt = c.updating.state, c.updating.err, c.updating.detail, c.updating.retryAt

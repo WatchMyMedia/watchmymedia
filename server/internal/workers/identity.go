@@ -463,6 +463,21 @@ func (c *Client) SetUpdateState(version string, state UpdateState, code, detail 
 	return nil
 }
 
+// Hold, while on, has the status's update say how installing goes as
+// SetUpdateState last said, whatever version updateFile names, none
+// included. It is for a program that neither joins nor converts, but
+// answers its control address so that the app says why: on a Mac, the app
+// an update put in place failed its check and the old one can't be put
+// back yet (failed, not_signed, put_back, tried again at RetryAt).
+func (c *Client) Hold(on bool) {
+	c.stMu.Lock()
+	defer c.stMu.Unlock()
+	if c.held != on {
+		c.held = on
+		c.bumpLocked()
+	}
+}
+
 // WantedUpdate is the version the worker last said to update to, "" for
 // none: what WantUpdate was last told, or what updateFile named as it
 // started.
