@@ -121,8 +121,11 @@ installed_version() {
 # failed would start the tries' spacing over, and an empty floor or moved
 # would lift their limits.
 keep() {
-  mkdir -p "$state" && printf '%s\n' "$2" > "$state/$1.new" && mv -f "$state/$1.new" "$state/$1" \
-    || { rm -f "$state/$1.new"; return 1; }
+  if mkdir -p "$state" && printf '%s\n' "$2" > "$state/$1.new" && mv -f "$state/$1.new" "$state/$1"; then
+    return 0
+  fi
+  rm -f "$state/$1.new"
+  return 1
 }
 kept() { head -n 1 "$state/$1" 2>/dev/null || true; }
 
@@ -303,6 +306,7 @@ fi
 # sh runs this once that has exited. A removal stops the later try after
 # it has stopped this.
 version=
+# shellcheck disable=SC2317,SC2329 # the trap below runs it
 stopped() {
   trap - TERM HUP INT
   warn "the update was stopped before it was done."

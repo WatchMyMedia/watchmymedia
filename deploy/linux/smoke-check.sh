@@ -1,4 +1,6 @@
 #!/bin/sh
+# shellcheck disable=SC2015 # pass only prints and fail exits, so each
+# `test && pass || fail` here is an if-then-else
 # Runs as root inside the systemd container smoke.sh starts. It installs the
 # older package, updates to the current one, removes it, installs it again
 # and, where the package manager can, purges it, checking after each step
@@ -304,6 +306,7 @@ mkdir -p /usr/local/bin
 : > "$decoy"
 chmod 666 "$decoy"
 for tool in ffmpeg ffprobe; do
+  # shellcheck disable=SC2016 # the stand-in's own $0 and $*
   printf '#!/bin/sh\necho "$0 $*" >> %s\nexit 1\n' "$decoy" > "/usr/local/bin/$tool"
   chmod 755 "/usr/local/bin/$tool"
 done
@@ -629,6 +632,7 @@ if WATCHMYMEDIA_WORKER_SERVER=http://127.0.0.1:9 WATCHMYMEDIA_WORKER_DIR="$(mkte
 else
   asks=yes
 fi
+# shellcheck disable=SC2002 # piped into sh, as the server's command pipes it
 said=$(cat /smoke/install-worker.sh | WMM_DOWNLOADS=http://127.0.0.1:27599 WMM_KEY_FINGERPRINT="$fingerprint" \
   WMM_INSTALL_WAIT=30 sh -s -- --server "127.0.0.1:$throwaway_port" 2>&1) && ran=yes || ran=no
 echo "$said" | tail -n 8
@@ -643,6 +647,7 @@ if [ "$kind" = deb ]; then
   # it sets nothing beside it (install_worker_test.py checks they are).
   check "the package's own entry was set beside it, with no question asked" test -e "$apt_entry.dpkg-dist"
 else
+  # shellcheck disable=SC2016 # dnf's own $basearch
   check "the entry is the stand-in's" grep -qx 'baseurl=http://127.0.0.1:27599/rpm/$basearch' "$dnf_entry"
 fi
 check "worker.env names the server" grep -qx "WATCHMYMEDIA_WORKER_SERVER=http://127.0.0.1:$throwaway_port" "$worker_settings"

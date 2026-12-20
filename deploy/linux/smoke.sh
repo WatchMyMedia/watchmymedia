@@ -43,10 +43,13 @@ else
   pattern="watchmymedia-[0-9]*.$rpm_arch.rpm" worker_pattern="watchmymedia-worker-[0-9]*.$rpm_arch.rpm"
 fi
 # Each folder holds one version, so the pattern names one file.
-older=$(ls "$dir"/older/$pattern)
-current=$(ls "$dir"/current/$pattern)
-worker=$(ls "$dir"/current/$worker_pattern)
-older_worker=$(ls "$dir"/older/$worker_pattern)
+# shellcheck disable=SC2086 # the patterns are globs
+{
+  older=$(ls "$dir"/older/$pattern)
+  current=$(ls "$dir"/current/$pattern)
+  worker=$(ls "$dir"/current/$worker_pattern)
+  older_worker=$(ls "$dir"/older/$worker_pattern)
+}
 key=$dir/key/public.asc
 [ -f "$key" ] || { echo "smoke.sh: $key is missing; run make linux-smoke-packages" >&2; exit 2; }
 

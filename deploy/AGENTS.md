@@ -54,15 +54,17 @@ make linux-packages-smoke IMAGE=debian:13  # then this for each release: also de
 ```
 
 The release script's tests (`linux/release_test.py`) need Linux with
-`rpm`, `apt-utils`, `createrepo-c` and `gnupg`; elsewhere they are skipped.
-CI's `linux-packages` job installs those and sets `WMM_LINUX_RELEASE`, which
-turns a missing tool into a failure. On a Mac, run them in a container, of
-the Ubuntu release GitHub's `ubuntu-latest` is (26.04 on 2026-11-18; the
-tools' versions differ between releases, and 24.04 passes too):
+`rpm`, `apt-utils`, `createrepo-c` and `gnupg`, and the test that runs
+`shellcheck` on every script the packages hold needs it; elsewhere they are
+skipped. CI's `linux-packages` job installs those and sets
+`WMM_LINUX_RELEASE`, which turns a missing tool into a failure. On a Mac,
+run them in a container, of the Ubuntu release GitHub's `ubuntu-latest` is
+(26.04 on 2026-11-18; the tools' versions differ between releases, and
+24.04 passes too):
 
 ```bash
 docker run --rm -v "$PWD:/src" -w /src -e WMM_LINUX_RELEASE=1 ubuntu:26.04 sh -c \
-  'apt-get update -q && apt-get install -yq --no-install-recommends rpm apt-utils createrepo-c gnupg python3 curl ca-certificates zstd make \
+  'apt-get update -q && apt-get install -yq --no-install-recommends rpm apt-utils createrepo-c gnupg python3 curl ca-certificates zstd make shellcheck \
    && python3 -I -m unittest discover -s deploy/linux -p "*_test.py"'
 ```
 

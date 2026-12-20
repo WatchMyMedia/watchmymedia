@@ -52,8 +52,12 @@ names="watchmymedia watchmymedia-worker"
 
 # one PATTERN: the one file in PACKAGES that matches, or an error.
 one() {
+  # shellcheck disable=SC2086 # PATTERN is a glob
   set -- "$packages"/$1
-  [ $# -eq 1 ] && [ -f "$1" ] || { echo "repository.sh: expected one $(basename "$1") in $packages" >&2; exit 1; }
+  if [ $# -ne 1 ] || [ ! -f "$1" ]; then
+    echo "repository.sh: expected one $(basename "$1") in $packages" >&2
+    exit 1
+  fi
   echo "$1"
 }
 

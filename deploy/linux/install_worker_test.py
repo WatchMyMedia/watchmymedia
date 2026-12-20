@@ -911,11 +911,19 @@ class InstallWorkerTest(unittest.TestCase):
                               self.settings().splitlines())
 
     def test_shellcheck_finds_nothing(self):
+        # In every shell script of the packages, at shellcheck's own severity:
+        # a note left for one line goes beside that line, with its reason.
         if not shutil.which('shellcheck'):
+            if os.environ.get('WMM_LINUX_RELEASE'):
+                self.fail('WMM_LINUX_RELEASE is set and shellcheck is missing')
             self.skipTest('shellcheck is not installed')
-        for script in (SCRIPT, HERE / 'update-worker.sh'):
-            result = subprocess.run(['shellcheck', '-s', 'sh', str(script)], capture_output=True, text=True)
-            self.assertEqual(0, result.returncode, result.stdout)
+        scripts = sorted(HERE.glob('*.sh')) + sorted((HERE / 'scripts').glob('*.sh'))
+        self.assertIn(SCRIPT, scripts)
+        self.assertIn(HERE / 'scripts/postinstall.sh', scripts)
+        for script in scripts:
+            with self.subTest(script=script.name):
+                result = subprocess.run(['shellcheck', '-s', 'sh', str(script)], capture_output=True, text=True)
+                self.assertEqual(0, result.returncode, result.stdout)
 
 
 if __name__ == '__main__':
