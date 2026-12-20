@@ -309,9 +309,6 @@ type ServerChoice struct {
 // controlBody is the most a request to the control address may send.
 const controlBody = 4 << 10
 
-// ServeControl answers the control address for c on a free loopback port
-// until ctx ends or stop is called, and writes where it is to ControlFile
-// in dir, which stop deletes.
 // The control address takes controlConns connections at once (the app's
 // held status and its calls, an updater's), and more wait to be taken. A
 // request is read within controlReadFor, which net/http also holds its
@@ -336,6 +333,9 @@ func serveControl(srv *http.Server, ln net.Listener) error {
 	return srv.Serve(netutil.LimitListener(ln, controlConns))
 }
 
+// ServeControl answers the control address for c on a free loopback port
+// until ctx ends or stop is called, and writes where it is to ControlFile
+// in dir, which stop deletes.
 func ServeControl(ctx context.Context, c *Client, dir string, log *slog.Logger) (stop func(), err error) {
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", "127.0.0.1:0")
