@@ -471,11 +471,13 @@ func controlHandler(c *Client, token, user string) http.Handler {
 		case sameKey(given, token):
 			showedToken(r.Context())
 		case user != "" && sameKey(given, user):
-			showedUsersToken(r.Context())
 			if !userMay(r) {
+				// What showed no token it may use keeps no connection open.
+				w.Header().Set("Connection", "close")
 				refuseControl(w, http.StatusForbidden, "forbidden", errors.New("the token in control-admin.json, which Administrators read"))
 				return
 			}
+			showedUsersToken(r.Context())
 		default:
 			// What showed no token keeps no connection open.
 			w.Header().Set("Connection", "close")

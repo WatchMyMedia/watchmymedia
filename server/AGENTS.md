@@ -848,10 +848,12 @@ token, nor list other sessions' processes with their users, so it can't
 tell (from Windows' access rules; not tried on a PC). So of its 32
 connections, those that haven't shown the full token hold 16 at most, and
 one that showed it is never closed to make room; past the 16 the oldest
-that sent nothing (or only a refused request) is closed to take the next,
-and one that showed the users' token only when all 16 have
-(`controlListener`, `TestControlKeepsAPlaceForTheApp`,
-`TestControlKeepsTheUsersHeldStatus`). The tray of a PC's worker service,
+that sent nothing is closed to take the next, and one that showed the
+users' token only when all 16 have (`controlListener`,
+`TestControlKeepsAPlaceForTheApp`, `TestControlKeepsTheUsersHeldStatus`).
+A request refused for its token (401, or 403 for the users' token on a
+route only the full token may use) closes its connection
+(`TestControlRefusalClosesItsConnection`). The tray of a PC's worker service,
 which holds only the users' token, has no place kept beyond that: 16
 connections showing the users' token, which every account of the PC may
 read, can still close its held status. A new connection has shown
