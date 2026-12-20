@@ -226,13 +226,18 @@ type Update struct {
 	// not_writable, plays (they didn't end in time), system (macOS too
 	// old), no_installer (a build that can't install updates), limit (as
 	// many installs as an hour or a day allows were made, and the next
-	// waits for RetryAt) or failed.
+	// waits for RetryAt), wrong_version (the app it installed starts as
+	// another version, tried again at RetryAt) or failed.
 	Error string `json:"error,omitempty"`
 	// Detail says more of Error, a short code in the same form, absent for
 	// nothing more. The Mac's updater says too_old with not_out: the
 	// version is older than every release of its channel the feed keeps,
 	// so it never comes; not_out alone is a version not out for the Mac
-	// yet.
+	// yet. With not_signed it says helper (the Mac app refused the worker
+	// program of the app put in place, and the old app was put back) and
+	// put_back: the app put in place failed its check and the old one
+	// can't be put back yet, so the worker neither joins nor converts and
+	// tries again at RetryAt, which it does whatever version it updates to.
 	Detail string `json:"detail,omitempty"`
 	// RetryAt is when it is tried again, with State failed.
 	RetryAt *time.Time `json:"retryAt,omitempty"`

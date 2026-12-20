@@ -47,7 +47,11 @@ secrets exist, and otherwise uploads an ad-hoc-signed DMG:
   (`https://downloads.watchmy.media/mac/appcast.xml`): the public half of the key from
   Sparkle's `generate_keys`, and where the app looks for updates. With them the app checks
   for updates itself; without them it has no update item. The private half signs the feed
-  and is not kept in this repository.
+  and is not kept in this repository. `make build-universal` also builds the key into the
+  program, with the Developer ID's team and the app's bundle identifier
+  ([macos/updater-flags.sh](../macos/updater-flags.sh)), for the installer that moves a
+  Mac's transcoding worker to its server's version. A build without the key or a Developer
+  ID has no such installer, and its worker says so (`no_installer`).
 
 Locally, `make macos-dmg` does the same: it signs with the first Developer ID in your
 keychain (or `CODESIGN_IDENTITY`), and notarises when `NOTARY_KEY_ID`, `NOTARY_ISSUER_ID`

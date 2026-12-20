@@ -338,6 +338,31 @@ func TestUpdateState(t *testing.T) {
 		t.Errorf("cleared: %+v", u)
 	}
 
+	// A held program says how installing goes whatever update.json names,
+	// none included, and only while held.
+	held := NewClient(ClientConfig{Name: "attic", Version: "3.3.1", Install: InstallMacApp, Dir: t.TempDir(), Caps: nvenc})
+	back := time.Date(2026, 12, 20, 11, 0, 0, 0, time.UTC)
+	if err := held.SetUpdateState("3.3.2", UpdateFailed, "not_signed", "put_back", &back); err != nil {
+		t.Fatal(err)
+	}
+	if u := held.Status().Update; u != nil {
+		t.Errorf("not held, nothing to update to: %+v", u)
+	}
+	rev = held.Status().Rev
+	held.Hold(true)
+	if u := held.Status().Update; u == nil || u.Version != "3.3.2" || u.State != UpdateFailed || u.Error != "not_signed" || u.Detail != "put_back" ||
+		u.RetryAt == nil || !u.RetryAt.Equal(back) || held.Status().Rev == rev {
+		t.Errorf("held: %+v", u)
+	}
+	signed(held, "3.3.3")
+	if u := held.Status().Update; u == nil || u.Version != "3.3.2" || u.Detail != "put_back" {
+		t.Errorf("held, with another version to update to: %+v", u)
+	}
+	held.Hold(false)
+	if u := held.Status().Update; u == nil || u.Version != "3.3.3" || u.State != "" {
+		t.Errorf("no longer held: %+v", u)
+	}
+
 	// On the control address, with the full token.
 	h := controlHandler(c, "admin", "user")
 	post := func(body string) int {
