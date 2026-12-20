@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 	"unsafe"
 	"watchmymedia/windows/internal/power"
 	"watchmymedia/windows/internal/server"
@@ -146,23 +147,104 @@ func objectName(suffix string) (*uint16, error) {
 	}
 	return windows.UTF16PtrFromString(`Local\WatchMyMedia-` + u.User.Sid.String() + "-" + suffix)
 }
+
+// QuitExisting asks this account's tray to quit, and waits until it has.
 func QuitExisting() error {
-	n, e := objectName("quit")
-	if e != nil {
-		return e
-	}
-	h, e := windows.OpenEvent(windows.EVENT_MODIFY_STATE, false, n)
-	if errors.Is(e, windows.ERROR_FILE_NOT_FOUND) {
-		return nil
-	}
-	if e != nil {
-		return e
-	}
-	defer windows.CloseHandle(h)
-	if e := windows.SetEvent(h); e != nil {
+	asked, e := signal("quit")
+	if e != nil || !asked {
 		return e
 	}
 	return waitForQuit()
+}
+
+// trayHeld is what a running tray holds: its instance mutex, and the events
+// that ask it to quit and to open. Installer and second-launch events are
+// per user, not per data directory: one app per user, with an explicit port
+// conflict for other users.
+type trayHeld struct{ instance, quit, open windows.Handle }
+
+// errRunning: another tray of this account holds the instance mutex.
+var errRunning = errors.New("WatchMyMedia is already running for this account")
+
+// claim takes the instance mutex and makes the events at once after it,
+// before anything else a tray does as it starts, so a tray that is still
+// starting can already be asked to quit. An install's quitter that found
+// none took a starting tray for no tray at all.
+func claim() (held trayHeld, err error) {
+	name, err := objectName("instance")
+	if err != nil {
+		return held, err
+	}
+	held.instance, err = windows.CreateMutex(nil, false, name)
+	if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+		held.close()
+		return trayHeld{}, errRunning
+	}
+	if err != nil {
+		return trayHeld{}, err
+	}
+	for _, e := range []struct {
+		kind  string
+		event *windows.Handle
+	}{{"quit", &held.quit}, {"open", &held.open}} {
+		n, err := objectName(e.kind)
+		if err == nil {
+			*e.event, err = windows.CreateEvent(nil, 0, 0, n)
+		}
+		if err != nil {
+			held.close()
+			return trayHeld{}, err
+		}
+	}
+	return held, nil
+}
+
+func (h trayHeld) close() {
+	for _, x := range []windows.Handle{h.open, h.quit, h.instance} {
+		if x != 0 {
+			windows.CloseHandle(x)
+		}
+	}
+}
+
+// signalWait is how long signal waits for a starting tray's event.
+var signalWait = 10 * time.Second
+
+// signal sets this account's tray's quit or open event, and says whether
+// there was a tray to ask. Its instance mutex without the event is a tray
+// claim hasn't finished: that waits for the event, and is never taken for
+// no tray.
+func signal(kind string) (asked bool, err error) {
+	event, err := objectName(kind)
+	if err != nil {
+		return false, err
+	}
+	instance, err := objectName("instance")
+	if err != nil {
+		return false, err
+	}
+	deadline := time.Now().Add(signalWait)
+	for {
+		h, err := windows.OpenEvent(windows.EVENT_MODIFY_STATE, false, event)
+		if err == nil {
+			defer windows.CloseHandle(h)
+			return true, windows.SetEvent(h)
+		}
+		if !errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
+			return false, err
+		}
+		m, err := windows.OpenMutex(windows.SYNCHRONIZE, false, instance)
+		if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
+			return false, nil
+		}
+		if err == nil {
+			windows.CloseHandle(m)
+		}
+		if time.Now().After(deadline) {
+			return false, fmt.Errorf("WatchMyMedia is running for this account but couldn't be asked to %s", kind)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 // relaunch: the tray closed to start again in the other mode, after a
@@ -213,27 +295,15 @@ func Run(c Backend, version string) error {
 func (a *app) run(work func(ctx context.Context)) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	name, e := objectName("instance")
-	if e != nil {
+	held, e := claim()
+	if errors.Is(e, errRunning) {
+		_, e = signal("open")
 		return e
-	}
-	mutex, e := windows.CreateMutex(nil, false, name)
-	if errors.Is(e, windows.ERROR_ALREADY_EXISTS) {
-		if mutex != 0 {
-			windows.CloseHandle(mutex)
-		}
-		n, _ := objectName("open")
-		h, e := windows.OpenEvent(windows.EVENT_MODIFY_STATE, false, n)
-		if e != nil {
-			return e
-		}
-		defer windows.CloseHandle(h)
-		return windows.SetEvent(h)
 	}
 	if e != nil {
 		return e
 	}
-	defer windows.CloseHandle(mutex)
+	defer held.close()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	a.cancel, a.done, a.balloons = cancel, make(chan struct{}), make(chan balloon, 4)
@@ -278,18 +348,9 @@ func (a *app) run(work func(ctx context.Context)) error {
 		setTimer.Call(h, 1, 1000, 0)
 		defer killTimer.Call(h, 1)
 	}
-	// Installer and second-launch events are per user, not per data directory:
-	// one app per user, with an explicit port conflict for other users.
-	for _, kind := range []string{"quit", "open"} {
-		n, e := objectName(kind)
-		if e != nil {
-			return e
-		}
-		event, e := windows.CreateEvent(nil, 0, 0, n)
-		if e != nil {
-			return e
-		}
-		defer windows.CloseHandle(event)
+	// The events claim made: an ask that came while the tray started waits
+	// in its event until now.
+	for kind, event := range map[string]windows.Handle{"quit": held.quit, "open": held.open} {
 		go func(kind string, event windows.Handle) {
 			for {
 				r, e := windows.WaitForSingleObject(event, 500)

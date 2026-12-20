@@ -97,8 +97,8 @@ func standIn(token windows.Token) (string, error) {
 }
 
 // A program of its own for standIn: what run does for a tray to be seen
-// and asked to quit, in its order (the instance's mutex, a window, the
-// notification-area icon, the quit event), saying which step failed.
+// and asked to quit, in its order (claim's mutex and events, a window, the
+// notification-area icon), saying which step failed.
 func TestStandInTray(t *testing.T) {
 	if os.Getenv(standInTray) == "" {
 		t.Skip("run by TestATrayOpenedOnAnElevatedDesktopShowsItsIconAndQuitsWhenAsked")
@@ -110,10 +110,8 @@ func TestStandInTray(t *testing.T) {
 			os.Exit(3)
 		}
 	}
-	name, err := objectName("instance")
-	step("name its objects", err)
-	mutex, err := windows.CreateMutex(nil, false, name)
-	step("make its instance mutex", err)
+	held, err := claim()
+	step("claim its instance mutex and events", err)
 	var instance windows.Handle
 	step("find its module", windows.GetModuleHandleEx(0, nil, &instance))
 	proc := syscall.NewCallback(func(h, m, w, l uintptr) uintptr { r, _, _ := defWindow.Call(h, m, w, l); return r })
@@ -131,15 +129,11 @@ func TestStandInTray(t *testing.T) {
 	if r, _, e := notifyIcon.Call(0, uintptr(unsafe.Pointer(&icon))); r == 0 {
 		step("add its notification-area icon", e)
 	}
-	n, err := objectName("quit")
-	step("name its quit event", err)
-	quit, err := windows.CreateEvent(nil, 0, 0, n)
-	step("make its quit event", err)
 	fmt.Println("ready")
-	r, err := windows.WaitForSingleObject(quit, 60000)
+	r, err := windows.WaitForSingleObject(held.quit, 60000)
 	notifyIcon.Call(2, uintptr(unsafe.Pointer(&icon)))
 	destroyWindow.Call(h)
-	windows.CloseHandle(mutex)
+	held.close()
 	if err != nil || r != windows.WAIT_OBJECT_0 {
 		fmt.Println("wasn't asked to quit")
 		os.Exit(4)
