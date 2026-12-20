@@ -282,7 +282,7 @@ try {
   $lock = [System.IO.File]::Open((Join-Path $install 'ffprobe.exe'), 'Open', 'Read', 'Read')
   $r = Run-Task $B
   $lock.Dispose(); $lock = $null
-  if (!$r.problem -or $r.code -ne 1 -or $r.failures -ne 1) { throw "The failed install wasn't recorded: $($r | ConvertTo-Json -Compress)" }
+  if (!$r.problem -or $r.code -ne 1 -or $r.service.failures -ne 1 -or $r.worker) { throw "The failed install wasn't recorded: $($r | ConvertTo-Json -Compress)" }
   if ((Installed) -ne $A -or (Get-Item $tray).VersionInfo.ProductVersion -ne $A) { throw "A failed install changed the version: $(Installed)" }
   if (@(Get-ChildItem $install -Filter '*.old').Count) { throw "A failed install left files aside: $(Get-ChildItem $install -Filter '*.old')" }
   Wait-Running 'WatchMyMedia'; Wait-Running 'WatchMyMediaWorker'
@@ -291,7 +291,7 @@ try {
   if (!$st.state) { throw "The worker the tray shows answered without a state: $($st | ConvertTo-Json -Compress)" }
   $result = Run-Task-Idle # within the wait after a failure: nothing runs
   $again = Record
-  if ($again.failures -ne 1 -or $again.at -ne $r.at -or $result -ne 0) { throw "A failed version was tried again at once (task result $result): $($again | ConvertTo-Json -Compress)" }
+  if ($again.service.failures -ne 1 -or $again.at -ne $r.at -or $result -ne 0) { throw "A failed version was tried again at once (task result $result): $($again | ConvertTo-Json -Compress)" }
   Note "A failed install (ffprobe.exe held open) changed nothing: $A stays, both services and the tray came back (its icon added, the worker answering it: $($st.state)), and the task said why ($($r.problem)) and waits before trying again"
 
   # 3. The task installs 3.3.1. A person would wait an hour or install it
