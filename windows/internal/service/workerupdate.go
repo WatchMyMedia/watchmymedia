@@ -104,13 +104,18 @@ type Attempt struct {
 	ByHand string `json:"byHand,omitempty"`
 	// Said is the refusals logged since the last install, each once,
 	// whichever ask comes between: the task looks at every ask each
-	// time.
-	Said []string `json:"said,omitempty"`
+	// time. NotOut is when each version asked for was last found not out
+	// for Windows: it is looked for again after an hour, and said once.
+	Said   []string             `json:"said,omitempty"`
+	NotOut map[string]time.Time `json:"notOut,omitempty"`
 }
 
-// keptSaid is how many refusals are kept, each said again once it is
-// forgotten.
-const keptSaid = 8
+// Kept for a while, then said again: how many refusals, and how long a
+// version not out for Windows.
+const (
+	keptSaid   = 8
+	keptNotOut = 7 * 24 * time.Hour
+)
 
 // Waits are one asker's tries in a row that failed, the last at FailedAt.
 type Waits struct {
@@ -130,9 +135,18 @@ func (a *Attempt) waits(by Asker) *Waits {
 }
 
 // tally is a new record of v that keeps each asker's failures so far,
-// and what was said.
+// what was said, and the versions not out for Windows a while ago.
 func (a Attempt) tally(v string, at time.Time) Attempt {
-	return Attempt{Version: v, At: at, Service: a.Service, Worker: a.Worker, Said: slices.Clone(a.Said)}
+	t := Attempt{Version: v, At: at, Service: a.Service, Worker: a.Worker, Said: slices.Clone(a.Said)}
+	for version, looked := range a.NotOut {
+		if at.Before(looked.Add(keptNotOut)) {
+			if t.NotOut == nil {
+				t.NotOut = map[string]time.Time{}
+			}
+			t.NotOut[version] = looked
+		}
+	}
+	return t
 }
 
 // Failed: the last try of v didn't install it.
@@ -302,11 +316,13 @@ func (u Updater) try(ctx context.Context, v string, by Asker) (bool, error) {
 		}
 		return false, nil
 	}
+	if looked, ok := last.NotOut[v]; ok && now.Before(looked.Add(time.Hour)) && by != ByAdmin {
+		return false, nil // not out for Windows an hour ago
+	}
 	running := last.tally(v, now)
 	running.Running = true
 	_ = u.Records.Save(running)
 	fail := func(code int, err error) (bool, error) {
-		u.Log(err.Error())
 		a := last.tally(v, u.Now())
 		a.Code, a.Problem = code, err.Error()
 		a.NotReleased, a.Unsigned = errors.Is(err, release.ErrNotReleased), errors.Is(err, release.ErrUnsigned)
@@ -316,9 +332,17 @@ func (u Updater) try(ctx context.Context, v string, by Asker) (bool, error) {
 		// A version not out for Windows yet was refused before any
 		// install: no failure, and the next ask is tried.
 		if a.NotReleased {
+			if _, said := a.NotOut[v]; !said {
+				u.Log(err.Error())
+			}
+			if a.NotOut == nil {
+				a.NotOut = map[string]time.Time{}
+			}
+			a.NotOut[v] = a.At
 			_ = u.Records.Save(a)
 			return false, err
 		}
+		u.Log(err.Error())
 		if w := a.waits(by); w != nil {
 			w.Failures++
 			w.FailedAt = a.At
@@ -367,6 +391,7 @@ func (u Updater) try(ctx context.Context, v string, by Asker) (bool, error) {
 		*w = Waits{}
 	}
 	done.Said = nil // installed: what is refused now may be new
+	delete(done.NotOut, v)
 	_ = u.Records.Save(done)
 	u.Log("Installed WatchMyMedia " + v)
 	return true, nil

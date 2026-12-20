@@ -37,7 +37,8 @@ type updateBench struct {
 	during    Attempt // the record while the installer ran
 	said      string  // why the installer says it stopped
 	logged    []string
-	fetched   int
+	fetched   int // installers downloaded
+	listed    int // release lists read
 	now       time.Time
 	rec       *memory
 	srv       *httptest.Server
@@ -54,6 +55,7 @@ func newUpdateBench(t *testing.T) *updateBench {
 	b.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/releases.json":
+			b.listed++
 			signed := []byte("WatchMyMedia 3.3.1's installer")
 			sig := base64.StdEncoding.EncodeToString(ed25519.Sign(priv, signed))
 			_, _ = fmt.Fprintf(w, `{"schema": 1, "releases": [{"version": "3.3.1", "channel": "stable", "assets": {"windows-app-amd64":
@@ -245,6 +247,36 @@ func TestEachRefusalIsSaidOnceWhateverComesBetween(t *testing.T) {
 	}
 	if err := b.u.First(ctx, []Ask{{"3.3.1", ByService}}); err != nil || b.rec.a.Said != nil {
 		t.Errorf("%v: kept %q after installing", err, b.rec.a.Said)
+	}
+}
+
+// A version not out for Windows yet is looked for again only after an
+// hour, and said once, whichever other ask comes between; someone at the
+// tray looks at once.
+func TestAVersionNotOutForWindowsIsLookedForHourlyAndSaidOnce(t *testing.T) {
+	ctx := context.Background()
+	b := newUpdateBench(t)
+	asks := []Ask{{"3.3.2", ByService}, {"3.3.5", ByWorker}}
+	for range 3 {
+		b.now = b.now.Add(10 * time.Minute)
+		_ = b.u.First(ctx, asks)
+	}
+	if b.listed != 2 || len(b.logged) != 2 {
+		t.Errorf("read the list %d times, logged %q", b.listed, b.logged)
+	}
+	b.now = b.now.Add(time.Hour)
+	_ = b.u.First(ctx, asks)
+	if b.listed != 4 || len(b.logged) != 2 || !b.rec.a.NotReleased {
+		t.Errorf("after an hour: read the list %d times, logged %q, kept %+v", b.listed, b.logged, b.rec.a)
+	}
+	if err := b.u.Install(ctx, "3.3.2", ByAdmin); err == nil || b.listed != 5 {
+		t.Errorf("asked at the tray: %v, read the list %d times", err, b.listed)
+	}
+	// Forgotten after a week, as a version that never comes out is.
+	b.now = b.now.Add(8 * 24 * time.Hour)
+	_ = b.u.First(ctx, []Ask{{"3.3.1", ByService}})
+	if _, kept := b.rec.a.NotOut["3.3.2"]; kept || len(b.rec.a.NotOut) != 0 {
+		t.Errorf("kept %v", b.rec.a.NotOut)
 	}
 }
 
