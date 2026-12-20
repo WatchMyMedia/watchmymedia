@@ -503,9 +503,19 @@ func TestAnInstallFolderIsCheckedWholeBeforeItIsClosed(t *testing.T) {
 			}
 		}
 		defer func() { secureInstallClosing = nil }()
-		notOurs(t, SecureInstallDir(dir), filepath.Join(dir, "ffmpeg-helper.dll"), fixInstall)
+		err := SecureInstallDir(dir)
 		if renamed == nil {
 			t.Error("a file it checked was renamed away while the folder closed")
+		}
+		notOurs(t, err, filepath.Join(dir, "ffmpeg-helper.dll"), fixInstall)
+	})
+	t.Run("the folder renamed while it closes", func(t *testing.T) {
+		dir := folder(t, nil)
+		var renamed error
+		secureInstallClosing = func(dir string) { renamed = os.Rename(dir, dir+" away") }
+		defer func() { secureInstallClosing = nil }()
+		if err := SecureInstallDir(dir); err != nil || renamed == nil {
+			t.Errorf("the folder was renamed away while it closed: %v, %v", err, renamed)
 		}
 	})
 	// SYSTEM runs nothing from a closed folder that holds anything else,

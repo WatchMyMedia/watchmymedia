@@ -263,9 +263,11 @@ may delete the desktop user's data; silent uninstall keeps it. The worker's own
 files are not that data: every uninstall forgets the worker's key, and, for an
 account with no library, its folder and role (`worker.ClearWithoutLibrary`),
 each step done whatever the others did (`worker.Uninstalled`).
-`-secure-install-dir` holds each file it checked open without delete
-sharing, and lists the folder again once it is closed: a standard user can
-add to it until then. `installDirClosed` checks every file in the folder,
+`-secure-install-dir` holds the folder and each file it checked open without
+delete sharing, and lists the folder again once it is closed: a standard user
+can add to it until then. Windows keeps to a handle's sharing only when the
+handle may read, write, run or delete, so a hold asks for read (or list)
+access too (`openHeld`); one with only permission rights holds nothing. `installDirClosed` checks every file in the folder,
 not just the one SYSTEM runs, and refuses any it doesn't install.
 Folders an uninstall or a switch removes as SYSTEM or an administrator go only
 when they are WatchMyMedia's (`removeOurs`), and `takeOver` never touches a hard
