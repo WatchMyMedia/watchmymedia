@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Network
 import SwiftUI
@@ -404,6 +405,21 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(TitleCase.of("nas-box"), "nas-box")
         XCTAssertEqual(TitleCase.of("studio 2"), "Studio 2")
         XCTAssertEqual(TitleCase.of("macOS server"), "macOS Server")
+
+        // A long name keeps its start and end, and Settings' footer, as
+        // SwiftUI lays it out in the grouped form, fits its 520 points.
+        let long = "the robinson family's media server in the upstairs study"
+        XCTAssertEqual(TitleCase.of(long), "the Robinso…tairs Study")
+        XCTAssertEqual(TitleCase.of(String(repeating: "w", count: 64)).count, TitleCase.longest)
+        XCTAssertEqual(TitleCase.of("media server on the nas"), "Media Server on the Nas", "as long as it gets whole")
+        let footer = HStack {
+            Button("Show Logs") {}.fixedSize()
+            Spacer()
+            Button("Use as a Server…") {}.fixedSize()
+            Button(role: .destructive) {} label: { Text("Leave \(TitleCase.of(long))…") }.fixedSize()
+        }
+        let width = NSHostingView(rootView: Form { footer }.formStyle(.grouped)).fittingSize.width
+        XCTAssertLessThanOrEqual(width, 520, "\(width)")
         XCTAssertEqual(FaultCard.words(.serverBehind(server: "3.2.3", mac: "3.3.0"), server: "Robin's server", code: nil).fixes,
                        [FaultCard.Labelled(label: "Open Robin's Server", fix: .openServer)])
         // The sentences keep the name as the server gives it.
@@ -412,7 +428,8 @@ final class SetupTests: XCTestCase {
         let menu = try String(contentsOf: Self.sources.appendingPathComponent("WorkerMenu.swift"), encoding: .utf8)
         XCTAssertTrue(menu.contains(#"Button("Open \(TitleCase.of(worker.serverName))…")"#))
         let settings = try String(contentsOf: Self.sources.appendingPathComponent("SettingsWindow.swift"), encoding: .utf8)
-        XCTAssertTrue(settings.contains(#"Button("Leave \(TitleCase.of(worker.serverName))…", role: .destructive)"#))
+        XCTAssertTrue(settings.contains(#"Text("Leave \(TitleCase.of(worker.serverName))…").lineLimit(1).truncationMode(.middle)"#),
+                      "a wider name still loses its middle, not its end")
     }
 
     private static let sources = URL(fileURLWithPath: #filePath)

@@ -176,11 +176,15 @@ private struct WorkerSettings: View {
             }
 
             HStack {
-                Button("Show Logs") { NSWorkspace.shared.activateFileViewerSelecting([worker.logURL]) }
+                Button("Show Logs") { NSWorkspace.shared.activateFileViewerSelecting([worker.logURL]) }.fixedSize()
                 Spacer()
-                Button("Use as a Server…") { model.useAsServer() }
+                Button("Use as a Server…") { model.useAsServer() }.fixedSize()
                 if worker.chosen != nil {
-                    Button("Leave \(TitleCase.of(worker.serverName))…", role: .destructive) { model.leaveServer() }
+                    // Its name already shortened; past that, the middle goes.
+                    Button(role: .destructive) { model.leaveServer() } label: {
+                        Text("Leave \(TitleCase.of(worker.serverName))…").lineLimit(1).truncationMode(.middle)
+                    }
+                    .help("Leave \(worker.serverName)")
                 }
             }
         }
