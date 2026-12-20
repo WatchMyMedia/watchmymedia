@@ -113,7 +113,12 @@ sudo dnf install ./watchmymedia.rpm
   are signed with the same key; a `.deb` is not, and apt trusts the repository's signed
   list. Adding the repository first and installing the package from it works too; the
   guides give the lines. To stop using it, add `Enabled: no` to the `.sources` file or set
-  `enabled=0` in the `.repo` file; updates to the package keep that change.
+  `enabled=0` in the `.repo` file; updates to the package keep that change. Deleting the
+  `.sources` file stops it too, and updates leave it deleted; installing the package again
+  after removing it puts it back. Where another file in `/etc/apt` names the repository, as
+  one you wrote, and isn't turned off, the package's own is left out, on an install or an
+  update, set aside as `watchmymedia.sources.dpkg-remove`:
+  apt refuses two entries for one repository that name different keys, and reads no list.
 - **Updating and removing.** New versions come with the system's other updates
   (`sudo apt update && sudo apt upgrade`, or `sudo dnf upgrade --refresh`), and Settings ›
   General › Updates gives the command. Installing a newer file does the same. An update
@@ -129,10 +134,17 @@ sudo dnf install ./watchmymedia.rpm
   have them. All of this is read from the packages: nothing has run on a GPU on Linux yet.
   Without a driver that works, the server transcodes in software, and Settings › Transcoding
   shows which encoder it found.
-- **A transcoding worker.** The packages also install `watchmymedia-worker`, a service that
-  converts plays for a server on another machine. It is off until you put the server's
-  address and a workers key in `/etc/watchmymedia/worker.env` and run
-  `sudo systemctl enable --now watchmymedia-worker`
+- **A transcoding worker.** A machine that only converts plays for a server on another
+  machine takes the `watchmymedia-worker` package instead, from the same repository, for
+  amd64 and arm64. The server's Settings › Transcoding › Add a worker gives the command,
+  `curl --proto '=https' -fsSL https://downloads.watchmy.media/worker | sudo sh -s -- --server ID,ADDRESS,KEY`,
+  which adds the repository, installs the package, names the server, starts the worker and
+  shows the code it asks to join with, for an admin to approve there. It runs as a
+  `watchmymedia-worker` user, with its settings in `/etc/watchmymedia-worker` and its key in
+  `/var/lib/watchmymedia-worker`, and installs its server's version itself. The two packages
+  can't be installed together. The server's package has the worker's service too, off until
+  you turn it on with `sudo systemctl enable --now watchmymedia-worker`, and the same
+  `watchmymedia-worker` user for it, so the worker never runs as the server's user
   ([Transcoding workers](workers.md#the-linux-package)).
 
 ## Mac app
