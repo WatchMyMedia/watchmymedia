@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -200,12 +201,12 @@ func soundTimes(t *testing.T, audio uint32, segs [][]byte) [][]string {
 }
 
 // A request that takes the session's lock after its sound run's ffmpeg has
-// exited, before the session has read what the run made last, takes its
-// sound from that run and starts no other. Before, the run then neither
-// made sound nor had its last pieces, nor was known to have made the
-// sound to the end, and a Windows runner started a second run for a
-// segment of a converted play (TestPackagedPlaysMatchFFmpeg's "mkv late
-// sound to eac3", 2026-12-20).
+// exited, before the session has read the run once more, takes its sound
+// from that run and starts no other. Before, the run then neither made
+// sound nor was known to have made the sound to the end, which only that
+// read says, and a Windows runner started a second run for a segment of
+// a converted play (TestPackagedPlaysMatchFFmpeg's "mkv late sound to
+// eac3", 2026-12-20).
 func TestSoundFromARunJustEnded(t *testing.T) {
 	t.Parallel()
 	ffmpeg := needFFmpeg(t)
@@ -235,9 +236,17 @@ func TestSoundFromARunJustEnded(t *testing.T) {
 		return ran.finished() && ran.sound.finished
 	})
 	// The same run as a request finds it when it takes the lock first: its
-	// ffmpeg has exited, and nothing has read what it made.
+	// pieces read while it ran, its ffmpeg exited, and not yet read that it
+	// made the sound to the end. On Windows a read claims the playlist
+	// (openPlaylist), so the one after the exit finds none and learns only
+	// that; the playlist is removed here on every system, to test the same
+	// thing everywhere.
 	v.mu.Lock()
-	ended := &vodRun{n: ran.n, seg: ran.seg, startUs: ran.startUs, done: make(chan struct{}), sound: &soundIndex{from: ran.sound.from}}
+	_ = os.Remove(ran.path(v.s.Dir, ".m3u8"))
+	sound := *ran.sound
+	sound.finished = false
+	ended := &vodRun{n: ran.n, seg: ran.seg, startUs: ran.startUs, cancel: func() {}, done: make(chan struct{}),
+		init: ran.init, listed: ran.listed, plOffset: ran.plOffset, plLast: ran.plLast, sound: &sound}
 	close(ended.done)
 	v.soundRuns, v.soundRun = []*vodRun{ended}, ended
 	got := v.soundServingLocked(0, math.MaxInt64)
