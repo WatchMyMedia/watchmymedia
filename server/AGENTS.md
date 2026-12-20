@@ -1217,7 +1217,11 @@ ffmpeg's muxer does. A run's edit list places it to the millisecond, so its
 times are snapped onto that grid (`soundIndex.gridSnap`). A request takes
 its sound from a run that has it before the one still making it, and the
 sound goes on from a stopped run only when no other run has or makes it
-(`TestSoundGoesOnOnce`). `TestPackagedSoundGoesOnAfterPausesAndSeeks` holds a
+(`TestSoundGoesOnOnce`). A sound run's ffmpeg exits before the session
+reads what it made last (`watchSound` waits for the lock that a seek holds
+while it waits for the run), so a request that finds the session's run
+ended and unread reads it first (`readLast`, `TestSoundFromARunJustEnded`):
+it once started a second run there. `TestPackagedSoundGoesOnAfterPausesAndSeeks` holds a
 play through pauses, seeks and deleted sound to the times of a play
 straight through. A Matroska file's
 decode times and sound grid are worked out as ffmpeg's are, from each
