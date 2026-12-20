@@ -330,13 +330,18 @@ func TestALinkRedeemsOnlyWhatThisPCAwaits(t *testing.T) {
 		opened  string // the request whose page setup opened, if any
 		lapsed  bool   // that was longer ago than a request waits
 		taken   bool
+		// meanwhile opens another request's page while the program is
+		// asked, before an administrator's step would be.
+		meanwhile bool
 	}{
-		{"the request it waits on", StateWaiting, testRequest, testRequest, false, true},
-		{"another request, while waiting", StateWaiting, other, testRequest, false, false},
-		{"another request whose page it opened", StateWaiting, other, other, false, false},
-		{"joined, not waiting", StateJoined, testRequest, testRequest, false, false},
-		{"no page opened here", StateWaiting, testRequest, "", false, false},
-		{"opened longer ago than a request waits", StateWaiting, testRequest, testRequest, true, false},
+		{"the request it waits on", StateWaiting, testRequest, testRequest, false, true, false},
+		{"the request it waits on, after another's page was opened", StateWaiting, testRequest, other, false, false, false},
+		{"another's page opened while the program was asked", StateWaiting, testRequest, testRequest, false, false, true},
+		{"another request, while waiting", StateWaiting, other, testRequest, false, false, false},
+		{"another request whose page it opened", StateWaiting, other, other, false, false, false},
+		{"joined, not waiting", StateJoined, testRequest, testRequest, false, false, false},
+		{"no page opened here", StateWaiting, testRequest, "", false, false, false},
+		{"opened longer ago than a request waits", StateWaiting, testRequest, testRequest, true, false, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if c.lapsed {
@@ -376,6 +381,11 @@ func TestALinkRedeemsOnlyWhatThisPCAwaits(t *testing.T) {
 			if c.opened != "" {
 				ctl.Approving(c.opened)
 			}
+			if c.meanwhile {
+				f.mu.Lock()
+				f.during = map[string]func(){"/api/control/redeem": func() { ctl.Approving(other) }}
+				f.mu.Unlock()
+			}
 			w, stop := context.WithTimeout(context.Background(), 10*time.Second)
 			defer stop()
 			if err := ctl.Redeem(w, Grant{Request: c.request, Grant: testGrant}); err != nil {
@@ -384,7 +394,7 @@ func TestALinkRedeemsOnlyWhatThisPCAwaits(t *testing.T) {
 			f.mu.Lock()
 			_, sent := f.bodies["/api/control/redeem"]
 			f.mu.Unlock()
-			if sent != c.taken || (admin == 1) != c.taken || admin > 1 {
+			if sent != (c.taken || c.meanwhile) || (admin == 1) != c.taken || admin > 1 {
 				t.Errorf("sent to the program: %v; administrator's steps: %d", sent, admin)
 			}
 		})

@@ -119,6 +119,7 @@ type fake struct {
 	refuse  map[string]int    // path → status to answer with
 	why     map[string]string // path → the refusal's code, not_local unless set
 	once    map[string]bool   // path → refused the next time only
+	during  map[string]func() // path → runs as it is asked, before the answer
 }
 
 func newFake(t *testing.T) *fake {
@@ -157,7 +158,11 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 	if f.once[r.URL.Path] {
 		delete(f.refuse, r.URL.Path)
 	}
+	during := f.during[r.URL.Path]
 	f.mu.Unlock()
+	if during != nil {
+		during()
+	}
 	if code != 0 {
 		w.WriteHeader(code)
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": why})
