@@ -103,6 +103,10 @@ func (Mac) Writable(app, dir string) error {
 	return nil
 }
 
+// freed, when set, is called once Stage has freed the mount point, before
+// it makes it; tests stand in.
+var freed func(mnt string)
+
 // Stage mounts dmg read-only, out of sight and without opening anything, at
 // mnt, a folder made new in the private folder, copies the app in it to
 // dest with ditto, and detaches it whatever happens.
@@ -110,6 +114,11 @@ func (Mac) Stage(ctx context.Context, dmg, mnt, dest string) (err error) {
 	if err := freeMountPoint(ctx, mnt); err != nil {
 		return fail(CodeFailed, "the mount point: %w", err)
 	}
+	if freed != nil {
+		freed(mnt)
+	}
+	// Made new: what was put there since (a folder, a link to one
+	// elsewhere) is never mounted on.
 	if err := os.Mkdir(mnt, 0o700); err != nil {
 		return fail(CodeFailed, "the mount point: %w", err)
 	}
@@ -244,6 +253,10 @@ func freeMountPoint(_ context.Context, mnt string) error {
 	return os.RemoveAll(mnt)
 }
 
+// owning, when set, is called with each path Own has looked at, before it
+// changes it; tests stand in.
+var owning func(path string)
+
 // Own gives everything at path, which the installer just made from a
 // checked image, the owner and group of the installed app, following no
 // link (a link is given them itself), and takes write away from its group
@@ -266,6 +279,9 @@ func (Mac) Own(path, app string) error {
 		var cur unix.Stat_t
 		if err := unix.Lstat(p, &cur); err != nil {
 			return err
+		}
+		if owning != nil {
+			owning(p)
 		}
 		if cur.Uid != uid || cur.Gid != gid {
 			if err := unix.Lchown(p, int(uid), int(gid)); err != nil {
@@ -311,8 +327,18 @@ func syncFile(p string) error {
 		return err
 	}
 	defer func() { _ = unix.Close(fd) }()
-	return unix.Fsync(fd)
+	return fsync(fd)
 }
+
+// fsync writes what fd has open to the disk, and fullFsync has the disk
+// write out its cache; tests stand in.
+var (
+	fsync     = unix.Fsync
+	fullFsync = func(fd int) error {
+		_, err := unix.FcntlInt(uintptr(fd), unix.F_FULLFSYNC, 0)
+		return err
+	}
+)
 
 // fullSync has the disk p is on write out its cache: fsync on macOS leaves
 // what it wrote in the drive's (F_FULLFSYNC).
@@ -322,8 +348,7 @@ func fullSync(p string) error {
 		return err
 	}
 	defer func() { _ = unix.Close(fd) }()
-	_, err = unix.FcntlInt(uintptr(fd), unix.F_FULLFSYNC, 0)
-	return err
+	return fullFsync(fd)
 }
 
 // Check refuses the staged app unless it is the release asked for, signed
@@ -438,10 +463,10 @@ func (Mac) Swap(from *os.File, name string, to *os.File, toName string) error {
 		}
 		return fail(CodeFailed, "swapping in the new app: %w", err)
 	}
-	if err := errors.Join(unix.Fsync(f), unix.Fsync(t)); err != nil {
+	if err := errors.Join(fsync(f), fsync(t)); err != nil {
 		return fail(CodeFailed, "writing the swap to the disk: %w", err)
 	}
-	if _, err := unix.FcntlInt(uintptr(t), unix.F_FULLFSYNC, 0); err != nil {
+	if err := fullFsync(t); err != nil {
 		return fail(CodeFailed, "writing the swap to the disk: %w", err)
 	}
 	return nil

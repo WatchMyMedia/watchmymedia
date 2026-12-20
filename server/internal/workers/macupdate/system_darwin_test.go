@@ -18,6 +18,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 const testID = "media.watchmy.test"
@@ -440,5 +442,97 @@ func TestPlistStrings(t *testing.T) {
 	}
 	if len(info) != 1 || info["CFBundleShortVersionString"] != "3.3.1" {
 		t.Errorf("%v", info)
+	}
+}
+
+// syncs records, by identity, what is written to the disk and what has
+// the disk write out its cache, in order, and still does both.
+func syncs(t *testing.T) *[]string {
+	t.Helper()
+	var did []string
+	was, wasFull := fsync, fullFsync
+	t.Cleanup(func() { fsync, fullFsync = was, wasFull })
+	of := func(fd int) string {
+		var st unix.Stat_t
+		if err := unix.Fstat(fd, &st); err != nil {
+			t.Error(err)
+		}
+		return fmt.Sprint(st.Dev, ":", st.Ino)
+	}
+	fsync = func(fd int) error { did = append(did, "fsync "+of(fd)); return was(fd) }
+	fullFsync = func(fd int) error { did = append(did, "full "+of(fd)); return wasFull(fd) }
+	return &did
+}
+
+// identity is what syncs names path as, not following a link.
+func identity(t *testing.T, path string) string {
+	t.Helper()
+	var st unix.Stat_t
+	if err := unix.Lstat(path, &st); err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprint(st.Dev, ":", st.Ino)
+}
+
+// Sync writes every file and folder of the copy to the disk, links aside,
+// and then has the disk write out its cache: power lost after the swap
+// can't leave the new app short.
+func TestSyncWritesEveryFileThenTheDisk(t *testing.T) {
+	app := filepath.Join(t.TempDir(), AppName)
+	files := []string{app, filepath.Join(app, "Contents"), filepath.Join(app, "Contents", "Info.plist"), filepath.Join(app, "Contents", "MacOS"), filepath.Join(app, "Contents", "MacOS", "tool")}
+	for _, d := range []string{files[1], files[3]} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{files[2], files[4]} {
+		if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("MacOS/tool", filepath.Join(app, "Contents", "link")); err != nil {
+		t.Fatal(err)
+	}
+	did := syncs(t)
+	if err := (Mac{}).Sync(app); err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for _, f := range files {
+		want = append(want, "fsync "+identity(t, f))
+	}
+	want = append(want, "full "+identity(t, app))
+	if !slices.Equal(*did, want) {
+		t.Errorf("wrote %v, want %v", *did, want)
+	}
+}
+
+// Swap writes both folders to the disk, then has the disk write out its
+// cache.
+func TestSwapWritesBothFoldersThenTheDisk(t *testing.T) {
+	root := t.TempDir()
+	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
+	for _, d := range []string{filepath.Join(a, "x"), filepath.Join(b, "y")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ha, err := holdDir(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ha.Close()
+	hb, err := holdDir(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hb.Close()
+	did := syncs(t)
+	if err := (Mac{}).Swap(ha, "x", hb, "y"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"fsync " + identity(t, a), "fsync " + identity(t, b), "full " + identity(t, b)}
+	if !slices.Equal(*did, want) {
+		t.Errorf("wrote %v, want %v", *did, want)
 	}
 }

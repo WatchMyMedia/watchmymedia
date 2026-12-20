@@ -300,6 +300,22 @@ func TestTheWorkerIsToldOnlyOnLoopback(t *testing.T) {
 			}
 		}
 	}
+	// Nor https, though a server there answers and the client trusts it:
+	// the worker's control address is plain http on loopback.
+	tlsSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		heard <- r.Header.Get("Authorization")
+	}))
+	defer tlsSrv.Close()
+	dir := t.TempDir()
+	b, _ := json.Marshal(map[string]string{"address": tlsSrv.URL, "token": "secret"})
+	if err := os.WriteFile(filepath.Join(dir, "control.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := NewApp(&Installer{}, dir, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	a.client.Transport = tlsSrv.Client().Transport
+	if err := a.post(Progress{Version: "3.3.1", State: StateDownloading}); err == nil {
+		t.Errorf("%s: told", tlsSrv.URL)
+	}
 	select {
 	case got := <-heard:
 		t.Errorf("a refused address was sent to: %q", got)

@@ -369,6 +369,67 @@ func TestOwnGivesTheAppsOwnerAndTakesWriteAway(t *testing.T) {
 	}
 }
 
+// As the person logged in, a copy can't be given another account: an app
+// that isn't theirs (as one an administrator installed as root) is refused
+// rather than replaced with a copy that is theirs.
+func TestOwnRefusesWhatItCantGiveTheAppsOwner(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can give any owner")
+	}
+	var st unix.Stat_t
+	if err := unix.Lstat("/usr", &st); err != nil || int(st.Uid) == os.Geteuid() {
+		t.Skipf("/usr isn't another account's: %v", err)
+	}
+	staged := filepath.Join(t.TempDir(), AppName)
+	if err := os.MkdirAll(filepath.Join(staged, "Contents"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := (Mac{}).Own(staged, "/usr"); CodeOf(err) != CodeNotWritable {
+		t.Errorf("given to %d:%d: %v", st.Uid, st.Gid, err)
+	}
+}
+
+// A file of the copy swapped for a link after Own looked at it (by another
+// process, as the copy is written) is changed as the link, never through
+// it: what it leads to keeps its mode.
+func TestOwnChangesNothingThroughALinkSwappedIn(t *testing.T) {
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	app := filepath.Join(root, "Applications", AppName)
+	if err := os.MkdirAll(app, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(root, "outside")
+	staged := filepath.Join(root, "stage", AppName)
+	file := filepath.Join(staged, "Contents", "file")
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{outside, file} {
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(p, 0o666); err != nil {
+			t.Fatal(err)
+		}
+	}
+	owning = func(p string) {
+		if p != file {
+			return
+		}
+		if err := os.Remove(file); err != nil {
+			t.Error(err)
+		}
+		if err := os.Symlink(outside, file); err != nil {
+			t.Error(err)
+		}
+	}
+	t.Cleanup(func() { owning = nil })
+	_ = (Mac{}).Own(staged, app)
+	if fi, err := os.Stat(outside); err != nil || fi.Mode().Perm() != 0o666 {
+		t.Errorf("what the link leads to was changed: %v %v", fi.Mode(), err)
+	}
+}
+
 // As the person logged in, an app whose group they aren't in (made in
 // /Users/Shared or /private/tmp, where what is made takes the folder's
 // group, wheel) is replaced all the same: the copy keeps their group.
@@ -743,4 +804,31 @@ func TestTheNextStartPutsBackAnAppWrittenAfterItsChecks(t *testing.T) {
 	if tr := rec.try("3.3.1"); tr == nil || tr.Code != CodeNotSigned {
 		t.Errorf("recorded %+v", tr)
 	}
+}
+
+// The image is mounted only on a mount point made new: a folder, or a link
+// to one elsewhere, put there once the last was freed is never mounted on.
+func TestTheMountPointIsMadeNew(t *testing.T) {
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	elsewhere := filepath.Join(root, "elsewhere")
+	if err := os.Mkdir(elsewhere, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, put := range map[string]func(mnt string) error{
+		"a folder":      func(mnt string) error { return os.Mkdir(mnt, 0o700) },
+		"a link to one": func(mnt string) error { return os.Symlink(elsewhere, mnt) },
+	} {
+		mnt := filepath.Join(root, "mount")
+		_ = os.RemoveAll(mnt)
+		freed = func(m string) {
+			if err := put(m); err != nil {
+				t.Error(err)
+			}
+		}
+		err := (Mac{}).Stage(t.Context(), filepath.Join(root, "none.dmg"), mnt, filepath.Join(root, "stage", AppName))
+		if err == nil || !strings.Contains(err.Error(), "the mount point") {
+			t.Errorf("%s at the mount point: %v", name, err)
+		}
+	}
+	freed = nil
 }
