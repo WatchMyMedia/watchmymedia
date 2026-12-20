@@ -577,6 +577,16 @@ final class SetupTests: XCTestCase {
         let twins = FaultCard.styled(FaultCard.words(.twoServers(addresses: ["192.0.2.10", "192.0.2.11"]), server: "Robin's server", code: nil))
         XCTAssertEqual(twins.runs.filter { $0.inlinePresentationIntent == .code }.map { String(twins[$0.range].characters) },
                        ["192.0.2.10", "192.0.2.11"])
+        // Each where it stands, one the start of another included.
+        func code(_ styled: AttributedString) -> [String] {
+            styled.runs.filter { $0.inlinePresentationIntent == .code }.map { String(styled[$0.range].characters) }
+        }
+        let prefix = FaultCard.styled(FaultCard.words(.twoServers(addresses: ["192.0.2.10", "192.0.2.1"]), server: "Robin's server", code: nil))
+        XCTAssertEqual(code(prefix), ["192.0.2.10", "192.0.2.1"])
+        XCTAssertEqual(String(prefix.characters), "Machines at 192.0.2.10 and 192.0.2.1 both announce Robin's server, so this Mac joins neither. One may be a copy of the server. Choose the one that's yours.")
+        let twice = FaultCard.styled(FaultCard.Words(title: "", text: "Open 192.0.2.1, not 192.0.2.10 or 192.0.2.1.", mark: .problem, fixes: [],
+                                                     code: ["192.0.2.1"]))
+        XCTAssertEqual(code(twice), ["192.0.2.1", "192.0.2.1"])
         XCTAssertEqual(changed.text, "Something at 192.0.2.10 answers as Robin's server, but not with the key this Mac trusts. If Robin's server was reinstalled or restored from a backup, ask to join it again. If not, leave this Mac as it is.")
         XCTAssertEqual(changed.fixes.map(\.fix), [.askAgain])
 

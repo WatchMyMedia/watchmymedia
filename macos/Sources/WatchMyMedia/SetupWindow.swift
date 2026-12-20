@@ -565,14 +565,24 @@ struct FaultCard: View {
         var code: [String] = []
     }
 
-    /// The card's text, with what it names to type or look for set as code.
+    /// The card's text, with what it names to type or look for set as code
+    /// wherever it stands whole: 192.0.2.1 inside 192.0.2.10 isn't it.
     static func styled(_ words: Words) -> AttributedString {
         var text = AttributedString(words.text)
-        for code in words.code {
-            if let found = text.range(of: code) { text[found].inlinePresentationIntent = .code }
+        for code in Set(words.code) where !code.isEmpty {
+            var from = text.startIndex
+            while let found = text[from...].range(of: code) {
+                from = found.upperBound
+                let before = found.lowerBound > text.startIndex ? text.characters[text.characters.index(before: found.lowerBound)] : nil
+                let after = found.upperBound < text.endIndex ? text.characters[found.upperBound] : nil
+                guard !(before.map(continuesCode) ?? false), !(after.map(continuesCode) ?? false) else { continue }
+                text[found].inlinePresentationIntent = .code
+            }
         }
         return text
     }
+
+    private static func continuesCode(_ character: Character) -> Bool { character.isLetter || character.isNumber }
 
     /// What a card is: a problem, something to see to, or a wait that
     /// passes by itself, marked in the yellow of the menu's dot for the
