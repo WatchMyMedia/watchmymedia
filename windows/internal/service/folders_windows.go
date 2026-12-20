@@ -55,13 +55,7 @@ func secureDir(dir, sddl string, owners ...*windows.SID) error {
 	if err != nil {
 		return err
 	}
-	sa := windows.SecurityAttributes{SecurityDescriptor: sd}
-	sa.Length = uint32(unsafe.Sizeof(sa))
-	p, err := windows.UTF16PtrFromString(dir)
-	if err != nil {
-		return err
-	}
-	err = windows.CreateDirectory(p, &sa)
+	err = makeDir(dir, sd)
 	if err == nil || !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
 		return err
 	}
@@ -85,6 +79,19 @@ func secureDir(dir, sddl string, owners ...*windows.SID) error {
 		return &NotOursError{dir, "was made by another account, which could still change who may open it", fixOwner}
 	}
 	return setSecurity(h, sd)
+}
+
+// makeDir makes dir with sd's owner and permissions, in the call that
+// makes it: no one else ever has it open. ERROR_ALREADY_EXISTS when
+// something is there.
+func makeDir(dir string, sd *windows.SECURITY_DESCRIPTOR) error {
+	sa := windows.SecurityAttributes{SecurityDescriptor: sd}
+	sa.Length = uint32(unsafe.Sizeof(sa))
+	p, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		return err
+	}
+	return windows.CreateDirectory(p, &sa)
 }
 
 // trustedOwner: SYSTEM, Administrators or one of owners. Anyone else could

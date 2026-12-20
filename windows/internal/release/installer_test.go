@@ -76,7 +76,8 @@ func TestTheInstallerChecksBeforeItStopsAndPutsBackWhenItFails(t *testing.T) {
 	}
 	main := nsi[strings.Index(nsi, `Section "WatchMyMedia" Main`):]
 	main = main[:strings.Index(main, "SectionEnd")]
-	order := []string{"-secure-install-dir", "-desktop-action stop", "-check-install-idle", "-service stop", "-service worker-stop", `MoveAside "WatchMyMedia.exe"`, `File "${APPDIR}\WatchMyMedia.exe"`, "WriteUninstaller", "-service update-task"}
+	order := []string{"-secure-install-dir", "-desktop-action stop", "-check-install-idle", "-service stop", "-service worker-stop", "-move-install-dir-aside",
+		`MoveAside "WatchMyMedia.exe"`, `File "${APPDIR}\WatchMyMedia.exe"`, "WriteUninstaller", "-remove-old-install-dir", "-service update-task"}
 	at := 0
 	for _, step := range order {
 		i := strings.Index(main[at:], step)
@@ -114,7 +115,8 @@ func TestTheInstallerChecksBeforeItStopsAndPutsBackWhenItFails(t *testing.T) {
 	if strings.Contains(before, "$INSTDIR\\") || !strings.Contains(before, own) {
 		t.Error("the installer runs something from its folder before checking it")
 	}
-	for _, step := range []string{"-install-dir \"$INSTDIR\" -desktop-action stop", "-install-dir \"$INSTDIR\" -check-install-idle", "-service stop", "-service worker-stop"} {
+	for _, step := range []string{"-install-dir \"$INSTDIR\" -desktop-action stop", "-install-dir \"$INSTDIR\" -check-install-idle", "-service stop", "-service worker-stop",
+		"-move-install-dir-aside \"$INSTDIR\"", "-remove-old-install-dir \"$Aside\""} {
 		if !strings.Contains(main, own+step) {
 			t.Errorf("the installer doesn't run %s from its own copy", step)
 		}
@@ -130,5 +132,42 @@ func TestTheInstallerChecksBeforeItStopsAndPutsBackWhenItFails(t *testing.T) {
 	if !strings.HasPrefix(written[strings.Index(written, "\n")+1:], " ${If} ${Errors}\n  !insertmacro Stop ") ||
 		!strings.Contains(main, "ClearErrors\n WriteUninstaller") {
 		t.Error("an uninstaller the installer couldn't write doesn't stop it")
+	}
+}
+
+// A folder the PC's users could change already (-secure-install-dir's 2)
+// is never closed in place: once nothing runs from it, it goes aside
+// whole and the files are written into a new folder. If the install then
+// stops, nothing is put back and nothing starts again, and every stop says
+// so, naming the folder aside once there is one.
+func TestAFolderThePCsUsersCouldChangeIsMovedAsideAndNothingInItStarts(t *testing.T) {
+	nsi := readInstaller(t, "installer.nsi")
+	main := nsi[strings.Index(nsi, `Section "WatchMyMedia" Main`):]
+	main = main[:strings.Index(main, "SectionEnd")]
+	for _, want := range []string{"${If} $0 == 2\n  StrCpy $OpenFolder 1\n  StrCpy $AfterStop \" Nothing in $INSTDIR was started again",
+		"-move-install-dir-aside \"$INSTDIR\"'\n  Pop $0\n  Pop $1\n  ${If} $0 != 0\n   !insertmacro Stop \"$1\"\n  ${EndIf}\n  StrCpy $Aside $1",
+		"is kept aside as $Aside, and nothing in it was started again."} {
+		if !strings.Contains(main, want) {
+			t.Errorf("the install doesn't %q", want)
+		}
+	}
+	// Moved after everything that runs from it has stopped, before any file
+	// is written.
+	if strings.Index(main, "-move-install-dir-aside") < strings.LastIndex(main, "-service worker-stop") ||
+		strings.Index(main, "-move-install-dir-aside") > strings.Index(main, `File "${APPDIR}`) {
+		t.Error("the folder goes aside while something may still run from it, or after files are written")
+	}
+	stop := nsi[strings.Index(nsi, "!macro Stop TEXT"):]
+	stop = stop[:strings.Index(stop, "!macroend")]
+	if strings.Count(stop, `"${TEXT}$AfterStop"`) != 2 {
+		t.Error("a stop doesn't say what stayed stopped")
+	}
+	failed := nsi[strings.Index(nsi, "Function .onInstFailed"):]
+	failed = failed[:strings.Index(failed, "FunctionEnd")]
+	if !strings.HasPrefix(failed[strings.Index(failed, "\n ${If}"):], "\n ${If} $OpenFolder == 1\n  Return\n ${EndIf}") {
+		t.Error(".onInstFailed puts back or starts something from a folder the PC's users could change")
+	}
+	if !strings.Contains(nsi, " StrCpy $OpenFolder 0\n StrCpy $Aside \"\"\n StrCpy $AfterStop \"\"") {
+		t.Error("the installer doesn't start out with nothing moved aside")
 	}
 }

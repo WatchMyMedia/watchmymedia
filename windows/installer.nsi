@@ -69,6 +69,14 @@ Var StoppedDesktop
 Var StoppedServer
 Var StoppedWorker
 Var MovedAside
+; OpenFolder: the PC's users could change the folder installed in, so it
+; goes aside whole rather than being closed, and nothing in it starts
+; again. Aside is where it went.
+Var OpenFolder
+Var Aside
+; AfterStop is what each stop adds: what stayed stopped, and where the old
+; folder is.
+Var AfterStop
 ; ReasonFile is where a silent install, as the update task runs, writes why
 ; it stopped (/REASON=): the task keeps it with the installer's code.
 Var ReasonFile
@@ -100,8 +108,8 @@ UninstPage custom un.DataPage un.DataLeave
 ; Stop ends an install that can't go on, saying why: in a window, and for
 ; the update task, which runs it silently, in its /REASON= file.
 !macro Stop TEXT
- MessageBox MB_ICONSTOP "${TEXT}" /SD IDOK
- Push "${TEXT}"
+ MessageBox MB_ICONSTOP "${TEXT}$AfterStop" /SD IDOK
+ Push "${TEXT}$AfterStop"
  Call Said
  SetErrorLevel 1
  Abort
@@ -148,6 +156,11 @@ FunctionEnd
 ; copy. It stops nothing before it has checked the folder, so after a
 ; refusal nothing starts from it.
 Function .onInstFailed
+ ; From a folder the PC's users could change, nothing is put back or
+ ; started again: what is in it may not be what was installed.
+ ${If} $OpenFolder == 1
+  Return
+ ${EndIf}
  ${If} $MovedAside == 1
   !insertmacro PutBack "WatchMyMedia.exe"
   !insertmacro PutBack "watchmymedia-server.exe"
@@ -216,6 +229,9 @@ Function .onInit
  StrCpy $StoppedServer 0
  StrCpy $StoppedWorker 0
  StrCpy $MovedAside 0
+ StrCpy $OpenFolder 0
+ StrCpy $Aside ""
+ StrCpy $AfterStop ""
  StrCpy $StartMode 1
  StrCpy $WelcomeText "WatchMyMedia runs your media server, or converts video for one, from the notification area.$\r$\n$\r$\nAn update stops playback while files are replaced. Your library and settings stay in your Windows user account."
  StrCpy $FinishText "WatchMyMedia has been installed on this PC."
@@ -255,11 +271,15 @@ Section "WatchMyMedia" Main
  ; SYSTEM runs these files: only administrators may change the folder, and
  ; nothing another account made, or a link, is installed beside. Checked
  ; first, from the installer's own copy: until then nothing runs from the
- ; folder, which anyone may have put a program in.
+ ; folder, which anyone may have put a program in. One the PC's users
+ ; could change already (2) goes aside below, once nothing runs from it.
  nsExec::ExecToStack '"$PLUGINSDIR\platform-check.exe" -no-browser -secure-install-dir "$INSTDIR"'
  Pop $0
  Pop $1
- ${If} $0 != 0
+ ${If} $0 == 2
+  StrCpy $OpenFolder 1
+  StrCpy $AfterStop " Nothing in $INSTDIR was started again, as the PC's users could change it."
+ ${ElseIf} $0 != 0
   !insertmacro Stop "$1"
  ${EndIf}
  IfFileExists "$INSTDIR\WatchMyMedia.exe" 0 stopped
@@ -292,6 +312,22 @@ Section "WatchMyMedia" Main
    ${EndIf}
   ${EndIf}
  stopped:
+ ; A folder the PC's users could change is never closed in place: what
+ ; they opened in it before would outlast the close. It goes aside whole,
+ ; and every file is written new, in a new folder closed from its making.
+ ${If} $OpenFolder == 1
+  nsExec::ExecToStack '"$PLUGINSDIR\platform-check.exe" -no-browser -move-install-dir-aside "$INSTDIR"'
+  Pop $0
+  Pop $1
+  ${If} $0 != 0
+   !insertmacro Stop "$1"
+  ${EndIf}
+  StrCpy $Aside $1
+  StrCpy $AfterStop ""
+  ${If} $Aside != ""
+   StrCpy $AfterStop " The folder that was there, which the PC's users could change, is kept aside as $Aside, and nothing in it was started again."
+  ${EndIf}
+ ${EndIf}
  ; A running program's file can be renamed, never replaced: the app that
  ; runs an update is still running it, and waits for this installer.
  !insertmacro MoveAside "WatchMyMedia.exe"
@@ -327,6 +363,16 @@ Section "WatchMyMedia" Main
  !insertmacro Forget "ffmpeg.exe"
  !insertmacro Forget "ffprobe.exe"
  !insertmacro Forget "WinSparkle.dll"
+ ; And the folder moved aside, but for what isn't WatchMyMedia's or is
+ ; still in use, which it names.
+ ${If} $Aside != ""
+  nsExec::ExecToStack '"$PLUGINSDIR\platform-check.exe" -no-browser -remove-old-install-dir "$Aside"'
+  Pop $0
+  Pop $1
+  ${If} $0 != 0
+   DetailPrint "$1"
+  ${EndIf}
+ ${EndIf}
  WriteRegStr HKLM "Software\WatchMyMedia" "InstallLocation" "$INSTDIR"
  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\WatchMyMedia" "DisplayName" "WatchMyMedia"
  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\WatchMyMedia" "DisplayVersion" "${VERSION}"

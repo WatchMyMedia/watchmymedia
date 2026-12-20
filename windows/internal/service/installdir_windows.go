@@ -2,8 +2,10 @@ package service
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"unsafe"
@@ -17,8 +19,10 @@ import (
 // but a folder chosen elsewhere, such as C:\WatchMyMedia, takes C:\'s grant
 // to every signed-in user to change what's in it, and one of them could
 // put their own program in WatchMyMedia's place. The installer has
-// SecureInstallDir close it before it copies a file, and the services and
-// the update task refuse a folder that is still open (installDirClosed).
+// SecureInstallDir close it before it copies a file, or, when the PC's
+// users could change it already, MoveInstallDirAside put a new one in its
+// place, and the services and the update task refuse a folder that is
+// still open (installDirClosed).
 // Both refuse a folder under one the PC's users could rename, since they
 // could then put a folder of their own in its place (aboveClosed).
 const installSDDL = "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"
@@ -36,19 +40,25 @@ const fixInstall = "Install WatchMyMedia in Program Files, or in a new folder at
 var installFiles = []string{"WatchMyMedia.exe", "watchmymedia-server.exe", "ffmpeg.exe", "ffprobe.exe", "VERSION",
 	"FFMPEG-LICENSE.md", "WinSparkle.dll", "WINSPARKLE-LICENSE.txt", "WINSPARKLE-VERSION", "uninstall.exe"}
 
-// SecureInstallDir makes dir, or closes it when it exists: only SYSTEM and
-// Administrators may change it, and the PC's users may run what is in it.
-// It closes only a folder of its own: a new one, one that is empty, or
-// WatchMyMedia's install (InstallLocation's, or with WatchMyMedia.exe in
-// it) holding only installFiles. It refuses one of Windows' own folders or
-// a drive (systemFolder), a folder with anything else in it, and a folder
-// or file another account made or that is a link or has another name, and
-// checks all of that before it changes anything, so a refusal leaves
-// everything as it was. Until the folder is closed, the PC's users may
-// still add to it: each file checked is held so that no one can write,
-// rename or delete it, and one someone has open to write is refused; once
-// the folder is closed it is listed again, and anything that came
-// meanwhile is refused.
+// SecureInstallDir makes dir, or closes it again when it exists: only
+// SYSTEM and Administrators may change it, and the PC's users may run what
+// is in it. It closes only a folder of its own: a new one, one that is
+// empty, or WatchMyMedia's install (InstallLocation's, or with
+// WatchMyMedia.exe in it) holding only installFiles. It refuses one of
+// Windows' own folders or a drive (systemFolder), a folder with anything
+// else in it, and a folder or file another account made or that is a link
+// or has another name, and checks all of that before it changes anything,
+// so a refusal leaves everything as it was. Each file checked is held so
+// that no one can write, rename or delete it meanwhile, and one someone has
+// open to write is refused; once the folder is closed it is listed again,
+// and anything that came meanwhile is refused.
+//
+// A folder the PC's users could change, or with a file in it they could,
+// it never closes: what they opened in it before would outlast the close,
+// a file mapped to write or a handle that changes permissions. It changes
+// nothing and answers ErrOpenInstallDir, and the installer has
+// MoveInstallDirAside put the folder aside whole, once nothing runs from
+// it, and installs in a new one.
 func SecureInstallDir(dir string) error {
 	dir = filepath.Clean(dir)
 	if why := systemFolder(dir); why != "" {
@@ -80,6 +90,14 @@ func SecureInstallDir(dir string) error {
 	if len(entries) > 0 && !installedIn(dir, entries) {
 		return &NotOursError{dir, "has files in it, and isn't where WatchMyMedia is installed", fixInstall}
 	}
+	for _, e := range entries {
+		if !installFile(e.Name()) {
+			return &NotOursError{filepath.Join(dir, e.Name()), "isn't WatchMyMedia's", fixInstall}
+		}
+	}
+	if err := closedAlready(h); err != nil {
+		return err
+	}
 	type file struct {
 		h windows.Handle
 		p string
@@ -92,9 +110,6 @@ func SecureInstallDir(dir string) error {
 	}()
 	for _, e := range entries {
 		f := filepath.Join(dir, e.Name())
-		if !installFile(e.Name()) {
-			return &NotOursError{f, "isn't WatchMyMedia's", fixInstall}
-		}
 		// Sharing only read: a file someone has open to write, or to
 		// delete, can't be held, and no one opens one so while it is.
 		fh, err := openHeld(f, windows.FILE_READ_DATA|windows.READ_CONTROL|windows.WRITE_DAC|windows.WRITE_OWNER, windows.FILE_SHARE_READ)
@@ -106,6 +121,9 @@ func SecureInstallDir(dir string) error {
 		}
 		files = append(files, file{fh, f})
 		if err := plainFile(fh, f); err != nil {
+			return err
+		}
+		if err := closedAlready(fh); err != nil {
 			return err
 		}
 	}
@@ -142,6 +160,195 @@ func SecureInstallDir(dir string) error {
 		}
 	}
 	return nil
+}
+
+// ErrOpenInstallDir: the install folder, or a file in it, is open to the
+// PC's users, so it is moved aside rather than closed (SecureInstallDir).
+var ErrOpenInstallDir = errors.New("the PC's users could change the folder WatchMyMedia is installed in")
+
+// closedAlready: the open file or folder h is closed to the PC's users
+// already; ErrOpenInstallDir when it isn't.
+func closedAlready(h windows.Handle) error {
+	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return err
+	}
+	open, err := lets(sd, trustedInstaller)
+	if err == nil && open {
+		err = ErrOpenInstallDir
+	}
+	return err
+}
+
+// MoveInstallDirAside moves dir, an install folder the PC's users could
+// change (ErrOpenInstallDir), aside whole, beside it as "NAME (old)", and
+// makes a new folder in its place, closed from its making, for the
+// installer to write every file new: nothing anyone opened in the old one
+// reaches the new. It moves the very folder it checks, through the handle
+// it checks, and only a plain folder SYSTEM, Administrators or Windows own,
+// so never another account's folder put in its place meanwhile. The folder
+// aside is where it answers, or "" when it held nothing and was removed.
+// When Windows won't move it, most often because a program has something
+// in it open, nothing has changed (InUseError).
+func MoveInstallDirAside(dir string) (string, error) {
+	dir = filepath.Clean(dir)
+	if why := systemFolder(dir); why != "" {
+		return "", &NotOursError{dir, why, fixInstall}
+	}
+	if err := aboveClosed(dir); err != nil {
+		return "", err
+	}
+	sd, err := windows.SecurityDescriptorFromString(installSDDL)
+	if err != nil {
+		return "", err
+	}
+	// Restore lets an administrator delete, and so rename, what the PC's
+	// users may have closed to them.
+	enablePrivileges("SeRestorePrivilege")
+	h, err := openHeld(dir, windows.DELETE|windows.FILE_LIST_DIRECTORY|windows.READ_CONTROL, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE)
+	switch {
+	case gone(err): // gone meanwhile: nothing to keep
+		return "", makeDir(dir, sd)
+	case err != nil:
+		return "", &InUseError{dir, err}
+	}
+	defer windows.CloseHandle(h)
+	if err := plainFolder(h, dir); err != nil {
+		return "", err
+	}
+	if err := ownedByUs(h, dir); err != nil {
+		return "", err
+	}
+	name := ""
+	for i := 1; name == "" && i < 100; i++ {
+		try := filepath.Base(dir) + " (old)"
+		if i > 1 {
+			try = fmt.Sprintf("%s (old %d)", filepath.Base(dir), i)
+		}
+		switch err := renameInPlace(h, try); {
+		case err == nil:
+			name = try
+		case !errors.Is(err, windows.ERROR_ALREADY_EXISTS):
+			return "", &InUseError{dir, err}
+		}
+	}
+	if name == "" {
+		return "", &NotOursError{dir, "has 99 folders moved aside beside it", "Delete them, then try again."}
+	}
+	aside := filepath.Join(filepath.Dir(dir), name)
+	if deleteWhenClosed(h) == nil {
+		aside = "" // empty: nothing to keep
+	}
+	if err := makeDir(dir, sd); err != nil {
+		if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+			err = &NotOursError{dir, "was made again by another program as WatchMyMedia moved the old one aside", fixInstall}
+		}
+		if aside != "" {
+			err = fmt.Errorf("%w The folder that was there is kept aside as %s.", err, aside)
+		}
+		return aside, err
+	}
+	return aside, nil
+}
+
+// InUseError: Windows wouldn't move an install folder aside, most often
+// because a program has a file in it open.
+type InUseError struct {
+	Dir string
+	Err error
+}
+
+func (e *InUseError) Error() string {
+	return e.Dir + " couldn't be moved aside, as something in it is in use (" + strings.TrimSuffix(e.Err.Error(), ".") + "). Restart the PC, then run the installer again."
+}
+
+func (e *InUseError) Unwrap() error { return e.Err }
+
+// RemoveOldInstallDir removes a folder MoveInstallDirAside kept, once the
+// install that moved it has finished: WatchMyMedia's files in it, and links
+// with their names, never what a link points to, then the folder when that
+// leaves it empty. It holds the folder meanwhile, so that no one can put a
+// link to elsewhere in its place. What it leaves, it names.
+func RemoveOldInstallDir(aside string) error {
+	aside = filepath.Clean(aside)
+	if !oldName.MatchString(filepath.Base(aside)) {
+		return &NotOursError{aside, "isn't a folder WatchMyMedia moved aside", "Delete it yourself."}
+	}
+	if err := aboveClosed(aside); err != nil {
+		return err
+	}
+	h, err := openHeld(aside, windows.DELETE|windows.FILE_LIST_DIRECTORY|windows.READ_CONTROL, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE)
+	if gone(err) {
+		return nil
+	}
+	if err != nil {
+		return keptAside(aside, err.Error())
+	}
+	defer windows.CloseHandle(h)
+	if err := plainFolder(h, aside); err != nil {
+		return err
+	}
+	if err := ownedByUs(h, aside); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(aside)
+	if err != nil {
+		return keptAside(aside, err.Error())
+	}
+	var left []string
+	for _, e := range entries {
+		// Removed through the held folder: a link goes itself.
+		if !installFile(e.Name()) || os.Remove(filepath.Join(aside, e.Name())) != nil {
+			left = append(left, e.Name())
+		}
+	}
+	if len(left) > 0 {
+		return keptAside(aside, strings.Join(left, ", ")+" stayed in it")
+	}
+	if err := deleteWhenClosed(h); err != nil {
+		return keptAside(aside, err.Error())
+	}
+	return nil
+}
+
+// oldName is the name of a folder MoveInstallDirAside kept.
+var oldName = regexp.MustCompile(` \(old( [0-9]+)?\)$`)
+
+func keptAside(aside, why string) error {
+	return fmt.Errorf("%s, which an earlier WatchMyMedia was installed in, is kept: %s. Delete it when you like", aside, why)
+}
+
+// renameInPlace renames the open file or folder h to name in the folder it
+// is in, never over something there (ERROR_ALREADY_EXISTS).
+func renameInPlace(h windows.Handle, name string) error {
+	n, err := windows.UTF16FromString(name)
+	if err != nil {
+		return err
+	}
+	type renameInformation struct {
+		ReplaceIfExists uint32
+		RootDirectory   windows.Handle
+		FileNameLength  uint32
+		FileName        [1]uint16
+	}
+	size := int(unsafe.Offsetof(renameInformation{}.FileName)) + (len(n)-1)*2
+	buf := make([]byte, size)
+	info := (*renameInformation)(unsafe.Pointer(&buf[0]))
+	info.FileNameLength = uint32((len(n) - 1) * 2)
+	copy(unsafe.Slice(&info.FileName[0], len(n)-1), n)
+	var iosb windows.IO_STATUS_BLOCK
+	err = windows.NtSetInformationFile(h, &iosb, &buf[0], uint32(size), windows.FileRenameInformation)
+	if st, ok := err.(windows.NTStatus); ok {
+		return st.Errno()
+	}
+	return err
+}
+
+// deleteWhenClosed has Windows delete the open h as it closes: a folder
+// only when it is empty.
+func deleteWhenClosed(h windows.Handle) error {
+	del := byte(1)
+	return windows.SetFileInformationByHandle(h, windows.FileDispositionInfo, &del, 1)
 }
 
 // secureInstallClosing, when a test sets it, runs as SecureInstallDir has

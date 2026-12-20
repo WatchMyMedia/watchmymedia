@@ -115,6 +115,13 @@ func DesktopAction(action, tray string, startAtLogin bool) error {
 		return e
 	}
 	if currentUser.User.Sid.String() == desktopUser.User.Sid.String() && action != "start" {
+		// The tray is asked to quit from here, the installer's own copy:
+		// the folder's program, which this runs elevated, may be one the
+		// PC's users changed, before the installer moves their folder
+		// aside.
+		if action == "stop" {
+			return QuitExisting()
+		}
 		cmd := exec.Command(exe, args[1:]...)
 		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
 		return cmd.Run()

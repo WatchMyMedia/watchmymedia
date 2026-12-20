@@ -24,27 +24,78 @@ function Install-App {
 $planted = Join-Path $env:SystemDrive 'WatchMyMedia Planted Smoke'
 $mark = Join-Path $env:TEMP "planted-ran-$([guid]::NewGuid().ToString('N')).txt"
 $source = Join-Path $env:TEMP 'planted-source'
-New-Item -ItemType Directory -Force $planted, $source | Out-Null
+New-Item -ItemType Directory -Force $planted, "$source\planted", "$source\mapper" | Out-Null
 @'
 package main
 
 import "os"
 
 func main() { _ = os.WriteFile(os.Getenv("WMM_PLANTED_MARK"), []byte(os.Args[0]), 0o600) }
-'@ | Set-Content -Encoding utf8NoBOM (Join-Path $source 'main.go')
-Push-Location $source
-try {
-  go build -o (Join-Path $planted 'WatchMyMedia.exe') main.go
-  if ($LASTEXITCODE) { throw 'The planted program did not build' }
-} finally { Pop-Location }
+'@ | Set-Content -Encoding utf8NoBOM (Join-Path $source 'planted\main.go')
+# And one that maps a file to write and closes its handles, as a program of
+# one of the PC's users could before an install, then writes through the
+# view when asked.
+@'
+package main
+
+import (
+	"os"
+	"syscall"
+	"time"
+	"unsafe"
+)
+
+func main() {
+	file, ask := os.Args[1], os.Args[2]
+	name, _ := syscall.UTF16PtrFromString(file)
+	h, err := syscall.CreateFile(name, syscall.GENERIC_READ|syscall.GENERIC_WRITE,
+		syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE, nil, syscall.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		os.Exit(1)
+	}
+	m, err := syscall.CreateFileMapping(h, nil, syscall.PAGE_READWRITE, 0, 0, nil)
+	syscall.CloseHandle(h)
+	if err != nil {
+		os.Exit(1)
+	}
+	addr, err := syscall.MapViewOfFile(m, syscall.FILE_MAP_WRITE, 0, 0, 0)
+	syscall.CloseHandle(m)
+	if err != nil {
+		os.Exit(1)
+	}
+	view := unsafe.Slice((*byte)(*(*unsafe.Pointer)(unsafe.Pointer(&addr))), 64)
+	_ = os.WriteFile(ask+".mapped", nil, 0o600)
+	for {
+		if _, err := os.Stat(ask); err == nil {
+			copy(view, "written through an old view")
+			_ = os.WriteFile(ask+".written", nil, 0o600)
+			select {}
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+'@ | Set-Content -Encoding utf8NoBOM (Join-Path $source 'mapper\main.go')
+$plantedExe = Join-Path $source 'planted.exe'
+$mapper = Join-Path $source 'mapper.exe'
+foreach ($build in @(@('planted', $plantedExe), @('mapper', $mapper))) {
+  Push-Location (Join-Path $source $build[0])
+  try {
+    go build -o $build[1] main.go
+    if ($LASTEXITCODE) { throw "The $($build[0]) program did not build" }
+  } finally { Pop-Location }
+}
+function Install-Planted([string]$dir) {
+  $env:WMM_PLANTED_MARK = $mark
+  try {
+    (Start-Process $installer -ArgumentList @('/S', ('/D=' + $dir)) -Wait -PassThru).ExitCode
+  } finally { Remove-Item Env:WMM_PLANTED_MARK }
+}
+Copy-Item $plantedExe (Join-Path $planted 'WatchMyMedia.exe')
 Set-Content (Join-Path $planted 'notes.txt') 'not WatchMyMedia''s'
-$env:WMM_PLANTED_MARK = $mark
-try {
-  $p = Start-Process $installer -ArgumentList @('/S', ('/D=' + $planted)) -Wait -PassThru
-} finally { Remove-Item Env:WMM_PLANTED_MARK }
-if ($p.ExitCode -ne 1) { throw "The installer took a folder with another program's file in it: exit $($p.ExitCode)" }
+$code = Install-Planted $planted
+if ($code -ne 1) { throw "The installer took a folder with another program's file in it: exit $code" }
 if (Test-Path $mark) { throw "The installer ran the program planted in the folder it refused: $(Get-Content $mark)" }
-Remove-Item $planted, $source -Recurse -Force
+Remove-Item $planted -Recurse -Force
 # A drive Windows 11 formats lets every signed-in user modify its top, and
 # so delete it, which no one can: a new folder there is taken, as the
 # installer's refusals advise, and so is the update task it adds to run
@@ -81,6 +132,59 @@ if ($p.ExitCode -ne 0) { throw "Uninstall from the formatted drive exit $($p.Exi
 "select vdisk file=`"$vhd`"`ndetach vdisk" | Set-Content -Encoding ascii $steps
 & diskpart.exe /s $steps | Out-Host
 Remove-Item $vhd, $steps -Force
+# An install the PC's users could change, as one in a folder they could
+# was: one of them has put their own program in WatchMyMedia.exe's place
+# and mapped the uninstaller to write. The installer runs neither and
+# never closes the folder in place: it moves it aside whole, once nothing
+# runs from it, and writes every file new, in a new folder that only
+# administrators may change. While something holds the folder it can't
+# move it, and stops, leaving it as it was and starting nothing in it.
+$open = Join-Path $env:SystemDrive 'WatchMyMedia Open Smoke'
+function Open-Install {
+  & icacls.exe $open /grant '*S-1-5-11:(OI)(CI)M' | Out-Null
+  if ($LASTEXITCODE) { throw "icacls exit $LASTEXITCODE" }
+  $exe = Join-Path $open 'WatchMyMedia.exe'
+  Copy-Item $plantedExe $exe -Force
+  & icacls.exe $exe /setowner '*S-1-5-32-545' | Out-Null
+  if ($LASTEXITCODE) { throw "icacls exit $LASTEXITCODE" }
+}
+function Object-Id([string]$path) { (& fsutil.exe file queryfileid $path) -join '' }
+$code = Install-Planted $open
+if ($code -ne 0) { throw "Installer exit $code" }
+Open-Install
+$folderWas = Object-Id $open
+$holder = Start-Process pwsh -ArgumentList @('-NoProfile', '-Command', 'Start-Sleep 300') -WorkingDirectory $open -WindowStyle Hidden -PassThru
+try {
+  Start-Sleep 2
+  $code = Install-Planted $open
+} finally { Stop-Process -Id $holder.Id -Force; $holder.WaitForExit() }
+if ($code -ne 1) { throw "The installer took a folder another program held: exit $code" }
+if (Test-Path $mark) { throw "The installer ran the program put in the folder it couldn't move: $(Get-Content $mark)" }
+if ((Object-Id $open) -ne $folderWas -or (Test-Path "$open (old*)")) { throw 'A folder the installer could not move was changed' }
+$ask = Join-Path $env:TEMP "mapped-$([guid]::NewGuid().ToString('N'))"
+$uninstallerWas = Object-Id (Join-Path $open 'uninstall.exe')
+$view = Start-Process $mapper -ArgumentList @(('"' + (Join-Path $open 'uninstall.exe') + '"'), ('"' + $ask + '"')) -WindowStyle Hidden -PassThru
+try {
+  $deadline = (Get-Date).AddSeconds(15)
+  while (!(Test-Path "$ask.mapped") -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
+  if (!(Test-Path "$ask.mapped")) { throw 'The mapping program did not map the uninstaller' }
+  $code = Install-Planted $open
+  if ($code -ne 0) { throw "The installer refused an install the PC's users could change: exit $code" }
+  if (Test-Path $mark) { throw "The installer ran the program put in the install: $(Get-Content $mark)" }
+  if ((Object-Id $open) -eq $folderWas -or (Object-Id (Join-Path $open 'uninstall.exe')) -eq $uninstallerWas) { throw 'The install outlived the installer: its folder or uninstaller is the old one' }
+  $app = Join-Path $open 'WatchMyMedia.exe'
+  if ((Get-FileHash $app).Hash -eq (Get-FileHash $plantedExe).Hash -or (Get-Acl $app).Owner -ne 'BUILTIN\Administrators') { throw 'The program put in the install is still there' }
+  if ((Get-Acl $open).Access | Where-Object { $_.IdentityReference -like '*Authenticated Users' }) { throw "The new folder lets the PC's users change it: $(& icacls.exe $open)" }
+  New-Item -ItemType File $ask | Out-Null
+  $deadline = (Get-Date).AddSeconds(15)
+  while (!(Test-Path "$ask.written") -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
+  if (!(Test-Path "$ask.written")) { throw 'The mapping program did not write' }
+  if ([System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes((Join-Path $open 'uninstall.exe')), 0, 27) -eq 'written through an old view') { throw 'An old view wrote the new uninstaller' }
+} finally { Stop-Process -Id $view.Id -Force -ErrorAction SilentlyContinue; $view.WaitForExit() }
+Write-Output "Kept aside: $((Get-ChildItem "$open (old*)" -Recurse -ErrorAction SilentlyContinue).FullName -join ', ')"
+$p = Start-Process (Join-Path $open 'uninstall.exe') -ArgumentList @('/S', ('_?=' + $open)) -Wait -PassThru
+if ($p.ExitCode -ne 0) { throw "Uninstall exit $($p.ExitCode)" }
+Get-Item $open, "$open (old*)", $source, "$ask*" -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
 Install-App
 try {
   $rule = Get-NetFirewallRule -DisplayName 'WatchMyMedia server'
@@ -129,7 +233,7 @@ try {
   if (Get-NetFirewallRule -DisplayName 'WatchMyMedia server' -ErrorAction SilentlyContinue) { throw 'Uninstall left its firewall rule' }
   if (Test-Path 'HKLM:\SOFTWARE\Classes\watchmymedia-worker') { throw "Uninstall left the worker's approval address" }
   if (!(Test-Path (Join-Path $data 'keep-data.txt'))) { throw 'Uninstall lost data' }
-  Write-Output 'Installer smoke passed: a refused folder whose program never ran, a new folder at the top of a formatted drive, install, program-scoped firewall, launch, the approval address, running upgrade, uninstall, data retained'
+  Write-Output 'Installer smoke passed: a refused folder whose program never ran, a new folder at the top of a formatted drive, an install the PC''s users could change moved aside, install, program-scoped firewall, launch, the approval address, running upgrade, uninstall, data retained'
 } finally {
   if ($tray -and !$tray.HasExited) { Stop-Process -Id $tray.Id -Force }
   $logs=Join-Path $root 'build/windows-smoke/installed/Logs'

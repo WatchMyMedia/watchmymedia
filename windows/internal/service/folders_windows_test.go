@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 
@@ -374,7 +375,9 @@ func TestAFileIsNeverGivenANullDACL(t *testing.T) {
 	}
 }
 
-// SYSTEM won't run the app from one still open.
+// SYSTEM won't run the app from a folder the PC's users could change, and
+// the installer never closes one in place: it moves it aside, and installs
+// in a new one, closed from its making.
 func TestAnInstallFolderIsClosedToThePCsUsers(t *testing.T) {
 	elevated(t)
 	dir := filepath.Join(closedBase(t), "WatchMyMedia")
@@ -406,19 +409,33 @@ func TestAnInstallFolderIsClosedToThePCsUsers(t *testing.T) {
 	}
 	notOurs(t, installDirClosed(exe), dir, fixInstall)
 
-	if err := SecureInstallDir(dir); err != nil {
+	before := dacl(t, dir)
+	if err := SecureInstallDir(dir); !errors.Is(err, ErrOpenInstallDir) {
+		t.Fatalf("a folder the PC's users could change: %v", err)
+	}
+	if after := dacl(t, dir); after != before {
+		t.Errorf("closed in place: %s, was %s", after, before)
+	}
+	if aside, err := MoveInstallDirAside(dir); err != nil || aside != dir+" (old)" {
+		t.Fatalf("moved aside to %q: %v", aside, err)
+	}
+	if err := os.WriteFile(exe, []byte("the app, new"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := installDirClosed(exe); err != nil {
 		t.Errorf("still open: %v; %s, %s", err, dacl(t, dir), dacl(t, exe))
 	}
 	inheritedOnly(t, exe)
+	// Closed already, it is checked and closed again, as before.
+	if err := SecureInstallDir(dir); err != nil {
+		t.Fatal(err)
+	}
 
 	// A link in it, or a file another account made, is refused and kept.
 	elsewhere := t.TempDir()
 	link := filepath.Join(dir, "ffmpeg.exe")
 	junction(t, link, elsewhere)
-	before := dacl(t, elsewhere)
+	before = dacl(t, elsewhere)
 	notOurs(t, SecureInstallDir(dir), link, fixInstall)
 	if after := dacl(t, elsewhere); after != before {
 		t.Errorf("what the link points to was changed: %s, was %s", after, before)
@@ -435,6 +452,185 @@ func TestAnInstallFolderIsClosedToThePCsUsers(t *testing.T) {
 		t.Fatal(err)
 	}
 	notOurs(t, SecureInstallDir(dir), exe, fixInstall)
+}
+
+// objectID is which file or folder p is, whatever its name.
+func objectID(t *testing.T, p string) [3]uint32 {
+	t.Helper()
+	h, err := openNoFollow(p, windows.READ_CONTROL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(h)
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &info); err != nil {
+		t.Fatal(err)
+	}
+	return [3]uint32{info.VolumeSerialNumber, info.FileIndexHigh, info.FileIndexLow}
+}
+
+// mapToWrite maps p to write and closes its handles, as a program of one
+// of the PC's users could have before an install: the view outlasts any
+// change of permissions, and writes the file whatever they say.
+func mapToWrite(t *testing.T, p string, size int) []byte {
+	t.Helper()
+	name, err := windows.UTF16PtrFromString(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := windows.CreateFile(name, windows.GENERIC_READ|windows.GENERIC_WRITE,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := windows.CreateFileMapping(h, nil, windows.PAGE_READWRITE, 0, 0, nil)
+	windows.CloseHandle(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr, err := windows.MapViewOfFile(m, windows.FILE_MAP_WRITE, 0, 0, 0)
+	windows.CloseHandle(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = windows.UnmapViewOfFile(addr) })
+	return unsafe.Slice((*byte)(*(*unsafe.Pointer)(unsafe.Pointer(&addr))), size)
+}
+
+// A folder the PC's users could change goes aside whole, through the
+// handle it was checked by, and a new one takes its place: nothing anyone
+// opened in the old one, such as a file mapped to write, reaches the new.
+// One held open stays, unchanged, and the refusal says to restart the PC.
+// What was aside is removed once the install is done, but for what isn't
+// WatchMyMedia's, which it names; a link goes, never what it points to.
+func TestAnOpenInstallFolderGoesAsideWithWhatWasOpenInIt(t *testing.T) {
+	elevated(t)
+	base := closedBase(t)
+	const open = "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;AU)"
+	dir := filepath.Join(base, "WatchMyMedia")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"WatchMyMedia.exe", "uninstall.exe"} {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte("the old "+n), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	protect(t, dir, open)
+	view := mapToWrite(t, filepath.Join(dir, "uninstall.exe"), len("the old uninstall.exe"))
+	was := objectID(t, dir)
+
+	// Held open, it stays as it was.
+	name, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held, err := windows.CreateFile(name, windows.FILE_LIST_DIRECTORY, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil,
+		windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = MoveInstallDirAside(dir)
+	windows.CloseHandle(held)
+	var inUse *InUseError
+	if !errors.As(err, &inUse) || !strings.EqualFold(inUse.Dir, dir) || !strings.HasPrefix(err.Error(), dir+" ") ||
+		!strings.HasSuffix(err.Error(), "Restart the PC, then run the installer again.") {
+		t.Errorf("held open: %v", err)
+	}
+	if objectID(t, dir) != was {
+		t.Fatal("a folder held open was moved")
+	}
+
+	if err := SecureInstallDir(dir); !errors.Is(err, ErrOpenInstallDir) {
+		t.Fatalf("a folder the PC's users could change: %v", err)
+	}
+	aside, err := MoveInstallDirAside(dir)
+	if err != nil || aside != dir+" (old)" {
+		t.Fatalf("moved aside to %q: %v", aside, err)
+	}
+	if objectID(t, aside) != was || objectID(t, dir) == was {
+		t.Error("the folder in its place isn't new")
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Errorf("the new folder holds %v: %v", entries, err)
+	}
+	if got := dacl(t, dir); !strings.Contains(got, "(A;OICI;0x1200a9;;;BU)") || strings.Contains(got, ";;;AU)") {
+		t.Errorf("made with %s", got)
+	}
+	copy(view, "written")
+	if got, err := os.ReadFile(filepath.Join(aside, "uninstall.exe")); err != nil || !strings.HasPrefix(string(got), "written") {
+		t.Errorf("the view doesn't write the file aside: %q, %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "uninstall.exe")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the new folder has the old file: %v", err)
+	}
+
+	// Again: the next name, as the first is taken.
+	if err := os.WriteFile(filepath.Join(dir, "WatchMyMedia.exe"), []byte("the app"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	protect(t, dir, open)
+	if again, err := MoveInstallDirAside(dir); err != nil || again != dir+" (old 2)" {
+		t.Errorf("moved aside again to %q: %v", again, err)
+	}
+	// An empty one goes: nothing to keep.
+	empty := filepath.Join(base, "Empty")
+	if err := os.Mkdir(empty, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	protect(t, empty, open)
+	if aside, err := MoveInstallDirAside(empty); err != nil || aside != "" {
+		t.Errorf("an empty folder was kept aside as %q: %v", aside, err)
+	}
+	if _, err := os.Stat(empty + " (old)"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("an empty folder was kept: %v", err)
+	}
+	if _, err := os.Stat(empty); err != nil {
+		t.Error(err)
+	}
+
+	// Once the install is done.
+	elsewhere := filepath.Join(base, "Elsewhere")
+	if err := os.Mkdir(elsewhere, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	kept := filepath.Join(elsewhere, "keep.txt")
+	if err := os.WriteFile(kept, []byte("someone's"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	junction(t, filepath.Join(aside, "ffmpeg.exe"), elsewhere)
+	if err := os.WriteFile(filepath.Join(aside, "notes.txt"), []byte("someone's"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The file still mapped may stay too.
+	if err := RemoveOldInstallDir(aside); err == nil || !strings.Contains(err.Error(), "notes.txt") || !strings.Contains(err.Error(), "stayed in it") {
+		t.Errorf("what isn't WatchMyMedia's: %v", err)
+	}
+	for _, n := range []string{"WatchMyMedia.exe", "ffmpeg.exe"} {
+		if _, err := os.Lstat(filepath.Join(aside, n)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s stayed: %v", n, err)
+		}
+	}
+	if _, err := os.Stat(kept); err != nil {
+		t.Errorf("what a link pointed to was removed: %v", err)
+	}
+	if err := os.Remove(filepath.Join(aside, "notes.txt")); err != nil {
+		t.Fatal(err)
+	}
+	// The view goes as the program that mapped it ends.
+	if err := windows.UnmapViewOfFile(uintptr(unsafe.Pointer(&view[0]))); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveOldInstallDir(aside); err != nil {
+		t.Error(err)
+	}
+	if _, err := os.Stat(aside); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the folder aside stayed: %v", err)
+	}
+	var no *NotOursError
+	if err := RemoveOldInstallDir(dir); !errors.As(err, &no) {
+		t.Errorf("removed a folder it didn't move aside: %v", err)
+	}
 }
 
 // The folders above an install folder, up to its drive, are closed too:
@@ -759,6 +955,19 @@ func TestAnInstallFolderIsCheckedWholeBeforeItIsClosed(t *testing.T) {
 	t.Run("another program's folder, with a name WatchMyMedia uses", func(t *testing.T) {
 		dir := folder(t, []string{"VERSION"})
 		refuse(t, dir, dir)
+	})
+	// One the PC's users could change, in a folder they couldn't, is never
+	// closed in place either.
+	t.Run("a file the PC's users could change", func(t *testing.T) {
+		dir := folder(t, []string{"WatchMyMedia.exe", "uninstall.exe"})
+		protect(t, filepath.Join(dir, "uninstall.exe"), "D:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1301bf;;;AU)")
+		before := dacl(t, dir)
+		if err := SecureInstallDir(dir); !errors.Is(err, ErrOpenInstallDir) {
+			t.Errorf("closed in place: %v", err)
+		}
+		if after := dacl(t, dir); after != before {
+			t.Errorf("the folder was changed: %s, was %s", after, before)
+		}
 	})
 	t.Run("a file another account made, after WatchMyMedia's", func(t *testing.T) {
 		dir := folder(t, []string{"WatchMyMedia.exe", "ffmpeg.exe"}, "ffmpeg.exe")
