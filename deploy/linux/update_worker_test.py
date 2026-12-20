@@ -93,7 +93,10 @@ def swap_before_open(folder, path, target):
         tool = folder / name
         if not tool.exists():
             continue
-        real = folder / f'real-{name}'
+        # Under its own name: Ubuntu's coreutils is one program that refuses
+        # to run as a tool by any other name.
+        real = folder / 'real' / name
+        real.parent.mkdir(exist_ok=True)
         tool.rename(real)
         tool.write_text(f'#!/bin/sh\ncase "$*" in *{path}*)\n'
                         f'  [ -e "{path}.swapped" ] || {{ : > "{path}.swapped"; {shutil.which("ln")} -sf "{target}" '
