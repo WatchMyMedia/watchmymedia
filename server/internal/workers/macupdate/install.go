@@ -173,7 +173,7 @@ func (in *Installer) Install(ctx context.Context, version string, quiesce Quiesc
 		_ = removeFile(dmgPath(dir, version))
 		in.Log.Info("worker updated", "from", in.Running, "to", version)
 		return nil
-	case ctx.Err() != nil:
+	case ctx.Err() != nil && !errors.Is(err, errInPlace):
 		// Stopped, not failed: the next start tries again.
 		in.clear(dir)
 		return ctx.Err()
@@ -527,9 +527,9 @@ func (in *Installer) swapIn(ctx context.Context, sw swap, version string) (swapp
 		if backErr := in.Sys.Swap(sw.held, AppName, sw.parent, base); backErr != nil {
 			in.Log.Error("the new app failed once in place, and the old one can't be put back: it is kept for the next try or start", "err", why, "back", backErr)
 			return true, &Error{Code: code, Detail: DetailOf(why),
-				Err: fmt.Errorf("the new app, once in place: %w (and the old one can't be put back: %w)", why, errors.Join(backErr, errStuck))}
+				Err: fmt.Errorf("%w: %w (and the old one can't be put back: %w)", errInPlace, why, errors.Join(backErr, errStuck))}
 		}
-		return false, &Error{Code: code, Detail: DetailOf(why), Err: fmt.Errorf("the new app, once in place, was put back: %w", why)}
+		return false, &Error{Code: code, Detail: DetailOf(why), Err: fmt.Errorf("%w, and was put back: %w", errInPlace, why)}
 	}
 	// Each name holds what was meant for it, or neither is kept.
 	if at, err := entryOf(sw.parent, base); err != nil || at != sw.copied {
@@ -545,6 +545,10 @@ func (in *Installer) swapIn(ctx context.Context, sw swap, version string) (swapp
 	}
 	return true, nil
 }
+
+// errInPlace marks a failure after the swap: it is recorded whatever
+// became of the install's context, which the check in place ignores.
+var errInPlace = errors.New("the new app failed once in place")
 
 // errStuck marks a failure that left the old app in the staging folder,
 // which is then kept.

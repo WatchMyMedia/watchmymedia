@@ -1681,3 +1681,57 @@ func TestASwapWhoseSyncFailedIsASwap(t *testing.T) {
 		t.Errorf("installed %q", ti.installed())
 	}
 }
+
+// cancelAtSwap stops the install (the daemon told to stop) as the new app
+// is swapped in.
+type cancelAtSwap struct {
+	*fakeMac
+	cancel context.CancelFunc
+	swaps  int
+}
+
+func (c *cancelAtSwap) Swap(from *os.File, name string, to *os.File, toName string) error {
+	if err := c.fakeMac.Swap(from, name, to, toName); err != nil {
+		return err
+	}
+	if c.swaps++; c.swaps == 1 {
+		c.cancel()
+	}
+	return nil
+}
+
+// A new app that fails its check in place while the daemon is told to
+// stop is put back and recorded as any failure in place: the next start
+// waits out its back-off rather than swap it in again at once. One whose
+// swap back fails then keeps the old app.
+func TestAnInPlaceFailureDuringAStopIsRecorded(t *testing.T) {
+	ti := newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	ti.mac.fail["check-app"] = CodeNotSigned
+	ctx, cancel := context.WithCancel(context.Background())
+	ti.in.Sys = &cancelAtSwap{fakeMac: ti.mac, cancel: cancel}
+	if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); CodeOf(err) != CodeNotSigned || !errors.Is(err, errInPlace) {
+		t.Errorf("%v", err)
+	}
+	if ti.installed() != "3.3.0" {
+		t.Errorf("installed %q", ti.installed())
+	}
+	if err := ti.in.Install(context.Background(), "3.3.1", ti.quiesce); !errors.Is(err, ErrNotYet) {
+		t.Errorf("the next start: %v", err)
+	}
+
+	ti = newTestInstall(t)
+	ti.fs.add(release{version: "3.3.1", body: image("3.3.1")})
+	ti.mac.fail["check-app"] = CodeNotSigned
+	ti.mac.fail["swap"] = CodeFailed
+	ti.mac.failAt["swap"] = 2
+	ctx, cancel = context.WithCancel(context.Background())
+	ti.in.Sys = &cancelAtSwap{fakeMac: ti.mac, cancel: cancel}
+	if err := ti.in.Install(ctx, "3.3.1", ti.quiesce); !errors.Is(err, errStuck) {
+		t.Errorf("%v", err)
+	}
+	dir, _ := filepath.EvalSymlinks(ti.in.Dir)
+	if b, err := os.ReadFile(filepath.Join(dir, keptName, AppName, "Contents", "version")); err != nil || string(b) != "3.3.0" {
+		t.Errorf("the old app: %q %v", b, err)
+	}
+}
