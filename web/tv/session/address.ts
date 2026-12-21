@@ -109,10 +109,16 @@ function firstTried(address: string): URL | undefined {
   try { return new URL(addressCandidates(address)[0]) } catch { return undefined }
 }
 
-/** Whether a typed address is one only the server's own network reaches. */
+/**
+ * Whether a typed address is one only the server's own network reaches. A
+ * carrier-grade NAT address (100.64/10) is not: it is what Tailscale gives a
+ * machine, and it answers from anywhere the TV is on the same tailnet.
+ */
 export function isHomeOnly(address: string): boolean {
   const url = firstTried(address)
-  return url !== undefined && isPrivateNetworkHost(url.hostname)
+  if (url === undefined || !isPrivateNetworkHost(url.hostname)) return false
+  const v4 = ipv4(url.hostname)
+  return !(v4 && v4[0] === 100 && v4[1] >= 64 && v4[1] <= 127)
 }
 
 /**

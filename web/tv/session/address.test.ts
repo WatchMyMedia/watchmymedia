@@ -82,6 +82,6 @@ describe('typed server addresses', () => {
 
   it('knows a typed address that only works at the server’s home', () => {
     for (const home of ['192.168.1.20', 'http://192.168.1.20:8080/web', '10.0.0.9', '[fd7a:115c::1]', 'nas.local', 'nas.local.', 'nas']) expect(isHomeOnly(home), home).toBe(true)
-    for (const away of ['tv.example.net', 'https://tv.example.net/login', 'tv.example.net:8443', '203.0.113.20', 'not an address', '']) expect(isHomeOnly(away), away).toBe(false)
+    for (const away of ['tv.example.net', 'https://tv.example.net/login', 'tv.example.net:8443', '203.0.113.20', '100.101.102.103', 'http://100.64.0.1:27587', 'not an address', '']) expect(isHomeOnly(away), away).toBe(false)
   })
 })

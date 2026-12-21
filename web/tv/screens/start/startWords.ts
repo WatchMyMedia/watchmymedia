@@ -38,7 +38,7 @@ export const ADDRESS_LEDE = 'Enter the address you were given by the person who 
 export const addTitle = (first: boolean) => first ? 'Connect to your server' : 'Add a server'
 
 /** What pressing Connect says while there is no address. */
-export const CONNECT_WHY = 'Type an address first'
+export const CONNECT_WHY = 'Enter the address first'
 
 /** While an address is tried: its host, without the path of a page that was pasted, which isn't asked for. */
 export const lookingFor = (address: string) => `Looking for a server at ${displayAddress(address.trim()).split('/')[0] || address.trim()}…`
