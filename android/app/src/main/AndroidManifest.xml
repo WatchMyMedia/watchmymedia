@@ -8,7 +8,8 @@
     <!-- mDNS discovery of servers on the local network (NsdManager). -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- Android 17 blocks the local network (mDNS, .local names, LAN addresses) for apps
-         targeting it unless this is granted; LocalNetworkGate asks for it. -->
+         targeting it unless this is granted. It is asked for when someone looks for servers on
+         their network or an address there can't be reached, not as the app first opens. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- Live TV reminders on phones and tablets: notifications, asked
          at the first Remind me; and setting the reminders' alarms again after a reboot. The alarms

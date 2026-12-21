@@ -6,11 +6,9 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -105,24 +103,6 @@ fun MobileApp(deepLink: String? = null, deepLinkKey: Any? = deepLink) {
                 // A sign-in the app switched to: Add a server's second step, or a server whose sign-in ended. Close goes back.
                 current != null && user == null && moves.returnTo != null -> key(current.server.baseUrl) {
                     SwitchedSignIn(moves.adding?.takeIf { it == AddServerStep.SignIn }, onCancel = switcher::cancelSignIn)
-                }
-                layout.twoPane && user == null -> Row(Modifier.fillMaxSize()) {
-                    Box(Modifier.width(480.dp)) {
-                        ServerPickerScreen(onServerChosen = { picking = false })
-                    }
-                    Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.Center) {
-                        if (current != null) key(current.server.baseUrl) {
-                            SignInScreen(
-                                onSwitchServer = { picking = true },
-                                showServerChange = false,
-                                showBrand = false,
-                                linkTv = pending as? DeepLink.LinkTv,
-                                onLinkTv = { if (pending !is DeepLink.LinkTv) pending = DeepLink.LinkTv(null) },
-                            )
-                        } else {
-                            Text("Choose a server to sign in", color = WmmColors.TextMuted, modifier = Modifier.padding(24.dp))
-                        }
-                    }
                 }
                 current == null -> ServerPickerScreen(onServerChosen = { picking = false })
                 user == null && picking -> ServerPickerScreen(onServerChosen = { picking = false }, onBack = { picking = false })

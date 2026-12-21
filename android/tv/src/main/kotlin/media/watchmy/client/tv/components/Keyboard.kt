@@ -336,8 +336,8 @@ fun KeyboardField(
 /**
  * Typing one value full screen: [title], the field, an optional [note] and
  * the keyboard. [onSubmit] gets the text from the keyboard's [submitLabel]
- * key; Back closes it without a change. [noteWarns] turns the note orange
- * for text it applies to.
+ * key; Back closes it without a change. [warning] is what is wrong with
+ * the text as it stands, in orange in the note's place.
  */
 @Composable
 fun KeyboardDialog(
@@ -350,7 +350,7 @@ fun KeyboardDialog(
     note: String? = null,
     submitLabel: String = "Done",
     extraKeys: List<String> = emptyList(),
-    noteWarns: (String) -> Boolean = { false },
+    warning: (String) -> String? = { null },
 ) {
     val field = rememberTextFieldState(initial)
     val first = remember { FocusRequester() }
@@ -368,7 +368,8 @@ fun KeyboardDialog(
                 Column(Modifier.width(980.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Text(title, style = TvType.Heading, color = WmmColors.Text)
                     KeyboardField(field.text.toString(), placeholder = placeholder, masked = masked, active = true)
-                    if (note != null) Text(note, style = TvType.Second, color = if (noteWarns(field.text.toString())) WmmColors.Warn else TvPalette.Muted)
+                    val warns = warning(field.text.toString())
+                    (warns ?: note)?.let { Text(it, style = TvType.Second, color = if (warns != null) WmmColors.Warn else TvPalette.Muted) }
                 }
                 OnScreenKeyboard(
                     field = field,

@@ -97,15 +97,19 @@ class SignInPasskeyTest {
         compose.onNodeWithTag(TestTags.SIGN_IN_PASSKEY).assertExists()
     }
 
-    @Test fun `a server that checks for a browser keeps its own words, and says a passkey works on its page`() {
+    @Test fun `a server that checks for a browser signs people in on its own page, with a code to check there`() {
         show(RemoteHome)
-        compose.onNodeWithText(PasskeyWords.codeBody("phone")).assertExists()
+        compose.onNodeWithText("Sign in to home.watchmy.media").assertExists()
+        compose.onNodeWithText("This server has you sign in on its own page. Use the username and password you were given.").assertExists()
+        compose.onNodeWithText("The page should show this code. If it does, approve it and you’re in.").assertExists()
+        compose.onNodeWithContentDescription("Code K Q 7 F 2 W").assertExists()
         compose.onNodeWithText(PasskeyWords.PROTECTED_NOTE).assertExists()
+        compose.onNodeWithTag(TestTags.SIGN_IN_NAME).assertDoesNotExist()
         compose.onNodeWithTag(TestTags.SIGN_IN_PASSKEY).assertDoesNotExist()
         compose.onNodeWithText(PasskeyWords.USE_PASSWORD).assertDoesNotExist()
-        // Where to approve it, as people read the address, without the code's query; the phone's own page says it's the app's.
-        compose.onNodeWithText(PasskeyWords.openWhere("home.watchmy.media/link", "phone")).assertExists()
-        compose.onNodeWithText(PasskeyWords.OPEN_LINK_PAGE).performScrollTo().performClick()
+        assertNull("nothing opens by itself", shadowOf(compose.activity).nextStartedActivity)
+        // The phone's own page says it's the app's.
+        compose.onNodeWithText("Continue").performScrollTo().performClick()
         assertEquals("https://home.watchmy.media/link?code=KQ7F2W&from=app", shadowOf(compose.activity).nextStartedActivity.dataString)
     }
 

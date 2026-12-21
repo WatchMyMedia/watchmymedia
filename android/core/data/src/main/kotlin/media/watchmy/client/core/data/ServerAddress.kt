@@ -11,25 +11,37 @@ internal object ServerAddress {
 
     private val IPV4 = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
     private val PORT = Regex(""":\d{1,5}$""")
+    private val SCHEME = Regex("""^([A-Za-z][A-Za-z0-9+.-]*)://""")
+
+    /** One dot at the end of the host, before a port if there is one. */
+    private val TRAILING_DOT = Regex("""\.(?=(:\d{1,5})?$)""")
 
     /**
      * "192.168.1.20" and "nas.local" mean the server's own port over http.
      * A port or scheme typed is kept. A domain name without either is tried
      * over https (a reverse proxy); HTTP requires an explicit choice.
+     *
+     * People paste what they have, often a page's address out of a browser
+     * ("https://tv.example.net/login"). A server is never under a path, so
+     * only its host and port count: the path, query and fragment are
+     * dropped, and so is a dot after the host.
      */
     fun candidates(input: String): List<String> {
-        val text = input.trim().trimEnd('/')
+        val text = input.trim()
         if (text.isEmpty() || text.any { it.isWhitespace() }) throw invalid()
-        val schemeGiven = text.contains("://")
-        val url = (if (schemeGiven) text else "http://$text").toHttpUrlOrNull() ?: throw invalid()
-        if (url.scheme != "http" && url.scheme != "https") throw invalid()
-        if (url.username.isNotEmpty() || url.password.isNotEmpty()) throw invalid()
-        val authority = text.substringAfter("://").substringBefore('/')
+        // Only at the start: a page's address may hold another one in its query.
+        val scheme = SCHEME.find(text)?.groupValues?.get(1)
+        val rest = if (scheme != null) text.substringAfter("://") else text
+        val authority = rest.substring(0, rest.indexOfAny(charArrayOf('/', '\\', '?', '#')).let { if (it < 0) rest.length else it })
+        // "https:/tv.example.net" and "https://https://…" leave a scheme where the host goes, which would read as a host named "https".
+        val schemeAsHost = authority.endsWith(':') && authority.length < rest.length
+        if ('@' in authority || schemeAsHost) throw invalid()
+        val url = "${scheme ?: "http"}://${authority.replace(TRAILING_DOT, "")}".toHttpUrlOrNull() ?: throw invalid()
         val portGiven = PORT.containsMatchIn(authority)
         return when {
             portGiven -> listOf(url)
-            schemeGiven && url.scheme == "https" -> listOf(url)
-            schemeGiven -> listOf(url.withPort(DEFAULT_PORT), url)
+            url.scheme == "https" -> listOf(url)
+            scheme != null -> listOf(url.withPort(DEFAULT_PORT), url)
             isDomain(url.host) -> listOf(url.newBuilder().scheme("https").port(443).build())
             else -> listOf(url.withPort(DEFAULT_PORT))
         }.map(::normalise).distinct()
@@ -67,5 +79,5 @@ internal object ServerAddress {
     /** A name with dots that is not an address or an mDNS name: probably reached through a proxy. */
     private fun isDomain(host: String) = '.' in host && !host.endsWith(".local") && !IPV4.matches(host) && ':' !in host
 
-    private fun invalid() = ApiException(null, "That doesn't look like a server address. Try one like 192.168.1.20 or nas.local.")
+    private fun invalid() = ApiException(null, "That doesn't look like a server address. Try one like tv.example.net.")
 }
