@@ -1,5 +1,5 @@
 import { platform } from '../../platform/current'
-import { displayAddress, AddressError } from '../../session/address'
+import { displayAddress, AddressError, isHomeOnly } from '../../session/address'
 import type { RememberedServer } from '../../session/servers'
 import type { ServerInfo } from '../../session/active'
 import { MIN_SERVER_VERSION, tooOldForApp, type StartProblem, type Target } from '../../session/session'
@@ -29,17 +29,34 @@ export function lastUsed(servers: readonly Pick<RememberedServer, 'id' | 'lastUs
 }
 
 /** Under Add a server's field, before anything is typed. */
-export const ADDRESS_HINT = 'OK opens the TV’s keyboard. At home it looks like 192.168.1.20:27587. Away from home it starts with https://'
+export const ADDRESS_HINT = 'OK opens the TV’s keyboard.'
+
+/** Under the title: whoever runs the server gave them its address, on a server that may not be theirs to look around in. */
+export const ADDRESS_LEDE = 'Enter the address you were given by the person who runs it.'
+
+/** The server screen's title where an address is typed: the first server on this TV, or one more. */
+export const addTitle = (first: boolean) => first ? 'Connect to your server' : 'Add a server'
 
 /** What pressing Connect says while there is no address. */
 export const CONNECT_WHY = 'Type an address first'
 
-/** While an address is tried. */
-export const lookingFor = (address: string) => `Looking for a server at ${displayAddress(address.trim()) || address.trim()}…`
+/** While an address is tried: its host, without the path of a page that was pasted, which isn't asked for. */
+export const lookingFor = (address: string) => `Looking for a server at ${displayAddress(address.trim()).split('/')[0] || address.trim()}…`
 
-/** Why an address didn't lead to a server, in our own words. */
-export function addressFailed(error: unknown): { title: string; body: string } {
+/**
+ * Why the address typed didn't lead to a server, in our own words. When
+ * nothing answered they depend on the address: a name may be misspelt, and
+ * a home-only one never answers a TV somewhere else.
+ */
+export function addressFailed(error: unknown, address: string): { title: string; body: string } {
   if (error instanceof AddressError) return problemWords(error)
+  // fetch rejects with a TypeError when nothing answers, and with a DOMException once the wait runs out.
+  if (error instanceof TypeError || error instanceof DOMException) {
+    return isHomeOnly(address)
+      ? { title: 'That address only works at the server’s home', body: 'Numbers like 192.168 are for people on the same Wi-Fi as the server. Ask the person who runs it for the address that works from anywhere.' }
+      : { title: 'No answer from that address', body: 'Check the spelling with the person who runs the server. It may also be switched off.' }
+  }
+  // Something answered with a page that isn't a server's reply.
   if (statusOf(error) === undefined) {
     return { title: 'No WatchMyMedia server answered at that address.', body: 'Check the spelling, and that the server is on. At home the TV and the server have to be on the same network.' }
   }
