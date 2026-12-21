@@ -328,7 +328,7 @@ together but this list, which stays on the TV.
   Apple apps read it, with the same table of cases in each one's tests:
   change all three. Its failure words go by the address (`addressFailed`):
   a name that didn't answer, or one that only works on the server's own
-  network.
+  network. Fixing it clears the failure and keeps the TV's keyboard open.
 - **`arrival`** in the signed-in state is how the app came to a session:
   `switched` shows "Now on …" for 4 s (a note that takes no focus), `added`
   the last step of Add a server, and `open` builds the stack a search

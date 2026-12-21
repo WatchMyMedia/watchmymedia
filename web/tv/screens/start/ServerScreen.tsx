@@ -79,7 +79,11 @@ export function ServerScreen({ state }: { state: Servers }) {
   const has = state.servers.length > 0
   const [adding, setAdding] = useState(false)
   const [focused, setFocused] = useState<string>()
-  const showAdd = !has || adding || state.busy === 'address' || (state.error !== undefined && !state.busy)
+  // An address tried from another screen (Try again on one that wasn't set up) opens Add a server too, and
+  // fixing it there, which clears the failure, doesn't go back to the list.
+  const trying = state.busy === 'address' || (state.error !== undefined && !state.busy)
+  if (trying && !adding) setAdding(true)
+  const showAdd = !has || adding || trying
   const start = lastUsed(state.servers)
 
   // Return from Add a server goes back to the list, on Add a server.

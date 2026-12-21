@@ -34,6 +34,8 @@ export function StartFlow({ state, exit }: { state: Start; exit(): void }) {
 
   useLayoutEffect(() => {
     input.focus.setMemory(memory)
+    // The first key typed to fix a failed address clears the failure: the field keeps the TV's keyboard.
+    if (document.activeElement instanceof HTMLInputElement) return
     // A typed address that failed keeps focus on the field, to fix it; anything else starts on the screen's first item.
     input.focus.restore(failed ? ['address'] : [], 'content', 4000, 0)
   }, [input, memory, key, failed])
