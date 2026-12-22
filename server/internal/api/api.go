@@ -517,10 +517,30 @@ const packagedAppOrigin = "file://"
 // opaqueOrigin is what a page with no origin of its own sends. The TV app
 // is such a page inside a WebView that loads it from the app's package, as
 // Fire TV's Vega does; so is a sandboxed frame on any site, and a page
-// opened from a disk. A request from one is therefore answered as a
-// packaged TV app's only where it has to bring a sign-in of its own, and on
-// the routes a TV asks before it has one (beforeCodeSignIn).
+// opened from a disk, in the browser of someone on the server's network.
+// Origin alone doesn't tell them apart; tvAppAgent does.
 const opaqueOrigin = "null"
+
+// tvAppAgent is how the TV app's shell names itself in the User-Agent of a
+// WebView that gives its page no origin, as a product token with its
+// version (WatchMyMediaTV/3.4.0). A page can't send it for a browser: a
+// script that sets User-Agent needs a preflight to allow that header, which
+// apiCORS never does, and the preflight itself carries the browser's own.
+// What isn't a browser can send anything, and never needed CORS. With the
+// mark, a frame on a site can't read a code it started and hand its visitor
+// the link that approves it.
+const tvAppAgent = "WatchMyMediaTV/"
+
+// fromPackagedApp reports whether r comes from a packaged TV app's page.
+func fromPackagedApp(r *http.Request) bool {
+	switch r.Header.Get("Origin") {
+	case packagedAppOrigin:
+		return true
+	case opaqueOrigin:
+		return strings.Contains(r.UserAgent(), tvAppAgent)
+	}
+	return false
+}
 
 // beforeCodeSignIn lists what a TV asks before it has a token: which
 // server this is, and a sign-in by code, which hands a token only to
@@ -529,21 +549,20 @@ func beforeCodeSignIn(p string) bool {
 	return p == Prefix+"/server" || p == pairStartPath || p == pairClaimPath
 }
 
-// packagedApp reports whether a request for p from origin is answered as a
-// packaged TV app's. From opaqueOrigin, the other routes that need no
-// sign-in stay as closed as they are to every site: with them answered, a
-// frame on any site could read from, and its preflights reach, a server
-// only its visitor's network reaches: a password sign-in, first-run setup,
-// a passkey's or a restore key's sign-in. sameOrigin refuses its writes
+// packagedApp reports whether r is answered as a packaged TV app's. One
+// whose page has no origin is answered only where a request has to bring a
+// sign-in of its own, and on the routes a TV asks before it has one
+// (beforeCodeSignIn). The other routes that need no sign-in stay as closed
+// to it as they are to every site (a password sign-in, first-run setup, a
+// passkey's or a restore key's sign-in), so that tvAppAgent is not all that
+// stands between them and a frame on a site; sameOrigin refuses its writes
 // there too.
-func packagedApp(origin, p string) bool {
-	switch origin {
-	case packagedAppOrigin:
-		return true
-	case opaqueOrigin:
-		return !exemptPath(p) || beforeCodeSignIn(p)
+func packagedApp(r *http.Request) bool {
+	if !fromPackagedApp(r) {
+		return false
 	}
-	return false
+	p := r.URL.Path
+	return r.Header.Get("Origin") == packagedAppOrigin || !exemptPath(p) || beforeCodeSignIn(p)
 }
 
 // corsPolicy is what one kind of page on another origin may send.
@@ -564,13 +583,15 @@ var (
 //     an Authorization header.
 //   - The packaged TV apps (packagedAppOrigin) get every route, whether
 //     casting is on or not: the API with their device's token, and media
-//     (subtitles they fetch to draw themselves) as anyone does. A page
-//     with no origin (opaqueOrigin) gets the same except on the routes
-//     that need no sign-in, where it gets only a TV's first questions
-//     (packagedApp).
+//     (subtitles they fetch to draw themselves) as anyone does. One
+//     whose page has no origin (opaqueOrigin with tvAppAgent) gets the
+//     same except on the routes that need no sign-in, where it gets only a
+//     TV's first questions (packagedApp).
 //   - Anyone gets media routes when casting is on. Cast devices fetch HLS
 //     and subtitles with XHR, which needs this even for Google's own
-//     receivers.
+//     receivers. A route that needs no sign-in is not media here, whatever
+//     its path: the menu bar app's status, which says who is playing what,
+//     was readable by any site open on the server's own machine.
 func apiCORS(c CastOptions) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -579,7 +600,7 @@ func apiCORS(c CastOptions) func(http.Handler) http.Handler {
 				next.ServeHTTP(w, r)
 				return
 			}
-			media := mediaPath(p)
+			media := mediaPath(p) && !exemptPath(p)
 			origin := r.Header.Get("Origin")
 			h := w.Header()
 			if c.Enabled && media {
@@ -588,14 +609,18 @@ func apiCORS(c CastOptions) func(http.Handler) http.Handler {
 				h.Set("Timing-Allow-Origin", "*")
 			}
 			h.Add("Vary", "Origin")
+			if origin == opaqueOrigin {
+				// What it is told depends on who it says it is.
+				h.Add("Vary", "User-Agent")
+			}
 			var allow string
 			var policy corsPolicy
 			switch {
 			case c.Enabled && origin != "" && slices.Contains(c.ReceiverOrigins, origin):
 				allow, policy = origin, receiverCORS
-			case packagedApp(origin, p) && media:
+			case packagedApp(r) && media:
 				allow, policy = origin, mediaCORS
-			case packagedApp(origin, p):
+			case packagedApp(r):
 				allow, policy = origin, packagedAppCORS
 			case c.Enabled && media:
 				allow, policy = "*", mediaCORS
