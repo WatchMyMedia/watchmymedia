@@ -140,6 +140,11 @@ public final class Navigator {
     /// can appear before the other has gone.
     @ObservationIgnored public var settingsFieldsShown = 0
 
+    /// The server a link asks to connect to, until the person has said yes or
+    /// no to it; a later link takes its place. The app asks over whatever is
+    /// on screen, and nothing on it changes meanwhile.
+    public var connectLink: ConnectLink?
+
     /// Where a switch to another server is headed, kept until the screens
     /// have been rebuilt on it (``land(on:)``).
     public var arrival: ServerArrival?
@@ -357,6 +362,9 @@ public final class Navigator {
             closePlayer()
             tab = .home
             paths[.home] = []
+        case .connect(let link):
+            // Only asked about: what is playing goes on.
+            connectLink = link
         }
     }
 }

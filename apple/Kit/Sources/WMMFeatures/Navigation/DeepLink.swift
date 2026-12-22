@@ -6,8 +6,10 @@ import Foundation
 /// Shelf's Play/Pause), `link?code=` (a TV's pairing code),
 /// `requests` (Your requests), `inbox` (the admins' Inbox), `downloads`
 /// (Settings › Downloads, iPhone and iPad), `lists/{id}` (a list's page), `watchlists`,
-/// `search` (Search, with the cursor in its field) and `home` (Home at its
-/// top, where Continue watching is: the quick actions'),
+/// `search` (Search, with the cursor in its field), `home` (Home at its
+/// top, where Continue watching is: the quick actions') and
+/// `connect?address=&name=` (a server to connect to, which the app asks
+/// about first: ``ConnectLink``; iPhone and iPad),
 /// as android/mobile/.../DeepLinks.kt reads them.
 ///
 /// A link that starts playback or takes a tuner (`play/…`, `movies/{id}?play=1`, `live-tv/{id}`)
@@ -43,6 +45,8 @@ public enum DeepLink: Hashable, Sendable {
     case downloads
     case search
     case home
+    /// A server's address from the server's own page, or from anyone.
+    case connect(ConnectLink)
 
     public static let scheme = "watchmymedia"
 
@@ -70,6 +74,9 @@ public enum DeepLink: Hashable, Sendable {
         case "downloads": self = .downloads
         case "search": self = .search
         case "home": self = .home
+        case "connect":
+            guard let address = value("address"), let link = ConnectLink(address: address, name: value("name")) else { return nil }
+            self = .connect(link)
         default: return nil
         }
     }
@@ -116,6 +123,9 @@ public enum DeepLink: Hashable, Sendable {
             c.host = "search"
         case .home:
             c.host = "home"
+        case .connect(let link):
+            c.host = "connect"
+            items = [URLQueryItem(name: "address", value: link.address)] + (link.name.map { [URLQueryItem(name: "name", value: $0)] } ?? [])
         }
         c.queryItems = items.isEmpty ? nil : items
         return c.url!
@@ -129,6 +139,16 @@ extension DeepLink {
         switch self {
         case .movie, .show, .play, .playMovie, .filePage: true
         default: false
+        }
+    }
+
+    /// Every link but Link a TV, which belongs to the phone (the TV is the
+    /// linked side), and the one to connect to a server, which opens from a
+    /// message or a web page: an Apple TV has neither.
+    public var opensOnAppleTV: Bool {
+        switch self {
+        case .linkTV, .connect: false
+        default: true
         }
     }
 
@@ -165,7 +185,10 @@ extension DeepLink {
     /// server, or for none, opens nothing. A play link the app didn't publish
     /// opens the file's page, a movie play link the movie's; a channel link
     /// it didn't publish opens the guide; every other link opens as it reads.
+    /// A link to connect to a server is never one the app published,
+    /// whatever else is in it.
     public static func opening(_ url: URL, signedInServer serverID: String?, others: [String]) -> Opening? {
+        if case .connect(let link)? = DeepLink(url: url) { return Opening(link: .connect(link)) }
         let publisher = publishedServer(url)
         var switchTo: String?
         if let publisher, publisher != serverID {

@@ -533,9 +533,11 @@ public enum ServersWords {
     public static let mayBeOff = "It may be off, or only reachable on its own network."
 
     /// Under Add a server with ``maximumRegisteredServers`` registered.
-    public static func addLimit(device: String) -> String {
-        "This \(device) keeps up to \(maximumRegisteredServers) servers. Remove one in Settings › Server, then add this one."
-    }
+    public static func addLimit(device: String) -> String { "\(addLimitTitle(device: device)). \(addLimitBody)" }
+
+    /// The same in two parts, for a server reached with the list full.
+    static func addLimitTitle(device: String) -> String { "This \(device) keeps up to \(maximumRegisteredServers) servers" }
+    static let addLimitBody = "Remove one in Settings › Server, then add this one."
 
     /// A switch to a server that answers on a version this app can't use.
     public static func tooOldToSwitch(_ name: String, stillOn: String?) -> SettingsNotice {

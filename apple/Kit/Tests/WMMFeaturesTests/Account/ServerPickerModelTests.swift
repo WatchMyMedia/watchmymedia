@@ -317,6 +317,50 @@ import WMMModel
         #expect(account.selected.map(\.id) == [FakeServers.officeMini.id])
     }
 
+    // MARK: From a link
+
+    @Test func aLinkConnectsAsItsAddressTypedWouldAndSaysWhichServerItReached() async throws {
+        let account = SwitchAccount()
+        account.users = [:]
+        let model = ServerPickerModel(servers: account)
+        model.address = "half an addr"
+        var reached: [String] = []
+        account.onSelect = { #expect(reached == [FakeServers.officeMini.id], "heard before the server comes into use") }
+        #expect(await model.connect(to: ConnectLink(address: "http://office-mini.local:27587")!) { reached.append($0.id) })
+        #expect(account.current?.server == FakeServers.officeMini)
+        #expect(model.address == "")
+        #expect(model.failure == nil)
+    }
+
+    @Test func aLinkThatFailsStaysInTheFieldWithTheSameWords() async {
+        let servers = FakeServerRepository(signedIn: false, chosen: false)
+        let model = ServerPickerModel(servers: servers)
+        var reached = false
+        #expect(await !model.connect(to: ConnectLink(address: "https://\(FakeServerRepository.silentName)")!) { _ in reached = true })
+        #expect(!reached)
+        #expect(model.address == FakeServerRepository.silentName)
+        #expect(model.addressFailure?.kind == .noAnswer)
+        #expect(servers.current == nil)
+        // Connect tries the same one again.
+        #expect(await !model.connectToAddress())
+        #expect(servers.probes == 2)
+    }
+
+    @Test func aLinkTakesThePlaceOfAnAddressBeingTried() async {
+        let account = SwitchAccount()
+        account.holdProbe = true
+        let model = ServerPickerModel(servers: account)
+        model.address = "home.watchmy.media"
+        let first = Task { await model.connectToAddress() }
+        #expect(await eventually { account.probeGate != nil })
+        account.holdProbe = false
+        #expect(await model.connect(to: ConnectLink(address: "office-mini.local:27587")!))
+        #expect(await !first.value)
+        #expect(account.selected == [FakeServers.officeMini])
+        #expect(model.connecting == nil)
+        #expect(model.failure == nil)
+    }
+
     @Test func plainHTTPToAHostNameGetsTheHTTPSNote() {
         #expect(needsHTTPSNudge("http://home.example.net"))
         #expect(needsHTTPSNudge("HTTP://home.example.net:8080/watch"))

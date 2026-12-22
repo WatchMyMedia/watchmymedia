@@ -119,11 +119,3 @@ struct WatchMyMediaTVApp: App {
         }
     }
 }
-
-extension DeepLink {
-    /// Every link but Link a TV, which belongs to the phone (the TV is the linked side).
-    var opensOnAppleTV: Bool {
-        if case .linkTV = self { return false }
-        return true
-    }
-}

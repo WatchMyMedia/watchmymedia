@@ -316,6 +316,17 @@ server, and on iPad in both a regular and a compact width.
     from its card, the code was replaced and the page closed. Connect to
     your server and Sign in are one view at every width (`EntryColumn`),
     so there is nothing to swap.
+  - What something outside the app asks (a link to a server) has a window of
+    its own over the app's (`App/Shell/ConnectLinkQuestion.swift`): a sheet
+    of the root's isn't shown while anything else is presented, and one
+    presented from the topmost goes when that closes. In the same way a
+    sheet asked for while another is leaving is dropped, so
+    `RootView.connect(to:in:)` waits until nothing is presented before it
+    starts Add a server.
+  - Unfolded, its screen shows a sheet from the bottom edge at the screen's
+    whole height, though its width is regular. One sized to its content
+    (`.presentationSizing(.fitted)`, enough on an iPad) needs a `.height`
+    detent there too, which an iPad's centred sheet ignores.
   - Upright, the tab bar's bottom inset (83 pt) reads 0 inside a view that
     ignores the safe area; read it outside with `onGeometryChange`.
   - Simulator: the Duo needs the runtime
@@ -746,6 +757,13 @@ didn't start.
   through the `WatchMyMediaE2E` scheme, one class or test at a time with
   `-only-testing:WatchMyMediaUITests/<Class>` (README's trailer recipe;
   `-test-iterations 5 -run-tests-until-failure` repeats one).
+- iOS can offer "Use Strong Password?" in place of the keyboard on a
+  sign-in form that opens with the name filled in and the cursor in the
+  password, though both fields say what they are. Setting the focus in
+  `.onAppear` or `.task` brought it up every time, and from a `Task` started
+  there one time in about twenty, so the forms use `startsTyping(in:)`. It
+  shows only against a real server on a fresh install, not on the fakes, and
+  once something reads the app's accessibility tree, as a UI test does.
 - On iPhone the keyboard covers the tab bar: a UI test that taps a tab while
   a field has the keyboard up taps a key instead. Put the keyboard away
   first, wait for the tab's `isSelected`, and find a page's search field by
