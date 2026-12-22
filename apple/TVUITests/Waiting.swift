@@ -134,4 +134,24 @@ extension XCUIApplication {
         XCUIRemote.shared.press(button)
         _ = waitForFocusedButton(timeout: timeout) { $0 != from }
     }
+
+    /// Connect to your server: types `address` with the keyboard Enter its
+    /// address opens, one character at a time (typed at once, a busy
+    /// simulator drops some), and connects. Closing the keyboard keeps what
+    /// was typed, so the row is read for every character before it is tried.
+    @MainActor
+    func connect(to address: String, file: StaticString = #filePath, line: UInt = #line) {
+        let row = buttons["connect-address"]
+        XCTAssertTrue(row.waitUntilExists(timeout: 15), "a fresh install starts on Connect to your server", file: file, line: line)
+        XCTAssertTrue(row.waitForFocus(), "with focus on the address: \(focusedButton.label)", file: file, line: line)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(keyboards.firstMatch.waitUntilExists(timeout: 10), file: file, line: line)
+        for character in address { typeText(String(character)) }
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(row.waitForLabel(containing: ", \(address)"), "every character arrived: \(row.label)", file: file, line: line)
+        XCTAssertTrue(row.waitForFocus(), file: file, line: line)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(keyboards.firstMatch.waitUntilExists(timeout: 10), file: file, line: line)
+        typeText("\n")
+    }
 }

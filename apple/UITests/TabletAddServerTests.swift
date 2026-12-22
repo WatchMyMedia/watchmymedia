@@ -11,7 +11,7 @@ final class TabletAddServerTests: XCTestCase {
 
     @MainActor
     func testUnsignedPasswordSelectionStaysInSettingsAndKeepsTheFormAcrossRotation() throws {
-        let app = try launchPicker()
+        let app = try launchAddServer()
         defer { app.terminate(); XCUIDevice.shared.orientation = .portrait }
         choose("Office Mac mini", in: app)
 
@@ -39,7 +39,7 @@ final class TabletAddServerTests: XCTestCase {
 
     @MainActor
     func testCancelRestoresTheInitialServerAndAccount() throws {
-        let app = try launchPicker()
+        let app = try launchAddServer()
         defer { app.terminate(); XCUIDevice.shared.orientation = .portrait }
         choose("Office Mac mini", in: app)
         XCTAssertTrue(app.textFields["add-name"].waitForExistence(timeout: 15))
@@ -56,10 +56,10 @@ final class TabletAddServerTests: XCTestCase {
 
     @MainActor
     func testAddAServerThenSwitchBetweenTheTwoWithoutAnotherPassword() throws {
-        let app = try launchPicker()
+        let app = try launchAddServer()
         defer { app.terminate(); XCUIDevice.shared.orientation = .portrait }
-        // Living room server is registered already, so the picker doesn't offer it again.
-        XCTAssertFalse(app.buttons["add-server-srv-living"].exists)
+        // Living room server is registered already, so it isn't offered again.
+        XCTAssertFalse(app.buttons["connect-server-srv-living"].exists)
         XCTAssertTrue(element(in: app, containing: "Already added: Living room server").exists)
         choose("Office Mac mini", in: app)
         let name = app.textFields["add-name"]
@@ -88,7 +88,7 @@ final class TabletAddServerTests: XCTestCase {
     }
 
     @MainActor
-    private func launchPicker() throws -> XCUIApplication {
+    private func launchAddServer() throws -> XCUIApplication {
         guard UIDevice.current.userInterfaceIdiom == .pad else {
             throw XCTSkip("Add a server in the Settings split view runs on an iPad simulator.")
         }
@@ -97,14 +97,15 @@ final class TabletAddServerTests: XCTestCase {
         app.launchArguments = ["-fakes", "-tab", "settings", "-settingsPage", "server", "-addServer"]
         app.launch()
         XCTAssertTrue(app.navigationBars["Add a server"].waitForExistence(timeout: 20))
-        XCTAssertTrue(app.navigationBars["Settings"].exists, "The Settings sidebar stays beside the picker.")
+        XCTAssertTrue(app.navigationBars["Settings"].exists, "The Settings sidebar stays beside the task.")
         return app
     }
 
     @MainActor
     private func choose(_ server: String, in app: XCUIApplication) {
-        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", server)).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 15), "The fictional server is in the picker.")
+        app.lookOnThisNetwork()
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'look-server-' AND label BEGINSWITH %@", server)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 15), "The fictional server is on this network.")
         waitForHittable(row)
         row.tap()
     }

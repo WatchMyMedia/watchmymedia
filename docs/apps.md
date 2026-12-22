@@ -107,8 +107,9 @@ The native apps all use the same server:
 - **Finding the server.** Give people the address that reaches it from where they are: the
   apps ask for it first. One copied from a browser works too, such as
   `https://tv.example.net/login`. On the server's own network, apps also list servers by name
-  without an address, because the server announces itself over mDNS (Bonjour). In Docker that
-  needs `network_mode: host` on a Linux host (see `deploy/docker-compose.yml`). Set
+  without an address, because the server announces itself over mDNS (Bonjour); on iPhone, iPad
+  and Apple TV, choose Look on this network the first time. In Docker that needs
+  `network_mode: host` on a Linux host (see `deploy/docker-compose.yml`). Set
   the name under Settings → Server name. `network.discovery: false` turns it off.
 - **A link that opens the app on the server.** An admin sends it from the web app
   ([accounts and security](accounts-and-security.md#sending-someone-a-link-to-sign-in)). Its page,

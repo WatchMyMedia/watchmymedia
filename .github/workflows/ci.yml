@@ -972,9 +972,11 @@ jobs:
         # one simulator, whether or not the Release build passed. Two clones
         # on this three-core runner made each test two to three times slower
         # and saved nothing (runs of 2026-11-12 and 2026-11-14), and a Kit
-        # timing test failed beside them.
+        # timing test failed beside them. Share 1 took 22 to 26 minutes on
+        # 2026-12-20, and a slow runner was stopped at 30 two days later with
+        # every test it had run passed.
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        timeout-minutes: 30
+        timeout-minutes: 40
         run: make apple-tv-test-without-building TV_UI_SHARD=${{ matrix.share }}/2 TV_KIT_TESTS=${{ matrix.share == 1 && 'yes' || 'no' }} APPLE_TV_TEST_DIAGNOSTICS=never APPLE_TEST_FLAGS='-enableCodeCoverage NO' PATH="$PATH"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: "!cancelled() && matrix.share == 1 && steps.packages.outputs.cache-hit != 'true' && runner.environment == 'github-hosted' && github.event_name == 'push' && github.ref == 'refs/heads/main'"

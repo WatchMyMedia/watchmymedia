@@ -252,7 +252,7 @@ import WMMModel
 
         await s.model.remove(FakeServers.den.id)
         await s.model.remove(FakeServers.cabin.id)
-        #expect(s.servers.current == nil, "none left: the root shows the server picker")
+        #expect(s.servers.current == nil, "none left: the root shows Connect to your server")
         #expect(s.model.rows.isEmpty)
     }
 

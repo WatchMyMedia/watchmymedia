@@ -6,26 +6,30 @@ import SwiftUI
 public struct PrimaryButtonStyle: ButtonStyle {
     var height: CGFloat
     var fullWidth: Bool
+    var cornerRadius: CGFloat
 
-    public init(height: CGFloat = 50, fullWidth: Bool = true) {
+    public init(height: CGFloat = 50, fullWidth: Bool = true, cornerRadius: CGFloat = 12) {
         self.height = height
         self.fullWidth = fullWidth
+        self.cornerRadius = cornerRadius
     }
 
     public func makeBody(configuration: Configuration) -> some View {
-        PrimaryLabel(configuration: configuration, height: height, fullWidth: fullWidth)
+        PrimaryLabel(configuration: configuration, height: height, fullWidth: fullWidth, cornerRadius: cornerRadius)
     }
 
     private struct PrimaryLabel: View {
         let configuration: Configuration
         let fullWidth: Bool
+        let cornerRadius: CGFloat
         @ScaledMetric private var height: CGFloat
         @ScaledMetric private var fontSize: CGFloat
         @Environment(\.isEnabled) private var isEnabled
 
-        init(configuration: Configuration, height: CGFloat, fullWidth: Bool) {
+        init(configuration: Configuration, height: CGFloat, fullWidth: Bool, cornerRadius: CGFloat) {
             self.configuration = configuration
             self.fullWidth = fullWidth
+            self.cornerRadius = cornerRadius
             let large = height >= 50
             _height = ScaledMetric(wrappedValue: height, relativeTo: large ? .body : .subheadline)
             _fontSize = ScaledMetric(wrappedValue: large ? 17 : 15, relativeTo: large ? .body : .subheadline)
@@ -39,8 +43,8 @@ public struct PrimaryButtonStyle: ButtonStyle {
                 .padding(.vertical, 4)
                 .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height)
                 .padding(.horizontal, fullWidth ? 0 : 18)
-                .background(Palette.burgundy, in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.burgundyEdge, lineWidth: 1))
+                .background(Palette.burgundy, in: RoundedRectangle(cornerRadius: cornerRadius))
+                .overlay(RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(Palette.burgundyEdge, lineWidth: 1))
                 .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.5)
         }
     }

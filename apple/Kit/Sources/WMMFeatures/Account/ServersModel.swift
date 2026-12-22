@@ -146,7 +146,7 @@ public final class ServersModel {
     public var signInRequest: SavedServer?
     /// A server is being removed, or the one in use signed out of, and the
     /// app is on its way to the next: the root shows neither sign-in nor the
-    /// server picker meanwhile.
+    /// first screen meanwhile.
     public private(set) var moving = false
     /// The server being removed.
     public private(set) var removing: String?
@@ -463,7 +463,7 @@ public final class ServersModel {
     /// deletes its downloads here and takes it off the list
     /// (``ServerRepository/forget(serverID:)``). When it was the one in use
     /// the app moves to the server used most recently that is still signed
-    /// in, and says so; with none left the root shows the server picker.
+    /// in, and says so; with none left the root shows Connect to your server.
     public func remove(_ serverID: String) async {
         guard removing == nil, switching == nil else { return }
         let wasCurrent = servers.current?.server.id == serverID

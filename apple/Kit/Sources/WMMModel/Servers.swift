@@ -86,6 +86,24 @@ public func isLANHost(_ host: String) -> Bool {
     return octets[0] == 10 || (octets[0] == 172 && (16...31).contains(octets[1])) || (octets[0] == 192 && octets[1] == 168)
 }
 
+/// A host that only means something at the server's own home: an address of a
+/// home network (IPv4 10/8, 172.16/12, 192.168/16 and link-local; IPv6 unique
+/// local and link-local), a `.local` name, or a name with no dots. When one
+/// doesn't answer, the person is likely somewhere else, and spelling it again
+/// won't help. An IPv6 address may be in brackets, as URLs have it.
+public func isHomeOnlyHost(_ host: String) -> Bool {
+    if isLANHost(host) { return true }
+    let h = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+    if h.contains(":") {
+        // The first group: fc00::/7 is fc and fd, fe80::/10 is fe8 to feb.
+        let first = h.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
+        guard first.count == 4 else { return h == "::1" }
+        return ["fc", "fd", "fe8", "fe9", "fea", "feb"].contains { first.hasPrefix($0) }
+    }
+    if isIPv4Address(h) { return h.hasPrefix("169.254.") || h.hasPrefix("127.") }
+    return !h.isEmpty && !h.contains(".")
+}
+
 /// Why a server on this network can't be reached when the person said no to
 /// Local Network for this app, worded as the Android app words its
 /// equivalent (LocalNetworkGate.kt).
@@ -142,15 +160,28 @@ public protocol ServerRepository: AnyObject, Observable {
     /// said no to the system's prompt (discovery then finds nothing).
     var localNetworkDenied: Bool { get }
 
-    /// Browses the network while a server picker is on screen. Starts and
-    /// stops are counted: browsing ends when every start has had its stop.
+    /// Whether the person has asked to look for servers on this network on
+    /// this device before, kept with its other local settings. The first
+    /// browse makes iOS and tvOS ask for local network access, so nothing
+    /// browses by itself until this is true; there is no way to ask the
+    /// system what the answer was.
+    var lookedOnNetwork: Bool { get }
+
+    /// The person asked to look: from now on a screen may browse as it opens.
+    func rememberLooked()
+
+    /// Browses the network. The first time on a device the system asks for
+    /// local network access, so only a person's own tap starts it until
+    /// ``lookedOnNetwork``. Starts and stops are counted: browsing ends when
+    /// every start has had its stop.
     func startDiscovery()
 
     func stopDiscovery()
 
     /// Looks an address up (GET /api/server) without choosing it. Accepts
-    /// "192.168.1.20", "nas.local:27587", "https://home.example.net" and fills
-    /// in the scheme and the default port.
+    /// "192.168.1.20", "nas.local:27587", "tv.example.net" and what a browser
+    /// shows (`https://tv.example.net/login`), and fills in the scheme and the
+    /// default port. Throws ``ServerUnreachableError`` when nothing answers.
     func probe(_ address: String) async throws -> Server
 
     /// Makes `server` the one in use.

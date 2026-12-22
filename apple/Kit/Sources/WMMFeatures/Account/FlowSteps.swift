@@ -191,14 +191,25 @@ extension LinkTVModel {
 
 // MARK: - Add a server
 
-/// Why connecting to a server failed, as Add a server's first step says it.
+/// Why connecting to a server failed, as the first screen, Add a server's
+/// first step and Servers say it.
 public struct ConnectFailure: Hashable, Sendable {
     public enum Kind: Hashable, Sendable {
-        /// Nothing answered at the address.
+        /// Connect with no address typed.
+        case nothingTyped
+        /// What was typed can't be an address.
+        case notAnAddress
+        /// Nothing answered at the name typed, which works from anywhere.
+        case noAnswer
+        /// Nothing answered at the address typed, which only works at the server's own home.
+        case homeOnly
+        /// The same, and the person said no to local network access.
+        case localNetworkOff
+        /// A server listed or used before didn't answer.
         case unreachable
         /// It answered, on this version, which this app can't use.
         case tooOld(version: String)
-        /// It refused, or the address needs https: the reason as given.
+        /// Something else answered, or the address needs https: the reason as given.
         case other(String)
         /// It is a server this device is registered with already.
         case alreadyAdded(name: String)
@@ -210,36 +221,66 @@ public struct ConnectFailure: Hashable, Sendable {
     public var label: String
     public var kind: Kind
 
-    init(key: String, label: String, error: any Error) {
+    init(key: String, label: String, kind: Kind) {
         self.key = key
         self.label = label
-        if let old = error as? ServerTooOldError {
-            kind = .tooOld(version: old.server.version)
-        } else if let added = error as? ServerAlreadyAdded {
-            kind = .alreadyAdded(name: added.name)
-        } else if let api = error as? APIError {
-            let words = api.message
-            let reasoned = words == localNetworkOffMessage || words.contains("https") || words.contains("certificate")
-            kind = api.status == nil && !reasoned ? .unreachable : .other(words)
-        } else {
-            kind = .unreachable
+        self.kind = kind
+    }
+
+    init(key: String, label: String, error: any Error) {
+        self.init(key: key, label: label, kind: Self.kind(error, typed: key == ServerPickerModel.addressKey))
+    }
+
+    private static func kind(_ error: any Error, typed: Bool) -> Kind {
+        if let old = error as? ServerTooOldError { return .tooOld(version: old.server.version) }
+        if let added = error as? ServerAlreadyAdded { return .alreadyAdded(name: added.name) }
+        if let api = error as? APIError {
+            if api == notAServerAddress { return .notAnAddress }
+            if typed { return api.message == localNetworkOffMessage ? .localNetworkOff : .other(api.message) }
+            let reasoned = api.message == localNetworkOffMessage || api.message.contains("https") || api.message.contains("certificate")
+            return api.status == nil && !reasoned ? .unreachable : .other(api.message)
+        }
+        guard typed else { return .unreachable }
+        return (error as? ServerUnreachableError)?.homeOnly == true ? .homeOnly : .noAnswer
+    }
+
+    /// Spelling the address again may help, so the field takes the cursor
+    /// back; not where the address itself is the wrong one, or something
+    /// other than the address has to change.
+    public var worthRetyping: Bool {
+        switch kind {
+        case .nothingTyped, .notAnAddress, .noAnswer: true
+        default: false
         }
     }
 
-    /// "Couldn’t reach 192.0.2.99" and what to check; `after` ends it ("You’re still on Living room server.").
+    /// What happened and what to do; `after` ends it ("You’re still on
+    /// Living room server."). The body is empty where the title says it all.
     public func notice(after: String? = nil) -> SettingsNotice {
-        let (title, body): (String, String) = switch kind {
+        let notice = switch kind {
+        case .nothingTyped:
+            SettingsNotice(title: ConnectWords.enterFirst, body: "")
+        case .notAnAddress:
+            SettingsNotice(title: "That doesn’t look like a server address", body: "Try one like 192.168.1.20 or nas.local.")
+        case .noAnswer:
+            ConnectWords.noAnswer
+        case .homeOnly:
+            ConnectWords.homeOnly
+        case .localNetworkOff:
+            ConnectWords.localNetworkOff
         case .unreachable:
-            ("Couldn’t reach \(label)", "Check the address, and that the server is running and on this network.")
+            SettingsNotice(title: "Couldn’t reach \(label)", body: "Check the address, and that the server is running and on this network.")
         case .tooOld(let version):
-            ("That server is too old for this app",
-             "It is on \(versionLabel(version)), and this app needs server \(minimumServerVersion) or newer. Update that server, then try again.")
+            SettingsNotice(
+                title: "That server is too old for this app",
+                body: "It is on \(versionLabel(version)), and this app needs server \(minimumServerVersion) or newer. Update that server, then try again.")
         case .other(let words):
-            ("Couldn’t connect to \(label)", words)
+            SettingsNotice(title: "Couldn’t connect to \(label)", body: words)
         case .alreadyAdded(let name):
-            (ServerAlreadyAdded(name: name).title, ServerAlreadyAdded.body)
+            SettingsNotice(title: ServerAlreadyAdded(name: name).title, body: ServerAlreadyAdded.body)
         }
-        return SettingsNotice(title: title, body: after.map { "\(body) \($0)" } ?? body)
+        guard let after, kind != .nothingTyped else { return notice }
+        return SettingsNotice(title: notice.title, body: "\(notice.body) \(after)")
     }
 }
 
@@ -259,13 +300,8 @@ extension AddServerModel {
     /// "You’re still on Living room server.", which ends every failure.
     public var stillOn: String { ServersWords.stillOn(originalServer.name) }
 
-    /// The first step's title.
-    public static let chooseTitle = "Which server?"
-    public static let enterAddress = "Enter an address…"
-    public static let enterAddressLine = "For a server that isn’t listed"
-    public static let connectTitle = "Connect to this address"
-    /// Back from Sign in, to the list.
-    public static let backToServersTitle = "Servers"
+    /// Back from Sign in, to the first step.
+    public static let backToAddressTitle = "Address"
     public static let useCodeTitle = "Use a code from a signed-in device instead"
     public static let usePasswordTitle = "Sign in with a password instead"
 
@@ -294,16 +330,6 @@ extension AddServerModel {
     /// Apple TV's path over the steps.
     public static let tvPath = "Settings › Server › Add a server"
 
-    /// Apple TV's lede on the first step.
-    public var chooseLede: String {
-        "Servers on this network appear by themselves. You stay signed in on \(originalServer.name), and switching between them needs no password."
-    }
-
-    /// Why Connect to this address is off; nil while it is on.
-    public var connectOffReason: String? {
-        picker.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Connect is off until there is an address." : nil
-    }
-
     /// Why connecting failed, ending in "You’re still on Living room server."
     public var chooseProblem: SettingsNotice? { picker.failure?.notice(after: stillOn) }
 
@@ -314,7 +340,7 @@ extension AddServerModel {
     }
 
     /// "Sign in to Den server".
-    public var signInTitle: String { "Sign in to \(signingInTo?.name ?? "the server")" }
+    public var signInTitle: String { ConnectWords.signInTitle(signingInTo?.name) }
 
     /// "192.0.2.52 · v1.3.2. Signing in here keeps you signed in on Living room server too."
     public var signInLede: String {

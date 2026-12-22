@@ -200,8 +200,7 @@ final class RemoteTests: XCTestCase {
         app.launch()
         let remembered = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "home.watchmy.media")).firstMatch
         XCTAssertTrue(remembered.waitUntilExists(timeout: 15), "the remembered server is listed")
-        remote.press(.down)
-        remote.press(.down)
+        for _ in 0..<5 where !remembered.hasFocus { app.press(.down, thenWaitForFocusToMove: 3) }
         XCTAssertTrue(focused(remembered))
         remote.press(.select, forDuration: 1.5)
         let forget = app.descendants(matching: .any)["Forget"]

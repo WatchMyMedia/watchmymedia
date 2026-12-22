@@ -47,8 +47,15 @@ final class RealServerRepository: ServerRepository {
         self.now = now
     }
 
-    /// Counted, so a picker that takes another's place (the iPad's sign-in
-    /// screen when its window widens) keeps discovery going although the
+    var lookedOnNetwork: Bool { store.state.lookedOnNetwork == true }
+
+    func rememberLooked() {
+        guard !lookedOnNetwork else { return }
+        store.update { $0.lookedOnNetwork = true }
+    }
+
+    /// Counted, so a picker that takes another's place (Add a server's sheet
+    /// when an iPad window is resized) keeps discovery going although the
     /// old one's stop comes after the new one's start.
     func startDiscovery() {
         browsing += 1
@@ -79,7 +86,8 @@ final class RealServerRepository: ServerRepository {
         var outdated = false
         var serverError: Int?
         var explained: APIError?
-        for base in try ServerAddress.candidates(address) {
+        let bases = try self.bases(address)
+        for base in bases {
             try Task.checkCancellation()
             do {
                 let server = try await lookUp(base, within: probeTimeout)
@@ -103,10 +111,20 @@ final class RealServerRepository: ServerRepository {
         if let serverError { throw APIError(status: serverError, message: Self.serverErrorMessage(shown, status: serverError)) }
         if reached { throw APIError(status: nil, message: "\(shown) doesn't look like a WatchMyMedia server.") }
         if let explained { throw explained }
-        if localNetworkDenied, let host = try? ServerAddress.candidates(address).first?.host(), isLANHost(host) {
-            throw APIError(status: nil, message: localNetworkOffMessage)
-        }
-        throw APIError(status: nil, message: "Couldn't reach \(shown). Check the address and that the server is running.")
+        let homeOnly = bases.first?.host().map(isHomeOnlyHost) ?? false
+        if localNetworkDenied && homeOnly { throw APIError(status: nil, message: localNetworkOffMessage) }
+        throw ServerUnreachableError(address: shown, homeOnly: homeOnly)
+    }
+
+    /// The URLs to ask for `address`. The address of a server this device
+    /// keeps, or has found on this network, is asked as it stands first: one
+    /// kept from before may have a path (a proxy that serves it under one),
+    /// which is dropped from an address someone types.
+    private func bases(_ address: String) throws -> [URL] {
+        let candidates = try ServerAddress.candidates(address)
+        let known = (store.saved.map(\.server.baseURL) + discovered.map(\.baseURL)).first { $0.absoluteString == address }
+        guard let known else { return candidates }
+        return [known] + candidates.filter { $0 != known }
     }
 
     /// GET /api/server at `base`.

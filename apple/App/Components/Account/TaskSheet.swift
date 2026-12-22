@@ -100,20 +100,23 @@ struct TaskFrame<Content: View, Actions: View>: View {
         .scrollBounceBehavior(.basedOnSize)
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 10) {
-                if let problem {
-                    SettingsBanner(kind: .problem, title: problem.title, message: problem.message)
-                        .accessibilityFocused($problemFocused)
-                        .accessibilityIdentifier("task-problem")
+            // A step whose button is among its content has nothing to pin.
+            if Actions.self != EmptyView.self || problem != nil {
+                VStack(spacing: 10) {
+                    if let problem {
+                        SettingsBanner(kind: .problem, title: problem.title, message: problem.message)
+                            .accessibilityFocused($problemFocused)
+                            .accessibilityIdentifier("task-problem")
+                    }
+                    actions
                 }
-                actions
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+                .padding(.bottom, 12)
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
+                .background(ground)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 10)
-            .padding(.bottom, 12)
-            .frame(maxWidth: 560)
-            .frame(maxWidth: .infinity)
-            .background(ground)
         }
         .animation(.default, value: problem)
         .background(ground.ignoresSafeArea())

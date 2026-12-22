@@ -21,4 +21,15 @@ extension XCUIApplication {
         XCTAssertTrue(row.waitForExistence(timeout: 10), "Servers offers Settings where it has no tab", file: file, line: line)
         row.tap()
     }
+
+    /// Look on this network, under Connect: the list of what is found opens over the screen.
+    @MainActor
+    func lookOnThisNetwork(file: StaticString = #filePath, line: UInt = #line) {
+        let look = buttons["connect-look"].firstMatch
+        XCTAssertTrue(look.waitForExistence(timeout: 15), "Look on this network, under Connect", file: file, line: line)
+        // The keyboard is up on the address: put it away where it covers the link.
+        if !look.isHittable { swipeUp(velocity: .slow) }
+        look.tap()
+        XCTAssertTrue(buttons["look-close"].waitForExistence(timeout: 10), file: file, line: line)
+    }
 }

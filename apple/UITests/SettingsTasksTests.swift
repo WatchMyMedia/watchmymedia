@@ -166,14 +166,14 @@ final class SettingsTasksTests: XCTestCase {
         XCTAssertEqual(steps(app).label, "Step 1 of 3, Choose a server")
         // The servers this iPhone is registered with aren't offered again; the step names them.
         XCTAssertTrue(text(app, "Already added: Living room server").waitForExistence(timeout: 10))
-        XCTAssertFalse(app.buttons["add-server-srv-living"].exists)
+        XCTAssertFalse(app.buttons["connect-server-srv-living"].exists)
         chooseServer("Office Mac mini", in: app)
         XCTAssertTrue(app.textFields["add-name"].waitForExistence(timeout: 15))
         XCTAssertEqual(steps(app).label, "Step 2 of 3, Sign in")
 
         // Back returns to the servers, still on the first one.
         tap(app.buttons["task-back"])
-        XCTAssertTrue(app.textFields["add-address"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.textFields["connect-address"].waitForExistence(timeout: 10))
         XCTAssertTrue(text(app, "Living room server").exists)
         chooseServer("Office Mac mini", in: app)
 
@@ -499,10 +499,17 @@ final class SettingsTasksTests: XCTestCase {
         }
     }
 
+    /// Picks `name` on Look on this network, or, once this device has
+    /// looked, where it shows by itself under Connect.
     @MainActor
     private func chooseServer(_ name: String, in app: XCUIApplication) {
-        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
-        tap(row)
+        XCTAssertTrue(app.textFields["connect-address"].waitForExistence(timeout: 10))
+        let byItself = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'connect-server-' AND label BEGINSWITH %@", name)).firstMatch
+        let either = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in byItself.exists || app.buttons["connect-look"].exists }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [either], timeout: 15), .completed)
+        if byItself.waitForExistence(timeout: 2) { return tap(byItself) }
+        app.lookOnThisNetwork()
+        tap(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'look-server-' AND label BEGINSWITH %@", name)).firstMatch)
     }
 
     /// Drags an iPad window's corner until it is `fraction` of the screen wide.

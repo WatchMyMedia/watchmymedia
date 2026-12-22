@@ -160,7 +160,7 @@ import WMMModel
 
         // Living room server is registered, so it isn't offered, and its address typed isn't added again.
         let back = try #require(AddServerModel(servers: services.servers, auth: services.auth))
-        #expect(!back.remembered.contains { $0.id == FakeServers.livingRoom.id })
+        #expect(!back.picker.remembered.contains { $0.id == FakeServers.livingRoom.id })
         back.picker.address = FakeServers.livingRoom.baseURL.absoluteString
         await back.connectToAddress()
         #expect(back.outcome == nil)
@@ -174,16 +174,16 @@ import WMMModel
         let account = SwitchAccount()
         let model = try #require(AddServerModel(servers: account, auth: account))
         #expect(model.stillOn == "You’re still on Living room server.")
-        #expect(model.connectOffReason == "Connect is off until there is an address.")
-        #expect(model.chooseLede == "Servers on this network appear by themselves. You stay signed in on Living room server, and switching between them needs no password.")
+        await model.connectToAddress()
+        #expect(model.phase == .picking)
+        #expect(model.chooseProblem == SettingsNotice(title: "Enter the address first.", body: ""))
 
-        account.probeError = APIError(status: nil, message: "Couldn't reach the server. Check the connection and try again.")
+        account.probeError = ServerUnreachableError(address: "192.0.2.99", homeOnly: false)
         model.picker.address = "192.0.2.99"
-        #expect(model.connectOffReason == nil)
         await model.connectToAddress()
         #expect(model.chooseProblem == SettingsNotice(
-            title: "Couldn’t reach 192.0.2.99",
-            body: "Check the address, and that the server is running and on this network. You’re still on Living room server."))
+            title: "No answer from that address",
+            body: "Check the spelling with the person who runs the server. It may also be switched off. You’re still on Living room server."))
         model.picker.address = "192.0.2.9"
         #expect(model.chooseProblem == nil, "typing clears it")
 

@@ -13,20 +13,8 @@ final class RequestsTests: XCTestCase {
             throw XCTSkip("Set WMM_ARR_SERVER to a disposable loopback Seerr fixture.")
         }
         let app = XCUIApplication()
-        let remote = XCUIRemote.shared
         app.launch()
-        let address = app.textFields["Server address"]
-        XCTAssertTrue(address.waitForExistence(timeout: 15))
-        // Enter an address is the list's last row, under any server found.
-        for _ in 0..<8 where !address.hasFocus { remote.press(.down) }
-        XCTAssertTrue(address.hasFocus)
-        remote.press(.select)
-        address.typeText(value)
-        remote.press(.menu)
-        let connect = app.buttons["Connect"]
-        for _ in 0..<3 where !connect.hasFocus { remote.press(.down) }
-        XCTAssertTrue(connect.hasFocus)
-        remote.press(.select)
+        app.connect(to: value)
         let codeElement = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Code ")).firstMatch
         XCTAssertTrue(codeElement.waitForExistence(timeout: 20))
         let code = String(codeElement.label.dropFirst(5)).filter { $0.isLetter || $0.isNumber }

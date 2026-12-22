@@ -79,7 +79,7 @@ final class DialogueServerTests: XCTestCase {
         }
     }
 
-    /// The server picker, then the account, on a fresh install.
+    /// The address, then the account, on a fresh install.
     @MainActor
     private func signIn(server: String, user: String, password: String) {
         let address = app.textFields.firstMatch
@@ -87,7 +87,7 @@ final class DialogueServerTests: XCTestCase {
             let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
             for title in ["Allow", "OK"] where springboard.buttons[title].waitForExistence(timeout: 2) { springboard.buttons[title].tap() }
         }
-        XCTAssertTrue(address.waitForExistence(timeout: 10), "a fresh install starts at the server picker")
+        XCTAssertTrue(address.waitForExistence(timeout: 10), "a fresh install starts at Connect to your server")
         address.tap()
         address.typeText(server)
         app.buttons["Connect"].firstMatch.tap()

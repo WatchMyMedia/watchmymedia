@@ -18,7 +18,7 @@ final class AppFlow {
     /// The server whose page Settings shows over itself; nil when none is up.
     var serverPage: String?
     /// A profile's first open went to Sign in with another account: sign-in,
-    /// or the server picker, rather than the accounts on this Apple TV.
+    /// or Connect to your server, rather than the accounts on this Apple TV.
     var signingInAnother = false
     /// Settings opens Account on this profile when it next appears (Home's
     /// Choose another account, when the account's server doesn't answer).
@@ -43,7 +43,7 @@ final class AppFlow {
     enum AddOrigin { case settings, servers }
 
     /// Starts Add a server, on Sign in for `serverID` when it names a
-    /// registered server whose sign-in ended; the server picker when nobody
+    /// registered server whose sign-in ended; Connect to your server when nobody
     /// is signed in to come back to.
     func startAdding(_ services: AppServices, signingInTo serverID: String? = nil, from origin: AddOrigin = .settings) {
         guard addingServer == nil else { return }
@@ -98,7 +98,7 @@ final class AppFlow {
     var addOriginName: String { origin == .servers ? ServersWords.title : SettingsWords.settings }
 }
 
-/// The server picker until a server is chosen, sign-in until someone is
+/// Connect to your server until there is one, sign-in until someone is
 /// signed in, then the tabs. A switch to another server (Servers, a search
 /// result, a link) changes the account, which rebuilds the tabs; they then
 /// go where the switch was headed (``Navigator/land(on:)``).
@@ -126,8 +126,7 @@ struct RootView: View {
                 // A profile with no account of its own, on an Apple TV with accounts signed in.
                 ProfileFirstOpenScreen(profiles: profiles)
             } else if services.servers.current == nil || flow.choosingServer {
-                ServerPickerScreen()
-                    .onExitCommand(perform: flow.signingInAnother ? { backToAccounts() } : nil)
+                ConnectScreen(back: flow.signingInAnother ? { backToAccounts() } : nil)
             } else if services.auth.user == nil {
                 SignInScreen()
             } else {
@@ -228,7 +227,7 @@ struct RootView: View {
         return profiles
     }
 
-    /// Menu from the server picker reached by Sign in with another account: back to the accounts.
+    /// Menu from Connect to your server reached by Sign in with another account: back to the accounts.
     private func backToAccounts() {
         flow.signingInAnother = false
         flow.choosingServer = false

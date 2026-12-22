@@ -29,6 +29,24 @@ public struct ServerTooOldError: Error, LocalizedError, Equatable, Sendable {
     }
 }
 
+/// Nothing answered at an address someone typed or this device keeps.
+public struct ServerUnreachableError: Error, LocalizedError, Equatable, Sendable {
+    /// The address as it was given.
+    public let address: String
+    /// It only works at the server's own home (``isHomeOnlyHost(_:)``).
+    public let homeOnly: Bool
+
+    public init(address: String, homeOnly: Bool) {
+        self.address = address
+        self.homeOnly = homeOnly
+    }
+
+    public var errorDescription: String? { "Couldn't reach \(address). Check the address and that the server is running." }
+}
+
+/// What was typed can't be a server's address.
+public let notAServerAddress = APIError(status: nil, message: "That doesn't look like a server address. Try one like 192.168.1.20 or nas.local.")
+
 /// Not signed in, or the session was revoked: show sign-in.
 public struct SignedOutError: Error, LocalizedError, Equatable, Sendable {
     public init() {}

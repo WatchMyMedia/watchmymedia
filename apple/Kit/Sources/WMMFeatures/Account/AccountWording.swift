@@ -1,22 +1,13 @@
 import Foundation
 import WMMModel
 
-// The words the account screens (server picker, sign-in, Settings, Link a TV)
+// The words the account screens (sign-in, Settings, Link a TV)
 // share, worded as the Android phone app words them
 // (android/mobile/.../servers, signin, settings, link), so the apps read alike.
 
-/// The oldest server release this app works with, as the footers say
-/// (Android's MIN_SERVER_VERSION); what it checks is ``requiredAPILevel``.
+/// The oldest server release this app works with, as a refusal of an older
+/// one says (Android's MIN_SERVER_VERSION); what it checks is ``requiredAPILevel``.
 public let minimumServerVersion = "0.1.0"
-
-/// "Needs server 0.1.0 or newer".
-public let needsServerLine = "Needs server \(minimumServerVersion) or newer"
-
-/// The sign-in footer: "Needs server 0.1.0 or newer · This device: Sam’s iPhone".
-public func signInFooter(deviceName: String) -> String {
-    let name = deviceName.trimmingCharacters(in: .whitespaces)
-    return name.isEmpty ? needsServerLine : "\(needsServerLine) · This device: \(name)"
-}
 
 /// The privacy policy the app stores require a link to (Android's PRIVACY_POLICY_URL).
 public let privacyPolicyURL = URL(string: "https://watchmy.media/privacy")!
@@ -69,15 +60,16 @@ public func signInMessage(_ error: any Error) -> String {
     }
 }
 
-/// Why connecting to `label` failed: too old says which version and what to
-/// do; the server's or the network's words otherwise.
+/// Why asking the server `label` again failed: too old says which version
+/// and what to do; the server's or the network's words otherwise.
 public func connectMessage(_ error: any Error, label: String) -> String {
     message(error, fallback: "Couldn't reach \(label). Check the address, and that the server is running and on this network.")
 }
 
-/// The sentence for `error`: the repository's (an ``APIError``, ``ServerTooOldError``), or `fallback`.
+/// The sentence for `error`: the repository's (an ``APIError``,
+/// ``ServerTooOldError`` or ``ServerUnreachableError``), or `fallback`.
 func message(_ error: any Error, fallback: String) -> String {
-    if error is APIError || error is ServerTooOldError {
+    if error is APIError || error is ServerTooOldError || error is ServerUnreachableError {
         let text = error.displayMessage.trimmingCharacters(in: .whitespaces)
         if !text.isEmpty { return text }
     }
@@ -85,7 +77,7 @@ func message(_ error: any Error, fallback: String) -> String {
 }
 
 /// Plain http to a host name (not an IP address or a .local name), which App
-/// Transport Security refuses: the server picker says to use https.
+/// Transport Security refuses: the address field says to use https.
 public func needsHTTPSNudge(_ address: String) -> Bool {
     let a = address.trimmingCharacters(in: .whitespaces).lowercased()
     guard a.hasPrefix("http://") else { return false }
@@ -119,12 +111,6 @@ extension DiscoveredServer {
     public var displayAddress: String {
         Server(id: id, name: name, baseURL: baseURL, version: version, apiLevel: apiLevel).displayAddress
     }
-}
-
-/// "signed in as Sam" or "not signed in".
-public func accountLabel(_ saved: SavedServer?) -> String {
-    if let saved, saved.signedIn, let name = saved.userName { return "signed in as \(name)" }
-    return "not signed in"
 }
 
 // MARK: - Settings
@@ -296,18 +282,6 @@ public let openSourceNotices: [(name: String, licence: String)] = [
 ]
 
 // MARK: - Words both apps' sign-in and server screens share
-
-public let chooseServerTitle = "Choose a server"
-public let lookingForServers = "Looking for servers…"
-public let serversAppearByThemselves = "Servers on this network appear by themselves."
-public let onThisNetwork = "On this network"
-public let enterAnAddressHeading = "Or enter an address"
-public let serverAddressLabel = "Server address"
-/// The address field's example, never a real server's.
-public let serverAddressExample = "192.168.1.20 or https://home.example.net"
-public let serverAddressNote = "An IP address or a .local name works over http on your own network. A hostname needs https; Tailscale Serve or a reverse proxy gives it one."
-/// The tick by the server in use, spoken.
-public let serverInUse = "In use"
 
 public let pairingGettingCode = "Getting a code…"
 public let pairingCodeAccepted = "Code accepted. Signing in…"
