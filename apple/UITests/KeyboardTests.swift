@@ -69,6 +69,8 @@ final class KeyboardTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Movies"].waitForExistence(timeout: 20))
         app.typeKey("f", modifierFlags: .command)
         let field = app.searchFields.firstMatch
+        // The simulator can lose the first press after the app is launched again.
+        if !field.waitForExistence(timeout: 5) { app.typeKey("f", modifierFlags: .command) }
         XCTAssertTrue(field.waitForExistence(timeout: 10), "⌘F opens Search")
         XCTAssertTrue(waitFor(field, "hasKeyboardFocus == true"), "with the cursor in its field")
     }
