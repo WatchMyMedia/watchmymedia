@@ -21,6 +21,10 @@ func TestPairingStartsFromOtherSitesCountApart(t *testing.T) {
 			t.Fatalf("start %d from another site's page -> %d", i+1, code)
 		}
 	}
+	// A page with no origin counts with them: a frame on any site is one.
+	if code := start("Origin", opaqueOrigin, "Sec-Fetch-Site", "cross-site"); code != http.StatusTooManyRequests {
+		t.Errorf("a start from a page with no origin past the pages' ten -> %d", code)
+	}
 	// The address's own: an app, then a packaged TV app's page.
 	for i := range 10 {
 		header := []string(nil)

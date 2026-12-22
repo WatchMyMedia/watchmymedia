@@ -114,7 +114,9 @@ var crossSite = http.NewCrossOriginProtection()
 // them for whoever visits it, from the visitor's address; they count apart
 // from the address's own (auth.FromOtherSite). The apps send neither
 // header and the packaged TV apps' pages are packagedAppOrigin: both count
-// as the address's own, as before.
+// as the address's own, as before. A page with no origin (opaqueOrigin)
+// counts as another site's, though the TV app is one in some WebViews: a
+// frame on any site sends the same, and a TV's few starts fit either count.
 func fromOtherSitesPage(r *http.Request) bool {
 	if r == nil || r.Header.Get("Origin") == packagedAppOrigin {
 		return false

@@ -311,7 +311,12 @@ type HealthOutput struct {
 // outsideAddress, which the links people are sent to sign in with use; and
 // the web page those links open, /connect, which hands an app this server's
 // address and the person's name (watchmymedia://connect?address=…&name=…).
-const APILevel = 49
+// 50: a packaged TV app whose page has no origin (Origin: null, as inside
+// Fire TV's Vega WebView) is answered as one at file:// is, for the API
+// with its device's token, media, getServer and a sign-in by code
+// (startPairing, claimPairing); a password sign-in from such a page is
+// refused, as from any site's.
+const APILevel = 50
 
 // ServerInfo identifies the server to apps before anyone signs in.
 type ServerInfo struct {

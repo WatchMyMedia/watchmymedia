@@ -476,7 +476,10 @@ func schemaName(t reflect.Type, hint string) string {
 //     authenticated by that token alone, never the cookie (auth.TokenFrom),
 //     and a browser sends the header only when a page's own script sets
 //     it, with a token the page already holds. Other schemes, such as the
-//     Basic sign-in a browser repeats for a proxy, are checked as usual;
+//     Basic sign-in a browser repeats for a proxy, are checked as usual.
+//     So is a bearer on a route that needs no sign-in (exemptPath), which
+//     takes any bearer and is signed in by none: a page elsewhere doesn't
+//     get to try a password or set the server up by adding one;
 //   - starting and claiming a pairing, which carry no credentials; starts
 //     from another site's page count apart from the address's own
 //     (fromOtherSitesPage), so such a page can't use up its visitors'.
@@ -497,7 +500,7 @@ func sameOrigin(trusted []string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		checked := p.Handler(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if token, ok := auth.BearerToken(r); ok && token != "" {
+			if token, ok := auth.BearerToken(r); ok && token != "" && !exemptPath(r.URL.Path) {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -508,8 +511,40 @@ func sameOrigin(trusted []string) func(http.Handler) http.Handler {
 
 // packagedAppOrigin is the origin of the packaged TV apps' pages: Samsung's
 // Tizen apps load from file:// inside the TV. No web page has it, unlike
-// null, which sandboxed frames and pages opened from a disk send.
+// opaqueOrigin.
 const packagedAppOrigin = "file://"
+
+// opaqueOrigin is what a page with no origin of its own sends. The TV app
+// is such a page inside a WebView that loads it from the app's package, as
+// Fire TV's Vega does; so is a sandboxed frame on any site, and a page
+// opened from a disk. A request from one is therefore answered as a
+// packaged TV app's only where it has to bring a sign-in of its own, and on
+// the routes a TV asks before it has one (beforeCodeSignIn).
+const opaqueOrigin = "null"
+
+// beforeCodeSignIn lists what a TV asks before it has a token: which
+// server this is, and a sign-in by code, which hands a token only to
+// whoever holds the code's secret once someone signed in approves it.
+func beforeCodeSignIn(p string) bool {
+	return p == Prefix+"/server" || p == pairStartPath || p == pairClaimPath
+}
+
+// packagedApp reports whether a request for p from origin is answered as a
+// packaged TV app's. From opaqueOrigin, the other routes that need no
+// sign-in stay as closed as they are to every site: with them answered, a
+// frame on any site could read from, and its preflights reach, a server
+// only its visitor's network reaches: a password sign-in, first-run setup,
+// a passkey's or a restore key's sign-in. sameOrigin refuses its writes
+// there too.
+func packagedApp(origin, p string) bool {
+	switch origin {
+	case packagedAppOrigin:
+		return true
+	case opaqueOrigin:
+		return !exemptPath(p) || beforeCodeSignIn(p)
+	}
+	return false
+}
 
 // corsPolicy is what one kind of page on another origin may send.
 type corsPolicy struct{ methods, headers string }
@@ -529,7 +564,10 @@ var (
 //     an Authorization header.
 //   - The packaged TV apps (packagedAppOrigin) get every route, whether
 //     casting is on or not: the API with their device's token, and media
-//     (subtitles they fetch to draw themselves) as anyone does.
+//     (subtitles they fetch to draw themselves) as anyone does. A page
+//     with no origin (opaqueOrigin) gets the same except on the routes
+//     that need no sign-in, where it gets only a TV's first questions
+//     (packagedApp).
 //   - Anyone gets media routes when casting is on. Cast devices fetch HLS
 //     and subtitles with XHR, which needs this even for Google's own
 //     receivers.
@@ -555,9 +593,9 @@ func apiCORS(c CastOptions) func(http.Handler) http.Handler {
 			switch {
 			case c.Enabled && origin != "" && slices.Contains(c.ReceiverOrigins, origin):
 				allow, policy = origin, receiverCORS
-			case origin == packagedAppOrigin && media:
+			case packagedApp(origin, p) && media:
 				allow, policy = origin, mediaCORS
-			case origin == packagedAppOrigin:
+			case packagedApp(origin, p):
 				allow, policy = origin, packagedAppCORS
 			case c.Enabled && media:
 				allow, policy = "*", mediaCORS

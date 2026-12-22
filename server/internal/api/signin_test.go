@@ -412,6 +412,28 @@ func TestCrossOriginRefused(t *testing.T) {
 			t.Errorf("%s -> %d %s", c.name, res.StatusCode, res.Body)
 		}
 	}
+	// A route that needs no sign-in takes any bearer, so a bearer exempts
+	// nothing there: a page elsewhere can't try a password by adding one.
+	// Apps and scripts, which say no origin, sign in as before.
+	for _, c := range []struct {
+		name   string
+		header map[string]string
+		want   int
+	}{
+		{"another site", crossSite("https://evil.example", ""), refused},
+		{"another site, with a bearer", crossSite("https://evil.example", "Bearer nope"), refused},
+		{"a page with no origin", crossSite("null", ""), refused},
+		{"a page with no origin, with a bearer", crossSite("null", "Bearer nope"), refused},
+		{"a page with no origin, with someone's token", crossSite("null", "Bearer "+member), refused},
+		{"a packaged TV app's page, with a bearer", crossSite("file://", "Bearer nope"), refused},
+		{"this site", map[string]string{"Sec-Fetch-Site": "same-origin"}, http.StatusOK},
+		{"native app or script", nil, http.StatusOK},
+		{"native app with a token that ended", map[string]string{"Authorization": "Bearer nope"}, http.StatusOK},
+	} {
+		if got, res := sendWith(t, nil, http.MethodPost, srv.URL+"/api/auth/login", `{"name":"member","password":"password1"}`, c.header); got != c.want {
+			t.Errorf("a password sign-in from %s -> %d %s", c.name, res.StatusCode, res.Body)
+		}
+	}
 	// Reads are not affected, and the bearer, not the cookie, says who asks.
 	for _, c := range []struct{ authorization, want string }{
 		{"", "admin"},
@@ -468,11 +490,44 @@ func TestPairingCrossOrigin(t *testing.T) {
 	if got, res := sendWith(t, nil, http.MethodPost, srv.URL+"/api/backups", "", map[string]string{"Origin": "file://", "Sec-Fetch-Site": "cross-site", "Authorization": "Bearer " + approved.Token}); got != http.StatusCreated {
 		t.Errorf("the paired TV's write from file:// -> %d %s", res.StatusCode, res.Body)
 	}
+
+	// The TV app in a WebView that gives its page no origin pairs the same
+	// way, and is told so in CORS, never with credentials.
+	page := []string{"Origin", "null", "Sec-Fetch-Site", "cross-site"}
+	answered := func(res reply) bool {
+		return res.Header.Get("Access-Control-Allow-Origin") == "null" && res.Header.Get("Access-Control-Allow-Credentials") == ""
+	}
+	var info ServerInfo
+	if res := doJSON(t, nil, http.MethodGet, srv.URL+"/api/server", "", &info, page...); res.StatusCode != http.StatusOK || info.ID == "" || !answered(res) {
+		t.Fatalf("which server this is, from a page with no origin -> %d %v %s", res.StatusCode, res.Header, res.Body)
+	}
+	start = PairingStart{}
+	if res := doJSON(t, nil, http.MethodPost, srv.URL+"/api/auth/pair", `{"client":{"deviceId":"tv-3","name":"Den TV"}}`, &start, page...); res.StatusCode != http.StatusOK || start.Secret == "" || !answered(res) {
+		t.Fatalf("start from a page with no origin -> %d %v %s", res.StatusCode, res.Header, res.Body)
+	}
+	if got, res := sendWith(t, srv.client, http.MethodPost, srv.URL+"/api/auth/pair/"+start.Code+"/approve", "", map[string]string{"Sec-Fetch-Site": "same-origin"}); got != http.StatusOK {
+		t.Fatalf("approve on this site -> %d %s", res.StatusCode, res.Body)
+	}
+	approved = PairingClaim{}
+	if res := doJSON(t, nil, http.MethodPost, srv.URL+"/api/auth/pair/claim", `{"secret":"`+start.Secret+`"}`, &approved, page...); res.StatusCode != http.StatusOK || approved.Token == "" || !answered(res) {
+		t.Fatalf("claim after approval from a page with no origin -> %d %v %s", res.StatusCode, res.Header, res.Body)
+	}
+	token := map[string]string{"Origin": "null", "Sec-Fetch-Site": "cross-site", "Authorization": "Bearer " + approved.Token}
+	if got, res := sendWith(t, nil, http.MethodPost, srv.URL+"/api/backups", "", token); got != http.StatusCreated || !answered(res) {
+		t.Errorf("the paired TV's write from a page with no origin -> %d %v %s", res.StatusCode, res.Header, res.Body)
+	}
+	// Its page still can't act for the browser it runs in: the admin's
+	// cookie approves nothing from there.
+	if got, res := sendWith(t, srv.client, http.MethodPost, approve, "", map[string]string{"Origin": "null", "Sec-Fetch-Site": "cross-site"}); got != refused {
+		t.Errorf("approve from a page with no origin with the cookie -> %d %s", res.StatusCode, res.Body)
+	}
 }
 
 // Pages on other origins get CORS as apiCORS says: Cast receivers and media
 // only while casting is on, the packaged TV apps' file:// pages either way,
-// never null or another site, and never with credentials.
+// a page with no origin the same but for the routes that need no sign-in,
+// where it gets only a TV's first questions, never another site, and never
+// with credentials.
 func TestCrossOriginCORS(t *testing.T) {
 	t.Parallel()
 	preflight := func(origin, method, headers string) map[string]string {
@@ -491,8 +546,25 @@ func TestCrossOriginCORS(t *testing.T) {
 			{"the TV app's preflight to pair", http.MethodOptions, "/api/auth/pair", preflight("file://", "POST", "content-type"), "file://", "file://"},
 			{"the TV app's preflight with its token", http.MethodOptions, "/api/libraries", preflight("file://", "PATCH", "authorization"), "file://", "file://"},
 			{"the TV app's read", http.MethodGet, "/api/server", map[string]string{"Origin": "file://"}, "file://", "file://"},
-			{"a null origin's preflight", http.MethodOptions, "/api/auth/pair", preflight("null", "POST", "content-type"), "", ""},
-			{"a null origin's read", http.MethodGet, "/api/server", map[string]string{"Origin": "null"}, "", ""},
+			{"a page with no origin's preflight to pair", http.MethodOptions, "/api/auth/pair", preflight("null", "POST", "content-type"), "null", "null"},
+			{"its preflight to claim", http.MethodOptions, "/api/auth/pair/claim", preflight("null", "POST", "content-type"), "null", "null"},
+			{"its preflight with its token", http.MethodOptions, "/api/libraries", preflight("null", "PATCH", "authorization"), "null", "null"},
+			{"its read of which server this is", http.MethodGet, "/api/server", map[string]string{"Origin": "null"}, "null", "null"},
+			{"its media preflight", http.MethodOptions, "/api/playback/abc/master.m3u8", preflight("null", "GET", "range"), "null", "null"},
+			{"its subtitle read", http.MethodGet, "/api/files/1/subtitles/1.vtt", map[string]string{"Origin": "null"}, "null", "null"},
+			// Any site's frame is such a page, so the other routes that
+			// need no sign-in stay closed to it.
+			{"its preflight to a password sign-in", http.MethodOptions, "/api/auth/login", preflight("null", "POST", "authorization,content-type"), "", ""},
+			{"its preflight to first-run setup", http.MethodOptions, "/api/setup", preflight("null", "POST", "authorization,content-type"), "", ""},
+			{"its preflight to a passkey's sign-in", http.MethodOptions, passkeySignInPath, preflight("null", "POST", "content-type"), "", ""},
+			{"its preflight to a passkey's options", http.MethodOptions, passkeySignInOptionsPath, preflight("null", "POST", "content-type"), "", ""},
+			{"its preflight to a restore key's sign-in", http.MethodOptions, restoreKeySignInPath, preflight("null", "POST", "content-type"), "", ""},
+			{"its preflight to a restore key's options", http.MethodOptions, restoreKeySignInOptionsPath, preflight("null", "POST", "content-type"), "", ""},
+			{"its read of who is signed in", http.MethodGet, "/api/auth/status", map[string]string{"Origin": "null"}, "", ""},
+			{"its read of the server's health", http.MethodGet, "/api/health", map[string]string{"Origin": "null"}, "", ""},
+			{"its read of the API's description", http.MethodGet, OpenAPIPath + ".json", map[string]string{"Origin": "null"}, "", ""},
+			{"its read of the menu bar's status, media as anyone's", http.MethodGet, "/api/playback/local", map[string]string{"Origin": "null"}, "", "*"},
+			{"a longer origin that starts the same", http.MethodGet, "/api/server", map[string]string{"Origin": "null.example"}, "", ""},
 			{"another site's preflight", http.MethodOptions, "/api/libraries", preflight("https://evil.example", "GET", "authorization"), "", ""},
 			{"a file URL with a host", http.MethodOptions, "/api/libraries", preflight("file://evil.example", "GET", "authorization"), "", ""},
 			{"the receiver's preflight", http.MethodOptions, "/api/files/1/playback", preflight("https://cast.example", "POST", "authorization,content-type"), "", "https://cast.example"},
@@ -516,7 +588,7 @@ func TestCrossOriginCORS(t *testing.T) {
 			if mediaPath(c.path) {
 				methods, headers = "GET, HEAD", "Range"
 			}
-			if want == "file://" && c.method == http.MethodOptions && (res.StatusCode != http.StatusNoContent ||
+			if (want == "file://" || want == "null") && c.method == http.MethodOptions && (res.StatusCode != http.StatusNoContent ||
 				h.Get("Access-Control-Allow-Methods") != methods || h.Get("Access-Control-Allow-Headers") != headers) {
 				t.Errorf("cast %t: %s -> %d %v", cast, c.name, res.StatusCode, h)
 			}
