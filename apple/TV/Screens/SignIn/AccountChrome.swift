@@ -3,7 +3,7 @@ import WMMFeatures
 import WMMModel
 import WMMUI
 
-/// What the server picker and the sign-in screens share: the burgundy light
+/// What the sign-in screens and a profile's accounts share: the burgundy light
 /// and the lockup at the top left, inside the safe area. Nothing technical
 /// runs along the foot: the server is called by its name on the screen itself.
 struct AccountChrome<Content: View>: View {

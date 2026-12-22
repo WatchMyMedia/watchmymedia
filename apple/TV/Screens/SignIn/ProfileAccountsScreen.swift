@@ -13,7 +13,7 @@ import WMMUI
 /// A profile's first open: what choosing does on the left, the accounts on
 /// this Apple TV by server on the right, then Sign in with another account
 /// and Add a server. Focus starts on the first account; Menu leaves the
-/// app, as at the server picker, and nothing is chosen.
+/// app, as on Connect to your server, and nothing is chosen.
 struct ProfileFirstOpenScreen: View {
     let profiles: any ProfilesRepository
     @Environment(AppServices.self) private var services

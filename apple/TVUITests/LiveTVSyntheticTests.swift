@@ -254,16 +254,8 @@ final class LiveTVSyntheticTests: XCTestCase {
     }
 
     @MainActor private func pair(_ app: XCUIApplication, fixture: TVSyntheticFixture) async throws {
-        let address = app.textFields["Server address"]
-        XCTAssertTrue(address.waitForExistence(timeout: 15), "Use a fresh owned install; never select a remembered or discovered server.")
-        XCTAssertTrue(focus(address, moves: Array(repeating: .down, count: 8)), "Enter an address is the list's last row")
-        remote.press(.select)
-        for character in fixture.address { address.typeText(String(character)) }
-        remote.press(.menu)
-        XCTAssertEqual(address.value as? String, fixture.address, "Verify every typed character before connecting to the owned loopback server.")
-        let connect = app.buttons["Connect"]
-        XCTAssertTrue(focus(connect, moves: [.down, .down, .down]))
-        remote.press(.select)
+        // By its address, on a fresh owned install: never a remembered or discovered server.
+        app.connect(to: fixture.address)
         let codeElement = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Code ")).firstMatch
         XCTAssertTrue(codeElement.waitForExistence(timeout: 20))
         let code = String(codeElement.label.dropFirst(5)).filter { $0.isLetter || $0.isNumber }

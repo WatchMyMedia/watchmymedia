@@ -9,7 +9,7 @@ import WMMUI
 /// Focus rests on New code, so a stray press does no harm; Use a password
 /// instead (hidden while the server's sign-in protection is on) opens the
 /// form, typed with the system keyboard or an iPhone's, and Another server
-/// the server picker. Menu goes from the form back to the code, and from the
+/// Connect to your server. Menu goes from the form back to the code, and from the
 /// code to choosing a server.
 struct SignInScreen: View {
     @Environment(AppServices.self) private var services

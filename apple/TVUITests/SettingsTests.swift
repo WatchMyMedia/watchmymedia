@@ -237,22 +237,28 @@ final class SettingsTests: XCTestCase {
         XCTAssertTrue(help.waitForLabel(containing: "switching between them needs no password"), help.label)
         remote.press(.select)
         let steps = app.descendants(matching: .any)["task-steps"]
-        XCTAssertTrue(app.staticTexts["Which server?"].waitUntilExists(timeout: 10), "the first step takes the screen")
+        XCTAssertTrue(app.staticTexts["Connect to your server"].waitUntilExists(timeout: 10), "the first step takes the screen")
         XCTAssertEqual(steps.label, "Step 1 of 3, Choose a server")
-        // Menu goes to what has focus: wait for the step to give it to a server.
-        XCTAssertTrue(app.waitForFocusedButton { _ in true }, "a server has focus")
+        // Menu goes to what has focus: wait for the step to give it to the address.
+        XCTAssertTrue(focused(app.buttons["connect-address"]), "the address has focus")
         remote.press(.menu)
-        XCTAssertTrue(app.staticTexts["Which server?"].waitUntilGone(timeout: 10), "Menu on the first step goes back to Settings")
+        XCTAssertTrue(app.staticTexts["Connect to your server"].waitUntilGone(timeout: 10), "Menu on the first step goes back to Settings")
         XCTAssertTrue(focused(row), "on Add a server")
 
         remote.press(.select)
-        XCTAssertTrue(app.staticTexts["Which server?"].waitUntilExists(timeout: 10))
-        XCTAssertTrue(app.waitForFocusedButton { _ in true })
-        let office = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Office Mac mini")).firstMatch
+        XCTAssertTrue(app.staticTexts["Connect to your server"].waitUntilExists(timeout: 10))
+        XCTAssertTrue(focused(app.buttons["connect-address"]))
+        XCTAssertTrue(move(.down, to: app.buttons["connect-look"], in: app))
+        remote.press(.select)
+        XCTAssertTrue(app.staticTexts["On this network"].waitUntilExists(timeout: 10))
+        let office = app.buttons["connect-server-srv-office"]
         XCTAssertTrue(office.waitUntilExists(timeout: 10), "a server on this network is listed")
-        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Living room server")).firstMatch.exists,
-                       "the server this Apple TV is on already isn't offered")
-        XCTAssertTrue(move(.down, to: office, in: app))
+        XCTAssertFalse(app.buttons["connect-server-srv-living"].exists, "the server this Apple TV is on already isn't offered")
+        // Menu closes the list, then the servers found are on the step itself.
+        XCTAssertTrue(app.waitForFocusedButton { _ in true })
+        remote.press(.menu)
+        XCTAssertTrue(app.staticTexts["Connect to your server"].waitUntilExists(timeout: 10), "Menu goes back to the address, not to Settings")
+        XCTAssertTrue(focused(office), "on the server found: \(app.focusedButton.label)")
         shot("Add a server, step 1")
         remote.press(.select)
         XCTAssertTrue(app.staticTexts["Sign in to Office Mac mini"].waitUntilExists(timeout: 10), "a server not signed in to asks to sign in")

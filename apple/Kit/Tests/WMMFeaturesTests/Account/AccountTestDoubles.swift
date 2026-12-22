@@ -40,6 +40,8 @@ final class TestServers: ServerRepository {
     private(set) var starts = 0
     private(set) var stops = 0
 
+    var lookedOnNetwork = false
+    func rememberLooked() { lookedOnNetwork = true }
     func startDiscovery() { starts += 1 }
     func stopDiscovery() { stops += 1 }
 

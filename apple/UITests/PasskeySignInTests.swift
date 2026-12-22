@@ -28,8 +28,10 @@ final class PasskeySignInTests: XCTestCase {
                       || app.staticTexts["Opens this server’s sign-in page, where your passkey works. Approve this iPad there."].exists)
 
         passkey.tap()
-        XCTAssertTrue(app.buttons["Open the sign-in page"].waitForExistence(timeout: 10), "the code, with the page to open")
-        XCTAssertTrue(app.staticTexts["Sign in on the server’s page"].exists)
+        let onward = app.buttons["signIn-continue"]
+        XCTAssertTrue(onward.waitForExistence(timeout: 10), "the way to the server's page")
+        XCTAssertTrue(app.staticTexts["signIn-code"].waitForExistence(timeout: 10), "with the code it should show")
+        XCTAssertEqual(onward.label, "Continue")
         let usePassword = app.buttons["signIn-usePassword"]
         XCTAssertTrue(usePassword.exists)
         usePassword.tap()

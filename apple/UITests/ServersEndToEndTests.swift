@@ -21,9 +21,11 @@ import UIKit
 /// The third is for after the first too, with this device's sign-in on the
 /// second server ended from somewhere else (Signed-in devices on another
 /// device) and `WMM_E2E_SERVER_2_SIGNED_OUT=1`: the app shows the second
-/// server's sign-in (at once when it was left on it, after switching to it
-/// otherwise); Change server lists the first, which opens without a
-/// password; and Servers then says the second is signed out here.
+/// server's sign-in (at once when it was left on it, after choosing it in
+/// Servers otherwise); Change lists the first, which opens without a
+/// password; and Servers then says the second is signed out here. When
+/// Servers already knew that as it was chosen, the sign-in is Add a
+/// server's, and Cancel leaves the app on the first.
 ///
 /// All are skipped without `WMM_E2E_SERVER` and `WMM_E2E_SERVER_2` (each
 /// with its `_USER` and `_PASSWORD`), passed to xcodebuild with a
@@ -56,7 +58,7 @@ final class ServersEndToEndTests: XCTestCase {
         let env = ProcessInfo.processInfo.environment
         try XCTSkipIf(env["WMM_E2E_SERVER_2_STOPPED"] != nil || env["WMM_E2E_SERVER_2_SIGNED_OUT"] != nil, "this run is for after the first test")
         app = XCUIApplication()
-        // A fresh install asks for the local network (Bonjour discovery): allow it.
+        // A home address makes the system ask about the local network: allow it.
         addUIInterruptionMonitor(withDescription: "Local network") { alert in
             for title in ["Allow", "OK"] where alert.buttons[title].exists {
                 alert.buttons[title].tap()
@@ -69,7 +71,7 @@ final class ServersEndToEndTests: XCTestCase {
         // The first server: its address, then its account.
         let address = app.textFields.firstMatch
         if !address.waitForExistence(timeout: 15) { allowSystemAlert() }
-        XCTAssertTrue(address.waitForExistence(timeout: 10), "the server picker shows first on a fresh install")
+        XCTAssertTrue(address.waitForExistence(timeout: 10), "Connect to your server shows first on a fresh install")
         type(first.server, into: address)
         app.buttons["Connect"].firstMatch.tap()
         type(first.user, into: app.textFields["Username"])
@@ -84,8 +86,8 @@ final class ServersEndToEndTests: XCTestCase {
         // Add the second from Servers: Choose a server, Sign in, Added.
         account.tap()
         tap(app.buttons["servers-add"])
-        type(second.server, into: app.textFields["add-address"])
-        tap(app.buttons["add-connect"])
+        type(second.server, into: app.textFields["connect-address"])
+        tap(app.buttons["connect-go"])
         type(second.user, into: app.textFields["add-name"])
         type(second.password, into: app.secureTextFields["add-password"])
         tap(app.buttons["add-sign-in"])
@@ -243,7 +245,7 @@ final class ServersEndToEndTests: XCTestCase {
 
         // Left on the second server, which now refuses its sign-in, the app shows that server's
         // sign-in. Left on the first, it switches to the second (which answers as itself) and
-        // finds the sign-in ended only then.
+        // finds the sign-in ended only then, or Servers has found out already and asks for it over the first.
         let password = app.secureTextFields["Password"]
         if !password.waitForExistence(timeout: 15) {
             tap(tab("Home"))
@@ -256,12 +258,21 @@ final class ServersEndToEndTests: XCTestCase {
         XCTAssertTrue(password.waitForExistence(timeout: 30), "the second server's sign-in")
         shot("1 The second server's sign-in")
 
-        // Change server: the first is remembered and still signed in, so it opens without a password.
-        tap(app.buttons["Change server"])
-        let remembered = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "signed in as \(first.user)")).firstMatch
-        XCTAssertTrue(remembered.waitForExistence(timeout: 15), "the first server is in the picker")
-        shot("2 The picker")
-        tap(remembered)
+        if app.buttons["add-sign-in"].exists {
+            tap(app.buttons["Cancel"])
+        } else {
+            // Change: the first is under Used before and still signed in, so it opens without a password.
+            let change = app.buttons["Change server"]
+            XCTAssertTrue(change.waitForExistence(timeout: 10))
+            // Under the keyboard, which dragging the page puts away.
+            if !change.isHittable { app.swipeDown(velocity: .slow) }
+            tap(change)
+            XCTAssertTrue(app.textFields["Server address"].waitForExistence(timeout: 15))
+            let remembered = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'connect-server-' AND label CONTAINS %@", "\(first.user) · last used")).element(boundBy: 1)
+            XCTAssertTrue(remembered.waitForExistence(timeout: 15), "the first server is under Used before")
+            shot("2 Used before")
+            tap(remembered)
+        }
         XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 20), "the first server's Home")
         XCTAssertFalse(app.secureTextFields.firstMatch.exists, "no password is asked for")
 

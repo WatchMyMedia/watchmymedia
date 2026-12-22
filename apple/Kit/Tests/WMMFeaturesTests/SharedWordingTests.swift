@@ -12,8 +12,6 @@ import WMMModel
         #expect(signOutQuestion(serverName: nil) == "Sign out?")
         #expect(pairingGettingCode == "Getting a code…")
         #expect(pairingCodeAccepted == "Code accepted. Signing in…")
-        #expect(lookingForServers == "Looking for servers…")
-        #expect(serverAddressExample == "192.168.1.20 or https://home.example.net", "an example address, never a real server's")
     }
 
     @Test func homesRows() {

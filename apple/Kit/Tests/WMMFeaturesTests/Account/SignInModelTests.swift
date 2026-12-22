@@ -115,12 +115,6 @@ import WMMModel
         #expect(!model.canSubmit)
     }
 
-    @Test func theFooterNamesThisDevice() {
-        #expect(signInFooter(deviceName: "Sam’s iPhone") == "Needs server 0.1.0 or newer · This device: Sam’s iPhone")
-        #expect(signInFooter(deviceName: " ") == "Needs server 0.1.0 or newer")
-        #expect(SignInModel(servers: passwordServer(), auth: ScriptedAuth()).deviceName == "Sam’s iPhone")
-    }
-
     // MARK: Pairing
 
     @Test func aServerWithTheBrowserCheckSignsInByPairing() async {

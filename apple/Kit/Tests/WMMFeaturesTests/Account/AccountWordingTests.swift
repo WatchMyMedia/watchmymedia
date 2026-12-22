@@ -23,6 +23,8 @@ import WMMModel
     @Test func connectErrorsNameTheServer() {
         let old = Server(id: "o", name: "Attic NAS", baseURL: URL(string: "http://10.0.0.2:27587")!, version: "0.0.9", apiLevel: 0)
         #expect(connectMessage(ServerTooOldError(server: old), label: "Attic NAS") == "Attic NAS runs version 0.0.9, which is too old for this app. Update the server.")
+        #expect(connectMessage(ServerUnreachableError(address: "http://10.0.0.2:27587", homeOnly: true), label: "Attic NAS")
+            == "Couldn't reach http://10.0.0.2:27587. Check the address and that the server is running.")
         #expect(connectMessage(APIError(status: nil, message: "  "), label: "nas.local") == "Couldn't reach nas.local. Check the address, and that the server is running and on this network.")
     }
 
@@ -30,9 +32,6 @@ import WMMModel
         #expect(FakeServers.livingRoom.versionLabel == "v0.9.3")
         #expect(FakeServers.livingRoom.versionAndAPI == "v0.9.3 · API 6")
         #expect(DiscoveredServer(id: "x", name: "x", baseURL: URL(string: "https://home.example.net")!, version: "1", apiLevel: 1).displayAddress == "home.example.net")
-        #expect(accountLabel(nil) == "not signed in")
-        #expect(accountLabel(SavedServer(server: FakeServers.livingRoom, userName: "Sam", signedIn: true, lastUsedAt: .now)) == "signed in as Sam")
-        #expect(accountLabel(SavedServer(server: FakeServers.livingRoom, userName: "Sam", signedIn: false, lastUsedAt: .now)) == "not signed in")
     }
 
     @Test func versionsHaveOneV() {
@@ -47,9 +46,9 @@ import WMMModel
         #expect(tagged.aboutLine == "Home · v0.4.1 · API 2 · 192.168.1.20:27587")
     }
 
-    @Test func theFooterNamesAVersionServersHave() {
+    @Test func theOldestServerNamedIsOneServersHave() {
         // Not newer than the servers people run (v0.4.1), which would read as too old.
-        #expect(needsServerLine == "Needs server 0.1.0 or newer")
+        #expect(minimumServerVersion == "0.1.0")
     }
 
     @Test func settingsLines() {

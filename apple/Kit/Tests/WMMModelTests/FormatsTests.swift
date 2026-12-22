@@ -280,6 +280,19 @@ import Testing
             #expect(!isLANHost(host), "\(host)")
         }
     }
+
+    /// Addresses that only mean something in the server's own home, which
+    /// spelling again doesn't help from anywhere else.
+    @Test func hostsThatOnlyWorkAtHome() {
+        for host in ["192.168.1.20", "10.0.0.5", "172.16.0.9", "172.31.255.1", "169.254.7.1", "nas.local", "NAS.local", "nas", "localhost",
+                     "fd00::5", "[fd12:3456::1]", "fe80::1", "[FE80::1]", "::1"] {
+            #expect(isHomeOnlyHost(host), "\(host)")
+        }
+        // 100.64.0.0/10 is what Tailscale gives a machine, which answers from anywhere on the same tailnet.
+        for host in ["tv.example.net", "203.0.113.9", "172.32.0.1", "100.64.0.1", "100.101.102.103", "studio.tail1234.ts.net", "2001:db8::1", "[2001:db8::1]", "fd.example.net", ""] {
+            #expect(!isHomeOnlyHost(host), "\(host)")
+        }
+    }
 }
 
 @Suite struct DownloadWordingTests {

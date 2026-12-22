@@ -3,7 +3,7 @@ import WMMFeatures
 import WMMModel
 import WMMUI
 
-/// Whether the person asked to pick another server (from sign-in), and the
+/// Whether the person asked for another server (Change on Sign in), and the
 /// tasks that outlive the screen that started them.
 @MainActor
 @Observable
@@ -45,9 +45,8 @@ final class AppFlow {
     var addingServerDone = false
     /// Link a TV's steps, kept here for the same reason as Add a server.
     @ObservationIgnored private var linkTV: LinkTVModel?
-    /// The sign-in form, kept here like Add a server, so an iPad window
-    /// resized during sign-in (which swaps the iPhone and iPad screens) keeps
-    /// what was typed.
+    /// The sign-in form, kept here like Add a server, so what was typed and
+    /// a code on the server's page outlive the screen that shows them.
     @ObservationIgnored private let signIn = SignInForm()
 
     func signInModel(_ services: AppServices) -> SignInModel {
@@ -101,13 +100,11 @@ final class AppFlow {
     }
 }
 
-/// Server picker until a server is chosen, sign-in until someone is signed
-/// in, then the tabs. On iPad (a regular width) the picker and the sign-in
-/// form share one screen.
+/// Connect to your server until there is one, sign-in until someone is
+/// signed in, then the tabs.
 struct RootView: View {
     @Environment(AppServices.self) private var services
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(Navigator.self) private var navigator
     @Environment(LiveExtrasStore.self) private var extras
     @Environment(NotificationRouter.self) private var router
@@ -124,7 +121,7 @@ struct RootView: View {
         Group {
             if servers.moving {
                 // A server was removed, or the one in use signed out of, and
-                // the app is on its way to the next: neither sign-in nor the picker shows.
+                // the app is on its way to the next: neither sign-in nor the first screen shows.
                 ProgressView()
                     .tint(Palette.muted)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -132,10 +129,8 @@ struct RootView: View {
             } else if flow.addingServer != nil || (services.servers.current != nil && services.auth.user != nil && !flow.choosingServer) {
                 MainTabView()
                     .id(accountGeneration)
-            } else if sizeClass.isWide && services.auth.user == nil {
-                PadSignInScreen()
             } else if services.servers.current == nil || flow.choosingServer {
-                ServerPickerScreen()
+                ConnectScreen()
             } else if services.auth.user == nil {
                 SignInScreen()
             }
@@ -149,8 +144,11 @@ struct RootView: View {
         .inAppSafari(url: signInPage)
         .animation(.default, value: services.auth.user)
         .animation(.default, value: flow.choosingServer)
-        .onChange(of: account) { old, _ in
-            flow.forgetSignIn()
+        .onChange(of: account) { old, new in
+            // Only once someone has signed in or out. Nobody has when a server was just
+            // chosen: the form for it is on screen already, and forgotten here, the next
+            // look at it (Change, then the same server) would be an empty one.
+            if old.user != nil || new.user != nil { flow.forgetSignIn() }
             // Another account's reminders never notify here.
             Task { await notifier.reschedule([]) }
             // What was kept for a server signed out of or removed goes, once
@@ -237,9 +235,8 @@ struct RootView: View {
     }
 
     /// The server's sign-in page while the sign-in form's code waits on it,
-    /// shown from here: a resized iPad window or a folded iPhone Duo swaps
-    /// the iPhone and iPad sign-in screens, and a page either showed closed
-    /// with it. Read in `body`, so the root redraws when it opens or closes.
+    /// shown from here: it stays open whatever the root draws under it, and
+    /// closes when the model says so. Read in `body`, so the root redraws when it opens or closes.
     private var signInPage: Binding<URL?> {
         guard services.auth.user == nil, services.servers.current != nil, flow.addingServer == nil else { return .constant(nil) }
         let model = flow.signInModel(services)

@@ -37,6 +37,16 @@ public final class FakeServerRepository: ServerRepository {
     public private(set) var saved: [SavedServer]
     public private(set) var current: SavedServer?
     public var localNetworkDenied = false
+    /// `-fakesLookedBefore`: someone has looked for servers on this network
+    /// from this device. False as on a first launch, when nothing is looked for.
+    public var lookedOnNetwork = false
+    /// `-fakesNoServersFound`: nothing on this network announces itself.
+    public var findsServers = true
+    /// How many times the network was browsed (tests).
+    public private(set) var browses = 0
+    /// `-fakesSlowConnect`: how long an address takes to answer, to be seen
+    /// connecting and cancelled.
+    public var connectWaits: Duration = .zero
     private struct Credential {
         let user: User
         let baseURL: URL
@@ -81,13 +91,24 @@ public final class FakeServerRepository: ServerRepository {
         }
     }
 
+    /// `-fakesFirstLaunch`: a device no server was ever used on.
+    public func forgetEverything() {
+        saved = []
+        current = nil
+        credentials = [:]
+        accountRevision += 1
+    }
+
     /// Whether this device is signed in on `serverID`, for the fakes that answer for a server not in use.
     func signedIn(on serverID: String) -> Bool {
         saved.first { $0.server.id == serverID }.map { user(on: $0.server) != nil } ?? false
     }
 
+    public func rememberLooked() { lookedOnNetwork = true }
+
     public func startDiscovery() {
-        discovered = [FakeServers.livingRoom, FakeServers.officeMini].map {
+        browses += 1
+        discovered = !findsServers || localNetworkDenied ? [] : [FakeServers.livingRoom, FakeServers.officeMini].map {
             DiscoveredServer(id: $0.id, name: $0.name, baseURL: $0.baseURL, version: $0.version, apiLevel: $0.apiLevel)
         }
     }
@@ -136,14 +157,25 @@ public final class FakeServerRepository: ServerRepository {
         accountRevision += 1
     }
 
+    /// A name nothing answers at, and a home address nothing answers at, to
+    /// type into the fakes: every other address reaches one of their servers.
+    public static let silentName = "tv.example.org"
+    public static let silentHomeAddress = "192.168.1.99"
+
     public func probe(_ address: String) async throws -> Server {
         probes += 1
         await FakeLatency.wait()
+        if connectWaits > .zero { try await Task.sleep(for: connectWaits) }
+        try Task.checkCancellation()
         let a = address.trimmingCharacters(in: .whitespaces)
-        if a.isEmpty || a.contains(" ") { throw APIError(status: nil, message: "That doesn't look like a server address.") }
+        if a.isEmpty || a.contains(" ") { throw notAServerAddress }
+        if a.contains(Self.silentHomeAddress) {
+            if localNetworkDenied { throw APIError(status: nil, message: localNetworkOffMessage) }
+            throw ServerUnreachableError(address: a, homeOnly: true)
+        }
         // Den server doesn't answer.
-        if FakeServers.den.baseURL.absoluteString.contains(a) {
-            throw APIError(status: nil, message: "Couldn't reach \(a). Check the address and that the server is running.")
+        if a.contains(Self.silentName) || FakeServers.den.baseURL.absoluteString.contains(a) {
+            throw ServerUnreachableError(address: a, homeOnly: false)
         }
         // As it is kept (its level may be set for this run), else as it is known.
         let known = saved.map(\.server) + [FakeServers.livingRoom, FakeServers.officeMini, FakeServers.remoteHome, FakeServers.oldNAS, FakeServers.cabin]

@@ -3,15 +3,14 @@ import WMMFeatures
 import WMMModel
 import WMMUI
 
-/// Sign-in by pairing on the server's own page, for a server whose sign-in
+/// Add a server's sign-in by pairing on the server's own page, for a server whose sign-in
 /// protection refuses app passwords or after "Sign in with a passkey" (a
 /// passkey works only in a browser): the code, the server's sign-in page in
 /// an in-app Safari, and the wait for approval. The phone signs itself in
 /// once the code is approved there, and the page closes. After a passkey,
 /// "Use a password instead" goes back to the form. The page is the model's
-/// (``SignInModel/serverPage``), shown by whoever keeps the model: the root
-/// for sign-in, whose screens a resized iPad window swaps, and Add a
-/// server's step for its own.
+/// (``SignInModel/serverPage``), shown by the step that keeps the model.
+/// Signing in on the first screens has its own (`ServerPageSignIn`).
 struct PairingCard: View {
     let model: SignInModel
     @Environment(AppServices.self) private var services

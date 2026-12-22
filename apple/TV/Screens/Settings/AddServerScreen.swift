@@ -5,9 +5,9 @@ import WMMUI
 
 /// Add a server on Apple TV:
 /// full-screen
-/// steps with their names across the top. Choose a server (one this Apple
-/// TV is registered with already isn't offered again, and is named under
-/// the list), sign in there, and Added, which says what changed and what
+/// steps with their names across the top. Connect to your server (one this
+/// Apple TV is registered with already isn't offered again, and is named
+/// under the rows), sign in there, and Added, which says what changed and what
 /// happens next with focus on Go to Home. Menu goes back a step, and from
 /// the first back to where it was started; the first server stays signed in
 /// throughout. The same steps, from Sign in, sign in again to a registered
@@ -17,8 +17,8 @@ struct AddServerScreen: View {
     let model: AddServerModel
     @Environment(AppFlow.self) private var flow
     @Environment(AppServices.self) private var services
-    @State private var typing = false
-    @State private var address = ""
+    /// On this network is open, in the first step.
+    @State private var looking = false
 
     /// The step on screen: 0 to choose, 1 to sign in, 3 when added.
     private var step: Int {
@@ -38,8 +38,6 @@ struct AddServerScreen: View {
             default: done
             }
         }
-        .onAppear { model.picker.startDiscovery() }
-        .onDisappear { model.picker.stopDiscovery() }
         .onExitCommand(perform: back)
     }
 
@@ -48,10 +46,13 @@ struct AddServerScreen: View {
     /// The registered server being signed in to again, when these steps were started on it.
     private var again: SavedServer? { flow.signingInAgain }
 
-    /// Menu: back a step; from the first, back to where it was started (Settings or Servers); once added, Home.
+    /// Menu: back a step; from the first, back to where it was started (Settings or Servers), once it has given up
+    /// on connecting and closed On this network; once added, Home.
     /// Signing in again has no first step to go back to, so Menu leaves it.
     private func back() {
         switch step {
+        case 0 where model.picker.connecting != nil: model.picker.cancelConnecting()
+        case 0 where looking: looking = false
         case 0: Task { await model.cancel() }
         case 1:
             guard !model.busy else { return }
@@ -62,87 +63,23 @@ struct AddServerScreen: View {
 
     // MARK: 1. Choose a server
 
+    /// Connect to your server, as on the first screen: the address first, then Look on this
+    /// network. The servers this Apple TV is registered with aren't listed again, only named.
     private var choose: some View {
         TVTaskFrame(
-            crumb: AddServerModel.tvPath, title: AddServerModel.chooseTitle,
-            lede: model.picker.localNetworkDenied
-                ? "Local network is off for WatchMyMedia, so it can’t look for servers. Allow it in Settings › Privacy & Security › Local Network, or enter an address. \(model.stillOn)"
-                : model.chooseLede,
-            hint: "\(model.flowStep.shortLine) · Menu goes back to \(flow.addOriginName)"
+            crumb: AddServerModel.tvPath, title: looking ? ConnectWords.onThisNetwork : ConnectWords.title,
+            lede: looking ? TVConnectWords.lead(for: model.picker.look) : ConnectWords.lead,
+            hint: "\(model.flowStep.shortLine) · Menu goes back to \(looking ? "the address" : flow.addOriginName)"
         ) {
             TVStepsBar(step: model.flowStep)
-            ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: 10) {
-                    let found = model.found
-                    let remembered = model.remembered
-                    SettingsGroup(onThisNetwork) {
-                        if found.isEmpty && !model.picker.localNetworkDenied {
-                            HStack(spacing: 14) {
-                                ProgressView()
-                                Text(lookingForServers).font(.system(size: 20)).foregroundStyle(Palette.muted)
-                            }
-                            .frame(minHeight: 58)
-                        }
-                        ForEach(found) { serverRow($0) }
-                        // The servers this Apple TV is registered with aren't offered again.
-                        GroupFoot(model.alreadyAdded).accessibilityIdentifier("add-already")
-                    }
-                    if !remembered.isEmpty {
-                        SettingsGroup("Used before") {
-                            ForEach(remembered) { serverRow($0) }
-                        }
-                        .padding(.top, 14)
-                    }
-                    Button { address = ""; typing = true } label: {
-                        SettingsRow(title: AddServerModel.enterAddress, detail: AddServerModel.enterAddressLine) {
-                            if model.picker.connecting == ServerPickerModel.addressKey { ProgressView() }
-                        }
-                    }
-                    .buttonStyle(SettingsRowStyle())
-                    .disabled(model.picker.connecting != nil)
-                    .accessibilityIdentifier("add-address")
-                    .padding(.top, 14)
-                    if let problem = model.chooseProblem {
-                        TVMessage(title: problem.title, message: problem.body).accessibilityIdentifier("add-message")
-                    } else if let problem = model.error {
-                        TVMessage(title: problem, message: model.stillOn).accessibilityIdentifier("add-message")
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
-                .frame(maxWidth: 1040, alignment: .leading)
+            ConnectRows(picker: model.picker, looking: $looking, after: model.stillOn, alreadyAdded: model.alreadyAdded) {
+                await model.connectToAddress()
+            } choose: { row in
+                await model.choose(row)
             }
-            .padding(.horizontal, -20)
-            .frame(maxHeight: 600)
-            .scrollClipDisabled()
-            .focusSection()
+            // Over the hint.
+            .padding(.bottom, 112)
         }
-        .alert(AddServerModel.connectTitle, isPresented: $typing) {
-            TextField(serverAddressExample, text: $address)
-                .keyboardType(.URL)
-                .textContentType(.URL)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            Button("Connect") {
-                model.picker.address = address
-                Task { await model.connectToAddress() }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(serverAddressNote)
-        }
-    }
-
-    private func serverRow(_ row: ServerPickerModel.Row) -> some View {
-        Button { Task { await model.choose(row) } } label: {
-            SettingsRow(title: row.name, detail: row.detail) {
-                if model.picker.connecting == row.id { ProgressView() }
-            }
-        }
-        .buttonStyle(SettingsRowStyle())
-        // Disabled while it connects, it keeps focus (apple/AGENTS.md).
-        .disabled(model.picker.connecting != nil)
-        .accessibilityIdentifier("add-server-\(row.id)")
     }
 
     // MARK: 2. Sign in

@@ -5,7 +5,7 @@ import WMMModel
 /// Add a server: Choose a server, Sign in, Added. It runs over the app,
 /// which stays on the server it was on until the new one is signed in, and
 /// goes back there on Cancel or any failure. Servers this device is
-/// registered with already aren't offered again (``found``, ``remembered``,
+/// registered with already aren't offered again (``picker``,
 /// ``alreadyAdded``), and an address typed that reaches one is refused
 /// with ``ServerAlreadyAdded``: switching to one of those needs no steps
 /// (``ServersModel``). Credentials stay in the repositories; cancellation
@@ -62,6 +62,8 @@ public final class AddServerModel {
         signInAgain = again
         picker = ServerPickerModel(servers: servers, selectionAllowed: {
             permission.valid && Self.sameEndpoint(servers.current?.server, original.server) && auth.user == user
+        }, leftOut: {
+            Set(servers.registered.map(\.server.id)).union([original.server.id])
         }, refusal: { reached in
             // Registered already, unless it is the one being signed in to again.
             guard reached.id != again.serverID,
@@ -82,15 +84,7 @@ public final class AddServerModel {
         phase == .connecting || phase == .restoring || signIn?.busy == true || signIn?.checking == true
     }
 
-    /// Servers on this network that aren't registered yet.
-    public var found: [ServerPickerModel.Row] { picker.found.filter { !registeredIDs.contains($0.id) } }
-
-    /// Servers used before, never signed in to, that aren't on this network now.
-    public var remembered: [ServerPickerModel.Row] { picker.remembered.filter { !registeredIDs.contains($0.id) } }
-
-    private var registeredIDs: Set<String> { Set(servers.registered.map(\.server.id)).union([originalServer.id]) }
-
-    /// Under the list: "Already added: Living room server, Cabin server."
+    /// Under the servers: "Already added: Living room server, Cabin server."
     public var alreadyAdded: String {
         let names = servers.registered.map(\.server.name)
         return "Already added: \((names.isEmpty ? [originalServer.name] : names).joined(separator: ", "))."
@@ -108,7 +102,7 @@ public final class AddServerModel {
         signInAgain.serverID = serverID
         await choose(ServerPickerModel.Row(
             id: saved.server.id, kind: .remembered, name: saved.server.name, address: saved.server.baseURL.absoluteString,
-            detail: saved.switcherLine, tooOld: saved.server.tooOld, current: false, signedIn: saved.signedIn
+            detail: saved.switcherLine, tooOld: saved.server.tooOld, signedIn: saved.signedIn
         ))
     }
 
@@ -148,7 +142,9 @@ public final class AddServerModel {
             if servers.current?.signedIn == true, auth.user != nil { finish(.added) }
         case .connecting:
             // Remember an interruption even if another window returns to
-            // the same account before this probe finishes.
+            // the same account before this probe finishes. The server being
+            // added coming into use is none.
+            if let selecting = picker.selecting, Self.sameEndpoint(servers.current?.server, selecting) { break }
             if !originalAccountIsCurrent { selectionPermission.valid = false }
         case .restoring, .finished:
             break
