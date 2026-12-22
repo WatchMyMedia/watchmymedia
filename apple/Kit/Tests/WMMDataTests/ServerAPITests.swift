@@ -235,6 +235,9 @@ private final class AvailabilityGapInputStream: InputStream {
         // A path or a query with an address of its own in it is still only a path.
         ("tv.example.net/login?next=https://other.example.net", ["https://tv.example.net"]),
         ("tv.example.net?next=http://other.example.net", ["https://tv.example.net"]),
+        ("http://nas.local#x", ["http://nas.local:27587", "http://nas.local"]),
+        ("nas.local./web", ["http://nas.local:27587"]),
+        ("tv.example.net.:8443", ["http://tv.example.net:8443"]),
     ]
 
     @Test(arguments: otherShapes)
@@ -248,6 +251,7 @@ private final class AvailabilityGapInputStream: InputStream {
         "https:/tv.example.net", "https://https://tv.example.net", "ftp://nas",
         "https://user@tv.example.net/", "", "   ", "my nas",
         "ftp://nas.local", "https://", "https://./", ".", "/login",
+        "https:tv.example.net", "mailto:sam@tv.example.net", "file:///tmp", "nas:99999",
     ])
     func whatCannotBeAnAddressIsRefused(typed: String) {
         #expect(throws: notAServerAddress) { try ServerAddress.candidates(typed) }

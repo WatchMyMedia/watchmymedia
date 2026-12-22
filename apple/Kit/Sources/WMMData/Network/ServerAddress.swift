@@ -13,6 +13,7 @@ public enum ServerAddress {
     /// browser shows (`https://tv.example.net/login`), so a path, a query and
     /// a fragment are dropped, with capitals in the host and a dot after it. A
     /// user name or a password in the address is refused: neither is part of it.
+    /// So is a port that can't exist.
     public static func candidates(_ input: String) throws -> [URL] {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !text.contains(where: \.isWhitespace) else { throw notAServerAddress }
@@ -27,6 +28,7 @@ public enum ServerAddress {
         guard var components = URLComponents(string: schemeGiven ? text : "http://\(text)"),
               let scheme = components.scheme?.lowercased(), scheme == "http" || scheme == "https",
               components.user == nil, components.password == nil,
+              components.port.map((1...65535).contains) ?? true,
               var host = components.host?.lowercased()
         else { throw notAServerAddress }
         if host.hasSuffix(".") { host.removeLast() }
