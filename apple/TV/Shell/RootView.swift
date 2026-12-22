@@ -48,7 +48,7 @@ final class AppFlow {
     func startAdding(_ services: AppServices, signingInTo serverID: String? = nil, from origin: AddOrigin = .settings) {
         guard addingServer == nil else { return }
         // Sign in starts on the pairing code, as Apple TV's own sign-in does.
-        let model = AddServerModel(servers: services.servers, auth: services.auth, pairsByDefault: true)
+        let model = AddServerModel(servers: services.servers, auth: services.auth, pairsByDefault: true, device: services.client.family)
         addingServer = model
         self.origin = origin
         signingInAgain = serverID.flatMap { id in services.servers.registered.first { $0.server.id == id } }

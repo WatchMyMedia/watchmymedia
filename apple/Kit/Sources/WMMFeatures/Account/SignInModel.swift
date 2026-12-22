@@ -396,8 +396,19 @@ extension Navigator {
 @MainActor
 public final class SignInForm {
     private var held: (serverID: String?, model: SignInModel)?
+    /// The name a link gave, until the form for its server is made.
+    private var linked: (serverID: String, name: String)?
 
     public init() {}
+
+    /// The person said yes to a link that names them on `serverID`: the
+    /// form for that server starts afresh, with `name` in it. With no name
+    /// it is as it was left.
+    public func fill(_ name: String?, for serverID: String) {
+        guard let name else { return }
+        if held?.serverID == serverID { forget() }
+        linked = (serverID, name)
+    }
 
     /// The form for the server in use, the same one each time it is asked
     /// for. Another server's form stops the last one's pairing.
@@ -406,6 +417,10 @@ public final class SignInForm {
         if let held, held.serverID == serverID { return held.model }
         held?.model.stopPairing()
         let model = SignInModel(servers: servers, auth: auth)
+        if let linked, linked.serverID == serverID {
+            model.name = linked.name
+            self.linked = nil
+        }
         held = (serverID, model)
         return model
     }
@@ -416,5 +431,6 @@ public final class SignInForm {
     public func forget() {
         held?.model.stopPairing()
         held = nil
+        linked = nil
     }
 }

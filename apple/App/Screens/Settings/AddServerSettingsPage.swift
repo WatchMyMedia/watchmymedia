@@ -102,7 +102,8 @@ private struct AddChooseStep: View {
             }
             .disabled(model.phase == .restoring)
         } actions: {}
-        .onAppear { if model.picker.remembered.isEmpty { addressFocused = true } }
+        // Nothing to type while a link's address is being tried.
+        .onAppear { if model.picker.remembered.isEmpty && model.phase == .picking { addressFocused = true } }
     }
 }
 

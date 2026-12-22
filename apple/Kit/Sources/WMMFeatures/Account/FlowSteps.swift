@@ -213,6 +213,8 @@ public struct ConnectFailure: Hashable, Sendable {
         case other(String)
         /// It is a server this device is registered with already.
         case alreadyAdded(name: String)
+        /// This device (its kind) keeps as many servers as it can.
+        case listFull(device: String)
     }
 
     /// The row's ID, or ``ServerPickerModel/addressKey`` for the typed address.
@@ -234,6 +236,7 @@ public struct ConnectFailure: Hashable, Sendable {
     private static func kind(_ error: any Error, typed: Bool) -> Kind {
         if let old = error as? ServerTooOldError { return .tooOld(version: old.server.version) }
         if let added = error as? ServerAlreadyAdded { return .alreadyAdded(name: added.name) }
+        if let full = error as? ServerListFull { return .listFull(device: full.device) }
         if let api = error as? APIError {
             if api == notAServerAddress { return .notAnAddress }
             if typed { return api.message == localNetworkOffMessage ? .localNetworkOff : .other(api.message) }
@@ -278,6 +281,8 @@ public struct ConnectFailure: Hashable, Sendable {
             SettingsNotice(title: "Couldn’t connect to \(label)", body: words)
         case .alreadyAdded(let name):
             SettingsNotice(title: ServerAlreadyAdded(name: name).title, body: ServerAlreadyAdded.body)
+        case .listFull(let device):
+            SettingsNotice(title: ServersWords.addLimitTitle(device: device), body: ServersWords.addLimitBody)
         }
         guard let after, kind != .nothingTyped else { return notice }
         return SettingsNotice(title: notice.title, body: "\(notice.body) \(after)")

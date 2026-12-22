@@ -1,4 +1,6 @@
 import SwiftUI
+import UIKit
+import WMMCast
 import WMMFeatures
 import WMMModel
 import WMMUI
@@ -45,6 +47,9 @@ final class AppFlow {
     var addingServerDone = false
     /// Link a TV's steps, kept here for the same reason as Add a server.
     @ObservationIgnored private var linkTV: LinkTVModel?
+    /// The link the person said yes to with nobody signed in: the first
+    /// screen connects to its address and clears this.
+    var linkToConnect: ConnectLink?
     /// The sign-in form, kept here like Add a server, so what was typed and
     /// a code on the server's page outlive the screen that shows them.
     @ObservationIgnored private let signIn = SignInForm()
@@ -55,6 +60,9 @@ final class AppFlow {
 
     /// A sign-in or sign-out: the next form starts afresh.
     func forgetSignIn() { signIn.forget() }
+
+    /// A link's server was reached: its form opens with the link's name.
+    func fillSignIn(_ name: String?, for server: Server) { signIn.fill(name, for: server.id) }
 
     /// Link a TV's model while its sheet is up, the same one each time it is asked for.
     func linkTVModel(auth: any AuthRepository, code: String?, serverName: String?) -> LinkTVModel {
@@ -68,14 +76,25 @@ final class AppFlow {
     func forgetLinkTV() { linkTV = nil }
 
     /// Starts Add a server from `tab`; with `serverID`, on Sign in for that
-    /// registered server, whose sign-in ended. Nothing while one is under
-    /// way, or with nobody signed in to come back to.
-    func startAddingServer(_ services: AppServices, from tab: AppTab, signingInTo serverID: String? = nil) {
-        guard addingServer == nil, let model = AddServerModel(servers: services.servers, auth: services.auth) else { return }
+    /// registered server, whose sign-in ended, and with `link`, connecting
+    /// to the address of a link the person said yes to. Nothing while one is
+    /// under way, or with nobody signed in to come back to.
+    func startAddingServer(_ services: AppServices, from tab: AppTab, signingInTo serverID: String? = nil, connectingTo link: ConnectLink? = nil) {
+        guard addingServer == nil,
+              let model = AddServerModel(servers: services.servers, auth: services.auth, device: services.client.family) else { return }
         addingServerLiveTV = services.liveTV.capabilities?.available == true
         addingServerFrom = tab
         addingServer = model
         if let serverID { Task { await model.signIn(to: serverID) } }
+        if let link { Task { await model.connect(to: link) } }
+    }
+
+    /// The server the app stays signed in to while a link's server is
+    /// added; nil when nobody is signed in on the one in use.
+    func staysOn(_ services: AppServices) -> Server? {
+        if let addingServer, addingServer.outcome == nil { return addingServer.originalServer }
+        guard services.auth.user != nil, let current = services.servers.current, current.signedIn else { return nil }
+        return current.server
     }
 
     /// Add a server's sheet went away: swiped down, it is Cancel, unless the
@@ -113,6 +132,8 @@ struct RootView: View {
     @Environment(NewEpisodeNotifier.self) private var newEpisodes
     @Environment(ServersModel.self) private var servers
     @Environment(AIStore.self) private var ai
+    @Environment(LiveWatch.self) private var live
+    @Environment(CastService.self) private var cast
     private var notifier: LiveReminderNotifier { .shared }
     @State private var flow = AppFlow()
     @State private var accountGeneration = 0
@@ -142,6 +163,8 @@ struct RootView: View {
         .keepsWidgetsForTheAccount()
         .groundBackground()
         .inAppSafari(url: signInPage)
+        // A link to connect to a server, asked about over all of it.
+        .asksAboutConnectLinks(stayingOn: flow.staysOn(services)?.name, connect: connect)
         .animation(.default, value: services.auth.user)
         .animation(.default, value: flow.choosingServer)
         .onChange(of: account) { old, new in
@@ -288,6 +311,42 @@ struct RootView: View {
         resetAccountViews(rebuild: outcome != .cancelled)
         // Cancelled, back where it was started; added, the new server's Home.
         navigator.tab = outcome == .cancelled ? flow.addingServerFrom : .home
+    }
+
+    /// The person said yes to a link's server: the first screen connects to
+    /// it with nobody signed in, and Add a server's steps with someone.
+    private func connect(to link: ConnectLink, in window: UIWindow?) async {
+        if let adding = flow.addingServer {
+            adding.signIn?.serverPage = nil
+            // Steps under way take the link over; ones that had finished end first, as Done ends them.
+            if await adding.connect(to: link) { return }
+            if flow.addingServer === adding { endAddingServer(adding.outcome ?? .added) }
+        }
+        guard flow.staysOn(services) != nil else {
+            if services.servers.current != nil {
+                flow.signInModel(services).serverPage = nil
+                flow.choosingServer = true
+            }
+            flow.linkToConnect = link
+            return
+        }
+        let tab = navigator.tab
+        live.stop()
+        navigator.closePlayer()
+        if window?.presentsAnything == true {
+            // The steps can be a sheet, which nothing else may be up for, or on its way out.
+            flow.rename = nil
+            flow.changePassword = nil
+            flow.addingKey = nil
+            watchlists.picker?.close()
+            servers.presented = false
+            cast.remotePresented = false
+            // Settings with Live TV, and Live TV where there is none, are sheets by their tab.
+            navigator.tab = .home
+            resetAccountViews()
+            await window?.presentsNothing()
+        }
+        flow.startAddingServer(services, from: tab, connectingTo: link)
     }
 
     /// The tabs were rebuilt on another server: goes where the switch was

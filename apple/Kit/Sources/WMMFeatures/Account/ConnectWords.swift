@@ -17,6 +17,9 @@ public enum ConnectWords {
     public static let cancel = "Cancel"
     public static let enterFirst = "Enter the address first."
     public static let look = "Look on this network instead"
+    /// Yes and no to a link that asks to connect (``ConnectLink/question(stayingOn:)``).
+    public static let addServer = "Add server"
+    public static let notNow = "Not now"
 
     // MARK: Failures
 
