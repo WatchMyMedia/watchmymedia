@@ -83,18 +83,10 @@ object PasskeyWords {
     const val NEW_CODE = "Get a new code"
     const val USE_PASSWORD = "Use a password instead"
 
-    /** The last line of the code panel on a server that checks for a browser first. */
+    /** Under the code on a server that checks for a browser first, whose page signs people in ([ConnectWords.SIGN_IN_PAGE_LINE]). */
     const val PROTECTED_NOTE = "If the page asks you to sign in, a passkey or your password works there."
 
-    /** The code panel on a server that checks for a browser first, which the person didn't choose: "Approve this phone with a code instead." */
-    fun codeBody(device: String) = "This server checks for a browser before a password sign-in, which the app can't show. Approve this $device with a code instead."
-
     const val GETTING_CODE = "Getting a code…"
-
-    /** Under the code there: where to approve it, as "192.168.1.20:27587/link" ([displayAddress]). */
-    fun openWhere(address: String, device: String) = "Open $address where you're signed in and enter the code. This $device signs in by itself."
-
-    const val OPEN_LINK_PAGE = "Open the link page"
 
     /** Nothing on the device opens a web page. */
     fun noBrowser(address: String) = "No browser here opens it. Open $address where you're signed in."

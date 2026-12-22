@@ -151,6 +151,9 @@ class ServersTvTest {
         press(Key.DirectionCenter)
         repeat(6) { if (focused() != "Add a server") press(Key.DirectionDown) }
         press(Key.DirectionCenter)
+        // The same screen a TV with no server opens on, from its address.
+        compose.onNodeWithText("Connect to your server").assertExists()
+        assertEquals("Enter its address", focused())
         compose.onNodeWithText("Already added: Living room server, Cabin server, Den server, home.watchmy.media.").assertExists()
         compose.onNodeWithText("Office Mac mini").assertExists()
         assertTrue("the Living room server is on this network, and is not offered again", compose.onAllNodesWithText("Living room server").fetchSemanticsNodes().isEmpty())

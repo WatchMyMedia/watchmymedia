@@ -80,7 +80,7 @@ class SecondVisitTest {
         }
         compose.waitForIdle()
         assertEquals(1, looking.get())
-        // The found servers and the typed address are one list: bring the server into view first.
+        // The address and the servers under it are one list: bring the server into view first.
         compose.onNode(hasScrollAction()).performScrollToNode(hasText("Office Mac mini"))
         compose.onNodeWithText("Office Mac mini").performClick()
         compose.waitUntil(5_000) { chosen == 1 }
@@ -90,7 +90,7 @@ class SecondVisitTest {
 
         compose.runOnIdle { picking = true }
         compose.waitForIdle()
-        compose.onNodeWithText("Choose a server").assertExists()
+        compose.onNodeWithText("Connect to your server").assertExists()
         assertEquals("the second visit stays open", 1, chosen)
         assertEquals(1, looking.get())
     }

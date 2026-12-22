@@ -18,6 +18,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import media.watchmy.client.newepisodes.NewEpisodeFollower
 import media.watchmy.client.newepisodes.NewEpisodeNotifier
 import media.watchmy.client.newepisodes.StoredNewEpisodesCursors
@@ -96,8 +97,15 @@ class WatchMyMediaApp : Application(), SingletonImageLoader.Factory, OfflineDown
         }
     }
 
-    /** Whether the local network question (Android 17) is still open; [LocalNetworkGate] answers it. */
-    val localNetwork: LocalNetworkQuestion by lazy { allowingStartupReads { LocalNetworkQuestion.of(this) } }
+    /**
+     * Whether the local network question (Android 17) is open; [LocalNetworkGate]
+     * answers it. The fakes use no network, so they never ask. The servers kept
+     * are in memory by now, so reading them waits for nothing.
+     */
+    val localNetwork: LocalNetworkQuestion by lazy {
+        val servers = data?.servers ?: return@lazy LocalNetworkQuestion(open = false) { false }
+        allowingStartupReads { LocalNetworkQuestion.of(this) { runBlocking { servers.saved.first() } } }
+    }
 
     /** Cast Connect on a TV with a receiver App ID; null elsewhere. */
     var castConnect: CastConnectReceiver? = null
@@ -265,11 +273,9 @@ class WatchMyMediaApp : Application(), SingletonImageLoader.Factory, OfflineDown
 
     /** Plays cast to this TV: from the caster's server, as the caster, through this TV's own players. */
     private fun castConnect(data: DataServices, playback: PlaybackEngine): CastConnectReceiver {
-        suspend fun reach(load: LoadData): ReachedServer? {
-            // A cast can open the app before the local network question is answered: the server is likely on this network.
-            localNetwork.awaitAnswer()
-            return data.reachCastServer(load.server.id, load.server.urls)
-        }
+        // The caster's server is likely on this network, which this TV may not have been allowed on: nothing before a cast asks.
+        suspend fun reach(load: LoadData): ReachedServer? =
+            localNetwork.reaching(load.server.urls) { data.reachCastServer(load.server.id, load.server.urls) }
         fun expires(load: LoadData) = load.tokenExpiresAt?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
             ?: (System.currentTimeMillis() + 60 * 60_000L)
         return CastConnectReceiver(

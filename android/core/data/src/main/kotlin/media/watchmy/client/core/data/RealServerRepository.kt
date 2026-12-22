@@ -1,14 +1,15 @@
 package media.watchmy.client.core.data
 
 import java.io.IOException
+import java.net.UnknownHostException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import media.watchmy.client.core.api.apis.AuthApi
 import media.watchmy.client.core.api.apis.SystemApi
@@ -21,6 +22,9 @@ import media.watchmy.client.model.SavedServer
 import media.watchmy.client.model.Server
 import media.watchmy.client.model.ServerRepository
 import media.watchmy.client.model.ServerTooOldException
+import media.watchmy.client.model.ServerUnreachableException
+import media.watchmy.client.model.isPrivateNetworkHost
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal class RealServerRepository(
     private val store: LocalStore,
@@ -29,8 +33,8 @@ internal class RealServerRepository(
     private val scope: CoroutineScope,
     private val clock: () -> Long,
 ) : ServerRepository {
-    override val discovered: Flow<List<DiscoveredServer>> =
-        discovery.servers().shareIn(scope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+    // Not shared: each collection browses afresh, so "Look again" does look again.
+    override val discovered: Flow<List<DiscoveredServer>> = discovery.servers()
 
     override val saved: Flow<List<SavedServer>> = store.saved
 
@@ -41,8 +45,9 @@ internal class RealServerRepository(
         var failure: Exception? = null
         val queue = ArrayDeque(ServerAddress.candidates(address))
         var redirects = 0
+        var tried: String? = null
         while (queue.isNotEmpty()) {
-            val base = queue.removeFirst()
+            val base = queue.removeFirst().also { tried = it }
             try {
                 val info = SystemApi(base, http.probeClient).getServer()
                 val server = Server(info.id, info.name, base, info.version, info.apiLevel.toInt(), info.setupRequired, info.turnstile, info.passkeys == true)
@@ -64,11 +69,30 @@ internal class RealServerRepository(
             }
         }
         val shown = address.trim()
-        throw ApiException(
-            null,
-            if (reached) "$shown doesn't look like a WatchMyMedia server." else "Couldn't reach $shown. Check the address and that the server is running.",
+        if (reached) throw ApiException(null, "$shown doesn't look like a WatchMyMedia server.", failure)
+        throw ServerUnreachableException(
+            "Couldn't reach $shown. Check the address and that the server is running.",
+            onLocalNetwork = failure !is UnknownHostException && failure !is NoNetworkException && leadsToLocalNetwork(tried),
             failure,
         )
+    }
+
+    /**
+     * Whether [base]'s host is an address on the local network, or a name
+     * that leads to one, as a server's public name does at home where the
+     * router answers for it. Asked only of a name just looked up, which the
+     * system still has the answer to.
+     */
+    private suspend fun leadsToLocalNetwork(base: String?): Boolean {
+        val host = base?.toHttpUrlOrNull()?.host ?: return false
+        if (isPrivateNetworkHost(host)) return true
+        return withContext(Dispatchers.IO) {
+            try {
+                http.probeClient.dns.lookup(host).any { isPrivateNetworkHost(it.hostAddress.orEmpty()) }
+            } catch (_: UnknownHostException) {
+                false
+            }
+        }
     }
 
     override suspend fun select(server: Server) {

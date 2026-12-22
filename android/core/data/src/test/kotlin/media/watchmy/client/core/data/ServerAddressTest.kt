@@ -4,6 +4,7 @@ import media.watchmy.client.model.ApiException
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class ServerAddressTest {
@@ -22,7 +23,6 @@ class ServerAddressTest {
         assertEquals(listOf("http://192.168.1.20:8080"), c("192.168.1.20:8080"))
         assertEquals(listOf("https://nas.local:8443"), c("https://nas.local:8443"))
         assertEquals(listOf("https://home.example.net"), c("https://home.example.net/"))
-        assertEquals(listOf("https://home.example.net/wmm"), c("https://home.example.net/wmm?x=1"))
         // http without a port: the server's own port first, then 80.
         assertEquals(listOf("http://192.168.1.20:27587", "http://192.168.1.20"), c("http://192.168.1.20"))
     }
@@ -32,19 +32,51 @@ class ServerAddressTest {
         assertEquals(listOf("https://home.example.net"), c("home.example.net"))
     }
 
-    @Test(expected = ApiException::class)
-    fun `blank is refused`() {
-        c("  ")
+    /** The same table is in the tests of the apps on the other platforms. */
+    @Test
+    fun `what people type or paste is tried at the server it names`() {
+        val name = listOf("https://tv.example.net")
+        val home = listOf("http://192.168.1.20:27587")
+        listOf(
+            "tv.example.net" to name,
+            "Tv.Example.net" to name,
+            "tv.example.net." to name,
+            "https://tv.example.net" to name,
+            "https://tv.example.net/" to name,
+            "https://tv.example.net/login" to name,
+            "https://tv.example.net/movies/12?x=1#top" to name,
+            "tv.example.net/login" to name,
+            "  https://tv.example.net \n" to name,
+            "https://tv.example.net." to name,
+            "http://tv.example.net" to listOf("http://tv.example.net:27587", "http://tv.example.net"),
+            "tv.example.net:8443" to listOf("http://tv.example.net:8443"),
+            "192.168.1.20" to home,
+            "192.168.1.20/web" to home,
+            "nas.local" to listOf("http://nas.local:27587"),
+        ).forEach { (typed, tried) -> assertEquals("“$typed”", tried, c(typed)) }
     }
 
-    @Test(expected = ApiException::class)
-    fun `spaces inside are refused`() {
-        c("my server")
+    @Test
+    fun `a page's address keeps its port, and a query or a dot goes wherever it is`() {
+        assertEquals(listOf("https://tv.example.net:8443"), c("https://tv.example.net.:8443/login?next=/movies"))
+        assertEquals(listOf("https://tv.example.net"), c("tv.example.net?x=1"))
+        assertEquals(listOf("https://tv.example.net"), c("HTTPS://TV.example.net#top"))
+        assertEquals("an address inside the address", listOf("https://tv.example.net"), c("tv.example.net/login?next=http://nas.local/web"))
+        assertEquals("a path may hold an @", listOf("https://tv.example.net"), c("https://tv.example.net/@sam"))
+        assertEquals(listOf("http://nas.local:27587"), c("nas.local."))
+        assertEquals("a port not typed yet", listOf("https://tv.example.net"), c("tv.example.net:"))
+        assertEquals(listOf("http://[fd00::5]:8080"), c("http://[fd00::5]:8080/web"))
     }
 
-    @Test(expected = ApiException::class)
-    fun `other schemes are refused`() {
-        c("ftp://nas.local")
+    @Test
+    fun `what is no server's address is refused, saying so`() {
+        listOf(
+            "", "  ", "my server", "https:// tv.example.net", "user:pw@tv.example.net", "sam@tv.example.net", "@tv.example.net",
+            "ftp://nas.local", "ftp://nas", "https:/tv.example.net", "https://https://tv.example.net", "https://", "https:///login", "/login", ".",
+        ).forEach { typed ->
+            val e = assertThrows("“$typed”", ApiException::class.java) { c(typed) }
+            assertEquals("That doesn't look like a server address. Try one like tv.example.net.", e.message)
+        }
     }
 
     @Test

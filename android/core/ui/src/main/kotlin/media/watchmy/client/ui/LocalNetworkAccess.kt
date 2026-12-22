@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -16,15 +17,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 
 /**
- * Android 17's local network access, for the server picker's row.
- * Without it the app can't find servers on this
- * network or reach them at their local address; "Not now" at the app's
- * first question was the only chance to allow it before.
+ * Android 17's local network access, for the screens that need it. Without
+ * it the app can't find servers on this network or reach them at their
+ * local address. It is asked only where it is needed and with a line on
+ * why, never as the app opens: a server elsewhere is reached without it.
  */
 @Stable
 class LocalNetworkAccess internal constructor(
@@ -40,45 +42,97 @@ class LocalNetworkAccess internal constructor(
     var stopped by mutableStateOf(stopped)
         internal set
 
-    /** Allow (the system's question) or Open settings (once it has stopped asking). */
+    /** Asks (the system's question), or opens the app's settings once it has stopped asking. */
     fun ask() = onAsk()
 }
 
+/** What asking for local network access came back as. */
+enum class LocalNetworkAnswer { Granted, NotNow, Dismissed, Blocked }
+
 /**
- * The picker's view of local network access. [onGranted] runs when it is
- * allowed, here or in the settings. The system's question is asked with
- * the platform's own requestPermissions, and its answer read when the
- * screen resumes after it, so core:ui needs no activity library for it.
+ * Reads the system question's result. Android's rationale flag
+ * ([rationaleBefore] the request, [rationaleAfter] it) turns true at the
+ * first "Don't allow" and false again at the second, after which the system
+ * stops asking. Dismissing the question (Back, a tap outside) changes
+ * neither, so a refusal with the flag false both times was a dismissal, not
+ * an answer.
+ */
+fun localNetworkAnswer(granted: Boolean, rationaleBefore: Boolean, rationaleAfter: Boolean): LocalNetworkAnswer = when {
+    granted -> LocalNetworkAnswer.Granted
+    rationaleAfter -> LocalNetworkAnswer.NotNow
+    rationaleBefore -> LocalNetworkAnswer.Blocked
+    else -> LocalNetworkAnswer.Dismissed
+}
+
+/**
+ * Whether the system has stopped asking, from an [answer] that came back
+ * [afterMs] after asking. Asked by an app it stopped for in an earlier run,
+ * it shows nothing and comes back at once, which reads as a dismissal; so
+ * does a second ask in a row that goes unanswered.
+ */
+internal fun stoppedAsking(answer: LocalNetworkAnswer, afterMs: Long, unansweredBefore: Boolean): Boolean =
+    answer == LocalNetworkAnswer.Blocked || answer == LocalNetworkAnswer.Dismissed && (afterMs < NO_QUESTION_MS || unansweredBefore)
+
+/** Sooner than anyone can dismiss a question that has to come up first. */
+private const val NO_QUESTION_MS = 400L
+
+/** The permission as the system holds it, behind an interface so tests can refuse and allow it. */
+interface LanPermission {
+    /** The system asks for it, and it isn't granted. */
+    val missing: Boolean
+
+    /** The system's word that the person has refused once, so a reason is due. */
+    val rationaleDue: Boolean
+
+    /** Asks the system's question; its answer is read when the screen resumes. False when there is no activity to ask from. */
+    fun request(): Boolean
+
+    /** Opens the app's page in the system's settings. */
+    fun openSettings()
+}
+
+/** The permission [rememberLocalNetworkAccess] reads; null for the system's. */
+val LocalLanPermission = staticCompositionLocalOf<LanPermission?> { null }
+
+/**
+ * A screen's view of local network access. [onAnswer] hears what the
+ * system's question came back as, and [onGranted] runs when it is allowed,
+ * here or in the settings. The question is asked with the platform's own
+ * requestPermissions, and its answer read when the screen resumes after it,
+ * so core:ui needs no activity library for it.
  */
 @Composable
-fun rememberLocalNetworkAccess(onGranted: () -> Unit = {}): LocalNetworkAccess {
+fun rememberLocalNetworkAccess(onAnswer: (LocalNetworkAnswer) -> Unit = {}, onGranted: () -> Unit = {}): LocalNetworkAccess {
     val context = LocalContext.current
+    val given = LocalLanPermission.current
+    val permission = remember(context, given) { given ?: SystemLanPermission(context) }
+    val answered by rememberUpdatedState(onAnswer)
     val granted by rememberUpdatedState(onGranted)
     var stopped by rememberSaveable { mutableStateOf(false) }
-    // The question or the settings page is open; the next resume reads its answer.
-    var asking by remember { mutableStateOf(false) }
+    var unanswered by rememberSaveable { mutableStateOf(false) }
+    // The question that is up: when it was asked, and the rationale flag before it. The next resume reads its answer.
+    var askedAt by remember { mutableStateOf<Long?>(null) }
+    var rationaleBefore by remember { mutableStateOf(false) }
     lateinit var access: LocalNetworkAccess
-    access = remember {
-        LocalNetworkAccess(needsLocalNetwork(context), stopped) {
-            asking = true
-            val activity = context.findActivity()
-            if (access.stopped || activity == null) {
-                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            } else {
-                activity.requestPermissions(arrayOf(PERMISSION), REQUEST_CODE)
-            }
+    access = remember(permission) {
+        LocalNetworkAccess(permission.missing, stopped) {
+            rationaleBefore = permission.rationaleDue
+            if (access.stopped || !permission.request()) permission.openSettings() else askedAt = SystemClock.elapsedRealtime()
         }
     }
-    LifecycleResumeEffect(Unit) {
-        val needed = needsLocalNetwork(context)
-        if (access.needed && !needed) granted()
-        access.needed = needed
-        if (asking && needed && context.findActivity()?.shouldShowRequestPermissionRationale(PERMISSION) != true) {
-            // Refused with no reason to show again: the system won't ask any more.
-            stopped = true
-            access.stopped = true
+    LifecycleResumeEffect(permission) {
+        val missing = permission.missing
+        val was = access.needed
+        access.needed = missing
+        askedAt?.let { at ->
+            askedAt = null
+            val answer = localNetworkAnswer(!missing, rationaleBefore, permission.rationaleDue)
+            stopped = missing && stoppedAsking(answer, SystemClock.elapsedRealtime() - at, unanswered)
+            access.stopped = stopped
+            unanswered = answer == LocalNetworkAnswer.Dismissed
+            answered(if (stopped) LocalNetworkAnswer.Blocked else answer)
         }
-        asking = false
+        if (was && !missing) granted()
         onPauseOrDispose { }
     }
     return access
@@ -87,11 +141,27 @@ fun rememberLocalNetworkAccess(onGranted: () -> Unit = {}): LocalNetworkAccess {
 /** The permission Android 17 asks local network access with. */
 private const val PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK"
 
-/** The picker's request; the answer is read on resume, not from this code. */
+/** The request's code; the answer is read on resume, not from it. */
 private const val REQUEST_CODE = 0x4C4E
 
-private fun needsLocalNetwork(context: Context): Boolean =
+/** Whether this device and app still need local network access allowed: Android 17 and later, until it is. */
+fun needsLocalNetworkAccess(context: Context): Boolean =
     Build.VERSION.SDK_INT >= 37 && ContextCompat.checkSelfPermission(context, PERMISSION) != PackageManager.PERMISSION_GRANTED
+
+private class SystemLanPermission(private val context: Context) : LanPermission {
+    override val missing: Boolean get() = needsLocalNetworkAccess(context)
+    override val rationaleDue: Boolean get() = context.findActivity()?.shouldShowRequestPermissionRationale(PERMISSION) == true
+
+    override fun request(): Boolean {
+        val activity = context.findActivity() ?: return false
+        activity.requestPermissions(arrayOf(PERMISSION), REQUEST_CODE)
+        return true
+    }
+
+    override fun openSettings() = context.startActivity(
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+    )
+}
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this

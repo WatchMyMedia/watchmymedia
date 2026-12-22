@@ -53,6 +53,9 @@ fun versionLabel(version: String): String = if (version.startsWith("v")) version
  */
 fun displayAddress(url: String): String = url.substringAfter("://").substringBefore('?').substringBefore('#').trimEnd('/')
 
+/** "https://" before an address: at its start, since a page's address may hold another one in its query. */
+private val SCHEME = Regex("""^[a-z][a-z0-9+.-]*://""")
+
 private val IPV4 = Regex("""\d{1,3}(\.\d{1,3}){3}""")
 
 /** A host only this network reaches: a .local name, localhost, an IPv4 or an IPv6 address. */
@@ -108,6 +111,31 @@ fun isPrivateNetworkHost(host: String): Boolean {
     if (':' in h) return ipv6(h)?.let(::privateIpv6) ?: false
     if (h.all { it in '0'..'9' || it == '.' }) return false
     return h == "localhost" || h.endsWith(".local") || '.' !in h
+}
+
+/**
+ * Whether [address], as someone typed or pasted it, is on the local network
+ * ([isPrivateNetworkHost]): what the system's local network access covers.
+ */
+fun isLocalAddress(address: String): Boolean = typedHost(address)?.let(::isPrivateNetworkHost) == true
+
+/**
+ * Whether [address] only works in the server's home, on the same network as
+ * it: 192.168.1.20, nas.local, a bare name. Not 100.64/10, which is how
+ * Tailscale numbers machines: those answer from anywhere on the same
+ * tailnet.
+ */
+fun isHomeOnlyAddress(address: String): Boolean {
+    val host = typedHost(address) ?: return false
+    val tailnet = ipv4(host)?.let { it[0] == 100 && it[1] in 64..127 } == true
+    return isPrivateNetworkHost(host) && !tailnet
+}
+
+/** The host in an address as someone typed it, with or without a scheme, a port and a path; null when it can't be read. */
+private fun typedHost(address: String): String? {
+    val typed = address.trim().lowercase(Locale.ROOT)
+    val authority = typed.replace(SCHEME, "").substringBefore('/').substringBefore('?').substringBefore('#')
+    return splitHostPort(authority)?.first?.trimEnd('.')?.takeIf { it.isNotEmpty() }
 }
 
 /**

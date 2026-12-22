@@ -55,7 +55,7 @@ The app talks to a real server. To try it on the synthetic test library,
 run `make fixture` once and then `make fixture-serve` from the repository
 root: the server listens on port 27588 and the test accounts are at the top
 of `deploy/fixture/fixture.sh`. An emulator reaches the Mac at `10.0.2.2`, so
-enter `10.0.2.2:27588` in the server picker.
+enter `10.0.2.2:27588` as the server's address.
 
 `-Pfakes=true` runs on the fakes in `core:fake` instead (the mockups'
 fictional library with a few fictional backdrops from `core/fake/src/fakes/assets`,
@@ -158,7 +158,7 @@ says passkeys are on (`passkeysRow`, `AuthRepository.passkeysOn` from
 `GET /api/auth/status`): the server's own Account & devices page in a Custom
 Tab, or, at an address passkeys don't work at, a row that says so and can't
 be tapped. On the fakes,
-media.example.com in the server picker has passkeys, home.watchmy.media
+media.example.com as the server's address has passkeys, home.watchmy.media
 checks for a browser and has them, and old-nas.local is from before them. The
 TVs keep the code.
 
@@ -449,8 +449,9 @@ nothing ties two servers together, and the server has no part in this.
   where it was and says so, with Try again and, on a device holding
   downloads from it, Watch its downloads, which switches without asking.
   A cast ends when the sign-in in use changes.
-- **Add a server** is the server picker without the registered servers,
-  which it names under the list (`ServerPickerViewModel(adding = true)`),
+- **Add a server** is the first screen, Connect to your server, without the
+  registered servers, which it names under the lists
+  (`ServerPickerViewModel(adding = true)`),
   then that server's sign-in, then on phones and tablets a last step that
   says what changed. Closing it at any step leaves the app where it was,
   and a server chosen and never signed in to isn't kept.
@@ -964,7 +965,7 @@ fixture's admin:
 
 ```bash
 sqlite3 scratch/watchmymedia.db "insert or replace into settings(key,value) values('offline.access','everyone')"
-adb reverse tcp:27610 tcp:27610   # then 127.0.0.1:27610 in the server picker
+adb reverse tcp:27610 tcp:27610   # then connect to 127.0.0.1:27610
 adb shell svc wifi disable; adb shell svc data disable   # offline: play a download
 ```
 
@@ -973,14 +974,32 @@ Lights (2019)` at 720p downloads as a transcode. Activity › Downloads in the
 web app lists them, with Revoke. Doze, OEM battery savers and Android 15's
 6-hour `dataSync` limit are for real phones.
 
+The first screen, Connect to your server (`ServerPickerScreen` in `mobile`
+and `tv`, both on `ServerPickerViewModel`), asks for the address someone was
+given, since most people who meet it were invited to a server that isn't in
+their home. What a pasted address may look like is `ServerAddress` in
+`core:data` and its test's table: a page of the web app copied from a browser
+(`https://tv.example.net/login`) leads to the server. An address only its
+home network has (`isHomeOnlyAddress`: 192.168.…, `.local`) says so when
+nothing answers. The screen looks for servers by itself only where that asks
+nothing of the person, saying nothing while it looks or when it finds none,
+and what it finds shows under Connect without moving the focus. Look on this
+network opens the list, as a sheet on phones and tablets and a screen of its
+own on a TV.
+
 On Android 17 and later the app has to be allowed local network access, or
 discovery and servers on the LAN can't be reached (Android blocks them for
-apps targeting API 37). `LocalNetworkGate` in `app` asks once at launch; after
-"Not now" it's under Settings › Apps › WatchMyMedia › Permissions › Nearby
-devices. A system dialog dismissed without an answer asks again at the next
-launch, and a Cast Connect play that opens the app while the question is
-up waits for the answer (two minutes at most) before it looks for the
-caster's server. The server picker offers it again when nothing is found.
+apps targeting API 37). Nothing asks as the app opens for the first time: Look
+on this network asks, after a line on why, and so does an address or a server
+that couldn't be reached for want of it (`rememberLocalNetworkAccess` in
+`core:ui`). `LocalNetworkGate` in `app` asks in two other cases. A device
+signed in to a server at a home address, whose Android was updated, is asked
+at launch, once: "Not now" is remembered, and a system dialog dismissed
+without an answer asks again at the next launch. And a TV that someone casts
+to, which can't reach their server without it, is asked over the screen that
+is up; the cast waits for the answer (two minutes at most) and tries again.
+Afterwards it's under Settings › Apps › WatchMyMedia › Permissions › Nearby
+devices.
 
 TV Search's microphone listens in the app (`VoiceTyping`, with the TV's
 `SpeechRecognizer`), so the app declares `RECORD_AUDIO` in `tv`'s manifest,
@@ -1264,7 +1283,7 @@ against `cmd/livetvfixture`.
 
 | Module | What |
 |---|---|
-| `app` | Application (builds `DataServices` and `PlaybackEngine`, the image loader, which also fetches the media notification's artwork; starts the Cast SDK at the first `ON_START`, `FirstForeground`; WorkManager starts on first use), the one activity for both launchers and its routing of casts and links (`IntentRouter`), the local network prompt, reminders' alarms (`app/reminders/`), debug builds' StrictMode (`StrictModeChecks`), the process's past exits (`AndroidDiagnostics`), manifest, icons |
+| `app` | Application (builds `DataServices` and `PlaybackEngine`, the image loader, which also fetches the media notification's artwork; starts the Cast SDK at the first `ON_START`, `FirstForeground`; WorkManager starts on first use), the one activity for both launchers and its routing of casts and links (`IntentRouter`), the local network question for a device signed in at home and for casts (`LocalNetworkGate`), reminders' alarms (`app/reminders/`), debug builds' StrictMode (`StrictModeChecks`), the process's past exits (`AndroidDiagnostics`), manifest, icons |
 | `core:model` | Domain models and the interfaces everything builds against: `ServerRepository`, `AuthRepository`, `LibraryRepository`, `PreferencesRepository`, `PlaybackController`, `PlaybackGateway`, `LiveRepository`, `LivePlaybackController`, `AppServices`; and the pure helpers both UIs share, so the phone and the TV say the same thing: labels, dates and counts, error messages and `attempt`, play requests, deep links |
 | `core:presentation` | The ViewModels the phone and the TV share, so both pages behave alike (the Apple apps' WMMFeatures models): their state, with what loads as a `Load` (loading, failed or ready), and their one-shot events. Depends only on `core:model`, lifecycle's ViewModel and SavedStateHandle, and coroutines: no Compose, no Android UI |
 | `core:ui` | Brand tokens (`WmmColors`), Inter, the phone Material 3 theme, `LocalAppServices`, shared pieces: `Artwork`, `Badge`, `ProgressStrip`, `WatchedCheck`, `BrandMark`, `WmmIcons`, the loading skeletons' blocks, lines and sheen (`Skeleton.kt`, still with animations off), `SubtitleCues` (both players' text subtitles, in a `CaptionLook`: the person's Subtitle size, `CaptionLook.at`, on top of the phone's system caption settings), `playerKey` (both players' remote and keyboard keys), `SeekThumbnail` and `ScrubberLayout` (both players' seek thumbnails) and `CoilSeekThumbnails` (their tiles), `TrailerPage.kt` (both trailer screens' page for YouTube's player), `PRIVACY_POLICY_URL` |
@@ -1430,7 +1449,7 @@ fixture library's database (Test environments in the root `AGENTS.md`;
 poster through the admin's upload route, deleted when it stops. It needs
 the server built (`make build`); `FIXTURE_DIR` points it at a fixture
 elsewhere. The emulator reaches it at `10.0.2.2`, and the journey types
-that address in the server picker, never a server discovery lists.
+that address on the first screen, never a server discovery lists.
 
 The journeys find the screens by test tags (`TestTags` in `core:ui`,
 spelled again in `Journeys.kt`), which `MainActivity` exposes as resource
@@ -1522,7 +1541,7 @@ minutes of playing a file, before and after a change.
   row's See all sorts that visit only.
   A ViewModel never takes a screen's lambda to call later; it says what
   happened through its state or an `events` flow the screen collects.
-  Outside a nav host (the server picker and sign-in), `viewModel {}` lives
+  Outside a nav host (the first screen and sign-in), `viewModel {}` lives
   as long as the Activity, across every visit: give the screen its own with
   `viewModel(rememberViewModelStoreOwner()) { … }` (the TV's), or have the
   ViewModel start over when what it shows changes (the phone's sign-in).
