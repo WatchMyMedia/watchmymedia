@@ -39,7 +39,7 @@ private struct ConnectLinkQuestion: ViewModifier {
             }
             .onChange(of: between ? nil : navigator.connectLink, initial: true) { askIfWaiting() }
             // What the app stays on can change under it: signed out elsewhere, or a sign-in that just ended well.
-            .onChange(of: server) { window.question.server = server }
+            .onChange(of: server) { window.server = server }
     }
 
     /// On its way from one server to the next, the app doesn't know yet which question it is.
@@ -47,7 +47,7 @@ private struct ConnectLinkQuestion: ViewModifier {
 
     private func askIfWaiting() {
         guard !between, navigator.connectLink != nil else { return }
-        window.question.server = server
+        window.server = server
         window.show(for: navigator) { link in
             let app = window.app
             Task { await connect(link, app) }
@@ -55,27 +55,34 @@ private struct ConnectLinkQuestion: ViewModifier {
     }
 }
 
-/// What the sheet asks, apart from the views in either window.
+/// What one sheet asks and how it was answered. Each sheet has its own: two
+/// that shared one would close and open each other.
 @MainActor
 @Observable
 private final class QuestionState {
-    /// The link asked about, kept while the sheet leaves.
-    var link: ConnectLink?
+    var link: ConnectLink
     /// The name of the server the app stays signed in to; nil when it is on none.
     var server: String?
     var showing = false
-    /// The person said yes to `link`.
-    @ObservationIgnored var accepted = false
-    /// Answered, and on its way off the screen.
-    @ObservationIgnored var leaving = false
+    /// What the person tapped; nil until then, and when they swiped the sheet away.
+    @ObservationIgnored var answer: Bool?
+
+    init(link: ConnectLink, server: String?) {
+        self.link = link
+        self.server = server
+    }
 }
 
 /// The window over the app's, up only while there is a question.
 @MainActor
 private final class QuestionWindow {
-    let question = QuestionState()
     /// The app's window.
     weak var app: UIWindow?
+    /// The name of the server the app stays signed in to; nil when it is on none.
+    var server: String? {
+        didSet { question?.server = server }
+    }
+    private var question: QuestionState?
     private var window: UIWindow?
     /// Where VoiceOver was.
     private var focus: NSObject?
@@ -83,17 +90,21 @@ private final class QuestionWindow {
     /// Asks about the navigator's link, in the sheet that is up when one is.
     func show(for navigator: Navigator, connect: @escaping (ConnectLink) -> Void) {
         guard let link = navigator.connectLink else { return }
-        // The sheet leaving, it is asked about once that has gone (`closed`).
-        guard !question.leaving else { return }
-        question.link = link
-        guard window == nil, let scene = app?.windowScene else { return }
+        if let question {
+            // Its sheet leaving, a later link is asked about once that has gone (`closed`).
+            if question.answer == nil { question.link = link }
+            return
+        }
+        guard let scene = app?.windowScene else { return }
+        let question = QuestionState(link: link, server: server)
         focus = UIAccessibility.focusedElement(using: nil) as? NSObject
-        let host = UIHostingController(rootView: QuestionHost(question: question, close: { [question, weak navigator] in
-            question.leaving = true
+        let host = UIHostingController(rootView: QuestionHost(question: question, answer: { [weak question, weak navigator] yes in
+            question?.answer = yes
             navigator?.connectLink = nil
-        }, closed: { [weak self, weak navigator] in
-            guard let self, let navigator else { return }
-            closed(navigator, connect: connect)
+            question?.showing = false
+        }, closed: { [weak self, weak question, weak navigator] in
+            guard let self, let question, let navigator, question === self.question else { return }
+            closed(question, navigator, connect: connect)
         }))
         host.view.backgroundColor = .clear
         let window = PassThroughWindow(windowScene: scene)
@@ -105,22 +116,24 @@ private final class QuestionWindow {
         // Key, so the keyboard under the question goes, and Escape is its Not now.
         window.makeKeyAndVisible()
         self.window = window
+        self.question = question
     }
 
-    private func closed(_ navigator: Navigator, connect: @escaping (ConnectLink) -> Void) {
+    private func closed(_ question: QuestionState, _ navigator: Navigator, connect: @escaping (ConnectLink) -> Void) {
         window?.isHidden = true
         window?.rootViewController = nil
         window = nil
+        self.question = nil
         // The keyboard comes back with the app's window, where it was.
         app?.makeKey()
-        if question.accepted, let link = question.link {
-            connect(link)
+        // Swiped down or tapped beside, it is Not now.
+        if question.answer == nil { navigator.connectLink = nil }
+        if question.answer == true {
+            connect(question.link)
         } else if let focus, UIAccessibility.isVoiceOverRunning {
             UIAccessibility.post(notification: .screenChanged, argument: focus)
         }
         focus = nil
-        question.accepted = false
-        question.leaving = false
         // One that arrived as the sheet was leaving.
         if navigator.connectLink != nil { show(for: navigator, connect: connect) }
     }
@@ -162,8 +175,8 @@ private struct WindowReader: UIViewRepresentable {
 /// The question's window has nothing in it but the sheet.
 private struct QuestionHost: View {
     @Bindable var question: QuestionState
-    /// The person answered, or put the sheet away.
-    let close: () -> Void
+    /// The person tapped Connect or Add server (true), or Not now.
+    let answer: (Bool) -> Void
     /// The sheet has gone.
     let closed: () -> Void
     // The window's: the sheet's own is compact on an iPad.
@@ -173,18 +186,13 @@ private struct QuestionHost: View {
         Color.clear
             .ignoresSafeArea()
             .sheet(isPresented: $question.showing, onDismiss: closed) {
-                if let link = question.link {
-                    QuestionSheet(question: link.question(stayingOn: question.server), centred: sizeClass.isWide) {
-                        question.accepted = true
-                        question.showing = false
-                    } notNow: {
-                        question.showing = false
-                    }
+                QuestionSheet(question: question.link.question(stayingOn: question.server), centred: sizeClass.isWide) {
+                    answer(true)
+                } notNow: {
+                    answer(false)
                 }
             }
             .onAppear { question.showing = true }
-            // Swiped down or tapped beside, it is Not now.
-            .onChange(of: question.showing) { _, showing in if !showing { close() } }
             .preferredColorScheme(.dark)
             .tint(Palette.gold)
     }
@@ -203,23 +211,23 @@ private struct QuestionSheet: View {
         Group {
             if centred {
                 ViewThatFits(in: .vertical) {
-                    content.fixedSize(horizontal: false, vertical: true)
-                    ScrollView { content }
+                    measured.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { measured }
                 }
                 // As tall as its content when it opens; a later link's shorter one sits at the top.
                 .frame(maxHeight: .infinity, alignment: .top)
                 .frame(idealWidth: 460)
                 .presentationSizing(.fitted)
             } else {
-                ScrollView {
-                    content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-                }
-                .scrollBounceBehavior(.basedOnSize)
-                .presentationDetents([.height(height)])
-                // On a phone held sideways too, rather than over all of it.
-                .presentationCompactAdaptation(.sheet)
+                ScrollView { measured }
+                    .scrollBounceBehavior(.basedOnSize)
+                    // On a phone held sideways too, rather than over all of it.
+                    .presentationCompactAdaptation(.sheet)
             }
         }
+        // An iPad's is as tall as its content without this; an unfolded iPhone Duo's,
+        // wide too, comes up from the bottom and would take the screen's whole height.
+        .presentationDetents([.height(height)])
         .presentationDragIndicator(.hidden)
         .presentationBackground(Palette.sheet)
         .presentationCornerRadius(28)
@@ -227,8 +235,9 @@ private struct QuestionSheet: View {
         .accessibilityIdentifier("connect-link-sheet")
     }
 
-    private var content: some View {
+    private var measured: some View {
         QuestionContent(question: question, go: go, notNow: notNow)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
     }
 }
 

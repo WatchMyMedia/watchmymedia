@@ -186,7 +186,9 @@ private struct AddSignInStep: View {
         .task(id: signIn.codeSignIn ? signIn.pairingRun : -1) { await signIn.pair() }
         // The pairing card's page, for the code on the server's page.
         .inAppSafari(url: $signIn.serverPage)
-        .onAppear { if !signIn.codeSignIn && !signIn.setupRequired { focus = signIn.name.isEmpty ? .name : .password } }
+        .startsTyping(in: signIn) {
+            if !signIn.codeSignIn && !signIn.setupRequired { focus = signIn.name.isEmpty ? .name : .password }
+        }
     }
 
     /// A wrong name or password, under the field.

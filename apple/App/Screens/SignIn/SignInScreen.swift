@@ -133,7 +133,7 @@ private struct PasswordForm: View {
                 }
             }
         }
-        .onAppear { focus = model.name.isEmpty ? .name : .password }
+        .startsTyping(in: model) { focus = model.name.isEmpty ? .name : .password }
         .onDisappear { signInTask?.cancel() }
     }
 
@@ -142,6 +142,18 @@ private struct PasswordForm: View {
     private func signIn() {
         focus = nil
         signInTask = Task { await model.signIn() }
+    }
+}
+
+extension View {
+    /// Puts the cursor in `form`'s first empty field as it shows, and again when
+    /// another server's form takes its place on screen, as a link's does when
+    /// its server answers at once. The fields are up by then: with the cursor in
+    /// the password as they appear and the name filled in already, iOS can take
+    /// signing in for signing up, and offer to make a password in place of the
+    /// keyboard. A `.task` starts too early for that as well.
+    func startsTyping(in form: SignInModel, focus: @escaping @MainActor () -> Void) -> some View {
+        onChange(of: ObjectIdentifier(form), initial: true) { Task { focus() } }
     }
 }
 

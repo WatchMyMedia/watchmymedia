@@ -74,8 +74,10 @@ final class ConnectLinkTests: XCTestCase {
         let title = app.staticTexts["connect-link-title"]
         title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99)))
         expectNoQuestion(app)
-        XCTAssertTrue(name.exists)
+        XCTAssertFalse(app.buttons["connect-link-go"].waitForExistence(timeout: 2), "and it doesn't come back")
+        XCTAssertTrue(waitUntil { self.hasKeyboard(name) && self.keyboardIsUp(app) })
 
+        putKeyboardAway(app)
         app.buttons["signIn-change"].tapOnceHittable(self)
         app.lookOnThisNetwork()
         open("address=http%3A%2F%2Foffice-mini.local%3A27587&name=Riley")
@@ -95,6 +97,14 @@ final class ConnectLinkTests: XCTestCase {
         XCTAssertEqual(name.value as? String, "Riley")
         XCTAssertTrue(app.buttons["look-close"].waitForNonExistence(timeout: 10))
         expectNoQuestion(app)
+
+        // Straight from one server's sign-in to another's, the cursor moves on to the password.
+        open("address=http%3A%2F%2F192.168.1.20%3A27587&name=Sam")
+        expect(app, title: "Connect to 192.168.1.20:27587?", body: nil, go: "Connect")
+        app.buttons["connect-link-go"].tap()
+        XCTAssertTrue(app.staticTexts["Sign in to Living room server"].waitForExistence(timeout: 15))
+        XCTAssertEqual(name.value as? String, "Sam")
+        XCTAssertTrue(waitUntil { self.hasKeyboard(app.secureTextFields["Password"]) }, "the cursor is in the password")
     }
 
     @MainActor
@@ -308,6 +318,19 @@ final class ConnectLinkTests: XCTestCase {
     private func keyboardIsUp(_ app: XCUIApplication) -> Bool {
         let keyboard = app.keyboards.firstMatch
         return keyboard.exists && keyboard.frame.minY < app.frame.maxY - 60
+    }
+
+    @MainActor
+    private func putKeyboardAway(_ app: XCUIApplication) {
+        guard keyboardIsUp(app) else { return }
+        let hide = app.keyboards.firstMatch.buttons["Hide keyboard"].firstMatch
+        if hide.exists {
+            hide.tap()
+        } else {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+        }
+        XCTAssertTrue(waitUntil { !self.keyboardIsUp(app) }, "the keyboard is away")
     }
 
     @MainActor
