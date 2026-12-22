@@ -62,7 +62,7 @@ export type SettingsChange = components['schemas']['UpdateSettingsInputBody']
 export function settingsMutation(qc: QueryClient, refreshAuth: () => Promise<unknown> = async () => {}) {
   return mutationOptions({
     mutationFn: async (body: SettingsChange) =>
-      withConfirm(async () => unwrap(await api.PUT('/api/settings', { body })), body.upload ? 'change the remote upload limit' : body.remoteAdmin === false ? 'turn off admin settings away from home' : 'change sign-in protection'),
+      withConfirm(async () => unwrap(await api.PUT('/api/settings', { body })), body.upload ? 'change the remote upload limit' : body.remoteAdmin === false ? 'turn off admin settings away from home' : body.outsideAddress !== undefined ? 'change the address for people away from home' : 'change sign-in protection'),
     onSuccess: async (settings, body) => {
       qc.setQueryData(settingsQuery.queryKey, settings)
       // What reads settings is read again; which sources Make a list offers

@@ -343,6 +343,10 @@ func TestArchiveHoldsNoSessionsOrMediaKey(t *testing.T) {
 	if err := store.Set(ctx, settings.KeyWebPushKey, pushKey); err != nil {
 		t.Fatal(err)
 	}
+	// An ordinary setting stays in: a restored server keeps its address.
+	if err := store.Set(ctx, settings.KeyOutsideAddress, "https://tv.example.net"); err != nil {
+		t.Fatal(err)
+	}
 	browserSession := sha256.Sum256([]byte(tokens[0]))
 	endpoint, p256dh, pushAuth := "https://push.example.test/fictional-endpoint-4f1c", "fictional-p256dh-9a7e", "fictional-auth-3b2d"
 	if _, err := conn.ExecContext(ctx, `INSERT INTO push_subscriptions (public_id, user_id, session_hash, endpoint, p256dh, auth, label, after_arrival, created_at)
@@ -410,6 +414,9 @@ func TestArchiveHoldsNoSessionsOrMediaKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = rconn.Close() }()
+	if got := settings.New(db.New(rconn)).OutsideAddress(ctx); got != "https://tv.example.net" {
+		t.Errorf("the restored outside address = %q", got)
+	}
 	var sessions, keys, subscriptions, restoreKeys, users int
 	if err := rconn.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM sessions), (SELECT count(*) FROM settings WHERE key IN (?, ?)),
 		(SELECT count(*) FROM push_subscriptions), (SELECT count(*) FROM restore_keys) + (SELECT count(*) FROM restore_key_sessions),

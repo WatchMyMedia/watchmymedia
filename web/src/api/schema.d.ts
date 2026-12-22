@@ -13671,6 +13671,8 @@ export interface components {
             listsMdblistKeyHint?: string;
             /** @description MDBList turned down the stored key the last time a list was fetched with it, so lists from MDBList keep the titles they had until it accepts a key again. Forgotten when the server restarts, until the next fetch. Absent on older servers. */
             listsMdblistKeyRefused?: boolean;
+            /** @description The address that reaches this server from anywhere, as an admin typed it and the server reads it: an origin such as https://tv.example.net. The links people are sent to sign in with use it. The server doesn't check that it works. Absent when none is kept, and on servers before API level 49. */
+            outsideAddress?: string;
             /** @description Review scores are fetched from MDBList with the stored MDBList key and shown on movie and show pages (off until an admin turns it on). Fetching tells MDBList which titles the libraries hold. Absent on servers before API level 43. */
             ratingsEnabled?: boolean;
             /** @description The review score sources shown, in order (getRatingSources lists them all); tomatoes, popcorn, imdb and metacritic by default. Absent on servers before API level 43. */
@@ -14689,6 +14691,8 @@ export interface components {
             hwaccel?: "auto" | "software" | "videotoolbox" | "nvenc" | "qsv" | "vaapi" | "amf" | "rkmpp";
             /** @description New MDBList API key, checked with MDBList before it is kept; empty string clears it; omit to keep (API level 22). */
             listsMdblistKey?: string;
+            /** @description The address that reaches this server from anywhere, for the links people are sent. Typed as in an app: a path, a query and a trailing dot are dropped; a name with dots and no https:// means https; an IP address, a .local name or a name without dots means http at port 27587; a typed port or scheme is kept. What names no server is refused with 422. Empty string forgets it. Changing it away from home asks for the password again (API level 49). */
+            outsideAddress?: string;
             /** @description Fetch review scores from MDBList and show them; needs a stored MDBList key to turn on (API level 43). */
             ratingsEnabled?: boolean;
             /** @description The sources to show, in order, from getRatingSources; omit to keep. At least one (API level 43). */

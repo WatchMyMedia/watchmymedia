@@ -21,7 +21,9 @@ import { parseSettingsPath } from '../lib/settingsRoutes'
 /** Sign-in, or first-run admin creation when no account exists yet. */
 export function Login({ mode }: { mode: 'login' | 'setup' }) {
   const auth = useAuth()
-  const [name, setName] = useState('')
+  // Watch in this browser, on the page of the link someone was sent: their name is filled in, and the password is next.
+  const signInAs = useRouterState({ select: (s) => (mode === 'login' ? s.location.state.signInAs : undefined) }) ?? ''
+  const [name, setName] = useState(signInAs)
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -173,7 +175,7 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
             onChange={(e) => setName(e.target.value)}
             // "webauthn" lets the browser list passkeys here, for the wait the passkey hook keeps.
             autoComplete={passkeys ? 'username webauthn' : 'username'}
-            autoFocus
+            autoFocus={!signInAs}
             required
             placeholder={setup ? 'What people will see, such as Robin' : undefined}
             className={inputClass}
@@ -186,6 +188,7 @@ export function Login({ mode }: { mode: 'login' | 'setup' }) {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             autoComplete={setup ? 'new-password' : 'current-password'}
+            autoFocus={!!signInAs}
             required
             minLength={setup ? 8 : undefined}
             className={inputClass}

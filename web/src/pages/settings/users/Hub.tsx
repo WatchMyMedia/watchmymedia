@@ -34,8 +34,8 @@ export function UsersHub() {
       crumbs={settingsCrumbs('users')}
       title="Users"
       lede={limits
-        ? 'People who can sign in to this server, and what each of them can watch. There are no invites: you add a person and give them their password.'
-        : 'People who can sign in to this server. There are no invites: you add a person and give them their password.'}
+        ? 'People who can sign in to this server, and what each of them can watch. You add a person, send them a link that opens the app here, and give them their password yourself.'
+        : 'People who can sign in to this server. You add a person, send them a link that opens the app here, and give them their password yourself.'}
       actions={<Button variant="primary" small data-setting="add-person" onClick={() => go(settingsHref('users', 'add'))}><Icon name="plus" size={16} />Add a person</Button>}
       banner={deleted && (
         <Message tone="ok" title={`${deleted} is deleted`} actions={<Button small variant="quiet" onClick={() => noteDeleted(null)}>Dismiss</Button>}>

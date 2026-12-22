@@ -58,6 +58,7 @@ type Settings struct {
 	Activity          ActivitySettings         `json:"activity"`
 	ServerName        string                   `json:"serverName" doc:"What TV and phone apps call this server."`
 	ServerNameDefault string                   `json:"serverNameDefault" doc:"The name used when none is set: the host name."`
+	OutsideAddress    string                   `json:"outsideAddress,omitempty" required:"false" doc:"The address that reaches this server from anywhere, as an admin typed it and the server reads it: an origin such as https://tv.example.net. The links people are sent to sign in with use it. The server doesn't check that it works. Absent when none is kept, and on servers before API level 49."`
 	Turnstile         TurnstileSettings        `json:"turnstile"`
 	Challenge         *ChallengeSettings       `json:"challenge,omitempty" required:"false" doc:"Sign-in protection, whichever check it uses. Absent on older servers."`
 	Cast              CastSettings             `json:"cast"`
@@ -178,6 +179,8 @@ type UpdateSettingsInput struct {
 		// SortSkipArticles takes effect at once: every sort by name reads it.
 		RestoreKeys      *bool `json:"restoreKeys,omitempty" required:"false" doc:"Let the Android app sign in again on a new phone with its restore key (on by default). API level 46."`
 		SortSkipArticles *bool `json:"sortSkipArticles,omitempty" required:"false" doc:"Leave out a leading The, A or An when sorting titles by name (on by default); off sorts them as written. Saving a change sends library.changed with no library, so clients read everything again (API level 39)."`
+		// OutsideAddress is read as the apps read a typed address.
+		OutsideAddress *string `json:"outsideAddress,omitempty" required:"false" maxLength:"2048" doc:"The address that reaches this server from anywhere, for the links people are sent. Typed as in an app: a path, a query and a trailing dot are dropped; a name with dots and no https:// means https; an IP address, a .local name or a name without dots means http at port 27587; a typed port or scheme is kept. What names no server is refused with 422. Empty string forgets it. Changing it away from home asks for the password again (API level 49)."`
 		// RatingsEnabled and RatingsSources are from API level 43.
 		RatingsEnabled *bool    `json:"ratingsEnabled,omitempty" required:"false" doc:"Fetch review scores from MDBList and show them; needs a stored MDBList key to turn on (API level 43)."`
 		RatingsSources []string `json:"ratingsSources,omitempty" required:"false" maxItems:"20" doc:"The sources to show, in order, from getRatingSources; omit to keep. At least one (API level 43)."`
@@ -317,13 +320,19 @@ func registerSettings(h huma.API, r *chi.Mux, deps Deps) {
 				return nil, huma.Error422UnprocessableEntity(err.Error())
 			}
 		}
+		outside, newOutside, err := outsideAddressUpdate(ctx, deps, in.Body.OutsideAddress)
+		if err != nil {
+			return nil, err
+		}
 		protection, err := challengeUpdate(deps, in.Body.Challenge, in.Body.Turnstile)
 		if err != nil {
 			return nil, err
 		}
 		// Turning remote admin off away from home locks this browser out of
 		// admin settings until it is back home, so it asks for the password.
-		if protection != nil || in.Body.Upload != nil || (in.Body.RemoteAdmin != nil && !*in.Body.RemoteAdmin) {
+		// So does another outside address: people type their passwords at
+		// the links made with it.
+		if protection != nil || newOutside || in.Body.Upload != nil || (in.Body.RemoteAdmin != nil && !*in.Body.RemoteAdmin) {
 			if err := requireConfirmed(ctx, deps, "updateSettings", nil); err != nil {
 				return nil, err
 			}
@@ -447,6 +456,11 @@ func registerSettings(h huma.API, r *chi.Mux, deps Deps) {
 			}
 			if deps.Discovery != nil {
 				deps.Discovery.Rename(deps.Settings.ServerName(ctx))
+			}
+		}
+		if newOutside {
+			if err := saveOutsideAddress(ctx, deps, outside); err != nil {
+				return nil, err
 			}
 		}
 		if protection != nil {
@@ -779,6 +793,7 @@ func currentSettings(ctx context.Context, deps Deps) Settings {
 			s.ScanIntervalMin = int(deps.Scanner.Interval() / time.Minute)
 		}
 		s.ServerName = mustGet(ctx, deps, settings.KeyServerName, "")
+		s.OutsideAddress = deps.Settings.OutsideAddress(ctx)
 	}
 	s.ServerNameDefault = settings.DefaultServerName()
 	if g := deps.Challenge; g != nil {

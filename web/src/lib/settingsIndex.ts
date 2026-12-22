@@ -78,6 +78,7 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
   { tab: 'account', id: 'link-tv', name: 'Link a TV', heading: 'Signed-in devices', words: ['QR', 'pair', 'code'] },
 
   { tab: 'general', id: 'server-name', name: 'Name', heading: 'Server name' },
+  { tab: 'general', id: 'away-address', name: 'Address for people away from home', words: ['invite', 'link', 'URL', 'domain', 'public address', 'outside', 'remote access', 'reverse proxy', 'share'] },
   { tab: 'general', id: 'updates', name: 'Check for updates', heading: 'Updates', words: ['version', 'upgrade'] },
   { tab: 'general', id: 'tmdb', name: 'TMDB key', heading: 'Metadata', words: ['The Movie Database', 'posters', 'artwork', 'API key'] },
   { tab: 'general', id: 'trailers', name: 'Trailers from YouTube', heading: 'Trailers' },
