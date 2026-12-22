@@ -58,6 +58,8 @@ struct ConnectForm: View {
         // Tried and failed: put right what was typed, unless the address itself is the wrong one.
         // Here, once the field takes the cursor again, rather than as soon as connecting ends.
         .onChange(of: picker.connecting) { tried, now in
+            // A link's address, said yes to over On this network, is tried in the field under it.
+            if now == ServerPickerModel.addressKey { looking = false }
             guard tried == ServerPickerModel.addressKey, now == nil else { return }
             if picker.failure?.worthRetyping == true { addressFocused = true }
         }

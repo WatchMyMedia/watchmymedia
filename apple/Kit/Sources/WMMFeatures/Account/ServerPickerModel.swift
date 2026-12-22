@@ -232,17 +232,39 @@ public final class ServerPickerModel {
         return await connect(to: typed, key: Self.addressKey, label: typed)
     }
 
+    /// Connects to the address of a link the person said yes to, as if it had
+    /// been typed: it is in the field, and stays there with the failure when
+    /// it fails. It takes the place of an address being tried. `reached`
+    /// hears which server it is before that comes into use, so that its
+    /// sign-in can open with the link's name filled in.
+    @discardableResult
+    public func connect(to link: ConnectLink, reached: @escaping (Server) -> Void = { _ in }) async -> Bool {
+        await stopConnecting()
+        address = link.address
+        return await connect(to: link.address, key: Self.addressKey, label: link.address, reached: reached)
+    }
+
     /// Cancel, while connecting: what was typed stays, and nothing is said.
     public func cancelConnecting() { attempt?.cancel() }
 
+    /// Cancels what is being tried, and returns once that has ended.
+    func stopConnecting() async {
+        while let attempt {
+            attempt.cancel()
+            _ = await attempt.result
+            // Whoever started it hears of it next, and clears it.
+            await Task.yield()
+        }
+    }
+
     public func dismissFailure() { failure = nil }
 
-    private func connect(to address: String, key: String, label: String) async -> Bool {
+    private func connect(to address: String, key: String, label: String, reached: @escaping (Server) -> Void = { _ in }) async -> Bool {
         guard connecting == nil else { return false }
         connecting = key
         selecting = nil
         failure = nil
-        let attempt = Task { try await reach(address) }
+        let attempt = Task { try await reach(address, reached: reached) }
         self.attempt = attempt
         defer {
             connecting = nil
@@ -259,7 +281,7 @@ public final class ServerPickerModel {
         }
     }
 
-    private func reach(_ address: String) async throws {
+    private func reach(_ address: String, reached: (Server) -> Void) async throws {
         let server = try await servers.probe(address)
         if server.tooOld { throw ServerTooOldError(server: server) }
         try Task.checkCancellation()
@@ -269,8 +291,16 @@ public final class ServerPickerModel {
         // its result over the new context.
         guard selectionAllowed() else { throw CancellationError() }
         selecting = server
+        reached(server)
         try await servers.select(server)
     }
+}
+
+/// Add a server with as many registered as this device keeps. The ways to
+/// it are off by then; a link still leads here.
+public struct ServerListFull: Error, Hashable, Sendable {
+    /// "iPhone", "iPad" or "Apple TV".
+    public var device: String
 }
 
 /// The address reached a server this device is registered with already:

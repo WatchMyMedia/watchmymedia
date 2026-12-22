@@ -368,4 +368,43 @@ import WMMModel
         form.forget()
         #expect(form.model(servers: servers, auth: auth) !== current)
     }
+
+    @Test func aLinksNameOpensTheFormOfItsOwnServerOnly() async throws {
+        let servers = FakeServerRepository(signedIn: false)
+        let auth = FakeAuthRepository(signedIn: false, servers: servers)
+        let form = SignInForm()
+        let before = form.model(servers: servers, auth: auth)
+        before.name = "Sam"
+        form.fill("Riley", for: FakeServers.officeMini.id)
+        #expect(form.model(servers: servers, auth: auth) === before, "the server in use keeps its own")
+        try await servers.select(FakeServers.officeMini)
+        let linked = form.model(servers: servers, auth: auth)
+        #expect(linked.name == "Riley")
+        #expect(linked.password == "")
+        linked.name = "Robin"
+        #expect(form.model(servers: servers, auth: auth).name == "Robin", "once: what is typed over it stays")
+        // Back on the first, nothing of the link's is left.
+        try await servers.select(FakeServers.livingRoom)
+        #expect(form.model(servers: servers, auth: auth).name == "")
+    }
+
+    @Test func aLinkToTheServerAlreadyOnTheFormReplacesWhatWasTyped() {
+        let servers = FakeServerRepository(signedIn: false)
+        let auth = FakeAuthRepository(signedIn: false, servers: servers)
+        let form = SignInForm()
+        let before = form.model(servers: servers, auth: auth)
+        before.name = "Sam"
+        before.password = "unfinished"
+        form.fill(nil, for: FakeServers.livingRoom.id)
+        #expect(form.model(servers: servers, auth: auth) === before, "a link with no name changes nothing")
+        form.fill("Riley", for: FakeServers.livingRoom.id)
+        let linked = form.model(servers: servers, auth: auth)
+        #expect(linked !== before)
+        #expect(linked.name == "Riley")
+        #expect(linked.password == "")
+        // Signed in or out before the form was made: the name goes with the rest.
+        form.fill("Riley", for: FakeServers.livingRoom.id)
+        form.forget()
+        #expect(form.model(servers: servers, auth: auth).name == "")
+    }
 }

@@ -103,8 +103,10 @@ reach any screen for a screenshot: `-tab tvShows` (or `home`, `movies`,
 (`shows/100` opens the show's page with its next episode on top,
 `shows/100?season=3` with that season's first unfinished one and
 `shows/100?season=3&episode=100037` with that episode,
-`movies/500`, `play/9101`, `link?code=K7M4PQ`, and `requests` and `inbox`
-for Settings' Your requests and Inbox). Launch arguments are the app's own,
+`movies/500`, `play/9101`, `link?code=K7M4PQ`, `requests` and `inbox`
+for Settings' Your requests and Inbox, and
+`connect?address=tv.example.net&name=Riley`, which asks about a server;
+see A link to a server below). Launch arguments are the app's own,
 so `play/` and `live-tv/<channel>` act as they read; the same links from
 outside the app (Safari, a QR code, another app) open the title's page or
 the guide instead, and only a link the app published for the server signed
@@ -282,8 +284,8 @@ Audio, Subtitles and Quality open a side panel and keep the video playing.
 Settings keeps Add a server's steps inside its split view.
 
 The Apple TV app takes the same `-fakes`, `-fakesMember`, `-fakesSignedOut`,
-`-fakesNoServer`, `-fakesFirstLaunch`, `-tab` and `-open` arguments (`watchmymedia://link` is the
-phone's and is ignored); on the fakes it runs as "Living room Apple TV", and
+`-fakesNoServer`, `-fakesFirstLaunch`, `-tab` and `-open` arguments (`watchmymedia://link` and
+`watchmymedia://connect` are the phone's and are ignored); on the fakes it runs as "Living room Apple TV", and
 its pairing code is approved by itself after a few seconds:
 
 ```bash
@@ -567,6 +569,41 @@ words; the screens are `App/Screens/SignIn/ConnectScreen.swift` with
   opens the keyboard with what was typed before, and Go connects; focus starts
   there, and goes back there after a failure. Menu closes On this network, and
   gives up on connecting.
+
+### A link to a server
+
+`watchmymedia://connect?address=<address>&name=<name>`, each
+percent-encoded and `name` optional, is what the button on a server's own
+page opens, so that nobody types an address (`ConnectLink`, one of
+`DeepLink`'s). Anyone can write one, so on iPhone and iPad the app asks
+before it sends anything to the address, chooses it or adds it; Apple TV
+ignores it.
+
+- **What it takes** is an address by the typed address's own rules
+  (`ServerAddress.candidates`; one they refuse makes the link do nothing) and
+  a name: one line of at most 64 characters. Anything else in the link is
+  left out, `source=` and `server=` included.
+- **The question** says the address as it will be tried, without `https://`,
+  and never the server's name, which only asking it would tell. A name in
+  other letters shows in its `xn--` form, and plain http over the internet
+  keeps its `http://` and says it needs https. It is "Connect to
+  tv.example.net?" with nobody signed in, and "Add tv.example.net?" with
+  which server you stay signed in to otherwise (`ConnectLink.question`).
+- **It is shown in a window of its own** over the app's
+  (`App/Shell/ConnectLinkQuestion.swift`), whatever is up: a sheet, the
+  player, an alert. What is under it goes on, and it stays as the window
+  turns or changes size. A later link takes its place; Not now, a swipe down
+  or a tap beside it changes nothing.
+- **Yes** does what typing the address and pressing Connect does, on the
+  first screen or in Add a server (`RootView.connect(to:in:)`), with the same
+  words when it fails; the player and any sheet close for Add a server. The
+  link's name is then in the username, with the cursor in the password.
+
+`xcrun simctl openurl <udid> 'watchmymedia://connect?address=tv.example.net&name=Riley'`
+opens one as another app would, and `UITests/ConnectLinkTests.swift` drives
+the question on the fakes.
+
+### On the fakes
 
 On the fakes, `-fakesFirstLaunch` starts with no servers at all,
 `-fakesLookedBefore` on a device that has looked before, `-fakesNoServersFound`

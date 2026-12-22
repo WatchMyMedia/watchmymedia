@@ -17,7 +17,7 @@ what) or added by [`fills.ts`](fills.ts), which `main.tsx` imports first. It mat
 included.
 It needs a server at API level 32 or newer (WatchMyMedia 1.8.0). It has
 been signed with a Samsung certificate and run on that TV (below). Its first
-version, 1.0.0, went to Samsung's review on 2026-11-20. This code is 3.2.2
+version, 1.0.0, went to Samsung's review on 2026-11-20. This code is 3.4.0
 (`platform/samsung/public/config.xml`): 2.0.0 added several servers, 2.1.0 added watchlists,
 which need a server at API level 33 (WatchMyMedia 2.1.0), 2.2.0 redraws
 the app for the couch, with people, Remove from Continue watching and one card
@@ -51,7 +51,8 @@ does for a model's answer. 3.2.0 marks a file's chapters on the bar and stops a 
 each, from API level 45 (WatchMyMedia 3.2.0), and on any server answers Bixby on Samsung,
 starts subtitles when the TV's own captions are on, follows LG's caption size, and folds the
 player's questions into one icon. 3.2.2 lets every panel's words that run past it be read with
-▲ and ▼, on any server.
+▲ and ▼, on any server. 3.4.0 reads a typed address as the other apps do, pasted page
+addresses included, and says why one didn't answer.
 
 ### Where it stands
 
@@ -145,7 +146,7 @@ certificate.
 The LG TV app: a packaged webOS web app for 2024 and later LG TVs (webOS 24,
 whose web engine is Chromium 108), the same app as Samsung's with LG's
 half. It needs the same servers. Its store identity is `appinfo.json`'s id,
-`media.watchmy.client` (`platform/lg/public/appinfo.json`), at 3.2.2 with
+`media.watchmy.client` (`platform/lg/public/appinfo.json`), at 3.4.0 with
 the Samsung app.
 
 ### Where it stands

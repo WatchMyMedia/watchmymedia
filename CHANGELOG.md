@@ -5,6 +5,116 @@ What each release changes, newest first, written for the people who run WatchMyM
 workflow puts the section on the GitHub release. A pre-release such as
 `v0.4.0-rc.1` uses the section of the release it leads to.
 
+## 3.4.0
+
+Someone you gave an account to can now reach your server without knowing anything about
+networks. The Android, iPhone, iPad, Apple TV and Android TV apps open by asking for the server's
+address, and look for servers on the local network only when asked: before, they opened on a
+search of the network, which finds nothing for someone in another home and, on iPhone, iPad and
+Android 17, began with a permission question. And the last step of Add a person now has a message
+to send, with a link that opens the app on your server with the person's name filled in. This
+release changes the server, with the web app it serves, and the Android, iPhone and iPad, Apple
+TV and Samsung and LG apps; the Cast receiver has no changes. Nothing in it has run on a real
+phone, tablet or TV yet; "What was tested", at the end, says what has run where.
+
+- This release doesn't change the server's database, so going back to 3.3.0 needs no backup.
+- The server is at API level 49, which adds the address for people away from home to the
+  settings. The link needs a 3.4.0 server and, to open the app connected, a 3.4.0 app; the apps'
+  new first screen works with any server.
+- Workers follow their server as before: change the tag to 3.4.0 in a worker's `docker run`,
+  Compose or Kubernetes file when you update the server.
+
+**The address first**
+
+- The Android and the iPhone and iPad apps open on Connect to your server: one field for the
+  address and Connect. Nothing is looked for and no permission is asked as the app opens. Look on
+  this network instead, under Connect, opens a list of the servers found on the Wi-Fi; the
+  permission question, where the system has one, comes there, after a line that says why. Finding
+  nothing says that this is normal when the server is in someone else's home.
+- Apple TV and Android TV open on two rows, Enter its address and Look on this network, so the
+  keyboard opens only when asked for. Apple TV no longer turns to "No server found" after ten
+  seconds. Android TV's address keyboard has keys for `https://`, `.com`, `.net` and `.local`.
+- Where looking needs no permission (Android 16 and older, or once it is allowed), and on an
+  iPhone, iPad or Apple TV that has looked before, servers found on the network show under the
+  address by themselves, without taking the cursor.
+- The field takes what people paste. Spaces around it, a dot at the end and a page's path are
+  dropped, so `https://tv.example.net/login` connects. Every app now reads a typed address the
+  same way: a name with no `https://` is tried over https only, and a number, a `.local` name or
+  a single word at port 27587 over http.
+- A failure fits the address. A name that didn't answer says to check the spelling with the
+  person who runs the server. An address that only works at the server's home, such as
+  `192.168.1.20`, says so, and to ask for the one that works from anywhere. Tailscale's addresses
+  are not treated as home-only.
+- Sign in names the server ("Sign in to Harbour House") and says to use the username and
+  password you were given. The address shows at the foot with Change. Tablets no longer show the
+  list of servers beside the sign-in form.
+- The Samsung and LG app, whose first screen already asked for an address, reads addresses by the
+  same rules and uses the same words when one fails.
+- An Android phone or tablet already signed in to a server at a home address is still asked for
+  local network access as it opens on Android 17, since nothing would load without it. Casting to
+  a TV asks only once the TV has failed to reach the server.
+- On iPhone and iPad a remembered server is now forgotten with a long press; it was a swipe.
+
+**A link that shows someone how to sign in**
+
+- Add a person ends on Send … how to sign in: a message ready to paste, Copy message, Copy link
+  and a QR code of the link for someone in the room. Share how to sign in, on each person's page
+  under Settings › Users, shows the same later. The link carries the server's address and the
+  person's name and nothing else: it never signs anyone in, and the password is in neither the
+  link nor the message.
+- The link opens a page on your server, signed in or not. On a phone or tablet it offers Open in
+  WatchMyMedia, the App Store and Google Play, and watching in the browser; on a computer, the
+  browser, whose sign-in has the name filled in, and a QR code for a phone. The name is after the
+  `#`, which browsers don't send, so it is in no log. It is only ever shown as text, cut to a
+  name's length, and the address the page hands the app is always the page's own.
+- Settings › General has Address for people away from home: the address that reaches your server
+  from anywhere. Every link uses it, also one made at home. With none kept, a link made at a home
+  address says it only works on your home Wi-Fi and takes the address there. Away from home,
+  changing it asks for your password again. Backups keep it.
+- The Android and the iPhone and iPad apps ask before they act on the link: "Connect to
+  tv.example.net?" with Connect and Not now, and nothing is sent to the address before Connect.
+  Anyone can write such a link, so the question names the address and takes only the address and
+  the name from it. Then sign-in opens with the name filled in and the cursor in the password.
+- Signed in to another server, the question is "Add tv.example.net?": the app stays signed in
+  where it is and adds the server to Servers. A film that is playing goes on behind the question.
+  A link to a new server with 12 already kept is refused, with how to make room.
+- Android TV and Apple TV ignore the link: a TV signs in with a code, as before. Apps older than
+  3.4.0 open without connecting, and the page shows the address to type for that case.
+
+**Fixes**
+
+- Android: with the phone held sideways, the first screen rose twice for the keyboard. A server
+  chosen on the first screen could close that screen the next time it opened, so Change on Sign
+  in could take two presses.
+- iPhone and iPad: the sign-in form was forgotten at every change of server. Add a server
+  refuses a thirteenth server itself; before, only its Add buttons did.
+- Apple TV: the shadow under a focused row was cast by the row's words as well as the row.
+
+**Versions**
+
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app and the
+  Windows app are 3.4.0. Earlier Mac and Windows apps offer the update under Check
+  for updates.
+- The Android app (phone, tablet and Android TV), the iPhone and iPad app, the Apple TV app and
+  the Samsung and LG TV app are 3.4.0. The Cast receiver has no changes.
+- What was tested. The address rules run the same table of addresses in each app's unit tests and
+  in the server's. The Android app's first screen, the list of found servers, both failures and
+  the question a link opens were run on Android 15 and Android 17 emulators against throwaway
+  servers, whose logs show no request before Connect; Android TV's rows were run on a phone
+  image, not a TV's. The iPhone and iPad apps were run in iPhone, iPad and folding-iPhone
+  simulators: no search of the network before Look on this network was pressed, real links with
+  the app closed and running, signed out and signed in, the question over the player and over
+  another sheet, rotation, resizing and the largest text size. Apple TV's first screen ran in its
+  interface tests. The share step, the setting and the link's page were run in a browser at
+  computer and phone width, with a name written as markup shown as plain text, and the QR codes
+  were read back. The Samsung and LG app ran in a browser. Each app's test suite and the server's
+  passed. Not tried yet: a real phone, tablet, TV or Apple TV; the system's own local network
+  question on iPhone, iPad and Apple TV, which simulators don't show; opening the link from a
+  real message or scanning its QR code with a camera; a cast from Android to a TV that has no
+  local network access; a server at a public https address in a browser; Safari and Firefox; and
+  VoiceOver and TalkBack. On iPhone, iOS once offered a strong password in place of the keyboard
+  after a link, in 22 tries.
+
 ## 3.3.0
 
 A Mac, a Windows PC or a Linux machine can now convert plays for your server without running a

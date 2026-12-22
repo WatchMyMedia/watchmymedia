@@ -48,8 +48,10 @@ public final class AddServerModel {
     /// Sign in starts on the pairing code, as Apple TV's does.
     public let pairsByDefault: Bool
 
-    /// - Parameter pairsByDefault: Sign in starts on the pairing code (Apple TV), with the password as the other way.
-    public init?(servers: any ServerRepository, auth: any AuthRepository, pairsByDefault: Bool = false) {
+    /// - Parameters:
+    ///   - pairsByDefault: Sign in starts on the pairing code (Apple TV), with the password as the other way.
+    ///   - device: "iPhone", "iPad" or "Apple TV", to say that it keeps no more servers.
+    public init?(servers: any ServerRepository, auth: any AuthRepository, pairsByDefault: Bool = false, device: String = "device") {
         guard let original = servers.current, original.signedIn, let user = auth.user else { return nil }
         self.servers = servers
         self.auth = auth
@@ -66,9 +68,12 @@ public final class AddServerModel {
             Set(servers.registered.map(\.server.id)).union([original.server.id])
         }, refusal: { reached in
             // Registered already, unless it is the one being signed in to again.
-            guard reached.id != again.serverID,
-                  reached.id == original.server.id || servers.registered.contains(where: { $0.server.id == reached.id }) else { return nil }
-            return ServerAlreadyAdded(name: reached.name)
+            guard reached.id != again.serverID else { return nil }
+            let registered = servers.registered
+            if reached.id == original.server.id || registered.contains(where: { $0.server.id == reached.id }) {
+                return ServerAlreadyAdded(name: reached.name)
+            }
+            return registered.count < maximumRegisteredServers ? nil : ServerListFull(device: device)
         })
     }
 
@@ -110,7 +115,31 @@ public final class AddServerModel {
         await connect { await self.picker.connectToAddress() }
     }
 
-    private func connect(_ operation: () async -> Bool) async {
+    /// Connects to the address of a link the person said yes to, as if it
+    /// had been typed here, giving up what these steps were doing: another
+    /// address being tried, or the sign-in to a server reached before. Sign
+    /// in opens with the link's name filled in. False when the steps had
+    /// finished by then, which leaves the link to new ones.
+    @discardableResult
+    public func connect(to link: ConnectLink) async -> Bool {
+        picker.cancelConnecting()
+        await settled()
+        if phase == .signingIn { await backToPicker() }
+        guard outcome == nil else { return false }
+        await connect(name: link.name) { await self.picker.connect(to: link) }
+        return true
+    }
+
+    /// Returns once nothing under way holds the steps where they are.
+    private func settled() async {
+        while busy {
+            await withCheckedContinuation { change in
+                withObservationTracking { _ = busy } onChange: { change.resume() }
+            }
+        }
+    }
+
+    private func connect(name: String? = nil, _ operation: () async -> Bool) async {
         guard phase == .picking else { return }
         guard originalAccountIsCurrent else { return finish(.accountChanged) }
         phase = .connecting
@@ -124,7 +153,9 @@ public final class AddServerModel {
         }
         target = current
         phase = .signingIn
-        signIn = SignInModel(servers: servers, auth: auth, pairsByDefault: pairsByDefault)
+        let form = SignInModel(servers: servers, auth: auth, pairsByDefault: pairsByDefault)
+        if let name { form.name = name }
+        signIn = form
         accountChanged()
         if outcome == .added { skippedSignIn = true }
     }

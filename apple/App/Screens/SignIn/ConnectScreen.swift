@@ -38,8 +38,22 @@ private struct ConnectContent: View {
             }
         } footer: {}
         .onAppear {
-            // With servers used before to pick from, the keyboard would cover them.
-            if picker.remembered.isEmpty { addressFocused = true }
+            // With servers used before to pick from, the keyboard would cover them; with
+            // a link's address on its way in, there is nothing to type.
+            if picker.remembered.isEmpty && flow.linkToConnect == nil { addressFocused = true }
+        }
+        .onChange(of: flow.linkToConnect, initial: true) { _, link in
+            if let link { connect(to: link) }
+        }
+    }
+
+    /// The person said yes to a link: as if its address had been typed and
+    /// Connect pressed, and its name is in the form that follows.
+    private func connect(to link: ConnectLink) {
+        addressFocused = false
+        Task {
+            flow.linkToConnect = nil
+            _ = finish(await picker.connect(to: link) { flow.fillSignIn(link.name, for: $0) })
         }
     }
 

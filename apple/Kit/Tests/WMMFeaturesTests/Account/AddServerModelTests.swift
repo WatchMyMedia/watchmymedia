@@ -357,6 +357,110 @@ import WMMModel
         #expect(auth.user?.name == "Sam")
     }
 
+    // MARK: From a link
+
+    private let toOffice = ConnectLink(address: "http://office-mini.local:27587", name: "Robin")!
+    private let toHome = ConnectLink(address: FakeServers.remoteHome.baseURL.absoluteString)!
+
+    @Test func aLinkConnectsAndOpensSignInWithItsName() async throws {
+        let (account, model) = try fixture()
+        model.picker.address = ""
+        #expect(await model.connect(to: toOffice))
+        #expect(account.probed == ["office-mini.local:27587"])
+        #expect(model.phase == .signingIn)
+        #expect(model.signIn?.name == "Robin")
+        #expect(model.signIn?.password == "")
+        await model.cancel()
+        #expect(account.user == sam, "as cancelling any other")
+    }
+
+    @Test func aLinkWithNoNameLeavesItEmpty() async throws {
+        let (_, model) = try fixture()
+        await model.connect(to: ConnectLink(address: toOffice.address)!)
+        #expect(model.phase == .signingIn)
+        #expect(model.signIn?.name == "")
+    }
+
+    @Test func aLinkThatDoesNotAnswerLeavesItsAddressToPutRight() async throws {
+        let (account, model) = try fixture()
+        account.probeError = ServerUnreachableError(address: toOffice.address, homeOnly: true)
+        #expect(await model.connect(to: toOffice))
+        #expect(model.phase == .picking)
+        #expect(model.picker.address == toOffice.address)
+        #expect(model.chooseProblem?.body.hasSuffix("You’re still on Living room server.") == true)
+        #expect(account.user == sam)
+    }
+
+    @Test func aLinkToAServerAddedAlreadyIsRefusedAsItsAddressIs() async throws {
+        let account = SwitchAccount()
+        account.users[FakeServers.officeMini.baseURL] = viewer
+        let model = try #require(AddServerModel(servers: account, auth: account))
+        await model.connect(to: toOffice)
+        #expect(model.chooseProblem?.title == "Office Mac mini is already added")
+        #expect(account.selected.isEmpty)
+    }
+
+    /// Add a server is off with the list full, but a link still leads to it.
+    @Test func aLinkWithTheListFullSaysToRemoveOne() async throws {
+        let account = SwitchAccount()
+        for n in 2...maximumRegisteredServers {
+            let server = Server(id: "srv-\(n)", name: "Server \(n)", baseURL: URL(string: "https://server\(n).example.net")!, version: "1.0.0", apiLevel: 9)
+            account.entries[server.id] = server
+            account.users[server.baseURL] = viewer
+        }
+        #expect(account.registered.count == maximumRegisteredServers)
+        let model = try #require(AddServerModel(servers: account, auth: account, device: "iPhone"))
+        await model.connect(to: toOffice)
+        #expect(model.phase == .picking)
+        #expect(model.chooseProblem == SettingsNotice(title: "This iPhone keeps up to 12 servers",
+                                                      body: "Remove one in Settings › Server, then add this one. You’re still on Living room server."))
+        #expect(model.picker.failure?.worthRetyping == false)
+        #expect(account.selected.isEmpty)
+        // One of those already added is still said to be that.
+        await model.connect(to: ConnectLink(address: "server3.example.net")!)
+        #expect(model.chooseProblem?.title == "Server 3 is already added")
+    }
+
+    @Test func aLinkTakesThePlaceOfAnAddressBeingTried() async throws {
+        let (account, model) = try fixture()
+        account.holdProbe = true
+        let first = Task { await model.connectToAddress() }
+        #expect(await eventually { account.probeGate != nil })
+        account.holdProbe = false
+        #expect(await model.connect(to: toHome))
+        await first.value
+        #expect(model.phase == .signingIn)
+        #expect(model.signingInTo?.id == FakeServers.remoteHome.id)
+        #expect(account.selected == [FakeServers.remoteHome], "the first was given up")
+        #expect(model.picker.failure == nil)
+    }
+
+    @Test func aLinkTakesThePlaceOfASignInUnderWay() async throws {
+        let (account, model) = try fixture()
+        await model.connectToAddress()
+        model.signIn?.name = "Robin"
+        model.signIn?.password = "unfinished"
+        #expect(await model.connect(to: toHome))
+        #expect(model.phase == .signingIn)
+        #expect(model.signingInTo?.id == FakeServers.remoteHome.id)
+        #expect(model.signIn?.password == "")
+        await model.cancel()
+        #expect(account.current?.server == FakeServers.livingRoom)
+        #expect(account.user == sam)
+    }
+
+    @Test func aLinkIsLeftToNewStepsOnceTheseHaveFinished() async throws {
+        let (account, model) = try fixture()
+        await model.connectToAddress()
+        account.users[FakeServers.officeMini.baseURL] = viewer
+        model.accountChanged()
+        #expect(model.outcome == .added)
+        #expect(await !model.connect(to: toHome))
+        #expect(model.outcome == .added)
+        #expect(model.addedServer?.id == FakeServers.officeMini.id)
+        #expect(account.probed.count == 1)
+    }
+
     private func fixture() throws -> (SwitchAccount, AddServerModel) {
         let account = SwitchAccount()
         let model = try #require(AddServerModel(servers: account, auth: account))
@@ -413,7 +517,8 @@ final class SwitchAccount: ServerRepository, AuthRepository {
         }
         if let probeError { throw probeError }
         if let probeAnswer { return probeAnswer }
-        return try #require(entries.values.first { $0.baseURL.absoluteString == address })
+        // An address may be typed without its scheme.
+        return try #require(entries.values.first { $0.baseURL.absoluteString == address || $0.baseURL.absoluteString.hasSuffix("//\(address)") })
     }
     func releaseProbe() { probeGate?.resume(); probeGate = nil }
     func select(_ server: Server) async throws {
