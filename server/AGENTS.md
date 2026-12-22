@@ -229,7 +229,8 @@ from the address's own, `fromOtherSitesPage`, so a page can't use up its
 visitors' starts); and a password sign-in from a packaged TV app's page
 (`packagedPasswordSignIn`), a JSON body with `Origin: file://` or no
 `Origin` at all. The LG app's page in LG's simulator sends no `Origin`,
-with `Sec-Fetch-Site: cross-site` (`packagedPageWrite`). That rests on
+with `Sec-Fetch-Site: cross-site`, and its pairing starts count as the
+address's own for the same reason (`packagedPageWrite`). That rests on
 two things browsers do. They put `Origin` on every write a page makes to
 another origin, `null` if nothing else. Where something takes it away (a
 proxy, an extension, a browser's setting), a page still can't send a

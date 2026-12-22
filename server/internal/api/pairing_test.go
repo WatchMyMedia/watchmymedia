@@ -9,7 +9,8 @@ import (
 // could use up its visitors' ten starts, and their TV got no code (the
 // review of 2026-11-29). Such starts count apart; the apps' and the
 // packaged TV apps' count as the address's own, as before, whether a TV
-// gives the app's page the origin file:// or none.
+// gives the app's page the origin file://, none, or no Origin header at
+// all, as the LG app's page does at an https or loopback address.
 func TestPairingStartsFromOtherSitesCountApart(t *testing.T) {
 	t.Parallel()
 	srv := newTestServer(t)
@@ -33,15 +34,24 @@ func TestPairingStartsFromOtherSitesCountApart(t *testing.T) {
 			t.Errorf("a start from a frame with no origin past the pages' ten (%v) -> %d", frame, code)
 		}
 	}
-	// The address's own: an app, a packaged TV app's page at file://, and
-	// one with no origin that says which app it is.
+	// So does a site's page whose Origin something took away: its fetch
+	// with mode no-cors says no content type, which huma reads as JSON.
+	body := `{"client":{"deviceId":"d","name":"n","product":"p","platform":"web","version":"1"}}`
+	if code := postRaw(t, srv.URL+"/api/auth/pair", body, map[string]string{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors", "User-Agent": browserUA}); code != http.StatusTooManyRequests {
+		t.Errorf("a start from a page with Origin taken away past the pages' ten -> %d", code)
+	}
+	// The address's own: an app, a packaged TV app's page at file://, one
+	// with no origin that says which app it is, and one that sends JSON with
+	// no Origin header, which no site's page can.
 	for i := range 10 {
 		header := []string(nil)
-		switch i % 3 {
+		switch i % 4 {
 		case 1:
 			header = []string{"Origin", packagedAppOrigin, "Sec-Fetch-Site", "cross-site"}
 		case 2:
 			header = []string{"Origin", opaqueOrigin, "User-Agent", vegaTV}
+		case 3:
+			header = []string{"Sec-Fetch-Site", "cross-site", "Sec-Fetch-Mode", "cors", "User-Agent", webOSTV}
 		}
 		if code := start(header...); code != http.StatusOK {
 			t.Fatalf("the address's own start %d -> %d", i+1, code)
