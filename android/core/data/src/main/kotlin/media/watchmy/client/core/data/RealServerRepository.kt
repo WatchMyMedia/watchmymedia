@@ -17,6 +17,7 @@ import media.watchmy.client.model.ApiException
 import media.watchmy.client.model.DiscoveredServer
 import media.watchmy.client.model.OfflineOwner
 import media.watchmy.client.model.REQUIRED_API_LEVEL
+import media.watchmy.client.model.ReadAddress
 import media.watchmy.client.model.ServerSwitch
 import media.watchmy.client.model.SavedServer
 import media.watchmy.client.model.Server
@@ -39,6 +40,8 @@ internal class RealServerRepository(
     override val saved: Flow<List<SavedServer>> = store.saved
 
     override val current: StateFlow<SavedServer?> = store.current
+
+    override fun readAddress(address: String): ReadAddress? = ServerAddress.read(address)
 
     override suspend fun probe(address: String): Server {
         var reached = false

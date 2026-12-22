@@ -184,6 +184,8 @@ any other, from a web page, a QR code or another app, opens the movie's or
 episode's page instead and ignores its `t`, `title` and `subtitle`
 (`DeepLink.open`). Try one with
 `adb shell am start -a android.intent.action.VIEW -d 'watchmymedia://play/9101'`.
+A `watchmymedia://connect?address=&name=` link asks a phone or tablet to
+connect to a server; see Several servers below. The TV ignores it.
 The row follows the server's Continue watching each time Home loads (at
 start and after every `watch.changed`), loses what is marked watched, and
 offers the next episode after one finishes (`WatchNextLibrary`, `TvWatchNext`);
@@ -455,6 +457,28 @@ nothing ties two servers together, and the server has no part in this.
   then that server's sign-in, then on phones and tablets a last step that
   says what changed. Closing it at any step leaves the app where it was,
   and a server chosen and never signed in to isn't kept.
+- **A link to a server**,
+  `watchmymedia://connect?address=<encoded>&name=<encoded>` (the name
+  optional), is what a server's own page hands to a phone or tablet, so
+  nobody types an address. Anyone can write one, so nothing is sent to the
+  address, and nothing switches or is added, before the person says yes
+  (`ServerSwitchViewModel.ask`, `ServerLinkSheet`). With no one signed in the
+  app asks "Connect to tv.example.net?" over the first screen or another
+  server's sign-in, and Connect does what Connect there does with that
+  address; signed in, it asks "Add tv.example.net?" over whatever is up, and
+  Add server is Add a server's first step for it. A failure leaves the
+  address in the field, with those screens' own words. The question shows the
+  address as it will be tried, by the rules for a typed one
+  (`ServerRepository.readAddress`), and never the server's name, which only
+  the server could say; one those rules refuse asks nothing. The name is only
+  text for the sign-in's field (at most 64 characters), used when that server
+  takes a password, with the cursor then in the password. A later link
+  replaces the question; turning the device, or Android closing the app in
+  the background, doesn't lose it; opening the app from the recent apps
+  doesn't ask it again. Anything else written in the link is ignored,
+  `account=` included. Try one with
+  `adb shell "am start -a android.intent.action.VIEW -d 'watchmymedia://connect?address=media.example.com&name=Riley'"`
+  (the outer quotes keep the device's shell from cutting it at the `&`).
 - **Settings › Account & devices › Servers** lists them, each opening its
   page: its address, version, who is signed in and what the device holds
   from it, Switch to this server, and Remove this server…, which asks

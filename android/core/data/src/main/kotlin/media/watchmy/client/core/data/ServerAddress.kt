@@ -1,6 +1,9 @@
 package media.watchmy.client.core.data
 
 import media.watchmy.client.model.ApiException
+import media.watchmy.client.model.ReadAddress
+import media.watchmy.client.model.displayAddress
+import media.watchmy.client.model.isNotEncrypted
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -45,6 +48,24 @@ internal object ServerAddress {
             isDomain(url.host) -> listOf(url.newBuilder().scheme("https").port(443).build())
             else -> listOf(url.withPort(DEFAULT_PORT))
         }.map(::normalise).distinct()
+    }
+
+    /** How [input] is shown and typed again, for a question about it before anything is sent there; null for what [candidates] refuses. */
+    fun read(input: String): ReadAddress? {
+        val tried = triedFor(input) ?: return null
+        // The last: an http:// address without a port is tried at the server's port and then at 80, and names neither.
+        val url = tried.last()
+        val notEncrypted = isNotEncrypted(url)
+        val shown = if (notEncrypted) url else displayAddress(url)
+        // Without its https:// an address with a port would be tried over http, and a web address drops the :80 it was given.
+        val typed = listOf(shown, url, "$url:80").firstOrNull { triedFor(it) == tried } ?: url
+        return ReadAddress(shown = shown, typed = typed, notEncrypted = notEncrypted)
+    }
+
+    private fun triedFor(input: String): List<String>? = try {
+        candidates(input)
+    } catch (_: ApiException) {
+        null
     }
 
     /** The base URL as servers are remembered: no query, no trailing slash. */

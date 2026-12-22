@@ -428,4 +428,92 @@ class ServerPickerViewModelTest {
         }
         vm.chosen.test { expectNoEvents() }
     }
+
+    @Test fun `a link's address connects as a typed one does, and says which server answered before it is chosen`() = runTest {
+        keepCollecting(vm.state)
+        val before = vm.state.value.revision
+        val reached = mutableListOf<Pair<String, String?>>()
+        vm.chosen.test {
+            vm.connectTo("office-mini.local:27587") { reached += it.id to servers.current.value?.server?.id }
+            awaitItem()
+        }
+        assertEquals(listOf("srv-office" to "srv-living"), reached)
+        assertEquals("srv-office", servers.current.value?.server?.id)
+        assertTrue(vm.state.value.revision > before)
+    }
+
+    @Test fun `a link's address that doesn't answer stays in the field with the usual words, and trying it again is still the link's`() = runTest {
+        val gone = object : ServerRepository by servers {
+            var up = false
+            override suspend fun probe(address: String): Server = if (up) servers.fake.probe("office-mini.local") else throw ServerUnreachableException("No answer")
+        }
+        val vm = picker(gone)
+        keepCollecting(vm.state)
+        val reached = mutableListOf<String>()
+        vm.connectTo("tv.harbourhouse.example") { reached += it.id }
+        assertEquals("tv.harbourhouse.example", vm.state.value.address)
+        assertEquals(noAnswer, vm.state.value.addressProblem)
+        assertNull(vm.state.value.connecting)
+        assertTrue(reached.isEmpty())
+
+        gone.up = true
+        vm.connectToAddress()
+        assertEquals("the server was only off", listOf("srv-office"), reached)
+
+        // Another address is the person's own, not the link's.
+        gone.up = false
+        vm.connectTo("tv.harbourhouse.example") { reached += it.id }
+        gone.up = true
+        vm.setAddress("media.example.com")
+        vm.connectToAddress()
+        assertEquals(1, reached.size)
+    }
+
+    @Test fun `a link takes over from a connection being tried`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val slow = object : ServerRepository by servers {
+            override suspend fun probe(address: String): Server {
+                if (address == "slow.example.net") gate.await()
+                return servers.probe(address)
+            }
+        }
+        val vm = picker(slow)
+        keepCollecting(vm.state)
+        vm.setAddress("slow.example.net")
+        vm.connectToAddress()
+        assertEquals(ServerPickerViewModel.ADDRESS, vm.state.value.connecting)
+        vm.connectTo("office-mini.local") {}
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("srv-office", servers.current.value?.server?.id)
+    }
+
+    @Test fun `Add a server keeps its rules for a link's address`() = runTest {
+        val vm = picker(adding = true)
+        keepCollecting(vm.state)
+        val reached = mutableListOf<String>()
+        vm.connectTo("192.168.4.31:27587") { reached += it.id }
+        assertEquals("Cabin server is already added. Choose it in Servers to switch to it.", vm.state.value.addressProblem?.body)
+        vm.connectTo("old.local") { reached += it.id }
+        assertEquals("Attic NAS runs version 0.8.2, which is too old for this app. Update the server.", vm.state.value.addressProblem?.body)
+        assertTrue("the server is none of the link's business until it can be added", reached.isEmpty())
+        assertEquals("srv-living", servers.current.value?.server?.id)
+    }
+
+    @Test fun `a choice made as the screen closes isn't told to the screen the next time it opens`() = runTest {
+        // The server in use changes at once and is written to storage a moment later, by when the first screen has given way to the sign-in.
+        val written = CompletableDeferred<Unit>()
+        val vm = picker(object : ServerRepository by servers {
+            override suspend fun select(server: Server) {
+                servers.select(server)
+                written.await()
+            }
+        })
+        keepCollecting(vm.state)
+        vm.choose(vm.state.value.found!![1])
+        assertEquals("srv-office", servers.current.value?.server?.id)
+        written.complete(Unit)
+        advanceUntilIdle()
+        vm.chosen.test { expectNoEvents() }
+    }
 }

@@ -306,8 +306,12 @@ type HealthOutput struct {
 // machine's request (approval-ended, approval-needs-admin), which
 // getAuthStatus names (forApproval) and whose ended cookie is told how the
 // request ended (approval-ended's 401 and its outcome), and request on a
-// worker approved from one.
-const APILevel = 48
+// worker approved from one. 49: the address that reaches the server from
+// anywhere, for admins: Settings.outsideAddress and updateSettings'
+// outsideAddress, which the links people are sent to sign in with use; and
+// the web page those links open, /connect, which hands an app this server's
+// address and the person's name (watchmymedia://connect?address=…&name=…).
+const APILevel = 49
 
 // ServerInfo identifies the server to apps before anyone signs in.
 type ServerInfo struct {

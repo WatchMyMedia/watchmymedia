@@ -5,12 +5,13 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.combine
@@ -18,7 +19,6 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -30,6 +30,7 @@ import media.watchmy.client.model.DiscoveredServer
 import media.watchmy.client.model.MAX_SERVERS
 import media.watchmy.client.model.REQUIRED_API_LEVEL
 import media.watchmy.client.model.SavedServer
+import media.watchmy.client.model.Server
 import media.watchmy.client.model.ServerRepository
 import media.watchmy.client.model.ServerTooOldException
 import media.watchmy.client.model.ServerUnreachableException
@@ -130,16 +131,27 @@ class ServerPickerViewModel(
 
     private val local = MutableStateFlow(Local())
     private val look = MutableStateFlow(Look())
-    private val chosenEvents = Channel<Unit>(Channel.BUFFERED)
+    private val chosenEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     /** The connection being tried. */
     private var trying: Job? = null
 
+    /** The address a link brought, and who wants to know which server answers there. */
+    private class Linked(val address: String, val reached: (Server) -> Unit)
+
+    private var linked: Linked? = null
+
     /** The servers on this network as they were last shown: they keep their places, and show at once when the screen comes back. */
     private var shown: List<DiscoveredServer> = emptyList()
 
-    /** Emits once each time a server has been chosen and is now in use. */
-    val chosen: Flow<Unit> = chosenEvents.receiveAsFlow()
+    /**
+     * Emits once each time a server has been chosen and is now in use, to a
+     * screen that is there to hear it. Nothing is kept for later: the first
+     * screen is often gone by then (the server in use changes a moment
+     * before), and told when it next opened, by Change on the sign-in, it
+     * closed again at once.
+     */
+    val chosen: Flow<Unit> = chosenEvents.asSharedFlow()
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<State> = combine(
@@ -263,7 +275,20 @@ class ServerPickerViewModel(
     }
 
     /** Connects to a listed server. */
-    fun choose(row: Row) = connect(row.key, row.key) { e -> rowProblem(e, row) }
+    fun choose(row: Row) = connect(row.key, row.key, problem = { e -> rowProblem(e, row) })
+
+    /**
+     * Connects to the address a link brought, as if it had been typed and
+     * Connect pressed, giving up on any connection being tried. [reached] is
+     * told which server answers there, just before it is chosen: at this try,
+     * or a later one while the address is still the link's.
+     */
+    fun connectTo(address: String, reached: (Server) -> Unit) {
+        cancel()
+        linked = Linked(address, reached)
+        local.update { it.copy(address = address, problem = null, problemKey = null, revision = it.revision + 1) }
+        connectToAddress()
+    }
 
     /** Connects to the typed address. */
     fun connectToAddress() {
@@ -272,7 +297,7 @@ class ServerPickerViewModel(
             local.update { it.copy(problem = ConnectProblem(null, ConnectWords.NOTHING_TYPED), problemKey = ADDRESS) }
             return
         }
-        connect(address, ADDRESS) { e -> addressProblem(e, address) }
+        connect(address, ADDRESS, linked?.takeIf { it.address == address }?.reached) { e -> addressProblem(e, address) }
     }
 
     /** Stops connecting: what was typed stays, and nothing is said about it. */
@@ -289,7 +314,7 @@ class ServerPickerViewModel(
     fun dismissProblem() = local.update { it.copy(problem = null, problemKey = null) }
 
     /** One connection at a time: choosing another server gives up on the one before it. */
-    private fun connect(address: String, key: String, problem: (Throwable) -> ConnectProblem) {
+    private fun connect(address: String, key: String, reached: ((Server) -> Unit)? = null, problem: (Throwable) -> ConnectProblem) {
         if (local.value.connecting == key) return
         trying?.cancel()
         local.update { it.copy(connecting = key, problem = null, problemKey = null) }
@@ -301,11 +326,13 @@ class ServerPickerViewModel(
                 if (server.tooOld) throw ServerTooOldException(server)
                 // Add a server never chooses one already registered: that is a switch, made in Servers.
                 known.firstOrNull { it.server.id == server.id }?.let { throw ApiException(null, alreadyAddedMessage(it.server.name)) }
+                reached?.invoke(server)
                 // Once it is being chosen it is chosen: Cancel comes too late to leave it half done.
                 withContext(NonCancellable) { servers.select(server) }
             }.onSuccess {
+                linked = null
                 local.update { if (key == ADDRESS) it.copy(connecting = null, address = "", revision = it.revision + 1) else it.copy(connecting = null) }
-                chosenEvents.trySend(Unit)
+                chosenEvents.tryEmit(Unit)
             }.onFailure { e ->
                 local.update { it.copy(connecting = null, problem = problem(e), problemKey = key) }
             }

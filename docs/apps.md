@@ -111,6 +111,13 @@ The native apps all use the same server:
   and Apple TV, choose Look on this network the first time. In Docker that needs
   `network_mode: host` on a Linux host (see `deploy/docker-compose.yml`). Set
   the name under Settings → Server name. `network.discovery: false` turns it off.
+- **A link that opens the app on the server.** An admin sends it from the web app
+  ([accounts and security](accounts-and-security.md#sending-someone-a-link-to-sign-in)). Its page,
+  `/connect#name=Riley`, opens the app with
+  `watchmymedia://connect?address=https%3A%2F%2Ftv.example.net&name=Riley`: `address` is the
+  origin the page was opened at, and `name`, left out when the link has none, is for the sign-in
+  screen. Both are percent-encoded. Apps up to 3.2.2 don't know this link: in those, type the
+  address the page shows.
 - **Signing in a TV.** The TV shows a six-character code. Open `/link` in the web app (or scan
   the TV's QR code), check the device name and approve; the TV signs in as you. TVs and phones
   stay signed in for a year of disuse (`auth.device_session_ttl`).
