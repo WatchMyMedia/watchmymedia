@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -329,6 +330,20 @@ func TestTurnstileKeysFromConfig(t *testing.T) {
 	}
 }
 
+// vegaTV is the User-Agent of the TV app's shell in a WebView that gives
+// its page no origin; browserUA is a browser's, as a frame on a site sends.
+const (
+	vegaTV    = "Mozilla/5.0 (Linux; Kepler 2.0; wv) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36 WatchMyMediaTV/3.4.0"
+	browserUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36"
+)
+
+// as returns header with the User-Agent agent.
+func as(agent string, header map[string]string) map[string]string {
+	out := map[string]string{"User-Agent": agent}
+	maps.Copy(out, header)
+	return out
+}
+
 // refused stands for the cross-origin check's 403 in the tables below,
 // told apart from a route's own 403 by its detail.
 const refused = -1
@@ -397,6 +412,10 @@ func TestCrossOriginRefused(t *testing.T) {
 		{"native app or script", true, nil, http.StatusCreated},
 		{"a packaged TV app's bearer", false, crossSite("file://", "Bearer "+admin), http.StatusCreated},
 		{"a bearer from a null origin", false, crossSite("null", "Bearer "+admin), http.StatusCreated},
+		// A browser says Sec-Fetch-Site only to https and localhost: a TV
+		// reaching a server at a plain http address sends Origin alone.
+		{"the TV app's bearer from a page with no origin, over plain http", false, as(vegaTV, map[string]string{"Origin": "null", "Authorization": "Bearer " + admin}), http.StatusCreated},
+		{"a page with no origin, over plain http, with the cookie", true, map[string]string{"Origin": "null"}, refused},
 		{"a bearer from another site", false, crossSite("https://evil.example", "Bearer "+admin), http.StatusCreated},
 		{"a bad bearer beside the cookie", true, crossSite("file://", "Bearer nope"), http.StatusUnauthorized},
 		{"a bad bearer beside the cookie, this site", true, map[string]string{"Authorization": "Bearer nope"}, http.StatusUnauthorized},
@@ -410,6 +429,43 @@ func TestCrossOriginRefused(t *testing.T) {
 		// form on another site could send it.
 		if got, res := sendWith(t, client, http.MethodPost, srv.URL+"/api/backups", "", c.header); got != c.want {
 			t.Errorf("%s -> %d %s", c.name, res.StatusCode, res.Body)
+		}
+	}
+	// A route that needs no sign-in takes any bearer, so a bearer exempts
+	// nothing there: a page elsewhere can't try a password by adding one.
+	// Apps and scripts, which say no origin, sign in as before.
+	for _, c := range []struct {
+		name   string
+		header map[string]string
+		want   int
+	}{
+		{"another site", crossSite("https://evil.example", ""), refused},
+		{"another site, with a bearer", crossSite("https://evil.example", "Bearer nope"), refused},
+		{"a page with no origin", crossSite("null", ""), refused},
+		{"a page with no origin, with a bearer", crossSite("null", "Bearer nope"), refused},
+		{"a page with no origin, with someone's token", crossSite("null", "Bearer "+member), refused},
+		{"the TV app's page with no origin", as(vegaTV, crossSite("null", "")), refused},
+		{"the TV app's page with no origin, with its token", as(vegaTV, crossSite("null", "Bearer "+member)), refused},
+		{"the TV app's page with no origin, over plain http", as(vegaTV, map[string]string{"Origin": "null", "Authorization": "Bearer " + member}), refused},
+		{"a packaged TV app's page, with a bearer", crossSite("file://", "Bearer nope"), refused},
+		{"this site", map[string]string{"Sec-Fetch-Site": "same-origin"}, http.StatusOK},
+		{"native app or script", nil, http.StatusOK},
+		{"native app with a token that ended", map[string]string{"Authorization": "Bearer nope"}, http.StatusOK},
+	} {
+		if got, res := sendWith(t, nil, http.MethodPost, srv.URL+"/api/auth/login", `{"name":"member","password":"password1"}`, c.header); got != c.want {
+			t.Errorf("a password sign-in from %s -> %d %s", c.name, res.StatusCode, res.Body)
+		}
+	}
+	// So it is on every route that needs no sign-in and takes a write.
+	for _, path := range []string{"/api/setup", passkeySignInOptionsPath, passkeySignInPath, restoreKeySignInOptionsPath, restoreKeySignInPath, "/api/integrations/radarr/webhook"} {
+		for name, header := range map[string]map[string]string{
+			"another site with a bearer":          crossSite("https://evil.example", "Bearer nope"),
+			"a page with no origin with a bearer": crossSite("null", "Bearer nope"),
+			"the TV app's page with its token":    as(vegaTV, crossSite("null", "Bearer "+member)),
+		} {
+			if got, res := sendWith(t, nil, http.MethodPost, srv.URL+path, `{}`, header); got != refused {
+				t.Errorf("a write to %s from %s -> %d %s", path, name, res.StatusCode, res.Body)
+			}
 		}
 	}
 	// Reads are not affected, and the bearer, not the cookie, says who asks.
@@ -468,11 +524,65 @@ func TestPairingCrossOrigin(t *testing.T) {
 	if got, res := sendWith(t, nil, http.MethodPost, srv.URL+"/api/backups", "", map[string]string{"Origin": "file://", "Sec-Fetch-Site": "cross-site", "Authorization": "Bearer " + approved.Token}); got != http.StatusCreated {
 		t.Errorf("the paired TV's write from file:// -> %d %s", res.StatusCode, res.Body)
 	}
+
+	// A frame on a site has no origin either. It may start a pairing, as
+	// any site may, but isn't told the code: it could hand its visitor the
+	// link that approves it. Nor is it told which server this is.
+	frame := []string{"Origin", "null", "Sec-Fetch-Site", "cross-site", "User-Agent", browserUA}
+	for _, c := range []struct{ method, path, body string }{
+		{http.MethodGet, "/api/server", ""},
+		{http.MethodPost, "/api/auth/pair", `{"client":{"deviceId":"x","name":"Living room TV"}}`},
+		{http.MethodPost, "/api/auth/pair/claim", claim},
+	} {
+		if res := doJSON(t, nil, c.method, srv.URL+c.path, c.body, nil, frame...); res.Header.Get("Access-Control-Allow-Origin") != "" {
+			t.Errorf("%s %s from a frame with no origin -> %d, allows %q", c.method, c.path, res.StatusCode, res.Header.Get("Access-Control-Allow-Origin"))
+		}
+	}
+
+	// The TV app in a WebView that gives its page no origin says which app
+	// it is. It pairs the same way as from file://, and is told so in CORS,
+	// never with credentials.
+	page := []string{"Origin", "null", "Sec-Fetch-Site", "cross-site", "User-Agent", vegaTV}
+	answered := func(res reply) bool {
+		return res.Header.Get("Access-Control-Allow-Origin") == "null" && res.Header.Get("Access-Control-Allow-Credentials") == ""
+	}
+	var info ServerInfo
+	if res := doJSON(t, nil, http.MethodGet, srv.URL+"/api/server", "", &info, page...); res.StatusCode != http.StatusOK || info.ID == "" || !answered(res) {
+		t.Fatalf("which server this is, from a page with no origin -> %d %v %s", res.StatusCode, res.Header, res.Body)
+	}
+	start = PairingStart{}
+	if res := doJSON(t, nil, http.MethodPost, srv.URL+"/api/auth/pair", `{"client":{"deviceId":"tv-3","name":"Den TV"}}`, &start, page...); res.StatusCode != http.StatusOK || start.Secret == "" || !answered(res) {
+		t.Fatalf("start from a page with no origin -> %d %v %s", res.StatusCode, res.Header, res.Body)
+	}
+	if got, res := sendWith(t, srv.client, http.MethodPost, srv.URL+"/api/auth/pair/"+start.Code+"/approve", "", map[string]string{"Sec-Fetch-Site": "same-origin"}); got != http.StatusOK {
+		t.Fatalf("approve on this site -> %d %s", res.StatusCode, res.Body)
+	}
+	approved = PairingClaim{}
+	if res := doJSON(t, nil, http.MethodPost, srv.URL+"/api/auth/pair/claim", `{"secret":"`+start.Secret+`"}`, &approved, page...); res.StatusCode != http.StatusOK || approved.Token == "" || !answered(res) {
+		t.Fatalf("claim after approval from a page with no origin -> %d %v %s", res.StatusCode, res.Header, res.Body)
+	}
+	token := as(vegaTV, map[string]string{"Origin": "null", "Sec-Fetch-Site": "cross-site", "Authorization": "Bearer " + approved.Token})
+	if got, res := sendWith(t, nil, http.MethodPost, srv.URL+"/api/backups", "", token); got != http.StatusCreated || !answered(res) {
+		t.Errorf("the paired TV's write from a page with no origin -> %d %v %s", res.StatusCode, res.Header, res.Body)
+	}
+	// Its page still can't act for the browser it runs in: the admin's
+	// cookie approves nothing from there.
+	for name, header := range map[string]map[string]string{
+		"a frame with no origin":           {"Origin": "null", "Sec-Fetch-Site": "cross-site"},
+		"the TV app's page with no origin": as(vegaTV, map[string]string{"Origin": "null", "Sec-Fetch-Site": "cross-site"}),
+	} {
+		if got, res := sendWith(t, srv.client, http.MethodPost, approve, "", header); got != refused {
+			t.Errorf("approve from %s with the cookie -> %d %s", name, res.StatusCode, res.Body)
+		}
+	}
 }
 
 // Pages on other origins get CORS as apiCORS says: Cast receivers and media
 // only while casting is on, the packaged TV apps' file:// pages either way,
-// never null or another site, and never with credentials.
+// the TV app in a WebView that gives its page no origin the same but for
+// the routes that need no sign-in, where it gets only a TV's first
+// questions; never a frame with no origin, which is any site's, never
+// another site, and never with credentials.
 func TestCrossOriginCORS(t *testing.T) {
 	t.Parallel()
 	preflight := func(origin, method, headers string) map[string]string {
@@ -491,8 +601,38 @@ func TestCrossOriginCORS(t *testing.T) {
 			{"the TV app's preflight to pair", http.MethodOptions, "/api/auth/pair", preflight("file://", "POST", "content-type"), "file://", "file://"},
 			{"the TV app's preflight with its token", http.MethodOptions, "/api/libraries", preflight("file://", "PATCH", "authorization"), "file://", "file://"},
 			{"the TV app's read", http.MethodGet, "/api/server", map[string]string{"Origin": "file://"}, "file://", "file://"},
-			{"a null origin's preflight", http.MethodOptions, "/api/auth/pair", preflight("null", "POST", "content-type"), "", ""},
-			{"a null origin's read", http.MethodGet, "/api/server", map[string]string{"Origin": "null"}, "", ""},
+			{"the TV app with no origin, its preflight to pair", http.MethodOptions, "/api/auth/pair", as(vegaTV, preflight("null", "POST", "content-type")), "null", "null"},
+			{"its preflight to claim", http.MethodOptions, "/api/auth/pair/claim", as(vegaTV, preflight("null", "POST", "content-type")), "null", "null"},
+			{"its preflight with its token", http.MethodOptions, "/api/libraries", as(vegaTV, preflight("null", "PATCH", "authorization")), "null", "null"},
+			{"its read of which server this is", http.MethodGet, "/api/server", as(vegaTV, map[string]string{"Origin": "null"}), "null", "null"},
+			{"its media preflight", http.MethodOptions, "/api/playback/abc/master.m3u8", as(vegaTV, preflight("null", "GET", "range")), "null", "null"},
+			{"its subtitle read", http.MethodGet, "/api/files/1/subtitles/1.vtt", as(vegaTV, map[string]string{"Origin": "null"}), "null", "null"},
+			// The other routes that need no sign-in stay closed to it, so
+			// that its User-Agent is not all that keeps a site's frame out.
+			{"its preflight to a password sign-in", http.MethodOptions, "/api/auth/login", as(vegaTV, preflight("null", "POST", "authorization,content-type")), "", ""},
+			{"its preflight to first-run setup", http.MethodOptions, "/api/setup", as(vegaTV, preflight("null", "POST", "authorization,content-type")), "", ""},
+			{"its preflight to a passkey's sign-in", http.MethodOptions, passkeySignInPath, as(vegaTV, preflight("null", "POST", "content-type")), "", ""},
+			{"its preflight to a passkey's options", http.MethodOptions, passkeySignInOptionsPath, as(vegaTV, preflight("null", "POST", "content-type")), "", ""},
+			{"its preflight to a restore key's sign-in", http.MethodOptions, restoreKeySignInPath, as(vegaTV, preflight("null", "POST", "content-type")), "", ""},
+			{"its preflight to a restore key's options", http.MethodOptions, restoreKeySignInOptionsPath, as(vegaTV, preflight("null", "POST", "content-type")), "", ""},
+			{"its read of who is signed in", http.MethodGet, "/api/auth/status", as(vegaTV, map[string]string{"Origin": "null"}), "", ""},
+			{"its read of the server's health", http.MethodGet, "/api/health", as(vegaTV, map[string]string{"Origin": "null"}), "", ""},
+			{"its read of the API's description", http.MethodGet, OpenAPIPath + ".json", as(vegaTV, map[string]string{"Origin": "null"}), "", ""},
+			// A frame on any site has no origin either, and a browser's
+			// User-Agent: it gets what another site gets.
+			{"a frame with no origin, its preflight to pair", http.MethodOptions, "/api/auth/pair", as(browserUA, preflight("null", "POST", "content-type")), "", ""},
+			{"its preflight to claim", http.MethodOptions, "/api/auth/pair/claim", as(browserUA, preflight("null", "POST", "content-type")), "", ""},
+			{"its preflight with a token", http.MethodOptions, "/api/libraries", as(browserUA, preflight("null", "PATCH", "authorization")), "", ""},
+			{"its preflight to name itself the TV app", http.MethodOptions, "/api/server", as(browserUA, preflight("null", "GET", "user-agent")), "", ""},
+			{"its read of which server this is", http.MethodGet, "/api/server", as(browserUA, map[string]string{"Origin": "null"}), "", ""},
+			{"its read with no User-Agent", http.MethodGet, "/api/server", map[string]string{"Origin": "null", "User-Agent": ""}, "", ""},
+			{"its media preflight, as anyone's", http.MethodOptions, "/api/playback/abc/master.m3u8", as(browserUA, preflight("null", "GET", "range")), "", "*"},
+			{"a longer origin that starts the same", http.MethodGet, "/api/server", as(vegaTV, map[string]string{"Origin": "null.example"}), "", ""},
+			// The menu bar app's status needs no sign-in and says who is
+			// playing what: it is nobody's media, casting on or off.
+			{"the TV app's read of the menu bar's status", http.MethodGet, "/api/playback/local", as(vegaTV, map[string]string{"Origin": "null"}), "", ""},
+			{"another site's read of the menu bar's status", http.MethodGet, "/api/playback/local", map[string]string{"Origin": "https://evil.example"}, "", ""},
+			{"a file:// page's read of the menu bar's status", http.MethodGet, "/api/playback/local", map[string]string{"Origin": "file://"}, "file://", "file://"},
 			{"another site's preflight", http.MethodOptions, "/api/libraries", preflight("https://evil.example", "GET", "authorization"), "", ""},
 			{"a file URL with a host", http.MethodOptions, "/api/libraries", preflight("file://evil.example", "GET", "authorization"), "", ""},
 			{"the receiver's preflight", http.MethodOptions, "/api/files/1/playback", preflight("https://cast.example", "POST", "authorization,content-type"), "", "https://cast.example"},
@@ -516,11 +656,11 @@ func TestCrossOriginCORS(t *testing.T) {
 			if mediaPath(c.path) {
 				methods, headers = "GET, HEAD", "Range"
 			}
-			if want == "file://" && c.method == http.MethodOptions && (res.StatusCode != http.StatusNoContent ||
+			if (want == "file://" || want == "null") && c.method == http.MethodOptions && (res.StatusCode != http.StatusNoContent ||
 				h.Get("Access-Control-Allow-Methods") != methods || h.Get("Access-Control-Allow-Headers") != headers) {
 				t.Errorf("cast %t: %s -> %d %v", cast, c.name, res.StatusCode, h)
 			}
-			if !slices.Contains(h.Values("Vary"), "Origin") {
+			if !slices.Contains(h.Values("Vary"), "Origin") || c.header["Origin"] == "null" && !slices.Contains(h.Values("Vary"), "User-Agent") {
 				t.Errorf("cast %t: %s -> Vary %v", cast, c.name, h.Values("Vary"))
 			}
 		}

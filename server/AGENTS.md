@@ -230,9 +230,27 @@ visitors' starts). The bearer exemption is safe only because such
 a request is signed in by its token alone (`auth.TokenFrom`): a bad bearer
 is a 401, never the cookie's user. Keep it so, and keep other schemes
 (a proxy's Basic sign-in, which browsers repeat on their own) under the
-check. `apiCORS` answers CORS for the receiver origins and for media while
-casting is on, and for `file://` either way (the API and media); never for `null` or another
-site, and never with credentials.
+check. A route that needs no sign-in (`exemptPath`) takes any bearer, so
+there a bearer exempts nothing. `apiCORS` answers CORS for the receiver
+origins and for media while casting is on, and for `file://` either way
+(the API and media); never for another site, and never with credentials.
+
+`Origin: null` is the TV app's too, inside a WebView that loads it from the
+app's package (Fire TV's Vega), but any site's sandboxed frame sends the
+same, from the browser of someone at home. The app's shell tells them apart
+by naming itself in `User-Agent` (`tvAppAgent`, `WatchMyMediaTV/` and its
+version), which a page can't do for a browser: a script-set `User-Agent`
+needs a preflight to allow that header, so never add it to a CORS policy's
+headers. `apiCORS` answers `null` with that mark as `file://`, but only
+where a request must bring its own sign-in (`packagedApp`) and on the three
+routes a TV asks before it has one (`beforeCodeSignIn`: which server this
+is, starting a pairing, claiming it), so the mark is not all that keeps a
+site's frame from the rest; without the mark `null` is another site. A new
+route that needs no sign-in is closed to it unless added there, and one that
+hands out anything on a guess (a password, a setup) never is:
+`TestCrossOriginCORS` lists them. Such a route is never media to `apiCORS`
+either, whatever its path, so casting being on opens none of them to every
+site.
 
 **SQL.** Queries go in `internal/db/queries/*.sql` and run through sqlc;
 `internal/activity` keeps its own SQL. The server never runs `ANALYZE`, so

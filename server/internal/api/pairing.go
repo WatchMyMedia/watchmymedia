@@ -113,10 +113,11 @@ var crossSite = http.NewCrossOriginProtection()
 // (sameOrigin), since it carries no credentials, so such a page can start
 // them for whoever visits it, from the visitor's address; they count apart
 // from the address's own (auth.FromOtherSite). The apps send neither
-// header and the packaged TV apps' pages are packagedAppOrigin: both count
-// as the address's own, as before.
+// header and the packaged TV apps' pages say which they are
+// (fromPackagedApp): both count as the address's own, as before. Any other
+// page with no origin counts as another site's, which a frame on a site is.
 func fromOtherSitesPage(r *http.Request) bool {
-	if r == nil || r.Header.Get("Origin") == packagedAppOrigin {
+	if r == nil || fromPackagedApp(r) {
 		return false
 	}
 	return crossSite.Check(r) != nil

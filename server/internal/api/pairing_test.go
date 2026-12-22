@@ -8,7 +8,8 @@ import (
 // Starting a pairing works from any origin, so a page on another site
 // could use up its visitors' ten starts, and their TV got no code (the
 // review of 2026-11-29). Such starts count apart; the apps' and the
-// packaged TV apps' count as the address's own, as before.
+// packaged TV apps' count as the address's own, as before, whether a TV
+// gives the app's page the origin file:// or none.
 func TestPairingStartsFromOtherSitesCountApart(t *testing.T) {
 	t.Parallel()
 	srv := newTestServer(t)
@@ -21,11 +22,26 @@ func TestPairingStartsFromOtherSitesCountApart(t *testing.T) {
 			t.Fatalf("start %d from another site's page -> %d", i+1, code)
 		}
 	}
-	// The address's own: an app, then a packaged TV app's page.
+	// A page with no origin counts with them, with a browser's User-Agent
+	// or over plain http, where a browser says no Sec-Fetch-Site: a frame
+	// on any site is one.
+	for _, frame := range [][]string{
+		{"Origin", opaqueOrigin, "Sec-Fetch-Site", "cross-site", "User-Agent", browserUA},
+		{"Origin", opaqueOrigin, "User-Agent", browserUA},
+	} {
+		if code := start(frame...); code != http.StatusTooManyRequests {
+			t.Errorf("a start from a frame with no origin past the pages' ten (%v) -> %d", frame, code)
+		}
+	}
+	// The address's own: an app, a packaged TV app's page at file://, and
+	// one with no origin that says which app it is.
 	for i := range 10 {
 		header := []string(nil)
-		if i%2 == 1 {
+		switch i % 3 {
+		case 1:
 			header = []string{"Origin", packagedAppOrigin, "Sec-Fetch-Site", "cross-site"}
+		case 2:
+			header = []string{"Origin", opaqueOrigin, "User-Agent", vegaTV}
 		}
 		if code := start(header...); code != http.StatusOK {
 			t.Fatalf("the address's own start %d -> %d", i+1, code)
