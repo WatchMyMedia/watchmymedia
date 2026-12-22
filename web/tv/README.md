@@ -58,7 +58,8 @@ player's questions into one icon. 3.2.2 lets every panel's words that run past i
 Built on 2026-11-19 and checked in the browser preview; the first TV session (below) checked sign-in, browsing and playback on a QN90D:
 
 - The start: choosing a server (remembered servers, an address typed with
-  the TV's keyboard, Not encrypted for plain http away from home),
+  the TV's keyboard, a page's address such as `https://tv.example.net/login`
+  included, Not encrypted for plain http away from home),
   signing in with a six-character code and a QR code of the server's link
   page that renews as it runs out, or a name and password, and the problems
   (can't reach, not set up, too old for this TV, signed out from another

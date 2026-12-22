@@ -129,6 +129,28 @@ describe('the TV session', () => {
     expect((app.snapshot() as { error?: unknown }).error).toBeInstanceOf(TypeError)
   })
 
+  it('connects to the server behind a page’s address that was pasted', async () => {
+    stubServer()
+    const app = new AppSession(memoryStorage())
+    app.start()
+    app.editAddress(` ${BASE}/movies/12?x=1#top `)
+    await app.connect()
+    expect(app.snapshot()).toMatchObject({ screen: 'signIn', server: { id: 'srv-1', baseUrl: BASE } })
+    app.shutdown()
+  })
+
+  it('tells something that isn’t a WatchMyMedia server from nothing answering', async () => {
+    for (const reply of [() => new Response('<!doctype html><title>Router</title>'), () => new Response(null, { status: 204 }), () => Response.json({ status: 'ok' })]) {
+      stubServer({ 'GET /api/server': reply })
+      const app = new AppSession(memoryStorage())
+      app.start()
+      app.editAddress('192.168.1.20')
+      await app.connect()
+      expect(app.snapshot()).toMatchObject({ screen: 'servers', address: '192.168.1.20', busy: undefined })
+      expect((app.snapshot() as { error?: unknown }).error).toBeInstanceOf(SyntaxError)
+    }
+  })
+
   it('detaches on a 401 anywhere and says it was signed out from another device', async () => {
     stubServer({ 'GET /api/libraries': () => new Response(null, { status: 401 }) })
     const storage = memoryStorage()

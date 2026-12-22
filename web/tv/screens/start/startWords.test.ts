@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { AddressError } from '../../session/address'
-import { addressFailed, lastUsed, lookingFor, problemDetails, serverDetail, startProblemWords } from './startWords'
+import { addressFailed, addTitle, lastUsed, lookingFor, problemDetails, serverDetail, startProblemWords } from './startWords'
 
 const server = { id: 's', name: 'Office Mac mini', baseUrl: 'http://192.168.1.31:27587', version: 'v1.7.0' }
 const NOW = new Date(2026, 10, 23, 20, 12).getTime()
@@ -19,9 +19,30 @@ describe('the start screens’ words', () => {
   })
 
   it('says what an address that didn’t answer means', () => {
-    expect(addressFailed(new TypeError('Failed to fetch')).title).toBe('No WatchMyMedia server answered at that address.')
-    expect(addressFailed(new AddressError()).title).toBe('That isn’t a server address')
+    const nothing = [new TypeError('Failed to fetch'), new DOMException('', 'AbortError')]
+    for (const error of nothing) {
+      expect(addressFailed(error, 'https://tv.example.net/login')).toEqual({ title: 'No answer from that address',
+        body: 'Check the spelling with the person who runs the server. It may also be switched off.' })
+      expect(addressFailed(error, '192.168.1.20')).toEqual({ title: 'That address only works at the server’s home',
+        body: 'Numbers like 192.168 are for people on the same Wi-Fi as the server. Ask the person who runs it for the address that works from anywhere.' })
+    }
+  })
+
+  it('keeps apart an address that something else answered at, and one that isn’t an address', () => {
+    expect(addressFailed(new SyntaxError('Unexpected token <'), 'tv.example.net').title).toBe('No WatchMyMedia server answered at that address.')
+    expect(addressFailed(Object.assign(new Error(), { status: 503 }), '192.168.1.20').title).toBe('The server is busy')
+    expect(addressFailed(new AddressError(), 'a b').title).toBe('That isn’t a server address')
+  })
+
+  it('names the server it looks for, without a pasted page’s path', () => {
     expect(lookingFor(' https://home.example.net ')).toBe('Looking for a server at home.example.net…')
+    expect(lookingFor('https://home.example.net/movies/12?x=1#top')).toBe('Looking for a server at home.example.net…')
+    expect(lookingFor('192.168.1.20:8080/web')).toBe('Looking for a server at 192.168.1.20:8080…')
+  })
+
+  it('asks a TV with no server to connect to one, and one that has some to add another', () => {
+    expect(addTitle(true)).toBe('Connect to your server')
+    expect(addTitle(false)).toBe('Add a server')
   })
 
   it('words each problem with why, what to do and its first action', () => {
