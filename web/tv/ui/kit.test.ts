@@ -27,13 +27,21 @@ describe('problem wording', () => {
     expect(signInWords(apiError(403))).toContain('Use a code instead')
   })
 
-  it('says the browser check is why only when the server names it', () => {
-    const check = new ApiError(new Response(null, { status: 403 }), { detail: 'timeout-or-duplicate', type: 'https://watchmy.media/problems/sign-in-check-failed' })
-    expect(signInWords(check)).toBe('This server wants a browser check before a password sign-in. Use a code instead.')
-    // What a server refusing the TV's own page sends: no type, and words for people.
-    const refused = new ApiError(new Response(null, { status: 403 }), { title: 'Forbidden', status: 403, detail: 'cross-origin request refused' })
-    expect(signInWords(refused)).toBe('This server doesn’t take a password from this TV. Use a code instead.')
+  it('says the server doesn’t take a password from this TV only when that is its refusal', () => {
+    const forbidden = (problem: object) => new ApiError(new Response(null, { status: 403 }), problem)
+    const check = 'This server wants a browser check before a password sign-in. Use a code instead.'
+    const thisTV = 'This server doesn’t take a password from this TV. Use a code instead.'
+    // A server that names its refusals.
+    expect(signInWords(forbidden({ detail: 'timeout-or-duplicate', type: 'https://watchmy.media/problems/sign-in-check-failed' }))).toBe(check)
+    expect(signInWords(forbidden({ title: 'Forbidden', status: 403, detail: 'cross-origin request refused', type: 'https://watchmy.media/problems/cross-origin-refused' }))).toBe(thisTV)
+    // One from before the cross-origin refusal had a type, which says it in the same words every time.
+    const refused = forbidden({ title: 'Forbidden', status: 403, detail: 'cross-origin request refused' })
+    expect(signInWords(refused)).toBe(thisTV)
     expect(signInWords(refused)).not.toMatch(/browser|cross-origin/)
+    // One from before any type, whose failed check was a bare 403 too: its words are never shown.
+    const old = forbidden({ title: 'Forbidden', status: 403, detail: 'the check that you are not a bot did not pass; try it again' })
+    expect(signInWords(old)).toBe(check)
+    expect(signInWords(old)).not.toContain('bot')
   })
 })
 

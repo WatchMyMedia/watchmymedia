@@ -238,7 +238,9 @@ proxy, an extension, a browser's setting), a page still can't send a
 which `apiCORS` answers only for the packaged apps' and receivers'
 origins. A page's fetch with mode `no-cors` says no content type, which
 huma reads as JSON, so check the type, never assume it. `null` stays
-refused there, whatever its `User-Agent`.
+refused there, whatever its `User-Agent`. The refusal is a 403 with the
+problem type `cross-origin-refused` and the words it always had, which the
+TV apps read to say a server doesn't take their password.
 Browsers send `Sec-Fetch-*` only to https and loopback addresses, so to a
 plain http address such a page sends neither header and passes as an app
 does: try a TV's requests against an https or loopback address, where the

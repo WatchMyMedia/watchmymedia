@@ -498,7 +498,7 @@ func sameOrigin(trusted []string) func(http.Handler) http.Handler {
 	p.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/problem+json")
 		w.WriteHeader(http.StatusForbidden)
-		_ = json.NewEncoder(w).Encode(map[string]any{"title": "Forbidden", "status": http.StatusForbidden, "detail": "cross-origin request refused"})
+		_ = json.NewEncoder(w).Encode(map[string]any{"type": crossOriginRefusedType, "title": "Forbidden", "status": http.StatusForbidden, "detail": "cross-origin request refused"})
 	}))
 	return func(next http.Handler) http.Handler {
 		checked := p.Handler(next)
