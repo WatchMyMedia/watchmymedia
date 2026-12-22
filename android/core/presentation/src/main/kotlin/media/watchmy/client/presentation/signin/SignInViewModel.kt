@@ -24,6 +24,13 @@ import media.watchmy.client.model.errorMessage
 import media.watchmy.client.model.offersPasskeys
 
 /**
+ * The user name a link to [serverId] came with, for its sign-in. One is made
+ * for each link opened, and none equals another: opening the same link again
+ * fills the name in again.
+ */
+class LinkedName(val serverId: String, val name: String)
+
+/**
  * Sign-in on the phone, the tablet and the TV: a name and password, or a
  * code that a signed-in browser approves.
  *
@@ -43,7 +50,8 @@ import media.watchmy.client.model.offersPasskeys
  * A server with no accounts yet sends the person to its web page to make the
  * first one. Success needs no event: [AuthRepository.user] changes and the
  * app moves on. The text fields are the screens' own (`TextFieldState`);
- * they report what is typed with [setName] and [setPassword].
+ * they report what is typed with [setName] and [setPassword]. A link to the
+ * server can fill the name in ([fillName]).
  */
 class SignInViewModel(
     private val auth: AuthRepository,
@@ -101,6 +109,9 @@ class SignInViewModel(
     private var pairing: Job? = null
     private var checkingServer: Job? = null
 
+    /** The last name a link filled in, which the form starts with when it starts over for that link's server. */
+    private var linked: LinkedName? = null
+
     init {
         viewModelScope.launch {
             // Another server, this one set up since, or signed out again (this can live as long as
@@ -113,13 +124,14 @@ class SignInViewModel(
             ).distinctUntilChanged().collect { (s, signedIn) ->
                 if (signedIn) {
                     pairing?.cancel()
+                    linked = null
                     // Signed in while a code was up: it was the code (the account can come in just before
                     // the pairing says so), so the screen says the code was accepted.
                     val user = auth.user.value
                     _state.update { if (it.codeSignIn && it.pairing is PairingState.Waiting && user != null) it.copy(pairing = PairingState.Approved(user)) else it }
                     return@collect
                 }
-                _state.value = State(setupRequired = s?.third == true, revision = _state.value.revision + 1, passkeys = offersPasskeys(servers.current.value?.server))
+                _state.value = State(name = linked?.takeIf { it.serverId == s?.first }?.name.orEmpty(), setupRequired = s?.third == true, revision = _state.value.revision + 1, passkeys = offersPasskeys(servers.current.value?.server))
                 setCode(codeFirst || s?.second == true && !_state.value.setupRequired)
             }
         }
@@ -250,6 +262,19 @@ class SignInViewModel(
             // Wake on the next whole second, so the label ticks evenly.
             delay((remaining - 1) % 1000 + 1)
         }
+    }
+
+    /**
+     * The name a link came with goes in the form of the server it led to, once
+     * for each link, so coming back to the screen leaves what was typed since.
+     * A form still on the server before starts over for the new one, name and
+     * all.
+     */
+    fun fillName(link: LinkedName) {
+        if (linked === link) return
+        linked = link
+        if (servers.current.value?.server?.id != link.serverId || auth.user.value != null) return
+        _state.update { it.copy(name = link.name, password = "", error = null, revision = it.revision + 1) }
     }
 
     fun setName(name: String) = _state.update { if (it.name == name) it else it.copy(name = name, error = null) }

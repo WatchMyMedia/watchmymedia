@@ -51,6 +51,7 @@ import media.watchmy.client.model.PendingDevice
 import media.watchmy.client.model.PlayRequest
 import media.watchmy.client.model.PlaybackPreferences
 import media.watchmy.client.model.PreferencesRepository
+import media.watchmy.client.model.ReadAddress
 import media.watchmy.client.model.SavedServer
 import media.watchmy.client.model.SearchResults
 import media.watchmy.client.model.SegmentKind
@@ -63,6 +64,8 @@ import media.watchmy.client.model.StreamQuality
 import media.watchmy.client.model.FOLLOWS_API_LEVEL
 import media.watchmy.client.model.SubtitleSize
 import media.watchmy.client.model.User
+import media.watchmy.client.model.displayAddress
+import media.watchmy.client.model.isNotEncrypted
 
 /** Delay before fake responses, so loading states show; 0 in tests. */
 var fakeLatencyMs: Long = 350
@@ -186,6 +189,17 @@ class FakeServerRepository(signedIn: Boolean = true, several: Boolean = true) : 
         val now = System.currentTimeMillis()
         entries.update { list -> list.map { if (it.server.id == id) it.copy(lastUsedAtMs = now) else it } }
         currentId.value = id
+    }
+
+    /** The host and port, with the scheme where it matters; all the real rules are the data layer's. */
+    override fun readAddress(address: String): ReadAddress? {
+        val a = address.trim()
+        val scheme = a.substringBefore("://", "").lowercase()
+        val host = displayAddress(a).substringBefore('/')
+        if (host.isEmpty() || host.any { it.isWhitespace() || it == '@' } || scheme !in setOf("", "http", "https")) return null
+        val notEncrypted = isNotEncrypted(a)
+        val shown = if (notEncrypted) "http://$host" else host
+        return ReadAddress(shown = shown, typed = if (scheme == "https" && ':' in host) "https://$host" else shown, notEncrypted = notEncrypted)
     }
 
     override suspend fun probe(address: String): Server {

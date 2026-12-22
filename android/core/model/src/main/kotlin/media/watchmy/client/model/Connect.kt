@@ -71,6 +71,19 @@ object ConnectWords {
     const val CONNECTED_TO = "Connected to"
     const val CHANGE = "Change"
 
+    // A link to a server, which the phone and the tablet ask about before anything is sent to it: anyone can send one.
+
+    /** With no one signed in. [address] as [ReadAddress.shown] has it: the server's name isn't known until it is asked. */
+    fun connectTo(address: String): String = "Connect to $address?"
+    const val LINK_LINE = "You opened a link to this server. Connect if you know who sent it."
+
+    /** Signed in to another server, which stays as it is. */
+    fun addServer(address: String): String = "Add $address?"
+    fun linkLineAdding(currentServer: String): String =
+        "You opened a link to this server. You stay signed in to $currentServer, and can switch between them in Servers."
+    const val ADD_SERVER = "Add server"
+    const val NOT_NOW = "Not now"
+
     // The TV's rows.
 
     const val TV_ENTER_ADDRESS = "Enter its address"

@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import media.watchmy.client.fake.FakeAuthRepository
 import media.watchmy.client.fake.FakeServerRepository
 import media.watchmy.client.fake.MediaServer
 import media.watchmy.client.fake.OfficeMini
@@ -16,6 +17,7 @@ import media.watchmy.client.presentation.TestAuth
 import media.watchmy.client.model.ApiException
 import media.watchmy.client.model.DiscoveredServer
 import media.watchmy.client.model.PairingState
+import media.watchmy.client.model.ReadAddress
 import media.watchmy.client.model.SavedServer
 import media.watchmy.client.model.Server
 import media.watchmy.client.model.ServerRepository
@@ -357,6 +359,46 @@ class SignInViewModelTest {
         assertEquals("", vm.state.value.password)
         assertTrue("a sign-in clears the password", vm.state.value.revision > first)
     }
+
+    @Test fun `the name a link came with is filled in for the server it led to, once`() = runTest {
+        val servers = FakeServerRepository(signedIn = false)
+        val auth = FakeAuthRepository(signedIn = false, servers = servers)
+        val vm = SignInViewModel(auth, servers)
+        vm.setName("sam")
+        vm.setPassword("password")
+        val before = vm.state.value.revision
+        val link = LinkedName(OfficeMini.id, "Riley")
+        // Told before the server in use has changed, or after: either way the form that starts over has it.
+        vm.fillName(link)
+        assertEquals("another server's sign-in keeps its own", "sam", vm.state.value.name)
+        servers.select(OfficeMini)
+        assertEquals("Riley", vm.state.value.name)
+        assertEquals("", vm.state.value.password)
+        assertTrue("for the fields to take it", vm.state.value.revision > before)
+
+        // Changed by hand, it stays changed as the screen comes back; the link opened again fills it in again.
+        vm.setName("riley.smith")
+        vm.fillName(link)
+        assertEquals("riley.smith", vm.state.value.name)
+        vm.fillName(LinkedName(OfficeMini.id, "Riley"))
+        assertEquals("Riley", vm.state.value.name)
+
+        vm.setPassword("password")
+        vm.signIn()
+        assertEquals("Riley", auth.user.value?.name)
+        auth.signOut()
+        servers.select(OfficeMini)
+        assertEquals("signed in once, the name has done its work", "", vm.state.value.name)
+    }
+
+    @Test fun `a server with a sign-in page of its own doesn't use the link's name`() = runTest {
+        val servers = FakeServerRepository(signedIn = false)
+        val vm = SignInViewModel(auth, servers)
+        servers.select(RemoteHome)
+        vm.fillName(LinkedName(RemoteHome.id, "Riley"))
+        assertTrue(vm.state.value.codeSignIn)
+        assertTrue("the code is still up", vm.state.value.pairing is PairingState.Waiting)
+    }
 }
 
 /** A server in use that answers GET /api/server as [answer], counting what it was asked. */
@@ -366,6 +408,7 @@ private class AnswersAs(server: Server, private val answer: Server) : ServerRepo
     override val discovered: Flow<List<DiscoveredServer>> = flowOf(emptyList())
     override val current = MutableStateFlow<SavedServer?>(SavedServer(server, null, false, 0))
     override val saved: Flow<List<SavedServer>> = current.map { listOfNotNull(it) }
+    override fun readAddress(address: String): ReadAddress? = null
     override suspend fun probe(address: String): Server = answer.also { probed++ }
     override suspend fun select(server: Server) {
         selected++
@@ -381,10 +424,10 @@ private class NewServer : ServerRepository {
     override val discovered: Flow<List<DiscoveredServer>> = flowOf(emptyList())
     override val current = MutableStateFlow<SavedServer?>(SavedServer(server(), null, false, 0))
     override val saved: Flow<List<SavedServer>> = current.map { listOfNotNull(it) }
+    override fun readAddress(address: String): ReadAddress? = null
     override suspend fun probe(address: String): Server = server()
     override suspend fun select(server: Server) {
         current.value = SavedServer(server, null, false, 0)
     }
     override suspend fun forget(serverId: String) = Unit
-
 }

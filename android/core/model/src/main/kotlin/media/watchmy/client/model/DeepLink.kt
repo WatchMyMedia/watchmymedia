@@ -12,7 +12,8 @@ import java.net.URLDecoder
  * `live/{channelId}` (a Live TV reminder's Watch; `live` alone opens the
  * guide), the phone launcher's shortcuts' `search` and `downloads`, and
  * `home` (the new-episode notifications' "more shows", the Continue
- * watching widget's heading).
+ * watching widget's heading), and `connect?address=` (optionally `&name=`),
+ * which a server's own page hands to the phone.
  * Open links with [open],
  * which plays only what a launcher or reminder published for the account
  * signed in. A launcher's link for another registered account switches to
@@ -46,6 +47,15 @@ sealed interface DeepLink {
     /** Home, from the notification for the shows past the first five (`home`). */
     data object Home : DeepLink
 
+    /**
+     * A server to connect to, and the user name to sign in with: what the
+     * page an admin sends someone hands to the phone (`connect`). Anyone can
+     * write such a link, so the phone asks before it contacts or adds
+     * anything ([ServerRepository.readAddress] reads [address] for that),
+     * and [name] is only words for a field. The TV opens nothing for it.
+     */
+    data class Connect(val address: String, val name: String? = null) : DeepLink
+
     /** [page] on the registered server [serverId], which another account here published: opened in place, without switching ([elsewhere]). */
     data class OnServer(val serverId: String, val page: DeepLink) : DeepLink
 
@@ -56,7 +66,7 @@ sealed interface DeepLink {
         fun parse(link: String?): DeepLink? {
             val (uri, all) = read(link) ?: return null
             val query = all.filterValues { it.isNotEmpty() }
-            val segments = listOfNotNull(uri.host) + uri.path.orEmpty().split('/').filter { it.isNotEmpty() }
+            val segments = segments(uri)
             val id = segments.getOrNull(1)?.toLongOrNull()
             return when (segments.firstOrNull()?.lowercase()) {
                 "live" -> segments.getOrNull(1)?.takeIf { it.length <= MAX_CHANNEL_ID }?.let(::Live) ?: LiveGuide
@@ -67,8 +77,17 @@ sealed interface DeepLink {
                 "search" -> Search
                 "downloads" -> Downloads
                 "home" -> Home
+                CONNECT -> query["address"]?.let { Connect(it, nameOf(query["name"])) }
                 else -> null
             }
+        }
+
+        /** A name as a link carries it: text with nothing unseen in it, at most as long as an account's name can be. Null for none. */
+        private fun nameOf(text: String?): String? {
+            val name = text?.replace(UNSEEN, "")?.trim() ?: return null
+            // Counted in characters rather than Kotlin's halves of them, so the cut can't split one.
+            val end = if (name.codePointCount(0, name.length) <= LONGEST_NAME) name.length else name.offsetByCodePoints(0, LONGEST_NAME)
+            return name.substring(0, end).trim().ifEmpty { null }
         }
 
         /**
@@ -123,6 +142,15 @@ sealed interface DeepLink {
 
         private const val MAX_CHANNEL_ID = 128
 
+        /** What a link to a server starts with ([Connect]). */
+        private const val CONNECT = "connect"
+
+        /** The longest name an account can have, in characters. */
+        private const val LONGEST_NAME = 64
+
+        /** What is no part of a name but changes how the words around it read: controls, line breaks, and marks that turn text right to left. */
+        private val UNSEEN = Regex("[\\p{Cc}\\u061C\\u200E\\u200F\\u2028-\\u202E\\u2066-\\u2069\\uFEFF]")
+
         /** The sources whose links open only for the account they name. */
         private val LAUNCHER_SOURCES = setOf("watch-next", "reminder", "new-episodes", "widget")
 
@@ -133,10 +161,13 @@ sealed interface DeepLink {
          * `source=new-episodes` and `account=`), "" when it names
          * none; null for any other link. The TV opens such a link only for
          * the account signed in now. The phone's Continue watching widget
-         * marks its links `source=widget` and `account=` too.
+         * marks its links `source=widget` and `account=` too. A `connect`
+         * link never names one, whatever is written in it: nothing switches
+         * server for it before the person has said yes.
          */
         fun launcherAccount(link: String?): String? {
-            val (_, query) = read(link) ?: return null
+            val (uri, query) = read(link) ?: return null
+            if (segments(uri).firstOrNull().equals(CONNECT, ignoreCase = true)) return null
             if (query["source"] !in LAUNCHER_SOURCES && "account" !in query) return null
             return query["account"].orEmpty()
         }
@@ -165,6 +196,9 @@ sealed interface DeepLink {
             val account = launcherAccount(link)?.takeIf { it.isNotEmpty() } ?: return null
             return saved.firstOrNull { it.linkAccount() == account }
         }
+
+        /** What a link opens and its id, in order; the first is the host when it is written with two slashes, and part of the path with one. */
+        private fun segments(uri: URI): List<String> = listOfNotNull(uri.host) + uri.path.orEmpty().split('/').filter { it.isNotEmpty() }
 
         /** The link and its query, keys and values decoded; null when it is not a watchmymedia:// link. */
         private fun read(link: String?): Pair<URI, Map<String, String>>? {

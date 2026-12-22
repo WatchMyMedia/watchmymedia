@@ -58,6 +58,20 @@ class IntentRouterTest {
         assertEquals(emptyList<Intent>(), casts)
     }
 
+    @Test fun `a link to a server is not asked about again when the app is opened from the recent apps`() {
+        val connect = "watchmymedia://connect?address=tv.example.net&name=Riley"
+        val router = IntentRouter { false }
+        router.receive(link(connect).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY))
+        assertNull(router.deepLink)
+        router.receive(link(connect).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        assertEquals(connect, router.deepLink)
+        // Opened again by hand, it asks again; and other links open from there as they did.
+        router.receive(link(connect))
+        router.receive(link("watchmymedia://shows/42").addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY))
+        assertEquals("watchmymedia://shows/42", router.deepLink)
+        assertEquals(3L, router.deepLinkCount)
+    }
+
     private companion object {
         /** The action the manifest's Cast Connect intent filter takes. */
         const val CAST_LOAD = "com.google.android.gms.cast.tv.action.LOAD"

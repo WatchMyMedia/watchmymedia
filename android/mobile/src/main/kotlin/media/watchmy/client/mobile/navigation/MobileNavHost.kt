@@ -364,6 +364,8 @@ fun MobileNavHost(
             DeepLink.Downloads -> nav.openTabRoot(MobileTab.Downloads)
             // The new-episode notification for the shows past the first five.
             DeepLink.Home -> nav.openTabRoot(MobileTab.Home)
+            // Asked about above these screens, which a change of server rebuilds: it never gets here.
+            is DeepLink.Connect -> Unit
             // Another account here published it: its title opens in place, from that server.
             is DeepLink.OnServer -> when (val p = deepLink.page) {
                 is DeepLink.Details -> services.library.at(deepLink.serverId)?.let { attempt { it.filePage(p.fileId) }.getOrNull() }?.let { nav.openInPlace(deepLink.serverId, it) }

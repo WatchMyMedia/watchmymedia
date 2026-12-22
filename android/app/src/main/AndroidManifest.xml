@@ -75,6 +75,7 @@
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
             <!-- watchmymedia://play/{fileId}, watchmymedia://shows/{id}, watchmymedia://movies/{id}, watchmymedia://link?code=,
+                 watchmymedia://connect?address= (phones and tablets, which ask first),
                  and the shortcuts' watchmymedia://search, watchmymedia://live and watchmymedia://downloads -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

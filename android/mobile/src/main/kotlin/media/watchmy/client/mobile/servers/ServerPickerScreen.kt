@@ -73,6 +73,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -130,9 +131,12 @@ import media.watchmy.client.ui.WmmColors
  * [adding] is Add a server's first step: the same screen without the servers
  * already registered, which are named under the lists, since choosing one of
  * those is a switch, made in Servers.
+ *
+ * [link] is one to a server that the person said yes to: its address goes in
+ * the field and is connected to, as if they had typed it and pressed Connect.
  */
 @Composable
-fun ServerPickerScreen(onServerChosen: () -> Unit, onBack: (() -> Unit)? = null, adding: Boolean = false) {
+fun ServerPickerScreen(onServerChosen: () -> Unit, onBack: (() -> Unit)? = null, adding: Boolean = false, link: LinkToTake? = null) {
     val services = LocalAppServices.current
     val device = deviceWord()
     // Add a server's own model: this screen's lives as long as the app, and lists every server.
@@ -145,6 +149,13 @@ fun ServerPickerScreen(onServerChosen: () -> Unit, onBack: (() -> Unit)? = null,
     var looking by rememberSaveable { mutableStateOf(false) }
     val access = rememberLocalNetworkAccess(onGranted = { vm.accessAllowed(toLook = looking) })
     LaunchedEffect(vm, access.needed) { vm.setAccessNeeded(access.needed) }
+    // After the field has told the model what it holds, and the model has heard whether it may reach this network.
+    LaunchedEffect(vm, link?.link) {
+        if (link == null) return@LaunchedEffect
+        looking = false
+        vm.connectTo(link.link.address.typed) { server -> link.onLedTo(server.id, link.link.name) }
+        link.onTaken()
+    }
     if (onBack != null) BackHandler(onBack = onBack)
 
     val tablet = LocalConfiguration.current.smallestScreenWidthDp >= 600
@@ -473,50 +484,66 @@ private fun ServerRow(row: ServerPickerViewModel.Row, connecting: Boolean, usedB
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OnThisNetworkSheet(state: ServerPickerViewModel.State, actions: ServerActions, access: LocalNetworkAccess, onLookAgain: () -> Unit, onEnterAddress: () -> Unit, onDismiss: () -> Unit) {
+    ConnectSheet(ConnectWords.ON_THIS_NETWORK, onDismiss) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                ConnectWords.ON_THIS_NETWORK,
+                style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, color = WmmColors.Text),
+                modifier = Modifier.weight(1f).semantics { heading() },
+            )
+            GoldTextButton("Close", onDismiss)
+        }
+        val found = state.found
+        when {
+            access.needed && access.stopped -> SheetWords(ConnectWords.ACCESS_OFF, ConnectWords.ACCESS_OFF_BODY, ConnectWords.OPEN_SETTINGS, access::ask, ConnectWords.ENTER_AN_ADDRESS, onEnterAddress)
+            access.needed -> SheetWords(ConnectWords.LET_IT_LOOK, ConnectWords.LET_IT_LOOK_BODY, ConnectWords.CONTINUE, access::ask, ConnectWords.ENTER_AN_ADDRESS, onEnterAddress)
+            found == null -> Row(
+                Modifier.fillMaxWidth().heightIn(min = 120.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                CircularProgressIndicator(Modifier.size(18.dp), color = WmmColors.Accent, strokeWidth = 2.dp)
+                Text(ConnectWords.LOOKING, style = SmallText.copy(fontSize = 16.sp))
+            }
+            found.isEmpty() -> SheetWords(
+                if (state.alreadyAdded.isEmpty()) ConnectWords.NONE_FOUND else ConnectWords.NO_OTHERS_FOUND,
+                ConnectWords.NONE_FOUND_BODY,
+                ConnectWords.ENTER_AN_ADDRESS,
+                onEnterAddress,
+                ConnectWords.LOOK_AGAIN,
+                onLookAgain,
+            )
+            else -> Column(Modifier.padding(top = 16.dp)) {
+                ServerCard(found, state, actions, access)
+                Text(ConnectWords.ONLY_THIS_WIFI, style = SmallText.copy(fontSize = 15.sp, lineHeight = 22.sp), modifier = Modifier.padding(top = 18.dp, bottom = 16.dp))
+            }
+        }
+    }
+}
+
+/**
+ * The sheet this screen and a link to a server ask in, read out by its
+ * [title] as it opens. It is a window of its own: TalkBack moves into it, and
+ * back to where it was once it closes.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ConnectSheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        modifier = Modifier.semantics { paneTitle = title },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = WmmColors.Surface3,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = {
-            Box(Modifier.padding(top = 10.dp, bottom = 8.dp).size(32.dp, 4.dp).background(Color(0xFF5A5A5F), RoundedCornerShape(2.dp)))
+            Box(
+                Modifier.padding(top = 10.dp, bottom = 8.dp).size(32.dp, 4.dp).background(Color(0xFF5A5A5F), RoundedCornerShape(2.dp))
+                    // A button to TalkBack and a keyboard, which put the sheet away with it.
+                    .semantics { contentDescription = "Drag handle" },
+            )
         },
     ) {
-        Column(Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 16.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    ConnectWords.ON_THIS_NETWORK,
-                    style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, color = WmmColors.Text),
-                    modifier = Modifier.weight(1f).semantics { heading() },
-                )
-                GoldTextButton("Close", onDismiss)
-            }
-            val found = state.found
-            when {
-                access.needed && access.stopped -> SheetWords(ConnectWords.ACCESS_OFF, ConnectWords.ACCESS_OFF_BODY, ConnectWords.OPEN_SETTINGS, access::ask, ConnectWords.ENTER_AN_ADDRESS, onEnterAddress)
-                access.needed -> SheetWords(ConnectWords.LET_IT_LOOK, ConnectWords.LET_IT_LOOK_BODY, ConnectWords.CONTINUE, access::ask, ConnectWords.ENTER_AN_ADDRESS, onEnterAddress)
-                found == null -> Row(
-                    Modifier.fillMaxWidth().heightIn(min = 120.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    CircularProgressIndicator(Modifier.size(18.dp), color = WmmColors.Accent, strokeWidth = 2.dp)
-                    Text(ConnectWords.LOOKING, style = SmallText.copy(fontSize = 16.sp))
-                }
-                found.isEmpty() -> SheetWords(
-                    if (state.alreadyAdded.isEmpty()) ConnectWords.NONE_FOUND else ConnectWords.NO_OTHERS_FOUND,
-                    ConnectWords.NONE_FOUND_BODY,
-                    ConnectWords.ENTER_AN_ADDRESS,
-                    onEnterAddress,
-                    ConnectWords.LOOK_AGAIN,
-                    onLookAgain,
-                )
-                else -> Column(Modifier.padding(top = 16.dp)) {
-                    ServerCard(found, state, actions, access)
-                    Text(ConnectWords.ONLY_THIS_WIFI, style = SmallText.copy(fontSize = 15.sp, lineHeight = 22.sp), modifier = Modifier.padding(top = 18.dp, bottom = 16.dp))
-                }
-            }
-        }
+        Column(Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 16.dp), content = content)
     }
 }
 

@@ -1,5 +1,6 @@
 package media.watchmy.client.presentation.servers
 
+import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -12,12 +13,15 @@ import media.watchmy.client.fake.Den
 import media.watchmy.client.fake.FakeAuthRepository
 import media.watchmy.client.fake.FakeServerRepository
 import media.watchmy.client.fake.LivingRoom
+import media.watchmy.client.fake.MediaServer
 import media.watchmy.client.fake.OfficeMini
 import media.watchmy.client.fake.RemoteHome
 import media.watchmy.client.model.AddServerStep
 import media.watchmy.client.model.DeepLink
 import media.watchmy.client.model.NOW_ON_MS
+import media.watchmy.client.model.ReadAddress
 import media.watchmy.client.model.SavedServer
+import media.watchmy.client.model.ServerLink
 import media.watchmy.client.model.ServerRepository
 import media.watchmy.client.model.ServerSwitch
 import media.watchmy.client.model.linkAccount
@@ -310,5 +314,132 @@ class ServerSwitchViewModelTest {
         runCurrent()
         assertEquals(LivingRoom.id, current)
         assertTrue(servers.switches.isEmpty())
+    }
+
+    private fun link(address: String = "https://office-mini.local:27587", name: String? = "Riley") = DeepLink.Connect(address, name)
+
+    @Test fun `a link to a server only asks, and Not now changes nothing`() = runTest {
+        val vm = model()
+        runCurrent()
+        val before = vm.state.value
+        vm.ask(link("https://office-mini.local:27587/login?token=abc"))
+        assertEquals(ServerLink(ReadAddress("office-mini.local:27587", "https://office-mini.local:27587", notEncrypted = false), "Riley"), vm.state.value.question)
+        runCurrent()
+        assertEquals(before, vm.state.value.copy(question = null))
+        assertEquals(LivingRoom.id, current)
+
+        vm.notNow()
+        assertEquals(before, vm.state.value)
+        vm.connect()
+        assertEquals("nothing is asked any more", before, vm.state.value)
+    }
+
+    @Test fun `a link whose address is refused asks nothing, and a later link replaces the one asked about`() = runTest {
+        val vm = model()
+        runCurrent()
+        vm.ask(link("ftp://office-mini.local"))
+        assertNull(vm.state.value.question)
+        vm.ask(link("tv.example.net", "Riley"))
+        vm.ask(link("media.example.com", null))
+        assertEquals("media.example.com" to null, vm.state.value.question?.let { it.address.shown to it.name })
+        vm.ask(link("sam@tv.example.net"))
+        assertEquals("one that asks nothing leaves it", "media.example.com", vm.state.value.question?.address?.shown)
+    }
+
+    @Test fun `signed out, Connect hands the link to the first screen`() = runTest {
+        val alone = FakeServerRepository(signedIn = false, several = false)
+        val vm = ServerSwitchViewModel(alone)
+        runCurrent()
+        vm.ask(link())
+        val asked = vm.state.value.question
+        vm.connect()
+        assertNull(vm.state.value.question)
+        assertEquals(asked, vm.state.value.connecting)
+        assertNull("not Add a server", vm.state.value.adding)
+        vm.linkTaken()
+        assertNull(vm.state.value.connecting)
+
+        // It answered: its name is for that server's sign-in and no other, until someone has signed in there.
+        vm.linkLedTo(OfficeMini.id, "Riley")
+        alone.select(OfficeMini)
+        runCurrent()
+        assertEquals("Riley", vm.state.value.linkedNameFor(OfficeMini.id)?.name)
+        assertNull(vm.state.value.linkedNameFor(LivingRoom.id))
+        FakeAuthRepository(signedIn = false, servers = alone).signIn("Riley", "password")
+        runCurrent()
+        assertNull(vm.state.value.linkedName)
+    }
+
+    @Test fun `a link's name goes when the app leaves the server it led to`() = runTest {
+        val vm = model()
+        runCurrent()
+        vm.linkLedTo(RemoteHome.id, "Riley")
+        servers.fake.says(LivingRoom.copy(version = "0.9.4"))
+        runCurrent()
+        assertEquals("the server in use saying something new is no change of server", "Riley", vm.state.value.linkedName?.name)
+        servers.switchTo(RemoteHome.id)
+        runCurrent()
+        assertEquals("Riley", vm.state.value.linkedNameFor(RemoteHome.id)?.name)
+        vm.cancelSignIn()
+        runCurrent()
+        assertNull(vm.state.value.linkedName)
+
+        // A link without a name takes away the name of the one before.
+        vm.linkLedTo(OfficeMini.id, "Riley")
+        vm.linkLedTo(OfficeMini.id, null)
+        assertNull(vm.state.value.linkedName)
+    }
+
+    @Test fun `signed in, Add server hands the link to Add a server, and closing that forgets it`() = runTest {
+        val vm = model()
+        runCurrent()
+        vm.ask(link())
+        vm.connect()
+        assertEquals(AddServerStep.Choose, vm.state.value.adding)
+        assertEquals("office-mini.local:27587", vm.state.value.connecting?.address?.shown)
+        assertEquals("still where it was", LivingRoom.id, current)
+        vm.doneAdding()
+        assertNull(vm.state.value.connecting)
+    }
+
+    @Test fun `at the sign-in of a server being added, Add server goes back first and adds the link's to the server before`() = runTest {
+        val vm = model()
+        runCurrent()
+        vm.startAdding()
+        servers.select(OfficeMini)
+        runCurrent()
+        assertEquals("the server they stay signed in to", LivingRoom, vm.state.value.cameFrom)
+
+        vm.ask(link("https://media.example.com"))
+        assertEquals("the question leaves the sign-in alone", OfficeMini.id, current)
+        vm.connect()
+        assertNull("not before the app is back", vm.state.value.connecting)
+        runCurrent()
+        assertEquals(LivingRoom.id, current)
+        assertEquals(LivingRoom.id to false, servers.switches.last())
+        assertFalse("never signed in to, so not kept", servers.saved.first().any { it.server.id == OfficeMini.id })
+        assertEquals(AddServerStep.Choose, vm.state.value.adding)
+        assertEquals("media.example.com", vm.state.value.connecting?.address?.shown)
+        assertNull(vm.state.value.note)
+
+        // And closing its sign-in leads to that server too.
+        vm.linkTaken()
+        servers.select(MediaServer)
+        runCurrent()
+        assertEquals(AddServerStep.SignIn, vm.state.value.adding)
+        assertEquals(LivingRoom.id, vm.state.value.returnTo)
+    }
+
+    @Test fun `the question, and the name on the sign-in, outlive the app being closed in the background`() = runTest {
+        val kept = SavedStateHandle()
+        val vm = ServerSwitchViewModel(servers, kept = kept)
+        runCurrent()
+        vm.ask(link())
+        val asked = vm.state.value.question
+        assertEquals(asked, ServerSwitchViewModel(servers, kept = kept).state.value.question)
+        vm.notNow()
+        assertNull(ServerSwitchViewModel(servers, kept = kept).state.value.question)
+        vm.linkLedTo(OfficeMini.id, "Riley")
+        assertEquals("Riley", ServerSwitchViewModel(servers, kept = kept).state.value.linkedNameFor(OfficeMini.id)?.name)
     }
 }

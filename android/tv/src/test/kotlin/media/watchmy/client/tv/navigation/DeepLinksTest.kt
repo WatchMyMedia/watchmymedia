@@ -39,5 +39,7 @@ class DeepLinksTest {
     @Test fun `links the TV does not open are null`() = runTest {
         assertNull(deepLinkRoute("watchmymedia://link?code=ABC123", null, library))
         assertNull(deepLinkRoute("https://example.com/shows/100", null, library))
+        // A link to a server is for a phone or tablet, signed in here or not.
+        for (account in listOf(null, "viewer-a")) assertNull(deepLinkRoute("watchmymedia://connect?address=tv.example.net&name=Riley&account=viewer-a", account, library))
     }
 }
