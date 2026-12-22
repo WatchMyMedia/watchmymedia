@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"mime"
 	"net/http"
 	"reflect"
 	"slices"
@@ -517,19 +518,13 @@ func sameOrigin(trusted []string) func(http.Handler) http.Handler {
 
 // packagedPasswordSignIn reports whether r is a password sign-in that a
 // packaged TV app's page sent, which signs in with nothing the browser
-// holds. Such a page sends one of two things, and neither comes from a
-// page on a site:
-//   - Origin: file:// (packagedAppOrigin), an origin no site has;
-//   - no Origin at all. The LG app's page in LG's webOS TV Simulator sends
-//     none, with Sec-Fetch-Site: cross-site, to a server at an https or
-//     loopback address, which CrossOriginProtection refuses. A browser
-//     sends Origin with every request a page makes to another origin that
-//     isn't a GET or a HEAD, as "null" if nothing else, so another site's
-//     page can't have its visitors' browsers send this.
+// holds: a JSON body (jsonBody), with Origin: file:// (packagedAppOrigin),
+// an origin no site has, or with no Origin at all (packagedPageWrite).
 //
 // To a server at a plain http address the same page sends neither Origin
 // nor Sec-Fetch-Site (browsers send Sec-Fetch-* only to https and loopback
-// addresses), which CrossOriginProtection lets through by itself.
+// addresses), which CrossOriginProtection lets through by itself, whatever
+// the body.
 // A page that gives its origin as null (opaqueOrigin) is still refused,
 // whatever it says it is: a frame on any site sends that too, and the TV
 // app's User-Agent (tvAppAgent) is not enough to let a site's frame try
@@ -538,11 +533,38 @@ func packagedPasswordSignIn(r *http.Request) bool {
 	if r.Method != http.MethodPost || r.URL.Path != loginPath {
 		return false
 	}
-	origin, sent := r.Header["Origin"]
-	if !sent {
-		return true
+	origin := r.Header["Origin"]
+	return packagedPageWrite(r) || jsonBody(r) && len(origin) == 1 && origin[0] == packagedAppOrigin
+}
+
+// packagedPageWrite reports whether r is a write as the LG app's page
+// sends it from webOS, a JSON body with no Origin. In LG's webOS TV
+// Simulator that page sends no Origin, with Sec-Fetch-Site: cross-site, to
+// a server at an https or loopback address, which CrossOriginProtection
+// takes for another site's page. No site's page can send it:
+//   - a browser puts Origin on every request a page makes to another
+//     origin that isn't a GET or a HEAD, as "null" if nothing else;
+//   - where something takes that header away (a proxy that clears it, a
+//     privacy extension, a browser set not to send it), the page still
+//     can't send Content-Type: application/json to another origin without
+//     a preflight, which apiCORS answers only for the packaged apps' and
+//     the Cast receivers' origins. Without one a page sends no content
+//     type (a fetch with mode no-cors), text/plain or a form's, and huma
+//     reads a body with no content type as JSON: so the type is checked.
+func packagedPageWrite(r *http.Request) bool {
+	_, sent := r.Header["Origin"]
+	return !sent && jsonBody(r)
+}
+
+// jsonBody reports whether r says its body is JSON, by one Content-Type
+// whose media type is application/json, with any parameters (charset).
+func jsonBody(r *http.Request) bool {
+	ct := r.Header.Values("Content-Type")
+	if len(ct) != 1 {
+		return false
 	}
-	return len(origin) == 1 && origin[0] == packagedAppOrigin
+	media, _, err := mime.ParseMediaType(ct[0])
+	return err == nil && media == "application/json"
 }
 
 // packagedAppOrigin is the origin of the packaged TV apps' pages: Samsung's

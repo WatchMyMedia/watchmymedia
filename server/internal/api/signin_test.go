@@ -366,6 +366,34 @@ func sendWith(t *testing.T, c *http.Client, method, url, body string, header map
 	return res.StatusCode, res
 }
 
+// postRaw posts body to url with header alone, where doJSON says the body
+// is JSON: a page's fetch with mode no-cors, or its form, says another
+// content type or none. It returns the reply's status, refused when the
+// cross-origin check stopped it.
+func postRaw(t *testing.T, url, body string, header map[string]string) int {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, url, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range header {
+		req.Header.Set(k, v)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := io.ReadAll(res.Body)
+	_ = res.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode == http.StatusForbidden && strings.Contains(string(b), "cross-origin request refused") {
+		return refused
+	}
+	return res.StatusCode
+}
+
 // deviceToken signs name in as a device, as an approved pairing would.
 func deviceToken(t *testing.T, srv *testEnv, accounts *auth.Service, name string) string {
 	t.Helper()
@@ -471,6 +499,44 @@ func TestCrossOriginRefused(t *testing.T) {
 		if got, res := sendWith(t, nil, http.MethodPost, srv.URL+"/api/auth/login", `{"name":"member","password":"password1"}`, c.header); got != c.want {
 			t.Errorf("a password sign-in from %s -> %d %s", c.name, res.StatusCode, res.Body)
 		}
+	}
+	// What lets those pages through is JSON, which no site's page can send
+	// to another origin without a preflight this server doesn't answer for
+	// it. Where something takes Origin away (a proxy, an extension, a
+	// browser's setting), a site's page still sends Sec-Fetch-Site, and its
+	// fetch with mode no-cors sends no content type, which huma reads as
+	// JSON, or its form sends a form's: both are refused, as is any of them
+	// with file:// for the origin. An app or a script that says neither
+	// header is let through as before, whatever its body says it is.
+	const password = `{"name":"member","password":"password1"}`
+	for _, c := range []struct {
+		name   string
+		header map[string]string
+		want   int
+	}{
+		{"a page with Origin taken away, by fetch with mode no-cors", map[string]string{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors"}, refused},
+		{"a page with Origin taken away, sending text", map[string]string{"Sec-Fetch-Site": "cross-site", "Content-Type": "text/plain;charset=UTF-8"}, refused},
+		{"a page with Origin taken away, by a form", map[string]string{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Content-Type": "application/x-www-form-urlencoded"}, refused},
+		{"a page with Origin taken away, by a multipart form", map[string]string{"Sec-Fetch-Site": "cross-site", "Content-Type": "multipart/form-data; boundary=x"}, refused},
+		{"a sibling subdomain's page with Origin taken away, naming JSON in a parameter", map[string]string{"Sec-Fetch-Site": "same-site", "Content-Type": "text/plain; x=application/json"}, refused},
+		{"a packaged TV app's page sending text", map[string]string{"Origin": "file://", "Sec-Fetch-Site": "cross-site", "Content-Type": "text/plain"}, refused},
+		{"a packaged TV app's page sending nothing it names", map[string]string{"Origin": "file://"}, refused},
+		{"the LG app's page, JSON with its charset", as(webOSTV, map[string]string{"Sec-Fetch-Site": "cross-site", "Content-Type": "application/json; charset=utf-8"}), http.StatusOK},
+		{"the LG app's page, JSON in capitals", as(webOSTV, map[string]string{"Sec-Fetch-Site": "cross-site", "Content-Type": "Application/JSON"}), http.StatusOK},
+		{"a script that names no content type", nil, http.StatusOK},
+	} {
+		if got := postRaw(t, srv.URL+"/api/auth/login", password, c.header); got != c.want {
+			t.Errorf("a password sign-in from %s -> %d", c.name, got)
+		}
+	}
+	// Two content types are not one.
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/api/auth/login", strings.NewReader(password))
+	req.Header["Content-Type"] = []string{"application/json", "text/plain"}
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode != http.StatusForbidden {
+		t.Errorf("a password sign-in with no Origin and two content types -> %v %v", res, err)
+	} else {
+		_ = res.Body.Close()
 	}
 	// What a packaged TV app's page is told: the token it asked for, with
 	// CORS for its origin and never with credentials.

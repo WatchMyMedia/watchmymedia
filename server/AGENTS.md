@@ -227,11 +227,17 @@ app sends from its `file://` page; starting and claiming a pairing,
 which carry no credentials (a start from another site's page counts apart
 from the address's own, `fromOtherSitesPage`, so a page can't use up its
 visitors' starts); and a password sign-in from a packaged TV app's page
-(`packagedPasswordSignIn`), which sends `Origin: file://` or no `Origin`
-at all. The LG app's page in LG's simulator sends none, with
-`Sec-Fetch-Site: cross-site`. A browser puts `Origin` on every write a
-page makes to another origin, `null` if nothing else, so no site's page
-can send either; `null` stays refused there, whatever its `User-Agent`.
+(`packagedPasswordSignIn`), a JSON body with `Origin: file://` or no
+`Origin` at all. The LG app's page in LG's simulator sends no `Origin`,
+with `Sec-Fetch-Site: cross-site` (`packagedPageWrite`). That rests on
+two things browsers do. They put `Origin` on every write a page makes to
+another origin, `null` if nothing else. Where something takes it away (a
+proxy, an extension, a browser's setting), a page still can't send a
+`Content-Type` that says JSON to another origin without a preflight,
+which `apiCORS` answers only for the packaged apps' and receivers'
+origins. A page's fetch with mode `no-cors` says no content type, which
+huma reads as JSON, so check the type, never assume it. `null` stays
+refused there, whatever its `User-Agent`.
 Browsers send `Sec-Fetch-*` only to https and loopback addresses, so to a
 plain http address such a page sends neither header and passes as an app
 does: try a TV's requests against an https or loopback address, where the
