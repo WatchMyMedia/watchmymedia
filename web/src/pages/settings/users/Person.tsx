@@ -18,13 +18,15 @@ import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { deleteRefusal, possessive, removeUserPasskeysWords, seerrRefusal, userPasskeysLine, type StepError } from '../../../lib/usersSettings'
 import { usePeople } from './data'
 import { ResetPasswordDialog } from './ResetPasswordDialog'
+import { ShareSignInDialog } from './ShareSignIn'
 import { noteDeleted } from './store'
 import { RemoveLimitsRow, WatchSection } from './Watch'
 
 /**
  * One person's page: what they can watch (a member's limits, on a server
- * that keeps them), record history, the Seerr user, the Plex link, Reset
- * password, their passkeys, Remove limits and Delete.
+ * that keeps them), record history, the Seerr user, the Plex link, how they
+ * sign in (the link to send them, Reset password, their passkeys), Remove
+ * limits and Delete.
  */
 export function PersonPage({ id }: { id: number }) {
   const auth = useAuth()
@@ -33,6 +35,7 @@ export function PersonPage({ id }: { id: number }) {
   const person = people.users.data?.items.find((u) => u.id === id)
   // The banner after a reset or a removal, with how many passkeys went.
   const [done, setDone] = useState<{ kind: 'reset' | 'passkeys'; name: string; passkeys: number } | null>(null)
+  const [sharing, setSharing] = useState(false)
   const [resetting, setResetting] = useState(false)
   const [removingPasskeys, setRemovingPasskeys] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -72,37 +75,48 @@ export function PersonPage({ id }: { id: number }) {
       ) : removed && <Message tone="ok" title={removed.done}>{removed.doneBody}</Message>)}
     >
       {limits && <WatchSection person={person} others={people.users.data?.items ?? []} />}
-      <AccountCard titled={limits}>
-        <RecordHistoryRow id={person.id} name={person.name} on={person.recordHistory} />
-        {people.hasSeerr && <SeerrRow person={person} people={people} />}
-        {people.plex && <PlexRow person={person} people={people} />}
-        {you ? (
+      <Section title="Account">
+        <Card>
+          <RecordHistoryRow id={person.id} name={person.name} on={person.recordHistory} />
+          {people.hasSeerr && <SeerrRow person={person} people={people} />}
+          {people.plex && <PlexRow person={person} people={people} />}
+        </Card>
+      </Section>
+      <Section title="Signing in">
+        <Card>
           <ItemRow
-            title="Password"
-            detail="Your own password is changed under Account & devices."
-            control={<HrefLink href={settingsHref('account', 'password')} className="inline-flex min-h-[36px] items-center text-sm text-neutral-200 underline">Change your password</HrefLink>}
+            title={you ? 'A link for your other devices' : `A link for ${person.name}`}
+            detail={`It opens the app on this server with ${you ? 'your' : possessive(person.name)} name filled in. The password isn’t in it.`}
+            control={<Button small onClick={() => setSharing(true)}>Share how to sign in</Button>}
           />
-        ) : (
-          <ItemRow
-            title="Password"
-            detail={`Set a new one and sign ${person.name} out everywhere.${passkeys ? ' Their passkeys are removed too unless you say otherwise.' : ''}`}
-            control={<Button small guarded onClick={() => { setDone(null); setResetting(true) }}>Reset password</Button>}
-          />
-        )}
-        {you ? (
-          <ItemRow
-            title="Passkeys"
-            detail={passkeys ? `You have ${passkeys}. Yours are added and removed under Account & devices.` : 'Yours are added and removed under Account & devices.'}
-            control={<HrefLink href={settingsHref('account')} className="inline-flex min-h-[36px] items-center text-sm text-neutral-200 underline">Your passkeys</HrefLink>}
-          />
-        ) : (
-          <ItemRow
-            title="Passkeys"
-            detail={userPasskeysLine(person.name, passkeys)}
-            control={passkeys > 0 && <Button small variant="danger" guarded onClick={() => { setDone(null); setRemovingPasskeys(true) }}>Remove their passkeys…</Button>}
-          />
-        )}
-      </AccountCard>
+          {you ? (
+            <ItemRow
+              title="Password"
+              detail="Your own password is changed under Account & devices."
+              control={<HrefLink href={settingsHref('account', 'password')} className="inline-flex min-h-[36px] items-center text-sm text-neutral-200 underline">Change your password</HrefLink>}
+            />
+          ) : (
+            <ItemRow
+              title="Password"
+              detail={`Set a new one and sign ${person.name} out everywhere.${passkeys ? ' Their passkeys are removed too unless you say otherwise.' : ''}`}
+              control={<Button small guarded onClick={() => { setDone(null); setResetting(true) }}>Reset password</Button>}
+            />
+          )}
+          {you ? (
+            <ItemRow
+              title="Passkeys"
+              detail={passkeys ? `You have ${passkeys}. Yours are added and removed under Account & devices.` : 'Yours are added and removed under Account & devices.'}
+              control={<HrefLink href={settingsHref('account')} className="inline-flex min-h-[36px] items-center text-sm text-neutral-200 underline">Your passkeys</HrefLink>}
+            />
+          ) : (
+            <ItemRow
+              title="Passkeys"
+              detail={userPasskeysLine(person.name, passkeys)}
+              control={passkeys > 0 && <Button small variant="danger" guarded onClick={() => { setDone(null); setRemovingPasskeys(true) }}>Remove their passkeys…</Button>}
+            />
+          )}
+        </Card>
+      </Section>
       {!you && (
         <RemoveSection title={limits ? 'Remove' : 'Delete'}>
           {limits && <RemoveLimitsRow person={person} />}
@@ -113,6 +127,7 @@ export function PersonPage({ id }: { id: number }) {
           />
         </RemoveSection>
       )}
+      {sharing && <ShareSignInDialog name={person.name} onClose={() => setSharing(false)} />}
       {resetting && (
         <ResetPasswordDialog
           user={person}
@@ -135,12 +150,6 @@ export function PersonPage({ id }: { id: number }) {
 }
 
 type Person = { id: number; name: string; isAdmin: boolean; recordHistory: boolean; seerrUserId?: number }
-
-/** The person's own settings; headed Account once What they can watch sits above it. */
-function AccountCard({ titled, children }: { titled: boolean; children: React.ReactNode }) {
-  if (!titled) return <Card>{children}</Card>
-  return <Section title="Account"><Card>{children}</Card></Section>
-}
 
 function RecordHistoryRow({ id, name, on }: { id: number; name: string; on: boolean }) {
   const record = useSetRecordHistory()

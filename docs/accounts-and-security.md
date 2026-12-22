@@ -44,6 +44,35 @@ way. A request from its address with no header at all counts as that machine's o
 menu bar app's are, so a trusted proxy that never sends the header would make every client
 it forwards look local: check yours does.
 
+### Sending someone a link to sign in
+
+The last step of **Add a person**, and **Share how to sign in** on a person's page in
+**Settings › Users**, have a message to send them, with a link that opens the app on this
+server with their name filled in:
+
+```
+https://tv.example.net/connect#name=Riley
+```
+
+**Copy message** copies the whole message, **Copy link** the link alone, and a phone's camera
+reads the same link from the QR code. The password is in none of them: give it to the person
+yourself. The link is not a key. Anyone can open its page, which says only the server's name, as
+the sign-in page does, and the name that is in the link. That name is after the `#`, which
+browsers don't send to a server, so it is in no log.
+
+- **On a phone or tablet** the page offers **Open in WatchMyMedia**, the two stores, and watching
+  in the browser instead. What an app has to know to open the link is in
+  [Apps](apps.md#finding-and-signing-in-to-a-server).
+- **On a computer** it offers this browser, whose sign-in has the name filled in, and a QR code
+  for a phone.
+
+The link has to use an address that works where the person is. Set it once, in **Settings ›
+General › Address for people away from home**: the name of your
+[reverse proxy or Tailscale Serve](remote-access.md), such as `tv.example.net`. Every link uses
+it from then on, also one made at home. With none set, a link uses the address the admin is at,
+and says so where that reaches only people at home. The server never connects to the address and
+can't tell whether it works: open it on a phone with Wi-Fi off. Backups keep it.
+
 ### What each person can watch
 
 An admin can limit what a member watches, on the member's page under **Settings › Users**
@@ -194,10 +223,10 @@ password, removing someone's passkeys or deleting an account; saving or removing
 someone's limits, or allowing or hiding a title for them; making or downloading a
 backup; changing sign-in protection or the remote upload limit, or turning admin
 settings away from home off; adding or removing a library, changing its folder, or
-adding, moving or removing one of its folders; signing in to Plex or connecting or
-disconnecting a Plex server; adding, testing, moving or removing a tuner;
-connecting, changing, testing or removing Radarr, Sonarr or Seerr; making or revoking a
-[transcoding workers](workers.md) key; and turning
+adding, moving or removing one of its folders; changing the address for people away from
+home; signing in to Plex or connecting or disconnecting a Plex server; adding, testing,
+moving or removing a tuner; connecting, changing, testing or removing Radarr, Sonarr or
+Seerr; making or revoking a [transcoding workers](workers.md) key; and turning
 [AI features](ai.md) on, or saving or removing the server's AI key. **Settings ›
 Security** lists the same while admin settings away from home are on.
 

@@ -36,7 +36,9 @@ Fire TV.
    docker compose -f deploy/docker-compose.yml up -d
    ```
 
-   From now on, sign in at the `ts.net` address on every device, including at home.
+   From now on, sign in at the `ts.net` address on every device, including at home. Put it in
+   **Settings › General › Address for people away from home** too, so the
+   [links you send people](accounts-and-security.md#sending-someone-a-link-to-sign-in) use it.
    An `https://` address with a name is also what lets browsers use passkeys
    ([accounts and security](accounts-and-security.md#passkeys)).
    With secure cookies on, a plain `http://` address no longer keeps you signed in.
@@ -106,6 +108,10 @@ or a tunnel through a small cloud server instead.
 
 Open `https://home.watchmy.media`. Inside your home, that address only works if your
 router supports NAT loopback (hairpin NAT); otherwise use Tailscale or the LAN address.
+
+Put the address in **Settings › General › Address for people away from home**, with SWAG as
+well: the [links you send people](accounts-and-security.md#sending-someone-a-link-to-sign-in)
+then use it, also when you make them at home.
 
 **Keeping the home network safe.** Only Caddy faces the internet. The server runs as
 a regular user with read-only media mounts. Admin settings, user management and

@@ -16,6 +16,7 @@ import { useNotificationClicks } from './components/newEpisodeHooks'
 import { serverCastsLive } from './lib/liveCast'
 import { isSettingsFlow } from './lib/settingsRoutes'
 import { AppPrompt } from './components/GetApp'
+import { CONNECT_PATH } from './lib/connectLink'
 import { appPrompt, showsGetAppMenu } from './lib/getApp'
 import { ToastHost } from './components/Toast'
 import { PasskeySuggestion } from './components/PasskeySuggestion'
@@ -26,8 +27,11 @@ import { useLiveChrome } from './components/liveTV/liveChrome'
 
 export function Layout() {
   const auth = useAuth()
+  const path = useRouterState({ select: (s) => s.location.pathname })
   if (auth.status === 'loading') return <div className="grid min-h-screen place-items-center text-neutral-500">…</div>
   if (auth.status === 'setup') return <Login mode="setup" />
+  // The link people are sent opens signed out too, and looks the same signed in.
+  if (path.replace(/\/$/, '') === CONNECT_PATH) return <Outlet />
   if (auth.status === 'login') return <Login mode="login" />
   return <Shell />
 }

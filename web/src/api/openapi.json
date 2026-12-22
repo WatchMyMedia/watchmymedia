@@ -19324,6 +19324,10 @@
             "description": "MDBList turned down the stored key the last time a list was fetched with it, so lists from MDBList keep the titles they had until it accepts a key again. Forgotten when the server restarts, until the next fetch. Absent on older servers.",
             "type": "boolean"
           },
+          "outsideAddress": {
+            "description": "The address that reaches this server from anywhere, as an admin typed it and the server reads it: an origin such as https://tv.example.net. The links people are sent to sign in with use it. The server doesn't check that it works. Absent when none is kept, and on servers before API level 49.",
+            "type": "string"
+          },
           "ratingsEnabled": {
             "description": "Review scores are fetched from MDBList with the stored MDBList key and shown on movie and show pages (off until an admin turns it on). Fetching tells MDBList which titles the libraries hold. Absent on servers before API level 43.",
             "type": "boolean"
@@ -21845,6 +21849,11 @@
           "listsMdblistKey": {
             "description": "New MDBList API key, checked with MDBList before it is kept; empty string clears it; omit to keep (API level 22).",
             "maxLength": 200,
+            "type": "string"
+          },
+          "outsideAddress": {
+            "description": "The address that reaches this server from anywhere, for the links people are sent. Typed as in an app: a path, a query and a trailing dot are dropped; a name with dots and no https:// means https; an IP address, a .local name or a name without dots means http at port 27587; a typed port or scheme is kept. What names no server is refused with 422. Empty string forgets it. Changing it away from home asks for the password again (API level 49).",
+            "maxLength": 2048,
             "type": "string"
           },
           "ratingsEnabled": {

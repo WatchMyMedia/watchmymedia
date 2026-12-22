@@ -113,8 +113,9 @@ the user asks in this conversation; see Authority in the root file.
   and they are not secure contexts: `crypto.randomUUID`, `crypto.subtle`,
   the clipboard, notifications and service workers are missing there. Make
   random IDs with `randomId` from `src/lib/randomId.ts` (`pnpm lint`
-  refuses `crypto.randomUUID`), and check `window.isSecureContext` before
-  the rest.
+  refuses `crypto.randomUUID`), copy with `copyText` from
+  `src/lib/copyText.ts`, which selects and copies where the clipboard is
+  missing, and check `window.isSecureContext` before the rest.
 - **`public/reminders-sw.js`** is the service worker that shows Live TV
   reminders and new episodes of followed shows (scope `/`). It handles no
   fetches, so nothing of the app is cached or served from it; keep it that
@@ -313,6 +314,23 @@ the user asks in this conversation; see Authority in the root file.
   apps' settings searches can be held to the same cases. What is typed
   lasts while Settings is open and goes when it is left; `/` stays the
   library search's key.
+- **The link that shows someone how to sign in** (API level 49,
+  `outsideAddress`): `ShareSignIn` (`src/pages/settings/users/`) draws the
+  message, the copy buttons and the QR code, in Add a person's last step and
+  in a dialog on each person's page. It uses the address kept in Settings ›
+  General, else the page's own origin, and asks for one that works from
+  anywhere where that origin reaches only people at home (`isHomeOnly`). The
+  link's page is `/connect` (`src/pages/Connect.tsx`), drawn outside the
+  shell and before the sign-in card, signed in or not. Anyone can write such
+  a link, so its name is text only, cut to an account name's length
+  (`connectName`), and the address the page hands to the app is always the
+  page's own origin, never one from the link. The links and the message are
+  `src/lib/connectLink.ts`; reading a typed address is
+  `src/lib/serverAddress.ts`, held to the same cases as the server's
+  `settings.ParseAddress`
+  (`server/internal/settings/testdata/addresses.json`), so a rule changes in
+  both. `src/lib/qr.ts` and these pages stay out of the first bundle
+  (`src/lib/staticImports.test.ts`).
 - **What each person can watch** (API level 38, `canLimit`): the admin's
   screens are under Settings › Users (`src/pages/settings/users/Watch.tsx`
   on the person's page, `WatchFlow.tsx` for the guided setup at

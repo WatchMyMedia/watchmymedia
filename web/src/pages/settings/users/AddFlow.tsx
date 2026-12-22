@@ -3,6 +3,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { api, unwrap } from '../../../api/client'
 import { limitsCheckQuery, userLimitsQuery } from '../../../api/limits'
 import { serverQuery } from '../../../api/queries'
+import { settingsQuery } from '../../../api/settings'
 import { visibleConfirmationError, withConfirm } from '../../../api/withConfirm'
 import { FlowFrame } from '../../../components/settings/Flow'
 import { LeaveCheck } from '../../../components/settings/Dialogs'
@@ -14,7 +15,8 @@ import { addRefusal, addSteps, nameList, nameProblem, passwordProblem, possessiv
 import { usePeople } from './data'
 import { clearAddDraft, noteDeleted, setAddDraft, useAddDraft } from './store'
 import { ChoiceCounts, Ratings, RatingsAnd, Tally } from './WatchParts'
-import { DoneTick, Icon } from '../../../components/Icon'
+import { ShareSignIn } from './ShareSignIn'
+import { Icon } from '../../../components/Icon'
 
 const crumbs = settingsCrumbs('users', { label: 'Add a person' })
 const stepHref = (key: string) => settingsHref('users', 'add', key)
@@ -31,12 +33,15 @@ function useLimits() {
  * watch are only collected; Password adds them, with their limits, so there
  * is never a moment when everything is open. A role can't be changed later,
  * so it is a choice with what it means, and Admin makes Password ask for the
- * password away from home. There are no invites, so Added says what to tell them.
+ * password away from home. Added has the message to send them, with a link that
+ * opens the app on this server with their name filled in.
  */
 export function AddPersonFlow({ step: requested }: { step?: string }) {
   const go = useGo()
   const draft = useAddDraft()
   const { limits, known } = useLimits()
+  // The link on Added needs the address kept for it: read while the steps before are filled in.
+  useQuery(settingsQuery)
   const step = resolveAddStep(requested, draft, limits)
   useEffect(() => { noteDeleted(null) }, [])
   useEffect(() => {
@@ -313,18 +318,17 @@ function PasswordStep({ limits }: { limits: boolean }) {
 function AddedStep({ limits }: { limits: boolean }) {
   const draft = useAddDraft()
   const people = usePeople()
-  const [copied, setCopied] = useState(false)
   const created = draft.created
   if (!created) return null
-  const address = window.location.origin
-  const canCopy = typeof navigator !== 'undefined' && !!navigator.clipboard
   const plexConnected = people.plex?.status === 'connected'
   const next = [
+    <>The link opens the app on this server with {possessive(created.name)} name filled in. {created.name} types the password.</>,
+    <>On a TV, {created.name} opens the app, enters the address, and signs in with their phone.</>,
     people.hasSeerr && <>{created.name} can’t request yet. <HrefLink href={settingsHref('users', created.id)} className="text-neutral-100 underline">Link a Seerr user</HrefLink>.</>,
     plexConnected && <>To bring {possessive(created.name)} Plex history across, <HrefLink href={settingsHref('plex', 'link')} className="text-neutral-100 underline">link them in Plex</HrefLink>.</>,
     created.historyFailed && <>{possessive(created.name)} history is still recorded: turning it off didn’t save. <HrefLink href={settingsHref('users', created.id)} className="text-neutral-100 underline">Turn it off on their page</HrefLink>.</>,
     created.watch && <>Folders, quality and single titles {created.name} can watch are set on <HrefLink href={settingsHref('users', created.id)} className="text-neutral-100 underline">{possessive(created.name)} page</HrefLink>.</>,
-    <>Their history, Seerr user and password are on <HrefLink href={settingsHref('users', created.id)} className="text-neutral-100 underline">{possessive(created.name)} page</HrefLink>.</>,
+    !created.watch && <>Their history, Seerr user and password are on <HrefLink href={settingsHref('users', created.id)} className="text-neutral-100 underline">{possessive(created.name)} page</HrefLink>.</>,
   ].filter(Boolean)
   return (
     <FlowFrame
@@ -339,23 +343,14 @@ function AddedStep({ limits }: { limits: boolean }) {
       skip={{ label: <><Icon name="plus" size={16} />Add another person</>, onClick: clearAddDraft }}
       next={{ label: 'Back to Users', href: settingsHref('users') }}
     >
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className="rounded-xl border border-line bg-surface p-5">
-          <h3 className="font-semibold">What to tell {created.name}</h3>
-          <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm text-neutral-300 marker:text-neutral-500">
-            <li>The address: <code className="break-all text-neutral-100">{address}</code></li>
-            <li>Their name, {created.name}, and the password you chose.</li>
-            <li>On a TV, open the app and enter the code at <code className="text-neutral-100">/link</code>.</li>
-          </ul>
-          {canCopy && (
-            <div className="mt-3">
-              <Button small onClick={() => void navigator.clipboard.writeText(address).then(() => setCopied(true), () => setCopied(false))}>{copied ? <><DoneTick />Copied</> : 'Copy address'}</Button>
-            </div>
-          )}
-        </div>
-        <div className="rounded-xl border border-line bg-surface p-5">
+      <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+        <section aria-labelledby="send-sign-in" className="min-w-0 rounded-xl border border-line bg-surface p-5">
+          <h3 id="send-sign-in" className="mb-3.5 font-semibold [overflow-wrap:anywhere]">Send {created.name} how to sign in</h3>
+          <ShareSignIn name={created.name} />
+        </section>
+        <div className="min-w-0 rounded-xl border border-line bg-surface p-5">
           <h3 className="font-semibold">What happens next</h3>
-          <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm text-neutral-300 marker:text-neutral-500">
+          <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm text-neutral-300 [overflow-wrap:anywhere] marker:text-neutral-500">
             {next.map((item, i) => <li key={i}>{item}</li>)}
           </ul>
         </div>

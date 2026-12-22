@@ -12,6 +12,7 @@ import { episodeRedirect, validateBrowseSearch, validateEditSearch, validateGuid
 import { validateSetupSearch } from './lib/setupRules'
 import { settingsRedirect } from './lib/settingsRoutes'
 import { linkSearch } from './lib/appLink'
+import { CONNECT_PATH } from './lib/connectLink'
 
 // Pages most visits never open load on first use, keeping the player's
 // hls.js, settings and activity out of the first download. The router
@@ -22,6 +23,7 @@ const LiveTVLayout = lazyRouteComponent(() => import('./pages/LiveTVLayout'), 'L
 const LiveTVSettings = lazyRouteComponent(() => import('./pages/settings/LiveTV'), 'LiveTVSettings')
 const Player = lazyRouteComponent(() => import('./pages/Player'), 'Player')
 const TrailerPage = lazyRouteComponent(() => import('./pages/Trailer'), 'TrailerPage')
+const ConnectPage = lazyRouteComponent(() => import('./pages/Connect'), 'ConnectPage')
 const PersonPage = lazyRouteComponent(() => import('./pages/Person'), 'Person')
 const SettingsLayout = lazyRouteComponent(() => import('./pages/settings/SettingsLayout'), 'SettingsLayout')
 const PlaybackSettings = lazyRouteComponent(() => import('./pages/settings/Playback'), 'PlaybackSettings')
@@ -378,6 +380,9 @@ const linkRoute = createRoute({
   }, LinkDevice),
 })
 
+// The link an admin sends someone they added. Layout draws it on its own, signed in or not.
+const connectRoute = createRoute({ getParentRoute: () => rootRoute, path: CONNECT_PATH, component: ConnectPage })
+
 // Activity: each tab is its own route, with its filters in the URL.
 const activityRoute = createRoute({ getParentRoute: () => rootRoute, path: '/activity', component: ActivityLayout })
 const nowPlayingRoute = createRoute({ getParentRoute: () => activityRoute, path: '/', component: NowPlaying })
@@ -481,6 +486,7 @@ const routeTree = rootRoute.addChildren([
   liveRecordingsRoute,
   recordingPlayerRoute,
   linkRoute,
+  connectRoute,
   activityRoute.addChildren([nowPlayingRoute, historyRoute, playLogRoute, plexHistoryRoute, statsRoute, activityUsersRoute, activityUserRoute, activityDownloadsRoute]),
 ])
 
@@ -503,5 +509,7 @@ declare module '@tanstack/react-router' {
     deleted?: { title: string; season: number; which?: 'next' | 'previous' }
     /** Live TV: the view this one was opened from, so its way back is the browser's Back. */
     liveFrom?: 'guide' | 'picture'
+    /** The sign-in card: the name to fill in, from the link someone was sent. */
+    signInAs?: string
   }
 }

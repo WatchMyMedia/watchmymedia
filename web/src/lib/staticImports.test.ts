@@ -53,6 +53,15 @@ describe('what loads with what', () => {
     expect(loadsWith('/src/main.tsx').has('/src/lib/workers.ts')).toBe(false)
   })
 
+  it('keeps QR codes and the page of the link people are sent out of the first bundle', () => {
+    const first = loadsWith('/src/main.tsx')
+    expect(first.has('/src/lib/connectLink.ts')).toBe(true)
+    for (const later of ['/src/lib/qr.ts', '/src/pages/Connect.tsx', '/src/pages/settings/users/ShareSignIn.tsx']) {
+      expect(later in sources, later).toBe(true)
+      expect(first.has(later), later).toBe(false)
+    }
+  })
+
   it('keeps the look-alike table out of the Transcoding page: it loads once a machine is listed asking', () => {
     const transcoding = loadsWith('/src/pages/settings/Transcoding.tsx')
     expect(transcoding.has('/src/pages/settings/transcoding/Workers.tsx')).toBe(true)

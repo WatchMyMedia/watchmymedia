@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { healthQuery, librariesQuery, serverQuery } from '../../../api/queries'
 import { useEventState } from '../../../api/events'
@@ -7,10 +7,11 @@ import type { components } from '../../../api/schema'
 import { visibleConfirmationError } from '../../../api/withConfirm'
 import { CommandLine } from '../../../components/CommandLine'
 import { ConfirmDialog, LeaveCheck } from '../../../components/settings/Dialogs'
-import { Button, Card, Field, HubPage, ItemRow, LoadingRows, Message, NextStep, Pill, SaveBar, SaveNote, Section, Switch, fieldInput } from '../../../components/settings/Frame'
+import { Button, Card, Field, GuardedCaption, HubPage, ItemRow, LoadingRows, Message, NextStep, Pill, SaveBar, SaveNote, Section, Switch, fieldInput } from '../../../components/settings/Frame'
 import { errorText, useGo, useInstantSave } from '../../../components/settings/hooks'
 import { formatBytes, formatDate, relativeTime } from '../../../lib/format'
 import { generalLede, generalNextStep, removeKeyWords, serverNameError, tmdbDoneLine } from '../../../lib/generalSettings'
+import { ADDRESS_MISTAKE, addressNote, isHomeOnly, pageOrigin, readAddress, typedForm } from '../../../lib/serverAddress'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { dockerUpdateSteps, packageUpdateSteps, updateDownload } from '../../../lib/updates'
 import { clearNotice, peekNotice } from './notice'
@@ -46,6 +47,7 @@ export function GeneralHub() {
         </NextStep>
       )}
       <ServerNameSection s={s} />
+      <AwayAddressSection s={s} />
       <UpdatesSection />
       <TmdbSection s={s} onRemoved={setNotice} />
       <TrailersSection s={s} />
@@ -78,6 +80,58 @@ function ServerNameSection({ s }: { s: Settings }) {
           </Field>
         </div>
         {saved && !dirty && <p role="status" className="settings-fade mt-2 text-sm text-emerald-300"><DoneTick />Saved. The apps on your network see the new name within a minute.</p>}
+      </Card>
+    </Section>
+  )
+}
+
+/**
+ * The address that reaches the server from anywhere, which the links people
+ * are sent use: a typed field with the save bar. An admin who is at one now,
+ * with none kept, can keep it with one press.
+ */
+function AwayAddressSection({ s }: { s: Settings }) {
+  const update = useUpdateSettings()
+  const [draft, setDraft] = useState<string | null>(null)
+  // A mistake is said on leaving the field or saving, not while it is half typed.
+  const [checked, setChecked] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const field = useRef<HTMLInputElement>(null)
+  const kept = s.outsideAddress ?? ''
+  const here = pageOrigin()
+  const value = draft ?? typedForm(kept)
+  const address = readAddress(value)
+  const dirty = draft !== null && address !== kept
+  const note = addressNote(address, here)
+  const offer = !kept && !value.trim() && here.startsWith('https://') && !isHomeOnly(here)
+  // Both buttons that save go once it is saved, so focus goes to the field they filled in.
+  const save = (outsideAddress: string) => update.mutate({ outsideAddress }, { onSuccess: () => { setDraft(null); setChecked(false); setSaved(true); field.current?.focus() } })
+  return (
+    <Section title="Address for people away from home" setting="away-address">
+      <LeaveCheck when={dirty} what="The address you typed isn’t saved." />
+      <SaveBar dirty={dirty} saving={update.isPending} guarded saveLabel="Save address" onDiscard={() => { setDraft(null); setChecked(false); update.reset() }}
+        onSave={() => { setChecked(true); if (address !== undefined) save(address) }}
+        error={update.isError && visibleConfirmationError(update.error) ? errorText(update.error) : undefined} />
+      <Card padded>
+        <div className="max-w-md">
+          <Field label={<span className="sr-only">Address for people away from home</span>}
+            hint="The address that reaches this server from anywhere. The links you send people use it. Leave it empty if nobody watches from outside your home."
+            error={checked && address === undefined ? ADDRESS_MISTAKE : undefined}>
+            {(p) => <input {...p} ref={field} type="text" inputMode="url" value={value} maxLength={2048} placeholder="tv.example.net" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+              onChange={(e) => { setSaved(false); setChecked(false); setDraft(e.target.value) }} onBlur={() => setChecked(true)} className={fieldInput} />}
+          </Field>
+        </div>
+        <div role="status">
+          {note && <p className={`mt-2 text-sm ${note.tone === 'ok' ? 'text-emerald-300' : 'text-warn'}`}>{note.text}</p>}
+          {saved && !dirty && <p className="settings-fade mt-2 text-sm text-emerald-300"><DoneTick />Saved. {kept ? 'The links you send people use it.' : 'The links you send people use the address you’re at when you make them.'}</p>}
+        </div>
+        {offer && (
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-neutral-300">
+            <span className="[overflow-wrap:anywhere]">You’re at {typedForm(here)} now.</span>
+            <Button small guarded busy={update.isPending} busyLabel="Saving…" onClick={() => save(here)}>Use this address</Button>
+            <GuardedCaption />
+          </div>
+        )}
       </Card>
     </Section>
   )
