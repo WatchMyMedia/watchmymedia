@@ -215,7 +215,10 @@ export class AppSession {
 
   private async probe(baseUrl: string, signal: AbortSignal, timeoutMs = PROBE_MS): Promise<ServerInfo> {
     const api = bearerClient(baseUrl, { timeoutMs })
-    return unwrap(await api.GET('/api/server', { signal }))
+    const info = unwrap(await api.GET('/api/server', { signal })) as Partial<ServerInfo> | undefined
+    // An empty reply, or another program's JSON: something answered, but not a WatchMyMedia server.
+    if (typeof info?.id !== 'string') throw new SyntaxError('not a server’s reply')
+    return info as ServerInfo
   }
 
   /** Connects to the address typed on the server screen. */

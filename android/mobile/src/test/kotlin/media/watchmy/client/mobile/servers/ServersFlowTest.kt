@@ -3,6 +3,7 @@ package media.watchmy.client.mobile.servers
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -132,7 +133,10 @@ class ServersFlowTest {
         compose.onNodeWithText("Add a server").performClick()
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Step 1 of 3 · Choose a server · next: Sign in").assertIsDisplayed()
-        compose.onNodeWithText("Which server?").assertIsDisplayed()
+        // The same screen a signed-out phone opens on, in the same order.
+        compose.onNodeWithText("Connect to your server").assertIsDisplayed()
+        compose.onNodeWithTag(TestTags.SERVER_ADDRESS).assertIsFocused()
+        assertTrue("nothing is used before that isn't registered", compose.onAllNodesWithText("Used before").fetchSemanticsNodes().isEmpty())
         compose.onNodeWithText("Already added: Living room server, Cabin server, Den server, home.watchmy.media.").assertIsDisplayed()
         // The Living room server is on this network too, and is not offered again.
         assertTrue(compose.onAllNodesWithText("Living room server").fetchSemanticsNodes().isEmpty())
@@ -141,6 +145,10 @@ class ServersFlowTest {
 
         assertEquals(OfficeMini.id, current)
         compose.onNodeWithContentDescription("Step 2 of 3 · Sign in · next: Added").assertIsDisplayed()
+        compose.onNodeWithText("Sign in to Office Mac mini").assertIsDisplayed()
+        // Closing it is the way back here, so the address has no Change.
+        compose.onNodeWithText("office-mini.local:27587").assertExists()
+        compose.onNodeWithText("Change").assertDoesNotExist()
         compose.onNodeWithTag(TestTags.SIGN_IN_NAME).performTextInput("Sam")
         compose.onNodeWithTag(TestTags.SIGN_IN_PASSWORD).performTextInput("password")
         compose.onNodeWithTag(TestTags.SIGN_IN).performScrollTo().performClick()

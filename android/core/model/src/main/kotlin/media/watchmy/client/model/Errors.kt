@@ -9,6 +9,15 @@ open class ApiException(val status: Int?, message: String, cause: Throwable? = n
 class ServerTooOldException(val server: Server) :
     ApiException(null, "${server.name} runs version ${server.version}, which is too old for this app. Update the server.")
 
+/**
+ * Nothing answered at an address looked up ([ServerRepository.probe]), as
+ * against something there that isn't a server this app knows.
+ * [onLocalNetwork] when a name led to an address on the local network, as
+ * one does at home where the router answers for the server's public name:
+ * there the system can be what kept the app from it.
+ */
+class ServerUnreachableException(message: String, val onLocalNetwork: Boolean = false, cause: Throwable? = null) : ApiException(null, message, cause)
+
 /** Not signed in (or the session was revoked): show sign-in. */
 class SignedOutException : ApiException(401, "Signed out")
 

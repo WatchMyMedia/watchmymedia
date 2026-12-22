@@ -9,7 +9,7 @@ import { TextField } from '../../ui/TextField'
 import { showNote } from '../../ui/notes'
 import { addLine, alreadyAdded, alreadyAddedLine } from '../servers/serverRows'
 import { ServerAvatar } from '../servers/ServersPanel'
-import { ADDRESS_HINT, addressFailed, CONNECT_WHY, lastUsed, lookingFor, serverDetail, THIS_TV } from './startWords'
+import { ADDRESS_HINT, ADDRESS_LEDE, addressFailed, addTitle, CONNECT_WHY, lastUsed, lookingFor, serverDetail, THIS_TV } from './startWords'
 
 type Servers = Extract<StartState, { screen: 'servers' }>
 
@@ -24,10 +24,12 @@ export function StartTop({ name = true }: { name?: boolean }) {
 }
 
 /**
- * Add a server: one field with what an address looks like, Connect dimmed
- * until there is one (still focusable, and it says why), and the way back.
- * While an address is tried it says so with Cancel; one that didn't answer
- * says why in our own words, with Try again.
+ * Connecting by address: one field, Connect dimmed until there is an
+ * address (still focusable, and it says why), and the way back. It is
+ * "Connect to your server" on a TV that has none yet, with nothing to go
+ * back to, and "Add a server" from the list or the signed-in app. While an
+ * address is tried it says so with Cancel; one that didn't answer says why
+ * in our own words, with Try again.
  */
 function AddServer({ state, onBack }: { state: Servers; onBack?: () => void }) {
   const app = useApp()
@@ -37,15 +39,16 @@ function AddServer({ state, onBack }: { state: Servers; onBack?: () => void }) {
   useKeys((i) => i.action === 'down' && (document.activeElement as HTMLElement | null)?.dataset.focus === 'address' ? focus.focusId(checking ? 'cancel' : 'connect') : false)
   const typed = state.address.trim()
   const failed = !checking && state.error !== undefined
-  const words = failed ? state.error instanceof AlreadyAddedError ? { title: alreadyAddedLine(state.error.server), body: '' } : addressFailed(state.error) : undefined
+  const words = failed ? state.error instanceof AlreadyAddedError ? { title: alreadyAddedLine(state.error.server), body: '' } : addressFailed(state.error, state.address) : undefined
   const connect = () => void app.connect()
-  return <section className="start-main" aria-label="Add a server">
-    <h1 className="tv-title">Add a server</h1>
-    <p className="start-lede">Type your server’s address. WatchMyMedia on a computer or phone shows it under Settings, then Server.</p>
+  const title = addTitle(!onBack && !state.adding)
+  return <section className="start-main" aria-label={title}>
+    <h1 className="tv-title">{title}</h1>
+    <p className="start-lede">{ADDRESS_LEDE}</p>
     <div className="start-field">
       <Icon name="globe"/>
       <TextField id="address" label="Server address" type="url" value={state.address} autoFocus={!checking}
-        placeholder="home.example.net" onChange={(v) => app.editAddress(v)} onSubmit={connect}/>
+        placeholder="tv.example.net" onChange={(v) => app.editAddress(v)} onSubmit={connect}/>
     </div>
     {checking ? <p role="status" className="start-status"><span className="tv-spinner tv-spinner--big" aria-hidden="true"/>{lookingFor(state.address)}</p>
       : words ? <div role="alert" className="tv-notice tv-notice--bad start-note"><b>{words.title}</b>{words.body && <span>{words.body}</span>}</div>
@@ -66,8 +69,8 @@ function AddServer({ state, onBack }: { state: Servers; onBack?: () => void }) {
  * for whoever looks after the server, so it isn't here), then Add a
  * server. Focus starts on the one last used. A plain http address away
  * from home is warned about under the list. With no servers, or opened as
- * Add a server from the signed-in app, it is Add a server alone. There is
- * no discovery on Samsung TVs. Removing a server is in Settings.
+ * Add a server from the signed-in app, it is the address field alone.
+ * There is no discovery on these TVs. Removing a server is in Settings.
  */
 export function ServerScreen({ state }: { state: Servers }) {
   const app = useApp()
@@ -76,7 +79,11 @@ export function ServerScreen({ state }: { state: Servers }) {
   const has = state.servers.length > 0
   const [adding, setAdding] = useState(false)
   const [focused, setFocused] = useState<string>()
-  const showAdd = !has || adding || state.busy === 'address' || (state.error !== undefined && !state.busy)
+  // An address tried from another screen (Try again on one that wasn't set up) opens Add a server too, and
+  // fixing it there, which clears the failure, doesn't go back to the list.
+  const trying = state.busy === 'address' || (state.error !== undefined && !state.busy)
+  if (trying && !adding) setAdding(true)
+  const showAdd = !has || adding || trying
   const start = lastUsed(state.servers)
 
   // Return from Add a server goes back to the list, on Add a server.

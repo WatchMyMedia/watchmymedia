@@ -1,18 +1,15 @@
 package media.watchmy.client.mobile.signin
 
-import android.os.Build
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -39,14 +36,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.autofill.ContentType
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
@@ -70,24 +66,27 @@ import media.watchmy.client.mobile.components.FieldText
 import media.watchmy.client.mobile.components.FilledButton
 import media.watchmy.client.mobile.components.GoldTextButton
 import media.watchmy.client.mobile.components.IconTile
+import media.watchmy.client.mobile.components.KeyboardPaddedByContent
 import media.watchmy.client.mobile.components.TonalButton
 import media.watchmy.client.mobile.components.comeForward
-import media.watchmy.client.mobile.components.fieldColors
 import media.watchmy.client.mobile.components.openServerPage
 import media.watchmy.client.mobile.components.panel
+import media.watchmy.client.mobile.servers.ConnectFieldShape
+import media.watchmy.client.mobile.servers.ConnectBrand
+import media.watchmy.client.mobile.servers.ConnectTitle
+import media.watchmy.client.mobile.servers.connectTop
+import media.watchmy.client.mobile.servers.connectFieldColors
 import media.watchmy.client.mobile.settings.deviceWord
+import media.watchmy.client.model.ConnectWords
 import media.watchmy.client.model.DeepLink
-import media.watchmy.client.model.MIN_SERVER_VERSION
 import media.watchmy.client.model.PairingState
 import media.watchmy.client.model.PasskeyWords
 import media.watchmy.client.model.SavedServer
 import media.watchmy.client.model.displayAddress
-import media.watchmy.client.model.versionLabel
 import media.watchmy.client.ui.Inter
 import media.watchmy.client.ui.LocalAppServices
 import media.watchmy.client.ui.TestTags
 import media.watchmy.client.ui.WmmColors
-import media.watchmy.client.ui.components.BrandMark
 import media.watchmy.client.ui.components.WmmIcons
 import media.watchmy.client.presentation.signin.SignInViewModel
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -98,7 +97,9 @@ import kotlinx.coroutines.flow.first
 import media.watchmy.client.mobile.components.WithName
 
 /**
- * Password sign-in. Linking a TV needs a signed-in phone, so
+ * Sign in to the server just connected to, with the user name and password
+ * whoever runs it gave; its address is at the bottom, with Change
+ * ([showServerChange]) for another. Linking a TV needs a signed-in phone, so
  * the Link a TV row (or a watchmymedia://link deep link, [linkTv]) marks the
  * sign-in as one that goes on to Link a TV; [onLinkTv] records that.
  *
@@ -115,6 +116,9 @@ fun SignInScreen(onSwitchServer: () -> Unit, linkTv: DeepLink.LinkTv? = null, on
     val state by vm.state.collectAsStateWithLifecycle()
     val server by vm.server.collectAsStateWithLifecycle()
     val nameFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    // Username has the focus as the screen opens, so a password manager offers to fill it; the keyboard comes up once it is used.
+    var typing by remember { mutableStateOf(false) }
     // The fields hold their text; the model hears it as it is typed.
     val nameField = rememberModelTextField(state.name, state.revision, vm::setName)
     val passwordField = rememberModelTextField(state.password, state.revision, vm::setPassword)
@@ -151,200 +155,165 @@ fun SignInScreen(onSwitchServer: () -> Unit, linkTv: DeepLink.LinkTv? = null, on
         activity?.comeForward()
     }
 
-    Box(
-        Modifier.fillMaxSize().background(WmmColors.Ground).drawBehind {
-            drawRect(
-                Brush.radialGradient(
-                    0f to WmmColors.Brand.copy(alpha = 0.45f),
-                    0.7f to Color.Transparent,
-                    center = Offset(size.width * 0.9f, 0f),
-                    radius = 340.dp.toPx(),
-                ),
+    activity?.let { KeyboardPaddedByContent(it.window) }
+    BoxWithConstraints(Modifier.fillMaxSize().background(WmmColors.Ground).statusBarsPadding().navigationBarsPadding().imePadding()) {
+        Column(
+            Modifier.align(Alignment.TopCenter).widthIn(max = 508.dp).fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(
+                start = 24.dp,
+                end = 24.dp,
+                top = connectTop(underBar = !showBrand),
+            ),
+        ) {
+            if (showBrand) ConnectBrand()
+            ConnectTitle(
+                ConnectWords.signInTo(server?.server?.name ?: "your server"),
+                when {
+                    // The panel under it says what to do instead.
+                    state.setupRequired || state.onServerPage -> null
+                    state.codeSignIn -> ConnectWords.SIGN_IN_PAGE_LINE
+                    else -> ConnectWords.SIGN_IN_LINE
+                },
             )
-        },
-    ) {
-        BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-            Column(
-                Modifier.align(Alignment.TopCenter).widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(horizontal = 16.dp),
-            ) {
-                if (showBrand) {
-                    Spacer(Modifier.height(72.dp))
-                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        BrandMark(64.dp)
-                        Text(
-                            buildAnnotatedString {
-                                append("WatchMy")
-                                withStyle(SpanStyle(color = WmmColors.TextMuted, fontWeight = FontWeight.SemiBold)) { append("Media") }
-                            },
-                            style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Bold, fontSize = 26.sp, letterSpacing = (-0.52).sp, color = WmmColors.Text),
-                        )
-                    }
-                    Spacer(Modifier.height(34.dp))
-                } else {
-                    Spacer(Modifier.weight(1f).heightIn(min = 24.dp))
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Sign in", style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Bold, fontSize = 28.sp, letterSpacing = (-0.56).sp, color = WmmColors.Text))
-                        Text(
-                            when {
-                                state.setupRequired -> "once this server has its first account"
-                                state.codeSignIn && !state.onServerPage -> "with a code, approved where you're signed in"
-                                else -> "with your account on this server"
-                            },
-                            style = TextStyle(fontFamily = Inter, fontSize = 14.sp, color = WmmColors.TextMuted),
-                        )
-                    }
-                    if (state.setupRequired) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            ServerCard(server, onSwitchServer.takeIf { showServerChange })
-                            SetupPanel(server, state.checking, state.error, onCheck = { vm.checkSetup() })
-                        }
-                    } else if (state.codeSignIn) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            ServerCard(server, onSwitchServer.takeIf { showServerChange })
-                            CodePanel(
-                                state.pairing,
-                                minutes = state.codeMinutes,
-                                onNewCode = vm::newCode,
-                                onOpen = openPage,
-                                noBrowser = noBrowser,
-                                onServerPage = state.onServerPage,
-                                passkeys = state.passkeys,
-                                onUsePassword = vm::usePassword,
-                            )
-                        }
-                    } else {
-                    // The fields keep 8 dp above their rim for the floating label, so 12 here reads as the mockup's 20.
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ServerCard(server, onSwitchServer.takeIf { showServerChange }, warnNotEncrypted = true)
-                        OutlinedTextField(
-                            state = nameField,
-                            label = { Text("Username") },
-                            lineLimits = TextFieldLineLimits.SingleLine,
-                            enabled = !state.busy,
-                            textStyle = FieldText,
-                            colors = fieldColors(),
-                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Text, imeAction = ImeAction.Next),
-                            modifier = Modifier.fillMaxWidth().focusRequester(nameFocus).semantics { contentType = ContentType.Username }.testTag(TestTags.SIGN_IN_NAME),
-                        )
-                        OutlinedSecureTextField(
-                            state = passwordField,
-                            label = { Text("Password") },
-                            enabled = !state.busy,
-                            isError = state.error != null,
-                            supportingText = state.error?.let { { Text(it) } },
-                            textStyle = FieldText,
-                            colors = fieldColors(),
-                            textObfuscationMode = if (state.showPassword) TextObfuscationMode.Visible else TextObfuscationMode.RevealLastTyped,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                            onKeyboardAction = { submit() },
-                            trailingIcon = {
-                                WithName(if (state.showPassword) "Hide password" else "Show password") {
-                                    IconButton(onClick = vm::toggleShowPassword) {
-                                        Icon(
-                                            if (state.showPassword) WmmIcons.Hide else WmmIcons.Show,
-                                            contentDescription = if (state.showPassword) "Hide password" else "Show password",
-                                            modifier = Modifier.size(22.dp),
-                                        )
-                                    }
+            when {
+                state.setupRequired -> SetupPanel(server, state.checking, state.error, onCheck = { vm.checkSetup() }, modifier = Modifier.padding(top = 24.dp))
+                state.codeSignIn && state.onServerPage -> CodePanel(
+                    state.pairing,
+                    minutes = state.codeMinutes,
+                    onNewCode = vm::newCode,
+                    onOpen = openPage,
+                    noBrowser = noBrowser,
+                    onUsePassword = vm::usePassword,
+                    modifier = Modifier.padding(top = 24.dp),
+                )
+                state.codeSignIn -> ServerPageSignIn(
+                    state.pairing,
+                    onNewCode = vm::newCode,
+                    onOpen = openPage,
+                    noBrowser = noBrowser,
+                    passkeys = state.passkeys,
+                    modifier = Modifier.padding(top = 24.dp),
+                )
+                else -> {
+                    if (server?.server?.notEncrypted == true) NotEncryptedNote(Modifier.padding(top = 16.dp))
+                    LaunchedEffect(Unit) { nameFocus.requestFocus() }
+                    var focused by remember { mutableStateOf(false) }
+                    OutlinedTextField(
+                        state = nameField,
+                        label = { Text("Username") },
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        enabled = !state.busy,
+                        textStyle = FieldText,
+                        shape = ConnectFieldShape,
+                        colors = connectFieldColors(),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.None,
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Text,
+                            imeAction = ImeAction.Next,
+                            showKeyboardOnFocus = typing,
+                        ),
+                        modifier = Modifier.padding(top = 16.dp).fillMaxWidth().focusRequester(nameFocus)
+                            .onFocusChanged {
+                                if (focused && !it.isFocused) typing = true
+                                focused = it.isFocused
+                            }
+                            .semantics { contentType = ContentType.Username }.testTag(TestTags.SIGN_IN_NAME),
+                    )
+                    OutlinedSecureTextField(
+                        state = passwordField,
+                        label = { Text("Password") },
+                        enabled = !state.busy,
+                        isError = state.error != null,
+                        supportingText = state.error?.let { { Text(it) } },
+                        textStyle = FieldText,
+                        shape = ConnectFieldShape,
+                        colors = connectFieldColors(),
+                        textObfuscationMode = if (state.showPassword) TextObfuscationMode.Visible else TextObfuscationMode.RevealLastTyped,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                        onKeyboardAction = { submit() },
+                        trailingIcon = {
+                            WithName(if (state.showPassword) "Hide password" else "Show password") {
+                                IconButton(onClick = vm::toggleShowPassword) {
+                                    Icon(
+                                        if (state.showPassword) WmmIcons.Hide else WmmIcons.Show,
+                                        contentDescription = if (state.showPassword) "Hide password" else "Show password",
+                                        modifier = Modifier.size(22.dp),
+                                    )
                                 }
-                            },
-                            modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Password }.testTag(TestTags.SIGN_IN_PASSWORD),
-                        )
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        FilledButton(
-                            text = if (linkTv != null) "Sign in and link a TV" else "Sign in",
-                            onClick = submit,
-                            large = true,
-                            busy = state.busy,
-                            modifier = Modifier.fillMaxWidth().testTag(TestTags.SIGN_IN),
-                        )
-                        if (state.passkeyButton) PasskeyButton(onClick = vm::signInWithPasskey, enabled = !state.busy)
-                    }
-                    }
-                    // Linking a TV needs an account, which a server that isn't set up has none of.
-                    if (!state.setupRequired) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        HorizontalDivider(Modifier.weight(1f), color = WmmColors.Line)
-                        Text("or", style = TextStyle(fontFamily = Inter, fontSize = 13.sp, color = WmmColors.TextFaint))
-                        HorizontalDivider(Modifier.weight(1f), color = WmmColors.Line)
-                    }
-                    LinkTvRow(
-                        pending = linkTv,
-                        onClick = {
-                            onLinkTv()
-                            when {
-                                // Signed in by the code, the phone goes on to Link a TV.
-                                state.codeSignIn -> Unit
-                                state.canSubmit -> submit()
-                                nameField.text.isBlank() -> nameFocus.requestFocus()
                             }
                         },
+                        modifier = Modifier.padding(top = 4.dp).fillMaxWidth().semantics { contentType = ContentType.Password }.testTag(TestTags.SIGN_IN_PASSWORD),
                     )
-                    }
+                    FilledButton(
+                        text = if (linkTv != null) "Sign in and link a TV" else "Sign in",
+                        onClick = submit,
+                        large = true,
+                        busy = state.busy,
+                        modifier = Modifier.padding(top = 24.dp).fillMaxWidth().testTag(TestTags.SIGN_IN),
+                    )
+                    if (state.passkeyButton) PasskeyButton(onClick = vm::signInWithPasskey, enabled = !state.busy, modifier = Modifier.padding(top = 10.dp))
                 }
-                Spacer(Modifier.weight(1f).heightIn(min = 24.dp))
-                Text(
-                    "Needs server $MIN_SERVER_VERSION or newer · ${Build.MODEL ?: "Android"} · app ${services.client.version}",
-                    style = TextStyle(fontFamily = Inter, fontSize = 12.sp, color = WmmColors.TextFaint),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+            }
+            // Linking a TV needs an account, which a server that isn't set up has none of.
+            if (!state.setupRequired) {
+                LinkTvRow(
+                    pending = linkTv,
+                    onClick = {
+                        onLinkTv()
+                        when {
+                            // Signed in by the code, the phone goes on to Link a TV.
+                            state.codeSignIn -> Unit
+                            state.canSubmit -> submit()
+                            nameField.text.isBlank() -> {
+                                typing = true
+                                nameFocus.requestFocus()
+                                keyboard?.show()
+                            }
+                        }
+                    },
+                    modifier = Modifier.padding(top = 24.dp),
                 )
             }
+            Spacer(Modifier.weight(1f).heightIn(min = 24.dp))
+            server?.let { ConnectedTo(displayAddress(it.server.baseUrl), onSwitchServer.takeIf { showServerChange }) }
         }
     }
 }
 
-/**
- * The server being signed in to, with Change (the server picker). Over plain
- * http beyond this network, [warnNotEncrypted] adds that the password can be
- * read on the way.
- */
+/** At the bottom: the address the app is connected to, and Change, which goes back to ask for another. */
 @Composable
-private fun ServerCard(server: SavedServer?, onChange: (() -> Unit)?, warnNotEncrypted: Boolean = false) {
-    val notEncrypted = server?.server?.notEncrypted == true
-    Column(Modifier.fillMaxWidth().panel()) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            if (notEncrypted) IconTile(WmmIcons.Web, background = WmmColors.Line2) else IconTile(WmmIcons.Server)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(server?.server?.name ?: "No server", style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = WmmColors.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (server != null) {
-                    Text(
-                        "${displayAddress(server.server.baseUrl)} · ${versionLabel(server.server.version)}",
-                        style = TextStyle(fontFamily = Inter, fontSize = 13.sp, color = WmmColors.TextMuted),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            onChange?.let { GoldTextButton("Change", it) }
+private fun ConnectedTo(address: String, onChange: (() -> Unit)?) {
+    HorizontalDivider(color = WmmColors.Line2)
+    Row(Modifier.fillMaxWidth().heightIn(min = 72.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(WmmIcons.Done, contentDescription = null, tint = Color(0xFF4ADE80), modifier = Modifier.size(20.dp))
+        Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+            val words = TextStyle(fontFamily = Inter, fontSize = 14.sp, lineHeight = 19.sp, color = WmmColors.TextMuted)
+            Text(ConnectWords.CONNECTED_TO, style = words)
+            Text(address, style = words.copy(color = WmmColors.TextSoft), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        if (warnNotEncrypted && notEncrypted) {
-            HorizontalDivider(color = WmmColors.Line)
-            Row(Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(WmmIcons.NotEncrypted, contentDescription = null, tint = WmmColors.Warn, modifier = Modifier.padding(top = 1.dp).size(16.dp))
-                Text(
-                    buildAnnotatedString {
-                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = WmmColors.Warn)) { append("Not encrypted.") }
-                        append(" Your password and what you watch can be read on the way to this server.")
-                    },
-                    style = TextStyle(fontFamily = Inter, fontSize = 13.sp, lineHeight = 19.sp, color = WmmColors.TextSoft),
-                )
-            }
-        }
+        onChange?.let { GoldTextButton(ConnectWords.CHANGE, it) }
+    }
+}
+
+/** Over plain http beyond this network: the password can be read on the way. */
+@Composable
+private fun NotEncryptedNote(modifier: Modifier = Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(WmmIcons.NotEncrypted, contentDescription = null, tint = WmmColors.Warn, modifier = Modifier.padding(top = 1.dp).size(16.dp))
+        Text(
+            buildAnnotatedString {
+                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = WmmColors.Warn)) { append("Not encrypted.") }
+                append(" Your password and what you watch can be read on the way to this server.")
+            },
+            style = TextStyle(fontFamily = Inter, fontSize = 13.sp, lineHeight = 19.sp, color = WmmColors.TextSoft),
+        )
     }
 }
 
 /** Sign in with a passkey, under Sign in, and what it does: the server's page, where the passkey works. */
 @Composable
-private fun PasskeyButton(onClick: () -> Unit, enabled: Boolean) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+private fun PasskeyButton(onClick: () -> Unit, enabled: Boolean, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         TonalButton(PasskeyWords.SIGN_IN, onClick, Modifier.fillMaxWidth().testTag(TestTags.SIGN_IN_PASSKEY), large = true, enabled = enabled, icon = WmmIcons.Passkey)
         Text(
             PasskeyWords.signInCaption(deviceWord()),
@@ -355,14 +324,59 @@ private fun PasskeyButton(onClick: () -> Unit, enabled: Boolean) {
     }
 }
 
+private val PanelWords = TextStyle(fontFamily = Inter, fontSize = 15.sp, lineHeight = 21.sp, color = WmmColors.TextMuted)
+
+/** A code as people read it out: "KQ7 F2W", said letter by letter. */
+@Composable
+private fun CodeText(code: String, color: Color, modifier: Modifier = Modifier) {
+    Text(
+        code.chunked(3).joinToString(" "),
+        style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Bold, fontSize = 36.sp, letterSpacing = 4.sp, color = color),
+        modifier = modifier.semantics { contentDescription = "Code ${code.toList().joinToString(" ")}" },
+    )
+}
+
 /**
- * Sign-in by code: the code, and the server's page to approve it from a
- * browser that is signed in (over the app, or anywhere else); the device
- * signs itself in once it is approved. [onServerPage]: the person chose Sign
- * in with a passkey, so the panel says to sign in on the page that opens, and
- * offers a password instead. Otherwise the server checks for a browser before
- * a password sign-in, and where it has [passkeys] the panel says they work
- * on its page.
+ * Sign-in on a server that checks for a browser before a password sign-in,
+ * which an app can't show: Continue opens the server's own page over the
+ * app, the page shows the code here, and approving it there signs this
+ * device in. Where the server has [passkeys] it says they work there too.
+ */
+@Composable
+private fun ServerPageSignIn(pairing: PairingState?, onNewCode: () -> Unit, onOpen: (String) -> Unit, noBrowser: Boolean, passkeys: Boolean, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        val centred = PanelWords.copy(textAlign = TextAlign.Center)
+        when (pairing) {
+            // Its place is kept while the code is on its way, which is a moment.
+            null, PairingState.Starting -> {
+                FilledButton(ConnectWords.CONTINUE, onClick = {}, modifier = Modifier.fillMaxWidth(), large = true, busy = true)
+                Text(PasskeyWords.GETTING_CODE, style = centred)
+            }
+            is PairingState.Waiting -> {
+                FilledButton(ConnectWords.CONTINUE, onClick = { onOpen(pairing.code.ownLinkUrl) }, modifier = Modifier.fillMaxWidth(), large = true)
+                // The page's address as people read it: displayAddress leaves its query (the code) out.
+                if (noBrowser) Text(PasskeyWords.noBrowser(displayAddress(pairing.code.linkUrl)), style = centred.copy(color = WmmColors.Error))
+                Text(ConnectWords.PAGE_SHOWS_CODE, style = centred)
+                CodeText(pairing.code.code, WmmColors.Text)
+                if (passkeys) Text(PasskeyWords.PROTECTED_NOTE, style = centred.copy(fontSize = 13.sp, lineHeight = 18.sp))
+            }
+            is PairingState.Approved -> Text(PasskeyWords.CODE_ACCEPTED, style = centred.copy(color = WmmColors.Accent))
+            PairingState.Expired -> {
+                Text(PasskeyWords.CODE_RAN_OUT, style = centred.copy(color = WmmColors.Text))
+                FilledButton(PasskeyWords.NEW_CODE, onClick = onNewCode, modifier = Modifier.fillMaxWidth(), large = true)
+            }
+            is PairingState.Failed -> {
+                Text(pairing.message.ifBlank { PasskeyWords.NO_CODE }, style = centred.copy(color = WmmColors.Error))
+                FilledButton(PasskeyWords.TRY_AGAIN, onClick = onNewCode, modifier = Modifier.fillMaxWidth(), large = true)
+            }
+        }
+    }
+}
+
+/**
+ * Sign in with a passkey, on the server's page: the code it shows, to check
+ * against this one before approving, and the way back to a password. The
+ * device signs itself in once it is approved.
  */
 @Composable
 private fun CodePanel(
@@ -371,54 +385,37 @@ private fun CodePanel(
     onNewCode: () -> Unit,
     onOpen: (String) -> Unit,
     noBrowser: Boolean,
-    onServerPage: Boolean,
-    passkeys: Boolean,
     onUsePassword: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val device = deviceWord()
-    val body = TextStyle(fontFamily = Inter, fontSize = 14.sp, lineHeight = 20.sp, color = WmmColors.TextMuted)
-    val small = TextStyle(fontFamily = Inter, fontSize = 13.sp, lineHeight = 18.sp, color = WmmColors.TextMuted)
-    Column(Modifier.fillMaxWidth().panel().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (onServerPage) {
-            Text(PasskeyWords.PAGE_TITLE, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, color = WmmColors.Text))
-            Text(PasskeyWords.pageBody(device), style = body.copy(color = WmmColors.TextSoft))
-        } else {
-            Text(PasskeyWords.codeBody(device), style = body)
-        }
+    Column(modifier.fillMaxWidth().panel().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(PasskeyWords.PAGE_TITLE, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, color = WmmColors.Text))
+        Text(PasskeyWords.pageBody(deviceWord()), style = TextStyle(fontFamily = Inter, fontSize = 14.sp, lineHeight = 20.sp, color = WmmColors.TextSoft))
         when (pairing) {
-            null, PairingState.Starting -> Text(PasskeyWords.GETTING_CODE, style = TextStyle(fontFamily = Inter, fontSize = 15.sp, color = WmmColors.TextMuted))
+            null, PairingState.Starting -> Text(PasskeyWords.GETTING_CODE, style = PanelWords)
             is PairingState.Waiting -> {
-                Text(
-                    pairing.code.code.chunked(3).joinToString(" "),
-                    style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Bold, fontSize = 36.sp, letterSpacing = 4.sp, color = WmmColors.Accent),
-                    modifier = Modifier.semantics { contentDescription = "Code ${pairing.code.code.toList().joinToString(" ")}" },
-                )
-                // The page's address as people read it: displayAddress leaves its query (the code) out.
-                val address = displayAddress(pairing.code.linkUrl)
-                if (!onServerPage) Text(PasskeyWords.openWhere(address, device), style = body.copy(color = WmmColors.Text))
+                CodeText(pairing.code.code, WmmColors.Accent)
                 // This phone opens the page for its own sign-in: the page signs the browser out again after approving.
-                FilledButton(if (onServerPage) PasskeyWords.OPEN_PAGE else PasskeyWords.OPEN_LINK_PAGE, onClick = { onOpen(pairing.code.ownLinkUrl) }, modifier = Modifier.fillMaxWidth())
-                if (noBrowser) Text(PasskeyWords.noBrowser(address), style = small.copy(color = WmmColors.Error))
-                if (onServerPage) WaitLine(minutes)
+                FilledButton(PasskeyWords.OPEN_PAGE, onClick = { onOpen(pairing.code.ownLinkUrl) }, modifier = Modifier.fillMaxWidth())
+                if (noBrowser) Text(PasskeyWords.noBrowser(displayAddress(pairing.code.linkUrl)), style = PanelWords.copy(fontSize = 13.sp, lineHeight = 18.sp, color = WmmColors.Error))
+                WaitLine(minutes)
             }
-            is PairingState.Approved -> Text(PasskeyWords.CODE_ACCEPTED, style = TextStyle(fontFamily = Inter, fontSize = 15.sp, color = WmmColors.Accent))
+            is PairingState.Approved -> Text(PasskeyWords.CODE_ACCEPTED, style = PanelWords.copy(color = WmmColors.Accent))
             PairingState.Expired -> {
-                Text(PasskeyWords.CODE_RAN_OUT, style = TextStyle(fontFamily = Inter, fontSize = 15.sp, color = WmmColors.Text))
+                Text(PasskeyWords.CODE_RAN_OUT, style = PanelWords.copy(color = WmmColors.Text))
                 FilledButton(PasskeyWords.NEW_CODE, onClick = onNewCode, modifier = Modifier.fillMaxWidth())
             }
             is PairingState.Failed -> {
-                Text(pairing.message.ifBlank { PasskeyWords.NO_CODE }, style = TextStyle(fontFamily = Inter, fontSize = 15.sp, color = WmmColors.Error))
+                Text(pairing.message.ifBlank { PasskeyWords.NO_CODE }, style = PanelWords.copy(color = WmmColors.Error))
                 FilledButton(PasskeyWords.TRY_AGAIN, onClick = onNewCode, modifier = Modifier.fillMaxWidth())
             }
         }
-        if (onServerPage && pairing !is PairingState.Approved) {
+        if (pairing !is PairingState.Approved) {
             // The text buttons' words line up with the panel's, so their own padding hangs outside it.
             Row(Modifier.fillMaxWidth().offsetPanelEdges(), horizontalArrangement = Arrangement.SpaceBetween) {
                 if (pairing is PairingState.Waiting) GoldTextButton(PasskeyWords.NEW_CODE, onNewCode) else Spacer(Modifier)
                 GoldTextButton(PasskeyWords.USE_PASSWORD, onUsePassword)
             }
-        } else if (!onServerPage && passkeys) {
-            Text(PasskeyWords.PROTECTED_NOTE, style = small)
         }
     }
 }
@@ -446,9 +443,9 @@ private fun Modifier.offsetPanelEdges(): Modifier = layout { measurable, constra
  * back to the app, or Try again, asks the server whether that's done.
  */
 @Composable
-private fun SetupPanel(server: SavedServer?, checking: Boolean, error: String?, onCheck: () -> Unit) {
+private fun SetupPanel(server: SavedServer?, checking: Boolean, error: String?, onCheck: () -> Unit, modifier: Modifier = Modifier) {
     val uriHandler = LocalUriHandler.current
-    Column(Modifier.fillMaxWidth().panel().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier.fillMaxWidth().panel().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("This server isn't set up yet", style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = WmmColors.Text))
         Text(
             "It has no accounts. Open its web page to make the first one and add your libraries, then come back here and sign in with it.",
@@ -464,14 +461,14 @@ private fun SetupPanel(server: SavedServer?, checking: Boolean, error: String?, 
 
 /** "Link a TV": signs in first, then goes on to approve the TV's code. */
 @Composable
-private fun LinkTvRow(pending: DeepLink.LinkTv?, onClick: () -> Unit) {
+private fun LinkTvRow(pending: DeepLink.LinkTv?, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val subtitle = when {
         pending?.code != null -> "Sign in to approve the code ${pending.code}"
         pending != null -> "Sign in first, then enter the TV's code"
         else -> "Enter the code shown on your TV"
     }
     Row(
-        Modifier.fillMaxWidth().panel(selected = pending != null).clickable(onClick = onClick).heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier.fillMaxWidth().panel(selected = pending != null).clickable(onClick = onClick).heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {

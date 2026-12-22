@@ -1,6 +1,7 @@
 package media.watchmy.client.core.data
 
 import java.net.InetAddress
+import java.net.UnknownHostException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
@@ -11,6 +12,7 @@ import media.watchmy.client.core.data.TestServer.Companion.noContent
 import media.watchmy.client.model.ApiException
 import media.watchmy.client.model.Server
 import media.watchmy.client.model.ServerTooOldException
+import media.watchmy.client.model.ServerUnreachableException
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,6 +20,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import okhttp3.Dns
+import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 
 class ServerRepositoryTest {
@@ -92,8 +96,9 @@ class ServerRepositoryTest {
         try {
             servers.probe("127.0.0.1:1")
             fail("expected ApiException")
-        } catch (e: ApiException) {
+        } catch (e: ServerUnreachableException) {
             assertTrue(e.message, e.message!!.startsWith("Couldn't reach 127.0.0.1:1"))
+            assertTrue("an address on the local network", e.onLocalNetwork)
         }
         server.on("GET /api/server", MockResponse().setHeader("Content-Type", "text/html").setBody("<html>router</html>"))
         try {
@@ -101,7 +106,31 @@ class ServerRepositoryTest {
             fail("expected ApiException")
         } catch (e: ApiException) {
             assertTrue(e.message, e.message!!.contains("doesn't look like a WatchMyMedia server"))
+            assertFalse("something answered", e is ServerUnreachableException)
         }
+    }
+
+    @Test
+    fun `a name that isn't answered says whether it leads to the local network`() = runBlocking {
+        // Nothing listens at port 1 here: the connection is refused, as by a server that is off.
+        val names = mapOf("tv.example.net" to "127.0.0.1")
+        val dns = Dns { host -> listOf(InetAddress.getByName(names[host] ?: throw UnknownHostException(host))) }
+        Harness(httpClient = OkHttpClient.Builder().dns(dns).build()).use { h ->
+            suspend fun failure(address: String): ServerUnreachableException = try {
+                h.services.servers.probe(address)
+                throw AssertionError("expected no answer from $address")
+            } catch (e: ServerUnreachableException) {
+                e
+            }
+            assertTrue("a server's public name the router answers for at home", failure("https://tv.example.net:1/login").onLocalNetwork)
+            assertFalse("a name nobody has", failure("https://typo.example.net").onLocalNetwork)
+        }
+    }
+
+    @Test
+    fun `an address copied from the server's own pages finds the server`() = runBlocking {
+        server.on("GET /api/server", json(INFO.format(1)))
+        assertEquals("http://127.0.0.1:${server.web.port}", servers.probe(" http://127.0.0.1:${server.web.port}/movies/12?x=1#top\n").baseUrl)
     }
 
     @Test

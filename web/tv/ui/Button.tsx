@@ -25,7 +25,7 @@ export type ButtonProps = {
   pressed?: boolean
   /** Can't be pressed now: dimmed, and still focusable (Connect before an address is typed). */
   disabled?: boolean
-  /** What a press says while it is disabled ("Type an address first"). */
+  /** What a press says while it is disabled ("Enter the address first"). */
   why?: string
   /** Stands out without being the main button: a gold ring inside the pill (Recap after two weeks away). */
   standOut?: boolean

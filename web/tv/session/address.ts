@@ -1,6 +1,7 @@
 // Server addresses as people type them on the TV, and what each one means.
-// The rules follow the Android app's (core/data ServerAddress and
-// core/model Servers.kt), so the two read an address the same way.
+// The rules are the Android app's (core/data ServerAddress) and the Apple
+// apps' (ServerAddress.swift), so all three read an address the same way:
+// change one, change all three.
 
 /** The server's own port, for an address typed without one. */
 export const DEFAULT_PORT = 27587
@@ -15,31 +16,35 @@ export class AddressError extends Error {
 
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/
 const PORT = /:\d{1,5}$/
+/** A typed address in parts: http or https if typed, the host and port, and whatever follows them. */
+const TYPED = /^(?:(https?):\/\/)?([^/\\?#]+)(.*)$/i
 
 /**
  * What someone typed → the base URLs (origins) to try, in order. A port or a
  * scheme typed is kept; "192.168.1.20" and "nas.local" mean the server's own
  * port over http; a domain name without either means https (a reverse
- * proxy); plain http to a name is tried at the server's port first. Only an
- * origin is accepted: no user name, path, query or fragment.
+ * proxy); plain http to a name is tried at the server's port first.
+ *
+ * People paste a page's address, so a path, a query and a fragment are
+ * dropped, and so is the dot that can end a name: the server is never served
+ * under a path. A space inside, a user name or password and any scheme but
+ * http and https are refused.
  */
 export function addressCandidates(input: string): string[] {
-  const text = input.trim().replace(/\/+$/, '')
-  if (!text || /\s/.test(text)) throw new AddressError()
-  const schemeGiven = text.includes('://')
+  const text = input.trim()
+  const typed = /\s/.test(text) ? null : TYPED.exec(text)
+  if (!typed) throw new AddressError()
+  const [, scheme, authority, rest] = typed
+  // "ftp://nas", "https:/tv.example.net" and "https://https://…" all leave a scheme where the host goes.
+  if (authority.includes('@') || (authority.endsWith(':') && rest)) throw new AddressError()
   let url: URL
-  try { url = new URL(schemeGiven ? text : `http://${text}`) } catch { throw new AddressError() }
-  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.username || url.password
-    || url.pathname !== '/' || url.search || url.hash || !url.hostname) throw new AddressError()
-  const authority = text.slice(schemeGiven ? text.indexOf('://') + 3 : 0).split('/')[0]
-  const portGiven = PORT.test(authority) && !authority.endsWith(']')
-  const withPort = (u: URL, port: number) => { const c = new URL(u.href); c.port = String(port); return c.origin }
-  let out: string[]
-  if (portGiven || url.protocol === 'https:') out = [url.origin]
-  else if (schemeGiven) out = [withPort(url, DEFAULT_PORT), url.origin]
-  else if (isDomain(url.hostname)) out = [`https://${url.host}`]
-  else out = [withPort(url, DEFAULT_PORT)]
-  return [...new Set(out)]
+  try { url = new URL(`${scheme ?? 'http'}://${authority}`) } catch { throw new AddressError() }
+  const host = url.hostname.replace(/\.$/, '')
+  if (!host) throw new AddressError()
+  const at = (protocol: string, port: number | string = '') => new URL(`${protocol}//${host}:${port}`).origin
+  if (PORT.test(authority) || url.protocol === 'https:') return [at(url.protocol, url.port)]
+  if (scheme) return [at('http:', DEFAULT_PORT), at('http:')]
+  return [isDomain(host) ? at('https:') : at('http:', DEFAULT_PORT)]
 }
 
 /** A name with dots that is not an address or an mDNS name: probably reached through a proxy. */
@@ -99,14 +104,29 @@ export function isPrivateNetworkHost(hostname: string): boolean {
   return h === 'localhost' || h.endsWith('.local') || !h.includes('.')
 }
 
+/** The host an address is tried at first, as addressCandidates reads it. */
+function firstTried(address: string): URL | undefined {
+  try { return new URL(addressCandidates(address)[0]) } catch { return undefined }
+}
+
+/**
+ * Whether a typed address is one only the server's own network reaches. A
+ * carrier-grade NAT address (100.64/10) is not: it is what Tailscale gives a
+ * machine, and it answers from anywhere the TV is on the same tailnet.
+ */
+export function isHomeOnly(address: string): boolean {
+  const url = firstTried(address)
+  if (url === undefined || !isPrivateNetworkHost(url.hostname)) return false
+  const v4 = ipv4(url.hostname)
+  return !(v4 && v4[0] === 100 && v4[1] >= 64 && v4[1] <= 127)
+}
+
 /**
  * Plain http to a host beyond this network, so passwords, tokens and video
  * cross the internet unencrypted: "Not encrypted". Without a scheme an
  * address is read as addressCandidates would try it first.
  */
 export function isNotEncrypted(address: string): boolean {
-  let first: string
-  try { first = addressCandidates(address)[0] } catch { return false }
-  const url = new URL(first)
-  return url.protocol === 'http:' && !isPrivateNetworkHost(url.hostname)
+  const url = firstTried(address)
+  return url !== undefined && url.protocol === 'http:' && !isPrivateNetworkHost(url.hostname)
 }

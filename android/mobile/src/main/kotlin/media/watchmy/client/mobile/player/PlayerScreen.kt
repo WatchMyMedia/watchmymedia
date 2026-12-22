@@ -1,5 +1,6 @@
 package media.watchmy.client.mobile.player
 
+import media.watchmy.client.mobile.components.KeyboardPaddedByContent
 import media.watchmy.client.presentation.player.SceneViewModel
 import media.watchmy.client.model.SceneAsk
 import media.watchmy.client.model.SceneQuestion

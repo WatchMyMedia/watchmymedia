@@ -523,11 +523,12 @@ didn't start.
   where nothing takes focus. From the TV rail, `KEYCODE_TAB` moves focus into
   the content when `DPAD_RIGHT` doesn't.
 - `adb shell input text` scrambles fast input in Compose fields: type a
-  character at a time. The sign-in screen's title and button are both "Sign
-  in", so submit with `input keyevent 66`.
+  character at a time. Submit the address or the password with `input
+  keyevent 66`: the keyboard can cover the button.
 - Reach a server on this Mac at `10.0.2.2:<port>`, or `adb reverse tcp:<port>
   tcp:<port>` and `127.0.0.1:<port>`; loopback needs no local network
-  permission, so it also tests Android 17's "Not now" case.
+  permission, so it also tests Android 17 without it. `10.0.2.2` does need
+  it, so it tests what the app says and asks then.
 - The emulator's software decoders can't keep up with 1080p: test playback at
   720p or smaller. On this Mac the `android-37.0` image's video decoders
   (`c2.goldfish.*`) fail on their first buffer ("Failed to send buffer with

@@ -57,6 +57,7 @@ import media.watchmy.client.model.SegmentKind
 import media.watchmy.client.model.Server
 import media.watchmy.client.model.ServerRepository
 import media.watchmy.client.model.ServerSwitch
+import media.watchmy.client.model.ServerUnreachableException
 import media.watchmy.client.model.SkipMode
 import media.watchmy.client.model.StreamQuality
 import media.watchmy.client.model.FOLLOWS_API_LEVEL
@@ -192,7 +193,7 @@ class FakeServerRepository(signedIn: Boolean = true, several: Boolean = true) : 
         val a = address.trim()
         if (a.isEmpty() || a.contains(' ')) throw ApiException(null, "That doesn't look like a server address.")
         val found = listOf(LivingRoom, OfficeMini, RemoteHome, Cabin, Den, MediaServer, OldNas).firstOrNull { a in it.baseUrl } ?: LivingRoom
-        if (found.id in unreachable) throw ApiException(null, "Couldn't reach $a. Check the address and that the server is running.")
+        if (found.id in unreachable) throw ServerUnreachableException("Couldn't reach $a. Check the address and that the server is running.")
         return found
     }
 
