@@ -112,12 +112,20 @@ var crossSite = http.NewCrossOriginProtection()
 // another site made. Starting a pairing is let through from any origin
 // (sameOrigin), since it carries no credentials, so such a page can start
 // them for whoever visits it, from the visitor's address; they count apart
-// from the address's own (auth.FromOtherSite). The apps send neither
-// header and the packaged TV apps' pages say which they are
-// (fromPackagedApp): both count as the address's own, as before. Any other
-// page with no origin counts as another site's, which a frame on a site is.
+// from the address's own (auth.FromOtherSite). These count as the
+// address's own, as before:
+//   - the apps, which send neither header;
+//   - a packaged TV app's page that sends Origin: file://, or no origin
+//     with the TV app's User-Agent (fromPackagedApp);
+//   - a packaged TV app's page that sends no Origin at all, which the LG
+//     app's page does with Sec-Fetch-Site: cross-site at an https or
+//     loopback address. It sends JSON, which no site's page can send
+//     without Origin (packagedPageWrite).
+//
+// Any other page with no origin counts as another site's, which a frame on
+// a site is, and so does a start with no Origin that isn't JSON.
 func fromOtherSitesPage(r *http.Request) bool {
-	if r == nil || fromPackagedApp(r) {
+	if r == nil || fromPackagedApp(r) || packagedPageWrite(r) {
 		return false
 	}
 	return crossSite.Check(r) != nil

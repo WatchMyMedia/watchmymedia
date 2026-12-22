@@ -50,6 +50,12 @@ const (
 	// they were opened: open them again.
 	limitsChangedType = problemBase + "limits-changed"
 
+	// crossOriginRefusedType: 403, a write from another origin's page that
+	// could act with the browser's own sign-in (sameOrigin). A TV app's
+	// page that gets it on a password sign-in is talking to a server that
+	// doesn't take one from it: it signs in with a code.
+	crossOriginRefusedType = problemBase + "cross-origin-refused"
+
 	// signInCheckFailedType: 403, the sign-in check's token didn't pass:
 	// show the check again.
 	signInCheckFailedType = problemBase + "sign-in-check-failed"

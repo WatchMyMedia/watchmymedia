@@ -27,6 +27,8 @@ export type Problem =
   | 'passkey-address'
   /** 403: added and removed only from a browser. */
   | 'passkey-browser-only'
+  /** 403: a write from a page on another origin that could act with the browser's own sign-in. */
+  | 'cross-origin-refused'
   /** 403: the check that you're not a bot didn't pass. */
   | 'sign-in-check-failed'
   /** 503: the check's company couldn't be asked. */
@@ -64,7 +66,7 @@ const KNOWN: ReadonlySet<string> = new Set<Problem>([
   'passkey-unknown', 'passkey-refused', 'passkey-ceremony-gone', 'passkeys-off', 'passkey-limit', 'passkey-taken', 'passkey-not-verified',
   'passkey-address', 'passkey-browser-only', 'sign-in-check-failed', 'sign-in-check-unavailable', 'sign-in-check-over-quota', 'confirm-password',
   'limits-changed', 'push-endpoint', 'push-limit', 'worker-address', 'worker-joined', 'worker-key-configured', 'placement-configured',
-  'wrong-code', 'approval-ended', 'approval-needs-admin',
+  'wrong-code', 'approval-ended', 'approval-needs-admin', 'cross-origin-refused',
 ])
 
 /** The problem a refusal names, or undefined for none, another error, or a type this page doesn't know. */

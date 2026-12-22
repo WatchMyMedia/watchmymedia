@@ -72,6 +72,13 @@ func TestPlaybackPlacesConversions(t *testing.T) {
 	if r.StatusCode < 500 {
 		t.Fatalf("a play whose run failed: %d %s", r.StatusCode, r.Body)
 	}
+	// The session that took the place gives it back once its runs have
+	// stopped, which can be after the reply: a failed start stops its
+	// session without waiting for a run, here or on a worker, to end, and
+	// a worker's place stays held until its run has.
+	for deadline := time.Now().Add(10 * time.Second); a.released.Load() == 0 && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+	}
 	if a.asked.Load() != 1 || a.released.Load() != 1 {
 		t.Fatalf("asked for %d places, %d given back", a.asked.Load(), a.released.Load())
 	}

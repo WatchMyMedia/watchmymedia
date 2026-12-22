@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"mime"
 	"net/http"
 	"reflect"
 	"slices"
@@ -466,7 +467,7 @@ func schemaName(t reflect.Type, hint string) string {
 // makes on behalf of another site, including a sibling subdomain, which
 // SameSite=Lax cookies do not stop (CSRF). Browsers say where a request
 // comes from in Sec-Fetch-Site or Origin; native apps and scripts send
-// neither and are not affected. Three kinds of request from another origin
+// neither and are not affected. Four kinds of request from another origin
 // may write, since none can act with the browser's own sign-in:
 //   - from trusted origins (Cast receiver pages): they get no cookies,
 //     since CORS never allows credentials, and act with the cast token they
@@ -482,7 +483,9 @@ func schemaName(t reflect.Type, hint string) string {
 //     get to try a password or set the server up by adding one;
 //   - starting and claiming a pairing, which carry no credentials; starts
 //     from another site's page count apart from the address's own
-//     (fromOtherSitesPage), so such a page can't use up its visitors'.
+//     (fromOtherSitesPage), so such a page can't use up its visitors';
+//   - a password sign-in from a packaged TV app's page
+//     (packagedPasswordSignIn), which no web page can send.
 func sameOrigin(trusted []string) func(http.Handler) http.Handler {
 	p := http.NewCrossOriginProtection()
 	for _, o := range trusted {
@@ -495,7 +498,7 @@ func sameOrigin(trusted []string) func(http.Handler) http.Handler {
 	p.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/problem+json")
 		w.WriteHeader(http.StatusForbidden)
-		_ = json.NewEncoder(w).Encode(map[string]any{"title": "Forbidden", "status": http.StatusForbidden, "detail": "cross-origin request refused"})
+		_ = json.NewEncoder(w).Encode(map[string]any{"type": crossOriginRefusedType, "title": "Forbidden", "status": http.StatusForbidden, "detail": "cross-origin request refused"})
 	}))
 	return func(next http.Handler) http.Handler {
 		checked := p.Handler(next)
@@ -504,9 +507,64 @@ func sameOrigin(trusted []string) func(http.Handler) http.Handler {
 				next.ServeHTTP(w, r)
 				return
 			}
+			if packagedPasswordSignIn(r) {
+				next.ServeHTTP(w, r)
+				return
+			}
 			checked.ServeHTTP(w, r)
 		})
 	}
+}
+
+// packagedPasswordSignIn reports whether r is a password sign-in that a
+// packaged TV app's page sent, which signs in with nothing the browser
+// holds: a JSON body (jsonBody), with Origin: file:// (packagedAppOrigin),
+// an origin no site has, or with no Origin at all (packagedPageWrite).
+//
+// To a server at a plain http address the same page sends neither Origin
+// nor Sec-Fetch-Site (browsers send Sec-Fetch-* only to https and loopback
+// addresses), which CrossOriginProtection lets through by itself, whatever
+// the body.
+// A page that gives its origin as null (opaqueOrigin) is still refused,
+// whatever it says it is: a frame on any site sends that too, and the TV
+// app's User-Agent (tvAppAgent) is not enough to let a site's frame try
+// passwords from its visitors' addresses.
+func packagedPasswordSignIn(r *http.Request) bool {
+	if r.Method != http.MethodPost || r.URL.Path != loginPath {
+		return false
+	}
+	origin := r.Header["Origin"]
+	return packagedPageWrite(r) || jsonBody(r) && len(origin) == 1 && origin[0] == packagedAppOrigin
+}
+
+// packagedPageWrite reports whether r is a write as the LG app's page
+// sends it from webOS, a JSON body with no Origin. In LG's webOS TV
+// Simulator that page sends no Origin, with Sec-Fetch-Site: cross-site, to
+// a server at an https or loopback address, which CrossOriginProtection
+// takes for another site's page. No site's page can send it:
+//   - a browser puts Origin on every request a page makes to another
+//     origin that isn't a GET or a HEAD, as "null" if nothing else;
+//   - where something takes that header away (a proxy that clears it, a
+//     privacy extension, a browser set not to send it), the page still
+//     can't send Content-Type: application/json to another origin without
+//     a preflight, which apiCORS answers only for the packaged apps' and
+//     the Cast receivers' origins. Without one a page sends no content
+//     type (a fetch with mode no-cors), text/plain or a form's, and huma
+//     reads a body with no content type as JSON: so the type is checked.
+func packagedPageWrite(r *http.Request) bool {
+	_, sent := r.Header["Origin"]
+	return !sent && jsonBody(r)
+}
+
+// jsonBody reports whether r says its body is JSON, by one Content-Type
+// whose media type is application/json, with any parameters (charset).
+func jsonBody(r *http.Request) bool {
+	ct := r.Header.Values("Content-Type")
+	if len(ct) != 1 {
+		return false
+	}
+	media, _, err := mime.ParseMediaType(ct[0])
+	return err == nil && media == "application/json"
 }
 
 // packagedAppOrigin is the origin of the packaged TV apps' pages: Samsung's

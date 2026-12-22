@@ -449,7 +449,7 @@ func registerAuth(h huma.API, deps Deps) {
 	huma.Register(h, huma.Operation{
 		OperationID: "login",
 		Method:      http.MethodPost,
-		Path:        Prefix + "/auth/login",
+		Path:        loginPath,
 		Summary:     "Sign in",
 		Description: "401 for a wrong name or password alike; 429 with Retry-After after repeated failures for a name or from an address. " +
 			"While sign-in protection is on (/auth/status has a challenge: Cloudflare Turnstile or Google reCAPTCHA) every password sign-in needs challengeToken (or turnstileToken): 403 when it does not pass, 503 when the check's provider cannot be reached or, for reCAPTCHA, Google's free checks for the month are used up. " +
@@ -940,13 +940,16 @@ func approvalEnded(status int, err error) error {
 	return err
 }
 
+// loginPath is the password sign-in.
+const loginPath = Prefix + "/auth/login"
+
 // exemptPath lists API paths that work without a session.
 func exemptPath(p string) bool {
 	if !strings.HasPrefix(p, Prefix+"/") {
 		return true // SPA assets and routes
 	}
 	switch p {
-	case Prefix + "/health", Prefix + "/auth/status", Prefix + "/auth/login", Prefix + "/setup", Prefix + "/playback/local", DocsPath, OpenAPIPath + ".json", OpenAPIPath + ".yaml",
+	case Prefix + "/health", Prefix + "/auth/status", loginPath, Prefix + "/setup", Prefix + "/playback/local", DocsPath, OpenAPIPath + ".json", OpenAPIPath + ".yaml",
 		pairStartPath, pairClaimPath, Prefix + "/server", passkeySignInOptionsPath, passkeySignInPath,
 		restoreKeySignInOptionsPath, restoreKeySignInPath:
 		return true

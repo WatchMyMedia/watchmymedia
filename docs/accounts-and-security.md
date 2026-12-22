@@ -290,7 +290,9 @@ Mac app.
   their watch history, statistics and active playback tracking.
 - **Cross-site requests.** POST, PUT, PATCH and DELETE requests that a browser sends
   for another site are refused, including a sibling subdomain. Apps and scripts,
-  which send no `Origin` or `Sec-Fetch-Site`, are not affected.
+  which send no `Origin` or `Sec-Fetch-Site`, are not affected, and neither are
+  the Samsung and LG TV apps, whose pages run from the TV itself: they sign in
+  with a code or a password, then send their device's token.
 - **Errors** from the database or the filesystem reach clients as a bare 500. The
   detail goes to the server log with the request ID.
 

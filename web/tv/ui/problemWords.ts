@@ -1,3 +1,5 @@
+import { ApiError } from '../../src/api/client'
+import { problemOf } from '../../src/api/problems'
 import { AddressError } from '../session/address'
 
 export type Words = { title: string; body: string }
@@ -45,11 +47,33 @@ export function titleGoneWords(error: unknown, kind: 'movie' | 'show'): Words | 
   return { title: `This ${kind} isn’t here any more`, body: 'It may have been removed from the server.' }
 }
 
-/** The password form's own words: a wrong password is a 401 here, not a lost session. */
+/**
+ * The password form's own words: a wrong password is a 401 here, not a lost
+ * session. A 403 is the browser check unless the server says it refuses a
+ * password from this TV's page, as one from before the TV apps could sign
+ * in with a password from their own page does at an https address. Servers
+ * name that refusal with a type, and those from before the type say it with
+ * the same words every time, which are only compared here, never shown.
+ * Servers from before types refuse a failed check with a bare 403 too: the
+ * TV hides the form while a check is on, so it gets one only when an admin
+ * turns a check on while the form is open.
+ */
 export function signInWords(error: unknown): string {
   const status = statusOf(error)
   if (status === 401) return 'That name and password don’t match. Check them and try again.'
   if (status === 429) return 'Too many tries. Wait a minute, then try again.'
+  if (status === 403 && refusesThisPage(error)) return 'This server doesn’t take a password from this TV. Use a code instead.'
   if (status === 403) return 'This server wants a browser check before a password sign-in. Use a code instead.'
   return problemWords(error).body
+}
+
+/** The words of the server's cross-origin refusal, the same on every server. */
+const CROSS_ORIGIN_REFUSED = 'cross-origin request refused'
+
+/** Whether a 403 is the server's refusal of a write from another origin's page, named or, before the type, by its words. */
+function refusesThisPage(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return false
+  if (error.type !== undefined) return problemOf(error) === 'cross-origin-refused'
+  const problem = error.problem as { detail?: unknown } | null | undefined
+  return problem?.detail === CROSS_ORIGIN_REFUSED
 }

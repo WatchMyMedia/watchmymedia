@@ -125,6 +125,12 @@ func TestRefusalsCarryTheirProblemType(t *testing.T) {
 		check(t, "Cloudflare down", login("XXXX.DUMMY.TOKEN.XXXX"), http.StatusServiceUnavailable, signInCheckUnavailableType)
 	})
 
+	t.Run("cross-origin", func(t *testing.T) {
+		srv := newTestServer(t)
+		check(t, "a password sign-in from another site's page", doJSON(t, nil, http.MethodPost, srv.URL+"/api/auth/login", `{"name":"admin","password":"x"}`, nil,
+			"Origin", "https://elsewhere.example", "Sec-Fetch-Site", "cross-site"), http.StatusForbidden, crossOriginRefusedType)
+	})
+
 	t.Run("limits", func(t *testing.T) {
 		srv := newTestServer(t)
 		_, member := securityTestUser(t, srv, "member")
@@ -230,7 +236,7 @@ func TestRefusalsCarryTheirProblemType(t *testing.T) {
 	for _, typ := range []string{workerAddressType, workerJoinedType, wrongCodeType, approvalEndedType, approvalNeedsAdminType, workerKeyConfiguredType, placementConfiguredType, restoreKeysOffType, restoreKeyDeviceOnlyType, restoreKeyCeremonyGoneType, restoreKeyTakenType, restoreKeyInvalidType, restoreKeyUnknownType, restoreKeyRefusedType,
 		aiUnavailableType, confirmPasswordType, passkeyUnknownType, passkeyRefusedType, passkeyCeremonyGoneType, passkeysOffType, passkeyLimitType,
 		passkeyTakenType, passkeyNotVerifiedType, passkeyAddressType, passkeyBrowserOnlyType, signInCheckFailedType, signInCheckUnavailableType, signInCheckOverQuotaType, limitsChangedType,
-		pushEndpointType, pushLimitType} {
+		pushEndpointType, pushLimitType, crossOriginRefusedType} {
 		if !seen[typ] {
 			t.Errorf("no refusal checked for %s", typ)
 		}
