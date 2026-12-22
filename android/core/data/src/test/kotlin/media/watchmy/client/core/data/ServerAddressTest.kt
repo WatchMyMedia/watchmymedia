@@ -91,4 +91,44 @@ class ServerAddressTest {
         assertNull("not the server's info", r("http://home.example.net", "https://home.example.net/login"))
         assertNull(ServerAddress.redirectedBase("http://home.example.net", null))
     }
+
+    @Test
+    fun `an address is read as it will be tried, with nothing in it but the server`() {
+        fun read(s: String) = ServerAddress.read(s)?.let { listOf(it.shown, it.typed) }
+        fun same(s: String) = listOf(s, s)
+        assertEquals(same("tv.example.net"), read("https://tv.example.net"))
+        assertEquals(same("tv.example.net"), read("tv.example.net"))
+        assertEquals("only the server, not what else was in it", same("tv.example.net"), read("https://TV.example.net/login?token=abc123#top"))
+        assertEquals(same("192.168.1.20:27587"), read("http://192.168.1.20:27587"))
+        assertEquals(same("192.168.1.20:27587"), read("192.168.1.20"))
+        assertEquals(same("[fd00::5]:8080"), read("http://[fd00::5]:8080/web"))
+        // The https:// is left out of what is shown, and kept where typing it again without would mean http.
+        assertEquals(listOf("tv.example.net:8443", "https://tv.example.net:8443"), read("https://tv.example.net:8443"))
+        assertEquals(listOf("nas.local", "https://nas.local"), read("https://nas.local"))
+        // Tried at two ports, so it names neither.
+        assertEquals(listOf("nas.local", "http://nas.local"), read("http://nas.local"))
+        assertEquals("a name that reads like another is shown for what it is", same("xn--80ak6aa92e.example"), read("https://\u0430\u0440\u0440\u04cf\u0435.example"))
+        for (refused in listOf("", "tv example", "sam@tv.example.net", "https://tv.example.net@evil.example", "ftp://nas.local", "watchmymedia://link?code=KQ7F2W", "javascript:alert(1)", "tv.example.net:99999", "a".repeat(400) + ".example")) {
+            assertNull("“$refused”", ServerAddress.read(refused))
+        }
+    }
+
+    @Test
+    fun `plain http beyond this network keeps its http in view`() {
+        fun read(s: String) = ServerAddress.read(s)!!
+        for (open in listOf("http://tv.example.net", "http://tv.example.net:8080", "http://203.0.113.5:27587")) {
+            assertEquals(open, read(open).shown)
+            assertEquals(true, read(open).notEncrypted)
+        }
+        assertEquals("a port without a scheme is http", "http://tv.example.net:8443", read("tv.example.net:8443").shown)
+        for (kept in listOf("https://tv.example.net", "http://192.168.1.20:27587", "http://nas.local", "nas")) assertEquals(kept, false, read(kept).notEncrypted)
+    }
+
+    @Test
+    fun `an address typed again as it was read is tried in the same places`() {
+        listOf(
+            "tv.example.net", "https://tv.example.net/login", "https://tv.example.net:8443", "tv.example.net:8443", "http://tv.example.net", "http://tv.example.net:80",
+            "http://tv.example.net:27587", "192.168.1.20", "http://192.168.1.20", "http://192.168.1.20:80", "https://192.168.1.20", "nas", "http://nas", "https://nas.local", "[fe80::1]", "https://[fe80::1]:8443",
+        ).forEach { given -> assertEquals("“$given”", c(given), c(ServerAddress.read(given)!!.typed)) }
+    }
 }

@@ -88,6 +88,7 @@ import media.watchmy.client.ui.LocalAppServices
 import media.watchmy.client.ui.TestTags
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.WmmIcons
+import media.watchmy.client.presentation.signin.LinkedName
 import media.watchmy.client.presentation.signin.SignInViewModel
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextObfuscationMode
@@ -102,6 +103,8 @@ import media.watchmy.client.mobile.components.WithName
  * ([showServerChange]) for another. Linking a TV needs a signed-in phone, so
  * the Link a TV row (or a watchmymedia://link deep link, [linkTv]) marks the
  * sign-in as one that goes on to Link a TV; [onLinkTv] records that.
+ * [linkedName] is the user name a link to this server came with: the form has
+ * it filled in, and starts at the password.
  *
  * Where the server has passkeys at this address, Sign in with a passkey
  * under the form signs in by code on the server's own page, which opens in a
@@ -110,7 +113,14 @@ import media.watchmy.client.mobile.components.WithName
  * app comes back in front of the page.
  */
 @Composable
-fun SignInScreen(onSwitchServer: () -> Unit, linkTv: DeepLink.LinkTv? = null, onLinkTv: () -> Unit = {}, showServerChange: Boolean = true, showBrand: Boolean = true) {
+fun SignInScreen(
+    onSwitchServer: () -> Unit,
+    linkTv: DeepLink.LinkTv? = null,
+    onLinkTv: () -> Unit = {},
+    showServerChange: Boolean = true,
+    showBrand: Boolean = true,
+    linkedName: LinkedName? = null,
+) {
     val services = LocalAppServices.current
     val vm = viewModel { SignInViewModel(services.auth, services.servers) }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -122,6 +132,7 @@ fun SignInScreen(onSwitchServer: () -> Unit, linkTv: DeepLink.LinkTv? = null, on
     // The fields hold their text; the model hears it as it is typed.
     val nameField = rememberModelTextField(state.name, state.revision, vm::setName)
     val passwordField = rememberModelTextField(state.password, state.revision, vm::setPassword)
+    LaunchedEffect(vm, linkedName) { linkedName?.let(vm::fillName) }
     val submit = {
         vm.setName(nameField.text.toString())
         vm.setPassword(passwordField.text.toString())
@@ -195,7 +206,10 @@ fun SignInScreen(onSwitchServer: () -> Unit, linkTv: DeepLink.LinkTv? = null, on
                 )
                 else -> {
                     if (server?.server?.notEncrypted == true) NotEncryptedNote(Modifier.padding(top = 16.dp))
-                    LaunchedEffect(Unit) { nameFocus.requestFocus() }
+                    val passwordFocus = remember { FocusRequester() }
+                    LaunchedEffect(Unit) { if (linkedName == null) nameFocus.requestFocus() }
+                    // With the name filled in by a link the password is all there is to type, so the keyboard comes up for it.
+                    LaunchedEffect(linkedName) { if (linkedName != null) passwordFocus.requestFocus() }
                     var focused by remember { mutableStateOf(false) }
                     OutlinedTextField(
                         state = nameField,
@@ -242,7 +256,7 @@ fun SignInScreen(onSwitchServer: () -> Unit, linkTv: DeepLink.LinkTv? = null, on
                                 }
                             }
                         },
-                        modifier = Modifier.padding(top = 4.dp).fillMaxWidth().semantics { contentType = ContentType.Password }.testTag(TestTags.SIGN_IN_PASSWORD),
+                        modifier = Modifier.padding(top = 4.dp).fillMaxWidth().focusRequester(passwordFocus).semantics { contentType = ContentType.Password }.testTag(TestTags.SIGN_IN_PASSWORD),
                     )
                     FilledButton(
                         text = if (linkTv != null) "Sign in and link a TV" else "Sign in",
@@ -297,7 +311,7 @@ private fun ConnectedTo(address: String, onChange: (() -> Unit)?) {
 
 /** Over plain http beyond this network: the password can be read on the way. */
 @Composable
-private fun NotEncryptedNote(modifier: Modifier = Modifier) {
+internal fun NotEncryptedNote(modifier: Modifier = Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(WmmIcons.NotEncrypted, contentDescription = null, tint = WmmColors.Warn, modifier = Modifier.padding(top = 1.dp).size(16.dp))
         Text(

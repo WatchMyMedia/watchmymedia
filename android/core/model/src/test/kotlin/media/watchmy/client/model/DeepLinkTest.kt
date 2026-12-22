@@ -100,4 +100,43 @@ class DeepLinkTest {
         assertNull(DeepLink.open(DeepLink.widgetHome("viewer-a"), "viewer-b"))
         assertEquals("viewer-a", DeepLink.launcherAccount(DeepLink.widgetHome("viewer-a")))
     }
+
+    @Test fun `a link to a server carries its address and maybe a user name`() {
+        assertEquals(
+            DeepLink.Connect("https://tv.harbourhouse.example", "Riley"),
+            DeepLink.parse("watchmymedia://connect?address=https%3A%2F%2Ftv.harbourhouse.example&name=Riley"),
+        )
+        assertEquals("written by hand", DeepLink.Connect("tv.harbourhouse.example"), DeepLink.parse("watchmymedia://connect?address=tv.harbourhouse.example"))
+        assertEquals(DeepLink.Connect("http://192.168.1.20:27587", "Zoë Ng"), DeepLink.parse("WatchMyMedia://Connect/?name=Zo%C3%AB%20Ng&address=http%3A%2F%2F192.168.1.20%3A27587"))
+        assertEquals("what it doesn't know is ignored", DeepLink.Connect("tv.example.net", "Riley"), DeepLink.parse("watchmymedia://connect?address=tv.example.net&password=hunter2&code=KQ7F2W&name=Riley&play=1#x"))
+        // Another app's link inside is only an address, for the address rules to refuse.
+        assertEquals(DeepLink.Connect("watchmymedia://link?code=KQ7F2W"), DeepLink.parse("watchmymedia://connect?address=watchmymedia%3A%2F%2Flink%3Fcode%3DKQ7F2W"))
+        for (none in listOf("watchmymedia://connect", "watchmymedia://connect?name=Riley", "watchmymedia://connect?address=", "watchmymedia://connect?address=%zz", "https://tv.example.net/connect?address=tv.example.net")) {
+            assertNull(none, DeepLink.parse(none))
+        }
+    }
+
+    @Test fun `a link's user name is text alone, and no longer than a name can be`() {
+        fun name(encoded: String) = (DeepLink.parse("watchmymedia://connect?address=tv.example.net&name=$encoded") as DeepLink.Connect).name
+        for (empty in listOf("", "%20", "%0A%09", "%E2%80%AE", "%00")) assertNull("“$empty”", name(empty))
+        assertEquals("Riley", name("%20%0ARi%00ley%0D%0A"))
+        assertEquals("nothing that turns the words around", "Riley", name("%E2%80%AERiley%E2%80%AC"))
+        assertEquals("Anna-Lena O'Shea", name("Anna-Lena%20O%27Shea"))
+        assertEquals("a".repeat(64), name("a".repeat(65)))
+        assertEquals("cut, and trimmed again", "a".repeat(63), name("a".repeat(63) + "%20%20b"))
+        assertEquals("a picture is one character, never half of one", "\uD83C\uDFAC".repeat(64), name("%F0%9F%8E%AC".repeat(70)))
+    }
+
+    @Test fun `a link to a server is no account's, whatever is written in it`() {
+        val living = SavedServer(Server("living", "Living", "http://living.local:27587", "1.0.0", 30), "Sam", signedIn = false, 0, 1)
+        val cabin = living.copy(server = living.server.copy(id = "cabin"), signedIn = true)
+        for (start in listOf("watchmymedia://connect", "watchmymedia://CONNECT/", "watchmymedia:/connect", "watchmymedia:///connect")) {
+            val link = "$start?address=tv.example.net&source=watch-next&account=${cabin.linkAccount()}"
+            assertEquals(link, DeepLink.Connect("tv.example.net"), DeepLink.parse(link))
+            assertNull(link, DeepLink.launcherAccount(link))
+            assertNull(link, DeepLink.serverFor(link, listOf(living, cabin)))
+            assertNull(link, DeepLink.elsewhere(link, listOf(living, cabin), "living"))
+        }
+        assertNull(DeepLink.launcherAccount("watchmymedia://connect?account=${cabin.linkAccount()}"))
+    }
 }

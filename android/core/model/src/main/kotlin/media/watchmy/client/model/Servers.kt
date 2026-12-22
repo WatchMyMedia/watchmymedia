@@ -252,6 +252,23 @@ private fun privateIpv6(w: IntArray): Boolean {
     }
 }
 
+/**
+ * An address as the app reads it before it asks anything of it
+ * ([ServerRepository.readAddress]): how a link's is shown to the person, who
+ * decides whether to connect to it.
+ */
+data class ReadAddress(
+    /** The host and port it will be tried at, as people read it: "tv.example.net", with http:// before it only where that is [notEncrypted]. */
+    val shown: String,
+    /** What to put in the address field: typed there, it is tried just as the address it was read from. */
+    val typed: String,
+    /** Plain http to a host beyond this network ([isNotEncrypted]). */
+    val notEncrypted: Boolean,
+)
+
+/** A link to a server ([DeepLink.Connect]) whose address can be tried, and the user name it came with. */
+data class ServerLink(val address: ReadAddress, val name: String?)
+
 /** A server found on the local network over mDNS (_watchmymedia._tcp). */
 data class DiscoveredServer(
     val id: String,
@@ -319,6 +336,12 @@ interface ServerRepository {
 
     /** The server in use, or null before one is chosen. */
     val current: StateFlow<SavedServer?>
+
+    /**
+     * How [address] is read, by the same rules as [probe] tries one, with
+     * nothing sent anywhere. Null for one [probe] would refuse.
+     */
+    fun readAddress(address: String): ReadAddress?
 
     /**
      * Looks an address up (GET /api/server) without choosing it. Accepts

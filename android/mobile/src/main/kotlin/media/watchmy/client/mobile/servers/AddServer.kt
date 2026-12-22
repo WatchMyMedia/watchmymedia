@@ -49,6 +49,7 @@ import media.watchmy.client.model.serverAdded
 import media.watchmy.client.model.serverAddedChanged
 import media.watchmy.client.model.serverAddedLine
 import media.watchmy.client.presentation.servers.ServerSwitchViewModel
+import media.watchmy.client.presentation.signin.LinkedName
 import media.watchmy.client.ui.Inter
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.WmmIcons
@@ -87,7 +88,7 @@ internal fun AddServerSteps(step: AddServerStep, modifier: Modifier = Modifier) 
  * second step; null for a registered server whose sign-in ended.
  */
 @Composable
-internal fun SwitchedSignIn(step: AddServerStep?, onCancel: () -> Unit) {
+internal fun SwitchedSignIn(step: AddServerStep?, onCancel: () -> Unit, linkedName: LinkedName? = null) {
     BackHandler(onBack = onCancel)
     Column(Modifier.fillMaxSize().background(WmmColors.Ground)) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
@@ -98,7 +99,7 @@ internal fun SwitchedSignIn(step: AddServerStep?, onCancel: () -> Unit) {
         }
         // The bar above has taken the status bar's room.
         Box(Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(WindowInsets.statusBars)) {
-            SignInScreen(onSwitchServer = {}, showServerChange = false, showBrand = false)
+            SignInScreen(onSwitchServer = {}, showServerChange = false, showBrand = false, linkedName = linkedName)
         }
     }
 }

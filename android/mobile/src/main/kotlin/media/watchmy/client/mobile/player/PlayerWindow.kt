@@ -15,6 +15,7 @@ import android.os.Build
 import android.util.Rational
 import android.view.Window
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
@@ -159,6 +160,19 @@ internal class PictureInPicture(private val activity: ComponentActivity) {
 
     /** Returns false when the device or the viewer turned picture in picture off. */
     fun enter(): Boolean = supported && runCatching { activity.enterPictureInPictureMode(params ?: PictureInPictureParams.Builder().build()) }.getOrDefault(false)
+}
+
+/** Whether the app is in picture in picture now, for what isn't the player's: something drawn over it would cover the picture. */
+@Composable
+internal fun inPictureInPicture(): Boolean {
+    val activity = LocalActivity.current as? ComponentActivity ?: return false
+    val pip = remember(activity) { PictureInPicture(activity) }
+    DisposableEffect(activity) {
+        val listener = Consumer<PictureInPictureModeChangedInfo> { pip.active = it.isInPictureInPictureMode }
+        activity.addOnPictureInPictureModeChangedListener(listener)
+        onDispose { activity.removeOnPictureInPictureModeChangedListener(listener) }
+    }
+    return pip.active
 }
 
 /**
