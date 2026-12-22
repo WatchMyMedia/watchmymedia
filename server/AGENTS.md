@@ -221,12 +221,21 @@ sign-in must match both. Its two routes that need no sign-in are in
 
 **Cross-origin requests.** `sameOrigin` (`internal/api/api.go`) refuses
 writes a browser makes for another site, which the session cookie would
-sign in. Three kinds pass: from the Cast receiver origins while casting is
+sign in. Four kinds pass: from the Cast receiver origins while casting is
 on; any request with an `Authorization: Bearer` token, as the Samsung TV
-app sends from its `file://` page; and starting and claiming a pairing,
+app sends from its `file://` page; starting and claiming a pairing,
 which carry no credentials (a start from another site's page counts apart
 from the address's own, `fromOtherSitesPage`, so a page can't use up its
-visitors' starts). The bearer exemption is safe only because such
+visitors' starts); and a password sign-in from a packaged TV app's page
+(`packagedPasswordSignIn`), which sends `Origin: file://` or no `Origin`
+at all. The LG app's page in LG's simulator sends none, with
+`Sec-Fetch-Site: cross-site`. A browser puts `Origin` on every write a
+page makes to another origin, `null` if nothing else, so no site's page
+can send either; `null` stays refused there, whatever its `User-Agent`.
+Browsers send `Sec-Fetch-*` only to https and loopback addresses, so to a
+plain http address such a page sends neither header and passes as an app
+does: try a TV's requests against an https or loopback address, where the
+check applies. The bearer exemption is safe only because such
 a request is signed in by its token alone (`auth.TokenFrom`): a bad bearer
 is a 401, never the cookie's user. Keep it so, and keep other schemes
 (a proxy's Basic sign-in, which browsers repeat on their own) under the

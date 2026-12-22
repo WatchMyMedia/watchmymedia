@@ -466,7 +466,7 @@ func schemaName(t reflect.Type, hint string) string {
 // makes on behalf of another site, including a sibling subdomain, which
 // SameSite=Lax cookies do not stop (CSRF). Browsers say where a request
 // comes from in Sec-Fetch-Site or Origin; native apps and scripts send
-// neither and are not affected. Three kinds of request from another origin
+// neither and are not affected. Four kinds of request from another origin
 // may write, since none can act with the browser's own sign-in:
 //   - from trusted origins (Cast receiver pages): they get no cookies,
 //     since CORS never allows credentials, and act with the cast token they
@@ -482,7 +482,9 @@ func schemaName(t reflect.Type, hint string) string {
 //     get to try a password or set the server up by adding one;
 //   - starting and claiming a pairing, which carry no credentials; starts
 //     from another site's page count apart from the address's own
-//     (fromOtherSitesPage), so such a page can't use up its visitors'.
+//     (fromOtherSitesPage), so such a page can't use up its visitors';
+//   - a password sign-in from a packaged TV app's page
+//     (packagedPasswordSignIn), which no web page can send.
 func sameOrigin(trusted []string) func(http.Handler) http.Handler {
 	p := http.NewCrossOriginProtection()
 	for _, o := range trusted {
@@ -504,9 +506,43 @@ func sameOrigin(trusted []string) func(http.Handler) http.Handler {
 				next.ServeHTTP(w, r)
 				return
 			}
+			if packagedPasswordSignIn(r) {
+				next.ServeHTTP(w, r)
+				return
+			}
 			checked.ServeHTTP(w, r)
 		})
 	}
+}
+
+// packagedPasswordSignIn reports whether r is a password sign-in that a
+// packaged TV app's page sent, which signs in with nothing the browser
+// holds. Such a page sends one of two things, and neither comes from a
+// page on a site:
+//   - Origin: file:// (packagedAppOrigin), an origin no site has;
+//   - no Origin at all. The LG app's page in LG's webOS TV Simulator sends
+//     none, with Sec-Fetch-Site: cross-site, to a server at an https or
+//     loopback address, which CrossOriginProtection refuses. A browser
+//     sends Origin with every request a page makes to another origin that
+//     isn't a GET or a HEAD, as "null" if nothing else, so another site's
+//     page can't have its visitors' browsers send this.
+//
+// To a server at a plain http address the same page sends neither Origin
+// nor Sec-Fetch-Site (browsers send Sec-Fetch-* only to https and loopback
+// addresses), which CrossOriginProtection lets through by itself.
+// A page that gives its origin as null (opaqueOrigin) is still refused,
+// whatever it says it is: a frame on any site sends that too, and the TV
+// app's User-Agent (tvAppAgent) is not enough to let a site's frame try
+// passwords from its visitors' addresses.
+func packagedPasswordSignIn(r *http.Request) bool {
+	if r.Method != http.MethodPost || r.URL.Path != loginPath {
+		return false
+	}
+	origin, sent := r.Header["Origin"]
+	if !sent {
+		return true
+	}
+	return len(origin) == 1 && origin[0] == packagedAppOrigin
 }
 
 // packagedAppOrigin is the origin of the packaged TV apps' pages: Samsung's

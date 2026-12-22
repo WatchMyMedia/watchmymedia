@@ -331,10 +331,13 @@ func TestTurnstileKeysFromConfig(t *testing.T) {
 }
 
 // vegaTV is the User-Agent of the TV app's shell in a WebView that gives
-// its page no origin; browserUA is a browser's, as a frame on a site sends.
+// its page no origin; browserUA is a browser's, as a frame on a site sends;
+// webOSTV is the LG app's page's in LG's webOS TV Simulator, which sends no
+// Origin header at all.
 const (
 	vegaTV    = "Mozilla/5.0 (Linux; Kepler 2.0; wv) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36 WatchMyMediaTV/3.4.0"
 	browserUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36"
+	webOSTV   = "Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.6834.207 Safari/537.36 WebAppManager"
 )
 
 // as returns header with the User-Agent agent.
@@ -416,6 +419,7 @@ func TestCrossOriginRefused(t *testing.T) {
 		// reaching a server at a plain http address sends Origin alone.
 		{"the TV app's bearer from a page with no origin, over plain http", false, as(vegaTV, map[string]string{"Origin": "null", "Authorization": "Bearer " + admin}), http.StatusCreated},
 		{"a page with no origin, over plain http, with the cookie", true, map[string]string{"Origin": "null"}, refused},
+		{"the LG app's page, which sends no Origin, with the cookie", true, as(webOSTV, map[string]string{"Sec-Fetch-Site": "cross-site"}), refused},
 		{"a bearer from another site", false, crossSite("https://evil.example", "Bearer "+admin), http.StatusCreated},
 		{"a bad bearer beside the cookie", true, crossSite("file://", "Bearer nope"), http.StatusUnauthorized},
 		{"a bad bearer beside the cookie, this site", true, map[string]string{"Authorization": "Bearer nope"}, http.StatusUnauthorized},
@@ -447,7 +451,19 @@ func TestCrossOriginRefused(t *testing.T) {
 		{"the TV app's page with no origin", as(vegaTV, crossSite("null", "")), refused},
 		{"the TV app's page with no origin, with its token", as(vegaTV, crossSite("null", "Bearer "+member)), refused},
 		{"the TV app's page with no origin, over plain http", as(vegaTV, map[string]string{"Origin": "null", "Authorization": "Bearer " + member}), refused},
-		{"a packaged TV app's page, with a bearer", crossSite("file://", "Bearer nope"), refused},
+		{"a file URL with a host", crossSite("file://evil.example", ""), refused},
+		{"an empty origin", crossSite("", ""), refused},
+		{"another site, with the LG app's User-Agent", as(webOSTV, crossSite("https://evil.example", "")), refused},
+		// A packaged TV app's page signs in with nothing the browser holds,
+		// and sends what no site's page can: file:// for its origin, or no
+		// Origin at all, as the LG app's page does in LG's simulator to an
+		// https or loopback address. To a plain http address it sends
+		// neither header, as an app does.
+		{"a packaged TV app's page", crossSite("file://", ""), http.StatusOK},
+		{"a packaged TV app's page, over plain http", map[string]string{"Origin": "file://"}, http.StatusOK},
+		{"a packaged TV app's page, with a bearer, which counts for nothing here", crossSite("file://", "Bearer nope"), http.StatusOK},
+		{"the LG app's page, which sends no Origin", as(webOSTV, map[string]string{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "cors"}), http.StatusOK},
+		{"the LG app's page, over plain http", as(webOSTV, nil), http.StatusOK},
 		{"this site", map[string]string{"Sec-Fetch-Site": "same-origin"}, http.StatusOK},
 		{"native app or script", nil, http.StatusOK},
 		{"native app with a token that ended", map[string]string{"Authorization": "Bearer nope"}, http.StatusOK},
@@ -456,12 +472,33 @@ func TestCrossOriginRefused(t *testing.T) {
 			t.Errorf("a password sign-in from %s -> %d %s", c.name, res.StatusCode, res.Body)
 		}
 	}
-	// So it is on every route that needs no sign-in and takes a write.
+	// What a packaged TV app's page is told: the token it asked for, with
+	// CORS for its origin and never with credentials.
+	for name, header := range map[string][]string{
+		"a packaged TV app's page":                 {"Origin", "file://", "Sec-Fetch-Site", "cross-site"},
+		"the LG app's page, which sends no Origin": {"Sec-Fetch-Site", "cross-site", "User-Agent", webOSTV},
+	} {
+		var in SignIn
+		res := doJSON(t, nil, http.MethodPost, srv.URL+"/api/auth/login", `{"name":"member","password":"password1","client":{"deviceId":"tv-9","name":"Den TV","platform":"webos"}}`, &in, header...)
+		want := "" // CORS only for an origin it named
+		if header[0] == "Origin" {
+			want = header[1]
+		}
+		allows := res.Header.Get("Access-Control-Allow-Origin")
+		if res.StatusCode != http.StatusOK || in.Token == "" || allows != want || res.Header.Get("Access-Control-Allow-Credentials") != "" {
+			t.Errorf("a password sign-in from %s -> %d, allows %q %s", name, res.StatusCode, allows, res.Body)
+		}
+	}
+	// So it is on every route that needs no sign-in and takes a write, and
+	// what lets a packaged TV app's page try a password lets it write
+	// nowhere else.
 	for _, path := range []string{"/api/setup", passkeySignInOptionsPath, passkeySignInPath, restoreKeySignInOptionsPath, restoreKeySignInPath, "/api/integrations/radarr/webhook"} {
 		for name, header := range map[string]map[string]string{
-			"another site with a bearer":          crossSite("https://evil.example", "Bearer nope"),
-			"a page with no origin with a bearer": crossSite("null", "Bearer nope"),
-			"the TV app's page with its token":    as(vegaTV, crossSite("null", "Bearer "+member)),
+			"another site with a bearer":               crossSite("https://evil.example", "Bearer nope"),
+			"a page with no origin with a bearer":      crossSite("null", "Bearer nope"),
+			"the TV app's page with its token":         as(vegaTV, crossSite("null", "Bearer "+member)),
+			"a packaged TV app's page":                 crossSite("file://", ""),
+			"the LG app's page, which sends no Origin": as(webOSTV, map[string]string{"Sec-Fetch-Site": "cross-site"}),
 		} {
 			if got, res := sendWith(t, nil, http.MethodPost, srv.URL+path, `{}`, header); got != refused {
 				t.Errorf("a write to %s from %s -> %d %s", path, name, res.StatusCode, res.Body)
@@ -599,6 +636,7 @@ func TestCrossOriginCORS(t *testing.T) {
 			off, on            string // Access-Control-Allow-Origin with casting off and on
 		}{
 			{"the TV app's preflight to pair", http.MethodOptions, "/api/auth/pair", preflight("file://", "POST", "content-type"), "file://", "file://"},
+			{"the TV app's preflight to a password sign-in", http.MethodOptions, "/api/auth/login", preflight("file://", "POST", "content-type"), "file://", "file://"},
 			{"the TV app's preflight with its token", http.MethodOptions, "/api/libraries", preflight("file://", "PATCH", "authorization"), "file://", "file://"},
 			{"the TV app's read", http.MethodGet, "/api/server", map[string]string{"Origin": "file://"}, "file://", "file://"},
 			{"the TV app with no origin, its preflight to pair", http.MethodOptions, "/api/auth/pair", as(vegaTV, preflight("null", "POST", "content-type")), "null", "null"},

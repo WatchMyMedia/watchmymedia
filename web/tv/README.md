@@ -203,6 +203,14 @@ is to be set from what a webOS 26 TV allows: LG's table gives
 for the HDR check's `getConfigs` or the screensaver's `tvpower` calls, and
 the webOS 26 Simulator neither checks the list nor has `tvpower`.
 
+In LG's webOS TV 26 Simulator (2026-12-22) the packaged page's requests
+carry no `Origin`, and `Sec-Fetch-Site: cross-site` only to a server at an
+https or loopback address; to a plain http address they carry neither, as
+the QN90D's did. The server takes a password sign-in from such a page.
+Older servers refuse it at an https or loopback address with a 403, and
+the password form then says that server doesn't take a password from this
+TV.
+
 ## Run the browser preview
 
 On the fictional server, from `web/`:
