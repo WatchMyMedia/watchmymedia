@@ -98,8 +98,12 @@ checks and tests see Samsung's.
   out when the TV needs it.
 - **Server security stays as it is** for the preview: the Vite proxy is a
   development convenience, not evidence of packaged TV networking. API level
-  32 is what lets a `file://` page pair and send bearer requests; this app
-  needs it (`REQUIRED_API_LEVEL` in `session/session.ts`) and keeps no
+  32 is what lets a `file://` page pair and send bearer requests. A
+  password sign-in from the packaged page, sent with `Origin: file://` or
+  none, passes the server's cross-origin check as its own kind; older
+  servers refuse it at an https or loopback address, and `signInWords`
+  then says the server doesn't take a password from this TV. This app
+  needs level 32 (`REQUIRED_API_LEVEL` in `session/session.ts`) and keeps no
   branches for older servers. A feature from a later level turns on by the
   server's `apiLevel` and asks an older server nothing: watchlists, from 33
   (`useWatchlistsOn()` in `screens/watchlists/`), so the screens that use

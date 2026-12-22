@@ -1,3 +1,4 @@
+import { problemOf } from '../../src/api/problems'
 import { AddressError } from '../session/address'
 
 export type Words = { title: string; body: string }
@@ -45,11 +46,18 @@ export function titleGoneWords(error: unknown, kind: 'movie' | 'show'): Words | 
   return { title: `This ${kind} isn’t here any more`, body: 'It may have been removed from the server.' }
 }
 
-/** The password form's own words: a wrong password is a 401 here, not a lost session. */
+/**
+ * The password form's own words: a wrong password is a 401 here, not a lost
+ * session. A 403 is the browser check only when the server names it so. A
+ * server from before the TV apps could sign in with a password from their
+ * own page refuses one at an https address with a bare 403, and the check
+ * isn't why.
+ */
 export function signInWords(error: unknown): string {
   const status = statusOf(error)
   if (status === 401) return 'That name and password don’t match. Check them and try again.'
   if (status === 429) return 'Too many tries. Wait a minute, then try again.'
-  if (status === 403) return 'This server wants a browser check before a password sign-in. Use a code instead.'
+  if (status === 403 && problemOf(error) === 'sign-in-check-failed') return 'This server wants a browser check before a password sign-in. Use a code instead.'
+  if (status === 403) return 'This server doesn’t take a password from this TV. Use a code instead.'
   return problemWords(error).body
 }

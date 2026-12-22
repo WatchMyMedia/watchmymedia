@@ -26,6 +26,15 @@ describe('problem wording', () => {
     expect(signInWords(apiError(429))).toContain('Too many tries')
     expect(signInWords(apiError(403))).toContain('Use a code instead')
   })
+
+  it('says the browser check is why only when the server names it', () => {
+    const check = new ApiError(new Response(null, { status: 403 }), { detail: 'timeout-or-duplicate', type: 'https://watchmy.media/problems/sign-in-check-failed' })
+    expect(signInWords(check)).toBe('This server wants a browser check before a password sign-in. Use a code instead.')
+    // What a server refusing the TV's own page sends: no type, and words for people.
+    const refused = new ApiError(new Response(null, { status: 403 }), { title: 'Forbidden', status: 403, detail: 'cross-origin request refused' })
+    expect(signInWords(refused)).toBe('This server doesn’t take a password from this TV. Use a code instead.')
+    expect(signInWords(refused)).not.toMatch(/browser|cross-origin/)
+  })
 })
 
 describe('a title that isn’t there', () => {
