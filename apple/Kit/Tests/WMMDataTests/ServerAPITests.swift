@@ -199,29 +199,58 @@ private final class AvailabilityGapInputStream: InputStream {
         try ServerAddress.candidates(input).map(\.absoluteString)
     }
 
-    @Test func addressesAndLocalNamesUseTheServersPort() throws {
-        #expect(try strings("192.168.1.20") == ["http://192.168.1.20:27587"])
-        #expect(try strings("nas.local") == ["http://nas.local:27587"])
-        #expect(try strings(" 192.168.1.20/ ") == ["http://192.168.1.20:27587"])
+    /// What people type and paste, and what is tried for it, in order. The
+    /// Android and TV apps hold the same table.
+    private static let table: [(typed: String, tried: [String])] = [
+        ("tv.example.net", ["https://tv.example.net"]),
+        ("Tv.Example.net", ["https://tv.example.net"]),
+        ("tv.example.net.", ["https://tv.example.net"]),
+        ("https://tv.example.net", ["https://tv.example.net"]),
+        ("https://tv.example.net/", ["https://tv.example.net"]),
+        ("https://tv.example.net/login", ["https://tv.example.net"]),
+        ("https://tv.example.net/movies/12?x=1#top", ["https://tv.example.net"]),
+        ("tv.example.net/login", ["https://tv.example.net"]),
+        ("  https://tv.example.net \n", ["https://tv.example.net"]),
+        ("https://tv.example.net.", ["https://tv.example.net"]),
+        ("http://tv.example.net", ["http://tv.example.net:27587", "http://tv.example.net"]),
+        ("tv.example.net:8443", ["http://tv.example.net:8443"]),
+        ("192.168.1.20", ["http://192.168.1.20:27587"]),
+        ("192.168.1.20/web", ["http://192.168.1.20:27587"]),
+        ("nas.local", ["http://nas.local:27587"]),
+    ]
+
+    @Test(arguments: table)
+    func whatIsTriedForWhatWasTyped(typed: String, tried: [String]) throws {
+        #expect(try strings(typed) == tried)
     }
 
-    @Test func aTypedPortOrHTTPSSchemeIsKept() throws {
-        #expect(try strings("nas.local:8080") == ["http://nas.local:8080"])
-        #expect(try strings("https://home.example.net") == ["https://home.example.net"])
+    private static let otherShapes: [(typed: String, tried: [String])] = [
+        ("HTTPS://TV.Example.net:8443/login", ["https://tv.example.net:8443"]),
+        ("nas.local:8080", ["http://nas.local:8080"]),
+        ("nas", ["http://nas:27587"]),
+        ("http://nas.local/", ["http://nas.local:27587", "http://nas.local"]),
+        ("[fd00::5]", ["http://[fd00::5]:27587"]),
+        ("tv.example.net:", ["https://tv.example.net"]),
+        ("https://tv.example.net:", ["https://tv.example.net"]),
+        // A path or a query with an address of its own in it is still only a path.
+        ("tv.example.net/login?next=https://other.example.net", ["https://tv.example.net"]),
+        ("tv.example.net?next=http://other.example.net", ["https://tv.example.net"]),
+    ]
+
+    @Test(arguments: otherShapes)
+    func portsSchemesAndPathsInOtherShapes(typed: String, tried: [String]) throws {
+        #expect(try strings(typed) == tried)
     }
 
-    @Test func aPlainHTTPSchemeTriesTheServersPortFirst() throws {
-        #expect(try strings("http://nas.local") == ["http://nas.local:27587", "http://nas.local"])
-    }
-
-    @Test func aDomainTriesHTTPSFirst() throws {
-        #expect(try strings("home.example.net") == ["https://home.example.net", "http://home.example.net:27587"])
-    }
-
-    @Test func nonsenseIsRefused() {
-        #expect(throws: APIError.self) { try ServerAddress.candidates("") }
-        #expect(throws: APIError.self) { try ServerAddress.candidates("my nas") }
-        #expect(throws: APIError.self) { try ServerAddress.candidates("ftp://nas.local") }
+    @Test(arguments: [
+        "https:// tv.example.net", "user:pw@tv.example.net",
+        // One slash, the scheme typed twice and a scheme that isn't the web's: never a host called "https" or "ftp".
+        "https:/tv.example.net", "https://https://tv.example.net", "ftp://nas",
+        "https://user@tv.example.net/", "", "   ", "my nas",
+        "ftp://nas.local", "https://", "https://./", ".", "/login",
+    ])
+    func whatCannotBeAnAddressIsRefused(typed: String) {
+        #expect(throws: notAServerAddress) { try ServerAddress.candidates(typed) }
     }
 
     @Test func plainHTTPIsLocalOnly() {

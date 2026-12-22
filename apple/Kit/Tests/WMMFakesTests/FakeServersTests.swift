@@ -55,7 +55,7 @@ import WMMModel
 
     @Test func oneFakeServerDoesNotAnswer() async throws {
         let services = AppServices.fake(downloads: true, several: true)
-        await #expect(throws: APIError.self) { _ = try await services.servers.probe(FakeServers.den.baseURL.absoluteString) }
+        await #expect(throws: ServerUnreachableError.self) { _ = try await services.servers.probe(FakeServers.den.baseURL.absoluteString) }
         await #expect(throws: APIError.self) { _ = try await services.library.search("harbor", serverID: FakeServers.den.id) }
         #expect(services.servers.reachable == nil)
         #expect(services.downloads.elsewhere == [ServerDownloads(serverID: FakeServers.den.id, count: 3, bytes: 13_314_398_618)])

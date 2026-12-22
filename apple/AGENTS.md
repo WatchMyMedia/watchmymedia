@@ -79,6 +79,23 @@ server, and on iPad in both a regular and a compact width.
   that server's answer (`others.arrived`). Waiting for Den server to fail
   said nothing of Cabin's, and a removal on CI's runner missed Cabin's
   copy (`OneCardHomeTests`, 2026-12-20).
+- **Nothing browses the network before the person asks.** Starting an
+  `NWBrowser` is what makes iOS and tvOS ask for local network access, and
+  nothing in the system says whether it was allowed, so
+  `ServerRepository.lookedOnNetwork` remembers on the device that someone has
+  used Look on this network. Call `startDiscovery()` only from there or when
+  that is set (as Apple TV's Servers does): someone given the address of a
+  server in another home should never meet the question.
+- A field that was `.disabled` while something was tried takes the cursor
+  only once an update has enabled it: set its focus from `onChange` of what
+  disabled it, not straight after the call returns (`ConnectForm`). And in a
+  scroll view as tall as the screen, `.scrollDismissesKeyboard(.interactively)`
+  left the page a few points off its place, and the next tap did nothing but
+  put it back (iOS 27.2 simulator); `EntryColumn` uses `.immediately`.
+- A screen with no navigation bar is drawn under an iPad window's close and
+  full screen buttons, which the safe area leaves out: `EntryColumn` starts
+  below `GeometryProxy.containerCornerInsets`. A UI test that narrows the
+  window has to widen it again, as the size stays for the app's next launch.
 - **Several servers** (README, Several servers). One server is in use and
   the device stays signed in to the others.
   - A sign-in only ever goes to its own server's address. A call to a server
@@ -152,8 +169,8 @@ server, and on iPad in both a regular and a compact width.
     that is thrown away by the reset.
   - `ServerRepository.registered` (signed in to at some time and not
     removed) is what Servers, Settings and search list. `saved` also holds
-    servers that were chosen and never signed in to, which only Add a
-    server's picker offers.
+    servers that were chosen and never signed in to, which only Connect to
+    your server and Add a server offer, under Used before.
   - Every id belongs to its server. Anything kept on the device for a title,
     a search or a place is keyed by the server's id as well (and the
     person's), and a search result from another server carries its server
@@ -292,12 +309,13 @@ server, and on iPad in both a regular and a compact width.
     (`PlayerArrangement`). The same goes for anything open across a fold: a
     question shown as an alert when wide and an action sheet when compact
     keeps the form it opened in, or the fold drops it. A fold, like a
-    resized iPad window, swaps the iPhone and iPad sign-in screens, so
-    sign-in's pairing runs in its model (`SignInModel.followPairing()`,
-    which the kept `SignInForm` stops) and the server's page in the in-app
-    Safari is the model's `serverPage`, shown from `RootView`: run in a
-    screen's task and shown from its card, the code was replaced and the
-    page closed.
+    resized iPad window, moves Add a server between its sheet and Settings'
+    detail column, so sign-in's pairing runs in its model
+    (`SignInModel.followPairing()`) and the server's page in the in-app
+    Safari is the model's `serverPage`: run in a screen's task and shown
+    from its card, the code was replaced and the page closed. Connect to
+    your server and Sign in are one view at every width (`EntryColumn`),
+    so there is nothing to swap.
   - Upright, the tab bar's bottom inset (83 pt) reads 0 inside a view that
     ignores the safe area; read it outside with `onGeometryChange`.
   - Simulator: the Duo needs the runtime
@@ -361,7 +379,7 @@ server, and on iPad in both a regular and a compact width.
   first page turn on a tvOS 27.2 simulator. Draw a soft one small and scale it up
   (`BackdropGlow` in `TV/Screens/Home/HomeScreen.swift`), or only in the box
   its light reaches (`ArtworkPlaceholder`). The show and movie pages'
-  `DetailBackdrop`, the request dialog and the sign-in screens still draw
+  `DetailBackdrop`, the request dialog and Apple TV's sign-in still draw
   theirs at full size.
 - **Home's screens** (`HomeScreen.swift` on both apps). On iPad a
   vertical `ScrollView` with `.scrollTargetBehavior(.paging)`, each screen
@@ -612,8 +630,10 @@ server, and on iPad in both a regular and a compact width.
     test it with.
   - tvOS's keyboard screen opens from a button by making a hidden
     `UITextField` that can't take focus first responder (`TVKeyboardScreen`
-    in `TVSceneQuestions.swift`); Done reaches `textFieldShouldReturn` and
-    Menu ends editing with nothing asked. The simulator tool's `return`
+    in `TV/Components`); Done reaches `textFieldShouldReturn` and
+    Menu ends editing with nothing asked, after giving the field back the
+    text it opened with, so what was typed is only in the last
+    `editingChanged`. The simulator tool's `return`
     while it is up is the keyboard's Done, not Select on the focused key,
     and its `text` types into it.
   - A note pill's timer is cancelled while a page settles in after Back, so

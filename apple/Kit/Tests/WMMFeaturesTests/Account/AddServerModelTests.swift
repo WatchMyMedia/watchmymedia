@@ -47,7 +47,6 @@ import WMMModel
         #expect(returning.chooseProblem == SettingsNotice(
             title: "Living room server is already added",
             body: "Choose it in Servers to switch to it. You’re still on Office Mac mini."))
-        #expect(returning.picker.addressError == "Living room server is already added. Choose it in Servers to switch to it.")
         #expect(services.auth.user?.name == "Robin")
         #expect(services.servers.current?.server.id == FakeServers.officeMini.id)
         #expect(services.servers.saved.first { $0.id == FakeServers.livingRoom.id }?.signedIn == true)
@@ -154,7 +153,7 @@ import WMMModel
         account.selectError = APIError(status: nil, message: "Selection failed.")
         await model.connectToAddress()
         #expect(model.phase == .picking)
-        #expect(model.picker.addressError == "Selection failed.")
+        #expect(model.picker.failure?.kind == .other("Selection failed."))
         #expect(account.user == sam)
         account.selectError = nil
         await model.connectToAddress()
@@ -187,6 +186,26 @@ import WMMModel
         #expect(model.outcome == .accountChanged)
         #expect(account.selected.isEmpty)
         #expect(account.user == nil)
+    }
+
+    /// The screens say the account changed as soon as the server is chosen,
+    /// which can be before connecting to it has returned.
+    @Test func theServerBeingAddedComingIntoUseInterruptsNothing() async throws {
+        let (account, model) = try fixture()
+        account.onSelect = { [weak model] in model?.accountChanged() }
+        await model.connectToAddress()
+        #expect(model.outcome == nil)
+        #expect(model.phase == .signingIn)
+        #expect(model.signingInTo?.id == FakeServers.officeMini.id)
+
+        // Another server coming into use meanwhile does interrupt it.
+        let (other, interrupted) = try fixture()
+        other.onSelect = { [weak interrupted] in
+            other.currentID = FakeServers.remoteHome.id
+            interrupted?.accountChanged()
+        }
+        await interrupted.connectToAddress()
+        #expect(interrupted.outcome == .accountChanged)
     }
 
     @Test func externalAccountChangeDoesNotRestoreOverTheNewContext() async throws {
@@ -268,18 +287,19 @@ import WMMModel
         let servers = FakeServerRepository(several: true)
         let auth = FakeAuthRepository(servers: servers)
         let model = try #require(AddServerModel(servers: servers, auth: auth))
-        model.picker.startDiscovery()
+        model.picker.lookOnNetwork()
         // Living room server announces itself, and so does the Office Mac mini; only the second is offered.
-        #expect(model.picker.found.map(\.name) == ["Living room server", "Office Mac mini"])
-        #expect(model.found.map(\.name) == ["Office Mac mini"])
-        #expect(model.remembered.isEmpty, "Cabin server and Den server are registered")
+        #expect(servers.discovered.map(\.name) == ["Living room server", "Office Mac mini"])
+        #expect(model.picker.found.map(\.name) == ["Office Mac mini"])
+        #expect(model.picker.look == .found)
+        #expect(model.picker.remembered.isEmpty, "Cabin server and Den server are registered")
         #expect(model.alreadyAdded == "Already added: Living room server, Cabin server, Den server.")
 
         // A server chosen once and never signed in to is still offered.
         try await servers.select(FakeServers.remoteHome)
         try await servers.select(FakeServers.livingRoom)
         let again = try #require(AddServerModel(servers: servers, auth: auth))
-        #expect(again.remembered.map(\.name) == ["home.watchmy.media"])
+        #expect(again.picker.remembered.map(\.name) == ["home.watchmy.media"])
     }
 
     @Test func addingAServerEndsOnItWithEveryOtherStillSignedIn() async throws {
@@ -287,8 +307,8 @@ import WMMModel
         let servers = FakeServerRepository(several: true)
         let auth = FakeAuthRepository(servers: servers)
         let model = try #require(AddServerModel(servers: servers, auth: auth))
-        model.picker.startDiscovery()
-        await model.choose(try #require(model.found.first))
+        model.picker.lookOnNetwork()
+        await model.choose(try #require(model.picker.found.first))
         #expect(model.phase == .signingIn)
         let form = try #require(model.signIn)
         form.name = "Sam"
@@ -325,7 +345,7 @@ import WMMModel
         let servers = FakeServerRepository()
         let auth = FakeAuthRepository(servers: servers)
         let model = try #require(AddServerModel(servers: servers, auth: auth))
-        #expect(!model.remembered.contains { $0.id == FakeServers.remoteHome.id }, "registered, so not offered as new")
+        #expect(!model.picker.remembered.contains { $0.id == FakeServers.remoteHome.id }, "registered, so not offered as new")
         await model.signIn(to: FakeServers.remoteHome.id)
         #expect(model.phase == .signingIn)
         #expect(model.signingInAgain)
@@ -356,6 +376,8 @@ final class SwitchAccount: ServerRepository, AuthRepository {
     var selected: [Server] = []
     var probed: [String] = []
     var selectError: (any Error)?
+    /// Runs once a server has been chosen, before ``select(_:)`` returns.
+    var onSelect: (() -> Void)?
     var probeError: (any Error)?
     /// What answers at every address, when set: another server than the one remembered there.
     var probeAnswer: Server?
@@ -372,6 +394,8 @@ final class SwitchAccount: ServerRepository, AuthRepository {
         SavedServer(server: server, userName: users[server.baseURL]?.name, signedIn: users[server.baseURL] != nil, lastUsedAt: .now)
     }
 
+    var lookedOnNetwork = false
+    func rememberLooked() { lookedOnNetwork = true }
     func startDiscovery() {}
     func stopDiscovery() {}
     func refreshCurrent() async {}
@@ -397,6 +421,7 @@ final class SwitchAccount: ServerRepository, AuthRepository {
         selected.append(server)
         entries[server.id] = server
         currentID = server.id
+        onSelect?()
     }
     func forget(serverID: String) async {
         if let server = entries.removeValue(forKey: serverID) { users[server.baseURL] = nil }

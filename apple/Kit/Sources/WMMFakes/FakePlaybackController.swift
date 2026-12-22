@@ -474,7 +474,7 @@ public final class FakePlaybackFactory: PlaybackControllerFactory {
 }
 
 extension AppServices {
-    /// All fakes together. `signedIn` false starts at sign-in; `chosen` false starts at the server picker.
+    /// All fakes together. `signedIn` false starts at sign-in; `chosen` false starts at Connect to your server.
     /// `client` is the device the fakes run as: ``ClientInfo/fakePhone``, ``ClientInfo/fakePad``
     /// (so an iPad reads "This iPad"), or ``ClientInfo/fakeAppleTV`` in the Apple TV app.
     /// `admin` false signs in as Alex, a member (`-fakesMember`): requests wait for an admin.

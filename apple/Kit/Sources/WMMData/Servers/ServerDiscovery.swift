@@ -7,8 +7,8 @@ import WMMModel
 /// Whether the person said no to Local Network for this app, as discovery
 /// last heard it (`NWBrowser`'s policy-denied state, or ready), so an API
 /// call to a server on this network can say why it failed. Discovery runs
-/// while a server picker is open; until then nothing is known and nothing
-/// changes.
+/// only once the person has looked on this network; until then nothing is
+/// known and nothing changes.
 final class LocalNetworkAccess: Sendable {
     private let value = Mutex(false)
 
@@ -171,7 +171,7 @@ final class BonjourDiscovery: ServerDiscovery {
         }
     }
 
-    /// A resolved service as the server picker lists it; nil when the address makes no URL.
+    /// A resolved service as On this network lists it; nil when the address makes no URL.
     nonisolated static func discoveredServer(serviceName: String, host: String, ipv6: Bool, port: Int, txt: [String: String]) -> DiscoveredServer? {
         let bare = host.split(separator: "%", maxSplits: 1).first.map(String.init) ?? host
         let shown = ipv6 ? "[\(bare)]" : bare

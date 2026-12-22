@@ -122,8 +122,9 @@ mockups' fictional library, no server): any name signs in with the password
 `-fakes…` argument and doesn't link `WMMFakes` (see Release builds below). The fakes' posters are seeded gradients, but every show, movie,
 episode and Continue watching item carries one of six fictional backdrops
 drawn in code (`FakeBackdrops`), so Home's row screens on iPad and Apple TV
-can be judged on a simulator. `-fakesSignedOut` starts at sign-in, `-fakesNoServer` at the
-server picker. The scheme's Run action lists `-fakes`, off by default.
+can be judged on a simulator. `-fakesSignedOut` starts at sign-in, `-fakesNoServer` at
+Connect to your server with servers used before, and `-fakesFirstLaunch` there with none
+(see Connect to your server below). The scheme's Run action lists `-fakes`, off by default.
 `-fakesLargeLibrary` gives the fakes' Movies library about 1,200 titles (the
 sample's, then made-up ones), for measuring the grid.
 Apple TV keeps each library's sort and filters on the device, for the server
@@ -281,7 +282,7 @@ Audio, Subtitles and Quality open a side panel and keep the video playing.
 Settings keeps Add a server's steps inside its split view.
 
 The Apple TV app takes the same `-fakes`, `-fakesMember`, `-fakesSignedOut`,
-`-fakesNoServer`, `-tab` and `-open` arguments (`watchmymedia://link` is the
+`-fakesNoServer`, `-fakesFirstLaunch`, `-tab` and `-open` arguments (`watchmymedia://link` is the
 phone's and is ignored); on the fakes it runs as "Living room Apple TV", and
 its pairing code is approved by itself after a few seconds:
 
@@ -537,6 +538,44 @@ of itself (`WideArtwork`). `-fakesMissingBackdrops` leaves the third card of
 each row of titles with only a poster, drawn in code, and the fifth with no
 picture (`-fakesMissingBackdrops 1` from the first card).
 
+## Connect to your server
+
+The first screen asks for the address the person was given and for nothing
+else, and looks for nothing as it opens. `ServerPickerModel` is the model on
+every device, Add a server's first step included, and `ConnectWords` the
+words; the screens are `App/Screens/SignIn/ConnectScreen.swift` with
+`App/Components/Account/ConnectParts.swift` (one column, centred on iPad) and
+`TV/Screens/SignIn/ConnectScreen.swift` with `TV/Components/ConnectRows.swift`.
+
+- **The address** (`ServerAddress.candidates`, held to a table in
+  `ServerAPITests`). A pasted page's path, query and fragment are dropped, a
+  name is tried over https only, and a home address or `.local` name over http
+  at the server's own port. What was typed stays after a failure. When nothing
+  answers, an address that only works in the server's home says that, and any
+  other asks to check the spelling; a Tailscale address counts as one that
+  works from anywhere.
+- **Look on this network** is what starts Bonjour, and with it the system's
+  question about local network access. Once someone has used it on a device
+  (`ServerRepository.lookedOnNetwork`, kept in the local store) the screen
+  looks as it opens, and servers found take the link's place without moving
+  the cursor or focus. Nothing is said while it looks by itself.
+- **Used before** lists the servers this device was signed in to; hold one to
+  forget it.
+- **Sign in** names the server, and Change under it goes back to the address.
+  A server with sign-in protection on is signed in to on its own page.
+- **On Apple TV** the address and Look on this network are two rows. The first
+  opens the keyboard with what was typed before, and Go connects; focus starts
+  there, and goes back there after a failure. Menu closes On this network, and
+  gives up on connecting.
+
+On the fakes, `-fakesFirstLaunch` starts with no servers at all,
+`-fakesLookedBefore` on a device that has looked before, `-fakesNoServersFound`
+finds none, `-localNetworkDenied` is local network access refused, and
+`-fakesSlowConnect` makes connecting take a few seconds. `tv.example.org` and
+`192.168.1.99` don't answer. `-chooseServer` opens the screen over sign-in on
+an iPhone or iPad. `UITests/ConnectTests.swift` and
+`TVUITests/ConnectTests.swift` drive the screen.
+
 ## Several servers
 
 A device stays signed in to up to 12 servers, one person on each, and one of
@@ -557,10 +596,11 @@ each device.
   switches anyway to the offline Home. A server whose sign-in ended says so
   and opens its sign-in. `ServersModel` (`WMMFeatures/Account`) is the one
   model for all of it, shared through the environment, since Settings,
-  Search, Downloads and links switch too; only it, sign-in's picker and Add
-  a server call `ServerRepository.select`.
+  Search, Downloads and links switch too; only it, Connect to your server
+  and Add a server call `ServerRepository.select`.
 - **Add a server** is a task of three steps, Choose a server, Sign in, Added
-  (`AddServerModel`). Servers already registered aren't offered, and an
+  (`AddServerModel`). The first is Connect to your server. Servers already
+  registered are named there and not listed, and an
   address that reaches one is refused. Cancel, or a failure at any step,
   leaves the app on the server it was on.
 - **Settings › Server** lists Your servers; each opens its page (address,
@@ -1448,7 +1488,7 @@ the real chooser, Chromecast/Cast Connect, network permissions or hardware.
 Against a real server: `make fixture` once, then `make fixture-serve` from the
 repository root (port 27588, accounts at the top of
 `deploy/fixture/fixture.sh`). The simulator reaches the Mac at `localhost`,
-so type `localhost:27588` in the server picker, or let Bonjour find it.
+so type `localhost:27588` on Connect to your server, or use Look on this network.
 
 ## Live TV
 
@@ -2150,7 +2190,7 @@ lines, enough to fill the code and turn pages (`TVUITests/DiagnosticsTests.swift
 | `Kit/Sources/WMMUI` | Brand tokens (`Palette`), `Artwork`, `Badge`, `Tag`, `ProgressStrip`, `WatchedCheck`, `BrandMark`, button styles, `Chip`, `FlowLayout`, `ScoresLineView`, `LoadableView` and the empty and error states |
 | `Kit/Sources/WMMTopShelf` | The Apple TV Top Shelf's snapshot in the App Group: its format, what it may hold (`TopShelfRules`), the store, and the sections the system draws. Foundation and TVServices only, so the extension links nothing else |
 | `Kit/Sources/WMMWidgets` | The iPhone's and iPad's widgets' snapshot in the same App Group: its format and checks, the store, what each widget and the Resume control shows in each state (`WidgetContent`), and the control's press in the app (`WidgetHandoff`). Foundation and `WMMTopShelf`'s rules only, so the extension links nothing else |
-| `Kit/Sources/WMMFeatures` | Screen models and navigation, shared with the Apple TV app: `Navigation/` (`Navigator`, `Route`, `AppTab`, `DeepLink`), `Browse/` (Home, Library, Show, Movie, Search), `Account/` (server picker, sign-in and pairing, Settings with its hub, words and saving states, Link a TV, Servers and Add a server, Change password), `Player/` (the controls' timing, double-tap seek, the scrubber, the picker's wording, and `TVPlayerModel` for the Apple TV's system player) |
+| `Kit/Sources/WMMFeatures` | Screen models and navigation, shared with the Apple TV app: `Navigation/` (`Navigator`, `Route`, `AppTab`, `DeepLink`), `Browse/` (Home, Library, Show, Movie, Search), `Account/` (Connect to your server, sign-in and pairing, Settings with its hub, words and saving states, Link a TV, Servers and Add a server, Change password), `Player/` (the controls' timing, double-tap seek, the scrubber, the picker's wording, and `TVPlayerModel` for the Apple TV's system player) |
 | `App/` | The iPhone and iPad app: `Shell/` (app, root flow, tabs, `ServicesFactory`), `Screens/<feature>/` (SwiftUI views; a screen lays itself out for a regular width with `PadLayout` from `Components/Layout.swift`), `Components/Browse` and `Components/Account` (views those screens share) |
 | `TV/` | The Apple TV app, target "WatchMyMedia TV" (tvOS 18+, the same bundle ID for the universal purchase): `Shell/` (app, root flow, the tab bar, `TabPage`, its own `ServicesFactory` with the TV profile), `Screens/<feature>/`, `Components/` (focus, buttons, chips, cards, rows), `Resources/` (the layered icon and Top Shelf images from `brand/`) |
 | `TopShelf/` | The Apple TV app's Top Shelf extension, target "WatchMyMedia TopShelf": `ContentProvider` reads the snapshot (see Top Shelf), its privacy manifest and entitlements |

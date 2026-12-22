@@ -10,7 +10,12 @@ import WMMPlayback
 /// factory does: `-fakes` runs on the mockups' library with no server (any
 /// name, password `password`; pairing signs in by itself after a few
 /// seconds), `-fakesSignedOut` starts at sign-in and `-fakesNoServer` at
-/// the server picker. `-fakesLiveTV` and `-fakesLiveGuide` (with its
+/// Connect to your server, with servers used before; `-fakesFirstLaunch` at
+/// the same with none, as on a new Apple TV. `-fakesLookedBefore` is an
+/// Apple TV that has looked on its network, so servers show by themselves;
+/// `-fakesNoServersFound` leaves nothing to find, `-localNetworkDenied` is
+/// local network access refused, and `-fakesSlowConnect` makes connecting
+/// take a few seconds. `-fakesLiveTV` and `-fakesLiveGuide` (with its
 /// `-fakesLiveGuideStale`, `-fakesLiveGuideTMDB` and
 /// `-fakesLiveGuideNoPictures`) as on iPhone.
 /// `-fakesAudioLanguages` makes the server take audio languages (API level
@@ -89,10 +94,11 @@ enum ServicesFactory {
     /// a Release build ignores `-fakes…` and doesn't link WMMFakes.
     private static func fakes(_ arguments: [String]) -> AppServices? {
         let member = arguments.contains("-fakesMember")
-        guard arguments.contains("-fakes") || member || arguments.contains("-fakesSignedOut") || arguments.contains("-fakesNoServer") else { return nil }
+        let firstLaunch = arguments.contains("-fakesFirstLaunch"), noServer = firstLaunch || arguments.contains("-fakesNoServer")
+        guard arguments.contains("-fakes") || member || arguments.contains("-fakesSignedOut") || noServer else { return nil }
         let services = AppServices.fake(
-            signedIn: !arguments.contains("-fakesSignedOut") && !arguments.contains("-fakesNoServer"),
-            chosen: !arguments.contains("-fakesNoServer"),
+            signedIn: !arguments.contains("-fakesSignedOut") && !noServer,
+            chosen: !noServer,
             client: .fakeAppleTV,
             admin: !member,
             seerr: arguments.contains("-fakesSeerr"),
@@ -128,6 +134,13 @@ enum ServicesFactory {
         if arguments.contains("-fakesLateContinue"), let library = services.library as? FakeLibraryRepository {
             library.holdsCabinsContinue = true
             LateContinue.listen { library.releaseCabinsContinue() }
+        }
+        if let servers = services.servers as? FakeServerRepository {
+            if firstLaunch { servers.forgetEverything() }
+            if arguments.contains("-fakesSlowConnect") { servers.connectWaits = .seconds(6) }
+            servers.lookedOnNetwork = arguments.contains("-fakesLookedBefore")
+            servers.findsServers = !arguments.contains("-fakesNoServersFound")
+            servers.localNetworkDenied = arguments.contains("-localNetworkDenied")
         }
         // An Apple TV's profiles: Sam, Robin and Juniper on Living room server and Sam on Cabin server,
         // signed in by the box's other profiles. With -fakesNoServer, this profile's first open.

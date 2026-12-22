@@ -109,8 +109,8 @@ make apple-tv-test-sim  # the same for the Apple TV app
 
 `make apple-gen` writes `apple/WatchMyMedia.xcodeproj` for opening in Xcode.
 The launch argument `-fakes` runs it on a made-up library without a server;
-against a real one, `make fixture-serve` and type `localhost:27588` in the
-simulator's server picker. On a phone, the server must be reachable at an IP
+against a real one, `make fixture-serve` and type `localhost:27588` on the
+simulator's first screen. On a phone, the server must be reachable at an IP
 address or `.local` name over http, or at an https address: iOS refuses plain
 http to other host names.
 

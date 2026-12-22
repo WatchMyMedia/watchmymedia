@@ -202,9 +202,6 @@ public final class SignInModel {
         !name.trimmingCharacters(in: .whitespaces).isEmpty && !password.isEmpty && !busy && !codeSignIn && !setupRequired
     }
 
-    /// This device's name, as the footer says.
-    public var deviceName: String { auth.deviceName }
-
     public func toggleShowPassword() { showPassword.toggle() }
 
     /// Password sign-in. A wrong password and throttling say so under the
@@ -276,10 +273,10 @@ public final class SignInModel {
     /// From now on this model runs the pairing itself: a fresh one each
     /// time ``pairingRun`` changes while ``codeSignIn``, none otherwise,
     /// until ``stopPairing()``. The phone's sign-in screens call it as they
-    /// show and when the way in changes: a resized iPad window or a folded
-    /// iPhone Duo swaps the iPhone and iPad screens, and a pairing run in a
-    /// screen's task ended with the screen, replacing the code and throwing
-    /// away an approval on its way. Calling it again for the same run
+    /// show and when the way in changes: a pairing run in a screen's task
+    /// ends with the screen (Change, or Add a server moving between its
+    /// sheet and Settings' column as a window is resized), replacing the
+    /// code and throwing away an approval on its way. Calling it again for the same run
     /// leaves that pairing as it is.
     public func followPairing() {
         follows = true
@@ -392,8 +389,8 @@ extension Navigator {
 }
 
 /// A sign-in form kept above the screens that show it, as the server switch
-/// is: an iPad window resized during sign-in swaps the iPhone and iPad
-/// screens, and each used to make its own form, losing what was typed.
+/// is: Change goes back to the address, and choosing the same server again
+/// finds what was typed still there.
 /// One per server; ``forget()`` on a sign-in
 /// or sign-out, so the next starts afresh.
 @MainActor

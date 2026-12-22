@@ -159,11 +159,17 @@ final class ServersTests: XCTestCase {
         XCTAssertEqual(steps.label, "Step 1 of 3, Choose a server")
         XCTAssertTrue(app.navigationBars["Add a server"].exists)
         // The servers already registered aren't offered again; the step names them.
-        let offered = app.buttons["add-server-srv-office"]
-        XCTAssertTrue(offered.waitForExistence(timeout: 15), "the Office Mac mini is on this network")
-        XCTAssertFalse(app.buttons["add-server-srv-living"].exists)
-        XCTAssertFalse(app.buttons["add-server-srv-cabin"].exists)
+        app.lookOnThisNetwork()
+        XCTAssertTrue(app.buttons["look-server-srv-office"].waitForExistence(timeout: 15), "the Office Mac mini is on this network")
+        XCTAssertFalse(app.buttons["look-server-srv-living"].exists)
+        XCTAssertFalse(app.buttons["look-server-srv-cabin"].exists)
+        shot("Add a server — on this network")
+        app.buttons["look-close"].tap()
+        XCTAssertTrue(app.buttons["look-close"].waitForNonExistence(timeout: 10))
         XCTAssertTrue(text(app, "Already added: Living room server, Cabin server, Den server.").exists)
+        let offered = app.buttons["connect-server-srv-office"]
+        XCTAssertTrue(offered.exists, "found, it takes the link's place")
+        XCTAssertFalse(app.buttons["connect-look"].exists)
         shot("Add a server — choose")
 
         tap(offered)

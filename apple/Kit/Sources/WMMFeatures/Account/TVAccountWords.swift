@@ -1,8 +1,8 @@
 import Foundation
 import WMMModel
 
-// The words of Apple TV's sign-in, its server picker and Servers (the
-// account tab's page). They call a server by its name and say where it is
+// The words of Apple TV's sign-in and Servers (the account tab's page);
+// Connect to your server's are in ConnectWords.swift. They call a server by its name and say where it is
 // in words; the address shows only where a person types one, or where the
 // link page has to be opened by hand. The iPhone and iPad keep their own.
 
@@ -50,40 +50,6 @@ public enum TVSignInWords {
     public static func shownCode(_ code: String) -> String { spacedCode(code) }
 }
 
-/// Choosing a server on Apple TV: one list, by name and where each one is,
-/// with Enter an address as its last row.
-public enum TVServerPickerWords {
-    public static let title = chooseServerTitle
-    public static let lead = "Your movies, shows and live TV come from a server you or someone you know runs."
-    public static let noneTitle = "No server found on this network"
-    public static let noneLead = "Check that the server is on, and that this Apple TV is on the same network as it."
-    public static let deniedLead = "Local network is off for WatchMyMedia, so it can’t look for servers. Allow it in Settings › Privacy & Security › Local Network, or enter an address."
-    public static let looking = "Looking on this network"
-    public static let lookAgain = "Look again"
-    public static let enterAddress = "Enter an address"
-    public static let connect = "Connect"
-    public static let inUse = "In use"
-    /// "Not found on this network": a server used before that hasn't answered on this network while the list was up.
-    public static let notFoundHere = "Not found on this network"
-
-    /// Under Enter an address: what it is for, with an example of an address.
-    public static func enterAddressLine(serversListed: Bool) -> String {
-        serversListed
-            ? "For a server this Apple TV can’t find by itself, such as 192.168.1.20"
-            : "If you know it, such as 192.168.1.20 or https://home.example.net"
-    }
-
-    /// A server's line: where it is and who signed in there.
-    /// "On this network · Robin signed in here before", "Not found on this network",
-    /// "Too old for this app". No address and no version.
-    public static func line(for row: ServerPickerModel.Row) -> String {
-        if row.tooOld { return ServersWords.tooOld }
-        let place = row.kind == .found ? onThisNetwork : notFoundHere
-        guard let name = row.userName?.trimmingCharacters(in: .whitespaces), !name.isEmpty else { return place }
-        return "\(place) · \(row.signedIn ? "\(name) is signed in here" : "\(name) signed in here before")"
-    }
-}
-
 /// Servers, the account tab's page on Apple TV.
 public enum TVServersWords {
     public static let serversGroup = "Servers"
@@ -104,7 +70,7 @@ public enum TVServersWords {
     /// once seen on this network, else who is signed in there.
     public static func line(seenHere: Bool, userName: String?) -> String? {
         let name = userName?.trimmingCharacters(in: .whitespaces).nilIfEmpty
-        if seenHere { return name.map { "\(onThisNetwork) · \($0)" } ?? onThisNetwork }
+        if seenHere { return name.map { "\(ConnectWords.onThisNetwork) · \($0)" } ?? ConnectWords.onThisNetwork }
         return name.map { "Signed in as \($0)" }
     }
 

@@ -5,7 +5,7 @@ import WMMUI
 
 /// Add a server on iPhone: three steps in a sheet, Choose a server, Sign in,
 /// Added. Servers this device is registered with already aren't offered
-/// again, and the step names them. Every failure says you're still on the
+/// again, and the first step names them. Every failure says you're still on the
 /// first server, and swiping the sheet away is Cancel, which asks first
 /// when something is typed. The same steps, starting on Sign in, sign in
 /// again to a registered server whose sign-in ended. The model is
@@ -78,141 +78,31 @@ private struct AddServerSteps: View {
 
 // MARK: Step 1, Choose a server
 
-/// The servers on this network that aren't registered yet, and those chosen
-/// before and never signed in to (a tap connects), the ones already added
-/// named under them, and an address to type.
+/// Connect to your server, as signed out: the address first, then Look on
+/// this network and servers chosen before and never signed in to. The ones
+/// added already are only named. Every failure says where you still are.
 private struct AddChooseStep: View {
     let model: AddServerModel
-    @Environment(\.openURL) private var openURL
-    @Environment(\.scenePhase) private var scenePhase
     @FocusState private var addressFocused: Bool
-    @State private var discoveryOwner = UUID()
-
-    private var picker: ServerPickerModel { model.picker }
 
     var body: some View {
-        TaskFrame(title: AddServerModel.title, steps: model.flowStep, heading: AddServerModel.chooseTitle,
-                  cancel: { Task { await model.cancel() } }, problem: problem, busy: model.busy) {
+        TaskFrame(title: AddServerModel.title, steps: model.flowStep, heading: ConnectWords.title, lede: ConnectWords.lead,
+                  cancel: { Task { await model.cancel() } }, busy: model.busy) {
             if model.phase == .restoring {
                 ProgressView("Returning to \(model.originalServer.name)…")
                     .tint(Palette.gold)
                     .frame(maxWidth: .infinity, minHeight: 80)
             }
-            SettingsSection(title: onThisNetwork) {
-                if picker.localNetworkDenied {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Local network is off for WatchMyMedia").font(.body.weight(.semibold)).foregroundStyle(Palette.text)
-                        Text("The app can’t look for servers on this network until you allow Local Network in Settings. You can still enter an address below.")
-                            .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-                        Button("Open Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
-                            .buttonStyle(GoldTextButtonStyle())
-                    }
-                    .padding(14)
-                } else if found.isEmpty {
-                    HStack(spacing: 12) {
-                        ProgressView().tint(Palette.muted)
-                        Text(lookingForServers).font(.subheadline).foregroundStyle(Palette.muted)
-                    }
-                    .padding(.horizontal, 14)
-                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                } else {
-                    ForEach(found) { serverRow($0) }
-                }
-            } note: {
-                // The servers this device is registered with aren't offered again.
-                SectionNote(model.alreadyAdded).accessibilityIdentifier("add-already-added")
+            ConnectForm(picker: model.picker, addressFocused: $addressFocused, after: model.stillOn, alreadyAdded: model.alreadyAdded) {
+                await model.connectToAddress()
+                return model.phase != .picking
+            } choose: { row in
+                await model.choose(row)
+                return model.phase != .picking
             }
-            if !remembered.isEmpty {
-                SettingsSection(title: "Remembered") {
-                    ForEach(remembered) { serverRow($0) }
-                }
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                Text(enterAnAddressHeading)
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Palette.muted)
-                    .padding(.horizontal, 4)
-                    .accessibilityHidden(true)
-                TextField(serverAddressLabel, text: Binding(get: { picker.address }, set: { picker.address = $0 }),
-                          prompt: Text(serverAddressExample).foregroundStyle(Palette.faint))
-                    .font(.body)
-                    .foregroundStyle(Palette.text)
-                    .textContentType(.URL)
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.go)
-                    .focused($addressFocused)
-                    .onSubmit(connect)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 50)
-                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(fieldBorder, lineWidth: addressFocused || addressWarning != nil ? 2 : 1))
-                    .disabled(model.busy)
-                    .accessibilityIdentifier("add-address")
-                if let addressWarning {
-                    Text(addressWarning).font(.footnote).foregroundStyle(Palette.warning).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
-                } else {
-                    GroupFootnote(serverAddressNote).padding(.horizontal, 4)
-                }
-            }
-        } actions: {
-            Button(action: connect) {
-                BusyLabel(title: AddServerModel.connectTitle, busy: picker.connecting == ServerPickerModel.addressKey)
-            }
-            .buttonStyle(GhostButtonStyle(height: 50))
-            .disabled(model.busy || model.connectOffReason != nil)
-            .accessibilityHint(model.connectOffReason ?? "")
-            .accessibilityIdentifier("add-connect")
-        }
-        .onAppear { picker.startDiscovery(owner: discoveryOwner) }
-        .onDisappear { picker.stopDiscovery(owner: discoveryOwner) }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { picker.startDiscovery(owner: discoveryOwner) }
-            else if phase == .background { picker.stopDiscovery(owner: discoveryOwner) }
-        }
-    }
-
-    private var found: [ServerPickerModel.Row] { model.found }
-    private var remembered: [ServerPickerModel.Row] { model.remembered }
-
-    /// Under the address: it needs https. Why it couldn't connect is the step's problem, above the button.
-    private var addressWarning: String? {
-        picker.showsHTTPSNudge ? httpsNudge : (model.chooseProblem == nil ? picker.addressError : nil)
-    }
-
-    private var fieldBorder: Color {
-        addressWarning != nil ? Palette.warning : addressFocused ? Palette.gold : Palette.outlineStrong
-    }
-
-    /// Why connecting failed, ending in where you still are.
-    private var problem: TaskProblem? {
-        model.chooseProblem.map { TaskProblem(title: $0.title, message: $0.body) }
-    }
-
-    private func serverRow(_ row: ServerPickerModel.Row) -> some View {
-        Button {
-            addressFocused = false
-            Task { await model.choose(row) }
-        } label: {
-            AdaptiveRow {
-                HStack(spacing: 12) {
-                    RowIcon(systemImage: row.kind == .found ? "server.rack" : "globe", style: .neutral, size: 30)
-                    RowTitle(title: row.name, line: row.tooOld ? .failed(row.detail) : .plain(row.detail))
-                }
-            } trailing: {
-                if picker.connecting == row.id { ProgressView().tint(Palette.gold) } else { RowChevron() }
-            }
-        }
-        .buttonStyle(SettingsRowStyle())
-        .disabled(model.busy)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("add-server-\(row.id)")
-    }
-
-    private func connect() {
-        addressFocused = false
-        Task { await model.connectToAddress() }
+            .disabled(model.phase == .restoring)
+        } actions: {}
+        .onAppear { if model.picker.remembered.isEmpty { addressFocused = true } }
     }
 }
 
@@ -234,7 +124,7 @@ private struct AddSignInStep: View {
     var body: some View {
         TaskFrame(title: AddServerModel.title, steps: model.flowStep,
                   heading: model.signInTitle, lede: model.signInLede,
-                  back: TaskBack(title: AddServerModel.backToServersTitle) { Task { await model.backToPicker() } },
+                  back: TaskBack(title: AddServerModel.backToAddressTitle) { Task { await model.backToPicker() } },
                   cancel: { Task { await model.cancel() } },
                   problem: problem, busy: model.busy) {
             if signIn.setupRequired {

@@ -19,6 +19,9 @@ struct StoredState: Codable, Equatable, Sendable {
     var quality: String?
     /// Shows whose page lists missing episodes, as "serverID/showID".
     var missingShown: [String]?
+    /// The person has looked for servers on this network from this device
+    /// (``ServerRepository/lookedOnNetwork``); nil in storage from before it was kept.
+    var lookedOnNetwork: Bool?
 
     var current: StoredServer? { servers.first { $0.server.id == currentID } }
 

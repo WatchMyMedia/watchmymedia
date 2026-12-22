@@ -189,9 +189,9 @@ apple-perf: apple-gen ## Measure launch and scrolling on $(SIM) and $(TV_SIM) (D
 	  -derivedDataPath $(APPLE_DERIVED) -resultBundlePath apple/build/TVPerf.xcresult $(APPLE_SIM_SIGNING) \
 	  -only-testing:WatchMyMediaTVUITests/PerformanceTests test
 
-# apple-e2e runs the app on $(SIM) against a server: E2E_SERVER as typed in
-# the server picker (from the simulator, localhost is this Mac), and an account
-# on it. It starts from a fresh install, so the picker shows first.
+# apple-e2e runs the app on $(SIM) against a server: E2E_SERVER as typed on
+# Connect to your server (from the simulator, localhost is this Mac), and an
+# account on it. It starts from a fresh install, so that screen shows first.
 E2E_SERVER ?= localhost:27588
 E2E_USER ?= viewer
 E2E_PASSWORD ?= fixture-viewer-1

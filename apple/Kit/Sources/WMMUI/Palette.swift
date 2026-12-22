@@ -18,6 +18,8 @@ public enum Palette {
     public static let burgundyEdge = Color(hex: 0xB04545)
     public static let gold = Color(hex: 0xFFB612)
     public static let warning = Color(hex: 0xFB923C)
+    /// The tick beside the server you are connected to.
+    public static let connected = Color(hex: 0x7AD492)
     /// Live TV's LIVE mark, and the light red of a programme's Live tag and "On now".
     public static let liveRed = Color(hex: 0xB42318)
     public static let liveText = Color(hex: 0xFCA5A5)

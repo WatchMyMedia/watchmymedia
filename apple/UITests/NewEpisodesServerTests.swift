@@ -73,7 +73,7 @@ final class NewEpisodesServerTests: XCTestCase {
         if !address.waitForExistence(timeout: 15) {
             for title in ["Allow", "OK"] where springboard.buttons[title].waitForExistence(timeout: 2) { springboard.buttons[title].tap() }
         }
-        XCTAssertTrue(address.waitForExistence(timeout: 10), "the server picker on a fresh install")
+        XCTAssertTrue(address.waitForExistence(timeout: 10), "Connect to your server on a fresh install")
         address.tap()
         address.typeText(env["WMM_NE_SERVER"]!)
         app.buttons["Connect"].firstMatch.tap()

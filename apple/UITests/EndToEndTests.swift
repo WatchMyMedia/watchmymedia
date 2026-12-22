@@ -35,21 +35,21 @@ final class EndToEndTests: XCTestCase {
         }
         app.launch()
 
-        // The server picker: type the address and connect.
+        // Connect to your server: type the address and connect.
         let address = app.textFields.firstMatch
         if !address.waitForExistence(timeout: 15) {
             add(XCTAttachment(string: app.debugDescription))
             allowSystemAlert()
         }
-        XCTAssertTrue(address.waitForExistence(timeout: 10), "the server picker shows first on a fresh install")
-        shot("1 Server picker")
+        XCTAssertTrue(address.waitForExistence(timeout: 10), "Connect to your server shows first on a fresh install")
+        shot("1 Connect to your server")
         address.tap()
         address.typeText(server)
         app.buttons["Connect"].firstMatch.tap()
 
         // Sign in with the account.
         let name = app.textFields["Username"]
-        XCTAssertTrue(name.waitForExistence(timeout: 15), "sign-in follows the server picker")
+        XCTAssertTrue(name.waitForExistence(timeout: 15), "sign-in follows the address")
         name.tap()
         name.typeText(user)
         let secret = app.secureTextFields["Password"]

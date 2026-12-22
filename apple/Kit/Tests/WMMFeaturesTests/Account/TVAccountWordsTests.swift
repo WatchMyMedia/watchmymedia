@@ -4,7 +4,7 @@ import Testing
 import WMMFakes
 import WMMModel
 
-/// Apple TV's sign-in, server picker and Servers call a server by its name
+/// Apple TV's sign-in, Connect to your server and Servers call a server by its name
 /// and say where it is in words, with no address, version or device line.
 @MainActor
 @Suite struct TVAccountWordsTests {
@@ -21,25 +21,32 @@ import WMMModel
         #expect(TVSignInWords.gettingLibrary(from: "Harbour House") == "Getting your library from Harbour House")
     }
 
-    @Test func thePickerNamesWhereEachServerIsAndNoAddress() throws {
+    @Test func theServersToPickSayWhereEachIsAndNoAddress() throws {
         let servers = FakeServerRepository()
         let model = ServerPickerModel(servers: servers)
-        model.startDiscovery()
+        model.lookOnNetwork()
         let living = try #require(model.found.first { $0.name == "Living room server" })
-        #expect(TVServerPickerWords.line(for: living) == "On this network · Sam is signed in here")
+        #expect(TVConnectWords.line(for: living) == "On this network · Sam is signed in here")
         let office = try #require(model.found.first { $0.name == "Office Mac mini" })
-        #expect(TVServerPickerWords.line(for: office) == "On this network")
+        #expect(TVConnectWords.line(for: office) == "On this network")
         let remote = try #require(model.remembered.first { $0.name == "home.watchmy.media" })
-        #expect(TVServerPickerWords.line(for: remote) == "Not found on this network · Sam signed in here before")
+        #expect(TVConnectWords.line(for: remote) == "Sam · last used 3 days ago")
         let old = try #require(model.remembered.first { $0.name == "Old NAS" })
-        #expect(TVServerPickerWords.line(for: old) == "Too old for this app")
+        #expect(TVConnectWords.line(for: old) == "Too old for this app")
         for row in model.found + model.remembered {
-            let line = TVServerPickerWords.line(for: row)
+            let line = TVConnectWords.line(for: row)
             #expect(!line.contains(":27587") && !line.contains("v0."), "no address or version: \(line)")
         }
         var before = office
         before.userName = "Robin"
-        #expect(TVServerPickerWords.line(for: before) == "On this network · Robin signed in here before")
+        #expect(TVConnectWords.line(for: before) == "On this network · Robin signed in here before")
+    }
+
+    @Test func onThisNetworkSaysWhatToDoWithWhatItFinds() {
+        #expect(TVConnectWords.lead(for: .found) == "Pick your server, then sign in with your phone.")
+        #expect(TVConnectWords.lead(for: .looking) == TVConnectWords.lead(for: .found))
+        #expect(TVConnectWords.lead(for: .none) == "No servers on this Wi-Fi. That’s normal if the server is in someone else’s home. Enter the address they gave you.")
+        #expect(TVConnectWords.lead(for: .off).hasPrefix("Local network is off for WatchMyMedia"))
     }
 
     @Test func serversSaysWhoAndWhereAndAFailureOnItsRow() {

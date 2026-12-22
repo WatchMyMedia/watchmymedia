@@ -289,9 +289,13 @@ struct TVListRowStyle: ButtonStyle {
             .padding(.horizontal, 28)
             .padding(.vertical, 12)
             .frame(minHeight: minHeight)
-            .background(focused ? (pressed ? Color.tvPressed : Palette.text) : Color.tvRow, in: RoundedRectangle(cornerRadius: 18))
+            // The shadow is the row's own: over the whole row, its words cast one on the white too.
+            .background {
+                RoundedRectangle(cornerRadius: 18)
+                    .fill(focused ? (pressed ? Color.tvPressed : Palette.text) : Color.tvRow)
+                    .shadow(color: .black.opacity(focused ? 0.6 : 0), radius: focused ? 25 : 0, y: focused ? 20 : 0)
+            }
             .scaleEffect(focused && !pressed ? 1.04 : 1)
-            .shadow(color: .black.opacity(focused ? 0.6 : 0), radius: focused ? 25 : 0, y: focused ? 20 : 0)
             .animation(.easeOut(duration: 0.15), value: focused)
             .opacity(enabled ? 1 : 0.45)
             .accessibilityAddTraits(checked == true ? .isSelected : [])

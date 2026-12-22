@@ -446,6 +446,8 @@ final class TestServers: ServerRepository {
         self.local = local
     }
 
+    var lookedOnNetwork = false
+    func rememberLooked() { lookedOnNetwork = true }
     func startDiscovery() {}
     func stopDiscovery() {}
     func probe(_ address: String) async throws -> Server { throw APIError(status: nil, message: "not in these tests") }

@@ -6,7 +6,7 @@ import WMMModel
 
 /// The account screens as the Apple TV app uses them: sign-in by pairing
 /// first with the password form as the fallback,
-/// the server picker, and the TV's wording.
+/// Connect to your server, and the TV's wording.
 @MainActor
 @Suite struct AppleTVAccountTests {
     init() { FakeLatency.duration = .zero }
@@ -123,7 +123,7 @@ import WMMModel
         #expect(AppServices.fake().auth.deviceName == "Sam’s iPhone", "the phone's fakes are unchanged")
     }
 
-    // MARK: Server picker
+    // MARK: Connect to your server
 
     @Test func aRememberedServerTooOldSaysSo() {
         let servers = TestServers()
@@ -131,7 +131,7 @@ import WMMModel
         servers.saved = [SavedServer(server: old, userName: "Sam", signedIn: true, lastUsedAt: .now.addingTimeInterval(-2 * 86_400))]
         let model = ServerPickerModel(servers: servers)
         #expect(model.remembered.single?.tooOld == true)
-        #expect(model.remembered.single?.detail == "192.168.1.9:27587 · v0.0.9 · too old for this app")
+        #expect(model.remembered.single?.detail == "Too old for this app")
     }
 
     @Test func forgettingARememberedServer() async throws {

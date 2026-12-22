@@ -76,7 +76,9 @@ struct ServersScreen: View {
             }
         }
         .onAppear {
-            guard !browsing else { return }
+            // Only on an Apple TV that has looked on its network before: the first look makes
+            // tvOS ask for local network access, which opening Servers shouldn't.
+            guard !browsing, services.servers.lookedOnNetwork else { return }
             browsing = true
             services.servers.startDiscovery()
         }

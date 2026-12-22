@@ -11,7 +11,7 @@ import WMMPlayback
 /// Builds the services the app runs on. `-fakes` runs on the mockups'
 /// library with no server (any name, password `password`), as Sam’s iPhone or,
 /// on an iPad, Sam’s iPad; `-fakesSignedOut` starts at sign-in and
-/// `-fakesNoServer` at the server picker. `-fakesMember` signs in as Alex, a
+/// `-fakesNoServer` at Connect to your server. `-fakesMember` signs in as Alex, a
 /// member whose requests wait for an admin. `-fakesLiveTV` adds Live TV's
 /// channels without listings; `-fakesLiveGuide` adds them with the guide
 /// boards' listings, and `-fakesLiveGuideStale`, `-fakesLiveGuideTMDB` and
@@ -103,10 +103,11 @@ enum ServicesFactory {
     /// a Release build ignores `-fakes…` and doesn't link WMMFakes.
     private static func fakes(_ arguments: [String]) -> AppServices? {
         let member = arguments.contains("-fakesMember")
-        guard arguments.contains("-fakes") || member || arguments.contains("-fakesSignedOut") || arguments.contains("-fakesNoServer") else { return nil }
+        let firstLaunch = arguments.contains("-fakesFirstLaunch"), noServer = firstLaunch || arguments.contains("-fakesNoServer")
+        guard arguments.contains("-fakes") || member || arguments.contains("-fakesSignedOut") || noServer else { return nil }
         let services = AppServices.fake(
-            signedIn: !arguments.contains("-fakesSignedOut") && !arguments.contains("-fakesNoServer"),
-            chosen: !arguments.contains("-fakesNoServer"),
+            signedIn: !arguments.contains("-fakesSignedOut") && !noServer,
+            chosen: !noServer,
             client: UIDevice.current.userInterfaceIdiom == .pad ? .fakePad : .fakePhone,
             admin: !member,
             seerr: arguments.contains("-fakesSeerr"),
@@ -140,6 +141,13 @@ enum ServicesFactory {
         if let i = arguments.firstIndex(of: "-fakesPasskeys") {
             let http = arguments.indices.contains(i + 1) && arguments[i + 1] == "http"
             (services.servers as? FakeServerRepository)?.offerPasskeys(atHTTPS: !http)
+        }
+        if let servers = services.servers as? FakeServerRepository {
+            if firstLaunch { servers.forgetEverything() }
+            if arguments.contains("-fakesSlowConnect") { servers.connectWaits = .seconds(6) }
+            servers.lookedOnNetwork = arguments.contains("-fakesLookedBefore")
+            servers.findsServers = !arguments.contains("-fakesNoServersFound")
+            servers.localNetworkDenied = arguments.contains("-localNetworkDenied")
         }
         if arguments.contains("-fakesPairingHolds") { (services.auth as? FakeAuthRepository)?.pairingApproval = .seconds(3600) }
         if let i = arguments.firstIndex(of: "-fakesAudioLanguages"), arguments.indices.contains(i + 1), !arguments[i + 1].hasPrefix("-") {

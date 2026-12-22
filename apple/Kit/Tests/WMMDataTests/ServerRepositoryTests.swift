@@ -2,6 +2,7 @@ import Foundation
 import Synchronization
 import Testing
 @testable import WMMData
+@testable import WMMFeatures
 import WMMModel
 
 @MainActor
@@ -73,8 +74,10 @@ struct ServerRepositoryTests {
 
     @Test func probeSaysWhenNothingAnswersAndWhenSomethingElseDoes() async throws {
         let nowhere = "nowhere-\(UUID().uuidString.lowercased()).local"
-        let unreachable = await #expect(throws: APIError.self) { try await servers.probe(nowhere) }
-        #expect(unreachable?.message == "Couldn't reach \(nowhere). Check the address and that the server is running.")
+        await #expect(throws: ServerUnreachableError(address: nowhere, homeOnly: true)) { try await servers.probe(nowhere) }
+        let name = "nowhere-\(UUID().uuidString.lowercased()).example"
+        let away = await #expect(throws: ServerUnreachableError(address: name, homeOnly: false)) { try await servers.probe(" \(name) ") }
+        #expect(away?.displayMessage == "Couldn't reach \(name). Check the address and that the server is running.")
 
         h.router.on("GET /api/server", Reply(status: 200, body: Data("<html>router</html>".utf8)))
         let other = await #expect(throws: APIError.self) { try await servers.probe(" \(host) ") }
@@ -99,15 +102,54 @@ struct ServerRepositoryTests {
     }
 
     @Test func probeTriesTheNextAddressWhenTheFirstCannotConnect() async throws {
-        // A domain is tried over https first, then on the server's port.
+        // http:// typed is tried on the server's port first, then as typed.
         let domain = "probe-\(UUID().uuidString.lowercased()).example"
         StubURLProtocol.register(host: domain) { request in
-            guard request.url?.scheme == "http", request.url?.port == 27587 else { throw URLError(.cannotConnectToHost) }
+            guard request.url?.scheme == "http", request.url?.port == nil else { throw URLError(.cannotConnectToHost) }
             return (200, ["Content-Type": "application/json"], Data(Fixtures.serverInfo().utf8))
         }
         defer { StubURLProtocol.unregister(host: domain) }
-        let found = try await servers.probe(domain)
-        #expect(found.baseURL.absoluteString == "http://\(domain):27587")
+        let found = try await servers.probe("http://\(domain)")
+        #expect(found.baseURL.absoluteString == "http://\(domain)")
+    }
+
+    /// The address copied out of a browser reaches the server it is on, and
+    /// a name on the internet is never tried without https.
+    @Test func aPageOfTheServerCopiedFromABrowserReachesIt() async throws {
+        let domain = "probe-\(UUID().uuidString.lowercased()).example"
+        let asked = Mutex<[String]>([])
+        StubURLProtocol.register(host: domain) { request in
+            asked.withLock { $0.append(request.url?.absoluteString ?? "") }
+            guard request.url?.path == "/api/server" else { return (404, [:], Data()) }
+            return (200, ["Content-Type": "application/json"], Data(Fixtures.serverInfo().utf8))
+        }
+        #expect(try await servers.probe("https://\(domain)/login").baseURL.absoluteString == "https://\(domain)")
+        #expect(try await servers.probe("\(domain)/movies/12?x=1").baseURL.absoluteString == "https://\(domain)")
+        StubURLProtocol.unregister(host: domain)
+        StubURLProtocol.register(host: domain) { request in
+            asked.withLock { $0.append(request.url?.absoluteString ?? "") }
+            throw URLError(.cannotConnectToHost)
+        }
+        defer { StubURLProtocol.unregister(host: domain) }
+        await #expect(throws: ServerUnreachableError.self) { try await servers.probe(domain) }
+        #expect(asked.withLock { $0 } == Array(repeating: "https://\(domain)/api/server", count: 3))
+    }
+
+    /// A path is dropped from what someone types, but a server kept at one
+    /// (behind a proxy that serves it there) is still asked where it is.
+    @Test func aServerKeptUnderAPathIsAskedWhereItIsKept() async throws {
+        let domain = "probe-\(UUID().uuidString.lowercased()).example"
+        StubURLProtocol.register(host: domain) { request in
+            guard request.url?.path == "/media/api/server" else { return (404, [:], Data()) }
+            return (200, ["Content-Type": "application/json"], Data(Fixtures.serverInfo().utf8))
+        }
+        defer { StubURLProtocol.unregister(host: domain) }
+        let base = URL(string: "https://\(domain)/media")!
+        await #expect(throws: APIError.self) { try await servers.probe(base.absoluteString) }
+        var kept = h.testServer
+        kept.baseURL = base
+        try await servers.select(kept)
+        #expect(try await servers.probe(base.absoluteString).baseURL == base)
     }
 
     @Test func probeGivesUpOnAnAddressThatHangsAndTriesTheNext() async throws {
@@ -143,8 +185,7 @@ struct ServerRepositoryTests {
         servers.startDiscovery()
         h.discovery.allow()
         servers.stopDiscovery()
-        let allowed = await #expect(throws: APIError.self) { try await servers.probe(nowhere) }
-        #expect(allowed?.message == "Couldn't reach \(nowhere). Check the address and that the server is running.")
+        await #expect(throws: ServerUnreachableError(address: nowhere, homeOnly: true)) { try await servers.probe(nowhere) }
         await #expect(throws: APIError(status: nil, message: "Couldn't reach the server. Check the connection and try again.")) { try await lan.call { try await $0.getHome().ok.body.json } }
     }
 
@@ -152,12 +193,21 @@ struct ServerRepositoryTests {
         let hanging = "http://\(host):27587"
         HangingURLProtocol.hang(hanging)
         defer { HangingURLProtocol.release(hanging) }
-        let error = await #expect(throws: APIError.self) { try await servers.probe(host) }
-        #expect(error?.message == "Couldn't reach \(host). Check the address and that the server is running.")
+        await #expect(throws: ServerUnreachableError(address: host, homeOnly: true)) { try await servers.probe(host) }
+    }
+
+    /// A Tailscale address answers from anywhere on its tailnet, so when it
+    /// doesn't it is told as any other address, not as one for the server's home.
+    @Test(arguments: ["100.64.0.1", "100.101.102.103"])
+    func aTailscaleAddressThatDoesNotAnswerIsNotAHomeAddress(address: String) async {
+        StubURLProtocol.register(host: address) { _ in throw URLError(.cannotConnectToHost) }
+        defer { StubURLProtocol.unregister(host: address) }
+        let error = await #expect(throws: ServerUnreachableError(address: address, homeOnly: false)) { try await servers.probe(address) }
+        #expect(ConnectFailure(key: ServerPickerModel.addressKey, label: address, error: error ?? URLError(.unknown)).notice() == ConnectWords.noAnswer)
     }
 
     @Test func probeRefusesNonsense() async {
-        await #expect(throws: APIError.self) { try await servers.probe("my nas") }
+        await #expect(throws: notAServerAddress) { try await servers.probe("my nas") }
     }
 
     @Test func selectRemembersServersMostRecentFirstAndForgetDropsOne() async throws {
@@ -240,9 +290,24 @@ struct ServerRepositoryTests {
         #expect(!h.discovery.running)
     }
 
+    /// Kept on the device, so the next launch looks as the screen opens; a
+    /// state kept before there was a flag reads as never having looked.
+    @Test func thatSomeoneHasLookedOnThisNetworkIsKeptOnTheDevice() throws {
+        #expect(!servers.lookedOnNetwork)
+        #expect(!h.discovery.running, "nothing browses by itself")
+        servers.rememberLooked()
+        #expect(servers.lookedOnNetwork)
+        #expect(h.storage.state.lookedOnNetwork == true)
+        #expect(!h.discovery.running, "remembering doesn't look")
+
+        let older = try JSONDecoder().decode(StoredState.self, from: Data(#"{"servers":[]}"#.utf8))
+        #expect(older.lookedOnNetwork == nil)
+        #expect(try JSONDecoder().decode(StoredState.self, from: JSONEncoder().encode(h.storage.state)).lookedOnNetwork == true)
+    }
+
     @Test func discoveryRunsUntilEveryPickerHasStopped() {
         let found = DiscoveredServer(id: "abc", name: "Living room server", baseURL: URL(string: "http://192.168.1.20:27587")!, version: "0.9.3", apiLevel: 1)
-        // The iPhone picker is on screen; the window widens and the iPad's sign-in screen starts before the picker stops.
+        // Add a server's sheet is up; the window is resized and the new layout's starts before the old one's stops.
         servers.startDiscovery()
         h.discovery.announce([found])
         servers.startDiscovery()

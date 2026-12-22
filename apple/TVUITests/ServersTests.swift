@@ -186,25 +186,33 @@ final class ServersTests: XCTestCase {
         XCTAssertTrue(move(.down, to: add, in: app, presses: 4))
         remote.press(.select)
         let steps = app.descendants(matching: .any)["task-steps"]
-        XCTAssertTrue(app.staticTexts["Which server?"].waitUntilExists(timeout: 10), "Add a server's first step takes the screen")
+        XCTAssertTrue(app.staticTexts["Connect to your server"].waitUntilExists(timeout: 10), "Add a server's first step takes the screen")
         XCTAssertEqual(steps.label, "Step 1 of 3, Choose a server")
-        let already = app.descendants(matching: .any)["add-already"]
+        let already = app.descendants(matching: .any)["connect-already-added"]
         XCTAssertTrue(already.waitForLabel(containing: "Already added: Living room server, Cabin server, Den server."), already.label)
-        let office = app.buttons["add-server-srv-office"]
-        XCTAssertTrue(office.waitUntilExists(timeout: 10), "a server on this network that isn't added yet is offered")
-        XCTAssertFalse(app.buttons["add-server-srv-living"].exists, "the ones added already aren't offered again")
+        XCTAssertFalse(app.buttons["connect-server-srv-living"].exists, "the ones added already aren't offered again")
         // Menu from the first step goes back to Servers, where it was started. The tabs are
-        // built again under it and focus comes to the account tab after them, most of a second
-        // after the page shows: a Down pressed before that is lost.
+        // built again under it and focus comes to them after that, most of a second after the
+        // page shows: a Down pressed before that is lost. It comes to the account tab, or, when
+        // Menu was pressed as soon as the step was up, to the server in use on the page.
         XCTAssertTrue(app.waitForFocusedButton { _ in true })
         remote.press(.menu)
         XCTAssertTrue(app.descendants(matching: .any)["servers-panel"].waitUntilExists(timeout: 10), "Menu goes back to Servers")
-        XCTAssertTrue(accountTab(app).waitForFocus(), "with focus on the account tab: \(app.focusedButton.label)")
-        XCTAssertTrue(move(.down, to: add, in: app, presses: 5), "Down from the tab reaches Add a server: \(app.focusedButton.label)")
+        let inUse = app.buttons["servers-row-srv-living"]
+        XCTAssertTrue(eventually(timeout: 10) { self.accountTab(app).lookedAt?.hasFocus == true || inUse.lookedAt?.hasFocus == true },
+                      "with focus in Servers: \(app.focusedButton.label)")
+        XCTAssertTrue(move(.down, to: add, in: app, presses: 5), "Down reaches Add a server: \(app.focusedButton.label)")
         remote.press(.select)
-        XCTAssertTrue(office.waitUntilExists(timeout: 10))
-        // The step gives focus to its first server once it is up; a press before that goes nowhere.
-        XCTAssertTrue(office.waitForFocus(timeout: 10), "the server offered has focus: \(app.focusedButton.label)")
+        XCTAssertTrue(app.buttons["connect-address"].waitForFocus(), "the step opens on the address: \(app.focusedButton.label)")
+        let look = app.buttons["connect-look"]
+        app.press(.down, thenWaitForFocusToMove: 3)
+        XCTAssertTrue(look.waitForFocus())
+        remote.press(.select)
+        let office = app.buttons["connect-server-srv-office"]
+        XCTAssertTrue(office.waitUntilExists(timeout: 10), "a server on this network that isn't added yet is offered")
+        XCTAssertFalse(app.buttons["connect-server-srv-living"].exists, "the ones added already aren't offered again")
+        XCTAssertTrue(app.waitForFocusedButton { _ in true })
+        XCTAssertTrue(move(.up, to: office, in: app, presses: 3))
         shot("Add a server, step 1")
         remote.press(.select)
         XCTAssertTrue(app.staticTexts["Sign in to Office Mac mini"].waitUntilExists(timeout: 10))

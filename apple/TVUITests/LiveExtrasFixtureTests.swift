@@ -40,16 +40,8 @@ final class LiveExtrasFixtureTests: XCTestCase {
         defer { app.terminate() }
 
         // Pair with the owned loopback server; the test approves the code.
-        let address = app.textFields["Server address"]
-        XCTAssertTrue(address.waitForExistence(timeout: 15), "Use a fresh owned install; never select a remembered or discovered server.")
-        XCTAssertTrue(focus(address, moves: Array(repeating: .down, count: 8)), "Enter an address is the list's last row")
-        remote.press(.select)
-        for character in base.absoluteString { address.typeText(String(character)) }
-        remote.press(.menu)
-        XCTAssertEqual(address.value as? String, base.absoluteString)
-        let connect = app.buttons["Connect"]
-        XCTAssertTrue(focus(connect, moves: [.down, .down, .down]))
-        remote.press(.select)
+        // By its address, on a fresh owned install: never a remembered or discovered server.
+        app.connect(to: base.absoluteString)
         let codeElement = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Code ")).firstMatch
         XCTAssertTrue(codeElement.waitForExistence(timeout: 20))
         try await api.approve(String(codeElement.label.dropFirst(5)).filter { $0.isLetter || $0.isNumber })

@@ -5,8 +5,8 @@ import WMMFeatures
 import WMMModel
 import WMMUI
 
-/// The Apple TV app: the
-/// server picker, sign-in by pairing, then the tvOS tab bar, all over the
+/// The Apple TV app: Connect to your
+/// server, sign-in by pairing, then the tvOS tab bar, all over the
 /// Kit's screen models. The player is the system's `AVPlayerViewController`.
 @main
 struct WatchMyMediaTVApp: App {

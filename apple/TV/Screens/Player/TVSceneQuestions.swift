@@ -78,7 +78,9 @@ struct TVSceneQuestionRow: View {
                     .accessibilityLabel(AIWords.askSomethingElse)
                     .accessibilityIdentifier("scene-question-own")
                     .background {
-                        TVKeyboardScreen(prompt: AIWords.askSomethingElse, open: $typing) { ask(.own, $0) }
+                        TVKeyboardScreen(prompt: AIWords.askSomethingElse, open: $typing) { typed in
+                            if !typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { ask(.own, typed) }
+                        }
                             .frame(width: 1, height: 1)
                             .accessibilityHidden(true)
                     }
@@ -148,64 +150,6 @@ private struct RowCut: Equatable {
                     .init(color: trailing ? .clear : .black, location: 1),
                 ], startPoint: .leading, endPoint: .trailing)
             }
-        }
-    }
-}
-
-/// tvOS's keyboard screen, opened by a button rather than by selecting a
-/// text field: a field nobody sees and focus never reaches, made first
-/// responder. Done hands over what was typed or dictated; Menu closes the
-/// screen and nothing is asked.
-private struct TVKeyboardScreen: UIViewRepresentable {
-    let prompt: String
-    @Binding var open: Bool
-    let done: (String) -> Void
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeUIView(context: Context) -> Field {
-        let field = Field()
-        field.placeholder = prompt
-        field.returnKeyType = .done
-        field.alpha = 0
-        field.delegate = context.coordinator
-        return field
-    }
-
-    func updateUIView(_ field: Field, context: Context) {
-        let open = $open
-        context.coordinator.closed = { open.wrappedValue = false }
-        context.coordinator.done = done
-        guard open.wrappedValue, !field.isFirstResponder else { return }
-        // After this update: taking the keyboard can change state SwiftUI is drawing from.
-        Task { @MainActor in
-            field.text = ""
-            if !field.becomeFirstResponder() { open.wrappedValue = false }
-        }
-    }
-
-    final class Field: UITextField {
-        override var canBecomeFocused: Bool { false }
-    }
-
-    final class Coordinator: NSObject, UITextFieldDelegate {
-        var closed: () -> Void = {}
-        var done: (String) -> Void = { _ in }
-        private var submitted = false
-
-        func textFieldShouldReturn(_ field: UITextField) -> Bool {
-            submitted = true
-            field.resignFirstResponder()
-            return true
-        }
-
-        func textFieldDidEndEditing(_ field: UITextField, reason: UITextField.DidEndEditingReason) {
-            let text = field.text ?? ""
-            let asked = submitted
-            submitted = false
-            field.text = ""
-            closed()
-            if asked, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { done(text) }
         }
     }
 }

@@ -105,6 +105,9 @@ It takes Samsung's Tizen Studio and a free Samsung account:
 The native apps all use the same server:
 
 - **Finding the server.** On the same network, apps list servers by name without an address.
+  The iPhone, iPad and Apple TV apps ask for the address first, and look on the network when you
+  choose Look on this network. A web page's whole address, such as
+  `https://tv.example.net/login`, works as the server's.
   The server announces itself over mDNS (Bonjour). In Docker that needs `network_mode: host` on
   a Linux host (see `deploy/docker-compose.yml`); elsewhere people type the address once. Set
   the name under Settings → Server name. `network.discovery: false` turns it off.

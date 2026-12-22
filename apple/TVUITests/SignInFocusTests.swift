@@ -1,13 +1,12 @@
 import XCTest
 
-/// Sign-in and the server picker with the Siri Remote, on the fakes. Sign-in
-/// opens on New code, in a row with Use a password instead and Another
-/// server, which Up and Down leave alone; the password form opens on its
-/// name; Menu goes from the form back to the code, and from the code to
-/// choosing a server. The picker is one column: the servers by name and
-/// where each is, then Enter an address, with no address or version on a row.
-/// The fakes approve a code eight seconds after it shows, so the walk on the
-/// code asks for a new one first. Runs in `make apple-tv-test-sim`.
+/// Sign-in with the Siri Remote, on the fakes. It opens on New code, in a
+/// row with Use a password instead and Another server, which Up and Down
+/// leave alone; the password form opens on its name; Menu goes from the form
+/// back to the code, and from the code to Connect to your server
+/// (`ConnectTests`). The fakes approve a code eight seconds after it shows,
+/// so the walk on the code asks for a new one first. Runs in
+/// `make apple-tv-test-sim`.
 final class SignInFocusTests: XCTestCase {
     @MainActor private var remote: XCUIRemote { XCUIRemote.shared }
 
@@ -22,7 +21,7 @@ final class SignInFocusTests: XCTestCase {
     }
 
     @MainActor
-    func testTheCodeOpensOnNewCodeAndMenuGoesToChoosingAServer() {
+    func testTheCodeOpensOnNewCodeAndMenuGoesToConnecting() {
         let app = XCUIApplication()
         app.launchArguments = ["-fakesSignedOut"]
         app.launch()
@@ -65,34 +64,9 @@ final class SignInFocusTests: XCTestCase {
         XCTAssertTrue(newCode.waitUntilExists(timeout: 10), "Menu goes back to the code")
         XCTAssertTrue(newCode.waitForFocus(), "on New code: \(app.focusedButton.label)")
 
-        // Menu from the code: choosing a server.
+        // Menu from the code: Connect to your server.
         remote.press(.menu)
-        XCTAssertTrue(app.staticTexts["Choose a server"].waitUntilExists(timeout: 10), "Menu from the code goes to choosing a server")
-    }
-
-    @MainActor
-    func testThePickerIsOneListWithEnterAnAddressLast() {
-        let app = XCUIApplication()
-        app.launchArguments = ["-fakesNoServer"]
-        app.launch()
-        let living = app.buttons["picker-server-srv-living"]
-        XCTAssertTrue(living.waitUntilExists(timeout: 15))
-        XCTAssertTrue(living.waitForFocus(timeout: 10), "the list opens on its first server: \(app.focusedButton.label)")
-        XCTAssertTrue(living.label.contains("On this network"), living.label)
-        XCTAssertFalse(living.label.contains("192.168") || living.label.contains("v0.9"), "no address or version on a row: \(living.label)")
-        shot("Choose a server")
-        let rows = ["picker-server-srv-office", "picker-server-srv-remote", "picker-server-srv-nas"].map { app.buttons[$0] }
-        for row in rows {
-            app.press(.down, thenWaitForFocusToMove: 3)
-            XCTAssertTrue(row.waitForFocus(), "Down to the next server: \(app.focusedButton.label)")
-        }
-        XCTAssertTrue(rows[2].label.contains("Too old for this app"), rows[2].label)
-        app.press(.down, thenWaitForFocusToMove: 3)
-        let address = app.textFields["Server address"]
-        XCTAssertTrue(address.waitForFocus(), "Enter an address is the last row")
-        remote.press(.right)
-        XCTAssertTrue(address.waitForFocus(), "Right stays put")
-        app.press(.up, thenWaitForFocusToMove: 3)
-        XCTAssertTrue(rows[2].waitForFocus(), "Up goes back up the list")
+        XCTAssertTrue(app.staticTexts["Connect to your server"].waitUntilExists(timeout: 10), "Menu from the code goes to connecting to a server")
+        XCTAssertTrue(app.buttons["connect-address"].waitForFocus(), "on the address: \(app.focusedButton.label)")
     }
 }
