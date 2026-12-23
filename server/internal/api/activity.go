@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/csv"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -266,7 +267,6 @@ func streamInfo(info *probe.MediaInfo, ext string, d playback.Decision, req play
 	}
 	s := activity.Stream{Mode: string(d.Mode), Reasons: reasons, Source: src, Stream: out, Quality: req.Quality, SessionID: d.SessionID}
 	s.Adaptive = d.Adaptive
-	s.Choice = activity.Choice{Quality: req.Quality, Audio: d.Audio.Index, Subtitle: d.SubtitleID, Sound: req.Effects}
 	s.AutoRecovery = req.AutoRecovery && req.Quality == playback.QualityAuto
 	s.OriginalBps = info.BitRate
 	if s.OriginalBps <= 0 {
@@ -276,6 +276,21 @@ func streamInfo(info *probe.MediaInfo, ext string, d playback.Decision, req play
 		s.Step, s.StepReason = d.Auto.Step, d.Auto.Reason
 	}
 	return s
+}
+
+// viewerChoice is what a play's request, as its player sent it, tells of what
+// the viewer chose of the stream it got.
+func viewerChoice(ctx context.Context, d playback.Decision, req playback.Request, soundSaved time.Time) activity.Choice {
+	info, _ := netguard.From(ctx)
+	c := activity.Choice{Known: true, Quality: req.Quality, From: info.Client().Unmap(), MaxHeight: access.From(ctx).MaxHeight(),
+		Audio: d.Audio.Index, AudioNamed: req.AudioIndex != nil,
+		Subtitle: d.SubtitleID, SubtitleNamed: req.SubtitleID != "" || req.SubtitleMode != "auto", BurnedIn: d.BurnIn != nil,
+		Sound: req.Effects, SoundSaved: soundSaved}
+	// Sent the file itself, a player that says it can change the audio does,
+	// and so may one whose subtitles don't follow the audio: with those that
+	// do it has to ask for both.
+	c.AudioOwn = d.Mode == playback.ModeDirect && (req.Profile.SelectsAudioTrack || c.SubtitleNamed)
+	return c
 }
 
 // playStart describes a new play by the signed-in user of a file.
@@ -437,7 +452,8 @@ type GroupOutput struct {
 		Items []activity.HistoryRow `json:"items" nullable:"false"`
 		// How much the whole viewing waited: the items' own, together.
 		activity.Waited
-		Events []activity.PlayEvent `json:"events" required:"false" nullable:"false" doc:"What happened along the viewing, oldest first: each item from its start to its stop, with its jumps and waits in between. A play from before these were kept has only its start and stop."`
+		Events    []activity.PlayEvent `json:"events" required:"false" nullable:"false" doc:"What happened along the viewing, oldest first: each item from its start to its stop, with its jumps, waits and changes in between. A play from before these were kept has only its start and stop."`
+		EventsCut bool                 `json:"eventsCut,omitempty" required:"false" doc:"True when more happened along one of the items than is kept: its events are the first of them. Its waits and waitedMs count them all."`
 	}
 }
 
@@ -612,6 +628,7 @@ func registerActivity(h huma.API, deps Deps) {
 		Method:      http.MethodGet,
 		Path:        Prefix + "/history/{groupId}",
 		Summary:     "Every play of a history row, with stream detail",
+		Description: fmt.Sprintf("The plays the row groups, oldest first, and what happened along them (events): for each play its start and stop, and up to %d jumps, waits and changes of stream in between, the first ones when there were more (eventsCut).", activity.MaxPlayEvents),
 		Tags:        []string{"activity"},
 	}, func(ctx context.Context, in *GroupInput) (*GroupOutput, error) {
 		v, err := viewer(ctx)
@@ -633,7 +650,7 @@ func registerActivity(h huma.API, deps Deps) {
 			return nil, huma.Error404NotFound("no such history row")
 		}
 		out.Body.Items, out.Body.Waited = items, items[len(items)-1].Viewing
-		out.Body.Events, err = deps.Activity.Events(ctx, items)
+		out.Body.Events, out.Body.EventsCut, err = deps.Activity.Events(ctx, items)
 		return out, err
 	})
 

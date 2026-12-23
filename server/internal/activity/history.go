@@ -245,14 +245,16 @@ func (m matches) searched(arms []arm) matches {
 func (t *Tracker) matches(f Filter) matches {
 	m := matches{from: "plays p", played: "p.group_played_ms"}
 	m.where, m.args = t.where(f)
-	switch {
-	case f.Ungrouped:
+	if f.Ungrouped {
 		m.played = "p.played_ms"
+	}
+	switch {
 	case f.MovieID != 0 || f.ShowID != 0 || f.EpisodeID != 0:
-	// Trouble and conversions have indexes of their own. They are named, as
-	// the planner, without statistics, would rather walk all of history in
-	// order until it had found enough.
-	case f.Trouble:
+	// Trouble and conversions have indexes of their own, that of trouble for
+	// whole viewings only. They are named, as the planner, without
+	// statistics, would rather walk all of history in order until it had
+	// found enough.
+	case f.Trouble && !f.Ungrouped:
 		m.from += " INDEXED BY plays_waited_idx"
 	case f.Reason != "":
 		m.from += " INDEXED BY plays_conversions_idx"
@@ -294,9 +296,11 @@ func (t *Tracker) arms(ctx context.Context, q string) ([]arm, error) {
 		return nil, nil
 	}
 	var terms, short []string
+	var long []any
 	for _, w := range s.Words {
 		if utf8.RuneCountInString(w) >= 3 {
 			terms = append(terms, `"`+strings.ReplaceAll(w, `"`, `""`)+`"`)
+			long = append(long, w)
 		} else {
 			short = append(short, w)
 		}
@@ -304,8 +308,13 @@ func (t *Tracker) arms(ctx context.Context, q string) ([]arm, error) {
 	var conds []string
 	var args []any
 	if len(terms) > 0 {
-		conds = append(conds, "h.id IN (SELECT rowid FROM history_items_fts WHERE history_items_fts MATCH ?)")
+		// The few titles whose letters the trigram index knows differently
+		// are looked at one by one.
+		conds = append(conds, "h.id IN (SELECT rowid FROM history_items_fts WHERE history_items_fts MATCH ? UNION ALL "+
+			"SELECT id FROM history_items INDEXED BY history_items_letters_idx WHERE "+db.FoldedApart+
+			strings.Repeat(" AND "+holds("title", "show_title"), len(long))+")")
 		args = append(args, strings.Join(terms, " "))
+		args = append(args, long...)
 	} else if len(short) > 0 {
 		conds = append(conds, holds("h.title", "h.show_title"))
 		args = append(args, strings.Join(short, " "))
@@ -539,7 +548,7 @@ func (t *Tracker) narrow(ctx context.Context, f Filter, arms []arm) (bool, error
 
 // History returns a page of history, newest first.
 func (t *Tracker) History(ctx context.Context, f Filter) (Page, error) {
-	page := Page{Items: []HistoryRow{}, Today: t.firstDay(1)}
+	page := Page{Items: []HistoryRow{}, Today: t.Today()}
 	if t.db == nil {
 		return page, nil
 	}

@@ -41,9 +41,10 @@ const (
 	// minWait is the shortest wait anyone would call one: players say they
 	// are buffering for a moment at every joint and jump.
 	minWait = 500 * time.Millisecond
-	// maxPlayEvents bounds what one play keeps, so a broken player can't
-	// fill the database. Its waits are counted past it.
-	maxPlayEvents = 500
+	// MaxPlayEvents bounds what one play tells, so a broken player can't
+	// fill the database. Its waits are counted past it. The next event is
+	// kept too, but only as the sign that there were more.
+	MaxPlayEvents = 500
 )
 
 // What counts as trouble: a viewing that waited troubleWaited in all, or
@@ -86,7 +87,7 @@ type PlayEvent struct {
 
 // Waited is how much a play, or a viewing across its sittings, waited.
 type Waited struct {
-	Waits     *int64 `json:"waits,omitempty" required:"false" doc:"How many times it waited for the server; not the start, nor for a change of sound, subtitles or quality the viewer chose, nor a short wait straight after a jump. Absent for a play from before this was kept, as are the next two, and for a viewing with one among its plays, unless the others already make trouble."`
+	Waits     *int64 `json:"waits,omitempty" required:"false" doc:"How many times it waited for the server; not the start, nor for a change of sound, subtitles or quality the viewer chose, nor a short wait straight after a jump. Absent when not known, as are the next two: for a play from before this was kept, or whose end the server missed, as in a crash, and for a viewing with one among its plays, unless the others already make trouble."`
 	WaitedMs  *int64 `json:"waitedMs,omitempty" required:"false" doc:"How long those waits lasted together."`
 	StartupMs *int64 `json:"startupMs,omitempty" required:"false" doc:"From asking to play to the first picture, as the player measured it; across a viewing, its sittings' together. Absent when the player didn't say, in any of them."`
 	Trouble   bool   `json:"trouble,omitempty" required:"false" doc:"It waited long or often enough to say so."`
@@ -244,9 +245,11 @@ func (e PlayEvent) counts() bool {
 }
 
 // keep numbers an event and keeps it, to be saved and told of. Past the most
-// a play keeps, an event is neither.
+// a play keeps, an event is neither. Events are kept in the order they
+// happened: anything that comes while a switch waits for its stream settles
+// that first.
 func (a *along) keep(e PlayEvent) {
-	if a.kept >= maxPlayEvents {
+	if a.kept > MaxPlayEvents {
 		return
 	}
 	a.kept++
@@ -280,34 +283,39 @@ func saveEvents(ctx context.Context, x execer, row int64, events []PlayEvent) er
 }
 
 // Events are what happened along the sittings of a viewing (Group), oldest
-// first, each sitting's between its start and its stop. A switch is kept once
-// the wait for it is over, so the order they were kept in isn't quite theirs.
-func (t *Tracker) Events(ctx context.Context, sittings []HistoryRow) ([]PlayEvent, error) {
+// first, each sitting's between its start and its stop, and whether any of
+// them had more than are kept. Within a sitting they are in the order they
+// were kept, which holds even when the machine's clock was put back.
+func (t *Tracker) Events(ctx context.Context, sittings []HistoryRow) (out []PlayEvent, cut bool, err error) {
 	ids := make([]int64, len(sittings))
 	for i, s := range sittings {
 		ids[i] = s.ID
 	}
 	kept, err := readAll(ctx, t.db, func(rows *sql.Rows, e *PlayEvent) error {
 		var at string
-		if err := rows.Scan(&e.PlayID, &e.Kind, &at, &e.PositionMs, &e.ToMs, &e.WaitedMs, &e.AfterJumpMs); err != nil {
+		if err := rows.Scan(&e.PlayID, &e.n, &e.Kind, &at, &e.PositionMs, &e.ToMs, &e.WaitedMs, &e.AfterJumpMs); err != nil {
 			return err
 		}
 		e.At, e.Counted = db.ParseTime(at), e.counts()
 		return nil
 	}, `
-		SELECT e.play_id, e.kind, e.at, e.position_ms, e.to_ms, e.waited_ms, e.after_jump_ms
+		SELECT e.play_id, e.n, e.kind, e.at, e.position_ms, e.to_ms, e.waited_ms, e.after_jump_ms
 		FROM json_each(?) j CROSS JOIN play_events e ON e.play_id = j.value
-		ORDER BY j.key, e.at, e.n`, jsonText(ids))
+		ORDER BY j.key, e.n`, jsonText(ids))
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	out := make([]PlayEvent, 0, len(kept)+2*len(sittings))
+	out = make([]PlayEvent, 0, len(kept)+2*len(sittings))
 	for _, s := range sittings {
 		out = append(out, PlayEvent{PlayID: s.ID, Kind: PlayStarted, At: s.StartedAt, PositionMs: s.Detail.StartPositionMs})
-		for len(kept) > 0 && kept[0].PlayID == s.ID {
-			out, kept = append(out, kept[0]), kept[1:]
+		for ; len(kept) > 0 && kept[0].PlayID == s.ID; kept = kept[1:] {
+			if kept[0].n > MaxPlayEvents {
+				cut = true
+			} else {
+				out = append(out, kept[0])
+			}
 		}
 		out = append(out, PlayEvent{PlayID: s.ID, Kind: PlayStopped, At: s.StoppedAt, PositionMs: s.PositionMs})
 	}
-	return out, nil
+	return out, cut, nil
 }

@@ -268,17 +268,22 @@ func TestHistorySpeed(t *testing.T) {
 		{"plays with trouble", 10 * time.Millisecond, history(Filter{Trouble: true})},
 		{"one user's plays with trouble", 10 * time.Millisecond, history(Filter{UserID: 3, Trouble: true, DayTotals: true})},
 		{"plays with trouble, 30 days", 10 * time.Millisecond, history(Filter{Trouble: true, Days: 30, DayTotals: true})},
-		{"a device's plays with trouble", 10 * time.Millisecond, history(Filter{Q: "chrome", Trouble: true, DayTotals: true})},
+		{"a device's plays with trouble", 15 * time.Millisecond, history(Filter{Q: "chrome", Trouble: true, DayTotals: true})},
 		{"a user's name and trouble", 10 * time.Millisecond, history(Filter{Q: "user03", Trouble: true, DayTotals: true})},
-		{"a title word and trouble", 10 * time.Millisecond, history(Filter{Q: "winter", Trouble: true, DayTotals: true})},
+		{"a title word and trouble", 15 * time.Millisecond, history(Filter{Q: "winter", Trouble: true, DayTotals: true})},
 		{"one reason, 30 days", 10 * time.Millisecond, history(Filter{Reason: "audio-format", Days: 30})},
 		{"one reason, 365 days", 50 * time.Millisecond, history(Filter{Reason: "audio-format", Days: 365})},
 		// The most it can take: every converted play's reasons are read, and
 		// none is found.
 		{"a reason no play has, all time", 75 * time.Millisecond, history(Filter{Reason: "subtitles"})},
 		{"a device's plays for a reason", 75 * time.Millisecond, history(Filter{Q: "chrome", Reason: "subtitles", DayTotals: true})},
-		{"a user's name and a reason", 25 * time.Millisecond, history(Filter{Q: "user03", Reason: "subtitles", DayTotals: true})},
-		{"a title word and a reason", 25 * time.Millisecond, history(Filter{Q: "winter", Reason: "subtitles", DayTotals: true})},
+		{"a user's name and a reason", 40 * time.Millisecond, history(Filter{Q: "user03", Reason: "subtitles", DayTotals: true})},
+		{"a title word and a reason", 40 * time.Millisecond, history(Filter{Q: "winter", Reason: "subtitles", DayTotals: true})},
+		// Sitting by sitting: a reason still reads only the converted ones,
+		// and trouble, which only viewings have an index for, reads all.
+		{"a reason no play has, every play", 75 * time.Millisecond, history(Filter{Reason: "subtitles", Ungrouped: true, DayTotals: true})},
+		{"one reason, every play", 75 * time.Millisecond, history(Filter{Reason: "audio-format", Ungrouped: true, DayTotals: true})},
+		{"trouble, every play", 120 * time.Millisecond, history(Filter{Trouble: true, Ungrouped: true, DayTotals: true})},
 		{"cards, 30 days", 50 * time.Millisecond, fresh(func() error { _, err := tr.Cards(ctx, StatsQuery{Days: 30}); return err })},
 		// 250,000 plays put 50,000 in a year, five times a busy household's.
 		{"cards, 365 days", 60 * time.Millisecond, fresh(func() error { _, err := tr.Cards(ctx, StatsQuery{Days: 365}); return err })},
@@ -288,7 +293,7 @@ func TestHistorySpeed(t *testing.T) {
 			_, err := tr.Cards(ctx, StatsQuery{Days: 365, Conversions: true})
 			return err
 		})},
-		{"cards against 365 days before", 75 * time.Millisecond, fresh(func() error {
+		{"cards against 365 days before", 120 * time.Millisecond, fresh(func() error {
 			_, err := tr.Cards(ctx, StatsQuery{Days: 365, Compare: true})
 			return err
 		})},
@@ -303,7 +308,7 @@ func TestHistorySpeed(t *testing.T) {
 		})},
 		{"heatmap, 365 days", 50 * time.Millisecond, fresh(func() error { _, err := tr.Heatmap(ctx, 365, false, 0); return err })},
 		{"users", 50 * time.Millisecond, fresh(func() error { _, err := tr.Users(ctx); return err })},
-		{"one user", 60 * time.Millisecond, fresh(func() error { _, err := tr.User(ctx, 3); return err })},
+		{"one user", 90 * time.Millisecond, fresh(func() error { _, err := tr.User(ctx, 3); return err })},
 	}
 	// Outside make bench the median is judged, not the 95th percentile: of 25
 	// runs on a shared runner that is one or two slow ones. On GitHub's

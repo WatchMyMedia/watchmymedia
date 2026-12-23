@@ -1186,7 +1186,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Every play of a history row, with stream detail */
+        /**
+         * Every play of a history row, with stream detail
+         * @description The plays the row groups, oldest first, and what happened along them (events): for each play its start and stop, and up to 500 jumps, waits and changes of stream in between, the first ones when there were more (eventsCut).
+         */
         get: operations["getHistoryGroup"];
         put?: never;
         post?: never;
@@ -6212,7 +6215,7 @@ export interface components {
             plays: number;
             popularMovies: components["schemas"]["ActivityStatItem"][];
             popularShows: components["schemas"]["ActivityStatItem"][];
-            /** @description With compare=true: the same totals for the same number of days, ending where the period starts. Absent for all time, and when plays that old aren't kept. */
+            /** @description With compare=true: the same totals for the same number of days, ending where the period starts. Absent for all time, when plays that old aren't kept, and when the server's history starts later than that period does. */
             previous?: components["schemas"]["ActivityTotals"];
             recent: components["schemas"]["ActivityHistoryRow"][];
             topDevices: components["schemas"]["ActivityStatItem"][];
@@ -6290,11 +6293,14 @@ export interface components {
             values: (number[] | null)[];
         };
         ActivityHeldDownloads: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description The size of those copies.
+             */
             bytes: number;
             /**
              * Format: int64
-             * @description Downloads on their devices or on their way there, those whose file has left the server too. Not revoked ones, nor those the device has removed.
+             * @description Downloads on their devices, those whose file has left the server too. Not revoked ones, nor those the device has removed.
              */
             copies: number;
             /** @description The device, when they are all on one. */
@@ -6304,6 +6310,11 @@ export interface components {
              * @description How many devices they are on.
              */
             devices: number;
+            /**
+             * Format: int64
+             * @description Downloads a device has still to fetch, or to fetch again; absent with none. Not one whose file has left the server or changed since.
+             */
+            waiting?: number;
         };
         ActivityHistoryRow: {
             completed: boolean;
@@ -6373,7 +6384,7 @@ export interface components {
             waitedMs?: number;
             /**
              * Format: int64
-             * @description How many times it waited for the server; not the start, nor for a change of sound, subtitles or quality the viewer chose, nor a short wait straight after a jump. Absent for a play from before this was kept, as are the next two, and for a viewing with one among its plays, unless the others already make trouble.
+             * @description How many times it waited for the server; not the start, nor for a change of sound, subtitles or quality the viewer chose, nor a short wait straight after a jump. Absent when not known, as are the next two: for a play from before this was kept, or whose end the server missed, as in a crash, and for a viewing with one among its plays, unless the others already make trouble.
              */
             waits?: number;
         };
@@ -6760,7 +6771,7 @@ export interface components {
             deviceList: components["schemas"]["ActivityDeviceSummary"][];
             /** Format: int64 */
             devices: number;
-            /** @description What the person has downloaded to watch offline. */
+            /** @description What the person has downloaded to watch offline; absent with nothing. */
             downloads?: components["schemas"]["ActivityHeldDownloads"];
             /**
              * Format: date-time
@@ -8200,8 +8211,10 @@ export interface components {
             grant: string;
         };
         GroupOutputBody: {
-            /** @description What happened along the viewing, oldest first: each item from its start to its stop, with its jumps and waits in between. A play from before these were kept has only its start and stop. */
+            /** @description What happened along the viewing, oldest first: each item from its start to its stop, with its jumps, waits and changes in between. A play from before these were kept has only its start and stop. */
             events?: components["schemas"]["ActivityPlayEvent"][];
+            /** @description True when more happened along one of the items than is kept: its events are the first of them. Its waits and waitedMs count them all. */
+            eventsCut?: boolean;
             items: components["schemas"]["ActivityHistoryRow"][];
             /**
              * Format: int64
@@ -8217,7 +8230,7 @@ export interface components {
             waitedMs?: number;
             /**
              * Format: int64
-             * @description How many times it waited for the server; not the start, nor for a change of sound, subtitles or quality the viewer chose, nor a short wait straight after a jump. Absent for a play from before this was kept, as are the next two, and for a viewing with one among its plays, unless the others already make trouble.
+             * @description How many times it waited for the server; not the start, nor for a change of sound, subtitles or quality the viewer chose, nor a short wait straight after a jump. Absent when not known, as are the next two: for a play from before this was kept, or whose end the server missed, as in a crash, and for a viewing with one among its plays, unless the others already make trouble.
              */
             waits?: number;
         };
@@ -11919,6 +11932,8 @@ export interface components {
             userId: number;
         };
         PlexHistoryItem: {
+            /** @description The day viewedAt is on, YYYY-MM-DD in the server's time zone, as from and to are. */
+            day?: string;
             /** Format: int64 */
             episode?: number;
             /** Format: int64 */
@@ -11941,6 +11956,8 @@ export interface components {
             items: components["schemas"]["PlexHistoryItem"][];
             /** Format: int64 */
             next?: number;
+            /** @description The server's day now, YYYY-MM-DD, to call an item's day today or yesterday by. */
+            today?: string;
             /**
              * Format: int64
              * @description Matching events, counted up to 10,000. On the first page only.

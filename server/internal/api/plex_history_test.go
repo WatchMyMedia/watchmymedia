@@ -5,31 +5,28 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"watchmymedia/server/internal/activity"
 	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/plex/plextest"
 )
 
 // Imported history takes the search, days and kind that a person's own
 // history does, and says how much there is.
 func TestPlexHistoryFilters(t *testing.T) {
 	t.Parallel()
+	at := func(day, hour int) time.Time { return time.Date(2026, 12, day, hour, 0, 0, 0, historyZone) }
 	srv, _ := newPlexTestServer(t, func(d *Deps) {
-		d.Activity = activity.New(d.Conn, d.Bus, nil, activity.Options{Location: historyZone})
+		d.Activity = activity.New(d.Conn, d.Bus, nil, activity.Options{Location: historyZone, Now: func() time.Time { return at(5, 22) }})
 	})
 	member, account := securityTestUser(t, srv, "kid")
 	add := func(user int64, typ, title, show string, season, episode int64, viewed time.Time) {
 		t.Helper()
-		if _, err := srv.conn.ExecContext(t.Context(), `INSERT INTO plex_history_events
-			(machine_identifier, source_epoch, user_id, plex_user_id, source_key, fingerprint, item_type, title, show_title, season, episode, viewed_at, imported_at)
-			VALUES ('m', 1, ?, 1, ?, 'f', ?, ?, ?, ?, ?, ?, ?)`,
-			user, title+show+viewed.String(), typ, title, show, season, episode, db.FormatTime(viewed), db.FormatTime(viewed)); err != nil {
-			t.Fatal(err)
-		}
+		addPlexHistory(t, srv, user, typ, title, show, season, episode, viewed)
 	}
-	at := func(day, hour int) time.Time { return time.Date(2026, 12, day, hour, 0, 0, 0, historyZone) }
 	add(1, "movie", "Heat", "", 0, 0, at(1, 9))
 	add(1, "episode", "System", "The Bear", 1, 1, at(1, 23))
 	add(1, "episode", "Hands", "The Bear", 1, 2, at(2, 9))
@@ -37,8 +34,9 @@ func TestPlexHistoryFilters(t *testing.T) {
 	add(1, "movie", "Bear 100% Country", "", 0, 0, at(4, 9))
 	add(account.ID, "movie", "Ronin", "", 0, 0, at(2, 9))
 	type list struct {
-		Items       []struct{ Title string }
+		Items       []struct{ Title, Day, ViewedAt string }
 		Next        *int64
+		Today       string
 		Total       *int64
 		TotalCapped bool
 	}
@@ -73,6 +71,22 @@ func TestPlexHistoryFilters(t *testing.T) {
 			t.Errorf("%q = %q (total %s), want %q", query, got, asJSON(t, l.Total), want)
 		}
 	}
+	// Each says its day here, which from and to are: not the reader's, and
+	// not that of the stored time, both of which may be the next.
+	l, _ := read(srv.client, "")
+	days := []string{}
+	for _, it := range l.Items {
+		days = append(days, it.Title+" "+it.Day)
+		if _, got := read(srv.client, "from="+it.Day+"&to="+it.Day); !slices.Contains(got, it.Title) {
+			t.Errorf("%s isn't among those of its day, %s: %q", it.Title, it.Day, got)
+		}
+	}
+	if want := []string{"Bear 100% Country 2026-12-04", "Beef 2026-12-03", "Hands 2026-12-02", "System 2026-12-01", "Heat 2026-12-01"}; !slices.Equal(days, want) {
+		t.Errorf("days are %q, want %q", days, want)
+	}
+	if l.Today != "2026-12-05" || !strings.HasPrefix(l.Items[3].ViewedAt, "2026-12-02T04:00") {
+		t.Errorf("today is %q, and System was at %s", l.Today, l.Items[3].ViewedAt)
+	}
 	// A page at a time, the first with how many there are in all.
 	first, got := read(srv.client, "q=bear&limit=3")
 	if !slices.Equal(got, []string{"Bear 100% Country", "Beef", "Hands"}) || *first.Total != 4 || first.Next == nil {
@@ -87,14 +101,69 @@ func TestPlexHistoryFilters(t *testing.T) {
 	if r := doJSON(t, member, http.MethodGet, srv.URL+"/api/plex-history?userId=1&q=heat", "", nil); r.StatusCode != http.StatusForbidden {
 		t.Errorf("a member searches another's -> %d", r.StatusCode)
 	}
-	// Case doesn't matter in any alphabet.
-	for title := range foldedSearches {
-		add(account.ID, "movie", title, "", 0, 0, at(5, 9))
+}
+
+// addPlexHistory adds a viewing imported from Plex.
+func addPlexHistory(t *testing.T, e *testEnv, user int64, typ, title, show string, season, episode int64, viewed time.Time) {
+	t.Helper()
+	if _, err := e.conn.ExecContext(t.Context(), `INSERT INTO plex_history_events
+		(machine_identifier, source_epoch, user_id, plex_user_id, source_key, fingerprint, item_type, title, show_title, season, episode, viewed_at, imported_at)
+		VALUES ('m', 1, ?, 1, ?, 'f', ?, ?, ?, ?, ?, ?, ?)`,
+		user, title+show+viewed.String(), typ, title, show, season, episode, db.FormatTime(viewed), db.FormatTime(viewed)); err != nil {
+		t.Fatal(err)
 	}
-	for title, typed := range foldedSearches {
-		for _, q := range typed {
-			if l, got := read(member, "q="+url.QueryEscape(q)); !slices.Equal(got, []string{title}) || *l.Total != 1 {
-				t.Errorf("%q finds %q, want %q", q, got, title)
+}
+
+// What was watched here and what was imported from Plex are found by the
+// same words, whatever the case, the accents and the alphabet they are typed
+// in, and however many letters.
+func TestBothHistoriesAreSearchedAlike(t *testing.T) {
+	t.Parallel()
+	e := newHistoryEnv(t, activity.Config{Group: true}, func(d *Deps) { usePlex(t, d, plextest.New(t)) })
+	const (
+		elite, cafe, brat, omega  = "Élite", "Cafe\u0301 Noir", "Брат", "Ωmega Män" // the café's accent is a letter of its own
+		odysseas, winter, istinye = "Οδυσσεας", "Kış Uykusu", "İstinye"
+		street, night, kiss, noi  = "Große Straße", "Strasse der Nacht", "Kiss Me", "Nội Thất"
+	)
+	for i, title := range []string{elite, cafe, brat, omega, odysseas, winter, istinye, street, night, kiss, noi} {
+		e.start(1, filmItem(int64(i+1), title), 0, activity.Stream{}).watch(time.Minute).stop()
+		addPlexHistory(t, e.testEnv, 1, "movie", title, "", 0, 0, e.time())
+	}
+	for _, tc := range []struct {
+		typed []string
+		finds []string
+	}{
+		{[]string{"Élite", "élite", "ÉLITE", "elite", "E\u0301LITE", "lite", "él", "EL"}, []string{elite}},
+		{[]string{"café", "CAFE", "cafe\u0301", "fé"}, []string{cafe}},
+		{[]string{"Брат", "брат", "БРАТ", "бр", "БР"}, []string{brat}},
+		{[]string{"ωmega", "mÄN", "man", "ÄN"}, []string{omega}},
+		{[]string{"ΟΔΥΣΣΕΑΣ", "οδυσσεας", "οδυσσεασ", "ΑΣ", "ας"}, []string{odysseas}},
+		{[]string{"kis uykusu", "KIŞ UYKUSU", "UYKUSU"}, []string{winter}},
+		{[]string{"istinye", "ISTINYE", "İSTİNYE", "ıstınye", "i\u0307stinye"}, []string{istinye}},
+		{[]string{"STRASSE", "strasse", "Straße", "STRAẞE", "aße"}, []string{street, night}},
+		{[]string{"große", "GROSSE STRASSE", "grosse straße"}, []string{street}},
+		{[]string{"KISS", "kıss", "kiß"}, []string{kiss}},
+		{[]string{"nội thất", "NOI THAT", "thất"}, []string{noi}},
+		{[]string{"kis", "KIS", "kıs", "KIŞ", "kış", "ki", "KI"}, []string{winter, kiss}},
+		{[]string{"is", "İS", "ış"}, []string{winter, istinye, kiss}},
+		{[]string{"st", "ST"}, []string{istinye, street, night}},
+		{[]string{"ss", "ß", "ẞ"}, []string{street, night, kiss}},
+	} {
+		slices.Sort(tc.finds)
+		for _, q := range tc.typed {
+			var here activity.Page
+			e.get(e.client, "/history?q="+url.QueryEscape(q), &here)
+			var imported struct{ Items []struct{ Title string } }
+			e.get(e.client, "/plex-history?q="+url.QueryEscape(q), &imported)
+			var plex []string
+			for _, it := range imported.Items {
+				plex = append(plex, it.Title)
+			}
+			for from, got := range map[string][]string{"watched here": seen(here), "imported": plex} {
+				slices.Sort(got)
+				if !slices.Equal(got, tc.finds) {
+					t.Errorf("%q finds %q among those %s, want %q", q, got, from, tc.finds)
+				}
 			}
 		}
 	}

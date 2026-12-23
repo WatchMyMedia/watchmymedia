@@ -7,6 +7,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"watchmymedia/server/internal/activity"
+	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/plexsync"
 )
 
@@ -178,6 +179,12 @@ func registerPlexRuns(h huma.API, deps Deps) {
 			f.From, f.To = deps.Activity.DayRange(in.From, in.To)
 		}
 		v, e := deps.Plex.History(ctx, user, f)
+		if deps.Activity != nil {
+			v.Today = deps.Activity.Today()
+			for i := range v.Items {
+				v.Items[i].Day = deps.Activity.Day(db.ParseTime(v.Items[i].ViewedAt))
+			}
+		}
 		return &PlexHistoryOutput{Body: v}, plexError(e)
 	})
 	huma.Register(h, huma.Operation{OperationID: "deletePlexHistory", Method: http.MethodDelete, Path: Prefix + "/plex-history/{historyId}", Summary: "Delete and suppress an imported event", DefaultStatus: http.StatusNoContent, Tags: []string{"plex"}}, func(ctx context.Context, in *PlexHistoryDeleteInput) (*struct{}, error) {

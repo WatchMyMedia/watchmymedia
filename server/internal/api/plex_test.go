@@ -18,17 +18,23 @@ func newPlexTestServer(t *testing.T, adjust func(*Deps)) (*testEnv, *plextest.Fa
 	t.Helper()
 	f := plextest.New(t)
 	srv := newTestServerWith(t, func(d *Deps) {
-		svc, err := plexsync.New(t.Context(), d.Queries, watchstate.New(d.Queries, d.Bus), d.DataDir, plexsync.Options{
-			ClientsOrigin: f.Cloud.URL, AccountOrigin: f.Cloud.URL, CloudHTTP: f.Cloud.Client(), ServerHTTP: f.PMS.Client()})
-		if err != nil {
-			t.Fatal(err)
-		}
-		d.Plex = svc
+		usePlex(t, d, f)
 		if adjust != nil {
 			adjust(d)
 		}
 	})
 	return srv, f
+}
+
+// usePlex gives a server the Plex service, talking to a fake.
+func usePlex(t *testing.T, d *Deps, f *plextest.Fake) {
+	t.Helper()
+	svc, err := plexsync.New(t.Context(), d.Queries, watchstate.New(d.Queries, d.Bus), d.DataDir, plexsync.Options{
+		ClientsOrigin: f.Cloud.URL, AccountOrigin: f.Cloud.URL, CloudHTTP: f.Cloud.Client(), ServerHTTP: f.PMS.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Plex = svc
 }
 
 var plexRoutes = []struct{ method, path, body string }{

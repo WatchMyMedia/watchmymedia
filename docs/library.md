@@ -221,7 +221,8 @@ download also work over HTTPS while remote admin is on, or from `network.admin_n
   show watched one after another fold into a line that opens in place; More has a switch for
   that, the CSV export and, last and for admins, deleting viewings. Search matches any part of a
   title, `S02E03`, people, devices and the start of an IP address, and answers in milliseconds
-  even over a quarter of a million plays. What was brought from Plex is History's other source,
+  even over a quarter of a million plays. Capitals and Latin letters' accents make no
+  difference, nor does ß typed as ss. What was brought from Plex is History's other source,
   searched by title and narrowed by date: titles and when they were watched, as Plex says
   nothing of how long or how.
 - **A viewing** has a page of its own: how it went in a sentence, the parts of the title that
@@ -250,7 +251,8 @@ as long as Activity keeps the play; with AI on, an admin can ask why it played a
 where it waited for the server, how often and how long, and how long it took to start are kept
 with it too. A viewing counts as having had trouble once it waited five seconds in all, or three
 times; the start doesn't count, nor does waiting for other sound, subtitles or another quality you
-picked, nor a wait of under five seconds straight after a jump.
+picked, nor a wait of under five seconds straight after a jump. A wait after a change the app made by
+itself does count. A play cut off by a crash or a power cut isn't known to have waited or not.
 
 A period counts whole days in the server's time zone: the last 30 days are today and the 29
 before it, and a play counts once it has ended. A resumed play is one viewing: History has it

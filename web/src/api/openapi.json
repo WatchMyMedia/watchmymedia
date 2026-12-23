@@ -923,7 +923,7 @@
           },
           "previous": {
             "$ref": "#/components/schemas/ActivityTotals",
-            "description": "With compare=true: the same totals for the same number of days, ending where the period starts. Absent for all time, and when plays that old aren't kept."
+            "description": "With compare=true: the same totals for the same number of days, ending where the period starts. Absent for all time, when plays that old aren't kept, and when the server's history starts later than that period does."
           },
           "recent": {
             "items": {
@@ -1168,11 +1168,12 @@
         "additionalProperties": false,
         "properties": {
           "bytes": {
+            "description": "The size of those copies.",
             "format": "int64",
             "type": "integer"
           },
           "copies": {
-            "description": "Downloads on their devices or on their way there, those whose file has left the server too. Not revoked ones, nor those the device has removed.",
+            "description": "Downloads on their devices, those whose file has left the server too. Not revoked ones, nor those the device has removed.",
             "format": "int64",
             "type": "integer"
           },
@@ -1182,6 +1183,11 @@
           },
           "devices": {
             "description": "How many devices they are on.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "waiting": {
+            "description": "Downloads a device has still to fetch, or to fetch again; absent with none. Not one whose file has left the server or changed since.",
             "format": "int64",
             "type": "integer"
           }
@@ -1313,7 +1319,7 @@
             "type": "integer"
           },
           "waits": {
-            "description": "How many times it waited for the server; not the start, nor for a change of sound, subtitles or quality the viewer chose, nor a short wait straight after a jump. Absent for a play from before this was kept, as are the next two, and for a viewing with one among its plays, unless the others already make trouble.",
+            "description": "How many times it waited for the server; not the start, nor for a change of sound, subtitles or quality the viewer chose, nor a short wait straight after a jump. Absent when not known, as are the next two: for a play from before this was kept, or whose end the server missed, as in a crash, and for a viewing with one among its plays, unless the others already make trouble.",
             "format": "int64",
             "type": "integer"
           }
@@ -2296,7 +2302,7 @@
           },
           "downloads": {
             "$ref": "#/components/schemas/ActivityHeldDownloads",
-            "description": "What the person has downloaded to watch offline."
+            "description": "What the person has downloaded to watch offline; absent with nothing."
           },
           "firstPlayAt": {
             "description": "When the person's first play in the history started; absent with none (API level 34).",
@@ -5786,11 +5792,15 @@
         "additionalProperties": false,
         "properties": {
           "events": {
-            "description": "What happened along the viewing, oldest first: each item from its start to its stop, with its jumps and waits in between. A play from before these were kept has only its start and stop.",
+            "description": "What happened along the viewing, oldest first: each item from its start to its stop, with its jumps, waits and changes in between. A play from before these were kept has only its start and stop.",
             "items": {
               "$ref": "#/components/schemas/ActivityPlayEvent"
             },
             "type": "array"
+          },
+          "eventsCut": {
+            "description": "True when more happened along one of the items than is kept: its events are the first of them. Its waits and waitedMs count them all.",
+            "type": "boolean"
           },
           "items": {
             "items": {
@@ -5813,7 +5823,7 @@
             "type": "integer"
           },
           "waits": {
-            "description": "How many times it waited for the server; not the start, nor for a change of sound, subtitles or quality the viewer chose, nor a short wait straight after a jump. Absent for a play from before this was kept, as are the next two, and for a viewing with one among its plays, unless the others already make trouble.",
+            "description": "How many times it waited for the server; not the start, nor for a change of sound, subtitles or quality the viewer chose, nor a short wait straight after a jump. Absent when not known, as are the next two: for a play from before this was kept, or whose end the server missed, as in a crash, and for a viewing with one among its plays, unless the others already make trouble.",
             "format": "int64",
             "type": "integer"
           }
@@ -14881,6 +14891,10 @@
       "PlexHistoryItem": {
         "additionalProperties": false,
         "properties": {
+          "day": {
+            "description": "The day viewedAt is on, YYYY-MM-DD in the server's time zone, as from and to are.",
+            "type": "string"
+          },
           "episode": {
             "format": "int64",
             "type": "integer"
@@ -14946,6 +14960,10 @@
           "next": {
             "format": "int64",
             "type": "integer"
+          },
+          "today": {
+            "description": "The server's day now, YYYY-MM-DD, to call an item's day today or yesterday by.",
+            "type": "string"
           },
           "total": {
             "description": "Matching events, counted up to 10,000. On the first page only.",
@@ -28286,6 +28304,7 @@
     },
     "/api/history/{groupId}": {
       "get": {
+        "description": "The plays the row groups, oldest first, and what happened along them (events): for each play its start and stop, and up to 500 jumps, waits and changes of stream in between, the first ones when there were more (eventsCut).",
         "operationId": "getHistoryGroup",
         "parameters": [
           {

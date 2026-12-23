@@ -5,6 +5,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
+	"math/rand/v2"
 	"slices"
 	"testing"
 	"time"
@@ -19,7 +21,8 @@ type beat struct {
 }
 
 // told runs a play's reports through apply, as Heartbeat does, and tells what
-// happened as short words, oldest first.
+// happened as short words, in the order it was kept, which has to be the one
+// it happened in.
 func told(t *testing.T, name string, beats []beat, from, duration time.Duration, end time.Duration) (words []string, a along) {
 	t.Helper()
 	now := time.Date(2026, 12, 20, 20, 0, 0, 0, time.UTC)
@@ -33,8 +36,9 @@ func told(t *testing.T, name string, beats []beat, from, duration time.Duration,
 		p.apply(now, Report{PositionMs: b.pos.Milliseconds(), State: b.state, Stalls: -1})
 	}
 	p.along.end(now.Add(end))
+	// The start isn't kept, and told of only once it is over.
 	events := p.along.untold
-	slices.SortStableFunc(events, func(a, b PlayEvent) int { return cmp.Or(a.At.Compare(b.At), a.n-b.n) })
+	slices.SortStableFunc(events, func(a, b PlayEvent) int { return cmp.Compare(min(a.n, 1), min(b.n, 1)) })
 	for i, e := range events {
 		at := time.Duration(e.PositionMs) * time.Millisecond
 		switch {
@@ -233,7 +237,7 @@ func TestEventsOfPlaysThatEndByThemselves(t *testing.T) {
 	if err != nil || len(rows) != 1 || *rows[0].Waits != 1 || *rows[0].WaitedMs != 6000 || rows[0].StartupMs != nil || !rows[0].Trouble {
 		t.Fatalf("the play = %+v, %v", rows, err)
 	}
-	events, err := tr.Events(ctx, rows)
+	events, _, err := tr.Events(ctx, rows)
 	if err != nil || len(events) != 3 || events[1].Kind != PlayWaited || events[1].WaitedMs != 6000 || events[2].Kind != PlayStopped {
 		t.Errorf("events = %+v, %v", events, err)
 	}
@@ -290,7 +294,7 @@ func kept(t *testing.T, tr *Tracker, conn *sql.DB, id string) (HistoryRow, []str
 	if err != nil {
 		t.Fatal(err)
 	}
-	events, err := tr.Events(t.Context(), rows)
+	events, _, err := tr.Events(t.Context(), rows)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,41 +315,194 @@ func TestEventsOutliveAFailedWrite(t *testing.T) {
 	cancel()
 	id := begin(t, tr, c, Stream{Mode: "direct"})
 	report(t, gone, tr, c, id, beat{10 * s, 10 * s, StateBuffering}, beat{6 * s, 10 * s, StatePlaying})
+	saved := func(when string, want int) {
+		t.Helper()
+		var n int
+		if err := conn.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM play_events`).Scan(&n); err != nil || n != want {
+			t.Errorf("%s: %d events, %v; want %d", when, n, err, want)
+		}
+	}
+	saved("told by a request that is gone", 1)
+	again := refuse(t, conn, "INSERT ON play_events")
+	report(t, t.Context(), tr, c, id, beat{10 * s, 20 * s, StateBuffering}, beat{4 * s, 20 * s, StatePlaying})
+	saved("while they can't be saved", 1)
+	again()
+	report(t, t.Context(), tr, c, id, beat{30 * s, 50 * s, StatePlaying})
+	saved("once they can", 2)
+	// And so has the last write a play gets.
+	again = refuse(t, conn, "INSERT ON play_events")
+	report(t, t.Context(), tr, c, id, beat{10 * s, 60 * s, StateBuffering}, beat{3 * s, 60 * s, StatePlaying})
+	again()
+	report(t, gone, tr, c, id, beat{s, 61 * s, StateStopped})
+	if r, kinds := kept(t, tr, conn, id); *r.Waits != 3 || *r.WaitedMs != 13_000 || !slices.Equal(kinds, []string{"start", "wait", "wait", "wait", "stop"}) {
+		t.Errorf("the play has %d waits of %d ms, and events %q", *r.Waits, *r.WaitedMs, kinds)
+	}
+}
+
+// refuse makes the database refuse one kind of write, until the function it
+// returns is called.
+func refuse(t *testing.T, conn *sql.DB, write string) (again func()) {
+	t.Helper()
 	exec := func(q string) {
 		t.Helper()
 		if _, err := conn.ExecContext(t.Context(), q); err != nil {
 			t.Fatal(err)
 		}
 	}
-	var waits, events int
-	count := func() (int, int) {
+	exec(`CREATE TRIGGER full BEFORE ` + write + ` BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
+	return func() { t.Helper(); exec(`DROP TRIGGER full`) }
+}
+
+// written says that something was logged.
+type written chan struct{}
+
+func (w written) Write(b []byte) (int, error) { w <- struct{}{}; return len(b), nil }
+
+// alone keeps every sitting apart.
+func alone() Config {
+	cfg := noMin()
+	cfg.Group = false
+	return cfg
+}
+
+// running runs a tracker as the server does once it is up, and returns what
+// stops it.
+func running(t *testing.T, tr *Tracker) (stop func()) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { tr.watch(ctx); close(done) }()
+	stop = func() { cancel(); <-done }
+	t.Cleanup(stop)
+	return stop
+}
+
+// restarted is a tracker on the same database, as after a restart, that has
+// closed what the last one left open.
+func restarted(t *testing.T, conn *sql.DB, c *clock) *Tracker {
+	t.Helper()
+	tr := New(conn, nil, quiet(), Options{Config: alone(), Location: time.UTC, Now: c.now})
+	if err := tr.Recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return tr
+}
+
+// The end of a play the database doesn't take is written once it does, off
+// the request that ended it. One it never takes is closed at the next start,
+// not known to have waited or not.
+func TestAPlaysEndIsTriedAgain(t *testing.T) {
+	t.Parallel()
+	const s = time.Second
+	tr, c, conn := newTracker(t, alone())
+	tr.pause = 10 * time.Millisecond
+	gaveUp := make(written, 1)
+	tr.log = slog.New(slog.NewTextHandler(gaveUp, &slog.HandlerOptions{Level: slog.LevelError}))
+	running(t, tr)
+	play := func() string {
 		t.Helper()
-		if err := conn.QueryRowContext(t.Context(), `SELECT waits, (SELECT COUNT(*) FROM play_events) FROM plays`).Scan(&waits, &events); err != nil {
-			t.Fatal(err)
+		id := begin(t, tr, c, Stream{Mode: "direct"})
+		report(t, t.Context(), tr, c, id, beat{10 * s, 10 * s, StateBuffering}, beat{6 * s, 10 * s, StatePlaying}, beat{10 * s, 20 * s, StateStopped})
+		return id
+	}
+	left := func() (n int) {
+		tr.mu.Lock()
+		defer tr.mu.Unlock()
+		return len(tr.unfinished)
+	}
+	closed := func(id string) bool { r, _ := readRow(t, conn, id); return r.stopped.Valid }
+
+	again := refuse(t, conn, "UPDATE OF stopped_at ON plays")
+	id := play()
+	if closed(id) || left() != 1 {
+		t.Fatalf("a play the database refused is closed, or forgotten (%d left)", left())
+	}
+	again()
+	for deadline := time.Now().Add(20 * time.Second); !closed(id); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("still not finished")
 		}
-		return waits, events
 	}
-	if w, n := count(); w != 1 || n != 1 {
-		t.Errorf("told by a request that is gone: %d waits, %d events", w, n)
+	if r, kinds := kept(t, tr, conn, id); r.EndReason != EndStopped || !r.StoppedAt.Equal(c.now()) || r.Waits == nil || *r.Waits != 1 || *r.WaitedMs != 6000 || !slices.Equal(kinds, []string{"start", "wait", "stop"}) {
+		t.Errorf("tried again: %+v, and events %q", r, kinds)
 	}
-	// The totals and what they are totals of are saved together or not at all.
-	exec(`CREATE TRIGGER full BEFORE INSERT ON play_events BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
-	report(t, t.Context(), tr, c, id, beat{10 * s, 20 * s, StateBuffering}, beat{4 * s, 20 * s, StatePlaying})
-	if w, n := count(); w != 1 || n != 1 {
-		t.Errorf("while events can't be saved: %d waits, %d events", w, n)
+
+	c.add(time.Hour)
+	again = refuse(t, conn, "UPDATE OF stopped_at ON plays")
+	id = play()
+	select {
+	case <-gaveUp:
+	case <-time.After(20 * time.Second):
+		t.Fatal("still trying")
 	}
-	exec(`DROP TRIGGER full`)
-	report(t, t.Context(), tr, c, id, beat{30 * s, 50 * s, StatePlaying})
-	if w, n := count(); w != 2 || n != 2 {
-		t.Errorf("once they can: %d waits, %d events", w, n)
+	again()
+	if closed(id) || left() != 0 {
+		t.Fatal("a play given up is closed, or still to be tried")
 	}
-	// And so has the last write a play gets.
-	exec(`CREATE TRIGGER full BEFORE INSERT ON play_events BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
-	report(t, t.Context(), tr, c, id, beat{10 * s, 60 * s, StateBuffering}, beat{3 * s, 60 * s, StatePlaying})
-	exec(`DROP TRIGGER full`)
-	report(t, gone, tr, c, id, beat{s, 61 * s, StateStopped})
-	if r, kinds := kept(t, tr, conn, id); *r.Waits != 3 || *r.WaitedMs != 13_000 || !slices.Equal(kinds, []string{"start", "wait", "wait", "wait", "stop"}) {
-		t.Errorf("the play has %d waits of %d ms, and events %q", *r.Waits, *r.WaitedMs, kinds)
+	// It had waited 6 s, but how much more nobody can say.
+	if r, _ := kept(t, restarted(t, conn, c), conn, id); r.EndReason != EndTimeout || r.Waits != nil || r.WaitedMs != nil || r.StartupMs != nil || r.Trouble {
+		t.Errorf("never finished: %+v", r)
+	}
+}
+
+// A server that stops in order writes what its plays have done since their
+// last write, jumps included, and how they waited. A crash loses that.
+func TestWhatAStopAndACrashLeave(t *testing.T) {
+	t.Parallel()
+	const s, m = time.Second, time.Minute
+	for name, crash := range map[string]bool{"a stop": false, "a crash": true} {
+		tr, c, conn := newTracker(t, alone())
+		stop := func() {}
+		if !crash {
+			stop = running(t, tr)
+		}
+		id := begin(t, tr, c, Stream{Mode: "direct"})
+		report(t, t.Context(), tr, c, id, beat{10 * s, 10 * s, StateBuffering}, beat{2 * s, 10 * s, StatePlaying}, // written
+			beat{5 * s, 40 * m, StatePlaying}, beat{5 * s, 80 * m, StatePlaying}) // not yet
+		// And one whose end the database hasn't taken so far.
+		again := refuse(t, conn, "UPDATE OF stopped_at ON plays")
+		ended := begin(t, tr, c, Stream{Mode: "direct"})
+		report(t, t.Context(), tr, c, ended, beat{s, 80 * m, StateStopped})
+		again()
+		stop()
+		c.add(m)
+		after := restarted(t, conn, c)
+		r, kinds := kept(t, after, conn, id)
+		want := []string{"start", "wait", "jump", "jump", "stop"}
+		if crash {
+			want = []string{"start", "wait", "stop"}
+		}
+		if (r.Waits == nil) != crash || !crash && (*r.Waits != 1 || *r.WaitedMs != 2000) || !slices.Equal(kinds, want) {
+			t.Errorf("%s left %+v, and events %q; want %q", name, r.Waited, kinds, want)
+		}
+		if r, _ := kept(t, after, conn, ended); (r.Waits == nil) != crash || (r.EndReason == EndStopped) == crash {
+			t.Errorf("%s left the play that had ended as %+v (%s)", name, r.Waited, r.EndReason)
+		}
+	}
+}
+
+// Whatever a player reports, events are numbered in the order they happened,
+// so that is the order to read them in: a machine's clock can be put back.
+func TestEventsAreKeptInTheOrderTheyHappen(t *testing.T) {
+	t.Parallel()
+	r := rand.New(rand.NewPCG(9, 10)) //nolint:gosec // G404: a fixed seed, so every run plays the same
+	states := []string{StatePlaying, StatePlaying, StateBuffering, StateBuffering, StatePaused, "switch"}
+	for i := range 3000 {
+		beats := []beat{{time.Second, 0, StatePlaying}}
+		for range 30 {
+			beats = append(beats, beat{time.Duration(r.IntN(13_000)) * time.Millisecond, time.Duration(r.IntN(4)) * 20 * time.Minute, states[r.IntN(len(states))]})
+		}
+		told(t, fmt.Sprint("play ", i), beats, 0, 2*time.Hour, 0) // checks it
+	}
+
+	tr, c, conn := newTracker(t, noMin())
+	id := begin(t, tr, c, Stream{Mode: "direct"})
+	report(t, t.Context(), tr, c, id, beat{10 * time.Second, time.Hour, StatePlaying}, beat{time.Second, time.Hour, StateBuffering}, beat{10 * time.Second, time.Hour, StatePlaying}, beat{time.Second, time.Hour, StateStopped})
+	if _, err := conn.ExecContext(t.Context(), `UPDATE play_events SET at = '2026-01-01T00:00:00.000Z' WHERE kind = 'wait'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, kinds := kept(t, tr, conn, id); !slices.Equal(kinds, []string{"start", "jump", "wait", "stop"}) {
+		t.Errorf("with the clock put back in between, events are %q", kinds)
 	}
 }
 
@@ -393,8 +550,8 @@ func TestSeekingIsNotSavedEachTime(t *testing.T) {
 		t.Errorf("a minute of seeking later was saved %d times and told of %d", saves, told)
 	}
 	var events int
-	if err := conn.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM play_events`).Scan(&events); err != nil || events != maxPlayEvents {
-		t.Errorf("%d events were kept (%v), want %d", events, err, maxPlayEvents)
+	if err := conn.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM play_events`).Scan(&events); err != nil || events != MaxPlayEvents+1 {
+		t.Errorf("%d events were kept (%v), want %d and one more", events, err, MaxPlayEvents)
 	}
 }
 
@@ -404,7 +561,7 @@ func TestAutomaticsOwnChangeIsAWait(t *testing.T) {
 	t.Parallel()
 	const s = time.Second
 	tr, c, conn := newTracker(t, noMin())
-	auto := Stream{Mode: "direct", Quality: "auto", Step: "original", Choice: Choice{Quality: "auto", Audio: 1}}
+	auto := Stream{Mode: "direct", Quality: "auto", Step: "original", Choice: Choice{Known: true, Quality: "auto", Audio: 1}}
 	id := begin(t, tr, c, auto)
 	report(t, t.Context(), tr, c, id, beat{10 * s, 10 * s, StatePlaying})
 	auto.Mode, auto.Step = "transcode", "720"
@@ -412,7 +569,7 @@ func TestAutomaticsOwnChangeIsAWait(t *testing.T) {
 		t.Fatal(err)
 	}
 	report(t, t.Context(), tr, c, id, beat{0, 10 * s, StateBuffering}, beat{6 * s, 10 * s, StatePlaying}, beat{20 * s, 30 * s, StatePlaying})
-	auto.Choice.Subtitle = "s3"
+	auto.Choice.Quality = "720"
 	if err := tr.Continue(t.Context(), id, 1, 0, auto, (4 * time.Hour).Milliseconds(), 0); err != nil {
 		t.Fatal(err)
 	}

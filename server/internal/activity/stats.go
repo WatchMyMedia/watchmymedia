@@ -1,6 +1,7 @@
 package activity
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
@@ -78,7 +79,7 @@ type Cards struct {
 	// People and Previous compare the totals: with everyone there is, and
 	// with the period before.
 	People        int64        `json:"people,omitempty" required:"false" doc:"How many people have an account, for watchers out of them; absent for one person's cards."`
-	Previous      *Totals      `json:"previous,omitempty" required:"false" doc:"With compare=true: the same totals for the same number of days, ending where the period starts. Absent for all time, and when plays that old aren't kept."`
+	Previous      *Totals      `json:"previous,omitempty" required:"false" doc:"With compare=true: the same totals for the same number of days, ending where the period starts. Absent for all time, when plays that old aren't kept, and when the server's history starts later than that period does."`
 	TopShows      []StatItem   `json:"topShows" nullable:"false"`
 	TopMovies     []StatItem   `json:"topMovies" nullable:"false"`
 	PopularShows  []StatItem   `json:"popularShows" nullable:"false"`
@@ -188,6 +189,25 @@ func scope(q StatsQuery, from, before string) (string, []any) {
 	return w, args
 }
 
+// began is the first day the server has history of, anyone's, or "" with
+// none. The daily totals say, which outlive the plays they are made of.
+func (t *Tracker) began(ctx context.Context) (string, error) {
+	var day sql.NullString
+	err := t.db.QueryRowContext(ctx, `SELECT MIN(local_day) FROM activity_daily`).Scan(&day)
+	return day.String, err
+}
+
+// coversFrom says whether the server's history goes back to a day and its
+// plays from then on are still kept: only then does a period that starts on
+// it say how much was watched, and not when the server was set up.
+func (t *Tracker) coversFrom(ctx context.Context, day string) (bool, error) {
+	if kept := t.Config().RetentionDays; kept > 0 && t.trimCutoff(kept) > day {
+		return false, nil
+	}
+	first, err := t.began(ctx)
+	return first != "" && first <= day, err
+}
+
 // Cards computes the top lists for a period. What a person with limits can
 // see changes with their limits, which history doesn't know of, so their
 // cards are counted afresh each time: their own plays, which are few.
@@ -233,12 +253,18 @@ func (t *Tracker) cards(ctx context.Context, q StatsQuery) (Cards, error) {
 			return c, err
 		}
 	}
-	if kept := t.Config().RetentionDays; q.Compare && q.Days > 0 && (kept <= 0 || t.trimCutoff(kept) <= t.firstDay(2*q.Days)) {
-		prev, err := t.totals(ctx, q, t.since(2*q.Days), since)
+	if q.Compare && q.Days > 0 {
+		covered, err := t.coversFrom(ctx, t.firstDay(2*q.Days))
 		if err != nil {
 			return c, err
 		}
-		c.Previous = &prev
+		if covered {
+			prev, err := t.totals(ctx, q, t.since(2*q.Days), since)
+			if err != nil {
+				return c, err
+			}
+			c.Previous = &prev
+		}
 	}
 	recent, err := t.History(ctx, Filter{UserID: q.UserID, LibraryID: q.LibraryID, Limit: 8, Visible: q.Visible, noTotal: true})
 	if err != nil {
@@ -628,9 +654,11 @@ func (t *Tracker) series(ctx context.Context, q SeriesQuery) (Series, error) {
 	today, from := t.firstDay(1), t.firstDay(q.Days)
 	args := []any{from}
 	if from == "" {
-		if err := t.db.QueryRowContext(ctx, `SELECT COALESCE(MIN(local_day), ?) FROM activity_daily`, today).Scan(&from); err != nil {
+		first, err := t.began(ctx)
+		if err != nil {
 			return out, err
 		}
+		from = cmp.Or(first, today)
 		args = []any{from}
 		if month {
 			table, bucket, where, args = "activity_monthly", "local_month", "local_month >= ?", []any{from[:7]}

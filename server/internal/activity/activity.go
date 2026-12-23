@@ -7,6 +7,7 @@ package activity
 
 import (
 	"errors"
+	"net/netip"
 	"time"
 
 	"watchmymedia/server/internal/playback"
@@ -147,14 +148,47 @@ type Stream struct {
 	Choice       Choice                   `json:"-"`
 }
 
-// Choice is what the viewer chose of a stream. One that takes another's place
-// at a different choice is a switch they asked for; at the same one it is the
-// server's or the player's doing, as Automatic's changes are.
+// Choice is what the request for a stream tells of what the viewer wants, and
+// of who else may have changed it (chosenOver).
 type Choice struct {
-	Quality  string
-	Audio    int
-	Subtitle string
-	Sound    playback.AudioEffects
+	// Known is unset for a play taken up again from its player's reports,
+	// after a restart or a long silence: what it was playing was asked for
+	// before anything here remembers.
+	Known bool
+	// Quality, and where and under what limit it was asked for: a player
+	// takes another by itself on another network, or under another limit.
+	Quality   string
+	From      netip.Addr
+	MaxHeight int
+	// Audio is the track playing. AudioNamed is set when the request asked
+	// for it, rather than leaving it to the person's languages, and
+	// AudioOwn when the player has every track and may change to another
+	// without a word.
+	Audio                int
+	AudioNamed, AudioOwn bool
+	// Subtitle is the track selected, named or left to the preferences as
+	// the audio is. Only one drawn into the picture is the server's to
+	// change; players turn the others on and off themselves.
+	Subtitle                string
+	SubtitleNamed, BurnedIn bool
+	// Sound is the person's sound settings, and SoundSaved when they were
+	// last changed, on any device.
+	Sound      playback.AudioEffects
+	SoundSaved time.Time
+}
+
+// chosenOver says whether the viewer has just asked for this in place of
+// another choice. A player also asks again by itself, after a stall, and then
+// a difference is from something earlier, or from somebody else. Where that
+// can't be ruled out it isn't theirs: a stall must not pass for their doing.
+func (c Choice) chosenOver(was Choice, now time.Time) bool {
+	if !c.Known || !was.Known {
+		return false
+	}
+	return c.Quality != was.Quality && c.From == was.From && c.MaxHeight == was.MaxHeight ||
+		c.Audio != was.Audio && c.AudioNamed && !was.AudioOwn ||
+		c.Subtitle != was.Subtitle && c.SubtitleNamed && (c.BurnedIn || was.BurnedIn) ||
+		c.Sound != was.Sound && now.Sub(c.SoundSaved) <= soonAfter
 }
 
 // AutoSwitch is a step down Automatic quality made, or for a fixed quality

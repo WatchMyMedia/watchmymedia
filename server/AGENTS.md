@@ -473,14 +473,23 @@ server converted and why. A reason's kind comes from its words
 connection. Only the server's own connections have it: keep it out of
 indexes, views and triggers, or `sqlite3` can't open the database's tables.
 A play's jumps, waits and changes of stream come from `follow` and
-`changed`, once: they go to `play_events` with the play's next write and, on
-the event bus, to its log. A change is the viewer's when the stream's
-`Choice` isn't the last one's, so a new thing they can pick belongs in it.
+`changed`, once: they go to `play_events` with the play's next write (the
+last when the server stops; a crash loses up to 30 seconds of them) and, on
+the event bus, to its log. The wait for a change is excused only when the
+viewer made it, which `Choice.chosenOver` (`activity.go`) says. Players make
+changes by themselves too: subtitles they draw, a quality kept for each
+network, audio switched inside the file. So a new thing a person can pick
+goes into `Choice` with what tells their pick from the player's, and when in
+doubt it is no pick. How often a play waited is written once, with its end
+(`updateLast`): `NULL` says nobody knows, never that it played well.
 
 **Searching names and titles.** Fold both sides with `db.Fold`, in SQL the
 function `fold` (`internal/db/fold.go`): SQLite's `lower()` and `LIKE` know
 no capitals but the English alphabet's. The same goes for it as for
-`play_has_reason`.
+`play_has_reason`. It folds as the trigram index's tokenizer does, so History
+finds the same by the index as without, and so does the history imported from
+Plex, which has none. The tokenizer keeps ß, ı and İ apart from ss and i:
+titles with one are in an index of their own (`FoldedApart`), read beside it.
 
 **Days in history and statistics.** `local_day`, set when the play starts,
 is the day a play belongs to. A number of days (`days`) is today and the
