@@ -478,7 +478,7 @@ log:
   rule, and `TestRulesReadWhatIsLogged` fails until you do.
 - The cleaning covers every kept line, so never clean at the call. A value
   that needs its own words in the kept line goes in as
-  `logline.As(whole, kept)`, as the request's path does.
+  `logline.As`, as the request's path does.
 - Build nothing for a Debug line that isn't wanted: guard arguments that
   cost something with `log.Enabled`. It answers yes for Debug only while
   detailed logging covers the logger's part, or when `log.level` is debug.

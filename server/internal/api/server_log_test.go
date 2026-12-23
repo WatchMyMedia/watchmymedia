@@ -618,6 +618,13 @@ func TestRequestLines(t *testing.T) {
 	if l := got[0]; l.Session != session || l.Part != "playback" || l.Area != "serve" || !strings.HasPrefix(l.Text, "http method=GET path=/api/playback/{id}/index.m3u8 status=404") && !strings.HasPrefix(l.Text, "http method=GET path=/api/playback/") {
 		t.Errorf("a play's failed request: %+v", l)
 	}
+	// One refused before it reached its route still says which that was.
+	if r := doJSON(t, &http.Client{}, "GET", e.URL+"/api/shows/12/posters", "", nil); r.StatusCode != http.StatusUnauthorized {
+		t.Fatal(r.StatusCode)
+	}
+	if l := e.lines("?limit=1")[0]; l.Part != "library" || !strings.HasPrefix(l.Text, "http method=GET path=/api/shows/12/posters status=401") {
+		t.Errorf("a request without a sign-in: %+v", l)
+	}
 	e.turnOn("everything")
 	for path, want := range map[string]struct{ part, path string }{
 		"/api/libraries/1/files":  {"library", "/api/libraries/1/files"},

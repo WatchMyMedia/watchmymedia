@@ -36,7 +36,7 @@ func TestRules(t *testing.T) {
 			if status >= 400 || dur == "2.4s" {
 				l = e.in(logline.Library)
 			}
-			l.Info("http", append([]any{"method", "GET", "path", logline.As("/api/shows/12/seasons", "/api/shows/12/seasons"), "status", status, "dur", dur, "req_id", "box/r-1"}, args...)...)
+			l.Info("http", append([]any{"method", "GET", "path", logline.As("/api/shows/12/seasons", func() string { return "/api/shows/12/seasons" }), "status", status, "dur", dur, "req_id", "box/r-1"}, args...)...)
 		}
 	}
 	waited := func(ms string) line {
@@ -80,6 +80,7 @@ func TestRules(t *testing.T) {
 		"a long wait, not from start": {lines: []line{waited("5200")}, kind: Waited, text: "waited", times: 1},
 		"a short wait":                {lines: []line{started, pass(time.Minute), waited("4900")}},
 		"the wait a play starts with": {lines: []line{started, pass(8 * time.Second), waited("8000")}},
+		"a long one":                  {lines: []line{started, pass(11 * time.Second), waited("11000")}, kind: SlowStart, text: "took 11.0 s to start", times: 1},
 		"a slow start":                {lines: []line{log(logline.Playback, warn, "slow playback start", "session", "session-1", "total_ms", 12_340)}, kind: SlowStart, text: "took 12.3 s to start", times: 1},
 		"a start not so slow":         {lines: []line{log(logline.Playback, warn, "slow playback start", "session", "session-1", "total_ms", 9_000)}},
 		"no tuner":                    {lines: []line{log(logline.LiveTV, warn, EveryTunerBusy, "channel", "KXYZ")}, kind: Refused, text: EveryTunerBusy + " channel=KXYZ", times: 1},

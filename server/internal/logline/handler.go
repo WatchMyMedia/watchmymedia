@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"strings"
+	"time"
 )
 
 const (
@@ -137,17 +138,15 @@ func (h *Handler) WithGroup(name string) slog.Handler {
 	return &with
 }
 
-// Kept is a value that says itself what a line keeps of it, already
-// clean, as a request's path does: the log shows the whole path, and a
-// line its route.
-type Kept interface{ Kept() string }
+// As is a value the log shows as full, and a line keeps as kept says it,
+// which is asked only for a line that is kept and answers with it cleaned
+// already: a request's path is whole in the log, and its route in a line.
+func As(full string, kept func() string) slog.Value { return slog.AnyValue(keptAs{full, kept}) }
 
-// As is a value the log shows as full and a line keeps as kept.
-func As(full, kept string) slog.Value { return slog.AnyValue(keptAs{full, kept}) }
-
-type keptAs struct{ full, kept string }
-
-func (k keptAs) Kept() string { return k.kept }
+type keptAs struct {
+	full string
+	kept func() string
+}
 
 // MarshalText is how the log's own handlers write the value, text and JSON
 // alike: as the string it is.
@@ -291,11 +290,13 @@ func (b *builder) put(key, v string) {
 // value is an attribute's value as a line keeps it.
 func value(v slog.Value) string {
 	switch v.Kind() {
-	case slog.KindInt64, slog.KindUint64, slog.KindFloat64, slog.KindBool, slog.KindDuration, slog.KindTime:
+	case slog.KindInt64, slog.KindUint64, slog.KindFloat64, slog.KindBool, slog.KindDuration:
 		return v.String()
+	case slog.KindTime:
+		return v.Time().UTC().Format(time.RFC3339)
 	case slog.KindAny:
-		if k, ok := v.Any().(Kept); ok {
-			return k.Kept()
+		if k, ok := v.Any().(keptAs); ok {
+			return k.kept()
 		}
 	}
 	s := v.String()

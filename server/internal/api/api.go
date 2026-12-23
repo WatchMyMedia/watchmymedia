@@ -226,7 +226,7 @@ func init() {
 			if ctx != nil {
 				u := ctx.URL()
 				reqCtx = ctx.Context()
-				path, reqID = pathValue(reqCtx, u.Path), middleware.GetReqID(reqCtx)
+				path, reqID = routeOf(reqCtx, ctx.Method(), u.Path).value(), middleware.GetReqID(reqCtx)
 			}
 			if clientGone(reqCtx, msg, errs) {
 				slog.Debug("request ended by its client", "path", path, "err", errors.Join(errs...), "req_id", reqID)

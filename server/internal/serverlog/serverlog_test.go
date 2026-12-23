@@ -198,7 +198,7 @@ func TestNothingSecretIsKept(t *testing.T) {
 	log.Info("named", "user", "Rosalind", "by", "rosalind", "device_name", "Rosalind's phone", "file", "/srv/private-films/For Rosalind.mkv")
 	log.Warn("worker left", "worker", "Rosalind's Mac", "from", "192.168.7.31:5010")
 	log.Info("recorded", "recording", "Rosalind at Home", "channel", "Rosalind TV")
-	log.Info("asked", "path", logline.As("/api/invites/"+token, "/api/invites/{token}"), "ip", "192.168.7.31")
+	log.Info("asked", "path", logline.As("/api/invites/"+token, func() string { return "/api/invites/{token}" }), "ip", "192.168.7.31")
 	if _, err := e.Mark(t.Context(), "Rosalind saw /srv/private-films/a.mkv stop at 192.168.7.31", e.admin); err != nil {
 		t.Fatal(err)
 	}

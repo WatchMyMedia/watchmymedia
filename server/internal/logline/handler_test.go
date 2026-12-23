@@ -49,7 +49,7 @@ func TestHandlerLeavesTheLogAsItIs(t *testing.T) {
 		in.Info("a play began", "path", "/srv/media/Lantern Bay.mkv", "ip", "192.168.1.4", "user", "Robin")
 		in.With("play", "p1").WithGroup("g").Warn("late", "n", 1)
 		in.Debug("not in the log")
-		log.Error("asked", "path", As("/api/auth/sessions/abc", "/api/auth/sessions/{id}"))
+		log.Error("asked", "path", As("/api/auth/sessions/abc", func() string { return "/api/auth/sessions/{id}" }))
 		return out.String()
 	}
 	plain := write(func(h slog.Handler) slog.Handler { return h })
@@ -212,7 +212,7 @@ func BenchmarkHandler(b *testing.B) {
 		b.Run(mode.name+"/request", func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				requests.LogAttrs(ctx, slog.LevelInfo, "http", slog.String("method", "GET"), slog.Any("path", As("/api/shows/12", "/api/shows/12")), slog.String("ip", "192.168.1.20"),
+				requests.LogAttrs(ctx, slog.LevelInfo, "http", slog.String("method", "GET"), slog.Any("path", As("/api/shows/12", func() string { return "/api/shows/12" })), slog.String("ip", "192.168.1.20"),
 					slog.Int("status", 200), slog.Int("bytes", 18234), slog.Duration("dur", 1234*time.Microsecond), slog.String("req_id", "nas/abcdef-000123"))
 			}
 		})

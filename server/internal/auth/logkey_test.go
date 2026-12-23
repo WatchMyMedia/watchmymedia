@@ -56,6 +56,14 @@ func TestLogKey(t *testing.T) {
 	if stands, _ := s.LogKeyStands(ctx, now); !stands {
 		t.Error("the new one doesn't stand")
 	}
+	// Following the log for long is using it all the while.
+	if _, err := conn.ExecContext(ctx, "UPDATE log_key SET last_used_at = '2026-12-01T20:00:00.000Z'"); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = s.LogKeyStands(ctx, now)
+	if k, _, _ := s.LogKey(ctx); time.Since(k.LastUsedAt) > time.Minute {
+		t.Errorf("last used %v", k.LastUsedAt)
+	}
 	for _, bad := range []string{"", second + "0", "wmm_log_" + strings.Repeat("0", 64)} {
 		if _, err := s.AuthenticateLogKey(ctx, bad); !errors.Is(err, ErrUnauthenticated) {
 			t.Errorf("%q is taken for the key: %v", bad, err)

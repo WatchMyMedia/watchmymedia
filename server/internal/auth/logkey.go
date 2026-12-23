@@ -94,10 +94,26 @@ func (s *Service) logKey(ctx context.Context) (LogKey, error) {
 }
 
 // LogKeyStands reports whether k is still the log's key: not ended, not
-// replaced by another, and its maker still an admin.
+// replaced by another, and its maker still an admin. Whoever follows the
+// log with it is asked as they read, so it is noted as used too.
 func (s *Service) LogKeyStands(ctx context.Context, k LogKey) (bool, error) {
 	now, ok, err := s.LogKey(ctx)
-	return ok && now.hash == k.hash, err
+	if ok = ok && now.hash == k.hash; ok {
+		s.logKeyRead(ctx, &now)
+	}
+	return ok, err
+}
+
+// logKeyRead notes that k was used just now, once in logKeyUsed at most.
+func (s *Service) logKeyRead(ctx context.Context, k *LogKey) {
+	now := time.Now().UTC()
+	if now.Sub(k.LastUsedAt) <= logKeyUsed {
+		return
+	}
+	used := db.FormatTime(now)
+	if s.q.UseLogKey(ctx, db.UseLogKeyParams{LastUsedAt: &used, TokenHash: k.hash}) == nil {
+		k.LastUsedAt = now
+	}
 }
 
 // AuthenticateLogKey checks a log key, and notes that it was used.
@@ -112,12 +128,7 @@ func (s *Service) AuthenticateLogKey(ctx context.Context, token string) (LogKey,
 	if subtle.ConstantTimeCompare([]byte(k.hash), []byte(hashToken(token))) != 1 {
 		return LogKey{}, ErrUnauthenticated
 	}
-	if now := time.Now().UTC(); now.Sub(k.LastUsedAt) > logKeyUsed {
-		used := db.FormatTime(now)
-		if s.q.UseLogKey(ctx, db.UseLogKeyParams{LastUsedAt: &used, TokenHash: k.hash}) == nil {
-			k.LastUsedAt = now
-		}
-	}
+	s.logKeyRead(ctx, &k)
 	return k, nil
 }
 

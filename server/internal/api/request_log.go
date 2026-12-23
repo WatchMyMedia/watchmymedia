@@ -63,7 +63,8 @@ func requestLogger(log *slog.Logger, parts routeParts) func(http.Handler) http.H
 			if !failed && mediaRoute(path) {
 				level = slog.LevelDebug
 			}
-			part := logs[parts.of(chi.RouteContext(r.Context()).RoutePattern())]
+			at := routeOf(r.Context(), r.Method, path)
+			part := logs[parts.of(at.pattern)]
 			log := part.detailed
 			switch {
 			case failed, took >= serverlog.SlowAnswer && !unbuffered(path):
@@ -77,7 +78,7 @@ func requestLogger(log *slog.Logger, parts routeParts) func(http.Handler) http.H
 			}
 			attrs := []slog.Attr{
 				slog.String("method", r.Method),
-				{Key: "path", Value: pathValue(r.Context(), path)},
+				{Key: "path", Value: at.value()},
 				slog.String("ip", clientIP(r)),
 				slog.Int("status", ww.Status()),
 				slog.Int("bytes", ww.BytesWritten()),
@@ -113,27 +114,47 @@ func isSessionID(s string) bool {
 	return len(s) >= 16 && strings.Trim(s, "0123456789abcdef-") == ""
 }
 
-// pathValue is a request's path for the log, which shows it whole. A kept
-// line shows its route, with the numbers and the names of a play's own
-// files filled in: the other things a path holds, such as a code or a
-// sign-in's ID, are nobody's to read later.
-func pathValue(ctx context.Context, path string) slog.Value {
+// requestPath is a request's path, and the route it was for.
+type requestPath struct {
+	path, pattern string
+	params        chi.RouteParams
+}
+
+// routeOf is the route a request was for: the one that served it, or, when
+// it was refused before any did, the one that would have.
+func routeOf(ctx context.Context, method, path string) requestPath {
+	at := requestPath{path: path}
 	rc := chi.RouteContext(ctx)
 	if rc == nil {
-		return logline.As(path, routeStart(path))
+		return at
 	}
-	kept := rc.RoutePattern()
+	if at.pattern = rc.RoutePattern(); at.pattern == "" && rc.Routes != nil {
+		would := chi.NewRouteContext()
+		at.pattern, rc = rc.Routes.Find(would, method, path), would
+	}
+	at.params = rc.URLParams
+	return at
+}
+
+// value is the path for the log, which shows it whole.
+func (p requestPath) value() slog.Value { return logline.As(p.path, p.kept) }
+
+// kept is what a kept line has of the path: its route, with the numbers and
+// the names of a play's own files filled in. The other things a path holds,
+// such as a code or a sign-in's ID, are nobody's to read later.
+func (p requestPath) kept() string {
+	kept := p.pattern
 	if kept == "" || strings.HasSuffix(kept, "*") {
-		return logline.As(path, routeStart(path))
+		return routeStart(p.path)
 	}
-	media := playSession(path) != ""
-	for i, name := range rc.URLParams.Keys {
-		v := rc.URLParams.Values[i]
+	media := playSession(p.path) != ""
+	for i, name := range p.params.Keys {
+		v := p.params.Values[i]
 		if number := v != "" && strings.Trim(v, "0123456789") == ""; number || media && name == "name" {
 			kept = strings.Replace(kept, "{"+name+"}", logline.Clean(v), 1)
 		}
 	}
-	return logline.As(path, kept)
+	return kept
 }
 
 // routeStart is the first folder of a path that is no route of the API's:

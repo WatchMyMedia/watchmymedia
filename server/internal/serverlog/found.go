@@ -129,15 +129,23 @@ var rules = []rule{
 		return page(k), k.Msg != "http" || status(k) >= 500
 	}},
 	{kind: Waited, about: func(f *finder, k *Line) (string, bool) {
-		return k.Play, k.Play != "" && k.Source == logline.SourceServer && k.Data != "" && f.waited(k)
+		waited, starting := f.waited(k)
+		return k.Play, waited >= longWait && !starting
+	}},
+	{kind: SlowStart, about: func(f *finder, k *Line) (string, bool) {
+		waited, starting := f.waited(k)
+		return k.Play, waited >= longStart && starting
+	}, text: func(f *finder, k *Line) string {
+		waited, _ := f.waited(k)
+		return tookToStart(waited)
 	}},
 	{kind: SlowStart, says: []string{"slow playback start"}, about: func(f *finder, k *Line) (string, bool) {
 		about, _ := play(f, k)
 		ms, _ := strconv.ParseInt(k.Attr("total_ms"), 10, 64)
 		return about, ms >= longStart.Milliseconds()
 	}, text: func(_ *finder, k *Line) string {
-		ms, _ := strconv.ParseFloat(k.Attr("total_ms"), 64)
-		return fmt.Sprintf("took %.1f s to start", ms/1000)
+		ms, _ := strconv.ParseInt(k.Attr("total_ms"), 10, 64)
+		return tookToStart(time.Duration(ms) * time.Millisecond)
 	}},
 	{kind: Refused, says: []string{EveryTunerBusy}, about: func(_ *finder, k *Line) (string, bool) {
 		return cmp.Or(k.Recording, k.Channel), true
@@ -353,18 +361,23 @@ func answered(f *finder, k *Line) []int64 {
 	return nil
 }
 
-// waited reports whether k is a wait worth finding: long, and not the
-// play's start, which a slow one is found by.
-func (f *finder) waited(k *Line) bool {
+func tookToStart(d time.Duration) string { return fmt.Sprintf("took %.1f s to start", d.Seconds()) }
+
+// waited is how long the player says in k that its picture waited, 0 for a
+// line that is no wait, and whether that was the play starting.
+func (f *finder) waited(k *Line) (long time.Duration, starting bool) {
+	if k.Play == "" || k.Source != logline.SourceServer || k.Data == "" {
+		return 0, false
+	}
 	var w struct {
 		WaitedMs int64 `json:"waitedMs"`
 	}
-	if json.Unmarshal([]byte(k.Data), &w) != nil || w.WaitedMs < longWait.Milliseconds() {
-		return false
+	if json.Unmarshal([]byte(k.Data), &w) != nil {
+		return 0, false
 	}
-	began := k.At.Add(-time.Duration(w.WaitedMs) * time.Millisecond)
+	long = time.Duration(w.WaitedMs) * time.Millisecond
 	start := f.started.get(k.Play)
-	return start.IsZero() || began.Sub(start) > time.Second
+	return long, !start.IsZero() && k.At.Add(-long).Sub(start) <= time.Second
 }
 
 // slow notes a slow answer, and reports whether its page has had enough of
