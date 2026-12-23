@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { activityUsersQuery, cardsQuery, heatmapQuery, itemLink, seriesQuery, type Cards, type Series, type StatItem } from '../../api/activity'
+import { activityUsersQuery } from '../../api/activity'
+import { cardsQuery, heatmapQuery, seriesQuery, type Cards, type Series, type StatItem } from '../../api/stats'
 import { Choice, Figures, FilterChip, Heading, Nothing, Ranked, type RankedItem } from '../../components/activity/Parts'
 import { choices } from '../../components/activity/choices'
 import { quietLink } from '../../components/activity/styles'
@@ -11,7 +12,7 @@ import { hourLabel, weekday } from '../../components/charts/format'
 import { ON_SERIES, SERIES_COLOR } from '../../components/charts/palette'
 import { StackedColumns, type ColumnSeries } from '../../components/charts/StackedColumns'
 import { busiestWords, changeWords, conversionReasons, peopleSince, periodWords, playShares, reasonsNote, watchedWords, type PlayShare } from '../../lib/activityWords'
-import { viewingsWords } from '../../lib/viewings'
+import { itemLink, viewingsWords } from '../../lib/viewings'
 import { useActivityAdmin, type HistorySearch, type StatsSearch } from './shared'
 
 const PERIODS: [number, string][] = [

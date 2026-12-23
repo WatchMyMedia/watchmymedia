@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { activityUsersQuery, episodeLink, itemLink } from '../../api/activity'
+import { activityUsersQuery } from '../../api/activity'
 import { offlineDownloadsQuery, offlineSettingsQuery, useRevokeDownload } from '../../api/offline'
 import { useAuth } from '../../authContext'
 import { Failed, Meter, PlainTable, type Column } from '../../components/activity/Parts'
@@ -13,7 +13,7 @@ import { Poster } from '../../components/Poster'
 import { useNow } from '../../components/useNow'
 import { dayName } from '../../lib/days'
 import { allowedWords, byDevice, canRevoke, copyWords, deviceLine, downloadsLead, revokeWords, sizeLabel, standing, type DeviceDownloads, type Standing } from '../../lib/offline'
-import { itemWords } from '../../lib/viewings'
+import { episodeLink, itemLink, itemWords } from '../../lib/viewings'
 import { useActivityAdmin, useActivityManage } from './shared'
 
 type Row = DeviceDownloads['rows'][number]

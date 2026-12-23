@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
-import { itemLink, liveActivityQuery } from '../../api/activity'
+import { liveActivityQuery } from '../../api/activity'
 import { liveTVActivityQuery, liveTVCapabilitiesQuery } from '../../api/queries'
-import { itemShort, soFarWords } from '../../lib/viewings'
+import { itemLink, itemShort, soFarWords } from '../../lib/viewings'
 
 /** What someone is watching now: a title and how far in, or a channel. */
 export type WatchingNow = {

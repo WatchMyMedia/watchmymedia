@@ -7,10 +7,6 @@ export type LiveActivity = components['schemas']['LiveActivity']
 export type HistoryRow = components['schemas']['ActivityHistoryRow']
 export type PlayItem = components['schemas']['ActivityItem']
 export type MediaSide = components['schemas']['ActivityMediaInfo']
-export type StatItem = components['schemas']['ActivityStatItem']
-export type Cards = components['schemas']['ActivityCards']
-export type Series = components['schemas']['ActivitySeries']
-export type Heatmap = components['schemas']['ActivityHeatmap']
 export type UserSummary = components['schemas']['ActivityUserSummary']
 export type PlayAuto = components['schemas']['ActivityPlayAuto']
 
@@ -72,30 +68,6 @@ export function historyCSV(f: HistoryFilters): string {
   return `/api/history.csv?${p}`
 }
 
-export type StatsParams = { days: number; by: 'plays' | 'time'; user?: number; library?: number }
-
-/** The statistics cards; conversions adds why plays were converted (API level 34), which only Stats shows. */
-export const cardsQuery = (p: StatsParams & { conversions?: boolean }) =>
-  queryOptions({
-    queryKey: ['activity', 'cards', p],
-    queryFn: async () => unwrap(await api.GET('/api/stats/cards', { params: { query: p } })),
-    placeholderData: keepPreviousData,
-  })
-
-export const seriesQuery = (p: StatsParams & { split: 'type' | 'mode' | 'user' | 'network'; bucket: 'day' | 'month' }) =>
-  queryOptions({
-    queryKey: ['activity', 'series', p],
-    queryFn: async () => unwrap(await api.GET('/api/stats/series', { params: { query: { days: p.days, by: p.by, split: p.split, bucket: p.bucket, user: p.user } } })),
-    placeholderData: keepPreviousData,
-  })
-
-export const heatmapQuery = (p: { days: number; by: 'plays' | 'time'; user?: number }) =>
-  queryOptions({
-    queryKey: ['activity', 'heatmap', p],
-    queryFn: async () => unwrap(await api.GET('/api/stats/heatmap', { params: { query: p } })),
-    placeholderData: keepPreviousData,
-  })
-
 export const activityUsersQuery = queryOptions({
   queryKey: ['activity', 'users'],
   queryFn: async () => unwrap(await api.GET('/api/activity/users')),
@@ -133,23 +105,4 @@ export function useSetRecordHistory() {
       void qc.invalidateQueries({ queryKey: ['activity', 'users'] })
     },
   })
-}
-
-/** What a title's page is found by: a viewing's, a play's or a download's. */
-type Linked = Pick<PlayItem, 'movieId' | 'showId' | 'episodeId' | 'seasonNumber'> & { type: string }
-
-/** Where an item's page is, if it has one: a movie's, or an episode's show. */
-export function itemLink(it: Linked): { to: '/movies/$movieId'; params: { movieId: string } } | { to: '/shows/$showId'; params: { showId: string } } | null {
-  if (it.movieId) return { to: '/movies/$movieId', params: { movieId: String(it.movieId) } }
-  if (it.showId) return { to: '/shows/$showId', params: { showId: String(it.showId) } }
-  return null
-}
-
-/** An episode's own page, for its "S01E02 · Title" line. */
-export function episodeLink(it: Linked) {
-  if (it.type !== 'episode' || !it.showId || it.seasonNumber == null || !it.episodeId) return null
-  return {
-    to: '/shows/$showId/seasons/$number/episodes/$episodeId' as const,
-    params: { showId: String(it.showId), number: String(it.seasonNumber), episodeId: String(it.episodeId) },
-  }
 }

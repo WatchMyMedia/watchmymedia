@@ -46,6 +46,25 @@ export function itemShort(it: Item): string {
   return [itemWords(it).title, code].filter(Boolean).join(', ')
 }
 
+/** What a title's page is found by: a viewing's, a play's or a download's. */
+type Linked = Pick<components['schemas']['ActivityItem'], 'movieId' | 'showId' | 'episodeId' | 'seasonNumber'> & { type: string }
+
+/** Where an item's page is, if it has one: a movie's, or an episode's show. */
+export function itemLink(it: Linked): { to: '/movies/$movieId'; params: { movieId: string } } | { to: '/shows/$showId'; params: { showId: string } } | null {
+  if (it.movieId) return { to: '/movies/$movieId', params: { movieId: String(it.movieId) } }
+  if (it.showId) return { to: '/shows/$showId', params: { showId: String(it.showId) } }
+  return null
+}
+
+/** An episode's own page, for its "S01E02 · Title" line. */
+export function episodeLink(it: Linked) {
+  if (it.type !== 'episode' || !it.showId || it.seasonNumber == null || !it.episodeId) return null
+  return {
+    to: '/shows/$showId/seasons/$number/episodes/$episodeId' as const,
+    params: { showId: String(it.showId), number: String(it.seasonNumber), episodeId: String(it.episodeId) },
+  }
+}
+
 // ---------------------------------------------------------------- what came of it
 
 /** "12 of 44 min", "58 min of 2 h 1 min", "12 min" with no length known; empty under a minute. */

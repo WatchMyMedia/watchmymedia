@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { episodeLink, historyGroupQuery, historyQuery, itemLink } from '../../api/activity'
+import { historyGroupQuery, historyQuery } from '../../api/activity'
 import { explainPlay, playLogQuery, type PlayExplained } from '../../api/ai'
 import { useAuth } from '../../authContext'
 import { Trail } from '../../components/activity/ActivityHead'
@@ -25,7 +25,7 @@ import { copyText } from '../../lib/copyText'
 import { dayKey, spanWords, whenShort } from '../../lib/days'
 import { formatBytes } from '../../lib/format'
 import { autoRows, streamQuality } from '../../lib/streamWords'
-import { beganAt, happenings, itemShort, sittingsNote, troubleWords, viewingFigures, viewingSentence, watchedParts, type Happening, type Part, type Viewing as Sitting } from '../../lib/viewings'
+import { beganAt, episodeLink, happenings, itemLink, itemShort, sittingsNote, troubleWords, viewingFigures, viewingSentence, watchedParts, type Happening, type Part, type Viewing as Sitting } from '../../lib/viewings'
 import { useActivityAdmin, useActivityManage } from './shared'
 
 /**

@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { activityUserQuery, cardsQuery, historyQuery, itemLink, seriesQuery, type StatItem } from '../../api/activity'
+import { activityUserQuery, historyQuery } from '../../api/activity'
+import { cardsQuery, seriesQuery, type StatItem } from '../../api/stats'
 import { offlineDownloadsQuery } from '../../api/offline'
 import { plexHistoryQuery } from '../../api/plex'
 import type { components } from '../../api/schema'
@@ -19,7 +20,7 @@ import { deviceWords, idleDevicesWords, sinceWords, sparkWords, splitDevices, wa
 import { dayName, whenShort } from '../../lib/days'
 import { formatBytes, plural, relativeTime } from '../../lib/format'
 import { byDevice } from '../../lib/offline'
-import { beganAt, dayEntries, plexSum, viewingsWords } from '../../lib/viewings'
+import { beganAt, dayEntries, itemLink, plexSum, viewingsWords } from '../../lib/viewings'
 
 type Device = components['schemas']['ActivityUserDetail']['deviceList'][number]
 type Window = components['schemas']['ActivityUserDetail']['windows'][number]
