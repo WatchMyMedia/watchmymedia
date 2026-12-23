@@ -106,7 +106,11 @@ type Server struct {
 	// an address group at most.
 	asks       asks
 	holdsSaved sync.Mutex
-	hellos     hellos
+	// changing is held for each change to a worker's own settings, so the
+	// machine's doesn't undo an admin's made at the same time
+	// (takeChange). Taken before asks.names.
+	changing sync.Mutex
+	hellos   hellos
 	// asking are the hellos of machines the server doesn't know, which
 	// the asks that follow name: each ask is taken once, from the address
 	// that said the hello, within helloFor, so no one who saw it can send

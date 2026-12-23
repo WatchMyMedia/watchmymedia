@@ -107,7 +107,7 @@ func TestEventCopyRunsStartAndEndOnKeyframes(t *testing.T) {
 	var p eventPlaylist
 	for window := 0; ; window++ {
 		deadline := time.Now().Add(30 * time.Second)
-		for (s.event.running() || s.event.starting) && time.Now().Before(deadline) {
+		for (s.event.running() || s.starting.Load()) && time.Now().Before(deadline) {
 			time.Sleep(20 * time.Millisecond)
 		}
 		raw, err := s.ReadPlaylist()

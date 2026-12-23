@@ -116,16 +116,23 @@ func (m *Manager) newDetectionLocked() int {
 	if m.capsCancel != nil {
 		m.capsCancel()
 	}
+	m.wakeCapsLocked()
+	return m.capsGen
+}
+
+// wakeCapsLocked wakes those waiting for a detection's result.
+func (m *Manager) wakeCapsLocked() {
 	select {
 	case <-m.capsReady:
 	default:
 		close(m.capsReady)
 	}
-	return m.capsGen
 }
 
 // setCaps stores detection gen's result, unless a newer detection has
-// started, and wakes those waiting.
+// started, and wakes those waiting. The conversion limit follows the result
+// first: a play woken before it did was let in, or refused, by the limit
+// from before the detection.
 func (m *Manager) setCaps(gen int, c Capabilities) bool {
 	m.capsMu.Lock()
 	if gen != m.capsGen {
@@ -133,13 +140,13 @@ func (m *Manager) setCaps(gen int, c Capabilities) bool {
 		return false
 	}
 	m.caps = c
-	select {
-	case <-m.capsReady:
-	default:
-		close(m.capsReady)
-	}
 	m.capsMu.Unlock()
 	m.followSpeed(c)
+	m.capsMu.Lock()
+	defer m.capsMu.Unlock()
+	if gen == m.capsGen { // a newer detection has woken them itself
+		m.wakeCapsLocked()
+	}
 	return true
 }
 

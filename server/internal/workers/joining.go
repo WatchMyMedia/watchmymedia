@@ -1111,6 +1111,8 @@ func (c *Client) ChangeSettings(ctx context.Context, ch SettingsChange) (Control
 		}
 		ch.Name = &name
 	}
+	c.sending.Lock()
+	defer c.sending.Unlock()
 	c.stMu.Lock()
 	if ch.Paused != nil {
 		c.pending.Paused = ch.Paused
@@ -1129,8 +1131,16 @@ func (c *Client) ChangeSettings(ctx context.Context, ch SettingsChange) (Control
 	return c.Status(), c.sendPending(ctx)
 }
 
+// sendNoted sends the changes noted while the worker wasn't joined, once
+// any being sent now are answered.
+func (c *Client) sendNoted(ctx context.Context) error {
+	c.sending.Lock()
+	defer c.sending.Unlock()
+	return c.sendPending(ctx)
+}
+
 // sendPending sends the machine's own changes not yet sent, and takes what
-// the server keeps.
+// the server keeps. Under sending.
 func (c *Client) sendPending(ctx context.Context) error {
 	c.stMu.Lock()
 	ch := c.pending
