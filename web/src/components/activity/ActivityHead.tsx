@@ -1,0 +1,44 @@
+import type { ReactNode } from 'react'
+import { Link, type LinkProps } from '@tanstack/react-router'
+
+/** One of the section's tabs; `on` for the one shown, or for a page inside it. */
+export type ActivityTab = { to: LinkProps['to']; label: string; on: boolean; count?: number }
+
+/** The section's head: its name and its tabs on one line, and a quiet word at the end of it. */
+export function ActivityHead({ title, tabs, note }: { title: string; tabs: readonly ActivityTab[]; note?: string }) {
+  return (
+    <header className="-mt-5 flex flex-wrap items-end gap-x-7 border-b border-line pt-[18px] max-md:pt-3">
+      <h1 className="whitespace-nowrap pb-[11px] text-2xl font-bold tracking-[-.02em] max-md:basis-full max-md:pb-0.5 max-md:text-[22px]">{title}</h1>
+      <nav className="tabs min-w-0 flex-auto border-b-0" aria-label="Activity">
+        {tabs.map((t) => (
+          // The router marks a link to a parent path active on its children; the tab's own rule decides here.
+          <Link key={t.label} to={t.to} activeProps={{}} activeOptions={{ exact: true }} aria-current={t.on ? 'page' : undefined} className="tab">
+            {t.label}
+            {!!t.count && <span className="n">{t.count}</span>}
+          </Link>
+        ))}
+      </nav>
+      {note && <p className="ml-auto pb-3.5 text-[13px] text-neutral-400 max-md:ml-0 max-md:basis-full max-md:pb-3 max-md:pt-2">{note}</p>}
+    </header>
+  )
+}
+
+/** A page inside a tab has a trail back to it in place of the head: "Activity › History › Paper Kites, S1 E7". */
+export function Trail({ up, here }: { up: { to: LinkProps['to']; label: string }; here: ReactNode }) {
+  const sep = <span aria-hidden="true" className="text-dim">›</span>
+  return (
+    <nav aria-label="You are here" className="-mt-5 flex min-h-[52px] flex-wrap items-center gap-x-2 gap-y-1 border-b border-line pt-1.5 text-[13.5px] text-neutral-400">
+      <Link to="/activity" className="text-neutral-300 hover:text-accent">
+        Activity
+      </Link>
+      {sep}
+      <Link to={up.to} className="text-neutral-300 hover:text-accent">
+        {up.label}
+      </Link>
+      {sep}
+      <b aria-current="page" className="font-semibold text-neutral-100">
+        {here}
+      </b>
+    </nav>
+  )
+}
