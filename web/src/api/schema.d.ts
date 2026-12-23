@@ -11932,6 +11932,8 @@ export interface components {
             userId: number;
         };
         PlexHistoryItem: {
+            /** @description The day viewedAt is on, YYYY-MM-DD in the server's time zone, as from and to are. */
+            day?: string;
             /** Format: int64 */
             episode?: number;
             /** Format: int64 */
@@ -11954,6 +11956,8 @@ export interface components {
             items: components["schemas"]["PlexHistoryItem"][];
             /** Format: int64 */
             next?: number;
+            /** @description The server's day now, YYYY-MM-DD, to call an item's day today or yesterday by. */
+            today?: string;
             /**
              * Format: int64
              * @description Matching events, counted up to 10,000. On the first page only.

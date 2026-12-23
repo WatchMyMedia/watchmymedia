@@ -338,21 +338,25 @@ func (s *Service) saveHistoryCheckpoint(ctx context.Context, q *db.Queries, v db
 }
 
 type PlexHistoryItem struct {
-	ID         int64  `json:"id"`
-	UserID     int64  `json:"userId"`
-	ItemType   string `json:"itemType"`
-	ItemID     *int64 `json:"itemId,omitempty"`
-	Title      string `json:"title"`
-	Show       string `json:"show,omitempty"`
-	Season     int64  `json:"season,omitempty"`
-	Episode    int64  `json:"episode,omitempty"`
-	ViewedAt   string `json:"viewedAt"`
+	ID       int64  `json:"id"`
+	UserID   int64  `json:"userId"`
+	ItemType string `json:"itemType"`
+	ItemID   *int64 `json:"itemId,omitempty"`
+	Title    string `json:"title"`
+	Show     string `json:"show,omitempty"`
+	Season   int64  `json:"season,omitempty"`
+	Episode  int64  `json:"episode,omitempty"`
+	ViewedAt string `json:"viewedAt"`
+	// Day, and the list's Today, are for the route to fill in: the server's
+	// days are its own history's to say.
+	Day        string `json:"day,omitempty" required:"false" doc:"The day viewedAt is on, YYYY-MM-DD in the server's time zone, as from and to are."`
 	ImportedAt string `json:"importedAt"`
 	Source     string `json:"source" enum:"plex"`
 }
 type PlexHistoryList struct {
 	Items       []PlexHistoryItem `json:"items" nullable:"false"`
 	Next        *int64            `json:"next,omitempty"`
+	Today       string            `json:"today,omitempty" required:"false" doc:"The server's day now, YYYY-MM-DD, to call an item's day today or yesterday by."`
 	Total       *int64            `json:"total,omitempty" required:"false" doc:"Matching events, counted up to 10,000. On the first page only."`
 	TotalCapped bool              `json:"totalCapped,omitempty" required:"false" doc:"There are more than total."`
 }

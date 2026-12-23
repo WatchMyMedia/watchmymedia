@@ -14891,6 +14891,10 @@
       "PlexHistoryItem": {
         "additionalProperties": false,
         "properties": {
+          "day": {
+            "description": "The day viewedAt is on, YYYY-MM-DD in the server's time zone, as from and to are.",
+            "type": "string"
+          },
           "episode": {
             "format": "int64",
             "type": "integer"
@@ -14956,6 +14960,10 @@
           "next": {
             "format": "int64",
             "type": "integer"
+          },
+          "today": {
+            "description": "The server's day now, YYYY-MM-DD, to call an item's day today or yesterday by.",
+            "type": "string"
           },
           "total": {
             "description": "Matching events, counted up to 10,000. On the first page only.",

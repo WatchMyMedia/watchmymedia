@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,15 +18,15 @@ import (
 // history does, and says how much there is.
 func TestPlexHistoryFilters(t *testing.T) {
 	t.Parallel()
+	at := func(day, hour int) time.Time { return time.Date(2026, 12, day, hour, 0, 0, 0, historyZone) }
 	srv, _ := newPlexTestServer(t, func(d *Deps) {
-		d.Activity = activity.New(d.Conn, d.Bus, nil, activity.Options{Location: historyZone})
+		d.Activity = activity.New(d.Conn, d.Bus, nil, activity.Options{Location: historyZone, Now: func() time.Time { return at(5, 22) }})
 	})
 	member, account := securityTestUser(t, srv, "kid")
 	add := func(user int64, typ, title, show string, season, episode int64, viewed time.Time) {
 		t.Helper()
 		addPlexHistory(t, srv, user, typ, title, show, season, episode, viewed)
 	}
-	at := func(day, hour int) time.Time { return time.Date(2026, 12, day, hour, 0, 0, 0, historyZone) }
 	add(1, "movie", "Heat", "", 0, 0, at(1, 9))
 	add(1, "episode", "System", "The Bear", 1, 1, at(1, 23))
 	add(1, "episode", "Hands", "The Bear", 1, 2, at(2, 9))
@@ -33,8 +34,9 @@ func TestPlexHistoryFilters(t *testing.T) {
 	add(1, "movie", "Bear 100% Country", "", 0, 0, at(4, 9))
 	add(account.ID, "movie", "Ronin", "", 0, 0, at(2, 9))
 	type list struct {
-		Items       []struct{ Title string }
+		Items       []struct{ Title, Day, ViewedAt string }
 		Next        *int64
+		Today       string
 		Total       *int64
 		TotalCapped bool
 	}
@@ -68,6 +70,22 @@ func TestPlexHistoryFilters(t *testing.T) {
 		if !slices.Equal(got, want) || l.Total == nil || *l.Total != int64(len(want)) || l.TotalCapped {
 			t.Errorf("%q = %q (total %s), want %q", query, got, asJSON(t, l.Total), want)
 		}
+	}
+	// Each says its day here, which from and to are: not the reader's, and
+	// not that of the stored time, both of which may be the next.
+	l, _ := read(srv.client, "")
+	days := []string{}
+	for _, it := range l.Items {
+		days = append(days, it.Title+" "+it.Day)
+		if _, got := read(srv.client, "from="+it.Day+"&to="+it.Day); !slices.Contains(got, it.Title) {
+			t.Errorf("%s isn't among those of its day, %s: %q", it.Title, it.Day, got)
+		}
+	}
+	if want := []string{"Bear 100% Country 2026-12-04", "Beef 2026-12-03", "Hands 2026-12-02", "System 2026-12-01", "Heat 2026-12-01"}; !slices.Equal(days, want) {
+		t.Errorf("days are %q, want %q", days, want)
+	}
+	if l.Today != "2026-12-05" || !strings.HasPrefix(l.Items[3].ViewedAt, "2026-12-02T04:00") {
+		t.Errorf("today is %q, and System was at %s", l.Today, l.Items[3].ViewedAt)
 	}
 	// A page at a time, the first with how many there are in all.
 	first, got := read(srv.client, "q=bear&limit=3")

@@ -548,7 +548,7 @@ func (t *Tracker) narrow(ctx context.Context, f Filter, arms []arm) (bool, error
 
 // History returns a page of history, newest first.
 func (t *Tracker) History(ctx context.Context, f Filter) (Page, error) {
-	page := Page{Items: []HistoryRow{}, Today: t.firstDay(1)}
+	page := Page{Items: []HistoryRow{}, Today: t.Today()}
 	if t.db == nil {
 		return page, nil
 	}

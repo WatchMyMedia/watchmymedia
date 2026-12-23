@@ -68,6 +68,15 @@ func (t *Tracker) localTime(at time.Time) (day string, hour, weekday int) {
 	return l.Format(time.DateOnly), l.Hour(), int(l.Weekday())
 }
 
+// Day is the server's day a moment is on, YYYY-MM-DD, and Today the one it
+// is: what history lists plays under, wherever they were watched.
+func (t *Tracker) Day(at time.Time) string {
+	day, _, _ := t.localTime(at)
+	return day
+}
+
+func (t *Tracker) Today() string { return t.Day(t.now()) }
+
 // insert writes a new play with its device and history item.
 func (t *Tracker) insert(ctx context.Context, p *live) (row, device int64, err error) {
 	tx, err := t.db.BeginTx(ctx, nil)
@@ -560,8 +569,7 @@ func (t *Tracker) Trim(ctx context.Context) (int64, error) {
 // trimCutoff is the first local day a retention of days keeps: Trim
 // deletes the finished plays that started on an earlier day.
 func (t *Tracker) trimCutoff(days int) string {
-	cutoff, _, _ := t.localTime(t.now().AddDate(0, 0, -days))
-	return cutoff
+	return t.Day(t.now().AddDate(0, 0, -days))
 }
 
 // CountOlderThan is how many plays Trim would delete now with a retention
