@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"watchmymedia/server/internal/ffexec"
 	"watchmymedia/server/internal/playback"
@@ -57,9 +59,10 @@ func (g *Generator) sheetArgs(s sheetJob) []string {
 
 // ffmpegSheet makes one sheet at low priority, written under another name
 // and renamed when complete, so a run stopped halfway leaves no sheet that
-// looks made. ErrNoDecoder means ffmpeg could not run at all.
+// looks made. ErrNoDecoder means ffmpeg could not run at all, and errBusy
+// that it ran out of time for want of the CPU.
 func (g *Generator) ffmpegSheet(ctx context.Context, s sheetJob) error {
-	ctx, cancel := context.WithTimeout(ctx, sheetTimeout)
+	ctx, cancel := context.WithTimeout(ctx, g.SheetTimeout)
 	defer cancel()
 	part := s.out + ".part"
 	defer func() { _ = os.Remove(part) }()
@@ -68,7 +71,10 @@ func (g *Generator) ffmpegSheet(ctx context.Context, s sheetJob) error {
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				return fmt.Errorf("sheet %d took over %s", s.sheet, sheetTimeout)
+				if cpu := cmd.CPUTime(); ffexec.Starved(cpu, g.SheetTimeout) {
+					return fmt.Errorf("%s, sheet %d: %w: ffmpeg had %s of CPU in %s", filepath.Base(s.path), s.sheet, errBusy, cpu.Round(time.Millisecond), g.SheetTimeout)
+				}
+				return fmt.Errorf("sheet %d took over %s", s.sheet, g.SheetTimeout)
 			}
 			return ctx.Err()
 		}

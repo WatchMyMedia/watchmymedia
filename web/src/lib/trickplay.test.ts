@@ -37,8 +37,9 @@ describe('thumbnailState', () => {
     expect(thumbnailState(status({ enabled: false, paused: 'playing' }))).toBe('off')
   })
 
-  it('counts files still to do as working between runs', () => {
-    expect(thumbnailState(status({ running: false }))).toBe('working')
+  it('waits between runs with files still to do', () => {
+    expect(thumbnailState(status({ running: false }))).toBe('waiting')
+    expect(thumbnailCopy('waiting', status()).pill).toBe('Waiting')
   })
 })
 
@@ -76,7 +77,7 @@ describe('pollInterval', () => {
   it('asks again only while there is work', () => {
     expect(pollInterval(undefined)).toBe(false)
     expect(pollInterval(status())).toBe(5000)
-    expect(pollInterval(status({ running: false }))).toBe(5000)
+    expect(pollInterval(status({ running: false }))).toBe(15_000)
     expect(pollInterval(status({ pending: 0, running: false }))).toBe(false)
     expect(pollInterval(status({ enabled: false, running: false }))).toBe(false)
   })

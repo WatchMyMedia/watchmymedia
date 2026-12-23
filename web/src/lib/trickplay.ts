@@ -5,15 +5,19 @@ export type TrickplayStatus = components['schemas']['TrickplayStatus']
 type Current = components['schemas']['TrickplayCurrent']
 
 /** What the Seek thumbnails card shows. */
-export type ThumbnailState = 'working' | 'paused' | 'lowDisk' | 'done' | 'off'
+export type ThumbnailState = 'working' | 'waiting' | 'paused' | 'lowDisk' | 'done' | 'off'
 
-/** Where the job stands: off; waiting for a play to end or for disk space; every file done; else making them. */
+/**
+ * Where the job stands: off; waiting for a play to end or for disk space;
+ * every file done; between runs with files still to do, which is hours when
+ * other work kept the server too busy; else making them.
+ */
 export function thumbnailState(s: TrickplayStatus): ThumbnailState {
   if (!s.enabled) return 'off'
   if (s.paused === 'lowDisk') return 'lowDisk'
   if (s.paused === 'playing') return 'paused'
   if (s.pending === 0) return 'done'
-  return 'working'
+  return s.running ? 'working' : 'waiting'
 }
 
 /** The status pill's words and look, and the line under the bar. */
@@ -21,6 +25,8 @@ export function thumbnailCopy(state: ThumbnailState, s: TrickplayStatus): { pill
   switch (state) {
     case 'working':
       return { pill: 'Making thumbnails', tone: 'ok', note: '' }
+    case 'waiting':
+      return { pill: 'Waiting', tone: 'off', note: 'The rest are made by themselves, once the server isn’t busy with other work.' }
     case 'paused':
       return { pill: 'Paused while someone is watching', tone: 'off', note: 'It goes on 2 minutes after the last play stops.' }
     case 'lowDisk':
@@ -53,10 +59,11 @@ export function currentTitle(c: Current): string {
   return [c.showTitle, se, c.title].filter(Boolean).join(' · ')
 }
 
-/** How often to ask again: every few seconds while there is work, else not at all. */
+/** How often to ask again: every few seconds while it works, less often while it waits, else not at all. */
 export function pollInterval(s: TrickplayStatus | undefined): number | false {
   if (!s) return false
-  return s.running || (s.enabled && s.pending > 0) ? 5000 : false
+  if (s.running) return 5000
+  return s.enabled && s.pending > 0 ? 15_000 : false
 }
 
 /** The Delete thumbnails row's hint. */

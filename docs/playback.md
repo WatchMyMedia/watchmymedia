@@ -315,6 +315,10 @@ background reading for a large library; after that only new and changed files. S
 Transcoding shows how far it has got and what it takes on disk, turns it off (what is made is
 kept, and still shown), and deletes them all. A file deleted or replaced while it waits its
 turn is skipped rather than marked failed; its replacement gets thumbnails of its own.
+On a machine kept busy by other work, where ffmpeg gets almost no CPU and a sheet isn't made in
+30 minutes, the job stops and goes on 30 minutes later. The file it stopped on is tried again
+after the others, with longer waits up to 6 hours, and marked failed only after six tries in a
+row: a drive or share too slow for it looks the same. Settings says Waiting meanwhile.
 Thumbnails of a file missing for 30 days are deleted. The web player shows them while the pointer hovers over or drags its seek bar, the
 Android app while scrubbing or seeking, and the iPhone and iPad apps while scrubbing, from their
 next releases. The Apple TV app uses the system player, which draws them from an HLS I-frame

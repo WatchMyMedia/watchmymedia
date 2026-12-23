@@ -10,14 +10,20 @@ import (
 	"watchmymedia/server/internal/playback"
 )
 
+// liveStarts is the tunes recorded, once there is one or 5 s have passed: a
+// tune is recorded just after WaitReady is told it is playing or has failed.
 func liveStarts(pm *playback.Manager) []playback.StartRecord {
-	var out []playback.StartRecord
-	for _, r := range pm.RecentStarts() {
-		if r.Kind == "live" {
-			out = append(out, r)
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		var out []playback.StartRecord
+		for _, r := range pm.RecentStarts() {
+			if r.Kind == "live" {
+				out = append(out, r)
+			}
+		}
+		if len(out) > 0 || time.Now().After(deadline) {
+			return out
 		}
 	}
-	return out
 }
 
 // A tune is timed up to its first segment: the process slot, the tuner, the
@@ -62,10 +68,6 @@ func TestFailedLiveStartIsTimed(t *testing.T) {
 	}
 	if failed, err := e.manager.WaitReady(ctx, e.owner, v.ID); err != nil || failed.Reason != "encoder_failed" {
 		t.Fatalf("failure: %+v %v", failed, err)
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for len(liveStarts(e.playback)) == 0 && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
 	}
 	starts := liveStarts(e.playback)
 	if len(starts) != 1 || !starts[0].Failed {

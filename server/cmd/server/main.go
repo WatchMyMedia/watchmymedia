@@ -653,6 +653,11 @@ func serve(parent context.Context) error {
 		Addr:        net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)),
 		Handler:     handler,
 		BaseContext: func(net.Listener) context.Context { return baseCtx },
+		// What net/http itself reports is an error: a panic in a workers'
+		// route, which the API's middleware is not in front of, or a
+		// connection it could not accept. Without this it goes through the
+		// standard log, which slog writes as information.
+		ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelError),
 		// Playback's playlists and segments watch their connection and
 		// reset it when their bytes stop reaching the player
 		// (internal/api's resetStalledMedia).
