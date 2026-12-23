@@ -26,12 +26,12 @@ type UserSummary struct {
 	Habits
 }
 
-// Habits are what the list of everyone says of each person, so it needs no
-// request of its own for any of them.
+// Habits are what a person has been watching lately, in the list of everyone,
+// which so needs no request for each, and on their own page.
 type Habits struct {
-	Last30Days *Window    `json:"last30Days,omitempty" required:"false" doc:"In the list of everyone only, as are the next two: a person's own page has them in windows, topShows, topMovies and deviceList."`
-	TopTitles  []StatItem `json:"topTitles,omitempty" required:"false" nullable:"false" doc:"The three shows and movies watched longest, all time."`
-	TopDevice  *StatItem  `json:"topDevice,omitempty" required:"false" doc:"The device with the most plays, all time."`
+	Last30Days *Window    `json:"last30Days,omitempty" required:"false"`
+	TopTitles  []StatItem `json:"topTitles,omitempty" required:"false" nullable:"false" doc:"The three shows and movies watched longest in the last 30 days, longest first. Absent for someone who watched nothing then."`
+	TopDevice  *StatItem  `json:"topDevice,omitempty" required:"false" doc:"The device with the most plays in the last 30 days."`
 }
 
 // Window is watch time over a recent period.
@@ -62,8 +62,8 @@ type UserDetail struct {
 	FirstPlayAt *time.Time      `json:"firstPlayAt,omitempty" required:"false" doc:"When the person's first play in the history started; absent with none (API level 34)."`
 	Windows     []Window        `json:"windows" nullable:"false"`
 	DeviceSet   []DeviceSummary `json:"deviceList" nullable:"false"`
-	TopShows    []StatItem      `json:"topShows" nullable:"false"`
-	TopMovies   []StatItem      `json:"topMovies" nullable:"false"`
+	TopShows    []StatItem      `json:"topShows" nullable:"false" doc:"The shows watched longest, all time."`
+	TopMovies   []StatItem      `json:"topMovies" nullable:"false" doc:"The movies watched longest, all time."`
 	// Downloads is for the route to fill in: they aren't plays, and
 	// nothing here knows of them.
 	Downloads *HeldDownloads `json:"downloads,omitempty" required:"false" doc:"What the person has downloaded to watch offline."`
@@ -87,7 +87,7 @@ const lastPlays = `
 // thirtyDays is the window the list and a person's page both have.
 var thirtyDays = Window{Label: "Last 30 days", Days: 30}
 
-// topTitles is how many titles the list of everyone names for each.
+// topTitles is how many titles a person's habits name.
 const topTitles = 3
 
 // Users summarises every account's activity.
@@ -96,24 +96,21 @@ func (t *Tracker) Users(ctx context.Context) ([]UserSummary, error) {
 	if err != nil || t.db == nil {
 		return out, err
 	}
-	habits, err := cached(t, "habits", func() (map[int64]Habits, error) { return t.habits(ctx) })
+	of, err := cached(t, "habits", func() (func(int64) Habits, error) { return t.habits(ctx, 0, nil) })
 	if err != nil {
 		return nil, err
 	}
 	for i := range out {
-		h, ok := habits[out[i].User.ID]
-		if !ok {
-			h.Last30Days = &thirtyDays
-		}
-		out[i].Habits = h
+		out[i].Habits = of(out[i].User.ID)
 	}
 	return out, nil
 }
 
-// habits are those of everyone who has watched anything, from one pass
-// over the plays. They are totalled here, as the cards' are (scan): having
-// the database group them sorts every play first, which takes far longer.
-func (t *Tracker) habits(ctx context.Context) (map[int64]Habits, error) {
+// habits are everyone's for 0, or one person's, of what vis lets them see,
+// from one pass over the last 30 days' plays, which come together in the
+// index. They are totalled here, as the cards' are (scan): having the
+// database group them sorts the plays first, which takes far longer.
+func (t *Tracker) habits(ctx context.Context, id int64, vis *Visible) (func(id int64) Habits, error) {
 	kinds := [3]string{"show", "movie", "device"}
 	type person struct {
 		month Window
@@ -121,11 +118,12 @@ func (t *Tracker) habits(ctx context.Context) (map[int64]Habits, error) {
 		top   [3][]agg
 	}
 	people := map[int64]*person{}
-	month := t.since(thirtyDays.Days)
+	where, args := scope(StatsQuery{UserID: id, Visible: vis}, t.since(thirtyDays.Days), "")
+	//nolint:gosec // G202: the clauses joined in are fixed text; every value is a bound argument.
 	rows, err := t.db.QueryContext(ctx, `
 		SELECT p.user_id, p.show_id, CASE WHEN p.show_id IS NULL AND p.item_type = 'movie' THEN p.history_item_id END, p.device_id,
 			p.group_latest, p.played_ms, p.started_at
-		FROM plays p INDEXED BY plays_stats_idx WHERE p.user_id IS NOT NULL AND `+finished)
+		FROM plays p INDEXED BY plays_stats_idx WHERE `+where+` AND p.user_id IS NOT NULL AND `+finished, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -144,10 +142,8 @@ func (t *Tracker) habits(ctx context.Context) (map[int64]Habits, error) {
 			p = &person{month: thirtyDays, by: [3]map[int64]*agg{{}, {}, {}}}
 			people[user] = p
 		}
-		if at >= month {
-			p.month.Plays += plays
-			p.month.PlayedMs += ms
-		}
+		p.month.Plays += plays
+		p.month.PlayedMs += ms
 		for i, key := range keys {
 			if !key.Valid {
 				continue
@@ -187,7 +183,13 @@ func (t *Tracker) habits(ctx context.Context) (map[int64]Habits, error) {
 		}
 		out[id] = h
 	}
-	return out, nil
+	return func(id int64) Habits {
+		h, ok := out[id]
+		if !ok {
+			h.Last30Days = &thirtyDays
+		}
+		return h
+	}, nil
 }
 
 // aggs lists a map's totals.
@@ -343,10 +345,15 @@ func (t *Tracker) UserFor(ctx context.Context, id int64, vis *Visible) (UserDeta
 	if first.Valid {
 		d.FirstPlayAt = db.ParseTimePtr(&first.String)
 	}
-	cards, err := t.Cards(ctx, StatsQuery{UserID: id, Visible: vis})
+	cards, err := t.Cards(ctx, StatsQuery{UserID: id, Visible: vis, ByTime: true})
 	if err != nil {
 		return d, err
 	}
 	d.TopShows, d.TopMovies = cards.TopShows, cards.TopMovies
+	of, err := t.habits(ctx, id, vis)
+	if err != nil {
+		return d, err
+	}
+	d.Habits = of(id)
 	return d, nil
 }

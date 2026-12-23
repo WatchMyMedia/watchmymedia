@@ -287,8 +287,7 @@ func TestHistorySpeed(t *testing.T) {
 			return err
 		})},
 		{"heatmap, 365 days", 50 * time.Millisecond, fresh(func() error { _, err := tr.Heatmap(ctx, 365, false, 0); return err })},
-		// Everyone's top titles and devices of all time read every play.
-		{"users", 200 * time.Millisecond, fresh(func() error { _, err := tr.Users(ctx); return err })},
+		{"users", 50 * time.Millisecond, fresh(func() error { _, err := tr.Users(ctx); return err })},
 		{"one user", 60 * time.Millisecond, fresh(func() error { _, err := tr.User(ctx, 3); return err })},
 	}
 	// Outside make bench the median is judged, not the 95th percentile: of 25

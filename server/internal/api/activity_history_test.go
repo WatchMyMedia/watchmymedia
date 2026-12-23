@@ -895,11 +895,15 @@ func TestPeopleInOneRequest(t *testing.T) {
 		p.report(activity.StatePlaying, 0)
 		p.watch(time.Duration(minutes) * time.Minute).stop()
 	}
-	play(90, 1, filmItem(1, "Heat"), "Laptop", 50)
-	play(80, 1, episodeItem(5, 9, "The Bear", "System"), "Laptop", 20)
-	play(20, 1, episodeItem(6, 9, "The Bear", "Hands"), "Phone", 40)
-	play(10, 1, filmItem(2, "Ronin"), "Laptop", 10)
-	play(9, 1, filmItem(3, "Thief"), "Phone", 5)
+	play(90, 1, filmItem(1, "Heat"), "Laptop", 100)
+	play(31, 1, filmItem(1, "Heat"), "Laptop", 100)
+	// What the admin plays most often isn't what they watch longest.
+	for i := range 3 {
+		play(25-i, 1, filmItem(3, "Thief"), "Phone", 3)
+	}
+	play(20, 1, episodeItem(5, 9, "The Bear", "System"), "Laptop", 20)
+	play(19, 1, episodeItem(6, 9, "The Bear", "Hands"), "Laptop", 40)
+	play(10, 1, filmItem(2, "Ronin"), "Laptop", 15)
 	play(8, 1, filmItem(4, "Collateral"), "Laptop", 1)
 	play(50, e.memberID, filmItem(2, "Ronin"), "Tablet", 30)
 	e.at(now)
@@ -912,12 +916,19 @@ func TestPeopleInOneRequest(t *testing.T) {
 		t.Fatalf("people = %s", raw)
 	}
 	for _, p := range people.Items {
+		// Their own page says the same of them, and more.
 		var own activity.UserDetail
-		if r := e.get(e.client, fmt.Sprintf("/activity/users/%d", p.User.ID), &own); strings.Contains(string(r.Body), "last30Days") {
-			t.Errorf("%s's own page repeats the list's fields", p.User.Name)
+		e.get(e.client, fmt.Sprintf("/activity/users/%d", p.User.ID), &own)
+		if list, page := asJSON(t, p.Habits), asJSON(t, own.Habits); list != page {
+			t.Errorf("%s: the list says %s, their page %s", p.User.Name, list, page)
 		}
 		if p.Last30Days == nil || *p.Last30Days != own.Windows[2] || p.Last30Days.Days != 30 {
-			t.Errorf("%s: last 30 days %s, their page says %+v", p.User.Name, asJSON(t, p.Last30Days), own.Windows[2])
+			t.Errorf("%s: last 30 days %s, their page's window %+v", p.User.Name, asJSON(t, p.Last30Days), own.Windows[2])
+		}
+		for _, all := range [][]activity.StatItem{own.TopShows, own.TopMovies} {
+			if !slices.IsSortedFunc(all, func(a, b activity.StatItem) int { return int(b.PlayedMs - a.PlayedMs) }) {
+				t.Errorf("%s's favourites aren't by time watched: %s", p.User.Name, asJSON(t, all))
+			}
 		}
 		if (p.LastPlayed == nil) != (own.LastPlayed == nil) || p.LastPlayed != nil && p.LastPlayed.ID != own.LastPlayed.ID {
 			t.Errorf("%s: last played %s, their page says %s", p.User.Name, asJSON(t, p.LastPlayed), asJSON(t, own.LastPlayed))
@@ -929,9 +940,11 @@ func TestPeopleInOneRequest(t *testing.T) {
 		want, device := []string{}, ""
 		switch p.User.ID {
 		case 1:
-			want, device = []string{"The Bear", "Heat", "Ronin"}, "Laptop"
-		case e.memberID:
-			want, device = []string{"Ronin"}, "Tablet"
+			want, device = []string{"The Bear", "Ronin", "Thief"}, "Laptop"
+		case e.memberID: // nothing in the last 30 days
+			if p.LastPlayed == nil || p.LastPlayed.Item.Title != "Ronin" || own.TopMovies[0].Title != "Ronin" {
+				t.Errorf("the member last played %s", asJSON(t, p.LastPlayed))
+			}
 		case third.ID:
 			if *p.Last30Days != (activity.Window{Label: "Last 30 days", Days: 30}) {
 				t.Errorf("the newcomer's last 30 days: %+v", p.Last30Days)
