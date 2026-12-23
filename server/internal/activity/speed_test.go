@@ -244,7 +244,7 @@ func TestHistorySpeed(t *testing.T) {
 		{"one user, 30 days, transcodes", 10 * time.Millisecond, history(Filter{UserID: 3, From: "2026-09-30", Mode: "transcode"})},
 		{"search a title word", 10 * time.Millisecond, history(Filter{Q: "winter"})},
 		{"search two words", 10 * time.Millisecond, history(Filter{Q: "dark river"})},
-		// One or two letters cannot use trigrams: LIKE reads every title, twice.
+		// One or two letters cannot use trigrams: every title is read.
 		{"search two letters", 25 * time.Millisecond, history(Filter{Q: "ow"})},
 		{"search SxxEyy", 10 * time.Millisecond, history(Filter{Q: "s02e03"})},
 		{"search a user", 10 * time.Millisecond, history(Filter{Q: "user07"})},
@@ -259,11 +259,17 @@ func TestHistorySpeed(t *testing.T) {
 		{"plays with trouble", 10 * time.Millisecond, history(Filter{Trouble: true})},
 		{"one user's plays with trouble", 10 * time.Millisecond, history(Filter{UserID: 3, Trouble: true, DayTotals: true})},
 		{"plays with trouble, 30 days", 10 * time.Millisecond, history(Filter{Trouble: true, Days: 30, DayTotals: true})},
+		{"a device's plays with trouble", 10 * time.Millisecond, history(Filter{Q: "chrome", Trouble: true, DayTotals: true})},
+		{"a user's name and trouble", 10 * time.Millisecond, history(Filter{Q: "user03", Trouble: true, DayTotals: true})},
+		{"a title word and trouble", 10 * time.Millisecond, history(Filter{Q: "winter", Trouble: true, DayTotals: true})},
 		{"one reason, 30 days", 10 * time.Millisecond, history(Filter{Reason: "audio-format", Days: 30})},
 		{"one reason, 365 days", 50 * time.Millisecond, history(Filter{Reason: "audio-format", Days: 365})},
-		// The most it can take: every converted play's reasons are read, for
-		// the count and again for the page, and none is found.
-		{"a reason no play has, all time", 150 * time.Millisecond, history(Filter{Reason: "subtitles"})},
+		// The most it can take: every converted play's reasons are read, and
+		// none is found.
+		{"a reason no play has, all time", 75 * time.Millisecond, history(Filter{Reason: "subtitles"})},
+		{"a device's plays for a reason", 75 * time.Millisecond, history(Filter{Q: "chrome", Reason: "subtitles", DayTotals: true})},
+		{"a user's name and a reason", 25 * time.Millisecond, history(Filter{Q: "user03", Reason: "subtitles", DayTotals: true})},
+		{"a title word and a reason", 25 * time.Millisecond, history(Filter{Q: "winter", Reason: "subtitles", DayTotals: true})},
 		{"cards, 30 days", 50 * time.Millisecond, fresh(func() error { _, err := tr.Cards(ctx, StatsQuery{Days: 30}); return err })},
 		// 250,000 plays put 50,000 in a year, five times a busy household's.
 		{"cards, 365 days", 60 * time.Millisecond, fresh(func() error { _, err := tr.Cards(ctx, StatsQuery{Days: 365}); return err })},

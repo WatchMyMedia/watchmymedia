@@ -329,15 +329,26 @@ func (k *Keeper) activity(ev events.Event) {
 	if e.PlayID == "" {
 		return
 	}
-	add := func(level slog.Level, area, line, data string) {
-		k.queue(entry{at: k.o.Now(), level: level, area: area, line: line, data: data, play: e.PlayID})
+	add := func(at time.Time, level slog.Level, area, line, data string) {
+		k.queue(entry{at: at, level: level, area: area, line: line, data: data, play: e.PlayID})
 	}
 	if ev.Type == "activity.started" {
-		add(slog.LevelInfo, AreaPlay, "play started at "+position(e.PositionMs), "")
+		add(k.o.Now(), slog.LevelInfo, AreaPlay, "play started at "+position(e.PositionMs), "")
 	}
+	// Activity tells of these within seconds, so each says when it was: a
+	// wait when it was over.
 	for _, a := range e.Along {
-		if a.ToMs != nil {
-			add(slog.LevelInfo, AreaSeek, fmt.Sprintf("jumped from %s to %s", position(a.PositionMs), position(*a.ToMs)), "")
+		over := a.At.Add(time.Duration(a.WaitedMs) * time.Millisecond)
+		switch a.Kind {
+		case activity.PlayJumped:
+			add(a.At, slog.LevelInfo, AreaSeek, fmt.Sprintf("jumped from %s to %s", position(a.PositionMs), position(*a.ToMs)), "")
+			continue
+		case activity.PlaySwitched:
+			line := "the viewer changed the stream at " + position(a.PositionMs)
+			if a.WaitedMs > 0 {
+				line += fmt.Sprintf(", which took %s", seconds(a.WaitedMs))
+			}
+			add(over, slog.LevelInfo, AreaPlay, line, "")
 			continue
 		}
 		line := fmt.Sprintf("waited %s at %s", seconds(a.WaitedMs), position(a.PositionMs))
@@ -345,7 +356,7 @@ func (k *Keeper) activity(ev events.Event) {
 			line += ", after a jump to " + position(*a.AfterJumpMs)
 		}
 		data, _ := json.Marshal(wait{PositionMs: a.PositionMs, WaitedMs: a.WaitedMs, AfterSeekMs: a.AfterJumpMs})
-		add(slog.LevelWarn, AreaPlay, line, string(data))
+		add(over, slog.LevelWarn, AreaPlay, line, string(data))
 	}
 	if ev.Type == "activity.stopped" {
 		line := "play stopped at " + position(e.PositionMs)
@@ -355,7 +366,7 @@ func (k *Keeper) activity(ev events.Event) {
 		if e.Message != "" {
 			line += " (" + cleanText(e.Message) + ")"
 		}
-		add(slog.LevelInfo, AreaPlay, line, "")
+		add(k.o.Now(), slog.LevelInfo, AreaPlay, line, "")
 	}
 }
 

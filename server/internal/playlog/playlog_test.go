@@ -186,17 +186,19 @@ func TestPlayLogFromActivity(t *testing.T) {
 	tk := newTestKeeper(t)
 	ctx := t.Context()
 	id := testPlay(t, tk.conn, "play-3")
+	when := func(s int) time.Time { return time.Date(2026, 12, 1, 20, 0, s, 0, time.UTC) }
 	at := func(s int, typ string, data any) {
-		tk.now = time.Date(2026, 12, 1, 20, 0, s, 0, time.UTC)
+		tk.now = when(s)
 		tk.activity(events.Event{Type: typ, Data: data})
 	}
 	landed := int64(600_000)
 	at(0, "activity.started", activity.Started{PlayID: "play-3", State: activity.StatePlaying})
 	at(10, "activity.updated", activity.Updated{PlayID: "play-3", State: activity.StateBuffering, PositionMs: 600_000,
-		Along: []activity.PlayEvent{{Kind: activity.PlayJumped, ToMs: &landed}}})
+		Along: []activity.PlayEvent{{Kind: activity.PlayJumped, At: when(9), ToMs: &landed}}})
 	at(14, "activity.updated", activity.Updated{PlayID: "play-3", State: activity.StatePlaying, PositionMs: 600_000,
-		Along: []activity.PlayEvent{{Kind: activity.PlayWaited, PositionMs: 600_000, WaitedMs: 3000, AfterJumpMs: &landed}}})
-	at(20, "activity.updated", activity.Updated{PlayID: "play-3", State: activity.StatePlaying, PositionMs: 606_000})
+		Along: []activity.PlayEvent{{Kind: activity.PlayWaited, At: when(9), PositionMs: 600_000, WaitedMs: 3000, AfterJumpMs: &landed}}})
+	at(20, "activity.updated", activity.Updated{PlayID: "play-3", State: activity.StatePlaying, PositionMs: 606_000,
+		Along: []activity.PlayEvent{{Kind: activity.PlaySwitched, At: when(13), PositionMs: 601_000, WaitedMs: 4000}}})
 	at(30, "activity.stopped", activity.Stopped{PlayID: "play-3", State: activity.StateStopped, PositionMs: 616_000, Reason: "stopped"})
 	tk.Flush(ctx)
 
@@ -206,9 +208,10 @@ func TestPlayLogFromActivity(t *testing.T) {
 	}
 	var texts []string
 	for _, line := range l.Lines {
-		texts = append(texts, line.Text)
+		texts = append(texts, line.At.UTC().Format("05 ")+line.Text)
 	}
-	want := []string{"play started at 0:00", "jumped from 0:00 to 10:00", "waited 3.0 s at 10:00, after a jump to 10:00", "play stopped at 10:16: stopped"}
+	want := []string{"00 play started at 0:00", "09 jumped from 0:00 to 10:00", "12 waited 3.0 s at 10:00, after a jump to 10:00",
+		"17 the viewer changed the stream at 10:01, which took 4.0 s", "30 play stopped at 10:16: stopped"}
 	if strings.Join(texts, "|") != strings.Join(want, "|") {
 		t.Errorf("lines = %q, want %q", texts, want)
 	}

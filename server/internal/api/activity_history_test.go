@@ -19,6 +19,7 @@ import (
 	"watchmymedia/server/internal/activity"
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/playlog"
+	"watchmymedia/server/internal/probe"
 )
 
 // historyEnv is a server whose plays run on a clock of the test's own, five
@@ -208,16 +209,18 @@ func TestHistoryTellsHowPlaysWaited(t *testing.T) {
 	})
 	play("Waited long after a jump", want{1, 6000, true}, func(p *sitting) { p.jump(40*minute, 6*second) })
 	play("A blink", want{}, func(p *sitting) { p.wait(300 * time.Millisecond) })
+	play("Stalls ended by skipping ahead", want{3, 12_000, true}, func(p *sitting) {
+		for range 3 {
+			p.report(activity.StateBuffering, 0)
+			p.e.after(4 * second)
+			p.pos += 30 * second
+			p.report(activity.StatePlaying, 0)
+			p.watch(minute)
+		}
+	})
 	// Before any of this was kept, whatever happened.
 	play("Before", want{}, func(p *sitting) { p.wait(30 * second) })
-	for _, q := range []string{
-		`UPDATE plays SET waits = NULL, waited_ms = NULL, startup_ms = NULL, group_waits = NULL, group_waited_ms = NULL, group_startup_ms = NULL WHERE history_item_id = (SELECT id FROM history_items WHERE title = 'Before')`,
-		`DELETE FROM play_events WHERE play_id = (SELECT p.id FROM plays p JOIN history_items h ON h.id = p.history_item_id WHERE h.title = 'Before')`,
-	} {
-		if _, err := e.conn.ExecContext(t.Context(), q); err != nil {
-			t.Fatal(err)
-		}
-	}
+	e.forgetWaits("Before")
 	// Two sittings, each with too little to say, that together had trouble.
 	e.start(1, filmItem(99, "In two sittings"), 0, activity.Stream{}).watch(minute).wait(3 * second).watch(minute).stop()
 	e.after(minute)
@@ -246,7 +249,7 @@ func TestHistoryTellsHowPlaysWaited(t *testing.T) {
 			marked = append(marked, r.Item.Title)
 		}
 	}
-	if len(marked) != 4 {
+	if len(marked) != 5 {
 		t.Errorf("marked %q", marked)
 	}
 	var trouble activity.Page
@@ -279,6 +282,123 @@ func TestHistoryTellsHowPlaysWaited(t *testing.T) {
 	e.get(e.client, "/history?movie=99", &all)
 	if r := all.Items[0]; *r.Waits != 1 || *r.WaitedMs != 3000 || r.Trouble {
 		t.Errorf("after deleting a sitting: %s", asJSON(t, r.Waited))
+	}
+}
+
+// forgetWaits makes a title's plays so far ones from before anything of how
+// they waited was kept.
+func (e *historyEnv) forgetWaits(title string) {
+	e.t.Helper()
+	for _, q := range []string{
+		`UPDATE plays SET waits = NULL, waited_ms = NULL, startup_ms = NULL, group_waits = NULL, group_waited_ms = NULL, group_startup_ms = NULL WHERE history_item_id = (SELECT id FROM history_items WHERE title = ?)`,
+		`DELETE FROM play_events WHERE play_id IN (SELECT p.id FROM plays p JOIN history_items h ON h.id = p.history_item_id WHERE h.title = ?)`,
+	} {
+		if _, err := e.conn.ExecContext(e.t.Context(), q, title); err != nil {
+			e.t.Fatal(err)
+		}
+	}
+}
+
+// A title begun before waits were kept and picked up after has waited nobody
+// knows how much, unless what is known is trouble already.
+func TestAViewingKnownInPart(t *testing.T) {
+	t.Parallel()
+	e := newHistoryEnv(t, activity.Config{Group: true})
+	const minute, second = time.Minute, time.Second
+	resumed := func(id int64, title string, along func(p *sitting)) {
+		t.Helper()
+		e.start(1, filmItem(id, title), 0, activity.Stream{}).watch(minute).wait(minute).watch(minute).stop()
+		e.forgetWaits(title)
+		e.after(minute)
+		p := e.start(1, filmItem(id, title), 2*minute, activity.Stream{}).watch(minute)
+		along(p)
+		p.watch(minute).stop()
+		e.after(minute)
+	}
+	resumed(1, "Smooth since", func(*sitting) {})
+	resumed(2, "One short wait since", func(p *sitting) { p.wait(3 * second) })
+	resumed(3, "Trouble since", func(p *sitting) { p.wait(8 * second) })
+	const unknown, trouble = `{}`, `{"waits":1,"waitedMs":8000,"trouble":true}`
+	want := map[string]string{"Smooth since": unknown, "One short wait since": unknown, "Trouble since": trouble}
+	var page activity.Page
+	e.get(e.client, "/history", &page)
+	if len(page.Items) != len(want) {
+		t.Fatalf("history has %q", seen(page))
+	}
+	for _, r := range page.Items {
+		var viewing struct {
+			Items []activity.HistoryRow `json:"items"`
+			activity.Waited
+		}
+		e.get(e.client, fmt.Sprintf("/history/%d", r.GroupID), &viewing)
+		if w := want[r.Item.Title]; r.GroupCount != 2 || asJSON(t, r.Waited) != w || asJSON(t, viewing.Waited) != w {
+			t.Errorf("%s: %d sittings, row %s and viewing %s, want %s", r.Item.Title, r.GroupCount, asJSON(t, r.Waited), asJSON(t, viewing.Waited), w)
+		}
+		// Each sitting still says what it knows.
+		if first, newest := viewing.Items[0], viewing.Items[1]; first.Waits != nil || newest.Waits == nil || *newest.StartupMs != 1500 {
+			t.Errorf("%s: its sittings say %s and %s", r.Item.Title, asJSON(t, first.Waited), asJSON(t, newest.Waited))
+		}
+	}
+	e.get(e.client, "/history?trouble=true", &page)
+	if !slices.Equal(seen(page), []string{"Trouble since"}) {
+		t.Errorf("trouble=true has %q", seen(page))
+	}
+}
+
+// Waiting for another sound track or quality the viewer picked is told as
+// that, and is no trouble.
+func TestAChangeTheViewerChoseIsNoWait(t *testing.T) {
+	t.Parallel()
+	e := newHistoryEnv(t, activity.Config{Group: true})
+	f := languageFile(t, e.testEnv, []probe.AudioStream{
+		{Index: 1, Codec: "aac", Channels: 2, Language: "eng", Default: true},
+		{Index: 2, Codec: "aac", Channels: 2, Language: "spa"},
+	}, nil)
+	url := fmt.Sprintf("%s/api/files/%d", e.URL, f.ID)
+	decide := func(extra string) string {
+		t.Helper()
+		var d playback.Decision
+		body := `{"profile":{"containers":["mp4"],"videoCodecs":["h264"],"audioCodecs":["aac"],"selectsAudioTrack":true}` + extra + `}`
+		if r := doJSON(t, e.client, http.MethodPost, url+"/playback", body, &d); r.StatusCode != http.StatusOK || d.Mode != playback.ModeDirect {
+			t.Fatalf("playback %s -> %d %s", extra, r.StatusCode, r.Body)
+		}
+		return d.PlayID
+	}
+	id := decide(`,"quality":"original"`)
+	at := 0
+	report := func(after int, state string) {
+		t.Helper()
+		e.after(time.Duration(after) * time.Second)
+		if r := doJSON(t, e.client, http.MethodPut, url+"/progress", fmt.Sprintf(`{"positionMs":%d,"playId":%q,"state":%q}`, at*1000, id, state), nil); r.StatusCode != http.StatusOK {
+			t.Fatalf("progress -> %d %s", r.StatusCode, r.Body)
+		}
+	}
+	report(1, "playing")
+	for _, change := range []string{`,"quality":"original","audioIndex":2`, `,"quality":"auto","audioIndex":2`, `,"quality":"auto","audioIndex":2`} {
+		for range 3 {
+			at += 10
+			report(10, "playing")
+		}
+		decide(change + fmt.Sprintf(`,"playId":%q`, id))
+		report(0, "buffering")
+		report(6, "playing")
+	}
+	report(1, "stopped")
+	var page activity.Page
+	e.get(e.client, "/history", &page)
+	// The last asked for nothing new, so its wait is an ordinary one.
+	if r := page.Items[0]; *r.Waits != 1 || *r.WaitedMs != 6000 || !r.Trouble {
+		t.Errorf("the play waited %s", asJSON(t, r.Waited))
+	}
+	var v viewingEvents
+	e.get(e.client, fmt.Sprintf("/history/%d", page.Items[0].GroupID), &v)
+	var got []string
+	for _, ev := range v.Events {
+		got = append(got, fmt.Sprint(ev.Kind, " ", ev.PositionMs/1000, " ", ev.WaitedMs, " ", ev.Counted))
+	}
+	want := []string{"start 0 0 false", "switch 30 6000 false", "switch 60 6000 false", "wait 90 6000 true", "stop 90 0 false"}
+	if !slices.Equal(got, want) {
+		t.Errorf("events = %q, want %q", got, want)
 	}
 }
 
@@ -343,7 +463,16 @@ func TestViewingEvents(t *testing.T) {
 	e.start(e.memberID, heat, 0, activity.Stream{}).watch(minute).jump(30*minute, 2*second).watch(minute).wait(3 * second).watch(minute).stop()
 	e.after(minute)
 	// Left while it waited: the wait is told, and the viewing ends there.
+	// Before that, the player said it was waiting a moment before it said it
+	// had jumped.
 	p := e.start(e.memberID, heat, 32*minute, activity.Stream{}).watch(minute)
+	p.report(activity.StateBuffering, 0)
+	e.after(second)
+	p.pos = 50 * minute
+	p.report(activity.StateBuffering, 0)
+	e.after(second)
+	p.report(activity.StatePlaying, 0)
+	p.watch(minute)
 	p.report(activity.StateBuffering, 0)
 	e.after(7 * second)
 	p.stop()
@@ -365,8 +494,10 @@ func TestViewingEvents(t *testing.T) {
 		{PlayID: first, Kind: "wait", PositionMs: ms(31 * minute), WaitedMs: 3000, Counted: true},
 		{PlayID: first, Kind: "stop", PositionMs: ms(32 * minute)},
 		{PlayID: second2, Kind: "start", PositionMs: ms(32 * minute)},
-		{PlayID: second2, Kind: "wait", PositionMs: ms(33 * minute), WaitedMs: 7000, Counted: true},
-		{PlayID: second2, Kind: "stop", PositionMs: ms(33 * minute)},
+		{PlayID: second2, Kind: "jump", PositionMs: ms(33 * minute), ToMs: new(ms(50 * minute))},
+		{PlayID: second2, Kind: "wait", PositionMs: ms(50 * minute), WaitedMs: 2000, AfterJumpMs: new(ms(50 * minute))},
+		{PlayID: second2, Kind: "wait", PositionMs: ms(51 * minute), WaitedMs: 7000, Counted: true},
+		{PlayID: second2, Kind: "stop", PositionMs: ms(51 * minute)},
 	}
 	got := slices.Clone(own.Events)
 	last := time.Time{}
@@ -395,6 +526,16 @@ func TestViewingEvents(t *testing.T) {
 	e.get(e.member, "/history?trouble=true&user=1", &page)
 	if !slices.Equal(seen(page), []string{"Heat"}) {
 		t.Errorf("a member's trouble, asking for another's: %q", seen(page))
+	}
+}
+
+// A server that keeps no activity has lists of nothing, not no lists.
+func TestViewingWithoutActivity(t *testing.T) {
+	t.Parallel()
+	srv := newTestServer(t)
+	r := doJSON(t, srv.client, http.MethodGet, srv.URL+"/api/history/1", "", nil)
+	if body := string(r.Body); r.StatusCode != http.StatusOK || !strings.Contains(body, `"items":[]`) || !strings.Contains(body, `"events":[]`) {
+		t.Errorf("a viewing -> %d %s", r.StatusCode, body)
 	}
 }
 

@@ -1250,7 +1250,7 @@
             "type": "string"
           },
           "startupMs": {
-            "description": "From asking to play to the first picture, as the player measured it; across a viewing, its sittings' together. Absent when the player didn't say.",
+            "description": "From asking to play to the first picture, as the player measured it; across a viewing, its sittings' together. Absent when the player didn't say, in any of them.",
             "format": "int64",
             "type": "integer"
           },
@@ -1271,7 +1271,7 @@
             "type": "integer"
           },
           "waits": {
-            "description": "How many times it waited for the server; not the start, nor a short wait straight after a jump. Absent for a play from before this was kept, as are the next two.",
+            "description": "How many times it waited for the server; not the start, nor for a change of sound, subtitles or quality the viewer chose, nor a short wait straight after a jump. Absent for a play from before this was kept, as are the next two, and for a viewing with one among its plays, unless the others already make trouble.",
             "format": "int64",
             "type": "integer"
           }
@@ -1738,7 +1738,7 @@
             "type": "boolean"
           },
           "kind": {
-            "description": "start, jump, wait or stop.",
+            "description": "start, jump, wait, switch (the viewer changed the sound, the subtitles or the quality) or stop.",
             "type": "string"
           },
           "playId": {
@@ -1757,7 +1757,7 @@
             "type": "integer"
           },
           "waitedMs": {
-            "description": "How long a wait lasted.",
+            "description": "How long a wait lasted; for a switch, the wait for the new stream, absent when the player told of none.",
             "format": "int64",
             "type": "integer"
           }
@@ -2265,8 +2265,7 @@
             "type": "boolean"
           },
           "last30Days": {
-            "$ref": "#/components/schemas/ActivityWindow",
-            "description": "In the list of everyone only, as are the next two: a person's own page has them in windows, topShows, topMovies and deviceList."
+            "$ref": "#/components/schemas/ActivityWindow"
           },
           "lastPlayed": {
             "$ref": "#/components/schemas/ActivityHistoryRow"
@@ -2295,22 +2294,24 @@
           },
           "topDevice": {
             "$ref": "#/components/schemas/ActivityStatItem",
-            "description": "The device with the most plays, all time."
+            "description": "The device with the most plays in the last 30 days."
           },
           "topMovies": {
+            "description": "The movies watched longest, all time.",
             "items": {
               "$ref": "#/components/schemas/ActivityStatItem"
             },
             "type": "array"
           },
           "topShows": {
+            "description": "The shows watched longest, all time.",
             "items": {
               "$ref": "#/components/schemas/ActivityStatItem"
             },
             "type": "array"
           },
           "topTitles": {
-            "description": "The three shows and movies watched longest, all time.",
+            "description": "The three shows and movies watched longest in the last 30 days, longest first. Absent for someone who watched nothing then.",
             "items": {
               "$ref": "#/components/schemas/ActivityStatItem"
             },
@@ -2369,8 +2370,7 @@
             "type": "boolean"
           },
           "last30Days": {
-            "$ref": "#/components/schemas/ActivityWindow",
-            "description": "In the list of everyone only, as are the next two: a person's own page has them in windows, topShows, topMovies and deviceList."
+            "$ref": "#/components/schemas/ActivityWindow"
           },
           "lastPlayed": {
             "$ref": "#/components/schemas/ActivityHistoryRow"
@@ -2399,10 +2399,10 @@
           },
           "topDevice": {
             "$ref": "#/components/schemas/ActivityStatItem",
-            "description": "The device with the most plays, all time."
+            "description": "The device with the most plays in the last 30 days."
           },
           "topTitles": {
-            "description": "The three shows and movies watched longest, all time.",
+            "description": "The three shows and movies watched longest in the last 30 days, longest first. Absent for someone who watched nothing then.",
             "items": {
               "$ref": "#/components/schemas/ActivityStatItem"
             },
@@ -5703,7 +5703,7 @@
             "type": "array"
           },
           "startupMs": {
-            "description": "From asking to play to the first picture, as the player measured it; across a viewing, its sittings' together. Absent when the player didn't say.",
+            "description": "From asking to play to the first picture, as the player measured it; across a viewing, its sittings' together. Absent when the player didn't say, in any of them.",
             "format": "int64",
             "type": "integer"
           },
@@ -5717,7 +5717,7 @@
             "type": "integer"
           },
           "waits": {
-            "description": "How many times it waited for the server; not the start, nor a short wait straight after a jump. Absent for a play from before this was kept, as are the next two.",
+            "description": "How many times it waited for the server; not the start, nor for a change of sound, subtitles or quality the viewer chose, nor a short wait straight after a jump. Absent for a play from before this was kept, as are the next two, and for a viewing with one among its plays, unless the others already make trouble.",
             "format": "int64",
             "type": "integer"
           }

@@ -152,8 +152,8 @@ These ask no model and need no key. The web app shows them once AI is on.
 
 The server keeps each play's own lines from its log, for as long as Activity keeps the play:
 at most 300 lines a play (the first 100 and the newest 200), with the play's start, jumps,
-waits and stop. They show on the play in Activity once AI is on, with or without a key.
-Before a line is kept,
+waits, changes of sound, subtitles or quality, and stop. They show on the play in Activity once
+AI is on, with or without a key. Before a line is kept,
 addresses become "at home" or "away", paths become file names, and query strings and anything
 named like a secret or a person are left out.
 

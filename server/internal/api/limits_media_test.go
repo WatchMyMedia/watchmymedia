@@ -733,6 +733,72 @@ func TestLimitsMediaActivity(t *testing.T) {
 	}
 }
 
+// Whatever a member asks their history and statistics by, or to be totalled,
+// is found in and counted from what they can see.
+func TestLimitsMediaActivityFiltersAndTotals(t *testing.T) {
+	t.Parallel()
+	e := newHistoryEnv(t, activity.Config{Group: true})
+	w := seedLimitsWorld(t, e.testEnv)
+	converted := activity.Stream{Mode: "transcode", Reasons: []string{"client cannot decode hevc video"}}
+	now := e.time()
+	for _, ago := range []int{35, 0} { // in the period before, and in this one
+		e.at(now.AddDate(0, 0, -ago))
+		for id, title := range map[int64]string{w.visibleMovie: "Lantern Kite", w.ratedMovie: "Zebrahidden Night"} {
+			e.start(w.memberID, filmItem(id, title), 0, converted).watch(time.Minute).wait(6 * time.Second).watch(time.Minute).stop()
+		}
+	}
+	e.at(now.Add(time.Hour))
+	const played = 120_000
+	read := func(path string, out any) string {
+		t.Helper()
+		body := string(e.get(w.member, path, out).Body)
+		if strings.Contains(strings.ToLower(body), leakMarker) {
+			t.Errorf("%s gives a hidden title away: %s", path, body)
+		}
+		return body
+	}
+	for query, want := range map[string]int{
+		"trouble=true": 2, "reason=video-format": 2, "trouble=true&reason=video-format&days=30": 1, "days=30": 1,
+		"trouble=true&q=lantern": 2, "trouble=true&q=limited": 2, "trouble=true&q=zebra": 0,
+		"reason=video-format&q=lantern": 2, "reason=video-format&q=zebra": 0, "reason=audio-format": 0,
+	} {
+		for _, every := range []string{"", "&grouped=false"} {
+			var page activity.Page
+			read("/history?dayTotals=true&"+query+every, &page)
+			if len(page.Items) != want || page.Total != int64(want) || len(page.Days) != want || page.PlayedMs != int64(want)*played {
+				t.Errorf("%s%s: %s", query, every, asJSON(t, page))
+			}
+			for _, d := range page.Days {
+				if d.Plays != 1 || d.PlayedMs != played {
+					t.Errorf("%s%s: a day has %+v", query, every, d)
+				}
+			}
+			if csv := read("/history.csv?"+query+every, nil); strings.Count(csv, "\n") != want+1 {
+				t.Errorf("the export of %s%s:\n%s", query, every, csv)
+			}
+		}
+	}
+	var cards activity.Cards
+	read("/stats/cards?days=30&compare=true&conversions=true", &cards)
+	one := activity.Totals{Plays: 1, PlayedMs: played, Watchers: 1}
+	if cards.Totals != one || cards.Previous == nil || *cards.Previous != one {
+		t.Errorf("the member's figures %+v, before %s", cards.Totals, asJSON(t, cards.Previous))
+	}
+	if got := asJSON(t, cards.Conversions); got != `{"plays":1,"reasons":[{"reason":"video-format","plays":1}]}` {
+		t.Errorf("the member's conversions: %s", got)
+	}
+	var me activity.UserDetail
+	read(fmt.Sprintf("/activity/users/%d", w.memberID), &me)
+	if me.Last30Days.Plays != 1 || me.Last30Days.PlayedMs != played || len(me.TopTitles) != 1 || me.TopTitles[0].Title != "Lantern Kite" || me.TopDevice == nil || me.TopDevice.Plays != 1 {
+		t.Errorf("the member's habits: %s", asJSON(t, me.Habits))
+	}
+	// An admin counts them all.
+	e.get(e.client, "/stats/cards?days=30&compare=true&conversions=true", &cards)
+	if cards.Plays != 2 || cards.Previous.Plays != 2 || cards.Conversions.Plays != 2 {
+		t.Errorf("the admin's figures: %s", asJSON(t, cards))
+	}
+}
+
 // A download of a file matched to nothing has no title: saving limits
 // revokes it only when the file is outside them, here once the person
 // hides what has no rating.

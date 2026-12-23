@@ -151,9 +151,11 @@ type live struct {
 // apply counts the time since the last report towards the state the play
 // was in, then takes the new report. Time counts only up to twice the
 // reporting interval, so a tab that went quiet cannot pile it up. It
-// returns whether the play changed state, and what happened along it.
-func (p *live) apply(now time.Time, r Report) (changed bool, happened []PlayEvent) {
-	happened = p.follow(now, r)
+// returns whether the play changed state, or kept a wait that counts.
+func (p *live) apply(now time.Time, r Report) (changed bool) {
+	waits, kept := p.along.waits, p.along.kept
+	p.follow(now, r)
+	changed = p.along.waits > waits && p.along.kept > kept
 	elapsed := now.Sub(p.stateAt)
 	limit := 2 * playInterval
 	if p.state != StatePlaying {
@@ -185,10 +187,10 @@ func (p *live) apply(now time.Time, r Report) (changed bool, happened []PlayEven
 	case StatePlaying, StatePaused, StateBuffering:
 		if r.State != p.state {
 			p.state = r.State
-			return true, happened
+			changed = true
 		}
 	}
-	return false, happened
+	return changed
 }
 
 // position estimates where a playing play is now, between reports.
@@ -271,7 +273,7 @@ func (t *Tracker) Begin(ctx context.Context, s Start) (string, error) {
 	t.mu.Lock()
 	t.plays[p.id] = p
 	t.mu.Unlock()
-	t.publish("activity.started", p, nil)
+	t.publish("activity.started", p)
 	return p.id, nil
 }
 
@@ -303,13 +305,18 @@ func (t *Tracker) ContinueWithSwitch(ctx context.Context, playID string, userID,
 		s.Reasons = []string{}
 	}
 	old := p.stream
+	// Another choice is the viewer's; Automatic's own changes are made at
+	// the same one.
+	if generation == 0 && s.Choice != old.Choice {
+		p.along.changed(now, p.position(now))
+	}
 	p.stream, p.durationMs, p.watchedAtMs, p.lastSeen = s, durationMs, watchedAtMs, now
 	p.continueAuto(now, old, generation)
 	p.lastWrite, p.lastPublish = now, now
 	v := p.values()
 	t.mu.Unlock()
-	t.write(ctx, v)
-	t.publish("activity.updated", p, nil)
+	t.save(ctx, p, v)
+	t.publish("activity.updated", p)
 	return nil
 }
 
@@ -329,8 +336,7 @@ func (t *Tracker) Heartbeat(ctx context.Context, playID string, userID, fileID i
 		return nil, ErrUnknownPlay
 	}
 	now := t.now()
-	changed, happened := p.apply(now, r)
-	changed = changed || len(happened) > 0
+	changed := p.apply(now, r)
 	if r.State == StateStopped || r.State == StateClosed {
 		delete(t.plays, playID)
 		t.mu.Unlock()
@@ -381,9 +387,7 @@ func (t *Tracker) Heartbeat(ctx context.Context, playID string, userID, fileID i
 	var v *values
 	if changed || now.Sub(p.lastWrite) >= writeEvery {
 		p.lastWrite = now
-		x := p.values()
-		x.happened = happened
-		v = &x
+		v = new(p.values())
 	}
 	publish := changed || now.Sub(p.lastPublish) >= publishEvery
 	if publish {
@@ -394,10 +398,10 @@ func (t *Tracker) Heartbeat(ctx context.Context, playID string, userID, fileID i
 		t.sessions.Stop(retireSession)
 	}
 	if v != nil {
-		t.write(ctx, *v)
+		t.save(ctx, p, *v)
 	}
 	if publish {
-		t.publish("activity.updated", p, happened)
+		t.publish("activity.updated", p)
 	}
 	return dir, nil
 }
@@ -547,13 +551,14 @@ func (t *Tracker) end(ctx context.Context, p *live, reason string, at time.Time,
 	if t.sessions != nil {
 		t.sessions.ReleasePlay(p.id, p.userID)
 	}
-	happened := p.along.endWait(at)
-	t.publishStop(p, reason, message, happened)
+	t.mu.Lock()
+	p.along.end(at)
+	v := p.values()
+	t.mu.Unlock()
+	t.publishStop(p, reason, message)
 	if p.row == 0 {
 		return
 	}
-	v := p.values()
-	v.happened = happened
 	// The play is out of memory now, so its row must be finished even if
 	// the request that ended it goes away (a page closing, say).
 	if err := t.finish(context.WithoutCancel(ctx), &v, at, reason); err != nil {
@@ -776,12 +781,13 @@ func (t *Tracker) audience(userID int64) *events.Audience {
 	return &events.Audience{UserID: userID, Anywhere: true}
 }
 
-func (t *Tracker) publish(kind string, p *live, happened []PlayEvent) {
+func (t *Tracker) publish(kind string, p *live) {
 	if t.bus == nil {
 		return
 	}
 	t.mu.Lock()
-	e := ActivityEvent{PlayID: p.id, UserID: p.userID, State: p.state, PositionMs: p.pos, Along: happened}
+	e := ActivityEvent{PlayID: p.id, UserID: p.userID, State: p.state, PositionMs: p.pos, Along: p.along.untold}
+	p.along.untold = nil
 	t.mu.Unlock()
 	var data any = Updated(e)
 	if kind == "activity.started" {
@@ -790,12 +796,15 @@ func (t *Tracker) publish(kind string, p *live, happened []PlayEvent) {
 	t.bus.Publish(events.Event{Type: kind, Data: data, To: t.audience(p.userID)})
 }
 
-func (t *Tracker) publishStop(p *live, reason, message string, happened []PlayEvent) {
+func (t *Tracker) publishStop(p *live, reason, message string) {
 	t.version.Add(1)
 	if t.bus == nil {
 		return
 	}
-	e := Stopped{PlayID: p.id, UserID: p.userID, State: StateStopped, PositionMs: p.pos, Reason: reason, Message: message, Along: happened}
+	t.mu.Lock()
+	e := Stopped{PlayID: p.id, UserID: p.userID, State: StateStopped, PositionMs: p.pos, Reason: reason, Message: message, Along: p.along.untold}
+	p.along.untold = nil
+	t.mu.Unlock()
 	t.bus.Publish(events.Event{Type: "activity.stopped", Data: e, To: t.audience(p.userID)})
 }
 

@@ -472,8 +472,15 @@ server converted and why. A reason's kind comes from its words
 `play_has_reason`, which `converted.go` registers with the driver for every
 connection. Only the server's own connections have it: keep it out of
 indexes, views and triggers, or `sqlite3` can't open the database's tables.
-A play's jumps and waits come from `follow`, once: they go to `play_events`
-and, on the event bus, to the play's log.
+A play's jumps, waits and changes of stream come from `follow` and
+`changed`, once: they go to `play_events` with the play's next write and, on
+the event bus, to its log. A change is the viewer's when the stream's
+`Choice` isn't the last one's, so a new thing they can pick belongs in it.
+
+**Searching names and titles.** Fold both sides with `db.Fold`, in SQL the
+function `fold` (`internal/db/fold.go`): SQLite's `lower()` and `LIKE` know
+no capitals but the English alphabet's. The same goes for it as for
+`play_has_reason`.
 
 **Days in history and statistics.** `local_day`, set when the play starts,
 is the day a play belongs to. A number of days (`days`) is today and the

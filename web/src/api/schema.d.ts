@@ -6358,7 +6358,7 @@ export interface components {
             startedAt: string;
             /**
              * Format: int64
-             * @description From asking to play to the first picture, as the player measured it; across a viewing, its sittings' together. Absent when the player didn't say.
+             * @description From asking to play to the first picture, as the player measured it; across a viewing, its sittings' together. Absent when the player didn't say, in any of them.
              */
             startupMs?: number;
             /** Format: date-time */
@@ -6373,7 +6373,7 @@ export interface components {
             waitedMs?: number;
             /**
              * Format: int64
-             * @description How many times it waited for the server; not the start, nor a short wait straight after a jump. Absent for a play from before this was kept, as are the next two.
+             * @description How many times it waited for the server; not the start, nor for a change of sound, subtitles or quality the viewer chose, nor a short wait straight after a jump. Absent for a play from before this was kept, as are the next two, and for a viewing with one among its plays, unless the others already make trouble.
              */
             waits?: number;
         };
@@ -6566,7 +6566,7 @@ export interface components {
             at: string;
             /** @description The wait is one of the viewing's waits and waitedMs. A short one straight after a jump isn't. */
             counted?: boolean;
-            /** @description start, jump, wait or stop. */
+            /** @description start, jump, wait, switch (the viewer changed the sound, the subtitles or the quality) or stop. */
             kind: string;
             /**
              * Format: int64
@@ -6585,7 +6585,7 @@ export interface components {
             toMs?: number;
             /**
              * Format: int64
-             * @description How long a wait lasted.
+             * @description How long a wait lasted; for a switch, the wait for the new stream, absent when the player told of none.
              */
             waitedMs?: number;
         };
@@ -6768,7 +6768,6 @@ export interface components {
              */
             firstPlayAt?: string;
             isAdmin: boolean;
-            /** @description In the list of everyone only, as are the next two: a person's own page has them in windows, topShows, topMovies and deviceList. */
             last30Days?: components["schemas"]["ActivityWindow"];
             lastPlayed?: components["schemas"]["ActivityHistoryRow"];
             /** Format: date-time */
@@ -6789,11 +6788,13 @@ export interface components {
              */
             plays: number;
             recordHistory: boolean;
-            /** @description The device with the most plays, all time. */
+            /** @description The device with the most plays in the last 30 days. */
             topDevice?: components["schemas"]["ActivityStatItem"];
+            /** @description The movies watched longest, all time. */
             topMovies: components["schemas"]["ActivityStatItem"][];
+            /** @description The shows watched longest, all time. */
             topShows: components["schemas"]["ActivityStatItem"][];
-            /** @description The three shows and movies watched longest, all time. */
+            /** @description The three shows and movies watched longest in the last 30 days, longest first. Absent for someone who watched nothing then. */
             topTitles?: components["schemas"]["ActivityStatItem"][];
             user: components["schemas"]["ActivityUserRef"];
             windows: components["schemas"]["ActivityWindow"][];
@@ -6807,7 +6808,6 @@ export interface components {
             /** Format: int64 */
             devices: number;
             isAdmin: boolean;
-            /** @description In the list of everyone only, as are the next two: a person's own page has them in windows, topShows, topMovies and deviceList. */
             last30Days?: components["schemas"]["ActivityWindow"];
             lastPlayed?: components["schemas"]["ActivityHistoryRow"];
             /** Format: date-time */
@@ -6828,9 +6828,9 @@ export interface components {
              */
             plays: number;
             recordHistory: boolean;
-            /** @description The device with the most plays, all time. */
+            /** @description The device with the most plays in the last 30 days. */
             topDevice?: components["schemas"]["ActivityStatItem"];
-            /** @description The three shows and movies watched longest, all time. */
+            /** @description The three shows and movies watched longest in the last 30 days, longest first. Absent for someone who watched nothing then. */
             topTitles?: components["schemas"]["ActivityStatItem"][];
             user: components["schemas"]["ActivityUserRef"];
         };
@@ -8205,7 +8205,7 @@ export interface components {
             items: components["schemas"]["ActivityHistoryRow"][];
             /**
              * Format: int64
-             * @description From asking to play to the first picture, as the player measured it; across a viewing, its sittings' together. Absent when the player didn't say.
+             * @description From asking to play to the first picture, as the player measured it; across a viewing, its sittings' together. Absent when the player didn't say, in any of them.
              */
             startupMs?: number;
             /** @description It waited long or often enough to say so. */
@@ -8217,7 +8217,7 @@ export interface components {
             waitedMs?: number;
             /**
              * Format: int64
-             * @description How many times it waited for the server; not the start, nor a short wait straight after a jump. Absent for a play from before this was kept, as are the next two.
+             * @description How many times it waited for the server; not the start, nor for a change of sound, subtitles or quality the viewer chose, nor a short wait straight after a jump. Absent for a play from before this was kept, as are the next two, and for a viewing with one among its plays, unless the others already make trouble.
              */
             waits?: number;
         };

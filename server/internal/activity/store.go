@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,7 +32,7 @@ type values struct {
 	waits       int64
 	waitedMs    int64
 	startupMs   int64
-	// happened is what to add to the play's events.
+	// happened are the events along the play not saved yet.
 	happened []PlayEvent
 }
 
@@ -40,6 +41,7 @@ func (p *live) values() values {
 		row: p.row, state: p.state, lastSeen: p.lastSeen, playedMs: p.playedMs, pausedMs: p.pausedMs, bufferingMs: p.bufferingMs,
 		startPos: p.startPos, pos: p.pos, maxPos: p.maxPos, durationMs: p.durationMs, completed: p.completed, stream: p.stream, bytes: p.bytes,
 		auto: autoText(p.auto.record()), waits: p.along.waits, waitedMs: p.along.waitedMs, startupMs: p.auto.startupMs,
+		happened: slices.Clone(p.along.unsaved),
 	}
 }
 
@@ -129,14 +131,31 @@ func (t *Tracker) insert(ctx context.Context, p *live) (row, device int64, err e
 	return row, deviceID.Int64, tx.Commit()
 }
 
-// write saves a running play's progress.
-func (t *Tracker) write(ctx context.Context, v values) {
-	if v.row == 0 || t.db == nil {
-		return
+// save writes a running play's progress and the events it brought, together.
+// The request that reported them may be gone by now, which is no reason to
+// lose them. What a write that fails had, the next one has again.
+func (t *Tracker) save(ctx context.Context, p *live, v values) {
+	if v.row != 0 && t.db != nil {
+		if err := t.write(context.WithoutCancel(ctx), v); err != nil {
+			t.log.Warn("could not save play", "row", v.row, "err", err)
+			return
+		}
 	}
-	if err := updateRow(ctx, t.db, v); err != nil {
-		t.log.Warn("could not save play", "row", v.row, "err", err)
+	t.mu.Lock()
+	p.along.saved(v.happened)
+	t.mu.Unlock()
+}
+
+func (t *Tracker) write(ctx context.Context, v values) error {
+	tx, err := t.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
 	}
+	defer func() { _ = tx.Rollback() }()
+	if err := updateRow(ctx, tx, v); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 type execer interface {
@@ -306,12 +325,19 @@ func group(ctx context.Context, tx *sql.Tx, row int64, enabled bool) ([]string, 
 	return days, totalGroup(ctx, tx, groupID, row)
 }
 
-// totalGroup puts a group's totals on its newest play. What only some of
-// its plays kept is the total of those, and NULL when none did.
+// totalGroup puts a group's totals on its newest play. How it waited is
+// NULL, for not known, when a play of it from before that was kept doesn't
+// say, unless what the others waited is trouble by itself; so is how long
+// it took to start when one doesn't say.
 func totalGroup(ctx context.Context, tx *sql.Tx, groupID, latest int64) error {
+	//nolint:gosec // G202: the rule joined in is fixed text; every value is a bound argument.
 	_, err := tx.ExecContext(ctx, `
 		UPDATE plays SET (group_played_ms, group_count, group_waits, group_waited_ms, group_startup_ms) = (
-			SELECT SUM(played_ms), COUNT(*), SUM(waits), SUM(waited_ms), SUM(startup_ms) FROM plays g WHERE g.group_id = ? AND g.stopped_at IS NOT NULL)
+			SELECT ms, n, IIF(told, waits, NULL), IIF(told, waited, NULL), IIF(starts = n, startup, NULL) FROM (
+				SELECT *, known = n OR `+troubled("waits", "waited")+` AS told FROM (
+					SELECT SUM(played_ms) AS ms, COUNT(*) AS n, COUNT(waits) AS known, SUM(waits) AS waits, SUM(waited_ms) AS waited,
+						COUNT(startup_ms) AS starts, SUM(startup_ms) AS startup
+					FROM plays WHERE group_id = ? AND stopped_at IS NOT NULL)))
 		WHERE id = ?`, groupID, latest)
 	return err
 }

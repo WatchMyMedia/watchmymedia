@@ -266,6 +266,7 @@ func streamInfo(info *probe.MediaInfo, ext string, d playback.Decision, req play
 	}
 	s := activity.Stream{Mode: string(d.Mode), Reasons: reasons, Source: src, Stream: out, Quality: req.Quality, SessionID: d.SessionID}
 	s.Adaptive = d.Adaptive
+	s.Choice = activity.Choice{Quality: req.Quality, Audio: d.Audio.Index, Subtitle: d.SubtitleID, Sound: req.Effects}
 	s.AutoRecovery = req.AutoRecovery && req.Quality == playback.QualityAuto
 	s.OriginalBps = info.BitRate
 	if s.OriginalBps <= 0 {
@@ -618,7 +619,7 @@ func registerActivity(h huma.API, deps Deps) {
 			return nil, err
 		}
 		out := &GroupOutput{}
-		out.Body.Items = []activity.HistoryRow{}
+		out.Body.Items, out.Body.Events = []activity.HistoryRow{}, []activity.PlayEvent{}
 		if deps.Activity == nil {
 			return out, nil
 		}
