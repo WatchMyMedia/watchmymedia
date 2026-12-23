@@ -10,7 +10,10 @@ export type Cards = components['schemas']['ActivityCards']
 
 type By = 'plays' | 'time'
 export type Series = components['schemas']['ActivitySeries'] & { by: By }
-export type StatsParams = { days: number; by: By; user?: number; library?: number }
+type StatsParams = { days: number; by: By; user?: number }
+
+/** As many of each as the server ranks: titles, people and devices. */
+export const RANKED = 5
 
 /** A chart's numbers with what they count, as the last ones stay drawn while others are asked for. */
 const counting = <T extends object>(by: By, numbers: T) => ({ ...numbers, by })
@@ -23,7 +26,7 @@ export const cardsQuery = (p: StatsParams & { conversions?: boolean; compare?: b
     placeholderData: keepPreviousData,
   })
 
-export const seriesQuery = (p: StatsParams & { split: 'type' | 'mode' | 'user' | 'network'; bucket: 'day' | 'month' }) =>
+export const seriesQuery = (p: StatsParams & { split: 'type' | 'mode'; bucket: 'day' | 'month' }) =>
   queryOptions({
     queryKey: ['activity', 'series', p],
     queryFn: async () => counting(p.by, unwrap(await api.GET('/api/stats/series', { params: { query: { days: p.days, by: p.by, split: p.split, bucket: p.bucket, user: p.user } } }))),

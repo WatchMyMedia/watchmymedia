@@ -104,7 +104,10 @@ function tunersInUse({ total, inUse, sessions, recordings }: Tuners): Capacity {
   const full = inUse >= total
   const what = [...sessions.map((s) => `${s.userName} is watching ${s.channel.number}`), ...recordings.map((r) => `${r.number} is recording`)]
   const free = total - inUse
-  const rest = full ? 'A new channel or recording waits for one.' : free === total ? (total === 1 ? 'It is free.' : total === 2 ? 'Both are free.' : 'All are free.') : `${inWordsFirst(free)} ${free === 1 ? 'is' : 'are'} free.`
+  // A new channel is refused. A recording has the viewer who began last give way, where one is on a channel that isn't being recorded itself.
+  const givesWay = sessions.some((s) => !recordings.some((r) => r.channelId === s.channel.id))
+  const none = givesWay ? 'A new channel can’t start until one is free. A recording takes one from whoever began watching last.' : 'A new channel or recording can’t start until one is free.'
+  const rest = full ? none : free === total ? (total === 1 ? 'It is free.' : total === 2 ? 'Both are free.' : 'All are free.') : `${inWordsFirst(free)} ${free === 1 ? 'is' : 'are'} free.`
   return { label: 'Live TV tuners', value: `${inUse} of ${total} in use`, share: share(inUse, total), full, note: [what.length ? `${listed(what)}.` : '', rest].filter(Boolean).join(' ') }
 }
 

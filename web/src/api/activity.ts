@@ -42,7 +42,6 @@ export type HistoryFilters = {
   movie?: number
   show?: number
   episode?: number
-  grouped?: boolean
   /** Has each day a page touches say all it holds. */
   dayTotals?: true
 }
@@ -55,7 +54,7 @@ export const historyQuery = (f: HistoryFilters, limit = 50) =>
     queryFn: async ({ pageParam, signal }) =>
       unwrap(
         await api.GET('/api/history', {
-          params: { query: { ...f, grouped: f.grouped ?? true, limit, cursor: pageParam || undefined } },
+          params: { query: { ...f, grouped: true, limit, cursor: pageParam || undefined } },
           signal,
         }),
       ),
@@ -73,7 +72,7 @@ export const historyGroupQuery = (groupId: number) =>
 /** The CSV export URL for the same filters. */
 export function historyCSV(f: HistoryFilters): string {
   const p = new URLSearchParams()
-  for (const [k, v] of Object.entries({ ...f, grouped: f.grouped ?? true })) {
+  for (const [k, v] of Object.entries({ ...f, grouped: true })) {
     if (v !== undefined && v !== '') p.set(k, String(v))
   }
   return `/api/history.csv?${p}`

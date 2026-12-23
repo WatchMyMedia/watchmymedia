@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { cardsQuery, heatmapQuery, seriesQuery, type Cards, type Series } from '../../api/stats'
+import { cardsQuery, heatmapQuery, RANKED, seriesQuery, type Cards, type Series } from '../../api/stats'
 import { Choice, Failed, Figures, Heading, Nothing, Ranked, type Asked, type RankedItem } from '../../components/activity/Parts'
 import { PersonChip } from '../../components/activity/PersonChip'
 import { ranked } from '../../components/activity/ranked'
@@ -11,18 +11,10 @@ import { hourLabel, weekday } from '../../components/charts/format'
 import { ON_SERIES, SERIES_COLOR } from '../../components/charts/palette'
 import { StackedColumns, type ColumnSeries } from '../../components/charts/StackedColumns'
 import { thumb } from '../../components/thumb'
-import { periodWords, viewingsWords, watchedWords } from '../../lib/activityWords'
+import { periodLength, periodWords, viewingsWords, watchedWords } from '../../lib/activityWords'
 import { dateFormat } from '../../lib/dateFormat'
 import { busiestWords, changeWords, conversionReasons, deviceNote, percentOf, playShares, reasonsNote } from '../../lib/statsWords'
-import { useActivityAdmin, type HistorySearch, type StatsSearch } from './shared'
-
-const PERIODS: [number, string][] = [
-  [7, '7 days'],
-  [30, '30 days'],
-  [90, '90 days'],
-  [365, '12 months'],
-  [0, 'All time'],
-]
+import { PERIODS, useActivityAdmin, type HistorySearch, type StatsSearch } from './shared'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -71,9 +63,9 @@ export function Stats({ search }: { search: StatsSearch }) {
     <div className="pt-5">
       <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5">
         <div className="flex flex-wrap gap-2" role="group" aria-label="Period">
-          {PERIODS.map(([d, l]) => (
+          {PERIODS.map((d) => (
             <button key={d} type="button" aria-pressed={days === d} onClick={() => set({ days: d === 30 ? undefined : d })} className={`chip ${thumb}`}>
-              {l}
+              {d ? periodLength(d) : 'All time'}
             </button>
           ))}
         </div>
@@ -96,7 +88,7 @@ export function Stats({ search }: { search: StatsSearch }) {
               <WhenPeopleWatch days={days} by={by} user={user} who={!admin ? 'you' : user ? 'they' : 'people'} />
               {(c ? c.topDevices.length > 0 : cards.isError) && (
                 <section aria-labelledby="h-what" className={`mt-7 ${fade}`}>
-                  <Heading id="h-what" title="On what" note={c && (c.topDevices.length < TOP ? `${c.topDevices.length} ${c.topDevices.length === 1 ? 'device' : 'devices'}` : 'the five used most')} />
+                  <Heading id="h-what" title="On what" note={c && (c.topDevices.length < RANKED ? `${c.topDevices.length} ${c.topDevices.length === 1 ? 'device' : 'devices'}` : 'the five used most')} />
                   {c ? (
                     <div className="panel mt-3.5 px-[18px] py-1.5">
                       <Ranked items={ranked(c.topDevices, by).map((it, i) => ({ ...it, detail: deviceNote(c.topDevices[i].subtitle, admin && !user) }))} />
@@ -128,9 +120,6 @@ export function Stats({ search }: { search: StatsSearch }) {
     </div>
   )
 }
-
-/** As many of each as the server ranks. */
-const TOP = 5
 
 function Most({ title, items }: { title: string; items: RankedItem[] }) {
   if (!items.length) return null

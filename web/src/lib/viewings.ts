@@ -1,5 +1,5 @@
 import type { components } from '../api/schema'
-import { periodWords, personName, reachedWords, viewingsWords, waitWords, watchedWords } from './activityWords'
+import { periodLength, periodWords, personName, reachedWords, viewingsWords, waitWords, watchedWords } from './activityWords'
 import { dayHeading, dayKey, dayName, midSentence, noonOn, onDay } from './days'
 import { count, plural } from './format'
 import { episodeRange } from './newEpisodes'
@@ -186,7 +186,7 @@ export type Dates = { days?: number; from?: string; to?: string }
 
 /** When a list keeps to, on its chip: "All time", "Last 30 days", "December 1 to Yesterday". */
 export function datesWords({ days, from, to }: Dates, now: Date, locale?: string): string {
-  if (days) return days === 1 ? 'Today' : days === 365 ? 'Last 12 months' : `Last ${days} days`
+  if (days) return days === 1 ? 'Today' : `Last ${periodLength(days)}`
   const name = (day: string) => dayName(noonOn(day), now, locale)
   if (from && to) return from === to ? name(from) : `${name(from)} to ${name(to)}`
   return from ? `Since ${name(from)}` : to ? `Until ${name(to)}` : 'All time'
@@ -212,7 +212,7 @@ export function titlesWords(n: number, more = false): string {
   return `${more ? 'more than ' : ''}${count(n)} ${n === 1 ? 'title' : 'titles'}`
 }
 
-type PlexPage = components['schemas']['PlexHistoryList']
+type PlexPage = Pick<components['schemas']['PlexHistoryList'], 'items' | 'next' | 'total' | 'totalCapped'>
 
 /** What came from Plex, from its newest page: how many titles, or that there are more than it holds where they weren't counted, and when they came: "brought here on November 21". */
 export function plexSum({ items, next, total, totalCapped = false }: PlexPage, now: Date, locale?: string): { total: number; capped: boolean; count: string; brought: string } {

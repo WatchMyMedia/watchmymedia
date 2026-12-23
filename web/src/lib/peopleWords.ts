@@ -1,6 +1,7 @@
 import type { components } from '../api/schema'
 import { peopleWords, watchedWords } from './activityWords'
 import { dateFormat } from './dateFormat'
+import { dayFrom, dayKey } from './days'
 import { plural } from './format'
 import { listed } from './wording'
 
@@ -9,15 +10,13 @@ import { listed } from './wording'
 
 type UserSummary = components['schemas']['ActivityUserSummary']
 
-const DAY = 86_400_000
-
-/** "8 of 15 people watched in the last 30 days. 3 are watching now." */
+/** "8 of 15 people watched in the last 30 days. 3 are watching now."; how many watched is left out where the server says nothing of anyone's days. */
 export function peopleLead<T extends Pick<UserSummary, 'last30Days'>>(items: readonly T[], watching: (u: T) => boolean): string {
   const on = items.filter(watching).length
   // Someone watching counts, though what they watch is kept only once it ends.
   const lately = items.filter((u) => watching(u) || !!u.last30Days?.plays).length
   const who = lately === items.length && lately > 1 ? `All ${peopleWords(lately)}` : `${lately} of ${peopleWords(items.length)}`
-  return [`${who} watched in the last 30 days.`, on ? `${on} ${on === 1 ? 'is' : 'are'} watching now.` : ''].filter(Boolean).join(' ')
+  return [items.some((u) => u.last30Days) ? `${who} watched in the last 30 days.` : '', on ? `${on} ${on === 1 ? 'is' : 'are'} watching now.` : ''].filter(Boolean).join(' ')
 }
 
 /** The people a table leaves out, folded under it: those who never watched, and those whose history is off. */
@@ -50,10 +49,11 @@ export function sinceWords(first: string | undefined, now: Date, locale?: string
   return first ? `Since ${monthWords(first, now, locale)}` : 'All time'
 }
 
-/** A person's devices: those used in the last 30 days, and the rest, both newest first. */
-export function splitDevices<T extends { lastSeenAt: string }>(devices: readonly T[], now: number): { used: T[]; idle: T[] } {
+/** A person's devices: those used in the last 30 days, today being one of them as in every period, and the rest, both newest first. */
+export function splitDevices<T extends { lastSeenAt: string }>(devices: readonly T[], now: Date): { used: T[]; idle: T[] } {
+  const first = dayFrom(-29, now)
   const sorted = [...devices].sort((a, b) => Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt))
-  const lately = (d: T) => now - Date.parse(d.lastSeenAt) <= 30 * DAY
+  const lately = (d: T) => dayKey(new Date(d.lastSeenAt)) >= first
   return { used: sorted.filter(lately), idle: sorted.filter((d) => !lately(d)) }
 }
 

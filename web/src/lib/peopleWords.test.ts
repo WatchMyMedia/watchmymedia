@@ -12,6 +12,9 @@ describe('People in words', () => {
     // Someone back after months, or never here before, is one more person than those who watched lately.
     expect(lead(['Dana'])).toBe('3 of 4 people watched in the last 30 days. 1 is watching now.')
     expect(lead(['Dana', 'Ari', 'Sam'])).toBe('All 4 people watched in the last 30 days. 3 are watching now.')
+    // A server that says nothing of anyone's days isn't one on which nobody watched.
+    const older = [person('Sam', '2026-12-23T10:00:00Z'), person('Leo', '2026-12-01T10:00:00Z')] as never[]
+    expect([lead([], older), lead(['Leo'], older)]).toEqual(['', '1 is watching now.'])
   })
 
   it('folds those with nothing to show, apart from those whose history is off', () => {
@@ -40,11 +43,18 @@ describe('a person', () => {
     const phone = seen('Phone', 2026, 11, 23)
     const laptop = seen('Old laptop', 2026, 7, 2)
     const box = seen('Den box', 2026, 9, 30)
-    const { used, idle } = splitDevices([tv, laptop, box, phone], now.getTime())
+    const { used, idle } = splitDevices([tv, laptop, box, phone], now)
     expect(used).toEqual([phone, tv])
     expect(idle).toEqual([box, laptop])
     expect(idleDevicesWords(idle, now, 'en-US')).toEqual({ title: '2 devices not used since October', note: 'Den box and Old laptop' })
     expect(idleDevicesWords([seen('Old laptop', 2025, 7, 2)], now, 'en-US')).toEqual({ title: '1 device not used since August 2025', note: 'Old laptop' })
+  })
+
+  it('counts the 30 days as every period does, today and the 29 before it', () => {
+    // Half past midnight on the first of them, and a quarter to it, which is still under 30 times 24 hours ago.
+    const first = { device: { name: 'Phone' }, lastSeenAt: new Date(2026, 10, 24, 0, 30).toISOString() }
+    const before = { device: { name: 'Old box' }, lastSeenAt: new Date(2026, 10, 23, 23, 45).toISOString() }
+    expect(splitDevices([before, first], now)).toEqual({ used: [first], idle: [before] })
   })
 
   it('says a month of days for who can’t see its bars', () => {

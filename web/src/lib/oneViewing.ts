@@ -29,15 +29,23 @@ const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1
 
 // ---------------------------------------------------------------- how it went
 
-/** The jump a wait came straight after, which is the last one before it. */
-const jumpBefore = (events: readonly Event[], wait: Event) => events.slice(0, events.indexOf(wait)).reverse().find((e) => e.kind === 'jump')
+/** Each wait with the jump it came after, which is the last one before it, if any. One pass: a sitting can hold hundreds of both. */
+function waitsAndJumps(events: readonly Event[]): { wait: Event; jump?: Event }[] {
+  const out: { wait: Event; jump?: Event }[] = []
+  let jump: Event | undefined
+  for (const e of events) {
+    if (e.kind === 'jump') jump = e
+    else if (e.kind === 'wait') out.push({ wait: e, jump })
+  }
+  return out
+}
 
 /** What the waits that count came after, where a jump brought on each of them: "right after a jump ahead". */
 function afterWords({ waits, events = [] }: Pick<Told, 'waits' | 'events'>): string {
-  const counted = events.filter((e) => e.kind === 'wait' && e.counted)
-  if (!counted.length || counted.length !== waits || counted.some((e) => e.afterJumpMs === undefined)) return ''
+  const counted = waitsAndJumps(events).filter(({ wait }) => wait.counted)
+  if (!counted.length || counted.length !== waits || counted.some(({ wait }) => wait.afterJumpMs === undefined)) return ''
   if (counted.length > 1) return 'each right after a jump'
-  const jump = jumpBefore(events, counted[0])
+  const [{ jump }] = counted
   return `right after a jump${jump?.toMs === undefined ? '' : jump.toMs < jump.positionMs ? ' back' : ' ahead'}`
 }
 
@@ -98,7 +106,7 @@ export function viewingFigures(v: Whole, told: Told): Figure[] {
   const started = items[0]?.startupMs
   if (started !== undefined) out.push({ label: 'Started in', value: waitWords(started), note: 'to the first picture' })
   if (waits) out.push({ label: 'Waited', value: capital(timesWords(waits)), note: [waitedFor(told), afterWords(told)].filter(Boolean).join(', ') || undefined })
-  else if (waits === 0) out.push({ label: 'Waited', value: 'Never', note: events.some((e) => e.waitedMs) ? 'apart from jumps and changes' : 'it played without stopping' })
+  else if (waits === 0) out.push({ label: 'Waited', value: 'Never', note: events.some((e) => e.waitedMs) ? 'apart from jumps and changes' : 'for the picture' })
   return out
 }
 
@@ -212,12 +220,13 @@ const backIn = (ms: number | undefined) => (ms ? `the picture was back in ${wait
 
 /** A sitting's jumps, waits and changes as lines. A short wait after a jump is the jump's own, and said with it. */
 function along(events: readonly Event[]): Happening[] {
+  const own = new Map<Event, Event>()
+  for (const { wait, jump } of waitsAndJumps(events)) if (jump && !wait.counted && !own.has(jump)) own.set(jump, wait)
   return events.flatMap((e): Happening[] => {
     switch (e.kind) {
       case 'jump': {
         const to = e.toMs ?? e.positionMs
-        const wait = events.find((w) => w.kind === 'wait' && !w.counted && jumpBefore(events, w) === e)
-        return [{ at: e.at, what: `Jumped ${to < e.positionMs ? 'back' : 'ahead'} to ${clock(to)}`, note: backIn(wait?.waitedMs) }]
+        return [{ at: e.at, what: `Jumped ${to < e.positionMs ? 'back' : 'ahead'} to ${clock(to)}`, note: backIn(own.get(e)?.waitedMs) }]
       }
       case 'wait':
         return e.counted ? [{ at: e.at, what: `Waited ${waitWords(e.waitedMs ?? 0)}`, note: e.afterJumpMs === undefined ? `at ${clock(e.positionMs)}` : 'right after the jump', waited: true }] : []

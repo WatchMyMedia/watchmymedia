@@ -85,6 +85,25 @@ describe('Stats', () => {
     expect(p.words()).toContain('A viewing can have more than one reason, so these add up to more than the 25 converted. Each line opens those viewings in History.')
   })
 
+  it('asks for one person in every part of it', async () => {
+    const { watchers, ...one } = cards
+    answer(server, { '/api/stats/cards': { ...one, people: undefined } })
+    const p = await draw(<Stats search={{ user: 2, days: 7 }} />)
+    const asked = (path: string) => server.to('GET', path).map((s) => s.query)
+    expect(asked('/api/stats/series').sort((a, b) => b!.split.localeCompare(a!.split))).toEqual([{ days: '7', by: 'time', split: 'type', bucket: 'day', user: '2' }, { days: '7', by: 'plays', split: 'mode', bucket: 'day', user: '2' }])
+    expect(asked('/api/stats/heatmap')).toEqual([{ days: '7', by: 'time', user: '2' }])
+    expect(asked('/api/stats/cards')).toMatchObject([{ user: '2' }])
+    // Nobody is out of anybody, whichever of the two a reply has.
+    expect(p.words()).not.toMatch(/People who watched|undefined/)
+    answer(server, { '/api/stats/cards': { ...one, watchers, people: undefined } })
+    expect((await draw(<Stats search={{ user: 2 }} />)).words()).not.toMatch(/People who watched|undefined/)
+  })
+
+  it('names its periods as History does', async () => {
+    await draw(<Stats search={{}} />)
+    expect([...document.querySelectorAll('[role="group"][aria-label="Period"] button')].map((b) => b.textContent)).toEqual(['7 days', '30 days', '90 days', '12 months', 'All time'])
+  })
+
   it('says nothing of adding up where each has one reason', async () => {
     answer(server, { '/api/stats/cards': { ...cards, conversions: { plays: 25, reasons: [{ reason: 'video-format', plays: 25 }] } } })
     const p = await draw(<Stats search={{}} />)

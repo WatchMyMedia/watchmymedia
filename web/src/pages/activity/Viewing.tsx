@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { historyGroupQuery, historyQuery } from '../../api/activity'
@@ -10,6 +10,7 @@ import { Choice, Disclosure, Failed, Figures, Heading, Nothing, PlainTable, type
 import { StreamColumns, StreamHint } from '../../components/activity/StreamDetail'
 import { OtherViewing } from '../../components/activity/ViewingRow'
 import { WatchedTrack } from '../../components/activity/WatchedTrack'
+import { takesFocus } from '../../components/activity/focus'
 import { PersonLink, SubtitleLink, TitleLink } from '../../components/activity/links'
 import { quietLink, rowsPanel, smallButton } from '../../components/activity/styles'
 import { AISpark, MadeByAI } from '../../components/ai/MadeBy'
@@ -18,7 +19,7 @@ import { MoreMenu, type MoreItem } from '../../components/MoreMenu'
 import { Poster } from '../../components/Poster'
 import { errorText } from '../../components/settings/hooks'
 import { useNow } from '../../components/useNow'
-import { deviceWords, ENDED_WORDS, NETWORK_WORDS, placeWords, sentShort, timeWords, watchedWords } from '../../lib/activityWords'
+import { deviceWords, ENDED_WORDS, NETWORK_WORDS, placeWords, sentShort, timeWords, waitWords, watchedWords } from '../../lib/activityWords'
 import { explainedMadeBy, explainOffer, linesNote, logFile, logLine } from '../../lib/ai/playLog'
 import { failureCause, hasFeature, isAIUnavailable } from '../../lib/ai/words'
 import { clock } from '../../lib/clock'
@@ -212,13 +213,13 @@ const FIRST = 12
 function Happened({ told, now }: { told: Told; now: Date }) {
   const [all, setAll] = useState(false)
   const days = overDays(told.items)
-  const list = happenings(told)
+  const list = useMemo(() => happenings(told), [told])
   const shown = all ? list : list.slice(0, FIRST)
   return (
     <>
       <ol className="mt-[18px] divide-y divide-line border-t border-line text-[13.5px] text-neutral-300">
         {shown.map((h, i) => (
-          <li key={i} className="flex gap-3.5 py-2">
+          <li key={i} {...(all && i === FIRST ? { ref: takesFocus, tabIndex: -1 } : {})} className="flex gap-3.5 py-2">
             <span className={`shrink-0 whitespace-nowrap text-neutral-400 ${days ? 'w-32' : 'w-16'}`}>{days ? whenShort(h.at, now) : timeWords(h.at)}</span>
             <span>
               <b className={`font-medium ${h.waited ? 'text-warn' : 'text-neutral-100'}`}>{h.what}</b>
@@ -253,8 +254,8 @@ function sittingColumns(sittings: readonly Sitting[], now: Date): Column<Sitting
 
 const SittingTrouble = ({ text, warn }: { text: string; warn: boolean }) => <span className={warn ? 'pill pill-warn @max-[720px]:whitespace-normal' : 'text-neutral-400'}>{text}</span>
 
-/** Waiting for the picture for longer than this is worth a line, and a question. */
-const WAITED = 2000
+/** Whether a sitting waited for its picture: by its waits, or, from before those were kept, by its player's own count of more than two seconds. */
+const waited = ({ waits, detail }: Pick<Sitting, 'waits' | 'detail'>) => (waits === undefined ? (detail?.bufferingMs ?? 0) > 2_000 : waits > 0)
 
 /** How it was sent, in numbers; `which` says of which sitting, where there were several. */
 function Streamed({ sitting: s, detail, which, admin }: { sitting: Sitting; detail: NonNullable<Sitting['detail']>; which?: string; admin: boolean }) {
@@ -264,7 +265,8 @@ function Streamed({ sitting: s, detail, which, admin }: { sitting: Sitting; deta
     ...autoRows(detail.auto),
     ['Encoder', encoderWords(s.mode, stream.encoder)],
     ['Sent', formatBytes(detail.bytesSent)],
-    ...(detail.bufferingMs > WAITED ? [['Waiting for the picture', watchedWords(detail.bufferingMs)] as const] : []),
+    // Where its waits are known the page has told of them, and this counts the viewer's own jumps too.
+    ...(s.waits === undefined && waited(s) ? [['Waiting for the picture', waitWords(detail.bufferingMs)] as const] : []),
     ...(deviceWords(s.device) ? [['App', deviceWords(s.device)] as const] : []),
     ['Network', NETWORK_WORDS[s.network] ?? s.network],
     ...(admin || s.ip ? [['Address', s.ip, 'font-mono text-xs'] as const] : []),
@@ -326,7 +328,7 @@ function Lines({ playId }: { playId: number }) {
           Download
         </button>
       </div>
-      <pre className="overflow-x-auto rounded-lg border border-line bg-ground px-4 py-3.5 font-mono text-[12.5px] leading-[1.75] text-neutral-300">
+      <pre ref={all ? takesFocus : undefined} tabIndex={-1} className="overflow-x-auto rounded-lg border border-line bg-ground px-4 py-3.5 font-mono text-[12.5px] leading-[1.75] text-neutral-300">
         {lines.map((line) => (
           // The lines an explanation points to are marked, and only then.
           <span key={line.n} className={line.marked && explanation ? 'block rounded bg-accent/15 text-neutral-100' : 'block'}>
@@ -345,7 +347,8 @@ function Lines({ playId }: { playId: number }) {
  * only once it is asked, and the answer is kept with them: one already there is
  * shown, not asked for again.
  */
-function Ask({ sitting: { id: playId, user, detail, waits } }: { sitting: Sitting }) {
+function Ask({ sitting }: { sitting: Sitting }) {
+  const { id: playId, user } = sitting
   const auth = useAuth()
   const qc = useQueryClient()
   // What is already here of the lines, as once the server's log is opened.
@@ -354,7 +357,7 @@ function Ask({ sitting: { id: playId, user, detail, waits } }: { sitting: Sittin
   const [outcome, setOutcome] = useState<PlayExplained | { error: string } | null>(null)
   const explanation = read?.explanation ?? (outcome && 'explanation' in outcome ? outcome.explanation : undefined)
   const problem = outcome && 'error' in outcome ? outcome.error : outcome?.failure ? `${failureCause(outcome.failure, 'explain')} Nothing was kept.` : ''
-  const offer = explainOffer(read, auth.user?.ai, user.name, waits === undefined ? (detail?.bufferingMs ?? 0) > WAITED : waits > 0)
+  const offer = explainOffer(read, auth.user?.ai, user.name, waited(sitting))
   const ask = async () => {
     setAsking(true)
     setOutcome(null)

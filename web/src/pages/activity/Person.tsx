@@ -4,7 +4,7 @@ import { Link, type LinkProps } from '@tanstack/react-router'
 import { activityUserQuery, historyQuery, type HistoryRow } from '../../api/activity'
 import { plexHistoryQuery } from '../../api/plex'
 import type { components } from '../../api/schema'
-import { cardsQuery, seriesQuery, type StatItem } from '../../api/stats'
+import { cardsQuery, RANKED, seriesQuery, type StatItem } from '../../api/stats'
 import { useAuth } from '../../authContext'
 import { Trail } from '../../components/activity/ActivityHead'
 import { Avatar } from '../../components/activity/Avatar'
@@ -27,8 +27,6 @@ import { AdminsOnly } from './AdminsOnly'
 type Detail = components['schemas']['ActivityUserDetail']
 type Device = Detail['deviceList'][number]
 
-/** As many devices as the server ranks for a period. */
-const RANKED = 5
 /** What came from Plex is a line here: asked for once, not followed. */
 const ONCE = { refetchInterval: false, staleTime: 5 * 60_000 } as const
 
@@ -189,7 +187,7 @@ function WatchesMost({ user: { topTitles: lately, topShows, topMovies } }: { use
 /** The devices they use, with those not used for a month folded away, and where each last connected from. */
 function Devices({ devices, month, playingOn, now }: { devices: readonly Device[]; month?: readonly StatItem[]; playingOn?: number; now: Date }) {
   const [all, setAll] = useState(false)
-  const { used, idle } = splitDevices(devices, now.getTime())
+  const { used, idle } = splitDevices(devices, now)
   if (!devices.length) return null
   // The server ranks the few used most, so one outside a full list was used, but how much isn't known.
   const time = (d: Device) => {

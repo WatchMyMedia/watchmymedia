@@ -58,8 +58,23 @@ describe('People', () => {
 
   it('leaves blank what a server doesn’t say of their last 30 days', async () => {
     answer(server, { '/api/activity/users': { items: [summary(leo, { plays: 3, playedMs: 200 * MIN, lastPlayed: viewing({ user: leo, startedAt: ago(DAY) }) })] } })
-    await draw(<People />)
+    const p = await draw(<People />)
+    // Nor is that nobody watching: the page says nothing of how many did.
+    expect(p.words()).not.toMatch(/people? watched|person watched/)
     expect([...document.querySelectorAll('tbody td')].slice(-3).map((c) => c.textContent)).toEqual(['', '', ''])
+  })
+
+  it('orders by who watched most in the last 30 days, not in all, or by name', async () => {
+    const old = summary(leo, { plays: 900, playedMs: 90_000 * MIN, last30Days: lately(1, 40), lastPlayed: viewing({ user: leo, startedAt: ago(DAY) }) })
+    const keen = summary(robin, { plays: 5, playedMs: 200 * MIN, last30Days: lately(5, 200), lastPlayed: viewing({ user: robin, startedAt: ago(3 * DAY) }) })
+    answer(server, { '/api/activity': live(), '/api/activity/users': { items: [old, keen, summary(sam, { plays: 9, playedMs: 400 * MIN, last30Days: lately(0, 0), lastPlayed: viewing({ startedAt: ago(40 * DAY) }) })] } })
+    const p = await draw(<People />)
+    const ids = () => [...document.querySelectorAll('tbody tr')].map((r) => r.querySelector('a')!.getAttribute('href')!.replace('/activity/users/', ''))
+    expect(ids()).toEqual(['3', '1', '2'])
+    await press(p.button('Watched most'))
+    expect(ids()).toEqual(['1', '3', '2'])
+    await press(p.button('Name'))
+    expect(ids()).toEqual(['3', '1', '2'])
   })
 
   it('folds away who hasn’t watched and whose history is off, each in a line', async () => {

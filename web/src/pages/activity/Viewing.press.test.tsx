@@ -3,7 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { features, playLog, status } from '../../lib/ai/standIns'
 import { ago, answer, coast, converted, historyPage, holdClock, kites, MIN, sam, streamed, viewing } from '../../testing/household'
 import { choose, dialog, draw, fakeServer, menuItems, openPanel, panel, person, press } from '../../testing/press'
+import * as words from '../../lib/oneViewing'
 import { Viewing } from './Viewing'
+
+// Its words as they are, with a count kept of how often its list of what happened is made.
+vi.mock('../../lib/oneViewing', async (real) => {
+  const all = await real<typeof words>()
+  return { ...all, happenings: vi.fn(all.happenings) }
+})
 
 const movie = { groupId: 9, item: coast, user: sam, durationMs: 118 * MIN, groupCount: 2 }
 const sittings = [
@@ -95,8 +102,14 @@ describe('A viewing', () => {
       answer(server, { '/api/history/{groupId}': { ...kept, events: many } })
       const p = await draw(<Viewing groupId={9} />)
       expect(document.querySelectorAll('ol li')).toHaveLength(12)
+      const made = vi.mocked(words.happenings).mock.calls.length
+      p.button('Show all 24').focus()
       await press(p.button('Show all 24'))
       expect(document.querySelectorAll('ol li')).toHaveLength(24)
+      // Its button is gone, so the first of the rest has focus.
+      expect(document.activeElement).toBe(document.querySelectorAll('ol li')[12])
+      // The same list, not made again to show more of it.
+      expect(vi.mocked(words.happenings).mock.calls).toHaveLength(made)
       expect(p.maybeButton(/^Show all/)).toBeUndefined()
     })
 
@@ -108,6 +121,32 @@ describe('A viewing', () => {
       expect(p.words()).toContain(words)
       answer(server, { '/api/history/{groupId}': kept })
       expect((await draw(<Viewing groupId={9} />)).words()).not.toContain('events of')
+    })
+
+    it('says each line’s day where the viewing ran past midnight, and only there', async () => {
+      const late = { ...sittings[0], startedAt: ago(20 * 60), stoppedAt: ago(17 * 60), waits: 0, waitedMs: 0 }
+      const times = async (items: object[]) => {
+        answer(server, { '/api/history/{groupId}': { items, waits: 0, waitedMs: 0, events: [{ playId: 8, kind: 'switch', at: ago(19 * 60), positionMs: 20 * MIN }] } })
+        await draw(<Viewing groupId={9} />)
+        return [...document.querySelectorAll('ol li > span:first-child')].map((s) => s.textContent)
+      }
+      expect(await times([late])).toEqual(['Yesterday, 10:00 PM', 'Yesterday, 11:00 PM', 'Today, 1:00 AM'])
+      expect(await times([{ ...late, stoppedAt: ago(18.5 * 60) }])).toEqual(['10:00 PM', '11:00 PM', '11:30 PM'])
+    })
+
+    it('leaves the player’s own count of its waits out of the stream’s numbers, where the page has told of them', async () => {
+      const buffered = { ...sittings[1], detail: { ...streamed(), bufferingMs: 9_000 } }
+      const told = async (reply: object) => {
+        answer(server, { '/api/history/{groupId}': reply })
+        const p = await draw(<Viewing groupId={9} />)
+        await openPanel(/^Stream details/)
+        return p.words()
+      }
+      const known = await told({ items: [{ ...buffered, waits: 0, waitedMs: 0 }], waits: 0, waitedMs: 0, events: [] })
+      expect(known).toContain('Neverfor the picture')
+      expect(known).not.toContain('Waiting for the picture')
+      // From before the waits were kept it is all there is.
+      expect(await told({ items: [buffered] })).toContain('Waiting for the picture9 s')
     })
 
     it('asks why it stalled only where it did, whatever its player buffered', async () => {
@@ -133,6 +172,16 @@ describe('A viewing', () => {
     // The other sitting has lines of its own.
     await press(document.querySelector('[role="group"][aria-label="Sitting"] button')!)
     expect(p.words()).toContain('start of 8')
+  })
+
+  it('hands focus to the lines once all of them are shown', async () => {
+    answer(server, { '/api/history/plays/{id}/log': { ...lines(9), total: 400 } })
+    const p = await draw(<Viewing groupId={9} />)
+    await openPanel(/log for this viewing/)
+    p.button('Show all').focus()
+    await press(p.button('Show all'))
+    expect(p.maybeButton('Show all')).toBeUndefined()
+    expect(document.activeElement).toBe(document.querySelector('pre'))
   })
 
   it('opens at a sitting’s lines from an address that names it', async () => {

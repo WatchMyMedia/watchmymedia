@@ -124,7 +124,7 @@ function Device({ device: d, now, manage, ask }: { device: DeviceDownloads; now:
         {items.length > 0 && <MoreMenu label={`More for ${d.name}`} look="row" align="right" items={items} />}
       </div>
       <div className="border-t border-line">
-        <PlainTable label={`Downloads on ${d.name}`} columns={columns} rows={all ? d.rows : d.rows.slice(0, FIRST)} rowKey={(r) => r.download.id} />
+        <PlainTable label={`Downloads on ${d.name}`} columns={columns} rows={all ? d.rows : d.rows.slice(0, FIRST)} rowKey={(r) => r.download.id} focused={all ? FIRST : undefined} />
       </div>
       {!all && d.rows.length > FIRST && (
         <div className="border-t border-line px-3.5 py-2.5">

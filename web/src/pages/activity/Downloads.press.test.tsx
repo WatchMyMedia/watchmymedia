@@ -141,8 +141,11 @@ describe('Downloads', () => {
     const p = await draw(<Downloads search={{}} />)
     const rows = () => document.querySelectorAll('tbody tr').length
     expect(rows()).toBe(8)
+    p.button('Show all 11').focus()
     await press(p.button('Show all 11'))
     expect(rows()).toBe(11)
+    // Its button is gone, so the first of the rest has focus.
+    expect(document.activeElement).toBe(document.querySelectorAll('tbody tr')[8])
     expect(p.maybeButton(/^Show all/)).toBeUndefined()
   })
 

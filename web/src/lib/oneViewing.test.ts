@@ -51,7 +51,10 @@ describe('one viewing', () => {
       { label: 'Started in', value: '3.1 s', note: 'to the first picture' },
       { label: 'Waited', value: 'Once', note: '14 s, right after a jump ahead' },
     ])
-    expect(viewingFigures(viewing(), one([])).slice(1)).toEqual([{ label: 'Got to', value: 'The end', note: undefined }, { label: 'Waited', value: 'Never', note: 'it played without stopping' }])
+    expect(viewingFigures(viewing(), one([])).slice(1)).toEqual([{ label: 'Got to', value: 'The end', note: undefined }, { label: 'Waited', value: 'Never', note: 'for the picture' }])
+    // Two sittings and a pause between them aren't playing without a stop: it says only what it knows of.
+    const twice: Told = { ...told, items: told.items.map((s) => ({ ...s, waits: 0, waitedMs: 0 })), waits: 0, waitedMs: 0, events: [] }
+    expect(viewingFigures(stopped, twice).find((f) => f.label === 'Waited')).toEqual({ label: 'Waited', value: 'Never', note: 'for the picture' })
   })
 
   it('draws where along the title it was watched from the jumps themselves', () => {
@@ -125,6 +128,26 @@ describe('one viewing', () => {
       { what: 'Changed the sound, subtitles or quality', note: undefined },
       { what: 'Waited 6 s', note: 'at 30:00', waited: true },
     ])
+  })
+
+  it('gives a jump the first short wait after it, and none that came after a later jump', () => {
+    const own = one([jump(5, 20), jump(21, 40), wait(40, 900, 100, false), wait(41, 700, 200, false), jump(42, 10), wait(10, 6_000, 300)], { positionMs: 12 * MIN })
+    expect(happenings(own).slice(1, -1).map((h) => [h.what, h.note])).toEqual([
+      ['Jumped ahead to 20:00', undefined],
+      ['Jumped ahead to 40:00', 'the picture was back in 0.9 s'],
+      ['Jumped back to 10:00', undefined],
+      ['Waited 6 s', 'right after the jump'],
+    ])
+    // The one wait that counts came after the last jump, which went back.
+    expect(viewingFigures(viewing(), own).find((f) => f.label === 'Waited')?.note).toBe('6 s, right after a jump back')
+  })
+
+  it('reads as many events as a sitting keeps a few times each, not each for every other', () => {
+    let reads = 0
+    const many = one(Array.from({ length: 250 }, (_, i) => [jump(i % 40, (i % 40) + 1), wait((i % 40) + 1, 800, 100, false)]).flat())
+    const events = many.events!.map(({ kind, ...e }) => ({ ...e, get kind() { reads++; return kind } }))
+    expect(happenings({ ...many, events })).toHaveLength(252)
+    expect(reads).toBeLessThan(500 * 10)
   })
 
   it('says a start and a stop alone are all that was kept, and of which sittings', () => {

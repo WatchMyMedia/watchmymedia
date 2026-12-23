@@ -34,6 +34,22 @@ describe('Activity’s addresses', () => {
     expect(set({ from: '2026-12-01', to: '2026-12-02' })).toEqual({ from: '2026-12-01', to: '2026-12-02' })
   })
 
+  it('takes a day of the calendar for a date and nothing else, and two the wrong way round as the days between', () => {
+    for (const from of ['abc', '2026-13-45', '2026-1-5', '2026-02-31', '0202-12-01', '20261201', ' 2026-12-01', '2026-12-01T10:00', 20261201]) expect(set({ from }), String(from)).toEqual({})
+    expect(set({ from: '2028-02-29', to: 'abc' })).toEqual({ from: '2028-02-29' })
+    expect(set({ from: '2026-12-10', to: '2026-12-02' })).toEqual({ from: '2026-12-02', to: '2026-12-10' })
+    expect(said(validatePlexSearch({ from: '2026-13-45', to: '2026-12-02' }))).toEqual({ to: '2026-12-02' })
+  })
+
+  it('asks for no more days, and no longer a search, than the server takes', () => {
+    expect([set({ days: 36_500 }), set({ days: 36_501 }), set({ days: '99999999999' })]).toEqual([{ days: 36_500 }, {}, {}])
+    // A period it can't be is none: the dates beside it count.
+    expect(set({ days: '99999999999', from: '2026-12-01' })).toEqual({ from: '2026-12-01' })
+    expect(set({ q: 'x'.repeat(300) }).q).toBe('x'.repeat(200))
+    // By letters, as the server counts, and never through the middle of one.
+    expect(set({ q: '🎬'.repeat(201) }).q).toBe('🎬'.repeat(200))
+  })
+
   it('narrows what came from Plex by what its list can be narrowed by', () => {
     const plex = (s: Record<string, unknown>) => said(validatePlexSearch(s))
     expect(plex({ user: '2', q: 'kites', type: 'episode', days: '30', mode: 'transcode', trouble: 'true' })).toEqual({ user: 2, q: 'kites', type: 'episode', days: 30 })

@@ -317,10 +317,13 @@ export function timeWords(iso: string, locale?: string): string {
   return timeOfDay(Date.parse(iso), locale)
 }
 
+/** How long a period is: "30 days", and "12 months" for a year. */
+export const periodLength = (days: number) => (days === 365 ? '12 months' : `${days} days`)
+
 /** "in the last 30 days", "in the last 12 months"; empty for all time. */
 export function periodWords(days: number | undefined): string {
   if (!days) return ''
-  return days === 1 ? 'today' : `in the last ${days === 365 ? '12 months' : `${days} days`}`
+  return days === 1 ? 'today' : `in the last ${periodLength(days)}`
 }
 
 /** "The last play ended 40 min ago.", when nobody is watching; empty with none to go by. */

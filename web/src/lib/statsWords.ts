@@ -1,6 +1,6 @@
 import type { Reason } from '../api/activity'
 import type { components } from '../api/schema'
-import { KIND_WORDS, watchedWords } from './activityWords'
+import { KIND_WORDS, periodLength, watchedWords } from './activityWords'
 import { dateFormat } from './dateFormat'
 import { count } from './format'
 import { isReason, REASONS } from './reasons'
@@ -17,7 +17,7 @@ import { inWords, listed } from './wording'
  */
 export function changeWords(now: number, before: number | undefined, days: number, as: 'time' | 'viewings' | 'people' | 'share'): string {
   if (before === undefined || !days) return ''
-  const then = `the ${days === 365 ? '12 months' : `${days} days`} before`
+  const then = `the ${periodLength(days)} before`
   if (as === 'share') return `${before}% in ${then}`
   const by = Math.abs(now - before)
   if (as === 'time' ? by < 60_000 : by === 0) return `the same as ${then}`

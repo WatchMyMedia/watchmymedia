@@ -5,6 +5,7 @@ import { MoreMenu, type MoreItem } from '../MoreMenu'
 import { Poster } from '../Poster'
 import { thumb } from '../thumb'
 import { Avatar } from './Avatar'
+import { takesFocus } from './focus'
 import { smallButton } from './styles'
 
 /** A filter: its name, what is chosen, and its choices; filled in once it narrows anything. `note` is said under its choices, and `onOpen` told as they are shown. */
@@ -74,8 +75,8 @@ export type Column<T> = {
   className?: string
 }
 
-/** A plain table. When it is narrow it keeps to its width, wraps its words, and drops the columns marked `wide`. */
-export function PlainTable<T>({ label, columns, rows, rowKey }: { label: string; columns: readonly Column<T>[]; rows: readonly T[]; rowKey: (row: T, index: number) => string | number }) {
+/** A plain table. When it is narrow it keeps to its width, wraps its words, and drops the columns marked `wide`. `focused` is the row that takes focus as it comes. */
+export function PlainTable<T>({ label, columns, rows, rowKey, focused }: { label: string; columns: readonly Column<T>[]; rows: readonly T[]; rowKey: (row: T, index: number) => string | number; focused?: number }) {
   const at = (c: Column<T>) => `${c.wide ? '@max-[720px]:hidden' : ''} ${c.className ?? ''}`
   return (
     <table aria-label={label} className="tbl @max-[720px]:table-fixed @max-[720px]:text-[13px] [&_tbody>tr:last-child>td]:border-b-0">
@@ -90,7 +91,7 @@ export function PlainTable<T>({ label, columns, rows, rowKey }: { label: string;
       </thead>
       <tbody>
         {rows.map((row, i) => (
-          <tr key={rowKey(row, i)}>
+          <tr key={rowKey(row, i)} {...(i === focused ? { ref: takesFocus, tabIndex: -1 } : {})}>
             {columns.map((c) => (
               <td key={c.head} className={`px-3.5 py-[11px] @max-[720px]:px-2.5 ${at(c)}`}>
                 {c.cell(row)}

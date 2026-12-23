@@ -54,8 +54,11 @@ describe('What the server has room for', () => {
   })
   it('says who holds the tuners, and nothing where the server doesn’t tell', () => {
     expect(cell(data(), 'Live TV tuners')).toBeUndefined()
-    const both = tuners(2, 2, [{ userName: 'Leo', channel: { number: '7.1' } }], [{ number: '4.1' }])
-    expect(cell(data(), 'Live TV tuners', both)).toMatchObject({ value: '2 of 2 in use', full: true, note: 'Leo is watching 7.1 and 4.1 is recording. A new channel or recording waits for one.' })
+    const leo = { userName: 'Leo', channel: { id: 'c7', number: '7.1' } }
+    const both = tuners(2, 2, [leo], [{ number: '4.1', channelId: 'c4' }])
+    expect(cell(data(), 'Live TV tuners', both)).toMatchObject({ value: '2 of 2 in use', full: true, note: 'Leo is watching 7.1 and 4.1 is recording. A new channel can’t start until one is free. A recording takes one from whoever began watching last.' })
+    // Nobody to take one from: those watching are on what is being recorded, or nobody watches at all.
+    for (const watching of [[leo], []]) expect(cell(data(), 'Live TV tuners', tuners(2, 2, watching, [{ number: '7.1', channelId: 'c7' }, { number: '4.1', channelId: 'c4' }]))?.note).toMatch(/ recording\. A new channel or recording can’t start until one is free\.$/)
     expect(cell(data(), 'Live TV tuners', tuners(0, 2))).toMatchObject({ value: '0 of 2 in use', note: 'Both are free.' })
     expect(cell(data(), 'Live TV tuners', tuners(1, 4, [], [{ number: '4.1' }]))?.note).toBe('4.1 is recording. Three are free.')
   })
