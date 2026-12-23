@@ -28,7 +28,7 @@ describe('days in words', () => {
   })
 
   it('goes on inside a sentence', () => {
-    expect([midSentence('Today'), midSentence('December 1 to Yesterday'), midSentence('Sunday')]).toEqual(['today', 'December 1 to yesterday', 'Sunday'])
+    expect([midSentence('Today'), midSentence('Since Yesterday'), midSentence('Sunday')]).toEqual(['today', 'Since yesterday', 'Sunday'])
     expect([at(12, 23), at(12, 22), at(12, 20), at(12, 2)].map((iso) => onDay(iso, now, 'en-US'))).toEqual(['today', 'yesterday', 'on Sunday', 'on December 2'])
   })
 

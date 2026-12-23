@@ -1,6 +1,6 @@
 import type { components } from '../api/schema'
 import { periodLength, periodWords, personName, reachedWords, viewingsWords, waitWords, watchedWords } from './activityWords'
-import { dayHeading, dayKey, dayName, midSentence, noonOn, onDay } from './days'
+import { dateName, dayHeading, dayKey, dayName, midSentence, noonOn, onDay } from './days'
 import { count, plural } from './format'
 import { episodeRange } from './newEpisodes'
 import { itemWords, type Titled } from './titles'
@@ -184,11 +184,12 @@ export function runTrouble(rows: readonly Pick<Viewing, 'trouble' | 'waits' | 'w
 /** The dates a list keeps to: a preset counted back from today, or days as "2026-12-01". */
 export type Dates = { days?: number; from?: string; to?: string }
 
-/** When a list keeps to, on its chip: "All time", "Last 30 days", "December 1 to Yesterday". */
+/** When a list keeps to, on its chip: "All time", "Last 30 days", "December 1 to December 20". A range names both its ends by their dates, however near. */
 export function datesWords({ days, from, to }: Dates, now: Date, locale?: string): string {
   if (days) return days === 1 ? 'Today' : `Last ${periodLength(days)}`
   const name = (day: string) => dayName(noonOn(day), now, locale)
-  if (from && to) return from === to ? name(from) : `${name(from)} to ${name(to)}`
+  const date = (day: string) => dateName(noonOn(day), now, locale)
+  if (from && to) return from === to ? name(from) : `${date(from)} to ${date(to)}`
   return from ? `Since ${name(from)}` : to ? `Until ${name(to)}` : 'All time'
 }
 

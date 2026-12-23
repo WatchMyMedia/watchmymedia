@@ -23,14 +23,20 @@ function daysAgo(at: Date, now: Date): number {
   return Math.round((midnight(now) - midnight(at)) / 86_400_000)
 }
 
-/** "Today", "Yesterday", "Sunday" within the week, "December 2" before it, with the year when it isn't this one. */
+/** "December 2", with the year when it isn't this one: a day by its date, however near. */
+export function dateName(iso: string, now: Date, locale?: string, style: 'long' | 'short' = 'long'): string {
+  const at = new Date(iso)
+  return dateFormat({ month: style, day: 'numeric', ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) }, locale).format(at)
+}
+
+/** "Today", "Yesterday", "Sunday" within the week, and its date before that. */
 export function dayName(iso: string, now: Date, locale?: string, style: 'long' | 'short' = 'long'): string {
   const at = new Date(iso)
   const ago = daysAgo(at, now)
   if (ago === 0) return 'Today'
   if (ago === 1) return 'Yesterday'
   if (ago > 1 && ago < 7) return dateFormat({ weekday: style }, locale).format(at)
-  return dateFormat({ month: style, day: 'numeric', ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) }, locale).format(at)
+  return dateName(iso, now, locale, style)
 }
 
 /** A day's heading in a list of days: as dayName, with the date after a weekday ("Monday, December 21"). */

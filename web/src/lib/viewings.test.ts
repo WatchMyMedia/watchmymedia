@@ -151,11 +151,21 @@ describe('what History is showing', () => {
     expect(words({ days: 1 })).toEqual(['Today', 'today'])
     expect(words({ days: 30 })).toEqual(['Last 30 days', 'in the last 30 days'])
     expect(words({ days: 365 })).toEqual(['Last 12 months', 'in the last 12 months'])
-    expect(words({ from: '2026-12-01', to: '2026-12-22' })).toEqual(['December 1 to Yesterday', 'from December 1 to yesterday'])
     expect(words({ from: '2026-12-01', to: '2026-12-01' })).toEqual(['December 1', 'on December 1'])
     expect(words({ from: '2026-12-23', to: '2026-12-23' })).toEqual(['Today', 'today'])
     expect(words({ from: '2026-12-01' })).toEqual(['Since December 1', 'since December 1'])
+    expect(words({ from: '2026-12-22' })).toEqual(['Since Yesterday', 'since yesterday'])
     expect(words({ to: '2026-12-01' })).toEqual(['Until December 1', 'until December 1'])
+  })
+
+  it('names both ends of a range by their dates, however near, and a year that isn’t this one', () => {
+    const range = (from: string, to: string) => datesWords({ from, to }, now, 'en-US')
+    expect(range('2026-12-01', '2026-12-20')).toBe('December 1 to December 20')
+    expect(range('2026-12-22', '2026-12-23')).toBe('December 22 to December 23')
+    expect(range('2025-12-30', '2026-12-20')).toBe('December 30, 2025 to December 20')
+    expect(datesIn({ from: '2026-12-01', to: '2026-12-20' }, now, 'en-US')).toBe('from December 1 to December 20')
+    // One recent day alone keeps its name.
+    expect(range('2026-12-20', '2026-12-20')).toBe('Sunday')
   })
 
   it('says how much of what there is shows', () => {

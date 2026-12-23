@@ -25,7 +25,8 @@ export function FilterChip({ name, value, set = false, items, note, onOpen }: { 
           </>
         ) : (
           <>
-            {name} <b className="max-w-[180px] truncate font-semibold text-neutral-100">{value}</b>
+            {/* Room for a range of dates from last year to this one. */}
+            {name} <b className="max-w-[240px] truncate font-semibold text-neutral-100">{value}</b>
             <Icon name="chev-down" size={13} />
           </>
         ),
