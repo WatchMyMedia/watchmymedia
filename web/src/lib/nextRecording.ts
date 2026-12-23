@@ -1,4 +1,5 @@
 import type { components } from '../api/schema'
+import { dateFormat } from './dateFormat'
 import { timeOfDay } from './timeOfDay'
 
 // A recording in Activity's words: whose it is, and which comes next.
@@ -16,7 +17,7 @@ export function nextRecording(items: readonly Scheduled[], now: Date): { title: 
   if (!next) return undefined
   const start = Date.parse(next.start)
   const today = new Date(start).toDateString() === now.toDateString()
-  const day = new Intl.DateTimeFormat(undefined, start - now.getTime() < 6 * 86_400_000 ? { weekday: 'long' } : { month: 'long', day: 'numeric' }).format(start)
+  const day = dateFormat(start - now.getTime() < 6 * 86_400_000 ? { weekday: 'long' } : { month: 'long', day: 'numeric' }).format(start)
   return {
     title: next.title,
     when: today ? `at ${timeOfDay(start)}` : `on ${day} at ${timeOfDay(start)}`,

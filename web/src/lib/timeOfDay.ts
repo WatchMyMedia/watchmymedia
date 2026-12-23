@@ -1,8 +1,8 @@
+import { dateFormat } from './dateFormat'
+
 // The time of day, by the browser's own locale.
 
-function clock(locale?: string) {
-  return new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' })
-}
+const clock = (locale?: string) => dateFormat({ hour: 'numeric', minute: '2-digit' }, locale)
 
 // Some ICU versions put a narrow no-break space before AM and PM; others a space.
 export const plain = (text: string) => text.replace(/\u202f/g, ' ')
@@ -20,7 +20,7 @@ export function timeRange(start: number, end: number, separator = '–', locale?
 /** "8 to 10 PM", from the hours of a day. */
 export function hourRange(from: number, to: number, separator = '–', locale?: string): string {
   const at = (hour: number) => new Date(2000, 0, 1, hour).getTime()
-  return range(new Intl.DateTimeFormat(locale, { hour: 'numeric' }), at(from), at(to), separator)
+  return range(dateFormat({ hour: 'numeric' }, locale), at(from), at(to), separator)
 }
 
 function range(format: Intl.DateTimeFormat, start: number, end: number, separator: string): string {
