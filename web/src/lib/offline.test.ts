@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { allowedWords, byDevice, canRevoke, copyWords, deviceLine, downloadsLead, heldOn, partlyRevoked, revokeWords, sizeLabel, standing, timeLeft, transferFacts, type OfflineDownload, type OfflineTransfer } from './offline'
+import { allowedWords, byDevice, canRevoke, copyWords, deviceLine, downloadsLead, partlyRevoked, revokeWords, sizeLabel, standing, timeLeft, transferFacts, type OfflineDownload, type OfflineTransfer } from './offline'
 
 const GB = 1024 ** 3
 
@@ -76,8 +76,8 @@ describe('Downloads by device', () => {
       ['Sam’s phone', 'Sam', 'a'],
       ['Kitchen iPad', 'Dana', 'd'],
     ])
-    expect(downloadsLead(devices)).toBe('3 devices hold 4 downloads, 13 GB in all. One is being made now.')
-    expect(deviceLine(devices[0], now)).toBe('2 titles · 7.8 GB · last seen 1 h ago')
+    expect(downloadsLead(devices)).toBe('3 devices hold 3 downloads, 8.9 GB in all. One is being made now.')
+    expect(deviceLine(devices[0], now)).toBe('1 title · 3.9 GB · last seen 1 h ago')
     expect(deviceLine(devices[1], now)).toBe('1 title · 3.9 GB · last seen on Monday')
     expect(deviceLine(devices[2], now)).toBe('1 title · 1.1 GB · not seen yet')
   })
@@ -89,10 +89,25 @@ describe('Downloads by device', () => {
     expect(devices[0].rows).toHaveLength(4)
     expect(downloadsLead(devices)).toBe('1 device holds 2 downloads, 2.0 GB in all.')
     expect(deviceLine(devices[0], now)).toMatch(/^2 titles · 2\.0 GB/)
-    expect(heldOn(devices)).toEqual({ downloads: 2, bytes: 2 * GB, devices: 1, on: 'Sam’s phone' })
     const none = byDevice(copies.slice(1, 3), [])
     expect(downloadsLead(none)).toBe('No device holds a download any more.')
     expect(deviceLine(none[0], now)).toMatch(/^nothing left on it/)
+  })
+
+  it('says what waits for its device apart from what is there', () => {
+    const waits = (id: string, over: Partial<OfflineDownload> = {}) => download({ id, deviceState: 'queued', sizeBytes: 1.1 * GB, sizeEstimated: true, ...over })
+    const pad = { deviceName: 'Kitchen iPad', user: { id: 3, name: 'Leo' } }
+    const lead = (...items: OfflineDownload[]) => downloadsLead(byDevice(items, []))
+    const line = (...items: OfflineDownload[]) => deviceLine(byDevice(items, [])[0], now)
+    expect(lead(download({ id: 'a' }))).toBe('1 device holds 1 download, 3.9 GB in all.')
+    expect(lead(download({ id: 'a' }), waits('b'))).toBe('1 device holds 1 download, 3.9 GB in all, and one more is waiting for its device.')
+    expect(lead(download({ id: 'a' }), waits('b'), waits('c', { state: 'restart', deviceState: 'downloading' }))).toBe('1 device holds 1 download, 3.9 GB in all, and two more are waiting for their device.')
+    expect(lead(download({ id: 'a' }), waits('b'), waits('c', pad))).toBe('1 device holds 1 download, 3.9 GB in all, and two more are waiting for their devices.')
+    expect(lead(waits('b'))).toBe('No device holds a download yet, and one is waiting for its device.')
+    expect(line(download({ id: 'a' }), waits('b'))).toBe('1 title · 3.9 GB · 1 waiting · not seen yet')
+    expect(line(waits('b'))).toBe('nothing on it yet · 1 waiting · not seen yet')
+    // One whose file has gone or changed before the device came for it won't be sent.
+    for (const state of ['gone', 'replaced']) expect(line(download({ id: 'a' }), waits('b', { state }))).toBe('1 title · 3.9 GB · not seen yet')
   })
 
   it('tells two of a person’s devices with one name apart, once the server says which is which', () => {
@@ -109,7 +124,7 @@ describe('Downloads by device', () => {
   })
 
   it('says when some are sent as they are', () => {
-    expect(downloadsLead(byDevice([items[2]], [transfer({ downloadId: 'c' })]))).toBe('1 device holds 1 download, 3.9 GB in all. One is downloading now.')
+    expect(downloadsLead(byDevice([items[2]], [transfer({ downloadId: 'c' })]))).toBe('No device holds a download yet. One is downloading now.')
     expect(downloadsLead(byDevice([items[0]], []))).toBe('1 device holds 1 download, 3.9 GB in all.')
   })
 })

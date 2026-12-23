@@ -92,14 +92,14 @@ describe('A person', () => {
     expect(server.to('GET', '/api/plex-history')[0].query ?? {}).not.toHaveProperty('userId')
   })
 
-  it('says how much of theirs is on their devices, and opens it', async () => {
+  it('says how much they downloaded and for what, on it or on its way, and opens it', async () => {
     const have = (downloads?: object) => answer(server, { '/api/activity/users/{id}': { ...summary(sam), windows: [], topShows: [], topMovies: [], deviceList: [], downloads } })
     have({ copies: 1, bytes: 2 ** 30, devices: 1, deviceName: 'Sam’s iPhone' })
     const p = await draw(<Person userId={2} />)
-    expect(p.button(/^1 download/).textContent).toContain('1.0 GB on Sam’s iPhone')
+    expect(p.button(/^1 download/).textContent).toContain('1.0 GB for Sam’s iPhone')
     expect(p.button(/^1 download/).getAttribute('href')).toBe('/activity/downloads?user=2')
     have({ copies: 5, bytes: 3 * 2 ** 30, devices: 2 })
-    expect((await draw(<Person userId={2} />)).button(/^5 downloads/).textContent).toContain('3.0 GB on 2 devices')
+    expect((await draw(<Person userId={2} />)).button(/^5 downloads/).textContent).toContain('3.0 GB for 2 devices')
     // None of theirs, or a server that doesn't say.
     for (const none of [undefined, { copies: 0, bytes: 0, devices: 0 }]) {
       have(none)

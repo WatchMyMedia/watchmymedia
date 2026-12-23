@@ -115,7 +115,7 @@ function One({ userId }: { userId: number }) {
             <section aria-labelledby="h-also">
               <Heading id="h-also" small title={`Also ${name}’s`} />
               <div className="panel mt-3 divide-y divide-line">
-                {!!held?.copies && <AlsoLine link={{ to: '/activity/downloads', search: theirs }} what={plural(held.copies, 'download')} note={`${formatBytes(held.bytes)} on ${held.deviceName ?? plural(held.devices, 'device')}`} />}
+                {!!held?.copies && <AlsoLine link={{ to: '/activity/downloads', search: theirs }} what={plural(held.copies, 'download')} note={`${formatBytes(held.bytes)} for ${held.deviceName ?? plural(held.devices, 'device')}`} />}
                 {brought && <AlsoLine link={{ to: '/activity/plex-history', search: theirs }} what={`${brought.count} from Plex`} note={brought.brought} />}
               </div>
             </section>

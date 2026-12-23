@@ -2,7 +2,7 @@ import type { components } from '../api/schema'
 import { NETWORK_WORDS, rateWords, speedWords, timeWords } from './activityWords'
 import { dayName, midSentence, onDay } from './days'
 import { formatBytes, plural, relativeTime } from './format'
-import { inWordsFirst } from './wording'
+import { inWords, inWordsFirst } from './wording'
 
 /**
  * Activity › Downloads: what each device holds, how much of it there is and
@@ -32,12 +32,21 @@ export function timeLeft(t: Pick<OfflineTransfer, 'progress' | 'sizeBytes' | 'ba
   return `about ${Math.round(min / 60)} h left`
 }
 
+type States = Pick<OfflineDownload, 'state' | 'deviceState'>
+
+/** Whether the device has still to fetch a copy, or the rest of it. */
+const isAwaited = (d: States) => d.deviceState === 'queued' || d.deviceState === 'downloading'
+
 /**
- * Whether a copy counts among what a device holds. One whose file has left the
- * server does, as it still plays there; one that was revoked, or that the
- * device says it deleted, doesn't, though it is still listed with where it stands.
+ * Whether a copy counts among what a device holds: it is there and plays. One
+ * whose file has left the server does; one that was revoked, that the device
+ * says it deleted, or that it hasn't all of yet doesn't, though it is still
+ * listed with where it stands.
  */
-const isHeld = (d: Pick<OfflineDownload, 'state' | 'deviceState'>) => d.state !== 'revoked' && d.deviceState !== 'removed'
+const isHeld = (d: States) => !isAwaited(d) && d.state !== 'revoked' && d.state !== 'restart' && d.deviceState !== 'removed'
+
+/** Whether a copy waits for its device to come for it: one the server can still send. */
+const isWaiting = (d: States) => d.deviceState !== 'removed' && (d.state === 'restart' || (d.state === 'ready' && isAwaited(d)))
 
 /** One device and what it holds. */
 export type DeviceDownloads = {
@@ -46,9 +55,11 @@ export type DeviceDownloads = {
   user?: { id: number; name: string }
   /** Those being fetched first, then the newest. */
   rows: { download: OfflineDownload; transfer?: OfflineTransfer }[]
-  /** How many of them are held there, and the space those take. */
+  /** How many of them are there, and the space those take. */
   held: number
   bytes: number
+  /** How many wait for the device to come for them, apart from those being fetched. */
+  waiting: number
   /** When the app there last reached the server; none before it has. */
   seen?: string
 }
@@ -60,14 +71,14 @@ export function byDevice(items: readonly OfflineDownload[], transfers: readonly 
   for (const download of items) {
     // By the device itself: two of a person's can go by one name.
     const key = `${download.user?.id ?? 0}/${download.deviceId ?? download.deviceName ?? ''}`
-    const d = devices.get(key) ?? { key, name: download.deviceName || 'A device', user: download.user, rows: [], held: 0, bytes: 0 }
+    const d = devices.get(key) ?? { key, name: download.deviceName || 'A device', user: download.user, rows: [], held: 0, bytes: 0, waiting: 0 }
     // A finished one isn't being fetched, whatever the last report of it said.
     const transfer = download.deviceState === 'downloaded' ? undefined : running.get(download.id)
     d.rows.push({ download, transfer })
     if (isHeld(download)) {
       d.held++
       d.bytes += download.sizeBytes
-    }
+    } else if (!transfer && isWaiting(download)) d.waiting++
     if (download.syncedAt && (!d.seen || download.syncedAt > d.seen)) d.seen = download.syncedAt
     devices.set(key, d)
   }
@@ -76,26 +87,37 @@ export function byDevice(items: readonly OfflineDownload[], transfers: readonly 
   return [...devices.values()].sort((a, b) => busy(b) - busy(a) || (b.seen ?? '').localeCompare(a.seen ?? ''))
 }
 
-/** What these devices hold between them. */
-export type Held = { downloads: number; bytes: number; devices: number; /** The device's name, when they are all on one. */ on?: string }
-
-export function heldOn(devices: readonly DeviceDownloads[]): Held {
-  const holding = devices.filter((d) => d.held)
-  return { downloads: holding.reduce((n, d) => n + d.held, 0), bytes: holding.reduce((n, d) => n + d.bytes, 0), devices: holding.length, on: holding.length === 1 ? holding[0].name : undefined }
+/** What devices hold between them, what waits for them and what they are fetching. */
+function together(devices: readonly DeviceDownloads[]) {
+  const sum = (of: (d: DeviceDownloads) => number) => devices.reduce((n, d) => n + of(d), 0)
+  const running = devices.flatMap((d) => d.rows.flatMap((r) => r.transfer ?? []))
+  const [held, waiting] = [sum((d) => d.held), sum((d) => d.waiting)]
+  return { held, bytes: sum((d) => d.bytes), waiting, running, /** Nothing is there, but something is to come. */ yet: !held && waiting + running.length > 0 }
 }
 
-/** "3 devices hold 11 downloads, 18.6 GB in all. One is being made now." */
+/**
+ * "3 devices hold 8 downloads, 10.9 GB in all, and one more is waiting for its
+ * device. One is being made now.": what is on the devices, and apart from it
+ * what isn't there yet.
+ */
 export function downloadsLead(devices: readonly DeviceDownloads[]): string {
-  const held = heldOn(devices)
-  const running = devices.flatMap((d) => d.rows).filter((r) => r.transfer)
-  const made = running.every((r) => r.transfer?.mode === 'transcode')
+  const { held, bytes, waiting, running, yet } = together(devices)
+  const holding = devices.filter((d) => d.held).length
+  const whose = waiting === 1 ? 'its device' : devices.filter((d) => d.waiting).length === 1 ? 'their device' : 'their devices'
+  const more = waiting ? `, and ${inWords(waiting)}${held ? ' more' : ''} ${waiting === 1 ? 'is' : 'are'} waiting for ${whose}` : ''
+  const made = running.every((t) => t.mode === 'transcode')
   const now = running.length ? ` ${inWordsFirst(running.length)} ${running.length === 1 ? 'is' : 'are'} ${made ? 'being made' : 'downloading'} now.` : ''
-  return `${held.devices ? `${plural(held.devices, 'device')} ${held.devices === 1 ? 'holds' : 'hold'} ${plural(held.downloads, 'download')}, ${formatBytes(held.bytes)} in all.` : 'No device holds a download any more.'}${now}`
+  return `${held ? `${plural(holding, 'device')} ${holding === 1 ? 'holds' : 'hold'} ${plural(held, 'download')}, ${formatBytes(bytes)} in all` : `No device holds a download ${yet ? 'yet' : 'any more'}`}${more}.${now}`
 }
 
-/** "5 titles · 6.4 GB · last seen 40 min ago". */
-export function deviceLine(d: Pick<DeviceDownloads, 'held' | 'bytes' | 'seen'>, now: Date): string {
-  return [...(d.held ? [plural(d.held, 'title'), formatBytes(d.bytes)] : ['nothing left on it']), d.seen ? `last seen ${seenWords(d.seen, now)}` : 'not seen yet'].join(' · ')
+/** "4 titles · 3.4 GB · 1 waiting · last seen 40 min ago". */
+export function deviceLine(d: DeviceDownloads, now: Date): string {
+  const { held, bytes, waiting, yet } = together([d])
+  return [
+    ...(held ? [plural(held, 'title'), formatBytes(bytes)] : [`nothing ${yet ? 'on it yet' : 'left on it'}`]),
+    ...(waiting ? [`${waiting} waiting`] : []),
+    d.seen ? `last seen ${seenWords(d.seen, now)}` : 'not seen yet',
+  ].join(' · ')
 }
 
 /** "40 min ago" within the day, "yesterday", "on Sunday", "on December 2". */
@@ -128,7 +150,7 @@ export function standing(d: OfflineDownload, transfer: OfflineTransfer | undefin
   }
   switch (d.state) {
     case 'ready':
-      return { text: d.deviceState === 'removed' ? 'Deleted on the device' : d.deviceState === 'queued' || d.deviceState === 'downloading' ? 'Waiting for the device' : 'On the device', tone: 'muted' }
+      return { text: d.deviceState === 'removed' ? 'Deleted on the device' : isAwaited(d) ? 'Waiting for the device' : 'On the device', tone: 'muted' }
     case 'gone':
       return { text: 'Removed from the server', tone: 'warn' }
     case 'replaced':

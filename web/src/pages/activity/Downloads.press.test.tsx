@@ -43,6 +43,14 @@ describe('Downloads', () => {
     expect(p.words()).toContain('40%')
   })
 
+  it('says what is on the devices, and what still waits for one apart from it', async () => {
+    have([copy('a'), copy('b', { item: part(5), deviceState: 'queued', completedAt: undefined, sizeBytes: 1.1 * GB, sizeEstimated: true })])
+    const p = await draw(<Downloads search={{}} />)
+    expect(p.words()).toContain('1 device holds 1 download, 2.0 GB in all, and one more is waiting for its device.')
+    expect(p.words()).toContain('1 title · 2.0 GB · 1 waiting')
+    expect(p.words()).toContain('Waiting for the device')
+  })
+
   it('keeps two devices of one name apart by their ids, and goes by the name where there is none', async () => {
     const two = [copy('a', { deviceId: 'phone-7' }), copy('b', { item: part(5), deviceId: 'phone-8' })]
     have(two)
