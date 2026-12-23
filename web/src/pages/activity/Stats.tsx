@@ -24,7 +24,8 @@ const PERIODS: [number, string][] = [
   [0, 'All time'],
 ]
 
-const HOUR = 3_600_000
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
 
 /** A day ("2026-12-01") or a month ("2026-12") the server counted by, said one way or the other. */
 function bucketWords(b: string, day: Intl.DateTimeFormatOptions, month: Intl.DateTimeFormatOptions): string {
@@ -36,12 +37,11 @@ const dayTick = (b: string) => bucketWords(b, { day: 'numeric', month: 'short' }
 const dayTitle = (b: string) => bucketWords(b, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }, { month: 'long', year: 'numeric' })
 
 /** Lines from the server as chart series, in hours when showing time. */
-function toSeries(s: Series | undefined, byTime: boolean): ColumnSeries[] {
-  if (!s) return []
+function toSeries(s: Series, per: number): ColumnSeries[] {
   const labels: Record<string, string> = { episode: 'Episodes', movie: 'Movies', file: 'Unmatched files' }
   const order = ['episode', 'movie', 'file']
   return s.lines
-    .map((line) => ({ key: line.key, label: labels[line.key] ?? line.label, color: SERIES_COLOR[line.key] ?? SERIES_COLOR.file, values: line.values.map((v) => (byTime ? v / HOUR : v)) }))
+    .map((line) => ({ key: line.key, label: labels[line.key] ?? line.label, color: SERIES_COLOR[line.key] ?? SERIES_COLOR.file, values: line.values.map((v) => v / per) }))
     .sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))
 }
 
@@ -88,7 +88,7 @@ export function Stats({ search }: { search: StatsSearch }) {
         <Nothing>Nothing was watched {periodWords(days) || 'yet'}.</Nothing>
       ) : (
         <>
-          <EachDay of={types} data={types.data} bucket={bucket} byTime={byTime} onOpen={bucket === 'day' ? (b) => void navigate({ to: '/activity/history', search: { ...(user ? { user } : {}), from: b, to: b } }) : undefined} />
+          <EachDay of={types} data={types.data} bucket={bucket} onOpen={bucket === 'day' ? (b) => void navigate({ to: '/activity/history', search: { ...(user ? { user } : {}), from: b, to: b } }) : undefined} />
 
           <div className="mt-[30px] grid grid-cols-[repeat(auto-fit,minmax(min(460px,100%),1fr))] items-start gap-x-5 gap-y-7">
             <HowItPlayed cards={c} days={days} bucket={bucket} user={user} history={history} />
@@ -164,10 +164,14 @@ function TheFigures({ of, cards: c, days, className }: { of: Asked; cards: Cards
   )
 }
 
-function EachDay({ of, data, bucket, byTime, onOpen }: { of: Parameters<typeof ChartSection>[0]['of']; data: Series | undefined; bucket: 'day' | 'month'; byTime: boolean; onOpen?: (day: string) => void }) {
-  const series = toSeries(data, byTime)
+/** Each day or month in a column: the time in hours, or in minutes where the most of any is within one. */
+function EachDay({ of, data, bucket, onOpen }: { of: Parameters<typeof ChartSection>[0]['of']; data: Series | undefined; bucket: 'day' | 'month'; onOpen?: (day: string) => void }) {
   const buckets = data?.buckets ?? []
-  const words = (v: number) => (byTime ? watchedWords(v * HOUR) : viewingsWords(Math.round(v)))
+  const byTime = data?.by === 'time'
+  const most = data ? Math.max(0, ...buckets.map((_, i) => data.lines.reduce((n, l) => n + (l.values[i] ?? 0), 0))) : 0
+  const per = !byTime ? 1 : most > HOUR ? HOUR : MINUTE
+  const series = data ? toSeries(data, per) : []
+  const words = (v: number) => (byTime ? watchedWords(v * per) : viewingsWords(Math.round(v)))
   return (
     <ChartSection
       id="h-days"
@@ -183,7 +187,7 @@ function EachDay({ of, data, bucket, byTime, onOpen }: { of: Parameters<typeof C
         </span>
       }
       of={of}
-      chart={<StackedColumns label={`${byTime ? 'Hours watched' : 'Viewings'} each ${bucket}, episodes and movies stacked`} buckets={buckets} tick={dayTick} title={dayTitle} series={series} format={words} height={210} opens={onOpen && { says: 'See this day in History', go: onOpen }} />}
+      chart={<StackedColumns label={`${byTime ? 'Time watched' : 'Viewings'} each ${bucket}, episodes and movies stacked`} unit={byTime ? (per === HOUR ? 'h' : 'min') : undefined} buckets={buckets} tick={dayTick} title={dayTitle} series={series} format={words} height={210} opens={onOpen && { says: 'See this day in History', go: onOpen }} />}
       table={<DataTable head={[bucket === 'day' ? 'Day' : 'Month', ...series.map((s) => s.label)]} rows={buckets.map((b, i) => [dayTitle(b), ...series.map((s) => words(s.values[i]))]).reverse()} />}
     />
   )
@@ -249,7 +253,8 @@ function HowItPlayed({ cards, history, days, bucket, user }: Scope & { cards: Ca
 function WhenPeopleWatch({ days, by, user, who }: { days: number; by: 'time' | 'plays'; user?: number; who: 'you' | 'they' | 'people' }) {
   const heat = useQuery(heatmapQuery({ days, by, user }))
   const values = heat.data?.values.map((row) => row ?? new Array<number>(24).fill(0)) ?? []
-  const words = (v: number) => (by === 'time' ? watchedWords(v) : viewingsWords(v))
+  const byTime = heat.data?.by === 'time'
+  const words = byTime ? watchedWords : viewingsWords
   const week = [1, 2, 3, 4, 5, 6, 0]
   return (
     <ChartSection
@@ -257,7 +262,7 @@ function WhenPeopleWatch({ days, by, user, who }: { days: number; by: 'time' | '
       title={who === 'you' ? 'When you watch' : who === 'they' ? 'When they watch' : 'When people watch'}
       note={busiestWords(values)}
       of={heat}
-      chart={heat.data ? <Heatmap label={`${by === 'time' ? 'Time watched' : 'Viewings started'} by weekday and hour`} values={values} max={heat.data.max} format={words} /> : null}
+      chart={heat.data ? <Heatmap label={`${byTime ? 'Time watched' : 'Viewings started'} by weekday and hour`} values={values} max={heat.data.max} format={words} /> : null}
       table={<DataTable head={['Hour', ...week.map((d) => weekday(d))]} rows={Array.from({ length: 24 }, (_, h) => [hourLabel(h), ...week.map((d) => words(values[d]?.[h] ?? 0))])} />}
     />
   )

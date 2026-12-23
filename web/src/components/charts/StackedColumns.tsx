@@ -4,12 +4,12 @@ import { compact } from './format'
 
 export type ColumnSeries = { key: string; label: string; color: string; values: number[] }
 
-/** A clean step for about four gridlines: 1, 2, 2.5 or 5 times a power of ten. */
-function niceStep(max: number): number {
+/** A clean step for about four gridlines: 1, 2 or 5 times a power of ten, and never a part of one but of an hour. */
+function niceStep(max: number, parts: boolean): number {
   if (max <= 0) return 1
-  const raw = max / 4
+  const raw = parts ? max / 4 : Math.max(1, max / 4)
   const p = 10 ** Math.floor(Math.log10(raw))
-  for (const m of [1, 2, 2.5, 5, 10]) if (raw <= m * p) return m * p
+  for (const m of [1, 2, 5]) if (raw <= m * p) return m * p
   return 10 * p
 }
 
@@ -26,6 +26,7 @@ export function StackedColumns({
   tick,
   title,
   series,
+  unit,
   format,
   height = 180,
   label,
@@ -37,6 +38,8 @@ export function StackedColumns({
   /** Full name of a bucket, for the tooltip. */
   title: (b: string) => string
   series: ColumnSeries[]
+  /** What the values are of, for the axis; a count needs none. */
+  unit?: 'h' | 'min'
   format: (v: number) => string
   height?: number
   /** Name for screen readers. */
@@ -78,12 +81,12 @@ export function StackedColumns({
   const n = buckets.length
   const totals = buckets.map((_, i) => series.reduce((s, x) => s + (x.values[i] ?? 0), 0))
   const max = Math.max(0, ...totals)
-  const step = niceStep(max)
+  const step = niceStep(max, unit === 'h')
   const top = Math.max(step, Math.ceil(max / step) * step)
   const ticks: number[] = []
   for (let v = 0; v <= top + step / 2; v += step) ticks.push(v)
 
-  const m = { l: 40, r: 8, t: 18, b: 24 }
+  const m = { l: 44, r: 8, t: 18, b: 24 }
   const plotW = width - m.l - m.r
   const plotH = height
   const band = n ? plotW / n : plotW
@@ -126,7 +129,7 @@ export function StackedColumns({
           <g key={v}>
             <line x1={m.l} x2={width - m.r} y1={y(v)} y2={y(v)} stroke={v === 0 ? AXIS : GRID} strokeWidth={1} shapeRendering="crispEdges" />
             <text x={m.l - 8} y={y(v)} dy="0.32em" textAnchor="end" fontSize={11} fill={MUTED} className="tabular-nums">
-              {compact(v)}
+              {unit ? `${compact(v)} ${unit}` : compact(v)}
             </text>
           </g>
         ))}

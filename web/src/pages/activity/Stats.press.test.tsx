@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { useSearch } from '@tanstack/react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { answer, holdClock, leo, MIN, robin, sam, stat as item, summary } from '../../testing/household'
 import { choose, draw, fakeServer, menuItems, person, press, settle } from '../../testing/press'
@@ -89,6 +90,36 @@ describe('Stats', () => {
     expect(server.to('GET', '/api/stats/heatmap').map((s) => s.query?.by)).toEqual(['time', 'plays'])
     expect(new Set(server.sent.map((s) => s.query?.days))).toEqual(new Set(['7']))
     expect(document.querySelector('[role="group"][aria-label^="Viewings started by weekday"]')).not.toBeNull()
+  })
+
+  it('says what its axis counts in: hours, minutes where no day has more than one, or nothing for viewings', async () => {
+    const marks = () => [...document.querySelectorAll('[aria-label*="episodes and movies stacked"] text[text-anchor="end"][dy]')].map((t) => t.textContent)
+    const watching = (...values: number[]) => answer(server, { '/api/stats/series': { buckets: buckets.slice(0, values.length), lines: [{ key: 'episode', values }] } })
+    await draw(<Stats search={{}} />)
+    expect(marks()).toEqual(['0 h', '2 h', '4 h', '6 h', '8 h'])
+    watching(95 * MIN, 20 * MIN)
+    await draw(<Stats search={{}} />)
+    expect(marks()).toEqual(['0 h', '0.5 h', '1 h', '1.5 h', '2 h'])
+    watching(42 * MIN, 8 * MIN)
+    const p = await draw(<Stats search={{}} />)
+    expect(marks()).toEqual(['0 min', '20 min', '40 min', '60 min'])
+    expect(p.words()).toContain('Dec 21 · 42 min')
+    // Two viewings have no half between them.
+    watching(2, 1)
+    await draw(<Stats search={{ by: 'plays' }} />)
+    expect(marks()).toEqual(['0', '1', '2'])
+  })
+
+  it('keeps the last chart in what it was counted in while the other is asked for', async () => {
+    const p = await draw(function Page() {
+      return <Stats search={useSearch({ strict: false })} />
+    })
+    server.on('GET', '/api/stats/series', () => new Promise(() => {}))
+    server.on('GET', '/api/stats/heatmap', () => new Promise(() => {}))
+    await press(p.button('Viewings'))
+    expect(p.router.state.location.search).toMatchObject({ by: 'plays' })
+    expect(p.words()).toContain('Dec 22 · 6 h 58 min')
+    expect(document.querySelector('[role="group"][aria-label^="Time watched by weekday"]')).not.toBeNull()
   })
 
   it('reads the people once their chip is opened, or an address has chosen one', async () => {

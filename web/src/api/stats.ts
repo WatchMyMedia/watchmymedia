@@ -7,10 +7,13 @@ import type { components } from './schema'
 
 export type StatItem = components['schemas']['ActivityStatItem']
 export type Cards = components['schemas']['ActivityCards']
-export type Series = components['schemas']['ActivitySeries']
-export type Heatmap = components['schemas']['ActivityHeatmap']
 
-export type StatsParams = { days: number; by: 'plays' | 'time'; user?: number; library?: number }
+type By = 'plays' | 'time'
+export type Series = components['schemas']['ActivitySeries'] & { by: By }
+export type StatsParams = { days: number; by: By; user?: number; library?: number }
+
+/** A chart's numbers with what they count, as the last ones stay drawn while others are asked for. */
+const counting = <T extends object>(by: By, numbers: T) => ({ ...numbers, by })
 
 /** The statistics cards; conversions adds why plays were converted, and compare the same totals for the period before, which only Stats shows. */
 export const cardsQuery = (p: StatsParams & { conversions?: boolean; compare?: boolean }) =>
@@ -23,13 +26,13 @@ export const cardsQuery = (p: StatsParams & { conversions?: boolean; compare?: b
 export const seriesQuery = (p: StatsParams & { split: 'type' | 'mode' | 'user' | 'network'; bucket: 'day' | 'month' }) =>
   queryOptions({
     queryKey: ['activity', 'series', p],
-    queryFn: async () => unwrap(await api.GET('/api/stats/series', { params: { query: { days: p.days, by: p.by, split: p.split, bucket: p.bucket, user: p.user } } })),
+    queryFn: async () => counting(p.by, unwrap(await api.GET('/api/stats/series', { params: { query: { days: p.days, by: p.by, split: p.split, bucket: p.bucket, user: p.user } } }))),
     placeholderData: keepPreviousData,
   })
 
-export const heatmapQuery = (p: { days: number; by: 'plays' | 'time'; user?: number }) =>
+export const heatmapQuery = (p: { days: number; by: By; user?: number }) =>
   queryOptions({
     queryKey: ['activity', 'heatmap', p],
-    queryFn: async () => unwrap(await api.GET('/api/stats/heatmap', { params: { query: p } })),
+    queryFn: async () => counting(p.by, unwrap(await api.GET('/api/stats/heatmap', { params: { query: p } }))),
     placeholderData: keepPreviousData,
   })
