@@ -294,6 +294,36 @@ func playing(m *Manager, on bool) {
 	}
 }
 
+// Whoever waited for a detection finds the conversion limit it gave, not
+// the one from before it.
+func TestLimitIsSetBeforeDetectionIsAnswered(t *testing.T) {
+	t.Parallel()
+	m := NewManager("ffmpeg", t.TempDir(), Capabilities{}, time.Minute, 0, slog.New(slog.DiscardHandler))
+	t.Cleanup(m.cancel)
+	gen := m.newDetection()
+	ready := make(chan struct{})
+	m.capsMu.Lock()
+	m.capsReady = ready
+	m.capsMu.Unlock()
+	set := make(chan struct{})
+	// A new limit isn't whole until it has the sessions' lock.
+	m.mu.Lock()
+	go func() {
+		defer close(set)
+		m.setCaps(gen, Capabilities{Encoder: "libx264", HWAccel: "software", speed1080: 30})
+	}()
+	select {
+	case <-ready:
+		t.Error("answered before the limit was set")
+	case <-time.After(100 * time.Millisecond):
+	}
+	m.mu.Unlock()
+	if c := m.Capabilities(); c.speed1080 != 30 || m.Limit() != ConversionsForSoftwareSpeed(30) {
+		t.Errorf("answered speed %v with limit %d", c.speed1080, m.Limit())
+	}
+	<-set
+}
+
 // Without a hardware encoder, the processor's own test sets the conversion
 // limit once nothing plays; plays never wait for it. The speed is kept with
 // the detection, so the next start has its limit at once.
