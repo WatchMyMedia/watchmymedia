@@ -228,13 +228,18 @@ func TestSoundWhileTheNextRunStarts(t *testing.T) {
 
 // A panic while a request looks for its sound, which the API recovers
 // from, costs that request and not the play: the next one gets the lock.
+// The panic is a division by a timescale of 0, which Go raises itself. One
+// from a nil pointer reaches Go on Windows as an exception, which can take
+// more of the goroutine's stack than Go keeps for one, and Go then ends the
+// whole program.
 func TestSoundLockIsLetGoOnAPanic(t *testing.T) {
 	t.Parallel()
-	v := &vodState{soundRuns: []*vodRun{nil}}
+	noScale := &vodRun{done: make(chan struct{}), sound: &soundIndex{samples: []soundSample{{}}}}
+	v := &vodState{soundRuns: []*vodRun{noScale}, soundRun: noScale}
 	func() {
 		defer func() {
-			if recover() == nil {
-				t.Fatal("no panic: the test needs another way to cause one")
+			if got := fmt.Sprint(recover()); !strings.Contains(got, "divide by zero") {
+				t.Fatalf("got %s, want the division's panic: the test needs another way to cause one", got)
 			}
 		}()
 		_, _ = v.waitSound(t.Context(), 0, 0, 1)
