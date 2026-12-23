@@ -177,14 +177,19 @@ type Client struct {
 	}
 	// held has the status show updating whatever version the worker
 	// updates to (Hold).
-	held          bool
-	approved      bool
-	keyText       string
-	own           ed25519.PrivateKey
-	shared        string
-	known         Settings
-	knownSet      bool
+	held     bool
+	approved bool
+	keyText  string
+	own      ed25519.PrivateKey
+	shared   string
+	known    Settings
+	knownSet bool
+	// pending are the machine's own changes the server hasn't answered
+	// yet; sending is held, and taken before stMu, from noting one to the
+	// server's answer, so that each is sent once and none is cleared by
+	// another's answer.
 	pending       SettingsChange
+	sending       sync.Mutex
 	retesting     bool
 	serverState   State
 	allowSoftware bool
@@ -329,7 +334,7 @@ func (c *Client) joinAndServe(ctx context.Context) error {
 		if c.draining.Load() {
 			c.say(ctx, "drain", nil)
 		}
-		if err := c.sendPending(ctx); err != nil {
+		if err := c.sendNoted(ctx); err != nil {
 			c.log.Warn("the server didn't take the worker's settings", "err", err)
 		}
 		err = c.serve(ctx, token)
