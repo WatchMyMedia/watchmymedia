@@ -343,12 +343,30 @@ describe('History', () => {
     await choose('Delete viewings…')
     await press(document.querySelector('input[aria-label="Choose The Glass Coast, 2024 · Movie"]')!)
     expect(p.words()).toContain('1 viewing chosen')
+    p.button('Delete…').focus()
     await press(p.button('Delete…'))
     expect(dialog()?.textContent).toMatch(/Delete/)
     expect(server.to('DELETE', '/api/history')).toHaveLength(0)
     server.on('DELETE', '/api/history', () => ({ status: 200, body: { deleted: 1 } }))
     await answerDialog(/^Delete/)
     expect(server.to('DELETE', '/api/history')[0].body).toEqual({ groups: [9] })
+    expect(p.maybeButton('Delete…')).toBeUndefined()
+    expect(document.activeElement).toBe(p.button(/^More/))
+  })
+
+  it('hands focus back to More as choosing what to delete is cancelled', async () => {
+    const p = await at({})
+    await press(p.button(/^More/))
+    await choose('Delete viewings…')
+    const cancel = p.button('Cancel')
+    cancel.focus()
+    const more = p.button(/^More/)
+    const focused = vi.spyOn(more, 'focus')
+    await press(cancel)
+    expect(cancel.isConnected).toBe(false)
+    expect(document.activeElement).toBe(more)
+    // More is at the top of a list that may be read far down, which must not jump.
+    expect(focused).toHaveBeenCalledWith({ preventScroll: true })
   })
 
   it('never asks as another person for a member, nor calls that a filter', async () => {

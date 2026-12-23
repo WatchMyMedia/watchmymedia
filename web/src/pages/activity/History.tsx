@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { historyCSV, historyGroupQuery, historyQuery } from '../../api/activity'
@@ -9,7 +9,7 @@ import { Failed, FilterChip, Nothing } from '../../components/activity/Parts'
 import { PersonChip } from '../../components/activity/PersonChip'
 import { EntryRow, OutcomeWords, RowToggle } from '../../components/activity/ViewingRow'
 import { WatchedTrack } from '../../components/activity/WatchedTrack'
-import { toFilters } from '../../components/activity/focus'
+import { toFilters, toMenu } from '../../components/activity/focus'
 import { SubtitleLink } from '../../components/activity/links'
 import { quietLink, smallButton } from '../../components/activity/styles'
 import { useReadAtTop } from '../../components/activity/useReadAtTop'
@@ -50,6 +50,12 @@ export function History({ search: asked }: { search: HistorySearch }) {
   // The viewings chosen to delete, while they are being chosen.
   const [picked, setPicked] = useState<ReadonlySet<number> | null>(null)
   const [asking, setAsking] = useState(false)
+  // Its menu began the choosing, and gets focus back as that ends.
+  const menu = useRef<HTMLDivElement>(null)
+  const stopChoosing = () => {
+    toMenu(menu.current)
+    setPicked(null)
+  }
 
   const filtered = Object.values(filters).some((v) => v !== undefined)
   const pages = history.data?.pages
@@ -87,7 +93,7 @@ export function History({ search: asked }: { search: HistorySearch }) {
         <HistorySearchBox value={search.q} says={admin ? 'Search titles, people or devices' : 'Search titles or devices'} onSearch={(q) => set({ q })} />
         <Filters search={search} set={set} admin={admin} now={now} rows={rows} />
         {filtered && <ClearFilters onClear={() => void navigate({ to: '.', search: { fold }, replace: true })} />}
-        <div className="ml-auto">
+        <div ref={menu} className="ml-auto">
           <MoreMenu label="More" look="more" align="right" items={more} />
         </div>
       </div>
@@ -95,7 +101,7 @@ export function History({ search: asked }: { search: HistorySearch }) {
       {picked && (
         <div role="status" className="sticky top-[62px] z-30 mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-line-2 bg-surface-2 px-4 py-2.5 text-sm">
           <span>{picked.size ? `${viewingsWords(picked.size)} chosen` : 'Choose the viewings to delete.'}</span>
-          <button type="button" onClick={() => setPicked(null)} className={`${smallButton} ml-auto`}>
+          <button type="button" onClick={stopChoosing} className={`${smallButton} ml-auto`}>
             Cancel
           </button>
           <button type="button" disabled={!picked.size} onClick={() => setAsking(true)} className={smallButton}>
@@ -135,7 +141,7 @@ export function History({ search: asked }: { search: HistorySearch }) {
           onClose={() => setAsking(false)}
           onDone={() => {
             setAsking(false)
-            setPicked(null)
+            stopChoosing()
           }}
         />
       )}
