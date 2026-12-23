@@ -15,10 +15,11 @@ import { plural } from '../../../lib/format'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import {
   ADD_STEPS, addStep, appDownload, approvedWords, approveStepWords, arrived, askedAtWords, askingFrom, checkDraft, chooseStart, DOCKER_GPUS, dockerLine, draftChanged, fileRequest, GPU_CHOICES,
-  gpuFault, gpuHint, JOIN_PLACES, JOIN_STEPS, joinedWords, joinPrintout, joinsWithKey, joinReadyWords, joinStep, listed, makeKeyRefusal, placeGpuHint, readyWords, sameRequest, sameResults, seenIn,
+  gpuFault, gpuHint, JOIN_PLACES, JOIN_STEPS, joinedWords, joinPrintout, joinsWithKey, joinReadyWords, joinStep, makeKeyRefusal, placeGpuHint, readyWords, sameRequest, sameResults, seenIn,
   keptJoin, LOOKING_WORDS, placeOf, readyGoneWords, startDraft, versionWords, WORKERS_GUIDE, startWords, takesPlays, WAIT_BEFORE_REASONS_MS, waitedWords, waitingFor, waitingReasons, waitingWhy, workerChecks, workerPagePoll, workerPill,
   type AddDraft, type AskingAnswer, type KeptJoin, type AskingSlot, type Check, type DockerGpu, type DraftErrors, type HeldKey, type JoinPlace, type Seen,
 } from '../../../lib/workers'
+import { listed } from '../../../lib/wording'
 import { useAnswerRequest } from './useAnswerRequest'
 import { useEventsDown } from '../../../api/events'
 import { thisComputer } from '../../../lib/getApp'

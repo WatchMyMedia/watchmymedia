@@ -28,6 +28,7 @@ const sources = import.meta.glob<string>(
  */
 const breadcrumbs: Record<string, string> = {
   '../components/LibraryHeader.tsx': '<span aria-hidden="true">›</span>',
+  '../components/activity/ActivityHead.tsx': 'const sep = <span aria-hidden="true" className="text-dim">›</span>',
   '../components/settings/Frame.tsx': '{!last && <span aria-hidden="true" className="text-neutral-600">›</span>}',
 }
 

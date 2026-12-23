@@ -3,8 +3,9 @@ import type { JoinRequest, MadeWorkerKey, Placement, TurnedAway, Worker, WorkerC
 import { resolveStep, type FlowStep } from './flowSteps'
 import { APP_RETURN, joinCode } from './joinCode'
 import { plural, relativeTime, resolutionLabel, sentence } from './format'
-import { timeOfDay } from './liveGuide'
+import { timeOfDay } from './timeOfDay'
 import { encoderLabel } from './transcodingSettings'
+import { inWords, listed } from './wording'
 import { appMachine, isApp, machineAtStart, machineKind, theMachine, type Named } from './approvalWords'
 
 export { approvedWords, isApp, machineKind, notApprovedWords, requestGoneWords, turnedAwayWords, type MachineKind } from './approvalWords'
@@ -20,11 +21,6 @@ export const WORKERS_GUIDE = 'https://github.com/WatchMyMedia/watchmymedia/blob/
 type Capabilities = components['schemas']['Capabilities']
 type MediaSide = components['schemas']['ActivityMediaInfo']
 type Tone = 'ok' | 'warn' | 'err' | 'now' | 'off'
-
-/** "a", "a and b", "a, b and c". */
-export function listed(items: readonly string[]): string {
-  return items.length < 3 ? items.join(' and ') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
-}
 
 /** "12 December", with the year when it isn't this one. */
 export function dayWords(iso: string | undefined, now = new Date()): string {
@@ -522,9 +518,6 @@ export function sameResults(a: Worker, b: Worker): boolean {
   return a.state === b.state && a.version === b.version && a.limit === b.limit && a.capabilities?.encoder === b.capabilities?.encoder && a.capabilities?.maxHeight === b.capabilities?.maxHeight
 }
 
-const SMALL = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine']
-const small = (n: number) => SMALL[n] ?? String(n)
-
 /** Step 3's title and why, once workers joined: "Two are ready and one needs a fix." */
 export function joinedWords(joined: readonly Pick<Worker, 'state'>[]): { title: string; lede: string } {
   const ready = joined.filter(takesPlays).length
@@ -533,7 +526,7 @@ export function joinedWords(joined: readonly Pick<Worker, 'state'>[]): { title: 
   let said: string
   if (joined.length === 1) said = ready ? 'It is ready.' : testing ? 'It is still testing.' : 'It needs a fix.'
   else {
-    const part = (n: number, one: string, many: string) => (n ? `${small(n)} ${n === 1 ? one : many}` : '')
+    const part = (n: number, one: string, many: string) => (n ? `${inWords(n)} ${n === 1 ? one : many}` : '')
     const all = listed([part(ready, 'is ready', 'are ready'), part(fix, 'needs a fix', 'need a fix'), part(testing, 'is still testing', 'are still testing')].filter(Boolean))
     said = `${all[0].toUpperCase()}${all.slice(1)}.`
   }
@@ -659,20 +652,6 @@ export function speedWords(speed: number): string {
 /** How a worker reads a play's file, for Activity. */
 export function readsWords(reads: string | undefined): string {
   return reads === 'direct' ? 'Itself, from the library folder' : reads === 'server' ? 'Through this server' : ''
-}
-
-/** A machine's line in Activity: what it converts with and what it is converting, or why it takes none. */
-export function machineActivityLine(m: { state: WorkerState; encoder: string; hwaccel?: string }, titles: readonly string[]): string {
-  // Beside its pill, so these say why it takes no plays rather than the pill again.
-  switch (m.state) {
-    case 'paused': return 'Takes no plays until you turn it back on'
-    case 'no_gpu': return 'Takes no plays until its GPU can be used'
-    case 'needs_update': return 'Takes no plays until it runs this server’s version'
-    case 'testing': return 'Takes no new plays while it tests itself'
-    case 'not_answering': return 'Isn’t connected to this server'
-  }
-  const encoder = m.hwaccel ? convertsWith({ hwaccel: m.hwaccel as Capabilities['hwaccel'] }) : encoderNameWords(m.encoder)
-  return [encoder, titles.length ? titles.join(', ') : 'nothing now'].filter(Boolean).join(' · ')
 }
 
 /**

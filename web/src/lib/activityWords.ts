@@ -1,4 +1,8 @@
 import type { components } from '../api/schema'
+import { clock } from './clock'
+import { count, relativeTime } from './format'
+import { hourRange, timeOfDay } from './timeOfDay'
+import { inWords, listed } from './wording'
 
 // Activity in words: what is playing and how, what was watched, by day,
 // and the numbers behind it, said the way a person would say them. The
@@ -6,7 +10,7 @@ import type { components } from '../api/schema'
 
 type LivePlay = components['schemas']['ActivityLivePlay']
 type LiveSession = components['schemas']['LiveTVSessionView']
-type HistoryRow = components['schemas']['ActivityHistoryRow']
+type UserSummary = components['schemas']['ActivityUserSummary']
 type TranscoderLoad = components['schemas']['TranscoderLoad']
 type Device = components['schemas']['ActivityDevice']
 
@@ -19,12 +23,12 @@ export function rateWords(bps: number): string {
 }
 
 /** "1 person", "3 people". */
-export function peopleWords(n: number): string {
+function peopleWords(n: number): string {
   return `${n} ${n === 1 ? 'person' : 'people'}`
 }
 
 /** How a play is sent, as everyone's plays and Live TV's sessions both say it. */
-export type SendKind = 'original' | 'repackaged' | 'sound' | 'video'
+type SendKind = 'original' | 'repackaged' | 'sound' | 'video'
 
 /** A library play's mode as a kind. */
 export function playKind(mode: string): SendKind {
@@ -93,24 +97,17 @@ export function nowSentence(input: {
   return { headline: `${who} ${workers ? 'The server and its workers are' : 'The server is'} keeping up.`, warn: false }
 }
 
-/** "2 playing the original · 1 being converted": how the plays now are sent. */
-export function kindsLine(kinds: SendKind[], onWorkers = 0): string {
-  const n = (k: SendKind[]) => kinds.filter((x) => k.includes(x)).length
-  const original = n(['original', 'repackaged'])
-  const sound = n(['sound'])
-  const video = n(['video'])
-  const workers = onWorkers <= 0 ? '' : onWorkers >= video ? ', all on workers' : `, ${onWorkers} on workers`
-  return [original ? `${original} playing the original` : '', sound ? `${sound} with the sound converted` : '', video ? `${video} being converted${workers}` : ''].filter(Boolean).join(' · ')
-}
-
 /** "Home 22 Mb/s · Away 4.2 Mb/s", leaving out a side with nothing on it. */
 export function bandwidthLine(bw: { local: number; tailnet: number; remote: number }): string {
   const away = bw.tailnet + bw.remote
   return [bw.local > 0 ? `Home ${rateWords(bw.local)}` : '', away > 0 ? `Away ${rateWords(away)}` : ''].filter(Boolean).join(' · ')
 }
 
-/** A play's decision: the chip, whether it costs the server, and why, in a sentence. */
+/** A play's decision: the tag, whether it costs the server, and why, in a sentence. */
 export type Decision = { chip: string; warn: boolean; why: string }
+
+/** The three tags a play can carry, and Stats' three parts. */
+export const KIND_WORDS = { original: 'Original quality', sound: 'Sound converted', video: 'Video converted' } as const
 
 const CODEC: Record<string, string> = { hevc: 'HEVC', hevc10: '10-bit HEVC', h265: 'HEVC', h264: 'H.264', h264high10: '10-bit H.264', avc: 'H.264', av1: 'AV1', vp9: 'VP9', mpeg2video: 'MPEG-2', eac3: 'E-AC-3', ac3: 'AC-3', dts: 'DTS', truehd: 'TrueHD', aac: 'AAC', flac: 'FLAC', opus: 'Opus' }
 
@@ -140,34 +137,74 @@ function strength(s: string): string {
   return s === 'high' ? 'High' : 'Medium'
 }
 
+/** What a play was sent as and why, in the server's own words. */
+export type SentAs = { mode: string; reasons: readonly string[]; step?: string; quality?: string; network?: string; device?: string }
+
+/**
+ * Why a play is converted, as one of a few causes: the away limit, Automatic
+ * keeping it smooth, a quality chosen in the player, or a reason of the
+ * file's and the device's.
+ */
+function sentBecause(p: SentAs): { kind: SendKind; step: string; cause: 'away' | 'auto' | 'chosen' | 'reason' } {
+  const step = p.step && p.step !== 'original' ? `${p.step}p` : ''
+  // A size over the chosen step is the step itself, not the device.
+  const sizeOnly = p.reasons.every((r) => /exceeds the client's \d+x\d+|^bitrate .* exceeds/.test(r))
+  const cause = !step ? 'reason' : p.network && p.network !== 'local' ? 'away' : !sizeOnly ? 'reason' : p.quality === 'auto' ? 'auto' : 'chosen'
+  return { kind: playKind(p.mode), step, cause }
+}
+
 /**
  * A library play's decision in words: "Original quality" and "The TV plays
- * this file as it is.", or "Converting video" and "Away from home, so the
- * picture is sent smaller (720p)."
+ * this file as it is.", or "Video converted" and "Away from home, so the
+ * picture is sent smaller (720p), by Den Mac.", naming the machine when
+ * another one converts it.
  */
-export function playDecision(p: { mode: string; reasons: string[]; step?: string; quality?: string; network?: string; device?: string }): Decision {
-  const device = p.device || 'This device'
-  const reason = p.reasons[0] ? reasonWords(p.reasons[0], 'this device') : ''
-  const smaller = !!p.step && p.step !== 'original'
-  // A size over the chosen step is the step itself, not the device.
-  const sizeOnly = p.reasons.length > 0 && p.reasons.every((r) => /exceeds the client's \d+x\d+|^bitrate .* exceeds/.test(r))
-  switch (playKind(p.mode)) {
+export function playDecision(p: SentAs & { machine?: string }): Decision {
+  const { kind, step, cause } = sentBecause(p)
+  const why = p.reasons[0] ? reasonWords(p.reasons[0], 'this device') : ''
+  const by = p.machine ? `, by ${p.machine}` : ''
+  switch (kind) {
     case 'original':
-      return { chip: 'Original quality', warn: false, why: `${device} plays this file as it is.` }
+      return { chip: KIND_WORDS.original, warn: false, why: `${p.device || 'This device'} plays this file as it is.` }
     case 'repackaged':
-      return { chip: 'Original quality', warn: false, why: `Repackaged for ${lower(device)}; the picture and sound are untouched.` }
+      return { chip: KIND_WORDS.original, warn: false, why: `Repackaged for ${p.device || 'this device'}; the picture and sound are untouched.` }
     case 'sound':
-      return { chip: 'Converting sound', warn: false, why: reason ? `Converting the sound: ${reason}.` : 'Converting the sound; the picture is untouched.' }
+      return { chip: KIND_WORDS.sound, warn: false, why: why ? `Converting the sound${by}: ${why}.` : `Converting the sound${by}; the picture is untouched.` }
     case 'video':
-      if (smaller && p.network && p.network !== 'local') return { chip: 'Converting video', warn: true, why: `Away from home, so the picture is sent smaller (${p.step}p).` }
-      if (smaller && p.quality === 'auto' && (!reason || sizeOnly)) return { chip: 'Converting video', warn: true, why: `Sent smaller (${p.step}p) to keep playing smoothly.` }
-      if (smaller && (!reason || sizeOnly)) return { chip: 'Converting video', warn: true, why: `Sent smaller (${p.step}p), as chosen in the player.` }
-      return { chip: 'Converting video', warn: true, why: reason ? `Converting the video: ${reason}.` : 'Converting the video.' }
+      if (cause === 'away') return { chip: KIND_WORDS.video, warn: true, why: `Away from home, so the picture is sent smaller (${step})${by}.` }
+      if (cause === 'auto') return { chip: KIND_WORDS.video, warn: true, why: `Sent smaller (${step}) to keep playing smoothly${by}.` }
+      if (cause === 'chosen') return { chip: KIND_WORDS.video, warn: true, why: `Sent smaller (${step}), as chosen in the player${by}.` }
+      return { chip: KIND_WORDS.video, warn: true, why: why ? `Converting the video${by}: ${why}.` : `Converting the video${by}.` }
   }
 }
 
-function lower(device: string): string {
-  return device === 'This device' ? 'this device' : device
+/** The same once it is over: "The video was converted to 720p to fit the limit for watching away from home." */
+export function sentWords(p: SentAs): string {
+  const { kind, step, cause } = sentBecause(p)
+  const device = p.device || 'the device'
+  const why = p.reasons[0] ? reasonWords(p.reasons[0], device) : ''
+  switch (kind) {
+    case 'original':
+      return `${p.device || 'The device'} played the file as it is.`
+    case 'repackaged':
+      return `It was repackaged for ${device}; the picture and sound were untouched.`
+    case 'sound':
+      return why ? `The sound was converted: ${why}.` : 'The sound was converted; the picture was untouched.'
+    case 'video': {
+      const to = step ? ` to ${step}` : ''
+      if (cause === 'away') return `The video was converted${to} to fit the limit for watching away from home.`
+      if (cause === 'auto') return `The video was converted${to} to keep playing smoothly.`
+      if (cause === 'chosen') return `The video was converted${to}, as chosen in the player.`
+      return `The video was converted${to}${why ? `: ${why}` : ''}.`
+    }
+  }
+}
+
+/** How a sitting was sent, for a table: "Original quality", "Video converted to 720p". */
+export function sentShort(p: Pick<SentAs, 'mode' | 'step'>): string {
+  const kind = playKind(p.mode)
+  if (kind === 'video') return `${KIND_WORDS.video}${p.step && p.step !== 'original' ? ` to ${p.step}p` : ''}`
+  return kind === 'sound' ? KIND_WORDS.sound : KIND_WORDS.original
 }
 
 /** Why the server converts a channel, from its reason code, as the end of "Converting the video: …". */
@@ -184,50 +221,31 @@ const LIVE_REASONS: Record<string, string> = {
 /** A Live TV session's decision in words. */
 export function liveDecision(s: Pick<LiveSession, 'mode' | 'modeReason' | 'automatic' | 'actualQuality' | 'quality'>, away: boolean): Decision {
   const kind = liveKind(s.mode)
-  if (kind === 'original' || kind === 'repackaged') return { chip: 'Original quality', warn: false, why: 'The broadcast is passed on as it arrives.' }
+  if (kind === 'original' || kind === 'repackaged') return { chip: KIND_WORDS.original, warn: false, why: 'The broadcast is passed on as it arrives.' }
   if (kind === 'sound' && s.modeReason === 'sound_settings')
-    return { chip: 'Converting sound', warn: false, why: 'Converting the sound for Boost dialogue or Reduce loud sounds; the picture is passed on as it arrives.' }
-  if (kind === 'sound') return { chip: 'Converting sound', warn: false, why: 'Converting the sound; the picture is passed on as it arrives.' }
+    return { chip: KIND_WORDS.sound, warn: false, why: 'Converting the sound for Boost dialogue or Reduce loud sounds; the picture is passed on as it arrives.' }
+  if (kind === 'sound') return { chip: KIND_WORDS.sound, warn: false, why: 'Converting the sound; the picture is passed on as it arrives.' }
   const step = s.actualQuality && /^\d+$/.test(s.actualQuality) ? s.actualQuality : /^\d+$/.test(s.quality) ? s.quality : ''
-  if (away && step) return { chip: 'Converting video', warn: true, why: `Away from home, so the picture is sent smaller (${step}p).` }
-  if (s.modeReason === 'resolution_limit') return { chip: 'Converting video', warn: true, why: `Sent smaller${step ? ` (${step}p)` : ''}, as chosen in the player.` }
-  if (s.modeReason === 'adaptive_family' || (s.automatic && step)) return { chip: 'Converting video', warn: true, why: `Sent${step ? ` at ${step}p` : ''} so it can change quality with the connection.` }
+  if (away && step) return { chip: KIND_WORDS.video, warn: true, why: `Away from home, so the picture is sent smaller (${step}p).` }
+  if (s.modeReason === 'resolution_limit') return { chip: KIND_WORDS.video, warn: true, why: `Sent smaller${step ? ` (${step}p)` : ''}, as chosen in the player.` }
+  if (s.modeReason === 'adaptive_family' || (s.automatic && step)) return { chip: KIND_WORDS.video, warn: true, why: `Sent${step ? ` at ${step}p` : ''} so it can change quality with the connection.` }
   const why = s.modeReason ? LIVE_REASONS[s.modeReason] : undefined
-  return { chip: 'Converting video', warn: true, why: why ? `Converting the video: ${why}.` : 'Converting the video so this device can play it.' }
+  return { chip: KIND_WORDS.video, warn: true, why: why ? `Converting the video: ${why}.` : 'Converting the video so this device can play it.' }
 }
 
 /** "1:02:10" or "21:04", from milliseconds. */
 export function clockWords(ms: number): string {
-  const s = Math.max(0, Math.round(ms / 1000))
-  const h = Math.floor(s / 3600)
-  const m = Math.floor((s % 3600) / 60)
-  const sec = String(s % 60).padStart(2, '0')
-  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`
+  return clock(Math.max(0, ms))
 }
 
-/** "48 min", "1 h 58 min", "3 days 4 hours": a length watched. */
+/** "48 min", "1 h 58 min", "96 h 20 min": a length watched, in hours however long it is. */
 export function watchedWords(ms: number): string {
   const min = Math.round(ms / 60_000)
   if (min < 1) return ms > 0 ? 'under a minute' : '0 min'
-  const days = Math.floor(min / 1440)
-  if (days > 0) {
-    const hours = Math.floor((min % 1440) / 60)
-    return `${days} ${days === 1 ? 'day' : 'days'}${hours ? ` ${hours} ${hours === 1 ? 'hour' : 'hours'}` : ''}`
-  }
   const h = Math.floor(min / 60)
   const m = min % 60
-  return h ? `${h} h${m ? ` ${m} min` : ''}` : `${m} min`
-}
-
-/** A history row's result: "Watched 48 of 48 min · 2 sittings", "Stopped at 1:02:10 · 55%". */
-export function historyResult(r: Pick<HistoryRow, 'completed' | 'percent' | 'positionMs' | 'playedMs' | 'durationMs' | 'groupCount'>, grouped = true): string {
-  const sittings = grouped && r.groupCount > 1 ? ` · ${r.groupCount} sittings` : ''
-  if (r.completed) {
-    const total = Math.round(r.durationMs / 60_000)
-    const played = Math.min(total, Math.round(r.playedMs / 60_000))
-    return total > 0 ? `Watched ${played === total ? total : `${played} of ${total}`} min${sittings}` : `Watched to the end${sittings}`
-  }
-  return `Stopped at ${clockWords(r.positionMs)} · ${r.percent}%${sittings}`
+  // Past a thousand hours the minutes say nothing.
+  return h ? `${count(h)} h${m && h < 1000 ? ` ${m} min` : ''}` : `${m} min`
 }
 
 /** How a sitting ended. */
@@ -245,51 +263,56 @@ export function deviceWords(d?: Pick<Device, 'platform' | 'product' | 'version'>
   return [d.product || d.platform, d.version ? `app ${d.version}` : ''].filter(Boolean).join(' · ')
 }
 
-/** "At home", "Away", "Away · Tailscale". */
+/** "At home" or "Away from home", for a sentence or a title's line. */
+export function placeWords(network: string): string {
+  return network === 'local' ? 'At home' : 'Away from home'
+}
+
+/** The network a play came over, for its details: "At home", "Away", "Away · tailnet". */
 export const NETWORK_WORDS: Record<string, string> = { local: 'At home', tailnet: 'Away · tailnet', remote: 'Away' }
-
-/** A calendar day's heading in History: "Today", "Yesterday", "Sunday" this week, else "Nov 22"; and its date. */
-export function dayHeading(at: Date, now: Date, locale?: string): { label: string; sub: string } {
-  const day = new Date(at.getFullYear(), at.getMonth(), at.getDate())
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const ago = Math.round((today.getTime() - day.getTime()) / 86_400_000)
-  const sameYear = day.getFullYear() === today.getFullYear()
-  const date = day.toLocaleDateString(locale, sameYear ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' })
-  const weekday = day.toLocaleDateString(locale, { weekday: 'long' })
-  if (ago === 0) return { label: 'Today', sub: `${weekday}, ${date}` }
-  if (ago === 1) return { label: 'Yesterday', sub: `${weekday}, ${date}` }
-  if (ago > 1 && ago < 7) return { label: weekday, sub: date }
-  return { label: date, sub: weekday }
-}
-
-/** Rows split by the local day they started, in the order given. */
-export function byDay<T extends { startedAt: string }>(rows: readonly T[], now: Date, locale?: string): { key: string; label: string; sub: string; rows: T[] }[] {
-  const out: { key: string; label: string; sub: string; rows: T[] }[] = []
-  for (const r of rows) {
-    const at = new Date(r.startedAt)
-    const key = `${at.getFullYear()}-${at.getMonth()}-${at.getDate()}`
-    const last = out.at(-1)
-    if (last?.key === key) last.rows.push(r)
-    else out.push({ key, ...dayHeading(at, now, locale), rows: [r] })
-  }
-  return out
-}
 
 /** "8:45 PM", a row's time of day. */
 export function timeWords(iso: string, locale?: string): string {
-  return new Date(iso).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' }).replace(/\u202f/g, ' ')
+  return timeOfDay(Date.parse(iso), locale)
 }
+
+// ---------------------------------------------------------------- Stats
+
+/** "in the last 30 days", "in the last 12 months"; empty for all time. */
+export function periodWords(days: number | undefined): string {
+  if (!days) return ''
+  return days === 1 ? 'today' : `in the last ${days === 365 ? '12 months' : `${days} days`}`
+}
+
+/**
+ * A figure beside the same one for the period before: "12 h more than the 30
+ * days before", "two fewer than the 30 days before", "63% in the 30 days
+ * before". Nothing without a period before, as for all time.
+ */
+export function changeWords(now: number, before: number | undefined, days: number, as: 'time' | 'viewings' | 'people' | 'share'): string {
+  if (before === undefined || !days) return ''
+  const then = `the ${days === 365 ? '12 months' : `${days} days`} before`
+  if (as === 'share') return `${before}% in ${then}`
+  const by = Math.abs(now - before)
+  if (as === 'time' ? by < 60_000 : by === 0) return `the same as ${then}`
+  const more = now > before
+  // Ten hours or more is said in whole hours.
+  const amount = as === 'time' ? (by >= 36_000_000 ? `${count(Math.round(by / 3_600_000))} h` : watchedWords(by)) : as === 'people' ? inWords(by) : count(by)
+  return `${amount} ${more ? 'more' : as === 'time' ? 'less' : 'fewer'} than ${then}`
+}
+
+export type PlayShare = { key: keyof typeof KIND_WORDS; label: string; count: number; share: number }
 
 /**
  * How it played, as shares of the period that add up to 100: the original,
  * the sound converted, the video converted, from the server's lines by mode.
  */
-export function playShares(lines: { key: string; values: number[] }[]): { key: 'original' | 'sound' | 'video'; label: string; note: string; share: number }[] {
+export function playShares(lines: readonly { key: string; values: readonly number[] }[]): PlayShare[] {
   const total = (keys: string[]) => lines.filter((l) => keys.includes(l.key)).reduce((n, l) => n + l.values.reduce((a, b) => a + b, 0), 0)
   const parts = [
-    { key: 'original' as const, label: 'Original', note: 'the file as it is', v: total(['direct', 'remux']) },
-    { key: 'sound' as const, label: 'Sound converted', note: 'the picture untouched', v: total(['audio']) },
-    { key: 'video' as const, label: 'Video converted', note: 'a smaller or different picture', v: total(['transcode']) },
+    { key: 'original' as const, v: total(['direct', 'remux']) },
+    { key: 'sound' as const, v: total(['audio']) },
+    { key: 'video' as const, v: total(['transcode']) },
   ]
   const sum = parts.reduce((n, p) => n + p.v, 0)
   if (sum <= 0) return []
@@ -303,43 +326,28 @@ export function playShares(lines: { key: string; values: number[] }[]): { key: '
     floor[i]++
     left--
   }
-  return parts.map((p, i) => ({ key: p.key, label: p.label, note: p.note, share: floor[i] })).filter((p) => p.share > 0)
+  return parts.map((p, i) => ({ key: p.key, label: KIND_WORDS[p.key], count: p.v, share: floor[i] })).filter((p) => p.count > 0)
 }
 
-/** "About 7 a day", "About 1 a week", or nothing for no plays. */
-export function perDayWords(plays: number, days: number): string {
-  if (plays <= 0 || days <= 0) return ''
-  const a = plays / days
-  if (a >= 1) return `About ${Math.round(a)} a day`
-  const w = a * 7
-  return Math.round(w) >= 1 ? `About ${Math.round(w)} a week` : 'Fewer than one a week'
-}
-
-type Download = components['schemas']['OfflineDownload']
-type Transfer = components['schemas']['OfflineTransfer']
-
-/** A download's copy: "Original", or "Smaller · 720p" for one the server made smaller. */
-export function copyWords(quality: string, mode: string): string {
-  if (mode !== 'transcode') return 'Original'
-  return `Smaller · ${quality && quality !== 'original' ? `${quality}p` : 'converted'}`
-}
-
-/** The downloads in short: "14 titles · 38 GB" on "5 devices, for 4 people"; revoked ones left out. */
-export function downloadsInShort(items: readonly Pick<Download, 'state' | 'sizeBytes' | 'deviceName' | 'user'>[]): { titles: number; bytes: number; devices: number; people: number } {
-  const kept = items.filter((d) => d.state !== 'revoked')
-  return {
-    titles: kept.length,
-    bytes: kept.reduce((n, d) => n + d.sizeBytes, 0),
-    devices: new Set(kept.map((d) => `${d.user?.id ?? 0}/${d.deviceName ?? ''}`)).size,
-    people: new Set(kept.map((d) => d.user?.id ?? 0)).size,
-  }
-}
-
-/** Why a transfer is sent as it is: "Making a smaller copy for the phone (720p).", "Sending the file as it is." */
-export function transferWhy(t: Pick<Transfer, 'mode' | 'quality' | 'deviceName'>): string {
-  if (t.mode !== 'transcode') return 'Sending the file as it is.'
-  const q = t.quality && t.quality !== 'original' ? ` (${t.quality}p)` : ''
-  return `Making a smaller copy for ${t.deviceName || 'the device'}${q}.`
+/**
+ * When a household watches: "Busiest on Friday and Saturday, 8 to 10 PM", from
+ * the weekday-by-hour grid (Sunday first). The two hours that hold the most
+ * over the week, and the days nearly as busy as the busiest then; more than
+ * three of those say the hours alone.
+ */
+export function busiestWords(values: readonly (readonly number[])[], locale?: string): string {
+  const at = (d: number, h: number) => (values[d]?.[h] ?? 0) + (values[(d + (h === 23 ? 1 : 0)) % 7]?.[(h + 1) % 24] ?? 0)
+  const week = (h: number) => [0, 1, 2, 3, 4, 5, 6].reduce((n, d) => n + at(d, h), 0)
+  let hour = 0
+  for (let h = 1; h < 24; h++) if (week(h) > week(hour)) hour = h
+  const top = Math.max(...[0, 1, 2, 3, 4, 5, 6].map((d) => at(d, hour)))
+  if (top <= 0) return ''
+  // Monday first, as the grid is drawn.
+  const days = [1, 2, 3, 4, 5, 6, 0].filter((d) => at(d, hour) >= top * 0.75)
+  const hours = hourRange(hour, hour + 2, ' to ', locale)
+  if (days.length > 3) return `Busiest from ${hours}`
+  // 1 January 2023 was a Sunday: day d of the week is 1 + d January.
+  return `Busiest on ${listed(days.map((d) => new Date(2023, 0, 1 + d).toLocaleDateString(locale, { weekday: 'long' })))}, ${hours}`
 }
 
 type Conversions = components['schemas']['ActivityConversions']
@@ -358,12 +366,12 @@ const REASONS: Record<string, string> = {
 }
 
 /**
- * Stats' "Why it was converted" (API level 34): each reason with its share of
- * the converted plays, most first. A play can have several, so the shares
- * can add up to more than 100. A reason the server adds later reads as
- * another reason.
+ * Stats' "Why it was converted" (API level 34): each reason with the viewings
+ * it applied to, most first and another reason last whatever its size. A
+ * viewing can have several. A reason the server adds later reads as another
+ * reason.
  */
-export function conversionReasons(c: Conversions | undefined): { key: string; label: string; share: number }[] {
+export function conversionReasons(c: Conversions | undefined): { key: string; label: string; count: number }[] {
   if (!c || c.plays <= 0) return []
   const merged = new Map<string, number>()
   for (const r of c.reasons) {
@@ -372,12 +380,81 @@ export function conversionReasons(c: Conversions | undefined): { key: string; la
   }
   return [...merged.entries()]
     .filter(([, plays]) => plays > 0)
-    .map(([key, plays]) => ({ key, label: REASONS[key], share: Math.min(100, Math.max(1, Math.round((plays / c.plays) * 100))) }))
-    .sort((a, b) => b.share - a.share || (a.key === 'other' ? 1 : b.key === 'other' ? -1 : 0))
+    .map(([key, plays]) => ({ key, label: REASONS[key], count: plays }))
+    .sort((a, b) => Number(a.key === 'other') - Number(b.key === 'other') || b.count - a.count)
 }
 
-/** The peak tile's tail: "1 converted", "none converted", or nothing from a server that doesn't say. */
-export function peakConvertedWords(converted: number | undefined): string {
-  if (converted === undefined) return ''
-  return converted === 0 ? 'none converted' : `${converted.toLocaleString()} converted`
+/** Under the reasons, when they add up to more than the viewings they are about: every one not sent as the file is. */
+export function reasonsNote(reasons: readonly { count: number }[], converted: number): string {
+  if (reasons.reduce((n, r) => n + r.count, 0) <= converted) return ''
+  return `A viewing can have more than one reason, so these add up to more than the ${count(converted)} converted or repackaged.`
+}
+
+// ---------------------------------------------------------------- People
+
+const DAY = 86_400_000
+
+/** How many people have watched in a period counted back from now; all of them who ever have, for all time. */
+export function peopleSince(items: readonly Pick<UserSummary, 'lastPlayed'>[], days: number, now: number): number {
+  return items.filter((u) => u.lastPlayed && (!days || now - Date.parse(u.lastPlayed.stoppedAt) <= days * DAY)).length
+}
+
+/** "8 of 15 people watched in the last 30 days. 3 are watching now." */
+export function peopleLead(items: readonly Pick<UserSummary, 'lastPlayed'>[], watching: number, now: number): string {
+  // Someone watching counts, though what they watch is kept only once it ends.
+  const lately = Math.max(watching, peopleSince(items, 30, now))
+  const who = lately === items.length && lately > 1 ? `All ${peopleWords(lately)}` : `${lately} of ${peopleWords(items.length)}`
+  return [`${who} watched in the last 30 days.`, watching ? `${watching} ${watching === 1 ? 'is' : 'are'} watching now.` : ''].filter(Boolean).join(' ')
+}
+
+/** The people a table leaves out, folded under it: those who never watched, and those whose history is off. */
+export function foldedPeople<T extends Pick<UserSummary, 'lastPlayed' | 'recordHistory'>>(items: readonly T[], watching: (u: T) => boolean): { shown: T[]; never: T[]; off: T[] } {
+  const out = { shown: [] as T[], never: [] as T[], off: [] as T[] }
+  for (const u of items) (u.lastPlayed || watching(u) ? out.shown : u.recordHistory ? out.never : out.off).push(u)
+  return out
+}
+
+/** "5 people haven’t watched anything yet", "Ines hasn’t watched anything yet". */
+export function neverWords(names: readonly string[]): string {
+  return names.length === 1 ? `${names[0]} hasn’t watched anything yet` : `${peopleWords(names.length)} haven’t watched anything yet`
+}
+
+/** "History is off for Finn", and what that means: "nothing Finn watches is kept, so there is nothing to show here". */
+export function historyOffWords(names: readonly string[]): { title: string; note: string } {
+  return { title: `History is off for ${listed(names)}`, note: `nothing ${names.length === 1 ? `${names[0]} watches` : 'they watch'} is kept, so there is nothing to show here` }
+}
+
+/** "The last play ended 40 min ago.", when nobody is watching; empty with none to go by. */
+export function lastEndedWords(stops: readonly string[], now: number): string {
+  const last = stops.map((s) => Date.parse(s)).sort((a, b) => b - a)[0]
+  return last === undefined ? '' : `The last play ended ${relativeTime(new Date(last).toISOString(), now)}.`
+}
+
+// ---------------------------------------------------------------- a person
+
+/** What the last of a person's figures covers: "Since March", "Since March 2024", "All time" where nobody knows. */
+export function sinceWords(first: string | undefined, now: Date, locale?: string): string {
+  if (!first) return 'All time'
+  const at = new Date(first)
+  return `Since ${at.toLocaleDateString(locale, { month: 'long', ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })}`
+}
+
+/** A person's devices: those used in the last 30 days, and the rest, both newest first. */
+export function splitDevices<T extends { lastSeenAt: string }>(devices: readonly T[], now: number): { used: T[]; idle: T[] } {
+  const sorted = [...devices].sort((a, b) => Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt))
+  const lately = (d: T) => now - Date.parse(d.lastSeenAt) <= 30 * DAY
+  return { used: sorted.filter(lately), idle: sorted.filter((d) => !lately(d)) }
+}
+
+/** "2 devices not used since October", and which: "Sam’s old iPad and Firefox on Windows". */
+export function idleDevicesWords(idle: readonly { device: { name: string }; lastSeenAt: string }[], now: Date): { title: string; note: string } {
+  // The month one was last used in: none of them has been since.
+  const month = sinceWords(idle[0]?.lastSeenAt, now).toLowerCase().replace(/ (\p{L})/u, (_, c: string) => ` ${c.toUpperCase()}`)
+  return { title: `${idle.length === 1 ? '1 device' : `${idle.length} devices`} not used ${month}`, note: listed(idle.map((d) => d.device.name)) }
+}
+
+/** A drawing of each day's watching, for whoever can't see it: "Time watched each day for 30 days: something on 22 of them, 3 h 10 min at most". */
+export function sparkWords(values: readonly number[]): string {
+  const days = values.filter((v) => v > 0).length
+  return `Time watched each day for ${values.length} days: ${days ? `something on ${days} of them, ${watchedWords(Math.max(...values))} at most` : 'nothing'}`
 }

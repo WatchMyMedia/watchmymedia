@@ -1,4 +1,7 @@
 import type { LiveChannel, LiveGuideChannel, LiveProgramme } from '../api/liveTV'
+import { plain, timeOfDay, timeRange } from './timeOfDay'
+
+export { timeOfDay, timeRange }
 
 // The guide's listings. Times are instants:
 // the grid is laid out by elapsed time, so the hour that repeats when daylight
@@ -127,30 +130,6 @@ export function episodeLine(p: LiveProgramme): string {
 function spokenEpisode(p: LiveProgramme): string {
   if (p.season != null && p.episode != null) return p.season >= 1000 ? `${p.season} episode ${p.episode}` : `season ${p.season} episode ${p.episode}`
   return p.episodeLabel ?? ''
-}
-
-function clock(locale?: string) {
-  return new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' })
-}
-
-/** "8:00–9:00 PM", or "11:30 PM–12:30 AM": the first time drops AM or PM when both share it. */
-export function timeRange(start: number, end: number, separator = '–', locale?: string): string {
-  const format = clock(locale)
-  const first = format.formatToParts(start)
-  const period = (parts: Intl.DateTimeFormatPart[]) => parts.find((part) => part.type === 'dayPeriod')?.value
-  let shown = first
-  if (period(first) !== undefined && period(first) === period(format.formatToParts(end))) {
-    const at = first.findIndex((part) => part.type === 'dayPeriod')
-    shown = first.filter((_, i) => i !== at && !(i === at - 1 && first[i].type === 'literal'))
-  }
-  return plain(shown.map((part) => part.value).join('').trim() + separator + format.format(end))
-}
-
-// Some ICU versions put a narrow no-break space before AM and PM; others a space.
-const plain = (text: string) => text.replace(/\u202f/g, ' ')
-
-export function timeOfDay(at: number, locale?: string): string {
-  return plain(clock(locale).format(at))
 }
 
 /** A cell's accessible name: "8:00 to 8:30 PM, The Sleuth Files, season 2 episode 4, New". */

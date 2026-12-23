@@ -1,0 +1,52 @@
+import { timeOfDay, timeRange } from './timeOfDay'
+
+// Days said as people say them, by the browser's own locale: Today, Yesterday,
+// Sunday, December 2.
+
+/** The calendar day an instant falls on here, for telling days apart. */
+export function dayKey(at: Date): string {
+  return `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`
+}
+
+/** How many calendar days ago, 0 for today; a day the clocks changed still counts as one. */
+function daysAgo(at: Date, now: Date): number {
+  const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  return Math.round((midnight(now) - midnight(at)) / 86_400_000)
+}
+
+/** "Today", "Yesterday", "Sunday" within the week, "December 2" before it, with the year when it isn't this one. */
+export function dayName(iso: string, now: Date, locale?: string, style: 'long' | 'short' = 'long'): string {
+  const at = new Date(iso)
+  const ago = daysAgo(at, now)
+  if (ago === 0) return 'Today'
+  if (ago === 1) return 'Yesterday'
+  if (ago > 1 && ago < 7) return at.toLocaleDateString(locale, { weekday: style })
+  return at.toLocaleDateString(locale, { month: style, day: 'numeric', ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
+}
+
+/** A day's heading in a list of days: as dayName, with the date after a weekday ("Monday, December 21"). */
+export function dayHeading(iso: string, now: Date, locale?: string): string {
+  const at = new Date(iso)
+  const ago = daysAgo(at, now)
+  if (ago > 1 && ago < 7) return at.toLocaleDateString(locale, { weekday: 'long', month: 'long', day: 'numeric' })
+  return dayName(iso, now, locale)
+}
+
+/** "Today, 5:10 PM", "Monday, 6:20 PM", "October 30": an older day needs no time. */
+export function whenWords(iso: string, now: Date, locale?: string): string {
+  const day = dayName(iso, now, locale)
+  return daysAgo(new Date(iso), now) < 7 ? `${day}, ${timeOfDay(Date.parse(iso), locale)}` : day
+}
+
+/** The same in a narrow column, always with its time: "Mon, 9:30 PM", "Dec 2, 9:30 PM". */
+export function whenShort(iso: string, now: Date, locale?: string): string {
+  return `${dayName(iso, now, locale, 'short')}, ${timeOfDay(Date.parse(iso), locale)}`
+}
+
+/** From one instant to another: "Today, 4:48 to 5:06 PM", "Yesterday, 11:30 PM to Today, 12:20 AM". */
+export function spanWords(from: string, to: string, now: Date, locale?: string): string {
+  if (dayKey(new Date(from)) !== dayKey(new Date(to))) return `${whenShort(from, now, locale)} to ${whenShort(to, now, locale)}`
+  const [a, b] = [Date.parse(from), Date.parse(to)]
+  const times = timeOfDay(a, locale) === timeOfDay(b, locale) ? timeOfDay(a, locale) : timeRange(a, b, ' to ', locale)
+  return `${dayName(from, now, locale)}, ${times}`
+}
