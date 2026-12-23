@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { askCount, askRowWords, noneWords, offersAsk, unclearWords, withoutPart } from './ask'
 import { appliedBar, beforeBar, changeWas, changeWhat, changeWhen, changeWho, checksBar, marksWords, noMatchLine, nothingToFind, proposalsBar, runLine, runningBar, targetNote, todayNote, undoneLine, undoneWords, verdictChips } from './matching'
-import { explainedMadeBy, explainOffer, linesNote, logLine, playSpan, playTitle, stallBadge, stoppedWords, waitsWords } from './playLog'
+import { explainedMadeBy, explainOffer, linesNote, logLine } from './playLog'
 import { lastWatchedLine, makingLine, recapFailed, recapMadeBy, recapStandsOut, upToCode, upToWords } from './recap'
 import { askingLine, castLine, leadSentence, lessToGoOn, limitWords, madeFromWords, otherQuestions, personHow, sceneFailed, sceneHeading } from './scene'
 import { askAnswer, changes, checks, estimate, matchRun, NOW, playLog, recap, sceneAnswer, status, tonightRow } from './standIns'
@@ -121,43 +121,31 @@ describe('Fix matches', () => {
 })
 
 describe('A play’s log lines', () => {
-  it('words the waits and the badge', () => {
+  it('asks why it stalled only where something did', () => {
     const l = playLog('lines')
-    expect(stallBadge(l.waits)).toBe('Stalled twice')
-    expect(stallBadge([])).toBeUndefined()
-    expect(waitsWords(l.waits)).toBe('Two, of 9 s and 6 s, both after a jump to 23:10')
-    expect(waitsWords([])).toBe('None')
-    expect(waitsWords([{ positionMs: 60_000, waitedMs: 3_000 }])).toBe('One, of 3 s, at 1:00')
+    expect(explainOffer(l, status('server'), 'Casey').title).toBe('Why did it stall?')
     // A player starting again after a jump isn't a stall.
     const restarts = [{ positionMs: 0, waitedMs: 40, afterSeekMs: 100_000 }, { positionMs: 103_000, waitedMs: 0, afterSeekMs: 165_000 }]
-    expect(stallBadge(restarts)).toBeUndefined()
-    expect(waitsWords(restarts)).toBe('None')
     expect(explainOffer({ ...l, waits: restarts }, status('server'), 'Casey').title).toBe('Why did it play like this?')
-    expect(waitsWords([...restarts, { positionMs: 60_000, waitedMs: 3_000 }])).toBe('One, of 3 s, at 1:00')
-    const at = (iso: string) => new Date(iso).toISOString().slice(11, 16)
-    expect(playSpan('2026-12-12T06:14:05Z', '2026-12-12T06:14:39Z', new Date('2026-12-12T09:00:00Z'), at)).toMatch(/ at 06:14$/)
-    expect(playSpan('2026-12-12T06:14:05Z', '2026-12-12T06:44:39Z', new Date('2026-12-12T09:00:00Z'), at)).toMatch(/ 06:14 to 06:44$/)
   })
 
-  it('offers Explain this play with what it sends, and words its answer', () => {
+  it('says what asking sends, and words the answer', () => {
     const o = explainOffer(playLog('lines'), status('server'), 'Casey')
     expect(o.title).toBe('Why did it stall?')
-    expect(o.body).toBe('Explain this play sends this play’s record, the file’s format, what the TV said it can play and the 212 log lines to Anthropic. It never sends addresses, folder paths or the person’s name.')
+    expect(o.body).toBe('Asking sends this play’s record, the file’s format, what the TV said it can play and the 212 log lines to Anthropic. It never sends addresses, folder paths or the person’s name.')
     // A server from before notSent put its own sentence after what it sends, or none.
     const told = explainOffer({ ...playLog('lines'), notSent: undefined, sends: 'this play’s record and its 12 log lines. The person’s name is left out.' }, status('server'), 'Casey')
-    expect(told.body).toBe('Explain this play sends this play’s record and its 12 log lines to Anthropic. The person’s name is left out.')
+    expect(told.body).toBe('Asking sends this play’s record and its 12 log lines to Anthropic. The person’s name is left out.')
     const bare = explainOffer({ ...playLog('lines'), notSent: undefined }, status('server'), 'Casey')
     expect(bare.body).toMatch(/log lines to Anthropic\. Addresses, tokens, folder paths and Casey’s name are taken out first\.$/)
     const e = playLog('explained').explanation!
-    expect(explainedMadeBy(e.linesIn, e.lines.length)).toEqual({ bold: 'Made by AI from this play’s record and 212 log lines.', rest: 'The two lines it points to are marked below. Kept with this play, so it is made once.' })
+    expect(explainedMadeBy(e.linesIn, e.lines.length)).toEqual({ bold: 'Made by AI from this play’s record and 212 log lines.', rest: 'The two lines it points to are marked in the server’s log. Kept with this play, so it is made once.' })
     expect(linesNote(11, 212)).toBe('11 of 212 shown · kept as long as Activity keeps the play')
   })
 
-  it('lays out a log line and the play’s facts', () => {
+  it('lays out a log line', () => {
     const line = logLine({ at: new Date(2026, 11, 11, 20, 19, 57).toISOString(), area: 'convert', text: 'run 2' })
     expect(line).toBe('20:19:57 convert     run 2')
-    expect(playTitle({ type: 'episode', title: 'The Long Dark', showTitle: 'Harbor Lights', seasonNumber: 3, episodeNumber: 7 })).toBe('Harbor Lights · S3 E7 · The Long Dark')
-    expect(stoppedWords(1_872_000, 3_132_000, false)).toBe('stopped at 31:12 of 52:12')
   })
 })
 

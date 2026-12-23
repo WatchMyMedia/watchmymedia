@@ -11,7 +11,7 @@ import { Waiting } from './Waiting'
 import { STILL_WORKING } from '../../lib/ai/waiting'
 import { askAnswer, changes, checks, estimate, features, item, LONG_SCENE, LONG_STORY, longRecap, longSceneAnswer, matchRun, NOW, playLog, recap, sceneAnswer, status, tonightRow } from '../../lib/ai/standIns'
 import type { ScreenRow } from '../../lib/screenRows'
-import { PlayLog } from '../../pages/activity/PlayLog'
+import { Viewing } from '../../pages/activity/Viewing'
 import { AskResults } from './AskResults'
 import { UnmatchedAI } from './FixMatches'
 import { CheckMatchesView, MatchChangesView } from './MatchViews'
@@ -135,7 +135,7 @@ describe('Unmatched, with Fix matches', () => {
   })
 })
 
-describe('A play’s log lines', () => {
+describe('Asking about a viewing, from its log lines', () => {
   const sitting = {
     id: 501, groupId: 9, groupCount: 1, groupStartedAt: '2026-12-11T19:02:00Z', startedAt: '2026-12-11T19:02:00Z', stoppedAt: '2026-12-11T19:33:00Z',
     completed: false, durationMs: 3_132_000, positionMs: 1_872_000, playedMs: 1_800_000, pausedMs: 0, percent: 60, endReason: 'stopped', mode: 'transcode', network: 'local', ip: '',
@@ -144,38 +144,35 @@ describe('A play’s log lines', () => {
   const page = async (state: 'explained' | 'lines', ai: AIStatus) => {
     qc.setQueryData(historyGroupQuery(9).queryKey, { items: [sitting] } as never)
     qc.setQueryData(playLogQuery(501, false).queryKey, playLog(state))
-    return draw(<PlayLog groupId={9} playId={501} />, person(ai, true))
+    return draw(<Viewing groupId={9} playId={501} />, person(ai, true))
   }
 
   it('explained: what happened, the cause and what to try, and the lines it marks', async () => {
     const { html, words } = await page('explained', adminAI())
-    expect(words).toContain('Harbor Lights · S3 E7 · The Long Dark')
-    expect(words).toContain('Casey · Living room TV')
-    expect(words).toContain('stopped at 31:12 of 52:12')
-    expect(words).toContain('Stalled twice')
-    expect(words).toContain('Waits Two, of 9 s and 6 s, both after a jump to 23:10')
-    expect(words).toContain('Why it stalled')
+    expect(words).toContain('Ask about this viewing After the jump to 23:10, the server had to start converting again')
     expect(words).toContain('Likely cause Three conversions at once on this server.')
     expect(words).toContain('What to try')
     expect(words).toContain('Not the cause')
     expect(words).toContain('Made by AI from this play’s record and 212 log lines.')
-    expect(words).toContain('4 of 212 shown · kept as long as Activity keeps the play')
-    expect(words).toContain('Show all · Download')
-    expect(words).not.toContain('Explain this play')
+    expect(words).toContain('4 of 212 shown')
+    expect(words).toContain('Show all Download')
+    expect(words).not.toContain('Why did it stall?')
     expect(html).toContain('bg-accent/15')
   })
 
-  it('lines: Explain this play with what it sends', async () => {
-    const { words } = await page('lines', adminAI())
-    expect(words).toContain('Why did it stall?')
-    expect(words).toContain('Explain this play sends this play’s record')
+  it('lines: the question, with what asking sends', async () => {
+    const { html, words } = await page('lines', adminAI())
+    expect(words).toContain('Ask about this viewing')
+    expect(words).toContain('Asking sends this play’s record')
     expect(words).toContain('to Anthropic. It never sends addresses, folder paths or the person’s name.')
+    expect(words).toContain('Why did it stall?')
+    expect(html).not.toContain('bg-accent/15')
   })
 
   it('without the feature: the lines alone', async () => {
     const { words } = await page('lines', adminAI({ features: features({ explain: { available: false, reason: 'no-key' } }, true) }))
-    expect(words).not.toContain('Explain this play')
-    expect(words).toContain('Log lines for this play')
+    expect(words).not.toContain('Ask about this viewing')
+    expect(words).toContain('The server’s log for this viewing')
   })
 })
 
