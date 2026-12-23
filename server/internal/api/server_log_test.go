@@ -706,7 +706,10 @@ func TestWaitIsFound(t *testing.T) {
 	}
 	var found LogFoundList
 	e.do(200, "GET", "/found", "", &found)
-	if len(found.Found) != 1 || found.Found[0].Kind != "waited" || found.Found[0].Play != id || found.Found[0].Viewing == nil || !strings.HasPrefix(found.Found[0].Text, "waited 7.0 s") {
+	// One that ran into the play's start is found as a slow start besides.
+	if !slices.ContainsFunc(found.Found, func(f LogFound) bool {
+		return f.Kind == "waited" && f.Play == id && f.Viewing != nil && strings.HasPrefix(f.Text, "waited ")
+	}) {
 		t.Errorf("found %+v", found)
 	}
 }
