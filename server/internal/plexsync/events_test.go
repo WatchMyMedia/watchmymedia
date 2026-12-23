@@ -20,11 +20,11 @@ func TestHistoryDeletionEventsDescribeOnlyCommittedOwnerChanges(t *testing.T) {
 	e.svc.bus = events.NewBus()
 	changes, stop := e.svc.bus.Subscribe()
 	defer stop()
-	owner, err := e.svc.History(t.Context(), e.admin, 50, 0)
+	owner, err := e.svc.History(t.Context(), e.admin, HistoryFilter{})
 	if err != nil || len(owner.Items) != 1 {
 		t.Fatalf("owner history %+v %v", owner, err)
 	}
-	viewer, err := e.svc.History(t.Context(), e.viewer, 50, 0)
+	viewer, err := e.svc.History(t.Context(), e.viewer, HistoryFilter{})
 	if err != nil || len(viewer.Items) != 1 {
 		t.Fatalf("viewer history %+v %v", viewer, err)
 	}
@@ -52,7 +52,7 @@ func TestHistoryDeletionEventsDescribeOnlyCommittedOwnerChanges(t *testing.T) {
 	if deleted.Cleared || len(deleted.DeletedIDs) != 1 || deleted.DeletedIDs[0] != owner.Items[0].ID {
 		t.Fatalf("deleted identity missing: %+v", deleted)
 	}
-	if remaining, err := e.svc.History(t.Context(), e.admin, 50, 0); err != nil || len(remaining.Items) != 0 {
+	if remaining, err := e.svc.History(t.Context(), e.admin, HistoryFilter{}); err != nil || len(remaining.Items) != 0 {
 		t.Fatalf("event preceded its committed deletion: %+v %v", remaining, err)
 	}
 	if err := e.svc.DeleteHistory(t.Context(), e.admin, viewer.Items[0].ID); reasonCode(err) != "history_not_found" {

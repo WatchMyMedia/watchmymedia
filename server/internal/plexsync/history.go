@@ -5,11 +5,13 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"math"
 	"strconv"
 	"time"
 
+	"watchmymedia/server/internal/activity"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/plex"
 	"watchmymedia/server/internal/settings"
@@ -348,29 +350,64 @@ type PlexHistoryItem struct {
 	Source     string `json:"source" enum:"plex"`
 }
 type PlexHistoryList struct {
-	Items []PlexHistoryItem `json:"items" nullable:"false"`
-	Next  *int64            `json:"next,omitempty"`
+	Items       []PlexHistoryItem `json:"items" nullable:"false"`
+	Next        *int64            `json:"next,omitempty"`
+	Total       *int64            `json:"total,omitempty" required:"false" doc:"Matching events, counted up to 10,000. On the first page only."`
+	TotalCapped bool              `json:"totalCapped,omitempty" required:"false" doc:"There are more than total."`
 }
 
-func (s *Service) History(ctx context.Context, user int64, limit int, before int64) (PlexHistoryList, error) {
+// HistoryFilter is which of a person's imported history to list, newest
+// import first.
+type HistoryFilter struct {
+	Search activity.Search
+	// Type is movie or episode, or "" for both.
+	Type string
+	// From and To are stored times: watched at or after From, and before To.
+	// "" is no limit.
+	From, To string
+	Limit    int
+	// Before is the last page's last event.
+	Before int64
+}
+
+// maxHistoryTotal is as far as a history is counted.
+const maxHistoryTotal = 10_000
+
+func (s *Service) History(ctx context.Context, user int64, f HistoryFilter) (PlexHistoryList, error) {
+	limit, before := f.Limit, f.Before
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
+	// The first page counts them all: finding the matches once does both.
+	find := limit + 1
 	if before <= 0 {
-		before = math.MaxInt64
+		before, find = math.MaxInt64, maxHistoryTotal+1
 	}
 	cutoff, err := s.historyCutoff(ctx, s.q, user)
 	if err != nil {
 		return PlexHistoryList{}, err
 	}
-	rows, err := s.q.ListPlexHistory(ctx, db.ListPlexHistoryParams{UserID: user, BeforeID: before, PageSize: int64(limit + 1), Cutoff: stamp(cutoff)})
+	words, err := json.Marshal(append([]string{}, f.Search.Words...))
+	if err != nil {
+		return PlexHistoryList{}, err
+	}
+	ids, err := s.q.FindPlexHistory(ctx, db.FindPlexHistoryParams{UserID: user, BeforeID: before, Cutoff: stamp(cutoff), ItemType: f.Type, FromAt: f.From, ToAt: f.To,
+		Season: f.Search.Season, Episode: f.Search.Episode, Words: string(words), MaxRows: int64(find)})
 	if err != nil {
 		return PlexHistoryList{}, err
 	}
 	out := PlexHistoryList{Items: []PlexHistoryItem{}}
-	if len(rows) > limit {
-		out.Next = &rows[limit-1].ID
-		rows = rows[:limit]
+	if f.Before <= 0 {
+		out.TotalCapped = len(ids) > maxHistoryTotal
+		out.Total = new(int64(min(len(ids), maxHistoryTotal)))
+	}
+	if len(ids) > limit {
+		out.Next = &ids[limit-1]
+		ids = ids[:limit]
+	}
+	rows, err := s.q.ListPlexHistory(ctx, ids)
+	if err != nil {
+		return PlexHistoryList{}, err
 	}
 	for _, r := range rows {
 		out.Items = append(out.Items, PlexHistoryItem{ID: r.ID, UserID: r.UserID, ItemType: r.ItemType, ItemID: r.ItemID, Title: r.Title, Show: r.ShowTitle, Season: r.Season, Episode: r.Episode, ViewedAt: r.ViewedAt, ImportedAt: r.ImportedAt, Source: "plex"})

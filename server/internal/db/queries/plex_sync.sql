@@ -112,10 +112,19 @@ INSERT INTO plex_history_policy(user_id,cutoff) VALUES(?,?) ON CONFLICT(user_id)
 -- name: GetPlexHistory :one
 SELECT * FROM plex_history_events WHERE id=? AND user_id=?;
 
--- name: ListPlexHistory :many
-SELECT he.* FROM plex_history_events he JOIN users u ON u.id=he.user_id AND u.record_history=1
+-- name: FindPlexHistory :many
+-- A person's imported history under a list's filters: a page of it and how
+-- much there is are both read from these IDs.
+SELECT he.id FROM plex_history_events he JOIN users u ON u.id=he.user_id AND u.record_history=1
 WHERE he.user_id=sqlc.arg(user_id) AND he.id<sqlc.arg(before_id) AND he.viewed_at>sqlc.arg(cutoff)
-ORDER BY he.id DESC LIMIT sqlc.arg(page_size);
+AND (CAST(sqlc.arg(item_type) AS TEXT)='' OR he.item_type=sqlc.arg(item_type))
+AND he.viewed_at>=sqlc.arg(from_at) AND (CAST(sqlc.arg(to_at) AS TEXT)='' OR he.viewed_at<sqlc.arg(to_at))
+AND he.season=COALESCE(sqlc.narg(season), he.season) AND he.episode=COALESCE(sqlc.narg(episode), he.episode)
+AND NOT EXISTS (SELECT 1 FROM json_each(CAST(sqlc.arg(words) AS TEXT)) w WHERE instr(lower(he.title || ' ' || he.show_title), w.value)=0)
+ORDER BY he.id DESC LIMIT sqlc.arg(max_rows);
+
+-- name: ListPlexHistory :many
+SELECT * FROM plex_history_events WHERE id IN (sqlc.slice(ids)) ORDER BY id DESC;
 
 -- name: GetPlexHistoryFingerprint :one
 SELECT fingerprint FROM plex_history_events WHERE user_id=? AND machine_identifier=? AND source_epoch=? AND source_key=?;

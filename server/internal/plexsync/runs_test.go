@@ -315,7 +315,7 @@ func TestHistorySuppressionCutoffAndRecordingPolicyWinDuringFetch(t *testing.T) 
 	e.seedHistory()
 	ctx := t.Context()
 	r := e.tickRun(c, e.previewRun(c, false))
-	list, err := e.svc.History(ctx, e.admin, 50, 0)
+	list, err := e.svc.History(ctx, e.admin, HistoryFilter{})
 	if err != nil || len(list.Items) != 1 || r.Counts.HistoryImported != 1 {
 		t.Fatalf("history %+v %+v %v", list, r, err)
 	}
@@ -326,7 +326,7 @@ func TestHistorySuppressionCutoffAndRecordingPolicyWinDuringFetch(t *testing.T) 
 		t.Fatal(err)
 	}
 	e.tickRun(c, e.previewRun(c, false))
-	list, _ = e.svc.History(ctx, e.admin, 50, 0)
+	list, _ = e.svc.History(ctx, e.admin, HistoryFilter{})
 	if len(list.Items) != 0 {
 		t.Fatal("deleted event returned")
 	}
@@ -337,7 +337,7 @@ func TestHistorySuppressionCutoffAndRecordingPolicyWinDuringFetch(t *testing.T) 
 		t.Fatal(err)
 	}
 	e.tickRun(c, e.previewRun(c, false))
-	list, _ = e.svc.History(ctx, e.admin, 50, 0)
+	list, _ = e.svc.History(ctx, e.admin, HistoryFilter{})
 	if len(list.Items) != 0 {
 		t.Fatal("clear cutoff ignored")
 	}
@@ -362,7 +362,7 @@ func TestHistoryInFlightPrivacyAndTargetDeletion(t *testing.T) {
 				})
 			}
 			e.tickRun(c, e.previewRun(c, false))
-			list, err := e.svc.History(t.Context(), e.admin, 50, 0)
+			list, err := e.svc.History(t.Context(), e.admin, HistoryFilter{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -790,7 +790,7 @@ func TestRunImportsEpisodesFromATheTVDBLibrary(t *testing.T) {
 	if !watched(e.ids["s1e1"]) || watched(e.ids["s1e2"]) {
 		t.Errorf("pilot watched %v, second watched %v; want only the pilot", watched(e.ids["s1e1"]), watched(e.ids["s1e2"]))
 	}
-	list, err := e.svc.History(ctx, e.admin, 50, 0)
+	list, err := e.svc.History(ctx, e.admin, HistoryFilter{})
 	if err != nil || len(list.Items) != 1 || list.Items[0].ItemID == nil || *list.Items[0].ItemID != e.ids["s1e1"] {
 		t.Fatalf("history = %+v %v; want the pilot's viewing linked to it", list, err)
 	}
