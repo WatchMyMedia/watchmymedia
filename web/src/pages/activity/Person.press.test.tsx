@@ -92,15 +92,18 @@ describe('A person', () => {
     expect(server.to('GET', '/api/plex-history')[0].query ?? {}).not.toHaveProperty('userId')
   })
 
-  it('says how much they downloaded and for what, on it or on its way, and opens it', async () => {
+  it('says what their devices hold and, apart from it, what waits for them, and opens it', async () => {
     const have = (downloads?: object) => answer(server, { '/api/activity/users/{id}': { ...summary(sam), windows: [], topShows: [], topMovies: [], deviceList: [], downloads } })
     have({ copies: 1, bytes: 2 ** 30, devices: 1, deviceName: 'Sam’s iPhone' })
     const p = await draw(<Person userId={2} />)
-    expect(p.button(/^1 download/).textContent).toContain('1.0 GB for Sam’s iPhone')
+    expect(p.button(/^1 download/).textContent).toBe('1 download · 1.0 GB on Sam’s iPhone')
     expect(p.button(/^1 download/).getAttribute('href')).toBe('/activity/downloads?user=2')
-    have({ copies: 5, bytes: 3 * 2 ** 30, devices: 2 })
-    expect((await draw(<Person userId={2} />)).button(/^5 downloads/).textContent).toContain('3.0 GB for 2 devices')
-    // None of theirs, or a server that doesn't say.
+    have({ copies: 5, bytes: 3 * 2 ** 30, devices: 2, waiting: 1 })
+    expect((await draw(<Person userId={2} />)).button(/^5 downloads/).textContent).toBe('5 downloads · 3.0 GB on 2 devices · 1 waiting')
+    // Not a copy on a device while none is there.
+    have({ copies: 0, bytes: 0, devices: 0, waiting: 2 })
+    expect((await draw(<Person userId={2} />)).button(/^No downloads yet/).textContent).toBe('No downloads yet · 2 waiting')
+    // None of theirs.
     for (const none of [undefined, { copies: 0, bytes: 0, devices: 0 }]) {
       have(none)
       expect((await draw(<Person userId={2} />)).words()).not.toMatch(/download/)

@@ -2,6 +2,7 @@ import type { components } from '../api/schema'
 import { NETWORK_WORDS, rateWords, speedWords, timeWords } from './activityWords'
 import { dayName, midSentence, onDay } from './days'
 import { formatBytes, plural, relativeTime } from './format'
+import { heldWords } from './held'
 import { inWords, inWordsFirst } from './wording'
 
 /**
@@ -112,12 +113,8 @@ export function downloadsLead(devices: readonly DeviceDownloads[]): string {
 
 /** "4 titles · 3.4 GB · 1 waiting · last seen 40 min ago". */
 export function deviceLine(d: DeviceDownloads, now: Date): string {
-  const { held, bytes, waiting, yet } = together([d])
-  return [
-    ...(held ? [plural(held, 'title'), formatBytes(bytes)] : [`nothing ${yet ? 'on it yet' : 'left on it'}`]),
-    ...(waiting ? [`${waiting} waiting`] : []),
-    d.seen ? `last seen ${seenWords(d.seen, now)}` : 'not seen yet',
-  ].join(' · ')
+  const there = heldWords(d, 'title', { none: `nothing ${together([d]).yet ? 'on it yet' : 'left on it'}` })
+  return [...there, d.seen ? `last seen ${seenWords(d.seen, now)}` : 'not seen yet'].join(' · ')
 }
 
 /** "40 min ago" within the day, "yesterday", "on Sunday", "on December 2". */

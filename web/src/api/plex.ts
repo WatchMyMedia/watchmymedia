@@ -5,7 +5,6 @@ import type { components } from './schema'
 import { invalidateWatch } from './watch'
 import { authScope } from '../lib/authScope'
 import { plexHistoryCursor, type PlexHistoryPage, type PlexHistoryPages } from '../lib/plexHistory'
-export type { PlexHistoryItem } from '../lib/plexHistory'
 import { queryEventInvalidator } from './queryEventInvalidator'
 
 export type PlexSignIn = components['schemas']['PlexSignIn']
@@ -124,6 +123,7 @@ export type PlexRunStart = components['schemas']['PlexRunStart']
 export type PlexExclusions = components['schemas']['PlexExclusions']
 export type PlexExclusion = components['schemas']['PlexExclusion']
 export type PlexUndoPreview = components['schemas']['PlexUndoPreview']
+export type PlexHistoryItem = components['schemas']['PlexHistoryItem']
 export type PlexHistoryChanged = components['schemas']['PlexHistoryChanged']
 
 export const plexRunsQuery = (id: number) =>
@@ -230,7 +230,7 @@ export type PlexHistoryFilters = { q?: string; type?: 'movie' | 'episode'; from?
 export const plexHistoryQuery = (userId?: number, filters: PlexHistoryFilters = {}) =>
   queryOptions({
     queryKey: [...personalHistoryKey(userId), 'head', filters],
-    queryFn: async ({ signal }): Promise<PlexHistoryPage> => unwrap(await api.GET('/api/plex-history', { params: { query: { ...filters, userId, limit: 50 } }, signal })),
+    queryFn: async ({ signal }) => unwrap(await api.GET('/api/plex-history', { params: { query: { ...filters, userId, limit: 50 } }, signal })),
     refetchInterval: 30_000,
   })
 
@@ -238,7 +238,7 @@ export const plexHistoryPagesQuery = (userId?: number, head?: PlexHistoryPage, f
   infiniteQueryOptions({
     queryKey: [...personalHistoryKey(userId), 'pages', filters],
     initialPageParam: 0,
-    queryFn: async ({ pageParam, signal }): Promise<PlexHistoryPage> => unwrap(await api.GET('/api/plex-history', { params: { query: { ...filters, userId, before: pageParam || undefined, limit: 50 } }, signal })),
+    queryFn: async ({ pageParam, signal }) => unwrap(await api.GET('/api/plex-history', { params: { query: { ...filters, userId, before: pageParam || undefined, limit: 50 } }, signal })),
     getNextPageParam: (_last, pages, _lastParam, pageParams) => plexHistoryCursor(head, { pages, pageParams }),
     enabled: false,
     staleTime: Infinity,

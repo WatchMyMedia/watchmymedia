@@ -18,7 +18,8 @@ import { Icon, PageChevron } from '../../components/Icon'
 import { useNow } from '../../components/useNow'
 import { deviceWords, viewingsWords, watchedWords } from '../../lib/activityWords'
 import { dayName, whenShort } from '../../lib/days'
-import { formatBytes, plural, relativeTime } from '../../lib/format'
+import { plural, relativeTime } from '../../lib/format'
+import { heldWords } from '../../lib/held'
 import { idleDevicesWords, sinceWords, sparkWords, splitDevices } from '../../lib/peopleWords'
 import { beganAt, dayEntries, plexSum } from '../../lib/viewings'
 import { useSettingsAccess } from '../settings/shared'
@@ -72,7 +73,8 @@ function One({ userId }: { userId: number }) {
     )
   const u = user.data
   const { name } = u.user
-  const held = u.downloads
+  const have = u.downloads
+  const downloads = have && (have.copies || have.waiting) ? heldWords({ ...have, held: have.copies }, 'download', { on: have.deviceName ?? plural(have.devices, 'device'), none: 'No downloads yet' }) : undefined
   const brought = plex.data?.items.length ? plexSum(plex.data, now) : undefined
   const theirs = { user: userId }
   return (
@@ -109,11 +111,11 @@ function One({ userId }: { userId: number }) {
         </div>
         <aside className="flex min-w-0 flex-[1_1_340px] flex-col gap-[26px] max-md:flex-[1_1_100%]">
           <WatchesMost user={u} />
-          {(!!held?.copies || brought) && (
+          {(downloads || brought) && (
             <section aria-labelledby="h-also">
               <Heading id="h-also" small title={`Also ${name}’s`} />
               <div className="panel mt-3 divide-y divide-line">
-                {!!held?.copies && <AlsoLine link={{ to: '/activity/downloads', search: theirs }} what={plural(held.copies, 'download')} note={`${formatBytes(held.bytes)} for ${held.deviceName ?? plural(held.devices, 'device')}`} />}
+                {downloads && <AlsoLine link={{ to: '/activity/downloads', search: theirs }} what={downloads[0]} note={downloads.slice(1).join(' · ')} />}
                 {brought && <AlsoLine link={{ to: '/activity/plex-history', search: theirs }} what={`${brought.count} from Plex`} note={brought.brought} />}
               </div>
             </section>
